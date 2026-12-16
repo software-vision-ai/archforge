@@ -351,7 +351,8 @@ left out, without any that another of the same classifier's features redefines, 
 text read by the feature's type as a stereotype's is, as many as its upper bound takes and each once while it is unique,
 fewer than its lower bound taken, as an object says what is known of it, or null alone, `[null]`, an explicit null no text
 says; a feature typed by a class, an interface or an association class of the model takes objects, as `object_type` says
-(AR-955): those `candidates` gives, the instances of the type by the rule a link's end has, in Models' order, each by its id
+(AR-955): those `candidates` gives, which Properties lists to pick from (AR-963), the instances of the type by the rule a
+link's end has, in Models' order, each by its id
 or by the name it alone has among them, whatever the case, kept as an InstanceValue, so it says the object's name of the day,
 one object given twice being one value however it is given; it gives the object's id, the slot's and the values as the list does; the slot is edited in place, it and each value whose
 metaclass fits keeping their ids, so a comparison shows the value changed alone, and the values it has already are no

@@ -935,6 +935,11 @@ str		Replace…	Ersetzen…
 str		Replace all values of {name}	Alle Werte von {name} ersetzen
 str		Replace all values…	Alle Werte ersetzen…
 str		Replace the value of {name}	Wert von {name} ersetzen
+str		Type to filter	Zum Filtern tippen
+str		No object matches.	Kein Objekt passt.
+str		No object is an instance of {name} yet.	Noch ist kein Objekt eine Instanz von {name}.
+str		Every instance of {name} is a value here already.	Jede Instanz von {name} ist hier bereits ein Wert.
+str		{package}, {n} of {count}	{package}, {n} von {count}
 str		Show type on this diagram	Typ in diesem Diagramm zeigen
 str		Show the type of {name} on this diagram	Typ von {name} in diesem Diagramm zeigen
 str		Quotes are part of the text. A double quote in it is written \"; typed without the backslash, it reads the same.	Anführungszeichen gehören zum Text. Ein doppeltes steht darin als \"; ohne den umgekehrten Schrägstrich getippt, wird es gleich gelesen.
@@ -947,6 +952,7 @@ str		The value changed while you typed, so yours was not written. Enter it again
 str		The values changed while you typed, so yours was not written. Enter it again to replace all of them.	Die Werte haben sich während Ihrer Eingabe geändert, daher wurde Ihrer nicht geschrieben. Geben Sie ihn erneut ein, um alle zu ersetzen.
 str		The attribute's type changed while you typed, so yours was not written. Enter it again to add it.	Der Typ des Attributs hat sich während Ihrer Eingabe geändert, daher wurde Ihr Wert nicht geschrieben. Geben Sie ihn erneut ein, um ihn hinzuzufügen.
 str		The object is gone, so “{text}” was not written.	Das Objekt gibt es nicht mehr, daher wurde „{text}“ nicht geschrieben.
+str		This changed while you were choosing, so nothing was written. Choose again.	Das hat sich während Ihrer Auswahl geändert, daher wurde nichts geschrieben. Wählen Sie erneut.
 str		The text pasted is too long and was left out. A value has at most {n} characters.	Der eingefügte Text ist zu lang und wurde ausgelassen. Ein Wert hat höchstens {n} Zeichen.
 str		+ {n} more values	+ {n} weitere Werte
 str		None yet. Add the classifiers it is an instance of with +.	Noch keine. Mit + die Klassifikatoren hinzufügen, deren Instanz es ist.

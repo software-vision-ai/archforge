@@ -1734,35 +1734,45 @@ fn a_key_on_show_type_is_for_the_object_it_was_reached_on() {
     assert!(!is_on(&h, "Show the type of age on this diagram"), "tess's type is not shown");
 }
 
-/// *Add value* is the same control for every object too: a key meant for one object's opens no field or list
-/// of the next one's.
+/// *Add value*, *Replace…* and the box of an object are the same controls for every object too: a key meant
+/// for one object's opens no field or list of the next one's.
 #[test]
-fn a_key_on_add_value_is_for_the_object_it_was_reached_on() {
-    for (feature, control) in [("tags", "add"), ("owner", "replace")] {
-        let (mut tc, made) = zoo();
+fn a_key_on_what_opens_a_field_or_a_list_is_for_the_object_it_was_reached_on() {
+    for (feature, part) in [("tags", "add"), ("name", "replace"), ("owner", "value.0")] {
+        let (mut tc, mut made) = zoo();
         let person = run(&mut tc, "uml.class.add", json!({ "package": made["Zoo"].to_string(), "name": "Person" })).unwrap()["id"].clone();
         let ann = json!({ "package": made["Zoo"].to_string(), "name": "ann", "classifiers": [person] });
         run(&mut tc, "uml.object.add", ann).unwrap();
         let owner = json!({ "class": made["Dog"].to_string(), "name": "owner", "type": person });
-        let owner = run(&mut tc, "uml.attribute.add", owner).unwrap()["id"].as_str().unwrap().to_string();
+        let owner = run(&mut tc, "uml.attribute.add", owner).unwrap();
+        made.insert("owner", Uuid::parse(owner["id"].as_str().unwrap()).unwrap());
         for object in ["rex", "tess"] {
             for (feature, value) in [("tags", "a"), ("owner", "ann")] {
                 run(&mut tc, "uml.slot.set", json!({ "object": made[object].to_string(), "feature": feature, "values": [value] })).unwrap();
             }
         }
+        filed(&mut tc, 0xb1, |st| {
+            let name = st.by_uuid(made["name"]).unwrap();
+            for object in ["rex", "tess"] {
+                let o = st.by_uuid(made[object]).unwrap();
+                let ocl = told(st, archforge_uml::OPAQUE_EXPRESSION, archforge_uml::opaque_expression::BODY, "calm");
+                st.push(ocl, archforge_uml::opaque_expression::LANGUAGE, Value::str("OCL")).unwrap();
+                slot(st, o, name, ocl);
+            }
+        });
         select(&mut tc, &made["rex"].to_string());
         let mut h = panel(tc);
-        let of = if feature == "owner" { owner } else { made[feature].to_string() };
-        let control = format!("{SLOT_ID}.{of}.{control}");
+        let control = at(&made, feature, part);
+        let opened = |h: &Panel| h.state().panels.menu.is_some() || !ids(h).contains(&control);
         focus(&mut h, &control);
         assert!(focused(&h, &control));
         select(h.state_mut(), &made["tess"].to_string());
         h.run();
         key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
-        rect_of(&h, &control);
+        assert!(!opened(&h), "{control}: reached on rex, it opens nothing of tess's");
         focus(&mut h, &control);
         key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
-        assert!(!ids(&h).contains(&control), "{control}: reached on tess, it opens her field");
+        assert!(opened(&h), "{control}: reached on tess, it opens hers");
     }
 }
 
@@ -1800,30 +1810,6 @@ fn a_field_is_not_reached_by_a_click_on_a_value_that_went() {
     }
     press(&mut h, &field);
     assert!(focused(&h, &field), "a click on what is drawn reaches it");
-}
-
-/// An object as a value shows by its name and is replaced by the name of another, as the command reads
-/// it; a name no object has stays in its field with the reason.
-#[test]
-fn an_object_as_a_value_is_replaced_by_name() {
-    let (mut tc, made) = zoo();
-    let mut add = |cmd: &str, params: Json| run(&mut tc, cmd, params).unwrap()["id"].as_str().unwrap().to_string();
-    let person = add("uml.class.add", json!({ "package": made["Zoo"].to_string(), "name": "Person" }));
-    let owner = add("uml.attribute.add", json!({ "class": made["Dog"].to_string(), "name": "owner", "type": person }));
-    let [ann, jim] =
-        ["ann", "jim"].map(|name| add("uml.object.add", json!({ "package": made["Zoo"].to_string(), "name": name, "classifiers": [person] })));
-    let rex = made["rex"];
-    select(&mut tc, &rex.to_string());
-    let mut h = panel(tc);
-    let part = |part: &str| format!("{SLOT_ID}.{owner}.{part}");
-    one_step(&mut h, rex, "owner", json!([{ "id": ann, "name": "ann" }]), |h| enter(h, &part("value.0"), "ann"));
-    h.get_by_label("owner: read only, ann");
-    press(&mut h, &part("replace"));
-    h.run();
-    enter(&mut h, &part("value.0"), "nobody");
-    assert_eq!(values(&mut h, rex, "owner"), json!([{ "id": ann, "name": "ann" }]));
-    rect_of(&h, &part("value.0.refusal"));
-    one_step(&mut h, rex, "owner", json!([{ "id": jim, "name": "jim" }]), |h| enter(h, &part("value.0"), "jim"));
 }
 
 /// Another app's window in front takes no field away and writes nothing half typed: the person may be
@@ -2040,4 +2026,633 @@ fn a_strings_field_says_what_it_does_with_quotes() {
         assert_eq!(stored(&h), Some(Given::String("\"Rex\"".into())), "{typed}: the quotes are part of it");
         assert!(painted(&h).iter().any(|t| t == "\\\"Rex\\\""), "{typed}: each written with its backslash");
     }
+}
+
+/// The package Family with rex and tess of Dog, whose owner, walkers and callers are Persons, the callers
+/// repeatable, whose keeper is an interface Person realizes, and whose vet has a type without an object.
+/// Gives the context with rex selected, and the ids by name, the Person without a name under `unnamed`.
+fn family() -> (TestContext, BTreeMap<&'static str, Uuid>) {
+    let mut tc = context();
+    let mut made = BTreeMap::new();
+    let family = add(&mut tc, &mut made, "Family", "uml.package.add", json!({ "name": "Family" }));
+    let keeper = add(&mut tc, &mut made, "Keeper", "uml.interface.add", json!({ "package": family, "name": "Keeper" }));
+    let mut class = |name: &'static str| add(&mut tc, &mut made, name, "uml.class.add", json!({ "package": family, "name": name }));
+    let [person, employee, vet, dog] = ["Person", "Employee", "Vet", "Dog"].map(&mut class);
+    add(&mut tc, &mut made, "keeps", "uml.realization.add", json!({ "class": person, "interface": keeper }));
+    add(&mut tc, &mut made, "is-a", "uml.generalization.add", json!({ "specific": employee, "general": person }));
+    for (name, ty, multiplicity, unique) in [
+        ("owner", &person, "1", true),
+        ("keeper", &keeper, "1", true),
+        ("vet", &vet, "1", true),
+        ("walkers", &person, "0..*", true),
+        ("callers", &person, "0..*", false),
+    ] {
+        let params = json!({ "class": dog, "name": name, "type": ty, "multiplicity": multiplicity, "unique": unique });
+        add(&mut tc, &mut made, name, "uml.attribute.add", params);
+    }
+    for (key, name, classifier) in
+        [("rex", "rex", &dog), ("tess", "tess", &dog), ("jim", "jim", &person), ("ann", "ann", &employee), ("unnamed", "", &person)]
+    {
+        add(&mut tc, &mut made, key, "uml.object.add", json!({ "package": family, "name": name, "classifiers": [classifier] }));
+    }
+    select(&mut tc, &made["rex"].to_string());
+    (tc, made)
+}
+
+fn add(tc: &mut TestContext, made: &mut BTreeMap<&'static str, Uuid>, key: &'static str, cmd: &str, params: Json) -> String {
+    let out = run(tc, cmd, params).unwrap_or_else(|e| panic!("{cmd} {key}: {e}"));
+    let id = out["id"].as_str().unwrap().to_string();
+    made.insert(key, Uuid::parse(&id).unwrap());
+    id
+}
+
+/// The rows of the open list of `feature`'s value at `place`, in the order drawn, each by its
+/// object's name in `made`, or by its key when it is no object's.
+fn listed(h: &Panel, made: &BTreeMap<&str, Uuid>, feature: &str, place: usize) -> Vec<String> {
+    let stem = format!("{}.", at(made, feature, &format!("value.{place}")));
+    let named = |key: String| made.iter().find(|(_, id)| id.to_string() == key).map_or(key, |(name, _)| name.to_string());
+    let rows = h.state().registry.entries().iter().filter(|e| e.kind == "menu-item");
+    rows.filter_map(|e| e.id.strip_prefix(&stem)).map(|key| named(key.to_string())).collect()
+}
+
+fn pick(h: &mut Panel, made: &BTreeMap<&str, Uuid>, feature: &str, place: usize, object: &str) {
+    press(h, &format!("{}.{}", at(made, feature, &format!("value.{place}")), made[object]));
+}
+
+/// Types `text` where the keyboard is, as the keys give it: a space is a press of Space too.
+fn types(h: &mut Panel, text: &str) {
+    for c in text.chars() {
+        if c == ' ' {
+            h.key_down(egui::Key::Space);
+        }
+        h.event(egui::Event::Text(c.into()));
+        h.key_up(egui::Key::Space);
+        h.run();
+    }
+}
+
+/// `objects` as `uml.slot.list` gives them, each by its id in `made` and as it is said.
+fn objects(made: &BTreeMap<&str, Uuid>, objects: &[(&str, &str)]) -> Json {
+    objects.iter().map(|(key, said)| json!({ "id": made[key].to_string(), "name": said })).collect()
+}
+
+/// The type's own objects and a specializing class's, and for an interface those of a class that realizes
+/// it. No text on screen holds an id.
+#[test]
+fn the_list_offers_the_objects_the_attribute_takes_by_their_headers() {
+    let (tc, made) = family();
+    let mut h = panel(tc);
+    for feature in ["owner", "keeper"] {
+        assert!(listed(&h, &made, feature, 0).is_empty(), "{feature}: shut");
+        press(&mut h, &at(&made, feature, "value.0"));
+        assert_eq!(listed(&h, &made, feature, 0), ["not-shown", "jim", "ann", "unnamed"], "{feature}");
+        let shown = painted(&h);
+        for row in ["jim : Person", "ann : Employee", ": Person"] {
+            assert!(shown.iter().any(|t| t == row), "{feature}: {row} in {shown:?}");
+        }
+        let ids: Vec<String> = made.values().map(Uuid::to_string).collect();
+        assert!(!shown.iter().any(|t| ids.iter().any(|id| t.contains(&id[..8]))), "{feature}: {shown:?}");
+        press(&mut h, &at(&made, feature, "value.0"));
+        assert!(listed(&h, &made, feature, 0).is_empty(), "{feature}: its box shuts it");
+    }
+}
+
+/// `not shown` clears the slot, and null gives way to a pick. The box shows the object by its name, or its
+/// header when it has none.
+#[test]
+fn a_pick_is_one_step_and_the_object_already_there_is_none() {
+    let (tc, made) = family();
+    let rex = made["rex"];
+    let mut h = panel(tc);
+    let owner = at(&made, "owner", "value.0");
+    for (object, said) in [("jim", "jim"), ("unnamed", ": Person")] {
+        one_step(&mut h, rex, "owner", objects(&made, &[(object, said)]), |h| {
+            press(h, &owner);
+            pick(h, &made, "owner", 0, object);
+        });
+        assert!(h.query_by_label(&format!("owner: {said}")).is_some() && painted(&h).iter().any(|t| t == said), "{said}");
+        let was = revision(h.state());
+        press(&mut h, &owner);
+        pick(&mut h, &made, "owner", 0, object);
+        assert!(listed(&h, &made, "owner", 0).is_empty(), "{said}: shut");
+        assert_eq!((revision(h.state()), h.state().panels.notice.clone()), (was, None), "{said}: no step");
+    }
+    press(&mut h, &owner);
+    let ticked = |h: &Panel, row: &str| h.get_by_label(row).accesskit_node().data().is_selected() == Some(true);
+    assert!(ticked(&h, ": Person") && !ticked(&h, "jim : Person"));
+    one_step(&mut h, rex, "owner", Json::Null, |h| press(h, &format!("{owner}.{}", crate::uml_object_pick::NOT_SHOWN)));
+    press(&mut h, &at(&made, "owner", "null"));
+    assert!(h.query_by_label("owner: explicitly null").is_some());
+    one_step(&mut h, rex, "owner", objects(&made, &[("ann", "ann")]), |h| {
+        press(h, &owner);
+        pick(h, &made, "owner", 0, "ann");
+    });
+}
+
+/// By the package that holds each, and by which of them it is where one package holds several.
+#[test]
+fn objects_that_read_alike_are_told_apart_and_the_one_picked_is_written() {
+    let (mut tc, mut made) = family();
+    let (rex, family, person) = (made["rex"], made["Family"].to_string(), made["Person"].to_string());
+    let work = add(&mut tc, &mut made, "Work", "uml.package.add", json!({ "parent": family, "name": "Work" }));
+    for (key, name, package) in [("other jim", "Jim", &work), ("second unnamed", "", &family)] {
+        add(&mut tc, &mut made, key, "uml.object.add", json!({ "package": package, "name": name, "classifiers": [person] }));
+    }
+    select(&mut tc, &rex.to_string());
+    let mut h = panel(tc);
+    let owner = at(&made, "owner", "value.0");
+    let rows = [
+        ("jim", "jim : Person · Family"),
+        ("other jim", "Jim : Person · Family › Work"),
+        ("unnamed", ": Person · Family, 1 of 2"),
+        ("second unnamed", ": Person · Family, 2 of 2"),
+    ];
+    press(&mut h, &owner);
+    for (_, said) in rows {
+        assert!(h.query_by_label(said).is_some(), "{said}: {:?}", painted(&h));
+    }
+    assert!(h.query_by_label("ann : Employee").is_some(), "read alike by none, it says no package");
+    press(&mut h, &owner);
+    for (key, said) in rows {
+        press(&mut h, &owner);
+        pick(&mut h, &made, "owner", 0, key);
+        assert_eq!(values(&mut h, rex, "owner")[0]["id"], made[key].to_string(), "{said}");
+        press(&mut h, &owner);
+        let ticked = |row: &str| h.get_by_label(row).accesskit_node().data().is_selected() == Some(true);
+        assert_eq!(rows.map(|(_, row)| ticked(row)), rows.map(|(_, row)| row == said), "{said}: ticked alone");
+        press(&mut h, &owner);
+    }
+}
+
+/// A space is typed too, not a press of the box. Escape, Tab and a press elsewhere shut the list and write
+/// nothing.
+#[test]
+fn typing_filters_the_list_and_the_keys_walk_and_pick() {
+    let (tc, made) = family();
+    let rex = made["rex"];
+    let mut h = panel(tc);
+    let (owner, none) = (at(&made, "owner", "value.0"), egui::Modifiers::NONE);
+    press(&mut h, &owner);
+    assert!(focused(&h, &owner), "the box has the keyboard");
+    types(&mut h, "n : EMP");
+    assert_eq!(listed(&h, &made, "owner", 0), ["ann"]);
+    assert!(painted(&h).iter().any(|t| t == "Filter: n : EMP"), "{:?}", painted(&h));
+    for _ in 0..7 {
+        key(&mut h, egui::Key::Backspace, none);
+    }
+    assert_eq!(listed(&h, &made, "owner", 0), ["not-shown", "jim", "ann", "unnamed"], "as it opened");
+    types(&mut h, "zz");
+    assert!(listed(&h, &made, "owner", 0).is_empty() && painted(&h).iter().any(|t| t == "No object matches."));
+    let was = revision(h.state());
+    key(&mut h, egui::Key::Enter, none);
+    key(&mut h, egui::Key::Escape, none);
+    assert!(!ids(&h).contains(&format!("{owner}.filter")), "shut");
+    press(&mut h, &owner);
+    assert_eq!(listed(&h, &made, "owner", 0).len(), 4, "opened anew, nothing is typed");
+    key(&mut h, egui::Key::ArrowDown, none);
+    key(&mut h, egui::Key::Tab, none);
+    assert!(listed(&h, &made, "owner", 0).is_empty(), "Tab leaves it");
+    press(&mut h, &owner);
+    key(&mut h, egui::Key::ArrowDown, none);
+    click(&mut h, egui::pos2(20.0, 20.0));
+    assert!(listed(&h, &made, "owner", 0).is_empty(), "a press elsewhere");
+    assert_eq!((values(&mut h, rex, "owner"), revision(h.state())), (Json::Null, was), "nothing was written");
+    one_step(&mut h, rex, "owner", objects(&made, &[("ann", "ann")]), |h| {
+        press(h, &owner);
+        types(h, "ann");
+        key(h, egui::Key::Enter, none);
+    });
+    focus(&mut h, &owner);
+    key(&mut h, egui::Key::Enter, none);
+    assert_eq!(listed(&h, &made, "owner", 0).len(), 4, "Enter opens it");
+    one_step(&mut h, rex, "owner", objects(&made, &[("jim", "jim")]), |h| {
+        key(h, egui::Key::ArrowUp, none);
+        key(h, egui::Key::Enter, none);
+    });
+}
+
+/// One is added, changed or removed, and the others stay in their places. An attribute whose values may
+/// repeat offers every object at each place.
+#[test]
+fn several_objects_have_a_box_each_and_one_is_offered_once_where_it_may_not_repeat() {
+    let (tc, made) = family();
+    let rex = made["rex"];
+    let mut h = panel(tc);
+    let (jim, ann, unnamed) = (("jim", "jim"), ("ann", "ann"), ("unnamed", ": Person"));
+    let (walker, add) = (|i: usize| at(&made, "walkers", &format!("value.{i}")), at(&made, "walkers", "add"));
+    assert!(!ids(&h).contains(&add), "its first value has the line's own box");
+    press(&mut h, &walker(0));
+    assert_eq!(listed(&h, &made, "walkers", 0), ["not-shown", "jim", "ann", "unnamed"], "no value yet, or one alone, may be left out");
+    one_step(&mut h, rex, "walkers", objects(&made, &[jim]), |h| pick(h, &made, "walkers", 0, "jim"));
+    let was = revision(h.state());
+    press(&mut h, &add);
+    assert!(focused(&h, &walker(1)) && revision(h.state()) == was, "its list opens and nothing is written yet");
+    assert_eq!(listed(&h, &made, "walkers", 1), ["ann", "unnamed"], "jim walks rex already");
+    key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    assert!(!ids(&h).contains(&walker(1)) && ids(&h).contains(&add), "given up");
+    for (place, object, after) in [(1, "ann", vec![jim, ann]), (2, "unnamed", vec![jim, ann, unnamed])] {
+        one_step(&mut h, rex, "walkers", objects(&made, &after), |h| {
+            press(h, &add);
+            pick(h, &made, "walkers", place, object);
+        });
+    }
+    press(&mut h, &add);
+    assert!(painted(&h).iter().any(|t| t == "Every instance of Person is a value here already."), "{:?}", painted(&h));
+    key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    one_step(&mut h, rex, "walkers", objects(&made, &[jim, unnamed]), |h| press(h, &format!("{}.remove", walker(1))));
+    press(&mut h, &walker(0));
+    assert_eq!(listed(&h, &made, "walkers", 0), ["jim", "ann"], "its own object and those at no place");
+    one_step(&mut h, rex, "walkers", objects(&made, &[ann, unnamed]), |h| pick(h, &made, "walkers", 0, "ann"));
+    assert!(h.query_by_label("walkers, value 2: : Person").is_some(), "each box says which value it is");
+    for place in 0..2 {
+        press(&mut h, &if place == 0 { at(&made, "callers", "value.0") } else { at(&made, "callers", "add") });
+        let rows = listed(&h, &made, "callers", place);
+        assert_eq!(rows[usize::from(place == 0)..], ["jim", "ann", "unnamed"], "{place}");
+        pick(&mut h, &made, "callers", place, "jim");
+    }
+    assert_eq!(values(&mut h, rex, "callers"), objects(&made, &[jim, jim]));
+}
+
+#[test]
+fn a_type_without_an_object_says_so_in_place_of_the_rows() {
+    let (tc, made) = family();
+    let mut h = panel(tc);
+    let vet = at(&made, "vet", "value.0");
+    press(&mut h, &vet);
+    assert!(painted(&h).iter().any(|t| t == "No object is an instance of Vet yet."), "{:?}", painted(&h));
+    assert!(listed(&h, &made, "vet", 0).is_empty());
+    let field = |h: &Panel| h.state().registry.entries().iter().any(|e| e.id.starts_with(&vet) && e.kind == "field");
+    assert!(!field(&h));
+    let was = revision(h.state());
+    types(&mut h, "jim");
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    assert!(!field(&h) && revision(h.state()) == was);
+}
+
+/// An older build wrote such a text. Replace… changes nothing until an object is picked.
+#[test]
+fn a_text_left_where_an_object_belongs_is_replaced_from_the_list() {
+    let (mut tc, made) = family();
+    let rex = made["rex"];
+    filed(&mut tc, 0xa0, |st| {
+        let (o, owner) = (st.by_uuid(rex).unwrap(), st.by_uuid(made["owner"]).unwrap());
+        let text = told(st, archforge_uml::OPAQUE_EXPRESSION, archforge_uml::opaque_expression::BODY, "jim");
+        slot(st, o, owner, text);
+    });
+    select(&mut tc, &rex.to_string());
+    let mut h = panel(tc);
+    let (kept, replace) = (json!([{ "kind": "OpaqueExpression", "text": "jim" }]), at(&made, "owner", "replace"));
+    assert!(h.query_by_label("owner : Person: read only, OpaqueExpression · jim").is_some());
+    assert!(!ids(&h).contains(&at(&made, "owner", "value.0")), "no box");
+    press(&mut h, &replace);
+    assert_eq!(listed(&h, &made, "owner", 0), ["jim", "ann", "unnamed"], "nothing is cleared here");
+    key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    assert!(ids(&h).contains(&replace));
+    assert_eq!(values(&mut h, rex, "owner"), kept);
+    one_step(&mut h, rex, "owner", objects(&made, &[("jim", "jim")]), |h| {
+        press(h, &replace);
+        pick(h, &made, "owner", 0, "jim");
+    });
+}
+
+/// As the selection moves to an object with the same attribute, and as the value itself goes.
+#[test]
+fn a_list_left_open_shuts_as_its_value_is_no_longer_shown() {
+    let (tc, made) = family();
+    let (rex, tess) = (made["rex"], made["tess"]);
+    let mut h = panel(tc);
+    press(&mut h, &at(&made, "owner", "value.0"));
+    key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
+    key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
+    let was = revision(h.state());
+    select(h.state_mut(), &tess.to_string());
+    h.run();
+    assert!(listed(&h, &made, "owner", 0).is_empty() && h.state().panels.menu.is_none(), "shut");
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    assert_eq!((values(&mut h, tess, "owner"), values(&mut h, rex, "owner"), revision(h.state())), (Json::Null, Json::Null, was));
+    run(h.state_mut(), "uml.slot.set", json!({ "object": tess.to_string(), "feature": "walkers", "values": ["jim"] })).unwrap();
+    h.run();
+    press(&mut h, &at(&made, "walkers", "add"));
+    assert!(h.state().panels.menu.is_some());
+    h.state_mut().session.as_mut().unwrap().undo().unwrap();
+    h.run();
+    assert_eq!(h.state().panels.menu, None, "there is no place for one more");
+}
+
+/// The row the arrows reach is always whole in sight, and the list opens at the object the value is.
+#[test]
+fn a_long_list_scrolls_to_the_row_reached() {
+    let (mut tc, made) = family();
+    let (rex, family, person) = (made["rex"], made["Family"].to_string(), made["Person"].to_string());
+    let mut many = Vec::new();
+    for n in 0..60 {
+        let params = json!({ "package": family, "name": format!("p{n:02}"), "classifiers": [person] });
+        many.push(run(&mut tc, "uml.object.add", params).unwrap()["id"].as_str().unwrap().to_string());
+    }
+    select(&mut tc, &rex.to_string());
+    let mut h = properties(tc, Appearance::Light, egui::vec2(900.0, 600.0));
+    let owner = at(&made, "owner", "value.0");
+    let whole = |h: &Panel, n: usize| {
+        let row = rect_of(h, &format!("{owner}.{}", many[n]));
+        assert!(row.height() > 29.0 && row.bottom() < 592.0 && row.top() > rect_of(h, &format!("{owner}.filter")).bottom(), "p{n}: {row:?}");
+    };
+    press(&mut h, &owner);
+    assert!(!ids(&h).contains(&format!("{owner}.{}", many[40])), "out of sight");
+    for _ in ["not shown", "jim", "ann", "the one without a name"] {
+        key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
+    }
+    for n in 0..40 {
+        key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
+        whole(&h, n);
+    }
+    one_step(&mut h, rex, "owner", json!([{ "id": many[39], "name": "p39" }]), |h| key(h, egui::Key::Enter, egui::Modifiers::NONE));
+    press(&mut h, &owner);
+    whole(&h, 39);
+    key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
+    whole(&h, 40);
+}
+
+#[test]
+fn a_screen_reader_hears_the_box_and_the_row_reached() {
+    let (tc, made) = family();
+    let mut h = panel(tc);
+    let state = |h: &Panel| {
+        let node = h.get_by_label("owner: not shown");
+        let node = node.accesskit_node();
+        (node.role(), node.data().is_expanded(), node.data().active_descendant())
+    };
+    assert_eq!(state(&h), (egui::accesskit::Role::ComboBox, Some(false), None));
+    press(&mut h, &at(&made, "owner", "value.0"));
+    types(&mut h, "ann");
+    let ann = h.get_by_label("ann : Employee").accesskit_node().data().is_selected();
+    assert_eq!(ann, None, "reached, it is not the value yet");
+    let (role, open, reached) = state(&h);
+    assert_eq!((role, open), (egui::accesskit::Role::ComboBox, Some(true)));
+    let row = archforge_shell_api::panels::menu_row_id(&at(&made, "owner", "value.0"), (&made["ann"].to_string(), ""), 0);
+    assert_eq!(reached, Some(row.accesskit_id()));
+}
+
+#[test]
+fn a_version_shown_opens_no_list() {
+    let (mut tc, made) = family();
+    tc.looking_only = true;
+    let mut h = panel(tc);
+    let (owner, was) = (at(&made, "owner", "value.0"), revision(h.state()));
+    press(&mut h, &owner);
+    assert!(listed(&h, &made, "owner", 0).is_empty() && h.state().panels.menu.is_none());
+    types(&mut h, "jim");
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    assert_eq!(revision(h.state()), was);
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Fate {
+    Removed,
+    Renamed,
+    /// Removed, another of its name and its class made in its package.
+    Replaced,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum By {
+    Pointer,
+    Keyboard,
+}
+
+fn run_as_agent(h: &mut Panel, cmd: &str, params: Json) -> String {
+    let out = h.state_mut().session.as_mut().unwrap().execute(cmd, &params).unwrap_or_else(|e| panic!("{cmd} {params}: {e:?}"));
+    out.value["id"].as_str().unwrap_or_default().to_string()
+}
+
+/// Has jim of [`family`] meet `fate` at an agent's hands, rex staying selected; gives the id of the object
+/// read as jim was, or jim's own.
+fn meets(h: &mut Panel, made: &BTreeMap<&str, Uuid>, fate: Fate) -> String {
+    let jim = made["jim"].to_string();
+    if fate == Fate::Renamed {
+        run_as_agent(h, "uml.object.rename", json!({ "object": jim, "name": "zed" }));
+        return jim;
+    }
+    run_as_agent(h, "element.remove", json!({ "ids": [jim] }));
+    if fate == Fate::Removed {
+        return jim;
+    }
+    let other = run_as_agent(
+        h,
+        "uml.object.add",
+        json!({ "package": made["Family"].to_string(), "name": "jim", "classifiers": [made["Person"].to_string()] }),
+    );
+    run_as_agent(h, "view.select", json!({ "ids": [made["rex"].to_string()] }));
+    other
+}
+
+/// One frame only: egui takes a press held longer than `max_click_duration` for no click.
+fn button(h: &mut Panel, pos: egui::Pos2, pressed: bool) {
+    h.event(egui::Event::PointerMoved(pos));
+    h.event(egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE });
+    h.run_steps(1);
+}
+
+/// Where an agent removes jim as his row is pressed or reached, nothing is picked, also where another jim of
+/// the same class stands in his row by then. Renamed, he is still the one picked, unless what was typed finds
+/// him no more. The list stays open for another choice.
+#[test]
+fn a_row_picks_the_object_it_was_chosen_for_or_none() {
+    for fate in [Fate::Removed, Fate::Renamed, Fate::Replaced] {
+        for way in ["pointer", "arrows", "typed", "screen reader"] {
+            let (tc, made) = family();
+            let rex = made["rex"];
+            let mut h = panel(tc);
+            let owner = at(&made, "owner", "value.0");
+            press(&mut h, &owner);
+            let row = format!("{owner}.{}", made["jim"]);
+            let on = rect_of(&h, &row).center();
+            let target_node = h.get_by_label("jim : Person").accesskit_node().locate().0;
+            match way {
+                "pointer" => button(&mut h, on, true),
+                "arrows" => (0..2).for_each(|_| key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE)),
+                "typed" => types(&mut h, "jim"),
+                _ => {}
+            }
+            let other = meets(&mut h, &made, fate);
+            let was = revision(h.state());
+            match way {
+                "pointer" => button(&mut h, on, false),
+                "screen reader" => {
+                    let (action, target_tree) = (egui::accesskit::Action::Click, egui::accesskit::TreeId::ROOT);
+                    let click = egui::accesskit::ActionRequest { action, target_tree, target_node, data: None };
+                    h.input_mut().events.push(egui::Event::AccessKitActionRequest(click));
+                    h.run_steps(1);
+                }
+                _ => key(&mut h, egui::Key::Enter, egui::Modifiers::NONE),
+            }
+            h.run();
+            let said = h.state().panels.notice.clone();
+            if fate == Fate::Renamed && way != "typed" {
+                assert_eq!(values(&mut h, rex, "owner"), objects(&made, &[("jim", "zed")]), "{way}");
+                assert_eq!(said, None, "{way}");
+                continue;
+            }
+            assert_eq!((values(&mut h, rex, "owner"), revision(h.state())), (Json::Null, was), "{fate:?}, {way}");
+            assert!(h.state().panels.menu.is_some(), "{fate:?}, {way}: open");
+            // A screen reader's click on a row that went is on nothing the panel draws.
+            assert_eq!(said, (way != "screen reader").then(|| crate::uml_slots::MEANWHILE.to_string()), "{fate:?}, {way}");
+            if fate == Fate::Replaced {
+                types(&mut h, if way == "typed" { "" } else { "jim" });
+                press(&mut h, &format!("{owner}.{other}"));
+                assert_eq!(values(&mut h, rex, "owner"), json!([{ "id": other, "name": "jim" }]), "{way}: chosen again");
+            }
+        }
+    }
+}
+
+/// Also where the other object reads as the first did. A new name for the object there is no change.
+#[test]
+fn a_list_over_values_that_changed_closes_and_picks_nothing() {
+    for (feature, part, place) in [("owner", "value.0", 0), ("walkers", "value.0", 0), ("walkers", "add", 2)] {
+        for fate in [Fate::Removed, Fate::Renamed, Fate::Replaced] {
+            for by in [By::Pointer, By::Keyboard] {
+                let (tc, made) = family();
+                let rex = made["rex"];
+                let mut h = panel(tc);
+                let ann = made["ann"].to_string();
+                let with = |jim: &str| if feature == "owner" { json!([jim]) } else { json!([jim, ann]) };
+                agent(&mut h, rex, feature, with(&made["jim"].to_string()));
+                h.run();
+                press(&mut h, &at(&made, feature, part));
+                let row = format!("{}.{}", at(&made, feature, &format!("value.{place}")), made["unnamed"]);
+                let on = rect_of(&h, &row).center();
+                match by {
+                    By::Pointer => button(&mut h, on, true),
+                    By::Keyboard => {
+                        types(&mut h, ": person");
+                        key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
+                    }
+                }
+                let other = meets(&mut h, &made, fate);
+                if fate == Fate::Replaced {
+                    agent(&mut h, rex, feature, with(&other));
+                }
+                let after = values(&mut h, rex, feature);
+                match by {
+                    By::Pointer => button(&mut h, on, false),
+                    By::Keyboard => key(&mut h, egui::Key::Enter, egui::Modifiers::NONE),
+                }
+                h.run();
+                let case = format!("{feature} {part}, {fate:?}, {by:?}");
+                let said = h.state().panels.notice.clone();
+                assert_eq!(h.state().panels.menu, None, "{case}");
+                if fate == Fate::Renamed {
+                    assert!(values(&mut h, rex, feature).to_string().contains(&made["unnamed"].to_string()), "{case}");
+                    assert_eq!(said, None, "{case}");
+                } else {
+                    assert_eq!((values(&mut h, rex, feature), said), (after, Some(crate::uml_slots::MEANWHILE.to_string())), "{case}");
+                }
+            }
+        }
+    }
+}
+
+/// Also where another object that reads as it did takes its place. A new name for it is no change.
+#[test]
+fn a_control_acts_on_the_object_it_was_chosen_over_or_not_at_all() {
+    let parts =
+        [("owner", "value.0"), ("owner", "null"), ("owner", "clear"), ("walkers", "value.0.remove"), ("walkers", "add"), ("walkers", "clear")];
+    for (feature, part) in parts {
+        for fate in [Fate::Removed, Fate::Renamed, Fate::Replaced] {
+            for by in [By::Pointer, By::Keyboard] {
+                let (tc, made) = family();
+                let rex = made["rex"];
+                let mut h = panel(tc);
+                let ann = made["ann"].to_string();
+                let with = |jim: &str| if feature == "owner" { json!([jim]) } else { json!([jim, ann]) };
+                agent(&mut h, rex, feature, with(&made["jim"].to_string()));
+                h.run();
+                let control = at(&made, feature, part);
+                let on = rect_of(&h, &control).center();
+                match by {
+                    By::Pointer => button(&mut h, on, true),
+                    By::Keyboard => focus(&mut h, &control),
+                }
+                let other = meets(&mut h, &made, fate);
+                if fate == Fate::Replaced {
+                    agent(&mut h, rex, feature, with(&other));
+                }
+                let after = values(&mut h, rex, feature);
+                match by {
+                    By::Pointer => button(&mut h, on, false),
+                    By::Keyboard => key(&mut h, egui::Key::Enter, egui::Modifiers::NONE),
+                }
+                h.run();
+                let case = format!("{feature} {part}, {fate:?}, {by:?}");
+                let acts = fate == Fate::Renamed;
+                let opens = h.state().panels.menu.is_some();
+                assert_eq!(opens || values(&mut h, rex, feature) != after, acts, "{case}");
+                assert_eq!(opens, acts && ["value.0", "add"].contains(&part), "{case}");
+                // Clear over a value that went with its object finds nothing left to clear.
+                let cleared_already = (fate, feature, part) == (Fate::Removed, "owner", "clear");
+                let says_so = !acts && by == By::Pointer && !cleared_already;
+                assert_eq!(h.state().panels.notice, says_so.then(|| crate::uml_slots::MEANWHILE.to_string()), "{case}");
+            }
+        }
+    }
+}
+
+/// An Enter that comes in one frame with the text that filters picks none of the rows it leaves.
+#[test]
+fn enter_picks_a_row_once_it_is_drawn() {
+    let (tc, made) = family();
+    let rex = made["rex"];
+    let mut h = panel(tc);
+    press(&mut h, &at(&made, "owner", "value.0"));
+    let enter = |pressed| egui::Event::Key { key: egui::Key::Enter, physical_key: None, pressed, repeat: false, modifiers: egui::Modifiers::NONE };
+    h.input_mut().events.extend([egui::Event::Text("ann".into()), enter(true), enter(false)]);
+    h.run();
+    assert_eq!((values(&mut h, rex, "owner"), listed(&h, &made, "owner", 0)), (Json::Null, vec!["ann".to_string()]));
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    assert_eq!(values(&mut h, rex, "owner"), objects(&made, &[("ann", "ann")]));
+}
+
+#[test]
+fn a_long_text_left_where_an_object_belongs_is_locked_and_cut() {
+    let (mut tc, made) = family();
+    let rex = made["rex"];
+    let most = archforge_uml::values::MAX_TEXT;
+    filed(&mut tc, 0xa0, |st| {
+        let (o, owner) = (st.by_uuid(rex).unwrap(), st.by_uuid(made["owner"]).unwrap());
+        let text = told(st, archforge_uml::LITERAL_STRING, archforge_uml::literal_string::VALUE, &"x".repeat(most + 1));
+        slot(st, o, owner, text);
+    });
+    select(&mut tc, &rex.to_string());
+    let mut h = panel(tc);
+    let whole = format!("LiteralString · {}", "x".repeat(most));
+    let shown = whole.chars().take(most).collect::<String>();
+    assert!(h.query_by_label(&format!("owner : Person: read only, {shown}")).is_some());
+    press(&mut h, &at(&made, "owner", "replace"));
+    pick(&mut h, &made, "owner", 0, "jim");
+    assert_eq!(values(&mut h, rex, "owner"), objects(&made, &[("jim", "jim")]));
+}
+
+/// The keyboard is not on the box that took the field's place.
+#[test]
+fn what_is_typed_as_its_attribute_takes_objects_is_said() {
+    let (mut tc, made) = family();
+    let rex = made["rex"];
+    run(&mut tc, "uml.attribute.add", json!({ "class": made["Dog"].to_string(), "name": "note", "type": "String" })).unwrap();
+    let mut made = made;
+    let note = run(&mut tc, "uml.slot.list", json!({ "object": rex.to_string() })).unwrap()["features"]
+        .as_array()
+        .and_then(|rows| rows.iter().find(|r| r["name"] == "note"))
+        .and_then(|r| Uuid::parse(r["id"].as_str().unwrap()))
+        .unwrap();
+    made.insert("note", note);
+    select(&mut tc, &rex.to_string());
+    let mut h = panel(tc);
+    let field = at(&made, "note", "value.0");
+    retype(&mut h, &field, "jim");
+    run_as_agent(&mut h, "uml.attribute.set", json!({ "attribute": note.to_string(), "type": made["Person"].to_string() }));
+    h.run();
+    assert_eq!(h.state().panels.notice.as_deref(), Some("The attribute changed while you typed, so “jim” was not written."));
+    assert!(!focused(&h, &field) && h.query_by_label("note: not shown").is_some());
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    assert_eq!((values(&mut h, rex, "note"), h.state().panels.menu), (Json::Null, None));
 }

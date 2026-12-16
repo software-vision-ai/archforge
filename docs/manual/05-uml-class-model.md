@@ -2747,6 +2747,8 @@ Fill in what matters and leave the rest at *not shown*: the card lists only what
 
 - Pick a *Boolean* or a value of an enumeration from a list. Type any other value and press Enter or
   leave the field. Escape gives up what you typed.
+- When the attribute's type is a class, an interface or an association class, pick the object from a
+  list; see below.
 - **null** beside the attribute's name says that the value is null. The word *null* typed into a
   *String* is text. Press **null** again, or type a value, to end it.
 - An attribute that may have several values has a field or a list for each, so a value may hold a
@@ -2758,14 +2760,25 @@ Fill in what matters and leave the rest at *not shown*: the card lists only what
   value it had. Until you correct it or give it up with Escape, it counts as an unsaved change:
   closing the project or quitting asks first.
 - Quotes are part of a text. Do not type quotes around it: the card adds them.
-- For an attribute whose value is another object, type that object's name. Where several objects have
-  the name, or it has none, type its id. The value then shows with a lock, and **Replace…** names
-  another object. To give one attribute several objects at once, ask in **Chat**.
+
+The list of objects holds those the attribute takes, each by its header, such as `jim : Person`, and
+those of a more specific class with them. Type to filter it by any part of that text, walk it with
+the arrow keys and press Enter, or click a row; Escape closes it. The object the attribute has is
+ticked, and *not shown* clears the attribute. Objects that read alike say their package too, and which
+one of it they are when one package holds several: `: Person` *Family, 2 of 3*. While no object fits,
+the list says so, such as *No object is an instance of Vet yet.*; make one in **Models** first.
+
+<!-- picture: workspace-object-picker light | rex : Dog selected on Family's object diagram, the list of its owner open in Properties: Type to filter, not shown, jim : Person ticked, ann : Employee, sue : Employee, : Person and tom : Person -->
+
+An attribute that may have several objects has a box for each, and **Add value** opens the list for
+one more. If the attribute holds each object once, the list leaves out those it has already. If an
+agent changes the value while its list is open, the list closes, nothing is written, and the panel
+says so.
 
 Some values come from a file and cannot be typed, such as the expression `bites / visits` or a
 text of more than 1000 characters. They are
 shown with a lock. So are more than 256 values of one attribute, the first of them with how many more
-there are. **Replace…** opens a field, and the value stays until you enter another one. Where
+there are. **Replace…** opens a field or a list, and the value stays until you give another one. Where
 such a value is one of several, **Replace all values…** replaces them all. An attribute that the
 object's classes no longer have comes last with a warning, and can only be cleared.
 

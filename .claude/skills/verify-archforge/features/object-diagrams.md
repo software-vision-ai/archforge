@@ -7,11 +7,13 @@ by the object's underlined header, such as `don : Person`, over the values it ho
 Last run 2026-12-15 in the window (AR-942): OD-1, OD-3, OD-6, OD-7, OD-2 at 100 % zoom, and Delete
 of OD-4; and OD-11 and OD-12 (AR-953). 2026-12-16 in the window on 2a94e55e (AR-945): OD-8, OD-10,
 OD-9 from the toolbars, and again OD-3, OD-6 and the MCP half of OD-7 with an object on several
-diagrams; and on ec48c833 and 5db900ce (AR-954) OD-14, its *Replace…* and an object as a value on
-a8064a99; and on 2d1bd7b6 OD-15. Not run in the window: OD-2 below 50 % zoom, the rename and Shift+Delete of OD-4, OD-5, and
+diagrams; and on ec48c833 and 5db900ce (AR-954) OD-14, its *Replace…* on
+a8064a99; and on 2d1bd7b6 OD-16, before AR-963 was merged. Not run in the window: OD-2 below 50 % zoom, the rename and Shift+Delete of OD-4, OD-5, and
 the Model menu and Escape of OD-9. Their window tests cover them. OD-13 ran 2026-12-16 on 8a76683f in the window and
 through the MCP server, except the delete dialog, which Delete and a right click do not reach in the
-background: `element.remove` stood in for it, and a window test covers its words.
+background: `element.remove` stood in for it, and a window test covers its words. OD-15 (AR-963) ran
+in the window on 2026-12-16, on a5a1e1b9, with another object selected in Models instead of on the
+diagram.
 
 ## Sub-features
 
@@ -52,7 +54,10 @@ background: `element.remove` stood in for it, and a window test covers its words
   classes have or inherit, set or not, each with the control its type gives it, **null**, Clear, and
   *Show type on this diagram* while a diagram that shows the object is open. Each edit is one undo
   step; a refused value stays in its field with the reason.
-- OD-15: a value typed and not kept, being typed or refused, is unsaved work: the status bar and
+- OD-15: such a value is picked in Properties from a list of the objects its attribute takes, each by
+  its header (AR-963). Typing filters the list, the arrows and Enter pick, and Escape closes it.
+  Objects that read alike say their package. A pick is one undo step.
+- OD-16: a value typed and not kept, being typed or refused, is unsaved work: the status bar and
   `document.inspect` say so, and closing the project or quitting asks first, from a parked tab too.
 
 ## How to get to it (user POV)
@@ -164,14 +169,29 @@ Then:
   the value `good with children, cats`, then one more with *Add value*: `uml.slot.list` gives two values, the first
   with its comma. Clear `tags`: no row. *Show type* on age, off and on: the row loses and regains
   `: Integer`. Save, close, reopen: the lines and rows are the same, and Versions lists each value changed.
-  An attribute typed by a class takes an object's name, then shows it locked with *Replace…*; a name
-  nothing has stays in the field with the reason.
-- Not kept (OD-15): save, type `old` for age, Enter. `document.inspect` gives `"unsaved": true` and the
+- Compare OD-14 with `workspace-slot-editor`, `-typing`, `-replace` and `-narrow`.
+- Pick an object (OD-15): with the model of OD-13 before james is renamed, add `""` of Person once
+  more and a class Vet without an object, give Dog `vet` typed by Vet, clear rex's `owner` and
+  `walkers`, and select rex. Click `workspace.properties.slot.<owner's id>.value.0`: the list reads
+  *Type to filter*, *not shown*, then each Person and Employee by its header, the two without a name
+  with *Snapshots, 1 of 2* and *2 of 2*, and no id. Type `jim` and press Enter: `uml.slot.list` gives
+  jim's id, the card reads `owner = jim`, `document.inspect` names one undo step, and undo clears it.
+  Open it and press Escape: nothing changed. Press the row `….value.0.<id>` of the second without a
+  name: `uml.slot.list` gives that id. Pick it again: no step. *not shown*, `….value.0.not-shown`,
+  takes the row off the card. On `walkers` pick don, then jim after *Add value*: the second list has
+  no don, and `uml.slot.list` gives both in that order. Change the first to the one without a name:
+  jim stays second. Remove it: jim is left. On `vet` the list says *No object is an instance of Vet
+  yet.* and has no row. Open `owner`'s list, then click another object on the diagram: the list is
+  gone, and neither object changed. Open it again and give `owner` another object with `$V exec
+  uml.slot.set`: the list closes, the panel says *This changed while you were choosing, so nothing was
+  written. Choose again.*, whole and under no control, and the value is the one just given.
+- Not kept (OD-16): save, type `old` for age, Enter. `document.inspect` gives `"unsaved": true` and the
   status bar *Unsaved changes*. Click `workspace.header.project.0.close`: the question shows
   (`close-ask.save`, `.cancel`, `.discard`). Save keeps the tab, the status bar saying that a value
-  typed in Properties could not be kept. After Cancel, press into the field and Escape: `"unsaved":
+  typed in Properties is not kept yet. After Cancel, press into the field and Escape: `"unsaved":
   false`, and the tab closes without a question.
-- Compare OD-14 with `workspace-slot-editor`, `-typing`, `-replace` and `-narrow`.
+- Compare OD-15 with `workspace-object-picker`, `-filtered`, `-several`, `-none`, `-alike` and
+  `-narrow`.
 - Compare OD-11 and OD-12 with the offscreen screens `workspace-object-slots`, which is Figure 9.29 of UML
   2.5.1, `workspace-object-slots-cut` and `workspace-object-slots-afar`.
 
@@ -180,6 +200,9 @@ Then:
 - `app_click` on a field sets its cursor without giving it the keyboard, so Escape does nothing. Press
   into it with `app_drag` from a point to the same point. The panel moves as a line gains or loses its
   type check: run `ui.inspect` again before the next click.
+- `app_click` on a value's select opens its list and then reports that the pop-up's options could not be
+  read. Take it in a call of its own and go on in the next: letters, the arrows, Enter and Escape
+  reach the list with `app_key`.
 - `app_click` on the canvas presses the canvas as a whole and selects no card. Use `app_drag` from a
   point to the same point. Two of them are too slow for a double click, and `app_key` refuses
   Shift+Delete.
