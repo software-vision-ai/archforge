@@ -253,6 +253,8 @@ enum Act {
 /// took the keyboard from it is done.
 struct Frame {
     object: Uuid,
+    /// The open diagram, when it shows the object.
+    diagram: Option<Uuid>,
     /// What was being typed as the frame began, each taken by the field that shows it.
     was: Vec<SlotEdit>,
     /// What is still being typed, or was refused.
@@ -365,7 +367,17 @@ pub(crate) fn section(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: 
     if let Some(other) = keyed.take_if(|k| k.object != object) {
         ui.memory_mut(|m| m.surrender_focus(other.id));
     }
-    let mut frame = Frame { object, was, open: Vec::new(), written: Vec::new(), asked: Vec::new(), under: None, menu_drawn: false, keyed };
+    let mut frame = Frame {
+        object,
+        diagram: diagram.map(|(id, _)| id),
+        was,
+        open: Vec::new(),
+        written: Vec::new(),
+        asked: Vec::new(),
+        under: None,
+        menu_drawn: false,
+        keyed,
+    };
     for line in &lines {
         let top = y;
         y = attribute(cx, ui, p, (left, width), y, line, &mut frame);
@@ -460,6 +472,12 @@ fn attribute(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, (left, width): (f32, 
     }
     if let Some(was) = line.type_shown {
         let (mut on, check) = (was, format!("{id}.type"));
+        // Changed elsewhere, or for another diagram, since the keyboard came to it: the key would undo that.
+        let (eid, now) = (egui_id(&check), (frame.diagram, was));
+        let reached = ui.memory_mut(|m| m.data.remove_temp::<(Option<Uuid>, bool)>(eid));
+        if ui.memory(|m| m.has_focus(eid)) && reached.is_some_and(|reached| reached != now) {
+            ui.memory_mut(|m| m.surrender_focus(eid));
+        }
         archforge_shell_api::panels::check_cx(cx, ui, p, pos2(left, y + 2.0), &check, &tr("Show type on this diagram"), &mut on);
         ui.ctx().accesskit_node_builder(egui_id(&check), |node| {
             node.set_role(Role::CheckBox);
@@ -468,6 +486,8 @@ fn attribute(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, (left, width): (f32, 
         });
         if on != was {
             frame.asked.push((line.feature, Act::ShowType(on)));
+        } else if ui.memory(|m| m.has_focus(eid)) {
+            ui.memory_mut(|m| m.data.insert_temp(eid, now));
         }
         y += 24.0;
     }
@@ -898,7 +918,7 @@ fn typed(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, at: Rect, line: &Line, va
     let before = text.clone();
     let refused = edit.as_ref().and_then(|e| e.refused.clone());
     ui.painter().rect_filled(at, 6.0, p.field);
-    let look = Field { id: &id, at, right: at.right() - 8.0, hint, refused: refused.is_some(), said, escapes: true, most: usize::MAX };
+    let look = Field { id: &id, at, right: at.right() - 8.0, hint, refused: refused.as_deref(), said, escapes: true, most: usize::MAX };
     let eid = egui_id(&id);
     if !ui.memory(|m| m.has_focus(eid)) {
         // The field has held other values, and other objects': their cursor and what they undo are not its.
@@ -946,8 +966,9 @@ fn typed(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, at: Rect, line: &Line, va
 }
 
 /// Takes a paste into the field `id`, which holds `text`, out of the frame's events where the two, without
-/// what is selected and so replaced, are longer than any value as it is typed, each of whose characters may take two: the panel says so, and the
-/// clipboard has it still. A shorter one is refused as it is entered, and stays in the field.
+/// what is selected and so replaced, are longer than any value as it is typed, each of whose characters may
+/// take two: the panel says so, and the clipboard has it still. A shorter one is refused as it is entered,
+/// and stays in the field.
 fn refuse_long_paste(cx: &mut Ctx, ui: &egui::Ui, id: egui::Id, text: &str) {
     if !ui.memory(|m| m.has_focus(id)) || !ui.input(|i| i.events.iter().any(|event| matches!(event, egui::Event::Paste(_)))) {
         return;
@@ -1072,7 +1093,8 @@ fn commit(cx: &mut Ctx, edit: &SlotEdit) -> Result<bool, Unwritten> {
         return Err(Unwritten::Meanwhile(match now.values.len() {
             2.. if whole => ALL_CHANGED,
             count if whole || edit.place < count => CHANGED,
-            1.. if now.of_type != edit.was.of_type => RETYPED,
+            // Typed over a value, that one is gone, whatever the type is now.
+            count if now.of_type != edit.was.of_type && (count > 0 || edit.was.values.is_empty()) => RETYPED,
             _ => GONE,
         }));
     }

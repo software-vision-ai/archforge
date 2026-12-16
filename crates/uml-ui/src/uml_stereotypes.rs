@@ -528,7 +528,7 @@ fn value_line(
                 at: field,
                 right: inner_right,
                 hint,
-                refused: refused.is_some(),
+                refused: refused.as_deref(),
                 said,
                 escapes: false,
                 most: archforge_uml::values::MAX_TEXT,

@@ -56,8 +56,9 @@ pub(crate) struct Field<'a> {
     pub right: f32,
     /// What it shows, muted, while it is empty.
     pub hint: &'a str,
-    /// Whether its text was refused: it is ringed in the danger's colour.
-    pub refused: bool,
+    /// Why its text was refused, when it was: it is ringed in the danger's colour, and assistive technology
+    /// says why.
+    pub refused: Option<&'a str>,
     /// What assistive technology says it is.
     pub said: String,
     /// Whether Escape gives up what is typed ([`Typed::Cancelled`]); else the keyboard only leaves
@@ -104,7 +105,11 @@ pub(crate) fn field(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, f: Field<'_>, 
     let out = edit.show(&mut ui.new_child(egui::UiBuilder::new().max_rect(inner)));
     let resp = &out.response;
     let _ = (**resp).clone().accessible_name(f.said);
-    if f.refused {
+    if let Some(why) = f.refused {
+        ui.ctx().accesskit_node_builder(eid, |node| {
+            node.set_description(why);
+            node.set_invalid(egui::accesskit::Invalid::True);
+        });
         paint.rect_stroke(f.at, 6.0, Stroke::new(1.0, p.danger), StrokeKind::Inside);
     } else if resp.has_focus() {
         paint.rect_stroke(f.at, 6.0, Stroke::new(1.0, p.focus), StrokeKind::Inside);

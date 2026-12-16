@@ -1688,6 +1688,63 @@ fn more_values_than_a_command_takes_are_locked_and_counted() {
     assert_eq!(fields(&h), 2, "a field and what removes it");
 }
 
+/// A type an agent shows or hides after the keyboard came to its check is not turned back by the key meant
+/// for what it said then. The key works again once the keyboard comes back to it.
+#[test]
+fn a_key_on_show_type_turns_back_no_change_made_since() {
+    let (mut tc, made) = zoo();
+    run(&mut tc, "uml.slot.set", json!({ "object": made["rex"].to_string(), "feature": "age", "values": ["7"] })).unwrap();
+    open(&mut tc, made["Pets"]);
+    select(&mut tc, &made["rex"].to_string());
+    let mut h = panel(tc);
+    let check = at(&made, "age", "type");
+    let shown = |h: &Panel| is_on(h, "Show the type of age on this diagram");
+    focus(&mut h, &check);
+    assert!(focused(&h, &check) && !shown(&h));
+    let params = json!({ "diagram": made["Pets"].to_string(), "object": made["rex"].to_string(), "feature": "age", "show": true });
+    h.state_mut().session.as_mut().unwrap().execute("uml.slot.show-type", &params).unwrap();
+    h.run();
+    key(&mut h, egui::Key::Space, egui::Modifiers::NONE);
+    assert!(shown(&h), "the agent's stays");
+    focus(&mut h, &check);
+    for on in [false, true] {
+        key(&mut h, egui::Key::Space, egui::Modifiers::NONE);
+        assert_eq!(shown(&h), on, "its own keys go on");
+    }
+}
+
+/// Assistive technology hears on the field why its text was refused.
+#[test]
+fn a_refusal_is_the_fields_description() {
+    let (tc, made) = zoo();
+    let mut h = panel(tc);
+    let field = at(&made, "age", "value.0");
+    let told = |h: &Panel| {
+        let node = h.get_by_role_and_label(egui::accesskit::Role::TextInput, "age: not shown");
+        let node = node.accesskit_node();
+        (node.description(), node.data().invalid())
+    };
+    assert_eq!(told(&h).1, None);
+    enter(&mut h, &field, "old");
+    let (why, invalid) = told(&h);
+    assert!(why.is_some_and(|why| why.contains("old is no value of age")));
+    assert_eq!(invalid, Some(egui::accesskit::Invalid::True));
+}
+
+/// What is typed for an attribute that had nothing is told of its new type, not of a value that went.
+#[test]
+fn a_type_changed_under_a_first_value_is_said() {
+    let (tc, made) = zoo();
+    let mut h = panel(tc);
+    retype(&mut h, &at(&made, "name", "value.0"), "007");
+    let params = json!({ "attribute": made["name"].to_string(), "type": "Integer" });
+    h.state_mut().session.as_mut().unwrap().execute("uml.attribute.set", &params).unwrap();
+    h.run();
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    assert!(painted(&h).iter().any(|t| t.contains("type changed while you typed")), "{:?}", painted(&h));
+    assert_eq!(values(&mut h, made["rex"], "name"), Json::Null);
+}
+
 /// Nor does it open where the read-only value changed as it was pressed.
 #[test]
 fn a_pick_that_replaces_opens_for_no_value_changed_under_the_press() {
