@@ -1279,15 +1279,17 @@ fn a_link_refused_is_said_in_the_chosen_language() {
 /// A slot refused is said from its reason in the chosen language: a feature its object's classifiers do
 /// not have, a name several share, several slots for one feature, none to clear, and values a slot
 /// does not take, none given or null beside another (AR-952), or naming no object, several, no
-/// object at all or one of another class where its values are objects (AR-955).
+/// object at all or one of another class where its values are objects, and an object a slot names
+/// given classifiers its type does not take (AR-955).
 #[test]
 fn a_slot_refused_is_said_in_the_chosen_language() {
-    use archforge_engine::{Reason, SlotRule, ValueMisfit, Values};
+    use archforge_engine::{Reason, SlotNames, SlotRule, ValueMisfit, Values};
     let _tc = context();
     let said = |reason: &Reason| archforge_shell_api::panels::said(UIS, reason);
     let slot = |why| Reason::SlotRefused { object: "don : Person".into(), feature: "age".into(), why };
     let values = |misfit| Reason::Values(Box::new(Values { property: "age".into(), misfit }));
     let objects = |misfit| Reason::Values(Box::new(Values { property: "owner".into(), misfit }));
+    let names = || Reason::SlotNames(Box::new(SlotNames { slot: "rex.owner".into(), object: "jim".into(), ty: "Person".into() }));
     let no_object = || ValueMisfit::NoObject { value: "bill".into() };
     let no_instance = || ValueMisfit::NoInstance { object: "rex".into(), ty: "Person".into() };
     for (reason, words) in [
@@ -1303,6 +1305,7 @@ fn a_slot_refused_is_said_in_the_chosen_language() {
         (objects(ValueMisfit::NotAnObject { name: "Person".into(), kind: "class" }), "Person is a class, not an object."),
         (objects(ValueMisfit::NotAnObject { name: "0f".into(), kind: "link" }), "0f is a link, not an object."),
         (objects(no_instance()), "rex is not an instance of Person, the type of owner."),
+        (names(), "rex.owner names jim as an instance of Person. Clear that value first."),
     ] {
         assert_eq!(said(&reason).as_deref(), Some(words), "{reason:?}");
     }
@@ -1317,6 +1320,7 @@ fn a_slot_refused_is_said_in_the_chosen_language() {
         Some("Aucun objet n’a le nom ou l’identifiant bill. Indiquez un objet sans nom par son identifiant.")
     );
     assert_eq!(said(&objects(no_instance())).as_deref(), Some("rex n’est pas une instance de Person, le type de owner."));
+    assert_eq!(said(&names()).as_deref(), Some("rex.owner désigne jim comme instance de Person. Effacez d’abord cette valeur."));
     set_language("en");
 }
 

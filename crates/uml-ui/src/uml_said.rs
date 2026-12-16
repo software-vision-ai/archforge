@@ -441,6 +441,10 @@ fn profile_said(uis: &[&'static dyn NotationUi], reason: &Reason) -> Option<Stri
         | Reason::ObjectsRepeat { .. }
         | Reason::ObjectsName(_) => objects_said(reason)?,
         Reason::SlotRefused { object, feature, why } => slot_said(object, feature, *why),
+        Reason::SlotNames(n) => fmt(
+            &tr("{slot} names {object} as an instance of {type}. Clear that value first."),
+            &[("slot", &n.slot), ("object", &n.object), ("type", &n.ty)],
+        ),
         other => return links_said(uis, other).or_else(|| crate::uml_stereotypes::said(uis, other)),
     })
 }

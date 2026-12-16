@@ -292,6 +292,7 @@ str		The object {object} has no slot for {feature}, so there is nothing to clear
 str		The object {object} has no slot for {feature}, so there is no type to show.	对象 {object} 没有 {feature} 的槽，因此没有可显示的类型。
 plural		A link of {association} has an object at its {n} end.	{association} 的链接在其 {n} 个端上各有一个对象。
 str		{object} is not an instance of {type}, the type of the end {end}.	{object} 不是端 {end} 的类型 {type} 的实例。
+str		{slot} names {object} as an instance of {type}. Clear that value first.	{slot} 将 {object} 作为 {type} 的实例引用。请先清除该值。
 str		{name} is an association class. Its link would be an object too, which Archforge does not make yet.	{name} 是关联类。它的链接也将是对象，Archforge 尚不创建这种链接。
 str		There is no end {at}. Give a place from 0 to {last}.	没有端 {at}。请给出 0 到 {last} 之间的位置。
 str		The end {name} is given twice. Give each end one object.	端 {name} 给出了两次。请为每个端给出一个对象。

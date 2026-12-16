@@ -265,6 +265,9 @@ pub enum Reason {
     /// The object at a link's end is no instance of the end's type, by a classifier that is it,
     /// specializes it or realizes it (AR-964).
     EndMisfit(Box<EndMisfit>),
+    /// An object's slot names the object as an instance of its feature's type, which the object
+    /// would no longer be, so it keeps its classifiers (AR-955).
+    SlotNames(Box<SlotNames>),
     /// The association class `name` has links that are objects too, link objects, which are not
     /// made yet (AR-964).
     LinkObject { name: Box<str> },
@@ -1018,6 +1021,17 @@ pub enum Instance {
     Link,
     /// An enumeration's literal.
     Literal,
+}
+
+/// What a [`Reason::SlotNames`] names; boxed in the reason, so the error stays small.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SlotNames {
+    /// The slot by its object and its feature, as `don.owner`.
+    pub slot: Box<str>,
+    /// The object it names, by its name or its header.
+    pub object: Box<str>,
+    /// The name of the feature's type.
+    pub ty: Box<str>,
 }
 
 /// What a [`Reason::EndMisfit`] names; boxed in the reason, so the error stays small.

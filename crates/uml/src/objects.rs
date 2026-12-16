@@ -42,7 +42,7 @@ use std::collections::BTreeSet;
 
 use archforge_diagram::ProjectView;
 use archforge_diagram::figure::{CardTitle, TitleClassifier};
-use archforge_engine::{CommandError, CommandSpec, Ctx, Facts, Instance, ObjectsMisfit, ObjectsName, Params, Reason, cmd};
+use archforge_engine::{CommandError, CommandSpec, Ctx, Facts, Instance, ObjectsMisfit, ObjectsName, Params, Reason, SlotNames, cmd};
 use archforge_mof::{Obj, Store, TypeRef, Uuid, Value};
 use serde_json::{Value as Json, json};
 
@@ -50,7 +50,7 @@ use crate::applications::{Misfit, misfit};
 use crate::commands::{check_name, fail, has_packages, id_of, name_of, refuse, set_name, short, text, uuid_of, what, with_article};
 use crate::profiles::is_kind;
 use crate::reads::Reads;
-use crate::slots::slottable_features;
+use crate::slots::{object_type, slottable_features};
 use crate::{
     CLASSIFIER, ENUMERATION_LITERAL, INSTANCE_SPECIFICATION, INTERFACE, PACKAGE, SLOT, STRUCTURAL_FEATURE, instance_specification, instance_value,
     package, slot, typed_element,
@@ -616,6 +616,23 @@ fn stranded(store: &Store, o: Obj, was: &[Obj], to: &[Obj]) -> Result<Vec<Obj>, 
     Ok(empty)
 }
 
+/// The refusal, under `classifiers`, of giving the object `o` the classifiers `to` for `was`: none
+/// while every object's slot that names it as an instance of its feature's type
+/// ([`crate::slots::object_type`]) still finds it one ([`instance_of`]); else the first that would
+/// not, as `rex.owner names jim as an instance of Person, which it would no longer be; clear or
+/// change that value first`, typed as [`Reason::SlotNames`]. A value that names no instance of the
+/// type already, as a file may give one, is no change of this one's.
+fn named_as_refusal(store: &Store, o: Obj, was: &[Obj], to: &[Obj]) -> Option<CommandError> {
+    let (s, ty) = naming(store, [o]).into_iter().find_map(|(v, _)| {
+        let s = slot_holding(store, v).filter(|s| object_of(store, *s).is_some())?;
+        let ty = object_type(store, store.get(s, slot::DEFINING_FEATURE).ok()?.as_ref()?)?;
+        (instance_of(store, was, ty) && !instance_of(store, to, ty)).then_some((s, ty))
+    })?;
+    let (slot, object, ty) = (slot_name(store, s), crate::links::object_said(store, o), name_of(store, ty));
+    let said = format!("{slot} names {object} as an instance of {ty}, which it would no longer be; clear or change that value first");
+    Some(refuse("classifiers", said).because(Reason::SlotNames(Box::new(SlotNames { slot: slot.into(), object: object.into(), ty: ty.into() }))))
+}
+
 /// `uml.object.add`: an object in a package, named or anonymous, an instance of the classifiers
 /// given, in their order; selected.
 fn object_add(ctx: &mut C<'_>, p: &Params) -> R {
@@ -678,13 +695,17 @@ fn object_move(ctx: &mut C<'_>, p: &Params) -> R {
 /// `uml.object.set`: an object changed, each field left out keeping its value: its classifiers
 /// replaced, in the order given, the slots that strands going with them while empty ([`stranded`]).
 /// The classifiers it has already are no change. A link with it at an end keeps finding it an
-/// instance of that end's type ([`crate::links::reclassify_refusal`]).
+/// instance of that end's type ([`crate::links::reclassify_refusal`]), and an object's slot that
+/// names it an instance of its feature's ([`named_as_refusal`], AR-955).
 fn object_set(ctx: &mut C<'_>, p: &Params) -> R {
     let o = id_of(ctx.doc, p, "object", INSTANCE_SPECIFICATION, "an object")?;
     if let Some(to) = classifiers_param(ctx.doc, p, "classifiers")? {
         let was = classifiers_of(ctx.doc, o);
         if was != to {
             if let Some(refused) = crate::links::reclassify_refusal(ctx.doc, "classifiers", o, &to) {
+                return Err(refused);
+            }
+            if let Some(refused) = named_as_refusal(ctx.doc, o, &was, &to) {
                 return Err(refused);
             }
             let empty = stranded(ctx.doc, o, &was, &to)?;
@@ -787,7 +808,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
                 "object: string; the object's id; every field left out keeps its value\n",
                 "classifiers: array?; its classifiers in place of those it has, in order, ",
                 classifiers_line!(),
-                "; [] leaves it unclassified; a slot of an attribute only the classifiers it had have, owned or inherited, goes with them when empty and refuses the change while it holds a value; left out, kept"
+                "; [] leaves it unclassified; a slot of an attribute only the classifiers it had have, owned or inherited, goes with them when empty and refuses the change while it holds a value; refused too while a link has it at an end, or an object's slot names it, as an instance of a type it would no longer be; left out, kept"
             ),
             has_objects,
             object_set

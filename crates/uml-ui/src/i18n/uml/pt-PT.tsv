@@ -292,6 +292,7 @@ str		The object {object} has no slot for {feature}, so there is nothing to clear
 str		The object {object} has no slot for {feature}, so there is no type to show.	O objeto {object} não tem nenhuma ranhura para {feature}, por isso não há nenhum tipo para mostrar.
 plural		A link of {association} has an object at its {n} end.	Uma ligação de {association} tem um objeto na sua {n} extremidade.|Uma ligação de {association} tem um objeto em cada uma das suas {n} extremidades.
 str		{object} is not an instance of {type}, the type of the end {end}.	{object} não é uma instância de {type}, o tipo da extremidade {end}.
+str		{slot} names {object} as an instance of {type}. Clear that value first.	{slot} indica {object} como instância de {type}. Limpe primeiro esse valor.
 str		{name} is an association class. Its link would be an object too, which Archforge does not make yet.	{name} é uma classe de associação. A sua ligação seria também um objeto, que o Archforge ainda não cria.
 str		There is no end {at}. Give a place from 0 to {last}.	Não existe a extremidade {at}. Indique uma posição de 0 a {last}.
 str		The end {name} is given twice. Give each end one object.	A extremidade {name} é indicada duas vezes. Indique um objeto para cada extremidade.

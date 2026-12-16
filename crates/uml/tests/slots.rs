@@ -8,7 +8,7 @@
 
 use archforge_diagram::ProjectView;
 use archforge_diagram::figure::{Card, Lead};
-use archforge_engine::{Accepted, CommandError, EngineError, Instance, Options, Reason, Session, SlotRule, ValueMisfit, Values};
+use archforge_engine::{Accepted, CommandError, EngineError, Instance, Options, Reason, Session, SlotNames, SlotRule, ValueMisfit, Values};
 use archforge_mof::{ClassId, CompositeSlabs, Obj, Store, Uuid, Value, rows};
 use archforge_uml::slots::slottable_features;
 use archforge_uml::values::{self, Value as Given};
@@ -1177,6 +1177,42 @@ fn a_value_naming_an_object_goes_with_it_whatever_holds_it() {
         let left = st.list(holder, instance_specification::SLOT).unwrap();
         assert!(left.iter().all(|s| st.get(s.as_ref().unwrap(), slot::DEFINING_FEATURE).unwrap().as_ref() != Some(owner)), "{holder:?}");
     }
+}
+
+/// An object a slot names keeps being an instance of the slot's type: given classifiers that
+/// leave it none, it is refused, typed with the slot, the object and the type, and keeps its own;
+/// given one that specializes the type, realizes an interface or leaves another slot's type alone,
+/// it changes. Once the value is cleared it takes any.
+#[test]
+fn an_object_a_slot_names_stays_an_instance_of_the_slots_type() {
+    let mut k = kennel();
+    let [employee, vet, nurse, dog] = ["Employee", "Vet", "Nurse", "Dog"].map(|n| k.named(n));
+    let (jim, nameless) = (k.jim.clone(), k.nameless.clone());
+    let eve = k.object("eve", "Vet");
+    let names =
+        |slot: &str, object: &str, ty: &str| Some(Reason::SlotNames(Box::new(SlotNames { slot: slot.into(), object: object.into(), ty: ty.into() })));
+    k.set("carer", json!(["eve"]));
+    for (object, said, to) in [(&jim, "jim", json!([dog])), (&nameless, ": Person", json!([]))] {
+        k.set("owner", json!([object]));
+        let e = refusal(&mut k.s, "uml.object.set", json!({ "object": object, "classifiers": to }));
+        assert_eq!((e.key.as_deref(), e.reason), (Some("classifiers"), names("rex.owner", said, "Person")), "{}", e.message);
+        one_step(&mut k.s, "uml.object.set", json!({ "object": object, "classifiers": [dog, employee] }));
+    }
+    one_step(&mut k.s, "uml.object.set", json!({ "object": jim, "classifiers": [dog] }));
+    let e = refusal(&mut k.s, "uml.object.set", json!({ "object": eve, "classifiers": [dog] }));
+    assert_eq!(e.reason, names("rex.carer", "eve", "Carer"), "{}", e.message);
+    one_step(&mut k.s, "uml.object.set", json!({ "object": eve, "classifiers": [nurse] }));
+    one_step(&mut k.s, "uml.object.set", json!({ "object": eve, "classifiers": [vet] }));
+    run(&mut k.s, "uml.slot.clear", json!({ "object": k.rex, "feature": "carer" }));
+    one_step(&mut k.s, "uml.object.set", json!({ "object": eve, "classifiers": [dog] }));
+    // eve, a Dog now, named as a Person's boss by a file alone, was no instance before either.
+    let boss = listed(&mut k.s, &k.don).remove(0)["id"].as_str().unwrap().to_string();
+    let mut st = reopened(&k.s, 1 << 40);
+    let (don, boss, named) = (obj(&st, &k.don), obj(&st, &boss), Given::Instance(obj(&st, &eve)));
+    let v = values::make(&mut st, &named, None).unwrap();
+    file_slot(&mut st, don, boss, &[v]);
+    k.s = session_over(st);
+    one_step(&mut k.s, "uml.object.set", json!({ "object": eve, "classifiers": [] }));
 }
 
 /// What goes with the object anyway is no value it loses: its own naming it, one in an object

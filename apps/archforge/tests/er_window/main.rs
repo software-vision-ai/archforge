@@ -1379,8 +1379,8 @@ fn every_reason() -> Vec<archforge_engine::Reason> {
     use archforge_diagram::project::{ELEMENT, NOTATION_ELEMENT};
     use archforge_engine::{
         Accepted, BindingFault, DefaultKind, End, EndMisfit, GenerationRule, InUse, Instance, LiteralValued, MappingRule, NoProperty, NotOneOf,
-        ObjectsMisfit, ObjectsName, Parameter, Reason, Revision, SequenceRule, SizeRule, SlotRule, TargetRule, TypeInUse, Unextended, Used,
-        ValueMisfit, Values, WordPlace,
+        ObjectsMisfit, ObjectsName, Parameter, Reason, Revision, SequenceRule, SizeRule, SlotNames, SlotRule, TargetRule, TypeInUse, Unextended,
+        Used, ValueMisfit, Values, WordPlace,
     };
     // UML's kinds and relationships, ER's, the diagrams', and the words of a side, a part, an axis
     // or a notation.
@@ -1533,6 +1533,7 @@ fn every_reason() -> Vec<archforge_engine::Reason> {
         Reason::ObjectsClassified { name: "parenthood".into(), objects: Box::new([]), count: 1, kind: Instance::Link },
         Reason::EndCount { association: "parenthood".into(), ends: 2, given: 1 },
         Reason::EndMisfit(Box::new(EndMisfit { object: "rex".into(), end: "son".into(), ty: "Person".into() })),
+        Reason::SlotNames(Box::new(SlotNames { slot: "rex.owner".into(), object: "jim".into(), ty: "Person".into() })),
         Reason::LinkObject { name: "Ownership".into() },
         Reason::SlotRefused { object: "don".into(), feature: "age".into(), why: SlotRule::NotItsFeature },
         Reason::SlotRefused { object: "don".into(), feature: "age".into(), why: SlotRule::SharedName },
