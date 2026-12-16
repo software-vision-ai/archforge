@@ -62,6 +62,8 @@ pub struct Picker {
     opened: bool,
     /// It was typed into this frame ([`take_keys`]).
     typed: bool,
+    /// The object whose row the keys reached or the pointer went down on.
+    aimed: Option<Uuid>,
 }
 
 /// The rows of the objects `feature` takes, in the order Models lists them.
@@ -158,6 +160,10 @@ pub(crate) fn list(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, pick: &Pick<'_>) ->
     offered.filter_by(&picker.filter);
     let left: Vec<&Row> = offered.left.iter().filter_map(|i| offered.rows.get(*i)).filter(|r| !pick.taken.contains(&r.object)).collect();
     let (opened, typed) = (std::mem::take(&mut picker.opened), std::mem::take(&mut picker.typed));
+    // What is typed takes rows away too, which the person sees.
+    if !typed && picker.aimed.is_some_and(|o| !left.iter().any(|r| r.object == o)) {
+        cx.panels.notice = Some(tr(crate::uml_slots::MEANWHILE));
+    }
     let filtering = !picker.filter.is_empty();
     let leaves = pick.leaves && !filtering && !left.is_empty();
     let first = usize::from(leaves);
@@ -199,6 +205,9 @@ pub(crate) fn list(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, pick: &Pick<'_>) ->
     if let Some(key) = reached {
         ui.ctx().accesskit_node_builder(egui_id(pick.id), |node| node.set_active_descendant(row(key).accesskit_id()));
     }
+    let down = |key: &&str| ui.ctx().read_response(row(key)).is_some_and(|r| r.is_pointer_button_down_on());
+    let pressed = ui.input(|i| i.pointer.any_down()).then(|| keys.iter().copied().find(down)).flatten();
+    picker.aimed = pressed.or(reached).and_then(Uuid::parse);
     let picked = picked.map(|i| i.checked_sub(first).and_then(|i| left.get(i)).map(|r| r.object));
     picker.offered = Some(offered);
     if let Some(uml) = uml_mut(cx.notation_states) {

@@ -19,7 +19,7 @@
 //! An agent may change the model at any moment, so a click, a key and a pick are done only on what they were
 //! made on: the line as it was when the pointer went down ([`unpressed`]) and the values as they were when
 //! the keyboard came ([`Keyed`]) or the list opened ([`Opened`]), an object among them by its id, never by
-//! its name. On anything else they write nothing.
+//! its name. On anything else they write nothing, and the panel says so ([`MEANWHILE`]).
 
 use archforge_mof::{Obj, Store, Uuid};
 use archforge_uml::slots::{Listed, ReadBack, read_back_within};
@@ -64,6 +64,8 @@ const ALL_CHANGED: &str = "The values changed while you typed, so yours was not 
 const RETYPED: &str = "The attribute's type changed while you typed, so yours was not written. Enter it again to add it.";
 const PASTE_TOO_LONG: &str = "The text pasted is too long and was left out. A value has at most {n} characters.";
 const OBJECT_GONE: &str = "The object is gone, so “{text}” was not written.";
+/// What a click, a key or a pick that came to nothing says, as what it was on changed first.
+pub(crate) const MEANWHILE: &str = "This changed while you were choosing, so nothing was written. Choose again.";
 
 /// A value typed and not yet written: the object and the attribute it is typed for, the values the object
 /// had as the keyboard came to its field, and why it was refused, when it was.
@@ -429,15 +431,20 @@ pub(crate) fn section(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: 
         }
     }
     // One whose values changed or whose control went is closed, or it would be there again as they come back.
+    let mut meanwhile = false;
     if slot_menu(cx) && !frame.menu_drawn {
         cx.panels.menu = None;
+        meanwhile = opened(ui).is_some_and(|o| o.object == object) && !cx.looking_only;
     }
     let lines = lines.into_iter().map(Line::by_ids).collect();
-    unpressed(cx, ui, &mut frame, (object, diagram.map(|(id, _)| id)), lines);
+    meanwhile |= unpressed(cx, ui, &mut frame, (object, diagram.map(|(id, _)| id)), lines);
     // What no field shows any more, as its attribute takes no typed value now: the panel says it.
     lost.append(&mut frame.was);
     let lost: Vec<String> = lost.into_iter().map(|e| e.text).filter(|text| !text.is_empty() && !cx.looking_only).collect();
     let open = done(cx, ui, frame, diagram.map(|(id, _)| id));
+    if meanwhile {
+        cx.panels.notice = Some(tr(MEANWHILE));
+    }
     if !lost.is_empty() {
         cx.panels.notice = Some(fmt(&tr(LOST), &[("text", &lost.join(", "))]));
     }
@@ -693,6 +700,11 @@ fn opens(cx: &Ctx, ui: &egui::Ui, menu: MenuId, object: Uuid, feature: Uuid, pla
     ui.memory_mut(|m| m.data.insert_temp(egui_id(OPENED), opened));
 }
 
+/// What was noted as the open menu opened ([`opens`]).
+fn opened(ui: &egui::Ui) -> Option<Opened> {
+    ui.memory(|m| m.data.get_temp::<Opened>(egui_id(OPENED)))
+}
+
 /// The open menu of `choices` the value at `place` is picked from, under `anchor`, whose control is `id`,
 /// `not shown` before them where it `leaves` the slot out. It is not drawn, and so closes ([`section`]),
 /// where the object's values change under it, as the place may be another value's then.
@@ -716,8 +728,7 @@ fn pick_from(
     // Noted as it was asked for. Another value's number is the same where a number has few digits, as in a
     // browser; another object's menu closes.
     let its = |o: &Opened| (o.menu, o.object, o.feature, o.place) == (menu, frame.object, line.feature, place);
-    let opened = ui.memory(|m| m.data.get_temp::<Opened>(egui_id(OPENED)));
-    let Some(mut opened) = opened.filter(its) else { return };
+    let Some(mut opened) = opened(ui).filter(its) else { return };
     if !opened.over.holds(cx, frame.object, line.feature) {
         return;
     }
@@ -806,11 +817,11 @@ struct Pressed {
 /// change the object, the selection or the diagram in between, and what a control says then is not what
 /// was pressed. So does what the keyboard or assistive technology asks of a line that is not as the frame
 /// before drew it. What is typed is no such change, as a field gives up the keyboard only as the pointer
-/// comes up, and is written after this.
-fn unpressed(cx: &Ctx, ui: &egui::Ui, frame: &mut Frame, shown: (Uuid, Option<Uuid>), lines: Vec<Line>) {
+/// comes up, and is written after this. Gives whether it took any back, which the panel says.
+fn unpressed(cx: &Ctx, ui: &egui::Ui, frame: &mut Frame, shown: (Uuid, Option<Uuid>), lines: Vec<Line>) -> bool {
     let key = egui_id(&format!("{SLOT_ID}.pressed"));
     let drawn = egui_id(&format!("{SLOT_ID}.drawn"));
-    let revision = revision(cx);
+    let (revision, asked) = (revision(cx), frame.asked.len());
     let now = |feature: Uuid| {
         let line = lines.iter().find(|l| l.feature == feature)?.clone();
         Some(Pressed { shown, line, had: held(cx, shown.0, feature) })
@@ -839,6 +850,7 @@ fn unpressed(cx: &Ctx, ui: &egui::Ui, frame: &mut Frame, shown: (Uuid, Option<Uu
         frame.asked.retain(|(feature, act)| same(feature) || (keyed == Some(*feature) && !matches!(act, Act::ShowType(_))));
     }
     ui.memory_mut(|m| m.data.insert_temp(drawn, std::sync::Arc::new(Drawn { shown, revision, lines })));
+    frame.asked.len() < asked
 }
 
 /// The fields or the selects of the values an attribute has, each with what takes it away when there may
@@ -1385,5 +1397,5 @@ pub(crate) fn finish(cx: &mut Ctx, subject: Option<Uuid>) {
 /// test.
 #[cfg(feature = "snapshot")]
 pub(crate) fn texts() -> impl Iterator<Item = &'static str> {
-    [QUOTES, LEFT_OVER, SEVERAL, GONE, OTHER, LOST, CHANGED, ALL_CHANGED, RETYPED, OBJECT_GONE, PASTE_TOO_LONG].into_iter()
+    [QUOTES, LEFT_OVER, SEVERAL, GONE, OTHER, LOST, CHANGED, ALL_CHANGED, RETYPED, OBJECT_GONE, PASTE_TOO_LONG, MEANWHILE].into_iter()
 }

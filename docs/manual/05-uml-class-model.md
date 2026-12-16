@@ -2770,7 +2770,9 @@ the list says so, such as *No object is an instance of Vet yet.*; make one in **
 <!-- picture: workspace-object-picker light | rex : Dog selected on Family's object diagram, the list of its owner open in Properties: Type to filter, not shown, jim : Person ticked, ann : Employee, sue : Employee, : Person and tom : Person -->
 
 An attribute that may have several objects has a box for each, and **Add value** opens the list for
-one more. If the attribute holds each object once, the list leaves out those it has already.
+one more. If the attribute holds each object once, the list leaves out those it has already. If an
+agent changes the value while its list is open, the list closes, nothing is written, and the panel
+says so.
 
 Some values come from a file and cannot be typed, such as the expression `bites / visits` or a
 text of more than 1000 characters. They are

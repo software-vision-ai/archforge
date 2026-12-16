@@ -952,6 +952,7 @@ str		The value changed while you typed, so yours was not written. Enter it again
 str		The values changed while you typed, so yours was not written. Enter it again to replace all of them.	Los valores cambiaron mientras escribías, así que el tuyo no se guardó. Introdúcelo de nuevo para reemplazarlos todos.
 str		The attribute's type changed while you typed, so yours was not written. Enter it again to add it.	El tipo del atributo cambió mientras escribías, así que tu valor no se guardó. Introdúcelo de nuevo para añadirlo.
 str		The object is gone, so “{text}” was not written.	El objeto ya no existe, así que «{text}» no se guardó.
+str		This changed while you were choosing, so nothing was written. Choose again.	Esto cambió mientras elegías, así que no se guardó nada. Elige de nuevo.
 str		The text pasted is too long and was left out. A value has at most {n} characters.	El texto pegado es demasiado largo y se ha omitido. Un valor tiene como máximo {n} caracteres.
 str		+ {n} more values	+ {n} valores más
 str		None yet. Add the classifiers it is an instance of with +.	Ninguno aún. Añade con + los clasificadores de los que es instancia.

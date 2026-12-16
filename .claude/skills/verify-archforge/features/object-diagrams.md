@@ -178,7 +178,9 @@ Then:
   no don, and `uml.slot.list` gives both in that order. Change the first to the one without a name:
   jim stays second. Remove it: jim is left. On `vet` the list says *No object is an instance of Vet
   yet.* and has no row. Open `owner`'s list, then click another object on the diagram: the list is
-  gone, and neither object changed.
+  gone, and neither object changed. Open it again and give `owner` another object with `$V exec
+  uml.slot.set`: the list closes, the panel says *This changed while you were choosing, so nothing was
+  written. Choose again.*, and the value is the one just given.
 - Compare OD-15 with `workspace-object-picker`, `-filtered`, `-several`, `-none`, `-alike` and
   `-narrow`.
 - Compare OD-11 and OD-12 with the offscreen screens `workspace-object-slots`, which is Figure 9.29 of UML

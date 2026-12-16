@@ -2396,7 +2396,7 @@ fn button(h: &mut Panel, pos: egui::Pos2, pressed: bool) {
 }
 
 /// A row is its object's, by its id: where an agent removes jim as his row is pressed or reached, nothing is
-/// picked, also where another jim of the same class stands in his row by then. Renamed,
+/// picked and the panel says so, also where another jim of the same class stands in his row by then. Renamed,
 /// he is still the one picked, unless what was typed finds him no more. The list stays open for another
 /// choice.
 #[test]
@@ -2430,12 +2430,16 @@ fn a_row_picks_the_object_it_was_chosen_for_or_none() {
                 _ => key(&mut h, egui::Key::Enter, egui::Modifiers::NONE),
             }
             h.run();
+            let said = h.state().panels.notice.clone();
             if fate == Fate::Renamed && way != "typed" {
                 assert_eq!(values(&mut h, rex, "owner"), objects(&made, &[("jim", "zed")]), "{way}");
+                assert_eq!(said, None, "{way}");
                 continue;
             }
             assert_eq!((values(&mut h, rex, "owner"), revision(h.state())), (Json::Null, was), "{fate:?}, {way}");
             assert!(h.state().panels.menu.is_some(), "{fate:?}, {way}: open");
+            // A screen reader's click on a row that went is on nothing the panel draws.
+            assert_eq!(said, (way != "screen reader").then(|| crate::uml_slots::MEANWHILE.to_string()), "{fate:?}, {way}");
             if fate == Fate::Replaced {
                 types(&mut h, if way == "typed" { "" } else { "jim" });
                 press(&mut h, &format!("{owner}.{other}"));
@@ -2446,7 +2450,7 @@ fn a_row_picks_the_object_it_was_chosen_for_or_none() {
 }
 
 /// A list picks for the values it was opened over: where an agent gives the attribute another object, or
-/// one read as the first was, the list closes and writes nothing, whatever was pressed or reached in
+/// one read as the first was, the list closes, writes nothing and says so, whatever was pressed or reached in
 /// it. A new name for the object there closes nothing.
 #[test]
 fn a_list_over_values_that_changed_closes_and_picks_nothing() {
@@ -2481,11 +2485,13 @@ fn a_list_over_values_that_changed_closes_and_picks_nothing() {
                 }
                 h.run();
                 let case = format!("{feature} {part}, {fate:?}, {by:?}");
+                let said = h.state().panels.notice.clone();
                 assert_eq!(h.state().panels.menu, None, "{case}");
                 if fate == Fate::Renamed {
                     assert!(values(&mut h, rex, feature).to_string().contains(&made["unnamed"].to_string()), "{case}");
+                    assert_eq!(said, None, "{case}");
                 } else {
-                    assert_eq!(values(&mut h, rex, feature), after, "{case}");
+                    assert_eq!((values(&mut h, rex, feature), said), (after, Some(crate::uml_slots::MEANWHILE.to_string())), "{case}");
                 }
             }
         }
@@ -2531,6 +2537,9 @@ fn a_control_acts_on_the_object_it_was_chosen_over_or_not_at_all() {
                 let opens = h.state().panels.menu.is_some();
                 assert_eq!(opens || values(&mut h, rex, feature) != after, acts, "{case}");
                 assert_eq!(opens, acts && ["value.0", "add"].contains(&part), "{case}");
+                // Said of a press: the keyboard has left the control already. Clear went with the slot's last object.
+                let late = !acts && by == By::Pointer && (fate, feature, part) != (Fate::Removed, "owner", "clear");
+                assert_eq!(h.state().panels.notice, late.then(|| crate::uml_slots::MEANWHILE.to_string()), "{case}");
             }
         }
     }

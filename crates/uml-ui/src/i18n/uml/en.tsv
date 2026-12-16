@@ -951,6 +951,7 @@ str		The value changed while you typed, so yours was not written. Enter it again
 str		The values changed while you typed, so yours was not written. Enter it again to replace all of them.	The values changed while you typed, so yours was not written. Enter it again to replace all of them.
 str		The attribute's type changed while you typed, so yours was not written. Enter it again to add it.	The attribute's type changed while you typed, so yours was not written. Enter it again to add it.
 str		The object is gone, so “{text}” was not written.	The object is gone, so “{text}” was not written.
+str		This changed while you were choosing, so nothing was written. Choose again.	This changed while you were choosing, so nothing was written. Choose again.
 str		The text pasted is too long and was left out. A value has at most {n} characters.	The text pasted is too long and was left out. A value has at most {n} characters.
 str		+ {n} more values	+ {n} more values
 str		None yet. Add the classifiers it is an instance of with +.	None yet. Add the classifiers it is an instance of with +.
