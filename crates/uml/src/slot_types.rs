@@ -27,9 +27,15 @@ fn key(diagram: Uuid, slot: Uuid) -> String {
     format!("{diagram}.{slot}")
 }
 
-/// Whether `t` is a tag of a slot's type on a diagram.
+/// The ids of the diagram and the slot that `key` is the [`key`] of; none when it is no such key.
+fn about(said: &str) -> Option<(Uuid, Uuid)> {
+    let (diagram, slot) = said.split_once('.')?;
+    Some((Uuid::parse(diagram)?, Uuid::parse(slot)?)).filter(|(d, s)| key(*d, *s) == said)
+}
+
+/// Whether `t` is a tag of a slot's type on a diagram: one of the mark, named for the two.
 pub fn is_tag(store: &Store, t: Obj) -> bool {
-    TYPES.key(store, t).is_some()
+    TYPES.key(store, t).is_some_and(|key| about(&key).is_some())
 }
 
 /// The slots among `slots` whose type `diagram` shows, in their order. A tag that lists another slot
@@ -50,7 +56,7 @@ pub(crate) fn show(store: &mut Store, diagram: Obj, slot: Obj, on: bool) -> Resu
 pub fn by_diagram(store: &Store) -> BTreeMap<Uuid, Vec<Obj>> {
     let mut out: BTreeMap<Uuid, Vec<Obj>> = BTreeMap::new();
     for (t, key) in TYPES.tags(store) {
-        let Some((diagram, slot)) = key.split_once('.').and_then(|(d, s)| Some((Uuid::parse(d)?, Uuid::parse(s)?))) else { continue };
+        let Some((diagram, slot)) = about(&key) else { continue };
         let shown = TYPES.listed(store, t).into_iter().filter(|s| store.uuid(*s) == Ok(slot));
         out.entry(diagram).or_default().extend(shown);
     }

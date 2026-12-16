@@ -647,15 +647,24 @@ fn object_card(store: &Store, o: Obj, diagram: Obj) -> Card {
 
 /// The slots of the object `o` as its card on `diagram` lists them, in the object's order: each as
 /// [`crate::objects::slot_text`] writes it, `^` before an inherited feature and the type after one
-/// whose type the diagram shows ([`crate::slot_types`]), `^age : Integer = 42`. A row starts at the
+/// whose type the diagram shows ([`crate::slot_types`]), `^age : Integer = 42`, and two features of one
+/// name with their classes, `Person::age = 42`. A row starts at the
 /// card's inset, as a slot has neither a key mark nor a visibility.
 fn slot_rows(store: &Store, o: Obj, diagram: Obj, room: &mut usize, hidden: &mut usize) -> Vec<Row> {
     let slots = crate::objects::slots(store, o);
     let listed = slots.get(..*room).unwrap_or(&slots);
     let inherited = crate::slots::inherited_among(store, o, listed);
     let typed = crate::slot_types::shown_among(store, diagram, listed);
+    let apart = crate::objects::named_apart(store, listed);
     capped(slots, room, hidden, |s| {
-        let text = crate::objects::slot_words(store, s, inherited.contains(&s), typed.contains(&s), MAX_ROW.saturating_add(1));
+        let text = crate::objects::slot_words(
+            store,
+            s,
+            apart.get(&s).map(String::as_str),
+            inherited.contains(&s),
+            typed.contains(&s),
+            MAX_ROW.saturating_add(1),
+        );
         Row { lead: Lead::Flush, cut_anywhere: true, ..Row::plain(cut(text)) }
     })
 }

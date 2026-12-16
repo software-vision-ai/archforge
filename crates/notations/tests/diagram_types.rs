@@ -518,6 +518,24 @@ fn a_shown_type_is_refused_where_another_tag_has_its_tags_name() {
     assert_eq!(state(s.doc()), one);
 }
 
+/// A tag with the mark of the shown types that names no diagram and slot sets nothing, so a comparison
+/// lists it as it does any tag (AR-953).
+#[test]
+fn a_comparison_lists_a_marked_tag_that_names_no_slot() {
+    let (s, _) = shop();
+    let before = state(s.doc());
+    let (tables, junctions) = NOTATIONS.storage();
+    let mut st = NOTATIONS.store(ids(1 << 40)).unwrap();
+    rows::restore(&mut st, &before, &tables, &junctions).unwrap();
+    let model = st.alive().find(|o| st.class_of(*o).ok() == Some(archforge_core::MODEL)).unwrap();
+    let t = st.create(archforge_core::TAG).unwrap();
+    st.set(t, archforge_core::tag::NAME, Value::str("archforge.slot-types.review")).unwrap();
+    st.set(t, archforge_core::tag::VALUE, Value::str(archforge_uml::slot_types::TAG_MARK)).unwrap();
+    st.push(model, archforge_core::model::TAG, Value::Ref(t)).unwrap();
+    let found = classified(&NOTATIONS, &before, &state(&st), |_| {}).unwrap();
+    assert!(found.iter().any(|f| f.class == archforge_core::TAG && f.kind == ChangeKind::Added), "{found:?}");
+}
+
 /// An element a merge lost leaves the list of a tag that keeps a fact about a diagram, and the project
 /// opens. A tag of any other value, however it is named, is not mended: the project is refused for the
 /// lost reference (AR-953).
