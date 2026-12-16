@@ -525,11 +525,12 @@ pub(crate) fn slot_words(store: &Store, s: Obj, named: Option<&str>, inherited: 
     let ty = feature.filter(|_| typed).and_then(|f| crate::figures::type_name(store, f));
     let mut text = if inherited { String::from("^") } else { String::new() };
     let own = feature.filter(|_| named.is_none()).and_then(|f| crate::figures::shared_name(store, f));
-    if let Some(name) = named.or(own.as_deref()) {
-        text.extend(name.chars().take(read));
+    // A name of any length leaves its value room: at most half the row, and its type a quarter.
+    if let Some(name) = named.map(str::to_string).or(own.map(|name| shortened(&name, chars / 2))) {
+        text.push_str(&name);
     }
     if let Some(ty) = ty {
-        text.push_str(&format!(" : {ty}"));
+        text.push_str(&format!(" : {}", shortened(&ty, chars / 4)));
     }
     text.push_str(" =");
     let mut written = text.chars().count();

@@ -1452,6 +1452,28 @@ fn a_card_tells_two_attributes_of_one_name_apart() {
     assert_eq!(f.rows(&d)[1..], [format!("^{said} {age} = 30"), format!("{said} {aged} = 7")]);
 }
 
+/// A name and a type of any length, as a file may have them, leave the value its place in the row.
+#[test]
+fn a_long_name_and_type_leave_the_value_in_the_row() {
+    let mut f = family();
+    let d = f.placed("D");
+    f.set("age", json!(["30"]));
+    f.show_type(&d, "age", true);
+    let age = f.id("age");
+    let f = f.edited(|st| {
+        let feature = st.by_uuid(Uuid::parse(&age).unwrap()).unwrap();
+        let ty = st.create(archforge_uml::DATA_TYPE).unwrap();
+        let (class, _) = st.container(feature).unwrap().unwrap();
+        let (package, held) = st.container(class).unwrap().unwrap();
+        st.push(package, held, Value::Ref(ty)).unwrap();
+        st.set(ty, named_element::NAME, Value::str(&"t".repeat(300))).unwrap();
+        st.set(feature, named_element::NAME, Value::str(&"n".repeat(300))).unwrap();
+        st.set(feature, typed_element::TYPE, Value::Ref(ty)).unwrap();
+    });
+    let [row] = &f.rows(&d)[..] else { panic!("one row") };
+    assert!(row.starts_with("^nnn") && row.contains("n…n") && row.contains("n : t") && row.ends_with("t = 30"), "{row}");
+}
+
 /// A value of several lines is written on the one line of its row, each break as `↵`, and an agent
 /// reads the value as it is.
 #[test]
