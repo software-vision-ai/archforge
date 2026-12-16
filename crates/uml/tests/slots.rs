@@ -1096,8 +1096,10 @@ fn remove(s: &mut S, ids: &[&String]) {
 
 /// The slots that lose a value as `root` is removed, each by its name with how many it loses.
 fn losing(st: &Store, root: &str) -> Vec<(String, usize)> {
-    let mut losing: Vec<_> =
-        objects::slots_losing_values(st, obj(st, root)).into_iter().map(|(s, n)| (objects::slot_names(st, &[s]).concat(), n)).collect();
+    let mut losing: Vec<_> = objects::slots_losing_values(st, obj(st, root))
+        .into_iter()
+        .map(|(s, n)| (objects::slot_names(st, &[s].into()).remove(&s).unwrap(), n))
+        .collect();
     losing.sort();
     losing
 }

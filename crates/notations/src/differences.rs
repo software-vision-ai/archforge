@@ -395,13 +395,16 @@ fn retypes(view: &ProjectView, old: &Store, new: &Store, kinds: &mut BTreeMap<(U
 fn value_types(old: &Store, new: &Store, kinds: &mut BTreeMap<(Uuid, ClassId), ChangeKind>) -> BTreeMap<Uuid, ValueTypes> {
     let slots_tag = |id: Uuid| [old, new].into_iter().any(|st| st.by_uuid(id).is_some_and(|t| slot_types::is_tag(st, t)));
     kinds.retain(|(id, class), _| *class != archforge_core::TAG || !slots_tag(*id));
+    let retyped = slots_retyped(old, new);
+    let slots = retyped.values().flat_map(|(shown, hidden)| shown.iter().chain(hidden)).copied().collect();
+    let names = archforge_uml::objects::slot_names(new, &slots);
+    let named = |slots: Vec<Obj>| {
+        let mut said: Vec<String> = slots.iter().filter_map(|s| names.get(s).cloned()).collect();
+        said.sort();
+        said
+    };
     let mut out = BTreeMap::new();
-    for (diagram, (shown, hidden)) in slots_retyped(old, new) {
-        let named = |slots: Vec<Obj>| {
-            let mut names = archforge_uml::objects::slot_names(new, &slots);
-            names.sort();
-            names
-        };
+    for (diagram, (shown, hidden)) in retyped {
         kinds.insert((diagram, DIAGRAM), ChangeKind::Changed);
         out.insert(diagram, ValueTypes { shown: named(shown), hidden: named(hidden) });
     }

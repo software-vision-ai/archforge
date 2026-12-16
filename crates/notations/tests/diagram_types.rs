@@ -429,15 +429,16 @@ fn a_comparison_reads_a_values_shown_type_as_the_diagrams_never_a_tags() {
     assert!(found.iter().all(|f| f.3.is_none()), "a value gone is no type hidden: {found:?}");
 }
 
-/// An object of two classes that each have an attribute `age` names each with its class, and an
-/// attribute alone of its name without (AR-953).
+/// An object of three classes that each have an attribute `age` names each with its class, the two of
+/// one name in two packages with those too, and an attribute alone of its name without (AR-953).
 #[test]
 fn a_comparison_tells_two_attributes_of_one_name_apart() {
     let (mut s, pkg) = shop();
     let d = diagram(&mut s, &pkg, "Family", Some(OBJECT_DIAGRAM_TYPE));
     let mut ages = Vec::new();
-    let classes = ["Person", "Wine"].map(|name| {
-        let class = id(&mut s, "uml.class.add", json!({ "package": pkg, "name": name }));
+    let other = id(&mut s, "uml.package.add", json!({ "parent": pkg, "name": "Other" }));
+    let classes = [(&pkg, "Person"), (&other, "Person"), (&pkg, "Wine")].map(|(package, name)| {
+        let class = id(&mut s, "uml.class.add", json!({ "package": package, "name": name }));
         ages.push(id(&mut s, "uml.attribute.add", json!({ "class": class, "name": "age", "type": "Integer" })));
         class
     });
@@ -453,7 +454,8 @@ fn a_comparison_tells_two_attributes_of_one_name_apart() {
     }
     let found = classified(&NOTATIONS, &before, &state(s.doc()), |_| {}).unwrap();
     let shown: Vec<_> = found.iter().filter_map(|f| f.value_types.as_ref()).map(|v| v.shown.clone()).collect();
-    assert_eq!(shown, [["don.Person::age", "don.Wine::age", "don.height"].map(String::from).to_vec()]);
+    let paths = ["don.Shop::Shop::Other::Person::age", "don.Shop::Shop::Person::age", "don.Wine::age", "don.height"];
+    assert_eq!(shown, [paths.map(String::from).to_vec()]);
 }
 
 /// An element a merge lost leaves the list of a tag that keeps a fact about a diagram, and the project
