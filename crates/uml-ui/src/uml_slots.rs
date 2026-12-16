@@ -224,8 +224,8 @@ enum Act {
     Remove(usize),
     /// Opens a field for one more value, or for what replaces a read-only one.
     Open,
-    /// Opens the menu that what replaces a read-only value is picked from.
-    OpenMenu(MenuId),
+    /// Opens the menu the value at a place is picked from.
+    OpenMenu(MenuId, usize),
     ShowType(bool),
 }
 
@@ -408,7 +408,7 @@ fn attribute(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, (left, width): (f32, 
             y = under;
             match choices {
                 Some(choices) if picking => y = picked(cx, ui, p, at(y), line, choices, 0, frame),
-                Some(_) if replace => frame.asked.push((line.feature, Act::OpenMenu(menu))),
+                Some(_) if replace => frame.asked.push((line.feature, Act::OpenMenu(menu, 0))),
                 _ if typing => {
                     let said = replacing(line, values).1;
                     y = past(cx, ui, p, at(y), line, 0, &said, frame);
@@ -544,13 +544,26 @@ fn picked(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, field: Rect, line: &Line, ch
     };
     let among = matches!(&line.state, State::Given(values) if values.len() > 1);
     let said = if among { format!("{}: {shown}", nth(line, place)) } else { format!("{}: {}", line.name, line.state.said()) };
+    frame.unkeyed(cx, ui, egui_id(&id));
     let resp = crate::uml_values::select(cx, ui, p, field, field.right() - 28.0, &id, (&shown, ink), said);
     archforge_shell_api::panels::focus_ring(ui.painter(), p, field, 6.0, &resp);
     frame.note_keyed(cx, ui, resp.id, line.feature);
-    archforge_shell_api::panels::select_pressed(cx, ui, &resp, line.menu(place));
+    asks_menu(cx, ui, &resp, line, place, frame);
     let leaves = !among && !matches!(line.state, State::ReadOnly(_));
     pick_from(cx, ui, p, field, &id, line, choices, place, leaves, frame);
     field.bottom() + 6.0
+}
+
+/// A press of `resp`, the select of the value at `place`: it closes its menu at once, and asks for it to
+/// open as any click asks, so that it opens only over the values it was pressed for.
+fn asks_menu(cx: &mut Ctx, ui: &egui::Ui, resp: &egui::Response, line: &Line, place: usize, frame: &mut Frame) {
+    let menu = line.menu(place);
+    let open = cx.panels.menu == Some(menu);
+    archforge_shell_api::panels::select_pressed(cx, ui, resp, menu);
+    if !open && cx.panels.menu == Some(menu) {
+        cx.panels.menu = None;
+        frame.asked.push((line.feature, Act::OpenMenu(menu, place)));
+    }
 }
 
 /// The menu a value is picked from while it is open: the object's, and the whole of what it had as
@@ -755,7 +768,7 @@ fn several(
         let add = format!("{id}.add");
         let resp = quiet_button(cx, ui, p, pos2(left - 6.0, y - 2.0), &add, &icons::PLUS, &tr("Add value"), &said);
         if let Some(choices) = &line.choices {
-            archforge_shell_api::panels::select_pressed(cx, ui, &resp, line.menu(values.len()));
+            asks_menu(cx, ui, &resp, line, values.len(), frame);
             pick_from(cx, ui, p, at(y - 4.0), &add, line, choices, values.len(), false, frame);
         } else if resp.clicked() {
             frame.asked.push((line.feature, Act::Open));
@@ -943,7 +956,7 @@ fn held(cx: &Ctx, object: Uuid, feature: Uuid) -> Had {
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return Had::default() };
     let Some(line) = listed(store, object, feature) else { return Had::default() };
     let of_type = type_id(store, line.feature);
-    let values = line.values.iter().map(|v| archforge_uml::values::held(store, *v)).collect();
+    let values = line.values.iter().map(|v| archforge_uml::values::held_within(store, *v, usize::MAX)).collect();
     Had { of_type, values, kept_as: line.values.iter().map(|v| store.class_of(*v).ok()).collect() }
 }
 
@@ -1120,9 +1133,13 @@ fn done(cx: &mut Ctx, ui: &egui::Ui, frame: Frame, diagram: Option<Uuid>) -> Vec
         // What was typed may have cleared the slot, emptied as the click took the keyboard.
         let emptied = |cx: &Ctx| went.is_some_and(|(of, _)| of == feature) && held(cx, object, feature).values.is_empty();
         let out = match act {
-            Act::OpenMenu(menu) => {
-                cx.panels.menu = Some(menu);
-                opens(cx, ui, menu, object, feature, 0);
+            Act::OpenMenu(menu, place) => {
+                // With one before it gone as the click took the keyboard, the place is another value's.
+                if went.is_none_or(|(of, gone)| of != feature || gone > place) {
+                    cx.panels.menu = Some(menu);
+                    opens(cx, ui, menu, object, feature, place);
+                    ui.ctx().request_repaint();
+                }
                 continue;
             }
             Act::Open => {

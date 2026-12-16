@@ -1199,7 +1199,7 @@ fn a_value_longer_than_its_line_shows_is_locked_and_guarded() {
     select(&mut tc, &rex.to_string());
     let mut h = panel(tc);
     assert!(!ids(&h).contains(&at(&made, "name", "value.0")) && ids(&h).contains(&at(&made, "name", "replace")));
-    assert_eq!(values(&mut h, rex, "name"), json!([{ "kind": "LiteralString", "text": long }]));
+    assert_eq!(values(&mut h, rex, "name"), json!([long]));
     let on = rect_of(&h, &at(&made, "tags", "clear")).center();
     let once = |pressed| egui::Event::PointerButton { pos: on, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };
     let rename = |h: &mut Panel, name: &str| {
@@ -1585,6 +1585,47 @@ fn one_menu_gives_way_to_another() {
     }
     press(&mut h, &format!("{status}.1"));
     assert_eq!(values(&mut h, rex, "status"), json!(["Active"]));
+}
+
+/// Nor does the list of an ordinary value open for another that took its place as it was pressed, or since
+/// the keyboard came to it.
+#[test]
+fn a_pick_opens_for_no_value_that_took_the_place_pressed() {
+    let (mut tc, mut made) = zoo();
+    let moods =
+        json!({ "class": made["Dog"].to_string(), "name": "moods", "type": made["Status"].to_string(), "multiplicity": "0..*", "unique": false });
+    let out = run(&mut tc, "uml.attribute.add", moods).unwrap();
+    made.insert("moods", Uuid::parse(out["id"].as_str().unwrap()).unwrap());
+    select(&mut tc, &made["rex"].to_string());
+    let rex = made["rex"];
+    let mut h = panel(tc);
+    let three = json!(["Active", "Retired", "Active"]);
+    for by_key in [false, true] {
+        agent(&mut h, rex, "moods", three.clone());
+        h.run();
+        let second = at(&made, "moods", "value.1");
+        if by_key {
+            focus(&mut h, &second);
+            assert!(focused(&h, &second));
+            agent(&mut h, rex, "moods", json!(["Retired", "Active"]));
+            h.run();
+            key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+        } else {
+            let on = rect_of(&h, &second).center();
+            for pressed in [true, false] {
+                h.event(egui::Event::PointerMoved(on));
+                h.event(egui::Event::PointerButton { pos: on, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE });
+                h.run_steps(1);
+                if pressed {
+                    agent(&mut h, rex, "moods", json!(["Retired", "Active"]));
+                }
+            }
+        }
+        h.run();
+        assert_eq!(h.state().panels.menu, None, "by key: {by_key}");
+    }
+    press(&mut h, &at(&made, "moods", "value.1"));
+    assert!(h.state().panels.menu.is_some(), "unchanged, it opens");
 }
 
 /// Nor does it open where the read-only value changed as it was pressed.

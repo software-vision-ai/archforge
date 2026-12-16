@@ -1305,8 +1305,7 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   until it is cleared, and the object keeps a classifier that has it. `uml_slot_list` lists every
   attribute an object may have a value for, with the classifier that owns it, its type, its
   multiplicity, whether it is inherited, and its values: null when none is set, and
-  `{kind, text}` for a value made elsewhere that no text gives back, such as an OCL expression or a
-  text of more than 1000 characters.
+  `{kind, text}` for a value made elsewhere that no text gives back, such as an OCL expression.
   Every edit elsewhere keeps such a value whole; setting the attribute replaces it. An attribute
   the object has a value for though its classifiers no longer have it comes last, with `slottable`
   false: clear it. No text names another object as a value yet.

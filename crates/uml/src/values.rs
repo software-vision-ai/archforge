@@ -511,14 +511,17 @@ pub fn read_only(store: &Store, v: Obj) -> Option<ReadOnly> {
 
 /// [`read_only`] with the first `chars` characters of what it says, and nothing past them read.
 fn read_only_within(store: &Store, v: Obj, chars: usize) -> Option<ReadOnly> {
-    // One too long is told by what the store shares, before anything copies it.
-    let whole = !is_too_long(store, v)
-        && match stored(store, v) {
-            None | Some(Value::Instance(_)) => false,
-            Some(Value::Opaque(_)) => one_body(store, v),
-            Some(_) => true,
-        };
-    let class = store.class_of(v).ok().filter(|_| !whole)?;
+    let whole = match stored(store, v) {
+        None | Some(Value::Instance(_)) => false,
+        Some(Value::Opaque(_)) => one_body(store, v),
+        Some(_) => true,
+    };
+    if whole { None } else { told(store, v, chars) }
+}
+
+/// `v` by its metaclass, with the first `chars` characters of what it says.
+fn told(store: &Store, v: Obj, chars: usize) -> Option<ReadOnly> {
+    let class = store.class_of(v).ok()?;
     let mut said = Words::new(chars);
     write_said(store, v, MAX_DEPTH, &mut said);
     Some(ReadOnly { kind: store.universe().class_name(class), text: said.text })
@@ -546,13 +549,18 @@ fn is_too_long(store: &Store, v: Obj) -> bool {
 
 /// How the value specification `v` may be given again.
 pub fn held(store: &Store, v: Obj) -> Held {
-    held_within(store, v, usize::MAX)
+    held_as(store, v, read_only(store, v))
 }
 
-/// [`held`] for a panel that draws it every frame: no more than the first `chars` characters of a value
-/// no text gives back are read.
+/// [`held`] for an editor, which draws it every frame: no more than the first `chars` characters of a value
+/// no text gives back are read, and a text longer than [`MAX_TEXT`] is one too, as no field may enter it.
 pub fn held_within(store: &Store, v: Obj, chars: usize) -> Held {
-    match read_only_within(store, v, chars) {
+    // Told by what the store shares, before anything copies it.
+    held_as(store, v, if is_too_long(store, v) { told(store, v, chars) } else { read_only_within(store, v, chars) })
+}
+
+fn held_as(store: &Store, v: Obj, read_only: Option<ReadOnly>) -> Held {
+    match read_only {
         Some(whole) => Held::ReadOnly(whole),
         None if stored(store, v) == Some(Value::Null) => Held::Null,
         None => Held::Text(text(store, v)),
