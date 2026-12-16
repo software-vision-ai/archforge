@@ -1465,6 +1465,9 @@ fn a_value_of_several_lines_is_one_row() {
     f.set("name", json!(["Don\nQuixote"]));
     assert_eq!(f.rows(&d), ["^name = \"Don↵Quixote\""]);
     assert_eq!(f.row("name")["values"], json!(["Don\nQuixote"]));
+    f.set("name", json!(["a\r\n".repeat(100)]));
+    let [row] = &f.rows(&d)[..] else { panic!("one row") };
+    assert!(row.starts_with("^name = \"a ↵a ↵") && row.ends_with('…'), "cut, and said to be: {row}");
 }
 
 /// However many objects have a slot for a feature, and so refer to it, each card marks its own slots the

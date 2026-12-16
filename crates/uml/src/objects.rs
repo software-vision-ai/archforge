@@ -533,8 +533,9 @@ pub(crate) fn slot_words(store: &Store, s: Obj, named: Option<&str>, inherited: 
         written = written.saturating_add(value.chars().count());
         text.push_str(&value);
     }
-    // A row is one line, so a line break in it is written as a sign that no text typed as `\n` reads as.
-    if text.contains(['\n', '\r']) { text.replace("\r\n", "↵").replace(['\n', '\r'], "↵") } else { text }
+    // A row is one line, so a line break in it is written as a sign that no text typed as `\n` reads as,
+    // a character for a character, so a text cut at `chars` still fills the row and reads as cut.
+    if text.contains(['\n', '\r']) { text.replace('\n', "↵").replace('\r', " ") } else { text }
 }
 
 /// Available while the model holds an object, else [`NO_OBJECTS`].
