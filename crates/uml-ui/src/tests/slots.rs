@@ -786,7 +786,7 @@ fn a_null_given_meanwhile_is_kept_and_a_field_that_goes_is_said() {
     run(h.state_mut(), "uml.object.set", json!({ "object": old.to_string(), "classifiers": [made["Being"].to_string()] })).unwrap();
     h.run();
     let notice = h.state().panels.notice.clone();
-    assert!(notice.as_deref().is_some_and(|n| n.contains("The value changed while you typed")), "{notice:?}");
+    assert!(notice.as_deref().is_some_and(|n| n.contains("“7” was not written")), "{notice:?}");
 }
 
 /// An attribute that asks for two values takes the first alone and then the second, as an object may be

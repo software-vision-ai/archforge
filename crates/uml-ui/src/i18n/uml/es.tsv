@@ -934,6 +934,7 @@ str		Quotes are part of the text. A double quote in it is written \"; typed with
 str		No classifier gives the object this attribute any more. Its slot can only be cleared.	Ningún clasificador da ya este atributo al objeto. Su ranura solo se puede borrar.
 str		The object has {n} slots for this attribute, not one. Clear them to give it a value.	El objeto tiene {n} ranuras para este atributo, en lugar de una. Bórralas para darle un valor.
 str		The value you typed over is gone, so yours was not written. Enter it again to add it.	El valor sobre el que escribías ya no existe, así que el tuyo no se guardó. Introdúcelo de nuevo para añadirlo.
+str		The attribute changed while you typed, so “{text}” was not written.	El atributo cambió mientras escribías, así que «{text}» no se guardó.
 str		The value changed while you typed, so yours was not written. Enter it again to replace the value there now.	El valor cambió mientras escribías, así que el tuyo no se guardó. Introdúcelo de nuevo para reemplazar el valor actual.
 str		None yet. Add the classifiers it is an instance of with +.	Ninguno aún. Añade con + los clasificadores de los que es instancia.
 str		Instances · {n}	Instancias · {n}

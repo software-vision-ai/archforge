@@ -51,6 +51,7 @@ const QUOTES: &str = "Quotes are part of the text. A double quote in it is writt
 const LEFT_OVER: &str = "No classifier gives the object this attribute any more. Its slot can only be cleared.";
 const SEVERAL: &str = "The object has {n} slots for this attribute, not one. Clear them to give it a value.";
 const GONE: &str = "The value you typed over is gone, so yours was not written. Enter it again to add it.";
+const LOST: &str = "The attribute changed while you typed, so “{text}” was not written.";
 const CHANGED: &str = "The value changed while you typed, so yours was not written. Enter it again to replace the value there now.";
 
 /// A value typed and not yet written: the object, the attribute and the place among its values it is
@@ -247,11 +248,11 @@ pub(crate) fn section(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: 
         y = attribute(cx, ui, p, (left, width), y, line, &mut frame);
     }
     unpressed(cx, ui, &mut frame, (object, diagram.map(|(id, _)| id)), &lines);
-    // What no field shows any more: its value went while it was typed over, and the panel says so.
-    let lost = frame.was.drain(..).any(|e| !e.text.is_empty()) && !cx.looking_only;
+    // What no field shows any more, as its attribute takes no typed value now: the panel says it.
+    let lost = frame.was.drain(..).find(|e| !e.text.is_empty()).filter(|_| !cx.looking_only);
     let open = done(cx, ui, frame, diagram.map(|(id, _)| id));
-    if lost {
-        cx.panels.notice = Some(tr(CHANGED));
+    if let Some(edit) = lost {
+        cx.panels.notice = Some(fmt(&tr(LOST), &[("text", &edit.text)]));
     }
     if let Some(uml) = uml_mut(cx.notation_states) {
         uml.slots = open;
@@ -726,7 +727,8 @@ fn given(held: &[Held]) -> Vec<Option<String>> {
     held.iter().map(text).collect::<Option<_>>().unwrap_or_default()
 }
 
-/// Gives `object` the values `values` of `feature`, or clears its slot when there are none. A slot
+/// Gives `object` the values `values` of `feature`, or clears its slot when there are none. The command
+/// reads each by the type the attribute has now, so one left from another type becomes one of this. A slot
 /// that goes while it is the selection leaves the selection on its object, whose panel this is.
 fn write(cx: &mut Ctx, object: Uuid, feature: Uuid, values: &[Option<String>]) -> Result<(), String> {
     let mut params = json!({ "object": object.to_string(), "feature": feature.to_string() });
@@ -895,5 +897,5 @@ pub(crate) fn finish(cx: &mut Ctx, subject: Option<Uuid>) {
 /// test.
 #[cfg(feature = "snapshot")]
 pub(crate) fn texts() -> impl Iterator<Item = &'static str> {
-    [QUOTES, LEFT_OVER, SEVERAL, GONE, CHANGED].into_iter()
+    [QUOTES, LEFT_OVER, SEVERAL, GONE, LOST, CHANGED].into_iter()
 }

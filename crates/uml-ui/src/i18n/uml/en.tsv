@@ -933,6 +933,7 @@ str		Quotes are part of the text. A double quote in it is written \"; typed with
 str		No classifier gives the object this attribute any more. Its slot can only be cleared.	No classifier gives the object this attribute any more. Its slot can only be cleared.
 str		The object has {n} slots for this attribute, not one. Clear them to give it a value.	The object has {n} slots for this attribute, not one. Clear them to give it a value.
 str		The value you typed over is gone, so yours was not written. Enter it again to add it.	The value you typed over is gone, so yours was not written. Enter it again to add it.
+str		The attribute changed while you typed, so “{text}” was not written.	The attribute changed while you typed, so “{text}” was not written.
 str		The value changed while you typed, so yours was not written. Enter it again to replace the value there now.	The value changed while you typed, so yours was not written. Enter it again to replace the value there now.
 str		None yet. Add the classifiers it is an instance of with +.	None yet. Add the classifiers it is an instance of with +.
 str		Instances · {n}	Instances · {n}
