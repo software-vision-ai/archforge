@@ -740,10 +740,10 @@ fn two_branches_values_of_one_attribute_never_merge_unseen() {
     assert_eq!(values, [json!(["31"]), json!(["180"])]);
 }
 
-/// AR-953: a diagram's choice of which values show their type is one tag under an id of its own, so
-/// it comes back as a project is saved and opened again, and two branches that each make it for one
-/// value merge into one tag. A branch that shows another value's type first stops on a conflict, so
-/// no choice is lost unseen. One that cleared a value whose type main shows merges, and the project
+/// AR-953: a diagram's choice to show a value's type is one tag under an id of its own, so it comes
+/// back as a project is saved and opened again, and two branches that each make it merge into one
+/// tag. A branch that makes the tag of another value stops on a conflict in the Model's list of tags,
+/// so no choice is lost unseen. One that cleared a value whose type main shows merges, and the project
 /// opens with the other types still shown (the value and its type are gone).
 #[test]
 fn the_types_a_diagram_shows_are_saved_and_merge_to_one_tag() {
@@ -783,7 +783,7 @@ fn the_types_a_diagram_shows_are_saved_and_merge_to_one_tag() {
     merge(&project, "age-a").unwrap();
     merge(&project, "age-b").expect("the same tag made on two branches merges without a conflict");
     let merged = project.read_model(&schema).unwrap();
-    let refused = merge(&project, "height").expect_err("two values added at one place of the tag's list conflict");
+    let refused = merge(&project, "height").expect_err("two tags added at one place of the Model's list conflict");
     assert!(refused.contains("conflict"), "{refused}");
     assert_eq!(project.read_model(&schema).unwrap(), merged, "the refused merge changed nothing");
     project.close().unwrap();
@@ -791,7 +791,7 @@ fn the_types_a_diagram_shows_are_saved_and_merge_to_one_tag() {
     assert_eq!((tag(opened.doc()), rows(&mut opened)), (1, typed));
     show(&mut opened, "height");
     let mut back = save_and_reopen(&env, &schema, &path, opened.doc(), "Both").expect("a project that shows types opens");
-    assert_eq!((tag(back.doc()), rows(&mut back)), (1, json!(["age : Integer = 42", "height : Integer = 180"])));
+    assert_eq!((tag(back.doc()), rows(&mut back)), (2, json!(["age : Integer = 42", "height : Integer = 180"])));
     let project = Project::open(&env.dolt, &env.opts(), &path).unwrap();
     project.prepare_model(&schema).unwrap();
     merge(&project, "cleared").expect("a value cleared on one branch and its type shown on main merge");
@@ -799,70 +799,95 @@ fn the_types_a_diagram_shows_are_saved_and_merge_to_one_tag() {
     project.close().unwrap();
     let cleared = json!(["height : Integer = 180"]);
     let mut opened = archforge_notations::NOTATIONS.session_from_rows(&merged, ids(1 << 45)).expect("the merged project opens");
-    assert_eq!((tag(opened.doc()), rows(&mut opened)), (1, cleared.clone()));
+    assert_eq!((tag(opened.doc()), rows(&mut opened)), (2, cleared.clone()));
     let mut back = save_and_reopen(&env, &schema, &path, opened.doc(), "Cleared").expect("saved, it opens again");
-    assert_eq!((tag(back.doc()), rows(&mut back)), (1, cleared));
+    assert_eq!((tag(back.doc()), rows(&mut back)), (2, cleared));
 }
 
-/// AR-953: branches that change which of three values show their type merge into a list that Dolt
-/// leaves unsound: with a place left out where one hid a type and the other showed one, or with a
-/// value twice where the first showed it too. The project opens with each type shown once.
+/// AR-953: two branches that each hide the type of another value merge, and both stay hidden. In
+/// one list, hiding the first moved the second into its place, and the merge brought it back.
 #[test]
-fn types_hidden_on_one_branch_and_shown_on_another_merge_and_open() {
-    let env = Env::new("slot-type-places");
+fn types_hidden_on_two_branches_stay_hidden_once_merged() {
+    let env = Env::new("slot-types-hidden");
     let schema = schema();
     let project = Project::create(&env.dolt, &env.opts(), &env.base.join("Projects"), "Types", "test", &timestamp(1_761_670_800)).unwrap();
-    let path = project.path().to_path_buf();
     project.prepare_model(&schema).unwrap();
     let mut s = archforge_notations::NOTATIONS.new_project_session("Shop", ids(0)).unwrap();
     let family = run(&mut s, "uml.package.add", json!({ "name": "Family" }));
     let person = run(&mut s, "uml.class.add", json!({ "package": family, "name": "Person" }));
     let don = run(&mut s, "uml.object.add", json!({ "package": family, "name": "don", "classifiers": [person] }));
-    for name in ["age", "height", "salary"] {
-        run(&mut s, "uml.attribute.add", json!({ "class": person, "name": name, "type": "Integer" }));
-        run(&mut s, "uml.slot.set", json!({ "object": don, "feature": name, "values": ["1"] }));
-    }
     let d = run(&mut s, "diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": family, "name": "Family" }));
     run(&mut s, "diagram.place", json!({ "diagram": d, "element": don }));
     let show = |s: &mut Session, feature: &str, on: bool| {
         run(s, "uml.slot.show-type", json!({ "diagram": d, "object": don, "feature": feature, "show": on }));
     };
-    show(&mut s, "age", true);
-    show(&mut s, "height", true);
+    for name in ["age", "height", "salary"] {
+        run(&mut s, "uml.attribute.add", json!({ "class": person, "name": name, "type": "Integer" }));
+        run(&mut s, "uml.slot.set", json!({ "object": don, "feature": name, "values": ["1"] }));
+        show(&mut s, name, true);
+    }
     let base = rows_of(s.doc(), &schema);
     project.write_model(&schema, &base).unwrap();
     assert!(project.commit("Base").unwrap());
-    edit_on_branch(&project, &schema, "shows", &base, 1 << 40, |s| show(s, "salary", true));
-    edit_on_branch(&project, &schema, "hides", &base, 1 << 41, |s| show(s, "age", false));
-    edit_on_branch(&project, &schema, "swaps", &base, 1 << 42, |s| {
-        show(s, "age", false);
-        show(s, "salary", true);
-    });
-    merge(&project, "shows").unwrap();
-    for branch in ["hides", "swaps"] {
-        working(&project).query_drop(format!("CALL DOLT_BRANCH('main-{branch}')")).unwrap();
+    for (feature, from) in [("age", 1 << 40), ("height", 1 << 41)] {
+        edit_on_branch(&project, &schema, feature, &base, from, |s| show(s, feature, false));
     }
-    let mut merged = Vec::new();
-    for branch in ["hides", "swaps"] {
-        let onto = format!("main-{branch}");
-        project.run_on_branch(&onto, &format!("CALL DOLT_MERGE('--author', 'Test <test@example.invalid>', '-m', 'Merge', '{branch}')")).unwrap();
-        project.set_current_branch(SafeBranch::typed(&onto).unwrap());
-        merged.push(project.read_model(&schema).unwrap());
-        project.set_current_branch(SafeBranch::default());
+    for feature in ["age", "height"] {
+        merge(&project, feature).unwrap();
     }
+    let merged = project.read_model(&schema).unwrap();
     project.close().unwrap();
-    let typed = json!(["age = 1", "height : Integer = 1", "salary : Integer = 1"]);
-    let rows = |s: &mut Session| s.execute("diagram.get", &json!({ "diagram": d })).unwrap().value["nodes"][0]["rows"].clone();
-    let open = |merged: &rows::Rows, how: &str| {
-        let mut s = archforge_notations::NOTATIONS.session_from_rows(merged, ids(1 << 44)).unwrap_or_else(|e| panic!("{how}: {e}"));
-        assert_eq!(rows(&mut s), typed, "{how}");
-        s
-    };
-    let (gap, twice) = (open(&merged[0], "a place left out"), open(&merged[1], "a value twice"));
-    assert_ne!(merged[0], merged[1], "each merge leaves a list of its own");
-    assert_eq!(rows_of(gap.doc(), &schema), rows_of(twice.doc(), &schema));
-    let mut back = save_and_reopen(&env, &schema, &path, gap.doc(), "Merged").expect("saved, it opens again");
-    assert_eq!(rows(&mut back), typed);
+    let mut opened = archforge_notations::NOTATIONS.session_from_rows(&merged, ids(1 << 44)).expect("the merged project opens");
+    let rows = opened.execute("diagram.get", &json!({ "diagram": d })).unwrap().value["nodes"][0]["rows"].clone();
+    assert_eq!(rows, json!(["age = 1", "height = 1", "salary : Integer = 1"]));
+}
+
+/// A type tag lists several diagrams, and Dolt merges the list row by row. Where one branch takes the
+/// first off it and the other adds one, the merge leaves a place out; where the first branch adds that
+/// one too, it is listed twice. Either way the project opens, with each diagram's type as chosen.
+#[test]
+fn a_type_tag_two_branches_changed_is_mended_as_the_project_opens() {
+    let env = Env::new("type-tag-mended");
+    let schema = schema();
+    for (at, also) in [("a place left out", false), ("a diagram twice", true)] {
+        let project = Project::create(&env.dolt, &env.opts(), &env.base.join("Projects"), at, "test", &timestamp(1_761_670_800)).unwrap();
+        let path = project.path().to_path_buf();
+        project.prepare_model(&schema).unwrap();
+        let mut s = archforge_notations::NOTATIONS.new_project_session("Shop", ids(0)).unwrap();
+        let shop = run(&mut s, "uml.package.add", json!({ "name": "Shop" }));
+        let [first, _, _, _, last] =
+            [("First", "object"), ("Second", "object"), ("Layers", "package"), ("Classes", "class"), ("Last", "class")].map(|(name, ty)| {
+                run(&mut s, "diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": shop, "name": name, "type": ty }))
+            });
+        let base = rows_of(s.doc(), &schema);
+        project.write_model(&schema, &base).unwrap();
+        assert!(project.commit("Base").unwrap());
+        let retype = |s: &mut Session, d: &str, ty: &str| {
+            run(s, "diagram.set-type", json!({ "diagram": d, "type": ty }));
+        };
+        edit_on_branch(&project, &schema, "one", &base, 1 << 40, |s| {
+            retype(s, &first, "package");
+            if also {
+                retype(s, &last, "object");
+            }
+        });
+        edit_on_branch(&project, &schema, "other", &base, 1 << 41, |s| retype(s, &last, "object"));
+        merge(&project, "one").unwrap();
+        merge(&project, "other").unwrap();
+        let merged = project.read_model(&schema).unwrap();
+        project.close().unwrap();
+        let opened = archforge_notations::NOTATIONS.session_from_rows(&merged, ids(1 << 44)).unwrap_or_else(|e| panic!("{at}: {e}"));
+        let back = save_and_reopen(&env, &schema, &path, opened.doc(), at).expect("saved, it opens again");
+        for s in [&opened, &back] {
+            let tag =
+                |key: &str, names: &[&str]| (format!("{}{key}", archforge_diagram::types::TAG_PREFIX), names.iter().map(|n| n.to_string()).collect());
+            assert_eq!(
+                type_tags(s.doc()),
+                [tag("class", &["Classes"]), tag("object", &["Last", "Second"]), tag("package", &["First", "Layers"])],
+                "{at}"
+            );
+        }
+    }
 }
 
 /// Saved, closed and opened again through the project, the rows come back and a session is made

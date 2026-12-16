@@ -1017,22 +1017,27 @@ impl Family {
     }
 }
 
-/// The Model's tags of the slots' types: each one's name and value, and the slots it lists by their
-/// features' names.
+/// The Model's tags of the slots' types, those of one diagram together: the start of their names, their
+/// value, and the slots they list by their features' names. Each is named after the one slot it lists.
 fn type_tags(st: &Store) -> Vec<(String, String, Vec<String>)> {
     let text = |t: Obj, p| st.get(t, p).unwrap().as_str().unwrap_or_default().to_string();
     let feature = |s: Obj| name(st, st.get(s, slot::DEFINING_FEATURE).unwrap().as_ref().unwrap());
-    st.alive()
-        .filter(|t| slot_types::is_tag(st, *t))
-        .map(|t| {
-            let listed = st.list(t, archforge_core::tag::ELEMENT).unwrap();
-            let listed = listed.iter().filter_map(Value::as_ref).map(feature).collect();
-            (text(t, archforge_core::tag::NAME), text(t, archforge_core::tag::VALUE), listed)
-        })
-        .collect()
+    let mut out: Vec<(String, String, Vec<String>)> = Vec::new();
+    for t in st.alive().filter(|t| slot_types::is_tag(st, *t)) {
+        let (whole, value) = (text(t, archforge_core::tag::NAME), text(t, archforge_core::tag::VALUE));
+        let (start, about) = whole.rsplit_once('.').unwrap();
+        let listed: Vec<Obj> = st.list(t, archforge_core::tag::ELEMENT).unwrap().iter().filter_map(Value::as_ref).collect();
+        assert!(listed.len() <= 1 && listed.iter().all(|s| st.uuid(*s).unwrap().to_string() == about), "{whole}: {listed:?}");
+        let at = out.iter().position(|(name, ..)| name == start).unwrap_or_else(|| {
+            out.push((start.to_string(), value, Vec::new()));
+            out.len() - 1
+        });
+        out[at].2.extend(listed.into_iter().map(feature));
+    }
+    out
 }
 
-/// What the tag of the diagram `d` is, listing the slots of `features`.
+/// What the tags of the diagram `d` are, listing the slots of `features`.
 fn tag_of(d: &str, features: &[&str]) -> (String, String, Vec<String>) {
     (format!("archforge.slot-types.{d}"), "archforge.slot-types".into(), features.iter().map(|f| f.to_string()).collect())
 }
@@ -1185,18 +1190,26 @@ fn the_slots_come_before_the_stereotypes_values() {
 fn a_slot_past_those_a_card_lists_shows_no_type() {
     let mut f = family();
     let d = f.placed("D");
-    let most = archforge_uml::figures::MAX_CARD_ROWS;
-    for i in 0..=most {
-        run(&mut f.s, "uml.attribute.add", json!({ "class": f.person, "name": format!("n{i}"), "type": "Integer" }));
-        f.set(&format!("n{i}"), json!(["1"]));
+    for name in ["last", "past"] {
+        run(&mut f.s, "uml.attribute.add", json!({ "class": f.person, "name": name, "type": "Integer" }));
     }
-    let (last, past) = (format!("n{}", most - 1), format!("n{most}"));
-    f.show_type(&d, &last, true);
-    f.show_type(&d, &past, true);
+    let (don, age) = (f.don.clone(), f.id("age"));
+    let mut f = f.edited(|st| {
+        let (don, age) = (obj(st, &don), obj(st, &age));
+        for _ in 1..figures::MAX_CARD_ROWS {
+            let s = st.create(archforge_uml::SLOT).unwrap();
+            st.set(s, slot::DEFINING_FEATURE, Value::Ref(age)).unwrap();
+            st.push(don, instance_specification::SLOT, Value::Ref(s)).unwrap();
+        }
+    });
+    for name in ["last", "past"] {
+        f.set(name, json!(["1"]));
+        f.show_type(&d, name, true);
+    }
     let out = f.s.execute("uml.slot.list", &json!({ "object": f.don, "diagram": d })).unwrap().value;
     let shown = |name: &str| out["features"].as_array().unwrap().iter().find(|r| r["name"] == name).unwrap()["type_shown"].clone();
-    assert_eq!((f.rows(&d).last().unwrap().as_str(), f.card(&d).hidden), (format!("^{last} : Integer = 1").as_str(), 1));
-    assert_eq!((shown(&last), shown(&past)), (json!(true), json!(false)));
+    assert_eq!((f.rows(&d).last().unwrap().as_str(), f.card(&d).hidden), ("^last : Integer = 1", 1));
+    assert_eq!((shown("last"), shown("past")), (json!(true), json!(false)));
 }
 
 /// Setting a slot grows each of its object's cards that is too short for its rows, in the command's
