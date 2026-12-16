@@ -2751,8 +2751,8 @@ Fill in what matters and leave the rest at *not shown*: the card lists only what
   list; see below.
 - **null** beside the attribute's name says that the value is null. The word *null* typed into a
   *String* is text. Press **null** again, or type a value, to end it.
-- An attribute that may have several values has a field for each, so a value may hold a comma.
-  **Add value** adds one, and the cross beside a value removes it.
+- An attribute that may have several values has a field or a list for each, so a value may hold a
+  comma. **Add value** adds one, and the cross beside a value removes it.
 - The bin beside the attribute's name clears it, as emptying its field does. The attribute then
   leaves the card.
 - **Show type on this diagram** is there while a diagram that shows the object is open.
@@ -2772,10 +2772,12 @@ the list says so, such as *No object is an instance of Vet yet.*; make one in **
 An attribute that may have several objects has a box for each, and **Add value** opens the list for
 one more. If the attribute holds each object once, the list leaves out those it has already.
 
-Some values come from a file and cannot be typed, such as the expression `bites / visits`. They are
-shown with a lock. **Replace…** opens a field or a list, and the value stays until you give another
-one. An attribute that the object's classes no longer have comes last with a warning, and can only be
-cleared.
+Some values come from a file and cannot be typed, such as the expression `bites / visits` or a
+text of more than 1000 characters. They are
+shown with a lock. So are more than 256 values of one attribute, the first of them with how many more
+there are. **Replace…** opens a field or a list, and the value stays until you give another one. Where
+such a value is one of several, **Replace all values…** replaces them all. An attribute that the
+object's classes no longer have comes last with a warning, and can only be cleared.
 
 A slot's row in **Models** shows the same list with its attribute marked.
 

@@ -13,12 +13,11 @@ use archforge_shell_api::panels::control_cx;
 use archforge_shell_api::widgets;
 
 /// What a value of `feature` is picked from: true and false, or its enumeration's literals; none
-/// for a value that is typed, as each of several is.
+/// for a value that is typed.
 pub(crate) fn choices(store: &Store, feature: Obj) -> Option<Vec<String>> {
-    let single = archforge_uml::modifiers::bounds(store, feature).1 == Some(1);
     match archforge_uml::values::form_of(store, feature) {
-        ValueForm::Boolean if single => Some(vec!["true".into(), "false".into()]),
-        ValueForm::Enumeration(e) if single => {
+        ValueForm::Boolean => Some(vec!["true".into(), "false".into()]),
+        ValueForm::Enumeration(e) => {
             Some(archforge_uml::commands::literals(store, e).into_iter().map(|l| archforge_core::name_of(store, l)).collect())
         }
         _ => None,
@@ -59,13 +58,16 @@ pub(crate) struct Field<'a> {
     pub right: f32,
     /// What it shows, muted, while it is empty.
     pub hint: &'a str,
-    /// Whether its text was refused: it is ringed in the danger's colour.
-    pub refused: bool,
+    /// Why its text was refused, when it was: it is ringed in the danger's colour, and assistive technology
+    /// says why.
+    pub refused: Option<&'a str>,
     /// What assistive technology says it is.
     pub said: String,
     /// Whether Escape gives up what is typed ([`Typed::Cancelled`]); else the keyboard only leaves
     /// the field, as for any other.
     pub escapes: bool,
+    /// The most characters it takes; more typed or pasted are dropped.
+    pub most: usize,
 }
 
 /// What a field its value is typed into saw this frame.
@@ -73,7 +75,7 @@ pub(crate) struct Field<'a> {
 pub(crate) enum Typed {
     /// Nothing: the keyboard is elsewhere.
     Away,
-    /// The keyboard is in it.
+    /// The keyboard is in it, also while another app's window is in front.
     Within,
     /// Enter, or the keyboard left it.
     Left { enter: bool },
@@ -99,18 +101,22 @@ pub(crate) fn field(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, f: Field<'_>, 
         .font(types::SMALL.font())
         .text_color(p.text.into())
         .hint_text(egui::RichText::new(f.hint).color(p.text_muted).font(types::SMALL.font()))
-        .char_limit(archforge_uml::values::MAX_TEXT)
+        .char_limit(f.most)
         .event_filter(egui::EventFilter { escape: f.escapes, horizontal_arrows: true, vertical_arrows: true, tab: false })
         .desired_width(inner.width());
     let out = edit.show(&mut ui.new_child(egui::UiBuilder::new().max_rect(inner)));
     let resp = &out.response;
     let _ = (**resp).clone().accessible_name(f.said);
-    if f.refused {
+    if let Some(why) = f.refused {
+        ui.ctx().accesskit_node_builder(eid, |node| {
+            node.set_description(why);
+            node.set_invalid(egui::accesskit::Invalid::True);
+        });
         paint.rect_stroke(f.at, 6.0, Stroke::new(1.0, p.danger), StrokeKind::Inside);
     } else if resp.has_focus() {
         paint.rect_stroke(f.at, 6.0, Stroke::new(1.0, p.focus), StrokeKind::Inside);
     }
-    let (within, left) = (resp.has_focus(), resp.lost_focus());
+    let (within, left) = (ui.memory(|m| m.has_focus(eid)), resp.lost_focus());
     let enter = (within || left) && ui.input(|i| i.key_pressed(egui::Key::Enter));
     if cancelled {
         Typed::Cancelled

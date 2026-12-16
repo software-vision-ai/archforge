@@ -34,8 +34,11 @@ use serde_json::{Value as Json, json};
 use crate::applications::{ValueProblem, bounds_text, name_or_id, read_some, read_typed, structure_diagram_param};
 use crate::commands::{fail, id_of, name_of, refuse, short, text, uuid_of};
 use crate::objects::{classifiers_of, element_named, has_objects, in_models_order, instance_of, is_object, slots, values_of};
-use crate::values::{self, Value as Given};
-use crate::{ASSOCIATION_CLASS, CLASS, INSTANCE_SPECIFICATION, INTERFACE, SLOT, VisibilityKind, instance_specification, slot, typed_element};
+use crate::values::{self, ReadOnly, Value as Given};
+use crate::{
+    ASSOCIATION_CLASS, CLASS, INSTANCE_SPECIFICATION, INSTANCE_VALUE, INTERFACE, LITERAL_NULL, SLOT, VisibilityKind, instance_specification,
+    instance_value, slot, typed_element,
+};
 
 type C<'a> = Ctx<'a, Store, ProjectView>;
 type R = Result<Json, CommandError>;
@@ -235,14 +238,14 @@ pub fn read_values(store: &Store, feature: Obj, given: &[Option<String>]) -> Res
 /// A value of an object's feature as it reads back ([`read_back`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ReadBack {
-    /// The object it names, of a feature whose values are objects; its id gives it back.
-    Object(Obj),
+    /// The object it names, by the id that gives it back, of a feature whose values are objects.
+    Object(Uuid),
     /// Null, said explicitly.
     Null,
     /// The text that gives it back.
     Text(String),
     /// What nothing typed for the feature gives back, only read.
-    ReadOnly(values::ReadOnly),
+    ReadOnly(ReadOnly),
 }
 
 /// How the value specification `v` of `feature` reads back: null as null; for a feature whose values
@@ -250,13 +253,37 @@ pub enum ReadBack {
 /// build kept, read only; for any other feature its text, or read only when no text gives it back
 /// ([`values::read_only`]), an object it names among that.
 pub fn read_back(store: &Store, feature: Obj, v: Obj) -> ReadBack {
-    let stored = values::stored(store, v);
-    match (object_type(store, feature), stored) {
-        (_, Some(Given::Null)) => ReadBack::Null,
-        (Some(_), Some(Given::Instance(o))) if is_object(store, o) => ReadBack::Object(o),
-        (Some(_), _) => ReadBack::ReadOnly(values::told(store, v)),
-        (None, _) => values::read_only(store, v).map_or_else(|| ReadBack::Text(values::text(store, v)), ReadBack::ReadOnly),
+    read_as(store, feature, v, usize::MAX, || values::read_only(store, v))
+}
+
+/// [`read_back`] for an editor, which draws it every frame: no more than the first `chars` characters of
+/// what is only read are read, and a text longer than [`values::MAX_TEXT`] is only read too, as no field
+/// may enter it.
+pub fn read_back_within(store: &Store, feature: Obj, v: Obj, chars: usize) -> ReadBack {
+    read_as(store, feature, v, chars, || values::read_only_within(store, v, chars))
+}
+
+fn read_as(store: &Store, feature: Obj, v: Obj, chars: usize, read_only: impl FnOnce() -> Option<ReadOnly>) -> ReadBack {
+    let class = store.class_of(v).ok();
+    if class == Some(LITERAL_NULL) {
+        return ReadBack::Null;
     }
+    if object_type(store, feature).is_none() {
+        return read_only().map_or_else(|| ReadBack::Text(values::text(store, v)), ReadBack::ReadOnly);
+    }
+    let names = one(store, v, instance_value::INSTANCE).filter(|o| class == Some(INSTANCE_VALUE) && is_object(store, *o));
+    names.and_then(|o| store.uuid(o).ok()).map_or_else(|| ReadBack::ReadOnly(values::told(store, v, chars)), ReadBack::Object)
+}
+
+/// Whether the value `v` of `feature`, given again by the text it has, or an object by its id, would be
+/// another value, as one of another type that a file or a merge gave is: the String `007` of an Integer
+/// reads as 7.
+pub fn converts(store: &Store, feature: Obj, v: Obj) -> bool {
+    let given = match read_back(store, feature, v) {
+        ReadBack::Object(id) => id.to_string(),
+        _ => values::text(store, v),
+    };
+    read_values(store, feature, &[Some(given)]).is_ok_and(|again| again.first() != values::stored(store, v).as_ref())
 }
 
 /// Gives the object `o` the values `values` of `feature`, each typed by the feature's type, and
@@ -470,7 +497,9 @@ pub fn listed(store: &Store, o: Obj) -> Vec<Listed> {
 /// is only read.
 fn values_json(store: &Store, feature: Obj, values: impl IntoIterator<Item = Obj>) -> Json {
     let said = |v: Obj| match read_back(store, feature, v) {
-        ReadBack::Object(o) => json!({ "id": uuid_of(store, o).unwrap_or_default(), "name": crate::links::object_said(store, o) }),
+        ReadBack::Object(id) => {
+            json!({ "id": id.to_string(), "name": store.by_uuid(id).map(|o| crate::links::object_said(store, o)).unwrap_or_default() })
+        }
         ReadBack::Null => Json::Null,
         ReadBack::Text(text) => json!(text),
         ReadBack::ReadOnly(whole) => json!({ "kind": whole.kind, "text": whole.text }),

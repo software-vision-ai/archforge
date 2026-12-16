@@ -932,6 +932,8 @@ str		Add a value of {name}	Añadir un valor de {name}
 str		Remove value {n} of {name}	Quitar el valor {n} de {name}
 str		Clear the slot of {name}	Borrar la ranura de {name}
 str		Replace…	Reemplazar…
+str		Replace all values of {name}	Reemplazar todos los valores de {name}
+str		Replace all values…	Reemplazar todos los valores…
 str		Replace the value of {name}	Reemplazar el valor de {name}
 str		Type to filter	Escribe para filtrar
 str		No object matches.	Ningún objeto coincide.
@@ -943,6 +945,15 @@ str		Show the type of {name} on this diagram	Mostrar el tipo de {name} en este d
 str		Quotes are part of the text. A double quote in it is written \"; typed without the backslash, it reads the same.	Las comillas forman parte del texto. Una comilla doble se escribe en él \"; escrita sin la barra invertida, se lee igual.
 str		No classifier gives the object this attribute any more. Its slot can only be cleared.	Ningún clasificador da ya este atributo al objeto. Su ranura solo se puede borrar.
 str		The object has {n} slots for this attribute, not one. Clear them to give it a value.	El objeto tiene {n} ranuras para este atributo, en lugar de una. Bórralas para darle un valor.
+str		The value you typed over is gone, so yours was not written. Enter it again to add it.	El valor sobre el que escribías ya no existe, así que el tuyo no se guardó. Introdúcelo de nuevo para añadirlo.
+str		Another value here is not of the attribute's type, and this edit would change it. Correct that one first, or clear the slot.	Otro valor de aquí no es del tipo del atributo y esta edición lo cambiaría. Corrige primero ese valor o vacía el slot.
+str		The attribute changed while you typed, so “{text}” was not written.	El atributo cambió mientras escribías, así que «{text}» no se guardó.
+str		The value changed while you typed, so yours was not written. Enter it again to replace the value there now.	El valor cambió mientras escribías, así que el tuyo no se guardó. Introdúcelo de nuevo para reemplazar el valor actual.
+str		The values changed while you typed, so yours was not written. Enter it again to replace all of them.	Los valores cambiaron mientras escribías, así que el tuyo no se guardó. Introdúcelo de nuevo para reemplazarlos todos.
+str		The attribute's type changed while you typed, so yours was not written. Enter it again to add it.	El tipo del atributo cambió mientras escribías, así que tu valor no se guardó. Introdúcelo de nuevo para añadirlo.
+str		The object is gone, so “{text}” was not written.	El objeto ya no existe, así que «{text}» no se guardó.
+str		The text pasted is too long and was left out. A value has at most {n} characters.	El texto pegado es demasiado largo y se ha omitido. Un valor tiene como máximo {n} caracteres.
+str		+ {n} more values	+ {n} valores más
 str		None yet. Add the classifiers it is an instance of with +.	Ninguno aún. Añade con + los clasificadores de los que es instancia.
 str		Instances · {n}	Instancias · {n}
 str		No object is an instance of {name}.	Ningún objeto es instancia de {name}.

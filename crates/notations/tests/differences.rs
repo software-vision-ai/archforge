@@ -2015,6 +2015,7 @@ fn a_changed_slot_names_its_object_and_its_attribute() {
     let mut kinds: Vec<_> = null.iter().map(|d| (d.kind, d.path.last().unwrap().as_str())).collect();
     kinds.sort_by_key(|k| k.1);
     assert_eq!(kinds, [(removed, "age = 43"), (added, "age = null")]);
+    assert!(null.iter().any(|d| d.kind == added && d.name.as_deref() == Some("null")), "a null value is not unnamed: {null:?}");
     let cleared = step("uml.slot.clear", Json::Null);
     assert_eq!(all(&cleared)[0], row(removed, "age = null", "don : Person"));
 }

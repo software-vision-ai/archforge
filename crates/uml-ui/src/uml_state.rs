@@ -83,9 +83,12 @@ pub mod menus {
     /// The value of an object's attribute given by a select, by the attribute's place among its lines
     /// (AR-954).
     pub const SLOT_VALUE: MenuId = uml("slot-value");
-    /// The list of objects that gives a value of an object's attribute, by the attribute's place among
-    /// its lines and the value's among its values (AR-963).
+    /// The list of objects that gives one, in the place of that select (AR-963).
     pub const SLOT_OBJECT: MenuId = uml("slot-object");
+    /// Whether `menu` gives a value of an object's attribute, from either.
+    pub fn is_of_slot(menu: MenuId) -> bool {
+        [SLOT_VALUE, SLOT_OBJECT].iter().any(|kind| menu.index_in(*kind).is_some())
+    }
     /// The diagram a package opens to, its default (AR-584).
     pub const PACKAGE_DEFAULT: MenuId = uml("package-default");
     /// A package import's visibility, Public or Private (400-14).
@@ -235,7 +238,6 @@ impl NotationState for UmlState {
         crate::uml_bindings::retain_valid(&mut self.binding, store);
         crate::uml_nary::retain_valid(self, store);
         crate::uml_stereotypes::retain_valid(&mut self.stereotypes, store);
-        crate::uml_slots::retain_valid(&mut self.slots, store);
         if self.ends.as_ref().is_some_and(|e| store.by_uuid(e.association).is_none()) {
             self.ends = None;
         }
@@ -296,10 +298,6 @@ impl NotationState for UmlState {
         self.profile_refused = None;
         // A value typed and not entered closes with the editors, as a member's editor does (AR-135).
         self.stereotypes = crate::uml_stereotypes::Stereotypes::default();
-        // What was typed for an object is written as the selection moves on
-        // ([`crate::uml_slots::finish`]); what is left was refused.
-        self.slots.clear();
-        self.picker = crate::uml_object_pick::Picker::default();
         if self.profile_edit.as_ref().is_some_and(|e| !e.opened) {
             self.profile_edit = None;
         }
@@ -314,8 +312,8 @@ impl NotationState for UmlState {
         }
         self.template_in_use = None;
         if menu.is_some_and(|m| {
-            let own = [menus::BINDING_BOUND, menus::BINDING_TEMPLATE, menus::BINDING_ARGUMENT, menus::SLOT_VALUE, menus::SLOT_OBJECT];
-            own.iter().any(|kind| m.index_in(*kind).is_some())
+            let binding = [menus::BINDING_BOUND, menus::BINDING_TEMPLATE, menus::BINDING_ARGUMENT];
+            menus::is_of_slot(m) || binding.iter().any(|kind| m.index_in(*kind).is_some())
         }) {
             *menu = None;
         }

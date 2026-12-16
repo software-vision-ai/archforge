@@ -1,12 +1,11 @@
-//! The box that gives a value which is an object (AR-963), for an attribute typed by a class, an
-//! interface or an association class ([`archforge_uml::slots::object_type`]): it shows the object by
-//! its name, or its header when it has none, and opens a list of the objects the attribute takes
-//! ([`archforge_uml::slots::candidates`]), each by its header, `jim : Employee`. Objects that read
+//! The list that gives a value which is an object (AR-963), for an attribute typed by a class, an
+//! interface or an association class ([`archforge_uml::slots::object_type`]): the objects the attribute
+//! takes ([`archforge_uml::slots::candidates`]), each by its header, `jim : Employee`. Objects that read
 //! alike, whatever the case, say the package that holds each too, and, where one package holds
 //! several, which of them each is, `Family, 2 of 3`, in the order Models lists them: no row shows an
 //! id. What is typed while the list is open filters it by any part of a row's text; the arrows walk
-//! the rows, Enter picks the one reached, and Escape, Tab or a press elsewhere closes it. What a pick
-//! writes is the matter of what shows the box ([`crate::uml_slots`]).
+//! the rows, Enter picks the one reached, and Escape, Tab or a press elsewhere closes it.  The select that opens the list, the values it is open for and what a pick writes
+//! are the matter of what shows it ([`crate::uml_slots`]).
 
 use std::collections::HashMap;
 
@@ -15,10 +14,9 @@ use archforge_mof::{Obj, Store, Uuid};
 use egui::Rect;
 
 use crate::uml_state::uml_mut;
-use crate::ux::{Colour, Palette};
+use crate::ux::Palette;
 use archforge_shell_api::cx::Ctx;
 use archforge_shell_api::i18n::{fmt, language, tr};
-use archforge_shell_api::notation_ui::MenuId;
 use archforge_shell_api::panels::{self, Filtered, PATH_SEP};
 use archforge_shell_api::search::Typed;
 use archforge_shell_api::widgets::egui_id;
@@ -60,6 +58,8 @@ pub struct Picker {
     offered: Option<Offered>,
     /// It was opened and is not drawn yet.
     opened: bool,
+    /// It was typed into this frame ([`take_keys`]).
+    typed: bool,
 }
 
 /// The rows of the objects `feature` takes, in the order Models lists them.
@@ -103,17 +103,14 @@ impl Offered {
     }
 }
 
-/// The box of a value, and what its list offers.
+/// The value the open list is for, and what it offers.
 pub(crate) struct Pick<'a> {
     pub feature: Uuid,
     /// The name of the attribute's type, which the objects offered are instances of.
     pub of: &'a str,
+    /// The select the list hangs from, by its id, and where it is.
     pub id: &'a str,
     pub at: Rect,
-    pub menu: MenuId,
-    /// What the box shows, in its ink, and what assistive technology says it is.
-    pub shown: (&'a str, Colour),
-    pub said: String,
     /// The object the value is, ticked in the list, which opens at it.
     pub current: Option<Uuid>,
     /// The objects the attribute has at its other places and takes once only: the list leaves them
@@ -123,62 +120,31 @@ pub(crate) struct Pick<'a> {
     pub leaves: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Picked {
-    NotShown,
-    Object(Uuid),
-}
-
-/// Opens the list `menu` of the box `id`, nothing typed yet, with the keyboard on the box.
-pub(crate) fn open(cx: &mut Ctx, ui: &egui::Ui, menu: MenuId, id: &str) {
-    cx.panels.menu = Some(menu);
+/// Readies the list that opens with the next frame: nothing is typed yet.
+pub(crate) fn open(cx: &mut Ctx) {
     if let Some(uml) = uml_mut(cx.notation_states) {
         uml.picker = Picker { opened: true, ..Picker::default() };
     }
-    // The Enter that opens it picks nothing in it.
-    ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
-    ui.memory_mut(|m| m.request_focus(egui_id(id)));
-    ui.ctx().request_repaint();
 }
 
-/// Draws the box `pick`, which a press opens and closes, and its list while that is open; gives
-/// what was picked. A version shown opens none.
-pub(crate) fn object_box(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, pick: &Pick<'_>) -> Option<Picked> {
-    let was_open = cx.panels.menu == Some(pick.menu);
-    let mut typed = false;
-    if was_open {
-        // The keys are the list's before the box sees them: a space is typed, not a press of it.
-        typed = uml_mut(cx.notation_states).is_some_and(|uml| panels::type_filter(ui, &mut uml.picker.filter));
-        ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Space));
+/// Takes the keys of the open list before the select it hangs from sees them: what is typed filters it, a
+/// space too, which is no press of the select; Tab leaves it.
+pub(crate) fn take_keys(cx: &mut Ctx, ui: &egui::Ui) {
+    if let Some(uml) = uml_mut(cx.notation_states) {
+        uml.picker.typed = panels::type_filter(ui, &mut uml.picker.filter);
     }
-    ui.painter().rect_filled(pick.at, 6.0, p.field);
-    let resp = crate::uml_values::select(cx, ui, p, pick.at, pick.at.right() - 28.0, pick.id, pick.shown, pick.said.clone());
-    panels::focus_ring(ui.painter(), p, pick.at, 6.0, &resp);
-    panels::select_pressed(cx, ui, &resp, pick.menu);
-    let left = was_open && ui.input(|i| i.key_pressed(egui::Key::Tab));
-    if cx.panels.menu == Some(pick.menu) && (left || cx.looking_only) {
+    ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Space));
+    if ui.input(|i| i.key_pressed(egui::Key::Tab)) {
         cx.panels.menu = None;
     }
-    let is_open = cx.panels.menu == Some(pick.menu);
-    ui.ctx().accesskit_node_builder(resp.id, |node| node.set_expanded(is_open));
-    if !is_open {
-        return None;
-    }
-    if !was_open {
-        open(cx, ui, pick.menu, pick.id);
-    }
-    let mut picker = uml_mut(cx.notation_states).map(|uml| std::mem::take(&mut uml.picker))?;
-    let picked = list(cx, ui, p, pick, &mut picker, typed);
-    if let Some(uml) = uml_mut(cx.notation_states) {
-        uml.picker = picker;
-    }
-    picked
 }
 
-/// The open list of `pick`, under its box or above it: what is typed, or that typing filters, over
-/// the rows it leaves, which scroll. With no row it says why in their place.
-fn list(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, pick: &Pick<'_>, picker: &mut Picker, typed: bool) -> Option<Picked> {
+/// Draws the open list of `pick`, under its select or above it: what is typed, or that typing filters,
+/// over the rows it leaves, which scroll. With no row it says why in their place. Gives the object
+/// picked, none for `not shown`.
+pub(crate) fn list(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, pick: &Pick<'_>) -> Option<Option<Uuid>> {
     let session = cx.session.as_ref()?;
+    let mut picker = uml_mut(cx.notation_states).map(|uml| std::mem::take(&mut uml.picker))?;
     let read_for = (session.token(), language(), pick.feature);
     let mut offered = match picker.offered.take().filter(|o| o.read_for == read_for) {
         Some(kept) => kept,
@@ -189,6 +155,7 @@ fn list(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, pick: &Pick<'_>, picker: &mut 
     };
     offered.filter_by(&picker.filter);
     let left: Vec<&Row> = offered.left.iter().filter_map(|i| offered.rows.get(*i)).filter(|r| !pick.taken.contains(&r.object)).collect();
+    let (opened, typed) = (std::mem::take(&mut picker.opened), std::mem::take(&mut picker.typed));
     let filtering = !picker.filter.is_empty();
     let leaves = pick.leaves && !filtering && !left.is_empty();
     let first = usize::from(leaves);
@@ -201,7 +168,6 @@ fn list(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, pick: &Pick<'_>, picker: &mut 
         (true, _) => (String::new(), fmt(&tr("Every instance of {name} is a value here already."), &of)),
     };
     let current = pick.current.and_then(|o| left.iter().position(|r| r.object == o)).map(|i| i + first);
-    let opened = std::mem::take(&mut picker.opened);
     if opened || typed {
         // It opens at the object the value is; typing reaches the first row it leaves, which Enter
         // picks.
@@ -222,18 +188,18 @@ fn list(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, pick: &Pick<'_>, picker: &mut 
     let menu =
         Filtered { line: &line, typed: filtering, items: &items, notes: &notes, note_parts: &note_parts, keys: &keys, current, widest, none: &none };
     let picked = panels::menu_filtered_cx(cx, ui, p, pick.at, pick.id, &menu);
-    // The row the keys reached is the box's active descendant, so a screen reader says which one
-    // Enter picks while the box keeps the keyboard.
+    // The row the keys reached is the select's active descendant, so a screen reader says which one
+    // Enter picks while the select keeps the keyboard.
     if let Some(i) = cx.panels.menu_reached.as_ref().filter(|(of, _)| of == pick.id).map(|(_, i)| *i)
         && let (Some(item), Some(note)) = (items.get(i), notes.get(i))
     {
         let row = panels::menu_row_id(pick.id, (item, note), 0).accesskit_id();
         ui.ctx().accesskit_node_builder(egui_id(pick.id), |node| node.set_active_descendant(row));
     }
-    let picked = picked.and_then(|i| match i.checked_sub(first) {
-        None => Some(Picked::NotShown),
-        Some(i) => left.get(i).map(|r| Picked::Object(r.object)),
-    });
+    let picked = picked.map(|i| i.checked_sub(first).and_then(|i| left.get(i)).map(|r| r.object));
     picker.offered = Some(offered);
+    if let Some(uml) = uml_mut(cx.notation_states) {
+        uml.picker = picker;
+    }
     picked
 }

@@ -476,7 +476,8 @@ fn value_line(
     let typed = applications::value_texts(store, instance, property);
     let default = archforge_uml::modifiers::default_text(store, property);
     let single = archforge_uml::modifiers::bounds(store, property).1 == Some(1);
-    let choices = crate::uml_values::choices(store, property);
+    // Several share one field, so they are typed.
+    let choices = crate::uml_values::choices(store, property).filter(|_| single);
     let state = if set { typed.join(", ") } else { fmt(&tr("{value} (default)"), &[("value", if default.is_empty() { "—" } else { &default })]) };
     let said = format!("{p_name}: {state}");
     let mut below = field.bottom() + 6.0;
@@ -522,7 +523,16 @@ fn value_line(
                 inner_right = default_tag(&paint, p, field.right() - 6.0, field.center().y) - 6.0;
             }
             let hint = if default.is_empty() { "—" } else { &default };
-            let look = Field { id: &id, at: field, right: inner_right, hint, refused: refused.is_some(), said, escapes: false };
+            let look = Field {
+                id: &id,
+                at: field,
+                right: inner_right,
+                hint,
+                refused: refused.as_deref(),
+                said,
+                escapes: false,
+                most: archforge_uml::values::MAX_TEXT,
+            };
             let committed = matches!(crate::uml_values::field(cx, ui, p, look, &mut text), Typed::Left { .. });
             if committed && editing.is_some() {
                 let values: Vec<String> = if text.trim().is_empty() {

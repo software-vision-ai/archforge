@@ -931,6 +931,8 @@ str		Add a value of {name}	Add a value of {name}
 str		Remove value {n} of {name}	Remove value {n} of {name}
 str		Clear the slot of {name}	Clear the slot of {name}
 str		Replace…	Replace…
+str		Replace all values of {name}	Replace all values of {name}
+str		Replace all values…	Replace all values…
 str		Replace the value of {name}	Replace the value of {name}
 str		Type to filter	Type to filter
 str		No object matches.	No object matches.
@@ -942,6 +944,15 @@ str		Show the type of {name} on this diagram	Show the type of {name} on this dia
 str		Quotes are part of the text. A double quote in it is written \"; typed without the backslash, it reads the same.	Quotes are part of the text. A double quote in it is written \"; typed without the backslash, it reads the same.
 str		No classifier gives the object this attribute any more. Its slot can only be cleared.	No classifier gives the object this attribute any more. Its slot can only be cleared.
 str		The object has {n} slots for this attribute, not one. Clear them to give it a value.	The object has {n} slots for this attribute, not one. Clear them to give it a value.
+str		The value you typed over is gone, so yours was not written. Enter it again to add it.	The value you typed over is gone, so yours was not written. Enter it again to add it.
+str		Another value here is not of the attribute's type, and this edit would change it. Correct that one first, or clear the slot.	Another value here is not of the attribute's type, and this edit would change it. Correct that one first, or clear the slot.
+str		The attribute changed while you typed, so “{text}” was not written.	The attribute changed while you typed, so “{text}” was not written.
+str		The value changed while you typed, so yours was not written. Enter it again to replace the value there now.	The value changed while you typed, so yours was not written. Enter it again to replace the value there now.
+str		The values changed while you typed, so yours was not written. Enter it again to replace all of them.	The values changed while you typed, so yours was not written. Enter it again to replace all of them.
+str		The attribute's type changed while you typed, so yours was not written. Enter it again to add it.	The attribute's type changed while you typed, so yours was not written. Enter it again to add it.
+str		The object is gone, so “{text}” was not written.	The object is gone, so “{text}” was not written.
+str		The text pasted is too long and was left out. A value has at most {n} characters.	The text pasted is too long and was left out. A value has at most {n} characters.
+str		+ {n} more values	+ {n} more values
 str		None yet. Add the classifiers it is an instance of with +.	None yet. Add the classifiers it is an instance of with +.
 str		Instances · {n}	Instances · {n}
 str		No object is an instance of {name}.	No object is an instance of {name}.
