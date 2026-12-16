@@ -920,6 +920,35 @@ str		A slot goes with its object, or when its attribute is cleared.	槽会随其
 str		Classifiers · {n}	分类器 · {n}
 str		Add classifier	添加分类器
 str		Remove classifier	移除分类器
+str		Slots · {n}	槽 · {n}
+str		No classifier gives the object an attribute yet.	尚无分类器为该对象提供属性。
+str		not shown	未显示
+str		explicitly null	显式为 null
+str		read only, {value}	只读，{value}
+str		{name} is explicitly null	{name} 显式为 null
+str		{name}, value {n}	{name}，值 {n}
+str		Add value	添加值
+str		Add a value of {name}	添加 {name} 的值
+str		Remove value {n} of {name}	移除 {name} 的值 {n}
+str		Clear the slot of {name}	清除 {name} 的槽
+str		Replace…	替换…
+str		Replace all values of {name}	替换 {name} 的所有值
+str		Replace all values…	替换所有值…
+str		Replace the value of {name}	替换 {name} 的值
+str		Show type on this diagram	在此图中显示类型
+str		Show the type of {name} on this diagram	在此图中显示 {name} 的类型
+str		Quotes are part of the text. A double quote in it is written \"; typed without the backslash, it reads the same.	引号是文本的一部分。其中的双引号写作 \"；不加反斜杠输入，读取结果相同。
+str		No classifier gives the object this attribute any more. Its slot can only be cleared.	已没有分类器为该对象提供此属性。其槽只能清除。
+str		The object has {n} slots for this attribute, not one. Clear them to give it a value.	该对象的此属性有 {n} 个槽，而不是一个。请先清除它们，再给出值。
+str		The value you typed over is gone, so yours was not written. Enter it again to add it.	您要覆盖的值已不存在，因此未写入您的值。要添加该值，请再次输入。
+str		Another value here is not of the attribute's type, and this edit would change it. Correct that one first, or clear the slot.	此处的另一个值不属于该属性的类型，此编辑会更改它。请先更正该值，或清除槽。
+str		The attribute changed while you typed, so “{text}” was not written.	输入时该属性已更改，因此未写入“{text}”。
+str		The value changed while you typed, so yours was not written. Enter it again to replace the value there now.	您输入期间该值已更改，因此未写入您的值。要替换现在的值，请再次输入。
+str		The values changed while you typed, so yours was not written. Enter it again to replace all of them.	您输入期间这些值已更改，因此未写入您的值。要替换全部值，请再次输入。
+str		The attribute's type changed while you typed, so yours was not written. Enter it again to add it.	您输入期间该属性的类型已更改，因此未写入您的值。要添加该值，请再次输入。
+str		The object is gone, so “{text}” was not written.	该对象已不存在，因此未写入“{text}”。
+str		The text pasted is too long and was left out. A value has at most {n} characters.	粘贴的文本过长，未被输入。值最多包含 {n} 个字符。
+str		+ {n} more values	+ 另 {n} 个值
 str		None yet. Add the classifiers it is an instance of with +.	暂无。用 + 添加它作为实例所属的分类器。
 str		Instances · {n}	实例 · {n}
 str		No object is an instance of {name}.	没有对象是 {name} 的实例。

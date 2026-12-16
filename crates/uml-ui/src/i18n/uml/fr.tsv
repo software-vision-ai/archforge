@@ -920,6 +920,35 @@ str		A slot goes with its object, or when its attribute is cleared.	Un emplaceme
 str		Classifiers · {n}	Classificateurs · {n}
 str		Add classifier	Ajouter un classificateur
 str		Remove classifier	Retirer le classificateur
+str		Slots · {n}	Emplacements · {n}
+str		No classifier gives the object an attribute yet.	Aucun classificateur ne donne encore d’attribut à l’objet.
+str		not shown	non affiché
+str		explicitly null	null explicite
+str		read only, {value}	lecture seule, {value}
+str		{name} is explicitly null	{name} est explicitement null
+str		{name}, value {n}	{name}, valeur {n}
+str		Add value	Ajouter une valeur
+str		Add a value of {name}	Ajouter une valeur de {name}
+str		Remove value {n} of {name}	Retirer la valeur {n} de {name}
+str		Clear the slot of {name}	Effacer l’emplacement de {name}
+str		Replace…	Remplacer…
+str		Replace all values of {name}	Remplacer toutes les valeurs de {name}
+str		Replace all values…	Remplacer toutes les valeurs…
+str		Replace the value of {name}	Remplacer la valeur de {name}
+str		Show type on this diagram	Voir le type dans ce diagramme
+str		Show the type of {name} on this diagram	Afficher le type de {name} dans ce diagramme
+str		Quotes are part of the text. A double quote in it is written \"; typed without the backslash, it reads the same.	Les guillemets font partie du texte. Un guillemet droit s’y écrit \" ; tapé sans la barre oblique inverse, il se lit de même.
+str		No classifier gives the object this attribute any more. Its slot can only be cleared.	Aucun classificateur ne donne plus cet attribut à l’objet. Son emplacement ne peut qu’être effacé.
+str		The object has {n} slots for this attribute, not one. Clear them to give it a value.	L’objet a {n} emplacements pour cet attribut, au lieu d’un. Effacez-les pour lui donner une valeur.
+str		The value you typed over is gone, so yours was not written. Enter it again to add it.	La valeur que vous remplaciez n’existe plus ; la vôtre n’a donc pas été écrite. Saisissez-la de nouveau pour l’ajouter.
+str		Another value here is not of the attribute's type, and this edit would change it. Correct that one first, or clear the slot.	Une autre valeur ici n’est pas du type de l’attribut, et cette modification la changerait. Corrigez-la d’abord ou videz le slot.
+str		The attribute changed while you typed, so “{text}” was not written.	L’attribut a changé pendant la saisie ; « {text} » n’a donc pas été écrit.
+str		The value changed while you typed, so yours was not written. Enter it again to replace the value there now.	La valeur a changé pendant votre saisie ; la vôtre n’a donc pas été écrite. Saisissez-la de nouveau pour remplacer la valeur actuelle.
+str		The values changed while you typed, so yours was not written. Enter it again to replace all of them.	Les valeurs ont changé pendant votre saisie ; la vôtre n’a donc pas été écrite. Saisissez-la de nouveau pour les remplacer toutes.
+str		The attribute's type changed while you typed, so yours was not written. Enter it again to add it.	Le type de l’attribut a changé pendant votre saisie ; votre valeur n’a donc pas été écrite. Saisissez-la de nouveau pour l’ajouter.
+str		The object is gone, so “{text}” was not written.	L’objet n’existe plus ; « {text} » n’a donc pas été écrit.
+str		The text pasted is too long and was left out. A value has at most {n} characters.	Le texte collé est trop long et a été ignoré. Une valeur comporte au plus {n} caractères.
+str		+ {n} more values	+ {n} valeurs de plus
 str		None yet. Add the classifiers it is an instance of with +.	Aucun pour l’instant. Ajoutez avec + les classificateurs dont il est une instance.
 str		Instances · {n}	Instances · {n}
 str		No object is an instance of {name}.	Aucun objet n’est une instance de {name}.

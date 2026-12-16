@@ -92,14 +92,14 @@ fn er_words(store: &Store, obj: Obj, class: ClassId) -> Option<String> {
 
 /// A UML element's words: a line by its ends, a comment or constraint by what it says, a
 /// stereotype application by its stereotype and element, a slot by its feature and values, a value
-/// that names an instance by that instance's name, or its header when it has none (AR-955), any
-/// other value as it is typed.
+/// that names an instance by that instance's name, or its header when it has none (AR-955), null as
+/// `null`, and any other value as it is typed.
 fn uml_words(store: &Store, obj: Obj, class: ClassId) -> Option<String> {
     match class {
         c if c == uml::COMMENT => Some(text(store, obj, uml::comment::BODY)),
         c if c == uml::CONSTRAINT => Some(uml::constraints::braces(store, obj)),
         c if c == uml::SLOT => Some(uml::objects::slot_text(store, obj)),
-        c if c == uml::INSTANCE_VALUE => Some(uml::values::show(store, obj)),
+        c if c == uml::INSTANCE_VALUE || c == uml::LITERAL_NULL => Some(uml::values::show(store, obj)),
         c if c == uml::PROFILE_APPLICATION => target(store, obj, uml::profile_application::APPLIED_PROFILE).map(|p| name_of(store, p)),
         _ if let Some(stereotype) = uml::applications::stereotype_of(store, obj) => Some(applied(store, stereotype, obj)),
         // A value specification's text; empty for anything else, which then goes by its kind.

@@ -19,6 +19,8 @@ use crate::effective::worker::Requester;
 use crate::uml_state::UmlState;
 use crate::uml_ui::UmlUi;
 
+mod slots;
+
 /// UML alone, as a test context is given it.
 static UIS: &[&dyn NotationUi] = &[&UmlUi];
 

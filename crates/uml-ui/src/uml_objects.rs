@@ -7,8 +7,9 @@
 //!
 //! An object's Properties hold its name, which renames it and, emptied, makes it anonymous; its
 //! package, a pick moving it there; and its classifiers in their order, each removed from its row and
-//! another added from the model's classifiers. Each change is one undo step through the
-//! `uml.object.*` commands. A slot's row shows its object's panel, as a member's shows its class's.
+//! another added from the model's classifiers; then its Slots, which give it its values
+//! ([`crate::uml_slots`]). Each change is one undo step through the `uml.object.*` commands. A slot's
+//! row shows its object's panel with the slot's line marked, as a member's shows its class's.
 //!
 //! A classifier's Properties end with its Instances (AR-970): the objects it classifies itself, a
 //! row each, a click selecting one ([`instances_section`]).
@@ -222,7 +223,8 @@ pub(crate) fn drop_object(cx: &mut Ctx, d: Obj, o: Obj, at: (f64, f64)) {
 
 /// An object's Properties: its Name, which renames it, empty making it anonymous, beside its
 /// Package, a pick moving it there; then its Classifiers in their order, `+` adding one of the
-/// model's, each row's edit selecting it and its remove taking it away.
+/// model's, each row's edit selecting it and its remove taking it away; then its Slots
+/// ([`crate::uml_slots::section`]).
 pub(crate) fn body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y: f32, subject: &Subject) {
     let (Some(o), Some(id)) = (subject.obj, subject.id) else { return };
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
@@ -277,6 +279,7 @@ pub(crate) fn body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y:
         }
         y += ROW;
     }
+    crate::uml_slots::section(cx, ui, p, r, y + 10.0, o, id);
     // The menus last, over what is below them.
     if cx.panels.menu == Some(menus::OBJECT_CLASSIFIER) {
         let choices = cx.session.as_ref().map(|s| classifier_choices(s.doc(), o)).unwrap_or_default();

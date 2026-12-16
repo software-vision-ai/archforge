@@ -2,6 +2,7 @@
 //! fresh shell with the screens parts the app registers, in the headless harness, drawn once
 //! settled and rendered to RGBA.
 
+mod slot_editor;
 mod structure_guide;
 mod uml_samples;
 mod versions;
@@ -370,6 +371,20 @@ screens! {
     "workspace-object-slots-cut" => WorkspaceObjectSlotsCut,
     /// The same at 45 %, where a card shows its title alone.
     "workspace-object-slots-afar" => WorkspaceObjectSlotsAfar,
+    /// rex : Dog selected on Kennel's object diagram, its Properties listing a line for each
+    /// attribute Dog has or inherits: name, status and tags with values, tags two of them, nickname
+    /// null, age and ^alive left out, risk with a read-only Expression, and chip, left over for an
+    /// attribute Dog does not have (AR-954).
+    "workspace-slot-editor" => WorkspaceSlotEditor,
+    /// The same with `old` refused for age, kept in its field with the reason, and a third tag being
+    /// typed, with what its field does with quotes under it (AR-954).
+    "workspace-slot-editor-typing" => WorkspaceSlotEditorTyping,
+    /// The same with Replace… pressed on risk, a value typed in its field and not yet written
+    /// (AR-954).
+    "workspace-slot-editor-replace" => WorkspaceSlotEditorReplace,
+    /// The same in the narrowest Properties, with two attributes of long names, one with a long value
+    /// (AR-954).
+    "workspace-slot-editor-narrow" => WorkspaceSlotEditorNarrow,
     /// The sample class model with Order's composition to OrderLine named contains, its OrderLine
     /// end line at 0..1 and its Order end qualified by lineNo : Integer, the qualifier box drawn
     /// against Order; the association selected with the qualifier editor open on lineNo (AR-127).
@@ -673,9 +688,14 @@ impl Screen {
     }
 
     /// The window size, in logical pixels, the screen is drawn at whatever size is asked for: E9's
-    /// narrow window. None for every other screen, drawn at the size asked for.
+    /// narrow window, and one tall enough for every line of an object's Slots. None for every other
+    /// screen, drawn at the size asked for.
     fn size(self) -> Option<(f32, f32)> {
-        (self == Screen::WorkspaceEffectiveNarrow).then_some((1024.0, 768.0))
+        match self {
+            Screen::WorkspaceEffectiveNarrow => Some((1024.0, 768.0)),
+            s if slot_editor::SCREENS.contains(&s) => Some((1440.0, 1560.0)),
+            _ => None,
+        }
     }
 }
 
@@ -727,6 +747,9 @@ fn drawn(width: f32, height: f32, scale: f32, theme: ThemeKind, screen: Screen) 
     }
     if structure_guide::SCREENS.contains(&screen) {
         structure_guide::reach(&mut harness, screen)?;
+    }
+    if slot_editor::SCREENS.contains(&screen) {
+        slot_editor::reach(&mut harness, screen)?;
     }
     let sources = [
         Screen::WorkspaceEffectiveSources,
@@ -1517,6 +1540,10 @@ fn prepared(theme: ThemeKind, screen: Screen) -> Result<(Shell, Option<String>),
     if matches!(screen, Screen::WorkspaceObjectSlotsCut | Screen::WorkspaceObjectSlotsAfar) {
         testing::adopt_project(&mut shell);
         sample_object_slots(&mut shell, screen)?;
+    }
+    if slot_editor::SCREENS.contains(&screen) {
+        testing::adopt_project(&mut shell);
+        slot_editor::sample(&mut shell, screen)?;
     }
     if matches!(screen, Screen::WorkspaceTemplate | Screen::WorkspaceTemplateKinds | Screen::WorkspaceTemplateInUse) {
         testing::adopt_project(&mut shell);
@@ -2373,7 +2400,6 @@ fn sample_generalization_sets(shell: &mut Shell) -> Result<(), String> {
 /// jim, selected, don —father/son— don and walk(don, jim, rex); the package Crowd, open, holds p00
 /// : Person, p01 : Person and the link p00 —father/son— p01; don stays folded (AR-968).
 fn sample_uml_objects(shell: &mut Shell, screen: Screen) -> Result<(), String> {
-    use archforge_mof::Value;
     use archforge_uml::values::Value as Said;
     use serde_json::json;
     let top = testing::active_diagram(shell).and_then(|d| shell.session.as_ref()?.doc().uuid(d).ok());
@@ -2420,38 +2446,17 @@ fn sample_uml_objects(shell: &mut Shell, screen: Screen) -> Result<(), String> {
         links = Some((crowd, selected));
     }
     run(session, "view.select", json!({ "ids": [] }))?;
-    session.mark_saved().map_err(|e| format!("mark_saved: {e:?}"))?;
-    let (tables, junctions) = archforge_notations::NOTATIONS.storage();
-    let saved = archforge_mof::rows::snapshot(session.doc(), &tables, &junctions).map_err(|e| e.to_string())?;
-    let mut made: u64 = 0;
-    let ids = Box::new(move || {
-        made += 1;
-        let mut r = [0xee; 10];
-        r[2..].copy_from_slice(&made.to_be_bytes());
-        archforge_mof::Uuid::v7(1_761_670_800_000, r)
-    });
-    let mut st = archforge_notations::NOTATIONS.store(ids)?;
-    archforge_mof::rows::restore(&mut st, &saved, &tables, &junctions).map_err(|e| e.to_string())?;
-    let obj = |st: &archforge_mof::Store, id: &str| archforge_mof::Uuid::parse(id).and_then(|u| st.by_uuid(u)).ok_or("the sample's ids");
-    let don = obj(&st, objects.first().ok_or("don")?)?;
-    for (feature, said) in [(&name, Said::String("Don".into())), (&age, Said::Integer(42))] {
-        let f = obj(&st, feature)?;
-        let ty = st.get(f, archforge_uml::typed_element::TYPE).map_err(|e| e.to_string())?.as_ref();
-        let slot = st.create(archforge_uml::SLOT).map_err(|e| e.to_string())?;
-        st.set(slot, archforge_uml::slot::DEFINING_FEATURE, Value::Ref(f)).map_err(|e| e.to_string())?;
-        let spec = archforge_uml::values::make(&mut st, &said, ty).map_err(|e| e.to_string())?;
-        st.push(slot, archforge_uml::slot::VALUE, Value::Ref(spec)).map_err(|e| e.to_string())?;
-        st.push(don, archforge_uml::instance_specification::SLOT, Value::Ref(slot)).map_err(|e| e.to_string())?;
-    }
-    let rows = archforge_mof::rows::snapshot(&st, &tables, &junctions).map_err(|e| e.to_string())?;
-    shell.close_project();
-    shell.open_project(archforge_ui_egui::Opened {
-        name: "Commerce platform".into(),
-        path: "/Users/robin/Documents/Archforge/Commerce platform.archforge".into(),
-        model: Some(std::sync::Arc::new(rows)),
-        ..Default::default()
-    });
-    testing::adopt_project(shell);
+    sample_filed(shell, |st| {
+        let obj = |st: &archforge_mof::Store, id: &str| archforge_mof::Uuid::parse(id).and_then(|u| st.by_uuid(u)).ok_or("the sample's ids");
+        let don = obj(st, objects.first().ok_or("don")?)?;
+        for (feature, said) in [(&name, Said::String("Don".into())), (&age, Said::Integer(42))] {
+            let f = obj(st, feature)?;
+            let ty = st.get(f, archforge_uml::typed_element::TYPE).map_err(|e| e.to_string())?.as_ref();
+            let spec = archforge_uml::values::make(st, &said, ty).map_err(|e| e.to_string())?;
+            sample_slot(st, don, f, spec)?;
+        }
+        Ok(())
+    })?;
     archforge_ui_egui::canvas::open(shell, top);
     let uuid = |id: &str| archforge_mof::Uuid::parse(id).ok_or_else(|| "the sample's ids".to_string());
     let (snapshots, don) = (uuid(&snapshots)?, uuid(objects.first().ok_or("don")?)?);
@@ -2551,6 +2556,50 @@ fn sample_run(shell: &mut Shell, command: &str, params: serde_json::Value) -> Re
     let session = shell.session.as_mut().ok_or("the sample needs a session")?;
     let out = session.execute(command, &params).map_err(|e| format!("{command}: {e:?}"))?;
     Ok(out.value.get("id").and_then(|i| i.as_str()).unwrap_or_default().to_string())
+}
+
+/// The sample's project opened again from its model with `change` made to it, as a file may have what
+/// no command makes.
+fn sample_filed(shell: &mut Shell, change: impl FnOnce(&mut archforge_mof::Store) -> Result<(), String>) -> Result<(), String> {
+    let session = shell.session.as_mut().ok_or("the sample needs a session")?;
+    session.mark_saved().map_err(|e| format!("mark_saved: {e:?}"))?;
+    let (tables, junctions) = archforge_notations::NOTATIONS.storage();
+    let saved = archforge_mof::rows::snapshot(session.doc(), &tables, &junctions).map_err(|e| e.to_string())?;
+    let mut made: u64 = 0;
+    let ids = Box::new(move || {
+        made += 1;
+        let mut r = [0xee; 10];
+        r[2..].copy_from_slice(&made.to_be_bytes());
+        archforge_mof::Uuid::v7(1_761_670_800_000, r)
+    });
+    let mut st = archforge_notations::NOTATIONS.store(ids)?;
+    archforge_mof::rows::restore(&mut st, &saved, &tables, &junctions).map_err(|e| e.to_string())?;
+    change(&mut st)?;
+    let rows = archforge_mof::rows::snapshot(&st, &tables, &junctions).map_err(|e| e.to_string())?;
+    shell.close_project();
+    shell.open_project(archforge_ui_egui::Opened {
+        name: "Commerce platform".into(),
+        path: "/Users/robin/Documents/Archforge/Commerce platform.archforge".into(),
+        model: Some(std::sync::Arc::new(rows)),
+        ..Default::default()
+    });
+    testing::adopt_project(shell);
+    Ok(())
+}
+
+/// Gives `object` a slot of `feature` holding `value`, for [`sample_filed`].
+fn sample_slot(
+    st: &mut archforge_mof::Store,
+    object: archforge_mof::Obj,
+    feature: archforge_mof::Obj,
+    value: archforge_mof::Obj,
+) -> Result<(), String> {
+    use archforge_mof::Value;
+    let slot = st.create(archforge_uml::SLOT).map_err(|e| e.to_string())?;
+    st.set(slot, archforge_uml::slot::DEFINING_FEATURE, Value::Ref(feature)).map_err(|e| e.to_string())?;
+    st.push(slot, archforge_uml::slot::VALUE, Value::Ref(value)).map_err(|e| e.to_string())?;
+    st.push(object, archforge_uml::instance_specification::SLOT, Value::Ref(slot)).map_err(|e| e.to_string())?;
+    Ok(())
 }
 
 /// The sample saved, its `diagram` open at `zoom` with nothing selected, Models and Properties folded.

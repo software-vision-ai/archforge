@@ -510,20 +510,36 @@ pub struct ReadOnly {
 /// not read, an expression, a time or duration value or an interval among them. None for a value its
 /// own text ([`text`]) gives back, and for null.
 pub fn read_only(store: &Store, v: Obj) -> Option<ReadOnly> {
+    read_only_within(store, v, usize::MAX)
+}
+
+/// [`read_only`] with the first `chars` characters of what it says, and nothing past them read.
+pub(crate) fn read_only_within(store: &Store, v: Obj, chars: usize) -> Option<ReadOnly> {
     let whole = match stored(store, v) {
         None | Some(Value::Instance(_)) => false,
         Some(Value::Opaque(_)) => one_body(store, v),
         Some(_) => true,
     };
-    (!whole).then(|| told(store, v))
+    (!whole).then(|| told(store, v, chars))
 }
 
-/// The value specification `v`, of any kind, told by its metaclass and what it says, whether or not
-/// its text gives it back.
-pub(crate) fn told(store: &Store, v: Obj) -> ReadOnly {
-    let mut said = Words::new(usize::MAX);
+/// The value specification `v`, of any kind, told by its metaclass and the first `chars` characters of
+/// what it says, whether or not its text gives it back.
+pub(crate) fn told(store: &Store, v: Obj, chars: usize) -> ReadOnly {
+    let mut said = Words::new(chars);
     write_said(store, v, MAX_DEPTH, &mut said);
     ReadOnly { kind: store.class_of(v).map(|c| store.universe().class_name(c)).unwrap_or_default(), text: said.text }
+}
+
+/// Whether `v` is a text longer than [`MAX_TEXT`], as a file may give one: no command takes it again.
+pub(crate) fn is_too_long(store: &Store, v: Obj) -> bool {
+    let long = |text: &MofValue| text.as_str().is_some_and(|text| text.chars().nth(MAX_TEXT).is_some());
+    let at = |prop| store.get(v, prop).is_ok_and(|text| long(&text));
+    match store.class_of(v) {
+        Ok(LITERAL_STRING) => at(literal_string::VALUE),
+        Ok(OPAQUE_EXPRESSION) => store.walk(v, opaque_expression::BODY).any(|body| long(&body)),
+        _ => false,
+    }
 }
 
 /// Whether the opaque expression `v` is the one body [`Value::Opaque`] holds, and nothing else.

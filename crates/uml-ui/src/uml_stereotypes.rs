@@ -16,12 +16,12 @@ use archforge_engine::{Accepted, AppliedTo, LiteralValued, ValueMisfit, Values};
 use archforge_mof::{Obj, Store, Uuid};
 use archforge_uml::applications::{self, Offer, ValueProblem};
 use archforge_uml::profiles;
-use archforge_uml::values::ValueForm;
 use egui::{Rect, Sense, Stroke, StrokeKind, pos2, vec2};
 use serde_json::json;
 
 use crate::uml_state::menus;
 use crate::uml_state::{uml, uml_mut};
+use crate::uml_values::{Field, Typed};
 use crate::ux::{self, Palette, icons, types};
 use archforge_shell_api::cx::Ctx;
 use archforge_shell_api::i18n::{fmt, tr, tr_ctx, trn};
@@ -475,14 +475,11 @@ fn value_line(
     let set = applications::is_set(store, instance, property);
     let typed = applications::value_texts(store, instance, property);
     let default = archforge_uml::modifiers::default_text(store, property);
-    let form = archforge_uml::values::form_of(store, property);
-    let (_, upper) = archforge_uml::modifiers::bounds(store, property);
-    let single = upper == Some(1);
-    let choices: Option<Vec<String>> = match form {
-        ValueForm::Boolean if single => Some(vec!["true".into(), "false".into()]),
-        ValueForm::Enumeration(e) if single => Some(archforge_uml::commands::literals(store, e).into_iter().map(|l| name(store, l)).collect()),
-        _ => None,
-    };
+    let single = archforge_uml::modifiers::bounds(store, property).1 == Some(1);
+    // Several share one field, so they are typed.
+    let choices = crate::uml_values::choices(store, property).filter(|_| single);
+    let state = if set { typed.join(", ") } else { fmt(&tr("{value} (default)"), &[("value", if default.is_empty() { "—" } else { &default })]) };
+    let said = format!("{p_name}: {state}");
     let mut below = field.bottom() + 6.0;
     match choices {
         Some(choices) => {
@@ -493,17 +490,9 @@ fn value_line(
                 room = default_tag(&paint, p, room, field.center().y) - 6.0;
             }
             let ink = if set { p.text } else { p.text_secondary };
-            if shown.is_empty() {
-                ux::text_mid(&paint, field.left() + 8.0, field.center().y, "—", types::SMALL, p.text_muted, None);
-            } else {
-                ux::text_mid(&paint, field.left() + 8.0, field.center().y, &shown, types::SMALL, ink, Some((room - field.left() - 8.0).max(0.0)));
-            }
-            ux::icon_mid(&paint, pos2(field.right() - 14.0, field.center().y), &icons::CHEVRON_DOWN, p.text_secondary);
-            let state =
-                if set { shown.clone() } else { fmt(&tr("{value} (default)"), &[("value", if default.is_empty() { "—" } else { &default })]) };
             let menu = menus::STEREOTYPE_VALUE.at(index);
             let open = cx.panels.menu == Some(menu) && uml(cx.notation_states).and_then(|uml| uml.stereotypes.menu_for) == Some(element_id);
-            if control_cx(cx, ui, &id, "select", field, true).accessible_name(format!("{p_name}: {state}")).clicked() {
+            if crate::uml_values::select(cx, ui, p, field, room, &id, (&shown, ink), said).clicked() {
                 cx.panels.menu = if open { None } else { Some(menu) };
                 if let Some(uml) = uml_mut(cx.notation_states) {
                     uml.stereotypes.menu_for = Some(element_id);
@@ -533,30 +522,18 @@ fn value_line(
             if !set && text.is_empty() && !focused && !default.is_empty() {
                 inner_right = default_tag(&paint, p, field.right() - 6.0, field.center().y) - 6.0;
             }
-            archforge_shell_api::widgets::record_visible(ui, cx.registry, &id, "field", field);
-            let inner = archforge_shell_api::panels::field_inner(ui, field);
-            let inner = Rect::from_min_max(inner.min, pos2(inner_right.max(inner.left()), inner.bottom()));
-            let hint = if default.is_empty() { "—".to_string() } else { default.clone() };
-            let edit = egui::TextEdit::singleline(&mut text)
-                .id(eid)
-                .frame(egui::Frame::NONE)
-                .margin(egui::Margin::ZERO)
-                .font(types::SMALL.font())
-                .text_color(p.text.into())
-                .hint_text(egui::RichText::new(hint).color(p.text_muted))
-                .char_limit(archforge_uml::values::MAX_TEXT)
-                .desired_width(inner.width());
-            let out = edit.show(&mut ui.new_child(egui::UiBuilder::new().max_rect(inner)));
-            let state =
-                if set { current.clone() } else { fmt(&tr("{value} (default)"), &[("value", if default.is_empty() { "—" } else { &default })]) };
-            let _ = (*out.response).clone().accessible_name(format!("{p_name}: {state}"));
-            if refused.is_some() {
-                paint.rect_stroke(field, 6.0, Stroke::new(1.0, p.danger), StrokeKind::Inside);
-            } else if out.response.has_focus() {
-                paint.rect_stroke(field, 6.0, Stroke::new(1.0, p.focus), StrokeKind::Inside);
-            }
-            let enter = (out.response.has_focus() || out.response.lost_focus()) && ui.input(|i| i.key_pressed(egui::Key::Enter));
-            let committed = enter || out.response.lost_focus();
+            let hint = if default.is_empty() { "—" } else { &default };
+            let look = Field {
+                id: &id,
+                at: field,
+                right: inner_right,
+                hint,
+                refused: refused.as_deref(),
+                said,
+                escapes: false,
+                most: archforge_uml::values::MAX_TEXT,
+            };
+            let committed = matches!(crate::uml_values::field(cx, ui, p, look, &mut text), Typed::Left { .. });
             if committed && editing.is_some() {
                 let values: Vec<String> = if text.trim().is_empty() {
                     Vec::new()
@@ -589,17 +566,7 @@ fn value_line(
                 uml.stereotypes.value = None;
             }
             if let Some(why) = refused {
-                let g = ux::galley_rows(&paint, &why, types::CAPTION, p.danger, Some(field.width()), 4);
-                let tall = g.size().y;
-                paint.galley(pos2(field.left(), field.bottom() + 4.0), g, p.danger.into());
-                archforge_shell_api::widgets::record_visible(
-                    ui,
-                    cx.registry,
-                    &format!("{id}.refusal"),
-                    "text",
-                    Rect::from_min_size(pos2(field.left(), field.bottom() + 4.0), vec2(field.width(), tall)),
-                );
-                below = field.bottom() + 4.0 + tall + 6.0;
+                below = crate::uml_values::refusal_under(cx, ui, p, field, &id, &why);
             }
         }
     }
@@ -700,7 +667,7 @@ fn write_values(cx: &mut Ctx, element: Uuid, s_id: Uuid, p_id: Uuid, values: Vec
 }
 
 /// The open UML structure diagram, when one is open.
-fn open_class_diagram(cx: &Ctx) -> Option<(Uuid, Obj)> {
+pub(crate) fn open_class_diagram(cx: &Ctx) -> Option<(Uuid, Obj)> {
     let id = cx.canvas.active?;
     let store = cx.session.as_ref()?.doc();
     let d = store.by_uuid(id)?;

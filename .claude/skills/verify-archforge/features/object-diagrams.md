@@ -7,11 +7,11 @@ by the object's underlined header, such as `don : Person`, over the values it ho
 Last run 2026-12-15 in the window (AR-942): OD-1, OD-3, OD-6, OD-7, OD-2 at 100 % zoom, and Delete
 of OD-4; and OD-11 and OD-12 (AR-953). 2026-12-16 in the window on 2a94e55e (AR-945): OD-8, OD-10,
 OD-9 from the toolbars, and again OD-3, OD-6 and the MCP half of OD-7 with an object on several
-diagrams. Not run in the window: OD-2 below 50 % zoom, the rename and Shift+Delete of OD-4, OD-5,
-and the Model menu and Escape of OD-9. Their window tests cover them. OD-13 ran 2026-12-16 on
-8a76683f in the window and through the MCP server, except the delete dialog, which Delete and a right
-click do not reach in the background: `element.remove` stood in for it, and a window test covers its
-words.
+diagrams; and on ec48c833 and 5db900ce (AR-954) OD-14, its *Replace…* and an object as a value on
+a8064a99. Not run in the window: OD-2 below 50 % zoom, the rename and Shift+Delete of OD-4, OD-5, and
+the Model menu and Escape of OD-9. Their window tests cover them. OD-13 ran 2026-12-16 on 8a76683f in the window and
+through the MCP server, except the delete dialog, which Delete and a right click do not reach in the
+background: `element.remove` stood in for it, and a window test covers its words.
 
 ## Sub-features
 
@@ -48,6 +48,10 @@ words.
 - OD-13: a value of an attribute typed by a class, an interface or an association class names another
   object (AR-955): `owner = jim`, `owner = : Person`. It follows a rename, and deleting jim takes it
   along, the dialog naming it, in one undo step.
+- OD-14: an object's Properties give it its values (AR-954). *Slots · n* lists every attribute its
+  classes have or inherit, set or not, each with the control its type gives it, **null**, Clear, and
+  *Show type on this diagram* while a diagram that shows the object is open. Each edit is one undo
+  step; a refused value stays in its field with the reason.
 
 ## How to get to it (user POV)
 
@@ -149,11 +153,26 @@ Then:
   rex.walkers.*, the card keeps `walkers = don` alone, and one undo brings all of it back. After a
   save, Versions, Working changes names a value changed by its object, and the
   change opened says *What it shows changed from james to ann.* above the two cards.
+- Editor (OD-14): select don's card and open Properties (`workspace.rail.properties`). The controls are
+  `workspace.properties.slot.<attribute id>.` and `value.0`, `null`, `clear`, `add`, `type`; the ids
+  are those `uml.slot.list` gives. Click age's field, type `43`, Enter: `diagram.get` gives `age : Integer = 43`,
+  `document.inspect` names one undo step, undo gives 42 back and redo 43. Type `old`: the field keeps
+  it, ringed, with the reason, and `uml.slot.list` still says 43; Escape gives it up. **null** on
+  `name`: the row reads `name = null`; again: the row goes. Give an attribute `tags` of String `[0..*]`
+  the value `good with children, cats`, then one more with *Add value*: `uml.slot.list` gives two values, the first
+  with its comma. Clear `tags`: no row. *Show type* on age, off and on: the row loses and regains
+  `: Integer`. Save, close, reopen: the lines and rows are the same, and Versions lists each value changed.
+  An attribute typed by a class takes an object's name, then shows it locked with *Replace…*; a name
+  nothing has stays in the field with the reason.
+- Compare OD-14 with `workspace-slot-editor`, `-typing`, `-replace` and `-narrow`.
 - Compare OD-11 and OD-12 with the offscreen screens `workspace-object-slots`, which is Figure 9.29 of UML
   2.5.1, `workspace-object-slots-cut` and `workspace-object-slots-afar`.
 
 ## Gotchas
 
+- `app_click` on a field sets its cursor without giving it the keyboard, so Escape does nothing. Press
+  into it with `app_drag` from a point to the same point. The panel moves as a line gains or loses its
+  type check: run `ui.inspect` again before the next click.
 - `app_click` on the canvas presses the canvas as a whole and selects no card. Use `app_drag` from a
   point to the same point. Two of them are too slow for a double click, and `app_key` refuses
   Shift+Delete.

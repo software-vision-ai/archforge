@@ -166,8 +166,8 @@ folder so the steps are part of the proof.
     `workspace.properties.object.package` → a package moves it there, keeping its id. Clearing
     `workspace.properties.name` and Enter makes it anonymous. Each step is one
     `$V app engine.undo '{}'`.
-  - Slots: nothing in the window sets a value, so set one with `uml.slot.set` (AA-8 of
-    [agent-access.md](agent-access.md)): the object's row opens onto it, `age = 42`, and the row
+  - Slots: set a value in Properties (OD-14 of [object-diagrams.md](object-diagrams.md)) or with
+    `uml.slot.set` (AA-8 of [agent-access.md](agent-access.md)): the object's row opens onto it, `age = 42`, and the row
     goes with `uml.slot.clear`. The offscreen screen `workspace-objects`
     (`cargo xtask shot --screen workspace-objects`) shows don open onto `name = "Don"` and
     `age = 42`, and Delete's dialog saying `2 slots go with it.`

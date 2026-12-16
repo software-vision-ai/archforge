@@ -80,6 +80,9 @@ pub mod menus {
     /// The package an object sits in, and the classifiers its Classifiers `+` offers (AR-969).
     pub const OBJECT_PACKAGE: MenuId = uml("object-package");
     pub const OBJECT_CLASSIFIER: MenuId = uml("object-classifier");
+    /// The value of an object's attribute given by a select, by the attribute's place among its lines
+    /// (AR-954).
+    pub const SLOT_VALUE: MenuId = uml("slot-value");
     /// The diagram a package opens to, its default (AR-584).
     pub const PACKAGE_DEFAULT: MenuId = uml("package-default");
     /// A package import's visibility, Public or Private (400-14).
@@ -150,6 +153,8 @@ pub struct UmlState {
     pub profile_refused: Option<crate::uml_profiles::ProfileRefusal>,
     /// The Stereotypes section: a value being typed, the picker's filter and a refusal (AR-135).
     pub stereotypes: crate::uml_stereotypes::Stereotypes,
+    /// An object's values typed and not yet written, and those refused (AR-954).
+    pub slots: Vec<crate::uml_slots::SlotEdit>,
     /// A class's attribute or operation editor.
     pub member: Option<crate::uml_panel::MemberEdit>,
     /// A classifier's or a package's constraint editor (AR-133).
@@ -239,7 +244,7 @@ impl NotationState for UmlState {
     }
 
     /// An editor card open, a binding drafted, the question removing an n-ary end asks, a
-    /// stereotype's value or an association's ends typed and not written, a member typed in place,
+    /// stereotype's value, an object's or an association's ends typed and not written, a member typed in place,
     /// or an n-ary association being drawn. An association's ends count only while they hold
     /// something not yet written, so an open Modifiers fold stops nothing; a selection moved on has
     /// ended them ([`crate::uml_relate::finish_ends`]).
@@ -248,6 +253,7 @@ impl NotationState for UmlState {
             || self.binding.is_some()
             || self.nary_remove.is_some()
             || self.stereotypes.value.is_some()
+            || !self.slots.is_empty()
             || self.ends.as_ref().is_some_and(crate::uml_relate::EndsEdit::unwritten)
             || self.inline.is_some()
             || self.nary.is_some()
@@ -268,8 +274,9 @@ impl NotationState for UmlState {
     }
 
     /// Closes each editor card not opened this frame, the refusals said under the sections, a
-    /// stereotype's value typed and not entered, and the question about an n-ary end; a binding's
-    /// menus belong to the binding they opened on (AR-131), so an open one closes too.
+    /// stereotype's value typed and not entered, an object's, and the question about an n-ary end; a
+    /// binding's menus belong to the binding they opened on (AR-131) and a value's to its object, so an
+    /// open one closes too.
     fn close_editors(&mut self, menu: &mut Option<MenuId>) {
         if self.member.as_ref().is_some_and(|e| !e.opened) {
             self.member = None;
@@ -296,9 +303,9 @@ impl NotationState for UmlState {
             self.template = None;
         }
         self.template_in_use = None;
-        if menu
-            .is_some_and(|m| [menus::BINDING_BOUND, menus::BINDING_TEMPLATE, menus::BINDING_ARGUMENT].iter().any(|kind| m.index_in(*kind).is_some()))
-        {
+        if menu.is_some_and(|m| {
+            [menus::BINDING_BOUND, menus::BINDING_TEMPLATE, menus::BINDING_ARGUMENT, menus::SLOT_VALUE].iter().any(|kind| m.index_in(*kind).is_some())
+        }) {
             *menu = None;
         }
         if self.nary_end.as_ref().is_some_and(|e| !e.opened) {

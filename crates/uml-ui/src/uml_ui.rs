@@ -1486,10 +1486,11 @@ impl NotationUi for UmlUi {
         owner_of(store, o).and_then(|c| Classifier::of(store, c)).map(Classifier::word)
     }
 
-    /// Writes an association's ends typed for an association that is no longer the selection
-    /// ([`crate::uml_relate::finish_ends`]).
+    /// Writes what was typed for an element that is no longer the selection: an association's ends
+    /// ([`crate::uml_relate::finish_ends`]) and an object's values ([`crate::uml_slots::finish`]).
     fn selection_moved(&self, cx: &mut Ctx, subject: Option<Uuid>) {
         crate::uml_relate::finish_ends(cx, subject);
+        crate::uml_slots::finish(cx, subject);
     }
 
     /// A template binding being drawn (AR-131), then a selection of several elements holding a

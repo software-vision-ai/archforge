@@ -106,6 +106,11 @@ pub mod uml_objects {
     pub use crate::uml_objects::INSTANCE_ROW_ID;
 }
 
+/// An object's slots: the id stem of its attributes' lines and what is typed for one (AR-954).
+pub mod uml_slots {
+    pub use crate::uml_slots::{SLOT_ID, SlotEdit};
+}
+
 /// Profiles: their sections' ids, the editors, the profile diagram, the refusals and the profiles
 /// the sample builder puts in.
 pub mod uml_profiles {
@@ -169,6 +174,7 @@ pub fn word_lists() -> Vec<(&'static str, Vec<&'static str>)> {
         uml_nesting,
         uml_profiles,
         uml_stereotypes,
-        uml_objects
+        uml_objects,
+        uml_slots
     )
 }

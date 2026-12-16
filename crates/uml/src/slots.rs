@@ -24,7 +24,7 @@
 //! object may show a slot's type ([`crate::slot_types`]), which is its layout alone (AR-953).
 
 use std::cell::LazyCell;
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use archforge_diagram::ProjectView;
 use archforge_engine::{CommandError, CommandSpec, Ctx, Params, Reason, SlotRule, cmd};
@@ -232,6 +232,13 @@ pub fn read_values(store: &Store, feature: Obj, given: &[Option<String>]) -> Res
     }
 }
 
+/// Whether the value `v` of `feature`, given again by the text it has, would be another value, as one of
+/// another type that a file or a merge gave is: the String `007` of an Integer reads as 7.
+pub fn converts(store: &Store, feature: Obj, v: Obj) -> bool {
+    let again = read_values(store, feature, &[Some(values::text(store, v))]);
+    again.is_ok_and(|again| again.first() != values::stored(store, v).as_ref())
+}
+
 /// A value of an object's feature as it reads back ([`read_back`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ReadBack {
@@ -250,12 +257,23 @@ pub enum ReadBack {
 /// build kept, read only; for any other feature its text, or read only when no text gives it back
 /// ([`values::read_only`]), an object it names among that.
 pub fn read_back(store: &Store, feature: Obj, v: Obj) -> ReadBack {
-    let stored = values::stored(store, v);
-    match (object_type(store, feature), stored) {
+    read_back_as(store, feature, v, usize::MAX)
+}
+
+/// [`read_back`] for an editor, which draws it every frame: no more than the first `chars` characters of
+/// a value that is only read are read, and a text longer than [`values::MAX_TEXT`] is one too, as no field
+/// may enter it.
+pub fn read_back_within(store: &Store, feature: Obj, v: Obj, chars: usize) -> ReadBack {
+    // Told by what the store shares, before anything copies it.
+    if values::is_too_long(store, v) { ReadBack::ReadOnly(values::told(store, v, chars)) } else { read_back_as(store, feature, v, chars) }
+}
+
+fn read_back_as(store: &Store, feature: Obj, v: Obj, chars: usize) -> ReadBack {
+    match (object_type(store, feature), values::stored(store, v)) {
         (_, Some(Given::Null)) => ReadBack::Null,
         (Some(_), Some(Given::Instance(o))) if is_object(store, o) => ReadBack::Object(o),
-        (Some(_), _) => ReadBack::ReadOnly(values::told(store, v)),
-        (None, _) => values::read_only(store, v).map_or_else(|| ReadBack::Text(values::text(store, v)), ReadBack::ReadOnly),
+        (Some(_), _) => ReadBack::ReadOnly(values::told(store, v, chars)),
+        (None, _) => values::read_only_within(store, v, chars).map_or_else(|| ReadBack::Text(values::text(store, v)), ReadBack::ReadOnly),
     }
 }
 
@@ -371,7 +389,7 @@ fn slot_set(ctx: &mut C<'_>, p: &Params) -> R {
     let values = read_values(store, feature, &given_param(p)?).map_err(|e| e.refusal(store, feature))?;
     let s = set_slot(store, o, feature, &values)?;
     crate::figures::grow_cards(store, o).map_err(fail)?;
-    Ok(json!({ "id": uuid_of(store, o)?, "slot": uuid_of(store, s)?, "values": values_json(store, feature, &[s]) }))
+    Ok(json!({ "id": uuid_of(store, o)?, "slot": uuid_of(store, s)?, "values": values_json(store, feature, values_of(store, s)) }))
 }
 
 /// The slots the object `o` has for the feature under `feature`, one its classifiers no longer have
@@ -424,17 +442,57 @@ fn slot_show_type(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "id": uuid_of(store, o)?, "diagram": uuid_of(store, d)?, "show": on }))
 }
 
-/// The values the slots `held` of `feature` hold, in order, each as it reads back ([`read_back`]):
-/// its text, null for null, an object as `{id, name}`, its header for its name when it has none, and
-/// `{kind, text}` for what is only read.
-fn values_json(store: &Store, feature: Obj, held: &[Obj]) -> Json {
+/// A feature an object may have values for, or one a slot of it is left over for, with what the
+/// object has for it.
+pub struct Listed {
+    pub feature: Obj,
+    /// Whether one of its classifiers has it, itself or by inheritance, so it may be set; else a
+    /// slot is left over for it, which can only be cleared.
+    pub slottable: bool,
+    /// Whether it comes from a classifier one of its own specializes, one redefined since too.
+    pub inherited: bool,
+    /// The slots the object has for it: one at most, but from a file or a merge.
+    pub slots: Vec<Obj>,
+    /// The values those slots hold, in order.
+    pub values: Vec<Obj>,
+}
+
+/// Every feature the object `o` may have a value for, in the order of [`slottable_features`], then
+/// each one a slot of it is left over for.
+pub fn listed(store: &Store, o: Obj) -> Vec<Listed> {
+    let classifiers = classifiers_of(store, o);
+    let may = slottable_features(store, &classifiers);
+    let held: Vec<(Obj, Obj)> = slots(store, o).into_iter().filter_map(|s| Some((feature_of(store, s)?, s))).collect();
+    let mut by_feature: BTreeMap<Obj, Vec<Obj>> = BTreeMap::new();
+    for (feature, s) in &held {
+        by_feature.entry(*feature).or_default().push(*s);
+    }
+    let slottables = may.len();
+    // What a slot is left over for comes after all it may have.
+    let features = once(may.into_iter().chain(held.into_iter().map(|(feature, _)| feature)));
+    let inherited = inherited_among(store, &classifiers, &features.iter().copied().collect());
+    features
+        .into_iter()
+        .enumerate()
+        .map(|(at, feature)| {
+            let (slottable, slots) = (at < slottables, by_feature.remove(&feature).unwrap_or_default());
+            let inherited = inherited.contains(&feature);
+            let values = slots.iter().flat_map(|s| values_of(store, *s)).collect();
+            Listed { feature, slottable, inherited, slots, values }
+        })
+        .collect()
+}
+
+/// `values` of `feature`, each as it reads back ([`read_back`]): its text, null for null, an object as
+/// `{id, name}`, its header for its name when it has none, and `{kind, text}` for what is only read.
+fn values_json(store: &Store, feature: Obj, values: impl IntoIterator<Item = Obj>) -> Json {
     let said = |v: Obj| match read_back(store, feature, v) {
         ReadBack::Object(o) => json!({ "id": uuid_of(store, o).unwrap_or_default(), "name": crate::links::object_said(store, o) }),
         ReadBack::Null => Json::Null,
         ReadBack::Text(text) => json!(text),
         ReadBack::ReadOnly(whole) => json!({ "kind": whole.kind, "text": whole.text }),
     };
-    held.iter().flat_map(|s| values_of(store, *s)).map(said).collect()
+    values.into_iter().map(said).collect()
 }
 
 /// `uml.slot.list`: every feature an object may have a value for, in order, then each one a slot of
@@ -442,28 +500,23 @@ fn values_json(store: &Store, feature: Obj, held: &[Obj]) -> Json {
 fn slot_list(ctx: &mut C<'_>, p: &Params) -> R {
     let store = &*ctx.doc;
     let o = object_param(store, p)?;
-    let classifiers = classifiers_of(store, o);
-    let may = slottable_features(store, &classifiers);
     let on = if text(p, "diagram").is_empty() { None } else { Some(diagram_of_param(store, p, o)?) };
-    let left = slots(store, o).into_iter().filter_map(|s| feature_of(store, s)).filter(|f| !may.contains(f));
-    let features = once(may.iter().copied().chain(left));
-    let inherited = inherited_among(store, &classifiers, &features.iter().copied().collect());
     let named = |o: Obj| json!({ "id": uuid_of(store, o).unwrap_or_default(), "name": name_of(store, o) });
-    let row = |f: Obj| {
-        let (slottable, held) = (may.contains(&f), slots_for(store, o, f));
+    let row = |l: Listed| {
+        let f = l.feature;
         let (lower, upper) = crate::modifiers::bounds(store, f);
         let mut row = json!({
             "id": uuid_of(store, f).unwrap_or_default(), "name": name_of(store, f), "classifier": owner_of(store, f).map(named),
             "type": one(store, f, typed_element::TYPE).map(named), "multiplicity": bounds_text(lower, upper),
-            "inherited": inherited.contains(&f), "slottable": slottable, "slots": held.len(),
-            "values": if held.is_empty() { Json::Null } else { values_json(store, f, &held) },
+            "inherited": l.inherited, "slottable": l.slottable, "slots": l.slots.len(),
+            "values": if l.slots.is_empty() { Json::Null } else { values_json(store, f, l.values) },
         });
         if let Some(d) = on {
-            row["type_shown"] = json!(crate::slot_types::shown_among(store, d, &held).into_iter().any(|s| is_typed(store, s)));
+            row["type_shown"] = json!(crate::slot_types::shown_among(store, d, &l.slots).into_iter().any(|s| is_typed(store, s)));
         }
         row
     };
-    let features: Vec<Json> = features.into_iter().map(row).collect();
+    let features: Vec<Json> = listed(store, o).into_iter().map(row).collect();
     Ok(json!({ "features": features }))
 }
 
