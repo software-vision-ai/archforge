@@ -36,6 +36,7 @@
 //! empty, and refuses the change while it holds a value (`stranded`). No command reaches a
 //! stereotype application through these.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -441,8 +442,11 @@ pub(crate) fn named_apart(store: &Store, held: &[Obj], chars: usize) -> BTreeMap
     let mut by_name: BTreeMap<Arc<str>, BTreeSet<Obj>> = BTreeMap::new();
     for f in held.iter().filter_map(|s| feature_of(*s)) {
         if let Some(name) = crate::figures::shared_name(store, f) {
-            let cut = name.chars().nth(chars / 2).is_some();
-            by_name.entry(if cut { shortened(&name, chars / 2).into() } else { name }).or_default().insert(f);
+            let name = match in_row(&name, chars / 2) {
+                Cow::Borrowed(_) => name,
+                Cow::Owned(said) => said.into(),
+            };
+            by_name.entry(name).or_default().insert(f);
         }
     }
     if by_name.values().all(|f| f.len() < 2) {
@@ -470,9 +474,10 @@ fn told_apart(store: &Store, features: BTreeSet<Obj>, each: usize) -> BTreeMap<O
     let shared = |o: Obj| crate::figures::shared_name(store, o).unwrap_or_default();
     let written = |path: &[Arc<str>]| {
         let Some((own, owners)) = path.split_first() else { return String::new() };
-        let owners = owners.iter().rev().map(|name| &**name).collect::<Vec<_>>().join("::");
+        // The start and the end of them all are within the start and the end of each.
+        let owners = owners.iter().rev().map(|name| in_row(name, each.saturating_mul(2))).collect::<Vec<_>>().join("::");
         let between = if owners.is_empty() { "" } else { "::" };
-        format!("{}{between}{}", shortened(&owners, each), shortened(own, each))
+        format!("{}{between}{}", shortened(&owners, each), in_row(own, each))
     };
     let mut out = BTreeMap::new();
     // Those not told apart yet: each with the names that say it, its own first, and the owner to say next.
@@ -504,14 +509,26 @@ fn with_ids(store: &Store, said: &mut BTreeMap<Obj, String>) {
     }
 }
 
+/// `name` as a row writes it, on one line ([`one_line`]) and in at most `most` characters and an ellipsis
+/// ([`shortened`]), however long it is: borrowed where it is written as it stands.
+fn in_row(name: &str, most: usize) -> Cow<'_, str> {
+    match shortened(name, most.saturating_mul(2)) {
+        Cow::Borrowed(name) => match one_line(name) {
+            Cow::Borrowed(name) => shortened(name, most),
+            Cow::Owned(name) => Cow::Owned(shortened(&name, most).into_owned()),
+        },
+        Cow::Owned(name) => Cow::Owned(shortened(&one_line(&name), most).into_owned()),
+    }
+}
+
 /// `name`, or its start and its end about an ellipsis when it has more than `most` characters.
-fn shortened(name: &str, most: usize) -> String {
+fn shortened(name: &str, most: usize) -> Cow<'_, str> {
     if name.chars().nth(most).is_none() {
-        return name.to_string();
+        return Cow::Borrowed(name);
     }
     let half = most / 2;
     let from = name.char_indices().rev().take(half).last().map_or(name.len(), |(at, _)| at);
-    name.chars().take(half).chain(['…']).chain(name.get(from..).unwrap_or_default().chars()).collect()
+    Cow::Owned(name.chars().take(half).chain(['…']).chain(name.get(from..).unwrap_or_default().chars()).collect())
 }
 
 /// A slot as its row in Models, search and a comparison say it: its feature's name, ` = `, then
@@ -536,11 +553,13 @@ pub(crate) fn slot_words(store: &Store, s: Obj, named: Option<&str>, inherited: 
     let mut text = if inherited { String::from("^") } else { String::new() };
     let own = feature.filter(|_| named.is_none()).and_then(|f| crate::figures::shared_name(store, f));
     // A name of any length leaves its value room: at most half the row, and its type a quarter.
-    if let Some(name) = named.map(str::to_string).or(own.map(|name| shortened(&name, chars / 2))) {
-        text.push_str(&name);
+    if let Some(name) = named {
+        text.push_str(name);
+    } else if let Some(name) = own {
+        text.push_str(&in_row(&name, chars / 2));
     }
     if let Some(ty) = ty {
-        text.push_str(&format!(" : {}", shortened(&ty, chars / 4)));
+        text.push_str(&format!(" : {}", in_row(&ty, chars / 4)));
     }
     text.push_str(" =");
     let mut written = text.chars().count();
@@ -550,15 +569,18 @@ pub(crate) fn slot_words(store: &Store, s: Obj, named: Option<&str>, inherited: 
         }
         let value = format!("{}{}", if at == 0 { " " } else { ", " }, crate::values::show_within(store, v, read.saturating_sub(written)));
         written = written.saturating_add(value.chars().count());
-        text.push_str(&value);
+        text.push_str(&one_line(&value));
     }
-    if text.contains(['\n', '\r', '↵']) { one_line(&text) } else { text }
+    text
 }
 
 /// `text` on one line: a line break, of one character or of two, is written `↵`, and a `↵` of the text
 /// itself `\↵`. A `\` right before either is written twice, so no two texts read alike but for which
 /// characters break their lines.
-fn one_line(text: &str) -> String {
+fn one_line(text: &str) -> Cow<'_, str> {
+    if !text.contains(['\n', '\r', '↵']) {
+        return Cow::Borrowed(text);
+    }
     let (mut out, mut slashes) = (String::with_capacity(text.len()), 0);
     let mut rest = text.chars().peekable();
     while let Some(c) = rest.next() {
@@ -573,7 +595,7 @@ fn one_line(text: &str) -> String {
         }
         slashes = if c == '\\' { slashes + 1 } else { 0 };
     }
-    out
+    Cow::Owned(out)
 }
 
 /// Available while the model holds an object, else [`NO_OBJECTS`].

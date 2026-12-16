@@ -1502,6 +1502,13 @@ fn a_long_name_and_type_leave_the_value_in_the_row() {
     });
     let [row] = &f.rows(&d)[..] else { panic!("one row") };
     assert!(row.starts_with("^nnn") && row.contains("n…n") && row.contains("n : t") && row.ends_with("t = 30"), "{row}");
+    // So does one that is written longer than it is.
+    let f = f.edited(|st| {
+        let feature = st.by_uuid(Uuid::parse(&age).unwrap()).unwrap();
+        st.set(feature, named_element::NAME, Value::str(&"↵".repeat(120))).unwrap();
+    });
+    let [row] = &f.rows(&d)[..] else { panic!("one row") };
+    assert!(row.starts_with(r"^\↵\↵") && row.ends_with("t = 30"), "{row}");
 }
 
 /// A value of several lines is written on the one line of its row, each break as `↵`, and an agent
