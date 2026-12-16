@@ -37,12 +37,9 @@ struct Row {
 }
 
 impl Row {
-    /// Its header, with its note after it when it has one, as the menu says the row.
+    /// Its header, with its note after it when it has one.
     fn said(&self) -> String {
-        if self.note.is_empty() {
-            return self.header.clone();
-        }
-        fmt(&tr("{name} · {where}"), &[("name", &self.header), ("where", &self.note.join(PATH_SEP))])
+        std::iter::once(self.header.clone()).chain((!self.note.is_empty()).then(|| self.note.join(PATH_SEP))).collect::<Vec<_>>().join(" · ")
     }
 }
 
