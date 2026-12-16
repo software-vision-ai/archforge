@@ -38,7 +38,7 @@
 //! empty, and refuses the change while it holds a value (`stranded`). No command reaches a
 //! stereotype application through these.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use archforge_diagram::ProjectView;
 use archforge_diagram::figure::{CardTitle, TitleClassifier};
@@ -456,13 +456,25 @@ pub fn object_of(store: &Store, s: Obj) -> Option<Obj> {
     (prop == instance_specification::SLOT && is_object(store, holder)).then_some(holder)
 }
 
-/// A slot by what holds it and its feature, `don.age`: an object by its name, or its header when it
-/// has none, `: Person`; a link by its text in Models, a literal by its name, and a stereotype
-/// application by its stereotype and its element, `«Entity» Order.owner`. The feature goes with its
-/// classifier, `don.Person::age`, where its holder has a slot for another feature of the same name.
-pub fn slot_name(store: &Store, s: Obj) -> String {
+/// Each of `named` by what holds it and its feature, `don.age`: an object by its name, or its header
+/// when it has none, `: Person`; a link by its text in Models, a literal by its name, and a
+/// stereotype application by its stereotype and its element, `«Entity» Order.owner`. The feature goes
+/// with its classifier, `don.Person::age`, where its holder has a slot for another feature of the same
+/// name.
+pub fn slot_names(store: &Store, named: &[Obj]) -> Vec<String> {
     let feature_of = |s: Obj| store.get(s, slot::DEFINING_FEATURE).ok().and_then(|v| v.as_ref()).filter(|f| store.is_alive(*f));
-    let said = |o: Obj| match crate::applications::stereotype_of(store, o) {
+    // The features each holder has slots for, by their names.
+    let mut features: BTreeMap<Obj, BTreeMap<String, BTreeSet<Obj>>> = BTreeMap::new();
+    for o in named.iter().filter_map(|s| holder(store, *s)) {
+        features.entry(o).or_insert_with(|| {
+            let mut by_name: BTreeMap<String, BTreeSet<Obj>> = BTreeMap::new();
+            for f in slots(store, o).into_iter().filter_map(feature_of) {
+                by_name.entry(name_of(store, f)).or_default().insert(f);
+            }
+            by_name
+        });
+    }
+    let holder_said = |o: Obj| match crate::applications::stereotype_of(store, o) {
         Some(stereotype) => {
             let element = crate::profiles::element_of(store, o).map(|e| name_of(store, e)).unwrap_or_default();
             format!("«{}» {element}", name_of(store, stereotype)).trim_end().to_string()
@@ -470,12 +482,15 @@ pub fn slot_name(store: &Store, s: Obj) -> String {
         None if crate::links::is_link(store, o) => crate::links::row_text(store, o),
         None => crate::links::object_said(store, o),
     };
-    let (held_by, feature) = (holder(store, s), feature_of(s));
-    let name = feature.map(|f| name_of(store, f)).unwrap_or_default();
-    let named_alike = |o: Obj| slots(store, o).into_iter().filter_map(feature_of).any(|f| Some(f) != feature && name_of(store, f) == name);
-    let owner = feature.filter(|_| held_by.is_some_and(named_alike)).and_then(|f| store.container(f).ok().flatten());
-    let owner = owner.map(|(c, _)| format!("{}::", name_of(store, c))).unwrap_or_default();
-    format!("{}.{owner}{name}", held_by.map(said).unwrap_or_default())
+    let said = |s: &Obj| {
+        let (held_by, feature) = (holder(store, *s), feature_of(*s));
+        let name = feature.map(|f| name_of(store, f)).unwrap_or_default();
+        let alike = held_by.and_then(|o| features.get(&o)?.get(&name)).is_some_and(|f| f.len() > 1);
+        let owner = feature.filter(|_| alike).and_then(|f| store.container(f).ok().flatten());
+        let owner = owner.map(|(c, _)| format!("{}::", name_of(store, c))).unwrap_or_default();
+        format!("{}.{owner}{name}", held_by.map(holder_said).unwrap_or_default())
+    };
+    named.iter().map(said).collect()
 }
 
 /// A slot as its row in Models, search and a comparison say it: its feature's name, ` = `, then
@@ -645,7 +660,7 @@ fn named_as_refusal(store: &Store, o: Obj, was: &[Obj], to: &[Obj]) -> Option<Co
         let ty = object_type(store, store.get(s, slot::DEFINING_FEATURE).ok()?.as_ref()?)?;
         (instance_of(store, was, ty) && !instance_of(store, to, ty)).then_some((s, ty))
     })?;
-    let (slot, object, ty) = (slot_name(store, s), crate::links::object_said(store, o), name_of(store, ty));
+    let (slot, object, ty) = (slot_names(store, &[s]).concat(), crate::links::object_said(store, o), name_of(store, ty));
     let said = format!("{slot} names {object} as an instance of {ty}, which it would no longer be; clear or change that value first");
     Some(refuse("classifiers", said).because(Reason::SlotNames(Box::new(SlotNames { slot: slot.into(), object: object.into(), ty: ty.into() }))))
 }

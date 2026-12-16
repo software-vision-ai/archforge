@@ -1053,7 +1053,8 @@ impl NotationUi for UmlUi {
         let values = archforge_uml::objects::slots_losing_values(store, obj);
         if !values.is_empty() {
             let line = trn("{n} value goes with it: {names}.", "{n} values go with it: {names}.", n(values.iter().map(|(_, n)| n).sum()));
-            let mut names: Vec<String> = values.iter().map(|(s, _)| archforge_uml::objects::slot_name(store, *s)).collect();
+            let slots: Vec<Obj> = values.iter().map(|(s, _)| *s).collect();
+            let mut names = archforge_uml::objects::slot_names(store, &slots);
             names.sort();
             said.push(fmt(&line, &[("names", &names.join(", "))]));
         }
