@@ -37,9 +37,12 @@ struct Row {
 }
 
 impl Row {
-    /// The whole of what it says.
+    /// Its header, with its note after it when it has one, as the menu says the row.
     fn said(&self) -> String {
-        std::iter::once(self.header.clone()).chain((!self.note.is_empty()).then(|| self.note.join(PATH_SEP))).collect::<Vec<_>>().join(" · ")
+        if self.note.is_empty() {
+            return self.header.clone();
+        }
+        fmt(&tr("{name} · {where}"), &[("name", &self.header), ("where", &self.note.join(PATH_SEP))])
     }
 }
 
@@ -116,14 +119,13 @@ pub(crate) struct Pick<'a> {
     pub said: String,
     /// The object the value is, ticked in the list, which opens at it.
     pub current: Option<Uuid>,
-    /// The objects the attribute has and takes once only: the list leaves them out, so each of its
-    /// rows can be picked.
+    /// The objects the attribute has at its other places and takes once only: the list leaves them
+    /// out, so each of its rows can be picked.
     pub taken: &'a [Uuid],
-    /// Whether the first row is `not shown`, while nothing is typed.
+    /// Whether the first row is `not shown`, while nothing is typed and there is an object to pick.
     pub leaves: bool,
 }
 
-/// What was picked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Picked {
     NotShown,

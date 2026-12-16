@@ -158,7 +158,7 @@ pub struct UmlState {
     pub stereotypes: crate::uml_stereotypes::Stereotypes,
     /// An object's values typed and not yet written, and those refused (AR-954).
     pub slots: Vec<crate::uml_slots::SlotEdit>,
-    /// The open list of objects that gives one of them its value (AR-963).
+    /// The open list of objects that gives a value of an object's attribute (AR-963).
     pub picker: crate::uml_object_pick::Picker,
     /// A class's attribute or operation editor.
     pub member: Option<crate::uml_panel::MemberEdit>,

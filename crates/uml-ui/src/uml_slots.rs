@@ -35,8 +35,8 @@ use archforge_shell_api::widgets::{egui_id, record_visible};
 
 /// The start of the ids of an attribute's line, `{SLOT_ID}.{attribute}`: the line's own row, then
 /// `.null`, `.clear`, `.value.{i}` with `.remove` and `.refusal`, `.add`, `.kept`, `.replace` and
-/// `.type`. A value picked from a list adds its rows, `.value.{i}.{row}`, an object's its id, and
-/// `.filter` or `.none`.
+/// `.type`. A value picked from a list adds its rows, `.value.{i}.{row}`; a list of objects has the
+/// objects' ids and `not-shown` for them, and adds `.value.{i}.filter` and `.value.{i}.none`.
 pub const SLOT_ID: &str = "workspace.properties.slot";
 
 /// The height of an attribute's name over its control.
@@ -74,8 +74,8 @@ enum State {
     /// No slot: the attribute is left out.
     NotShown,
     Null,
-    /// Values given again, each as `uml.slot.set` takes it, its text or its object's id, with how a
-    /// card writes it.
+    /// Values given again, each by its text or its object's id, empty for a null among several, with
+    /// how a card writes it.
     Given(Vec<(String, String)>),
     /// Values of which one at least no text gives back: they are replaced whole.
     ReadOnly(Vec<String>),
@@ -582,8 +582,8 @@ struct Value<'a> {
     /// field is past them.
     place: usize,
     of: usize,
-    /// As `uml.slot.set` takes it, its text or its object's id, and what the field shows, muted, while
-    /// that is empty; a box shows `hint` alone.
+    /// Its text or its object's id, and what the field shows, muted, while that is empty; a box shows
+    /// `hint` alone.
     text: &'a str,
     hint: &'a str,
     /// What assistive technology says the field is.
@@ -635,7 +635,7 @@ fn typed(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, at: Rect, line: &Line, va
 }
 
 /// The values `object` has for `feature` as `uml.slot.set` takes them; none for no slot, for null
-/// alone and for a read-only value, which what is typed replaces whole.
+/// alone and for a read-only value, which what is typed or picked replaces whole.
 fn given(cx: &Ctx, object: Uuid, feature: Uuid) -> Vec<Option<String>> {
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return Vec::new() };
     let listed = store.by_uuid(object).map(|o| archforge_uml::slots::listed(store, o)).unwrap_or_default();

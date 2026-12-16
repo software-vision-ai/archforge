@@ -147,15 +147,16 @@ mod tests {
 
     /// Every word of the panel stays within its margins in each language the bundled faces can
     /// write, at the width Properties opens with and at its narrowest, where a field or a select cuts
-    /// a value too long for it, and so does every word of an open list of objects (AR-963). Japanese and Chinese, whose faces the system gives, say the same in
-    /// fewer columns.
+    /// a value too long for it, and so does every word of an open list of objects (AR-963). Japanese
+    /// and Chinese, whose faces the system gives, say the same in fewer columns.
     #[test]
     fn the_editors_words_fit_the_panel_in_every_language() {
-        for screen in [
-            Screen::WorkspaceSlotEditorTyping,
-            Screen::WorkspaceSlotEditorNarrow,
-            Screen::WorkspaceObjectPickerNone,
-            Screen::WorkspaceObjectPickerNarrow,
+        // Each screen with the fewest words it has to show, so the check cannot pass on an empty panel.
+        for (screen, least) in [
+            (Screen::WorkspaceSlotEditorTyping, 40),
+            (Screen::WorkspaceSlotEditorNarrow, 40),
+            (Screen::WorkspaceObjectPickerNone, 20),
+            (Screen::WorkspaceObjectPickerNarrow, 20),
         ] {
             let mut h = super::super::drawn(1440.0, 900.0, 1.0, ThemeKind::Light, screen).unwrap();
             for language in ["en", "de", "es", "fr", "pt-PT"] {
@@ -176,7 +177,7 @@ mod tests {
                         );
                     }
                 }
-                assert!(words > 20, "{screen:?} in {language}: {words}");
+                assert!(words > least, "{screen:?} in {language}: {words}");
             }
         }
     }

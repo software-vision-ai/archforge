@@ -96,9 +96,8 @@ fn select(tc: &mut TestContext, id: &str) {
 /// the appearance `theme`, as the shell draws it: each frame UML is told of the selection, then
 /// draws its own panel in place of the selection's when it has one, else the body of the element
 /// selected, what was open for another closed first, in a column of the panel's width at the window's
-/// right, from its top. The shell's
-/// heading, description and scroll around the body are not drawn: the harness is tall enough for
-/// the whole body.
+/// right, from its top. The shell's heading, description and scroll around the body are not drawn:
+/// the harness is tall enough for the whole body.
 fn properties(tc: TestContext, theme: Appearance, size: egui::Vec2) -> Harness<'static, TestContext> {
     let mut h = testing::harness(tc, "en", theme == Appearance::Dark, size, |cx, ui, p| {
         let full = ui.max_rect();

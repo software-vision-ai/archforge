@@ -957,9 +957,8 @@ struct MenuRows<'a> {
     off: bool,
 }
 
-/// The open menu under `anchor`, at least `wanted` wide and as wide as the anchor, inside the
-/// window: under the field, else above it; longer than either side has room for, it takes the
-/// side with more and its rows scroll.
+/// The open menu of `anchor`, at least `wanted` wide where the window has room ([`menu_width`]), under
+/// the anchor or above it ([`menu_rect`]). Its rows scroll when they do not all fit there.
 fn menu_frame(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, anchor: Rect, id: &str, rows: MenuRows<'_>, wanted: f32) -> Option<usize> {
     let r = menu_rect(ui, anchor, vec2(menu_width(ui, anchor, wanted), 8.0 + rows.items.len() as f32 * MENU_ROW), 8.0 + MENU_ROW);
     ux::overlay(ui, crate::widgets::egui_id(&format!("{id}.layer")), r, |ui| {
@@ -1182,7 +1181,7 @@ const TWIN_HOLD: f64 = 0.5;
 /// The most noted rows a menu measures for its width: a note marks a name several types share,
 /// which few do, and the rest fit or are cut as any row is.
 const MAX_NOTED: usize = 64;
-/// The most path rows a menu of paths measures for its width; the rest fold to fit.
+/// The most rows [`widest`] measures.
 const MAX_MEASURED: usize = 256;
 
 /// How wide a menu is to show its noted rows whole, each item, a gap and its muted note inside the
@@ -1201,9 +1200,8 @@ fn noted_width(ui: &egui::Ui, p: &Palette, items: &[String], notes: &[String]) -
 
 /// The open menu's rows inside `r`, on the card its caller drew ([`menu_card`]): those in sight
 /// laid out, each with its note muted after its text where `notes` has one; the wheel and the
-/// arrow keys scroll, Enter or a click picks, Escape or a press outside every one of `inside`, the
-/// card and what opened it, closes.
-#[allow(clippy::too_many_arguments, reason = "a menu is drawn for its anchor, frame, id, items and notes")]
+/// arrow keys scroll, Enter or a click picks, Escape or a press outside every one of `inside`
+/// closes.
 fn menu_body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, inside: &[Rect], r: Rect, id: &str, rows_of: MenuRows<'_>) -> Option<usize> {
     let MenuRows { items, notes, notes_at_end, item_parts, note_parts, marks, keys, current, off } = rows_of;
     let paint = ui.painter();
