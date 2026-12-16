@@ -228,6 +228,14 @@ fn a_stereotypes_value_and_an_ends_multiplicity_count_too() {
         says(&mut h, true, what);
         close_asks(&mut h, &host, what);
         h.state_mut().ask = None;
+        // Escape gives it up, refused or only typed, as the reason a project stays open says.
+        for typed in ["many", "7"] {
+            retype(&mut h, &field, typed);
+            press(&mut h, egui::Key::Escape);
+            says(&mut h, false, what);
+        }
+        retype(&mut h, &field, "many");
+        press(&mut h, egui::Key::Enter);
         retype(&mut h, &field, "");
         h.event(egui::Event::Key { key: egui::Key::Backspace, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE });
         press(&mut h, egui::Key::Enter);

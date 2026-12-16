@@ -2641,7 +2641,8 @@ stereotypes. A stereotype and its values are model data, saved with the model.
   holds several values takes them separated by commas. A value its type does not read stays in
   the field with the reason under it, and nothing is written: *many is no value of rows. A whole
   number, such as 42 or -7.* So are too many or too few values for the property's multiplicity,
-  and the same value twice where each is held once.
+  and the same value twice where each is held once. Escape gives up what you typed. Until then it
+  counts as an unsaved change, as an object's value does.
 - **Remove a stereotype** with the bin on its row. Its values go with it; the stereotype's
   definition stays in its profile.
 - **Removing an attribute or an operation** in its editor asks first when stereotypes are applied

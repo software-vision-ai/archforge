@@ -1019,7 +1019,7 @@ fn typed(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, at: Rect, line: &Line, va
     let before = text.clone();
     let refused = edit.as_ref().and_then(|e| e.refused.clone());
     ui.painter().rect_filled(at, 6.0, p.field);
-    let look = Field { id: &id, at, right: at.right() - 8.0, hint, refused: refused.as_deref(), said, escapes: true, most: usize::MAX };
+    let look = Field { id: &id, at, right: at.right() - 8.0, hint, refused: refused.as_deref(), said, most: usize::MAX };
     let eid = egui_id(&id);
     if !ui.memory(|m| m.has_focus(eid)) {
         // The field has held other values, and other objects': their cursor and what they undo are not its.

@@ -543,18 +543,16 @@ fn value_line(
                 inner_right = default_tag(&paint, p, field.right() - 6.0, field.center().y) - 6.0;
             }
             let hint = if default.is_empty() { "—" } else { &default };
-            let look = Field {
-                id: &id,
-                at: field,
-                right: inner_right,
-                hint,
-                refused: refused.as_deref(),
-                said,
-                escapes: false,
-                most: archforge_uml::values::MAX_TEXT,
-            };
-            let committed = matches!(crate::uml_values::field(cx, ui, p, look, &mut text), Typed::Left { .. });
-            if committed && editing.is_some() {
+            let look =
+                Field { id: &id, at: field, right: inner_right, hint, refused: refused.as_deref(), said, most: archforge_uml::values::MAX_TEXT };
+            let left = crate::uml_values::field(cx, ui, p, look, &mut text);
+            if left == Typed::Cancelled {
+                if let Some(uml) = uml_mut(cx.notation_states) {
+                    uml.stereotypes.value = None;
+                }
+                return below;
+            }
+            if matches!(left, Typed::Left { .. }) && editing.is_some() {
                 let values = entered(&text, single);
                 if values == typed && refused.is_none() {
                     if let Some(uml) = uml_mut(cx.notation_states) {
