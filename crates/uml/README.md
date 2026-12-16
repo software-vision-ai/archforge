@@ -365,16 +365,16 @@ its classifiers no longer have among them, refused with `HasNone` when there is 
 object may have a value for, in order, with its id, name, owner, type, multiplicity, whether it is inherited, how many slots
 the object has for it and its values, null without a slot and each value as `read_back` gives it, its text, `{id, name}`
 for an object, its header for its name when it has none, or `{kind, text}` for a read-only one, then each feature a
-slot is left over for, marked not slottable, and, given a `diagram` that shows the object, whether that diagram shows each
+slot is left over for, marked not slottable, and, given a `diagram` that shows the object, whether that diagram is set to show each
 one's type, `type_shown`; `uml.slot.show-type` has a UML structure diagram show the type of one feature of an object it
 shows, or not, refused as `Reason::NotOnDiagram` where it does not show the object and with `SlotRule::HasNoneToShow`
 without a slot (AR-953); only an object's slots, never a link's, a stereotype application's or a
 literal's),
 `slot_types::{TAG_MARK, is_tag, shown_among, by_diagram}` (AR-953: the slots whose type a diagram shows, its layout and never
-a property of the slot, kept in a marked core tag per diagram (`archforge_diagram::marked`), named
-`archforge.slot-types.<diagram id>`, so a release without it opens the project and draws the rows without types; a slot
-leaves the tag as it, its object, its feature or the last object it names is removed, the tag is emptied as its diagram is removed, and undo brings
-each back; an object taken off a diagram keeps its types for when it is placed there again),
+a property of the slot, kept in a marked core tag per diagram and slot (`archforge_diagram::marked`), named
+`archforge.slot-types.<diagram id>.<slot id>`, so two branches' choices for two slots are both kept once merged, and a release without it opens the project and draws the rows without types; a slot
+leaves its tags as it, its object, its feature or the last object it names is removed, and undo brings it back; a tag whose diagram is gone is
+read by nothing; an object taken off a diagram keeps its types for when it is placed there again),
 `RELATIONSHIPS`, `is_relationship` and `is_association`, and the card's `WORDS` and `PLURALS` for the catalogues. Where an association's two
 ends pair a derived end with a stored one, the generator gives neither an opposite: a derived end
 keeps no field to keep in step.

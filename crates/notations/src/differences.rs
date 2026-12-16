@@ -11,7 +11,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use archforge_diagram::grid::bounds_of;
-use archforge_diagram::marked::without_lost;
+use archforge_diagram::marked::mended;
 use archforge_diagram::{DIAGRAM, DiagramView, Grid, LABEL, POINT, ProjectView, STYLE, diagram, diagram_of, edge, node, node_tree, types};
 use archforge_mof::compare::{CompareError, MAX_COMPARED, RowChange, compare};
 use archforge_mof::rows::{Cell, MAX_NESTING, Rows, restore_into_empty, snapshot};
@@ -408,10 +408,10 @@ fn value_types(old: &Store, new: &Store, kinds: &mut BTreeMap<(Uuid, ClassId), C
     out
 }
 
-/// The slots, as `new` has them, whose type each diagram on both sides shows on one of them alone:
-/// those it shows in `new`, then those it showed in `old`. A slot is in neither when it is gone from
-/// `new`, which is the model's change, when its feature has no type on the side that would show it,
-/// or when its object has no card on the diagram on both sides: a card placed or taken away is that
+/// The slots, as `new` has them, whose type each diagram on both sides is set to show on one of them
+/// alone: those set in `new`, then those set in `old`. This compares the setting, so a card too short
+/// for the row hides no change. A slot is in neither when it is gone from `new`, which is the model's
+/// change, when no card of any size could show its type on the side that is set to, or when its object has no card on the diagram on both sides: a card placed or taken away is that
 /// change, and one absent from both shows nothing.
 fn slots_retyped(old: &Store, new: &Store) -> BTreeMap<Uuid, (Vec<Obj>, Vec<Obj>)> {
     let shown = |st: &Store| -> BTreeMap<Uuid, BTreeSet<Uuid>> {
@@ -428,10 +428,10 @@ fn slots_retyped(old: &Store, new: &Store) -> BTreeMap<Uuid, (Vec<Obj>, Vec<Obj>
             let on = |st: &Store| st.by_uuid(*d).zip(st.by_uuid(o)).is_some_and(|(d, o)| archforge_uml::figures::shows(st, d, o));
             on(old) && on(new)
         };
-        // Those listed on the side `on` alone, with their type there.
+        // Those set on the side `on` alone.
         let only = |on: &Store, listed: &BTreeSet<Uuid>, other: &BTreeSet<Uuid>| -> Vec<Obj> {
-            let typed = listed.difference(other).filter(|s| on.by_uuid(**s).is_some_and(|s| archforge_uml::slots::is_typed(on, s)));
-            typed.filter_map(|s| new.by_uuid(*s)).filter(|s| card_stays(*s)).collect()
+            let set = |s: &Uuid| on.by_uuid(*d).zip(on.by_uuid(*s)).is_some_and(|(d, s)| archforge_uml::slots::is_type_set(on, d, s));
+            listed.difference(other).filter(|s| set(s)).filter_map(|s| new.by_uuid(*s)).filter(|s| card_stays(*s)).collect()
         };
         let (came, went) = (only(new, is, was), only(old, was, is));
         if !came.is_empty() || !went.is_empty() {
@@ -975,7 +975,7 @@ fn repaired(
         next += 1;
         Uuid(next.to_be_bytes())
     });
-    let rows = without_lost(rows, tables, junctions);
+    let rows = mended(rows, tables, junctions);
     let mut restored =
         restore_into_empty(notations.store(ids).map_err(unreadable)?, &rows, tables, junctions).map_err(|e| unreadable(e.to_string()))?;
     repair(&mut restored);

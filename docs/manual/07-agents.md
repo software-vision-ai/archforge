@@ -1326,7 +1326,8 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   of one value, `age : Integer = 42`, or hides it again. It is refused when the diagram does not
   show the object or the object has no value for the attribute. The choice is that diagram's alone;
   clearing the value ends it. Given a `diagram` that shows the object, `uml_slot_list` says for each
-  attribute whether the object's card there shows its type, as `type_shown`.
+  attribute whether that diagram is set to show its type, as `type_shown`. The setting stays while
+  the card is too short for the row.
 - **Links**: `uml_link_add` joins objects along an association, binary or n-ary, one object at
   each end: `ends` lists the objects by id in the order of the association's ends, or as
   `{end, object}` items, the end by its place from 0 or its id. Each object is an instance of its

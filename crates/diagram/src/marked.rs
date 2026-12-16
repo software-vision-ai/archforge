@@ -10,10 +10,11 @@
 //! - A tag is made under an id fixed by its name, so the tag two branches each make is one row once
 //!   merged, never two tags of one name. A tag found by its name and mark is used whatever its id.
 //! - A tag stays once made, listing nothing or not, so no branch lists an element in a tag another
-//!   branch removed. An element leaves the list as it is removed, as it leaves every list, and a
-//!   diagram's own tag, one whose key is the diagram's id, is emptied as the diagram is removed.
-//! - An element one branch lists and the other removes leaves the list as the rows are read
-//!   ([`without_lost`]): what the tag kept about it went with it.
+//!   branch removed. An element leaves the list as it is removed, as it leaves every list. A tag
+//!   about a diagram that is removed stays as it is: no other diagram takes its id, and undo has it.
+//! - A list is mended as the rows are read ([`mended`]). An element one branch lists and the other
+//!   removes leaves it, as what the tag kept about it went with it. One that both branches added
+//!   is listed once, and the places count up again.
 
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
@@ -70,8 +71,8 @@ impl Family {
             return Ok(());
         }
         store.transaction(|st| {
-            let t = match self.tags(st).into_iter().find(|(_, k)| k == key) {
-                Some((t, _)) => t,
+            let t = match self.of_key(st, key) {
+                Some(t) => t,
                 None => self.make(st, key)?,
             };
             st.push(t, tag::ELEMENT, Value::Ref(element)).map(|_| ())
@@ -82,6 +83,14 @@ impl Family {
     pub fn unlist(&self, store: &mut Store, key: &str, element: Obj) -> Result<(), Invalid> {
         let on: Vec<Obj> = self.listing(store, element).into_iter().filter(|(_, k)| k == key).map(|(t, _)| t).collect();
         store.transaction(|st| on.iter().try_for_each(|t| st.remove_value(*t, tag::ELEMENT, &Value::Ref(element)).map(|_| ())))
+    }
+
+    /// The tag of `key`, found by the id it is made under, or by its name where it has another.
+    fn of_key(&self, store: &Store, key: &str) -> Option<Obj> {
+        let name = format!("{}.{key}", self.0);
+        let named = |t: &Obj| marked(store, *t).is_some_and(|(mark, n)| mark.as_str() == Some(self.0) && n.as_str() == Some(name.as_str()));
+        let held = || store.list(model_of(store)?, model::TAG).ok()?.iter().filter_map(Value::as_ref).find(|t| named(t));
+        store.by_uuid(fixed_id(&name)).filter(|t| named(t)).or_else(held)
     }
 
     /// A new tag of `key`, held by the Model, under the id [`fixed_id`] gives its name. A live object
@@ -99,50 +108,44 @@ impl Family {
     }
 }
 
-/// Empties every marked tag whose key is `diagram`'s id, of whatever family, as the diagram is
-/// removed. The tags stay.
-pub(crate) fn leave(store: &mut Store, diagram: Obj) -> Result<(), Invalid> {
-    let id = store.uuid(diagram)?.to_string();
-    let Some(m) = model_of(store) else { return Ok(()) };
-    let of_diagram =
-        |t: &Obj| marked(store, *t).is_some_and(|(mark, name)| mark.as_str().zip(name.as_str()).and_then(|(m, n)| keyed(m, n)) == Some(id.as_str()));
-    let own: Vec<Obj> = store.list(m, model::TAG)?.iter().filter_map(Value::as_ref).filter(of_diagram).collect();
-    for t in own {
-        for element in store.list(t, tag::ELEMENT)? {
-            store.remove_value(t, tag::ELEMENT, &element)?;
-        }
-    }
-    Ok(())
-}
-
-/// `rows`, read in the shape `tables` and `junctions`, without the elements marked tags list that no
-/// table holds, as a merge of two branches leaves one that one of them removed. What any other tag
-/// or list names stays as it was read, so a reference lost there is still refused.
-pub fn without_lost<'a>(rows: &'a Rows, tables: &[Table], junctions: &[Junction]) -> Cow<'a, Rows> {
+/// `rows`, read in the shape `tables` and `junctions`, with each list of a marked tag as one branch
+/// would have written it. Merged row by row, a list may name an element that one branch removed and
+/// no table holds, name one twice that both branches added at places of their own, or leave a place
+/// out where one branch took an element away and the other added one. What any other tag or list
+/// holds stays as it was read, so a reference lost there is still refused.
+pub fn mended<'a>(rows: &'a Rows, tables: &[Table], junctions: &[Junction]) -> Cow<'a, Rows> {
     let lists = junctions.iter().position(|j| j.class == TAG && j.prop == tag::ELEMENT);
     let Some((at, listed)) = lists.and_then(|at| Some((at, rows.junctions.get(at)?))) else { return Cow::Borrowed(rows) };
     let marked: HashSet<Uuid> = tables.iter().zip(&rows.tables).filter(|(t, _)| t.class == TAG).flat_map(|(t, tags)| marked_rows(t, tags)).collect();
     let mut lost: HashSet<Uuid> = listed.iter().filter(|(t, ..)| marked.contains(t)).filter_map(|(_, _, e)| id_in(e)).collect();
+    if lost.is_empty() {
+        return Cow::Borrowed(rows);
+    }
     for (t, held) in tables.iter().zip(&rows.tables) {
         let Some(id) = t.columns.iter().position(|c| c.prop.is_none()) else { continue };
         for element in held.iter().filter_map(|row| id_in(row.get(id)?)) {
             lost.remove(&element);
         }
     }
-    if lost.is_empty() {
+    let mut whole: Vec<_> = listed.iter().filter(|(t, ..)| marked.contains(t)).cloned().collect();
+    whole.sort_by_key(|(t, place, _)| (*t, *place));
+    let read = whole.clone();
+    let mut seen = HashSet::new();
+    whole.retain(|(t, _, e)| id_in(e).is_none_or(|e| !lost.contains(&e) && seen.insert((*t, e))));
+    // A list's places count up from 0 with none left out.
+    let mut next: HashMap<Uuid, u32> = HashMap::new();
+    for (t, place, _) in &mut whole {
+        let free = next.entry(*t).or_default();
+        *place = *free;
+        *free = free.saturating_add(1);
+    }
+    if whole == read {
         return Cow::Borrowed(rows);
     }
     let mut kept = rows.clone();
     if let Some(listed) = kept.junctions.get_mut(at) {
-        listed.retain(|(t, _, e)| !(marked.contains(t) && id_in(e).is_some_and(|e| lost.contains(&e))));
-        // A list's places count up from 0 with none left out.
-        listed.sort_by_key(|(t, place, _)| (*t, *place));
-        let mut next: HashMap<Uuid, u32> = HashMap::new();
-        for (t, place, _) in listed.iter_mut().filter(|(t, ..)| marked.contains(t)) {
-            let free = next.entry(*t).or_default();
-            *place = *free;
-            *free = free.saturating_add(1);
-        }
+        listed.retain(|(t, ..)| !marked.contains(t));
+        listed.append(&mut whole);
     }
     Cow::Owned(kept)
 }
