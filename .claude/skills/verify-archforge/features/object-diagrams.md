@@ -7,9 +7,9 @@ by the object's underlined header, such as `don : Person`, over the values it ho
 Last run 2026-12-15 in the window (AR-942): OD-1, OD-3, OD-6, OD-7, OD-2 at 100 % zoom, and Delete
 of OD-4; and OD-11 and OD-12 (AR-953). 2026-12-16 in the window on 2a94e55e (AR-945): OD-8, OD-10,
 OD-9 from the toolbars, and again OD-3, OD-6 and the MCP half of OD-7 with an object on several
-diagrams; and on ec48c833 and 5db900ce (AR-954) OD-14. Not run in the window: OD-2 below 50 % zoom,
-the rename and Shift+Delete of OD-4, OD-5, the Model menu and Escape of OD-9, and a read-only value's
-*Replace…* of OD-14. Their window tests cover them. OD-13 ran 2026-12-16 on 8a76683f in the window and
+diagrams; and on ec48c833 and 5db900ce (AR-954) OD-14, its *Replace…* and an object as a value on
+a8064a99. Not run in the window: OD-2 below 50 % zoom, the rename and Shift+Delete of OD-4, OD-5, and
+the Model menu and Escape of OD-9. Their window tests cover them. OD-13 ran 2026-12-16 on 8a76683f in the window and
 through the MCP server, except the delete dialog, which Delete and a right click do not reach in the
 background: `element.remove` stood in for it, and a window test covers its words.
 
