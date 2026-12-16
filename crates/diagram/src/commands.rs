@@ -414,7 +414,7 @@ fn diagram_remove<V: DiagramView>(ctx: &mut C<'_, V>, p: &Params) -> R {
             for b in &extra {
                 gone = gone.saturating_add(archforge_core::destroy_with_links(st, *b)?);
             }
-            crate::leave_tags(st, d)?;
+            crate::types::set(st, d, None)?;
             Ok((gone.saturating_add(archforge_core::destroy_with_links(st, d)?), r))
         })
         .map_err(fail)?;

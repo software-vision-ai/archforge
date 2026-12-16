@@ -10,9 +10,8 @@
 //! - A tag is made under an id fixed by its name, so the tag two branches each make is one row once
 //!   merged, never two tags of one name. A tag found by its name and mark is used whatever its id.
 //! - A tag stays once made, listing nothing or not, so no branch lists an element in a tag another
-//!   branch removed. An element leaves the list as it is removed, as it leaves every list, and a
-//!   diagram's own tag, one whose key is the diagram's id or starts with it and a dot, is emptied as
-//!   the diagram is removed.
+//!   branch removed. An element leaves the list as it is removed, as it leaves every list. A tag
+//!   about a diagram that is removed stays as it is: no other diagram takes its id, and undo has it.
 //! - A list is mended as the rows are read ([`mended`]). An element one branch lists and the other
 //!   removes leaves it, as what the tag kept about it went with it. One that both branches added
 //!   is listed once, and the places count up again.
@@ -72,8 +71,8 @@ impl Family {
             return Ok(());
         }
         store.transaction(|st| {
-            let t = match self.tags(st).into_iter().find(|(_, k)| k == key) {
-                Some((t, _)) => t,
+            let t = match self.of_key(st, key) {
+                Some(t) => t,
                 None => self.make(st, key)?,
             };
             st.push(t, tag::ELEMENT, Value::Ref(element)).map(|_| ())
@@ -84,6 +83,14 @@ impl Family {
     pub fn unlist(&self, store: &mut Store, key: &str, element: Obj) -> Result<(), Invalid> {
         let on: Vec<Obj> = self.listing(store, element).into_iter().filter(|(_, k)| k == key).map(|(t, _)| t).collect();
         store.transaction(|st| on.iter().try_for_each(|t| st.remove_value(*t, tag::ELEMENT, &Value::Ref(element)).map(|_| ())))
+    }
+
+    /// The tag of `key`, found by the id it is made under, or by its name where it has another.
+    fn of_key(&self, store: &Store, key: &str) -> Option<Obj> {
+        let name = format!("{}.{key}", self.0);
+        let named = |t: &Obj| marked(store, *t).is_some_and(|(mark, n)| mark.as_str() == Some(self.0) && n.as_str() == Some(name.as_str()));
+        let held = || store.list(model_of(store)?, model::TAG).ok()?.iter().filter_map(Value::as_ref).find(|t| named(t));
+        store.by_uuid(fixed_id(&name)).filter(|t| named(t)).or_else(held)
     }
 
     /// A new tag of `key`, held by the Model, under the id [`fixed_id`] gives its name. A live object
@@ -99,23 +106,6 @@ impl Family {
         store.push(m, model::TAG, Value::Ref(t))?;
         Ok(t)
     }
-}
-
-/// Empties every marked tag about `diagram`, of whatever family, as the diagram is removed: one whose
-/// key is the diagram's id, or starts with it and a dot. The tags stay.
-pub(crate) fn leave(store: &mut Store, diagram: Obj) -> Result<(), Invalid> {
-    let id = store.uuid(diagram)?.to_string();
-    let Some(m) = model_of(store) else { return Ok(()) };
-    let about = |key: &str| key.strip_prefix(id.as_str()).is_some_and(|rest| rest.is_empty() || rest.starts_with('.'));
-    let of_diagram =
-        |t: &Obj| marked(store, *t).is_some_and(|(mark, name)| mark.as_str().zip(name.as_str()).and_then(|(m, n)| keyed(m, n)).is_some_and(about));
-    let own: Vec<Obj> = store.list(m, model::TAG)?.iter().filter_map(Value::as_ref).filter(of_diagram).collect();
-    for t in own {
-        for element in store.list(t, tag::ELEMENT)? {
-            store.remove_value(t, tag::ELEMENT, &element)?;
-        }
-    }
-    Ok(())
 }
 
 /// `rows`, read in the shape `tables` and `junctions`, with each list of a marked tag as one branch
