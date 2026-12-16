@@ -263,8 +263,8 @@ pub enum Reason {
     /// A link of the association `association` has an object at each of its `ends`, in their
     /// order, and `given` objects were given (AR-964).
     EndCount { association: Box<str>, ends: usize, given: usize },
-    /// The object at a link's end is no instance of the end's type, nor of a classifier that
-    /// specializes it (AR-964).
+    /// The object at a link's end is no instance of the end's type, by a classifier that is it,
+    /// specializes it or realizes it (AR-964).
     EndMisfit(Box<EndMisfit>),
     /// The association class `name` has links that are objects too, link objects, which are not
     /// made yet (AR-964).

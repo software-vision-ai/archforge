@@ -50,8 +50,8 @@ use crate::profiles::is_kind;
 use crate::reads::Reads;
 use crate::slots::slottable_features;
 use crate::{
-    CLASSIFIER, ENUMERATION_LITERAL, INSTANCE_SPECIFICATION, PACKAGE, SLOT, STRUCTURAL_FEATURE, instance_specification, instance_value, package,
-    slot, typed_element,
+    CLASSIFIER, ENUMERATION_LITERAL, INSTANCE_SPECIFICATION, INTERFACE, PACKAGE, SLOT, STRUCTURAL_FEATURE, instance_specification, instance_value,
+    package, slot, typed_element,
 };
 
 type C<'a> = Ctx<'a, Store, ProjectView>;
@@ -348,19 +348,45 @@ pub fn objects(store: &Store, package: Obj) -> Vec<Obj> {
 }
 
 /// The objects `classifier` classifies itself (AR-970), never a specializing classifier's, a
-/// stereotype application or a literal, found from its referrers: by package, in the order Models
-/// lists the packages ([`crate::commands::all_packages`]), then in each package's order
-/// ([`objects`]). Those of a package that walk misses, as a file may give a profile objects, come
-/// last.
+/// stereotype application or a literal, found from its referrers, in the order Models lists them.
 pub fn instances_of(store: &Store, classifier: Obj) -> Vec<Obj> {
-    let found: BTreeSet<Obj> = classified_by(store, classifier).filter(|o| is_object(store, *o)).collect();
+    in_models_order(store, &classified_by(store, classifier).filter(|o| is_object(store, *o)).collect())
+}
+
+/// `found`, objects or links that packages hold, in the order Models lists them: by package
+/// ([`crate::commands::all_packages`]), then in each package's order. Those of a package that walk
+/// misses, as a file may give a profile objects, come last.
+pub(crate) fn in_models_order(store: &Store, found: &BTreeSet<Obj>) -> Vec<Obj> {
     if found.is_empty() {
         return Vec::new();
     }
     let mut holders: BTreeSet<Obj> = found.iter().filter_map(|o| holder(store, *o)).collect();
     let mut packages: Vec<Obj> = crate::commands::all_packages(store).into_iter().filter(|p| holders.remove(p)).collect();
     packages.extend(holders);
-    packages.into_iter().flat_map(|p| objects(store, p)).filter(|o| found.contains(o)).collect()
+    let held = |p: Obj| crate::commands::members(store, p, package::PACKAGED_ELEMENT, INSTANCE_SPECIFICATION);
+    packages.into_iter().flat_map(held).filter(|o| found.contains(o)).collect()
+}
+
+/// Whether an object of the classifiers `classifiers` is an instance of `ty`: what a link's end and
+/// an object's slot typed by `ty` take. One of them is `ty`, or specializes it at any depth. An
+/// interface has no direct instances (UML 2.5.1 §10.4.3), so an object is an instance of one too
+/// when one of its classifiers realizes it, or an interface specializing it, itself or through a
+/// classifier it specializes. A circle of them, as a file may hold one, is walked once.
+pub(crate) fn instance_of(store: &Store, classifiers: &[Obj], ty: Obj) -> bool {
+    let realized = store.class_of(ty).ok() == Some(INTERFACE);
+    let (mut seen, mut open) = (BTreeSet::new(), classifiers.to_vec());
+    while let Some(c) = open.pop() {
+        if c == ty {
+            return true;
+        }
+        if seen.insert(c) {
+            open.extend(crate::relations::generals(store, c));
+            if realized {
+                open.extend(crate::relations::contracts(store, c));
+            }
+        }
+    }
+    false
 }
 
 /// The classifiers `o` is an instance of, in its order.
