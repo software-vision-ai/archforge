@@ -83,7 +83,7 @@ its element (`remove_views_of`).
 The tags are one `marked::Family`, shared with what a notation keeps about a diagram the same way,
 such as the slots whose type a UML diagram shows (AR-953). A tag stays once made, listing nothing or
 not, so no branch lists an element in a tag another removed, nor is it changed as a diagram its key
-names is removed. A mark starts with `archforge.`, so no person's tag is taken for one. An
+names is removed. An
 element one branch lists and another removes leaves the list as the merged rows are read, one both
 added is listed once, and a place a merge left out is closed (`marked::mended`), so the project opens. A tag is made under an id fixed by its name, a
 version 8 UUID of FNV-1a hashes of it, so the tag two branches each make is one row once
@@ -116,7 +116,7 @@ tables.
 | `metamodel`, `universe_with`, `with_slabs` | the metamodel; a universe of it and others; the slabs joined to a `CompositeSlabs` |
 | `remove_views_of`, `destroy_node_with_edges`, `views_of`, `edges_on`, `node_tree`, `diagram_of` | the cascades and the walks they rest on |
 | `marked::Family` | the marked tags of one kind of fact about a diagram, each with a key, named `<mark>.<key>`, its value the mark, held by the Model (AR-956, AR-953): `new(mark)`; `key` of a tag, none for any other object and for a tag named alike without the mark; `tags` all of them with their keys; `listed` what one lists; `listing` those that list an element; `list` an element in the tag of a key, made in the Model under its fixed id when there is none (a fresh one when a live object holds that id), and `unlist` it, the tag staying, each changing nothing when it is so already |
-| `marked::mended(rows, tables, junctions)` | the rows with each marked tag's list as one branch would write it: without the elements no table holds, none twice, its places counted from 0; borrowed when all are so already; any other lost reference stays and is refused as the rows are built (AR-953) |
+| `marked::mended(rows, tables, junctions, marks)` | the rows with each list of a tag of `marks` as one branch would write it: without the elements no table holds, none twice, its places counted from 0; borrowed when all are so already; any other lost reference stays and is refused as the rows are built (AR-953) |
 | `types::{TAG_PREFIX, TAG_MARK, tag_key, type_of, set, open_problems}` | a diagram's type in core tags (AR-956): the start of a type tag's name; the value that marks a tag as a type tag; the key a marked tag of the Model stands for, none for any other object, a tag named alike without the mark included; `type_of(store, diagram, types)` the type of the kind's `types` a type tag lists the diagram under, the first of them in that order when two or more do, else the default, none for a kind without types; `set(store, diagram, key) -> Result<(), Invalid>` lists it by the tag of `key` alone, the default's included, or by none, as a diagram is removed, a tag it leaves staying and the listing it has changing nothing; `open_problems(store, view)` each diagram two or more type tags list as its kind's notation's `OpenProblem`, code `diagram_type_conflict`, naming the tags in the kind's order of types, in the order of the diagrams' ids |
 | `Grid`, `Hit`, `Rect`, `grid::Visible`, `grid::drawing_order` | `Grid::build(store, diagram)`, `Grid::build_with(store, diagram, behind)` (the top-level nodes `behind` takes drawn and hit under the others, `grid::drawing_order`), `hit(x, y)`, `sort_drawn(nodes)` (nodes put in the drawing order), `hit_keeping(x, y, keep)` (looking through the nodes `keep` leaves out), `visible(rect)`: the spatial index of one diagram, its lines routed as drawn |
 | `arrange::arrange` | `arrange(sizes, lines) -> Vec<(f64, f64)>`: boxes in layers along their lines, crossings few, groups side by side, lone boxes in rows |
@@ -131,7 +131,7 @@ changes it in one step; a type the kind does not have, any on a kind without typ
 under `type` as `NotOneOf` of the `WordPlace::DiagramType` with the types the kind has, and a word
 that is no plain identifier as a kind word is. `diagram.list` and `diagram.get` give each diagram's
 `type`, its kind's default when no tag lists it and null for a kind without types (AR-956). `diagram.get` gives each
-node's `title`, the title of the card it draws as one line, null for a note and a node that draws no card (AR-942), and, when that title names an instance, its `rows`, what the card lists from top to bottom, null for any other node (AR-953). `diagram.move` takes the nodes with what they contain and the waypoints of
+node's `title`, the title of the card it draws as one line, null for a note and a node that draws no card (AR-942), and, when that title names an instance, its `rows`, what the card lists from top to bottom, and `rows_fit`, whether its height shows them all, both null for any other node (AR-953). `diagram.move` takes the nodes with what they contain and the waypoints of
 the edges between them, so a multi-node drag is one step (the engine's `coalesce` key joins the
 steps of one drag); `diagram.style` sets a style as a whole and a call naming nothing removes it;
 `diagram.connect-all` adds an edge for every relationship whose both ends the diagram shows and

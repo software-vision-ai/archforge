@@ -329,6 +329,9 @@ pub struct Opened {
     pub problems: Vec<OpenProblem>,
 }
 
+/// The marks of the tags that keep a fact about a diagram ([`archforge_diagram::marked`]), every part's.
+pub(crate) const MARKS: &[&str] = &[archforge_diagram::types::TAG_MARK, archforge_uml::slot_types::TAG_MARK];
+
 impl Notations {
     /// The composition of the notations whose metamodels bring `parts`, whose view asks
     /// `notations` and whose own commands `commands` lists, after the shared core and diagrams,
@@ -558,7 +561,7 @@ impl Notations {
         self.check_kinds_in_rows(rows, &tables).map_err(OpenError::UnknownKinds)?;
         // So does a binding that names nothing; one that names the wrong thing is reported.
         check_bindings_in_rows(rows, &tables).map_err(OpenError::BrokenBindings)?;
-        let rows = archforge_diagram::marked::mended(rows, &tables, &junctions);
+        let rows = archforge_diagram::marked::mended(rows, &tables, &junctions, MARKS);
         // Built without an undo log, so a model of any size the read budgets let through opens.
         let mut st = archforge_mof::rows::restore_into_empty(self.store(ids)?, &rows, &tables, &junctions).map_err(|e| e.to_string())?;
         // Every binding and its ends by their ids, in id order: a repair may hand back another store,

@@ -167,6 +167,13 @@ impl Card {
         }
         if any { CARD_FIRST_ROW + at * CARD_ROW + CARD_FOOT } else { CARD_HEADER }
     }
+
+    /// Whether a card `height` units tall shows every row: none left out by the notation
+    /// ([`Card::hidden`]), and the last ending within it, a unit of slack for rounding, as the canvas
+    /// draws them.
+    pub fn shows_every_row(&self, height: f32) -> bool {
+        self.hidden == 0 && (self.compartments.iter().all(Vec::is_empty) || self.height() - CARD_FOOT <= height + 1.0)
+    }
 }
 
 /// The colours a card is drawn in.
