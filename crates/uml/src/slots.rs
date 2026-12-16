@@ -61,12 +61,14 @@ pub fn slottable_features(store: &Store, classifiers: &[Obj]) -> Vec<Obj> {
 /// through others, is replaced by it wherever the redefinition sits. An end its association owns
 /// is never its classes', nor a realized interface's attribute the realizing class's.
 fn given_by(store: &Store, c: Obj) -> Vec<Obj> {
-    let all = once(with_generals(store, c).into_iter().flat_map(|g| members(store, g, g != c)));
+    let from = with_generals(store, c);
+    let near: BTreeSet<Obj> = from.iter().copied().collect();
+    let all = once(from.into_iter().flat_map(|g| members(store, g, g != c)));
     let mut replaced = BTreeSet::new();
     let redefines = |p: Obj| crate::modifiers::redefines(store, p).into_iter().filter(move |t| *t != p);
     let mut open: Vec<Obj> = all.iter().flat_map(|p| redefines(*p)).collect();
     while let Some(p) = open.pop() {
-        if replaced.insert(p) {
+        if replaced.insert(p) && is_of(store, &near, p) {
             open.extend(redefines(p));
         }
     }
@@ -90,6 +92,7 @@ pub fn slottable_among(store: &Store, classifiers: &[Obj], asked: &BTreeSet<Obj>
     let mut out = BTreeSet::new();
     for c in classifiers {
         let from = with_generals(store, *c);
+        let near: BTreeSet<Obj> = from.iter().copied().collect();
         let has = |f: Obj| from.iter().any(|g| has_member(store, *g, f, g != c));
         // Whether a feature `c` gives redefines `f`, directly or through others.
         let replaced = |f: Obj| {
@@ -97,7 +100,8 @@ pub fn slottable_among(store: &Store, classifiers: &[Obj], asked: &BTreeSet<Obj>
             while let Some(p) = open.pop() {
                 let by = store.referring(p).filter(|(q, prop)| *prop == crate::property::REDEFINED_PROPERTY && store.is_alive(*q));
                 for (q, _) in by {
-                    if seen.insert(q) {
+                    // One of a classifier that is not among them says nothing here.
+                    if is_of(store, &near, q) && seen.insert(q) {
                         if has(q) {
                             return true;
                         }
@@ -121,6 +125,12 @@ fn members(store: &Store, c: Obj, inherited: bool) -> Vec<Obj> {
         out.extend(crate::nary::ends(store, c).into_iter().filter(|p| !(inherited && private(*p))));
     }
     out
+}
+
+/// Whether `feature` is one that a classifier of `near` owns, or an end of one.
+fn is_of(store: &Store, near: &BTreeSet<Obj>, feature: Obj) -> bool {
+    let of = [owner_of(store, feature), one(store, feature, crate::property::ASSOCIATION)];
+    of.into_iter().flatten().any(|c| near.contains(&c))
 }
 
 /// Whether [`members`] gives `feature` for `c`: `c` owns it, or it is an end of `c`, an association

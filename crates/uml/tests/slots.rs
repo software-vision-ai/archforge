@@ -1456,6 +1456,17 @@ fn a_card_tells_two_attributes_of_one_name_apart() {
     assert_eq!(f.rows(&d)[1..], [format!("^{said} {age} = 30"), format!("{said} {aged} = 7")]);
 }
 
+/// A value of several lines is written on the one line of its row, each break as `\\n`, and an agent
+/// reads the value as it is.
+#[test]
+fn a_value_of_several_lines_is_one_row() {
+    let mut f = family();
+    let d = f.placed("D");
+    f.set("name", json!(["Don\nQuixote"]));
+    assert_eq!(f.rows(&d), [r#"^name = "Don\nQuixote""#]);
+    assert_eq!(f.row("name")["values"], json!(["Don\nQuixote"]));
+}
+
 /// A tag a file gives under another id than Archforge makes shows its type, and the type is hidden and
 /// shown again like any other.
 #[test]
