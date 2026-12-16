@@ -33,6 +33,28 @@ fn a_new_stereotype_is_named_in_models_once_the_call_returns() {
     assert_eq!((shell.state.explorer, shell.state.explorer_collapsed), (Explorer::Models, false), "Models shows, unfolded");
 }
 
+/// A profile's diagram takes no class and no package: a click of either tool is refused, the profile
+/// by its name, and changes nothing.
+#[test]
+fn a_profiles_diagram_refuses_the_class_and_package_tools_by_the_profiles_name() {
+    use super::toolbars::press;
+    let (mut h, _) = related_sample_in(ThemeKind::Light, egui::vec2(1600.0, 1000.0));
+    archforge_ui_egui::testing::cx(h.state_mut(), |cx| {
+        let (_, persistence, _) = uml_profiles::put_profiles(cx, false).unwrap();
+        uml_profiles::open_profile_diagram(cx, archforge_mof::Uuid::parse(&persistence).unwrap()).unwrap();
+    });
+    h.run();
+    let before = revision(&h);
+    for tool in ["workspace.tools.classifier", "workspace.tools.package"] {
+        h.state_mut().canvas.notice = None;
+        press(&mut h, tool);
+        let at = rect_of(&h, "workspace.canvas").center();
+        click(&mut h, at);
+        assert_eq!(h.state().canvas.notice.as_deref(), Some("Persistence is not a package."), "{tool}");
+        assert_eq!(revision(&h), before, "{tool}: nothing changed");
+    }
+}
+
 /// Profiles and stereotypes (AR-134, design page 08, F1, F2, F5 and F6), in light and dark: a
 /// right click on a package's row in Models opens New ▸, which offers Package and Profile before
 /// the classifiers; a profile is made in one undo step and named in place, `profile` after its

@@ -85,16 +85,18 @@ pub(crate) fn live_element_of(store: &Store, p: &Params, key: &str) -> Result<Ob
 /// InstanceSpecification no package holds is no object: a stereotype application is refused as
 /// one, typed as [`Reason::IsApplication`], and any other as no object, typed as [`Reason::NotA`].
 /// Nor is a link (AR-964), or any element where an object is taken, a literal among them
-/// (AR-952), refused typed as [`Reason::NotAnObject`].
+/// (AR-952), refused typed as [`Reason::NotAnObject`]. What is no package where one is taken, a
+/// profile among them, is refused typed as [`Reason::NotA`].
 pub(crate) fn id_of(store: &Store, p: &Params, key: &str, class: ClassId, what: &str) -> Result<Obj, CommandError> {
     let obj = element_of(store, p, key)?;
     if store.class_of(obj).ok() != Some(class) {
         let refused = refuse(key, format!("{} is not {what}", text(p, key)));
-        if class != INSTANCE_SPECIFICATION {
-            return Err(refused);
-        }
-        let name = crate::applications::name_or_id(store, obj).into();
-        return Err(refused.because(Reason::NotAnObject { name, kind: self::what(store, obj) }));
+        let name = || crate::applications::name_or_id(store, obj);
+        return Err(match class {
+            INSTANCE_SPECIFICATION => refused.because(Reason::NotAnObject { name: name().into(), kind: self::what(store, obj) }),
+            PACKAGE => refused.because(Reason::NotA { kind: "package", name: name() }),
+            _ => refused,
+        });
     }
     if class == INSTANCE_SPECIFICATION && !crate::objects::is_object(store, obj) {
         if crate::applications::is_application(store, obj) {
