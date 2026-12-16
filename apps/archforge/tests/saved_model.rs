@@ -743,7 +743,8 @@ fn two_branches_values_of_one_attribute_never_merge_unseen() {
 /// AR-953: a diagram's choice of which values show their type is one tag under an id of its own, so
 /// it comes back as a project is saved and opened again, and two branches that each make it for one
 /// value merge into one tag. A branch that shows another value's type first stops on a conflict, so
-/// no choice is lost unseen.
+/// no choice is lost unseen. One that cleared a value whose type main shows merges, and the project
+/// opens with the other types still shown (the value and its type are gone).
 #[test]
 fn the_types_a_diagram_shows_are_saved_and_merge_to_one_tag() {
     let env = Env::new("slot-types");
@@ -776,6 +777,9 @@ fn the_types_a_diagram_shows_are_saved_and_merge_to_one_tag() {
         edit_on_branch(&project, &schema, branch, &base, from, |s| show(s, "age"));
     }
     edit_on_branch(&project, &schema, "height", &base, 1 << 42, |s| show(s, "height"));
+    edit_on_branch(&project, &schema, "cleared", &base, 1 << 43, |s| {
+        run(s, "uml.slot.clear", json!({ "object": don, "feature": "age" }));
+    });
     merge(&project, "age-a").unwrap();
     merge(&project, "age-b").expect("the same tag made on two branches merges without a conflict");
     let merged = project.read_model(&schema).unwrap();
@@ -788,6 +792,16 @@ fn the_types_a_diagram_shows_are_saved_and_merge_to_one_tag() {
     show(&mut opened, "height");
     let mut back = save_and_reopen(&env, &schema, &path, opened.doc(), "Both").expect("a project that shows types opens");
     assert_eq!((tag(back.doc()), rows(&mut back)), (1, json!(["age : Integer = 42", "height : Integer = 180"])));
+    let project = Project::open(&env.dolt, &env.opts(), &path).unwrap();
+    project.prepare_model(&schema).unwrap();
+    merge(&project, "cleared").expect("a value cleared on one branch and its type shown on main merge");
+    let merged = project.read_model(&schema).unwrap();
+    project.close().unwrap();
+    let cleared = json!(["height : Integer = 180"]);
+    let mut opened = archforge_notations::NOTATIONS.session_from_rows(&merged, ids(1 << 45)).expect("the merged project opens");
+    assert_eq!((tag(opened.doc()), rows(&mut opened)), (1, cleared.clone()));
+    let mut back = save_and_reopen(&env, &schema, &path, opened.doc(), "Cleared").expect("saved, it opens again");
+    assert_eq!((tag(back.doc()), rows(&mut back)), (1, cleared));
 }
 
 /// Saved, closed and opened again through the project, the rows come back and a session is made

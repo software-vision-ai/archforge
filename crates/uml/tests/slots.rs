@@ -1101,6 +1101,35 @@ fn an_association_class_s_ends_are_its_objects_own() {
     assert_eq!(card.compartments[0][0].text, "worker = don");
 }
 
+/// A value is cut as a whole, not string by string: whatever the length asked for, what is written is
+/// the start of what the value says, an expression's operands, an opaque expression's bodies and a
+/// string's parts alike.
+#[test]
+fn a_value_cut_short_is_the_start_of_the_whole() {
+    let mut st = store(0);
+    let opaque = file_value(&mut st, OPAQUE_EXPRESSION, opaque_expression::BODY, &["a > 0", "a.positive()", "ä"]);
+    for language in ["OCL", "Java", ""] {
+        st.push(opaque, opaque_expression::LANGUAGE, Value::str(language)).unwrap();
+    }
+    let string = |st: &mut Store, text: &str| file_value(st, archforge_uml::LITERAL_STRING, archforge_uml::literal_string::VALUE, &[text]);
+    let parts = st.create(archforge_uml::STRING_EXPRESSION).unwrap();
+    for part in ["one", "two"] {
+        let part = string(&mut st, part);
+        st.push(parts, expression::OPERAND, Value::Ref(part)).unwrap();
+    }
+    let sum = file_value(&mut st, EXPRESSION, expression::SYMBOL, &["plus"]);
+    let quoted = string(&mut st, "a\"b");
+    let interval = st.create(archforge_uml::INTERVAL).unwrap();
+    for operand in [opaque, quoted, parts, interval] {
+        st.push(sum, expression::OPERAND, Value::Ref(operand)).unwrap();
+    }
+    let whole = values::show(&st, sum);
+    assert_eq!(whole, "plus({OCL} a > 0; {Java} a.positive(); ä, \"a\\\"b\", onetwo, Interval)");
+    for chars in 0..=whole.chars().count() + 1 {
+        assert_eq!(values::show_within(&st, sum, chars), whole.chars().take(chars).collect::<String>(), "{chars}");
+    }
+}
+
 /// A row is cut at its end, after its feature and its type, however long its values are and however
 /// many, and it reads no more of them than it shows.
 #[test]
@@ -1199,17 +1228,18 @@ fn a_diagram_shows_the_type_of_the_slots_it_is_asked_for() {
     assert_eq!((picture(f.s.doc()), f.s.undo_label().map(str::to_string)), (before, undo), "shown already");
     f.show_type(&d, "note", true);
     assert_eq!(f.rows(&d)[2], "^note = x", "an attribute without a type has none to show");
+    let shown = |f: &mut Family, d: &str| {
+        let out = f.s.execute("uml.slot.list", &json!({ "object": f.don, "diagram": d })).unwrap().value;
+        let rows = out["features"].as_array().unwrap().clone();
+        rows.into_iter().filter(|r| r["type_shown"] == true).map(|r| r["name"].as_str().unwrap().to_string()).collect::<Vec<_>>()
+    };
+    assert_eq!(shown(&mut f, &d), ["age"], "the list says what the card shows");
     f.show_type(&other, "name", true);
     f.show_type(&d, "age", false);
     f.show_type(&d, "note", false);
     assert_eq!(f.rows(&d), ["^name = \"Don\"", "^age = 30", "^note = x"]);
     assert_eq!(f.rows(&other)[0], "^name : String = \"Don\"");
     assert_eq!(type_tags(f.s.doc()), [tag_of(&d, &[]), tag_of(&other, &["name"])], "a tag stays once made");
-    let shown = |f: &mut Family, d: &str| {
-        let out = f.s.execute("uml.slot.list", &json!({ "object": f.don, "diagram": d })).unwrap().value;
-        let rows = out["features"].as_array().unwrap().clone();
-        rows.into_iter().filter(|r| r["type_shown"] == true).map(|r| r["name"].as_str().unwrap().to_string()).collect::<Vec<_>>()
-    };
     assert_eq!((shown(&mut f, &d), shown(&mut f, &other)), (vec![], vec!["name".to_string()]));
     assert!(f.row("name").get("type_shown").is_none(), "without a diagram the list does not say");
 }
@@ -1275,6 +1305,29 @@ fn what_is_removed_leaves_no_type_listed() {
     run(&mut f.s, "diagram.unplace", json!({ "nodes": [node] }));
     run(&mut f.s, "diagram.place", json!({ "diagram": d, "element": f.don }));
     assert_eq!(f.rows(&d), ["^name : String = \"Don\""]);
+}
+
+/// A person's own tag named after its value and the diagram, as a diagram's own tag is, keeps its
+/// elements as the diagram is removed.
+#[test]
+fn a_persons_tag_named_after_a_diagram_outlives_it() {
+    let mut f = family();
+    f.diagram("First");
+    let d = f.placed("D");
+    let name = format!("review.{d}");
+    let mut f = f.edited(|st| {
+        let model = st.alive().find(|o| st.class_of(*o).ok() == Some(archforge_core::MODEL)).unwrap();
+        let don = st.alive().find(|o| archforge_core::name_of(st, *o) == "don").unwrap();
+        let t = st.create(archforge_core::TAG).unwrap();
+        st.set(t, archforge_core::tag::NAME, Value::str(&name)).unwrap();
+        st.set(t, archforge_core::tag::VALUE, Value::str("review")).unwrap();
+        st.push(t, archforge_core::tag::ELEMENT, Value::Ref(don)).unwrap();
+        st.push(model, archforge_core::model::TAG, Value::Ref(t)).unwrap();
+    });
+    run(&mut f.s, "diagram.remove", json!({ "diagram": d }));
+    let st = f.s.doc();
+    let t = st.alive().find(|o| archforge_core::name_of(st, *o) == name).unwrap();
+    assert_eq!(st.list(t, archforge_core::tag::ELEMENT).unwrap(), [Value::Ref(obj(st, &f.don))]);
 }
 
 /// The types each diagram shows come back from the rows, and a project whose tag names a diagram

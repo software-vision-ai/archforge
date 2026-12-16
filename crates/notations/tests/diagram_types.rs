@@ -429,6 +429,50 @@ fn a_comparison_reads_a_values_shown_type_as_the_diagrams_never_a_tags() {
     assert!(found.iter().all(|f| f.3.is_none()), "a value gone is no type hidden: {found:?}");
 }
 
+/// A comparison lists a type only where a card shows it on one side: an object placed, given a shown
+/// type and taken off again is no change, one placed with its type shown is the placement alone, and
+/// an attribute without a type has none to show (AR-953).
+#[test]
+fn a_comparison_lists_no_shown_type_that_no_card_shows() {
+    let (mut s, pkg) = shop();
+    let person = id(&mut s, "uml.class.add", json!({ "package": pkg, "name": "Person" }));
+    run(&mut s, "uml.attribute.add", json!({ "class": person, "name": "age", "type": "Integer" }));
+    run(&mut s, "uml.attribute.add", json!({ "class": person, "name": "note" }));
+    let d = diagram(&mut s, &pkg, "Family", Some(OBJECT_DIAGRAM_TYPE));
+    let don = id(&mut s, "uml.object.add", json!({ "package": pkg, "name": "don", "classifiers": [person] }));
+    for (feature, value) in [("age", "42"), ("note", "tall")] {
+        run(&mut s, "uml.slot.set", json!({ "object": don, "feature": feature, "values": [value] }));
+    }
+    let show = |s: &mut Session, feature: &str| {
+        run(s, "uml.slot.show-type", json!({ "diagram": d, "object": don, "feature": feature, "show": true }));
+    };
+    let changes = |s: &Session, before: &Rows| classified(&NOTATIONS, before, &state(s.doc()), |_| {}).unwrap();
+    let bare = state(s.doc());
+    let node = id(&mut s, "diagram.place", json!({ "diagram": d, "element": don }));
+    let placed = state(s.doc());
+    show(&mut s, "note");
+    assert_eq!(changes(&s, &placed), [], "an attribute without a type");
+    // The attribute given a type, as no command does while a value is set, and the choice taken
+    // back: neither side showed a type.
+    let chosen = state(s.doc());
+    run(&mut s, "uml.slot.show-type", json!({ "diagram": d, "object": don, "feature": "note", "show": false }));
+    let (tables, junctions) = NOTATIONS.storage();
+    let mut typed = NOTATIONS.store(ids(1 << 40)).unwrap();
+    rows::restore(&mut typed, &state(s.doc()), &tables, &junctions).unwrap();
+    let named = |st: &Store, name: &str| st.alive().find(|o| archforge_core::name_of(st, *o) == name).unwrap();
+    let integer = typed.get(named(&typed, "age"), archforge_uml::typed_element::TYPE).unwrap();
+    let note = named(&typed, "note");
+    typed.set(note, archforge_uml::typed_element::TYPE, integer).unwrap();
+    let found = classified(&NOTATIONS, &chosen, &state(&typed), |_| {}).unwrap();
+    assert!(!found.is_empty() && found.iter().all(|f| f.value_types.is_none()), "the attribute's type alone: {found:?}");
+    show(&mut s, "note");
+    show(&mut s, "age");
+    let found = changes(&s, &bare);
+    assert!(!found.is_empty() && found.iter().all(|f| f.value_types.is_none()), "the placement alone: {found:?}");
+    run(&mut s, "diagram.unplace", json!({ "nodes": [node] }));
+    assert_eq!(changes(&s, &bare), [], "on neither side");
+}
+
 /// A diagram's type limits its toolbar, never what it holds (AR-961): `diagram.place`, which an
 /// agent's `diagram_place` runs, places a package and a classifier of every kind on a class, a
 /// package and an object diagram alike.

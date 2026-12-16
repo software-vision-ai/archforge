@@ -112,6 +112,11 @@ pub(crate) fn inherited_among(store: &Store, o: Obj, held: &[Obj]) -> BTreeSet<O
     foreign.into_iter().filter(|(_, f)| may.contains(f)).map(|(s, _)| s).collect()
 }
 
+/// Whether the feature of the slot `s` has a type its row can show.
+pub fn is_typed(store: &Store, s: Obj) -> bool {
+    feature_of(store, s).is_some_and(|f| crate::figures::type_name(store, f).is_some())
+}
+
 /// The feature the slot `s` holds values of, none for a slot a file gave none.
 fn feature_of(store: &Store, s: Obj) -> Option<Obj> {
     one(store, s, slot::DEFINING_FEATURE)
@@ -373,7 +378,7 @@ fn slot_list(ctx: &mut C<'_>, p: &Params) -> R {
             "values": if l.slots.is_empty() { Json::Null } else { values_json(store, l.values) },
         });
         if let Some(d) = on {
-            row["type_shown"] = json!(!crate::slot_types::shown_among(store, d, &l.slots).is_empty());
+            row["type_shown"] = json!(crate::slot_types::shown_among(store, d, &l.slots).into_iter().any(|s| is_typed(store, s)));
         }
         row
     };
