@@ -423,6 +423,9 @@ str		{name} holds at most {n} values.	{name} fasst höchstens {n} Werte.
 str		{name} holds each value once, and {value} is there twice.	{name} fasst jeden Wert einmal, und {value} steht zweimal da.
 str		No value of {name} is given. Give one, or clear its slot.	Es ist kein Wert für {name} angegeben. Geben Sie einen an oder leeren Sie den Slot.
 str		Null stands alone: {name} is null or holds values, never both.	Null steht allein: {name} ist null oder hat Werte, nie beides.
+str		No object has the name or the id {value}. Give an object without a name by its id.	Kein Objekt hat den Namen oder die ID {value}. Geben Sie ein Objekt ohne Namen mit seiner ID an.
+str		{name} takes {n} objects named {object}. Give the id of one.	{name} nimmt {n} Objekte mit dem Namen {object} an. Geben Sie die ID eines davon an.
+str		{object} is not an instance of {type}, the type of {name}.	{object} ist keine Instanz von {type}, dem Typ von {name}.
 str		A value is empty. Clear the field to show the default.	Ein Wert ist leer. Leeren Sie das Feld, um den Standardwert zu zeigen.
 str		A value is longer than {n} characters.	Ein Wert ist länger als {n} Zeichen.
 plural		{name} holds [{bounds}] values; {n} is given.	{name} fasst [{bounds}] Werte; {n} ist angegeben.|{name} fasst [{bounds}] Werte; {n} sind angegeben.

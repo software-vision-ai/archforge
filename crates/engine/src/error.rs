@@ -852,8 +852,20 @@ pub enum ValueMisfit {
     /// `given` values, where the property's multiplicity allows `lower` to `upper`, none for no
     /// upper bound.
     Count { given: usize, lower: u64, upper: Option<u64> },
-    /// `value`, as typed and cut short, twice in a property that holds each value once.
+    /// `value`, as typed and cut short, twice in a property that holds each value once; an object
+    /// by its name or its header, however it was given.
     Twice { value: String },
+    /// `value`, as typed and cut short, is the name or the id of no object, where the feature's
+    /// values are objects (AR-955). One without a name is given by its id.
+    NoObject { value: String },
+    /// `count` objects the feature takes are named `name`, so one is given by its id (AR-955).
+    SeveralObjects { name: String, count: usize },
+    /// The element `name`, or its id when it has none, of `kind` as the notation names it, such as
+    /// `"class"` or `"link"`, is given where the feature's values are objects (AR-955).
+    NotAnObject { name: String, kind: &'static str },
+    /// The object `object`, by its name or its header, is no instance of `ty`, the feature's type
+    /// (AR-955).
+    NoInstance { object: String, ty: String },
 }
 
 /// What a value of a stereotype property's type is, in a [`ValueMisfit::Unread`].

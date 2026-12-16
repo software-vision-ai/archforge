@@ -422,6 +422,9 @@ str		{name} holds at most {n} values.	{name} holds at most {n} values.
 str		{name} holds each value once, and {value} is there twice.	{name} holds each value once, and {value} is there twice.
 str		No value of {name} is given. Give one, or clear its slot.	No value of {name} is given. Give one, or clear its slot.
 str		Null stands alone: {name} is null or holds values, never both.	Null stands alone: {name} is null or holds values, never both.
+str		No object has the name or the id {value}. Give an object without a name by its id.	No object has the name or the id {value}. Give an object without a name by its id.
+str		{name} takes {n} objects named {object}. Give the id of one.	{name} takes {n} objects named {object}. Give the id of one.
+str		{object} is not an instance of {type}, the type of {name}.	{object} is not an instance of {type}, the type of {name}.
 str		A value is empty. Clear the field to show the default.	A value is empty. Clear the field to show the default.
 str		A value is longer than {n} characters.	A value is longer than {n} characters.
 plural		{name} holds [{bounds}] values; {n} is given.	{name} holds [{bounds}] values; {n} is given.|{name} holds [{bounds}] values; {n} are given.

@@ -1488,6 +1488,10 @@ fn every_reason() -> Vec<archforge_engine::Reason> {
         ValueMisfit::Twice { value: "x".into() },
         ValueMisfit::Missing,
         ValueMisfit::NullAmongValues,
+        ValueMisfit::NoObject { value: "x".into() },
+        ValueMisfit::SeveralObjects { name: "jim".into(), count: 2 },
+        ValueMisfit::NotAnObject { name: "Person".into(), kind: "class" },
+        ValueMisfit::NoInstance { object: "rex".into(), ty: "Person".into() },
     ];
     out.extend(misfits.into_iter().map(|misfit| Reason::Values(Box::new(Values { property: "tags".into(), misfit }))));
     let used = [Used::Element("Order".into()), Used::Moved("Order".into()), Used::AppliedProfiles { package: "Sales".into() }];

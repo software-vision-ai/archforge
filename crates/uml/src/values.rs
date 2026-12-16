@@ -482,10 +482,15 @@ pub fn read_only(store: &Store, v: Obj) -> Option<ReadOnly> {
         Some(Value::Opaque(_)) => one_body(store, v),
         Some(_) => true,
     };
-    let class = store.class_of(v).ok().filter(|_| !whole)?;
+    (!whole).then(|| told(store, v))
+}
+
+/// The value specification `v`, of any kind, told by its metaclass and what it says, whether or not
+/// its text gives it back.
+pub(crate) fn told(store: &Store, v: Obj) -> ReadOnly {
     let mut said = Words::new(usize::MAX);
     write_said(store, v, MAX_DEPTH, &mut said);
-    Some(ReadOnly { kind: store.universe().class_name(class), text: said.text })
+    ReadOnly { kind: store.class_of(v).map(|c| store.universe().class_name(c)).unwrap_or_default(), text: said.text }
 }
 
 /// Whether the opaque expression `v` is the one body [`Value::Opaque`] holds, and nothing else.
