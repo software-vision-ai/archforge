@@ -1135,6 +1135,21 @@ fn a_value_cut_short_is_the_start_of_the_whole() {
     }
 }
 
+/// A string expression's parts that say nothing take no room, so a value cut short reads so many of
+/// them and no more.
+#[test]
+fn a_value_cut_short_gives_up_on_endless_empty_parts() {
+    let mut st = store(0);
+    let parts = st.create(archforge_uml::STRING_EXPRESSION).unwrap();
+    for text in std::iter::repeat_n("", 1500).chain(["late"]) {
+        let part = file_value(&mut st, archforge_uml::LITERAL_STRING, archforge_uml::literal_string::VALUE, &[text]);
+        st.push(parts, expression::OPERAND, Value::Ref(part)).unwrap();
+    }
+    assert_eq!(values::show(&st, parts), "late");
+    assert_eq!(values::show_within(&st, parts, 1000), "late");
+    assert_eq!(values::show_within(&st, parts, 100), "StringExpression");
+}
+
 /// A row is cut at its end, after its feature and its type, however long its values are and however
 /// many, and it reads no more of them than it shows.
 #[test]

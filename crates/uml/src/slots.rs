@@ -329,15 +329,16 @@ fn values_json(store: &Store, held: &[Obj]) -> Json {
     held.iter().flat_map(|s| values_of(store, *s)).map(said).collect()
 }
 
-/// The slots whose type the card of `o` on `diagram` writes: among those it has room to list, those
-/// the diagram shows the type of and whose feature has one.
+/// The slots whose type the card of `o` on `diagram` writes in its rows, as `diagram.get` gives them:
+/// among those a card lists, those the diagram shows the type of and whose feature has one. A card a
+/// person made shorter, or one seen from afar, shows fewer of its rows and has the same.
 fn typed_on_card(store: &Store, o: Obj, diagram: Obj) -> Vec<Obj> {
     let listed: Vec<Obj> = slots(store, o).into_iter().take(crate::figures::MAX_CARD_ROWS).collect();
     crate::slot_types::shown_among(store, diagram, &listed).into_iter().filter(|s| is_typed(store, *s)).collect()
 }
 
 /// Whether the card of the slot's object on `diagram` writes the type of the slot `s`: the diagram
-/// shows it, its feature has one, and the slot is among those the card has room to list.
+/// shows it, its feature has one, and the slot is among the rows the card lists, whatever its height.
 pub fn shows_type(store: &Store, diagram: Obj, s: Obj) -> bool {
     crate::objects::object_of(store, s).is_some_and(|o| typed_on_card(store, o, diagram).contains(&s))
 }
@@ -423,7 +424,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             "List slots",
             &["Object", "Slot", "Value"],
             None,
-            "object: string; the object's id; every attribute it may have values for, its classifiers' own first, then those they inherit, the nearest first, each with its id, its name, the classifier that owns it and its type as {id, name}, its multiplicity, whether it is inherited, how many slots the object has for it, one at most unless a file or a merge gave more, and its values: null when it has no slot, else a list of each as it is typed, null for an explicit null and {kind, text} for a value no text gives back, such as an Expression; then each attribute a slot is left over for, though its classifiers no longer have it, with slottable false: uml.slot.clear takes it away\ndiagram: string = \"\"; the id of a UML structure diagram that shows the object, to say besides, in type_shown, whether its card there writes each attribute's type, as uml.slot.show-type has it",
+            "object: string; the object's id; every attribute it may have values for, its classifiers' own first, then those they inherit, the nearest first, each with its id, its name, the classifier that owns it and its type as {id, name}, its multiplicity, whether it is inherited, how many slots the object has for it, one at most unless a file or a merge gave more, and its values: null when it has no slot, else a list of each as it is typed, null for an explicit null and {kind, text} for a value no text gives back, such as an Expression; then each attribute a slot is left over for, though its classifiers no longer have it, with slottable false: uml.slot.clear takes it away\ndiagram: string = \"\"; the id of a UML structure diagram that shows the object, to say besides, in type_shown, whether its card there writes each attribute's type in its rows, as diagram.get gives them however many its height shows, as uml.slot.show-type has it",
             has_objects,
             slot_list
         ),
