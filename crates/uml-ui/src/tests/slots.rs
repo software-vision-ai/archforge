@@ -630,8 +630,9 @@ fn a_refused_remove_leaves_what_is_typed_in_its_field() {
 /// Entered again, it replaces the value there now. One more value goes after those added meanwhile.
 #[test]
 fn a_value_an_agent_changed_while_it_was_typed_over_is_kept() {
-    let (tc, made) = zoo();
+    let (mut tc, made) = zoo();
     let rex = made["rex"];
+    run(&mut tc, "uml.attribute.set", json!({ "attribute": made["tags"].to_string(), "unique": false })).unwrap();
     let mut h = panel(tc);
     let field = |f: &str, i: usize| at(&made, f, &format!("value.{i}"));
     let set = |h: &mut Panel, f: &str, to: Json| {
@@ -641,8 +642,9 @@ fn a_value_an_agent_changed_while_it_was_typed_over_is_kept() {
     let enter_key = |h: &mut Panel| key(h, egui::Key::Enter, egui::Modifiers::NONE);
     let said = |h: &Panel| painted(h).iter().any(|t| t.contains("The value changed while you typed"));
     let tags = ("tags", json!(["a", "b", "c"]), 1, json!(["a", "c"]), json!(["a", "typed"]));
+    let twice = ("tags", json!(["a", "b", "b", "c"]), 1, json!(["b", "b", "c"]), json!(["b", "typed", "c"]));
     let name = ("name", json!(["Rex"]), 0, json!(["Max"]), json!(["typed"]));
-    for (f, before, place, agents, after) in [tags, name] {
+    for (f, before, place, agents, after) in [tags, twice, name] {
         set(&mut h, f, before);
         retype(&mut h, &field(f, place), "typed");
         set(&mut h, f, agents.clone());
@@ -742,6 +744,39 @@ fn an_open_menu_stays_its_attributes_as_the_lines_move() {
     classed(&mut h, json!([dog, cat]));
     let rows: Vec<String> = ids(&h).into_iter().filter(|id| id.contains(".value.0.")).collect();
     assert!(!rows.is_empty() && rows.iter().all(|id| id.contains(tame.as_str().unwrap())), "{rows:?}");
+}
+
+/// A press on a value's remove takes away that value or none: where an agent changes the values before the
+/// pointer is up, the one that moved under it stays. What the press itself had written is no such change.
+#[test]
+fn a_remove_whose_values_change_under_the_press_takes_none_away() {
+    let (tc, made) = zoo();
+    let rex = made["rex"];
+    let mut h = panel(tc);
+    let field = |i: usize| at(&made, "tags", &format!("value.{i}"));
+    let set = |h: &mut Panel, to: Json| {
+        run(h.state_mut(), "uml.slot.set", json!({ "object": rex.to_string(), "feature": "tags", "values": to })).unwrap();
+        h.run();
+    };
+    let button = |h: &mut Panel, pos: egui::Pos2, pressed: bool| {
+        h.event(egui::Event::PointerMoved(pos));
+        h.event(egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE });
+        // One frame, a quarter of a second here: a press held longer is no click.
+        h.run_steps(1);
+    };
+    set(&mut h, json!(["a", "b", "c"]));
+    let on = rect_of(&h, &format!("{}.remove", field(1))).center();
+    button(&mut h, on, true);
+    let agents = json!({ "object": rex.to_string(), "feature": "tags", "values": ["b", "c"] });
+    run(h.state_mut(), "uml.slot.set", agents).unwrap();
+    button(&mut h, on, false);
+    assert_eq!(values(&mut h, rex, "tags"), json!(["b", "c"]));
+    set(&mut h, json!(["a", "b", "c"]));
+    retype(&mut h, &field(0), "typed");
+    let on = rect_of(&h, &format!("{}.remove", field(1))).center();
+    button(&mut h, on, true);
+    button(&mut h, on, false);
+    assert_eq!(values(&mut h, rex, "tags"), json!(["typed", "c"]), "what was typed is written, then the value goes");
 }
 
 /// A field of nothing but spaces is not an emptied one: it takes no value away, and is refused.

@@ -50,13 +50,13 @@ const SEVERAL: &str = "The object has {n} slots for this attribute, not one. Cle
 const CHANGED: &str = "The value changed while you typed, so yours was not written. Enter it again to replace the value there now.";
 
 /// A value typed and not yet written: the object, the attribute and the place among its values it is
-/// typed for, what the object had there then, the selection it was typed under, and why it was refused, when it was.
+/// typed for, the values the object had then, the selection it was typed under, and why it was refused, when it was.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SlotEdit {
     pub object: Uuid,
     pub feature: Uuid,
     pub place: usize,
-    pub replaces: There,
+    pub was: Vec<Held>,
     pub selection: Option<Uuid>,
     pub text: String,
     pub refused: Option<String>,
@@ -65,18 +65,8 @@ pub struct SlotEdit {
 impl SlotEdit {
     /// Whether it is one more value, for an attribute that has some, rather than its first.
     fn adds(&self) -> bool {
-        self.place > 0 && self.replaces == There::Nothing
+        self.place > 0 && self.place >= self.was.len()
     }
-}
-
-/// What an object has at one place among its values of an attribute.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum There {
-    Nothing,
-    Null,
-    Text(String),
-    /// Values of which one at least no text gives back, replaced whole.
-    ReadOnly(Vec<Held>),
 }
 
 /// Drops what is typed for an object or an attribute the store no longer has.
@@ -448,12 +438,20 @@ fn several(
     let room = if line.several { width - REMOVE } else { width };
     let at = |y: f32| Rect::from_min_size(pos2(left, y), vec2(room.max(0.0), FIELD));
     added_last(ui, &mut frame.was, line.feature, values.len());
+    // A remove takes away the value the pointer went down on, or none where the values changed under it.
+    let now = held(cx, frame.object, line.feature);
+    if ui.input(|i| i.pointer.any_pressed()) {
+        ui.memory_mut(|m| m.data.insert_temp(pressed_id(line.feature), Some(now.clone())));
+    }
+    let released = ui.input(|i| i.pointer.any_released());
+    let over = ui.memory(|m| m.data.get_temp::<Option<Vec<Held>>>(pressed_id(line.feature))).flatten();
+    let stands = !released || over.is_none_or(|over| over == now);
     for (place, (text, shown)) in values.iter().enumerate() {
         if line.several {
             let n = (place + 1).to_string();
             let hint = fmt(&tr("Remove value {n} of {name}"), &[("n", &n), ("name", &line.name)]);
             let middle = pos2(left + width - 12.0, y + FIELD / 2.0);
-            if icon_button(cx, ui, p, middle, &format!("{}.remove", value_id(line.feature, place)), &icons::CLOSE, &hint) {
+            if icon_button(cx, ui, p, middle, &format!("{}.remove", value_id(line.feature, place)), &icons::CLOSE, &hint) && stands {
                 frame.asked.push((line.feature, Act::Remove(place)));
             }
         }
@@ -566,8 +564,8 @@ fn typed(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, at: Rect, line: &Line, va
         Typed::Away | Typed::Left { enter: false } => refused.is_some() || moves || cx.looking_only,
     };
     let unchanged = text == current && place < of && refused.is_none();
-    let replaces = edit.map_or_else(|| there(cx, frame.object, line.feature, place), |e| e.replaces);
-    let next = SlotEdit { object: frame.object, feature: line.feature, place, replaces, selection: frame.selection, text, refused };
+    let was = edit.map_or_else(|| held(cx, frame.object, line.feature), |e| e.was);
+    let next = SlotEdit { object: frame.object, feature: line.feature, place, was, selection: frame.selection, text, refused };
     if !stays {
         frame.written.push(next);
     } else if !unchanged {
@@ -584,36 +582,18 @@ fn held(cx: &Ctx, object: Uuid, feature: Uuid) -> Vec<Held> {
     values.into_iter().map(|v| archforge_uml::values::held(store, v)).collect()
 }
 
-/// The values `object` has for `feature` as `uml.slot.set` takes them; none for no slot, for null
-/// alone and for a read-only value, which what is typed replaces whole.
-fn given(cx: &Ctx, object: Uuid, feature: Uuid) -> Vec<Option<String>> {
-    let held = held(cx, object, feature);
+/// `held` as `uml.slot.set` takes values; none for no slot, for null alone and for a read-only value,
+/// which what is typed replaces whole.
+fn given(held: &[Held]) -> Vec<Option<String>> {
     if held == [Held::Null] {
         return Vec::new();
     }
-    let text = |v| match v {
-        Held::Text(text) => Some(Some(text)),
+    let text = |v: &Held| match v {
+        Held::Text(text) => Some(Some(text.clone())),
         Held::Null => Some(None),
         Held::ReadOnly(_) => None,
     };
-    held.into_iter().map(text).collect::<Option<_>>().unwrap_or_default()
-}
-
-/// What `object` has for `feature` at `place`: null alone and a read-only value stand at every place, as
-/// what is typed replaces them whole.
-fn there(cx: &Ctx, object: Uuid, feature: Uuid, place: usize) -> There {
-    let held = held(cx, object, feature);
-    if held == [Held::Null] {
-        return There::Null;
-    }
-    if held.iter().any(|v| matches!(v, Held::ReadOnly(_))) {
-        return There::ReadOnly(held);
-    }
-    match held.into_iter().nth(place) {
-        Some(Held::Text(text)) => There::Text(text),
-        Some(_) => There::Null,
-        None => There::Nothing,
-    }
+    held.iter().map(text).collect::<Option<_>>().unwrap_or_default()
 }
 
 /// Gives `object` the values `values` of `feature`, or clears its slot when there are none. A slot
@@ -638,37 +618,39 @@ fn write(cx: &mut Ctx, object: Uuid, feature: Uuid, values: &[Option<String>]) -
     run_cx(cx, "uml.slot.clear", params).map(|_| ())
 }
 
-/// The values the object has where `edit` is written, and its place among them: its own, or for one more
-/// value, after those there are now.
-fn target(cx: &Ctx, edit: &SlotEdit) -> (Vec<Option<String>>, usize) {
-    let values = given(cx, edit.object, edit.feature);
-    let place = if edit.adds() { values.len() } else { edit.place };
-    (values, place)
-}
-
-/// Writes what was typed: in its place among the values, after them when it is past them, and
-/// emptied, taking its value away. What the object has already is no change. Where another value stands
-/// than the one it replaces, as an agent may have changed it meanwhile, nothing is written. Gives
-/// whether a value went.
+/// Writes what was typed: in its place among the values, after those there are now when it is one more,
+/// and emptied, taking its value away. What the object has already is no change. Where its values are not
+/// those it was typed over, as an agent may have changed them meanwhile, nothing is written: which of
+/// them it was for is not known any more. Gives whether a value went.
 fn commit(cx: &mut Ctx, edit: &SlotEdit) -> Result<bool, String> {
-    let (was, place) = target(cx, edit);
+    let now = held(cx, edit.object, edit.feature);
+    let mut values = given(&now);
+    let had = values.len();
+    let follows = edit.adds() && (had > 0 || now.is_empty());
+    let place = if follows { had } else { edit.place };
     let typed = (!edit.text.is_empty()).then(|| Some(edit.text.clone()));
-    let there = there(cx, edit.object, edit.feature, place);
-    let same = match &there {
-        There::Text(text) => *text == edit.text,
-        There::Nothing | There::Null | There::ReadOnly(_) => edit.text.is_empty(),
-    };
-    if same {
+    if values.get(place) == typed.as_ref() {
         return Ok(false);
     }
-    if there != edit.replaces {
+    if !follows && now != edit.was {
         return Err(tr(CHANGED));
     }
-    let mut values = was.clone();
-    let end = (place + 1).min(values.len());
+    let end = (place + 1).min(had);
     values.splice(place.min(end)..end, typed);
     write(cx, edit.object, edit.feature, &values)?;
-    Ok(values.len() < was.len())
+    Ok(values.len() < had)
+}
+
+/// Where the memory keeps the values of `feature` that the pointer went down over.
+fn pressed_id(feature: Uuid) -> egui::Id {
+    egui_id(&format!("{SLOT_ID}.{feature}.pressed"))
+}
+
+/// Has what is typed for `feature` go on over the values the panel has just written: only a change made
+/// elsewhere is one it was not typed over.
+fn written_over<'a>(cx: &Ctx, edits: impl Iterator<Item = &'a mut SlotEdit>, object: Uuid, feature: Uuid) {
+    let now = held(cx, object, feature);
+    edits.filter(|e| e.feature == feature && e.refused.is_none()).for_each(|e| e.was.clone_from(&now));
 }
 
 /// Follows a value of `feature` that went from `place`: what is typed for one after it, and the
@@ -689,10 +671,12 @@ fn moved_up(ui: &egui::Ui, open: &mut [SlotEdit], feature: Uuid, place: usize) {
 fn done(cx: &mut Ctx, ui: &egui::Ui, frame: Frame, diagram: Option<Uuid>) -> Vec<SlotEdit> {
     let Frame { object, selection, mut open, written, asked, .. } = frame;
     let mut went = None;
-    for edit in written {
+    let mut written = std::collections::VecDeque::from(written);
+    while let Some(edit) = written.pop_front() {
         match commit(cx, &edit) {
             Ok(gone) => {
                 cx.panels.notice = None;
+                written_over(cx, open.iter_mut().chain(&mut written), object, edit.feature);
                 if gone {
                     moved_up(ui, &mut open, edit.feature, edit.place);
                     went = Some((edit.feature, edit.place));
@@ -700,25 +684,19 @@ fn done(cx: &mut Ctx, ui: &egui::Ui, frame: Frame, diagram: Option<Uuid>) -> Vec
             }
             // Entered again, it replaces what it was refused over.
             Err(why) => {
-                let replaces = there(cx, edit.object, edit.feature, target(cx, &edit).1);
-                open.push(SlotEdit { refused: Some(why), replaces, ..edit });
+                let was = held(cx, edit.object, edit.feature);
+                let place = if given(&was).is_empty() { 0 } else { edit.place };
+                open.push(SlotEdit { refused: Some(why), was, place, ..edit });
             }
         }
     }
     for (feature, act) in asked {
         let out = match act {
             Act::Open => {
-                let place = given(cx, object, feature).len();
+                let was = held(cx, object, feature);
+                let place = given(&was).len();
                 open.retain(|e| e.feature != feature || e.place != place);
-                open.push(SlotEdit {
-                    object,
-                    feature,
-                    place,
-                    replaces: there(cx, object, feature, place),
-                    selection,
-                    text: String::new(),
-                    refused: None,
-                });
+                open.push(SlotEdit { object, feature, place, was, selection, text: String::new(), refused: None });
                 ui.memory_mut(|m| m.request_focus(egui_id(&value_id(feature, place))));
                 continue;
             }
@@ -729,7 +707,7 @@ fn done(cx: &mut Ctx, ui: &egui::Ui, frame: Frame, diagram: Option<Uuid>) -> Vec
                     Some((of, gone)) if of == feature && gone < place => place - 1,
                     _ => place,
                 };
-                let mut values = given(cx, object, feature);
+                let mut values = given(&held(cx, object, feature));
                 if place >= values.len() {
                     continue;
                 }
@@ -738,6 +716,7 @@ fn done(cx: &mut Ctx, ui: &egui::Ui, frame: Frame, diagram: Option<Uuid>) -> Vec
                 if out.is_ok() {
                     open.retain(|e| e.feature != feature || e.place != place);
                     moved_up(ui, &mut open, feature, place);
+                    written_over(cx, open.iter_mut(), object, feature);
                 }
                 out
             }
