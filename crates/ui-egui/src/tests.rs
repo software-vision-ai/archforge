@@ -17492,6 +17492,17 @@ fn a_menus_row_only_touching_its_edge_is_not_drawn() {
     }
 }
 
+/// A menu's row says its text to a screen reader, and its note after it where it has one.
+#[test]
+fn a_menus_row_says_the_whole_of_its_text() {
+    use egui_kittest::kittest::Queryable as _;
+    let rows: MenuRowsSet = std::sync::Arc::new(std::sync::Mutex::new((vec!["Order".into(), "Line".into()], vec![String::new(), "Sales".into()])));
+    let h = rows_menu(ThemeKind::Light, &rows, &std::sync::Arc::default());
+    for said in ["Order", "Line · Sales"] {
+        assert!(h.query_by_label(said).is_some(), "{said}: {:?}", painted(&h));
+    }
+}
+
 /// Clicks the control the toolkit knows as `id` as a screen reader does, with no pointer press, on
 /// the next frame.
 fn reader_click(h: &mut Harness<'static, Shell>, id: egui::Id) {

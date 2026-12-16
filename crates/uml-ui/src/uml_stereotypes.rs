@@ -696,19 +696,7 @@ pub fn show_values(cx: &mut Ctx, d: Uuid, on: bool) -> Result<(), String> {
 /// reason at the right and the whole one on hover and for screen readers. Typing filters, the arrows
 /// walk the rows that apply, Enter applies, Escape or a press elsewhere closes.
 fn picker(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, anchor: Rect, add_id: &str, element: Obj, element_id: Uuid) {
-    // Typing filters the rows; Backspace takes the last character back.
-    let typed: String = ui.input(|i| i.events.iter().filter_map(|e| if let egui::Event::Text(t) = e { Some(t.clone()) } else { None }).collect());
-    let back = ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Backspace));
-    if (!typed.is_empty() || back)
-        && let Some(uml) = uml_mut(cx.notation_states)
-    {
-        let f = &mut uml.stereotypes.filter;
-        if back {
-            f.pop();
-        }
-        if f.chars().count() < 64 {
-            f.push_str(&typed);
-        }
+    if uml_mut(cx.notation_states).is_some_and(|uml| archforge_shell_api::panels::type_filter(ui, &mut uml.stereotypes.filter)) {
         cx.panels.menu_reached = None;
     }
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
