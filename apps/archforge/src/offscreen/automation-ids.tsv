@@ -7105,6 +7105,7 @@ workspace-object-slots	button	workspace.tools.select
 workspace-object-slots	button	workspace.tools.pan
 workspace-object-slots	button	workspace.tools.note
 workspace-object-slots	button	workspace.tools.link
+workspace-object-slots	button	workspace.tools.object
 workspace-object-slots	button	workspace.tools.classifier
 workspace-object-slots	button	workspace.tools.more-tools
 workspace-object-slots	button	workspace.tools.classifier-kinds
@@ -7150,6 +7151,7 @@ workspace-object-slots-cut	button	workspace.tools.select
 workspace-object-slots-cut	button	workspace.tools.pan
 workspace-object-slots-cut	button	workspace.tools.note
 workspace-object-slots-cut	button	workspace.tools.link
+workspace-object-slots-cut	button	workspace.tools.object
 workspace-object-slots-cut	button	workspace.tools.classifier
 workspace-object-slots-cut	button	workspace.tools.more-tools
 workspace-object-slots-cut	button	workspace.tools.classifier-kinds
@@ -7195,6 +7197,7 @@ workspace-object-slots-afar	button	workspace.tools.select
 workspace-object-slots-afar	button	workspace.tools.pan
 workspace-object-slots-afar	button	workspace.tools.note
 workspace-object-slots-afar	button	workspace.tools.link
+workspace-object-slots-afar	button	workspace.tools.object
 workspace-object-slots-afar	button	workspace.tools.classifier
 workspace-object-slots-afar	button	workspace.tools.more-tools
 workspace-object-slots-afar	button	workspace.tools.classifier-kinds

@@ -2710,7 +2710,7 @@ wider. Below 50 % zoom the card shows its header alone, in the middle.
 
 Under the header the card lists the values the object has, one row each, in the order they were
 first set: `name = "Don"`, or `scores = 3, 5` for several values of one attribute. A comma inside one of
-several values that has no quotes is written `\,`. A `^` before the
+several values that has no quotes is written `\,`, and the text *null* without quotes `\null`. A `^` before the
 name marks an attribute that the object's class inherits, as in `^name = "Don"`. Where an object of
 several classes has values for two attributes of one name, the card writes the classes too, as in
 `Person::age = 30`. A line break in a value is written `↵`. An object without
@@ -2718,7 +2718,8 @@ values has its header alone. The card grows to show each value that is set and k
 one undo takes the growth back with the value. A value too long for the card is cut at its end. A
 name too long for both is shortened in its middle, so the start of the value always shows, as in
 `emergenc…Address = "Cro…`. Two names that would then read the same
-start where they differ, as in `…BillingCont…age = 42`. A card you made shorter counts the rows it cannot show, such as
+start where they differ, as in `…BillingCont…age = 42`, or have the number of their row, as in
+`3…::age = 42`. A card you made shorter counts the rows it cannot show, such as
 `+ 2 more slots`.
 
 A diagram can show the type of a value too, one value at a time: `age : Integer = 42`. The choice

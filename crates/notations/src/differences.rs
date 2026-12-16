@@ -445,21 +445,23 @@ fn slots_retyped(old: &Store, new: &Store, only: Option<Uuid>) -> BTreeMap<Uuid,
     };
     let (had, has) = (shown(old), shown(new));
     let none = BTreeSet::new();
+    // An object's cards, each with its diagram, and the diagrams it keeps one on: looked up once an object,
+    // however many of its slots and diagrams there are.
+    let cards = |st: &Store, o: Uuid| -> BTreeSet<(Uuid, Uuid)> {
+        let nodes = st.by_uuid(o).map(|o| archforge_diagram::views_of(st, o).2).unwrap_or_default();
+        nodes.into_iter().filter_map(|n| Some((st.uuid(n).ok()?, st.uuid(diagram_of(st, n)?).ok()?))).collect()
+    };
+    let mut kept_on: HashMap<Uuid, BTreeSet<Uuid>> = HashMap::new();
     let mut out = BTreeMap::new();
     for d in had.keys().chain(has.keys()).filter(|d| only.is_none_or(|o| o == **d)).filter(|d| [old, new].iter().all(|st| st.by_uuid(**d).is_some()))
     {
         let (was, is) = (had.get(d).unwrap_or(&none), has.get(d).unwrap_or(&none));
-        let card_stays = |s: Obj| {
+        let mut card_stays = |s: Obj| {
             let Some(o) = archforge_uml::objects::object_of(new, s).and_then(|o| new.uuid(o).ok()) else { return false };
-            let cards = |st: &Store| -> BTreeSet<Uuid> {
-                let nodes = st.by_uuid(o).map(|o| archforge_diagram::views_of(st, o).2).unwrap_or_default();
-                let on = |n: &Obj| archforge_diagram::diagram_of(st, *n).is_some_and(|on| st.by_uuid(*d) == Some(on));
-                nodes.into_iter().filter(on).filter_map(|n| st.uuid(n).ok()).collect()
-            };
-            !cards(old).is_disjoint(&cards(new))
+            kept_on.entry(o).or_insert_with(|| cards(old, o).intersection(&cards(new, o)).map(|(_, d)| *d).collect::<BTreeSet<_>>()).contains(d)
         };
         // Those set on the side `on` alone.
-        let alone = |on: &Store, listed: &BTreeSet<Uuid>, other: &BTreeSet<Uuid>| -> Vec<Obj> {
+        let mut alone = |on: &Store, listed: &BTreeSet<Uuid>, other: &BTreeSet<Uuid>| -> Vec<Obj> {
             let set = |s: &Uuid| on.by_uuid(*s).is_some_and(|s| archforge_uml::slots::is_typed(on, s));
             listed.difference(other).filter(|s| set(s)).filter_map(|s| new.by_uuid(*s)).filter(|s| card_stays(*s)).collect()
         };
