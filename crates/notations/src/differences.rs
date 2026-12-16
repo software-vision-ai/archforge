@@ -398,7 +398,7 @@ fn value_types(old: &Store, new: &Store, kinds: &mut BTreeMap<(Uuid, ClassId), C
     let mut out = BTreeMap::new();
     for (diagram, (shown, hidden)) in slots_retyped(old, new) {
         let named = |slots: Vec<Obj>| {
-            let mut names: Vec<String> = slots.into_iter().map(|s| archforge_uml::objects::slot_name(new, s)).collect();
+            let mut names = archforge_uml::objects::slot_names(new, &slots);
             names.sort();
             names
         };

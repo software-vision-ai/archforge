@@ -1395,6 +1395,26 @@ fn the_types_shown_come_back_from_their_rows() {
     assert_eq!(types_by_diagram(f.s.doc()), [types_of(&d, &["age"])]);
 }
 
+/// A tag a file gives that lists another slot than its name says shows no type, as hiding that slot's
+/// type would not find it.
+#[test]
+fn a_tag_that_lists_another_slot_shows_no_type() {
+    let mut f = family();
+    let d = f.placed("D");
+    f.set("age", json!(["30"]));
+    f.set("name", json!(["Don"]));
+    f.show_type(&d, "age", true);
+    let f = f.edited(|st| {
+        let t = st.alive().find(|t| slot_types::is_tag(st, *t)).unwrap();
+        let don = st.alive().find(|o| archforge_core::name_of(st, *o) == "don").unwrap();
+        let [age, named] = objects::slots(st, don)[..] else { panic!("two slots") };
+        st.remove_value(t, archforge_core::tag::ELEMENT, &Value::Ref(age)).unwrap();
+        st.push(t, archforge_core::tag::ELEMENT, Value::Ref(named)).unwrap();
+    });
+    assert_eq!(f.rows(&d), ["^age = 30", "^name = \"Don\""]);
+    assert!(slot_types::by_diagram(f.s.doc()).values().all(Vec::is_empty));
+}
+
 /// `diagram.get` gives the rows of an object's card as the card writes them, none for an object
 /// without a slot, and null for any other card, as it lists no other's, and for a note.
 #[test]

@@ -36,7 +36,7 @@
 //! empty, and refuses the change while it holds a value (`stranded`). No command reaches a
 //! stereotype application through these.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use archforge_diagram::ProjectView;
 use archforge_diagram::figure::{CardTitle, TitleClassifier};
@@ -395,21 +395,35 @@ pub fn object_of(store: &Store, s: Obj) -> Option<Obj> {
     (prop == instance_specification::SLOT && is_object(store, holder)).then_some(holder)
 }
 
-/// A slot by its object and its feature, `don.age`, the object by its header, `: Person`, when it has
-/// no name of its own, and the feature with its classifier, `don.Person::age`, where the object has a
-/// slot for another feature of the same name.
-pub fn slot_name(store: &Store, s: Obj) -> String {
+/// Each of `named` by its object and its feature, `don.age`: the object by its header, `: Person`, when
+/// it has no name of its own, and the feature with its classifier, `don.Person::age`, where the object
+/// has a slot for another feature of the same name.
+pub fn slot_names(store: &Store, named: &[Obj]) -> Vec<String> {
     let feature_of = |s: Obj| store.get(s, slot::DEFINING_FEATURE).ok().and_then(|v| v.as_ref()).filter(|f| store.is_alive(*f));
-    let feature = feature_of(s);
-    let object = object_of(store, s).map(|o| match name_of(store, o) {
-        name if name.is_empty() => header(store, o),
-        name => name,
-    });
-    let name = feature.map(|f| name_of(store, f)).unwrap_or_default();
-    let named_alike = |o: Obj| slots(store, o).into_iter().filter_map(feature_of).any(|f| Some(f) != feature && name_of(store, f) == name);
-    let owner = feature.filter(|_| object_of(store, s).is_some_and(named_alike)).and_then(|f| store.container(f).ok().flatten());
-    let owner = owner.map(|(c, _)| format!("{}::", name_of(store, c))).unwrap_or_default();
-    format!("{}.{owner}{name}", object.unwrap_or_default())
+    // The features each object has slots for, by their names.
+    let mut features: BTreeMap<Obj, BTreeMap<String, BTreeSet<Obj>>> = BTreeMap::new();
+    for o in named.iter().filter_map(|s| object_of(store, *s)) {
+        features.entry(o).or_insert_with(|| {
+            let mut by_name: BTreeMap<String, BTreeSet<Obj>> = BTreeMap::new();
+            for f in slots(store, o).into_iter().filter_map(feature_of) {
+                by_name.entry(name_of(store, f)).or_default().insert(f);
+            }
+            by_name
+        });
+    }
+    let said = |s: &Obj| {
+        let (object, feature) = (object_of(store, *s), feature_of(*s));
+        let name = feature.map(|f| name_of(store, f)).unwrap_or_default();
+        let alike = object.and_then(|o| features.get(&o)?.get(&name)).is_some_and(|f| f.len() > 1);
+        let owner = feature.filter(|_| alike).and_then(|f| store.container(f).ok().flatten());
+        let owner = owner.map(|(c, _)| format!("{}::", name_of(store, c))).unwrap_or_default();
+        let object = object.map(|o| match name_of(store, o) {
+            name if name.is_empty() => header(store, o),
+            name => name,
+        });
+        format!("{}.{owner}{name}", object.unwrap_or_default())
+    };
+    named.iter().map(said).collect()
 }
 
 /// A slot as its row in Models, search and a comparison say it: its feature's name, ` = `, then
