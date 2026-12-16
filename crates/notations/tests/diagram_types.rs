@@ -458,6 +458,33 @@ fn a_comparison_tells_two_attributes_of_one_name_apart() {
     assert_eq!(shown, [paths.map(String::from).to_vec()]);
 }
 
+/// Two objects without a name read alike, so the type shown for one and no more for the other names
+/// each slot by its id (AR-953).
+#[test]
+fn a_comparison_tells_the_values_of_two_nameless_objects_apart() {
+    let (mut s, pkg) = shop();
+    let person = id(&mut s, "uml.class.add", json!({ "package": pkg, "name": "Person" }));
+    run(&mut s, "uml.attribute.add", json!({ "class": person, "name": "age", "type": "Integer" }));
+    let d = diagram(&mut s, &pkg, "Family", Some(OBJECT_DIAGRAM_TYPE));
+    let objects = [0, 400].map(|x| {
+        let o = id(&mut s, "uml.object.add", json!({ "package": pkg, "name": "", "classifiers": [person] }));
+        run(&mut s, "uml.slot.set", json!({ "object": o, "feature": "age", "values": ["1"] }));
+        run(&mut s, "diagram.place", json!({ "diagram": d, "element": o, "x": x, "y": 0 }));
+        o
+    });
+    let mut show = |object: &str, on: bool| {
+        run(&mut s, "uml.slot.show-type", json!({ "diagram": d, "object": object, "feature": "age", "show": on }));
+        state(s.doc())
+    };
+    let before = show(&objects[0], true);
+    show(&objects[0], false);
+    let after = show(&objects[1], true);
+    let found = classified(&NOTATIONS, &before, &after, |_| {}).unwrap();
+    let types = found.iter().find_map(|f| f.value_types.clone()).unwrap();
+    let (shown, hidden) = (&types.shown[0], &types.hidden[0]);
+    assert!(shown.starts_with(": Person.age ") && hidden.starts_with(": Person.age ") && shown != hidden, "{types:?}");
+}
+
 /// An element a merge lost leaves the list of a tag that keeps a fact about a diagram, and the project
 /// opens. A tag of any other value, however it is named, is not mended: the project is refused for the
 /// lost reference (AR-953).

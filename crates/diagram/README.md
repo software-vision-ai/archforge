@@ -131,7 +131,7 @@ changes it in one step; a type the kind does not have, any on a kind without typ
 under `type` as `NotOneOf` of the `WordPlace::DiagramType` with the types the kind has, and a word
 that is no plain identifier as a kind word is. `diagram.list` and `diagram.get` give each diagram's
 `type`, its kind's default when no tag lists it and null for a kind without types (AR-956). `diagram.get` gives each
-node's `title`, the title of the card it draws as one line, null for a note and a node that draws no card (AR-942), and, when that title names an instance, its `rows`, what the card lists from top to bottom, null for any other node (AR-953). `diagram.move` takes the nodes with what they contain and the waypoints of
+node's `title`, the title of the card it draws as one line, null for a note and a node that draws no card (AR-942), and, when that title names an instance, its `rows`, what the card lists from top to bottom, and `rows_fit`, whether its height shows them all, both null for any other node (AR-953). `diagram.move` takes the nodes with what they contain and the waypoints of
 the edges between them, so a multi-node drag is one step (the engine's `coalesce` key joins the
 steps of one drag); `diagram.style` sets a style as a whole and a call naming nothing removes it;
 `diagram.connect-all` adds an edge for every relationship whose both ends the diagram shows and
