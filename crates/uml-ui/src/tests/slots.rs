@@ -1373,6 +1373,15 @@ fn a_text_that_is_too_long_is_refused_and_kept() {
     text(&mut h, "7");
     key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
     assert_eq!(values(&mut h, rex, "age"), json!(["7"]), "the field holds what was typed alone");
+    // What it replaces does not count.
+    agent(&mut h, rex, "tags", json!(["\"".repeat(600)]));
+    h.run();
+    press(&mut h, &at(&made, "tags", "value.0"));
+    key(&mut h, egui::Key::A, egui::Modifiers::COMMAND);
+    h.event(egui::Event::Paste("z".repeat(900)));
+    h.run();
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    assert_eq!(values(&mut h, rex, "tags"), json!(["z".repeat(900)]));
 }
 
 /// What is typed is for the values there were as the keyboard came to the field: a change before the first
@@ -1535,6 +1544,32 @@ fn a_pick_that_replaces_is_for_the_value_it_was_pressed_on() {
     h.run();
     assert_eq!(h.state().panels.menu, None);
     assert_eq!(values(&mut h, rex, "mood"), json!(["Active"]));
+}
+
+/// Nor does it open where the read-only value changed as it was pressed.
+#[test]
+fn a_pick_that_replaces_opens_for_no_value_changed_under_the_press() {
+    let (tc, made) = zoo();
+    let mut h = panel(tc);
+    let on = rect_of(&h, &at(&made, "mood", "replace")).center();
+    for changes in [true, false] {
+        for pressed in [true, false] {
+            h.event(egui::Event::PointerMoved(on));
+            h.event(egui::Event::PointerButton { pos: on, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE });
+            h.run_steps(1);
+            if pressed && changes {
+                filed(h.state_mut(), 0xc0, |st| {
+                    let (rex, mood) = (st.by_uuid(made["rex"]).unwrap(), st.by_uuid(made["mood"]).unwrap());
+                    let feature = |s: &Obj| st.get(*s, archforge_uml::slot::DEFINING_FEATURE).ok().and_then(|v| v.as_ref());
+                    let s = archforge_uml::objects::slots(st, rex).into_iter().find(|s| feature(s) == Some(mood)).unwrap();
+                    let v = st.list(s, archforge_uml::slot::VALUE).unwrap()[0].as_ref().unwrap();
+                    st.push(v, archforge_uml::opaque_expression::BODY, Value::str("more")).unwrap();
+                });
+                select(h.state_mut(), &made["rex"].to_string());
+            }
+        }
+        assert_eq!(h.state().panels.menu.is_some(), !changes, "changes: {changes}");
+    }
 }
 
 /// Two things typed for one attribute, one of them refused, each keep a field of their own when an agent

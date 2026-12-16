@@ -224,6 +224,8 @@ enum Act {
     Remove(usize),
     /// Opens a field for one more value, or for what replaces a read-only one.
     Open,
+    /// Opens the menu that what replaces a read-only value is picked from.
+    OpenMenu(MenuId),
     ShowType(bool),
 }
 
@@ -406,10 +408,7 @@ fn attribute(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, (left, width): (f32, 
             y = under;
             match choices {
                 Some(choices) if picking => y = picked(cx, ui, p, at(y), line, choices, 0, frame),
-                Some(_) if replace => {
-                    cx.panels.menu = Some(menu);
-                    opens(cx, ui, frame.object, line.feature, menu);
-                }
+                Some(_) if replace => frame.asked.push((line.feature, Act::OpenMenu(menu))),
                 _ if typing => {
                     let said = replacing(line, values).1;
                     y = past(cx, ui, p, at(y), line, 0, &said, frame);
@@ -890,16 +889,20 @@ fn typed(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, at: Rect, line: &Line, va
     under
 }
 
-/// Takes a paste into the field `id`, which holds `text`, out of the frame's events where the two are longer
-/// than any value as it is typed, each of whose characters may take two: the panel says so, and the
+/// Takes a paste into the field `id`, which holds `text`, out of the frame's events where the two, without
+/// what is selected and so replaced, are longer than any value as it is typed, each of whose characters may take two: the panel says so, and the
 /// clipboard has it still. A shorter one is refused as it is entered, and stays in the field.
 fn refuse_long_paste(cx: &mut Ctx, ui: &egui::Ui, id: egui::Id, text: &str) {
+    if !ui.memory(|m| m.has_focus(id)) || !ui.input(|i| i.events.iter().any(|event| matches!(event, egui::Event::Paste(_)))) {
+        return;
+    }
     let most = archforge_uml::values::MAX_TEXT;
-    let long = |event: &egui::Event| {
-        let room = (most * 2).saturating_sub(text.chars().count());
-        matches!(event, egui::Event::Paste(pasted) if pasted.chars().nth(room).is_some())
-    };
-    if ui.memory(|m| m.has_focus(id)) && ui.input(|i| i.events.iter().any(long)) {
+    // Read before the events are, as egui holds one lock for both.
+    let range = egui::text_edit::TextEditState::load(ui.ctx(), id).and_then(|state| state.cursor.char_range());
+    let selected = range.map_or(0, |range| range.primary.index.0.abs_diff(range.secondary.index.0));
+    let room = (most * 2).saturating_sub(text.chars().count().saturating_sub(selected));
+    let long = |event: &egui::Event| matches!(event, egui::Event::Paste(pasted) if pasted.chars().nth(room).is_some());
+    if ui.input(|i| i.events.iter().any(long)) {
         ui.input_mut(|i| i.events.retain(|event| !long(event)));
         cx.panels.notice = Some(fmt(&tr(PASTE_TOO_LONG), &[("n", &most.to_string())]));
     }
@@ -1098,6 +1101,11 @@ fn done(cx: &mut Ctx, ui: &egui::Ui, frame: Frame, diagram: Option<Uuid>) -> Vec
         // What was typed may have cleared the slot, emptied as the click took the keyboard.
         let emptied = |cx: &Ctx| went.is_some_and(|(of, _)| of == feature) && held(cx, object, feature).values.is_empty();
         let out = match act {
+            Act::OpenMenu(menu) => {
+                cx.panels.menu = Some(menu);
+                opens(cx, ui, object, feature, menu);
+                continue;
+            }
             Act::Open => {
                 let was = held(cx, object, feature);
                 let place = given(&was.values).len();
