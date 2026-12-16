@@ -1176,6 +1176,12 @@ fn a_comma_within_a_value_is_told_from_one_between_two() {
     attribute(&mut f.s, &employee, "item", json!({ "type": "" }));
     f.set("item", json!(["a, b"]));
     f.set("tags", json!(["a, b"]));
+    // So is the text null from an explicit null.
+    for (given, row) in [(json!([null]), "item = null"), (json!(["null"]), r"item = \null"), (json!([r"\null"]), r"item = \\null")] {
+        f.set("item", given);
+        assert!(f.rows(&d).iter().any(|r| r == row), "{row}: {:?}", f.rows(&d));
+    }
+    f.set("item", json!(["a, b"]));
     let rows = f.rows(&d);
     assert!(["item = a, b", "tags = \"a, b\""].iter().all(|row| rows.iter().any(|r| r.ends_with(row))), "{rows:?}");
 }
