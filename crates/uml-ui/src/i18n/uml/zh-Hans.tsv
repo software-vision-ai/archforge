@@ -548,6 +548,8 @@ str		Place primitive type	放置基本类型
 str		Place association class	放置关联类
 str		Add package	添加包
 str		Place package	放置包
+str		Add object	添加对象
+str		Place object	放置对象
 str		Parent package	上级包
 str		Default diagram of {package}: {diagram}	{package}的默认图：{diagram}
 str		Choose…	选择…
@@ -1146,6 +1148,7 @@ str	access	model.enumeration	E
 str	access	model.data-type	T
 str	access	model.primitive-type	P
 str	access	model.package	K
+str	access	model.object	X
 str	access	model.relate.association	S
 str	access	model.relate.directed	D
 str	access	model.relate.aggregation	A

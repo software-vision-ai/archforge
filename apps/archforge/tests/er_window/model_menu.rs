@@ -62,7 +62,7 @@ fn drawn_rows(h: &mut Harness<'static, Shell>) -> Vec<String> {
 fn the_menu_lists_only_what_the_open_diagram_offers() {
     for theme in BOTH {
         let mut h = uml_sized(theme, BIG);
-        assert_eq!(model_sections(h.state()).iter().map(Vec::len).collect::<Vec<_>>(), [6, 6, 2, 2, 3, 2], "{theme:?}: the tools' own sections");
+        assert_eq!(model_sections(h.state()).iter().map(Vec::len).collect::<Vec<_>>(), [7, 6, 2, 2, 3, 2], "{theme:?}: the tools' own sections");
         assert_eq!(drawn_rows(&mut h), model_sections(h.state()).concat(), "{theme:?}");
         let root = h.state().session.as_ref().map(|s| s.doc().uuid(archforge_uml::commands::root_package(s.doc()).unwrap()).unwrap()).unwrap();
         let skill = serde_json::json!({ "subject": root.to_string(), "name": "Naming", "body": "text" });
@@ -107,7 +107,8 @@ fn every_row_arms_its_tool() {
             assert_eq!(label(h.state(), &id), kind.word());
         }
         let shared = [("model.note", Tool::Note, "Note"), ("model.link", Tool::Link, "Link note")];
-        for (id, tool, name) in shared.into_iter().chain([("model.package", Tool::Place("package"), "Package")]) {
+        let placed = [("model.package", Tool::Place("package"), "Package"), ("model.object", Tool::Place("object"), "Object")];
+        for (id, tool, name) in shared.into_iter().chain(placed) {
             assert_eq!(armed_by(&mut h, id, none, Relate::Dependency), (tool, none, Relate::Dependency), "{id}");
             assert_eq!(label(h.state(), id), name);
         }
@@ -168,7 +169,7 @@ fn ids_of(rows: &[&[archforge_shell_api::kinds::ModelRow]]) -> Vec<Vec<&'static 
 fn each_kind_answers_its_own_rows() {
     use archforge_shell_api::kinds::DiagramKind;
     assert_eq!(ids_of(er_kind::ErKind.menu_rows()), [ER_ROWS.to_vec()]);
-    let classifiers = ["model.class", "model.interface", "model.enumeration", "model.data-type", "model.primitive-type", "model.package"];
+    let placed = ["model.class", "model.interface", "model.enumeration", "model.data-type", "model.primitive-type", "model.package", "model.object"];
     let relate = [
         vec![
             "model.relate.association",
@@ -182,7 +183,7 @@ fn each_kind_answers_its_own_rows() {
         vec!["model.relate.n-ary", "model.relate.template-binding"],
         vec!["model.relate.package-import", "model.relate.package-access", "model.relate.package-merge"],
     ];
-    let uml: Vec<Vec<&str>> = std::iter::once(classifiers.to_vec()).chain(relate).collect();
+    let uml: Vec<Vec<&str>> = std::iter::once(placed.to_vec()).chain(relate).collect();
     assert_eq!(ids_of(uml_ui::UmlKind.menu_rows()), uml);
     let all: Vec<&str> = archforge_ui_egui::testing::model_rows(SCREENS.kinds()).into_iter().map(|(_, row)| row.key).collect();
     assert_eq!(all, [ER_ROWS.to_vec(), uml.concat(), SHARED.to_vec()].concat());
@@ -206,8 +207,9 @@ fn each_kind_answers_its_own_rows() {
         ("model.entity", "Entity".to_string(), Tool::Place("entity"), false, er),
         ("model.relationship", "Relationship".to_string(), Tool::Connect("relationship"), false, er),
     ];
-    wanted.extend(classifiers.into_iter().zip(Classifier::ALL).map(|(id, k)| (id, k.word(), Tool::Place(TOOL), true, structure)));
+    wanted.extend(placed.into_iter().zip(Classifier::ALL).map(|(id, k)| (id, k.word(), Tool::Place(TOOL), true, structure)));
     wanted.push(("model.package", "Package".to_string(), Tool::Place("package"), false, structure));
+    wanted.push(("model.object", "Object".to_string(), Tool::Place("object"), false, structure));
     wanted.extend(
         uml[1..].concat().into_iter().zip(Relate::ALL).map(|(id, k)| (id, k.word().to_string(), Tool::Connect("relationship"), true, structure)),
     );

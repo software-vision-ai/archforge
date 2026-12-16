@@ -548,6 +548,8 @@ str		Place primitive type	Colocar tipo primitivo
 str		Place association class	Colocar classe de associação
 str		Add package	Adicionar pacote
 str		Place package	Colocar pacote
+str		Add object	Adicionar objeto
+str		Place object	Colocar objeto
 str		Parent package	Pacote superior
 str		Default diagram of {package}: {diagram}	Diagrama predefinido de {package}: {diagram}
 str		Choose…	Escolher…
@@ -1146,6 +1148,7 @@ str	access	model.enumeration	U
 str	access	model.data-type	I
 str	access	model.primitive-type	T
 str	access	model.package	P
+str	access	model.object	X
 str	access	model.relate.association	S
 str	access	model.relate.directed	O
 str	access	model.relate.aggregation	A

@@ -97,26 +97,35 @@ const CLASSIFIER_TOOL: KindTool = KindTool {
     hint: "Class",
     use_: ToolUse::Place,
     chevron: Some((crate::uml_classifier::KINDS, "Classifier kinds")),
+    also: &[],
     wide: false,
 };
-const PACKAGE_TOOL: KindTool = KindTool { key: "package", icon: &icons::PACKAGE, hint: "Package", use_: ToolUse::Place, chevron: None, wide: false };
+const PACKAGE_TOOL: KindTool =
+    KindTool { key: "package", icon: &icons::PACKAGE, hint: "Package", use_: ToolUse::Place, chevron: None, also: &[], wide: false };
 const RELATIONSHIP_TOOL: KindTool = KindTool {
     key: "relationship",
     icon: &icons::TOOL_RELATIONSHIP,
     hint: "Relationship",
     use_: ToolUse::Connect,
     chevron: Some(("relationship-kinds", "Relationship kinds")),
+    also: &[],
     wide: true,
 };
 
-/// Every tool of a UML structure diagram, a class diagram's toolbar.
-const TOOLS: &[KindTool] = &[CLASSIFIER_TOOL, PACKAGE_TOOL, RELATIONSHIP_TOOL];
+const OBJECT_TOOL: KindTool =
+    KindTool { key: crate::uml_objects::TOOL, icon: &icons::OBJECT, hint: "Object", use_: ToolUse::Place, chevron: None, also: &[], wide: false };
+
+/// Every tool of a UML structure diagram.
+const TOOLS: &[KindTool] = &[CLASSIFIER_TOOL, PACKAGE_TOOL, RELATIONSHIP_TOOL, OBJECT_TOOL];
+/// A class diagram's toolbar, Object in the classifier tool's menu: a button for it, or More, would
+/// leave the minimap no room in a 1440 × 900 window with Models and Properties open (AR-945).
+const CLASS_TOOLS: &[KindTool] = &[KindTool { also: &[OBJECT_TOOL], ..CLASSIFIER_TOOL }, PACKAGE_TOOL, RELATIONSHIP_TOOL];
 /// A package diagram's toolbar: packages and the relationships between them; its More opens the
-/// classifier tool's kinds.
+/// classifier tool's kinds and Object.
 const PACKAGE_TOOLS: &[KindTool] = &[PACKAGE_TOOL, RELATIONSHIP_TOOL];
-/// An object diagram's toolbar until objects come: the classifier tool; its More opens Package and
-/// the Relationship tool's kinds.
-const OBJECT_TOOLS: &[KindTool] = &[CLASSIFIER_TOOL];
+/// An object diagram's toolbar: objects and the classifiers they are instances of; its More opens
+/// Package and the Relationship tool's kinds.
+const OBJECT_TOOLS: &[KindTool] = &[OBJECT_TOOL, CLASSIFIER_TOOL];
 
 /// A row of the Model menu that arms the classifier tool with `$kind`, as the tool's own menu does.
 macro_rules! classifier_row {
@@ -150,8 +159,8 @@ macro_rules! relation_row {
     };
 }
 
-/// A UML structure diagram's rows of the Model menu: the classifier tool's kinds and Package, then
-/// the Relationship tool's sections.
+/// A UML structure diagram's rows of the Model menu: the classifier tool's kinds, Package and
+/// Object, then the Relationship tool's sections.
 static MENU_ROWS: &[&[ModelRow]] = &[
     &[
         classifier_row!("model.class", Class),
@@ -160,6 +169,7 @@ static MENU_ROWS: &[&[ModelRow]] = &[
         classifier_row!("model.data-type", DataType),
         classifier_row!("model.primitive-type", PrimitiveType),
         ModelRow { key: "model.package", word: || tr("Package"), tool: Tool::Place("package"), choice: None },
+        ModelRow { key: "model.object", word: || tr("Object"), tool: Tool::Place(crate::uml_objects::TOOL), choice: None },
     ],
     &[
         relation_row!("model.relate.association", Association),
@@ -193,18 +203,16 @@ impl DiagramKind for UmlKind {
         TOOLS
     }
 
-    /// A class diagram's toolbar has every tool; a package diagram's Package and Relationship, an
-    /// object diagram's the classifier tool, each with More for the rest (AR-961).
     fn tools_for(&self, ty: Option<&archforge_shell_api::kinds::DiagramType>) -> &'static [KindTool] {
         match ty.map(|t| t.key) {
             Some(archforge_uml::PACKAGE_DIAGRAM_TYPE) => PACKAGE_TOOLS,
             Some(archforge_uml::OBJECT_DIAGRAM_TYPE) => OBJECT_TOOLS,
-            _ => TOOLS,
+            _ => CLASS_TOOLS,
         }
     }
 
     /// The face of a Model menu row in the toolbar's More: the kind of classifier it places, a
-    /// package, or the kind of relationship it draws, as their tools' menus show them.
+    /// package, an object, or the kind of relationship it draws, as their tools show them.
     fn row_face(&self, paint: &egui::Painter, p: &Palette, key: &str, at: egui::Pos2, ink: crate::ux::Colour) -> Option<f32> {
         let icon = |icon: &crate::ux::Icon| {
             crate::ux::icon_mid(paint, at + egui::vec2(8.0, 0.0), icon, ink);
@@ -212,6 +220,9 @@ impl DiagramKind for UmlKind {
         };
         if key == "model.package" {
             return Some(icon(&icons::PACKAGE));
+        }
+        if key == "model.object" {
+            return Some(icon(&icons::OBJECT));
         }
         if let Some(kind) = Classifier::ALL.into_iter().find(|k| key.strip_prefix("model.") == Some(k.key())) {
             return Some(icon(kind.icon()));
@@ -221,7 +232,6 @@ impl DiagramKind for UmlKind {
         Some(44.0)
     }
 
-    /// The classifier tool's kinds and Package, then the Relationship tool's kinds in its sections.
     fn menu_rows(&self) -> &'static [&'static [ModelRow]] {
         MENU_ROWS
     }
@@ -328,6 +338,10 @@ impl DiagramKind for UmlKind {
             place_package(cx, d, x, y);
             return;
         }
+        if tool == crate::uml_objects::TOOL {
+            crate::uml_objects::place_object(cx, d, x, y);
+            return;
+        }
         cx.canvas.notice = None;
         let Some(session) = cx.session.as_mut() else { return };
         let store = session.doc();
@@ -393,10 +407,13 @@ impl DiagramKind for UmlKind {
         (tool == "relationship").then(|| crate::uml_relate::start_problem(cx, store, element)).flatten()
     }
 
-    /// The classifier tool's menu of kinds, or the Relationship tool's.
+    /// The classifier tool's menu, as the toolbar of the diagram shown has it, or the Relationship
+    /// tool's.
     fn popover(&self, cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, chevron: Rect, key: &str) {
         if key == crate::uml_classifier::KINDS {
-            crate::uml_classifier::popover(cx, ui, p, r, chevron);
+            let ty = archforge_shell_api::kinds::active_type(&[&UmlKind], cx.canvas, cx.session.as_ref());
+            let tool = self.tools_for(ty).iter().find(|t| t.key == crate::uml_classifier::TOOL);
+            crate::uml_classifier::popover(cx, ui, p, r, chevron, tool.map_or(&[], |t| t.also));
         } else {
             crate::uml_relate::popover(cx, ui, p, r, chevron);
         }
@@ -599,6 +616,10 @@ impl DiagramKind for UmlKind {
         let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
         if store.by_uuid(element).is_some_and(|o| class(store, o) == Some(archforge_uml::PACKAGE)) {
             drop_package(cx, d, element, at);
+            return;
+        }
+        if let Some(o) = store.by_uuid(element).filter(|o| crate::uml_objects::is_object(store, *o)) {
+            crate::uml_objects::drop_object(cx, d, o, at);
             return;
         }
         // A stereotype goes onto its profile's diagram with the metaclasses it extends (AR-134).
@@ -1175,7 +1196,8 @@ impl NotationUi for UmlUi {
     /// A classifier dragged onto a package moves there, a nested one out of its owner too; dragged
     /// onto a classifier of another package, it moves into that package, and onto one of its own
     /// package (its owner's row among them) it stays where it is (AR-132). A package dragged onto
-    /// another package moves into it.
+    /// another package moves into it, and an object onto a package moves there, or onto a classifier
+    /// into that classifier's package (AR-945).
     fn drop_on(&self, store: &Store, dragged: Obj, target: Obj) -> Option<(&'static str, serde_json::Value)> {
         let on_classifier = class(store, target).is_some_and(archforge_uml::is_classifier);
         let to = match class(store, target)? {
@@ -1195,6 +1217,9 @@ impl NotationUi for UmlUi {
             // Into itself or a package it holds too: the engine refuses it and says why (AR-102).
             c if c == archforge_uml::PACKAGE && package_of(store, dragged) != Some(to) => {
                 Some(("uml.package.move", json!({ "package": id(dragged)?, "to": id(to)? })))
+            }
+            _ if crate::uml_objects::is_object(store, dragged) && package_of(store, dragged) != Some(to) => {
+                Some(("uml.object.move", json!({ "object": id(dragged)?, "package": id(to)? })))
             }
             _ => None,
         }
