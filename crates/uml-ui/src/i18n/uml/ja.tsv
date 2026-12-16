@@ -925,6 +925,8 @@ str		Add a value of {name}	{name} の値を追加
 str		Remove value {n} of {name}	{name} の値 {n} を外す
 str		Clear the slot of {name}	{name} のスロットを消去
 str		Replace…	置き換え…
+str		Replace all values of {name}	{name} のすべての値を置き換え
+str		Replace all values…	すべての値を置き換え…
 str		Replace the value of {name}	{name} の値を置き換え
 str		Show type on this diagram	この図に型を表示
 str		Show the type of {name} on this diagram	この図に {name} の型を表示

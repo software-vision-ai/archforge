@@ -450,6 +450,38 @@ fn a_read_only_value_is_replaced_only_by_a_value_committed() {
     });
 }
 
+/// Where one of several values is read only, what replaces them says that all of them go; and the select
+/// that replaces one opens for the next object too, whose own value is another.
+#[test]
+fn what_replaces_read_only_values_says_so_and_opens_for_each_object() {
+    let (mut tc, made) = zoo();
+    filed(&mut tc, 0xb0, |st| {
+        let (tess, tags, mood) = (st.by_uuid(made["tess"]).unwrap(), st.by_uuid(made["tags"]).unwrap(), st.by_uuid(made["mood"]).unwrap());
+        let body = |st: &mut Store, text: &str| {
+            let v = told(st, archforge_uml::OPAQUE_EXPRESSION, archforge_uml::opaque_expression::BODY, text);
+            st.push(v, archforge_uml::opaque_expression::LANGUAGE, Value::str("OCL")).unwrap();
+            v
+        };
+        let (ocl, wild) = (body(st, "a"), body(st, "wild"));
+        slot(st, tess, tags, ocl);
+        slot(st, tess, mood, wild);
+        let held = archforge_uml::objects::slots(st, tess)[0];
+        let plain = make(st, &Given::String("b".into()), None).unwrap();
+        st.push(held, archforge_uml::slot::VALUE, Value::Ref(plain)).unwrap();
+    });
+    let mut h = panel(tc);
+    for who in ["rex", "tess"] {
+        select(h.state_mut(), &made[who].to_string());
+        h.run();
+        press(&mut h, &at(&made, "mood", "replace"));
+        assert!(ids(&h).contains(&at(&made, "mood", "value.0.1")), "{who}");
+        key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+        h.run();
+    }
+    assert!(painted(&h).iter().any(|t| t == "Replace all values…"), "{:?}", painted(&h));
+    assert!(h.query_by_label("Replace all values of tags").is_some() && h.query_by_label("Replace the value of mood").is_some());
+}
+
 /// A slot left over for an attribute its classifiers no longer have comes last, says so, and offers
 /// nothing but Clear; so does an attribute a merge gave two slots, which is then set as any other.
 #[test]
@@ -822,14 +854,15 @@ fn a_null_turned_off_as_a_value_is_given_leaves_the_value() {
     let set = |value: Json| json!({ "object": rex.to_string(), "feature": "age", "values": [value] });
     run(&mut tc, "uml.slot.set", set(Json::Null)).unwrap();
     let mut h = panel(tc);
-    for (agents, after) in [(Some(json!("5")), json!(["5"])), (None, json!([null]))] {
+    let other = json!({ "object": rex.to_string(), "feature": "name", "values": ["Max"] });
+    for (agents, after) in [(Some(set(json!("5"))), json!(["5"])), (None, json!([null])), (Some(other), Json::Null)] {
         let pos = rect_of(&h, &at(&made, "age", "null")).center();
         for pressed in [true, false] {
             h.event(egui::Event::PointerMoved(pos));
             h.event(egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE });
             h.run_steps(1);
-            if let Some(value) = agents.clone().filter(|_| pressed) {
-                h.state_mut().session.as_mut().unwrap().execute("uml.slot.set", &set(value)).unwrap();
+            if let Some(params) = agents.as_ref().filter(|_| pressed) {
+                h.state_mut().session.as_mut().unwrap().execute("uml.slot.set", params).unwrap();
             }
         }
         assert_eq!(values(&mut h, rex, "age"), after);

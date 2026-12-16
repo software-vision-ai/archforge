@@ -924,6 +924,8 @@ str		Add a value of {name}	Add a value of {name}
 str		Remove value {n} of {name}	Remove value {n} of {name}
 str		Clear the slot of {name}	Clear the slot of {name}
 str		Replace…	Replace…
+str		Replace all values of {name}	Replace all values of {name}
+str		Replace all values…	Replace all values…
 str		Replace the value of {name}	Replace the value of {name}
 str		Show type on this diagram	Show type on this diagram
 str		Show the type of {name} on this diagram	Show the type of {name} on this diagram

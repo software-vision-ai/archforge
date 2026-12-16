@@ -925,6 +925,8 @@ str		Add a value of {name}	Adicionar um valor de {name}
 str		Remove value {n} of {name}	Remover o valor {n} de {name}
 str		Clear the slot of {name}	Limpar a ranhura de {name}
 str		Replace…	Substituir…
+str		Replace all values of {name}	Substituir todos os valores de {name}
+str		Replace all values…	Substituir todos os valores…
 str		Replace the value of {name}	Substituir o valor de {name}
 str		Show type on this diagram	Mostrar o tipo neste diagrama
 str		Show the type of {name} on this diagram	Mostrar o tipo de {name} neste diagrama

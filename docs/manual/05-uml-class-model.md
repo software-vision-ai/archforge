@@ -2725,8 +2725,9 @@ Fill in what matters and leave the rest at *not shown*: the card lists only what
 - Quotes are part of a text. Do not type quotes around it: the card adds them.
 
 Some values come from a file and cannot be typed, such as the expression `bites / visits`. They are
-shown with a lock. **Replace…** opens a field, and the value stays until you enter another one. An
-attribute that the object's classes no longer have comes last with a warning, and can only be cleared.
+shown with a lock. **Replace…** opens a field, and the value stays until you enter another one. Where
+such a value is one of several, **Replace all values…** replaces them all. An attribute that the
+object's classes no longer have comes last with a warning, and can only be cleared.
 
 A slot's row in **Models** shows the same list with its attribute marked.
 

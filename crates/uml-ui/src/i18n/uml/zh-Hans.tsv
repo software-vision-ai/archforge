@@ -925,6 +925,8 @@ str		Add a value of {name}	添加 {name} 的值
 str		Remove value {n} of {name}	移除 {name} 的值 {n}
 str		Clear the slot of {name}	清除 {name} 的槽
 str		Replace…	替换…
+str		Replace all values of {name}	替换 {name} 的所有值
+str		Replace all values…	替换所有值…
 str		Replace the value of {name}	替换 {name} 的值
 str		Show type on this diagram	在此图中显示类型
 str		Show the type of {name} on this diagram	在此图中显示 {name} 的类型

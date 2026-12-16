@@ -229,12 +229,16 @@ pub(crate) fn section(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: 
         y = words(ui, p, (left, width), y + 4.0, &tr("No classifier gives the object an attribute yet.")) + 10.0;
     }
     let was = uml_mut(cx.notation_states).map(|uml| std::mem::take(&mut uml.slots)).unwrap_or_default();
+    if cx.panels.menu.is_none_or(|m| m.index_in(menus::SLOT_VALUE).is_none()) {
+        ui.memory_mut(|m| m.data.remove::<Opened>(egui_id(OPENED)));
+    }
     let mut frame = Frame { object, selection, was, open: Vec::new(), written: Vec::new(), asked: Vec::new() };
     for line in &lines {
         y = attribute(cx, ui, p, (left, width), y, line, &mut frame);
     }
-    if !unmoved(ui, &lines) {
-        frame.asked.clear();
+    if let Some(over) = pressed_on(ui, &lines) {
+        let line = |lines: &[Line], feature: Uuid| lines.iter().find(|l| l.feature == feature).cloned();
+        frame.asked.retain(|(feature, _)| line(&over, *feature) == line(&lines, *feature));
     }
     // What no field shows any more: its value went while it was typed over, and the panel says so.
     let lost = frame.was.drain(..).any(|e| !e.text.is_empty()) && !cx.looking_only;
@@ -286,7 +290,7 @@ fn attribute(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, (left, width): (f32, 
                 Some(choices) if picking => y = picked(cx, ui, p, at(y), line, choices, 0, frame),
                 Some(_) if replace => cx.panels.menu = Some(menu),
                 None if typing => {
-                    let said = fmt(&tr("Replace the value of {name}"), &[("name", &line.name)]);
+                    let said = replacing(line, values).1;
                     y = past(cx, ui, p, at(y), line, 0, &said, frame);
                 }
                 None if replace => frame.asked.push((line.feature, Act::Open)),
@@ -410,6 +414,17 @@ fn picked(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, field: Rect, line: &Line, ch
     field.bottom() + 6.0
 }
 
+/// The menu a value is picked from while it is open: the object's, and what the attribute had as it opened.
+#[derive(Clone)]
+struct Opened {
+    object: Uuid,
+    menu: MenuId,
+    over: State,
+}
+
+/// Where the memory keeps [`Opened`].
+const OPENED: &str = "workspace.properties.slot.opened";
+
 /// The open menu of `choices` the value at `place` is picked from, under `anchor`, whose control is `id`,
 /// `not shown` before them where it `leaves` the slot out. It closes where the object's values change under
 /// it, as the place may be another value's then.
@@ -426,14 +441,21 @@ fn pick_from(
     leaves: bool,
     frame: &mut Frame,
 ) {
-    let over = egui_id(&format!("{id}.over"));
-    if cx.panels.menu != Some(line.menu(place)) {
-        ui.memory_mut(|m| m.data.remove::<State>(over));
+    let menu = line.menu(place);
+    if cx.panels.menu != Some(menu) {
         return;
     }
-    if ui.memory_mut(|m| m.data.get_temp_mut_or_insert_with(over, || line.state.clone()) != &line.state) {
-        cx.panels.menu = None;
-        return;
+    let opened = ui.memory(|m| m.data.get_temp::<Opened>(egui_id(OPENED)));
+    match opened.filter(|o| (o.object, o.menu) == (frame.object, menu)) {
+        Some(opened) if opened.over != line.state => {
+            cx.panels.menu = None;
+            return;
+        }
+        Some(_) => {}
+        None => {
+            let opened = Opened { object: frame.object, menu, over: line.state.clone() };
+            ui.memory_mut(|m| m.data.insert_temp(egui_id(OPENED), opened));
+        }
     }
     let first = usize::from(leaves);
     let items: Vec<String> = leaves.then(|| tr("not shown")).into_iter().chain(choices.iter().cloned()).collect();
@@ -475,15 +497,14 @@ fn past(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, at: Rect, line: &Line, fir
     y
 }
 
-/// Whether a click made now is done on the lines the pointer went down on: an agent may change the object
-/// before it is up, and what a control says then is not what was pressed.
-fn unmoved(ui: &egui::Ui, lines: &[Line]) -> bool {
+/// The lines the pointer went down on, as it comes up: a click is done only on one that is as it was, as
+/// an agent may change the object in between, and what a control says then is not what was pressed.
+fn pressed_on(ui: &egui::Ui, lines: &[Line]) -> Option<std::sync::Arc<Vec<Line>>> {
     let pressed = egui_id(&format!("{SLOT_ID}.pressed"));
     if ui.input(|i| i.pointer.any_pressed()) {
         ui.memory_mut(|m| m.data.insert_temp(pressed, std::sync::Arc::new(lines.to_vec())));
     }
-    let over = || ui.memory(|m| m.data.get_temp::<std::sync::Arc<Vec<Line>>>(pressed));
-    !ui.input(|i| i.pointer.any_released()) || over().is_none_or(|over| *over == lines)
+    ui.memory(|m| m.data.get_temp(pressed)).filter(|_| ui.input(|i| i.pointer.any_released()))
 }
 
 /// The fields of the values an attribute has, each with what takes it away when there may be several,
@@ -557,6 +578,16 @@ fn quiet_button(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, at: egui::Pos2, id: &s
     resp
 }
 
+/// What replaces the read-only `values` of a line says, and what assistive technology says it is: they
+/// go together, those a field could hold among them.
+fn replacing(line: &Line, values: &[String]) -> (String, String) {
+    let (label, said) = match values.len() {
+        0 | 1 => (tr("Replace…"), tr("Replace the value of {name}")),
+        _ => (tr("Replace all values…"), tr("Replace all values of {name}")),
+    };
+    (label, fmt(&said, &[("name", &line.name)]))
+}
+
 /// Values no field holds, in an outlined box from the top of `at`, each its kind and its text, with
 /// `Replace…` at its end when they may be. Gives the y under it and whether that was clicked.
 #[allow(clippy::too_many_arguments, reason = "the box is drawn at its place for its line and its values")]
@@ -575,9 +606,9 @@ fn kept(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, at: Rect, id: &str, line: &Lin
     ui.interact(b, egui_id(&key), Sense::hover()).on_hover_text(&text).accessible_name(said);
     let mut clicked = false;
     if replaces {
-        let said = fmt(&tr("Replace the value of {name}"), &[("name", &line.name)]);
+        let (label, said) = replacing(line, values);
         let from = pos2(b.left() + 2.0, b.bottom() - 26.0);
-        clicked = quiet_button(cx, ui, p, from, &format!("{id}.replace"), &icons::EDIT, &tr("Replace…"), &said).clicked();
+        clicked = quiet_button(cx, ui, p, from, &format!("{id}.replace"), &icons::EDIT, &label, &said).clicked();
     }
     (b.bottom() + 6.0, clicked)
 }
