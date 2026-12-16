@@ -600,7 +600,7 @@ fn status_bar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
             (p.danger, tr("Changes could not be written to the project"))
         }
         Some(_) if shell.close_error().is_some() => {
-            let why = shell.close_error().unwrap_or_default().to_string();
+            let why = shell.close_error().map(crate::CloseError::words).unwrap_or_default();
             (p.danger, crate::i18n::fmt(&tr("The project could not be closed: {why}"), &[("why", &why)]))
         }
         // A description or a skill's text typed and not yet written, or a refused description, is

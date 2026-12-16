@@ -473,7 +473,7 @@ impl Shell {
         self.versions.stale = true;
         let why = tr("Archforge could not tell whether the last change finished. Nothing more was written. Close the project and reopen it.");
         if let Some(tab) = self.active.and_then(|i| self.tabs.get_mut(i)) {
-            tab.close_error = Some(why.clone());
+            tab.close_error = Some(crate::CloseError::Said(why.clone()));
         }
         self.save_error = Some(why);
         self.holding.keep_until_closed();

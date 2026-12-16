@@ -264,7 +264,7 @@ impl NotationState for UmlState {
     fn unkept(&self, store: &Store) -> bool {
         self.slots.iter().any(|e| crate::uml_slots::unkept(store, e))
             || self.stereotypes.value.as_ref().is_some_and(|v| crate::uml_stereotypes::unkept(store, v))
-            || self.ends.as_ref().is_some_and(crate::uml_relate::EndsEdit::unwritten_text)
+            || self.ends.as_ref().is_some_and(|e| crate::uml_relate::unkept(store, e))
     }
 
     /// The member, constraint, qualifier, template parameter, profile and n-ary end editors: where

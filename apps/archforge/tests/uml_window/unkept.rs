@@ -5,6 +5,7 @@
 use serde_json::json;
 
 use super::*;
+use archforge_ui_egui::CloseError;
 use archforge_ui_egui::close_ask::Ask;
 use archforge_uml_ui::snapshot::uml_slots::SLOT_ID;
 
@@ -162,7 +163,7 @@ fn save_from_the_question_keeps_a_refused_value() {
     answer.0.send(Ok(archforge_ui_egui::Saved::Version { hash: Some("c2".into()) })).unwrap();
     h.run_steps(4);
     assert!(h.state().ask.is_none() && h.state().tabs.len() == 1 && host.closed.lock().unwrap().is_empty(), "{:?}", h.state().ask);
-    assert_eq!(h.state().close_error(), Some("A value typed in Properties could not be kept; its field says why."));
+    assert_eq!(h.state().close_error(), Some(&CloseError::ValueUnkept));
     assert!(ids(&h).contains(&format!("{age}.refusal")), "its field still holds it");
     assert!(painted(&h).iter().any(|t| t.starts_with("The project could not be closed: A value typed")), "{:?}", painted(&h));
     assert!(h.state().tab_unsaved(0) && inspected(&mut h), "still unsaved");
@@ -227,5 +228,80 @@ fn a_stereotypes_value_and_an_ends_multiplicity_count_too() {
         h.event(egui::Event::Key { key: egui::Key::Backspace, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE });
         press(&mut h, egui::Key::Enter);
         says(&mut h, false, what);
+    }
+}
+
+/// Closes rex's project over a refused value and answers Save: the tab stays, saying why.
+fn kept_open(h: &mut Window, host: &SavingHost, age: &str) {
+    retype(h, age, "old");
+    press(h, egui::Key::Enter);
+    close_asks(h, host, "refused");
+    let at = rect_of(h, "close-ask.save").center();
+    click(h, at);
+    h.run_steps(2);
+    let answer = host.saves.lock().unwrap().pop().expect("the host is asked");
+    answer.0.send(Ok(archforge_ui_egui::Saved::Version { hash: None })).unwrap();
+    h.run_steps(4);
+    assert_eq!(h.state().close_error(), Some(&CloseError::ValueUnkept));
+}
+
+/// Another interface language changes the words of the reason and nothing else: closing still asks
+/// about unsaved work, and giving the value up still takes the reason away.
+#[test]
+fn the_reason_outlives_a_change_of_language() {
+    let (mut h, host, age) = rex();
+    kept_open(&mut h, &host, &age);
+    archforge_ui_egui::i18n::set_language("de");
+    h.state_mut().state.language = "de".into();
+    h.run_steps(3);
+    let why = archforge_ui_egui::i18n::tr("A value typed in Properties could not be kept; its field says why.");
+    assert!(!why.starts_with("A value") && painted(&h).iter().any(|t| t.contains(&why[..20])), "{why}: {:?}", painted(&h));
+    close_asks(&mut h, &host, "closed again");
+    h.state_mut().ask = None;
+    h.run_steps(2);
+    let at = rect_of(&h, &age).center();
+    click(&mut h, at);
+    press(&mut h, egui::Key::Escape);
+    let left = h.state().close_error().cloned();
+    archforge_ui_egui::i18n::set_language("en");
+    assert_eq!(left, None, "given up");
+}
+
+/// While an earlier version shows, the refused value waits with the work set aside, and so does the
+/// reason. A value refused stops a version from being opened; one that comes back as the version is
+/// read is put there by the test.
+#[test]
+fn the_reason_waits_while_a_version_shows() {
+    let (mut h, host, age) = rex();
+    kept_open(&mut h, &host, &age);
+    assert!(h.state_mut().view_version("c1").is_err(), "an editor is open");
+    let rows = rows_now(&h);
+    let refused = std::mem::take(&mut uml_of_mut(h.state_mut()).slots);
+    h.state_mut().view_version("c1").unwrap();
+    uml_of_mut(h.state_mut()).slots = refused;
+    h.run_steps(3);
+    answer_read(&mut h, &host, Ok(rows));
+    assert_eq!(h.state().viewing(), Some("c1"));
+    assert!(h.state().tab_unsaved(0), "the work set aside holds the value");
+    assert_eq!(h.state().close_error(), Some(&CloseError::ValueUnkept), "so its reason stays");
+}
+
+/// An end's role and multiplicity typed, and given to it by an agent before Properties draws again,
+/// are no unsaved work; another role, or a multiplicity that reads otherwise, is.
+#[test]
+fn what_an_agent_gave_an_end_meanwhile_does_not_count() {
+    let (mut h, _host) = saving_harness(Some(commerce()), None);
+    let shop = made(&mut h, "uml.package.add", json!({ "name": "Shop" }));
+    let order = made(&mut h, "uml.class.add", json!({ "package": shop, "name": "Order" }));
+    let item = made(&mut h, "uml.class.add", json!({ "package": shop, "name": "Item" }));
+    let holds = made(&mut h, "uml.association.add", json!({ "from": order, "to": item }));
+    for (what, typed, other) in [("role", "items", "lines"), ("multiplicity", "0..*", "1")] {
+        shown_saved(&mut h, &holds);
+        retype(&mut h, &format!("workspace.properties.end.1.{what}"), typed);
+        for (given, unsaved) in [(other, true), (typed, false)] {
+            made(&mut h, "uml.association.set-end", json!({ "association": holds, "end": 1, what: given }));
+            h.state_mut().session.as_mut().unwrap().mark_saved().unwrap();
+            assert_eq!(h.state().tab_unsaved(0), unsaved, "{what}: {typed} typed, {given} given");
+        }
     }
 }
