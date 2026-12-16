@@ -392,7 +392,8 @@ const VALUE_ROOM: f32 = 3.2;
 /// about an ellipsis, so that the value is whole, or has [`VALUE_ROOM`] where it is wider than that;
 /// none where the label leaves it that already. A label that would read as one of those `beside` it
 /// starts where it differs from it, `…ShippingDetails::age`, after any mark it has before its first
-/// letter. `set` lays a text out uncut.
+/// letter. Where that may still be read as another one, it has its number among them, `3…::age`, so no
+/// two are ever alike. `set` lays a text out uncut.
 fn value_in_sight(
     label: &str,
     value: &str,
@@ -423,15 +424,32 @@ fn value_in_sight(
         let last = label.chars().rev().zip(other.chars().rev()).take_while(|(a, b)| a == b).count();
         (first >= start && last >= end).then_some(first)
     });
-    let shown = match alike.max() {
+    let marks = || label.chars().take_while(|c| !c.is_alphanumeric());
+    let mut shown = match alike.max() {
         None => shorten(label, (start, end)),
         Some(first) => {
-            let marks = label.chars().take_while(|c| !c.is_alphanumeric());
-            let apart: String = marks.chain(['…']).chain(label.chars().skip(first)).collect();
+            let apart: String = marks().chain(['…']).chain(label.chars().skip(first)).collect();
             kept(&apart, 0.7).map_or_else(|| apart.clone(), |kept| shorten(&apart, kept))
         }
     };
+    if beside.iter().any(|other| *other != label && may_be(&shown, other)) {
+        let number = beside.iter().position(|other| *other == label).map_or(0, |at| at + 1).to_string();
+        let last = label.chars().count().saturating_sub(end);
+        shown = marks().chain(number.chars()).chain(['…']).chain(label.chars().skip(last)).collect();
+    }
     Some(shown + value)
+}
+
+/// Whether `shown`, each `…` in it standing for any text, may be `label` shortened.
+fn may_be(shown: &str, label: &str) -> bool {
+    let mut parts = shown.split('…');
+    let Some(mut rest) = parts.next().and_then(|first| label.strip_prefix(first)) else { return false };
+    let Some(last) = parts.next_back() else { return rest.is_empty() };
+    for part in parts {
+        let Some((_, after)) = rest.split_once(part) else { return false };
+        rest = after;
+    }
+    rest.ends_with(last)
 }
 
 /// Underlines the character at `index` of `g`, laid out to be drawn from `at`, as [`text_marked`]
