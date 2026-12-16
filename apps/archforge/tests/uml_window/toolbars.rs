@@ -1,11 +1,10 @@
-//! A UML structure diagram's toolbar by its type (AR-961): a class diagram's every tool, a package
-//! diagram's Package and Relationship, an object diagram's classifier tool, each but the class
-//! diagram's with More tools, which opens the rest.
+//! A UML structure diagram's toolbar by its type, the classifier tool's menu and More tools
+//! (AR-961, AR-945).
 
 use super::*;
 
 /// A package Sales with a diagram of each type, the class diagram's first; their ids.
-fn diagram_of_each_type(h: &mut Harness<'static, Shell>) -> [archforge_mof::Uuid; 3] {
+pub(super) fn diagram_of_each_type(h: &mut Harness<'static, Shell>) -> [archforge_mof::Uuid; 3] {
     let s = h.state_mut().session.as_mut().unwrap();
     let sales = s.execute("uml.package.add", &serde_json::json!({ "name": "Sales" })).unwrap().value["id"].as_str().unwrap().to_string();
     [archforge_uml::CLASS_DIAGRAM_TYPE, archforge_uml::PACKAGE_DIAGRAM_TYPE, archforge_uml::OBJECT_DIAGRAM_TYPE].map(|ty| {
@@ -25,9 +24,14 @@ fn toolbar(h: &Harness<'static, Shell>) -> (Vec<String>, f32) {
 }
 
 /// Clicks the control `id`.
-fn press(h: &mut Harness<'static, Shell>, id: &str) {
+pub(super) fn press(h: &mut Harness<'static, Shell>, id: &str) {
     let at = rect_of(h, id).center();
     click(h, at);
+}
+
+/// The rows of the classifier tool's menu, by what each is.
+fn classifier_rows(h: &Harness<'static, Shell>) -> Vec<String> {
+    h.state().widgets().iter().filter_map(|w| w.id.strip_prefix("workspace.classifier.")).map(str::to_string).collect()
 }
 
 /// The rows More tools shows, by their Model menu ids.
@@ -63,10 +67,11 @@ fn wheel(h: &mut Harness<'static, Shell>, at: egui::Pos2, dy: f32) {
 }
 
 /// At 1440 × 900, as the design's frame, with Models and Properties open: a class diagram's toolbar
-/// holds every tool and no More; a package diagram's Package and Relationship, an object diagram's
-/// classifier tool, each then More tools. No type's bar is wider than the class diagram's, so the
-/// minimap and its zoom stay open beside each. More lists every tool its type's bar leaves out, as
-/// the Model menu's rows with each kind, and only those. In light and dark.
+/// holds the classifier tool, Package and Relationship and no More; a package diagram's Package and
+/// Relationship, an object diagram's Object and classifier tool, each then More tools. No type's
+/// bar is wider than the class diagram's, so the minimap and its zoom stay open beside each. More
+/// lists every tool its type's bar leaves out, as the Model menu's rows with each kind, and only
+/// those. In light and dark.
 #[test]
 fn each_types_toolbar_holds_its_tools_no_wider_than_a_class_diagrams_and_more_holds_the_rest() {
     let classifiers = ["model.class", "model.interface", "model.enumeration", "model.data-type", "model.primitive-type"];
@@ -93,8 +98,8 @@ fn each_types_toolbar_holds_its_tools_no_wider_than_a_class_diagrams_and_more_ho
         let mut class_width = None;
         let types: [(_, &[&str], Vec<&str>); 3] = [
             (class, &["classifier", "classifier-kinds", "package", "relationship", "relationship-kinds"], vec![]),
-            (package, &["package", "relationship", "relationship-kinds", "more-tools"], classifiers.to_vec()),
-            (object, &["classifier", "classifier-kinds", "more-tools"], ["model.package"].into_iter().chain(relationships).collect()),
+            (package, &["package", "relationship", "relationship-kinds", "more-tools"], classifiers.into_iter().chain(["model.object"]).collect()),
+            (object, &["object", "classifier", "classifier-kinds", "more-tools"], ["model.package"].into_iter().chain(relationships).collect()),
         ];
         for (d, own, more) in types {
             archforge_ui_egui::canvas::open(h.state_mut(), d);
@@ -115,6 +120,33 @@ fn each_types_toolbar_holds_its_tools_no_wider_than_a_class_diagrams_and_more_ho
             assert_eq!(more_rows(&h), more, "{theme:?} {d}: More lists every tool the bar leaves out");
             key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
             assert!(more_rows(&h).is_empty(), "{theme:?} {d}: Escape closes More");
+        }
+    }
+}
+
+/// The classifier tool's menu lists Object under its kinds on a class diagram, whose bar has no
+/// Object button, and only its kinds on an object diagram, whose bar has one. Every row is on the
+/// canvas, in the smallest window too, and the last one picks there.
+#[test]
+fn the_classifier_tools_menu_has_object_where_the_bar_has_no_object_button() {
+    let kinds = ["class", "interface", "enumeration", "data-type", "primitive-type"];
+    for size in [egui::vec2(1440.0, 900.0), egui::vec2(640.0, 400.0)] {
+        let mut h = workspace_harness(ThemeKind::Light, size);
+        let [class, _, object] = diagram_of_each_type(&mut h);
+        for (d, also) in [(class, &["object"][..]), (object, &[])] {
+            archforge_ui_egui::canvas::open(h.state_mut(), d);
+            h.run();
+            press(&mut h, "workspace.tools.classifier-kinds");
+            let rows = classifier_rows(&h);
+            assert_eq!(rows, [&kinds, also].concat(), "{size:?}");
+            let canvas = rect_of(&h, "workspace.canvas");
+            for row in &rows {
+                let at = rect_of(&h, &format!("workspace.classifier.{row}"));
+                assert!(canvas.contains_rect(at), "{size:?}: {row} at {at:?} is on the canvas {canvas:?}");
+            }
+            let last = rows.last().unwrap();
+            press(&mut h, &format!("workspace.classifier.{last}"));
+            assert!(classifier_rows(&h).is_empty(), "{size:?}: {last} picks and closes the menu");
         }
     }
 }

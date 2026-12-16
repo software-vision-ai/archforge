@@ -5,8 +5,8 @@ by the object's underlined header, such as `don : Person`. Manual:
 `docs/manual/05-uml-class-model.md`, "Objects on a diagram".
 
 Last run 2026-12-15 in the window (AR-942): OD-1, OD-3, OD-6, OD-7, OD-2 at 100 % zoom, and Delete
-of OD-4. Not run in the window: OD-2 below 50 % zoom, the rename and Shift+Delete of OD-4, and OD-5.
-Their window tests cover them.
+of OD-4. Not run in the window: OD-2 below 50 % zoom, the rename and Shift+Delete of OD-4, OD-5, and
+OD-8 to OD-10 (AR-945). Their window tests cover them.
 
 ## Sub-features
 
@@ -23,12 +23,24 @@ Their window tests cover them.
 - OD-6: a comparison lists a placed object as a layout change named by its header.
 - OD-7: agents: `diagram.get` gives each card's `title`; a link and an object on a profile's
   diagram are refused, each with its reason.
+- OD-8: the Object tool of an object diagram's toolbar: a click on the canvas makes an object of no
+  name and no class in the diagram's package with its card, its name open and empty, in one undo
+  step. The card is 180 wide, so a short name and class given next are not cut.
+- OD-9: the same tool on the other types. On a class diagram Object is the last row of the
+  classifier tool's menu, and the button shows Object's icon and name until the object is placed
+  or Escape puts the tool down. On a package diagram it is the last row of More tools. The Model
+  menu has it on every type.
+- OD-10: an object's row dragged from Models onto a diagram adds its card there, on as many diagrams
+  as it is dragged onto; onto a diagram that shows it already, nothing is added and the canvas says
+  so. Dragged onto a package's row, the object moves to that package and keeps its cards.
 
 ## How to get to it (user POV)
 
-- No tool of the window places an object yet: an agent does, with `diagram_place`, or Chat with
-  changes allowed. Objects themselves are made in Models (SD-9 of
+- A new object: the Object tool. On an object diagram it is after Pan; on a class diagram in the
+  menu of the classifier tool's chevron; on a package diagram in More tools; on each in the Model
+  menu. Models makes objects without a card (SD-9 of
   [structure-diagrams.md](structure-diagrams.md)).
+- An existing object: drag its row from Models onto the canvas. Agents use `diagram_place`.
 - A placed card: double click its header to rename, Delete, Shift+Delete, its corners to resize.
 
 ## Driving it with verify-archforge
@@ -75,6 +87,25 @@ Then:
   element is outside what this diagram shows, and with don's id on a profile's diagram
   (`uml.profile.diagram`) likewise; `diagram.get` of each is unchanged. Through `$V mcp`,
   `diagram_place` and `diagram_get` answer alike.
+- The tool (OD-8), with `D` open, an object diagram: click `workspace.tools.object`, then empty
+  canvas. `document.inspect` gives `"undo": "Add object"`; `diagram.get` of `D` lists one node more,
+  `"title": ":"`, `"width": 180`; `uml.object.list` on `P` lists one object more. Type `ann` and
+  Enter, then add Person with `workspace.properties.object.classifiers.add`: `$V shot object-tool`
+  shows `ann : Person` whole at 100 %. `$V app engine.undo '{}'` three times, for the class, the name
+  and the placing: the object and its card are gone.
+- A class diagram (OD-9): add one with `"type":"class"` as `K` and open it. `ui.inspect` lists no
+  `workspace.tools.object` and no `.more-tools`. Click `workspace.tools.classifier-kinds`:
+  `workspace.classifier.object` is last. Click it: `$V shot object-armed` shows the object's icon in
+  the accent on the classifier button. Click empty canvas: `diagram.get` of `K` lists the object,
+  and the button shows Class again.
+- A package diagram (OD-9): the same with `"type":"package"`, `workspace.tools.more-tools`, then
+  `workspace.tools.more-tools.model.object`.
+- The drag (OD-10): open Models (`workspace.explorers.models`) and `P`'s row, with `K` open. Drag
+  don's row to empty canvas with `app_drag`: `document.inspect` gives `"undo": "Place object"` and
+  `diagram.get` of `K` lists don, as that of `D` does. Drag it again: the canvas says *Already on
+  this diagram* and `diagram.get` is unchanged. Delete the card on `K`: `D` still shows don, and
+  `uml.object.list` still lists don. Add a package `Archive` and drag don's row onto its row:
+  `"undo": "Move object"`.
 
 ## Gotchas
 
@@ -82,7 +113,8 @@ Then:
   point to the same point. Two of them are too slow for a double click, and `app_key` refuses
   Shift+Delete.
 - A card is sized once, when it is placed: renaming the object or adding a class later cuts the
-  header instead of widening the card.
+  header instead of widening the card. The Object tool's card is placed with its header still empty,
+  so it is 180 wide, and a longer header is cut on it.
 - Text stops shrinking at 50 % zoom. A new card has a quarter of its header's width to spare, so its
   header is whole down to 40 %; further out, or on a card made narrower, it is cut, its name first.
 - `diagram.get` gives the whole header in `title`, never the cut one: only a picture shows a cut.
