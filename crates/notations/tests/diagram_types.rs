@@ -430,7 +430,7 @@ fn a_comparison_reads_a_values_shown_type_as_the_diagrams_never_a_tags() {
 }
 
 /// An object of three classes that each have an attribute `age` names each with its class, the two of
-/// one name in two packages with those too, and an attribute alone of its name without (AR-953).
+/// one name in two packages with its package too, and an attribute alone of its name without (AR-953).
 #[test]
 fn a_comparison_tells_two_attributes_of_one_name_apart() {
     let (mut s, pkg) = shop();
@@ -454,7 +454,7 @@ fn a_comparison_tells_two_attributes_of_one_name_apart() {
     }
     let found = classified(&NOTATIONS, &before, &state(s.doc()), |_| {}).unwrap();
     let shown: Vec<_> = found.iter().filter_map(|f| f.value_types.as_ref()).map(|v| v.shown.clone()).collect();
-    let paths = ["don.Shop::Shop::Other::Person::age", "don.Shop::Shop::Person::age", "don.Wine::age", "don.height"];
+    let paths = ["don.Other::Person::age", "don.Shop::Person::age", "don.Wine::age", "don.height"];
     assert_eq!(shown, [paths.map(String::from).to_vec()]);
 }
 
@@ -534,6 +534,32 @@ fn a_comparison_lists_a_marked_tag_that_names_no_slot() {
     st.push(model, archforge_core::model::TAG, Value::Ref(t)).unwrap();
     let found = classified(&NOTATIONS, &before, &state(&st), |_| {}).unwrap();
     assert!(found.iter().any(|f| f.class == archforge_core::TAG && f.kind == ChangeKind::Added), "{found:?}");
+}
+
+/// A tag of a shown type that another tool renamed is an ordinary tag from then on, so a comparison
+/// lists it as added, and as removed the other way round (AR-953).
+#[test]
+fn a_comparison_lists_a_shown_types_tag_made_an_ordinary_one() {
+    let (mut s, pkg) = shop();
+    let person = id(&mut s, "uml.class.add", json!({ "package": pkg, "name": "Person" }));
+    run(&mut s, "uml.attribute.add", json!({ "class": person, "name": "age", "type": "Integer" }));
+    let d = diagram(&mut s, &pkg, "Family", Some(OBJECT_DIAGRAM_TYPE));
+    let don = id(&mut s, "uml.object.add", json!({ "package": pkg, "name": "don", "classifiers": [person] }));
+    run(&mut s, "uml.slot.set", json!({ "object": don, "feature": "age", "values": ["42"] }));
+    run(&mut s, "diagram.place", json!({ "diagram": d, "element": don }));
+    run(&mut s, "uml.slot.show-type", json!({ "diagram": d, "object": don, "feature": "age", "show": true }));
+    let shown = state(s.doc());
+    let (tables, junctions) = NOTATIONS.storage();
+    let mut st = NOTATIONS.store(ids(1 << 40)).unwrap();
+    rows::restore(&mut st, &shown, &tables, &junctions).unwrap();
+    let t = st.alive().find(|t| archforge_uml::slot_types::is_tag(&st, *t)).unwrap();
+    st.set(t, archforge_core::tag::NAME, Value::str("mine")).unwrap();
+    let renamed = state(&st);
+    for (before, after, kind) in [(&shown, &renamed, ChangeKind::Added), (&renamed, &shown, ChangeKind::Removed)] {
+        let found = classified(&NOTATIONS, before, after, |_| {}).unwrap();
+        let tags: Vec<_> = found.iter().filter(|f| f.class == archforge_core::TAG).map(|f| f.kind).collect();
+        assert_eq!(tags, [kind], "{found:?}");
+    }
 }
 
 /// An element a merge lost leaves the list of a tag that keeps a fact about a diagram, and the project

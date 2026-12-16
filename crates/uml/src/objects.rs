@@ -423,10 +423,14 @@ pub fn slot_names(store: &Store, named: &BTreeSet<Obj>) -> BTreeMap<Obj, String>
     names
 }
 
+/// The most characters of a name a card writes where it says a feature with its owners, so the
+/// attribute and its value stay in the row.
+const NAME_APART: usize = 40;
+
 /// The slots among `held` whose features share their name with another's of them, each with its
-/// feature told apart ([`told_apart`]), `Person::age`, in `chars` characters at most. A card asks this
-/// every frame, so no name is copied but those, and none further.
-pub(crate) fn named_apart(store: &Store, held: &[Obj], chars: usize) -> BTreeMap<Obj, String> {
+/// feature told apart ([`told_apart`]), `Person::age`, each name cut to [`NAME_APART`]. A card asks this every
+/// frame, so no name is copied but those.
+pub(crate) fn named_apart(store: &Store, held: &[Obj]) -> BTreeMap<Obj, String> {
     let feature_of = |s: Obj| store.get(s, slot::DEFINING_FEATURE).ok().and_then(|v| v.as_ref()).filter(|f| store.is_alive(*f));
     let mut by_name: BTreeMap<std::sync::Arc<str>, BTreeSet<Obj>> = BTreeMap::new();
     for f in held.iter().filter_map(|s| feature_of(*s)) {
@@ -434,47 +438,37 @@ pub(crate) fn named_apart(store: &Store, held: &[Obj], chars: usize) -> BTreeMap
             by_name.entry(name).or_default().insert(f);
         }
     }
-    let alike: BTreeMap<Obj, String> = by_name.into_values().filter(|f| f.len() > 1).flat_map(|f| told_apart(store, f, chars)).collect();
+    let alike: BTreeMap<Obj, String> = by_name.into_values().filter(|f| f.len() > 1).flat_map(|f| told_apart(store, f, NAME_APART)).collect();
     if alike.is_empty() {
         return BTreeMap::new();
     }
     held.iter().filter_map(|s| Some((*s, alike.get(&feature_of(*s)?)?.clone()))).collect()
 }
 
-/// Each of `features` by the shortest of these that no other of them reads as: its name, `age`, with
-/// its class, `Person::age`, or with every owner's name, `Shop::Person::age`, the last in any case,
-/// written and compared to `chars` characters.
-fn told_apart(store: &Store, features: BTreeSet<Obj>, chars: usize) -> BTreeMap<Obj, String> {
-    let path = |f: Obj, most: usize| {
-        let below_the_model = |o: &Obj| store.class_of(*o).ok() != Some(archforge_core::MODEL);
-        let owner = |o: &Obj| store.container(*o).ok().flatten().map(|(owner, _)| owner).filter(below_the_model);
-        let owners = std::iter::successors(Some(f), owner);
-        let named: Vec<Obj> = owners.take(most).collect();
-        let (mut said, mut room) = (String::new(), chars);
-        for (at, o) in named.iter().rev().enumerate() {
-            let name = crate::figures::shared_name(store, *o).unwrap_or_default();
-            for c in if at == 0 { "" } else { "::" }.chars().chain(name.chars()).take(room) {
-                said.push(c);
-                room -= 1;
-            }
-        }
-        said
+/// Each of `features` by its name behind as few of its owners' as tell it from the others, `age`,
+/// `Person::age`, `Shop::Person::age`, or behind all where none do, as a file may have it. No more than
+/// `each` characters of a name are read.
+fn told_apart(store: &Store, features: BTreeSet<Obj>, each: usize) -> BTreeMap<Obj, String> {
+    let below_the_model = |o: &Obj| store.class_of(*o).ok() != Some(archforge_core::MODEL);
+    let owner = |o: Obj| store.container(o).ok().flatten().map(|(owner, _)| owner).filter(below_the_model);
+    let shared = |o: Obj| crate::figures::shared_name(store, o).unwrap_or_default();
+    let cut = |name: &str| match name.char_indices().nth(each) {
+        Some((at, _)) => format!("{}…", name.get(..at).unwrap_or_default()),
+        None => name.to_string(),
     };
     let mut out = BTreeMap::new();
-    let mut alike = features;
-    for most in [1, 2, usize::MAX] {
-        let mut read: BTreeMap<String, Vec<Obj>> = BTreeMap::new();
-        for f in std::mem::take(&mut alike) {
-            read.entry(path(f, most)).or_default().push(f);
-        }
-        for (said, of) in read {
-            match of[..] {
-                [f] => drop(out.insert(f, said)),
-                _ => alike.extend(of),
+    // Those not told apart yet: each with what is said of it, and the owner to say next.
+    let mut alike: Vec<(Obj, String, Option<Obj>)> = features.into_iter().map(|f| (f, cut(&shared(f)), owner(f))).collect();
+    while !alike.is_empty() {
+        let mut times: BTreeMap<String, usize> = BTreeMap::new();
+        alike.iter().for_each(|(_, said, _)| *times.entry(said.clone()).or_default() += 1);
+        for (f, said, next) in std::mem::take(&mut alike) {
+            match next.filter(|_| times.get(&said).is_some_and(|n| *n > 1)) {
+                Some(o) => alike.push((f, format!("{}::{said}", cut(&shared(o))), owner(o))),
+                None => drop(out.insert(f, said)),
             }
         }
     }
-    out.extend(alike.into_iter().map(|f| (f, path(f, usize::MAX))));
     out
 }
 

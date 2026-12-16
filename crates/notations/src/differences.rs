@@ -367,13 +367,32 @@ pub fn classified(notations: &Notations, before: &Rows, after: &Rows, repair: im
     Ok(kinds.into_iter().map(named).collect())
 }
 
+/// Takes the tags that are `ours` out of `kinds`, as what each keeps is said as its diagram's change. One
+/// that another tool made an ordinary tag is that tag added, and an ordinary one made ours is it
+/// removed.
+fn take_out(old: &Store, new: &Store, kinds: &mut BTreeMap<(Uuid, ClassId), ChangeKind>, ours: impl Fn(&Store, Obj) -> bool) {
+    // Whether the side has the tag, and whether it is ours there.
+    let on = |st: &Store, id: Uuid| st.by_uuid(id).map(|t| ours(st, t));
+    kinds.retain(|(id, class), kind| {
+        if *class != archforge_core::TAG {
+            return true;
+        }
+        match (on(old, *id), on(new, *id)) {
+            (Some(true), Some(false)) => *kind = ChangeKind::Added,
+            (Some(false), Some(true)) => *kind = ChangeKind::Removed,
+            (Some(true), _) | (_, Some(true)) => return false,
+            _ => {}
+        }
+        true
+    });
+}
+
 /// Takes the type tags out of `kinds`, as each stores its diagrams' types and is no change of its
 /// own (AR-956), and marks each diagram on both sides whose type differs as changed; gives what each
 /// of those had and has. A diagram's type is read as `view` reads it: the kind's default when no
 /// type tag lists it.
 fn retypes(view: &ProjectView, old: &Store, new: &Store, kinds: &mut BTreeMap<(Uuid, ClassId), ChangeKind>) -> BTreeMap<Uuid, Retyped> {
-    let type_tag = |id: Uuid| [old, new].into_iter().any(|st| st.by_uuid(id).is_some_and(|t| types::tag_key(st, t).is_some()));
-    kinds.retain(|(id, class), _| *class != archforge_core::TAG || !type_tag(*id));
+    take_out(old, new, kinds, |st, t| types::tag_key(st, t).is_some());
     let typed = |st: &Store| -> BTreeMap<Uuid, &'static str> {
         let diagrams = st.alive().filter(|o| st.class_of(*o).ok() == Some(DIAGRAM));
         diagrams.filter_map(|d| Some((st.uuid(d).ok()?, types::type_of(st, d, view.types(&text_of(st, d, diagram::KIND)))?))).collect()
@@ -393,8 +412,7 @@ fn retypes(view: &ProjectView, old: &Store, new: &Store, kinds: &mut BTreeMap<(U
 /// change of its own (AR-953), and marks each diagram on both sides that shows other types as
 /// changed; gives what each of those shows and hides.
 fn value_types(old: &Store, new: &Store, kinds: &mut BTreeMap<(Uuid, ClassId), ChangeKind>) -> BTreeMap<Uuid, ValueTypes> {
-    let slots_tag = |id: Uuid| [old, new].into_iter().any(|st| st.by_uuid(id).is_some_and(|t| slot_types::is_tag(st, t)));
-    kinds.retain(|(id, class), _| *class != archforge_core::TAG || !slots_tag(*id));
+    take_out(old, new, kinds, slot_types::is_tag);
     let retyped = slots_retyped(old, new, None);
     let slots = retyped.values().flat_map(|(shown, hidden)| shown.iter().chain(hidden)).copied().collect();
     let names = archforge_uml::objects::slot_names(new, &slots);
