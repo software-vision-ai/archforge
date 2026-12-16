@@ -476,7 +476,8 @@ fn value_line(
     let typed = applications::value_texts(store, instance, property);
     let default = archforge_uml::modifiers::default_text(store, property);
     let single = archforge_uml::modifiers::bounds(store, property).1 == Some(1);
-    let choices = crate::uml_values::choices(store, property);
+    // Several share one field, so they are typed.
+    let choices = crate::uml_values::choices(store, property).filter(|_| single);
     let state = if set { typed.join(", ") } else { fmt(&tr("{value} (default)"), &[("value", if default.is_empty() { "—" } else { &default })]) };
     let said = format!("{p_name}: {state}");
     let mut below = field.bottom() + 6.0;

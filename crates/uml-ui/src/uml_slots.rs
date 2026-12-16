@@ -2,8 +2,8 @@
 //! line each in the order of [`archforge_uml::slots::listed`], filled or left out one by one, so the
 //! object shows only what matters about it. A line says the attribute's name, `^` before an
 //! inherited one as its card writes it, and its type, then holds the control that gives its value: a
-//! select for a Boolean or an enumeration's literal, a field for any other, one for each of several
-//! values. What the object has is one of five states ([`State`]), told apart where the value stands
+//! select for a Boolean or an enumeration's literal, a field for any other, one of them for each of
+//! several values. What the object has is one of five states ([`State`]), told apart where the value stands
 //! and in what assistive technology says: left out, `not shown`; null, which has a control of its
 //! own, as no text says it; a value; a value no text gives back, read only until it is replaced; and
 //! a slot that can only be cleared, left over for an attribute its classifiers no longer have, or one
@@ -27,6 +27,7 @@ use crate::uml_values::{Field, Typed};
 use crate::ux::{self, Icon, Palette, icons, types};
 use archforge_shell_api::cx::Ctx;
 use archforge_shell_api::i18n::{fmt, tr};
+use archforge_shell_api::notation_ui::MenuId;
 use archforge_shell_api::panels::{FIELD, PAD, control_cx, run_cx, section_cx, selected_id_cx};
 use archforge_shell_api::widgets::{egui_id, record_visible};
 
@@ -128,14 +129,14 @@ impl State {
 #[derive(Clone, PartialEq)]
 struct Line {
     feature: Uuid,
-    /// The menu its one value is picked from, the attribute's own wherever its line is.
-    menu: archforge_shell_api::notation_ui::MenuId,
+    /// The number of the attribute's menus ([`Line::menu`]), its own wherever its line is.
+    menus: usize,
     name: String,
     /// Its name and its type as a card writes them: `^age`, ` : Integer`.
     label: String,
     of_type: String,
     state: State,
-    /// What its one value is picked from, when it is ([`crate::uml_values::choices`]).
+    /// What each of its values is picked from, when it is ([`crate::uml_values::choices`]).
     choices: Option<Vec<String>>,
     /// Whether it may have several values, and whether it may have one more.
     several: bool,
@@ -146,6 +147,13 @@ struct Line {
     marked: bool,
     /// Whether the open diagram shows its type, while one shows the object.
     type_shown: Option<bool>,
+}
+
+impl Line {
+    /// The menu the value at `place` is picked from.
+    fn menu(&self, place: usize) -> MenuId {
+        menus::SLOT_VALUE.at(self.menus.wrapping_mul(archforge_uml::applications::MAX_VALUES + 1).wrapping_add(place))
+    }
 }
 
 /// The lines of the object `o`, read for `diagram` when one that shows the object is open.
@@ -160,10 +168,10 @@ fn lines(store: &Store, o: Obj, diagram: Option<Obj>, selected: Option<Obj>) -> 
         let state = State::of(store, &l);
         Some(Line {
             feature: store.uuid(f).ok()?,
-            menu: menus::SLOT_VALUE.at(usize::try_from(f.0).ok()?),
+            menus: usize::try_from(f.0).ok()?,
             label: format!("{}{name}", if l.inherited { "^" } else { "" }),
             name,
-            choices: crate::uml_values::choices(store, f).filter(|_| held <= 1),
+            choices: crate::uml_values::choices(store, f),
             several: upper != Some(1) || held > 1,
             more: held < archforge_uml::applications::MAX_VALUES && upper.is_none_or(|u| u64::try_from(held).is_ok_and(|n| n < u)),
             quoted: archforge_uml::values::form_of(store, f) == ValueForm::String,
@@ -183,7 +191,8 @@ enum Act {
     /// Takes its slot away, with every value.
     Clear,
     Null,
-    Pick(String),
+    /// Has the value picked at a place, or as one more where there is none.
+    Pick(usize, String),
     /// Takes the value at a place away.
     Remove(usize),
     /// Opens a field for one more value, or for what replaces a read-only one.
@@ -261,7 +270,7 @@ fn attribute(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, (left, width): (f32, 
     heading(cx, ui, p, Rect::from_min_size(pos2(left, top), vec2(width, LABEL)), &id, line, frame);
     let mut y = top + LABEL;
     let at = |y: f32| Rect::from_min_size(pos2(left, y), vec2(width, FIELD));
-    let menu = line.menu;
+    let menu = line.menu(0);
     match (&line.state, &line.choices) {
         (State::Stuck(values, why), _) => {
             y = kept(cx, ui, p, at(y), &id, line, values, false).0;
@@ -274,18 +283,20 @@ fn attribute(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, (left, width): (f32, 
             let (under, replace) = kept(cx, ui, p, at(y), &id, line, values, !typing && !picking);
             y = under;
             match choices {
-                Some(choices) if picking => y = picked(cx, ui, p, at(y), line, choices, menu, frame),
+                Some(choices) if picking => y = picked(cx, ui, p, at(y), line, choices, 0, frame),
                 Some(_) if replace => cx.panels.menu = Some(menu),
                 None if typing => {
                     let said = fmt(&tr("Replace the value of {name}"), &[("name", &line.name)]);
-                    y = typed(cx, ui, p, at(y), line, Value { place: 0, of: 0, text: "", hint: "", said }, frame);
+                    y = past(cx, ui, p, at(y), line, 0, &said, frame);
                 }
                 None if replace => frame.asked.push((line.feature, Act::Open)),
                 _ => {}
             }
         }
-        (_, Some(choices)) => y = picked(cx, ui, p, at(y), line, choices, menu, frame),
-        (State::Given(values), None) if !values.is_empty() => y = several(cx, ui, p, (left, width), y, &id, line, values, frame),
+        (State::Given(values), choices) if !values.is_empty() && (line.several || choices.is_none()) => {
+            y = several(cx, ui, p, (left, width), y, &id, line, values, frame)
+        }
+        (_, Some(choices)) => y = picked(cx, ui, p, at(y), line, choices, 0, frame),
         (state, None) => {
             follow(ui, &mut frame.was, line.feature, 0);
             let state = state.said();
@@ -293,6 +304,8 @@ fn attribute(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, (left, width): (f32, 
             let hint = if matches!(line.state, State::Null) { "null" } else { &state };
             let said = format!("{}: {state}", line.name);
             y = typed(cx, ui, p, at(y), line, Value { place: 0, of: 1, text: "", hint, said }, frame);
+            let said = fmt(&tr("Add a value of {name}"), &[("name", &line.name)]);
+            y = past(cx, ui, p, at(y), line, 1, &said, frame);
         }
     }
     if let Some(was) = line.type_shown {
@@ -373,56 +386,93 @@ fn icon_button(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, at: egui::Pos2, id: &st
     control_cx(cx, ui, id, "button", b, true).on_hover_text(hint).accessible_name(hint).clicked()
 }
 
-/// The select of an attribute's one value in `field`, `not shown` the first of its rows, which clears
-/// the slot; none while what is picked replaces a read-only value. Gives the y under it.
-#[allow(clippy::too_many_arguments, reason = "a select is drawn at its place for its line, its choices and its menu")]
-fn picked(
-    cx: &mut Ctx,
-    ui: &egui::Ui,
-    p: &Palette,
-    field: Rect,
-    line: &Line,
-    choices: &[String],
-    menu: archforge_shell_api::notation_ui::MenuId,
-    frame: &mut Frame,
-) -> f32 {
+/// The select of the value at `place` in `field`. Of an attribute's one value, `not shown` is the first
+/// of its rows, which clears the slot; none while what is picked replaces a read-only value. Gives the
+/// y under it.
+#[allow(clippy::too_many_arguments, reason = "a select is drawn at its place for its line, its choices and its value")]
+fn picked(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, field: Rect, line: &Line, choices: &[String], place: usize, frame: &mut Frame) -> f32 {
     ui.painter().rect_filled(field, 6.0, p.field);
-    let id = value_id(line.feature, 0);
+    let id = value_id(line.feature, place);
+    let one = |text: &str, shown: &str| (shown.to_string(), if text.is_empty() { p.text_muted } else { p.text });
     let (shown, ink) = match &line.state {
-        State::Given(_) => (line.state.said(), p.text),
+        State::Given(values) => values.get(place).map_or_else(|| (tr("No value"), p.text_muted), |(text, shown)| one(text, shown)),
         State::Null => ("null".to_string(), p.text_muted),
         State::NotShown => (tr("not shown"), p.text_muted),
         State::ReadOnly(_) | State::Stuck(..) => (String::new(), p.text_muted),
     };
-    let said = format!("{}: {}", line.name, line.state.said());
+    let among = matches!(&line.state, State::Given(values) if values.len() > 1);
+    let said = if among { format!("{}: {shown}", nth(line, place)) } else { format!("{}: {}", line.name, line.state.said()) };
     let resp = crate::uml_values::select(cx, ui, p, field, field.right() - 28.0, &id, (&shown, ink), said);
     archforge_shell_api::panels::focus_ring(ui.painter(), p, field, 6.0, &resp);
-    archforge_shell_api::panels::select_pressed(cx, ui, &resp, menu);
-    if cx.panels.menu == Some(menu) {
-        let leaves = (!matches!(line.state, State::ReadOnly(_))).then(|| tr("not shown"));
-        let first = usize::from(leaves.is_some());
-        let items: Vec<String> = leaves.into_iter().chain(choices.iter().cloned()).collect();
-        if let Some(i) = archforge_shell_api::panels::menu_cx(cx, ui, p, field, &id, &items) {
-            match i.checked_sub(first).and_then(|i| choices.get(i)) {
-                Some(choice) => frame.asked.push((line.feature, Act::Pick(choice.clone()))),
-                None if !matches!(line.state, State::NotShown) => frame.asked.push((line.feature, Act::Clear)),
-                None => {}
-            }
-        }
-    }
+    archforge_shell_api::panels::select_pressed(cx, ui, &resp, line.menu(place));
+    let leaves = !among && !matches!(line.state, State::ReadOnly(_));
+    pick_from(cx, ui, p, field, &id, line, choices, place, leaves, frame);
     field.bottom() + 6.0
 }
 
-/// Keeps the value being added to `feature`, and the keyboard in its field, after the `held` it has now,
-/// as an agent may have added or taken some meanwhile: never in the place of one of those. With none
-/// left, what is typed for one that went is in the one field there is.
-fn follow(ui: &egui::Ui, was: &mut [SlotEdit], feature: Uuid, held: usize) {
-    for e in was.iter_mut().filter(|e| e.feature == feature && (e.adds || held == 0) && e.place != held) {
-        if ui.memory(|m| m.has_focus(egui_id(&value_id(feature, e.place)))) {
-            ui.memory_mut(|m| m.request_focus(egui_id(&value_id(feature, held))));
-        }
-        e.place = held;
+/// The open menu of `choices` the value at `place` is picked from, under `anchor`, whose control is `id`,
+/// `not shown` before them where it `leaves` the slot out. It closes where the object's values change under
+/// it, as the place may be another value's then.
+#[allow(clippy::too_many_arguments, reason = "a menu is drawn at its control for its line, its choices and its value")]
+fn pick_from(
+    cx: &mut Ctx,
+    ui: &egui::Ui,
+    p: &Palette,
+    anchor: Rect,
+    id: &str,
+    line: &Line,
+    choices: &[String],
+    place: usize,
+    leaves: bool,
+    frame: &mut Frame,
+) {
+    let over = egui_id(&format!("{id}.over"));
+    if cx.panels.menu != Some(line.menu(place)) {
+        ui.memory_mut(|m| m.data.remove::<State>(over));
+        return;
     }
+    if ui.memory_mut(|m| m.data.get_temp_mut_or_insert_with(over, || line.state.clone()) != &line.state) {
+        cx.panels.menu = None;
+        return;
+    }
+    let first = usize::from(leaves);
+    let items: Vec<String> = leaves.then(|| tr("not shown")).into_iter().chain(choices.iter().cloned()).collect();
+    if let Some(i) = archforge_shell_api::panels::menu_cx(cx, ui, p, anchor, id, &items) {
+        match i.checked_sub(first).and_then(|i| choices.get(i)) {
+            Some(choice) => frame.asked.push((line.feature, Act::Pick(place, choice.clone()))),
+            None if !matches!(line.state, State::NotShown) => frame.asked.push((line.feature, Act::Clear)),
+            None => {}
+        }
+    }
+}
+
+/// Gives each thing typed for `feature` that none of the `held` values it has now is under, one more value
+/// or one typed over a value that went, a field of its own after theirs, the keyboard going with it: an
+/// agent may have added or taken some meanwhile. With none left, they start at the one field there is.
+fn follow(ui: &egui::Ui, was: &mut [SlotEdit], feature: Uuid, held: usize) {
+    let focused = ui.memory(egui::Memory::focused);
+    let mut past: Vec<&mut SlotEdit> = was.iter_mut().filter(|e| e.feature == feature && (e.adds || e.place >= held)).collect();
+    past.sort_by_key(|e| e.place);
+    for (e, place) in past.into_iter().zip(held..) {
+        if e.place != place && focused == Some(egui_id(&value_id(feature, e.place))) {
+            ui.memory_mut(|m| m.request_focus(egui_id(&value_id(feature, place))));
+        }
+        e.place = place;
+    }
+}
+
+/// The fields from `first` of what is typed for a line past the values it has ([`follow`]), the first of
+/// them in `at` and each under the one before, all `said` the same. Gives the y under them.
+#[allow(clippy::too_many_arguments, reason = "the fields are drawn at their place for their line")]
+fn past(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, at: Rect, line: &Line, first: usize, said: &str, frame: &mut Frame) -> f32 {
+    let mut y = at.top();
+    let mut places: Vec<usize> = frame.was.iter().filter(|e| e.feature == line.feature && e.place >= first).map(|e| e.place).collect();
+    places.sort_unstable();
+    for place in places {
+        let at = Rect::from_min_size(pos2(at.left(), y), at.size());
+        y = typed(cx, ui, p, at, line, Value { place, of: first, text: "", hint: "", said: said.to_string() }, frame);
+    }
+    y
 }
 
 /// Whether a click made now is done on the lines the pointer went down on: an agent may change the object
@@ -462,15 +512,24 @@ fn several(
                 frame.asked.push((line.feature, Act::Remove(place)));
             }
         }
+        if let Some(choices) = &line.choices {
+            y = picked(cx, ui, p, at(y), line, choices, place, frame);
+            continue;
+        }
         let name = if values.len() > 1 { nth(line, place) } else { line.name.clone() };
         let hint = if text.is_empty() { shown } else { "" };
         y = typed(cx, ui, p, at(y), line, Value { place, of: values.len(), text, hint, said: format!("{name}: {shown}") }, frame);
     }
     let said = fmt(&tr("Add a value of {name}"), &[("name", &line.name)]);
-    if let Some(place) = frame.was.iter().find(|e| e.feature == line.feature).map(|e| e.place) {
-        y = typed(cx, ui, p, at(y), line, Value { place, of: values.len(), text: "", hint: "", said }, frame);
+    if frame.was.iter().any(|e| e.feature == line.feature) {
+        y = past(cx, ui, p, at(y), line, values.len(), &said, frame);
     } else if line.more {
-        if quiet_button(cx, ui, p, pos2(left - 6.0, y - 2.0), &format!("{id}.add"), &icons::PLUS, &tr("Add value"), &said).clicked() {
+        let add = format!("{id}.add");
+        let resp = quiet_button(cx, ui, p, pos2(left - 6.0, y - 2.0), &add, &icons::PLUS, &tr("Add value"), &said);
+        if let Some(choices) = &line.choices {
+            archforge_shell_api::panels::select_pressed(cx, ui, &resp, line.menu(values.len()));
+            pick_from(cx, ui, p, at(y - 4.0), &add, line, choices, values.len(), false, frame);
+        } else if resp.clicked() {
             frame.asked.push((line.feature, Act::Open));
         }
         y += 26.0;
@@ -687,9 +746,8 @@ fn done(cx: &mut Ctx, ui: &egui::Ui, frame: Frame, diagram: Option<Uuid>) -> Vec
             // Entered again, it replaces what it was refused over, or is one more where nothing is there.
             Err(why) => {
                 let was = held(cx, edit.object, edit.feature);
-                let place = if given(&was).is_empty() { 0 } else { edit.place };
-                let adds = place > 0 && place >= was.len();
-                open.push(SlotEdit { refused: Some(why), was, place, adds, ..edit });
+                let adds = edit.place > 0 && edit.place >= was.len();
+                open.push(SlotEdit { refused: Some(why), was, adds, ..edit });
             }
         }
     }
@@ -728,11 +786,16 @@ fn done(cx: &mut Ctx, ui: &egui::Ui, frame: Frame, diagram: Option<Uuid>) -> Vec
                 let params = json!({ "diagram": diagram.to_string(), "object": object.to_string(), "feature": feature.to_string(), "show": on });
                 run_cx(cx, "uml.slot.show-type", params).map(|_| ())
             }
-            Act::Clear | Act::Null | Act::Pick(_) => {
+            Act::Clear | Act::Null | Act::Pick(..) => {
                 // It says the whole attribute, whatever is still typed for it.
                 open.retain(|e| e.feature != feature);
                 let values: Vec<Option<String>> = match act {
-                    Act::Pick(choice) => vec![Some(choice)],
+                    Act::Pick(place, choice) => {
+                        let mut values = given(&held(cx, object, feature));
+                        let end = (place + 1).min(values.len());
+                        values.splice(place.min(end)..end, [Some(choice)]);
+                        values
+                    }
                     Act::Null => vec![None],
                     _ => Vec::new(),
                 };

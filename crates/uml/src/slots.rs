@@ -15,7 +15,7 @@
 //! slots name its objects, nor a stereotype application or a literal. A diagram that shows the
 //! object may show a slot's type ([`crate::slot_types`]), which is its layout alone (AR-953).
 
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use archforge_diagram::ProjectView;
 use archforge_engine::{CommandError, CommandSpec, Ctx, Params, Reason, SlotRule, cmd};
@@ -350,13 +350,20 @@ pub struct Listed {
 pub fn listed(store: &Store, o: Obj) -> Vec<Listed> {
     let classifiers = classifiers_of(store, o);
     let may = slottable_features(store, &classifiers);
-    let left = slots(store, o).into_iter().filter_map(|s| feature_of(store, s)).filter(|f| !may.contains(f));
-    let features = once(may.iter().copied().chain(left));
+    let held: Vec<(Obj, Obj)> = slots(store, o).into_iter().filter_map(|s| Some((feature_of(store, s)?, s))).collect();
+    let mut by_feature: BTreeMap<Obj, Vec<Obj>> = BTreeMap::new();
+    for (feature, s) in &held {
+        by_feature.entry(*feature).or_default().push(*s);
+    }
+    let slottables = may.len();
+    // What a slot is left over for comes after all it may have.
+    let features = once(may.into_iter().chain(held.into_iter().map(|(feature, _)| feature)));
     let inherited = inherited_among(store, &classifiers, &features.iter().copied().collect());
     features
         .into_iter()
-        .map(|feature| {
-            let (slottable, slots) = (may.contains(&feature), slots_for(store, o, feature));
+        .enumerate()
+        .map(|(at, feature)| {
+            let (slottable, slots) = (at < slottables, by_feature.remove(&feature).unwrap_or_default());
             let inherited = inherited.contains(&feature);
             let values = slots.iter().flat_map(|s| values_of(store, *s)).collect();
             Listed { feature, slottable, inherited, slots, values }

@@ -836,6 +836,72 @@ fn a_null_turned_off_as_a_value_is_given_leaves_the_value() {
     }
 }
 
+/// Each of several values of an enumeration is picked from its literals, as one is, and so is one more;
+/// a refused one says why. A menu whose place may be another value's, as an agent changes them, closes.
+#[test]
+fn several_values_of_an_enumeration_are_picked_one_by_one() {
+    let (mut tc, made) = zoo();
+    let rex = made["rex"];
+    run(&mut tc, "uml.attribute.set", json!({ "attribute": made["status"].to_string(), "multiplicity": "0..*" })).unwrap();
+    let mut h = panel(tc);
+    let part = |part: &str| at(&made, "status", part);
+    let status = |h: &mut Panel| values(h, rex, "status");
+    for (menu, row, after) in [
+        ("value.0", "value.0.1", json!(["Active"])),
+        ("add", "add.1", json!(["Active", "Retired"])),
+        ("value.1.remove", "", json!(["Active"])),
+        ("value.0", "value.0.2", json!(["Retired"])),
+        ("add", "add.0", json!(["Retired", "Active"])),
+    ] {
+        one_step(&mut h, rex, "status", after, |h| {
+            press(h, &part(menu));
+            if !row.is_empty() {
+                press(h, &part(row));
+            }
+        });
+    }
+    assert!(h.query_by_label("status, value 2: Active").is_some());
+    press(&mut h, &part("value.1"));
+    press(&mut h, &part("value.1.1"));
+    assert_eq!(status(&mut h), json!(["Retired", "Active"]), "each value once");
+    assert!(h.state().panels.notice.is_some(), "and it says why");
+    press(&mut h, &part("value.1"));
+    let set = json!({ "object": rex.to_string(), "feature": "status", "values": ["Active", "Retired"] });
+    h.state_mut().session.as_mut().unwrap().execute("uml.slot.set", &set).unwrap();
+    h.run();
+    assert_eq!(h.state().panels.menu, None);
+}
+
+/// Two things typed for one attribute, one of them refused, each keep a field of their own when an agent
+/// clears its values, the keyboard where it was, and each is written when it is entered.
+#[test]
+fn two_things_typed_keep_their_fields_as_the_values_go() {
+    let (tc, made) = zoo();
+    let rex = made["rex"];
+    let mut h = panel(tc);
+    let field = |i: usize| at(&made, "tags", &format!("value.{i}"));
+    let agent = |h: &mut Panel, cmd: &str, mut params: Json| {
+        (params["object"], params["feature"]) = (json!(rex.to_string()), json!("tags"));
+        h.state_mut().session.as_mut().unwrap().execute(cmd, &params).unwrap();
+        h.run();
+    };
+    agent(&mut h, "uml.slot.set", json!({ "values": ["a", "b", "c"] }));
+    enter(&mut h, &field(0), "b");
+    assert_eq!(values(&mut h, rex, "tags"), json!(["a", "b", "c"]), "refused, as each value is there once");
+    retype(&mut h, &field(2), "mine");
+    agent(&mut h, "uml.slot.clear", json!({}));
+    let typed = |h: &Panel| uml(h.state()).slots.iter().map(|e| (e.place, e.text.clone())).collect::<BTreeMap<_, _>>();
+    assert_eq!(typed(&h), BTreeMap::from([(0, "b".to_string()), (1, "mine".to_string())]));
+    assert!(focused(&h, &field(1)));
+    // Refused for the change first, then written, one after the other.
+    for (at, after) in [(1, Json::Null), (1, json!(["mine"]))] {
+        press(&mut h, &field(at));
+        key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+        assert_eq!(values(&mut h, rex, "tags"), after, "{:?}", typed(&h));
+    }
+    assert!(typed(&h).values().any(|text| text == "b"), "what was refused is still there: {:?}", typed(&h));
+}
+
 /// A press on a row of an open menu picks what it was on or nothing: where an agent takes a literal away
 /// before the pointer is up, the one that moved under it is not picked.
 #[test]

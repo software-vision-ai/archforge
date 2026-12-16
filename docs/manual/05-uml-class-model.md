@@ -2715,8 +2715,8 @@ Fill in what matters and leave the rest at *not shown*: the card lists only what
   leave the field. Escape gives up what you typed.
 - **null** beside the attribute's name says that the value is null. The word *null* typed into a
   *String* is text. Press **null** again, or type a value, to end it.
-- An attribute that may have several values has a field for each, so a value may hold a comma.
-  **Add value** adds one, and the cross beside a value removes it.
+- An attribute that may have several values has a field or a list for each, so a value may hold a
+  comma. **Add value** adds one, and the cross beside a value removes it.
 - The bin beside the attribute's name clears it, as emptying its field does. The attribute then
   leaves the card.
 - **Show type on this diagram** is there while a diagram that shows the object is open.

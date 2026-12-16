@@ -13,12 +13,11 @@ use archforge_shell_api::panels::control_cx;
 use archforge_shell_api::widgets;
 
 /// What a value of `feature` is picked from: true and false, or its enumeration's literals; none
-/// for a value that is typed, as each of several is.
+/// for a value that is typed.
 pub(crate) fn choices(store: &Store, feature: Obj) -> Option<Vec<String>> {
-    let single = archforge_uml::modifiers::bounds(store, feature).1 == Some(1);
     match archforge_uml::values::form_of(store, feature) {
-        ValueForm::Boolean if single => Some(vec!["true".into(), "false".into()]),
-        ValueForm::Enumeration(e) if single => {
+        ValueForm::Boolean => Some(vec!["true".into(), "false".into()]),
+        ValueForm::Enumeration(e) => {
             Some(archforge_uml::commands::literals(store, e).into_iter().map(|l| archforge_core::name_of(store, l)).collect())
         }
         _ => None,
