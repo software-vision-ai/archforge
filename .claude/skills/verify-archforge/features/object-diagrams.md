@@ -11,8 +11,9 @@ diagrams; and on ec48c833 and 5db900ce (AR-954) OD-14, its *Replace…* on
 a8064a99. Not run in the window: OD-2 below 50 % zoom, the rename and Shift+Delete of OD-4, OD-5, and
 the Model menu and Escape of OD-9. Their window tests cover them. OD-13 ran 2026-12-16 on 8a76683f in the window and
 through the MCP server, except the delete dialog, which Delete and a right click do not reach in the
-background: `element.remove` stood in for it, and a window test covers its words. OD-15 (AR-963) is
-not run yet.
+background: `element.remove` stood in for it, and a window test covers its words. OD-15 (AR-963) ran
+in the window on 2026-12-16, on a5a1e1b9, with another object selected in Models instead of on the
+diagram.
 
 ## Sub-features
 
@@ -181,7 +182,7 @@ Then:
   yet.* and has no row. Open `owner`'s list, then click another object on the diagram: the list is
   gone, and neither object changed. Open it again and give `owner` another object with `$V exec
   uml.slot.set`: the list closes, the panel says *This changed while you were choosing, so nothing was
-  written. Choose again.*, and the value is the one just given.
+  written. Choose again.*, whole and under no control, and the value is the one just given.
 - Compare OD-15 with `workspace-object-picker`, `-filtered`, `-several`, `-none`, `-alike` and
   `-narrow`.
 - Compare OD-11 and OD-12 with the offscreen screens `workspace-object-slots`, which is Figure 9.29 of UML
@@ -192,6 +193,9 @@ Then:
 - `app_click` on a field sets its cursor without giving it the keyboard, so Escape does nothing. Press
   into it with `app_drag` from a point to the same point. The panel moves as a line gains or loses its
   type check: run `ui.inspect` again before the next click.
+- `app_click` on a value's select opens its list and then reports that the pop-up's options could not be
+  read. Take it in a call of its own and go on in the next: letters, the arrows, Enter and Escape
+  reach the list with `app_key`.
 - `app_click` on the canvas presses the canvas as a whole and selects no card. Use `app_drag` from a
   point to the same point. Two of them are too slow for a double click, and `app_key` refuses
   Shift+Delete.
