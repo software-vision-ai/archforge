@@ -1,14 +1,14 @@
 //! Tags of the shared core that keep a fact about a diagram, so an older release still opens the
 //! project: a diagram's type ([`crate::types`]), and what a notation shows one diagram's way. A
 //! [`Family`] of them has one mark. Each tag has a key, is held by the Model, is named
-//! `<mark>.<key>`, has the mark as its value and lists the elements its key holds for. Every mark
-//! starts with `archforge.`, which is Archforge's own, so a person's tag is never taken for one, not
-//! even one named and valued the same way, `review.<key>` with the value `review`.
+//! `<mark>.<key>`, has the mark as its value and lists the elements its key holds for. A tag of any
+//! other value is none of them and is never touched here.
 //!
 //! Dolt merges two branches row by row. Three rules keep such a merge opening:
 //!
 //! - A tag is made under an id fixed by its name, so the tag two branches each make is one row once
-//!   merged, never two tags of one name. A tag found by its name and mark is used whatever its id.
+//!   merged, never two tags of one name. A file may have one under another id, which is read and taken off
+//!   the same.
 //! - A tag stays once made, listing nothing or not, so no branch lists an element in a tag another
 //!   branch removed. An element leaves the list as it is removed, as it leaves every list. A tag
 //!   about a diagram that is removed stays as it is: no other diagram takes its id, and undo has it.
@@ -24,24 +24,33 @@ use archforge_mof::rows::{Cell, Rows};
 use archforge_mof::schema::{Junction, Table};
 use archforge_mof::{Invalid, Obj, Store, Uuid, Value};
 
-/// The start of every mark. A tag of any other value is no marked tag.
-const RESERVED: &str = "archforge.";
-
 /// The tags of one mark.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Family(&'static str);
+pub struct Family {
+    mark: &'static str,
+    /// Whether a tag is looked for by its name before another is made.
+    few: bool,
+}
 
 impl Family {
-    /// The family of `mark`, such as `archforge.diagram-type`, which starts with `archforge.`.
-    pub const fn new(mark: &'static str) -> Family {
-        Family(mark)
+    /// The family of `mark` with a few tags, such as `archforge.diagram-type`, one to a type. A key has
+    /// one tag: a file's under another id is found by its name and listed in.
+    pub const fn of_few(mark: &'static str) -> Family {
+        Family { mark, few: true }
+    }
+
+    /// The family of `mark` with a tag for each of any number of keys, such as `archforge.slot-types`.
+    /// Listing in one reads none of the others, so a file's under another id gets one of the fixed id
+    /// beside it, and both are read and taken off alike.
+    pub const fn of_many(mark: &'static str) -> Family {
+        Family { mark, few: false }
     }
 
     /// The key of the tag `t`. None for any other object, for a tag the Model does not hold, and for
     /// one that has not the mark as its value.
     pub fn key(&self, store: &Store, t: Obj) -> Option<String> {
         let (mark, name) = marked(store, t)?;
-        if mark.as_str() != Some(self.0) {
+        if mark.as_str() != Some(self.mark) {
             return None;
         }
         keyed(mark.as_str()?, name.as_str()?).map(str::to_string)
@@ -85,38 +94,42 @@ impl Family {
         store.transaction(|st| on.iter().try_for_each(|t| st.remove_value(*t, tag::ELEMENT, &Value::Ref(element)).map(|_| ())))
     }
 
-    /// The tag of `key`, found by the id it is made under, or by its name where it has another.
+    /// The tag of `key` to list an element in: the one under the id [`fixed_id`] gives its name, else one
+    /// found by its name, looked for in a family of few and where something else holds that id.
     fn of_key(&self, store: &Store, key: &str) -> Option<Obj> {
-        let name = format!("{}.{key}", self.0);
-        let named = |t: &Obj| marked(store, *t).is_some_and(|(mark, n)| mark.as_str() == Some(self.0) && n.as_str() == Some(name.as_str()));
-        let held = || store.list(model_of(store)?, model::TAG).ok()?.iter().filter_map(Value::as_ref).find(|t| named(t));
-        store.by_uuid(fixed_id(&name)).filter(|t| named(t)).or_else(held)
+        let is_it = |t: &Obj| self.key(store, *t).as_deref() == Some(key);
+        let holder = store.by_uuid(fixed_id(&format!("{}.{key}", self.mark)));
+        if !self.few && holder.is_none() {
+            return None;
+        }
+        holder.filter(is_it).or_else(|| self.tags(store).into_iter().map(|(t, _)| t).find(is_it))
     }
 
     /// A new tag of `key`, held by the Model, under the id [`fixed_id`] gives its name. A live object
     /// that holds that id is no tag of `key`, as it was not found as one: it keeps the id, and the
     /// tag takes one from the store's source.
     fn make(&self, store: &mut Store, key: &str) -> Result<Obj, Invalid> {
-        let m = model_of(store).ok_or_else(|| Invalid::Refused(format!("the project has no model to hold a tag marked {}", self.0)))?;
-        let name = format!("{}.{key}", self.0);
+        let m = model_of(store).ok_or_else(|| Invalid::Refused(format!("the project has no model to hold a tag marked {}", self.mark)))?;
+        let name = format!("{}.{key}", self.mark);
         let id = fixed_id(&name);
         let t = if store.by_uuid(id).is_some() { store.create(TAG)? } else { store.create_with_uuid(TAG, id)? };
         store.set(t, tag::NAME, Value::str(&name))?;
-        store.set(t, tag::VALUE, Value::str(self.0))?;
+        store.set(t, tag::VALUE, Value::str(self.mark))?;
         store.push(m, model::TAG, Value::Ref(t))?;
         Ok(t)
     }
 }
 
-/// `rows`, read in the shape `tables` and `junctions`, with each list of a marked tag as one branch
+/// `rows`, read in the shape `tables` and `junctions`, with each list of a tag of `marks` as one branch
 /// would have written it. Merged row by row, a list may name an element that one branch removed and
 /// no table holds, name one twice that both branches added at places of their own, or leave a place
 /// out where one branch took an element away and the other added one. What any other tag or list
 /// holds stays as it was read, so a reference lost there is still refused.
-pub fn mended<'a>(rows: &'a Rows, tables: &[Table], junctions: &[Junction]) -> Cow<'a, Rows> {
+pub fn mended<'a>(rows: &'a Rows, tables: &[Table], junctions: &[Junction], marks: &[&str]) -> Cow<'a, Rows> {
     let lists = junctions.iter().position(|j| j.class == TAG && j.prop == tag::ELEMENT);
     let Some((at, listed)) = lists.and_then(|at| Some((at, rows.junctions.get(at)?))) else { return Cow::Borrowed(rows) };
-    let marked: HashSet<Uuid> = tables.iter().zip(&rows.tables).filter(|(t, _)| t.class == TAG).flat_map(|(t, tags)| marked_rows(t, tags)).collect();
+    let marked: HashSet<Uuid> =
+        tables.iter().zip(&rows.tables).filter(|(t, _)| t.class == TAG).flat_map(|(t, tags)| marked_rows(t, tags, marks)).collect();
     let mut lost: HashSet<Uuid> = listed.iter().filter(|(t, ..)| marked.contains(t)).filter_map(|(_, _, e)| id_in(e)).collect();
     if lost.is_empty() {
         return Cow::Borrowed(rows);
@@ -150,8 +163,9 @@ pub fn mended<'a>(rows: &'a Rows, tables: &[Table], junctions: &[Junction]) -> C
     Cow::Owned(kept)
 }
 
-/// The ids of the rows `tags` of the tag table `t` whose value is a mark and whose name starts with it.
-fn marked_rows(t: &Table, tags: &[Vec<Cell>]) -> impl Iterator<Item = Uuid> {
+/// The ids of the rows `tags` of the tag table `t` whose value is one of `marks` and whose name starts
+/// with it.
+fn marked_rows(t: &Table, tags: &[Vec<Cell>], marks: &[&str]) -> impl Iterator<Item = Uuid> {
     let column = |prop| t.columns.iter().position(|c| c.prop == prop);
     let (id, name, value) = (column(None), column(Some(tag::NAME)), column(Some(tag::VALUE)));
     tags.iter().filter_map(move |row| {
@@ -159,7 +173,7 @@ fn marked_rows(t: &Table, tags: &[Vec<Cell>]) -> impl Iterator<Item = Uuid> {
             Cell::Text(t) => Some(&**t),
             _ => None,
         };
-        let mark = text(value).filter(|m| m.starts_with(RESERVED))?;
+        let mark = text(value).filter(|m| marks.contains(m))?;
         keyed(mark, text(name)?)?;
         id_in(row.get(id?)?)
     })
@@ -173,14 +187,12 @@ fn id_in(cell: &Cell) -> Option<Uuid> {
     }
 }
 
-/// The value and the name of the Model's tag `t` whose value starts with [`RESERVED`]: a mark and a
-/// marked name if it is of a family.
+/// The value and the name of the Model's tag `t`: a mark and a marked name if it is of a family.
 fn marked(store: &Store, t: Obj) -> Option<(Value, Value)> {
     if store.class_of(t).ok()? != TAG || store.container(t).ok()??.1 != model::TAG {
         return None;
     }
-    let mark = store.get(t, tag::VALUE).ok().filter(|v| v.as_str().is_some_and(|m| m.starts_with(RESERVED)))?;
-    Some((mark, store.get(t, tag::NAME).ok()?))
+    Some((store.get(t, tag::VALUE).ok()?, store.get(t, tag::NAME).ok()?))
 }
 
 /// The key in `name`, which starts with `mark` and a dot; none when it does not, or ends there.

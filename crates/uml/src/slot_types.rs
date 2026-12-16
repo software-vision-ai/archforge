@@ -20,11 +20,11 @@ use archforge_mof::{Invalid, Obj, Store, Uuid};
 pub const TAG_MARK: &str = "archforge.slot-types";
 
 /// The tags.
-const TYPES: Family = Family::new(TAG_MARK);
+const TYPES: Family = Family::of_many(TAG_MARK);
 
-/// The diagram the tag of `key` is about.
-fn diagram_in(key: &str) -> &str {
-    key.split_once('.').map_or(key, |(diagram, _)| diagram)
+/// The key of the tag of one slot's type on one diagram.
+fn key(diagram: Uuid, slot: Uuid) -> String {
+    format!("{diagram}.{slot}")
 }
 
 /// Whether `t` is a tag of a slot's type on a diagram.
@@ -32,27 +32,27 @@ pub fn is_tag(store: &Store, t: Obj) -> bool {
     TYPES.key(store, t).is_some()
 }
 
-/// The slots among `slots` whose type `diagram` shows, in their order.
+/// The slots among `slots` whose type `diagram` shows, in their order. A tag that lists another slot
+/// than its name says, as only a file may have one, says nothing.
 pub fn shown_among(store: &Store, diagram: Obj, slots: &[Obj]) -> Vec<Obj> {
-    let Ok(id) = store.uuid(diagram) else { return Vec::new() };
-    let id = id.to_string();
-    slots.iter().copied().filter(|s| TYPES.listing(store, *s).iter().any(|(_, key)| diagram_in(key) == id)).collect()
+    let Ok(d) = store.uuid(diagram) else { return Vec::new() };
+    let shown = |s: &Obj| store.uuid(*s).is_ok_and(|id| TYPES.listing(store, *s).iter().any(|(_, k)| *k == key(d, id)));
+    slots.iter().copied().filter(shown).collect()
 }
 
 /// Has `diagram` show the type of `slot`, or not. Shown or not already, nothing changes.
 pub(crate) fn show(store: &mut Store, diagram: Obj, slot: Obj, on: bool) -> Result<(), Invalid> {
-    let key = format!("{}.{}", store.uuid(diagram)?, store.uuid(slot)?);
+    let key = key(store.uuid(diagram)?, store.uuid(slot)?);
     if on { TYPES.list(store, &key, slot) } else { TYPES.unlist(store, &key, slot) }
 }
 
-/// Each diagram that has shown a slot's type, by its id, one since removed among them, with the slots
-/// whose type it shows.
+/// Each diagram that shows a slot's type, by its id, one since removed among them, with those slots.
 pub fn by_diagram(store: &Store) -> BTreeMap<Uuid, Vec<Obj>> {
     let mut out: BTreeMap<Uuid, Vec<Obj>> = BTreeMap::new();
     for (t, key) in TYPES.tags(store) {
-        if let Some(diagram) = Uuid::parse(diagram_in(&key)) {
-            out.entry(diagram).or_default().extend(TYPES.listed(store, t));
-        }
+        let Some((diagram, slot)) = key.split_once('.').and_then(|(d, s)| Some((Uuid::parse(d)?, Uuid::parse(s)?))) else { continue };
+        let shown = TYPES.listed(store, t).into_iter().filter(|s| store.uuid(*s) == Ok(slot));
+        out.entry(diagram).or_default().extend(shown);
     }
     out
 }

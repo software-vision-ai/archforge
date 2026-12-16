@@ -36,7 +36,7 @@
 //! empty, and refuses the change while it holds a value (`stranded`). No command reaches a
 //! stereotype application through these.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use archforge_diagram::ProjectView;
 use archforge_diagram::figure::{CardTitle, TitleClassifier};
@@ -395,15 +395,61 @@ pub fn object_of(store: &Store, s: Obj) -> Option<Obj> {
     (prop == instance_specification::SLOT && is_object(store, holder)).then_some(holder)
 }
 
-/// A slot by its object and its feature, `don.age`, the object by its header, `: Person`, when it has
-/// no name of its own.
-pub fn slot_name(store: &Store, s: Obj) -> String {
-    let feature = store.get(s, slot::DEFINING_FEATURE).ok().and_then(|v| v.as_ref()).filter(|f| store.is_alive(*f));
-    let object = object_of(store, s).map(|o| match name_of(store, o) {
-        name if name.is_empty() => header(store, o),
-        name => name,
-    });
-    format!("{}.{}", object.unwrap_or_default(), feature.map(|f| name_of(store, f)).unwrap_or_default())
+/// Each slot of `named` by its object and its feature, `don.age`: the object by its header,
+/// `: Person`, when it has no name of its own, and the feature with its owners where the object has a
+/// slot for another of its name. Slots that still read alike, as those of two objects without a name
+/// do, have their ids after. An object's slots are read once, however many of them are named.
+pub fn slot_names(store: &Store, named: &BTreeSet<Obj>) -> BTreeMap<Obj, String> {
+    let feature_of = |s: Obj| store.get(s, slot::DEFINING_FEATURE).ok().and_then(|v| v.as_ref()).filter(|f| store.is_alive(*f));
+    let mut objects: BTreeMap<Obj, (String, BTreeMap<Obj, String>)> = BTreeMap::new();
+    let said = |s: Obj| {
+        let Some(o) = object_of(store, s) else { return (s, String::new()) };
+        let (object, features) = objects.entry(o).or_insert_with(|| {
+            let own = name_of(store, o);
+            let features = slots(store, o).into_iter().filter_map(feature_of).collect();
+            (if own.is_empty() { header(store, o) } else { own }, told_apart(store, features))
+        });
+        let feature = feature_of(s).and_then(|f| features.get(&f)).map_or("", String::as_str);
+        (s, format!("{object}.{feature}"))
+    };
+    let mut names: BTreeMap<Obj, String> = named.iter().copied().map(said).collect();
+    let mut read: BTreeMap<String, usize> = BTreeMap::new();
+    names.values().for_each(|name| *read.entry(name.clone()).or_default() += 1);
+    for (s, name) in &mut names {
+        if read.get(name).is_some_and(|n| *n > 1) {
+            *name = format!("{name} {}", uuid_of(store, *s).unwrap_or_default());
+        }
+    }
+    names
+}
+
+/// Each of `features` by the shortest of these that no other of them reads as: its name, `age`, with
+/// its class, `Person::age`, or with every owner's name, `Shop::Person::age`, the last in any case.
+fn told_apart(store: &Store, features: BTreeSet<Obj>) -> BTreeMap<Obj, String> {
+    let path = |f: Obj, most: usize| {
+        let below_the_model = |o: &Obj| store.class_of(*o).ok() != Some(archforge_core::MODEL);
+        let owner = |o: &Obj| store.container(*o).ok().flatten().map(|(owner, _)| owner).filter(below_the_model);
+        let owners = std::iter::successors(Some(f), owner);
+        let mut names: Vec<String> = owners.take(most).map(|o| name_of(store, o)).collect();
+        names.reverse();
+        names.join("::")
+    };
+    let mut out = BTreeMap::new();
+    let mut alike = features;
+    for most in [1, 2, usize::MAX] {
+        let mut read: BTreeMap<String, Vec<Obj>> = BTreeMap::new();
+        for f in std::mem::take(&mut alike) {
+            read.entry(path(f, most)).or_default().push(f);
+        }
+        for (said, of) in read {
+            match of[..] {
+                [f] => drop(out.insert(f, said)),
+                _ => alike.extend(of),
+            }
+        }
+    }
+    out.extend(alike.into_iter().map(|f| (f, path(f, usize::MAX))));
+    out
 }
 
 /// A slot as its row in Models, search and a comparison say it: its feature's name, ` = `, then
@@ -415,13 +461,15 @@ pub fn slot_text(store: &Store, s: Obj) -> String {
 
 /// [`slot_text`] with what an object's card adds (UML 2.5.1 §9.8.4): `^` before an `inherited`
 /// feature, and ` : Type` after a `typed` one that has a type, `^age : Integer = 42`. Once it holds
-/// `chars` characters no further value is read, nor more of a string, so a row cut shorter writes
+/// `chars` characters no further value is read, nor more of a name or a string, so a row cut shorter writes
 /// the same.
 pub(crate) fn slot_words(store: &Store, s: Obj, inherited: bool, typed: bool, chars: usize) -> String {
     let feature = store.get(s, slot::DEFINING_FEATURE).ok().and_then(|v| v.as_ref()).filter(|f| store.is_alive(*f));
     let ty = feature.filter(|_| typed).and_then(|f| crate::figures::type_name(store, f));
     let mut text = if inherited { String::from("^") } else { String::new() };
-    text.push_str(&feature.map(|f| name_of(store, f)).unwrap_or_default());
+    if let Some(name) = feature.and_then(|f| crate::figures::shared_name(store, f)) {
+        text.extend(name.chars().take(chars));
+    }
     if let Some(ty) = ty {
         text.push_str(&format!(" : {ty}"));
     }

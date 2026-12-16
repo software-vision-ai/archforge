@@ -1199,10 +1199,10 @@ fn the_slots_come_before_the_stereotypes_values() {
     assert_eq!(card.more, ("+ {n} more line", "+ {n} more lines"), "what a short card leaves out is not slots alone");
 }
 
-/// A card lists so many slots and counts the rest, so the list says of none past them that its type
-/// is shown.
+/// A card lists so many slots and counts the rest. The diagram keeps what it is set to show of one
+/// past them, and the list gives it back.
 #[test]
-fn a_slot_past_those_a_card_lists_shows_no_type() {
+fn a_type_is_set_past_the_slots_a_card_lists() {
     let mut f = family();
     let d = f.placed("D");
     for name in ["last", "past"] {
@@ -1224,7 +1224,7 @@ fn a_slot_past_those_a_card_lists_shows_no_type() {
     let out = f.s.execute("uml.slot.list", &json!({ "object": f.don, "diagram": d })).unwrap().value;
     let shown = |name: &str| out["features"].as_array().unwrap().iter().find(|r| r["name"] == name).unwrap()["type_shown"].clone();
     assert_eq!((f.rows(&d).last().unwrap().as_str(), f.card(&d).hidden), ("^last : Integer = 1", 1));
-    assert_eq!((shown("last"), shown("past")), (json!(true), json!(false)));
+    assert_eq!((shown("last"), shown("past")), (json!(true), json!(true)));
 }
 
 /// Setting a slot grows each of its object's cards that is too short for its rows, in the command's
@@ -1395,6 +1395,51 @@ fn the_types_shown_come_back_from_their_rows() {
     assert_eq!(types_by_diagram(f.s.doc()), [types_of(&d, &["age"])]);
 }
 
+/// A tag a file gives that lists another slot than its name says shows no type, as hiding that slot's
+/// type would not find it.
+#[test]
+fn a_tag_that_lists_another_slot_shows_no_type() {
+    let mut f = family();
+    let d = f.placed("D");
+    f.set("age", json!(["30"]));
+    f.set("name", json!(["Don"]));
+    f.show_type(&d, "age", true);
+    let f = f.edited(|st| {
+        let t = st.alive().find(|t| slot_types::is_tag(st, *t)).unwrap();
+        let don = st.alive().find(|o| archforge_core::name_of(st, *o) == "don").unwrap();
+        let [age, named] = objects::slots(st, don)[..] else { panic!("two slots") };
+        st.remove_value(t, archforge_core::tag::ELEMENT, &Value::Ref(age)).unwrap();
+        st.push(t, archforge_core::tag::ELEMENT, Value::Ref(named)).unwrap();
+    });
+    assert_eq!(f.rows(&d), ["^age = 30", "^name = \"Don\""]);
+    assert!(slot_types::by_diagram(f.s.doc()).values().all(Vec::is_empty));
+}
+
+/// A tag a file gives under another id than Archforge makes shows its type, and the type is hidden and
+/// shown again like any other.
+#[test]
+fn a_tag_under_another_id_is_hidden_and_shown_again() {
+    let mut f = family();
+    let d = f.placed("D");
+    f.set("age", json!(["30"]));
+    let mut f = f.edited(|st| {
+        let don = st.alive().find(|o| archforge_core::name_of(st, *o) == "don").unwrap();
+        let model = st.alive().find(|o| st.class_of(*o).ok() == Some(archforge_core::MODEL)).unwrap();
+        let age = objects::slots(st, don)[0];
+        let named = format!("{}.{d}.{}", slot_types::TAG_MARK, st.uuid(age).unwrap());
+        let t = st.create(archforge_core::TAG).unwrap();
+        st.set(t, archforge_core::tag::NAME, Value::str(&named)).unwrap();
+        st.set(t, archforge_core::tag::VALUE, Value::str(slot_types::TAG_MARK)).unwrap();
+        st.push(t, archforge_core::tag::ELEMENT, Value::Ref(age)).unwrap();
+        st.push(model, archforge_core::model::TAG, Value::Ref(t)).unwrap();
+    });
+    assert_eq!(f.rows(&d), ["^age : Integer = 30"]);
+    for (on, row) in [(false, "^age = 30"), (true, "^age : Integer = 30"), (false, "^age = 30")] {
+        f.show_type(&d, "age", on);
+        assert_eq!(f.rows(&d), [row]);
+    }
+}
+
 /// `diagram.get` gives the rows of an object's card as the card writes them, none for an object
 /// without a slot, and null for any other card, as it lists no other's, and for a note.
 #[test]
@@ -1412,4 +1457,12 @@ fn diagram_get_lists_the_rows_of_an_objects_card() {
     f.set("age", json!(["30"]));
     f.show_type(&d, "age", true);
     assert_eq!(rows(&mut f)[0], json!(["salary = 100", "^age : Integer = 30"]));
+    // Made too short for the last row, the card still lists it and says that not all fit.
+    let box_of = |f: &mut Family| f.s.execute("diagram.get", &json!({ "diagram": d })).unwrap().value["nodes"][0].clone();
+    let whole = box_of(&mut f);
+    assert_eq!(whole["rows_fit"], json!(true));
+    let (width, height) = (whole["width"].as_f64().unwrap(), whole["height"].as_f64().unwrap());
+    run(&mut f.s, "diagram.resize", json!({ "node": whole["id"], "width": width, "height": height - 20.0 }));
+    let short = box_of(&mut f);
+    assert_eq!((&short["rows"], &short["rows_fit"]), (&whole["rows"], &json!(false)));
 }
