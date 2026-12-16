@@ -7252,6 +7252,7 @@ workspace-slot-editor	button	workspace.tools.select
 workspace-slot-editor	button	workspace.tools.pan
 workspace-slot-editor	button	workspace.tools.note
 workspace-slot-editor	button	workspace.tools.link
+workspace-slot-editor	button	workspace.tools.object
 workspace-slot-editor	button	workspace.tools.classifier
 workspace-slot-editor	button	workspace.tools.more-tools
 workspace-slot-editor	button	workspace.tools.classifier-kinds
@@ -7354,6 +7355,7 @@ workspace-slot-editor-typing	button	workspace.tools.select
 workspace-slot-editor-typing	button	workspace.tools.pan
 workspace-slot-editor-typing	button	workspace.tools.note
 workspace-slot-editor-typing	button	workspace.tools.link
+workspace-slot-editor-typing	button	workspace.tools.object
 workspace-slot-editor-typing	button	workspace.tools.classifier
 workspace-slot-editor-typing	button	workspace.tools.more-tools
 workspace-slot-editor-typing	button	workspace.tools.classifier-kinds
@@ -7457,6 +7459,7 @@ workspace-slot-editor-replace	button	workspace.tools.select
 workspace-slot-editor-replace	button	workspace.tools.pan
 workspace-slot-editor-replace	button	workspace.tools.note
 workspace-slot-editor-replace	button	workspace.tools.link
+workspace-slot-editor-replace	button	workspace.tools.object
 workspace-slot-editor-replace	button	workspace.tools.classifier
 workspace-slot-editor-replace	button	workspace.tools.more-tools
 workspace-slot-editor-replace	button	workspace.tools.classifier-kinds
@@ -7566,6 +7569,7 @@ workspace-slot-editor-narrow	button	workspace.tools.select
 workspace-slot-editor-narrow	button	workspace.tools.pan
 workspace-slot-editor-narrow	button	workspace.tools.note
 workspace-slot-editor-narrow	button	workspace.tools.link
+workspace-slot-editor-narrow	button	workspace.tools.object
 workspace-slot-editor-narrow	button	workspace.tools.classifier
 workspace-slot-editor-narrow	button	workspace.tools.more-tools
 workspace-slot-editor-narrow	button	workspace.tools.classifier-kinds
