@@ -657,7 +657,9 @@ fn slot_rows(store: &Store, o: Obj, diagram: Obj, room: &mut usize, hidden: &mut
     let features = listed.iter().filter_map(|s| feature_of(*s)).collect();
     let inherited = crate::slots::inherited_among(store, &crate::objects::classifiers_of(store, o), &features);
     let typed = crate::slot_types::shown_among(store, diagram, listed);
-    let apart = crate::objects::named_apart(store, listed);
+    // One more than a row holds, so that one written shorter reads as cut.
+    let chars = MAX_ROW.saturating_add(1);
+    let apart = crate::objects::named_apart(store, listed, chars);
     capped(slots, room, hidden, |s| {
         let text = crate::objects::slot_words(
             store,
@@ -665,7 +667,7 @@ fn slot_rows(store: &Store, o: Obj, diagram: Obj, room: &mut usize, hidden: &mut
             apart.get(&s).map(String::as_str),
             feature_of(s).is_some_and(|f| inherited.contains(&f)),
             typed.contains(&s),
-            MAX_ROW.saturating_add(1),
+            chars,
         );
         Row { lead: Lead::Flush, cut_anywhere: true, ..Row::plain(cut(text)) }
     })

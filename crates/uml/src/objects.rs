@@ -431,15 +431,16 @@ pub fn slot_names(store: &Store, named: &BTreeSet<Obj>, beside: &BTreeSet<Obj>) 
 /// them both, so the attribute and its value stay in the row.
 const NAME_APART: usize = 40;
 
-/// The slots among `held` whose features share their name with another's of them, each with its
-/// feature told apart ([`told_apart`]), `Person::age`, cut to [`NAME_APART`]. A card asks this every
-/// frame, so no name is copied but those.
-pub(crate) fn named_apart(store: &Store, held: &[Obj]) -> BTreeMap<Obj, String> {
+/// The slots among `held` whose features read as another's of them in a row of `chars` characters
+/// ([`slot_words`]), of one name or of two cut to the same, each with its feature told apart ([`told_apart`]), `Person::age`, cut to [`NAME_APART`]. A card asks this every
+/// frame, so no name is copied but those and the ones cut.
+pub(crate) fn named_apart(store: &Store, held: &[Obj], chars: usize) -> BTreeMap<Obj, String> {
     let feature_of = |s: Obj| store.get(s, slot::DEFINING_FEATURE).ok().and_then(|v| v.as_ref()).filter(|f| store.is_alive(*f));
     let mut by_name: BTreeMap<Arc<str>, BTreeSet<Obj>> = BTreeMap::new();
     for f in held.iter().filter_map(|s| feature_of(*s)) {
         if let Some(name) = crate::figures::shared_name(store, f) {
-            by_name.entry(name).or_default().insert(f);
+            let cut = name.chars().nth(chars / 2).is_some();
+            by_name.entry(if cut { shortened(&name, chars / 2).into() } else { name }).or_default().insert(f);
         }
     }
     let alike: BTreeMap<Obj, String> = by_name.into_values().filter(|f| f.len() > 1).flat_map(|f| told_apart(store, f, NAME_APART)).collect();

@@ -1450,6 +1450,15 @@ fn a_card_tells_two_attributes_of_one_name_apart() {
     }
     let said = format!("{start}…{start}::age");
     assert_eq!(f.rows(&d)[1..], [format!("^{said} {age} = 30"), format!("{said} {aged} = 7")]);
+    // So have two names that differ in a middle that is cut.
+    let f = f.edited(|st| {
+        for (id, middle) in [(&age, "One"), (&aged, "Two")] {
+            let feature = st.by_uuid(Uuid::parse(id).unwrap()).unwrap();
+            st.set(feature, named_element::NAME, Value::str(&format!("{0}{middle}{0}", "n".repeat(60)))).unwrap();
+        }
+    });
+    let rows = f.rows(&d);
+    assert!(rows[1].ends_with(&format!(" {age} = 30")) && rows[2].ends_with(&format!(" {aged} = 7")), "{rows:?}");
 }
 
 /// A name and a type of any length, as a file may have them, leave the value its place in the row.
