@@ -458,9 +458,10 @@ pub fn object_of(store: &Store, s: Obj) -> Option<Obj> {
 
 /// A slot by what holds it and its feature, `don.age`: an object by its name, or its header when it
 /// has none, `: Person`; a link by its text in Models, a literal by its name, and a stereotype
-/// application by its stereotype and its element, `«Entity» Order.owner`.
+/// application by its stereotype and its element, `«Entity» Order.owner`. The feature goes with its
+/// classifier, `don.Person::age`, where its holder has a slot for another feature of the same name.
 pub fn slot_name(store: &Store, s: Obj) -> String {
-    let feature = store.get(s, slot::DEFINING_FEATURE).ok().and_then(|v| v.as_ref()).filter(|f| store.is_alive(*f));
+    let feature_of = |s: Obj| store.get(s, slot::DEFINING_FEATURE).ok().and_then(|v| v.as_ref()).filter(|f| store.is_alive(*f));
     let said = |o: Obj| match crate::applications::stereotype_of(store, o) {
         Some(stereotype) => {
             let element = crate::profiles::element_of(store, o).map(|e| name_of(store, e)).unwrap_or_default();
@@ -469,7 +470,12 @@ pub fn slot_name(store: &Store, s: Obj) -> String {
         None if crate::links::is_link(store, o) => crate::links::row_text(store, o),
         None => crate::links::object_said(store, o),
     };
-    format!("{}.{}", holder(store, s).map(said).unwrap_or_default(), feature.map(|f| name_of(store, f)).unwrap_or_default())
+    let (held_by, feature) = (holder(store, s), feature_of(s));
+    let name = feature.map(|f| name_of(store, f)).unwrap_or_default();
+    let named_alike = |o: Obj| slots(store, o).into_iter().filter_map(feature_of).any(|f| Some(f) != feature && name_of(store, f) == name);
+    let owner = feature.filter(|_| held_by.is_some_and(named_alike)).and_then(|f| store.container(f).ok().flatten());
+    let owner = owner.map(|(c, _)| format!("{}::", name_of(store, c))).unwrap_or_default();
+    format!("{}.{owner}{name}", held_by.map(said).unwrap_or_default())
 }
 
 /// A slot as its row in Models, search and a comparison say it: its feature's name, ` = `, then
