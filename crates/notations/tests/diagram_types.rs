@@ -429,6 +429,62 @@ fn a_comparison_reads_a_values_shown_type_as_the_diagrams_never_a_tags() {
     assert!(found.iter().all(|f| f.3.is_none()), "a value gone is no type hidden: {found:?}");
 }
 
+/// An object of two classes that each have an attribute `age` names each with its class, and an
+/// attribute alone of its name without (AR-953).
+#[test]
+fn a_comparison_tells_two_attributes_of_one_name_apart() {
+    let (mut s, pkg) = shop();
+    let d = diagram(&mut s, &pkg, "Family", Some(OBJECT_DIAGRAM_TYPE));
+    let mut ages = Vec::new();
+    let classes = ["Person", "Wine"].map(|name| {
+        let class = id(&mut s, "uml.class.add", json!({ "package": pkg, "name": name }));
+        ages.push(id(&mut s, "uml.attribute.add", json!({ "class": class, "name": "age", "type": "Integer" })));
+        class
+    });
+    ages.push(id(&mut s, "uml.attribute.add", json!({ "class": classes[0], "name": "height", "type": "Integer" })));
+    let don = id(&mut s, "uml.object.add", json!({ "package": pkg, "name": "don", "classifiers": classes }));
+    run(&mut s, "diagram.place", json!({ "diagram": d, "element": don }));
+    for feature in &ages {
+        run(&mut s, "uml.slot.set", json!({ "object": don, "feature": feature, "values": ["1"] }));
+    }
+    let before = state(s.doc());
+    for feature in &ages {
+        run(&mut s, "uml.slot.show-type", json!({ "diagram": d, "object": don, "feature": feature, "show": true }));
+    }
+    let found = classified(&NOTATIONS, &before, &state(s.doc()), |_| {}).unwrap();
+    let shown: Vec<_> = found.iter().filter_map(|f| f.value_types.as_ref()).map(|v| v.shown.clone()).collect();
+    assert_eq!(shown, [["don.Person::age", "don.Wine::age", "don.height"].map(String::from).to_vec()]);
+}
+
+/// An element a merge lost leaves the list of a tag that keeps a fact about a diagram, and the project
+/// opens. A tag of any other value, however it is named, is not mended: the project is refused for the
+/// lost reference (AR-953).
+#[test]
+fn only_the_tags_of_diagrams_are_mended() {
+    let (mut s, pkg) = shop();
+    diagram(&mut s, &pkg, "Family", Some(OBJECT_DIAGRAM_TYPE));
+    let (tables, junctions) = NOTATIONS.storage();
+    let mut filed = NOTATIONS.store(ids(1 << 40)).unwrap();
+    rows::restore(&mut filed, &state(s.doc()), &tables, &junctions).unwrap();
+    let model = filed.alive().find(|o| filed.class_of(*o).ok() == Some(archforge_core::MODEL)).unwrap();
+    let review = filed.create(archforge_core::TAG).unwrap();
+    filed.set(review, archforge_core::tag::NAME, Value::str("archforge.review.queue")).unwrap();
+    filed.set(review, archforge_core::tag::VALUE, Value::str("archforge.review")).unwrap();
+    filed.push(model, archforge_core::model::TAG, Value::Ref(review)).unwrap();
+    let sound = state(&filed);
+    let at = junctions.iter().position(|j| j.prop == archforge_core::tag::ELEMENT).unwrap();
+    let lost = Cell::Id(Uuid([7; 16]));
+    for (tag, place, opens) in [(tag_id(&filed, "object").unwrap(), 1, true), (filed.uuid(review).unwrap(), 0, false)] {
+        let mut merged = sound.clone();
+        merged.junctions[at].push((tag, place, lost.clone()));
+        let opened = NOTATIONS.session_from_rows(&merged, ids(1 << 41));
+        assert_eq!(opened.is_ok(), opens);
+        if let Ok(opened) = opened {
+            assert_eq!(state(opened.doc()), sound, "what was lost is gone, and nothing else");
+        }
+    }
+}
+
 /// A comparison lists a type only where a card shows it on one side: an object placed, given a shown
 /// type and taken off again is no change, one placed with its type shown is the placement alone, and
 /// an attribute without a type has none to show (AR-953).

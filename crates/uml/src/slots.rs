@@ -329,18 +329,12 @@ fn values_json(store: &Store, held: &[Obj]) -> Json {
     held.iter().flat_map(|s| values_of(store, *s)).map(said).collect()
 }
 
-/// The slots of `o` whose type `diagram` is set to show: the diagram's setting as it is saved and
-/// compared, whatever the card's height and the zoom show of the rows just now. A slot whose feature
-/// has no type has nothing to show at any size, nor has one past the rows a card may list.
-fn types_set(store: &Store, o: Obj, diagram: Obj) -> Vec<Obj> {
-    let listed: Vec<Obj> = slots(store, o).into_iter().take(crate::figures::MAX_CARD_ROWS).collect();
-    crate::slot_types::shown_among(store, diagram, &listed).into_iter().filter(|s| is_typed(store, *s)).collect()
-}
-
-/// Whether `diagram` is set to show the type of the slot `s` on its object's card, a setting that
-/// stays while the card is too short for the row.
-pub fn is_type_set(store: &Store, diagram: Obj, s: Obj) -> bool {
-    crate::objects::object_of(store, s).is_some_and(|o| types_set(store, o, diagram).contains(&s))
+/// Whether a card of the slot's object could show the type of the slot `s`: its feature has one, and
+/// the slot is among the rows a card may list. A diagram's setting to show it counts while it could,
+/// whatever the card's height and the zoom show of the rows just now.
+pub fn has_type_to_show(store: &Store, s: Obj) -> bool {
+    let listed = |o: Obj| slots(store, o).into_iter().take(crate::figures::MAX_CARD_ROWS).any(|l| l == s);
+    is_typed(store, s) && crate::objects::object_of(store, s).is_some_and(listed)
 }
 
 /// `uml.slot.list`: every feature an object may have a value for, in order, then each one a slot of
@@ -350,7 +344,7 @@ fn slot_list(ctx: &mut C<'_>, p: &Params) -> R {
     let o = object_param(store, p)?;
     let classifiers = classifiers_of(store, o);
     let may = slottable_features(store, &classifiers);
-    let on = if text(p, "diagram").is_empty() { None } else { Some(types_set(store, o, diagram_of_param(store, p, o)?)) };
+    let on = if text(p, "diagram").is_empty() { None } else { Some(diagram_of_param(store, p, o)?) };
     let left = slots(store, o).into_iter().filter_map(|s| feature_of(store, s)).filter(|f| !may.contains(f));
     let named = |o: Obj| json!({ "id": uuid_of(store, o).unwrap_or_default(), "name": name_of(store, o) });
     let row = |f: Obj| {
@@ -362,8 +356,8 @@ fn slot_list(ctx: &mut C<'_>, p: &Params) -> R {
             "inherited": slottable && !owned_by_one(store, &classifiers, f), "slottable": slottable, "slots": held.len(),
             "values": if held.is_empty() { Json::Null } else { values_json(store, &held) },
         });
-        if let Some(typed) = &on {
-            row["type_shown"] = json!(held.iter().any(|s| typed.contains(s)));
+        if let Some(d) = on {
+            row["type_shown"] = json!(crate::slot_types::shown_among(store, d, &held).into_iter().any(|s| has_type_to_show(store, s)));
         }
         row
     };

@@ -396,14 +396,20 @@ pub fn object_of(store: &Store, s: Obj) -> Option<Obj> {
 }
 
 /// A slot by its object and its feature, `don.age`, the object by its header, `: Person`, when it has
-/// no name of its own.
+/// no name of its own, and the feature with its classifier, `don.Person::age`, where the object has a
+/// slot for another feature of the same name.
 pub fn slot_name(store: &Store, s: Obj) -> String {
-    let feature = store.get(s, slot::DEFINING_FEATURE).ok().and_then(|v| v.as_ref()).filter(|f| store.is_alive(*f));
+    let feature_of = |s: Obj| store.get(s, slot::DEFINING_FEATURE).ok().and_then(|v| v.as_ref()).filter(|f| store.is_alive(*f));
+    let feature = feature_of(s);
     let object = object_of(store, s).map(|o| match name_of(store, o) {
         name if name.is_empty() => header(store, o),
         name => name,
     });
-    format!("{}.{}", object.unwrap_or_default(), feature.map(|f| name_of(store, f)).unwrap_or_default())
+    let name = feature.map(|f| name_of(store, f)).unwrap_or_default();
+    let named_alike = |o: Obj| slots(store, o).into_iter().filter_map(feature_of).any(|f| Some(f) != feature && name_of(store, f) == name);
+    let owner = feature.filter(|_| object_of(store, s).is_some_and(named_alike)).and_then(|f| store.container(f).ok().flatten());
+    let owner = owner.map(|(c, _)| format!("{}::", name_of(store, c))).unwrap_or_default();
+    format!("{}.{owner}{name}", object.unwrap_or_default())
 }
 
 /// A slot as its row in Models, search and a comparison say it: its feature's name, ` = `, then
