@@ -939,6 +939,9 @@ str		The value you typed over is gone, so yours was not written. Enter it again 
 str		Another value here is not of the attribute's type, and this edit would change it. Correct that one first, or clear the slot.	Outro valor aqui não é do tipo do atributo e esta edição iria alterá-lo. Corrija primeiro esse valor ou limpe o slot.
 str		The attribute changed while you typed, so “{text}” was not written.	O atributo mudou enquanto escrevia, por isso «{text}» não foi gravado.
 str		The value changed while you typed, so yours was not written. Enter it again to replace the value there now.	O valor mudou enquanto escrevia, por isso o seu não foi gravado. Introduza-o novamente para substituir o valor atual.
+str		The values changed while you typed, so yours was not written. Enter it again to replace all of them.	Os valores mudaram enquanto escrevia, por isso o seu não foi gravado. Introduza-o novamente para os substituir a todos.
+str		The attribute's type changed while you typed, so yours was not written. Enter it again to add it.	O tipo do atributo mudou enquanto escrevia, por isso o seu valor não foi gravado. Introduza-o novamente para o adicionar.
+str		The object is gone, so “{text}” was not written.	O objeto já não existe, por isso «{text}» não foi gravado.
 str		None yet. Add the classifiers it is an instance of with +.	Nenhum ainda. Adicione com + os classificadores de que é instância.
 str		Instances · {n}	Instâncias · {n}
 str		No object is an instance of {name}.	Nenhum objeto é instância de {name}.

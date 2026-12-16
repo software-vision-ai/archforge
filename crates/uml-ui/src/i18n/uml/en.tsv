@@ -938,6 +938,9 @@ str		The value you typed over is gone, so yours was not written. Enter it again 
 str		Another value here is not of the attribute's type, and this edit would change it. Correct that one first, or clear the slot.	Another value here is not of the attribute's type, and this edit would change it. Correct that one first, or clear the slot.
 str		The attribute changed while you typed, so “{text}” was not written.	The attribute changed while you typed, so “{text}” was not written.
 str		The value changed while you typed, so yours was not written. Enter it again to replace the value there now.	The value changed while you typed, so yours was not written. Enter it again to replace the value there now.
+str		The values changed while you typed, so yours was not written. Enter it again to replace all of them.	The values changed while you typed, so yours was not written. Enter it again to replace all of them.
+str		The attribute's type changed while you typed, so yours was not written. Enter it again to add it.	The attribute's type changed while you typed, so yours was not written. Enter it again to add it.
+str		The object is gone, so “{text}” was not written.	The object is gone, so “{text}” was not written.
 str		None yet. Add the classifiers it is an instance of with +.	None yet. Add the classifiers it is an instance of with +.
 str		Instances · {n}	Instances · {n}
 str		No object is an instance of {name}.	No object is an instance of {name}.

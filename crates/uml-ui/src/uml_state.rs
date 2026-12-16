@@ -230,7 +230,6 @@ impl NotationState for UmlState {
         crate::uml_bindings::retain_valid(&mut self.binding, store);
         crate::uml_nary::retain_valid(self, store);
         crate::uml_stereotypes::retain_valid(&mut self.stereotypes, store);
-        crate::uml_slots::retain_valid(&mut self.slots, store);
         if self.ends.as_ref().is_some_and(|e| store.by_uuid(e.association).is_none()) {
             self.ends = None;
         }
@@ -291,9 +290,6 @@ impl NotationState for UmlState {
         self.profile_refused = None;
         // A value typed and not entered closes with the editors, as a member's editor does (AR-135).
         self.stereotypes = crate::uml_stereotypes::Stereotypes::default();
-        // What was typed for an object is written as the selection moves on
-        // ([`crate::uml_slots::finish`]); what is left was refused.
-        self.slots.clear();
         if self.profile_edit.as_ref().is_some_and(|e| !e.opened) {
             self.profile_edit = None;
         }

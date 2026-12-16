@@ -2750,7 +2750,8 @@ Fill in what matters and leave the rest at *not shown*: the card lists only what
   value it had.
 - Quotes are part of a text. Do not type quotes around it: the card adds them.
 
-Some values come from a file and cannot be typed, such as the expression `bites / visits`. They are
+Some values come from a file and cannot be typed, such as the expression `bites / visits` or a
+text of more than 1000 characters. They are
 shown with a lock. **Replace…** opens a field, and the value stays until you enter another one. Where
 such a value is one of several, **Replace all values…** replaces them all. An attribute that the
 object's classes no longer have comes last with a warning, and can only be cleared.

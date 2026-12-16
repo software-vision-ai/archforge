@@ -724,7 +724,8 @@ fn a_value_an_agent_changed_while_it_was_typed_over_is_kept() {
     run(h.state_mut(), "uml.attribute.set", json!({ "attribute": made["tags"].to_string(), "type": "Integer" })).unwrap();
     set(&mut h, "tags", json!(["1"]));
     enter_key(&mut h);
-    assert!(said(&h) && values(&mut h, rex, "tags") == json!(["1"]), "{:?}", painted(&h));
+    assert!(painted(&h).iter().any(|t| t.contains("type changed while you typed")), "{:?}", painted(&h));
+    assert_eq!(values(&mut h, rex, "tags"), json!(["1"]));
 }
 
 /// A first value typed while an agent gave the attribute null is not written over the null; and what is
@@ -792,9 +793,6 @@ fn a_null_given_meanwhile_is_kept_and_a_field_that_goes_is_said() {
     h.run();
     retype(&mut h, &field("name", 0), "typed");
     run(h.state_mut(), "element.remove", json!({ "ids": [made["name"].to_string()] })).unwrap();
-    // As the shell does after every change.
-    let tc = h.state_mut();
-    crate::uml_slots::retain_valid(&mut crate::uml_state::uml_mut(&mut tc.notation_states).unwrap().slots, tc.session.as_ref().unwrap().doc());
     h.run();
     let notice = h.state().panels.notice.clone();
     assert!(notice.as_deref().is_some_and(|n| n.contains("“typed” was not written")), "{notice:?}");
@@ -1175,6 +1173,323 @@ fn a_list_closes_as_its_attribute_gets_another_type() {
     h.state_mut().session.as_mut().unwrap().execute("uml.attribute.set", &params).unwrap();
     key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
     assert_eq!(values(&mut h, rex, "status"), Json::Null);
+}
+
+/// A text longer than a command takes, as a file may give one, is shown cut and locked as any value that
+/// cannot be typed. A click does nothing when what such a value holds changes under it, past what is shown.
+#[test]
+fn a_value_longer_than_its_line_shows_is_locked_and_guarded() {
+    let (mut tc, made) = zoo();
+    let rex = made["rex"];
+    let long = "x".repeat(archforge_uml::values::MAX_TEXT + 1);
+    filed(&mut tc, 0xb0, |st| {
+        let of = |key: &str| st.by_uuid(made[key]).unwrap();
+        let (rex, tess, name, tags) = (of("rex"), of("tess"), of("name"), of("tags"));
+        let text = make(st, &Given::String(long.clone()), None).unwrap();
+        let sum = told(st, archforge_uml::EXPRESSION, archforge_uml::expression::SYMBOL, &long);
+        let operand = make(st, &Given::Instance(tess), None).unwrap();
+        st.push(sum, archforge_uml::expression::OPERAND, Value::Ref(operand)).unwrap();
+        slot(st, rex, name, text);
+        slot(st, rex, tags, sum);
+    });
+    select(&mut tc, &rex.to_string());
+    let mut h = panel(tc);
+    assert!(!ids(&h).contains(&at(&made, "name", "value.0")) && ids(&h).contains(&at(&made, "name", "replace")));
+    assert_eq!(values(&mut h, rex, "name"), json!([{ "kind": "LiteralString", "text": format!("\"{long}\"") }]));
+    let on = rect_of(&h, &at(&made, "tags", "clear")).center();
+    let once = |pressed| egui::Event::PointerButton { pos: on, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };
+    for renamed in [true, false] {
+        if renamed {
+            let params = json!({ "object": made["tess"].to_string(), "name": "bess" });
+            h.state_mut().session.as_mut().unwrap().execute("uml.object.rename", &params).unwrap();
+        }
+        h.input_mut().events.extend([egui::Event::PointerMoved(on), once(true), once(false)]);
+        h.run_steps(1);
+        assert_eq!(values(&mut h, rex, "tags") == Json::Null, !renamed, "renamed: {renamed}");
+    }
+}
+
+/// Gives `object` the values `to` of `feature` as an agent does, the panel not drawn since.
+fn agent(h: &mut Panel, object: Uuid, feature: &str, to: Json) {
+    let params = json!({ "object": object.to_string(), "feature": feature, "values": to });
+    h.state_mut().session.as_mut().unwrap().execute("uml.slot.set", &params).unwrap();
+}
+
+/// Types `text` where the keyboard is.
+fn text(h: &mut Panel, text: &str) {
+    h.event(egui::Event::Text(text.into()));
+    h.run();
+}
+
+/// Puts the keyboard on the control `id`, as Tab does.
+fn focus(h: &mut Panel, id: &str) {
+    h.ctx.memory_mut(|m| m.request_focus(archforge_shell_api::widgets::egui_id(id)));
+    h.run();
+}
+
+/// `Replace…` left empty takes no read-only value away, also one whose text the attribute's type would read.
+#[test]
+fn what_replaces_a_read_only_value_left_empty_keeps_it() {
+    let (mut tc, made) = zoo();
+    let rex = made["rex"];
+    filed(&mut tc, 0xb0, |st| {
+        let (o, name) = (st.by_uuid(rex).unwrap(), st.by_uuid(made["name"]).unwrap());
+        let ocl = told(st, archforge_uml::OPAQUE_EXPRESSION, archforge_uml::opaque_expression::BODY, "calm");
+        st.push(ocl, archforge_uml::opaque_expression::LANGUAGE, Value::str("OCL")).unwrap();
+        slot(st, o, name, ocl);
+    });
+    select(&mut tc, &rex.to_string());
+    let mut h = panel(tc);
+    let was = (values(&mut h, rex, "name"), revision(h.state()));
+    for by_key in [true, false] {
+        press(&mut h, &at(&made, "name", "replace"));
+        assert!(focused(&h, &at(&made, "name", "value.0")));
+        if by_key {
+            key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+        } else {
+            click(&mut h, egui::pos2(20.0, 20.0));
+        }
+        assert_eq!((values(&mut h, rex, "name"), revision(h.state())), was, "by key: {by_key}");
+    }
+}
+
+/// The rest of a text goes nowhere once an agent moves the selection to another object, whose field has
+/// the same place; nor does what was undone on one object come back on the next.
+#[test]
+fn typing_and_its_undo_never_go_on_in_the_next_objects_field() {
+    let (tc, made) = zoo();
+    let (rex, tess) = (made["rex"], made["tess"]);
+    let mut h = panel(tc);
+    let name = at(&made, "name", "value.0");
+    agent(&mut h, tess, "name", json!(["Tess"]));
+    retype(&mut h, &name, "Re");
+    select(h.state_mut(), &tess.to_string());
+    text(&mut h, "x");
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    assert_eq!((values(&mut h, rex, "name"), values(&mut h, tess, "name")), (json!(["Re"]), json!(["Tess"])));
+    press(&mut h, &name);
+    key(&mut h, egui::Key::Z, egui::Modifiers::COMMAND);
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    assert_eq!(values(&mut h, tess, "name"), json!(["Tess"]));
+}
+
+/// Tab from an emptied value goes to what takes the next one away, and stays with it as the values move
+/// up; after that one is gone, Enter takes no other.
+#[test]
+fn the_keyboard_stays_with_its_value_as_the_ones_before_go() {
+    let (tc, made) = zoo();
+    let rex = made["rex"];
+    let mut h = panel(tc);
+    let field = |i: usize| at(&made, "tags", &format!("value.{i}"));
+    agent(&mut h, rex, "tags", json!(["a", "b", "c", "d"]));
+    h.run();
+    retype(&mut h, &field(0), "");
+    key(&mut h, egui::Key::Tab, egui::Modifiers::NONE);
+    assert_eq!(values(&mut h, rex, "tags"), json!(["b", "c", "d"]));
+    assert!(focused(&h, &format!("{}.remove", field(0))), "on b's own");
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    assert_eq!(values(&mut h, rex, "tags"), json!(["c", "d"]));
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    assert_eq!(values(&mut h, rex, "tags"), json!(["c", "d"]), "the field has the keyboard now");
+    // The place in the text goes with the keyboard.
+    agent(&mut h, rex, "tags", json!(["a", "bbb", "c"]));
+    h.run();
+    retype(&mut h, &field(0), "");
+    press(&mut h, &field(1));
+    key(&mut h, egui::Key::End, egui::Modifiers::NONE);
+    assert_eq!(values(&mut h, rex, "tags"), json!(["bbb", "c"]));
+    text(&mut h, "x");
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    assert_eq!(values(&mut h, rex, "tags"), json!(["bbbx", "c"]));
+}
+
+/// What was refused stays while the object's own slot is selected, and as the panel takes the selection
+/// off a slot it clears.
+#[test]
+fn a_refused_text_stays_while_its_object_does() {
+    use archforge_shell_api::notation_ui::NotationState as _;
+    let (mut tc, made) = zoo();
+    let rex = made["rex"];
+    let given = run(&mut tc, "uml.slot.set", json!({ "object": rex.to_string(), "feature": "name", "values": ["Rex"] })).unwrap();
+    let mut h = panel(tc);
+    enter(&mut h, &at(&made, "age", "value.0"), "old");
+    let refused = |h: &Panel| ids(h).contains(&at(&made, "age", "value.0.refusal")) && painted(h).iter().any(|t| t == "old");
+    assert!(refused(&h));
+    // As the shell does with a new selection.
+    let moved = |h: &mut Panel| {
+        crate::uml_state::uml_mut(&mut h.state_mut().notation_states).unwrap().close_editors(&mut None);
+        h.run();
+    };
+    let slot = h.state().session.as_ref().map(|s| {
+        let st = s.doc();
+        let slots = archforge_uml::objects::slots(st, st.by_uuid(rex).unwrap());
+        let name = |f: &Obj| st.get(*f, archforge_uml::slot::DEFINING_FEATURE).ok().and_then(|v| v.as_ref()) == st.by_uuid(made["name"]);
+        st.uuid(slots.into_iter().find(name).unwrap()).unwrap()
+    });
+    select(h.state_mut(), &slot.unwrap_or_else(|| panic!("{given}")).to_string());
+    moved(&mut h);
+    assert!(refused(&h), "its slot is selected");
+    press(&mut h, &at(&made, "name", "clear"));
+    moved(&mut h);
+    assert!(values(&mut h, rex, "name").is_null() && refused(&h), "the slot selected is cleared");
+}
+
+/// A text past the limit is refused whole, never cut.
+#[test]
+fn a_text_that_is_too_long_is_refused_and_kept() {
+    let (tc, made) = zoo();
+    let rex = made["rex"];
+    let mut h = panel(tc);
+    let long = "y".repeat(archforge_uml::values::MAX_TEXT + 1);
+    press(&mut h, &at(&made, "name", "value.0"));
+    h.event(egui::Event::Paste(long.clone()));
+    h.run();
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    assert_eq!(values(&mut h, rex, "name"), Json::Null);
+    assert!(ids(&h).contains(&at(&made, "name", "value.0.refusal")));
+    assert_eq!(uml(h.state()).slots[0].text, long);
+}
+
+/// What is typed is for the values there were as the keyboard came to the field: a change before the first
+/// key, or one to what the text says on its way, is not written over unsaid.
+#[test]
+fn a_change_before_or_between_the_keys_is_not_written_over() {
+    let (tc, made) = zoo();
+    let rex = made["rex"];
+    let mut h = panel(tc);
+    agent(&mut h, rex, "age", json!(["7"]));
+    agent(&mut h, rex, "tags", json!(["a", "b", "c"]));
+    h.run();
+    retype(&mut h, &at(&made, "age", "value.0"), "4");
+    agent(&mut h, rex, "age", json!(["4"]));
+    h.run();
+    text(&mut h, "2");
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    assert_eq!(values(&mut h, rex, "age"), json!(["4"]), "{:?}", painted(&h));
+    press(&mut h, &at(&made, "tags", "value.1"));
+    agent(&mut h, rex, "tags", json!(["b", "c"]));
+    key(&mut h, egui::Key::A, egui::Modifiers::COMMAND);
+    text(&mut h, "x");
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    assert_eq!(values(&mut h, rex, "tags"), json!(["b", "c"]));
+    let told = |h: &Panel| painted(h).iter().filter(|t| t.contains("changed while you typed")).count();
+    assert_eq!(told(&h), 2);
+}
+
+/// Enter on a control whose values an agent changed does nothing, in the frame of the change and after it.
+#[test]
+fn enter_on_a_control_whose_values_changed_does_nothing() {
+    let (tc, made) = zoo();
+    let rex = made["rex"];
+    let mut h = panel(tc);
+    for later in [false, true] {
+        for (feature, part, before, after) in [
+            ("tags", "value.1.remove", json!(["a", "b", "c"]), json!(["b", "c"])),
+            ("age", "null", json!([null]), json!(["5"])),
+            ("age", "clear", json!(["4"]), json!(["5"])),
+        ] {
+            agent(&mut h, rex, feature, before);
+            h.run();
+            focus(&mut h, &at(&made, feature, part));
+            agent(&mut h, rex, feature, after.clone());
+            if later {
+                h.run();
+            }
+            key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+            assert_eq!(values(&mut h, rex, feature), after, "{part}, later: {later}");
+        }
+    }
+    focus(&mut h, &at(&made, "age", "clear"));
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    assert_eq!(values(&mut h, rex, "age"), Json::Null, "unchanged, it is done");
+}
+
+/// A refusal says what Enter does next: a null and read-only values are replaced, not added to.
+#[test]
+fn a_refusal_says_whether_values_are_replaced_or_one_is_added() {
+    let (tc, made) = zoo();
+    let rex = made["rex"];
+    let mut h = panel(tc);
+    let last = |h: &Panel| painted(h).iter().find(|t| t.contains("Enter it again")).cloned().unwrap_or_default();
+    for (file, words) in [(false, "to replace the value there now"), (true, "to replace all of them")] {
+        agent(&mut h, rex, "tags", json!(["a", "b"]));
+        h.run();
+        retype(&mut h, &at(&made, "tags", "value.1"), "typed");
+        if file {
+            h.state_mut().session.as_mut().unwrap().execute("uml.slot.clear", &json!({ "object": rex.to_string(), "feature": "tags" })).unwrap();
+            filed(h.state_mut(), 0xc0, |st| {
+                let (o, tags) = (st.by_uuid(rex).unwrap(), st.by_uuid(made["tags"]).unwrap());
+                let mut sum = |text| told(st, archforge_uml::EXPRESSION, archforge_uml::expression::SYMBOL, text);
+                let (one, two) = (sum("one"), sum("two"));
+                slot(st, o, tags, one);
+                let s = archforge_uml::objects::slots(st, o).into_iter().last().unwrap();
+                st.push(s, archforge_uml::slot::VALUE, Value::Ref(two)).unwrap();
+            });
+            select(h.state_mut(), &rex.to_string());
+        } else {
+            agent(&mut h, rex, "tags", json!([null]));
+        }
+        h.run();
+        key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+        assert!(last(&h).contains(words), "{words}: {:?}", painted(&h));
+        key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+        press(&mut h, &at(&made, "tags", "clear"));
+    }
+}
+
+/// What can't be written any more is said with its text: all that was typed for attributes that went, for
+/// an object that went, and for a value that changed as another object was selected.
+#[test]
+fn what_is_not_written_is_said_with_its_text() {
+    let (tc, made) = zoo();
+    let (rex, tess) = (made["rex"], made["tess"]);
+    let mut h = panel(tc);
+    let notice = |h: &Panel| h.state().panels.notice.clone().unwrap_or_default();
+    agent(&mut h, rex, "name", json!(["Rex"]));
+    h.run();
+    retype(&mut h, &at(&made, "name", "value.0"), "typed");
+    agent(&mut h, rex, "name", json!(["Max"]));
+    select(h.state_mut(), &tess.to_string());
+    h.run();
+    assert!(notice(&h).contains("rex") && notice(&h).contains("“typed” was not written"), "{}", notice(&h));
+    assert_eq!(values(&mut h, rex, "name"), json!(["Max"]));
+    enter(&mut h, &at(&made, "age", "value.0"), "old");
+    retype(&mut h, &at(&made, "name", "value.0"), "new");
+    let params = json!({ "object": tess.to_string(), "classifiers": [made["Being"].to_string()] });
+    h.state_mut().session.as_mut().unwrap().execute("uml.object.set", &params).unwrap();
+    h.run();
+    assert!(notice(&h).contains("old") && notice(&h).contains("new"), "{}", notice(&h));
+    select(h.state_mut(), &rex.to_string());
+    h.run();
+    retype(&mut h, &at(&made, "age", "value.0"), "12");
+    run(h.state_mut(), "element.remove", json!({ "ids": [rex.to_string()] })).unwrap();
+    h.run();
+    assert_eq!(notice(&h), "The object is gone, so “12” was not written.");
+}
+
+/// A refused text entered again goes where its field stands, so it never writes over a neighbour.
+#[test]
+fn a_refused_text_is_entered_again_where_its_field_stands() {
+    let (tc, made) = zoo();
+    let rex = made["rex"];
+    let mut h = panel(tc);
+    let field = |i: usize| at(&made, "tags", &format!("value.{i}"));
+    let given = |h: &mut Panel, to: Json| {
+        agent(h, rex, "tags", to);
+        h.run();
+    };
+    given(&mut h, json!(["a", "b", "c"]));
+    enter(&mut h, &field(1), "c");
+    given(&mut h, json!(["a", "b", "d"]));
+    enter(&mut h, &field(2), "a");
+    press(&mut h, &format!("{}.remove", field(0)));
+    let shown: Vec<_> = uml(h.state()).slots.iter().map(|e| (e.text.clone(), e.place)).collect();
+    assert!(shown.contains(&("c".into(), 2)) && shown.contains(&("a".into(), 1)), "both were for the second value: {shown:?}");
+    for after in [json!(["b", "d"]), json!(["b", "d", "c"])] {
+        press(&mut h, &field(2));
+        key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+        assert_eq!(values(&mut h, rex, "tags"), after);
+    }
 }
 
 /// Two things typed for one attribute, one of them refused, each keep a field of their own when an agent

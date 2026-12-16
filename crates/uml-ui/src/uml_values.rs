@@ -96,7 +96,6 @@ pub(crate) fn field(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, f: Field<'_>, 
         .font(types::SMALL.font())
         .text_color(p.text.into())
         .hint_text(egui::RichText::new(f.hint).color(p.text_muted).font(types::SMALL.font()))
-        .char_limit(archforge_uml::values::MAX_TEXT)
         .event_filter(egui::EventFilter { escape: f.escapes, horizontal_arrows: true, vertical_arrows: true, tab: false })
         .desired_width(inner.width());
     let out = edit.show(&mut ui.new_child(egui::UiBuilder::new().max_rect(inner)));

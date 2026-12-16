@@ -531,6 +531,17 @@ pub enum Held {
     ReadOnly(ReadOnly),
 }
 
+/// Whether `v` is a text longer than [`MAX_TEXT`], as a file may give one: no command takes it again.
+fn is_too_long(store: &Store, v: Obj) -> bool {
+    let long = |text: &MofValue| text.as_str().is_some_and(|text| text.chars().nth(MAX_TEXT).is_some());
+    let at = |prop| store.get(v, prop).is_ok_and(|text| long(&text));
+    match store.class_of(v) {
+        Ok(LITERAL_STRING) => at(literal_string::VALUE),
+        Ok(OPAQUE_EXPRESSION) => store.list(v, opaque_expression::BODY).is_ok_and(|bodies| bodies.iter().any(long)),
+        _ => false,
+    }
+}
+
 /// How the value specification `v` may be given again.
 pub fn held(store: &Store, v: Obj) -> Held {
     held_within(store, v, usize::MAX)
@@ -541,6 +552,10 @@ pub fn held(store: &Store, v: Obj) -> Held {
 pub fn held_within(store: &Store, v: Obj, chars: usize) -> Held {
     match read_only_within(store, v, chars) {
         Some(whole) => Held::ReadOnly(whole),
+        None if is_too_long(store, v) => {
+            let kind = store.class_of(v).map(|class| store.universe().class_name(class)).unwrap_or_default();
+            Held::ReadOnly(ReadOnly { kind, text: show_within(store, v, chars) })
+        }
         None if stored(store, v) == Some(Value::Null) => Held::Null,
         None => Held::Text(text(store, v)),
     }
