@@ -113,7 +113,7 @@ pub(crate) fn inherited_among(store: &Store, o: Obj, held: &[Obj]) -> BTreeSet<O
 }
 
 /// Whether the feature of the slot `s` has a type its row can show.
-pub fn is_typed(store: &Store, s: Obj) -> bool {
+fn is_typed(store: &Store, s: Obj) -> bool {
     feature_of(store, s).is_some_and(|f| crate::figures::type_name(store, f).is_some())
 }
 
@@ -366,6 +366,12 @@ fn values_json(store: &Store, values: impl IntoIterator<Item = Obj>) -> Json {
 fn typed_on_card(store: &Store, o: Obj, diagram: Obj) -> Vec<Obj> {
     let listed: Vec<Obj> = slots(store, o).into_iter().take(crate::figures::MAX_CARD_ROWS).collect();
     crate::slot_types::shown_among(store, diagram, &listed).into_iter().filter(|s| is_typed(store, *s)).collect()
+}
+
+/// Whether the card of the slot's object on `diagram` writes the type of the slot `s`: the diagram
+/// shows it, its feature has one, and the slot is among those the card has room to list.
+pub fn shows_type(store: &Store, diagram: Obj, s: Obj) -> bool {
+    crate::objects::object_of(store, s).is_some_and(|o| typed_on_card(store, o, diagram).contains(&s))
 }
 
 /// `uml.slot.list`: every feature an object may have a value for, in order, then each one a slot of
