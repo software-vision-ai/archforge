@@ -1123,7 +1123,7 @@ fn an_object_removed_takes_the_values_naming_it_along() {
     for feature in ["owner", "walkers"] {
         run(&mut k.s, "uml.slot.show-type", json!({ "diagram": d, "object": k.rex, "feature": feature, "show": true }));
     }
-    let shown = |st: &Store| slot_types::by_diagram(st).into_iter().map(|(_, slots)| slots.len()).sum::<usize>();
+    let shown = |st: &Store| slot_types::by_diagram(st).into_values().map(|slots| slots.len()).sum::<usize>();
     let kept = slots(k.s.doc(), obj(k.s.doc(), &k.rex)).remove(0);
     assert_eq!(shown(k.s.doc()), 2);
     assert_eq!(losing(k.s.doc(), &jim), [("rex.owner".to_string(), 1), ("rex.walkers".to_string(), 1)]);
