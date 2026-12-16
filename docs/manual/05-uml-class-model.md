@@ -2686,7 +2686,8 @@ first, as in *theCusto… : Person, Employee*, so that the classes stay whole; d
 the card wider. Below 50 % zoom the card shows its header alone, in the middle.
 
 Under the header the card lists the values the object has, one row each, in the order they were
-first set: `name = "Don"`, or `scores = 3, 5` for several values of one attribute. A `^` before the
+first set: `name = "Don"`, or `scores = 3, 5` for several values of one attribute. A comma inside one of
+several values that has no quotes is written `\,`. A `^` before the
 name marks an attribute that the object's class inherits, as in `^name = "Don"`. Where an object of
 several classes has values for two attributes of one name, the card writes the classes too, as in
 `Person::age = 30`. A line break in a value is written `↵`. An object without
