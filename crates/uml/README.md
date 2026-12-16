@@ -342,7 +342,7 @@ AR-943; an Integer's or an UnlimitedNatural's whole number past a signed 64-bit 
 written `null`, and a default a file holds as one kept by every edit that types no text for it; a value no text typed in its
 place keeps whole, an expression, an opaque expression in several bodies or a language, a time or duration value, an
 interval or, but in an object's slot that takes objects, one naming an object, told by `read_only` with its metaclass and what it says, AR-952),
-`slots::{specs, slottable_features, object_type, candidates, read_values, read_back, set_slot, ReadBack}` (AR-952: `uml.slot.{set, clear, list, show-type}`; an object's values for
+`slots::{specs, slottable_features, slottable_among, object_type, candidates, read_values, read_back, set_slot, ReadBack}` (AR-952: `uml.slot.{set, clear, list, show-type}`; an object's values for
 the features of its classifiers; `slottable_features` gives those an object of some classifiers may have a slot for, UML's
 `Classifier::allSlottableFeatures`: each classifier's own attributes and ends it owns, an association class's ends, then
 what it inherits at any depth, the nearest first, private attributes included and an association class's private ends
