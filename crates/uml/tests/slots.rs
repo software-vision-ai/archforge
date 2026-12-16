@@ -1173,6 +1173,16 @@ fn a_comma_within_a_value_is_told_from_one_between_two() {
         assert!(!seen.contains(&row), "{row} once");
         seen.push(row);
     }
+    // A String's quotes say it, also after a \ of its own.
+    for (given, row) in [
+        (json!([r"C:\temp\", "backup"]), r#"tags = "C:\temp\\", "backup""#),
+        (json!([r#"C:\temp", "backup"#]), r#"tags = "C:\temp\", \"backup""#),
+        (json!([r#"a\\"b"#]), r#"tags = "a\\\"b""#),
+    ] {
+        f.set("tags", given);
+        let rows = f.rows(&d);
+        assert!(rows.iter().any(|r| r.ends_with(row)), "{row}: {rows:?}");
+    }
     attribute(&mut f.s, &employee, "item", json!({ "type": "" }));
     f.set("item", json!(["a, b"]));
     f.set("tags", json!(["a, b"]));
@@ -1494,6 +1504,25 @@ fn a_card_tells_two_attributes_of_one_name_apart() {
     });
     let rows = f.rows(&d);
     assert!(rows[1].ends_with(&format!(" {age} = 30")) && rows[2].ends_with(&format!(" {aged} = 7")), "{rows:?}");
+}
+
+/// Features without a name, as a file may give them, are told apart too: by their classes, or by their ids
+/// where those are the same.
+#[test]
+fn features_without_a_name_are_told_apart() {
+    let mut f = family();
+    let d = f.placed("D");
+    let ids = ["salary", "age", "height"].map(|feature| f.id(feature));
+    ["salary", "age", "height"].into_iter().for_each(|feature| f.set(feature, json!(["3"])));
+    let f = f.edited(|st| {
+        for id in &ids {
+            let feature = obj(st, id);
+            st.set(feature, named_element::NAME, Value::Null).unwrap();
+        }
+    });
+    let rows = f.rows(&d);
+    assert_eq!(rows[0], "Employee:: = 3");
+    assert!(rows[1].ends_with(&format!(" {} = 3", ids[1])) && rows[2].ends_with(&format!(" {} = 3", ids[2])), "{rows:?}");
 }
 
 /// No two rows of a card read alike, whichever of their names and classes are cut: here two classes
