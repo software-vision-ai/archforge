@@ -1128,6 +1128,7 @@ fn draw_rows(inner: &egui::Painter, p: &Palette, card: &archforge_diagram::figur
     let cue = first.and_then(|f| slots.iter().take(f).rposition(|(top, s)| !matches!(s, Slot::Line) && fits(*top)));
     // Without such a place (not even a row fits under the header) only what is above the first is drawn.
     let end = cue.or(first).unwrap_or(slots.len());
+    let labels: Vec<&str> = card.compartments.iter().flatten().filter_map(|row| row.text.get(..row.value_at?)).collect();
     let mut shown = 0;
     for (top, slot) in slots.iter().take(end) {
         let y = rect.top() + top * z;
@@ -1141,8 +1142,8 @@ fn draw_rows(inner: &egui::Painter, p: &Palette, card: &archforge_diagram::figur
                 }
                 let text_x = rect.left() + text_start(row) * z;
                 let room_x = (rect.right() - CARD_INSET * z - text_x - if row.linked { 18.0 * z } else { 0.0 }).max(0.0);
-                // An abstract operation slanted, a static member underlined, a value cut anywhere.
-                let marks = ux::Marks { slanted: row.slanted, underlined: row.underlined, cut_anywhere: row.cut_anywhere };
+                // An abstract operation slanted, a static member underlined, a value kept in sight.
+                let marks = ux::Marks { slanted: row.slanted, underlined: row.underlined, value_at: row.value_at, beside: &labels };
                 let drawn = ux::text_marked(inner, pos2(text_x, y), &row.text, types::UI.scaled(z), p.text, Some(room_x), marks);
                 if row.linked {
                     ux::icon(inner, pos2(drawn.right() + 6.0 * z, y + 6.0 * z), &icons::LINK, 12.0 * z, p.text_secondary);
@@ -1817,10 +1818,8 @@ pub(crate) fn toolbar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
     let mut chevrons = Vec::new();
     for (tool, x) in at.kind_tools.iter().copied() {
         let b = if tool.wide { Rect::from_min_size(pos2(t.left() + x, t.top() + 9.0), vec2(64.0, 32.0)) } else { button(t.min, x) };
-        let picked = match tool.use_ {
-            crate::kinds::ToolUse::Place => Tool::Place(tool.key),
-            crate::kinds::ToolUse::Connect => Tool::Connect(tool.key),
-        };
+        let shown = tool.also.iter().find(|t| t.arms() == shell.canvas.tool).unwrap_or(tool);
+        let picked = shown.arms();
         let active = shell.canvas.tool == picked;
         if active {
             paint.rect_filled(b, 8.0, p.accent_tint);
@@ -1832,10 +1831,10 @@ pub(crate) fn toolbar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
         } else {
             p.text_secondary
         };
-        if !kind.is_some_and(|k| k.tool_face(&shell.cx_ref(), &paint, p, tool.key, b, ink, active)) {
-            ux::icon_in(&paint, b, tool.icon, ink);
+        if !kind.is_some_and(|k| k.tool_face(&shell.cx_ref(), &paint, p, shown.key, b, ink, active)) {
+            ux::icon_in(&paint, b, shown.icon, ink);
         }
-        let hint = kind.and_then(|k| k.tool_hint(&shell.cx_ref(), tool.key)).unwrap_or_else(|| tr(tool.hint));
+        let hint = kind.and_then(|k| k.tool_hint(&shell.cx_ref(), shown.key)).unwrap_or_else(|| tr(shown.hint));
         // Its name for assistive technology is its tooltip: what it makes now, and which way.
         let live = !read_only;
         if control(shell, ui, &format!("workspace.tools.{}", tool.key), "button", b, live)
@@ -1855,7 +1854,8 @@ pub(crate) fn toolbar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
     let more_tools = at.more.as_ref().map(|(x, rows)| (Rect::from_min_size(pos2(t.left() + x, t.top() + 9.0), vec2(48.0, 32.0)), rows));
     if let Some((b, _)) = more_tools {
         let open = shell.canvas.popover == Some(MORE_TOOLS);
-        let armed = matches!(shell.canvas.tool, Tool::Place(key) | Tool::Connect(key) if !at.kind_tools.iter().any(|(tool, _)| tool.key == key));
+        let armed =
+            matches!(shell.canvas.tool, Tool::Place(_) | Tool::Connect(_)) && !at.kind_tools.iter().any(|(tool, _)| tool.reaches(shell.canvas.tool));
         if armed {
             paint.rect_filled(b, 8.0, p.accent_tint);
         }

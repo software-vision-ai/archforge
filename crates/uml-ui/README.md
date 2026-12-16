@@ -17,15 +17,15 @@ rows of their package after its objects, each by its ends, `don —father/son—
 search finds it by (AR-934), named so in Properties under their kind line and never renamed
 (AR-968), its problems,
 the stored merges that make a model invalid as stored for the shell's banner, each on its merge
-(`invalid_stored`, AR-632), refusals and words) and the UML structure diagram's kind (`DiagramKind`: the classifier and
-Relationship tools and their gestures, its cards, lines, n-ary associations, adornments and
-overlays, package navigation with its way back, and its types, class, package and object, each
+(`invalid_stored`, AR-632), refusals and words) and the UML structure diagram's kind
+(`DiagramKind`: the classifier, Package, Relationship and Object tools and their gestures, its
+cards, lines, n-ary associations, adornments and overlays, package navigation with its way back, and its types, class, package and object, each
 with its words and the sketch New diagram draws on its card, keyed by `archforge_uml::STRUCTURE_TYPES`,
-AR-957, and its toolbar: a class diagram's every tool, a package diagram's Package and
-Relationship, an object diagram's classifier tool, the rest in the toolbar's More with the face
-of each row, AR-961). Each screen reaches the shell through the
-narrow context (`archforge_shell_api::cx`), never the whole shell, and draws through the design,
-`ux`: the shell's interfaces' design, re-exported with the icons only UML draws (`ux::icons`).
+AR-957, and its toolbar: a class diagram's classifier tool, with Object in its menu, Package and
+Relationship, a package diagram's Package and Relationship, an object diagram's Object and
+classifier tool, the rest in the toolbar's More with the face of each row, AR-961, AR-945). Each
+screen reaches the shell through the narrow context (`archforge_shell_api::cx`), never the whole
+shell, and draws through the design, `ux`: the shell's interfaces' design, re-exported with the icons only UML draws (`ux::icons`).
 Every text it says goes through the catalogues; the rows only UML's screens name are its own, in
 `src/i18n/uml/<code>.tsv`, embedded, handed to the shell with the notation
 (`NotationUi::catalogues`), and checked at build time by the interfaces' row check

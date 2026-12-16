@@ -75,7 +75,7 @@ type's the same under `«interface»` and `«dataType»`; a primitive type's `«
 name and no compartment; an object's, an InstanceSpecification that is an object and never a link or
 a stereotype's application, its title `don : Person` under Object, its slots in one compartment, in the object's order, none when it holds no slot: a row
 `name = "Don"`, `^age = 42` for a feature no classifier of the object owns, `age : Integer = 42` where its diagram shows the
-type, from the card's inset and cut at its end (AR-953), its new node
+type, from the card's inset, its `value_at` saying where the value starts, so a narrow card shortens both and hides neither (AR-953), its new node
 a quarter wider than the title by `object_size`, worked out without a font (AR-942); an enumeration's with
 `«enumeration»` and one compartment of its literals; at most `MAX_CARD_ROWS` rows a card, the rest
 counted in its `hidden`; an association's line with its
@@ -342,7 +342,7 @@ AR-943; an Integer's or an UnlimitedNatural's whole number past a signed 64-bit 
 written `null`, and a default a file holds as one kept by every edit that types no text for it; a value no text typed in its
 place keeps whole, an expression, an opaque expression in several bodies or a language, a time or duration value, an
 interval or, but in an object's slot that takes objects, one naming an object, told by `read_only` with its metaclass and what it says, AR-952),
-`slots::{specs, slottable_features, slottable_among, listed, Listed, object_type, candidates, read_values, read_back, set_slot, ReadBack}` (AR-952: `uml.slot.{set, clear, list, show-type}`; an object's values for
+`slots::{specs, slottable_features, listed, Listed, object_type, candidates, read_values, read_back, set_slot, ReadBack}` (AR-952: `uml.slot.{set, clear, list, show-type}`; an object's values for
 the features of its classifiers; `slottable_features` gives those an object of some classifiers may have a slot for, UML's
 `Classifier::allSlottableFeatures`: each classifier's own attributes and ends it owns, an association class's ends, then
 what it inherits at any depth, the nearest first, private attributes included and an association class's private ends
@@ -372,7 +372,7 @@ given again (AR-954); `uml.slot.show-type` has a UML structure diagram show the 
 shows, or not, refused as `Reason::NotOnDiagram` where it does not show the object and with `SlotRule::HasNoneToShow`
 without a slot (AR-953); only an object's slots, never a link's, a stereotype application's or a
 literal's),
-`slot_types::{TAG_MARK, is_tag, shown_among, by_diagram}` (AR-953: the slots whose type a diagram shows, its layout and never
+`slot_types::{TAG_MARK, is_key, is_tag, shown_among, by_diagram}` (AR-953: the slots whose type a diagram shows, its layout and never
 a property of the slot, kept in a marked core tag per diagram and slot (`archforge_diagram::marked`), named
 `archforge.slot-types.<diagram id>.<slot id>`, so two branches' choices for two slots are both kept once merged, and a release without it opens the project and draws the rows without types; a slot
 leaves its tags as it, its object, its feature or the last object it names is removed, and undo brings it back; a tag whose diagram is gone is

@@ -330,7 +330,8 @@ pub struct Opened {
 }
 
 /// The marks of the tags that keep a fact about a diagram ([`archforge_diagram::marked`]), every part's.
-pub(crate) const MARKS: &[&str] = &[archforge_diagram::types::TAG_MARK, archforge_uml::slot_types::TAG_MARK];
+pub(crate) const MARKS: &[archforge_diagram::marked::Mark] =
+    &[(archforge_diagram::types::TAG_MARK, |_| true), (archforge_uml::slot_types::TAG_MARK, archforge_uml::slot_types::is_key)];
 
 impl Notations {
     /// The composition of the notations whose metamodels bring `parts`, whose view asks

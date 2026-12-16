@@ -4,10 +4,14 @@ A person shows an object, an instance of their classes, on a UML structure diagr
 by the object's underlined header, such as `don : Person`, over the values it holds. Manual:
 `docs/manual/05-uml-class-model.md`, "Objects on a diagram".
 
-Last run 2026-12-15 in the window: OD-1, OD-3, OD-6, OD-7, OD-2 at 100 % zoom and Delete of OD-4
-(AR-942), then OD-8 and OD-9 (AR-953). Not run in the window: OD-2 below 50 % zoom, the rename and
-Shift+Delete of OD-4, and OD-5. Their window tests cover them. OD-11 (AR-955) and OD-12 (AR-963) are not
-run yet.
+Last run 2026-12-15 in the window (AR-942): OD-1, OD-3, OD-6, OD-7, OD-2 at 100 % zoom, and Delete
+of OD-4; and OD-11 and OD-12 (AR-953). 2026-12-16 in the window on 2a94e55e (AR-945): OD-8, OD-10,
+OD-9 from the toolbars, and again OD-3, OD-6 and the MCP half of OD-7 with an object on several
+diagrams. Not run in the window: OD-2 below 50 % zoom, the rename and Shift+Delete of OD-4, OD-5,
+and the Model menu and Escape of OD-9. Their window tests cover them. OD-13 ran 2026-12-16 on
+8a76683f in the window and through the MCP server, except the delete dialog, which Delete and a right
+click do not reach in the background: `element.remove` stood in for it, and a window test covers its
+words. OD-14 (AR-954) and OD-15 (AR-963) are not run yet.
 
 ## Sub-features
 
@@ -24,28 +28,41 @@ run yet.
 - OD-6: a comparison lists a placed object as a layout change named by its header.
 - OD-7: agents: `diagram.get` gives each card's `title`; a link and an object on a profile's
   diagram are refused, each with its reason.
-- OD-8: the card lists the object's values under its header, one row each: `name = "Don"`, `^` before
+- OD-8: the Object tool of an object diagram's toolbar: a click on the canvas makes an object of no
+  name and no class in the diagram's package with its card, its name open and empty, in one undo
+  step. The card is 180 wide, so a short name and class given next are not cut.
+- OD-9: the same tool on the other types. On a class diagram Object is the last row of the
+  classifier tool's menu, and the button shows Object's icon and name until the object is placed
+  or Escape puts the tool down. On a package diagram it is the last row of More tools. The Model
+  menu has it on every type.
+- OD-10: an object's row dragged from Models onto a diagram adds its card there, on as many diagrams
+  as it is dragged onto; onto a diagram that shows it already, nothing is added and the canvas says
+  so. Dragged onto a package's row, the object moves to that package and keeps its cards.
+- OD-11: the card lists the object's values under its header, one row each: `name = "Don"`, `^` before
   an inherited attribute, several joined by `, `. The card grows to show a value set and keeps its
-  width, a value too long is cut at its end, and undo and redo take the row and its growth away and
+  width, a value too long is cut at its end, an attribute's name too long for both is shortened in its
+  middle so the value stays in sight, and undo and redo take the row and its growth away and
   back. Without a value the card is its header alone.
-- OD-9: `uml.slot.show-type` has one diagram show the type of one value, `age : Integer = 42`. The
+- OD-12: `uml.slot.show-type` has one diagram show the type of one value, `age : Integer = 42`. The
   choice is saved, another diagram keeps its own, and a comparison lists it as the diagram's change.
-- OD-10: an object's Properties give it its values (AR-954). *Slots · n* lists every attribute its
+- OD-13: a value of an attribute typed by a class, an interface or an association class names another
+  object (AR-955): `owner = jim`, `owner = : Person`. It follows a rename, and deleting jim takes it
+  along, the dialog naming it, in one undo step.
+- OD-14: an object's Properties give it its values (AR-954). *Slots · n* lists every attribute its
   classes have or inherit, set or not, each with the control its type gives it, **null**, Clear, and
   *Show type on this diagram* while a diagram that shows the object is open. Each edit is one undo
   step; a refused value stays in its field with the reason.
-- OD-11: a value of an attribute typed by a class, an interface or an association class names another
-  object (AR-955): `owner = jim`, `owner = : Person`. It follows a rename, and deleting jim takes it
-  along, the dialog naming it, in one undo step.
-- OD-12: such a value is picked in Properties from a list of the objects its attribute takes, each by
+- OD-15: such a value is picked in Properties from a list of the objects its attribute takes, each by
   its header (AR-963). Typing filters the list, the arrows and Enter pick, and Escape closes it.
   Objects that read alike say their package. A pick is one undo step.
 
 ## How to get to it (user POV)
 
-- No tool of the window places an object yet: an agent does, with `diagram_place`, or Chat with
-  changes allowed. Objects themselves are made in Models (SD-9 of
+- A new object: the Object tool. On an object diagram it is after Pan; on a class diagram in the
+  menu of the classifier tool's chevron; on a package diagram in More tools; on each in the Model
+  menu. Models makes objects without a card (SD-9 of
   [structure-diagrams.md](structure-diagrams.md)).
+- An existing object: drag its row from Models onto the canvas. Agents use `diagram_place`.
 - A placed card: double click its header to rename, Delete, Shift+Delete, its corners to resize.
 
 ## Driving it with verify-archforge
@@ -92,31 +109,41 @@ Then:
   element is outside what this diagram shows, and with don's id on a profile's diagram
   (`uml.profile.diagram`) likewise; `diagram.get` of each is unchanged. Through `$V mcp`,
   `diagram_place` and `diagram_get` answer alike.
-- Values (OD-8): give Person `name` of String and `age` of Integer (`uml.attribute.add`), make
+- The tool (OD-8), with `D` open, an object diagram: click `workspace.tools.object`, then empty
+  canvas. `document.inspect` gives `"undo": "Add object"`; `diagram.get` of `D` lists one node more,
+  `"title": ":"`, `"width": 180`; `uml.object.list` on `P` lists one object more. Type `ann` and
+  Enter, then add Person with `workspace.properties.object.classifiers.add`: `$V shot object-tool`
+  shows `ann : Person` whole at 100 %. `$V app engine.undo '{}'` three times, for the class, the name
+  and the placing: the object and its card are gone.
+- A class diagram (OD-9): add one with `"type":"class"` as `K` and open it. `ui.inspect` lists no
+  `workspace.tools.object` and no `.more-tools`. Click `workspace.tools.classifier-kinds`:
+  `workspace.classifier.object` is last. Click it: `$V shot object-armed` shows the object's icon in
+  the accent on the classifier button. Click empty canvas: `diagram.get` of `K` lists the object,
+  and the button shows Class again.
+- A package diagram (OD-9): the same with `"type":"package"`, `workspace.tools.more-tools`, then
+  `workspace.tools.more-tools.model.object`.
+- The drag (OD-10): open Models (`workspace.explorers.models`) and `P`'s row, with `K` open. Drag
+  don's row to empty canvas with `app_drag`: `document.inspect` gives `"undo": "Place object"` and
+  `diagram.get` of `K` lists don, as that of `D` does. Drag it again: the canvas says *Already on
+  this diagram* and `diagram.get` is unchanged. Delete the card on `K`: `D` still shows don, and
+  `uml.object.list` still lists don. Add a package `Archive` and drag don's row onto its row:
+  `"undo": "Move object"`.
+- Values (OD-11): give Person `name` of String and `age` of Integer (`uml.attribute.add`), make
   Employee specialize Person (`uml.generalization.add`), and place `sue` of Employee. After
   `$V exec uml.slot.set "{\"object\":\"$DON\",\"feature\":\"name\",\"values\":[\"Don\"]}"` don's node has
   `"rows": ["name = \"Don\""]`, a greater `height` and the same `width`, and `$V shot object-values`
   shows the row under a line below the header. The same on `sue` reads `^name = "Don"`. Set a value
-  longer than the card: the row is cut at its end, the name still readable. `$V app engine.undo '{}'` and
+  longer than the card: the row is cut at its end, the name still readable; on a card made narrower
+  (`diagram.resize`) the name is shortened in its middle and the value's start stays. `$V app engine.undo '{}'` and
   `engine.redo` take the row and the height away and back.
-- Types (OD-9): `$V exec uml.slot.show-type
+- Types (OD-12): `$V exec uml.slot.show-type
   "{\"diagram\":\"$D\",\"object\":\"$DON\",\"feature\":\"age\",\"show\":true}"` once `age` is set: its row reads
   `age : Integer = 42` and `name`'s is as it was. `uml.slot.list` with `"diagram"` gives `type_shown`
   true for `age` alone. Place don on a second diagram: there the row has no type. Refused, changing
   nothing: a diagram that does not show don, and an attribute don has no value for. After a save, Versions,
   Working changes lists a further `show-type` as *Family: type of don.name shown*, with nothing
   under Model elements. Save, close and reopen: the rows are the same.
-- Editor (OD-10): select don's card and open Properties (`workspace.rail.properties`). The controls are
-  `workspace.properties.slot.<attribute id>.` and `value.0`, `null`, `clear`, `add`, `type`; the ids
-  are those `uml.slot.list` gives. Click age's field, type `43`, Enter: `diagram.get` gives `age : Integer = 43`,
-  `document.inspect` names one undo step, undo gives 42 back and redo 43. Type `old`: the field keeps
-  it, ringed, with the reason, and `uml.slot.list` still says 43; Escape gives it up. **null** on
-  `name`: the row reads `name = null`; again: the row goes. Give an attribute `tags` of String `[0..*]`
-  the value `good with children, cats`, then one more with *Add value*: `uml.slot.list` gives two values, the first
-  with its comma. Clear `tags`: no row. *Show type* on age, off and on: the row loses and regains
-  `: Integer`. Save, close, reopen: the lines and rows are the same, and Versions lists each value changed.
-- Compare OD-10 with `workspace-slot-editor`, `-typing`, `-replace` and `-narrow`.
-- An object as a value (OD-11): add a class Dog with `owner` typed by Person and `walkers` typed by
+- An object as a value (OD-13): add a class Dog with `owner` typed by Person and `walkers` typed by
   Person with `"multiplicity": "*"`, place `rex` of Dog, and add `jim` and an object without a name,
   both of Person. `$V exec uml.slot.set
   "{\"object\":\"$REX\",\"feature\":\"owner\",\"values\":[\"jim\"]}"` answers `values`
@@ -127,8 +154,19 @@ Then:
   `["rex"]`, Person's id, and `["james", <james's id>]` for `walkers`. `uml.object.set` of james to Dog is refused, naming
   rex.owner. Delete james from Models: the dialog says *2 values go with it: rex.owner,
   rex.walkers.*, the card keeps `walkers = don` alone, and one undo brings all of it back. After a
-  save, Versions, Working changes names a value changed by its object.
-- Pick an object (OD-12): with the model of OD-11 before james is renamed, add `""` of Person once
+  save, Versions, Working changes names a value changed by its object, and the
+  change opened says *What it shows changed from james to ann.* above the two cards.
+- Editor (OD-14): select don's card and open Properties (`workspace.rail.properties`). The controls are
+  `workspace.properties.slot.<attribute id>.` and `value.0`, `null`, `clear`, `add`, `type`; the ids
+  are those `uml.slot.list` gives. Click age's field, type `43`, Enter: `diagram.get` gives `age : Integer = 43`,
+  `document.inspect` names one undo step, undo gives 42 back and redo 43. Type `old`: the field keeps
+  it, ringed, with the reason, and `uml.slot.list` still says 43; Escape gives it up. **null** on
+  `name`: the row reads `name = null`; again: the row goes. Give an attribute `tags` of String `[0..*]`
+  the value `good with children, cats`, then one more with *Add value*: `uml.slot.list` gives two values, the first
+  with its comma. Clear `tags`: no row. *Show type* on age, off and on: the row loses and regains
+  `: Integer`. Save, close, reopen: the lines and rows are the same, and Versions lists each value changed.
+- Compare OD-14 with `workspace-slot-editor`, `-typing`, `-replace` and `-narrow`.
+- Pick an object (OD-15): with the model of OD-13 before james is renamed, add `""` of Person once
   more and a class Vet without an object, give Dog `vet` typed by Vet, clear rex's `owner` and
   `walkers`, and select rex. Click `workspace.properties.slot.<owner's id>.value.0`: the list reads
   *Type to filter*, *not shown*, then each Person and Employee by its header, the two without a name
@@ -141,9 +179,9 @@ Then:
   jim stays second. Remove it: jim is left. On `vet` the list says *No object is an instance of Vet
   yet.* and has no row. Open `owner`'s list, then click another object on the diagram: the list is
   gone, and neither object changed.
-- Compare OD-12 with `workspace-object-picker`, `-filtered`, `-several`, `-none`, `-alike` and
+- Compare OD-15 with `workspace-object-picker`, `-filtered`, `-several`, `-none`, `-alike` and
   `-narrow`.
-- Compare OD-8 and OD-9 with the offscreen screens `workspace-object-slots`, which is Figure 9.29 of UML
+- Compare OD-11 and OD-12 with the offscreen screens `workspace-object-slots`, which is Figure 9.29 of UML
   2.5.1, `workspace-object-slots-cut` and `workspace-object-slots-afar`.
 
 ## Gotchas
@@ -152,7 +190,8 @@ Then:
   point to the same point. Two of them are too slow for a double click, and `app_key` refuses
   Shift+Delete.
 - A card is sized once, when it is placed: renaming the object or adding a class later cuts the
-  header instead of widening the card.
+  header instead of widening the card. The Object tool's card is placed with its header still empty,
+  so it is 180 wide, and a longer header is cut on it.
 - Text stops shrinking at 50 % zoom. A new card has a quarter of its header's width to spare, so its
   header is whole down to 40 %; further out, or on a card made narrower, it is cut, its name first.
 - `diagram.get` gives the whole header in `title`, never the cut one: only a picture shows a cut.

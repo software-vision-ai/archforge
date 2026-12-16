@@ -372,23 +372,80 @@ fn a_flush_row_starts_at_the_cards_inset() {
     assert_eq!(starts(vec![Row::plain("age".into()), Row::plain("age".into())], 1.0, 98.0), [at("+ 2 more", CARD_TEXT)]);
 }
 
-/// A value too long for its card is cut at its end, filling the card up to its inset, so what comes
-/// before it stays: one long word is cut inside it, where a plain row gives up the whole word.
+/// A row with a value too wide for its card keeps both in sight, at every zoom and down to the narrowest
+/// card: the value is cut, inside a word too, filling the card up to its inset, where what is before it
+/// leaves it a few characters; else that is shortened to its start and its end, and a short value stays whole.
+/// A plain row gives up the whole word.
 #[test]
-fn a_row_cut_anywhere_keeps_its_start_and_fills_the_card() {
+fn a_row_too_wide_keeps_its_value_in_sight() {
     let h = harness(ThemeKind::Light);
-    let text = format!("streetName : String = \"{}\"", "Crown".repeat(30));
-    let said = |cut_anywhere: bool, z: f32| {
-        let row = Row { lead: Lead::Flush, cut_anywhere, ..Row::plain(text.clone()) };
-        let rect = egui::Rect::from_min_size(egui::pos2(40.0, 40.0), egui::vec2(260.0, 120.0) * z);
+    let said = |label: &str, value: &str, marked: bool, width: f32, z: f32| {
+        let row = Row { lead: Lead::Flush, value_at: marked.then_some(label.len()), ..Row::plain(format!("{label} = {value}")) };
+        let rect = egui::Rect::from_min_size(egui::pos2(40.0, 40.0), egui::vec2(width, 120.0) * z);
         let d = drawn(&h, &card(instance("don", &["Person"]), vec![vec![row]]), rect, z, palette(false));
-        let (line, stretches) = d.texts.iter().find(|(_, s)| s[0].0.starts_with("streetName")).unwrap();
+        let (line, stretches) = d.texts.iter().find(|(_, s)| s[0].0.contains(" = ")).unwrap();
         (stretches[0].0.clone(), (rect.right() - line.right()) / z)
     };
+    let (long, crown) = ("emergencyContactAddressOfTheOwner", format!("\"{}\"", "Crown".repeat(30)));
     for z in [0.6, 1.0, 2.0] {
-        let (cut, left) = said(true, z);
-        assert!(cut.starts_with("streetName : String = \"Crown") && cut.ends_with('…'), "at {z}: {cut}");
+        let (cut, left) = said("streetName : String", &crown, true, 260.0, z);
+        assert!(cut.starts_with("streetName : String = \"Cro") && cut.ends_with('…'), "at {z}: {cut}");
         assert!((CARD_INSET - 1.0..CARD_INSET + 14.0).contains(&left), "at {z} it ends {left} before the edge");
+        for width in [120.0, 200.0, 260.0] {
+            for label in [long.to_string(), format!("{long} : Integer")] {
+                let (cut, left) = said(&label, "42", true, width, z);
+                assert!(cut.starts_with('e') && cut.contains('…') && cut.ends_with(" = 42"), "{width} at {z}: {cut}");
+                assert!((CARD_INSET - 1.0..CARD_INSET + 20.0).contains(&left), "{width} at {z} it ends {left} before the edge: {cut}");
+            }
+            let (cut, _) = said(long, &crown, true, width, z);
+            let (label, value) = cut.split_once(" = ").unwrap();
+            assert!(label.starts_with('e') && label.contains('…') && value.starts_with("\"C") && value.ends_with('…'), "{width} at {z}: {cut}");
+        }
     }
-    assert_eq!(said(false, 1.0).0, "streetName : String = …");
+    assert_eq!(said("age : Integer", "42", true, 260.0, 1.0).0, "age : Integer = 42", "one that fits stays as it is");
+    assert_eq!(said("streetName : String", &crown, false, 260.0, 1.0).0, "streetName : String = …");
+}
+
+/// Two long names that differ only where they would be shortened are shortened before that, so they
+/// never read the same; a name that differs where it is kept is shortened in its middle beside them.
+#[test]
+fn names_alike_are_shortened_where_they_stay_apart() {
+    let h = harness(ThemeKind::Light);
+    let said = |labels: &[&str], width: f32, z: f32| -> Vec<String> {
+        let row = |label: &&str| Row { lead: Lead::Flush, value_at: Some(label.len()), ..Row::plain(format!("{label} = 42")) };
+        let rect = egui::Rect::from_min_size(egui::pos2(40.0, 40.0), egui::vec2(width, 240.0) * z);
+        let d = drawn(&h, &card(instance("don", &["Person"]), vec![labels.iter().map(row).collect()]), rect, z, palette(false));
+        d.texts.iter().map(|(_, s)| s[0].0.clone()).filter(|t| t.contains(" = ")).collect()
+    };
+    let of = |part: &str| format!("^CustomerAccount{part}ContactDetails::age : Integer");
+    let (billing, shipping, other) = (of("Billing"), of("Shipping"), "emergencyContactAddressOfTheOwner");
+    for z in [0.6, 1.0, 2.0] {
+        for width in [120.0, 200.0, 260.0] {
+            let rows = said(&[&billing, &shipping, other], width, z);
+            assert!(rows[0].starts_with("^…B") && rows[1].starts_with("^…S") && rows[2].starts_with('e'), "{width} at {z}: {rows:?}");
+            assert!(rows.iter().all(|r| r.ends_with(" = 42")), "{width} at {z}: {rows:?}");
+        }
+    }
+    assert!(said(&[&billing, other], 260.0, 1.0)[0].starts_with("^Cust"), "with none like it");
+    // Alike in two places at once, no shortening of one tells it from all the others: each has its number.
+    let four: Vec<String> = ["Customer", "Supplier"]
+        .into_iter()
+        .flat_map(|who| ["Billing", "Shipping"].map(|what| format!("{who}Account{what}ContactDetails::age")))
+        .collect();
+    let four: Vec<&str> = four.iter().map(String::as_str).collect();
+    // So has each of two that start with more marks than a narrow card has room for.
+    let dashes = ["One", "Two", "Six"].map(|middle| format!("{0}{middle}{0}", "-".repeat(60)));
+    let dashes: Vec<&str> = dashes.iter().map(String::as_str).collect();
+    // A name may say itself what another's number would.
+    let aliases: Vec<&str> = four.iter().copied().chain(["1…::age", "2…ge", "1…LongerThanAnyCardIsWideEverywhere::age"]).collect();
+    for z in [0.6, 1.0, 2.0] {
+        for width in [120.0, 160.0, 200.0, 260.0] {
+            for names in [&four, &dashes, &aliases] {
+                let rows = said(names, width, z);
+                let apart: std::collections::BTreeSet<&String> = rows.iter().collect();
+                assert!(apart.len() == names.len() && rows.iter().all(|r| r.ends_with(" = 42")), "{width} at {z}: {rows:?}");
+            }
+        }
+    }
+    assert_eq!(said(&[&billing, &shipping], 600.0, 1.0)[0], format!("{billing} = 42"), "one that fits stays as it is");
 }

@@ -13,6 +13,10 @@
 //!
 //! A classifier's Properties end with its Instances (AR-970): the objects it classifies itself, a
 //! row each, a click selecting one ([`instances_section`]).
+//!
+//! On a UML structure diagram the Object tool makes a new object with its card ([`place_object`]),
+//! and an object dragged from Models gets a card of its own on each diagram it is dropped on
+//! ([`drop_object`]) (AR-945).
 
 use archforge_mof::{Obj, Store, Uuid};
 use archforge_uml::objects;
@@ -26,6 +30,12 @@ use archforge_shell_api::cx::Ctx;
 use archforge_shell_api::i18n::{fmt, tr, trn};
 use archforge_shell_api::notation_ui::{Row, Subject, Tree, Words};
 use archforge_shell_api::panels::{FIELD, PAD, PATH_SEP, ROW, control_cx, run_cx, section_cx};
+
+/// The Object tool's key (`workspace.tools.object`).
+pub(crate) const TOOL: &str = "object";
+/// The least width of the Object tool's card: its header is empty yet, and a name and a class given
+/// next, as in `don : Person`, are cut at the least width of a card sized by its header.
+const TOOL_CARD_WIDTH: f64 = 180.0;
 
 /// The Package select's id; its menu's rows add `.{i}`.
 pub const PACKAGE_ID: &str = "workspace.properties.object.package";
@@ -81,7 +91,8 @@ fn object_rows(store: &Store, o: Obj, depth: u8, t: &Tree<'_>) -> Vec<Row> {
     }
     let expandable = if t.filtering() { !under.is_empty() } else { has_slots(store, o) };
     let expanded = expandable && t.open(o);
-    let mut out: Vec<Row> = t.row(o, depth, "object", &icons::OBJECT, label).map(|row| Row { expandable, expanded, ..row }).into_iter().collect();
+    let mut out: Vec<Row> =
+        t.row(o, depth, "object", &icons::OBJECT, label).map(|row| Row { expandable, expanded, draggable: true, ..row }).into_iter().collect();
     if expanded {
         out.extend(under);
     }
@@ -157,6 +168,57 @@ fn set_classifiers(cx: &mut Ctx, object: Uuid, classifiers: Vec<Uuid>) {
         Ok(_) => cx.panels.notice = None,
         Err(e) => cx.panels.notice = Some(e),
     }
+}
+
+/// The Object tool: an object of no name and no classifier in the diagram's package, as Models' `+`
+/// adds one, and its card, sized by its header but no narrower than [`TOOL_CARD_WIDTH`] and centred
+/// under the click, as one undo step; then its name is open for typing, empty. A refusal is the
+/// canvas's notice and leaves neither.
+pub(crate) fn place_object(cx: &mut Ctx, d: Obj, x: f64, y: f64) {
+    cx.canvas.notice = None;
+    let Some(session) = cx.session.as_mut() else { return };
+    let store = session.doc();
+    let Some(package) = archforge_shell_api::editing::owner_of(store, d) else {
+        cx.canvas.notice = Some(tr("The diagram is of no package"));
+        return;
+    };
+    let (Ok(package_id), Ok(diagram_id)) = (store.uuid(package), store.uuid(d)) else { return };
+    let out = session.batch(&tr("Add object"), |b| {
+        let made = b.execute("uml.object.add", &json!({ "package": package_id.to_string() }))?;
+        let id = made.get("id").and_then(|i| i.as_str()).unwrap_or_default();
+        let made = Uuid::parse(id).and_then(|id| b.doc().by_uuid(id));
+        let (w, h) = made.map_or(archforge_uml::CLASS_SIZE, |o| archforge_uml::figures::object_size(b.doc(), o, d));
+        let w = w.max(TOOL_CARD_WIDTH);
+        let (px, py) = ((x - w / 2.0).round(), (y - h / 2.0).round());
+        b.execute("diagram.place", &json!({ "diagram": diagram_id.to_string(), "element": id, "x": px, "y": py, "width": w, "height": h }))?;
+        Ok(())
+    });
+    match out {
+        Ok(o) => {
+            let id_at = |i: usize| o.value.get(i).and_then(|v| v.get("id")).and_then(|v| v.as_str()).and_then(Uuid::parse);
+            if let (Some(object), Some(node)) = (id_at(0), id_at(1)) {
+                archforge_shell_api::editing::select_cx(cx, vec![object]);
+                cx.canvas.rename =
+                    Some(archforge_shell_api::editing::NodeRename { node, element: object, text: String::new(), opened: true, refused: None });
+                cx.canvas.focused = true;
+            }
+            cx.canvas.tool = archforge_shell_api::canvas::Tool::Select;
+        }
+        Err(e) => cx.canvas.notice = Some(archforge_shell_api::panels::refusal(cx.notation_uis, &e)),
+    }
+}
+
+/// An object dragged from Models onto a UML structure diagram: its card, sized by its header and
+/// centred where it was let go, as one undo step, then selected. One the diagram shows already is
+/// said so and left; one the diagram may not show, as on a profile's, is refused with the reason.
+pub(crate) fn drop_object(cx: &mut Ctx, d: Obj, o: Obj, at: (f64, f64)) {
+    let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
+    if archforge_shell_api::editing::on_diagram(store, d, o) {
+        cx.canvas.notice = Some(tr("Already on this diagram"));
+        return;
+    }
+    let size = archforge_uml::figures::object_size(store, o, d);
+    archforge_shell_api::editing::place_with_lines_cx(cx, d, o, at, size, &[], &archforge_uml::UmlNotation, &tr("Place object"));
 }
 
 /// An object's Properties: its Name, which renames it, empty making it anonymous, beside its

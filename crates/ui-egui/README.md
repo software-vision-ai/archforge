@@ -46,8 +46,8 @@ diagram tabs, the open diagram drawn read-only from the diagram metamodel in the
 with each notation's cards and lines as it describes them (`archforge_diagram::figure`: ER's
 table cards and crow's foot lines; its geometry that names no shell, the view's mapping and where lines, marks, handles and end texts sit, is `archforge-shell-api`'s `canvas`), notes, links and labels, pan and zoom, the minimap with the zoom control, the canvas
 toolbar, whose tools after Select and Pan are the open diagram kind's for its type, with More tools
-opening the Model menu's rows of the tools the type leaves off the bar (AR-961) (`kinds::DiagramKind`, the
-interface in `archforge-shell-api`'s `kinds` with the data types it hands across, what one frame's
+opening the Model menu's rows of the tools that neither a button of the type's bar nor its chevron's
+menu arms (AR-961, AR-945) (`kinds::DiagramKind`, the interface in `archforge-shell-api`'s `kinds` with the data types it hands across, what one frame's
 drawing reads (`canvas::Drawing`) and what a press asks for (`editing::Action`), re-exported under
 their old paths, while the shell keeps the kinds of the screens parts it is given (`Shell::new`) and
 asks them through thin forwarders over the whole shell (`kinds::kind_of`, `kinds::active_kind`, `kinds::active_type`,

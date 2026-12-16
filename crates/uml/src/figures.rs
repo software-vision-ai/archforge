@@ -23,6 +23,7 @@
 //! other figures (AR-570). The canvas draws these descriptions; rows, ends and keywords are written
 //! from plain values the cards fill from the model, as values from elsewhere can be (AR-669).
 
+use std::collections::{BTreeSet, HashMap};
 use std::convert::Infallible;
 use std::sync::Arc;
 
@@ -647,17 +648,45 @@ fn object_card(store: &Store, o: Obj, diagram: Obj) -> Card {
 
 /// The slots of the object `o` as its card on `diagram` lists them, in the object's order: each as
 /// [`crate::objects::slot_text`] writes it, `^` before an inherited feature and the type after one
-/// whose type the diagram shows ([`crate::slot_types`]), `^age : Integer = 42`. A row starts at the
-/// card's inset, as a slot has neither a key mark nor a visibility.
+/// whose type the diagram shows ([`crate::slot_types`]), `^age : Integer = 42`, and two features of one
+/// name with their classes, `Person::age = 42`. Two that still read alike, as a file may name a feature
+/// `age : Integer`, have their features' ids. A row starts at the
+/// card's inset, as a slot has neither a key mark nor a visibility. It says where its value starts, so a
+/// card too narrow for it shortens both and hides neither.
 fn slot_rows(store: &Store, o: Obj, diagram: Obj, room: &mut usize, hidden: &mut usize) -> Vec<Row> {
-    let slots = crate::objects::slots(store, o);
-    let listed = slots.get(..*room).unwrap_or(&slots);
-    let inherited = crate::slots::inherited_among(store, o, listed);
-    let typed = crate::slot_types::shown_among(store, diagram, listed);
-    capped(slots, room, hidden, |s| {
-        let text = crate::objects::slot_words(store, s, inherited.contains(&s), typed.contains(&s), MAX_ROW.saturating_add(1));
-        Row { lead: Lead::Flush, cut_anywhere: true, ..Row::plain(cut(text)) }
-    })
+    // The slots past the card's room are counted, never read.
+    let slots = store.listed(o, crate::instance_specification::SLOT).unwrap_or_default();
+    let listed: Vec<Obj> = slots.iter().take(*room).filter_map(Value::as_ref).collect();
+    *hidden = hidden.saturating_add(slots.len().saturating_sub(listed.len()));
+    let feature_of = |s: Obj| crate::slots::feature_of(store, s);
+    let features = listed.iter().filter_map(|s| feature_of(*s)).collect();
+    let inherited = crate::slots::inherited_among(store, &crate::objects::classifiers_of(store, o), &features);
+    let typed = crate::slot_types::shown_among(store, diagram, &listed);
+    // One more than a row holds, so that one written shorter reads as cut.
+    let chars = MAX_ROW.saturating_add(1);
+    let apart = crate::objects::named_apart(store, &listed, chars);
+    let row = |s: Obj, named: Option<&str>| {
+        let inherits = feature_of(s).is_some_and(|f| inherited.contains(&f));
+        let (text, value_at) = crate::objects::slot_words(store, s, named, inherits, typed.contains(&s), chars);
+        Row { lead: Lead::Flush, value_at: Some(value_at), ..Row::plain(cut(text)) }
+    };
+    let mut rows = capped(listed.clone(), room, hidden, |s| row(s, apart.get(&s).map(String::as_str)));
+    // The names are apart, but not yet with a mark, a type or a value after them.
+    let mut alike: BTreeSet<Obj> = BTreeSet::new();
+    let mut read: HashMap<(bool, &str), Obj> = HashMap::new();
+    for (row, f) in rows.iter().zip(&listed).filter_map(|(row, s)| Some((row, feature_of(*s)?))) {
+        let label = row.value_at.and_then(|at| row.text.get(..at)).unwrap_or_default();
+        for said in [(true, label), (false, row.text.as_str())] {
+            alike.extend(read.insert(said, f).filter(|other| *other != f).into_iter().flat_map(|other| [other, f]));
+        }
+    }
+    for (shown, s) in rows.iter_mut().zip(&listed) {
+        if let Some(f) = feature_of(*s).filter(|f| alike.contains(f)) {
+            let name = apart.get(s).cloned().unwrap_or_else(|| crate::objects::in_row(&name(store, f), MAX_ROW / 2).into_owned());
+            *shown = row(*s, Some(&format!("{name} {}", store.uuid(f).map(|id| id.to_string()).unwrap_or_default())));
+        }
+    }
+    rows
 }
 
 /// The size a new node of the object `o` takes on `diagram` when none is named: its card's height,
