@@ -446,14 +446,18 @@ pub(crate) fn named_apart(store: &Store, held: &[Obj]) -> BTreeMap<Obj, String> 
 }
 
 /// Each of `features` by its name behind as few of its owners' as tell it from the others, `age`,
-/// `Person::age`, `Shop::Person::age`, or behind all where none do, as a file may have it. No more than
-/// `each` characters of a name are read.
+/// `Person::age`, `Shop::Person::age`, or behind all where none do, as a file may have it. A name longer than
+/// `each` characters is written by its start and its end, where two long names differ.
 fn told_apart(store: &Store, features: BTreeSet<Obj>, each: usize) -> BTreeMap<Obj, String> {
     let below_the_model = |o: &Obj| store.class_of(*o).ok() != Some(archforge_core::MODEL);
     let owner = |o: Obj| store.container(o).ok().flatten().map(|(owner, _)| owner).filter(below_the_model);
     let shared = |o: Obj| crate::figures::shared_name(store, o).unwrap_or_default();
     let cut = |name: &str| match name.char_indices().nth(each) {
-        Some((at, _)) => format!("{}…", name.get(..at).unwrap_or_default()),
+        Some(_) => {
+            let half = each / 2;
+            let from = name.char_indices().rev().take(half).last().map_or(name.len(), |(at, _)| at);
+            name.chars().take(half).chain(['…']).chain(name.get(from..).unwrap_or_default().chars()).collect()
+        }
         None => name.to_string(),
     };
     let mut out = BTreeMap::new();

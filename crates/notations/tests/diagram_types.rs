@@ -560,6 +560,11 @@ fn a_comparison_lists_a_shown_types_tag_made_an_ordinary_one() {
         let tags: Vec<_> = found.iter().filter(|f| f.class == archforge_core::TAG).map(|f| f.kind).collect();
         assert_eq!(tags, [kind], "{found:?}");
     }
+    // Made a diagram type's tag, it is one that keeps a fact about a diagram on both sides.
+    st.set(t, archforge_core::tag::NAME, Value::str("archforge.diagram-type.package")).unwrap();
+    st.set(t, archforge_core::tag::VALUE, Value::str(archforge_diagram::types::TAG_MARK)).unwrap();
+    let found = classified(&NOTATIONS, &shown, &state(&st), |_| {}).unwrap();
+    assert!(found.iter().all(|f| f.class != archforge_core::TAG), "{found:?}");
 }
 
 /// An element a merge lost leaves the list of a tag that keeps a fact about a diagram, and the project
