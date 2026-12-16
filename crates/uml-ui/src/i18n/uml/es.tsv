@@ -931,6 +931,11 @@ str		Remove value {n} of {name}	Quitar el valor {n} de {name}
 str		Clear the slot of {name}	Borrar la ranura de {name}
 str		Replace…	Reemplazar…
 str		Replace the value of {name}	Reemplazar el valor de {name}
+str		Type to filter	Escribe para filtrar
+str		No object matches.	Ningún objeto coincide.
+str		No object is an instance of {name} yet.	Ningún objeto es todavía instancia de {name}.
+str		Every instance of {name} is a value here already.	Todas las instancias de {name} ya son valores aquí.
+str		{package}, {n} of {count}	{package}, {n} de {count}
 str		Show type on this diagram	Mostrar el tipo en este diagrama
 str		Show the type of {name} on this diagram	Mostrar el tipo de {name} en este diagrama
 str		Quotes are part of the text. A double quote in it is written \"; typed without the backslash, it reads the same.	Las comillas forman parte del texto. Una comilla doble se escribe en él \"; escrita sin la barra invertida, se lee igual.

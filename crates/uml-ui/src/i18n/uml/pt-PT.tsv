@@ -931,6 +931,11 @@ str		Remove value {n} of {name}	Remover o valor {n} de {name}
 str		Clear the slot of {name}	Limpar a ranhura de {name}
 str		Replace…	Substituir…
 str		Replace the value of {name}	Substituir o valor de {name}
+str		Type to filter	Escreva para filtrar
+str		No object matches.	Nenhum objeto corresponde.
+str		No object is an instance of {name} yet.	Ainda nenhum objeto é instância de {name}.
+str		Every instance of {name} is a value here already.	Todas as instâncias de {name} já são valores aqui.
+str		{package}, {n} of {count}	{package}, {n} de {count}
 str		Show type on this diagram	Mostrar o tipo neste diagrama
 str		Show the type of {name} on this diagram	Mostrar o tipo de {name} neste diagrama
 str		Quotes are part of the text. A double quote in it is written \"; typed without the backslash, it reads the same.	As aspas fazem parte do texto. Nele, uma aspa dupla escreve-se \"; escrita sem a barra invertida, lê-se da mesma forma.

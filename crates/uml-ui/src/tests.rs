@@ -95,7 +95,8 @@ fn select(tc: &mut TestContext, id: &str) {
 /// UML's Properties for the element selected in `tc`, drawn in a harness of `size` in English and
 /// the appearance `theme`, as the shell draws it: each frame UML is told of the selection, then
 /// draws its own panel in place of the selection's when it has one, else the body of the element
-/// selected, in a column of the panel's width at the window's right, from its top. The shell's
+/// selected, what was open for another closed first, in a column of the panel's width at the window's
+/// right, from its top. The shell's
 /// heading, description and scroll around the body are not drawn: the harness is tall enough for
 /// the whole body.
 fn properties(tc: TestContext, theme: Appearance, size: egui::Vec2) -> Harness<'static, TestContext> {
@@ -113,6 +114,10 @@ fn properties(tc: TestContext, theme: Appearance, size: egui::Vec2) -> Harness<'
             Some(Subject::of(o, st.uuid(o).ok(), st.class_of(o).ok(), UmlUi.words(st, o)?))
         });
         if let Some(subject) = subject {
+            if cx.panels.editors_for != subject.id {
+                cx.panels.editors_for = subject.id;
+                cx.notation_states.close_editors(&mut cx.panels.menu);
+            }
             UmlUi.body(cx, ui, p, r, 0.0, &subject);
         }
     })

@@ -931,6 +931,11 @@ str		Remove value {n} of {name}	Wert {n} von {name} entfernen
 str		Clear the slot of {name}	Slot von {name} leeren
 str		Replace…	Ersetzen…
 str		Replace the value of {name}	Wert von {name} ersetzen
+str		Type to filter	Zum Filtern tippen
+str		No object matches.	Kein Objekt passt.
+str		No object is an instance of {name} yet.	Noch ist kein Objekt eine Instanz von {name}.
+str		Every instance of {name} is a value here already.	Jede Instanz von {name} ist hier bereits ein Wert.
+str		{package}, {n} of {count}	{package}, {n} von {count}
 str		Show type on this diagram	Typ in diesem Diagramm zeigen
 str		Show the type of {name} on this diagram	Typ von {name} in diesem Diagramm zeigen
 str		Quotes are part of the text. A double quote in it is written \"; typed without the backslash, it reads the same.	Anführungszeichen gehören zum Text. Ein doppeltes steht darin als \"; ohne den umgekehrten Schrägstrich getippt, wird es gleich gelesen.

@@ -930,6 +930,11 @@ str		Remove value {n} of {name}	Remove value {n} of {name}
 str		Clear the slot of {name}	Clear the slot of {name}
 str		Replace…	Replace…
 str		Replace the value of {name}	Replace the value of {name}
+str		Type to filter	Type to filter
+str		No object matches.	No object matches.
+str		No object is an instance of {name} yet.	No object is an instance of {name} yet.
+str		Every instance of {name} is a value here already.	Every instance of {name} is a value here already.
+str		{package}, {n} of {count}	{package}, {n} of {count}
 str		Show type on this diagram	Show type on this diagram
 str		Show the type of {name} on this diagram	Show the type of {name} on this diagram
 str		Quotes are part of the text. A double quote in it is written \"; typed without the backslash, it reads the same.	Quotes are part of the text. A double quote in it is written \"; typed without the backslash, it reads the same.

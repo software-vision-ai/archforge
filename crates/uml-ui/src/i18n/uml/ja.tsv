@@ -931,6 +931,11 @@ str		Remove value {n} of {name}	{name} の値 {n} を外す
 str		Clear the slot of {name}	{name} のスロットを消去
 str		Replace…	置き換え…
 str		Replace the value of {name}	{name} の値を置き換え
+str		Type to filter	入力して絞り込み
+str		No object matches.	一致するオブジェクトはありません。
+str		No object is an instance of {name} yet.	{name} のインスタンスであるオブジェクトはまだありません。
+str		Every instance of {name} is a value here already.	{name} のインスタンスはすべて、すでにここの値です。
+str		{package}, {n} of {count}	{package}、{count} 件中 {n} 件目
 str		Show type on this diagram	この図に型を表示
 str		Show the type of {name} on this diagram	この図に {name} の型を表示
 str		Quotes are part of the text. A double quote in it is written \"; typed without the backslash, it reads the same.	引用符は文字列の一部です。二重引用符は \" と表記されます。バックスラッシュなしで入力しても同じに読まれます。

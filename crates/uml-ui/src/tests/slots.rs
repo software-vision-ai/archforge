@@ -607,3 +607,395 @@ fn a_strings_field_says_what_it_does_with_quotes() {
         assert!(painted(&h).iter().any(|t| t == "\\\"Rex\\\""), "{typed}: each written with its backslash");
     }
 }
+
+/// The model the lists of objects are drawn for. In Family: the interface Keeper, the class Person
+/// that realizes it, Employee specializing Person, Vet, which has no object, and Dog with owner :
+/// Person, keeper : Keeper, vet : Vet, walkers : Person `[0..*]` and callers : Person `[0..*]` that
+/// may repeat; rex and tess of Dog; jim of Person, ann of Employee and one of Person without a name.
+/// Gives the context with rex selected, and the ids by name, the one without a name under `unnamed`.
+fn family() -> (TestContext, BTreeMap<&'static str, Uuid>) {
+    let mut tc = context();
+    let mut made = BTreeMap::new();
+    let family = add(&mut tc, &mut made, "Family", "uml.package.add", json!({ "name": "Family" }));
+    let keeper = add(&mut tc, &mut made, "Keeper", "uml.interface.add", json!({ "package": family, "name": "Keeper" }));
+    let mut class = |name: &'static str| add(&mut tc, &mut made, name, "uml.class.add", json!({ "package": family, "name": name }));
+    let [person, employee, vet, dog] = ["Person", "Employee", "Vet", "Dog"].map(&mut class);
+    add(&mut tc, &mut made, "keeps", "uml.realization.add", json!({ "class": person, "interface": keeper }));
+    add(&mut tc, &mut made, "is-a", "uml.generalization.add", json!({ "specific": employee, "general": person }));
+    for (name, ty, multiplicity, unique) in [
+        ("owner", &person, "1", true),
+        ("keeper", &keeper, "1", true),
+        ("vet", &vet, "1", true),
+        ("walkers", &person, "0..*", true),
+        ("callers", &person, "0..*", false),
+    ] {
+        let params = json!({ "class": dog, "name": name, "type": ty, "multiplicity": multiplicity, "unique": unique });
+        add(&mut tc, &mut made, name, "uml.attribute.add", params);
+    }
+    for (key, name, classifier) in
+        [("rex", "rex", &dog), ("tess", "tess", &dog), ("jim", "jim", &person), ("ann", "ann", &employee), ("unnamed", "", &person)]
+    {
+        add(&mut tc, &mut made, key, "uml.object.add", json!({ "package": family, "name": name, "classifiers": [classifier] }));
+    }
+    select(&mut tc, &made["rex"].to_string());
+    (tc, made)
+}
+
+/// Adds what `cmd` makes of `params` to `made` under `key`; gives its id.
+fn add(tc: &mut TestContext, made: &mut BTreeMap<&'static str, Uuid>, key: &'static str, cmd: &str, params: Json) -> String {
+    let out = run(tc, cmd, params).unwrap_or_else(|e| panic!("{cmd} {key}: {e}"));
+    let id = out["id"].as_str().unwrap().to_string();
+    made.insert(key, Uuid::parse(&id).unwrap());
+    id
+}
+
+/// The rows of the open list of `feature`'s value at `place`, in the order drawn, each by its
+/// object's name in `made`, or by its key when it is no object's.
+fn listed(h: &Panel, made: &BTreeMap<&str, Uuid>, feature: &str, place: usize) -> Vec<String> {
+    let stem = format!("{}.", at(made, feature, &format!("value.{place}")));
+    let named = |key: String| made.iter().find(|(_, id)| id.to_string() == key).map_or(key, |(name, _)| name.to_string());
+    let rows = h.state().registry.entries().iter().filter(|e| e.kind == "menu-item");
+    rows.filter_map(|e| e.id.strip_prefix(&stem)).map(|key| named(key.to_string())).collect()
+}
+
+/// Presses the row of `object` in the open list of `feature`'s value at `place`.
+fn pick(h: &mut Panel, made: &BTreeMap<&str, Uuid>, feature: &str, place: usize, object: &str) {
+    press(h, &format!("{}.{}", at(made, feature, &format!("value.{place}")), made[object]));
+}
+
+/// Types `text` where the keyboard is, as the keys give it: a space is a press of Space too.
+fn types(h: &mut Panel, text: &str) {
+    for c in text.chars() {
+        if c == ' ' {
+            h.key_down(egui::Key::Space);
+        }
+        h.event(egui::Event::Text(c.into()));
+        h.key_up(egui::Key::Space);
+        h.run();
+    }
+}
+
+/// `objects` as `uml.slot.list` gives them, each by its id in `made` and as it is said.
+fn objects(made: &BTreeMap<&str, Uuid>, objects: &[(&str, &str)]) -> Json {
+    objects.iter().map(|(key, said)| json!({ "id": made[key].to_string(), "name": said })).collect()
+}
+
+/// A box opens a list of the objects its attribute takes and no other, in the order Models lists
+/// them, each by its header: the type's own, a specializing class's, and for an interface those of a
+/// class that realizes it. No text on screen holds an id.
+#[test]
+fn the_list_offers_the_objects_the_attribute_takes_by_their_headers() {
+    let (tc, made) = family();
+    let mut h = panel(tc);
+    for feature in ["owner", "keeper"] {
+        assert!(listed(&h, &made, feature, 0).is_empty(), "{feature}: shut");
+        press(&mut h, &at(&made, feature, "value.0"));
+        assert_eq!(listed(&h, &made, feature, 0), ["not-shown", "jim", "ann", "unnamed"], "{feature}");
+        let shown = painted(&h);
+        for row in ["jim : Person", "ann : Employee", ": Person"] {
+            assert!(shown.iter().any(|t| t == row), "{feature}: {row} in {shown:?}");
+        }
+        let ids: Vec<String> = made.values().map(Uuid::to_string).collect();
+        assert!(!shown.iter().any(|t| ids.iter().any(|id| t.contains(&id[..8]))), "{feature}: {shown:?}");
+        press(&mut h, &at(&made, feature, "value.0"));
+        assert!(listed(&h, &made, feature, 0).is_empty(), "{feature}: its box shuts it");
+    }
+}
+
+/// Picking an object is one undo step, by its id; picking the one already there is none, and the list
+/// opens with that one ticked; `not shown` clears the slot, and null gives way to a pick. The box
+/// shows the object by its name, or its header when it has none.
+#[test]
+fn a_pick_is_one_step_and_the_object_already_there_is_none() {
+    let (tc, made) = family();
+    let rex = made["rex"];
+    let mut h = panel(tc);
+    let owner = at(&made, "owner", "value.0");
+    for (object, said) in [("jim", "jim"), ("unnamed", ": Person")] {
+        one_step(&mut h, rex, "owner", objects(&made, &[(object, said)]), |h| {
+            press(h, &owner);
+            pick(h, &made, "owner", 0, object);
+        });
+        assert!(h.query_by_label(&format!("owner: {said}")).is_some() && painted(&h).iter().any(|t| t == said), "{said}");
+        let was = revision(h.state());
+        press(&mut h, &owner);
+        pick(&mut h, &made, "owner", 0, object);
+        assert!(listed(&h, &made, "owner", 0).is_empty(), "{said}: shut");
+        assert_eq!((revision(h.state()), h.state().panels.notice.clone()), (was, None), "{said}: no step");
+    }
+    press(&mut h, &owner);
+    let ticked = |h: &Panel, row: &str| h.get_by_label(row).accesskit_node().data().is_selected() == Some(true);
+    assert!(ticked(&h, ": Person") && !ticked(&h, "jim : Person"));
+    one_step(&mut h, rex, "owner", Json::Null, |h| press(h, &format!("{owner}.{}", crate::uml_object_pick::NOT_SHOWN)));
+    press(&mut h, &at(&made, "owner", "null"));
+    assert!(h.query_by_label("owner: explicitly null").is_some());
+    one_step(&mut h, rex, "owner", objects(&made, &[("ann", "ann")]), |h| {
+        press(h, &owner);
+        pick(h, &made, "owner", 0, "ann");
+    });
+}
+
+/// Objects that read alike say what tells them apart: the package that holds each, and which of them
+/// it is where one package holds several. The one picked is the one written, and the box and the list
+/// know it from its namesake.
+#[test]
+fn objects_that_read_alike_are_told_apart_and_the_one_picked_is_written() {
+    let (mut tc, mut made) = family();
+    let (rex, family, person) = (made["rex"], made["Family"].to_string(), made["Person"].to_string());
+    let work = add(&mut tc, &mut made, "Work", "uml.package.add", json!({ "parent": family, "name": "Work" }));
+    for (key, name, package) in [("other jim", "Jim", &work), ("second unnamed", "", &family)] {
+        add(&mut tc, &mut made, key, "uml.object.add", json!({ "package": package, "name": name, "classifiers": [person] }));
+    }
+    select(&mut tc, &rex.to_string());
+    let mut h = panel(tc);
+    let owner = at(&made, "owner", "value.0");
+    let rows = [
+        ("jim", "jim : Person · Family"),
+        ("other jim", "Jim : Person · Family › Work"),
+        ("unnamed", ": Person · Family, 1 of 2"),
+        ("second unnamed", ": Person · Family, 2 of 2"),
+    ];
+    press(&mut h, &owner);
+    for (_, said) in rows {
+        assert!(h.query_by_label(said).is_some(), "{said}: {:?}", painted(&h));
+    }
+    assert!(h.query_by_label("ann : Employee").is_some(), "read alike by none, it says no package");
+    press(&mut h, &owner);
+    for (key, said) in rows {
+        press(&mut h, &owner);
+        pick(&mut h, &made, "owner", 0, key);
+        assert_eq!(values(&mut h, rex, "owner")[0]["id"], made[key].to_string(), "{said}");
+        press(&mut h, &owner);
+        let ticked = |row: &str| h.get_by_label(row).accesskit_node().data().is_selected() == Some(true);
+        assert_eq!(rows.map(|(_, row)| ticked(row)), rows.map(|(_, row)| row == said), "{said}: ticked alone");
+        press(&mut h, &owner);
+    }
+}
+
+/// What is typed while the list is open leaves the rows that hold it in any part of their text, a
+/// space among it, and Backspace takes it back; Enter picks the row reached, the first left as it is
+/// typed, and the arrows walk them. Escape, Tab and a press elsewhere shut the list and write nothing.
+#[test]
+fn typing_filters_the_list_and_the_keys_walk_and_pick() {
+    let (tc, made) = family();
+    let rex = made["rex"];
+    let mut h = panel(tc);
+    let (owner, none) = (at(&made, "owner", "value.0"), egui::Modifiers::NONE);
+    press(&mut h, &owner);
+    assert!(focused(&h, &owner), "the box has the keyboard");
+    types(&mut h, "n : EMP");
+    assert_eq!(listed(&h, &made, "owner", 0), ["ann"]);
+    assert!(painted(&h).iter().any(|t| t == "Filter: n : EMP"), "{:?}", painted(&h));
+    for _ in 0..7 {
+        key(&mut h, egui::Key::Backspace, none);
+    }
+    assert_eq!(listed(&h, &made, "owner", 0), ["not-shown", "jim", "ann", "unnamed"], "as it opened");
+    types(&mut h, "zz");
+    assert!(listed(&h, &made, "owner", 0).is_empty() && painted(&h).iter().any(|t| t == "No object matches."));
+    let was = revision(h.state());
+    key(&mut h, egui::Key::Enter, none);
+    key(&mut h, egui::Key::Escape, none);
+    assert!(!ids(&h).contains(&format!("{owner}.filter")), "shut");
+    press(&mut h, &owner);
+    assert_eq!(listed(&h, &made, "owner", 0).len(), 4, "opened anew, nothing is typed");
+    key(&mut h, egui::Key::ArrowDown, none);
+    key(&mut h, egui::Key::Tab, none);
+    assert!(listed(&h, &made, "owner", 0).is_empty(), "Tab leaves it");
+    press(&mut h, &owner);
+    key(&mut h, egui::Key::ArrowDown, none);
+    click(&mut h, egui::pos2(20.0, 20.0));
+    assert!(listed(&h, &made, "owner", 0).is_empty(), "a press elsewhere");
+    assert_eq!((values(&mut h, rex, "owner"), revision(h.state())), (Json::Null, was), "nothing was written");
+    one_step(&mut h, rex, "owner", objects(&made, &[("ann", "ann")]), |h| {
+        press(h, &owner);
+        types(h, "ann");
+        key(h, egui::Key::Enter, none);
+    });
+    // Opened by the keyboard, at the object it is: one up is jim, and its Enter picks nothing yet.
+    key(&mut h, egui::Key::Enter, none);
+    assert_eq!(listed(&h, &made, "owner", 0).len(), 4, "Enter opens it");
+    one_step(&mut h, rex, "owner", objects(&made, &[("jim", "jim")]), |h| {
+        key(h, egui::Key::ArrowUp, none);
+        key(h, egui::Key::Enter, none);
+    });
+}
+
+/// Several objects have a box each: one more is picked from the list Add value opens, one is changed
+/// or removed, and the others stay, in their places. An attribute that has each once leaves out of a
+/// box's list the objects at its other places; one that may repeat leaves out none.
+#[test]
+fn several_objects_have_a_box_each_and_one_is_offered_once_where_it_may_not_repeat() {
+    let (tc, made) = family();
+    let rex = made["rex"];
+    let mut h = panel(tc);
+    let (jim, ann, unnamed) = (("jim", "jim"), ("ann", "ann"), ("unnamed", ": Person"));
+    let (walker, add) = (|i: usize| at(&made, "walkers", &format!("value.{i}")), at(&made, "walkers", "add"));
+    assert!(!ids(&h).contains(&add), "its first value has the line's own box");
+    press(&mut h, &walker(0));
+    assert_eq!(listed(&h, &made, "walkers", 0), ["jim", "ann", "unnamed"], "nothing is cleared by a row here");
+    one_step(&mut h, rex, "walkers", objects(&made, &[jim]), |h| pick(h, &made, "walkers", 0, "jim"));
+    let was = revision(h.state());
+    press(&mut h, &add);
+    assert!(focused(&h, &walker(1)) && revision(h.state()) == was, "its list opens and nothing is written yet");
+    assert_eq!(listed(&h, &made, "walkers", 1), ["ann", "unnamed"], "jim walks rex already");
+    key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    assert!(!ids(&h).contains(&walker(1)) && ids(&h).contains(&add), "given up");
+    for (place, object, after) in [(1, "ann", vec![jim, ann]), (2, "unnamed", vec![jim, ann, unnamed])] {
+        one_step(&mut h, rex, "walkers", objects(&made, &after), |h| {
+            press(h, &add);
+            pick(h, &made, "walkers", place, object);
+        });
+    }
+    press(&mut h, &add);
+    assert!(painted(&h).iter().any(|t| t == "Every instance of Person is a value here already."), "{:?}", painted(&h));
+    key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    one_step(&mut h, rex, "walkers", objects(&made, &[jim, unnamed]), |h| press(h, &format!("{}.remove", walker(1))));
+    press(&mut h, &walker(0));
+    assert_eq!(listed(&h, &made, "walkers", 0), ["jim", "ann"], "its own object and those at no place");
+    one_step(&mut h, rex, "walkers", objects(&made, &[ann, unnamed]), |h| pick(h, &made, "walkers", 0, "ann"));
+    assert!(h.query_by_label("walkers, value 2: : Person").is_some(), "each box says which value it is");
+    for place in 0..2 {
+        press(&mut h, &if place == 0 { at(&made, "callers", "value.0") } else { at(&made, "callers", "add") });
+        assert_eq!(listed(&h, &made, "callers", place), ["jim", "ann", "unnamed"], "{place}");
+        pick(&mut h, &made, "callers", place, "jim");
+    }
+    assert_eq!(values(&mut h, rex, "callers"), objects(&made, &[jim, jim]));
+}
+
+/// With no object to pick the list says so, naming the type, and offers no row and no field.
+#[test]
+fn a_type_without_an_object_says_so_in_place_of_the_rows() {
+    let (tc, made) = family();
+    let mut h = panel(tc);
+    let vet = at(&made, "vet", "value.0");
+    press(&mut h, &vet);
+    assert!(painted(&h).iter().any(|t| t == "No object is an instance of Vet yet."), "{:?}", painted(&h));
+    assert!(listed(&h, &made, "vet", 0).is_empty());
+    let field = |h: &Panel| h.state().registry.entries().iter().any(|e| e.id.starts_with(&vet) && e.kind == "field");
+    assert!(!field(&h));
+    let was = revision(h.state());
+    types(&mut h, "jim");
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    assert!(!field(&h) && revision(h.state()) == was);
+}
+
+/// Text an older build left where an object belongs is only read, and Replace… opens the list, which
+/// changes nothing until an object is picked.
+#[test]
+fn a_text_left_where_an_object_belongs_is_replaced_from_the_list() {
+    let (mut tc, made) = family();
+    let rex = made["rex"];
+    filed(&mut tc, 0xa0, |st| {
+        let (o, owner) = (st.by_uuid(rex).unwrap(), st.by_uuid(made["owner"]).unwrap());
+        let text = told(st, archforge_uml::OPAQUE_EXPRESSION, archforge_uml::opaque_expression::BODY, "jim");
+        slot(st, o, owner, text);
+    });
+    select(&mut tc, &rex.to_string());
+    let mut h = panel(tc);
+    let (kept, replace) = (json!([{ "kind": "OpaqueExpression", "text": "jim" }]), at(&made, "owner", "replace"));
+    assert!(h.query_by_label("owner : Person: read only, OpaqueExpression · jim").is_some());
+    assert!(!ids(&h).contains(&at(&made, "owner", "value.0")), "no box");
+    press(&mut h, &replace);
+    assert_eq!(listed(&h, &made, "owner", 0), ["jim", "ann", "unnamed"], "nothing is cleared here");
+    key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    assert!(ids(&h).contains(&replace));
+    assert_eq!(values(&mut h, rex, "owner"), kept);
+    one_step(&mut h, rex, "owner", objects(&made, &[("jim", "jim")]), |h| {
+        press(h, &replace);
+        pick(h, &made, "owner", 0, "jim");
+    });
+}
+
+/// A list open as the selection moves on shuts, so no row of it and no key picks for the object shown
+/// next, which has the same attribute. One open for a value that goes shuts too.
+#[test]
+fn a_list_left_open_shuts_as_its_value_is_no_longer_shown() {
+    let (tc, made) = family();
+    let (rex, tess) = (made["rex"], made["tess"]);
+    let mut h = panel(tc);
+    press(&mut h, &at(&made, "owner", "value.0"));
+    key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
+    key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
+    let was = revision(h.state());
+    select(h.state_mut(), &tess.to_string());
+    h.run();
+    assert!(listed(&h, &made, "owner", 0).is_empty() && h.state().panels.menu.is_none(), "shut");
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    assert_eq!((values(&mut h, tess, "owner"), values(&mut h, rex, "owner"), revision(h.state())), (Json::Null, Json::Null, was));
+    run(h.state_mut(), "uml.slot.set", json!({ "object": tess.to_string(), "feature": "walkers", "values": ["jim"] })).unwrap();
+    h.run();
+    press(&mut h, &at(&made, "walkers", "add"));
+    assert!(h.state().panels.menu.is_some());
+    h.state_mut().session.as_mut().unwrap().undo().unwrap();
+    h.run();
+    assert_eq!(h.state().panels.menu, None, "there is no place for one more");
+}
+
+/// A list longer than the window scrolls under the line of its filter: the row the arrows reach is
+/// always whole in sight, and it opens at the object the value is.
+#[test]
+fn a_long_list_scrolls_to_the_row_reached() {
+    let (mut tc, made) = family();
+    let (rex, family, person) = (made["rex"], made["Family"].to_string(), made["Person"].to_string());
+    let mut many = Vec::new();
+    for n in 0..60 {
+        let params = json!({ "package": family, "name": format!("p{n:02}"), "classifiers": [person] });
+        many.push(run(&mut tc, "uml.object.add", params).unwrap()["id"].as_str().unwrap().to_string());
+    }
+    select(&mut tc, &rex.to_string());
+    let mut h = properties(tc, Appearance::Light, egui::vec2(900.0, 600.0));
+    let owner = at(&made, "owner", "value.0");
+    let whole = |h: &Panel, n: usize| {
+        let row = rect_of(h, &format!("{owner}.{}", many[n]));
+        assert!(row.height() > 29.0 && row.bottom() < 592.0 && row.top() > rect_of(h, &format!("{owner}.filter")).bottom(), "p{n}: {row:?}");
+    };
+    press(&mut h, &owner);
+    assert!(!ids(&h).contains(&format!("{owner}.{}", many[40])), "out of sight");
+    // not shown, jim, ann and the one without a name come first.
+    for down in 1..=44 {
+        key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
+        if down > 4 {
+            whole(&h, down - 5);
+        }
+    }
+    one_step(&mut h, rex, "owner", json!([{ "id": many[39], "name": "p39" }]), |h| key(h, egui::Key::Enter, egui::Modifiers::NONE));
+    press(&mut h, &owner);
+    whole(&h, 39);
+    key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
+    whole(&h, 40);
+}
+
+/// A screen reader hears the attribute, its value and that the box opens a list, whether it is open,
+/// and the row the keys reached, each row by the whole of its text.
+#[test]
+fn a_screen_reader_hears_the_box_and_the_row_reached() {
+    let (tc, made) = family();
+    let mut h = panel(tc);
+    let state = |h: &Panel| {
+        let node = h.get_by_label("owner: not shown");
+        let node = node.accesskit_node();
+        (node.role(), node.data().is_expanded(), node.data().active_descendant())
+    };
+    assert_eq!(state(&h), (egui::accesskit::Role::ComboBox, Some(false), None));
+    press(&mut h, &at(&made, "owner", "value.0"));
+    types(&mut h, "ann");
+    let ann = h.get_by_label("ann : Employee").accesskit_node().data().is_selected();
+    assert_eq!(ann, None, "reached, it is not the value yet");
+    let (role, open, reached) = state(&h);
+    assert_eq!((role, open), (egui::accesskit::Role::ComboBox, Some(true)));
+    assert_eq!(reached, Some(archforge_shell_api::panels::menu_row_id(&at(&made, "owner", "value.0"), ("ann : Employee", ""), 0).accesskit_id()));
+}
+
+/// A version shown opens no list and changes nothing.
+#[test]
+fn a_version_shown_opens_no_list() {
+    let (mut tc, made) = family();
+    tc.looking_only = true;
+    let mut h = panel(tc);
+    let (owner, was) = (at(&made, "owner", "value.0"), revision(h.state()));
+    press(&mut h, &owner);
+    assert!(listed(&h, &made, "owner", 0).is_empty() && h.state().panels.menu.is_none());
+    types(&mut h, "jim");
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    assert_eq!(revision(h.state()), was);
+}

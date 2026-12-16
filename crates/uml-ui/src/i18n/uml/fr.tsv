@@ -931,6 +931,11 @@ str		Remove value {n} of {name}	Retirer la valeur {n} de {name}
 str		Clear the slot of {name}	Effacer l’emplacement de {name}
 str		Replace…	Remplacer…
 str		Replace the value of {name}	Remplacer la valeur de {name}
+str		Type to filter	Saisissez pour filtrer
+str		No object matches.	Aucun objet ne correspond.
+str		No object is an instance of {name} yet.	Aucun objet n’est encore une instance de {name}.
+str		Every instance of {name} is a value here already.	Chaque instance de {name} est déjà une valeur ici.
+str		{package}, {n} of {count}	{package}, {n} sur {count}
 str		Show type on this diagram	Voir le type dans ce diagramme
 str		Show the type of {name} on this diagram	Afficher le type de {name} dans ce diagramme
 str		Quotes are part of the text. A double quote in it is written \"; typed without the backslash, it reads the same.	Les guillemets font partie du texte. Un guillemet droit s’y écrit \" ; tapé sans la barre oblique inverse, il se lit de même.

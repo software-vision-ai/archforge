@@ -931,6 +931,11 @@ str		Remove value {n} of {name}	移除 {name} 的值 {n}
 str		Clear the slot of {name}	清除 {name} 的槽
 str		Replace…	替换…
 str		Replace the value of {name}	替换 {name} 的值
+str		Type to filter	输入以筛选
+str		No object matches.	没有匹配的对象。
+str		No object is an instance of {name} yet.	还没有对象是 {name} 的实例。
+str		Every instance of {name} is a value here already.	{name} 的每个实例都已是此处的值。
+str		{package}, {n} of {count}	{package}，第 {n} 个，共 {count} 个
 str		Show type on this diagram	在此图中显示类型
 str		Show the type of {name} on this diagram	在此图中显示 {name} 的类型
 str		Quotes are part of the text. A double quote in it is written \"; typed without the backslash, it reads the same.	引号是文本的一部分。其中的双引号写作 \"；不加反斜杠输入，读取结果相同。
