@@ -649,7 +649,9 @@ fn object_card(store: &Store, o: Obj, diagram: Obj) -> Card {
 /// [`crate::objects::slot_text`] writes it, `^` before an inherited feature and the type after one
 /// whose type the diagram shows ([`crate::slot_types`]), `^age : Integer = 42`, and two features of one
 /// name with their classes, `Person::age = 42`. A row starts at the
-/// card's inset, as a slot has neither a key mark nor a visibility.
+/// card's inset, as a slot has neither a key mark nor a visibility. A card too narrow for a row cuts it at
+/// its end, the value first and never the feature before it, as a value says nothing without its feature;
+/// a wider card shows it.
 fn slot_rows(store: &Store, o: Obj, diagram: Obj, room: &mut usize, hidden: &mut usize) -> Vec<Row> {
     // The slots past the card's room are counted, never read.
     let slots = store.listed(o, crate::instance_specification::SLOT).unwrap_or_default();
