@@ -10,11 +10,12 @@ use archforge_diagram::ProjectView;
 use archforge_diagram::figure::{Card, Lead};
 use archforge_engine::{Accepted, CommandError, EngineError, Instance, Options, Reason, Session, SlotNames, SlotRule, ValueMisfit, Values};
 use archforge_mof::{ClassId, CompositeSlabs, Obj, Store, Uuid, Value, rows};
-use archforge_uml::slots::slottable_features;
+use archforge_uml::slots::{slottable_among, slottable_features};
 use archforge_uml::values::{self, Value as Given};
 use archforge_uml::{
-    ALONE, EXPRESSION, LITERAL_INTEGER, LITERAL_NULL, OPAQUE_EXPRESSION, SLOT, STRUCTURE_DIAGRAM, association, class, classifier, expression,
-    figures, generalization, instance_specification, named_element, objects, opaque_expression, property, registry, slot, slot_types, typed_element,
+    ALONE, EXPRESSION, LITERAL_INTEGER, LITERAL_NULL, OPAQUE_EXPRESSION, PROPERTY, SLOT, STRUCTURE_DIAGRAM, association, class, classifier,
+    expression, figures, generalization, instance_specification, named_element, objects, opaque_expression, property, registry, slot, slot_types,
+    typed_element,
 };
 use serde_json::{Value as Json, json};
 
@@ -105,10 +106,14 @@ fn name(st: &Store, o: Obj) -> String {
 }
 
 /// What an object of the classifiers `classifiers` may have slots for, each as `Owner.name`, in order.
+/// Asked of every property in the model, [`slottable_among`] gives the same ones.
 fn slottable(st: &Store, classifiers: &[&str]) -> Vec<String> {
     let classifiers: Vec<Obj> = classifiers.iter().map(|c| obj(st, c)).collect();
     let said = |f: Obj| format!("{}.{}", name(st, st.container(f).unwrap().unwrap().0), name(st, f));
-    slottable_features(st, &classifiers).into_iter().map(said).collect()
+    let given = slottable_features(st, &classifiers);
+    let properties = st.alive().filter(|o| st.class_of(*o).ok() == Some(PROPERTY)).collect();
+    assert_eq!(slottable_among(st, &classifiers, &properties), given.iter().copied().collect());
+    given.into_iter().map(said).collect()
 }
 
 /// An object has slots for its class's own attributes, a private one too, in their order.

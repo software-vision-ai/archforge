@@ -89,10 +89,16 @@ impl Family {
 
     /// A new tag of `key`, held by the Model, under the id [`fixed_id`] gives its name. A live object
     /// that holds that id is no tag of `key`, as it was not found as one: it keeps the id, and the
-    /// tag takes one from the store's source.
+    /// tag takes one from the store's source. Refused where the Model has a tag of that name with
+    /// another value, as a tag's name is unique and that tag is none of these.
     fn make(&self, store: &mut Store, key: &str) -> Result<Obj, Invalid> {
         let m = model_of(store).ok_or_else(|| Invalid::Refused(format!("the project has no model to hold a tag marked {}", self.0)))?;
         let name = format!("{}.{key}", self.0);
+        if store.by_name(tag::NAME, &name).into_iter().any(|t| marked(store, t).is_some()) {
+            return Err(Invalid::Refused(format!(
+                "the project has a tag named {name} with another value, so its name is taken; rename that tag first"
+            )));
+        }
         let id = fixed_id(&name);
         let t = if store.by_uuid(id).is_some() { store.create(TAG)? } else { store.create_with_uuid(TAG, id)? };
         store.set(t, tag::NAME, Value::str(&name))?;

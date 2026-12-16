@@ -485,6 +485,39 @@ fn a_comparison_tells_the_values_of_two_nameless_objects_apart() {
     assert!(shown.starts_with(": Person.age ") && hidden.starts_with(": Person.age ") && shown != hidden, "{types:?}");
 }
 
+/// A project whose Model has two tags of one name does not open, so a shown type whose tag's name another
+/// tag has is refused and the project opens as before (AR-953).
+#[test]
+fn a_shown_type_is_refused_where_another_tag_has_its_tags_name() {
+    let (mut s, pkg) = shop();
+    let person = id(&mut s, "uml.class.add", json!({ "package": pkg, "name": "Person" }));
+    run(&mut s, "uml.attribute.add", json!({ "class": person, "name": "age", "type": "Integer" }));
+    let d = diagram(&mut s, &pkg, "Family", Some(OBJECT_DIAGRAM_TYPE));
+    let don = id(&mut s, "uml.object.add", json!({ "package": pkg, "name": "don", "classifiers": [person] }));
+    run(&mut s, "uml.slot.set", json!({ "object": don, "feature": "age", "values": ["42"] }));
+    run(&mut s, "diagram.place", json!({ "diagram": d, "element": don }));
+    let (tables, junctions) = NOTATIONS.storage();
+    let filed = |tags: usize| {
+        let mut st = NOTATIONS.store(ids(1 << 40)).unwrap();
+        rows::restore(&mut st, &state(s.doc()), &tables, &junctions).unwrap();
+        let model = st.alive().find(|o| st.class_of(*o).ok() == Some(archforge_core::MODEL)).unwrap();
+        let slot = st.alive().find(|o| st.class_of(*o).ok() == Some(archforge_uml::SLOT)).unwrap();
+        let name = format!("{}.{d}.{}", archforge_uml::slot_types::TAG_MARK, st.uuid(slot).unwrap());
+        for _ in 0..tags {
+            let t = st.create(archforge_core::TAG).unwrap();
+            st.set(t, archforge_core::tag::NAME, Value::str(&name)).unwrap();
+            st.push(model, archforge_core::model::TAG, Value::Ref(t)).unwrap();
+        }
+        state(&st)
+    };
+    assert!(NOTATIONS.session_from_rows(&filed(2), ids(1 << 41)).is_err(), "two tags of one name");
+    let one = filed(1);
+    let mut s = NOTATIONS.session_from_rows(&one, ids(1 << 41)).unwrap();
+    let refused = s.execute("uml.slot.show-type", &json!({ "diagram": d, "object": don, "feature": "age", "show": true })).unwrap_err();
+    assert!(refused.to_string().contains("rename that tag"), "{refused}");
+    assert_eq!(state(s.doc()), one);
+}
+
 /// An element a merge lost leaves the list of a tag that keeps a fact about a diagram, and the project
 /// opens. A tag of any other value, however it is named, is not mended: the project is refused for the
 /// lost reference (AR-953).

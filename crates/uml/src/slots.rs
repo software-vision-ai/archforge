@@ -70,12 +70,7 @@ pub fn slottable_features(store: &Store, classifiers: &[Obj]) -> Vec<Obj> {
 /// through others, is replaced by it wherever the redefinition sits. An end its association owns
 /// is never its classes', nor a realized interface's attribute the realizing class's.
 fn given_by(store: &Store, c: Obj) -> Vec<Obj> {
-    let (mut nearest, mut seen, mut at) = (vec![c], BTreeSet::from([c]), 0);
-    while let Some(next) = nearest.get(at).copied() {
-        nearest.extend(crate::relations::generals(store, next).into_iter().filter(|g| seen.insert(*g)));
-        at += 1;
-    }
-    let all = once(nearest.into_iter().flat_map(|g| members(store, g, g != c)));
+    let all = once(with_generals(store, c).into_iter().flat_map(|g| members(store, g, g != c)));
     let mut replaced = BTreeSet::new();
     let redefines = |p: Obj| crate::modifiers::redefines(store, p).into_iter().filter(move |t| *t != p);
     let mut open: Vec<Obj> = all.iter().flat_map(|p| redefines(*p)).collect();
@@ -85,6 +80,45 @@ fn given_by(store: &Store, c: Obj) -> Vec<Obj> {
         }
     }
     all.into_iter().filter(|p| !replaced.contains(p)).collect()
+}
+
+/// `c`, then the classifiers it specializes at any depth, the nearest first.
+fn with_generals(store: &Store, c: Obj) -> Vec<Obj> {
+    let (mut nearest, mut seen, mut at) = (vec![c], BTreeSet::from([c]), 0);
+    while let Some(next) = nearest.get(at).copied() {
+        nearest.extend(crate::relations::generals(store, next).into_iter().filter(|g| seen.insert(*g)));
+        at += 1;
+    }
+    nearest
+}
+
+/// The features among `asked` that an object of `classifiers` may have a slot for, as
+/// [`slottable_features`] gives them, found from each of `asked` without reading the classifiers'
+/// other features.
+pub fn slottable_among(store: &Store, classifiers: &[Obj], asked: &BTreeSet<Obj>) -> BTreeSet<Obj> {
+    let mut out = BTreeSet::new();
+    for c in classifiers {
+        let from = with_generals(store, *c);
+        let has = |f: Obj| from.iter().any(|g| has_member(store, *g, f, g != c));
+        // Whether a feature `c` gives redefines `f`, directly or through others.
+        let replaced = |f: Obj| {
+            let (mut open, mut seen) = (vec![f], BTreeSet::from([f]));
+            while let Some(p) = open.pop() {
+                let by = store.referring(p).filter(|(q, prop)| *prop == crate::property::REDEFINED_PROPERTY && store.is_alive(*q));
+                for (q, _) in by {
+                    if seen.insert(q) {
+                        if has(q) {
+                            return true;
+                        }
+                        open.push(q);
+                    }
+                }
+            }
+            false
+        };
+        out.extend(asked.iter().copied().filter(|f| has(*f) && !replaced(*f)));
+    }
+    out
 }
 
 /// The structural features `c` itself has, its attributes before its ends, a private end left out
@@ -98,18 +132,24 @@ fn members(store: &Store, c: Obj, inherited: bool) -> Vec<Obj> {
     out
 }
 
-/// Whether one of `classifiers` has `feature` itself, as [`members`] gives it, rather than from what
-/// it specializes: the feature is one it owns, or an end of one that is an association class.
+/// Whether [`members`] gives `feature` for `c`: `c` owns it, or it is an end of `c`, an association
+/// class, and not a private one when `inherited`.
+fn has_member(store: &Store, c: Obj, feature: Obj, inherited: bool) -> bool {
+    if store.class_of(c).ok() == Some(ASSOCIATION_CLASS) && crate::nary::ends(store, c).contains(&feature) {
+        return !(inherited && crate::figures::visibility_kind(store, feature) == Some(VisibilityKind::Private));
+    }
+    owner_of(store, feature) == Some(c)
+}
+
+/// Whether one of `classifiers` has `feature` itself rather than from what it specializes.
 fn owned_by_one(store: &Store, classifiers: &[Obj], feature: Obj) -> bool {
-    let owner = owner_of(store, feature);
-    let joins = |c: Obj| store.class_of(c).ok() == Some(ASSOCIATION_CLASS) && crate::nary::ends(store, c).contains(&feature);
-    classifiers.iter().any(|c| owner == Some(*c) || joins(*c))
+    classifiers.iter().any(|c| has_member(store, *c, feature, false))
 }
 
 /// The slots among `held`, of the object `o`, whose feature `o` inherits: one it may have a slot for
 /// ([`slottable_features`]) that none of its classifiers owns itself. A slot left over for a feature
-/// its classifiers no longer have is none. A card asks this every frame, so the features are worked
-/// out only when one is not owned.
+/// its classifiers no longer have is none. A card asks this every frame, so it reads no feature but
+/// these and those that redefine them.
 pub(crate) fn inherited_among(store: &Store, o: Obj, held: &[Obj]) -> BTreeSet<Obj> {
     let classifiers = classifiers_of(store, o);
     let foreign = |s: &Obj| feature_of(store, *s).filter(|f| !owned_by_one(store, &classifiers, *f)).map(|f| (*s, f));
@@ -117,7 +157,7 @@ pub(crate) fn inherited_among(store: &Store, o: Obj, held: &[Obj]) -> BTreeSet<O
     if foreign.is_empty() {
         return BTreeSet::new();
     }
-    let may: BTreeSet<Obj> = slottable_features(store, &classifiers).into_iter().collect();
+    let may = slottable_among(store, &classifiers, &foreign.iter().map(|(_, f)| *f).collect());
     foreign.into_iter().filter(|(_, f)| may.contains(f)).map(|(s, _)| s).collect()
 }
 
