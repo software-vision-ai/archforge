@@ -1166,6 +1166,11 @@ fn a_comma_within_a_value_is_told_from_one_between_two() {
         (json!([r"a\", "b"]), r"items = a\\, b"),
         (json!([r"a\, b"]), r"items = a\\\, b"),
         (json!(["a,b", "f(1)"]), "items = a,b, f(1)"),
+        // A quote it starts with is told from the one a String starts with.
+        (json!(["\"a", "b\""]), r#"items = \"a, b""#),
+        (json!([r#"\"a"#, "b\""]), r#"items = \\"a, b""#),
+        (json!(["\"a, b\""]), r#"items = \"a\, b""#),
+        (json!(["\""]), r#"items = \""#),
     ] {
         f.set("items", given);
         let rows = f.rows(&d);
@@ -1173,11 +1178,26 @@ fn a_comma_within_a_value_is_told_from_one_between_two() {
         assert!(!seen.contains(&row), "{row} once");
         seen.push(row);
     }
+    // A String's quotes say it, also after a \ of its own.
+    for (given, row) in [
+        (json!([r"C:\temp\", "backup"]), r#"tags = "C:\temp\\", "backup""#),
+        (json!([r#"C:\temp", "backup"#]), r#"tags = "C:\temp\", \"backup""#),
+        (json!([r#"a\\"b"#]), r#"tags = "a\\\"b""#),
+    ] {
+        f.set("tags", given);
+        let rows = f.rows(&d);
+        assert!(rows.iter().any(|r| r.ends_with(row)), "{row}: {rows:?}");
+    }
     attribute(&mut f.s, &employee, "item", json!({ "type": "" }));
     f.set("item", json!(["a, b"]));
     f.set("tags", json!(["a, b"]));
     // So is the text null from an explicit null.
-    for (given, row) in [(json!([null]), "item = null"), (json!(["null"]), r"item = \null"), (json!([r"\null"]), r"item = \\null")] {
+    for (given, row) in [
+        (json!([null]), "item = null"),
+        (json!(["null"]), r"item = \null"),
+        (json!([r"\null"]), r"item = \\null"),
+        (json!(["\"a\""]), r#"item = \"a""#),
+    ] {
         f.set("item", given);
         assert!(f.rows(&d).iter().any(|r| r == row), "{row}: {:?}", f.rows(&d));
     }
@@ -1494,6 +1514,55 @@ fn a_card_tells_two_attributes_of_one_name_apart() {
     });
     let rows = f.rows(&d);
     assert!(rows[1].ends_with(&format!(" {age} = 30")) && rows[2].ends_with(&format!(" {aged} = 7")), "{rows:?}");
+}
+
+/// Features without a name, as a file may give them, are told apart too: by their classes, or by their ids
+/// where those are the same.
+#[test]
+fn features_without_a_name_are_told_apart() {
+    let mut f = family();
+    let d = f.placed("D");
+    let ids = ["salary", "age", "height"].map(|feature| f.id(feature));
+    ["salary", "age", "height"].into_iter().for_each(|feature| f.set(feature, json!(["3"])));
+    let f = f.edited(|st| {
+        for id in &ids {
+            let feature = obj(st, id);
+            st.set(feature, named_element::NAME, Value::Null).unwrap();
+        }
+    });
+    let rows = f.rows(&d);
+    assert_eq!(rows[0], "Employee:: = 3");
+    assert!(rows[1].ends_with(&format!(" {} = 3", ids[1])) && rows[2].ends_with(&format!(" {} = 3", ids[2])), "{rows:?}");
+}
+
+/// A feature whose name reads as another's with its mark, its type or its value, as a file may name one,
+/// has its id on the card, and so has the other.
+#[test]
+fn a_name_that_reads_as_another_row_is_told_apart() {
+    for (named, typed, values) in [("age : Integer", true, ["3", "3"]), ("^age", false, ["3", "3"]), ("note = 1", false, ["1 = 2", "2"])] {
+        let mut f = family();
+        let d = f.placed("D");
+        let first = if named.starts_with("note") { "note" } else { "age" };
+        let ids = [f.id(first), f.id("salary")];
+        f.set(first, json!([values[0]]));
+        f.set("salary", json!([values[1]]));
+        if typed {
+            f.show_type(&d, first, true);
+        }
+        let mut f = f.edited(|st| {
+            let salary = obj(st, &ids[1]);
+            st.set(salary, named_element::NAME, Value::str(named)).unwrap();
+            if !named.starts_with('^') {
+                let (person, employee) = (st.container(obj(st, &ids[0])).unwrap().unwrap().0, st.container(salary).unwrap().unwrap().0);
+                st.remove_value(employee, class::OWNED_ATTRIBUTE, &Value::Ref(salary)).unwrap();
+                st.push(person, class::OWNED_ATTRIBUTE, Value::Ref(salary)).unwrap();
+            }
+        });
+        let rows = f.rows(&d);
+        assert!(rows.len() == 2 && rows.iter().zip(&ids).all(|(row, id)| row.contains(id.as_str())), "{named}: {rows:?}");
+        f.set("name", json!(["Don"]));
+        assert_eq!(f.rows(&d)[2], "^name = \"Don\"", "the others are as they were");
+    }
 }
 
 /// No two rows of a card read alike, whichever of their names and classes are cut: here two classes
