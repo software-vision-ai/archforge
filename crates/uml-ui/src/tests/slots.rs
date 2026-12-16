@@ -851,6 +851,11 @@ fn a_remove_whose_values_change_under_the_press_takes_none_away() {
     button(&mut h, on, true);
     button(&mut h, on, false);
     assert_eq!(values(&mut h, rex, "tags"), Json::Null);
+    // Emptied, the click that leaves the field clears nothing more, and there is nothing to refuse.
+    set(&mut h, json!(["a"]));
+    retype(&mut h, &field(0), "");
+    press(&mut h, &clear);
+    assert_eq!((values(&mut h, rex, "tags"), h.state().panels.notice.clone()), (Json::Null, None));
     let tess = made["tess"];
     for object in [rex, tess] {
         let same = json!({ "object": object.to_string(), "feature": "name", "values": ["same"] });
