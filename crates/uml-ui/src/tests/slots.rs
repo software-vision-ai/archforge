@@ -1436,6 +1436,28 @@ fn enter_on_a_control_whose_values_changed_does_nothing() {
     focus(&mut h, &at(&made, "age", "clear"));
     key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
     assert_eq!(values(&mut h, rex, "age"), Json::Null, "unchanged, it is done");
+    // Nor does Replace open its field or its menu.
+    for (seed, feature, class, prop) in [
+        (0xd0, "risk", archforge_uml::EXPRESSION, archforge_uml::expression::SYMBOL),
+        (0xe0, "mood", archforge_uml::OPAQUE_EXPRESSION, archforge_uml::opaque_expression::BODY),
+    ] {
+        let replace = at(&made, feature, "replace");
+        focus(&mut h, &replace);
+        assert!(focused(&h, &replace));
+        run(h.state_mut(), "uml.slot.clear", json!({ "object": rex.to_string(), "feature": feature })).unwrap();
+        filed(h.state_mut(), seed, |st| {
+            let (o, f) = (st.by_uuid(rex).unwrap(), st.by_uuid(made[feature]).unwrap());
+            let other = told(st, class, prop, "other");
+            if class == archforge_uml::OPAQUE_EXPRESSION {
+                st.push(other, archforge_uml::opaque_expression::LANGUAGE, Value::str("OCL")).unwrap();
+            }
+            slot(st, o, f, other);
+        });
+        select(h.state_mut(), &rex.to_string());
+        h.run();
+        key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+        assert!(h.state().panels.menu.is_none() && !ids(&h).contains(&at(&made, feature, "value.0")), "{feature}");
+    }
 }
 
 /// A refusal says what Enter does next: a null and read-only values are replaced, not added to.
@@ -1544,6 +1566,25 @@ fn a_pick_that_replaces_is_for_the_value_it_was_pressed_on() {
     h.run();
     assert_eq!(h.state().panels.menu, None);
     assert_eq!(values(&mut h, rex, "mood"), json!(["Active"]));
+}
+
+/// The menu of one value gives way to another's, each with its own choices.
+#[test]
+fn one_menu_gives_way_to_another() {
+    let (tc, made) = zoo();
+    let rex = made["rex"];
+    let mut h = panel(tc);
+    let (status, alive) = (at(&made, "status", "value.0"), at(&made, "alive", "value.0"));
+    press(&mut h, &status);
+    for id in [&alive, &status] {
+        // The next select opens by a key, the first one's menu still open.
+        focus(&mut h, id);
+        assert!(h.state().panels.menu.is_some());
+        key(&mut h, egui::Key::Space, egui::Modifiers::NONE);
+        assert!(ids(&h).contains(&format!("{id}.1")), "{id}");
+    }
+    press(&mut h, &format!("{status}.1"));
+    assert_eq!(values(&mut h, rex, "status"), json!(["Active"]));
 }
 
 /// Nor does it open where the read-only value changed as it was pressed.

@@ -249,7 +249,7 @@ struct Frame {
 /// now, nothing is read again, however long the values are.
 #[derive(Clone)]
 struct Seen {
-    at: Option<u64>,
+    at: Option<archforge_engine::Revision>,
     had: std::sync::Arc<Had>,
 }
 
@@ -271,9 +271,9 @@ impl Seen {
     }
 }
 
-/// The point the model is at.
-fn revision(cx: &Ctx) -> Option<u64> {
-    cx.session.as_ref().map(|s| s.revision())
+/// The point the model is at, in which history: one opened again counts its changes anew.
+fn revision(cx: &Ctx) -> Option<archforge_engine::Revision> {
+    cx.session.as_ref().map(|s| s.token())
 }
 
 /// The control of a line that has the keyboard, and what the object had for its attribute as the keyboard
@@ -398,13 +398,13 @@ fn attribute(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, (left, width): (f32, 
     let typing = frame.was.iter().any(|e| e.feature == line.feature);
     match (&line.state, &line.choices) {
         (State::Stuck(values, why), _) => {
-            y = kept(cx, ui, p, at(y), &id, line, values, false).0;
+            y = kept(cx, ui, p, at(y), &id, line, values, false, frame).0;
             ux::icon_in(ui.painter(), Rect::from_min_size(pos2(left, y + 2.0), vec2(12.0, 12.0)), &icons::WARNING, p.warning);
             y = words(ui, p, (left + 18.0, (width - 18.0).max(0.0)), y, why) + 2.0;
         }
         (State::ReadOnly(values), choices) => {
             let picking = choices.is_some() && cx.panels.menu == Some(menu);
-            let (under, replace) = kept(cx, ui, p, at(y), &id, line, values, !typing && !picking);
+            let (under, replace) = kept(cx, ui, p, at(y), &id, line, values, !typing && !picking, frame);
             y = under;
             match choices {
                 Some(choices) if picking => y = picked(cx, ui, p, at(y), line, choices, 0, frame),
@@ -558,17 +558,19 @@ fn picked(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, field: Rect, line: &Line, ch
 /// its text, and drops one that is gone, and a click is done only on the line it was pressed on.
 #[derive(Clone)]
 struct Opened {
-    object: Uuid,
     menu: MenuId,
+    object: Uuid,
+    feature: Uuid,
+    place: usize,
     over: Seen,
 }
 
 /// Where the memory keeps [`Opened`].
 const OPENED: &str = "workspace.properties.slot.opened";
 
-/// Notes what `object` has for `feature` as its `menu` opens.
-fn opens(cx: &Ctx, ui: &egui::Ui, object: Uuid, feature: Uuid, menu: MenuId) {
-    let opened = Opened { object, menu, over: Seen::of(cx, object, feature) };
+/// Notes what `object` has for `feature` as the `menu` of its value at `place` opens.
+fn opens(cx: &Ctx, ui: &egui::Ui, menu: MenuId, object: Uuid, feature: Uuid, place: usize) {
+    let opened = Opened { menu, object, feature, place, over: Seen::of(cx, object, feature) };
     ui.memory_mut(|m| m.data.insert_temp(egui_id(OPENED), opened));
 }
 
@@ -593,7 +595,9 @@ fn pick_from(
         return;
     }
     let opened = ui.memory(|m| m.data.get_temp::<Opened>(egui_id(OPENED)));
-    match opened.filter(|o| (o.object, o.menu) == (frame.object, menu)) {
+    match opened.filter(|o| (o.menu, o.object) == (menu, frame.object)) {
+        // Another value's, whose number is the same where a number has few digits, as in a browser.
+        Some(opened) if (opened.feature, opened.place) != (line.feature, place) => return,
         Some(mut opened) => {
             if !opened.over.holds(cx, frame.object, line.feature) {
                 cx.panels.menu = None;
@@ -601,7 +605,7 @@ fn pick_from(
             }
             ui.memory_mut(|m| m.data.insert_temp(egui_id(OPENED), opened));
         }
-        None => opens(cx, ui, frame.object, line.feature, menu),
+        None => opens(cx, ui, menu, frame.object, line.feature, place),
     }
     frame.under = Some(line.feature);
     let first = usize::from(leaves);
@@ -656,7 +660,7 @@ fn past(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, at: Rect, line: &Line, fir
 /// lines.
 struct Drawn {
     shown: (Uuid, Option<Uuid>),
-    revision: Option<u64>,
+    revision: Option<archforge_engine::Revision>,
     lines: Vec<Line>,
 }
 
@@ -795,7 +799,17 @@ fn replacing(line: &Line, values: &[String]) -> (String, String) {
 /// Values no field holds, in an outlined box from the top of `at`, each its kind and its text, with
 /// `Replace…` at its end when they may be. Gives the y under it and whether that was clicked.
 #[allow(clippy::too_many_arguments, reason = "the box is drawn at its place for its line and its values")]
-fn kept(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, at: Rect, id: &str, line: &Line, values: &[String], replaces: bool) -> (f32, bool) {
+fn kept(
+    cx: &mut Ctx,
+    ui: &egui::Ui,
+    p: &Palette,
+    at: Rect,
+    id: &str,
+    line: &Line,
+    values: &[String],
+    replaces: bool,
+    frame: &mut Frame,
+) -> (f32, bool) {
     let paint = ui.painter().clone();
     let text = if values.is_empty() { "—".to_string() } else { values.join("\n") };
     let g = ux::galley_rows(&paint, &text, types::SMALL, p.text_secondary, Some((at.width() - 34.0).max(0.0)), READ_ONLY_LINES);
@@ -812,7 +826,12 @@ fn kept(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, at: Rect, id: &str, line: &Lin
     if replaces {
         let (label, said) = replacing(line, values);
         let from = pos2(b.left() + 2.0, b.bottom() - 26.0);
-        clicked = quiet_button(cx, ui, p, from, &format!("{id}.replace"), &icons::EDIT, &label, &said).clicked();
+        // What it opens is for the values it was reached over.
+        let key = format!("{id}.replace");
+        frame.unkeyed(cx, ui, egui_id(&key));
+        let resp = quiet_button(cx, ui, p, from, &key, &icons::EDIT, &label, &said);
+        frame.note_keyed(cx, ui, resp.id, line.feature);
+        clicked = resp.clicked();
     }
     (b.bottom() + 6.0, clicked)
 }
@@ -1103,7 +1122,7 @@ fn done(cx: &mut Ctx, ui: &egui::Ui, frame: Frame, diagram: Option<Uuid>) -> Vec
         let out = match act {
             Act::OpenMenu(menu) => {
                 cx.panels.menu = Some(menu);
-                opens(cx, ui, object, feature, menu);
+                opens(cx, ui, menu, object, feature, 0);
                 continue;
             }
             Act::Open => {
