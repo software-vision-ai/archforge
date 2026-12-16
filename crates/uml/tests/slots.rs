@@ -1166,6 +1166,11 @@ fn a_comma_within_a_value_is_told_from_one_between_two() {
         (json!([r"a\", "b"]), r"items = a\\, b"),
         (json!([r"a\, b"]), r"items = a\\\, b"),
         (json!(["a,b", "f(1)"]), "items = a,b, f(1)"),
+        // A quote it starts with is told from the one a String starts with.
+        (json!(["\"a", "b\""]), r#"items = \"a, b""#),
+        (json!([r#"\"a"#, "b\""]), r#"items = \\"a, b""#),
+        (json!(["\"a, b\""]), r#"items = \"a\, b""#),
+        (json!(["\""]), r#"items = \""#),
     ] {
         f.set("items", given);
         let rows = f.rows(&d);
@@ -1187,7 +1192,12 @@ fn a_comma_within_a_value_is_told_from_one_between_two() {
     f.set("item", json!(["a, b"]));
     f.set("tags", json!(["a, b"]));
     // So is the text null from an explicit null.
-    for (given, row) in [(json!([null]), "item = null"), (json!(["null"]), r"item = \null"), (json!([r"\null"]), r"item = \\null")] {
+    for (given, row) in [
+        (json!([null]), "item = null"),
+        (json!(["null"]), r"item = \null"),
+        (json!([r"\null"]), r"item = \\null"),
+        (json!(["\"a\""]), r#"item = \"a""#),
+    ] {
         f.set("item", given);
         assert!(f.rows(&d).iter().any(|r| r == row), "{row}: {:?}", f.rows(&d));
     }

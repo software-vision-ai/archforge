@@ -535,8 +535,9 @@ fn shortened(name: &str, most: usize) -> Cow<'_, str> {
 /// A slot as its row in Models, search and a comparison say it: its feature's name, ` = `, then
 /// its values in their order as a card writes each ([`crate::values::show`]), joined by `, `:
 /// `name = "Don"`, `scores = 3, 5`. Within one of several, a `, ` outside quotes is written `\, ` and a
-/// `\` right before a quote twice; the text `null` of no quotes is `\null`. A slot without a value ends at
-/// `=`. A line break in it is written `↵`, so it is one line.
+/// `\` right before a quote twice; the text `null` of no quotes is `\null`, and text of no String that
+/// starts with a quote has a `\` before it. A slot without a value ends at `=`. A line break in it is
+/// written `↵`, so it is one line.
 pub fn slot_text(store: &Store, s: Obj) -> String {
     slot_words(store, s, None, false, false, usize::MAX).0
 }
@@ -578,8 +579,11 @@ pub(crate) fn slot_words(store: &Store, s: Obj, named: Option<&str>, inherited: 
             Some(crate::LITERAL_STRING) if several => quoted_in_list(&shown),
             Some(crate::LITERAL_STRING | crate::LITERAL_NULL) => Cow::Borrowed(shown.as_str()),
             _ if shown.trim_start_matches('\\') == "null" => Cow::Owned(format!("\\{shown}")),
-            _ if several => in_list(&shown),
-            _ => Cow::Borrowed(shown.as_str()),
+            _ => {
+                let one = if several { in_list(&shown) } else { Cow::Borrowed(shown.as_str()) };
+                // Text of no String that starts with a quote would read as one, up to the next quote.
+                if shown.trim_start_matches('\\').starts_with('"') { Cow::Owned(format!("\\{one}")) } else { one }
+            }
         };
         let value = format!("{}{shown}", if at == 0 { " " } else { ", " });
         written = written.saturating_add(value.chars().count());
