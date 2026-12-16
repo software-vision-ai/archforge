@@ -1109,6 +1109,74 @@ fn what_is_typed_goes_back_to_its_value_as_it_comes_back() {
     assert_eq!(values(&mut h, rex, "tags"), json!(["a", "b", "typed"]));
 }
 
+/// Enter in the field of an empty text, or of null, that was left as it was takes nothing away.
+#[test]
+fn an_empty_text_and_null_stay_as_their_field_is_entered() {
+    let (mut tc, made) = zoo();
+    let rex = made["rex"];
+    run(&mut tc, "uml.slot.set", json!({ "object": rex.to_string(), "feature": "age", "values": [null] })).unwrap();
+    filed(&mut tc, 0xb0, |st| {
+        let (o, name) = (st.by_uuid(rex).unwrap(), st.by_uuid(made["name"]).unwrap());
+        let empty = make(st, &Given::String(String::new()), None).unwrap();
+        slot(st, o, name, empty);
+    });
+    select(&mut tc, &rex.to_string());
+    let mut h = panel(tc);
+    let was = revision(h.state());
+    for (feature, held) in [("name", json!([""])), ("age", json!([null]))] {
+        press(&mut h, &at(&made, feature, "value.0"));
+        key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+        assert_eq!((values(&mut h, rex, feature), revision(h.state())), (held, was), "{feature}");
+    }
+}
+
+/// What is typed over values that are there no longer keeps its place as another value is removed, so it
+/// is never written over a neighbour once its own values are back.
+#[test]
+fn a_remove_among_other_values_leaves_the_place_typed_over() {
+    let (mut tc, made) = zoo();
+    let rex = made["rex"];
+    let given = |values: Json| json!({ "object": rex.to_string(), "feature": "tags", "values": values });
+    run(&mut tc, "uml.slot.set", given(json!(["a", "b", "c"]))).unwrap();
+    let mut h = panel(tc);
+    let field = |i: usize| at(&made, "tags", &format!("value.{i}"));
+    let agent = |h: &mut Panel, values: Json| {
+        h.state_mut().session.as_mut().unwrap().execute("uml.slot.set", &given(values)).unwrap();
+        h.run();
+    };
+    enter(&mut h, &field(2), "b");
+    assert_eq!(uml(h.state()).slots.len(), 1, "refused, as each is there once");
+    agent(&mut h, json!(["a", "b", "d"]));
+    press(&mut h, &format!("{}.remove", field(0)));
+    assert_eq!(values(&mut h, rex, "tags"), json!(["b", "d"]));
+    agent(&mut h, json!(["a", "b", "c"]));
+    let typed: Vec<_> = uml(h.state()).slots.iter().map(|e| (e.text.clone(), e.place)).collect();
+    assert_eq!(typed, [("b".to_string(), 2)], "in the field of the value it was typed over");
+    enter(&mut h, &field(2), "x");
+    assert_eq!(values(&mut h, rex, "tags"), json!(["a", "b", "x"]));
+}
+
+/// A list of choices closes as its attribute gets another type, also one that offers the same names.
+#[test]
+fn a_list_closes_as_its_attribute_gets_another_type() {
+    let (mut tc, made) = zoo();
+    let rex = made["rex"];
+    let other = run(&mut tc, "uml.enumeration.add", json!({ "package": made["Zoo"].to_string(), "name": "Other" })).unwrap()["id"].clone();
+    for literal in ["Active", "Retired"] {
+        run(&mut tc, "uml.literal.add", json!({ "enumeration": other, "name": literal })).unwrap();
+    }
+    select(&mut tc, &rex.to_string());
+    let mut h = panel(tc);
+    press(&mut h, &at(&made, "status", "value.0"));
+    for _ in 0..2 {
+        key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
+    }
+    let params = json!({ "attribute": made["status"].to_string(), "type": other });
+    h.state_mut().session.as_mut().unwrap().execute("uml.attribute.set", &params).unwrap();
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    assert_eq!(values(&mut h, rex, "status"), Json::Null);
+}
+
 /// Two things typed for one attribute, one of them refused, each keep a field of their own when an agent
 /// clears its values, the keyboard where it was, and each is written when it is entered.
 #[test]

@@ -150,6 +150,7 @@ struct Line {
     /// Its name and its type as a card writes them: `^age`, ` : Integer`.
     label: String,
     of_type: String,
+    type_id: Option<Uuid>,
     state: State,
     /// What each of its values is picked from, when it is ([`crate::uml_values::choices`]).
     choices: Option<Vec<String>>,
@@ -195,6 +196,7 @@ fn lines(store: &Store, o: Obj, diagram: Option<Obj>, selected: Option<Obj>) -> 
                 .filter(|_| !of_type.is_empty() && !matches!(state, State::NotShown | State::Stuck(..)))
                 .map(|d| !archforge_uml::slot_types::shown_among(store, d, &l.slots).is_empty()),
             of_type,
+            type_id: type_id(store, f),
             state,
         })
     };
@@ -450,6 +452,7 @@ struct Opened {
     object: Uuid,
     menu: MenuId,
     over: State,
+    of_type: Option<Uuid>,
 }
 
 /// Where the memory keeps [`Opened`].
@@ -477,13 +480,13 @@ fn pick_from(
     }
     let opened = ui.memory(|m| m.data.get_temp::<Opened>(egui_id(OPENED)));
     match opened.filter(|o| (o.object, o.menu) == (frame.object, menu)) {
-        Some(opened) if opened.over != line.state => {
+        Some(opened) if opened.over != line.state || opened.of_type != line.type_id => {
             cx.panels.menu = None;
             return;
         }
         Some(_) => {}
         None => {
-            let opened = Opened { object: frame.object, menu, over: line.state.clone() };
+            let opened = Opened { object: frame.object, menu, over: line.state.clone(), of_type: line.type_id };
             ui.memory_mut(|m| m.data.insert_temp(egui_id(OPENED), opened));
         }
     }
@@ -748,11 +751,16 @@ fn listed(store: &Store, object: Uuid, feature: Uuid) -> Option<Listed> {
     archforge_uml::slots::listed(store, o).into_iter().find(|l| l.feature == f)
 }
 
+/// The id of the type of `feature`, when it has one.
+fn type_id(store: &Store, feature: Obj) -> Option<Uuid> {
+    store.get(feature, archforge_uml::typed_element::TYPE).ok().and_then(|v| v.as_ref()).and_then(|t| store.uuid(t).ok())
+}
+
 /// What `object` has for `feature`.
 fn held(cx: &Ctx, object: Uuid, feature: Uuid) -> Had {
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return Had::default() };
     let Some(line) = listed(store, object, feature) else { return Had::default() };
-    let of_type = store.get(line.feature, archforge_uml::typed_element::TYPE).ok().and_then(|v| v.as_ref()).and_then(|t| store.uuid(t).ok());
+    let of_type = type_id(store, line.feature);
     let values = line.values.iter().map(|v| archforge_uml::values::held(store, *v)).collect();
     Had { of_type, values, kept_as: line.values.iter().map(|v| store.class_of(*v).ok()).collect() }
 }
@@ -818,6 +826,10 @@ fn commit(cx: &mut Ctx, edit: &SlotEdit) -> Result<bool, String> {
     let follows = edit.adds && now.of_type == edit.was.of_type && (had > 0 || now.values.is_empty());
     let place = if follows { had } else { edit.over };
     let typed = (!edit.text.is_empty()).then(|| Some(edit.text.clone()));
+    // An empty text, and null, read as an empty field: left so, they stay.
+    if typed.is_none() && values.get(place).is_some_and(|v| v.as_deref().unwrap_or_default().is_empty()) {
+        return Ok(false);
+    }
     if values.get(place) == typed.as_ref() && !converts(cx, edit.object, edit.feature, |at| at == place) {
         return Ok(false);
     }
@@ -841,11 +853,12 @@ fn written_over<'a>(cx: &Ctx, edits: impl Iterator<Item = &'a mut SlotEdit>, obj
 }
 
 /// Follows a value of `feature` that went from `place`: what is typed for one after it, and the
-/// keyboard in its field, move up with it.
-fn moved_up(ui: &egui::Ui, open: &mut [SlotEdit], feature: Uuid, place: usize) {
-    for e in open.iter_mut().filter(|e| e.feature == feature) {
+/// keyboard in its field, move up with it. One typed over other values than those it had `before` keeps
+/// the place it is for, as that is among those.
+fn moved_up<'a>(ui: &egui::Ui, edits: impl Iterator<Item = &'a mut SlotEdit>, feature: Uuid, place: usize, before: &Had) {
+    for e in edits.filter(|e| e.feature == feature) {
         e.place -= usize::from(e.place > place);
-        e.over -= usize::from(e.over > place);
+        e.over -= usize::from(e.over > place && (e.adds || e.was == *before));
     }
     let held = ui.memory(egui::Memory::focused);
     let after = (place + 1..=archforge_uml::applications::MAX_VALUES).find(|at| held == Some(egui_id(&value_id(feature, *at))));
@@ -865,11 +878,11 @@ fn done(cx: &mut Ctx, ui: &egui::Ui, frame: Frame, diagram: Option<Uuid>) -> Vec
         match commit(cx, &edit) {
             Ok(gone) => {
                 cx.panels.notice = None;
-                written_over(cx, open.iter_mut().chain(&mut written), object, edit.feature, &before);
                 if gone {
-                    moved_up(ui, &mut open, edit.feature, edit.over);
+                    moved_up(ui, open.iter_mut().chain(&mut written), edit.feature, edit.over, &before);
                     went = Some((edit.feature, edit.over));
                 }
+                written_over(cx, open.iter_mut().chain(&mut written), object, edit.feature, &before);
             }
             // Entered again, it replaces what it was refused over, or is one more where nothing is there.
             Err(why) => {
@@ -908,7 +921,7 @@ fn done(cx: &mut Ctx, ui: &egui::Ui, frame: Frame, diagram: Option<Uuid>) -> Vec
                 let out = others_stay(cx, object, feature, place).and_then(|()| write(cx, object, feature, &values));
                 if out.is_ok() {
                     open.retain(|e| e.feature != feature || e.place != place);
-                    moved_up(ui, &mut open, feature, place);
+                    moved_up(ui, open.iter_mut(), feature, place, &before);
                     written_over(cx, open.iter_mut(), object, feature, &before);
                 }
                 out
