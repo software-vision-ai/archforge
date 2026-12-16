@@ -22,7 +22,7 @@
 //! its name. On anything else they write nothing, and the panel says so ([`MEANWHILE`]).
 
 use archforge_mof::{Obj, Store, Uuid};
-use archforge_uml::slots::{Listed, ReadBack, read_back_within};
+use archforge_uml::slots::{Listed, ReadBack};
 use archforge_uml::values::{ReadOnly, ValueForm};
 use egui::accesskit::{Role, Toggled};
 use egui::{Rect, Sense, Stroke, StrokeKind, pos2, vec2};
@@ -114,11 +114,12 @@ impl State {
         // Of more than any command takes, as a file may give, the first are read and the rest counted.
         let many = too_many(l);
         let read = if many { READ_ONLY_LINES - 1 } else { l.values.len() };
-        let held: Vec<(ReadBack, String)> = l.values.iter().take(read).map(|v| (read_back_within(store, l.feature, *v, most), shown(*v))).collect();
+        let held: Vec<(ReadBack, String)> =
+            l.values.iter().take(read).map(|v| (archforge_uml::slots::read_back_within(store, l.feature, *v, most), shown(*v))).collect();
         let whole = |(held, shown): &(ReadBack, String)| match held {
             ReadBack::ReadOnly(ReadOnly { kind, text }) if text.is_empty() => kind.clone(),
             ReadBack::ReadOnly(ReadOnly { kind, text }) => format!("{kind} · {text}"),
-            ReadBack::Object(_) | ReadBack::Null | ReadBack::Text(_) => shown.clone(),
+            ReadBack::Null | ReadBack::Text(_) | ReadBack::Object(_) => shown.clone(),
         };
         let cut = |v: String| v.chars().take(most).collect::<String>();
         let rest = many.then(|| fmt(&tr("+ {n} more values"), &[("n", &(l.values.len() - read).to_string())]));
@@ -1107,7 +1108,7 @@ fn held(cx: &Ctx, object: Uuid, feature: Uuid) -> Had {
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return Had::default() };
     let Some(line) = listed(store, object, feature) else { return Had::default() };
     let of_type = type_id(store, line.feature);
-    let values = line.values.iter().map(|v| read_back_within(store, line.feature, *v, usize::MAX)).collect();
+    let values = line.values.iter().map(|v| archforge_uml::slots::read_back_within(store, line.feature, *v, usize::MAX)).collect();
     Had { of_type, values, kept_as: line.values.iter().map(|v| store.class_of(*v).ok()).collect() }
 }
 
