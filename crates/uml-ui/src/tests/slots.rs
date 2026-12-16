@@ -1628,6 +1628,66 @@ fn a_pick_opens_for_no_value_that_took_the_place_pressed() {
     assert!(h.state().panels.menu.is_some(), "unchanged, it opens");
 }
 
+/// A list whose value goes closes for good: it is not there again as the value comes back, nor for another
+/// object.
+#[test]
+fn a_pick_whose_value_goes_stays_closed() {
+    let (mut tc, mut made) = zoo();
+    let moods = json!({ "class": made["Dog"].to_string(), "name": "moods", "type": made["Status"].to_string(), "multiplicity": "0..*" });
+    let out = run(&mut tc, "uml.attribute.add", moods).unwrap();
+    made.insert("moods", Uuid::parse(out["id"].as_str().unwrap()).unwrap());
+    let (rex, tess) = (made["rex"], made["tess"]);
+    select(&mut tc, &rex.to_string());
+    let mut h = panel(tc);
+    for object in [rex, tess] {
+        agent(&mut h, object, "moods", json!(["Active", "Retired"]));
+    }
+    h.run();
+    let second = at(&made, "moods", "value.1");
+    press(&mut h, &second);
+    assert!(h.state().panels.menu.is_some());
+    h.state_mut().session.as_mut().unwrap().execute("uml.slot.clear", &json!({ "object": rex.to_string(), "feature": "moods" })).unwrap();
+    h.run();
+    assert_eq!(h.state().panels.menu, None, "its value went");
+    agent(&mut h, rex, "moods", json!(["Active", "Retired"]));
+    h.run();
+    press(&mut h, &second);
+    assert!(ids(&h).contains(&format!("{second}.0")));
+    select(h.state_mut(), &tess.to_string());
+    h.run();
+    assert_eq!(h.state().panels.menu, None, "another object's");
+}
+
+/// More values than a command takes, as a file may give, are shown by the first and a count, with no field
+/// for each, and guarded whole though the line shows a few: they are replaced or cleared together.
+#[test]
+fn more_values_than_a_command_takes_are_locked_and_counted() {
+    let (mut tc, made) = zoo();
+    let rex = made["rex"];
+    let most = archforge_uml::applications::MAX_VALUES;
+    filed(&mut tc, 0xf0, |st| {
+        let (rex, tags) = (st.by_uuid(made["rex"]).unwrap(), st.by_uuid(made["tags"]).unwrap());
+        let first = make(st, &Given::String("t0".into()), None).unwrap();
+        slot(st, rex, tags, first);
+        let s = archforge_uml::objects::slots(st, rex).into_iter().last().unwrap();
+        for n in 1..=most {
+            let v = make(st, &Given::String(format!("t{n}")), None).unwrap();
+            st.push(s, archforge_uml::slot::VALUE, Value::Ref(v)).unwrap();
+        }
+    });
+    select(&mut tc, &rex.to_string());
+    let mut h = panel(tc);
+    let fields = |h: &Panel| ids(h).iter().filter(|id| id.starts_with(&at(&made, "tags", "value."))).count();
+    assert_eq!(fields(&h), 0);
+    let values_said = format!("read only, \"t0\", \"t1\", \"t2\", + {} more values", most - 2);
+    assert!(h.query_by_label_contains(&format!("tags: {values_said}")).is_some());
+    press(&mut h, &at(&made, "tags", "replace"));
+    text(&mut h, "one");
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    assert_eq!(values(&mut h, rex, "tags"), json!(["one"]));
+    assert_eq!(fields(&h), 2, "a field and what removes it");
+}
+
 /// Nor does it open where the read-only value changed as it was pressed.
 #[test]
 fn a_pick_that_replaces_opens_for_no_value_changed_under_the_press() {

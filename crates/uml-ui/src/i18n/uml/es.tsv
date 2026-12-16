@@ -943,6 +943,7 @@ str		The values changed while you typed, so yours was not written. Enter it agai
 str		The attribute's type changed while you typed, so yours was not written. Enter it again to add it.	El tipo del atributo cambió mientras escribías, así que tu valor no se guardó. Introdúcelo de nuevo para añadirlo.
 str		The object is gone, so “{text}” was not written.	El objeto ya no existe, así que «{text}» no se guardó.
 str		The text pasted is too long and was left out. A value has at most {n} characters.	El texto pegado es demasiado largo y se ha omitido. Un valor tiene como máximo {n} caracteres.
+str		+ {n} more values	+ {n} valores más
 str		None yet. Add the classifiers it is an instance of with +.	Ninguno aún. Añade con + los clasificadores de los que es instancia.
 str		Instances · {n}	Instancias · {n}
 str		No object is an instance of {name}.	Ningún objeto es instancia de {name}.

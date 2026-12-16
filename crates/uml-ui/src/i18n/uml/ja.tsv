@@ -943,6 +943,7 @@ str		The values changed while you typed, so yours was not written. Enter it agai
 str		The attribute's type changed while you typed, so yours was not written. Enter it again to add it.	入力中に属性の型が変更されたため、入力した値は書き込まれませんでした。追加するには、もう一度入力してください。
 str		The object is gone, so “{text}” was not written.	オブジェクトがなくなったため、「{text}」は書き込まれませんでした。
 str		The text pasted is too long and was left out. A value has at most {n} characters.	貼り付けたテキストが長すぎるため、入力されませんでした。値は最大 {n} 文字です。
+str		+ {n} more values	+ 他 {n} 個の値
 str		None yet. Add the classifiers it is an instance of with +.	まだありません。+ で、このオブジェクトがインスタンスである分類子を追加します。
 str		Instances · {n}	インスタンス · {n}
 str		No object is an instance of {name}.	{name} のインスタンスであるオブジェクトはありません。

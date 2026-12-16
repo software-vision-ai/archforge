@@ -101,21 +101,26 @@ impl State {
     fn of(store: &Store, l: &Listed) -> State {
         let most = archforge_uml::values::MAX_TEXT;
         let shown = |v: Obj| archforge_uml::values::show_within(store, v, most);
-        let held: Vec<(Held, String)> = l.values.iter().map(|v| (archforge_uml::values::held_within(store, *v, most), shown(*v))).collect();
+        // Of more than any command takes, as a file may give, the first are read and the rest counted.
+        let many = too_many(l);
+        let read = if many { READ_ONLY_LINES - 1 } else { l.values.len() };
+        let held: Vec<(Held, String)> =
+            l.values.iter().take(read).map(|v| (archforge_uml::values::held_within(store, *v, most), shown(*v))).collect();
         let whole = |(held, shown): &(Held, String)| match held {
             Held::ReadOnly(ReadOnly { kind, text }) if text.is_empty() => kind.clone(),
             Held::ReadOnly(ReadOnly { kind, text }) => format!("{kind} · {text}"),
             Held::Null | Held::Text(_) => shown.clone(),
         };
         let cut = |v: String| v.chars().take(most).collect::<String>();
-        let said = || held.iter().map(|v| cut(whole(v))).collect();
+        let rest = many.then(|| fmt(&tr("+ {n} more values"), &[("n", &(l.values.len() - read).to_string())]));
+        let said = || held.iter().map(|v| cut(whole(v))).chain(rest.clone()).collect();
         if !l.slottable {
             return State::Stuck(said(), tr(LEFT_OVER));
         }
         match (l.slots.len(), held.as_slice()) {
             (0, _) => State::NotShown,
             (1, [(Held::Null, _)]) => State::Null,
-            (1, _) if held.iter().any(|(v, _)| matches!(v, Held::ReadOnly(_))) => State::ReadOnly(said()),
+            (1, _) if many || held.iter().any(|(v, _)| matches!(v, Held::ReadOnly(_))) => State::ReadOnly(said()),
             (1, _) => {
                 let typed = |v| if let Held::Text(text) = v { text } else { String::new() };
                 State::Given(held.into_iter().map(|(v, shown)| (typed(v), shown)).collect())
@@ -124,7 +129,7 @@ impl State {
         }
     }
 
-    /// Whether a value it shows may be longer than it shows.
+    /// Whether a value it shows may be longer than it shows ([`Line::is_cut`]).
     fn is_cut(&self) -> bool {
         let (State::ReadOnly(values) | State::Stuck(values, _)) = self else { return false };
         values.iter().any(|v| v.chars().nth(archforge_uml::values::MAX_TEXT - 1).is_some())
@@ -160,6 +165,8 @@ struct Line {
     /// Whether it may have several values, and whether it may have one more.
     several: bool,
     more: bool,
+    /// Whether it has more values than it shows ([`too_many`]).
+    part: bool,
     /// Whether its values are Strings, whose quotes are part of them.
     quoted: bool,
     /// Whether its slot is the element selected.
@@ -173,6 +180,17 @@ impl Line {
     fn menu(&self, place: usize) -> MenuId {
         menus::SLOT_VALUE.at(pair(self.menus, place))
     }
+
+    /// Whether it may have more than it shows, so that it may look as it did though its values changed.
+    fn is_cut(&self) -> bool {
+        self.part || self.state.is_cut()
+    }
+}
+
+/// Whether a slot has more values than any command takes, as a file may give one: no edit of one of them
+/// could be written, so they are replaced whole, and the panel draws no field for each.
+fn too_many(l: &Listed) -> bool {
+    l.values.len() > archforge_uml::applications::MAX_VALUES
 }
 
 /// The lines of the object `o`, read for `diagram` when one that shows the object is open.
@@ -193,6 +211,7 @@ fn lines(store: &Store, o: Obj, diagram: Option<Obj>, selected: Option<Obj>) -> 
             choices: crate::uml_values::choices(store, f),
             several: upper != Some(1) || held > 1,
             more: held < archforge_uml::applications::MAX_VALUES && upper.is_none_or(|u| u64::try_from(held).is_ok_and(|n| n < u)),
+            part: too_many(&l),
             quoted: archforge_uml::values::form_of(store, f) == ValueForm::String,
             marked: selected.is_some_and(|s| l.slots.contains(&s)),
             type_shown: diagram
@@ -242,6 +261,8 @@ struct Frame {
     asked: Vec<(Uuid, Act)>,
     /// The attribute whose line the pointer is on, or whose menu is open.
     under: Option<Uuid>,
+    /// Whether the control of the menu that is open was drawn.
+    menu_drawn: bool,
     keyed: Option<Keyed>,
 }
 
@@ -334,7 +355,8 @@ pub(crate) fn section(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: 
         y = words(ui, p, (left, width), y + 4.0, &tr("No classifier gives the object an attribute yet.")) + 10.0;
     }
     let was = uml_mut(cx.notation_states).map(|uml| std::mem::take(&mut uml.slots)).unwrap_or_default();
-    if cx.panels.menu.is_none_or(|m| m.index_in(menus::SLOT_VALUE).is_none()) {
+    let slot_menu = |cx: &Ctx| cx.panels.menu.is_some_and(|m| m.index_in(menus::SLOT_VALUE).is_some());
+    if !slot_menu(cx) {
         ui.memory_mut(|m| m.data.remove::<Opened>(egui_id(OPENED)));
     }
     let focused = ui.memory(egui::Memory::focused);
@@ -343,7 +365,7 @@ pub(crate) fn section(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: 
     if let Some(other) = keyed.take_if(|k| k.object != object) {
         ui.memory_mut(|m| m.surrender_focus(other.id));
     }
-    let mut frame = Frame { object, was, open: Vec::new(), written: Vec::new(), asked: Vec::new(), under: None, keyed };
+    let mut frame = Frame { object, was, open: Vec::new(), written: Vec::new(), asked: Vec::new(), under: None, menu_drawn: false, keyed };
     for line in &lines {
         let top = y;
         y = attribute(cx, ui, p, (left, width), y, line, &mut frame);
@@ -351,6 +373,10 @@ pub(crate) fn section(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: 
         if frame.under.is_none() && ui.input(|i| i.pointer.interact_pos().is_some_and(|at| on.contains(at))) {
             frame.under = Some(line.feature);
         }
+    }
+    // One whose control went is closed, or it would be there again as the control comes back.
+    if slot_menu(cx) && !frame.menu_drawn {
+        cx.panels.menu = None;
     }
     unpressed(cx, ui, &mut frame, (object, diagram.map(|(id, _)| id)), lines);
     // What no field shows any more, as its attribute takes no typed value now: the panel says it.
@@ -607,19 +633,17 @@ fn pick_from(
     if cx.panels.menu != Some(menu) {
         return;
     }
+    // Noted as it was asked for. Another value's number is the same where a number has few digits, as in a
+    // browser; another object's menu closes.
     let opened = ui.memory(|m| m.data.get_temp::<Opened>(egui_id(OPENED)));
-    match opened.filter(|o| (o.menu, o.object) == (menu, frame.object)) {
-        // Another value's, whose number is the same where a number has few digits, as in a browser.
-        Some(opened) if (opened.feature, opened.place) != (line.feature, place) => return,
-        Some(mut opened) => {
-            if !opened.over.holds(cx, frame.object, line.feature) {
-                cx.panels.menu = None;
-                return;
-            }
-            ui.memory_mut(|m| m.data.insert_temp(egui_id(OPENED), opened));
-        }
-        None => opens(cx, ui, menu, frame.object, line.feature, place),
+    let its = |o: &Opened| (o.menu, o.object, o.feature, o.place) == (menu, frame.object, line.feature, place);
+    let Some(mut opened) = opened.filter(its) else { return };
+    if !opened.over.holds(cx, frame.object, line.feature) {
+        cx.panels.menu = None;
+        return;
     }
+    ui.memory_mut(|m| m.data.insert_temp(egui_id(OPENED), opened));
+    frame.menu_drawn = true;
     frame.under = Some(line.feature);
     let first = usize::from(leaves);
     let items: Vec<String> = leaves.then(|| tr("not shown")).into_iter().chain(choices.iter().cloned()).collect();
@@ -705,7 +729,7 @@ fn unpressed(cx: &Ctx, ui: &egui::Ui, frame: &mut Frame, shown: (Uuid, Option<Uu
         let line = |lines: &[Line]| lines.iter().find(|l| l.feature == *feature).cloned();
         let now = line(&lines);
         seen.as_ref().is_some_and(|seen| {
-            let whole = seen.revision == revision || now.as_ref().is_some_and(|line| !line.state.is_cut());
+            let whole = seen.revision == revision || now.as_ref().is_some_and(|line| !line.is_cut());
             seen.shown == shown && whole && line(&seen.lines) == now
         })
     };
@@ -960,10 +984,10 @@ fn held(cx: &Ctx, object: Uuid, feature: Uuid) -> Had {
     Had { of_type, values, kept_as: line.values.iter().map(|v| store.class_of(*v).ok()).collect() }
 }
 
-/// `held` as `uml.slot.set` takes values; none for no slot, for null alone and for a read-only value,
-/// which what is typed replaces whole.
+/// `held` as `uml.slot.set` takes values; none for no slot, for null alone, and for a read-only value or more
+/// values than it takes, which what is typed replaces whole.
 fn given(held: &[Held]) -> Vec<Option<String>> {
-    if held == [Held::Null] {
+    if held == [Held::Null] || held.len() > archforge_uml::applications::MAX_VALUES {
         return Vec::new();
     }
     let text = |v: &Held| match v {

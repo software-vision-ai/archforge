@@ -942,6 +942,7 @@ str		The values changed while you typed, so yours was not written. Enter it agai
 str		The attribute's type changed while you typed, so yours was not written. Enter it again to add it.	The attribute's type changed while you typed, so yours was not written. Enter it again to add it.
 str		The object is gone, so “{text}” was not written.	The object is gone, so “{text}” was not written.
 str		The text pasted is too long and was left out. A value has at most {n} characters.	The text pasted is too long and was left out. A value has at most {n} characters.
+str		+ {n} more values	+ {n} more values
 str		None yet. Add the classifiers it is an instance of with +.	None yet. Add the classifiers it is an instance of with +.
 str		Instances · {n}	Instances · {n}
 str		No object is an instance of {name}.	No object is an instance of {name}.

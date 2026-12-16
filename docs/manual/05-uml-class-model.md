@@ -2753,7 +2753,8 @@ Fill in what matters and leave the rest at *not shown*: the card lists only what
 
 Some values come from a file and cannot be typed, such as the expression `bites / visits` or a
 text of more than 1000 characters. They are
-shown with a lock. **Replace…** opens a field, and the value stays until you enter another one. Where
+shown with a lock. So are more than 256 values of one attribute, the first of them with how many more
+there are. **Replace…** opens a field, and the value stays until you enter another one. Where
 such a value is one of several, **Replace all values…** replaces them all. An attribute that the
 object's classes no longer have comes last with a warning, and can only be cleared.
 

@@ -943,6 +943,7 @@ str		The values changed while you typed, so yours was not written. Enter it agai
 str		The attribute's type changed while you typed, so yours was not written. Enter it again to add it.	您输入期间该属性的类型已更改，因此未写入您的值。要添加该值，请再次输入。
 str		The object is gone, so “{text}” was not written.	该对象已不存在，因此未写入“{text}”。
 str		The text pasted is too long and was left out. A value has at most {n} characters.	粘贴的文本过长，未被输入。值最多包含 {n} 个字符。
+str		+ {n} more values	+ 另 {n} 个值
 str		None yet. Add the classifiers it is an instance of with +.	暂无。用 + 添加它作为实例所属的分类器。
 str		Instances · {n}	实例 · {n}
 str		No object is an instance of {name}.	没有对象是 {name} 的实例。
