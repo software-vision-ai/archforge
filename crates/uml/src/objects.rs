@@ -691,7 +691,8 @@ fn named_as_refusal(store: &Store, o: Obj, was: &[Obj], to: &[Obj]) -> Option<Co
         let ty = object_type(store, store.get(s, slot::DEFINING_FEATURE).ok()?.as_ref()?)?;
         (instance_of(store, was, ty) && !instance_of(store, to, ty)).then_some((s, ty))
     })?;
-    let (slot, object, ty) = (slot_name(store, s), crate::links::object_said(store, o), name_of(store, ty));
+    let (slot, object, ty) =
+        (slot_names(store, &BTreeSet::from([s])).into_values().collect::<String>(), crate::links::object_said(store, o), name_of(store, ty));
     let said = format!("{slot} names {object} as an instance of {ty}, which it would no longer be; clear or change that value first");
     Some(refuse("classifiers", said).because(Reason::SlotNames(Box::new(SlotNames { slot: slot.into(), object: object.into(), ty: ty.into() }))))
 }
