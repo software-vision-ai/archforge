@@ -1461,6 +1461,27 @@ fn a_card_tells_two_attributes_of_one_name_apart() {
     assert!(rows[1].ends_with(&format!(" {age} = 30")) && rows[2].ends_with(&format!(" {aged} = 7")), "{rows:?}");
 }
 
+/// No two rows of a card read alike, whichever of their names and classes are cut: here two classes
+/// each have the same two long names.
+#[test]
+fn no_two_rows_of_a_card_read_alike() {
+    let mut f = family();
+    let d = f.placed("D");
+    let long = |middle: &str| format!("{0}{middle}{0}", "n".repeat(40));
+    let (person, employee) = (f.person.clone(), f.employee.clone());
+    let mut ids = Vec::new();
+    for class in [&person, &employee] {
+        for middle in ["One", "Two"] {
+            let id = attribute(&mut f.s, class, &long(middle), json!({}));
+            run(&mut f.s, "uml.slot.set", json!({ "object": f.don, "feature": id, "values": ["1"] }));
+            ids.push(id);
+        }
+    }
+    let rows = f.rows(&d);
+    assert_eq!(rows.len(), 4);
+    assert!(rows.iter().zip(&ids).all(|(row, id)| row.ends_with(&format!(" {id} = 1"))), "{rows:?}");
+}
+
 /// A name and a type of any length, as a file may have them, leave the value its place in the row.
 #[test]
 fn a_long_name_and_type_leave_the_value_in_the_row() {

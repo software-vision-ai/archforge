@@ -431,11 +431,13 @@ pub fn slot_names(store: &Store, named: &BTreeSet<Obj>, beside: &BTreeSet<Obj>) 
 /// them both, so the attribute and its value stay in the row.
 const NAME_APART: usize = 40;
 
-/// The slots among `held` whose features read as another's of them in a row of `chars` characters
-/// ([`slot_words`]), of one name or of two cut to the same, each with its feature told apart ([`told_apart`]), `Person::age`, cut to [`NAME_APART`]. A card asks this every
-/// frame, so no name is copied but those and the ones cut.
+/// What a row of `chars` characters ([`slot_words`]) says the feature of each slot among `held` as, none
+/// where each reads by its own name. One that reads as another's, of one name or of two cut to the same, is
+/// told apart ([`told_apart`]), `Person::age`, cut to [`NAME_APART`], and has its id after where its row
+/// would still read as another's. A card asks this every frame, so no name is copied before two read alike
+/// but one that is cut.
 pub(crate) fn named_apart(store: &Store, held: &[Obj], chars: usize) -> BTreeMap<Obj, String> {
-    let feature_of = |s: Obj| store.get(s, slot::DEFINING_FEATURE).ok().and_then(|v| v.as_ref()).filter(|f| store.is_alive(*f));
+    let feature_of = |s: Obj| crate::slots::feature_of(store, s).filter(|f| store.is_alive(*f));
     let mut by_name: BTreeMap<Arc<str>, BTreeSet<Obj>> = BTreeMap::new();
     for f in held.iter().filter_map(|s| feature_of(*s)) {
         if let Some(name) = crate::figures::shared_name(store, f) {
@@ -443,17 +445,25 @@ pub(crate) fn named_apart(store: &Store, held: &[Obj], chars: usize) -> BTreeMap
             by_name.entry(if cut { shortened(&name, chars / 2).into() } else { name }).or_default().insert(f);
         }
     }
-    let alike: BTreeMap<Obj, String> = by_name.into_values().filter(|f| f.len() > 1).flat_map(|f| told_apart(store, f, NAME_APART)).collect();
-    if alike.is_empty() {
+    if by_name.values().all(|f| f.len() < 2) {
         return BTreeMap::new();
     }
-    held.iter().filter_map(|s| Some((*s, alike.get(&feature_of(*s)?)?.clone()))).collect()
+    let mut said = BTreeMap::new();
+    for (name, features) in by_name {
+        if features.len() > 1 {
+            said.extend(told_apart(store, features, NAME_APART));
+        } else {
+            said.extend(features.into_iter().map(|f| (f, name.to_string())));
+        }
+    }
+    with_ids(store, &mut said);
+    held.iter().filter_map(|s| Some((*s, said.get(&feature_of(*s)?)?.clone()))).collect()
 }
 
 /// Each of `features` by its name behind as few of its owners' as tell it from the others, `age`,
 /// `Person::age`, `Shop::Person::age`, or behind all where none do, as a file may have it. Whole names
 /// are compared, shared and not copied; only then is each written, its own name and its owners' together
-/// each by its start and its end when longer than `each` characters. Those that read alike all the same have their ids after ([`with_ids`]).
+/// each by its start and its end when longer than `each` characters.
 fn told_apart(store: &Store, features: BTreeSet<Obj>, each: usize) -> BTreeMap<Obj, String> {
     let below_the_model = |o: &Obj| store.class_of(*o).ok() != Some(archforge_core::MODEL);
     let owner = |o: Obj| store.container(o).ok().flatten().map(|(owner, _)| owner).filter(below_the_model);
@@ -480,7 +490,6 @@ fn told_apart(store: &Store, features: BTreeSet<Obj>, each: usize) -> BTreeMap<O
             }
         }
     }
-    with_ids(store, &mut out);
     out
 }
 
