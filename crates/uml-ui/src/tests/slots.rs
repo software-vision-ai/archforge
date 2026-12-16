@@ -1734,6 +1734,38 @@ fn a_key_on_show_type_is_for_the_object_it_was_reached_on() {
     assert!(!is_on(&h, "Show the type of age on this diagram"), "tess's type is not shown");
 }
 
+/// *Add value* is the same control for every object too: a key meant for one object's opens no field or list
+/// of the next one's.
+#[test]
+fn a_key_on_add_value_is_for_the_object_it_was_reached_on() {
+    for (feature, control) in [("tags", "add"), ("owner", "replace")] {
+        let (mut tc, made) = zoo();
+        let person = run(&mut tc, "uml.class.add", json!({ "package": made["Zoo"].to_string(), "name": "Person" })).unwrap()["id"].clone();
+        let ann = json!({ "package": made["Zoo"].to_string(), "name": "ann", "classifiers": [person] });
+        run(&mut tc, "uml.object.add", ann).unwrap();
+        let owner = json!({ "class": made["Dog"].to_string(), "name": "owner", "type": person });
+        let owner = run(&mut tc, "uml.attribute.add", owner).unwrap()["id"].as_str().unwrap().to_string();
+        for object in ["rex", "tess"] {
+            for (feature, value) in [("tags", "a"), ("owner", "ann")] {
+                run(&mut tc, "uml.slot.set", json!({ "object": made[object].to_string(), "feature": feature, "values": [value] })).unwrap();
+            }
+        }
+        select(&mut tc, &made["rex"].to_string());
+        let mut h = panel(tc);
+        let of = if feature == "owner" { owner } else { made[feature].to_string() };
+        let control = format!("{SLOT_ID}.{of}.{control}");
+        focus(&mut h, &control);
+        assert!(focused(&h, &control));
+        select(h.state_mut(), &made["tess"].to_string());
+        h.run();
+        key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+        rect_of(&h, &control);
+        focus(&mut h, &control);
+        key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+        assert!(!ids(&h).contains(&control), "{control}: reached on tess, it opens her field");
+    }
+}
+
 /// A click on a value's field gives it the keyboard only while the values are those that were drawn: one
 /// an agent took away moves the next under the pointer, and typing would go over that.
 #[test]

@@ -826,7 +826,10 @@ fn several(
         y = past(cx, ui, p, at(y), line, values.len(), &said, frame);
     } else if line.more {
         let add = format!("{id}.add");
+        // What it opens is for the object and the values it was reached over.
+        frame.unkeyed(cx, ui, egui_id(&add));
         let resp = quiet_button(cx, ui, p, pos2(left - 6.0, y - 2.0), &add, &icons::PLUS, &tr("Add value"), &said);
+        frame.note_keyed(cx, ui, resp.id, line.feature);
         if let Some(choices) = &line.choices {
             asks_menu(cx, ui, &resp, line, values.len(), frame);
             pick_from(cx, ui, p, at(y - 4.0), &add, line, choices, values.len(), false, frame);
