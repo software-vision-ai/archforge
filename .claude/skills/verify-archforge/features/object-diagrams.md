@@ -6,7 +6,8 @@ by the object's underlined header, such as `don : Person`, over the values it ho
 
 Last run 2026-12-15 in the window: OD-1, OD-3, OD-6, OD-7, OD-2 at 100 % zoom and Delete of OD-4
 (AR-942), then OD-8 and OD-9 (AR-953). Not run in the window: OD-2 below 50 % zoom, the rename and
-Shift+Delete of OD-4, and OD-5. Their window tests cover them. OD-11 (AR-955) is not run yet.
+Shift+Delete of OD-4, and OD-5. Their window tests cover them. OD-11 (AR-955) and OD-12 (AR-963) are not
+run yet.
 
 ## Sub-features
 
@@ -36,6 +37,9 @@ Shift+Delete of OD-4, and OD-5. Their window tests cover them. OD-11 (AR-955) is
 - OD-11: a value of an attribute typed by a class, an interface or an association class names another
   object (AR-955): `owner = jim`, `owner = : Person`. It follows a rename, and deleting jim takes it
   along, the dialog naming it, in one undo step.
+- OD-12: such a value is picked in Properties from a list of the objects its attribute takes, each by
+  its header (AR-963). Typing filters the list, the arrows and Enter pick, and Escape closes it.
+  Objects that read alike say their package. A pick is one undo step.
 
 ## How to get to it (user POV)
 
@@ -124,6 +128,21 @@ Then:
   rex.owner. Delete james from Models: the dialog says *2 values go with it: rex.owner,
   rex.walkers.*, the card keeps `walkers = don` alone, and one undo brings all of it back. After a
   save, Versions, Working changes names a value changed by its object.
+- Pick an object (OD-12): with the model of OD-11 before james is renamed, add `""` of Person once
+  more and a class Vet without an object, give Dog `vet` typed by Vet, clear rex's `owner` and
+  `walkers`, and select rex. Click `workspace.properties.slot.<owner's id>.value.0`: the list reads
+  *Type to filter*, *not shown*, then each Person and Employee by its header, the two without a name
+  with *Snapshots, 1 of 2* and *2 of 2*, and no id. Type `jim` and press Enter: `uml.slot.list` gives
+  jim's id, the card reads `owner = jim`, `document.inspect` names one undo step, and undo clears it.
+  Open it and press Escape: nothing changed. Press the row `….value.0.<id>` of the second without a
+  name: `uml.slot.list` gives that id. Pick it again: no step. *not shown*, `….value.0.not-shown`,
+  takes the row off the card. On `walkers` pick don, then jim after *Add value*: the second list has
+  no don, and `uml.slot.list` gives both in that order. Change the first to the one without a name:
+  jim stays second. Remove it: jim is left. On `vet` the list says *No object is an instance of Vet
+  yet.* and has no row. Open `owner`'s list, then click another object on the diagram: the list is
+  gone, and neither object changed.
+- Compare OD-12 with `workspace-object-picker`, `-filtered`, `-several`, `-none`, `-alike` and
+  `-narrow`.
 - Compare OD-8 and OD-9 with the offscreen screens `workspace-object-slots`, which is Figure 9.29 of UML
   2.5.1, `workspace-object-slots-cut` and `workspace-object-slots-afar`.
 
