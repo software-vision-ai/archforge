@@ -602,7 +602,8 @@ fn shortened(name: &str, most: usize) -> Cow<'_, str> {
 
 /// A slot as its row in Models, search and a comparison say it: its feature's name, ` = `, then
 /// its values in their order as a card writes each ([`crate::values::show`]), joined by `, `:
-/// `name = "Don"`, `scores = 3, 5`, a `, ` within one of several written `\, `; a slot
+/// `name = "Don"`, `scores = 3, 5`, a `, ` within one of several written `\, `, the text `null` of
+/// no quotes `\null`; a slot
 /// without a value ends at `=`. A line break in it is written
 /// `↵`, so it is one line.
 pub fn slot_text(store: &Store, s: Obj) -> String {
@@ -640,9 +641,14 @@ pub(crate) fn slot_words(store: &Store, s: Obj, named: Option<&str>, inherited: 
             break;
         }
         let shown = crate::values::show_within(store, v, read.saturating_sub(written));
-        // A String's quotes say where it ends.
-        let quoted = store.class_of(v).is_ok_and(|class| class == crate::LITERAL_STRING);
-        let shown = if several && !quoted { in_list(&shown) } else { Cow::Borrowed(shown.as_str()) };
+        // A String's quotes say where it ends, and that it is no null.
+        let class = store.class_of(v).ok();
+        let shown = match class {
+            Some(crate::LITERAL_STRING | crate::LITERAL_NULL) => Cow::Borrowed(shown.as_str()),
+            _ if shown.trim_start_matches('\\') == "null" => Cow::Owned(format!("\\{shown}")),
+            _ if several => in_list(&shown),
+            _ => Cow::Borrowed(shown.as_str()),
+        };
         let value = format!("{}{shown}", if at == 0 { " " } else { ", " });
         written = written.saturating_add(value.chars().count());
         text.push_str(&one_line(&value));
