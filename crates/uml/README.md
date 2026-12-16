@@ -75,7 +75,7 @@ type's the same under `«interface»` and `«dataType»`; a primitive type's `«
 name and no compartment; an object's, an InstanceSpecification that is an object and never a link or
 a stereotype's application, its title `don : Person` under Object, its slots in one compartment, in the object's order, none when it holds no slot: a row
 `name = "Don"`, `^age = 42` for a feature no classifier of the object owns, `age : Integer = 42` where its diagram shows the
-type, from the card's inset and cut at its end (AR-953), its new node
+type, from the card's inset, its `value_at` saying where the value starts, so a narrow card shortens both and hides neither (AR-953), its new node
 a quarter wider than the title by `object_size`, worked out without a font (AR-942); an enumeration's with
 `«enumeration»` and one compartment of its literals; at most `MAX_CARD_ROWS` rows a card, the rest
 counted in its `hidden`; an association's line with its
