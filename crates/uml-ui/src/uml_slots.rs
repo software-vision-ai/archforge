@@ -568,7 +568,9 @@ fn write(cx: &mut Ctx, object: Uuid, feature: Uuid, values: &[Option<String>]) -
     let goes = cx.session.as_ref().map(|s| s.doc()).is_some_and(|store| {
         let slot = selected.and_then(|id| store.by_uuid(id));
         let defines = |s: Obj| store.get(s, archforge_uml::slot::DEFINING_FEATURE).ok().and_then(|v| v.as_ref());
-        slot.is_some_and(|s| archforge_uml::objects::object_of(store, s).is_some() && defines(s) == store.by_uuid(feature))
+        slot.is_some_and(|s| {
+            archforge_uml::objects::object_of(store, s).is_some_and(|o| store.uuid(o) == Ok(object)) && defines(s) == store.by_uuid(feature)
+        })
     });
     if goes {
         archforge_shell_api::panels::select_element_cx(cx, object);
@@ -642,9 +644,12 @@ fn done(cx: &mut Ctx, ui: &egui::Ui, frame: Frame, diagram: Option<Uuid>) -> Vec
                     continue;
                 }
                 values.remove(place);
-                open.retain(|e| e.feature != feature || e.place != place);
-                moved_up(ui, &mut open, feature, place);
-                write(cx, object, feature, &values)
+                let out = write(cx, object, feature, &values);
+                if out.is_ok() {
+                    open.retain(|e| e.feature != feature || e.place != place);
+                    moved_up(ui, &mut open, feature, place);
+                }
+                out
             }
             Act::ShowType(on) => {
                 let Some(diagram) = diagram else { continue };

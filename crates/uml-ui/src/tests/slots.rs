@@ -579,6 +579,52 @@ fn a_selected_slot_marks_its_attributes_line() {
     assert_eq!(values(&mut h, rex, "age"), Json::Null);
 }
 
+/// A value emptied as another object's slot for the same attribute is selected clears its own object's
+/// slot and leaves the selection where it went.
+#[test]
+fn a_value_emptied_as_another_objects_slot_is_selected_keeps_that_selection() {
+    let (mut tc, made) = zoo();
+    let (rex, tess) = (made["rex"], made["tess"]);
+    let mut set = |object: Uuid| {
+        run(&mut tc, "uml.slot.set", json!({ "object": object.to_string(), "feature": made["age"].to_string(), "values": ["7"] })).unwrap()
+    };
+    set(rex);
+    let other = set(tess)["slot"].as_str().unwrap().to_string();
+    let mut h = panel(tc);
+    retype(&mut h, &at(&made, "age", "value.0"), "");
+    select(h.state_mut(), &other);
+    h.run();
+    let selected = archforge_shell_api::panels::selected_id_cx;
+    assert_eq!(h.state_mut().cx(|cx| selected(&cx.cx_ref())), Uuid::parse(&other));
+    assert_eq!((values(&mut h, rex, "age"), values(&mut h, tess, "age")), (Json::Null, json!(["7"])));
+}
+
+/// A remove that is refused, as a file left the other value one its type does not take, moves nothing:
+/// what was typed for the other stays in its own field, and the notice says why.
+#[test]
+fn a_refused_remove_leaves_what_is_typed_in_its_field() {
+    let (mut tc, made) = zoo();
+    let rex = made["rex"];
+    run(&mut tc, "uml.slot.set", json!({ "object": rex.to_string(), "feature": "tags", "values": ["a", "b"] })).unwrap();
+    filed(&mut tc, 0xb0, |st| {
+        let integer = st.get(st.by_uuid(made["age"]).unwrap(), archforge_uml::typed_element::TYPE).unwrap();
+        st.set(st.by_uuid(made["tags"]).unwrap(), archforge_uml::typed_element::TYPE, integer).unwrap();
+    });
+    select(&mut tc, &rex.to_string());
+    let mut h = panel(tc);
+    let field = |i: usize| at(&made, "tags", &format!("value.{i}"));
+    enter(&mut h, &field(1), "typed");
+    let drafts = |h: &Panel| {
+        let slots = &uml(h.state()).slots;
+        slots.iter().map(|e| (e.place, e.text.clone())).collect::<Vec<_>>()
+    };
+    assert_eq!(drafts(&h), [(1, "typed".to_string())], "refused, it stays");
+    press(&mut h, &format!("{}.remove", field(0)));
+    assert_eq!(values(&mut h, rex, "tags"), json!(["a", "b"]));
+    assert!(h.state().panels.notice.is_some(), "the remove is refused");
+    assert_eq!(drafts(&h), [(1, "typed".to_string())]);
+}
+
 /// The words on quotes stand under a String's field while it is typed in or refused, and say what the
 /// field does: quotes typed are kept in the text, and a double quote reads the same with a backslash
 /// before it and without, and is written with one.
