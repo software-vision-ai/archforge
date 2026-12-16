@@ -520,8 +520,8 @@ impl Notations {
     }
 
     /// The session of a project read back from its rows: the store rebuilt from them and checked,
-    /// saved as it is, less what a merge lost from Archforge's own tags
-    /// ([`archforge_diagram::marked::without_lost`]); refused, with nothing built, when a diagram is of a kind no notation knows
+    /// saved as it is, Archforge's own tags mended where a merge left their lists unsound
+    /// ([`archforge_diagram::marked::mended`]); refused, with nothing built, when a diagram is of a kind no notation knows
     /// ([`Notations::check_kinds_in_rows`]) or a binding names nothing ([`check_bindings_in_rows`]). `ids` mints
     /// the ids of the elements made from now on.
     pub fn session_from_rows(&self, rows: &archforge_mof::rows::Rows, ids: Box<dyn FnMut() -> Uuid + Send>) -> Result<Session, OpenError> {
@@ -558,7 +558,7 @@ impl Notations {
         self.check_kinds_in_rows(rows, &tables).map_err(OpenError::UnknownKinds)?;
         // So does a binding that names nothing; one that names the wrong thing is reported.
         check_bindings_in_rows(rows, &tables).map_err(OpenError::BrokenBindings)?;
-        let rows = archforge_diagram::marked::without_lost(rows, &tables, &junctions);
+        let rows = archforge_diagram::marked::mended(rows, &tables, &junctions);
         // Built without an undo log, so a model of any size the read budgets let through opens.
         let mut st = archforge_mof::rows::restore_into_empty(self.store(ids)?, &rows, &tables, &junctions).map_err(|e| e.to_string())?;
         // Every binding and its ends by their ids, in id order: a repair may hand back another store,

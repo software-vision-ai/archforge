@@ -804,6 +804,67 @@ fn the_types_a_diagram_shows_are_saved_and_merge_to_one_tag() {
     assert_eq!((tag(back.doc()), rows(&mut back)), (1, cleared));
 }
 
+/// AR-953: branches that change which of three values show their type merge into a list that Dolt
+/// leaves unsound: with a place left out where one hid a type and the other showed one, or with a
+/// value twice where the first showed it too. The project opens with each type shown once.
+#[test]
+fn types_hidden_on_one_branch_and_shown_on_another_merge_and_open() {
+    let env = Env::new("slot-type-places");
+    let schema = schema();
+    let project = Project::create(&env.dolt, &env.opts(), &env.base.join("Projects"), "Types", "test", &timestamp(1_761_670_800)).unwrap();
+    let path = project.path().to_path_buf();
+    project.prepare_model(&schema).unwrap();
+    let mut s = archforge_notations::NOTATIONS.new_project_session("Shop", ids(0)).unwrap();
+    let family = run(&mut s, "uml.package.add", json!({ "name": "Family" }));
+    let person = run(&mut s, "uml.class.add", json!({ "package": family, "name": "Person" }));
+    let don = run(&mut s, "uml.object.add", json!({ "package": family, "name": "don", "classifiers": [person] }));
+    for name in ["age", "height", "salary"] {
+        run(&mut s, "uml.attribute.add", json!({ "class": person, "name": name, "type": "Integer" }));
+        run(&mut s, "uml.slot.set", json!({ "object": don, "feature": name, "values": ["1"] }));
+    }
+    let d = run(&mut s, "diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": family, "name": "Family" }));
+    run(&mut s, "diagram.place", json!({ "diagram": d, "element": don }));
+    let show = |s: &mut Session, feature: &str, on: bool| {
+        run(s, "uml.slot.show-type", json!({ "diagram": d, "object": don, "feature": feature, "show": on }));
+    };
+    show(&mut s, "age", true);
+    show(&mut s, "height", true);
+    let base = rows_of(s.doc(), &schema);
+    project.write_model(&schema, &base).unwrap();
+    assert!(project.commit("Base").unwrap());
+    edit_on_branch(&project, &schema, "shows", &base, 1 << 40, |s| show(s, "salary", true));
+    edit_on_branch(&project, &schema, "hides", &base, 1 << 41, |s| show(s, "age", false));
+    edit_on_branch(&project, &schema, "swaps", &base, 1 << 42, |s| {
+        show(s, "age", false);
+        show(s, "salary", true);
+    });
+    merge(&project, "shows").unwrap();
+    for branch in ["hides", "swaps"] {
+        working(&project).query_drop(format!("CALL DOLT_BRANCH('main-{branch}')")).unwrap();
+    }
+    let mut merged = Vec::new();
+    for branch in ["hides", "swaps"] {
+        let onto = format!("main-{branch}");
+        project.run_on_branch(&onto, &format!("CALL DOLT_MERGE('--author', 'Test <test@example.invalid>', '-m', 'Merge', '{branch}')")).unwrap();
+        project.set_current_branch(SafeBranch::typed(&onto).unwrap());
+        merged.push(project.read_model(&schema).unwrap());
+        project.set_current_branch(SafeBranch::default());
+    }
+    project.close().unwrap();
+    let typed = json!(["age = 1", "height : Integer = 1", "salary : Integer = 1"]);
+    let rows = |s: &mut Session| s.execute("diagram.get", &json!({ "diagram": d })).unwrap().value["nodes"][0]["rows"].clone();
+    let open = |merged: &rows::Rows, how: &str| {
+        let mut s = archforge_notations::NOTATIONS.session_from_rows(merged, ids(1 << 44)).unwrap_or_else(|e| panic!("{how}: {e}"));
+        assert_eq!(rows(&mut s), typed, "{how}");
+        s
+    };
+    let (gap, twice) = (open(&merged[0], "a place left out"), open(&merged[1], "a value twice"));
+    assert_ne!(merged[0], merged[1], "each merge leaves a list of its own");
+    assert_eq!(rows_of(gap.doc(), &schema), rows_of(twice.doc(), &schema));
+    let mut back = save_and_reopen(&env, &schema, &path, gap.doc(), "Merged").expect("saved, it opens again");
+    assert_eq!(rows(&mut back), typed);
+}
+
 /// Saved, closed and opened again through the project, the rows come back and a session is made
 /// of them, or the reason it is not.
 fn save_and_reopen(env: &Env, schema: &ModelSchema, path: &std::path::Path, st: &Store, message: &str) -> Result<Session, String> {
