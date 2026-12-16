@@ -6,7 +6,9 @@ by the object's underlined header, such as `don : Person`, over the values it ho
 
 Last run 2026-12-15 in the window: OD-1, OD-3, OD-6, OD-7, OD-2 at 100 % zoom and Delete of OD-4
 (AR-942), then OD-8 and OD-9 (AR-953). Not run in the window: OD-2 below 50 % zoom, the rename and
-Shift+Delete of OD-4, and OD-5. Their window tests cover them. OD-10 (AR-955) is not run yet.
+Shift+Delete of OD-4, and OD-5. Their window tests cover them. OD-10 ran 2026-12-16 in the
+window and through the MCP server, except the delete dialog, which Delete and a right click do not
+reach in the background: `element.remove` stood in for it, and a window test covers its words.
 
 ## Sub-features
 
@@ -109,7 +111,8 @@ Then:
   `["rex"]`, Person's id, and `["james", <james's id>]` for `walkers`. `uml.object.set` of james to Dog is refused, naming
   rex.owner. Delete james from Models: the dialog says *2 values go with it: rex.owner,
   rex.walkers.*, the card keeps `walkers = don` alone, and one undo brings all of it back. After a
-  save, Versions, Working changes names a value changed by its object.
+  save, Versions, Working changes names a value changed by its object, and the change opened says *What it shows changed from james
+  to ann.* above the two cards.
 - Compare OD-8 and OD-9 with the offscreen screens `workspace-object-slots`, which is Figure 9.29 of UML
   2.5.1, `workspace-object-slots-cut` and `workspace-object-slots-afar`.
 

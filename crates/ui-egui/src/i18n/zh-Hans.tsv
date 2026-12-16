@@ -552,6 +552,7 @@ str		It is only on the Before side, so there is nothing to compare.	它仅存在
 plural		{n} value changed	{n} 个值已更改
 str		The cards show no difference	卡片未显示任何差异
 str		The name changed from {from} to {to}.	名称从 {from} 变为 {to}。
+str		What it shows changed from {from} to {to}.	显示内容从 {from} 变为 {to}。
 str		The kind changed from {from} to {to}.	种类从 {from} 变为 {to}。
 str		{was} {name} became {now}	{was} {name} 变为 {now}
 str		{was} {name} became {now} {keyword}	{was} {name} 变为 {now} {keyword}

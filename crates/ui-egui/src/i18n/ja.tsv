@@ -552,6 +552,7 @@ str		It is only on the Before side, so there is nothing to compare.	変更前の
 plural		{n} value changed	{n} 件の値が変更されました
 str		The cards show no difference	カードに違いはありません
 str		The name changed from {from} to {to}.	名前が {from} から {to} に変わりました。
+str		What it shows changed from {from} to {to}.	表示内容が {from} から {to} に変わりました。
 str		The kind changed from {from} to {to}.	種類が {from} から {to} に変わりました。
 str		{was} {name} became {now}	{was} {name} は {now} になりました
 str		{was} {name} became {now} {keyword}	{was} {name} は {now} {keyword} になりました
