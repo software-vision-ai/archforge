@@ -502,7 +502,7 @@ fn shortened(name: &str, most: usize) -> String {
 /// A slot as its row in Models, search and a comparison say it: its feature's name, ` = `, then
 /// its values in their order as a card writes each ([`crate::values::show`]), joined by `, `:
 /// `name = "Don"`, `scores = 3, 5`; a slot without a value ends at `=`. A line break in it is written
-/// `\\n`, so it is one line.
+/// `↵`, so it is one line.
 pub fn slot_text(store: &Store, s: Obj) -> String {
     slot_words(store, s, None, false, false, usize::MAX)
 }
@@ -533,8 +533,8 @@ pub(crate) fn slot_words(store: &Store, s: Obj, named: Option<&str>, inherited: 
         written = written.saturating_add(value.chars().count());
         text.push_str(&value);
     }
-    // A row is one line, so a line break in it is written as a program text has it.
-    if text.contains(['\n', '\r']) { text.replace('\r', "\\r").replace('\n', "\\n") } else { text }
+    // A row is one line, so a line break in it is written as a sign that no text typed as `\n` reads as.
+    if text.contains(['\n', '\r']) { text.replace("\r\n", "↵").replace(['\n', '\r'], "↵") } else { text }
 }
 
 /// Available while the model holds an object, else [`NO_OBJECTS`].

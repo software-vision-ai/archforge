@@ -85,6 +85,20 @@ fn with_generals(store: &Store, c: Obj) -> Vec<Obj> {
     nearest
 }
 
+/// The most references to a feature read to find what redefines it: every object's slot for it is one,
+/// so past them the features of the classifiers asked about are fewer.
+const REFERENCES_READ: usize = 64;
+
+/// The features of the classifiers `near` that redefine `p` directly.
+fn redefiners(store: &Store, near: &BTreeSet<Obj>, p: Obj) -> Vec<Obj> {
+    if store.referring(p).nth(REFERENCES_READ).is_none() {
+        let by = store.referring(p).filter(|(_, prop)| *prop == crate::property::REDEFINED_PROPERTY).map(|(q, _)| q);
+        return by.filter(|q| store.is_alive(*q) && is_of(store, near, *q)).collect();
+    }
+    let redefines = |q: &Obj| store.listed(*q, crate::property::REDEFINED_PROPERTY).is_ok_and(|to| to.contains(&Value::Ref(p)));
+    near.iter().flat_map(|c| members(store, *c, false)).filter(redefines).collect()
+}
+
 /// The features among `asked` that an object of `classifiers` may have a slot for, as
 /// [`slottable_features`] gives them, found from each of `asked` without reading the classifiers'
 /// other features.
@@ -98,10 +112,8 @@ pub fn slottable_among(store: &Store, classifiers: &[Obj], asked: &BTreeSet<Obj>
         let replaced = |f: Obj| {
             let (mut open, mut seen) = (vec![f], BTreeSet::from([f]));
             while let Some(p) = open.pop() {
-                let by = store.referring(p).filter(|(q, prop)| *prop == crate::property::REDEFINED_PROPERTY && store.is_alive(*q));
-                for (q, _) in by {
-                    // One of a classifier that is not among them says nothing here.
-                    if is_of(store, &near, q) && seen.insert(q) {
+                for q in redefiners(store, &near, p) {
+                    if seen.insert(q) {
                         if has(q) {
                             return true;
                         }

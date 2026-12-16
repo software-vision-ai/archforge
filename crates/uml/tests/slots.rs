@@ -1456,15 +1456,43 @@ fn a_card_tells_two_attributes_of_one_name_apart() {
     assert_eq!(f.rows(&d)[1..], [format!("^{said} {age} = 30"), format!("{said} {aged} = 7")]);
 }
 
-/// A value of several lines is written on the one line of its row, each break as `\\n`, and an agent
+/// A value of several lines is written on the one line of its row, each break as `↵`, and an agent
 /// reads the value as it is.
 #[test]
 fn a_value_of_several_lines_is_one_row() {
     let mut f = family();
     let d = f.placed("D");
     f.set("name", json!(["Don\nQuixote"]));
-    assert_eq!(f.rows(&d), [r#"^name = "Don\nQuixote""#]);
+    assert_eq!(f.rows(&d), ["^name = \"Don↵Quixote\""]);
     assert_eq!(f.row("name")["values"], json!(["Don\nQuixote"]));
+}
+
+/// However many objects have a slot for a feature, and so refer to it, each card marks its own slots the
+/// same: an inherited feature, and not one redefined since.
+#[test]
+fn a_feature_with_many_slots_is_marked_as_one_with_few() {
+    let mut f = family();
+    let d = f.placed("D");
+    f.set("age", json!(["30"]));
+    f.set("name", json!(["Don"]));
+    let age = f.id("age");
+    let employee = f.employee.clone();
+    attribute(&mut f.s, &employee, "age", json!({ "redefines": [age] }));
+    let rows = ["age = 30", "^name = \"Don\""];
+    assert_eq!(f.rows(&d), rows);
+    let f = f.edited(|st| {
+        let feature = st.by_uuid(Uuid::parse(&age).unwrap()).unwrap();
+        let don = st.alive().find(|o| archforge_core::name_of(st, *o) == "don").unwrap();
+        let (package, held) = st.container(don).unwrap().unwrap();
+        for _ in 0..100 {
+            let o = st.create(archforge_uml::INSTANCE_SPECIFICATION).unwrap();
+            let s = st.create(SLOT).unwrap();
+            st.set(s, slot::DEFINING_FEATURE, Value::Ref(feature)).unwrap();
+            st.push(o, instance_specification::SLOT, Value::Ref(s)).unwrap();
+            st.push(package, held, Value::Ref(o)).unwrap();
+        }
+    });
+    assert_eq!(f.rows(&d), rows);
 }
 
 /// A tag a file gives under another id than Archforge makes shows its type, and the type is hidden and
