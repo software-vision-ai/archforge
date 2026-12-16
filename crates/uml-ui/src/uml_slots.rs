@@ -1099,11 +1099,7 @@ fn type_id(store: &Store, feature: Obj) -> Option<Uuid> {
 
 /// What `object` has for `feature`.
 fn held(cx: &Ctx, object: Uuid, feature: Uuid) -> Had {
-    cx.session.as_ref().map(|s| held_in(s.doc(), object, feature)).unwrap_or_default()
-}
-
-/// [`held`] in `store`.
-fn held_in(store: &Store, object: Uuid, feature: Uuid) -> Had {
+    let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return Had::default() };
     let Some(line) = listed(store, object, feature) else { return Had::default() };
     let of_type = type_id(store, line.feature);
     let values = line.values.iter().map(|v| archforge_uml::slots::read_back_within(store, line.feature, *v, usize::MAX)).collect();
@@ -1150,11 +1146,7 @@ fn write(cx: &mut Ctx, object: Uuid, feature: Uuid, values: &[Option<String>]) -
 /// Whether one of the values `object` has for `feature`, at a place `among` takes, becomes another as the
 /// list is written, each read by the attribute's type, which one that a file or a merge gave may not be of.
 fn converts(cx: &Ctx, object: Uuid, feature: Uuid, among: impl Fn(usize) -> bool) -> bool {
-    cx.session.as_ref().is_some_and(|s| converts_in(s.doc(), object, feature, among))
-}
-
-/// [`converts`] in `store`.
-fn converts_in(store: &Store, object: Uuid, feature: Uuid, among: impl Fn(usize) -> bool) -> bool {
+    let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return false };
     let line = listed(store, object, feature);
     line.is_some_and(|l| l.values.iter().enumerate().any(|(at, v)| among(at) && archforge_uml::slots::converts(store, l.feature, *v)))
 }
@@ -1177,27 +1169,33 @@ impl From<String> for Unwritten {
     }
 }
 
-/// Whether what `edit` is typed for goes after the values the object has `now`, and its place among the
-/// `had` of them that a field gives.
-fn goes(now: &Had, had: usize, edit: &SlotEdit) -> (bool, usize) {
-    // One more goes after whatever there is, but for an attribute of another type it is another value.
-    let follows = edit.adds && now.of_type == edit.was.of_type && (had > 0 || now.values.is_empty());
-    (follows, if follows { had } else { edit.over })
-}
-
 /// Whether what `edit` holds is not what the object has in `store`, so entering it changes the model or
-/// is refused.
+/// is refused. Asked as each frame draws: while the text differs from the value it was typed over, that
+/// one value is all that is read.
 pub(crate) fn unkept(store: &Store, edit: &SlotEdit) -> bool {
-    let now = held_in(store, edit.object, edit.feature);
-    let values = given(&now.values);
-    let place = goes(&now, values.len(), edit).1;
-    let there = values.get(place).map(Option::as_deref);
+    let typed = !edit.text.is_empty();
+    let Some(line) = listed(store, edit.object, edit.feature) else { return typed };
+    // One more is no value the object has, but for an attribute of another type it is another value.
+    if edit.adds && type_id(store, line.feature) == edit.was.of_type {
+        return typed;
+    }
+    let Some(over) = line.values.get(edit.over) else { return typed };
+    let read = |v: Obj| archforge_uml::slots::read_back_within(store, line.feature, v, 0);
     // An empty text, and null, read as an empty field, and one that replaces a read-only value starts as
     // one: left so, they stay.
-    if edit.text.is_empty() {
-        return there.flatten().is_some_and(|text| !text.is_empty());
+    let there = match read(*over) {
+        ReadBack::Text(text) => text,
+        ReadBack::Object(id) => id.to_string(),
+        ReadBack::Null | ReadBack::ReadOnly(_) => return typed,
+    };
+    // Where what is typed replaces the values whole ([`given`]), it is in the place of none of them.
+    let replaces =
+        || line.values.len() > archforge_uml::applications::MAX_VALUES || line.values.iter().any(|v| matches!(read(*v), ReadBack::ReadOnly(_)));
+    if typed {
+        edit.text != there || replaces() || archforge_uml::slots::converts(store, line.feature, *over)
+    } else {
+        !there.is_empty() && !replaces()
     }
-    there != Some(Some(edit.text.as_str())) || converts_in(store, edit.object, edit.feature, |at| at == place)
 }
 
 /// Writes what was typed: in its place among the values, after those there are now when it is one more,
@@ -1211,7 +1209,9 @@ fn commit(cx: &mut Ctx, edit: &SlotEdit) -> Result<bool, Unwritten> {
     let now = held(cx, edit.object, edit.feature);
     let mut values = given(&now.values);
     let had = values.len();
-    let (follows, place) = goes(&now, had, edit);
+    // One more goes after whatever there is, but for an attribute of another type it is another value.
+    let follows = edit.adds && now.of_type == edit.was.of_type && (had > 0 || now.values.is_empty());
+    let place = if follows { had } else { edit.over };
     let typed = (!edit.text.is_empty()).then(|| Some(edit.text.clone()));
     if !follows && now != edit.was {
         // Entered again, it goes where its field stands now ([`done`]).

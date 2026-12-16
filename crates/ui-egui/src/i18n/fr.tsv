@@ -186,7 +186,7 @@ str		Open link	Ouvrir le lien
 str		This text is too long or nested too deeply to preview.	Ce texte est trop long ou trop imbriqué pour l’aperçu.
 str		A skill's text is at most {n} characters.	Le texte d’une compétence compte au plus {n} caractères.
 str		A skill's text could not be kept; its tab says why.	Le texte d’une compétence n’a pas pu être conservé ; son onglet indique pourquoi.
-str		A value typed in Properties could not be kept; its field says why.	Une valeur saisie dans les propriétés n’a pas pu être conservée ; son champ indique pourquoi.
+str		A value typed in Properties is not kept yet. Enter or correct it, or press Escape in its field.	Une valeur saisie dans les propriétés n’est pas encore conservée. Validez-la ou corrigez-la, ou appuyez sur Échap dans son champ.
 str		Element	Élément
 str		New diagram	Nouveau diagramme
 str		Continue	Continuer

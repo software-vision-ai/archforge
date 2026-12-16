@@ -185,7 +185,7 @@ str		Open link	Open link
 str		This text is too long or nested too deeply to preview.	This text is too long or nested too deeply to preview.
 str		A skill's text is at most {n} characters.	A skill's text is at most {n} characters.
 str		A skill's text could not be kept; its tab says why.	A skill's text could not be kept; its tab says why.
-str		A value typed in Properties could not be kept; its field says why.	A value typed in Properties could not be kept; its field says why.
+str		A value typed in Properties is not kept yet. Enter or correct it, or press Escape in its field.	A value typed in Properties is not kept yet. Enter or correct it, or press Escape in its field.
 str		Element	Element
 str		New diagram	New diagram
 str		Continue	Continue

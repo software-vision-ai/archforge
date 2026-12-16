@@ -165,7 +165,11 @@ fn save_from_the_question_keeps_a_refused_value() {
     assert!(h.state().ask.is_none() && h.state().tabs.len() == 1 && host.closed.lock().unwrap().is_empty(), "{:?}", h.state().ask);
     assert_eq!(h.state().close_error(), Some(&CloseError::ValueUnkept));
     assert!(ids(&h).contains(&format!("{age}.refusal")), "its field still holds it");
-    assert!(painted(&h).iter().any(|t| t.starts_with("The project could not be closed: A value typed")), "{:?}", painted(&h));
+    assert!(
+        painted(&h).iter().any(|t| t.starts_with("The project could not be closed: A value typed in Properties is not kept yet.")),
+        "{:?}",
+        painted(&h)
+    );
     assert!(h.state().tab_unsaved(0) && inspected(&mut h), "still unsaved");
     close_asks(&mut h, &host, "closed again");
     h.state_mut().ask = None;
@@ -245,6 +249,29 @@ fn kept_open(h: &mut Window, host: &SavingHost, age: &str) {
     assert_eq!(h.state().close_error(), Some(&CloseError::ValueUnkept));
 }
 
+/// A value typed while the host saves, for a closing that waits for it, and not entered yet keeps the
+/// project open too. Nothing refused it, so the reason says only that it is not kept yet; entered, it is
+/// a change like any other and the reason goes.
+#[test]
+fn a_value_typed_while_the_project_saves_keeps_it_open() {
+    let (mut h, host, age) = rex();
+    let feature = age.split('.').rev().nth(2).unwrap().to_string();
+    made(&mut h, "element.describe", json!({ "element": feature, "text": "In years." }));
+    close_asks(&mut h, &host, "described");
+    let at = rect_of(&h, "close-ask.save").center();
+    click(&mut h, at);
+    h.run_steps(2);
+    retype(&mut h, &age, "4");
+    let answer = host.saves.lock().unwrap().pop().expect("the model is saved");
+    answer.0.send(Ok(archforge_ui_egui::Saved::Version { hash: Some("c2".into()) })).unwrap();
+    h.run_steps(4);
+    assert_eq!((h.state().tabs.len(), h.state().close_error()), (1, Some(&CloseError::ValueUnkept)));
+    assert!(!ids(&h).contains(&format!("{age}.refusal")), "nothing refused it");
+    assert!(painted(&h).iter().any(|t| t.contains("is not kept yet")) && !painted(&h).iter().any(|t| t.contains("says why")), "{:?}", painted(&h));
+    press(&mut h, egui::Key::Enter);
+    assert!(h.state().close_error().is_none() && h.state().session.as_ref().unwrap().is_dirty(), "entered");
+}
+
 /// Another interface language changes the words of the reason and nothing else: closing still asks
 /// about unsaved work, and giving the value up still takes the reason away.
 #[test]
@@ -254,7 +281,7 @@ fn the_reason_outlives_a_change_of_language() {
     archforge_ui_egui::i18n::set_language("de");
     h.state_mut().state.language = "de".into();
     h.run_steps(3);
-    let why = archforge_ui_egui::i18n::tr("A value typed in Properties could not be kept; its field says why.");
+    let why = archforge_ui_egui::i18n::tr("A value typed in Properties is not kept yet. Enter or correct it, or press Escape in its field.");
     assert!(!why.starts_with("A value") && painted(&h).iter().any(|t| t.contains(&why[..20])), "{why}: {:?}", painted(&h));
     close_asks(&mut h, &host, "closed again");
     h.state_mut().ask = None;

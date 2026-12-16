@@ -462,8 +462,8 @@ pub struct Tab {
 /// Why a project could not be closed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CloseError {
-    /// A value typed in Properties is refused, its field saying why: unsaved work, and nothing that
-    /// could not be written.
+    /// A value typed in Properties is not in the model, refused or not entered yet: unsaved work, and
+    /// nothing that could not be written.
     ValueUnkept,
     /// Anything else, in words.
     Said(String),
@@ -473,7 +473,7 @@ impl CloseError {
     /// The reason in the user's words, in the language shown now.
     pub fn words(&self) -> String {
         match self {
-            CloseError::ValueUnkept => i18n::tr("A value typed in Properties could not be kept; its field says why."),
+            CloseError::ValueUnkept => i18n::tr("A value typed in Properties is not kept yet. Enter or correct it, or press Escape in its field."),
             CloseError::Said(why) => why.clone(),
         }
     }
