@@ -1165,6 +1165,31 @@ fn a_pick_whose_choices_change_under_the_press_picks_nothing() {
         assert_eq!(values(&mut h, rex, "status"), after);
         key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
     }
+    select(h.state_mut(), &rex.to_string());
+    h.run();
+    // So with the keyboard: the row it reached is kept by its text, so one renamed is reached no more.
+    for (goes, after) in [(true, json!(["Pending"])), (false, json!(["Idle"]))] {
+        press(&mut h, &field);
+        for _ in 0..2 {
+            key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
+        }
+        if goes {
+            let idle = json!({ "literal": made["Active"].to_string(), "name": "Idle" });
+            h.state_mut().session.as_mut().unwrap().execute("uml.literal.rename", &idle).unwrap();
+        }
+        key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+        assert_eq!(values(&mut h, rex, "status"), after, "renamed under it: {goes}");
+        if h.state().panels.menu.is_some() {
+            key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+        }
+    }
+}
+
+/// Each value of each attribute has a menu of its own, also past the values a command takes.
+#[test]
+fn no_two_values_share_a_menu() {
+    let all: std::collections::BTreeSet<usize> = (0..600).flat_map(|a| (0..600).map(move |b| crate::uml_slots::pair(a, b))).collect();
+    assert_eq!(all.len(), 600 * 600);
 }
 
 /// A field of nothing but spaces is not an emptied one: it takes no value away, and is refused.

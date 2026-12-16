@@ -167,7 +167,7 @@ struct Line {
 impl Line {
     /// The menu the value at `place` is picked from.
     fn menu(&self, place: usize) -> MenuId {
-        menus::SLOT_VALUE.at(self.menus.wrapping_mul(archforge_uml::applications::MAX_VALUES + 1).wrapping_add(place))
+        menus::SLOT_VALUE.at(pair(self.menus, place))
     }
 }
 
@@ -199,6 +199,13 @@ fn lines(store: &Store, o: Obj, diagram: Option<Obj>, selected: Option<Obj>) -> 
         })
     };
     archforge_uml::slots::listed(store, o).into_iter().filter_map(line).collect()
+}
+
+/// One number for `a` and `b` that no other two have (Cantor's pairing), however many values a file gives.
+pub(crate) fn pair(a: usize, b: usize) -> usize {
+    let sum = a.wrapping_add(b);
+    let (even, odd) = if sum.is_multiple_of(2) { (sum / 2, sum.wrapping_add(1)) } else { (sum / 2 + 1, sum) };
+    even.wrapping_mul(odd).wrapping_add(b)
 }
 
 /// What a click asks of an attribute.
@@ -435,7 +442,9 @@ fn picked(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, field: Rect, line: &Line, ch
     field.bottom() + 6.0
 }
 
-/// The menu a value is picked from while it is open: the object's, and what the attribute had as it opened.
+/// The menu a value is picked from while it is open: the object's, and what the attribute had as
+/// it opened. Choices that change meanwhile need no such check: the menu keeps the row the keys reached by
+/// its text, and drops one that is gone, and a click is done only on the line it was pressed on.
 #[derive(Clone)]
 struct Opened {
     object: Uuid,
