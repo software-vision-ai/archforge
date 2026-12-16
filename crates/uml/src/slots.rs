@@ -15,7 +15,7 @@
 //! slots name its objects, nor a stereotype application or a literal. A diagram that shows the
 //! object may show a slot's type ([`crate::slot_types`]), which is its layout alone (AR-953).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, VecDeque};
 
 use archforge_diagram::ProjectView;
 use archforge_engine::{CommandError, CommandSpec, Ctx, Params, Reason, SlotRule, cmd};
@@ -61,7 +61,7 @@ pub fn slottable_features(store: &Store, classifiers: &[Obj]) -> Vec<Obj> {
 /// through others, is replaced by it wherever the redefinition sits. An end its association owns
 /// is never its classes', nor a realized interface's attribute the realizing class's.
 fn given_by(store: &Store, c: Obj) -> Vec<Obj> {
-    let all = once(with_generals(store, c).into_iter().flat_map(|g| members(store, g, g != c)));
+    let all = once(with_generals(store, c).flat_map(|g| members(store, g, g != c)));
     let mut replaced = BTreeSet::new();
     let redefines = |p: Obj| crate::modifiers::redefines(store, p).into_iter().filter(move |t| *t != p);
     let mut open: Vec<Obj> = all.iter().flat_map(|p| redefines(*p)).collect();
@@ -73,14 +73,14 @@ fn given_by(store: &Store, c: Obj) -> Vec<Obj> {
     all.into_iter().filter(|p| !replaced.contains(p)).collect()
 }
 
-/// `c`, then the classifiers it specializes at any depth, the nearest first.
-fn with_generals(store: &Store, c: Obj) -> Vec<Obj> {
-    let (mut nearest, mut seen, mut at) = (vec![c], BTreeSet::from([c]), 0);
-    while let Some(next) = nearest.get(at).copied() {
-        nearest.extend(crate::relations::generals(store, next).into_iter().filter(|g| seen.insert(*g)));
-        at += 1;
-    }
-    nearest
+/// `c`, then the classifiers it specializes at any depth, the nearest first, each read as it is reached.
+fn with_generals(store: &Store, c: Obj) -> impl Iterator<Item = Obj> + '_ {
+    let (mut next, mut seen) = (VecDeque::from([c]), BTreeSet::from([c]));
+    std::iter::from_fn(move || {
+        let at = next.pop_front()?;
+        next.extend(crate::relations::generals(store, at).into_iter().filter(|g| seen.insert(*g)));
+        Some(at)
+    })
 }
 
 /// The structural features `c` itself has, its attributes before its ends, a private end left out
@@ -105,16 +105,22 @@ fn has_member(store: &Store, c: Obj, feature: Obj, inherited: bool) -> bool {
 
 /// The features among `asked` that an object of `classifiers` has from a classifier one of them
 /// specializes and from none of them itself, one redefined on the way too: where a feature comes from,
-/// while [`slottable_features`] says whether it may have a slot. Nothing but the classifiers' generals
-/// and these features is read, as a card asks it every frame.
+/// while [`slottable_features`] says whether it may have a slot. The generals are read
+/// no further than the last of these, as a card asks it every frame.
 pub(crate) fn inherited_among(store: &Store, classifiers: &[Obj], asked: &BTreeSet<Obj>) -> BTreeSet<Obj> {
     let own = |f: &Obj| classifiers.iter().any(|c| has_member(store, *c, *f, false));
-    let foreign: Vec<Obj> = asked.iter().copied().filter(|f| !own(f)).collect();
-    if foreign.is_empty() {
-        return BTreeSet::new();
+    let (mut open, mut out): (Vec<Obj>, _) = (asked.iter().copied().filter(|f| !own(f)).collect(), BTreeSet::new());
+    for c in classifiers {
+        let mut generals = with_generals(store, *c).skip(1);
+        while !open.is_empty()
+            && let Some(g) = generals.next()
+        {
+            let (has, rest) = open.into_iter().partition(|f| has_member(store, g, *f, true));
+            out.extend::<Vec<Obj>>(has);
+            open = rest;
+        }
     }
-    let generals: BTreeSet<Obj> = classifiers.iter().flat_map(|c| with_generals(store, *c).into_iter().skip(1)).collect();
-    foreign.into_iter().filter(|f| generals.iter().any(|g| has_member(store, *g, *f, true))).collect()
+    out
 }
 
 /// Whether the feature of the slot `s` has a type its row can show. A diagram's setting to show it says
