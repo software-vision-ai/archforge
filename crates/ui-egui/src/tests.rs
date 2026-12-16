@@ -17496,7 +17496,6 @@ fn a_menus_row_only_touching_its_edge_is_not_drawn() {
     }
 }
 
-/// A menu's row says its text to a screen reader, and its note after it where it has one.
 #[test]
 fn a_menus_row_says_the_whole_of_its_text() {
     use egui_kittest::kittest::Queryable as _;

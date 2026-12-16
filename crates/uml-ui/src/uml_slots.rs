@@ -16,10 +16,9 @@
 //! and kept in its field with the reason under it when it is refused. Text typed under a selection
 //! that moved to another object is written where it was typed ([`finish`]), never on the object shown next.
 //!
-//! An agent may change the model at any moment, so a click, a key and a pick are done only on what they were
-//! made on: the line as it was when the pointer went down ([`unpressed`]) and the values as they were when
-//! the keyboard came ([`Keyed`]) or the list opened ([`Opened`]), an object among them by its id, never by
-//! its name. On anything else they write nothing, and the panel says so ([`MEANWHILE`]).
+//! An agent may change the model between two frames, so a click, a key and a pick are done only on what they
+//! were made on: the line as the pointer went down ([`unpressed`]), the values as the keyboard came ([`Keyed`])
+//! or the list opened ([`Opened`]), an object among them by its id. On anything else they write nothing.
 
 use archforge_mof::{Obj, Store, Uuid};
 use archforge_uml::slots::{Listed, ReadBack};
@@ -28,7 +27,7 @@ use egui::accesskit::{Role, Toggled};
 use egui::{Rect, Sense, Stroke, StrokeKind, pos2, vec2};
 use serde_json::json;
 
-use crate::uml_object_pick::Pick;
+use crate::uml_object_pick::{Pick, Picked};
 use crate::uml_state::{menus, uml_mut};
 use crate::uml_values::{Field, Typed};
 use crate::ux::{self, Icon, Palette, icons, types};
@@ -64,7 +63,6 @@ const ALL_CHANGED: &str = "The values changed while you typed, so yours was not 
 const RETYPED: &str = "The attribute's type changed while you typed, so yours was not written. Enter it again to add it.";
 const PASTE_TOO_LONG: &str = "The text pasted is too long and was left out. A value has at most {n} characters.";
 const OBJECT_GONE: &str = "The object is gone, so “{text}” was not written.";
-/// What a click, a key or a pick that came to nothing says, as what it was on changed first.
 pub(crate) const MEANWHILE: &str = "This changed while you were choosing, so nothing was written. Choose again.";
 
 /// A value typed and not yet written: the object and the attribute it is typed for, the values the object
@@ -183,7 +181,6 @@ struct Line {
     of_type: String,
     type_id: Option<Uuid>,
     state: State,
-    /// What each of its values is picked from, when it is.
     choices: Option<Choices>,
     /// Whether it may have several values, whether it may have one more, and whether it has each once.
     several: bool,
@@ -206,13 +203,11 @@ impl Line {
         kind.at(pair(self.menus, place))
     }
 
-    /// Whether its values are objects, which are picked and never typed.
     fn picks_objects(&self) -> bool {
         matches!(self.choices, Some(Choices::Objects(_)))
     }
 
-    /// The line as what was chosen on it knows it: an object it has is the same one by any name.
-    fn by_ids(mut self) -> Line {
+    fn without_object_names(mut self) -> Line {
         if self.picks_objects()
             && let State::Given(values) = &mut self.state
         {
@@ -402,7 +397,6 @@ pub(crate) fn section(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: 
         y = words(ui, p, (left, width), y + 4.0, &tr("No classifier gives the object an attribute yet.")) + 10.0;
     }
     let typed = uml_mut(cx.notation_states).map(|uml| std::mem::take(&mut uml.slots)).unwrap_or_default();
-    // What is typed as the attribute becomes one of objects has no field there: no text gives an object.
     let picks_objects = |e: &SlotEdit| lines.iter().any(|l| l.feature == e.feature && l.picks_objects());
     let (mut lost, was): (Vec<SlotEdit>, Vec<SlotEdit>) = typed.into_iter().partition(picks_objects);
     let slot_menu = |cx: &Ctx| cx.panels.menu.is_some_and(menus::is_of_slot);
@@ -441,7 +435,7 @@ pub(crate) fn section(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: 
         cx.panels.menu = None;
         meanwhile = opened(ui).is_some_and(|o| o.object == object) && !cx.looking_only;
     }
-    let lines = lines.into_iter().map(Line::by_ids).collect();
+    let lines = lines.into_iter().map(Line::without_object_names).collect();
     meanwhile |= unpressed(cx, ui, &mut frame, (object, diagram.map(|(id, _)| id)), lines);
     // What no field shows any more, as its attribute takes no typed value now: the panel says it.
     lost.append(&mut frame.was);
@@ -663,14 +657,13 @@ fn picked(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, field: Rect, line: &Line, ch
     frame.note_keyed(cx, ui, resp.id, line.feature);
     asks_menu(cx, ui, &resp, line, place, frame);
     ui.ctx().accesskit_node_builder(resp.id, |node| node.set_expanded(cx.panels.menu == Some(menu)));
-    let leaves = !among && !adds && !matches!(line.state, State::ReadOnly(_));
-    pick_from(cx, ui, p, field, &id, line, choices, place, leaves, frame);
+    let offers_not_shown = !among && !adds && !matches!(line.state, State::ReadOnly(_));
+    pick_from(cx, ui, p, field, &id, line, choices, place, offers_not_shown, frame);
     field.bottom() + 6.0
 }
 
 /// A press of `resp`, the select of the value at `place`: it closes its menu at once, and asks for it to
-/// open as any click asks, so that it opens only over the values it was pressed for. A version shown opens
-/// none, as nothing is picked for it.
+/// open as any click asks, so that it opens only over the values it was pressed for.
 fn asks_menu(cx: &mut Ctx, ui: &egui::Ui, resp: &egui::Response, line: &Line, place: usize, frame: &mut Frame) {
     let menu = line.menu(place);
     let open = cx.panels.menu == Some(menu);
@@ -705,13 +698,12 @@ fn opens(cx: &Ctx, ui: &egui::Ui, menu: MenuId, object: Uuid, feature: Uuid, pla
     ui.memory_mut(|m| m.data.insert_temp(egui_id(OPENED), opened));
 }
 
-/// What was noted as the open menu opened ([`opens`]).
 fn opened(ui: &egui::Ui) -> Option<Opened> {
     ui.memory(|m| m.data.get_temp::<Opened>(egui_id(OPENED)))
 }
 
 /// The open menu of `choices` the value at `place` is picked from, under `anchor`, whose control is `id`,
-/// `not shown` before them where it `leaves` the slot out. It is not drawn, and so closes ([`section`]),
+/// `not shown` before them where it `offers_not_shown`. It is not drawn, and so closes ([`section`]),
 /// where the object's values change under it, as the place may be another value's then.
 #[allow(clippy::too_many_arguments, reason = "a menu is drawn at its control for its line, its choices and its value")]
 fn pick_from(
@@ -723,7 +715,7 @@ fn pick_from(
     line: &Line,
     choices: &Choices,
     place: usize,
-    leaves: bool,
+    offers_not_shown: bool,
     frame: &mut Frame,
 ) {
     let menu = line.menu(place);
@@ -740,12 +732,12 @@ fn pick_from(
     ui.memory_mut(|m| m.data.insert_temp(egui_id(OPENED), opened));
     frame.menu_drawn = true;
     frame.under = Some(line.feature);
-    // A pick of nothing is one of `not shown`.
-    let pick = match choices {
+    let act = match choices {
         Choices::Texts(choices) => {
-            let items: Vec<String> = leaves.then(|| tr("not shown")).into_iter().chain(choices.iter().cloned()).collect();
+            let items: Vec<String> = offers_not_shown.then(|| tr("not shown")).into_iter().chain(choices.iter().cloned()).collect();
             let picked = archforge_shell_api::panels::menu_cx(cx, ui, p, anchor, id, &items);
-            picked.map(|i| i.checked_sub(usize::from(leaves)).and_then(|i| choices.get(i)).cloned())
+            let choice = |i: usize| i.checked_sub(usize::from(offers_not_shown)).and_then(|i| choices.get(i));
+            picked.map(|i| choice(i).map_or(Act::Clear, |choice| Act::Pick(place, choice.clone())))
         }
         Choices::Objects(of) => {
             let values = if let State::Given(values) = &line.state { values.as_slice() } else { &[] };
@@ -753,14 +745,17 @@ fn pick_from(
             let others = values.iter().enumerate().filter(|(i, _)| line.unique && *i != place);
             let taken: Vec<Uuid> = others.filter_map(|(_, value)| object(value)).collect();
             let current = values.get(place).and_then(object);
-            let pick = Pick { feature: line.feature, of, id, at: anchor, current, taken: &taken, leaves };
-            crate::uml_object_pick::list(cx, ui, p, &pick).map(|object| object.map(|id| id.to_string()))
+            let pick = Pick { feature: line.feature, of, id, at: anchor, current, taken: &taken, offers_not_shown };
+            crate::uml_object_pick::list(cx, ui, p, &pick).map(|picked| match picked {
+                Picked::NotShown => Act::Clear,
+                Picked::Object(id) => Act::Pick(place, id.to_string()),
+            })
         }
     };
-    match pick {
-        Some(Some(choice)) => frame.asked.push((line.feature, Act::Pick(place, choice))),
-        Some(None) if !matches!(line.state, State::NotShown) => frame.asked.push((line.feature, Act::Clear)),
-        _ => {}
+    match act {
+        Some(Act::Clear) if matches!(line.state, State::NotShown) => {}
+        Some(act) => frame.asked.push((line.feature, act)),
+        None => {}
     }
 }
 
@@ -822,7 +817,7 @@ struct Pressed {
 /// change the object, the selection or the diagram in between, and what a control says then is not what
 /// was pressed. So does what the keyboard or assistive technology asks of a line that is not as the frame
 /// before drew it. What is typed is no such change, as a field gives up the keyboard only as the pointer
-/// comes up, and is written after this. Gives whether it took any back, which the panel says.
+/// comes up, and is written after this. Gives whether it took any back.
 fn unpressed(cx: &Ctx, ui: &egui::Ui, frame: &mut Frame, shown: (Uuid, Option<Uuid>), lines: Vec<Line>) -> bool {
     let key = egui_id(&format!("{SLOT_ID}.pressed"));
     let drawn = egui_id(&format!("{SLOT_ID}.drawn"));
@@ -910,7 +905,6 @@ fn several(
     } else if let Some(choices) =
         line.choices.as_ref().filter(|_| line.more && line.picks_objects() && cx.panels.menu == Some(line.menu(values.len())))
     {
-        // The list of objects takes what is typed, so it has a box of its own for the keyboard.
         y = picked(cx, ui, p, at(y), line, choices, values.len(), frame);
     } else if line.more {
         let add = format!("{id}.add");

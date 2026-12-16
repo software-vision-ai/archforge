@@ -861,7 +861,6 @@ pub fn widest<T: AsRef<str>>(ui: &egui::Ui, p: &Palette, texts: impl Iterator<It
     texts.take(MAX_MEASURED).map(measure).fold(0.0, f32::max)
 }
 
-/// The most characters typed into an open menu's filter ([`type_filter`]).
 const MAX_FILTER: usize = 64;
 
 /// Puts what is typed this frame at the end of `filter`, the filter of an open menu that has no
@@ -967,8 +966,6 @@ fn menu_frame(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, anchor: Rect, id: &str, 
     })
 }
 
-/// The width of a menu of `anchor` that takes `wanted`: never narrower than the anchor, nor, but for
-/// that, wider than the window has room for.
 fn menu_width(ui: &egui::Ui, anchor: Rect, wanted: f32) -> f32 {
     wanted.max(anchor.width()).min((ui.ctx().content_rect().width() - 16.0).max(anchor.width()))
 }
@@ -1211,8 +1208,7 @@ fn menu_body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, inside: &[Rect], r: Rect,
     // The arrow keys reach a row, scrolled into sight; Enter picks it. The row is kept by its text
     // and note too: rows that come or go before it (Open, while a folder pick waits) move the reach
     // with it, never onto another row, and a row gone, or there twice, is reached no more (AR-749). A
-    // row with a key of its own is kept by that, whatever it reads, so one that reads alike and takes its
-    // place is never taken for it (AR-963).
+    // row with a key of its own is kept by that instead (AR-963).
     let key_of = |i: usize| match keys.get(i) {
         Some(key) => Some((*key, "")),
         None => items.get(i).map(|text| (text.as_str(), notes.get(i).map_or("", String::as_str))),
@@ -1250,7 +1246,6 @@ fn menu_body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, inside: &[Rect], r: Rect,
             offset = into_sight(i, offset);
         }
     }
-    // A row reached before the menu is drawn, as one it opens at, is brought into sight.
     if let Some(i) = reached.filter(|_| drawn.is_none()) {
         offset = into_sight(i, offset);
     }

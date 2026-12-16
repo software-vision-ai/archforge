@@ -10,7 +10,6 @@ use archforge_ui_egui::Shell;
 use archforge_ui_egui::state::{Explorer, Panel};
 use archforge_ui_egui::testing;
 
-/// The screens built here.
 pub(super) const SCREENS: [Screen; 6] = [
     Screen::WorkspaceObjectPicker,
     Screen::WorkspaceObjectPickerFiltered,
@@ -20,12 +19,9 @@ pub(super) const SCREENS: [Screen; 6] = [
     Screen::WorkspaceObjectPickerNarrow,
 ];
 
-/// The package Family with the classes Person, Employee that specializes it, Vet, which has no
-/// object, and Dog with owner : Person, walkers : Person `[0..*]` and vet : Vet; jim and tom of
-/// Person and one of Person without a name, ann and sue of Employee; and rex : Dog, owned by jim and
-/// walked by ann and the one without a name, on Family's object diagram at 100 % and selected. The
-/// screens of objects that read alike have a jim of the package Neighbours in Family and a second
-/// without a name too.
+/// rex : Dog selected on Family's object diagram, owned by jim and walked by ann and an object without
+/// a name; Vet, the type of its vet, has no object. The screens of objects that read alike add a second
+/// jim, in the package Neighbours, and a second object without a name.
 pub(super) fn sample(shell: &mut Shell, screen: Screen) -> Result<(), String> {
     let family = sample_run(shell, "uml.package.add", json!({ "name": "Family" }))?;
     let mut classes = Vec::new();
@@ -72,8 +68,7 @@ pub(super) fn sample(shell: &mut Shell, screen: Screen) -> Result<(), String> {
     Ok(())
 }
 
-/// Takes the drawn sample to what `screen` shows: the list of owner open, `emp` typed in it on the
-/// filtered screen; that of one more walker; or that of vet, which says there is no object to pick.
+/// Opens in the drawn sample the list `screen` shows.
 pub(super) fn reach(h: &mut egui_kittest::Harness<'static, Shell>, screen: Screen) -> Result<(), String> {
     let (name, part) = match screen {
         Screen::WorkspaceObjectPickerSeveral => ("walkers", "add"),

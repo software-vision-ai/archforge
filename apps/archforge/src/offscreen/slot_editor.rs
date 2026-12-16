@@ -151,7 +151,6 @@ mod tests {
     /// and Chinese, whose faces the system gives, say the same in fewer columns.
     #[test]
     fn the_editors_words_fit_the_panel_in_every_language() {
-        // Each screen with the fewest words it has to show, so the check cannot pass on an empty panel.
         for (screen, least) in [
             (Screen::WorkspaceSlotEditorTyping, 40),
             (Screen::WorkspaceSlotEditorNarrow, 40),
