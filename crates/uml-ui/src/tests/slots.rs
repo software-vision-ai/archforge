@@ -1364,6 +1364,15 @@ fn a_text_that_is_too_long_is_refused_and_kept() {
     assert_eq!(values(&mut h, rex, "name"), Json::Null);
     assert!(ids(&h).contains(&at(&made, "name", "value.0.refusal")));
     assert_eq!(uml(h.state()).slots[0].text, long);
+    // One longer than any value can be typed is left out, and said.
+    press(&mut h, &at(&made, "age", "value.0"));
+    h.event(egui::Event::Paste("1".repeat(100_000)));
+    h.run();
+    let notice = h.state().panels.notice.clone().unwrap_or_default();
+    assert!(notice.contains("too long") && notice.contains("1000"), "{notice}");
+    text(&mut h, "7");
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    assert_eq!(values(&mut h, rex, "age"), json!(["7"]), "the field holds what was typed alone");
 }
 
 /// What is typed is for the values there were as the keyboard came to the field: a change before the first
@@ -1506,6 +1515,26 @@ fn a_refused_text_is_entered_again_where_its_field_stands() {
         key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
         assert_eq!(values(&mut h, rex, "tags"), after);
     }
+}
+
+/// `Replace…` of an attribute that is picked opens for the value it was pressed on: one an agent gives
+/// before the list shows is not replaced.
+#[test]
+fn a_pick_that_replaces_is_for_the_value_it_was_pressed_on() {
+    let (tc, made) = zoo();
+    let rex = made["rex"];
+    let mut h = panel(tc);
+    let on = rect_of(&h, &at(&made, "mood", "replace")).center();
+    for pressed in [true, false] {
+        h.event(egui::Event::PointerMoved(on));
+        h.event(egui::Event::PointerButton { pos: on, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE });
+        h.run_steps(1);
+    }
+    assert!(h.state().panels.menu.is_some(), "it opens");
+    agent(&mut h, rex, "mood", json!(["Active"]));
+    h.run();
+    assert_eq!(h.state().panels.menu, None);
+    assert_eq!(values(&mut h, rex, "mood"), json!(["Active"]));
 }
 
 /// Two things typed for one attribute, one of them refused, each keep a field of their own when an agent

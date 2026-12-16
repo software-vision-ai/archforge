@@ -54,6 +54,7 @@ const LOST: &str = "The attribute changed while you typed, so “{text}” was n
 const CHANGED: &str = "The value changed while you typed, so yours was not written. Enter it again to replace the value there now.";
 const ALL_CHANGED: &str = "The values changed while you typed, so yours was not written. Enter it again to replace all of them.";
 const RETYPED: &str = "The attribute's type changed while you typed, so yours was not written. Enter it again to add it.";
+const PASTE_TOO_LONG: &str = "The text pasted is too long and was left out. A value has at most {n} characters.";
 const OBJECT_GONE: &str = "The object is gone, so “{text}” was not written.";
 
 /// A value typed and not yet written: the object and the attribute it is typed for, the values the object
@@ -242,6 +243,37 @@ struct Frame {
     keyed: Option<Keyed>,
 }
 
+/// What an object had for an attribute, and the point of the model it was read at: while that is the one
+/// now, nothing is read again, however long the values are.
+#[derive(Clone)]
+struct Seen {
+    at: Option<u64>,
+    had: std::sync::Arc<Had>,
+}
+
+impl Seen {
+    fn of(cx: &Ctx, object: Uuid, feature: Uuid) -> Seen {
+        Seen { at: revision(cx), had: std::sync::Arc::new(held(cx, object, feature)) }
+    }
+
+    /// Whether `object` still has the same for `feature`.
+    fn holds(&mut self, cx: &Ctx, object: Uuid, feature: Uuid) -> bool {
+        let now = revision(cx);
+        if self.at != now {
+            if *self.had != held(cx, object, feature) {
+                return false;
+            }
+            self.at = now;
+        }
+        true
+    }
+}
+
+/// The point the model is at.
+fn revision(cx: &Ctx) -> Option<u64> {
+    cx.session.as_ref().map(|s| s.revision())
+}
+
 /// The control of a line that has the keyboard, and what the object had for its attribute as the keyboard
 /// came to it, followed by what the panel itself writes. What it has more or less than that was changed
 /// elsewhere, and may not have been seen.
@@ -250,7 +282,7 @@ struct Keyed {
     id: egui::Id,
     object: Uuid,
     feature: Uuid,
-    had: Had,
+    seen: Seen,
 }
 
 /// Where the memory keeps [`Keyed`].
@@ -260,14 +292,14 @@ impl Frame {
     /// Notes that the control `id` of `feature` has the keyboard, once it does.
     fn note_keyed(&mut self, cx: &Ctx, ui: &egui::Ui, id: egui::Id, feature: Uuid) {
         if ui.memory(|m| m.has_focus(id)) && self.keyed.as_ref().is_none_or(|k| k.id != id) {
-            self.keyed = Some(Keyed { id, object: self.object, feature, had: held(cx, self.object, feature) });
+            self.keyed = Some(Keyed { id, object: self.object, feature, seen: Seen::of(cx, self.object, feature) });
         }
     }
 
     /// Takes the keyboard from the control `id`, about to be drawn, where the values it would act on were
     /// changed elsewhere since the keyboard came to it.
-    fn unkeyed(&self, cx: &Ctx, ui: &egui::Ui, id: egui::Id) {
-        if self.keyed.as_ref().is_some_and(|k| k.id == id && k.had != held(cx, self.object, k.feature)) {
+    fn unkeyed(&mut self, cx: &Ctx, ui: &egui::Ui, id: egui::Id) {
+        if self.keyed.as_mut().is_some_and(|k| k.id == id && !k.seen.holds(cx, k.object, k.feature)) {
             ui.memory_mut(|m| m.surrender_focus(id));
         }
     }
@@ -374,7 +406,10 @@ fn attribute(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, (left, width): (f32, 
             y = under;
             match choices {
                 Some(choices) if picking => y = picked(cx, ui, p, at(y), line, choices, 0, frame),
-                Some(_) if replace => cx.panels.menu = Some(menu),
+                Some(_) if replace => {
+                    cx.panels.menu = Some(menu);
+                    opens(cx, ui, frame.object, line.feature, menu);
+                }
                 _ if typing => {
                     let said = replacing(line, values).1;
                     y = past(cx, ui, p, at(y), line, 0, &said, frame);
@@ -526,11 +561,17 @@ fn picked(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, field: Rect, line: &Line, ch
 struct Opened {
     object: Uuid,
     menu: MenuId,
-    over: Had,
+    over: Seen,
 }
 
 /// Where the memory keeps [`Opened`].
 const OPENED: &str = "workspace.properties.slot.opened";
+
+/// Notes what `object` has for `feature` as its `menu` opens.
+fn opens(cx: &Ctx, ui: &egui::Ui, object: Uuid, feature: Uuid, menu: MenuId) {
+    let opened = Opened { object, menu, over: Seen::of(cx, object, feature) };
+    ui.memory_mut(|m| m.data.insert_temp(egui_id(OPENED), opened));
+}
 
 /// The open menu of `choices` the value at `place` is picked from, under `anchor`, whose control is `id`,
 /// `not shown` before them where it `leaves` the slot out. It closes where the object's values change under
@@ -553,17 +594,15 @@ fn pick_from(
         return;
     }
     let opened = ui.memory(|m| m.data.get_temp::<Opened>(egui_id(OPENED)));
-    let now = held(cx, frame.object, line.feature);
     match opened.filter(|o| (o.object, o.menu) == (frame.object, menu)) {
-        Some(opened) if opened.over != now => {
-            cx.panels.menu = None;
-            return;
-        }
-        Some(_) => {}
-        None => {
-            let opened = Opened { object: frame.object, menu, over: now };
+        Some(mut opened) => {
+            if !opened.over.holds(cx, frame.object, line.feature) {
+                cx.panels.menu = None;
+                return;
+            }
             ui.memory_mut(|m| m.data.insert_temp(egui_id(OPENED), opened));
         }
+        None => opens(cx, ui, frame.object, line.feature, menu),
     }
     frame.under = Some(line.feature);
     let first = usize::from(leaves);
@@ -639,7 +678,7 @@ struct Pressed {
 fn unpressed(cx: &Ctx, ui: &egui::Ui, frame: &mut Frame, shown: (Uuid, Option<Uuid>), lines: Vec<Line>) {
     let key = egui_id(&format!("{SLOT_ID}.pressed"));
     let drawn = egui_id(&format!("{SLOT_ID}.drawn"));
-    let revision = cx.session.as_ref().map(|s| s.revision());
+    let revision = revision(cx);
     let now = |feature: Uuid| {
         let line = lines.iter().find(|l| l.feature == feature)?.clone();
         Some(Pressed { shown, line, had: held(cx, shown.0, feature) })
@@ -810,6 +849,7 @@ fn typed(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, at: Rect, line: &Line, va
         // The field has held other values, and other objects': their cursor and what they undo are not its.
         ui.data_mut(|d| d.remove::<egui::text_edit::TextEditState>(eid));
     }
+    refuse_long_paste(cx, ui, eid, &text);
     let left = crate::uml_values::field(cx, ui, p, look, &mut text);
     frame.note_keyed(cx, ui, eid, line.feature);
     let mut under = at.bottom() + 6.0;
@@ -833,12 +873,14 @@ fn typed(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, at: Rect, line: &Line, va
         Typed::Within => true,
         Typed::Away | Typed::Left { enter: false } => refused.is_some() || moves || cx.looking_only,
     };
-    let now = held(cx, frame.object, line.feature);
     // Typed over what there was as the keyboard came, which is what the person saw.
-    let seen = || frame.keyed.as_ref().filter(|k| k.id == eid).map_or_else(|| now.clone(), |k| k.had.clone());
+    let seen = || {
+        let keyed = frame.keyed.as_ref().filter(|k| k.id == eid);
+        keyed.map_or_else(|| held(cx, frame.object, line.feature), |k| Had::clone(&k.seen.had))
+    };
     let (over, adds, was) = edit.map_or_else(|| (place, false, seen()), |e| (e.over, e.adds, e.was));
     // One on its way to another text may say what an agent has just written: it stays the same edit.
-    let unchanged = text == current && place < of && refused.is_none() && was == now;
+    let unchanged = text == current && place < of && refused.is_none() && was == held(cx, frame.object, line.feature);
     let next = SlotEdit { object: frame.object, feature: line.feature, place, over, adds, was, text, refused };
     if !stays {
         frame.written.push(next);
@@ -846,6 +888,21 @@ fn typed(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, at: Rect, line: &Line, va
         frame.open.push(next);
     }
     under
+}
+
+/// Takes a paste into the field `id`, which holds `text`, out of the frame's events where the two are longer
+/// than any value as it is typed, each of whose characters may take two: the panel says so, and the
+/// clipboard has it still. A shorter one is refused as it is entered, and stays in the field.
+fn refuse_long_paste(cx: &mut Ctx, ui: &egui::Ui, id: egui::Id, text: &str) {
+    let most = archforge_uml::values::MAX_TEXT;
+    let long = |event: &egui::Event| {
+        let room = (most * 2).saturating_sub(text.chars().count());
+        matches!(event, egui::Event::Paste(pasted) if pasted.chars().nth(room).is_some())
+    };
+    if ui.memory(|m| m.has_focus(id)) && ui.input(|i| i.events.iter().any(long)) {
+        ui.input_mut(|i| i.events.retain(|event| !long(event)));
+        cx.panels.notice = Some(fmt(&tr(PASTE_TOO_LONG), &[("n", &most.to_string())]));
+    }
 }
 
 /// What the panel lists of `object` for `feature`.
@@ -975,8 +1032,8 @@ fn commit(cx: &mut Ctx, edit: &SlotEdit) -> Result<bool, Unwritten> {
 fn written_over<'a>(cx: &Ctx, edits: impl Iterator<Item = &'a mut SlotEdit>, keyed: &mut Option<Keyed>, object: Uuid, feature: Uuid, before: &Had) {
     let now = held(cx, object, feature);
     edits.filter(|e| e.feature == feature && e.was == *before).for_each(|e| e.was.clone_from(&now));
-    if let Some(keyed) = keyed.as_mut().filter(|k| k.feature == feature && k.had == *before) {
-        keyed.had = now;
+    if let Some(keyed) = keyed.as_mut().filter(|k| k.feature == feature && *k.seen.had == *before) {
+        keyed.seen = Seen { at: revision(cx), had: std::sync::Arc::new(now) };
     }
 }
 
@@ -1048,7 +1105,7 @@ fn done(cx: &mut Ctx, ui: &egui::Ui, frame: Frame, diagram: Option<Uuid>) -> Vec
                 open.push(SlotEdit { object, feature, place, over: place, adds: place > 0, was: was.clone(), text: String::new(), refused: None });
                 let id = egui_id(&value_id(feature, place));
                 ui.memory_mut(|m| m.request_focus(id));
-                keyed = Some(Keyed { id, object, feature, had: was });
+                keyed = Some(Keyed { id, object, feature, seen: Seen { at: revision(cx), had: std::sync::Arc::new(was) } });
                 continue;
             }
             Act::Remove(place) => {
@@ -1154,5 +1211,5 @@ pub(crate) fn finish(cx: &mut Ctx, subject: Option<Uuid>) {
 /// test.
 #[cfg(feature = "snapshot")]
 pub(crate) fn texts() -> impl Iterator<Item = &'static str> {
-    [QUOTES, LEFT_OVER, SEVERAL, GONE, OTHER, LOST, CHANGED, ALL_CHANGED, RETYPED, OBJECT_GONE].into_iter()
+    [QUOTES, LEFT_OVER, SEVERAL, GONE, OTHER, LOST, CHANGED, ALL_CHANGED, RETYPED, OBJECT_GONE, PASTE_TOO_LONG].into_iter()
 }
