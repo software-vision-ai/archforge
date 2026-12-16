@@ -651,16 +651,18 @@ fn object_card(store: &Store, o: Obj, diagram: Obj) -> Card {
 /// name with their classes, `Person::age = 42`. A row starts at the
 /// card's inset, as a slot has neither a key mark nor a visibility.
 fn slot_rows(store: &Store, o: Obj, diagram: Obj, room: &mut usize, hidden: &mut usize) -> Vec<Row> {
-    let slots = crate::objects::slots(store, o);
-    let listed = slots.get(..*room).unwrap_or(&slots);
+    // The slots past the card's room are counted, never read.
+    let slots = store.listed(o, crate::instance_specification::SLOT).unwrap_or_default();
+    let listed: Vec<Obj> = slots.iter().take(*room).filter_map(Value::as_ref).collect();
+    *hidden = hidden.saturating_add(slots.len().saturating_sub(listed.len()));
     let feature_of = |s: Obj| crate::slots::feature_of(store, s);
     let features = listed.iter().filter_map(|s| feature_of(*s)).collect();
     let inherited = crate::slots::inherited_among(store, &crate::objects::classifiers_of(store, o), &features);
-    let typed = crate::slot_types::shown_among(store, diagram, listed);
+    let typed = crate::slot_types::shown_among(store, diagram, &listed);
     // One more than a row holds, so that one written shorter reads as cut.
     let chars = MAX_ROW.saturating_add(1);
-    let apart = crate::objects::named_apart(store, listed, chars);
-    capped(slots, room, hidden, |s| {
+    let apart = crate::objects::named_apart(store, &listed, chars);
+    capped(listed, room, hidden, |s| {
         let text = crate::objects::slot_words(
             store,
             s,

@@ -552,8 +552,28 @@ pub(crate) fn slot_words(store: &Store, s: Obj, named: Option<&str>, inherited: 
         written = written.saturating_add(value.chars().count());
         text.push_str(&value);
     }
-    // A row is one line, so a line break in it is written as a sign that no text typed as `\n` reads as.
-    if text.contains(['\n', '\r']) { text.replace("\r\n", "↵").replace(['\n', '\r'], "↵") } else { text }
+    if text.contains(['\n', '\r', '↵']) { one_line(&text) } else { text }
+}
+
+/// `text` on one line: a line break, of one character or of two, is written `↵`, and a `↵` of the text
+/// itself `\↵`. A `\` right before either is written twice, so no two texts read alike but for which
+/// characters break their lines.
+fn one_line(text: &str) -> String {
+    let (mut out, mut slashes) = (String::with_capacity(text.len()), 0);
+    let mut rest = text.chars().peekable();
+    while let Some(c) = rest.next() {
+        let own = usize::from(c == '↵');
+        match c {
+            '\r' if rest.peek() == Some(&'\n') => continue,
+            '\n' | '\r' | '↵' => {
+                out.extend(std::iter::repeat_n('\\', slashes + own));
+                out.push('↵');
+            }
+            _ => out.push(c),
+        }
+        slashes = if c == '\\' { slashes + 1 } else { 0 };
+    }
+    out
 }
 
 /// Available while the model holds an object, else [`NO_OBJECTS`].

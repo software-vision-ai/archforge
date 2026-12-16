@@ -1515,6 +1515,10 @@ fn a_value_of_several_lines_is_one_row() {
     assert_eq!(f.row("name")["values"], json!(["Don\nQuixote"]));
     f.set("name", json!(["a\rb"]));
     assert_eq!(f.rows(&d), ["^name = \"a↵b\""]);
+    for (text, row) in [("a↵b", r"a\↵b"), ("a\\\nb", r"a\\↵b"), ("a\\↵b", r"a\\\↵b"), (r"C:\temp\new", r"C:\temp\new")] {
+        f.set("name", json!([text]));
+        assert_eq!(f.rows(&d), [format!("^name = \"{row}\"")], "{text:?}");
+    }
     f.set("name", json!(["a\r\n".repeat(100)]));
     let [row] = &f.rows(&d)[..] else { panic!("one row") };
     assert!(row.starts_with("^name = \"a↵a↵") && row.ends_with('…'), "cut, and said to be: {row}");
