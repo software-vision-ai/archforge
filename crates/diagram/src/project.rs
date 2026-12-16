@@ -605,9 +605,8 @@ impl DiagramView for ProjectView {
         self.of_element(store, element).map_or(DEFAULT_SIZE, |n| n.new_size(store, element, diagram))
     }
 
-    fn title(&self, store: &Store, element: Obj, diagram: Obj) -> Option<String> {
-        let card = self.of_element(store, element)?.card(store, element, diagram)?;
-        Some(card.title.text().into_owned())
+    fn card(&self, store: &Store, element: Obj, diagram: Obj) -> Option<crate::figure::Card> {
+        self.of_element(store, element)?.card(store, element, diagram)
     }
 }
 

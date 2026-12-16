@@ -556,6 +556,11 @@ str		The kind changed from {from} to {to}.	Die Art hat sich von {from} zu {to} g
 str		{was} {name} became {now}	{was} {name} wurde zu {now}
 str		{was} {name} became {now} {keyword}	{was} {name} wurde zu {now} {keyword}
 str		{name}: type {was} → {now}	{name}: Typ {was} → {now}
+str		{name}: {what}	{name}: {what}
+str		type of {value} shown	Typ von {value} eingeblendet
+str		type of {value} hidden	Typ von {value} ausgeblendet
+plural		type of {n} value shown	Typ von {n} Wert eingeblendet|Typen von {n} Werten eingeblendet
+plural		type of {n} value hidden	Typ von {n} Wert ausgeblendet|Typen von {n} Werten ausgeblendet
 str		{property} changed from {from} to {to}.	{property} hat sich von {from} zu {to} geändert.
 str		{property} is only on the Before side.	{property} ist nur auf der Seite Vorher vorhanden.
 str		{property} is only on the After side.	{property} ist nur auf der Seite Nachher vorhanden.

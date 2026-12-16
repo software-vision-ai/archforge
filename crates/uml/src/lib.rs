@@ -69,6 +69,7 @@ pub mod qualifiers;
 pub mod reads;
 pub mod relations;
 pub mod revalidation;
+pub mod slot_types;
 pub mod slots;
 pub mod templates;
 pub mod values;
@@ -473,7 +474,7 @@ pub const WORDS: &[&str] = &[
     "{keywords} · {package}",
     effective::render::TYPE_UNRESOLVED,
 ];
-pub const PLURALS: &[&str] = &["+ {n} more member", "+ {n} more literal", "+ {n} more element", "+ {n} more line"];
+pub const PLURALS: &[&str] = &["+ {n} more member", "+ {n} more literal", "+ {n} more slot", "+ {n} more element", "+ {n} more line"];
 
 /// The command registry of UML alone: the edit area, the shared element commands, UML's, the
 /// diagrams' and the skills', every change checked against the merges it affects as it is about to

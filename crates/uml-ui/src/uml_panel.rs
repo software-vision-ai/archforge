@@ -922,7 +922,7 @@ pub(crate) fn members_section(
         MemberKind::Attribute => attributes(store, class)
             .into_iter()
             .filter_map(|a| {
-                let marks = ux::Marks { slanted: false, underlined: archforge_uml::figures::is_static(store, a) };
+                let marks = ux::Marks { underlined: archforge_uml::figures::is_static(store, a), ..plain };
                 Some((store.uuid(a).ok()?, archforge_uml::figures::member_text(store, a), marks))
             })
             .collect(),
@@ -932,6 +932,7 @@ pub(crate) fn members_section(
                 let marks = ux::Marks {
                     slanted: flag(store, o, archforge_uml::behavioral_feature::IS_ABSTRACT),
                     underlined: archforge_uml::figures::is_static(store, o),
+                    ..plain
                 };
                 Some((store.uuid(o).ok()?, archforge_uml::figures::member_text(store, o), marks))
             })

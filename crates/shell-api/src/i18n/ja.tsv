@@ -49,6 +49,7 @@ str		The width is not between {min} and {max}.	幅が {min} から {max} の範�
 str		The height is not between {min} and {max}.	高さが {min} から {max} の範囲にありません。
 str		{name} cannot have a diagram of this kind.	{name} にはこの種類の図を作成できません。
 str		A diagram of this kind does not show {name}.	この種類の図には {name} を表示できません。
+str		The diagram {diagram} does not show {name}.	図 {diagram} には {name} が表示されていません。
 str		{name} is outside what this diagram shows.	{name} はこの図が表示する範囲の外にあります。
 str		This diagram shows {name} already.	この図にはすでに {name} が表示されています。
 str	relationship reuse	Select	選択

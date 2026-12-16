@@ -349,19 +349,30 @@ pub fn galley_rows(painter: &egui::Painter, text: &str, ty: Type, color: Colour,
     laid_out(painter, &[Run { text, ty, color, slanted: false }], width, rows, false)
 }
 
-/// How a member's text is set beside its plain form, either or both: slanted (abstract) and
-/// underlined (static).
+/// How a row's text is set beside its plain form: slanted (an abstract member), underlined (a static
+/// one), and with a value after so many bytes, ` = 42` after `age`, which stays in sight where the text
+/// does not fit: what is before it is shortened in its middle, then the value is cut at its end.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct Marks {
+pub struct Marks<'a> {
     pub slanted: bool,
     pub underlined: bool,
+    pub value_at: Option<usize>,
+    /// What is before the value in the rows shown with it, its own or not, so that one shortened is not
+    /// taken for another.
+    pub beside: &'a [&'a str],
 }
 
 /// [`text`] with its `marks`. The underline runs under the glyphs drawn, from the first to the end
 /// of the last (the ellipsis of a cut text too), a little under their baseline, in the text's
 /// colour and as thick as the text is large, so it reads in either appearance and at every zoom.
-pub fn text_marked(painter: &egui::Painter, at: Pos2, text: &str, ty: Type, color: Colour, width: Option<f32>, marks: Marks) -> Rect {
-    let g = laid_out(painter, &[Run { text, ty, color, slanted: marks.slanted }], width, 1, false);
+pub fn text_marked(painter: &egui::Painter, at: Pos2, text: &str, ty: Type, color: Colour, width: Option<f32>, marks: Marks<'_>) -> Rect {
+    let set = |text: &str, width| laid_out(painter, &[Run { text, ty, color, slanted: marks.slanted }], width, 1, marks.value_at.is_some());
+    let mut g = set(text, width);
+    if let (true, Some(width), Some((label, value))) = (g.elided, width, marks.value_at.and_then(|at| text.split_at_checked(at)))
+        && let Some(shown) = value_in_sight(label, value, marks.beside, ty.size, width, |text| set(text, None))
+    {
+        g = set(&shown, Some(width));
+    }
     let rect = Rect::from_min_size(at, g.size());
     if marks.underlined {
         for row in &g.rows {
@@ -371,6 +382,84 @@ pub fn text_marked(painter: &egui::Painter, at: Pos2, text: &str, ty: Type, colo
     }
     painter.galley(at, g, color.into());
     rect
+}
+
+/// The room a value too wide for its row keeps from its label, in sizes of its text: its ` = ` and a few
+/// characters, on the narrowest card too.
+const VALUE_ROOM: f32 = 3.2;
+
+/// `label` and `value`, too wide together for `width`, with the label shortened to its start and its end
+/// about an ellipsis, so that the value is whole, or has [`VALUE_ROOM`] where it is wider than that;
+/// none where the label leaves it that already. A label that would read as one of those `beside` it
+/// starts where it differs from it, `…ShippingDetails::age`, after the mark it may start with, `^`.
+/// Where that may still be read as another one, it has a number of its own, `3…::age`, so no
+/// two are ever alike. `set` lays a text out uncut.
+fn value_in_sight(
+    label: &str,
+    value: &str,
+    beside: &[&str],
+    size: f32,
+    width: f32,
+    set: impl Fn(&str) -> std::sync::Arc<egui::Galley>,
+) -> Option<String> {
+    let room = width - set(value).size().x.min(size * VALUE_ROOM);
+    // A pixel or so less, as letters set side by side may take more than each alone.
+    let both = room - set("…").size().x - width / 100.0;
+    // How many of a text's characters have room at its start, which takes `share` of it, and at its end;
+    // none where it fits.
+    let kept = |text: &str, share: f32| {
+        let g = set(text);
+        let glyphs: Vec<_> = g.rows.iter().flat_map(|row| row.glyphs.iter()).collect();
+        let start = glyphs.iter().take_while(|glyph| glyph.max_x() <= both * share).count();
+        let end = glyphs.iter().rev().take_while(|glyph| g.size().x - glyph.pos.x <= both * (1.0 - share)).count();
+        (g.size().x > room).then_some((start, end))
+    };
+    let shorten = |text: &str, (start, end): (usize, usize)| -> String {
+        let last = text.chars().count().saturating_sub(end);
+        text.chars().take(start).chain(['…']).chain(text.chars().skip(last)).collect()
+    };
+    let (start, end) = kept(label, 0.5)?;
+    let alike = beside.iter().filter(|other| **other != label).filter_map(|other| {
+        let first = label.chars().zip(other.chars()).take_while(|(a, b)| a == b).count();
+        let last = label.chars().rev().zip(other.chars().rev()).take_while(|(a, b)| a == b).count();
+        (first >= start && last >= end).then_some(first)
+    });
+    let mark = || label.chars().take(1).filter(|c| !c.is_alphanumeric());
+    let mut shown = match alike.max() {
+        None => shorten(label, (start, end)),
+        Some(first) => {
+            let apart: String = mark().chain(['…']).chain(label.chars().skip(first)).collect();
+            kept(&apart, 0.7).map_or_else(|| apart.clone(), |kept| shorten(&apart, kept))
+        }
+    };
+    let alike = |shown: &str| beside.iter().any(|other| *other != label && may_be(shown, other));
+    if alike(&shown) {
+        let g = set(label);
+        let numbered = |number: usize| -> String {
+            let start: String = mark().chain(number.to_string().chars()).chain(['…']).collect();
+            let left = room - set(&start).size().x - width / 100.0;
+            let end = g.rows.iter().flat_map(|row| row.glyphs.iter()).rev().take_while(|glyph| g.size().x - glyph.pos.x <= left).count();
+            start.chars().chain(label.chars().skip(label.chars().count().saturating_sub(end))).collect()
+        };
+        // A label may start with a number itself: the next that is this one's alone is as many on as there
+        // are labels, and a label starts with no more numbers than it has characters.
+        let own = beside.iter().position(|other| *other == label).map_or(0, |at| at + 1);
+        let most = beside.iter().map(|other| other.len()).sum::<usize>() + 1;
+        shown = (own..).step_by(beside.len().max(1)).take(most).map(numbered).find(|shown| !alike(shown)).unwrap_or(shown);
+    }
+    Some(shown + value)
+}
+
+/// Whether `shown`, each `…` in it standing for any text, may be `label` shortened.
+fn may_be(shown: &str, label: &str) -> bool {
+    let mut parts = shown.split('…');
+    let Some(mut rest) = parts.next().and_then(|first| label.strip_prefix(first)) else { return false };
+    let Some(last) = parts.next_back() else { return rest.is_empty() };
+    for part in parts {
+        let Some((_, after)) = rest.split_once(part) else { return false };
+        rest = after;
+    }
+    rest.ends_with(last)
 }
 
 /// Underlines the character at `index` of `g`, laid out to be drawn from `at`, as [`text_marked`]

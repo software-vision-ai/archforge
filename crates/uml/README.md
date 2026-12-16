@@ -69,11 +69,13 @@ rendering can fill from elsewhere, so both write the same text; `applications::k
 says a package's card is drawn and hit under the diagram's other figures, AR-570; `grow_cards`
 grows a classifier's nodes to their card's height, never shrinking one and keeping its width, which every command that adds
 or edits a member does in its own step; `grow_node` grows one node so, a plain card only, which `uml.stereotype.set-value`
-and `uml.stereotype.show-values` do for the nodes on diagrams that show values (AR-241); a class's card with its
+and `uml.stereotype.show-values` do for the nodes on diagrams that show values (AR-241), while `uml.slot.set` grows an object's on every diagram (AR-953); a class's card with its
 members' visibility, type and multiplicity, abstract names slanted, static members underlined; an interface's and a data
 type's the same under `«interface»` and `«dataType»`; a primitive type's `«primitive»` over its
 name and no compartment; an object's, an InstanceSpecification that is an object and never a link or
-a stereotype's application, its title `don : Person` under Object, no compartment, its new node
+a stereotype's application, its title `don : Person` under Object, its slots in one compartment, in the object's order, none when it holds no slot: a row
+`name = "Don"`, `^age = 42` for a feature no classifier of the object owns, `age : Integer = 42` where its diagram shows the
+type, from the card's inset, its `value_at` saying where the value starts, so a narrow card shortens both and hides neither (AR-953), its new node
 a quarter wider than the title by `object_size`, worked out without a font (AR-942); an enumeration's with
 `«enumeration»` and one compartment of its literals; at most `MAX_CARD_ROWS` rows a card, the rest
 counted in its `hidden`; an association's line with its
@@ -328,7 +330,7 @@ subsets_candidates, redefines_candidates, redefines_leaf, subsets_problem, redef
 property's default value read by its type, derived, read only, ordered, unique, and the properties
 it subsets and redefines, set by `uml.attribute.add`/`set` and `uml.association.set-end`, checked
 against UML's rules before anything changes, every default and target refused typed for an interface to say (AR-466, AR-475); the card's and the line's notation, `figures::end_role`
-and `figures::end_text`), `values::{ValueForm, Value, ValueError, form_of, parse, text, text_within, show, make, stored, reread, read_only, ReadOnly, MAX_TEXT}`
+and `figures::end_text`), `values::{ValueForm, Value, ValueError, form_of, parse, text, text_within, show, show_within, make, stored, reread, read_only, ReadOnly, MAX_TEXT}`
 (AR-935: a value typed as text, read by its type's form, an Integer's, a Real's, a Boolean's, an UnlimitedNatural's, a
 String's, an enumeration's literal or an opaque expression's text, kept as the value specification of its kind and read
 back as typed and as a card writes it; a property's default and a stereotype's value read, kept and written alike; a
@@ -340,7 +342,7 @@ AR-943; an Integer's or an UnlimitedNatural's whole number past a signed 64-bit 
 written `null`, and a default a file holds as one kept by every edit that types no text for it; a value no text typed in its
 place keeps whole, an expression, an opaque expression in several bodies or a language, a time or duration value, an
 interval or one naming an object, told by `read_only` with its metaclass and what it says, AR-952),
-`slots::{specs, slottable_features, read_values, set_slot}` (AR-952: `uml.slot.{set, clear, list}`; an object's values for
+`slots::{specs, slottable_features, read_values, set_slot}` (AR-952: `uml.slot.{set, clear, list, show-type}`; an object's values for
 the features of its classifiers; `slottable_features` gives those an object of some classifiers may have a slot for, UML's
 `Classifier::allSlottableFeatures`: each classifier's own attributes and ends it owns, an association class's ends, then
 what it inherits at any depth, the nearest first, private attributes included and an association class's private ends
@@ -357,8 +359,16 @@ file or a merge may give, with `HasSeveral`, and values that do not fit as `Reas
 its classifiers no longer have among them, refused with `HasNone` when there is none; `uml.slot.list` gives every feature an
 object may have a value for, in order, with its id, name, owner, type, multiplicity, whether it is inherited, how many slots
 the object has for it and its values, null without a slot and `{kind, text}` for a read-only one, then each feature a
-slot is left over for, marked not slottable; only an object's slots, never a link's, a stereotype application's or a
+slot is left over for, marked not slottable, and, given a `diagram` that shows the object, whether that diagram is set
+to show each one's type, `type_shown`; `uml.slot.show-type` has a UML structure diagram show the type of one feature of an object it
+shows, or not, refused as `Reason::NotOnDiagram` where it does not show the object and with `SlotRule::HasNoneToShow`
+without a slot (AR-953); only an object's slots, never a link's, a stereotype application's or a
 literal's),
+`slot_types::{TAG_MARK, is_key, is_tag, shown_among, by_diagram}` (AR-953: the slots whose type a diagram shows, its layout and never
+a property of the slot, kept in a marked core tag per diagram and slot (`archforge_diagram::marked`), named
+`archforge.slot-types.<diagram id>.<slot id>`, so two branches' choices for two slots are both kept once merged, and a release without it opens the project and draws the rows without types; a slot
+leaves its tags as it, its object or its feature is removed, and undo brings it back; a tag whose diagram is gone is
+read by nothing; an object taken off a diagram keeps its types for when it is placed there again),
 `RELATIONSHIPS`, `is_relationship` and `is_association`, and the card's `WORDS` and `PLURALS` for the catalogues. Where an association's two
 ends pair a derived end with a stored one, the generator gives neither an opposite: a derived end
 keeps no field to keep in step.
@@ -825,7 +835,10 @@ data type, an interface and an association class, a redefined one left out where
 walked once; a value set by its feature's name or id, read and typed by its type, one undo step each; null, no value and
 the text `null` told apart; order kept and fewer than the lower bound taken; a slot and its values edited in place, their ids
 kept; every refusal typed, changing neither the model nor its history; two slots for one feature and a left-over one
-cleared; a read-only value kept by every edit elsewhere; rows read back identical.
+cleared; a read-only value kept by every edit elsewhere; rows read back identical. A card's rows (AR-953): their order and
+words, `^`, a typed row beside an untyped one, before a stereotype's values, cut at a row's length; the card grown by a
+value and never shrunk; the types a diagram shows kept apart from another's, refused, undone, left by what is removed and
+read back from their rows.
 
 **Known lacks.** No derived getters yet (`Classifier::general`, `MultiplicityElement::lower`, …
 read as Derived until a notation writes them). No hand-written rules beyond the core's. No

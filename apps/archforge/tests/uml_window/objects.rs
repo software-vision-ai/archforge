@@ -1,6 +1,7 @@
 //! An object's card on a structure diagram (AR-942): placed by a command it shows its title whole;
 //! renamed in place by its name alone; taken off the diagram or deleted from the model from its
-//! card; and gone to from the search. Placed by the Object tool and dragged from Models (AR-945).
+//! card; gone to from the search; and its values the card's rows (AR-953). Placed by the Object tool
+//! and dragged from Models (AR-945).
 
 use serde_json::json;
 
@@ -156,6 +157,55 @@ fn a_placed_objects_card_shows_its_whole_title() {
             // Cut, it would be laid out in other glyphs, the ellipsis among them.
             assert!(drawn.contains(&(title.clone(), title.chars().count())), "{title} at {zoom}: {drawn:?}");
         }
+    }
+}
+
+/// An object's values are the rows of its card (AR-953), as an agent's commands set them: `feature
+/// = value` at the card's inset under its title, the type where the diagram shows it, and the card
+/// grown to hold them at the width it had. Undo takes a row and its growth back and redo brings
+/// both again. Selected, the card offers no member to add, as an object has none. From afar it is
+/// its title alone. In light and dark.
+#[test]
+fn an_objects_card_shows_its_values() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, [_, d, person, don, card]) = objects_shown(theme);
+        let run = |h: &mut Harness<'static, Shell>, cmd: &str, p: serde_json::Value| {
+            h.state_mut().session.as_mut().unwrap().execute(cmd, &p).unwrap();
+            h.run();
+        };
+        run(&mut h, "uml.attribute.add", json!({ "class": person, "name": "name", "type": "String" }));
+        run(&mut h, "uml.attribute.add", json!({ "class": person, "name": "age", "type": "Integer" }));
+        let node = format!("workspace.canvas.node.{card}");
+        let bare = rect_of(&h, &node);
+        assert_eq!(on_card(&h, &card), ["OBJECT", "don : Person"], "{theme:?}: bare");
+        run(&mut h, "uml.slot.set", json!({ "object": don, "feature": "name", "values": ["Don"] }));
+        run(&mut h, "uml.slot.set", json!({ "object": don, "feature": "age", "values": ["42"] }));
+        run(&mut h, "uml.slot.show-type", json!({ "diagram": d, "object": don, "feature": "age", "show": true }));
+        let rows = ["name = \"Don\"", "age : Integer = 42"];
+        let shown = |h: &Harness<'static, Shell>| -> Vec<String> { on_card(h, &card).into_iter().filter(|t| t.contains(" = ")).collect() };
+        assert_eq!(shown(&h), rows, "{theme:?}");
+        let grown = rect_of(&h, &node);
+        assert_eq!(grown.width(), bare.width(), "{theme:?}: as wide as it was");
+        assert!(grown.height() >= bare.height() + archforge_shell_api::canvas::CARD_ROW, "{theme:?}: {bare:?} grown to {grown:?}");
+        for row in rows {
+            let (_, at) = text_boxes(&h).into_iter().find(|(t, at)| t == row && grown.contains_rect(*at)).unwrap();
+            assert!((at.left() - grown.left() - archforge_shell_api::canvas::CARD_INSET).abs() < 1.0, "{theme:?}: {row} at {at:?} in {grown:?}");
+        }
+        click(&mut h, grown.center());
+        assert!(h.state().widgets().iter().all(|w| !w.id.contains(".add-")), "{theme:?}: nothing to add on a selected object's card");
+        for _ in 0..2 {
+            h.state_mut().session.as_mut().unwrap().undo().unwrap();
+        }
+        h.run();
+        assert_eq!(shown(&h), rows[..1], "{theme:?}: undone");
+        assert!(rect_of(&h, &node).height() < grown.height(), "{theme:?}: and the growth with it");
+        for _ in 0..2 {
+            h.state_mut().session.as_mut().unwrap().redo().unwrap();
+        }
+        h.run();
+        assert_eq!((shown(&h), rect_of(&h, &node)), (rows.map(String::from).to_vec(), grown), "{theme:?}: redone");
+        at_zoom(&mut h, 0.45);
+        assert_eq!(on_card(&h, &card), ["don : Person"], "{theme:?}: from afar");
     }
 }
 

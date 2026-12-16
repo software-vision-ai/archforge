@@ -76,7 +76,7 @@ fn card<'a>(rendered: &'a Rendered, sources: &[u8]) -> (usize, &'a Card) {
 
 /// A plain row of `text`.
 fn row(text: String, underlined: bool) -> Row {
-    Row { mark: None, text, linked: false, slanted: false, underlined }
+    Row { underlined, ..Row::plain(text) }
 }
 
 /// P1's Order has `+ total : Money [0..*]`, static, and `pay()`, and Money is a primitive type

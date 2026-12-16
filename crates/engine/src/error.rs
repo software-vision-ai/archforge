@@ -257,8 +257,8 @@ pub enum Reason {
     /// what an object command changes.
     NotAnObject { name: Box<str>, kind: &'static str },
     /// The object `object`, by its name or its header, is given no value of the feature `feature`,
-    /// or none is taken away, as `why` says (AR-952). The feature is named as the model has it, or
-    /// as asked for and cut to its first characters when the model has none.
+    /// none is taken away, or its type is not shown, as `why` says (AR-952). The feature is named as
+    /// the model has it, or as asked for and cut to its first characters when the model has none.
     SlotRefused { object: Box<str>, feature: Box<str>, why: SlotRule },
     /// A link of the association `association` has an object at each of its `ends`, in their
     /// order, and `given` objects were given (AR-964).
@@ -386,6 +386,9 @@ pub enum Reason {
     NotShown { name: String },
     /// The element `name` is outside what the diagram shows, such as another package's.
     OutsideDiagram { name: String },
+    /// The diagram `diagram` (each its name, or its id when it has none) has no box of the element
+    /// `name`, so nothing about how it shows that element changes (AR-953).
+    NotOnDiagram { name: Box<str>, diagram: Box<str> },
     /// The diagram shows the element `name` already.
     ShownAlready { name: String },
     /// The node named is in another diagram than the one the command is about.
@@ -809,7 +812,8 @@ pub struct Values {
     pub misfit: ValueMisfit,
 }
 
-/// Why an object's feature is neither set nor cleared, in a [`Reason::SlotRefused`] (AR-952).
+/// Why an object's feature is neither set nor cleared, nor its type shown, in a
+/// [`Reason::SlotRefused`] (AR-952).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SlotRule {
     /// No classifier of the object has the feature, or one of its features replaces it by
@@ -822,6 +826,8 @@ pub enum SlotRule {
     HasSeveral,
     /// The object has no slot for the feature, so there is nothing to clear.
     HasNone,
+    /// The object has no slot for the feature, so a diagram has no row to show its type on (AR-953).
+    HasNoneToShow,
 }
 
 /// What does not fit in a [`Values`].

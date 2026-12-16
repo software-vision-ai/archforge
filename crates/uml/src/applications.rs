@@ -639,12 +639,13 @@ pub fn literal_refusal(store: &Store, key: &str, goes: impl Fn(Obj) -> bool) -> 
 
 // The diagram's choice.
 
-/// The tag that lists the diagrams showing their stereotype values, when there is one.
+/// The tag that lists the diagrams showing their stereotype values, when there is one. Every card asks
+/// it every frame, and the Model may hold a tag for each shown type, so it is found by its name.
 fn values_tag(store: &Store) -> Option<Obj> {
     let model = crate::commands::model(store).ok()?;
-    refs(store, model, archforge_core::model::TAG)
-        .into_iter()
-        .find(|t| store.get(*t, archforge_core::tag::NAME).ok().and_then(|v| v.as_str().map(str::to_string)).as_deref() == Some(VALUES_TAG))
+    let held = |t: &Obj| store.container(*t).ok().flatten() == Some((model, archforge_core::model::TAG));
+    let named = |t: &Obj| store.get(*t, archforge_core::tag::NAME).is_ok_and(|v| v.as_str() == Some(VALUES_TAG));
+    store.by_name(archforge_core::tag::NAME, VALUES_TAG).into_iter().find(|t| held(t) && named(t))
 }
 
 /// Whether `diagram` shows its cards' stereotype values.
@@ -700,6 +701,14 @@ pub(crate) fn kind_param(store: &Store, p: &Params, key: &str, kind: &'static st
         return Err(refuse(key, format!("{} is not a {kind}", text(p, key))).because(Reason::NotA { kind, name: name_or_id(store, o) }));
     }
     Ok(o)
+}
+
+/// The UML structure diagram the id under `key` names.
+pub(crate) fn structure_diagram_param(store: &Store, p: &Params, key: &str) -> Result<Obj, CommandError> {
+    kind_param(store, p, key, "UML structure diagram", |d| {
+        let kind = store.get(d, archforge_diagram::diagram::KIND).ok().and_then(|v| v.as_str().map(str::to_string));
+        store.class_of(d).ok() == Some(archforge_diagram::DIAGRAM) && kind.as_deref() == Some(crate::STRUCTURE_DIAGRAM)
+    })
 }
 
 /// The stereotype the id under `key` names.
@@ -859,11 +868,7 @@ fn applicable_cmd(ctx: &mut C<'_>, p: &Params) -> R {
 /// a compartment of its own under the members. Turned on, every card of the diagram with values set
 /// grows to show them (AR-241); a card without values is left as it is.
 fn show_values_cmd(ctx: &mut C<'_>, p: &Params) -> R {
-    let store: &Store = ctx.doc;
-    let d = kind_param(store, p, "diagram", "UML structure diagram", |d| {
-        let kind = store.get(d, archforge_diagram::diagram::KIND).ok().and_then(|v| v.as_str().map(str::to_string));
-        store.class_of(d).ok() == Some(archforge_diagram::DIAGRAM) && kind.as_deref() == Some(crate::STRUCTURE_DIAGRAM)
-    })?;
+    let d = structure_diagram_param(ctx.doc, p, "diagram")?;
     let on = p.bool("show").unwrap_or(false);
     show_values(ctx.doc, d, on)?;
     if on {

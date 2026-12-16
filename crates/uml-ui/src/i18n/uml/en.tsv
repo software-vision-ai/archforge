@@ -190,6 +190,7 @@ str		This primitive type	This primitive type
 str		This package	This package
 plural		+ {n} more member	+ {n} more member|+ {n} more members
 plural		+ {n} more literal	+ {n} more literal|+ {n} more literals
+plural		+ {n} more slot	+ {n} more slot|+ {n} more slots
 plural		{n} constraint changed	{n} constraint changed|{n} constraints changed
 plural		+ {n} more line	+ {n} more line|+ {n} more lines
 plural		+ {n} more element	+ {n} more element|+ {n} more elements
@@ -286,6 +287,7 @@ str		No classifier of the object {object} has {feature}.	No classifier of the ob
 str		Several attributes of the object {object} are named {feature}. Give the id of one.	Several attributes of the object {object} are named {feature}. Give the id of one.
 str		The object {object} has several slots for {feature}. Clear them first.	The object {object} has several slots for {feature}. Clear them first.
 str		The object {object} has no slot for {feature}, so there is nothing to clear.	The object {object} has no slot for {feature}, so there is nothing to clear.
+str		The object {object} has no slot for {feature}, so there is no type to show.	The object {object} has no slot for {feature}, so there is no type to show.
 plural		A link of {association} has an object at its {n} end.	A link of {association} has an object at its {n} end.|A link of {association} has an object at each of its {n} ends.
 str		{object} is not an instance of {type}, the type of the end {end}.	{object} is not an instance of {type}, the type of the end {end}.
 str		{name} is an association class. Its link would be an object too, which Archforge does not make yet.	{name} is an association class. Its link would be an object too, which Archforge does not make yet.

@@ -292,11 +292,6 @@ fn first_name(record: &Record) -> &str {
     record.names.first().map_or("", |n| n)
 }
 
-/// A plain row of `text`, whose copy was paid for, or is cut to a row's length.
-fn plain(text: String) -> Row {
-    Row { mark: None, text, linked: false, slanted: false, underlined: false }
-}
-
 /// What renders one result: the words, each result's sources and each element record's name. It
 /// holds no store: it reads one through the [`Reader`] each of its passes is given.
 struct Renderer<'a> {
@@ -397,7 +392,7 @@ impl Renderer<'_> {
         }
         if generic {
             let path: Vec<&str> = path.joined(PATH_SEP).collect();
-            let (row, shown) = (plain(built.text(&path)?), self.shown(built, key, origins)?);
+            let (row, shown) = (Row::plain(built.text(&path)?), self.shown(built, key, origins)?);
             built.row(&row, &shown)?;
             lists.insert(0, (vec![row], vec![shown]));
         }
@@ -437,7 +432,7 @@ impl Renderer<'_> {
         if slot == Slot::Other {
             let metaclass = built.read().metaclass_name(member.key.metatype());
             let parts: Vec<&str> = [&*metaclass, " · ", name, " · "].into_iter().chain(member.path.joined(PATH_SEP)).collect();
-            return Ok(plain(built.text(&parts)?));
+            return Ok(Row::plain(built.text(&parts)?));
         }
         let read = built.read();
         let (source, name) = (self.source(read, &member.key)?, clip(name));
@@ -447,7 +442,7 @@ impl Renderer<'_> {
                 let (marks, underlined, mut values) =
                     values(read, source, |m, s| (clipped_stereotypes(m, s), is_static(m, s), PropertyValues::modifiers(m, s)))?;
                 (values.name, values.type_name) = (name, type_name);
-                Row { underlined, ..plain(row_text(&marks, &values.attribute_text())) }
+                Row { underlined, ..Row::plain(row_text(&marks, &values.attribute_text())) }
             }
             Slot::Operation => {
                 // Its parameters are paid for, a unit each, before any is read.
@@ -460,10 +455,10 @@ impl Renderer<'_> {
                     (clipped_stereotypes(m, s), is_static(m, s), flag(m, s, behavioral_feature::IS_ABSTRACT), values)
                 })?;
                 values.name = name;
-                Row { slanted, underlined, ..plain(row_text(&marks, &values.text())) }
+                Row { slanted, underlined, ..Row::plain(row_text(&marks, &values.text())) }
             }
             // A generic row was written above.
-            Slot::Literal | Slot::Other => plain(row_text(&values(read, source, |m, s| clipped_stereotypes(m, s))?, &name)),
+            Slot::Literal | Slot::Other => Row::plain(row_text(&values(read, source, |m, s| clipped_stereotypes(m, s))?, &name)),
         })
     }
 

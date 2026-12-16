@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError};
 
 use archforge_mof::rows::Rows;
-use archforge_notations::differences::{Area, ChangeKind, Converted, Difference};
+use archforge_notations::differences::{Area, ChangeKind, Converted, Difference, ValueTypes};
 use egui::{Rect, Stroke, StrokeKind, Vec2, pos2, vec2};
 use ux::Colour;
 
@@ -864,6 +864,24 @@ fn became(uis: &[&'static dyn crate::notation_ui::NotationUi], universe: &archfo
     }
 }
 
+/// The values whose type a diagram shows now or no longer, as its row says it after its name (AR-953):
+/// "type of don.age shown", "types of 3 values hidden", or both.
+fn value_types_said(types: &ValueTypes) -> String {
+    let said = |values: &[String], one: String, many: String| match values {
+        [] => None,
+        [value] => Some(fmt(&one, &[("value", value)])),
+        _ => Some(many),
+    };
+    let shown =
+        said(&types.shown, tr("type of {value} shown"), trn("type of {n} value shown", "types of {n} values shown", types.shown.len() as u64));
+    let hidden =
+        said(&types.hidden, tr("type of {value} hidden"), trn("type of {n} value hidden", "types of {n} values hidden", types.hidden.len() as u64));
+    match (shown, hidden) {
+        (Some(first), Some(then)) => fmt(&tr("{first}, {then}"), &[("first", &first), ("then", &then)]),
+        (first, then) => first.or(then).unwrap_or_default(),
+    }
+}
+
 /// One change in `area`, registered as `id`: its name, where it is, and a letter for what happened
 /// to it; `live` makes it open the element in the centre and marks the open one as selected.
 /// Nothing further out of sight than the next row is laid out, and only what shows is registered:
@@ -883,6 +901,10 @@ pub(crate) fn change_row(shell: &mut Shell, ui: &egui::Ui, p: &Palette, area: Re
             let word = |key: &str| shell.kinds.iter().flat_map(|k| k.types()).find(|t| t.key == key).map_or_else(|| key.to_string(), |t| (t.word)());
             fmt(&tr("{name}: type {was} → {now}"), &[("name", &name), ("was", &word(r.from)), ("now", &word(r.to))])
         }
+        None => name,
+    };
+    let name = match &d.value_types {
+        Some(types) => fmt(&tr("{name}: {what}"), &[("name", &name), ("what", &value_types_said(types))]),
         None => name,
     };
     let (what, ink, tint) = kind_look(d.kind, p);

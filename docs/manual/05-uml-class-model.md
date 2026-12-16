@@ -2708,12 +2708,37 @@ header such as `don : Person`. On a card too narrow for its header the object's 
 as in *theCusto… : Person, Employee*, so that the classes stay whole; drag a corner to make the card
 wider. Below 50 % zoom the card shows its header alone, in the middle.
 
+Under the header the card lists the values the object has, one row each, in the order they were
+first set: `name = "Don"`, or `scores = 3, 5` for several values of one attribute. A comma inside one of
+several values that has no quotes is written `\,`, a backslash that ends a quoted one `\\`, and the
+text *null* without quotes `\null`. An expression that starts with a double quote has a `\`
+before it, so it does not read as a String. A `^` before the
+name marks an attribute that the object's class inherits, as in `^name = "Don"`. Where an object of
+several classes has values for two attributes of one name, the card writes the classes too, as in
+`Person::age = 30`. A line break in a value is written `↵`. An object without
+values has its header alone. The card grows to show each value that is set and keeps its width, and
+one undo takes the growth back with the value. A value too long for the card is cut at its end. A
+name too long for both is shortened in its middle, so the start of the value always shows, as in
+`emergenc…Address = "Cro…`. Two names that would then read the same
+start where they differ, as in `…BillingCont…age = 42`, or have a number of their own, as in
+`3…::age = 42`. A card you made shorter counts the rows it cannot show, such as
+`+ 2 more slots`.
+
+A diagram can show the type of a value too, one value at a time: `age : Integer = 42`. The choice
+belongs to that diagram, not to the object, so another diagram shows the same value without its
+type. It stays when you take the object's card off the diagram and place it there again. A
+comparison of two versions lists it as the diagram's change: *Family: type of don.age shown*.
+
+<!-- picture: workspace-object-slots-cut light | Family's object diagram: don : Employee with its values ^name = "don", ^streetName : String with its long value cut at the card's edge, salary : Integer = 52000, scores = 3, 5, 3 and nickname = null; jim's card, wider, with the same value whole; sue's, made shorter, with + 4 more slots; ann : Employee, without values, its header alone -->
+
 Double-click the card's header to rename the object. The field holds its name alone, without the
 colon and the classes; leave it empty for an object without a name. Delete takes the card off the
 diagram and keeps the object; ⇧⌫ asks, then deletes the object from the model, with its slots and
 the links at it.
 
-The card shows no values and no links; both are in **Models**.
+An agent sets the values and chooses the types a diagram shows: ask in **Chat**, or see
+[What the agent can do](07-agents.md#what-the-agent-can-do). The card shows no links; they are in
+**Models**.
 
 ### Cards
 
@@ -2806,7 +2831,7 @@ diagrams, are not drawn. Within structure, Archforge supports the following.
 | Relationships | Associations, directed associations, aggregations and compositions, with qualifiers; n-ary associations; association classes; generalizations and generalization sets; interface realizations; dependencies; template bindings. |
 | Templates | Template parameters of the kinds class, interface, data type, enumeration and primitive type, each with an optional constraint and default. |
 | Profiles | Profiles and their stereotypes, which extend Class, Interface, Enumeration, DataType, Property, Operation, Association, Generalization or Package and hold typed properties; stereotypes applied, with their values. |
-| Objects | Objects of none or more classifiers, each a card on a UML structure diagram; their slots and the links between them in **Models**. |
+| Objects | Objects of none or more classifiers, each a card on a UML structure diagram with the values it holds, the type of each shown or not per diagram; the links between them in **Models**. |
 | Constraints | Constraints owned by a classifier or a package, shown as braces or as a linked note. |
 | Visibility | Public, private, protected and package for attributes and operations; public and private for packages and classifiers. |
 

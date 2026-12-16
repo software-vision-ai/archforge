@@ -167,6 +167,13 @@ impl Card {
         }
         if any { CARD_FIRST_ROW + at * CARD_ROW + CARD_FOOT } else { CARD_HEADER }
     }
+
+    /// Whether a card `height` units tall shows every row: none left out by the notation
+    /// ([`Card::hidden`]), and the last ending within it, a unit of slack for rounding, as the canvas
+    /// draws them.
+    pub fn shows_every_row(&self, height: f32) -> bool {
+        self.hidden == 0 && (self.compartments.iter().all(Vec::is_empty) || self.height() - CARD_FOOT <= height + 1.0)
+    }
 }
 
 /// The colours a card is drawn in.
@@ -190,11 +197,22 @@ pub enum Tone {
     Diamond,
 }
 
-/// A row of a compartment: a mark before it (such as `PK`, shown while the status marks are on),
-/// its text, and whether it is linked to another element.
+/// What a card's row keeps before its text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Lead {
+    /// The room of a mark, with the mark in it, such as `PK`, while the status marks are on.
+    Mark(&'static str),
+    /// The room of a mark, empty, so the row lines up with those that have one.
+    Room,
+    /// Nothing: the text starts at the card's inset ([`CARD_INSET`]).
+    Flush,
+}
+
+/// A row of a compartment: what it keeps before its text, its text, and whether it is linked to
+/// another element.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Row {
-    pub mark: Option<&'static str>,
+    pub lead: Lead,
     pub text: String,
     pub linked: bool,
     /// Slanted: an abstract operation.
@@ -202,6 +220,17 @@ pub struct Row {
     /// Underlined: a static attribute or operation (UML's notation for a feature of the classifier
     /// itself, not of its instances).
     pub underlined: bool,
+    /// The bytes before its value, `age : Integer` of `age : Integer = 42`, for a row that has one. Where
+    /// the card is too narrow for the row, they are shortened before the value is, which is cut at any
+    /// character, as it may be one long word; any other row is cut at its end, between two words.
+    pub value_at: Option<usize>,
+}
+
+impl Row {
+    /// A row of `text` alone, with the room of a mark before it, cut between words.
+    pub fn plain(text: String) -> Row {
+        Row { lead: Lead::Room, text, linked: false, slanted: false, underlined: false, value_at: None }
+    }
 }
 
 /// A mark at a line's end.

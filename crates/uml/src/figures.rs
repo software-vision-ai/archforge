@@ -13,8 +13,9 @@
 //! open arrow at its supplier; an interface realization dashed in the muted ink, with a hollow
 //! triangle at its interface; an association class as an association's line and a class's card,
 //! its eyebrow Association class (AR-125), which the canvas ties to the line's middle; an object as
-//! a plain card with its underlined title, `don : Person`, and no compartment (AR-942); a template
-//! binding dashed, with an open arrow at its template and its `«bind» <T -> Order>` label at its
+//! a plain card with its underlined title, `don : Person` (AR-942), and, when it has slots, one
+//! compartment of them, `name = "Don"` (AR-953); a template binding dashed, with an open arrow at
+//! its template and its `«bind» <T -> Order>` label at its
 //! middle (AR-131). An element's stereotypes (AR-135) take the place of a card's kind word (a
 //! keyword kind keeps its keyword first), start a member's row and sit at a line's middle; a diagram
 //! that shows them lists the values set in a compartment per stereotype. A package's card names
@@ -22,10 +23,11 @@
 //! other figures (AR-570). The canvas draws these descriptions; rows, ends and keywords are written
 //! from plain values the cards fill from the model, as values from elsewhere can be (AR-669).
 
+use std::collections::{BTreeSet, HashMap};
 use std::convert::Infallible;
 use std::sync::Arc;
 
-use archforge_diagram::figure::{CARD_INSET, Card, CardTitle, End, EndMark, Line, Row, Text, Tone};
+use archforge_diagram::figure::{CARD_INSET, Card, CardTitle, End, EndMark, Lead, Line, Row, Text, Tone};
 use archforge_diagram::rules::MAX_SIZE;
 use archforge_mof::{Obj, Store, Value};
 
@@ -186,7 +188,7 @@ pub fn multiplicity_text(Bounds { lower, upper }: Bounds) -> String {
 
 /// The name of an element's type, when it has one, [`clip`]ped as it is read: a type's name is
 /// only ever written within a row, which is cut.
-fn type_name<S: crate::reads::Reads + ?Sized>(store: &S, o: Obj) -> Option<String> {
+pub(crate) fn type_name<S: crate::reads::Reads + ?Sized>(store: &S, o: Obj) -> Option<String> {
     one(store, o, typed_element::TYPE).map(|t| clipped_name(store, t)).filter(|n| !n.is_empty())
 }
 
@@ -392,7 +394,7 @@ pub fn card(store: &Store, c: Obj, diagram: Obj) -> Option<Card> {
     let elsewhere = elsewhere(store, c, diagram);
     let eyebrow = eyebrow(store, c, here, away, elsewhere);
     // A static member underlined, an abstract operation slanted: a static abstract one is both.
-    let row = |text, member, slanted| Row { mark: None, text, linked: false, slanted, underlined: is_static(store, member) };
+    let row = |text, member, slanted| Row { slanted, underlined: is_static(store, member), ..Row::plain(text) };
     let (mut room, mut hidden) = (MAX_CARD_ROWS, 0);
     // An association's end a class owns draws as the line's role, not as a row: the members'
     // attributes leave it out. A member's stereotypes go before its text (AR-135).
@@ -546,7 +548,7 @@ fn value_compartments(store: &Store, c: Obj, diagram: Obj, room: &mut usize, hid
     if !crate::applications::values_shown(store, diagram) {
         return Vec::new();
     }
-    let plain = |text: String| Row { mark: None, text: cut(text), linked: false, slanted: false, underlined: false };
+    let plain = |text: String| Row::plain(cut(text));
     crate::applications::value_rows(store, c)
         .into_iter()
         .map(|(heading, rows)| {
@@ -616,16 +618,24 @@ fn primitive_type_card(store: &Store, t: Obj, diagram: Obj) -> Card {
 }
 
 /// An object's card on `diagram` (AR-942): Object in its eyebrow, its package beside it when it is
-/// an outsider, and its title, its name and its classifiers.
+/// an outsider, its title, its name and its classifiers, and its slots (AR-953), in a compartment it
+/// has only while it has a slot.
 fn object_card(store: &Store, o: Obj, diagram: Obj) -> Card {
     let elsewhere = elsewhere(store, o, diagram);
     let eyebrow = eyebrow(store, o, "Object", "Object · {package}", elsewhere);
     let (mut room, mut hidden) = (MAX_CARD_ROWS, 0);
+    let slots = slot_rows(store, o, diagram, &mut room, &mut hidden);
+    let mut compartments = if slots.is_empty() { Vec::new() } else { vec![slots] };
+    let unlisted = hidden;
+    let values = value_compartments(store, o, diagram, &mut room, &mut hidden);
+    // What is left out is slots alone, unless the card has its stereotypes' values too.
+    let slots_alone = values.is_empty() && hidden == unlisted;
+    compartments.extend(values);
     Card {
         eyebrow,
         title: crate::objects::title(store, o),
-        compartments: value_compartments(store, o, diagram, &mut room, &mut hidden),
-        more: ("+ {n} more member", "+ {n} more members"),
+        compartments,
+        more: if slots_alone { ("+ {n} more slot", "+ {n} more slots") } else { ("+ {n} more line", "+ {n} more lines") },
         hidden,
         elsewhere: elsewhere.is_some(),
         tone: Tone::Plain,
@@ -634,6 +644,49 @@ fn object_card(store: &Store, o: Obj, diagram: Obj) -> Card {
         template: Vec::new(),
         owner_path: Vec::new(),
     }
+}
+
+/// The slots of the object `o` as its card on `diagram` lists them, in the object's order: each as
+/// [`crate::objects::slot_text`] writes it, `^` before an inherited feature and the type after one
+/// whose type the diagram shows ([`crate::slot_types`]), `^age : Integer = 42`, and two features of one
+/// name with their classes, `Person::age = 42`. Two that still read alike, as a file may name a feature
+/// `age : Integer`, have their features' ids. A row starts at the
+/// card's inset, as a slot has neither a key mark nor a visibility. It says where its value starts, so a
+/// card too narrow for it shortens both and hides neither.
+fn slot_rows(store: &Store, o: Obj, diagram: Obj, room: &mut usize, hidden: &mut usize) -> Vec<Row> {
+    // The slots past the card's room are counted, never read.
+    let slots = store.listed(o, crate::instance_specification::SLOT).unwrap_or_default();
+    let listed: Vec<Obj> = slots.iter().take(*room).filter_map(Value::as_ref).collect();
+    *hidden = hidden.saturating_add(slots.len().saturating_sub(listed.len()));
+    let feature_of = |s: Obj| crate::slots::feature_of(store, s);
+    let features = listed.iter().filter_map(|s| feature_of(*s)).collect();
+    let inherited = crate::slots::inherited_among(store, &crate::objects::classifiers_of(store, o), &features);
+    let typed = crate::slot_types::shown_among(store, diagram, &listed);
+    // One more than a row holds, so that one written shorter reads as cut.
+    let chars = MAX_ROW.saturating_add(1);
+    let apart = crate::objects::named_apart(store, &listed, chars);
+    let row = |s: Obj, named: Option<&str>| {
+        let inherits = feature_of(s).is_some_and(|f| inherited.contains(&f));
+        let (text, value_at) = crate::objects::slot_words(store, s, named, inherits, typed.contains(&s), chars);
+        Row { lead: Lead::Flush, value_at: Some(value_at), ..Row::plain(cut(text)) }
+    };
+    let mut rows = capped(listed.clone(), room, hidden, |s| row(s, apart.get(&s).map(String::as_str)));
+    // The names are apart, but not yet with a mark, a type or a value after them.
+    let mut alike: BTreeSet<Obj> = BTreeSet::new();
+    let mut read: HashMap<(bool, &str), Obj> = HashMap::new();
+    for (row, f) in rows.iter().zip(&listed).filter_map(|(row, s)| Some((row, feature_of(*s)?))) {
+        let label = row.value_at.and_then(|at| row.text.get(..at)).unwrap_or_default();
+        for said in [(true, label), (false, row.text.as_str())] {
+            alike.extend(read.insert(said, f).filter(|other| *other != f).into_iter().flat_map(|other| [other, f]));
+        }
+    }
+    for (shown, s) in rows.iter_mut().zip(&listed) {
+        if let Some(f) = feature_of(*s).filter(|f| alike.contains(f)) {
+            let name = apart.get(s).cloned().unwrap_or_else(|| crate::objects::in_row(&name(store, f), MAX_ROW / 2).into_owned());
+            *shown = row(*s, Some(&format!("{name} {}", store.uuid(f).map(|id| id.to_string()).unwrap_or_default())));
+        }
+    }
+    rows
 }
 
 /// The size a new node of the object `o` takes on `diagram` when none is named: its card's height,
@@ -649,7 +702,7 @@ pub fn object_size(store: &Store, o: Obj, diagram: Obj) -> (f64, f64) {
 /// name, and its properties as a class's attributes, its extensions' ends left out.
 fn stereotype_card(store: &Store, s: Obj) -> Card {
     let (mut room, mut hidden) = (MAX_CARD_ROWS, 0);
-    let row = |text, member| Row { mark: None, text, linked: false, slanted: false, underlined: is_static(store, member) };
+    let row = |text, member| Row { underlined: is_static(store, member), ..Row::plain(text) };
     let properties = capped(crate::profiles::properties(store, s), &mut room, &mut hidden, |a| row(attribute_text(store, a), a));
     Card {
         eyebrow: Text::said("«stereotype»"),
@@ -691,13 +744,7 @@ fn enumeration_card(store: &Store, e: Obj, diagram: Obj) -> Card {
     let elsewhere = elsewhere(store, e, diagram);
     let eyebrow = eyebrow(store, e, "«enumeration»", "«enumeration» · {package}", elsewhere);
     let (mut room, mut hidden) = (MAX_CARD_ROWS, 0);
-    let literals = capped(crate::commands::literals(store, e), &mut room, &mut hidden, |l| Row {
-        mark: None,
-        text: cut(name(store, l)),
-        linked: false,
-        slanted: false,
-        underlined: false,
-    });
+    let literals = capped(crate::commands::literals(store, e), &mut room, &mut hidden, |l| Row::plain(cut(name(store, l))));
     let mut compartments = vec![literals];
     compartments.extend(value_compartments(store, e, diagram, &mut room, &mut hidden));
     Card {
@@ -1156,9 +1203,8 @@ const MAX_EXPRESSION_LINES: usize = 64;
 fn constraint_card(store: &Store, c: Obj, diagram: Obj) -> Card {
     let form = crate::constraints::shown_on(store, diagram, c).map(|(_, f)| f);
     let expression = crate::constraints::expression(store, c);
-    let plain = |text: String| Row { mark: None, text, linked: false, slanted: false, underlined: false };
     let (tone, rows) = if form == Some(crate::constraints::Form::Braces) {
-        (Tone::Braces, vec![plain(cut(crate::constraints::braces(store, c)))])
+        (Tone::Braces, vec![Row::plain(cut(crate::constraints::braces(store, c)))])
     } else {
         let lines: Vec<&str> = expression.lines().collect();
         let last = lines.len().saturating_sub(1);
@@ -1169,7 +1215,7 @@ fn constraint_card(store: &Store, c: Obj, diagram: Obj) -> Card {
             .map(|(i, l)| {
                 let open = if i == 0 { "{ " } else { "  " };
                 let close = if i == last { " }" } else { "" };
-                plain(cut(format!("{open}{l}{close}")))
+                Row::plain(cut(format!("{open}{l}{close}")))
             })
             .collect();
         (Tone::Constraint, rows)

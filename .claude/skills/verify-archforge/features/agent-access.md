@@ -21,7 +21,8 @@ Manual: `docs/manual/07-agents.md`.
   with its slots.
 - AA-8: the slot tools give an object its values: `uml_slot_set` sets one attribute its classifiers
   have or inherit, `uml_slot_clear` leaves it out again and `uml_slot_list` lists every attribute
-  it may have a value for, with its values.
+  it may have a value for, with its values. `uml_slot_show_type` has a diagram show a value's type
+  (OD-12 of [object-diagrams.md](object-diagrams.md)).
 
 ## How to get to it (user POV)
 
@@ -43,7 +44,7 @@ Preconditions: a run with a project open.
     '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"inspect_document","arguments":{}}}' \
     | $V mcp > "$R/evidence/mcp.jsonl"
   ```
-  Result: id 1 has `serverInfo.name` `archforge`; id 2 lists the tools (226 on 2026-12-15, the six
+  Result: id 1 has `serverInfo.name` `archforge`; id 2 lists the tools (226 on 2026-12-15, before `uml_slot_show_type` made one more, the six
   object tools and the three link tools of AA-7 and the three slot tools of AA-8 among them); id 3's
   `content[0].text` is JSON whose `project.name` is the open project's.
 - AA-6, diagram types, from the same `mcp.jsonl`: `diagram_add`'s `inputSchema` has an optional

@@ -13,6 +13,7 @@ pub mod defaults;
 pub mod figure;
 mod generated;
 pub mod grid;
+pub mod marked;
 pub mod project;
 pub mod route;
 pub mod rules;
@@ -90,9 +91,9 @@ pub trait DiagramView: archforge_engine::View<Store> {
         let _ = diagram;
         store.class_of(element).map_or(project::DEFAULT_SIZE, |class| self.default_size(class))
     }
-    /// The title of the card a node of `element` draws on `diagram`, as one line; none where it
-    /// draws no card, as by default.
-    fn title(&self, store: &Store, element: Obj, diagram: Obj) -> Option<String> {
+    /// The card a node of `element` draws on `diagram` ([`crate::Notation::card`]); none where it
+    /// draws none, as by default.
+    fn card(&self, store: &Store, element: Obj, diagram: Obj) -> Option<figure::Card> {
         let _ = (store, element, diagram);
         None
     }
@@ -237,9 +238,9 @@ pub fn within(store: &Store, element: Obj) -> Result<Vec<Obj>, Invalid> {
 }
 
 /// Removes every view of `element` and of everything it contains: the default-diagram bindings
-/// they own, with no replacement (AR-577), then the diagrams of them, each taken off its type tag
-/// first, which stays ([`types::set`]), the edges that show them, the nodes that show them with the
-/// edges on those nodes. A notation calls it before it destroys
+/// they own, with no replacement (AR-577), then the diagrams of them, each off the tag of its type
+/// first ([`types::set`]), the edges that show them, the nodes that show them
+/// with the edges on those nodes. A notation calls it before it destroys
 /// a model element, so no node stays behind showing nothing (the MOF core alone would drop the
 /// optional reference and leave the shape) and no binding keeps the store from destroying the
 /// element or its diagrams. All or nothing; gives how many objects went.

@@ -358,6 +358,18 @@ screens! {
     "workspace-object-cards-large" => WorkspaceObjectCardsLarge,
     /// The same at 100 % with don selected.
     "workspace-object-cards-selected" => WorkspaceObjectCardsSelected,
+    /// Figure 9.29 of UML 2.5.1 rebuilt on Places's object diagram at 200 %, Models and Properties
+    /// folded: myAddress : Address with streetName = "S. Crown Street" and, its type shown,
+    /// streetNumber : Integer = 381 (AR-953).
+    "workspace-object-slots" => WorkspaceObjectSlots,
+    /// Objects with values on Family's object diagram at 100 %, Models and Properties folded: don : Employee with the inherited
+    /// ^name and ^streetName : String, whose long value is cut at the card's edge, salary :
+    /// Integer, scores of three values and nickname null; the same values whole on the wider card of
+    /// jim; sue's card made short, the rows it cannot show counted; and ann, with no value and so no
+    /// row (AR-953).
+    "workspace-object-slots-cut" => WorkspaceObjectSlotsCut,
+    /// The same at 45 %, where a card shows its title alone.
+    "workspace-object-slots-afar" => WorkspaceObjectSlotsAfar,
     /// The sample class model with Order's composition to OrderLine named contains, its OrderLine
     /// end line at 0..1 and its Order end qualified by lineNo : Integer, the qualifier box drawn
     /// against Order; the association selected with the qualifier editor open on lineNo (AR-127).
@@ -1498,6 +1510,14 @@ fn prepared(theme: ThemeKind, screen: Screen) -> Result<(Shell, Option<String>),
         testing::adopt_project(&mut shell);
         sample_object_cards(&mut shell, screen)?;
     }
+    if screen == Screen::WorkspaceObjectSlots {
+        testing::adopt_project(&mut shell);
+        sample_figure_9_29(&mut shell)?;
+    }
+    if matches!(screen, Screen::WorkspaceObjectSlotsCut | Screen::WorkspaceObjectSlotsAfar) {
+        testing::adopt_project(&mut shell);
+        sample_object_slots(&mut shell, screen)?;
+    }
     if matches!(screen, Screen::WorkspaceTemplate | Screen::WorkspaceTemplateKinds | Screen::WorkspaceTemplateInUse) {
         testing::adopt_project(&mut shell);
         testing::cx(&mut shell, uml_ui::open_sample)?;
@@ -2524,6 +2544,97 @@ fn sample_object_cards(shell: &mut Shell, screen: Screen) -> Result<(), String> 
     let large = screen == Screen::WorkspaceObjectCardsLarge;
     (shell.state.explorer_collapsed, shell.state.panel_collapsed) = (large, large);
     Ok(())
+}
+
+/// Runs `command` in the sample's project and gives the id it answers with.
+fn sample_run(shell: &mut Shell, command: &str, params: serde_json::Value) -> Result<String, String> {
+    let session = shell.session.as_mut().ok_or("the sample needs a session")?;
+    let out = session.execute(command, &params).map_err(|e| format!("{command}: {e:?}"))?;
+    Ok(out.value.get("id").and_then(|i| i.as_str()).unwrap_or_default().to_string())
+}
+
+/// The sample saved, its `diagram` open at `zoom` with nothing selected, Models and Properties folded.
+fn sample_open(shell: &mut Shell, diagram: &str, zoom: f32, pan: egui::Vec2) -> Result<(), String> {
+    shell.session.as_mut().ok_or("the sample needs a session")?.mark_saved().map_err(|e| format!("mark_saved: {e:?}"))?;
+    archforge_ui_egui::canvas::open(shell, archforge_mof::Uuid::parse(diagram).ok_or("the sample's ids")?);
+    testing::run(shell, "view.select", serde_json::json!({ "ids": [] }))?;
+    shell.canvas.fit_pending = false;
+    (shell.canvas.zoom, shell.canvas.pan) = (zoom, pan);
+    (shell.state.explorer_collapsed, shell.state.panel_collapsed) = (true, true);
+    Ok(())
+}
+
+/// The package Places with the class Address, its streetName : String and streetNumber : Integer,
+/// and the object myAddress with a value of each, on the object diagram `WorkspaceObjectSlots`
+/// shows: UML 2.5.1's Figure 9.29.
+fn sample_figure_9_29(shell: &mut Shell) -> Result<(), String> {
+    use serde_json::json;
+    let places = sample_run(shell, "uml.package.add", json!({ "name": "Places" }))?;
+    let address = sample_run(shell, "uml.class.add", json!({ "package": places, "name": "Address" }))?;
+    let diagram = sample_run(
+        shell,
+        "diagram.add",
+        json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": places, "name": "Slots with values", "type": archforge_uml::OBJECT_DIAGRAM_TYPE }),
+    )?;
+    let object = sample_run(shell, "uml.object.add", json!({ "package": places, "name": "myAddress", "classifiers": [address] }))?;
+    sample_run(shell, "diagram.place", json!({ "diagram": diagram, "element": object, "x": 60, "y": 60, "width": 310 }))?;
+    for (name, ty, value) in [("streetName", "String", "S. Crown Street"), ("streetNumber", "Integer", "381")] {
+        sample_run(shell, "uml.attribute.add", json!({ "class": address, "name": name, "type": ty }))?;
+        sample_run(shell, "uml.slot.set", json!({ "object": object, "feature": name, "values": [value] }))?;
+    }
+    sample_run(shell, "uml.slot.show-type", json!({ "diagram": diagram, "object": object, "feature": "streetNumber", "show": true }))?;
+    sample_open(shell, &diagram, 2.0, egui::Vec2::ZERO)
+}
+
+/// The package Family with Employee, a Person, and the objects `WorkspaceObjectSlotsCut` lists, each
+/// placed on its object diagram before its values are set, so its card grew to hold them.
+fn sample_object_slots(shell: &mut Shell, screen: Screen) -> Result<(), String> {
+    use serde_json::json;
+    let family = sample_run(shell, "uml.package.add", json!({ "name": "Family" }))?;
+    let person = sample_run(shell, "uml.class.add", json!({ "package": family, "name": "Person" }))?;
+    let employee = sample_run(shell, "uml.class.add", json!({ "package": family, "name": "Employee" }))?;
+    sample_run(shell, "uml.generalization.add", json!({ "specific": employee, "general": person }))?;
+    for (class, name, ty, several) in [
+        (&person, "name", "String", false),
+        (&person, "streetName", "String", false),
+        (&employee, "salary", "Integer", false),
+        (&employee, "scores", "Integer", true),
+        (&employee, "nickname", "String", false),
+    ] {
+        let multiplicity = if several { "0..*" } else { "1" };
+        let unique = !several;
+        sample_run(shell, "uml.attribute.add", json!({ "class": class, "name": name, "type": ty, "multiplicity": multiplicity, "unique": unique }))?;
+    }
+    let diagram = sample_run(
+        shell,
+        "diagram.add",
+        json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": family, "name": "Family", "type": archforge_uml::OBJECT_DIAGRAM_TYPE }),
+    )?;
+    for (name, (x, y), width) in [("don", (20, 60), 260), ("jim", (320, 60), 520), ("sue", (20, 290), 260), ("ann", (320, 290), 260)] {
+        let object = sample_run(shell, "uml.object.add", json!({ "package": family, "name": name, "classifiers": [employee] }))?;
+        let node = sample_run(shell, "diagram.place", json!({ "diagram": diagram, "element": object, "x": x, "y": y, "width": width }))?;
+        if name == "ann" {
+            continue;
+        }
+        let street = "Crown Street South, the house behind the church";
+        for (feature, values) in [
+            ("name", json!([name])),
+            ("streetName", json!([street])),
+            ("salary", json!(["52000"])),
+            ("scores", json!(["3", "5", "3"])),
+            ("nickname", json!([null])),
+        ] {
+            sample_run(shell, "uml.slot.set", json!({ "object": object, "feature": feature, "values": values }))?;
+        }
+        for feature in ["streetName", "salary"] {
+            sample_run(shell, "uml.slot.show-type", json!({ "diagram": diagram, "object": object, "feature": feature, "show": true }))?;
+        }
+        if name == "sue" {
+            sample_run(shell, "diagram.resize", json!({ "node": node, "width": width, "height": 130 }))?;
+        }
+    }
+    let zoom = if screen == Screen::WorkspaceObjectSlotsAfar { 0.45 } else { 1.0 };
+    sample_open(shell, &diagram, zoom, egui::vec2(0.0, (1.0 - zoom) * 100.0))
 }
 
 /// Properties scrolled so the selected classifier's Instances begin near the body's top, their

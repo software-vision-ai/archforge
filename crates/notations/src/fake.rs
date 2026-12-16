@@ -224,7 +224,7 @@ impl Notation for Sketch {
                 .unwrap_or_default()
                 .iter()
                 .filter_map(Value::as_ref)
-                .map(|o| Row { mark: None, text: archforge_core::name_of(store, o), linked: false, slanted: false, underlined: false })
+                .map(|o| Row::plain(archforge_core::name_of(store, o)))
                 .collect()
         };
         Some(Card {

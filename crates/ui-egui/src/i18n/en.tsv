@@ -555,6 +555,11 @@ str		The kind changed from {from} to {to}.	The kind changed from {from} to {to}.
 str		{was} {name} became {now}	{was} {name} became {now}
 str		{was} {name} became {now} {keyword}	{was} {name} became {now} {keyword}
 str		{name}: type {was} → {now}	{name}: type {was} → {now}
+str		{name}: {what}	{name}: {what}
+str		type of {value} shown	type of {value} shown
+str		type of {value} hidden	type of {value} hidden
+plural		type of {n} value shown	type of {n} value shown|types of {n} values shown
+plural		type of {n} value hidden	type of {n} value hidden|types of {n} values hidden
 str		{property} changed from {from} to {to}.	{property} changed from {from} to {to}.
 str		{property} is only on the Before side.	{property} is only on the Before side.
 str		{property} is only on the After side.	{property} is only on the After side.

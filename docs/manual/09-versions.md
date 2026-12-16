@@ -334,6 +334,10 @@ A link that was added, removed or connected to another object is one row too, an
 Models, such as *don —father/son— jim*. Open a changed link from **Working changes** to see which of
 its ends changed.
 
+An object diagram that shows the type of other values than before is one row under **Diagrams**,
+marked **C**, that names the value, such as *Family: type of don.age shown*. Several values read as
+their number, such as *Family: types of 3 values shown*. The model itself did not change.
+
 Under **Working changes** the list keeps up as you work, and once it holds more than 12 changes, the
 field **Filter changes…** above it narrows it to the rows whose name holds what you type. Click a
 row there, or press Enter on it, to open it in the centre beside your last version, as the next
