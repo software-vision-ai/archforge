@@ -12,7 +12,10 @@
 //! instance (UML 2.5.1, 8.6.22). Null is a value of its own, kept as a LiteralNull and written
 //! `null`; no text reads as it, so null typed for a String is the String `null`. A value that no
 //! text typed in its place keeps whole, as a file may hold one, is read only, told with its
-//! metaclass and what it says ([`read_only`], AR-952).
+//! metaclass and what it says ([`read_only`], AR-952). An object a value names is read by what holds
+//! the value: an object's slot, whose feature takes objects ([`crate::slots::object_type`], AR-955),
+//! reads one from its id or its name, while nothing typed for a default or a stereotype's value
+//! names one.
 
 use archforge_engine::{CommandError, DefaultKind, Reason, WholeLimit};
 use archforge_mof::{ClassId, Obj, PropId, Store, Value as MofValue};
@@ -502,7 +505,8 @@ pub struct ReadOnly {
 
 /// The value specification `v` told as a value that no text typed in its place keeps whole, as a
 /// file may hold one: an opaque expression of no body, of several or of one in a language, or one a
-/// behavior gives; an InstanceValue of an object, which no text names; and any kind [`stored`] does
+/// behavior gives; an InstanceValue of an object, which only a slot that takes objects reads
+/// ([`crate::slots::read_back`]); and any kind [`stored`] does
 /// not read, an expression, a time or duration value or an interval among them. None for a value its
 /// own text ([`text`]) gives back, and for null.
 pub fn read_only(store: &Store, v: Obj) -> Option<ReadOnly> {
@@ -511,10 +515,15 @@ pub fn read_only(store: &Store, v: Obj) -> Option<ReadOnly> {
         Some(Value::Opaque(_)) => one_body(store, v),
         Some(_) => true,
     };
-    let class = store.class_of(v).ok().filter(|_| !whole)?;
+    (!whole).then(|| told(store, v))
+}
+
+/// The value specification `v`, of any kind, told by its metaclass and what it says, whether or not
+/// its text gives it back.
+pub(crate) fn told(store: &Store, v: Obj) -> ReadOnly {
     let mut said = Words::new(usize::MAX);
     write_said(store, v, MAX_DEPTH, &mut said);
-    Some(ReadOnly { kind: store.universe().class_name(class), text: said.text })
+    ReadOnly { kind: store.class_of(v).map(|c| store.universe().class_name(c)).unwrap_or_default(), text: said.text }
 }
 
 /// Whether the opaque expression `v` is the one body [`Value::Opaque`] holds, and nothing else.

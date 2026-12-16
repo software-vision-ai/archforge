@@ -3169,6 +3169,18 @@ fn unmarked_cards_never_read_as_nothing_changed() {
     });
 }
 
+/// Cards that read differently never read as the same: a value naming another object than it did
+/// was not renamed, and has no field that says so (AR-955).
+#[test]
+fn the_summary_says_what_a_card_made_of_other_words_shows() {
+    in_both(|h, host| {
+        let (id, key) = element_open(h, host);
+        let names = |name: &str| schema(name).map(|card| ElementCard { own: None, ..card });
+        landed(h, id, key, Ok(Some(sided(id, names("james"), names("ann"), Vec::new()))));
+        says(h, "1 value changed", "What it shows changed from james to ann.");
+    });
+}
+
 /// A long value is cut in the sentence and whole on its card.
 #[test]
 fn the_summary_cuts_a_long_value() {

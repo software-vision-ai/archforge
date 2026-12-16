@@ -196,7 +196,10 @@ rename it, move it to another **Package**, and list its **Classifiers** in order
 the model's classifiers and each row's × takes its classifier away, each one undo step. Drag an
 object's row onto a UML structure diagram to show it there (see
 [Objects on a diagram](05-uml-class-model.md#objects-on-a-diagram)), or onto a package's row to move
-it there. Deleting an object deletes its slots with it, and the dialog counts them.
+it there. Deleting an object deletes its slots with it, and the dialog counts them. Values of other
+objects that name it go too, and the dialog lists them by object and attribute: *1 value goes with
+it: rex.owner.* Deleting a package that takes its objects along lists the values that name them in
+the same way.
 
 Nothing in the window sets an object's values yet. An agent does: ask in **Chat**, or see
 [What the agent can do](07-agents.md#what-the-agent-can-do).

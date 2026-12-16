@@ -6,9 +6,10 @@
 //! branches choose for two slots is kept as Dolt merges them row by row: in one list, the slots
 //! after one taken out move up, and that undoes what the other branch took out.
 //!
-//! A slot leaves every tag as it is cleared, or as its object or its feature is removed, and undo
-//! brings it back. An object taken off a diagram keeps its slots listed, so it shows the same types
-//! when it is placed there again. The tags of a diagram that is removed stay and say nothing.
+//! A slot leaves every tag as it is cleared, as its object or its feature is removed, or as the last
+//! object it names is, and undo brings it back. An object taken off a diagram keeps its slots listed,
+//! so it shows the same types when it is placed there again. The tags of a diagram that is removed
+//! stay and say nothing.
 
 use std::collections::BTreeMap;
 

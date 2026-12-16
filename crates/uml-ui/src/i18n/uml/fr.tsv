@@ -243,6 +243,7 @@ str		{kind} · nested in {owner} · model, in every diagram	{kind} · imbriqué 
 str		Nested classifiers · {n}	Classificateurs imbriqués · {n}
 str		Add nested classifier	Ajouter un classificateur imbriqué
 plural		{n} nested classifier goes with it: {names}.	{n} classificateur imbriqué part avec lui : {names}.|{n} classificateurs imbriqués partent avec lui : {names}.
+plural		{n} value goes with it: {names}.	{n} valeur part avec lui : {names}.|{n} valeurs partent avec lui : {names}.
 plural		{n} diagram moves to {parent}.	{n} diagramme est déplacé vers {parent}.|{n} diagrammes sont déplacés vers {parent}.
 str		None yet. Add one here or from Models ▸ New inside {name}; both offer the same kinds.	Aucun pour l’instant. Ajoutez-en un ici ou depuis Modèles ▸ Nouveau dans {name} ; les deux proposent les mêmes sortes.
 str		New	Nouveau
@@ -291,6 +292,7 @@ str		The object {object} has no slot for {feature}, so there is nothing to clear
 str		The object {object} has no slot for {feature}, so there is no type to show.	L’objet {object} n’a pas d’emplacement pour {feature}, il n’y a donc aucun type à afficher.
 plural		A link of {association} has an object at its {n} end.	Un lien de {association} a un objet à sa {n} extrémité.|Un lien de {association} a un objet à chacune de ses {n} extrémités.
 str		{object} is not an instance of {type}, the type of the end {end}.	{object} n’est pas une instance de {type}, le type de l’extrémité {end}.
+str		{slot} names {object} as an instance of {type}. Clear that value first.	{slot} désigne {object} comme instance de {type}. Effacez d’abord cette valeur.
 str		{name} is an association class. Its link would be an object too, which Archforge does not make yet.	{name} est une classe d’association. Son lien serait aussi un objet, qu’Archforge ne crée pas encore.
 str		There is no end {at}. Give a place from 0 to {last}.	Il n’y a pas d’extrémité {at}. Indiquez une position de 0 à {last}.
 str		The end {name} is given twice. Give each end one object.	L’extrémité {name} est indiquée deux fois. Indiquez un objet pour chaque extrémité.
@@ -423,6 +425,9 @@ str		{name} holds at most {n} values.	{name} contient au plus {n} valeurs.
 str		{name} holds each value once, and {value} is there twice.	{name} contient chaque valeur une seule fois, et {value} y figure deux fois.
 str		No value of {name} is given. Give one, or clear its slot.	Aucune valeur de {name} n’est indiquée. Indiquez-en une ou effacez son emplacement.
 str		Null stands alone: {name} is null or holds values, never both.	Null est seul : {name} est null ou contient des valeurs, jamais les deux.
+str		No object has the name or the id {value}. Give an object without a name by its id.	Aucun objet n’a le nom ou l’identifiant {value}. Indiquez un objet sans nom par son identifiant.
+str		{name} takes {n} objects named {object}. Give the id of one.	{name} accepte {n} objets nommés {object}. Indiquez l’identifiant de l’un d’eux.
+str		{object} is not an instance of {type}, the type of {name}.	{object} n’est pas une instance de {type}, le type de {name}.
 str		A value is empty. Clear the field to show the default.	Une valeur est vide. Videz le champ pour afficher la valeur par défaut.
 str		A value is longer than {n} characters.	Une valeur dépasse {n} caractères.
 plural		{name} holds [{bounds}] values; {n} is given.	{name} contient [{bounds}] valeurs ; {n} est donnée.|{name} contient [{bounds}] valeurs ; {n} sont données.

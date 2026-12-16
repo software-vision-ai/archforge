@@ -2724,6 +2724,11 @@ start where they differ, as in `…BillingCont…age = 42`, or have a number of 
 `3…::age = 42`. A card you made shorter counts the rows it cannot show, such as
 `+ 2 more slots`.
 
+The value of an attribute typed by a class, an interface or an association class is another object:
+`owner = jim`, or `owner = : Person` for an object without a name. It is the object itself, not its
+name, so rename jim and every value that names him says the new name. Delete jim and those values
+go with him, in one undo step.
+
 A diagram can show the type of a value too, one value at a time: `age : Integer = 42`. The choice
 belongs to that diagram, not to the object, so another diagram shows the same value without its
 type. It stays when you take the object's card off the diagram and place it there again. A

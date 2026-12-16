@@ -243,6 +243,7 @@ str		{kind} · nested in {owner} · model, in every diagram	{kind} · verschacht
 str		Nested classifiers · {n}	Verschachtelte Klassifizierer · {n}
 str		Add nested classifier	Verschachtelten Klassifizierer hinzufügen
 plural		{n} nested classifier goes with it: {names}.	{n} verschachtelter Klassifizierer geht mit: {names}.|{n} verschachtelte Klassifizierer gehen mit: {names}.
+plural		{n} value goes with it: {names}.	{n} Wert geht mit: {names}.|{n} Werte gehen mit: {names}.
 plural		{n} diagram moves to {parent}.	{n} Diagramm wird nach {parent} verschoben.|{n} Diagramme werden nach {parent} verschoben.
 str		None yet. Add one here or from Models ▸ New inside {name}; both offer the same kinds.	Noch keine. Hier oder über Modelle ▸ Neu in {name} hinzufügen; beide bieten dieselben Arten.
 str		New	Neu
@@ -291,6 +292,7 @@ str		The object {object} has no slot for {feature}, so there is nothing to clear
 str		The object {object} has no slot for {feature}, so there is no type to show.	Das Objekt {object} hat keinen Slot für {feature}, daher gibt es keinen Typ zu zeigen.
 plural		A link of {association} has an object at its {n} end.	Ein Link von {association} hat an seinem {n} Ende ein Objekt.|Ein Link von {association} hat an jedem seiner {n} Enden ein Objekt.
 str		{object} is not an instance of {type}, the type of the end {end}.	{object} ist keine Instanz von {type}, dem Typ des Endes {end}.
+str		{slot} names {object} as an instance of {type}. Clear that value first.	{slot} nennt {object} als Instanz von {type}. Leeren Sie zuerst diesen Wert.
 str		{name} is an association class. Its link would be an object too, which Archforge does not make yet.	{name} ist eine Assoziationsklasse. Ihr Link wäre zugleich ein Objekt, das Archforge noch nicht anlegt.
 str		There is no end {at}. Give a place from 0 to {last}.	Es gibt kein Ende {at}. Geben Sie eine Stelle von 0 bis {last} an.
 str		The end {name} is given twice. Give each end one object.	Das Ende {name} ist doppelt angegeben. Geben Sie jedem Ende ein Objekt.
@@ -423,6 +425,9 @@ str		{name} holds at most {n} values.	{name} fasst höchstens {n} Werte.
 str		{name} holds each value once, and {value} is there twice.	{name} fasst jeden Wert einmal, und {value} steht zweimal da.
 str		No value of {name} is given. Give one, or clear its slot.	Es ist kein Wert für {name} angegeben. Geben Sie einen an oder leeren Sie den Slot.
 str		Null stands alone: {name} is null or holds values, never both.	Null steht allein: {name} ist null oder hat Werte, nie beides.
+str		No object has the name or the id {value}. Give an object without a name by its id.	Kein Objekt hat den Namen oder die ID {value}. Geben Sie ein Objekt ohne Namen mit seiner ID an.
+str		{name} takes {n} objects named {object}. Give the id of one.	{name} nimmt {n} Objekte mit dem Namen {object} an. Geben Sie die ID eines davon an.
+str		{object} is not an instance of {type}, the type of {name}.	{object} ist keine Instanz von {type}, dem Typ von {name}.
 str		A value is empty. Clear the field to show the default.	Ein Wert ist leer. Leeren Sie das Feld, um den Standardwert zu zeigen.
 str		A value is longer than {n} characters.	Ein Wert ist länger als {n} Zeichen.
 plural		{name} holds [{bounds}] values; {n} is given.	{name} fasst [{bounds}] Werte; {n} ist angegeben.|{name} fasst [{bounds}] Werte; {n} sind angegeben.

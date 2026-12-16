@@ -109,6 +109,11 @@ pub fn specializes(store: &Store, from: Obj, to: Obj) -> bool {
     false
 }
 
+/// The interfaces `c` realizes itself, never those a classifier it specializes does.
+pub(crate) fn contracts(store: &Store, c: Obj) -> Vec<Obj> {
+    list(store, c, behaviored_classifier::INTERFACE_REALIZATION).into_iter().filter_map(|r| one(store, r, interface_realization::CONTRACT)).collect()
+}
+
 /// Whether nothing may specialize the classifier `c`: UML's `isFinalSpecialization` (AR-137).
 pub fn is_final(store: &Store, c: Obj) -> bool {
     store.get(c, classifier::IS_FINAL_SPECIALIZATION).ok().and_then(|v| v.as_bool()).unwrap_or(false)

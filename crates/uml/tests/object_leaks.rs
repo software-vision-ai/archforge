@@ -6,8 +6,8 @@
 //!
 //! An object here is an InstanceSpecification in a package, classified by a user's class or, as a
 //! file may hold, by a stereotype, with a Slot per attribute it sets (its definingFeature the
-//! attribute) and an InstanceValue in a slot naming another object, which no command writes yet, so
-//! the objects are put into the store directly, after the rest of the model is made by the commands. What an object depends on, its class, its slots' features and the literals they name, is kept
+//! attribute) and an InstanceValue in a slot naming another object. The objects are put into the
+//! store directly, as a file gives them, after the rest of the model is made by the commands. What an object depends on, its class, its slots' features and the literals they name, is kept
 //! valid by AR-923; its tests are ignored until then, but for removing a classifier of an object, an
 //! attribute an object sets or a literal its values name, and giving such an attribute another
 //! type or bounds its values break, each refused naming the objects, an object's empty slot going
@@ -23,8 +23,8 @@ use archforge_uml::effective::{Inspected, ResultContext, Role, resolve};
 use archforge_uml::limits::{Budget, Limits};
 use archforge_uml::values::{self, Value as Given};
 use archforge_uml::{
-    ALONE, ENUMERATION_LITERAL, INSTANCE_SPECIFICATION, INSTANCE_VALUE, SLOT, applications, instance_specification, instance_value, named_element,
-    package, profiles, registry, slot, typed_element,
+    ALONE, ENUMERATION_LITERAL, INSTANCE_SPECIFICATION, SLOT, applications, instance_specification, instance_value, named_element, package, profiles,
+    registry, slot, typed_element,
 };
 use serde_json::{Value as Json, json};
 
@@ -1165,10 +1165,9 @@ fn a_literal_a_stereotype_value_names_is_still_refused_as_the_applications() {
 
 // Literals and applications swept up by what handles objects.
 
-/// What handles literals never sweeps up an object: an enumeration lists its literals alone, and
-/// the InstanceValues a literal's removal takes along are those naming a literal, never alice's
-/// friend = bob. A kind-of test for InstanceSpecification would match every literal, as UML makes
-/// them InstanceSpecifications: what lists objects tests the metaclass itself.
+/// What handles literals never sweeps up an object: an enumeration lists its literals alone. A
+/// kind-of test for InstanceSpecification would match every literal, as UML makes them
+/// InstanceSpecifications: what lists objects tests the metaclass itself.
 #[test]
 fn what_handles_literals_never_sweeps_up_an_object() {
     let (mut s, w) = world_without_ghost();
@@ -1176,14 +1175,6 @@ fn what_handles_literals_never_sweeps_up_an_object() {
     assert_eq!(listed["enumerations"][0]["literals"], json!(["Active", "Retired"]));
     let st = s.doc();
     assert!(st.universe().conforms(ENUMERATION_LITERAL, TypeRef::Class(INSTANCE_SPECIFICATION)), "the trap: a literal is an InstanceSpecification");
-    let bob = obj(st, &w.bob);
-    let to_bob: Vec<Obj> = st
-        .alive()
-        .filter(|v| st.class_of(*v).ok() == Some(INSTANCE_VALUE) && st.get(*v, instance_value::INSTANCE).ok().and_then(|x| x.as_ref()) == Some(bob))
-        .collect();
-    assert_eq!(to_bob.len(), 1, "alice's friend");
-    let taken = archforge_uml::modifiers::instance_defaults(st);
-    assert!(taken.iter().filter(|(v, _)| to_bob.contains(v)).all(|(_, named)| *named == bob), "taken along with bob alone, never a literal");
     // The package's objects, by the metaclass itself: never a literal, never an application.
     let held = st.list(obj(st, &w.commerce), package::PACKAGED_ELEMENT).unwrap();
     let held = held.iter().filter_map(Value::as_ref).filter(|o| st.class_of(*o).ok() == Some(INSTANCE_SPECIFICATION));
@@ -1302,12 +1293,12 @@ fn removing_a_package_with_many_classes_and_their_objects_takes_them_all() {
     assert_eq!(st.alive().count(), 1, "the model alone stays");
 }
 
-/// An object a removal takes along stays while an object that stays names it in a value: the
-/// value would go with it. dave in a top-level Archive, carol in Commerce setting friend to dave:
-/// removing Archive is refused naming carol, typed, never an untyped store error, and nothing
-/// changes.
+/// An object a removal takes along takes the value naming it in an object that stays, and the slot
+/// the value alone set (AR-955). dave in a top-level Archive, carol in Commerce setting friend to
+/// dave: removing Archive leaves carol without a friend and a model that opens, never an untyped
+/// store error.
 #[test]
-fn removing_an_object_another_names_is_refused_naming_who_names_it() {
+fn removing_an_object_takes_the_value_another_names_it_in_along() {
     let (mut s, w) = world_without_ghost();
     let archive = run(&mut s, "uml.package.add", json!({ "name": "Archive" }));
     let mut st = reopened(&s, 1 << 47);
@@ -1327,13 +1318,14 @@ fn removing_an_object_another_names_is_refused_naming_who_names_it() {
         .find(|a| st.get(*a, named_element::NAME).unwrap().as_str() == Some("friend"))
         .unwrap();
     let carol = obj(&st, &w.carol);
+    let had = st.list(carol, instance_specification::SLOT).unwrap();
     set_slot(&mut st, carol, friend, &[Given::Instance(dave)]);
     let mut s = session_over(st);
-    let refused = refusal(&mut s, "element.remove", json!({ "ids": [archive] }));
-    assert_eq!(refused.message, "the object carol sets friend to dave; clear it first");
-    let named =
-        ObjectsName { named: "dave".into(), property: "friend".into(), objects: Box::new(["carol".into()]), count: 1, kind: Instance::Object };
-    assert_eq!(refused.reason, Some(Reason::ObjectsName(Box::new(named))));
+    run(&mut s, "element.remove", json!({ "ids": [archive] }));
+    let st = s.doc();
+    assert!(!st.is_alive(dave));
+    assert_eq!(st.list(carol, instance_specification::SLOT).unwrap(), had, "her other slots stay");
+    assert_eq!(st.first_problem(), None);
 }
 
 /// A slot no instance holds, as a hand-edited file may keep one, is no object's: it goes with its

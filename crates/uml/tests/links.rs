@@ -310,6 +310,34 @@ fn reclassifying_an_object_a_link_has_keeps_it_fitting_its_end() {
     assert_eq!(objects::header(st, obj(st, &f.jim)), "jim : Person", "a Person still fits the son end");
 }
 
+/// An end typed by an interface takes the objects of a class realizing it, as an interface has no
+/// direct instances: ace, a Retriever realizing Runner, and bo, a Hound specializing Retriever, at an
+/// end typed by Walker, which Runner specializes. It takes no object of a class that realizes
+/// nothing, and ace reclassified so is refused while the link has it there.
+#[test]
+fn an_end_typed_by_an_interface_takes_an_object_of_a_class_realizing_it() {
+    let mut s = session();
+    let f = family(&mut s);
+    let [walker, runner] = ["Walker", "Runner"].map(|n| run(&mut s, "uml.interface.add", json!({ "package": f.family, "name": n })));
+    run(&mut s, "uml.generalization.add", json!({ "specific": runner, "general": walker }));
+    let [retriever, hound] = ["Retriever", "Hound"].map(|n| run(&mut s, "uml.class.add", json!({ "package": f.family, "name": n })));
+    run(&mut s, "uml.generalization.add", json!({ "specific": hound, "general": retriever }));
+    run(&mut s, "uml.realization.add", json!({ "class": retriever, "interface": runner }));
+    let led = run(&mut s, "uml.association.add", json!({ "from": f.person, "to": walker, "name": "led" }));
+    run(&mut s, "uml.association.set-end", json!({ "association": led, "end": 1, "role": "walker" }));
+    let object = |s: &mut S, name: &str, c: &str| run(s, "uml.object.add", json!({ "package": f.family, "name": name, "classifiers": [c] }));
+    let (ace, bo) = (object(&mut s, "ace", &retriever), object(&mut s, "bo", &hound));
+    for o in [&ace, &bo] {
+        one_step(&mut s, "uml.link.add", json!({ "association": led, "ends": [f.don, o] }));
+    }
+    let misfit = |object: &str| Some(Reason::EndMisfit(Box::new(EndMisfit { object: object.into(), end: "walker".into(), ty: "Walker".into() })));
+    let refused = refusal(&mut s, "uml.link.add", json!({ "association": led, "ends": [f.don, f.jim] }));
+    assert_eq!(refused.reason, misfit("jim"), "{}", refused.message);
+    let refused = refusal(&mut s, "uml.object.set", json!({ "object": ace, "classifiers": [f.person] }));
+    assert_eq!(refused.reason, misfit("ace"), "{}", refused.message);
+    one_step(&mut s, "uml.object.set", json!({ "object": ace, "classifiers": [hound] }));
+}
+
 /// A link has one object at each end: fewer or more are refused, typed with how many the
 /// association takes; so is an end given twice, one at no place, and an item with another key.
 #[test]

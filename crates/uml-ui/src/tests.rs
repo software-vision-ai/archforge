@@ -1278,14 +1278,20 @@ fn a_link_refused_is_said_in_the_chosen_language() {
 
 /// A slot refused is said from its reason in the chosen language: a feature its object's classifiers do
 /// not have, a name several share, several slots for one feature, none to clear, and values a slot
-/// does not take, none given or null beside another (AR-952).
+/// does not take, none given or null beside another (AR-952), or naming no object, several, no
+/// object at all or one of another class where its values are objects, and an object a slot names
+/// given classifiers its type does not take (AR-955).
 #[test]
 fn a_slot_refused_is_said_in_the_chosen_language() {
-    use archforge_engine::{Reason, SlotRule, ValueMisfit, Values};
+    use archforge_engine::{Reason, SlotNames, SlotRule, ValueMisfit, Values};
     let _tc = context();
     let said = |reason: &Reason| archforge_shell_api::panels::said(UIS, reason);
     let slot = |why| Reason::SlotRefused { object: "don : Person".into(), feature: "age".into(), why };
     let values = |misfit| Reason::Values(Box::new(Values { property: "age".into(), misfit }));
+    let objects = |misfit| Reason::Values(Box::new(Values { property: "owner".into(), misfit }));
+    let names = || Reason::SlotNames(Box::new(SlotNames { slot: "rex.owner".into(), object: "jim".into(), ty: "Person".into() }));
+    let no_object = || ValueMisfit::NoObject { value: "bill".into() };
+    let no_instance = || ValueMisfit::NoInstance { object: "rex".into(), ty: "Person".into() };
     for (reason, words) in [
         (slot(SlotRule::NotItsFeature), "No classifier of the object don : Person has age."),
         (slot(SlotRule::SharedName), "Several attributes of the object don : Person are named age. Give the id of one."),
@@ -1294,6 +1300,12 @@ fn a_slot_refused_is_said_in_the_chosen_language() {
         (slot(SlotRule::HasNoneToShow), "The object don : Person has no slot for age, so there is no type to show."),
         (values(ValueMisfit::Missing), "No value of age is given. Give one, or clear its slot."),
         (values(ValueMisfit::NullAmongValues), "Null stands alone: age is null or holds values, never both."),
+        (objects(no_object()), "No object has the name or the id bill. Give an object without a name by its id."),
+        (objects(ValueMisfit::SeveralObjects { name: "jim".into(), count: 2 }), "owner takes 2 objects named jim. Give the id of one."),
+        (objects(ValueMisfit::NotAnObject { name: "Person".into(), kind: "class" }), "Person is a class, not an object."),
+        (objects(ValueMisfit::NotAnObject { name: "0f".into(), kind: "link" }), "0f is a link, not an object."),
+        (objects(no_instance()), "rex is not an instance of Person, the type of owner."),
+        (names(), "rex.owner names jim as an instance of Person. Clear that value first."),
     ] {
         assert_eq!(said(&reason).as_deref(), Some(words), "{reason:?}");
     }
@@ -1303,6 +1315,12 @@ fn a_slot_refused_is_said_in_the_chosen_language() {
         said(&values(ValueMisfit::Missing)).as_deref(),
         Some("Aucune valeur de age n’est indiquée. Indiquez-en une ou effacez son emplacement.")
     );
+    assert_eq!(
+        said(&objects(no_object())).as_deref(),
+        Some("Aucun objet n’a le nom ou l’identifiant bill. Indiquez un objet sans nom par son identifiant.")
+    );
+    assert_eq!(said(&objects(no_instance())).as_deref(), Some("rex n’est pas une instance de Person, le type de owner."));
+    assert_eq!(said(&names()).as_deref(), Some("rex.owner désigne jim comme instance de Person. Effacez d’abord cette valeur."));
     set_language("en");
 }
 
@@ -5481,6 +5499,92 @@ fn deleting_an_object_says_its_links_go_with_it_and_a_link_goes_unsaid() {
     assert_eq!(one(1), "1 Link geht mit.");
     assert_eq!(one(2), "2 Links gehen mit.");
     set_language("en");
+}
+
+/// A value that names an object reads by that object in Models, where its text finds it, in its own
+/// Properties and on the card: by its name, or its header when it has none, and by its new name once
+/// it is renamed (AR-955).
+#[test]
+fn a_value_naming_an_object_reads_by_that_object_everywhere() {
+    let (mut tc, ids) = objects_model(0, false);
+    let s = tc.session.as_mut().unwrap();
+    let mut run = |cmd: &str, p: serde_json::Value| s.execute(cmd, &p).unwrap_or_else(|e| panic!("{cmd} {p}: {e:?}"));
+    let id = |key: &str| ids[key].to_string();
+    run("uml.attribute.add", serde_json::json!({ "class": id("Person"), "name": "boss", "type": id("Person") }));
+    let kind = archforge_uml::STRUCTURE_DIAGRAM;
+    let d =
+        run("diagram.add", serde_json::json!({ "kind": kind, "element": id("Snapshots"), "name": "D" })).value["id"].as_str().unwrap().to_string();
+    for (object, boss) in [("don", "jim"), ("jim", "someone")] {
+        run("diagram.place", serde_json::json!({ "diagram": d, "element": id(object), "x": 0, "y": 0 }));
+        run("uml.slot.set", serde_json::json!({ "object": id(object), "feature": "boss", "values": [id(boss)] }));
+    }
+    for (boss, rename) in [("jim", None), ("James", Some("James"))] {
+        if let Some(name) = rename {
+            tc.session.as_mut().unwrap().execute("uml.object.rename", &serde_json::json!({ "object": id("jim"), "name": name })).unwrap();
+        }
+        let st = tc.session.as_ref().unwrap().doc();
+        for (object, text) in [("don", format!("boss = {boss}")), ("jim", "boss = : Person".to_string())] {
+            let o = st.by_uuid(ids[object]).unwrap();
+            assert_eq!(UmlUi.words(st, archforge_uml::objects::slots(st, o)[0]).unwrap().name, text);
+            assert_eq!(labels_of(&package_tree(&tc, ids["Snapshots"], &text, &[]), "slot"), [text.as_str()], "found by its text");
+            let card = archforge_uml::figures::card(st, o, st.by_uuid(Uuid::parse(&d).unwrap()).unwrap()).unwrap();
+            let rows: Vec<String> = card.compartments.into_iter().flatten().map(|r| r.text).collect();
+            assert!(rows.iter().any(|r| r.trim_start_matches('^') == text), "{rows:?}");
+        }
+    }
+}
+
+/// Deleting an object says the values that name it, which go with it, counted and named by their
+/// slots; deleting a package says those naming the objects it takes along, and a package that hands
+/// its objects up says none (AR-955).
+#[test]
+fn deleting_an_object_says_the_values_naming_it_go_with_it() {
+    let (mut tc, ids) = objects_model(1, false);
+    let s = tc.session.as_mut().unwrap();
+    let mut run = |cmd: &str, p: serde_json::Value| s.execute(cmd, &p).unwrap_or_else(|e| panic!("{cmd} {p}: {e:?}"));
+    let id = |key: &str| ids[key].to_string();
+    for (name, multiplicity) in [("boss", "1"), ("friends", "*")] {
+        run("uml.attribute.add", serde_json::json!({ "class": id("Person"), "name": name, "type": id("Person"), "multiplicity": multiplicity }));
+    }
+    for (object, feature, values) in [("don", "boss", ["jim"]), ("someone", "friends", ["p00"]), ("don", "friends", ["p00"])] {
+        run("uml.slot.set", serde_json::json!({ "object": id(object), "feature": feature, "values": values }));
+    }
+    let st = s.doc();
+    let of = |key: &str| st.by_uuid(ids[key]).unwrap();
+    assert_eq!(UmlUi.consequences(UIS, st, of("jim")), ["1 value goes with it: don.boss."]);
+    assert_eq!(UmlUi.consequences(UIS, st, of("p00")), ["2 values go with it: : Person.friends, don.friends."]);
+    assert!(UmlUi.consequences(UIS, st, of("Crowd")).is_empty(), "a nested package hands p00 up");
+    set_language("de");
+    assert_eq!(UmlUi.consequences(UIS, st, of("jim")), ["1 Wert geht mit: don.boss."]);
+    assert_eq!(UmlUi.consequences(UIS, st, of("p00")), ["2 Werte gehen mit: : Person.friends, don.friends."]);
+    set_language("en");
+    let (tables, junctions) = archforge_notations::NOTATIONS.storage();
+    let rows = archforge_mof::rows::snapshot(st, &tables, &junctions).unwrap();
+    let mut st = archforge_notations::NOTATIONS.store(Box::new(|| Uuid::v7(1_761_670_800_000, [0xee; 10]))).unwrap();
+    archforge_mof::rows::restore(&mut st, &rows, &tables, &junctions).unwrap();
+    let crowd = st.by_uuid(ids["Crowd"]).unwrap();
+    let (holder, prop) = st.container(crowd).unwrap().unwrap();
+    st.remove_value(holder, prop, &archforge_mof::Value::Ref(crowd)).unwrap();
+    let model = archforge_uml::commands::model(&st).unwrap();
+    st.push(model, archforge_core::model::MEMBER, archforge_mof::Value::Ref(crowd)).unwrap();
+    assert_eq!(UmlUi.consequences(UIS, &st, crowd), ["2 values go with it: : Person.friends, don.friends."]);
+}
+
+/// Two objects without a name whose slots lose a value are said by their headers, never by an id.
+#[test]
+fn deleting_an_object_names_the_slots_of_objects_without_a_name_by_their_headers() {
+    let (mut tc, ids) = objects_model(1, false);
+    let s = tc.session.as_mut().unwrap();
+    let mut run = |cmd: &str, p: serde_json::Value| s.execute(cmd, &p).unwrap_or_else(|e| panic!("{cmd} {p}: {e:?}")).value;
+    let [person, snapshots, someone] = ["Person", "Snapshots", "someone"].map(|key| ids[key].to_string());
+    run("uml.attribute.add", serde_json::json!({ "class": person, "name": "boss", "type": person }));
+    let other = run("uml.object.add", serde_json::json!({ "package": snapshots, "classifiers": [person] }))["id"].as_str().unwrap().to_string();
+    for object in [someone, other] {
+        run("uml.slot.set", serde_json::json!({ "object": object, "feature": "boss", "values": ["jim"] }));
+    }
+    let st = s.doc();
+    let said = UmlUi.consequences(UIS, st, st.by_uuid(ids["jim"]).unwrap());
+    assert_eq!(said, ["2 values go with it: : Person.boss, : Person.boss."]);
 }
 
 // Links in Models (AR-968).

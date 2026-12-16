@@ -7,7 +7,7 @@ index, then use the matching feature file as the recipe. `$V` is
 | Feature | File | Last proven |
 |---|---|---|
 | UML structure diagrams: packages, classes, relationships on a diagram, diagram types, objects and links in Models | [structure-diagrams.md](structure-diagrams.md) | 2026-12-10, end to end; SD-6 2026-12-13, headless with Release 0.15.0, not in the window; SD-9 2026-12-14, objects, Instances and links in Models in the window, on main ed150900, except Delete's dialog; SD-7 not run yet (its steps are written from the code and its window tests) |
-| UML object diagrams: an object's card, its header and its values, the Object tool, dragging an object from Models, renaming and comparing it | [object-diagrams.md](object-diagrams.md) | 2026-12-16, in the window, the tool, the drag, reopen and comparison (2026-12-15 the rest), except zoomed out, the rename, Shift+Delete, the search and the Model menu |
+| UML object diagrams: an object's card, its header and its values, the Object tool, dragging an object from Models, renaming and comparing it | [object-diagrams.md](object-diagrams.md) | 2026-12-16, in the window, the tool, the drag, reopen and comparison (2026-12-15 the rest), except zoomed out, the rename, Shift+Delete, the search and the Model menu; OD-13 2026-12-16, in the window, except the delete dialog |
 | Undo, redo, save, close and reopen | [save-and-reopen.md](save-and-reopen.md) | 2026-12-10, end to end |
 | Agent access over MCP | [agent-access.md](agent-access.md) | 2026-12-13, initialize, tools/list (with AA-6), inspect_document; AA-7 objects and links 2026-12-14, on main ed150900 |
 | Package import, merge and Effective contents | [package-relationships.md](package-relationships.md) | not yet driven |
