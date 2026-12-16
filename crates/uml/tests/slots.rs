@@ -10,12 +10,11 @@ use archforge_diagram::ProjectView;
 use archforge_diagram::figure::{Card, Lead};
 use archforge_engine::{Accepted, CommandError, EngineError, Instance, Options, Reason, Session, SlotRule, ValueMisfit, Values};
 use archforge_mof::{ClassId, CompositeSlabs, Obj, Store, Uuid, Value, rows};
-use archforge_uml::slots::{slottable_among, slottable_features};
+use archforge_uml::slots::slottable_features;
 use archforge_uml::values::{self, Value as Given};
 use archforge_uml::{
-    ALONE, EXPRESSION, LITERAL_INTEGER, LITERAL_NULL, OPAQUE_EXPRESSION, PROPERTY, SLOT, STRUCTURE_DIAGRAM, association, class, classifier,
-    expression, figures, generalization, instance_specification, named_element, objects, opaque_expression, property, registry, slot, slot_types,
-    typed_element,
+    ALONE, EXPRESSION, LITERAL_INTEGER, LITERAL_NULL, OPAQUE_EXPRESSION, SLOT, STRUCTURE_DIAGRAM, association, class, classifier, expression,
+    figures, generalization, instance_specification, named_element, objects, opaque_expression, property, registry, slot, slot_types, typed_element,
 };
 use serde_json::{Value as Json, json};
 
@@ -106,13 +105,10 @@ fn name(st: &Store, o: Obj) -> String {
 }
 
 /// What an object of the classifiers `classifiers` may have slots for, each as `Owner.name`, in order.
-/// Asked of every property in the model, [`slottable_among`] gives the same ones.
 fn slottable(st: &Store, classifiers: &[&str]) -> Vec<String> {
     let classifiers: Vec<Obj> = classifiers.iter().map(|c| obj(st, c)).collect();
     let said = |f: Obj| format!("{}.{}", name(st, st.container(f).unwrap().unwrap().0), name(st, f));
     let given = slottable_features(st, &classifiers);
-    let properties = st.alive().filter(|o| st.class_of(*o).ok() == Some(PROPERTY)).collect();
-    assert_eq!(slottable_among(st, &classifiers, &properties), given.iter().copied().collect());
     given.into_iter().map(said).collect()
 }
 
@@ -1465,37 +1461,26 @@ fn a_value_of_several_lines_is_one_row() {
     f.set("name", json!(["Don\nQuixote"]));
     assert_eq!(f.rows(&d), ["^name = \"Don↵Quixote\""]);
     assert_eq!(f.row("name")["values"], json!(["Don\nQuixote"]));
+    f.set("name", json!(["a\rb"]));
+    assert_eq!(f.rows(&d), ["^name = \"a↵b\""]);
     f.set("name", json!(["a\r\n".repeat(100)]));
     let [row] = &f.rows(&d)[..] else { panic!("one row") };
-    assert!(row.starts_with("^name = \"a ↵a ↵") && row.ends_with('…'), "cut, and said to be: {row}");
+    assert!(row.starts_with("^name = \"a↵a↵") && row.ends_with('…'), "cut, and said to be: {row}");
 }
 
-/// However many objects have a slot for a feature, and so refer to it, each card marks its own slots the
-/// same: an inherited feature, and not one redefined since.
+/// `^` says that an attribute comes from a classifier the object's own specializes. A value left over
+/// for one redefined since keeps it, and the list says that it has no slot any more.
 #[test]
-fn a_feature_with_many_slots_is_marked_as_one_with_few() {
+fn a_value_of_an_attribute_redefined_since_is_still_marked_as_a_generals() {
     let mut f = family();
     let d = f.placed("D");
     f.set("age", json!(["30"]));
-    f.set("name", json!(["Don"]));
     let age = f.id("age");
     let employee = f.employee.clone();
-    attribute(&mut f.s, &employee, "age", json!({ "redefines": [age] }));
-    let rows = ["age = 30", "^name = \"Don\""];
-    assert_eq!(f.rows(&d), rows);
-    let f = f.edited(|st| {
-        let feature = st.by_uuid(Uuid::parse(&age).unwrap()).unwrap();
-        let don = st.alive().find(|o| archforge_core::name_of(st, *o) == "don").unwrap();
-        let (package, held) = st.container(don).unwrap().unwrap();
-        for _ in 0..100 {
-            let o = st.create(archforge_uml::INSTANCE_SPECIFICATION).unwrap();
-            let s = st.create(SLOT).unwrap();
-            st.set(s, slot::DEFINING_FEATURE, Value::Ref(feature)).unwrap();
-            st.push(o, instance_specification::SLOT, Value::Ref(s)).unwrap();
-            st.push(package, held, Value::Ref(o)).unwrap();
-        }
-    });
-    assert_eq!(f.rows(&d), rows);
+    attribute(&mut f.s, &employee, "years", json!({ "redefines": [age] }));
+    assert_eq!(f.rows(&d), ["^age = 30"]);
+    assert_eq!((f.row("age")["inherited"].clone(), f.row("age")["slottable"].clone()), (json!(true), json!(false)));
+    assert_eq!(f.row("years")["inherited"], json!(false));
 }
 
 /// A tag a file gives under another id than Archforge makes shows its type, and the type is hidden and

@@ -61,14 +61,12 @@ pub fn slottable_features(store: &Store, classifiers: &[Obj]) -> Vec<Obj> {
 /// through others, is replaced by it wherever the redefinition sits. An end its association owns
 /// is never its classes', nor a realized interface's attribute the realizing class's.
 fn given_by(store: &Store, c: Obj) -> Vec<Obj> {
-    let from = with_generals(store, c);
-    let near: BTreeSet<Obj> = from.iter().copied().collect();
-    let all = once(from.into_iter().flat_map(|g| members(store, g, g != c)));
+    let all = once(with_generals(store, c).into_iter().flat_map(|g| members(store, g, g != c)));
     let mut replaced = BTreeSet::new();
     let redefines = |p: Obj| crate::modifiers::redefines(store, p).into_iter().filter(move |t| *t != p);
     let mut open: Vec<Obj> = all.iter().flat_map(|p| redefines(*p)).collect();
     while let Some(p) = open.pop() {
-        if replaced.insert(p) && is_of(store, &near, p) {
+        if replaced.insert(p) {
             open.extend(redefines(p));
         }
     }
@@ -85,49 +83,6 @@ fn with_generals(store: &Store, c: Obj) -> Vec<Obj> {
     nearest
 }
 
-/// The most references to a feature read to find what redefines it: every object's slot for it is one,
-/// so past them the features of the classifiers asked about are fewer.
-const REFERENCES_READ: usize = 64;
-
-/// The features of the classifiers `near` that redefine `p` directly.
-fn redefiners(store: &Store, near: &BTreeSet<Obj>, p: Obj) -> Vec<Obj> {
-    if store.referring(p).nth(REFERENCES_READ).is_none() {
-        let by = store.referring(p).filter(|(_, prop)| *prop == crate::property::REDEFINED_PROPERTY).map(|(q, _)| q);
-        return by.filter(|q| store.is_alive(*q) && is_of(store, near, *q)).collect();
-    }
-    let redefines = |q: &Obj| store.listed(*q, crate::property::REDEFINED_PROPERTY).is_ok_and(|to| to.contains(&Value::Ref(p)));
-    near.iter().flat_map(|c| members(store, *c, false)).filter(redefines).collect()
-}
-
-/// The features among `asked` that an object of `classifiers` may have a slot for, as
-/// [`slottable_features`] gives them, found from each of `asked` without reading the classifiers'
-/// other features.
-pub fn slottable_among(store: &Store, classifiers: &[Obj], asked: &BTreeSet<Obj>) -> BTreeSet<Obj> {
-    let mut out = BTreeSet::new();
-    for c in classifiers {
-        let from = with_generals(store, *c);
-        let near: BTreeSet<Obj> = from.iter().copied().collect();
-        let has = |f: Obj| from.iter().any(|g| has_member(store, *g, f, g != c));
-        // Whether a feature `c` gives redefines `f`, directly or through others.
-        let replaced = |f: Obj| {
-            let (mut open, mut seen) = (vec![f], BTreeSet::from([f]));
-            while let Some(p) = open.pop() {
-                for q in redefiners(store, &near, p) {
-                    if seen.insert(q) {
-                        if has(q) {
-                            return true;
-                        }
-                        open.push(q);
-                    }
-                }
-            }
-            false
-        };
-        out.extend(asked.iter().copied().filter(|f| has(*f) && !replaced(*f)));
-    }
-    out
-}
-
 /// The structural features `c` itself has, its attributes before its ends, a private end left out
 /// when `inherited`.
 fn members(store: &Store, c: Obj, inherited: bool) -> Vec<Obj> {
@@ -139,12 +94,6 @@ fn members(store: &Store, c: Obj, inherited: bool) -> Vec<Obj> {
     out
 }
 
-/// Whether `feature` is one that a classifier of `near` owns, or an end of one.
-fn is_of(store: &Store, near: &BTreeSet<Obj>, feature: Obj) -> bool {
-    let of = [owner_of(store, feature), one(store, feature, crate::property::ASSOCIATION)];
-    of.into_iter().flatten().any(|c| near.contains(&c))
-}
-
 /// Whether [`members`] gives `feature` for `c`: `c` owns it, or it is an end of `c`, an association
 /// class, and not a private one when `inherited`.
 fn has_member(store: &Store, c: Obj, feature: Obj, inherited: bool) -> bool {
@@ -154,24 +103,18 @@ fn has_member(store: &Store, c: Obj, feature: Obj, inherited: bool) -> bool {
     owner_of(store, feature) == Some(c)
 }
 
-/// Whether one of `classifiers` has `feature` itself rather than from what it specializes.
-fn owned_by_one(store: &Store, classifiers: &[Obj], feature: Obj) -> bool {
-    classifiers.iter().any(|c| has_member(store, *c, feature, false))
-}
-
-/// The slots among `held`, of the object `o`, whose feature `o` inherits: one it may have a slot for
-/// ([`slottable_features`]) that none of its classifiers owns itself. A slot left over for a feature
-/// its classifiers no longer have is none. A card asks this every frame, so it reads no feature but
-/// these and those that redefine them.
-pub(crate) fn inherited_among(store: &Store, o: Obj, held: &[Obj]) -> BTreeSet<Obj> {
-    let classifiers = classifiers_of(store, o);
-    let foreign = |s: &Obj| feature_of(store, *s).filter(|f| !owned_by_one(store, &classifiers, *f)).map(|f| (*s, f));
-    let foreign: Vec<(Obj, Obj)> = held.iter().filter_map(foreign).collect();
+/// The features among `asked` that an object of `classifiers` has from a classifier one of them
+/// specializes and from none of them itself, one redefined on the way too: where a feature comes from,
+/// while [`slottable_features`] says whether it may have a slot. Nothing but the classifiers' generals
+/// and these features is read, as a card asks it every frame.
+pub(crate) fn inherited_among(store: &Store, classifiers: &[Obj], asked: &BTreeSet<Obj>) -> BTreeSet<Obj> {
+    let own = |f: &Obj| classifiers.iter().any(|c| has_member(store, *c, *f, false));
+    let foreign: Vec<Obj> = asked.iter().copied().filter(|f| !own(f)).collect();
     if foreign.is_empty() {
         return BTreeSet::new();
     }
-    let may = slottable_among(store, &classifiers, &foreign.iter().map(|(_, f)| *f).collect());
-    foreign.into_iter().filter(|(_, f)| may.contains(f)).map(|(s, _)| s).collect()
+    let generals: BTreeSet<Obj> = classifiers.iter().flat_map(|c| with_generals(store, *c).into_iter().skip(1)).collect();
+    foreign.into_iter().filter(|f| generals.iter().any(|g| has_member(store, *g, *f, true))).collect()
 }
 
 /// Whether the feature of the slot `s` has a type its row can show. A diagram's setting to show it says
@@ -181,7 +124,7 @@ pub fn is_typed(store: &Store, s: Obj) -> bool {
 }
 
 /// The feature the slot `s` holds values of, none for a slot a file gave none.
-fn feature_of(store: &Store, s: Obj) -> Option<Obj> {
+pub(crate) fn feature_of(store: &Store, s: Obj) -> Option<Obj> {
     one(store, s, slot::DEFINING_FEATURE)
 }
 
@@ -401,6 +344,8 @@ fn slot_list(ctx: &mut C<'_>, p: &Params) -> R {
     let may = slottable_features(store, &classifiers);
     let on = if text(p, "diagram").is_empty() { None } else { Some(diagram_of_param(store, p, o)?) };
     let left = slots(store, o).into_iter().filter_map(|s| feature_of(store, s)).filter(|f| !may.contains(f));
+    let features = once(may.iter().copied().chain(left));
+    let inherited = inherited_among(store, &classifiers, &features.iter().copied().collect());
     let named = |o: Obj| json!({ "id": uuid_of(store, o).unwrap_or_default(), "name": name_of(store, o) });
     let row = |f: Obj| {
         let (slottable, held) = (may.contains(&f), slots_for(store, o, f));
@@ -408,7 +353,7 @@ fn slot_list(ctx: &mut C<'_>, p: &Params) -> R {
         let mut row = json!({
             "id": uuid_of(store, f).unwrap_or_default(), "name": name_of(store, f), "classifier": owner_of(store, f).map(named),
             "type": one(store, f, typed_element::TYPE).map(named), "multiplicity": bounds_text(lower, upper),
-            "inherited": slottable && !owned_by_one(store, &classifiers, f), "slottable": slottable, "slots": held.len(),
+            "inherited": inherited.contains(&f), "slottable": slottable, "slots": held.len(),
             "values": if held.is_empty() { Json::Null } else { values_json(store, &held) },
         });
         if let Some(d) = on {
@@ -416,7 +361,7 @@ fn slot_list(ctx: &mut C<'_>, p: &Params) -> R {
         }
         row
     };
-    let features: Vec<Json> = once(may.iter().copied().chain(left)).into_iter().map(row).collect();
+    let features: Vec<Json> = features.into_iter().map(row).collect();
     Ok(json!({ "features": features }))
 }
 

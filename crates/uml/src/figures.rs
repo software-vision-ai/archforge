@@ -653,7 +653,9 @@ fn object_card(store: &Store, o: Obj, diagram: Obj) -> Card {
 fn slot_rows(store: &Store, o: Obj, diagram: Obj, room: &mut usize, hidden: &mut usize) -> Vec<Row> {
     let slots = crate::objects::slots(store, o);
     let listed = slots.get(..*room).unwrap_or(&slots);
-    let inherited = crate::slots::inherited_among(store, o, listed);
+    let feature_of = |s: Obj| crate::slots::feature_of(store, s);
+    let features = listed.iter().filter_map(|s| feature_of(*s)).collect();
+    let inherited = crate::slots::inherited_among(store, &crate::objects::classifiers_of(store, o), &features);
     let typed = crate::slot_types::shown_among(store, diagram, listed);
     let apart = crate::objects::named_apart(store, listed);
     capped(slots, room, hidden, |s| {
@@ -661,7 +663,7 @@ fn slot_rows(store: &Store, o: Obj, diagram: Obj, room: &mut usize, hidden: &mut
             store,
             s,
             apart.get(&s).map(String::as_str),
-            inherited.contains(&s),
+            feature_of(s).is_some_and(|f| inherited.contains(&f)),
             typed.contains(&s),
             MAX_ROW.saturating_add(1),
         );

@@ -639,12 +639,13 @@ pub fn literal_refusal(store: &Store, key: &str, goes: impl Fn(Obj) -> bool) -> 
 
 // The diagram's choice.
 
-/// The tag that lists the diagrams showing their stereotype values, when there is one.
+/// The tag that lists the diagrams showing their stereotype values, when there is one. Every card asks
+/// it every frame, and the Model may hold a tag for each shown type, so it is found by its name.
 fn values_tag(store: &Store) -> Option<Obj> {
     let model = crate::commands::model(store).ok()?;
-    refs(store, model, archforge_core::model::TAG)
-        .into_iter()
-        .find(|t| store.get(*t, archforge_core::tag::NAME).ok().and_then(|v| v.as_str().map(str::to_string)).as_deref() == Some(VALUES_TAG))
+    let held = |t: &Obj| store.container(*t).ok().flatten() == Some((model, archforge_core::model::TAG));
+    let named = |t: &Obj| store.get(*t, archforge_core::tag::NAME).is_ok_and(|v| v.as_str() == Some(VALUES_TAG));
+    store.by_name(archforge_core::tag::NAME, VALUES_TAG).into_iter().find(|t| held(t) && named(t))
 }
 
 /// Whether `diagram` shows its cards' stereotype values.
