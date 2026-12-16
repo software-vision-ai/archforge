@@ -274,9 +274,9 @@ pub(crate) fn slot_holding(store: &Store, v: Obj) -> Option<Obj> {
 /// The slots that lose a value as `root` is removed and would stay otherwise, each with how many it
 /// loses (AR-955): those whose values name (`naming`) an object or a link the removal takes, as an
 /// object takes itself, and a package with no parent every object it holds. A slot of something that
-/// goes too, as a link at the object or a stereotype application does, is never among them, and
-/// nor is any for a nested package, which hands its objects up. None for a literal, which its values
-/// keep ([`named_refusal`]).
+/// goes too, as a link at the object or an application on what goes, is never among them. None for a
+/// nested package, which hands its objects up, nor for a literal, which the values naming it keep
+/// ([`named_refusal`]).
 pub fn values_naming(store: &Store, root: Obj) -> Vec<(Obj, usize)> {
     let taken = crate::commands::taken_with(store, root);
     let named = taken.iter().copied().filter(|o| store.class_of(*o).ok() == Some(INSTANCE_SPECIFICATION));

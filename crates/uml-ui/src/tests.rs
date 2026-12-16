@@ -5498,6 +5498,39 @@ fn deleting_an_object_says_its_links_go_with_it_and_a_link_goes_unsaid() {
     set_language("en");
 }
 
+/// A value that names an object reads by that object in Models, where its text finds it, in its own
+/// Properties and on the card: by its name, or its header when it has none, and by its new name once
+/// it is renamed (AR-955).
+#[test]
+fn a_value_naming_an_object_reads_by_that_object_everywhere() {
+    let (mut tc, ids) = objects_model(0, false);
+    let s = tc.session.as_mut().unwrap();
+    let mut run = |cmd: &str, p: serde_json::Value| s.execute(cmd, &p).unwrap_or_else(|e| panic!("{cmd} {p}: {e:?}"));
+    let id = |key: &str| ids[key].to_string();
+    run("uml.attribute.add", serde_json::json!({ "class": id("Person"), "name": "boss", "type": id("Person") }));
+    let kind = archforge_uml::STRUCTURE_DIAGRAM;
+    let d =
+        run("diagram.add", serde_json::json!({ "kind": kind, "element": id("Snapshots"), "name": "D" })).value["id"].as_str().unwrap().to_string();
+    for (object, boss) in [("don", "jim"), ("jim", "someone")] {
+        run("diagram.place", serde_json::json!({ "diagram": d, "element": id(object), "x": 0, "y": 0 }));
+        run("uml.slot.set", serde_json::json!({ "object": id(object), "feature": "boss", "values": [id(boss)] }));
+    }
+    for (boss, rename) in [("jim", None), ("James", Some("James"))] {
+        if let Some(name) = rename {
+            tc.session.as_mut().unwrap().execute("uml.object.rename", &serde_json::json!({ "object": id("jim"), "name": name })).unwrap();
+        }
+        let st = tc.session.as_ref().unwrap().doc();
+        for (object, text) in [("don", format!("boss = {boss}")), ("jim", "boss = : Person".to_string())] {
+            let o = st.by_uuid(ids[object]).unwrap();
+            assert_eq!(UmlUi.words(st, archforge_uml::objects::slots(st, o)[0]).unwrap().name, text);
+            assert_eq!(labels_of(&package_tree(&tc, ids["Snapshots"], &text, &[]), "slot"), [text.as_str()], "found by its text");
+            let card = archforge_uml::figures::card(st, o, st.by_uuid(Uuid::parse(&d).unwrap()).unwrap()).unwrap();
+            let rows: Vec<String> = card.compartments.into_iter().flatten().map(|r| r.text).collect();
+            assert!(rows.iter().any(|r| r.trim_start_matches('^') == text), "{rows:?}");
+        }
+    }
+}
+
 /// Deleting an object says the values that name it, which go with it, counted and named by their
 /// slots, `1 value goes with it: rex.owner.`; deleting a package says those naming the objects it
 /// takes along, and a package that hands its objects up says none (AR-955).

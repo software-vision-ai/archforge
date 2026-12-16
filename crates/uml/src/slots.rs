@@ -155,8 +155,8 @@ pub fn object_type(store: &Store, feature: Obj) -> Option<Obj> {
 }
 
 /// The objects a slot of `feature` may name, in the order Models lists them: the instances of its
-/// type (`objects::instance_of`), never a link, a stereotype application or a literal. None for a feature
-/// whose values are no objects.
+/// type (`objects::instance_of`), never a link, a stereotype application or a literal. None for a
+/// feature whose values are no objects.
 pub fn candidates(store: &Store, feature: Obj) -> Vec<Obj> {
     let Some(ty) = object_type(store, feature) else { return Vec::new() };
     in_models_order(store, &store.alive().filter(|o| is_object(store, *o) && instance_of(store, &classifiers_of(store, *o), ty)).collect())
