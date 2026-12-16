@@ -672,6 +672,50 @@ fn a_value_an_agent_changed_while_it_was_typed_over_is_kept() {
     assert_eq!(values(&mut h, rex, "tags"), json!(["a", "b", "mine"]), "one more goes after them");
 }
 
+/// A first value typed while an agent gave the attribute null is not written over the null; and what is
+/// typed for a value that went with its field is said in the panel's notice, the model untouched.
+#[test]
+fn a_null_given_meanwhile_is_kept_and_a_field_that_goes_is_said() {
+    let (tc, made) = zoo();
+    let rex = made["rex"];
+    let mut h = panel(tc);
+    let field = |f: &str, i: usize| at(&made, f, &format!("value.{i}"));
+    let slot = |h: &mut Panel, command: &str, mut params: Json, f: &str| {
+        params["object"] = json!(rex.to_string());
+        params["feature"] = json!(f);
+        run(h.state_mut(), command, params).unwrap();
+        h.run();
+    };
+    for f in ["age", "tags"] {
+        retype(&mut h, &field(f, 0), "7");
+        slot(&mut h, "uml.slot.set", json!({ "values": [null] }), f);
+        key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+        assert_eq!(values(&mut h, rex, f), json!([null]), "{f}: the null stays");
+        assert!(painted(&h).iter().any(|t| t.contains("The value changed while you typed")), "{f}");
+        enter(&mut h, &field(f, 0), "7");
+        assert_eq!(values(&mut h, rex, f), json!(["7"]), "{f}: entered again");
+    }
+    slot(&mut h, "uml.slot.set", json!({ "values": ["a", "b"] }), "tags");
+    retype(&mut h, &field("tags", 1), "typed");
+    slot(&mut h, "uml.slot.clear", json!({}), "tags");
+    let notice = h.state().panels.notice.clone();
+    assert!(notice.as_deref().is_some_and(|n| n.contains("The value changed while you typed")), "{notice:?}");
+    assert_eq!(values(&mut h, rex, "tags"), Json::Null);
+}
+
+/// An attribute that asks for two values takes the first alone and then the second, as an object may be
+/// told in part.
+#[test]
+fn an_attribute_of_two_values_or_more_is_filled_one_by_one() {
+    let (mut tc, made) = zoo();
+    let rex = made["rex"];
+    run(&mut tc, "uml.attribute.set", json!({ "attribute": made["tags"].to_string(), "multiplicity": "2..*" })).unwrap();
+    let mut h = panel(tc);
+    one_step(&mut h, rex, "tags", json!(["a"]), |h| enter(h, &at(&made, "tags", "value.0"), "a"));
+    press(&mut h, &at(&made, "tags", "add"));
+    one_step(&mut h, rex, "tags", json!(["a", "b"]), |h| enter(h, &at(&made, "tags", "value.1"), "b"));
+}
+
 /// A field of nothing but spaces is not an emptied one: it takes no value away, and is refused.
 #[test]
 fn spaces_alone_take_no_value_away() {
