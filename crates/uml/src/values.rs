@@ -511,11 +511,13 @@ pub fn read_only(store: &Store, v: Obj) -> Option<ReadOnly> {
 
 /// [`read_only`] with the first `chars` characters of what it says, and nothing past them read.
 fn read_only_within(store: &Store, v: Obj, chars: usize) -> Option<ReadOnly> {
-    let whole = match stored(store, v) {
-        None | Some(Value::Instance(_)) => false,
-        Some(Value::Opaque(_)) => one_body(store, v),
-        Some(_) => true,
-    };
+    // One too long is told by what the store shares, before anything copies it.
+    let whole = !is_too_long(store, v)
+        && match stored(store, v) {
+            None | Some(Value::Instance(_)) => false,
+            Some(Value::Opaque(_)) => one_body(store, v),
+            Some(_) => true,
+        };
     let class = store.class_of(v).ok().filter(|_| !whole)?;
     let mut said = Words::new(chars);
     write_said(store, v, MAX_DEPTH, &mut said);
@@ -537,7 +539,7 @@ fn is_too_long(store: &Store, v: Obj) -> bool {
     let at = |prop| store.get(v, prop).is_ok_and(|text| long(&text));
     match store.class_of(v) {
         Ok(LITERAL_STRING) => at(literal_string::VALUE),
-        Ok(OPAQUE_EXPRESSION) => store.list(v, opaque_expression::BODY).is_ok_and(|bodies| bodies.iter().any(long)),
+        Ok(OPAQUE_EXPRESSION) => store.walk(v, opaque_expression::BODY).any(|body| long(&body)),
         _ => false,
     }
 }
@@ -552,10 +554,6 @@ pub fn held(store: &Store, v: Obj) -> Held {
 pub fn held_within(store: &Store, v: Obj, chars: usize) -> Held {
     match read_only_within(store, v, chars) {
         Some(whole) => Held::ReadOnly(whole),
-        None if is_too_long(store, v) => {
-            let kind = store.class_of(v).map(|class| store.universe().class_name(class)).unwrap_or_default();
-            Held::ReadOnly(ReadOnly { kind, text: show_within(store, v, chars) })
-        }
         None if stored(store, v) == Some(Value::Null) => Held::Null,
         None => Held::Text(text(store, v)),
     }

@@ -1184,20 +1184,36 @@ fn a_value_longer_than_its_line_shows_is_locked_and_guarded() {
     let long = "x".repeat(archforge_uml::values::MAX_TEXT + 1);
     filed(&mut tc, 0xb0, |st| {
         let of = |key: &str| st.by_uuid(made[key]).unwrap();
-        let (rex, tess, name, tags) = (of("rex"), of("tess"), of("name"), of("tags"));
+        let (rex, tess, name, tags, status) = (of("rex"), of("tess"), of("name"), of("tags"), of("status"));
         let text = make(st, &Given::String(long.clone()), None).unwrap();
         let sum = told(st, archforge_uml::EXPRESSION, archforge_uml::expression::SYMBOL, &long);
-        let operand = make(st, &Given::Instance(tess), None).unwrap();
-        st.push(sum, archforge_uml::expression::OPERAND, Value::Ref(operand)).unwrap();
+        let state = told(st, archforge_uml::EXPRESSION, archforge_uml::expression::SYMBOL, &long);
+        for whole in [sum, state] {
+            let operand = make(st, &Given::Instance(tess), None).unwrap();
+            st.push(whole, archforge_uml::expression::OPERAND, Value::Ref(operand)).unwrap();
+        }
         slot(st, rex, name, text);
         slot(st, rex, tags, sum);
+        slot(st, rex, status, state);
     });
     select(&mut tc, &rex.to_string());
     let mut h = panel(tc);
     assert!(!ids(&h).contains(&at(&made, "name", "value.0")) && ids(&h).contains(&at(&made, "name", "replace")));
-    assert_eq!(values(&mut h, rex, "name"), json!([{ "kind": "LiteralString", "text": format!("\"{long}\"") }]));
+    assert_eq!(values(&mut h, rex, "name"), json!([{ "kind": "LiteralString", "text": long }]));
     let on = rect_of(&h, &at(&made, "tags", "clear")).center();
     let once = |pressed| egui::Event::PointerButton { pos: on, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };
+    let rename = |h: &mut Panel, name: &str| {
+        let params = json!({ "object": made["tess"].to_string(), "name": name });
+        h.state_mut().session.as_mut().unwrap().execute("uml.object.rename", &params).unwrap();
+        h.run_steps(1);
+    };
+    // So does a pick that would replace one, however long its menu was open since.
+    press(&mut h, &at(&made, "status", "replace"));
+    let literal = at(&made, "status", "value.0.1");
+    assert!(ids(&h).contains(&literal));
+    rename(&mut h, "jess");
+    h.run();
+    assert!(!ids(&h).contains(&literal), "its menu closes");
     for renamed in [true, false] {
         if renamed {
             let params = json!({ "object": made["tess"].to_string(), "name": "bess" });

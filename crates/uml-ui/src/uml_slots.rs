@@ -519,15 +519,14 @@ fn picked(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, field: Rect, line: &Line, ch
     field.bottom() + 6.0
 }
 
-/// The menu a value is picked from while it is open: the object's, and what the attribute had as
+/// The menu a value is picked from while it is open: the object's, and the whole of what it had as
 /// it opened. Choices that change meanwhile need no such check: the menu keeps the row the keys reached by
 /// its text, and drops one that is gone, and a click is done only on the line it was pressed on.
 #[derive(Clone)]
 struct Opened {
     object: Uuid,
     menu: MenuId,
-    over: State,
-    of_type: Option<Uuid>,
+    over: Had,
 }
 
 /// Where the memory keeps [`Opened`].
@@ -554,14 +553,15 @@ fn pick_from(
         return;
     }
     let opened = ui.memory(|m| m.data.get_temp::<Opened>(egui_id(OPENED)));
+    let now = held(cx, frame.object, line.feature);
     match opened.filter(|o| (o.object, o.menu) == (frame.object, menu)) {
-        Some(opened) if opened.over != line.state || opened.of_type != line.type_id => {
+        Some(opened) if opened.over != now => {
             cx.panels.menu = None;
             return;
         }
         Some(_) => {}
         None => {
-            let opened = Opened { object: frame.object, menu, over: line.state.clone(), of_type: line.type_id };
+            let opened = Opened { object: frame.object, menu, over: now };
             ui.memory_mut(|m| m.data.insert_temp(egui_id(OPENED), opened));
         }
     }
@@ -804,7 +804,7 @@ fn typed(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, at: Rect, line: &Line, va
     let before = text.clone();
     let refused = edit.as_ref().and_then(|e| e.refused.clone());
     ui.painter().rect_filled(at, 6.0, p.field);
-    let look = Field { id: &id, at, right: at.right() - 8.0, hint, refused: refused.is_some(), said, escapes: true };
+    let look = Field { id: &id, at, right: at.right() - 8.0, hint, refused: refused.is_some(), said, escapes: true, most: usize::MAX };
     let eid = egui_id(&id);
     if !ui.memory(|m| m.has_focus(eid)) {
         // The field has held other values, and other objects': their cursor and what they undo are not its.

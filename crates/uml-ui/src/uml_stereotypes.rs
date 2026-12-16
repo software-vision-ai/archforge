@@ -523,7 +523,16 @@ fn value_line(
                 inner_right = default_tag(&paint, p, field.right() - 6.0, field.center().y) - 6.0;
             }
             let hint = if default.is_empty() { "—" } else { &default };
-            let look = Field { id: &id, at: field, right: inner_right, hint, refused: refused.is_some(), said, escapes: false };
+            let look = Field {
+                id: &id,
+                at: field,
+                right: inner_right,
+                hint,
+                refused: refused.is_some(),
+                said,
+                escapes: false,
+                most: archforge_uml::values::MAX_TEXT,
+            };
             let committed = matches!(crate::uml_values::field(cx, ui, p, look, &mut text), Typed::Left { .. });
             if committed && editing.is_some() {
                 let values: Vec<String> = if text.trim().is_empty() {
