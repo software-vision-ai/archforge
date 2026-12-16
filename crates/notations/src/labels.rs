@@ -92,8 +92,8 @@ fn er_words(store: &Store, obj: Obj, class: ClassId) -> Option<String> {
 
 /// A UML element's words: a line by its ends, a comment or constraint by what it says, a
 /// stereotype application by its stereotype and element, a slot by its feature and values, a value
-/// that names an instance by that instance's name, or its header when it has none (AR-955), any
-/// other value as it is typed.
+/// that names an instance by that instance's name, or its header when it has none (AR-955), null as
+/// `null`, and any other value as it is typed.
 fn uml_words(store: &Store, obj: Obj, class: ClassId) -> Option<String> {
     match class {
         c if c == uml::COMMENT => Some(text(store, obj, uml::comment::BODY)),

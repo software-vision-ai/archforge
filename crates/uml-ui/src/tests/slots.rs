@@ -1734,6 +1734,84 @@ fn a_key_on_show_type_is_for_the_object_it_was_reached_on() {
     assert!(!is_on(&h, "Show the type of age on this diagram"), "tess's type is not shown");
 }
 
+/// *Add value*, *Replace…* and the box of an object are the same controls for every object too: a key meant
+/// for one object's opens no field or list of the next one's.
+#[test]
+fn a_key_on_what_opens_a_field_or_a_list_is_for_the_object_it_was_reached_on() {
+    for (feature, part) in [("tags", "add"), ("name", "replace"), ("owner", "value.0")] {
+        let (mut tc, mut made) = zoo();
+        let person = run(&mut tc, "uml.class.add", json!({ "package": made["Zoo"].to_string(), "name": "Person" })).unwrap()["id"].clone();
+        let ann = json!({ "package": made["Zoo"].to_string(), "name": "ann", "classifiers": [person] });
+        run(&mut tc, "uml.object.add", ann).unwrap();
+        let owner = json!({ "class": made["Dog"].to_string(), "name": "owner", "type": person });
+        let owner = run(&mut tc, "uml.attribute.add", owner).unwrap();
+        made.insert("owner", Uuid::parse(owner["id"].as_str().unwrap()).unwrap());
+        for object in ["rex", "tess"] {
+            for (feature, value) in [("tags", "a"), ("owner", "ann")] {
+                run(&mut tc, "uml.slot.set", json!({ "object": made[object].to_string(), "feature": feature, "values": [value] })).unwrap();
+            }
+        }
+        filed(&mut tc, 0xb1, |st| {
+            let name = st.by_uuid(made["name"]).unwrap();
+            for object in ["rex", "tess"] {
+                let o = st.by_uuid(made[object]).unwrap();
+                let ocl = told(st, archforge_uml::OPAQUE_EXPRESSION, archforge_uml::opaque_expression::BODY, "calm");
+                st.push(ocl, archforge_uml::opaque_expression::LANGUAGE, Value::str("OCL")).unwrap();
+                slot(st, o, name, ocl);
+            }
+        });
+        select(&mut tc, &made["rex"].to_string());
+        let mut h = panel(tc);
+        let control = at(&made, feature, part);
+        let opened = |h: &Panel| h.state().panels.menu.is_some() || !ids(h).contains(&control);
+        focus(&mut h, &control);
+        assert!(focused(&h, &control));
+        select(h.state_mut(), &made["tess"].to_string());
+        h.run();
+        key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+        assert!(!opened(&h), "{control}: reached on rex, it opens nothing of tess's");
+        focus(&mut h, &control);
+        key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+        assert!(opened(&h), "{control}: reached on tess, it opens hers");
+    }
+}
+
+/// A click on a value's field gives it the keyboard only while the values are those that were drawn: one
+/// an agent took away moves the next under the pointer, and typing would go over that.
+#[test]
+fn a_field_is_not_reached_by_a_click_on_a_value_that_went() {
+    let (mut tc, made) = zoo();
+    let rex = made["rex"];
+    run(&mut tc, "uml.slot.set", json!({ "object": rex.to_string(), "feature": "tags", "values": ["a", "b", "c"] })).unwrap();
+    let mut h = panel(tc);
+    let field = at(&made, "tags", "value.1");
+    let centre = rect_of(&h, &field).center();
+    let button =
+        |pressed| egui::Event::PointerButton { pos: centre, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };
+    for (before_press, to) in [(true, json!(["b", "c"])), (false, json!(["c", "d"]))] {
+        h.event(egui::Event::PointerMoved(centre));
+        h.run();
+        if before_press {
+            agent(&mut h, rex, "tags", to.clone());
+        }
+        h.event(button(true));
+        h.step();
+        if !before_press {
+            agent(&mut h, rex, "tags", to.clone());
+        }
+        h.event(button(false));
+        h.run();
+        // Reached by the press, it is typed over what was drawn then, and refused.
+        assert_eq!(focused(&h, &field), !before_press);
+        text(&mut h, "x");
+        key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+        assert_eq!(values(&mut h, rex, "tags"), to, "changed before the press: {before_press}");
+        key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    }
+    press(&mut h, &field);
+    assert!(focused(&h, &field), "a click on what is drawn reaches it");
+}
+
 /// Another app's window in front takes no field away and writes nothing half typed: the person may be
 /// copying the value there.
 #[test]
@@ -2500,8 +2578,7 @@ fn a_list_over_values_that_changed_closes_and_picks_nothing() {
 
 /// The box, Add value, a value's remove, null and Clear act on the object they were chosen over, or not at
 /// all: where an agent removes it, or puts another read as it was in its place, no list opens and no other
-/// object goes. A new name for it is no change to that, nor any of this to Add value reached by the keyboard,
-/// as one more goes after whatever there is.
+/// object goes. A new name for it is no change to that.
 #[test]
 fn a_control_acts_on_the_object_it_was_chosen_over_or_not_at_all() {
     let parts =
@@ -2533,7 +2610,7 @@ fn a_control_acts_on_the_object_it_was_chosen_over_or_not_at_all() {
                 }
                 h.run();
                 let case = format!("{feature} {part}, {fate:?}, {by:?}");
-                let acts = fate == Fate::Renamed || (part, by) == ("add", By::Keyboard);
+                let acts = fate == Fate::Renamed;
                 let opens = h.state().panels.menu.is_some();
                 assert_eq!(opens || values(&mut h, rex, feature) != after, acts, "{case}");
                 assert_eq!(opens, acts && ["value.0", "add"].contains(&part), "{case}");

@@ -307,6 +307,8 @@ struct Frame {
     /// Whether the control of the menu that is open was drawn.
     menu_drawn: bool,
     keyed: Option<Keyed>,
+    /// Whether a control got the keyboard in this frame.
+    reached: bool,
 }
 
 /// What an object had for an attribute, and the point of the model it was read at: while that is the one
@@ -359,6 +361,7 @@ impl Frame {
     fn note_keyed(&mut self, cx: &Ctx, ui: &egui::Ui, id: egui::Id, feature: Uuid) {
         if ui.memory(|m| m.has_focus(id)) && self.keyed.as_ref().is_none_or(|k| k.id != id) {
             self.keyed = Some(Keyed { id, object: self.object, feature, seen: Seen::of(cx, self.object, feature) });
+            self.reached = true;
         }
     }
 
@@ -421,6 +424,7 @@ pub(crate) fn section(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: 
         under: None,
         menu_drawn: false,
         keyed,
+        reached: false,
     };
     for line in &lines {
         let top = y;
@@ -849,6 +853,16 @@ fn unpressed(cx: &Ctx, ui: &egui::Ui, frame: &mut Frame, shown: (Uuid, Option<Uu
         let keyed = frame.keyed.as_ref().filter(|k| ui.memory(|m| m.has_focus(k.id))).map(|k| k.feature);
         frame.asked.retain(|(feature, act)| same(feature) || (keyed == Some(*feature) && !matches!(act, Act::ShowType(_))));
     }
+    // A field the pointer reached holds what was not pressed, once its line changed since.
+    if frame.reached
+        && ui.input(|i| i.pointer.any_pressed() || i.pointer.any_released())
+        && let Some(keyed) = &frame.keyed
+    {
+        let over = ui.memory(|m| m.data.get_temp::<Option<std::sync::Arc<Pressed>>>(key)).flatten();
+        if over.is_none_or(|over| now(keyed.feature).is_none_or(|now| now != *over)) {
+            ui.memory_mut(|m| m.surrender_focus(keyed.id));
+        }
+    }
     ui.memory_mut(|m| m.data.insert_temp(drawn, std::sync::Arc::new(Drawn { shown, revision, lines })));
     frame.asked.len() < asked
 }
@@ -899,7 +913,10 @@ fn several(
         y = picked(cx, ui, p, at(y), line, choices, values.len(), frame);
     } else if line.more {
         let add = format!("{id}.add");
+        // What it opens is for the object and the values it was reached over.
+        frame.unkeyed(cx, ui, egui_id(&add));
         let resp = quiet_button(cx, ui, p, pos2(left - 6.0, y - 2.0), &add, &icons::PLUS, &tr("Add value"), &said);
+        frame.note_keyed(cx, ui, resp.id, line.feature);
         if let Some(choices) = &line.choices {
             asks_menu(cx, ui, &resp, line, values.len(), frame);
             pick_from(cx, ui, p, at(y - 4.0), &add, line, choices, values.len(), false, frame);
