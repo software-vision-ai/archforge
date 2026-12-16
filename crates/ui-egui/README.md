@@ -17,7 +17,7 @@ notation's in turn), ER's screens crate (`archforge-er-ui`) ER's schemas, tables
 `notation_ui::NotationState` (`archforge-shell-api`'s too) is what a notation keeps between frames for its own editors, menus,
 drawings and tools, each notation's own in its screens crate, which the shell holds, parks with the
 project, starts fresh with each project opened and each version shown, and asks only through that
-trait: whether something is being edited, which editors are open, what to drop, what to close,
+trait: whether something is being edited, whether a field holds text the model hasn't got, which a close or a quit asks about (`unkept`), which editors are open, what to drop, what to close,
 whether something of its own holds the canvas's keys (an open menu holds them without being an
 edit), whether a menu of its own takes the keys, to end a drawing under way when its project
 is set aside, to drop its browsing state when the session is replaced by one of another history

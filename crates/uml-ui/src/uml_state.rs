@@ -259,6 +259,14 @@ impl NotationState for UmlState {
             || self.nary.is_some()
     }
 
+    /// An object's value, a stereotype's value, or an association end's role or multiplicity typed and
+    /// not in `store`.
+    fn unkept(&self, store: &Store) -> bool {
+        self.slots.iter().any(|e| crate::uml_slots::unkept(store, e))
+            || self.stereotypes.value.as_ref().is_some_and(|v| crate::uml_stereotypes::unkept(store, v))
+            || self.ends.as_ref().is_some_and(crate::uml_relate::EndsEdit::unwritten_text)
+    }
+
     /// The member, constraint, qualifier, template parameter, profile and n-ary end editors: where
     /// each edits (a member's list is its kind, a qualifier's and an n-ary end's their end) and its
     /// refusal.

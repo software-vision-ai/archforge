@@ -1208,7 +1208,13 @@ impl EndsEdit {
     /// Whether an end holds a role, multiplicity or modifiers typed and not yet written: only what
     /// differs from the model, as Properties fills this in for an association nothing has touched.
     pub(crate) fn unwritten(&self) -> bool {
-        self.role != self.written_role || self.multiplicity != self.written || self.modifiers != self.written_modifiers
+        self.unwritten_text() || self.modifiers != self.written_modifiers
+    }
+
+    /// Whether an end holds a role or a multiplicity typed and not yet written, each written as its
+    /// field is left; modifiers wait for their Apply.
+    pub(crate) fn unwritten_text(&self) -> bool {
+        self.role != self.written_role || self.multiplicity != self.written
     }
 }
 

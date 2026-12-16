@@ -52,6 +52,8 @@ background: `element.remove` stood in for it, and a window test covers its words
   classes have or inherit, set or not, each with the control its type gives it, **null**, Clear, and
   *Show type on this diagram* while a diagram that shows the object is open. Each edit is one undo
   step; a refused value stays in its field with the reason.
+- OD-15: a value typed and not kept, being typed or refused, is unsaved work: the status bar and
+  `document.inspect` say so, and closing the project or quitting asks first, from a parked tab too.
 
 ## How to get to it (user POV)
 
@@ -164,6 +166,11 @@ Then:
   `: Integer`. Save, close, reopen: the lines and rows are the same, and Versions lists each value changed.
   An attribute typed by a class takes an object's name, then shows it locked with *Replace…*; a name
   nothing has stays in the field with the reason.
+- Not kept (OD-15): save, type `old` for age, Enter. `document.inspect` gives `"unsaved": true` and the
+  status bar *Unsaved changes*. Click `workspace.header.project.0.close`: the question shows
+  (`close-ask.save`, `.cancel`, `.discard`). Save keeps the tab, the status bar saying that a value
+  typed in Properties could not be kept. After Cancel, press into the field and Escape: `"unsaved":
+  false`, and the tab closes without a question.
 - Compare OD-14 with `workspace-slot-editor`, `-typing`, `-replace` and `-narrow`.
 - Compare OD-11 and OD-12 with the offscreen screens `workspace-object-slots`, which is Figure 9.29 of UML
   2.5.1, `workspace-object-slots-cut` and `workspace-object-slots-afar`.

@@ -719,6 +719,14 @@ pub trait NotationState: Any {
     fn editing(&self) -> bool {
         false
     }
+    /// Whether a field of its own in Properties, one that writes what is typed as it is left, holds
+    /// text that `store`, the model it is typed for, hasn't got: being typed, or refused and still in
+    /// its field. It is unsaved work, so a close or a quit asks first. Text equal to what the model has
+    /// doesn't count, nor does an editor card, whose changes wait for its Apply; false by default.
+    fn unkept(&self, store: &Store) -> bool {
+        let _ = store;
+        false
+    }
     /// Its Properties editors that are open, each by its card, with where it edits and the refusal
     /// its card shows (the shell's `panels::reveal_cx`).
     fn open_editors(&self) -> Vec<(Editor, OpenEditor)> {
@@ -811,6 +819,11 @@ impl NotationStates {
     /// Whether any notation has something typed, drawn or an editor open.
     pub fn editing(&self) -> bool {
         self.0.iter().any(|s| s.editing())
+    }
+
+    /// Whether any notation's field holds text typed that `store` hasn't got ([`NotationState::unkept`]).
+    pub fn unkept(&self, store: &Store) -> bool {
+        self.0.iter().any(|s| s.unkept(store))
     }
 
     /// Every notation's open Properties editors, in the order of the notations.

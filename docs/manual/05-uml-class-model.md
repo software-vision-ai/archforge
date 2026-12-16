@@ -2755,7 +2755,8 @@ Fill in what matters and leave the rest at *not shown*: the card lists only what
   leaves the card.
 - **Show type on this diagram** is there while a diagram that shows the object is open.
 - A value that the field cannot take stays in it, with the reason under it, and the object keeps the
-  value it had.
+  value it had. Until you correct it or give it up with Escape, it counts as an unsaved change:
+  closing the project or quitting asks first.
 - Quotes are part of a text. Do not type quotes around it: the card adds them.
 - For an attribute whose value is another object, type that object's name. Where several objects have
   the name, or it has none, type its id. The value then shows with a lock, and **Replace…** names
