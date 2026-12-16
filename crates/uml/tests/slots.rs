@@ -1659,10 +1659,10 @@ fn the_slots_come_before_the_stereotypes_values() {
     assert_eq!(card.more, ("+ {n} more line", "+ {n} more lines"), "what a short card leaves out is not slots alone");
 }
 
-/// A card lists so many slots and counts the rest, so the list says of none past them that its type
-/// is shown.
+/// A card lists so many slots and counts the rest. The diagram keeps what it is set to show of one
+/// past them, and the list gives it back.
 #[test]
-fn a_slot_past_those_a_card_lists_shows_no_type() {
+fn a_type_is_set_past_the_slots_a_card_lists() {
     let mut f = family();
     let d = f.placed("D");
     for name in ["last", "past"] {
@@ -1684,7 +1684,7 @@ fn a_slot_past_those_a_card_lists_shows_no_type() {
     let out = f.s.execute("uml.slot.list", &json!({ "object": f.don, "diagram": d })).unwrap().value;
     let shown = |name: &str| out["features"].as_array().unwrap().iter().find(|r| r["name"] == name).unwrap()["type_shown"].clone();
     assert_eq!((f.rows(&d).last().unwrap().as_str(), f.card(&d).hidden), ("^last : Integer = 1", 1));
-    assert_eq!((shown("last"), shown("past")), (json!(true), json!(false)));
+    assert_eq!((shown("last"), shown("past")), (json!(true), json!(true)));
 }
 
 /// Setting a slot grows each of its object's cards that is too short for its rows, in the command's

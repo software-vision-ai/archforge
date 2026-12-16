@@ -409,10 +409,11 @@ fn value_types(old: &Store, new: &Store, kinds: &mut BTreeMap<(Uuid, ClassId), C
 }
 
 /// The slots, as `new` has them, whose type each diagram on both sides is set to show on one of them
-/// alone: those set in `new`, then those set in `old`. This compares the setting, so a card too short
-/// for the row hides no change. A slot is in neither when it is gone from `new`, which is the model's
-/// change, when no card of any size could show its type on the side that is set to, or when its object has no card on the diagram on both sides: a card placed or taken away is that
-/// change, and one absent from both shows nothing.
+/// alone: those set in `new`, then those set in `old`. This compares the setting, so a card without
+/// room for the row hides no change. A slot is in neither when it is gone from `new`, which is the
+/// model's change, when its feature has no type on the side that is set to show it, or when its object
+/// has no card on the diagram on both sides: a card placed or taken away is that change, and one
+/// absent from both shows nothing.
 fn slots_retyped(old: &Store, new: &Store) -> BTreeMap<Uuid, (Vec<Obj>, Vec<Obj>)> {
     let shown = |st: &Store| -> BTreeMap<Uuid, BTreeSet<Uuid>> {
         let ids = |slots: Vec<Obj>| slots.into_iter().filter_map(|s| st.uuid(s).ok()).collect();
@@ -430,7 +431,7 @@ fn slots_retyped(old: &Store, new: &Store) -> BTreeMap<Uuid, (Vec<Obj>, Vec<Obj>
         };
         // Those set on the side `on` alone.
         let only = |on: &Store, listed: &BTreeSet<Uuid>, other: &BTreeSet<Uuid>| -> Vec<Obj> {
-            let set = |s: &Uuid| on.by_uuid(*s).is_some_and(|s| archforge_uml::slots::has_type_to_show(on, s));
+            let set = |s: &Uuid| on.by_uuid(*s).is_some_and(|s| archforge_uml::slots::is_typed(on, s));
             listed.difference(other).filter(|s| set(s)).filter_map(|s| new.by_uuid(*s)).filter(|s| card_stays(*s)).collect()
         };
         let (came, went) = (only(new, is, was), only(old, was, is));
