@@ -564,6 +564,19 @@ fn a_comparison_lists_a_shown_types_tag_made_an_ordinary_one() {
         let tags: Vec<_> = found.iter().filter(|f| f.class == archforge_core::TAG).map(|f| f.kind).collect();
         assert_eq!(tags, [kind], "{found:?}");
     }
+    // Its id taken by an element of another kind, the element is the one change.
+    let id = st.uuid(t).unwrap();
+    let mut other = NOTATIONS.store(ids(1 << 40)).unwrap();
+    rows::restore(&mut other, &shown, &tables, &junctions).unwrap();
+    let t2 = other.by_uuid(id).unwrap();
+    other.destroy(t2).unwrap();
+    let package = other.by_uuid(Uuid::parse(&pkg).unwrap()).unwrap();
+    let class = other.create_with_uuid(archforge_uml::CLASS, id).unwrap();
+    other.set(class, archforge_uml::named_element::NAME, Value::str("Taker")).unwrap();
+    other.push(package, archforge_uml::package::PACKAGED_ELEMENT, Value::Ref(class)).unwrap();
+    let found = classified(&NOTATIONS, &shown, &state(&other), |_| {}).unwrap();
+    let of_id: Vec<_> = found.iter().filter(|f| f.id == id).map(|f| (f.class, f.kind)).collect();
+    assert_eq!(of_id, [(archforge_uml::CLASS, ChangeKind::Added)], "{found:?}");
     // Made a diagram type's tag, it is one that keeps a fact about a diagram on both sides.
     st.set(t, archforge_core::tag::NAME, Value::str("archforge.diagram-type.package")).unwrap();
     st.set(t, archforge_core::tag::VALUE, Value::str(archforge_diagram::types::TAG_MARK)).unwrap();

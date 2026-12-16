@@ -372,8 +372,9 @@ pub fn classified(notations: &Notations, before: &Rows, after: &Rows, repair: im
 /// what each keeps is said as its diagram's change. One that another tool made an ordinary tag is that
 /// tag added, and an ordinary one made one of these is it removed.
 fn take_out_marked(old: &Store, new: &Store, kinds: &mut BTreeMap<(Uuid, ClassId), ChangeKind>) {
-    // Whether the side has the tag, and whether it is one of these there.
-    let on = |st: &Store, id: Uuid| st.by_uuid(id).map(|t| types::tag_key(st, t).is_some() || slot_types::is_tag(st, t));
+    // Whether the side has a tag of that id, and whether it is one of these there.
+    let tag = |st: &Store, id: Uuid| st.by_uuid(id).filter(|t| st.class_of(*t).ok() == Some(archforge_core::TAG));
+    let on = |st: &Store, id: Uuid| tag(st, id).map(|t| types::tag_key(st, t).is_some() || slot_types::is_tag(st, t));
     kinds.retain(|(id, class), kind| {
         if *class != archforge_core::TAG {
             return true;
