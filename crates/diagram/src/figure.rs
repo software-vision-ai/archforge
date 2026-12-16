@@ -220,15 +220,16 @@ pub struct Row {
     /// Underlined: a static attribute or operation (UML's notation for a feature of the classifier
     /// itself, not of its instances).
     pub underlined: bool,
-    /// Cut at any character where the card is too narrow for it, rather than between two words, as a
-    /// value may be one long word.
-    pub cut_anywhere: bool,
+    /// The bytes before its value, `age : Integer` of `age : Integer = 42`, for a row that has one. Where
+    /// the card is too narrow for the row, they are shortened before the value is, which is cut at any
+    /// character, as it may be one long word; any other row is cut at its end, between two words.
+    pub value_at: Option<usize>,
 }
 
 impl Row {
     /// A row of `text` alone, with the room of a mark before it, cut between words.
     pub fn plain(text: String) -> Row {
-        Row { lead: Lead::Room, text, linked: false, slanted: false, underlined: false, cut_anywhere: false }
+        Row { lead: Lead::Room, text, linked: false, slanted: false, underlined: false, value_at: None }
     }
 }
 

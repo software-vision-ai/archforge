@@ -42,7 +42,8 @@ You make and change a UML model in four places. Each step below says which one t
   **Primitive type**. UML calls all of these *classifiers*. The tool shows the icon of the kind it
   places (for a class, a small card with lines across it), and its tooltip names that kind.
   Archforge keeps the kind you choose until you choose another; when you start Archforge again, it
-  is **Class**.
+  is **Class**. On a class diagram the menu ends with **Object**, which places an instance of a
+  class (see [Objects on a diagram](#objects-on-a-diagram)).
 - **The Relationship tool** sits after the **Package** tool (the folder), and shows the line it
   draws. It draws a line from one card to another. Its chevron opens a menu of kinds of line.
 - **Models**, in the left column, lists the model as a tree: its packages, the cards in them, and
@@ -59,12 +60,12 @@ The one at its bottom right adds a member, such as an attribute.
 After it places a card or draws a line, a tool hands back to **Select**.
 
 The toolbar follows the diagram's type. A class diagram shows all three tools. A package diagram
-shows **Package** and **Relationship**, and an object diagram the classifier tool. On a package or
-object diagram, **More tools** (three dots and a chevron) after them opens every tool its toolbar
-leaves out, each kind on its own row: choose one and click the canvas, as with the tool itself. Any
-diagram can still hold any element.
+shows **Package** and **Relationship**, and an object diagram **Object** and the classifier tool.
+On a package or object diagram, **More tools** (three dots and a chevron) after them opens every
+tool its toolbar leaves out, each kind on its own row: choose one and click the canvas, as with the
+tool itself. Any diagram can still hold any element.
 
-<!-- picture: workspace-toolbar-package-more light | A package diagram's toolbar, Package and Relationship, with More tools open on the classifier kinds it leaves out -->
+<!-- picture: workspace-toolbar-package-more light | A package diagram's toolbar, Package and Relationship, with More tools open on the classifier kinds and Object, which it leaves out -->
 
 Keys are written for macOS, with Windows and Linux in brackets: ⌘↩ (Ctrl Enter) means the
 Command key and Return on a Mac, and the Control key and Enter elsewhere.
@@ -276,7 +277,7 @@ values come from a fixed list of names is an *enumeration*. The names in the lis
 1. Open the chevron beside the classifier tool. The kinds menu opens, with **Class**, the current
    kind, ticked.
 
-<!-- picture: workspace-guide-classifier-kinds light | The classifier tool's kinds menu open: Class ticked, Enumeration highlighted below Interface, then Data type and Primitive type -->
+<!-- picture: workspace-guide-classifier-kinds light | The classifier tool's kinds menu open: Class ticked, Enumeration highlighted below Interface, then Data type, Primitive type and, under a line, Object -->
 
 2. Choose **Enumeration**. (You can also move with the arrow keys and press Enter.) The tool now
    shows a short list, and its tooltip says **Enumeration**.
@@ -2669,8 +2670,28 @@ stereotypes. A stereotype and its values are model data, saved with the model.
 ### Objects on a diagram
 
 An *object* is one instance of your classes at one moment, such as *don*, who is a *Person*. You
-make objects in **Models** (see [Diagrams and Models](03-workspace.md#diagrams-and-models)). Any
-UML structure diagram of a package can show them; a profile's diagram shows none.
+make objects on a diagram, as here, or in **Models** (see
+[Diagrams and Models](03-workspace.md#diagrams-and-models)). Any UML structure diagram of a package
+can show them; a profile's diagram shows none.
+
+To make an object on a diagram:
+
+1. Pick the **Object** tool. Where it is depends on the diagram's type:
+   - On an object diagram, it is the first tool after **Pan**.
+   - On a class diagram, open the chevron beside the classifier tool and choose **Object**, under
+     the kinds. The button shows the object's icon until you place the object or press Escape.
+   - On a package diagram, open **More tools** and choose **Object**.
+2. Click the canvas. A card appears there, its name empty and ready to type.
+3. Type *don* and press Enter. To make an object without a name, leave the name empty.
+4. In **Properties**, choose the **+** of **Classifiers**, then *Person*. The card reads
+   `don : Person`.
+
+The new object is in the diagram's package. The click is one undo step, which takes back the object
+and its card together.
+
+To show an object that you already have, drag its row from **Models** onto the diagram. Each diagram
+that you drag it onto shows it on a card of its own, and the model still holds one object. On a
+diagram that shows it already, Archforge says *Already on this diagram* and adds no second card.
 
 An object's card says *OBJECT* and, under it, the object's header, underlined as UML draws an
 instance: `don : Person`, `: Person` for an object without a name, `jim : Person, Employee` for one
@@ -2681,18 +2702,23 @@ card does.
 
 <!-- picture: workspace-object-cards light | Snapshots's object diagram: cards headed don : Person, : Person, jim : Person, Employee, acme : Party with Party slanted, : Party, : and rex, each underlined; theCusto… : Person, Employee with its name cut to fit; boss : Person of the package Payroll, dimmed -->
 
-A new card has room for its whole header, also when you zoom out to 40 %. On a card too narrow for it the object's name is cut
-first, as in *theCusto… : Person, Employee*, so that the classes stay whole; drag a corner to make
-the card wider. Below 50 % zoom the card shows its header alone, in the middle.
+The card of an object that you drag from **Models** has room for its whole header, also when you zoom
+out to 40 %. The **Object** tool makes its card before the object has a name, with room for a short
+header such as `don : Person`. On a card too narrow for its header the object's name is cut first,
+as in *theCusto… : Person, Employee*, so that the classes stay whole; drag a corner to make the card
+wider. Below 50 % zoom the card shows its header alone, in the middle.
 
 Under the header the card lists the values the object has, one row each, in the order they were
-first set: `name = "Don"`, or `scores = 3, 5` for several values of one attribute. A `^` before the
+first set: `name = "Don"`, or `scores = 3, 5` for several values of one attribute. A comma inside one of
+several values that has no quotes is written `\,`. A `^` before the
 name marks an attribute that the object's class inherits, as in `^name = "Don"`. Where an object of
 several classes has values for two attributes of one name, the card writes the classes too, as in
 `Person::age = 30`. A line break in a value is written `↵`. An object without
 values has its header alone. The card grows to show each value that is set and keeps its width, and
-one undo takes the growth back with the value. A value too long for the card is cut at its end, so
-the attribute's name stays readable. A card you made shorter counts the rows it cannot show, such as
+one undo takes the growth back with the value. A value too long for the card is cut at its end. A
+name too long for both is shortened in its middle, so the start of the value always shows, as in
+`emergenc…Address = "Cro…`. Two names that would then read the same
+start where they differ, as in `…BillingCont…age = 42`. A card you made shorter counts the rows it cannot show, such as
 `+ 2 more slots`.
 
 A diagram can show the type of a value too, one value at a time: `age : Integer = 42`. The choice
@@ -2733,7 +2759,7 @@ A slot's row in **Models** shows the same list with its attribute marked.
 
 <!-- picture: workspace-slot-editor light | rex : Dog selected on Kennel's object diagram. Properties lists under Slots · 6 a line for each attribute: name with its type shown on the diagram, age not shown, status Boarding, nickname null, tags with two values, risk with a locked expression and Replace…, ^alive not shown, and chip with the warning that it can only be cleared -->
 
-No tool places an object from the window yet. An agent does: ask in **Chat**, or see
+An agent sets values and chooses the types a diagram shows too: ask in **Chat**, or see
 [What the agent can do](07-agents.md#what-the-agent-can-do). The card shows no links; they are in
 **Models**.
 

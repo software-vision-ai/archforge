@@ -219,17 +219,17 @@ screens! {
     /// Sales: the default-deletion dialog, its replacement not chosen yet (AR-646).
     "workspace-diagram-delete-default" => WorkspaceDiagramDeleteDefault,
     /// Each type's toolbar (AR-961), with the Diagrams explorer and Properties saying the type of
-    /// the diagram open: the class diagram Orders with its classes and their association, every
-    /// tool on its toolbar.
+    /// the diagram open: the class diagram Orders with its classes and their association, the
+    /// classifier tool, Package and Relationship on its toolbar.
     "workspace-toolbar-class" => WorkspaceToolbarClass,
     /// The package diagram Sales with its packages, an import and a dependency between them:
     /// Package and Relationship on its toolbar, then More tools.
     "workspace-toolbar-package" => WorkspaceToolbarPackage,
-    /// The same with More tools open: the classifier tool's kinds, which the package diagram's
-    /// toolbar leaves out.
+    /// The same with More tools open: the classifier tool's kinds and Object, which the package
+    /// diagram's toolbar leaves out.
     "workspace-toolbar-package-more" => WorkspaceToolbarPackageMore,
-    /// The object diagram Orders at checkout, empty until objects come: the classifier tool on its
-    /// toolbar, then More tools.
+    /// The object diagram Orders at checkout, empty: Object and the classifier tool on its toolbar,
+    /// then More tools.
     "workspace-toolbar-object" => WorkspaceToolbarObject,
     /// The same with More tools open: Package and the Relationship tool's kinds, which the object
     /// diagram's toolbar leaves out.
@@ -297,7 +297,8 @@ screens! {
     /// The same at a working zoom with a literal's draft row open at the end of OrderStatus's
     /// card, "Returned" typed, Properties listing the literals with their pencils.
     "workspace-literals" => WorkspaceLiterals,
-    /// The same with the classifier tool's kinds menu open, Interface the current kind.
+    /// The class diagram of `workspace-interface` with the classifier tool's menu open: its kinds,
+    /// Interface the current one, then Object under a hairline (AR-945).
     "workspace-classifier-kinds" => WorkspaceClassifierKinds,
     /// Two classes, Order and Invoice, each realizing the interface Payable: Order's realization
     /// selected with its class and interface in Properties, and the Relationship tool showing

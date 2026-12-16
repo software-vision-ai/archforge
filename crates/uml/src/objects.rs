@@ -533,18 +533,19 @@ fn shortened(name: &str, most: usize) -> Cow<'_, str> {
 
 /// A slot as its row in Models, search and a comparison say it: its feature's name, ` = `, then
 /// its values in their order as a card writes each ([`crate::values::show`]), joined by `, `:
-/// `name = "Don"`, `scores = 3, 5`; a slot without a value ends at `=`. A line break in it is written
+/// `name = "Don"`, `scores = 3, 5`, a `, ` within one of several written `\, `; a slot
+/// without a value ends at `=`. A line break in it is written
 /// `↵`, so it is one line.
 pub fn slot_text(store: &Store, s: Obj) -> String {
-    slot_words(store, s, None, false, false, usize::MAX)
+    slot_words(store, s, None, false, false, usize::MAX).0
 }
 
 /// [`slot_text`] with what an object's card adds (UML 2.5.1 §9.8.4): `^` before an `inherited`
 /// feature, ` : Type` after a `typed` one that has a type, `^age : Integer = 42`, and the feature as
 /// `named` where its own name does not tell it apart ([`named_apart`]). Once it holds
 /// `chars` characters no further value is read, nor more of a name or a string, so a row cut shorter writes
-/// the same.
-pub(crate) fn slot_words(store: &Store, s: Obj, named: Option<&str>, inherited: bool, typed: bool, chars: usize) -> String {
+/// the same. Gives with it how many bytes are before ` = `.
+pub(crate) fn slot_words(store: &Store, s: Obj, named: Option<&str>, inherited: bool, typed: bool, chars: usize) -> (String, usize) {
     // A break of two characters is written as one, so twice as many are read: cut there, the row is still
     // longer than `chars` and reads as cut.
     let read = chars.saturating_mul(2);
@@ -561,17 +562,34 @@ pub(crate) fn slot_words(store: &Store, s: Obj, named: Option<&str>, inherited: 
     if let Some(ty) = ty {
         text.push_str(&format!(" : {}", in_row(&ty, chars / 4)));
     }
+    let value_at = text.len();
     text.push_str(" =");
     let mut written = text.chars().count();
+    let several = values_of(store, s).nth(1).is_some() || feature.is_none_or(|f| crate::modifiers::bounds(store, f).1 != Some(1));
     for (at, v) in values_of(store, s).enumerate() {
         if written >= read {
             break;
         }
-        let value = format!("{}{}", if at == 0 { " " } else { ", " }, crate::values::show_within(store, v, read.saturating_sub(written)));
+        let shown = crate::values::show_within(store, v, read.saturating_sub(written));
+        // A String's quotes say where it ends.
+        let quoted = store.class_of(v).is_ok_and(|class| class == crate::LITERAL_STRING);
+        let shown = if several && !quoted { in_list(&shown) } else { Cow::Borrowed(shown.as_str()) };
+        let value = format!("{}{shown}", if at == 0 { " " } else { ", " });
         written = written.saturating_add(value.chars().count());
         text.push_str(&one_line(&value));
     }
-    text
+    (text, value_at)
+}
+
+/// `text` as one value of several: a `, ` of its own is written `\, `, and a `\` right before that or at
+/// its end twice, so it never reads as two.
+fn in_list(text: &str) -> Cow<'_, str> {
+    if !text.contains(", ") && !text.ends_with('\\') {
+        return Cow::Borrowed(text);
+    }
+    let slashes = |part: &str| part.chars().rev().take_while(|c| *c == '\\').count();
+    let parts: Vec<String> = text.split(", ").map(|part| format!("{part}{}", "\\".repeat(slashes(part)))).collect();
+    Cow::Owned(parts.join("\\, "))
 }
 
 /// `text` on one line: a line break, of one character or of two, is written `↵`, and a `↵` of the text

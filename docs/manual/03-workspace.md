@@ -82,8 +82,8 @@ text field, where ⌘K stays the field's own, and while the window is too narrow
 as a click on the tool does: click the canvas to place the element, or drag between two elements to
 draw the relationship. **Note** and **Link note** are always listed; the rest follow the open
 diagram: **Entity** and **Relationship** on an ER diagram; on a UML structure diagram the kinds of
-the classifier tool, **Package**, and every kind of the Relationship tool. While no diagram shows,
-or the diagram can't be changed, the rows are greyed out.
+the classifier tool, **Package**, **Object**, and every kind of the Relationship tool. While no
+diagram shows, or the diagram can't be changed, the rows are greyed out.
 
 **Versions** holds **Save version…** (⇧⌘S, `Ctrl+Shift+S`), **History…** (⇧⌘H), which opens the list
 of versions, **Compare…**, **New branch…**, **Switch branch…** (⇧⌘B), **Older version** (⌥⌘←, `Ctrl+Alt+←`), **Newer version** (⌥⌘→, `Ctrl+Alt+→`) and
@@ -193,8 +193,10 @@ filter matches the whole row, so typing a class's name finds its objects too. **
 a package, or **+** with something of the package selected, adds an object with no name and no
 class, its name ready to type; leave it empty to keep the object anonymous. Its **Properties**
 rename it, move it to another **Package**, and list its **Classifiers** in order: **+** adds one of
-the model's classifiers and each row's × takes its classifier away, each one undo step. Deleting an
-object deletes its slots with it, and the dialog counts them.
+the model's classifiers and each row's × takes its classifier away, each one undo step. Drag an
+object's row onto a UML structure diagram to show it there (see
+[Objects on a diagram](05-uml-class-model.md#objects-on-a-diagram)), or onto a package's row to move
+it there. Deleting an object deletes its slots with it, and the dialog counts them.
 
 Properties also give an object its values, under **Slots**: see
 [Objects on a diagram](05-uml-class-model.md#objects-on-a-diagram). Select a slot's row to find its
