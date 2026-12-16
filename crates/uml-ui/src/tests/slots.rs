@@ -1086,6 +1086,29 @@ fn a_pick_leaves_what_is_typed_for_another_value() {
     }
 }
 
+/// What is typed over a value that goes and comes back is for that value again, with the keyboard, and is
+/// never written over another one.
+#[test]
+fn what_is_typed_goes_back_to_its_value_as_it_comes_back() {
+    let (mut tc, made) = zoo();
+    let rex = made["rex"];
+    let given = json!({ "object": rex.to_string(), "feature": "tags", "values": ["a", "b", "c"] });
+    run(&mut tc, "uml.slot.set", given.clone()).unwrap();
+    let mut h = panel(tc);
+    let field = |i: usize| at(&made, "tags", &format!("value.{i}"));
+    let agent = |h: &mut Panel, cmd: &str, params: Json| {
+        h.state_mut().session.as_mut().unwrap().execute(cmd, &params).unwrap();
+        h.run();
+    };
+    retype(&mut h, &field(2), "typed");
+    agent(&mut h, "uml.slot.clear", json!({ "object": rex.to_string(), "feature": "tags" }));
+    assert!(focused(&h, &field(0)), "the one field left");
+    agent(&mut h, "uml.slot.set", given);
+    assert!(focused(&h, &field(2)), "its own again");
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    assert_eq!(values(&mut h, rex, "tags"), json!(["a", "b", "typed"]));
+}
+
 /// Two things typed for one attribute, one of them refused, each keep a field of their own when an agent
 /// clears its values, the keyboard where it was, and each is written when it is entered.
 #[test]

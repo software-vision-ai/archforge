@@ -53,13 +53,16 @@ const OTHER: &str = "Another value here is not of the attribute's type, and this
 const LOST: &str = "The attribute changed while you typed, so “{text}” was not written.";
 const CHANGED: &str = "The value changed while you typed, so yours was not written. Enter it again to replace the value there now.";
 
-/// A value typed and not yet written: the object, the attribute and the place among its values it is
-/// typed for, the values the object had then, the selection it was typed under, and why it was refused, when it was.
+/// A value typed and not yet written: the object and the attribute it is typed for, the values the object
+/// had then, the selection it was typed under, and why it was refused, when it was.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SlotEdit {
     pub object: Uuid,
     pub feature: Uuid,
+    /// The place of the field that shows it, after the values while the one it was typed over is gone.
     pub place: usize,
+    /// The place of the value it was typed over, or where it is one more, its field's.
+    pub over: usize,
     /// Whether it is one more value, for an attribute that has some, rather than in the place of one.
     pub adds: bool,
     pub was: Had,
@@ -492,13 +495,20 @@ fn pick_from(
 /// agent may have added or taken some meanwhile. With none left, they start at the one field there is.
 fn follow(ui: &egui::Ui, was: &mut [SlotEdit], feature: Uuid, held: usize) {
     let focused = ui.memory(egui::Memory::focused);
-    let mut past: Vec<&mut SlotEdit> = was.iter_mut().filter(|e| e.feature == feature && (e.adds || e.place >= held)).collect();
-    past.sort_by_key(|e| e.place);
-    for (e, place) in past.into_iter().zip(held..) {
+    let mut edits: Vec<&mut SlotEdit> = was.iter_mut().filter(|e| e.feature == feature).collect();
+    // One whose value is back goes back to it, unless another is typed over that value by now.
+    edits.sort_by_key(|e| (e.place != e.over, e.place));
+    let (mut taken, mut after) = (Vec::new(), held..);
+    for e in edits {
+        let place = if e.adds || e.over >= held || taken.contains(&e.over) { after.next().unwrap_or(held) } else { e.over };
+        taken.push(place);
         if e.place != place && focused == Some(egui_id(&value_id(feature, e.place))) {
             ui.memory_mut(|m| m.request_focus(egui_id(&value_id(feature, place))));
         }
         e.place = place;
+        if e.adds {
+            e.over = place;
+        }
     }
 }
 
@@ -713,8 +723,8 @@ fn typed(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, at: Rect, line: &Line, va
         Typed::Away | Typed::Left { enter: false } => refused.is_some() || moves || cx.looking_only,
     };
     let unchanged = text == current && place < of && refused.is_none();
-    let (adds, was) = edit.map_or_else(|| (false, held(cx, frame.object, line.feature)), |e| (e.adds, e.was));
-    let next = SlotEdit { object: frame.object, feature: line.feature, place, adds, was, selection: frame.selection, text, refused };
+    let (over, adds, was) = edit.map_or_else(|| (place, false, held(cx, frame.object, line.feature)), |e| (e.over, e.adds, e.was));
+    let next = SlotEdit { object: frame.object, feature: line.feature, place, over, adds, was, selection: frame.selection, text, refused };
     if !stays {
         frame.written.push(next);
     } else if !unchanged {
@@ -797,13 +807,13 @@ fn commit(cx: &mut Ctx, edit: &SlotEdit) -> Result<bool, String> {
     let had = values.len();
     // One more goes after whatever there is, but for an attribute of another type it is another value.
     let follows = edit.adds && now.of_type == edit.was.of_type && (had > 0 || now.values.is_empty());
-    let place = if follows { had } else { edit.place };
+    let place = if follows { had } else { edit.over };
     let typed = (!edit.text.is_empty()).then(|| Some(edit.text.clone()));
     if values.get(place) == typed.as_ref() && !converts(cx, edit.object, edit.feature, |at| at == place) {
         return Ok(false);
     }
     if !follows && now != edit.was {
-        return Err(tr(if edit.place < now.values.len() || now.of_type != edit.was.of_type { CHANGED } else { GONE }));
+        return Err(tr(if edit.over < now.values.len() || now.of_type != edit.was.of_type { CHANGED } else { GONE }));
     }
     if had > 0 {
         others_stay(cx, edit.object, edit.feature, place)?;
@@ -824,8 +834,9 @@ fn written_over<'a>(cx: &Ctx, edits: impl Iterator<Item = &'a mut SlotEdit>, obj
 /// Follows a value of `feature` that went from `place`: what is typed for one after it, and the
 /// keyboard in its field, move up with it.
 fn moved_up(ui: &egui::Ui, open: &mut [SlotEdit], feature: Uuid, place: usize) {
-    for e in open.iter_mut().filter(|e| e.feature == feature && e.place > place) {
-        e.place -= 1;
+    for e in open.iter_mut().filter(|e| e.feature == feature) {
+        e.place -= usize::from(e.place > place);
+        e.over -= usize::from(e.over > place);
     }
     let held = ui.memory(egui::Memory::focused);
     let after = (place + 1..=archforge_uml::applications::MAX_VALUES).find(|at| held == Some(egui_id(&value_id(feature, *at))));
@@ -847,15 +858,16 @@ fn done(cx: &mut Ctx, ui: &egui::Ui, frame: Frame, diagram: Option<Uuid>) -> Vec
                 cx.panels.notice = None;
                 written_over(cx, open.iter_mut().chain(&mut written), object, edit.feature, &before);
                 if gone {
-                    moved_up(ui, &mut open, edit.feature, edit.place);
-                    went = Some((edit.feature, edit.place));
+                    moved_up(ui, &mut open, edit.feature, edit.over);
+                    went = Some((edit.feature, edit.over));
                 }
             }
             // Entered again, it replaces what it was refused over, or is one more where nothing is there.
             Err(why) => {
                 let was = held(cx, edit.object, edit.feature);
-                let adds = edit.place > 0 && edit.place >= was.values.len();
-                open.push(SlotEdit { refused: Some(why), was, adds, ..edit });
+                let over = if edit.over < was.values.len() { edit.over } else { edit.place };
+                let adds = over > 0 && over >= was.values.len();
+                open.push(SlotEdit { refused: Some(why), was, over, adds, ..edit });
             }
         }
     }
@@ -867,7 +879,7 @@ fn done(cx: &mut Ctx, ui: &egui::Ui, frame: Frame, diagram: Option<Uuid>) -> Vec
                 let was = held(cx, object, feature);
                 let place = given(&was.values).len();
                 open.retain(|e| e.feature != feature || e.place != place);
-                open.push(SlotEdit { object, feature, place, adds: place > 0, was, selection, text: String::new(), refused: None });
+                open.push(SlotEdit { object, feature, place, over: place, adds: place > 0, was, selection, text: String::new(), refused: None });
                 ui.memory_mut(|m| m.request_focus(egui_id(&value_id(feature, place))));
                 continue;
             }
