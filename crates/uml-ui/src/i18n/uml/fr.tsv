@@ -931,6 +931,7 @@ str		Show the type of {name} on this diagram	Afficher le type de {name} dans ce 
 str		Quotes are part of the text. A double quote in it is written \"; typed without the backslash, it reads the same.	Les guillemets font partie du texte. Un guillemet droit s’y écrit \" ; tapé sans la barre oblique inverse, il se lit de même.
 str		No classifier gives the object this attribute any more. Its slot can only be cleared.	Aucun classificateur ne donne plus cet attribut à l’objet. Son emplacement ne peut qu’être effacé.
 str		The object has {n} slots for this attribute, not one. Clear them to give it a value.	L’objet a {n} emplacements pour cet attribut, au lieu d’un. Effacez-les pour lui donner une valeur.
+str		The value changed while you typed, so yours was not written. Enter it again to replace the value there now.	La valeur a changé pendant votre saisie ; la vôtre n’a donc pas été écrite. Saisissez-la de nouveau pour remplacer la valeur actuelle.
 str		None yet. Add the classifiers it is an instance of with +.	Aucun pour l’instant. Ajoutez avec + les classificateurs dont il est une instance.
 str		Instances · {n}	Instances · {n}
 str		No object is an instance of {name}.	Aucun objet n’est une instance de {name}.

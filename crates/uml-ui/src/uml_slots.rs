@@ -47,14 +47,17 @@ const QUOTES: &str = "Quotes are part of the text. A double quote in it is writt
 /// Why a slot can only be cleared.
 const LEFT_OVER: &str = "No classifier gives the object this attribute any more. Its slot can only be cleared.";
 const SEVERAL: &str = "The object has {n} slots for this attribute, not one. Clear them to give it a value.";
+const CHANGED: &str = "The value changed while you typed, so yours was not written. Enter it again to replace the value there now.";
 
 /// A value typed and not yet written: the object, the attribute and the place among its values it is
-/// typed for, the selection it was typed under, and why it was refused, when it was.
+/// typed for, the value it replaces as the object had it then, none for one more, the selection it was
+/// typed under, and why it was refused, when it was.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SlotEdit {
     pub object: Uuid,
     pub feature: Uuid,
     pub place: usize,
+    pub replaces: Option<Option<String>>,
     pub selection: Option<Uuid>,
     pub text: String,
     pub refused: Option<String>,
@@ -521,7 +524,7 @@ fn typed(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, at: Rect, line: &Line, va
     let refused = refused.filter(|_| text == before);
     // A value emptied among several goes and those after it move up, but never under a pointer that is
     // down: its press may be on one of them.
-    let moves = text.trim().is_empty() && of > 1 && ui.input(|i| i.pointer.any_down());
+    let moves = text.is_empty() && of > 1 && ui.input(|i| i.pointer.any_down());
     let stays = match left {
         Typed::Cancelled => return under,
         Typed::Left { enter: true } => false,
@@ -529,7 +532,8 @@ fn typed(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, at: Rect, line: &Line, va
         Typed::Away | Typed::Left { enter: false } => refused.is_some() || moves || cx.looking_only,
     };
     let unchanged = text == current && place < of && refused.is_none();
-    let next = SlotEdit { object: frame.object, feature: line.feature, place, selection: frame.selection, text, refused };
+    let replaces = edit.map_or_else(|| given(cx, frame.object, line.feature).get(place).cloned(), |e| e.replaces);
+    let next = SlotEdit { object: frame.object, feature: line.feature, place, replaces, selection: frame.selection, text, refused };
     if !stays {
         frame.written.push(next);
     } else if !unchanged {
@@ -578,18 +582,37 @@ fn write(cx: &mut Ctx, object: Uuid, feature: Uuid, values: &[Option<String>]) -
     run_cx(cx, "uml.slot.clear", params).map(|_| ())
 }
 
+/// The values the object has where `edit` is written, and its place among them: its own, or for one more
+/// value of an attribute that takes several, after those there are now.
+fn target(cx: &Ctx, edit: &SlotEdit) -> (Vec<Option<String>>, usize) {
+    let values = given(cx, edit.object, edit.feature);
+    let several = cx
+        .session
+        .as_ref()
+        .map(|s| s.doc())
+        .is_some_and(|store| store.by_uuid(edit.feature).is_some_and(|f| archforge_uml::modifiers::bounds(store, f).1 != Some(1)));
+    let place = if edit.replaces.is_none() && several { values.len() } else { edit.place };
+    (values, place)
+}
+
 /// Writes what was typed: in its place among the values, after them when it is past them, and
-/// emptied, taking its value away. What the object has already is no change. Gives whether a value
-/// went.
+/// emptied, taking its value away. What the object has already is no change. Where another value stands
+/// than the one it replaces, as an agent may have changed it meanwhile, nothing is written. Gives
+/// whether a value went.
 fn commit(cx: &mut Ctx, edit: &SlotEdit) -> Result<bool, String> {
-    let was = given(cx, edit.object, edit.feature);
-    let mut values = was.clone();
-    let typed = (!edit.text.trim().is_empty()).then(|| Some(edit.text.clone()));
-    let end = (edit.place + 1).min(values.len());
-    values.splice(edit.place.min(end)..end, typed);
-    if values != was {
-        write(cx, edit.object, edit.feature, &values)?;
+    let (was, place) = target(cx, edit);
+    let typed = (!edit.text.is_empty()).then(|| Some(edit.text.clone()));
+    let there = was.get(place);
+    if there == typed.as_ref() {
+        return Ok(false);
     }
+    if there != edit.replaces.as_ref() {
+        return Err(tr(CHANGED));
+    }
+    let mut values = was.clone();
+    let end = (place + 1).min(values.len());
+    values.splice(place.min(end)..end, typed);
+    write(cx, edit.object, edit.feature, &values)?;
     Ok(values.len() < was.len())
 }
 
@@ -620,7 +643,11 @@ fn done(cx: &mut Ctx, ui: &egui::Ui, frame: Frame, diagram: Option<Uuid>) -> Vec
                     went = Some((edit.feature, edit.place));
                 }
             }
-            Err(why) => open.push(SlotEdit { refused: Some(why), ..edit }),
+            // Entered again, it replaces what it was refused over.
+            Err(why) => {
+                let (values, place) = target(cx, &edit);
+                open.push(SlotEdit { refused: Some(why), replaces: values.get(place).cloned(), ..edit });
+            }
         }
     }
     for (feature, act) in asked {
@@ -628,7 +655,7 @@ fn done(cx: &mut Ctx, ui: &egui::Ui, frame: Frame, diagram: Option<Uuid>) -> Vec
             Act::Open => {
                 let place = given(cx, object, feature).len();
                 open.retain(|e| e.feature != feature || e.place != place);
-                open.push(SlotEdit { object, feature, place, selection, text: String::new(), refused: None });
+                open.push(SlotEdit { object, feature, place, replaces: None, selection, text: String::new(), refused: None });
                 ui.memory_mut(|m| m.request_focus(egui_id(&value_id(feature, place))));
                 continue;
             }
@@ -692,5 +719,5 @@ pub(crate) fn finish(cx: &mut Ctx, subject: Option<Uuid>) {
 /// test.
 #[cfg(feature = "snapshot")]
 pub(crate) fn texts() -> impl Iterator<Item = &'static str> {
-    [QUOTES, LEFT_OVER, SEVERAL].into_iter()
+    [QUOTES, LEFT_OVER, SEVERAL, CHANGED].into_iter()
 }

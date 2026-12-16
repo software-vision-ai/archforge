@@ -625,6 +625,69 @@ fn a_refused_remove_leaves_what_is_typed_in_its_field() {
     assert_eq!(drafts(&h), [(1, "typed".to_string())]);
 }
 
+/// What is typed for a value is never written over another: where an agent took a value away, changed it or
+/// gave the first one meanwhile, the model stays as the agent left it and the reason stands at the field.
+/// Entered again, it replaces the value there now. One more value goes after those added meanwhile.
+#[test]
+fn a_value_an_agent_changed_while_it_was_typed_over_is_kept() {
+    let (tc, made) = zoo();
+    let rex = made["rex"];
+    let mut h = panel(tc);
+    let field = |f: &str, i: usize| at(&made, f, &format!("value.{i}"));
+    let set = |h: &mut Panel, f: &str, to: Json| {
+        run(h.state_mut(), "uml.slot.set", json!({ "object": rex.to_string(), "feature": f, "values": to })).unwrap();
+        h.run();
+    };
+    let enter_key = |h: &mut Panel| key(h, egui::Key::Enter, egui::Modifiers::NONE);
+    let said = |h: &Panel| painted(h).iter().any(|t| t.contains("The value changed while you typed"));
+    let tags = ("tags", json!(["a", "b", "c"]), 1, json!(["a", "c"]), json!(["a", "typed"]));
+    let name = ("name", json!(["Rex"]), 0, json!(["Max"]), json!(["typed"]));
+    for (f, before, place, agents, after) in [tags, name] {
+        set(&mut h, f, before);
+        retype(&mut h, &field(f, place), "typed");
+        set(&mut h, f, agents.clone());
+        enter_key(&mut h);
+        assert!(said(&h), "{f}: {:?}", painted(&h));
+        assert_eq!(values(&mut h, rex, f), agents, "{f}: nothing is written over another value");
+        retype(&mut h, &field(f, place), "typed");
+        enter_key(&mut h);
+        assert_eq!(values(&mut h, rex, f), after, "{f}: entered again");
+        assert!(!said(&h), "{f}");
+    }
+    retype(&mut h, &field("age", 0), "7");
+    set(&mut h, "age", json!(["5"]));
+    enter_key(&mut h);
+    assert!(said(&h) && values(&mut h, rex, "age") == json!(["5"]), "the first value, given meanwhile");
+    key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    set(&mut h, "tags", json!(["a"]));
+    press(&mut h, &at(&made, "tags", "add"));
+    h.event(egui::Event::Text("mine".into()));
+    h.run();
+    set(&mut h, "tags", json!(["a", "b"]));
+    run(h.state_mut(), "uml.slot.list", json!({ "object": rex.to_string() })).unwrap();
+    let typed = uml(h.state()).slots.clone();
+    assert!(typed.iter().any(|e| e.text == "mine"), "{typed:?}");
+    select(h.state_mut(), &made["Zoo"].to_string());
+    h.run();
+    assert_eq!(values(&mut h, rex, "tags"), json!(["a", "b", "mine"]), "one more goes after them");
+}
+
+/// A field of nothing but spaces is not an emptied one: it takes no value away, and is refused.
+#[test]
+fn spaces_alone_take_no_value_away() {
+    let (tc, made) = zoo();
+    let rex = made["rex"];
+    let mut h = panel(tc);
+    run(h.state_mut(), "uml.slot.set", json!({ "object": rex.to_string(), "feature": "name", "values": ["Rex"] })).unwrap();
+    h.run();
+    let field = at(&made, "name", "value.0");
+    enter(&mut h, &field, "  ");
+    assert_eq!(values(&mut h, rex, "name"), json!(["Rex"]));
+    assert!(uml(h.state()).slots.iter().any(|e| e.refused.is_some()), "{:?}", uml(h.state()).slots);
+    enter(&mut h, &field, "");
+    assert_eq!(values(&mut h, rex, "name"), Json::Null);
+}
+
 /// The words on quotes stand under a String's field while it is typed in or refused, and say what the
 /// field does: quotes typed are kept in the text, and a double quote reads the same with a backslash
 /// before it and without, and is written with one.
