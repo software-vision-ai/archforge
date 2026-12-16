@@ -62,6 +62,13 @@ pub struct SlotEdit {
     pub refused: Option<String>,
 }
 
+impl SlotEdit {
+    /// Whether it is one more value, for an attribute that has some, rather than its first.
+    fn adds(&self) -> bool {
+        self.place > 0 && self.replaces == There::Nothing
+    }
+}
+
 /// What an object has at one place among its values of an attribute.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum There {
@@ -132,6 +139,8 @@ impl State {
 /// An attribute as its line shows it.
 struct Line {
     feature: Uuid,
+    /// The menu its one value is picked from, the attribute's own wherever its line is.
+    menu: archforge_shell_api::notation_ui::MenuId,
     name: String,
     /// Its name and its type as a card writes them: `^age`, ` : Integer`.
     label: String,
@@ -162,6 +171,7 @@ fn lines(store: &Store, o: Obj, diagram: Option<Obj>, selected: Option<Obj>) -> 
         let state = State::of(store, &l);
         Some(Line {
             feature: store.uuid(f).ok()?,
+            menu: menus::SLOT_VALUE.at(usize::try_from(f.0).ok()?),
             label: format!("{}{name}", if l.inherited { "^" } else { "" }),
             name,
             choices: crate::uml_values::choices(store, f).filter(|_| held <= 1),
@@ -222,8 +232,8 @@ pub(crate) fn section(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: 
     }
     let was = uml_mut(cx.notation_states).map(|uml| std::mem::take(&mut uml.slots)).unwrap_or_default();
     let mut frame = Frame { object, selection, was, open: Vec::new(), written: Vec::new(), asked: Vec::new() };
-    for (index, line) in lines.iter().enumerate() {
-        y = attribute(cx, ui, p, (left, width), y, line, index, &mut frame);
+    for line in &lines {
+        y = attribute(cx, ui, p, (left, width), y, line, &mut frame);
     }
     // What no field shows any more: its value went while it was typed over, and the panel says so.
     let lost = frame.was.drain(..).any(|e| !e.text.is_empty()) && !cx.looking_only;
@@ -253,14 +263,13 @@ fn value_id(feature: Uuid, place: usize) -> String {
 
 /// An attribute's line at `y`: its name and type with its null and clear controls, then its value's
 /// control, on the accent's tint while its slot is selected. Gives the y under it.
-#[allow(clippy::too_many_arguments, reason = "a line is drawn at its place, with its own index and the frame's edits")]
-fn attribute(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, (left, width): (f32, f32), top: f32, line: &Line, index: usize, frame: &mut Frame) -> f32 {
+fn attribute(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, (left, width): (f32, f32), top: f32, line: &Line, frame: &mut Frame) -> f32 {
     let back = ui.painter().add(egui::Shape::Noop);
     let id = format!("{SLOT_ID}.{}", line.feature);
     heading(cx, ui, p, Rect::from_min_size(pos2(left, top), vec2(width, LABEL)), &id, line, frame);
     let mut y = top + LABEL;
     let at = |y: f32| Rect::from_min_size(pos2(left, y), vec2(width, FIELD));
-    let menu = menus::SLOT_VALUE.at(index);
+    let menu = line.menu;
     match (&line.state, &line.choices) {
         (State::Stuck(values, why), _) => {
             y = kept(cx, ui, p, at(y), &id, line, values, false).0;
@@ -411,6 +420,17 @@ fn picked(
     field.bottom() + 6.0
 }
 
+/// Keeps the value being added to `feature`, and the keyboard in its field, after the `held` it has now,
+/// as an agent may have added some meanwhile: never in the place of one of those.
+fn added_last(ui: &egui::Ui, was: &mut [SlotEdit], feature: Uuid, held: usize) {
+    for e in was.iter_mut().filter(|e| e.feature == feature && e.adds() && e.place != held) {
+        if ui.memory(|m| m.has_focus(egui_id(&value_id(feature, e.place)))) {
+            ui.memory_mut(|m| m.request_focus(egui_id(&value_id(feature, held))));
+        }
+        e.place = held;
+    }
+}
+
 /// The fields of the values an attribute has, each with what takes it away when there may be several,
 /// then the field of one being added, or the control that adds it. Gives the y under them.
 #[allow(clippy::too_many_arguments, reason = "the values are drawn at their place for their line")]
@@ -427,6 +447,7 @@ fn several(
 ) -> f32 {
     let room = if line.several { width - REMOVE } else { width };
     let at = |y: f32| Rect::from_min_size(pos2(left, y), vec2(room.max(0.0), FIELD));
+    added_last(ui, &mut frame.was, line.feature, values.len());
     for (place, (text, shown)) in values.iter().enumerate() {
         if line.several {
             let n = (place + 1).to_string();
@@ -618,15 +639,10 @@ fn write(cx: &mut Ctx, object: Uuid, feature: Uuid, values: &[Option<String>]) -
 }
 
 /// The values the object has where `edit` is written, and its place among them: its own, or for one more
-/// value of an attribute that takes several, after those there are now.
+/// value, after those there are now.
 fn target(cx: &Ctx, edit: &SlotEdit) -> (Vec<Option<String>>, usize) {
     let values = given(cx, edit.object, edit.feature);
-    let several = cx
-        .session
-        .as_ref()
-        .map(|s| s.doc())
-        .is_some_and(|store| store.by_uuid(edit.feature).is_some_and(|f| archforge_uml::modifiers::bounds(store, f).1 != Some(1)));
-    let place = if edit.replaces == There::Nothing && several { values.len() } else { edit.place };
+    let place = if edit.adds() { values.len() } else { edit.place };
     (values, place)
 }
 

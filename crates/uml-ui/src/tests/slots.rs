@@ -659,14 +659,20 @@ fn a_value_an_agent_changed_while_it_was_typed_over_is_kept() {
     enter_key(&mut h);
     assert!(said(&h) && values(&mut h, rex, "age") == json!(["5"]), "the first value, given meanwhile");
     key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    run(h.state_mut(), "uml.slot.clear", json!({ "object": rex.to_string(), "feature": "tags" })).unwrap();
+    h.run();
+    retype(&mut h, &field("tags", 0), "first");
     set(&mut h, "tags", json!(["a"]));
+    enter_key(&mut h);
+    assert!(said(&h) && values(&mut h, rex, "tags") == json!(["a"]), "the first of several, given meanwhile");
+    key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
     press(&mut h, &at(&made, "tags", "add"));
     h.event(egui::Event::Text("mine".into()));
     h.run();
     set(&mut h, "tags", json!(["a", "b"]));
-    run(h.state_mut(), "uml.slot.list", json!({ "object": rex.to_string() })).unwrap();
-    let typed = uml(h.state()).slots.clone();
-    assert!(typed.iter().any(|e| e.text == "mine"), "{typed:?}");
+    let typed: Vec<_> = uml(h.state()).slots.iter().filter(|e| e.text == "mine").map(|e| e.place).collect();
+    assert_eq!(typed, [2], "its field stays the last, beside no other's remove");
+    assert!(focused(&h, &field("tags", 2)), "and keeps the keyboard");
     select(h.state_mut(), &made["Zoo"].to_string());
     h.run();
     assert_eq!(values(&mut h, rex, "tags"), json!(["a", "b", "mine"]), "one more goes after them");
@@ -714,6 +720,28 @@ fn an_attribute_of_two_values_or_more_is_filled_one_by_one() {
     one_step(&mut h, rex, "tags", json!(["a"]), |h| enter(h, &at(&made, "tags", "value.0"), "a"));
     press(&mut h, &at(&made, "tags", "add"));
     one_step(&mut h, rex, "tags", json!(["a", "b"]), |h| enter(h, &at(&made, "tags", "value.1"), "b"));
+}
+
+/// An open menu stays its attribute's where the lines change their order under it: what is picked goes to
+/// the attribute it was opened for.
+#[test]
+fn an_open_menu_stays_its_attributes_as_the_lines_move() {
+    let (mut tc, made) = zoo();
+    let rex = made["rex"];
+    let cat = run(&mut tc, "uml.class.add", json!({ "package": made["Zoo"].to_string(), "name": "Cat" })).unwrap()["id"].clone();
+    let tame = run(&mut tc, "uml.attribute.add", json!({ "class": cat, "name": "tame", "type": "Boolean" })).unwrap()["id"].clone();
+    select(&mut tc, &rex.to_string());
+    let classed = |h: &mut Panel, classifiers: Json| {
+        run(h.state_mut(), "uml.object.set", json!({ "object": rex.to_string(), "classifiers": classifiers })).unwrap();
+        h.run();
+    };
+    let mut h = panel(tc);
+    let dog = made["Dog"].to_string();
+    classed(&mut h, json!([cat, dog]));
+    press(&mut h, &format!("{SLOT_ID}.{}.value.0", tame.as_str().unwrap()));
+    classed(&mut h, json!([dog, cat]));
+    let rows: Vec<String> = ids(&h).into_iter().filter(|id| id.contains(".value.0.")).collect();
+    assert!(!rows.is_empty() && rows.iter().all(|id| id.contains(tame.as_str().unwrap())), "{rows:?}");
 }
 
 /// A field of nothing but spaces is not an emptied one: it takes no value away, and is refused.
