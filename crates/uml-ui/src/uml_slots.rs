@@ -77,9 +77,10 @@ pub struct Had {
     pub kept_as: Vec<Option<archforge_mof::ClassId>>,
 }
 
-/// Drops what is typed for an object or an attribute the store no longer has.
+/// Drops what is typed for an object the store no longer has; for an attribute it no longer has, the
+/// object's panel says what was not written.
 pub(crate) fn retain_valid(edits: &mut Vec<SlotEdit>, store: &Store) {
-    edits.retain(|e| [e.object, e.feature].into_iter().all(|id| store.by_uuid(id).is_some()));
+    edits.retain(|e| store.by_uuid(e.object).is_some());
 }
 
 /// What an object has for an attribute.
@@ -254,7 +255,7 @@ pub(crate) fn section(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: 
             frame.under = Some(line.feature);
         }
     }
-    unpressed(cx, ui, &mut frame, (object, diagram.map(|(id, _)| id)), &lines);
+    unpressed(cx, ui, &mut frame, (object, diagram.map(|(id, _)| id)), lines);
     // What no field shows any more, as its attribute takes no typed value now: the panel says it.
     let lost = frame.was.drain(..).find(|e| !e.text.is_empty()).filter(|_| !cx.looking_only);
     let open = done(cx, ui, frame, diagram.map(|(id, _)| id));
@@ -515,6 +516,9 @@ fn past(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, at: Rect, line: &Line, fir
     y
 }
 
+/// What a frame drew: the object and the diagram the lines are for, and the lines.
+type Drawn = ((Uuid, Option<Uuid>), Vec<Line>);
+
 /// What the pointer went down on: the object and the diagram the lines were drawn for, the line, and the
 /// whole of what the object had for it, which the line may cut.
 #[derive(PartialEq)]
@@ -528,21 +532,28 @@ struct Pressed {
 /// change the object, the selection or the diagram in between, and what a control says then is not what
 /// was pressed. What is typed is no such change, as a field gives up the keyboard only as the pointer
 /// comes up, and is written after this.
-fn unpressed(cx: &Ctx, ui: &egui::Ui, frame: &mut Frame, shown: (Uuid, Option<Uuid>), lines: &[Line]) {
+fn unpressed(cx: &Ctx, ui: &egui::Ui, frame: &mut Frame, shown: (Uuid, Option<Uuid>), lines: Vec<Line>) {
     let key = egui_id(&format!("{SLOT_ID}.pressed"));
+    let drawn = egui_id(&format!("{SLOT_ID}.drawn"));
     let now = |feature: Uuid| {
         let line = lines.iter().find(|l| l.feature == feature)?.clone();
         Some(Pressed { shown, line, had: held(cx, shown.0, feature) })
     };
     if ui.input(|i| i.pointer.any_pressed()) {
-        let pressed = frame.under.and_then(now).map(std::sync::Arc::new);
+        // The pointer went down on what the frame before drew, which an agent may have changed since.
+        let seen = ui.memory(|m| m.data.get_temp::<std::sync::Arc<Drawn>>(drawn));
+        let same = |feature: &Uuid| {
+            let line = |lines: &[Line]| lines.iter().find(|l| l.feature == *feature).cloned();
+            seen.is_some_and(|seen| seen.0 == shown && line(&seen.1) == line(&lines))
+        };
+        let pressed = frame.under.filter(same).and_then(now).map(std::sync::Arc::new);
         ui.memory_mut(|m| m.data.insert_temp(key, pressed));
     }
-    if frame.asked.is_empty() || !ui.input(|i| i.pointer.any_released()) {
-        return;
+    if !frame.asked.is_empty() && ui.input(|i| i.pointer.any_released()) {
+        let over = ui.memory(|m| m.data.get_temp::<Option<std::sync::Arc<Pressed>>>(key)).flatten();
+        frame.asked.retain(|(feature, _)| over.as_ref().is_some_and(|over| now(*feature).is_some_and(|now| now == **over)));
     }
-    let over = ui.memory(|m| m.data.get_temp::<Option<std::sync::Arc<Pressed>>>(key)).flatten();
-    frame.asked.retain(|(feature, _)| over.as_ref().is_some_and(|over| now(*feature).is_some_and(|now| now == **over)));
+    ui.memory_mut(|m| m.data.insert_temp(drawn, std::sync::Arc::new((shown, lines))));
 }
 
 /// The fields of the values an attribute has, each with what takes it away when there may be several,

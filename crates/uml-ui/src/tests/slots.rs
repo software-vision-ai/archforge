@@ -787,6 +787,17 @@ fn a_null_given_meanwhile_is_kept_and_a_field_that_goes_is_said() {
     h.run();
     let notice = h.state().panels.notice.clone();
     assert!(notice.as_deref().is_some_and(|n| n.contains("“7” was not written")), "{notice:?}");
+    // So does an attribute that is taken out of the model.
+    select(h.state_mut(), &rex.to_string());
+    h.run();
+    retype(&mut h, &field("name", 0), "typed");
+    run(h.state_mut(), "element.remove", json!({ "ids": [made["name"].to_string()] })).unwrap();
+    // As the shell does after every change.
+    let tc = h.state_mut();
+    crate::uml_slots::retain_valid(&mut crate::uml_state::uml_mut(&mut tc.notation_states).unwrap().slots, tc.session.as_ref().unwrap().doc());
+    h.run();
+    let notice = h.state().panels.notice.clone();
+    assert!(notice.as_deref().is_some_and(|n| n.contains("“typed” was not written")), "{notice:?}");
 }
 
 /// An attribute that asks for two values takes the first alone and then the second, as an object may be
@@ -848,6 +859,14 @@ fn a_remove_whose_values_change_under_the_press_takes_none_away() {
     let agents = json!({ "object": rex.to_string(), "feature": "tags", "values": ["b", "c"] });
     run(h.state_mut(), "uml.slot.set", agents).unwrap();
     button(&mut h, on, false);
+    assert_eq!(values(&mut h, rex, "tags"), json!(["b", "c"]));
+    // So when they change before the press is seen, down and up in one frame.
+    set(&mut h, json!(["a", "b", "c"]));
+    let agents = json!({ "object": rex.to_string(), "feature": "tags", "values": ["b", "c"] });
+    run(h.state_mut(), "uml.slot.set", agents).unwrap();
+    let once = |pressed| egui::Event::PointerButton { pos: on, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };
+    h.input_mut().events.extend([egui::Event::PointerMoved(on), once(true), once(false)]);
+    h.run_steps(1);
     assert_eq!(values(&mut h, rex, "tags"), json!(["b", "c"]));
     set(&mut h, json!(["a", "b", "c"]));
     retype(&mut h, &field(0), "typed");
