@@ -24,7 +24,7 @@ use crate::ux::{self, Palette, icons, types};
 use crate::widgets;
 
 /// The row of the open menu the arrow keys reached and the rows drawn above and below it, each as
-/// its text and note (empty for none).
+/// what it is known by: its text and note (empty for none), or its key alone where it has one.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ReachedRows {
     pub menu: String,
@@ -1210,9 +1210,14 @@ fn menu_body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, inside: &[Rect], r: Rect,
     let mut offset = menu_offset(cx.panels, ui, id, r);
     // The arrow keys reach a row, scrolled into sight; Enter picks it. The row is kept by its text
     // and note too: rows that come or go before it (Open, while a folder pick waits) move the reach
-    // with it, never onto another row, and a row gone, or there twice, is reached no more (AR-749).
-    let key_of = |i: usize| items.get(i).map(|text| (text.as_str(), notes.get(i).map_or("", String::as_str)));
-    /// A row's text and note as kept, borrowed.
+    // with it, never onto another row, and a row gone, or there twice, is reached no more (AR-749). A
+    // row with a key of its own is kept by that, whatever it reads, so one that reads alike and takes its
+    // place is never taken for it (AR-963).
+    let key_of = |i: usize| match keys.get(i) {
+        Some(key) => Some((*key, "")),
+        None => items.get(i).map(|text| (text.as_str(), notes.get(i).map_or("", String::as_str))),
+    };
+    /// What a row is known by as kept, borrowed.
     fn as_key(k: &(String, String)) -> (&str, &str) {
         (k.0.as_str(), k.1.as_str())
     }
@@ -1220,7 +1225,7 @@ fn menu_body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, inside: &[Rect], r: Rect,
     let mut reached = cx.panels.menu_reached.as_ref().filter(|(of, _)| of == id).map(|(_, i)| *i);
     // When the rows change, a reach whose text and note more than one row shares, before or after,
     // is dropped: a twin come in may stand where it was. Unchanged rows keep it, twins and all.
-    let fingerprint = egui::Id::unique((id, items, notes)).value();
+    let fingerprint = egui::Id::unique((id, items, notes, keys)).value();
     let before = cx.panels.menu_ordinals.as_ref().filter(|o| o.menu == id && o.rows != fingerprint);
     if let (Some(before), Some(d)) = (before, &drawn) {
         let twin_before = before.twins.iter().any(|twin| as_key(twin) == as_key(&d.row));
@@ -1331,9 +1336,9 @@ fn menu_body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, inside: &[Rect], r: Rect,
             continue;
         }
         let note = notes.get(i).filter(|n| !n.is_empty());
-        // Automation finds the row by its place; the toolkit knows it by its text, so a press, a
-        // release or a screen reader's click meant for a row that moved or went (Open, as a folder
-        // pick ends or starts) never lands on the row now in its place (AR-749).
+        // Automation finds the row by its key or its place; the toolkit knows it by its key or its text, so
+        // a press, a release or a screen reader's click meant for a row that moved or went (Open, as a
+        // folder pick ends or starts) never lands on the row now in its place (AR-749).
         let place = keys.get(i).map_or_else(|| i.to_string(), |k| (*k).to_string());
         widgets::record_visible(ui, cx.registry, &format!("{id}.{place}"), "menu-item", row.intersect(rows));
         // A row that is off is muted, said off and picked by nothing.
@@ -1416,8 +1421,9 @@ fn menu_body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, inside: &[Rect], r: Rect,
     picked
 }
 
-/// The toolkit's id for the menu `id`'s row of `key`, its text and note (empty for none), the `nth`
-/// of the menu's rows with that key: never its place among rows that can come and go.
+/// The toolkit's id for the menu `id`'s row of `key`, its text and note (empty for none) or the key of
+/// its own it was given and no note, the `nth` of the menu's rows with that key: never its place among
+/// rows that can come and go.
 pub fn menu_row_id(id: &str, key: (&str, &str), nth: usize) -> egui::Id {
     widgets::egui_id(id).with(("row", key, nth))
 }

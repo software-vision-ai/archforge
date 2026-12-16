@@ -4,7 +4,9 @@
 //! alike, whatever the case, say the package that holds each too, and, where one package holds
 //! several, which of them each is, `Family, 2 of 3`, in the order Models lists them: no row shows an
 //! id. What is typed while the list is open filters it by any part of a row's text; the arrows walk
-//! the rows, Enter picks the one reached, and Escape, Tab or a press elsewhere closes it.  The select that opens the list, the values it is open for and what a pick writes
+//! the rows, Enter picks the one reached, and Escape, Tab or a press elsewhere closes it. A row is its
+//! object's by the object's id, so a press or a key meant for an object that went is never one for
+//! another of its name. The select that opens the list, the values it is open for and what a pick writes
 //! are the matter of what shows it ([`crate::uml_slots`]).
 
 use std::collections::HashMap;
@@ -174,6 +176,8 @@ pub(crate) fn list(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, pick: &Pick<'_>) ->
         let reached = if opened { current } else { (filtering && !left.is_empty()).then_some(0) };
         cx.panels.menu_reached = reached.map(|i| (pick.id.to_string(), i));
         (cx.panels.menu_reached_rows, cx.panels.menu_scroll) = (None, None);
+        // That row is drawn first: an Enter typed with it was pressed before anyone saw which it is.
+        ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
     }
     let shown: Vec<(String, Vec<String>, String)> = leaves
         .then(|| (tr("not shown"), Vec::new(), NOT_SHOWN.to_string()))
@@ -188,13 +192,12 @@ pub(crate) fn list(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, pick: &Pick<'_>) ->
     let menu =
         Filtered { line: &line, typed: filtering, items: &items, notes: &notes, note_parts: &note_parts, keys: &keys, current, widest, none: &none };
     let picked = panels::menu_filtered_cx(cx, ui, p, pick.at, pick.id, &menu);
+    let row = |key: &str| panels::menu_row_id(pick.id, (key, ""), 0);
+    let reached = cx.panels.menu_reached.as_ref().filter(|(of, _)| of == pick.id).and_then(|(_, i)| keys.get(*i).copied());
     // The row the keys reached is the select's active descendant, so a screen reader says which one
     // Enter picks while the select keeps the keyboard.
-    if let Some(i) = cx.panels.menu_reached.as_ref().filter(|(of, _)| of == pick.id).map(|(_, i)| *i)
-        && let (Some(item), Some(note)) = (items.get(i), notes.get(i))
-    {
-        let row = panels::menu_row_id(pick.id, (item, note), 0).accesskit_id();
-        ui.ctx().accesskit_node_builder(egui_id(pick.id), |node| node.set_active_descendant(row));
+    if let Some(key) = reached {
+        ui.ctx().accesskit_node_builder(egui_id(pick.id), |node| node.set_active_descendant(row(key).accesskit_id()));
     }
     let picked = picked.map(|i| i.checked_sub(first).and_then(|i| left.get(i)).map(|r| r.object));
     picker.offered = Some(offered);

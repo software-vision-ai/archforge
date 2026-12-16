@@ -208,6 +208,16 @@ impl Line {
         matches!(self.choices, Some(Choices::Objects(_)))
     }
 
+    /// The line as what was chosen on it knows it: an object it has is the same one by any name.
+    fn by_ids(mut self) -> Line {
+        if self.picks_objects()
+            && let State::Given(values) = &mut self.state
+        {
+            values.iter_mut().for_each(|(_, shown)| shown.clear());
+        }
+        self
+    }
+
     /// Whether it may have more than it shows, so that it may look as it did though its values changed.
     fn is_cut(&self) -> bool {
         self.part || self.state.is_cut()
@@ -422,6 +432,7 @@ pub(crate) fn section(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: 
     if slot_menu(cx) && !frame.menu_drawn {
         cx.panels.menu = None;
     }
+    let lines = lines.into_iter().map(Line::by_ids).collect();
     unpressed(cx, ui, &mut frame, (object, diagram.map(|(id, _)| id)), lines);
     // What no field shows any more, as its attribute takes no typed value now: the panel says it.
     lost.append(&mut frame.was);
@@ -662,7 +673,7 @@ fn asks_menu(cx: &mut Ctx, ui: &egui::Ui, resp: &egui::Response, line: &Line, pl
 
 /// The menu a value is picked from while it is open: the object's, and the whole of what it had as
 /// it opened. Choices that change meanwhile need no such check: the menu keeps the row the keys reached by
-/// its text and drops one that is gone, and a click is done only on the row and
+/// its text, or an object's by its id, and drops one that is gone, and a click is done only on the row and
 /// the line it was pressed on.
 #[derive(Clone)]
 struct Opened {

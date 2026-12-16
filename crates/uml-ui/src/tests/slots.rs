@@ -2328,7 +2328,7 @@ fn a_screen_reader_hears_the_box_and_the_row_reached() {
     assert_eq!(ann, None, "reached, it is not the value yet");
     let (role, open, reached) = state(&h);
     assert_eq!((role, open), (egui::accesskit::Role::ComboBox, Some(true)));
-    let row = archforge_shell_api::panels::menu_row_id(&at(&made, "owner", "value.0"), ("ann : Employee", ""), 0);
+    let row = archforge_shell_api::panels::menu_row_id(&at(&made, "owner", "value.0"), (&made["ann"].to_string(), ""), 0);
     assert_eq!(reached, Some(row.accesskit_id()));
 }
 
@@ -2344,6 +2344,212 @@ fn a_version_shown_opens_no_list() {
     types(&mut h, "jim");
     key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
     assert_eq!(revision(h.state()), was);
+}
+
+/// What an agent does to an object while a person is picking.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Fate {
+    Removed,
+    Renamed,
+    /// Removed, another of its name and its class made in its package.
+    Replaced,
+}
+
+/// How a person chooses: the pointer goes down before the agent's change and comes up after it, or the
+/// keyboard is there before it and Enter is pressed after it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum By {
+    Pointer,
+    Keyboard,
+}
+
+/// Runs `cmd` as an agent does, the panel not drawn since; gives the id of what it makes, if it makes one.
+fn agents(h: &mut Panel, cmd: &str, params: Json) -> String {
+    let out = h.state_mut().session.as_mut().unwrap().execute(cmd, &params).unwrap_or_else(|e| panic!("{cmd} {params}: {e:?}"));
+    out.value["id"].as_str().unwrap_or_default().to_string()
+}
+
+/// Has jim of [`family`] meet `fate` at an agent's hands, rex staying selected; gives the id of the object
+/// read as jim was, or jim's own.
+fn meets(h: &mut Panel, made: &BTreeMap<&str, Uuid>, fate: Fate) -> String {
+    let jim = made["jim"].to_string();
+    if fate == Fate::Renamed {
+        agents(h, "uml.object.rename", json!({ "object": jim, "name": "zed" }));
+        return jim;
+    }
+    agents(h, "element.remove", json!({ "ids": [jim] }));
+    if fate == Fate::Removed {
+        return jim;
+    }
+    let other =
+        agents(h, "uml.object.add", json!({ "package": made["Family"].to_string(), "name": "jim", "classifiers": [made["Person"].to_string()] }));
+    agents(h, "view.select", json!({ "ids": [made["rex"].to_string()] }));
+    other
+}
+
+/// Puts the pointer down on the control `id`, or lets it up there when it is not `pressed`, one frame each:
+/// a press held longer is no click.
+fn button(h: &mut Panel, pos: egui::Pos2, pressed: bool) {
+    h.event(egui::Event::PointerMoved(pos));
+    h.event(egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE });
+    h.run_steps(1);
+}
+
+/// A row is its object's, by its id: where an agent removes jim as his row is pressed or reached, nothing is
+/// picked, also where another jim of the same class stands in his row by then. Renamed,
+/// he is still the one picked, unless what was typed finds him no more. The list stays open for another
+/// choice.
+#[test]
+fn a_row_picks_the_object_it_was_chosen_for_or_none() {
+    for fate in [Fate::Removed, Fate::Renamed, Fate::Replaced] {
+        for way in ["pointer", "arrows", "typed", "screen reader"] {
+            let (tc, made) = family();
+            let rex = made["rex"];
+            let mut h = panel(tc);
+            let owner = at(&made, "owner", "value.0");
+            press(&mut h, &owner);
+            let row = format!("{owner}.{}", made["jim"]);
+            let on = rect_of(&h, &row).center();
+            let target_node = h.get_by_label("jim : Person").accesskit_node().locate().0;
+            match way {
+                "pointer" => button(&mut h, on, true),
+                "arrows" => (0..2).for_each(|_| key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE)),
+                "typed" => types(&mut h, "jim"),
+                _ => {}
+            }
+            let other = meets(&mut h, &made, fate);
+            let was = revision(h.state());
+            match way {
+                "pointer" => button(&mut h, on, false),
+                "screen reader" => {
+                    let (action, target_tree) = (egui::accesskit::Action::Click, egui::accesskit::TreeId::ROOT);
+                    let click = egui::accesskit::ActionRequest { action, target_tree, target_node, data: None };
+                    h.input_mut().events.push(egui::Event::AccessKitActionRequest(click));
+                    h.run_steps(1);
+                }
+                _ => key(&mut h, egui::Key::Enter, egui::Modifiers::NONE),
+            }
+            h.run();
+            if fate == Fate::Renamed && way != "typed" {
+                assert_eq!(values(&mut h, rex, "owner"), objects(&made, &[("jim", "zed")]), "{way}");
+                continue;
+            }
+            assert_eq!((values(&mut h, rex, "owner"), revision(h.state())), (Json::Null, was), "{fate:?}, {way}");
+            assert!(h.state().panels.menu.is_some(), "{fate:?}, {way}: open");
+            if fate == Fate::Replaced {
+                types(&mut h, if way == "typed" { "" } else { "jim" });
+                press(&mut h, &format!("{owner}.{other}"));
+                assert_eq!(values(&mut h, rex, "owner"), json!([{ "id": other, "name": "jim" }]), "{way}: chosen again");
+            }
+        }
+    }
+}
+
+/// A list picks for the values it was opened over: where an agent gives the attribute another object, or
+/// one read as the first was, the list closes and writes nothing, whatever was pressed or reached in
+/// it. A new name for the object there closes nothing.
+#[test]
+fn a_list_over_values_that_changed_closes_and_picks_nothing() {
+    for (feature, part, place) in [("owner", "value.0", 0), ("walkers", "value.0", 0), ("walkers", "add", 2)] {
+        for fate in [Fate::Removed, Fate::Renamed, Fate::Replaced] {
+            for by in [By::Pointer, By::Keyboard] {
+                let (tc, made) = family();
+                let rex = made["rex"];
+                let mut h = panel(tc);
+                let ann = made["ann"].to_string();
+                let with = |jim: &str| if feature == "owner" { json!([jim]) } else { json!([jim, ann]) };
+                agent(&mut h, rex, feature, with(&made["jim"].to_string()));
+                h.run();
+                press(&mut h, &at(&made, feature, part));
+                let row = format!("{}.{}", at(&made, feature, &format!("value.{place}")), made["unnamed"]);
+                let on = rect_of(&h, &row).center();
+                match by {
+                    By::Pointer => button(&mut h, on, true),
+                    By::Keyboard => {
+                        types(&mut h, ": person");
+                        key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
+                    }
+                }
+                let other = meets(&mut h, &made, fate);
+                if fate == Fate::Replaced {
+                    agent(&mut h, rex, feature, with(&other));
+                }
+                let after = values(&mut h, rex, feature);
+                match by {
+                    By::Pointer => button(&mut h, on, false),
+                    By::Keyboard => key(&mut h, egui::Key::Enter, egui::Modifiers::NONE),
+                }
+                h.run();
+                let case = format!("{feature} {part}, {fate:?}, {by:?}");
+                assert_eq!(h.state().panels.menu, None, "{case}");
+                if fate == Fate::Renamed {
+                    assert!(values(&mut h, rex, feature).to_string().contains(&made["unnamed"].to_string()), "{case}");
+                } else {
+                    assert_eq!(values(&mut h, rex, feature), after, "{case}");
+                }
+            }
+        }
+    }
+}
+
+/// The box, Add value, a value's remove, null and Clear act on the object they were chosen over, or not at
+/// all: where an agent removes it, or puts another read as it was in its place, no list opens and no other
+/// object goes. A new name for it is no change to that, nor any of this to Add value reached by the keyboard,
+/// as one more goes after whatever there is.
+#[test]
+fn a_control_acts_on_the_object_it_was_chosen_over_or_not_at_all() {
+    let parts =
+        [("owner", "value.0"), ("owner", "null"), ("owner", "clear"), ("walkers", "value.0.remove"), ("walkers", "add"), ("walkers", "clear")];
+    for (feature, part) in parts {
+        for fate in [Fate::Removed, Fate::Renamed, Fate::Replaced] {
+            for by in [By::Pointer, By::Keyboard] {
+                let (tc, made) = family();
+                let rex = made["rex"];
+                let mut h = panel(tc);
+                let ann = made["ann"].to_string();
+                let with = |jim: &str| if feature == "owner" { json!([jim]) } else { json!([jim, ann]) };
+                agent(&mut h, rex, feature, with(&made["jim"].to_string()));
+                h.run();
+                let control = at(&made, feature, part);
+                let on = rect_of(&h, &control).center();
+                match by {
+                    By::Pointer => button(&mut h, on, true),
+                    By::Keyboard => focus(&mut h, &control),
+                }
+                let other = meets(&mut h, &made, fate);
+                if fate == Fate::Replaced {
+                    agent(&mut h, rex, feature, with(&other));
+                }
+                let after = values(&mut h, rex, feature);
+                match by {
+                    By::Pointer => button(&mut h, on, false),
+                    By::Keyboard => key(&mut h, egui::Key::Enter, egui::Modifiers::NONE),
+                }
+                h.run();
+                let case = format!("{feature} {part}, {fate:?}, {by:?}");
+                let acts = fate == Fate::Renamed || (part, by) == ("add", By::Keyboard);
+                let opens = h.state().panels.menu.is_some();
+                assert_eq!(opens || values(&mut h, rex, feature) != after, acts, "{case}");
+                assert_eq!(opens, acts && ["value.0", "add"].contains(&part), "{case}");
+            }
+        }
+    }
+}
+
+/// An Enter typed with the text that filters, before the rows it leaves are drawn, picks none of them; the
+/// next one picks the row it reached.
+#[test]
+fn enter_picks_a_row_once_it_is_drawn() {
+    let (tc, made) = family();
+    let rex = made["rex"];
+    let mut h = panel(tc);
+    press(&mut h, &at(&made, "owner", "value.0"));
+    let enter = |pressed| egui::Event::Key { key: egui::Key::Enter, physical_key: None, pressed, repeat: false, modifiers: egui::Modifiers::NONE };
+    h.input_mut().events.extend([egui::Event::Text("ann".into()), enter(true), enter(false)]);
+    h.run();
+    assert_eq!((values(&mut h, rex, "owner"), listed(&h, &made, "owner", 0)), (Json::Null, vec!["ann".to_string()]));
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    assert_eq!(values(&mut h, rex, "owner"), objects(&made, &[("ann", "ann")]));
 }
 
 /// A text longer than a command takes, left where an object belongs, is shown cut and locked as any other
@@ -2386,8 +2592,7 @@ fn what_is_typed_as_its_attribute_takes_objects_is_said() {
     let mut h = panel(tc);
     let field = at(&made, "note", "value.0");
     retype(&mut h, &field, "jim");
-    let params = json!({ "attribute": note.to_string(), "type": made["Person"].to_string() });
-    h.state_mut().session.as_mut().unwrap().execute("uml.attribute.set", &params).unwrap();
+    agents(&mut h, "uml.attribute.set", json!({ "attribute": note.to_string(), "type": made["Person"].to_string() }));
     h.run();
     assert_eq!(h.state().panels.notice.as_deref(), Some("The attribute changed while you typed, so “jim” was not written."));
     assert!(!focused(&h, &field) && h.query_by_label("note: not shown").is_some());
