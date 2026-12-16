@@ -8,7 +8,7 @@
 //! objects' cards in `objects`; profiles and stereotypes in `profiles`; Chat in `chat`; the rail's panels and About in
 //! `panels`; the Edit and Model menus in `edit_menu` and `model_menu`; Effective contents on a
 //! diagram's tab in `effective`; a version shown, left for
-//! and detailed in `read_only`, `version_chip` and `version_details`; UML's refusals in the chosen
+//! and detailed in `read_only`, `version_chip` and `version_details`; text typed and not yet kept in `unkept`; UML's refusals in the chosen
 //! language in `words`.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
@@ -41,6 +41,7 @@ mod properties;
 mod properties_keys;
 mod read_only;
 mod toolbars;
+mod unkept;
 mod version_chip;
 mod version_details;
 mod words;

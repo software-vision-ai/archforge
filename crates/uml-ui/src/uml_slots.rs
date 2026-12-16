@@ -1019,7 +1019,7 @@ fn typed(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, at: Rect, line: &Line, va
     let before = text.clone();
     let refused = edit.as_ref().and_then(|e| e.refused.clone());
     ui.painter().rect_filled(at, 6.0, p.field);
-    let look = Field { id: &id, at, right: at.right() - 8.0, hint, refused: refused.as_deref(), said, escapes: true, most: usize::MAX };
+    let look = Field { id: &id, at, right: at.right() - 8.0, hint, refused: refused.as_deref(), said, most: usize::MAX };
     let eid = egui_id(&id);
     if !ui.memory(|m| m.has_focus(eid)) {
         // The field has held other values, and other objects': their cursor and what they undo are not its.
@@ -1169,11 +1169,43 @@ impl From<String> for Unwritten {
     }
 }
 
+/// Whether what `edit` holds is not what the object has in `store`, so entering it changes the model or
+/// is refused. Asked as each frame draws: while the text differs from the value it was typed over, that
+/// one value is all that is read.
+pub(crate) fn unkept(store: &Store, edit: &SlotEdit) -> bool {
+    let typed = !edit.text.is_empty();
+    let Some(line) = listed(store, edit.object, edit.feature) else { return typed };
+    // One more is no value the object has, but for an attribute of another type it is another value.
+    if edit.adds && type_id(store, line.feature) == edit.was.of_type {
+        return typed;
+    }
+    let Some(over) = line.values.get(edit.over) else { return typed };
+    let read = |v: Obj| archforge_uml::slots::read_back_within(store, line.feature, v, 0);
+    // An empty text, and null, read as an empty field, and one that replaces a read-only value starts as
+    // one: left so, they stay.
+    let there = match read(*over) {
+        ReadBack::Text(text) => text,
+        ReadBack::Object(id) => id.to_string(),
+        ReadBack::Null | ReadBack::ReadOnly(_) => return typed,
+    };
+    // Where what is typed replaces the values whole ([`given`]), it is in the place of none of them.
+    let replaces =
+        || line.values.len() > archforge_uml::applications::MAX_VALUES || line.values.iter().any(|v| matches!(read(*v), ReadBack::ReadOnly(_)));
+    if typed {
+        edit.text != there || replaces() || archforge_uml::slots::converts(store, line.feature, *over)
+    } else {
+        !there.is_empty() && !replaces()
+    }
+}
+
 /// Writes what was typed: in its place among the values, after those there are now when it is one more,
 /// and emptied, taking its value away. What the object has already is no change. Where its values no
 /// longer say what they did as it was typed, as an agent may have changed them meanwhile, nothing is
 /// written: which of them it was for is not known any more. Gives whether a value went.
 fn commit(cx: &mut Ctx, edit: &SlotEdit) -> Result<bool, Unwritten> {
+    if !cx.session.as_ref().is_some_and(|s| unkept(s.doc(), edit)) {
+        return Ok(false);
+    }
     let now = held(cx, edit.object, edit.feature);
     let mut values = given(&now.values);
     let had = values.len();
@@ -1181,14 +1213,6 @@ fn commit(cx: &mut Ctx, edit: &SlotEdit) -> Result<bool, Unwritten> {
     let follows = edit.adds && now.of_type == edit.was.of_type && (had > 0 || now.values.is_empty());
     let place = if follows { had } else { edit.over };
     let typed = (!edit.text.is_empty()).then(|| Some(edit.text.clone()));
-    // An empty text, and null, read as an empty field, and one that replaces a read-only value starts as
-    // one: left so, they stay.
-    if typed.is_none() && values.get(place).is_none_or(|v| v.as_deref().unwrap_or_default().is_empty()) {
-        return Ok(false);
-    }
-    if values.get(place) == typed.as_ref() && !converts(cx, edit.object, edit.feature, |at| at == place) {
-        return Ok(false);
-    }
     if !follows && now != edit.was {
         // Entered again, it goes where its field stands now ([`done`]).
         let whole = had == 0 && !now.values.is_empty();

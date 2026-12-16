@@ -2641,7 +2641,8 @@ stereotypes. A stereotype and its values are model data, saved with the model.
   holds several values takes them separated by commas. A value its type does not read stays in
   the field with the reason under it, and nothing is written: *many is no value of rows. A whole
   number, such as 42 or -7.* So are too many or too few values for the property's multiplicity,
-  and the same value twice where each is held once.
+  and the same value twice where each is held once. Escape gives up what you typed. Until then it
+  counts as an unsaved change, as an object's value does.
 - **Remove a stereotype** with the bin on its row. Its values go with it; the stereotype's
   definition stays in its profile.
 - **Removing an attribute or an operation** in its editor asks first when stereotypes are applied
@@ -2757,7 +2758,8 @@ Fill in what matters and leave the rest at *not shown*: the card lists only what
   leaves the card.
 - **Show type on this diagram** is there while a diagram that shows the object is open.
 - A value that the field cannot take stays in it, with the reason under it, and the object keeps the
-  value it had.
+  value it had. Until you correct it or give it up with Escape, it counts as an unsaved change:
+  closing the project or quitting asks first.
 - Quotes are part of a text. Do not type quotes around it: the card adds them.
 
 The list of objects holds those the attribute takes, each by its header, such as `jim : Person`, and

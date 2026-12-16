@@ -35,7 +35,7 @@ impl Viewing {
 
     /// Whether the real work holds changes not yet saved.
     pub(crate) fn unsaved(&self) -> bool {
-        self.session.is_dirty() || crate::typing_unkept(&self.panels, &self.canvas)
+        self.session.is_dirty() || crate::typing_unkept(Some(&self.session), &self.panels, &self.canvas, &self.notation_states)
     }
 }
 

@@ -1212,6 +1212,20 @@ impl EndsEdit {
     }
 }
 
+/// Whether an end of `edit` holds a role or a multiplicity typed that the association does not have in
+/// `store`, each written as its field is left; modifiers wait for their Apply. A field nobody typed in
+/// holds the text last drawn, which a change made elsewhere may have left behind: it counts for nothing.
+pub(crate) fn unkept(store: &Store, edit: &EndsEdit) -> bool {
+    let Some(ends) = store.by_uuid(edit.association).and_then(|a| archforge_uml::figures::member_ends(store, a)) else { return false };
+    let parse = archforge_uml::members::parse_multiplicity;
+    (0..2).any(|i| {
+        let (role, multiplicity) = (&edit.role[i], &edit.multiplicity[i]);
+        let reads_same = |now: &str| now == multiplicity || parse(multiplicity).is_ok_and(|typed| parse(now) == Ok(typed));
+        (*role != edit.written_role[i] && role.trim() != archforge_core::name_of(store, ends[i]))
+            || (*multiplicity != edit.written[i] && !reads_same(&archforge_uml::figures::multiplicity(store, ends[i])))
+    })
+}
+
 /// Ends the draft of an association that is no longer `subject`, the selection. A role or a
 /// multiplicity that reads and was not refused is written, one step for each end, as leaving its
 /// field would: the click that moves the selection draws the next subject before that field can

@@ -63,9 +63,6 @@ pub(crate) struct Field<'a> {
     pub refused: Option<&'a str>,
     /// What assistive technology says it is.
     pub said: String,
-    /// Whether Escape gives up what is typed ([`Typed::Cancelled`]); else the keyboard only leaves
-    /// the field, as for any other.
-    pub escapes: bool,
     /// The most characters it takes; more typed or pasted are dropped.
     pub most: usize,
 }
@@ -79,7 +76,7 @@ pub(crate) enum Typed {
     Within,
     /// Enter, or the keyboard left it.
     Left { enter: bool },
-    /// Escape, where it gives the typing up.
+    /// Escape, which gives the typing up.
     Cancelled,
 }
 
@@ -90,7 +87,7 @@ pub(crate) fn field(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, f: Field<'_>, 
     widgets::record_visible(ui, cx.registry, f.id, "field", f.at);
     let inner = archforge_shell_api::panels::field_inner(ui, f.at);
     let inner = Rect::from_min_max(inner.min, pos2(f.right.max(inner.left()), inner.bottom()));
-    let cancelled = f.escapes && ui.memory(|m| m.has_focus(eid)) && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+    let cancelled = ui.memory(|m| m.has_focus(eid)) && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
     if cancelled {
         ui.memory_mut(|m| m.surrender_focus(eid));
     }
@@ -102,7 +99,7 @@ pub(crate) fn field(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, f: Field<'_>, 
         .text_color(p.text.into())
         .hint_text(egui::RichText::new(f.hint).color(p.text_muted).font(types::SMALL.font()))
         .char_limit(f.most)
-        .event_filter(egui::EventFilter { escape: f.escapes, horizontal_arrows: true, vertical_arrows: true, tab: false })
+        .event_filter(egui::EventFilter { escape: true, horizontal_arrows: true, vertical_arrows: true, tab: false })
         .desired_width(inner.width());
     let out = edit.show(&mut ui.new_child(egui::UiBuilder::new().max_rect(inner)));
     let resp = &out.response;

@@ -456,7 +456,27 @@ pub struct Tab {
     /// cannot be shown meanwhile, so nothing is changed in a project that is closing.
     closing: Option<std::sync::mpsc::Receiver<Result<(), String>>>,
     /// Why its project could not be closed, until its next change is handed over.
-    pub close_error: Option<String>,
+    pub close_error: Option<CloseError>,
+}
+
+/// Why a project could not be closed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CloseError {
+    /// A value typed in Properties is not in the model, refused or not entered yet: unsaved work, and
+    /// nothing that could not be written.
+    ValueUnkept,
+    /// Anything else, in words.
+    Said(String),
+}
+
+impl CloseError {
+    /// The reason in the user's words, in the language shown now.
+    pub fn words(&self) -> String {
+        match self {
+            CloseError::ValueUnkept => i18n::tr("A value typed in Properties is not kept yet. Enter or correct it, or press Escape in its field."),
+            CloseError::Said(why) => why.clone(),
+        }
+    }
 }
 
 impl Tab {
@@ -1006,12 +1026,19 @@ pub struct Shell {
     pub(crate) egui: egui::Context,
 }
 
-/// Whether `panels` and `canvas` hold text typed that the work doesn't have yet: a description
-/// draft, being typed or refused, or a skill's text not yet kept, waiting for its typing to pause
-/// or refused by the store. It is unsaved work like a change to the model, so nothing calls the
-/// work saved or unchanged, and a close or a quit asks, while it waits (AR-381).
-pub(crate) fn typing_unkept(panels: &panels::State, canvas: &canvas::State) -> bool {
-    panels::description_pending(panels) || !skill_tab::unkept(canvas).is_empty()
+/// Whether `panels`, `canvas` and `notations` hold text typed that the work doesn't have yet: a
+/// description draft, being typed or refused, a skill's text not yet kept, waiting for its typing to
+/// pause or refused by the store, or a value in a notation's field that the model of `session`
+/// hasn't got ([`notation_ui::NotationStates::unkept`]). It is unsaved work like a change to the
+/// model, so nothing calls the work saved or unchanged, and a close or a quit asks, while it waits
+/// (AR-381).
+pub(crate) fn typing_unkept(
+    session: Option<&archforge_notations::Session>,
+    panels: &panels::State,
+    canvas: &canvas::State,
+    notations: &notation_ui::NotationStates,
+) -> bool {
+    panels::description_pending(panels) || !skill_tab::unkept(canvas).is_empty() || session.is_some_and(|s| notations.unkept(s.doc()))
 }
 
 impl Shell {
@@ -1181,7 +1208,8 @@ impl Shell {
             panels::commit_description(self);
         }
         let path = self.tabs[i].path.clone();
-        if let Some(why) = self.tabs[i].close_error.clone() {
+        // A value refused in its field is unsaved work, and nothing that could not be written.
+        if let Some(CloseError::Said(why)) = self.tabs[i].close_error.clone() {
             self.ask = Some(close_ask::Ask::CannotWrite { path, why });
         } else if self.tab_unsaved(i) {
             self.ask = Some(close_ask::Ask::Unsaved { path });
@@ -1199,10 +1227,37 @@ impl Shell {
             }
             return self.session.as_ref().is_some_and(|s| s.is_dirty()) || self.typing_unkept();
         }
-        self.tabs
-            .get(i)
-            .and_then(|t| t.parked.as_ref())
-            .is_some_and(|p| p.session.as_ref().is_some_and(|s| s.is_dirty()) || typing_unkept(&p.panels, &p.canvas))
+        self.tabs.get(i).and_then(|t| t.parked.as_ref()).is_some_and(|p| {
+            p.session.as_ref().is_some_and(|s| s.is_dirty()) || typing_unkept(p.session.as_ref(), &p.panels, &p.canvas, &p.notation_states)
+        })
+    }
+
+    /// Takes back what the project shown says of a closing that a value in a notation's field stopped,
+    /// once that value is kept or given up. While a version shows, the value waits with the work set
+    /// aside, so this waits too.
+    fn settle_value_unkept(&mut self) {
+        if self.viewing.is_some() || self.session.as_ref().is_some_and(|s| self.notation_states.unkept(s.doc())) {
+            return;
+        }
+        if let Some(tab) = self.active.and_then(|i| self.tabs.get_mut(i)) {
+            tab.close_error.take_if(|why| *why == CloseError::ValueUnkept);
+        }
+    }
+
+    /// Whether a value in a notation's field is all that tab `i`'s project holds unsaved, which no save
+    /// takes: the person corrects it or gives it up.
+    fn only_value_unkept(&self, i: usize) -> bool {
+        let only = |session: &Option<archforge_notations::Session>,
+                    panels: &panels::State,
+                    canvas: &canvas::State,
+                    notations: &notation_ui::NotationStates| {
+            let text = panels::description_pending(panels) || !skill_tab::unkept(canvas).is_empty();
+            !text && session.as_ref().is_some_and(|s| !s.is_dirty() && notations.unkept(s.doc()))
+        };
+        if self.active == Some(i) {
+            return self.viewing.is_none() && only(&self.session, &self.panels, &self.canvas, &self.notation_states);
+        }
+        self.tabs.get(i).and_then(|t| t.parked.as_ref()).is_some_and(|p| only(&p.session, &p.panels, &p.canvas, &p.notation_states))
     }
 
     /// The tab of the project at `path`.
@@ -1369,13 +1424,19 @@ impl Shell {
             skill_tab::sync(self, 0.0, true, None);
             if let Some((skill, _)) = skill_tab::unkept(&self.canvas).first().copied() {
                 canvas::open(self, skill);
-                self.tabs[i].close_error = Some(skill_tab::unkept_reason());
+                self.tabs[i].close_error = Some(CloseError::Said(skill_tab::unkept_reason()));
                 return;
             }
             // So does the description being typed; one refused keeps the project open, its
             // refusal shown in Properties and on the tab.
             if panels::commit_description(self) {
-                self.tabs[i].close_error = self.panels.notice.clone();
+                self.tabs[i].close_error = self.panels.notice.clone().map(CloseError::Said);
+                self.quitting = None;
+                return;
+            }
+            // A value still in a notation's field keeps it open too, its reason under the field.
+            if self.session.as_ref().is_some_and(|s| self.notation_states.unkept(s.doc())) {
+                self.tabs[i].close_error = Some(CloseError::ValueUnkept);
                 self.quitting = None;
                 return;
             }
@@ -1436,10 +1497,13 @@ impl Shell {
     }
 
     /// The model of parked tab `i`, handed to the host when it changed since its last hand-over.
-    fn hand_over_parked(&mut self, i: usize) -> Result<(), String> {
+    fn hand_over_parked(&mut self, i: usize) -> Result<(), CloseError> {
         let path = self.tabs[i].path.clone();
         if self.tabs[i].parked.as_ref().is_some_and(|p| !skill_tab::unkept(&p.canvas).is_empty()) {
-            return Err(skill_tab::unkept_reason());
+            return Err(CloseError::Said(skill_tab::unkept_reason()));
+        }
+        if self.tabs[i].parked.as_ref().is_some_and(|p| p.session.as_ref().is_some_and(|s| p.notation_states.unkept(s.doc()))) {
+            return Err(CloseError::ValueUnkept);
         }
         let (Some(host), Some(parked)) = (&self.services.projects, self.tabs[i].parked.as_mut()) else { return Ok(()) };
         let Some(session) = &parked.session else { return Ok(()) };
@@ -1984,7 +2048,7 @@ impl Shell {
 
     /// Whether current work holds text typed that it doesn't have yet (`crate::typing_unkept`).
     pub(crate) fn typing_unkept(&self) -> bool {
-        typing_unkept(&self.panels, &self.canvas)
+        typing_unkept(self.session.as_ref(), &self.panels, &self.canvas, &self.notation_states)
     }
 
     /// Whether File → Generate… can open: a project is open and the dialog is not.
@@ -2017,15 +2081,15 @@ impl Shell {
     /// Tab `i`'s project stays open: it shows again, its status bar saying why.
     fn refused_close(&mut self, i: usize, why: String) {
         self.tabs[i].closing = None;
-        self.tabs[i].close_error = Some(why);
+        self.tabs[i].close_error = Some(CloseError::Said(why));
         self.activate(i);
         // Still not known what happened: read-only and held, as before the closing was asked for.
         self.holding.hold_again(&self.tabs[i].path.clone());
     }
 
     /// Why the project shown could not be closed, when it could not.
-    pub fn close_error(&self) -> Option<&str> {
-        self.active.and_then(|i| self.tabs.get(i)).and_then(|t| t.close_error.as_deref())
+    pub fn close_error(&self) -> Option<&CloseError> {
+        self.active.and_then(|i| self.tabs.get(i)).and_then(|t| t.close_error.as_ref())
     }
 
     /// Whether an opening is under way.
@@ -2050,6 +2114,11 @@ impl Shell {
         for path in waiting {
             let unwritten = self.services.projects.as_ref().is_some_and(|h| h.writing(&path).error.is_some());
             match (&outcome, self.tab_of(&path)) {
+                // Asking again would only save again: the tab stays, saying what keeps it open.
+                (SaveState::Saved(_), Some(i)) if self.only_value_unkept(i) => {
+                    self.quitting = None;
+                    self.close_tab_now(i);
+                }
                 (SaveState::Saved(_), Some(i)) if self.tab_unsaved(i) => self.ask = Some(close_ask::Ask::Unsaved { path }),
                 (SaveState::Saved(_), Some(i)) => self.close_tab_now(i),
                 (SaveState::Failed(why), Some(_)) if unwritten => {
@@ -2156,6 +2225,7 @@ impl Shell {
             self.look_for_dolt();
         }
         self.poll_host();
+        self.settle_value_unkept();
         version_chip::keep_valid(self);
         // Home and a project closed draw no rail: what the versions' pages hold of another goes here.
         version_details::let_go(self);

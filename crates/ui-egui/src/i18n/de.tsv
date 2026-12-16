@@ -186,6 +186,7 @@ str		Open link	Link öffnen
 str		This text is too long or nested too deeply to preview.	Dieser Text ist für die Vorschau zu lang oder zu tief verschachtelt.
 str		A skill's text is at most {n} characters.	Der Text eines Skills hat höchstens {n} Zeichen.
 str		A skill's text could not be kept; its tab says why.	Der Text eines Skills konnte nicht gesichert werden; sein Tab sagt, warum.
+str		A value typed in Properties is not kept yet. Enter or correct it, or press Escape in its field.	Ein in den Eigenschaften eingegebener Wert ist noch nicht übernommen. Bestätigen oder korrigieren Sie ihn, oder drücken Sie in seinem Feld Escape.
 str		Element	Element
 str		New diagram	Neues Diagramm
 str		Continue	Weiter

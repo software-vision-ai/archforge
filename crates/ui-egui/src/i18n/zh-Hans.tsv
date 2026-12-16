@@ -186,6 +186,7 @@ str		Open link	打开链接
 str		This text is too long or nested too deeply to preview.	此文本过长或嵌套过深，无法预览。
 str		A skill's text is at most {n} characters.	技能文本最多 {n} 个字符。
 str		A skill's text could not be kept; its tab says why.	无法保存某个技能的文本；其标签页说明了原因。
+str		A value typed in Properties is not kept yet. Enter or correct it, or press Escape in its field.	在“属性”中输入的某个值尚未保留。请确认或更正该值，或在其字段中按 Escape 键。
 str		Element	元素
 str		New diagram	新建图
 str		Continue	继续

@@ -8,7 +8,7 @@ Last run 2026-12-15 in the window (AR-942): OD-1, OD-3, OD-6, OD-7, OD-2 at 100 
 of OD-4; and OD-11 and OD-12 (AR-953). 2026-12-16 in the window on 2a94e55e (AR-945): OD-8, OD-10,
 OD-9 from the toolbars, and again OD-3, OD-6 and the MCP half of OD-7 with an object on several
 diagrams; and on ec48c833 and 5db900ce (AR-954) OD-14, its *Replace…* on
-a8064a99. Not run in the window: OD-2 below 50 % zoom, the rename and Shift+Delete of OD-4, OD-5, and
+a8064a99; and on 2d1bd7b6 OD-16, before AR-963 was merged. Not run in the window: OD-2 below 50 % zoom, the rename and Shift+Delete of OD-4, OD-5, and
 the Model menu and Escape of OD-9. Their window tests cover them. OD-13 ran 2026-12-16 on 8a76683f in the window and
 through the MCP server, except the delete dialog, which Delete and a right click do not reach in the
 background: `element.remove` stood in for it, and a window test covers its words. OD-15 (AR-963) ran
@@ -57,6 +57,8 @@ diagram.
 - OD-15: such a value is picked in Properties from a list of the objects its attribute takes, each by
   its header (AR-963). Typing filters the list, the arrows and Enter pick, and Escape closes it.
   Objects that read alike say their package. A pick is one undo step.
+- OD-16: a value typed and not kept, being typed or refused, is unsaved work: the status bar and
+  `document.inspect` say so, and closing the project or quitting asks first, from a parked tab too.
 
 ## How to get to it (user POV)
 
@@ -183,6 +185,11 @@ Then:
   gone, and neither object changed. Open it again and give `owner` another object with `$V exec
   uml.slot.set`: the list closes, the panel says *This changed while you were choosing, so nothing was
   written. Choose again.*, whole and under no control, and the value is the one just given.
+- Not kept (OD-16): save, type `old` for age, Enter. `document.inspect` gives `"unsaved": true` and the
+  status bar *Unsaved changes*. Click `workspace.header.project.0.close`: the question shows
+  (`close-ask.save`, `.cancel`, `.discard`). Save keeps the tab, the status bar saying that a value
+  typed in Properties is not kept yet. After Cancel, press into the field and Escape: `"unsaved":
+  false`, and the tab closes without a question.
 - Compare OD-15 with `workspace-object-picker`, `-filtered`, `-several`, `-none`, `-alike` and
   `-narrow`.
 - Compare OD-11 and OD-12 with the offscreen screens `workspace-object-slots`, which is Figure 9.29 of UML

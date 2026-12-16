@@ -997,7 +997,7 @@ fn closing_with_a_description_being_typed_keeps_it_or_asks() {
         assert!(host.saves.lock().unwrap().is_empty(), "no save started");
         assert_eq!(h.state().tabs.len(), 1, "not closed away");
         assert!(h.state().tabs[0].closing.is_none());
-        assert!(h.state().tabs[0].close_error.as_deref().is_some_and(|e| e.contains("control")), "{:?}", h.state().tabs[0].close_error);
+        assert!(h.state().close_error().is_some_and(|e| e.words().contains("control")), "{:?}", h.state().tabs[0].close_error);
         assert!(h.state().panels.description.is_some(), "the draft is still there");
     }
 }
@@ -1892,7 +1892,7 @@ fn closing_without_asking_stops_on_the_works_refused_write() {
     assert_eq!(host.closed.lock().unwrap().as_slice(), [std::path::PathBuf::from(COMMERCE)]);
     host.closings.lock().unwrap().remove(0).send(Err("could not write".into())).unwrap();
     h.run_steps(2);
-    assert_eq!(h.state().tabs[0].close_error.as_deref(), Some("could not write"));
+    assert_eq!(h.state().tabs[0].close_error, Some(crate::CloseError::Said("could not write".into())));
 }
 
 /// A tab closed while another shows hands its last edit over before the host closes it, the rows
@@ -3739,7 +3739,7 @@ fn projects_open_in_tabs_that_keep_their_models_and_home_keeps_them_open() {
     // Refused, it comes back to the front, saying why.
     assert!(h.state().tabs.len() == 2 && !h.state().tabs[0].closing());
     assert_eq!(h.state().active, Some(0));
-    assert_eq!(h.state().close_error(), Some("the disk is full"));
+    assert_eq!(h.state().close_error(), Some(&crate::CloseError::Said("the disk is full".into())));
     let mut kept = schema_names(&h);
     kept.sort();
     assert_eq!(kept, ["crm", "shop"], "the project stays shown with its model");
@@ -3940,7 +3940,10 @@ fn a_project_opened_while_its_closing_is_refused_shows_its_tab() {
         h.state_mut().open_path(std::path::Path::new("/tmp/Shop.archforge"));
         host.closings.lock().unwrap().pop().unwrap().send(Err("the server would not stop".into())).unwrap();
         h.run_steps(3);
-        assert_eq!((h.state().tabs.len(), h.state().active, h.state().close_error()), (1, Some(0), Some("the server would not stop")));
+        assert_eq!(
+            (h.state().tabs.len(), h.state().active, h.state().close_error()),
+            (1, Some(0), Some(&crate::CloseError::Said("the server would not stop".into())))
+        );
         assert!(h.state().holding.reopen.is_empty(), "{theme:?}: the opening ran on the tab kept, not after the other opening");
         let (shop, tx) = host.opens.lock().unwrap().pop().expect("the other opening");
         tx.send(Ok(crate::Opened { name: "Shop".into(), path: shop, ..Default::default() })).unwrap();
@@ -16710,7 +16713,7 @@ fn a_project_whose_changes_cannot_be_written_closes_only_after_saying_its_change
     h.run_steps(2);
     host.closings.lock().unwrap().pop().expect("the host is asked").send(Err("the project server stopped".into())).unwrap();
     h.run_steps(2);
-    assert_eq!(h.state().close_error(), Some("the project server stopped"));
+    assert_eq!(h.state().close_error(), Some(&crate::CloseError::Said("the project server stopped".into())));
     // Closing again offers Close without writing, which asks once more.
     let at = rect_of(&h, "workspace.header.project.0.close").center();
     click(&mut h, at);

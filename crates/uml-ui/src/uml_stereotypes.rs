@@ -72,6 +72,26 @@ pub struct ValueEdit {
     pub refused: Option<String>,
 }
 
+/// The values `text`, typed into the field of a property of one value (`single`) or of several, gives.
+fn entered(text: &str, single: bool) -> Vec<String> {
+    if text.trim().is_empty() {
+        Vec::new()
+    } else if single {
+        vec![text.to_string()]
+    } else {
+        text.split(',').map(|v| v.trim().to_string()).collect()
+    }
+}
+
+/// Whether the property's value typed is not the one `store` has.
+pub(crate) fn unkept(store: &Store, edit: &ValueEdit) -> bool {
+    let of = |id| store.by_uuid(id);
+    let (Some(element), Some(stereotype), Some(property)) = (of(edit.element), of(edit.stereotype), of(edit.property)) else { return false };
+    let single = archforge_uml::modifiers::bounds(store, property).1 == Some(1);
+    applications::application(store, element, stereotype)
+        .is_some_and(|instance| applications::value_texts(store, instance, property) != entered(&edit.text, single))
+}
+
 /// The Stereotypes section's state: the picker's filter as typed, and a change refused, said
 /// under the section for its element.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -523,25 +543,17 @@ fn value_line(
                 inner_right = default_tag(&paint, p, field.right() - 6.0, field.center().y) - 6.0;
             }
             let hint = if default.is_empty() { "—" } else { &default };
-            let look = Field {
-                id: &id,
-                at: field,
-                right: inner_right,
-                hint,
-                refused: refused.as_deref(),
-                said,
-                escapes: false,
-                most: archforge_uml::values::MAX_TEXT,
-            };
-            let committed = matches!(crate::uml_values::field(cx, ui, p, look, &mut text), Typed::Left { .. });
-            if committed && editing.is_some() {
-                let values: Vec<String> = if text.trim().is_empty() {
-                    Vec::new()
-                } else if single {
-                    vec![text.clone()]
-                } else {
-                    text.split(',').map(|v| v.trim().to_string()).collect()
-                };
+            let look =
+                Field { id: &id, at: field, right: inner_right, hint, refused: refused.as_deref(), said, most: archforge_uml::values::MAX_TEXT };
+            let left = crate::uml_values::field(cx, ui, p, look, &mut text);
+            if left == Typed::Cancelled {
+                if let Some(uml) = uml_mut(cx.notation_states) {
+                    uml.stereotypes.value = None;
+                }
+                return below;
+            }
+            if matches!(left, Typed::Left { .. }) && editing.is_some() {
+                let values = entered(&text, single);
                 if values == typed && refused.is_none() {
                     if let Some(uml) = uml_mut(cx.notation_states) {
                         uml.stereotypes.value = None;
