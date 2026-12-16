@@ -1103,7 +1103,7 @@ fn remove(s: &mut S, ids: &[&String]) {
 fn losing(st: &Store, root: &str) -> Vec<(String, usize)> {
     let mut losing: Vec<_> = objects::slots_losing_values(st, obj(st, root))
         .into_iter()
-        .map(|(s, n)| (objects::slot_names(st, &[s].into()).remove(&s).unwrap(), n))
+        .map(|(s, n)| (objects::slot_names(st, &[s].into(), &Default::default()).remove(&s).unwrap(), n))
         .collect();
     losing.sort();
     losing
@@ -1895,7 +1895,7 @@ fn a_card_tells_two_attributes_of_one_name_apart() {
     let aged = attribute(&mut f.s, &wine, "age", json!({}));
     let mut classifiers: Vec<String> =
         objects::classifiers_of(f.s.doc(), obj(f.s.doc(), &f.don)).into_iter().map(|c| f.s.doc().uuid(c).unwrap().to_string()).collect();
-    classifiers.push(wine);
+    classifiers.push(wine.clone());
     run(&mut f.s, "uml.object.set", json!({ "object": f.don, "classifiers": classifiers }));
     let age = f.id("age");
     f.set("salary", json!(["100"]));
@@ -1904,6 +1904,13 @@ fn a_card_tells_two_attributes_of_one_name_apart() {
     f.set(&aged, json!(["7"]));
     let rows = f.rows(&d);
     assert_eq!(rows, ["salary = 100", "^Person::age = 30", "Wine::age = 7"]);
+    // Classes of long names are cut in the middle, so the attribute and its value stay in the row.
+    let long = "n".repeat(100);
+    for (class, end) in [(f.person.clone(), "One"), (wine, "Two")] {
+        run(&mut f.s, "uml.class.rename", json!({ "class": class, "name": format!("{long}{end}") }));
+    }
+    let (start, rest) = ("n".repeat(20), "n".repeat(17));
+    assert_eq!(f.rows(&d)[1..], [format!("^{start}…{rest}One::age = 30"), format!("{start}…{rest}Two::age = 7")]);
 }
 
 /// A tag a file gives under another id than Archforge makes shows its type, and the type is hidden and

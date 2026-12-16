@@ -39,6 +39,7 @@
 //! stereotype application through these.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use archforge_diagram::ProjectView;
 use archforge_diagram::figure::{CardTitle, TitleClassifier};
@@ -459,10 +460,10 @@ pub fn object_of(store: &Store, s: Obj) -> Option<Obj> {
 /// Each slot of `named` by what holds it and its feature, `don.age`: an object by its name, or its
 /// header when it has none, `: Person`; a link by its text in Models, a literal by its name, and a
 /// stereotype application by its stereotype and its element, `«Entity» Order.owner`. The feature goes
-/// with its owners where its holder has a slot for another of its name. Slots that still read alike, as
-/// those of two objects without a name do, have their ids after. A holder's slots are read once,
-/// however many of them are named.
-pub fn slot_names(store: &Store, named: &BTreeSet<Obj>) -> BTreeMap<Obj, String> {
+/// with its owners where its holder has a slot for another of its name. A slot that still reads as
+/// another, or whose holder reads as another of `beside`, the objects it is seen with, as two without
+/// a name do, has its id after. A holder's slots are read once, however many of them are named.
+pub fn slot_names(store: &Store, named: &BTreeSet<Obj>, beside: &BTreeSet<Obj>) -> BTreeMap<Obj, String> {
     let feature_of = |s: Obj| store.get(s, slot::DEFINING_FEATURE).ok().and_then(|v| v.as_ref()).filter(|f| store.is_alive(*f));
     let holder_said = |o: Obj| match crate::applications::stereotype_of(store, o) {
         Some(stereotype) => {
@@ -472,6 +473,8 @@ pub fn slot_names(store: &Store, named: &BTreeSet<Obj>) -> BTreeMap<Obj, String>
         None if crate::links::is_link(store, o) => crate::links::row_text(store, o),
         None => crate::links::object_said(store, o),
     };
+    let mut seen: BTreeMap<String, usize> = BTreeMap::new();
+    beside.iter().for_each(|o| *seen.entry(holder_said(*o)).or_default() += 1);
     let mut holders: BTreeMap<Obj, (String, BTreeMap<Obj, String>)> = BTreeMap::new();
     let said = |s: Obj| {
         let Some(o) = holder(store, s) else { return (s, String::new()) };
@@ -486,66 +489,72 @@ pub fn slot_names(store: &Store, named: &BTreeSet<Obj>) -> BTreeMap<Obj, String>
     let mut read: BTreeMap<String, usize> = BTreeMap::new();
     names.values().for_each(|name| *read.entry(name.clone()).or_default() += 1);
     for (s, name) in &mut names {
-        if read.get(name).is_some_and(|n| *n > 1) {
+        let held_by = holder(store, *s).filter(|o| beside.contains(o)).map(holder_said);
+        if read.get(name).is_some_and(|n| *n > 1) || held_by.and_then(|o| seen.get(&o)).is_some_and(|n| *n > 1) {
             *name = format!("{name} {}", uuid_of(store, *s).unwrap_or_default());
         }
     }
     names
 }
 
+/// The most characters of a name a card writes where it says a feature with its owners, so the
+/// attribute and its value stay in the row.
+const NAME_APART: usize = 40;
+
 /// The slots among `held` whose features share their name with another's of them, each with its
-/// feature told apart ([`told_apart`]), `Person::age`, in `chars` characters at most. A card asks this
-/// every frame, so no name is copied but those, and none further.
-pub(crate) fn named_apart(store: &Store, held: &[Obj], chars: usize) -> BTreeMap<Obj, String> {
+/// feature told apart ([`told_apart`]), `Person::age`, each name cut to [`NAME_APART`]. A card asks this every
+/// frame, so no name is copied but those.
+pub(crate) fn named_apart(store: &Store, held: &[Obj]) -> BTreeMap<Obj, String> {
     let feature_of = |s: Obj| store.get(s, slot::DEFINING_FEATURE).ok().and_then(|v| v.as_ref()).filter(|f| store.is_alive(*f));
-    let mut by_name: BTreeMap<std::sync::Arc<str>, BTreeSet<Obj>> = BTreeMap::new();
+    let mut by_name: BTreeMap<Arc<str>, BTreeSet<Obj>> = BTreeMap::new();
     for f in held.iter().filter_map(|s| feature_of(*s)) {
         if let Some(name) = crate::figures::shared_name(store, f) {
             by_name.entry(name).or_default().insert(f);
         }
     }
-    let alike: BTreeMap<Obj, String> = by_name.into_values().filter(|f| f.len() > 1).flat_map(|f| told_apart(store, f, chars)).collect();
+    let alike: BTreeMap<Obj, String> = by_name.into_values().filter(|f| f.len() > 1).flat_map(|f| told_apart(store, f, NAME_APART)).collect();
     if alike.is_empty() {
         return BTreeMap::new();
     }
     held.iter().filter_map(|s| Some((*s, alike.get(&feature_of(*s)?)?.clone()))).collect()
 }
 
-/// Each of `features` by the shortest of these that no other of them reads as: its name, `age`, with
-/// its class, `Person::age`, or with every owner's name, `Shop::Person::age`, the last in any case,
-/// written and compared to `chars` characters.
-fn told_apart(store: &Store, features: BTreeSet<Obj>, chars: usize) -> BTreeMap<Obj, String> {
-    let path = |f: Obj, most: usize| {
-        let below_the_model = |o: &Obj| store.class_of(*o).ok() != Some(archforge_core::MODEL);
-        let owner = |o: &Obj| store.container(*o).ok().flatten().map(|(owner, _)| owner).filter(below_the_model);
-        let owners = std::iter::successors(Some(f), owner);
-        let named: Vec<Obj> = owners.take(most).collect();
-        let (mut said, mut room) = (String::new(), chars);
-        for (at, o) in named.iter().rev().enumerate() {
-            let name = crate::figures::shared_name(store, *o).unwrap_or_default();
-            for c in if at == 0 { "" } else { "::" }.chars().chain(name.chars()).take(room) {
-                said.push(c);
-                room -= 1;
-            }
-        }
-        said
-    };
+/// Each of `features` by its name behind as few of its owners' as tell it from the others, `age`,
+/// `Person::age`, `Shop::Person::age`, or behind all where none do, as a file may have it. Whole names
+/// are compared, shared and not copied; only then is each written, one longer than `each` characters by
+/// its start and its end.
+fn told_apart(store: &Store, features: BTreeSet<Obj>, each: usize) -> BTreeMap<Obj, String> {
+    let below_the_model = |o: &Obj| store.class_of(*o).ok() != Some(archforge_core::MODEL);
+    let owner = |o: Obj| store.container(o).ok().flatten().map(|(owner, _)| owner).filter(below_the_model);
+    let shared = |o: Obj| crate::figures::shared_name(store, o).unwrap_or_default();
+    let written = |path: &[Arc<str>]| path.iter().rev().map(|name| shortened(name, each)).collect::<Vec<_>>().join("::");
     let mut out = BTreeMap::new();
-    let mut alike = features;
-    for most in [1, 2, usize::MAX] {
-        let mut read: BTreeMap<String, Vec<Obj>> = BTreeMap::new();
-        for f in std::mem::take(&mut alike) {
-            read.entry(path(f, most)).or_default().push(f);
-        }
-        for (said, of) in read {
-            match of[..] {
-                [f] => drop(out.insert(f, said)),
-                _ => alike.extend(of),
+    // Those not told apart yet: each with the names that say it, its own first, and the owner to say next.
+    let mut alike: Vec<(Obj, Vec<Arc<str>>, Option<Obj>)> = features.into_iter().map(|f| (f, vec![shared(f)], owner(f))).collect();
+    while !alike.is_empty() {
+        let mut times: BTreeMap<Vec<Arc<str>>, usize> = BTreeMap::new();
+        alike.iter().for_each(|(_, path, _)| *times.entry(path.clone()).or_default() += 1);
+        for (f, mut path, next) in std::mem::take(&mut alike) {
+            match next.filter(|_| times.get(&path).is_some_and(|n| *n > 1)) {
+                Some(o) => {
+                    path.push(shared(o));
+                    alike.push((f, path, owner(o)));
+                }
+                None => drop(out.insert(f, written(&path))),
             }
         }
     }
-    out.extend(alike.into_iter().map(|f| (f, path(f, usize::MAX))));
     out
+}
+
+/// `name`, or its start and its end about an ellipsis when it has more than `most` characters.
+fn shortened(name: &str, most: usize) -> String {
+    if name.chars().nth(most).is_none() {
+        return name.to_string();
+    }
+    let half = most / 2;
+    let from = name.char_indices().rev().take(half).last().map_or(name.len(), |(at, _)| at);
+    name.chars().take(half).chain(['…']).chain(name.get(from..).unwrap_or_default().chars()).collect()
 }
 
 /// A slot as its row in Models, search and a comparison say it: its feature's name, ` = `, then
@@ -719,8 +728,11 @@ fn named_as_refusal(store: &Store, o: Obj, was: &[Obj], to: &[Obj]) -> Option<Co
         let ty = object_type(store, store.get(s, slot::DEFINING_FEATURE).ok()?.as_ref()?)?;
         (instance_of(store, was, ty) && !instance_of(store, to, ty)).then_some((s, ty))
     })?;
-    let (slot, object, ty) =
-        (slot_names(store, &BTreeSet::from([s])).into_values().collect::<String>(), crate::links::object_said(store, o), name_of(store, ty));
+    let (slot, object, ty) = (
+        slot_names(store, &BTreeSet::from([s]), &BTreeSet::new()).into_values().collect::<String>(),
+        crate::links::object_said(store, o),
+        name_of(store, ty),
+    );
     let said = format!("{slot} names {object} as an instance of {ty}, which it would no longer be; clear or change that value first");
     Some(refuse("classifiers", said).because(Reason::SlotNames(Box::new(SlotNames { slot: slot.into(), object: object.into(), ty: ty.into() }))))
 }

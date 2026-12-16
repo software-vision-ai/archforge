@@ -1055,7 +1055,7 @@ impl NotationUi for UmlUi {
             let line = trn("{n} value goes with it: {names}.", "{n} values go with it: {names}.", n(values.iter().map(|(_, n)| n).sum()));
             // Each on its own, so slots that read alike carry no ids, which mean nothing to a person.
             let mut names: Vec<String> =
-                values.iter().flat_map(|(s, _)| archforge_uml::objects::slot_names(store, &[*s].into()).into_values()).collect();
+                values.iter().flat_map(|(s, _)| archforge_uml::objects::slot_names(store, &[*s].into(), &Default::default()).into_values()).collect();
             names.sort();
             said.push(fmt(&line, &[("names", &names.join(", "))]));
         }
