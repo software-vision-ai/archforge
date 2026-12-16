@@ -395,35 +395,53 @@ pub fn object_of(store: &Store, s: Obj) -> Option<Obj> {
     (prop == instance_specification::SLOT && is_object(store, holder)).then_some(holder)
 }
 
-/// Each of `named` by its object and its feature, `don.age`: the object by its header, `: Person`, when
-/// it has no name of its own, and the feature with its classifier, `don.Person::age`, where the object
-/// has a slot for another feature of the same name.
-pub fn slot_names(store: &Store, named: &[Obj]) -> Vec<String> {
+/// Each slot of `named` by its object and its feature, `don.age`: the object by its header,
+/// `: Person`, when it has no name of its own, and the feature with its owners where the object has a
+/// slot for another of its name. An object's slots are read once, however many of them are named.
+pub fn slot_names(store: &Store, named: &BTreeSet<Obj>) -> BTreeMap<Obj, String> {
     let feature_of = |s: Obj| store.get(s, slot::DEFINING_FEATURE).ok().and_then(|v| v.as_ref()).filter(|f| store.is_alive(*f));
-    // The features each object has slots for, by their names.
-    let mut features: BTreeMap<Obj, BTreeMap<String, BTreeSet<Obj>>> = BTreeMap::new();
-    for o in named.iter().filter_map(|s| object_of(store, *s)) {
-        features.entry(o).or_insert_with(|| {
-            let mut by_name: BTreeMap<String, BTreeSet<Obj>> = BTreeMap::new();
-            for f in slots(store, o).into_iter().filter_map(feature_of) {
-                by_name.entry(name_of(store, f)).or_default().insert(f);
-            }
-            by_name
+    let mut objects: BTreeMap<Obj, (String, BTreeMap<Obj, String>)> = BTreeMap::new();
+    let said = |s: Obj| {
+        let Some(o) = object_of(store, s) else { return (s, String::new()) };
+        let (object, features) = objects.entry(o).or_insert_with(|| {
+            let own = name_of(store, o);
+            let features = slots(store, o).into_iter().filter_map(feature_of).collect();
+            (if own.is_empty() { header(store, o) } else { own }, told_apart(store, features))
         });
-    }
-    let said = |s: &Obj| {
-        let (object, feature) = (object_of(store, *s), feature_of(*s));
-        let name = feature.map(|f| name_of(store, f)).unwrap_or_default();
-        let alike = object.and_then(|o| features.get(&o)?.get(&name)).is_some_and(|f| f.len() > 1);
-        let owner = feature.filter(|_| alike).and_then(|f| store.container(f).ok().flatten());
-        let owner = owner.map(|(c, _)| format!("{}::", name_of(store, c))).unwrap_or_default();
-        let object = object.map(|o| match name_of(store, o) {
-            name if name.is_empty() => header(store, o),
-            name => name,
-        });
-        format!("{}.{owner}{name}", object.unwrap_or_default())
+        let feature = feature_of(s).and_then(|f| features.get(&f)).map_or("", String::as_str);
+        (s, format!("{object}.{feature}"))
     };
-    named.iter().map(said).collect()
+    named.iter().copied().map(said).collect()
+}
+
+/// Each of `features` by the shortest of these that no other of them reads as: its name, `age`, with
+/// its class, `Person::age`, with every owner's name, `Shop::Person::age`, and that with its id, where
+/// a file or a merge gave two of one path.
+fn told_apart(store: &Store, features: BTreeSet<Obj>) -> BTreeMap<Obj, String> {
+    let path = |f: Obj, most: usize| {
+        let below_the_model = |o: &Obj| store.class_of(*o).ok() != Some(archforge_core::MODEL);
+        let owner = |o: &Obj| store.container(*o).ok().flatten().map(|(owner, _)| owner).filter(below_the_model);
+        let owners = std::iter::successors(Some(f), owner);
+        let mut names: Vec<String> = owners.take(most).map(|o| name_of(store, o)).collect();
+        names.reverse();
+        names.join("::")
+    };
+    let mut out = BTreeMap::new();
+    let mut alike = features;
+    for most in [1, 2, usize::MAX] {
+        let mut read: BTreeMap<String, Vec<Obj>> = BTreeMap::new();
+        for f in std::mem::take(&mut alike) {
+            read.entry(path(f, most)).or_default().push(f);
+        }
+        for (said, of) in read {
+            match of[..] {
+                [f] => drop(out.insert(f, said)),
+                _ => alike.extend(of),
+            }
+        }
+    }
+    out.extend(alike.into_iter().map(|f| (f, format!("{} {}", path(f, usize::MAX), uuid_of(store, f).unwrap_or_default()))));
+    out
 }
 
 /// A slot as its row in Models, search and a comparison say it: its feature's name, ` = `, then
