@@ -529,42 +529,6 @@ fn a_comparison_lists_no_shown_type_that_no_card_shows() {
     assert_eq!(changes(&s, &bare), [], "on neither side");
 }
 
-/// Nor does it list the type of a value past those a card lists, though the diagram has it shown
-/// (AR-953).
-#[test]
-fn a_comparison_lists_no_shown_type_past_a_cards_last_row() {
-    let (mut s, pkg) = shop();
-    let person = id(&mut s, "uml.class.add", json!({ "package": pkg, "name": "Person" }));
-    for name in ["many", "last", "past"] {
-        run(&mut s, "uml.attribute.add", json!({ "class": person, "name": name, "type": "Integer" }));
-    }
-    let d = diagram(&mut s, &pkg, "Family", Some(OBJECT_DIAGRAM_TYPE));
-    let don = id(&mut s, "uml.object.add", json!({ "package": pkg, "name": "don", "classifiers": [person] }));
-    run(&mut s, "diagram.place", json!({ "diagram": d, "element": don }));
-    // All the rows but one, as a file may hold them.
-    let (tables, junctions) = NOTATIONS.storage();
-    let mut filed = NOTATIONS.store(ids(1 << 40)).unwrap();
-    rows::restore(&mut filed, &state(s.doc()), &tables, &junctions).unwrap();
-    let named = |st: &Store, name: &str| st.alive().find(|o| archforge_core::name_of(st, *o) == name).unwrap();
-    let (object, many) = (named(&filed, "don"), named(&filed, "many"));
-    for _ in 1..archforge_uml::figures::MAX_CARD_ROWS {
-        let slot = filed.create(archforge_uml::SLOT).unwrap();
-        filed.set(slot, archforge_uml::slot::DEFINING_FEATURE, Value::Ref(many)).unwrap();
-        filed.push(object, archforge_uml::instance_specification::SLOT, Value::Ref(slot)).unwrap();
-    }
-    let mut s = NOTATIONS.session_from_rows(&state(&filed), ids(1 << 41)).unwrap();
-    for name in ["last", "past"] {
-        run(&mut s, "uml.slot.set", json!({ "object": don, "feature": name, "values": ["1"] }));
-    }
-    for (name, listed) in [("last", 1), ("past", 0)] {
-        let before = state(s.doc());
-        run(&mut s, "uml.slot.show-type", json!({ "diagram": d, "object": don, "feature": name, "show": true }));
-        let found = classified(&NOTATIONS, &before, &state(s.doc()), |_| {}).unwrap();
-        assert_eq!(found.iter().filter(|f| f.value_types.is_some()).count(), listed, "{name}: {found:?}");
-        assert_eq!(found.len(), listed, "{name}: {found:?}");
-    }
-}
-
 /// A diagram's type limits its toolbar, never what it holds (AR-961): `diagram.place`, which an
 /// agent's `diagram_place` runs, places a package and a classifier of every kind on a class, a
 /// package and an object diagram alike.

@@ -112,8 +112,9 @@ pub(crate) fn inherited_among(store: &Store, o: Obj, held: &[Obj]) -> BTreeSet<O
     foreign.into_iter().filter(|(_, f)| may.contains(f)).map(|(s, _)| s).collect()
 }
 
-/// Whether the feature of the slot `s` has a type its row can show.
-fn is_typed(store: &Store, s: Obj) -> bool {
+/// Whether the feature of the slot `s` has a type its row can show. A diagram's setting to show it says
+/// something only then, and stays as it was set whatever rows the card has room for.
+pub fn is_typed(store: &Store, s: Obj) -> bool {
     feature_of(store, s).is_some_and(|f| crate::figures::type_name(store, f).is_some())
 }
 
@@ -329,14 +330,6 @@ fn values_json(store: &Store, held: &[Obj]) -> Json {
     held.iter().flat_map(|s| values_of(store, *s)).map(said).collect()
 }
 
-/// Whether a card of the slot's object could show the type of the slot `s`: its feature has one, and
-/// the slot is among the rows a card may list. A diagram's setting to show it counts while it could,
-/// whatever the card's height and the zoom show of the rows just now.
-pub fn has_type_to_show(store: &Store, s: Obj) -> bool {
-    let listed = |o: Obj| slots(store, o).into_iter().take(crate::figures::MAX_CARD_ROWS).any(|l| l == s);
-    is_typed(store, s) && crate::objects::object_of(store, s).is_some_and(listed)
-}
-
 /// `uml.slot.list`: every feature an object may have a value for, in order, then each one a slot of
 /// it is left over for; with a diagram that shows the object, whether it is set to show each one's type.
 fn slot_list(ctx: &mut C<'_>, p: &Params) -> R {
@@ -357,7 +350,7 @@ fn slot_list(ctx: &mut C<'_>, p: &Params) -> R {
             "values": if held.is_empty() { Json::Null } else { values_json(store, &held) },
         });
         if let Some(d) = on {
-            row["type_shown"] = json!(crate::slot_types::shown_among(store, d, &held).into_iter().any(|s| has_type_to_show(store, s)));
+            row["type_shown"] = json!(crate::slot_types::shown_among(store, d, &held).into_iter().any(|s| is_typed(store, s)));
         }
         row
     };
@@ -418,7 +411,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             "List slots",
             &["Object", "Slot", "Value"],
             None,
-            "object: string; the object's id; every attribute it may have values for, its classifiers' own first, then those they inherit, the nearest first, each with its id, its name, the classifier that owns it and its type as {id, name}, its multiplicity, whether it is inherited, how many slots the object has for it, one at most unless a file or a merge gave more, and its values: null when it has no slot, else a list of each as it is typed, null for an explicit null and {kind, text} for a value no text gives back, such as an Expression; then each attribute a slot is left over for, though its classifiers no longer have it, with slottable false: uml.slot.clear takes it away\ndiagram: string = \"\"; the id of a UML structure diagram that shows the object, to say besides, in type_shown, whether that diagram is set to show each attribute's type, as uml.slot.show-type sets it; the setting stays while the card is too short for the row",
+            "object: string; the object's id; every attribute it may have values for, its classifiers' own first, then those they inherit, the nearest first, each with its id, its name, the classifier that owns it and its type as {id, name}, its multiplicity, whether it is inherited, how many slots the object has for it, one at most unless a file or a merge gave more, and its values: null when it has no slot, else a list of each as it is typed, null for an explicit null and {kind, text} for a value no text gives back, such as an Expression; then each attribute a slot is left over for, though its classifiers no longer have it, with slottable false: uml.slot.clear takes it away\ndiagram: string = \"\"; the id of a UML structure diagram that shows the object, to say besides, in type_shown, whether that diagram is set to show each attribute's type, as uml.slot.show-type sets it; false for one without a type, and kept while the card has no room for the row",
             has_objects,
             slot_list
         ),
