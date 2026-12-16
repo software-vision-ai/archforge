@@ -649,9 +649,8 @@ fn object_card(store: &Store, o: Obj, diagram: Obj) -> Card {
 /// [`crate::objects::slot_text`] writes it, `^` before an inherited feature and the type after one
 /// whose type the diagram shows ([`crate::slot_types`]), `^age : Integer = 42`, and two features of one
 /// name with their classes, `Person::age = 42`. A row starts at the
-/// card's inset, as a slot has neither a key mark nor a visibility. A card too narrow for a row cuts it at
-/// its end, the value first and never the feature before it, as a value says nothing without its feature;
-/// a wider card shows it.
+/// card's inset, as a slot has neither a key mark nor a visibility. It says where its value starts, so a
+/// card too narrow for it shortens both and hides neither.
 fn slot_rows(store: &Store, o: Obj, diagram: Obj, room: &mut usize, hidden: &mut usize) -> Vec<Row> {
     // The slots past the card's room are counted, never read.
     let slots = store.listed(o, crate::instance_specification::SLOT).unwrap_or_default();
@@ -665,7 +664,7 @@ fn slot_rows(store: &Store, o: Obj, diagram: Obj, room: &mut usize, hidden: &mut
     let chars = MAX_ROW.saturating_add(1);
     let apart = crate::objects::named_apart(store, &listed, chars);
     capped(listed, room, hidden, |s| {
-        let text = crate::objects::slot_words(
+        let (text, value_at) = crate::objects::slot_words(
             store,
             s,
             apart.get(&s).map(String::as_str),
@@ -673,7 +672,7 @@ fn slot_rows(store: &Store, o: Obj, diagram: Obj, room: &mut usize, hidden: &mut
             typed.contains(&s),
             chars,
         );
-        Row { lead: Lead::Flush, cut_anywhere: true, ..Row::plain(cut(text)) }
+        Row { lead: Lead::Flush, value_at: Some(value_at), ..Row::plain(cut(text)) }
     })
 }
 

@@ -2691,8 +2691,9 @@ name marks an attribute that the object's class inherits, as in `^name = "Don"`.
 several classes has values for two attributes of one name, the card writes the classes too, as in
 `Person::age = 30`. A line break in a value is written `↵`. An object without
 values has its header alone. The card grows to show each value that is set and keeps its width, and
-one undo takes the growth back with the value. A value too long for the card is cut at its end, so
-the attribute's name stays readable. A card you made shorter counts the rows it cannot show, such as
+one undo takes the growth back with the value. A value too long for the card is cut at its end. A
+name too long for both is shortened in its middle, so the start of the value always shows, as in
+`emergenc…Address = "Cro…`. A card you made shorter counts the rows it cannot show, such as
 `+ 2 more slots`.
 
 A diagram can show the type of a value too, one value at a time: `age : Integer = 42`. The choice

@@ -350,19 +350,26 @@ pub fn galley_rows(painter: &egui::Painter, text: &str, ty: Type, color: Colour,
 }
 
 /// How a row's text is set beside its plain form: slanted (an abstract member), underlined (a static
-/// one), and cut at any character where it does not fit rather than between two words.
+/// one), and with a value after so many bytes, ` = 42` after `age`, which stays in sight where the text
+/// does not fit: what is before it is shortened in its middle, then the value is cut at its end.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Marks {
     pub slanted: bool,
     pub underlined: bool,
-    pub cut_anywhere: bool,
+    pub value_at: Option<usize>,
 }
 
 /// [`text`] with its `marks`. The underline runs under the glyphs drawn, from the first to the end
 /// of the last (the ellipsis of a cut text too), a little under their baseline, in the text's
 /// colour and as thick as the text is large, so it reads in either appearance and at every zoom.
 pub fn text_marked(painter: &egui::Painter, at: Pos2, text: &str, ty: Type, color: Colour, width: Option<f32>, marks: Marks) -> Rect {
-    let g = laid_out(painter, &[Run { text, ty, color, slanted: marks.slanted }], width, 1, marks.cut_anywhere);
+    let set = |text: &str, width| laid_out(painter, &[Run { text, ty, color, slanted: marks.slanted }], width, 1, marks.value_at.is_some());
+    let mut g = set(text, width);
+    if let (true, Some(width), Some((label, value))) = (g.elided, width, marks.value_at.and_then(|at| text.split_at_checked(at)))
+        && let Some(shown) = value_in_sight(label, value, ty.size, width, |text| set(text, None))
+    {
+        g = set(&shown, Some(width));
+    }
     let rect = Rect::from_min_size(at, g.size());
     if marks.underlined {
         for row in &g.rows {
@@ -372,6 +379,28 @@ pub fn text_marked(painter: &egui::Painter, at: Pos2, text: &str, ty: Type, colo
     }
     painter.galley(at, g, color.into());
     rect
+}
+
+/// The room a value too wide for its row keeps from its label, in sizes of its text: its ` = ` and a few
+/// characters, on the narrowest card too.
+const VALUE_ROOM: f32 = 3.2;
+
+/// `label` and `value`, too wide together for `width`, with the label shortened to its start and its end
+/// about an ellipsis, so that the value is whole, or has [`VALUE_ROOM`] where it is wider than that;
+/// none where the label leaves it that already. `set` lays a text out uncut.
+fn value_in_sight(label: &str, value: &str, size: f32, width: f32, set: impl Fn(&str) -> std::sync::Arc<egui::Galley>) -> Option<String> {
+    let named = set(label);
+    let room = width - set(value).size().x.min(size * VALUE_ROOM);
+    if named.size().x <= room {
+        return None;
+    }
+    // A pixel or so less, as letters set side by side may take more than each alone.
+    let each = (room - set("…").size().x - width / 100.0) / 2.0;
+    let glyphs: Vec<_> = named.rows.iter().flat_map(|row| row.glyphs.iter()).collect();
+    let start = glyphs.iter().take_while(|g| g.max_x() <= each).count();
+    let end = glyphs.iter().rev().take_while(|g| named.size().x - g.pos.x <= each).count();
+    let last = label.chars().count().saturating_sub(end);
+    Some(label.chars().take(start).chain(['…']).chain(label.chars().skip(last)).chain(value.chars()).collect())
 }
 
 /// Underlines the character at `index` of `g`, laid out to be drawn from `at`, as [`text_marked`]

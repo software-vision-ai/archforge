@@ -1141,8 +1141,8 @@ fn draw_rows(inner: &egui::Painter, p: &Palette, card: &archforge_diagram::figur
                 }
                 let text_x = rect.left() + text_start(row) * z;
                 let room_x = (rect.right() - CARD_INSET * z - text_x - if row.linked { 18.0 * z } else { 0.0 }).max(0.0);
-                // An abstract operation slanted, a static member underlined, a value cut anywhere.
-                let marks = ux::Marks { slanted: row.slanted, underlined: row.underlined, cut_anywhere: row.cut_anywhere };
+                // An abstract operation slanted, a static member underlined, a value kept in sight.
+                let marks = ux::Marks { slanted: row.slanted, underlined: row.underlined, value_at: row.value_at };
                 let drawn = ux::text_marked(inner, pos2(text_x, y), &row.text, types::UI.scaled(z), p.text, Some(room_x), marks);
                 if row.linked {
                     ux::icon(inner, pos2(drawn.right() + 6.0 * z, y + 6.0 * z), &icons::LINK, 12.0 * z, p.text_secondary);

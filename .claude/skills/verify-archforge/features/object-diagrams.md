@@ -25,7 +25,8 @@ Shift+Delete of OD-4, and OD-5. Their window tests cover them.
   diagram are refused, each with its reason.
 - OD-8: the card lists the object's values under its header, one row each: `name = "Don"`, `^` before
   an inherited attribute, several joined by `, `. The card grows to show a value set and keeps its
-  width, a value too long is cut at its end, and undo and redo take the row and its growth away and
+  width, a value too long is cut at its end, an attribute's name too long for both is shortened in its
+  middle so the value stays in sight, and undo and redo take the row and its growth away and
   back. Without a value the card is its header alone.
 - OD-9: `uml.slot.show-type` has one diagram show the type of one value, `age : Integer = 42`. The
   choice is saved, another diagram keeps its own, and a comparison lists it as the diagram's change.
@@ -86,7 +87,8 @@ Then:
   `$V exec uml.slot.set "{\"object\":\"$DON\",\"feature\":\"name\",\"values\":[\"Don\"]}"` don's node has
   `"rows": ["name = \"Don\""]`, a greater `height` and the same `width`, and `$V shot object-values`
   shows the row under a line below the header. The same on `sue` reads `^name = "Don"`. Set a value
-  longer than the card: the row is cut at its end, the name still readable. `$V app engine.undo '{}'` and
+  longer than the card: the row is cut at its end, the name still readable; on a card made narrower
+  (`diagram.resize`) the name is shortened in its middle and the value's start stays. `$V app engine.undo '{}'` and
   `engine.redo` take the row and the height away and back.
 - Types (OD-9): `$V exec uml.slot.show-type
   "{\"diagram\":\"$D\",\"object\":\"$DON\",\"feature\":\"age\",\"show\":true}"` once `age` is set: its row reads
