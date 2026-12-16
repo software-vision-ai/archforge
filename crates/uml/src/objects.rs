@@ -9,8 +9,10 @@
 //!
 //! What an object depends on stays while it does (AR-948): a classifier that classifies it is not
 //! removed, nor is a property one of its slots holds a value of ([`removal_refusal`]), nor a
-//! literal or an object one of its values names ([`named_refusal`]), and such a property keeps a
-//! type its values read in and bounds they fit ([`reshape_refusal`]). A link's are guarded alike,
+//! literal one of its values names ([`named_refusal`]), and such a property keeps a type its values
+//! read in and bounds they fit ([`reshape_refusal`]). Another object its values name is no such
+//! thing: removed, it takes those values along, and each slot that leaves without one
+//! ([`values_naming`], AR-955). A link's are guarded alike,
 //! the association that classifies it and the ends its slots name objects at, and it is named as a
 //! link, to be removed first, as `element.remove` removes one (AR-964). An empty slot holds no value
 //! to lose, and a slot no instance holds no object's, so either goes with its property
@@ -78,18 +80,6 @@ fn guarded(store: &Store, o: Obj) -> bool {
     store.is_alive(o)
         && store.class_of(o).is_ok_and(|c| store.universe().conforms(c, TypeRef::Class(INSTANCE_SPECIFICATION)))
         && !crate::applications::is_application(store, o)
-}
-
-/// Whether the value `v` sits in the slot of a guarded instance ([`guarded`]): an object's value,
-/// never a stereotype's.
-pub(crate) fn in_guarded_slot(store: &Store, v: Obj) -> bool {
-    store
-        .container(v)
-        .ok()
-        .flatten()
-        .filter(|(_, prop)| *prop == slot::VALUE)
-        .and_then(|(s, _)| store.container(s).ok().flatten())
-        .is_some_and(|(holder, _)| guarded(store, holder))
 }
 
 /// What a refusal names `o` as: a literal, a link, or else an object.
@@ -229,16 +219,16 @@ pub fn removal_refusal(store: &Store, key: &str, root: Obj, taken: &BTreeSet<Obj
     Ok(empty)
 }
 
-/// The refusal to take away, in one removal that takes along `taken`, a literal or an object a
-/// value in an object's slot names while the object stays, as `taken` does not hold it, whatever
-/// classifies the object: the value would go with what it names. It names the first instance taken
-/// that an instance other than a literal names, else the first a literal names, stopping at the
-/// first, the property of the first slot found naming it and the instances whose slot of that
-/// property names it, as `the object alice sets status to Active; clear it first`,
-/// `the object carol sets friend to dave; clear it first`, or, when no object does,
+/// The refusal to take away, in one removal that takes along `taken`, a literal a value in an
+/// object's slot names while the object stays, as `taken` does not hold it, whatever classifies the
+/// object: the value would go with what it names. It names the first literal taken that an instance
+/// other than a literal names, else the first a literal names, stopping at the first, the property
+/// of the first slot found naming it and the instances whose slot of that property names it, as
+/// `the object alice sets status to Active; clear it first`, or, when no object does,
 /// `the literal Active sets next to Retired; change it in the file first`, typed as
 /// [`Reason::ObjectsName`]. Never a stereotype's value, which
-/// [`crate::applications::literal_refusal`] keeps.
+/// [`crate::applications::literal_refusal`] keeps, nor an object, which takes the values naming it
+/// along ([`values_naming`], AR-955).
 pub fn named_refusal(store: &Store, taken: &BTreeSet<Obj>) -> Option<CommandError> {
     let stays = |o: Obj| guarded(store, o) && !taken.contains(&o);
     let naming = |l: Obj| {
@@ -250,7 +240,7 @@ pub fn named_refusal(store: &Store, taken: &BTreeSet<Obj>) -> Option<CommandErro
         })
     };
     let mut found = None;
-    for l in taken.iter().copied().filter(|l| guarded(store, *l)) {
+    for l in taken.iter().copied().filter(|l| store.class_of(*l).ok() == Some(ENUMERATION_LITERAL)) {
         if let Some((p, _)) = naming(l).find(|(_, o)| instance_kind(store, *o) != Instance::Literal) {
             found = Some((l, p));
             break;
@@ -265,6 +255,40 @@ pub fn named_refusal(store: &Store, taken: &BTreeSet<Obj>) -> Option<CommandErro
         Reason::ObjectsName(Box::new(ObjectsName { named: named.as_str().into(), property: property.as_str().into(), objects, count, kind }))
     };
     refusal(store, "ids", &objects, CLEARED, said, reason)
+}
+
+/// The values that name any of `taken`, each with what it names, an object, a link or a literal:
+/// what a removal of `taken` takes along first, wherever they sit, as an InstanceValue needs its
+/// instance (UML 2.5.1 §9.9.10). They sit in the slots of objects, links, literals and stereotype
+/// applications, and in attributes' defaults.
+pub(crate) fn naming(store: &Store, taken: impl IntoIterator<Item = Obj>) -> Vec<(Obj, Obj)> {
+    let naming = |named: Obj| store.referring(named).filter(|(_, prop)| *prop == instance_value::INSTANCE).map(move |(v, _)| (v, named));
+    taken.into_iter().flat_map(naming).collect()
+}
+
+/// The slot that holds the value `v`, none for a value elsewhere, such as an attribute's default.
+pub(crate) fn slot_holding(store: &Store, v: Obj) -> Option<Obj> {
+    store.container(v).ok().flatten().filter(|(_, prop)| *prop == slot::VALUE).map(|(s, _)| s)
+}
+
+/// The slots that lose a value as `root` is removed and would stay otherwise, each with how many it
+/// loses (AR-955): those whose values name (`naming`) an object or a link the removal takes, as an
+/// object takes itself, and a package with no parent every object it holds. A slot of something that
+/// goes too, as a link at the object or a stereotype application does, is never among them, and
+/// nor is any for a nested package, which hands its objects up. None for a literal, which its values
+/// keep ([`named_refusal`]).
+pub fn values_naming(store: &Store, root: Obj) -> Vec<(Obj, usize)> {
+    let taken = crate::commands::taken_with(store, root);
+    let named = taken.iter().copied().filter(|o| store.class_of(*o).ok() == Some(INSTANCE_SPECIFICATION));
+    let mut out = std::collections::BTreeMap::new();
+    for (v, _) in naming(store, named) {
+        let Some(s) = slot_holding(store, v).filter(|s| !taken.contains(s)) else { continue };
+        let on = holder(store, s).and_then(|holder| crate::profiles::element_of(store, holder));
+        if !on.is_some_and(|e| taken.contains(&e)) {
+            *out.entry(s).or_insert(0) += 1;
+        }
+    }
+    out.into_iter().collect()
 }
 
 /// The refusal, under `key`, of the structural feature `property` taking the type `ty` while an
@@ -421,15 +445,20 @@ pub fn object_of(store: &Store, s: Obj) -> Option<Obj> {
     (prop == instance_specification::SLOT && is_object(store, holder)).then_some(holder)
 }
 
-/// A slot by its object and its feature, `don.age`, the object by its header, `: Person`, when it has
-/// no name of its own.
+/// A slot by what holds it and its feature, `don.age`: an object by its name, or its header when it
+/// has none, `: Person`; a link by its text in Models, a literal by its name, and a stereotype
+/// application by its stereotype and its element, `«Entity» Order.owner`.
 pub fn slot_name(store: &Store, s: Obj) -> String {
     let feature = store.get(s, slot::DEFINING_FEATURE).ok().and_then(|v| v.as_ref()).filter(|f| store.is_alive(*f));
-    let object = object_of(store, s).map(|o| match name_of(store, o) {
-        name if name.is_empty() => header(store, o),
-        name => name,
-    });
-    format!("{}.{}", object.unwrap_or_default(), feature.map(|f| name_of(store, f)).unwrap_or_default())
+    let said = |o: Obj| match crate::applications::stereotype_of(store, o) {
+        Some(stereotype) => {
+            let element = crate::profiles::element_of(store, o).map(|e| name_of(store, e)).unwrap_or_default();
+            format!("«{}» {element}", name_of(store, stereotype)).trim_end().to_string()
+        }
+        None if crate::links::is_link(store, o) => crate::links::row_text(store, o),
+        None => crate::links::object_said(store, o),
+    };
+    format!("{}.{}", holder(store, s).map(said).unwrap_or_default(), feature.map(|f| name_of(store, f)).unwrap_or_default())
 }
 
 /// A slot as its row in Models, search and a comparison say it: its feature's name, ` = `, then
@@ -469,7 +498,7 @@ pub(crate) fn has_objects(f: &Facts<'_, Store, ProjectView>) -> Result<(), &'sta
     if f.doc.alive().any(|o| is_object(f.doc, o)) { Ok(()) } else { Err(NO_OBJECTS) }
 }
 
-/// The package that holds the object `o`.
+/// What holds `o`: an object's package, or a slot's object.
 fn holder(store: &Store, o: Obj) -> Option<Obj> {
     store.container(o).ok().flatten().map(|(p, _)| p)
 }

@@ -1049,6 +1049,14 @@ impl NotationUi for UmlUi {
                 said.push(trn("{n} link goes with it.", "{n} links go with it.", n(links)));
             }
         }
+        // The values that name an object that goes, in slots that stay otherwise (AR-955).
+        let values = archforge_uml::objects::values_naming(store, obj);
+        if !values.is_empty() {
+            let line = trn("{n} value goes with it: {names}.", "{n} values go with it: {names}.", n(values.iter().map(|(_, n)| n).sum()));
+            let mut names: Vec<String> = values.iter().map(|(s, _)| archforge_uml::objects::slot_name(store, *s)).collect();
+            names.sort();
+            said.push(fmt(&line, &[("names", &names.join(", "))]));
+        }
         if !nested.is_empty() {
             let count = n(nested.len());
             let line = trn("{n} nested classifier goes with it: {names}.", "{n} nested classifiers go with it: {names}.", count);

@@ -1088,6 +1088,140 @@ fn a_value_follows_the_object_it_names() {
     assert_eq!(k.texts(&k.rex), ["owner = null"]);
 }
 
+/// Removes `ids`, the one slot values of other objects naming them going along, in one undo step,
+/// and checks that the model opens after it.
+fn remove(s: &mut S, ids: &[&String]) {
+    one_step(s, "element.remove", json!({ "ids": ids }));
+    assert_eq!(reopened(s, 1 << 41).first_problem(), None);
+}
+
+/// The slots that lose a value as `root` is removed, each by its name with how many it loses.
+fn losing(st: &Store, root: &str) -> Vec<(String, usize)> {
+    let mut losing: Vec<_> = objects::values_naming(st, obj(st, root)).into_iter().map(|(s, n)| (objects::slot_name(st, s), n)).collect();
+    losing.sort();
+    losing
+}
+
+/// Moves the package `id` out of its parent to the Model's top level, as a file may hold one.
+fn to_the_top(st: &mut Store, id: &str) {
+    let (p, model) = (obj(st, id), archforge_uml::commands::model(st).unwrap());
+    let (parent, prop) = st.container(p).unwrap().unwrap();
+    st.remove_value(parent, prop, &Value::Ref(p)).unwrap();
+    st.push(model, archforge_core::model::MEMBER, Value::Ref(p)).unwrap();
+}
+
+/// An object removed takes every value naming it along, in one undo step. A slot that keeps
+/// others keeps its id, their ids and their order; one left without a value goes, with the choice
+/// to show its type on a diagram, as a feature without a value has no slot.
+#[test]
+fn an_object_removed_takes_the_values_naming_it_along() {
+    let mut k = kennel();
+    let (jim, don, ann) = (k.jim.clone(), k.don.clone(), k.ann.clone());
+    k.set("walkers", json!(["don", "jim", "ann"]));
+    k.set("owner", json!(["jim"]));
+    let d = run(&mut k.s, "diagram.add", json!({ "kind": STRUCTURE_DIAGRAM, "element": k.p, "name": "D" }));
+    run(&mut k.s, "diagram.place", json!({ "diagram": d, "element": k.rex, "x": 0, "y": 0 }));
+    for feature in ["owner", "walkers"] {
+        run(&mut k.s, "uml.slot.show-type", json!({ "diagram": d, "object": k.rex, "feature": feature, "show": true }));
+    }
+    let shown = |st: &Store| slot_types::by_diagram(st).into_iter().map(|(_, slots)| slots.len()).sum::<usize>();
+    let kept = slots(k.s.doc(), obj(k.s.doc(), &k.rex)).remove(0);
+    assert_eq!(shown(k.s.doc()), 2);
+    assert_eq!(losing(k.s.doc(), &jim), [("rex.owner".to_string(), 1), ("rex.walkers".to_string(), 1)]);
+    remove(&mut k.s, &[&jim]);
+    assert_eq!((k.values("walkers"), k.values("owner")), (json!([item(&don, "don"), item(&ann, "ann")]), Json::Null));
+    let (slot, _, held) = kept;
+    let (now, left) = only_slot(k.s.doc(), &k.rex);
+    assert_eq!((now, left), (slot, vec![held[0].clone(), held[2].clone()]), "the slot and the values left are the same");
+    assert_eq!(shown(k.s.doc()), 1);
+}
+
+/// Whatever holds a value naming an object, the value goes with the object and never keeps it: in
+/// the slot of an object, a link, a literal, a stereotype application or an instance no package
+/// holds, and as an attribute's default, as a file may give each. A slot is named by what holds it.
+#[test]
+fn a_value_naming_an_object_goes_with_it_whatever_holds_it() {
+    let mut k = kennel();
+    let person = k.person.clone();
+    let knows = run(&mut k.s, "uml.association.add", json!({ "from": person, "to": person, "name": "knows" }));
+    let link = run(&mut k.s, "uml.link.add", json!({ "association": knows, "ends": [k.don, k.ann] }));
+    let status = run(&mut k.s, "uml.enumeration.add", json!({ "package": k.p, "name": "Status" }));
+    let active = run(&mut k.s, "uml.literal.add", json!({ "enumeration": status, "name": "Active" }));
+    let profile = run(&mut k.s, "uml.profile.add", json!({ "name": "Audit" }));
+    let entity = run(&mut k.s, "uml.stereotype.add", json!({ "profile": profile, "name": "Entity", "extends": ["Class"] }));
+    run(&mut k.s, "uml.profile.apply", json!({ "package": k.p, "profile": profile }));
+    let application = run(&mut k.s, "uml.stereotype.apply", json!({ "element": person, "stereotype": entity }));
+    let heir = attribute(&mut k.s, &k.dog.clone(), "heir", json!({ "type": person }));
+    let owner = listed(&mut k.s, &k.rex).into_iter().find(|r| r["name"] == "owner").unwrap()["id"].as_str().unwrap().to_string();
+    let mut st = reopened(&k.s, 1 << 40);
+    let (jim, owner, heir) = (obj(&st, &k.jim), obj(&st, &owner), obj(&st, &heir));
+    let loose = st.create(archforge_uml::INSTANCE_SPECIFICATION).unwrap();
+    st.set(loose, named_element::NAME, Value::str("loose")).unwrap();
+    let holders = [&k.rex, &link, &active, &application].map(|id| obj(&st, id));
+    for holder in holders.into_iter().chain([loose]) {
+        let v = values::make(&mut st, &Given::Instance(jim), None).unwrap();
+        file_slot(&mut st, holder, owner, &[v]);
+    }
+    let default = values::make(&mut st, &Given::Instance(jim), None).unwrap();
+    st.set(heir, property::DEFAULT_VALUE, Value::Ref(default)).unwrap();
+    k.s = session_over(st);
+    let names = ["Active.owner", "don —knows— ann.owner", "loose.owner", "rex.owner", "«Entity» Person.owner"];
+    assert_eq!(losing(k.s.doc(), &k.jim), names.map(|n| (n.to_string(), 1)));
+    let mut st = reopened(&k.s, 1 << 42);
+    to_the_top(&mut st, &k.p);
+    assert_eq!(losing(&st, &k.p), [("loose.owner".to_string(), 1)], "the others go with the package, the application with Person");
+    remove(&mut k.s, &[&k.jim]);
+    let st = k.s.doc();
+    assert!(!st.is_alive(jim) && !st.is_alive(default));
+    for holder in holders.into_iter().chain([loose]) {
+        let left = st.list(holder, instance_specification::SLOT).unwrap();
+        assert!(left.iter().all(|s| st.get(s.as_ref().unwrap(), slot::DEFINING_FEATURE).unwrap().as_ref() != Some(owner)), "{holder:?}");
+    }
+}
+
+/// What goes with the object anyway is no value it loses: its own naming it, one in an object
+/// removed with it, whichever is named first, and those of a link at it, which goes whole.
+#[test]
+fn what_goes_with_an_object_loses_no_value() {
+    let mut k = kennel();
+    let (don, jim, rex, person) = (k.don.clone(), k.jim.clone(), k.rex.clone(), k.person.clone());
+    one_step(&mut k.s, "uml.slot.set", json!({ "object": don, "feature": "boss", "values": ["don"] }));
+    let knows = run(&mut k.s, "uml.association.add", json!({ "from": person, "to": person, "name": "knows" }));
+    let link = run(&mut k.s, "uml.link.add", json!({ "association": knows, "ends": [don, jim] }));
+    assert_eq!(losing(k.s.doc(), &don), [], "its own value and the link's");
+    remove(&mut k.s, &[&don]);
+    assert!(k.s.doc().by_uuid(Uuid::parse(&link).unwrap()).is_none());
+    k.set("owner", json!(["jim"]));
+    for ids in [[&jim, &rex], [&rex, &jim]] {
+        remove(&mut k.s, &ids);
+        let gone = ids.map(|id| k.s.doc().by_uuid(Uuid::parse(id).unwrap()).is_none());
+        assert_eq!(gone, [true, true]);
+        k.s.undo().unwrap();
+    }
+}
+
+/// A package with no parent takes the objects it holds along, so the values naming them from
+/// outside go too; a nested one hands its objects up, so a value naming one stays.
+#[test]
+fn a_package_removed_takes_the_values_naming_the_objects_it_takes() {
+    let mut k = kennel();
+    let nested = run(&mut k.s, "uml.package.add", json!({ "name": "Nested", "parent": k.p }));
+    let [zoe, yan] = ["zoe", "yan"].map(|n| run(&mut k.s, "uml.object.add", json!({ "package": nested, "name": n, "classifiers": [k.person] })));
+    k.set("walkers", json!(["zoe", "jim", "yan"]));
+    k.set("owner", json!(["zoe"]));
+    assert_eq!(losing(k.s.doc(), &nested), []);
+    remove(&mut k.s, &[&nested]);
+    let jim = k.jim.clone();
+    assert_eq!(k.values("walkers"), json!([item(&zoe, "zoe"), item(&jim, "jim"), item(&yan, "yan")]));
+    k.s.undo().unwrap();
+    let mut st = reopened(&k.s, 1 << 40);
+    to_the_top(&mut st, &nested);
+    k.s = session_over(st);
+    assert_eq!(losing(k.s.doc(), &nested), [("rex.owner".to_string(), 1), ("rex.walkers".to_string(), 2)]);
+    remove(&mut k.s, &[&nested]);
+    assert_eq!((k.values("walkers"), k.values("owner")), (json!([item(&jim, "jim")]), Json::Null));
+}
+
 /// What a file or an older build kept for a feature of a class, the text of an expression or an
 /// InstanceValue naming a literal, is listed with its kind, as nothing typed gives it back, and is
 /// replaced by the object it is set to. An InstanceValue naming an object for a feature of another

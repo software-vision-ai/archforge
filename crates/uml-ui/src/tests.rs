@@ -5494,6 +5494,43 @@ fn deleting_an_object_says_its_links_go_with_it_and_a_link_goes_unsaid() {
     set_language("en");
 }
 
+/// Deleting an object says the values that name it, which go with it, counted and named by their
+/// slots, `1 value goes with it: rex.owner.`; deleting a package says those naming the objects it
+/// takes along, and a package that hands its objects up says none (AR-955).
+#[test]
+fn deleting_an_object_says_the_values_naming_it_go_with_it() {
+    let (mut tc, ids) = objects_model(1, false);
+    let s = tc.session.as_mut().unwrap();
+    let mut run = |cmd: &str, p: serde_json::Value| s.execute(cmd, &p).unwrap_or_else(|e| panic!("{cmd} {p}: {e:?}"));
+    let id = |key: &str| ids[key].to_string();
+    for (name, multiplicity) in [("boss", "1"), ("friends", "*")] {
+        run("uml.attribute.add", serde_json::json!({ "class": id("Person"), "name": name, "type": id("Person"), "multiplicity": multiplicity }));
+    }
+    for (object, feature, values) in [("don", "boss", ["jim"]), ("someone", "friends", ["p00"]), ("don", "friends", ["p00"])] {
+        run("uml.slot.set", serde_json::json!({ "object": id(object), "feature": feature, "values": values }));
+    }
+    let st = s.doc();
+    let of = |key: &str| st.by_uuid(ids[key]).unwrap();
+    assert_eq!(UmlUi.consequences(UIS, st, of("jim")), ["1 value goes with it: don.boss."]);
+    assert_eq!(UmlUi.consequences(UIS, st, of("p00")), ["2 values go with it: : Person.friends, don.friends."]);
+    assert!(UmlUi.consequences(UIS, st, of("Crowd")).is_empty(), "a nested package hands p00 up");
+    set_language("de");
+    assert_eq!(UmlUi.consequences(UIS, st, of("jim")), ["1 Wert geht mit: don.boss."]);
+    assert_eq!(UmlUi.consequences(UIS, st, of("p00")), ["2 Werte gehen mit: : Person.friends, don.friends."]);
+    set_language("en");
+    // Crowd with no parent, as a file may hold it, takes p00 along.
+    let (tables, junctions) = archforge_notations::NOTATIONS.storage();
+    let rows = archforge_mof::rows::snapshot(st, &tables, &junctions).unwrap();
+    let mut st = archforge_notations::NOTATIONS.store(Box::new(|| Uuid::v7(1_761_670_800_000, [0xee; 10]))).unwrap();
+    archforge_mof::rows::restore(&mut st, &rows, &tables, &junctions).unwrap();
+    let crowd = st.by_uuid(ids["Crowd"]).unwrap();
+    let (holder, prop) = st.container(crowd).unwrap().unwrap();
+    st.remove_value(holder, prop, &archforge_mof::Value::Ref(crowd)).unwrap();
+    let model = archforge_uml::commands::model(&st).unwrap();
+    st.push(model, archforge_core::model::MEMBER, archforge_mof::Value::Ref(crowd)).unwrap();
+    assert_eq!(UmlUi.consequences(UIS, &st, crowd), ["2 values go with it: : Person.friends, don.friends."]);
+}
+
 // Links in Models (AR-968).
 
 /// [`objects_model`] with two objects in Crowd, then the class Dog and the object rex : Dog in

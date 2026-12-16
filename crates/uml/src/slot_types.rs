@@ -4,8 +4,9 @@
 //! ([`archforge_diagram::marked`]): one per diagram, named [`TAG_MARK`] and the diagram's id, which
 //! lists the slots whose type the diagram shows.
 //!
-//! A slot leaves every list as it is cleared, or as its object or its feature is removed, and a
-//! diagram's tag is emptied as the diagram is removed; undo brings each back. An object taken off a
+//! A slot leaves every list as it is cleared, as its object or its feature is removed, or as the
+//! last object it names is, and a diagram's tag is emptied as the diagram is removed; undo brings
+//! each back. An object taken off a
 //! diagram keeps its slots listed, so it shows the same types when it is placed there again.
 
 use archforge_diagram::marked::Family;

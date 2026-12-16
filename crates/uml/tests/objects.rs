@@ -10,7 +10,7 @@
 use archforge_diagram::figure::{CARD_HEADER, CARD_INSET, CardTitle, Text, TitleClassifier, Tone};
 use archforge_diagram::rules::MAX_SIZE;
 use archforge_diagram::{Notation, ProjectView};
-use archforge_engine::{CommandError, EngineError, Instance, ObjectsName, Options, Reason, Session};
+use archforge_engine::{CommandError, EngineError, Instance, Options, Reason, Session};
 use archforge_mof::{CompositeSlabs, Obj, Store, Uuid, Value, rows};
 use archforge_uml::values::{self, Value as Given};
 use archforge_uml::{
@@ -431,9 +431,8 @@ fn set_replaces_the_classifiers_keeps_them_left_out_and_never_strands_a_value() 
 }
 
 /// `element.remove` removes an object with its slots and their values, as one undo step; with the
-/// class that classifies it, or the attribute it sets, it goes in the same step. An object another
-/// object's value names stays while that one does, typed; a stereotype application's instance stays
-/// out of reach, as UML does not remove it on its own.
+/// class that classifies it, or the attribute it sets, it goes in the same step. A stereotype
+/// application's instance stays out of reach, as UML does not remove it on its own.
 #[test]
 fn element_remove_takes_an_object_with_its_slots_and_never_an_application() {
     let mut s = session();
@@ -448,9 +447,6 @@ fn element_remove_takes_an_object_with_its_slots_and_never_an_application() {
     set_slot(&mut st, e, friend, &[Given::Instance(d)]);
     set_slot(&mut st, f, loyalty, &[Given::Integer(3)]);
     let mut s = session_over(st);
-    let named = refusal(&mut s, "element.remove", json!({ "ids": [don] }));
-    let reason = ObjectsName { named: "don".into(), property: "friend".into(), objects: Box::new(["eve".into()]), count: 1, kind: Instance::Object };
-    assert_eq!(named.reason, Some(Reason::ObjectsName(Box::new(reason))), "{}", named.message);
     let before = picture(s.doc());
     s.execute("element.remove", &json!({ "ids": [eve, don] })).unwrap();
     let st = s.doc();

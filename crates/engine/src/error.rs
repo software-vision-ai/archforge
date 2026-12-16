@@ -244,8 +244,7 @@ pub enum Reason {
     /// it to one value twice, so it stays as it is: `objects` names them while there are at most
     /// two told apart, else none, as they are counted (AR-948).
     ObjectsRepeat { name: Box<str>, objects: Box<[String]>, count: usize, kind: Instance },
-    /// A literal or an object that values objects, or literals, set of a property name, so it
-    /// stays (AR-948).
+    /// A literal that values objects, or literals, set of a property name, so it stays (AR-948).
     ObjectsName(Box<ObjectsName>),
     /// The element `name`, or its id when it has none, of `kind` as the notation names it, such as
     /// `"stereotype"` or `"association"`, classifies no object: an object's classifiers are the
@@ -994,7 +993,7 @@ pub struct ObjectsMisfit {
 /// What a [`Reason::ObjectsName`] names; boxed in the reason, so the error stays small.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ObjectsName {
-    /// The name of the literal or the object their values name.
+    /// The name of the literal their values name.
     pub named: Box<str>,
     /// The property whose values on them name it.
     pub property: Box<str>,
