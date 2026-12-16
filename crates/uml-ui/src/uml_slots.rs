@@ -16,8 +16,8 @@
 //! that moved on is written where it was typed ([`finish`]), never on the object shown next.
 
 use archforge_mof::{Obj, Store, Uuid};
-use archforge_uml::slots::Listed;
-use archforge_uml::values::{Held, ReadOnly, ValueForm};
+use archforge_uml::slots::{Listed, ReadBack, read_back};
+use archforge_uml::values::{ReadOnly, ValueForm};
 use egui::accesskit::{Role, Toggled};
 use egui::{Rect, Sense, Stroke, StrokeKind, pos2, vec2};
 use serde_json::json;
@@ -81,11 +81,11 @@ enum State {
 impl State {
     fn of(store: &Store, l: &Listed) -> State {
         let shown = |v: Obj| archforge_uml::values::show_within(store, v, archforge_uml::values::MAX_TEXT);
-        let held: Vec<(Held, String)> = l.values.iter().map(|v| (archforge_uml::values::held(store, *v), shown(*v))).collect();
-        let whole = |(held, shown): &(Held, String)| match held {
-            Held::ReadOnly(ReadOnly { kind, text }) if text.is_empty() => kind.clone(),
-            Held::ReadOnly(ReadOnly { kind, text }) => format!("{kind} · {text}"),
-            Held::Null | Held::Text(_) => shown.clone(),
+        let held: Vec<(ReadBack, String)> = l.values.iter().map(|v| (read_back(store, l.feature, *v), shown(*v))).collect();
+        let whole = |(held, shown): &(ReadBack, String)| match held {
+            ReadBack::ReadOnly(ReadOnly { kind, text }) if text.is_empty() => kind.clone(),
+            ReadBack::ReadOnly(ReadOnly { kind, text }) => format!("{kind} · {text}"),
+            ReadBack::Object(_) | ReadBack::Null | ReadBack::Text(_) => shown.clone(),
         };
         let cut = |v: String| v.chars().take(archforge_uml::values::MAX_TEXT).collect::<String>();
         let said = || held.iter().map(|v| cut(whole(v))).collect();
@@ -94,10 +94,10 @@ impl State {
         }
         match (l.slots.len(), held.as_slice()) {
             (0, _) => State::NotShown,
-            (1, [(Held::Null, _)]) => State::Null,
-            (1, _) if held.iter().any(|(v, _)| matches!(v, Held::ReadOnly(_))) => State::ReadOnly(said()),
+            (1, [(ReadBack::Null, _)]) => State::Null,
+            (1, _) if held.iter().any(|(v, _)| matches!(v, ReadBack::ReadOnly(_) | ReadBack::Object(_))) => State::ReadOnly(said()),
             (1, _) => {
-                let typed = |v| if let Held::Text(text) = v { text } else { String::new() };
+                let typed = |v| if let ReadBack::Text(text) = v { text } else { String::new() };
                 State::Given(held.into_iter().map(|(v, shown)| (typed(v), shown)).collect())
             }
             (n, _) => State::Stuck(said(), fmt(&tr(SEVERAL), &[("n", &n.to_string())])),
@@ -543,15 +543,15 @@ fn typed(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, at: Rect, line: &Line, va
 fn given(cx: &Ctx, object: Uuid, feature: Uuid) -> Vec<Option<String>> {
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return Vec::new() };
     let listed = store.by_uuid(object).map(|o| archforge_uml::slots::listed(store, o)).unwrap_or_default();
-    let values = listed.into_iter().find(|l| store.uuid(l.feature) == Ok(feature)).map(|l| l.values).unwrap_or_default();
-    let held: Vec<Held> = values.into_iter().map(|v| archforge_uml::values::held(store, v)).collect();
-    if held == [Held::Null] {
+    let Some(l) = listed.into_iter().find(|l| store.uuid(l.feature) == Ok(feature)) else { return Vec::new() };
+    let held: Vec<ReadBack> = l.values.iter().map(|v| read_back(store, l.feature, *v)).collect();
+    if held == [ReadBack::Null] {
         return Vec::new();
     }
     let text = |v| match v {
-        Held::Text(text) => Some(Some(text)),
-        Held::Null => Some(None),
-        Held::ReadOnly(_) => None,
+        ReadBack::Text(text) => Some(Some(text)),
+        ReadBack::Null => Some(None),
+        ReadBack::Object(_) | ReadBack::ReadOnly(_) => None,
     };
     held.into_iter().map(text).collect::<Option<_>>().unwrap_or_default()
 }

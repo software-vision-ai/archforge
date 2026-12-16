@@ -1290,10 +1290,12 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   share a name, whatever the case, while an object may share a class's. `uml_object_rename`
   renames it, or makes it anonymous with an empty name; `uml_object_move` puts it in another
   package; `uml_object_set` replaces its classifiers, refused while a slot one of them alone has
-  holds a value; `uml_object_list` lists a package's objects with their classifiers, and
-  `uml_object_instances` a classifier's instances: the objects it classifies itself, not those of
-  its subclasses, each with its header and package. An object is removed with its slots and the
-  links at it by `element_remove`; one another object's value names stays.
+  holds a value, and while a link has the object at an end, or an object's value names it, as an
+  instance of a type it would no longer be; `uml_object_list` lists a package's objects with their
+  classifiers, and `uml_object_instances` a classifier's instances: the objects it classifies
+  itself, not those of its subclasses, each with its header and package. An object is removed by
+  `element_remove` with its slots, the links at it and every value that names it; a slot left
+  without a value goes too.
 - **An object's values**: `uml_slot_set` gives an object the `values` of one attribute its
   classifiers have, their own or an inherited one, private ones too. Name the attribute by its id,
   or by its name while one of them has it. Each value is text read by the attribute's type, as for
@@ -1307,7 +1309,17 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   `{kind, text}` for a value made elsewhere that no text gives back, such as an OCL expression.
   Every edit elsewhere keeps such a value whole; setting the attribute replaces it. An attribute
   the object has a value for though its classifiers no longer have it comes last, with `slottable`
-  false: clear it. No text names another object as a value yet.
+  false: clear it.
+- **An object as a value**: an attribute typed by a class, an interface or an association class
+  takes objects as its `values`: instances of that type, of a class that specializes it or, for an
+  interface, of a class that realizes it. Give each object by its id, or by its name, whatever the
+  case, while one such object alone has it; an object without a name is given by its id. The value
+  follows the object, so it says the object's name after a rename. `uml_slot_list` and
+  `uml_slot_set` give such a value as `{id, name}`, the name being the object's header, `: Person`,
+  when it has none; `id` gives it back. Refused, each with its reason: a name or an id no object
+  has, a name several have, another element, an object of another class, and one object twice in a
+  unique attribute, by its id or its name. Text an older version kept for such an attribute is
+  listed as `{kind, text}` until the attribute is set again. A default of such a type stays text.
 - **An object's values on a diagram**: an object's card lists its values, `name = "Don"`, with `^`
   before an inherited attribute, and `uml_slot_set` makes a card that is too short high enough.
   `uml_slot_show_type` with `diagram`, `object`, `feature` and `show` has one diagram show the type
@@ -1319,8 +1331,9 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
 - **Links**: `uml_link_add` joins objects along an association, binary or n-ary, one object at
   each end: `ends` lists the objects by id in the order of the association's ends, or as
   `{end, object}` items, the end by its place from 0 or its id. Each object is an instance of its
-  end's type or of a classifier that specializes it; one object at several ends makes a link to
-  itself. The link goes in the package given, or in the package of the object at its first end.
+  end's type, of a classifier that specializes it or, for an interface, of a class that realizes
+  it; one object at several ends makes a link to itself. The link goes in the package given, or in
+  the package of the object at its first end.
   An association class makes no link yet, as its link would be an object too, and a qualified end
   takes no qualifier value. `uml_link_reconnect` moves one end of a link, by its place, onto
   another object; `uml_link_list` lists links by package or by object, each with its association

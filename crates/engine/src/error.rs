@@ -244,8 +244,7 @@ pub enum Reason {
     /// it to one value twice, so it stays as it is: `objects` names them while there are at most
     /// two told apart, else none, as they are counted (AR-948).
     ObjectsRepeat { name: Box<str>, objects: Box<[String]>, count: usize, kind: Instance },
-    /// A literal or an object that values objects, or literals, set of a property name, so it
-    /// stays (AR-948).
+    /// A literal that values objects, or literals, set of a property name, so it stays (AR-948).
     ObjectsName(Box<ObjectsName>),
     /// The element `name`, or its id when it has none, of `kind` as the notation names it, such as
     /// `"stereotype"` or `"association"`, classifies no object: an object's classifiers are the
@@ -263,9 +262,12 @@ pub enum Reason {
     /// A link of the association `association` has an object at each of its `ends`, in their
     /// order, and `given` objects were given (AR-964).
     EndCount { association: Box<str>, ends: usize, given: usize },
-    /// The object at a link's end is no instance of the end's type, nor of a classifier that
-    /// specializes it (AR-964).
+    /// The object at a link's end is no instance of the end's type, by a classifier that is it,
+    /// specializes it or realizes it (AR-964).
     EndMisfit(Box<EndMisfit>),
+    /// An object's slot names the object as an instance of its feature's type, which the object
+    /// would no longer be, so it keeps its classifiers (AR-955).
+    SlotNames(Box<SlotNames>),
     /// The association class `name` has links that are objects too, link objects, which are not
     /// made yet (AR-964).
     LinkObject { name: Box<str> },
@@ -852,8 +854,20 @@ pub enum ValueMisfit {
     /// `given` values, where the property's multiplicity allows `lower` to `upper`, none for no
     /// upper bound.
     Count { given: usize, lower: u64, upper: Option<u64> },
-    /// `value`, as typed and cut short, twice in a property that holds each value once.
+    /// `value`, as typed and cut short, twice in a property that holds each value once; an object
+    /// by its name or its header, however it was given.
     Twice { value: String },
+    /// `value`, as typed and cut short, is the name or the id of no object, where the feature's
+    /// values are objects (AR-955). One without a name is given by its id.
+    NoObject { value: String },
+    /// `count` objects the feature takes are named `name`, so one is given by its id (AR-955).
+    SeveralObjects { name: String, count: usize },
+    /// The element `name`, or its id when it has none, of `kind` as the notation names it, such as
+    /// `"class"` or `"link"`, is given where the feature's values are objects (AR-955).
+    NotAnObject { name: String, kind: &'static str },
+    /// The object `object`, by its name or its header, is no instance of `ty`, the feature's type
+    /// (AR-955).
+    NoInstance { object: String, ty: String },
 }
 
 /// What a value of a stereotype property's type is, in a [`ValueMisfit::Unread`].
@@ -982,7 +996,7 @@ pub struct ObjectsMisfit {
 /// What a [`Reason::ObjectsName`] names; boxed in the reason, so the error stays small.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ObjectsName {
-    /// The name of the literal or the object their values name.
+    /// The name of the literal their values name.
     pub named: Box<str>,
     /// The property whose values on them name it.
     pub property: Box<str>,
@@ -1007,6 +1021,17 @@ pub enum Instance {
     Link,
     /// An enumeration's literal.
     Literal,
+}
+
+/// What a [`Reason::SlotNames`] names; boxed in the reason, so the error stays small.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SlotNames {
+    /// The slot by its object and its feature, as `don.owner`.
+    pub slot: Box<str>,
+    /// The object it names, by its name or its header.
+    pub object: Box<str>,
+    /// The name of the feature's type.
+    pub ty: Box<str>,
 }
 
 /// What a [`Reason::EndMisfit`] names; boxed in the reason, so the error stays small.

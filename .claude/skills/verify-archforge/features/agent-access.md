@@ -16,9 +16,9 @@ Manual: `docs/manual/07-agents.md`.
 - AA-7: the object tools make, name, classify, move, list and remove objects in a package:
   `uml_object_add`, `uml_object_rename`, `uml_object_move`, `uml_object_set`, `uml_object_list`,
   `uml_object_instances` listing a classifier's instances, and `element_remove` taking an object
-  with its slots and the links at it. The link tools join objects along an association:
-  `uml_link_add`, `uml_link_reconnect` and `uml_link_list`, with `element_remove` taking a link
-  with its slots.
+  with its slots, the links at it and the values that name it. The link tools join objects along
+  an association: `uml_link_add`, `uml_link_reconnect` and `uml_link_list`, with `element_remove`
+  taking a link with its slots.
 - AA-8: the slot tools give an object its values: `uml_slot_set` sets one attribute its classifiers
   have or inherit, `uml_slot_clear` leaves it out again and `uml_slot_list` lists every attribute
   it may have a value for, with its values. `uml_slot_show_type` has a diagram show a value's type
@@ -106,6 +106,7 @@ Preconditions: a run with a project open.
     2026-12-15 on afbf9a07: after a save, changing `age` shows one change in Versions, named
     `don : Employee / age = 44`, and every value is the same, in order, after a close and a reopen.
     The removal of `age` once cleared was not driven.
+  - A value that names an object is OD-11 of [object-diagrams.md](object-diagrams.md).
 - AA-4: call a change tool such as `uml_package_add` with `{"name": "Billing"}`, then check with
   `$V exec uml.package.list '{}'` and `$V app document.inspect` (a new undo step). Not yet driven.
 - AA-5: the same exchange through `cli mcp --bridge <port> --read-only` must list no change tools

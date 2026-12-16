@@ -8,7 +8,7 @@
 
 use archforge_diagram::ProjectView;
 use archforge_diagram::figure::{Card, Lead};
-use archforge_engine::{Accepted, CommandError, EngineError, Instance, Options, Reason, Session, SlotRule, ValueMisfit, Values};
+use archforge_engine::{Accepted, CommandError, EngineError, Instance, Options, Reason, Session, SlotNames, SlotRule, ValueMisfit, Values};
 use archforge_mof::{ClassId, CompositeSlabs, Obj, Store, Uuid, Value, rows};
 use archforge_uml::slots::slottable_features;
 use archforge_uml::values::{self, Value as Given};
@@ -499,8 +499,8 @@ fn misfit(feature: &str, misfit: ValueMisfit) -> Option<Reason> {
 
 /// A value is set by its feature's name or id, read by the feature's type and kept typed by it, an
 /// inherited one and a private one like the class's own, each in one undo step; a feature of the
-/// model's own primitive type, of a class or of no type keeps its text. The list gives every
-/// value back as it was typed.
+/// model's own primitive type or of no type keeps its text. The list gives every value back as it
+/// was typed.
 #[test]
 fn a_value_is_set_by_its_feature_and_read_by_the_feature_s_type() {
     let mut f = family();
@@ -513,7 +513,6 @@ fn a_value_is_set_by_its_feature_and_read_by_the_feature_s_type() {
         ("status", "retired", "Retired"),
         ("sku", "AB-12", "AB-12"),
         ("note", "see below", "see below"),
-        ("friend", "jim", "jim"),
         ("salary", "100", "100"),
     ] {
         f.set(feature, json!([typed]));
@@ -542,7 +541,6 @@ fn a_value_is_set_by_its_feature_and_read_by_the_feature_s_type() {
             Given::Literal(retired),
             Given::Opaque("AB-12".into()),
             Given::Opaque("see below".into()),
-            Given::Opaque("jim".into()),
             Given::Integer(100),
         ]
     );
@@ -863,6 +861,468 @@ fn a_read_only_value_is_listed_with_its_kind_and_kept_until_its_slot_is_set() {
     f.set("tags", json!(["tall", "old"]));
     assert_eq!(f.row("tags")["values"], json!(["tall", "old"]));
     assert!(!f.s.doc().is_alive(kept[1]));
+}
+
+/// A kennel in the package P: the class Person (boss : Person) and Employee specializing it; the
+/// interface Carer, Healer specializing it, the class Vet realizing Healer and Nurse specializing
+/// Vet; the association class Visit from Person to Dog; the class Dog (owner : Person, walkers :
+/// Person [*], carer : Carer, visit : Visit); and the objects don and jim of Person, ann of
+/// Employee, one of Person without a name, and rex of Dog.
+struct Kennel {
+    s: S,
+    p: String,
+    person: String,
+    dog: String,
+    don: String,
+    jim: String,
+    ann: String,
+    nameless: String,
+    rex: String,
+}
+
+fn kennel() -> Kennel {
+    let (mut s, p) = session();
+    let [person, employee, vet, nurse, dog] = ["Person", "Employee", "Vet", "Nurse", "Dog"].map(|n| class_named(&mut s, &p, n));
+    let [carer, healer] = ["Carer", "Healer"].map(|n| run(&mut s, "uml.interface.add", json!({ "package": p, "name": n })));
+    for (specific, general) in [(&employee, &person), (&nurse, &vet), (&healer, &carer)] {
+        specialize(&mut s, specific, general);
+    }
+    run(&mut s, "uml.realization.add", json!({ "class": vet, "interface": healer }));
+    let visit = run(&mut s, "uml.association-class.add", json!({ "from": person, "to": dog, "name": "Visit" }));
+    attribute(&mut s, &person, "boss", json!({ "type": person }));
+    for (name, ty, multiplicity) in [("owner", &person, "1"), ("walkers", &person, "*"), ("carer", &carer, "1"), ("visit", &visit, "1")] {
+        attribute(&mut s, &dog, name, json!({ "type": ty, "multiplicity": multiplicity }));
+    }
+    let mut o = |name: &str, c: &str| run(&mut s, "uml.object.add", json!({ "package": p, "name": name, "classifiers": [c] }));
+    let (don, jim, ann, nameless, rex) = (o("don", &person), o("jim", &person), o("ann", &employee), o("", &person), o("rex", &dog));
+    Kennel { s, p, person, dog, don, jim, ann, nameless, rex }
+}
+
+impl Kennel {
+    /// A new object named `name` of the class named `class`.
+    fn object(&mut self, name: &str, class: &str) -> String {
+        let c = self.named(class);
+        run(&mut self.s, "uml.object.add", json!({ "package": self.p, "name": name, "classifiers": [c] }))
+    }
+
+    /// The id of the element named `wanted`.
+    fn named(&self, wanted: &str) -> String {
+        let st = self.s.doc();
+        let o = st.alive().find(|o| st.get(*o, named_element::NAME).is_ok_and(|n| n.as_str() == Some(wanted))).unwrap();
+        st.uuid(o).unwrap().to_string()
+    }
+
+    /// Sets rex's `feature` to `values`, in one undo step, and gives what `uml.slot.list` gives
+    /// back for it.
+    fn set(&mut self, feature: &str, values: Json) -> Json {
+        one_step(&mut self.s, "uml.slot.set", json!({ "object": self.rex, "feature": feature, "values": values }));
+        self.values(feature)
+    }
+
+    /// The values `uml.slot.list` gives for rex's `feature`.
+    fn values(&mut self, feature: &str) -> Json {
+        listed(&mut self.s, &self.rex).into_iter().find(|r| r["name"] == feature).unwrap()["values"].clone()
+    }
+
+    /// The refusal of rex's `feature` set to `values`.
+    fn refused(&mut self, feature: &str, values: Json) -> CommandError {
+        refusal(&mut self.s, "uml.slot.set", json!({ "object": self.rex, "feature": feature, "values": values }))
+    }
+
+    /// The texts of the slots `object` has, as its card and its rows in Models say them.
+    fn texts(&self, object: &str) -> Vec<String> {
+        let st = self.s.doc();
+        objects::slots(st, obj(st, object)).into_iter().map(|s| objects::slot_text(st, s)).collect()
+    }
+}
+
+/// An object as a value of it is listed.
+fn item(id: &str, name: &str) -> Json {
+    json!({ "id": id, "name": name })
+}
+
+/// A value of an attribute typed by a class is an object of it, given by its id, by its name or by
+/// its name in another case, one of a class specializing it too. It is kept as an InstanceValue
+/// that refers to the object, typed by the attribute's type, and read back as the object's id and
+/// name, by the command that set it as by the list. Saved and opened again, it names the same object.
+#[test]
+fn a_value_of_a_class_is_an_object_given_by_its_id_or_its_name() {
+    let mut k = kennel();
+    let (jim, ann) = (k.jim.clone(), k.ann.clone());
+    for (given, id, name) in [(jim.as_str(), &jim, "jim"), ("ann", &ann, "ann"), (" JIM ", &jim, "jim"), (ann.as_str(), &ann, "ann")] {
+        assert_eq!(k.set("owner", json!([given])), json!([item(id, name)]), "{given}");
+        let st = k.s.doc();
+        let (_, held) = only_slot(st, &k.rex);
+        assert_eq!(held.iter().map(|(_, v)| v.clone()).collect::<Vec<_>>(), [Some(Given::Instance(obj(st, id)))], "{given}");
+        assert_eq!(st.get(held[0].0, typed_element::TYPE).unwrap().as_ref(), Some(obj(st, &k.person)), "typed by the attribute's type");
+        assert_eq!(k.texts(&k.rex), [format!("owner = {name}")]);
+    }
+    let out = k.s.execute("uml.slot.set", &json!({ "object": k.rex, "feature": "owner", "values": ["jim"] })).unwrap();
+    assert_eq!(out.value["values"], json!([item(&jim, "jim")]), "as the list gives it");
+    k.s = session_over(reopened(&k.s, 1 << 40));
+    assert_eq!((k.s.doc().first_problem(), k.values("owner")), (None, json!([item(&jim, "jim")])));
+}
+
+/// An interface has no direct instances, so a value of one is an object of a class that realizes
+/// it, or an interface specializing it, itself or through a class it specializes. A value of an
+/// association class is an object of it.
+#[test]
+fn a_value_of_an_interface_is_an_object_of_a_class_realizing_it() {
+    let mut k = kennel();
+    let (eve, gil, monday) = (k.object("eve", "Vet"), k.object("gil", "Nurse"), k.object("monday", "Visit"));
+    assert_eq!(k.set("carer", json!(["eve"])), json!([item(&eve, "eve")]));
+    assert_eq!(k.set("carer", json!([gil])), json!([item(&gil, "gil")]), "through the class it specializes");
+    assert_eq!(k.set("visit", json!(["monday"])), json!([item(&monday, "monday")]));
+    let e = k.refused("carer", json!(["jim"]));
+    assert_eq!(e.reason, misfit("carer", ValueMisfit::NoInstance { object: "jim".into(), ty: "Carer".into() }), "{}", e.message);
+}
+
+/// The objects a feature may take are the instances of its type, in the order Models lists them, by
+/// package: never an object of another class, a link, or a literal. One whose values are no objects
+/// takes none.
+#[test]
+fn the_objects_a_feature_takes_are_the_instances_of_its_type_in_models_order() {
+    let mut k = kennel();
+    let first = run(&mut k.s, "uml.package.add", json!({ "name": "Annex", "parent": k.p }));
+    let zoe = run(&mut k.s, "uml.object.add", json!({ "package": first, "name": "zoe", "classifiers": [k.person] }));
+    let bob = k.object("bob", "Person");
+    let knows = run(&mut k.s, "uml.association.add", json!({ "from": k.person, "to": k.person, "name": "knows" }));
+    run(&mut k.s, "uml.link.add", json!({ "association": knows, "ends": [k.don, k.jim] }));
+    attribute(&mut k.s, &k.dog.clone(), "age", json!({}));
+    let st = k.s.doc();
+    let takes = |feature: &str| -> Vec<String> {
+        let feature = slottable_features(st, &[obj(st, &k.dog)]).into_iter().find(|f| name(st, *f) == feature).unwrap();
+        archforge_uml::slots::candidates(st, feature).into_iter().map(|o| st.uuid(o).unwrap().to_string()).collect()
+    };
+    assert_eq!(takes("owner"), [&k.don, &k.jim, &k.ann, &k.nameless, &bob, &zoe].map(String::clone));
+    assert!(takes("age").is_empty(), "an Integer's values are no objects");
+}
+
+/// What names no object the feature takes is refused under `values`, typed as why, and changes
+/// nothing: a name and an id nothing has, a name several have, the id of a class or a link, and an
+/// object of another class, by its id or by its name.
+#[test]
+fn what_names_no_object_the_feature_takes_is_refused() {
+    let mut k = kennel();
+    let knows = run(&mut k.s, "uml.association.add", json!({ "from": k.person, "to": k.person, "name": "knows" }));
+    let link = run(&mut k.s, "uml.link.add", json!({ "association": knows, "ends": [k.don, k.jim] }));
+    let annex = run(&mut k.s, "uml.package.add", json!({ "name": "Annex" }));
+    let other = run(&mut k.s, "uml.object.add", json!({ "package": annex, "name": "Jim", "classifiers": [k.person] }));
+    k.set("owner", json!(["don"]));
+    let nobody = Uuid::v7(1, [7; 10]).to_string();
+    let unknown = |value: &str| ValueMisfit::NoObject { value: value.into() };
+    let no_instance = |object: &str| ValueMisfit::NoInstance { object: object.into(), ty: "Person".into() };
+    for (given, why) in [
+        ("bill", unknown("bill")),
+        ("null", unknown("null")),
+        (&nobody, unknown(&nobody)),
+        (": Person", unknown(": Person")),
+        ("JIM", ValueMisfit::SeveralObjects { name: "jim".into(), count: 2 }),
+        (&k.person.clone(), ValueMisfit::NotAnObject { name: "Person".into(), kind: "class" }),
+        (&link, ValueMisfit::NotAnObject { name: link.clone(), kind: "link" }),
+        ("rex", no_instance("rex")),
+        (&k.rex.clone(), no_instance("rex")),
+        (" ", ValueMisfit::Missing),
+    ] {
+        let e = k.refused("owner", json!([given]));
+        assert_eq!((e.key.as_deref(), &e.reason), (Some("values"), &misfit("owner", why)), "{given}: {}", e.message);
+    }
+    let e = k.refused("owner", json!(["don", "ann"]));
+    assert_eq!(e.reason, misfit("owner", ValueMisfit::Count { given: 2, lower: 1, upper: Some(1) }), "held to the multiplicity as any value");
+    assert_eq!(k.set("owner", json!(["jim"])), json!([item(&k.jim.clone(), "jim")]), "the one named exactly so");
+    assert_eq!(k.set("owner", json!(["Jim"])), json!([item(&other, "Jim")]));
+}
+
+/// An object without a name is given by its id, and read by its header: in the list, on its card
+/// and in Models. Two objects of one name are two values, and one object is one value, whether it
+/// is given by its id or by its name, so a unique feature refuses it twice, by its name.
+#[test]
+fn objects_are_told_apart_by_what_they_are_never_by_their_names() {
+    let mut k = kennel();
+    let nameless = k.nameless.clone();
+    assert_eq!(k.set("owner", json!([nameless])), json!([item(&nameless, ": Person")]));
+    assert_eq!(k.texts(&k.rex), ["owner = : Person"]);
+    let annex = run(&mut k.s, "uml.package.add", json!({ "name": "Annex" }));
+    let other = run(&mut k.s, "uml.object.add", json!({ "package": annex, "name": "jim", "classifiers": [k.person] }));
+    let jim = k.jim.clone();
+    assert_eq!(k.set("walkers", json!([jim, other])), json!([item(&jim, "jim"), item(&other, "jim")]));
+    for (twice, said) in [(json!([k.ann, "ann"]), "ann"), (json!(["don", k.don]), "don"), (json!([nameless, nameless]), ": Person")] {
+        let e = k.refused("walkers", twice.clone());
+        assert_eq!(e.reason, misfit("walkers", ValueMisfit::Twice { value: said.into() }), "{twice}: {}", e.message);
+    }
+}
+
+/// Several objects keep the order given. With one of them swapped, the slot and every value keep
+/// their ids and only that one refers to another object.
+#[test]
+fn objects_keep_their_order_and_one_swapped_keeps_the_values_ids() {
+    let mut k = kennel();
+    let (don, jim, ann, nameless) = (k.don.clone(), k.jim.clone(), k.ann.clone(), k.nameless.clone());
+    assert_eq!(k.set("walkers", json!(["jim", "don", "ann"])), json!([item(&jim, "jim"), item(&don, "don"), item(&ann, "ann")]));
+    let (slot, held) = only_slot(k.s.doc(), &k.rex);
+    k.set("walkers", json!(["jim", nameless, "ann"]));
+    let st = k.s.doc();
+    let (after, now) = only_slot(st, &k.rex);
+    assert_eq!((after, now.iter().map(|(v, _)| *v).collect::<Vec<_>>()), (slot, held.iter().map(|(v, _)| *v).collect()));
+    let named: Vec<Option<Given>> = now.into_iter().map(|(_, v)| v).collect();
+    assert_eq!(named, [&jim, &nameless, &ann].map(|o| Some(Given::Instance(obj(st, o)))));
+    assert_eq!(k.texts(&k.rex), ["walkers = jim, : Person, ann"]);
+}
+
+/// A value says its object's name of the day: renamed, made anonymous or given another class, the
+/// object is the same value. An object may name itself, and null is a value of a class as of any type.
+#[test]
+fn a_value_follows_the_object_it_names() {
+    let mut k = kennel();
+    let (jim, don) = (k.jim.clone(), k.don.clone());
+    k.set("owner", json!(["jim"]));
+    let held = only_slot(k.s.doc(), &k.rex);
+    for (name, said) in [("James", "James"), ("", ": Person")] {
+        run(&mut k.s, "uml.object.rename", json!({ "object": jim, "name": name }));
+        assert_eq!((k.texts(&k.rex), k.values("owner")), (vec![format!("owner = {said}")], json!([item(&jim, said)])));
+        assert_eq!(only_slot(k.s.doc(), &k.rex), held, "nothing of the slot changed");
+    }
+    one_step(&mut k.s, "uml.slot.set", json!({ "object": don, "feature": "boss", "values": ["don"] }));
+    assert_eq!(k.texts(&don), ["boss = don"]);
+    assert_eq!(k.set("owner", json!([null])), json!([null]));
+    assert_eq!(k.texts(&k.rex), ["owner = null"]);
+}
+
+/// Removes `ids` in one undo step, and checks that the model opens after it.
+fn remove(s: &mut S, ids: &[&String]) {
+    one_step(s, "element.remove", json!({ "ids": ids }));
+    assert_eq!(reopened(s, 1 << 41).first_problem(), None);
+}
+
+/// The slots that lose a value as `root` is removed, each by its name with how many it loses.
+fn losing(st: &Store, root: &str) -> Vec<(String, usize)> {
+    let mut losing: Vec<_> = objects::slots_losing_values(st, obj(st, root)).into_iter().map(|(s, n)| (objects::slot_name(st, s), n)).collect();
+    losing.sort();
+    losing
+}
+
+/// Moves the package `id` out of its parent to the Model's top level, as a file may hold one.
+fn to_the_top(st: &mut Store, id: &str) {
+    let (p, model) = (obj(st, id), archforge_uml::commands::model(st).unwrap());
+    let (parent, prop) = st.container(p).unwrap().unwrap();
+    st.remove_value(parent, prop, &Value::Ref(p)).unwrap();
+    st.push(model, archforge_core::model::MEMBER, Value::Ref(p)).unwrap();
+}
+
+/// An object removed takes every value naming it along, in one undo step. A slot that keeps
+/// others keeps its id, their ids and their order; one left without a value goes, with the choice
+/// to show its type on a diagram, as a feature without a value has no slot.
+#[test]
+fn an_object_removed_takes_the_values_naming_it_along() {
+    let mut k = kennel();
+    let (jim, don, ann) = (k.jim.clone(), k.don.clone(), k.ann.clone());
+    k.set("walkers", json!(["don", "jim", "ann"]));
+    k.set("owner", json!(["jim"]));
+    let d = run(&mut k.s, "diagram.add", json!({ "kind": STRUCTURE_DIAGRAM, "element": k.p, "name": "D" }));
+    run(&mut k.s, "diagram.place", json!({ "diagram": d, "element": k.rex, "x": 0, "y": 0 }));
+    for feature in ["owner", "walkers"] {
+        run(&mut k.s, "uml.slot.show-type", json!({ "diagram": d, "object": k.rex, "feature": feature, "show": true }));
+    }
+    let shown = |st: &Store| slot_types::by_diagram(st).into_values().map(|slots| slots.len()).sum::<usize>();
+    let kept = slots(k.s.doc(), obj(k.s.doc(), &k.rex)).remove(0);
+    assert_eq!(shown(k.s.doc()), 2);
+    assert_eq!(losing(k.s.doc(), &jim), [("rex.owner".to_string(), 1), ("rex.walkers".to_string(), 1)]);
+    remove(&mut k.s, &[&jim]);
+    assert_eq!((k.values("walkers"), k.values("owner")), (json!([item(&don, "don"), item(&ann, "ann")]), Json::Null));
+    let (slot, _, held) = kept;
+    let (now, left) = only_slot(k.s.doc(), &k.rex);
+    assert_eq!((now, left), (slot, vec![held[0].clone(), held[2].clone()]), "the slot and the values left are the same");
+    assert_eq!(shown(k.s.doc()), 1);
+}
+
+/// Whatever holds a value naming an object, the value goes with the object and never keeps it: in
+/// the slot of an object, a link, a literal, a stereotype application or an instance no package
+/// holds, and as an attribute's default, as a file may give each. A slot is named by what holds it.
+#[test]
+fn a_value_naming_an_object_goes_with_it_whatever_holds_it() {
+    let mut k = kennel();
+    let person = k.person.clone();
+    let knows = run(&mut k.s, "uml.association.add", json!({ "from": person, "to": person, "name": "knows" }));
+    let link = run(&mut k.s, "uml.link.add", json!({ "association": knows, "ends": [k.don, k.ann] }));
+    let status = run(&mut k.s, "uml.enumeration.add", json!({ "package": k.p, "name": "Status" }));
+    let active = run(&mut k.s, "uml.literal.add", json!({ "enumeration": status, "name": "Active" }));
+    let profile = run(&mut k.s, "uml.profile.add", json!({ "name": "Audit" }));
+    let entity = run(&mut k.s, "uml.stereotype.add", json!({ "profile": profile, "name": "Entity", "extends": ["Class"] }));
+    run(&mut k.s, "uml.profile.apply", json!({ "package": k.p, "profile": profile }));
+    let application = run(&mut k.s, "uml.stereotype.apply", json!({ "element": person, "stereotype": entity }));
+    let heir = attribute(&mut k.s, &k.dog.clone(), "heir", json!({ "type": person }));
+    let owner = listed(&mut k.s, &k.rex).into_iter().find(|r| r["name"] == "owner").unwrap()["id"].as_str().unwrap().to_string();
+    let mut st = reopened(&k.s, 1 << 40);
+    let (jim, owner, heir) = (obj(&st, &k.jim), obj(&st, &owner), obj(&st, &heir));
+    let loose = st.create(archforge_uml::INSTANCE_SPECIFICATION).unwrap();
+    st.set(loose, named_element::NAME, Value::str("loose")).unwrap();
+    let holders = [&k.rex, &link, &active, &application].map(|id| obj(&st, id));
+    for holder in holders.into_iter().chain([loose]) {
+        let v = values::make(&mut st, &Given::Instance(jim), None).unwrap();
+        file_slot(&mut st, holder, owner, &[v]);
+    }
+    let default = values::make(&mut st, &Given::Instance(jim), None).unwrap();
+    st.set(heir, property::DEFAULT_VALUE, Value::Ref(default)).unwrap();
+    k.s = session_over(st);
+    let names = ["Active.owner", "don —knows— ann.owner", "loose.owner", "rex.owner", "«Entity» Person.owner"];
+    assert_eq!(losing(k.s.doc(), &k.jim), names.map(|n| (n.to_string(), 1)));
+    let mut st = reopened(&k.s, 1 << 42);
+    to_the_top(&mut st, &k.p);
+    assert_eq!(losing(&st, &k.p), [("loose.owner".to_string(), 1)], "the others go with the package, the application with Person");
+    remove(&mut k.s, &[&k.jim]);
+    let st = k.s.doc();
+    assert!(!st.is_alive(jim) && !st.is_alive(default));
+    for holder in holders.into_iter().chain([loose]) {
+        let left = st.list(holder, instance_specification::SLOT).unwrap();
+        assert!(left.iter().all(|s| st.get(s.as_ref().unwrap(), slot::DEFINING_FEATURE).unwrap().as_ref() != Some(owner)), "{holder:?}");
+    }
+}
+
+/// An object a slot names keeps being an instance of the slot's type: given classifiers that
+/// leave it none, it is refused, typed with the slot, the object and the type, and keeps its own;
+/// given one that specializes the type, realizes an interface or leaves another slot's type alone,
+/// it changes. Once the value is cleared it takes any.
+#[test]
+fn an_object_a_slot_names_stays_an_instance_of_the_slots_type() {
+    let mut k = kennel();
+    let [employee, vet, nurse, dog] = ["Employee", "Vet", "Nurse", "Dog"].map(|n| k.named(n));
+    let (jim, nameless) = (k.jim.clone(), k.nameless.clone());
+    let eve = k.object("eve", "Vet");
+    let names =
+        |slot: &str, object: &str, ty: &str| Some(Reason::SlotNames(Box::new(SlotNames { slot: slot.into(), object: object.into(), ty: ty.into() })));
+    k.set("carer", json!(["eve"]));
+    for (object, said, to) in [(&jim, "jim", json!([dog])), (&nameless, ": Person", json!([]))] {
+        k.set("owner", json!([object]));
+        let e = refusal(&mut k.s, "uml.object.set", json!({ "object": object, "classifiers": to }));
+        assert_eq!((e.key.as_deref(), e.reason), (Some("classifiers"), names("rex.owner", said, "Person")), "{}", e.message);
+        one_step(&mut k.s, "uml.object.set", json!({ "object": object, "classifiers": [dog, employee] }));
+    }
+    one_step(&mut k.s, "uml.object.set", json!({ "object": jim, "classifiers": [dog] }));
+    let e = refusal(&mut k.s, "uml.object.set", json!({ "object": eve, "classifiers": [dog] }));
+    assert_eq!(e.reason, names("rex.carer", "eve", "Carer"), "{}", e.message);
+    one_step(&mut k.s, "uml.object.set", json!({ "object": eve, "classifiers": [nurse] }));
+    one_step(&mut k.s, "uml.object.set", json!({ "object": eve, "classifiers": [vet] }));
+    run(&mut k.s, "uml.slot.clear", json!({ "object": k.rex, "feature": "carer" }));
+    one_step(&mut k.s, "uml.object.set", json!({ "object": eve, "classifiers": [dog] }));
+}
+
+/// A value that names no instance of the slot's type already, as only a file gives one, keeps no
+/// object from other classifiers: the change takes nothing from it.
+#[test]
+fn a_value_that_names_no_instance_already_blocks_no_reclassifying() {
+    let mut k = kennel();
+    let eve = k.object("eve", "Dog");
+    let boss = listed(&mut k.s, &k.don).remove(0)["id"].as_str().unwrap().to_string();
+    let mut st = reopened(&k.s, 1 << 40);
+    let (don, boss, named) = (obj(&st, &k.don), obj(&st, &boss), Given::Instance(obj(&st, &eve)));
+    let v = values::make(&mut st, &named, None).unwrap();
+    file_slot(&mut st, don, boss, &[v]);
+    k.s = session_over(st);
+    one_step(&mut k.s, "uml.object.set", json!({ "object": eve, "classifiers": [] }));
+}
+
+/// What goes with the object anyway is no value it loses: its own naming it, one in an object
+/// removed with it, whichever is named first, and those of a link at it, which goes whole.
+#[test]
+fn what_goes_with_an_object_loses_no_value() {
+    let mut k = kennel();
+    let (don, jim, rex, person) = (k.don.clone(), k.jim.clone(), k.rex.clone(), k.person.clone());
+    one_step(&mut k.s, "uml.slot.set", json!({ "object": don, "feature": "boss", "values": ["don"] }));
+    let knows = run(&mut k.s, "uml.association.add", json!({ "from": person, "to": person, "name": "knows" }));
+    let link = run(&mut k.s, "uml.link.add", json!({ "association": knows, "ends": [don, jim] }));
+    assert_eq!(losing(k.s.doc(), &don), [], "its own value and the link's");
+    remove(&mut k.s, &[&don]);
+    assert!(k.s.doc().by_uuid(Uuid::parse(&link).unwrap()).is_none());
+    k.set("owner", json!(["jim"]));
+    for ids in [[&jim, &rex], [&rex, &jim]] {
+        remove(&mut k.s, &ids);
+        let gone = ids.map(|id| k.s.doc().by_uuid(Uuid::parse(id).unwrap()).is_none());
+        assert_eq!(gone, [true, true]);
+        k.s.undo().unwrap();
+    }
+}
+
+/// A package with no parent takes the objects it holds along, so the values naming them from
+/// outside go too; a nested one hands its objects up, so a value naming one stays.
+#[test]
+fn a_package_removed_takes_the_values_naming_the_objects_it_takes() {
+    let mut k = kennel();
+    let nested = run(&mut k.s, "uml.package.add", json!({ "name": "Nested", "parent": k.p }));
+    let [zoe, yan] = ["zoe", "yan"].map(|n| run(&mut k.s, "uml.object.add", json!({ "package": nested, "name": n, "classifiers": [k.person] })));
+    k.set("walkers", json!(["zoe", "jim", "yan"]));
+    k.set("owner", json!(["zoe"]));
+    assert_eq!(losing(k.s.doc(), &nested), []);
+    remove(&mut k.s, &[&nested]);
+    let jim = k.jim.clone();
+    assert_eq!(k.values("walkers"), json!([item(&zoe, "zoe"), item(&jim, "jim"), item(&yan, "yan")]));
+    k.s.undo().unwrap();
+    let mut st = reopened(&k.s, 1 << 40);
+    to_the_top(&mut st, &nested);
+    k.s = session_over(st);
+    assert_eq!(losing(k.s.doc(), &nested), [("rex.owner".to_string(), 1), ("rex.walkers".to_string(), 2)]);
+    remove(&mut k.s, &[&nested]);
+    assert_eq!((k.values("walkers"), k.values("owner")), (json!([item(&jim, "jim")]), Json::Null));
+}
+
+/// What a file or an older build kept for a feature of a class, the text of an expression or an
+/// InstanceValue naming a literal, is listed with its kind, as nothing typed gives it back, and is
+/// replaced by the object it is set to. An InstanceValue naming an object for a feature of another
+/// type is listed so too.
+#[test]
+fn a_value_that_names_no_object_is_only_read_and_replaced() {
+    let mut k = kennel();
+    let status = run(&mut k.s, "uml.enumeration.add", json!({ "package": k.p, "name": "Status" }));
+    let active = run(&mut k.s, "uml.literal.add", json!({ "enumeration": status, "name": "Active" }));
+    let note = attribute(&mut k.s, &k.dog.clone(), "note", json!({ "type": "" }));
+    let rows = listed(&mut k.s, &k.rex);
+    let id = |name: &str| rows.iter().find(|r| r["name"] == name).unwrap()["id"].as_str().unwrap().to_string();
+    let mut st = reopened(&k.s, 1 << 40);
+    let (rex, jim, active) = (obj(&st, &k.rex), obj(&st, &k.jim), obj(&st, &active));
+    for (feature, given) in [
+        (id("owner"), vec![Given::Opaque("jim".into())]),
+        (id("walkers"), vec![Given::Instance(jim), Given::Literal(active)]),
+        (note, vec![Given::Instance(jim)]),
+    ] {
+        let held: Vec<Obj> = given.iter().map(|g| values::make(&mut st, g, None).unwrap()).collect();
+        let feature = obj(&st, &feature);
+        file_slot(&mut st, rex, feature, &held);
+    }
+    k.s = session_over(st);
+    let jim = item(&k.jim, "jim");
+    assert_eq!(k.values("owner"), json!([{ "kind": "OpaqueExpression", "text": "jim" }]));
+    assert_eq!(k.values("walkers"), json!([jim, { "kind": "InstanceValue", "text": "Active" }]));
+    assert_eq!(k.values("note"), json!([{ "kind": "InstanceValue", "text": "jim" }]));
+    assert_eq!(k.set("owner", json!(["jim"])), json!([jim]));
+}
+
+/// Only a slot's values of the model's own class are objects. A default of a class stays text, and
+/// so do a slot's values of a template parameter, whose type is not chosen yet, and of a UML
+/// metaclass, as a file may type one.
+#[test]
+fn a_default_and_values_of_no_class_of_the_model_stay_text() {
+    let mut k = kennel();
+    let dog = k.dog.clone();
+    let owner = attribute(&mut k.s, &dog, "heir", json!({ "type": k.person, "default": "jim" }));
+    let st = k.s.doc();
+    let default = st.get(obj(st, &owner), property::DEFAULT_VALUE).unwrap().as_ref().unwrap();
+    assert_eq!(values::stored(st, default), Some(Given::Opaque("jim".into())));
+
+    let parameter = run(&mut k.s, "uml.template-parameter.add", json!({ "classifier": dog, "name": "T", "kind": "class" }));
+    let st = k.s.doc();
+    let element = archforge_uml::templates::element_of(st, obj(st, &parameter)).unwrap();
+    let element = st.uuid(element).unwrap().to_string();
+    attribute(&mut k.s, &dog, "item", json!({ "type": element }));
+    let kind = attribute(&mut k.s, &dog, "kind", json!({ "type": "" }));
+    let profile = run(&mut k.s, "uml.profile.add", json!({ "name": "Audit" }));
+    run(&mut k.s, "uml.stereotype.add", json!({ "profile": profile, "name": "Entity", "extends": ["Class"] }));
+    let mut st = reopened(&k.s, 1 << 40);
+    let metaclass = archforge_uml::profiles::metaclass(&st, "Class").unwrap();
+    let kind = obj(&st, &kind);
+    st.set(kind, typed_element::TYPE, Value::Ref(metaclass)).unwrap();
+    k.s = session_over(st);
+    for feature in ["item", "kind"] {
+        assert_eq!(k.set(feature, json!(["jim"])), json!(["jim"]), "{feature}");
+    }
 }
 
 /// Slots are an object's: a link's, a stereotype application's and a literal's are refused, and so is

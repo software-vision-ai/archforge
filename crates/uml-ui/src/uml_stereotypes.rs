@@ -239,7 +239,7 @@ pub(crate) fn said(uis: &[&'static dyn NotationUi], reason: &archforge_engine::R
         Reason::ParameterElement { name, template } => {
             fmt(&tr("{name} is a template parameter of {template} and types only its members."), &[("name", name), ("template", template)])
         }
-        Reason::Values(values) => values_said(values),
+        Reason::Values(values) => values_said(uis, values)?,
         Reason::ValuesMisfit { name, elements, bounds } => {
             let n = u64::try_from(*elements).ok()?;
             fmt(
@@ -564,15 +564,15 @@ fn value_line(
 }
 
 /// Why typed values do not fit, in the user's words: as the engine's refusal of them says it.
-fn value_refusal(store: &Store, property: Obj, problem: &ValueProblem) -> String {
-    values_said(&problem.typed(store, property))
+fn value_refusal(uis: &[&'static dyn NotationUi], store: &Store, property: Obj, problem: &ValueProblem) -> String {
+    values_said(uis, &problem.typed(store, property)).unwrap_or_else(|| problem.said(store, property))
 }
 
 /// Values that do not fit their stereotype property, or an object's feature (AR-952), in the user's
-/// words.
-fn values_said(values: &Values) -> String {
+/// words, an element's kind as the notations of `uis` name it; none for a kind they do not name.
+fn values_said(uis: &[&'static dyn NotationUi], values: &Values) -> Option<String> {
     let p_name = values.property.as_str();
-    match &values.misfit {
+    Some(match &values.misfit {
         ValueMisfit::TooMany { max } => fmt(&tr("{name} holds at most {n} values."), &[("name", p_name), ("n", &max.to_string())]),
         ValueMisfit::Empty => tr("A value is empty. Clear the field to show the default."),
         ValueMisfit::TooLong { max } => fmt(&tr("A value is longer than {n} characters."), &[("n", &max.to_string())]),
@@ -600,7 +600,20 @@ fn values_said(values: &Values) -> String {
         ValueMisfit::Twice { value } => fmt(&tr("{name} holds each value once, and {value} is there twice."), &[("name", p_name), ("value", value)]),
         ValueMisfit::Missing => fmt(&tr("No value of {name} is given. Give one, or clear its slot."), &[("name", p_name)]),
         ValueMisfit::NullAmongValues => fmt(&tr("Null stands alone: {name} is null or holds values, never both."), &[("name", p_name)]),
-    }
+        ValueMisfit::NoObject { value } => {
+            fmt(&tr("No object has the name or the id {value}. Give an object without a name by its id."), &[("value", value)])
+        }
+        ValueMisfit::SeveralObjects { name, count } => {
+            fmt(&tr("{name} takes {n} objects named {object}. Give the id of one."), &[("name", p_name), ("n", &count.to_string()), ("object", name)])
+        }
+        ValueMisfit::NotAnObject { name, kind } => {
+            let what = archforge_shell_api::panels::a_kind(uis, kind)?;
+            fmt(&tr("{name} is {what}, not an object."), &[("name", name), ("what", &what)])
+        }
+        ValueMisfit::NoInstance { object, ty } => {
+            fmt(&tr("{object} is not an instance of {type}, the type of {name}."), &[("object", object), ("type", ty), ("name", p_name)])
+        }
+    })
 }
 
 /// Writes `values` of property `p_id` on the element's stereotype `s_id` in one undo step, whose
@@ -610,7 +623,7 @@ fn write_values(cx: &mut Ctx, element: Uuid, s_id: Uuid, p_id: Uuid, values: Vec
     let problem = cx.session.as_ref().and_then(|s| {
         let store = s.doc();
         let property = store.by_uuid(p_id)?;
-        applications::read_values(store, property, &values).err().map(|e| value_refusal(store, property, &e))
+        applications::read_values(store, property, &values).err().map(|e| value_refusal(cx.notation_uis, store, property, &e))
     });
     if let Some(why) = problem {
         if let Some(uml) = uml_mut(cx.notation_states) {

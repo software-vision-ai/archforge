@@ -194,7 +194,9 @@ a package, or **+** with something of the package selected, adds an object with 
 class, its name ready to type; leave it empty to keep the object anonymous. Its **Properties**
 rename it, move it to another **Package**, and list its **Classifiers** in order: **+** adds one of
 the model's classifiers and each row's × takes its classifier away, each one undo step. Deleting an
-object deletes its slots with it, and the dialog counts them.
+object deletes its slots with it, and the dialog counts them. Values of other objects that name it
+go too, and the dialog lists them by object and attribute: *1 value goes with it: rex.owner.*
+Deleting a package that takes its objects along lists the values that name them in the same way.
 
 Properties also give an object its values, under **Slots**: see
 [Objects on a diagram](05-uml-class-model.md#objects-on-a-diagram). Select a slot's row to find its

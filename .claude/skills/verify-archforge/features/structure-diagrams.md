@@ -27,7 +27,8 @@ Diagrams explorer and opened in a tab. Manual: `docs/manual/05-uml-class-model.m
   Person, Employee`, `:`), opening onto its slots (`name = "Don"`); the filter matches the whole
   row; New ▸ Object adds an anonymous, unclassified object named in place; Properties rename it,
   move it and add or take away its classifiers, each one undo step; Delete removes it with its
-  slots, the dialog counting them. A package's links are rows after its objects, each by its ends
+  slots, the dialog counting them, and with the values that name it, the dialog listing them. A
+  package's links are rows after its objects, each by its ends
   (`don —father/son— jim`), which the filter matches; selected, a link is titled so under `Link ·
   in package … · model`, and it has no name to rename (AR-968). The search in the bar finds an
   object by its header, `Object · <package>` beside it, a class's name listing the class before
