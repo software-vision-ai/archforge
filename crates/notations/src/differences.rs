@@ -436,8 +436,8 @@ fn value_types(old: &Store, new: &Store, kinds: &mut BTreeMap<(Uuid, ClassId), C
 /// alone: those set in `new`, then those set in `old`. This compares the setting, so a card without
 /// room for the row hides no change. A slot is in neither when it is gone from `new`, which is the
 /// model's change, when its feature has no type on the side that is set to show it, or when its object
-/// has no card on the diagram on both sides: a card placed or taken away is that change, and one
-/// absent from both shows nothing. Given `only`, it is that diagram alone.
+/// has no card on the diagram that both sides have: a card placed, taken away or placed anew is that
+/// change, and one absent from both shows nothing. Given `only`, it is that diagram alone.
 fn slots_retyped(old: &Store, new: &Store, only: Option<Uuid>) -> BTreeMap<Uuid, (Vec<Obj>, Vec<Obj>)> {
     let shown = |st: &Store| -> BTreeMap<Uuid, BTreeSet<Uuid>> {
         let ids = |slots: Vec<Obj>| slots.into_iter().filter_map(|s| st.uuid(s).ok()).collect();
@@ -451,8 +451,12 @@ fn slots_retyped(old: &Store, new: &Store, only: Option<Uuid>) -> BTreeMap<Uuid,
         let (was, is) = (had.get(d).unwrap_or(&none), has.get(d).unwrap_or(&none));
         let card_stays = |s: Obj| {
             let Some(o) = archforge_uml::objects::object_of(new, s).and_then(|o| new.uuid(o).ok()) else { return false };
-            let on = |st: &Store| st.by_uuid(*d).zip(st.by_uuid(o)).is_some_and(|(d, o)| archforge_uml::figures::shows(st, d, o));
-            on(old) && on(new)
+            let cards = |st: &Store| -> BTreeSet<Uuid> {
+                let nodes = st.by_uuid(o).map(|o| archforge_diagram::views_of(st, o).2).unwrap_or_default();
+                let on = |n: &Obj| archforge_diagram::diagram_of(st, *n).is_some_and(|on| st.by_uuid(*d) == Some(on));
+                nodes.into_iter().filter(on).filter_map(|n| st.uuid(n).ok()).collect()
+            };
+            !cards(old).is_disjoint(&cards(new))
         };
         // Those set on the side `on` alone.
         let alone = |on: &Store, listed: &BTreeSet<Uuid>, other: &BTreeSet<Uuid>| -> Vec<Obj> {

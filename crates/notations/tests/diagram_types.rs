@@ -659,8 +659,13 @@ fn a_comparison_lists_no_shown_type_that_no_card_shows() {
     show(&mut s, "age");
     let found = changes(&s, &bare);
     assert!(!found.is_empty() && found.iter().all(|f| f.value_types.is_none()), "the placement alone: {found:?}");
+    let carded = state(s.doc());
     run(&mut s, "diagram.unplace", json!({ "nodes": [node] }));
     assert_eq!(changes(&s, &bare), [], "on neither side");
+    run(&mut s, "diagram.place", json!({ "diagram": d, "element": don }));
+    run(&mut s, "uml.slot.show-type", json!({ "diagram": d, "object": don, "feature": "age", "show": false }));
+    let found = changes(&s, &carded);
+    assert!(!found.is_empty() && found.iter().all(|f| f.value_types.is_none()), "a card placed anew: {found:?}");
 }
 
 /// A diagram's type limits its toolbar, never what it holds (AR-961): `diagram.place`, which an
