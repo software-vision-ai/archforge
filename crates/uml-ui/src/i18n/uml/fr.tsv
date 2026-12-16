@@ -935,6 +935,11 @@ str		Replace…	Remplacer…
 str		Replace all values of {name}	Remplacer toutes les valeurs de {name}
 str		Replace all values…	Remplacer toutes les valeurs…
 str		Replace the value of {name}	Remplacer la valeur de {name}
+str		Type to filter	Saisissez pour filtrer
+str		No object matches.	Aucun objet ne correspond.
+str		No object is an instance of {name} yet.	Aucun objet n’est encore une instance de {name}.
+str		Every instance of {name} is a value here already.	Chaque instance de {name} est déjà une valeur ici.
+str		{package}, {n} of {count}	{package}, {n} sur {count}
 str		Show type on this diagram	Voir le type dans ce diagramme
 str		Show the type of {name} on this diagram	Afficher le type de {name} dans ce diagramme
 str		Quotes are part of the text. A double quote in it is written \"; typed without the backslash, it reads the same.	Les guillemets font partie du texte. Un guillemet droit s’y écrit \" ; tapé sans la barre oblique inverse, il se lit de même.
@@ -947,6 +952,7 @@ str		The value changed while you typed, so yours was not written. Enter it again
 str		The values changed while you typed, so yours was not written. Enter it again to replace all of them.	Les valeurs ont changé pendant votre saisie ; la vôtre n’a donc pas été écrite. Saisissez-la de nouveau pour les remplacer toutes.
 str		The attribute's type changed while you typed, so yours was not written. Enter it again to add it.	Le type de l’attribut a changé pendant votre saisie ; votre valeur n’a donc pas été écrite. Saisissez-la de nouveau pour l’ajouter.
 str		The object is gone, so “{text}” was not written.	L’objet n’existe plus ; « {text} » n’a donc pas été écrit.
+str		This changed while you were choosing, so nothing was written. Choose again.	Cela a changé pendant votre choix ; rien n’a donc été écrit. Choisissez de nouveau.
 str		The text pasted is too long and was left out. A value has at most {n} characters.	Le texte collé est trop long et a été ignoré. Une valeur comporte au plus {n} caractères.
 str		+ {n} more values	+ {n} valeurs de plus
 str		None yet. Add the classifiers it is an instance of with +.	Aucun pour l’instant. Ajoutez avec + les classificateurs dont il est une instance.

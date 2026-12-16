@@ -2,6 +2,7 @@
 //! fresh shell with the screens parts the app registers, in the headless harness, drawn once
 //! settled and rendered to RGBA.
 
+mod object_picker;
 mod slot_editor;
 mod structure_guide;
 mod uml_samples;
@@ -385,6 +386,20 @@ screens! {
     /// The same in the narrowest Properties, with two attributes of long names, one with a long value
     /// (AR-954).
     "workspace-slot-editor-narrow" => WorkspaceSlotEditorNarrow,
+    /// rex : Dog selected on Family's object diagram, the list of its owner open: not shown, then jim,
+    /// ticked, ann, sue, one without a name by its header and tom (AR-963).
+    "workspace-object-picker" => WorkspaceObjectPicker,
+    /// The same with `emp` typed, which leaves ann and sue, the first reached (AR-963).
+    "workspace-object-picker-filtered" => WorkspaceObjectPickerFiltered,
+    /// The same object, the list of one more walker open, without the two it has (AR-963).
+    "workspace-object-picker-several" => WorkspaceObjectPickerSeveral,
+    /// The same object, the list of its vet open and saying that Vet has no object yet (AR-963).
+    "workspace-object-picker-none" => WorkspaceObjectPickerNone,
+    /// The list of its owner with two objects named jim, told apart by their packages, and two
+    /// without a name in one package, counted (AR-963).
+    "workspace-object-picker-alike" => WorkspaceObjectPickerAlike,
+    /// The same in the narrowest Properties (AR-963).
+    "workspace-object-picker-narrow" => WorkspaceObjectPickerNarrow,
     /// The sample class model with Order's composition to OrderLine named contains, its OrderLine
     /// end line at 0..1 and its Order end qualified by lineNo : Integer, the qualifier box drawn
     /// against Order; the association selected with the qualifier editor open on lineNo (AR-127).
@@ -750,6 +765,9 @@ fn drawn(width: f32, height: f32, scale: f32, theme: ThemeKind, screen: Screen) 
     }
     if slot_editor::SCREENS.contains(&screen) {
         slot_editor::reach(&mut harness, screen)?;
+    }
+    if object_picker::SCREENS.contains(&screen) {
+        object_picker::reach(&mut harness, screen)?;
     }
     let sources = [
         Screen::WorkspaceEffectiveSources,
@@ -1544,6 +1562,10 @@ fn prepared(theme: ThemeKind, screen: Screen) -> Result<(Shell, Option<String>),
     if slot_editor::SCREENS.contains(&screen) {
         testing::adopt_project(&mut shell);
         slot_editor::sample(&mut shell, screen)?;
+    }
+    if object_picker::SCREENS.contains(&screen) {
+        testing::adopt_project(&mut shell);
+        object_picker::sample(&mut shell, screen)?;
     }
     if matches!(screen, Screen::WorkspaceTemplate | Screen::WorkspaceTemplateKinds | Screen::WorkspaceTemplateInUse) {
         testing::adopt_project(&mut shell);

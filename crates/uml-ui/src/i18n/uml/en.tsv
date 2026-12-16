@@ -934,6 +934,11 @@ str		Replace…	Replace…
 str		Replace all values of {name}	Replace all values of {name}
 str		Replace all values…	Replace all values…
 str		Replace the value of {name}	Replace the value of {name}
+str		Type to filter	Type to filter
+str		No object matches.	No object matches.
+str		No object is an instance of {name} yet.	No object is an instance of {name} yet.
+str		Every instance of {name} is a value here already.	Every instance of {name} is a value here already.
+str		{package}, {n} of {count}	{package}, {n} of {count}
 str		Show type on this diagram	Show type on this diagram
 str		Show the type of {name} on this diagram	Show the type of {name} on this diagram
 str		Quotes are part of the text. A double quote in it is written \"; typed without the backslash, it reads the same.	Quotes are part of the text. A double quote in it is written \"; typed without the backslash, it reads the same.
@@ -946,6 +951,7 @@ str		The value changed while you typed, so yours was not written. Enter it again
 str		The values changed while you typed, so yours was not written. Enter it again to replace all of them.	The values changed while you typed, so yours was not written. Enter it again to replace all of them.
 str		The attribute's type changed while you typed, so yours was not written. Enter it again to add it.	The attribute's type changed while you typed, so yours was not written. Enter it again to add it.
 str		The object is gone, so “{text}” was not written.	The object is gone, so “{text}” was not written.
+str		This changed while you were choosing, so nothing was written. Choose again.	This changed while you were choosing, so nothing was written. Choose again.
 str		The text pasted is too long and was left out. A value has at most {n} characters.	The text pasted is too long and was left out. A value has at most {n} characters.
 str		+ {n} more values	+ {n} more values
 str		None yet. Add the classifiers it is an instance of with +.	None yet. Add the classifiers it is an instance of with +.

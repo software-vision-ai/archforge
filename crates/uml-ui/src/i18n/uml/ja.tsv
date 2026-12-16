@@ -935,6 +935,11 @@ str		Replace…	置き換え…
 str		Replace all values of {name}	{name} のすべての値を置き換え
 str		Replace all values…	すべての値を置き換え…
 str		Replace the value of {name}	{name} の値を置き換え
+str		Type to filter	入力して絞り込み
+str		No object matches.	一致するオブジェクトはありません。
+str		No object is an instance of {name} yet.	{name} のインスタンスであるオブジェクトはまだありません。
+str		Every instance of {name} is a value here already.	{name} のインスタンスはすべて、すでにここの値です。
+str		{package}, {n} of {count}	{package}、{count} 件中 {n} 件目
 str		Show type on this diagram	この図に型を表示
 str		Show the type of {name} on this diagram	この図に {name} の型を表示
 str		Quotes are part of the text. A double quote in it is written \"; typed without the backslash, it reads the same.	引用符は文字列の一部です。二重引用符は \" と表記されます。バックスラッシュなしで入力しても同じに読まれます。
@@ -947,6 +952,7 @@ str		The value changed while you typed, so yours was not written. Enter it again
 str		The values changed while you typed, so yours was not written. Enter it again to replace all of them.	入力中に値が変更されたため、入力した値は書き込まれませんでした。すべての値を置き換えるには、もう一度入力してください。
 str		The attribute's type changed while you typed, so yours was not written. Enter it again to add it.	入力中に属性の型が変更されたため、入力した値は書き込まれませんでした。追加するには、もう一度入力してください。
 str		The object is gone, so “{text}” was not written.	オブジェクトがなくなったため、「{text}」は書き込まれませんでした。
+str		This changed while you were choosing, so nothing was written. Choose again.	選択中に変更されたため、何も書き込まれませんでした。もう一度選択してください。
 str		The text pasted is too long and was left out. A value has at most {n} characters.	貼り付けたテキストが長すぎるため、入力されませんでした。値は最大 {n} 文字です。
 str		+ {n} more values	+ 他 {n} 個の値
 str		None yet. Add the classifiers it is an instance of with +.	まだありません。+ で、このオブジェクトがインスタンスである分類子を追加します。

@@ -935,6 +935,11 @@ str		Replace…	替换…
 str		Replace all values of {name}	替换 {name} 的所有值
 str		Replace all values…	替换所有值…
 str		Replace the value of {name}	替换 {name} 的值
+str		Type to filter	输入以筛选
+str		No object matches.	没有匹配的对象。
+str		No object is an instance of {name} yet.	还没有对象是 {name} 的实例。
+str		Every instance of {name} is a value here already.	{name} 的每个实例都已是此处的值。
+str		{package}, {n} of {count}	{package}，第 {n} 个，共 {count} 个
 str		Show type on this diagram	在此图中显示类型
 str		Show the type of {name} on this diagram	在此图中显示 {name} 的类型
 str		Quotes are part of the text. A double quote in it is written \"; typed without the backslash, it reads the same.	引号是文本的一部分。其中的双引号写作 \"；不加反斜杠输入，读取结果相同。
@@ -947,6 +952,7 @@ str		The value changed while you typed, so yours was not written. Enter it again
 str		The values changed while you typed, so yours was not written. Enter it again to replace all of them.	您输入期间这些值已更改，因此未写入您的值。要替换全部值，请再次输入。
 str		The attribute's type changed while you typed, so yours was not written. Enter it again to add it.	您输入期间该属性的类型已更改，因此未写入您的值。要添加该值，请再次输入。
 str		The object is gone, so “{text}” was not written.	该对象已不存在，因此未写入“{text}”。
+str		This changed while you were choosing, so nothing was written. Choose again.	选择期间此处已更改，因此未写入任何内容。请重新选择。
 str		The text pasted is too long and was left out. A value has at most {n} characters.	粘贴的文本过长，未被输入。值最多包含 {n} 个字符。
 str		+ {n} more values	+ 另 {n} 个值
 str		None yet. Add the classifiers it is an instance of with +.	暂无。用 + 添加它作为实例所属的分类器。

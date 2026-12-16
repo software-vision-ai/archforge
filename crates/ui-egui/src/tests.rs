@@ -922,6 +922,51 @@ fn a_description_being_typed_is_saved_by_cmd_s() {
     }
 }
 
+/// A notice longer than the panel is wide is said in as many rows as it takes at the panel's foot, and
+/// the body ends above it, so no control stands under its words. It gives the room back as it goes.
+#[test]
+fn a_notice_in_properties_is_read_whole_and_covers_no_control() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, _host, class, _table) = described_project(theme);
+        h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [class.to_string()] })).unwrap();
+        h.run_steps(2);
+        let foot = |h: &Harness<'static, Shell>| h.state().panels.body.unwrap().bottom();
+        let whole = foot(&h);
+        let said = "This changed while you were choosing, so nothing was written. Choose again.";
+        h.state_mut().panels.notice = Some(said.to_string());
+        h.run_steps(2);
+        let at = rect_of(&h, "workspace.properties.notice");
+        assert!(at.height() > 24.0, "{theme:?}: more than one row, {at:?}");
+        assert!(foot(&h) <= at.top() && at.bottom() <= whole, "{theme:?}: the body ends at {} above {at:?}", foot(&h));
+        h.state_mut().panels.notice = None;
+        h.run_steps(2);
+        assert_eq!(foot(&h), whole, "{theme:?}");
+    }
+}
+
+/// In a short window a long notice takes fewer rows: it stays below the description and leaves
+/// some of the body. A body scrolled to its end is still at its end once the notice took its room.
+#[test]
+fn a_long_notice_in_a_short_window_leaves_the_panel_its_controls() {
+    let (mut h, _host, class, _table) = described_project(ThemeKind::Light);
+    h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [class.to_string()] })).unwrap();
+    h.set_size(egui::vec2(1280.0, 400.0));
+    h.run_steps(3);
+    let end = |h: &Harness<'static, Shell>| {
+        let panels = &h.state().panels;
+        (panels.content - panels.body.unwrap().height()).max(0.0)
+    };
+    h.state_mut().panels.scroll = f32::MAX;
+    h.run_steps(2);
+    let before = h.state().panels.scroll;
+    assert!(before > 0.0 && before == end(&h), "the body overflows and is at its end: {before}");
+    h.state_mut().panels.notice = Some("This is a long notice, said more than once. ".repeat(20));
+    h.run_steps(3);
+    let (body, at) = (h.state().panels.body.unwrap(), rect_of(&h, "workspace.properties.notice"));
+    assert!(body.height() >= 47.0 && body.bottom() <= at.top(), "{body:?} over {at:?}");
+    assert!(h.state().panels.scroll > before && h.state().panels.scroll == end(&h), "still at its end: {}", h.state().panels.scroll);
+}
+
 /// A description being typed is written before closing takes stock, so the close asks about it;
 /// one whose write is refused is kept, its refusal shown, and the close asks rather than closing
 /// it away, and Save then keeps the project open, saying why. In light and dark.
@@ -17493,6 +17538,16 @@ fn a_menus_row_only_touching_its_edge_is_not_drawn() {
             }
         }
         assert!(edges.iter().all(|n| *n > 0), "{theme:?}: rows were brought to the foot and the top: {edges:?}");
+    }
+}
+
+#[test]
+fn a_menus_row_says_the_whole_of_its_text() {
+    use egui_kittest::kittest::Queryable as _;
+    let rows: MenuRowsSet = std::sync::Arc::new(std::sync::Mutex::new((vec!["Order".into(), "Line".into()], vec![String::new(), "Sales".into()])));
+    let h = rows_menu(ThemeKind::Light, &rows, &std::sync::Arc::default());
+    for said in ["Order", "Line · Sales"] {
+        assert!(h.query_by_label(said).is_some(), "{said}: {:?}", painted(&h));
     }
 }
 

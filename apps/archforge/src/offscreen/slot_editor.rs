@@ -18,7 +18,7 @@ pub(super) const SCREENS: [Screen; 4] =
     [Screen::WorkspaceSlotEditor, Screen::WorkspaceSlotEditorTyping, Screen::WorkspaceSlotEditorReplace, Screen::WorkspaceSlotEditorNarrow];
 
 /// The narrowest Properties may be.
-const NARROWEST: f32 = 240.0;
+pub(super) const NARROWEST: f32 = 240.0;
 
 /// The package Kennel with the enumeration Status, the class Being with alive : Boolean, Dog that
 /// specializes it, and rex : Dog on its object diagram at 100 %, Models folded and rex selected.
@@ -105,30 +105,32 @@ pub(super) fn sample(shell: &mut Shell, screen: Screen) -> Result<(), String> {
     Ok(())
 }
 
+/// The automation id of `part` of the line of the attribute named `name`, in the Slots `h` shows.
+pub(super) fn control(h: &egui_kittest::Harness<'static, Shell>, name: &str, part: &str) -> Result<String, String> {
+    let store = h.state().session.as_ref().ok_or("the screen needs a session")?.doc();
+    let named = |f: &Obj| store.class_of(*f).ok() == Some(archforge_uml::PROPERTY) && archforge_core::name_of(store, *f) == name;
+    let feature = store.alive().find(named).and_then(|f| store.uuid(f).ok()).ok_or_else(|| format!("no attribute {name}"))?;
+    Ok(format!("{SLOT_ID}.{feature}.{part}"))
+}
+
 /// Takes the drawn sample to what `screen` shows: `old` typed for age and refused, then a third tag
 /// being typed; or `Replace…` pressed on risk, its field open.
 pub(super) fn reach(h: &mut egui_kittest::Harness<'static, Shell>, screen: Screen) -> Result<(), String> {
-    let id = |h: &egui_kittest::Harness<'static, Shell>, name: &str, part: &str| {
-        let store = h.state().session.as_ref().ok_or("the screen needs a session")?.doc();
-        let named = |f: &Obj| store.class_of(*f).ok() == Some(archforge_uml::PROPERTY) && archforge_core::name_of(store, *f) == name;
-        let feature = store.alive().find(named).and_then(|f| store.uuid(f).ok()).ok_or_else(|| format!("no attribute {name}"))?;
-        Ok::<String, String>(format!("{SLOT_ID}.{feature}.{part}"))
-    };
     let types = |h: &mut egui_kittest::Harness<'static, Shell>, text: &str| {
         h.event(egui::Event::Text(text.into()));
         h.run();
     };
     match screen {
         Screen::WorkspaceSlotEditorTyping => {
-            versions::click(h, &id(h, "age", "value.0")?)?;
+            versions::click(h, &control(h, "age", "value.0")?)?;
             types(h, "old");
             h.key_press(egui::Key::Enter);
             h.run();
-            versions::click(h, &id(h, "tags", "add")?)?;
+            versions::click(h, &control(h, "tags", "add")?)?;
             types(h, "\"Big\" Rex");
         }
         Screen::WorkspaceSlotEditorReplace => {
-            versions::click(h, &id(h, "risk", "replace")?)?;
+            versions::click(h, &control(h, "risk", "replace")?)?;
             types(h, "12");
         }
         _ => {}
@@ -145,11 +147,16 @@ mod tests {
 
     /// Every word of the panel stays within its margins in each language the bundled faces can
     /// write, at the width Properties opens with and at its narrowest, where a field or a select cuts
-    /// a value too long for it. Japanese and Chinese, whose faces the system gives, say the same in
-    /// fewer columns.
+    /// a value too long for it, and so does every word of an open list of objects (AR-963). Japanese
+    /// and Chinese, whose faces the system gives, say the same in fewer columns.
     #[test]
     fn the_editors_words_fit_the_panel_in_every_language() {
-        for screen in [Screen::WorkspaceSlotEditorTyping, Screen::WorkspaceSlotEditorNarrow] {
+        for (screen, least) in [
+            (Screen::WorkspaceSlotEditorTyping, 40),
+            (Screen::WorkspaceSlotEditorNarrow, 40),
+            (Screen::WorkspaceObjectPickerNone, 20),
+            (Screen::WorkspaceObjectPickerNarrow, 20),
+        ] {
             let mut h = super::super::drawn(1440.0, 900.0, 1.0, ThemeKind::Light, screen).unwrap();
             for language in ["en", "de", "es", "fr", "pt-PT"] {
                 h.state_mut().state.language = language.into();
@@ -169,7 +176,7 @@ mod tests {
                         );
                     }
                 }
-                assert!(words > 40, "{screen:?} in {language}: {words}");
+                assert!(words > least, "{screen:?} in {language}: {words}");
             }
         }
     }

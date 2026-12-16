@@ -935,6 +935,11 @@ str		Replace…	Reemplazar…
 str		Replace all values of {name}	Reemplazar todos los valores de {name}
 str		Replace all values…	Reemplazar todos los valores…
 str		Replace the value of {name}	Reemplazar el valor de {name}
+str		Type to filter	Escribe para filtrar
+str		No object matches.	Ningún objeto coincide.
+str		No object is an instance of {name} yet.	Ningún objeto es todavía instancia de {name}.
+str		Every instance of {name} is a value here already.	Todas las instancias de {name} ya son valores aquí.
+str		{package}, {n} of {count}	{package}, {n} de {count}
 str		Show type on this diagram	Mostrar el tipo en este diagrama
 str		Show the type of {name} on this diagram	Mostrar el tipo de {name} en este diagrama
 str		Quotes are part of the text. A double quote in it is written \"; typed without the backslash, it reads the same.	Las comillas forman parte del texto. Una comilla doble se escribe en él \"; escrita sin la barra invertida, se lee igual.
@@ -947,6 +952,7 @@ str		The value changed while you typed, so yours was not written. Enter it again
 str		The values changed while you typed, so yours was not written. Enter it again to replace all of them.	Los valores cambiaron mientras escribías, así que el tuyo no se guardó. Introdúcelo de nuevo para reemplazarlos todos.
 str		The attribute's type changed while you typed, so yours was not written. Enter it again to add it.	El tipo del atributo cambió mientras escribías, así que tu valor no se guardó. Introdúcelo de nuevo para añadirlo.
 str		The object is gone, so “{text}” was not written.	El objeto ya no existe, así que «{text}» no se guardó.
+str		This changed while you were choosing, so nothing was written. Choose again.	Esto cambió mientras elegías, así que no se guardó nada. Elige de nuevo.
 str		The text pasted is too long and was left out. A value has at most {n} characters.	El texto pegado es demasiado largo y se ha omitido. Un valor tiene como máximo {n} caracteres.
 str		+ {n} more values	+ {n} valores más
 str		None yet. Add the classifiers it is an instance of with +.	Ninguno aún. Añade con + los clasificadores de los que es instancia.
