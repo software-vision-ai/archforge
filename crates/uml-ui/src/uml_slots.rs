@@ -236,7 +236,7 @@ pub(crate) fn section(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: 
     for line in &lines {
         y = attribute(cx, ui, p, (left, width), y, line, &mut frame);
     }
-    if let Some(over) = pressed_on(ui, &lines) {
+    if let Some(over) = pressed_on(ui, object, &lines) {
         let line = |lines: &[Line], feature: Uuid| lines.iter().find(|l| l.feature == feature).cloned();
         frame.asked.retain(|(feature, _)| line(&over, *feature) == line(&lines, *feature));
     }
@@ -497,14 +497,18 @@ fn past(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, at: Rect, line: &Line, fir
     y
 }
 
-/// The lines the pointer went down on, as it comes up: a click is done only on one that is as it was, as
-/// an agent may change the object in between, and what a control says then is not what was pressed.
-fn pressed_on(ui: &egui::Ui, lines: &[Line]) -> Option<std::sync::Arc<Vec<Line>>> {
+/// The lines the pointer went down on, as it comes up, none where they were another object's: a click is
+/// done only on one that is as it was, as an agent may change the object or the selection in between, and
+/// what a control says then is not what was pressed. What is typed is no such change, as a field gives up
+/// the keyboard only as the pointer comes up, and is written after the lines are drawn.
+fn pressed_on(ui: &egui::Ui, object: Uuid, lines: &[Line]) -> Option<std::sync::Arc<Vec<Line>>> {
     let pressed = egui_id(&format!("{SLOT_ID}.pressed"));
     if ui.input(|i| i.pointer.any_pressed()) {
-        ui.memory_mut(|m| m.data.insert_temp(pressed, std::sync::Arc::new(lines.to_vec())));
+        ui.memory_mut(|m| m.data.insert_temp(pressed, (object, std::sync::Arc::new(lines.to_vec()))));
     }
-    ui.memory(|m| m.data.get_temp(pressed)).filter(|_| ui.input(|i| i.pointer.any_released()))
+    let released = ui.input(|i| i.pointer.any_released());
+    let (of, over) = ui.memory(|m| m.data.get_temp::<(Uuid, std::sync::Arc<Vec<Line>>)>(pressed)).filter(|_| released)?;
+    Some(if of == object { over } else { std::sync::Arc::default() })
 }
 
 /// The fields of the values an attribute has, each with what takes it away when there may be several,
@@ -716,9 +720,9 @@ fn write(cx: &mut Ctx, object: Uuid, feature: Uuid, values: &[Option<String>]) -
 }
 
 /// Writes what was typed: in its place among the values, after those there are now when it is one more,
-/// and emptied, taking its value away. What the object has already is no change. Where its values are not
-/// those it was typed over, as an agent may have changed them meanwhile, nothing is written: which of
-/// them it was for is not known any more. Gives whether a value went.
+/// and emptied, taking its value away. What the object has already is no change. Where its values no
+/// longer say what they did as it was typed, as an agent may have changed them meanwhile, nothing is
+/// written: which of them it was for is not known any more. Gives whether a value went.
 fn commit(cx: &mut Ctx, edit: &SlotEdit) -> Result<bool, String> {
     let now = held(cx, edit.object, edit.feature);
     let mut values = given(&now);

@@ -843,6 +843,25 @@ fn a_remove_whose_values_change_under_the_press_takes_none_away() {
     button(&mut h, on, true);
     button(&mut h, on, false);
     assert_eq!(values(&mut h, rex, "tags"), json!(["typed", "c"]), "what was typed is written, then the value goes");
+    // So with the whole slot; and a press on one object's line does nothing to the next object's.
+    let clear = at(&made, "tags", "clear");
+    set(&mut h, json!(["a"]));
+    retype(&mut h, &field(0), "typed");
+    let on = rect_of(&h, &clear).center();
+    button(&mut h, on, true);
+    button(&mut h, on, false);
+    assert_eq!(values(&mut h, rex, "tags"), Json::Null);
+    let tess = made["tess"];
+    for object in [rex, tess] {
+        let same = json!({ "object": object.to_string(), "feature": "name", "values": ["same"] });
+        run(h.state_mut(), "uml.slot.set", same).unwrap();
+    }
+    h.run();
+    let on = rect_of(&h, &at(&made, "name", "clear")).center();
+    button(&mut h, on, true);
+    select(h.state_mut(), &tess.to_string());
+    button(&mut h, on, false);
+    assert_eq!([rex, tess].map(|o| values(&mut h, o, "name")), [json!(["same"]), json!(["same"])]);
 }
 
 /// A press on the null control does what it said when the pointer went down, or nothing: where an agent
