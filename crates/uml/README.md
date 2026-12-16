@@ -359,9 +359,14 @@ file or a merge may give, with `HasSeveral`, and values that do not fit as `Reas
 its classifiers no longer have among them, refused with `HasNone` when there is none; `uml.slot.list` gives every feature an
 object may have a value for, in order, with its id, name, owner, type, multiplicity, whether it is inherited, how many slots
 the object has for it and its values, null without a slot and `{kind, text}` for a read-only one, then each feature a
+<<<<<<< HEAD
 slot is left over for, marked not slottable, and, given a `diagram` that shows the object, whether that diagram shows each
 one's type, `type_shown`; `listed` gives an interface the same rows, whose values `values::held` tells as they may be
 given again: null, a text, or read only (AR-954); `uml.slot.show-type` has a UML structure diagram show the type of one feature of an object it
+=======
+slot is left over for, marked not slottable, and, given a `diagram` that shows the object, whether that diagram is set
+to show each one's type, `type_shown`; `uml.slot.show-type` has a UML structure diagram show the type of one feature of an object it
+>>>>>>> feature/ar-953-slot-rows
 shows, or not, refused as `Reason::NotOnDiagram` where it does not show the object and with `SlotRule::HasNoneToShow`
 without a slot (AR-953); only an object's slots, never a link's, a stereotype application's or a
 literal's),

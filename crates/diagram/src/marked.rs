@@ -128,20 +128,23 @@ pub fn mended<'a>(rows: &'a Rows, tables: &[Table], junctions: &[Junction]) -> C
     let Some((at, listed)) = lists.and_then(|at| Some((at, rows.junctions.get(at)?))) else { return Cow::Borrowed(rows) };
     let marked: HashSet<Uuid> = tables.iter().zip(&rows.tables).filter(|(t, _)| t.class == TAG).flat_map(|(t, tags)| marked_rows(t, tags)).collect();
     let mut lost: HashSet<Uuid> = listed.iter().filter(|(t, ..)| marked.contains(t)).filter_map(|(_, _, e)| id_in(e)).collect();
+    if lost.is_empty() {
+        return Cow::Borrowed(rows);
+    }
     for (t, held) in tables.iter().zip(&rows.tables) {
         let Some(id) = t.columns.iter().position(|c| c.prop.is_none()) else { continue };
         for element in held.iter().filter_map(|row| id_in(row.get(id)?)) {
             lost.remove(&element);
         }
     }
-    let mut whole = listed.clone();
+    let mut whole: Vec<_> = listed.iter().filter(|(t, ..)| marked.contains(t)).cloned().collect();
     whole.sort_by_key(|(t, place, _)| (*t, *place));
     let read = whole.clone();
     let mut seen = HashSet::new();
-    whole.retain(|(t, _, e)| !marked.contains(t) || id_in(e).is_none_or(|e| !lost.contains(&e) && seen.insert((*t, e))));
+    whole.retain(|(t, _, e)| id_in(e).is_none_or(|e| !lost.contains(&e) && seen.insert((*t, e))));
     // A list's places count up from 0 with none left out.
     let mut next: HashMap<Uuid, u32> = HashMap::new();
-    for (t, place, _) in whole.iter_mut().filter(|(t, ..)| marked.contains(t)) {
+    for (t, place, _) in &mut whole {
         let free = next.entry(*t).or_default();
         *place = *free;
         *free = free.saturating_add(1);
@@ -151,7 +154,8 @@ pub fn mended<'a>(rows: &'a Rows, tables: &[Table], junctions: &[Junction]) -> C
     }
     let mut kept = rows.clone();
     if let Some(listed) = kept.junctions.get_mut(at) {
-        *listed = whole;
+        listed.retain(|(t, ..)| !marked.contains(t));
+        listed.append(&mut whole);
     }
     Cow::Owned(kept)
 }

@@ -328,8 +328,13 @@ pub fn show(store: &Store, v: Obj) -> String {
     show_within(store, v, usize::MAX)
 }
 
+/// The most parts of a string expression read that write nothing, past which a value cut short says
+/// what it has so far.
+const MAX_EMPTY_PARTS: usize = 1000;
+
 /// The first `chars` characters of [`show`]. Nothing past them is read, a string, a body or an
-/// operand among it, so a row cut shorter costs no more however large the value is.
+/// operand among it, nor more than a thousand empty parts of one string expression, so a row cut
+/// shorter costs no more however large the value is.
 pub fn show_within(store: &Store, v: Obj, chars: usize) -> String {
     let mut words = Words::new(chars);
     write_value(store, v, MAX_DEPTH, &mut words);
@@ -437,7 +442,8 @@ fn write_said(store: &Store, v: Obj, depth: usize, words: &mut Words) {
         Some(c) if c == STRING_EXPRESSION => {
             let parts =
                 if held(string_expression::SUB_EXPRESSION).next().is_some() { string_expression::SUB_EXPRESSION } else { expression::OPERAND };
-            for part in held(parts) {
+            // Any other part writes a character at least.
+            for part in held(parts).take(words.room.saturating_add(MAX_EMPTY_PARTS)) {
                 if words.is_full() {
                     break;
                 }
