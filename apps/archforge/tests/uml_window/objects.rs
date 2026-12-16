@@ -421,6 +421,31 @@ fn an_object_dragged_onto_a_package_in_models_moves_there() {
     assert_eq!(objects_and_shown_on(&h).1, [class], "still on its diagram");
 }
 
+/// An object dragged onto a class's row in Models moves to that class's package and keeps its
+/// classifiers; onto a class of its own package it stays, with no undo step.
+#[test]
+fn an_object_dragged_onto_a_class_in_models_moves_to_its_package() {
+    let (mut h, _, don) = don_in_models(ThemeKind::Light);
+    let person = named(&h, archforge_uml::CLASS, "Person");
+    let s = h.state_mut().session.as_mut().unwrap();
+    let billing = s.execute("uml.package.add", &json!({ "name": "Billing" })).unwrap().value["id"].clone();
+    let invoice = s.execute("uml.class.add", &json!({ "package": billing, "name": "Invoice" })).unwrap().value["id"].clone();
+    let [billing, invoice] = [billing, invoice].map(|id| archforge_mof::Uuid::parse(id.as_str().unwrap()).unwrap());
+    h.state_mut().explorer.expanded.insert(billing);
+    h.run();
+    let before = revision(&h);
+    let (from, own) = (row_of(&h, don), row_of(&h, person));
+    drag(&mut h, from, own);
+    assert_eq!(revision(&h), before, "a class of its own package changes nothing");
+    let (from, to) = (row_of(&h, don), row_of(&h, invoice));
+    drag(&mut h, from, to);
+    let s = h.state().session.as_ref().unwrap();
+    let (st, object) = (s.doc(), s.doc().by_uuid(don).unwrap());
+    let home = archforge_uml::commands::package_of(st, object);
+    assert_eq!((home, s.undo_label()), (st.by_uuid(billing), Some("Move object")), "{:?}", h.state().explorer.notice);
+    assert_eq!(archforge_uml::objects::header(st, object), "don : Person", "its class is kept");
+}
+
 /// A profile's diagram shows no object: the Object tool's click and an object dragged there from
 /// Models are each refused with the reason, and leave no object, no card and no undo step behind.
 #[test]
