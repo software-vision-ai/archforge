@@ -1525,6 +1525,36 @@ fn features_without_a_name_are_told_apart() {
     assert!(rows[1].ends_with(&format!(" {} = 3", ids[1])) && rows[2].ends_with(&format!(" {} = 3", ids[2])), "{rows:?}");
 }
 
+/// A feature whose name reads as another's with its mark, its type or its value, as a file may name one,
+/// has its id on the card, and so has the other.
+#[test]
+fn a_name_that_reads_as_another_row_is_told_apart() {
+    for (named, typed, values) in [("age : Integer", true, ["3", "3"]), ("^age", false, ["3", "3"]), ("note = 1", false, ["1 = 2", "2"])] {
+        let mut f = family();
+        let d = f.placed("D");
+        let first = if named.starts_with("note") { "note" } else { "age" };
+        let ids = [f.id(first), f.id("salary")];
+        f.set(first, json!([values[0]]));
+        f.set("salary", json!([values[1]]));
+        if typed {
+            f.show_type(&d, first, true);
+        }
+        let mut f = f.edited(|st| {
+            let salary = obj(st, &ids[1]);
+            st.set(salary, named_element::NAME, Value::str(named)).unwrap();
+            if !named.starts_with('^') {
+                let (person, employee) = (st.container(obj(st, &ids[0])).unwrap().unwrap().0, st.container(salary).unwrap().unwrap().0);
+                st.remove_value(employee, class::OWNED_ATTRIBUTE, &Value::Ref(salary)).unwrap();
+                st.push(person, class::OWNED_ATTRIBUTE, Value::Ref(salary)).unwrap();
+            }
+        });
+        let rows = f.rows(&d);
+        assert!(rows.len() == 2 && rows.iter().zip(&ids).all(|(row, id)| row.contains(id.as_str())), "{named}: {rows:?}");
+        f.set("name", json!(["Don"]));
+        assert_eq!(f.rows(&d)[2], "^name = \"Don\"", "the others are as they were");
+    }
+}
+
 /// No two rows of a card read alike, whichever of their names and classes are cut: here two classes
 /// each have the same two long names.
 #[test]

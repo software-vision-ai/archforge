@@ -391,8 +391,8 @@ const VALUE_ROOM: f32 = 3.2;
 /// `label` and `value`, too wide together for `width`, with the label shortened to its start and its end
 /// about an ellipsis, so that the value is whole, or has [`VALUE_ROOM`] where it is wider than that;
 /// none where the label leaves it that already. A label that would read as one of those `beside` it
-/// starts where it differs from it, `…ShippingDetails::age`, after any mark it has before its first
-/// letter. Where that may still be read as another one, it has its number among them, `3…::age`, so no
+/// starts where it differs from it, `…ShippingDetails::age`, after the mark it may start with, `^`.
+/// Where that may still be read as another one, it has its number among them, `3…::age`, so no
 /// two are ever alike. `set` lays a text out uncut.
 fn value_in_sight(
     label: &str,
@@ -424,18 +424,21 @@ fn value_in_sight(
         let last = label.chars().rev().zip(other.chars().rev()).take_while(|(a, b)| a == b).count();
         (first >= start && last >= end).then_some(first)
     });
-    let marks = || label.chars().take_while(|c| !c.is_alphanumeric());
+    let mark = || label.chars().take(1).filter(|c| !c.is_alphanumeric());
     let mut shown = match alike.max() {
         None => shorten(label, (start, end)),
         Some(first) => {
-            let apart: String = marks().chain(['…']).chain(label.chars().skip(first)).collect();
+            let apart: String = mark().chain(['…']).chain(label.chars().skip(first)).collect();
             kept(&apart, 0.7).map_or_else(|| apart.clone(), |kept| shorten(&apart, kept))
         }
     };
     if beside.iter().any(|other| *other != label && may_be(&shown, other)) {
         let number = beside.iter().position(|other| *other == label).map_or(0, |at| at + 1).to_string();
-        let last = label.chars().count().saturating_sub(end);
-        shown = marks().chain(number.chars()).chain(['…']).chain(label.chars().skip(last)).collect();
+        shown = mark().chain(number.chars()).chain(['…']).collect();
+        let left = room - set(&shown).size().x - width / 100.0;
+        let g = set(label);
+        let end = g.rows.iter().flat_map(|row| row.glyphs.iter()).rev().take_while(|glyph| g.size().x - glyph.pos.x <= left).count();
+        shown.extend(label.chars().skip(label.chars().count().saturating_sub(end)));
     }
     Some(shown + value)
 }

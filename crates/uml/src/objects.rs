@@ -512,7 +512,7 @@ fn with_ids(store: &Store, said: &mut BTreeMap<Obj, String>) {
 
 /// `name` as a row writes it, on one line ([`one_line`]) and in at most `most` characters and an ellipsis
 /// ([`shortened`]), however long it is: borrowed where it is written as it stands.
-fn in_row(name: &str, most: usize) -> Cow<'_, str> {
+pub(crate) fn in_row(name: &str, most: usize) -> Cow<'_, str> {
     match shortened(name, most.saturating_mul(2)) {
         Cow::Borrowed(name) => match one_line(name) {
             Cow::Borrowed(name) => shortened(name, most),
