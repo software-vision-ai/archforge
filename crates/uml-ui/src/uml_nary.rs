@@ -765,10 +765,10 @@ pub(crate) fn arm_add_end(cx: &mut Ctx, a: Uuid) {
 }
 
 /// Moves the end `end` (an n-ary association's end, its leg dragged) onto the class of the card
-/// `to_node`, its legs following on every diagram, one undo step; let go on its own class it
-/// changes nothing; a refusal, and what the ends no longer subset or redefine, is said at the
-/// canvas's top.
-pub(crate) fn reconnect_end(cx: &mut Ctx, end: Uuid, to_node: Uuid) {
+/// `to_node`, its legs following on every diagram, one undo step, only while the model is at `at`,
+/// the revision the drag began on; let go on its own class it changes nothing; a refusal, and what
+/// the ends no longer subset or redefine, is said at the canvas's top.
+pub(crate) fn reconnect_end(cx: &mut Ctx, end: Uuid, to_node: Uuid, at: archforge_engine::Revision) {
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
     let Some(e) = store.by_uuid(end) else { return };
     let Some(a) = nary::association_of_end(store, e) else { return };
@@ -785,7 +785,9 @@ pub(crate) fn reconnect_end(cx: &mut Ctx, end: Uuid, to_node: Uuid) {
         return;
     }
     let (Some(a_id), Some(class)) = (uuid(store, a), uuid(store, c)) else { return };
-    match run_cx(cx, "uml.association.reconnect-end", json!({ "association": a_id.to_string(), "end": i, "class": class.to_string() })) {
+    let revision = json!({ "history": at.history, "revision": at.revision });
+    let params = json!({ "association": a_id.to_string(), "end": i, "class": class.to_string(), "expected_revision": revision });
+    match run_cx(cx, "uml.association.reconnect-end", params) {
         Ok(out) => say_dropped(cx, &out),
         Err(e) => cx.canvas.notice = Some(e),
     }

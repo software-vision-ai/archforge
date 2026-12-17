@@ -1098,7 +1098,7 @@ pub fn reconnect(cx: &mut Ctx, element: Uuid, source: bool, to_node: Uuid, at: a
     }
     // An n-ary association's leg moves its end onto another class (AR-128).
     if line.is_some_and(|l| archforge_uml::nary::association_of_end(store, l).is_some()) {
-        crate::uml_nary::reconnect_end(cx, element, to_node);
+        crate::uml_nary::reconnect_end(cx, element, to_node, at);
         return;
     }
     // Dropped back on the element it joins at that end, a classifier or a package, it changes

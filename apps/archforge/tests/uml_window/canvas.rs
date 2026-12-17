@@ -11291,6 +11291,37 @@ fn a_leg_end_drags_onto_another_class_and_the_type_select_moves_it_back() {
     assert_eq!(h.state().session.as_ref().unwrap().undo_label(), Some("Set association end"));
 }
 
+/// A change made while a leg's end is dragged, as an agent's, makes the drop stale: it is refused
+/// and the agent's change stays.
+#[test]
+fn a_leg_end_dropped_after_the_model_changed_is_refused() {
+    let (mut h, ids) = nary_sample(ThemeKind::Light, true);
+    h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [ids["recommends"]] })).unwrap();
+    h.run();
+    let handle = rect_of(&h, "workspace.canvas.leg-end.2").center();
+    let to = card(&h, &ids["customer"]);
+    let press = |h: &mut Harness<'static, Shell>, pos, pressed| {
+        h.event(egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE });
+        h.run();
+    };
+    h.event(egui::Event::PointerMoved(handle));
+    press(&mut h, handle, true);
+    h.event(egui::Event::PointerMoved(handle + egui::vec2(0.0, 40.0)));
+    h.run();
+    assert!(matches!(h.state().canvas.gesture, Some(archforge_shell_api::editing::Gesture::Reconnect { .. })), "dragging the end");
+    let agents = serde_json::json!({ "association": ids["recommends"], "end": 2, "class": ids["Product"] });
+    h.state_mut().session.as_mut().unwrap().execute("uml.association.reconnect-end", &agents).unwrap();
+    h.run();
+    let revision = h.state().session.as_ref().unwrap().revision();
+    h.event(egui::Event::PointerMoved(to));
+    h.run();
+    press(&mut h, to, false);
+    assert_eq!(naries(&h)[0].1[2], "catalog : Product [1]", "the agent's change stays");
+    assert_eq!(h.state().session.as_ref().unwrap().revision(), revision, "nothing was written");
+    let stale = "The model has changed since it was read, or another project was read. Read it again and retry. Nothing was changed.";
+    assert_eq!(h.state().canvas.notice.as_deref(), Some(stale));
+}
+
 /// Delete with the association selected removes its diamond and legs from this diagram only;
 /// Shift+Delete asks first and deletes it with its ends everywhere.
 #[test]

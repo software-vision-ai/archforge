@@ -324,7 +324,7 @@ owns, each with a name, a type and a multiplicity; the qualified end's box drawn
 qualifiers whatever the case, at most 32 an end; never an attribute or a role; kept through renaming
 and reconnecting; removed through `element.remove`), `nary::{specs, ends, is_nary, association_of_end, end_type,
 leg_ends, default_role, diamonds, node_in, follow_legs, role_problem, MIN_ENDS, MAX_ENDS, DIAMOND_SIZE}` (AR-128:
-`uml.association.{add-nary, add-end, remove-end, reconnect-end}`; an Association with three to 32 member ends, one
+`uml.association.{add-nary, add-end, remove-end, reconnect-end}`, the last checking an `expected_revision` given; an Association with three to 32 member ends, one
 element drawn as a diamond, a node of the association in the diagram's existing node rows, with a leg per end, an edge of
 the end's Property from the diamond to its class's card (`figures::line` draws it); a class at several ends when their
 roles differ; its ends never aggregations; removing one of three refused unless made binary, which puts a named line in
