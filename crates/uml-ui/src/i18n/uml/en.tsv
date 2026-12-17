@@ -560,7 +560,7 @@ str		{element} is neither public nor private	{element} is neither public nor pri
 str		{object} sets {feature} to {value}, which is no {type}	{object} sets {feature} to {value}, which is no {type}
 str		{object} sets more values of {feature} than its multiplicity {bounds} allows	{object} sets more values of {feature} than its multiplicity {bounds} allows
 str		{object} sets {feature} to {value} more than once, though its values are unique	{object} sets {feature} to {value} more than once, though its values are unique
-str		{object} has a slot for {feature}, which none of its classifiers has	{object} has a slot for {feature}, which none of its classifiers has
+str		{object} has a slot for {feature}, which no classifier gives it	{object} has a slot for {feature}, which no classifier gives it
 str		{object} has more than one slot for {feature}	{object} has more than one slot for {feature}
 str		{object} is no instance of {type}: {link} has it at {end}	{object} is no instance of {type}: {link} has it at {end}
 str		More links join {objects} to {end} than its multiplicity {bounds} allows	More links join {objects} to {end} than its multiplicity {bounds} allows

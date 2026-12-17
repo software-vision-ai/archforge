@@ -53,7 +53,7 @@ fn an_object_whose_slots_no_longer_fit_is_marked_with_what_is_wrong() {
     let zoo = "Commerce platform › Zoo";
     let en = [
         format!("{zoo} › rex has more than one slot for {zoo} › Dog › name"),
-        format!("{zoo} › rex has a slot for {zoo} › Old › chip, which none of its classifiers has"),
+        format!("{zoo} › rex has a slot for {zoo} › Old › chip, which no classifier gives it"),
         format!("{zoo} › rex sets {zoo} › Dog › age to 3, which is no Boolean"),
         format!("{zoo} › rex sets more values of {zoo} › Dog › tags than its multiplicity 0..2 allows"),
         format!("{zoo} › rex sets {zoo} › Dog › tags to \"a\" more than once, though its values are unique"),
@@ -61,7 +61,7 @@ fn an_object_whose_slots_no_longer_fit_is_marked_with_what_is_wrong() {
     ];
     let de = [
         format!("{zoo} › rex hat mehr als einen Slot für {zoo} › Dog › name"),
-        format!("{zoo} › rex hat einen Slot für {zoo} › Old › chip, aber keiner seiner Klassifikatoren hat dieses Merkmal"),
+        format!("{zoo} › rex hat einen Slot für {zoo} › Old › chip, aber kein Klassifikator gibt dem Objekt dieses Merkmal"),
         format!("{zoo} › rex setzt {zoo} › Dog › age auf 3, aber das ist kein Wert vom Typ Boolean"),
         format!("{zoo} › rex setzt mehr Werte für {zoo} › Dog › tags, als die Multiplizität 0..2 erlaubt"),
         format!("{zoo} › rex setzt {zoo} › Dog › tags mehr als einmal auf \"a\", obwohl die Werte eindeutig sind"),

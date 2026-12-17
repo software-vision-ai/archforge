@@ -102,7 +102,7 @@ fn snapshot_said(store: &Store, f: &Finding) -> Option<String> {
             &tr("{object} sets {feature} to {value} more than once, though its values are unique"),
             &[("object", &first), ("feature", &named), ("value", &value())],
         ),
-        SLOT_FEATURE => fmt(&tr("{object} has a slot for {feature}, which none of its classifiers has"), &[("object", &first), ("feature", &named)]),
+        SLOT_FEATURE => fmt(&tr("{object} has a slot for {feature}, which no classifier gives it"), &[("object", &first), ("feature", &named)]),
         SLOT_REPEATED => fmt(&tr("{object} has more than one slot for {feature}"), &[("object", &first), ("feature", &named)]),
         LINK_TYPE => fmt(
             &tr("{object} is no instance of {type}: {link} has it at {end}"),

@@ -561,7 +561,7 @@ str		{element} is neither public nor private	{element} não é público nem priv
 str		{object} sets {feature} to {value}, which is no {type}	{object} define {feature} como {value}, mas isso não é um valor de {type}
 str		{object} sets more values of {feature} than its multiplicity {bounds} allows	{object} define mais valores de {feature} do que a sua multiplicidade {bounds} permite
 str		{object} sets {feature} to {value} more than once, though its values are unique	{object} define {feature} como {value} mais de uma vez, embora os seus valores sejam únicos
-str		{object} has a slot for {feature}, which none of its classifiers has	{object} tem uma ranhura para {feature}, que nenhum dos seus classificadores tem
+str		{object} has a slot for {feature}, which no classifier gives it	{object} tem uma ranhura para {feature}, que nenhum classificador lhe dá
 str		{object} has more than one slot for {feature}	{object} tem mais de uma ranhura para {feature}
 str		{object} is no instance of {type}: {link} has it at {end}	{object} não é uma instância de {type}: {link} tem-no na extremidade {end}
 str		More links join {objects} to {end} than its multiplicity {bounds} allows	Mais ligações unem {objects} a {end} do que a sua multiplicidade {bounds} permite
