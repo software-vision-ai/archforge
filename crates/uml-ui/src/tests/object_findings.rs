@@ -5,7 +5,7 @@ use archforge_mof::{Uuid, Value};
 use archforge_shell_api::testing::TestContext;
 use archforge_uml::findings::{FindingStatus, shared};
 use archforge_uml::instance_specification;
-use archforge_uml::object_findings::SLOT_TYPE;
+use archforge_uml::object_findings::{SLOT_TYPE, SLOT_UPPER};
 use archforge_uml::values::{Value as Given, make};
 use serde_json::{Value as Json, json};
 
@@ -103,14 +103,16 @@ fn a_link_is_marked_for_its_objects_type_and_an_object_for_its_links() {
     assert_eq!(marked, 2, "don and the link");
 }
 
-/// rex's two expressions, whose types nothing tells, are unresolved findings agents read, and the
-/// window says nothing of them.
+/// rex's two expressions, whose types and number of values nothing tells, are unresolved findings agents
+/// read, and the window says nothing of them.
 #[test]
 fn a_value_the_model_cannot_check_is_not_marked() {
     let (mut tc, made) = zoo();
     run(&mut tc, "uml.slot.clear", json!({ "object": made["rex"].to_string(), "feature": made["chip"].to_string() })).unwrap();
     let s = tc.session.as_ref().unwrap();
-    let found: Vec<_> = shared(s.doc(), s.token()).iter().map(|f| (f.rule, f.status)).collect();
-    assert_eq!(found, [(SLOT_TYPE, FindingStatus::Unresolved); 2]);
+    let found = shared(s.doc(), s.token());
+    assert!(found.iter().all(|f| f.status == FindingStatus::Unresolved));
+    assert_eq!([SLOT_TYPE, SLOT_UPPER].map(|rule| found.iter().filter(|f| f.rule == rule).count()), [2, 2]);
+    assert_eq!(found.len(), 4);
     assert_eq!(said(&tc, made["rex"]), (Default::default(), 0));
 }

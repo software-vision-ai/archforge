@@ -215,24 +215,33 @@ fn more_values_than_the_upper_bound_are_a_violation() {
     assert_eq!(f.found(), NOTHING);
 }
 
-/// A slot only its expressions take past the upper bound is unresolved, as an expression may give no
-/// value (UML 2.5.1 §8.6.22); one whose other values pass it alone is a violation.
+/// An expression may give no value or several (UML 2.5.1 §8.6.22), so one in a slot of a bounded
+/// attribute leaves the bound unresolved, alone in it too; a slot whose other values pass the bound is a
+/// violation, and one of an attribute without a bound is neither.
 #[test]
-fn a_bound_only_expressions_pass_is_unresolved() {
+fn an_expression_leaves_an_upper_bound_unresolved() {
     let mut f = shop();
-    let (don, jim) = (f.object("don", &[&f.person.clone()]), f.object("jim", &[&f.person.clone()]));
-    f.change(&f.tags.clone(), json!({ "multiplicity": "0..1" }));
-    let tags = f.tags.clone();
+    let [don, jim, ann] = ["don", "jim", "ann"].map(|name| f.object(name, &[&f.person.clone()]));
+    let (tags, name) = (f.tags.clone(), f.name.clone());
     f.as_a_file(|st| {
         let text = |t: &str| Given::String(t.into());
         for (o, held) in [(&don, vec![text("a"), Given::Opaque("x".into())]), (&jim, vec![text("a"), text("b"), Given::Opaque("x".into())])] {
             let held: Vec<Obj> = held.iter().map(|given| value(st, given)).collect();
             slot_of(st, obj(st, o), obj(st, &tags), &held);
         }
+        let alone = value(st, &Given::Opaque("x".into()));
+        slot_of(st, obj(st, &ann), obj(st, &name), &[alone]);
     });
-    let found: Vec<String> = f.found().into_iter().filter(|line| line.starts_with("object.slot.upper")).collect();
-    let about = |o: &str| format!("Model::Shop::{o} | Model::Shop::{o}::tags | Model::Shop::Person::tags");
-    assert_eq!(found, [format!("object.slot.upper unresolved: {}", about("don")), format!("object.slot.upper: {}", about("jim"))]);
+    let upper = |f: &Shop| f.found().into_iter().filter(|line| line.starts_with("object.slot.upper")).collect::<Vec<String>>();
+    let about = |o: &str, at: &str| format!("Model::Shop::{o} | Model::Shop::{o}::{at} | Model::Shop::Person::{at}");
+    let anns = format!("object.slot.upper unresolved: {}", about("ann", "name"));
+    assert_eq!(upper(&f), std::slice::from_ref(&anns));
+    f.change(&tags, json!({ "multiplicity": "0..1" }));
+    let mut all = [format!("object.slot.upper unresolved: {}", about("don", "tags")), format!("object.slot.upper: {}", about("jim", "tags")), anns];
+    let mut found = upper(&f);
+    all.sort();
+    found.sort();
+    assert_eq!(found, all);
 }
 
 /// One value several times in a unique attribute is one violation of the slot, about the first value
@@ -538,9 +547,11 @@ fn a_value_whose_type_the_model_cannot_tell_is_unresolved() {
         let held = [value(st, &Given::Instance(obj(st, &loose)))];
         slot_of(st, obj(st, &don), obj(st, &friend), &held);
     });
-    let values: Vec<String> = f.found().iter().map(|line| line.split(" | ").nth(1).unwrap().replace("Model::Shop::don::", "")).collect();
-    assert_eq!(values, ["salary", "mail", "age", "friend"]);
-    assert!(f.found().iter().all(|line| line.starts_with("object.slot.type unresolved: ")), "{:#?}", f.found());
+    let (of_type, others): (Vec<String>, Vec<String>) = f.found().into_iter().partition(|line| line.starts_with("object.slot.type unresolved: "));
+    let slots = |lines: &[String]| lines.iter().map(|l| l.split(" | ").nth(1).unwrap().replace("Model::Shop::don::", "")).collect::<Vec<_>>();
+    assert_eq!(slots(&of_type), ["salary", "mail", "age", "friend"]);
+    assert_eq!(slots(&others), ["salary", "mail", "age"], "an expression leaves the bound open too, an object does not");
+    assert!(others.iter().all(|line| line.starts_with("object.slot.upper unresolved: ")), "{others:#?}");
 }
 
 /// A value typed by a template's parameter or by a UML metaclass is unresolved, as neither says what

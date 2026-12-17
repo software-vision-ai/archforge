@@ -289,7 +289,8 @@ Then:
   allows*. A link: with father and son between Persons, set the son's end to `0..1`
   (`uml.association.set-end`) and link don to two sons: don's card is badged, *More links join … don to …
   son than its multiplicity 0..1 allows*, and the links' lines are not. Not reported: an attribute typed
-  by a data type with any text in it: `uml.object.findings` gives it as `unresolved`, and no badge shows.
+  by a data type with any text in it: `uml.object.findings` gives it as `unresolved`,
+  its upper bound too when the attribute has one, and no badge shows.
   With German chosen in Settings the problem reads in German. Save, close and reopen: the same badges.
   Compare with the offscreen screen `workspace-slot-editor`: rex's card is badged for `chip`, which no
   class of his has, and not for `risk`, an expression.

@@ -460,8 +460,8 @@ is not (UML 2.5.1 §11.5.3.1), about those objects, the end and the links. The t
 rules are unresolved where the model cannot tell: a value of a data type or of a primitive type of
 the model's own, an expression, an instance without a classifier, a type that is a template
 parameter or a metaclass; `object.slot.unique` is where only expressions repeat, and
-`object.slot.upper` where only they pass the bound. A missing slot, fewer values or links than the lower bound, an instance
-of a specializing, substituting or realizing class, a literal the type inherits, a number the type has
+`object.slot.upper` is where a slot of a bounded feature holds an expression and its other values keep
+the bound. A missing slot, fewer values or links than the lower bound, an instance of a specializing, substituting or realizing class, a literal the type inherits, a number the type has
 however it was typed and a value repeated in a feature that is not unique are never findings, so a
 partial example has nothing wrong.
 A finding's paths name a nested classifier and a member by every classifier and package around it
