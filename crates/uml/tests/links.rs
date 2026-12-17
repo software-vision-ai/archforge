@@ -775,6 +775,37 @@ fn offers_seat_three_objects_at_the_ends_that_take_them() {
     assert_eq!(offered(&s, &[&f.don, &f.rex])[1], ("keeps".to_string(), vec!["don".to_string(), "rex".to_string()]));
 }
 
+/// An end's candidates are exactly the objects `uml.link.reconnect` puts there, in Models' order: an
+/// instance of the end's type or of a class specializing it, from any package, and never a link.
+#[test]
+fn an_ends_candidates_are_the_objects_reconnect_takes() {
+    let mut s = session();
+    let f = family(&mut s);
+    let walk = run(&mut s, "uml.link.add", json!({ "association": f.walk, "ends": [f.don, f.jim, f.rex] }));
+    for (end, wanted) in [(0, vec![&f.don, &f.jim, &f.sue]), (2, vec![&f.rex])] {
+        let st = s.doc();
+        let given = links::candidates(st, nary::ends(st, obj(st, &f.walk))[end]);
+        assert_eq!(given, wanted.iter().map(|o| obj(st, o)).collect::<Vec<_>>());
+        for o in [&f.don, &f.jim, &f.sue, &f.rex, &f.loose, &walk] {
+            let taken = s.execute("uml.link.reconnect", &json!({ "link": walk, "end": end, "object": o })).is_ok();
+            assert_eq!(taken, wanted.contains(&o), "end {end}, {o}");
+        }
+    }
+}
+
+/// An association is named, or else said by its ends, each by its role, or its type when it has none.
+#[test]
+fn an_association_without_a_name_is_said_by_its_ends() {
+    let mut s = session();
+    let f = family(&mut s);
+    let said = |s: &S, a: &str| links::association_text(s.doc(), obj(s.doc(), a));
+    assert_eq!(said(&s, &f.parenthood), "parenthood");
+    run(&mut s, "uml.relationship.rename", json!({ "relationship": f.parenthood, "name": "" }));
+    assert_eq!(said(&s, &f.parenthood), "father/son");
+    role(&mut s, &f.parenthood, 1, "");
+    assert_eq!(said(&s, &f.parenthood), "father/Person");
+}
+
 /// The edges of `element`, each as its diagram and the elements its two nodes show.
 fn edges(s: &S, element: &str) -> Vec<(String, [String; 2])> {
     use archforge_diagram::{edge, node};
