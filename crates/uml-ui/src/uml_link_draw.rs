@@ -318,9 +318,10 @@ pub(crate) fn end_dragged(store: &Store, element: Obj, source: bool) -> Option<(
     Some((link, end))
 }
 
-/// Moves the end `end` of `link` onto the object of the card `to_node`, one undo step; its own
-/// object changes nothing, and what the end does not take is refused in words.
-pub(crate) fn reconnect(cx: &mut Ctx, link: Obj, end: usize, to_node: Uuid) {
+/// Moves the end `end` of `link` onto the object of the card `to_node`, one undo step, only while
+/// the model is at `at`, the revision the drag began on; its own object changes nothing, and what
+/// the end does not take is refused in words.
+pub(crate) fn reconnect(cx: &mut Ctx, link: Obj, end: usize, to_node: Uuid, at: archforge_engine::Revision) {
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
     let Some(to) = end_at(store, to_node) else {
         cx.canvas.notice = Some(joins());
@@ -328,7 +329,9 @@ pub(crate) fn reconnect(cx: &mut Ctx, link: Obj, end: usize, to_node: Uuid) {
     };
     let now = links::link_ends(store, link).get(end).and_then(|(_, o)| *o);
     let (Ok(id), false) = (store.uuid(link), now.is_some() && now == store.by_uuid(to.object)) else { return };
-    if let Err(e) = run_cx(cx, "uml.link.reconnect", json!({ "link": id.to_string(), "end": end, "object": to.object.to_string() })) {
+    let revision = json!({ "history": at.history, "revision": at.revision });
+    let params = json!({ "link": id.to_string(), "end": end, "object": to.object.to_string(), "expected_revision": revision });
+    if let Err(e) = run_cx(cx, "uml.link.reconnect", params) {
         cx.canvas.notice = Some(e);
     }
 }
@@ -364,5 +367,6 @@ fn menu(cx: &mut Ctx, ui: &egui::Ui, on: &Overlaid<'_>) {
 /// A menu row's text and its note ([`links::Offer::text`]).
 fn said(store: &Store, choice: &Choice) -> Option<(String, String)> {
     let ends = choice.ends.iter().map(|e| store.by_uuid(e.object)).collect::<Option<Vec<Obj>>>()?;
-    Some(links::Offer { association: store.by_uuid(choice.association)?, ends }.text(store))
+    let (text, note) = links::Offer { association: store.by_uuid(choice.association)?, ends }.text(store);
+    Some((crate::uml_links::association_said(text), note))
 }

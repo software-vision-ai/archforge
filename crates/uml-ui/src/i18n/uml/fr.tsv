@@ -922,6 +922,7 @@ str		Link of {association} · in package {package} · model	Lien de {association
 str		This link	Ce lien
 str		On this link · {n}	Sur ce lien · {n}
 str		no object	aucun objet
+str		End {n}	Extrémité {n}
 str		Slot · model	Emplacement · modèle
 str		This slot	Cet emplacement
 str		On this slot · {n}	Sur cet emplacement · {n}

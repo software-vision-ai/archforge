@@ -500,6 +500,45 @@ fn a_links_end_drags_onto_another_object() {
     assert_eq!((notice(&h).as_deref(), revision(&h)), (Some(said), before));
 }
 
+/// A change made while a link's end is dragged, as an agent's, makes the drop stale: it is refused
+/// and the agent's change stays, for a link of two and for a leg of one of three.
+#[test]
+fn a_links_end_dropped_after_the_model_changed_is_refused() {
+    let (mut h, mut ids) = family(ThemeKind::Light);
+    with_tom(&mut h, &mut ids);
+    let parenthood = associate(&mut h, &ids, "", ["Person", "Person"], ["father", "son"]);
+    let two = run(&mut h, "uml.link.add", json!({ "association": parenthood, "ends": [ids["don"], ids["jim"]] }));
+    run(&mut h, "diagram.connect-all", json!({ "diagram": ids["diagram"] }));
+    adoption(&mut h, &ids);
+    pick(&mut h, &ids, &["card:don", "card:jim", "card:rex"]);
+    h.key_press(egui::Key::Enter);
+    h.run();
+    let three = selected(&h).unwrap();
+    for (link, handle) in [(&two, "workspace.canvas.line-end.target"), (&three, "workspace.canvas.leg-end.1")] {
+        run(&mut h, "view.select", json!({ "ids": [link] }));
+        h.run();
+        let handle = rect_of(&h, handle).center();
+        let to = card(&h, &ids, "card:don");
+        let press = |h: &mut Harness<'static, Shell>, pos, pressed| {
+            h.event(egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE });
+            h.run();
+        };
+        h.event(egui::Event::PointerMoved(handle));
+        press(&mut h, handle, true);
+        h.event(egui::Event::PointerMoved(handle + egui::vec2(0.0, 40.0)));
+        h.run();
+        assert!(matches!(h.state().canvas.gesture, Some(archforge_shell_api::editing::Gesture::Reconnect { .. })), "dragging the end");
+        run(&mut h, "uml.link.reconnect", json!({ "link": link, "end": 1, "object": ids["tom"] }));
+        let (agents, revision) = (links(&h), h.state().session.as_ref().unwrap().revision());
+        h.event(egui::Event::PointerMoved(to));
+        h.run();
+        press(&mut h, to, false);
+        let stale = "The model has changed since it was read, or another project was read. Read it again and retry. Nothing was changed.";
+        assert_eq!(notice(&h).as_deref(), Some(stale));
+        assert_eq!((links(&h), h.state().session.as_ref().unwrap().revision()), (agents, revision), "the agent's change stays");
+    }
+}
+
 /// A 3-ary link's diamond and legs select it, its legs' ends drag onto other objects, and its menu
 /// and keys are its association's, without Add end.
 #[test]

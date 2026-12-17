@@ -922,6 +922,7 @@ str		Link of {association} · in package {package} · model	Enlace de {associati
 str		This link	Este enlace
 str		On this link · {n}	En este enlace · {n}
 str		no object	ningún objeto
+str		End {n}	Extremo {n}
 str		Slot · model	Ranura · modelo
 str		This slot	Esta ranura
 str		On this slot · {n}	En esta ranura · {n}

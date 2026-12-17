@@ -160,6 +160,27 @@ fn ends_that_read_alike_are_counted() {
     assert_eq!(read(&panel(tc)), ["Person, 1 of 2: don : Person", "Person, 2 of 2: jim : Person, Employee"]);
 }
 
+/// Ends with neither a role nor a type, as a file may leave them, are said by their place.
+#[test]
+fn ends_without_a_role_or_a_type_are_numbered() {
+    let (mut tc, made) = model("don-jim");
+    unname(&mut tc, &made);
+    for end in [0, 1] {
+        run(&mut tc, "uml.association.set-end", json!({ "association": made["parenthood"].to_string(), "end": end, "role": "" })).unwrap();
+    }
+    filed(&mut tc, 0xd1, |st| {
+        for end in nary::ends(st, st.by_uuid(made["parenthood"]).unwrap()) {
+            st.set(end, typed_element::TYPE, Value::Null).unwrap();
+        }
+    });
+    select(&mut tc, &made["don-jim"].to_string());
+    let h = panel(tc);
+    assert_eq!(read(&h), ["End 1: don : Person", "End 2: jim : Person, Employee"]);
+    let row = super::rect_of(&h, ASSOCIATION_ID);
+    let said: Vec<String> = super::text_boxes(&h).into_iter().filter(|(_, at)| row.contains(at.center())).map(|(t, _)| t).collect();
+    assert_eq!(said, ["Association"]);
+}
+
 /// A link of three has a row per end. Its panel is the same for a slot of it, its leg, as an agent
 /// may select one.
 #[test]

@@ -36,7 +36,7 @@
 use std::collections::BTreeSet;
 
 use archforge_diagram::ProjectView;
-use archforge_engine::{CommandError, CommandSpec, Ctx, EndMisfit, Facts, Params, Reason, cmd};
+use archforge_engine::{CommandError, CommandSpec, Ctx, EndMisfit, Facts, Params, Reason, cmd, expected_revision_if_given};
 use archforge_mof::{ClassId, Invalid, Obj, Store, Uuid, Value};
 use serde_json::{Value as Json, json};
 
@@ -252,13 +252,15 @@ pub fn end_word(store: &Store, end: Obj) -> String {
     if role.is_empty() { crate::nary::end_type(store, end).map(|ty| name_of(store, ty)).unwrap_or_default() } else { role }
 }
 
-/// An association as what a link is of: its name, or its ends' words when it has none, `father/son`.
+/// An association as what a link is of: its name, or its ends' words when it has none, `father/son`;
+/// empty when no end has a word either.
 pub fn association_text(store: &Store, a: Obj) -> String {
     let name = name_of(store, a);
     if !name.is_empty() {
         return name;
     }
-    crate::nary::ends(store, a).into_iter().map(|e| end_word(store, e)).collect::<Vec<_>>().join("/")
+    let words: Vec<String> = crate::nary::ends(store, a).into_iter().map(|e| end_word(store, e)).collect();
+    if words.iter().all(String::is_empty) { String::new() } else { words.join("/") }
 }
 
 /// An end as a refusal names it: its role, or its place among its association's ends from 0.
@@ -644,6 +646,7 @@ fn link_add(ctx: &mut C<'_>, p: &Params) -> R {
 
 /// `uml.link.reconnect`: an end of a link, by its place, moved onto another object.
 fn link_reconnect(ctx: &mut C<'_>, p: &Params) -> R {
+    expected_revision_if_given(ctx, p)?;
     let (l, a) = link_given(ctx.doc, p, "link")?;
     let members = crate::nary::ends(ctx.doc, a);
     let (_, end) = end_given(ctx.doc, "end", a, &members, p.get("end").unwrap_or(&Json::Null))?;
@@ -710,7 +713,8 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             concat!(
                 "link: string; the link's id\n",
                 "end: integer, 0..31; which end, by its place among its association's ends from 0\n",
-                "object: string; the id of the object the end moves onto, an instance of the end's type, of a classifier specializing it or, for an interface, of a class realizing it; the object there already changes nothing; the link's line, or that end's leg of one of three ends or more, follows it on every diagram, and goes where the diagram does not show it"
+                "object: string; the id of the object the end moves onto, an instance of the end's type, of a classifier specializing it or, for an interface, of a class realizing it; the object there already changes nothing; the link's line, or that end's leg of one of three ends or more, follows it on every diagram, and goes where the diagram does not show it\n",
+                "expected_revision: object?; the history and the revision the project state gives, {\"history\": h, \"revision\": r}; checked whenever given, and left out or null not checked"
             ),
             has_links,
             link_reconnect

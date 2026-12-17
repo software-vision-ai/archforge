@@ -922,6 +922,7 @@ str		Link of {association} · in package {package} · model	Link von {associatio
 str		This link	Dieser Link
 str		On this link · {n}	An diesem Link · {n}
 str		no object	kein Objekt
+str		End {n}	Ende {n}
 str		Slot · model	Slot · Modell
 str		This slot	Dieser Slot
 str		On this slot · {n}	An diesem Slot · {n}

@@ -248,7 +248,9 @@ Then:
 - Changed and removed (OD-20). Select the link of don and jim by a press on
   its line and drag `workspace.canvas.line-end.target` onto a third Person: `uml.link.list` names them
   as the son, and a second diagram with both shows the line moved. Drag it onto rex: refused with the
-  reason. Click the diamond, then drag `workspace.canvas.leg-end.1` onto another object. Right click
+  reason. Click the diamond, then drag `workspace.canvas.leg-end.1` onto another object. An agent's change during
+  either drag makes the drop say *The model has changed since it was read …* and write nothing; a window
+  test covers it, as a background drag has no moment for one. Right click
   the diamond: `workspace.canvas.menu.reconnect-end`, `.remove` and `.delete`, and no `.add-end`. Delete
   don's card: its lines go and `uml.link.list` is unchanged. Drag don from Models again: the lines are
   back, in one step.
