@@ -22,7 +22,8 @@ Manual: `docs/manual/07-agents.md`.
 - AA-8: the slot tools give an object its values: `uml_slot_set` sets one attribute its classifiers
   have or inherit, `uml_slot_clear` leaves it out again and `uml_slot_list` lists every attribute
   it may have a value for, with its values. `uml_slot_show_type` has a diagram show a value's type
-  (OD-12 of [object-diagrams.md](object-diagrams.md)).
+  (OD-12 of [object-diagrams.md](object-diagrams.md)). `uml_object_findings` lists what objects and
+  links have provably wrong against their classes (OD-23 there).
 
 ## How to get to it (user POV)
 
