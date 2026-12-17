@@ -57,7 +57,7 @@ fn an_object_whose_slots_no_longer_fit_is_marked_with_what_is_wrong() {
         format!("{zoo} › rex sets {zoo} › Dog › age to 3, which is no Boolean"),
         format!("{zoo} › rex sets more values of {zoo} › Dog › tags than its multiplicity 0..2 allows"),
         format!("{zoo} › rex sets {zoo} › Dog › tags to \"a\" more than once, though its values are unique"),
-        format!("{zoo} › rex sets {zoo} › Dog › status to {zoo} › Status › Active, which is no Old"),
+        format!("{zoo} › rex sets {zoo} › Dog › status to {zoo} › Status › Active, which is no {zoo} › Old"),
     ];
     let de = [
         format!("{zoo} › rex hat mehr als einen Slot für {zoo} › Dog › name"),
@@ -65,7 +65,7 @@ fn an_object_whose_slots_no_longer_fit_is_marked_with_what_is_wrong() {
         format!("{zoo} › rex setzt {zoo} › Dog › age auf 3, aber das ist kein Wert vom Typ Boolean"),
         format!("{zoo} › rex setzt mehr Werte für {zoo} › Dog › tags, als die Multiplizität 0..2 erlaubt"),
         format!("{zoo} › rex setzt {zoo} › Dog › tags mehr als einmal auf \"a\", obwohl die Werte eindeutig sind"),
-        format!("{zoo} › rex setzt {zoo} › Dog › status auf {zoo} › Status › Active, aber das ist kein Wert vom Typ Old"),
+        format!("{zoo} › rex setzt {zoo} › Dog › status auf {zoo} › Status › Active, aber das ist kein Wert vom Typ {zoo} › Old"),
     ];
     assert_eq!(on_rex, [en.to_vec(), de.to_vec()]);
     assert_eq!(marked, 1, "nothing on the class, its attributes or tess");
@@ -88,8 +88,8 @@ fn a_link_is_marked_for_its_objects_type_and_an_object_for_its_links() {
     assert_eq!(
         on_link,
         [
-            [format!("{crowd} › p01 is no instance of Person: {crowd} › p00 —father/son— p01 has it at {son}")],
-            [format!("{crowd} › p01 ist keine Instanz von Person: {crowd} › p00 —father/son— p01 hat es am Ende {son}")],
+            [format!("{crowd} › p01 is no instance of {snapshots} › Person: {crowd} › p00 —father/son— p01 has it at {son}")],
+            [format!("{crowd} › p01 ist keine Instanz von {snapshots} › Person: {crowd} › p00 —father/son— p01 hat es am Ende {son}")],
         ]
     );
     let (on_don, marked) = said(&tc, made["don"]);

@@ -180,13 +180,14 @@ impl Asked {
 }
 
 /// Whether an instance of `classifiers` has `feature` though [`slottable_features`] does not give it:
-/// an end of an association, which classifies a link, its own or of one it specializes; or an attribute
+/// an end of an association, which classifies a link, its own or of one it specializes, or a private end
+/// of an association class it specializes; or an attribute
 /// of a classifier of a kind no command gives attributes ([`crate::members::member_lists`]), such as an
 /// enumeration in a file.
 fn has_otherwise(store: &Store, classifiers: &[Obj], feature: Obj) -> bool {
     let holder = store.container(feature).ok().flatten().map(|(c, _)| c);
     classifiers.iter().flat_map(|c| with_generals(store, *c)).any(|g| {
-        let end = store.class_of(g).ok() == Some(ASSOCIATION) && crate::nary::ends(store, g).contains(&feature);
+        let end = store.class_of(g).is_ok_and(|c| [ASSOCIATION, ASSOCIATION_CLASS].contains(&c)) && crate::nary::ends(store, g).contains(&feature);
         end || (holder == Some(g) && crate::members::member_lists(store, g).is_none())
     })
 }
@@ -256,16 +257,16 @@ pub fn findings(store: &Store, at: &Inspected) -> Vec<Finding> {
     out
 }
 
-/// `key` with a whole number as an Integer, whichever kind of literal gives it, as a Real's 4 and an
+/// `key` with a whole number as an Integer, or as a natural number past the largest one, whichever kind of literal gives it, as a Real's 4 and an
 /// Integer's are one value of a type of numbers.
 fn as_number(key: Key) -> Key {
-    let whole = match key {
+    let digits = match key {
         // Written to no decimals, a whole Real gives every digit it has, where its shortest form rounds.
-        Key::Real(bits) if f64::from_bits(bits).fract() == 0.0 => format!("{:.0}", f64::from_bits(bits)).parse().ok(),
-        Key::Unlimited(Some(n)) => i64::try_from(n).ok(),
-        _ => None,
+        Key::Real(bits) if f64::from_bits(bits).fract() == 0.0 => format!("{:.0}", f64::from_bits(bits)),
+        Key::Unlimited(Some(n)) => n.to_string(),
+        _ => return key,
     };
-    whole.map_or(key, Key::Integer)
+    digits.parse().map(Key::Integer).or_else(|_| digits.parse().map(|n| Key::Unlimited(Some(n)))).unwrap_or(key)
 }
 
 /// What a finding of the value `v` is about: `slot`, its instance, the slot and the feature, then the

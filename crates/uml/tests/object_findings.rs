@@ -623,20 +623,28 @@ fn a_repeat_of_expressions_alone_is_unresolved() {
     assert_eq!(found, [format!("object.slot.unique unresolved: {}", about("don", "x")), format!("object.slot.unique: {}", about("jim", "\"b\""))]);
 }
 
-/// An object of an association class may have a slot for each of its ends, as a file gives it one.
+/// An object of an association class may have a slot for each of its ends, as a file gives it one, and
+/// so may one of an association class specializing it, a private end's among them.
 #[test]
 fn an_association_classs_object_has_slots_for_its_ends() {
     let mut f = shop();
     let p = json!({ "name": "Ownership", "from": f.person, "to": f.dog });
     let ownership = run(&mut f.s, "uml.association-class.add", p);
     let (don, rex) = (f.object("don", &[&f.person.clone()]), f.object("rex", &[&f.dog.clone()]));
-    let deed = f.object("deed", &[&ownership]);
+    let lease = run(&mut f.s, "uml.association-class.add", json!({ "name": "Lease", "from": f.person, "to": f.dog }));
+    let deeds = [f.object("deed", &[&ownership]), f.object("let", &[&lease])];
     f.as_a_file(|st| {
         let ends = archforge_uml::nary::ends(st, obj(st, &ownership));
         assert_eq!(ends.len(), 2);
-        for (end, o) in ends.into_iter().zip([&don, &rex]) {
-            let held = value(st, &Given::Instance(obj(st, o)));
-            slot_of(st, obj(st, &deed), end, &[held]);
+        st.set(ends[1], named_element::VISIBILITY, Value::Enum(archforge_uml::VisibilityKind::Private.index())).unwrap();
+        let specializes = st.create(archforge_uml::GENERALIZATION).unwrap();
+        st.set(specializes, archforge_uml::generalization::GENERAL, Value::Ref(obj(st, &ownership))).unwrap();
+        st.push(obj(st, &lease), classifier::GENERALIZATION, Value::Ref(specializes)).unwrap();
+        for deed in &deeds {
+            for (end, o) in ends.iter().zip([&don, &rex]) {
+                let held = value(st, &Given::Instance(obj(st, o)));
+                slot_of(st, obj(st, deed), *end, &[held]);
+            }
         }
     });
     assert_eq!(f.found(), NOTHING);
@@ -667,6 +675,7 @@ fn a_number_given_by_two_kinds_of_literal_is_one_value_repeated() {
     let shown_rounded = 1_000_000_000_000_000_128;
     assert!(repeated("Real", [Given::Integer(shown_rounded), Given::Real(1_000_000_000_000_000_128.0)]), "its every digit");
     assert!(!repeated("Real", [Given::Integer(1_000_000_000_000_000_100), Given::Real(1_000_000_000_000_000_128.0)]), "its shortest form");
+    assert!(repeated("Real", [Given::Unlimited(Some(1 << 63)), Given::Real(9_223_372_036_854_775_808.0)]), "past the largest Integer");
     let big = 1 << 53;
     assert!(!repeated("Real", [Given::Integer(big + 1), Given::Integer(big)]), "two numbers one Real apart");
     assert!(!repeated("Money", [Given::Integer(4), Given::Real(4.0)]), "nothing says how Money writes its values");

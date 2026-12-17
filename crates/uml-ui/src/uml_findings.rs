@@ -78,7 +78,12 @@ fn snapshot_said(store: &Store, f: &Finding) -> Option<String> {
     // The feature is the one property named, after its object, or after the objects an end joins.
     let at = f.subjects.iter().position(|u| live(u).and_then(|o| class_of(store, o)) == Some(archforge_uml::PROPERTY))?;
     let (feature, named) = (live(f.subjects.get(at)?)?, path(at));
-    let ty = || archforge_uml::nary::end_type(store, feature).map(|t| archforge_core::name_of(store, t)).unwrap_or_default();
+    // A built-in type by its name, any other by its path, as two packages may each have a `Status`.
+    let type_said = |t| match archforge_uml::members::is_built_in(store, t) {
+        true => archforge_core::name_of(store, t),
+        false => shown(&archforge_uml::defaults::path_of(store, t).into()),
+    };
+    let ty = || archforge_uml::nary::end_type(store, feature).map(type_said).unwrap_or_default();
     let bounds = || {
         let (lower, upper) = archforge_uml::modifiers::bounds(store, feature);
         archforge_uml::applications::bounds_text(lower, upper)

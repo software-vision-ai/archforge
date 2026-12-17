@@ -159,8 +159,8 @@ pub fn findings(store: &Store, at: &Inspected) -> Vec<Finding> {
 
 /// The display path of `o`: a binding's is that of the element it names its owner, a diagram's
 /// that of what it is of followed by its own name, anything else its own name after those of what
-/// holds it ([`path_with`]). Each without a name by its id.
-pub(crate) fn path_of(store: &Store, o: Obj) -> Path {
+/// holds it (`path_with`). Each without a name by its id.
+pub fn path_of(store: &Store, o: Obj) -> Path {
     let class = store.class_of(o).ok();
     // What a binding or a diagram names, when it is neither: a damaged file can't make it loop.
     let plain = |x: &Obj| ![Some(DEFAULT_DIAGRAM_BINDING), Some(DIAGRAM)].contains(&store.class_of(*x).ok());
