@@ -18,12 +18,14 @@ search finds it by (AR-934), named so in Properties under their kind line and ne
 (AR-968), its problems,
 the stored merges that make a model invalid as stored for the shell's banner, each on its merge
 (`invalid_stored`, AR-632), refusals and words) and the UML structure diagram's kind
-(`DiagramKind`: the classifier, Package, Relationship and Object tools and their gestures, its
-cards, lines, n-ary associations, adornments and overlays, package navigation with its way back, and its types, class, package and object, each
+(`DiagramKind`: the classifier, Package, Relationship, Object and Link tools and their gestures, its
+cards, lines, n-ary associations, links between objects (`uml_link_draw`, AR-965: dragged between two
+or clicked in turn, the associations that fit asked about in a menu when there are several, a link of
+three or more sharing `uml_nary`'s diamond, its preview, leg handles and menu), adornments and overlays, package navigation with its way back, and its types, class, package and object, each
 with its words and the sketch New diagram draws on its card, keyed by `archforge_uml::STRUCTURE_TYPES`,
 AR-957, and its toolbar: a class diagram's classifier tool, with Object in its menu, Package and
-Relationship, a package diagram's Package and Relationship, an object diagram's Object and
-classifier tool, the rest in the toolbar's More with the face of each row, AR-961, AR-945). Each
+Relationship, with Link in its menu, a package diagram's Package and Relationship, an object diagram's
+Object, Link and classifier tool, the rest in the toolbar's More with the face of each row, AR-961, AR-945). Each
 screen reaches the shell through the narrow context (`archforge_shell_api::cx`), never the whole
 shell, and draws through the design, `ux`: the shell's interfaces' design, re-exported with the icons only UML draws (`ux::icons`).
 Every text it says goes through the catalogues; the rows only UML's screens name are its own, in

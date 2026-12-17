@@ -387,7 +387,8 @@ link's id and its `slots` in the ends' order, and `uml.link.list` gives each end
 link as an edge of the link, and one of three ends or more (`is_nary`) as a node of the link, a diamond, with an edge of each
 slot (`leg_of`), which `diagram.connect` and `diagram.connect-all` draw by `line_ends`; a reconnected link's line or leg
 follows on every diagram, as an association's does; `offers` gives each association whose ends some objects fit, the objects
-in its ends' order, as given when that fits, and `link_object` the association class that alone would have fitted),
+in its ends' order, as given when that fits, its `text` how a list of several says it, `father/son` with `father = don, son = jim`,
+and `link_object` the association class that alone would have fitted),
 `RELATIONSHIPS`, `is_relationship` and `is_association`, and the card's `WORDS` and `PLURALS` for the catalogues. Where an association's two
 ends pair a derived end with a stored one, the generator gives neither an opposite: a derived end
 keeps no field to keep in step.
