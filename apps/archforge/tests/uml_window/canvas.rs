@@ -11953,10 +11953,13 @@ fn a_line_link_or_label_refused_is_said_in_the_chosen_language() {
 /// where all of them are, by their names alone. The cards stand in 25 columns, each a class of three
 /// attributes, or each a named object of two classifiers whose title its card cuts (AR-942), which
 /// takes the most layouts, or each such an object with values of four attributes (AR-953), two its
-/// classifiers own and two they inherit, the types of half of them shown. Each zoom is timed over 120 frames, the view moved before each one: the shell's frame
-/// and egui's tessellation of what it drew, without a screen, so without the graphics card's part.
-/// The bar is one screen refresh, 16 ms, for the 95th percentile. Run with `cargo test --release -p
-/// archforge --test uml_window -- --ignored --nocapture panning_over_500_cards`.
+/// classifiers own and two they inherit, the types of half of them shown, or each an object with a
+/// link drawn to the next one and one to the one below, 1,000 in all (AR-965), half of them with
+/// both ends named and half with an arrow, one end named and so their own name. Each zoom is timed
+/// over 120 frames, the view moved before each one: the shell's frame and egui's tessellation of
+/// what it drew, without a screen, so without the graphics card's part. The bar is one screen
+/// refresh, 16 ms, for the 95th percentile. Run with `cargo test --release -p archforge --test
+/// uml_window -- --ignored --nocapture panning_over_500_cards`.
 #[test]
 #[ignore = "a measurement, in release"]
 fn panning_over_500_cards_draws_each_frame_within_one_screen_refresh() {
@@ -12001,11 +12004,37 @@ fn panning_over_500_cards_draws_each_frame_within_one_screen_refresh() {
         };
         (0..CARDS).map(&mut object).collect()
     };
-    let models = [("500 class cards", classes, 0), ("500 object cards", objects, 0), ("500 object cards with 4 slots each", slotted, 4)];
+    let linked: Elements = |run, world| {
+        let person = run("uml.class.add", json!({ "package": world, "name": "Person" }));
+        let mut association = |name: &str, ends: [serde_json::Value; 2]| {
+            let a = run("uml.association.add", json!({ "from": person, "to": person, "name": name }));
+            for (i, mut end) in ends.into_iter().enumerate() {
+                (end["association"], end["end"]) = (json!(a), json!(i));
+                run("uml.association.set-end", end);
+            }
+            a
+        };
+        let parenthood = association("parenthood", [json!({ "role": "father" }), json!({ "role": "son" })]);
+        let mentoring = association("mentoring", [json!({ "navigable": false }), json!({ "role": "pupil", "navigable": true })]);
+        let mut object = |i| run("uml.object.add", json!({ "package": world, "name": format!("person{i:03}"), "classifiers": [person] }));
+        let placed: Vec<String> = (0..CARDS).map(&mut object).collect();
+        for (i, o) in placed.iter().enumerate() {
+            for (association, next) in [(&parenthood, 1), (&mentoring, 25)] {
+                run("uml.link.add", json!({ "association": association, "ends": [o, placed[(i + next) % CARDS]] }));
+            }
+        }
+        placed
+    };
+    let models = [
+        ("500 class cards", classes, 0, 0),
+        ("500 object cards", objects, 0, 0),
+        ("500 object cards with 4 slots each", slotted, 4, 0),
+        ("500 object cards and 1,000 links", linked, 0, 2 * CARDS),
+    ];
     let build = if cfg!(debug_assertions) { "debug" } else { "release" };
     println!("PANNED FRAMES ({build}), {FRAMES} at each zoom; the bar is 16 ms at p95:");
     let mut over = Vec::new();
-    for (what, elements, slots) in models {
+    for (what, elements, slots, links) in models {
         let mut h = workspace_harness(ThemeKind::Light, egui::vec2(1600.0, 1000.0));
         let s = h.state_mut().session.as_mut().unwrap();
         let mut run = |cmd: &str, p: serde_json::Value| {
@@ -12025,6 +12054,9 @@ fn panning_over_500_cards_draws_each_frame_within_one_screen_refresh() {
                 run("uml.slot.show-type", json!({ "diagram": d, "object": element, "feature": feature, "show": true }));
             }
         }
+        if links > 0 {
+            run("diagram.connect-all", json!({ "diagram": d }));
+        }
         archforge_ui_egui::canvas::open(h.state_mut(), archforge_mof::Uuid::parse(&d).unwrap());
         h.run();
         // The least cards each timed frame has to draw: a screenful, and every one.
@@ -12037,6 +12069,16 @@ fn panning_over_500_cards_draws_each_frame_within_one_screen_refresh() {
             if slots > 0 && zoom == 1.0 {
                 let rows = painted(&h).iter().filter(|t| t.contains(" = ")).count();
                 assert!(rows >= least * slots, "{what}: {rows} rows drawn for at least {least} cards in view");
+            }
+            if links > 0 {
+                // A line's own entry, without those of its texts, which its id begins.
+                let line = |id: &str| id.strip_prefix("workspace.canvas.edge.").is_some_and(|rest| !rest.contains('.'));
+                let lines = h.state().widgets().iter().filter(|w| line(&w.id)).count();
+                // All of them afar, but those within the last column, half of it past the canvas's edge.
+                let least = if zoom == 1.0 { least } else { links - 20 };
+                assert!(lines >= least, "{what}, zoom {zoom}: {lines} lines drawn, not {least}");
+                let names = painted(&h).iter().filter(|t| *t == ": mentoring").count();
+                assert!(zoom < 1.0 || names >= least / 2, "{what}: {names} links named in view");
             }
             let (mut times, mut in_view) = (Vec::new(), Vec::new());
             for _ in 0..FRAMES {
