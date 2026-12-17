@@ -140,7 +140,7 @@ pub(crate) fn draw_legs(store: &mut Store, of: Obj, end: Obj, at: Obj) -> Result
 }
 
 /// Moves the legs of association `a`'s ends onto the cards of the classifiers now at those ends,
-/// on each diagram ([`follow_leg`]).
+/// on each diagram.
 pub fn follow_legs(store: &mut Store, a: Obj) -> Result<(), CommandError> {
     for end in ends(store, a) {
         let ty = end_type(store, end);

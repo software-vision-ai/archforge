@@ -2836,18 +2836,19 @@ way make an ordinary link, and one object clicked twice a link to itself.
 
 A link looks like its association without the numbers. It has the same arrows and diamonds at its
 ends, and the role of each end beside it. It shows no multiplicity, no modifiers in braces and no
-qualifier box: those say what may be, and a link says what is. A link of three or more is a diamond
-with a line to each object.
-
-<!-- picture: workspace-link-nary light | A diamond joined by lines to y2025 : Year, bears : Team and ana : Player, with season, team and goalie beside the objects -->
+qualifier box: those say what may be, and a link says what is.
 
 <!-- picture: workspace-link-figure light | An object diagram at 200 %: Don : Person and Josh : Person joined by a line, with father under the line at Don's end and son at Josh's -->
 
+A link of three objects or more is a diamond with a line to each object.
+
+<!-- picture: workspace-link-nary light | A diamond joined by lines to y2025 : Year, bears : Team and ana : Player, with season, team and goalie beside the objects -->
+
 A link's name is underlined, such as `: frames`, the association's name after a colon. The diagram
-writes it only where it helps: when exactly one end of the link has a role or a mark to show. With
-roles at both ends the link reads without its name, and with neither end marked there is nothing to
-explain. You never place the name yourself: it comes and goes as you give an end a role or take it
-away. On the diamond of a larger link it counts the ends that the diagram shows.
+writes it only when exactly one end of the link has a role, an arrow or a diamond to show. With one at
+both ends, or at neither, the link has no name on the diagram. You never place the name yourself: it
+comes and goes as you give an end a role or take it away. The name of a link of three objects or more
+is over its diamond, and only the ends that the diagram shows count.
 
 <!-- picture: workspace-link-adorned light | : Window joined to medium : Area by a line with an open arrow and outline at the Area's end, and : frames underlined over its middle -->
 
@@ -2885,10 +2886,9 @@ As everywhere in Archforge (see [The workspace](03-workspace.md#removing-from-a-
 A line is different. A relationship that only a line shows, such as a dependency, an import, a
 merge, an association, a generalization or a link between two objects, has no card to keep: Delete on
 its line deletes the relationship from the model at once, without asking, and its lines go from every
-diagram. The
-message after it names what was removed, such as *Dependency removed*, and offers **Undo**, which
-brings it back with its lines. To take such a line off one diagram and keep the relationship, take
-a card at one of its ends off that diagram instead.
+diagram. The message after it names what was removed, such as *Dependency removed*, and offers
+**Undo**, which brings it back with its lines. To take such a line off one diagram and keep the
+relationship, take a card at one of its ends off that diagram instead.
 
 Removing from a diagram never deletes anything from the model:
 

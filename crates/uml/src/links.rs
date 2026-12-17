@@ -106,8 +106,8 @@ pub struct Leg {
     pub end: Obj,
 }
 
-/// The leg the slot `s` draws (AR-965): an n-ary link's, the one its link has for that end
-/// ([`slot_for`]). None for any other element, an object's slot and a binary link's among them.
+/// The leg the slot `s` draws (AR-965): an n-ary link's, the one its link has for that end. None
+/// for any other element, an object's slot and a binary link's among them.
 pub fn leg_of<S: Reads + ?Sized>(store: &S, s: Obj) -> Option<Leg> {
     if store.class_of(s).ok() != Some(SLOT) {
         return None;

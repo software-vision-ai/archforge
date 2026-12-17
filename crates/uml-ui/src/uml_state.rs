@@ -365,8 +365,7 @@ impl NotationState for UmlState {
     }
 
     /// An n-ary association or a link being drawn, and their menus, end with the project they were on
-    /// (AR-128, AR-965);
-    /// the effective request pending is cancelled and the results kept stay
+    /// (AR-128, AR-965); the effective request pending is cancelled and the results kept stay
     /// ([`crate::effective::worker::Worker::park`]).
     fn set_aside(&mut self) {
         self.nary = None;
