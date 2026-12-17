@@ -62,7 +62,7 @@ fn drawn_rows(h: &mut Harness<'static, Shell>) -> Vec<String> {
 fn the_menu_lists_only_what_the_open_diagram_offers() {
     for theme in BOTH {
         let mut h = uml_sized(theme, BIG);
-        assert_eq!(model_sections(h.state()).iter().map(Vec::len).collect::<Vec<_>>(), [7, 6, 2, 2, 3, 2], "{theme:?}: the tools' own sections");
+        assert_eq!(model_sections(h.state()).iter().map(Vec::len).collect::<Vec<_>>(), [8, 6, 2, 2, 3, 2], "{theme:?}: the tools' own sections");
         assert_eq!(drawn_rows(&mut h), model_sections(h.state()).concat(), "{theme:?}");
         let root = h.state().session.as_ref().map(|s| s.doc().uuid(archforge_uml::commands::root_package(s.doc()).unwrap()).unwrap()).unwrap();
         let skill = serde_json::json!({ "subject": root.to_string(), "name": "Naming", "body": "text" });
@@ -107,7 +107,11 @@ fn every_row_arms_its_tool() {
             assert_eq!(label(h.state(), &id), kind.word());
         }
         let shared = [("model.note", Tool::Note, "Note"), ("model.link", Tool::Link, "Link note")];
-        let placed = [("model.package", Tool::Place("package"), "Package"), ("model.object", Tool::Place("object"), "Object")];
+        let placed = [
+            ("model.package", Tool::Place("package"), "Package"),
+            ("model.object", Tool::Place("object"), "Object"),
+            ("model.object-link", Tool::Connect("object-link"), "Link"),
+        ];
         for (id, tool, name) in shared.into_iter().chain(placed) {
             assert_eq!(armed_by(&mut h, id, none, Relate::Dependency), (tool, none, Relate::Dependency), "{id}");
             assert_eq!(label(h.state(), id), name);
@@ -169,7 +173,16 @@ fn ids_of(rows: &[&[archforge_shell_api::kinds::ModelRow]]) -> Vec<Vec<&'static 
 fn each_kind_answers_its_own_rows() {
     use archforge_shell_api::kinds::DiagramKind;
     assert_eq!(ids_of(er_kind::ErKind.menu_rows()), [ER_ROWS.to_vec()]);
-    let placed = ["model.class", "model.interface", "model.enumeration", "model.data-type", "model.primitive-type", "model.package", "model.object"];
+    let placed = [
+        "model.class",
+        "model.interface",
+        "model.enumeration",
+        "model.data-type",
+        "model.primitive-type",
+        "model.package",
+        "model.object",
+        "model.object-link",
+    ];
     let relate = [
         vec![
             "model.relate.association",
@@ -210,6 +223,7 @@ fn each_kind_answers_its_own_rows() {
     wanted.extend(placed.into_iter().zip(Classifier::ALL).map(|(id, k)| (id, k.word(), Tool::Place(TOOL), true, structure)));
     wanted.push(("model.package", "Package".to_string(), Tool::Place("package"), false, structure));
     wanted.push(("model.object", "Object".to_string(), Tool::Place("object"), false, structure));
+    wanted.push(("model.object-link", "Link".to_string(), Tool::Connect("object-link"), false, structure));
     wanted.extend(
         uml[1..].concat().into_iter().zip(Relate::ALL).map(|(id, k)| (id, k.word().to_string(), Tool::Connect("relationship"), true, structure)),
     );

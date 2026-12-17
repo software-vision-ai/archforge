@@ -9687,7 +9687,7 @@ impl crate::kinds::DiagramKind for SketchKind {
     }
     /// Its lines' ends take handles, which move nothing and say its own words on hover, so a test
     /// sees it asked.
-    fn reconnects(&self) -> Option<String> {
+    fn reconnects(&self, _: &archforge_mof::Store, _: archforge_mof::Obj) -> Option<String> {
         Some(if self.0 == SKETCH { SKETCH_ENDS.into() } else { format!("Drag onto another {} card", self.0) })
     }
     /// Party's menu, from the canvas's tests' own kind ([`SKETCH`]) alone, so a menu built from
@@ -10118,7 +10118,7 @@ impl crate::kinds::DiagramKind for OtherKind {
         sketch_call(format!("other: open {row:?}"));
     }
     /// "Other ends".
-    fn reconnects(&self) -> Option<String> {
+    fn reconnects(&self, _: &archforge_mof::Store, _: archforge_mof::Obj) -> Option<String> {
         other_asked("reconnects");
         Some("Other ends".into())
     }

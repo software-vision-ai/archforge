@@ -586,6 +586,7 @@ str		No return destination is available. Open a diagram from Models.	戻り先�
 str		A bound can be at most {max}.	境界は最大 {max} までです。
 str		A class realizes only an interface	クラスが実現できるのはインターフェースだけです
 str		A relationship joins two classes or interfaces	関係は 2 つのクラスまたはインターフェースを結びます
+str		A relationship joins classes; the Link tool joins objects	リレーションシップはクラスを結びます。オブジェクトを結ぶのはリンクツールです
 str		A dependency joins classes, other classifiers and packages	依存はクラス、その他の分類子、パッケージを結びます
 str		An association joins classes and interfaces, never a package	関連はクラスとインターフェースを結び、パッケージは結びません
 str		A generalization joins classifiers, never a package	汎化は分類子どうしを結び、パッケージは結びません
@@ -593,6 +594,7 @@ str		An interface realization joins a class and an interface, never a package	�
 str		A template binding joins classifiers, never a package	テンプレートバインディングは分類子を結び、パッケージは結びません
 str		A line's end moves onto a classifier, never onto a package	線の端は分類子へ移動でき、パッケージへは移動できません
 str		Drag onto another class to move this end	別のクラスへドラッグしてこの端を移動
+str		Drag onto another object to move this end	別のオブジェクトへドラッグしてこの端を移動
 str		An association class does not join itself	関連クラスは自分自身を結びません
 str		A package cannot import itself	パッケージは自分自身をインポートできません
 str		A package cannot merge itself	パッケージは自分自身をマージできません
@@ -906,6 +908,15 @@ str		Object · in package {package} · model	オブジェクト · パッケー�
 str		This object	このオブジェクト
 str		On this object · {n}	このオブジェクト · {n}
 str	uml	Link	リンク
+str		Add link	リンクを追加
+str		A link joins objects; the Relationship tool joins classes	リンクはオブジェクトを結びます。クラスを結ぶのはリレーションシップツールです
+str		A link joins two objects: let it go on an object	リンクは 2 つのオブジェクトを結びます。オブジェクトの上で放してください
+str		No association joins {first} and {second}. Draw one between their classes first.	{first} と {second} を結ぶ関連がありません。先にそれらのクラスの間に関連を描いてください。
+str		No association has an end for each of {objects}.	{objects} のそれぞれに端を持つ関連がありません。
+str		A link joins two objects or more: click another object	リンクは 2 つ以上のオブジェクトを結びます。別のオブジェクトをクリックしてください
+str		Link: drag from one object to another, or click each in turn	リンク: オブジェクトから別のオブジェクトへドラッグするか、順にクリックします
+str		Enter finishes at 2+ · Backspace drops the last · Esc cancels	2 つ以上で Enter で完了 · Backspace で最後を取り消し · Esc でキャンセル
+plural		Link · {n} end — click an object for the next end	リンク · 端 {n} 個 — 次の端のオブジェクトをクリック
 str		Link · in package {package} · model	リンク · パッケージ {package} 内 · モデル
 str		This link	このリンク
 str		On this link · {n}	このリンク · {n}
@@ -1191,6 +1202,7 @@ str	access	model.data-type	T
 str	access	model.primitive-type	P
 str	access	model.package	K
 str	access	model.object	X
+str	access	model.object-link	W
 str	access	model.relate.association	S
 str	access	model.relate.directed	D
 str	access	model.relate.aggregation	A

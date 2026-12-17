@@ -66,7 +66,7 @@ pub fn association_of_end<S: crate::reads::Reads + ?Sized>(store: &S, end: Obj) 
 }
 
 /// The classifier at end `end`: its type.
-pub fn end_type(store: &Store, end: Obj) -> Option<Obj> {
+pub fn end_type<S: crate::reads::Reads + ?Sized>(store: &S, end: Obj) -> Option<Obj> {
     one(store, end, typed_element::TYPE)
 }
 
@@ -97,7 +97,8 @@ pub fn default_role(store: &Store, c: Obj, taken: &[String]) -> String {
     (2..=MAX_ENDS.saturating_add(2)).map(|n| format!("{stem}{n}")).find(|r| !taken.contains(&r.to_lowercase())).unwrap_or(stem)
 }
 
-/// The diamonds of association `a`: each node that shows it, with its diagram.
+/// The diamonds of `a`, an n-ary association or a link of one: each node that shows it, with its
+/// diagram.
 pub fn diamonds(store: &Store, a: Obj) -> Vec<(Obj, Obj)> {
     let (_, _, nodes) = archforge_diagram::views_of(store, a);
     nodes.into_iter().filter_map(|n| archforge_diagram::diagram_of(store, n).map(|d| (d, n))).collect()
@@ -122,16 +123,15 @@ fn new_edge(store: &mut Store, d: Obj, element: Obj, source: Obj, target: Obj) -
     Ok(e)
 }
 
-/// Draws end `end`'s leg on every diagram that shows its association's diamond and its classifier
-/// and has no leg of it yet.
-fn draw_legs(store: &mut Store, a: Obj, end: Obj) -> Result<(), CommandError> {
-    let Some(ty) = end_type(store, end) else { return Ok(()) };
+/// Draws the leg of `end`, an end of the n-ary association `of` or a slot of the link `of`, to `at`
+/// on every diagram that shows both `of` and `at` and has no leg of it yet.
+pub(crate) fn draw_legs(store: &mut Store, of: Obj, end: Obj, at: Obj) -> Result<(), CommandError> {
     let (_, shown, _) = archforge_diagram::views_of(store, end);
-    for (d, diamond) in diamonds(store, a) {
+    for (d, diamond) in diamonds(store, of) {
         if shown.iter().any(|e| store.container(*e).ok().flatten().map(|(c, _)| c) == Some(d)) {
             continue;
         }
-        if let Some(card) = node_in(store, d, ty) {
+        if let Some(card) = node_in(store, d, at) {
             new_edge(store, d, end, diamond, card)?;
         }
     }
@@ -139,28 +139,34 @@ fn draw_legs(store: &mut Store, a: Obj, end: Obj) -> Result<(), CommandError> {
 }
 
 /// Moves the legs of association `a`'s ends onto the cards of the classifiers now at those ends,
-/// on each diagram; a leg whose classifier the diagram does not show goes, and a moved leg drops
-/// the bends it had for its old card.
+/// on each diagram.
 pub fn follow_legs(store: &mut Store, a: Obj) -> Result<(), CommandError> {
-    use archforge_diagram::edge;
     for end in ends(store, a) {
         let ty = end_type(store, end);
-        let (_, legs, _) = archforge_diagram::views_of(store, end);
-        for leg in legs {
-            let Some((d, _)) = store.container(leg).map_err(fail)? else { continue };
-            let target = one(store, leg, edge::TARGET);
-            let showing = |n: Obj| one(store, n, archforge_diagram::node::ELEMENT);
-            if target.is_some_and(|t| showing(t) == ty && ty.is_some()) {
-                continue;
-            }
-            let Some(card) = ty.and_then(|t| node_in(store, d, t)) else {
-                archforge_diagram::destroy_edge_with_links(store, leg).map_err(fail)?;
-                continue;
-            };
-            store.set(leg, edge::TARGET, Value::Ref(card)).map_err(fail)?;
-            for w in list(store, leg, edge::WAYPOINT) {
-                store.destroy(w).map_err(fail)?;
-            }
+        follow_leg(store, end, ty)?;
+    }
+    Ok(())
+}
+
+/// Moves the legs of `end`, an n-ary association's end or an n-ary link's slot, onto the cards of
+/// `at`, their bends dropped; a leg goes where its diagram does not show `at`.
+pub(crate) fn follow_leg(store: &mut Store, end: Obj, at: Option<Obj>) -> Result<(), CommandError> {
+    use archforge_diagram::edge;
+    let (_, legs, _) = archforge_diagram::views_of(store, end);
+    for leg in legs {
+        let Some((d, _)) = store.container(leg).map_err(fail)? else { continue };
+        let target = one(store, leg, edge::TARGET);
+        let showing = |n: Obj| one(store, n, archforge_diagram::node::ELEMENT);
+        if target.is_some_and(|t| showing(t) == at && at.is_some()) {
+            continue;
+        }
+        let Some(card) = at.and_then(|o| node_in(store, d, o)) else {
+            archforge_diagram::destroy_edge_with_links(store, leg).map_err(fail)?;
+            continue;
+        };
+        store.set(leg, edge::TARGET, Value::Ref(card)).map_err(fail)?;
+        for w in list(store, leg, edge::WAYPOINT) {
+            store.destroy(w).map_err(fail)?;
         }
     }
     Ok(())
@@ -324,7 +330,7 @@ fn add_end(ctx: &mut C<'_>, p: &Params) -> R {
         return Err(refused);
     }
     let end = new_end(ctx.doc, a, c, &role)?;
-    draw_legs(ctx.doc, a, end)?;
+    draw_legs(ctx.doc, a, end, c)?;
     ctx.view.selection = vec![a];
     Ok(json!({ "id": uuid_of(ctx.doc, end)?, "association": uuid_of(ctx.doc, a)? }))
 }
@@ -437,7 +443,7 @@ fn reconnect_end(ctx: &mut C<'_>, p: &Params) -> R {
             }
         }
         follow_legs(ctx.doc, a)?;
-        draw_legs(ctx.doc, a, end)?;
+        draw_legs(ctx.doc, a, end, c)?;
     }
     ctx.view.selection = vec![a];
     Ok(json!({ "id": uuid_of(ctx.doc, end)?, "class": uuid_of(ctx.doc, c)?, "kind": a_what(ctx.doc, c), "dropped": dropped }))

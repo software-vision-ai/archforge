@@ -259,6 +259,7 @@ impl Notation for Sketch {
             badge: true,
             resolvable: false,
             keyword: None,
+            title: None,
         })
     }
     /// A skill may sit on a package or a class.

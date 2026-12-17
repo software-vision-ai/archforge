@@ -103,11 +103,11 @@ const CLASSIFIER_TOOL: KindTool = KindTool {
 const PACKAGE_TOOL: KindTool =
     KindTool { key: "package", icon: &icons::PACKAGE, hint: "Package", use_: ToolUse::Place, chevron: None, also: &[], wide: false };
 const RELATIONSHIP_TOOL: KindTool = KindTool {
-    key: "relationship",
+    key: crate::uml_relate::TOOL,
     icon: &icons::TOOL_RELATIONSHIP,
     hint: "Relationship",
     use_: ToolUse::Connect,
-    chevron: Some(("relationship-kinds", "Relationship kinds")),
+    chevron: Some((crate::uml_relate::KINDS, "Relationship kinds")),
     also: &[],
     wide: true,
 };
@@ -115,17 +115,22 @@ const RELATIONSHIP_TOOL: KindTool = KindTool {
 const OBJECT_TOOL: KindTool =
     KindTool { key: crate::uml_objects::TOOL, icon: &icons::OBJECT, hint: "Object", use_: ToolUse::Place, chevron: None, also: &[], wide: false };
 
+const LINK_TOOL: KindTool =
+    KindTool { key: crate::uml_link_draw::TOOL, icon: &icons::LINK, hint: "Link", use_: ToolUse::Connect, chevron: None, also: &[], wide: false };
+
 /// Every tool of a UML structure diagram.
-const TOOLS: &[KindTool] = &[CLASSIFIER_TOOL, PACKAGE_TOOL, RELATIONSHIP_TOOL, OBJECT_TOOL];
-/// A class diagram's toolbar, Object in the classifier tool's menu: a button for it, or More, would
-/// leave the minimap no room in a 1440 × 900 window with Models and Properties open (AR-945).
-const CLASS_TOOLS: &[KindTool] = &[KindTool { also: &[OBJECT_TOOL], ..CLASSIFIER_TOOL }, PACKAGE_TOOL, RELATIONSHIP_TOOL];
+const TOOLS: &[KindTool] = &[CLASSIFIER_TOOL, PACKAGE_TOOL, RELATIONSHIP_TOOL, OBJECT_TOOL, LINK_TOOL];
+/// A class diagram's toolbar, Object in the classifier tool's menu and Link in the Relationship
+/// tool's: a button for either, or More, would leave the minimap no room in a 1440 × 900 window with
+/// Models and Properties open (AR-945).
+const CLASS_TOOLS: &[KindTool] =
+    &[KindTool { also: &[OBJECT_TOOL], ..CLASSIFIER_TOOL }, PACKAGE_TOOL, KindTool { also: &[LINK_TOOL], ..RELATIONSHIP_TOOL }];
 /// A package diagram's toolbar: packages and the relationships between them; its More opens the
-/// classifier tool's kinds and Object.
+/// classifier tool's kinds, Object and Link.
 const PACKAGE_TOOLS: &[KindTool] = &[PACKAGE_TOOL, RELATIONSHIP_TOOL];
-/// An object diagram's toolbar: objects and the classifiers they are instances of; its More opens
-/// Package and the Relationship tool's kinds.
-const OBJECT_TOOLS: &[KindTool] = &[OBJECT_TOOL, CLASSIFIER_TOOL];
+/// An object diagram's toolbar: objects, the links between them and the classifiers they are
+/// instances of; its More opens Package and the Relationship tool's kinds.
+const OBJECT_TOOLS: &[KindTool] = &[OBJECT_TOOL, LINK_TOOL, CLASSIFIER_TOOL];
 
 /// A row of the Model menu that arms the classifier tool with `$kind`, as the tool's own menu does.
 macro_rules! classifier_row {
@@ -149,7 +154,7 @@ macro_rules! relation_row {
         ModelRow {
             key: $id,
             word: || tr(Relate::$kind.word()),
-            tool: Tool::Connect("relationship"),
+            tool: Tool::Connect(crate::uml_relate::TOOL),
             choice: Some(|states| {
                 if let Some(uml) = crate::uml_state::uml_mut(states) {
                     uml.relation = Relate::$kind;
@@ -159,8 +164,8 @@ macro_rules! relation_row {
     };
 }
 
-/// A UML structure diagram's rows of the Model menu: the classifier tool's kinds, Package and
-/// Object, then the Relationship tool's sections.
+/// A UML structure diagram's rows of the Model menu: the classifier tool's kinds, Package, Object
+/// and Link, then the Relationship tool's sections.
 static MENU_ROWS: &[&[ModelRow]] = &[
     &[
         classifier_row!("model.class", Class),
@@ -170,6 +175,7 @@ static MENU_ROWS: &[&[ModelRow]] = &[
         classifier_row!("model.primitive-type", PrimitiveType),
         ModelRow { key: "model.package", word: || tr("Package"), tool: Tool::Place("package"), choice: None },
         ModelRow { key: "model.object", word: || tr("Object"), tool: Tool::Place(crate::uml_objects::TOOL), choice: None },
+        ModelRow { key: "model.object-link", word: || tr("Link"), tool: Tool::Connect(crate::uml_link_draw::TOOL), choice: None },
     ],
     &[
         relation_row!("model.relate.association", Association),
@@ -212,7 +218,7 @@ impl DiagramKind for UmlKind {
     }
 
     /// The face of a Model menu row in the toolbar's More: the kind of classifier it places, a
-    /// package, an object, or the kind of relationship it draws, as their tools show them.
+    /// package, an object, a link, or the kind of relationship it draws, as their tools show them.
     fn row_face(&self, paint: &egui::Painter, p: &Palette, key: &str, at: egui::Pos2, ink: crate::ux::Colour) -> Option<f32> {
         let icon = |icon: &crate::ux::Icon| {
             crate::ux::icon_mid(paint, at + egui::vec2(8.0, 0.0), icon, ink);
@@ -223,6 +229,9 @@ impl DiagramKind for UmlKind {
         }
         if key == "model.object" {
             return Some(icon(&icons::OBJECT));
+        }
+        if key == "model.object-link" {
+            return Some(icon(&icons::LINK));
         }
         if let Some(kind) = Classifier::ALL.into_iter().find(|k| key.strip_prefix("model.") == Some(k.key())) {
             return Some(icon(kind.icon()));
@@ -323,11 +332,11 @@ impl DiagramKind for UmlKind {
         made.map(|v| v.get("id").and_then(|i| i.as_str()).unwrap_or_default().to_string())
     }
 
-    /// A classifier takes part in the UML structure diagram's gestures, and so does a package, which a
-    /// dependency joins: the Relationship tool starts and ends a line at it, and says why any other
-    /// kind of line is refused there. A package has no row to add, so no second adorner and no menu.
+    /// A classifier takes part in the UML structure diagram's gestures, and so do a package, which
+    /// a dependency joins, and an object, which a link joins. Neither of those has a row to add, so
+    /// no second adorner and no menu.
     fn takes_part(&self, store: &Store, element: Obj) -> bool {
-        classifier(store, element) || class(store, element) == Some(archforge_uml::PACKAGE)
+        classifier(store, element) || class(store, element) == Some(archforge_uml::PACKAGE) || crate::uml_objects::is_object(store, element)
     }
 
     /// A class, an interface, an enumeration, a data type or a primitive type, as the classifier
@@ -386,7 +395,7 @@ impl DiagramKind for UmlKind {
     fn tool_face(&self, cx: &CtxRef, paint: &egui::Painter, p: &Palette, key: &str, b: Rect, ink: crate::ux::Colour, active: bool) -> bool {
         match key {
             crate::uml_classifier::TOOL => crate::uml_classifier::tool_face(cx, paint, b, ink),
-            "relationship" => crate::uml_relate::tool_face(cx, paint, p, b, ink, active),
+            crate::uml_relate::TOOL => crate::uml_relate::tool_face(cx, paint, p, b, ink, active),
             _ => return false,
         }
         true
@@ -397,31 +406,42 @@ impl DiagramKind for UmlKind {
     fn tool_hint(&self, cx: &CtxRef, key: &str) -> Option<String> {
         match key {
             crate::uml_classifier::TOOL => Some(uml(cx.notation_states).map(|uml| uml.classifier).unwrap_or_default().word()),
-            "relationship" => crate::uml_relate::tool_hint(cx),
+            crate::uml_relate::TOOL => crate::uml_relate::tool_hint(cx),
             _ => None,
         }
     }
 
-    /// A realization starts only at a class: from any other classifier the tool starts no line.
+    /// A link starts only at an object, a relationship never at one, and a realization only at a
+    /// class: from anything else the tool starts no line.
     fn line_start_problem(&self, cx: &CtxRef, store: &Store, tool: &'static str, element: Obj) -> Option<String> {
-        (tool == "relationship").then(|| crate::uml_relate::start_problem(cx, store, element)).flatten()
-    }
-
-    /// The classifier tool's menu, as the toolbar of the diagram shown has it, or the Relationship
-    /// tool's.
-    fn popover(&self, cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, chevron: Rect, key: &str) {
-        if key == crate::uml_classifier::KINDS {
-            let ty = archforge_shell_api::kinds::active_type(&[&UmlKind], cx.canvas, cx.session.as_ref());
-            let tool = self.tools_for(ty).iter().find(|t| t.key == crate::uml_classifier::TOOL);
-            crate::uml_classifier::popover(cx, ui, p, r, chevron, tool.map_or(&[], |t| t.also));
-        } else {
-            crate::uml_relate::popover(cx, ui, p, r, chevron);
+        match tool {
+            crate::uml_relate::TOOL => crate::uml_relate::start_problem(cx, store, element),
+            crate::uml_link_draw::TOOL => crate::uml_link_draw::start_problem(store, element),
+            _ => None,
         }
     }
 
-    /// The chosen kind of relationship drawn between the classes of two nodes.
-    fn connect(&self, cx: &mut Ctx, _tool: &'static str, d: Obj, from_node: Uuid, to_node: Uuid) {
-        crate::uml_relate::connect(cx, d, from_node, to_node);
+    /// The classifier tool's menu or the Relationship tool's, as the toolbar of the diagram shown has
+    /// it.
+    fn popover(&self, cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, chevron: Rect, key: &str) {
+        let ty = archforge_shell_api::kinds::active_type(&[&UmlKind], cx.canvas, cx.session.as_ref());
+        let tool = self.tools_for(ty).iter().find(|t| t.chevron.is_some_and(|(opens, _)| opens == key));
+        let also = tool.map_or(&[][..], |t| t.also);
+        if key == crate::uml_classifier::KINDS {
+            crate::uml_classifier::popover(cx, ui, p, r, chevron, also);
+        } else {
+            crate::uml_relate::popover(cx, ui, p, r, chevron, also);
+        }
+    }
+
+    /// The chosen kind of relationship drawn between the classes of two nodes, or a link between
+    /// their objects.
+    fn connect(&self, cx: &mut Ctx, tool: &'static str, d: Obj, from_node: Uuid, to_node: Uuid) {
+        if tool == crate::uml_link_draw::TOOL {
+            crate::uml_link_draw::connect(cx, d, from_node, to_node);
+        } else {
+            crate::uml_relate::connect(cx, d, from_node, to_node);
+        }
     }
 
     /// A dependency or an import chosen among those of its kind that join the two ends of a line
@@ -436,14 +456,18 @@ impl DiagramKind for UmlKind {
     }
 
     /// The chosen kind of relationship dropped on empty canvas: a new classifier there, related to
-    /// the node's.
-    fn connect_to_new(&self, cx: &mut Ctx, _tool: &'static str, d: Obj, from_node: Uuid, x: f64, y: f64) {
-        crate::uml_relate::connect_to_new(cx, d, from_node, x, y);
+    /// the node's. A link makes no object there, and says so.
+    fn connect_to_new(&self, cx: &mut Ctx, tool: &'static str, d: Obj, from_node: Uuid, x: f64, y: f64) {
+        if tool == crate::uml_link_draw::TOOL {
+            crate::uml_link_draw::dropped_on_nothing(cx);
+        } else {
+            crate::uml_relate::connect_to_new(cx, d, from_node, x, y);
+        }
     }
 
-    /// A relationship's ends drag onto another class.
-    fn reconnects(&self) -> Option<String> {
-        Some(tr("Drag onto another class to move this end"))
+    /// A relationship's ends drag onto another class, a link's onto another object.
+    fn reconnects(&self, store: &Store, element: Obj) -> Option<String> {
+        Some(moves_end(store, element))
     }
 
     /// Moves an end of a selected line onto the classifier of `to_node`, a dependency's onto a
@@ -472,11 +496,12 @@ impl DiagramKind for UmlKind {
     }
 
     /// A class, an interface, an enumeration, a data type, a package or an object on the diagram goes
-    /// from the model with ⇧⌫ (AR-95).
+    /// from the model with ⇧⌫ (AR-95), and so does what a diamond shows: an n-ary association
+    /// (AR-128) or a link of one (AR-965).
     fn deletes(&self, store: &Store, element: Obj) -> bool {
         classifier(store, element)
             || matches!(class(store, element), Some(c) if c == archforge_uml::PACKAGE || c == archforge_uml::CONSTRAINT)
-            || archforge_uml::nary::is_nary(store, element)
+            || crate::uml_nary::is_diamond(store, element)
             || crate::uml_objects::is_object(store, element)
     }
 
@@ -582,9 +607,10 @@ impl DiagramKind for UmlKind {
         Some(row.into_iter().collect())
     }
 
-    /// An n-ary association drawn class by class, and Add end waiting on a class (AR-128).
+    /// An n-ary association drawn class by class, Add end waiting on a class (AR-128), and a link
+    /// drawn object by object (AR-965).
     fn pointer(&self, cx: &CtxRef, press: &Press<'_>) -> Option<Action> {
-        crate::uml_nary::pointer(cx, press)
+        crate::uml_nary::pointer(cx, press).or_else(|| crate::uml_link_draw::pointer(cx, press))
     }
 
     /// The menu of an n-ary association from its diamond or a leg (AR-128), and the set actions
@@ -593,9 +619,10 @@ impl DiagramKind for UmlKind {
         crate::uml_nary::secondary_click(press).or_else(|| crate::uml_sets::secondary_click(press))
     }
 
-    /// An n-ary association's drawing, or Add end: Enter, Backspace and Escape (AR-128).
+    /// An n-ary association's drawing, or Add end (AR-128), and a link's drawing (AR-965): Enter,
+    /// Backspace and Escape.
     fn keys(&self, cx: &mut Ctx, ui: &egui::Ui, d: Obj) -> bool {
-        crate::uml_nary::keys(cx, ui, d)
+        crate::uml_nary::keys(cx, ui, d) || crate::uml_link_draw::keys(cx, ui)
     }
 
     /// The classifier tool's menu of kinds.
@@ -765,9 +792,20 @@ impl DiagramKind for UmlKind {
         crate::uml_sets::place_label(cx, d, element, x, y);
     }
 
-    /// What an n-ary association's drawing has so far, or what Add end waits for (AR-128).
+    /// What an n-ary association's drawing has so far, or what Add end waits for (AR-128); what a
+    /// link's has (AR-965).
     fn hint_bar(&self, cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, below: f32) {
         crate::uml_nary::hint_bar(cx, ui, p, r, below);
+        crate::uml_link_draw::hint_bar(cx, ui, p, r, below);
+    }
+}
+
+/// What the handle at an end of the line of `element` says on hover.
+pub(crate) fn moves_end(store: &Store, element: Obj) -> String {
+    if crate::uml_link_draw::link_shown(store, element).is_some() {
+        tr("Drag onto another object to move this end")
+    } else {
+        tr("Drag onto another class to move this end")
     }
 }
 
@@ -1754,8 +1792,8 @@ impl NotationUi for UmlUi {
 
     /// A template binding's draft (AR-131); the member typed in place on its card (AR-122); the
     /// menu of generalization lines (AR-129), then an n-ary association's draft, its legs' end
-    /// handles and its menu (AR-128), and the chooser of a new dependency's supplier. Each closes
-    /// itself on a diagram it does not belong to.
+    /// handles and its menu (AR-128), the chooser of a new dependency's supplier, and a link being
+    /// drawn (AR-965). Each closes itself on a diagram it does not belong to.
     fn canvas_overlay(&self, cx: &mut Ctx, ui: &mut egui::Ui, layer: Layer, on: &Overlaid<'_>) {
         match layer {
             Layer::Drafts => crate::uml_bindings::draw_draft(&cx.cx_ref(), ui, on),
@@ -1766,6 +1804,7 @@ impl NotationUi for UmlUi {
                 }
                 crate::uml_nary::overlay(cx, ui, on.p, on.r, on.view, on.d);
                 crate::uml_supplier::draw(cx, ui, on);
+                crate::uml_link_draw::overlay(cx, ui, on);
             }
             Layer::Offers => {}
         }

@@ -112,6 +112,7 @@ pub fn line(store: &Store, element: Obj) -> Option<Line> {
                 badge: true,
                 resolvable: many_to_many,
                 keyword: None,
+                title: None,
             })
         }
         c if c == GENERALIZATION => {
@@ -127,6 +128,7 @@ pub fn line(store: &Store, element: Obj) -> Option<Line> {
                 badge: false,
                 resolvable: false,
                 keyword: None,
+                title: None,
             })
         }
         _ => None,

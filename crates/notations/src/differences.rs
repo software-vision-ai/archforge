@@ -567,6 +567,16 @@ fn link_of(store: &Store, part: Obj) -> Option<Obj> {
     holder(slot, archforge_uml::instance_specification::SLOT).filter(|link| archforge_uml::links::is_link(store, *link))
 }
 
+/// What draws the part `id` of a link of `store` (AR-965): the link, whose line or diamond it is, and
+/// its slot, whose leg it is, a value's change being both's; none for any other item.
+fn link_drawn_with(store: &Store, id: Uuid) -> Option<[Uuid; 2]> {
+    let part = store.by_uuid(id)?;
+    let link = link_of(store, part)?;
+    let (up, _) = store.container(part).ok()??;
+    let slot = if up == link { part } else { up };
+    Some([store.uuid(link).ok()?, store.uuid(slot).ok()?])
+}
+
 /// The area an item of `class` lies in. A package's default-diagram binding is stored with the
 /// diagrams but says which diagram the package opens on, so it is the model's, read as an element
 /// is and never drawn as a diagram.
@@ -641,6 +651,8 @@ pub fn diagram_sides(
     let Some(diagram) = holder(&new).or_else(|| holder(&old)) else { return Ok(None) };
     let mut changed: BTreeSet<Uuid> = kinds_between(&old_rows, &new_rows, &tables, &junctions)?.into_keys().map(|(id, _)| id).collect();
     changed.extend(boxes_retyped(&old, &new, diagram));
+    let links: Vec<Uuid> = changed.iter().flat_map(|id| [&old, &new].map(|store| link_drawn_with(store, *id))).flatten().flatten().collect();
+    changed.extend(links);
     let (name, path) = name_and_path(if new.by_uuid(diagram).is_some() { &new } else { &old }, diagram);
     let (marks, mut apart) = marks_of(&changed, [("before", &old), ("after", &new)], diagram)?;
     let view = notations.view();
@@ -674,7 +686,8 @@ struct Item {
     own: bool,
     /// A box's place; none for a line.
     at: Option<(f64, f64)>,
-    /// The element it draws, with whether that or a member listed with it differs, and its name.
+    /// The element it draws, with whether that or a member listed with it differs, and its name; a
+    /// leg of an n-ary link the link, with whether the end it is for differs.
     element: Option<(Uuid, bool, Option<String>)>,
     name: Option<String>,
 }
@@ -736,7 +749,10 @@ fn items_of(store: &Store, diagram: Obj, changed: &BTreeSet<Uuid>) -> Result<BTr
     for (item, line) in boxes.chain(refs(diagram::EDGE)?.into_iter().map(|e| (e, true))) {
         let shows = store.get(item, if line { edge::ELEMENT } else { node::ELEMENT })?;
         let element = match shows.as_ref().filter(|e| store.is_alive(*e)) {
-            Some(e) => Some((store.uuid(e)?, draws_a_change(store, e, changed, MAX_NESTING)?, shown_name(store, e))),
+            Some(e) => {
+                let of = link_of(store, e).unwrap_or(e);
+                Some((store.uuid(of)?, draws_a_change(store, e, changed, MAX_NESTING)?, shown_name(store, of)))
+            }
             None => None,
         };
         let at = (!line).then(|| bounds_of(store, item)).map(|b| (b.x, b.y));

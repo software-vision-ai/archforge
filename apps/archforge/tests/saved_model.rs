@@ -442,6 +442,65 @@ fn links_are_saved_and_opened_again_with_their_ends() {
     assert_eq!(archforge_uml::links::links(st, at(&family)).len(), 3);
 }
 
+/// AR-965: the links drawn on a diagram come back from a real dolt as they were drawn, the bends of
+/// their lines, an end's moved name, and a 3-ary one's diamond and legs with them.
+#[test]
+fn a_diagrams_links_are_saved_and_opened_again_with_their_routes_and_moved_names() {
+    let env = Env::new("drawn-links");
+    let schema = schema();
+    let project = Project::create(&env.dolt, &env.opts(), &env.base.join("Projects"), "Drawn links", "test", &timestamp(1_761_670_800)).unwrap();
+    let path = project.path().to_path_buf();
+    project.close().unwrap();
+    let mut s = model();
+    let family = run(&mut s, "uml.package.add", json!({ "name": "Family" }));
+    let person = run(&mut s, "uml.class.add", json!({ "package": family, "name": "Person" }));
+    let parenthood = run(&mut s, "uml.association.add", json!({ "from": person, "to": person }));
+    run(&mut s, "uml.association.set-end", json!({ "association": parenthood, "end": 1, "role": "son" }));
+    let walk = run(&mut s, "uml.association.add-nary", json!({ "classes": [person, person, person], "name": "walk" }));
+    let d = run(
+        &mut s,
+        "diagram.add",
+        json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "type": archforge_uml::OBJECT_DIAGRAM_TYPE, "element": family, "name": "Family tree" }),
+    );
+    let (objects, cards): (Vec<String>, Vec<String>) = [("don", 0), ("jim", 400), ("sue", 800)]
+        .map(|(name, x)| {
+            let o = run(&mut s, "uml.object.add", json!({ "package": family, "name": name, "classifiers": [person] }));
+            let card = run(&mut s, "diagram.place", json!({ "diagram": d, "element": o, "x": x, "y": 0 }));
+            (o, card)
+        })
+        .into_iter()
+        .unzip();
+    let link = run(&mut s, "uml.link.add", json!({ "association": parenthood, "ends": objects[..2] }));
+    let line = run(&mut s, "diagram.connect", json!({ "diagram": d, "element": link, "source": cards[0], "target": cards[1] }));
+    run(&mut s, "diagram.route", json!({ "edge": line, "points": [{ "x": 200, "y": 160 }, { "x": 300, "y": 160 }] }));
+    run(&mut s, "diagram.label", json!({ "edge": line, "kind": "to_end", "at": "target", "dx": -60, "dy": 24 }));
+    let walked = s.execute("uml.link.add", &json!({ "association": walk, "ends": objects })).unwrap().value;
+    let diamond = run(&mut s, "diagram.place", json!({ "diagram": d, "element": walked["id"], "x": 420, "y": 300 }));
+    for (slot, card) in walked["slots"].as_array().unwrap().iter().zip(&cards) {
+        run(&mut s, "diagram.connect", json!({ "diagram": d, "element": slot, "source": diamond, "target": card }));
+    }
+    let drawn = |s: &Session| {
+        let st = s.doc();
+        let shown = archforge_diagram::Grid::build(st, st.by_uuid(Uuid::parse(&d).unwrap()).unwrap());
+        let lines: Vec<(Uuid, Vec<(f64, f64)>)> = shown.lines().map(|(e, points)| (st.uuid(e).unwrap(), points.to_vec())).collect();
+        let labels: Vec<[Value; 2]> = st
+            .alive()
+            .filter(|o| st.class_of(*o).ok() == Some(archforge_diagram::LABEL))
+            .map(|l| [archforge_diagram::label::DX, archforge_diagram::label::DY].map(|p| st.get(l, p).unwrap()))
+            .collect();
+        (shown.len(), lines, labels)
+    };
+    let before = drawn(&s);
+    assert_eq!(
+        (before.0, before.2.clone()),
+        ((4, 4), vec![[Value::Real(-60.0), Value::Real(24.0)]]),
+        "three cards and a diamond, a line and three legs, the moved name"
+    );
+    assert!(before.1.iter().any(|(_, points)| points.contains(&(200.0, 160.0))), "the line bends where it was put: {:?}", before.1);
+    let back = save_and_reopen(&env, &schema, &path, s.doc(), "Drawn links").expect("a project with links drawn opens");
+    assert_eq!(drawn(&back), before);
+}
+
 /// AR-938: between two versions saved through a real dolt, a link reconnected is one difference and a
 /// link added another, each named by its objects and ends.
 #[test]

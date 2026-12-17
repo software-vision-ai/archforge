@@ -142,11 +142,12 @@ pub(super) fn card_map_bytes(c: &CardMap) -> usize {
     sum(&[size_of::<CardMap>(), sources(&c.card), c.rows.len().saturating_mul(size_of::<Vec<Shown>>())])
 }
 
-/// A line's bytes: itself, its keyword, its name, its ends' strings and its note.
+/// A line's bytes: itself, its keyword, its name, its title, its ends' strings and its note.
 pub(super) fn line_bytes(NamedLine { line: l, name, .. }: &NamedLine) -> usize {
     let ends = l.ends.iter().map(|e| sum(&[optional(&e.text), optional(&e.role), strings(&e.qualifiers)]));
     let note = l.note.iter().flatten().map(|t| sum(&[size_of::<Text>(), text(t)]));
-    ends.chain(note).fold(sum(&[size_of::<NamedLine>(), optional(&l.keyword), optional(name)]), usize::saturating_add)
+    let titled = l.title.as_ref().map_or(0, title);
+    ends.chain(note).chain([titled]).fold(sum(&[size_of::<NamedLine>(), optional(&l.keyword), optional(name)]), usize::saturating_add)
 }
 
 /// A finding's bytes: itself, its subjects and its paths.

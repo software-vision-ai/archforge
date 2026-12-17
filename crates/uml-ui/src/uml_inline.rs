@@ -447,7 +447,7 @@ pub(crate) fn add_buttons(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, clip: Rect, 
     }
     let card = cx.session.as_ref().and_then(|s| {
         let store = s.doc();
-        let c = store.by_uuid(class)?;
+        let c = store.by_uuid(class).filter(|c| !crate::uml_objects::is_object(store, *c))?;
         let n = card_node(cx, store, c)?;
         let card = s.view().of_element(store, c)?.card(store, c, archforge_diagram::diagram_of(store, n)?)?;
         Some((card, store.class_of(c).ok() == Some(archforge_uml::ENUMERATION)))

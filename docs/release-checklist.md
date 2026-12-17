@@ -124,7 +124,7 @@ Copy is enabled and Cut and Paste are not, and the words paste into the field, t
 those copied with **Edit ▸ Copy** alike. On Windows and Linux, where the menu bar sits in the window,
 the words stay selected while you open **Edit** with the pointer, and **Edit ▸ Copy** chosen there
 copies them. Model on a class
-diagram lists Class to Package, the kinds of the Relationship tool, then **Note** and **Link note**,
+diagram lists Class to Package, Object, Link, the kinds of the Relationship tool, then **Note** and **Link note**,
 and Interface places an interface where you click. On an ER diagram it lists **Entity**, **Relationship**, **Note** and **Link note**. On Home it lists Note and Link note, disabled. Versions lists **Save version…** (⇧⌘S), **History…**
 (⇧⌘H), **Compare…**, **New branch…**, **Switch branch…** (⇧⌘B), **Older version** (⌥⌘←), **Newer version** (⌥⌘→) and **Back to
 current work** (⇧⌘H). While an earlier version shows, History… is disabled and Back to current work enabled,

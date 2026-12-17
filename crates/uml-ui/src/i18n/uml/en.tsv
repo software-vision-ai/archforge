@@ -585,6 +585,7 @@ str		No return destination is available. Open a diagram from Models.	No return d
 str		A bound can be at most {max}.	A bound can be at most {max}.
 str		A class realizes only an interface	A class realizes only an interface
 str		A relationship joins two classes or interfaces	A relationship joins two classes or interfaces
+str		A relationship joins classes; the Link tool joins objects	A relationship joins classes; the Link tool joins objects
 str		A dependency joins classes, other classifiers and packages	A dependency joins classes, other classifiers and packages
 str		An association joins classes and interfaces, never a package	An association joins classes and interfaces, never a package
 str		A generalization joins classifiers, never a package	A generalization joins classifiers, never a package
@@ -592,6 +593,7 @@ str		An interface realization joins a class and an interface, never a package	An
 str		A template binding joins classifiers, never a package	A template binding joins classifiers, never a package
 str		A line's end moves onto a classifier, never onto a package	A line's end moves onto a classifier, never onto a package
 str		Drag onto another class to move this end	Drag onto another class to move this end
+str		Drag onto another object to move this end	Drag onto another object to move this end
 str		An association class does not join itself	An association class does not join itself
 str		A package cannot import itself	A package cannot import itself
 str		A package cannot merge itself	A package cannot merge itself
@@ -905,6 +907,15 @@ str		Object · in package {package} · model	Object · in package {package} · m
 str		This object	This object
 str		On this object · {n}	On this object · {n}
 str	uml	Link	Link
+str		Add link	Add link
+str		A link joins objects; the Relationship tool joins classes	A link joins objects; the Relationship tool joins classes
+str		A link joins two objects: let it go on an object	A link joins two objects: let it go on an object
+str		No association joins {first} and {second}. Draw one between their classes first.	No association joins {first} and {second}. Draw one between their classes first.
+str		No association has an end for each of {objects}.	No association has an end for each of {objects}.
+str		A link joins two objects or more: click another object	A link joins two objects or more: click another object
+str		Link: drag from one object to another, or click each in turn	Link: drag from one object to another, or click each in turn
+str		Enter finishes at 2+ · Backspace drops the last · Esc cancels	Enter finishes at 2+ · Backspace drops the last · Esc cancels
+plural		Link · {n} end — click an object for the next end	Link · {n} end — click an object for the next end|Link · {n} ends — click an object for the next end
 str		Link · in package {package} · model	Link · in package {package} · model
 str		This link	This link
 str		On this link · {n}	On this link · {n}
@@ -1190,6 +1201,7 @@ str	access	model.data-type	T
 str	access	model.primitive-type	P
 str	access	model.package	K
 str	access	model.object	X
+str	access	model.object-link	W
 str	access	model.relate.association	S
 str	access	model.relate.directed	D
 str	access	model.relate.aggregation	A

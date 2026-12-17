@@ -89,6 +89,8 @@ pub mod menus {
     pub fn is_of_slot(menu: MenuId) -> bool {
         [SLOT_VALUE, SLOT_OBJECT].iter().any(|kind| menu.index_in(*kind).is_some())
     }
+    /// The associations a link being drawn may be of, where several fit (AR-965).
+    pub const LINK_ASSOCIATION: MenuId = uml("link-association");
     /// The diagram a package opens to, its default (AR-584).
     pub const PACKAGE_DEFAULT: MenuId = uml("package-default");
     /// A package import's visibility, Public or Private (400-14).
@@ -190,6 +192,8 @@ pub struct UmlState {
     pub nary: Option<crate::uml_nary::Nary>,
     /// The context menu of an n-ary association's diamond or leg, at a screen point (AR-128).
     pub nary_menu: Option<(Pos2, Uuid)>,
+    /// A link being drawn, its objects clicked so far or the menu of the several it may be (AR-965).
+    pub link: Option<crate::uml_link_draw::Linking>,
     /// The chooser of a new dependency's supplier, Class or Package, open where its line was let go
     /// on empty canvas.
     pub supplier: Option<crate::uml_supplier::Pending>,
@@ -242,6 +246,7 @@ impl NotationState for UmlState {
             self.ends = None;
         }
         crate::uml_nary::retain(self, canvas, store);
+        crate::uml_link_draw::retain(self, canvas, store);
         // The chooser of a new supplier goes once its diagram no longer shows, whichever diagram or
         // none the canvas shows instead.
         if self.supplier.as_ref().is_some_and(|s| canvas.active != Some(s.diagram)) {
@@ -253,7 +258,7 @@ impl NotationState for UmlState {
 
     /// An editor card open, a binding drafted, the question removing an n-ary end asks, a
     /// stereotype's value, an object's or an association's ends typed and not written, a member typed in place,
-    /// or an n-ary association being drawn. An association's ends count only while they hold
+    /// or an n-ary association or a link being drawn. An association's ends count only while they hold
     /// something not yet written, so an open Modifiers fold stops nothing; a selection moved on has
     /// ended them ([`crate::uml_relate::finish_ends`]).
     fn editing(&self) -> bool {
@@ -265,6 +270,7 @@ impl NotationState for UmlState {
             || self.ends.as_ref().is_some_and(crate::uml_relate::EndsEdit::unwritten)
             || self.inline.is_some()
             || self.nary.is_some()
+            || self.link.is_some()
     }
 
     /// An object's value, a stereotype's value, or an association end's role or multiplicity typed and
@@ -336,9 +342,15 @@ impl NotationState for UmlState {
     }
 
     /// A member typed in place on its card, the menu of generalization lines or of an n-ary
-    /// association, the chooser of a new dependency's supplier, or the conversion review.
+    /// association, the menu of the links a drawing may make, the chooser of a new dependency's
+    /// supplier, or the conversion review.
     fn holds_keys(&self) -> bool {
-        self.inline.is_some() || self.line_menu.is_some() || self.nary_menu.is_some() || self.supplier.is_some() || self.convert.is_some()
+        self.inline.is_some()
+            || self.line_menu.is_some()
+            || self.nary_menu.is_some()
+            || matches!(self.link, Some(crate::uml_link_draw::Linking::Choosing { .. }))
+            || self.supplier.is_some()
+            || self.convert.is_some()
     }
 
     /// The conversion review (402-N4).
@@ -352,12 +364,13 @@ impl NotationState for UmlState {
         menu == menus::STEREOTYPE_PICK || menu.index_in(menus::SLOT_OBJECT).is_some()
     }
 
-    /// An n-ary association being drawn and its menu end with the project they were on (AR-128);
-    /// the effective request pending is cancelled and the results kept stay
+    /// An n-ary association or a link being drawn, and their menus, end with the project they were on
+    /// (AR-128, AR-965); the effective request pending is cancelled and the results kept stay
     /// ([`crate::effective::worker::Worker::park`]).
     fn set_aside(&mut self) {
         self.nary = None;
         self.nary_menu = None;
+        self.link = None;
         self.effective.park();
     }
 

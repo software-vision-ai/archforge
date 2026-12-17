@@ -45,7 +45,9 @@ You make and change a UML model in four places. Each step below says which one t
   is **Class**. On a class diagram the menu ends with **Object**, which places an instance of a
   class (see [Objects on a diagram](#objects-on-a-diagram)).
 - **The Relationship tool** sits after the **Package** tool (the folder), and shows the line it
-  draws. It draws a line from one card to another. Its chevron opens a menu of kinds of line.
+  draws. It draws a line from one card to another. Its chevron opens a menu of kinds of line. On a
+  class diagram the menu ends with **Link**, which joins two objects (see
+  [Links between objects](#links-between-objects)).
 - **Models**, in the left column, lists the model as a tree: its packages, the cards in them, and
   their members, whether or not a diagram shows them. Lines are not listed there; select them on
   a diagram. Its **+** adds an element next to the selected one, with its name ready to type.
@@ -54,18 +56,20 @@ You make and change a UML model in four places. Each step below says which one t
   that opens its editor (see [The workspace](03-workspace.md#properties-and-appearance)).
 
 A selected card shows two small square buttons beside it. The one at its top right is
-**Connect**: drag from it onto another card to draw the Relationship tool's current kind of line.
+**Connect**: drag from it onto another card to draw the Relationship tool's current kind of line, or
+from an object's card onto another object to draw a link.
 The one at its bottom right adds a member, such as an attribute.
 
 After it places a card or draws a line, a tool hands back to **Select**.
 
 The toolbar follows the diagram's type. A class diagram shows all three tools. A package diagram
-shows **Package** and **Relationship**, and an object diagram **Object** and the classifier tool.
+shows **Package** and **Relationship**, and an object diagram **Object**, **Link** and the classifier
+tool.
 On a package or object diagram, **More tools** (three dots and a chevron) after them opens every
 tool its toolbar leaves out, each kind on its own row: choose one and click the canvas, as with the
 tool itself. Any diagram can still hold any element.
 
-<!-- picture: workspace-toolbar-package-more light | A package diagram's toolbar, Package and Relationship, with More tools open on the classifier kinds and Object, which it leaves out -->
+<!-- picture: workspace-toolbar-package-more light | A package diagram's toolbar, Package and Relationship, with More tools open on the classifier kinds, Object and Link, which it leaves out -->
 
 Keys are written for macOS, with Windows and Linux in brackets: ⌘↩ (Ctrl Enter) means the
 Command key and Return on a Mac, and the Control key and Enter elsewhere.
@@ -2788,8 +2792,81 @@ A slot's row in **Models** shows the same list with its attribute marked.
 <!-- picture: workspace-slot-editor light | rex : Dog selected on Kennel's object diagram. Properties lists under Slots · 6 a line for each attribute: name with its type shown on the diagram, age not shown, status Boarding, nickname null, tags with two values, risk with a locked expression and Replace…, ^alive not shown, and chip with the warning that it can only be cleared -->
 
 An agent sets values and chooses the types a diagram shows too: ask in **Chat**, or see
-[What the agent can do](07-agents.md#what-the-agent-can-do). The card shows no links; they are in
-**Models**.
+[What the agent can do](07-agents.md#what-the-agent-can-do). The card lists no links: a diagram draws
+them as lines, as the next section says.
+
+### Links between objects
+
+A *link* is one instance of an association: *don* is the *father* of *jim* as a *Person* may be the
+father of a *Person*. So a link needs an association first. Draw one between the classes of the
+objects, give its ends the roles that you want to read, and then link the objects.
+
+To draw a link between two objects that the diagram shows:
+
+1. Pick the **Link** tool. On an object diagram it is after **Object**. On a class diagram open the
+   chevron beside the **Relationship** tool and choose **Link** at the end of the menu. On a package
+   diagram it is in **More tools**.
+2. Drag from one object to the other. Start at the object that has the association's first end: a
+   drag from don to jim makes don the *father*.
+
+Without picking the tool, select an object and drag its **Connect** handle onto another object.
+
+Archforge looks for the associations that can join the two objects: each object must be an instance of
+the class at its end, or of a more specific class, or realize the interface there.
+
+- **One fits**: the link is drawn at once. If the objects fit only the other way round, Archforge turns
+  them round for you.
+- **Several fit**: a menu opens at the object that you dragged to. Each row names an association, by
+  its name or by the roles of its ends, and says which object goes where, such as *father = Don, son
+  = Josh*. Pick one. Escape, or a click elsewhere, adds nothing.
+- **None fits**: a message names both objects. Draw an association between their classes first.
+- **Only an association class fits**: Archforge says so. Its link would be an object too, which it does
+  not make yet.
+
+<!-- picture: workspace-link-choosing light | The Link tool dragged from Don : Person to Josh : Person: a menu under Josh's card lists father/son with father = Don, son = Josh, then mentoring with mentor = Don, pupil = Josh, then friendship with Person = Don, Person = Josh -->
+
+**A link of three objects or more** goes along an n-ary association (see
+[N-ary associations](#n-ary-associations)). Pick the **Link** tool and click the objects one after
+another. The bar at the top of the canvas counts the ends, and a dashed line follows the pointer. Press
+**Enter**, or double-click the last object, to finish. **Backspace** takes the last object back.
+**Escape** or another tool cancels. Click an object twice to give it two ends. Two objects clicked this
+way make an ordinary link, and one object clicked twice a link to itself.
+
+<!-- picture: workspace-link-drawing light | A link of three being clicked: y2025 : Year and bears : Team joined by a line, a dashed line from its middle to ana : Player under the pointer, and the bar at the top: Link · 2 ends — click an object for the next end -->
+
+A link looks like its association without the numbers. It has the same arrows and diamonds at its
+ends, and the role of each end beside it. It shows no multiplicity, no modifiers in braces and no
+qualifier box: those say what may be, and a link says what is.
+
+<!-- picture: workspace-link-figure light | An object diagram at 200 %: Don : Person and Josh : Person joined by a line, with father under the line at Don's end and son at Josh's -->
+
+A link of three objects or more is a diamond with a line to each object.
+
+<!-- picture: workspace-link-nary light | A diamond joined by lines to y2025 : Year, bears : Team and ana : Player, with season, team and goalie beside the objects -->
+
+A link's name is underlined, such as `: frames`, the association's name after a colon. The diagram
+writes it only when exactly one end of the link has a role, an arrow or a diamond to show. With one at
+both ends, or at neither, the link has no name on the diagram. You never place the name yourself: it
+comes and goes as you give an end a role or take it away. The name of a link of three objects or more
+is over its diamond, and only the ends that the diagram shows count.
+
+<!-- picture: workspace-link-adorned light | : Window joined to medium : Area by a line with an open arrow and outline at the Area's end, and : frames underlined over its middle -->
+
+**Select and change it.** Click the line, the diamond or one of its lines to select the link. Drag a
+handle at the end of the line onto another object to move that end there, on every diagram. The line
+goes from a diagram that does not show the new object. An object that does not fit the end is
+refused with the reason. Drag a role to move it, as on an association.
+
+**Remove it.** Delete on the line of a link between two objects deletes the link from the model at once,
+as it does an association, and offers **Undo**. On the diamond of a larger link, Delete takes the
+diamond off this diagram only. ⇧⌫, or **Delete from the model…** on its menu (right click), asks and
+then deletes the link everywhere. Deleting a link never deletes its objects.
+
+Taking an object's card off a diagram takes the lines of its links too, and the links stay in
+**Models**. Drag the object back from **Models** to get its card with the lines again.
+
+An association class, an association with facts of its own, has no links yet, and a link says no value
+for a qualifier.
 
 ### Cards
 
@@ -2807,11 +2884,11 @@ As everywhere in Archforge (see [The workspace](03-workspace.md#removing-from-a-
 **Delete from the model…** (⇧⌫) asks first, then deletes it everywhere.
 
 A line is different. A relationship that only a line shows, such as a dependency, an import, a
-merge, an association or a generalization, has no card to keep: Delete on its line deletes the
-relationship from the model at once, without asking, and its lines go from every diagram. The
-message after it names what was removed, such as *Dependency removed*, and offers **Undo**, which
-brings it back with its lines. To take such a line off one diagram and keep the relationship, take
-a card at one of its ends off that diagram instead.
+merge, an association, a generalization or a link between two objects, has no card to keep: Delete on
+its line deletes the relationship from the model at once, without asking, and its lines go from every
+diagram. The message after it names what was removed, such as *Dependency removed*, and offers
+**Undo**, which brings it back with its lines. To take such a line off one diagram and keep the
+relationship, take a card at one of its ends off that diagram instead.
 
 Removing from a diagram never deletes anything from the model:
 
@@ -2882,7 +2959,7 @@ diagrams, are not drawn. Within structure, Archforge supports the following.
 | Relationships | Associations, directed associations, aggregations and compositions, with qualifiers; n-ary associations; association classes; generalizations and generalization sets; interface realizations; dependencies; template bindings. |
 | Templates | Template parameters of the kinds class, interface, data type, enumeration and primitive type, each with an optional constraint and default. |
 | Profiles | Profiles and their stereotypes, which extend Class, Interface, Enumeration, DataType, Property, Operation, Association, Generalization or Package and hold typed properties; stereotypes applied, with their values. |
-| Objects | Objects of none or more classifiers, each a card on a UML structure diagram with the values it holds, set in Properties, the type of each shown or not per diagram; the links between them in **Models**. |
+| Objects | Objects of none or more classifiers, each a card on a UML structure diagram with the values it holds, set in Properties, the type of each shown or not per diagram. Links between them along an association, binary or n-ary, drawn as lines and diamonds and listed in **Models**; an association class has none yet. |
 | Constraints | Constraints owned by a classifier or a package, shown as braces or as a linked note. |
 | Visibility | Public, private, protected and package for attributes and operations; public and private for packages and classifiers. |
 

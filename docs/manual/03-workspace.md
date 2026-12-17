@@ -82,8 +82,8 @@ text field, where ⌘K stays the field's own, and while the window is too narrow
 as a click on the tool does: click the canvas to place the element, or drag between two elements to
 draw the relationship. **Note** and **Link note** are always listed; the rest follow the open
 diagram: **Entity** and **Relationship** on an ER diagram; on a UML structure diagram the kinds of
-the classifier tool, **Package**, **Object**, and every kind of the Relationship tool. While no
-diagram shows, or the diagram can't be changed, the rows are greyed out.
+the classifier tool, **Package**, **Object**, **Link**, and every kind of the Relationship tool.
+While no diagram shows, or the diagram can't be changed, the rows are greyed out.
 
 **Versions** holds **Save version…** (⇧⌘S, `Ctrl+Shift+S`), **History…** (⇧⌘H), which opens the list
 of versions, **Compare…**, **New branch…**, **Switch branch…** (⇧⌘B), **Older version** (⌥⌘←, `Ctrl+Alt+←`), **Newer version** (⌥⌘→, `Ctrl+Alt+→`) and

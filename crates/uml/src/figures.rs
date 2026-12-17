@@ -14,8 +14,10 @@
 //! triangle at its interface; an association class as an association's line and a class's card,
 //! its eyebrow Association class (AR-125), which the canvas ties to the line's middle; an object as
 //! a plain card with its underlined title, `don : Person` (AR-942), and, when it has slots, one
-//! compartment of them, `name = "Don"` (AR-953); a template binding dashed, with an open arrow at
-//! its template and its `«bind» <T -> Order>` label at its
+//! compartment of them, `name = "Don"` (AR-953); a link as its association's line with its ends'
+//! names alone, and its underlined name, `: frames`, while one end alone is adorned, an n-ary link
+//! as its association's diamond with a leg to each object (AR-965); a template binding dashed, with
+//! an open arrow at its template and its `«bind» <T -> Order>` label at its
 //! middle (AR-131). An element's stereotypes (AR-135) take the place of a card's kind word (a
 //! keyword kind keeps its keyword first), start a member's row and sit at a line's middle; a diagram
 //! that shows them lists the values set in a compartment per stereotype. A package's card names
@@ -104,7 +106,7 @@ pub(crate) fn flag<S: crate::reads::Reads + ?Sized>(store: &S, o: Obj, prop: arc
 
 /// Whether the classifier `c` is abstract. A class keeps it in a property of its own, as does an
 /// association class, which redefines the one every other classifier keeps it in.
-pub fn is_abstract(store: &Store, c: Obj) -> bool {
+pub fn is_abstract<S: crate::reads::Reads + ?Sized>(store: &S, c: Obj) -> bool {
     flag(store, c, class::IS_ABSTRACT) || flag(store, c, classifier::IS_ABSTRACT)
 }
 
@@ -384,11 +386,14 @@ pub fn card(store: &Store, c: Obj, diagram: Obj) -> Option<Card> {
         k if k == INTERFACE => ("«interface»", "«interface» · {package}", false),
         k if k == DATA_TYPE => ("«dataType»", "«dataType» · {package}", false),
         k if k == ASSOCIATION_CLASS => ("Association class", "Association class · {package}", false),
-        // An InstanceSpecification draws a card only as an object: never a link, nor a
-        // stereotype's application.
+        // An InstanceSpecification draws a card as an object, or as an n-ary link's diamond: never
+        // as a binary link, nor as a stereotype's application.
+        k if k == INSTANCE_SPECIFICATION && crate::links::is_nary(store, c) => return Some(link_diamond(store, c, diagram)),
         k if k == INSTANCE_SPECIFICATION => return crate::objects::is_object(store, c).then(|| object_card(store, c, diagram)),
         k if k == crate::CONSTRAINT => return Some(constraint_card(store, c, diagram)),
-        k if k == ASSOCIATION => return crate::nary::is_nary(store, c).then(|| diamond_card(store, c)),
+        k if k == ASSOCIATION => {
+            return crate::nary::is_nary(store, c).then(|| diamond_card(store, c, "N-ary association", CardTitle::Named(name(store, c))));
+        }
         _ => return None,
     };
     let elsewhere = elsewhere(store, c, diagram);
@@ -771,12 +776,12 @@ pub fn member_ends<S: crate::reads::Reads + ?Sized>(store: &S, a: Obj) -> Option
     }
 }
 
-/// An n-ary association's diamond (AR-128): its name, which the canvas writes above the diamond,
-/// and no rows; its stereotypes, when it has any, in its eyebrow, written above the name (AR-135).
-fn diamond_card(store: &Store, a: Obj) -> Card {
+/// The diamond of `o`, an n-ary association or a link of one (AR-128): `title` above it, no rows,
+/// and in its eyebrow its stereotypes, or else `kind`, its kind's word (AR-135).
+fn diamond_card(store: &Store, o: Obj, kind: &'static str, title: CardTitle) -> Card {
     Card {
-        eyebrow: crate::applications::keywords(store, a).map_or_else(|| Text::said("N-ary association"), Text::Plain),
-        title: CardTitle::Named(name(store, a)),
+        eyebrow: crate::applications::keywords(store, o).map_or_else(|| Text::said(kind), Text::Plain),
+        title,
         compartments: Vec::new(),
         more: ("+ {n} more member", "+ {n} more members"),
         hidden: 0,
@@ -789,21 +794,78 @@ fn diamond_card(store: &Store, a: Obj) -> Card {
     }
 }
 
-/// The leg of the n-ary association `a`'s end `end` (AR-128): from the diamond, unmarked, to the
-/// end's class, an open arrow there when the association navigates to it, the end's role and its
-/// multiplicity beside it.
-fn leg_line<S: crate::reads::Reads + ?Sized>(store: &S, a: Obj, end: Obj) -> Line {
-    let m = PropertyValues::modifiers(store, end).end_text();
-    let to = End {
-        mark: if navigable(store, a, end) { EndMark::OpenArrow } else { EndMark::None },
-        text: (!m.is_empty()).then_some(m),
-        slot: "to_end",
-        role: None,
-        qualifiers: Vec::new(),
+/// An n-ary link's diamond on `diagram` (AR-965): its association's, with the link's title while
+/// the legs the diagram shows leave it one to name it by ([`shows_name`]).
+fn link_diamond(store: &Store, l: Obj, diagram: Obj) -> Card {
+    let shown = |s: &Obj| archforge_diagram::views_of(store, *s).1.into_iter().any(|e| archforge_diagram::diagram_of(store, e) == Some(diagram));
+    let legs: Vec<Line> = crate::objects::slots(store, l).into_iter().filter(shown).filter_map(|s| line(store, s)).collect();
+    let named = shows_name(legs.iter().map(|leg| &leg.ends[1]));
+    diamond_card(store, l, "Link", if named { crate::objects::title(store, l) } else { CardTitle::Named(String::new()) })
+}
+
+/// Whether a link shows its name with the ends `shown`, those its diagram draws: when exactly one
+/// is adorned, by a mark or by a name (UML 2.5.1 §9.8.4, Figures 9.28 to 9.32).
+fn shows_name<'a>(shown: impl IntoIterator<Item = &'a End>) -> bool {
+    shown.into_iter().filter(|end| end.mark != EndMark::None || end.text.is_some()).count() == 1
+}
+
+/// What a line of an association draws for: the association itself, or a link of it, which has an
+/// object at each end and so says no multiplicity, no modifiers and no qualifiers (AR-965).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Drawn {
+    Association,
+    Link,
+}
+
+/// An association's end `end` as a line draws it at `slot`: an association's with its multiplicity
+/// and modifiers, its role held apart ([`LineWords::roles`]); a link's with the end's name.
+fn drawn_end<S: crate::reads::Reads + ?Sized>(store: &S, end: Obj, drawn: Drawn, mark: EndMark, slot: &'static str) -> End {
+    let text = match drawn {
+        Drawn::Association => PropertyValues::modifiers(store, end).end_text(),
+        Drawn::Link => link_end_name(store, end),
     };
+    End { mark, text: (!text.is_empty()).then_some(text), slot, role: None, qualifiers: Vec::new() }
+}
+
+/// The name of the association's end `end` as a link writes it, cut as a row is, with no `/` before
+/// a derived end's.
+fn link_end_name<S: crate::reads::Reads + ?Sized>(store: &S, end: Obj) -> String {
+    cut(clipped_name(store, end))
+}
+
+fn binary_ends<S: crate::reads::Reads + ?Sized>(store: &S, a: Obj, ends: [Obj; 2], drawn: Drawn) -> [End; 2] {
+    let end = |i: usize, slot| {
+        let (here, there) = (ends[i], ends[1 - i]);
+        // The diamond sits at the whole: the end opposite the part that aggregates.
+        let mark = match aggregation(store, there) {
+            AggregationKind::Composite => EndMark::FilledDiamond,
+            AggregationKind::Shared => EndMark::HollowDiamond,
+            AggregationKind::NoneKind if navigable(store, a, here) => EndMark::OpenArrow,
+            AggregationKind::NoneKind => EndMark::None,
+        };
+        let mut made = drawn_end(store, here, drawn, mark, slot);
+        if drawn == Drawn::Association {
+            // The qualifier box at the qualified end, its rows in model order (AR-127).
+            made.qualifiers = store
+                .walk(here, property::QUALIFIER)
+                .filter_map(|q| q.as_ref())
+                .filter(|q| store.is_alive(*q))
+                .take(crate::qualifiers::MAX_QUALIFIERS)
+                .map(|q| crate::qualifiers::qualifier_text(store, q))
+                .collect();
+        }
+        made
+    };
+    [end(0, "from_end"), end(1, "to_end")]
+}
+
+/// The leg of the n-ary association `a`'s end `end` (AR-128), or of a link of it: unmarked at the
+/// diamond, an open arrow at the end when `a` navigates to it, its words beside it.
+fn leg_line<S: crate::reads::Reads + ?Sized>(store: &S, a: Obj, end: Obj, drawn: Drawn) -> Line {
+    let mark = if navigable(store, a, end) { EndMark::OpenArrow } else { EndMark::None };
     // A leg is its end's: the end's stereotypes sit at its middle (AR-135).
     Line {
-        ends: [End::marked(EndMark::None), to],
+        ends: [End::marked(EndMark::None), drawn_end(store, end, drawn, mark, "to_end")],
         styled: true,
         dashed: false,
         status: None,
@@ -811,6 +873,7 @@ fn leg_line<S: crate::reads::Reads + ?Sized>(store: &S, a: Obj, end: Obj) -> Lin
         badge: false,
         resolvable: false,
         keyword: None,
+        title: None,
     }
 }
 
@@ -879,6 +942,10 @@ pub enum LineKind {
     Dependency,
     InterfaceRealization,
     TemplateBinding,
+    /// A binary link, between two objects (AR-965).
+    Link,
+    /// An n-ary link's leg, from its diamond to one of its objects.
+    LinkLeg,
     /// A public package import, which passes the imported members on.
     PackageImport,
     /// A private package import, which keeps the imported members to the importing package.
@@ -904,7 +971,9 @@ impl LineKind {
             | LineKind::Generalization
             | LineKind::Dependency
             | LineKind::InterfaceRealization
-            | LineKind::TemplateBinding => None,
+            | LineKind::TemplateBinding
+            | LineKind::Link
+            | LineKind::LinkLeg => None,
         }
     }
 }
@@ -928,6 +997,8 @@ fn package_kind<S: crate::reads::Reads + ?Sized>(store: &S, r: Obj) -> LineKind 
 enum Shape {
     Leg(Obj),
     Binary([Obj; 2]),
+    Link(Obj, [Obj; 2]),
+    LinkLeg(crate::links::Leg),
     Extension,
     Generalization,
     Dependency,
@@ -937,11 +1008,16 @@ enum Shape {
 }
 
 /// The line `element` draws, by its metatype; none for one that draws no line, as an n-ary
-/// association, whose diamond is a card, does not.
+/// association or a link of one, whose diamond is a card, does not, nor an object or its slot.
 fn shape<S: crate::reads::Reads + ?Sized>(store: &S, element: Obj) -> Option<Shape> {
     Some(match store.class_of(element).ok()? {
         c if c == crate::PROPERTY => Shape::Leg(crate::nary::association_of_end(store, element)?),
         c if crate::is_association(c) => Shape::Binary(member_ends(store, element)?),
+        c if c == INSTANCE_SPECIFICATION => {
+            let a = crate::links::association_of(store, element).filter(|_| crate::links::is_link(store, element))?;
+            Shape::Link(a, member_ends(store, a)?)
+        }
+        c if c == crate::SLOT => Shape::LinkLeg(crate::links::leg_of(store, element)?),
         c if c == crate::EXTENSION => Shape::Extension,
         c if c == GENERALIZATION => Shape::Generalization,
         c if c == DEPENDENCY => Shape::Dependency,
@@ -958,8 +1034,8 @@ pub fn draws_line<S: crate::reads::Reads + ?Sized>(store: &S, element: Obj) -> b
 }
 
 /// The line of an association, an association class (an association's line: its card is drawn
-/// apart), a generalization, a dependency, an interface realization, a package import or a package
-/// merge.
+/// apart), a link, a generalization, a dependency, an interface realization, a package import or a
+/// package merge.
 pub fn line(store: &Store, element: Obj) -> Option<Line> {
     line_words(store, element).map(LineWords::copied)
 }
@@ -1031,13 +1107,16 @@ impl LineWords {
     }
 }
 
-/// The line `element` draws ([`line()`]), its keyword and roles held apart ([`LineWords`]).
+/// The line `element` draws ([`line()`]), its keyword and roles held apart ([`LineWords`]). A
+/// link's title is in the line already.
 pub fn line_words<S: crate::reads::Reads + ?Sized>(store: &S, element: Obj) -> Option<LineWords> {
     let shape = shape(store, element)?;
     let kind = match shape {
         Shape::Leg(_) => LineKind::Leg,
         Shape::Binary(_) if store.class_of(element).ok() == Some(ASSOCIATION_CLASS) => LineKind::AssociationClass,
         Shape::Binary(_) => LineKind::Association,
+        Shape::Link(..) => LineKind::Link,
+        Shape::LinkLeg(..) => LineKind::LinkLeg,
         Shape::Extension => LineKind::Extension,
         Shape::Generalization => LineKind::Generalization,
         Shape::Dependency => LineKind::Dependency,
@@ -1049,36 +1128,17 @@ pub fn line_words<S: crate::reads::Reads + ?Sized>(store: &S, element: Obj) -> O
     let line = match shape {
         Shape::Leg(a) => {
             roles[1] = Role::of(store, element);
-            leg_line(store, a, element)
+            leg_line(store, a, element, Drawn::Association)
         }
+        Shape::LinkLeg(leg) => leg_line(store, leg.association, leg.end, Drawn::Link),
         Shape::Binary(ends) => {
             roles = [Role::of(store, ends[0]), Role::of(store, ends[1])];
-            let end = |i: usize| {
-                let (here, there) = (ends[i], ends[1 - i]);
-                // The diamond sits at the whole: the end opposite the part that aggregates.
-                let mark = match aggregation(store, there) {
-                    AggregationKind::Composite => EndMark::FilledDiamond,
-                    AggregationKind::Shared => EndMark::HollowDiamond,
-                    AggregationKind::NoneKind if navigable(store, element, here) => EndMark::OpenArrow,
-                    AggregationKind::NoneKind => EndMark::None,
-                };
-                let m = PropertyValues::modifiers(store, here).end_text();
-                End {
-                    mark,
-                    text: (!m.is_empty()).then_some(m),
-                    slot: if i == 0 { "from_end" } else { "to_end" },
-                    role: None,
-                    // The qualifier box at the qualified end, its rows in model order (AR-127).
-                    qualifiers: store
-                        .walk(here, property::QUALIFIER)
-                        .filter_map(|q| q.as_ref())
-                        .filter(|q| store.is_alive(*q))
-                        .take(crate::qualifiers::MAX_QUALIFIERS)
-                        .map(|q| crate::qualifiers::qualifier_text(store, q))
-                        .collect(),
-                }
-            };
-            Line { ends: [end(0), end(1)], styled: true, dashed: false, status: None, note: None, badge: false, resolvable: false, keyword: None }
+            Line { ends: binary_ends(store, element, ends, Drawn::Association), status: None, ..Line::default() }
+        }
+        Shape::Link(a, ends) => {
+            let ends = binary_ends(store, a, ends, Drawn::Link);
+            let title = shows_name(&ends).then(|| crate::objects::title(store, element));
+            Line { ends, status: None, title, ..Line::default() }
         }
         // An extension: a solid line with a filled triangle at the metaclass (AR-134, F1).
         Shape::Extension => Line {
@@ -1090,6 +1150,7 @@ pub fn line_words<S: crate::reads::Reads + ?Sized>(store: &S, element: Obj) -> O
             badge: false,
             resolvable: false,
             keyword: None,
+            title: None,
         },
         Shape::Generalization => Line {
             ends: [End::marked(EndMark::None), End::marked(EndMark::Triangle)],
@@ -1100,6 +1161,7 @@ pub fn line_words<S: crate::reads::Reads + ?Sized>(store: &S, element: Obj) -> O
             badge: false,
             resolvable: false,
             keyword: None,
+            title: None,
         },
         Shape::Dependency => Line {
             ends: [End::marked(EndMark::None), End::marked(EndMark::OpenArrow)],
@@ -1110,6 +1172,7 @@ pub fn line_words<S: crate::reads::Reads + ?Sized>(store: &S, element: Obj) -> O
             badge: false,
             resolvable: false,
             keyword: None,
+            title: None,
         },
         // Thin in the muted ink as a generalization is, but dashed: realizing is not specializing.
         Shape::Realization => Line {
@@ -1121,6 +1184,7 @@ pub fn line_words<S: crate::reads::Reads + ?Sized>(store: &S, element: Obj) -> O
             badge: false,
             resolvable: false,
             keyword: None,
+            title: None,
         },
         // Dashed with an open arrow at the template, as a dependency's, and labelled «bind» with its
         // substitutions: a binding is neither a dependency nor a realization (AR-131).
@@ -1133,6 +1197,7 @@ pub fn line_words<S: crate::reads::Reads + ?Sized>(store: &S, element: Obj) -> O
             badge: false,
             resolvable: false,
             keyword: None,
+            title: None,
         },
         // Dashed with an open arrow at the imported or the merged package, as a dependency's, and
         // labelled with its keyword first, `«import»` or `«access»` (AR-591), `«merge»` (AR-612):
@@ -1146,6 +1211,7 @@ pub fn line_words<S: crate::reads::Reads + ?Sized>(store: &S, element: Obj) -> O
             badge: true,
             resolvable: false,
             keyword: None,
+            title: None,
         },
     };
     Some(LineWords { line, kind, stereotypes: shared_stereotypes(store, element), roles })
@@ -1153,7 +1219,8 @@ pub fn line_words<S: crate::reads::Reads + ?Sized>(store: &S, element: Obj) -> O
 
 /// The text slots a label of an association or a dependency may show; an association class's line
 /// its ends' alone, its name being on its card; a template binding's its `«bind»` label, in the
-/// name's slot, as it has no name. A package import's line has none, nor a package merge's: neither
+/// name's slot, as it has no name. A link's are its ends' names: its own name is the line's title,
+/// never a label (AR-965). A package import's line has none, nor a package merge's: neither
 /// has a name, and its keyword is written as a stereotype is (AR-591, AR-612).
 pub fn text_slots(class: archforge_mof::ClassId) -> &'static [&'static str] {
     if class == ASSOCIATION {
@@ -1165,13 +1232,18 @@ pub fn text_slots(class: archforge_mof::ClassId) -> &'static [&'static str] {
     } else if class == crate::PROPERTY {
         // An n-ary association's leg: its end's texts at the class (AR-128).
         &["to_end", "to_role"]
+    } else if class == INSTANCE_SPECIFICATION {
+        &["from_end", "to_end"]
+    } else if class == crate::SLOT {
+        &["to_end"]
     } else {
         &[]
     }
 }
 
 /// The text of an association's, an association class's or a dependency's slot a label shows: an
-/// end's role and its text after it, as [`end_role`] and [`end_text`] write them.
+/// end's role and its text after it, as [`end_role`] and [`end_text`] write them, and a link's
+/// end's name.
 pub fn slot_text(store: &Store, element: Obj, slot: &str) -> String {
     let end = |i: usize| member_ends(store, element).map(|e| e[i]);
     let ends = store.class_of(element).is_ok_and(crate::is_association);
@@ -1182,6 +1254,15 @@ pub fn slot_text(store: &Store, element: Obj, slot: &str) -> String {
             "to_role" => end_role(store, element),
             _ => String::new(),
         };
+    }
+    let named = match shape(store, element) {
+        Some(Shape::Link(_, ends)) => Some(ends.map(Some)),
+        Some(Shape::LinkLeg(leg)) => Some([None, Some(leg.end)]),
+        _ => None,
+    };
+    if let Some([from, to]) = named {
+        let end = if slot == "from_end" { from } else { to.filter(|_| slot == "to_end") };
+        return end.map(|e| link_end_name(store, e)).unwrap_or_default();
     }
     match slot {
         "name" if store.class_of(element).ok() == Some(TEMPLATE_BINDING) => crate::bindings::label(store, element),

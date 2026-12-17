@@ -11,7 +11,7 @@
 //! 200 by 156 at 16 px from the right and 14 px above the status bar, the toolbar 342 by 50 at
 //! the bottom centre. The grid dots sit 32 units apart and thin out as the zoom falls.
 
-use archforge_diagram::figure::{EndMark, Lead, Tone};
+use archforge_diagram::figure::{CardTitle, EndMark, Lead, Tone};
 use archforge_diagram::grid::bounds_of;
 use archforge_diagram::{DIAGRAM, Grid, LabelPlace, diagram, edge, label, node};
 use archforge_mof::{Obj, Store, Uuid, Value};
@@ -1283,6 +1283,13 @@ fn draw_edge(
             d.ends.borrow_mut().push(EndText { edge, end, rect: rect.expand(3.0), anchor });
         }
     }
+    if let Some(title) = &line.title {
+        let at = line_title(paint, p, &points, title, z);
+        name_at = Some(at);
+        if let Some(id) = edge_id {
+            widgets::record_visible(ui, registry, &format!("workspace.canvas.edge.{id}.title"), "label", at);
+        }
+    }
     if line.styled {
         for l in refs(store, e, edge::LABEL) {
             let kind = string(store, l, label::KIND);
@@ -1437,20 +1444,31 @@ fn paint_end_words(
 /// ([`draw_edge`]) writes each label of a line through it, and the temporary scene of Effective
 /// contents ([`draw_result`]) its line's name.
 fn line_label(paint: &egui::Painter, p: &Palette, points: &[Pos2], text: &str, t: f32, moved: Vec2, z: f32) -> Rect {
-    let at = along(points, t) + moved;
     let g = ux::galley(paint, text, types::SMALL.scaled(z), p.text_secondary, None);
+    let rect = label_place(points, g.size(), t, z).translate(moved);
+    paint.galley(rect.min, g, p.text_secondary.into());
+    rect
+}
+
+fn label_place(points: &[Pos2], size: Vec2, t: f32, z: f32) -> Rect {
     let upright = {
         let d = along(points, 0.51) - along(points, 0.49);
         d.y.abs() > d.x.abs()
     };
     let offset = match (t == 0.5, upright) {
-        (true, true) => vec2(8.0 * z, -g.size().y / 2.0),
-        (true, false) => vec2(-g.size().x / 2.0, -g.size().y - 6.0 * z),
-        (false, _) => vec2(-g.size().x / 2.0, 6.0 * z),
+        (true, true) => vec2(8.0 * z, -size.y / 2.0),
+        (true, false) => vec2(-size.x / 2.0, -size.y - 6.0 * z),
+        (false, _) => vec2(-size.x / 2.0, 6.0 * z),
     };
-    let rect = Rect::from_min_size(at + offset, g.size());
-    paint.galley(rect.min, g, p.text_secondary.into());
-    rect
+    Rect::from_min_size(along(points, t) + offset, size)
+}
+
+/// Writes the title of an instance drawn as a line where [`line_label`] writes a name, and gives
+/// where it is.
+fn line_title(paint: &egui::Painter, p: &Palette, points: &[Pos2], title: &CardTitle, z: f32) -> Rect {
+    let line = title_line(paint, title, types::SMALL.scaled(z), p, false, f32::INFINITY);
+    let at = label_place(points, line.size(), 0.5, z);
+    line.paint(paint, at.min)
 }
 
 /// A soft band under a line's whole route, so the line under the pointer stands out.
@@ -1646,10 +1664,9 @@ fn layout(shell: &Shell) -> Layout {
             (false, _) => 34.0,
         };
     }
-    // More, as wide as a tool with its chevron.
     let more = kind.map(|k| archforge_shell_api::kinds::more_rows(k, ty)).filter(|rows| !rows.is_empty()).map(|rows| (x, rows));
     if more.is_some() {
-        x += 50.0;
+        x += MORE_TOOLS_WIDTH + 2.0;
     }
     let mut toggles = Vec::new();
     if let Some(hint) = kind.and_then(|k| k.status_marks()) {
@@ -1699,6 +1716,9 @@ const MORE: &str = "toolbar.more";
 /// What [`State::popover`](archforge_shell_api::canvas::State::popover) holds while the toolbar's
 /// More tools shows the rows of the kind's tools the diagram's type leaves off the bar (AR-961).
 pub const MORE_TOOLS: &str = "toolbar.more-tools";
+
+/// How wide the More tools button is: its mark, as wide as a tool, and its chevron.
+const MORE_TOOLS_WIDTH: f32 = 46.0;
 
 /// The control id of the More tools button.
 const MORE_TOOLS_BUTTON: &str = "workspace.tools.more-tools";
@@ -1851,7 +1871,7 @@ pub(crate) fn toolbar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
     }
     // More tools, where the type leaves some of its kind's tools off the bar: a menu of them above
     // it, as their tools' chevrons open theirs; in the accent while it is open or one is armed.
-    let more_tools = at.more.as_ref().map(|(x, rows)| (Rect::from_min_size(pos2(t.left() + x, t.top() + 9.0), vec2(48.0, 32.0)), rows));
+    let more_tools = at.more.as_ref().map(|(x, rows)| (Rect::from_min_size(pos2(t.left() + x, t.top() + 9.0), vec2(MORE_TOOLS_WIDTH, 32.0)), rows));
     if let Some((b, _)) = more_tools {
         let open = shell.canvas.popover == Some(MORE_TOOLS);
         let armed =
@@ -1870,7 +1890,7 @@ pub(crate) fn toolbar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
         for dx in [-6.0, 0.0, 6.0] {
             paint.circle_filled(pos2(b.left() + 16.0 + dx, b.center().y), 1.75, ink);
         }
-        ux::icon_in(&paint, Rect::from_min_size(pos2(b.left() + 34.0, b.top()), vec2(14.0, 32.0)), &icons::CHEVRON_SMALL, ink);
+        ux::icon_in(&paint, Rect::from_min_size(pos2(b.right() - 14.0, b.top()), vec2(14.0, 32.0)), &icons::CHEVRON_SMALL, ink);
         let hint = tr("More tools");
         let resp = control(shell, ui, MORE_TOOLS_BUTTON, "button", b, !read_only).on_hover_text(hint.as_str()).accessible_name(hint);
         if resp.clicked() {
@@ -2178,7 +2198,7 @@ fn more_tools_menu(
 #[cfg(test)]
 #[test]
 fn a_cards_height_is_where_the_canvas_ends_its_last_place() {
-    use archforge_diagram::figure::{Card, CardTitle, Row, Text};
+    use archforge_diagram::figure::{Card, Row, Text};
     let row = || Row::plain("x".into());
     let card = |compartments: Vec<Vec<Row>>| Card {
         eyebrow: Text::said("Class"),

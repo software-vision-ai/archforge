@@ -2,6 +2,7 @@
 //! fresh shell with the screens parts the app registers, in the headless harness, drawn once
 //! settled and rendered to RGBA.
 
+mod drawn_links;
 mod object_picker;
 mod slot_editor;
 mod structure_guide;
@@ -400,6 +401,22 @@ screens! {
     "workspace-object-picker-alike" => WorkspaceObjectPickerAlike,
     /// The same in the narrowest Properties (AR-963).
     "workspace-object-picker-narrow" => WorkspaceObjectPickerNarrow,
+    /// Figure 9.30 of UML 2.5.1 rebuilt from the toolbar on Links's object diagram at 200 %, Models
+    /// and Properties folded: Don : Person and Josh : Person, the link between them with father and
+    /// son at its ends and no name (AR-965).
+    "workspace-link-figure" => WorkspaceLinkFigure,
+    /// A link with one end adorned, from : Window to medium : Area at 200 %: an arrow and outline at
+    /// the Area, and so : frames underlined at the middle of its line (AR-965).
+    "workspace-link-adorned" => WorkspaceLinkAdorned,
+    /// A link of three at 140 %: its diamond with a leg to y2025 : Year, bears : Team and ana :
+    /// Player, each with its end's name (AR-965).
+    "workspace-link-nary" => WorkspaceLinkNary,
+    /// The Link tool dragged from Don to Josh where three associations fit: the menu at Josh, a row
+    /// for each with the object it puts at each end (AR-965).
+    "workspace-link-choosing" => WorkspaceLinkChoosing,
+    /// The link of three being clicked: y2025 and bears picked, the pointer on ana, the hint bar
+    /// saying what comes next (AR-965).
+    "workspace-link-drawing" => WorkspaceLinkDrawing,
     /// The sample class model with Order's composition to OrderLine named contains, its OrderLine
     /// end line at 0..1 and its Order end qualified by lineNo : Integer, the qualifier box drawn
     /// against Order; the association selected with the qualifier editor open on lineNo (AR-127).
@@ -768,6 +785,9 @@ fn drawn(width: f32, height: f32, scale: f32, theme: ThemeKind, screen: Screen) 
     }
     if object_picker::SCREENS.contains(&screen) {
         object_picker::reach(&mut harness, screen)?;
+    }
+    if drawn_links::SCREENS.contains(&screen) {
+        drawn_links::reach(&mut harness, screen)?;
     }
     let sources = [
         Screen::WorkspaceEffectiveSources,
@@ -1566,6 +1586,10 @@ fn prepared(theme: ThemeKind, screen: Screen) -> Result<(Shell, Option<String>),
     if object_picker::SCREENS.contains(&screen) {
         testing::adopt_project(&mut shell);
         object_picker::sample(&mut shell, screen)?;
+    }
+    if drawn_links::SCREENS.contains(&screen) {
+        testing::adopt_project(&mut shell);
+        drawn_links::sample(&mut shell, screen)?;
     }
     if matches!(screen, Screen::WorkspaceTemplate | Screen::WorkspaceTemplateKinds | Screen::WorkspaceTemplateInUse) {
         testing::adopt_project(&mut shell);

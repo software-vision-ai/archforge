@@ -48,13 +48,17 @@ use crate::ux::{self, Palette, icons, types};
 use archforge_shell_api::canvas::{Drawing, along, exit_point};
 use archforge_shell_api::cx::{Ctx, CtxRef};
 use archforge_shell_api::i18n::{fmt, tr};
-use archforge_shell_api::kinds::LineDrawn;
+use archforge_shell_api::kinds::{KindTool, LineDrawn};
 use archforge_shell_api::notation_ui::{NotationUi, Subject};
 use archforge_shell_api::panels::{
     Combo, ComboOut, FIELD, FieldOut, PAD, check_cx, control_cx, editable_select_cx, menu_cx, run_cx, section_cx, select_field_cx, text_field_cx,
 };
 use archforge_shell_api::relationship_reuse::{Candidate, Chooser, End};
 use archforge_shell_api::widgets;
+
+/// The Relationship tool's automation key, and its chevron's, which opens the menu of its kinds.
+pub(crate) const TOOL: &str = "relationship";
+pub(crate) const KINDS: &str = "relationship-kinds";
 
 /// What the Relationship tool draws.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -323,59 +327,103 @@ pub(crate) fn tool_face(cx: &CtxRef, paint: &egui::Painter, p: &Palette, b: Rect
 /// below it.
 const SEPARATOR: f32 = 13.0;
 
-/// The top of the menu's row `i`, from the menu's top: under the heading, each row 36 high, and a
-/// separator above every kind that starts a group.
-fn row_top(i: usize) -> f32 {
-    let separators = Relate::ALL.iter().take(i.saturating_add(1)).filter(|k| k.after_separator()).count();
-    40.0 + i as f32 * 36.0 + separators as f32 * SEPARATOR
+/// The menu's heading above its rows, the margin under them, and the gap kept to the canvas's edges.
+const HEADING: f32 = 40.0;
+const FOOT: f32 = 12.0;
+const EDGE: f32 = 8.0;
+
+/// A row of the menu, by what a pick arms.
+#[derive(Clone, Copy)]
+enum Pick {
+    Kind(Relate),
+    Tool(&'static KindTool),
 }
 
-/// The menu of kinds above the Relationship tool's chevron, the current one tinted and ticked; a
-/// pick chooses and closes it.
-pub(crate) fn popover(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, anchor: Rect) {
+impl Pick {
+    fn key(self) -> &'static str {
+        match self {
+            Pick::Kind(kind) => kind.key(),
+            Pick::Tool(tool) => tool.key,
+        }
+    }
+
+    /// Its text, and its name for assistive technology, which says a kind's direction.
+    fn words(self) -> [String; 2] {
+        match self {
+            Pick::Kind(kind) => [tr(kind.word()), tr(kind.hint().unwrap_or(kind.word()))],
+            Pick::Tool(tool) => [tr(tool.hint), tr(tool.hint)],
+        }
+    }
+}
+
+/// The menu above the Relationship tool's chevron: its kinds in their groups, then the tools `also`
+/// in one of their own. The tool of `also` that is armed is ticked, or else the current kind.
+pub(crate) fn popover(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, anchor: Rect, also: &'static [KindTool]) {
     let paint = ui.painter().clone();
-    let size = vec2(248.0, row_top(Relate::ALL.len()) + 4.0 + 8.0);
-    let x = (anchor.center().x - size.x / 2.0).clamp(r.left() + 8.0, (r.right() - size.x - 8.0).max(r.left() + 8.0));
-    let y = (anchor.top() - 8.0 - size.y).max(r.top() + 8.0);
+    let rows: Vec<Pick> = Relate::ALL.into_iter().map(Pick::Kind).chain(also.iter().map(Pick::Tool)).collect();
+    let starts_group = |i: usize| match rows.get(i) {
+        Some(Pick::Kind(kind)) => kind.after_separator(),
+        Some(Pick::Tool(_)) => i == Relate::ALL.len(),
+        None => false,
+    };
+    let separators = |i: usize| (0..=i).filter(|k| starts_group(*k)).count() as f32 * SEPARATOR;
+    let room = r.height() - 2.0 * EDGE - HEADING - FOOT - separators(rows.len());
+    let step = (room / rows.len() as f32).clamp(24.0, 36.0);
+    let row_top = |i: usize| HEADING + i as f32 * step + separators(i);
+    let size = vec2(248.0, row_top(rows.len()) + FOOT);
+    let x = (anchor.center().x - size.x / 2.0).clamp(r.left() + EDGE, (r.right() - size.x - EDGE).max(r.left() + EDGE));
+    let y = (anchor.top() - EDGE - size.y).max(r.top() + EDGE);
     let m = Rect::from_min_size(pos2(x, y), size);
     ux::shadow(&paint, m, 10.0, p.shadow);
     paint.rect_filled(m, 10.0, p.surface);
     paint.rect_stroke(m, 10.0, Stroke::new(1.0, p.border), StrokeKind::Inside);
     ux::text(&paint, m.min + vec2(16.0, 14.0), &tr("Relationship").to_uppercase(), types::EYEBROW, p.text_secondary, Some(200.0));
     let chosen = uml(cx.notation_states).map(|uml| uml.relation).unwrap_or_default();
-    for (i, kind) in Relate::ALL.iter().enumerate() {
-        let row = Rect::from_min_size(m.min + vec2(8.0, row_top(i)), vec2(size.x - 16.0, 34.0));
-        if kind.after_separator() {
+    let armed = rows.iter().position(|row| matches!(row, Pick::Tool(tool) if tool.arms() == cx.canvas.tool));
+    let current = armed.or_else(|| rows.iter().position(|row| matches!(row, Pick::Kind(kind) if *kind == chosen)));
+    for (i, item) in rows.iter().enumerate() {
+        let row = Rect::from_min_size(m.min + vec2(8.0, row_top(i)), vec2(size.x - 16.0, step - 2.0));
+        if starts_group(i) {
             let y = row.top() - SEPARATOR / 2.0 - 1.0;
             paint.line_segment([pos2(m.left() + 16.0, y), pos2(m.right() - 16.0, y)], Stroke::new(1.0, p.border));
         }
-        let name = tr(kind.hint().unwrap_or(kind.word()));
-        let resp = control_cx(cx, ui, &format!("workspace.relate.{}", kind.key()), "menu-item", row, true).accessible_name(name);
-        let on = *kind == chosen;
+        let [word, name] = item.words();
+        let resp = control_cx(cx, ui, &format!("workspace.relate.{}", item.key()), "menu-item", row, true).accessible_name(name);
+        let on = current == Some(i);
         if on {
             paint.rect_filled(row, 6.0, p.accent_tint);
         } else if resp.hovered() {
             paint.rect_filled(row, 6.0, p.page);
         }
         let (ink, fill) = if on { (p.accent, p.accent_tint) } else { (p.text_secondary, p.surface) };
-        sample(&paint, row.left_center() + vec2(10.0, 0.0), row.left_center() + vec2(54.0, 0.0), *kind, ink, fill);
+        match item {
+            Pick::Kind(kind) => sample(&paint, row.left_center() + vec2(10.0, 0.0), row.left_center() + vec2(54.0, 0.0), *kind, ink, fill),
+            Pick::Tool(tool) => {
+                ux::icon_mid(&paint, row.left_center() + vec2(32.0, 0.0), tool.icon, ink);
+            }
+        }
         ux::text_mid(
             &paint,
             row.left() + 70.0,
             row.center().y,
-            &tr(kind.word()),
+            &word,
             types::UI,
             if on { p.accent } else { p.text },
             Some(row.width() - 70.0 - 32.0),
         );
-        // The current kind ticked at the row's right, as the classifier tool's menu ticks its own.
         if on {
             ux::icon_mid(&paint, row.right_center() - vec2(16.0, 0.0), &icons::TICK, p.accent);
         }
         if resp.clicked() {
-            if let Some(uml) = uml_mut(cx.notation_states) {
-                uml.relation = *kind;
-            }
+            cx.canvas.tool = match item {
+                Pick::Kind(kind) => {
+                    if let Some(uml) = uml_mut(cx.notation_states) {
+                        uml.relation = *kind;
+                    }
+                    archforge_shell_api::canvas::Tool::Connect(TOOL)
+                }
+                Pick::Tool(tool) => tool.arms(),
+            };
             cx.canvas.popover = None;
         }
     }
@@ -407,9 +455,13 @@ fn ends_at(kind: Relate, store: &Store, element: Obj) -> bool {
     }
 }
 
+fn shown_at(store: &Store, node: Uuid) -> Option<Obj> {
+    store.by_uuid(node).and_then(|n| store.get(n, archforge_diagram::node::ELEMENT).ok()?.as_ref())
+}
+
 /// Whether node `node` shows a package.
 fn shows_package(store: &Store, node: Uuid) -> bool {
-    store.by_uuid(node).and_then(|n| store.get(n, archforge_diagram::node::ELEMENT).ok()?.as_ref()).is_some_and(|e| is_package(store, e))
+    shown_at(store, node).is_some_and(|e| is_package(store, e))
 }
 
 /// Whether `element` is a package.
@@ -436,10 +488,11 @@ fn joins(kind: Relate) -> String {
     }
 }
 
-/// Why a line of `kind` has no end at one of `nodes`, in the user's words: what the kind joins,
-/// where it is a dependency or a node shows a package, else that a relationship joins classifiers.
+/// Why a line of `kind` has no end at one of `nodes`, in the user's words.
 fn no_end(kind: Relate, store: &Store, nodes: &[Uuid]) -> String {
-    if kind == Relate::Dependency || nodes.iter().any(|n| shows_package(store, *n)) {
+    if nodes.iter().any(|n| shown_at(store, *n).is_some_and(|e| crate::uml_objects::is_object(store, e))) {
+        joins_no_object()
+    } else if kind == Relate::Dependency || nodes.iter().any(|n| shows_package(store, *n)) {
         joins(kind)
     } else {
         tr("A relationship joins two classes or interfaces")
@@ -479,11 +532,18 @@ fn is_class(store: &Store, element: Obj) -> bool {
     store.class_of(element).is_ok_and(|c| c == archforge_uml::CLASS || c == archforge_uml::ASSOCIATION_CLASS)
 }
 
-/// Why `kind` starts no line at `element`, when it does not: only a dependency, an import and a
-/// merge start at a package, an import and a merge only there, a realization only at a class (an
-/// association class is one), no association at an enumeration, a data type or a primitive type,
-/// and an association class only at a class.
+fn joins_no_object() -> String {
+    tr("A relationship joins classes; the Link tool joins objects")
+}
+
+/// Why `kind` starts no line at `element`, when it does not: none starts at an object; only a
+/// dependency, an import and a merge start at a package, an import and a merge only there, a
+/// realization only at a class (an association class is one), no association at an enumeration, a
+/// data type or a primitive type, and an association class only at a class.
 fn kind_start_problem(kind: Relate, store: &Store, element: Obj) -> Option<String> {
+    if crate::uml_objects::is_object(store, element) {
+        return Some(joins_no_object());
+    }
     // An n-ary association is drawn by clicks, never dragged from a class (AR-128).
     if kind == Relate::NAry {
         return Some(tr("An n-ary association is drawn by clicking each class in turn"));
@@ -1032,6 +1092,10 @@ pub fn reconnect(cx: &mut Ctx, element: Uuid, source: bool, to_node: Uuid, at: a
     cx.canvas.notice = None;
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
     let line = store.by_uuid(element);
+    if let Some((link, end)) = line.and_then(|l| crate::uml_link_draw::end_dragged(store, l, source)) {
+        crate::uml_link_draw::reconnect(cx, link, end, to_node);
+        return;
+    }
     // An n-ary association's leg moves its end onto another class (AR-128).
     if line.is_some_and(|l| archforge_uml::nary::association_of_end(store, l).is_some()) {
         crate::uml_nary::reconnect_end(cx, element, to_node);
@@ -1142,12 +1206,13 @@ pub fn reconnect(cx: &mut Ctx, element: Uuid, source: bool, to_node: Uuid, at: a
 /// The element a moved end of `line` lands on at node `to_node`, by the line's kind
 /// ([`moved_kind`]), as [`end_of_node`] decides a drawn one's: a classifier or a package for a
 /// dependency, a package for an import, a classifier for every other line. Else why not, in the
-/// user's words: what a dependency or an import joins, a package, which only those join, or that a
-/// relationship joins classifiers.
+/// user's words: what a dependency or an import joins, an object, which a link joins, a package,
+/// which only those join, or that a relationship joins classifiers.
 fn moved_end(store: &Store, line: Option<Obj>, to_node: Uuid) -> Result<Obj, String> {
     let kind = line.map_or(Relate::Association, |l| moved_kind(store, l));
     end_of_node(kind, store, to_node).ok_or_else(|| match kind {
         Relate::Dependency | Relate::PackageImport | Relate::PackageAccess => joins(kind),
+        _ if shown_at(store, to_node).is_some_and(|e| crate::uml_objects::is_object(store, e)) => joins_no_object(),
         _ if shows_package(store, to_node) => tr("A line's end moves onto a classifier, never onto a package"),
         _ => tr("A relationship joins two classes or interfaces"),
     })

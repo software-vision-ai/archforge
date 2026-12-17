@@ -1,8 +1,9 @@
 # UML object diagrams
 
 A person shows an object, an instance of their classes, on a UML structure diagram: a card headed
-by the object's underlined header, such as `don : Person`, over the values it holds. Manual:
-`docs/manual/05-uml-class-model.md`, "Objects on a diagram".
+by the object's underlined header, such as `don : Person`, over the values it holds. They join
+objects with links along the associations between their classes. Manual:
+`docs/manual/05-uml-class-model.md`, "Objects on a diagram" and "Links between objects".
 
 Last run 2026-12-15 in the window (AR-942): OD-1, OD-3, OD-6, OD-7, OD-2 at 100 % zoom, and Delete
 of OD-4; and OD-11 and OD-12 (AR-953). 2026-12-16 in the window on 2a94e55e (AR-945): OD-8, OD-10,
@@ -16,7 +17,10 @@ in the window on 2026-12-16, on a5a1e1b9, with another object selected in Models
 diagram. OD-16 ran in the window on 2026-12-16, on 8aaaa38b, which main has as 1e34fe85, with a
 stereotype's value and an association end's role and multiplicity too, and quitting with Home in
 front. Not run there: a project parked behind another project, the message while an earlier version
-shows, and an agent changing the value meanwhile. Window tests cover them.
+shows, and an agent changing the value meanwhile. Window tests cover them. OD-17 to OD-21, the links
+(AR-965), ran in the window and through the MCP bridge on 2026-12-17, on dd2ad186. Not run there: the
+diamond's right click menu, and a double click to finish a link. Window tests in
+`apps/archforge/tests/uml_window/links.rs` cover them.
 
 ## Sub-features
 
@@ -31,8 +35,8 @@ shows, and an agent changing the value meanwhile. Window tests cover them.
   the object; Shift+Delete asks and deletes the object.
 - OD-5: the search finds an object by its header and goes to its card on the open diagram.
 - OD-6: a comparison lists a placed object as a layout change named by its header.
-- OD-7: agents: `diagram.get` gives each card's `title`; a link and an object on a profile's
-  diagram are refused, each with its reason.
+- OD-7: agents: `diagram.get` gives each card's `title`; a link between two objects as a card, and an
+  object on a profile's diagram, are refused, each with its reason.
 - OD-8: the Object tool of an object diagram's toolbar: a click on the canvas makes an object of no
   name and no class in the diagram's package with its card, its name open and empty, in one undo
   step. The card is 180 wide, so a short name and class given next are not cut.
@@ -62,6 +66,21 @@ shows, and an agent changing the value meanwhile. Window tests cover them.
   Objects that read alike say their package. A pick is one undo step.
 - OD-16: a value typed and not kept, being typed or refused, is unsaved work: the status bar and
   `document.inspect` say so, and closing the project or quitting asks first, from a parked tab too.
+- OD-17: the Link tool joins two objects by a drag along the association that fits: one is drawn at
+  once, several are asked about in a menu at the target, none is said in words. One undo step, the link
+  selected, Select back in hand. The drag's first object sits at the association's first end.
+- OD-18: what a link shows (AR-965): its association's arrows and diamonds and its ends' roles, under a
+  level line; no multiplicity, modifier or qualifier. Its name, `: frames`, is underlined at the middle
+  while exactly one shown end has a role or a mark, and is never kept in the diagram.
+- OD-19: a link of three objects or more is drawn by clicking them in turn, Enter or a double click to
+  finish: a diamond with a leg to each. The hint bar counts the ends; Backspace drops the last one and
+  Escape the drawing.
+- OD-20: a selected link's end, or a leg's, drags onto another object and follows on every diagram.
+  Delete on a line takes the link with an offer to undo; the diamond has Reconnect end, Remove from
+  this diagram and Delete from the model. An object taken off a diagram takes its links' lines, and
+  dragged back from Models brings them again.
+- OD-21: agents draw links with `diagram_connect`, `diagram_place` and `diagram_connect_all`; a drawn
+  link is saved and back after close and reopen with its route and its moved roles.
 
 ## How to get to it (user POV)
 
@@ -71,6 +90,9 @@ shows, and an agent changing the value meanwhile. Window tests cover them.
   [structure-diagrams.md](structure-diagrams.md)).
 - An existing object: drag its row from Models onto the canvas. Agents use `diagram_place`.
 - A placed card: double click its header to rename, Delete, Shift+Delete, its corners to resize.
+- A link: the Link tool. On an object diagram it is after Object; on a class diagram the last row of
+  the Relationship tool's chevron menu; on a package diagram in More tools; on each in the Model menu.
+  Or drag the Connect handle of a selected object's card onto another object.
 
 ## Driving it with verify-archforge
 
@@ -112,8 +134,8 @@ Then:
   type `don` and click `workspace.header.search.result.0`: don's card is selected and in view.
 - Compared (OD-6): save, place one more object and look at Versions, Working changes: *Family* lists
   the placed card by the object's header, as a layout change.
-- Agents (OD-7): `$V exec diagram.place` with a link's id (`uml.link.add`) is refused, saying the
-  element is outside what this diagram shows, and with don's id on a profile's diagram
+- Agents (OD-7): `$V exec diagram.place` with the id of a link of two objects (`uml.link.add`) is
+  refused, saying the element is outside what this diagram shows, and with don's id on a profile's diagram
   (`uml.profile.diagram`) likewise; `diagram.get` of each is unchanged. Through `$V mcp`,
   `diagram_place` and `diagram_get` answer alike.
 - The tool (OD-8), with `D` open, an object diagram: click `workspace.tools.object`, then empty
@@ -196,6 +218,39 @@ Then:
   (`workspace.properties.stereotypes.applied.<stereotype>.value.<property>`) and for an association
   end (`workspace.properties.end.0.role`, `.multiplicity`); press the line on the diagram to select
   the association.
+- A link (OD-17). With `D` open and empty but for don and jim of Person, on
+  one level and 300 apart: `$V exec uml.association.add "{\"from\":\"$C\",\"to\":\"$C\"}"` as `A`, its
+  ends named father and son (`uml.association.set-end` with `end` 0 and 1 and `role`). Click
+  `workspace.tools.object-link`, then `app_drag` from don's card to jim's. `uml.link.list` gives one
+  link with don at `father` and jim at `son`, `document.inspect` gives `"undo": "Add link"`, and
+  `$V shot link-figure` shows Figure 9.30 of UML 2.5.1: both roles under the line, no name. Undo takes
+  the link and its line; drag from jim to don, and jim is the father. Undo it, add a second association
+  *mentoring* from Person to Person and drag again: `workspace.canvas.link.association.0` and `.1` list
+  *father/son* and *mentoring*, each with its objects. Escape adds nothing; again, and click `.1`: the
+  link is of mentoring. From don to rex of Dog, which no association joins: the canvas says *No
+  association joins don : Person and rex : Dog. Draw one between their classes first.*, and
+  `uml.link.list` is unchanged.
+- Its look (OD-18). An association *frames* from Window to Area, its second
+  end `outline` and navigable, and a link from `""` of Window to `medium` of Area: an open arrow and
+  *outline* at medium, `: frames` underlined over the line's middle. Name the first end too: the name
+  goes. Clear it: the name is back, and `diagram.get` lists no label of it.
+- Three objects (OD-19). `uml.association.add-nary` with three classes, an
+  object of each on `D`. The Link tool, then a click on each: the hint bar reads *Link · 1 end*, *2 ends*,
+  *3 ends*. Backspace: *2 ends*. Click the third again and press Enter: `diagram.get` lists one node
+  more, of the link, and three edges, each of one of its slots. Again with Escape instead of Enter:
+  nothing added.
+- Changed and removed (OD-20). Select the link of don and jim by a press on
+  its line and drag `workspace.canvas.line-end.target` onto a third Person: `uml.link.list` names them
+  as the son, and a second diagram with both shows the line moved. Drag it onto rex: refused with the
+  reason. Click the diamond, then drag `workspace.canvas.leg-end.1` onto another object. Right click
+  the diamond: `workspace.canvas.menu.reconnect-end`, `.remove` and `.delete`, and no `.add-end`. Delete
+  don's card: its lines go and `uml.link.list` is unchanged. Drag don from Models again: the lines are
+  back, in one step.
+- Agents and saving (OD-21). `diagram.connect` with a link's id between the
+  wrong cards is refused; between the right ones it draws the line. Bend the line and drag *son* off its
+  place, save, close and reopen: both are where they were.
+- Compare OD-17 to OD-19 with the offscreen screens `workspace-link-figure`, `-adorned`, `-nary`,
+  `-choosing` and `-drawing`.
 - Compare OD-15 with `workspace-object-picker`, `-filtered`, `-several`, `-none`, `-alike` and
   `-narrow`.
 - Compare OD-11 and OD-12 with the offscreen screens `workspace-object-slots`, which is Figure 9.29 of UML

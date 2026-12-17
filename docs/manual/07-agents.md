@@ -656,8 +656,8 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   package's UML structure diagram as a card headed by its underlined header, such as `don :
   Person`. A card placed without a `width` has room for that whole header, and one placed without
   a `height` is as high as it needs; renaming the object later leaves the card's size as it is.
-  The object stays in its package. A link, a slot and an applied stereotype have no card and are
-  refused, and a profile's diagram shows no object.
+  The object stays in its package. A link between two objects, an object's slot and an applied
+  stereotype have no card and are refused, and a profile's diagram shows no object.
 - **What a card is titled**: each node `diagram_get` lists has a `title`, the text its card is
   headed by: `don : Person` for an object, the name for a class, a package or a table. It is null
   for a node that draws no card, such as a note. Read it to know what the window shows without
@@ -1341,6 +1341,18 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   and the object at each end. A link is removed with its slots by `element_remove`; an association
   or an end a link has stays until the link goes. A link is never an object: it is not listed,
   counted or named as one.
+- **Links on a UML structure diagram**: draw a link between two objects with `diagram_connect`, the
+  link's id as `element`, from the node of the object at its first end to that of the object at its
+  second. A link of three objects or more is a diamond: `diagram_place` with the link's id, then
+  `diagram_connect` from the diamond's node to each object's node with the id of that end's slot. An
+  end's slot is what the link holds there: `uml_link_add` answers with the link's `id` and its
+  `slots`, in the order of the ends, and `uml_link_list` gives each end's `slot`. Or place the objects
+  and the diamond and use `diagram_connect_all`, which draws every link between the objects that the
+  diagram shows. `uml_link_reconnect` moves the link's line too, on every diagram that shows the new
+  object, and takes it off the others. A link's line shows its association's arrows and diamonds and
+  its ends' roles, and no multiplicity. A diagram writes the link's own name, `: frames`, while
+  exactly one end it shows has a role or a mark; nothing sets or keeps that name. The diamond's
+  `title` in `diagram_get` is the name as drawn, and empty while none is.
 - **Nested classifiers**: `uml_nested_add` makes a class, an interface, an enumeration or a data
   type inside a class, an interface or an association class; `uml_classifier_set_owner` moves any
   classifier under a package or a classifier, keeping its id, members, relationships and the types

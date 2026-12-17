@@ -427,16 +427,17 @@ pub(crate) fn instance_of(store: &Store, classifiers: &[Obj], ty: Obj) -> bool {
 }
 
 /// The classifiers `o` is an instance of, in its order.
-pub fn classifiers_of(store: &Store, o: Obj) -> Vec<Obj> {
+pub fn classifiers_of<S: Reads + ?Sized>(store: &S, o: Obj) -> Vec<Obj> {
     store.list(o, instance_specification::CLASSIFIER).unwrap_or_default().iter().filter_map(Value::as_ref).filter(|c| store.is_alive(*c)).collect()
 }
 
 /// An object's title, as its card's header draws it (UML 2.5.1 §9.8.4): its name and its
 /// classifiers in their order, an abstract one slanted.
-pub fn title(store: &Store, o: Obj) -> CardTitle {
+pub fn title<S: Reads + ?Sized>(store: &S, o: Obj) -> CardTitle {
+    let name = |o: Obj| crate::figures::shared_name(store, o).map(|n| n.to_string()).unwrap_or_default();
     let classifiers = classifiers_of(store, o).into_iter();
-    let classifiers = classifiers.map(|c| TitleClassifier { name: name_of(store, c), slanted: crate::figures::is_abstract(store, c) }).collect();
-    CardTitle::Instance { name: name_of(store, o), classifiers }
+    let classifiers = classifiers.map(|c| TitleClassifier { name: name(c), slanted: crate::figures::is_abstract(store, c) }).collect();
+    CardTitle::Instance { name: name(o), classifiers }
 }
 
 /// An object as its row in Models and its card's header say it: [`title`] as one line,

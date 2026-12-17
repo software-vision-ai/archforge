@@ -1194,6 +1194,11 @@ pub fn title_line(painter: &egui::Painter, title: &CardTitle, ty: Type, p: &Pale
 }
 
 impl TitleLine {
+    /// The size of the box the title takes ([`TitleLine::paint`]).
+    pub fn size(&self) -> Vec2 {
+        self.galley.size()
+    }
+
     /// Draws the title with its line box's top-left corner at `at`, and gives the box it took.
     pub fn paint(self, painter: &egui::Painter, at: Pos2) -> Rect {
         let rect = Rect::from_min_size(at, self.galley.size());
@@ -1213,7 +1218,7 @@ impl TitleLine {
 pub fn name_from_afar(inner: &egui::Painter, title: &CardTitle, rect: Rect, z: f32, p: &Palette) -> (Rect, bool) {
     let room = (rect.width() - 2.0 * CARD_INSET * z).max(0.0);
     let line = title_line(inner, title, types::SECTION.scaled(z.max(DETAIL_ZOOM)), p, false, room);
-    let (at, cut) = (Rect::from_center_size(rect.center(), line.galley.size()), line.cut);
+    let (at, cut) = (Rect::from_center_size(rect.center(), line.size()), line.cut);
     (line.paint(inner, at.min), cut)
 }
 
