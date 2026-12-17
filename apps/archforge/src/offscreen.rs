@@ -417,6 +417,14 @@ screens! {
     /// The link of three being clicked: y2025 and bears picked, the pointer on ana, the hint bar
     /// saying what comes next (AR-965).
     "workspace-link-drawing" => WorkspaceLinkDrawing,
+    /// The link of frames from : Window to medium : Area as its drawing leaves it, selected, its
+    /// Properties open: the association, then the object at each end (AR-966).
+    "workspace-link-properties" => WorkspaceLinkProperties,
+    /// The same of the link of three, an end a row (AR-966).
+    "workspace-link-nary-properties" => WorkspaceLinkNaryProperties,
+    /// The link of parenthood from Don to Josh, the list of its son open: the Persons, Josh ticked, and
+    /// Amy, an Employee, but not Rex, a Dog (AR-966).
+    "workspace-link-end" => WorkspaceLinkEnd,
     /// The sample class model with Order's composition to OrderLine named contains, its OrderLine
     /// end line at 0..1 and its Order end qualified by lineNo : Integer, the qualifier box drawn
     /// against Order; the association selected with the qualifier editor open on lineNo (AR-127).
