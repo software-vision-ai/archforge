@@ -13,7 +13,7 @@ use archforge_diagram::ProjectView;
 use archforge_engine::{CommandError, EngineError, Options, Reason, Session};
 use archforge_mof::{CompositeSlabs, Obj, Store, Uuid, Value, rows};
 use archforge_uml::findings::{CONTRIBUTORS, collect, shared};
-use archforge_uml::object_findings::RULES;
+use archforge_uml::object_findings::{RULES, SLOT_TYPE};
 use archforge_uml::values::{self, Value as Given};
 use archforge_uml::{
     ALONE, EXPRESSION, INSTANCE_SPECIFICATION, OPAQUE_EXPRESSION, PROPERTY, SLOT, data_type, instance_specification, multiplicity_element,
@@ -408,6 +408,79 @@ fn an_object_without_a_name_and_a_long_value_read_plainly() {
     );
 }
 
+/// Which kind of value is of which type: `.` fits, `x` is a violation and `?` cannot be told. A number is
+/// of every type that has it, however it was typed: 4 an Integer, a Real and an UnlimitedNatural, -1 and
+/// -4.0 no UnlimitedNatural, 4.5 a Real alone, and `*` an UnlimitedNatural alone.
+#[test]
+fn each_kind_of_value_fits_the_types_that_have_it() {
+    let mut f = shop();
+    let status = run(&mut f.s, "uml.enumeration.add", json!({ "package": f.shop, "name": "Status" }));
+    let open = run(&mut f.s, "uml.literal.add", json!({ "enumeration": status, "name": "Open" }));
+    let money = run(&mut f.s, "uml.data-type.add", json!({ "package": f.shop, "name": "Money" }));
+    let email = run(&mut f.s, "uml.primitive-type.add", json!({ "package": f.shop, "name": "Email" }));
+    let (person, dog) = (f.person.clone(), f.dog.clone());
+    let (don, rex) = (f.object("don", &[&person]), f.object("rex", &[&dog]));
+    let types = [
+        ("Integer", "Integer"),
+        ("Real", "Real"),
+        ("Boolean", "Boolean"),
+        ("String", "String"),
+        ("UnlimitedNatural", "UnlimitedNatural"),
+        ("enumeration", &status),
+        ("class", &dog),
+        ("data type", &money),
+        ("own primitive", &email),
+    ];
+    let features = types.map(|(kind, ty)| f.attribute(&person, kind, ty, "*"));
+    let mut rows = Vec::new();
+    f.as_a_file(|st| {
+        for feature in &features {
+            let (open, rex) = (obj(st, &open), obj(st, &rex));
+            let given = [
+                Given::Integer(4),
+                Given::Integer(-1),
+                Given::Real(4.0),
+                Given::Real(-4.0),
+                Given::Real(4.5),
+                Given::Boolean(true),
+                Given::String("a".into()),
+                Given::Unlimited(Some(7)),
+                Given::Unlimited(None),
+                Given::Literal(open),
+                Given::Instance(rex),
+                Given::Opaque("x".into()),
+                Given::Null,
+            ];
+            let held = given.map(|v| value(st, &v));
+            slot_of(st, obj(st, &don), obj(st, feature), &held);
+            rows.push(held.map(|v| st.uuid(v).unwrap()));
+        }
+    });
+    let found = shared(f.s.doc(), f.s.token());
+    let mark = |v: &Uuid| match found.iter().find(|x| x.rule == SLOT_TYPE && x.subjects[3] == *v).map(|x| x.status.word()) {
+        None => ".",
+        Some("violation") => "x",
+        Some("unresolved") => "?",
+        Some(other) => panic!("{other}"),
+    };
+    let table: Vec<String> = types.iter().zip(&rows).map(|((kind, _), row)| format!("{kind:16} {}", row.each_ref().map(mark).join("    "))).collect();
+    assert_eq!(
+        table,
+        [
+            //                4    -1   4.0  -4.0 4.5  true "a"  7    *    Open rex  expr null
+            "Integer          .    .    .    .    x    x    x    .    x    x    x    ?    .",
+            "Real             .    .    .    .    .    x    x    .    x    x    x    ?    .",
+            "Boolean          x    x    x    x    x    .    x    x    x    x    x    ?    .",
+            "String           x    x    x    x    x    x    .    x    x    x    x    ?    .",
+            "UnlimitedNatural .    x    .    x    x    x    x    .    .    x    x    ?    .",
+            "enumeration      x    x    x    x    x    x    x    x    x    .    x    ?    .",
+            "class            x    x    x    x    x    x    x    x    x    x    .    ?    .",
+            "data type        ?    ?    ?    ?    ?    ?    ?    ?    ?    x    x    ?    .",
+            "own primitive    ?    ?    ?    ?    ?    ?    ?    ?    ?    x    x    ?    .",
+        ]
+    );
+}
+
 // What the model cannot tell.
 
 /// A value the model cannot check against its type is unresolved, never a violation: text of a data
@@ -543,6 +616,27 @@ fn an_object_of_a_subclass_or_of_a_realizing_class_fits() {
     assert_eq!(f.found(), NOTHING);
 }
 
+/// A literal is a value of every enumeration that inherits it (UML 2.5.1 §10.2.3): Open of Base stays
+/// right once its attribute takes Extended, which specializes Base. An object does not: jim, a Person, is
+/// no Employee.
+#[test]
+fn a_literal_fits_an_enumeration_that_inherits_it() {
+    let mut f = shop();
+    let [base, extended] = ["Base", "Extended"].map(|name| run(&mut f.s, "uml.enumeration.add", json!({ "package": f.shop, "name": name })));
+    run(&mut f.s, "uml.literal.add", json!({ "enumeration": base, "name": "Open" }));
+    run(&mut f.s, "uml.generalization.add", json!({ "specific": extended, "general": base }));
+    let (person, employee) = (f.person.clone(), f.employee.clone());
+    let state = f.attribute(&person, "state", &base, "1");
+    let (don, jim) = (f.object("don", &[&person]), f.object("jim", &[&person]));
+    f.set(&don, "state", json!(["Open"]));
+    f.set(&don, "friend", json!([jim]));
+    f.change(&state, json!({ "type": extended }));
+    assert_eq!(f.found(), NOTHING);
+    f.change(&f.friend.clone(), json!({ "type": employee }));
+    assert_eq!(f.found().len(), 1, "{:#?}", f.found());
+    assert!(f.found()[0].ends_with(" | Model::Shop::jim"), "{:#?}", f.found());
+}
+
 /// A link has a slot for each end of its association, an end a class owns and an inherited one, as a
 /// file may hold them, among them; and how many values the slot holds is never asked, as the end's
 /// bounds count links.
@@ -571,22 +665,31 @@ fn a_links_slot_fits_every_end_of_its_association_whatever_it_holds() {
     assert_eq!(f.found(), NOTHING);
 }
 
-/// A whole number is a Real, and one of no sign an Integer, as an Integer's values keep being after the
-/// attribute is made a Real; a Real is no Integer.
+/// A number stays right under every type that has it, however it was typed: an Integer's and an
+/// UnlimitedNatural's after the attribute is made a Real, a whole Real's after it is made an Integer or an
+/// UnlimitedNatural. One with a fraction is no Integer.
 #[test]
-fn a_whole_number_is_a_real_and_a_real_is_no_whole_number() {
+fn a_number_stays_right_under_every_type_that_has_it() {
     let mut f = shop();
     let person = f.person.clone();
     let size = f.attribute(&person, "size", "UnlimitedNatural", "1");
     let don = f.object("don", &[&person]);
     f.set(&don, "age", json!(["42"]));
     f.set(&don, "size", json!(["7"]));
+    for ty in ["Real", "UnlimitedNatural", "Integer"] {
+        f.change(&f.age.clone(), json!({ "type": ty }));
+        f.change(&size, json!({ "type": ty }));
+        assert_eq!(f.found(), NOTHING, "42 and 7 as {ty}");
+    }
     f.change(&f.age.clone(), json!({ "type": "Real" }));
-    f.change(&size, json!({ "type": "Integer" }));
-    assert_eq!(f.found(), NOTHING);
+    f.set(&don, "age", json!(["4"]));
+    for ty in ["Integer", "UnlimitedNatural"] {
+        f.change(&f.age.clone(), json!({ "type": ty }));
+        assert_eq!(f.found(), NOTHING, "the Real 4 as {ty}");
+    }
+    f.change(&f.age.clone(), json!({ "type": "Real" }));
     f.set(&don, "age", json!(["4.5"]));
     f.change(&f.age.clone(), json!({ "type": "Integer" }));
-    f.set(&don, "size", json!(["7"]));
     assert_eq!(f.found().len(), 1, "{:#?}", f.found());
     assert!(f.found()[0].ends_with("::4.5"), "{:#?}", f.found());
 }

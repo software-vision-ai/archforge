@@ -48,6 +48,7 @@ use crate::effective::Inspected;
 use crate::findings::{Finding, FindingStatus};
 use crate::objects::{classifiers_of, guarded, instance_of, slots, values_of};
 use crate::pages::{current_cursor, findings_page, offset_in};
+use crate::relations::specializes;
 use crate::slots::{feature_of, slottable_features, with_generals};
 use crate::values::{Key, Value, ValueForm, key, stored};
 use crate::{
@@ -106,6 +107,8 @@ fn fit(store: &Store, ty: Option<Obj>, v: Obj) -> Fit {
     }
     let fits = match value {
         None | Some(Value::Null | Value::Opaque(_)) => return Fit::Unknown,
+        // An enumeration has the literals it inherits too (UML 2.5.1 §10.2.3).
+        Some(Value::Literal(i)) if classifiers_held(store, i).iter().any(|e| specializes(store, ty, *e)) => true,
         Some(Value::Instance(i) | Value::Literal(i)) => {
             let classifiers = classifiers_held(store, i);
             if classifiers.is_empty() {
@@ -114,11 +117,20 @@ fn fit(store: &Store, ty: Option<Obj>, v: Obj) -> Fit {
             instance_of(store, &classifiers, ty)
         }
         Some(literal) => match ValueForm::of(store, Some(ty)) {
-            // A whole number is an Integer and a Real too, and an Integer a Real, as OCL has them.
-            ValueForm::Integer => matches!(literal, Value::Integer(_) | Value::Unlimited(Some(_))),
+            // A number is of every type that has it, however it was typed.
+            ValueForm::Integer => match literal {
+                Value::Integer(_) | Value::Unlimited(Some(_)) => true,
+                Value::Real(n) => n.fract() == 0.0,
+                _ => false,
+            },
             ValueForm::Real => matches!(literal, Value::Real(_) | Value::Integer(_) | Value::Unlimited(Some(_))),
             ValueForm::Boolean => matches!(literal, Value::Boolean(_)),
-            ValueForm::UnlimitedNatural => matches!(literal, Value::Unlimited(_)),
+            ValueForm::UnlimitedNatural => match literal {
+                Value::Unlimited(_) => true,
+                Value::Integer(n) => n >= 0,
+                Value::Real(n) => n >= 0.0 && n.fract() == 0.0,
+                _ => false,
+            },
             ValueForm::String => matches!(literal, Value::String(_)),
             ValueForm::Enumeration(_) => false,
             ValueForm::Opaque if store.class_of(ty).is_ok_and(|c| [CLASS, INTERFACE, ASSOCIATION_CLASS].contains(&c)) => false,
