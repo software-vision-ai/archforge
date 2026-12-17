@@ -21,8 +21,10 @@ shows, and an agent changing the value meanwhile. Window tests cover them. OD-17
 (AR-965), and OD-22, their Properties (AR-966), ran in the window on 2026-12-17, on dd2ad186, OD-21
 through the MCP bridge too. Not run there: the diamond's right click menu, a double click to finish a
 link, and OD-22's press on the last of the three legs. Window tests in
-`apps/archforge/tests/uml_window/links.rs` cover the first two. OD-23, what no longer fits (AR-939):
-NOT RUN.
+`apps/archforge/tests/uml_window/links.rs` cover the first two. OD-23, what no longer fits (AR-939),
+ran in the window and through the MCP bridge on 2026-12-17, on f85dec2f. Not run there: the badge's
+hover text and German, which window tests in `crates/uml-ui/src/tests/` cover, and the last
+comparison with `workspace-slot-editor`.
 
 ## Sub-features
 

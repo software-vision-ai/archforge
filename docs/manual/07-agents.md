@@ -1364,7 +1364,8 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   - `object.slot.type`: a value that is not of its attribute's type;
   - `object.slot.upper`: more values than the attribute's upper bound;
   - `object.slot.unique`: one value twice, though the attribute is unique;
-  - `object.slot.feature`: a slot of an attribute that no classifier of the object has;
+  - `object.slot.feature`: a slot of an attribute that no classifier of the object has, or that one of
+    them redefines;
   - `object.slot.repeated`: several slots of one attribute;
   - `link.end.type`: an object at a link's end that is no instance of the end's type;
   - `link.end.upper`: objects that more links join to an end than its upper bound allows, listed with
