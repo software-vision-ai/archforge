@@ -826,6 +826,26 @@ fn a_links_slot_of_an_end_its_association_redefines_is_a_violation() {
     assert!(f.found()[0].starts_with("object.slot.feature: ") && f.found()[0].ends_with(" | Model::Shop::owns::pet"), "{:#?}", f.found());
 }
 
+/// A link that a file gives two associations counts for each: don and rex have one pet link of `owns`
+/// that is the second of `breeds` too, whose end takes one.
+#[test]
+fn a_link_of_two_associations_counts_for_both() {
+    let mut f = shop();
+    let (owns, breeds) = (f.owns("owns", ("*", true), ("*", true)), f.owns("breeds", ("*", true), ("0..1", true)));
+    let (don, rex, max) = (f.object("don", &[&f.person.clone()]), f.object("rex", &[&f.dog.clone()]), f.object("max", &[&f.dog.clone()]));
+    let both = f.link(&owns, &[&don, &rex]);
+    f.link(&breeds, &[&don, &max]);
+    f.as_a_file(|st| {
+        st.push(obj(st, &both), instance_specification::CLASSIFIER, Value::Ref(obj(st, &breeds))).unwrap();
+        for (end, o) in archforge_uml::nary::ends(st, obj(st, &breeds)).into_iter().zip([&don, &rex]) {
+            let held = value(st, &Given::Instance(obj(st, o)));
+            slot_of(st, obj(st, &both), end, &[held]);
+        }
+    });
+    assert_eq!(f.found().len(), 1, "{:#?}", f.found());
+    assert!(f.found()[0].starts_with("link.end.upper: Model::Shop::don | Model::Shop::breeds::pet | "), "{:#?}", f.found());
+}
+
 /// An instance that an association and a class classify, as a file may give it, is asked of the class's
 /// attributes what an object is, and of the association's ends what a link is.
 #[test]

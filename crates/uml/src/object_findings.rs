@@ -202,18 +202,19 @@ fn link_ends_of(store: &Store, classifiers: &[Obj]) -> BTreeSet<Obj> {
 
 /// The findings of the objects and the links in `store` read at `at`.
 pub fn findings(store: &Store, at: &Inspected) -> Vec<Finding> {
-    let (mut out, mut links) = (Vec::new(), BTreeMap::<Obj, Vec<Obj>>::new());
+    let (mut out, mut links) = (Vec::new(), BTreeMap::<Obj, BTreeSet<Obj>>::new());
     let mut find = |rule, status, about: &[Obj]| out.extend(finding(store, at, rule, status, about));
     for o in store.alive().filter(|o| guarded(store, *o)) {
-        if let Some(a) = crate::links::association_of(store, o) {
-            links.entry(a).or_default().push(o);
-        }
         let held = slots(store, o);
         if held.is_empty() {
             continue;
         }
         let literal = store.class_of(o).ok() == Some(ENUMERATION_LITERAL);
         let classifiers = classifiers_of(store, o);
+        // A file may give a link several associations; it counts for each.
+        for a in classifiers.iter().filter(|c| store.class_of(**c).ok() == Some(ASSOCIATION)) {
+            links.entry(*a).or_default().insert(o);
+        }
         let slottable = slottable_features(store, &classifiers);
         let ends = link_ends_of(store, &classifiers);
         let mut of_feature = BTreeMap::<Obj, Vec<Obj>>::new();
@@ -237,7 +238,8 @@ pub fn findings(store: &Store, at: &Inspected) -> Vec<Finding> {
             let numeric = matches!(ValueForm::of(store, asked.ty), ValueForm::Integer | ValueForm::Real | ValueForm::UnlimitedNatural);
             let told = |v| if numeric { as_number(key(store, v)) } else { key(store, v) };
             let said: Vec<(Obj, Key)> = values_of(store, s).map(|v| (v, told(v))).filter(|(_, k)| *k != Key::Null).collect();
-            // An expression may give no value or several (UML 2.5.1 §8.6.22), which nothing evaluates.
+            // An expression may give no value or several (UML 2.5.1 §8.6.22), which nothing evaluates. One
+            // that alone may pass the bound is not said here: its type rule lists it as unresolved already.
             let sure = said.iter().filter(|(_, k)| !matches!(k, Key::Opaque { .. } | Key::Unread(_))).count();
             for (n, status) in [(sure, FindingStatus::Violation), (said.len(), FindingStatus::Unresolved)] {
                 if asked.upper.is_some_and(|upper| count(n) > upper) {
@@ -295,10 +297,10 @@ fn count(n: usize) -> u64 {
 
 /// Where `links`, the links of the association `a`, pass an end's upper bound: for each the objects at
 /// the other ends, in the ends' order, the end and the links that join them to it, by UUID.
-fn crowded(store: &Store, a: Obj, links: &[Obj]) -> Vec<Vec<Obj>> {
+fn crowded(store: &Store, a: Obj, links: &BTreeSet<Obj>) -> Vec<Vec<Obj>> {
     let ends = crate::nary::ends(store, a);
     let qualified: Vec<bool> = ends.iter().map(|e| !crate::qualifiers::qualifiers(store, *e).is_empty()).collect();
-    let joined = |l: &Obj| Some((*l, crate::links::link_ends(store, *l).into_iter().map(|(_, o)| o).collect::<Option<Vec<Obj>>>()?));
+    let joined = |l: &Obj| Some((*l, crate::links::ends_of(store, *l, a).into_iter().map(|(_, o)| o).collect::<Option<Vec<Obj>>>()?));
     let joined: Vec<(Obj, Vec<Obj>)> = links.iter().filter_map(joined).collect();
     let mut out = Vec::new();
     for (i, end) in ends.iter().enumerate() {
