@@ -442,9 +442,8 @@ fn links_are_saved_and_opened_again_with_their_ends() {
     assert_eq!(archforge_uml::links::links(st, at(&family)).len(), 3);
 }
 
-/// AR-965: a diagram's links, a binary one with its line bent and an end's name moved, and a 3-ary
-/// one with its diamond and a leg per end, are saved, closed and opened again through a real dolt as
-/// they were drawn: the same nodes, lines, route and place of the name.
+/// AR-965: the links drawn on a diagram come back from a real dolt as they were drawn, the bends of
+/// their lines, an end's moved name, and a 3-ary one's diamond and legs with them.
 #[test]
 fn a_diagrams_links_are_saved_and_opened_again_with_their_routes_and_moved_names() {
     let env = Env::new("drawn-links");

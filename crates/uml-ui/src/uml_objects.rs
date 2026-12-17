@@ -219,8 +219,6 @@ pub(crate) fn drop_object(cx: &mut Ctx, d: Obj, o: Obj, at: (f64, f64)) {
         return;
     }
     let size = archforge_uml::figures::object_size(store, o, d);
-    // A binary link's line is the link's own; an n-ary link's leg here is of its slot that names the
-    // object, where the diagram shows the link's diamond (AR-965).
     let lines = archforge_uml::links::links_of(store, o).into_iter().flat_map(|l| {
         if !archforge_uml::links::is_nary(store, l) {
             return vec![l];

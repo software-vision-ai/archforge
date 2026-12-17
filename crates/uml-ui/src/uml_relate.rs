@@ -335,14 +335,11 @@ const EDGE: f32 = 8.0;
 /// A row of the menu, by what a pick arms.
 #[derive(Clone, Copy)]
 enum Pick {
-    /// The Relationship tool, drawing this kind from then on.
     Kind(Relate),
-    /// Another tool, the Relationship tool's kind left as it is.
     Tool(&'static KindTool),
 }
 
 impl Pick {
-    /// Its automation key (`workspace.relate.{key}`).
     fn key(self) -> &'static str {
         match self {
             Pick::Kind(kind) => kind.key(),
@@ -360,8 +357,7 @@ impl Pick {
 }
 
 /// The menu above the Relationship tool's chevron: its kinds in their groups, then the tools `also`
-/// in one of their own. The one of `also` that is armed is tinted and ticked, or else the current
-/// kind; a pick arms its tool and closes the menu.
+/// in one of their own. The tool of `also` that is armed is ticked, or else the current kind.
 pub(crate) fn popover(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, anchor: Rect, also: &'static [KindTool]) {
     let paint = ui.painter().clone();
     let rows: Vec<Pick> = Relate::ALL.into_iter().map(Pick::Kind).chain(also.iter().map(Pick::Tool)).collect();
@@ -370,8 +366,6 @@ pub(crate) fn popover(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, anchor:
         Some(Pick::Tool(_)) => i == Relate::ALL.len(),
         None => false,
     };
-    // Each row under those above it and their groups' separators; lower rows where the canvas has no
-    // room for them all.
     let separators = |i: usize| (0..=i).filter(|k| starts_group(*k)).count() as f32 * SEPARATOR;
     let room = r.height() - 2.0 * EDGE - HEADING - FOOT - separators(rows.len());
     let step = (room / rows.len() as f32).clamp(24.0, 36.0);
@@ -417,7 +411,6 @@ pub(crate) fn popover(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, anchor:
             if on { p.accent } else { p.text },
             Some(row.width() - 70.0 - 32.0),
         );
-        // The current one ticked at the row's right, as the classifier tool's menu ticks its own.
         if on {
             ux::icon_mid(&paint, row.right_center() - vec2(16.0, 0.0), &icons::TICK, p.accent);
         }
@@ -462,7 +455,6 @@ fn ends_at(kind: Relate, store: &Store, element: Obj) -> bool {
     }
 }
 
-/// The element node `node` shows.
 fn shown_at(store: &Store, node: Uuid) -> Option<Obj> {
     store.by_uuid(node).and_then(|n| store.get(n, archforge_diagram::node::ELEMENT).ok()?.as_ref())
 }
@@ -496,9 +488,7 @@ fn joins(kind: Relate) -> String {
     }
 }
 
-/// Why a line of `kind` has no end at one of `nodes`, in the user's words: where a node shows an
-/// object, what joins those; what the kind joins, where it is a dependency or a node shows a
-/// package; else that a relationship joins classifiers.
+/// Why a line of `kind` has no end at one of `nodes`, in the user's words.
 fn no_end(kind: Relate, store: &Store, nodes: &[Uuid]) -> String {
     if nodes.iter().any(|n| shown_at(store, *n).is_some_and(|e| crate::uml_objects::is_object(store, e))) {
         joins_no_object()
@@ -542,7 +532,6 @@ fn is_class(store: &Store, element: Obj) -> bool {
     store.class_of(element).is_ok_and(|c| c == archforge_uml::CLASS || c == archforge_uml::ASSOCIATION_CLASS)
 }
 
-/// What a relationship joins, said where the tool meets an object.
 fn joins_no_object() -> String {
     tr("A relationship joins classes; the Link tool joins objects")
 }
@@ -552,7 +541,6 @@ fn joins_no_object() -> String {
 /// realization only at a class (an association class is one), no association at an enumeration, a
 /// data type or a primitive type, and an association class only at a class.
 fn kind_start_problem(kind: Relate, store: &Store, element: Obj) -> Option<String> {
-    // Objects are joined by links, which another tool draws (AR-965).
     if crate::uml_objects::is_object(store, element) {
         return Some(joins_no_object());
     }
@@ -1104,7 +1092,6 @@ pub fn reconnect(cx: &mut Ctx, element: Uuid, source: bool, to_node: Uuid, at: a
     cx.canvas.notice = None;
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
     let line = store.by_uuid(element);
-    // A link's end moves onto another object (AR-965).
     if let Some((link, end)) = line.and_then(|l| crate::uml_link_draw::end_dragged(store, l, source)) {
         crate::uml_link_draw::reconnect(cx, link, end, to_node);
         return;

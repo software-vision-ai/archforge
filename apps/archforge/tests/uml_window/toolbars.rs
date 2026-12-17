@@ -160,9 +160,8 @@ fn the_classifier_tools_menu_has_object_where_the_bar_has_no_object_button() {
     }
 }
 
-/// A class diagram's Relationship tool has Link under its kinds: picked, it is armed, shown and
-/// ticked in that tool's place; a kind picked after it arms the Relationship tool again. An object
-/// diagram has its own Link button. In light and dark.
+/// A class diagram's Relationship tool has Link under its kinds: picked, it takes that tool's
+/// place; a kind picked after it arms the Relationship tool again.
 #[test]
 fn the_relationship_tools_menu_has_link_where_the_bar_has_no_link_button() {
     use archforge_shell_api::canvas::Tool;

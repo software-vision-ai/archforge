@@ -11966,6 +11966,8 @@ fn panning_over_500_cards_draws_each_frame_within_one_screen_refresh() {
     use serde_json::json;
     const CARDS: usize = 500;
     const FRAMES: usize = 120;
+    /// The lines allowed past the canvas's right edge at 10 % zoom, where the view clips them.
+    const PAST_THE_EDGE: usize = 20;
     /// Adds a model's elements to the package it is given with the command it is given, and gives
     /// the ids of the [`CARDS`] to place.
     type Elements = fn(&mut dyn FnMut(&str, serde_json::Value) -> String, &str) -> Vec<String>;
@@ -12071,11 +12073,9 @@ fn panning_over_500_cards_draws_each_frame_within_one_screen_refresh() {
                 assert!(rows >= least * slots, "{what}: {rows} rows drawn for at least {least} cards in view");
             }
             if links > 0 {
-                // A line's own entry, without those of its texts, which its id begins.
                 let line = |id: &str| id.strip_prefix("workspace.canvas.edge.").is_some_and(|rest| !rest.contains('.'));
                 let lines = h.state().widgets().iter().filter(|w| line(&w.id)).count();
-                // All of them afar, but those within the last column, half of it past the canvas's edge.
-                let least = if zoom == 1.0 { least } else { links - 20 };
+                let least = if zoom == 1.0 { least } else { links - PAST_THE_EDGE };
                 assert!(lines >= least, "{what}, zoom {zoom}: {lines} lines drawn, not {least}");
                 let names = painted(&h).iter().filter(|t| *t == ": mentoring").count();
                 assert!(zoom < 1.0 || names >= least / 2, "{what}: {names} links named in view");

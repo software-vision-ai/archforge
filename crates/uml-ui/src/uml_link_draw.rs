@@ -59,7 +59,6 @@ pub enum Linking {
     Choosing { diagram: Uuid, at: Uuid, choices: Vec<Choice> },
 }
 
-/// How many objects a link joins at least.
 const MIN_ENDS: usize = 2;
 
 /// Why the Link tool starts no line at `element`, when it does not: it joins objects alone.
@@ -67,12 +66,10 @@ pub(crate) fn start_problem(store: &Store, element: Obj) -> Option<String> {
     (!objects::is_object(store, element)).then(joins)
 }
 
-/// Whether the Link tool is armed on a UML structure diagram.
 fn armed(cx: &CtxRef) -> bool {
     cx.canvas.tool == Tool::Connect(TOOL) && crate::uml_nary::on_class_diagram(cx)
 }
 
-/// The objects clicked so far on the open diagram.
 fn draft(cx: &Ctx) -> Vec<LinkEnd> {
     match uml(cx.notation_states).and_then(|uml| uml.link.as_ref()) {
         Some(Linking::Draft { diagram, ends }) if cx.canvas.active == Some(*diagram) => ends.clone(),
@@ -86,12 +83,10 @@ fn set(cx: &mut Ctx, link: Option<Linking>) {
     }
 }
 
-/// What a link joins, said where the tool meets anything but an object.
 fn joins() -> String {
     tr("A link joins objects; the Relationship tool joins classes")
 }
 
-/// The end a link has at the card `node`: the object it shows, if it shows one.
 fn end_at(store: &Store, node: Uuid) -> Option<LinkEnd> {
     let shown = store.get(store.by_uuid(node)?, archforge_diagram::node::ELEMENT).ok()?.as_ref()?;
     let object = store.uuid(shown).ok().filter(|_| objects::is_object(store, shown))?;
@@ -111,14 +106,12 @@ pub(crate) fn connect(cx: &mut Ctx, d: Obj, from_node: Uuid, to_node: Uuid) {
     link(cx, diagram, &[from, to]);
 }
 
-/// A drag let go on empty canvas: a link joins objects the diagram shows, so nothing is added.
 pub(crate) fn dropped_on_nothing(cx: &mut Ctx) {
     cx.canvas.notice = Some(tr("A link joins two objects: let it go on an object"));
 }
 
-/// What a click of the armed tool does ([`archforge_shell_api::kinds::DiagramKind::pointer`]): on a
-/// card it picks the link's next end, or finishes; anywhere else it drops the drawing. A drag is not
-/// the drawing's: the canvas draws it as any connecting tool's.
+/// What a click of the armed tool does: a card is the link's next end, or finishes; anywhere else
+/// drops the draft. A drag is left to the canvas, as any connecting tool's.
 pub(crate) fn pointer(cx: &CtxRef, press: &Press<'_>) -> Option<Action> {
     let at = press.at.filter(|_| press.clicked && armed(cx))?;
     let (d, double) = (press.d, press.double);
@@ -128,8 +121,8 @@ pub(crate) fn pointer(cx: &CtxRef, press: &Press<'_>) -> Option<Action> {
     })
 }
 
-/// A click of the armed tool on the card `node` of diagram `d`: its object becomes the draft's next
-/// end. A double click on the last one finishes once there are two, its first click having picked it.
+/// Picks the object on the card `node` as the draft's next end. A double click's first click has
+/// picked it already, so its second finishes.
 fn click(cx: &mut Ctx, d: Obj, node: Uuid, double: bool) {
     cx.canvas.notice = None;
     let mut ends = draft(cx);
@@ -150,13 +143,11 @@ fn click(cx: &mut Ctx, d: Obj, node: Uuid, double: bool) {
     set(cx, Some(Linking::Draft { diagram, ends }));
 }
 
-/// Drops the draft and hands back to Select: nothing is written.
 fn cancel(cx: &mut Ctx) {
     set(cx, None);
     cx.canvas.tool = Tool::Select;
 }
 
-/// Links the objects clicked, two or more; with fewer it says what is missing and keeps the draft.
 fn finish(cx: &mut Ctx) {
     let ends = draft(cx);
     match cx.canvas.active.filter(|_| ends.len() >= MIN_ENDS) {
@@ -181,7 +172,6 @@ pub(crate) fn keys(cx: &mut Ctx, ui: &egui::Ui) -> bool {
         return true;
     }
     let mut ends = draft(cx);
-    // Before the first object it reaches the selection's removal, as everywhere else.
     if !(pressed(egui::Key::Backspace) || pressed(egui::Key::Delete)) || ends.pop().is_none() {
         return false;
     }
@@ -190,8 +180,6 @@ pub(crate) fn keys(cx: &mut Ctx, ui: &egui::Ui) -> bool {
     true
 }
 
-/// The hint at the canvas's top while the tool is armed: how a link is drawn, then how many ends it
-/// has and what the keys do.
 pub(crate) fn hint_bar(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, below: f32) {
     if !armed(&cx.cx_ref()) {
         return;
@@ -206,8 +194,6 @@ pub(crate) fn hint_bar(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, below:
     crate::uml_nary::draw_hint(cx, ui, p, r, below, &main, &keys);
 }
 
-/// What the canvas draws over the diagram for a link under way: the draft's preview, or the menu of
-/// several links.
 pub(crate) fn overlay(cx: &mut Ctx, ui: &egui::Ui, on: &Overlaid<'_>) {
     if armed(&cx.cx_ref())
         && cx.canvas.gesture.is_none()
@@ -222,8 +208,8 @@ pub(crate) fn overlay(cx: &mut Ctx, ui: &egui::Ui, on: &Overlaid<'_>) {
     menu(cx, ui, on);
 }
 
-/// Draws the link that joins the objects of `ends` on `diagram`: the one that could, at once; of
-/// several, the one picked in the menu this opens at the last of them. When none could, it says so.
+/// Draws the one link that could join `ends`; of several, the one picked in the menu this opens at
+/// the last of them.
 fn link(cx: &mut Ctx, diagram: Uuid, ends: &[LinkEnd]) {
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
     let Some(picked) = ends.iter().map(|e| store.by_uuid(e.object)).collect::<Option<Vec<Obj>>>() else { return };
@@ -251,8 +237,7 @@ fn choice(store: &Store, offer: &links::Offer, picked: &[LinkEnd]) -> Option<Cho
     Some(Choice { ends: seated.collect::<Option<Vec<LinkEnd>>>()?, association: store.uuid(offer.association).ok()? })
 }
 
-/// Why no link joins `objects`, in the user's words: the model's, when an association class would
-/// have fitted them, else that no association does, naming them.
+/// Why no link joins `picked`: an association class alone fits them, or no association does.
 fn none_fits(uis: &[&'static dyn NotationUi], store: &Store, picked: &[Obj]) -> String {
     let link_object = links::link_object(store, picked).and_then(|offer| offer.refusal(store)).and_then(|e| e.reason);
     if let Some(words) = link_object.and_then(|reason| archforge_shell_api::panels::said(uis, &reason)) {
@@ -267,9 +252,8 @@ fn none_fits(uis: &[&'static dyn NotationUi], store: &Store, picked: &[Obj]) -> 
     }
 }
 
-/// Adds the link `choice` to the model and its figure to `diagram`, as one undo step: a line between
-/// its two objects, or a diamond among its three or more with a leg to each. The link is then
-/// selected and the tool put down. A refusal is said at the canvas's top and leaves all as it was.
+/// Adds the link `choice` and its line, or its diamond and legs, as one undo step, then selects it
+/// and puts the tool down; a refusal is said and changes nothing.
 fn add(cx: &mut Ctx, diagram: Uuid, choice: &Choice) {
     let Some(session) = cx.session.as_mut() else { return };
     let nodes: Vec<Uuid> = choice.ends.iter().map(|e| e.node).collect();
@@ -300,9 +284,8 @@ fn add(cx: &mut Ctx, diagram: Uuid, choice: &Choice) {
     }
 }
 
-/// Drops what is under way once it no longer holds on the centre `canvas` shows: its diagram is not
-/// the open one, an object, a card or an association of it is gone, or, for a draft, another tool is
-/// armed.
+/// Drops what is under way once its diagram is not the open one, something it picked is gone, or a
+/// draft's tool is no longer armed.
 pub(crate) fn retain(state: &mut UmlState, canvas: &archforge_shell_api::canvas::State, store: &Store) {
     let alive = |id: &Uuid| store.by_uuid(*id).is_some_and(|o| store.is_alive(o));
     let picked = |ends: &[LinkEnd]| ends.iter().all(|e| alive(&e.object) && alive(&e.node));
@@ -324,9 +307,8 @@ pub(crate) fn link_shown(store: &Store, element: Obj) -> Option<Obj> {
     links::leg_of(store, element).map(|leg| leg.link).or_else(|| links::is_link(store, element).then_some(element))
 }
 
-/// The link and the place of the end that moves when an end of the line of `element` is dragged,
-/// its source or its target: a binary link's line has both, an n-ary link's leg only its object's.
-/// None for a line that is no link's.
+/// The link and the place of the end that moves when an end of the line of `element` is dragged: a
+/// leg has only its object's end to move. None for a line that is no link's.
 pub(crate) fn end_dragged(store: &Store, element: Obj, source: bool) -> Option<(Obj, usize)> {
     let link = link_shown(store, element)?;
     let end = match links::leg_of(store, element) {
@@ -336,9 +318,8 @@ pub(crate) fn end_dragged(store: &Store, element: Obj, source: bool) -> Option<(
     Some((link, end))
 }
 
-/// Moves the end `end` of `link` onto the object of the card `to_node`, its line or leg following on
-/// every diagram, one undo step; let go on its own object it changes nothing. A card of anything
-/// else, and an object its association's end does not take, is refused in words.
+/// Moves the end `end` of `link` onto the object of the card `to_node`, one undo step; its own
+/// object changes nothing, and what the end does not take is refused in words.
 pub(crate) fn reconnect(cx: &mut Ctx, link: Obj, end: usize, to_node: Uuid) {
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
     let Some(to) = end_at(store, to_node) else {
@@ -352,9 +333,8 @@ pub(crate) fn reconnect(cx: &mut Ctx, link: Obj, end: usize, to_node: Uuid) {
     }
 }
 
-/// Draws the menu of several links at the card it is open for, under the part of it the canvas
-/// shows, and reads it: a row picked draws its link; closed otherwise, by Escape, a press outside it
-/// or another menu, it adds nothing, and the canvas takes nothing from that press.
+/// Draws the menu of several links at its card and reads it: a row picked draws its link; closed
+/// otherwise it adds nothing, and the canvas takes nothing from that press.
 fn menu(cx: &mut Ctx, ui: &egui::Ui, on: &Overlaid<'_>) {
     let Some(Linking::Choosing { diagram, at, choices }) = uml(cx.notation_states).and_then(|uml| uml.link.clone()) else { return };
     let held = cx.panels.menu == Some(menus::LINK_ASSOCIATION);
@@ -381,8 +361,7 @@ fn menu(cx: &mut Ctx, ui: &egui::Ui, on: &Overlaid<'_>) {
     }
 }
 
-/// A row of the menu: the link's association, and the object at each of its ends
-/// ([`links::Offer::text`]).
+/// A menu row's text and its note ([`links::Offer::text`]).
 fn said(store: &Store, choice: &Choice) -> Option<(String, String)> {
     let ends = choice.ends.iter().map(|e| store.by_uuid(e.object)).collect::<Option<Vec<Obj>>>()?;
     Some(links::Offer { association: store.by_uuid(choice.association)?, ends }.text(store))

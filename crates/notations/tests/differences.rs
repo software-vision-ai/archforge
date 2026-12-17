@@ -2223,9 +2223,8 @@ fn an_opened_link_marks_the_end_that_changed() {
     }
 }
 
-/// A link drawn on a diagram is one change of the model, named by its objects and ends, and its line
-/// one of the layout, named alike; reconnected, the link is changed once and its line once, taken
-/// off with it removed (AR-965).
+/// A drawn link is one change of the model and its line one of the layout, named alike, whether it
+/// is added, reconnected or removed (AR-965).
 #[test]
 fn a_drawn_link_is_one_change_of_the_model_and_one_line() {
     let Linked { mut s, family, parenthood, don, jim, sue, .. } = linked();
@@ -2258,9 +2257,8 @@ fn a_drawn_link_is_one_change_of_the_model_and_one_line() {
     assert_eq!(apart(&seen.apart), (vec![(words, ChangeKind::Removed)], vec![(words, Placing::TakenOff, true)], false));
 }
 
-/// A drawn link of three ends is one change of the model too, however many legs it has: each leg is a
-/// line of the layout, named by its end and its object, and a leg reconnected marks itself and the
-/// diamond, never the other legs.
+/// A drawn link of three ends is one change of the model too, each leg a line of the layout; a leg
+/// reconnected marks itself and the diamond, never the other legs.
 #[test]
 fn a_drawn_nary_link_is_one_change_of_the_model() {
     let Linked { mut s, family, person, don, jim, sue, .. } = linked();

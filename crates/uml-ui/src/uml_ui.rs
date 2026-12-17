@@ -115,12 +115,10 @@ const RELATIONSHIP_TOOL: KindTool = KindTool {
 const OBJECT_TOOL: KindTool =
     KindTool { key: crate::uml_objects::TOOL, icon: &icons::OBJECT, hint: "Object", use_: ToolUse::Place, chevron: None, also: &[], wide: false };
 
-/// The Link tool: a link between objects, along an association their classes have (AR-965).
 const LINK_TOOL: KindTool =
     KindTool { key: crate::uml_link_draw::TOOL, icon: &icons::LINK, hint: "Link", use_: ToolUse::Connect, chevron: None, also: &[], wide: false };
 
-/// Every tool of a UML structure diagram. A card's Connect handle draws with the first that connects
-/// from its element: a relationship from a class, a link from an object.
+/// Every tool of a UML structure diagram.
 const TOOLS: &[KindTool] = &[CLASSIFIER_TOOL, PACKAGE_TOOL, RELATIONSHIP_TOOL, OBJECT_TOOL, LINK_TOOL];
 /// A class diagram's toolbar, Object in the classifier tool's menu and Link in the Relationship
 /// tool's: a button for either, or More, would leave the minimap no room in a 1440 × 900 window with
@@ -167,8 +165,7 @@ macro_rules! relation_row {
 }
 
 /// A UML structure diagram's rows of the Model menu: the classifier tool's kinds, Package, Object
-/// and Link, then the Relationship tool's sections. Link's id is not `model.link`, which is the
-/// shared Link note's.
+/// and Link, then the Relationship tool's sections.
 static MENU_ROWS: &[&[ModelRow]] = &[
     &[
         classifier_row!("model.class", Class),
@@ -335,10 +332,9 @@ impl DiagramKind for UmlKind {
         made.map(|v| v.get("id").and_then(|i| i.as_str()).unwrap_or_default().to_string())
     }
 
-    /// A classifier takes part in the UML structure diagram's gestures, and so do a package, which a
-    /// dependency joins, and an object, which a link joins: a connecting tool starts and ends a line at
-    /// each, or says why it does not. A package or an object has no row to add, so no second adorner
-    /// and no menu.
+    /// A classifier takes part in the UML structure diagram's gestures, and so do a package, which
+    /// a dependency joins, and an object, which a link joins. Neither of those has a row to add, so
+    /// no second adorner and no menu.
     fn takes_part(&self, store: &Store, element: Obj) -> bool {
         classifier(store, element) || class(store, element) == Some(archforge_uml::PACKAGE) || crate::uml_objects::is_object(store, element)
     }

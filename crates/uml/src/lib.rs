@@ -334,9 +334,8 @@ impl Notation for UmlNotation {
             && (store.class_of(element).ok() == Some(ASSOCIATION_CLASS) || archforge_diagram::views_of(store, element).2.is_empty())
     }
 
-    /// What a structure diagram shows as nodes, but a binary association, which is a line though
-    /// an n-ary one's diamond is a card (AR-128), as a binary link is and an n-ary one's is not
-    /// (AR-965), and a stereotype's application (AR-942).
+    /// What a structure diagram shows as nodes, but a binary association (AR-128) and a binary link
+    /// (AR-965), which are lines, and a stereotype's application (AR-942).
     fn drawn_as_card(&self, store: &Store, element: Obj) -> bool {
         store.class_of(element).is_ok_and(|class| match class {
             c if c == ASSOCIATION => nary::is_nary(store, element),

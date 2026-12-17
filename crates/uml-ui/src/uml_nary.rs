@@ -215,9 +215,8 @@ pub(crate) fn pointer(cx: &CtxRef, press: &Press<'_>) -> Option<Action> {
     }
 }
 
-/// A right click on the diamond of an n-ary association, or of a link of one, or on one of its legs:
-/// what the diamond shows selected and its menu opened there (AR-128, AR-965); none for anything
-/// else.
+/// A right click on a diamond ([`is_diamond`]) or one of its legs: what it shows selected and its
+/// menu opened there (AR-128, AR-965); none for anything else.
 pub(crate) fn secondary_click(press: &Press<'_>) -> Option<Action> {
     let (store, at) = (press.store, press.at?);
     let shown = match (press.node_at)(at) {
@@ -233,8 +232,7 @@ pub(crate) fn secondary_click(press: &Press<'_>) -> Option<Action> {
     })))
 }
 
-/// The n-ary association, or the link of one, a node (its diamond) or a line (a leg) of the canvas
-/// shows, if any.
+/// The n-ary association, or the link of one, whose diamond or leg `element` draws.
 fn shown_by(store: &Store, element: Obj) -> Option<Obj> {
     if is_diamond(store, element) {
         return Some(element);
@@ -356,8 +354,7 @@ pub(crate) fn finish(cx: &mut Ctx, d: Obj) {
 }
 
 /// Shows `element`, an association or a link of three ends or more, on `diagram` as its diamond at
-/// `place`, with a leg to the card of each of its ends: `legs` pairs an end, or a link's slot, with a
-/// node.
+/// `place`; `legs` pairs each end, or link's slot, with its card's node.
 pub(crate) fn place_diamond<'l, V: archforge_engine::View<Store>>(
     b: &mut archforge_engine::Batch<'_, Store, V>,
     diagram: &str,
@@ -446,8 +443,7 @@ pub(crate) fn diamond_shape(paint: &egui::Painter, rect: Rect, fill: ux::Colour,
     paint.add(egui::Shape::convex_polygon(points, fill, stroke));
 }
 
-/// Draws the diamond node of an n-ary association, or of a link of one, at `rect` (AR-128): a hollow
-/// diamond in the line's ink, the accent while it is selected, its title above it, a link's
+/// Draws a diamond node ([`is_diamond`]) at `rect` (AR-128): hollow, its title above it, a link's
 /// underlined (AR-965), its stereotypes `keyword` above that.
 #[allow(clippy::too_many_arguments, reason = "a diamond is drawn with its name, its stereotypes and its look")]
 fn draw_diamond(paint: &egui::Painter, p: &Palette, rect: Rect, title: &CardTitle, keyword: Option<&str>, z: f32, selected: bool, look: &Look) {
@@ -511,8 +507,7 @@ pub(crate) fn onto_diamond(rect: Rect, tip: Pos2, towards: Pos2) -> Option<Pos2>
     best.map(|t| tip + dir * t)
 }
 
-/// The draft as the canvas previews it on diagram `d` ([`Preview`]), each end's role and `*` beside
-/// its card.
+/// The draft's [`Preview`] on diagram `d`, each end's role and `*` beside its card.
 fn draw_draft(cx: &Ctx, paint: &egui::Painter, p: &Palette, view: View, d: Obj, pointer: Option<Pos2>) {
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
     let ends = draft(cx);
@@ -523,16 +518,13 @@ fn draw_draft(cx: &Ctx, paint: &egui::Painter, p: &Palette, view: View, d: Obj, 
     Preview { nodes: &nodes, texts: &texts, diamond_from: 2, takes: &takes }.draw(cx, paint, p, view, d, pointer);
 }
 
-/// The cards of the diagram's nodes `nodes`, where `store` still has them.
 pub(crate) fn cards(store: &Store, nodes: &[Uuid]) -> Vec<archforge_diagram::Rect> {
     nodes.iter().filter_map(|n| store.by_uuid(*n)).map(|n| archforge_diagram::grid::bounds_of(store, n)).collect()
 }
 
-/// A figure drawn click by click, as the canvas previews it (A3): a diamond at the centroid of the
-/// cards picked and a solid leg to each; a dashed leg to the pointer, and the card under it ringed
-/// where it takes the next end. Drawn by the shell alone: nothing is in the model.
+/// A figure drawn click by click, as the canvas previews it (A3), nothing of it in the model: a
+/// diamond amid the cards picked with a leg to each, and a dashed leg to the pointer.
 pub(crate) struct Preview<'a> {
-    /// The nodes picked so far, in order.
     pub nodes: &'a [Uuid],
     /// The texts above and under each leg's end at its card, in the nodes' order; none for a leg
     /// without any.
@@ -544,7 +536,6 @@ pub(crate) struct Preview<'a> {
 }
 
 impl Preview<'_> {
-    /// Draws the figure on diagram `d` in `view`, towards `pointer` while it is over the canvas.
     pub fn draw(&self, cx: &Ctx, paint: &egui::Painter, p: &Palette, view: View, d: Obj, pointer: Option<Pos2>) {
         let Some((store, notations)) = cx.session.as_ref().map(|s| (s.doc(), s.view())) else { return };
         let z = view.zoom;
@@ -552,7 +543,6 @@ impl Preview<'_> {
         let dashed = |paint: &egui::Painter, a: Pos2, b: Pos2| {
             paint.extend(egui::Shape::dashed_line(&[a, b], Stroke::new((1.2 * z).clamp(1.0, 2.5), p.accent), 5.0 * z.max(0.5), 4.0 * z.max(0.5)));
         };
-        // The card under the pointer, ringed as the next end.
         let target = pointer.and_then(|at| {
             let grid = archforge_shell_api::canvas::grid(store, notations, d);
             let (x, y) = view.to_canvas(at);
@@ -569,8 +559,6 @@ impl Preview<'_> {
         let units = cards(store, self.nodes);
         let rects: Vec<Rect> = units.iter().map(|r| view.rect(r)).collect();
         if rects.len() < self.diamond_from {
-            // Two cards are joined by the line they would have, and the next leg leaves its middle, where
-            // the diamond comes; one card's leaves the card.
             let towards = |from: Pos2| pointer.map(|at| target.map_or(at, |t| exit_point(t, from)));
             match rects.as_slice() {
                 [card] => {
@@ -655,9 +643,8 @@ fn selected(cx: &Ctx) -> Option<Obj> {
     }
 }
 
-/// The handles of the legs of a selected n-ary association, or of a link of one, on diagram `d`
-/// (A4): one at each leg's far end, which drags onto another class, or object, to move that end
-/// there; the diamond's end does not move.
+/// The handles of a selected diamond's legs on diagram `d` (A4): one at each leg's far end, which
+/// drags onto another class or object; the diamond's end does not move.
 fn leg_handles(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, view: View, d: Obj) {
     let Some(a) = selected(cx) else { return };
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
@@ -819,9 +806,8 @@ fn say_dropped(cx: &mut Ctx, out: &serde_json::Value) {
 const MENU_WIDTH: f32 = 260.0;
 const MENU_ROW: f32 = 30.0;
 
-/// The context menu of `a`, an n-ary association or a link of one, on diagram `d`, open at `at` (A4):
-/// Add end, which a link has none of, its ends being its association's; Reconnect end, then Remove
-/// from this diagram and Delete from the model.
+/// The context menu of `a`, an n-ary association or a link of one, on diagram `d`, open at `at`
+/// (A4). A link has no Add end: its ends are its association's.
 #[allow(clippy::too_many_arguments, reason = "the menu sits over the canvas for its association and diagram")]
 fn menu(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, at: Pos2, a: Uuid, d: Obj) {
     let paint = ui.painter().with_clip_rect(r);

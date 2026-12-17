@@ -295,8 +295,8 @@ fn end_refusal(store: &Store, key: &str, end: Obj, o: Obj) -> Option<CommandErro
     Some(refuse(key, said).because(Reason::EndMisfit(Box::new(EndMisfit { object: object.into(), end: end.into(), ty: ty.into() }))))
 }
 
-/// Whether the end `end` takes an object of the classifiers `classifiers`: an instance of its type
-/// ([`crate::objects::instance_of`]), or any object when it has none.
+/// Whether the end `end` takes an object of `classifiers`: an instance of its type, or any when it
+/// has none.
 fn takes(store: &Store, end: Obj, classifiers: &[Obj]) -> bool {
     crate::nary::end_type(store, end).is_none_or(|ty| crate::objects::instance_of(store, classifiers, ty))
 }
@@ -345,8 +345,7 @@ impl Offer {
     }
 }
 
-/// The associations of the metaclass `class` whose ends `objects` fit, in Models' order, each with
-/// the objects in its ends' order ([`offers`]).
+/// What [`offers`] gives, of the associations of the metaclass `class`.
 fn fitting(store: &Store, class: ClassId, objects: &[Obj]) -> Vec<Offer> {
     if objects.is_empty() || !objects.iter().all(|o| crate::objects::is_object(store, *o)) {
         return Vec::new();
@@ -365,9 +364,8 @@ fn fitting(store: &Store, class: ClassId, objects: &[Obj]) -> Vec<Offer> {
         .collect()
 }
 
-/// Which object sits at each end, given which objects each end takes, as many of both: each at its
-/// own place when every end takes the object there, else each end in turn the first object it takes
-/// that leaves every later end one. None when no order seats them all.
+/// The object at each end, given which objects each end takes: each at its own place when all fit
+/// there, else the first that leaves every later end one. None when no order seats them all.
 fn seated(fits: &[Vec<bool>]) -> Option<Vec<usize>> {
     let takes = |end: usize, o: usize| fits.get(end).and_then(|row| row.get(o)).copied().unwrap_or(false);
     if (0..fits.len()).all(|i| takes(i, i)) {
@@ -381,9 +379,8 @@ fn seated(fits: &[Vec<bool>]) -> Option<Vec<usize>> {
     Some(seats)
 }
 
-/// Whether every end past the ones `seats` and `next` fill, in order, finds an object of its own
-/// among those left: a matching, by making room along the ends seated before, so no order of the
-/// objects is tried twice.
+/// Whether every end after those `seats` and `next` fill finds an object of its own among those
+/// left: a bipartite matching, so no order of the objects is tried twice.
 fn rest_seated(fits: &[Vec<bool>], seats: &[usize], next: usize) -> bool {
     /// Seats `end`, moving an end seated before it when another object is free for that one.
     fn seat(fits: &[Vec<bool>], end: usize, held: &mut [Option<usize>], tried: &mut [bool]) -> bool {
@@ -611,9 +608,8 @@ fn link_given(store: &Store, p: &Params, key: &str) -> Result<(Obj, Obj), Comman
     Err(refuse(key, format!("{name} is {}, not a link", crate::commands::a_what(store, l))).because(Reason::NotA { kind: "link", name }))
 }
 
-/// `uml.link.add`: a link of an association between objects, one at each end, in the package
-/// given, else in the package that holds the object at its first end. Answers with its slots too,
-/// which draw an n-ary link's legs.
+/// `uml.link.add`: a link of an association between objects, one at each end, in the package given,
+/// else in the package that holds the object at its first end.
 fn link_add(ctx: &mut C<'_>, p: &Params) -> R {
     let a = association_given(ctx.doc, p, "association")?;
     let ends = ends_given(ctx.doc, p, a)?;
@@ -647,7 +643,6 @@ fn named_json(store: &Store, o: Obj) -> Json {
     json!({ "id": uuid_of(store, o).unwrap_or_default(), "name": name_of(store, o) })
 }
 
-/// An element's id, null for none.
 fn id_json(store: &Store, o: Option<Obj>) -> Json {
     o.and_then(|o| uuid_of(store, o).ok()).map_or(Json::Null, Json::from)
 }

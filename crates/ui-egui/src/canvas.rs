@@ -1283,8 +1283,6 @@ fn draw_edge(
             d.ends.borrow_mut().push(EndText { edge, end, rect: rect.expand(3.0), anchor });
         }
     }
-    // An instance drawn as a line shows its title where a name's label sits. The line says it, so
-    // the diagram keeps no label of it (AR-965).
     if let Some(title) = &line.title {
         let at = line_title(paint, p, &points, title, z);
         name_at = Some(at);
@@ -1452,7 +1450,6 @@ fn line_label(paint: &egui::Painter, p: &Palette, points: &[Pos2], text: &str, t
     rect
 }
 
-/// Where a label of `size` sits at `t` along `points`, at zoom `z` ([`line_label`]).
 fn label_place(points: &[Pos2], size: Vec2, t: f32, z: f32) -> Rect {
     let upright = {
         let d = along(points, 0.51) - along(points, 0.49);
@@ -1466,8 +1463,8 @@ fn label_place(points: &[Pos2], size: Vec2, t: f32, z: f32) -> Rect {
     Rect::from_min_size(along(points, t) + offset, size)
 }
 
-/// Writes the title of an instance drawn as the line `points` where [`line_label`] writes a name,
-/// in a label's size, underlined as a card's title is ([`title_line`]). Gives where it is.
+/// Writes the title of an instance drawn as a line where [`line_label`] writes a name, and gives
+/// where it is.
 fn line_title(paint: &egui::Painter, p: &Palette, points: &[Pos2], title: &CardTitle, z: f32) -> Rect {
     let line = title_line(paint, title, types::SMALL.scaled(z), p, false, f32::INFINITY);
     let at = label_place(points, line.size(), 0.5, z);
@@ -1667,7 +1664,6 @@ fn layout(shell: &Shell) -> Layout {
             (false, _) => 34.0,
         };
     }
-    // More, its chevron against its mark: one button, unlike a tool and the chevron beside it.
     let more = kind.map(|k| archforge_shell_api::kinds::more_rows(k, ty)).filter(|rows| !rows.is_empty()).map(|rows| (x, rows));
     if more.is_some() {
         x += MORE_TOOLS_WIDTH + 2.0;

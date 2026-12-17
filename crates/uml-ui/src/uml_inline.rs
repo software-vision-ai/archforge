@@ -438,8 +438,7 @@ fn to_properties(cx: &mut Ctx) {
 }
 
 /// The + at the right of each compartment of a selected class's card, which opens a new row there;
-/// an enumeration's one + is its Literals compartment's, shown while it has none too. An object's
-/// values are its classifiers' to add.
+/// an enumeration's one + is its Literals compartment's, shown while it has none too.
 pub(crate) fn add_buttons(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, clip: Rect, rect: Rect, class: Uuid) {
     let z = cx.canvas.zoom;
     // While a row is typed on the card, its own keys add the next.

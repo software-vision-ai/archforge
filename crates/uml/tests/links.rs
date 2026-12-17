@@ -573,8 +573,6 @@ fn a_link_reads_by_its_ends_and_their_roles() {
     assert_eq!(links::row_text(&st, obj(&st, first)), "don —father/son— ?");
 }
 
-// A link on a diagram (AR-965).
-
 /// A class diagram of Family's package showing `shown`, side by side, each with its node.
 fn diagram(s: &mut S, f: &Family, shown: &[&str]) -> (String, Vec<String>) {
     let d = run(s, "diagram.add", json!({ "kind": STRUCTURE_DIAGRAM, "element": f.family, "name": "Objects" }));
@@ -582,22 +580,18 @@ fn diagram(s: &mut S, f: &Family, shown: &[&str]) -> (String, Vec<String>) {
     (d, nodes)
 }
 
-/// The node of `element` placed on the diagram `d`, the `i`th from the left.
 fn place(s: &mut S, d: &str, element: &str, i: usize) -> String {
     run(s, "diagram.place", json!({ "diagram": d, "element": element, "x": 400 * i, "y": 0 }))
 }
 
-/// The slots of the link `link`, in its order.
 fn slots_of(s: &S, link: &str) -> Vec<String> {
     objects::slots(s.doc(), obj(s.doc(), link)).into_iter().map(|o| id_of(s.doc(), o)).collect()
 }
 
-/// An edge of `element` on the diagram `d` between two of its nodes.
 fn connect(s: &mut S, d: &str, element: &str, source: &str, target: &str) -> String {
     run(s, "diagram.connect", json!({ "diagram": d, "element": element, "source": source, "target": target }))
 }
 
-/// The line `element` draws.
 fn line(s: &S, element: &str) -> Line {
     UmlNotation.line(s.doc(), obj(s.doc(), element)).unwrap()
 }
@@ -608,7 +602,6 @@ fn words(line: &Line) -> ([Option<&str>; 2], Option<String>) {
     ([from.text.as_deref(), to.text.as_deref()], line.title.as_ref().map(|t| t.text().into_owned()))
 }
 
-/// The role of the end `end` of `association` set to `role`.
 fn role(s: &mut S, association: &str, end: usize, role: &str) {
     run(s, "uml.association.set-end", json!({ "association": association, "end": end, "role": role }));
 }
@@ -629,9 +622,8 @@ fn a_link_with_both_ends_named_shows_the_two_names_alone() {
     assert_eq!(UmlNotation.text_slots(SLOT), ["to_end"]);
 }
 
-/// A link adorned at exactly one end shows its name at its middle, its association's, underlined as
-/// an instance's; the name goes when the other end is adorned too, or when neither is, and comes
-/// back, with no step of the link's own: it is worked out of what is drawn.
+/// A link shows its association's name, as an instance's, while exactly one end is adorned, with no
+/// step of its own: the name is worked out of what is drawn.
 #[test]
 fn a_links_name_comes_and_goes_with_the_names_of_its_ends() {
     let mut s = session();
@@ -649,9 +641,8 @@ fn a_links_name_comes_and_goes_with_the_names_of_its_ends() {
     assert_eq!(words(&line(&s, &link)).1.as_deref(), Some(":"), "an association with no name");
 }
 
-/// A link keeps its association's marks, an arrow only where an end is navigable and a diamond at
-/// the whole, and one of them adorns its end as a name does. It says no multiplicity, no modifiers
-/// and no qualifiers, whatever its association's line says.
+/// A link keeps its association's arrows and diamonds, each adorning its end as a name does, and
+/// none of its multiplicities, modifiers or qualifiers.
 #[test]
 fn a_link_keeps_its_associations_marks_and_none_of_its_other_words() {
     let mut s = session();
@@ -679,14 +670,12 @@ fn a_link_keeps_its_associations_marks_and_none_of_its_other_words() {
     assert_eq!(words(&drawn).1, None, "both ends adorned");
 }
 
-/// The diamond card of the link `link` on the diagram `d`.
 fn diamond(s: &S, link: &str, d: &str) -> Card {
     UmlNotation.card(s.doc(), obj(s.doc(), link), obj(s.doc(), d)).unwrap()
 }
 
-/// A link of a 3-ary association is a diamond with a leg to each object, each with its end's name
-/// and an arrow only where the end is navigable. Its name shows on a diagram that draws exactly one
-/// adorned leg, so two diagrams of one link may differ: what is drawn decides, not the model.
+/// A link of a 3-ary association is a diamond with a leg to each object, its name shown on a
+/// diagram that draws exactly one adorned leg, so two diagrams of one link may differ.
 #[test]
 fn an_nary_links_name_follows_the_legs_each_diagram_shows() {
     let mut s = session();
@@ -713,13 +702,11 @@ fn an_nary_links_name_follows_the_legs_each_diagram_shows() {
     run(&mut s, "uml.association.set-end", json!({ "association": f.walk, "end": 2, "navigable": true, "multiplicity": "1" }));
     assert_eq!(line(&s, &slots[2]).ends[1].mark, EndMark::OpenArrow);
     assert_eq!(words(&line(&s, &slots[2])).0, [None, Some("dog")], "no multiplicity");
-    // Another diagram shows don alone with the link.
     let (some, cards) = diagram(&mut s, &f, &[&f.don]);
     let node = place(&mut s, &some, &walk, 1);
     connect(&mut s, &some, &slots[0], &node, &cards[0]);
     assert_eq!(diamond(&s, &walk, &some).title.text(), ": walk");
     assert_eq!(diamond(&s, &walk, &all).title.text(), "", "the other diagram is as it was");
-    // A leg whose end lost its name is adorned no more.
     role(&mut s, &f.walk, 0, "");
     assert_eq!(diamond(&s, &walk, &some).title.text(), "");
     let st = s.doc();
@@ -735,10 +722,8 @@ fn offered(s: &S, objects: &[&str]) -> Vec<(String, Vec<String>)> {
     links::offers(st, &objects).iter().map(|o| (named(&o.association), o.ends.iter().map(named).collect())).collect()
 }
 
-/// What may join two objects is every association whose ends take them, in Models' order: as they
-/// are given when that fits, so the other way round from a class to itself; the order swapped when
-/// only that fits; a subclass's object as its superclass's. An association class is never offered,
-/// but told when it alone would have fitted, with the reason a link of it is refused for.
+/// Two objects are offered every association whose ends take them, in Models' order, swapped only
+/// when nothing else fits; an association class is told apart, with the reason it is refused.
 #[test]
 fn offers_are_the_associations_whose_ends_take_the_objects() {
     let mut s = session();
@@ -765,9 +750,8 @@ fn offers_are_the_associations_whose_ends_take_the_objects() {
     assert_eq!(links::link_object(st, &[obj(st, &f.rex), obj(st, &f.rex)]), None);
 }
 
-/// Three objects are offered the 3-ary associations that take them, each object at the first end
-/// that leaves the others a place, so those that could sit either way keep the order they were
-/// given in; an end typed by an interface takes an object of a class realizing it.
+/// Each of three objects sits at the first end that leaves the others a place; an end typed by an
+/// interface takes an object of a class realizing it.
 #[test]
 fn offers_seat_three_objects_at_the_ends_that_take_them() {
     let mut s = session();
@@ -779,8 +763,6 @@ fn offers_seat_three_objects_at_the_ends_that_take_them() {
     assert_eq!(offered(&s, &[&f.don, &f.rex, &f.don]), offer(["don", "don", "rex"]), "don at two ends");
     assert!(offered(&s, &[&f.don, &f.jim, &f.sue]).is_empty(), "no dog to walk");
     assert!(offered(&s, &[&f.rex, &f.rex, &f.don]).is_empty(), "two dogs and one end for them");
-    // The first end takes every one of the three, the last only an employee: giving the first end
-    // the first object it takes, jim, would leave the last one none.
     let employee = objects::classifiers_of(s.doc(), obj(s.doc(), &f.jim))[0];
     let employee = id_of(s.doc(), employee);
     run(&mut s, "uml.association.add-nary", json!({ "classes": [f.person, f.person, employee], "name": "shift" }));
@@ -802,14 +784,12 @@ fn edges(s: &S, element: &str) -> Vec<(String, [String; 2])> {
     edges.into_iter().map(|e| (id_of(st, archforge_diagram::diagram_of(st, e).unwrap()), [shown(e, edge::SOURCE), shown(e, edge::TARGET)])).collect()
 }
 
-/// How many nodes, edges and labels the diagrams hold.
 fn views(st: &Store) -> [usize; 3] {
     [archforge_diagram::NODE, archforge_diagram::EDGE, archforge_diagram::LABEL].map(|class| count(st, class))
 }
 
-/// A link's end moved onto another object takes its line along on every diagram, its bends dropped,
-/// and takes the line off a diagram that does not show that object, as one undo step; an n-ary
-/// link's leg follows alike, its diamond and its other legs as they were.
+/// A link's end moved onto another object takes its line or leg along on every diagram, its bends
+/// dropped, and off a diagram that does not show that object, as one undo step.
 #[test]
 fn a_reconnected_links_line_and_leg_follow_on_every_diagram() {
     let mut s = session();
@@ -865,9 +845,8 @@ fn removing_and_unplacing_leave_nothing_of_a_link_behind() {
     assert_eq!(links::all_links(s.doc()).len(), 2, "the model keeps both links");
 }
 
-/// `diagram.connect-all` draws a link whose two objects the diagram shows, and the legs of an n-ary
-/// one whose diamond it shows, as `diagram.connect` draws each; an object, which a line's class
-/// is too, and its slots draw none. Nothing is drawn for a link with an object it does not show.
+/// `diagram.connect-all` draws the links between the objects shown and the legs of an n-ary link
+/// whose diamond is shown; an object and its slots draw no line.
 #[test]
 fn connect_all_draws_the_links_between_the_objects_shown() {
     let mut s = session();

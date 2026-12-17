@@ -81,7 +81,6 @@ pub(super) fn sample(shell: &mut Shell, screen: Screen) -> Result<(), String> {
     sample_open(shell, &diagram, zoom, egui::Vec2::ZERO)
 }
 
-/// The middle of the card of the object named `name` in the drawn sample.
 fn card(h: &Harness, name: &str) -> Result<egui::Pos2, String> {
     let st = h.state().session.as_ref().ok_or("the screen needs a session")?.doc();
     let object = st
@@ -106,7 +105,6 @@ fn click(h: &mut Harness, at: egui::Pos2) {
     h.run();
 }
 
-/// Draws in the drawn sample what `screen` shows, the Link tool taken from the toolbar.
 pub(super) fn reach(h: &mut Harness, screen: Screen) -> Result<(), String> {
     versions::click(h, "workspace.tools.object-link")?;
     let cards = parts(screen).0.iter().map(|(name, ..)| card(h, name)).collect::<Result<Vec<_>, _>>()?;
@@ -123,7 +121,6 @@ pub(super) fn reach(h: &mut Harness, screen: Screen) -> Result<(), String> {
             }
             h.key_press(egui::Key::Enter);
             h.run();
-            // Clicked away, so the link shows as it stays.
             click(h, egui::pos2(first.x, last.y));
         }
         (_, [from, to]) => {

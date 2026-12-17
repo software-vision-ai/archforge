@@ -9,15 +9,13 @@ use super::*;
 /// What [`family`] made, by name, each with its id; the objects' cards under `card:<name>`.
 type Ids = std::collections::BTreeMap<&'static str, String>;
 
-/// Runs `cmd` in the model shown and gives the id it made.
 fn run(h: &mut Harness<'static, Shell>, cmd: &str, p: serde_json::Value) -> String {
     let out = h.state_mut().session.as_mut().unwrap().execute(cmd, &p).unwrap_or_else(|e| panic!("{cmd} {p}: {e}"));
     out.value["id"].as_str().unwrap_or_default().to_string()
 }
 
-/// An object diagram of the package Family, open at 100 %, with the cards of don and jim, two
-/// Persons far apart on one level, and of rex, a Dog, under them. Person and Dog have no
-/// association yet.
+/// An object diagram of the package Family, open at 100 %, with don and jim, two Persons, far apart
+/// on one level, and rex, a Dog, under them; no association yet.
 fn family(theme: ThemeKind) -> (Harness<'static, Shell>, Ids) {
     let mut h = workspace_harness(theme, egui::vec2(1728.0, 1080.0));
     let mut ids = Ids::new();
@@ -46,7 +44,6 @@ fn family(theme: ThemeKind) -> (Harness<'static, Shell>, Ids) {
     (h, ids)
 }
 
-/// An association `name` from `from` to `to`, its ends named `roles`.
 fn associate(h: &mut Harness<'static, Shell>, ids: &Ids, name: &str, [from, to]: [&str; 2], roles: [&str; 2]) -> String {
     let a = run(h, "uml.association.add", json!({ "from": ids[from], "to": ids[to], "name": name }));
     for (end, role) in roles.into_iter().enumerate().filter(|(_, r)| !r.is_empty()) {
@@ -64,16 +61,13 @@ fn underlined(h: &Harness<'static, Shell>, said: &str) -> Option<(egui::Rect, eg
     Some((r, colour))
 }
 
-/// The labels the model's diagrams keep.
 fn labels(h: &Harness<'static, Shell>) -> usize {
     let st = h.state().session.as_ref().unwrap().doc();
     st.alive().filter(|o| st.class_of(*o).ok() == Some(archforge_diagram::LABEL)).count()
 }
 
-/// A link with one end adorned says `: parenthood` underlined over the middle of its line, its end's
-/// name below the line; with both ends named the two names alone. The name is drawn and never kept:
-/// the diagram has no label for it. Over an n-ary link's diamond it is underlined as well, the
-/// association's own over its diamond never. In light and dark.
+/// A link's name is underlined over its line while one end alone is adorned, and over its diamond,
+/// with no label kept of it; its association's own is never underlined.
 #[test]
 fn a_links_name_is_underlined_where_its_associations_would_be() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -99,7 +93,6 @@ fn a_links_name_is_underlined_where_its_associations_would_be() {
         let said: Vec<String> = text_boxes(&h).into_iter().map(|(t, _)| t).collect();
         assert!(!said.iter().any(|t| t == ": parenthood") && said.iter().any(|t| t == "father"), "{theme:?}: both ends named: {said:?}");
 
-        // Of three ends: the diamond's title underlined, with one leg shown, its end named.
         let walk = run(&mut h, "uml.association.add-nary", json!({ "classes": [ids["Person"], ids["Dog"], ids["Dog"]], "name": "walk" }));
         let l = h
             .state_mut()
@@ -119,25 +112,21 @@ fn a_links_name_is_underlined_where_its_associations_would_be() {
     }
 }
 
-/// The middle of the card `key` of [`family`] (`card:don`), low enough to miss its texts.
 fn card(h: &Harness<'static, Shell>, ids: &Ids, key: &str) -> egui::Pos2 {
     rect_of(h, &format!("workspace.canvas.node.{}", ids[key])).center()
 }
 
-/// Draws with the Link tool from the card `from` to the card `to`, both by [`card`].
 fn draw(h: &mut Harness<'static, Shell>, ids: &Ids, from: &str, to: &str) {
     press(h, "workspace.tools.object-link");
     let (from, to) = (card(h, ids, from), card(h, ids, to));
     drag(h, from, to);
 }
 
-/// The links of the model, in Models' order, as their rows say them.
 fn links(h: &Harness<'static, Shell>) -> Vec<String> {
     let st = h.state().session.as_ref().unwrap().doc();
     archforge_uml::links::all_links(st).into_iter().map(|l| archforge_uml::links::row_text(st, l)).collect()
 }
 
-/// The rows of the menu of several links, each with its note.
 fn choices(h: &Harness<'static, Shell>) -> Vec<Vec<String>> {
     let rows = h.state().widgets().iter().filter(|w| w.id.starts_with(&format!("{CHOICES}."))).map(|w| w.id.clone()).collect::<Vec<_>>();
     rows.iter().map(|id| texts_in(h, rect_of(h, id)).into_iter().map(|(t, _)| t).collect()).collect()
@@ -145,7 +134,6 @@ fn choices(h: &Harness<'static, Shell>) -> Vec<Vec<String>> {
 
 const CHOICES: &str = "workspace.canvas.link.association";
 
-/// The id of the link made last: the one selected.
 fn selected(h: &Harness<'static, Shell>) -> Option<String> {
     let s = h.state().session.as_ref().unwrap();
     s.view().selection.first().and_then(|o| s.doc().uuid(*o).ok()).map(|u| u.to_string())
@@ -191,10 +179,8 @@ fn the_drags_direction_says_which_object_is_at_which_end() {
     assert_eq!(links(&h).last().map(String::as_str), Some("jim —owner/pet— rex"));
 }
 
-/// Where several associations fit, the drag opens a menu at the object it ended on: a row for each,
-/// its name, or its ends' words when it has none, and which object would sit at which end. A row
-/// picked draws that link. Escape, or a press outside, closes the menu and adds nothing. In light
-/// and dark.
+/// Where several associations fit, the drag opens a menu at the object it ended on, a row for each
+/// with the object it puts at each end; Escape or a press outside adds nothing.
 #[test]
 fn several_associations_that_fit_are_asked_in_a_menu_at_the_target() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -304,13 +290,11 @@ fn the_connect_handle_draws_a_link_from_an_object_and_a_relationship_from_a_clas
     assert_eq!(h.state().session.as_ref().unwrap().undo_label(), Some("Add association"));
 }
 
-/// The hint at the canvas's top, its first text.
 fn hint(h: &Harness<'static, Shell>) -> Option<String> {
     let bar = h.state().widgets().iter().find(|w| w.id == "workspace.canvas.gestureHint")?.id.clone();
     texts_in(h, rect_of(h, &bar)).into_iter().next().map(|(t, _)| t)
 }
 
-/// A 3-ary association Adoption of a keeper and a witness, both Persons, and a pet, a Dog.
 fn adoption(h: &mut Harness<'static, Shell>, ids: &Ids) -> String {
     let a = run(h, "uml.association.add-nary", json!({ "name": "Adoption", "classes": [ids["Person"], ids["Person"], ids["Dog"]] }));
     for (end, role) in ["keeper", "witness", "pet"].into_iter().enumerate() {
@@ -329,9 +313,8 @@ fn pick(h: &mut Harness<'static, Shell>, ids: &Ids, keys: &[&str]) {
     }
 }
 
-/// Objects clicked in turn are a draft that nothing of is in the model: the hint at the top counts
-/// its ends, Backspace takes the last back. Enter on three draws the 3-ary link as one undo step, its
-/// diamond among their cards with a leg to each, selected, the tool put down. In light and dark.
+/// Objects clicked in turn are a draft with nothing in the model, which Backspace shortens; Enter
+/// on three draws the link, its diamond and its legs as one undo step.
 #[test]
 fn objects_clicked_in_turn_draw_a_link_of_three() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -388,9 +371,8 @@ fn two_objects_clicked_draw_a_binary_link() {
     assert_eq!(h.state().canvas.tool, archforge_shell_api::canvas::Tool::Select);
 }
 
-/// The draft goes without a trace: by Escape, a click on empty canvas, and another tool. A class
-/// clicked is refused in words and leaves the draft as it was, and so is a draft no association has
-/// ends for, named object by object. Several that fit are asked in the menu, as after a drag.
+/// Escape, a click on empty canvas and another tool drop the draft. A class, or objects no
+/// association has ends for, are refused in words and leave it; several that fit open the menu.
 #[test]
 fn a_links_draft_is_dropped_refused_or_asked_about() {
     let (mut h, mut ids) = family(ThemeKind::Light);
@@ -473,7 +455,6 @@ fn a_links_draft_is_previewed_as_the_link_it_will_be() {
     }
 }
 
-/// A third Person, tom, his card right of rex's.
 fn with_tom(h: &mut Harness<'static, Shell>, ids: &mut Ids) {
     let tom = run(h, "uml.object.add", json!({ "package": ids["package"], "name": "tom", "classifiers": [ids["Person"]] }));
     let node = run(h, "diagram.place", json!({ "diagram": ids["diagram"], "element": tom, "x": 800, "y": 400 }));
@@ -481,15 +462,13 @@ fn with_tom(h: &mut Harness<'static, Shell>, ids: &mut Ids) {
     h.run();
 }
 
-/// Drags the handle `id` onto the card `to`.
 fn drag_handle(h: &mut Harness<'static, Shell>, ids: &Ids, id: &str, to: &str) {
     let (from, to) = (rect_of(h, id).center(), card(h, ids, to));
     drag(h, from, to);
 }
 
-/// The ends of a selected link's line drag onto another object, one undo step each, and say so on
-/// hover; let go on its own object, on a class, or on an object the end's type does not take, an end
-/// stays, the last two said in words.
+/// The ends of a selected link's line drag onto another object, one undo step each; a class, or an
+/// object the end's type does not take, is refused in words.
 #[test]
 fn a_links_end_drags_onto_another_object() {
     use archforge_shell_api::kinds::DiagramKind as _;
@@ -521,10 +500,8 @@ fn a_links_end_drags_onto_another_object() {
     assert_eq!((notice(&h).as_deref(), revision(&h)), (Some(said), before));
 }
 
-/// A click on the diamond of a 3-ary link, or on one of its legs, selects the link, whose legs' ends
-/// then drag onto other objects. Its menu has what its association's has but Add end: Reconnect end,
-/// Remove from this diagram, which leaves the link in the model, and Delete from the model, which
-/// asks; Delete and Shift Delete do the same. In light and dark.
+/// A 3-ary link's diamond and legs select it, its legs' ends drag onto other objects, and its menu
+/// and keys are its association's, without Add end.
 #[test]
 fn a_link_of_three_is_selected_moved_removed_and_deleted_as_its_association_is() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -584,9 +561,8 @@ fn a_link_of_three_is_selected_moved_removed_and_deleted_as_its_association_is()
     }
 }
 
-/// Delete on a link's line takes the link from the model with its lines on every diagram, as it
-/// takes an association, and says so; the objects stay. An object's card taken off a diagram takes
-/// its links' lines there and leaves the links.
+/// Delete on a link's line takes the link from the model and leaves its objects; an object's card
+/// taken off a diagram takes its links' lines there and leaves the links.
 #[test]
 fn delete_on_a_links_line_takes_the_link() {
     let (mut h, ids) = family(ThemeKind::Light);

@@ -1199,9 +1199,8 @@ fn selected_line(
 
 /// A selected line's two end handles, each on the line clear of its end's mark so the mark shows
 /// whole, on the end itself where it has none, the two kept apart on screen
-/// ([`crate::canvas::end_handles_at`]): each drags onto another element to move that end there,
-/// and says so on hover in the words of the diagram's `kind`, whose line has none where it says
-/// nothing.
+/// ([`crate::canvas::end_handles_at`]): each drags onto another element to move that end there, and
+/// says so on hover in the words of `kind`; a line it has none for shows no handles.
 #[allow(clippy::too_many_arguments, reason = "the handles sit on a line over the canvas, for its kind")]
 fn line_ends(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, view: View, d: Obj, kind: &'static dyn crate::kinds::DiagramKind) {
     if shell.looking_only() || shell.canvas.inspecting_effective() {
@@ -1302,7 +1301,6 @@ fn adorners(
                 let store = shell.session.as_ref()?.doc();
                 kind.line_start_problem(&shell.cx_ref(), store, tool, store.by_uuid(entity)?)
             };
-            // Where no tool starts a line at this element, the first says why, and none is begun.
             if let Some(tool) = connects.iter().copied().find(|tool| problem(tool).is_none()) {
                 let from = ui.input(|i| i.pointer.press_origin()).filter(|o| o.is_finite()).unwrap_or(b.center());
                 shell.canvas.gesture = Some(Gesture::Connect { tool, from_node: node, from });

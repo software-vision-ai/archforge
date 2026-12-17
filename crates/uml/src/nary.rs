@@ -123,9 +123,8 @@ fn new_edge(store: &mut Store, d: Obj, element: Obj, source: Obj, target: Obj) -
     Ok(e)
 }
 
-/// Draws the leg of `end`, an end of the n-ary association `of` or the slot of a link of one, to
-/// `at`, the classifier or the object there, on every diagram that shows both the diamond and `at`
-/// and has no leg of it yet.
+/// Draws the leg of `end`, an end of the n-ary association `of` or a slot of the link `of`, to `at`
+/// on every diagram that shows both `of` and `at` and has no leg of it yet.
 pub(crate) fn draw_legs(store: &mut Store, of: Obj, end: Obj, at: Obj) -> Result<(), CommandError> {
     let (_, shown, _) = archforge_diagram::views_of(store, end);
     for (d, diamond) in diamonds(store, of) {
@@ -149,9 +148,8 @@ pub fn follow_legs(store: &mut Store, a: Obj) -> Result<(), CommandError> {
     Ok(())
 }
 
-/// Moves the legs of `end`, an n-ary association's end or the slot of a link of one, onto the cards
-/// of `at`, the classifier or the object there now, on each diagram; a leg on a diagram that does
-/// not show it goes, and a moved leg drops the bends it had for its old card.
+/// Moves the legs of `end`, an n-ary association's end or an n-ary link's slot, onto the cards of
+/// `at`, their bends dropped; a leg goes where its diagram does not show `at`.
 pub(crate) fn follow_leg(store: &mut Store, end: Obj, at: Option<Obj>) -> Result<(), CommandError> {
     use archforge_diagram::edge;
     let (_, legs, _) = archforge_diagram::views_of(store, end);

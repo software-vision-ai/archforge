@@ -5100,11 +5100,8 @@ fn a_structure_diagrams_types_are_umls_own() {
     set_language("en");
 }
 
-/// Each type's toolbar with its More leaves no tool of a UML structure diagram out of reach: a
-/// class diagram's has Object in the classifier tool's menu and Link in the Relationship tool's, and
-/// needs no More, a package diagram's leaves those and the classifier tool's kinds to More, an object diagram's Package and the
-/// Relationship tool's kinds; and every row More may show draws what it makes beside its word
-/// (AR-961, AR-945).
+/// Each type's toolbar with its More leaves no tool of a UML structure diagram out of reach, and
+/// every row More may show draws what it makes beside its word (AR-961, AR-945).
 #[test]
 fn every_structure_tool_is_on_each_types_toolbar_or_in_its_more() {
     use archforge_shell_api::kinds::{DiagramKind as _, more_rows};
