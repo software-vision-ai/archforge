@@ -1373,7 +1373,8 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
 
   Each is a `violation`. The two type rules are `unresolved` where the model cannot tell: a value of a
   data type or of a primitive type of your own, an expression, an instance without a classifier.
-  `object.slot.unique` is `unresolved` where only such texts repeat, as two alike may give two values. The
+  `object.slot.unique` is `unresolved` where only such texts repeat, as two alike may give two values, and
+  `object.slot.upper` where only such texts pass the bound, as one may give no value. The
   window shows no badge for those. A missing slot, too few values or links, and an instance of a more
   specific class are never listed. No edit is refused for a finding.
 - **Nested classifiers**: `uml_nested_add` makes a class, an interface, an enumeration or a data

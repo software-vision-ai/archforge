@@ -215,6 +215,26 @@ fn more_values_than_the_upper_bound_are_a_violation() {
     assert_eq!(f.found(), NOTHING);
 }
 
+/// A slot only its expressions take past the upper bound is unresolved, as an expression may give no
+/// value (UML 2.5.1 §8.6.22); one whose other values pass it alone is a violation.
+#[test]
+fn a_bound_only_expressions_pass_is_unresolved() {
+    let mut f = shop();
+    let (don, jim) = (f.object("don", &[&f.person.clone()]), f.object("jim", &[&f.person.clone()]));
+    f.change(&f.tags.clone(), json!({ "multiplicity": "0..1" }));
+    let tags = f.tags.clone();
+    f.as_a_file(|st| {
+        let text = |t: &str| Given::String(t.into());
+        for (o, held) in [(&don, vec![text("a"), Given::Opaque("x".into())]), (&jim, vec![text("a"), text("b"), Given::Opaque("x".into())])] {
+            let held: Vec<Obj> = held.iter().map(|given| value(st, given)).collect();
+            slot_of(st, obj(st, o), obj(st, &tags), &held);
+        }
+    });
+    let found: Vec<String> = f.found().into_iter().filter(|line| line.starts_with("object.slot.upper")).collect();
+    let about = |o: &str| format!("Model::Shop::{o} | Model::Shop::{o}::tags | Model::Shop::Person::tags");
+    assert_eq!(found, [format!("object.slot.upper unresolved: {}", about("don")), format!("object.slot.upper: {}", about("jim"))]);
+}
+
 /// One value several times in a unique attribute is one violation of the slot, about the first value
 /// that comes again.
 #[test]
@@ -603,6 +623,25 @@ fn a_repeat_of_expressions_alone_is_unresolved() {
     assert_eq!(found, [format!("object.slot.unique unresolved: {}", about("don", "x")), format!("object.slot.unique: {}", about("jim", "\"b\""))]);
 }
 
+/// An object of an association class may have a slot for each of its ends, as a file gives it one.
+#[test]
+fn an_association_classs_object_has_slots_for_its_ends() {
+    let mut f = shop();
+    let p = json!({ "name": "Ownership", "from": f.person, "to": f.dog });
+    let ownership = run(&mut f.s, "uml.association-class.add", p);
+    let (don, rex) = (f.object("don", &[&f.person.clone()]), f.object("rex", &[&f.dog.clone()]));
+    let deed = f.object("deed", &[&ownership]);
+    f.as_a_file(|st| {
+        let ends = archforge_uml::nary::ends(st, obj(st, &ownership));
+        assert_eq!(ends.len(), 2);
+        for (end, o) in ends.into_iter().zip([&don, &rex]) {
+            let held = value(st, &Given::Instance(obj(st, o)));
+            slot_of(st, obj(st, &deed), end, &[held]);
+        }
+    });
+    assert_eq!(f.found(), NOTHING);
+}
+
 /// A whole number is one value of a type of numbers whichever kind of literal a file gives it, told to
 /// its last digit, and two values of a type that is none.
 #[test]
@@ -625,6 +664,9 @@ fn a_number_given_by_two_kinds_of_literal_is_one_value_repeated() {
         assert!(!repeated(ty, [Given::Integer(4), Given::Real(5.0)]), "{ty}");
     }
     assert!(!repeated("Real", [Given::Integer(4), Given::Real(4.5)]));
+    let shown_rounded = 1_000_000_000_000_000_128;
+    assert!(repeated("Real", [Given::Integer(shown_rounded), Given::Real(1_000_000_000_000_000_128.0)]), "its every digit");
+    assert!(!repeated("Real", [Given::Integer(1_000_000_000_000_000_100), Given::Real(1_000_000_000_000_000_128.0)]), "its shortest form");
     let big = 1 << 53;
     assert!(!repeated("Real", [Given::Integer(big + 1), Given::Integer(big)]), "two numbers one Real apart");
     assert!(!repeated("Money", [Given::Integer(4), Given::Real(4.0)]), "nothing says how Money writes its values");
