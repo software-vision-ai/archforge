@@ -231,7 +231,7 @@ fn a_value_repeated_in_a_unique_attribute_is_one_violation() {
     );
 }
 
-/// A slot of an attribute none of the object's classifiers has is a violation: Dog's name on a Person,
+/// A slot of an attribute none of the object's classifiers has is a violation: Dog's breed on a Person,
 /// and anything on an object of no classifier.
 #[test]
 fn a_slot_of_an_attribute_no_classifier_has_is_a_violation() {
@@ -251,6 +251,20 @@ fn a_slot_of_an_attribute_no_classifier_has_is_a_violation() {
             "object.slot.feature: Model::Shop::loose | Model::Shop::loose::age | Model::Shop::Person::age",
         ]
     );
+}
+
+/// A slot of an inherited attribute is a violation once the object's class redefines that attribute: jim
+/// of Employee names himself by Person's name, then Employee has one of its own in its place.
+#[test]
+fn a_slot_of_an_attribute_its_class_redefines_is_a_violation() {
+    let mut f = shop();
+    let (employee, name) = (f.employee.clone(), f.name.clone());
+    let jim = f.object("jim", &[&employee]);
+    f.set(&jim, "name", json!(["Jim"]));
+    assert_eq!(f.found(), NOTHING);
+    let own = f.attribute(&employee, "name", "String", "1");
+    f.change(&own, json!({ "redefines": [name] }));
+    assert_eq!(f.found(), ["object.slot.feature: Model::Shop::jim | Model::Shop::jim::name | Model::Shop::Person::name"]);
 }
 
 /// Several slots of one attribute are one violation naming every slot.
@@ -311,8 +325,8 @@ fn an_object_of_another_class_at_a_links_end_is_a_violation() {
 }
 
 /// More links at an object than the upper bound of the end across are a violation about the object,
-/// the end and the links: don has three dogs where an owner has two at most. The bound of his own end,
-/// one owner for each dog, is kept.
+/// the end and the links: don has three dogs where an owner has two at most, and rex, once jim owns him
+/// too, has two owners where a dog has one.
 #[test]
 fn more_links_at_an_object_than_the_end_across_allows_are_a_violation() {
     let mut f = shop();

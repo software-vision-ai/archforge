@@ -9,7 +9,7 @@
 //! - [`SLOT_UNIQUE`], `object.slot.unique`: one value twice in a unique feature, nulls left out, a
 //!   finding per slot about the first value that comes again.
 //! - [`SLOT_FEATURE`], `object.slot.feature`: a slot of a feature none of the classifiers has,
-//!   declared or inherited.
+//!   declared or inherited, or of an inherited one that one of them redefines.
 //! - [`SLOT_REPEATED`], `object.slot.repeated`: several slots of one feature, all named.
 //! - [`LINK_TYPE`], `link.end.type`: an object at a link's end that is no instance of the end's type.
 //! - [`LINK_UPPER`], `link.end.upper`: objects joined to more objects at the end across from them than
@@ -37,8 +37,9 @@
 //! a link in UML, is not counted as one.
 //!
 //! A finding is about the instance first, then its slot, the feature, the value and what the value
-//! names; or, for [`LINK_UPPER`], the objects at the other ends, the end and its links. Each reads by
-//! its path (`crate::defaults::path_with`), an object without a name as `: Person`.
+//! names; for [`SLOT_REPEATED`], the instance, the feature and each of its slots; for [`LINK_UPPER`],
+//! the objects at the other ends, the end and its links. Each reads by its path
+//! (`crate::defaults::path_with`), an object without a name as `: Person`.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
@@ -328,9 +329,9 @@ fn value_said(store: &Store, v: Obj) -> String {
 
 /// `uml.object.findings`: a page of the objects' and the links' findings ([`RULES`]) in the package
 /// under `package` or inside one it holds, at any depth, as the Problems section of that package has
-/// them: those whose first source is there. Left out, those of the whole model. They are read from the
-/// one source the window reads ([`crate::findings::shared`]), in its order, and paged as a merge's are
-/// ([`crate::pages`]).
+/// them, those whose first source is there, and the unresolved ones too, which the window leaves out.
+/// Left out, those of the whole model. They are read from the one source the window reads
+/// ([`crate::findings::shared`]), in its order, and paged as a merge's are ([`crate::pages`]).
 fn object_findings(ctx: &mut Ctx<'_, Store, ProjectView>, p: &Params) -> Result<Json, CommandError> {
     let (store, at, of) = (&*ctx.doc, ctx.revision(), "listing");
     let cursor = current_cursor(store, at.history, p, of)?;

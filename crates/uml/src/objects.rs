@@ -10,10 +10,10 @@
 //! What an object depends on stays while it does (AR-948): a classifier that classifies it is not
 //! removed, nor is a property one of its slots holds a value of ([`removal_refusal`]), nor a
 //! literal one of its values names ([`named_refusal`]), nor is an association's end moved onto
-//! another classifier while one has an object there ([`retype_refusal`]). An attribute's type, and
-//! any property's bounds and uniqueness, change freely: what an object's values then have wrong is
-//! a finding ([`crate::object_findings`], AR-939). Another object its values name is no such
-//! thing: removed, it takes those values along, and each slot that leaves without one
+//! another classifier while a link has an object there ([`retype_refusal`]). The type of an attribute
+//! or a qualifier, and any property's bounds and uniqueness, change freely: what an object's values
+//! then have wrong is a finding ([`crate::object_findings`], AR-939). Another object its values name
+//! is no such thing: removed, it takes those values along, and each slot that leaves without one
 //! ([`slots_losing_values`], AR-955). A link's are guarded alike,
 //! the association that classifies it and the ends its slots name objects at, and it is named as a
 //! link, to be removed first, as `element.remove` removes one (AR-964). An empty slot holds no value

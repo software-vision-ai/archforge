@@ -7,14 +7,14 @@
 //! An object here is an InstanceSpecification in a package, classified by a user's class or, as a
 //! file may hold, by a stereotype, with a Slot per attribute it sets (its definingFeature the
 //! attribute) and an InstanceValue in a slot naming another object. The objects are put into the
-//! store directly, as a file gives them, after the rest of the model is made by the commands. What an
-//! object depends on, its class, its slots' features and the literals they name, is kept valid by
-//! AR-923; its tests are ignored until then, but for removing a classifier of an object, an attribute
-//! an object sets or a literal its values name, each refused naming the objects, an object's empty
-//! slot going with its attribute (AR-948). A literal's slots, as a file may give a literal some, are
-//! kept the same way, the literal named as a literal, and so are an association's end and a qualifier
-//! an object sets, as an attribute is. Giving such a property another type, bounds or uniqueness goes
-//! through, and what the values then have wrong is a finding (AR-939).
+//! store directly, as a file gives them, after the rest of the model is made by the commands. Removing
+//! a classifier of an object, an attribute an object sets or a literal its values name is refused naming
+//! the objects, an object's empty slot going with its attribute (AR-948). A literal's slots, as a file
+//! may give a literal some, are kept the same way, the literal named as a literal, and so are an
+//! association's end and a qualifier an object sets, as an attribute is. Giving an attribute or a
+//! qualifier another type, or any property other bounds or uniqueness, goes through, and what the values
+//! then have wrong is a finding (AR-939). One test is ignored until AR-923: that of removing the
+//! generalization an object's slot reaches its attribute through.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_diagram::ProjectView;

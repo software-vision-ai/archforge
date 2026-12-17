@@ -83,7 +83,7 @@ fn snapshot_said(store: &Store, f: &Finding) -> Option<String> {
         let (lower, upper) = archforge_uml::modifiers::bounds(store, feature);
         archforge_uml::applications::bounds_text(lower, upper)
     };
-    // What a value names, by its path, or the value alone, the last name of its own.
+    // The instance a value names, by its path; else the value itself, the last name of its path.
     let value = || match f.paths.get(4) {
         Some(named) => shown(named),
         None => f.paths.get(3).and_then(|v| v.paths().first()?.parts().last()).map(ToString::to_string).unwrap_or_default(),
