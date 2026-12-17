@@ -18,9 +18,10 @@ diagram. OD-16 ran in the window on 2026-12-16, on 8aaaa38b, which main has as 1
 stereotype's value and an association end's role and multiplicity too, and quitting with Home in
 front. Not run there: a project parked behind another project, the message while an earlier version
 shows, and an agent changing the value meanwhile. Window tests cover them. OD-17 to OD-21, the links
-(AR-965), and OD-22, their Properties (AR-966), are **not yet run in the window**. Their window tests
-are in `apps/archforge/tests/uml_window/links.rs`, and OD-22's panel tests in
-`crates/uml-ui/src/tests/links.rs`.
+(AR-965), and OD-22, their Properties (AR-966), ran in the window on 2026-12-17, on dd2ad186, OD-21
+through the MCP bridge too. Not run there: the diamond's right click menu, a double click to finish a
+link, and OD-22's press on the last of the three legs. Window tests in
+`apps/archforge/tests/uml_window/links.rs` cover the first two.
 
 ## Sub-features
 
@@ -223,7 +224,7 @@ Then:
   (`workspace.properties.stereotypes.applied.<stereotype>.value.<property>`) and for an association
   end (`workspace.properties.end.0.role`, `.multiplicity`); press the line on the diagram to select
   the association.
-- A link (OD-17), not yet run in the window. With `D` open and empty but for don and jim of Person, on
+- A link (OD-17). With `D` open and empty but for don and jim of Person, on
   one level and 300 apart: `$V exec uml.association.add "{\"from\":\"$C\",\"to\":\"$C\"}"` as `A`, its
   ends named father and son (`uml.association.set-end` with `end` 0 and 1 and `role`). Click
   `workspace.tools.object-link`, then `app_drag` from don's card to jim's. `uml.link.list` gives one
@@ -235,26 +236,26 @@ Then:
   link is of mentoring. From don to rex of Dog, which no association joins: the canvas says *No
   association joins don : Person and rex : Dog. Draw one between their classes first.*, and
   `uml.link.list` is unchanged.
-- Its look (OD-18), not yet run in the window. An association *frames* from Window to Area, its second
+- Its look (OD-18). An association *frames* from Window to Area, its second
   end `outline` and navigable, and a link from `""` of Window to `medium` of Area: an open arrow and
   *outline* at medium, `: frames` underlined over the line's middle. Name the first end too: the name
   goes. Clear it: the name is back, and `diagram.get` lists no label of it.
-- Three objects (OD-19), not yet run in the window. `uml.association.add-nary` with three classes, an
+- Three objects (OD-19). `uml.association.add-nary` with three classes, an
   object of each on `D`. The Link tool, then a click on each: the hint bar reads *Link · 1 end*, *2 ends*,
   *3 ends*. Backspace: *2 ends*. Click the third again and press Enter: `diagram.get` lists one node
   more, of the link, and three edges, each of one of its slots. Again with Escape instead of Enter:
   nothing added.
-- Changed and removed (OD-20), not yet run in the window. Select the link of don and jim by a press on
+- Changed and removed (OD-20). Select the link of don and jim by a press on
   its line and drag `workspace.canvas.line-end.target` onto a third Person: `uml.link.list` names them
   as the son, and a second diagram with both shows the line moved. Drag it onto rex: refused with the
   reason. Click the diamond, then drag `workspace.canvas.leg-end.1` onto another object. Right click
   the diamond: `workspace.canvas.menu.reconnect-end`, `.remove` and `.delete`, and no `.add-end`. Delete
   don's card: its lines go and `uml.link.list` is unchanged. Drag don from Models again: the lines are
   back, in one step.
-- Agents and saving (OD-21), not yet run in the window. `diagram.connect` with a link's id between the
+- Agents and saving (OD-21). `diagram.connect` with a link's id between the
   wrong cards is refused; between the right ones it draws the line. Bend the line and drag *son* off its
   place, save, close and reopen: both are where they were.
-- Properties (OD-22), not yet run in the window. With the link of don and jim, father and son, on `D`, a
+- Properties (OD-22). With the link of don and jim, father and son, on `D`, a
   third Person `tom`, an `amy` of Employee, which specializes Person, and rex of Dog: press on the
   line. The kind line reads `Link · in package Shop · model`, the row
   `workspace.properties.link.association` *father/son*. `uml.relationship.rename` with the name
