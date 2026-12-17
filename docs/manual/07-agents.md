@@ -610,7 +610,8 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   The package merge rules are listed there too, each `merge.…` as the merge's own answer and
   `uml_package_merge_findings` name it (the merge rules, below); a receiving package whose merges
   cannot be checked, past the merge rules' limits or over a model they cannot read, gets one
-  `merge.general.C5`, `unresolved`, about its merges, never nothing.
+  `merge.general.C5`, `unresolved`, about its merges, never nothing. What objects and links have wrong
+  has a tool of its own, `uml_object_findings` (**What a snapshot has wrong**, below).
 - **An invalid stored model**: a project whose stored merges break a rule no edit can break, as a
   project from an earlier version or edited by hand may hold (a merge in a cycle of merges,
   `merge.general.C1`, or a merge between two packages of which either holds the other, `C2` and
@@ -1303,8 +1304,9 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   a stereotype's property: no more than the multiplicity allows, each once while the attribute is
   unique. Fewer than the multiplicity asks for are taken, as an object says only what is known of
   it. `[null]` says that the attribute is null; `["null"]` is the text null. `uml_slot_clear` leaves
-  the attribute out again. An attribute an object sets is neither removed nor given another type
-  until it is cleared, and the object keeps a classifier that has it. `uml_slot_list` lists every
+  the attribute out again. An attribute an object sets is not removed until it is cleared, and the
+  object keeps a classifier that has it. The attribute may get another type, bounds or uniqueness:
+  what its values then have wrong is a finding (**What a snapshot has wrong**). `uml_slot_list` lists every
   attribute an object may have a value for, with the classifier that owns it, its type, its
   multiplicity, whether it is inherited, and its values: null when none is set, and
   `{kind, text}` for a value made elsewhere that no text gives back, such as an OCL expression.
@@ -1353,6 +1355,25 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   its ends' roles, and no multiplicity. A diagram writes the link's own name, `: frames`, while
   exactly one end it shows has a role or a mark; nothing sets or keeps that name. The diamond's
   `title` in `diagram_get` is the name as drawn, and empty while none is.
+- **What a snapshot has wrong**: `uml_object_findings`, a read-only tool, lists what objects and links
+  have provably wrong against their classes. It takes an optional `package`, whose objects and links
+  it lists with those of the packages inside it (the whole model when left out), and `cursor` and
+  `page_size` as `uml_package_merge_findings` does. It answers `total`, `offset`, `page_size`,
+  `findings` and, while more follow, `next_cursor`. Each finding has `rule`, `status`, `subjects`,
+  `paths` and `path_names` as above, the object or the link first. The rules:
+  - `object.slot.type`: a value that is not of its attribute's type;
+  - `object.slot.upper`: more values than the attribute's upper bound;
+  - `object.slot.unique`: one value twice, though the attribute is unique;
+  - `object.slot.feature`: a slot of an attribute that no classifier of the object has;
+  - `object.slot.repeated`: several slots of one attribute;
+  - `link.end.type`: an object at a link's end that is no instance of the end's type;
+  - `link.end.upper`: objects that more links join to an end than its upper bound allows, listed with
+    the end and the links.
+
+  Each is a `violation`. The two type rules are `unresolved` where the model cannot tell: a value of a
+  data type or of a primitive type of your own, an expression, an instance without a classifier. The
+  window shows no badge for those. A missing slot, too few values or links, and an instance of a more
+  specific class are never listed. No edit is refused for a finding.
 - **Nested classifiers**: `uml_nested_add` makes a class, an interface, an enumeration or a data
   type inside a class, an interface or an association class; `uml_classifier_set_owner` moves any
   classifier under a package or a classifier, keeping its id, members, relationships and the types
