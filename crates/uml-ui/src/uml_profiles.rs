@@ -453,7 +453,7 @@ fn help(ui: &egui::Ui, p: &Palette, left: f32, y: f32, width: f32, text: &str) -
 /// A row of a section: its icon, its label and its edit button, a click selecting `select`; gives
 /// whether the edit button was pressed.
 #[allow(clippy::too_many_arguments, reason = "a row is drawn for its section, label and marks")]
-fn row(
+pub(crate) fn row(
     cx: &mut Ctx,
     ui: &egui::Ui,
     p: &Palette,

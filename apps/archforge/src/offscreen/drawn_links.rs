@@ -1,20 +1,27 @@
 //! Links drawn between objects with the Link tool (AR-965), each on an object diagram [`sample`]
-//! fills and drawn there by the presses, drags and clicks a person makes ([`reach`]).
+//! fills and drawn there by the presses, drags and clicks a person makes ([`reach`]); and the
+//! Properties of one so drawn (AR-966).
 
 use serde_json::json;
 
 use super::{Screen, sample_open, sample_run, versions};
 use archforge_ui_egui::Shell;
+use archforge_ui_egui::state::{Explorer, Panel};
 
 type Harness = egui_kittest::Harness<'static, Shell>;
 
-pub(super) const SCREENS: [Screen; 5] = [
+pub(super) const SCREENS: [Screen; 8] = [
     Screen::WorkspaceLinkFigure,
     Screen::WorkspaceLinkAdorned,
     Screen::WorkspaceLinkNary,
     Screen::WorkspaceLinkChoosing,
     Screen::WorkspaceLinkDrawing,
+    Screen::WorkspaceLinkProperties,
+    Screen::WorkspaceLinkNaryProperties,
+    Screen::WorkspaceLinkEnd,
 ];
+
+const IN_PROPERTIES: [Screen; 3] = [Screen::WorkspaceLinkProperties, Screen::WorkspaceLinkNaryProperties, Screen::WorkspaceLinkEnd];
 
 /// An association's name, the classes it joins and the roles of its ends.
 type Association = (&'static str, &'static [&'static str], &'static [&'static str]);
@@ -24,17 +31,29 @@ type Object = (&'static str, &'static str, [i32; 3]);
 /// Don and Josh of UML 2.5.1's Figure 9.30, two Persons.
 const PERSONS: &[Object] = &[("Don", "Person", [60, 90, 200]), ("Josh", "Person", [440, 90, 200])];
 const PARENTHOOD: Association = ("", &["Person", "Person"], &["father", "son"]);
+const FRAMES: Association = ("frames", &["Window", "Area"], &["", "outline"]);
+const RECORD: Association = ("Record", &["Year", "Team", "Player"], &["season", "team", "goalie"]);
 
 /// The objects and associations of `screen`'s diagram, and the zoom it is shown at.
 fn parts(screen: Screen) -> (&'static [Object], &'static [Association], f32) {
     match screen {
-        Screen::WorkspaceLinkAdorned => {
-            (&[("", "Window", [60, 90, 200]), ("medium", "Area", [440, 90, 220])], &[("frames", &["Window", "Area"], &["", "outline"])], 2.0)
+        Screen::WorkspaceLinkAdorned => (&[("", "Window", [60, 90, 200]), ("medium", "Area", [440, 90, 220])], &[FRAMES], 2.0),
+        Screen::WorkspaceLinkNary | Screen::WorkspaceLinkDrawing => {
+            (&[("y2025", "Year", [100, 100, 200]), ("bears", "Team", [640, 100, 200]), ("ana", "Player", [370, 380, 200])], &[RECORD], 1.4)
         }
-        Screen::WorkspaceLinkNary | Screen::WorkspaceLinkDrawing => (
-            &[("y2025", "Year", [100, 100, 200]), ("bears", "Team", [640, 100, 200]), ("ana", "Player", [370, 380, 200])],
-            &[("Record", &["Year", "Team", "Player"], &["season", "team", "goalie"])],
-            1.4,
+        Screen::WorkspaceLinkProperties => (&[("", "Window", [60, 120, 200]), ("medium", "Area", [420, 120, 200])], &[FRAMES], 1.0),
+        Screen::WorkspaceLinkNaryProperties => {
+            (&[("y2025", "Year", [40, 100, 180]), ("bears", "Team", [440, 100, 180]), ("ana", "Player", [240, 360, 180])], &[RECORD], 1.0)
+        }
+        Screen::WorkspaceLinkEnd => (
+            &[
+                ("Don", "Person", [60, 100, 180]),
+                ("Josh", "Person", [420, 100, 180]),
+                ("Amy", "Employee", [60, 300, 220]),
+                ("Rex", "Dog", [420, 300, 180]),
+            ],
+            &[("parenthood", &["Person", "Person"], &["father", "son"])],
+            1.0,
         ),
         Screen::WorkspaceLinkChoosing => (
             PERSONS,
@@ -55,6 +74,9 @@ pub(super) fn sample(shell: &mut Shell, screen: Screen) -> Result<(), String> {
         if !classes.contains_key(class) {
             classes.insert(*class, sample_run(shell, "uml.class.add", json!({ "package": package, "name": class }))?);
         }
+    }
+    if let (Some(employee), Some(person)) = (classes.get("Employee"), classes.get("Person")) {
+        sample_run(shell, "uml.generalization.add", json!({ "specific": employee, "general": person }))?;
     }
     for (name, joined, roles) in associations {
         let ends: Vec<&String> = joined.iter().filter_map(|c| classes.get(c)).collect();
@@ -78,7 +100,13 @@ pub(super) fn sample(shell: &mut Shell, screen: Screen) -> Result<(), String> {
         let o = sample_run(shell, "uml.object.add", json!({ "package": package, "name": name, "classifiers": [classes.get(class)] }))?;
         sample_run(shell, "diagram.place", json!({ "diagram": diagram, "element": o, "x": x, "y": y, "width": width }))?;
     }
-    sample_open(shell, &diagram, zoom, egui::Vec2::ZERO)
+    sample_open(shell, &diagram, zoom, egui::Vec2::ZERO)?;
+    if IN_PROPERTIES.contains(&screen) {
+        shell.explorer.expanded.extend(archforge_mof::Uuid::parse(&package));
+        shell.state.show_explorer(Explorer::Models);
+        shell.state.show_panel(Panel::Properties);
+    }
+    Ok(())
 }
 
 fn card(h: &Harness, name: &str) -> Result<egui::Pos2, String> {
@@ -109,7 +137,7 @@ pub(super) fn reach(h: &mut Harness, screen: Screen) -> Result<(), String> {
     versions::click(h, "workspace.tools.object-link")?;
     let cards = parts(screen).0.iter().map(|(name, ..)| card(h, name)).collect::<Result<Vec<_>, _>>()?;
     match (screen, &cards[..]) {
-        (Screen::WorkspaceLinkNary | Screen::WorkspaceLinkDrawing, [first, .., last]) => {
+        (Screen::WorkspaceLinkNary | Screen::WorkspaceLinkNaryProperties | Screen::WorkspaceLinkDrawing, [first, .., last]) => {
             let picked = if screen == Screen::WorkspaceLinkDrawing { &cards[..cards.len() - 1] } else { &cards[..] };
             for at in picked {
                 click(h, *at);
@@ -121,16 +149,20 @@ pub(super) fn reach(h: &mut Harness, screen: Screen) -> Result<(), String> {
             }
             h.key_press(egui::Key::Enter);
             h.run();
-            click(h, egui::pos2(first.x, last.y));
+            if screen == Screen::WorkspaceLinkNary {
+                click(h, egui::pos2(first.x, last.y));
+            }
         }
-        (_, [from, to]) => {
+        (_, [from, to, ..]) => {
             button(h, *from, true);
             h.run();
             h.event(egui::Event::PointerMoved(*to));
             h.run();
             button(h, *to, false);
             h.run();
-            if screen != Screen::WorkspaceLinkChoosing {
+            if screen == Screen::WorkspaceLinkEnd {
+                versions::click(h, "workspace.properties.link.end.1")?;
+            } else if matches!(screen, Screen::WorkspaceLinkFigure | Screen::WorkspaceLinkAdorned) {
                 click(h, egui::pos2((from.x + to.x) / 2.0, from.y + 260.0));
             }
         }

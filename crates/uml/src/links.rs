@@ -246,6 +246,21 @@ pub(crate) fn object_said(store: &Store, o: Obj) -> String {
     if name.is_empty() { crate::objects::header(store, o) } else { name }
 }
 
+/// An end as a person reads it: its role, or its type's name when it has none.
+pub fn end_word(store: &Store, end: Obj) -> String {
+    let role = name_of(store, end);
+    if role.is_empty() { crate::nary::end_type(store, end).map(|ty| name_of(store, ty)).unwrap_or_default() } else { role }
+}
+
+/// An association as what a link is of: its name, or its ends' words when it has none, `father/son`.
+pub fn association_text(store: &Store, a: Obj) -> String {
+    let name = name_of(store, a);
+    if !name.is_empty() {
+        return name;
+    }
+    crate::nary::ends(store, a).into_iter().map(|e| end_word(store, e)).collect::<Vec<_>>().join("/")
+}
+
 /// An end as a refusal names it: its role, or its place among its association's ends from 0.
 fn end_said(store: &Store, end: Obj) -> String {
     let role = name_of(store, end);
@@ -301,6 +316,12 @@ fn takes(store: &Store, end: Obj, classifiers: &[Obj]) -> bool {
     crate::nary::end_type(store, end).is_none_or(|ty| crate::objects::instance_of(store, classifiers, ty))
 }
 
+/// The objects [`reconnect`] may put at the end `end`, in the order Models lists them.
+pub fn candidates(store: &Store, end: Obj) -> Vec<Obj> {
+    let fits = |o: &Obj| crate::objects::is_object(store, *o) && takes(store, end, &crate::objects::classifiers_of(store, *o));
+    crate::objects::in_models_order(store, &store.alive().filter(fits).collect())
+}
+
 /// A link that could join some objects: the association it would be of, and the objects in the
 /// order of the association's ends, as [`add_link`] takes them.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -329,19 +350,12 @@ impl Offer {
         link_refusal(store, self.association, &self.ends)
     }
 
-    /// The link offered as a list of several says it: what it is of, its association's name, or its
-    /// ends' words when it has none, `father/son`; and which object sits at which end, as its slots
-    /// will read, `father = don, son = jim`. An end's word is its role, or its type's name when it
-    /// has none.
+    /// The link offered as a list of several says it: what it is of ([`association_text`]), and which
+    /// object sits at which end ([`end_word`]), as its slots will read, `father = don, son = jim`.
     pub fn text(&self, store: &Store) -> (String, String) {
-        let word = |end: Obj| {
-            let role = name_of(store, end);
-            if role.is_empty() { crate::nary::end_type(store, end).map(|ty| name_of(store, ty)).unwrap_or_default() } else { role }
-        };
-        let words: Vec<String> = crate::nary::ends(store, self.association).into_iter().map(word).collect();
-        let name = name_of(store, self.association);
-        let at: Vec<String> = words.iter().zip(&self.ends).map(|(word, o)| format!("{word} = {}", object_said(store, *o))).collect();
-        (if name.is_empty() { words.join("/") } else { name }, at.join(", "))
+        let ends = crate::nary::ends(store, self.association);
+        let at: Vec<String> = ends.iter().zip(&self.ends).map(|(e, o)| format!("{} = {}", end_word(store, *e), object_said(store, *o))).collect();
+        (association_text(store, self.association), at.join(", "))
     }
 }
 

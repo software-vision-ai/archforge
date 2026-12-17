@@ -13,7 +13,7 @@ use serde_json::{Value as Json, json};
 use super::{Appearance, context, ids, key, open, painted, properties, rect_of, retype, revision, run, select, uml};
 use crate::uml_slots::SLOT_ID;
 
-type Panel = Harness<'static, TestContext>;
+pub(super) type Panel = Harness<'static, TestContext>;
 
 /// The model the lines are drawn for. In Zoo: the enumeration Status (Active, Retired); the class
 /// Being (alive : Boolean); Dog specializing it, with name : String, age : Integer, status : Status,
@@ -72,7 +72,7 @@ fn zoo() -> (TestContext, BTreeMap<&'static str, Uuid>) {
 }
 
 /// Changes the model as a file may have it, which no command does, its new ids from `seed`.
-fn filed(tc: &mut TestContext, seed: u8, change: impl FnOnce(&mut Store)) {
+pub(super) fn filed(tc: &mut TestContext, seed: u8, change: impl FnOnce(&mut Store)) {
     let ids = |seed: u8| {
         let mut n: u64 = 0;
         Box::new(move || {
@@ -119,7 +119,7 @@ fn at(made: &BTreeMap<&str, Uuid>, feature: &str, part: &str) -> String {
 }
 
 /// Clicks the control `id`.
-fn press(h: &mut Panel, id: &str) {
+pub(super) fn press(h: &mut Panel, id: &str) {
     let centre = rect_of(h, id).center();
     click(h, centre);
 }
@@ -2080,7 +2080,7 @@ fn pick(h: &mut Panel, made: &BTreeMap<&str, Uuid>, feature: &str, place: usize,
 }
 
 /// Types `text` where the keyboard is, as the keys give it: a space is a press of Space too.
-fn types(h: &mut Panel, text: &str) {
+pub(super) fn types(h: &mut Panel, text: &str) {
     for c in text.chars() {
         if c == ' ' {
             h.key_down(egui::Key::Space);
@@ -2419,7 +2419,7 @@ enum By {
     Keyboard,
 }
 
-fn run_as_agent(h: &mut Panel, cmd: &str, params: Json) -> String {
+pub(super) fn run_as_agent(h: &mut Panel, cmd: &str, params: Json) -> String {
     let out = h.state_mut().session.as_mut().unwrap().execute(cmd, &params).unwrap_or_else(|e| panic!("{cmd} {params}: {e:?}"));
     out.value["id"].as_str().unwrap_or_default().to_string()
 }

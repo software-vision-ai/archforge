@@ -1,5 +1,5 @@
 //! Links on a structure diagram (AR-965): a link's name underlined at the middle of its line, or
-//! over its diamond, where its association's name would be.
+//! over its diamond, where its association's name would be. And a drawn link's Properties (AR-966).
 
 use serde_json::json;
 
@@ -609,4 +609,117 @@ fn an_object_dropped_on_a_diagram_brings_its_links() {
     h.state_mut().session.as_mut().unwrap().undo().unwrap();
     h.run();
     assert_eq!(edge_count(&h), edges - 2, "one step");
+}
+
+const END: &str = "workspace.properties.link.end";
+
+fn in_properties(h: &mut Harness<'static, Shell>) {
+    h.state_mut().state.show_panel(archforge_shell_api::state::Panel::Properties);
+    h.run();
+}
+
+/// The objects Properties shows at the ends of the link selected.
+fn at_ends(h: &Harness<'static, Shell>) -> Vec<String> {
+    let selects: Vec<String> = h.state().widgets().iter().filter(|w| w.kind == "select" && w.id.starts_with(END)).map(|w| w.id.clone()).collect();
+    selects.iter().filter_map(|id| texts_in(h, rect_of(h, id)).into_iter().next()).map(|(t, _)| t).collect()
+}
+
+/// The cards the line of `element` joins.
+fn joined(h: &Harness<'static, Shell>, element: &str, ids: &Ids) -> [String; 2] {
+    let edge = edge_on(h, element, &ids["diagram"]);
+    let st = h.state().session.as_ref().unwrap().doc();
+    let e = st.by_uuid(archforge_mof::Uuid::parse(&edge).unwrap()).unwrap();
+    [archforge_diagram::edge::SOURCE, archforge_diagram::edge::TARGET]
+        .map(|end| st.uuid(st.get(e, end).unwrap().as_ref().unwrap()).unwrap().to_string())
+}
+
+/// An object typed and picked in the list of an end goes there in one undo step, its line with it, and
+/// undo and redo take both back and forth. A comparison shows the one change, the link's. Backspace in
+/// the open list corrects what is typed and never deletes the link.
+#[test]
+fn an_end_picked_in_properties_moves_with_its_line() {
+    use archforge_notations::differences::{Area, ChangeKind, classified};
+    let (mut h, mut ids) = family(ThemeKind::Light);
+    with_tom(&mut h, &mut ids);
+    associate(&mut h, &ids, "", ["Person", "Person"], ["father", "son"]);
+    draw(&mut h, &ids, "card:don", "card:jim");
+    in_properties(&mut h);
+    let link = selected(&h).unwrap();
+    let (before, was) = (rows_now(&h), h.state().session.as_ref().unwrap().revision());
+    press(&mut h, &format!("{END}.1"));
+    for c in "tomb".chars() {
+        h.event(egui::Event::Text(c.into()));
+        h.run();
+    }
+    h.ctx.memory_mut(|m| m.focused().into_iter().for_each(|id| m.surrender_focus(id)));
+    h.state_mut().canvas.focused = true;
+    key(&mut h, egui::Key::Backspace, egui::Modifiers::NONE);
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    let moved = (["don : Person", "tom : Person"].map(str::to_string).to_vec(), [ids["card:don"].clone(), ids["card:tom"].clone()]);
+    let unmoved = (["don : Person", "jim : Person"].map(str::to_string).to_vec(), [ids["card:don"].clone(), ids["card:jim"].clone()]);
+    let now = |h: &Harness<'static, Shell>| (at_ends(h), joined(h, &link, &ids));
+    assert_eq!(now(&h), moved);
+    assert_eq!(h.state().session.as_ref().unwrap().revision(), was + 1);
+    let found = classified(&archforge_notations::NOTATIONS, &before, &rows_now(&h), |_| {}).unwrap();
+    let in_the_model: Vec<_> = found.iter().filter(|d| d.area == Area::Model).map(|d| (d.id.to_string(), d.kind, d.name.as_deref())).collect();
+    assert_eq!(in_the_model, [(link.clone(), ChangeKind::Changed, Some("don —father/son— tom"))]);
+    h.state_mut().session.as_mut().unwrap().undo().unwrap();
+    h.run();
+    assert_eq!(now(&h), unmoved);
+    h.state_mut().session.as_mut().unwrap().redo().unwrap();
+    h.run();
+    assert_eq!(now(&h), moved);
+}
+
+#[test]
+fn a_links_line_diamond_and_legs_show_its_panel() {
+    let (mut h, ids) = family(ThemeKind::Light);
+    associate(&mut h, &ids, "", ["Person", "Person"], ["father", "son"]);
+    adoption(&mut h, &ids);
+    draw(&mut h, &ids, "card:don", "card:jim");
+    let binary = selected(&h).unwrap();
+    pick(&mut h, &ids, &["card:don", "card:jim", "card:rex"]);
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    let walk = selected(&h).unwrap();
+    in_properties(&mut h);
+    let slots: Vec<String> = {
+        let st = h.state().session.as_ref().unwrap().doc();
+        let l = st.by_uuid(archforge_mof::Uuid::parse(&walk).unwrap()).unwrap();
+        archforge_uml::links::end_slots(st, l).into_iter().map(|s| st.uuid(s.unwrap()).unwrap().to_string()).collect()
+    };
+    let on_line =
+        |h: &Harness<'static, Shell>, element: &str| point_on_edge(h, archforge_mof::Uuid::parse(&edge_on(h, element, &ids["diagram"])).unwrap());
+    let diamond = rect_of(&h, &format!("workspace.canvas.node.{}", node_on(&h, &walk, &ids["diagram"]))).center();
+    let two = (binary.clone(), "Link · in package Family · model", vec!["don : Person", "jim : Person"]);
+    let three = (walk, "Link of Adoption · in package Family · model", vec!["don : Person", "jim : Person", "rex : Dog"]);
+    let mut places = vec![(on_line(&h, &binary), &two), (diamond, &three)];
+    places.extend(slots.iter().map(|s| (on_line(&h, s), &three)));
+    for (at, (link, kind, objects)) in places {
+        archforge_ui_egui::testing::run(h.state_mut(), "view.select", json!({ "ids": [] })).unwrap();
+        h.run();
+        click(&mut h, at);
+        assert_eq!((selected(&h).as_ref(), at_ends(&h)), (Some(link), objects.iter().map(|o| o.to_string()).collect()), "{at:?}");
+        assert!(painted_has(&h, kind), "{kind}: {:?}", painted(&h));
+    }
+}
+
+#[test]
+fn a_links_ends_only_read_while_a_version_shows() {
+    let (mut h, ids) = family(ThemeKind::Light);
+    associate(&mut h, &ids, "", ["Person", "Person"], ["father", "son"]);
+    draw(&mut h, &ids, "card:don", "card:jim");
+    in_properties(&mut h);
+    let link = selected(&h).unwrap();
+    let host = std::sync::Arc::new(SavingHost::default());
+    h.state_mut().services.projects = Some(host.clone());
+    let earlier = rows_now(&h);
+    start_viewing(&mut h, "c1");
+    answer_read(&mut h, &host, Ok(earlier.clone()));
+    assert_eq!(h.state().viewing(), Some("c1"));
+    archforge_ui_egui::testing::run(h.state_mut(), "view.select", json!({ "ids": [link] })).unwrap();
+    h.run_steps(3);
+    assert_eq!(at_ends(&h), ["don : Person", "jim : Person"]);
+    press(&mut h, &format!("{END}.1"));
+    assert!(h.state().panels.menu.is_none() && !h.state().widgets().iter().any(|w| w.id.starts_with(&format!("{END}.1."))), "no list");
+    assert_eq!(*rows_now(&h), *earlier);
 }

@@ -917,10 +917,10 @@ str		Link: drag from one object to another, or click each in turn	Link: drag fro
 str		Enter finishes at 2+ · Backspace drops the last · Esc cancels	Enter finishes at 2+ · Backspace drops the last · Esc cancels
 plural		Link · {n} end — click an object for the next end	Link · {n} end — click an object for the next end|Link · {n} ends — click an object for the next end
 str		Link · in package {package} · model	Link · in package {package} · model
+str		Link of {association} · in package {package} · model	Link of {association} · in package {package} · model
 str		This link	This link
 str		On this link · {n}	On this link · {n}
-str		A link of the association {association}.	A link of the association {association}.
-str		A link of an association without a name.	A link of an association without a name.
+str		no object	no object
 str		Slot · model	Slot · model
 str		This slot	This slot
 str		On this slot · {n}	On this slot · {n}

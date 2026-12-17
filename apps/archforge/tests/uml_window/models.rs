@@ -575,8 +575,7 @@ fn a_links_row_says_its_ends_selects_it_and_never_opens_a_name() {
     let st = h.state().session.as_ref().unwrap().doc();
     assert_eq!(selected, vec![st.by_uuid(link).unwrap()], "a click selects it");
     assert_eq!(said(&h, "don —/buyer— jim"), 2, "Properties title it by its ends too");
-    assert_eq!(said(&h, "Link · in package Commerce · model"), 1);
-    assert_eq!(said(&h, "A link of the association placedBy."), 1);
+    assert_eq!(said(&h, "Link of placedBy · in package Commerce · model"), 1);
     // No name to open, by a second click or by F2, where an object's row opens its own.
     for (id, opens) in [(don, true), (link, false)] {
         let at = rect_of(&h, &format!("workspace.explorer.row.{id}")).center();

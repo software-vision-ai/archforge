@@ -15,7 +15,8 @@ is typed into (`uml_object_pick`, AR-963), and a classifier's instances at the e
 click selecting one (AR-970), its links,
 rows of their package after its objects, each by its ends, `don —father/son— jim`, which the
 search finds it by (AR-934), named so in Properties under their kind line and never renamed
-(AR-968), its problems,
+(AR-968), with Properties for the association each is a link of and the object at each of its ends,
+picked from the same list as a value (AR-966), its problems,
 the stored merges that make a model invalid as stored for the shell's banner, each on its merge
 (`invalid_stored`, AR-632), refusals and words) and the UML structure diagram's kind
 (`DiagramKind`: the classifier, Package, Relationship, Object and Link tools and their gestures, its
