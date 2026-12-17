@@ -1368,7 +1368,7 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   - `object.slot.repeated`: several slots of one attribute;
   - `link.end.type`: an object at a link's end that is no instance of the end's type;
   - `link.end.upper`: objects that more links join to an end than its upper bound allows, listed with
-    the end and the links.
+    the end and the links. Links to the same object count as one where the end is unique.
 
   Each is a `violation`. The two type rules are `unresolved` where the model cannot tell: a value of a
   data type or of a primitive type of your own, an expression, an instance without a classifier. The

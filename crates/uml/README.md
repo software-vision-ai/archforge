@@ -454,8 +454,9 @@ feature, the value and what the value names. `object.slot.type` is a value that 
 feature's type, `object.slot.upper` more values than its upper bound, `object.slot.unique` one
 value twice though it is unique, `object.slot.feature` a slot of a feature no classifier of the
 object has, `object.slot.repeated` several slots of one feature, `link.end.type` an object that is
-no instance of its end's type, and `link.end.upper` objects that more links join to an end than its
-upper bound allows (UML 2.5.1 §11.5.3.1), about those objects, the end and the links. The two type
+no instance of its end's type, and `link.end.upper` objects that links join to more objects at an end
+than its upper bound allows, each counted once where the end is unique and once for each link where it
+is not (UML 2.5.1 §11.5.3.1), about those objects, the end and the links. The two type
 rules are unresolved where the model cannot tell: a value of a data type or of a primitive type of
 the model's own, an expression, an instance without a classifier, a type that is a template
 parameter or a metaclass. A missing slot, fewer values or links than the lower bound, an instance

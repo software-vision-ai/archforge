@@ -2898,7 +2898,8 @@ one to select the object or the link. Archforge reports only what is certainly w
 - one value twice, where the attribute's values are unique;
 - a value of an attribute that none of the object's classes has, or two slots for one attribute;
 - an object at a link's end that is not an instance of the class there;
-- more links at an object than the multiplicity at the other end allows.
+- more links at an object than the multiplicity at the other end allows. Two links to the same object
+  count as one, unless you turned **Unique** off at that end.
 
 An attribute or an end that you gave no multiplicity takes one, as UML has it. So give an end `*` when
 an object may have several links there.

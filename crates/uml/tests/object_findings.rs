@@ -732,6 +732,21 @@ fn links_repeated_over_an_end_that_is_not_unique_count_once_at_the_unique_one() 
     assert_eq!(f.found().len(), 1, "don has two dogs: {:#?}", f.found());
 }
 
+/// Two links between the same two objects are one object at a unique end (UML 2.5.1 §11.5.3.1), though the
+/// other end is unique too, so a bound of one takes them; where the end is not unique they are two.
+#[test]
+fn the_same_objects_linked_twice_are_one_at_a_unique_end() {
+    let mut f = shop();
+    let owns = f.owns("owns", ("*", true), ("0..1", true));
+    let (don, rex) = (f.object("don", &[&f.person.clone()]), f.object("rex", &[&f.dog.clone()]));
+    f.link(&owns, &[&don, &rex]);
+    f.link(&owns, &[&don, &rex]);
+    assert_eq!(f.found(), NOTHING);
+    run(&mut f.s, "uml.association.set-end", json!({ "association": owns, "end": 1, "unique": false }));
+    let link = "Model::Shop::don —owner/pet— rex";
+    assert_eq!(f.found(), [format!("link.end.upper: Model::Shop::don | Model::Shop::owns::pet | {link} | {link}")]);
+}
+
 /// A link a file leaves without an object at an end is counted at neither end, and an upper bound no
 /// literal gives is passed by nothing.
 #[test]

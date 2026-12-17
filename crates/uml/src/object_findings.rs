@@ -12,8 +12,8 @@
 //!   declared or inherited.
 //! - [`SLOT_REPEATED`], `object.slot.repeated`: several slots of one feature, all named.
 //! - [`LINK_TYPE`], `link.end.type`: an object at a link's end that is no instance of the end's type.
-//! - [`LINK_UPPER`], `link.end.upper`: objects joined by more links than the upper bound of the end
-//!   across from them allows.
+//! - [`LINK_UPPER`], `link.end.upper`: objects joined to more objects at the end across from them than
+//!   its upper bound allows.
 //!
 //! Each is a violation. The two type rules give an unresolved finding instead where the model cannot
 //! tell (`Fit::Unknown`): a value of a data type or of a primitive type of the model's own, an
@@ -26,10 +26,14 @@
 //! objects, links, those no package holds, and literals, as a file may give one slots. A literal is
 //! not asked which features it may have, and a link's slot is not asked how many values it holds, as
 //! its end's bounds count links. [`LINK_UPPER`] reads them as UML 2.5.1 §11.5.3.1 does: for objects at
-//! all ends but one, how many links join them to that one. It leaves out a link without an object at
-//! some end, and an end across from a qualified one, whose bounds count the links of one qualifier
-//! value, which no link holds. Where that end is unique and another is not, several links may join the
-//! same objects, so its objects are counted, each once.
+//! all ends but one, how many objects links join them to at that one, each counted once where that end
+//! is unique, however many links join it, and once for each link where it is not. It leaves out a link
+//! without an object at some end, and an end across from a qualified one, whose bounds count the links
+//! of one qualifier value, which no link holds.
+//!
+//! Two limits: the links of an association that specializes another count for their own association
+//! alone, though each is a link of the general one too; and an object of an association class, which is
+//! a link in UML, is not counted as one.
 //!
 //! A finding is about the instance first, then its slot, the feature, the value and what the value
 //! names; or, for [`LINK_UPPER`], the objects at the other ends, the end and its links. Each reads by
@@ -68,7 +72,7 @@ pub const SLOT_FEATURE: &str = "object.slot.feature";
 pub const SLOT_REPEATED: &str = "object.slot.repeated";
 /// An object at a link's end that is no instance of the end's type.
 pub const LINK_TYPE: &str = "link.end.type";
-/// Objects joined by more links than the upper bound of the end across from them.
+/// Objects joined to more objects at the end across from them than its upper bound.
 pub const LINK_UPPER: &str = "link.end.upper";
 
 /// Every rule of the objects and the links, which `uml.object.findings` lists.
@@ -257,15 +261,14 @@ fn count(n: usize) -> u64 {
 /// the other ends, in the ends' order, the end and the links that join them to it, by UUID.
 fn crowded(store: &Store, a: Obj, links: &[Obj]) -> Vec<Vec<Obj>> {
     let ends = crate::nary::ends(store, a);
-    let asked: Vec<Asked> = ends.iter().map(|e| Asked::of(store, *e)).collect();
     let qualified: Vec<bool> = ends.iter().map(|e| !crate::qualifiers::qualifiers(store, *e).is_empty()).collect();
     let joined = |l: &Obj| Some((*l, crate::links::link_ends(store, *l).into_iter().map(|(_, o)| o).collect::<Option<Vec<Obj>>>()?));
     let joined: Vec<(Obj, Vec<Obj>)> = links.iter().filter_map(joined).collect();
     let mut out = Vec::new();
-    for (i, (end, of)) in ends.iter().zip(&asked).enumerate() {
-        let other = |is: &dyn Fn(usize) -> bool| (0..ends.len()).any(|j| j != i && is(j));
-        let Some(upper) = of.upper.filter(|_| !other(&|j| qualified.get(j) == Some(&true))) else { continue };
-        let once = of.unique && other(&|j| asked.get(j).is_some_and(|e| !e.unique));
+    for (i, end) in ends.iter().enumerate() {
+        let of = Asked::of(store, *end);
+        let across_qualified = qualified.iter().enumerate().any(|(j, q)| j != i && *q);
+        let Some(upper) = of.upper.filter(|_| !across_qualified) else { continue };
         let mut groups = BTreeMap::<Vec<Obj>, Vec<(Obj, Obj)>>::new();
         for (l, objects) in &joined {
             let others = objects.iter().enumerate().filter(|(j, _)| *j != i).map(|(_, o)| *o).collect();
@@ -274,7 +277,7 @@ fn crowded(store: &Store, a: Obj, links: &[Obj]) -> Vec<Vec<Obj>> {
             }
         }
         for (others, across) in groups {
-            let n = if once { across.iter().map(|(here, _)| here).collect::<BTreeSet<_>>().len() } else { across.len() };
+            let n = if of.unique { across.iter().map(|(here, _)| here).collect::<BTreeSet<_>>().len() } else { across.len() };
             if count(n) > upper {
                 let mut by: Vec<Obj> = across.into_iter().map(|(_, l)| l).collect();
                 by.sort_by_key(|l| store.uuid(*l).ok());
@@ -347,7 +350,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
         &["Object"],
         None,
         concat!(
-            "package: string?; a package's id: what its objects and links, and those of the packages inside it, have provably wrong against the class model; left out or null, the whole model's. Each is {rule, status, subjects, paths, path_names}, ordered by its first path, then by its subjects. The rules: object.slot.type, a value that is none of its attribute's type; object.slot.upper, more values than its upper bound; object.slot.unique, one value twice though it is unique; object.slot.feature, a slot of an attribute none of the object's classifiers has; object.slot.repeated, several slots of one attribute; link.end.type, an object that is no instance of its end's type; link.end.upper, objects with more links than the upper bound of the end across. The status is violation, or unresolved where a type rule cannot tell, as for an expression or a value of a data type; a missing slot and too few values are never listed\n",
+            "package: string?; a package's id: what its objects and links, and those of the packages inside it, have provably wrong against the class model; left out or null, the whole model's. Each is {rule, status, subjects, paths, path_names}, ordered by its first path, then by its subjects. The rules: object.slot.type, a value that is none of its attribute's type; object.slot.upper, more values than its upper bound; object.slot.unique, one value twice though it is unique; object.slot.feature, a slot of an attribute none of the object's classifiers has; object.slot.repeated, several slots of one attribute; link.end.type, an object that is no instance of its end's type; link.end.upper, objects linked to more objects than the upper bound of the end across, one linked twice counted once where that end is unique. The status is violation, or unresolved where a type rule cannot tell, as for an expression or a value of a data type; a missing slot and too few values are never listed\n",
             "cursor: string?; the next_cursor an earlier page gave, passed back as it was given, to continue from there; refused when it is no such cursor or one of another listing, and as ExpiredResult when the model changed since it was given (an undo or a redo included) or it was given in another session; left out or null, the first page\n",
             "page_size: integer = 100, 1..100; the most findings the page holds"
         ),
