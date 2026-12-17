@@ -19,8 +19,9 @@
 //! tell (`Fit::Unknown`): a value of a data type or of a primitive type of the model's own, an
 //! expression, an instance without a classifier, a type that is a template's parameter or a UML
 //! metaclass. Never a finding: a feature without a slot, fewer values or links than the lower bound,
-//! an instance of a classifier specializing the type or realizing it, a value repeated where the
-//! feature is not unique.
+//! an instance of a classifier that specializes the type, realizes it or substitutes for it, a literal
+//! the type inherits, a number the type has however it was typed, a value repeated where the feature is
+//! not unique.
 //!
 //! Read are the instances whose classifiers and features are guarded (`crate::objects::guarded`):
 //! objects, links, those no package holds, and literals, as a file may give one slots. A literal is

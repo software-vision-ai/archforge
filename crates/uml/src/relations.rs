@@ -61,7 +61,7 @@ use crate::package_relationships::Checks;
 use crate::{
     ASSOCIATION, ASSOCIATION_CLASS, CLASS, DATA_TYPE, DEPENDENCY, ENUMERATION, GENERALIZATION, INTERFACE, INTERFACE_REALIZATION, PACKAGE,
     PRIMITIVE_TYPE, PROPERTY, VisibilityKind, association, behaviored_classifier, classifier, dependency, generalization, interface_realization,
-    package, property, typed_element,
+    package, property, substitution, typed_element,
 };
 
 type C<'a> = Ctx<'a, Store, ProjectView>;
@@ -112,6 +112,12 @@ pub fn specializes(store: &Store, from: Obj, to: Obj) -> bool {
 /// The interfaces `c` realizes itself, never those a classifier it specializes does.
 pub(crate) fn contracts(store: &Store, c: Obj) -> Vec<Obj> {
     list(store, c, behaviored_classifier::INTERFACE_REALIZATION).into_iter().filter_map(|r| one(store, r, interface_realization::CONTRACT)).collect()
+}
+
+/// The classifiers `c` substitutes for itself, by UML's Substitution (UML 2.5.1 §9.9.22), which no
+/// command makes, never those a classifier it specializes does.
+pub(crate) fn substituted(store: &Store, c: Obj) -> Vec<Obj> {
+    list(store, c, classifier::SUBSTITUTION).into_iter().filter_map(|s| one(store, s, substitution::CONTRACT)).collect()
 }
 
 /// Whether nothing may specialize the classifier `c`: UML's `isFinalSpecialization` (AR-137).

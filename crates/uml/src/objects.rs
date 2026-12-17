@@ -359,7 +359,9 @@ pub(crate) fn in_models_order(store: &Store, found: &BTreeSet<Obj>) -> Vec<Obj> 
 /// an object's slot typed by `ty` take. One of them is `ty`, or specializes it at any depth. An
 /// interface has no direct instances (UML 2.5.1 §10.4.3), so an object is an instance of one too
 /// when one of its classifiers realizes it, or an interface specializing it, itself or through a
-/// classifier it specializes. A circle of them, as a file may hold one, is walked once.
+/// classifier it specializes. A classifier that substitutes for another, as a file may have it, counts
+/// as that one, since its instances may stand wherever the other's are expected (§9.9.22). A circle of
+/// them, as a file may hold one, is walked once.
 pub(crate) fn instance_of(store: &Store, classifiers: &[Obj], ty: Obj) -> bool {
     let realized = store.class_of(ty).ok() == Some(INTERFACE);
     let (mut seen, mut open) = (BTreeSet::new(), classifiers.to_vec());
@@ -369,6 +371,7 @@ pub(crate) fn instance_of(store: &Store, classifiers: &[Obj], ty: Obj) -> bool {
         }
         if seen.insert(c) {
             open.extend(crate::relations::generals(store, c));
+            open.extend(crate::relations::substituted(store, c));
             if realized {
                 open.extend(crate::relations::contracts(store, c));
             }

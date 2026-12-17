@@ -16,8 +16,8 @@ use archforge_uml::findings::{CONTRIBUTORS, collect, shared};
 use archforge_uml::object_findings::{RULES, SLOT_TYPE};
 use archforge_uml::values::{self, Value as Given};
 use archforge_uml::{
-    ALONE, EXPRESSION, INSTANCE_SPECIFICATION, OPAQUE_EXPRESSION, PROPERTY, SLOT, data_type, instance_specification, multiplicity_element,
-    named_element, objects, opaque_expression, registry, slot, typed_element,
+    ALONE, EXPRESSION, INSTANCE_SPECIFICATION, OPAQUE_EXPRESSION, PROPERTY, SLOT, SUBSTITUTION, classifier, data_type, instance_specification,
+    multiplicity_element, named_element, objects, opaque_expression, registry, slot, substitution, typed_element,
 };
 use serde_json::{Value as Json, json};
 
@@ -635,6 +635,30 @@ fn a_literal_fits_an_enumeration_that_inherits_it() {
     f.change(&f.friend.clone(), json!({ "type": employee }));
     assert_eq!(f.found().len(), 1, "{:#?}", f.found());
     assert!(f.found()[0].ends_with(" | Model::Shop::jim"), "{:#?}", f.found());
+}
+
+/// An instance of a classifier that substitutes for the type is right where the type is expected (UML
+/// 2.5.1 §9.9.22), in a slot and at a link's end, and so are those of a classifier specializing it; not
+/// the other way round. The commands take them there too.
+#[test]
+fn an_object_of_a_substituting_class_fits() {
+    let mut f = shop();
+    let owns = f.owns("owns", ("*", true), ("*", true));
+    let (person, employee, dog) = (f.person.clone(), f.employee.clone(), f.dog.clone());
+    let pet = f.attribute(&dog, "pet", &dog, "0..1");
+    let (don, jim, rex) = (f.object("don", &[&person]), f.object("jim", &[&employee]), f.object("rex", &[&dog]));
+    let substitutes = person.clone();
+    f.as_a_file(|st| {
+        let s = st.create(SUBSTITUTION).unwrap();
+        st.set(s, substitution::CONTRACT, Value::Ref(obj(st, &dog))).unwrap();
+        st.push(obj(st, &substitutes), classifier::SUBSTITUTION, Value::Ref(s)).unwrap();
+    });
+    f.set(&rex, "pet", json!([jim]));
+    f.link(&owns, &[&don, &don]);
+    assert_eq!(f.found(), NOTHING);
+    f.set(&rex, "pet", json!([rex]));
+    f.change(&pet, json!({ "type": person }));
+    assert_eq!(f.found().len(), 1, "Dog does not substitute for Person: {:#?}", f.found());
 }
 
 /// A link has a slot for each end of its association, an end a class owns and an inherited one, as a
