@@ -922,6 +922,7 @@ str		Link of {association} · in package {package} · model	{association} のリ
 str		This link	このリンク
 str		On this link · {n}	このリンク · {n}
 str		no object	オブジェクトなし
+str		End {n}	端 {n}
 str		Slot · model	スロット · モデル
 str		This slot	このスロット
 str		On this slot · {n}	このスロット · {n}

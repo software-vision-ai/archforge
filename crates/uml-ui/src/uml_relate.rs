@@ -1093,7 +1093,7 @@ pub fn reconnect(cx: &mut Ctx, element: Uuid, source: bool, to_node: Uuid, at: a
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
     let line = store.by_uuid(element);
     if let Some((link, end)) = line.and_then(|l| crate::uml_link_draw::end_dragged(store, l, source)) {
-        crate::uml_link_draw::reconnect(cx, link, end, to_node);
+        crate::uml_link_draw::reconnect(cx, link, end, to_node, at);
         return;
     }
     // An n-ary association's leg moves its end onto another class (AR-128).

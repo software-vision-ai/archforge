@@ -922,6 +922,7 @@ str		Link of {association} · in package {package} · model	{association} 的链
 str		This link	此链接
 str		On this link · {n}	此链接上 · {n}
 str		no object	无对象
+str		End {n}	端 {n}
 str		Slot · model	槽 · 模型
 str		This slot	此槽
 str		On this slot · {n}	此槽上 · {n}

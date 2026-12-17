@@ -77,7 +77,13 @@ struct End {
     object: Option<(Uuid, String)>,
 }
 
-/// Ends whose labels read alike are counted, `Person, 1 of 2`.
+/// An association's text, or its kind's word when neither it nor an end of it has one.
+pub(crate) fn association_said(text: String) -> String {
+    if text.is_empty() { tr("Association") } else { text }
+}
+
+/// Ends whose labels read alike are counted, `Person, 1 of 2`; one without a role or a type, as a
+/// file may leave it, is said by its place, `End 1`.
 fn ends(store: &Store, l: Obj) -> Vec<End> {
     let end = |(e, o): (Obj, Option<Obj>)| {
         Some(End {
@@ -88,6 +94,9 @@ fn ends(store: &Store, l: Obj) -> Vec<End> {
         })
     };
     let mut ends: Vec<End> = links::link_ends(store, l).into_iter().filter_map(end).collect();
+    for (i, end) in ends.iter_mut().enumerate().filter(|(_, end)| end.label.is_empty()) {
+        end.label = fmt(&tr("End {n}"), &[("n", &(i + 1).to_string())]);
+    }
     let reads: Vec<String> = ends.iter().map(|e| e.label.to_lowercase()).collect();
     for (i, end) in ends.iter_mut().enumerate() {
         let alike: Vec<usize> = (0..reads.len()).filter(|j| reads.get(*j) == reads.get(i)).collect();
@@ -116,7 +125,7 @@ impl End {
 pub(crate) fn body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, mut y: f32, l: Obj) {
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
     let Ok(link) = store.uuid(l) else { return };
-    let association = links::association_of(store, l).and_then(|a| Some((store.uuid(a).ok()?, links::association_text(store, a))));
+    let association = links::association_of(store, l).and_then(|a| Some((store.uuid(a).ok()?, association_said(links::association_text(store, a)))));
     let ends = ends(store, l);
     let (left, width) = (r.left() + PAD, (r.width() - 2.0 * PAD).max(0.0));
     if let Some((a, text)) = association {
