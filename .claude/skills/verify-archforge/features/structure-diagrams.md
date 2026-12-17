@@ -188,9 +188,11 @@ folder so the steps are part of the proof.
     —/buyer— jim` with `Link · Shop`. Type `don`: `don : Order` comes first, the link after it.
     Click the link's result (`workspace.header.search.result.1`): it is selected and its row shows
     in Models, `Shop` open again (AR-934). Click its row:
-    Properties' title is `don —/buyer— jim`, its kind line `Link · in package Shop · model`, its
-    Link section `A link of the association placedBy.`, and F2 opens nothing. `$V app engine.undo '{}'` twice takes the role away, then the row. The offscreen
-    screen `workspace-links` adds a link to itself, a 3-ary link and a link in a second package.
+    Properties' title is `don —/buyer— jim`, its kind line `Link of placedBy · in package Shop ·
+    model`, its Association row `placedBy`, and F2 opens nothing. Its ends are OD-22 of
+    [object-diagrams.md](object-diagrams.md). `$V app engine.undo '{}'` twice takes the role away,
+    then the row. The offscreen screen `workspace-links` adds a link to itself, a 3-ary link and a
+    link in a second package.
   - Compared (AR-925): give the end the role `buyer` again and save. Add an object `ann` of Customer
     and the link of `don` and `jim` again, as `L`, then save: Versions → the newer version lists two
     rows, `ann : Customer` and `don —/buyer— jim`, each **A**, and no row for a slot or its value.

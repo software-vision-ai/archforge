@@ -2857,6 +2857,21 @@ handle at the end of the line onto another object to move that end there, on eve
 goes from a diagram that does not show the new object. An object that does not fit the end is
 refused with the reason. Drag a role to move it, as on an association.
 
+The link's **Properties** name it by its ends and say which association it follows and which package
+holds it. Click the row under **Association** to select the association. **Ends** has a field for each
+end, under the end's role, or the name of its class when it has no role. Two ends that read alike are
+counted, such as *Person, 1 of 2*. An end that a file left without an object says *no object*, and you
+can give it one.
+
+To move an end onto another object in Properties, click its field and pick the object from the list. The
+list holds only the objects that fit the end, and you can type to filter it, as for a value under
+[Objects on a diagram](#objects-on-a-diagram). The line follows on every diagram, and one Undo puts the
+end back.
+
+<!-- picture: workspace-link-end light | The link of Don and Josh selected, the list of its end son open in Properties: Type to filter, Don : Person, Josh : Person ticked, and Amy : Employee -->
+
+<!-- picture: workspace-link-nary-properties light | A link of three selected, its diamond outlined on the diagram: Properties say Link of Record, its Association Record, and under Ends · 3 the season y2025 : Year, the team bears : Team and the goalie ana : Player -->
+
 **Remove it.** Delete on the line of a link between two objects deletes the link from the model at once,
 as it does an association, and offers **Undo**. On the diamond of a larger link, Delete takes the
 diamond off this diagram only. ⇧⌫, or **Delete from the model…** on its menu (right click), asks and

@@ -18,8 +18,9 @@ diagram. OD-16 ran in the window on 2026-12-16, on 8aaaa38b, which main has as 1
 stereotype's value and an association end's role and multiplicity too, and quitting with Home in
 front. Not run there: a project parked behind another project, the message while an earlier version
 shows, and an agent changing the value meanwhile. Window tests cover them. OD-17 to OD-21, the links
-(AR-965), are **not yet run in the window**. Their window tests are in
-`apps/archforge/tests/uml_window/links.rs`.
+(AR-965), and OD-22, their Properties (AR-966), are **not yet run in the window**. Their window tests
+are in `apps/archforge/tests/uml_window/links.rs`, and OD-22's panel tests in
+`crates/uml-ui/src/tests/links.rs`.
 
 ## Sub-features
 
@@ -80,6 +81,10 @@ shows, and an agent changing the value meanwhile. Window tests cover them. OD-17
   dragged back from Models brings them again.
 - OD-21: agents draw links with `diagram_connect`, `diagram_place` and `diagram_connect_all`; a drawn
   link is saved and back after close and reopen with its route and its moved roles.
+- OD-22: a link's Properties (AR-966): `Link of frames · in package Snapshots · model`, an Association
+  row that selects the association, and under *Ends · n* a field for each end with its object, picked
+  from a list of the objects that the end takes. A pick moves the end and its line on every diagram in
+  one undo step. The line, the diamond and each of its legs show the same panel.
 
 ## How to get to it (user POV)
 
@@ -92,6 +97,7 @@ shows, and an agent changing the value meanwhile. Window tests cover them. OD-17
 - A link: the Link tool. On an object diagram it is after Object; on a class diagram the last row of
   the Relationship tool's chevron menu; on a package diagram in More tools; on each in the Model menu.
   Or drag the Connect handle of a selected object's card onto another object.
+- A link's Properties: click its line, its diamond or a leg, or its row in Models.
 
 ## Driving it with verify-archforge
 
@@ -248,8 +254,22 @@ Then:
 - Agents and saving (OD-21), not yet run in the window. `diagram.connect` with a link's id between the
   wrong cards is refused; between the right ones it draws the line. Bend the line and drag *son* off its
   place, save, close and reopen: both are where they were.
+- Properties (OD-22), not yet run in the window. With the link of don and jim, father and son, on `D`, a
+  third Person `tom`, an `amy` of Employee, which specializes Person, and rex of Dog: press on the
+  line. The kind line reads `Link · in package Shop · model`, the row
+  `workspace.properties.link.association` *father/son*. `uml.relationship.rename` with the name
+  *parenthood*: the kind line reads `Link of parenthood · in package Shop · model`, the row *parenthood*.
+  Click `workspace.properties.link.end.1`: the list has don, jim ticked, tom and amy, and no rex. Type
+  `tom`, Enter: `uml.link.list` gives tom as the son, the line goes to tom's card, `document.inspect`
+  gives `"undo": "Reconnect link"`, and Working changes lists one model row, the link, **C**. Undo: jim,
+  and the line is back. Open the list again and pick jim: nothing to undo is added. Open it and run
+  `$V exec uml.link.reconnect "{\"link\":\"$L\",\"end\":1,\"object\":\"<amy>\"}"`: the list closes, the
+  panel says *This changed while you were choosing, so nothing was written. Choose again.*, and the son
+  is amy. Click the Association row: the association is selected. On the link of three of OD-19, click
+  the diamond, then each leg: every time *Ends · 3*. Save, close and reopen: the panel reads the same.
+  View an earlier version: the fields read and open nothing.
 - Compare OD-17 to OD-19 with the offscreen screens `workspace-link-figure`, `-adorned`, `-nary`,
-  `-choosing` and `-drawing`.
+  `-choosing` and `-drawing`, and OD-22 with `workspace-link-properties`, `-nary-properties` and `-end`.
 - Compare OD-15 with `workspace-object-picker`, `-filtered`, `-several`, `-none`, `-alike` and
   `-narrow`.
 - Compare OD-11 and OD-12 with the offscreen screens `workspace-object-slots`, which is Figure 9.29 of UML

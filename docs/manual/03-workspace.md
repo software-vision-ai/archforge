@@ -214,7 +214,9 @@ jim`. A link from an object to itself names it twice, and a link of three object
 `walk(don, jim, rex)`. An end left without an object, as a file may leave it, reads `?`. The filter
 matches the whole row, so typing a role or an object's name finds its links. A link has no name of
 its own to edit. Its **Properties** name it by its ends and say which package holds it and which
-association it is a link of. Deleting it deletes nothing else.
+association it follows. There you can move an end onto another object too, as
+[Links between objects](05-uml-class-model.md#links-between-objects) says. Deleting a link deletes
+nothing else.
 
 <!-- picture: workspace-links light | Models with the package Snapshots open: its objects, then the links don —father/son— jim, don —father/son— don and walk(don, jim, rex), and Crowd's link p00 —father/son— p01 below; the first link's Properties on the right -->
 
