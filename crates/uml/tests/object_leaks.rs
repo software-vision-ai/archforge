@@ -7,20 +7,22 @@
 //! An object here is an InstanceSpecification in a package, classified by a user's class or, as a
 //! file may hold, by a stereotype, with a Slot per attribute it sets (its definingFeature the
 //! attribute) and an InstanceValue in a slot naming another object. The objects are put into the
-//! store directly, as a file gives them, after the rest of the model is made by the commands. What an object depends on, its class, its slots' features and the literals they name, is kept
-//! valid by AR-923; its tests are ignored until then, but for removing a classifier of an object, an
-//! attribute an object sets or a literal its values name, and giving such an attribute another
-//! type or bounds its values break, each refused naming the objects, an object's empty slot going
-//! with its attribute (AR-948). A literal's slots, as a file may give a literal some, are kept the
-//! same way, the literal named as a literal, and so are an association's end and a qualifier an
-//! object sets, as an attribute is.
+//! store directly, as a file gives them, after the rest of the model is made by the commands. What an
+//! object depends on, its class, its slots' features and the literals they name, is kept valid by
+//! AR-923; its tests are ignored until then, but for removing a classifier of an object, an attribute
+//! an object sets or a literal its values name, each refused naming the objects, an object's empty
+//! slot going with its attribute (AR-948). A literal's slots, as a file may give a literal some, are
+//! kept the same way, the literal named as a literal, and so are an association's end and a qualifier
+//! an object sets, as an attribute is. Giving such a property another type, bounds or uniqueness goes
+//! through, and what the values then have wrong is a finding (AR-939).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_diagram::ProjectView;
-use archforge_engine::{EngineError, Instance, LiteralValued, ObjectsMisfit, ObjectsName, Options, Reason, Session};
+use archforge_engine::{EngineError, Instance, LiteralValued, ObjectsName, Options, Reason, Session};
 use archforge_mof::{CompositeSlabs, Obj, Store, TypeRef, Uuid, Value, rows};
 use archforge_uml::effective::{Inspected, ResultContext, Role, resolve};
 use archforge_uml::limits::{Budget, Limits};
+use archforge_uml::object_findings::{RULES, SLOT_FEATURE, SLOT_TYPE, SLOT_UNIQUE, SLOT_UPPER};
 use archforge_uml::values::{self, Value as Given};
 use archforge_uml::{
     ALONE, ENUMERATION_LITERAL, INSTANCE_SPECIFICATION, SLOT, applications, instance_specification, instance_value, named_element, package, profiles,
@@ -256,6 +258,20 @@ fn slots(st: &Store) -> Vec<(Obj, Option<Obj>, Option<Obj>, usize)> {
         .collect()
 }
 
+/// What the objects' rules report as wrong in `s`'s model, in the findings' order: the rule and the
+/// name of the instance it is about.
+fn wrong(s: &S) -> Vec<(&'static str, String)> {
+    let named = |id: &Uuid| s.doc().get(s.doc().by_uuid(*id).unwrap(), named_element::NAME).unwrap().as_str().unwrap().to_string();
+    let found = archforge_uml::findings::shared(s.doc(), s.token());
+    let wrong = found.iter().filter(|f| RULES.contains(&f.rule) && f.status == archforge_uml::findings::FindingStatus::Violation);
+    wrong.map(|f| (f.rule, named(&f.subjects[0]))).collect()
+}
+
+/// The rule `rule` broken by each of `instances`, as [`wrong`] gives it.
+fn broken(rule: &'static str, instances: &[&str]) -> Vec<(&'static str, String)> {
+    instances.iter().map(|name| (rule, name.to_string())).collect()
+}
+
 // Objects taken for stereotype applications.
 
 /// An object of a user's class is no stereotype application: it is not counted among the
@@ -489,179 +505,80 @@ fn removing_a_generalization_an_objects_slot_reaches_its_feature_through_is_refu
     let _ = w.employee;
 }
 
-/// An attribute an object sets keeps a type its values read in: retyping it is refused, naming the
-/// objects, as a stereotype property's is (AR-135); carol : Employee sets age too, so they are
-/// counted until she is gone (AR-948).
+/// An attribute objects set takes another type: the edit goes through and each value the type does not
+/// read is reported, on carol : Employee too, who has age from Person; undone, nothing is (D4, AR-939).
 #[test]
-fn retyping_an_attribute_an_object_sets_is_refused() {
-    let (s, w) = world_without_ghost();
-    let mut st = reopened(&s, 1 << 46);
-    st.destroy(obj(&st, &w.carol)).unwrap();
-    let mut two = session_over(st);
-    let refused = refusal(&mut two, "uml.attribute.set", json!({ "attribute": w.age, "type": "String" }));
-    assert!(refused.message.contains("alice"), "{}", refused.message);
-    assert_eq!(refused.message, "age is set on the objects bob and alice; clear it first");
-    let named = Reason::ObjectsSet { name: "age".into(), objects: Box::new(["bob".into(), "alice".into()]), count: 2, kind: Instance::Object };
-    assert_eq!(refused.reason, Some(named));
-    let mut three = session_over(reopened(&s, 1 << 47));
-    let refused = refusal(&mut three, "uml.attribute.set", json!({ "attribute": w.age, "type": "String" }));
-    assert_eq!(refused.reason, Some(Reason::ObjectsSet { name: "age".into(), objects: Box::new([]), count: 3, kind: Instance::Object }));
-}
-
-/// An attribute's multiplicity never drops below the values an object sets: narrowing nicknames
-/// from * to 0..1 while alice holds two is refused, naming her, as is making them unique again while
-/// she holds one twice, said as a repeat; bounds her values fit are taken, and so is an edit that
-/// keeps them unique.
-#[test]
-fn narrowing_an_attribute_below_the_values_an_object_sets_is_refused() {
+fn retyping_an_attribute_objects_set_goes_through_and_is_reported() {
     let (mut s, w) = world_without_ghost();
-    let refused = refusal(&mut s, "uml.attribute.set", json!({ "attribute": w.nicknames, "multiplicity": "0..1" }));
-    assert!(refused.message.contains("alice"), "{}", refused.message);
-    assert_eq!(refused.message, "the values set on the object alice do not fit nicknames [0..1]; change them first");
-    let misfit =
-        ObjectsMisfit { name: "nicknames".into(), objects: Box::new(["alice".into()]), count: 1, bounds: "0..1".into(), kind: Instance::Object };
-    assert_eq!(refused.reason, Some(Reason::ObjectsMisfit(Box::new(misfit))));
-    run(&mut s, "uml.attribute.set", json!({ "attribute": w.nicknames, "multiplicity": "1..2" }));
-    let mut st = reopened(&s, 1 << 46);
-    let (alice, nicknames) = (obj(&st, &w.alice), obj(&st, &w.nicknames));
-    let held = st.list(alice, instance_specification::SLOT).unwrap();
-    let slot = held.iter().filter_map(Value::as_ref).find(|s| st.get(*s, slot::DEFINING_FEATURE).unwrap().as_ref() == Some(nicknames)).unwrap();
-    let ty = st.get(nicknames, typed_element::TYPE).unwrap().as_ref();
-    let again = values::make(&mut st, &Given::String("Al".into()), ty).unwrap();
-    st.push(slot, slot::VALUE, Value::Ref(again)).unwrap();
-    let mut twice = session_over(st);
-    run(&mut twice, "uml.attribute.set", json!({ "attribute": w.nicknames, "multiplicity": "*", "unique": true }));
-    run(&mut twice, "uml.attribute.set", json!({ "attribute": w.nicknames, "unique": false }));
-    let refused = refusal(&mut twice, "uml.attribute.set", json!({ "attribute": w.nicknames, "unique": true }));
-    assert_eq!(refused.message, "the object alice sets nicknames to one value twice; remove the repeats first");
-    assert_eq!(
-        refused.reason,
-        Some(Reason::ObjectsRepeat { name: "nicknames".into(), objects: Box::new(["alice".into()]), count: 1, kind: Instance::Object })
-    );
+    assert_eq!(wrong(&s), []);
+    run(&mut s, "uml.attribute.set", json!({ "attribute": w.age, "type": "String" }));
+    assert_eq!(wrong(&s), broken(SLOT_TYPE, &["alice", "bob", "carol"]));
+    s.undo().unwrap();
+    assert_eq!(wrong(&s), []);
 }
 
-/// A unique property tells an object's values apart by what they are: two objects both named bob,
-/// in different packages, are two friends of alice, so making friends unique is taken; the same bob
-/// named twice is one, so it is refused naming alice, as a repeat under unique, never as values that
-/// do not fit friends [*], which two do (AR-948).
+/// An attribute's bounds drop below the values an object sets: nicknames narrowed from * to 0..1 while
+/// alice holds two goes through and is reported on her; bounds her values fit report nothing. Made
+/// unique while she holds one value twice, it is reported as that (D4, AR-939).
+#[test]
+fn narrowing_an_attribute_below_the_values_an_object_sets_goes_through_and_is_reported() {
+    let (mut s, w) = world_without_ghost();
+    run(&mut s, "uml.attribute.set", json!({ "attribute": w.nicknames, "multiplicity": "0..1" }));
+    assert_eq!(wrong(&s), broken(SLOT_UPPER, &["alice"]));
+    run(&mut s, "uml.attribute.set", json!({ "attribute": w.nicknames, "multiplicity": "1..2" }));
+    assert_eq!(wrong(&s), []);
+    run(&mut s, "uml.attribute.set", json!({ "attribute": w.nicknames, "multiplicity": "*", "unique": false }));
+    run(&mut s, "uml.slot.set", json!({ "object": w.alice, "feature": w.nicknames, "values": ["Al", "Al"] }));
+    assert_eq!(wrong(&s), []);
+    run(&mut s, "uml.attribute.set", json!({ "attribute": w.nicknames, "unique": true }));
+    assert_eq!(wrong(&s), broken(SLOT_UNIQUE, &["alice"]));
+}
+
+/// A unique property tells an object's values apart by what they are: two objects both named bob, in
+/// different packages, are two friends of alice, so nothing is reported once friends is unique; the
+/// same bob named twice is one (AR-948).
 #[test]
 fn making_values_unique_tells_objects_apart_by_identity_never_by_name() {
     let (mut s, w) = world_without_ghost();
     let other = run(&mut s, "uml.package.add", json!({ "name": "Other" }));
     let friends = json!({ "class": w.person, "name": "friends", "type": w.person, "multiplicity": "*", "unique": false });
     let friends = run(&mut s, "uml.attribute.add", friends);
-    let mut st = reopened(&s, 1 << 46);
-    let (alice, bob, feature) = (obj(&st, &w.alice), obj(&st, &w.bob), obj(&st, &friends));
-    let (other, person) = (obj(&st, &other), obj(&st, &w.person));
-    let namesake = object(&mut st, other, "bob", person);
-    set_slot(&mut st, alice, feature, &[Given::Instance(bob), Given::Instance(namesake)]);
-    let mut s = session_over(st);
-    run(&mut s, "uml.attribute.set", json!({ "attribute": friends, "unique": true }));
-    run(&mut s, "uml.attribute.set", json!({ "attribute": friends, "unique": false }));
-    let mut st = reopened(&s, 1 << 47);
-    let (alice, bob, feature) = (obj(&st, &w.alice), obj(&st, &w.bob), obj(&st, &friends));
-    let slot = slots(&st).into_iter().find(|(_, f, o, _)| *f == Some(feature) && *o == Some(alice)).unwrap().0;
-    let ty = st.get(feature, typed_element::TYPE).unwrap().as_ref();
-    let again = values::make(&mut st, &Given::Instance(bob), ty).unwrap();
-    st.push(slot, slot::VALUE, Value::Ref(again)).unwrap();
-    let mut s = session_over(st);
-    let refused = refusal(&mut s, "uml.attribute.set", json!({ "attribute": friends, "unique": true }));
-    assert_eq!(refused.message, "the object alice sets friends to one value twice; remove the repeats first");
-    let repeat = Reason::ObjectsRepeat { name: "friends".into(), objects: Box::new(["alice".into()]), count: 1, kind: Instance::Object };
-    assert_eq!((refused.reason, refused.key.as_deref()), (Some(repeat), Some("unique")));
+    let namesake = run(&mut s, "uml.object.add", json!({ "package": other, "name": "bob", "classifiers": [w.person] }));
+    for (named, found) in [([&w.bob, &namesake], broken(SLOT_UNIQUE, &[])), ([&w.bob, &w.bob], broken(SLOT_UNIQUE, &["alice"]))] {
+        run(&mut s, "uml.slot.set", json!({ "object": w.alice, "feature": friends, "values": named }));
+        run(&mut s, "uml.attribute.set", json!({ "attribute": friends, "unique": true }));
+        assert_eq!(wrong(&s), found);
+        run(&mut s, "uml.attribute.set", json!({ "attribute": friends, "unique": false }));
+    }
 }
 
-/// Values that break the bounds are said before values that repeat one: with friends [*] not
-/// unique, alice naming bob twice and bob naming alice three times, making friends unique [0..2] is
-/// refused as bob's values not fitting, alice's two fitting; making it unique [*] then names both as
-/// repeats (AR-948).
+/// A lower bound above the values objects set reports nothing, as an object says what is known of it:
+/// age raised to 2..3 where each sets one, and nickname raised to 1 where alice's slot of it is empty
+/// (D4, AR-939).
 #[test]
-fn values_breaking_the_bounds_are_said_before_values_repeated() {
-    let (mut s, w) = world_without_ghost();
-    let friends = json!({ "class": w.person, "name": "friends", "type": w.person, "multiplicity": "*", "unique": false });
-    let friends = run(&mut s, "uml.attribute.add", friends);
-    let mut st = reopened(&s, 1 << 46);
-    let (alice, bob, feature) = (obj(&st, &w.alice), obj(&st, &w.bob), obj(&st, &friends));
-    set_slot(&mut st, alice, feature, &[Given::Instance(bob), Given::Instance(bob)]);
-    set_slot(&mut st, bob, feature, &[Given::Instance(alice), Given::Instance(alice), Given::Instance(alice)]);
-    let mut s = session_over(st);
-    let refused = refusal(&mut s, "uml.attribute.set", json!({ "attribute": friends, "multiplicity": "0..2", "unique": true }));
-    assert_eq!(refused.message, "the values set on the object bob do not fit friends [0..2]; change them first");
-    let misfit = ObjectsMisfit { name: "friends".into(), objects: Box::new(["bob".into()]), count: 1, bounds: "0..2".into(), kind: Instance::Object };
-    assert_eq!((refused.reason, refused.key.as_deref()), (Some(Reason::ObjectsMisfit(Box::new(misfit))), Some("multiplicity")));
-    let refused = refusal(&mut s, "uml.attribute.set", json!({ "attribute": friends, "unique": true }));
-    assert_eq!(refused.message, "the objects bob and alice set friends to one value twice; remove the repeats first");
-    let repeat =
-        Reason::ObjectsRepeat { name: "friends".into(), objects: Box::new(["bob".into(), "alice".into()]), count: 2, kind: Instance::Object };
-    assert_eq!((refused.reason, refused.key.as_deref()), (Some(repeat), Some("unique")));
-}
-
-/// Bounds that take more values than objects set are refused as values that do not fit, never as
-/// values to clear: raising age's lower bound to 2, where bob, alice and carol set one each, is
-/// refused counting them, typed as a misfit with the bounds asked for (AR-948).
-#[test]
-fn raising_the_lower_bound_above_the_values_objects_set_is_refused_as_a_misfit() {
-    let (mut s, w) = world_without_ghost();
-    let refused = refusal(&mut s, "uml.attribute.set", json!({ "attribute": w.age, "multiplicity": "2..3" }));
-    assert_eq!(refused.message, "the values set on 3 objects do not fit age [2..3]; change them first");
-    let misfit = ObjectsMisfit { name: "age".into(), objects: Box::new([]), count: 3, bounds: "2..3".into(), kind: Instance::Object };
-    assert_eq!(refused.reason, Some(Reason::ObjectsMisfit(Box::new(misfit))));
-}
-
-/// An object's empty slot sets no value of its property, which bounds taking one break: with an
-/// empty slot of nickname [0..1] on alice, making nickname [1] is refused naming her, while bob,
-/// with no slot of it, is never named. Bounds that take none are taken, and so is another type, as
-/// the slot has no value it would read (AR-948).
-#[test]
-fn raising_the_lower_bound_above_an_objects_empty_slot_is_refused() {
+fn raising_the_lower_bound_above_the_values_objects_set_reports_nothing() {
     let (mut s, w) = world_without_ghost();
     let nickname = run(&mut s, "uml.attribute.add", json!({ "class": w.person, "name": "nickname", "type": "String", "multiplicity": "0..1" }));
     let mut st = reopened(&s, 1 << 46);
     let (alice, feature) = (obj(&st, &w.alice), obj(&st, &nickname));
     set_slot(&mut st, alice, feature, &[]);
     let mut s = session_over(st);
-    let refused = refusal(&mut s, "uml.attribute.set", json!({ "attribute": nickname, "multiplicity": "1..1" }));
-    assert_eq!(refused.message, "the values set on the object alice do not fit nickname [1]; change them first");
-    let misfit = ObjectsMisfit { name: "nickname".into(), objects: Box::new(["alice".into()]), count: 1, bounds: "1".into(), kind: Instance::Object };
-    assert_eq!(refused.reason, Some(Reason::ObjectsMisfit(Box::new(misfit))));
-    run(&mut s, "uml.attribute.set", json!({ "attribute": nickname, "multiplicity": "0..2" }));
-    run(&mut s, "uml.attribute.set", json!({ "attribute": nickname, "type": "Integer" }));
+    run(&mut s, "uml.attribute.set", json!({ "attribute": w.age, "multiplicity": "2..3" }));
+    run(&mut s, "uml.attribute.set", json!({ "attribute": nickname, "multiplicity": "1" }));
+    assert_eq!(wrong(&s), []);
 }
 
-/// An edit that leaves a property's bounds and uniqueness as they are is never refused for values
-/// that already break them, as a file may hold them, and each bound is checked only when it
-/// tightens: alice's empty slot of nickname [1] lets it be renamed, made 1..*, then 1..2, as her
-/// slot breaks only the lower bound kept, and made optional.
+/// A stereotype's property only an object classified by the stereotype sets, as a file may hold one,
+/// takes another type, reported on that object; a value an application sets refuses it still (AR-135).
 #[test]
-fn an_edit_that_keeps_the_bounds_is_never_refused_for_values_that_break_them() {
-    let (mut s, w) = world_without_ghost();
-    let nickname = run(&mut s, "uml.attribute.add", json!({ "class": w.person, "name": "nickname", "type": "String", "multiplicity": "1" }));
-    let mut st = reopened(&s, 1 << 46);
-    let (alice, feature) = (obj(&st, &w.alice), obj(&st, &nickname));
-    set_slot(&mut st, alice, feature, &[]);
-    let mut s = session_over(st);
-    run(&mut s, "uml.attribute.set", json!({ "attribute": nickname, "name": "alias" }));
-    run(&mut s, "uml.attribute.set", json!({ "attribute": nickname, "multiplicity": "1..*" }));
-    run(&mut s, "uml.attribute.set", json!({ "attribute": nickname, "multiplicity": "1..2" }));
-    run(&mut s, "uml.attribute.set", json!({ "attribute": nickname, "multiplicity": "0..1" }));
-}
-
-/// A stereotype's property that only an object classified by the stereotype sets, as a file may
-/// hold one, keeps its type all the same: ghost : Entity is the only one with a table once Person's
-/// is cleared, and retyping table is refused naming it (AR-948), until its value is cleared (AR-952).
-#[test]
-fn retyping_a_stereotype_property_only_an_object_sets_is_refused() {
+fn retyping_a_stereotype_property_only_an_object_sets_goes_through_and_is_reported() {
     let (mut s, w) = world();
+    let retype = json!({ "attribute": w.table, "type": "Integer" });
+    let refused = refusal(&mut s, "uml.attribute.set", retype.clone());
+    assert_eq!(refused.reason, Some(Reason::ValuesSet { name: "table".into(), elements: 1 }), "Person's application sets it");
     run(&mut s, "uml.stereotype.set-value", json!({ "element": w.person, "stereotype": w.entity, "property": "table", "values": [] }));
-    assert_eq!(profiles::values_set(s.doc(), obj(s.doc(), &w.table)), 0, "Person's table is cleared");
-    let refused = refusal(&mut s, "uml.attribute.set", json!({ "attribute": w.table, "type": "Integer" }));
-    assert_eq!(refused.message, "table is set on the object ghost; clear it first");
-    assert_eq!(
-        refused.reason,
-        Some(Reason::ObjectsSet { name: "table".into(), objects: Box::new(["ghost".into()]), count: 1, kind: Instance::Object })
-    );
-    run(&mut s, "uml.slot.clear", json!({ "object": w.ghost, "feature": "table" }));
-    run(&mut s, "uml.attribute.set", json!({ "attribute": w.table, "type": "Integer" }));
+    run(&mut s, "uml.attribute.set", retype);
+    assert_eq!(wrong(&s), broken(SLOT_TYPE, &["ghost"]));
 }
 
 /// A stereotype whose only use is classifying an object, as a file may hold one, stays while the
@@ -808,9 +725,9 @@ fn removing_a_literal_names_an_instance_no_package_holds_before_a_literal() {
 
 /// An InstanceSpecification no package holds that is no stereotype application, at the Model's top
 /// level or in nothing, is guarded as an object is, its values never counted as a stereotype's:
-/// while dave : Person sets age, removing age or Person, retyping age, and removing Retired, which
-/// he sets status to, are each refused naming him; with his slot of age empty, removing age takes
-/// the slot along, which undo brings back (AR-948).
+/// while dave : Person sets age, removing age or Person, and removing Retired, which he sets status
+/// to, are each refused naming him, and age retyped is reported on him; with his slot of age empty,
+/// removing age takes the slot along, which undo brings back (AR-948).
 #[test]
 fn an_instance_no_package_holds_is_guarded_as_an_object_is() {
     for top in [true, false] {
@@ -822,8 +739,8 @@ fn an_instance_no_package_holds_is_guarded_as_an_object_is() {
         let refused = refusal(&mut s, "element.remove", json!({ "ids": [w.age] }));
         assert_eq!(refused.message, "age is set on the object dave; change it in the file first", "top {top}");
         assert_eq!(refused.reason, set, "top {top}");
-        let refused = refusal(&mut s, "uml.attribute.set", json!({ "attribute": w.age, "type": "String" }));
-        assert_eq!(refused.reason, set, "top {top}: {}", refused.message);
+        run(&mut s, "uml.attribute.set", json!({ "attribute": w.age, "type": "String" }));
+        assert_eq!(wrong(&s), broken(SLOT_TYPE, &["dave"]), "top {top}");
         let refused = refusal(&mut s, "element.remove", json!({ "ids": [w.person] }));
         let classified = Reason::ObjectsClassified { name: "Person".into(), objects: Box::new(["dave".into()]), count: 1, kind: Instance::Object };
         assert_eq!(refused.reason, Some(classified), "top {top}: {}", refused.message);
@@ -866,9 +783,8 @@ fn world_with_coded_literal(code: &[Given]) -> (S, World, String, String) {
 
 /// A literal's slots are guarded as an object's are, the literal named as a literal, never counted
 /// as an object or a stereotype's value: while Active sets code, an attribute of its enumeration,
-/// removing code, giving it another type or bounds its value breaks is each refused naming the
-/// literal; with its slot of code empty, removing code takes the slot along, which undo brings back
-/// (AR-948).
+/// removing code is refused naming the literal, and code given another type is reported on it; with
+/// its slot of code empty, removing code takes the slot along, which undo brings back (AR-948).
 #[test]
 fn a_literals_slots_are_guarded_as_an_objects_are_naming_it_as_a_literal() {
     let (mut s, w, code, _) = world_with_coded_literal(&[Given::Integer(7)]);
@@ -883,12 +799,9 @@ fn a_literals_slots_are_guarded_as_an_objects_are_naming_it_as_a_literal() {
     let refused = refusal(&mut s, "element.remove", json!({ "ids": [code] }));
     assert_eq!(refused.message, "code is set on the literal Active; change it in the file first");
     assert_eq!(refused.reason, set);
-    let refused = refusal(&mut s, "uml.attribute.set", json!({ "attribute": code, "type": "String" }));
-    assert_eq!((refused.reason, refused.key.as_deref()), (set, Some("type")), "{}", refused.message);
-    let refused = refusal(&mut s, "uml.attribute.set", json!({ "attribute": code, "multiplicity": "2" }));
-    assert_eq!(refused.message, "the values set on the literal Active do not fit code [2]; change it in the file first");
-    let misfit = ObjectsMisfit { name: "code".into(), objects: Box::new(["Active".into()]), count: 1, bounds: "2".into(), kind: Instance::Literal };
-    assert_eq!(refused.reason, Some(Reason::ObjectsMisfit(Box::new(misfit))));
+    assert_eq!(wrong(&s), [], "a literal may set an attribute of its enumeration");
+    run(&mut s, "uml.attribute.set", json!({ "attribute": code, "type": "String" }));
+    assert_eq!(wrong(&s), broken(SLOT_TYPE, &["Active"]));
     let (mut s, w, code, _) = world_with_coded_literal(&[]);
     let (before, feature, active) = (picture(s.doc()), obj(s.doc(), &code), obj(s.doc(), &w.active));
     let held = slots(s.doc()).into_iter().find(|(_, f, _, _)| *f == Some(feature)).map(|(h, _, _, _)| h).unwrap();
@@ -1048,10 +961,11 @@ fn world_with_links(set: bool) -> (S, World, Links) {
 }
 
 /// An association's end and a qualifier an object sets are properties its slots need, as an
-/// attribute is: while alice sets them, removing an n-ary association's end, moving it or a binary
-/// association's end onto another class, giving either end bounds her values break and giving the
-/// qualifier another type are each refused naming her, under the parameter each changes; her empty
-/// slot of the n-ary end goes with it, which undo brings back (AR-948).
+/// attribute is: while alice sets them, as a file may have her, removing an n-ary association's end
+/// and moving it or a binary association's end onto another class are each refused naming her, under
+/// the parameter each changes; her empty slot of the n-ary end goes with it, which undo brings back
+/// (AR-948). She is an instance of no class that has any of the three, which is reported, and so is
+/// the qualifier's value once its type is another (AR-939).
 #[test]
 fn an_association_end_or_qualifier_an_object_sets_is_guarded_as_an_attribute_is() {
     let (mut s, _, links) = world_with_links(true);
@@ -1060,19 +974,15 @@ fn an_association_end_or_qualifier_an_object_sets_is_guarded_as_an_attribute_is(
         ("uml.association.remove-end", json!({ "association": links.staffing, "end": 1, "binary": true }), "end", "employee"),
         ("uml.association.reconnect-end", json!({ "association": links.staffing, "end": 1, "class": links.shop }), "class", "employee"),
         ("uml.relationship.reconnect", json!({ "relationship": links.employment, "end": "target", "class": links.shop }), "class", "staff"),
-        ("uml.qualifier.set", json!({ "qualifier": links.badge, "type": "String" }), "type", "badge"),
     ];
     for (cmd, p, key, name) in cases {
         let refused = refusal(&mut s, cmd, p);
         assert_eq!(refused.message, format!("{name} is set on the object alice; clear it first"), "{cmd}");
         assert_eq!((refused.reason, refused.key.as_deref()), (set(name), Some(key)), "{cmd}");
     }
-    for (association, name) in [(&links.staffing, "employee"), (&links.employment, "staff")] {
-        let refused = refusal(&mut s, "uml.association.set-end", json!({ "association": association, "end": 1, "multiplicity": "2..3" }));
-        let misfit =
-            ObjectsMisfit { name: name.into(), objects: Box::new(["alice".into()]), count: 1, bounds: "2..3".into(), kind: Instance::Object };
-        assert_eq!((refused.reason, refused.key.as_deref()), (Some(Reason::ObjectsMisfit(Box::new(misfit))), Some("multiplicity")), "{name}");
-    }
+    assert_eq!(wrong(&s), broken(SLOT_FEATURE, &["alice", "alice", "alice"]));
+    run(&mut s, "uml.qualifier.set", json!({ "qualifier": links.badge, "type": "String" }));
+    assert!(wrong(&s).contains(&(SLOT_TYPE, "alice".into())), "{:?}", wrong(&s));
     let (mut s, _, links) = world_with_links(false);
     let before = picture(s.doc());
     let staffing = obj(s.doc(), &links.staffing);

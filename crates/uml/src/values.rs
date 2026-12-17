@@ -640,7 +640,9 @@ pub fn stored(store: &Store, v: Obj) -> Option<Value> {
 
 /// What tells one value specification from another, as [`stored`] reads it: its kind and its value,
 /// a Real's 0 and -0 alike as they are equal, and an InstanceValue by the instance it refers to,
-/// never by the name it shows (AR-948); one that does not read, by itself.
+/// never by the name it shows (AR-948); one that does not read, by itself, and so an opaque
+/// expression of more than one body, with a language or a behavior, which [`stored`] reads in part
+/// (AR-939).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) enum Key {
     Integer(i64),
@@ -664,8 +666,8 @@ pub(crate) fn key(store: &Store, v: Obj) -> Key {
         Some(Value::Unlimited(n)) => Key::Unlimited(n),
         Some(Value::String(s)) => Key::String(s),
         Some(Value::Literal(i) | Value::Instance(i)) => Key::Instance(i),
-        Some(Value::Opaque(s)) => Key::Opaque(s),
+        Some(Value::Opaque(s)) if one_body(store, v) => Key::Opaque(s),
         Some(Value::Null) => Key::Null,
-        None => Key::Unread(v),
+        Some(Value::Opaque(_)) | None => Key::Unread(v),
     }
 }

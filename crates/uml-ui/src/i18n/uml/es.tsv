@@ -312,14 +312,6 @@ plural		{name} classifies {n} object.	{name} clasifica {n} objeto.|{name} clasif
 plural		{name} classifies the object {objects}.	{name} clasifica el objeto {objects}.|{name} clasifica los objetos {objects}.
 plural		{name} classifies {n} link.	{name} clasifica {n} enlace.|{name} clasifica {n} enlaces.
 plural		{name} classifies the link {links}.	{name} clasifica el enlace {links}.|{name} clasifica los enlaces {links}.
-plural		Values on {n} object don't fit {name} [{bounds}].	Los valores en {n} objeto no encajan en {name} [{bounds}].|Los valores en {n} objetos no encajan en {name} [{bounds}].
-plural		Values on {n} literal don't fit {name} [{bounds}].	Los valores en {n} literal no encajan en {name} [{bounds}].|Los valores en {n} literales no encajan en {name} [{bounds}].
-plural		Values on the object {objects} don't fit {name} [{bounds}].	Los valores en el objeto {objects} no encajan en {name} [{bounds}].|Los valores en los objetos {objects} no encajan en {name} [{bounds}].
-plural		Values on the literal {literals} don't fit {name} [{bounds}].	Los valores en el literal {literals} no encajan en {name} [{bounds}].|Los valores en los literales {literals} no encajan en {name} [{bounds}].
-plural		{n} object sets {name} to one value twice.	{n} objeto asigna a {name} un mismo valor dos veces.|{n} objetos asignan a {name} un mismo valor dos veces.
-plural		{n} literal sets {name} to one value twice.	{n} literal asigna a {name} un mismo valor dos veces.|{n} literales asignan a {name} un mismo valor dos veces.
-plural		The object {objects} sets {name} to one value twice.	El objeto {objects} asigna a {name} un mismo valor dos veces.|Los objetos {objects} asignan a {name} un mismo valor dos veces.
-plural		The literal {literals} sets {name} to one value twice.	El literal {literals} asigna a {name} un mismo valor dos veces.|Los literales {literals} asignan a {name} un mismo valor dos veces.
 plural		{n} object sets {property} to {named}.	{n} objeto asigna {named} a {property}.|{n} objetos asignan {named} a {property}.
 plural		{n} literal sets {property} to {named}.	{n} literal asigna {named} a {property}.|{n} literales asignan {named} a {property}.
 plural		The object {objects} sets {property} to {named}.	El objeto {objects} asigna {named} a {property}.|Los objetos {objects} asignan {named} a {property}.
@@ -327,8 +319,6 @@ plural		The literal {literals} sets {property} to {named}.	El literal {literals}
 plural		Change it in the file first.	Cámbialo antes en el archivo.|Cámbialos antes en el archivo.
 plural		Remove it first.	Elimínalo primero.|Elimínalos primero.
 plural		Clear the value first.	Borra primero el valor.|Borra primero los valores.
-str		Change the values first.	Cambia primero los valores.
-str		Remove the repeats first.	Elimina primero las repeticiones.
 plural		Values on {n} element don't fit {name} [{bounds}].	Los valores en {n} elemento no encajan en {name} [{bounds}].|Los valores en {n} elementos no encajan en {name} [{bounds}].
 plural		{n} element sets {name} to one value twice.	{n} elemento asigna a {name} un mismo valor dos veces.|{n} elementos asignan a {name} un mismo valor dos veces.
 str		The literal {literal} is the value of {property} in «{stereotype}» on {element}. Set another value there first.	El literal {literal} es el valor de {property} en «{stereotype}» sobre {element}. Pon allí otro valor primero.

@@ -312,14 +312,6 @@ plural		{name} classifies {n} object.	{name} classifie {n} objet.|{name} classif
 plural		{name} classifies the object {objects}.	{name} classifie l’objet {objects}.|{name} classifie les objets {objects}.
 plural		{name} classifies {n} link.	{name} classifie {n} lien.|{name} classifie {n} liens.
 plural		{name} classifies the link {links}.	{name} classifie le lien {links}.|{name} classifie les liens {links}.
-plural		Values on {n} object don't fit {name} [{bounds}].	Les valeurs sur {n} objet ne conviennent pas à {name} [{bounds}].|Les valeurs sur {n} objets ne conviennent pas à {name} [{bounds}].
-plural		Values on {n} literal don't fit {name} [{bounds}].	Les valeurs sur {n} littéral ne conviennent pas à {name} [{bounds}].|Les valeurs sur {n} littéraux ne conviennent pas à {name} [{bounds}].
-plural		Values on the object {objects} don't fit {name} [{bounds}].	Les valeurs sur l’objet {objects} ne conviennent pas à {name} [{bounds}].|Les valeurs sur les objets {objects} ne conviennent pas à {name} [{bounds}].
-plural		Values on the literal {literals} don't fit {name} [{bounds}].	Les valeurs sur le littéral {literals} ne conviennent pas à {name} [{bounds}].|Les valeurs sur les littéraux {literals} ne conviennent pas à {name} [{bounds}].
-plural		{n} object sets {name} to one value twice.	{n} objet donne deux fois la même valeur à {name}.|{n} objets donnent deux fois la même valeur à {name}.
-plural		{n} literal sets {name} to one value twice.	{n} littéral donne deux fois la même valeur à {name}.|{n} littéraux donnent deux fois la même valeur à {name}.
-plural		The object {objects} sets {name} to one value twice.	L’objet {objects} donne deux fois la même valeur à {name}.|Les objets {objects} donnent deux fois la même valeur à {name}.
-plural		The literal {literals} sets {name} to one value twice.	Le littéral {literals} donne deux fois la même valeur à {name}.|Les littéraux {literals} donnent deux fois la même valeur à {name}.
 plural		{n} object sets {property} to {named}.	{n} objet donne la valeur {named} à {property}.|{n} objets donnent la valeur {named} à {property}.
 plural		{n} literal sets {property} to {named}.	{n} littéral donne la valeur {named} à {property}.|{n} littéraux donnent la valeur {named} à {property}.
 plural		The object {objects} sets {property} to {named}.	L’objet {objects} donne la valeur {named} à {property}.|Les objets {objects} donnent la valeur {named} à {property}.
@@ -327,8 +319,6 @@ plural		The literal {literals} sets {property} to {named}.	Le littéral {literal
 plural		Change it in the file first.	Modifiez-le d’abord dans le fichier.|Modifiez-les d’abord dans le fichier.
 plural		Remove it first.	Supprimez-le d’abord.|Supprimez-les d’abord.
 plural		Clear the value first.	Effacez d’abord la valeur.|Effacez d’abord les valeurs.
-str		Change the values first.	Modifiez d’abord les valeurs.
-str		Remove the repeats first.	Supprimez d’abord les répétitions.
 plural		Values on {n} element don't fit {name} [{bounds}].	Les valeurs sur {n} élément ne conviennent pas à {name} [{bounds}].|Les valeurs sur {n} éléments ne conviennent pas à {name} [{bounds}].
 plural		{n} element sets {name} to one value twice.	{n} élément donne deux fois la même valeur à {name}.|{n} éléments donnent deux fois la même valeur à {name}.
 str		The literal {literal} is the value of {property} in «{stereotype}» on {element}. Set another value there first.	Le littéral {literal} est la valeur de {property} dans «{stereotype}» sur {element}. Donnez-y d’abord une autre valeur.

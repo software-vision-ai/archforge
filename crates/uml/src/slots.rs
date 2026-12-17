@@ -83,7 +83,7 @@ fn given_by(store: &Store, c: Obj) -> Vec<Obj> {
 }
 
 /// `c`, then the classifiers it specializes at any depth, the nearest first, each read as it is reached.
-fn with_generals(store: &Store, c: Obj) -> impl Iterator<Item = Obj> + '_ {
+pub(crate) fn with_generals(store: &Store, c: Obj) -> impl Iterator<Item = Obj> + '_ {
     let (mut next, mut seen) = (VecDeque::from([c]), BTreeSet::from([c]));
     std::iter::from_fn(move || {
         let at = next.pop_front()?;

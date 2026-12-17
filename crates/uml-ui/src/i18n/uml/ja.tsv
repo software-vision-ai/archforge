@@ -312,14 +312,6 @@ plural		{name} classifies {n} object.	{name} は {n} 個のオブジェクトの
 plural		{name} classifies the object {objects}.	{name} はオブジェクト {objects} の分類子です。
 plural		{name} classifies {n} link.	{name} は {n} 個のリンクの分類子です。
 plural		{name} classifies the link {links}.	{name} はリンク {links} の分類子です。
-plural		Values on {n} object don't fit {name} [{bounds}].	{n} 個のオブジェクトの値が {name} [{bounds}] に合いません。
-plural		Values on {n} literal don't fit {name} [{bounds}].	{n} 個のリテラルの値が {name} [{bounds}] に合いません。
-plural		Values on the object {objects} don't fit {name} [{bounds}].	オブジェクト {objects} の値が {name} [{bounds}] に合いません。
-plural		Values on the literal {literals} don't fit {name} [{bounds}].	リテラル {literals} の値が {name} [{bounds}] に合いません。
-plural		{n} object sets {name} to one value twice.	{n} 個のオブジェクトが {name} に同じ値を 2 回設定しています。
-plural		{n} literal sets {name} to one value twice.	{n} 個のリテラルが {name} に同じ値を 2 回設定しています。
-plural		The object {objects} sets {name} to one value twice.	オブジェクト {objects} が {name} に同じ値を 2 回設定しています。
-plural		The literal {literals} sets {name} to one value twice.	リテラル {literals} が {name} に同じ値を 2 回設定しています。
 plural		{n} object sets {property} to {named}.	{n} 個のオブジェクトが {property} を {named} に設定しています。
 plural		{n} literal sets {property} to {named}.	{n} 個のリテラルが {property} を {named} に設定しています。
 plural		The object {objects} sets {property} to {named}.	オブジェクト {objects} が {property} を {named} に設定しています。
@@ -327,8 +319,6 @@ plural		The literal {literals} sets {property} to {named}.	リテラル {literal
 plural		Change it in the file first.	先にファイルで変更してください。
 plural		Remove it first.	先に削除してください。
 plural		Clear the value first.	先に値を消去してください。
-str		Change the values first.	先に値を変更してください。
-str		Remove the repeats first.	先に重複を削除してください。
 plural		Values on {n} element don't fit {name} [{bounds}].	{n} 個の要素の値が {name} [{bounds}] に合いません。
 plural		{n} element sets {name} to one value twice.	{n} 個の要素が {name} に同じ値を 2 回設定しています。
 str		The literal {literal} is the value of {property} in «{stereotype}» on {element}. Set another value there first.	リテラル {literal} は {element} の «{stereotype}» にある {property} の値です。先にそこへ別の値を設定してください。

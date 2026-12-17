@@ -622,7 +622,7 @@ pub fn reshape_refusal(store: &Store, property: Obj, ty: Option<Obj>, bounds: (u
 
 /// How the values set on one instance break the bounds and uniqueness their property would take.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Misfit {
+enum Misfit {
     /// Fewer or more of them than the bounds take.
     Count,
     /// As many as the bounds take, one of them twice while they are unique.
@@ -633,7 +633,7 @@ pub(crate) enum Misfit {
 /// fewer or more of them, counted first, or one twice while they are `unique`, each told apart by
 /// what it is, never by its text ([`crate::values::key`]), read once and looked up among those read
 /// before it.
-pub(crate) fn misfit(store: &Store, vs: &[Obj], (lower, upper): (u64, Option<u64>), unique: bool) -> Option<Misfit> {
+fn misfit(store: &Store, vs: &[Obj], (lower, upper): (u64, Option<u64>), unique: bool) -> Option<Misfit> {
     let n = u64::try_from(vs.len()).unwrap_or(u64::MAX);
     if n < lower || upper.is_some_and(|u| n > u) {
         return Some(Misfit::Count);
