@@ -303,3 +303,172 @@ fn the_connect_handle_draws_a_link_from_an_object_and_a_relationship_from_a_clas
     assert_eq!((notice(&h), links(&h).len()), (None, 1));
     assert_eq!(h.state().session.as_ref().unwrap().undo_label(), Some("Add association"));
 }
+
+/// The hint at the canvas's top, its first text.
+fn hint(h: &Harness<'static, Shell>) -> Option<String> {
+    let bar = h.state().widgets().iter().find(|w| w.id == "workspace.canvas.gestureHint")?.id.clone();
+    texts_in(h, rect_of(h, &bar)).into_iter().next().map(|(t, _)| t)
+}
+
+/// A 3-ary association Adoption of a keeper and a witness, both Persons, and a pet, a Dog.
+fn adoption(h: &mut Harness<'static, Shell>, ids: &Ids) -> String {
+    let a = run(h, "uml.association.add-nary", json!({ "name": "Adoption", "classes": [ids["Person"], ids["Person"], ids["Dog"]] }));
+    for (end, role) in ["keeper", "witness", "pet"].into_iter().enumerate() {
+        run(h, "uml.association.set-end", json!({ "association": a, "end": end, "role": role }));
+    }
+    a
+}
+
+/// Clicks the cards `keys` in turn with the Link tool, each a click of its own.
+fn pick(h: &mut Harness<'static, Shell>, ids: &Ids, keys: &[&str]) {
+    press(h, "workspace.tools.object-link");
+    for key in keys {
+        let at = card(h, ids, key);
+        click(h, at);
+        rest(h);
+    }
+}
+
+/// Objects clicked in turn are a draft that nothing of is in the model: the hint at the top counts
+/// its ends, Backspace takes the last back. Enter on three draws the 3-ary link as one undo step, its
+/// diamond among their cards with a leg to each, selected, the tool put down. In light and dark.
+#[test]
+fn objects_clicked_in_turn_draw_a_link_of_three() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, ids) = family(theme);
+        adoption(&mut h, &ids);
+        let revision = |h: &Harness<'static, Shell>| h.state().session.as_ref().unwrap().revision();
+        let (before, edges, cards) = (revision(&h), edge_count(&h), node_ids(&h).len());
+        press(&mut h, "workspace.tools.object-link");
+        assert_eq!(hint(&h).as_deref(), Some("Link: drag from one object to another, or click each in turn"), "{theme:?}");
+        pick(&mut h, &ids, &["card:don"]);
+        assert_eq!(hint(&h).as_deref(), Some("Link · 1 end — click an object for the next end"), "{theme:?}");
+        key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+        assert_eq!(notice(&h).as_deref(), Some("A link joins two objects or more: click another object"), "{theme:?}: one is too few");
+        pick(&mut h, &ids, &["card:jim", "card:jim", "card:rex"]);
+        assert_eq!(hint(&h).as_deref(), Some("Link · 4 ends — click an object for the next end"), "{theme:?}");
+        key(&mut h, egui::Key::Backspace, egui::Modifiers::NONE);
+        key(&mut h, egui::Key::Backspace, egui::Modifiers::NONE);
+        assert_eq!(hint(&h).as_deref(), Some("Link · 2 ends — click an object for the next end"), "{theme:?}");
+        pick(&mut h, &ids, &["card:rex"]);
+        assert_eq!(revision(&h), before, "{theme:?}: nothing in the model yet");
+        key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+        assert_eq!((notice(&h), links(&h)), (None, vec!["Adoption(don, jim, rex)".to_string()]), "{theme:?}");
+        assert_eq!((edge_count(&h), node_ids(&h).len()), (edges + 3, cards + 1), "{theme:?}: a diamond and three legs");
+        assert_eq!((h.state().canvas.tool, hint(&h)), (archforge_shell_api::canvas::Tool::Select, None), "{theme:?}");
+        let s = h.state().session.as_ref().unwrap();
+        assert_eq!(s.undo_label(), Some("Add link"), "{theme:?}");
+        let link = selected(&h).expect("the link is selected");
+        let diamond = node_bounds(&h, &node_on(&h, &link, &ids["diagram"]));
+        let centroid = ["card:don", "card:jim", "card:rex"].map(|k| node_bounds(&h, &ids[k]).center());
+        let mean = |f: fn(&(f64, f64)) -> f64| centroid.iter().map(f).sum::<f64>() / 3.0;
+        assert!((diamond.center().0 - mean(|c| c.0)).abs() <= 1.0 && (diamond.center().1 - mean(|c| c.1)).abs() <= 1.0, "{theme:?}: {diamond:?}");
+        h.state_mut().session.as_mut().unwrap().undo().unwrap();
+        h.run();
+        assert_eq!((links(&h).len(), edge_count(&h), node_ids(&h).len()), (0, edges, cards), "{theme:?}: one step takes all back");
+    }
+}
+
+/// Two objects clicked and Enter, or a double click on the second, draw the binary link a drag
+/// between them does; an object clicked twice is linked to itself.
+#[test]
+fn two_objects_clicked_draw_a_binary_link() {
+    let (mut h, ids) = family(ThemeKind::Light);
+    associate(&mut h, &ids, "", ["Person", "Person"], ["father", "son"]);
+    pick(&mut h, &ids, &["card:don", "card:jim"]);
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    assert_eq!(links(&h), ["don —father/son— jim"]);
+    pick(&mut h, &ids, &["card:jim"]);
+    let don = card(&h, &ids, "card:don");
+    double_click(&mut h, don);
+    assert_eq!(links(&h).last().map(String::as_str), Some("jim —father/son— don"));
+    pick(&mut h, &ids, &["card:don", "card:don"]);
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    assert_eq!(links(&h).last().map(String::as_str), Some("don —father/son— don"));
+    assert_eq!(h.state().canvas.tool, archforge_shell_api::canvas::Tool::Select);
+}
+
+/// The draft goes without a trace: by Escape, a click on empty canvas, and another tool. A class
+/// clicked is refused in words and leaves the draft as it was, and so is a draft no association has
+/// ends for, named object by object. Several that fit are asked in the menu, as after a drag.
+#[test]
+fn a_links_draft_is_dropped_refused_or_asked_about() {
+    let (mut h, mut ids) = family(ThemeKind::Light);
+    let class = run(&mut h, "diagram.place", json!({ "diagram": ids["diagram"], "element": ids["Person"], "x": 800, "y": 400 }));
+    ids.insert("card:Person", class);
+    h.run();
+    let empty = card(&h, &ids, "card:don") + egui::vec2(0.0, 300.0);
+    pick(&mut h, &ids, &["card:don", "card:jim"]);
+    key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    assert_eq!((hint(&h), h.state().canvas.tool), (None, archforge_shell_api::canvas::Tool::Select));
+    pick(&mut h, &ids, &["card:don"]);
+    click(&mut h, empty);
+    assert_eq!((hint(&h), h.state().canvas.tool), (None, archforge_shell_api::canvas::Tool::Select));
+    pick(&mut h, &ids, &["card:don"]);
+    press(&mut h, "workspace.tools.object");
+    press(&mut h, "workspace.tools.object-link");
+    assert_eq!(hint(&h).as_deref(), Some("Link: drag from one object to another, or click each in turn"), "another tool drops it");
+    pick(&mut h, &ids, &["card:don", "card:Person"]);
+    assert_eq!(notice(&h).as_deref(), Some("A link joins objects; the Relationship tool joins classes"));
+    assert_eq!(hint(&h).as_deref(), Some("Link · 1 end — click an object for the next end"));
+    pick(&mut h, &ids, &["card:jim", "card:rex"]);
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    assert_eq!(notice(&h).as_deref(), Some("No association has an end for each of don : Person, jim : Person, rex : Dog."));
+    assert_eq!(hint(&h).as_deref(), Some("Link · 3 ends — click an object for the next end"), "the draft stays");
+    adoption(&mut h, &ids);
+    let guard = run(&mut h, "uml.association.add-nary", json!({ "name": "Walk", "classes": [ids["Dog"], ids["Person"], ids["Person"]] }));
+    h.run();
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    assert_eq!(
+        choices(&h),
+        [["Adoption", "keeper = don, witness = jim, pet = rex"], ["Walk", "dog = rex, person = don, person2 = jim"]],
+        "asked at the last object"
+    );
+    press(&mut h, &format!("{CHOICES}.1"));
+    let st = h.state().session.as_ref().unwrap().doc();
+    let of = archforge_uml::links::all_links(st).first().and_then(|l| archforge_uml::links::association_of(st, *l)).and_then(|a| st.uuid(a).ok());
+    assert_eq!(of.map(|a| a.to_string()), Some(guard));
+}
+
+/// The paths stroked in the accent among the cards of [`family`]: each one's points, and whether it
+/// is closed.
+fn accent_paths(h: &Harness<'static, Shell>, theme: ThemeKind, ids: &Ids) -> Vec<(Vec<egui::Pos2>, bool)> {
+    let accent = archforge_ui_egui::ux::palette(theme == ThemeKind::Dark).accent;
+    let cards = ["card:don", "card:jim", "card:rex"].map(|k| rect_of(h, &format!("workspace.canvas.node.{}", ids[k])));
+    let among = cards[0].union(cards[1]).union(cards[2]);
+    fn walk(s: &egui::Shape, accent: egui::Color32, within: egui::Rect, out: &mut Vec<(Vec<egui::Pos2>, bool)>) {
+        match s {
+            egui::Shape::Path(p) if matches!(p.stroke.color, egui::epaint::ColorMode::Solid(c) if c == accent) => {
+                if p.points.iter().all(|at| within.contains(*at)) {
+                    out.push((p.points.clone(), p.closed));
+                }
+            }
+            egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, accent, within, out)),
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    h.output().shapes.iter().for_each(|c| walk(&c.shape, accent.into(), among, &mut out));
+    out
+}
+
+/// While objects are clicked the canvas shows what the link will be: two are joined by a line, three
+/// by a diamond with a leg to each. In light and dark.
+#[test]
+fn a_links_draft_is_previewed_as_the_link_it_will_be() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, ids) = family(theme);
+        let drawn = |h: &Harness<'static, Shell>| {
+            let (closed, open): (Vec<_>, Vec<_>) = accent_paths(h, theme, &ids).into_iter().partition(|(_, closed)| *closed);
+            (closed.len(), open.into_iter().map(|(points, _)| points).collect::<Vec<_>>())
+        };
+        pick(&mut h, &ids, &["card:don"]);
+        assert_eq!(drawn(&h), (0, vec![]), "{theme:?}: one alone");
+        pick(&mut h, &ids, &["card:jim"]);
+        let [don, jim] = ["card:don", "card:jim"].map(|k| rect_of(&h, &format!("workspace.canvas.node.{}", ids[k])));
+        assert_eq!(drawn(&h), (0, vec![vec![don.right_center(), jim.left_center()]]), "{theme:?}: a line between the two");
+        pick(&mut h, &ids, &["card:rex"]);
+        let (diamonds, legs) = drawn(&h);
+        assert_eq!((diamonds, legs.len()), (1, 3), "{theme:?}: a diamond and a leg to each");
+    }
+}

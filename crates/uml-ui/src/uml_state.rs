@@ -192,8 +192,8 @@ pub struct UmlState {
     pub nary: Option<crate::uml_nary::Nary>,
     /// The context menu of an n-ary association's diamond or leg, at a screen point (AR-128).
     pub nary_menu: Option<(Pos2, Uuid)>,
-    /// The several links a drawing of one may make, while their menu is open (AR-965).
-    pub choosing: Option<crate::uml_link_draw::Choosing>,
+    /// A link being drawn, its objects clicked so far or the menu of the several it may be (AR-965).
+    pub link: Option<crate::uml_link_draw::Linking>,
     /// The chooser of a new dependency's supplier, Class or Package, open where its line was let go
     /// on empty canvas.
     pub supplier: Option<crate::uml_supplier::Pending>,
@@ -258,7 +258,7 @@ impl NotationState for UmlState {
 
     /// An editor card open, a binding drafted, the question removing an n-ary end asks, a
     /// stereotype's value, an object's or an association's ends typed and not written, a member typed in place,
-    /// or an n-ary association being drawn. An association's ends count only while they hold
+    /// or an n-ary association or a link being drawn. An association's ends count only while they hold
     /// something not yet written, so an open Modifiers fold stops nothing; a selection moved on has
     /// ended them ([`crate::uml_relate::finish_ends`]).
     fn editing(&self) -> bool {
@@ -270,6 +270,7 @@ impl NotationState for UmlState {
             || self.ends.as_ref().is_some_and(crate::uml_relate::EndsEdit::unwritten)
             || self.inline.is_some()
             || self.nary.is_some()
+            || self.link.is_some()
     }
 
     /// An object's value, a stereotype's value, or an association end's role or multiplicity typed and
@@ -347,7 +348,7 @@ impl NotationState for UmlState {
         self.inline.is_some()
             || self.line_menu.is_some()
             || self.nary_menu.is_some()
-            || self.choosing.is_some()
+            || matches!(self.link, Some(crate::uml_link_draw::Linking::Choosing { .. }))
             || self.supplier.is_some()
             || self.convert.is_some()
     }
@@ -363,14 +364,14 @@ impl NotationState for UmlState {
         menu == menus::STEREOTYPE_PICK || menu.index_in(menus::SLOT_OBJECT).is_some()
     }
 
-    /// An n-ary association being drawn, its menu and that of the links a drawing may make end with
-    /// the project they were on (AR-128, AR-965);
+    /// An n-ary association or a link being drawn, and their menus, end with the project they were on
+    /// (AR-128, AR-965);
     /// the effective request pending is cancelled and the results kept stay
     /// ([`crate::effective::worker::Worker::park`]).
     fn set_aside(&mut self) {
         self.nary = None;
         self.nary_menu = None;
-        self.choosing = None;
+        self.link = None;
         self.effective.park();
     }
 

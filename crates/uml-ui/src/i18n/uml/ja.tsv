@@ -912,6 +912,10 @@ str		A link joins objects; the Relationship tool joins classes	リンクはオ�
 str		A link joins two objects: let it go on an object	リンクは 2 つのオブジェクトを結びます。オブジェクトの上で放してください
 str		No association joins {first} and {second}. Draw one between their classes first.	{first} と {second} を結ぶ関連がありません。先にそれらのクラスの間に関連を描いてください。
 str		No association has an end for each of {objects}.	{objects} のそれぞれに端を持つ関連がありません。
+str		A link joins two objects or more: click another object	リンクは 2 つ以上のオブジェクトを結びます。別のオブジェクトをクリックしてください
+str		Link: drag from one object to another, or click each in turn	リンク: オブジェクトから別のオブジェクトへドラッグするか、順にクリックします
+str		Enter finishes at 2+ · Backspace drops the last · Esc cancels	2 つ以上で Enter で完了 · Backspace で最後を取り消し · Esc でキャンセル
+plural		Link · {n} end — click an object for the next end	リンク · 端 {n} 個 — 次の端のオブジェクトをクリック
 str		Link · in package {package} · model	リンク · パッケージ {package} 内 · モデル
 str		This link	このリンク
 str		On this link · {n}	このリンク · {n}

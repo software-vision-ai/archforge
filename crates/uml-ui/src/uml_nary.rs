@@ -36,7 +36,7 @@ use crate::uml_relate::Relate;
 use crate::uml_state::menus;
 use crate::uml_state::{UmlState, uml, uml_mut};
 use crate::ux::{self, Palette, icons, types};
-use archforge_shell_api::canvas::{Drawing, Look, Tool, View, look_of, title_line};
+use archforge_shell_api::canvas::{Drawing, Look, Tool, View, along, exit_point, look_of, title_line};
 use archforge_shell_api::cx::{Ctx, CtxRef};
 use archforge_shell_api::editing::Action;
 use archforge_shell_api::i18n::{fmt, tr, trn};
@@ -117,7 +117,7 @@ pub fn armed(cx: &CtxRef) -> bool {
 
 /// Whether the diagram the canvas shows is a UML structure diagram, by the kind the diagram
 /// records.
-fn on_class_diagram(cx: &CtxRef) -> bool {
+pub(crate) fn on_class_diagram(cx: &CtxRef) -> bool {
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return false };
     let kind = cx.canvas.active.and_then(|id| store.by_uuid(id)).and_then(|d| store.get(d, archforge_diagram::diagram::KIND).ok());
     kind.is_some_and(|k| k.as_str() == Some(archforge_uml::STRUCTURE_DIAGRAM))
@@ -292,15 +292,9 @@ pub(crate) fn cancel(cx: &mut Ctx) {
     cx.canvas.tool = Tool::Select;
 }
 
-/// The draft's cards on screen, in its order, where the store still has them.
-fn cards(cx: &Ctx, view: View, ends: &[DraftEnd]) -> Vec<Rect> {
-    let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return Vec::new() };
-    ends.iter().filter_map(|e| store.by_uuid(e.node)).map(|n| view.rect(&archforge_diagram::grid::bounds_of(store, n))).collect()
-}
-
-/// Where the diamond of an association with ends at `cards` goes, in diagram units: centred on the
-/// cards' centroid, at the design's size.
-fn diamond_place(cards: &[archforge_diagram::Rect]) -> Option<archforge_diagram::Rect> {
+/// Where the diamond of an association or a link with ends at `cards` goes, in diagram units: centred
+/// on the cards' centroid, at the design's size.
+pub(crate) fn diamond_place(cards: &[archforge_diagram::Rect]) -> Option<archforge_diagram::Rect> {
     if cards.is_empty() {
         return None;
     }
@@ -325,9 +319,8 @@ pub(crate) fn finish(cx: &mut Ctx, d: Obj) {
     let Some(session) = cx.session.as_mut() else { return };
     let store = session.doc();
     let Some(diagram) = uuid(store, d) else { return };
-    let rects: Vec<archforge_diagram::Rect> =
-        ends.iter().filter_map(|e| store.by_uuid(e.node)).map(|n| archforge_diagram::grid::bounds_of(store, n)).collect();
-    let Some(place) = diamond_place(&rects) else { return };
+    let picked: Vec<Uuid> = ends.iter().map(|e| e.node).collect();
+    let Some(place) = diamond_place(&cards(store, &picked)) else { return };
     let classes: Vec<String> = ends.iter().map(|e| e.class.to_string()).collect();
     let nodes: Vec<String> = ends.iter().map(|e| e.node.to_string()).collect();
     let out = session.batch(&tr("Add n-ary association"), |b| {
@@ -335,15 +328,7 @@ pub(crate) fn finish(cx: &mut Ctx, d: Obj) {
         let id = a.get("id").and_then(|i| i.as_str()).unwrap_or_default().to_string();
         let made: Vec<String> =
             a.get("ends").and_then(|e| e.as_array()).into_iter().flatten().filter_map(|e| e.as_str().map(str::to_string)).collect();
-        let n = b.execute(
-            "diagram.place",
-            &json!({ "diagram": diagram.to_string(), "element": id, "x": place.x, "y": place.y, "width": place.width, "height": place.height }),
-        )?;
-        let diamond = n.get("id").and_then(|i| i.as_str()).unwrap_or_default().to_string();
-        for (end, card) in made.iter().zip(&nodes) {
-            b.execute("diagram.connect", &json!({ "diagram": diagram.to_string(), "element": end, "source": diamond, "target": card }))?;
-        }
-        Ok(())
+        place_diamond(b, &diagram.to_string(), &id, &place, made.iter().zip(&nodes))
     });
     match out {
         Ok(o) => {
@@ -360,6 +345,24 @@ pub(crate) fn finish(cx: &mut Ctx, d: Obj) {
         // Refused, the draft stays for another try and the model is as it was.
         Err(e) => cx.canvas.notice = Some(archforge_shell_api::panels::refusal(cx.notation_uis, &e)),
     }
+}
+
+/// Shows `element`, an association or a link of three ends or more, on `diagram` as its diamond at
+/// `place`, with a leg to the card of each of its ends: `legs` pairs an end, or a link's slot, with a
+/// node.
+pub(crate) fn place_diamond<'l, V: archforge_engine::View<Store>>(
+    b: &mut archforge_engine::Batch<'_, Store, V>,
+    diagram: &str,
+    element: &str,
+    place: &archforge_diagram::Rect,
+    legs: impl Iterator<Item = (&'l String, &'l String)>,
+) -> Result<(), archforge_engine::EngineError> {
+    let at = json!({ "diagram": diagram, "element": element, "x": place.x, "y": place.y, "width": place.width, "height": place.height });
+    let made = b.execute("diagram.place", &at)?;
+    for (end, card) in legs {
+        b.execute("diagram.connect", &json!({ "diagram": diagram, "element": end, "source": made.get("id"), "target": card }))?;
+    }
+    Ok(())
 }
 
 /// The keys while something n-ary is under way on diagram `d`: with a draft, Enter finishes,
@@ -500,71 +503,119 @@ pub(crate) fn onto_diamond(rect: Rect, tip: Pos2, towards: Pos2) -> Option<Pos2>
     best.map(|t| tip + dir * t)
 }
 
-/// The draft as the canvas previews it on diagram `d` (A3): from the second end a diamond at the
-/// cards' centroid and a solid leg to each card, its role and `*` beside the card; a dashed leg to
-/// the pointer, and the class under it ringed. Drawn by the shell alone: nothing is in the model.
+/// The draft as the canvas previews it on diagram `d` ([`Preview`]), each end's role and `*` beside
+/// its card.
 fn draw_draft(cx: &Ctx, paint: &egui::Painter, p: &Palette, view: View, d: Obj, pointer: Option<Pos2>) {
+    let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
     let ends = draft(cx);
-    let Some((store, notations)) = cx.session.as_ref().map(|s| (s.doc(), s.view())) else { return };
-    let z = view.zoom;
-    let stroke = Stroke::new((1.5 * z).clamp(1.0, 3.0), p.accent);
-    let dashed = |paint: &egui::Painter, a: Pos2, b: Pos2| {
-        paint.extend(egui::Shape::dashed_line(&[a, b], Stroke::new((1.2 * z).clamp(1.0, 2.5), p.accent), 5.0 * z.max(0.5), 4.0 * z.max(0.5)));
-    };
-    // The class under the pointer, ringed as the next end.
-    let target = pointer.and_then(|at| {
-        let grid = archforge_shell_api::canvas::grid(store, notations, d);
-        let (x, y) = view.to_canvas(at);
-        match archforge_shell_api::editing::hit(store, notations, &grid, x, y) {
-            Some(archforge_diagram::Hit::Node(n)) if crate::uml_relate::end_of_node(Relate::NAry, store, uuid(store, n)?).is_some() => {
-                Some(view.rect(&archforge_diagram::grid::bounds_of(store, n)))
-            }
-            _ => None,
-        }
-    });
-    if let Some(t) = target {
-        paint.rect_stroke(t.expand(3.0), 6.0, Stroke::new(2.0, p.accent), StrokeKind::Outside);
-    }
-    let rects = cards(cx, view, &ends);
-    if rects.len() < 2 {
-        // One end: a dashed line from its card to the pointer.
-        if let (Some(card), Some(at)) = (rects.first(), pointer) {
-            let end = target.map_or(at, |t| archforge_shell_api::canvas::exit_point(t, card.center()));
-            dashed(paint, archforge_shell_api::canvas::exit_point(*card, end), end);
-        }
-        return;
-    }
-    let units: Vec<archforge_diagram::Rect> =
-        ends.iter().filter_map(|e| store.by_uuid(e.node)).map(|n| archforge_diagram::grid::bounds_of(store, n)).collect();
-    let Some(place) = diamond_place(&units) else { return };
-    let diamond = view.rect(&place);
+    let nodes: Vec<Uuid> = ends.iter().map(|e| e.node).collect();
     let classes: Vec<Obj> = ends.iter().filter_map(|e| store.by_uuid(e.class)).collect();
-    let names = roles(store, &classes);
-    for (card, role) in rects.iter().zip(&names) {
-        let points = leg_points(diamond, *card);
-        paint.add(egui::Shape::line(points.clone(), stroke));
-        // Beside the leg's end at the card, as a line's end texts sit: right and left of an
-        // upright leg, the role above and the multiplicity under a level one.
-        let (Some(end), Some(before)) = (points.last().copied(), points.get(points.len().saturating_sub(2)).copied()) else { continue };
-        let role_g = ux::galley(paint, role, types::SMALL.scaled(z), p.text_secondary, None);
-        let many_g = ux::galley(paint, nary::NEW_MULTIPLICITY, types::SMALL.scaled(z), p.text_secondary, None);
-        let (role_size, many_size) = (role_g.size(), many_g.size());
-        let gap = 6.0 * z;
-        let (role_at, many_at) = if (before.y - end.y).abs() > (before.x - end.x).abs() {
-            let y = if before.y > end.y { end.y + gap } else { end.y - gap - role_size.y };
-            (pos2(end.x + 2.0 * gap, y), pos2(end.x - 2.0 * gap - many_size.x, y))
-        } else {
-            let x = |w: f32| if before.x > end.x { end.x + 2.0 * gap } else { end.x - 2.0 * gap - w };
-            (pos2(x(role_size.x), end.y - gap - role_size.y), pos2(x(many_size.x), end.y + gap))
+    let texts: Vec<[String; 2]> = roles(store, &classes).into_iter().map(|role| [role, nary::NEW_MULTIPLICITY.to_string()]).collect();
+    let takes = |node: Uuid| crate::uml_relate::end_of_node(Relate::NAry, store, node).is_some();
+    Preview { nodes: &nodes, texts: &texts, diamond_from: 2, takes: &takes }.draw(cx, paint, p, view, d, pointer);
+}
+
+/// The cards of the diagram's nodes `nodes`, where `store` still has them.
+pub(crate) fn cards(store: &Store, nodes: &[Uuid]) -> Vec<archforge_diagram::Rect> {
+    nodes.iter().filter_map(|n| store.by_uuid(*n)).map(|n| archforge_diagram::grid::bounds_of(store, n)).collect()
+}
+
+/// A figure drawn click by click, as the canvas previews it (A3): a diamond at the centroid of the
+/// cards picked and a solid leg to each; a dashed leg to the pointer, and the card under it ringed
+/// where it takes the next end. Drawn by the shell alone: nothing is in the model.
+pub(crate) struct Preview<'a> {
+    /// The nodes picked so far, in order.
+    pub nodes: &'a [Uuid],
+    /// The texts above and under each leg's end at its card, in the nodes' order; none for a leg
+    /// without any.
+    pub texts: &'a [[String; 2]],
+    /// How many cards the diamond shows from; two cards short of it are joined by a line.
+    pub diamond_from: usize,
+    /// Whether a click on a node picks it.
+    pub takes: &'a dyn Fn(Uuid) -> bool,
+}
+
+impl Preview<'_> {
+    /// Draws the figure on diagram `d` in `view`, towards `pointer` while it is over the canvas.
+    pub fn draw(&self, cx: &Ctx, paint: &egui::Painter, p: &Palette, view: View, d: Obj, pointer: Option<Pos2>) {
+        let Some((store, notations)) = cx.session.as_ref().map(|s| (s.doc(), s.view())) else { return };
+        let z = view.zoom;
+        let stroke = Stroke::new((1.5 * z).clamp(1.0, 3.0), p.accent);
+        let dashed = |paint: &egui::Painter, a: Pos2, b: Pos2| {
+            paint.extend(egui::Shape::dashed_line(&[a, b], Stroke::new((1.2 * z).clamp(1.0, 2.5), p.accent), 5.0 * z.max(0.5), 4.0 * z.max(0.5)));
         };
-        paint.galley(role_at, role_g, p.text_secondary.into());
-        paint.galley(many_at, many_g, p.text_secondary.into());
-    }
-    diamond_shape(paint, diamond, p.canvas, stroke);
-    if let Some(at) = pointer.filter(|at| !diamond.contains(*at)) {
-        let end = target.map_or(at, |t| archforge_shell_api::canvas::exit_point(t, diamond.center()));
-        let from = onto_diamond(diamond, archforge_shell_api::canvas::exit_point(diamond, end), end).unwrap_or(diamond.center());
-        dashed(paint, from, end);
+        // The card under the pointer, ringed as the next end.
+        let target = pointer.and_then(|at| {
+            let grid = archforge_shell_api::canvas::grid(store, notations, d);
+            let (x, y) = view.to_canvas(at);
+            match archforge_shell_api::editing::hit(store, notations, &grid, x, y) {
+                Some(archforge_diagram::Hit::Node(n)) if (self.takes)(uuid(store, n)?) => {
+                    Some(view.rect(&archforge_diagram::grid::bounds_of(store, n)))
+                }
+                _ => None,
+            }
+        });
+        if let Some(t) = target {
+            paint.rect_stroke(t.expand(3.0), 6.0, Stroke::new(2.0, p.accent), StrokeKind::Outside);
+        }
+        let units = cards(store, self.nodes);
+        let rects: Vec<Rect> = units.iter().map(|r| view.rect(r)).collect();
+        if rects.len() < self.diamond_from {
+            // Two cards are joined by the line they would have, and the next leg leaves its middle, where
+            // the diamond comes; one card's leaves the card.
+            let towards = |from: Pos2| pointer.map(|at| target.map_or(at, |t| exit_point(t, from)));
+            match rects.as_slice() {
+                [card] => {
+                    if let Some(end) = towards(card.center()) {
+                        dashed(paint, exit_point(*card, end), end);
+                    }
+                }
+                [first, second] => {
+                    let line: Vec<Pos2> = match (self.nodes, units.first()) {
+                        ([a, b], Some(unit)) if a == b => {
+                            archforge_diagram::grid::self_loop(unit).into_iter().map(|(x, y)| view.to_screen(x, y)).collect()
+                        }
+                        _ => vec![exit_point(*first, second.center()), exit_point(*second, first.center())],
+                    };
+                    let middle = along(&line, 0.5);
+                    paint.add(egui::Shape::line(line, stroke));
+                    if let Some(end) = towards(middle) {
+                        dashed(paint, middle, end);
+                    }
+                }
+                _ => {}
+            }
+            return;
+        }
+        let Some(place) = diamond_place(&units) else { return };
+        let diamond = view.rect(&place);
+        for (i, card) in rects.iter().enumerate() {
+            let points = leg_points(diamond, *card);
+            paint.add(egui::Shape::line(points.clone(), stroke));
+            let Some([role, many]) = self.texts.get(i) else { continue };
+            // Beside the leg's end at the card, as a line's end texts sit: right and left of an
+            // upright leg, the role above and the multiplicity under a level one.
+            let (Some(end), Some(before)) = (points.last().copied(), points.get(points.len().saturating_sub(2)).copied()) else { continue };
+            let role_g = ux::galley(paint, role, types::SMALL.scaled(z), p.text_secondary, None);
+            let many_g = ux::galley(paint, many, types::SMALL.scaled(z), p.text_secondary, None);
+            let (role_size, many_size) = (role_g.size(), many_g.size());
+            let gap = 6.0 * z;
+            let (role_at, many_at) = if (before.y - end.y).abs() > (before.x - end.x).abs() {
+                let y = if before.y > end.y { end.y + gap } else { end.y - gap - role_size.y };
+                (pos2(end.x + 2.0 * gap, y), pos2(end.x - 2.0 * gap - many_size.x, y))
+            } else {
+                let x = |w: f32| if before.x > end.x { end.x + 2.0 * gap } else { end.x - 2.0 * gap - w };
+                (pos2(x(role_size.x), end.y - gap - role_size.y), pos2(x(many_size.x), end.y + gap))
+            };
+            paint.galley(role_at, role_g, p.text_secondary.into());
+            paint.galley(many_at, many_g, p.text_secondary.into());
+        }
+        diamond_shape(paint, diamond, p.canvas, stroke);
+        if let Some(at) = pointer.filter(|at| !diamond.contains(*at)) {
+            let end = target.map_or(at, |t| exit_point(t, diamond.center()));
+            let from = onto_diamond(diamond, exit_point(diamond, end), end).unwrap_or(diamond.center());
+            dashed(paint, from, end);
+        }
     }
 }
 
@@ -650,11 +701,17 @@ pub(crate) fn hint_bar(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, below:
     } else {
         return;
     };
+    draw_hint(cx, ui, p, r, below, &main, &keys);
+}
+
+/// The bar of a gesture's hint at the top of the canvas `r`, `below` under its edge: what it has so
+/// far in `main`, then what the keys do in `keys`.
+pub(crate) fn draw_hint(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, below: f32, main: &str, keys: &str) {
     let paint = ui.painter().with_clip_rect(r);
     let room = (r.width() - 32.0 - 24.0).max(0.0);
-    let main_g = ux::galley(&paint, &main, types::SMALL, p.surface, Some(room));
+    let main_g = ux::galley(&paint, main, types::SMALL, p.surface, Some(room));
     let keys_room = (room - main_g.size().x - 10.0).max(0.0);
-    let keys_g = (keys_room > 40.0).then(|| ux::galley(&paint, &keys, types::SMALL, p.text_muted, Some(keys_room)));
+    let keys_g = (keys_room > 40.0).then(|| ux::galley(&paint, keys, types::SMALL, p.text_muted, Some(keys_room)));
     let width = 12.0 + main_g.size().x + keys_g.as_ref().map_or(0.0, |g| 10.0 + g.size().x) + 12.0;
     let bar = Rect::from_min_size(pos2(r.center().x - width / 2.0, r.top() + 12.0 + below), vec2(width, 33.0));
     ux::shadow(&paint, bar, 8.0, p.shadow);

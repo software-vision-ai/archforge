@@ -610,9 +610,10 @@ impl DiagramKind for UmlKind {
         Some(row.into_iter().collect())
     }
 
-    /// An n-ary association drawn class by class, and Add end waiting on a class (AR-128).
+    /// An n-ary association drawn class by class, Add end waiting on a class (AR-128), and a link
+    /// drawn object by object (AR-965).
     fn pointer(&self, cx: &CtxRef, press: &Press<'_>) -> Option<Action> {
-        crate::uml_nary::pointer(cx, press)
+        crate::uml_nary::pointer(cx, press).or_else(|| crate::uml_link_draw::pointer(cx, press))
     }
 
     /// The menu of an n-ary association from its diamond or a leg (AR-128), and the set actions
@@ -621,9 +622,10 @@ impl DiagramKind for UmlKind {
         crate::uml_nary::secondary_click(press).or_else(|| crate::uml_sets::secondary_click(press))
     }
 
-    /// An n-ary association's drawing, or Add end: Enter, Backspace and Escape (AR-128).
+    /// An n-ary association's drawing, or Add end (AR-128), and a link's drawing (AR-965): Enter,
+    /// Backspace and Escape.
     fn keys(&self, cx: &mut Ctx, ui: &egui::Ui, d: Obj) -> bool {
-        crate::uml_nary::keys(cx, ui, d)
+        crate::uml_nary::keys(cx, ui, d) || crate::uml_link_draw::keys(cx, ui)
     }
 
     /// The classifier tool's menu of kinds.
@@ -793,9 +795,11 @@ impl DiagramKind for UmlKind {
         crate::uml_sets::place_label(cx, d, element, x, y);
     }
 
-    /// What an n-ary association's drawing has so far, or what Add end waits for (AR-128).
+    /// What an n-ary association's drawing has so far, or what Add end waits for (AR-128); what a
+    /// link's has (AR-965).
     fn hint_bar(&self, cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, below: f32) {
         crate::uml_nary::hint_bar(cx, ui, p, r, below);
+        crate::uml_link_draw::hint_bar(cx, ui, p, r, below);
     }
 }
 
@@ -1782,8 +1786,8 @@ impl NotationUi for UmlUi {
 
     /// A template binding's draft (AR-131); the member typed in place on its card (AR-122); the
     /// menu of generalization lines (AR-129), then an n-ary association's draft, its legs' end
-    /// handles and its menu (AR-128), and the chooser of a new dependency's supplier. Each closes
-    /// itself on a diagram it does not belong to.
+    /// handles and its menu (AR-128), the chooser of a new dependency's supplier, and a link being
+    /// drawn (AR-965). Each closes itself on a diagram it does not belong to.
     fn canvas_overlay(&self, cx: &mut Ctx, ui: &mut egui::Ui, layer: Layer, on: &Overlaid<'_>) {
         match layer {
             Layer::Drafts => crate::uml_bindings::draw_draft(&cx.cx_ref(), ui, on),
@@ -1794,7 +1798,7 @@ impl NotationUi for UmlUi {
                 }
                 crate::uml_nary::overlay(cx, ui, on.p, on.r, on.view, on.d);
                 crate::uml_supplier::draw(cx, ui, on);
-                crate::uml_link_draw::menu(cx, ui, on);
+                crate::uml_link_draw::overlay(cx, ui, on);
             }
             Layer::Offers => {}
         }

@@ -912,6 +912,10 @@ str		A link joins objects; the Relationship tool joins classes	链接连接对�
 str		A link joins two objects: let it go on an object	链接连接两个对象：请在对象上松开
 str		No association joins {first} and {second}. Draw one between their classes first.	没有关联连接 {first} 和 {second}。请先在它们的类之间绘制一个关联。
 str		No association has an end for each of {objects}.	没有关联为 {objects} 中的每个对象都提供一个端。
+str		A link joins two objects or more: click another object	链接连接两个或更多对象：请点击另一个对象
+str		Link: drag from one object to another, or click each in turn	链接：从一个对象拖到另一个对象，或依次点击每个对象
+str		Enter finishes at 2+ · Backspace drops the last · Esc cancels	满 2 个后按 Enter 完成 · Backspace 去掉最后一个 · Esc 取消
+plural		Link · {n} end — click an object for the next end	链接 · {n} 个端 — 点击一个对象作为下一个端
 str		Link · in package {package} · model	链接 · 位于包 {package} · 模型
 str		This link	此链接
 str		On this link · {n}	此链接上 · {n}

@@ -912,6 +912,10 @@ str		A link joins objects; the Relationship tool joins classes	Un lien joint des
 str		A link joins two objects: let it go on an object	Un lien joint deux objets : relâchez-le sur un objet
 str		No association joins {first} and {second}. Draw one between their classes first.	Aucune association ne joint {first} et {second}. Dessinez-en d’abord une entre leurs classes.
 str		No association has an end for each of {objects}.	Aucune association n’a une extrémité pour chacun de {objects}.
+str		A link joins two objects or more: click another object	Un lien joint deux objets ou plus : cliquez sur un autre objet
+str		Link: drag from one object to another, or click each in turn	Lien : glissez d’un objet à un autre, ou cliquez sur chacun tour à tour
+str		Enter finishes at 2+ · Backspace drops the last · Esc cancels	Entrée termine à partir de 2 · Retour arrière retire la dernière · Échap annule
+plural		Link · {n} end — click an object for the next end	Lien · {n} extrémité — cliquez sur un objet pour la suivante|Lien · {n} extrémités — cliquez sur un objet pour la suivante
 str		Link · in package {package} · model	Lien · dans le paquetage {package} · modèle
 str		This link	Ce lien
 str		On this link · {n}	Sur ce lien · {n}

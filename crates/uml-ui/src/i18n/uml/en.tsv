@@ -911,6 +911,10 @@ str		A link joins objects; the Relationship tool joins classes	A link joins obje
 str		A link joins two objects: let it go on an object	A link joins two objects: let it go on an object
 str		No association joins {first} and {second}. Draw one between their classes first.	No association joins {first} and {second}. Draw one between their classes first.
 str		No association has an end for each of {objects}.	No association has an end for each of {objects}.
+str		A link joins two objects or more: click another object	A link joins two objects or more: click another object
+str		Link: drag from one object to another, or click each in turn	Link: drag from one object to another, or click each in turn
+str		Enter finishes at 2+ · Backspace drops the last · Esc cancels	Enter finishes at 2+ · Backspace drops the last · Esc cancels
+plural		Link · {n} end — click an object for the next end	Link · {n} end — click an object for the next end|Link · {n} ends — click an object for the next end
 str		Link · in package {package} · model	Link · in package {package} · model
 str		This link	This link
 str		On this link · {n}	On this link · {n}

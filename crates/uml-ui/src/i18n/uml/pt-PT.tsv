@@ -912,6 +912,10 @@ str		A link joins objects; the Relationship tool joins classes	Uma ligação lig
 str		A link joins two objects: let it go on an object	Uma ligação liga dois objetos: largue-a sobre um objeto
 str		No association joins {first} and {second}. Draw one between their classes first.	Nenhuma associação liga {first} e {second}. Desenhe primeiro uma entre as suas classes.
 str		No association has an end for each of {objects}.	Nenhuma associação tem uma ponta para cada um de {objects}.
+str		A link joins two objects or more: click another object	Uma ligação liga dois ou mais objetos: clique noutro objeto
+str		Link: drag from one object to another, or click each in turn	Ligação: arraste de um objeto para outro, ou clique em cada um por ordem
+str		Enter finishes at 2+ · Backspace drops the last · Esc cancels	Enter termina a partir de 2 · Retrocesso tira a última · Esc cancela
+plural		Link · {n} end — click an object for the next end	Ligação · {n} ponta — clique num objeto para a seguinte|Ligação · {n} pontas — clique num objeto para a seguinte
 str		Link · in package {package} · model	Ligação · no pacote {package} · modelo
 str		This link	Esta ligação
 str		On this link · {n}	Nesta ligação · {n}
