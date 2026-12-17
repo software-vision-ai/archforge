@@ -52,7 +52,7 @@ const BINARY_UNNAMED: &str = "Make it binary turns it into a plain association b
 const BINARY_NAMED: &str = "Make it binary turns {name} into a plain association between {first} and {second}, keeping its name and both ends, as one undo step. Keep 3 ends, or Esc, changes nothing.";
 
 /// The UML structure diagram's tool that draws an n-ary association, as its kind names it.
-const TOOL: &str = "relationship";
+const TOOL: &str = crate::uml_relate::TOOL;
 
 /// An n-ary association under way on the canvas: a draft being drawn, or a class click awaited
 /// for a new end of an existing one.

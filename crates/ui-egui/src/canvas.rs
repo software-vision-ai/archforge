@@ -1667,10 +1667,10 @@ fn layout(shell: &Shell) -> Layout {
             (false, _) => 34.0,
         };
     }
-    // More, as wide as a tool with its chevron.
+    // More, its chevron against its mark: one button, unlike a tool and the chevron beside it.
     let more = kind.map(|k| archforge_shell_api::kinds::more_rows(k, ty)).filter(|rows| !rows.is_empty()).map(|rows| (x, rows));
     if more.is_some() {
-        x += 50.0;
+        x += MORE_TOOLS_WIDTH + 2.0;
     }
     let mut toggles = Vec::new();
     if let Some(hint) = kind.and_then(|k| k.status_marks()) {
@@ -1720,6 +1720,9 @@ const MORE: &str = "toolbar.more";
 /// What [`State::popover`](archforge_shell_api::canvas::State::popover) holds while the toolbar's
 /// More tools shows the rows of the kind's tools the diagram's type leaves off the bar (AR-961).
 pub const MORE_TOOLS: &str = "toolbar.more-tools";
+
+/// How wide the More tools button is: its mark, as wide as a tool, and its chevron.
+const MORE_TOOLS_WIDTH: f32 = 46.0;
 
 /// The control id of the More tools button.
 const MORE_TOOLS_BUTTON: &str = "workspace.tools.more-tools";
@@ -1872,7 +1875,7 @@ pub(crate) fn toolbar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
     }
     // More tools, where the type leaves some of its kind's tools off the bar: a menu of them above
     // it, as their tools' chevrons open theirs; in the accent while it is open or one is armed.
-    let more_tools = at.more.as_ref().map(|(x, rows)| (Rect::from_min_size(pos2(t.left() + x, t.top() + 9.0), vec2(48.0, 32.0)), rows));
+    let more_tools = at.more.as_ref().map(|(x, rows)| (Rect::from_min_size(pos2(t.left() + x, t.top() + 9.0), vec2(MORE_TOOLS_WIDTH, 32.0)), rows));
     if let Some((b, _)) = more_tools {
         let open = shell.canvas.popover == Some(MORE_TOOLS);
         let armed =
@@ -1891,7 +1894,7 @@ pub(crate) fn toolbar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
         for dx in [-6.0, 0.0, 6.0] {
             paint.circle_filled(pos2(b.left() + 16.0 + dx, b.center().y), 1.75, ink);
         }
-        ux::icon_in(&paint, Rect::from_min_size(pos2(b.left() + 34.0, b.top()), vec2(14.0, 32.0)), &icons::CHEVRON_SMALL, ink);
+        ux::icon_in(&paint, Rect::from_min_size(pos2(b.right() - 14.0, b.top()), vec2(14.0, 32.0)), &icons::CHEVRON_SMALL, ink);
         let hint = tr("More tools");
         let resp = control(shell, ui, MORE_TOOLS_BUTTON, "button", b, !read_only).on_hover_text(hint.as_str()).accessible_name(hint);
         if resp.clicked() {

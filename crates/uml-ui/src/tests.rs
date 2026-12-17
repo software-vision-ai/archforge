@@ -5101,8 +5101,8 @@ fn a_structure_diagrams_types_are_umls_own() {
 }
 
 /// Each type's toolbar with its More leaves no tool of a UML structure diagram out of reach: a
-/// class diagram's has Object in the classifier tool's menu and needs no More, a package diagram's
-/// leaves the classifier tool's kinds and Object to More, an object diagram's Package and the
+/// class diagram's has Object in the classifier tool's menu and Link in the Relationship tool's, and
+/// needs no More, a package diagram's leaves those and the classifier tool's kinds to More, an object diagram's Package and the
 /// Relationship tool's kinds; and every row More may show draws what it makes beside its word
 /// (AR-961, AR-945).
 #[test]
@@ -5114,14 +5114,14 @@ fn every_structure_tool_is_on_each_types_toolbar_or_in_its_more() {
     let tools = |key: &str| kind.tools_for(ty(key)).iter().map(|t| t.key).collect::<Vec<_>>();
     assert_eq!(tools(archforge_uml::CLASS_DIAGRAM_TYPE), ["classifier", "package", "relationship"]);
     let in_menus: Vec<&str> = kind.tools_for(ty(archforge_uml::CLASS_DIAGRAM_TYPE)).iter().flat_map(|t| t.also).map(|t| t.key).collect();
-    assert_eq!(in_menus, ["object"]);
+    assert_eq!(in_menus, ["object", "object-link"]);
     assert!(more_rows(&kind, ty(archforge_uml::CLASS_DIAGRAM_TYPE)).is_empty(), "a class diagram needs no More");
     assert_eq!(tools(archforge_uml::PACKAGE_DIAGRAM_TYPE), ["package", "relationship"]);
     assert_eq!(
         keys(more_rows(&kind, ty(archforge_uml::PACKAGE_DIAGRAM_TYPE))),
-        ["model.class", "model.interface", "model.enumeration", "model.data-type", "model.primitive-type", "model.object"]
+        ["model.class", "model.interface", "model.enumeration", "model.data-type", "model.primitive-type", "model.object", "model.object-link"]
     );
-    assert_eq!(tools(archforge_uml::OBJECT_DIAGRAM_TYPE), ["object", "classifier"]);
+    assert_eq!(tools(archforge_uml::OBJECT_DIAGRAM_TYPE), ["object", "object-link", "classifier"]);
     let every: Vec<&str> = kind.menu_rows().iter().flat_map(|s| s.iter()).map(|r| r.key).collect();
     let object = keys(more_rows(&kind, ty(archforge_uml::OBJECT_DIAGRAM_TYPE)));
     assert_eq!(object, every.iter().copied().filter(|k| k.starts_with("model.package") || k.starts_with("model.relate.")).collect::<Vec<_>>());

@@ -89,6 +89,8 @@ pub mod menus {
     pub fn is_of_slot(menu: MenuId) -> bool {
         [SLOT_VALUE, SLOT_OBJECT].iter().any(|kind| menu.index_in(*kind).is_some())
     }
+    /// The associations a link being drawn may be of, where several fit (AR-965).
+    pub const LINK_ASSOCIATION: MenuId = uml("link-association");
     /// The diagram a package opens to, its default (AR-584).
     pub const PACKAGE_DEFAULT: MenuId = uml("package-default");
     /// A package import's visibility, Public or Private (400-14).
@@ -190,6 +192,8 @@ pub struct UmlState {
     pub nary: Option<crate::uml_nary::Nary>,
     /// The context menu of an n-ary association's diamond or leg, at a screen point (AR-128).
     pub nary_menu: Option<(Pos2, Uuid)>,
+    /// The several links a drawing of one may make, while their menu is open (AR-965).
+    pub choosing: Option<crate::uml_link_draw::Choosing>,
     /// The chooser of a new dependency's supplier, Class or Package, open where its line was let go
     /// on empty canvas.
     pub supplier: Option<crate::uml_supplier::Pending>,
@@ -242,6 +246,7 @@ impl NotationState for UmlState {
             self.ends = None;
         }
         crate::uml_nary::retain(self, canvas, store);
+        crate::uml_link_draw::retain(self, canvas, store);
         // The chooser of a new supplier goes once its diagram no longer shows, whichever diagram or
         // none the canvas shows instead.
         if self.supplier.as_ref().is_some_and(|s| canvas.active != Some(s.diagram)) {
@@ -336,9 +341,15 @@ impl NotationState for UmlState {
     }
 
     /// A member typed in place on its card, the menu of generalization lines or of an n-ary
-    /// association, the chooser of a new dependency's supplier, or the conversion review.
+    /// association, the menu of the links a drawing may make, the chooser of a new dependency's
+    /// supplier, or the conversion review.
     fn holds_keys(&self) -> bool {
-        self.inline.is_some() || self.line_menu.is_some() || self.nary_menu.is_some() || self.supplier.is_some() || self.convert.is_some()
+        self.inline.is_some()
+            || self.line_menu.is_some()
+            || self.nary_menu.is_some()
+            || self.choosing.is_some()
+            || self.supplier.is_some()
+            || self.convert.is_some()
     }
 
     /// The conversion review (402-N4).
@@ -352,12 +363,14 @@ impl NotationState for UmlState {
         menu == menus::STEREOTYPE_PICK || menu.index_in(menus::SLOT_OBJECT).is_some()
     }
 
-    /// An n-ary association being drawn and its menu end with the project they were on (AR-128);
+    /// An n-ary association being drawn, its menu and that of the links a drawing may make end with
+    /// the project they were on (AR-128, AR-965);
     /// the effective request pending is cancelled and the results kept stay
     /// ([`crate::effective::worker::Worker::park`]).
     fn set_aside(&mut self) {
         self.nary = None;
         self.nary_menu = None;
+        self.choosing = None;
         self.effective.park();
     }
 

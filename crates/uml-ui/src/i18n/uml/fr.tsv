@@ -586,6 +586,7 @@ str		No return destination is available. Open a diagram from Models.	Aucune dest
 str		A bound can be at most {max}.	Une borne vaut au plus {max}.
 str		A class realizes only an interface	Une classe ne réalise qu’une interface
 str		A relationship joins two classes or interfaces	Une relation joint deux classes ou interfaces
+str		A relationship joins classes; the Link tool joins objects	Une relation joint des classes ; l’outil Lien joint des objets
 str		A dependency joins classes, other classifiers and packages	Une dépendance joint des classes, d’autres classificateurs et des paquetages
 str		An association joins classes and interfaces, never a package	Une association joint des classes et des interfaces, jamais un paquetage
 str		A generalization joins classifiers, never a package	Une généralisation joint des classificateurs, jamais un paquetage
@@ -906,6 +907,11 @@ str		Object · in package {package} · model	Objet · dans le paquetage {package
 str		This object	Cet objet
 str		On this object · {n}	Sur cet objet · {n}
 str	uml	Link	Lien
+str		Add link	Ajouter un lien
+str		A link joins objects; the Relationship tool joins classes	Un lien joint des objets ; l’outil Relation joint des classes
+str		A link joins two objects: let it go on an object	Un lien joint deux objets : relâchez-le sur un objet
+str		No association joins {first} and {second}. Draw one between their classes first.	Aucune association ne joint {first} et {second}. Dessinez-en d’abord une entre leurs classes.
+str		No association has an end for each of {objects}.	Aucune association n’a une extrémité pour chacun de {objects}.
 str		Link · in package {package} · model	Lien · dans le paquetage {package} · modèle
 str		This link	Ce lien
 str		On this link · {n}	Sur ce lien · {n}
@@ -1191,6 +1197,7 @@ str	access	model.data-type	Y
 str	access	model.primitive-type	T
 str	access	model.package	Q
 str	access	model.object	J
+str	access	model.object-link	W
 str	access	model.relate.association	A
 str	access	model.relate.directed	O
 str	access	model.relate.aggregation	I

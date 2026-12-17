@@ -1244,8 +1244,9 @@ fn line_ends(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, view: View,
     }
 }
 
-/// The adorners of a selected element: connect (E2), with the kind's first connect tool, and the
-/// kind's own (a new row) with its card's controls, when its card takes new rows.
+/// The adorners of a selected element: connect (E2), with the kind's first connect tool that starts
+/// a line there, and the kind's own (a new row) with its card's controls, when its card takes new
+/// rows.
 #[allow(clippy::too_many_arguments, reason = "the adorners sit beside a node over the canvas, for its kind")]
 fn adorners(
     shell: &mut Shell,
@@ -1261,11 +1262,11 @@ fn adorners(
         return;
     }
     let paint = ui.painter().with_clip_rect(r);
-    let connect = kind.tools().iter().find(|t| t.use_ == crate::kinds::ToolUse::Connect).map(|t| t.key);
+    let connects: Vec<&'static str> = kind.tools().iter().filter(|t| t.use_ == crate::kinds::ToolUse::Connect).map(|t| t.key).collect();
     // The second adorner is the element's own: a new row of its card.
     let second = shell.session.as_ref().and_then(|s| s.doc().by_uuid(entity).and_then(|e| kind.adorner(s.doc(), e)));
     let mut boxes = Vec::new();
-    if connect.is_some() {
+    if !connects.is_empty() {
         boxes.push(("connect", &icons::ADORN_CONNECT, "Connect", pos2(rect.right() + ADORNER_GAP, rect.top() - ADORNER - 6.0), true));
     }
     if let Some((key, hint)) = second {
@@ -1291,21 +1292,17 @@ fn adorners(
             shell.cx(|cx| kind.open(cx, entity, None));
         }
         // Dragging the connect adorner draws a line from this element.
-        if let Some(tool) = connect
-            && key == "connect"
-            && resp.drag_started_by(egui::PointerButton::Primary)
-            && shell.canvas.gesture.is_none()
-        {
-            // A line the tool starts nowhere at this element is said, and not begun.
-            let problem = shell.session.as_ref().and_then(|s| {
-                let store = s.doc();
-                store.by_uuid(entity).and_then(|e| kind.line_start_problem(&shell.cx_ref(), store, tool, e))
-            });
-            if let Some(why) = problem {
-                shell.canvas.notice = Some(why);
-            } else {
+        if key == "connect" && resp.drag_started_by(egui::PointerButton::Primary) && shell.canvas.gesture.is_none() {
+            let problem = |tool: &'static str| {
+                let store = shell.session.as_ref()?.doc();
+                kind.line_start_problem(&shell.cx_ref(), store, tool, store.by_uuid(entity)?)
+            };
+            // Where no tool starts a line at this element, the first says why, and none is begun.
+            if let Some(tool) = connects.iter().copied().find(|tool| problem(tool).is_none()) {
                 let from = ui.input(|i| i.pointer.press_origin()).filter(|o| o.is_finite()).unwrap_or(b.center());
                 shell.canvas.gesture = Some(Gesture::Connect { tool, from_node: node, from });
+            } else {
+                shell.canvas.notice = connects.first().and_then(|tool| problem(tool));
             }
         }
     }

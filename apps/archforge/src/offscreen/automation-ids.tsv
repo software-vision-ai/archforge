@@ -3474,6 +3474,7 @@ workspace-toolbar-package-more	menu-item	workspace.tools.more-tools.model.enumer
 workspace-toolbar-package-more	menu-item	workspace.tools.more-tools.model.data-type
 workspace-toolbar-package-more	menu-item	workspace.tools.more-tools.model.primitive-type
 workspace-toolbar-package-more	menu-item	workspace.tools.more-tools.model.object
+workspace-toolbar-package-more	menu-item	workspace.tools.more-tools.model.object-link
 workspace-toolbar-package-more	toggle	workspace.canvas.effective.toggle
 workspace-toolbar-package-more	button	workspace.panel.collapse
 workspace-toolbar-package-more	field	workspace.properties.name
@@ -3527,6 +3528,7 @@ workspace-toolbar-object	button	workspace.tools.pan
 workspace-toolbar-object	button	workspace.tools.note
 workspace-toolbar-object	button	workspace.tools.link
 workspace-toolbar-object	button	workspace.tools.object
+workspace-toolbar-object	button	workspace.tools.object-link
 workspace-toolbar-object	button	workspace.tools.classifier
 workspace-toolbar-object	button	workspace.tools.more-tools
 workspace-toolbar-object	button	workspace.tools.classifier-kinds
@@ -3585,6 +3587,7 @@ workspace-toolbar-object-more	button	workspace.tools.pan
 workspace-toolbar-object-more	button	workspace.tools.note
 workspace-toolbar-object-more	button	workspace.tools.link
 workspace-toolbar-object-more	button	workspace.tools.object
+workspace-toolbar-object-more	button	workspace.tools.object-link
 workspace-toolbar-object-more	button	workspace.tools.classifier
 workspace-toolbar-object-more	button	workspace.tools.more-tools
 workspace-toolbar-object-more	button	workspace.tools.classifier-kinds
@@ -5307,6 +5310,7 @@ workspace-relate-kinds	menu-item	workspace.relate.template-binding
 workspace-relate-kinds	menu-item	workspace.relate.package-import
 workspace-relate-kinds	menu-item	workspace.relate.package-access
 workspace-relate-kinds	menu-item	workspace.relate.package-merge
+workspace-relate-kinds	menu-item	workspace.relate.object-link
 workspace-relate-kinds	toggle	workspace.canvas.effective.toggle
 workspace-relate-kinds	button	workspace.panel.collapse
 workspace-relate-kinds	field	workspace.properties.name
@@ -6803,6 +6807,7 @@ workspace-object-cards	button	workspace.tools.pan
 workspace-object-cards	button	workspace.tools.note
 workspace-object-cards	button	workspace.tools.link
 workspace-object-cards	button	workspace.tools.object
+workspace-object-cards	button	workspace.tools.object-link
 workspace-object-cards	button	workspace.tools.classifier
 workspace-object-cards	button	workspace.tools.more-tools
 workspace-object-cards	button	workspace.tools.classifier-kinds
@@ -6864,6 +6869,7 @@ workspace-object-cards-afar	button	workspace.tools.pan
 workspace-object-cards-afar	button	workspace.tools.note
 workspace-object-cards-afar	button	workspace.tools.link
 workspace-object-cards-afar	button	workspace.tools.object
+workspace-object-cards-afar	button	workspace.tools.object-link
 workspace-object-cards-afar	button	workspace.tools.classifier
 workspace-object-cards-afar	button	workspace.tools.more-tools
 workspace-object-cards-afar	button	workspace.tools.classifier-kinds
@@ -6925,6 +6931,7 @@ workspace-object-cards-small	button	workspace.tools.pan
 workspace-object-cards-small	button	workspace.tools.note
 workspace-object-cards-small	button	workspace.tools.link
 workspace-object-cards-small	button	workspace.tools.object
+workspace-object-cards-small	button	workspace.tools.object-link
 workspace-object-cards-small	button	workspace.tools.classifier
 workspace-object-cards-small	button	workspace.tools.more-tools
 workspace-object-cards-small	button	workspace.tools.classifier-kinds
@@ -6981,6 +6988,7 @@ workspace-object-cards-large	button	workspace.tools.pan
 workspace-object-cards-large	button	workspace.tools.note
 workspace-object-cards-large	button	workspace.tools.link
 workspace-object-cards-large	button	workspace.tools.object
+workspace-object-cards-large	button	workspace.tools.object-link
 workspace-object-cards-large	button	workspace.tools.classifier
 workspace-object-cards-large	button	workspace.tools.more-tools
 workspace-object-cards-large	button	workspace.tools.classifier-kinds
@@ -7040,6 +7048,7 @@ workspace-object-cards-selected	node	workspace.canvas.node.019a2bc3-2280-7000-80
 workspace-object-cards-selected	node	workspace.canvas.node.019a2bc3-2280-7000-8000-00000000001d
 workspace-object-cards-selected	node	workspace.canvas.node.019a2bc3-2280-7000-8000-00000000001f
 workspace-object-cards-selected	node	workspace.canvas.node.019a2bc3-2280-7000-8000-000000000021
+workspace-object-cards-selected	button	workspace.canvas.adorn.connect
 workspace-object-cards-selected	toolbar	workspace.canvas.path
 workspace-object-cards-selected	button	workspace.canvas.path.0
 workspace-object-cards-selected	text	workspace.canvas.path.1
@@ -7054,6 +7063,7 @@ workspace-object-cards-selected	button	workspace.tools.pan
 workspace-object-cards-selected	button	workspace.tools.note
 workspace-object-cards-selected	button	workspace.tools.link
 workspace-object-cards-selected	button	workspace.tools.object
+workspace-object-cards-selected	button	workspace.tools.object-link
 workspace-object-cards-selected	button	workspace.tools.classifier
 workspace-object-cards-selected	button	workspace.tools.more-tools
 workspace-object-cards-selected	button	workspace.tools.classifier-kinds
@@ -7106,6 +7116,7 @@ workspace-object-slots	button	workspace.tools.pan
 workspace-object-slots	button	workspace.tools.note
 workspace-object-slots	button	workspace.tools.link
 workspace-object-slots	button	workspace.tools.object
+workspace-object-slots	button	workspace.tools.object-link
 workspace-object-slots	button	workspace.tools.classifier
 workspace-object-slots	button	workspace.tools.more-tools
 workspace-object-slots	button	workspace.tools.classifier-kinds
@@ -7152,6 +7163,7 @@ workspace-object-slots-cut	button	workspace.tools.pan
 workspace-object-slots-cut	button	workspace.tools.note
 workspace-object-slots-cut	button	workspace.tools.link
 workspace-object-slots-cut	button	workspace.tools.object
+workspace-object-slots-cut	button	workspace.tools.object-link
 workspace-object-slots-cut	button	workspace.tools.classifier
 workspace-object-slots-cut	button	workspace.tools.more-tools
 workspace-object-slots-cut	button	workspace.tools.classifier-kinds
@@ -7198,6 +7210,7 @@ workspace-object-slots-afar	button	workspace.tools.pan
 workspace-object-slots-afar	button	workspace.tools.note
 workspace-object-slots-afar	button	workspace.tools.link
 workspace-object-slots-afar	button	workspace.tools.object
+workspace-object-slots-afar	button	workspace.tools.object-link
 workspace-object-slots-afar	button	workspace.tools.classifier
 workspace-object-slots-afar	button	workspace.tools.more-tools
 workspace-object-slots-afar	button	workspace.tools.classifier-kinds
@@ -7239,6 +7252,7 @@ workspace-slot-editor	tab	workspace.tabs.019a2bc3-2280-7000-8000-000000000028
 workspace-slot-editor	button	workspace.tabs.019a2bc3-2280-7000-8000-000000000028.close
 workspace-slot-editor	canvas	workspace.canvas
 workspace-slot-editor	node	workspace.canvas.node.019a2bc3-2280-7000-8000-00000000002c
+workspace-slot-editor	button	workspace.canvas.adorn.connect
 workspace-slot-editor	toolbar	workspace.canvas.path
 workspace-slot-editor	button	workspace.canvas.path.0
 workspace-slot-editor	text	workspace.canvas.path.1
@@ -7253,6 +7267,7 @@ workspace-slot-editor	button	workspace.tools.pan
 workspace-slot-editor	button	workspace.tools.note
 workspace-slot-editor	button	workspace.tools.link
 workspace-slot-editor	button	workspace.tools.object
+workspace-slot-editor	button	workspace.tools.object-link
 workspace-slot-editor	button	workspace.tools.classifier
 workspace-slot-editor	button	workspace.tools.more-tools
 workspace-slot-editor	button	workspace.tools.classifier-kinds
@@ -7342,6 +7357,7 @@ workspace-slot-editor-typing	tab	workspace.tabs.019a2bc3-2280-7000-8000-00000000
 workspace-slot-editor-typing	button	workspace.tabs.019a2bc3-2280-7000-8000-000000000028.close
 workspace-slot-editor-typing	canvas	workspace.canvas
 workspace-slot-editor-typing	node	workspace.canvas.node.019a2bc3-2280-7000-8000-00000000002c
+workspace-slot-editor-typing	button	workspace.canvas.adorn.connect
 workspace-slot-editor-typing	toolbar	workspace.canvas.path
 workspace-slot-editor-typing	button	workspace.canvas.path.0
 workspace-slot-editor-typing	text	workspace.canvas.path.1
@@ -7356,6 +7372,7 @@ workspace-slot-editor-typing	button	workspace.tools.pan
 workspace-slot-editor-typing	button	workspace.tools.note
 workspace-slot-editor-typing	button	workspace.tools.link
 workspace-slot-editor-typing	button	workspace.tools.object
+workspace-slot-editor-typing	button	workspace.tools.object-link
 workspace-slot-editor-typing	button	workspace.tools.classifier
 workspace-slot-editor-typing	button	workspace.tools.more-tools
 workspace-slot-editor-typing	button	workspace.tools.classifier-kinds
@@ -7446,6 +7463,7 @@ workspace-slot-editor-replace	tab	workspace.tabs.019a2bc3-2280-7000-8000-0000000
 workspace-slot-editor-replace	button	workspace.tabs.019a2bc3-2280-7000-8000-000000000028.close
 workspace-slot-editor-replace	canvas	workspace.canvas
 workspace-slot-editor-replace	node	workspace.canvas.node.019a2bc3-2280-7000-8000-00000000002c
+workspace-slot-editor-replace	button	workspace.canvas.adorn.connect
 workspace-slot-editor-replace	toolbar	workspace.canvas.path
 workspace-slot-editor-replace	button	workspace.canvas.path.0
 workspace-slot-editor-replace	text	workspace.canvas.path.1
@@ -7460,6 +7478,7 @@ workspace-slot-editor-replace	button	workspace.tools.pan
 workspace-slot-editor-replace	button	workspace.tools.note
 workspace-slot-editor-replace	button	workspace.tools.link
 workspace-slot-editor-replace	button	workspace.tools.object
+workspace-slot-editor-replace	button	workspace.tools.object-link
 workspace-slot-editor-replace	button	workspace.tools.classifier
 workspace-slot-editor-replace	button	workspace.tools.more-tools
 workspace-slot-editor-replace	button	workspace.tools.classifier-kinds
@@ -7570,6 +7589,7 @@ workspace-slot-editor-narrow	button	workspace.tools.pan
 workspace-slot-editor-narrow	button	workspace.tools.note
 workspace-slot-editor-narrow	button	workspace.tools.link
 workspace-slot-editor-narrow	button	workspace.tools.object
+workspace-slot-editor-narrow	button	workspace.tools.object-link
 workspace-slot-editor-narrow	button	workspace.tools.classifier
 workspace-slot-editor-narrow	button	workspace.tools.more-tools
 workspace-slot-editor-narrow	button	workspace.tools.classifier-kinds
@@ -7671,6 +7691,7 @@ workspace-object-picker	tab	workspace.tabs.019a2bc3-2280-7000-8000-000000000019
 workspace-object-picker	button	workspace.tabs.019a2bc3-2280-7000-8000-000000000019.close
 workspace-object-picker	canvas	workspace.canvas
 workspace-object-picker	node	workspace.canvas.node.019a2bc3-2280-7000-8000-00000000001c
+workspace-object-picker	button	workspace.canvas.adorn.connect
 workspace-object-picker	toolbar	workspace.canvas.path
 workspace-object-picker	button	workspace.canvas.path.0
 workspace-object-picker	text	workspace.canvas.path.1
@@ -7685,6 +7706,7 @@ workspace-object-picker	button	workspace.tools.pan
 workspace-object-picker	button	workspace.tools.note
 workspace-object-picker	button	workspace.tools.link
 workspace-object-picker	button	workspace.tools.object
+workspace-object-picker	button	workspace.tools.object-link
 workspace-object-picker	button	workspace.tools.classifier
 workspace-object-picker	button	workspace.tools.more-tools
 workspace-object-picker	button	workspace.tools.classifier-kinds
@@ -7763,6 +7785,7 @@ workspace-object-picker-filtered	tab	workspace.tabs.019a2bc3-2280-7000-8000-0000
 workspace-object-picker-filtered	button	workspace.tabs.019a2bc3-2280-7000-8000-000000000019.close
 workspace-object-picker-filtered	canvas	workspace.canvas
 workspace-object-picker-filtered	node	workspace.canvas.node.019a2bc3-2280-7000-8000-00000000001c
+workspace-object-picker-filtered	button	workspace.canvas.adorn.connect
 workspace-object-picker-filtered	toolbar	workspace.canvas.path
 workspace-object-picker-filtered	button	workspace.canvas.path.0
 workspace-object-picker-filtered	text	workspace.canvas.path.1
@@ -7777,6 +7800,7 @@ workspace-object-picker-filtered	button	workspace.tools.pan
 workspace-object-picker-filtered	button	workspace.tools.note
 workspace-object-picker-filtered	button	workspace.tools.link
 workspace-object-picker-filtered	button	workspace.tools.object
+workspace-object-picker-filtered	button	workspace.tools.object-link
 workspace-object-picker-filtered	button	workspace.tools.classifier
 workspace-object-picker-filtered	button	workspace.tools.more-tools
 workspace-object-picker-filtered	button	workspace.tools.classifier-kinds
@@ -7851,6 +7875,7 @@ workspace-object-picker-several	tab	workspace.tabs.019a2bc3-2280-7000-8000-00000
 workspace-object-picker-several	button	workspace.tabs.019a2bc3-2280-7000-8000-000000000019.close
 workspace-object-picker-several	canvas	workspace.canvas
 workspace-object-picker-several	node	workspace.canvas.node.019a2bc3-2280-7000-8000-00000000001c
+workspace-object-picker-several	button	workspace.canvas.adorn.connect
 workspace-object-picker-several	toolbar	workspace.canvas.path
 workspace-object-picker-several	button	workspace.canvas.path.0
 workspace-object-picker-several	text	workspace.canvas.path.1
@@ -7865,6 +7890,7 @@ workspace-object-picker-several	button	workspace.tools.pan
 workspace-object-picker-several	button	workspace.tools.note
 workspace-object-picker-several	button	workspace.tools.link
 workspace-object-picker-several	button	workspace.tools.object
+workspace-object-picker-several	button	workspace.tools.object-link
 workspace-object-picker-several	button	workspace.tools.classifier
 workspace-object-picker-several	button	workspace.tools.more-tools
 workspace-object-picker-several	button	workspace.tools.classifier-kinds
@@ -7940,6 +7966,7 @@ workspace-object-picker-none	tab	workspace.tabs.019a2bc3-2280-7000-8000-00000000
 workspace-object-picker-none	button	workspace.tabs.019a2bc3-2280-7000-8000-000000000019.close
 workspace-object-picker-none	canvas	workspace.canvas
 workspace-object-picker-none	node	workspace.canvas.node.019a2bc3-2280-7000-8000-00000000001c
+workspace-object-picker-none	button	workspace.canvas.adorn.connect
 workspace-object-picker-none	toolbar	workspace.canvas.path
 workspace-object-picker-none	button	workspace.canvas.path.0
 workspace-object-picker-none	text	workspace.canvas.path.1
@@ -7954,6 +7981,7 @@ workspace-object-picker-none	button	workspace.tools.pan
 workspace-object-picker-none	button	workspace.tools.note
 workspace-object-picker-none	button	workspace.tools.link
 workspace-object-picker-none	button	workspace.tools.object
+workspace-object-picker-none	button	workspace.tools.object-link
 workspace-object-picker-none	button	workspace.tools.classifier
 workspace-object-picker-none	button	workspace.tools.more-tools
 workspace-object-picker-none	button	workspace.tools.classifier-kinds
@@ -8028,6 +8056,7 @@ workspace-object-picker-alike	tab	workspace.tabs.019a2bc3-2280-7000-8000-0000000
 workspace-object-picker-alike	button	workspace.tabs.019a2bc3-2280-7000-8000-00000000001c.close
 workspace-object-picker-alike	canvas	workspace.canvas
 workspace-object-picker-alike	node	workspace.canvas.node.019a2bc3-2280-7000-8000-00000000001f
+workspace-object-picker-alike	button	workspace.canvas.adorn.connect
 workspace-object-picker-alike	toolbar	workspace.canvas.path
 workspace-object-picker-alike	button	workspace.canvas.path.0
 workspace-object-picker-alike	text	workspace.canvas.path.1
@@ -8042,6 +8071,7 @@ workspace-object-picker-alike	button	workspace.tools.pan
 workspace-object-picker-alike	button	workspace.tools.note
 workspace-object-picker-alike	button	workspace.tools.link
 workspace-object-picker-alike	button	workspace.tools.object
+workspace-object-picker-alike	button	workspace.tools.object-link
 workspace-object-picker-alike	button	workspace.tools.classifier
 workspace-object-picker-alike	button	workspace.tools.more-tools
 workspace-object-picker-alike	button	workspace.tools.classifier-kinds
@@ -8124,6 +8154,7 @@ workspace-object-picker-narrow	tab	workspace.tabs.019a2bc3-2280-7000-8000-000000
 workspace-object-picker-narrow	button	workspace.tabs.019a2bc3-2280-7000-8000-00000000001c.close
 workspace-object-picker-narrow	canvas	workspace.canvas
 workspace-object-picker-narrow	node	workspace.canvas.node.019a2bc3-2280-7000-8000-00000000001f
+workspace-object-picker-narrow	button	workspace.canvas.adorn.connect
 workspace-object-picker-narrow	toolbar	workspace.canvas.path
 workspace-object-picker-narrow	button	workspace.canvas.path.0
 workspace-object-picker-narrow	text	workspace.canvas.path.1
@@ -8138,6 +8169,7 @@ workspace-object-picker-narrow	button	workspace.tools.pan
 workspace-object-picker-narrow	button	workspace.tools.note
 workspace-object-picker-narrow	button	workspace.tools.link
 workspace-object-picker-narrow	button	workspace.tools.object
+workspace-object-picker-narrow	button	workspace.tools.object-link
 workspace-object-picker-narrow	button	workspace.tools.classifier
 workspace-object-picker-narrow	button	workspace.tools.more-tools
 workspace-object-picker-narrow	button	workspace.tools.classifier-kinds
@@ -10815,6 +10847,7 @@ workspace-guide-relate-kinds	menu-item	workspace.relate.template-binding
 workspace-guide-relate-kinds	menu-item	workspace.relate.package-import
 workspace-guide-relate-kinds	menu-item	workspace.relate.package-access
 workspace-guide-relate-kinds	menu-item	workspace.relate.package-merge
+workspace-guide-relate-kinds	menu-item	workspace.relate.object-link
 workspace-guide-relate-kinds	toggle	workspace.canvas.effective.toggle
 workspace-guide-relate-kinds	button	workspace.panel.collapse
 workspace-guide-relate-kinds	button	workspace.properties.name

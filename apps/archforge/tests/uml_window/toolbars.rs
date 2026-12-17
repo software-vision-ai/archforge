@@ -68,7 +68,7 @@ fn wheel(h: &mut Harness<'static, Shell>, at: egui::Pos2, dy: f32) {
 
 /// At 1440 × 900, as the design's frame, with Models and Properties open: a class diagram's toolbar
 /// holds the classifier tool, Package and Relationship and no More; a package diagram's Package and
-/// Relationship, an object diagram's Object and classifier tool, each then More tools. No type's
+/// Relationship, an object diagram's Object, Link and classifier tool, each then More tools. No type's
 /// bar is wider than the class diagram's, so the minimap and its zoom stay open beside each. More
 /// lists every tool its type's bar leaves out, as the Model menu's rows with each kind, and only
 /// those. In light and dark.
@@ -98,8 +98,16 @@ fn each_types_toolbar_holds_its_tools_no_wider_than_a_class_diagrams_and_more_ho
         let mut class_width = None;
         let types: [(_, &[&str], Vec<&str>); 3] = [
             (class, &["classifier", "classifier-kinds", "package", "relationship", "relationship-kinds"], vec![]),
-            (package, &["package", "relationship", "relationship-kinds", "more-tools"], classifiers.into_iter().chain(["model.object"]).collect()),
-            (object, &["object", "classifier", "classifier-kinds", "more-tools"], ["model.package"].into_iter().chain(relationships).collect()),
+            (
+                package,
+                &["package", "relationship", "relationship-kinds", "more-tools"],
+                classifiers.into_iter().chain(["model.object", "model.object-link"]).collect(),
+            ),
+            (
+                object,
+                &["object", "object-link", "classifier", "classifier-kinds", "more-tools"],
+                ["model.package"].into_iter().chain(relationships).collect(),
+            ),
         ];
         for (d, own, more) in types {
             archforge_ui_egui::canvas::open(h.state_mut(), d);
@@ -108,6 +116,7 @@ fn each_types_toolbar_holds_its_tools_no_wider_than_a_class_diagrams_and_more_ho
             let kinds: std::collections::BTreeSet<&str> = ids.iter().map(String::as_str).filter(|id| !shared.contains(id)).collect();
             assert_eq!(kinds, own.iter().copied().collect(), "{theme:?} {d}: the type's own tools");
             let class_width = *class_width.get_or_insert(width);
+            assert_eq!(class_width, 406.0, "{theme:?}: a class diagram's bar is as wide as before Object and Link, which its menus hold");
             assert!(width <= class_width, "{theme:?} {d}: {width} wide, a class diagram's {class_width}");
             for open in ["workspace.minimap.fit", "workspace.zoom.in", "workspace.zoom.out"] {
                 assert!(h.state().widgets().iter().any(|w| w.id == open), "{theme:?} {d}: {open} shows beside the toolbar");
@@ -148,6 +157,38 @@ fn the_classifier_tools_menu_has_object_where_the_bar_has_no_object_button() {
             press(&mut h, &format!("workspace.classifier.{last}"));
             assert!(classifier_rows(&h).is_empty(), "{size:?}: {last} picks and closes the menu");
         }
+    }
+}
+
+/// A class diagram's Relationship tool has Link under its kinds: picked, it is armed, shown and
+/// ticked in that tool's place; a kind picked after it arms the Relationship tool again. An object
+/// diagram has its own Link button. In light and dark.
+#[test]
+fn the_relationship_tools_menu_has_link_where_the_bar_has_no_link_button() {
+    use archforge_shell_api::canvas::Tool;
+    use egui_kittest::kittest::Queryable as _;
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let mut h = workspace_harness(theme, egui::vec2(1440.0, 900.0));
+        let [class, _, _] = diagram_of_each_type(&mut h);
+        archforge_ui_egui::canvas::open(h.state_mut(), class);
+        h.run();
+        let called_link = |h: &Harness<'static, Shell>| h.query_all_by_label("Link").count();
+        assert_eq!(called_link(&h), 0, "{theme:?}");
+        press(&mut h, "workspace.tools.relationship-kinds");
+        let rows: Vec<String> = h.state().widgets().iter().filter_map(|w| w.id.strip_prefix("workspace.relate.")).map(str::to_string).collect();
+        assert_eq!((rows.len(), rows.last().map(String::as_str)), (uml_relate::Relate::ALL.len() + 1, Some("object-link")), "{theme:?}");
+        let (canvas, last) = (rect_of(&h, "workspace.canvas"), rect_of(&h, "workspace.relate.object-link"));
+        assert!(canvas.contains_rect(last), "{theme:?}: {last:?} on {canvas:?}");
+        press(&mut h, "workspace.relate.object-link");
+        assert_eq!((h.state().canvas.tool, h.state().canvas.popover), (Tool::Connect("object-link"), None), "{theme:?}");
+        assert_eq!(called_link(&h), 1, "{theme:?}: the tool's place shows Link");
+        press(&mut h, "workspace.tools.relationship-kinds");
+        press(&mut h, "workspace.relate.composition");
+        assert_eq!(
+            (h.state().canvas.tool, uml_of(h.state()).relation),
+            (Tool::Connect("relationship"), uml_relate::Relate::Composition),
+            "{theme:?}"
+        );
     }
 }
 

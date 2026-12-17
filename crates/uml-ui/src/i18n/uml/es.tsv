@@ -586,6 +586,7 @@ str		No return destination is available. Open a diagram from Models.	No hay ning
 str		A bound can be at most {max}.	Un límite puede ser como máximo {max}.
 str		A class realizes only an interface	Una clase solo realiza una interfaz
 str		A relationship joins two classes or interfaces	Una relación une dos clases o interfaces
+str		A relationship joins classes; the Link tool joins objects	Una relación une clases; la herramienta Enlace une objetos
 str		A dependency joins classes, other classifiers and packages	Una dependencia une clases, otros clasificadores y paquetes
 str		An association joins classes and interfaces, never a package	Una asociación une clases e interfaces, nunca un paquete
 str		A generalization joins classifiers, never a package	Una generalización une clasificadores, nunca un paquete
@@ -906,6 +907,11 @@ str		Object · in package {package} · model	Objeto · en el paquete {package} �
 str		This object	Este objeto
 str		On this object · {n}	En este objeto · {n}
 str	uml	Link	Enlace
+str		Add link	Añadir enlace
+str		A link joins objects; the Relationship tool joins classes	Un enlace une objetos; la herramienta Relación une clases
+str		A link joins two objects: let it go on an object	Un enlace une dos objetos: suéltelo sobre un objeto
+str		No association joins {first} and {second}. Draw one between their classes first.	Ninguna asociación une {first} y {second}. Dibuje primero una entre sus clases.
+str		No association has an end for each of {objects}.	Ninguna asociación tiene un extremo para cada uno de {objects}.
 str		Link · in package {package} · model	Enlace · en el paquete {package} · modelo
 str		This link	Este enlace
 str		On this link · {n}	En este enlace · {n}
@@ -1191,6 +1197,7 @@ str	access	model.data-type	T
 str	access	model.primitive-type	P
 str	access	model.package	Q
 str	access	model.object	X
+str	access	model.object-link	W
 str	access	model.relate.association	O
 str	access	model.relate.directed	A
 str	access	model.relate.aggregation	G

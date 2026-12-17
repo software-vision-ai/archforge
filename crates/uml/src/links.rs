@@ -328,6 +328,21 @@ impl Offer {
     pub fn refusal(&self, store: &Store) -> Option<CommandError> {
         link_refusal(store, self.association, &self.ends)
     }
+
+    /// The link offered as a list of several says it: what it is of, its association's name, or its
+    /// ends' words when it has none, `father/son`; and which object sits at which end, as its slots
+    /// will read, `father = don, son = jim`. An end's word is its role, or its type's name when it
+    /// has none.
+    pub fn text(&self, store: &Store) -> (String, String) {
+        let word = |end: Obj| {
+            let role = name_of(store, end);
+            if role.is_empty() { crate::nary::end_type(store, end).map(|ty| name_of(store, ty)).unwrap_or_default() } else { role }
+        };
+        let words: Vec<String> = crate::nary::ends(store, self.association).into_iter().map(word).collect();
+        let name = name_of(store, self.association);
+        let at: Vec<String> = words.iter().zip(&self.ends).map(|(word, o)| format!("{word} = {}", object_said(store, *o))).collect();
+        (if name.is_empty() { words.join("/") } else { name }, at.join(", "))
+    }
 }
 
 /// The associations of the metaclass `class` whose ends `objects` fit, in Models' order, each with

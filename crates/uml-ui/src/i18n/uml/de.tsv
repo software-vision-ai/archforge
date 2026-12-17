@@ -586,6 +586,7 @@ str		No return destination is available. Open a diagram from Models.	Kein Rückk
 str		A bound can be at most {max}.	Eine Grenze darf höchstens {max} sein.
 str		A class realizes only an interface	Eine Klasse realisiert nur eine Schnittstelle
 str		A relationship joins two classes or interfaces	Eine Beziehung verbindet zwei Klassen oder Schnittstellen
+str		A relationship joins classes; the Link tool joins objects	Eine Beziehung verbindet Klassen; das Werkzeug „Link“ verbindet Objekte
 str		A dependency joins classes, other classifiers and packages	Eine Abhängigkeit verbindet Klassen, andere Klassifikatoren und Pakete
 str		An association joins classes and interfaces, never a package	Eine Assoziation verbindet Klassen und Schnittstellen, nie ein Paket
 str		A generalization joins classifiers, never a package	Eine Generalisierung verbindet Klassifikatoren, nie ein Paket
@@ -906,6 +907,11 @@ str		Object · in package {package} · model	Objekt · im Paket {package} · Mod
 str		This object	Dieses Objekt
 str		On this object · {n}	An diesem Objekt · {n}
 str	uml	Link	Link
+str		Add link	Link hinzufügen
+str		A link joins objects; the Relationship tool joins classes	Ein Link verbindet Objekte; das Werkzeug „Beziehung“ verbindet Klassen
+str		A link joins two objects: let it go on an object	Ein Link verbindet zwei Objekte: Lassen Sie ihn auf einem Objekt los
+str		No association joins {first} and {second}. Draw one between their classes first.	Keine Assoziation verbindet {first} und {second}. Zeichnen Sie zuerst eine zwischen ihren Klassen.
+str		No association has an end for each of {objects}.	Keine Assoziation hat ein Ende für jedes von {objects}.
 str		Link · in package {package} · model	Link · im Paket {package} · Modell
 str		This link	Dieser Link
 str		On this link · {n}	An diesem Link · {n}
@@ -1191,6 +1197,7 @@ str	access	model.data-type	D
 str	access	model.primitive-type	T
 str	access	model.package	P
 str	access	model.object	J
+str	access	model.object-link	W
 str	access	model.relate.association	O
 str	access	model.relate.directed	G
 str	access	model.relate.aggregation	A

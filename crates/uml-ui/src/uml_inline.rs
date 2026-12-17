@@ -438,7 +438,8 @@ fn to_properties(cx: &mut Ctx) {
 }
 
 /// The + at the right of each compartment of a selected class's card, which opens a new row there;
-/// an enumeration's one + is its Literals compartment's, shown while it has none too.
+/// an enumeration's one + is its Literals compartment's, shown while it has none too. An object's
+/// values are its classifiers' to add.
 pub(crate) fn add_buttons(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, clip: Rect, rect: Rect, class: Uuid) {
     let z = cx.canvas.zoom;
     // While a row is typed on the card, its own keys add the next.
@@ -447,7 +448,7 @@ pub(crate) fn add_buttons(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, clip: Rect, 
     }
     let card = cx.session.as_ref().and_then(|s| {
         let store = s.doc();
-        let c = store.by_uuid(class)?;
+        let c = store.by_uuid(class).filter(|c| !crate::uml_objects::is_object(store, *c))?;
         let n = card_node(cx, store, c)?;
         let card = s.view().of_element(store, c)?.card(store, c, archforge_diagram::diagram_of(store, n)?)?;
         Some((card, store.class_of(c).ok() == Some(archforge_uml::ENUMERATION)))

@@ -586,6 +586,7 @@ str		No return destination is available. Open a diagram from Models.	没有可�
 str		A bound can be at most {max}.	界限最多为 {max}。
 str		A class realizes only an interface	类只能实现接口
 str		A relationship joins two classes or interfaces	关系连接两个类或接口
+str		A relationship joins classes; the Link tool joins objects	关系连接类；链接工具连接对象
 str		A dependency joins classes, other classifiers and packages	依赖连接类、其他分类器和包
 str		An association joins classes and interfaces, never a package	关联连接类和接口，从不连接包
 str		A generalization joins classifiers, never a package	泛化连接分类器，从不连接包
@@ -906,6 +907,11 @@ str		Object · in package {package} · model	对象 · 位于包 {package} · �
 str		This object	此对象
 str		On this object · {n}	此对象上 · {n}
 str	uml	Link	链接
+str		Add link	添加链接
+str		A link joins objects; the Relationship tool joins classes	链接连接对象；关系工具连接类
+str		A link joins two objects: let it go on an object	链接连接两个对象：请在对象上松开
+str		No association joins {first} and {second}. Draw one between their classes first.	没有关联连接 {first} 和 {second}。请先在它们的类之间绘制一个关联。
+str		No association has an end for each of {objects}.	没有关联为 {objects} 中的每个对象都提供一个端。
 str		Link · in package {package} · model	链接 · 位于包 {package} · 模型
 str		This link	此链接
 str		On this link · {n}	此链接上 · {n}
@@ -1191,6 +1197,7 @@ str	access	model.data-type	T
 str	access	model.primitive-type	P
 str	access	model.package	K
 str	access	model.object	X
+str	access	model.object-link	W
 str	access	model.relate.association	S
 str	access	model.relate.directed	D
 str	access	model.relate.aggregation	A
