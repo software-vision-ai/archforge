@@ -801,6 +801,54 @@ fn a_links_slot_fits_every_end_of_its_association_whatever_it_holds() {
     assert_eq!(f.found(), NOTHING);
 }
 
+/// A link's slot of an inherited end is a violation once its own association redefines that end, as one
+/// of an attribute is.
+#[test]
+fn a_links_slot_of_an_end_its_association_redefines_is_a_violation() {
+    let mut f = shop();
+    let (owns, breeds) = (f.owns("owns", ("*", true), ("*", true)), f.owns("breeds", ("*", true), ("*", true)));
+    let (don, rex) = (f.object("don", &[&f.person.clone()]), f.object("rex", &[&f.dog.clone()]));
+    let link = f.link(&breeds, &[&don, &rex]);
+    f.as_a_file(|st| {
+        let is_a = st.create(archforge_uml::GENERALIZATION).unwrap();
+        st.set(is_a, archforge_uml::generalization::GENERAL, Value::Ref(obj(st, &owns))).unwrap();
+        st.push(obj(st, &breeds), classifier::GENERALIZATION, Value::Ref(is_a)).unwrap();
+        let inherited = archforge_uml::nary::ends(st, obj(st, &owns))[1];
+        let held = [value(st, &Given::Instance(obj(st, &rex)))];
+        slot_of(st, obj(st, &link), inherited, &held);
+    });
+    assert_eq!(f.found(), NOTHING);
+    f.as_a_file(|st| {
+        let [inherited, own] = [&owns, &breeds].map(|a| archforge_uml::nary::ends(st, obj(st, a))[1]);
+        st.push(own, archforge_uml::property::REDEFINED_PROPERTY, Value::Ref(inherited)).unwrap();
+    });
+    assert_eq!(f.found().len(), 1, "{:#?}", f.found());
+    assert!(f.found()[0].starts_with("object.slot.feature: ") && f.found()[0].ends_with(" | Model::Shop::owns::pet"), "{:#?}", f.found());
+}
+
+/// An instance that an association and a class classify, as a file may give it, is asked of the class's
+/// attributes what an object is, and of the association's ends what a link is.
+#[test]
+fn an_attribute_of_a_link_that_is_an_object_too_is_checked_as_an_objects() {
+    let mut f = shop();
+    let owns = f.owns("owns", ("*", true), ("*", true));
+    let (don, rex) = (f.object("don", &[&f.person.clone()]), f.object("rex", &[&f.dog.clone()]));
+    let link = f.link(&owns, &[&don, &rex]);
+    let (person, tags, age) = (f.person.clone(), f.tags.clone(), f.age.clone());
+    f.as_a_file(|st| {
+        st.push(obj(st, &link), instance_specification::CLASSIFIER, Value::Ref(obj(st, &person))).unwrap();
+        let held = ["a", "b"].map(|t| value(st, &Given::String(t.into())));
+        slot_of(st, obj(st, &link), obj(st, &tags), &held);
+        let seven = value(st, &Given::Integer(7));
+        slot_of(st, obj(st, &link), obj(st, &age), &[seven]);
+    });
+    assert_eq!(f.found(), NOTHING);
+    f.change(&tags, json!({ "multiplicity": "0..1" }));
+    f.change(&age, json!({ "type": "Boolean" }));
+    let rules: Vec<String> = f.found().iter().map(|line| line.split(':').next().unwrap().to_owned()).collect();
+    assert_eq!(rules, ["object.slot.upper", "object.slot.type"], "{:#?}", f.found());
+}
+
 /// A number stays right under every type that has it, however it was typed: an Integer's and an
 /// UnlimitedNatural's after the attribute is made a Real, a whole Real's after it is made an Integer or an
 /// UnlimitedNatural. One with a fraction is no Integer.

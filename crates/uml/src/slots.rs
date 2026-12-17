@@ -71,15 +71,28 @@ pub fn slottable_features(store: &Store, classifiers: &[Obj]) -> Vec<Obj> {
 /// is never its classes', nor a realized interface's attribute the realizing class's.
 fn given_by(store: &Store, c: Obj) -> Vec<Obj> {
     let all = once(with_generals(store, c).flat_map(|g| members(store, g, g != c)));
+    let replaced = replaced_by(store, &all);
+    all.into_iter().filter(|p| !replaced.contains(p)).collect()
+}
+
+/// What the properties `given` redefine, directly or through others.
+fn replaced_by(store: &Store, given: &[Obj]) -> BTreeSet<Obj> {
     let mut replaced = BTreeSet::new();
     let redefines = |p: Obj| crate::modifiers::redefines(store, p).into_iter().filter(move |t| *t != p);
-    let mut open: Vec<Obj> = all.iter().flat_map(|p| redefines(*p)).collect();
+    let mut open: Vec<Obj> = given.iter().flat_map(|p| redefines(*p)).collect();
     while let Some(p) = open.pop() {
         if replaced.insert(p) {
             open.extend(redefines(p));
         }
     }
-    all.into_iter().filter(|p| !replaced.contains(p)).collect()
+    replaced
+}
+
+/// Whether an attribute or an end of `c`, or of a classifier it specializes, redefines `feature`,
+/// directly or through others.
+pub(crate) fn redefined_in(store: &Store, c: Obj, feature: Obj) -> bool {
+    let given: Vec<Obj> = with_generals(store, c).flat_map(|g| members(store, g, false).into_iter().chain(crate::nary::ends(store, g))).collect();
+    replaced_by(store, &given).contains(&feature)
 }
 
 /// `c`, then the classifiers it specializes at any depth, the nearest first, each read as it is reached.

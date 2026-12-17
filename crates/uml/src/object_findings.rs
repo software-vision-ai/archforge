@@ -28,8 +28,8 @@
 //!
 //! Read are the instances whose classifiers and features are guarded (`crate::objects::guarded`):
 //! objects, links, those no package holds, and literals, as a file may give one slots. A literal is
-//! not asked which features it may have, and a link's slot is not asked how many values it holds, as
-//! its end's bounds count links. [`LINK_UPPER`] reads them as UML 2.5.1 §11.5.3.1 does: for objects at
+//! not asked which features it may have, and a link's slot for an end is not asked how many values it
+//! holds, as the end's bounds count links. [`LINK_UPPER`] reads them as UML 2.5.1 §11.5.3.1 does: for objects at
 //! all ends but one, how many objects links join them to at that one, each counted once where that end
 //! is unique, however many links join it, and once for each link where it is not. It leaves out a link
 //! without an object at some end, and an end across from a qualified one, whose bounds count the links
@@ -58,7 +58,7 @@ use crate::findings::{Finding, FindingStatus};
 use crate::objects::{classifiers_of, guarded, instance_of, slots, values_of};
 use crate::pages::{current_cursor, findings_page, offset_in};
 use crate::relations::specializes;
-use crate::slots::{feature_of, slottable_features, with_generals};
+use crate::slots::{feature_of, redefined_in, slottable_features, with_generals};
 use crate::values::{Key, Value, ValueForm, key, stored};
 use crate::{
     ASSOCIATION, ASSOCIATION_CLASS, CLASS, ENUMERATION, ENUMERATION_LITERAL, INSTANCE_SPECIFICATION, INTERFACE, LITERAL_UNLIMITED_NATURAL, PACKAGE,
@@ -181,15 +181,23 @@ impl Asked {
 
 /// Whether an instance of `classifiers` has `feature` though [`slottable_features`] does not give it:
 /// an end of an association, which classifies a link, its own or of one it specializes, or a private end
-/// of an association class it specializes; or an attribute
-/// of a classifier of a kind no command gives attributes ([`crate::members::member_lists`]), such as an
-/// enumeration in a file.
+/// of an association class it specializes; or an attribute of a classifier of a kind no command gives
+/// attributes ([`crate::members::member_lists`]), such as an enumeration in a file. One that the same
+/// classifier redefines is replaced, as an attribute is.
 fn has_otherwise(store: &Store, classifiers: &[Obj], feature: Obj) -> bool {
     let holder = store.container(feature).ok().flatten().map(|(c, _)| c);
-    classifiers.iter().flat_map(|c| with_generals(store, *c)).any(|g| {
+    let gives = |g: Obj| {
         let end = store.class_of(g).is_ok_and(|c| [ASSOCIATION, ASSOCIATION_CLASS].contains(&c)) && crate::nary::ends(store, g).contains(&feature);
         end || (holder == Some(g) && crate::members::member_lists(store, g).is_none())
-    })
+    };
+    classifiers.iter().any(|c| with_generals(store, *c).any(gives) && !redefined_in(store, *c, feature))
+}
+
+/// The ends of the associations among `classifiers` and of those they specialize, which a link's
+/// slots name its objects at.
+fn link_ends_of(store: &Store, classifiers: &[Obj]) -> BTreeSet<Obj> {
+    let associations = classifiers.iter().filter(|c| store.class_of(**c).ok() == Some(ASSOCIATION));
+    associations.flat_map(|a| with_generals(store, *a)).flat_map(|a| crate::nary::ends(store, a)).collect()
 }
 
 /// The findings of the objects and the links in `store` read at `at`.
@@ -197,7 +205,6 @@ pub fn findings(store: &Store, at: &Inspected) -> Vec<Finding> {
     let (mut out, mut links) = (Vec::new(), BTreeMap::<Obj, Vec<Obj>>::new());
     let mut find = |rule, status, about: &[Obj]| out.extend(finding(store, at, rule, status, about));
     for o in store.alive().filter(|o| guarded(store, *o)) {
-        let is_link = crate::links::by_association(store, o);
         if let Some(a) = crate::links::association_of(store, o) {
             links.entry(a).or_default().push(o);
         }
@@ -208,6 +215,7 @@ pub fn findings(store: &Store, at: &Inspected) -> Vec<Finding> {
         let literal = store.class_of(o).ok() == Some(ENUMERATION_LITERAL);
         let classifiers = classifiers_of(store, o);
         let slottable = slottable_features(store, &classifiers);
+        let ends = link_ends_of(store, &classifiers);
         let mut of_feature = BTreeMap::<Obj, Vec<Obj>>::new();
         for s in held {
             let Some(f) = feature_of(store, s) else { continue };
@@ -216,13 +224,14 @@ pub fn findings(store: &Store, at: &Inspected) -> Vec<Finding> {
                 find(SLOT_FEATURE, FindingStatus::Violation, &[o, s, f]);
             }
             let asked = Asked::of(store, f);
-            let type_rule = if is_link { LINK_TYPE } else { SLOT_TYPE };
+            let at_end = ends.contains(&f);
+            let type_rule = if at_end { LINK_TYPE } else { SLOT_TYPE };
             for v in values_of(store, s) {
                 if let Some(status) = fit(store, asked.ty, v).status() {
                     find(type_rule, status, &about_value(store, [o, s, f], v));
                 }
             }
-            if is_link {
+            if at_end {
                 continue;
             }
             let numeric = matches!(ValueForm::of(store, asked.ty), ValueForm::Integer | ValueForm::Real | ValueForm::UnlimitedNatural);
@@ -257,8 +266,8 @@ pub fn findings(store: &Store, at: &Inspected) -> Vec<Finding> {
     out
 }
 
-/// `key` with a whole number as an Integer, or as a natural number past the largest one, whichever kind of literal gives it, as a Real's 4 and an
-/// Integer's are one value of a type of numbers.
+/// `key` with a whole number as an Integer, or as a natural number past the largest one, whichever kind
+/// of literal gives it, as a Real's 4 and an Integer's are one value of a type of numbers.
 fn as_number(key: Key) -> Key {
     let digits = match key {
         // Written to no decimals, a whole Real gives every digit it has, where its shortest form rounds.
