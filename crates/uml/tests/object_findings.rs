@@ -457,32 +457,43 @@ fn a_type_that_stands_for_another_is_unresolved() {
     }
 }
 
-/// An expression of two languages tells its value in neither, so two of them are not one value
-/// repeated, though their first bodies are the same text; two texts alike are.
+/// Two expressions are one value repeated when everything they say is the same, every body with its
+/// language, in order, and the behavior: the same text in two languages is not, nor are two expressions
+/// that share only their first body.
 #[test]
-fn two_expressions_of_several_bodies_are_not_one_value_repeated() {
-    let mut f = shop();
-    let money = run(&mut f.s, "uml.data-type.add", json!({ "package": f.shop, "name": "Money" }));
-    let prices = f.attribute(&f.person.clone(), "prices", &money, "*");
-    let don = f.object("don", &[&f.person.clone()]);
-    let fill = |languages: [&'static str; 2]| {
-        let (don, prices) = (don.clone(), prices.clone());
-        move |st: &mut Store| {
-            let held = languages.map(|language| {
-                let v = value(st, &Given::Opaque("x".into()));
-                if !language.is_empty() {
-                    st.push(v, opaque_expression::LANGUAGE, Value::str(language)).unwrap();
+fn expressions_are_one_value_repeated_when_all_they_say_is_the_same() {
+    let repeated = |expressions: [&[(&str, &str)]; 2], behaves: bool| {
+        let mut f = shop();
+        let money = run(&mut f.s, "uml.data-type.add", json!({ "package": f.shop, "name": "Money" }));
+        let prices = f.attribute(&f.person.clone(), "prices", &money, "*");
+        let don = f.object("don", &[&f.person.clone()]);
+        f.as_a_file(|st| {
+            let held = expressions.map(|bodies| {
+                let v = st.create(OPAQUE_EXPRESSION).unwrap();
+                for (language, body) in bodies {
+                    st.push(v, opaque_expression::BODY, Value::str(body)).unwrap();
+                    if !language.is_empty() {
+                        st.push(v, opaque_expression::LANGUAGE, Value::str(language)).unwrap();
+                    }
                 }
                 v
             });
+            if behaves {
+                let behavior = st.create(archforge_uml::OPAQUE_BEHAVIOR).unwrap();
+                st.set(held[0], opaque_expression::BEHAVIOR, Value::Ref(behavior)).unwrap();
+            }
             slot_of(st, obj(st, &don), obj(st, &prices), &held);
-        }
+        });
+        f.found().iter().filter(|line| line.starts_with("object.slot.unique")).count() == 1
     };
-    let unique = |f: &Shop| f.found().iter().filter(|line| line.starts_with("object.slot.unique")).count();
-    f.as_a_file(fill(["OCL", "Java"]));
-    assert_eq!(unique(&f), 0, "{:#?}", f.found());
-    f.as_a_file(fill(["", ""]));
-    assert_eq!(unique(&f), 1, "{:#?}", f.found());
+    assert!(repeated([&[("", "x")], &[("", "x")]], false), "one text");
+    assert!(repeated([&[("OCL", "x")], &[("OCL", "x")]], false), "one text in one language");
+    assert!(repeated([&[("OCL", "x"), ("Java", "y")], &[("OCL", "x"), ("Java", "y")]], false), "the same two bodies");
+    assert!(!repeated([&[("OCL", "x")], &[("Java", "x")]], false), "another language");
+    assert!(!repeated([&[("OCL", "x")], &[("", "x")]], false), "no language");
+    assert!(!repeated([&[("OCL", "x"), ("Java", "y")], &[("OCL", "x"), ("Java", "z")]], false), "another second body");
+    assert!(!repeated([&[("OCL", "x"), ("Java", "y")], &[("Java", "y"), ("OCL", "x")]], false), "another order");
+    assert!(!repeated([&[("", "x")], &[("", "x")]], true), "a behavior gives one of them");
 }
 
 // What is never reported.

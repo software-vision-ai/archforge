@@ -640,9 +640,9 @@ pub fn stored(store: &Store, v: Obj) -> Option<Value> {
 
 /// What tells one value specification from another, as [`stored`] reads it: its kind and its value,
 /// a Real's 0 and -0 alike as they are equal, and an InstanceValue by the instance it refers to,
-/// never by the name it shows (AR-948); one that does not read, by itself, and so an opaque
-/// expression of more than one body, with a language or a behavior, which [`stored`] reads in part
-/// (AR-939).
+/// never by the name it shows (AR-948); but an opaque expression, of which [`stored`] reads the first
+/// body alone, by all its bodies and languages, in order, and its behavior (AR-939). One that does not
+/// read, by itself.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) enum Key {
     Integer(i64),
@@ -652,7 +652,11 @@ pub(crate) enum Key {
     Unlimited(Option<u64>),
     String(String),
     Instance(Obj),
-    Opaque(String),
+    Opaque {
+        bodies: Vec<String>,
+        languages: Vec<String>,
+        behavior: Option<Obj>,
+    },
     Null,
     Unread(Obj),
 }
@@ -666,8 +670,15 @@ pub(crate) fn key(store: &Store, v: Obj) -> Key {
         Some(Value::Unlimited(n)) => Key::Unlimited(n),
         Some(Value::String(s)) => Key::String(s),
         Some(Value::Literal(i) | Value::Instance(i)) => Key::Instance(i),
-        Some(Value::Opaque(s)) if one_body(store, v) => Key::Opaque(s),
+        Some(Value::Opaque(_)) => {
+            let texts = |prop| store.walk(v, prop).map(|s| s.as_str().unwrap_or_default().to_string()).collect();
+            Key::Opaque {
+                bodies: texts(opaque_expression::BODY),
+                languages: texts(opaque_expression::LANGUAGE),
+                behavior: one(store, v, opaque_expression::BEHAVIOR),
+            }
+        }
         Some(Value::Null) => Key::Null,
-        Some(Value::Opaque(_)) | None => Key::Unread(v),
+        None => Key::Unread(v),
     }
 }
