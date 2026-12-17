@@ -745,7 +745,8 @@ fn pick_from(
             let others = values.iter().enumerate().filter(|(i, _)| line.unique && *i != place);
             let taken: Vec<Uuid> = others.filter_map(|(_, value)| object(value)).collect();
             let current = values.get(place).and_then(object);
-            let pick = Pick { feature: line.feature, of, id, at: anchor, current, taken: &taken, offers_not_shown };
+            let takes = archforge_uml::slots::candidates;
+            let pick = Pick { feature: line.feature, takes, of, id, at: anchor, current, taken: &taken, offers_not_shown };
             crate::uml_object_pick::list(cx, ui, p, &pick).map(|picked| match picked {
                 Picked::NotShown => Act::Clear,
                 Picked::Object(id) => Act::Pick(place, id.to_string()),

@@ -1510,6 +1510,9 @@ impl NotationUi for UmlUi {
         if archforge_uml::objects::object_of(store, o).is_some() {
             return Some(tr("Object"));
         }
+        if crate::uml_links::shown_by(store, o).is_some() {
+            return Some(tr("Association"));
+        }
         // A template binding's first section is the Binding (AR-131, C2).
         if class(store, o) == Some(archforge_uml::TEMPLATE_BINDING) {
             return Some(tr("Binding"));
@@ -1563,6 +1566,9 @@ impl NotationUi for UmlUi {
             paint.galley(egui::pos2(r.left() + archforge_shell_api::panels::PAD, y), g, p.text_muted.into());
             return;
         }
+        if let Some(l) = crate::uml_links::shown_by(store, o) {
+            return crate::uml_links::body(cx, ui, p, r, y, l);
+        }
         match class(store, o) {
             Some(c) if archforge_uml::is_classifier(c) => return crate::uml_panel::class_body(cx, ui, p, r, y, subject),
             // A profile's and a stereotype's panels (AR-134, F1).
@@ -1574,10 +1580,6 @@ impl NotationUi for UmlUi {
                 return crate::uml_relate::body(cx, ui, p, r, y, subject);
             }
             Some(c) if c == archforge_uml::GENERALIZATION_SET => return crate::uml_sets::set_body(cx, ui, p, r, y, subject),
-            // A link's, which names its association (AR-968).
-            Some(c) if c == archforge_uml::INSTANCE_SPECIFICATION && crate::uml_links::is_link(store, o) => {
-                return crate::uml_links::body(cx, ui, p, r, y, o);
-            }
             // An object's own panel, and a slot's its object's (AR-969).
             Some(c) if c == archforge_uml::INSTANCE_SPECIFICATION && crate::uml_objects::is_object(store, o) => {
                 return crate::uml_objects::body(cx, ui, p, r, y, subject);
@@ -1886,9 +1888,9 @@ fn words_of(store: &Store, o: Obj) -> Option<Words> {
     if archforge_uml::objects::object_of(store, o).is_some() {
         return Some(crate::uml_objects::slot_words(store, o));
     }
-    // A link titled by its ends (AR-968).
-    if crate::uml_links::is_link(store, o) {
-        return Some(crate::uml_links::words(store, o));
+    // A link titled by its ends (AR-968), and its slot as its link (AR-966).
+    if let Some(l) = crate::uml_links::shown_by(store, o) {
+        return Some(crate::uml_links::words(store, l));
     }
     Some(match class(store, o)? {
         c if c == archforge_uml::PACKAGE => words(tr("Package · model"), tr("Package"), tr("This package"), tr("On this package · {n}")),

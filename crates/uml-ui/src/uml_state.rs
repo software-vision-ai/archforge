@@ -89,6 +89,8 @@ pub mod menus {
     pub fn is_of_slot(menu: MenuId) -> bool {
         [SLOT_VALUE, SLOT_OBJECT].iter().any(|kind| menu.index_in(*kind).is_some())
     }
+    /// The objects a link's end takes, by the end's place (AR-966).
+    pub const LINK_END: MenuId = uml("link-end");
     /// The associations a link being drawn may be of, where several fit (AR-965).
     pub const LINK_ASSOCIATION: MenuId = uml("link-association");
     /// The diagram a package opens to, its default (AR-584).
@@ -163,8 +165,11 @@ pub struct UmlState {
     pub stereotypes: crate::uml_stereotypes::Stereotypes,
     /// An object's values typed and not yet written, and those refused (AR-954).
     pub slots: Vec<crate::uml_slots::SlotEdit>,
-    /// The open list of objects that gives a value of an object's attribute (AR-963).
+    /// The open list of objects that gives a value of an object's attribute (AR-963), or a link's end
+    /// another object (AR-966).
     pub picker: crate::uml_object_pick::Picker,
+    /// What the open list of a link's end was opened over (AR-966).
+    pub link_end: Option<crate::uml_links::Opened>,
     /// A class's attribute or operation editor.
     pub member: Option<crate::uml_panel::MemberEdit>,
     /// A classifier's or a package's constraint editor (AR-133).
@@ -326,8 +331,8 @@ impl NotationState for UmlState {
         }
         self.template_in_use = None;
         if menu.is_some_and(|m| {
-            let binding = [menus::BINDING_BOUND, menus::BINDING_TEMPLATE, menus::BINDING_ARGUMENT];
-            menus::is_of_slot(m) || binding.iter().any(|kind| m.index_in(*kind).is_some())
+            let placed = [menus::BINDING_BOUND, menus::BINDING_TEMPLATE, menus::BINDING_ARGUMENT, menus::LINK_END];
+            menus::is_of_slot(m) || placed.iter().any(|kind| m.index_in(*kind).is_some())
         }) {
             *menu = None;
         }
@@ -358,10 +363,10 @@ impl NotationState for UmlState {
         self.convert.is_some()
     }
 
-    /// The Stereotypes picker (AR-135) and the list of objects that gives an object a value (AR-963),
-    /// which take typing, Backspace, the arrows and Enter.
+    /// The Stereotypes picker (AR-135) and the list of objects that gives an object a value (AR-963) or
+    /// a link's end another object (AR-966), which take typing, Backspace, the arrows and Enter.
     fn menu_takes_keys(&self, menu: MenuId) -> bool {
-        menu == menus::STEREOTYPE_PICK || menu.index_in(menus::SLOT_OBJECT).is_some()
+        menu == menus::STEREOTYPE_PICK || [menus::SLOT_OBJECT, menus::LINK_END].iter().any(|kind| menu.index_in(*kind).is_some())
     }
 
     /// An n-ary association or a link being drawn, and their menus, end with the project they were on

@@ -918,10 +918,10 @@ str		Link: drag from one object to another, or click each in turn	リンク: オ
 str		Enter finishes at 2+ · Backspace drops the last · Esc cancels	2 つ以上で Enter で完了 · Backspace で最後を取り消し · Esc でキャンセル
 plural		Link · {n} end — click an object for the next end	リンク · 端 {n} 個 — 次の端のオブジェクトをクリック
 str		Link · in package {package} · model	リンク · パッケージ {package} 内 · モデル
+str		Link of {association} · in package {package} · model	{association} のリンク · パッケージ {package} 内 · モデル
 str		This link	このリンク
 str		On this link · {n}	このリンク · {n}
-str		A link of the association {association}.	関連 {association} のリンクです。
-str		A link of an association without a name.	名前のない関連のリンクです。
+str		no object	オブジェクトなし
 str		Slot · model	スロット · モデル
 str		This slot	このスロット
 str		On this slot · {n}	このスロット · {n}

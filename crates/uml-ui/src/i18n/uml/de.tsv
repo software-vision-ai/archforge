@@ -918,10 +918,10 @@ str		Link: drag from one object to another, or click each in turn	Link: von eine
 str		Enter finishes at 2+ · Backspace drops the last · Esc cancels	Eingabe beendet ab 2 · Rücktaste entfernt das letzte · Esc bricht ab
 plural		Link · {n} end — click an object for the next end	Link · {n} Ende — Objekt für das nächste Ende anklicken|Link · {n} Enden — Objekt für das nächste Ende anklicken
 str		Link · in package {package} · model	Link · im Paket {package} · Modell
+str		Link of {association} · in package {package} · model	Link von {association} · im Paket {package} · Modell
 str		This link	Dieser Link
 str		On this link · {n}	An diesem Link · {n}
-str		A link of the association {association}.	Ein Link der Assoziation {association}.
-str		A link of an association without a name.	Ein Link einer Assoziation ohne Namen.
+str		no object	kein Objekt
 str		Slot · model	Slot · Modell
 str		This slot	Dieser Slot
 str		On this slot · {n}	An diesem Slot · {n}

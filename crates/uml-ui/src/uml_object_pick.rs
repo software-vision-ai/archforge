@@ -1,8 +1,8 @@
-//! The list that gives an attribute a value which is an object (AR-963): the objects it takes
-//! ([`archforge_uml::slots::candidates`]), each by its header, `jim : Employee`. Objects that read alike,
-//! whatever the case, say the package that holds each too, and, where one package holds several, which
-//! of them each is, `Family, 2 of 3`: no row shows an id. [`crate::uml_slots`] opens the list and writes
-//! what is picked.
+//! The list that gives an attribute a value which is an object (AR-963), or a link's end another object
+//! (AR-966): the objects it takes ([`Pick::takes`]), each by its header, `jim : Employee`. Objects that
+//! read alike, whatever the case, say the package that holds each too, and, where one package holds
+//! several, which of them each is, `Family, 2 of 3`: no row shows an id. [`crate::uml_slots`] and
+//! [`crate::uml_links`] open the list and write what is picked.
 
 use std::collections::HashMap;
 
@@ -35,8 +35,8 @@ impl Row {
     }
 }
 
-/// The objects an attribute takes, read from the whole model once for a state of it, an interface
-/// language and the attribute, and the places of those `filter` leaves.
+/// The objects an attribute or an end takes, read from the whole model once for a state of it, an
+/// interface language and that feature, and the places of those `filter` leaves.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Offered {
     read_for: (Revision, &'static str, Uuid),
@@ -58,11 +58,9 @@ pub struct Picker {
     aimed: Option<Uuid>,
 }
 
-fn rows(store: &Store, feature: Obj) -> Vec<Row> {
-    let all: Vec<(Obj, String, Option<Obj>)> = archforge_uml::slots::candidates(store, feature)
-        .into_iter()
-        .map(|o| (o, archforge_uml::objects::header(store, o), archforge_uml::commands::package_of(store, o)))
-        .collect();
+fn rows(store: &Store, objects: Vec<Obj>) -> Vec<Row> {
+    let all: Vec<(Obj, String, Option<Obj>)> =
+        objects.into_iter().map(|o| (o, archforge_uml::objects::header(store, o), archforge_uml::commands::package_of(store, o))).collect();
     let mut alike: HashMap<String, HashMap<Option<Obj>, usize>> = HashMap::new();
     for (_, header, package) in &all {
         *alike.entry(header.to_lowercase()).or_default().entry(*package).or_default() += 1;
@@ -98,8 +96,11 @@ impl Offered {
 
 /// The value the open list is for, and what it offers.
 pub(crate) struct Pick<'a> {
+    /// The attribute, or a link's end.
     pub feature: Uuid,
-    /// The name of the attribute's type.
+    /// The objects the feature takes.
+    pub takes: fn(&Store, Obj) -> Vec<Obj>,
+    /// The name of the feature's type.
     pub of: &'a str,
     /// The select the list hangs from, by its id, and where it is.
     pub id: &'a str,
@@ -145,7 +146,7 @@ pub(crate) fn list(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, pick: &Pick<'_>) ->
     let mut offered = match picker.offered.take().filter(|o| o.read_for == read_for) {
         Some(kept) => kept,
         None => {
-            let rows = session.doc().by_uuid(pick.feature).map(|f| rows(session.doc(), f)).unwrap_or_default();
+            let rows = session.doc().by_uuid(pick.feature).map(|f| rows(session.doc(), (pick.takes)(session.doc(), f))).unwrap_or_default();
             Offered { read_for, left: (0..rows.len()).collect(), rows, filter: String::new() }
         }
     };

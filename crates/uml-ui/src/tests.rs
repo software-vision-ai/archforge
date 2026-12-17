@@ -19,6 +19,7 @@ use crate::effective::worker::Requester;
 use crate::uml_state::UmlState;
 use crate::uml_ui::UmlUi;
 
+mod links;
 mod slots;
 
 /// UML alone, as a test context is given it.
@@ -5703,24 +5704,17 @@ fn the_filter_finds_a_link_by_its_text_and_reveals_its_package_path() {
     assert_eq!(offers, ["class", "interface", "enumeration", "data-type", "primitive-type", "object", "package"], "+ adds into its package");
 }
 
-/// A link selected is named by its ends, under its kind line, `Link · in package Snapshots ·
-/// model`, and a sentence that asks about it says the same; its Properties name the association it
-/// is a link of; it has no name, so it never renames in place.
+/// A link selected is named by its ends, under its kind line, `Link of parenthood · in package
+/// Snapshots · model`, and a sentence that asks about it says the same; it has no name, so it never
+/// renames in place.
 #[test]
 fn a_link_selected_is_named_by_its_ends_and_never_renames() {
     let (tc, ids) = links_model();
-    for theme in [Appearance::Light, Appearance::Dark] {
-        let (mut tc, ids) = links_model();
-        select(&mut tc, &ids["walk"].to_string());
-        let mut h = properties(tc, theme, egui::vec2(900.0, 400.0));
-        h.run();
-        assert!(painted(&h).iter().any(|t| t == "A link of the association walk."), "{theme:?}: {:?}", painted(&h));
-    }
     let st = tc.session.as_ref().unwrap().doc();
     for (key, package, text) in [("don-jim", "Snapshots", "don —father/son— jim"), ("p00-p01", "Crowd", "p00 —father/son— p01")] {
         let link = st.by_uuid(ids[key]).unwrap();
         let words = UmlUi.words(st, link).unwrap();
-        let kind = format!("Link · in package {package} · model");
+        let kind = format!("Link of parenthood · in package {package} · model");
         assert_eq!((words.kind.as_str(), words.word.as_str(), words.name.as_str()), (kind.as_str(), "Link", text));
         assert_eq!((words.this.as_str(), words.on_this.as_str()), ("This link", "On this link · {n}"));
         assert_eq!(archforge_shell_api::notation_ui::label(UIS, st, link), text, "the delete dialog names it so");
@@ -5728,7 +5722,7 @@ fn a_link_selected_is_named_by_its_ends_and_never_renames() {
     }
     set_language("de");
     let words = UmlUi.words(st, st.by_uuid(ids["walk"]).unwrap()).unwrap();
-    assert_eq!((words.kind.as_str(), words.name.as_str()), ("Link · im Paket Snapshots · Modell", "walk(don, jim, rex)"));
+    assert_eq!((words.kind.as_str(), words.name.as_str()), ("Link von walk · im Paket Snapshots · Modell", "walk(don, jim, rex)"));
     set_language("en");
 }
 

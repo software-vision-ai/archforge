@@ -918,10 +918,10 @@ str		Link: drag from one object to another, or click each in turn	链接：从�
 str		Enter finishes at 2+ · Backspace drops the last · Esc cancels	满 2 个后按 Enter 完成 · Backspace 去掉最后一个 · Esc 取消
 plural		Link · {n} end — click an object for the next end	链接 · {n} 个端 — 点击一个对象作为下一个端
 str		Link · in package {package} · model	链接 · 位于包 {package} · 模型
+str		Link of {association} · in package {package} · model	{association} 的链接 · 位于包 {package} · 模型
 str		This link	此链接
 str		On this link · {n}	此链接上 · {n}
-str		A link of the association {association}.	关联 {association} 的链接。
-str		A link of an association without a name.	一个无名关联的链接。
+str		no object	无对象
 str		Slot · model	槽 · 模型
 str		This slot	此槽
 str		On this slot · {n}	此槽上 · {n}

@@ -6754,6 +6754,9 @@ workspace-links	button	workspace.tools.arrange
 workspace-links	toggle	workspace.canvas.effective.toggle
 workspace-links	button	workspace.panel.collapse
 workspace-links	field	workspace.properties.description
+workspace-links	row	workspace.properties.link.association
+workspace-links	select	workspace.properties.link.end.0
+workspace-links	select	workspace.properties.link.end.1
 workspace-links	divider	workspace.panel.resize
 workspace-links	tab	workspace.panels.agent
 workspace-links	tab	workspace.panels.appearance

@@ -918,10 +918,10 @@ str		Link: drag from one object to another, or click each in turn	Ligação: arr
 str		Enter finishes at 2+ · Backspace drops the last · Esc cancels	Enter termina a partir de 2 · Retrocesso tira a última · Esc cancela
 plural		Link · {n} end — click an object for the next end	Ligação · {n} ponta — clique num objeto para a seguinte|Ligação · {n} pontas — clique num objeto para a seguinte
 str		Link · in package {package} · model	Ligação · no pacote {package} · modelo
+str		Link of {association} · in package {package} · model	Ligação de {association} · no pacote {package} · modelo
 str		This link	Esta ligação
 str		On this link · {n}	Nesta ligação · {n}
-str		A link of the association {association}.	Uma ligação da associação {association}.
-str		A link of an association without a name.	Uma ligação de uma associação sem nome.
+str		no object	nenhum objeto
 str		Slot · model	Ranhura · modelo
 str		This slot	Esta ranhura
 str		On this slot · {n}	Nesta ranhura · {n}

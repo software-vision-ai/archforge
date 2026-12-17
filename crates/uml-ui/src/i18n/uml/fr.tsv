@@ -918,10 +918,10 @@ str		Link: drag from one object to another, or click each in turn	Lien : glissez
 str		Enter finishes at 2+ · Backspace drops the last · Esc cancels	Entrée termine à partir de 2 · Retour arrière retire la dernière · Échap annule
 plural		Link · {n} end — click an object for the next end	Lien · {n} extrémité — cliquez sur un objet pour la suivante|Lien · {n} extrémités — cliquez sur un objet pour la suivante
 str		Link · in package {package} · model	Lien · dans le paquetage {package} · modèle
+str		Link of {association} · in package {package} · model	Lien de {association} · dans le paquetage {package} · modèle
 str		This link	Ce lien
 str		On this link · {n}	Sur ce lien · {n}
-str		A link of the association {association}.	Un lien de l’association {association}.
-str		A link of an association without a name.	Un lien d’une association sans nom.
+str		no object	aucun objet
 str		Slot · model	Emplacement · modèle
 str		This slot	Cet emplacement
 str		On this slot · {n}	Sur cet emplacement · {n}
