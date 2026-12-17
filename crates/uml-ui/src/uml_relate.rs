@@ -1104,6 +1104,11 @@ pub fn reconnect(cx: &mut Ctx, element: Uuid, source: bool, to_node: Uuid, at: a
     cx.canvas.notice = None;
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
     let line = store.by_uuid(element);
+    // A link's end moves onto another object (AR-965).
+    if let Some((link, end)) = line.and_then(|l| crate::uml_link_draw::end_dragged(store, l, source)) {
+        crate::uml_link_draw::reconnect(cx, link, end, to_node);
+        return;
+    }
     // An n-ary association's leg moves its end onto another class (AR-128).
     if line.is_some_and(|l| archforge_uml::nary::association_of_end(store, l).is_some()) {
         crate::uml_nary::reconnect_end(cx, element, to_node);
@@ -1214,12 +1219,13 @@ pub fn reconnect(cx: &mut Ctx, element: Uuid, source: bool, to_node: Uuid, at: a
 /// The element a moved end of `line` lands on at node `to_node`, by the line's kind
 /// ([`moved_kind`]), as [`end_of_node`] decides a drawn one's: a classifier or a package for a
 /// dependency, a package for an import, a classifier for every other line. Else why not, in the
-/// user's words: what a dependency or an import joins, a package, which only those join, or that a
-/// relationship joins classifiers.
+/// user's words: what a dependency or an import joins, an object, which a link joins, a package,
+/// which only those join, or that a relationship joins classifiers.
 fn moved_end(store: &Store, line: Option<Obj>, to_node: Uuid) -> Result<Obj, String> {
     let kind = line.map_or(Relate::Association, |l| moved_kind(store, l));
     end_of_node(kind, store, to_node).ok_or_else(|| match kind {
         Relate::Dependency | Relate::PackageImport | Relate::PackageAccess => joins(kind),
+        _ if shown_at(store, to_node).is_some_and(|e| crate::uml_objects::is_object(store, e)) => joins_no_object(),
         _ if shows_package(store, to_node) => tr("A line's end moves onto a classifier, never onto a package"),
         _ => tr("A relationship joins two classes or interfaces"),
     })

@@ -318,6 +318,40 @@ pub(crate) fn retain(state: &mut UmlState, canvas: &archforge_shell_api::canvas:
     }
 }
 
+/// The link a line or a diamond of `element` shows: itself, or that of an n-ary link's leg, whose
+/// element is a slot.
+pub(crate) fn link_shown(store: &Store, element: Obj) -> Option<Obj> {
+    links::leg_of(store, element).map(|leg| leg.link).or_else(|| links::is_link(store, element).then_some(element))
+}
+
+/// The link and the place of the end that moves when an end of the line of `element` is dragged,
+/// its source or its target: a binary link's line has both, an n-ary link's leg only its object's.
+/// None for a line that is no link's.
+pub(crate) fn end_dragged(store: &Store, element: Obj, source: bool) -> Option<(Obj, usize)> {
+    let link = link_shown(store, element)?;
+    let end = match links::leg_of(store, element) {
+        Some(leg) => nary::ends(store, leg.association).iter().position(|e| *e == leg.end)?,
+        None => usize::from(!source),
+    };
+    Some((link, end))
+}
+
+/// Moves the end `end` of `link` onto the object of the card `to_node`, its line or leg following on
+/// every diagram, one undo step; let go on its own object it changes nothing. A card of anything
+/// else, and an object its association's end does not take, is refused in words.
+pub(crate) fn reconnect(cx: &mut Ctx, link: Obj, end: usize, to_node: Uuid) {
+    let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
+    let Some(to) = end_at(store, to_node) else {
+        cx.canvas.notice = Some(joins());
+        return;
+    };
+    let now = links::link_ends(store, link).get(end).and_then(|(_, o)| *o);
+    let (Ok(id), false) = (store.uuid(link), now.is_some() && now == store.by_uuid(to.object)) else { return };
+    if let Err(e) = run_cx(cx, "uml.link.reconnect", json!({ "link": id.to_string(), "end": end, "object": to.object.to_string() })) {
+        cx.canvas.notice = Some(e);
+    }
+}
+
 /// Draws the menu of several links at the card it is open for, under the part of it the canvas
 /// shows, and reads it: a row picked draws its link; closed otherwise, by Escape, a press outside it
 /// or another menu, it adds nothing, and the canvas takes nothing from that press.

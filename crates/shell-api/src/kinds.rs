@@ -323,10 +323,11 @@ pub trait DiagramKind: Sync {
     /// Opens the element's editor, at the row of its card under a double click (None: the editor's
     /// new row, as the second adorner asks).
     fn open(&self, cx: &mut Ctx, element: Uuid, row: Option<usize>);
-    /// What a selected line's two end handles say on hover, in its own words in the language in use
-    /// when asked, where its lines reconnect: each end drags onto another element to move there;
-    /// none: a selected line shows no end handles.
-    fn reconnects(&self) -> Option<String> {
+    /// What the two end handles of the selected line of `element` say on hover, in its own words in
+    /// the language in use when asked, where that line reconnects: each end drags onto another
+    /// element to move there; none: the line shows no end handles.
+    fn reconnects(&self, store: &Store, element: Obj) -> Option<String> {
+        let _ = (store, element);
         None
     }
     /// Runs the choice of `chosen` in `chooser`, the chooser among the relationships that join two

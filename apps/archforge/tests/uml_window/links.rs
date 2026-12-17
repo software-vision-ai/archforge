@@ -472,3 +472,165 @@ fn a_links_draft_is_previewed_as_the_link_it_will_be() {
         assert_eq!((diamonds, legs.len()), (1, 3), "{theme:?}: a diamond and a leg to each");
     }
 }
+
+/// A third Person, tom, his card right of rex's.
+fn with_tom(h: &mut Harness<'static, Shell>, ids: &mut Ids) {
+    let tom = run(h, "uml.object.add", json!({ "package": ids["package"], "name": "tom", "classifiers": [ids["Person"]] }));
+    let node = run(h, "diagram.place", json!({ "diagram": ids["diagram"], "element": tom, "x": 800, "y": 400 }));
+    ids.extend([("tom", tom), ("card:tom", node)]);
+    h.run();
+}
+
+/// Drags the handle `id` onto the card `to`.
+fn drag_handle(h: &mut Harness<'static, Shell>, ids: &Ids, id: &str, to: &str) {
+    let (from, to) = (rect_of(h, id).center(), card(h, ids, to));
+    drag(h, from, to);
+}
+
+/// The ends of a selected link's line drag onto another object, one undo step each, and say so on
+/// hover; let go on its own object, on a class, or on an object the end's type does not take, an end
+/// stays, the last two said in words.
+#[test]
+fn a_links_end_drags_onto_another_object() {
+    use archforge_shell_api::kinds::DiagramKind as _;
+    let (mut h, mut ids) = family(ThemeKind::Light);
+    with_tom(&mut h, &mut ids);
+    let class = run(&mut h, "diagram.place", json!({ "diagram": ids["diagram"], "element": ids["Person"], "x": 60, "y": 560 }));
+    ids.insert("card:Person", class);
+    associate(&mut h, &ids, "", ["Person", "Person"], ["father", "son"]);
+    draw(&mut h, &ids, "card:don", "card:jim");
+    let hint = {
+        let st = h.state().session.as_ref().unwrap().doc();
+        uml_ui::UmlKind.reconnects(st, archforge_uml::links::all_links(st)[0])
+    };
+    assert_eq!(hint.as_deref(), Some("Drag onto another object to move this end"));
+    let [source, target] = ["source", "target"].map(|end| format!("workspace.canvas.line-end.{end}"));
+    drag_handle(&mut h, &ids, &target, "card:tom");
+    assert_eq!((notice(&h), links(&h)), (None, vec!["don —father/son— tom".to_string()]));
+    assert_eq!(h.state().session.as_ref().unwrap().undo_label(), Some("Reconnect link"));
+    drag_handle(&mut h, &ids, &source, "card:jim");
+    assert_eq!((notice(&h), links(&h)), (None, vec!["jim —father/son— tom".to_string()]));
+    let revision = |h: &Harness<'static, Shell>| h.state().session.as_ref().unwrap().revision();
+    let before = revision(&h);
+    drag_handle(&mut h, &ids, &source, "card:jim");
+    assert_eq!((notice(&h), revision(&h)), (None, before), "its own object");
+    drag_handle(&mut h, &ids, &source, "card:Person");
+    assert_eq!((notice(&h).as_deref(), revision(&h)), (Some("A link joins objects; the Relationship tool joins classes"), before));
+    drag_handle(&mut h, &ids, &source, "card:rex");
+    let said = "rex is not an instance of Person, the type of the end father.";
+    assert_eq!((notice(&h).as_deref(), revision(&h)), (Some(said), before));
+}
+
+/// A click on the diamond of a 3-ary link, or on one of its legs, selects the link, whose legs' ends
+/// then drag onto other objects. Its menu has what its association's has but Add end: Reconnect end,
+/// Remove from this diagram, which leaves the link in the model, and Delete from the model, which
+/// asks; Delete and Shift Delete do the same. In light and dark.
+#[test]
+fn a_link_of_three_is_selected_moved_removed_and_deleted_as_its_association_is() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, mut ids) = family(theme);
+        with_tom(&mut h, &mut ids);
+        adoption(&mut h, &ids);
+        pick(&mut h, &ids, &["card:don", "card:jim", "card:rex"]);
+        key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+        let link = selected(&h).unwrap();
+        let (edges, cards) = (edge_count(&h), node_ids(&h).len());
+        let slot = {
+            let st = h.state().session.as_ref().unwrap().doc();
+            let l = st.by_uuid(archforge_mof::Uuid::parse(&link).unwrap()).unwrap();
+            st.uuid(archforge_uml::links::end_slots(st, l)[0].unwrap()).unwrap().to_string()
+        };
+        let leg = archforge_mof::Uuid::parse(&edge_on(&h, &slot, &ids["diagram"])).unwrap();
+        let diamond = rect_of(&h, &format!("workspace.canvas.node.{}", node_on(&h, &link, &ids["diagram"]))).center();
+        for at in [point_on_edge(&h, leg), diamond] {
+            archforge_ui_egui::testing::run(h.state_mut(), "view.select", json!({ "ids": [] })).unwrap();
+            h.run();
+            click(&mut h, at);
+            assert_eq!(selected(&h), Some(link.clone()), "{theme:?}: {at:?}");
+        }
+        drag_handle(&mut h, &ids, "workspace.canvas.leg-end.1", "card:tom");
+        assert_eq!((notice(&h), links(&h)), (None, vec!["Adoption(don, tom, rex)".to_string()]), "{theme:?}");
+        assert_eq!(edge_count(&h), edges, "{theme:?}: its leg with it");
+        right_click(&mut h, diamond);
+        let menu = |h: &Harness<'static, Shell>| -> Vec<String> {
+            h.state().widgets().iter().filter_map(|w| w.id.strip_prefix("workspace.canvas.menu.")).map(str::to_string).collect()
+        };
+        assert_eq!(menu(&h), ["reconnect-end", "remove", "delete"], "{theme:?}");
+        press(&mut h, "workspace.canvas.menu.remove");
+        assert_eq!((links(&h).len(), edge_count(&h), node_ids(&h).len()), (1, edges - 3, cards - 1), "{theme:?}: off the diagram alone");
+        let undo = |h: &mut Harness<'static, Shell>| {
+            h.state_mut().session.as_mut().unwrap().undo().unwrap();
+            h.run();
+        };
+        undo(&mut h);
+        click(&mut h, diamond);
+        key(&mut h, egui::Key::Delete, egui::Modifiers::NONE);
+        assert_eq!((links(&h).len(), edge_count(&h), node_ids(&h).len()), (1, edges - 3, cards - 1), "{theme:?}: Delete does the same");
+        undo(&mut h);
+        for by_key in [false, true] {
+            if by_key {
+                click(&mut h, diamond);
+                key(&mut h, egui::Key::Delete, egui::Modifiers::SHIFT);
+            } else {
+                right_click(&mut h, diamond);
+                press(&mut h, "workspace.canvas.menu.delete");
+            }
+            assert_eq!(links(&h).len(), 1, "{theme:?}: asked first");
+            assert_eq!(delete_title(&h), "Delete Adoption(don, tom, rex) from the model?", "{theme:?}");
+            press(&mut h, "workspace.explorer.delete.confirm");
+            assert_eq!((links(&h).len(), edge_count(&h), node_ids(&h).len()), (0, edges - 3, cards - 1), "{theme:?}: gone with its figure");
+            undo(&mut h);
+        }
+    }
+}
+
+/// Delete on a link's line takes the link from the model with its lines on every diagram, as it
+/// takes an association, and says so; the objects stay. An object's card taken off a diagram takes
+/// its links' lines there and leaves the links.
+#[test]
+fn delete_on_a_links_line_takes_the_link() {
+    let (mut h, ids) = family(ThemeKind::Light);
+    associate(&mut h, &ids, "", ["Person", "Person"], ["father", "son"]);
+    let before = edge_count(&h);
+    draw(&mut h, &ids, "card:don", "card:jim");
+    let edge = edge_on(&h, &selected(&h).unwrap(), &ids["diagram"]);
+    archforge_ui_egui::testing::run(h.state_mut(), "view.select", json!({ "ids": [] })).unwrap();
+    h.run();
+    let at = point_on_edge(&h, archforge_mof::Uuid::parse(&edge).unwrap());
+    click(&mut h, at);
+    key(&mut h, egui::Key::Delete, egui::Modifiers::NONE);
+    assert_eq!((links(&h).len(), edge_count(&h), node_ids(&h).len()), (0, before, 3));
+    assert!(painted_has(&h, "Link removed"), "{:?}", painted(&h));
+    h.state_mut().session.as_mut().unwrap().undo().unwrap();
+    h.run();
+    let don = card(&h, &ids, "card:don");
+    click(&mut h, don);
+    key(&mut h, egui::Key::Delete, egui::Modifiers::NONE);
+    assert_eq!((links(&h).len(), edge_count(&h), node_ids(&h).len()), (1, before, 2));
+}
+
+/// An object dragged from Models onto a diagram brings the lines of its links to the objects the
+/// diagram shows, and its leg of a 3-ary link whose diamond is there, in the one step that places it.
+#[test]
+fn an_object_dropped_on_a_diagram_brings_its_links() {
+    let (mut h, ids) = family(ThemeKind::Light);
+    associate(&mut h, &ids, "", ["Person", "Person"], ["father", "son"]);
+    adoption(&mut h, &ids);
+    draw(&mut h, &ids, "card:don", "card:jim");
+    pick(&mut h, &ids, &["card:don", "card:jim", "card:rex"]);
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    let edges = edge_count(&h);
+    run(&mut h, "diagram.unplace", json!({ "nodes": [ids["card:don"]] }));
+    h.run();
+    assert_eq!(edge_count(&h), edges - 2, "its line and its leg went with its card");
+    archforge_ui_egui::testing::run(h.state_mut(), "view.select", json!({ "ids": [ids["don"]] })).unwrap();
+    h.state_mut().explorer.focused = true;
+    h.run();
+    let row = rect_of(&h, &format!("workspace.explorer.row.{}", ids["don"])).center();
+    let empty = rect_of(&h, "workspace.canvas").left_top() + egui::vec2(160.0, 600.0);
+    drag(&mut h, row, empty);
+    assert_eq!((notice(&h), edge_count(&h)), (None, edges));
+    h.state_mut().session.as_mut().unwrap().undo().unwrap();
+    h.run();
+    assert_eq!(edge_count(&h), edges - 2, "one step");
+}

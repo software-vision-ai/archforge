@@ -1152,10 +1152,10 @@ pub(crate) fn overlays(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rec
     if !many.is_empty() && shell.canvas.gesture.is_none() {
         arrange_bar(shell, ui, p, r, view, &many);
     }
-    if let Some(hint) = kind.and_then(|k| k.reconnects())
+    if let Some(kind) = kind
         && shell.canvas.gesture.is_none()
     {
-        line_ends(shell, ui, p, r, view, d, &hint);
+        line_ends(shell, ui, p, r, view, d, kind);
     }
     if let Some(rect) = rename_rect {
         rename_field(shell, ui, p, rect, view.zoom);
@@ -1200,14 +1200,19 @@ fn selected_line(
 /// A selected line's two end handles, each on the line clear of its end's mark so the mark shows
 /// whole, on the end itself where it has none, the two kept apart on screen
 /// ([`crate::canvas::end_handles_at`]): each drags onto another element to move that end there,
-/// and says `hint` on hover, in the diagram kind's words.
-fn line_ends(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, view: View, d: Obj, hint: &str) {
+/// and says so on hover in the words of the diagram's `kind`, whose line has none where it says
+/// nothing.
+#[allow(clippy::too_many_arguments, reason = "the handles sit on a line over the canvas, for its kind")]
+fn line_ends(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, view: View, d: Obj, kind: &'static dyn crate::kinds::DiagramKind) {
     if shell.looking_only() || shell.canvas.inspecting_effective() {
         return;
     }
-    let Some((element, route, marks)) = shell.session.as_ref().and_then(|s| selected_line(s.doc(), s.view(), d, &s.view().selection)) else {
-        return;
-    };
+    let shown = shell.session.as_ref().and_then(|s| {
+        let (element, route, marks) = selected_line(s.doc(), s.view(), d, &s.view().selection)?;
+        let hint = kind.reconnects(s.doc(), s.doc().by_uuid(element)?)?;
+        Some((element, route, marks, hint))
+    });
+    let Some((element, route, marks, hint)) = shown else { return };
     let mut screen: Vec<Pos2> = route.iter().map(|(x, y)| view.to_screen(*x, *y)).collect();
     // An end a kind moved off its node's border in the last frame starts where it moved to.
     let n = screen.len();
@@ -1235,7 +1240,7 @@ fn line_ends(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, view: View,
         let resp = ui
             .interact(handle.expand(2.0), widgets::egui_id(&id), egui::Sense::click_and_drag())
             .on_hover_cursor(egui::CursorIcon::Crosshair)
-            .on_hover_text(hint);
+            .on_hover_text(hint.as_str());
         if resp.drag_started_by(egui::PointerButton::Primary)
             && let Some(at) = shell.session.as_ref().map(|s| s.token())
         {

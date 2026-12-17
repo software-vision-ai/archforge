@@ -594,6 +594,7 @@ str		An interface realization joins a class and an interface, never a package	�
 str		A template binding joins classifiers, never a package	テンプレートバインディングは分類子を結び、パッケージは結びません
 str		A line's end moves onto a classifier, never onto a package	線の端は分類子へ移動でき、パッケージへは移動できません
 str		Drag onto another class to move this end	別のクラスへドラッグしてこの端を移動
+str		Drag onto another object to move this end	別のオブジェクトへドラッグしてこの端を移動
 str		An association class does not join itself	関連クラスは自分自身を結びません
 str		A package cannot import itself	パッケージは自分自身をインポートできません
 str		A package cannot merge itself	パッケージは自分自身をマージできません

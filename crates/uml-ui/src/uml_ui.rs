@@ -469,9 +469,9 @@ impl DiagramKind for UmlKind {
         }
     }
 
-    /// A relationship's ends drag onto another class.
-    fn reconnects(&self) -> Option<String> {
-        Some(tr("Drag onto another class to move this end"))
+    /// A relationship's ends drag onto another class, a link's onto another object.
+    fn reconnects(&self, store: &Store, element: Obj) -> Option<String> {
+        Some(moves_end(store, element))
     }
 
     /// Moves an end of a selected line onto the classifier of `to_node`, a dependency's onto a
@@ -500,11 +500,12 @@ impl DiagramKind for UmlKind {
     }
 
     /// A class, an interface, an enumeration, a data type, a package or an object on the diagram goes
-    /// from the model with ⇧⌫ (AR-95).
+    /// from the model with ⇧⌫ (AR-95), and so does what a diamond shows: an n-ary association
+    /// (AR-128) or a link of one (AR-965).
     fn deletes(&self, store: &Store, element: Obj) -> bool {
         classifier(store, element)
             || matches!(class(store, element), Some(c) if c == archforge_uml::PACKAGE || c == archforge_uml::CONSTRAINT)
-            || archforge_uml::nary::is_nary(store, element)
+            || crate::uml_nary::is_diamond(store, element)
             || crate::uml_objects::is_object(store, element)
     }
 
@@ -800,6 +801,15 @@ impl DiagramKind for UmlKind {
     fn hint_bar(&self, cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, below: f32) {
         crate::uml_nary::hint_bar(cx, ui, p, r, below);
         crate::uml_link_draw::hint_bar(cx, ui, p, r, below);
+    }
+}
+
+/// What the handle at an end of the line of `element` says on hover.
+pub(crate) fn moves_end(store: &Store, element: Obj) -> String {
+    if crate::uml_link_draw::link_shown(store, element).is_some() {
+        tr("Drag onto another object to move this end")
+    } else {
+        tr("Drag onto another class to move this end")
     }
 }
 

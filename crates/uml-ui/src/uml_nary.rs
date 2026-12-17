@@ -24,6 +24,9 @@
 //! Removing an end (A5): of four or more it goes at once, one undo step with a toast and Undo; of
 //! three, two would remain, so the panel asks to keep the three ends (focused, and what Escape
 //! does) or to make the association binary, one undo step.
+//!
+//! A link of an n-ary association (AR-965) is a diamond too: the preview of its drawing, its legs'
+//! handles and its menu are these, its objects picked by [`crate::uml_link_draw`].
 
 use archforge_diagram::figure::{CardTitle, Text, Tone};
 use archforge_diagram::node;
@@ -168,7 +171,7 @@ pub(crate) fn retain(state: &mut UmlState, canvas: &archforge_shell_api::canvas:
     if !keep {
         state.nary = None;
     }
-    if state.nary_menu.as_ref().is_some_and(|(_, a)| store.by_uuid(*a).is_none_or(|a| !store.is_alive(a) || !nary::is_nary(store, a))) {
+    if state.nary_menu.as_ref().is_some_and(|(_, a)| store.by_uuid(*a).is_none_or(|a| !store.is_alive(a) || !is_diamond(store, a))) {
         state.nary_menu = None;
     }
 }
@@ -181,12 +184,6 @@ fn roles(store: &Store, classes: &[Obj]) -> Vec<String> {
         out.push(role);
     }
     out
-}
-
-/// Whether a right click on a figure that selects `a` opens the n-ary association's menu: `a` is
-/// an n-ary association, its diamond or one of its legs having been clicked (AR-128).
-fn has_menu(store: &Store, a: Obj) -> bool {
-    nary::is_nary(store, a)
 }
 
 /// What a press of the primary button means here first
@@ -218,15 +215,16 @@ pub(crate) fn pointer(cx: &CtxRef, press: &Press<'_>) -> Option<Action> {
     }
 }
 
-/// A right click on an n-ary association's diamond or one of its legs: the association selected
-/// and its menu opened there (AR-128); none for anything else.
+/// A right click on the diamond of an n-ary association, or of a link of one, or on one of its legs:
+/// what the diamond shows selected and its menu opened there (AR-128, AR-965); none for anything
+/// else.
 pub(crate) fn secondary_click(press: &Press<'_>) -> Option<Action> {
     let (store, at) = (press.store, press.at?);
     let shown = match (press.node_at)(at) {
         Some(n) => archforge_shell_api::editing::element_of(store, n),
         None => (press.line_at)(at).and_then(|e| store.get(e, archforge_diagram::edge::ELEMENT).ok().and_then(|v| v.as_ref())),
     };
-    let a = shown.map(|e| press.notations.selects_as(store, e)).filter(|a| has_menu(store, *a)).and_then(|a| uuid(store, a))?;
+    let a = shown.map(|e| press.notations.selects_as(store, e)).filter(|a| is_diamond(store, *a)).and_then(|a| uuid(store, a))?;
     Some(Action::Own(Box::new(move |cx| {
         archforge_shell_api::editing::select_cx(cx, vec![a]);
         if let Some(uml) = uml_mut(cx.notation_states) {
@@ -235,12 +233,22 @@ pub(crate) fn secondary_click(press: &Press<'_>) -> Option<Action> {
     })))
 }
 
-/// The n-ary association a node (its diamond) or a line (a leg) of the canvas shows, if any.
-pub(crate) fn shown_by(store: &Store, element: Obj) -> Option<Obj> {
-    if nary::is_nary(store, element) {
+/// The n-ary association, or the link of one, a node (its diamond) or a line (a leg) of the canvas
+/// shows, if any.
+fn shown_by(store: &Store, element: Obj) -> Option<Obj> {
+    if is_diamond(store, element) {
         return Some(element);
     }
-    nary::association_of_end(store, element)
+    nary::association_of_end(store, element).or_else(|| archforge_uml::links::leg_of(store, element).map(|leg| leg.link))
+}
+
+/// The element of the leg of each end of `shown`, an n-ary association or a link of one, by the
+/// end's place: the association's end, or the link's slot for it.
+fn legs(store: &Store, shown: Obj) -> Vec<(usize, Obj)> {
+    if nary::is_nary(store, shown) {
+        return nary::ends(store, shown).into_iter().enumerate().collect();
+    }
+    archforge_uml::links::end_slots(store, shown).into_iter().enumerate().filter_map(|(i, slot)| Some((i, slot?))).collect()
 }
 
 // Drawing.
@@ -620,7 +628,8 @@ impl Preview<'_> {
 }
 
 /// What the canvas draws over the diagram for n-ary associations on diagram `d`: the draft's
-/// preview, the class end handles of a selected association's legs, and its context menu.
+/// preview, the class end handles of a selected association's legs, and its context menu; the
+/// handles and the menu for an n-ary link as well (AR-965).
 #[allow(clippy::too_many_arguments, reason = "the overlay sits over the canvas, in its view, for its diagram")]
 pub(crate) fn overlay(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, view: View, d: Obj) {
     let paint = ui.painter().with_clip_rect(r);
@@ -636,7 +645,8 @@ pub(crate) fn overlay(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, view: V
     }
 }
 
-/// The n-ary association selected alone, when one is: itself, or the end of one an agent selected.
+/// The n-ary association or link selected alone, when one is: itself, or the end or the slot of one
+/// an agent selected.
 fn selected(cx: &Ctx) -> Option<Obj> {
     let s = cx.session.as_ref()?;
     match s.view().selection.as_slice() {
@@ -645,14 +655,16 @@ fn selected(cx: &Ctx) -> Option<Obj> {
     }
 }
 
-/// The handles of a selected n-ary association's legs on diagram `d` (A4): one at each leg's class
-/// end, which drags onto another class to move that end there; the diamond's end does not move.
+/// The handles of the legs of a selected n-ary association, or of a link of one, on diagram `d`
+/// (A4): one at each leg's far end, which drags onto another class, or object, to move that end
+/// there; the diamond's end does not move.
 fn leg_handles(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, view: View, d: Obj) {
     let Some(a) = selected(cx) else { return };
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
     let grid = archforge_diagram::Grid::build(store, d);
+    let hint = crate::uml_ui::moves_end(store, a);
     let mut handles: Vec<(usize, Uuid, Pos2, Pos2)> = Vec::new();
-    for (i, end) in nary::ends(store, a).into_iter().enumerate() {
+    for (i, end) in legs(store, a) {
         let Some(end_id) = uuid(store, end) else { continue };
         let mark = archforge_uml::figures::line(store, end).map(|l| l.ends[1].mark).unwrap_or(archforge_diagram::figure::EndMark::None);
         for leg in archforge_diagram::views_of(store, end).1.into_iter().filter(|e| archforge_diagram::diagram_of(store, *e) == Some(d)) {
@@ -678,7 +690,7 @@ fn leg_handles(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, view: View, d:
         let resp = ui
             .interact(handle.expand(2.0), widgets::egui_id(&id), egui::Sense::click_and_drag())
             .on_hover_cursor(egui::CursorIcon::Crosshair)
-            .on_hover_text(tr("Drag onto another class to move this end"));
+            .on_hover_text(hint.as_str());
         if resp.drag_started_by(egui::PointerButton::Primary)
             && let Some(at) = cx.session.as_ref().map(|s| s.token())
         {
@@ -807,19 +819,23 @@ fn say_dropped(cx: &mut Ctx, out: &serde_json::Value) {
 const MENU_WIDTH: f32 = 260.0;
 const MENU_ROW: f32 = 30.0;
 
-/// The context menu of n-ary association `a` on diagram `d`, open at `at` (A4): Add end, Reconnect
-/// end, then Remove from this diagram and Delete from the model.
+/// The context menu of `a`, an n-ary association or a link of one, on diagram `d`, open at `at` (A4):
+/// Add end, which a link has none of, its ends being its association's; Reconnect end, then Remove
+/// from this diagram and Delete from the model.
 #[allow(clippy::too_many_arguments, reason = "the menu sits over the canvas for its association and diagram")]
 fn menu(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, at: Pos2, a: Uuid, d: Obj) {
     let paint = ui.painter().with_clip_rect(r);
     let mac = ui.ctx().os() == egui::os::OperatingSystem::Mac;
     let (delete_chord, model_chord) = if mac { ("⌫", "⇧⌫") } else { ("Del", "Shift Del") };
-    let rows: [(&str, String, String, bool); 4] = [
-        ("add-end", tr("Add end"), tr("Draws a new leg"), false),
+    let association = cx.session.as_ref().is_some_and(|s| s.doc().by_uuid(a).is_some_and(|a| nary::is_nary(s.doc(), a)));
+    let mut rows: Vec<(&str, String, String, bool)> = vec![
         ("reconnect-end", tr("Reconnect end"), tr("Drag a leg end"), false),
         ("remove", tr("Remove from this diagram"), delete_chord.to_string(), false),
         ("delete", tr("Delete from the model…"), model_chord.to_string(), true),
     ];
+    if association {
+        rows.insert(0, ("add-end", tr("Add end"), tr("Draws a new leg"), false));
+    }
     let height = 8.0 + rows.len() as f32 * MENU_ROW + 1.0;
     let x = at.x.min(r.right() - MENU_WIDTH - 8.0).max(r.left() + 8.0);
     let y = at.y.min(r.bottom() - height - 8.0).max(r.top() + 8.0);
@@ -830,7 +846,7 @@ fn menu(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, at: Pos2, a: Uuid, d:
     let mut picked = None;
     let mut ry = m.top() + 4.0;
     for (i, (key, label, detail, danger)) in rows.iter().enumerate() {
-        if i == 2 {
+        if i > 0 && *key == "remove" {
             paint.rect_filled(Rect::from_min_size(pos2(m.left() + 8.0, ry), vec2(MENU_WIDTH - 16.0, 1.0)), 0.0, p.border);
             ry += 1.0;
         }

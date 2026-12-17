@@ -594,6 +594,7 @@ str		An interface realization joins a class and an interface, never a package	Un
 str		A template binding joins classifiers, never a package	Una vinculación de plantilla une clasificadores, nunca un paquete
 str		A line's end moves onto a classifier, never onto a package	El extremo de una línea se mueve a un clasificador, nunca a un paquete
 str		Drag onto another class to move this end	Arrastre a otra clase para mover este extremo
+str		Drag onto another object to move this end	Arrastre a otro objeto para mover este extremo
 str		An association class does not join itself	Una clase de asociación no se une a sí misma
 str		A package cannot import itself	Un paquete no puede importarse a sí mismo
 str		A package cannot merge itself	Un paquete no puede fusionarse consigo mismo

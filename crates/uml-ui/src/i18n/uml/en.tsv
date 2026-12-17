@@ -593,6 +593,7 @@ str		An interface realization joins a class and an interface, never a package	An
 str		A template binding joins classifiers, never a package	A template binding joins classifiers, never a package
 str		A line's end moves onto a classifier, never onto a package	A line's end moves onto a classifier, never onto a package
 str		Drag onto another class to move this end	Drag onto another class to move this end
+str		Drag onto another object to move this end	Drag onto another object to move this end
 str		An association class does not join itself	An association class does not join itself
 str		A package cannot import itself	A package cannot import itself
 str		A package cannot merge itself	A package cannot merge itself
