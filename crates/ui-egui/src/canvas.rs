@@ -11,7 +11,7 @@
 //! 200 by 156 at 16 px from the right and 14 px above the status bar, the toolbar 342 by 50 at
 //! the bottom centre. The grid dots sit 32 units apart and thin out as the zoom falls.
 
-use archforge_diagram::figure::{EndMark, Lead, Tone};
+use archforge_diagram::figure::{CardTitle, EndMark, Lead, Tone};
 use archforge_diagram::grid::bounds_of;
 use archforge_diagram::{DIAGRAM, Grid, LabelPlace, diagram, edge, label, node};
 use archforge_mof::{Obj, Store, Uuid, Value};
@@ -1283,6 +1283,15 @@ fn draw_edge(
             d.ends.borrow_mut().push(EndText { edge, end, rect: rect.expand(3.0), anchor });
         }
     }
+    // An instance drawn as a line shows its title where a name's label sits. The line says it, so
+    // the diagram keeps no label of it (AR-965).
+    if let Some(title) = &line.title {
+        let at = line_title(paint, p, &points, title, z);
+        name_at = Some(at);
+        if let Some(id) = edge_id {
+            widgets::record_visible(ui, registry, &format!("workspace.canvas.edge.{id}.title"), "label", at);
+        }
+    }
     if line.styled {
         for l in refs(store, e, edge::LABEL) {
             let kind = string(store, l, label::KIND);
@@ -1437,20 +1446,32 @@ fn paint_end_words(
 /// ([`draw_edge`]) writes each label of a line through it, and the temporary scene of Effective
 /// contents ([`draw_result`]) its line's name.
 fn line_label(paint: &egui::Painter, p: &Palette, points: &[Pos2], text: &str, t: f32, moved: Vec2, z: f32) -> Rect {
-    let at = along(points, t) + moved;
     let g = ux::galley(paint, text, types::SMALL.scaled(z), p.text_secondary, None);
+    let rect = label_place(points, g.size(), t, z).translate(moved);
+    paint.galley(rect.min, g, p.text_secondary.into());
+    rect
+}
+
+/// Where a label of `size` sits at `t` along `points`, at zoom `z` ([`line_label`]).
+fn label_place(points: &[Pos2], size: Vec2, t: f32, z: f32) -> Rect {
     let upright = {
         let d = along(points, 0.51) - along(points, 0.49);
         d.y.abs() > d.x.abs()
     };
     let offset = match (t == 0.5, upright) {
-        (true, true) => vec2(8.0 * z, -g.size().y / 2.0),
-        (true, false) => vec2(-g.size().x / 2.0, -g.size().y - 6.0 * z),
-        (false, _) => vec2(-g.size().x / 2.0, 6.0 * z),
+        (true, true) => vec2(8.0 * z, -size.y / 2.0),
+        (true, false) => vec2(-size.x / 2.0, -size.y - 6.0 * z),
+        (false, _) => vec2(-size.x / 2.0, 6.0 * z),
     };
-    let rect = Rect::from_min_size(at + offset, g.size());
-    paint.galley(rect.min, g, p.text_secondary.into());
-    rect
+    Rect::from_min_size(along(points, t) + offset, size)
+}
+
+/// Writes the title of an instance drawn as the line `points` where [`line_label`] writes a name,
+/// in a label's size, underlined as a card's title is ([`title_line`]). Gives where it is.
+fn line_title(paint: &egui::Painter, p: &Palette, points: &[Pos2], title: &CardTitle, z: f32) -> Rect {
+    let line = title_line(paint, title, types::SMALL.scaled(z), p, false, f32::INFINITY);
+    let at = label_place(points, line.size(), 0.5, z);
+    line.paint(paint, at.min)
 }
 
 /// A soft band under a line's whole route, so the line under the pointer stands out.
@@ -2178,7 +2199,7 @@ fn more_tools_menu(
 #[cfg(test)]
 #[test]
 fn a_cards_height_is_where_the_canvas_ends_its_last_place() {
-    use archforge_diagram::figure::{Card, CardTitle, Row, Text};
+    use archforge_diagram::figure::{Card, Row, Text};
     let row = || Row::plain("x".into());
     let card = |compartments: Vec<Vec<Row>>| Card {
         eyebrow: Text::said("Class"),

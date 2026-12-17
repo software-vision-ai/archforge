@@ -25,7 +25,7 @@
 //! three, two would remain, so the panel asks to keep the three ends (focused, and what Escape
 //! does) or to make the association binary, one undo step.
 
-use archforge_diagram::figure::{Text, Tone};
+use archforge_diagram::figure::{CardTitle, Text, Tone};
 use archforge_diagram::node;
 use archforge_mof::{Obj, Store, Uuid};
 use archforge_uml::nary;
@@ -36,7 +36,7 @@ use crate::uml_relate::Relate;
 use crate::uml_state::menus;
 use crate::uml_state::{UmlState, uml, uml_mut};
 use crate::ux::{self, Palette, icons, types};
-use archforge_shell_api::canvas::{Drawing, Look, Tool, View, look_of};
+use archforge_shell_api::canvas::{Drawing, Look, Tool, View, look_of, title_line};
 use archforge_shell_api::cx::{Ctx, CtxRef};
 use archforge_shell_api::editing::Action;
 use archforge_shell_api::i18n::{fmt, tr, trn};
@@ -425,7 +425,7 @@ pub(crate) fn draw_card(paint: &egui::Painter, d: &Drawing<'_>, c: &CardDrawn<'_
         Text::Plain(k) => Some(k.as_str()),
         Text::Said(..) => None,
     };
-    draw_diamond(paint, d.p, c.rect, &c.card.title.text(), keyword, d.view.zoom, c.selected, &look_of(d.store, c.node, node::STYLE));
+    draw_diamond(paint, d.p, c.rect, &c.card.title, keyword, d.view.zoom, c.selected, &look_of(d.store, c.node, node::STYLE));
     true
 }
 
@@ -435,19 +435,22 @@ pub(crate) fn diamond_shape(paint: &egui::Painter, rect: Rect, fill: ux::Colour,
     paint.add(egui::Shape::convex_polygon(points, fill, stroke));
 }
 
-/// Draws an n-ary association's diamond node at `rect` (AR-128): a hollow diamond in the line's
-/// ink, the accent while it is selected, its name above it, its stereotypes `keyword` above that.
+/// Draws the diamond node of an n-ary association, or of a link of one, at `rect` (AR-128): a hollow
+/// diamond in the line's ink, the accent while it is selected, its title above it, a link's
+/// underlined (AR-965), its stereotypes `keyword` above that.
 #[allow(clippy::too_many_arguments, reason = "a diamond is drawn with its name, its stereotypes and its look")]
-fn draw_diamond(paint: &egui::Painter, p: &Palette, rect: Rect, name: &str, keyword: Option<&str>, z: f32, selected: bool, look: &Look) {
+fn draw_diamond(paint: &egui::Painter, p: &Palette, rect: Rect, title: &CardTitle, keyword: Option<&str>, z: f32, selected: bool, look: &Look) {
     let ink = if selected { p.accent } else { look.stroke.unwrap_or(p.text_secondary) };
     let width = look.width.map_or((1.5 * z).clamp(1.0, 3.0), |w| (w * z).clamp(1.0, 6.0));
     diamond_shape(paint, rect, look.fill.unwrap_or(p.canvas), Stroke::new(width, ink));
     let text_ink = look.text.unwrap_or(p.text_secondary);
     let mut top = rect.top() - 8.0 * z;
-    if !name.is_empty() {
-        let g = ux::galley(paint, name, types::SMALL.scaled(z), text_ink, None);
-        top -= g.size().y;
-        paint.galley(pos2(rect.center().x - g.size().x / 2.0, top), g, text_ink.into());
+    if !title.text().is_empty() {
+        let inks = Palette { text: text_ink, text_secondary: text_ink, ..*p };
+        let line = title_line(paint, title, types::SMALL.scaled(z), &inks, false, f32::INFINITY);
+        let size = line.size();
+        top -= size.y;
+        line.paint(paint, pos2(rect.center().x - size.x / 2.0, top));
     }
     // Its stereotypes above its name, `«Reference»`, as a line's are (AR-135).
     if let Some(k) = keyword {
@@ -456,13 +459,17 @@ fn draw_diamond(paint: &egui::Painter, p: &Palette, rect: Rect, name: &str, keyw
     }
 }
 
-/// Where a leg leaves the node `source` when it is an n-ary association's diamond: where the leg
-/// from `tip`, on the node's border, towards `next` meets the diamond's outline in the node's
-/// rectangle on screen, which `rect` gives only then ([`onto_diamond`]); none for a node of
-/// anything else.
+/// Where a leg leaves the node `source` when it is a diamond ([`is_diamond`]): where the leg from
+/// `tip`, on the node's border, towards `next` meets the diamond's outline in the node's rectangle
+/// on screen, which `rect` gives only then ([`onto_diamond`]); none for a node of anything else.
 pub fn leg_start(store: &Store, source: Obj, rect: impl FnOnce() -> Rect, tip: Pos2, next: Pos2) -> Option<Pos2> {
-    archforge_shell_api::canvas::element_of(store, source, archforge_diagram::node::ELEMENT).filter(|a| nary::is_nary(store, *a))?;
+    archforge_shell_api::canvas::element_of(store, source, archforge_diagram::node::ELEMENT).filter(|o| is_diamond(store, *o))?;
     onto_diamond(rect(), tip, next)
+}
+
+/// Whether a diagram shows `o` as a diamond: an n-ary association, or a link of one (AR-965).
+pub(crate) fn is_diamond(store: &Store, o: Obj) -> bool {
+    nary::is_nary(store, o) || archforge_uml::links::is_nary(store, o)
 }
 
 /// Where an n-ary leg's end at its diamond `rect` meets the diamond's outline: `tip`, on the
