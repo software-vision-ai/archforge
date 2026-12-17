@@ -8,12 +8,15 @@ Last run 2026-12-15 in the window (AR-942): OD-1, OD-3, OD-6, OD-7, OD-2 at 100 
 of OD-4; and OD-11 and OD-12 (AR-953). 2026-12-16 in the window on 2a94e55e (AR-945): OD-8, OD-10,
 OD-9 from the toolbars, and again OD-3, OD-6 and the MCP half of OD-7 with an object on several
 diagrams; and on ec48c833 and 5db900ce (AR-954) OD-14, its *Replace…* on
-a8064a99; and on 2d1bd7b6 OD-16, before AR-963 was merged. Not run in the window: OD-2 below 50 % zoom, the rename and Shift+Delete of OD-4, OD-5, and
+a8064a99. Not run in the window: OD-2 below 50 % zoom, the rename and Shift+Delete of OD-4, OD-5, and
 the Model menu and Escape of OD-9. Their window tests cover them. OD-13 ran 2026-12-16 on 8a76683f in the window and
 through the MCP server, except the delete dialog, which Delete and a right click do not reach in the
 background: `element.remove` stood in for it, and a window test covers its words. OD-15 (AR-963) ran
 in the window on 2026-12-16, on a5a1e1b9, with another object selected in Models instead of on the
-diagram.
+diagram. OD-16 ran in the window on 2026-12-16, on 8aaaa38b, which main has as 1e34fe85, with a
+stereotype's value and an association end's role and multiplicity too, and quitting with Home in
+front. Not run there: a project parked behind another project, the message while an earlier version
+shows, and an agent changing the value meanwhile. Window tests cover them.
 
 ## Sub-features
 
@@ -189,7 +192,10 @@ Then:
   status bar *Unsaved changes*. Click `workspace.header.project.0.close`: the question shows
   (`close-ask.save`, `.cancel`, `.discard`). Save keeps the tab, the status bar saying that a value
   typed in Properties is not kept yet. After Cancel, press into the field and Escape: `"unsaved":
-  false`, and the tab closes without a question.
+  false`, and the tab closes without a question. The same holds for a stereotype's value on a class
+  (`workspace.properties.stereotypes.applied.<stereotype>.value.<property>`) and for an association
+  end (`workspace.properties.end.0.role`, `.multiplicity`); press the line on the diagram to select
+  the association.
 - Compare OD-15 with `workspace-object-picker`, `-filtered`, `-several`, `-none`, `-alike` and
   `-narrow`.
 - Compare OD-11 and OD-12 with the offscreen screens `workspace-object-slots`, which is Figure 9.29 of UML
