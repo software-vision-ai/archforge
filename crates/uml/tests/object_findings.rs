@@ -571,7 +571,7 @@ fn expressions_are_one_value_repeated_when_all_they_say_is_the_same() {
             }
             slot_of(st, obj(st, &don), obj(st, &prices), &held);
         });
-        f.found().iter().filter(|line| line.starts_with("object.slot.unique")).count() == 1
+        f.found().iter().filter(|line| line.starts_with("object.slot.unique unresolved: ")).count() == 1
     };
     assert!(repeated([&[("", "x")], &[("", "x")]], false), "one text");
     assert!(repeated([&[("OCL", "x")], &[("OCL", "x")]], false), "one text in one language");
@@ -581,6 +581,53 @@ fn expressions_are_one_value_repeated_when_all_they_say_is_the_same() {
     assert!(!repeated([&[("OCL", "x"), ("Java", "y")], &[("OCL", "x"), ("Java", "z")]], false), "another second body");
     assert!(!repeated([&[("OCL", "x"), ("Java", "y")], &[("Java", "y"), ("OCL", "x")]], false), "another order");
     assert!(!repeated([&[("", "x")], &[("", "x")]], true), "a behavior gives one of them");
+}
+
+/// A repeat only expressions make is unresolved, as two alike may give two values; a value that surely
+/// comes again is a violation, and the slot's one finding, whatever comes before it.
+#[test]
+fn a_repeat_of_expressions_alone_is_unresolved() {
+    let mut f = shop();
+    let (don, jim) = (f.object("don", &[&f.person.clone()]), f.object("jim", &[&f.person.clone()]));
+    let x = || Given::Opaque("x".into());
+    let b = || Given::String("b".into());
+    let tags = f.tags.clone();
+    f.as_a_file(|st| {
+        for (o, held) in [(&don, vec![x(), x()]), (&jim, vec![x(), x(), b(), b()])] {
+            let held: Vec<Obj> = held.iter().map(|given| value(st, given)).collect();
+            slot_of(st, obj(st, o), obj(st, &tags), &held);
+        }
+    });
+    let found: Vec<String> = f.found().into_iter().filter(|line| line.starts_with("object.slot.unique")).collect();
+    let about = |o: &str, v: &str| format!("Model::Shop::{o} | Model::Shop::{o}::tags | Model::Shop::Person::tags | Model::Shop::{o}::tags::{v}");
+    assert_eq!(found, [format!("object.slot.unique unresolved: {}", about("don", "x")), format!("object.slot.unique: {}", about("jim", "\"b\""))]);
+}
+
+/// A whole number is one value of a type of numbers whichever kind of literal a file gives it, told to
+/// its last digit, and two values of a type that is none.
+#[test]
+fn a_number_given_by_two_kinds_of_literal_is_one_value_repeated() {
+    let repeated = |ty: &str, held: [Given; 2]| {
+        let mut f = shop();
+        let money = run(&mut f.s, "uml.data-type.add", json!({ "package": f.shop, "name": "Money" }));
+        let ty = if ty == "Money" { money.as_str() } else { ty };
+        let sizes = f.attribute(&f.person.clone(), "sizes", ty, "*");
+        let don = f.object("don", &[&f.person.clone()]);
+        f.as_a_file(|st| {
+            let held = held.map(|given| value(st, &given));
+            slot_of(st, obj(st, &don), obj(st, &sizes), &held);
+        });
+        f.found().iter().any(|line| line.starts_with("object.slot.unique: "))
+    };
+    for ty in ["Integer", "Real", "UnlimitedNatural"] {
+        assert!(repeated(ty, [Given::Integer(4), Given::Real(4.0)]), "{ty}");
+        assert!(repeated(ty, [Given::Unlimited(Some(4)), Given::Real(4.0)]), "{ty}");
+        assert!(!repeated(ty, [Given::Integer(4), Given::Real(5.0)]), "{ty}");
+    }
+    assert!(!repeated("Real", [Given::Integer(4), Given::Real(4.5)]));
+    let big = 1 << 53;
+    assert!(!repeated("Real", [Given::Integer(big + 1), Given::Integer(big)]), "two numbers one Real apart");
+    assert!(!repeated("Money", [Given::Integer(4), Given::Real(4.0)]), "nothing says how Money writes its values");
 }
 
 // What is never reported.
@@ -733,9 +780,9 @@ fn a_number_stays_right_under_every_type_that_has_it() {
 }
 
 /// A qualified end's bound across counts the links of one qualifier value, which no link holds, so it
-/// is never passed; the other end's bound still counts.
+/// is never passed, but for a bound of 0, which any link passes; the other end's bound still counts.
 #[test]
-fn the_end_across_from_a_qualified_one_is_never_passed() {
+fn the_end_across_from_a_qualified_one_is_passed_by_a_bound_of_0_alone() {
     let mut f = shop();
     let owns = f.owns("owns", ("1", true), ("1", true));
     run(&mut f.s, "uml.qualifier.add", json!({ "association": owns, "end": 0, "name": "tag", "type": "String" }));
@@ -747,6 +794,12 @@ fn the_end_across_from_a_qualified_one_is_never_passed() {
     f.link(&owns, &[&jim, &rex]);
     assert_eq!(f.found().len(), 1, "{:#?}", f.found());
     assert!(f.found()[0].starts_with("link.end.upper: Model::Shop::rex | Model::Shop::owns::owner | "), "{:#?}", f.found());
+    run(&mut f.s, "uml.association.set-end", json!({ "association": owns, "end": 0, "multiplicity": "*" }));
+    assert_eq!(f.found(), NOTHING);
+    run(&mut f.s, "uml.association.set-end", json!({ "association": owns, "end": 1, "multiplicity": "0..0" }));
+    let found = f.found();
+    assert_eq!(found.len(), 2, "don and jim have a dog under some tag: {found:#?}");
+    assert!(found.iter().all(|line| line.contains(" | Model::Shop::owns::pet | ")), "{found:#?}");
 }
 
 /// Where one end is unique and the other is not, several links may join the same two objects (UML 2.5.1

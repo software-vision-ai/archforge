@@ -7,7 +7,8 @@
 //! - [`SLOT_TYPE`], `object.slot.type`: a value that is none of its feature's type, a finding each.
 //! - [`SLOT_UPPER`], `object.slot.upper`: more values than the feature's upper bound, nulls left out.
 //! - [`SLOT_UNIQUE`], `object.slot.unique`: one value twice in a unique feature, nulls left out, a
-//!   finding per slot about the first value that comes again.
+//!   finding per slot about the first value that surely comes again. Of a type of numbers, a whole
+//!   number is one value however it was typed.
 //! - [`SLOT_FEATURE`], `object.slot.feature`: a slot of a feature none of the classifiers has,
 //!   declared or inherited, or of an inherited one that one of them redefines.
 //! - [`SLOT_REPEATED`], `object.slot.repeated`: several slots of one feature, all named.
@@ -18,7 +19,8 @@
 //! Each is a violation. The two type rules give an unresolved finding instead where the model cannot
 //! tell (`Fit::Unknown`): a value of a data type or of a primitive type of the model's own, an
 //! expression, an instance without a classifier, a type that is a template's parameter or a UML
-//! metaclass. Never a finding: a feature without a slot, fewer values or links than the lower bound,
+//! metaclass. [`SLOT_UNIQUE`] gives one where only expressions repeat, as two alike may give two values.
+//! Never a finding: a feature without a slot, fewer values or links than the lower bound,
 //! an instance of a classifier that specializes the type, realizes it or substitutes for it, a literal
 //! the type inherits, a number the type has however it was typed, a value repeated where the feature is
 //! not unique.
@@ -30,7 +32,7 @@
 //! all ends but one, how many objects links join them to at that one, each counted once where that end
 //! is unique, however many links join it, and once for each link where it is not. It leaves out a link
 //! without an object at some end, and an end across from a qualified one, whose bounds count the links
-//! of one qualifier value, which no link holds.
+//! of one qualifier value, which no link holds, unless that bound is 0, which any link passes.
 //!
 //! Two limits: the links of an association that specializes another count for their own association
 //! alone, though each is a link of the general one too; and an object of an association class, which is
@@ -221,15 +223,19 @@ pub fn findings(store: &Store, at: &Inspected) -> Vec<Finding> {
             if is_link {
                 continue;
             }
-            let said: Vec<(Obj, Key)> = values_of(store, s).map(|v| (v, key(store, v))).filter(|(_, k)| *k != Key::Null).collect();
+            let numeric = matches!(ValueForm::of(store, asked.ty), ValueForm::Integer | ValueForm::Real | ValueForm::UnlimitedNatural);
+            let told = |v| if numeric { as_number(key(store, v)) } else { key(store, v) };
+            let said: Vec<(Obj, Key)> = values_of(store, s).map(|v| (v, told(v))).filter(|(_, k)| *k != Key::Null).collect();
             if asked.upper.is_some_and(|upper| count(said.len()) > upper) {
                 find(SLOT_UPPER, FindingStatus::Violation, &[o, s, f]);
             }
             let mut seen = HashSet::new();
-            if asked.unique
-                && let Some((v, _)) = said.into_iter().find(|(_, k)| !seen.insert(k.clone()))
-            {
-                find(SLOT_UNIQUE, FindingStatus::Violation, &about_value(store, [o, s, f], v));
+            let again: Vec<&(Obj, Key)> = said.iter().filter(|(_, k)| asked.unique && !seen.insert(k)).collect();
+            // Two expressions alike may give two values, which nothing evaluates.
+            let proven = again.iter().find(|(_, k)| !matches!(k, Key::Opaque { .. }));
+            let status = if proven.is_some() { FindingStatus::Violation } else { FindingStatus::Unresolved };
+            if let Some((v, _)) = proven.or(again.first()) {
+                find(SLOT_UNIQUE, status, &about_value(store, [o, s, f], *v));
             }
         }
         for (f, held) in of_feature.into_iter().filter(|(_, held)| held.len() > 1) {
@@ -242,6 +248,18 @@ pub fn findings(store: &Store, at: &Inspected) -> Vec<Finding> {
         }
     }
     out
+}
+
+/// `key` with a whole number as an Integer, whichever kind of literal gives it, as a Real's 4 and an
+/// Integer's are one value of a type of numbers.
+fn as_number(key: Key) -> Key {
+    let whole = match key {
+        // A whole Real is written by its digits alone, every one of them, so none is rounded.
+        Key::Real(bits) => f64::from_bits(bits).to_string().parse().ok(),
+        Key::Unlimited(Some(n)) => i64::try_from(n).ok(),
+        _ => None,
+    };
+    whole.map_or(key, Key::Integer)
 }
 
 /// What a finding of the value `v` is about: `slot`, its instance, the slot and the feature, then the
@@ -270,7 +288,7 @@ fn crowded(store: &Store, a: Obj, links: &[Obj]) -> Vec<Vec<Obj>> {
     for (i, end) in ends.iter().enumerate() {
         let of = Asked::of(store, *end);
         let across_qualified = qualified.iter().enumerate().any(|(j, q)| j != i && *q);
-        let Some(upper) = of.upper.filter(|_| !across_qualified) else { continue };
+        let Some(upper) = of.upper.filter(|upper| *upper == 0 || !across_qualified) else { continue };
         let mut groups = BTreeMap::<Vec<Obj>, Vec<(Obj, Obj)>>::new();
         for (l, objects) in &joined {
             let others = objects.iter().enumerate().filter(|(j, _)| *j != i).map(|(_, o)| *o).collect();
@@ -352,7 +370,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
         &["Object"],
         None,
         concat!(
-            "package: string?; a package's id: what its objects and links, and those of the packages inside it, have provably wrong against the class model; left out or null, the whole model's. Each is {rule, status, subjects, paths, path_names}, ordered by its first path, then by its subjects. The rules: object.slot.type, a value that is none of its attribute's type; object.slot.upper, more values than its upper bound; object.slot.unique, one value twice though it is unique; object.slot.feature, a slot of an attribute none of the object's classifiers has; object.slot.repeated, several slots of one attribute; link.end.type, an object that is no instance of its end's type; link.end.upper, objects linked to more objects than the upper bound of the end across, one linked twice counted once where that end is unique. The status is violation, or unresolved where a type rule cannot tell, as for an expression or a value of a data type; a missing slot and too few values are never listed\n",
+            "package: string?; a package's id: what its objects and links, and those of the packages inside it, have provably wrong against the class model; left out or null, the whole model's. Each is {rule, status, subjects, paths, path_names}, ordered by its first path, then by its subjects. The rules: object.slot.type, a value that is none of its attribute's type; object.slot.upper, more values than its upper bound; object.slot.unique, one value twice though it is unique; object.slot.feature, a slot of an attribute none of the object's classifiers has; object.slot.repeated, several slots of one attribute; link.end.type, an object that is no instance of its end's type; link.end.upper, objects linked to more objects than the upper bound of the end across, one linked twice counted once where that end is unique. The status is violation, or unresolved where a type rule cannot tell, as for an expression or a value of a data type, and where only such values repeat; a missing slot and too few values are never listed\n",
             "cursor: string?; the next_cursor an earlier page gave, passed back as it was given, to continue from there; refused when it is no such cursor or one of another listing, and as ExpiredResult when the model changed since it was given (an undo or a redo included) or it was given in another session; left out or null, the first page\n",
             "page_size: integer = 100, 1..100; the most findings the page holds"
         ),
