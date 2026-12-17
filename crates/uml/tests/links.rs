@@ -12,7 +12,7 @@
 use archforge_diagram::figure::{Card, EndMark, Line, Tone};
 use archforge_diagram::{Notation, ProjectView};
 use archforge_engine::{CommandError, EndMisfit, EngineError, Instance, Options, Reason, Session};
-use archforge_mof::{CompositeSlabs, Obj, Store, Uuid, Value};
+use archforge_mof::{CompositeSlabs, Obj, Store, Uuid, Value, rows};
 use archforge_uml::{
     ALONE, INSTANCE_SPECIFICATION, INSTANCE_VALUE, SLOT, STRUCTURE_DIAGRAM, UmlNotation, instance_specification, instance_value, links, nary,
     objects, property, registry, slot, typed_element,
@@ -874,6 +874,43 @@ fn removing_and_unplacing_leave_nothing_of_a_link_behind() {
     one_step(&mut s, "diagram.unplace", json!({ "nodes": [cards[0]] }));
     assert_eq!(views(s.doc()), [drawn[0] - 1, drawn[1] - 2, drawn[2] - 1], "don's card took his link's line and the leg at him");
     assert_eq!(links::all_links(s.doc()).len(), 2, "the model keeps both links");
+}
+
+/// `s`'s model as a file may hold it, with `package` beside the root package instead of in it.
+fn with_loose_package(s: &S, package: &str) -> S {
+    let tables: Vec<_> = archforge_core::TABLES.iter().chain(archforge_diagram::TABLES).chain(archforge_uml::TABLES).copied().collect();
+    let junctions: Vec<_> = archforge_core::JUNCTIONS.iter().chain(archforge_diagram::JUNCTIONS).chain(archforge_uml::JUNCTIONS).copied().collect();
+    let mut st = store(1 << 40);
+    rows::restore(&mut st, &rows::snapshot(s.doc(), &tables, &junctions).unwrap(), &tables, &junctions).unwrap();
+    let p = obj(&st, package);
+    let (root, held) = st.container(p).unwrap().unwrap();
+    st.remove_value(root, held, &Value::Ref(p)).unwrap();
+    let model = archforge_uml::commands::model(&st).unwrap();
+    st.push(model, archforge_core::model::MEMBER, Value::Ref(p)).unwrap();
+    Session::with_view(registry().unwrap(), st, 1, Options::default(), ProjectView::new(ALONE))
+}
+
+/// Removing a package hands its links up to its parent, so their line, diamond and legs stay on
+/// another package's diagram; one with no parent takes its links and all that draws them.
+#[test]
+fn a_removed_package_takes_the_lines_of_the_links_it_does_not_hand_up() {
+    let mut s = session();
+    let f = family(&mut s);
+    let held = run(&mut s, "uml.package.add", json!({ "name": "Held" }));
+    let link = run(&mut s, "uml.link.add", json!({ "association": f.parenthood, "ends": [f.don, f.jim], "package": held }));
+    let walk = run(&mut s, "uml.link.add", json!({ "association": f.walk, "ends": [f.don, f.jim, f.rex], "package": held }));
+    let (d, cards) = diagram(&mut s, &f, &[&f.don, &f.jim, &f.rex]);
+    let bare = views(s.doc());
+    connect(&mut s, &d, &link, &cards[0], &cards[1]);
+    let node = place(&mut s, &d, &walk, 5);
+    slots_of(&s, &walk).iter().zip(&cards).for_each(|(slot, card)| drop(connect(&mut s, &d, slot, &node, card)));
+    let drawn = views(s.doc());
+    assert_eq!(drawn, [bare[0] + 1, bare[1] + 4, bare[2]]);
+    let mut loose = with_loose_package(&s, &held);
+    one_step(&mut loose, "element.remove", json!({ "ids": [held] }));
+    assert_eq!(views(loose.doc()), bare);
+    one_step(&mut s, "element.remove", json!({ "ids": [held] }));
+    assert_eq!(views(s.doc()), drawn);
 }
 
 /// `diagram.connect-all` draws the links between the objects shown and the legs of an n-ary link
