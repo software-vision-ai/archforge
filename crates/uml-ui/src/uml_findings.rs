@@ -3,9 +3,14 @@
 //! show it on the element it concerns first. A default-diagram binding's is said of its package
 //! (396-K); an import's of the import, whose line the canvas badges; a packaged element's
 //! visibility of the element; and an imported member a namespace leaves out, or cannot settle, of
-//! the namespace (400-10a2); a package merge's by its rule's clause and its sources (401-20). Each
-//! source is named by the display path the finding carries, from the snapshot it was read in, its
-//! names joined as every path in the window is ([`shown`]). A rule not worded here shows nothing.
+//! the namespace (400-10a2); a package merge's by its rule's clause and its sources (401-20); what a
+//! snapshot has wrong of its object or its link (AR-939). Each source is named by the display path
+//! the finding carries, from the snapshot it was read in, its names joined as every path in the window
+//! is ([`shown`]). A rule not worded here shows nothing.
+//!
+//! Nor does a value of an object or a link the model cannot check against its type, an unresolved
+//! finding of [`archforge_uml::object_findings`]: text of a data type is a right value, and a badge on
+//! it would nag about a good example. Agents read it with its status.
 
 use archforge_mof::{Obj, Store, Uuid};
 use archforge_shell_api::i18n::{fmt, tr};
@@ -23,6 +28,7 @@ pub(crate) fn said(store: &Store, f: &Finding, element: Obj) -> Option<String> {
     let unresolved = f.status == FindingStatus::Unresolved;
     match f.rule {
         rule if rule.starts_with("merge.") => Some(merge_said(rule, f.status.word(), &f.paths)),
+        rule if archforge_uml::object_findings::RULES.contains(&rule) => snapshot_said(store, f),
         "ns.import.endpoint" if class_of(store, element) == Some(archforge_uml::ELEMENT_IMPORT) => {
             said(tr("{import} is held outside the model or imports nothing"), &[("import", &path(0))])
         }
@@ -58,6 +64,59 @@ pub(crate) fn said(store: &Store, f: &Finding, element: Obj) -> Option<String> {
             said(text, &[("package", &archforge_core::name_of(store, element))])
         }
     }
+}
+
+/// What the finding `f` of an object or a link says is wrong ([`archforge_uml::object_findings`]), its
+/// feature's or end's type and bounds read from `store`; none for one that cannot be told.
+fn snapshot_said(store: &Store, f: &Finding) -> Option<String> {
+    use archforge_uml::object_findings::{LINK_TYPE, LINK_UPPER, SLOT_FEATURE, SLOT_REPEATED, SLOT_TYPE, SLOT_UNIQUE, SLOT_UPPER};
+    if f.status != FindingStatus::Violation {
+        return None;
+    }
+    let path = |i: usize| f.paths.get(i).map_or_else(String::new, shown);
+    let live = |u: &Uuid| store.by_uuid(*u);
+    // The feature is the one property named, after its object, or after the objects an end joins.
+    let at = f.subjects.iter().position(|u| live(u).and_then(|o| class_of(store, o)) == Some(archforge_uml::PROPERTY))?;
+    let (feature, named) = (live(f.subjects.get(at)?)?, path(at));
+    let ty = || archforge_uml::nary::end_type(store, feature).map(|t| archforge_core::name_of(store, t)).unwrap_or_default();
+    let bounds = || {
+        let (lower, upper) = archforge_uml::modifiers::bounds(store, feature);
+        archforge_uml::applications::bounds_text(lower, upper)
+    };
+    // What a value names, by its path, or the value alone, the last name of its own.
+    let value = || match f.paths.get(4) {
+        Some(named) => shown(named),
+        None => f.paths.get(3).and_then(|v| v.paths().first()?.parts().last()).map(ToString::to_string).unwrap_or_default(),
+    };
+    let first = path(0);
+    Some(match f.rule {
+        SLOT_TYPE => fmt(
+            &tr("{object} sets {feature} to {value}, which is no {type}"),
+            &[("object", &first), ("feature", &named), ("value", &value()), ("type", &ty())],
+        ),
+        SLOT_UPPER => fmt(
+            &tr("{object} sets more values of {feature} than its multiplicity {bounds} allows"),
+            &[("object", &first), ("feature", &named), ("bounds", &bounds())],
+        ),
+        SLOT_UNIQUE => fmt(
+            &tr("{object} sets {feature} to {value} more than once, though its values are unique"),
+            &[("object", &first), ("feature", &named), ("value", &value())],
+        ),
+        SLOT_FEATURE => fmt(&tr("{object} has a slot for {feature}, which none of its classifiers has"), &[("object", &first), ("feature", &named)]),
+        SLOT_REPEATED => fmt(&tr("{object} has more than one slot for {feature}"), &[("object", &first), ("feature", &named)]),
+        LINK_TYPE => fmt(
+            &tr("{object} is no instance of {type}: {link} has it at {end}"),
+            &[("object", &value()), ("type", &ty()), ("link", &first), ("end", &named)],
+        ),
+        LINK_UPPER => {
+            let objects: Vec<String> = f.paths.iter().take(at).map(shown).collect();
+            fmt(
+                &tr("More links join {objects} to {end} than its multiplicity {bounds} allows"),
+                &[("objects", &objects.join(", ")), ("end", &named), ("bounds", &bounds())],
+            )
+        }
+        _ => return None,
+    })
 }
 
 /// A package merge's finding of `rule`, its `status` as agents read it (`violation`, `unresolved`

@@ -558,6 +558,13 @@ str		{import} does not join two packages of the model	{import} はモデルの2�
 str		{package} imports itself	{package} は自分自身をインポートしています
 str		{import} is neither public nor private	{import} はパブリックでもプライベートでもありません
 str		{element} is neither public nor private	{element} はパブリックでもプライベートでもありません
+str		{object} sets {feature} to {value}, which is no {type}	{object} は {feature} に {value} を設定していますが、これは {type} の値ではありません
+str		{object} sets more values of {feature} than its multiplicity {bounds} allows	{object} は {feature} に、多重度 {bounds} で許される数より多くの値を設定しています
+str		{object} sets {feature} to {value} more than once, though its values are unique	{object} は {feature} に {value} を 2 回以上設定していますが、その値は一意です
+str		{object} has a slot for {feature}, which none of its classifiers has	{object} には {feature} のスロットがありますが、どの分類子にもこの特性はありません
+str		{object} has more than one slot for {feature}	{object} には {feature} のスロットが 2 つ以上あります
+str		{object} is no instance of {type}: {link} has it at {end}	{object} は {type} のインスタンスではありませんが、{link} の端 {end} にあります
+str		More links join {objects} to {end} than its multiplicity {bounds} allows	{objects} と {end} を結ぶリンクが、多重度 {bounds} で許される数より多くあります
 str		Whether the members imported into {namespace} can be told apart could not be checked	{namespace} にインポートされたメンバーを区別できるか確認できませんでした
 str		{member} is not imported into {namespace}: it cannot be told apart from {others}	{member} は {namespace} にインポートされません：{others} と区別できません
 str		Whether members of {namespace} hide imported ones could not be checked	{namespace} のメンバーがインポートされたメンバーを隠すか確認できませんでした

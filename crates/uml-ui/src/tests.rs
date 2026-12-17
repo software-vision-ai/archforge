@@ -20,6 +20,7 @@ use crate::uml_state::UmlState;
 use crate::uml_ui::UmlUi;
 
 mod links;
+mod object_findings;
 mod slots;
 
 /// UML alone, as a test context is given it.

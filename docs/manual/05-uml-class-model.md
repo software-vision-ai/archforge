@@ -2789,7 +2789,7 @@ object's classes no longer have comes last with a warning, and can only be clear
 
 A slot's row in **Models** shows the same list with its attribute marked.
 
-<!-- picture: workspace-slot-editor light | rex : Dog selected on Kennel's object diagram. Properties lists under Slots · 6 a line for each attribute: name with its type shown on the diagram, age not shown, status Boarding, nickname null, tags with two values, risk with a locked expression and Replace…, ^alive not shown, and chip with the warning that it can only be cleared -->
+<!-- picture: workspace-slot-editor light | rex : Dog selected on Kennel's object diagram. Properties lists under Slots · 6 a line for each attribute: name with its type shown on the diagram, age not shown, status Boarding, nickname null, tags with two values, risk with a locked expression and Replace…, ^alive not shown, and chip with the warning that it can only be cleared, for which rex's card has a badge -->
 
 An agent sets values and chooses the types a diagram shows too: ask in **Chat**, or see
 [What the agent can do](07-agents.md#what-the-agent-can-do). The card lists no links: a diagram draws
@@ -2882,6 +2882,33 @@ Taking an object's card off a diagram takes the lines of its links too, and the 
 
 An association class, an association with facts of its own, has no links yet, and a link says no value
 for a qualifier.
+
+### When an example no longer fits its classes
+
+You can change a class at any time. Give *age* another type or a smaller multiplicity, and the change
+goes through, also when objects already set *age*. Nothing is cleared. Archforge marks what no longer
+fits, so you decide what to mend.
+
+The card of the object, or the line of the link, gets a badge. Point at the badge to read what is
+wrong. The **Properties** of the diagram, and of its package, list the same under **Problems**: click
+one to select the object or the link. Archforge reports only what is certainly wrong:
+
+- a value that is not of its attribute's type, such as `42` for an attribute that is now a Boolean;
+- more values than the attribute's multiplicity allows;
+- one value twice, where the attribute's values are unique;
+- a value of an attribute that none of the object's classes has, or two slots for one attribute;
+- an object at a link's end that is not an instance of the class there;
+- more links at an object than the multiplicity at the other end allows.
+
+An attribute or an end that you gave no multiplicity takes one, as UML has it. So give an end `*` when
+an object may have several links there.
+
+An example says only what you know of it, so what it leaves out is never reported: an attribute
+without a value, and fewer values or links than a multiplicity asks for. An object of a more specific
+class, or of a class that realizes the interface, fits too. A value that Archforge cannot check, such
+as text for a data type or an expression, gets no badge.
+
+To mend it, change the value, remove a link, or change the class again. Undo works as everywhere.
 
 ### Cards
 

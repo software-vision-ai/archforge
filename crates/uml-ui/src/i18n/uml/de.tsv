@@ -558,6 +558,13 @@ str		{import} does not join two packages of the model	{import} verbindet nicht z
 str		{package} imports itself	{package} importiert sich selbst
 str		{import} is neither public nor private	{import} ist weder öffentlich noch privat
 str		{element} is neither public nor private	{element} ist weder öffentlich noch privat
+str		{object} sets {feature} to {value}, which is no {type}	{object} setzt {feature} auf {value}, aber das ist kein Wert vom Typ {type}
+str		{object} sets more values of {feature} than its multiplicity {bounds} allows	{object} setzt mehr Werte für {feature}, als die Multiplizität {bounds} erlaubt
+str		{object} sets {feature} to {value} more than once, though its values are unique	{object} setzt {feature} mehr als einmal auf {value}, obwohl die Werte eindeutig sind
+str		{object} has a slot for {feature}, which none of its classifiers has	{object} hat einen Slot für {feature}, aber keiner seiner Klassifikatoren hat dieses Merkmal
+str		{object} has more than one slot for {feature}	{object} hat mehr als einen Slot für {feature}
+str		{object} is no instance of {type}: {link} has it at {end}	{object} ist keine Instanz von {type}: {link} hat es am Ende {end}
+str		More links join {objects} to {end} than its multiplicity {bounds} allows	Mehr Links verbinden {objects} mit {end}, als die Multiplizität {bounds} erlaubt
 str		Whether the members imported into {namespace} can be told apart could not be checked	Ob die in {namespace} importierten Mitglieder unterscheidbar sind, konnte nicht geprüft werden
 str		{member} is not imported into {namespace}: it cannot be told apart from {others}	{member} wird nicht in {namespace} importiert: Es ist von {others} nicht zu unterscheiden
 str		Whether members of {namespace} hide imported ones could not be checked	Ob Mitglieder von {namespace} importierte verdecken, konnte nicht geprüft werden
