@@ -2223,6 +2223,71 @@ fn an_opened_link_marks_the_end_that_changed() {
     }
 }
 
+/// A link drawn on a diagram is one change of the model, named by its objects and ends, and its line
+/// one of the layout, named alike; reconnected, the link is changed once and its line once, taken
+/// off with it removed (AR-965).
+#[test]
+fn a_drawn_link_is_one_change_of_the_model_and_one_line() {
+    let Linked { mut s, family, parenthood, don, jim, sue, .. } = linked();
+    let diagram = run(&mut s, "diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": family, "name": "Family" }));
+    let nodes = [&don, &jim, &sue].map(|o| {
+        run(
+            &mut s,
+            "diagram.place",
+            json!({ "diagram": diagram, "element": o, "x": if *o == don { 0 } else { 400 }, "y": if *o == sue { 300 } else { 0 } }),
+        )
+    });
+    let without = state(&s);
+    let fathers = link(&mut s, &parenthood, &[&don, &jim]);
+    let line = run(&mut s, "diagram.connect", json!({ "diagram": diagram, "element": fathers, "source": nodes[0], "target": nodes[1] }));
+    let with = state(&s);
+    let words = "don —father/son— jim";
+    let listed: Vec<_> = differences(&without, &with).iter().map(|d| (d.id.to_string(), d.area, d.name.clone())).collect();
+    let mut expected = [(fathers.clone(), Area::Model, Some(words.to_string())), (line.clone(), Area::Diagram, Some(words.to_string()))];
+    expected.sort_by(|a, b| a.0.cmp(&b.0));
+    assert_eq!(listed, expected);
+    let seen = drawn(&without, &with, &diagram);
+    assert_eq!(apart(&seen.apart), (vec![(words, ChangeKind::Added)], vec![(words, Placing::Placed, true)], false));
+    run(&mut s, "uml.link.reconnect", json!({ "link": fathers, "end": 1, "object": sue }));
+    let moved = state(&s);
+    let seen = drawn(&with, &moved, &diagram);
+    let words = "don —father/son— sue";
+    assert_eq!(apart(&seen.apart), (vec![(words, ChangeKind::Changed)], vec![(words, Placing::Changed, true)], false));
+    run(&mut s, "element.remove", json!({ "ids": [fathers] }));
+    let seen = drawn(&moved, &state(&s), &diagram);
+    assert_eq!(apart(&seen.apart), (vec![(words, ChangeKind::Removed)], vec![(words, Placing::TakenOff, true)], false));
+}
+
+/// A drawn link of three ends is one change of the model too, however many legs it has: each leg is a
+/// line of the layout, named by its end and its object, and a leg reconnected marks itself and the
+/// diamond, never the other legs.
+#[test]
+fn a_drawn_nary_link_is_one_change_of_the_model() {
+    let Linked { mut s, family, person, don, jim, sue, .. } = linked();
+    let walk = run(&mut s, "uml.association.add-nary", json!({ "classes": [person, person, person], "name": "walk" }));
+    let diagram = run(&mut s, "diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": family, "name": "Family" }));
+    let place = |s: &mut Session, o: &str, x: i32| run(s, "diagram.place", json!({ "diagram": diagram, "element": o, "x": x, "y": 0 }));
+    let nodes = [(&don, 0), (&jim, 400), (&sue, 800)].map(|(o, x)| place(&mut s, o, x));
+    let without = state(&s);
+    let out = s.execute("uml.link.add", &json!({ "association": walk, "ends": [don, jim, jim] })).unwrap().value;
+    let walks = out["id"].as_str().unwrap().to_string();
+    let diamond = place(&mut s, &walks, 1200);
+    let legs = [(0, 0), (1, 1), (2, 1)].map(|(i, at)| {
+        run(&mut s, "diagram.connect", json!({ "diagram": diagram, "element": out["slots"][i], "source": diamond, "target": nodes[at] }))
+    });
+    let with = state(&s);
+    let seen = drawn(&without, &with, &diagram);
+    let (model, layout, _) = apart(&seen.apart);
+    assert_eq!(model, [("walk(don, jim, jim)", ChangeKind::Added)], "once, not by each leg");
+    let named: Vec<_> = layout.iter().map(|(name, _, line)| (*name, *line)).collect();
+    assert_eq!(named, [("person = don", true), ("person2 = jim", true), ("person3 = jim", true), ("walk(don, jim, jim)", false)]);
+    run(&mut s, "uml.link.reconnect", json!({ "link": walks, "end": 2, "object": sue }));
+    let seen = drawn(&with, &state(&s), &diagram);
+    assert_eq!(apart(&seen.apart).0, [("walk(don, jim, sue)", ChangeKind::Changed)]);
+    let changed = Some(ChangeKind::Changed);
+    assert_eq!([&legs[0], &legs[1], &legs[2], &diamond].map(|id| mark(&seen, id)), [None, None, changed, changed]);
+}
+
 /// Only what lies in a link is a part of its difference. An object's slot and its value are
 /// differences of their own, and so is a comment a link owns. A slot a file moved out of a link into an
 /// object changes the link and is listed in the object.

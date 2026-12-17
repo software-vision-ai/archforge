@@ -83,8 +83,8 @@ pub struct TitlePart<'a> {
 impl CardTitle {
     /// The title in pieces, in order, which are its text joined: the one spelling of a title, for
     /// what reads it, what measures it and what draws it. An instance's is its name, ` : ` and its
-    /// classifiers joined by `, `; `: Person` when it is anonymous, `don` when nothing classifies
-    /// it, and `:` with neither.
+    /// classifiers joined by `, `; `: Person` when it is anonymous, `don` when nothing with a name
+    /// classifies it, and `:` with neither, as a link of an association without a name.
     pub fn parts(&self) -> Vec<TitlePart<'_>> {
         let own = |text| TitlePart { text, own: true, slanted: false };
         let rest = |text| TitlePart { text, own: false, slanted: false };
@@ -96,7 +96,7 @@ impl CardTitle {
         if !name.is_empty() {
             parts.push(own(name));
         }
-        for (i, c) in classifiers.iter().enumerate() {
+        for (i, c) in classifiers.iter().filter(|c| !c.name.is_empty()).enumerate() {
             parts.push(rest(match (i, name.is_empty()) {
                 (0, true) => ": ",
                 (0, false) => " : ",
@@ -309,6 +309,10 @@ pub struct Line {
     /// `«Reference»` (AR-135), after a keyword its kind generates, `«import, Reference»` (AR-591).
     /// None for none.
     pub keyword: Option<String>,
+    /// The underlined title at the line's middle, under its keywords, of an element drawn as a line
+    /// though it is an instance: a UML link's `: frames` (AR-965). Worked out each time the line is
+    /// drawn, never a label the diagram keeps. None for none.
+    pub title: Option<CardTitle>,
 }
 
 impl Default for Line {
@@ -323,6 +327,7 @@ impl Default for Line {
             badge: false,
             resolvable: false,
             keyword: None,
+            title: None,
         }
     }
 }
@@ -345,6 +350,7 @@ mod tests {
         assert_eq!(instance("", &[("Person", false)]).text(), ": Person");
         assert_eq!(instance("don", &[]).text(), "don");
         assert_eq!(instance("", &[]).text(), ":");
+        assert_eq!(instance("", &[("", false)]).text(), ":", "what classifies it has no name");
     }
 
     /// The name alone is the element's own, and an abstract classifier's name alone is slanted, the

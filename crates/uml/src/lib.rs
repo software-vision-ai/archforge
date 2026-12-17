@@ -238,9 +238,9 @@ impl Notation for UmlNotation {
             Some(c) if c == CONSTRAINT => of.is_some() && constraints::in_model(store, element),
             // An association is a node only as an n-ary one's diamond (AR-128); a binary one is a line.
             Some(c) if c == ASSOCIATION => of.is_some() && nary::is_nary(store, element),
-            // An InstanceSpecification is a node only as an object (AR-942), never a link or a
-            // stereotype's application.
-            Some(c) if c == INSTANCE_SPECIFICATION && !objects::is_object(store, element) => false,
+            // An InstanceSpecification is a node only as an object (AR-942) or an n-ary link's
+            // diamond (AR-965), never a binary link, a line, or a stereotype's application.
+            Some(c) if c == INSTANCE_SPECIFICATION && !objects::is_object(store, element) && !links::is_nary(store, element) => false,
             // A nested classifier belongs in its owner's package (AR-132).
             _ => of.is_some() && nesting::home_package(store, element).is_some(),
         }
@@ -259,26 +259,31 @@ impl Notation for UmlNotation {
         }
     }
 
-    /// An object's card by the width of its title (AR-942); any other element its class's size.
+    /// An object's card by the width of its title (AR-942), and an n-ary link's diamond (AR-965);
+    /// any other element its class's size.
     fn new_size(&self, store: &Store, element: Obj, diagram: Obj) -> (f64, f64) {
         if objects::is_object(store, element) {
             return figures::object_size(store, element, diagram);
+        }
+        if links::is_nary(store, element) {
+            return nary::DIAMOND_SIZE;
         }
         store.class_of(element).map_or(CLASS_SIZE, |class| self.default_size(class))
     }
 
     /// Associations, generalizations, dependencies, interface realizations, association classes,
     /// template bindings, and a profile's extensions (AR-134); an n-ary association's end, as
-    /// the leg from its diamond to its class (AR-128); and package imports (AR-591) and merges
-    /// (AR-612).
+    /// the leg from its diamond to its class (AR-128); package imports (AR-591) and merges
+    /// (AR-612); and links, an n-ary link's slot as the leg from its diamond to its object (AR-965).
     fn connects(&self, _kind: &str, class: ClassId) -> bool {
-        is_relationship(class) || PACKAGE_RELATIONSHIPS.contains(&class) || class == EXTENSION || class == PROPERTY
+        is_relationship(class) || PACKAGE_RELATIONSHIPS.contains(&class) || [EXTENSION, PROPERTY, INSTANCE_SPECIFICATION, SLOT].contains(&class)
     }
 
     /// A relationship's two classes; an n-ary association's end's leg, from its association's
-    /// diamond to its class (AR-128).
+    /// diamond to its class (AR-128); a link's two objects, and an n-ary link's slot's leg, from the
+    /// link's diamond to its object (AR-965).
     fn ends(&self, store: &Store, element: Obj) -> Option<(Obj, Obj)> {
-        figures::ends(store, element).or_else(|| nary::leg_ends(store, element))
+        figures::ends(store, element).or_else(|| nary::leg_ends(store, element)).or_else(|| links::line_ends(store, element))
     }
 
     /// The texts a line of `class` places along it.
@@ -303,14 +308,15 @@ impl Notation for UmlNotation {
         nesting::classifier_owner(store, element)
     }
 
-    /// The text of a line's slot `slot`: its name, an end's role or multiplicity.
+    /// The text of a line's slot `slot`: its name, an end's role or multiplicity, a link's end's name.
     fn slot_text(&self, store: &Store, element: Obj, slot: &str) -> String {
         figures::slot_text(store, element, slot)
     }
 
-    /// An n-ary association's end, whose leg was clicked, selects its association (AR-128).
+    /// An n-ary association's end, whose leg was clicked, selects its association (AR-128), and an
+    /// n-ary link's slot its link (AR-965).
     fn selects_as(&self, store: &Store, element: Obj) -> Obj {
-        nary::association_of_end(store, element).unwrap_or(element)
+        nary::association_of_end(store, element).or_else(|| links::leg_of(store, element).map(|leg| leg.link)).unwrap_or(element)
     }
 
     /// A qualifier draws its association selected: its line (AR-127) and an association class's
@@ -320,19 +326,21 @@ impl Notation for UmlNotation {
     }
 
     /// An n-ary association's leg moves only its class end, by its own handle, so its line shows
-    /// none (AR-128); an association class keeps its line's handles beside its card.
+    /// none (AR-128), and so does an n-ary link's (AR-965); an association class keeps its line's
+    /// handles beside its card.
     fn line_handles(&self, store: &Store, element: Obj) -> bool {
         nary::association_of_end(store, element).is_none()
+            && links::leg_of(store, element).is_none()
             && (store.class_of(element).ok() == Some(ASSOCIATION_CLASS) || archforge_diagram::views_of(store, element).2.is_empty())
     }
 
     /// What a structure diagram shows as nodes, but a binary association, which is a line though
-    /// an n-ary one's diamond is a card (AR-128), and an InstanceSpecification that is no object, a
-    /// link or a stereotype's application (AR-942).
+    /// an n-ary one's diamond is a card (AR-128), as a binary link is and an n-ary one's is not
+    /// (AR-965), and a stereotype's application (AR-942).
     fn drawn_as_card(&self, store: &Store, element: Obj) -> bool {
         store.class_of(element).is_ok_and(|class| match class {
             c if c == ASSOCIATION => nary::is_nary(store, element),
-            c if c == INSTANCE_SPECIFICATION => objects::is_object(store, element),
+            c if c == INSTANCE_SPECIFICATION => objects::is_object(store, element) || links::is_nary(store, element),
             c => self.shows(STRUCTURE_DIAGRAM, c),
         })
     }
@@ -471,6 +479,7 @@ pub const WORDS: &[&str] = &[
     "«stereotype»",
     "«metaclass»",
     "N-ary association",
+    "Link",
     "{keywords} · {package}",
     effective::render::TYPE_UNRESOLVED,
 ];

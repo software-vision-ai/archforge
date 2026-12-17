@@ -1193,10 +1193,10 @@ fn nary_set_end(ctx: &mut C<'_>, p: &Params, a: Obj) -> R {
     Ok(json!({ "id": uuid_of(ctx.doc, end)? }))
 }
 
-/// Moves the drawn lines of `element` to the nodes of its classes on each diagram; a diagram that
-/// does not show a class the element now joins loses the line.
+/// Moves the drawn lines of `element` to the nodes of its classes on each diagram, a link's to its
+/// objects'; a diagram that does not show one the element now joins loses the line.
 pub(crate) fn follow_ends(store: &mut Store, element: Obj) -> Result<(), CommandError> {
-    let Some((from, to)) = crate::figures::ends(store, element) else { return Ok(()) };
+    let Some((from, to)) = crate::figures::ends(store, element).or_else(|| crate::links::line_ends(store, element)) else { return Ok(()) };
     let (_, edges, _) = archforge_diagram::views_of(store, element);
     for e in edges {
         let Some((d, _)) = store.container(e).map_err(fail)? else { continue };

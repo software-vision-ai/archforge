@@ -82,7 +82,10 @@ counted in its `hidden`; an association's line with its
 name, roles, multiplicities, an arrow at every end it navigates to and a diamond at the whole of
 an aggregation or a composition; a generalization's triangle; a dependency dashed with an open
 arrow; an interface realization dashed in the muted ink to a hollow triangle at its interface; an
-association class's line an association's and its card a class's under `Association class`),
+association class's line an association's and its card a class's under `Association class`; a link's line its
+association's with its ends' names in place of every multiplicity, modifier and qualifier, and its own name underlined in
+the line's `title` while exactly one end drawn is adorned, by a mark or a name, an n-ary link's a diamond whose title
+follows the legs its diagram shows, AR-965),
 `constraints::{specs, constraints_of, context_of, constrained, expression, language, braces, is_context, is_constrainable,
 in_model, expression_problem, suggested_form, form_for, shown_on, form_of, note_links, linked_nodes, show, dropped_by, Dropped, Form, BRACES, NOTE,
 MAX_CONSTRAINED, NO_CONSTRAINTS}` (AR-133: `uml.constraint.{add, set, move, show, list}`; a Constraint owned by a classifier of the model's own
@@ -377,6 +380,14 @@ a property of the slot, kept in a marked core tag per diagram and slot (`archfor
 `archforge.slot-types.<diagram id>.<slot id>`, so two branches' choices for two slots are both kept once merged, and a release without it opens the project and draws the rows without types; a slot
 leaves its tags as it, its object, its feature or the last object it names is removed, and undo brings it back; a tag whose diagram is gone is
 read by nothing; an object taken off a diagram keeps its types for when it is placed there again),
+`links::{specs, is_link, association_of, links, links_of, all_links, link_ends, end_slots, row_text, add_link, reconnect, is_nary, leg_of, Leg,
+line_ends, offers, Offer, link_object, NO_LINKS}` (AR-964: `uml.link.{add, reconnect, list}`; an InstanceSpecification a package
+holds and an association classifies, with a slot per member end naming the object there; `uml.link.add` answers with the
+link's id and its `slots` in the ends' order, and `uml.link.list` gives each end's `slot`; AR-965: a diagram draws a binary
+link as an edge of the link, and one of three ends or more (`is_nary`) as a node of the link, a diamond, with an edge of each
+slot (`leg_of`), which `diagram.connect` and `diagram.connect-all` draw by `line_ends`; a reconnected link's line or leg
+follows on every diagram, as an association's does; `offers` gives each association whose ends some objects fit, the objects
+in its ends' order, as given when that fits, and `link_object` the association class that alone would have fitted),
 `RELATIONSHIPS`, `is_relationship` and `is_association`, and the card's `WORDS` and `PLURALS` for the catalogues. Where an association's two
 ends pair a derived end with a stored one, the generator gives neither an opposite: a derived end
 keeps no field to keep in step.
@@ -396,11 +407,12 @@ count there too (AR-698), as do the imports at it (AR-592) and the merges at it 
 that takes them (AR-677), for the delete dialog to say how many move up.
 
 **What the canvas asks of a figure** (AR-784), UML answers as a `Notation` from its own
-modules: `selects_as` an n-ary association's end as its association (`nary::association_of_end`),
+modules: `selects_as` an n-ary association's end as its association (`nary::association_of_end`)
+and an n-ary link's slot as its link (`links::leg_of`),
 `drawn_selected_with` a qualifier's association, its line and an association class's card
 (`qualifiers::association_of`, AR-803), `line_handles` none for
 an n-ary leg and an association class's line beside its card, `drawn_as_card` no binary
-association, `drawn_behind` a package and `is_label` a generalization set
+association or link, `drawn_behind` a package and `is_label` a generalization set
 (`generalization_sets::is_set`).
 
 **A package's default diagram** (AR-575). `defaults::resolve` reads a package's one
