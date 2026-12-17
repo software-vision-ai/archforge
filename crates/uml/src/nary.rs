@@ -19,7 +19,7 @@
 use std::collections::BTreeSet;
 
 use archforge_diagram::ProjectView;
-use archforge_engine::{CommandError, CommandSpec, Ctx, End, Facts, Params, Reason, cmd};
+use archforge_engine::{CommandError, CommandSpec, Ctx, End, Facts, Params, Reason, cmd, expected_revision_if_given};
 use archforge_mof::{Obj, Store, Value};
 use serde_json::{Value as Json, json};
 
@@ -425,6 +425,7 @@ fn remove_end(ctx: &mut C<'_>, p: &Params) -> R {
 /// roles tell them apart. An end an object or a literal sets keeps its classifier, refused naming
 /// them (AR-948, [`crate::objects::retype_refusal`]).
 fn reconnect_end(ctx: &mut C<'_>, p: &Params) -> R {
+    expected_revision_if_given(ctx, p)?;
     let a = nary_of(ctx.doc, p, "association")?;
     let (_, end) = end_at(ctx.doc, a, p, "end")?;
     let c = classifier_of(ctx.doc, p, "class")?;
@@ -498,7 +499,8 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             concat!(
                 "association: string; the id of an n-ary association\n",
                 "end: integer, 0..31; which end, by its place among the ends from 0\n",
-                "class: string; the id of the class or interface the end moves to; one at another end already is fine; never an enumeration, a data type or a primitive type; the end's legs follow it on every diagram, and what the ends subset or redefine that the rules no longer allow is dropped, listed under dropped"
+                "class: string; the id of the class or interface the end moves to; one at another end already is fine; never an enumeration, a data type or a primitive type; the end's legs follow it on every diagram, and what the ends subset or redefine that the rules no longer allow is dropped, listed under dropped\n",
+                "expected_revision: object?; the history and the revision the project state gives, {\"history\": h, \"revision\": r}; checked whenever given, and left out or null not checked"
             ),
             has_nary,
             reconnect_end
