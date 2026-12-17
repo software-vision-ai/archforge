@@ -909,8 +909,9 @@ fn a_number_stays_right_under_every_type_that_has_it() {
     assert!(f.found()[0].ends_with("::4.5"), "{:#?}", f.found());
 }
 
-/// A qualified end's bound across counts the links of one qualifier value, which no link holds, so it
-/// is never passed, but for a bound of 0, which any link passes; the other end's bound still counts.
+/// A qualified end's bound across counts the links of one qualifier value, which no link holds, so with
+/// a String it is never passed, but for a bound of 0, which any link passes; the other end's bound
+/// still counts.
 #[test]
 fn the_end_across_from_a_qualified_one_is_passed_by_a_bound_of_0_alone() {
     let mut f = shop();
@@ -930,6 +931,69 @@ fn the_end_across_from_a_qualified_one_is_passed_by_a_bound_of_0_alone() {
     let found = f.found();
     assert_eq!(found.len(), 2, "don and jim have a dog under some tag: {found:#?}");
     assert!(found.iter().all(|line| line.contains(" | Model::Shop::owns::pet | ")), "{found:#?}");
+}
+
+/// A qualifier of a Boolean or of an enumeration has so many values, so more dogs than the bound allows
+/// under all of them together pass it under one: three where each of two values takes one. A qualifier
+/// that need not have a value has one case more, and one that may have several has no end.
+#[test]
+fn more_links_than_every_qualifier_value_together_allows_are_a_violation() {
+    let mut f = shop();
+    let owns = f.owns("owns", ("*", true), ("1", true));
+    let tag = run(&mut f.s, "uml.qualifier.add", json!({ "association": owns, "end": 0, "name": "tag", "type": "Boolean" }));
+    let size = run(&mut f.s, "uml.enumeration.add", json!({ "package": f.shop, "name": "Size" }));
+    let don = f.object("don", &[&f.person.clone()]);
+    let dog = |f: &mut Shop, name: &str| {
+        let o = f.object(name, &[&f.dog.clone()]);
+        f.link(&owns, &[&don, &o]);
+    };
+    dog(&mut f, "rex");
+    dog(&mut f, "max");
+    assert_eq!(f.found(), NOTHING, "one under true, one under false");
+    dog(&mut f, "bo");
+    let crowded = |f: &Shop| f.found().iter().filter(|line| line.starts_with("link.end.upper: Model::Shop::don | Model::Shop::owns::pet | ")).count();
+    assert_eq!((crowded(&f), f.found().len()), (1, 1), "{:#?}", f.found());
+    let set = |f: &mut Shop, to: Json| {
+        let mut p = json!({ "qualifier": tag });
+        p.as_object_mut().unwrap().extend(to.as_object().unwrap().clone());
+        run(&mut f.s, "uml.qualifier.set", p);
+    };
+    set(&mut f, json!({ "multiplicity": "0..1" }));
+    assert_eq!(f.found(), NOTHING, "one under none too");
+    set(&mut f, json!({ "multiplicity": "*" }));
+    dog(&mut f, "ace");
+    assert_eq!(f.found(), NOTHING);
+    set(&mut f, json!({ "multiplicity": "0..1" }));
+    assert_eq!(crowded(&f), 1);
+    set(&mut f, json!({ "multiplicity": "1", "type": size }));
+    assert_eq!(f.found(), NOTHING, "Size has no literals yet");
+    for name in ["Small", "Medium", "Large"] {
+        run(&mut f.s, "uml.literal.add", json!({ "enumeration": size, "name": name }));
+        assert_eq!(crowded(&f), 1, "{name}");
+    }
+    run(&mut f.s, "uml.literal.add", json!({ "enumeration": size, "name": "Giant" }));
+    assert_eq!(f.found(), NOTHING);
+}
+
+/// A link whose slot for an end names several objects, as a file may have it, joins none that can be
+/// told, so it is not counted, whichever comes first.
+#[test]
+fn a_link_naming_two_objects_at_one_end_is_not_counted() {
+    for rex_first in [true, false] {
+        let mut f = shop();
+        let owns = f.owns("owns", ("*", false), ("1", true));
+        let don = f.object("don", &[&f.person.clone()]);
+        let [rex, max] = ["rex", "max"].map(|name| f.object(name, &[&f.dog.clone()]));
+        f.link(&owns, &[&don, &rex]);
+        let (first, then) = if rex_first { (&rex, &max) } else { (&max, &rex) };
+        let both = f.link(&owns, &[&don, first]);
+        f.as_a_file(|st| {
+            let at_pet = objects::slots(st, obj(st, &both))[1];
+            let also = value(st, &Given::Instance(obj(st, then)));
+            st.push(at_pet, slot::VALUE, Value::Ref(also)).unwrap();
+        });
+        assert_eq!(f.found(), NOTHING, "rex first: {rex_first}");
+    }
 }
 
 /// Where one end is unique and the other is not, several links may join the same two objects (UML 2.5.1

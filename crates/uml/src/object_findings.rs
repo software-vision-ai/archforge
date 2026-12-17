@@ -29,11 +29,13 @@
 //! Read are the instances whose classifiers and features are guarded (`crate::objects::guarded`):
 //! objects, links, those no package holds, and literals, as a file may give one slots. A literal is
 //! not asked which features it may have, and a link's slot for an end is not asked how many values it
-//! holds, as the end's bounds count links. [`LINK_UPPER`] reads them as UML 2.5.1 §11.5.3.1 does: for objects at
-//! all ends but one, how many objects links join them to at that one, each counted once where that end
-//! is unique, however many links join it, and once for each link where it is not. It leaves out a link
-//! without an object at some end, and an end across from a qualified one, whose bounds count the links
-//! of one qualifier value, which no link holds, unless that bound is 0, which any link passes.
+//! holds, as the end's bounds count links. [`LINK_UPPER`] reads them as UML 2.5.1 §11.5.3.1 does: for
+//! objects at all ends but one, how many objects links join them to at that one, each counted once where
+//! that end is unique, however many links join it, and once for each link where it is not. It leaves out
+//! a link without an object at some end or with several. The bound across from a qualified end counts
+//! the links of one qualifier value, which no link holds, so it is passed only by more than it allows
+//! under every value together: by any link where it is 0, and never where the values have no end the
+//! model tells, as a String's.
 //!
 //! Two limits: the links of an association that specializes another count for their own association
 //! alone, though each is a link of the general one too; and an object of an association class, which is
@@ -61,8 +63,8 @@ use crate::relations::specializes;
 use crate::slots::{feature_of, redefined_in, slottable_features, with_generals};
 use crate::values::{Key, Value, ValueForm, key, stored};
 use crate::{
-    ASSOCIATION, ASSOCIATION_CLASS, CLASS, ENUMERATION, ENUMERATION_LITERAL, INSTANCE_SPECIFICATION, INTERFACE, LITERAL_UNLIMITED_NATURAL, PACKAGE,
-    PROPERTY, SLOT, VALUE_SPECIFICATION, multiplicity_element, typed_element,
+    ASSOCIATION, ASSOCIATION_CLASS, CLASS, ENUMERATION, ENUMERATION_LITERAL, INSTANCE_SPECIFICATION, INTERFACE, LITERAL_INTEGER,
+    LITERAL_UNLIMITED_NATURAL, PACKAGE, PROPERTY, SLOT, VALUE_SPECIFICATION, multiplicity_element, typed_element,
 };
 
 /// A value that is none of its feature's type.
@@ -116,8 +118,7 @@ fn fit(store: &Store, ty: Option<Obj>, v: Obj) -> Fit {
     }
     let fits = match value {
         None | Some(Value::Null | Value::Opaque(_)) => return Fit::Unknown,
-        // An enumeration has the literals it inherits too (UML 2.5.1 §10.2.3).
-        Some(Value::Literal(i)) if classifiers_held(store, i).iter().any(|e| specializes(store, ty, *e)) => true,
+        Some(Value::Literal(i)) if has_literal(store, ty, i) => true,
         Some(Value::Instance(i) | Value::Literal(i)) => {
             let classifiers = classifiers_held(store, i);
             if classifiers.is_empty() {
@@ -148,6 +149,13 @@ fn fit(store: &Store, ty: Option<Obj>, v: Obj) -> Fit {
         },
     };
     if fits { Fit::Fits } else { Fit::Misfits }
+}
+
+/// Whether the literal `i` is a value of the enumeration `ty`: its own, one it inherits (UML 2.5.1
+/// §10.2.3), or one of an enumeration whose values are its values too.
+fn has_literal(store: &Store, ty: Obj, i: Obj) -> bool {
+    let of = classifiers_held(store, i);
+    of.iter().any(|e| specializes(store, ty, *e)) || instance_of(store, &of, ty)
 }
 
 /// What the instance `i` is an instance of: its classifiers, or the enumeration that holds a literal.
@@ -300,14 +308,19 @@ fn count(n: usize) -> u64 {
 /// the other ends, in the ends' order, the end and the links that join them to it, by UUID.
 fn crowded(store: &Store, a: Obj, links: &BTreeSet<Obj>) -> Vec<Vec<Obj>> {
     let ends = crate::nary::ends(store, a);
-    let qualified: Vec<bool> = ends.iter().map(|e| !crate::qualifiers::qualifiers(store, *e).is_empty()).collect();
-    let joined = |l: &Obj| Some((*l, crate::links::ends_of(store, *l, a).into_iter().map(|(_, o)| o).collect::<Option<Vec<Obj>>>()?));
+    let joined = |l: &Obj| {
+        let held = slots(store, *l);
+        Some((*l, ends.iter().map(|end| object_at(store, &held, *end)).collect::<Option<Vec<Obj>>>()?))
+    };
     let joined: Vec<(Obj, Vec<Obj>)> = links.iter().filter_map(joined).collect();
     let mut out = Vec::new();
     for (i, end) in ends.iter().enumerate() {
         let of = Asked::of(store, *end);
-        let across_qualified = qualified.iter().enumerate().any(|(j, q)| j != i && *q);
-        let Some(upper) = of.upper.filter(|upper| *upper == 0 || !across_qualified) else { continue };
+        let Some(upper) = of.upper else { continue };
+        let most = std::cell::LazyCell::new(|| {
+            let across = ends.iter().enumerate().filter(|(j, _)| *j != i);
+            most_under(store, upper, across.flat_map(|(_, e)| crate::qualifiers::qualifiers(store, *e)))
+        });
         let mut groups = BTreeMap::<Vec<Obj>, Vec<(Obj, Obj)>>::new();
         for (l, objects) in &joined {
             let others = objects.iter().enumerate().filter(|(j, _)| *j != i).map(|(_, o)| *o).collect();
@@ -317,7 +330,7 @@ fn crowded(store: &Store, a: Obj, links: &BTreeSet<Obj>) -> Vec<Vec<Obj>> {
         }
         for (others, across) in groups {
             let n = if of.unique { across.iter().map(|(here, _)| here).collect::<BTreeSet<_>>().len() } else { across.len() };
-            if count(n) > upper {
+            if count(n) > upper && most.is_some_and(|most| count(n) > most) {
                 let mut by: Vec<Obj> = across.into_iter().map(|(_, l)| l).collect();
                 by.sort_by_key(|l| store.uuid(*l).ok());
                 out.push(others.into_iter().chain([*end]).chain(by).collect());
@@ -325,6 +338,48 @@ fn crowded(store: &Store, a: Obj, links: &BTreeSet<Obj>) -> Vec<Vec<Obj>> {
         }
     }
     out
+}
+
+/// The object that `held`, a link's slots, name at `end`; none where they name none, or more than one, as
+/// a file may have it, so which of them the link joins cannot be told.
+fn object_at(store: &Store, held: &[Obj], end: Obj) -> Option<Obj> {
+    let here = held.iter().filter(|s| feature_of(store, **s) == Some(end)).flat_map(|s| values_of(store, *s));
+    let named: BTreeSet<Option<Obj>> = here
+        .map(|v| match stored(store, v) {
+            Some(Value::Instance(o) | Value::Literal(o)) => Some(o),
+            _ => None,
+        })
+        .collect();
+    if named.len() == 1 { named.into_iter().next().flatten() } else { None }
+}
+
+/// The most objects links join to the same ones at an end bounded by `upper` across from `qualifiers`:
+/// `upper` for each combination of values they can have. None where that has no end the model tells.
+fn most_under(store: &Store, upper: u64, mut qualifiers: impl Iterator<Item = Obj>) -> Option<u64> {
+    if upper == 0 {
+        return Some(0);
+    }
+    qualifiers.try_fold(upper, |most, q| most.checked_mul(values_of_qualifier(store, q)?))
+}
+
+/// How many values the qualifier `q` can have, no value counted as one where it need not have any; none
+/// where the model does not tell, as for a String, for several values at once and for an enumeration
+/// without literals yet.
+fn values_of_qualifier(store: &Store, q: Obj) -> Option<u64> {
+    let asked = Asked::of(store, q);
+    if asked.upper != Some(1) || asked.ty.is_some_and(|ty| crate::templates::is_parameter_element(store, ty)) {
+        return None;
+    }
+    let values = match ValueForm::of(store, asked.ty) {
+        ValueForm::Boolean => 2,
+        ValueForm::Enumeration(e) => {
+            count(store.alive().filter(|i| store.class_of(*i).ok() == Some(ENUMERATION_LITERAL) && has_literal(store, e, *i)).count())
+        }
+        _ => 0,
+    };
+    let lower = store.get(q, multiplicity_element::LOWER_VALUE).ok().and_then(|v| v.as_ref()).filter(|v| store.is_alive(*v));
+    let needed = crate::modifiers::bounds(store, q).0 == 1 && lower.is_none_or(|v| store.class_of(v).ok() == Some(LITERAL_INTEGER));
+    (values > 0).then(|| values + u64::from(!needed))
 }
 
 /// The finding of `rule` with `status` about `about` in `store` read at `at`; none when one of them has

@@ -159,7 +159,7 @@ pub fn link_ends(store: &Store, l: Obj) -> Vec<(Obj, Option<Obj>)> {
 
 /// The ends of the link `l` of the association `a`, as [`link_ends`] gives them, its slots read
 /// once for them all.
-pub(crate) fn ends_of(store: &Store, l: Obj, a: Obj) -> Vec<(Obj, Option<Obj>)> {
+fn ends_of(store: &Store, l: Obj, a: Obj) -> Vec<(Obj, Option<Obj>)> {
     let slots: Vec<(Obj, Obj)> = store
         .walk(l, instance_specification::SLOT)
         .filter_map(|v| v.as_ref())
