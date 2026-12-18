@@ -2919,11 +2919,13 @@ Untick it to list the value on the card again.
 
 The line is part of this diagram only. It changes nothing in the model, other diagrams keep their own
 choice, and one Undo takes it back. A comparison of two versions lists it as the diagram's change,
-such as *size = medium* added.
+such as *size = medium* added, each line by its own value. Where the object has two attributes of
+one name, the line names its attribute as the card does, such as `Framed::size`.
 
 If you change the value, the line follows it to the new object and keeps its labels and its style,
 or goes when the diagram does not show that object. A value you leave as it is keeps its line, or
-stays on the card if you took its line off, even when you remove a value before it. A value you add after the last one is drawn as a line
+stays on the card if you took its line off, even when you remove a value before it. Of two values
+that are the same, the one you remove takes its own line, and the other keeps its line. A value you add after the last one is drawn as a line
 where the value before it is. Clearing the attribute, or deleting the object named, takes the line
 too.
 

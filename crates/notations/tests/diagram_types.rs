@@ -400,6 +400,57 @@ fn a_comparison_reads_a_slot_drawn_as_a_path_as_the_diagrams_alone() {
     assert_eq!(changes(&mut s, &text), [], "drawn and listed again is no change");
 }
 
+/// The path of one of a slot's several values reads in a comparison by that value alone, `panes =
+/// small`, never by the slot's every value: taking off the path to small reads apart from taking off
+/// the one to medium (AR-951).
+#[test]
+fn a_comparison_names_a_path_by_its_own_value() {
+    let (mut s, pkg) = shop();
+    let window = id(&mut s, "uml.class.add", json!({ "package": pkg, "name": "Window" }));
+    let area = id(&mut s, "uml.class.add", json!({ "package": pkg, "name": "Area" }));
+    run(&mut s, "uml.attribute.add", json!({ "class": window, "name": "panes", "type": area, "multiplicity": "*" }));
+    let d = diagram(&mut s, &pkg, "Panes", Some(OBJECT_DIAGRAM_TYPE));
+    let a_window = id(&mut s, "uml.object.add", json!({ "package": pkg, "classifiers": [window] }));
+    let object = |s: &mut Session, name: &str| id(s, "uml.object.add", json!({ "package": pkg, "name": name, "classifiers": [area] }));
+    let (medium, small) = (object(&mut s, "medium"), object(&mut s, "small"));
+    run(&mut s, "uml.slot.set", json!({ "object": a_window, "feature": "panes", "values": [medium, small] }));
+    for (o, x) in [(&a_window, 0), (&medium, 400), (&small, 800)] {
+        run(&mut s, "diagram.place", json!({ "diagram": d, "element": o, "x": x, "y": 0 }));
+    }
+    run(&mut s, "uml.slot.show-path", json!({ "diagram": d, "object": a_window, "feature": "panes", "show": true }));
+    let drawn = state(s.doc());
+    let to = |s: &Session, named: &str| {
+        let st = s.doc();
+        let edges = paths_drawn(st, &d);
+        edges.into_iter().find(|(_, target)| *target == named).map(|(edge, _)| edge).unwrap()
+    };
+    for (named, said) in [(&small, "panes = small"), (&medium, "panes = medium")] {
+        let edge = to(&s, named);
+        run(&mut s, "diagram.disconnect", json!({ "edge": edge }));
+        let found = classified(&NOTATIONS, &drawn, &state(s.doc()), |_| {}).unwrap();
+        let found: Vec<_> = found.into_iter().map(|f| (f.area, f.kind, f.name.unwrap_or_default())).collect();
+        assert_eq!(found, [(Area::Diagram, ChangeKind::Removed, said.to_string())], "the path to {said}");
+        s.undo().unwrap();
+    }
+}
+
+/// Each path `d` draws for a value, by its edge's id and the id of the object at its target.
+fn paths_drawn(st: &Store, d: &str) -> Vec<(String, String)> {
+    let d = st.by_uuid(Uuid::parse(d).unwrap()).unwrap();
+    let element = |o, prop| st.get(o, prop).ok()?.as_ref();
+    st.list(d, archforge_diagram::diagram::EDGE)
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_ref)
+        .filter(|e| element(*e, archforge_diagram::edge::ELEMENT).is_some_and(|v| st.class_of(v).ok() == Some(archforge_uml::INSTANCE_VALUE)))
+        .filter_map(|e| {
+            let card = element(e, archforge_diagram::edge::TARGET)?;
+            let named = element(card, archforge_diagram::node::ELEMENT)?;
+            Some((st.uuid(e).ok()?.to_string(), st.uuid(named).ok()?.to_string()))
+        })
+        .collect()
+}
+
 /// A diagram that shows a value's type, or no longer, reads in a comparison as that diagram's change
 /// alone, with the values by their object and attribute, never as a tag's nor the model's (AR-953):
 /// as the tag is first made, as it lists another and as it lists none. Opened, the change marks the

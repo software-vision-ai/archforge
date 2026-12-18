@@ -1338,7 +1338,8 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   card again (UML 2.5.1, Figure 9.32). A path is a solid line from the object's node to the named
   object's node, with an open arrow and the attribute's name there; the card then leaves that value
   out. The answer gives the `paths`, the ids of the edges drawn. In `diagram_get` each path is an
-  edge whose `element` is the value's id, with `texts` `[null, "size"]`. Given a `diagram`,
+  edge whose `element` is the value's id, with `texts` `[null, "size"]`, the attribute named as the
+  card's row names it, `Framed::size`, where the object has two attributes of one name. Given a `diagram`,
   `uml_slot_list` lists each attribute's `paths` on that diagram. It is refused, with the reason,
   when the object has no value of the attribute that names an object the diagram shows, and when the
   diagram does not show the object. Drawing a path changes only the diagram: no value
@@ -1346,7 +1347,9 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   diagram and keeps the value. `show` false grows the object's node on that diagram to show the
   rows that come back, and no other node. Each value's paths follow that value alone when `uml_slot_set` sets
   the attribute again: a value kept keeps the paths it had, wherever it is given in the list, so a
-  path taken off stays off and a value removed beside it takes no other value's path; a value
+  path taken off stays off and a value removed beside it takes no other value's path. Of two values
+  that say the same, give the one to keep as `{"id": <its id>, "value": <its text>}`, its id being
+  its path's `element`; otherwise the first that says the same is kept. A value
   set to another object keeps its edge, with its id, labels and style, moved onto that object's node,
   or loses it where the diagram does not show that object; and a value added after the last one is
   drawn where the value before it is drawn. Clearing the attribute or removing the object named

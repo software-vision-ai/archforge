@@ -1152,12 +1152,37 @@ fn given(held: &[ReadBack]) -> Vec<Option<String>> {
     held.iter().map(text).collect::<Option<_>>().unwrap_or_default()
 }
 
-/// Gives `object` the values `values` of `feature`, or clears its slot when there are none. A slot
-/// that goes while it is the selection leaves the selection on its object, whose panel this is.
-fn write(cx: &mut Ctx, object: Uuid, feature: Uuid, values: &[Option<String>]) -> Result<(), String> {
+/// A value as the panel writes it: its text, none for null, and the id of the value it was read from,
+/// which it stays wherever it goes, before another that says the same (AR-951).
+type Entry = (Option<String>, Option<Uuid>);
+
+/// [`given`] what `had`, read from `object` for `feature` just now, holds, each value with its own id.
+fn given_kept(cx: &Ctx, object: Uuid, feature: Uuid, had: &Had) -> Vec<Entry> {
+    let store = cx.session.as_ref().map(|s| s.doc());
+    let ids: Vec<Option<Uuid>> =
+        store.and_then(|st| Some(listed(st, object, feature)?.values.iter().map(|v| st.uuid(*v).ok()).collect())).unwrap_or_default();
+    given(&had.values).into_iter().enumerate().map(|(at, text)| (text, ids.get(at).copied().flatten())).collect()
+}
+
+/// `values` with `with` in place of the one at `place`, which keeps its id, or after the last one when
+/// `place` is past them; `with` none takes the value at `place` away.
+fn put(values: &mut Vec<Entry>, place: usize, with: Option<Option<String>>) {
+    let end = (place + 1).min(values.len());
+    let id = values.get(place).and_then(|(_, id)| *id);
+    values.splice(place.min(end)..end, with.map(|text| (text, id)));
+}
+
+/// Gives `object` the values `values` of `feature`, or clears its slot when there are none, each
+/// read from a value the slot holds given with that value's id. A slot that goes while it is the
+/// selection leaves the selection on its object, whose panel this is.
+fn write(cx: &mut Ctx, object: Uuid, feature: Uuid, values: &[Entry]) -> Result<(), String> {
     let mut params = json!({ "object": object.to_string(), "feature": feature.to_string() });
     if !values.is_empty() {
-        params["values"] = json!(values);
+        let entry = |(text, id): &Entry| match (text, id) {
+            (Some(text), Some(id)) => json!({ "id": id.to_string(), "value": text }),
+            (text, _) => json!(text),
+        };
+        params["values"] = values.iter().map(entry).collect();
         return run_cx(cx, "uml.slot.set", params).map(|_| ());
     }
     let selected = selected_id_cx(&cx.cx_ref());
@@ -1238,7 +1263,7 @@ fn commit(cx: &mut Ctx, edit: &SlotEdit) -> Result<bool, Unwritten> {
         return Ok(false);
     }
     let now = held(cx, edit.object, edit.feature);
-    let mut values = given(&now.values);
+    let mut values = given_kept(cx, edit.object, edit.feature, &now);
     let had = values.len();
     // One more goes after whatever there is, but for an attribute of another type it is another value.
     let follows = edit.adds && now.of_type == edit.was.of_type && (had > 0 || now.values.is_empty());
@@ -1258,8 +1283,7 @@ fn commit(cx: &mut Ctx, edit: &SlotEdit) -> Result<bool, Unwritten> {
     if had > 0 {
         others_stay(cx, edit.object, edit.feature, place)?;
     }
-    let end = (place + 1).min(had);
-    values.splice(place.min(end)..end, typed);
+    put(&mut values, place, typed);
     write(cx, edit.object, edit.feature, &values)?;
     Ok(values.len() < had)
 }
@@ -1369,7 +1393,7 @@ fn done(cx: &mut Ctx, ui: &egui::Ui, frame: Frame, diagram: Option<Uuid>) -> Vec
                     _ => place,
                 };
                 let before = held(cx, object, feature);
-                let mut values = given(&before.values);
+                let mut values = given_kept(cx, object, feature, &before);
                 if place >= values.len() {
                     continue;
                 }
@@ -1397,18 +1421,17 @@ fn done(cx: &mut Ctx, ui: &egui::Ui, frame: Frame, diagram: Option<Uuid>) -> Vec
                 // attribute; refused, it takes nothing.
                 let before = held(cx, object, feature);
                 let (mut stay, mut picked) = (Ok(()), None);
-                let values: Vec<Option<String>> = match act {
+                let values: Vec<Entry> = match act {
                     Act::Pick(place, choice) => {
                         picked = Some(place);
-                        let mut values = given(&before.values);
+                        let mut values = given_kept(cx, object, feature, &before);
                         if !values.is_empty() {
                             stay = others_stay(cx, object, feature, place);
                         }
-                        let end = (place + 1).min(values.len());
-                        values.splice(place.min(end)..end, [Some(choice)]);
+                        put(&mut values, place, Some(Some(choice)));
                         values
                     }
-                    Act::Null => vec![None],
+                    Act::Null => vec![(None, None)],
                     _ if emptied(cx) => {
                         open.retain(|e| e.feature != feature);
                         continue;

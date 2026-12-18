@@ -113,7 +113,11 @@ comparison with `workspace-slot-editor`.
   grows the object's card on that diagram to show the row again; a card of the object shortened by
   hand on another diagram keeps its height. A link object drawn without its card, no end adorned,
   writes `: Frame` on its line while the path joins its objects, and nothing once its card is placed
-  on the diagram. Saved and
+  on the diagram. Two attributes of one name from two classes, both drawn as paths, say
+  `Framed::size` and `Sized::size` at their arrows, as the card's rows do. An attribute that is not
+  unique holding medium twice, both drawn: the first value's remove in Slots keeps the second's line
+  where it was, with its bend. Taking one of two paths off reads in Compare by its own value,
+  `panes = small`. Saved and
   reopened, the path is back; a comparison lists it as the diagram's change alone, *size = medium*.
   Agents switch it with `uml_slot_show_path`, and `diagram_get` gives the path as an edge of the value,
   `texts` `[null, "size"]`, and the link's `title` `: frames`.

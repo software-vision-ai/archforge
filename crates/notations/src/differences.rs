@@ -1031,7 +1031,7 @@ fn repaired(
     Ok((restored, rows))
 }
 
-/// The name of `obj`, an object's header, a link's objects and ends or the words made for it, or those of the element it shows, a slot's path its slot's, `size = medium`; none when there are none.
+/// The name of `obj`, an object's header, a link's objects and ends or the words made for it, or those of the element it shows, a slot's path its feature's and its own value's, `panes = small`; none when there are none.
 pub fn shown_name(store: &Store, obj: Obj) -> Option<String> {
     resolved_name(store, obj).map(|(name, _)| name)
 }
@@ -1049,7 +1049,7 @@ fn resolved_name(store: &Store, obj: Obj) -> Option<(String, Option<String>)> {
     };
     called(obj).or_else(|| {
         let shown = [archforge_diagram::node::ELEMENT, archforge_diagram::edge::ELEMENT].iter().find_map(|p| store.get(obj, *p).ok()?.as_ref())?;
-        called(archforge_uml::slot_paths::slot_of(store, shown).unwrap_or(shown))
+        archforge_uml::slot_paths::path_text(store, shown).map(|words| (words, None)).or_else(|| called(shown))
     })
 }
 

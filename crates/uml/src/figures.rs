@@ -46,7 +46,7 @@ use crate::{
 /// The most parameters an operation's row names, and the longest row a card draws: a row is
 /// built every frame, so neither grows with what the model holds.
 pub const MAX_PARAMETERS: usize = 8;
-const MAX_ROW: usize = 200;
+pub(crate) const MAX_ROW: usize = 200;
 /// The most rows a card lists, across its compartments: a card is at most
 /// [`archforge_diagram::rules::MAX_SIZE`] tall, which holds no more than this many rows, so the
 /// rows built every frame never grow with the model. The rest are counted in `hidden`, which the
@@ -1138,7 +1138,11 @@ pub fn draws_line<S: crate::reads::Reads + ?Sized>(store: &S, element: Obj) -> b
 /// apart), a link, a generalization, a dependency, an interface realization, a package import or a
 /// package merge.
 pub fn line(store: &Store, element: Obj) -> Option<Line> {
-    line_words(store, element).map(LineWords::copied)
+    let mut line = line_words(store, element).map(LineWords::copied)?;
+    if let Some(name) = crate::slot_paths::named_apart(store, element) {
+        line.ends[1].text = Some(name);
+    }
+    Some(line)
 }
 
 /// An end's role as its line writes it, the end's name held as the store holds it, shared: `/`
@@ -1368,6 +1372,11 @@ pub fn slot_text(store: &Store, element: Obj, slot: &str) -> String {
         Some(Shape::SlotPath(feature)) => Some([None, Some(feature)]),
         _ => None,
     };
+    if slot == "to_end"
+        && let Some(name) = crate::slot_paths::named_apart(store, element)
+    {
+        return name;
+    }
     if let Some([from, to]) = named {
         let end = if slot == "from_end" { from } else { to.filter(|_| slot == "to_end") };
         return end.map(|e| link_end_name(store, e)).unwrap_or_default();

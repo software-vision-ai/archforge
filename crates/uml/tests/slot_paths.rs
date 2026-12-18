@@ -514,3 +514,70 @@ fn a_link_objects_line_names_it_while_a_path_joins_its_objects() {
     run(&mut s, "diagram.place", json!({ "diagram": w.d, "element": link, "x": 200, "y": -200 }));
     assert_eq!(title(&s), None, "its card says it");
 }
+
+/// Two attributes of one name that an object has from two classes read apart on its card, and so do
+/// their paths: each path says its attribute as the card's row does, `Framed::size` and
+/// `Sized::size`, at its arrow and where its label is moved.
+#[test]
+fn paths_of_two_attributes_of_one_name_read_apart() {
+    let mut s = session();
+    let w = window(&mut s);
+    let class = |s: &mut S, name: &str| run(s, "uml.class.add", json!({ "package": w.shapes, "name": name }));
+    let (framed, sized, pane) = (class(&mut s, "Framed"), class(&mut s, "Sized"), class(&mut s, "Pane"));
+    let mut sizes = Vec::new();
+    for general in [&framed, &sized] {
+        sizes.push(run(&mut s, "uml.attribute.add", json!({ "class": general, "name": "size", "type": w.area })));
+        run(&mut s, "uml.generalization.add", json!({ "specific": pane, "general": general }));
+    }
+    let a_pane = run(&mut s, "uml.object.add", json!({ "package": w.shapes, "name": "", "classifiers": [pane] }));
+    run(&mut s, "diagram.place", json!({ "diagram": w.d, "element": a_pane, "x": 0, "y": 400 }));
+    run(&mut s, "diagram.place", json!({ "diagram": w.d, "element": w.small, "x": 400, "y": 400 }));
+    for (size, value) in sizes.iter().zip([&w.medium, &w.small]) {
+        run(&mut s, "uml.slot.set", json!({ "object": a_pane, "feature": size, "values": [value] }));
+    }
+    let listed = rows(&s, &a_pane, &w.d);
+    assert_eq!(listed, ["^Framed::size = medium", "^Sized::size = small"], "the card tells them apart");
+    for size in &sizes {
+        run(&mut s, "uml.slot.show-path", json!({ "diagram": w.d, "object": a_pane, "feature": size, "show": true }));
+    }
+    let st = s.doc();
+    let mut said: Vec<[String; 2]> = paths(&s, &w.d)
+        .into_iter()
+        .filter(|e| ends_shown(st, *e)[0] == a_pane)
+        .map(|e| {
+            let value = st.get(e, edge::ELEMENT).unwrap().as_ref().unwrap();
+            let at = UmlNotation.line_on(st, value, obj(st, &w.d)).unwrap().ends[1].text.clone().unwrap_or_default();
+            [at, UmlNotation.slot_text(st, value, "to_end")]
+        })
+        .collect();
+    said.sort();
+    assert_eq!(said, [["Framed::size", "Framed::size"], ["Sized::size", "Sized::size"]].map(|p| p.map(String::from)));
+}
+
+/// Of two values that say the same, as an attribute that is not unique may hold, the one whose id is
+/// given with it is the one kept: the slot set to that one alone keeps its id and its path, and the
+/// other goes with its own.
+#[test]
+fn a_value_given_by_its_id_keeps_its_path_among_two_alike() {
+    let mut s = session();
+    let w = window(&mut s);
+    let panes = json!({ "class": w.window_class, "name": "panes", "type": w.area, "multiplicity": "*", "unique": false });
+    run(&mut s, "uml.attribute.add", panes);
+    run(&mut s, "uml.slot.set", json!({ "object": w.window, "feature": "panes", "values": [w.medium, w.medium] }));
+    one_step(&mut s, "uml.slot.show-path", json!({ "diagram": w.d, "object": w.window, "feature": "panes", "show": true }));
+    let held = |s: &S| {
+        let st = s.doc();
+        let slot =
+            archforge_uml::slots::listed(st, obj(st, &w.window)).into_iter().find(|l| archforge_core::name_of(st, l.feature) == "panes").unwrap();
+        slot.values
+    };
+    let [first, second] = held(&s)[..] else { panic!("two values") };
+    let edge_of = |s: &S, v: Obj| archforge_diagram::commands::edges_showing(s.doc(), obj(s.doc(), &w.d), v);
+    let [kept] = edge_of(&s, second)[..] else { panic!("one path for each") };
+    assert_eq!(edge_of(&s, first).len(), 1);
+    let given = json!([{ "id": id_of(s.doc(), second), "value": w.medium }]);
+    one_step(&mut s, "uml.slot.set", json!({ "object": w.window, "feature": "panes", "values": given }));
+    assert_eq!(held(&s), [second], "the second stays, the first goes");
+    assert_eq!(paths(&s, &w.d), [kept], "with its path, the first's gone with it");
+    no_edge_lost_its_element(s.doc());
+}

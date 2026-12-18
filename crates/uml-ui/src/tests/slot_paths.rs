@@ -187,3 +187,31 @@ fn delete_takes_every_selected_path_off_in_one_step() {
     tc.session.as_mut().unwrap().undo().unwrap();
     assert_eq!(drawn(&tc).0, [1, 1], "one undo brings both back");
 }
+
+/// Of two values that say the same, as an attribute that is not unique may hold, the first one's
+/// remove takes that one away and keeps the second, with its id and its path.
+#[test]
+fn removing_the_first_of_two_alike_keeps_the_seconds_path() {
+    let (mut tc, made) = window();
+    let (window_class, medium) = (made["Window"].to_string(), made["medium"].to_string());
+    let panes = json!({ "class": window_class, "name": "panes", "type": made["Area"].to_string(), "multiplicity": "*", "unique": false });
+    let panes = run(&mut tc, "uml.attribute.add", panes).unwrap()["id"].as_str().unwrap().to_string();
+    run(&mut tc, "uml.slot.set", json!({ "object": made["window"].to_string(), "feature": panes, "values": [medium, medium] })).unwrap();
+    let params = json!({ "diagram": made["diagram"].to_string(), "object": made["window"].to_string(), "feature": panes, "show": true });
+    run(&mut tc, "uml.slot.show-path", params).unwrap();
+    let held = |tc: &TestContext| {
+        let st = tc.session.as_ref().unwrap().doc();
+        let o = st.by_uuid(made["window"]).unwrap();
+        let line = archforge_uml::slots::listed(st, o).into_iter().find(|l| archforge_core::name_of(st, l.feature) == "panes").unwrap();
+        let d = st.by_uuid(made["diagram"]).unwrap();
+        line.values.iter().map(|v| (*v, archforge_diagram::commands::edges_showing(st, d, *v))).collect::<Vec<_>>()
+    };
+    let Ok([_, second]) = <[_; 2]>::try_from(held(&tc)) else { panic!("two values") };
+    assert_eq!(second.1.len(), 1, "each drawn as a path");
+    select(&mut tc, &made["window"].to_string());
+    let mut h: Panel = properties(tc, Appearance::Light, egui::vec2(900.0, 1400.0));
+    let was = revision(h.state());
+    press(&mut h, &format!("{SLOT_ID}.{panes}.value.0.remove"));
+    assert_eq!(revision(h.state()), was + 1, "one step");
+    assert_eq!(held(h.state()), [second], "the second stays, with its path");
+}

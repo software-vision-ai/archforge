@@ -325,13 +325,20 @@ pub(crate) fn several_at_end(store: &Store, l: Obj, end: Obj) -> Option<CommandE
 
 /// Gives the object `o` the values `values` of `feature`, each typed by the feature's type, and
 /// gives their slot. The slot it has is edited in place: a value given that it holds already is that
-/// one at whatever place it is given, so it keeps its id and its paths; the others fill the places
+/// one at whatever place it is given, the first that says the same, so it keeps its id and its paths; the others fill the places
 /// left in their order, at each a value of the metaclass that keeps the new one written, any other
 /// replaced, and the values left over are taken away. The values it has already, in their order, are
 /// no change. Each value's paths follow that value, and a value added after the last one is drawn
 /// where the one before it is, as [`crate::slot_paths`] says. An object with several slots for the
 /// feature is refused, as [`SlotRule::HasSeveral`].
 pub fn set_slot(store: &mut Store, o: Obj, feature: Obj, values: &[Given]) -> Result<Obj, CommandError> {
+    set_slot_keeping(store, o, feature, values, &[])
+}
+
+/// [`set_slot`], the value at each place of `kept` that the slot holds being the value given at that
+/// place, before any other that says the same: of two values that say the same, the one named keeps
+/// its id and its paths. An id of no value the slot holds keeps nothing.
+fn set_slot_keeping(store: &mut Store, o: Obj, feature: Obj, values: &[Given], kept: &[Option<Obj>]) -> Result<Obj, CommandError> {
     let s = match slots_for(store, o, feature).as_slice() {
         [] => {
             let s = store.create(SLOT).map_err(fail)?;
@@ -344,13 +351,18 @@ pub fn set_slot(store: &mut Store, o: Obj, feature: Obj, values: &[Given]) -> Re
     };
     let ty = one(store, feature, typed_element::TYPE);
     let mut free: Vec<Obj> = values_of(store, s).collect();
-    let mut want: Vec<Option<Obj>> = values
-        .iter()
-        .map(|value| {
-            let i = free.iter().position(|v| values::says(store, *v, value))?;
+    let mut want: Vec<Option<Obj>> = (0..values.len())
+        .map(|at| {
+            let named = kept.get(at).copied().flatten()?;
+            let i = free.iter().position(|v| *v == named)?;
             Some(free.remove(i))
         })
         .collect();
+    for (place, value) in want.iter_mut().zip(values).filter(|(place, _)| place.is_none()) {
+        if let Some(i) = free.iter().position(|v| values::says(store, *v, value)) {
+            *place = Some(free.remove(i));
+        }
+    }
     let mut rest = free.into_iter();
     for place in want.iter_mut().filter(|w| w.is_none()) {
         *place = rest.next();
@@ -444,16 +456,26 @@ fn owner_of(store: &Store, feature: Obj) -> Option<Obj> {
 
 /// The values under `values`, each a text or null; anything else is refused, typed as
 /// [`Reason::ValuesExpected`].
-fn given_param(p: &Params) -> Result<Vec<Option<String>>, CommandError> {
-    let expected = || refuse("values", "a list of values, each as text, or null alone").because(Reason::ValuesExpected);
+fn given_param(p: &Params) -> Result<Vec<Item>, CommandError> {
+    let expected =
+        || refuse("values", "a list of values, each as text or as {\"id\": …, \"value\": …}, or null alone").because(Reason::ValuesExpected);
     let items = p.get("values").and_then(Json::as_array).ok_or_else(expected)?;
     let read = |item: &Json| match item {
-        Json::Null => Ok(None),
-        Json::String(s) => Ok(Some(s.clone())),
+        Json::Null => Ok((None, None)),
+        Json::String(s) => Ok((Some(s.clone()), None)),
+        Json::Object(o) if o.keys().all(|k| k == "id" || k == "value") => {
+            let value = o.get("value").and_then(Json::as_str).ok_or_else(expected)?;
+            let id = o.get("id").map(|id| id.as_str().map(str::to_string).ok_or_else(expected)).transpose()?;
+            Ok((Some(value.to_string()), id))
+        }
         _ => Err(expected()),
     };
     items.iter().map(read).collect()
 }
+
+/// One value `uml.slot.set` is given: its text, none for null, and the id of the value the slot holds
+/// that it is, given as `{"id": …, "value": …}`.
+type Item = (Option<String>, Option<String>);
 
 /// The ends of the association class that classifies the link object `o`, whichever classifier owns
 /// each, as `uml.link.add` gives every one a slot; none for anything else.
@@ -479,12 +501,13 @@ fn slot_set(ctx: &mut C<'_>, p: &Params) -> R {
             format!("no classifier of {object} has {name}; uml.slot.list gives those it may have")
         }));
     };
-    let given = given_param(p)?;
+    let (given, ids): (Vec<Option<String>>, Vec<Option<String>>) = given_param(p)?.into_iter().unzip();
     if ends.contains(&feature) {
         return set_end(store, o, feature, &given);
     }
     let values = read_values(store, feature, &given).map_err(|e| e.refusal(store, feature))?;
-    let s = set_slot(store, o, feature, &values)?;
+    let kept: Vec<Option<Obj>> = ids.iter().map(|id| id.as_deref().and_then(|id| with_id(store, id))).collect();
+    let s = set_slot_keeping(store, o, feature, &values, &kept)?;
     crate::figures::grow_cards(store, o).map_err(fail)?;
     Ok(json!({ "id": uuid_of(store, o)?, "slot": uuid_of(store, s)?, "values": values_json(store, feature, values_of(store, s)) }))
 }
@@ -715,7 +738,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             concat!(
                 slot_lines!(),
                 "; one of its classifiers' own or one they inherit, private ones among them, never one another of them redefines\n",
-                "values: array; its values in order, in place of those it has, each the text typed as uml.stereotype.set-value takes it, read by the attribute's type: an Integer's a whole number, a Real's a number, a Boolean's true or false, an UnlimitedNatural's a whole number of 0 or more or *, a String's any text, an inner double quote typed \\\", an enumeration's one of its literals, a class's, an interface's or an association class's an object that is an instance of it, or of a class specializing or realizing it, by its id or, while one such object alone has it, its name, whatever the case, an unnamed object by its id alone, any other type's or none's the text of an expression; at most 256, no more than the multiplicity allows, fewer taken, each once while it is unique, one object given by its id and by its name the same value; or null alone, [null], which says it has none explicitly, as no text does: \"null\" is that text; never empty, as uml.slot.clear leaves the attribute out; the slot and each value keep their ids; a value uml.slot.list gives as {kind, text} is replaced whole"
+                "values: array; its values in order, in place of those it has, each the text typed as uml.stereotype.set-value takes it, read by the attribute's type: an Integer's a whole number, a Real's a number, a Boolean's true or false, an UnlimitedNatural's a whole number of 0 or more or *, a String's any text, an inner double quote typed \\\", an enumeration's one of its literals, a class's, an interface's or an association class's an object that is an instance of it, or of a class specializing or realizing it, by its id or, while one such object alone has it, its name, whatever the case, an unnamed object by its id alone, any other type's or none's the text of an expression; at most 256, no more than the multiplicity allows, fewer taken, each once while it is unique, one object given by its id and by its name the same value; or null alone, [null], which says it has none explicitly, as no text does: \"null\" is that text; never empty, as uml.slot.clear leaves the attribute out; the slot and each value keep their ids, a value given again keeping its own wherever it is given, and one given as {\"id\": …, \"value\": …}, its text with the id of a value the slot holds, such as a path's element in diagram.get, being that one before any other that says the same; a value uml.slot.list gives as {kind, text} is replaced whole"
             ),
             has_objects,
             slot_set

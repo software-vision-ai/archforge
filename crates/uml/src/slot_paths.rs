@@ -10,7 +10,8 @@
 //! stays whatever happens to the path.
 //!
 //! `uml.slot.show-path` draws a slot's values as paths on one diagram, or takes them away. As a
-//! slot's values change, each value's paths follow that value alone, never the slot: a value kept
+//! slot's values change, each value's paths follow that value alone, never the slot: a value kept,
+//! the one whose id is given with it or else the first that says the same wherever it is given,
 //! keeps the paths it had, on the diagrams that drew it and no other, so a path taken off stays off;
 //! a value that names another object now moves each of its paths onto that object's card, the edge
 //! keeping its id, labels and style and dropping its bends, or loses it where the diagram does not
@@ -68,6 +69,26 @@ pub fn feature<S: Reads + ?Sized>(store: &S, v: Obj) -> Option<Obj> {
 pub fn slot_of<S: Reads + ?Sized>(store: &S, v: Obj) -> Option<Obj> {
     path(store, v)?;
     store.container(v).ok().flatten().map(|(s, _)| s)
+}
+
+/// The name the card's row of the slot holding `v` writes its feature by where the feature's own name
+/// does not tell it from another of the object's, `Framed::size`, so that its path says the same; none
+/// where the own name does, and for anything but a value a path may be drawn for.
+pub fn named_apart(store: &Store, v: Obj) -> Option<String> {
+    let s = slot_of(store, v)?;
+    let o = crate::objects::object_of(store, s)?;
+    let chars = crate::figures::MAX_ROW.saturating_add(1);
+    crate::objects::named_apart(store, &crate::objects::slots(store, o), chars).remove(&s)
+}
+
+/// What the path of the value `v` is called where it is listed apart, as a comparison lists it: its
+/// slot's feature, by the name its card's row writes, and `v` alone, `panes = small`, never the slot's
+/// other values; none for anything but a value a path may be drawn for.
+pub fn path_text(store: &Store, v: Obj) -> Option<String> {
+    let s = slot_of(store, v)?;
+    let others: BTreeSet<Obj> = values_of(store, s).filter(|other| *other != v).collect();
+    let named = named_apart(store, v);
+    Some(crate::objects::slot_words(store, s, named.as_deref(), false, false, usize::MAX, &others).0)
 }
 
 /// Whether `diagram` draws a path between the objects `a` and `b`, from either to the other: a link
