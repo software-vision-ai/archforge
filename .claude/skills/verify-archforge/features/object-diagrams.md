@@ -92,9 +92,9 @@ yet run in the window; `apps/archforge/tests/uml_window/large_snapshot.rs` cover
   showing the same objects stays in layers (AR-959). One undo step, back whole after close and
   reopen. Whole diagram then shows every card, below 10 % when needed, down to 1 %; a diagram too
   large even there shows its middle and the canvas says *This diagram is too large to show whole
-  even at 1 %, so its middle is shown.* From a view below 10 % the zoom steps in as usual and back
-  out to Whole diagram's zoom, no further; reaching it is the package's least zoom, where zooming
-  out leaves the package.
+  even at 1 %, so its middle is shown.* While Whole diagram's zoom is below 10 %, zooming out from
+  any zoom steps down to it, no further, never stopping at 10 %; reaching it is the package's least
+  zoom, where zooming out leaves the package.
 
 ## How to get to it (user POV)
 
@@ -297,8 +297,11 @@ Then:
   place. Redo, save, close and reopen: the cards where arrange put them. Working changes lists layout
   changes only, no model row. Whole diagram again, note the percentage, press `workspace.zoom.in`
   twice and `workspace.zoom.out` once: no notice; once more: the noted percentage again, and the
-  package's way out answers as at its least zoom; once more: the percentage stays. Make a class diagram of `P`, drag the same objects onto it, or `diagram.place`
-  them, `diagram.connect-all`, and arrange it: one column, as before. Through the MCP bridge,
+  package's way out answers as at its least zoom; once more: the percentage stays. Size the window
+  so Whole diagram reads between 8 and 10 % (about 1440 by 900 points), press Whole diagram, then
+  `workspace.zoom.in` once, which passes 10 %, and `workspace.zoom.out` once: the noted
+  percentage again, not 10 %. Make a class diagram of `P`, drag the same objects onto it, or
+  `diagram.place` them, `diagram.connect-all`, and arrange it: one column, as before. Through the MCP bridge,
   `diagram_arrange` on `S` gives `{"arranged": 500}` and the window shows what the toolbar did. For
   the notice, place two notes 400,000 apart on a diagram (`diagram.note` at `x: 0` and
   `x: 400000`) and press `workspace.minimap.fit`: 1 %, the middle between them shown, and the

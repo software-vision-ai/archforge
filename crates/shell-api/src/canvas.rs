@@ -541,8 +541,8 @@ pub struct State {
     /// The canvas's size as last drawn, which the View menu's zooms keep their centre in.
     pub size: Vec2,
     /// The zoom Whole diagram shows the diagram last drawn at, from its extent as drawn, where
-    /// that is below the zoom's range; else the range's least ([`whole_diagram_floor`]). A view
-    /// below the range zooms out to it and no further.
+    /// that is below the zoom's range; else the range's least ([`whole_diagram_floor`]). The zoom
+    /// steps out to it and no further.
     pub whole_floor: f32,
     /// True until the diagram just opened has been fitted into the canvas once.
     pub fit_pending: bool,
@@ -1009,10 +1009,10 @@ pub fn diagram_bounds(store: &Store, d: Obj) -> Option<Rect> {
     out
 }
 
-/// The least zoom a zoom out reaches from the view of `state`: the zoom's range's least, or below
-/// it, where the view is, Whole diagram's zoom ([`State::whole_floor`]), never above the view.
+/// The least zoom a zoom out reaches from the view of `state`: the zoom's range's least, or Whole
+/// diagram's zoom where that is lower ([`State::whole_floor`]), never above the view.
 pub fn zoom_out_floor(state: &State) -> f32 {
-    if state.zoom < ZOOM_RANGE.0 { state.whole_floor.min(state.zoom) } else { ZOOM_RANGE.0 }
+    state.whole_floor.min(ZOOM_RANGE.0).min(state.zoom)
 }
 
 fn zoom_about(state: &mut State, factor: f32, at: Vec2) {
@@ -1790,6 +1790,21 @@ fn zooming_out_after_whole_diagram_steps_back_to_the_fitted_zoom_and_no_further(
     zoom_by(&mut state, ZOOM_STEP, size / 2.0);
     zoom_by(&mut state, ZOOM_STEP, size / 2.0);
     zoom_by(&mut state, 1.0 / ZOOM_STEP, size / 2.0);
+    zoom_by(&mut state, 1.0 / ZOOM_STEP, size / 2.0);
+    assert!((state.zoom - fitted).abs() < 1e-6, "back on the fitted zoom {fitted}: {}", state.zoom);
+    zoom_by(&mut state, 1.0 / ZOOM_STEP, size / 2.0);
+    assert!((state.zoom - fitted).abs() < 1e-6, "and no further: {}", state.zoom);
+}
+
+#[cfg(test)]
+#[test]
+fn a_step_in_from_a_fit_just_under_ten_percent_steps_back_out_to_it() {
+    let size = vec2(1200.0, 800.0);
+    let mut state = State::default();
+    fit_whole(&mut state, size, Some(Rect::from_min_size(Pos2::ZERO, vec2(6720.0, 7_800.0))));
+    let fitted = state.zoom;
+    assert!(fitted < ZOOM_RANGE.0 && fitted * ZOOM_STEP > ZOOM_RANGE.0, "{fitted}");
+    zoom_by(&mut state, ZOOM_STEP, size / 2.0);
     zoom_by(&mut state, 1.0 / ZOOM_STEP, size / 2.0);
     assert!((state.zoom - fitted).abs() < 1e-6, "back on the fitted zoom {fitted}: {}", state.zoom);
     zoom_by(&mut state, 1.0 / ZOOM_STEP, size / 2.0);
