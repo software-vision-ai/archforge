@@ -422,7 +422,7 @@ str		No object has the name or the id {value}. Give an object without a name by 
 str		{name} takes {n} objects named {object}. Give the id of one.	{name} admite {n} objetos llamados {object}. Indica el identificador de uno.
 str		{object} is not an instance of {type}, the type of {name}.	{object} no es una instancia de {type}, el tipo de {name}.
 str		{field} is no field of {type}. Its fields are {fields}.	{field} no es un campo de {type}. Sus campos son {fields}.
-str		{value} is no value {name} holds. Give a new one by its fields.	{value} no es un valor que tenga {name}. Indica uno nuevo por sus campos.
+str		{value} is no value {name} holds. Give a new one by its fields.	{value} no es un valor que tenga {name}. Indique uno nuevo por sus campos.
 str		A value is empty. Clear the field to show the default.	Un valor está vacío. Vacía el campo para mostrar el predeterminado.
 str		A value is longer than {n} characters.	Un valor tiene más de {n} caracteres.
 plural		{name} holds [{bounds}] values; {n} is given.	{name} contiene [{bounds}] valores; se da {n}.|{name} contiene [{bounds}] valores; se dan {n}.

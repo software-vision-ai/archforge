@@ -583,7 +583,9 @@ fn slot_set(ctx: &mut C<'_>, p: &Params) -> R {
     let s = set_slot(store, o, feature, &values)?;
     let shown = crate::data_values::root(store, o);
     crate::figures::grow_cards(store, shown).map_err(fail)?;
-    Ok(json!({ "id": uuid_of(store, o)?, "slot": uuid_of(store, s)?, "values": values_json(store, feature, values_of(store, s)) }))
+    Ok(
+        json!({ "id": uuid_of(store, o)?, "slot": uuid_of(store, s)?, "values": values_json(store, feature, values_of(store, s), crate::data_values::MAX_DEPTH) }),
+    )
 }
 
 /// The slots the object `o` has for the feature under `feature`, one its classifiers no longer have
@@ -678,9 +680,11 @@ pub fn listed(store: &Store, o: Obj) -> Vec<Listed> {
 }
 
 /// `values` of `feature`, each as it reads back ([`read_back`]): its text, null for null, an object as
-/// `{id, name}`, its header for its name when it has none, a data value as `{id, fields}` ([`fields_json`]),
-/// and `{kind, text}` for what is only read.
-fn values_json(store: &Store, feature: Obj, values: impl IntoIterator<Item = Obj>) -> Json {
+/// `{id, name}`, its header for its name when it has none, a data value as `{id, fields}` ([`fields_json`])
+/// while it is fewer than `depth` data values deep and as `{id}` alone, which gives it again as it is, once
+/// it is that deep, as a circle of them that a file holds never ends, and `{kind, text}` for what is only
+/// read.
+fn values_json(store: &Store, feature: Obj, values: impl IntoIterator<Item = Obj>, depth: usize) -> Json {
     let said = |v: Obj| match read_back(store, feature, v) {
         ReadBack::Object(id) => {
             json!({ "id": id.to_string(), "name": store.by_uuid(id).map(|o| crate::links::object_said(store, o)).unwrap_or_default() })
@@ -688,7 +692,10 @@ fn values_json(store: &Store, feature: Obj, values: impl IntoIterator<Item = Obj
         ReadBack::Null => Json::Null,
         ReadBack::Text(text) => json!(text),
         ReadBack::ReadOnly(whole) => json!({ "kind": whole.kind, "text": whole.text }),
-        ReadBack::Data(id) => json!({ "id": id.to_string(), "fields": store.by_uuid(id).map(|n| fields_json(store, n)).unwrap_or_default() }),
+        ReadBack::Data(id) => match depth.checked_sub(1) {
+            Some(below) => json!({ "id": id.to_string(), "fields": store.by_uuid(id).map(|n| fields_json(store, n, below)).unwrap_or_default() }),
+            None => json!({ "id": id.to_string() }),
+        },
     };
     values.into_iter().map(said).collect()
 }
@@ -707,10 +714,10 @@ fn fields_with(store: &Store, n: Obj, mut listed_as: impl FnMut(Obj, Vec<Obj>) -
     Some(Json::Object(fields.collect::<Option<_>>()?))
 }
 
-/// The fields of the data value `n` with their values as [`values_json`] gives them, as a read gives them
-/// back (AR-949).
-fn fields_json(store: &Store, n: Obj) -> Json {
-    fields_with(store, n, |f, values| Some(values_json(store, f, values))).unwrap_or_default()
+/// The fields of the data value `n` with their values as [`values_json`] gives them, `depth` data values
+/// deep at most, as a read gives them back (AR-949).
+fn fields_json(store: &Store, n: Obj, depth: usize) -> Json {
+    fields_with(store, n, |f, values| Some(values_json(store, f, values, depth))).unwrap_or_default()
 }
 
 /// `uml.slot.list`: every feature an object may have a value for, in order, then each one a slot of
@@ -727,7 +734,7 @@ fn slot_list(ctx: &mut C<'_>, p: &Params) -> R {
             "id": uuid_of(store, f).unwrap_or_default(), "name": name_of(store, f), "classifier": owner_of(store, f).map(named),
             "type": one(store, f, typed_element::TYPE).map(named), "multiplicity": bounds_text(lower, upper),
             "inherited": l.inherited, "slottable": l.slottable, "slots": l.slots.len(),
-            "values": if l.slots.is_empty() { Json::Null } else { values_json(store, f, l.values) },
+            "values": if l.slots.is_empty() { Json::Null } else { values_json(store, f, l.values, crate::data_values::MAX_DEPTH) },
         });
         if let Some(d) = on {
             row["type_shown"] = json!(crate::slot_types::shown_among(store, d, &l.slots).into_iter().any(|s| is_typed(store, s)));

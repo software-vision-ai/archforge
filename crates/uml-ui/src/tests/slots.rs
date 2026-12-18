@@ -2748,6 +2748,39 @@ fn a_named_data_value_stays_while_another_is_taken_away() {
     one_step(&mut h, rex, "homes", json!([first]), |h| press(h, &format!("{SLOT_ID}.{homes}.value.1.remove")));
 }
 
+/// A circle of data values, a data value whose field `next` names itself, which no command makes, opens
+/// as a file holds it, and Properties draw it so many data values deep and no further (AR-949).
+#[test]
+fn a_data_value_that_names_itself_opens_and_is_drawn_so_deep() {
+    let (mut tc, made) = zoo();
+    let rex = made["rex"];
+    let id = |out: Json| Uuid::parse(out["id"].as_str().unwrap()).unwrap();
+    let place = id(run(&mut tc, "uml.data-type.add", json!({ "package": made["Zoo"].to_string(), "name": "Place" })).unwrap());
+    let attribute = |tc: &mut TestContext, class: Uuid, name: &str, ty: &str| {
+        let params = json!({ "class": class.to_string(), "name": name, "type": ty, "multiplicity": "0..1" });
+        id(run(tc, "uml.attribute.add", params).unwrap())
+    };
+    attribute(&mut tc, place, "street", "String");
+    let next = attribute(&mut tc, place, "next", &place.to_string());
+    attribute(&mut tc, made["Dog"], "home", &place.to_string());
+    let given = json!([{ "fields": { "street": "North" } }]);
+    let out = run(&mut tc, "uml.slot.set", json!({ "object": rex.to_string(), "feature": "home", "values": given })).unwrap();
+    let north = Uuid::parse(out["values"][0]["id"].as_str().unwrap()).unwrap();
+    filed(&mut tc, 0xc6, |st| {
+        let (n, next) = (st.by_uuid(north).unwrap(), st.by_uuid(next).unwrap());
+        let s = st.create(archforge_uml::SLOT).unwrap();
+        st.set(s, archforge_uml::slot::DEFINING_FEATURE, Value::Ref(next)).unwrap();
+        st.push(n, archforge_uml::instance_specification::SLOT, Value::Ref(s)).unwrap();
+        let v = st.create(archforge_uml::INSTANCE_VALUE).unwrap();
+        st.set(v, archforge_uml::instance_value::INSTANCE, Value::Ref(n)).unwrap();
+        st.push(s, archforge_uml::slot::VALUE, Value::Ref(v)).unwrap();
+    });
+    select(&mut tc, &rex.to_string());
+    let h = panel(tc);
+    let drawn = painted(&h).iter().filter(|t| t.contains("North")).count();
+    assert!((2..10).contains(&drawn), "drawn some data values deep, no further: {:?}", painted(&h));
+}
+
 /// A slot without a value, as a file may hold one, is a data value's line only where a data type with
 /// attributes types the attribute (AR-949): an Integer's has its empty field and says it has no value,
 /// and an Address's has `Add value`, which gives it one.

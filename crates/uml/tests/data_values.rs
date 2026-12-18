@@ -49,12 +49,17 @@ fn session_over(st: Store) -> S {
 
 /// `s`'s model as saving it as rows and opening them again gives it.
 fn reopened(s: &S, start: u64) -> Store {
+    through_rows(s.doc(), start)
+}
+
+/// The model `st` as saving it as rows and opening them again gives it.
+fn through_rows(st: &Store, start: u64) -> Store {
     let tables: Vec<_> = archforge_core::TABLES.iter().chain(archforge_diagram::TABLES).chain(archforge_uml::TABLES).copied().collect();
     let junctions: Vec<_> = archforge_core::JUNCTIONS.iter().chain(archforge_diagram::JUNCTIONS).chain(archforge_uml::JUNCTIONS).copied().collect();
-    let saved = rows::snapshot(s.doc(), &tables, &junctions).unwrap();
-    let mut st = store(start);
-    rows::restore(&mut st, &saved, &tables, &junctions).unwrap();
-    st
+    let saved = rows::snapshot(st, &tables, &junctions).unwrap();
+    let mut again = store(start);
+    rows::restore(&mut again, &saved, &tables, &junctions).unwrap();
+    again
 }
 
 /// Runs `cmd`, which must succeed, and gives what it answers. Every data value is then named once.
@@ -516,4 +521,69 @@ fn save_and_reopen_keeps_it() {
     let mut again = Shop { s: session_over(st), ..f };
     assert_eq!(again.listed(&ann, "address")["values"], out["values"], "ids and all");
     assert_eq!(again.rows(&ann), rows);
+}
+
+/// A circle of data values, which no command makes but a file may hold and opening it lets in: one whose
+/// field `next` holds itself, inside ann's address, and two that hold each other, bob's address. Each
+/// read ends: listing gives so many data values deep and the one past them by its id alone, the card and
+/// the findings finish, and clearing or removing what holds a circle takes it whole.
+#[test]
+fn a_circle_of_data_values_a_file_holds_is_read_so_deep_and_taken_whole() {
+    let mut f = shop();
+    let (ann, bob) = (f.ann.clone(), f.bob.clone());
+    let next = run(&mut f.s, "uml.attribute.add", json!({ "class": f.address, "name": "next", "type": f.address, "multiplicity": "0..1" }));
+    f.set(&ann, "address", json!([{ "fields": { "street": "1 Main St", "next": [{ "fields": { "street": "2 Elm St" } }] } }]));
+    f.set(&bob, "address", json!([{ "fields": { "street": "3 Oak St", "next": [{ "fields": { "street": "4 Ash St" } }] } }]));
+    let held = |f: &mut Shop, object: &str| f.listed(object, "address")["values"][0].clone();
+    let (a, b) = (held(&mut f, &ann), held(&mut f, &bob));
+    let id = |v: &Json| v["id"].as_str().unwrap().to_string();
+    let (elm, oak, ash) = (id(&a["fields"]["next"][0]), id(&b), id(&b["fields"]["next"][0]));
+
+    // As a file holds them: Elm's next names Elm, and Ash's next names Oak.
+    let mut st = reopened(&f.s, 1 << 40);
+    let mut close = |from: &str, to: &str| {
+        let (from, to, next) = (obj(&st, from), obj(&st, to), obj(&st, &next));
+        let s = st.create(SLOT).unwrap();
+        st.set(s, archforge_uml::slot::DEFINING_FEATURE, Value::Ref(next)).unwrap();
+        st.push(from, archforge_uml::instance_specification::SLOT, Value::Ref(s)).unwrap();
+        let v = st.create(INSTANCE_VALUE).unwrap();
+        st.set(v, instance_value::INSTANCE, Value::Ref(to)).unwrap();
+        st.push(s, archforge_uml::slot::VALUE, Value::Ref(v)).unwrap();
+    };
+    close(&elm, &elm);
+    close(&ash, &oak);
+    f.s = session_over(through_rows(&st, 1 << 41));
+
+    let exec = |f: &mut Shop, cmd: &str, p: Json| f.s.execute(cmd, &p).unwrap_or_else(|e| panic!("{cmd} {p}: {e}")).value;
+    // Down `next` from a listed address to the value past the deepest one listed whole.
+    let last = |v: &Json| {
+        let (mut at, mut deep) = (v.clone(), 0);
+        while at.get("fields").is_some() {
+            at = at["fields"]["next"][0].clone();
+            deep += 1;
+        }
+        (deep, at)
+    };
+    for (object, feature, circle) in [(&ann, "address", vec![&elm]), (&bob, "address", vec![&oak, &ash]), (&elm, "next", vec![&elm])] {
+        let listed = exec(&mut f, "uml.slot.list", json!({ "object": object }));
+        let row = listed["features"].as_array().unwrap().iter().find(|r| r["name"] == feature).cloned().unwrap();
+        let (deep, past) = last(&row["values"][0]);
+        assert!(deep > 2, "{object}: read deep");
+        let past_id = past["id"].as_str().unwrap_or_default().to_string();
+        assert!(past.as_object().is_some_and(|o| o.len() == 1) && circle.contains(&&past_id), "{object}: by its id alone, {past}");
+    }
+
+    let shop_id = f.shop.clone();
+    let d = exec(&mut f, "diagram.add", json!({ "kind": STRUCTURE_DIAGRAM, "element": shop_id, "name": "D" }))["id"].as_str().unwrap().to_string();
+    exec(&mut f, "diagram.place", json!({ "diagram": d, "element": ann }));
+    let st = f.s.doc();
+    let rows: Vec<String> = figures::card(st, obj(st, &ann), obj(st, &d)).unwrap().compartments.into_iter().flatten().map(|r| r.text).collect();
+    assert!(rows.iter().any(|r| r.starts_with("address = (street = \"1 Main St\", next = (street = \"2 Elm St\", next = (")), "{rows:?}");
+    let (st, at) = (f.s.doc(), f.s.token());
+    shared(st, at);
+    exec(&mut f, "uml.object.findings", json!({}));
+
+    exec(&mut f, "uml.slot.clear", json!({ "object": ann, "feature": "address" }));
+    exec(&mut f, "element.remove", json!({ "ids": [bob] }));
+    assert_eq!(data_values_in(f.s.doc()), [], "each circle went whole with what held it");
 }

@@ -379,7 +379,8 @@ literal's; AR-949: a feature a data type with attributes types takes a data valu
 `{"fields": {…}}` with an optional `id`, each field by its name or its id with its values, read into a
 `values::Value::Data`, a key that names no field or one twice refused as `ValueMisfit::NoField` with the
 fields there are, a misfit inside said by its path, `address.zip`, as `ValueProblem::InField`; `uml.slot.list`
-gives it as `{id, fields}`, `ReadBack::Data` by its id, and `{"id": …}` alone, an `Item::Held`, gives again
+gives it as `{id, fields}`, `ReadBack::Data` by its id, 16 data values deep at most and one deeper as `{id}` alone, so a
+circle of them that a file holds ends, and `{"id": …}` alone, an `Item::Held`, gives again
 one the slot holds as it is, its fields unread, an id the slot does not hold refused as `ValueMisfit::NotHeld`; a data value's id is an `object` the slot commands take, a refusal then naming it from its
 holder, `ann.address.street`),
 `data_values::{DataValue, data_type, is_data_value, named_by, holder_of, root, held_at, path, outermost_slot}` (AR-949: a

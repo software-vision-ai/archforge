@@ -29,7 +29,7 @@ use crate::values::{Key, Value};
 use crate::{DATA_TYPE, INSTANCE_SPECIFICATION, INSTANCE_VALUE, instance_specification, instance_value, slot, typed_element};
 
 /// How deep data values inside data values are read: a file may close a circle of them.
-const MAX_DEPTH: usize = 16;
+pub(crate) const MAX_DEPTH: usize = 16;
 
 /// A value of a data type as it is given: its type and, in the type's attribute order, each field
 /// given with its values. A field left out has no slot. `kept` is the data value it is given as, by
@@ -196,21 +196,48 @@ pub(crate) fn taken_along(store: &Store, taken: &BTreeSet<Obj>) -> Vec<Obj> {
 }
 
 /// Destroys `o` with what it holds and the links at any of it, then each data value a value among them
-/// names, at any depth, that nothing else names: a value, a slot, an object, a link, a package or anything
-/// else that holds them. Every place a slot or its value goes does so through this, so no data value is
-/// left that nothing names (AR-949). Gives how many elements went.
+/// names, at any depth, that nothing else names ([`going_with`]): a value, a slot, an object, a link, a
+/// package or anything else that holds them. Every place a slot or its value goes does so through this,
+/// so no data value is left that nothing names (AR-949). Gives how many elements went.
 pub(crate) fn destroy(store: &mut Store, o: Obj) -> Result<usize, Invalid> {
     let held: BTreeSet<Obj> = archforge_diagram::within(store, o)?.into_iter().collect();
-    let nested = named_within(store, &held);
+    let nested = going_with(store, &held);
     store.transaction(|st| {
         let mut gone = archforge_core::destroy_with_links(st, o)?;
+        // What names them goes first: in a circle each is named from inside another that goes.
+        for n in &nested {
+            let naming: Vec<Obj> =
+                st.referring(*n).filter(|(v, prop)| *prop == instance_value::INSTANCE && st.is_alive(*v)).map(|(v, _)| v).collect();
+            for v in naming {
+                gone += archforge_core::destroy_with_links(st, v)?;
+            }
+        }
         for n in nested {
-            if st.is_alive(n) && naming(st, n).is_none() {
+            if st.is_alive(n) {
                 gone += archforge_core::destroy_with_links(st, n)?;
             }
         }
         Ok(gone)
     })
+}
+
+/// The data values the values among `held` name, at any depth ([`named_within`]), that no value but one
+/// among `held` or inside them names: those that go with `held`. A circle of them, which a file may hold,
+/// a data value whose field names itself or one outside it, goes whole, as only what goes names it.
+fn going_with(store: &Store, held: &BTreeSet<Obj>) -> Vec<Obj> {
+    let mut going = named_within(store, held);
+    loop {
+        let inside: BTreeSet<Obj> =
+            held.iter().copied().chain(going.iter().flat_map(|n| archforge_diagram::within(store, *n).unwrap_or_default())).collect();
+        let named_inside = |n: &Obj| {
+            store.referring(*n).filter(|(v, prop)| *prop == instance_value::INSTANCE && store.is_alive(*v)).all(|(v, _)| inside.contains(&v))
+        };
+        let was = going.len();
+        going.retain(named_inside);
+        if going.len() == was {
+            return going;
+        }
+    }
 }
 
 /// A new InstanceValue typed by `ty` that names a new data value holding `data`, which the Model holds;
