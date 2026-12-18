@@ -123,8 +123,16 @@ fn snapshot_said(store: &Store, f: &Finding) -> Option<String> {
             )
         }
         LINK_SHAPE => fmt(&tr("{link} does not name exactly one object at {end}"), &[("link", &first), ("end", &named)]),
-        // The link, its end, the line, the object the end names, then the one the line's card shows.
+        // The link, its end, the line, the object the end names, then the one the line's card shows;
+        // at an end not given yet, which names none, the line's card's straight after the line.
         LINK_LINE => {
+            let link = f.subjects.first().and_then(live);
+            if link.is_none_or(|l| archforge_uml::links::end_object(store, l, feature).is_err()) {
+                return Some(fmt(
+                    &tr("A line of {link} ends at {shown}, though its end {end} names no object"),
+                    &[("link", &first), ("shown", &path(3)), ("end", &named)],
+                ));
+            }
             let shown_at = f.paths.get(4).map_or_else(|| "?".to_string(), shown);
             fmt(
                 &tr("A line of {link} ends at {shown}, though its end {end} names {object}"),

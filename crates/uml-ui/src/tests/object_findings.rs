@@ -148,6 +148,36 @@ fn a_links_end_without_one_object_and_its_line_elsewhere_are_marked_on_the_link(
     assert_eq!(marked, 3, "the two links, and don for his two sons");
 }
 
+/// A link's line at an object's card where its end is not given yet, don's line to jim after a file
+/// took the son's slot away, is marked on the link as ending at jim though that end names no object
+/// (AR-946).
+#[test]
+fn a_links_line_at_an_end_not_given_yet_is_marked_on_the_link() {
+    let (mut tc, made) = links_model();
+    let id = |v: Json| v["id"].as_str().unwrap().to_string();
+    let p = json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": made["Snapshots"].to_string(), "name": "Family" });
+    let d = id(run(&mut tc, "diagram.add", p).unwrap());
+    let [don, jim] = ["don", "jim"].map(|o| {
+        let p = json!({ "diagram": d, "element": made[o].to_string(), "x": 0, "y": 0 });
+        id(run(&mut tc, "diagram.place", p).unwrap())
+    });
+    let p = json!({ "diagram": d, "element": made["don-jim"].to_string(), "source": don, "target": jim });
+    run(&mut tc, "diagram.connect", p).unwrap();
+    filed(&mut tc, 0xb2, |st| {
+        let son = archforge_uml::objects::slots(st, st.by_uuid(made["don-jim"]).unwrap())[1];
+        st.destroy(son).unwrap();
+    });
+    let (son, snapshots) = ("Commerce platform › Snapshots › parenthood › son", "Commerce platform › Snapshots");
+    let (on_don_jim, _) = said(&tc, made["don-jim"]);
+    assert_eq!(
+        on_don_jim,
+        [
+            [format!("A line of {snapshots} › don —father/son— ? ends at {snapshots} › jim, though its end {son} names no object")],
+            [format!("Eine Linie von {snapshots} › don —father/son— ? endet bei {snapshots} › jim, obwohl sein Ende {son} kein Objekt nennt")],
+        ]
+    );
+}
+
 /// rex's two expressions, whose types and number of values nothing tells, are unresolved findings agents
 /// read, and the window says nothing of them.
 #[test]

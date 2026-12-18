@@ -881,3 +881,74 @@ fn a_links_line_keeps_its_second_end_at_the_target_whatever_the_first_holds() {
     assert_eq!(found(&mut s, "link.end.line"), Vec::<Vec<String>>::new());
     assert_eq!(found(&mut s, "link.end.shape"), [[job.clone(), w.employee.clone()]]);
 }
+
+/// Setting a link's end to the object it names already, with that end's line at another card on one
+/// diagram, moves that end of that line alone: a line elsewhere at the other end keeps its card and its
+/// bend. With the other end left without a value, so no line of the link can be drawn, it is refused
+/// as that end's shape and every line is kept (AR-946).
+#[test]
+fn setting_an_end_to_its_own_object_mends_only_that_ends_lines() {
+    use archforge_diagram::edge;
+    let mut start = session();
+    let w = work(&mut start);
+    let job = run(&mut start, "uml.link.add", json!({ "association": w.job, "ends": [w.don, w.acme], "package": w.work }));
+    let (d, nodes) = diagram(&mut start, &w.work, &[&w.don, &w.acme, &w.jim]);
+    let (here, _) = draw(&mut start, &d, &job, &nodes[0], &nodes[1]);
+    let (more, cards) = diagram(&mut start, &w.work, &[&w.don, &w.acme, &w.jim]);
+    let (there, _) = draw(&mut start, &more, &job, &cards[0], &cards[1]);
+    start.execute("diagram.route", &json!({ "edge": there, "points": [{ "x": 100, "y": 900 }] })).unwrap();
+    let stale = |st: &mut Store| {
+        st.set(obj(st, &here), edge::SOURCE, Value::Ref(obj(st, &nodes[2]))).unwrap();
+        st.set(obj(st, &there), edge::TARGET, Value::Ref(obj(st, &cards[2]))).unwrap();
+    };
+    let bends = |s: &S| s.doc().list(obj(s.doc(), &there), edge::WAYPOINT).unwrap().len();
+    for (cmd, p) in [
+        ("uml.link.reconnect", json!({ "link": job, "end": 0, "object": w.don })),
+        ("uml.slot.set", json!({ "object": job, "feature": "employee", "values": [w.don] })),
+    ] {
+        let mut s = reopened(&start, stale);
+        one_step(&mut s, cmd, p.clone());
+        let moved = [[w.don.clone(), w.acme.clone()], [w.don.clone(), w.jim.clone()]];
+        assert_eq!((edges(&s, &job), bends(&s)), (moved.to_vec(), 1), "{cmd}: the employee's line back at don, the employer's as it was");
+        let mut s = reopened(&start, |st| {
+            stale(st);
+            let (l, end) = (obj(st, &job), obj(st, &w.employer));
+            let held = objects::slots(st, l).into_iter().find(|x| st.get(*x, slot::DEFINING_FEATURE).unwrap().as_ref() == Some(end)).unwrap();
+            for v in st.list(held, slot::VALUE).unwrap() {
+                st.destroy(v.as_ref().unwrap()).unwrap();
+            }
+        });
+        let before = edges(&s, &job);
+        let refused = refusal(&mut s, cmd, p);
+        assert!(
+            matches!(&refused.reason, Some(Reason::SlotRefused { feature, why: SlotRule::EndShape, .. }) if &**feature == "employer"),
+            "{cmd}: {refused:?}"
+        );
+        assert_eq!((edges(&s, &job), bends(&s)), (before, 1), "{cmd}: every line kept");
+    }
+}
+
+/// A link's line at an object's card where its end is not given yet, as a merge or a file leaves it, is
+/// `link.end.line` about the link, the end, the line and the object the card shows; the same link
+/// undrawn is no finding (AR-946).
+#[test]
+fn a_links_line_at_an_end_not_given_yet_is_found() {
+    let mut start = session();
+    let w = work(&mut start);
+    let job = run(&mut start, "uml.link.add", json!({ "association": w.job, "ends": [w.don, w.acme], "package": w.work }));
+    let (d, nodes) = diagram(&mut start, &w.work, &[&w.don, &w.acme]);
+    let (line, _) = draw(&mut start, &d, &job, &nodes[0], &nodes[1]);
+    let ungiven = |st: &mut Store| {
+        let (l, end) = (obj(st, &job), obj(st, &w.employee));
+        let held = objects::slots(st, l).into_iter().find(|x| st.get(*x, slot::DEFINING_FEATURE).unwrap().as_ref() == Some(end)).unwrap();
+        st.destroy(held).unwrap();
+    };
+    let mut s = reopened(&start, ungiven);
+    assert_eq!(found(&mut s, "link.end.line"), [[job.clone(), w.employee.clone(), line.clone(), w.don.clone()]]);
+    assert_eq!(found(&mut s, "link.end.shape"), Vec::<Vec<String>>::new(), "an end not given yet");
+    let mut s = reopened(&start, |st| {
+        ungiven(st);
+        archforge_diagram::destroy_edge_with_links(st, obj(st, &line)).unwrap();
+    });
+    assert_eq!(found(&mut s, "link.end.line"), Vec::<Vec<String>>::new(), "undrawn");
+}

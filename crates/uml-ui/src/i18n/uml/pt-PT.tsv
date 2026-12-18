@@ -567,6 +567,7 @@ str		{object} is no instance of {type}: {link} has it at {end}	{object} não é 
 str		More links join {objects} to {end} than its multiplicity {bounds} allows	Mais ligações unem {objects} a {end} do que a sua multiplicidade {bounds} permite
 str		{link} does not name exactly one object at {end}	{link} não nomeia exatamente um objeto na extremidade {end}
 str		A line of {link} ends at {shown}, though its end {end} names {object}	Uma linha de {link} termina em {shown}, embora a sua extremidade {end} nomeie {object}
+str		A line of {link} ends at {shown}, though its end {end} names no object	Uma linha de {link} termina em {shown}, embora a sua extremidade {end} não nomeie nenhum objeto
 str		Whether the members imported into {namespace} can be told apart could not be checked	Não foi possível verificar se os membros importados em {namespace} se distinguem
 str		{member} is not imported into {namespace}: it cannot be told apart from {others}	{member} não é importado em {namespace}: não se distingue de {others}
 str		Whether members of {namespace} hide imported ones could not be checked	Não foi possível verificar se membros de {namespace} ocultam membros importados

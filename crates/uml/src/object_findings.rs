@@ -21,7 +21,8 @@
 //!   is no finding.
 //! - [`LINK_LINE`], `link.end.line`: a line of a link, on any diagram, that ends at the card of another
 //!   object than its end holds, about the link, the end, the line, that object and the one the card
-//!   shows.
+//!   shows; or at the card of an object where its end is not given yet, about the link, the end, the
+//!   line and the one the card shows.
 //!
 //! Each is a violation. The two type rules give an unresolved finding instead where the model cannot
 //! tell (`Fit::Unknown`): a value of a data type or of a primitive type of the model's own, an

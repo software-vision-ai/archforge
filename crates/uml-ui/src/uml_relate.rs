@@ -2171,7 +2171,8 @@ fn room_beside(d: &Drawing<'_>, edge: Obj, x: f32, (top, bottom): (f32, f32), ga
     let mut room = f32::INFINITY;
     for end in [archforge_diagram::edge::SOURCE, archforge_diagram::edge::TARGET] {
         let Some(node) = d.store.get(edge, end).ok().and_then(|v| v.as_ref()) else { continue };
-        let card = d.node_rect(node).expand(gap);
+        // Where the card is drawn, taller than its node for rows a line gives back.
+        let card = d.drawn_rect(node).expand(gap);
         if card.bottom() < top || card.top() > bottom {
             continue;
         }

@@ -219,6 +219,8 @@ pub struct StaleLine {
     pub line: Obj,
     /// The end whose side of the line is elsewhere.
     pub end: Obj,
+    /// That side of the line, `edge::SOURCE` or `edge::TARGET`.
+    pub side: PropId,
     /// What the card at that side shows, none for a card of nothing.
     pub shows: Option<Obj>,
 }
@@ -226,26 +228,32 @@ pub struct StaleLine {
 /// The lines of the link `l`, on every diagram, that end at a card of another object than its end
 /// holds: a binary link's line at the side of either end, its first at the source and its second at
 /// the target as `diagram.connect` draws them, and an n-ary link's leg at its card, as a merge may
-/// leave them. An end of another shape is the finding `link.end.shape`'s ([`end_held`]), not its
-/// lines'.
+/// leave them. At an end not given yet, which has no slot, any object's card is another's. An end of
+/// another shape is the finding `link.end.shape`'s ([`end_held`]), not its lines'.
 pub fn stale_lines(store: &Store, l: Obj) -> Vec<StaleLine> {
     use archforge_diagram::edge;
     let Some(a) = association_of(store, l) else { return Vec::new() };
     // Each end with what it holds, the ends of another shape kept in their places, so that the second
     // end stays at the target whatever the first holds.
-    let held: Vec<(Obj, Option<EndHeld>)> = crate::nary::ends(store, a).into_iter().map(|end| (end, end_held(store, l, end).ok())).collect();
-    let off = |line: Obj, side, end: Obj, at: &EndHeld| {
+    let held: Vec<(Obj, Result<EndHeld, EndShape>)> = crate::nary::ends(store, a).into_iter().map(|end| (end, end_held(store, l, end))).collect();
+    let off = |line: Obj, side, end: Obj, at: &Result<EndHeld, EndShape>| {
         let shows = shown_at(store, line, side);
-        (shows != Some(at.object)).then_some(StaleLine { line, end, shows })
+        let elsewhere = match at {
+            Ok(at) => shows != Some(at.object),
+            Err(EndShape::NoSlot) => shows.is_some(),
+            Err(_) => false,
+        };
+        elsewhere.then_some(StaleLine { line, end, side, shows })
     };
     if is_nary(store, l) {
-        let legs = held.iter().filter_map(|(end, at)| Some((*end, at.as_ref()?)));
-        let legs = legs.flat_map(|(end, at)| archforge_diagram::views_of(store, at.slot).1.into_iter().map(move |leg| (leg, end, at)));
+        // A leg is its end's slot's, so an end without one has none.
+        let legs = held.iter().filter_map(|(end, at)| Some((*end, at, at.as_ref().ok()?.slot)));
+        let legs = legs.flat_map(|(end, at, slot)| archforge_diagram::views_of(store, slot).1.into_iter().map(move |leg| (leg, end, at)));
         return legs.filter_map(|(leg, end, at)| off(leg, edge::TARGET, end, at)).collect();
     }
     let sides = |line: Obj| {
         let paired = held.iter().zip([edge::SOURCE, edge::TARGET]);
-        paired.filter_map(move |((end, at), side)| off(line, side, *end, at.as_ref()?))
+        paired.filter_map(move |((end, at), side)| off(line, side, *end, at))
     };
     archforge_diagram::views_of(store, l).1.into_iter().flat_map(sides).collect()
 }
@@ -605,8 +613,9 @@ fn make(store: &mut Store, package: Obj, a: Obj, ends: &[Obj]) -> Result<Obj, Co
 /// [`SlotRule::EndShape`], where it has several slots, even onto the object there
 /// already; and under `object` when `o` is no object, typed as [`Reason::NotAnObject`], or no instance
 /// of the end's type, as [`Reason::EndMisfit`]. Onto the object it holds already, only the lines that
-/// end elsewhere at that end move ([`stale_lines`]), the others keeping their bends; with none, it
-/// changes nothing.
+/// end elsewhere at that end move ([`stale_lines`]), at that end alone, the others as they are; with
+/// none, it changes nothing; and where another end of a binary link has another shape, so no line of
+/// it can be drawn, it is refused as [`SlotRule::EndShape`] about that end, every line kept.
 pub fn reconnect(store: &mut Store, key: &str, l: Obj, end: Obj, o: Obj) -> Result<(), CommandError> {
     let held = end_object(store, l, end);
     if let Err(shape @ EndShape::Slots(_)) = held {
@@ -614,6 +623,9 @@ pub fn reconnect(store: &mut Store, key: &str, l: Obj, end: Obj, o: Obj) -> Resu
     }
     if let Some(refused) = end_refusal(store, "object", end, o) {
         return Err(refused);
+    }
+    if held == Ok(o) && !is_nary(store, l) {
+        return mend_end(store, key, l, end, o);
     }
     if held == Ok(o) && !stale_lines(store, l).iter().any(|stale| stale.end == end) {
         return Ok(());
@@ -627,6 +639,41 @@ pub fn reconnect(store: &mut Store, key: &str, l: Obj, end: Obj, o: Obj) -> Resu
     let Ok(at) = end_held(store, l, end) else { return Ok(()) };
     crate::nary::follow_leg(store, at.slot, Some(o))?;
     crate::nary::draw_legs(store, l, at.slot, o)
+}
+
+/// The lines of the binary link `l` whose end `end`, holding `o`, is at another card ([`stale_lines`])
+/// moved at that end alone onto `o`'s card on their diagram, their bends dropped, and gone where it
+/// shows no card of `o`; every other line, and their other end, as they are. Refused under `key` as
+/// [`SlotRule::EndShape`] about the other end where it has another shape, every line kept.
+fn mend_end(store: &mut Store, key: &str, l: Obj, end: Obj, o: Obj) -> Result<(), CommandError> {
+    use archforge_diagram::{diagram, edge, node};
+    let stale: Vec<StaleLine> = stale_lines(store, l).into_iter().filter(|s| s.end == end).collect();
+    if stale.is_empty() {
+        return Ok(());
+    }
+    let ends = association_of(store, l).map(|a| crate::nary::ends(store, a)).unwrap_or_default();
+    if let Some((other, shape)) = ends.into_iter().find_map(|e| Some((e, end_held(store, l, e).err()?))) {
+        return Err(shape_refusal(store, key, l, other, shape));
+    }
+    for s in stale {
+        let Some((d, _)) = store.container(s.line).map_err(fail)? else { continue };
+        let card = store
+            .list(d, diagram::NODE)
+            .map_err(fail)?
+            .into_iter()
+            .filter_map(|n| n.as_ref())
+            .find(|n| store.get(*n, node::ELEMENT).ok().and_then(|v| v.as_ref()) == Some(o));
+        let Some(card) = card else {
+            archforge_diagram::destroy_edge_with_links(store, s.line).map_err(fail)?;
+            continue;
+        };
+        store.set(s.line, s.side, Value::Ref(card)).map_err(fail)?;
+        // Its bends were for the card it left.
+        for w in store.list(s.line, edge::WAYPOINT).map_err(fail)?.into_iter().filter_map(|w| w.as_ref()) {
+            store.destroy(w).map_err(fail)?;
+        }
+    }
+    crate::figures::grow_cards(store, l).map_err(fail)
 }
 
 /// Every diagram's line of the binary link `l` moved onto the cards of the objects its ends name

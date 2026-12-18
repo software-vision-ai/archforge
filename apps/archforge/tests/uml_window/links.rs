@@ -439,6 +439,59 @@ fn a_link_objects_tie_leaves_its_card_where_it_is_drawn() {
     assert!((tie.top() - drawn.bottom()).abs() < 1.0, "the tie {tie:?} leaves the card's drawn foot, {drawn:?}");
 }
 
+/// A link object's title on its line keeps clear of an end card drawn taller than its node: the line
+/// from the card of the link object pals, drawn taller for the end row its stale line gives back, runs
+/// down and across to rex, and the title above the level stretch, beside that card's grown foot, is cut
+/// to the room the card leaves it (AR-946).
+#[test]
+fn a_link_objects_title_keeps_clear_of_an_end_card_drawn_taller() {
+    let (mut h, ids) = family(ThemeKind::Light);
+    let f = run(&mut h, "uml.association-class.add", json!({ "name": "Friendship", "from": ids["Person"], "to": ids["Person"] }));
+    for (end, role) in [(0, "friend"), (1, "mate")] {
+        run(&mut h, "uml.association.set-end", json!({ "association": f, "end": end, "role": role }));
+    }
+    let pals = run(&mut h, "uml.link.add", json!({ "association": f, "ends": [ids["don"], ids["jim"]] }));
+    run(&mut h, "diagram.connect", json!({ "diagram": ids["diagram"], "element": pals, "source": ids["card:don"], "target": ids["card:jim"] }));
+    let card = run(&mut h, "diagram.place", json!({ "diagram": ids["diagram"], "element": pals, "x": 100, "y": 560 }));
+    let name = "WalkedTogetherOnSundayAfternoons";
+    let g = run(&mut h, "uml.association-class.add", json!({ "name": name, "from": f, "to": ids["Dog"] }));
+    run(&mut h, "uml.association.set-end", json!({ "association": g, "end": 1, "role": "dog" }));
+    let walk = run(&mut h, "uml.link.add", json!({ "association": g, "ends": [pals, ids["rex"]] }));
+    let line = run(&mut h, "diagram.connect", json!({ "diagram": ids["diagram"], "element": walk, "source": card, "target": ids["card:rex"] }));
+    merged(&mut h, &ids, |st, by_id| {
+        let (l, jim) = (by_id(st, &pals), by_id(st, &ids["jim"]));
+        let friend = archforge_uml::nary::ends(st, by_id(st, &f))[0];
+        let held = archforge_uml::objects::slots(st, l)
+            .into_iter()
+            .find(|s| st.get(*s, archforge_uml::slot::DEFINING_FEATURE).unwrap().as_ref() == Some(friend))
+            .unwrap();
+        let value = st.list(held, archforge_uml::slot::VALUE).unwrap()[0].as_ref().unwrap();
+        st.set(value, archforge_uml::instance_value::INSTANCE, archforge_mof::Value::Ref(jim)).unwrap();
+    });
+    let node = |h: &Harness<'static, Shell>, n: &str| rect_of(h, &format!("workspace.canvas.node.{n}"));
+    // Far from the card, the whole title, to measure its height.
+    run(&mut h, "diagram.move", json!({ "nodes": [ids["card:rex"]], "dx": 500, "dy": 200 }));
+    h.run();
+    let st = h.state().session.as_ref().unwrap().doc();
+    let stored = archforge_diagram::grid::bounds_of(st, st.by_uuid(archforge_mof::Uuid::parse(&card).unwrap()).unwrap()).height as f32;
+    let (drawn, high) = (node(&h, &card), rect_of(&h, &format!("workspace.canvas.edge.{line}.title")).height());
+    let (foot, grown) = (drawn.top() + stored, drawn.bottom() - drawn.top() - stored);
+    assert!(grown > 4.0, "drawn {drawn:?} taller than its node, {stored} high");
+    // The level stretch so low that the title above it is level with the grown foot alone.
+    let level = foot + 12.0 + high + grown / 2.0;
+    let down = level - foot;
+    let across = drawn.width() + 60.0 + down;
+    let rex = node(&h, &ids["card:rex"]);
+    let origin = node(&h, &ids["card:don"]).min - egui::vec2(60.0, 120.0);
+    run(&mut h, "diagram.move", json!({ "nodes": [ids["card:rex"]], "dx": drawn.center().x + across - rex.left(), "dy": level - rex.center().y }));
+    let bend = egui::pos2(drawn.center().x, level) - origin;
+    run(&mut h, "diagram.route", json!({ "edge": line, "points": [{ "x": bend.x, "y": bend.y }] }));
+    h.run();
+    let (drawn, title) = (node(&h, &card), rect_of(&h, &format!("workspace.canvas.edge.{line}.title")));
+    assert!(title.width() > 0.0 && title.left() > drawn.center().x && title.bottom() < level, "above the level stretch: {title:?}");
+    assert!(!title.intersects(drawn), "{title:?} clear of the card as drawn, {drawn:?}");
+}
+
 /// The Link tool between two stacked objects puts the link object's card beside them, where the place
 /// above its line's middle would lie on the upper one, and on no other card.
 #[test]
