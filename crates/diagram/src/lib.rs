@@ -97,6 +97,12 @@ pub trait DiagramView: archforge_engine::View<Store> {
         let _ = (store, element, diagram);
         None
     }
+    /// How much taller than its node a card of `element` on `diagram` is drawn, for rows its lines
+    /// there would say but do not ([`crate::Notation::card_rows_given_back`]); none by default.
+    fn card_rows_given_back(&self, store: &Store, element: Obj, diagram: Obj) -> f32 {
+        let _ = (store, element, diagram);
+        0.0
+    }
 }
 
 /// A universe of the diagram metamodel and the metamodels given.

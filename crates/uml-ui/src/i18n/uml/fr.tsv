@@ -290,6 +290,7 @@ str		Several attributes of the object {object} are named {feature}. Give the id 
 str		The object {object} has several slots for {feature}. Clear them first.	L’objet {object} a plusieurs emplacements pour {feature}. Effacez-les d’abord.
 str		The object {object} has no slot for {feature}, so there is nothing to clear.	L’objet {object} n’a pas d’emplacement pour {feature}, il n’y a donc rien à effacer.
 str		The object {object} has no slot for {feature}, so there is no type to show.	L’objet {object} n’a pas d’emplacement pour {feature}, il n’y a donc aucun type à afficher.
+str		The link {object} does not name exactly one object at {feature}. Set or clear that end first.	Le lien {object} ne nomme pas exactement un objet à {feature}. Définissez ou effacez d’abord cette extrémité.
 plural		A link of {association} has an object at its {n} end.	Un lien de {association} a un objet à sa {n} extrémité.|Un lien de {association} a un objet à chacune de ses {n} extrémités.
 str		{object} is not an instance of {type}, the type of the end {end}.	{object} n’est pas une instance de {type}, le type de l’extrémité {end}.
 str		{slot} names {object} as an instance of {type}. Clear that value first.	{slot} désigne {object} comme instance de {type}. Effacez d’abord cette valeur.
@@ -564,6 +565,8 @@ str		{object} has a slot for {feature}, which no classifier gives it	{object} a 
 str		{object} has more than one slot for {feature}	{object} a plus d’un emplacement pour {feature}
 str		{object} is no instance of {type}: {link} has it at {end}	{object} n’est pas une instance de {type} : {link} l’a à l’extrémité {end}
 str		More links join {objects} to {end} than its multiplicity {bounds} allows	Plus de liens joignent {objects} à {end} que sa multiplicité {bounds} n’en permet
+str		{link} does not name exactly one object at {end}	{link} ne nomme pas exactement un objet à l’extrémité {end}
+str		A line of {link} ends at {shown}, though its end {end} names {object}	Une ligne de {link} aboutit à {shown}, alors que son extrémité {end} nomme {object}
 str		Whether the members imported into {namespace} can be told apart could not be checked	Impossible de vérifier si les membres importés dans {namespace} peuvent être distingués
 str		{member} is not imported into {namespace}: it cannot be told apart from {others}	{member} n’est pas importé dans {namespace} : il ne peut pas être distingué de {others}
 str		Whether members of {namespace} hide imported ones could not be checked	Impossible de vérifier si des membres de {namespace} masquent des membres importés

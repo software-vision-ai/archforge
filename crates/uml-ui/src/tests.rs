@@ -1301,6 +1301,7 @@ fn a_slot_refused_is_said_in_the_chosen_language() {
         (slot(SlotRule::HasSeveral), "The object don : Person has several slots for age. Clear them first."),
         (slot(SlotRule::HasNone), "The object don : Person has no slot for age, so there is nothing to clear."),
         (slot(SlotRule::HasNoneToShow), "The object don : Person has no slot for age, so there is no type to show."),
+        (slot(SlotRule::EndShape), "The link don : Person does not name exactly one object at age. Set or clear that end first."),
         (values(ValueMisfit::Missing), "No value of age is given. Give one, or clear its slot."),
         (values(ValueMisfit::NullAmongValues), "Null stands alone: age is null or holds values, never both."),
         (objects(no_object()), "No object has the name or the id bill. Give an object without a name by its id."),

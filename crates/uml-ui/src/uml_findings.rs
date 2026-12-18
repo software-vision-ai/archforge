@@ -69,7 +69,9 @@ pub(crate) fn said(store: &Store, f: &Finding, element: Obj) -> Option<String> {
 /// What the finding `f` of an object or a link says is wrong ([`archforge_uml::object_findings`]), its
 /// feature's or end's type and bounds read from `store`; none for one that cannot be told.
 fn snapshot_said(store: &Store, f: &Finding) -> Option<String> {
-    use archforge_uml::object_findings::{LINK_TYPE, LINK_UPPER, SLOT_FEATURE, SLOT_REPEATED, SLOT_TYPE, SLOT_UNIQUE, SLOT_UPPER};
+    use archforge_uml::object_findings::{
+        LINK_LINE, LINK_SHAPE, LINK_TYPE, LINK_UPPER, SLOT_FEATURE, SLOT_REPEATED, SLOT_TYPE, SLOT_UNIQUE, SLOT_UPPER,
+    };
     if f.status != FindingStatus::Violation {
         return None;
     }
@@ -118,6 +120,15 @@ fn snapshot_said(store: &Store, f: &Finding) -> Option<String> {
             fmt(
                 &tr("More links join {objects} to {end} than its multiplicity {bounds} allows"),
                 &[("objects", &objects.join(", ")), ("end", &named), ("bounds", &bounds())],
+            )
+        }
+        LINK_SHAPE => fmt(&tr("{link} does not name exactly one object at {end}"), &[("link", &first), ("end", &named)]),
+        // The link, its end, the line, the object the end names, then the one the line's card shows.
+        LINK_LINE => {
+            let shown_at = f.paths.get(4).map_or_else(|| "?".to_string(), shown);
+            fmt(
+                &tr("A line of {link} ends at {shown}, though its end {end} names {object}"),
+                &[("link", &first), ("shown", &shown_at), ("end", &named), ("object", &path(3))],
             )
         }
         _ => return None,

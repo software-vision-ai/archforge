@@ -701,23 +701,17 @@ fn slot_rows(store: &Store, o: Obj, diagram: Obj, drawn_ends: &[Obj], room: &mut
 }
 
 /// The ends of the link object `o` whose rows its card on `diagram` leaves to its lines there: each end
-/// exactly one slot gives, naming the object whose card every line of `o` on `diagram` has at that end,
-/// its first end at a line's source and its second at its target, as `diagram.connect` draws them. An
-/// end that several slots give, as a file may, keeps them all on the card, a line drawing only one of
-/// them, so that what `uml.slot.clear` must take before the end is set again is in sight; and so does
-/// one whose object no line shows there, as after a merge that moved the end on one side and drew the
-/// link's line to its old object on the other.
+/// that holds one object ([`crate::links::end_held`]) whose card every line of `o` on `diagram` has at
+/// that end, its first end at a line's source and its second at its target, as `diagram.connect` draws
+/// them. An end of another shape keeps its rows on the card, so that what to mend is in sight; and so
+/// does one whose object no line shows there, as after a merge that moved the end on one side and drew
+/// the link's line to its old object on the other.
 fn ends_drawn_as_line(store: &Store, o: Obj, diagram: Obj) -> Vec<Obj> {
-    use archforge_diagram::{edge, node};
+    use crate::links::{end_object, shown_at};
     let Some((lines, ends)) = lines_and_ends(store, o, diagram) else { return Vec::new() };
-    let slots = crate::objects::slots(store, o);
-    let sole_object = |end: Obj| match slots.iter().filter(|s| crate::slots::feature_of(store, **s) == Some(end)).collect::<Vec<_>>().as_slice() {
-        [s] => crate::links::named_by(store, **s),
-        _ => None,
-    };
-    let shown = |line: Obj, side| store.get(line, side).ok()?.as_ref().and_then(|n| store.get(n, node::ELEMENT).ok()?.as_ref());
-    let drawn = |end: Obj, side| sole_object(end).is_some_and(|x| lines.iter().all(|l| shown(*l, side) == Some(x)));
-    ends.into_iter().zip([edge::SOURCE, edge::TARGET]).filter(|(end, side)| drawn(*end, *side)).map(|(end, _)| end).collect()
+    let drawn = |end: Obj, side| end_object(store, o, end).is_ok_and(|x| lines.iter().all(|l| shown_at(store, *l, side) == Some(x)));
+    let sides = [archforge_diagram::edge::SOURCE, archforge_diagram::edge::TARGET];
+    ends.into_iter().zip(sides).filter(|(end, side)| drawn(*end, *side)).map(|(end, _)| end).collect()
 }
 
 /// The lines of the link `o` on `diagram` and its association's ends, while one is drawn there.
@@ -728,9 +722,10 @@ fn lines_and_ends(store: &Store, o: Obj, diagram: Obj) -> Option<(Vec<Obj>, Vec<
 }
 
 /// The height of the rows the card of the link object `o` on `diagram` lists for ends a line of it
-/// there would say, but does not: an end several slots give, or one whose object no line shows at
-/// that end, as a file or a merge leaves them: the
-/// canvas draws the card that much taller than its node, which was sized while the line said them
+/// there would say, but does not: an end of another shape than one slot naming one object
+/// ([`crate::links::EndShape`]), or one whose object no line shows at that end, as a file or a merge
+/// leaves them: the canvas draws the card that much taller than its node, which was sized while the
+/// line said them
 /// (AR-946). None for anything else, the cheap tests first, as the canvas asks it of every card.
 pub fn rows_given_back(store: &Store, o: Obj, diagram: Obj) -> f32 {
     if store.class_of(o).ok() != Some(crate::INSTANCE_SPECIFICATION) || !crate::links::is_link_object(store, o) {

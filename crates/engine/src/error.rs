@@ -821,6 +821,10 @@ pub enum SlotRule {
     HasNone,
     /// The object has no slot for the feature, so a diagram has no row to show its type on (AR-953).
     HasNoneToShow,
+    /// The link's end holds other than one slot naming one object, as a file or a merge may leave
+    /// it, which the finding `link.end.shape` reports, so it is mended before a command acts on it
+    /// (AR-946).
+    EndShape,
 }
 
 /// What does not fit in a [`Values`].

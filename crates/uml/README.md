@@ -87,7 +87,7 @@ association's with its ends' names in place of every multiplicity, modifier and 
 the line's `title` while exactly one end drawn is adorned, by a mark or a name, an n-ary link's a diamond whose title
 follows the legs its diagram shows, AR-965; a link object's line its link's with no `title`, which `link_title` gives for the
 shell to write where its card is not drawn, and its card an object's under `Link object`, its ends' slots no rows while
-its line is drawn there, an end with several slots, as a file may give, keeping them all, and one whose object no line
+its line is drawn there, an end of another shape than one slot naming one object (`links::EndShape`), as a file may give, keeping its rows, and one whose object no line
 there shows at that end, as a merge may leave it, keeping its row, `link_object_reach` the height its card reaches once its class's attributes have values, `rows_given_back` the height of the end rows its card lists that its line there would say but does not, which the canvas draws the card the taller by, AR-946),
 `constraints::{specs, constraints_of, context_of, constrained, expression, language, braces, is_context, is_constrainable,
 in_model, expression_problem, suggested_form, form_for, shown_on, form_of, note_links, linked_nodes, show, dropped_by, Dropped, Form, BRACES, NOTE,
@@ -386,7 +386,8 @@ a property of the slot, kept in a marked core tag per diagram and slot (`archfor
 leaves its tags as it, its object, its feature or the last object it names is removed, and undo brings it back; a tag whose diagram is gone is
 read by nothing; an object taken off a diagram keeps its types for when it is placed there again),
 `links::{specs, is_link, association_of, links, links_of, all_links, link_ends, end_slots, end_word, association_text, candidates, row_text,
-add_link, reconnect, is_nary, leg_of, Leg, line_ends, offers, Offer, is_link_object, NO_LINKS}` (AR-964: `uml.link.{add, reconnect, list}`; an InstanceSpecification a package
+add_link, reconnect, is_nary, leg_of, Leg, line_ends, offers, Offer, is_link_object, end_held, EndHeld, end_object, EndShape, stale_lines,
+StaleLine, NO_LINKS}` (AR-964: `uml.link.{add, reconnect, list}`; an InstanceSpecification a package
 holds and an association or an association class classifies, with a slot per member end naming the object there; `uml.link.add` answers with the
 link's id and its `slots` in the ends' order, and `uml.link.list` gives each end's `slot`; AR-965: a diagram draws a binary
 link as an edge of the link, and one of three ends or more (`is_nary`) as a node of the link, a diamond, with an edge of each
@@ -396,7 +397,11 @@ in its ends' order, as given when that fits, its `text` how a list of several sa
 association classes of two ends among them in Models' order; AR-946: an association class's link a link object, one element that
 `is_link` and `objects::is_object` both read, its slots of its class's attributes set and cleared by `uml.slot.set` and
 `uml.slot.clear`, which move its line on every diagram when they set an end and take it away when they clear one, its
-attributes' bounds and uniqueness asked of its values as of an object's, never of its ends' slots; AR-966: `association_text` the association's name or, without
+attributes' bounds and uniqueness asked of its values as of an object's, never of its ends' slots; `end_held` the one read of a
+link's end, one slot of one InstanceValue naming an object, or the `EndShape` it has instead, which `link_ends`, `end_slots`,
+`line_ends`, `leg_of`, a link object's card rows and the findings all read through, and `uml.link.reconnect` and `uml.slot.set`
+refuse as `SlotRule::EndShape` at an end of several slots and write whole at any other; `stale_lines` a link's lines that end at
+another card than its end names, which `reconnect` onto that object moves back; AR-966: `association_text` the association's name or, without
 one, its ends as `father/son`, each by its `end_word`, its role or else its type's name, empty when no end has either, and `candidates` the objects `reconnect`
 takes at an end, in Models' order),
 `RELATIONSHIPS`, `is_relationship` and `is_association`, and the card's `WORDS` and `PLURALS` for the catalogues. Where an association's two
@@ -464,14 +469,18 @@ value twice though it is unique, `object.slot.feature` a slot of a feature no cl
 object has, `object.slot.repeated` several slots of one feature, `link.end.type` an object that is
 no instance of its end's type, and `link.end.upper` objects that links join to more objects at an end
 than its upper bound allows, each counted once where the end is unique and once for each link where it
-is not (UML 2.5.1 §11.5.3.1), about those objects, the end and the links. A link object is read as a
+is not (UML 2.5.1 §11.5.3.1), about those objects, the end and the links. `link.end.shape` is a link's
+end that holds other than one slot of one value naming an object (`links::end_held`, the one read of
+a link's end), about the link and the end; `link.end.line` a line of a link that ends at the card of
+another object than its end holds (`links::stale_lines`), about the link, the end, the line, the
+object held and the one shown (AR-946). A link object is read as a
 link at its ends, counted with its association class's other links, and as an object at its attributes,
 and said by its ends while it has no name (AR-946). The two type
 rules are unresolved where the model cannot tell: a value of a data type or of a primitive type of
 the model's own, an expression, an instance without a classifier, a type that is a template
 parameter or a metaclass; `object.slot.unique` is where only expressions repeat, and
 `object.slot.upper` is where a slot of a bounded feature holds an expression and its other values keep
-the bound. A missing slot, fewer values or links than the lower bound, an instance of a specializing, substituting or realizing class, a literal the type inherits, a number the type has
+the bound. A missing slot but a link's end's, fewer values or links than the lower bound, an instance of a specializing, substituting or realizing class, a literal the type inherits, a number the type has
 however it was typed and a value repeated in a feature that is not unique are never findings, so a
 partial example has nothing wrong.
 A finding's paths name a nested classifier and a member by every classifier and package around it

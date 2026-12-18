@@ -103,6 +103,51 @@ fn a_link_is_marked_for_its_objects_type_and_an_object_for_its_links() {
     assert_eq!(marked, 2, "don and the link");
 }
 
+/// A link's end that names other than one object, p00's son beside a null, and a line of a link that
+/// ends at the card of another object than its end names, don's line to jim drawn to rex, as a file or
+/// a merge leaves them, are marked on the link (AR-946).
+#[test]
+fn a_links_end_without_one_object_and_its_line_elsewhere_are_marked_on_the_link() {
+    let (mut tc, made) = links_model();
+    let id = |v: Json| v["id"].as_str().unwrap().to_string();
+    let p = json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": made["Snapshots"].to_string(), "name": "Family" });
+    let d = id(run(&mut tc, "diagram.add", p).unwrap());
+    let [don, jim, rex] = ["don", "jim", "rex"].map(|o| {
+        let p = json!({ "diagram": d, "element": made[o].to_string(), "x": 0, "y": 0 });
+        id(run(&mut tc, "diagram.place", p).unwrap())
+    });
+    let p = json!({ "diagram": d, "element": made["don-jim"].to_string(), "source": don, "target": jim });
+    let line = Uuid::parse(&id(run(&mut tc, "diagram.connect", p).unwrap())).unwrap();
+    filed(&mut tc, 0xb1, |st| {
+        let to_rex = st.by_uuid(Uuid::parse(&rex).unwrap()).unwrap();
+        st.set(st.by_uuid(line).unwrap(), archforge_diagram::edge::TARGET, Value::Ref(to_rex)).unwrap();
+        let son = archforge_uml::objects::slots(st, st.by_uuid(made["p00-p01"]).unwrap())[1];
+        let null = make(st, &Given::Null, None).unwrap();
+        st.push(son, archforge_uml::slot::VALUE, Value::Ref(null)).unwrap();
+    });
+    let son = "Commerce platform › Snapshots › parenthood › son";
+    let (crowd, snapshots) = ("Commerce platform › Crowd", "Commerce platform › Snapshots");
+    let (on_p00, _) = said(&tc, made["p00-p01"]);
+    assert_eq!(
+        on_p00,
+        [
+            [format!("{crowd} › p00 —father/son— ? does not name exactly one object at {son}")],
+            [format!("{crowd} › p00 —father/son— ? nennt am Ende {son} nicht genau ein Objekt")],
+        ]
+    );
+    let (on_don_jim, marked) = said(&tc, made["don-jim"]);
+    assert_eq!(
+        on_don_jim,
+        [
+            [format!("A line of {snapshots} › don —father/son— jim ends at {snapshots} › rex, though its end {son} names {snapshots} › jim")],
+            [format!(
+                "Eine Linie von {snapshots} › don —father/son— jim endet bei {snapshots} › rex, obwohl sein Ende {son} {snapshots} › jim nennt"
+            )],
+        ]
+    );
+    assert_eq!(marked, 3, "the two links, and don for his two sons");
+}
+
 /// rex's two expressions, whose types and number of values nothing tells, are unresolved findings agents
 /// read, and the window says nothing of them.
 #[test]

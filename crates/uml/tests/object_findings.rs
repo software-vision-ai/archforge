@@ -665,7 +665,8 @@ fn a_repeat_of_expressions_alone_is_unresolved() {
 }
 
 /// An object of an association class may have a slot for each of its ends, as a file gives it one, and
-/// so may one of an association class specializing it, a private end's among them.
+/// so may one of an association class specializing it, a private end's among them, beside those of its
+/// own association class, which it must name an object at (`link.end.shape`).
 #[test]
 fn an_association_classs_object_has_slots_for_its_ends() {
     let mut f = shop();
@@ -686,6 +687,14 @@ fn an_association_classs_object_has_slots_for_its_ends() {
                 let held = value(st, &Given::Instance(obj(st, o)));
                 slot_of(st, obj(st, deed), *end, &[held]);
             }
+        }
+    });
+    let at_lease = |f: &Shop| f.found().into_iter().filter(|x| x.starts_with("link.end.shape: Model::Shop::let | Model::Shop::Lease::")).count();
+    assert_eq!((at_lease(&f), f.found().len()), (2, 2), "let names no object at Lease's own ends: {:#?}", f.found());
+    f.as_a_file(|st| {
+        for (end, o) in archforge_uml::nary::ends(st, obj(st, &lease)).into_iter().zip([&don, &rex]) {
+            let held = value(st, &Given::Instance(obj(st, o)));
+            slot_of(st, obj(st, &deeds[1]), end, &[held]);
         }
     });
     assert_eq!(f.found(), NOTHING);
@@ -815,8 +824,8 @@ fn an_object_of_a_substituting_class_fits() {
 }
 
 /// A link has a slot for each end of its association, an end a class owns and an inherited one, as a
-/// file may hold them, among them; and how many values the slot holds is never asked, as the end's
-/// bounds count links.
+/// file may hold them, among them; and how many values the slot holds is never asked of the end's
+/// bounds, which count links: a second object there is the end's shape (`link.end.shape`).
 #[test]
 fn a_links_slot_fits_every_end_of_its_association_whatever_it_holds() {
     let mut f = shop();
@@ -839,7 +848,7 @@ fn a_links_slot_fits_every_end_of_its_association_whatever_it_holds() {
         let held = [value(st, &Given::Instance(obj(st, &rex)))];
         slot_of(st, obj(st, &second), pet, &held);
     });
-    assert_eq!(f.found(), NOTHING);
+    assert_eq!(f.found(), ["link.end.shape: Model::Shop::don —owner/pet— ? | Model::Shop::Person::pet"]);
 }
 
 /// A link's slot of an inherited end is a violation once its own association redefines that end, as one
@@ -1065,9 +1074,10 @@ fn more_links_than_every_qualifier_value_together_allows_are_a_violation() {
     assert_eq!(crowded(&f), 1, "the four sets of two values do not");
 }
 
-/// A null beside the object at a link's end says nothing, so the link still counts.
+/// A null beside the object at a link's end is a second value, so the end has no object of its own
+/// (`link.end.shape`) and the link is not counted.
 #[test]
-fn a_null_beside_the_object_at_a_links_end_is_left_out() {
+fn a_null_beside_the_object_at_a_links_end_is_its_shape() {
     let mut f = shop();
     let owns = f.owns("owns", ("*", true), ("1", true));
     let don = f.object("don", &[&f.person.clone()]);
@@ -1079,8 +1089,7 @@ fn a_null_beside_the_object_at_a_links_end_is_left_out() {
         let null = value(st, &Given::Null);
         st.push(at_pet, slot::VALUE, Value::Ref(null)).unwrap();
     });
-    assert_eq!(f.found().len(), 1, "{:#?}", f.found());
-    assert!(f.found()[0].starts_with("link.end.upper: Model::Shop::don | Model::Shop::owns::pet | "), "{:#?}", f.found());
+    assert_eq!(f.found(), ["link.end.shape: Model::Shop::don —owner/pet— ? | Model::Shop::owns::pet"]);
 }
 
 /// A qualifier that takes no value is filled in one way whatever its type, so the bound across counts
@@ -1101,7 +1110,8 @@ fn a_qualifier_of_no_value_leaves_one_group() {
 }
 
 /// A link whose slot for an end names several objects, as a file may have it, joins none that can be
-/// told, so it is not counted, whichever comes first.
+/// told, so its end's shape is the finding (`link.end.shape`) and it is not counted, whichever comes
+/// first.
 #[test]
 fn a_link_naming_two_objects_at_one_end_is_not_counted() {
     for rex_first in [true, false] {
@@ -1117,7 +1127,7 @@ fn a_link_naming_two_objects_at_one_end_is_not_counted() {
             let also = value(st, &Given::Instance(obj(st, then)));
             st.push(at_pet, slot::VALUE, Value::Ref(also)).unwrap();
         });
-        assert_eq!(f.found(), NOTHING, "rex first: {rex_first}");
+        assert_eq!(f.found(), ["link.end.shape: Model::Shop::don —owner/pet— ? | Model::Shop::owns::pet"], "rex first: {rex_first}");
     }
 }
 
@@ -1157,8 +1167,8 @@ fn the_same_objects_linked_twice_are_one_at_a_unique_end() {
     assert_eq!(f.found(), [format!("link.end.upper: Model::Shop::don | Model::Shop::owns::pet | {link} | {link}")]);
 }
 
-/// A link a file leaves without an object at an end is counted at neither end, and an upper bound no
-/// literal gives is passed by nothing.
+/// A link a file leaves without an object at an end is counted at neither end, its end's shape the
+/// finding (`link.end.shape`), and an upper bound no literal gives is passed by nothing.
 #[test]
 fn a_link_without_an_object_and_a_bound_no_literal_gives_are_left_out() {
     let mut f = shop();
@@ -1176,7 +1186,7 @@ fn a_link_without_an_object_and_a_bound_no_literal_gives_are_left_out() {
         st.push(upper, opaque_expression::BODY, Value::str("MAX_TAGS")).unwrap();
         st.set(obj(st, &tags), multiplicity_element::UPPER_VALUE, Value::Ref(upper)).unwrap();
     });
-    assert_eq!(f.found(), NOTHING);
+    assert_eq!(f.found(), ["link.end.shape: Model::Shop::don —owner/pet— ? | Model::Shop::owns::pet"]);
 }
 
 // The source.
@@ -1213,12 +1223,21 @@ fn all_wrong() -> (Shop, String) {
     let (dog, jim) = (f.dog.clone(), in_yard(&mut f, "jim", &person));
     let (rex, max) = (in_yard(&mut f, "rex", &dog), in_yard(&mut f, "max", &dog));
     f.set(&jim, "age", json!(["42"]));
-    f.link(&owns, &[&jim, &rex]);
+    let drawn = f.link(&owns, &[&jim, &rex]);
     f.link(&owns, &[&jim, &max]);
+    let no_pet = f.link(&owns, &[&don, &rex]);
+    // The line of jim's link to rex, which the file moves onto max's card.
+    let d = run(&mut f.s, "diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": yard, "name": "Yard" }));
+    let place = |f: &mut Shop, o: &str, x: u32| run(&mut f.s, "diagram.place", json!({ "diagram": d, "element": o, "x": x, "y": 0 }));
+    let (at_jim, at_rex, at_max) = (place(&mut f, &jim, 0), place(&mut f, &rex, 400), place(&mut f, &max, 800));
+    let line = run(&mut f.s, "diagram.connect", json!({ "diagram": d, "element": drawn, "source": at_jim, "target": at_rex }));
     f.change(&f.tags.clone(), json!({ "unique": true }));
     f.change(&f.age.clone(), json!({ "type": "String" }));
     let (age, tags) = (f.age.clone(), f.tags.clone());
     f.as_a_file(|st| {
+        st.set(obj(st, &line), archforge_diagram::edge::TARGET, Value::Ref(obj(st, &at_max))).unwrap();
+        let at_pet = objects::slots(st, obj(st, &no_pet))[1];
+        archforge_core::destroy_with_links(st, at_pet).unwrap();
         let held = [value(st, &Given::String("old".into())), value(st, &Given::String("older".into()))];
         slot_of(st, obj(st, &don), obj(st, &age), &held);
         let held = [value(st, &Given::String("b".into()))];
