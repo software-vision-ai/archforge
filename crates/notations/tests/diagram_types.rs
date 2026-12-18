@@ -694,3 +694,38 @@ fn diagram_place_places_every_structure_element_on_every_type() {
         assert_eq!(placed, elements.iter().map(String::as_str).collect::<Vec<_>>(), "{ty}: every element placed");
     }
 }
+
+#[test]
+fn an_object_diagram_arranges_as_a_graph_and_a_class_diagram_in_layers() {
+    let (mut s, pkg) = shop();
+    let person = id(&mut s, "uml.class.add", json!({ "package": pkg, "name": "Person" }));
+    let next = id(&mut s, "uml.association.add", json!({ "from": person, "to": person, "name": "next" }));
+    let objects: Vec<String> =
+        (0..60).map(|i| id(&mut s, "uml.object.add", json!({ "package": pkg, "name": format!("p{i}"), "classifiers": [person] }))).collect();
+    for pair in objects.windows(2) {
+        id(&mut s, "uml.link.add", json!({ "association": next, "ends": [pair[0], pair[1]] }));
+    }
+    let class = diagram(&mut s, &pkg, "Chain in layers", None);
+    let object = diagram(&mut s, &pkg, "Chain as a graph", Some(OBJECT_DIAGRAM_TYPE));
+    let extent = |s: &mut Session, d: &str| {
+        run(s, "diagram.arrange", json!({ "diagram": d }));
+        let nodes = run(s, "diagram.get", json!({ "diagram": d }))["nodes"].as_array().unwrap().clone();
+        let f = |n: &Json, k: &str| n[k].as_f64().unwrap();
+        let (x0, y0) = nodes.iter().fold((f64::MAX, f64::MAX), |m, n| (m.0.min(f(n, "x")), m.1.min(f(n, "y"))));
+        let (x1, y1) = nodes.iter().fold((f64::MIN, f64::MIN), |m, n| (m.0.max(f(n, "x") + f(n, "width")), m.1.max(f(n, "y") + f(n, "height"))));
+        (nodes.len(), x1 - x0, y1 - y0)
+    };
+    for d in [&class, &object] {
+        for (i, o) in objects.iter().enumerate() {
+            run(&mut s, "diagram.place", json!({ "diagram": d, "element": o, "x": 300 * (i % 6), "y": 200 * (i / 6) }));
+        }
+        run(&mut s, "diagram.connect-all", json!({ "diagram": d }));
+    }
+    let (count, width, height) = extent(&mut s, &class);
+    assert!(count == 60 && height > 20.0 * width, "the class diagram in one column: {width} wide, {height} tall");
+    let (count, width, height) = extent(&mut s, &object);
+    assert!(count == 60 && height <= 3.0 * width, "the object diagram in a grid: {width} wide, {height} tall");
+    run(&mut s, "diagram.set-type", json!({ "diagram": class, "type": OBJECT_DIAGRAM_TYPE }));
+    let (_, width, height) = extent(&mut s, &class);
+    assert!(height <= 3.0 * width, "set to the object type, in a grid: {width} wide, {height} tall");
+}
