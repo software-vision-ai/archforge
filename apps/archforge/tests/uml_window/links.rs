@@ -721,6 +721,37 @@ fn a_card_drawn_taller_resizes_from_where_its_handle_is_drawn() {
     assert!((after.top() - before.top()).abs() < 1.0 && (after.width() - before.width()).abs() < 1.0, "only its foot moves: {after:?}");
 }
 
+/// A card drawn at the height its card asks, its node between that less the rows its line gives back
+/// and that, keeps its node's height when its handle is dragged across alone: several stored heights
+/// draw it so tall, and the one it had is the one it goes back to once its line gives nothing back
+/// (AR-946).
+#[test]
+fn a_card_drawn_taller_dragged_across_keeps_its_stored_height() {
+    let (mut h, ids) = family(ThemeKind::Light);
+    let walk = walk_given_back(&mut h, &ids, |h, walk| {
+        run(h, "diagram.place", json!({ "diagram": ids["diagram"], "element": walk, "x": 700, "y": 40 }));
+    });
+    let (card, drawn) = drawn_card(&h, &walk);
+    let stored = |h: &Harness<'static, Shell>| {
+        let st = h.state().session.as_ref().unwrap().doc();
+        archforge_diagram::grid::bounds_of(st, st.by_uuid(archforge_mof::Uuid::parse(&card).unwrap()).unwrap())
+    };
+    let grown = drawn.height() - stored(&h).height as f32;
+    assert!(grown > 12.0, "drawn {drawn:?} taller than its node, {:?}", stored(&h));
+    let between = (stored(&h).height + f64::from(grown / 2.0)).round();
+    run(&mut h, "diagram.resize", json!({ "node": card, "width": drawn.width(), "height": between }));
+    h.run();
+    let (_, before) = drawn_card(&h, &walk);
+    assert!((before.height() - drawn.height()).abs() < 1.0, "still drawn as its card asks: {before:?}");
+    run(&mut h, "view.select", json!({ "ids": [walk] }));
+    h.run();
+    let handle = before.expand(4.0).right_bottom();
+    drag(&mut h, handle, handle + egui::vec2(30.0, 0.0));
+    let after = stored(&h);
+    assert_eq!(after.height, between, "its node keeps its height");
+    assert!((after.width - f64::from(before.width() + 30.0)).abs() < 1.0, "only wider: {after:?}");
+}
+
 /// The Link tool let go on empty canvas, and started or ended at a class, adds nothing and says what
 /// a link joins; the Relationship tool started or ended at an object says which tool joins those.
 #[test]

@@ -187,7 +187,8 @@ pub fn drawn_height<V: DiagramView>(store: &Store, view: &V, n: Obj, height: f64
 
 /// The height the node `n` is stored at to be drawn `drawn` tall, in the units `scale` gives a
 /// diagram unit, the inverse of [`drawn_height`] ([`crate::figure::Card::stored_height`]): what a
-/// resize dragged from where the card is drawn writes.
+/// resize dragged from where the card is drawn writes. Several stored heights draw a card at the
+/// height it asks, so a drag that leaves the drawn height as it was keeps the stored one instead.
 pub fn stored_height<V: DiagramView>(store: &Store, view: &V, n: Obj, drawn: f64, scale: f64) -> f64 {
     let Some(e) = store.get(n, node::ELEMENT).ok().and_then(|v| v.as_ref()) else { return drawn };
     let Some(d) = crate::diagram_of(store, n) else { return drawn };

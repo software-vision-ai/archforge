@@ -20,10 +20,10 @@
 //!   is no object's, so it is neither typed nor counted. An end without a slot is not given yet, which
 //!   is no finding.
 //! - [`LINK_LINE`], `link.end.line`: a line of a link, on any diagram, that ends at the card of another
-//!   object than its end holds, about the link, the end, the line, that object and the one the card
-//!   shows; or at the card of an object where its end is not given yet, about the link, the end, the
-//!   line and the one the card shows; or an n-ary link's leg that starts at another card than its own
-//!   diamond, about the link, the end, the leg, its object and what the card at its start shows.
+//!   object than its end holds, or at any card where its end is not given yet, or an n-ary link's leg
+//!   that starts at another card than its own diamond: about the link, the end, the line, the card at
+//!   its side that is elsewhere, which tells that side, the object the end holds where it holds one,
+//!   and what that card shows where it shows one, as a note shows nothing.
 //!
 //! Each is a violation. The two type rules give an unresolved finding instead where the model cannot
 //! tell (`Fit::Unknown`): a value of a data type or of a primitive type of the model's own, an
@@ -227,12 +227,14 @@ fn link_ends_of(store: &Store, classifiers: &[Obj]) -> BTreeSet<Obj> {
 }
 
 /// What each line of the link `l` that ends at another card than its end holds is about
-/// ([`crate::links::stale_lines`]): the link, its end, the line, the object the end holds where it
-/// holds one, then the one the line's card shows.
+/// ([`crate::links::stale_lines`]): the link, its end, the line, the card at the line's side that is
+/// elsewhere, which tells that side, the line itself where a damaged file left it none, the object the
+/// end holds where it holds one, then the one that card shows where it shows one.
 fn lines_elsewhere(store: &Store, l: Obj) -> Vec<Vec<Obj>> {
     let about = |stale: crate::links::StaleLine| {
+        let card = store.get(stale.line, stale.side).ok().and_then(|v| v.as_ref()).unwrap_or(stale.line);
         let held = crate::links::end_object(store, l, stale.end).ok();
-        [[l, stale.end, stale.line].as_slice(), held.as_slice(), stale.shows.as_slice()].concat()
+        [[l, stale.end, stale.line, card].as_slice(), held.as_slice(), stale.shows.as_slice()].concat()
     };
     crate::links::stale_lines(store, l).into_iter().map(about).collect()
 }
@@ -464,8 +466,8 @@ fn finding(store: &Store, at: &Inspected, rule: &'static str, status: FindingSta
 
 /// `o` as a finding's path says it, on one line: a link as its row in Models, a link object too while
 /// it has no name, an object by its name or its header, a slot by its feature, an end without a role by its type, an association without a name
-/// by its ends, a value as a card writes it, cut short; anything else, and what says nothing, by its
-/// name or its id.
+/// by its ends, a value as a card writes it, cut short, a card as what it shows and a note by its text,
+/// cut short; anything else, and what says nothing, by its name or its id.
 fn said(store: &Store, o: Obj) -> String {
     let unnamed_link = |o| crate::links::is_link(store, o) && archforge_core::name_of(store, o).is_empty();
     let said = match store.class_of(o) {
@@ -476,6 +478,14 @@ fn said(store: &Store, o: Obj) -> String {
         Ok(PROPERTY) => crate::links::end_word(store, o),
         Ok(ASSOCIATION | ASSOCIATION_CLASS) => crate::links::association_text(store, o),
         Ok(c) if store.universe().conforms(c, TypeRef::Class(VALUE_SPECIFICATION)) => value_said(store, o),
+        // A card as what it shows, a note by its text on one line, cut short.
+        Ok(archforge_diagram::NODE) => match store.get(o, archforge_diagram::node::ELEMENT).ok().and_then(|v| v.as_ref()) {
+            Some(shown) => said(store, shown),
+            None => {
+                let text = store.get(o, archforge_diagram::node::TEXT).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default();
+                cut_short(crate::objects::in_row(&text, VALUE_SHOWN.saturating_add(1)).into_owned())
+            }
+        },
         _ => String::new(),
     };
     if said.is_empty() { crate::applications::name_or_id(store, o) } else { said }
@@ -485,7 +495,11 @@ fn said(store: &Store, o: Obj) -> String {
 /// ellipsis when there are more.
 fn value_said(store: &Store, v: Obj) -> String {
     let more = VALUE_SHOWN.saturating_add(1);
-    let mut text = crate::objects::in_row(&crate::values::show_within(store, v, more), more).into_owned();
+    cut_short(crate::objects::in_row(&crate::values::show_within(store, v, more), more).into_owned())
+}
+
+/// `text` cut to at most [`VALUE_SHOWN`] characters, the last an ellipsis when there are more.
+fn cut_short(mut text: String) -> String {
     if let Some((cut, _)) = text.char_indices().nth(VALUE_SHOWN.saturating_sub(1)).filter(|_| text.chars().nth(VALUE_SHOWN).is_some()) {
         text.truncate(cut);
         text.push('…');

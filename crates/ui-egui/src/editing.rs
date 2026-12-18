@@ -153,12 +153,19 @@ fn handle_at(store: &Store, notations: &ProjectView, d: Obj, selection: &[Obj], 
     corners.into_iter().find(|(_, c)| (*c - pos).length() <= HANDLE_REACH).map(|(corner, _)| (n, corner))
 }
 
-/// The rectangle in diagram units the node `id` is stored at to be drawn as `drawn`, a resize's: its
-/// height the one that draws that tall ([`archforge_diagram::grid::stored_height`]), never below the
-/// rule's least, so the card's foot follows the pointer that drags its handle.
-fn stored_of(store: &Store, notations: &ProjectView, id: Uuid, drawn: Rect) -> Rect {
+/// The rectangle in diagram units the node `id` is stored at to be drawn as `drawn`, a resize from
+/// `base`, where it was drawn: its height the one that draws that tall
+/// ([`archforge_diagram::grid::stored_height`]), never below the rule's least, so the card's foot
+/// follows the pointer that drags its handle. A drag that leaves the drawn height as it was keeps the
+/// stored one, which several stored heights may draw alike, so the card goes back to it once its
+/// lines give no rows back.
+fn stored_of(store: &Store, notations: &ProjectView, id: Uuid, base: Rect, drawn: Rect) -> Rect {
     let Some(n) = store.by_uuid(id) else { return drawn };
-    let height = archforge_diagram::grid::stored_height(store, notations, n, f64::from(drawn.height()), 1.0).max(MIN_SIZE);
+    let height = if (drawn.height() - base.height()).abs() < 0.5 {
+        bounds_of(store, n).height
+    } else {
+        archforge_diagram::grid::stored_height(store, notations, n, f64::from(drawn.height()), 1.0).max(MIN_SIZE)
+    };
     Rect::from_min_size(drawn.min, vec2(drawn.width(), height as f32))
 }
 
@@ -211,7 +218,7 @@ pub(crate) fn preview_rects(shell: &Shell, view: View, pointer: Option<Pos2>) ->
         }
         Gesture::Resize { node, corner, base, from } => {
             // The stored rect the resize writes, which the canvas draws as tall as the pointer reaches.
-            let r = stored_of(store, session.view(), *node, resized(*base, *corner, (pointer - *from) / view.zoom));
+            let r = stored_of(store, session.view(), *node, *base, resized(*base, *corner, (pointer - *from) / view.zoom));
             out.insert(*node, Rect::from_min_size(view.to_screen(r.left() as f64, r.top() as f64), r.size() * view.zoom));
         }
         Gesture::Marquee { .. }
@@ -738,7 +745,7 @@ fn commit(shell: &mut Shell, view: View, d: Obj, pointer: Option<Pos2>, shift: b
                 return;
             }
             let Some(session) = shell.session.as_mut() else { return };
-            let r = stored_of(session.doc(), session.view(), node, drawn);
+            let r = stored_of(session.doc(), session.view(), node, base, drawn);
             let node = node.to_string();
             let (dx, dy) = ((r.left() - base.left()) as f64, (r.top() - base.top()) as f64);
             let (w, h) = (r.width() as f64, r.height() as f64);

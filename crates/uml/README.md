@@ -476,9 +476,10 @@ is not (UML 2.5.1 §11.5.3.1), about those objects, the end and the links. `link
 end with several slots, or one that does not hold one value naming an object (`links::end_held`, the
 one read of a link's end), about the link and the end, an end without a slot not given yet and no
 finding; `link.end.line` a line of a link that ends at the card of
-another object than its end holds (`links::stale_lines`), about the link, the end, the line, the
-object held and the one shown, or, at an end not given yet, at any object's card, without the
-object held, or an n-ary link's leg that starts at another card than its own diamond, about what that card shows (AR-946). A link object is read as a
+another object than its end holds (`links::stale_lines`), or, at an end not given yet, at any card,
+or an n-ary link's leg that starts at another card than its own diamond, about the link, the end,
+the line, the card at the side that is elsewhere, which tells that side, the object held where the
+end holds one and the one that card shows where it shows one, a note showing none (AR-946). A link object is read as a
 link at its ends, counted with its association class's other links, and as an object at its attributes,
 and said by its ends while it has no name (AR-946). The two type
 rules are unresolved where the model cannot tell: a value of a data type or of a primitive type of

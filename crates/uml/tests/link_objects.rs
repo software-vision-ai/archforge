@@ -697,7 +697,11 @@ fn a_links_line_at_another_card_goes_back_when_its_end_is_set_to_the_object_it_n
         ("uml.slot.set", json!({ "object": job, "feature": "employee", "values": [w.don] })),
     ] {
         let mut s = reopened(&start, |st| st.set(obj(st, &stale), archforge_diagram::edge::SOURCE, Value::Ref(obj(st, &nodes[2]))).unwrap());
-        assert_eq!(found(&mut s, "link.end.line"), [[job.clone(), w.employee.clone(), stale.clone(), w.don.clone(), w.jim.clone()]], "{cmd}");
+        assert_eq!(
+            found(&mut s, "link.end.line"),
+            [[job.clone(), w.employee.clone(), stale.clone(), nodes[2].clone(), w.don.clone(), w.jim.clone()]],
+            "{cmd}"
+        );
         one_step(&mut s, cmd, p.clone());
         assert_eq!(edges(&s, &job), [[w.don.clone(), w.acme.clone()], [w.don.clone(), w.acme.clone()]], "{cmd}: back at don's card");
         assert_eq!((found(&mut s, "link.end.line").len(), bends(&s)), (0, 1), "{cmd}: the right line keeps its bend");
@@ -934,7 +938,7 @@ fn setting_an_end_to_its_own_object_mends_only_that_ends_lines() {
 }
 
 /// A link's line at an object's card where its end is not given yet, as a merge or a file leaves it, is
-/// `link.end.line` about the link, the end, the line and the object the card shows; the same link
+/// `link.end.line` about the link, the end, the line, the card and the object it shows; the same link
 /// undrawn is no finding (AR-946).
 #[test]
 fn a_links_line_at_an_end_not_given_yet_is_found() {
@@ -949,7 +953,7 @@ fn a_links_line_at_an_end_not_given_yet_is_found() {
         st.destroy(held).unwrap();
     };
     let mut s = reopened(&start, ungiven);
-    assert_eq!(found(&mut s, "link.end.line"), [[job.clone(), w.employee.clone(), line.clone(), w.don.clone()]]);
+    assert_eq!(found(&mut s, "link.end.line"), [[job.clone(), w.employee.clone(), line.clone(), nodes[0].clone(), w.don.clone()]]);
     assert_eq!(found(&mut s, "link.end.shape"), Vec::<Vec<String>>::new(), "an end not given yet");
     let mut s = reopened(&start, |st| {
         ungiven(st);
@@ -959,8 +963,8 @@ fn a_links_line_at_an_end_not_given_yet_is_found() {
 }
 
 /// A link a file gave no slot at all, its line drawn between two cards, is `link.end.line` at each end,
-/// about the link, the end, the line and the object the card there shows; the same link undrawn is no
-/// finding (AR-946).
+/// about the link, the end, the line, the card there and the object it shows; the same link undrawn is
+/// no finding (AR-946).
 #[test]
 fn a_link_without_any_slot_is_found_only_where_its_line_is_drawn() {
     let mut start = session();
@@ -975,8 +979,8 @@ fn a_link_without_any_slot_is_found_only_where_its_line_is_drawn() {
     };
     let mut s = reopened(&start, slotless);
     assert!(objects::slots(s.doc(), obj(s.doc(), &job)).is_empty(), "no slot at all");
-    let at = |end: &str, object: &str| vec![job.clone(), end.to_string(), line.clone(), object.to_string()];
-    assert_eq!(found(&mut s, "link.end.line"), [at(&w.employee, &w.don), at(&w.employer, &w.acme)]);
+    let at = |end: &str, card: &str, object: &str| vec![job.clone(), end.to_string(), line.clone(), card.to_string(), object.to_string()];
+    assert_eq!(found(&mut s, "link.end.line"), [at(&w.employee, &nodes[0], &w.don), at(&w.employer, &nodes[1], &w.acme)]);
     let mut s = reopened(&start, |st| {
         slotless(st);
         archforge_diagram::destroy_edge_with_links(st, obj(st, &line)).unwrap();
@@ -1005,9 +1009,10 @@ fn setting_an_end_to_its_own_object_mends_its_line_onto_a_nested_card() {
     assert_eq!(id_of(st, source), don, "back at don's card in the package's");
 }
 
-/// An n-ary link's leg that a merge left starting at another link's diamond, though it ends at the
-/// object its end names, is `link.end.line` about that other link; setting the end to the object it
-/// names puts the leg back on its own diamond in one step, its other legs as they are (AR-946).
+/// An n-ary link's leg that a merge left starting at another link's diamond, or at a note, though it
+/// ends at the object its end names, is `link.end.line` about the card it starts at and what that
+/// shows; setting the end to the object it names puts the leg back on its own diamond in one step, its
+/// other legs as they are (AR-946).
 #[test]
 fn an_nary_links_leg_at_another_links_diamond_is_found_and_mended() {
     use archforge_diagram::edge;
@@ -1027,7 +1032,10 @@ fn an_nary_links_leg_at_another_links_diamond_is_found_and_mended() {
         .map(|(slot, card)| run(&mut start, "diagram.connect", json!({ "diagram": d, "element": slot, "source": diamonds[0], "target": card })))
         .collect();
     let mut s = reopened(&start, |st| st.set(obj(st, &legs[0]), edge::SOURCE, Value::Ref(obj(st, &diamonds[1]))).unwrap());
-    assert_eq!(found(&mut s, "link.end.line"), [vec![one.clone(), ends[0].clone(), legs[0].clone(), w.don.clone(), two.clone()]]);
+    assert_eq!(
+        found(&mut s, "link.end.line"),
+        [vec![one.clone(), ends[0].clone(), legs[0].clone(), diamonds[1].clone(), w.don.clone(), two.clone()]]
+    );
     let sides = |s: &S| {
         let st = s.doc();
         let at = |e: &str, side| id_of(st, st.get(obj(st, e), side).unwrap().as_ref().unwrap());
@@ -1037,4 +1045,10 @@ fn an_nary_links_leg_at_another_links_diamond_is_found_and_mended() {
     let own: Vec<[String; 2]> = cards.iter().map(|card| [diamonds[0].clone(), card.clone()]).collect();
     assert_eq!(sides(&s), own, "each leg from its own diamond to its object's card");
     assert_eq!(found(&mut s, "link.end.line"), Vec::<Vec<String>>::new());
+    // At a note, which shows nothing, the leg is found by the note at its start and mended alike.
+    let note = run(&mut start, "diagram.note", json!({ "diagram": d, "text": "Ask about teams", "x": 900, "y": 0 }));
+    let mut s = reopened(&start, |st| st.set(obj(st, &legs[0]), edge::SOURCE, Value::Ref(obj(st, &note))).unwrap());
+    assert_eq!(found(&mut s, "link.end.line"), [vec![one.clone(), ends[0].clone(), legs[0].clone(), note.clone(), w.don.clone()]]);
+    one_step(&mut s, "uml.link.reconnect", json!({ "link": one, "end": 0, "object": w.don }));
+    assert_eq!(sides(&s), own, "back on its own diamond from the note");
 }
