@@ -289,9 +289,9 @@ Then:
   `workspace.properties.object.value` and Enter: the field keeps it with
   `workspace.properties.object.value.refusal` under it; `7` and Enter writes it. Reclassify `N` to
   String with `uml.object.set`: `7` is kept, now a String. Save, close and reopen: the value and the
-  card are back. After a save, change it: Versions, Working changes names the object changed, and the
-  change opened says *What it shows changed from 7 to 8.* Through `$V mcp`, `uml_object_set` with
-  `specification` answers alike.
+  card are back. Change the value and save again: Versions, comparing the two versions, lists the
+  object changed and reads the value's text, the old and the new. Through `$V mcp`,
+  `uml_object_set` with `specification` answers alike, and `uml_object_list` gives it back.
 - Compare OD-23 with the offscreen screens `workspace-object-value`, which is Figure 9.28 of UML 2.5.1,
   `workspace-object-values` and `workspace-object-value-refused`.
 - Compare OD-17 to OD-19 with the offscreen screens `workspace-link-figure`, `-adorned`, `-nary`,
