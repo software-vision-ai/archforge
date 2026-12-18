@@ -250,8 +250,8 @@ fn a_link_object_is_drawn_as_its_line_and_its_card() {
 }
 
 /// A link's name rule, its header underlined at its line's middle while exactly one end is adorned,
-/// is a link object's too, but its line leaves the name to its card: the shell writes it at the
-/// middle where its card is not drawn. A plain link's line writes it itself.
+/// is a link object's too, but its line leaves the name to its card: the line writes it on a
+/// diagram that does not draw its card. A plain link's line writes it itself.
 #[test]
 fn a_link_objects_line_leaves_its_name_to_its_card() {
     let mut s = session();
@@ -663,6 +663,34 @@ fn a_link_object_of_three_ends_draws_no_legs_and_its_end_takes_one_object() {
     assert_eq!(links::row_text(s.doc(), obj(s.doc(), &link)), "Job(don, acme, there)");
     refusal(&mut s, "uml.slot.set", json!({ "object": link, "feature": "site", "values": [here, there] }));
     assert!(s.doc().alive().all(|o| s.doc().class_of(o).ok() != Some(archforge_diagram::EDGE)), "no leg anywhere");
+}
+
+/// A row a slot's path takes off a link object's card is never among the rows its line gives back: a
+/// merge that leaves an end its line does not say gives back what that end's row needs, just what the
+/// card grew by, while the path keeps another row off it (AR-951).
+#[test]
+fn a_row_a_path_takes_off_is_never_given_back() {
+    let mut s = session();
+    let w = work(&mut s);
+    let person = id_of(s.doc(), objects::classifiers_of(s.doc(), obj(s.doc(), &w.don))[0]);
+    run(&mut s, "uml.attribute.add", json!({ "class": w.job, "name": "mentor", "type": person }));
+    let job = run(&mut s, "uml.link.add", json!({ "association": w.job, "ends": [w.don, w.acme], "package": w.work }));
+    run(&mut s, "uml.slot.set", json!({ "object": job, "feature": "mentor", "values": [w.jim] }));
+    let (d, cards) = diagram(&mut s, &w.work, &[&w.don, &w.acme, &w.jim]);
+    draw(&mut s, &d, &job, &cards[0], &cards[1]);
+    run(&mut s, "uml.slot.show-path", json!({ "diagram": d, "object": job, "feature": "mentor", "show": true }));
+    let height = |s: &S| figures::card(s.doc(), obj(s.doc(), &job), obj(s.doc(), &d)).unwrap().height();
+    let given_back = |s: &S| UmlNotation.card_rows_given_back(s.doc(), obj(s.doc(), &job), obj(s.doc(), &d));
+    assert_eq!((rows(&s, &job, &d), given_back(&s)), (Vec::<String>::new(), 0.0), "the line says both ends, the path mentor");
+    let before = height(&s);
+    let s = reopened(&s, |st| {
+        let (l, end, jim) = (obj(st, &job), obj(st, &w.employee), obj(st, &w.jim));
+        let held = objects::slots(st, l).into_iter().find(|x| st.get(*x, slot::DEFINING_FEATURE).unwrap().as_ref() == Some(end)).unwrap();
+        let v = st.list(held, slot::VALUE).unwrap()[0].as_ref().unwrap();
+        st.set(v, instance_value::INSTANCE, Value::Ref(jim)).unwrap();
+    });
+    assert_eq!(rows(&s, &job, &d), ["employee = jim"], "the end's row is back, mentor's still off");
+    assert!(given_back(&s) > 0.0 && (given_back(&s) - (height(&s) - before)).abs() < 0.01, "{} given back", given_back(&s));
 }
 
 /// The findings of `rule` that `uml.object.findings` lists, each by its subjects.

@@ -6,6 +6,7 @@ mod drawn_links;
 mod link_objects;
 mod object_picker;
 mod slot_editor;
+mod slot_paths;
 mod structure_guide;
 mod uml_samples;
 mod versions;
@@ -431,6 +432,18 @@ screens! {
     /// Link object in its eyebrow, : Job its header and salary = 52000 its row, tied to the line
     /// as Job's card is to Job's (AR-946).
     "workspace-link-object" => WorkspaceLinkObject,
+    /// UML 2.5.1's Figure 9.32: : Window whose size is drawn as a path to medium : Area, a solid line
+    /// with an open arrow and size at medium, the card listing no row for it, beside the link of
+    /// frames between the same two objects, which writes : frames for the path (AR-951).
+    "workspace-slot-path" => WorkspaceSlotPath,
+    /// The same, the path selected, its Properties saying Slot size of : Window: the object holding
+    /// the slot, the object its value names and the check that draws it as a path (AR-951).
+    "workspace-slot-path-properties" => WorkspaceSlotPathProperties,
+    /// The same, : Window selected, its slot editor ticking Show as path on this diagram (AR-951).
+    "workspace-slot-path-check" => WorkspaceSlotPathCheck,
+    /// The same, : Window's panes holding medium, drawn as a path, and small, taken off the diagram
+    /// that shows it: : Window selected, its slot editor's check for panes with a dash (AR-951).
+    "workspace-slot-path-mixed" => WorkspaceSlotPathMixed,
     /// The sample class model with Order's composition to OrderLine named contains, its OrderLine
     /// end line at 0..1 and its Order end qualified by lineNo : Integer, the qualifier box drawn
     /// against Order; the association selected with the qualifier editor open on lineNo (AR-127).
@@ -1611,6 +1624,10 @@ fn prepared(theme: ThemeKind, screen: Screen) -> Result<(Shell, Option<String>),
     if link_objects::SCREENS.contains(&screen) {
         testing::adopt_project(&mut shell);
         link_objects::sample(&mut shell, screen)?;
+    }
+    if slot_paths::SCREENS.contains(&screen) {
+        testing::adopt_project(&mut shell);
+        slot_paths::sample(&mut shell, screen)?;
     }
     if matches!(screen, Screen::WorkspaceTemplate | Screen::WorkspaceTemplateKinds | Screen::WorkspaceTemplateInUse) {
         testing::adopt_project(&mut shell);

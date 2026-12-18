@@ -59,7 +59,7 @@ fn targets(shell: &Shell) -> (Vec<Obj>, Vec<Obj>) {
         for e in all_edges.iter().filter(|e| **e == *o || element(**e, edge::ELEMENT) == Some(*o)) {
             // A line its notation draws in its own fixed look keeps it.
             let styled = element(*e, edge::ELEMENT)
-                .is_some_and(|el| session.view().of_element(store, el).and_then(|n| n.line(store, el)).is_none_or(|l| l.styled));
+                .is_some_and(|el| session.view().of_element(store, el).and_then(|n| n.line_on(store, el, d)).is_none_or(|l| l.styled));
             if styled && !edges.contains(e) {
                 edges.push(*e);
             }
@@ -212,7 +212,7 @@ fn diagram_routing(store: &Store, d: Obj) -> (usize, bool) {
 }
 
 /// The open diagram.
-fn open_diagram(shell: &Shell) -> Option<Obj> {
+pub(crate) fn open_diagram(shell: &Shell) -> Option<Obj> {
     let store = shell.session.as_ref()?.doc();
     shell.canvas.active.and_then(|a| store.by_uuid(a)).filter(|d| store.is_alive(*d) && store.class_of(*d).ok() == Some(DIAGRAM))
 }

@@ -482,16 +482,17 @@ fn links_said(uis: &[&'static dyn NotationUi], reason: &Reason) -> Option<String
 }
 
 /// Why the feature named `feature` of the object `object` is neither set nor cleared (AR-952), nor
-/// its type shown (AR-953), nor a link's end at it acted on while it names other than one object
-/// (AR-946).
+/// its type shown (AR-953), nor drawn as a path (AR-951), nor a link's end at it acted on while it
+/// names other than one object (AR-946).
 fn slot_said(object: &str, feature: &str, why: archforge_engine::SlotRule) -> String {
-    use archforge_engine::SlotRule::{EndShape, HasNone, HasNoneToShow, HasSeveral, NotItsFeature, SharedName};
+    use archforge_engine::SlotRule::{EndShape, HasNone, HasNoneToShow, HasSeveral, NoPath, NotItsFeature, SharedName};
     let said = match why {
         NotItsFeature => tr("No classifier of the object {object} has {feature}."),
         SharedName => tr("Several attributes of the object {object} are named {feature}. Give the id of one."),
         HasSeveral => tr("The object {object} has several slots for {feature}. Clear them first."),
         HasNone => tr("The object {object} has no slot for {feature}, so there is nothing to clear."),
         HasNoneToShow => tr("The object {object} has no slot for {feature}, so there is no type to show."),
+        NoPath => tr("No value of {feature} of the object {object} names an object on this diagram, so there is no path to draw."),
         EndShape => tr("The link {object} does not name exactly one object at {feature}. Set or clear that end first."),
     };
     fmt(&said, &[("object", object), ("feature", feature)])

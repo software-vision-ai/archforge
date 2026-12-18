@@ -11,7 +11,7 @@
 //! 200 by 156 at 16 px from the right and 14 px above the status bar, the toolbar 342 by 50 at
 //! the bottom centre. The grid dots sit 32 units apart and thin out as the zoom falls.
 
-use archforge_diagram::figure::{CardTitle, EndMark, Lead, Tone};
+use archforge_diagram::figure::{EndMark, Lead, Tone};
 use archforge_diagram::grid::bounds_of;
 use archforge_diagram::{DIAGRAM, Grid, LabelPlace, diagram, edge, label, node};
 use archforge_mof::{Obj, Store, Uuid, Value};
@@ -1217,7 +1217,7 @@ fn draw_edge(
         return None;
     };
     let notation = d.notations.of_element(store, element);
-    let line = notation.and_then(|nt| nt.line(store, element)).unwrap_or_default();
+    let line = notation.and_then(|nt| nt.line_on(store, element, d.diagram)).unwrap_or_default();
     let mut points = edge_points(d, e)?;
     let n = points.len();
     // A selected element marks the line its notation draws selected with it, as a selected member
@@ -1283,8 +1283,9 @@ fn draw_edge(
             d.ends.borrow_mut().push(EndText { edge, end, rect: rect.expand(3.0), anchor });
         }
     }
-    if let Some(title) = &line.title {
-        let at = line_title(paint, p, &points, title, z);
+    if let Some(title) = &line.title
+        && let Some(at) = archforge_shell_api::canvas::line_title(paint, d, e, &points, title)
+    {
         name_at = Some(at);
         if let Some(id) = edge_id {
             widgets::record_visible(ui, registry, &format!("workspace.canvas.edge.{id}.title"), "label", at);
@@ -1461,14 +1462,6 @@ fn label_place(points: &[Pos2], size: Vec2, t: f32, z: f32) -> Rect {
         (false, _) => vec2(-size.x / 2.0, 6.0 * z),
     };
     Rect::from_min_size(along(points, t) + offset, size)
-}
-
-/// Writes the title of an instance drawn as a line where [`line_label`] writes a name, and gives
-/// where it is.
-fn line_title(paint: &egui::Painter, p: &Palette, points: &[Pos2], title: &CardTitle, z: f32) -> Rect {
-    let line = title_line(paint, title, types::SMALL.scaled(z), p, false, f32::INFINITY);
-    let at = label_place(points, line.size(), 0.5, z);
-    line.paint(paint, at.min)
 }
 
 /// A soft band under a line's whole route, so the line under the pointer stands out.
@@ -2202,7 +2195,7 @@ fn a_cards_height_is_where_the_canvas_ends_its_last_place() {
     let row = || Row::plain("x".into());
     let card = |compartments: Vec<Vec<Row>>| Card {
         eyebrow: Text::said("Class"),
-        title: CardTitle::Named("C".into()),
+        title: archforge_diagram::figure::CardTitle::Named("C".into()),
         compartments,
         more: ("", ""),
         hidden: 0,

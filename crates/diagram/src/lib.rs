@@ -97,6 +97,11 @@ pub trait DiagramView: archforge_engine::View<Store> {
         let _ = (store, element, diagram);
         None
     }
+    /// The line an edge of `element` draws on `diagram` ([`crate::Notation::line_on`]); none by default.
+    fn line_on(&self, store: &Store, element: Obj, diagram: Obj) -> Option<figure::Line> {
+        let _ = (store, element, diagram);
+        None
+    }
     /// How much taller than its node a card of `element` on `diagram` is drawn, for rows its lines
     /// there would say but do not ([`crate::Notation::card_rows_given_back`]); none by default.
     fn card_rows_given_back(&self, store: &Store, element: Obj, diagram: Obj) -> f32 {

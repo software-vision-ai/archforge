@@ -70,6 +70,7 @@ pub mod qualifiers;
 pub mod reads;
 pub mod relations;
 pub mod revalidation;
+pub mod slot_paths;
 pub mod slot_types;
 pub mod slots;
 pub mod templates;
@@ -307,6 +308,12 @@ impl Notation for UmlNotation {
         figures::line(store, element)
     }
 
+    /// A binary link's line writes its name also while the diagram draws a slot's path between its
+    /// two objects (AR-951).
+    fn line_on(&self, store: &Store, element: Obj, diagram: Obj) -> Option<Line> {
+        figures::line_on(store, element, diagram)
+    }
+
     /// A nested classifier's owner, tied to it on a diagram by a line ending in ⊕ at the owner
     /// (AR-132).
     fn nested_in(&self, store: &Store, element: Obj) -> Option<Obj> {
@@ -331,11 +338,12 @@ impl Notation for UmlNotation {
     }
 
     /// An n-ary association's leg moves only its class end, by its own handle, so its line shows
-    /// none (AR-128), and so does an n-ary link's (AR-965); an association class keeps its line's
-    /// handles beside its card.
+    /// none (AR-128), and so does an n-ary link's (AR-965) and a slot's path, whose ends its value
+    /// says (AR-951); an association class keeps its line's handles beside its card.
     fn line_handles(&self, store: &Store, element: Obj) -> bool {
         nary::association_of_end(store, element).is_none()
             && links::leg_of(store, element).is_none()
+            && slot_paths::ends(store, element).is_none()
             && (figures::is_line_with_card(store, element) || archforge_diagram::views_of(store, element).2.is_empty())
     }
 

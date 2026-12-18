@@ -9,9 +9,11 @@
 //! own, as no text says it; a value; a value no text gives back, read only until it is replaced; and
 //! a slot that can only be cleared, left over for an attribute its classifiers no longer have, or one
 //! of two a merge gave it. While a diagram that shows the object is open, a check for each slot has
-//! the object's card there write the attribute's type.
+//! the object's card there write the attribute's type, and, for a slot whose value names an object that
+//! diagram shows, a second draws it as a path (AR-951).
 //!
-//! Each change is one undo step of `uml.slot.set`, `uml.slot.clear` or `uml.slot.show-type`. What is
+//! Each change is one undo step of `uml.slot.set`, `uml.slot.clear`, `uml.slot.show-type` or
+//! `uml.slot.show-path`. What is
 //! typed ([`SlotEdit`]) is written by Enter or as the keyboard leaves its field, given up by Escape,
 //! and kept in its field with the reason under it when it is refused. Text typed under a selection
 //! that moved to another object is written where it was typed ([`finish`]), never on the object shown next.
@@ -194,6 +196,30 @@ struct Line {
     marked: bool,
     /// Whether the open diagram shows its type, while one shows the object.
     type_shown: Option<bool>,
+    /// How many of its values the open diagram draws as paths of those it could, while one shows the
+    /// object and a value naming an object it shows, or draws one so already (AR-951).
+    path_shown: Option<Paths>,
+}
+
+/// How many of an attribute's values that name objects the open diagram shows it draws as paths.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Paths {
+    No,
+    Some,
+    All,
+}
+
+impl Paths {
+    /// What the values `drawn` and those `undrawn`, which the diagram could draw and does not, come
+    /// to; none for no value of either.
+    fn of(drawn: bool, undrawn: bool) -> Option<Paths> {
+        match (drawn, undrawn) {
+            (false, false) => None,
+            (false, true) => Some(Paths::No),
+            (true, true) => Some(Paths::Some),
+            (true, false) => Some(Paths::All),
+        }
+    }
 }
 
 impl Line {
@@ -254,6 +280,10 @@ fn lines(store: &Store, o: Obj, diagram: Option<Obj>, selected: Option<Obj>) -> 
             type_shown: diagram
                 .filter(|_| !of_type.is_empty() && !matches!(state, State::NotShown | State::Stuck(..)))
                 .map(|d| !archforge_uml::slot_types::shown_among(store, d, &l.slots).is_empty()),
+            path_shown: diagram.and_then(|d| {
+                let drawn = l.slots.iter().any(|s| !archforge_uml::slot_paths::drawn(store, d, *s).is_empty());
+                Paths::of(drawn, l.slots.iter().any(|s| !archforge_uml::slot_paths::undrawn(store, d, *s).is_empty()))
+            }),
             of_type,
             type_id: type_id(store, f),
             state,
@@ -283,6 +313,7 @@ enum Act {
     /// Opens the menu the value at a place is picked from.
     OpenMenu(MenuId, usize),
     ShowType(bool),
+    ShowPath(bool),
 }
 
 /// What the section's controls leave and ask this frame. It is done once they are all drawn, so each
@@ -537,6 +568,32 @@ fn attribute(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, (left, width): (f32, 
         });
         if on != was {
             frame.asked.push((line.feature, Act::ShowType(on)));
+        } else if ui.memory(|m| m.has_focus(eid)) {
+            ui.memory_mut(|m| m.data.insert_temp(eid, now));
+        }
+        y += 24.0;
+    }
+    if let Some(drawn) = line.path_shown {
+        let (was, mixed, check) = (drawn == Paths::All, drawn == Paths::Some, format!("{id}.path"));
+        let mut on = was;
+        let (eid, now) = (egui_id(&check), Some((frame.object, frame.diagram, drawn)));
+        let reached = ui.memory_mut(|m| m.data.remove_temp::<Option<(Uuid, Option<Uuid>, Paths)>>(eid)).flatten();
+        if ui.memory(|m| m.has_focus(eid)) && reached.is_some() && reached != now {
+            ui.memory_mut(|m| m.surrender_focus(eid));
+        }
+        let label = tr("Show as path on this diagram");
+        archforge_shell_api::panels::check_mixed_cx(cx, ui, p, pos2(left, y + 2.0), &check, &label, &mut on, mixed);
+        ui.ctx().accesskit_node_builder(egui_id(&check), |node| {
+            node.set_role(Role::CheckBox);
+            node.set_toggled(match drawn {
+                Paths::No => Toggled::False,
+                Paths::Some => Toggled::Mixed,
+                Paths::All => Toggled::True,
+            });
+            node.set_label(fmt(&tr("Show {name} as a path on this diagram"), &[("name", &line.name)]));
+        });
+        if on != was {
+            frame.asked.push((line.feature, Act::ShowPath(on)));
         } else if ui.memory(|m| m.has_focus(eid)) {
             ui.memory_mut(|m| m.data.insert_temp(eid, now));
         }
@@ -848,7 +905,7 @@ fn unpressed(cx: &Ctx, ui: &egui::Ui, frame: &mut Frame, shown: (Uuid, Option<Uu
         // Asked by the keyboard, whose control has lost it already where its values changed ([`Keyed`]), or
         // by assistive technology, which presses what it last read.
         let keyed = frame.keyed.as_ref().filter(|k| ui.memory(|m| m.has_focus(k.id))).map(|k| k.feature);
-        frame.asked.retain(|(feature, act)| same(feature) || (keyed == Some(*feature) && !matches!(act, Act::ShowType(_))));
+        frame.asked.retain(|(feature, act)| same(feature) || (keyed == Some(*feature) && !matches!(act, Act::ShowType(_) | Act::ShowPath(_))));
     }
     // A field the pointer reached holds what was not pressed, once its line changed since.
     if frame.reached
@@ -1122,12 +1179,37 @@ fn given(held: &[ReadBack]) -> Vec<Option<String>> {
     held.iter().map(text).collect::<Option<_>>().unwrap_or_default()
 }
 
-/// Gives `object` the values `values` of `feature`, or clears its slot when there are none. A slot
-/// that goes while it is the selection leaves the selection on its object, whose panel this is.
-fn write(cx: &mut Ctx, object: Uuid, feature: Uuid, values: &[Option<String>]) -> Result<(), String> {
+/// A value as the panel writes it: its text, none for null, and the id of the value it was read from,
+/// which it stays wherever it goes, before another that says the same (AR-951).
+type Entry = (Option<String>, Option<Uuid>);
+
+/// [`given`] what `had`, read from `object` for `feature` just now, holds, each value with its own id.
+fn given_kept(cx: &Ctx, object: Uuid, feature: Uuid, had: &Had) -> Vec<Entry> {
+    let store = cx.session.as_ref().map(|s| s.doc());
+    let ids: Vec<Option<Uuid>> =
+        store.and_then(|st| Some(listed(st, object, feature)?.values.iter().map(|v| st.uuid(*v).ok()).collect())).unwrap_or_default();
+    given(&had.values).into_iter().enumerate().map(|(at, text)| (text, ids.get(at).copied().flatten())).collect()
+}
+
+/// `values` with `with` in place of the one at `place`, which keeps its id, or after the last one when
+/// `place` is past them; `with` none takes the value at `place` away.
+fn put(values: &mut Vec<Entry>, place: usize, with: Option<Option<String>>) {
+    let end = (place + 1).min(values.len());
+    let id = values.get(place).and_then(|(_, id)| *id);
+    values.splice(place.min(end)..end, with.map(|text| (text, id)));
+}
+
+/// Gives `object` the values `values` of `feature`, or clears its slot when there are none, each
+/// read from a value the slot holds given with that value's id. A slot that goes while it is the
+/// selection leaves the selection on its object, whose panel this is.
+fn write(cx: &mut Ctx, object: Uuid, feature: Uuid, values: &[Entry]) -> Result<(), String> {
     let mut params = json!({ "object": object.to_string(), "feature": feature.to_string() });
     if !values.is_empty() {
-        params["values"] = json!(values);
+        let entry = |(text, id): &Entry| match (text, id) {
+            (Some(text), Some(id)) => json!({ "id": id.to_string(), "value": text }),
+            (text, _) => json!(text),
+        };
+        params["values"] = values.iter().map(entry).collect();
         return run_cx(cx, "uml.slot.set", params).map(|_| ());
     }
     let selected = selected_id_cx(&cx.cx_ref());
@@ -1208,7 +1290,7 @@ fn commit(cx: &mut Ctx, edit: &SlotEdit) -> Result<bool, Unwritten> {
         return Ok(false);
     }
     let now = held(cx, edit.object, edit.feature);
-    let mut values = given(&now.values);
+    let mut values = given_kept(cx, edit.object, edit.feature, &now);
     let had = values.len();
     // One more goes after whatever there is, but for an attribute of another type it is another value.
     let follows = edit.adds && now.of_type == edit.was.of_type && (had > 0 || now.values.is_empty());
@@ -1228,8 +1310,7 @@ fn commit(cx: &mut Ctx, edit: &SlotEdit) -> Result<bool, Unwritten> {
     if had > 0 {
         others_stay(cx, edit.object, edit.feature, place)?;
     }
-    let end = (place + 1).min(had);
-    values.splice(place.min(end)..end, typed);
+    put(&mut values, place, typed);
     write(cx, edit.object, edit.feature, &values)?;
     Ok(values.len() < had)
 }
@@ -1339,7 +1420,7 @@ fn done(cx: &mut Ctx, ui: &egui::Ui, frame: Frame, diagram: Option<Uuid>) -> Vec
                     _ => place,
                 };
                 let before = held(cx, object, feature);
-                let mut values = given(&before.values);
+                let mut values = given_kept(cx, object, feature, &before);
                 if place >= values.len() {
                     continue;
                 }
@@ -1357,23 +1438,27 @@ fn done(cx: &mut Ctx, ui: &egui::Ui, frame: Frame, diagram: Option<Uuid>) -> Vec
                 let params = json!({ "diagram": diagram.to_string(), "object": object.to_string(), "feature": feature.to_string(), "show": on });
                 run_cx(cx, "uml.slot.show-type", params).map(|_| ())
             }
+            Act::ShowPath(on) => {
+                let Some(diagram) = diagram.filter(|_| !emptied(cx)) else { continue };
+                let params = json!({ "diagram": diagram.to_string(), "object": object.to_string(), "feature": feature.to_string(), "show": on });
+                run_cx(cx, "uml.slot.show-path", params).map(|_| ())
+            }
             Act::Clear | Act::Null | Act::Pick(..) => {
                 // Once done, it takes the place of what is typed for the value picked, or for the whole
                 // attribute; refused, it takes nothing.
                 let before = held(cx, object, feature);
                 let (mut stay, mut picked) = (Ok(()), None);
-                let values: Vec<Option<String>> = match act {
+                let values: Vec<Entry> = match act {
                     Act::Pick(place, choice) => {
                         picked = Some(place);
-                        let mut values = given(&before.values);
+                        let mut values = given_kept(cx, object, feature, &before);
                         if !values.is_empty() {
                             stay = others_stay(cx, object, feature, place);
                         }
-                        let end = (place + 1).min(values.len());
-                        values.splice(place.min(end)..end, [Some(choice)]);
+                        put(&mut values, place, Some(Some(choice)));
                         values
                     }
-                    Act::Null => vec![None],
+                    Act::Null => vec![(None, None)],
                     _ if emptied(cx) => {
                         open.retain(|e| e.feature != feature);
                         continue;

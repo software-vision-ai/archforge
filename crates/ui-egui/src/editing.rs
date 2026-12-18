@@ -1193,7 +1193,7 @@ fn selected_line(
     let (_, edges, _) = archforge_diagram::views_of(store, *element);
     let edge = edges.into_iter().find(|e| store.container(*e).ok().flatten().is_some_and(|(c, _)| c == d))?;
     let route = Grid::build(store, d).line(edge)?.to_vec();
-    let line = view.of_element(store, *element).and_then(|n| n.line(store, *element)).unwrap_or_default();
+    let line = view.of_element(store, *element).and_then(|n| n.line_on(store, *element, d)).unwrap_or_default();
     Some((uuid(store, *element)?, route, [line.ends[0].mark, line.ends[1].mark]))
 }
 

@@ -2063,15 +2063,6 @@ pub(crate) fn line_with_card_extras(
     {
         widgets::record_visible(ui, registry, &format!("workspace.canvas.edge.{id}.tie"), "edge", tied);
     }
-    if archforge_uml::links::is_link_object(d.store, line.element) {
-        let titled = bare_title(paint, d, line);
-        if let Some(titled) = titled
-            && let Some(id) = id
-        {
-            widgets::record_visible(ui, registry, &format!("workspace.canvas.edge.{id}.title"), "label", titled);
-        }
-        return titled;
-    }
     let named = bare_name(paint, d, line.element, line.points);
     if let Some(named) = named
         && let Some(id) = id
@@ -2129,61 +2120,6 @@ fn bare_name(paint: &egui::Painter, d: &Drawing<'_>, element: Obj, points: &[Pos
     let rect = Rect::from_min_size(at, g.size());
     paint.galley(at, g, p.text_secondary.into());
     Some(rect)
-}
-
-/// A link object's title at its line's middle while its card is not on the diagram, where
-/// [`bare_name`] puts a name: above a level stretch, or right of an upright one. It is cut, as a card's
-/// title is, to the room the cards at the line's ends leave it there, and left out where that room holds
-/// only an ellipsis. Gives where it was drawn.
-fn bare_title(paint: &egui::Painter, d: &Drawing<'_>, line: &LineDrawn<'_>) -> Option<Rect> {
-    let (p, z, points) = (d.p, d.view.zoom, line.points);
-    if card_here(d, line.element).is_some() {
-        return None;
-    }
-    let title = archforge_uml::figures::link_title(d.store, line.element)?;
-    let lay = |room| archforge_shell_api::canvas::title_line(paint, &title, types::SMALL.scaled(z), p, false, room);
-    let whole = lay(f32::INFINITY);
-    let (middle, height) = (along(points, 0.5), whole.size().y);
-    let upright = {
-        let v = along(points, 0.51) - along(points, 0.49);
-        v.y.abs() > v.x.abs()
-    };
-    let room = if upright {
-        let start = middle.x + 8.0 * z;
-        room_beside(d, line.line, start, (middle.y - height / 2.0, middle.y + height / 2.0), 6.0 * z, false)
-    } else {
-        room_beside(d, line.line, middle.x, (middle.y - height - 6.0 * z, middle.y - 6.0 * z), 6.0 * z, true)
-    };
-    let fitted = if whole.size().x <= room { whole } else { lay(room) };
-    if fitted.cut && room < 3.0 * types::SMALL.scaled(z).size {
-        return None;
-    }
-    let size = fitted.size();
-    let offset = if upright { vec2(8.0 * z, -size.y / 2.0) } else { vec2(-size.x / 2.0, -size.y - 6.0 * z) };
-    Some(fitted.paint(paint, middle + offset))
-}
-
-/// How wide a text from `top` to `bottom` may be without coming within `gap` of the cards at the ends of
-/// the line `edge`: one that starts at `x` runs right to the first card it would reach; one `centred` at
-/// `x` gets twice the way to the nearer card beside it. A card above or below the text leaves it all
-/// the room there is, and one already where it starts or is centred none.
-fn room_beside(d: &Drawing<'_>, edge: Obj, x: f32, (top, bottom): (f32, f32), gap: f32, centred: bool) -> f32 {
-    let mut room = f32::INFINITY;
-    for end in [archforge_diagram::edge::SOURCE, archforge_diagram::edge::TARGET] {
-        let Some(node) = d.store.get(edge, end).ok().and_then(|v| v.as_ref()) else { continue };
-        let card = d.node_rect(node).expand(gap);
-        if card.bottom() < top || card.top() > bottom {
-            continue;
-        }
-        let behind = card.max.x <= x;
-        let way = if behind { x - card.max.x } else { (card.min.x - x).max(0.0) };
-        room = room.min(match (centred, behind) {
-            (false, true) => f32::INFINITY,
-            (false, false) => way,
-            (true, _) => 2.0 * way,
-        });
-    }
-    room
 }
 
 /// Every word the kinds' menu and the panels say through `tr` at run time, for the catalogue.

@@ -118,6 +118,12 @@ pub trait Notation: Send + Sync + 'static {
         let _ = (store, element);
         None
     }
+    /// The line an edge of `element` draws on `diagram`, where what else the diagram draws may
+    /// change it: [`Notation::line`] by default.
+    fn line_on(&self, store: &Store, element: Obj, diagram: Obj) -> Option<Line> {
+        let _ = diagram;
+        self.line(store, element)
+    }
     /// The text of `element`'s slot a label shows, such as its name.
     fn slot_text(&self, store: &Store, element: Obj, slot: &str) -> String {
         let _ = (store, element, slot);
@@ -615,6 +621,10 @@ impl DiagramView for ProjectView {
 
     fn card(&self, store: &Store, element: Obj, diagram: Obj) -> Option<crate::figure::Card> {
         self.of_element(store, element)?.card(store, element, diagram)
+    }
+
+    fn line_on(&self, store: &Store, element: Obj, diagram: Obj) -> Option<Line> {
+        self.of_element(store, element)?.line_on(store, element, diagram)
     }
 
     fn card_rows_given_back(&self, store: &Store, element: Obj, diagram: Obj) -> f32 {

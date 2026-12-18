@@ -336,6 +336,34 @@ fn a_link_objects_title_keeps_clear_of_close_cards() {
     assert!(!title.intersects(don) && title.right() < jim.left(), "{title:?} clear of {don:?} and {jim:?}");
 }
 
+/// A link's name, which the diagram writes while a slot's path joins its two objects (AR-951), keeps
+/// clear of close cards as a link object's title does: a long association name is cut to the room
+/// between them.
+#[test]
+fn a_links_name_beside_a_path_keeps_clear_of_close_cards() {
+    let (mut h, ids) = family(ThemeKind::Light);
+    let name = "GuardianshipRegisteredWithTheCityCouncil";
+    let a = run(&mut h, "uml.association.add", json!({ "from": ids["Person"], "to": ids["Person"], "name": name }));
+    run(&mut h, "uml.attribute.add", json!({ "class": ids["Person"], "name": "guardian", "type": ids["Person"] }));
+    run(&mut h, "uml.slot.set", json!({ "object": ids["don"], "feature": "guardian", "values": [ids["jim"]] }));
+    let link = run(&mut h, "uml.link.add", json!({ "association": a, "ends": [ids["don"], ids["jim"]] }));
+    let node = |h: &Harness<'static, Shell>, card: &str| rect_of(h, &format!("workspace.canvas.node.{}", ids[card]));
+    let gap = node(&h, "card:jim").left() - node(&h, "card:don").right();
+    run(&mut h, "diagram.move", json!({ "nodes": [ids["card:jim"]], "dx": 90.0 - gap, "dy": 0 }));
+    let edge =
+        run(&mut h, "diagram.connect", json!({ "diagram": ids["diagram"], "element": link, "source": ids["card:don"], "target": ids["card:jim"] }));
+    h.run();
+    let key = format!("workspace.canvas.edge.{edge}.title");
+    assert!(!h.state().widgets().iter().any(|w| w.id == key), "no end adorned and no path: no name");
+    run(&mut h, "uml.slot.show-path", json!({ "diagram": ids["diagram"], "object": ids["don"], "feature": "guardian", "show": true }));
+    h.run();
+    let (don, jim, title) = (node(&h, "card:don"), node(&h, "card:jim"), rect_of(&h, &key));
+    assert!((jim.left() - don.right() - 90.0).abs() < 1.0, "close: {don:?} {jim:?}");
+    assert!(title.width() > 0.0 && don.right() < title.left() && title.right() < jim.left(), "{title:?} between {don:?} and {jim:?}");
+    let (_, painted) = text_boxes(&h).into_iter().find(|(t, _)| *t == format!(": {name}")).expect("the link's name");
+    assert!(don.right() < painted.left() && painted.right() < jim.left(), "cut: {painted:?}");
+}
+
 /// The project opened again from its rows as `edit` leaves them, as a merge or a file may, with its
 /// diagram open as [`family`] opens it; `edit` given the store and a lookup of an element by id.
 fn merged(

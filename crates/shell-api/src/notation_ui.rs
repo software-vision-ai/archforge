@@ -489,6 +489,13 @@ pub trait NotationUi: Sync {
 
     /// How Properties names `obj`.
     fn words(&self, store: &Store, obj: Obj) -> Option<Words>;
+    /// How Properties names `obj` while `open` is the diagram open, none when no diagram is: what
+    /// [`words`](NotationUi::words) gives, unless what `obj` is depends on the diagram, as a slot's
+    /// value drawn as a path there is said to be.
+    fn words_on(&self, store: &Store, obj: Obj, open: Option<Obj>) -> Option<Words> {
+        let _ = open;
+        self.words(store, obj)
+    }
     /// What a sentence calls `obj` when it has no name of its own (AR-216): a line's element by its
     /// ends as its line runs, `CardPayment → Payment`; none leaves its kind's word ([`label`]).
     fn unnamed(&self, store: &Store, obj: Obj) -> Option<String> {

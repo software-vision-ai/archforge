@@ -1472,6 +1472,12 @@ impl NotationUi for UmlUi {
         words_of(store, o)
     }
 
+    /// [`words`](NotationUi::words), but a slot's value that the diagram `open` draws as a path is
+    /// said to be one there (AR-951).
+    fn words_on(&self, store: &Store, o: Obj, open: Option<Obj>) -> Option<Words> {
+        crate::uml_slot_paths::words_on(store, o, open).or_else(|| self.words(store, o))
+    }
+
     /// An unnamed relationship by its ends as its line runs (AR-216): a generalization from its
     /// specific classifier to its general one, `CardPayment → Payment`, as a set's members read; a
     /// realization, a dependency, a template binding and a binary association alike. An n-ary
@@ -1509,6 +1515,9 @@ impl NotationUi for UmlUi {
         // A slot's panel is its object's (AR-969).
         if archforge_uml::objects::object_of(store, o).is_some() {
             return Some(tr("Object"));
+        }
+        if crate::uml_slot_paths::is_path(store, o) {
+            return Some(tr("Slot"));
         }
         if crate::uml_links::shown_by(store, o).is_some() {
             return Some(tr("Association"));
@@ -1568,6 +1577,9 @@ impl NotationUi for UmlUi {
         }
         if let Some(l) = crate::uml_links::shown_by(store, o) {
             return crate::uml_links::body(cx, ui, p, r, y, l);
+        }
+        if crate::uml_slot_paths::is_path(store, o) {
+            return crate::uml_slot_paths::body(cx, ui, p, r, y, o);
         }
         match class(store, o) {
             Some(c) if archforge_uml::is_classifier(c) => return crate::uml_panel::class_body(cx, ui, p, r, y, subject),
@@ -1777,9 +1789,9 @@ impl NotationUi for UmlUi {
     }
 
     /// A selected generalization set goes from the model, its generalizations kept, Shift held or
-    /// not (AR-129).
+    /// not (AR-129); a selected slot's path goes from the diagram, its value kept (AR-951).
     fn canvas_delete(&self, cx: &mut Ctx, _shift: bool) -> bool {
-        crate::uml_sets::remove_selected_set(cx)
+        crate::uml_sets::remove_selected_set(cx) || crate::uml_slot_paths::remove_selected(cx)
     }
 
     /// ⌥⌘G: the selected generalizations into a new set (AR-129).
@@ -1891,6 +1903,9 @@ fn words_of(store: &Store, o: Obj) -> Option<Words> {
     // A link titled by its ends (AR-968), and its slot as its link (AR-966).
     if let Some(l) = crate::uml_links::shown_by(store, o) {
         return Some(crate::uml_links::words(store, l));
+    }
+    if let Some(words) = crate::uml_slot_paths::words(store, o) {
+        return Some(words);
     }
     Some(match class(store, o)? {
         c if c == archforge_uml::PACKAGE => words(tr("Package · model"), tr("Package"), tr("This package"), tr("On this package · {n}")),

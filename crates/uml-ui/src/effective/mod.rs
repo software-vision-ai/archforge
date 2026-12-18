@@ -391,7 +391,7 @@ fn contributed(row: &Row, paths: Option<(&Path, &Path)>) -> String {
 /// The word for a line of the kind `kind` in the language shown, as the authored canvas and
 /// Properties name the kind of the relationship it is drawn for, a private package import's Package
 /// access; none for an n-ary association's leg, an extension and a template binding, each said by
-/// its ends alone, nor for a link, which no effective result holds.
+/// its ends alone, nor for a link or a slot's path, which no effective result holds.
 fn line_kind(kind: LineKind) -> Option<String> {
     Some(match kind {
         LineKind::Association => tr("Association"),

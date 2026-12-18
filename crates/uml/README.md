@@ -85,8 +85,8 @@ arrow; an interface realization dashed in the muted ink to a hollow triangle at 
 association class's line an association's and its card a class's under `Association class`; a link's line its
 association's with its ends' names in place of every multiplicity, modifier and qualifier, and its own name underlined in
 the line's `title` while exactly one end drawn is adorned, by a mark or a name, an n-ary link's a diamond whose title
-follows the legs its diagram shows, AR-965; a link object's line its link's with no `title`, which `link_title` gives for the
-shell to write where its card is not drawn, and its card an object's under `Link object`, its ends' slots no rows while
+follows the legs its diagram shows, AR-965; a link object's line its link's with no `title`, which `link_title` gives and
+`line_on` writes where its card is not drawn, and its card an object's under `Link object`, its ends' slots no rows while
 its line is drawn there, an end of another shape than one slot naming one object (`links::EndShape`), as a file may give, keeping its rows, and one whose object no line
 there shows at that end, as a merge may leave it, keeping its row, `link_object_reach` the height its card reaches once its class's attributes have values, `rows_given_back` the height of the end rows its card lists that its line there would say but does not, which the canvas draws the card the taller by, AR-946),
 `constraints::{specs, constraints_of, context_of, constrained, expression, language, braces, is_context, is_constrainable,
@@ -349,7 +349,7 @@ AR-943; an Integer's or an UnlimitedNatural's whole number past a signed 64-bit 
 written `null`, and a default a file holds as one kept by every edit that types no text for it; a value no text typed in its
 place keeps whole, an expression, an opaque expression in several bodies or a language, a time or duration value, an
 interval or, but in an object's slot that takes objects, one naming an object, told by `read_only` with its metaclass and what it says, AR-952),
-`slots::{specs, slottable_features, object_type, candidates, listed, Listed, read_values, read_back, read_back_within, converts, set_slot, ReadBack}` (AR-952: `uml.slot.{set, clear, list, show-type}`; an object's values for
+`slots::{specs, slottable_features, object_type, candidates, listed, Listed, read_values, read_back, read_back_within, converts, set_slot, ReadBack}` (AR-952: `uml.slot.{set, clear, list, show-type, show-path}`; an object's values for
 the features of its classifiers; `slottable_features` gives those an object of some classifiers may have a slot for, UML's
 `Classifier::allSlottableFeatures`: each classifier's own attributes and ends it owns, an association class's ends, then
 what it inherits at any depth, the nearest first, private attributes included and an association class's private ends
@@ -378,13 +378,32 @@ slot is left over for, marked not slottable, and, given a `diagram` that shows t
 one's type, `type_shown`; `listed` gives an interface the same rows, whose values `read_back_within` reads no further than
 asked (AR-954); `uml.slot.show-type` has a UML structure diagram show the type of one feature of an object it
 shows, or not, refused as `Reason::NotOnDiagram` where it does not show the object and with `SlotRule::HasNoneToShow`
-without a slot (AR-953); only an object's slots, never a link's, a stereotype application's or a
+without a slot (AR-953); `uml.slot.show-path` has a UML structure diagram draw one feature's values
+that name objects it shows as paths, or list them on the card again, answering the edges in `paths`, refused as
+`Reason::NotOnDiagram` where it does not show the object and with `SlotRule::NoPath` when no value names an object it
+shows, and `uml.slot.list` with a `diagram` gives each feature's `paths` there (AR-951); only an object's slots, never a link's, a stereotype application's or a
 literal's),
 `slot_types::{TAG_MARK, is_key, is_tag, shown_among, by_diagram}` (AR-953: the slots whose type a diagram shows, its layout and never
 a property of the slot, kept in a marked core tag per diagram and slot (`archforge_diagram::marked`), named
 `archforge.slot-types.<diagram id>.<slot id>`, so two branches' choices for two slots are both kept once merged, and a release without it opens the project and draws the rows without types; a slot
 leaves its tags as it, its object, its feature or the last object it names is removed, and undo brings it back; a tag whose diagram is gone is
 read by nothing; an object taken off a diagram keeps its types for when it is placed there again),
+`slot_paths::{ends, feature, slot_of, joins, is_drawn, drawn, paths, stale_paths, can_draw, drawable, undrawn, named_apart, path_text}` (AR-951, UML 2.5.1 Figure 9.32: a slot's value
+that names an object, drawn as a path, a diagram edge whose element is the InstanceValue, from the node of the object holding
+the slot to the node of the object named, the layout of that diagram alone and no property of the model; a slot is drawn as a
+path where its values have such edges, and `uml.slot.show-path` alone draws them, as `connects` leaves the value out, so
+`diagram.connect` and `diagram.connect-all` never do; `diagram.disconnect` takes one away and keeps the value; a value
+removed takes its edges first; a slot set again moves each value's paths with that value alone: a value kept, the one whose id
+`uml.slot.set` is given with it or else the first that says the same, keeps the paths it had and no other, a value naming another object keeps its edges, their ids, labels and style, moved onto that
+object's card where the diagram shows it and gone where it does not, and a value added after the last one is drawn where
+the value before it is drawn; an edge of a value is its path only while it runs from a card of the slot's object to one of
+the object the value names, and one a merge left at another card (`stale_paths`) hides no row and joins nothing until the next
+`uml.slot.set` or `uml.slot.show-path` on the slot runs it between those cards again or takes it away; `ends` a value's two objects, `feature` the attribute written at the target end, `slot_of` the slot a value drawn as
+a path belongs to, `joins` whether a path joins two objects on a diagram, `is_drawn` whether a diagram draws a value as one,
+`drawn` and `paths` a slot's values and edges there, `can_draw` and `drawable` whether a value or one of a slot's values names
+an object there, `undrawn` those it could draw and does not, `named_apart` the attribute's name as the card's row
+writes it where two of one name read alike, `Framed::size`, which the path writes too, and `path_text` what a
+comparison lists a path as, its attribute and its own value, `panes = small`),
 `links::{specs, is_link, association_of, links, links_of, all_links, link_ends, end_slots, end_word, association_text, candidates, row_text,
 add_link, reconnect, is_nary, leg_of, Leg, line_ends, offers, Offer, is_link_object, end_held, EndHeld, end_object, EndShape, stale_lines,
 StaleLine, NO_LINKS}` (AR-964: `uml.link.{add, reconnect, list}`; an InstanceSpecification a package
@@ -428,8 +447,12 @@ modules: `selects_as` an n-ary association's end as its association (`nary::asso
 and an n-ary link's slot as its link (`links::leg_of`),
 `drawn_selected_with` a qualifier's association, its line and an association class's card
 (`qualifiers::association_of`, AR-803), `card_rows_given_back` a link object's end rows its line
-does not say, as a merge leaves them (`figures::rows_given_back`, AR-946), `line_handles` none for
-an n-ary leg and an association class's line beside its card, `drawn_as_card` no binary
+does not say, as a merge leaves them, a row a slot's path takes off never among them
+(`figures::rows_given_back`, AR-946), `line_handles` none for
+an n-ary leg, an association class's line beside its card and a slot's path (AR-951), `line_on` a
+binary link's line with its underlined name while a slot's path joins its objects on that diagram, the
+second name rule, and a link object's by both rules where that diagram does not show its card
+(`figures::line_on`, AR-951), `drawn_as_card` no binary
 association or link, `drawn_behind` a package and `is_label` a generalization set
 (`generalization_sets::is_set`).
 

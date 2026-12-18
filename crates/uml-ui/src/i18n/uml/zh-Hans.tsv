@@ -290,6 +290,7 @@ str		Several attributes of the object {object} are named {feature}. Give the id 
 str		The object {object} has several slots for {feature}. Clear them first.	对象 {object} 有多个 {feature} 的槽。请先清除它们。
 str		The object {object} has no slot for {feature}, so there is nothing to clear.	对象 {object} 没有 {feature} 的槽，因此没有可清除的内容。
 str		The object {object} has no slot for {feature}, so there is no type to show.	对象 {object} 没有 {feature} 的槽，因此没有可显示的类型。
+str		No value of {feature} of the object {object} names an object on this diagram, so there is no path to draw.	对象 {object} 的 {feature} 没有值指向此图中的对象，因此没有可绘制的路径。
 str		The link {object} does not name exactly one object at {feature}. Set or clear that end first.	链接 {object} 在 {feature} 上没有恰好指向一个对象。请先设置或清除该端。
 plural		A link of {association} has an object at its {n} end.	{association} 的链接在其 {n} 个端上各有一个对象。
 str		{object} is not an instance of {type}, the type of the end {end}.	{object} 不是端 {end} 的类型 {type} 的实例。
@@ -926,6 +927,11 @@ str		End {n}	端 {n}
 str		Slot · model	槽 · 模型
 str		This slot	此槽
 str		On this slot · {n}	此槽上 · {n}
+str		Slot {feature} of {object}	{object} 的槽 {feature}
+str		Slot as a path · to {object} · this diagram	作为路径的槽 · 指向 {object} · 此图
+str		The path is this diagram's layout: the value stays when it is hidden or taken off the diagram.	路径属于此图的布局：将其隐藏或从图中移除时，值会保留。
+str		{name} taken off the diagram; its value stays	已将{name}从图中移除；其值保留
+plural		{n} path taken off the diagram; its value stays	已将 {n} 条路径从图中移除；其值保留
 plural		{n} slot goes with it.	{n} 个槽将一并删除。
 plural		{n} link goes with it.	{n} 个链接将一并删除。
 str		A slot goes with its object, or when its attribute is cleared.	槽会随其对象一起删除，或在其属性被清除时删除。
@@ -954,6 +960,8 @@ str		Every instance of {name} is a value here already.	{name} 的每个实例都
 str		{package}, {n} of {count}	{package}，第 {n} 个，共 {count} 个
 str		Show type on this diagram	在此图中显示类型
 str		Show the type of {name} on this diagram	在此图中显示 {name} 的类型
+str		Show as path on this diagram	在此图中显示为路径
+str		Show {name} as a path on this diagram	在此图中将 {name} 显示为路径
 str		Quotes are part of the text. A double quote in it is written \"; typed without the backslash, it reads the same.	引号是文本的一部分。其中的双引号写作 \"；不加反斜杠输入，读取结果相同。
 str		No classifier gives the object this attribute any more. Its slot can only be cleared.	已没有分类器为该对象提供此属性。其槽只能清除。
 str		The object has {n} slots for this attribute, not one. Clear them to give it a value.	该对象的此属性有 {n} 个槽，而不是一个。请先清除它们，再给出值。
