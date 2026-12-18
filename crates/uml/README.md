@@ -470,8 +470,9 @@ object has, `object.slot.repeated` several slots of one feature, `link.end.type`
 no instance of its end's type, and `link.end.upper` objects that links join to more objects at an end
 than its upper bound allows, each counted once where the end is unique and once for each link where it
 is not (UML 2.5.1 §11.5.3.1), about those objects, the end and the links. `link.end.shape` is a link's
-end that holds other than one slot of one value naming an object (`links::end_held`, the one read of
-a link's end), about the link and the end; `link.end.line` a line of a link that ends at the card of
+end with several slots, or one that does not hold one value naming an object (`links::end_held`, the
+one read of a link's end), about the link and the end, an end without a slot not given yet and no
+finding; `link.end.line` a line of a link that ends at the card of
 another object than its end holds (`links::stale_lines`), about the link, the end, the line, the
 object held and the one shown (AR-946). A link object is read as a
 link at its ends, counted with its association class's other links, and as an object at its attributes,
@@ -480,7 +481,7 @@ rules are unresolved where the model cannot tell: a value of a data type or of a
 the model's own, an expression, an instance without a classifier, a type that is a template
 parameter or a metaclass; `object.slot.unique` is where only expressions repeat, and
 `object.slot.upper` is where a slot of a bounded feature holds an expression and its other values keep
-the bound. A missing slot but a link's end's, fewer values or links than the lower bound, an instance of a specializing, substituting or realizing class, a literal the type inherits, a number the type has
+the bound. A missing slot, a link's end's among them, fewer values or links than the lower bound, an instance of a specializing, substituting or realizing class, a literal the type inherits, a number the type has
 however it was typed and a value repeated in a feature that is not unique are never findings, so a
 partial example has nothing wrong.
 A finding's paths name a nested classifier and a member by every classifier and package around it

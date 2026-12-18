@@ -15,9 +15,10 @@
 //! - [`LINK_TYPE`], `link.end.type`: an object at a link's end that is no instance of the end's type.
 //! - [`LINK_UPPER`], `link.end.upper`: objects joined to more objects at the end across from them than
 //!   its upper bound allows.
-//! - [`LINK_SHAPE`], `link.end.shape`: a link's end that holds other than one slot of one value naming
-//!   an object, about the link and the end ([`crate::links::EndShape`]); such an end is no object's, so
-//!   it is neither typed nor counted.
+//! - [`LINK_SHAPE`], `link.end.shape`: a link's end that has several slots, or one that does not hold
+//!   one value naming an object, about the link and the end ([`crate::links::EndShape`]); such an end
+//!   is no object's, so it is neither typed nor counted. An end without a slot is not given yet, which
+//!   is no finding.
 //! - [`LINK_LINE`], `link.end.line`: a line of a link, on any diagram, that ends at the card of another
 //!   object than its end holds, about the link, the end, the line, that object and the one the card
 //!   shows.
@@ -27,7 +28,7 @@
 //! expression, an instance without a classifier, a type that is a template's parameter or a UML
 //! metaclass. [`SLOT_UPPER`] gives one where a slot of a bounded feature holds an expression and its other
 //! values keep the bound, as an expression may give no value or several, and [`SLOT_UNIQUE`] where only expressions repeat, as two alike may give two values.
-//! Never a finding: a feature without a slot, but a link's end ([`LINK_SHAPE`]), fewer values or links than the lower bound,
+//! Never a finding: a feature without a slot, a link's end's among them, fewer values or links than the lower bound,
 //! an instance of a classifier that specializes the type, realizes it or substitutes for it, a literal
 //! the type inherits, a number the type has however it was typed, a value repeated where the feature is
 //! not unique.
@@ -88,7 +89,7 @@ pub const SLOT_REPEATED: &str = "object.slot.repeated";
 pub const LINK_TYPE: &str = "link.end.type";
 /// Objects joined to more objects at the end across from them than its upper bound.
 pub const LINK_UPPER: &str = "link.end.upper";
-/// A link's end that holds other than one slot naming one object ([`crate::links::EndShape`]).
+/// A link's end that has several slots, or one that does not name one object ([`crate::links::EndShape`]).
 pub const LINK_SHAPE: &str = "link.end.shape";
 /// A line of a link that ends at a card of another object than its end holds
 /// ([`crate::links::stale_lines`]).
@@ -230,14 +231,13 @@ pub fn findings(store: &Store, at: &Inspected) -> Vec<Finding> {
     let mut find = |rule, status, about: &[Obj]| out.extend(finding(store, at, rule, status, about));
     for o in store.alive().filter(|o| guarded(store, *o)) {
         let held = slots(store, o);
-        let classifiers = classifiers_of(store, o);
-        let associations: Vec<Obj> = classifiers.iter().copied().filter(|c| store.class_of(*c).is_ok_and(crate::is_association)).collect();
-        if held.is_empty() && associations.is_empty() {
+        if held.is_empty() {
             continue;
         }
         let literal = store.class_of(o).ok() == Some(ENUMERATION_LITERAL);
+        let classifiers = classifiers_of(store, o);
         // A file may give a link several associations; it counts for each, an association class's too.
-        for a in &associations {
+        for a in classifiers.iter().filter(|c| store.class_of(**c).is_ok_and(crate::is_association)) {
             links.entry(*a).or_default().insert(o);
         }
         // Many objects share their classifiers, so what those give is read once for a check.
@@ -245,7 +245,8 @@ pub fn findings(store: &Store, at: &Inspected) -> Vec<Finding> {
             .entry(classifiers.clone())
             .or_insert_with(|| (slottable_features(store, &classifiers).into_iter().collect(), link_ends_of(store, &classifiers)));
         let mut of_feature = BTreeMap::<Obj, Vec<Obj>>::new();
-        let mut at_ends: BTreeSet<Obj> = associations.iter().flat_map(|a| crate::nary::ends(store, *a)).collect();
+        // The ends it holds a slot for: an end not yet given is no finding, as a missing slot is not.
+        let mut at_ends = BTreeSet::new();
         for s in held {
             let Some(f) = feature_of(store, s) else { continue };
             if ends.contains(&f) {
@@ -290,7 +291,7 @@ pub fn findings(store: &Store, at: &Inspected) -> Vec<Finding> {
         for (f, held) in of_feature.into_iter().filter(|(_, held)| held.len() > 1) {
             find(SLOT_REPEATED, FindingStatus::Violation, &[&[o, f], held.as_slice()].concat());
         }
-        // Each end of its associations, and of those they specialize that it holds a slot for.
+        // Each end it holds a slot for, of its associations or of those they specialize.
         for end in at_ends {
             match crate::links::end_held(store, o, end) {
                 Ok(at) => {
@@ -500,7 +501,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
         &["Object"],
         None,
         concat!(
-            "package: string?; a package's id: what its objects and links, and those of the packages inside it, have provably wrong against the class model; left out or null, the whole model's. Each is {rule, status, subjects, paths, path_names}, ordered by its first path, then by its subjects. The rules: object.slot.type, a value that is none of its attribute's type; object.slot.upper, more values than its upper bound; object.slot.unique, one value twice though it is unique; object.slot.feature, a slot of an attribute none of the object's classifiers has; object.slot.repeated, several slots of one attribute; link.end.type, an object that is no instance of its end's type; link.end.upper, objects linked to more objects than the upper bound of the end across, one linked twice counted once where that end is unique; link.end.shape, a link's end without exactly one slot of one value naming an object, which the link and slot commands refuse to act on but to set whole; link.end.line, a line of a link on a diagram that ends at another object than its end holds. The status is violation, or unresolved where a type rule cannot tell, as for an expression or a value of a data type, where only such values repeat, and where an attribute with an upper bound holds one, as it may give no value or several; a missing slot and too few values are never listed\n",
+            "package: string?; a package's id: what its objects and links, and those of the packages inside it, have provably wrong against the class model; left out or null, the whole model's. Each is {rule, status, subjects, paths, path_names}, ordered by its first path, then by its subjects. The rules: object.slot.type, a value that is none of its attribute's type; object.slot.upper, more values than its upper bound; object.slot.unique, one value twice though it is unique; object.slot.feature, a slot of an attribute none of the object's classifiers has; object.slot.repeated, several slots of one attribute; link.end.type, an object that is no instance of its end's type; link.end.upper, objects linked to more objects than the upper bound of the end across, one linked twice counted once where that end is unique; link.end.shape, a link's end with several slots, or with one that does not hold one value naming an object, which the link and slot commands refuse to act on but to set whole; an end without a slot is not given yet and never listed; link.end.line, a line of a link on a diagram that ends at another object than its end holds. The status is violation, or unresolved where a type rule cannot tell, as for an expression or a value of a data type, where only such values repeat, and where an attribute with an upper bound holds one, as it may give no value or several; a missing slot and too few values are never listed\n",
             "cursor: string?; the next_cursor an earlier page gave, passed back as it was given, to continue from there; refused when it is no such cursor or one of another listing, and as ExpiredResult when the model changed since it was given (an undo or a redo included) or it was given in another session; left out or null, the first page\n",
             "page_size: integer = 100, 1..100; the most findings the page holds"
         ),

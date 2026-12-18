@@ -158,9 +158,10 @@ pub fn end_slots(store: &Store, l: Obj) -> Vec<Option<Obj>> {
 }
 
 /// What the end of a link holds where it holds other than UML gives it, one slot of one InstanceValue
-/// naming an object: a shape a file or a merge leaves, or an object of an association class has before
-/// its ends are set, which the finding `link.end.shape` reports ([`crate::object_findings::LINK_SHAPE`])
-/// and a command refuses to act on until it is set whole, as [`SlotRule::EndShape`].
+/// naming an object: a shape a file or a merge leaves, which the finding `link.end.shape` reports
+/// ([`crate::object_findings::LINK_SHAPE`]) and a command refuses to act on until it is set whole, as
+/// [`SlotRule::EndShape`]; or no slot, an end not given yet, as an object of an association class has
+/// before its ends are set, which no finding reports.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EndShape {
     /// No slot for the end.

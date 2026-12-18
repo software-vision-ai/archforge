@@ -1370,9 +1370,9 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   - `link.end.type`: an object at a link's end that is no instance of the end's type;
   - `link.end.upper`: objects that more links join to an end than its upper bound allows, listed with
     the end and the links. Links to the same object count as one where the end is unique;
-  - `link.end.shape`: a link's end that does not name exactly one object: no slot, several slots, or
-    one slot with no value, several values, or a value that is no object, as a file or a merge may
-    leave it. The link and slot commands refuse to act on such an end, but `uml_link_reconnect` and
+  - `link.end.shape`: a link's end that does not name exactly one object: several slots, or one slot
+    with no value, several values, or a value that is no object, as a file or a merge may leave it. An
+    end without a slot is not given yet and is not listed. The link and slot commands refuse to act on such an end, but `uml_link_reconnect` and
     `uml_slot_set` set it whole, and `uml_slot_clear` takes its slots away;
   - `link.end.line`: a line of a link on a diagram that ends at the card of another object than its
     end names. `uml_link_reconnect` onto the object the end names moves it back.
@@ -1382,7 +1382,7 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   `object.slot.unique` is `unresolved` where only such texts repeat, as two alike may give two values, and
   `object.slot.upper` where the attribute has an upper bound and such a text among its values, as one
   may give no value or several. So `10 EUR` in an attribute of multiplicity 1 has both findings. The
-  window shows no badge for those. A missing slot (but at a link's end), too few values or links, and an instance of a more
+  window shows no badge for those. A missing slot, a link's end's too, too few values or links, and an instance of a more
   specific class are never listed. No edit is refused for a finding.
 - **Nested classifiers**: `uml_nested_add` makes a class, an interface, an enumeration or a data
   type inside a class, an interface or an association class; `uml_classifier_set_owner` moves any

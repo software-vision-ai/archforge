@@ -748,7 +748,7 @@ fn misshapen() -> Vec<(links::EndShape, fn(&mut Store, Obj, Obj, Obj))> {
 
 /// Every shape a file may give a link's end other than one slot naming one object, at a link object
 /// and at a plain link drawn with their lines: `link.end.shape` finds it, about the link and the end,
-/// and every command that reads or writes a link, its slots or its line, run on it, is refused typed
+/// but an end without a slot, not given yet; and every command that reads or writes a link, its slots or its line, run on it, is refused typed
 /// under a parameter or carried out, never a store error. A command that sets the end, by
 /// uml.link.reconnect or a link object's uml.slot.set, leaves it naming the object given, its lines at
 /// that object's card, but where it has several slots, which it refuses as `link.end.shape`.
@@ -768,7 +768,9 @@ fn every_misshapen_end_is_found_and_each_link_command_refuses_or_mends_it() {
             let mut s = fresh();
             let held = |s: &S| links::end_object(s.doc(), obj(s.doc(), l), obj(s.doc(), end));
             assert_eq!(held(&s), Err(shape), "{shape:?} at {l}");
-            assert_eq!(found(&mut s, "link.end.shape"), [[l.clone(), end.clone()]], "{shape:?} at {l}");
+            // An end without a slot is not given yet, which is no finding.
+            let expected = if shape == links::EndShape::NoSlot { vec![] } else { vec![vec![l.clone(), end.clone()]] };
+            assert_eq!(found(&mut s, "link.end.shape"), expected, "{shape:?} at {l}");
             let sets = [
                 ("uml.link.reconnect", json!({ "link": l, "end": 0, "object": w.jim })),
                 ("uml.slot.set", json!({ "object": l, "feature": end, "values": [w.jim] })),
