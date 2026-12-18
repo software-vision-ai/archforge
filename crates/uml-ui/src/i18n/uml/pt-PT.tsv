@@ -421,6 +421,8 @@ str		Null stands alone: {name} is null or holds values, never both.	Null fica so
 str		No object has the name or the id {value}. Give an object without a name by its id.	Nenhum objeto tem o nome ou o identificador {value}. Indique um objeto sem nome pelo seu identificador.
 str		{name} takes {n} objects named {object}. Give the id of one.	{name} aceita {n} objetos chamados {object}. Indique o identificador de um deles.
 str		{object} is not an instance of {type}, the type of {name}.	{object} não é uma instância de {type}, o tipo de {name}.
+str		{field} is no field of {type}. Its fields are {fields}.	{field} não é um campo de {type}. Os seus campos são {fields}.
+str		{value} is no value {name} holds. Give a new one by its fields.	{value} não é um valor que {name} tenha. Indique um novo pelos seus campos.
 str		A value is empty. Clear the field to show the default.	Um valor está vazio. Limpe o campo para mostrar o predefinido.
 str		A value is longer than {n} characters.	Um valor tem mais de {n} caracteres.
 plural		{name} holds [{bounds}] values; {n} is given.	{name} contém [{bounds}] valores; foi dado {n}.|{name} contém [{bounds}] valores; foram dados {n}.
@@ -940,6 +942,8 @@ str		explicitly null	null explícito
 str		read only, {value}	só de leitura, {value}
 str		{name} is explicitly null	{name} é explicitamente null
 str		{name}, value {n}	{name}, valor {n}
+str		Value {n}	Valor {n}
+str		A value here is only read, so it cannot be given again with the others. Nothing was written.	Um valor aqui é apenas lido, por isso não pode ser dado de novo com os outros. Nada foi escrito.
 str		Add value	Adicionar valor
 str		Add a value of {name}	Adicionar um valor de {name}
 str		Remove value {n} of {name}	Remover o valor {n} de {name}

@@ -41,6 +41,7 @@ pub mod bindings;
 pub mod commands;
 pub mod constraints;
 pub mod convert;
+pub mod data_values;
 pub mod defaults;
 pub mod descriptions;
 pub mod effective;

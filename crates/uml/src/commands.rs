@@ -1224,6 +1224,7 @@ pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diag
         }
     }
     let Whole { roots, links, all: mut doomed } = whole(store, objs, with.clone(), &classes);
+    doomed.extend(crate::data_values::taken_along(store, &doomed));
     let mut empty = std::collections::BTreeSet::new();
     for r in &roots {
         empty.extend(crate::objects::removal_refusal(store, "ids", *r, &doomed)?);
@@ -1282,7 +1283,7 @@ pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diag
     let standing = archforge_diagram::Standing::before(store, |c| is_relationship_kind(store, c));
     let mut gone = 0;
     for s in empty {
-        gone += archforge_core::destroy_with_links(store, s).map_err(fail)?;
+        gone += crate::data_values::destroy(store, s).map_err(fail)?;
     }
     // Template parameters go before the rest, each signature left with none going with its last
     // (AR-130); those of a template that goes too go with it.
@@ -1390,7 +1391,7 @@ pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diag
                     }
                 }
                 let views = archforge_diagram::remove_views_of(st, o)?;
-                Ok(values + views + archforge_core::destroy_with_links(st, o)?)
+                Ok(values + views + crate::data_values::destroy(st, o)?)
             })
             .map_err(fail)?;
     }

@@ -25,7 +25,7 @@ link, and OD-22's press on the last of the three legs. Window tests in
 ran in the window and through the MCP bridge on 2026-12-17, on f85dec2f. Not run there: the badge's
 hover text and German, which window tests in `crates/uml-ui/src/tests/` cover, and the last
 comparison with `workspace-slot-editor`. OD-25, an object's value (AR-926), ran and passed on
-2026-12-18, on 72ff0663.
+2026-12-18, on 72ff0663. OD-28, data values (AR-949), ran and passed on 2026-12-18, on 5872a237.
 OD-29 (AR-959) is written and not yet run in the window;
 `apps/archforge/tests/uml_window/large_snapshot.rs` covers it in the harness.
 
@@ -106,6 +106,10 @@ OD-29 (AR-959) is written and not yet run in the window;
   underlined; a narrow card cuts the name before the value. A card placed after the value is set fits
   both. One undo step; saved; a comparison names it. A value of none of its classifiers, which only a
   file holds, is a finding, `object.value.type`, and badged as OD-23's are.
+- OD-28: a data type's value, given field by field (AR-949). The card writes `home = (street = "…",
+  city = "…")`; Properties list a line for each field under the attribute's line, stood in, and
+  `Add value` makes one. Edits keep every id; what takes the value, its slot or its object away takes
+  its fields along; a refusal and a finding name the holder's path, `don.home.street`.
 - OD-29: Arrange diagram on an object diagram lays its cards out in a grid, each object near the
   objects it links to, no card over another, no taller than three times its width; a class diagram
   showing the same objects stays in layers (AR-959). One undo step, back whole after close and
@@ -337,6 +341,28 @@ Then:
   `uml_object_set` with `specification` answers alike, and `uml_object_list` gives it back.
 - Compare OD-25 with the offscreen screens `workspace-object-value`, which is Figure 9.28 of UML 2.5.1,
   `workspace-object-values` and `workspace-object-value-refused`.
+- Data values (OD-28). With don of Person and his card on `D`, add the data type
+  `$V exec uml.data-type.add "{\"package\":\"$P\",\"name\":\"Address\"}"` as `A`, its attributes
+  `street` and `city` of String and `zip` of Integer `0..1` (`uml.attribute.add` with `"class":"$A"`),
+  and to Person `home` of `A` `0..1` and `homes` of `A` `0..*`. Select don: under *Slots* the line
+  *home : Address* has *Add value*. Click it: one undo step, and under the line, behind a rule, a line
+  each for *street*, *city* and *zip*, each with its own null and Clear. Type `Crown Street 14` into
+  street and press Enter, then `Springfield` into city: don's card reads `home = (street = "Crown Street
+  14", city = "Springfield")`, and `$V exec uml.slot.list "{\"object\":\"$DON\"}"` gives home's value
+  as `{id, fields}`. Keep that id as `H`. Type `abc` into zip and press Enter: refused in the field, the reason
+  naming `don.home.zip`. Change the street: `H` and each field's slot keep their ids
+  (`uml.slot.list` again). Undo and redo each step: the card and the panel follow. Through the MCP
+  bridge, `uml_slot_set` on don with `home` and `[{"fields":{"street":"x","town":"y"}}]` is refused,
+  naming `town` and the fields there are; with `"object":"$H"`, `feature` `street` and `["Elm"]` it sets
+  the street alone, and `uml_slot_set` on `$H` with `zip` `["abc"]` names `don.home.zip`. Give homes two
+  values with *Add value* twice, a street in each: each sits under *Value 1* and *Value 2* with its own
+  remove button; remove *Value 1*: the second keeps its id. `$V exec element.remove
+  "{\"ids\":[\"<street attribute>\"]}"` is refused, *home.street is set on the object don; clear it
+  first*. Clear home: `uml.slot.list` on `$H` says no element has that id, and the version comparison
+  lists one change, don's slot home. Retype street to Integer with `uml.attribute.set`:
+  `uml.object.findings` gives `object.slot.type` with `path_names` ending `don`, `home`, `street`, and
+  don's card is badged. Save, close and reopen: the card, the panel and the ids read the same. With a primitive
+  type of the model's own, `Sku`, as the type of `code` on Person, the line is a text field as before.
 - Arrange and Whole diagram (OD-29). Build the render spike's snapshot in `P`: a class Person `C`
   with attributes `name: String`, `age: Integer` and `email: String`, an association `knows` from
   Person to Person as `K`, an object diagram `S`, then 500 objects `p0` … `p499` of Person, each with
@@ -362,6 +388,8 @@ Then:
   notice in amber at the top left of the canvas (`workspace.canvas.notice`).
 - Compare OD-17 to OD-19 with the offscreen screens `workspace-link-figure`, `-adorned`, `-nary`,
   `-choosing` and `-drawing`, and OD-22 with `workspace-link-properties`, `-nary-properties` and `-end`.
+- Compare OD-28 with the offscreen screens `workspace-slot-editor-nested` and
+  `workspace-slot-editor-nested-typing`.
 - Compare OD-15 with `workspace-object-picker`, `-filtered`, `-several`, `-none`, `-alike` and
   `-narrow`.
 - Compare OD-11 and OD-12 with the offscreen screens `workspace-object-slots`, which is Figure 9.29 of UML

@@ -14,8 +14,14 @@ use archforge_ui_egui::testing;
 use archforge_uml_ui::snapshot::uml_slots::SLOT_ID;
 
 /// The screens built here.
-pub(super) const SCREENS: [Screen; 4] =
-    [Screen::WorkspaceSlotEditor, Screen::WorkspaceSlotEditorTyping, Screen::WorkspaceSlotEditorReplace, Screen::WorkspaceSlotEditorNarrow];
+pub(super) const SCREENS: [Screen; 6] = [
+    Screen::WorkspaceSlotEditor,
+    Screen::WorkspaceSlotEditorTyping,
+    Screen::WorkspaceSlotEditorReplace,
+    Screen::WorkspaceSlotEditorNarrow,
+    Screen::WorkspaceSlotEditorNested,
+    Screen::WorkspaceSlotEditorNestedTyping,
+];
 
 /// The narrowest Properties may be.
 pub(super) const NARROWEST: f32 = 240.0;
@@ -24,7 +30,9 @@ pub(super) const NARROWEST: f32 = 240.0;
 /// specializes it, and rex : Dog on its object diagram at 100 %, Models folded and rex selected.
 /// rex's name and status have a value, tags two, one with a comma in it; its nickname is null; its
 /// risk holds an Expression and its chip is a slot left over for an attribute of Tagged, both as a
-/// file may give them; its age, owner and alive are left out. The diagram shows the type of its name.
+/// file may give them; its age, owner and alive are left out. The diagram shows the type of its name. On
+/// the nested screens Dog has a home too, an Address of the data type with street and city, set field by
+/// field (AR-949).
 pub(super) fn sample(shell: &mut Shell, screen: Screen) -> Result<(), String> {
     let kennel = sample_run(shell, "uml.package.add", json!({ "name": "Kennel" }))?;
     let status = sample_run(shell, "uml.enumeration.add", json!({ "package": kennel, "name": "Status" }))?;
@@ -57,13 +65,24 @@ pub(super) fn sample(shell: &mut Shell, screen: Screen) -> Result<(), String> {
             sample_run(shell, "uml.attribute.add", json!({ "class": dog, "name": name, "type": ty }))?;
         }
     }
+    let nested = matches!(screen, Screen::WorkspaceSlotEditorNested | Screen::WorkspaceSlotEditorNestedTyping);
+    if nested {
+        let address = sample_run(shell, "uml.data-type.add", json!({ "package": kennel, "name": "Address" }))?;
+        for field in ["street", "city"] {
+            sample_run(shell, "uml.attribute.add", json!({ "class": address, "name": field, "type": "String" }))?;
+        }
+        sample_run(shell, "uml.attribute.add", json!({ "class": dog, "name": "home", "type": address, "multiplicity": "0..1" }))?;
+    }
     let diagram = sample_run(
         shell,
         "diagram.add",
         json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": kennel, "name": "Kennel", "type": archforge_uml::OBJECT_DIAGRAM_TYPE }),
     )?;
     let rex = sample_run(shell, "uml.object.add", json!({ "package": kennel, "name": "rex", "classifiers": [dog] }))?;
-    sample_run(shell, "diagram.place", json!({ "diagram": diagram, "element": rex, "x": 60, "y": 60, "width": 300 }))?;
+    let size = if nested { json!({ "width": 520, "height": 260 }) } else { json!({ "width": 300 }) };
+    let mut place = json!({ "diagram": diagram, "element": rex, "x": 60, "y": 60 });
+    place.as_object_mut().ok_or("the place's fields")?.extend(size.as_object().cloned().unwrap_or_default());
+    sample_run(shell, "diagram.place", place)?;
     let mut values = vec![
         ("name", json!(["Rex"])),
         ("status", json!(["Boarding"])),
@@ -72,6 +91,9 @@ pub(super) fn sample(shell: &mut Shell, screen: Screen) -> Result<(), String> {
     ];
     if long {
         values.push(("emergencyContactAddress", json!(["Crown Street South 14, the house behind the church"])));
+    }
+    if nested {
+        values.push(("home", json!([{ "fields": { "street": "Crown Street 14", "city": "Springfield" } }])));
     }
     // The last slot's row is the one selected in Models on the narrow screen.
     let mut last = String::new();
@@ -113,6 +135,19 @@ pub(super) fn control(h: &egui_kittest::Harness<'static, Shell>, name: &str, par
     Ok(format!("{SLOT_ID}.{feature}.{part}"))
 }
 
+/// The automation id of `part` of the line of the field named `field` of the data value the attribute
+/// named `name` holds, in the Slots `h` shows (AR-949).
+pub(super) fn nested_control(h: &egui_kittest::Harness<'static, Shell>, name: &str, field: &str, part: &str) -> Result<String, String> {
+    let store = h.state().session.as_ref().ok_or("the screen needs a session")?.doc();
+    let named = |f: &Obj, name: &str| store.class_of(*f).ok() == Some(archforge_uml::PROPERTY) && archforge_core::name_of(store, *f) == name;
+    let feature = store.alive().find(|f| named(f, name)).ok_or_else(|| format!("no attribute {name}"))?;
+    let slot = store.referring(feature).map(|(s, _)| s).find(|s| store.class_of(*s).ok() == Some(archforge_uml::SLOT)).ok_or("no slot")?;
+    let held = store.list(slot, archforge_uml::slot::VALUE).ok().and_then(|v| v.first().and_then(Value::as_ref));
+    let n = held.and_then(|v| archforge_uml::data_values::named_by(store, v)).ok_or("no data value")?;
+    let f = store.alive().find(|f| named(f, field)).and_then(|f| store.uuid(f).ok()).ok_or_else(|| format!("no field {field}"))?;
+    Ok(format!("{SLOT_ID}.{}.{f}.{part}", store.uuid(n).map_err(|e| e.to_string())?))
+}
+
 /// Takes the drawn sample to what `screen` shows: `old` typed for age and refused, then a third tag
 /// being typed; or `Replace…` pressed on risk, its field open.
 pub(super) fn reach(h: &mut egui_kittest::Harness<'static, Shell>, screen: Screen) -> Result<(), String> {
@@ -132,6 +167,12 @@ pub(super) fn reach(h: &mut egui_kittest::Harness<'static, Shell>, screen: Scree
         Screen::WorkspaceSlotEditorReplace => {
             versions::click(h, &control(h, "risk", "replace")?)?;
             types(h, "12");
+        }
+        Screen::WorkspaceSlotEditorNestedTyping => {
+            versions::click(h, &nested_control(h, "home", "street", "value.0")?)?;
+            h.key_press(egui::Key::End);
+            h.run();
+            types(h, ", the house behind the church");
         }
         _ => {}
     }

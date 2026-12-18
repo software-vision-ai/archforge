@@ -213,7 +213,11 @@ pub fn removal_refusal(store: &Store, key: &str, root: Obj, taken: &BTreeSet<Obj
     let held = archforge_diagram::within(store, root).unwrap_or_default();
     let goes = |o: Obj| taken.contains(&o);
     let classified = |c: Obj| {
-        let objects: BTreeSet<Obj> = classified_by(store, c).filter(|o| !goes(*o)).collect();
+        let (values, objects): (BTreeSet<Obj>, BTreeSet<Obj>) =
+            classified_by(store, c).filter(|o| !goes(*o)).partition(|o| crate::data_values::is_data_value(store, *o));
+        if objects.is_empty() {
+            return set_refusal(store, key, values, None, "");
+        }
         let name = || name_of(store, c);
         let said = |on: &str, _| format!("{} classifies {on}", name());
         let one = objects.iter().filter(|o| instance_kind(store, **o) == Instance::Object).count() == 1;
@@ -228,11 +232,7 @@ pub fn removal_refusal(store: &Store, key: &str, root: Obj, taken: &BTreeSet<Obj
     for p in held.iter().copied().filter(|o| is_kind(store, *o, STRUCTURAL_FEATURE)) {
         let (set, idle): (Vec<ObjectSlot>, Vec<ObjectSlot>) = slots_of(store, p).partition(|s| is_set(store, s.slot));
         let (going, staying): (Vec<ObjectSlot>, Vec<ObjectSlot>) = set.into_iter().partition(|s| goes(s.object));
-        let objects = staying.iter().map(|s| s.object).collect();
-        let name = || name_of(store, p);
-        let said = |on: &str, _| format!("{} is set on {on}", name());
-        let reason = |objects, count, kind| Reason::ObjectsSet { name: name().into(), objects, count, kind };
-        if let Some(refused) = refusal(store, key, &objects, CLEARED, said, reason) {
+        if let Some(refused) = set_refusal(store, key, staying.iter().map(|s| s.object).collect(), Some(&name_of(store, p)), "") {
             return Err(refused);
         }
         empty.extend(idle.into_iter().map(|s| s.slot));
@@ -242,6 +242,28 @@ pub fn removal_refusal(store: &Store, key: &str, root: Obj, taken: &BTreeSet<Obj
     Ok(empty)
 }
 
+/// The refusal, under `key`, while `instances` set `field`, or, with none given, are values of a data
+/// type that goes, as `age is set on the object carol; clear it first`, `why` said after the instances
+/// where it is not plain, as `, which would no longer inherit it`, typed as
+/// [`Reason::ObjectsSet`] ([`refusal`]). A data value among them is said by what holds it
+/// ([`crate::data_values::held_at`]): while none is an object, a link or a literal, the holder of the
+/// first data value and of each at the same place, with the fields down to it, `address.street is set on
+/// the object ann`. None when there are none.
+fn set_refusal(store: &Store, key: &str, instances: BTreeSet<Obj>, field: Option<&str>, why: &str) -> Option<CommandError> {
+    let (values, plain): (BTreeSet<Obj>, BTreeSet<Obj>) = instances.into_iter().partition(|o| crate::data_values::is_data_value(store, *o));
+    let (name, objects) = match (plain.is_empty(), field) {
+        (false, Some(field)) => (field.to_string(), plain),
+        _ => {
+            let at: Vec<(Obj, String)> = values.iter().filter_map(|o| crate::data_values::held_at(store, *o)).collect();
+            let (_, first) = at.first()?;
+            let holders = at.iter().filter(|(_, fields)| fields == first).map(|(holder, _)| *holder).collect();
+            (field.map_or_else(|| first.clone(), |field| format!("{first}.{field}")), holders)
+        }
+    };
+    let said = |on: &str, _| format!("{name} is set on {on}{why}");
+    refusal(store, key, &objects, CLEARED, said, |objects, count, kind| Reason::ObjectsSet { name: name.as_str().into(), objects, count, kind })
+}
+
 /// The refusal to take away, in one removal that takes along `taken`, a literal a value in an
 /// object's slot names while the object stays, as `taken` does not hold it, whatever classifies the
 /// object: the value would go with what it names. It names the first literal taken that an instance
@@ -249,7 +271,8 @@ pub fn removal_refusal(store: &Store, key: &str, root: Obj, taken: &BTreeSet<Obj
 /// of the first slot found naming it and the instances whose slot of that property names it, as
 /// `the object alice sets status to Active; clear it first`, or, when no object does,
 /// `the literal Active sets next to Retired; change it in the file first`, typed as
-/// [`Reason::ObjectsName`]. Never a stereotype's value, which
+/// [`Reason::ObjectsName`]; a data value's slot by the path from what holds it, `address.status` set on
+/// the object ann (AR-949). Never a stereotype's value, which
 /// [`crate::applications::literal_refusal`] keeps, nor an object, which takes the values naming it
 /// along ([`slots_losing_values`], AR-955).
 pub fn named_refusal(store: &Store, taken: &BTreeSet<Obj>) -> Option<CommandError> {
@@ -258,7 +281,9 @@ pub fn named_refusal(store: &Store, taken: &BTreeSet<Obj>) -> Option<CommandErro
         store.referring(l).filter(|(_, prop)| *prop == instance_value::INSTANCE).filter_map(move |(v, _)| {
             let (s, _) = store.container(v).ok().flatten().filter(|(_, prop)| *prop == slot::VALUE)?;
             let (object, _) = store.container(s).ok().flatten()?;
-            let property = store.get(s, slot::DEFINING_FEATURE).ok()?.as_ref()?;
+            let property = name_of(store, store.get(s, slot::DEFINING_FEATURE).ok()?.as_ref()?);
+            let at = stays(object).then(|| crate::data_values::held_at(store, object)).flatten();
+            let (property, object) = at.map_or((property.clone(), object), |(top, fields)| (format!("{fields}.{property}"), top));
             stays(object).then_some((property, object))
         })
     };
@@ -272,7 +297,7 @@ pub fn named_refusal(store: &Store, taken: &BTreeSet<Obj>) -> Option<CommandErro
     }
     let (named, property) = found?;
     let objects = naming(named).filter(|(p, _)| *p == property).map(|(_, o)| o).collect();
-    let (named, property) = (name_of(store, named), name_of(store, property));
+    let named = name_of(store, named);
     let said = |on: &str, n: usize| format!("{on} {} {property} to {named}", if n == 1 { "sets" } else { "set" });
     let reason = |objects, count, kind| {
         Reason::ObjectsName(Box::new(ObjectsName { named: named.as_str().into(), property: property.as_str().into(), objects, count, kind }))
@@ -287,7 +312,8 @@ pub fn named_refusal(store: &Store, taken: &BTreeSet<Obj>) -> Option<CommandErro
 /// are asked, an object by its classifiers and a literal by its enumeration, as
 /// [`crate::slots::slottable_features`] gives them before and [`crate::slots::slottable_without`]
 /// after. It names the instances that set the first such feature, as `age is set on the
-/// object carol, which would no longer inherit it; clear it first`, typed as [`Reason::ObjectsSet`].
+/// object carol, which would no longer inherit it; clear it first`, typed as [`Reason::ObjectsSet`], a
+/// data value said by its holder ([`set_refusal`], AR-949).
 /// Without a refusal it gives such slots that are empty, for the removal to take along, as
 /// reclassifying an object does. A feature that goes itself is [`removal_refusal`]'s.
 pub(crate) fn inheritance_refusal(store: &Store, key: &str, gone: &BTreeSet<Obj>, taken: &BTreeSet<Obj>) -> Result<Vec<Obj>, CommandError> {
@@ -316,13 +342,10 @@ pub(crate) fn inheritance_refusal(store: &Store, key: &str, gone: &BTreeSet<Obj>
             }
         }
     }
-    if let Some((f, objects)) = stranded.into_iter().next() {
-        let name = name_of(store, f);
-        let said = |on: &str, _| format!("{name} is set on {on}, which would no longer inherit it");
-        let reason = |objects, count, kind| Reason::ObjectsSet { name: name.as_str().into(), objects, count, kind };
-        if let Some(refused) = refusal(store, key, &objects, CLEARED, said, reason) {
-            return Err(refused);
-        }
+    if let Some((f, instances)) = stranded.into_iter().next()
+        && let Some(refused) = set_refusal(store, key, instances, Some(&name_of(store, f)), ", which would no longer inherit it")
+    {
+        return Err(refused);
     }
     Ok(empty)
 }
@@ -342,12 +365,13 @@ pub(crate) fn slot_holding(store: &Store, v: Obj) -> Option<Obj> {
 }
 
 /// Destroys the value `v`, and the slot it leaves without one, as a feature without a value has no
-/// slot (AR-955). It gives how many elements went.
+/// slot (AR-955), each with the data value it names ([`crate::data_values::destroy`]). It gives how
+/// many elements went.
 pub(crate) fn destroy_value(store: &mut Store, v: Obj) -> Result<usize, Invalid> {
     let slot = slot_holding(store, v);
-    let gone = store.destroy(v)?;
+    let gone = crate::data_values::destroy(store, v)?;
     match slot.filter(|s| values_of(store, *s).next().is_none()) {
-        Some(s) => Ok(gone + archforge_core::destroy_with_links(store, s)?),
+        Some(s) => Ok(gone + crate::data_values::destroy(store, s)?),
         None => Ok(gone),
     }
 }
@@ -497,14 +521,15 @@ pub fn object_of(store: &Store, s: Obj) -> Option<Obj> {
 }
 
 /// Each slot of `named` by what holds it and its feature, `don.age`: an object by its name, or its
-/// header when it has none, `: Person`; a link by its text in Models, a literal by its name, and a
-/// stereotype application by its stereotype and its element, `«Entity» Order.owner`. The feature goes
+/// header when it has none, `: Person`; a link by its text in Models, a literal by its name, a
+/// stereotype application by its stereotype and its element, `«Entity» Order.owner`, and a data value
+/// by what holds it, `ann.address.street` (AR-949). The feature goes
 /// with its owners where its holder has a slot for another of its name. A slot that still reads as
 /// another, or whose holder reads as another of `beside`, the objects it is seen with, as two without
 /// a name do, has its id after. A holder's slots are read once, however many of them are named.
 pub fn slot_names(store: &Store, named: &BTreeSet<Obj>, beside: &BTreeSet<Obj>) -> BTreeMap<Obj, String> {
     let feature_of = |s: Obj| store.get(s, slot::DEFINING_FEATURE).ok().and_then(|v| v.as_ref()).filter(|f| store.is_alive(*f));
-    let holder_said = |o: Obj| match crate::applications::stereotype_of(store, o) {
+    let top_said = |o: Obj| match crate::applications::stereotype_of(store, o) {
         Some(stereotype) => {
             let element = crate::profiles::element_of(store, o).map(|e| name_of(store, e)).unwrap_or_default();
             format!("«{}» {element}", name_of(store, stereotype)).trim_end().to_string()
@@ -512,6 +537,7 @@ pub fn slot_names(store: &Store, named: &BTreeSet<Obj>, beside: &BTreeSet<Obj>) 
         None if crate::links::is_link(store, o) => crate::links::row_text(store, o),
         None => crate::links::object_said(store, o),
     };
+    let holder_said = |o: Obj| crate::data_values::path(store, o, &top_said);
     let mut seen: BTreeMap<String, usize> = BTreeMap::new();
     beside.iter().for_each(|o| *seen.entry(holder_said(*o)).or_default() += 1);
     let mut holders: BTreeMap<Obj, (String, BTreeMap<Obj, String>)> = BTreeMap::new();
@@ -691,11 +717,13 @@ pub(crate) fn slot_words(store: &Store, s: Obj, named: Option<&str>, inherited: 
 /// The value `v`, `shown` as a card writes it ([`crate::values::show`]), as a row writes it, alone
 /// or one of `several`: a String's quotes say where it ends, and that it is no null, so the text
 /// `null` of no quotes is `\null`, and text of no String that starts with a quote has a `\` before
-/// it; within several, a `, ` of its own is told from theirs ([`in_list`], [`quoted_in_list`]).
+/// it; within several, a `, ` of its own is told from theirs ([`in_list`], [`quoted_in_list`]). A data
+/// value is written as it is, as its parentheses say where it ends (AR-949).
 fn as_written<'a>(store: &Store, v: Obj, shown: &'a str, several: bool) -> Cow<'a, str> {
     match store.class_of(v).ok() {
         Some(crate::LITERAL_STRING) if several => quoted_in_list(shown),
         Some(crate::LITERAL_STRING | crate::LITERAL_NULL) => Cow::Borrowed(shown),
+        _ if crate::data_values::named_by(store, v).is_some() => Cow::Borrowed(shown),
         _ if shown.trim_start_matches('\\') == "null" => Cow::Owned(format!("\\{shown}")),
         _ => {
             let one = if several { in_list(shown) } else { Cow::Borrowed(shown) };
@@ -1100,7 +1128,7 @@ fn object_set(ctx: &mut C<'_>, p: &Params) -> R {
                     st.push(o, instance_specification::CLASSIFIER, Value::Ref(*c))?;
                 }
                 for s in &empty {
-                    st.destroy(*s)?;
+                    crate::data_values::destroy(st, *s)?;
                 }
                 Ok(())
             })

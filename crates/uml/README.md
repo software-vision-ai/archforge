@@ -346,7 +346,7 @@ AR-943; an Integer's or an UnlimitedNatural's whole number past a signed 64-bit 
 written `null`, and a default a file holds as one kept by every edit that types no text for it; a value no text typed in its
 place keeps whole, an expression, an opaque expression in several bodies or a language, a time or duration value, an
 interval or, but in an object's slot that takes objects, one naming an object, told by `read_only` with its metaclass and what it says, AR-952),
-`slots::{specs, slottable_features, object_type, candidates, listed, Listed, read_values, read_back, read_back_within, converts, set_slot, ReadBack}` (AR-952: `uml.slot.{set, clear, list, show-type}`; an object's values for
+`slots::{specs, slottable_features, object_type, candidates, listed, Listed, read_values, read_back, read_back_within, converts, set_slot, Item, ReadBack}` (AR-952: `uml.slot.{set, clear, list, show-type}`; an object's values for
 the features of its classifiers; `slottable_features` gives those an object of some classifiers may have a slot for, UML's
 `Classifier::allSlottableFeatures`: each classifier's own attributes and ends it owns, an association class's ends, then
 what it inherits at any depth, the nearest first, private attributes included and an association class's private ends
@@ -375,7 +375,28 @@ one's type, `type_shown`; `listed` gives an interface the same rows, whose value
 asked (AR-954); `uml.slot.show-type` has a UML structure diagram show the type of one feature of an object it
 shows, or not, refused as `Reason::NotOnDiagram` where it does not show the object and with `SlotRule::HasNoneToShow`
 without a slot (AR-953); only an object's slots, never a link's, a stereotype application's or a
-literal's),
+literal's; AR-949: a feature a data type with attributes types takes a data value as an `Item::Fields`,
+`{"fields": {…}}` with an optional `id`, each field by its name or its id with its values, read into a
+`values::Value::Data`, a key that names no field or one twice refused as `ValueMisfit::NoField` with the
+fields there are, a misfit inside said by its path, `address.zip`, as `ValueProblem::InField`; `uml.slot.list`
+gives it as `{id, fields}`, `ReadBack::Data` by its id, 16 data values deep at most and one deeper as `{id}` alone, so a
+circle of them that a file holds ends, and `{"id": …}` alone, an `Item::Held`, gives again
+one the slot holds as it is, its fields unread, an id the slot does not hold refused as `ValueMisfit::NotHeld`; a data value's id is an `object` the slot commands take, a refusal then naming it from its
+holder, `ann.address.street`),
+`data_values::{DataValue, data_type, is_data_value, named_by, holder_of, root, held_at, path, outermost_slot}` (AR-949: a
+data value kept as UML 2.5.1 keeps one (§9.8.3, §9.9.10), form A2 of the plan: an InstanceSpecification the
+Model holds, classified by the data type alone, with a slot per field set, in the type's attribute order,
+named by exactly one InstanceValue in its holder's slot; `data_type` gives the data type, never a primitive
+type or an enumeration, that types a feature, so a primitive type of the model's own keeps taking text;
+written in place where a data value of the same type stands, it and the slots and values of its fields
+keeping their ids, and given by its id one a slot holds moves to its new place; a value given anew is a
+copy, never shared; every value taken away by a command goes through one helper that takes along each
+data value it names at any depth, so none is left behind and no InstanceValue names one that is gone,
+and `element.remove` takes along those of what it removes; a field or a data type a data value sets kept
+by `element.remove`, the refusal naming the holder's path, `ann.address.street is set`; `root` and
+`path` give the object that holds it and the path to it, which refusals, `object_findings` and the
+version comparison say; two data values the same value by their type and fields, so a unique feature
+holds one once),
 `slot_types::{TAG_MARK, is_key, is_tag, shown_among, by_diagram}` (AR-953: the slots whose type a diagram shows, its layout and never
 a property of the slot, kept in a marked core tag per diagram and slot (`archforge_diagram::marked`), named
 `archforge.slot-types.<diagram id>.<slot id>`, so two branches' choices for two slots are both kept once merged, and a release without it opens the project and draws the rows without types; a slot

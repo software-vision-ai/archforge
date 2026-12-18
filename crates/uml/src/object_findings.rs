@@ -47,8 +47,10 @@
 //! A finding is about the instance first, then its slot, the feature, the value and what the value
 //! names; for [`VALUE_TYPE`], the instance, its value and what that names; for [`SLOT_REPEATED`], the
 //! instance, the feature and each of its slots; for [`LINK_UPPER`], the objects at the other ends, the
-//! end and its links. Each reads by its path
-//! (`crate::defaults::path_with`), an object without a name as `: Person`.
+//! end and its links. Each reads by its path (`crate::defaults::path_with`), an object without a name as
+//! `: Person`. A data value is checked as an object is, its slots by these rules (AR-949), and reads by
+//! the slot that holds it, `Shop::ann::address::street`: its findings are listed with the package of the
+//! object or the link that holds it.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
@@ -451,8 +453,25 @@ fn collections(n: u64, k: u32, ordered: bool, unique: bool) -> Option<u64> {
 /// no UUID.
 fn finding(store: &Store, at: &Inspected, rule: &'static str, status: FindingStatus, about: &[Obj]) -> Option<Finding> {
     let subjects = about.iter().map(|o| store.uuid(*o).ok()).collect::<Option<Box<_>>>()?;
-    let paths = about.iter().map(|o| path_with(store, *o, said).into()).collect();
+    let paths = about.iter().map(|o| path_through(store, *o, MAX_HELD).into()).collect();
     Some(Finding { rule, status, subjects, paths, inspected: at.clone() })
+}
+
+/// How many data values inside data values a finding's path reads through.
+const MAX_HELD: usize = 16;
+
+/// `o`'s path ([`path_with`]), a data value read as the slot that holds it, `Shop::ann::address`, and what
+/// it holds below that, `Shop::ann::address::street` (AR-949), through `depth` data values at most.
+fn path_through(store: &Store, o: Obj, depth: usize) -> crate::effective::Path {
+    let (mut below, mut at, mut seen) = (Vec::new(), Some(o), BTreeSet::new());
+    while let Some(p) = at.filter(|p| depth > 0 && seen.insert(*p)) {
+        if let Some((s, _)) = crate::data_values::holder_of(store, p) {
+            return below.iter().rev().fold(path_through(store, s, depth - 1), |path, name: &String| path.child(name));
+        }
+        below.push(said(store, p));
+        at = store.container(p).ok().flatten().map(|(c, _)| c);
+    }
+    path_with(store, o, said)
 }
 
 /// `o` as a finding's path says it, on one line: a link as its row in Models, an object by its name or
@@ -496,7 +515,9 @@ fn object_findings(ctx: &mut Ctx<'_, Store, ProjectView>, p: &Params) -> Result<
     let listed = store.uuid(package.map_or_else(|| crate::commands::model(store), Ok)?).map_err(fail)?;
     let offset = offset_in(cursor, listed, of)?;
     let found = crate::findings::shared(store, at);
-    let inside = |f: &Finding| package.is_none_or(|p| f.subjects.first().and_then(|id| store.by_uuid(*id)).is_some_and(|o| store.contains(p, o)));
+    let held = |o: Obj| crate::data_values::root(store, o);
+    let inside =
+        |f: &Finding| package.is_none_or(|p| f.subjects.first().and_then(|id| store.by_uuid(*id)).is_some_and(|o| store.contains(p, held(o))));
     let found: Vec<&Finding> = found.iter().filter(|f| RULES.contains(&f.rule) && inside(f)).collect();
     findings_page((store, at.history), p, (listed, offset), found.into_iter(), of).map(Json::Object)
 }

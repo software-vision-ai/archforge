@@ -682,7 +682,12 @@ fn values_that_do_not_fit_are_refused() {
             misfit("name", ValueMisfit::Missing),
             "no value of name is given; give one, or null alone, or take its slot away with uml.slot.clear",
         ),
-        ("age", json!([30]), Some(Reason::ValuesExpected), "a list of values, each as text, or null alone"),
+        (
+            "age",
+            json!([30]),
+            Some(Reason::ValuesExpected),
+            "a list of values, each as text, a data value as {\"fields\": {…}} or one held as {\"id\": …}, or null alone",
+        ),
         ("marks", json!(vec!["1"; 257]), misfit("marks", ValueMisfit::TooMany { max: 256 }), "marks holds at most 256 values"),
     ] {
         let e = f.refused(feature, given.clone());

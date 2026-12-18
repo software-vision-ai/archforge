@@ -188,7 +188,7 @@ fn slots_for(store: &Store, o: Obj, feature: Obj) -> Vec<Obj> {
 
 /// The refusal under `feature` of the object `o`'s feature named `feature`, for `why`.
 fn refused(store: &Store, o: Obj, feature: &str, why: SlotRule, said: impl FnOnce(&str) -> String) -> CommandError {
-    let object = crate::links::object_said(store, o);
+    let object = said_as(store, o);
     let said = said(&format!("the object {object}"));
     refuse("feature", said).because(Reason::SlotRefused { object: object.into(), feature: feature.into(), why })
 }
@@ -251,34 +251,98 @@ fn read_object(store: &Store, ty: Obj, among: &LazyCell<Vec<Obj>, impl FnOnce() 
     }
 }
 
-/// The values of `feature` an object is given, each as typed or none for null, read as a
-/// stereotype's are ([`crate::applications::read_values`]) but for the lower bound, which an object
-/// may not reach, and for a feature whose values are objects, each the object its text names
-/// ([`object_type`]). Null stands alone; no value at all, or one of nothing but spaces, is a
-/// problem, as a feature without a value has no slot.
-pub fn read_values(store: &Store, feature: Obj, given: &[Option<String>]) -> Result<Vec<Given>, ValueProblem> {
-    match given {
-        [] => Err(ValueProblem::Missing),
-        [None] => Ok(vec![Given::Null]),
-        _ => {
-            let texts: Vec<String> = given.iter().cloned().collect::<Option<_>>().ok_or(ValueProblem::NullAmongValues)?;
-            let ty = object_type(store, feature);
-            let among = LazyCell::new(|| candidates(store, feature));
-            let read = |text: &str| ty.map_or_else(|| read_typed(store, feature, text), |ty| read_object(store, ty, &among, text));
-            read_some(store, feature, &texts, read).map_err(|e| if e == ValueProblem::Empty { ValueProblem::Missing } else { e })
+/// One value given for an object's feature, as `uml.slot.set` takes it: its text, null, a data value's
+/// fields, each by its name or its id with its values, and the id of the data value it is, when it is
+/// given as one, or the id alone of a data value the slot holds, kept as it is (AR-949).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Item {
+    Text(String),
+    Null,
+    Fields { id: Option<String>, fields: Vec<(String, Vec<Item>)> },
+    Held(String),
+}
+
+impl Item {
+    /// The item as a refusal of one given twice says it, cut short.
+    fn said(&self) -> String {
+        match self {
+            Item::Text(text) => short(text.trim()),
+            Item::Null => "null".into(),
+            Item::Fields { fields, .. } => short(&format!("({})", fields.iter().map(|(key, _)| key.as_str()).collect::<Vec<_>>().join(", "))),
+            Item::Held(id) => short(id),
         }
     }
 }
 
+/// The values of `feature` an object is given, each as typed or none for null, read as a
+/// stereotype's are ([`crate::applications::read_values`]) but for the lower bound, which an object
+/// may not reach; for a feature whose values are objects, each the object its text names
+/// ([`object_type`]); and for one a data type types, a data value given field by field
+/// ([`crate::data_values::data_type`]), or the text of an expression as before. Null stands alone; no
+/// value at all, or one of nothing but spaces, is a problem, as a feature without a value has no slot.
+pub fn read_values(store: &Store, feature: Obj, given: &[Item]) -> Result<Vec<Given>, ValueProblem> {
+    match given {
+        [] => Err(ValueProblem::Missing),
+        [Item::Null] => Ok(vec![Given::Null]),
+        _ if given.contains(&Item::Null) => Err(ValueProblem::NullAmongValues),
+        _ => {
+            let ty = object_type(store, feature);
+            let among = LazyCell::new(|| candidates(store, feature));
+            let read = |item: &Item| match item {
+                Item::Text(text) => ty.map_or_else(|| read_typed(store, feature, text), |ty| read_object(store, ty, &among, text)),
+                Item::Fields { id, fields } => read_data(store, feature, (id.as_deref(), fields), &item.said()),
+                Item::Held(id) => read_held(store, feature, id),
+                Item::Null => Err(ValueProblem::NullAmongValues),
+            };
+            read_some(store, feature, given, read, Item::said).map_err(|e| if e == ValueProblem::Empty { ValueProblem::Missing } else { e })
+        }
+    }
+}
+
+/// The data value of `feature`'s data type that `fields` give, each field once, by its id or its name,
+/// its values read as a slot's are, kept as the data value `id` names; `said` the fields as a refusal
+/// says them where `feature` takes no data value.
+fn read_data(store: &Store, feature: Obj, (id, fields): (Option<&str>, &[(String, Vec<Item>)]), said: &str) -> Result<Given, ValueProblem> {
+    let Some(dt) = crate::data_values::data_type(store, feature) else {
+        return Err(match object_type(store, feature) {
+            Some(_) => ValueProblem::NoObject(said.to_string()),
+            None => ValueProblem::Malformed(values::ValueError::Malformed(said.to_string(), values::form_of(store, feature))),
+        });
+    };
+    let may = slottable_features(store, &[dt]);
+    let mut given: BTreeMap<Obj, Vec<Given>> = BTreeMap::new();
+    for (key, items) in fields {
+        let found = with_id(store, key).filter(|f| may.contains(f)).map_or_else(|| named(store, &may, key), |f| vec![f]);
+        let [f] = found.as_slice() else { return Err(ValueProblem::NoField(short(key), dt)) };
+        let values = read_values(store, *f, items).map_err(|e| e.in_field(*f))?;
+        if given.insert(*f, values).is_some() {
+            return Err(ValueProblem::NoField(short(key), dt));
+        }
+    }
+    let fields = may.into_iter().filter_map(|f| Some((f, given.remove(&f)?))).collect();
+    let kept = id.and_then(|id| with_id(store, id)).filter(|n| crate::data_values::is_data_value(store, *n));
+    Ok(Given::Data(Box::new(crate::data_values::DataValue { data_type: dt, fields, kept, as_is: false })))
+}
+
+/// The data value `id` names, of `feature`'s data type, kept as it is; any other id refused as
+/// [`ValueProblem::NotHeld`], as is one no slot of `feature` holds ([`set_slot`]).
+fn read_held(store: &Store, feature: Obj, id: &str) -> Result<Given, ValueProblem> {
+    let dt = crate::data_values::data_type(store, feature);
+    let of_type = |n: &Obj| crate::data_values::is_data_value(store, *n) && dt.is_some_and(|dt| classifiers_of(store, *n) == [dt]);
+    let (Some(n), Some(dt)) = (with_id(store, id).filter(of_type), dt) else { return Err(ValueProblem::NotHeld(short(id))) };
+    Ok(Given::Data(Box::new(crate::data_values::DataValue { data_type: dt, fields: Vec::new(), kept: Some(n), as_is: true })))
+}
+
 /// Whether the value `v` of `feature`, given again by the text it has, or an object by its id, would be
 /// another value, as one of another type that a file or a merge gave is: the String `007` of an Integer
-/// reads as 7.
+/// reads as 7. Never a data value, which is given again by its id, never as text (AR-949).
 pub fn converts(store: &Store, feature: Obj, v: Obj) -> bool {
     let given = match read_back(store, feature, v) {
+        ReadBack::Data(_) => return false,
         ReadBack::Object(id) => id.to_string(),
         _ => values::text(store, v),
     };
-    let again = read_values(store, feature, &[Some(given)]);
+    let again = read_values(store, feature, &[Item::Text(given)]);
     again.is_ok_and(|again| again.first() != values::stored(store, v).as_ref())
 }
 
@@ -293,6 +357,8 @@ pub enum ReadBack {
     Text(String),
     /// What nothing typed for the feature gives back, only read.
     ReadOnly(values::ReadOnly),
+    /// A data value, by its id: its fields are its own slots ([`listed`], AR-949).
+    Data(Uuid),
 }
 
 /// How the value specification `v` of `feature` reads back: null as null; for a feature whose values
@@ -315,6 +381,7 @@ fn read_back_as(store: &Store, feature: Obj, v: Obj, chars: usize) -> ReadBack {
     let told = || ReadBack::ReadOnly(values::told(store, v, chars));
     match (object_type(store, feature), values::stored(store, v)) {
         (_, Some(Given::Null)) => ReadBack::Null,
+        (_, Some(Given::Instance(n))) if crate::data_values::is_data_value(store, n) => store.uuid(n).map_or_else(|_| told(), ReadBack::Data),
         (Some(_), Some(Given::Instance(o))) if is_object(store, o) => store.uuid(o).map_or_else(|_| told(), ReadBack::Object),
         (Some(_), _) => told(),
         (None, _) => values::read_only_within(store, v, chars).map_or_else(|| ReadBack::Text(values::text(store, v)), ReadBack::ReadOnly),
@@ -324,8 +391,10 @@ fn read_back_as(store: &Store, feature: Obj, v: Obj, chars: usize) -> ReadBack {
 /// Gives the object `o` the values `values` of `feature`, each typed by the feature's type, and
 /// gives their slot. The slot it has is edited in place: at each place a value of the metaclass that
 /// keeps the new one is written, any other replaced, and the values past the last new one are taken
-/// away; the values it has already are no change. An object with several slots for the feature is
-/// refused, as [`SlotRule::HasSeveral`].
+/// away; the values it has already are no change. A data value given as one the slot holds, by its id,
+/// is that one at whatever place it is given, so it keeps its id; the others fill the places left in
+/// their order (AR-949). An object with several slots for the feature is refused, as
+/// [`SlotRule::HasSeveral`].
 pub fn set_slot(store: &mut Store, o: Obj, feature: Obj, values: &[Given]) -> Result<Obj, CommandError> {
     let s = match slots_for(store, o, feature).as_slice() {
         [] => {
@@ -343,32 +412,80 @@ pub fn set_slot(store: &mut Store, o: Obj, feature: Obj, values: &[Given]) -> Re
         }
     };
     let ty = one(store, feature, typed_element::TYPE);
-    let held: Vec<Obj> = values_of(store, s).collect();
+    let mut free: Vec<Obj> = values_of(store, s).collect();
+    let mut want: Vec<Option<Obj>> = values
+        .iter()
+        .map(|value| {
+            let Given::Data(data) = value else { return None };
+            let kept = data.kept?;
+            let i = free.iter().position(|v| crate::data_values::named_by(store, *v) == Some(kept))?;
+            Some(free.remove(i))
+        })
+        .collect();
     for (at, value) in values.iter().enumerate() {
-        let had = held.get(at).copied();
+        if let Given::Data(data) = value
+            && data.as_is
+            && want.get(at).copied().flatten().is_none()
+        {
+            let id = data.kept.and_then(|n| store.uuid(n).ok()).map(|u| u.to_string()).unwrap_or_default();
+            return Err(ValueProblem::NotHeld(id).refusal_named(store, name_or_id(store, feature)));
+        }
+    }
+    let mut rest = free.into_iter();
+    for place in want.iter_mut().filter(|w| w.is_none()) {
+        *place = rest.next();
+    }
+    let dropped: Vec<Obj> = rest.collect();
+    arrange(store, s, want.iter().flatten().chain(&dropped).copied())?;
+    for (at, value) in values.iter().enumerate() {
+        let had = want.get(at).copied().flatten();
         if let Some(v) = had
             && values::write(store, v, value, ty)?
         {
             continue;
         }
         let spec = values::make(store, value, ty)?;
-        let place = u32::try_from(at).map_err(|_| CommandError::new("a slot holds too many values"))?;
-        store.insert(s, slot::VALUE, place, Value::Ref(spec)).map_err(fail)?;
+        store.insert(s, slot::VALUE, place(at)?, Value::Ref(spec)).map_err(fail)?;
         if let Some(v) = had {
-            store.destroy(v).map_err(fail)?;
+            crate::data_values::destroy(store, v).map_err(fail)?;
         }
     }
-    for v in held.into_iter().skip(values.len()) {
-        store.destroy(v).map_err(fail)?;
+    for v in dropped {
+        crate::data_values::destroy(store, v).map_err(fail)?;
     }
     Ok(s)
 }
 
-/// The object under `object`: an id that names nothing typed as [`Reason::NoElement`], and any
-/// other element as [`id_of`] refuses it.
+/// The place `at` in a slot's values.
+fn place(at: usize) -> Result<u32, CommandError> {
+    u32::try_from(at).map_err(|_| CommandError::new("a slot holds too many values"))
+}
+
+/// Puts the values of the slot `s` in the order `order`, each of them once.
+fn arrange(store: &mut Store, s: Obj, order: impl Iterator<Item = Obj>) -> Result<(), CommandError> {
+    let mut now: Vec<Obj> = values_of(store, s).collect();
+    for (to, v) in order.enumerate() {
+        let Some(from) = now.iter().position(|x| *x == v).filter(|from| *from != to) else { continue };
+        store.move_item(s, slot::VALUE, place(from)?, place(to)?).map_err(fail)?;
+        now.remove(from);
+        now.insert(to, v);
+    }
+    Ok(())
+}
+
+/// The object under `object`, or a data value one of its slots holds at any depth (AR-949): an id that
+/// names nothing typed as [`Reason::NoElement`], and any other element as [`id_of`] refuses it.
 fn object_param(store: &Store, p: &Params) -> Result<Obj, CommandError> {
-    element_named(store, "object", text(p, "object"))?;
+    let o = element_named(store, "object", text(p, "object"))?;
+    if crate::data_values::is_data_value(store, o) {
+        return Ok(o);
+    }
     id_of(store, p, "object", INSTANCE_SPECIFICATION, "an object")
+}
+
+/// The object `o` as a refusal says it, a data value by its holder, `ann.address`.
+fn said_as(store: &Store, o: Obj) -> String {
+    crate::data_values::path(store, o, &|holder| crate::links::object_said(store, holder))
 }
 
 /// What `wanted` names for the object `o`, which may have slots for `may`: the element with that
@@ -403,17 +520,45 @@ fn owner_of(store: &Store, feature: Obj) -> Option<Obj> {
     store.container(feature).ok().flatten().map(|(c, _)| c)
 }
 
-/// The values under `values`, each a text or null; anything else is refused, typed as
-/// [`Reason::ValuesExpected`].
-fn given_param(p: &Params) -> Result<Vec<Option<String>>, CommandError> {
-    let expected = || refuse("values", "a list of values, each as text, or null alone").because(Reason::ValuesExpected);
-    let items = p.get("values").and_then(Json::as_array).ok_or_else(expected)?;
-    let read = |item: &Json| match item {
-        Json::Null => Ok(None),
-        Json::String(s) => Ok(Some(s.clone())),
-        _ => Err(expected()),
-    };
-    items.iter().map(read).collect()
+/// The values under `values`, each a text, null, or a data value as `{"fields": {…}}`, each field's
+/// values a list of the same or one of them, an `id` beside the fields left unread, as a read gives it;
+/// anything else is refused, typed as [`Reason::ValuesExpected`].
+fn given_param(p: &Params) -> Result<Vec<Item>, CommandError> {
+    let items = p.get("values").and_then(Json::as_array).ok_or_else(values_expected)?;
+    items.iter().map(|item| item_of(item, 0)).collect()
+}
+
+/// The refusal of values that are none of what `uml.slot.set` takes.
+fn values_expected() -> CommandError {
+    refuse("values", "a list of values, each as text, a data value as {\"fields\": {…}} or one held as {\"id\": …}, or null alone")
+        .because(Reason::ValuesExpected)
+}
+
+/// The deepest data value inside data values a call gives.
+const MAX_FIELDS_DEPTH: usize = 16;
+
+/// One value given ([`given_param`]), `depth` data values inside one.
+fn item_of(item: &Json, depth: usize) -> Result<Item, CommandError> {
+    match item {
+        Json::Null => Ok(Item::Null),
+        Json::String(s) => Ok(Item::Text(s.clone())),
+        Json::Object(o) if o.len() == 1 && o.contains_key("id") => {
+            o.get("id").and_then(Json::as_str).map(|id| Item::Held(id.to_string())).ok_or_else(values_expected)
+        }
+        Json::Object(o) if depth < MAX_FIELDS_DEPTH && o.keys().all(|k| k == "fields" || k == "id") => {
+            let fields = o.get("fields").and_then(Json::as_object).ok_or_else(values_expected)?;
+            let field = |(key, given): (&String, &Json)| {
+                let items = match given {
+                    Json::Array(items) => items.iter().map(|item| item_of(item, depth + 1)).collect::<Result<_, _>>()?,
+                    one => vec![item_of(one, depth + 1)?],
+                };
+                Ok((key.clone(), items))
+            };
+            let id = o.get("id").map(|id| id.as_str().map(str::to_string).ok_or_else(values_expected)).transpose()?;
+            Ok(Item::Fields { id, fields: fields.iter().map(field).collect::<Result<_, CommandError>>()? })
+        }
+        _ => Err(values_expected()),
+    }
 }
 
 /// `uml.slot.set`: the values of one feature of an object, in place of those it has. Its cards too
@@ -430,10 +575,17 @@ fn slot_set(ctx: &mut C<'_>, p: &Params) -> R {
             format!("no classifier of {object} has {name}; uml.slot.list gives those it may have")
         }));
     };
-    let values = read_values(store, feature, &given_param(p)?).map_err(|e| e.refusal(store, feature))?;
+    let given = given_param(p)?;
+    let values = read_values(store, feature, &given).map_err(|e| match crate::data_values::is_data_value(store, o) {
+        true => e.refusal_named(store, format!("{}.{}", said_as(store, o), name_of(store, feature))),
+        false => e.refusal(store, feature),
+    })?;
     let s = set_slot(store, o, feature, &values)?;
-    crate::figures::grow_cards(store, o).map_err(fail)?;
-    Ok(json!({ "id": uuid_of(store, o)?, "slot": uuid_of(store, s)?, "values": values_json(store, feature, values_of(store, s)) }))
+    let shown = crate::data_values::root(store, o);
+    crate::figures::grow_cards(store, shown).map_err(fail)?;
+    Ok(
+        json!({ "id": uuid_of(store, o)?, "slot": uuid_of(store, s)?, "values": values_json(store, feature, values_of(store, s), crate::data_values::MAX_DEPTH) }),
+    )
 }
 
 /// The slots the object `o` has for the feature under `feature`, one its classifiers no longer have
@@ -455,7 +607,7 @@ fn slot_clear(ctx: &mut C<'_>, p: &Params) -> R {
     let store = &mut *ctx.doc;
     let o = object_param(store, p)?;
     for s in held_param(store, p, o, SlotRule::HasNone, "nothing to clear")? {
-        store.destroy(s).map_err(fail)?;
+        crate::data_values::destroy(store, s).map_err(fail)?;
     }
     Ok(json!({ "id": uuid_of(store, o)? }))
 }
@@ -528,8 +680,11 @@ pub fn listed(store: &Store, o: Obj) -> Vec<Listed> {
 }
 
 /// `values` of `feature`, each as it reads back ([`read_back`]): its text, null for null, an object as
-/// `{id, name}`, its header for its name when it has none, and `{kind, text}` for what is only read.
-fn values_json(store: &Store, feature: Obj, values: impl IntoIterator<Item = Obj>) -> Json {
+/// `{id, name}`, its header for its name when it has none, a data value as `{id, fields}` ([`fields_json`])
+/// while it is fewer than `depth` data values deep and as `{id}` alone, which gives it again as it is, once
+/// it is that deep, as a circle of them that a file holds never ends, and `{kind, text}` for what is only
+/// read.
+fn values_json(store: &Store, feature: Obj, values: impl IntoIterator<Item = Obj>, depth: usize) -> Json {
     let said = |v: Obj| match read_back(store, feature, v) {
         ReadBack::Object(id) => {
             json!({ "id": id.to_string(), "name": store.by_uuid(id).map(|o| crate::links::object_said(store, o)).unwrap_or_default() })
@@ -537,8 +692,32 @@ fn values_json(store: &Store, feature: Obj, values: impl IntoIterator<Item = Obj
         ReadBack::Null => Json::Null,
         ReadBack::Text(text) => json!(text),
         ReadBack::ReadOnly(whole) => json!({ "kind": whole.kind, "text": whole.text }),
+        ReadBack::Data(id) => match depth.checked_sub(1) {
+            Some(below) => json!({ "id": id.to_string(), "fields": store.by_uuid(id).map(|n| fields_json(store, n, below)).unwrap_or_default() }),
+            None => json!({ "id": id.to_string() }),
+        },
     };
     values.into_iter().map(said).collect()
+}
+
+/// The fields the data value `n` has a slot for, in its order, each by its name, or by its id where
+/// another has its name, with what lists its values: those of a field by `listed`.
+fn fields_with(store: &Store, n: Obj, mut listed_as: impl FnMut(Obj, Vec<Obj>) -> Option<Json>) -> Option<Json> {
+    let held: Vec<Listed> = listed(store, n).into_iter().filter(|l| !l.slots.is_empty()).collect();
+    let mut names: BTreeMap<String, usize> = BTreeMap::new();
+    held.iter().for_each(|l| *names.entry(name_of(store, l.feature)).or_default() += 1);
+    let key = |f: Obj| {
+        let name = name_of(store, f);
+        if names.get(&name).is_some_and(|n| *n > 1) || name.is_empty() { uuid_of(store, f).unwrap_or_default() } else { name }
+    };
+    let fields = held.into_iter().map(|l| Some((key(l.feature), listed_as(l.feature, l.values)?)));
+    Some(Json::Object(fields.collect::<Option<_>>()?))
+}
+
+/// The fields of the data value `n` with their values as [`values_json`] gives them, `depth` data values
+/// deep at most, as a read gives them back (AR-949).
+fn fields_json(store: &Store, n: Obj, depth: usize) -> Json {
+    fields_with(store, n, |f, values| Some(values_json(store, f, values, depth))).unwrap_or_default()
 }
 
 /// `uml.slot.list`: every feature an object may have a value for, in order, then each one a slot of
@@ -555,7 +734,7 @@ fn slot_list(ctx: &mut C<'_>, p: &Params) -> R {
             "id": uuid_of(store, f).unwrap_or_default(), "name": name_of(store, f), "classifier": owner_of(store, f).map(named),
             "type": one(store, f, typed_element::TYPE).map(named), "multiplicity": bounds_text(lower, upper),
             "inherited": l.inherited, "slottable": l.slottable, "slots": l.slots.len(),
-            "values": if l.slots.is_empty() { Json::Null } else { values_json(store, f, l.values) },
+            "values": if l.slots.is_empty() { Json::Null } else { values_json(store, f, l.values, crate::data_values::MAX_DEPTH) },
         });
         if let Some(d) = on {
             row["type_shown"] = json!(crate::slot_types::shown_among(store, d, &l.slots).into_iter().any(|s| is_typed(store, s)));
@@ -569,7 +748,7 @@ fn slot_list(ctx: &mut C<'_>, p: &Params) -> R {
 /// The lines `uml.slot.set` and `uml.slot.clear` say their object and feature with.
 macro_rules! slot_lines {
     () => {
-        "object: string; the object's id, never a link's, a stereotype application's or a literal's\nfeature: string; the attribute, as uml.slot.list gives it: its id, or its name while one alone has it"
+        "object: string; the object's id, never a link's, a stereotype application's or a literal's, or a data value's, as uml.slot.list gives it in a value, to reach one of its fields\nfeature: string; the attribute, as uml.slot.list gives it: its id, or its name while one alone has it"
     };
 }
 
@@ -584,7 +763,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             concat!(
                 slot_lines!(),
                 "; one of its classifiers' own or one they inherit, private ones among them, never one another of them redefines\n",
-                "values: array; its values in order, in place of those it has, each the text typed as uml.stereotype.set-value takes it, read by the attribute's type: an Integer's a whole number, a Real's a number, a Boolean's true or false, an UnlimitedNatural's a whole number of 0 or more or *, a String's any text, an inner double quote typed \\\", an enumeration's one of its literals, a class's, an interface's or an association class's an object that is an instance of it, or of a class specializing or realizing it, by its id or, while one such object alone has it, its name, whatever the case, an unnamed object by its id alone, any other type's or none's the text of an expression; at most 256, no more than the multiplicity allows, fewer taken, each once while it is unique, one object given by its id and by its name the same value; or null alone, [null], which says it has none explicitly, as no text does: \"null\" is that text; never empty, as uml.slot.clear leaves the attribute out; the slot and each value keep their ids; a value uml.slot.list gives as {kind, text} is replaced whole"
+                "values: array; its values in order, in place of those it has, each the text typed as uml.stereotype.set-value takes it, read by the attribute's type: an Integer's a whole number, a Real's a number, a Boolean's true or false, an UnlimitedNatural's a whole number of 0 or more or *, a String's any text, an inner double quote typed \\\", an enumeration's one of its literals, a class's, an interface's or an association class's an object that is an instance of it, or of a class specializing or realizing it, by its id or, while one such object alone has it, its name, whatever the case, an unnamed object by its id alone, a data type's a data value given field by field, {\"fields\": {\"street\": \"1 Main St\", \"city\": [\"Springfield\"]}}, each field by its name or its id with its values as this list takes them, a list or one of them, a data value of a data type for a field of one, a field left out having no slot, an id beside the fields, as uml.slot.list gives it, left unread, or the text of an expression, any other type's or none's the text of an expression; at most 256, no more than the multiplicity allows, fewer taken, each once while it is unique, one object given by its id and by its name the same value; or null alone, [null], which says it has none explicitly, as no text does: \"null\" is that text; never empty, as uml.slot.clear leaves the attribute out; the slot and each value keep their ids, a data value given again its own, its fields' and their values', one given anew is a copy and never shared; a value uml.slot.list gives as {kind, text} is replaced whole"
             ),
             has_objects,
             slot_set
@@ -619,7 +798,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             "List slots",
             &["Object", "Slot", "Value"],
             None,
-            "object: string; the object's id; every attribute it may have values for, its classifiers' own first, then those they inherit, the nearest first, each with its id, its name, the classifier that owns it and its type as {id, name}, its multiplicity, whether it is inherited, how many slots the object has for it, one at most unless a file or a merge gave more, and its values: null when it has no slot, else a list of each as it is typed, an object as {id, name}, its header for its name when it has none, : Person, null for an explicit null and {kind, text} for a value nothing typed gives back, such as an Expression; then each attribute a slot is left over for, though its classifiers no longer have it, with slottable false: uml.slot.clear takes it away\ndiagram: string = \"\"; the id of a UML structure diagram that shows the object, to say besides, in type_shown, whether that diagram is set to show each attribute's type, as uml.slot.show-type sets it; false for one without a type, and kept while the card has no room for the row",
+            "object: string; the object's id, or a data value's, as a value gives it; every attribute it may have values for, its classifiers' own first, then those they inherit, the nearest first, each with its id, its name, the classifier that owns it and its type as {id, name}, its multiplicity, whether it is inherited, how many slots the object has for it, one at most unless a file or a merge gave more, and its values: null when it has no slot, else a list of each as it is typed, an object as {id, name}, its header for its name when it has none, : Person, a data value as {id, fields}, its fields by name with their values listed alike, null for an explicit null and {kind, text} for a value nothing typed gives back, such as an Expression; then each attribute a slot is left over for, though its classifiers no longer have it, with slottable false: uml.slot.clear takes it away\ndiagram: string = \"\"; the id of a UML structure diagram that shows the object, to say besides, in type_shown, whether that diagram is set to show each attribute's type, as uml.slot.show-type sets it; false for one without a type, and kept while the card has no room for the row",
             has_objects,
             slot_list
         ),

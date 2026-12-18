@@ -11,6 +11,11 @@
 //! of two a merge gave it. While a diagram that shows the object is open, a check for each slot has
 //! the object's card there write the attribute's type.
 //!
+//! A value of a data type with attributes is a data value (AR-949), edited field by field: under its
+//! line, each data value it holds lists a line for each field, indented, as the object lists its own,
+//! the controls of each `{SLOT_ID}.{data value}.{field}…`, and `Add value` gives the attribute one more,
+//! with no field given yet. Each field's change is one undo step of `uml.slot.set` on the data value.
+//!
 //! Each change is one undo step of `uml.slot.set`, `uml.slot.clear` or `uml.slot.show-type`. What is
 //! typed ([`SlotEdit`]) is written by Enter or as the keyboard leaves its field, given up by Escape,
 //! and kept in its field with the reason under it when it is refused. Text typed under a selection
@@ -25,7 +30,7 @@ use archforge_uml::slots::{Listed, ReadBack};
 use archforge_uml::values::{ReadOnly, ValueForm};
 use egui::accesskit::{Role, Toggled};
 use egui::{Rect, Sense, Stroke, StrokeKind, pos2, vec2};
-use serde_json::json;
+use serde_json::{Value as Json, json};
 
 use crate::uml_object_pick::{Pick, Picked};
 use crate::uml_state::{menus, uml_mut};
@@ -61,6 +66,8 @@ const LOST: &str = "The attribute changed while you typed, so “{text}” was n
 const CHANGED: &str = "The value changed while you typed, so yours was not written. Enter it again to replace the value there now.";
 const ALL_CHANGED: &str = "The values changed while you typed, so yours was not written. Enter it again to replace all of them.";
 const RETYPED: &str = "The attribute's type changed while you typed, so yours was not written. Enter it again to add it.";
+/// Why an act that gives the values again wrote nothing, as one of them is only read.
+const UNGIVEN: &str = "A value here is only read, so it cannot be given again with the others. Nothing was written.";
 const PASTE_TOO_LONG: &str = "The text pasted is too long and was left out. A value has at most {n} characters.";
 const OBJECT_GONE: &str = "The object is gone, so “{text}” was not written.";
 pub(crate) const MEANWHILE: &str = "This changed while you were choosing, so nothing was written. Choose again.";
@@ -101,12 +108,16 @@ enum State {
     Given(Vec<(String, String)>),
     /// Values of which one at least no text gives back: they are replaced whole.
     ReadOnly(Vec<String>),
+    /// Data values, each by its id with how a card writes it, edited field by field under the line.
+    Data(Vec<(Uuid, String)>),
     /// A slot, or several, that can only be cleared, and why.
     Stuck(Vec<String>, String),
 }
 
 impl State {
-    fn of(store: &Store, l: &Listed) -> State {
+    /// The state of `l`'s attribute; `data` whether a data type with attributes types it, whose slot,
+    /// empty too, holds data values ([`Line::data`]).
+    fn of(store: &Store, l: &Listed, data: bool) -> State {
         let most = archforge_uml::values::MAX_TEXT;
         let shown = |v: Obj| archforge_uml::values::show_within(store, v, most);
         // Of more than any command takes, as a file may give, the first are read and the rest counted.
@@ -117,7 +128,7 @@ impl State {
         let whole = |(held, shown): &(ReadBack, String)| match held {
             ReadBack::ReadOnly(ReadOnly { kind, text }) if text.is_empty() => kind.clone(),
             ReadBack::ReadOnly(ReadOnly { kind, text }) => format!("{kind} · {text}"),
-            ReadBack::Null | ReadBack::Text(_) | ReadBack::Object(_) => shown.clone(),
+            ReadBack::Null | ReadBack::Text(_) | ReadBack::Object(_) | ReadBack::Data(_) => shown.clone(),
         };
         let cut = |v: String| v.chars().take(most).collect::<String>();
         let rest = many.then(|| fmt(&tr("+ {n} more values"), &[("n", &(l.values.len() - read).to_string())]));
@@ -128,12 +139,16 @@ impl State {
         match (l.slots.len(), held.as_slice()) {
             (0, _) => State::NotShown,
             (1, [(ReadBack::Null, _)]) => State::Null,
-            (1, _) if many || held.iter().any(|(v, _)| matches!(v, ReadBack::ReadOnly(_))) => State::ReadOnly(said()),
+            (1, _) if data && !many && held.iter().all(|(v, _)| matches!(v, ReadBack::Data(_))) => {
+                let data = |(v, shown): (ReadBack, String)| if let ReadBack::Data(id) = v { Some((id, shown)) } else { None };
+                State::Data(held.into_iter().filter_map(data).collect())
+            }
+            (1, _) if many || held.iter().any(|(v, _)| matches!(v, ReadBack::ReadOnly(_) | ReadBack::Data(_))) => State::ReadOnly(said()),
             (1, _) => {
                 let typed = |v| match v {
                     ReadBack::Text(text) => text,
                     ReadBack::Object(id) => id.to_string(),
-                    ReadBack::Null | ReadBack::ReadOnly(_) => String::new(),
+                    ReadBack::Null | ReadBack::ReadOnly(_) | ReadBack::Data(_) => String::new(),
                 };
                 State::Given(held.into_iter().map(|(v, shown)| (typed(v), shown)).collect())
             }
@@ -155,6 +170,8 @@ impl State {
             State::Given(values) if values.is_empty() => tr("No value"),
             State::Given(values) => values.iter().map(|(_, shown)| shown.as_str()).collect::<Vec<_>>().join(", "),
             State::ReadOnly(values) => fmt(&tr("read only, {value}"), &[("value", &values.join(", "))]),
+            State::Data(values) if values.is_empty() => tr("No value"),
+            State::Data(values) => values.iter().map(|(_, shown)| shown.as_str()).collect::<Vec<_>>().join(", "),
             State::Stuck(values, why) => format!("{}. {why}", values.join(", ")),
         }
     }
@@ -173,7 +190,8 @@ enum Choices {
 #[derive(Clone, PartialEq)]
 struct Line {
     feature: Uuid,
-    /// The number of the attribute's menus ([`Line::menu`]), its own wherever its line is.
+    /// The number of the attribute's menus ([`Line::menu`]), its own wherever its line is; a data
+    /// value's field's of the data value and the field, as two data values have the same fields.
     menus: usize,
     name: String,
     /// Its name and its type as a card writes them: `^age`, ` : Integer`.
@@ -190,6 +208,8 @@ struct Line {
     part: bool,
     /// Whether its values are Strings, whose quotes are part of them.
     quoted: bool,
+    /// Whether its values are data values, edited field by field: a data type with attributes types it.
+    data: bool,
     /// Whether its slot is the element selected.
     marked: bool,
     /// Whether the open diagram shows its type, while one shows the object.
@@ -228,21 +248,25 @@ fn too_many(l: &Listed) -> bool {
     l.values.len() > archforge_uml::applications::MAX_VALUES
 }
 
-/// The lines of the object `o`, read for `diagram` when one that shows the object is open.
-fn lines(store: &Store, o: Obj, diagram: Option<Obj>, selected: Option<Obj>) -> Vec<Line> {
+/// The lines of the object `o`, read for `diagram` when one that shows the object is open, or of a data
+/// value it holds, whose lines are `within` what holds it, named after it, `address, street`.
+fn lines(store: &Store, o: Obj, diagram: Option<Obj>, selected: Option<Obj>, within: Option<&str>) -> Vec<Line> {
     let line = |l: Listed| {
         let f = l.feature;
-        let name = archforge_core::name_of(store, f);
+        let own = archforge_core::name_of(store, f);
+        let name = within.map_or_else(|| own.clone(), |within| format!("{within}, {own}"));
         let ty = store.get(f, archforge_uml::typed_element::TYPE).ok().and_then(|v| v.as_ref()).filter(|t| store.is_alive(*t));
         let of_type = ty.map(|t| format!(" : {}", archforge_core::name_of(store, t))).unwrap_or_default();
         let upper = archforge_uml::modifiers::bounds(store, f).1;
         let held = l.values.len();
-        let state = State::of(store, &l);
+        let data =
+            archforge_uml::data_values::data_type(store, f).is_some_and(|ty| !archforge_uml::slots::slottable_features(store, &[ty]).is_empty());
+        let state = State::of(store, &l, data);
         let objects = archforge_uml::slots::object_type(store, f).map(|ty| Choices::Objects(archforge_core::name_of(store, ty)));
         Some(Line {
             feature: store.uuid(f).ok()?,
-            menus: usize::try_from(f.0).ok()?,
-            label: format!("{}{name}", if l.inherited { "^" } else { "" }),
+            menus: if within.is_some() { pair(usize::try_from(o.0).ok()?, usize::try_from(f.0).ok()?) } else { usize::try_from(f.0).ok()? },
+            label: format!("{}{own}", if l.inherited { "^" } else { "" }),
             name,
             choices: objects.or_else(|| crate::uml_values::choices(store, f).map(Choices::Texts)),
             several: upper != Some(1) || held > 1,
@@ -250,6 +274,7 @@ fn lines(store: &Store, o: Obj, diagram: Option<Obj>, selected: Option<Obj>) -> 
             unique: archforge_uml::modifiers::flags(store, f).3,
             part: too_many(&l),
             quoted: archforge_uml::values::form_of(store, f) == ValueForm::String,
+            data,
             marked: selected.is_some_and(|s| l.slots.contains(&s)),
             type_shown: diagram
                 .filter(|_| !of_type.is_empty() && !matches!(state, State::NotShown | State::Stuck(..)))
@@ -280,6 +305,8 @@ enum Act {
     Remove(usize),
     /// Opens a field for one more value, or for what replaces a read-only one.
     Open,
+    /// Gives a data type's attribute one more data value, with no field given yet.
+    AddData,
     /// Opens the menu the value at a place is picked from.
     OpenMenu(MenuId, usize),
     ShowType(bool),
@@ -289,7 +316,14 @@ enum Act {
 /// was drawn for the values the others show: what was typed is written first, then the click that
 /// took the keyboard from it is done.
 struct Frame {
+    /// The object, or a data value one of its slots holds at any depth ([`Subject`]).
     object: Uuid,
+    /// The start of the ids of its lines' controls: [`SLOT_ID`], or the data value's own.
+    scope: String,
+    /// How many data values deep it is.
+    depth: usize,
+    /// What the frames of the section share.
+    shared: Shared,
     /// The open diagram, when it shows the object.
     diagram: Option<Uuid>,
     /// What was being typed as the frame began, each taken by the field that shows it.
@@ -339,7 +373,8 @@ fn revision(cx: &Ctx) -> Option<archforge_engine::Revision> {
 }
 
 /// The control of a line that has the keyboard, and what the object had for its attribute as the keyboard
-/// came to it, followed by what the panel itself writes. What it has more or less than that was changed
+/// came to it, followed by what the panel itself writes. The memory keeps it at `{scope}.keyed` of its
+/// frame ([`Frame::scope`]). What it has more or less than that was changed
 /// elsewhere, and may not have been seen.
 #[derive(Clone)]
 struct Keyed {
@@ -348,9 +383,6 @@ struct Keyed {
     feature: Uuid,
     seen: Seen,
 }
-
-/// Where the memory keeps [`Keyed`].
-const KEYED: &str = "workspace.properties.slot.keyed";
 
 impl Frame {
     /// Notes that the control `id` of `feature` has the keyboard, once it does.
@@ -382,36 +414,120 @@ fn refocus(ui: &egui::Ui, keyed: &mut Option<Keyed>, from: &str, to: &str) {
     }
 }
 
+/// What the frames of a section share, the object's and those of the data values it holds: what is typed
+/// for a frame not drawn yet, and what each drawn leaves.
+#[derive(Default)]
+struct Shared {
+    /// What was being typed as the frame began, for frames not drawn yet.
+    pool: Vec<SlotEdit>,
+    /// What is still being typed, or was refused, of the frames done.
+    open: Vec<SlotEdit>,
+    /// What no field shows any more.
+    lost: Vec<SlotEdit>,
+    /// Whether the control of the menu that is open was drawn, and whether a frame opened one.
+    menu_drawn: bool,
+    opened_now: bool,
+    /// Whether a click was taken back, as what it was on changed.
+    meanwhile: bool,
+    /// The object and the data values drawn.
+    subjects: Vec<Uuid>,
+}
+
+/// What a frame lists the lines of: the object, or a data value one of its slots holds, `within` the line
+/// that holds it, by its name, `depth` data values deep.
+struct Subject {
+    o: Obj,
+    object: Uuid,
+    scope: String,
+    within: Option<String>,
+    depth: usize,
+}
+
+/// How many data values deep the section lists lines; one deeper is written as its card writes it.
+const DEEPEST: usize = 4;
+
+/// How far the lines of a data value stand in from those of what holds it.
+const INDENT: f32 = 14.0;
+
 /// The Slots section of the object `o` at `y`, titled `Slots · n`, `n` the slots it has; gives the y
 /// under it.
 pub(crate) fn section(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32, o: Obj, object: Uuid) -> f32 {
-    let selected = selected_id_cx(&cx.cx_ref());
     let open = crate::uml_stereotypes::open_class_diagram(cx);
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return y };
     let diagram = open.filter(|(_, d)| archforge_uml::figures::shows(store, *d, o));
-    let lines = lines(store, o, diagram.map(|(_, d)| d), selected.and_then(|id| store.by_uuid(id)));
+    let none = archforge_uml::slots::listed(store, o).is_empty();
     let title = fmt(&tr("Slots · {n}"), &[("n", &archforge_uml::objects::slots(store, o).len().to_string())]);
     let mut y = section_cx(cx, ui, p, r, y, &title, None).unwrap_or(y + 50.0) - 6.0;
     let (left, width) = (r.left() + PAD, (r.width() - 2.0 * PAD).max(0.0));
-    if lines.is_empty() {
+    if none {
         y = words(ui, p, (left, width), y + 4.0, &tr("No classifier gives the object an attribute yet.")) + 10.0;
     }
     let typed = uml_mut(cx.notation_states).map(|uml| std::mem::take(&mut uml.slots)).unwrap_or_default();
-    let picks_objects = |e: &SlotEdit| lines.iter().any(|l| l.feature == e.feature && l.picks_objects());
-    let (mut lost, was): (Vec<SlotEdit>, Vec<SlotEdit>) = typed.into_iter().partition(picks_objects);
     let slot_menu = |cx: &Ctx| cx.panels.menu.is_some_and(menus::is_of_slot);
     if !slot_menu(cx) {
         ui.memory_mut(|m| m.data.remove::<Opened>(egui_id(OPENED)));
     }
+    let subject = Subject { o, object, scope: SLOT_ID.to_string(), within: None, depth: 0 };
+    let shared = Shared { pool: typed, ..Shared::default() };
+    let (y, mut shared) = body(cx, ui, p, (r, (left, width)), y, diagram, subject, shared);
+    // One whose values changed or whose control went is closed, or it would be there again as they come back.
+    if slot_menu(cx) && !shared.menu_drawn && !shared.opened_now {
+        cx.panels.menu = None;
+        shared.meanwhile |= opened(ui).is_some_and(|o| shared.subjects.contains(&o.object)) && !cx.looking_only;
+    }
+    // What no field shows any more, as its attribute takes no typed value now, or its data value went: the
+    // panel says it.
+    shared.lost.append(&mut shared.pool);
+    let lost: Vec<String> = shared.lost.into_iter().map(|e| e.text).filter(|text| !text.is_empty() && !cx.looking_only).collect();
+    if shared.meanwhile {
+        cx.panels.notice = Some(tr(MEANWHILE));
+    }
+    if !lost.is_empty() {
+        cx.panels.notice = Some(fmt(&tr(LOST), &[("text", &lost.join(", "))]));
+    }
+    if let Some(uml) = uml_mut(cx.notation_states) {
+        uml.slots = shared.open;
+    }
+    cx.registry.reach_past(y);
+    y
+}
+
+/// The lines of `subject` from `y`, in `(left, width)` of the panel's `r`, each drawn and what they left
+/// and asked done; gives the y under them, and what the frames share with what this one left.
+#[allow(clippy::too_many_arguments, reason = "a frame is drawn at its place for its subject and what the section's frames share")]
+fn body(
+    cx: &mut Ctx,
+    ui: &mut egui::Ui,
+    p: &Palette,
+    (r, (left, width)): (Rect, (f32, f32)),
+    mut y: f32,
+    diagram: Option<(Uuid, Obj)>,
+    subject: Subject,
+    mut shared: Shared,
+) -> (f32, Shared) {
+    let selected = selected_id_cx(&cx.cx_ref());
+    let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return (y, shared) };
+    let on = diagram.filter(|_| subject.depth == 0).map(|(_, d)| d);
+    let lines = lines(store, subject.o, on, selected.and_then(|id| store.by_uuid(id)), subject.within.as_deref());
+    let (typed, rest): (Vec<SlotEdit>, Vec<SlotEdit>) = std::mem::take(&mut shared.pool).into_iter().partition(|e| e.object == subject.object);
+    shared.pool = rest;
+    let picks_objects = |e: &SlotEdit| lines.iter().any(|l| l.feature == e.feature && l.picks_objects());
+    let (lost, was): (Vec<SlotEdit>, Vec<SlotEdit>) = typed.into_iter().partition(picks_objects);
+    shared.lost.extend(lost);
     let focused = ui.memory(egui::Memory::focused);
-    let mut keyed = ui.memory_mut(|m| m.data.remove_temp::<Option<Keyed>>(egui_id(KEYED))).flatten().filter(|k| focused == Some(k.id));
+    let key = egui_id(&format!("{}.keyed", subject.scope));
+    let mut keyed = ui.memory_mut(|m| m.data.remove_temp::<Option<Keyed>>(key)).flatten().filter(|k| focused == Some(k.id));
     // The fields of every object have the same ids: what is typed on is for the object it was begun for.
-    if let Some(other) = keyed.take_if(|k| k.object != object) {
+    if let Some(other) = keyed.take_if(|k| k.object != subject.object) {
         ui.memory_mut(|m| m.surrender_focus(other.id));
     }
+    let diagram = diagram.filter(|_| subject.depth == 0).map(|(id, _)| id);
     let mut frame = Frame {
-        object,
-        diagram: diagram.map(|(id, _)| id),
+        object: subject.object,
+        scope: subject.scope,
+        depth: subject.depth,
+        shared,
+        diagram,
         was,
         open: Vec::new(),
         written: Vec::new(),
@@ -429,29 +545,16 @@ pub(crate) fn section(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: 
             frame.under = Some(line.feature);
         }
     }
-    // One whose values changed or whose control went is closed, or it would be there again as they come back.
-    let mut meanwhile = false;
-    if slot_menu(cx) && !frame.menu_drawn {
-        cx.panels.menu = None;
-        meanwhile = opened(ui).is_some_and(|o| o.object == object) && !cx.looking_only;
-    }
+    let mut shared = std::mem::take(&mut frame.shared);
+    shared.menu_drawn |= frame.menu_drawn;
     let lines = lines.into_iter().map(Line::without_object_names).collect();
-    meanwhile |= unpressed(cx, ui, &mut frame, (object, diagram.map(|(id, _)| id)), lines);
-    // What no field shows any more, as its attribute takes no typed value now: the panel says it.
-    lost.append(&mut frame.was);
-    let lost: Vec<String> = lost.into_iter().map(|e| e.text).filter(|text| !text.is_empty() && !cx.looking_only).collect();
-    let open = done(cx, ui, frame, diagram.map(|(id, _)| id));
-    if meanwhile {
-        cx.panels.notice = Some(tr(MEANWHILE));
-    }
-    if !lost.is_empty() {
-        cx.panels.notice = Some(fmt(&tr(LOST), &[("text", &lost.join(", "))]));
-    }
-    if let Some(uml) = uml_mut(cx.notation_states) {
-        uml.slots = open;
-    }
-    cx.registry.reach_past(y);
-    y
+    shared.meanwhile |= unpressed(cx, ui, &mut frame, (subject.object, diagram), lines);
+    shared.lost.append(&mut frame.was);
+    let (open, opened_now) = done(cx, ui, frame, diagram);
+    shared.open.extend(open);
+    shared.opened_now |= opened_now;
+    shared.subjects.push(subject.object);
+    (y, shared)
 }
 
 /// A muted line of words at `y`, wrapped; gives the y under it.
@@ -462,21 +565,21 @@ fn words(ui: &egui::Ui, p: &Palette, (left, width): (f32, f32), y: f32, text: &s
     y + tall + 4.0
 }
 
-/// The id of the value at `place` of `feature`.
-fn value_id(feature: Uuid, place: usize) -> String {
-    format!("{SLOT_ID}.{feature}.value.{place}")
+/// The id of the value at `place` of `feature`, in the frame of `scope` ([`Frame::scope`]).
+fn value_id(scope: &str, feature: Uuid, place: usize) -> String {
+    format!("{scope}.{feature}.value.{place}")
 }
 
 /// The id of what takes that value away.
-fn remove_id(feature: Uuid, place: usize) -> String {
-    format!("{}.remove", value_id(feature, place))
+fn remove_id(scope: &str, feature: Uuid, place: usize) -> String {
+    format!("{}.remove", value_id(scope, feature, place))
 }
 
 /// An attribute's line at `y`: its name and type with its null and clear controls, then its value's
 /// control, on the accent's tint while its slot is selected. Gives the y under it.
 fn attribute(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, (left, width): (f32, f32), top: f32, line: &Line, frame: &mut Frame) -> f32 {
     let back = ui.painter().add(egui::Shape::Noop);
-    let id = format!("{SLOT_ID}.{}", line.feature);
+    let id = format!("{}.{}", frame.scope, line.feature);
     heading(cx, ui, p, Rect::from_min_size(pos2(left, top), vec2(width, LABEL)), &id, line, frame);
     let mut y = top + LABEL;
     let at = |y: f32| Rect::from_min_size(pos2(left, y), vec2(width, FIELD));
@@ -485,6 +588,8 @@ fn attribute(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, (left, width): (f32, 
     // given up, and the select comes after it.
     let typing = frame.was.iter().any(|e| e.feature == line.feature);
     match (&line.state, &line.choices) {
+        (State::Data(_), _) => y = data(cx, ui, p, (left, width), y, &id, line, frame),
+        (State::NotShown | State::Null, _) if line.data && !typing => y = data(cx, ui, p, (left, width), y, &id, line, frame),
         (State::Stuck(values, why), _) => {
             y = kept(cx, ui, p, at(y), &id, line, values, false, frame).0;
             ux::icon_in(ui.painter(), Rect::from_min_size(pos2(left, y + 2.0), vec2(12.0, 12.0)), &icons::WARNING, p.warning);
@@ -547,6 +652,55 @@ fn attribute(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, (left, width): (f32, 
         ui.painter().set(back, egui::epaint::RectShape::filled(tint, 6.0, p.accent_tint));
     }
     y + 8.0
+}
+
+/// The data values of a line a data type with attributes types (AR-949), from `y`: each under the line,
+/// stood in by [`INDENT`] behind a rule, with a line for each field, `Value n` and what takes it away
+/// above each where it may have several; then `Add value`, where it may have one more, or has none or
+/// null. A data value deeper than [`DEEPEST`] is written as the card writes it. Gives the y under them.
+#[allow(clippy::too_many_arguments, reason = "the data values are drawn at their place for their line and the frame")]
+fn data(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, (left, width): (f32, f32), mut y: f32, id: &str, line: &Line, frame: &mut Frame) -> f32 {
+    let held = if let State::Data(held) = &line.state { held.clone() } else { Vec::new() };
+    for (place, (n, shown)) in held.iter().enumerate() {
+        let within = if line.several { nth(line, place) } else { line.name.clone() };
+        if line.several {
+            let g = ux::galley(ui.painter(), &fmt(&tr("Value {n}"), &[("n", &(place + 1).to_string())]), types::CAPTION, p.text_muted, None);
+            ui.painter().galley(pos2(left, y + 12.0 - g.size().y / 2.0), g, p.text_muted.into());
+            let hint = fmt(&tr("Remove value {n} of {name}"), &[("n", &(place + 1).to_string()), ("name", &line.name)]);
+            let middle = pos2(left + width - 12.0, y + 12.0);
+            if icon_button(cx, ui, p, middle, &remove_id(&frame.scope, line.feature, place), (&icons::CLOSE, &hint), line.feature, frame) {
+                frame.asked.push((line.feature, Act::Remove(place)));
+            }
+            y += 26.0;
+        }
+        let o = cx.session.as_ref().and_then(|s| s.doc().by_uuid(*n));
+        let top = y;
+        match o.filter(|_| frame.depth < DEEPEST) {
+            Some(o) => {
+                let subject = Subject { o, object: *n, scope: format!("{SLOT_ID}.{n}"), within: Some(within), depth: frame.depth + 1 };
+                let inner = (left + INDENT, (width - INDENT).max(0.0));
+                let span = Rect::from_min_max(pos2(inner.0 - 8.0, y), pos2(inner.0 + inner.1 + 8.0, y));
+                let shared = std::mem::take(&mut frame.shared);
+                let (under, shared) = body(cx, ui, p, (span, inner), y, None, subject, shared);
+                frame.shared = shared;
+                y = under;
+            }
+            None => y = words(ui, p, (left + INDENT, (width - INDENT).max(0.0)), y, shown),
+        }
+        ui.painter().vline(left + 3.0, top..=(y - 8.0).max(top), Stroke::new(2.0, p.border));
+    }
+    if held.is_empty() || line.more {
+        let add = format!("{id}.add");
+        let said = fmt(&tr("Add a value of {name}"), &[("name", &line.name)]);
+        frame.unkeyed(cx, ui, egui_id(&add));
+        let resp = quiet_button(cx, ui, p, pos2(left - 6.0, y - 2.0), &add, &icons::PLUS, &tr("Add value"), &said);
+        frame.note_keyed(cx, ui, resp.id, line.feature);
+        if resp.clicked() {
+            frame.asked.push((line.feature, Act::AddData));
+        }
+        y += 26.0;
+    }
+    y
 }
 
 /// An attribute's name and type in `r`, the whole of them on hover where they are cut, then the
@@ -635,7 +789,7 @@ fn picked(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, field: Rect, line: &Line, ch
         crate::uml_object_pick::take_keys(cx, ui);
     }
     ui.painter().rect_filled(field, 6.0, p.field);
-    let id = value_id(line.feature, place);
+    let id = value_id(&frame.scope, line.feature, place);
     let values = if let State::Given(values) = &line.state { values.as_slice() } else { &[] };
     let (among, adds) = (values.len() > 1, place > 0 && place >= values.len());
     let (shown, ink) = match (&line.state, values.get(place)) {
@@ -643,7 +797,7 @@ fn picked(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, field: Rect, line: &Line, ch
         (State::Given(_), None) if !adds => (tr("No value"), p.text_muted),
         (State::Null, _) => ("null".to_string(), p.text_muted),
         (State::NotShown, _) => (tr("not shown"), p.text_muted),
-        (State::Given(_) | State::ReadOnly(_) | State::Stuck(..), _) => (String::new(), p.text_muted),
+        (State::Given(_) | State::ReadOnly(_) | State::Stuck(..) | State::Data(_), _) => (String::new(), p.text_muted),
     };
     let said = match &line.state {
         _ if adds => fmt(&tr("Add a value of {name}"), &[("name", &line.name)]),
@@ -764,7 +918,7 @@ fn pick_from(
 /// or one typed over a value that went, a field of its own after theirs, the keyboard going with it: an
 /// agent may have added or taken some meanwhile. With none left, they start at the one field there is.
 fn follow(ui: &egui::Ui, frame: &mut Frame, feature: Uuid, held: usize) {
-    let Frame { was, keyed, .. } = frame;
+    let Frame { was, keyed, scope, .. } = frame;
     let focused = ui.memory(egui::Memory::focused);
     let mut edits: Vec<&mut SlotEdit> = was.iter_mut().filter(|e| e.feature == feature).collect();
     // One whose value is back goes back to it, unless another is typed over that value by now.
@@ -773,8 +927,8 @@ fn follow(ui: &egui::Ui, frame: &mut Frame, feature: Uuid, held: usize) {
     for e in edits {
         let place = if e.adds || e.over >= held || taken.contains(&e.over) { after.next().unwrap_or(held) } else { e.over };
         taken.push(place);
-        if e.place != place && focused == Some(egui_id(&value_id(feature, e.place))) {
-            refocus(ui, keyed, &value_id(feature, e.place), &value_id(feature, place));
+        if e.place != place && focused == Some(egui_id(&value_id(scope, feature, e.place))) {
+            refocus(ui, keyed, &value_id(scope, feature, e.place), &value_id(scope, feature, place));
         }
         e.place = place;
         if e.adds {
@@ -820,8 +974,8 @@ struct Pressed {
 /// before drew it. What is typed is no such change, as a field gives up the keyboard only as the pointer
 /// comes up, and is written after this. Gives whether it took any back.
 fn unpressed(cx: &Ctx, ui: &egui::Ui, frame: &mut Frame, shown: (Uuid, Option<Uuid>), lines: Vec<Line>) -> bool {
-    let key = egui_id(&format!("{SLOT_ID}.pressed"));
-    let drawn = egui_id(&format!("{SLOT_ID}.drawn"));
+    let key = egui_id(&format!("{}.pressed", frame.scope));
+    let drawn = egui_id(&format!("{}.drawn", frame.scope));
     let (revision, asked) = (revision(cx), frame.asked.len());
     let now = |feature: Uuid| {
         let line = lines.iter().find(|l| l.feature == feature)?.clone();
@@ -886,7 +1040,7 @@ fn several(
             let n = (place + 1).to_string();
             let hint = fmt(&tr("Remove value {n} of {name}"), &[("n", &n), ("name", &line.name)]);
             let middle = pos2(left + width - 12.0, y + FIELD / 2.0);
-            if icon_button(cx, ui, p, middle, &remove_id(line.feature, place), (&icons::CLOSE, &hint), line.feature, frame) {
+            if icon_button(cx, ui, p, middle, &remove_id(&frame.scope, line.feature, place), (&icons::CLOSE, &hint), line.feature, frame) {
                 frame.asked.push((line.feature, Act::Remove(place)));
             }
         }
@@ -1014,7 +1168,7 @@ struct Value<'a> {
 #[allow(clippy::too_many_arguments, reason = "a field is drawn at its place for its line, its value and the frame's edits")]
 fn typed(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, at: Rect, line: &Line, value: Value<'_>, frame: &mut Frame) -> f32 {
     let Value { place, of, text: current, hint, said } = value;
-    let id = value_id(line.feature, place);
+    let id = value_id(&frame.scope, line.feature, place);
     let edit = frame.was.iter().position(|e| e.feature == line.feature && e.place == place).map(|i| frame.was.swap_remove(i));
     let mut text = edit.as_ref().map_or(current, |e| e.text.as_str()).to_string();
     let before = text.clone();
@@ -1104,24 +1258,35 @@ fn held(cx: &Ctx, object: Uuid, feature: Uuid) -> Had {
     Had { of_type, values, kept_as: line.values.iter().map(|v| store.class_of(*v).ok()).collect() }
 }
 
-/// `held` as `uml.slot.set` takes values; none for no slot, for null alone, and for a read-only value or more
-/// values than it takes, which what is typed or picked replaces whole.
-fn given(held: &[ReadBack]) -> Vec<Option<String>> {
-    if held == [ReadBack::Null] || held.len() > archforge_uml::applications::MAX_VALUES {
-        return Vec::new();
+/// `held` as `uml.slot.set` takes values, a data value by its id alone, which keeps it as it is (AR-949);
+/// none for no slot and for null alone. None where they cannot be given again: a value only read, or
+/// more values than it takes.
+fn given(held: &[ReadBack]) -> Option<Vec<Json>> {
+    if held == [ReadBack::Null] {
+        return Some(Vec::new());
+    }
+    if held.len() > archforge_uml::applications::MAX_VALUES {
+        return None;
     }
     let text = |v: &ReadBack| match v {
-        ReadBack::Text(text) => Some(Some(text.clone())),
-        ReadBack::Object(id) => Some(Some(id.to_string())),
-        ReadBack::Null => Some(None),
+        ReadBack::Text(text) => Some(json!(text)),
+        ReadBack::Object(id) => Some(json!(id.to_string())),
+        ReadBack::Null => Some(Json::Null),
+        ReadBack::Data(id) => Some(json!({ "id": id.to_string() })),
         ReadBack::ReadOnly(_) => None,
     };
-    held.iter().map(text).collect::<Option<_>>().unwrap_or_default()
+    held.iter().map(text).collect()
+}
+
+/// [`given`] for what is typed or picked over `held`: values that cannot be given again, which only
+/// *Replace…* edits, it replaces whole (AR-954).
+fn given_over(held: &[ReadBack]) -> Vec<Json> {
+    given(held).unwrap_or_default()
 }
 
 /// Gives `object` the values `values` of `feature`, or clears its slot when there are none. A slot
 /// that goes while it is the selection leaves the selection on its object, whose panel this is.
-fn write(cx: &mut Ctx, object: Uuid, feature: Uuid, values: &[Option<String>]) -> Result<(), String> {
+fn write(cx: &mut Ctx, object: Uuid, feature: Uuid, values: &[Json]) -> Result<(), String> {
     let mut params = json!({ "object": object.to_string(), "feature": feature.to_string() });
     if !values.is_empty() {
         params["values"] = json!(values);
@@ -1184,7 +1349,7 @@ pub(crate) fn unkept(store: &Store, edit: &SlotEdit) -> bool {
     let there = match read(*over) {
         ReadBack::Text(text) => text,
         ReadBack::Object(id) => id.to_string(),
-        ReadBack::Null | ReadBack::ReadOnly(_) => return typed,
+        ReadBack::Null | ReadBack::ReadOnly(_) | ReadBack::Data(_) => return typed,
     };
     // Where what is typed replaces the values whole ([`given`]), it is in the place of none of them.
     let replaces =
@@ -1205,12 +1370,12 @@ fn commit(cx: &mut Ctx, edit: &SlotEdit) -> Result<bool, Unwritten> {
         return Ok(false);
     }
     let now = held(cx, edit.object, edit.feature);
-    let mut values = given(&now.values);
+    let mut values = given_over(&now.values);
     let had = values.len();
     // One more goes after whatever there is, but for an attribute of another type it is another value.
     let follows = edit.adds && now.of_type == edit.was.of_type && (had > 0 || now.values.is_empty());
     let place = if follows { had } else { edit.over };
-    let typed = (!edit.text.is_empty()).then(|| Some(edit.text.clone()));
+    let typed = (!edit.text.is_empty()).then(|| json!(edit.text));
     if !follows && now != edit.was {
         // Entered again, it goes where its field stands now ([`done`]).
         let whole = had == 0 && !now.values.is_empty();
@@ -1246,7 +1411,16 @@ fn written_over<'a>(cx: &Ctx, edits: impl Iterator<Item = &'a mut SlotEdit>, key
 /// keyboard in its field or on what takes it away, move up with it. One typed over other values than those
 /// it had `before` keeps the place it is for, as that is among those. The keyboard on what took the value
 /// away goes to the field there now, so the next Enter takes no other.
-fn moved_up<'a>(ui: &egui::Ui, edits: impl Iterator<Item = &'a mut SlotEdit>, keyed: &mut Option<Keyed>, feature: Uuid, place: usize, before: &Had) {
+#[allow(clippy::too_many_arguments, reason = "the edits and the keyboard follow a value of a frame's line")]
+fn moved_up<'a>(
+    ui: &egui::Ui,
+    scope: &str,
+    edits: impl Iterator<Item = &'a mut SlotEdit>,
+    keyed: &mut Option<Keyed>,
+    feature: Uuid,
+    place: usize,
+    before: &Had,
+) {
     for e in edits.filter(|e| e.feature == feature) {
         e.place -= usize::from(e.place > place);
         e.over -= usize::from(e.over > place && (e.adds || e.was == *before));
@@ -1255,13 +1429,13 @@ fn moved_up<'a>(ui: &egui::Ui, edits: impl Iterator<Item = &'a mut SlotEdit>, ke
     let last = before.values.len().saturating_sub(2);
     let at = |id: &String| focused == egui_id(id);
     let moved = (place..=archforge_uml::applications::MAX_VALUES).find_map(|from| {
-        let (field, remove) = (value_id(feature, from), remove_id(feature, from));
+        let (field, remove) = (value_id(scope, feature, from), remove_id(scope, feature, from));
         if from == place {
-            at(&remove).then(|| (remove, value_id(feature, place.min(last))))
+            at(&remove).then(|| (remove, value_id(scope, feature, place.min(last))))
         } else if at(&field) {
-            Some((field, value_id(feature, from - 1)))
+            Some((field, value_id(scope, feature, from - 1)))
         } else {
-            at(&remove).then(|| (remove, remove_id(feature, from - 1)))
+            at(&remove).then(|| (remove, remove_id(scope, feature, from - 1)))
         }
     });
     if let Some((from, to)) = moved {
@@ -1269,11 +1443,11 @@ fn moved_up<'a>(ui: &egui::Ui, edits: impl Iterator<Item = &'a mut SlotEdit>, ke
     }
 }
 
-/// Does what `frame` left and asked; gives what is still being typed. `diagram` is the open one that
-/// shows the object.
-fn done(cx: &mut Ctx, ui: &egui::Ui, frame: Frame, diagram: Option<Uuid>) -> Vec<SlotEdit> {
-    let Frame { object, mut open, written, asked, mut keyed, .. } = frame;
-    let mut went = None;
+/// Does what `frame` left and asked; gives what is still being typed, and whether a menu opened. `diagram`
+/// is the open one that shows the object.
+fn done(cx: &mut Ctx, ui: &egui::Ui, frame: Frame, diagram: Option<Uuid>) -> (Vec<SlotEdit>, bool) {
+    let Frame { object, scope, mut open, written, asked, mut keyed, .. } = frame;
+    let (mut went, mut opened_now) = (None, false);
     let mut written = std::collections::VecDeque::from(written);
     while let Some(edit) = written.pop_front() {
         let before = held(cx, object, edit.feature);
@@ -1281,7 +1455,7 @@ fn done(cx: &mut Ctx, ui: &egui::Ui, frame: Frame, diagram: Option<Uuid>) -> Vec
             Ok(gone) => {
                 cx.panels.notice = None;
                 if gone {
-                    moved_up(ui, open.iter_mut().chain(&mut written), &mut keyed, edit.feature, edit.over, &before);
+                    moved_up(ui, &scope, open.iter_mut().chain(&mut written), &mut keyed, edit.feature, edit.over, &before);
                     went = Some((edit.feature, edit.over));
                 }
                 written_over(cx, open.iter_mut().chain(&mut written), &mut keyed, object, edit.feature, &before);
@@ -1307,10 +1481,11 @@ fn done(cx: &mut Ctx, ui: &egui::Ui, frame: Frame, diagram: Option<Uuid>) -> Vec
                 // With one before it gone as the click took the keyboard, the place is another value's.
                 if went.is_none_or(|(of, gone)| of != feature || gone > place) {
                     cx.panels.menu = Some(menu);
+                    opened_now = true;
                     opens(cx, ui, menu, object, feature, place);
                     if menu.index_in(menus::SLOT_OBJECT).is_some() {
                         crate::uml_object_pick::open(cx);
-                        let id = egui_id(&value_id(feature, place));
+                        let id = egui_id(&value_id(&scope, feature, place));
                         ui.memory_mut(|m| m.request_focus(id));
                         keyed = Some(Keyed { id, object, feature, seen: Seen::of(cx, object, feature) });
                     }
@@ -1320,10 +1495,10 @@ fn done(cx: &mut Ctx, ui: &egui::Ui, frame: Frame, diagram: Option<Uuid>) -> Vec
             }
             Act::Open => {
                 let was = held(cx, object, feature);
-                let place = given(&was.values).len();
+                let place = given_over(&was.values).len();
                 open.retain(|e| e.feature != feature || e.place != place);
                 open.push(SlotEdit { object, feature, place, over: place, adds: place > 0, was: was.clone(), text: String::new(), refused: None });
-                let id = egui_id(&value_id(feature, place));
+                let id = egui_id(&value_id(&scope, feature, place));
                 ui.memory_mut(|m| m.request_focus(id));
                 keyed = Some(Keyed { id, object, feature, seen: Seen { at: revision(cx), had: std::sync::Arc::new(was) } });
                 continue;
@@ -1336,7 +1511,10 @@ fn done(cx: &mut Ctx, ui: &egui::Ui, frame: Frame, diagram: Option<Uuid>) -> Vec
                     _ => place,
                 };
                 let before = held(cx, object, feature);
-                let mut values = given(&before.values);
+                let Some(mut values) = given(&before.values) else {
+                    cx.panels.notice = Some(tr(UNGIVEN));
+                    continue;
+                };
                 if place >= values.len() {
                     continue;
                 }
@@ -1344,11 +1522,18 @@ fn done(cx: &mut Ctx, ui: &egui::Ui, frame: Frame, diagram: Option<Uuid>) -> Vec
                 let out = others_stay(cx, object, feature, place).and_then(|()| write(cx, object, feature, &values));
                 if out.is_ok() {
                     open.retain(|e| e.feature != feature || e.place != place);
-                    moved_up(ui, open.iter_mut(), &mut keyed, feature, place, &before);
+                    moved_up(ui, &scope, open.iter_mut(), &mut keyed, feature, place, &before);
                     written_over(cx, open.iter_mut(), &mut keyed, object, feature, &before);
                 }
                 out
             }
+            Act::AddData => match given(&held(cx, object, feature).values) {
+                Some(mut values) => {
+                    values.push(json!({ "fields": {} }));
+                    write(cx, object, feature, &values)
+                }
+                None => Err(tr(UNGIVEN)),
+            },
             Act::ShowType(on) => {
                 let Some(diagram) = diagram.filter(|_| !emptied(cx)) else { continue };
                 let params = json!({ "diagram": diagram.to_string(), "object": object.to_string(), "feature": feature.to_string(), "show": on });
@@ -1359,18 +1544,18 @@ fn done(cx: &mut Ctx, ui: &egui::Ui, frame: Frame, diagram: Option<Uuid>) -> Vec
                 // attribute; refused, it takes nothing.
                 let before = held(cx, object, feature);
                 let (mut stay, mut picked) = (Ok(()), None);
-                let values: Vec<Option<String>> = match act {
+                let values: Vec<Json> = match act {
                     Act::Pick(place, choice) => {
                         picked = Some(place);
-                        let mut values = given(&before.values);
+                        let mut values = given_over(&before.values);
                         if !values.is_empty() {
                             stay = others_stay(cx, object, feature, place);
                         }
                         let end = (place + 1).min(values.len());
-                        values.splice(place.min(end)..end, [Some(choice)]);
+                        values.splice(place.min(end)..end, [json!(choice)]);
                         values
                     }
-                    Act::Null => vec![None],
+                    Act::Null => vec![Json::Null],
                     _ if emptied(cx) => {
                         open.retain(|e| e.feature != feature);
                         continue;
@@ -1387,15 +1572,15 @@ fn done(cx: &mut Ctx, ui: &egui::Ui, frame: Frame, diagram: Option<Uuid>) -> Vec
         };
         cx.panels.notice = out.err();
     }
-    ui.memory_mut(|m| m.data.insert_temp(egui_id(KEYED), keyed));
-    open
+    ui.memory_mut(|m| m.data.insert_temp(egui_id(&format!("{scope}.keyed")), keyed));
+    (open, opened_now)
 }
 
 /// Ends what is typed for an object that is neither `subject`, the selection, nor holds it as one of its
-/// slots: written where it was typed, as leaving its field would, for the click that moves the selection
-/// draws the next object before the field can see it lose the keyboard. What was refused goes; what is not
-/// written now is said in the panel's notice, with the object's name and the text, as its field is gone. A
-/// version shown takes nothing typed for the model.
+/// slots, a data value's for the object that holds it (AR-949): written where it was typed, as leaving its
+/// field would, for the click that moves the selection draws the next object before the field can see it
+/// lose the keyboard. What was refused goes; what is not written now is said in the panel's notice, with
+/// the object's name and the text, as its field is gone. A version shown takes nothing typed for the model.
 pub(crate) fn finish(cx: &mut Ctx, subject: Option<Uuid>) {
     let Some(uml) = uml_mut(cx.notation_states).filter(|uml| !uml.slots.is_empty()) else { return };
     let typed = std::mem::take(&mut uml.slots);
@@ -1403,7 +1588,8 @@ pub(crate) fn finish(cx: &mut Ctx, subject: Option<Uuid>) {
     let holds = |s: Obj| archforge_uml::objects::object_of(store, s).and_then(|o| store.uuid(o).ok());
     let object = subject.and_then(|id| store.by_uuid(id).and_then(holds).or(Some(id)));
     let gone = |e: &SlotEdit| store.by_uuid(e.object).is_none();
-    let (stay, left): (Vec<_>, Vec<_>) = typed.into_iter().partition(|e| Some(e.object) == object && !gone(e));
+    let holder = |e: &SlotEdit| store.by_uuid(e.object).map(|o| archforge_uml::data_values::root(store, o)).and_then(|o| store.uuid(o).ok());
+    let (stay, left): (Vec<_>, Vec<_>) = typed.into_iter().partition(|e| holder(e) == object && !gone(e));
     let left: Vec<(bool, SlotEdit)> = left.into_iter().map(|e| (gone(&e), e)).collect();
     if let Some(uml) = uml_mut(cx.notation_states) {
         uml.slots = stay;
@@ -1431,5 +1617,5 @@ pub(crate) fn finish(cx: &mut Ctx, subject: Option<Uuid>) {
 /// test.
 #[cfg(feature = "snapshot")]
 pub(crate) fn texts() -> impl Iterator<Item = &'static str> {
-    [QUOTES, LEFT_OVER, SEVERAL, GONE, OTHER, LOST, CHANGED, ALL_CHANGED, RETYPED, OBJECT_GONE, PASTE_TOO_LONG, MEANWHILE].into_iter()
+    [QUOTES, LEFT_OVER, SEVERAL, GONE, OTHER, LOST, CHANGED, ALL_CHANGED, RETYPED, OBJECT_GONE, UNGIVEN, PASTE_TOO_LONG, MEANWHILE].into_iter()
 }

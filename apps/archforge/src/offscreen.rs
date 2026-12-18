@@ -399,6 +399,12 @@ screens! {
     /// The same in the narrowest Properties, with two attributes of long names, one with a long value
     /// (AR-954).
     "workspace-slot-editor-narrow" => WorkspaceSlotEditorNarrow,
+    /// The same with rex's home, an Address, set field by field (AR-949): its card writes `home = (street
+    /// = "Crown Street 14", city = "Springfield")`, and its Properties list the line of home with a line
+    /// for each field of its data value under it, stood in.
+    "workspace-slot-editor-nested" => WorkspaceSlotEditorNested,
+    /// The same with the street of rex's home being typed in its field (AR-949).
+    "workspace-slot-editor-nested-typing" => WorkspaceSlotEditorNestedTyping,
     /// rex : Dog selected on Family's object diagram, the list of its owner open: not shown, then jim,
     /// ticked, ann, sue, one without a name by its header and tom (AR-963).
     "workspace-object-picker" => WorkspaceObjectPicker,
