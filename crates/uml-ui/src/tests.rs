@@ -5416,6 +5416,63 @@ fn an_objects_properties_rename_reclassify_and_move_it_one_undo_step_each() {
     }
 }
 
+/// An object's Value (AR-926), between its Classifiers and its Slots: typed and entered it is the
+/// object's specification, one undo step, read back into the field; a value none of its classifiers
+/// reads is refused under the field, which keeps the text, and nothing changes; emptied, it is
+/// cleared; Escape gives the typing up; and a value typed and left by moving the selection is
+/// written. In light and dark.
+#[test]
+fn an_objects_value_is_typed_in_its_properties_and_refused_under_its_field() {
+    for theme in [Appearance::Light, Appearance::Dark] {
+        let (mut tc, ids) = objects_model(0, true);
+        let integer = named(&tc, archforge_uml::PRIMITIVE_TYPE, "Integer");
+        let snapshots = ids["Snapshots"].to_string();
+        let made = run(&mut tc, "uml.object.add", serde_json::json!({ "package": snapshots, "name": "n", "classifiers": [integer.to_string()] }));
+        let n = Uuid::parse(made.unwrap()["id"].as_str().unwrap()).unwrap();
+        let mut h = properties(tc, theme, egui::vec2(900.0, 900.0));
+        select(h.state_mut(), &n.to_string());
+        h.run();
+        let value = |h: &Harness<'static, TestContext>| {
+            let st = h.state().session.as_ref().unwrap().doc();
+            archforge_uml::objects::specification(st, st.by_uuid(n).unwrap()).map(|v| archforge_uml::values::text(st, v))
+        };
+        let order = self::ids(&h);
+        let at = |id: &str| order.iter().position(|e| e == id).unwrap_or_else(|| panic!("{theme:?}: no {id}"));
+        assert!(
+            at(&format!("{}.{integer}.remove", crate::uml_objects::CLASSIFIER_ROW_ID)) < at(crate::uml_objects::VALUE_ID),
+            "after the classifiers"
+        );
+        assert!(painted(&h).iter().any(|t| t == "No value"), "{theme:?}: its hint while it has none");
+        let before = revision(h.state());
+        retype(&mut h, crate::uml_objects::VALUE_ID, "abc");
+        key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+        assert_eq!((value(&h), revision(h.state())), (None, before), "{theme:?}: refused, nothing changes");
+        assert!(painted(&h).iter().any(|t| t == "abc is no value of Integer."), "{theme:?}: {:?}", painted(&h));
+        assert!(self::ids(&h).contains(&format!("{}.refusal", crate::uml_objects::VALUE_ID)), "{theme:?}: said under the field");
+        retype(&mut h, crate::uml_objects::VALUE_ID, "42");
+        key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+        assert_eq!((value(&h).as_deref(), revision(h.state())), (Some("42"), before + 1), "{theme:?}: one step");
+        assert!(!self::ids(&h).contains(&format!("{}.refusal", crate::uml_objects::VALUE_ID)), "{theme:?}: the refusal goes");
+        assert!(painted(&h).iter().any(|t| t == "42"), "{theme:?}: read back into the field");
+        h.state_mut().session.as_mut().unwrap().undo().unwrap();
+        h.run();
+        assert_eq!(value(&h), None, "{theme:?}: undone");
+        h.state_mut().session.as_mut().unwrap().redo().unwrap();
+        h.run();
+        retype(&mut h, crate::uml_objects::VALUE_ID, "7");
+        key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+        assert_eq!(value(&h).as_deref(), Some("42"), "{theme:?}: Escape gives it up");
+        assert!(uml(h.state()).object_value.is_none(), "{theme:?}");
+        retype(&mut h, crate::uml_objects::VALUE_ID, "");
+        key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+        assert_eq!(value(&h), None, "{theme:?}: emptied, cleared");
+        retype(&mut h, crate::uml_objects::VALUE_ID, "9");
+        select(h.state_mut(), &ids["don"].to_string());
+        h.run();
+        assert_eq!(value(&h).as_deref(), Some("9"), "{theme:?}: written as the selection moved on");
+    }
+}
+
 /// Deleting an object says what goes with it, its slots counted, `2 slots go with it.`; an
 /// anonymous one is named by its header; a slot is not deleted on its own, and Models says why.
 #[test]

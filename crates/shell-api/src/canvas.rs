@@ -15,7 +15,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use archforge_diagram::figure::{CardTitle, EndMark, Line};
+use archforge_diagram::figure::{CardTitle, EndMark, Line, VALUE_GAP, VALUE_LEAD};
 use archforge_diagram::grid::bounds_of;
 use archforge_diagram::{Grid, diagram, edge, node, point, style};
 use archforge_mof::{Obj, Store, Uuid, Value};
@@ -1219,13 +1219,15 @@ pub fn package_frame(paint: &egui::Painter, p: &Palette, rect: Rect, tab: Rect, 
 /// A card's title set on one line, as [`title_line`] lays it out.
 pub struct TitleLine {
     galley: std::sync::Arc<egui::Galley>,
-    /// Whether it was cut to its room.
+    /// Whether it was cut to its room, its value too (AR-926).
     pub cut: bool,
     ty: Type,
     inks: [ux::Colour; 2],
     /// Where the underline turns from the name's ink to the rest's, from the line's start; none for
     /// a title that has no underline.
     split: Option<f32>,
+    /// An instance's value after the title, with where its box starts from the line's (AR-926).
+    value: Option<(std::sync::Arc<egui::Galley>, Vec2)>,
 }
 
 /// Lays `title` out on one line in `ty` and the card palette `p`, to be no wider than `room`. An
@@ -1233,8 +1235,56 @@ pub struct TitleLine {
 /// end. An instance's title is its name in `ty`, then what it is an instance of in the same size,
 /// regular and in the secondary ink, an abstract classifier slanted, all of it underlined. Where
 /// that is too wide the name is cut, and what it is an instance of stays whole; only where that
-/// leaves no room for an ellipsis is the whole line cut at its end.
+/// leaves no room for an ellipsis is the whole line cut at its end. An instance's value follows
+/// after a gap, `= "S. Crown Street"`, small, regular, in the secondary ink and not underlined, on
+/// the title's baseline (AR-926): the name is cut before it, then the value at its end,
+/// and only then what the instance is an instance of; with no room for the value's ellipsis it is
+/// left out.
 pub fn title_line(painter: &egui::Painter, title: &CardTitle, ty: Type, p: &Palette, slanted: bool, room: f32) -> TitleLine {
+    let Some(value) = title.value() else { return title_alone(painter, title, ty, p, slanted, room) };
+    let small = Type { semibold: false, ..types::SMALL.scaled(ty.size / types::SECTION.size) };
+    let gap = VALUE_GAP * ty.size;
+    let written = format!("{VALUE_LEAD}{value}");
+    let set = |width: f32| ux::galley(painter, &written, small, p.text_secondary, Some(width.max(0.0)));
+    let whole = ux::galley(painter, &written, small, p.text_secondary, None);
+    let title_room = (room - gap - glyphs_end(&whole)).max(least_title(painter, title, ty, p, slanted));
+    let line = title_alone(painter, title, ty, p, slanted, title_room);
+    let left = room - gap - glyphs_end(&line.galley);
+    let shows_past_lead =
+        |g: &egui::Galley| g.rows.first().is_some_and(|r| r.glyphs.iter().filter(|glyph| glyph.chr != '…').count() > VALUE_LEAD.chars().count());
+    // egui lets a text cut at a width run half a point over it, so the whole point below is tried too.
+    let mut cuts = std::iter::once(whole).chain([left, (left - 0.5).floor()].into_iter().map(set));
+    let Some(shown) = cuts.find(|g| glyphs_end(g) <= left && shows_past_lead(g)) else {
+        return TitleLine { cut: true, ..title_alone(painter, title, ty, p, slanted, room) };
+    };
+    let baseline = |g: &egui::Galley| g.rows.first().and_then(|r| r.glyphs.first().map(|glyph| r.pos.y + glyph.pos.y)).unwrap_or(0.0);
+    let at = vec2(glyphs_end(&line.galley) + gap, baseline(&line.galley) - baseline(&shown));
+    TitleLine { cut: line.cut || shown.elided, value: Some((shown, at)), ..line }
+}
+
+/// Where the last glyph of `g`'s first row ends, from its start.
+fn glyphs_end(g: &egui::Galley) -> f32 {
+    g.rows.first().and_then(|r| r.glyphs.last()).map_or(0.0, |glyph| glyph.max_x())
+}
+
+/// How wide `title` is at its least before what it is an instance of is cut: an ellipsis for its
+/// name, then the rest whole ([`title_alone`]).
+fn least_title(painter: &egui::Painter, title: &CardTitle, ty: Type, p: &Palette, slanted: bool) -> f32 {
+    let parts = title.parts();
+    let own = parts.iter().take_while(|part| part.own).count();
+    let run = |text, own: bool, part_slanted: bool| Run {
+        text,
+        ty: Type { semibold: own && ty.semibold, ..ty },
+        color: if own { p.text } else { p.text_secondary },
+        slanted: slanted || part_slanted,
+    };
+    let runs: Vec<Run<'_>> =
+        (own > 0).then(|| run("…", true, false)).into_iter().chain(parts.iter().skip(own).map(|part| run(part.text, false, part.slanted))).collect();
+    glyphs_end(&ux::laid_out(painter, &runs, None, 1, true))
+}
+
+/// [`title_line`] without an instance's value: the title alone, as a card shows it from afar too.
+fn title_alone(painter: &egui::Painter, title: &CardTitle, ty: Type, p: &Palette, slanted: bool, room: f32) -> TitleLine {
     let inks = [p.text, p.text_secondary];
     let parts = title.parts();
     let runs: Vec<Run<'_>> = parts
@@ -1250,11 +1300,11 @@ pub fn title_line(painter: &egui::Painter, title: &CardTitle, ty: Type, p: &Pale
     let lay = |runs: &[Run<'_>], width: Option<f32>| ux::laid_out(painter, runs, width, 1, instance);
     let whole = lay(&runs, Some(room));
     let cut = whole.elided || whole.size().x > room;
-    let line = |galley, cut, split| TitleLine { galley, cut, ty, inks, split };
+    let line = |galley, cut, split| TitleLine { galley, cut, ty, inks, split, value: None };
     if !instance {
         return line(whole, cut, None);
     }
-    let end = |g: &egui::Galley| g.rows.first().and_then(|r| r.glyphs.last()).map_or(0.0, |glyph| glyph.max_x());
+    let end = glyphs_end;
     let own = parts.iter().take_while(|part| part.own).count();
     let (name, rest) = runs.split_at(own);
     let (Some(named), false) = (name.first(), rest.is_empty()) else {
@@ -1263,16 +1313,20 @@ pub fn title_line(painter: &egui::Painter, title: &CardTitle, ty: Type, p: &Pale
     };
     if cut {
         let left = room - end(&lay(rest, None));
-        // egui wraps at a whole point and lets a text run half a point over it, so a name that does so
-        // is cut at the whole point below; an ellipsis is the least of it.
-        let mut shorter = [left, (left - 0.5).floor()]
+        // egui wraps at a whole point and lets a text run half a point over it, and a name set again
+        // with the rest may take a fraction more than alone, so the name is cut at each of the whole
+        // points below too, the first whose line fits taken; an ellipsis is the least of it.
+        let shorter = [left, (left - 0.5).floor(), (left - 1.5).floor()]
             .into_iter()
             .map(|width| lay(name, Some(width)))
             .chain(std::iter::once_with(|| lay(&[Run { text: "…", ..*named }], None)));
-        if let Some(short) = shorter.find(|g| end(g) <= left) {
+        let set_again = shorter.map(|short| {
             let text: String = short.rows.iter().flat_map(|r| &r.glyphs).map(|glyph| glyph.chr).collect();
             let joined: Vec<Run<'_>> = std::iter::once(Run { text: &text, ..*named }).chain(rest.iter().copied()).collect();
-            return line(lay(&joined, None), text != named.text, Some(end(&short)));
+            (lay(&joined, None), text != named.text, end(&short))
+        });
+        if let Some((joined, cut, split)) = set_again.into_iter().find(|(joined, ..)| end(joined) <= room) {
+            return line(joined, cut, Some(split));
         }
     }
     // Cut inside the name, the line ends in the name's ink.
@@ -1283,15 +1337,20 @@ pub fn title_line(painter: &egui::Painter, title: &CardTitle, ty: Type, p: &Pale
 }
 
 impl TitleLine {
-    /// The size of the box the title takes ([`TitleLine::paint`]).
+    /// The size of the box the title takes ([`TitleLine::paint`]), its value's among it.
     pub fn size(&self) -> Vec2 {
-        self.galley.size()
+        let own = self.galley.size();
+        self.value.as_ref().map_or(own, |(g, at)| vec2(at.x + g.size().x, own.y.max(at.y + g.size().y)))
     }
 
-    /// Draws the title with its line box's top-left corner at `at`, and gives the box it took.
+    /// Draws the title with its line box's top-left corner at `at`, and gives the box it took: its
+    /// value first, then the title over its underline.
     pub fn paint(self, painter: &egui::Painter, at: Pos2) -> Rect {
-        let rect = Rect::from_min_size(at, self.galley.size());
+        let rect = Rect::from_min_size(at, self.size());
         let [own, rest] = self.inks;
+        if let Some((value, from)) = self.value {
+            painter.galley(at + from, value, rest.into());
+        }
         if let Some(split) = self.split {
             ux::underline_split(painter, at, &self.galley, self.ty, split, own, rest);
         }
@@ -1306,7 +1365,7 @@ impl TitleLine {
 /// it was cut, for the card to show it whole on hover.
 pub fn name_from_afar(inner: &egui::Painter, title: &CardTitle, rect: Rect, z: f32, p: &Palette) -> (Rect, bool) {
     let room = (rect.width() - 2.0 * CARD_INSET * z).max(0.0);
-    let line = title_line(inner, title, types::SECTION.scaled(z.max(DETAIL_ZOOM)), p, false, room);
+    let line = title_alone(inner, title, types::SECTION.scaled(z.max(DETAIL_ZOOM)), p, false, room);
     let (at, cut) = (Rect::from_center_size(rect.center(), line.size()), line.cut);
     (line.paint(inner, at.min), cut)
 }

@@ -8,7 +8,8 @@ bodies and editors for members, ends, constraints, qualifiers, template paramete
 nested classifiers, generalization sets, profiles and the stereotypes applied, its objects, rows
 of their package after its classifiers and generalization sets, each its header, `don : Person`,
 which the search finds it by (AR-936), opening onto its slots, with Properties for its name,
-package and classifiers (AR-969) and its Slots, a line for each attribute its classifiers have or
+package and classifiers (AR-969), its value, typed and written as its field is left, a refusal kept
+under it with the text (AR-926), and its Slots, a line for each attribute its classifiers have or
 inherit, set or not, with the control its type gives it, null, Clear and the open diagram's choice to
 show its type (AR-954), a value that is an object picked by its header from a list that filters as it
 is typed into (`uml_object_pick`, AR-963), and a classifier's instances at the end of its Properties, a

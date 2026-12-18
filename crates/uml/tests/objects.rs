@@ -4,14 +4,15 @@
 //! slots by `element.remove`. A classifier no object takes, a name another object of the package
 //! has whatever the case, and a value a reclassification would strand are refused, each with its
 //! reason typed, changing nothing. A stereotype application stays out of reach. An object is placed
-//! on a package's diagram as a card headed by its underlined title (AR-942).
+//! on a package's diagram as a card headed by its underlined title (AR-942), its value after it
+//! (AR-926).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_diagram::figure::{CARD_HEADER, CARD_INSET, CardTitle, Text, TitleClassifier, Tone};
 use archforge_diagram::rules::MAX_SIZE;
 use archforge_diagram::{Notation, ProjectView};
 use archforge_engine::{CommandError, EngineError, Instance, Options, Reason, Session};
-use archforge_mof::{CompositeSlabs, Obj, Store, Uuid, Value, rows};
+use archforge_mof::{ClassId, CompositeSlabs, Obj, Store, Uuid, Value, rows};
 use archforge_uml::values::{self, Value as Given};
 use archforge_uml::{
     ALONE, CLASSIFIERS, INSTANCE_SPECIFICATION, OBJECT_MIN_WIDTH, SLOT, STRUCTURE_DIAGRAM, UmlNotation, class, classifier, figures,
@@ -249,9 +250,9 @@ fn an_object_is_added_named_or_anonymous_with_no_one_or_two_classifiers_and_list
     let eve = run(&mut s, "uml.object.add", json!({ "package": w.sales, "name": "eve", "classifiers": [w.customer, w.payable] }));
     let customer = json!({ "id": w.customer, "name": "Customer" });
     let expected = vec![
-        json!({ "id": nobody, "name": "", "classifiers": [] }),
-        json!({ "id": don, "name": "don", "classifiers": [customer] }),
-        json!({ "id": eve, "name": "eve", "classifiers": [customer, { "id": w.payable, "name": "Payable" }] }),
+        json!({ "id": nobody, "name": "", "classifiers": [], "specification": null }),
+        json!({ "id": don, "name": "don", "classifiers": [customer], "specification": null }),
+        json!({ "id": eve, "name": "eve", "classifiers": [customer, { "id": w.payable, "name": "Payable" }], "specification": null }),
     ];
     assert_eq!(listed(&mut s, &w.sales), expected);
     assert!(listed(&mut s, &w.billing).is_empty(), "Billing holds none");
@@ -365,7 +366,7 @@ fn an_object_moves_to_another_package_keeping_its_name_and_classifiers() {
     one_step(&mut s, "uml.object.move", json!({ "object": don, "package": w.billing }));
     assert!(listed(&mut s, &w.sales).is_empty());
     let moved = listed(&mut s, &w.billing);
-    assert_eq!(moved[1], json!({ "id": don, "name": "don", "classifiers": [{ "id": w.customer, "name": "Customer" }] }));
+    assert_eq!(moved[1], json!({ "id": don, "name": "don", "classifiers": [{ "id": w.customer, "name": "Customer" }], "specification": null }));
     assert_eq!(s.view().selection, vec![obj(s.doc(), &don)], "the moved object is selected");
     let e = refusal(&mut s, "uml.object.move", json!({ "object": w.customer, "package": w.sales }));
     assert_eq!(e.message, format!("{} is not an object", w.customer));
@@ -681,7 +682,7 @@ fn an_objects_card_is_its_header_alone() {
     let outside = Text::Said("Object · {package}", vec![("package", "Sales".into())]);
     assert_eq!((card(&away).eyebrow, card(&away).elsewhere), (outside, true));
     let person = TitleClassifier { name: "Person".into(), slanted: true };
-    assert_eq!(card(&here).title, CardTitle::Instance { name: "don".into(), classifiers: vec![person] });
+    assert_eq!(card(&here).title, CardTitle::Instance { name: "don".into(), classifiers: vec![person], value: None });
     assert_eq!((card(&here).compartments, card(&here).height()), (Vec::new(), CARD_HEADER));
     assert_eq!((card(&here).tone, card(&here).slanted, card(&here).braces), (Tone::Plain, false, None));
 }
@@ -746,4 +747,193 @@ fn a_new_objects_card_is_sized_by_its_header() {
     assert_eq!((width, height), (300.0, 90.0));
     run(&mut s, "uml.object.rename", json!({ "object": object, "name": "theCustomerOfTheDecade" }));
     assert_eq!(nodes(&mut s, &d)[0]["width"], json!(needs.ceil()), "a rename keeps the card's size");
+}
+
+/// The id of the built-in type `name`, which an attribute of Order typed by it makes when there is none.
+fn built_in(s: &mut S, w: &Shop, name: &str) -> String {
+    run(s, "uml.attribute.add", json!({ "class": w.order, "name": format!("a{name}"), "type": name }));
+    let types = s.execute("uml.type.list", &json!({})).unwrap().value["types"].clone();
+    types.as_array().unwrap().iter().find(|t| t["name"] == name).unwrap()["id"].as_str().unwrap().to_string()
+}
+
+/// What the object `o` specifies, as it is kept: its value read back, the name of its type and its
+/// metaclass; none for none.
+fn specified(s: &S, o: &str) -> Option<(Given, String, ClassId)> {
+    let st = s.doc();
+    let v = objects::specification(st, obj(st, o))?;
+    let ty = st.get(v, typed_element::TYPE).unwrap().as_ref().map(|t| archforge_core::name_of(st, t)).unwrap_or_default();
+    Some((values::stored(st, v).unwrap(), ty, st.class_of(v).unwrap()))
+}
+
+/// The specification `uml.object.list` gives for the object `o` of `package`.
+fn listed_value(s: &mut S, package: &str, o: &str) -> Json {
+    listed(s, package).into_iter().find(|it| it["id"] == json!(o)).unwrap()["specification"].clone()
+}
+
+/// An object's value (UML 2.5.1 §9.9.9.5, AR-926) is set, read back and cleared, each one undo step:
+/// kept in its own specification, read by the first of its classifiers whose type reads it and typed
+/// by that one, a String's text needing no quotes, an enumeration's literal by its name, any other
+/// classifier's, and an unclassified object's, as an expression's text. Written again, the same value
+/// specification keeps it; the card writes it after `=` (Fig 9.28), and the list gives it as typed.
+#[test]
+fn an_objects_value_is_set_read_back_and_cleared() {
+    let mut s = session();
+    let w = shop(&mut s);
+    let (string, boolean) = (built_in(&mut s, &w, "String"), built_in(&mut s, &w, "Boolean"));
+    run(&mut s, "uml.literal.add", json!({ "enumeration": w.status, "name": "open" }));
+    let object = |s: &mut S, name: &str, classifiers: &[&str]| {
+        run(s, "uml.object.add", json!({ "package": w.sales, "name": name, "classifiers": classifiers }))
+    };
+    let street = object(&mut s, "streetName", &[&string]);
+    let d = diagram(&mut s, &w.sales);
+    run(&mut s, "diagram.place", json!({ "diagram": d, "element": street }));
+    let set = |s: &mut S, o: &str, typed: &str| one_step(s, "uml.object.set", json!({ "object": o, "specification": typed }));
+    set(&mut s, &street, "S. Crown Street");
+    let text = |t: &str| Given::String(t.into());
+    assert_eq!(specified(&s, &street), Some((text("S. Crown Street"), "String".into(), archforge_uml::LITERAL_STRING)));
+    assert_eq!(listed_value(&mut s, &w.sales, &street), json!("S. Crown Street"));
+    assert_eq!(nodes(&mut s, &d)[0]["title"], json!("streetName : String = \"S. Crown Street\""), "Fig 9.28");
+    let kept = objects::specification(s.doc(), obj(s.doc(), &street));
+    set(&mut s, &street, "Main Street");
+    assert_eq!(objects::specification(s.doc(), obj(s.doc(), &street)), kept, "written in place");
+    run(&mut s, "uml.object.rename", json!({ "object": street, "name": "road" }));
+    run(&mut s, "uml.object.set", json!({ "object": street, "classifiers": [string] }));
+    assert_eq!(specified(&s, &street).map(|v| v.0), Some(text("Main Street")), "left out, kept");
+    set(&mut s, &street, "  ");
+    assert_eq!((specified(&s, &street), listed_value(&mut s, &w.sales, &street)), (None, Json::Null), "an empty text clears it");
+    assert_eq!(kept.map(|v| s.doc().is_alive(v)), Some(false));
+    assert_eq!(nodes(&mut s, &d)[0]["title"], json!("road : String"));
+    let cases = [
+        (vec![w.integer.as_str()], "42", Given::Integer(42), "Integer", archforge_uml::LITERAL_INTEGER),
+        (vec![boolean.as_str()], "TRUE", Given::Boolean(true), "Boolean", archforge_uml::LITERAL_BOOLEAN),
+        (vec![w.integer.as_str(), string.as_str()], "abc", text("abc"), "String", archforge_uml::LITERAL_STRING),
+        (vec![w.integer.as_str(), string.as_str()], "7", Given::Integer(7), "Integer", archforge_uml::LITERAL_INTEGER),
+        (vec![w.person.as_str()], "Person(\"don\")", Given::Opaque("Person(\"don\")".into()), "Person", archforge_uml::OPAQUE_EXPRESSION),
+        (vec![], "x + 1", Given::Opaque("x + 1".into()), "", archforge_uml::OPAQUE_EXPRESSION),
+    ];
+    for (i, (classifiers, typed, value, ty, metaclass)) in cases.into_iter().enumerate() {
+        let o = object(&mut s, &format!("o{i}"), &classifiers);
+        set(&mut s, &o, typed);
+        assert_eq!(specified(&s, &o), Some((value, ty.to_string(), metaclass)), "{typed} for {classifiers:?}");
+        assert_eq!(listed_value(&mut s, &w.sales, &o), json!(if typed == "TRUE" { "true" } else { typed }), "read back as typed");
+    }
+    let status = object(&mut s, "state", &[&w.status]);
+    set(&mut s, &status, "Open");
+    let st = s.doc();
+    let open = archforge_uml::commands::literals(st, obj(st, &w.status))[0];
+    assert_eq!(specified(&s, &status), Some((Given::Literal(open), "Status".into(), archforge_uml::INSTANCE_VALUE)));
+    assert_eq!(listed_value(&mut s, &w.sales, &status), json!("open"));
+}
+
+/// A value no classifier of the object reads, so of a type that conforms to none of them (UML 2.5.1
+/// §9.8.3), is refused under `specification` with its reason typed, naming its classifiers, and so is
+/// one too long or past a whole number's limit; each changes nothing.
+#[test]
+fn a_value_of_none_of_the_objects_classifiers_is_refused_typed() {
+    let mut s = session();
+    let w = shop(&mut s);
+    let boolean = built_in(&mut s, &w, "Boolean");
+    let string = built_in(&mut s, &w, "String");
+    let object = |s: &mut S, classifiers: &[&str]| run(s, "uml.object.add", json!({ "package": w.sales, "classifiers": classifiers }));
+    let (count, flag, name) = (object(&mut s, &[&w.integer]), object(&mut s, &[&w.integer, &boolean]), object(&mut s, &[&string]));
+    let unfit = |value: &str, classifiers: &[&str]| Reason::SpecificationUnfit {
+        value: value.into(),
+        classifiers: classifiers.iter().map(|c| c.to_string()).collect(),
+        kept: false,
+    };
+    for (o, typed, reason) in [
+        (&count, "abc", unfit("abc", &["Integer"])),
+        (&flag, "maybe", unfit("maybe", &["Integer", "Boolean"])),
+        (
+            &count,
+            "99999999999999999999",
+            Reason::Values(Box::new(archforge_engine::Values {
+                property: "specification".into(),
+                misfit: archforge_engine::ValueMisfit::PastLimit {
+                    value: "99999999999999999999".into(),
+                    limit: archforge_engine::WholeLimit::IntegerMax { max: i64::MAX },
+                },
+            })),
+        ),
+        (
+            &name,
+            &"x".repeat(values::MAX_TEXT + 1),
+            Reason::Values(Box::new(archforge_engine::Values {
+                property: "specification".into(),
+                misfit: archforge_engine::ValueMisfit::TooLong { max: values::MAX_TEXT },
+            })),
+        ),
+    ] {
+        let e = refusal(&mut s, "uml.object.set", json!({ "object": o, "specification": typed }));
+        assert_eq!((e.key.as_deref(), e.reason), (Some("specification"), Some(reason)), "{}", e.message);
+    }
+    let e = refusal(&mut s, "uml.object.set", json!({ "object": count, "specification": "abc" }));
+    assert_eq!(e.message, "\"abc\" is no value of any of the object's classifiers, Integer");
+    let e = refusal(&mut s, "uml.object.set", json!({ "object": count, "classifiers": [boolean], "specification": "7" }));
+    assert_eq!(e.reason, Some(unfit("7", &["Boolean"])), "read in the classifiers given with it");
+}
+
+/// Reclassified, an object keeps its value while its type is, or specializes, one of the new
+/// classifiers, or none is given; else the value is read again in theirs and retyped, in place where
+/// it reads the same, and where none
+/// reads it the change is refused, typed, naming the value kept and those classifiers.
+#[test]
+fn a_reclassified_object_keeps_a_value_that_conforms_and_refuses_one_that_fits_none() {
+    let mut s = session();
+    let w = shop(&mut s);
+    let string = built_in(&mut s, &w, "String");
+    let object = |s: &mut S, classifiers: &[&str], typed: &str| {
+        let o = run(s, "uml.object.add", json!({ "package": w.sales, "classifiers": classifiers }));
+        run(s, "uml.object.set", json!({ "object": o, "specification": typed }));
+        o
+    };
+    let don = object(&mut s, &[&w.customer], "Customer(\"don\")");
+    let kept = objects::specification(s.doc(), obj(s.doc(), &don));
+    one_step(&mut s, "uml.object.set", json!({ "object": don, "classifiers": [w.person] }));
+    assert_eq!(objects::specification(s.doc(), obj(s.doc(), &don)), kept, "a Customer is a Person");
+    assert_eq!(specified(&s, &don).map(|v| v.1), Some("Customer".into()), "its type kept");
+    one_step(&mut s, "uml.object.set", json!({ "object": don, "classifiers": [] }));
+    assert_eq!(specified(&s, &don).map(|v| v.1), Some("Customer".into()), "kept by an object of no classifier");
+    one_step(&mut s, "uml.object.set", json!({ "object": don, "classifiers": [w.order] }));
+    assert_eq!(objects::specification(s.doc(), obj(s.doc(), &don)), kept, "the same text, written in place");
+    assert_eq!(specified(&s, &don).map(|v| v.1), Some("Order".into()), "and typed by the classifier that read it");
+    let answer = object(&mut s, &[&string], "42");
+    one_step(&mut s, "uml.object.set", json!({ "object": answer, "classifiers": [w.integer] }));
+    assert_eq!(specified(&s, &answer), Some((Given::Integer(42), "Integer".into(), archforge_uml::LITERAL_INTEGER)), "read again and retyped");
+    one_step(&mut s, "uml.object.set", json!({ "object": answer, "classifiers": [w.order] }));
+    assert_eq!(specified(&s, &answer), Some((Given::Opaque("42".into()), "Order".into(), archforge_uml::OPAQUE_EXPRESSION)));
+    let name = object(&mut s, &[&string], "abc");
+    let e = refusal(&mut s, "uml.object.set", json!({ "object": name, "classifiers": [w.integer] }));
+    let reason = Reason::SpecificationUnfit { value: "abc".into(), classifiers: Box::new(["Integer".into()]), kept: true };
+    assert_eq!((e.key.as_deref(), e.reason), (Some("specification"), Some(reason)));
+    assert_eq!(e.message, "the object's value \"abc\" is of none of Integer; change or clear the value first");
+    one_step(&mut s, "uml.object.set", json!({ "object": name, "classifiers": [w.integer], "specification": "" }));
+    assert_eq!(specified(&s, &name), None, "cleared with the change");
+}
+
+/// A new object's card is wide enough for its title and its value whole: Fig 9.28's
+/// `streetName : String = "S. Crown Street"` about 440 units, as its design was drawn; a value longer
+/// than a row is cut in the title, as a row is.
+#[test]
+fn a_new_objects_card_fits_its_title_and_its_value() {
+    let mut s = session();
+    let w = shop(&mut s);
+    let string = built_in(&mut s, &w, "String");
+    let d = diagram(&mut s, &w.sales);
+    let street = run(&mut s, "uml.object.add", json!({ "package": w.sales, "name": "streetName", "classifiers": [string] }));
+    run(&mut s, "uml.object.set", json!({ "object": street, "specification": "S. Crown Street" }));
+    run(&mut s, "diagram.place", json!({ "diagram": d, "element": street }));
+    let width = nodes(&mut s, &d)[0]["width"].as_f64().unwrap();
+    let st = s.doc();
+    let title = figures::card(st, obj(st, &street), obj(st, &d)).unwrap().title;
+    assert_eq!(title.value(), Some("\"S. Crown Street\""));
+    assert_eq!(width, f64::from(title.width() * 1.25 + 2.0 * CARD_INSET).ceil());
+    assert!((420.0..=460.0).contains(&width), "Fig 9.28 is drawn about 440 wide: {width}");
+    let bare = objects::title(st, obj(st, &street)).width() * 1.25 + 2.0 * CARD_INSET;
+    assert!(width > f64::from(bare) + 100.0, "the value widens it: {width} beside {bare}");
+    run(&mut s, "uml.object.set", json!({ "object": street, "specification": "S".repeat(500) }));
+    let st = s.doc();
+    let long = figures::card(st, obj(st, &street), obj(st, &d)).unwrap().title;
+    let value = long.value().unwrap();
+    assert!(value.chars().count() == 200 && value.starts_with("\"SSS") && value.ends_with('…'), "{value}");
 }

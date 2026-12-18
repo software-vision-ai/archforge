@@ -7,7 +7,8 @@
 //!
 //! An object's Properties hold its name, which renames it and, emptied, makes it anonymous; its
 //! package, a pick moving it there; and its classifiers in their order, each removed from its row and
-//! another added from the model's classifiers; then its Slots, which give it its values
+//! another added from the model's classifiers; then the Value it specifies (AR-926), typed and
+//! written as it is left, a refusal under it; then its Slots, which give it its values
 //! ([`crate::uml_slots`]). Each change is one undo step through the `uml.object.*` commands. A slot's
 //! row shows its object's panel with the slot's line marked, as a member's shows its class's.
 //!
@@ -24,7 +25,8 @@ use egui::{Rect, pos2, vec2};
 use serde_json::json;
 
 use crate::uml_classifier::Classifier;
-use crate::uml_state::menus;
+use crate::uml_state::{menus, uml, uml_mut};
+use crate::uml_values::{Field, Typed};
 use crate::ux::{self, Palette, icons, types};
 use archforge_shell_api::cx::Ctx;
 use archforge_shell_api::i18n::{fmt, tr, trn};
@@ -45,6 +47,113 @@ pub const CLASSIFIER_ADD_ID: &str = "workspace.properties.object.classifiers.add
 pub const CLASSIFIER_ROW_ID: &str = "workspace.properties.object.classifier";
 /// A classifier's Instances: each object's row is [`INSTANCE_ROW_ID`]`.{id}` (AR-970).
 pub const INSTANCE_ROW_ID: &str = "workspace.properties.class.instance";
+/// The Value field (AR-926); its refusal under it is `.refusal`.
+pub const VALUE_ID: &str = "workspace.properties.object.value";
+
+/// An object's value as typed into its Value field and not yet written, and why it was refused, when
+/// it was (AR-926).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ValueTyped {
+    pub object: Uuid,
+    pub text: String,
+    pub refused: Option<String>,
+}
+
+/// The value the object `o` specifies as it is typed, empty for none.
+fn value_text(store: &Store, o: Obj) -> String {
+    objects::specification(store, o).map(|v| archforge_uml::values::text(store, v)).unwrap_or_default()
+}
+
+/// Whether the value typed is not the one `store` has for its object.
+pub(crate) fn value_unkept(store: &Store, typed: &ValueTyped) -> bool {
+    store.by_uuid(typed.object).is_some_and(|o| value_text(store, o).trim() != typed.text.trim())
+}
+
+/// Writes `text` as the value of `object`, an empty one clearing it, one undo step; a refusal stays
+/// with the text, said under the field.
+fn write_value(cx: &mut Ctx, object: Uuid, text: String) {
+    let typed = match run_cx(cx, "uml.object.set", json!({ "object": object.to_string(), "specification": text })) {
+        Ok(_) => {
+            cx.panels.notice = None;
+            None
+        }
+        Err(why) => Some(ValueTyped { object, text, refused: Some(why) }),
+    };
+    if let Some(uml) = uml_mut(cx.notation_states) {
+        uml.object_value = typed;
+    }
+}
+
+/// Writes the value typed for an object that is no longer `subject`, the selection, or the object
+/// whose slot it is, as leaving its field would; a refusal is the panel's notice, naming the object
+/// ([`archforge_shell_api::panels::refused_on_cx`]). One refused already, or typed while only
+/// looking, goes unwritten.
+pub(crate) fn finish_value(cx: &mut Ctx, subject: Option<Uuid>) {
+    let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
+    let object = subject.map(|id| store.by_uuid(id).and_then(|s| objects::object_of(store, s)).and_then(|o| store.uuid(o).ok()).unwrap_or(id));
+    let Some(typed) = uml_mut(cx.notation_states).and_then(|uml| uml.object_value.take_if(|v| Some(v.object) != object)) else { return };
+    let unkept = cx.session.as_ref().is_some_and(|s| value_unkept(s.doc(), &typed));
+    if cx.looking_only || typed.refused.is_some() || !unkept {
+        return;
+    }
+    if let Err(why) = run_cx(cx, "uml.object.set", json!({ "object": typed.object.to_string(), "specification": typed.text })) {
+        cx.panels.notice = Some(archforge_shell_api::panels::refused_on_cx(&cx.cx_ref(), typed.object, why));
+    }
+}
+
+/// The Value field at `y` (AR-926): the value the object `o` specifies, as typed, which the card writes
+/// after `=`. What is typed is written as the field is left, an empty text clearing it; Escape gives
+/// it up; a refusal stays under it with the text. Gives the y under it.
+fn value_field(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32, o: Obj, id: Uuid) -> f32 {
+    let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return y };
+    let current = value_text(store, o);
+    let (left, width) = (r.left() + PAD, (r.width() - 2.0 * PAD).max(0.0));
+    let paint = ui.painter().clone();
+    let label = tr("Value");
+    ux::text(&paint, pos2(left, y), &label, types::CAPTION, p.text_secondary, Some(width));
+    let at = Rect::from_min_size(pos2(left, y + 17.0), vec2(width, FIELD));
+    let editing = uml(cx.notation_states).and_then(|uml| uml.object_value.clone()).filter(|v| v.object == id);
+    let mut text = editing.as_ref().map_or_else(|| current.clone(), |v| v.text.clone());
+    let refused = editing.as_ref().and_then(|v| v.refused.clone());
+    paint.rect_filled(at, 6.0, p.field);
+    crate::uml_values::forget_edit_unless_focused(ui, archforge_shell_api::widgets::egui_id(VALUE_ID));
+    let hint = tr("No value");
+    let look = Field {
+        id: VALUE_ID,
+        at,
+        right: at.right() - 8.0,
+        hint: &hint,
+        refused: refused.as_deref(),
+        said: label,
+        most: archforge_uml::values::MAX_TEXT,
+    };
+    let typed = crate::uml_values::field(cx, ui, p, look, &mut text);
+    let changed = editing.as_ref().is_none_or(|v| v.text != text);
+    let kept = match typed {
+        Typed::Cancelled => None,
+        Typed::Left { enter } if editing.is_some() && (enter || !cx.looking_only) => {
+            if text.trim() != current.trim() || refused.is_some() {
+                write_value(cx, id, text);
+            } else if let Some(uml) = uml_mut(cx.notation_states) {
+                uml.object_value = None;
+            }
+            return under_value(cx, ui, p, at, id);
+        }
+        _ if text != current || refused.is_some() => Some(ValueTyped { object: id, text, refused: refused.filter(|_| !changed) }),
+        _ => None,
+    };
+    if let Some(uml) = uml_mut(cx.notation_states) {
+        uml.object_value = kept;
+    }
+    under_value(cx, ui, p, at, id)
+}
+
+/// Why the value typed for `id` was refused, under the Value field `at`, when it was; gives the y
+/// under it.
+fn under_value(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, at: Rect, id: Uuid) -> f32 {
+    let why = uml(cx.notation_states).and_then(|uml| uml.object_value.as_ref()).filter(|v| v.object == id).and_then(|v| v.refused.clone());
+    why.map_or(at.bottom() + 6.0, |why| crate::uml_values::refusal_under(cx, ui, p, at, VALUE_ID, &why))
+}
 
 fn name(store: &Store, o: Obj) -> String {
     archforge_core::name_of(store, o)
@@ -232,8 +341,8 @@ pub(crate) fn drop_object(cx: &mut Ctx, d: Obj, o: Obj, at: (f64, f64)) {
 
 /// An object's Properties: its Name, which renames it, empty making it anonymous, beside its
 /// Package, a pick moving it there; then its Classifiers in their order, `+` adding one of the
-/// model's, each row's edit selecting it and its remove taking it away; then its Slots
-/// ([`crate::uml_slots::section`]).
+/// model's, each row's edit selecting it and its remove taking it away; then its Value
+/// (`value_field`, AR-926); then its Slots ([`crate::uml_slots::section`]).
 pub(crate) fn body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y: f32, subject: &Subject) {
     let (Some(o), Some(id)) = (subject.obj, subject.id) else { return };
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
@@ -288,7 +397,8 @@ pub(crate) fn body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y:
         }
         y += ROW;
     }
-    crate::uml_slots::section(cx, ui, p, r, y + 10.0, o, id);
+    let y = value_field(cx, ui, p, r, y + 10.0, o, id);
+    crate::uml_slots::section(cx, ui, p, r, y + 4.0, o, id);
     // The menus last, over what is below them.
     if cx.panels.menu == Some(menus::OBJECT_CLASSIFIER) {
         let choices = cx.session.as_ref().map(|s| classifier_choices(s.doc(), o)).unwrap_or_default();

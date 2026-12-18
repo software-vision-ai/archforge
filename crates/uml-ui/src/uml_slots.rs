@@ -1022,10 +1022,7 @@ fn typed(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, at: Rect, line: &Line, va
     ui.painter().rect_filled(at, 6.0, p.field);
     let look = Field { id: &id, at, right: at.right() - 8.0, hint, refused: refused.as_deref(), said, most: usize::MAX };
     let eid = egui_id(&id);
-    if !ui.memory(|m| m.has_focus(eid)) {
-        // The field has held other values, and other objects': their cursor and what they undo are not its.
-        ui.data_mut(|d| d.remove::<egui::text_edit::TextEditState>(eid));
-    }
+    crate::uml_values::forget_edit_unless_focused(ui, eid);
     refuse_long_paste(cx, ui, eid, &text);
     let left = crate::uml_values::field(cx, ui, p, look, &mut text);
     frame.note_keyed(cx, ui, eid, line.feature);

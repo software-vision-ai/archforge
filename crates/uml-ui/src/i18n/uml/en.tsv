@@ -292,6 +292,8 @@ str		The object {object} has no slot for {feature}, so there is no type to show.
 plural		A link of {association} has an object at its {n} end.	A link of {association} has an object at its {n} end.|A link of {association} has an object at each of its {n} ends.
 str		{object} is not an instance of {type}, the type of the end {end}.	{object} is not an instance of {type}, the type of the end {end}.
 str		{slot} names {object} as an instance of {type}. Clear that value first.	{slot} names {object} as an instance of {type}. Clear that value first.
+plural		{value} is no value of {classifiers}.	{value} is no value of {classifiers}.|{value} is a value of none of {classifiers}.
+str		Change or clear the value first.	Change or clear the value first.
 str		{name} is an association class. Its link would be an object too, which Archforge does not make yet.	{name} is an association class. Its link would be an object too, which Archforge does not make yet.
 str		There is no end {at}. Give a place from 0 to {last}.	There is no end {at}. Give a place from 0 to {last}.
 str		The end {name} is given twice. Give each end one object.	The end {name} is given twice. Give each end one object.
@@ -565,6 +567,7 @@ str		{object} has a slot for {feature}, which no classifier gives it	{object} ha
 str		{object} has more than one slot for {feature}	{object} has more than one slot for {feature}
 str		{object} is no instance of {type}: {link} has it at {end}	{object} is no instance of {type}: {link} has it at {end}
 str		More links join {objects} to {end} than its multiplicity {bounds} allows	More links join {objects} to {end} than its multiplicity {bounds} allows
+plural		{object} has the value {value}, which is no {classifiers}	{object} has the value {value}, which is no {classifiers}|{object} has the value {value}, which is none of {classifiers}
 str		Whether the members imported into {namespace} can be told apart could not be checked	Whether the members imported into {namespace} can be told apart could not be checked
 str		{member} is not imported into {namespace}: it cannot be told apart from {others}	{member} is not imported into {namespace}: it cannot be told apart from {others}
 str		Whether members of {namespace} hide imported ones could not be checked	Whether members of {namespace} hide imported ones could not be checked

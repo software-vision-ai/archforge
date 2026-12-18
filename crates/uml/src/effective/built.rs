@@ -131,9 +131,10 @@ pub(super) fn card_bytes(c: &Card) -> usize {
 fn title(title: &CardTitle) -> usize {
     match title {
         CardTitle::Named(name) => name.len(),
-        CardTitle::Instance { name, classifiers } => {
-            classifiers.iter().map(|c| sum(&[size_of::<TitleClassifier>(), c.name.len()])).fold(name.len(), usize::saturating_add)
-        }
+        CardTitle::Instance { name, classifiers, value } => classifiers
+            .iter()
+            .map(|c| sum(&[size_of::<TitleClassifier>(), c.name.len()]))
+            .fold(sum(&[name.len(), value.as_ref().map_or(0, String::len)]), usize::saturating_add),
     }
 }
 
@@ -212,12 +213,14 @@ mod tests {
         assert_eq!((built.bytes(), built.room(100)), (40, Ok(())), "the item took its copies: 40 built and 100 held fit");
     }
 
-    /// An instance's title holds its name, its classifiers' names and their entries in the list.
+    /// An instance's title holds its name, its classifiers' names and their entries in the list,
+    /// and its value.
     #[test]
     fn a_titles_bytes_are_those_of_every_name_it_holds() {
         let classifiers = ["Person", "Employee"].map(|name| TitleClassifier { name: name.into(), slanted: false }).to_vec();
-        let instance = CardTitle::Instance { name: "jim".into(), classifiers };
+        let instance = CardTitle::Instance { name: "jim".into(), classifiers, value: None };
         assert_eq!(title(&instance), "jimPersonEmployee".len() + 2 * size_of::<TitleClassifier>());
+        assert_eq!(title(&instance.with_value(Some("42".into()))), "jimPersonEmployee42".len() + 2 * size_of::<TitleClassifier>());
         assert_eq!(title(&CardTitle::Named("Order".into())), "Order".len());
     }
 }

@@ -24,7 +24,8 @@ link, and OD-22's press on the last of the three legs. Window tests in
 `apps/archforge/tests/uml_window/links.rs` cover the first two. OD-23, what no longer fits (AR-939),
 ran in the window and through the MCP bridge on 2026-12-17, on f85dec2f. Not run there: the badge's
 hover text and German, which window tests in `crates/uml-ui/src/tests/` cover, and the last
-comparison with `workspace-slot-editor`.
+comparison with `workspace-slot-editor`. OD-25, an object's value (AR-926), ran and passed on
+2026-12-18, on 72ff0663.
 OD-29 (AR-959) is written and not yet run in the window;
 `apps/archforge/tests/uml_window/large_snapshot.rs` covers it in the harness.
 
@@ -98,6 +99,13 @@ OD-29 (AR-959) is written and not yet run in the window;
   objects or links are instances of, or a generalization through which alone an object inherits a
   value it sets, is refused naming them: an object by its name or header, a link by its text. Moving
   an end with links under it is refused alike. A refusal adds no undo step and no change.
+- OD-25: an object's own value (AR-926), UML 2.5.1's `streetName : String = "S. Crown Street"`
+  (Figure 9.28): set with `uml.object.set`'s `specification` or the Value field in its Properties,
+  read in the form of its first classifier that reads it and refused, typed, when none does. The card
+  writes it after its header, `= "S. Crown Street"`, small and in the secondary ink and not
+  underlined; a narrow card cuts the name before the value. A card placed after the value is set fits
+  both. One undo step; saved; a comparison names it. A value of none of its classifiers, which only a
+  file holds, is a finding, `object.value.type`, and badged as OD-23's are.
 - OD-29: Arrange diagram on an object diagram lays its cards out in a grid, each object near the
   objects it links to, no card over another, no taller than three times its width; a class diagram
   showing the same objects stays in layers (AR-959). One undo step, back whole after close and
@@ -311,6 +319,24 @@ Then:
   With German chosen in Settings the problem reads in German. Save, close and reopen: the same badges.
   Compare with the offscreen screen `workspace-slot-editor`: rex's card is badged for `chip`, which no
   class of his has, and not for `risk`, an expression.
+- A value (OD-25). Give Person `age` of Integer so the built-in types are in the model, find
+  String's and Integer's ids with `$V exec uml.type.list '{}'`, and add `streetName` of String as `S`
+  and `n` of Integer as `N`. `$V exec uml.object.set "{\"object\":\"$S\",\"specification\":\"S. Crown Street\"}"`
+  answers `"specification": "S. Crown Street"`, as `uml.object.list` does; place `S` on `D` without a
+  width: `diagram.get` gives `"title": "streetName : String = \"S. Crown Street\""` and a `width` of
+  about 420, and `$V shot object-value` shows the value after the underlined header, smaller and
+  muted. `$V app engine.undo '{}'` twice takes the card and the value; redo brings both. `abc` for
+  `N` is refused, saying *"abc" is no value of any of the object's classifiers, Integer*, and changes
+  nothing; `42` is kept, and `""` clears it. Select `N` and open Properties: type `three` in
+  `workspace.properties.object.value` and Enter: the field keeps it with
+  `workspace.properties.object.value.refusal` under it; `7` and Enter writes it. Reclassify `N` to
+  String with `uml.object.set`: `7` is kept, now a String. `$V exec uml.object.findings '{}'` lists no
+  `object.value.type` all along, as no command makes one; window tests cover its badge. Save, close and reopen: the value and the
+  card are back. Change the value and save again: Versions, comparing the two versions, lists the
+  object changed and reads the value's text, the old and the new. Through `$V mcp`,
+  `uml_object_set` with `specification` answers alike, and `uml_object_list` gives it back.
+- Compare OD-25 with the offscreen screens `workspace-object-value`, which is Figure 9.28 of UML 2.5.1,
+  `workspace-object-values` and `workspace-object-value-refused`.
 - Arrange and Whole diagram (OD-29). Build the render spike's snapshot in `P`: a class Person `C`
   with attributes `name: String`, `age: Integer` and `email: String`, an association `knows` from
   Person to Person as `K`, an object diagram `S`, then 500 objects `p0` … `p499` of Person, each with
@@ -362,8 +388,8 @@ Then:
 - `app_click` on the canvas presses the canvas as a whole and selects no card. Use `app_drag` from a
   point to the same point. Two of them are too slow for a double click, and `app_key` refuses
   Shift+Delete.
-- A card is sized once, when it is placed: renaming the object or adding a class later cuts the
-  header instead of widening the card. The Object tool's card is placed with its header still empty,
+- A card is sized once, when it is placed: renaming the object, adding a class or giving it a value
+  later cuts the header instead of widening the card. The Object tool's card is placed with its header still empty,
   so it is 180 wide, and a longer header is cut on it.
 - Text stops shrinking at 50 % zoom. A new card has a quarter of its header's width to spare, so its
   header is whole down to 40 %; further out, or on a card made narrower, it is cut, its name first.

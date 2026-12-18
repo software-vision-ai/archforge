@@ -441,6 +441,12 @@ fn profile_said(uis: &[&'static dyn NotationUi], reason: &Reason) -> Option<Stri
             &tr("{slot} names {object} as an instance of {type}. Clear that value first."),
             &[("slot", &n.slot), ("object", &n.object), ("type", &n.ty)],
         ),
+        Reason::SpecificationUnfit { value, classifiers, kept } => {
+            let n = u64::try_from(classifiers.len()).ok()?;
+            let said = trn("{value} is no value of {classifiers}.", "{value} is a value of none of {classifiers}.", n);
+            let said = fmt(&said, &[("value", value), ("classifiers", &classifiers.join(", "))]);
+            if *kept { format!("{said} {}", tr("Change or clear the value first.")) } else { said }
+        }
         other => return links_said(uis, other).or_else(|| crate::uml_stereotypes::said(uis, other)),
     })
 }

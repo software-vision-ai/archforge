@@ -293,6 +293,8 @@ str		The object {object} has no slot for {feature}, so there is no type to show.
 plural		A link of {association} has an object at its {n} end.	{association} 的链接在其 {n} 个端上各有一个对象。
 str		{object} is not an instance of {type}, the type of the end {end}.	{object} 不是端 {end} 的类型 {type} 的实例。
 str		{slot} names {object} as an instance of {type}. Clear that value first.	{slot} 将 {object} 作为 {type} 的实例引用。请先清除该值。
+plural		{value} is no value of {classifiers}.	{value} 不是 {classifiers} 中任何一个的值。
+str		Change or clear the value first.	请先更改或清除该值。
 str		{name} is an association class. Its link would be an object too, which Archforge does not make yet.	{name} 是关联类。它的链接也将是对象，Archforge 尚不创建这种链接。
 str		There is no end {at}. Give a place from 0 to {last}.	没有端 {at}。请给出 0 到 {last} 之间的位置。
 str		The end {name} is given twice. Give each end one object.	端 {name} 给出了两次。请为每个端给出一个对象。
@@ -566,6 +568,7 @@ str		{object} has a slot for {feature}, which no classifier gives it	{object} �
 str		{object} has more than one slot for {feature}	{object} 有多个 {feature} 的槽
 str		{object} is no instance of {type}: {link} has it at {end}	{object} 不是 {type} 的实例，但 {link} 在端 {end} 上有它
 str		More links join {objects} to {end} than its multiplicity {bounds} allows	连接 {objects} 与 {end} 的链接多于其多重性 {bounds} 所允许的数量
+plural		{object} has the value {value}, which is no {classifiers}	{object} 的值为 {value}，但这不是 {classifiers} 中任何一个的值
 str		Whether the members imported into {namespace} can be told apart could not be checked	无法检查导入到 {namespace} 的成员能否区分
 str		{member} is not imported into {namespace}: it cannot be told apart from {others}	{member} 未导入到 {namespace}：它无法与 {others} 区分
 str		Whether members of {namespace} hide imported ones could not be checked	无法检查 {namespace} 的成员是否隐藏了导入的成员

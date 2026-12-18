@@ -655,16 +655,24 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   ends.
 - **Objects on a UML structure diagram**: `diagram_place` puts an object of any package on a
   package's UML structure diagram as a card headed by its underlined header, such as `don :
-  Person`. A card placed without a `width` has room for that whole header, and one placed without
+  Person`, then its value, if it has one. A card placed without a `width` has room for that whole
+  header and the value, and one placed without
   a `height` is as high as it needs; renaming the object later leaves the card's size as it is.
   The object stays in its package. A link between two objects, an object's slot and an applied
   stereotype have no card and are refused, and a profile's diagram shows no object.
 - **What a card is titled**: each node `diagram_get` lists has a `title`, the text its card is
-  headed by: `don : Person` for an object, the name for a class, a package or a table. It is null
+  headed by: `don : Person` for an object, `streetName : String = "S. Crown Street"` for an
+  object with a value, the name for a class, a package or a table. It is null
   for a node that draws no card, such as a note. Read it to know what the window shows without
   asking for the element. The node of an object has `rows` too, what its card lists under the
   header, such as `^name = "Don"`, and `rows_fit`, whether the card is tall enough to show them all.
   Both are null for any other node.
+- **An object's value**: `uml_object_set` takes `specification`, the value an object stands for
+  as text, read as its first classifier that reads it reads a value: a whole number for an
+  `Integer`, `true` or `false` for a `Boolean`, any text for a `String`, without quotes, and a
+  literal's name for an enumeration. For another classifier, and for an object of none, it is kept
+  as an expression. A value none of them reads is refused with the reason, an empty text clears it,
+  and leaving it out keeps it. `uml_object_list` gives it as `specification`, null for none.
 - **A package's default diagram**: a package's first UML structure diagram is its default from the
   moment it is made: `diagram_add` binds it in the same undo step. A second UML structure diagram leaves the default as it is, a profile's diagram is no one's
   default, and a package that has UML structure diagrams but no default gets none by adding another.
@@ -1370,8 +1378,10 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   - `link.end.type`: an object at a link's end that is no instance of the end's type;
   - `link.end.upper`: objects that more links join to an end than its upper bound allows, listed with
     the end and the links. Links to the same object count as one where the end is unique.
+  - `object.value.type`: an object's own value, its `specification`, that is of none of its
+    classifiers. `uml_object_set` refuses one, so only a file holds it.
 
-  Each is a `violation`. The two type rules are `unresolved` where the model cannot tell: a value of a
+  Each is a `violation`. The three type rules are `unresolved` where the model cannot tell: a value of a
   data type or of a primitive type of your own, an expression, an instance without a classifier.
   `object.slot.unique` is `unresolved` where only such texts repeat, as two alike may give two values, and
   `object.slot.upper` where the attribute has an upper bound and such a text among its values, as one

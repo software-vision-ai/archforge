@@ -293,6 +293,8 @@ str		The object {object} has no slot for {feature}, so there is no type to show.
 plural		A link of {association} has an object at its {n} end.	Ein Link von {association} hat an seinem {n} Ende ein Objekt.|Ein Link von {association} hat an jedem seiner {n} Enden ein Objekt.
 str		{object} is not an instance of {type}, the type of the end {end}.	{object} ist keine Instanz von {type}, dem Typ des Endes {end}.
 str		{slot} names {object} as an instance of {type}. Clear that value first.	{slot} nennt {object} als Instanz von {type}. Leeren Sie zuerst diesen Wert.
+plural		{value} is no value of {classifiers}.	{value} ist kein Wert von {classifiers}.|{value} ist kein Wert eines der Klassifikatoren {classifiers}.
+str		Change or clear the value first.	Ändern oder leeren Sie zuerst den Wert.
 str		{name} is an association class. Its link would be an object too, which Archforge does not make yet.	{name} ist eine Assoziationsklasse. Ihr Link wäre zugleich ein Objekt, das Archforge noch nicht anlegt.
 str		There is no end {at}. Give a place from 0 to {last}.	Es gibt kein Ende {at}. Geben Sie eine Stelle von 0 bis {last} an.
 str		The end {name} is given twice. Give each end one object.	Das Ende {name} ist doppelt angegeben. Geben Sie jedem Ende ein Objekt.
@@ -566,6 +568,7 @@ str		{object} has a slot for {feature}, which no classifier gives it	{object} ha
 str		{object} has more than one slot for {feature}	{object} hat mehr als einen Slot für {feature}
 str		{object} is no instance of {type}: {link} has it at {end}	{object} ist keine Instanz von {type}: {link} hat es am Ende {end}
 str		More links join {objects} to {end} than its multiplicity {bounds} allows	Mehr Links verbinden {objects} mit {end}, als die Multiplizität {bounds} erlaubt
+plural		{object} has the value {value}, which is no {classifiers}	{object} hat den Wert {value}, aber das ist kein Wert vom Typ {classifiers}|{object} hat den Wert {value}, aber das ist kein Wert eines der Typen {classifiers}
 str		Whether the members imported into {namespace} can be told apart could not be checked	Ob die in {namespace} importierten Mitglieder unterscheidbar sind, konnte nicht geprüft werden
 str		{member} is not imported into {namespace}: it cannot be told apart from {others}	{member} wird nicht in {namespace} importiert: Es ist von {others} nicht zu unterscheiden
 str		Whether members of {namespace} hide imported ones could not be checked	Ob Mitglieder von {namespace} importierte verdecken, konnte nicht geprüft werden
