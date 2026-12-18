@@ -82,8 +82,28 @@ fn given_by(store: &Store, c: Obj) -> Vec<Obj> {
     all.into_iter().filter(|p| !replaced.contains(p)).collect()
 }
 
+/// Whether an attribute or an end of `c`, or of a classifier it specializes, redefines `feature`,
+/// directly or through others, whatever kind of classifier a file gives it to.
+pub(crate) fn redefined_in(store: &Store, c: Obj, feature: Obj) -> bool {
+    let generals: BTreeSet<Obj> = with_generals(store, c).collect();
+    let given =
+        |p: Obj| owner_of(store, p).is_some_and(|o| generals.contains(&o)) || generals.iter().any(|g| crate::nary::ends(store, *g).contains(&p));
+    let (mut open, mut seen) = (vec![feature], BTreeSet::from([feature]));
+    while let Some(at) = open.pop() {
+        for (p, prop) in store.referrers(at) {
+            if prop == crate::property::REDEFINED_PROPERTY && store.is_alive(p) && seen.insert(p) {
+                if given(p) {
+                    return true;
+                }
+                open.push(p);
+            }
+        }
+    }
+    false
+}
+
 /// `c`, then the classifiers it specializes at any depth, the nearest first, each read as it is reached.
-fn with_generals(store: &Store, c: Obj) -> impl Iterator<Item = Obj> + '_ {
+pub(crate) fn with_generals(store: &Store, c: Obj) -> impl Iterator<Item = Obj> + '_ {
     let (mut next, mut seen) = (VecDeque::from([c]), BTreeSet::from([c]));
     std::iter::from_fn(move || {
         let at = next.pop_front()?;

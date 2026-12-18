@@ -57,12 +57,12 @@ use archforge_mof::{Obj, Store, Uuid, Value};
 use serde_json::{Value as Json, json};
 
 use crate::commands::{a_what, fail, has_packages, id_of, name_of, refuse, text, uuid_of, what};
-use crate::findings::{Finding, order};
+use crate::findings::order;
 use crate::limits::{Budget, LimitReached};
 use crate::matches::{Kind, Reuse, existing_matches};
 use crate::merge::matching::MatchingError;
 use crate::merge::{Checked, Checking, Evaluation, Failed};
-use crate::pages::{Cursor, PAGE_MAX};
+use crate::pages::{Cursor, PAGE_MAX, current_cursor, finding_json, findings_page, offset_in};
 use crate::{DEPENDENCY, PACKAGE, PACKAGE_IMPORT, PACKAGE_MERGE, VisibilityKind, dependency, namespace, package, package_import, package_merge};
 
 type C<'a> = Ctx<'a, Store, ProjectView>;
@@ -663,15 +663,6 @@ pub(crate) fn merge_status(store: &Store, checks: &mut Checks<'_>, m: Obj) -> Re
     Ok(checks.of(store, ends.0)?.outcome.status().word())
 }
 
-/// A merge's finding as agents read it: [`crate::findings::Finding::json`] without `inspected`,
-/// the revision it was read at, which a merge's answer cannot name ([`merge_validation`]); its pages
-/// give it alike, so one listing continues the other.
-fn finding_json(f: &Finding) -> Json {
-    let mut finding = f.json();
-    finding.as_object_mut().map(|fields| fields.remove("inspected"));
-    finding
-}
-
 /// The validation `checked` gives a merge: its status ([`crate::effective::Status`] as agents read
 /// it), the `total` of its findings and the first [`MERGE_PAGE`] of them, `findings`, in the
 /// findings' order, as a merge's answer and a conversion into a merge (AR-871) give it. Each
@@ -847,21 +838,6 @@ fn package_merge_set(ctx: &mut C<'_>, p: &Params) -> R {
     merge_answer(ctx.doc, ctx.revision().history, m, (to_receiving, to_merged), &checked)
 }
 
-/// The cursor under `cursor`, read in the session's `history` (AR-628): refused when it is no
-/// cursor's, and as [`Reason::ExpiredResult`] when the model changed since it was given, or it was
-/// given in another session, whatever the change did, the merge it pages removed among it; so no
-/// page of what the model holds now is answered under it.
-fn current_cursor(store: &Store, history: u64, word: &str) -> Result<Cursor, CommandError> {
-    let key = "cursor";
-    let cursor = Cursor::read(word)
-        .ok_or_else(|| refuse(key, "this is no cursor a merge's findings gave; pass one back as it was given, or leave it out for the first page"))?;
-    if !cursor.current(store, history) {
-        let said = "expiredResult: the model has changed since this cursor was given, so the pages it continued are gone; list the findings again without a cursor";
-        return Err(refuse(key, said).because(Reason::ExpiredResult));
-    }
-    Ok(cursor)
-}
-
 /// The merge rules checked over the merges of `receiving` ([`validated`], refused under `key`), as
 /// the view kept them for the model as it is now, or checked now and kept ([`Checks::of`]), so the
 /// pages of one model check each package once, however their pages interleave (AR-628).
@@ -881,41 +857,18 @@ fn kept_check(ctx: &mut C<'_>, receiving: Obj, key: &'static str) -> Result<Arc<
 /// order and `page_size`, the page, and `next_cursor` while findings follow it. A cursor that
 /// points past the findings is no cursor a page gave.
 fn package_merge_findings(ctx: &mut C<'_>, p: &Params) -> R {
-    let key = "relationship";
+    let (key, of) = ("relationship", "merge");
     let history = ctx.revision().history;
-    let cursor = p.str("cursor").map(|word| current_cursor(ctx.doc, history, word)).transpose()?;
+    let cursor = current_cursor(ctx.doc, history, p, of)?;
     let m = id_of(ctx.doc, p, key, PACKAGE_MERGE, "a package merge")?;
     let id = ctx.doc.uuid(m).map_err(fail)?;
-    let offset = match cursor {
-        Some(cursor) if cursor.subject != id => {
-            let said = "this cursor pages the findings of another merge; pass it with that merge, or leave it out for this merge's first page";
-            return Err(refuse("cursor", said));
-        }
-        Some(cursor) => cursor.offset,
-        None => 0,
-    };
+    let offset = offset_in(cursor, id, of)?;
     let (receiving, _) = crate::figures::ends(ctx.doc, m).ok_or_else(|| refuse(key, "the package merge joins no two packages"))?;
     let checked = kept_check(ctx, receiving, key)?;
-    let size = p.integer("page_size").and_then(|n| usize::try_from(n).ok());
-    let size = size.ok_or_else(|| refuse("page_size", format!("a page holds 1 to {PAGE_MAX} findings")))?;
-    let rest = match checked.findings.get(offset..) {
-        Some(rest) if offset == 0 || !rest.is_empty() => rest,
-        _ => return Err(refuse("cursor", "this cursor points past the merge's findings, which no page gave; leave it out for the first page")),
-    };
-    let page: Vec<Json> = rest.iter().take(size).map(finding_json).collect();
-    let mut out = json!({
-        "relationship": id.to_string(),
-        "status": checked.outcome.status().word(),
-        "total": checked.findings.len(),
-        "offset": offset,
-        "page_size": size,
-        "findings": page,
-    });
-    let next = offset.saturating_add(size);
-    if next < checked.findings.len()
-        && let Some(fields) = out.as_object_mut()
-    {
-        fields.insert("next_cursor".into(), Cursor::at(ctx.doc, history, id, next).word().into());
+    let mut out = json!({ "relationship": id.to_string(), "status": checked.outcome.status().word() });
+    let page = findings_page((ctx.doc, history), p, (id, offset), checked.findings.iter(), of)?;
+    if let Some(fields) = out.as_object_mut() {
+        fields.extend(page);
     }
     Ok(out)
 }

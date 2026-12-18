@@ -312,14 +312,6 @@ plural		{name} classifies {n} object.	{name} clasifica {n} objeto.|{name} clasif
 plural		{name} classifies the object {objects}.	{name} clasifica el objeto {objects}.|{name} clasifica los objetos {objects}.
 plural		{name} classifies {n} link.	{name} clasifica {n} enlace.|{name} clasifica {n} enlaces.
 plural		{name} classifies the link {links}.	{name} clasifica el enlace {links}.|{name} clasifica los enlaces {links}.
-plural		Values on {n} object don't fit {name} [{bounds}].	Los valores en {n} objeto no encajan en {name} [{bounds}].|Los valores en {n} objetos no encajan en {name} [{bounds}].
-plural		Values on {n} literal don't fit {name} [{bounds}].	Los valores en {n} literal no encajan en {name} [{bounds}].|Los valores en {n} literales no encajan en {name} [{bounds}].
-plural		Values on the object {objects} don't fit {name} [{bounds}].	Los valores en el objeto {objects} no encajan en {name} [{bounds}].|Los valores en los objetos {objects} no encajan en {name} [{bounds}].
-plural		Values on the literal {literals} don't fit {name} [{bounds}].	Los valores en el literal {literals} no encajan en {name} [{bounds}].|Los valores en los literales {literals} no encajan en {name} [{bounds}].
-plural		{n} object sets {name} to one value twice.	{n} objeto asigna a {name} un mismo valor dos veces.|{n} objetos asignan a {name} un mismo valor dos veces.
-plural		{n} literal sets {name} to one value twice.	{n} literal asigna a {name} un mismo valor dos veces.|{n} literales asignan a {name} un mismo valor dos veces.
-plural		The object {objects} sets {name} to one value twice.	El objeto {objects} asigna a {name} un mismo valor dos veces.|Los objetos {objects} asignan a {name} un mismo valor dos veces.
-plural		The literal {literals} sets {name} to one value twice.	El literal {literals} asigna a {name} un mismo valor dos veces.|Los literales {literals} asignan a {name} un mismo valor dos veces.
 plural		{n} object sets {property} to {named}.	{n} objeto asigna {named} a {property}.|{n} objetos asignan {named} a {property}.
 plural		{n} literal sets {property} to {named}.	{n} literal asigna {named} a {property}.|{n} literales asignan {named} a {property}.
 plural		The object {objects} sets {property} to {named}.	El objeto {objects} asigna {named} a {property}.|Los objetos {objects} asignan {named} a {property}.
@@ -327,8 +319,6 @@ plural		The literal {literals} sets {property} to {named}.	El literal {literals}
 plural		Change it in the file first.	Cámbialo antes en el archivo.|Cámbialos antes en el archivo.
 plural		Remove it first.	Elimínalo primero.|Elimínalos primero.
 plural		Clear the value first.	Borra primero el valor.|Borra primero los valores.
-str		Change the values first.	Cambia primero los valores.
-str		Remove the repeats first.	Elimina primero las repeticiones.
 plural		Values on {n} element don't fit {name} [{bounds}].	Los valores en {n} elemento no encajan en {name} [{bounds}].|Los valores en {n} elementos no encajan en {name} [{bounds}].
 plural		{n} element sets {name} to one value twice.	{n} elemento asigna a {name} un mismo valor dos veces.|{n} elementos asignan a {name} un mismo valor dos veces.
 str		The literal {literal} is the value of {property} in «{stereotype}» on {element}. Set another value there first.	El literal {literal} es el valor de {property} en «{stereotype}» sobre {element}. Pon allí otro valor primero.
@@ -568,6 +558,13 @@ str		{import} does not join two packages of the model	{import} no une dos paquet
 str		{package} imports itself	{package} se importa a sí mismo
 str		{import} is neither public nor private	{import} no es ni pública ni privada
 str		{element} is neither public nor private	{element} no es ni público ni privado
+str		{object} sets {feature} to {value}, which is no {type}	{object} asigna {value} a {feature}, pero no es un valor de {type}
+str		{object} sets more values of {feature} than its multiplicity {bounds} allows	{object} asigna a {feature} más valores de los que permite su multiplicidad {bounds}
+str		{object} sets {feature} to {value} more than once, though its values are unique	{object} asigna {value} a {feature} más de una vez, aunque sus valores son únicos
+str		{object} has a slot for {feature}, which no classifier gives it	{object} tiene una ranura para {feature}, que ningún clasificador le da
+str		{object} has more than one slot for {feature}	{object} tiene más de una ranura para {feature}
+str		{object} is no instance of {type}: {link} has it at {end}	{object} no es una instancia de {type}: {link} lo tiene en el extremo {end}
+str		More links join {objects} to {end} than its multiplicity {bounds} allows	Más enlaces unen {objects} con {end} de los que permite su multiplicidad {bounds}
 str		Whether the members imported into {namespace} can be told apart could not be checked	No se ha podido comprobar si los miembros importados en {namespace} se pueden distinguir
 str		{member} is not imported into {namespace}: it cannot be told apart from {others}	{member} no se importa en {namespace}: no se puede distinguir de {others}
 str		Whether members of {namespace} hide imported ones could not be checked	No se ha podido comprobar si los miembros de {namespace} ocultan miembros importados

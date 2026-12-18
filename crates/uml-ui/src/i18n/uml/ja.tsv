@@ -312,14 +312,6 @@ plural		{name} classifies {n} object.	{name} は {n} 個のオブジェクトの
 plural		{name} classifies the object {objects}.	{name} はオブジェクト {objects} の分類子です。
 plural		{name} classifies {n} link.	{name} は {n} 個のリンクの分類子です。
 plural		{name} classifies the link {links}.	{name} はリンク {links} の分類子です。
-plural		Values on {n} object don't fit {name} [{bounds}].	{n} 個のオブジェクトの値が {name} [{bounds}] に合いません。
-plural		Values on {n} literal don't fit {name} [{bounds}].	{n} 個のリテラルの値が {name} [{bounds}] に合いません。
-plural		Values on the object {objects} don't fit {name} [{bounds}].	オブジェクト {objects} の値が {name} [{bounds}] に合いません。
-plural		Values on the literal {literals} don't fit {name} [{bounds}].	リテラル {literals} の値が {name} [{bounds}] に合いません。
-plural		{n} object sets {name} to one value twice.	{n} 個のオブジェクトが {name} に同じ値を 2 回設定しています。
-plural		{n} literal sets {name} to one value twice.	{n} 個のリテラルが {name} に同じ値を 2 回設定しています。
-plural		The object {objects} sets {name} to one value twice.	オブジェクト {objects} が {name} に同じ値を 2 回設定しています。
-plural		The literal {literals} sets {name} to one value twice.	リテラル {literals} が {name} に同じ値を 2 回設定しています。
 plural		{n} object sets {property} to {named}.	{n} 個のオブジェクトが {property} を {named} に設定しています。
 plural		{n} literal sets {property} to {named}.	{n} 個のリテラルが {property} を {named} に設定しています。
 plural		The object {objects} sets {property} to {named}.	オブジェクト {objects} が {property} を {named} に設定しています。
@@ -327,8 +319,6 @@ plural		The literal {literals} sets {property} to {named}.	リテラル {literal
 plural		Change it in the file first.	先にファイルで変更してください。
 plural		Remove it first.	先に削除してください。
 plural		Clear the value first.	先に値を消去してください。
-str		Change the values first.	先に値を変更してください。
-str		Remove the repeats first.	先に重複を削除してください。
 plural		Values on {n} element don't fit {name} [{bounds}].	{n} 個の要素の値が {name} [{bounds}] に合いません。
 plural		{n} element sets {name} to one value twice.	{n} 個の要素が {name} に同じ値を 2 回設定しています。
 str		The literal {literal} is the value of {property} in «{stereotype}» on {element}. Set another value there first.	リテラル {literal} は {element} の «{stereotype}» にある {property} の値です。先にそこへ別の値を設定してください。
@@ -568,6 +558,13 @@ str		{import} does not join two packages of the model	{import} はモデルの2�
 str		{package} imports itself	{package} は自分自身をインポートしています
 str		{import} is neither public nor private	{import} はパブリックでもプライベートでもありません
 str		{element} is neither public nor private	{element} はパブリックでもプライベートでもありません
+str		{object} sets {feature} to {value}, which is no {type}	{object} は {feature} に {value} を設定していますが、これは {type} の値ではありません
+str		{object} sets more values of {feature} than its multiplicity {bounds} allows	{object} は {feature} に、多重度 {bounds} で許される数より多くの値を設定しています
+str		{object} sets {feature} to {value} more than once, though its values are unique	{object} は {feature} に {value} を 2 回以上設定していますが、その値は一意です
+str		{object} has a slot for {feature}, which no classifier gives it	{object} には {feature} のスロットがありますが、このオブジェクトにこの特性を与える分類子はありません
+str		{object} has more than one slot for {feature}	{object} には {feature} のスロットが 2 つ以上あります
+str		{object} is no instance of {type}: {link} has it at {end}	{object} は {type} のインスタンスではありませんが、{link} の端 {end} にあります
+str		More links join {objects} to {end} than its multiplicity {bounds} allows	{objects} と {end} を結ぶリンクが、多重度 {bounds} で許される数より多くあります
 str		Whether the members imported into {namespace} can be told apart could not be checked	{namespace} にインポートされたメンバーを区別できるか確認できませんでした
 str		{member} is not imported into {namespace}: it cannot be told apart from {others}	{member} は {namespace} にインポートされません：{others} と区別できません
 str		Whether members of {namespace} hide imported ones could not be checked	{namespace} のメンバーがインポートされたメンバーを隠すか確認できませんでした
