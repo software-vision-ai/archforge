@@ -294,6 +294,29 @@ fn a_link_objects_line_names_it_until_its_card_is_drawn() {
     assert_eq!(cards_and_lines(&h), before, "one step");
 }
 
+/// A link object's line between two close cards keeps its title between them: a long association
+/// class name is cut to the room there, as a card's title is cut to its card.
+#[test]
+fn a_link_objects_title_keeps_clear_of_close_cards() {
+    let (mut h, ids) = family(ThemeKind::Light);
+    let name = "GuardianshipRegisteredWithTheCityCouncil";
+    let a = run(&mut h, "uml.association-class.add", json!({ "name": name, "from": ids["Person"], "to": ids["Person"] }));
+    run(&mut h, "uml.association.set-end", json!({ "association": a, "end": 1, "role": "ward" }));
+    let job = run(&mut h, "uml.link.add", json!({ "association": a, "ends": [ids["don"], ids["jim"]] }));
+    let node = |h: &Harness<'static, Shell>, card: &str| rect_of(h, &format!("workspace.canvas.node.{}", ids[card]));
+    let gap = node(&h, "card:jim").left() - node(&h, "card:don").right();
+    run(&mut h, "diagram.move", json!({ "nodes": [ids["card:jim"]], "dx": 90.0 - gap, "dy": 0 }));
+    let edge =
+        run(&mut h, "diagram.connect", json!({ "diagram": ids["diagram"], "element": job, "source": ids["card:don"], "target": ids["card:jim"] }));
+    h.run();
+    let (don, jim, title) = (node(&h, "card:don"), node(&h, "card:jim"), rect_of(&h, &format!("workspace.canvas.edge.{edge}.title")));
+    assert!((jim.left() - don.right() - 90.0).abs() < 1.0, "close: {don:?} {jim:?}");
+    assert!(title.width() > 0.0 && don.right() < title.left() && title.right() < jim.left(), "{title:?} between {don:?} and {jim:?}");
+    // The galley keeps the whole name as its text and paints it cut.
+    let (_, painted) = text_boxes(&h).into_iter().find(|(t, _)| *t == format!(": {name}")).expect("the title");
+    assert!(don.right() < painted.left() && painted.right() < jim.left(), "cut: {painted:?}");
+}
+
 /// The Link tool let go on empty canvas, and started or ended at a class, adds nothing and says what
 /// a link joins; the Relationship tool started or ended at an object says which tool joins those.
 #[test]
