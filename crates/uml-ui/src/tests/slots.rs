@@ -2724,3 +2724,32 @@ fn several_data_values_are_each_listed_and_taken_away_alone() {
         press(h, &format!("{SLOT_ID}.{homes}.value.0.remove"))
     });
 }
+
+/// A slot without a value, as a file may hold one, is a data value's line only where a data type with
+/// attributes types the attribute (AR-949): an Integer's has its empty field and says it has no value,
+/// and an Address's has `Add value`, which gives it one.
+#[test]
+fn an_empty_slot_is_a_data_values_line_only_for_a_data_type() {
+    let (mut tc, made) = zoo();
+    let rex = made["rex"];
+    let (home, _, _) = addresses(&mut tc, &made, "home", "0..1");
+    filed(&mut tc, 0xc0, |st| {
+        let o = st.by_uuid(rex).unwrap();
+        for feature in [made["age"], home] {
+            let s = st.create(archforge_uml::SLOT).unwrap();
+            st.set(s, archforge_uml::slot::DEFINING_FEATURE, Value::Ref(st.by_uuid(feature).unwrap())).unwrap();
+            st.push(o, archforge_uml::instance_specification::SLOT, Value::Ref(s)).unwrap();
+        }
+    });
+    select(&mut tc, &rex.to_string());
+    let mut h = panel(tc);
+    let shown = ids(&h);
+    assert!(shown.contains(&at(&made, "age", "value.0")) && !shown.contains(&at(&made, "age", "add")), "age has its field alone");
+    for said in ["age : Integer: No value", "home : homeAddress: No value"] {
+        assert!(h.query_by_label(said).is_some(), "{said}");
+    }
+    let was = revision(h.state());
+    press(&mut h, &format!("{SLOT_ID}.{home}.add"));
+    assert_eq!((revision(h.state()), h.state().panels.notice.clone()), (was + 1, None), "one step, nothing refused");
+    assert_eq!(values(&mut h, rex, "home")[0]["fields"], json!({}));
+}

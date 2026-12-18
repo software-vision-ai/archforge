@@ -113,7 +113,9 @@ enum State {
 }
 
 impl State {
-    fn of(store: &Store, l: &Listed) -> State {
+    /// The state of `l`'s attribute; `data` whether a data type with attributes types it, whose slot,
+    /// empty too, holds data values ([`Line::data`]).
+    fn of(store: &Store, l: &Listed, data: bool) -> State {
         let most = archforge_uml::values::MAX_TEXT;
         let shown = |v: Obj| archforge_uml::values::show_within(store, v, most);
         // Of more than any command takes, as a file may give, the first are read and the rest counted.
@@ -135,7 +137,7 @@ impl State {
         match (l.slots.len(), held.as_slice()) {
             (0, _) => State::NotShown,
             (1, [(ReadBack::Null, _)]) => State::Null,
-            (1, _) if !many && held.iter().all(|(v, _)| matches!(v, ReadBack::Data(_))) => {
+            (1, _) if data && !many && held.iter().all(|(v, _)| matches!(v, ReadBack::Data(_))) => {
                 let data = |(v, shown): (ReadBack, String)| if let ReadBack::Data(id) = v { Some((id, shown)) } else { None };
                 State::Data(held.into_iter().filter_map(data).collect())
             }
@@ -166,6 +168,7 @@ impl State {
             State::Given(values) if values.is_empty() => tr("No value"),
             State::Given(values) => values.iter().map(|(_, shown)| shown.as_str()).collect::<Vec<_>>().join(", "),
             State::ReadOnly(values) => fmt(&tr("read only, {value}"), &[("value", &values.join(", "))]),
+            State::Data(values) if values.is_empty() => tr("No value"),
             State::Data(values) => values.iter().map(|(_, shown)| shown.as_str()).collect::<Vec<_>>().join(", "),
             State::Stuck(values, why) => format!("{}. {why}", values.join(", ")),
         }
@@ -254,7 +257,9 @@ fn lines(store: &Store, o: Obj, diagram: Option<Obj>, selected: Option<Obj>, wit
         let of_type = ty.map(|t| format!(" : {}", archforge_core::name_of(store, t))).unwrap_or_default();
         let upper = archforge_uml::modifiers::bounds(store, f).1;
         let held = l.values.len();
-        let state = State::of(store, &l);
+        let data =
+            archforge_uml::data_values::data_type(store, f).is_some_and(|ty| !archforge_uml::slots::slottable_features(store, &[ty]).is_empty());
+        let state = State::of(store, &l, data);
         let objects = archforge_uml::slots::object_type(store, f).map(|ty| Choices::Objects(archforge_core::name_of(store, ty)));
         Some(Line {
             feature: store.uuid(f).ok()?,
@@ -267,8 +272,7 @@ fn lines(store: &Store, o: Obj, diagram: Option<Obj>, selected: Option<Obj>, wit
             unique: archforge_uml::modifiers::flags(store, f).3,
             part: too_many(&l),
             quoted: archforge_uml::values::form_of(store, f) == ValueForm::String,
-            data: archforge_uml::data_values::data_type(store, f)
-                .is_some_and(|ty| !archforge_uml::slots::slottable_features(store, &[ty]).is_empty()),
+            data,
             marked: selected.is_some_and(|s| l.slots.contains(&s)),
             type_shown: diagram
                 .filter(|_| !of_type.is_empty() && !matches!(state, State::NotShown | State::Stuck(..)))
