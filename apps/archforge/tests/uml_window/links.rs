@@ -364,6 +364,78 @@ fn a_links_name_beside_a_path_keeps_clear_of_close_cards() {
     assert!(don.right() < painted.left() && painted.right() < jim.left(), "cut: {painted:?}");
 }
 
+/// The project opened again from its rows as `edit` leaves them, as a merge or a file may, with its
+/// diagram open as [`family`] opens it; `edit` given the store and a lookup of an element by id.
+fn merged(
+    h: &mut Harness<'static, Shell>,
+    ids: &Ids,
+    edit: impl FnOnce(&mut archforge_mof::Store, &dyn Fn(&archforge_mof::Store, &str) -> archforge_mof::Obj),
+) {
+    let (tables, junctions) = archforge_notations::NOTATIONS.storage();
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let next = || archforge_mof::Uuid::v7(1_761_670_850_000 + NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed), [7; 10]);
+    let mut st = archforge_notations::NOTATIONS.store(Box::new(next)).unwrap();
+    archforge_mof::rows::restore(&mut st, &rows_now(h), &tables, &junctions).unwrap();
+    edit(&mut st, &|st, id| st.by_uuid(archforge_mof::Uuid::parse(id).unwrap()).unwrap());
+    let rows = archforge_mof::rows::snapshot(&st, &tables, &junctions).unwrap();
+    h.state_mut().open_project(archforge_ui_egui::Opened {
+        name: "Family".into(),
+        path: "/tmp/Merged.archforge".into(),
+        model: Some(std::sync::Arc::new(rows)),
+        ..Default::default()
+    });
+    h.run();
+    archforge_ui_egui::canvas::open(h.state_mut(), archforge_mof::Uuid::parse(&ids["diagram"]).unwrap());
+    h.run();
+    let canvas = &mut h.state_mut().canvas;
+    (canvas.zoom, canvas.pan, canvas.fit_pending) = (1.0, egui::vec2(0.0, 40.0), false);
+    h.run();
+}
+
+/// A link object's card whose end its line does not show there, as a merge leaves it when one side
+/// moved the end and the other drew the line to the old object, is drawn tall enough for the row it
+/// lists for that end, though its node keeps the height it had while the line said the end; an
+/// object's card shortened by hand keeps the height it was given.
+#[test]
+fn a_link_objects_card_holds_the_end_row_its_line_gives_back() {
+    let (mut h, ids) = family(ThemeKind::Light);
+    let a = run(&mut h, "uml.association-class.add", json!({ "name": "Walk", "from": ids["Person"], "to": ids["Dog"] }));
+    for (end, role) in [(0, "walker"), (1, "pet")] {
+        run(&mut h, "uml.association.set-end", json!({ "association": a, "end": end, "role": role }));
+    }
+    let walk = run(&mut h, "uml.link.add", json!({ "association": a, "ends": [ids["don"], ids["rex"]] }));
+    run(&mut h, "diagram.connect", json!({ "diagram": ids["diagram"], "element": walk, "source": ids["card:don"], "target": ids["card:rex"] }));
+    let card = run(&mut h, "diagram.place", json!({ "diagram": ids["diagram"], "element": walk, "x": 700, "y": 400 }));
+    run(&mut h, "uml.attribute.add", json!({ "class": ids["Person"], "name": "nickname", "type": "String" }));
+    run(&mut h, "uml.slot.set", json!({ "object": ids["jim"], "feature": "nickname", "values": ["Jimbo"] }));
+    h.run();
+    let node = |h: &Harness<'static, Shell>, n: &str| rect_of(h, &format!("workspace.canvas.node.{n}"));
+    let (before, tall) = (node(&h, &card), node(&h, &ids["card:jim"]));
+    run(&mut h, "diagram.resize", json!({ "node": ids["card:jim"], "width": tall.width(), "height": tall.height() - 20.0 }));
+    merged(&mut h, &ids, |st, by_id| {
+        let (l, jim) = (by_id(st, &walk), by_id(st, &ids["jim"]));
+        let walker = archforge_uml::nary::ends(st, by_id(st, &a))[0];
+        let held = archforge_uml::objects::slots(st, l)
+            .into_iter()
+            .find(|s| st.get(*s, archforge_uml::slot::DEFINING_FEATURE).unwrap().as_ref() == Some(walker))
+            .unwrap();
+        let value = st.list(held, archforge_uml::slot::VALUE).unwrap()[0].as_ref().unwrap();
+        st.set(value, archforge_uml::instance_value::INSTANCE, archforge_mof::Value::Ref(jim)).unwrap();
+    });
+    let st = h.state().session.as_ref().unwrap().doc();
+    let stored = |n: &str| archforge_diagram::grid::bounds_of(st, st.by_uuid(archforge_mof::Uuid::parse(n).unwrap()).unwrap()).height as f32;
+    assert!((stored(&card) - before.height()).abs() < 1.0, "its node keeps its height: {} against {before:?}", stored(&card));
+    let drawn = node(&h, &card);
+    let row = text_boxes(&h).into_iter().find(|(t, r)| t.contains("jim") && (drawn.left()..drawn.right()).contains(&r.center().x));
+    assert!(
+        row.as_ref().is_some_and(|(_, r)| drawn.contains_rect(*r)),
+        "the walker's row {row:?} in its card {drawn:?}, its node {} high",
+        stored(&card)
+    );
+    assert!((node(&h, &ids["card:jim"]).height() - stored(&ids["card:jim"])).abs() < 1.0, "jim's card keeps the height given it");
+    assert!(stored(&ids["card:jim"]) < tall.height(), "shortened by hand");
+}
+
 /// The Link tool between two stacked objects puts the link object's card beside them, where the place
 /// above its line's middle would lie on the upper one, and on no other card.
 #[test]

@@ -626,12 +626,17 @@ fn primitive_type_card(store: &Store, t: Obj, diagram: Obj) -> Card {
 }
 
 fn object_card(store: &Store, o: Obj, diagram: Obj) -> Card {
+    object_card_leaving(store, o, diagram, &ends_drawn_as_line(store, o, diagram))
+}
+
+/// [`object_card`] with the rows of the slots of `lined`, ends its line says, left out.
+fn object_card_leaving(store: &Store, o: Obj, diagram: Obj, lined: &[Obj]) -> Card {
     let elsewhere = elsewhere(store, o, diagram);
     let (here, away) =
         if crate::links::is_link_object(store, o) { ("Link object", "Link object · {package}") } else { ("Object", "Object · {package}") };
     let eyebrow = eyebrow(store, o, here, away, elsewhere);
     let (mut room, mut hidden) = (MAX_CARD_ROWS, 0);
-    let slots = slot_rows(store, o, diagram, &mut room, &mut hidden);
+    let slots = slot_rows(store, o, diagram, lined, &mut room, &mut hidden);
     let mut compartments = if slots.is_empty() { Vec::new() } else { vec![slots] };
     let unlisted = hidden;
     let values = value_compartments(store, o, diagram, &mut room, &mut hidden);
@@ -659,11 +664,11 @@ fn object_card(store: &Store, o: Obj, diagram: Obj) -> Card {
 /// name with their classes, `Person::age = 42`. Two that still read alike, as a file may name a feature
 /// `age : Integer`, have their features' ids. A row starts at the
 /// card's inset, as a slot has neither a key mark nor a visibility. It says where its value starts, so a
-/// card too narrow for it shortens both and hides neither. A value the diagram draws as a path is left
-/// out, and a slot whose values are all drawn so has no row ([`crate::slot_paths`]).
-fn slot_rows(store: &Store, o: Obj, diagram: Obj, room: &mut usize, hidden: &mut usize) -> Vec<Row> {
+/// card too narrow for it shortens both and hides neither. The slots of `drawn_ends`, ends a link
+/// object's line says, are left out, and so is a value the diagram draws as a path, a slot whose values
+/// are all drawn so having no row ([`crate::slot_paths`]).
+fn slot_rows(store: &Store, o: Obj, diagram: Obj, drawn_ends: &[Obj], room: &mut usize, hidden: &mut usize) -> Vec<Row> {
     let slots = store.listed(o, crate::instance_specification::SLOT).unwrap_or_default();
-    let drawn_ends = ends_drawn_as_line(store, o, diagram);
     let drawn: HashMap<Obj, BTreeSet<Obj>> = slots
         .iter()
         .filter_map(Value::as_ref)
@@ -722,11 +727,7 @@ fn slot_rows(store: &Store, o: Obj, diagram: Obj, room: &mut usize, hidden: &mut
 /// link's line to its old object on the other.
 fn ends_drawn_as_line(store: &Store, o: Obj, diagram: Obj) -> Vec<Obj> {
     use archforge_diagram::{edge, node};
-    let Some(a) = crate::links::association_of(store, o) else { return Vec::new() };
-    let lines = archforge_diagram::commands::edges_showing(store, diagram, o);
-    if lines.is_empty() {
-        return Vec::new();
-    }
+    let Some((lines, ends)) = lines_and_ends(store, o, diagram) else { return Vec::new() };
     let slots = crate::objects::slots(store, o);
     let sole_object = |end: Obj| match slots.iter().filter(|s| crate::slots::feature_of(store, **s) == Some(end)).collect::<Vec<_>>().as_slice() {
         [s] => crate::links::named_by(store, **s),
@@ -734,7 +735,31 @@ fn ends_drawn_as_line(store: &Store, o: Obj, diagram: Obj) -> Vec<Obj> {
     };
     let shown = |line: Obj, side| store.get(line, side).ok()?.as_ref().and_then(|n| store.get(n, node::ELEMENT).ok()?.as_ref());
     let drawn = |end: Obj, side| sole_object(end).is_some_and(|x| lines.iter().all(|l| shown(*l, side) == Some(x)));
-    crate::nary::ends(store, a).into_iter().zip([edge::SOURCE, edge::TARGET]).filter(|(end, side)| drawn(*end, *side)).map(|(end, _)| end).collect()
+    ends.into_iter().zip([edge::SOURCE, edge::TARGET]).filter(|(end, side)| drawn(*end, *side)).map(|(end, _)| end).collect()
+}
+
+/// The lines of the link `o` on `diagram` and its association's ends, while one is drawn there.
+fn lines_and_ends(store: &Store, o: Obj, diagram: Obj) -> Option<(Vec<Obj>, Vec<Obj>)> {
+    let a = crate::links::association_of(store, o)?;
+    let lines = archforge_diagram::commands::edges_showing(store, diagram, o);
+    (!lines.is_empty()).then(|| (lines, crate::nary::ends(store, a)))
+}
+
+/// The height of the rows the card of the link object `o` on `diagram` lists for ends a line of it
+/// there would say, but does not: an end several slots give, or one whose object no line shows at
+/// that end, as a file or a merge leaves them: the
+/// canvas draws the card that much taller than its node, which was sized while the line said them
+/// (AR-946). None for anything else, the cheap tests first, as the canvas asks it of every card.
+pub fn rows_given_back(store: &Store, o: Obj, diagram: Obj) -> f32 {
+    if store.class_of(o).ok() != Some(crate::INSTANCE_SPECIFICATION) || !crate::links::is_link_object(store, o) {
+        return 0.0;
+    }
+    let Some((_, ends)) = lines_and_ends(store, o, diagram) else { return 0.0 };
+    let drawn = ends_drawn_as_line(store, o, diagram);
+    if drawn.len() == ends.len() {
+        return 0.0;
+    }
+    (object_card_leaving(store, o, diagram, &drawn).height() - object_card_leaving(store, o, diagram, &ends).height()).max(0.0)
 }
 
 /// The size a new node of the object `o` takes on `diagram` when none is named: its card's height,
