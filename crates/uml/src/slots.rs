@@ -413,14 +413,22 @@ fn given_param(p: &Params) -> Result<Vec<Option<String>>, CommandError> {
     items.iter().map(read).collect()
 }
 
+/// The ends of the association class that classifies the link object `o`, whichever classifier owns
+/// each, as `uml.link.add` gives every one a slot; none for anything else.
+fn link_object_ends(store: &Store, o: Obj) -> Vec<Obj> {
+    if !crate::links::is_link_object(store, o) {
+        return Vec::new();
+    }
+    crate::links::association_of(store, o).map(|a| crate::nary::ends(store, a)).unwrap_or_default()
+}
+
 /// `uml.slot.set`: the values of one feature of an object, in place of those it has. Its cards too
 /// short for its rows grow to show them.
 fn slot_set(ctx: &mut C<'_>, p: &Params) -> R {
     let store = &mut *ctx.doc;
     let o = object_param(store, p)?;
-    // A link object's take every end of its association class, whichever classifier owns the end, as
-    // `uml.link.add` gives each a slot ([`members`]).
-    let may = slottable_features(store, &classifiers_of(store, o));
+    let ends = link_object_ends(store, o);
+    let may = once(ends.iter().copied().chain(slottable_features(store, &classifiers_of(store, o))));
     let wanted = text(p, "feature");
     let found = feature_named(store, o, &may, wanted)?;
     let Some(feature) = found.filter(|f| may.contains(f)) else {
@@ -430,7 +438,7 @@ fn slot_set(ctx: &mut C<'_>, p: &Params) -> R {
         }));
     };
     let given = given_param(p)?;
-    if crate::links::is_end_of(store, o, feature) {
+    if ends.contains(&feature) {
         return set_end(store, o, feature, &given);
     }
     let values = read_values(store, feature, &given).map_err(|e| e.refusal(store, feature))?;
@@ -466,7 +474,9 @@ fn end_object(store: &Store, end: Obj, text: &str) -> Result<Obj, ValueProblem> 
 /// multiplicity, which counts the links at an object ([`end_object`]).
 fn set_end(store: &mut Store, l: Obj, end: Obj, given: &[Option<String>]) -> R {
     let [Some(text)] = given else {
-        return Err(ValueProblem::Count(given.iter().flatten().count(), 1, Some(1)).refusal(store, end));
+        // Every value given counts, a null beside an object too; a null alone names no object.
+        let n = if given.iter().all(Option::is_none) { 0 } else { given.len() };
+        return Err(ValueProblem::Count(n, 1, Some(1)).refusal(store, end));
     };
     let object = end_object(store, end, text).map_err(|e| e.refusal(store, end))?;
     if let several @ [_, _, ..] = slots_for(store, l, end).as_slice() {

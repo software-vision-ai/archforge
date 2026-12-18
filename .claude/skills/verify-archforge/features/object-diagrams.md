@@ -104,7 +104,8 @@ comparison with `workspace-slot-editor`.
   object's Slots draws a value that names an object the diagram shows as a solid line to that object's
   card, an open arrow and the attribute's name there, nothing at its middle, and the card stops listing
   it. One undo step, no model change: undone, the row is back. A link between the same two objects
-  writes its name, `: frames`, while the path is drawn, though no end of it is adorned. Selected, the
+  writes its name, `: frames`, while the path is drawn, though no end of it is adorned, cut to stay
+  clear of the two cards where they stand close. Selected, the
   path's Properties say *Slot size of : Window*; Delete takes every selected path off in one step and
   keeps the values. A value set to another object on the diagram keeps its path's edge, labels and
   style; a value kept keeps its paths, one taken off staying off. Saved and

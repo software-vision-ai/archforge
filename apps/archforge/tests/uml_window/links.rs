@@ -232,9 +232,9 @@ fn ownership(h: &mut Harness<'static, Shell>, ids: &Ids) -> String {
 }
 
 /// Dragged between two objects an association class fits, the Link tool draws its link object (AR-946):
-/// its line, and its card above the line's middle, Link object in its eyebrow and `: Ownership` its
-/// header, tied to the line by a dashed line and no name at the line's middle; one undo step, the link
-/// object selected.
+/// its line, and its card on neither end card (the place above the line's middle lies on don's, so it
+/// goes beside them), Link object in its eyebrow and `: Ownership` its header, tied to the line by a
+/// dashed line and no name at the line's middle; one undo step, the link object selected.
 #[test]
 fn a_drag_draws_a_link_object_with_its_card_tied_to_its_line() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -254,8 +254,11 @@ fn a_drag_draws_a_link_object_with_its_card_tied_to_its_line() {
         );
         let tie = rect_of(&h, &format!("workspace.canvas.edge.{edge}.tie"));
         let line = rect_of(&h, &format!("workspace.canvas.edge.{edge}"));
+        let end = |key: &str| rect_of(&h, &format!("workspace.canvas.node.{}", ids[key]));
+        let (don, rex) = (end("card:don"), end("card:rex"));
+        assert!(!card.intersects(don) && !card.intersects(rex), "{theme:?}: {card:?} on {don:?} or {rex:?}");
         let on_card = [tie.left_top(), tie.right_top(), tie.left_bottom(), tie.right_bottom()].into_iter().any(|p| card.expand(1.0).contains(p));
-        assert!(card.top() < line.top() && on_card && line.expand(1.0).intersects(tie), "{theme:?}: {card:?} over {line:?}, tied by {tie:?}");
+        assert!(on_card && line.expand(1.0).intersects(tie), "{theme:?}: {card:?} tied to {line:?} by {tie:?}");
         let said: Vec<String> = texts_in(&h, card).into_iter().map(|(t, _)| t).collect();
         assert!(said.iter().any(|t| t == "LINK OBJECT") && said.iter().any(|t| t == ": Ownership"), "{theme:?}: {said:?}");
         assert!(!h.state().widgets().iter().any(|w| w.id == format!("workspace.canvas.edge.{edge}.title")), "{theme:?}: its card names it");
@@ -294,8 +297,9 @@ fn a_link_objects_line_names_it_until_its_card_is_drawn() {
     assert_eq!(cards_and_lines(&h), before, "one step");
 }
 
-/// A link object's line between two close cards keeps its title between them: a long association
-/// class name is cut to the room there, as a card's title is cut to its card.
+/// A link object's line between two close cards keeps its title clear of them: side by side, a long
+/// association class name is cut to the room between them, as a card's title is cut to its card; beside
+/// an upright stretch that passes close to a card, to the room left of that card.
 #[test]
 fn a_link_objects_title_keeps_clear_of_close_cards() {
     let (mut h, ids) = family(ThemeKind::Light);
@@ -315,6 +319,80 @@ fn a_link_objects_title_keeps_clear_of_close_cards() {
     // The galley keeps the whole name as its text and paints it cut.
     let (_, painted) = text_boxes(&h).into_iter().find(|(t, _)| *t == format!(": {name}")).expect("the title");
     assert!(don.right() < painted.left() && painted.right() < jim.left(), "cut: {painted:?}");
+    // Below and right of don, jim is joined by a line down from don's foot and across to jim's side, its
+    // middle on the upright stretch, level with jim and 80 points left of it.
+    run(&mut h, "diagram.disconnect", json!({ "edge": edge }));
+    let origin = don.min - egui::vec2(60.0, 120.0);
+    let (across, level) = (don.center().x + 80.0, don.bottom() + 120.0);
+    run(&mut h, "diagram.move", json!({ "nodes": [ids["card:jim"]], "dx": across - jim.left(), "dy": level - jim.center().y }));
+    let edge =
+        run(&mut h, "diagram.connect", json!({ "diagram": ids["diagram"], "element": job, "source": ids["card:don"], "target": ids["card:jim"] }));
+    let bend = egui::pos2(don.center().x, level) - origin;
+    run(&mut h, "diagram.route", json!({ "edge": edge, "points": [{ "x": bend.x, "y": bend.y }] }));
+    h.run();
+    let jim = node(&h, "card:jim");
+    let title = rect_of(&h, &format!("workspace.canvas.edge.{edge}.title"));
+    assert!(title.left() > don.center().x && (jim.top()..jim.bottom()).contains(&title.center().y), "beside the upright stretch: {title:?}");
+    assert!(!title.intersects(don) && title.right() < jim.left(), "{title:?} clear of {don:?} and {jim:?}");
+}
+
+/// A link's name, which the diagram writes while a slot's path joins its two objects (AR-951), keeps
+/// clear of close cards as a link object's title does: a long association name is cut to the room
+/// between them.
+#[test]
+fn a_links_name_beside_a_path_keeps_clear_of_close_cards() {
+    let (mut h, ids) = family(ThemeKind::Light);
+    let name = "GuardianshipRegisteredWithTheCityCouncil";
+    let a = run(&mut h, "uml.association.add", json!({ "from": ids["Person"], "to": ids["Person"], "name": name }));
+    run(&mut h, "uml.attribute.add", json!({ "class": ids["Person"], "name": "guardian", "type": ids["Person"] }));
+    run(&mut h, "uml.slot.set", json!({ "object": ids["don"], "feature": "guardian", "values": [ids["jim"]] }));
+    let link = run(&mut h, "uml.link.add", json!({ "association": a, "ends": [ids["don"], ids["jim"]] }));
+    let node = |h: &Harness<'static, Shell>, card: &str| rect_of(h, &format!("workspace.canvas.node.{}", ids[card]));
+    let gap = node(&h, "card:jim").left() - node(&h, "card:don").right();
+    run(&mut h, "diagram.move", json!({ "nodes": [ids["card:jim"]], "dx": 90.0 - gap, "dy": 0 }));
+    let edge =
+        run(&mut h, "diagram.connect", json!({ "diagram": ids["diagram"], "element": link, "source": ids["card:don"], "target": ids["card:jim"] }));
+    h.run();
+    let key = format!("workspace.canvas.edge.{edge}.title");
+    assert!(!h.state().widgets().iter().any(|w| w.id == key), "no end adorned and no path: no name");
+    run(&mut h, "uml.slot.show-path", json!({ "diagram": ids["diagram"], "object": ids["don"], "feature": "guardian", "show": true }));
+    h.run();
+    let (don, jim, title) = (node(&h, "card:don"), node(&h, "card:jim"), rect_of(&h, &key));
+    assert!((jim.left() - don.right() - 90.0).abs() < 1.0, "close: {don:?} {jim:?}");
+    assert!(title.width() > 0.0 && don.right() < title.left() && title.right() < jim.left(), "{title:?} between {don:?} and {jim:?}");
+    let (_, painted) = text_boxes(&h).into_iter().find(|(t, _)| *t == format!(": {name}")).expect("the link's name");
+    assert!(don.right() < painted.left() && painted.right() < jim.left(), "cut: {painted:?}");
+}
+
+/// The Link tool between two stacked objects puts the link object's card beside them, where the place
+/// above its line's middle would lie on the upper one, and on no other card.
+#[test]
+fn a_link_objects_card_drawn_between_stacked_objects_clears_every_card() {
+    let (mut h, ids) = family(ThemeKind::Light);
+    let a = run(&mut h, "uml.association-class.add", json!({ "name": "Guardianship", "from": ids["Person"], "to": ids["Person"] }));
+    run(&mut h, "uml.attribute.add", json!({ "class": a, "name": "since", "type": "Integer" }));
+    let node = |h: &Harness<'static, Shell>, card: &str| rect_of(h, &format!("workspace.canvas.node.{}", ids[card]));
+    let (don, jim) = (node(&h, "card:don"), node(&h, "card:jim"));
+    run(&mut h, "diagram.move", json!({ "nodes": [ids["card:jim"]], "dx": don.left() - jim.left(), "dy": don.bottom() + 120.0 - jim.top() }));
+    h.run();
+    draw(&mut h, &ids, "card:don", "card:jim");
+    assert_eq!(notice(&h), None);
+    let st = h.state().session.as_ref().unwrap().doc();
+    let made = *h.state().session.as_ref().unwrap().view().selection.first().expect("the link object drawn is selected");
+    let card = archforge_diagram::views_of(st, made).2.into_iter().next().expect("its card");
+    let card = format!("workspace.canvas.node.{}", st.uuid(card).unwrap());
+    let placed = rect_of(&h, &card);
+    let others: Vec<(String, egui::Rect)> = h
+        .state()
+        .widgets()
+        .iter()
+        .filter(|w| w.id.starts_with("workspace.canvas.node.") && w.id != card)
+        .map(|w| (w.id.clone(), egui::Rect::from_min_max(egui::pos2(w.rect[0], w.rect[1]), egui::pos2(w.rect[2], w.rect[3]))))
+        .collect();
+    assert_eq!(others.len(), 3, "don, jim and rex");
+    for (id, other) in others {
+        assert!(!placed.intersects(other), "{placed:?} lies on {id} {other:?}");
+    }
 }
 
 /// The Link tool let go on empty canvas, and started or ended at a class, adds nothing and says what

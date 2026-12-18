@@ -2888,6 +2888,7 @@ A link of an association class is a *link object*: one link that is an object to
 its class. *don* works for *acme* as a *Job* with a *salary*. Draw it with the **Link** tool as any
 link: the association class is among the associations that fit, and its link comes with a card above
 the line's middle, tied to the line by a dashed line as the association class's card is to its own.
+Where a card already stands there, as above two objects one over the other, the card goes beside them.
 The card says **Link object** over `: Job`, and lists the values that you give it.
 
 <!-- picture: workspace-link-object light | The association class Job between Person and Company with its card above, and under it don : Person and acme : Company joined by a line, its card Link object : Job with salary = 52000 above the line, tied to its middle by a dashed line -->
@@ -2928,7 +2929,8 @@ too.
 <!-- picture: workspace-slot-path light | : Window joined to medium : Area by two lines: the link : frames, its name underlined over it, and under it the path of size, with an open arrow and size at medium -->
 
 A link between the same two objects then says its name, such as `: frames`, even when none of its ends
-has a role or an arrow. So you can tell the link from the path.
+has a role or an arrow. So you can tell the link from the path. Between two cards close together, a
+long name is cut so it stays clear of them, as a card's title is cut to its card.
 
 **Select the line** to see its **Properties**. They say what it is, such as *Slot size of : Window*,
 and list the object that has the value and the object it names. Click either row to select that

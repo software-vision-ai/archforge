@@ -2,7 +2,7 @@
 
 use archforge_diagram::figure::{Line, Text};
 use archforge_diagram::{Notation, ProjectView};
-use archforge_engine::{CommandError, EngineError, Options, Reason, Session, SlotRule};
+use archforge_engine::{CommandError, EngineError, Options, Reason, Session, SlotRule, ValueMisfit};
 use archforge_mof::{CompositeSlabs, Obj, Store, Uuid, Value, rows};
 use archforge_uml::values::{self, Value as Given};
 use archforge_uml::{
@@ -316,8 +316,9 @@ fn an_end_set_on_a_link_object_moves_its_line() {
 }
 
 /// An end of a link object takes one object, whatever the end's multiplicity, which counts the links
-/// at an object: two objects or null are refused, changing nothing, and one other object is taken,
-/// at an end of `0`, whose bound allows no value, as at one of `2..*`.
+/// at an object: two objects or null are refused, changing nothing, an object and a null counted as
+/// the two values they are, and one other object is taken, at an end of `0`, whose bound allows no
+/// value, as at one of `2..*`.
 #[test]
 fn an_end_of_a_link_object_takes_one_object_whatever_its_multiplicity() {
     let mut s = session();
@@ -331,6 +332,10 @@ fn an_end_of_a_link_object_takes_one_object_whatever_its_multiplicity() {
         let refused = refusal(&mut s, "uml.slot.set", json!({ "object": job, "feature": w.employee, "values": values }));
         assert!(matches!(refused.reason, Some(Reason::Values(_))), "{values}: {refused}");
     }
+    let refused = refusal(&mut s, "uml.slot.set", json!({ "object": job, "feature": w.employee, "values": [w.jim, null] }));
+    let two = ValueMisfit::Count { given: 2, lower: 1, upper: Some(1) };
+    assert!(matches!(&refused.reason, Some(Reason::Values(v)) if v.misfit == two), "{refused}");
+    assert!(refused.message.ends_with("does not allow 2 values"), "{}", refused.message);
     one_step(&mut s, "uml.slot.set", json!({ "object": job, "feature": w.employee, "values": [w.jim] }));
     one_step(&mut s, "uml.slot.set", json!({ "object": job, "feature": w.employer, "values": [acme2] }));
     assert_eq!(links::row_text(s.doc(), obj(s.doc(), &job)), "jim —employee/employer— acme2");
