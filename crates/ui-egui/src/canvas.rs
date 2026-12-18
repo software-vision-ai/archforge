@@ -1547,8 +1547,7 @@ fn minimap(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, bounds: Optio
         && let Some(d) = shell.canvas.active.and_then(|id| session.doc().by_uuid(id))
     {
         let store = session.doc();
-        for n in refs(store, d, diagram::NODE) {
-            let b = archforge_diagram::grid::drawn_bounds(store, session.view(), n);
+        for (_, b) in archforge_diagram::grid::drawn_nodes(store, session.view(), d) {
             let nr = Rect::from_min_size(pos2(b.x as f32, b.y as f32), vec2(b.width as f32, b.height as f32));
             if !nr.is_finite() {
                 continue;

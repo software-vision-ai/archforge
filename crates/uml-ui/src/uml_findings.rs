@@ -124,13 +124,27 @@ fn snapshot_said(store: &Store, f: &Finding) -> Option<String> {
         }
         LINK_SHAPE => fmt(&tr("{link} does not name exactly one object at {end}"), &[("link", &first), ("end", &named)]),
         // The link, its end, the line, the object the end names, then the one the line's card shows;
-        // at an end not given yet, which names none, the line's card's straight after the line.
+        // at an end not given yet, which names none, the line's card's straight after the line; and
+        // for an n-ary link's leg off its own diamond, the one the card at its source shows.
         LINK_LINE => {
             let link = f.subjects.first().and_then(live);
             if link.is_none_or(|l| archforge_uml::links::end_object(store, l, feature).is_err()) {
                 return Some(fmt(
                     &tr("A line of {link} ends at {shown}, though its end {end} names no object"),
                     &[("link", &first), ("shown", &path(3)), ("end", &named)],
+                ));
+            }
+            // An n-ary link's leg whose source, not its own diamond, shows the one shown.
+            let source_shows = |e: Obj| {
+                let node = store.get(e, archforge_diagram::edge::SOURCE).ok()?.as_ref()?;
+                store.get(node, archforge_diagram::node::ELEMENT).ok()?.as_ref()
+            };
+            let (line, shows) = (f.subjects.get(2).and_then(live), f.subjects.get(4).and_then(live));
+            let at_source = line.zip(shows).is_some_and(|(e, s)| source_shows(e) == Some(s));
+            if at_source && link.is_some_and(|l| archforge_uml::links::is_nary(store, l)) {
+                return Some(fmt(
+                    &tr("A leg of {link} at its end {end} starts at {shown}, not at its own diamond"),
+                    &[("link", &first), ("end", &named), ("shown", &path(4))],
                 ));
             }
             let shown_at = f.paths.get(4).map_or_else(|| "?".to_string(), shown);

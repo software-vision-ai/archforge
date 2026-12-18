@@ -463,8 +463,8 @@ fn end_object(store: &Store, end: Obj, text: &str) -> Result<Obj, ValueProblem> 
 /// multiplicity, which counts the links at an object ([`end_object`]).
 fn set_end(store: &mut Store, l: Obj, end: Obj, given: &[Option<String>]) -> R {
     let [Some(text)] = given else {
-        // Every value given counts, a null beside an object too; a null alone names no object.
-        let n = if given.iter().all(Option::is_none) { 0 } else { given.len() };
+        // Every value given counts, a null too; a lone null names no object, so it gives none.
+        let n = if let [None] = given { 0 } else { given.len() };
         return Err(ValueProblem::Count(n, 1, Some(1)).refusal(store, end));
     };
     let object = end_object(store, end, text).map_err(|e| e.refusal(store, end))?;

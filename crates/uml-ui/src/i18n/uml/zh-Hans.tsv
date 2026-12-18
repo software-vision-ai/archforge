@@ -290,7 +290,9 @@ str		Several attributes of the object {object} are named {feature}. Give the id 
 str		The object {object} has several slots for {feature}. Clear them first.	对象 {object} 有多个 {feature} 的槽。请先清除它们。
 str		The object {object} has no slot for {feature}, so there is nothing to clear.	对象 {object} 没有 {feature} 的槽，因此没有可清除的内容。
 str		The object {object} has no slot for {feature}, so there is no type to show.	对象 {object} 没有 {feature} 的槽，因此没有可显示的类型。
-str		The link {object} does not name exactly one object at {feature}. Set or clear that end first.	链接 {object} 在 {feature} 上没有恰好指向一个对象。请先设置或清除该端。
+str		The link object {object} has several slots for its end {feature}. Clear them first.	链接对象 {object} 的端 {feature} 有多个槽。请先清除它们。
+str		The link {object} has several slots for its end {feature}. Remove the link and draw it again.	链接 {object} 的端 {feature} 有多个槽。请移除该链接并重新绘制。
+str		The link {object} does not name exactly one object at {feature}. Set that end first.	链接 {object} 在 {feature} 上没有恰好指向一个对象。请先设置该端。
 plural		A link of {association} has an object at its {n} end.	{association} 的链接在其 {n} 个端上各有一个对象。
 str		{object} is not an instance of {type}, the type of the end {end}.	{object} 不是端 {end} 的类型 {type} 的实例。
 str		{slot} names {object} as an instance of {type}. Clear that value first.	{slot} 将 {object} 作为 {type} 的实例引用。请先清除该值。
@@ -567,6 +569,7 @@ str		{object} is no instance of {type}: {link} has it at {end}	{object} 不是 {
 str		More links join {objects} to {end} than its multiplicity {bounds} allows	连接 {objects} 与 {end} 的链接多于其多重性 {bounds} 所允许的数量
 str		{link} does not name exactly one object at {end}	{link} 在端 {end} 上没有恰好指向一个对象
 str		A line of {link} ends at {shown}, though its end {end} names {object}	{link} 的一条线止于 {shown}，但其端 {end} 指向 {object}
+str		A leg of {link} at its end {end} starts at {shown}, not at its own diamond	{link} 在其端 {end} 的分支起于 {shown}，而不是其自身的菱形
 str		A line of {link} ends at {shown}, though its end {end} names no object	{link} 的一条线止于 {shown}，但其端 {end} 未指向任何对象
 str		Whether the members imported into {namespace} can be told apart could not be checked	无法检查导入到 {namespace} 的成员能否区分
 str		{member} is not imported into {namespace}: it cannot be told apart from {others}	{member} 未导入到 {namespace}：它无法与 {others} 区分

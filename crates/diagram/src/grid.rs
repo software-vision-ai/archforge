@@ -185,6 +185,27 @@ pub fn drawn_height<V: DiagramView>(store: &Store, view: &V, n: Obj, height: f64
     view.card(store, e, d).map_or(height, |card| card.drawn_height(height, f64::from(back), scale))
 }
 
+/// The height the node `n` is stored at to be drawn `drawn` tall, in the units `scale` gives a
+/// diagram unit, the inverse of [`drawn_height`] ([`crate::figure::Card::stored_height`]): what a
+/// resize dragged from where the card is drawn writes.
+pub fn stored_height<V: DiagramView>(store: &Store, view: &V, n: Obj, drawn: f64, scale: f64) -> f64 {
+    let Some(e) = store.get(n, node::ELEMENT).ok().and_then(|v| v.as_ref()) else { return drawn };
+    let Some(d) = crate::diagram_of(store, n) else { return drawn };
+    let back = view.card_rows_given_back(store, e, d);
+    if back <= 0.0 {
+        return drawn;
+    }
+    view.card(store, e, d).map_or(drawn, |card| card.stored_height(drawn, f64::from(back), scale))
+}
+
+/// Every node of the diagram `d`, nested ones included, with the rectangle it is drawn in
+/// ([`drawn_bounds`]): the one walk an interface takes over all of a diagram's cards, to fit them in
+/// view, to keep a new card clear of them, or to frame them.
+pub fn drawn_nodes<'a, V: DiagramView>(store: &'a Store, view: &'a V, d: Obj) -> impl Iterator<Item = (Obj, Rect)> + 'a {
+    let tops = store.list(d, diagram::NODE).unwrap_or_default();
+    tops.into_iter().filter_map(|v| v.as_ref()).flat_map(move |top| node_tree(store, top)).map(move |n| (n, drawn_bounds(store, view, n)))
+}
+
 /// `diagram`'s top-level nodes in drawing order: the nodes `behind` takes first, then the others,
 /// each group in stored order. The store's order is left as it is.
 pub fn drawing_order(store: &Store, diagram: Obj, behind: impl Fn(Obj) -> bool) -> Vec<Obj> {

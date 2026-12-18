@@ -178,6 +178,54 @@ fn a_links_line_at_an_end_not_given_yet_is_marked_on_the_link() {
     );
 }
 
+/// A leg of the 3-ary link walk that a file left starting at another walk's diamond, though it ends at
+/// don's card, is marked on walk as starting there, not at its own diamond (AR-946).
+#[test]
+fn a_leg_off_its_own_diamond_is_marked_on_the_link() {
+    let (mut tc, made) = links_model();
+    let id = |v: Json| v["id"].as_str().unwrap().to_string();
+    let walk = {
+        let st = tc.session.as_ref().unwrap().doc();
+        let a = archforge_uml::links::association_of(st, st.by_uuid(made["walk"]).unwrap()).unwrap();
+        st.uuid(a).unwrap().to_string()
+    };
+    let ends = ["jim", "don", "rex"].map(|o| made[o].to_string());
+    let other = id(run(&mut tc, "uml.link.add", json!({ "association": walk, "ends": ends })).unwrap());
+    let p = json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": made["Snapshots"].to_string(), "name": "Walks" });
+    let d = id(run(&mut tc, "diagram.add", p).unwrap());
+    let place = |tc: &mut TestContext, element: String, x: i32| {
+        id(run(tc, "diagram.place", json!({ "diagram": d, "element": element, "x": x, "y": 0 })).unwrap())
+    };
+    let cards = ["don", "jim", "rex"].map(|o| place(&mut tc, made[o].to_string(), 0));
+    let [own, theirs] = [made["walk"].to_string(), other].map(|l| place(&mut tc, l, 400));
+    let slots: Vec<String> = {
+        let st = tc.session.as_ref().unwrap().doc();
+        archforge_uml::objects::slots(st, st.by_uuid(made["walk"]).unwrap()).into_iter().map(|o| st.uuid(o).unwrap().to_string()).collect()
+    };
+    let legs: Vec<String> = slots
+        .iter()
+        .zip(&cards)
+        .map(|(slot, card)| id(run(&mut tc, "diagram.connect", json!({ "diagram": d, "element": slot, "source": own, "target": card })).unwrap()))
+        .collect();
+    filed(&mut tc, 0xb3, |st| {
+        let (leg, theirs) = [&legs[0], &theirs].map(|u| st.by_uuid(Uuid::parse(u).unwrap()).unwrap()).into();
+        st.set(leg, archforge_diagram::edge::SOURCE, Value::Ref(theirs)).unwrap();
+    });
+    let (snapshots, end) = ("Commerce platform › Snapshots", "Commerce platform › Snapshots › walk › person");
+    let (on_walk, _) = said(&tc, made["walk"]);
+    assert_eq!(
+        on_walk,
+        [
+            [format!(
+                "A leg of {snapshots} › walk(don, jim, rex) at its end {end} starts at {snapshots} › walk(jim, don, rex), not at its own diamond"
+            )],
+            [format!(
+                "Ein Schenkel von {snapshots} › walk(don, jim, rex) an seinem Ende {end} beginnt bei {snapshots} › walk(jim, don, rex), nicht an seiner eigenen Raute"
+            )],
+        ]
+    );
+}
+
 /// rex's two expressions, whose types and number of values nothing tells, are unresolved findings agents
 /// read, and the window says nothing of them.
 #[test]

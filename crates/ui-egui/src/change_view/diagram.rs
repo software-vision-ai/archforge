@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use archforge_diagram::grid::{drawn_bounds, middle_of};
+use archforge_diagram::grid::{drawn_bounds, drawn_nodes, middle_of};
 use archforge_diagram::{LabelPlace, diagram, edge, label, node, node_tree};
 use archforge_mof::{Obj, Uuid, Value};
 use archforge_notations::differences::{Apart, ChangeKind, DiagramSide, DiagramSides, Difference, Placing, shown_name};
@@ -234,10 +234,8 @@ fn framing(notations: &archforge_diagram::ProjectView, sides: &DiagramSides, siz
 /// put, however far from it. A label's own size is left to the margin.
 fn extent(notations: &archforge_diagram::ProjectView, side: &DiagramSide) -> Option<Rect> {
     let (store, point) = (&side.store, |(x, y): (f64, f64)| Rect::from_min_size(pos2(x as f32, y as f32), Vec2::ZERO));
-    let tree = refs(store, side.diagram, diagram::NODE).into_iter().flat_map(|top| node_tree(store, top));
-    let boxes = tree
-        .map(|n| drawn_bounds(store, notations, n))
-        .map(|b| Rect::from_min_size(pos2(b.x as f32, b.y as f32), vec2(b.width as f32, b.height as f32)));
+    let boxes = drawn_nodes(store, notations, side.diagram)
+        .map(|(_, b)| Rect::from_min_size(pos2(b.x as f32, b.y as f32), vec2(b.width as f32, b.height as f32)));
     let bends = side.grid.lines().flat_map(|(_, points)| points.iter().copied());
     let labels = side.grid.lines().flat_map(|(e, points)| {
         refs(store, e, edge::LABEL).into_iter().filter_map(move |l| {

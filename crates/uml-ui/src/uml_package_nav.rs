@@ -394,7 +394,7 @@ pub(crate) fn before_draw(cx: &mut Ctx, ui: &egui::Ui, r: Rect, d: Obj) {
     if let Some(landing) = reveal {
         land(cx, r, d, landing);
     } else if centre {
-        let boxes: Vec<archforge_diagram::Rect> = nodes(store, d).into_iter().map(|n| drawn_bounds(store, notations, n)).collect();
+        let boxes: Vec<archforge_diagram::Rect> = archforge_diagram::grid::drawn_nodes(store, notations, d).map(|(_, b)| b).collect();
         let centre = if boxes.is_empty() {
             None
         } else {

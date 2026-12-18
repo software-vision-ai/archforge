@@ -153,7 +153,17 @@ fn handle_at(store: &Store, notations: &ProjectView, d: Obj, selection: &[Obj], 
     corners.into_iter().find(|(_, c)| (*c - pos).length() <= HANDLE_REACH).map(|(corner, _)| (n, corner))
 }
 
-/// The rectangle a resize by `corner` gives, in diagram units, never smaller than the rule's least.
+/// The rectangle in diagram units the node `id` is stored at to be drawn as `drawn`, a resize's: its
+/// height the one that draws that tall ([`archforge_diagram::grid::stored_height`]), never below the
+/// rule's least, so the card's foot follows the pointer that drags its handle.
+fn stored_of(store: &Store, notations: &ProjectView, id: Uuid, drawn: Rect) -> Rect {
+    let Some(n) = store.by_uuid(id) else { return drawn };
+    let height = archforge_diagram::grid::stored_height(store, notations, n, f64::from(drawn.height()), 1.0).max(MIN_SIZE);
+    Rect::from_min_size(drawn.min, vec2(drawn.width(), height as f32))
+}
+
+/// The drawn rectangle a resize by `corner` gives, in diagram units, never smaller than the rule's
+/// least.
 fn resized(base: Rect, corner: Corner, delta: Vec2) -> Rect {
     let (mut min, mut max) = (base.min, base.max);
     match corner {
@@ -181,9 +191,10 @@ fn resized(base: Rect, corner: Corner, delta: Vec2) -> Rect {
 /// The screen rectangles of the nodes a gesture moves or resizes, as the canvas previews them.
 pub(crate) fn preview_rects(shell: &Shell, view: View, pointer: Option<Pos2>) -> BTreeMap<Uuid, Rect> {
     let mut out = BTreeMap::new();
-    let (Some(store), Some(gesture), Some(pointer)) = (shell.session.as_ref().map(|s| s.doc()), shell.canvas.gesture.as_ref(), pointer) else {
+    let (Some(session), Some(gesture), Some(pointer)) = (shell.session.as_ref(), shell.canvas.gesture.as_ref(), pointer) else {
         return out;
     };
+    let store = session.doc();
     if !pointer.is_finite() {
         return out;
     }
@@ -199,7 +210,8 @@ pub(crate) fn preview_rects(shell: &Shell, view: View, pointer: Option<Pos2>) ->
             }
         }
         Gesture::Resize { node, corner, base, from } => {
-            let r = resized(*base, *corner, (pointer - *from) / view.zoom);
+            // The stored rect the resize writes, which the canvas draws as tall as the pointer reaches.
+            let r = stored_of(store, session.view(), *node, resized(*base, *corner, (pointer - *from) / view.zoom));
             out.insert(*node, Rect::from_min_size(view.to_screen(r.left() as f64, r.top() as f64), r.size() * view.zoom));
         }
         Gesture::Marquee { .. }
@@ -430,7 +442,7 @@ fn decide(
                 if let Some((n, corner)) = handle_at(store, notations, d, selection, view, from)
                     && let Some(id) = uuid(store, n)
                 {
-                    return Action::Start(Gesture::Resize { node: id, corner, base: unit_rect(store, n), from }, None);
+                    return Action::Start(Gesture::Resize { node: id, corner, base: unit_rect(store, notations, n), from }, None);
                 }
                 // Such a label moves on this diagram alone: its node when it has one, else the
                 // diagram's kind places it where it is let go.
@@ -721,11 +733,12 @@ fn commit(shell: &mut Shell, view: View, d: Obj, pointer: Option<Pos2>, shift: b
             }
         }
         Gesture::Resize { node, corner, base, from } => {
-            let r = resized(base, corner, (pointer - from) / view.zoom);
-            if (r.min - base.min).length() < DRAG_MIN && (r.size() - base.size()).length() < DRAG_MIN {
+            let drawn = resized(base, corner, (pointer - from) / view.zoom);
+            if (drawn.min - base.min).length() < DRAG_MIN && (drawn.size() - base.size()).length() < DRAG_MIN {
                 return;
             }
             let Some(session) = shell.session.as_mut() else { return };
+            let r = stored_of(session.doc(), session.view(), node, drawn);
             let node = node.to_string();
             let (dx, dy) = ((r.left() - base.left()) as f64, (r.top() - base.top()) as f64);
             let (w, h) = (r.width() as f64, r.height() as f64);

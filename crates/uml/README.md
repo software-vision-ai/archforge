@@ -400,10 +400,11 @@ association classes of two ends among them in Models' order; AR-946: an associat
 attributes' bounds and uniqueness asked of its values as of an object's, never of its ends' slots; `end_held` the one read of a
 link's end, one slot of one InstanceValue naming an object (`objects::is_object`, never a plain link a file names), or the
 `EndShape` it has instead, which `link_ends`, `end_slots`, `line_ends`, `leg_of`, a link object's card rows and the
-findings all read through, and `uml.link.reconnect` and `uml.slot.set` refuse as `SlotRule::EndShape` at an end of several slots
+findings all read through, and `uml.link.reconnect` and `uml.slot.set` refuse as `SlotRule::EndShape`, with its `EndMend`, at an end of several slots
 and write whole at any other; `stale_lines` a link's lines that end at another card than its end names, each end paired with its
-side before an end of another shape is skipped, or at any object's card where an end is not given yet, which `reconnect` onto that
-object moves back at that end alone, refused as `SlotRule::EndShape` about the other end while it has another shape; AR-966: `association_text` the association's name or, without
+side before an end of another shape is skipped, or at any object's card where an end is not given yet, or an n-ary link's leg that starts at
+another card than its own diamond, which `reconnect` onto that object moves back at that end alone, the leg onto its own diamond, refused
+as `SlotRule::EndShape` about the other end of a binary link while it has another shape; AR-966: `association_text` the association's name or, without
 one, its ends as `father/son`, each by its `end_word`, its role or else its type's name, empty when no end has either, and `candidates` the objects `reconnect`
 takes at an end, in Models' order),
 `RELATIONSHIPS`, `is_relationship` and `is_association`, and the card's `WORDS` and `PLURALS` for the catalogues. Where an association's two
@@ -477,7 +478,7 @@ one read of a link's end), about the link and the end, an end without a slot not
 finding; `link.end.line` a line of a link that ends at the card of
 another object than its end holds (`links::stale_lines`), about the link, the end, the line, the
 object held and the one shown, or, at an end not given yet, at any object's card, without the
-object held (AR-946). A link object is read as a
+object held, or an n-ary link's leg that starts at another card than its own diamond, about what that card shows (AR-946). A link object is read as a
 link at its ends, counted with its association class's other links, and as an object at its attributes,
 and said by its ends while it has no name (AR-946). The two type
 rules are unresolved where the model cannot tell: a value of a data type or of a primitive type of

@@ -290,7 +290,9 @@ str		Several attributes of the object {object} are named {feature}. Give the id 
 str		The object {object} has several slots for {feature}. Clear them first.	Das Objekt {object} hat mehrere Slots für {feature}. Leeren Sie sie zuerst.
 str		The object {object} has no slot for {feature}, so there is nothing to clear.	Das Objekt {object} hat keinen Slot für {feature}, daher gibt es nichts zu leeren.
 str		The object {object} has no slot for {feature}, so there is no type to show.	Das Objekt {object} hat keinen Slot für {feature}, daher gibt es keinen Typ zu zeigen.
-str		The link {object} does not name exactly one object at {feature}. Set or clear that end first.	Der Link {object} nennt bei {feature} nicht genau ein Objekt. Setzen oder leeren Sie dieses Ende zuerst.
+str		The link object {object} has several slots for its end {feature}. Clear them first.	Das Linkobjekt {object} hat mehrere Slots für sein Ende {feature}. Leeren Sie sie zuerst.
+str		The link {object} has several slots for its end {feature}. Remove the link and draw it again.	Der Link {object} hat mehrere Slots für sein Ende {feature}. Entfernen Sie den Link und zeichnen Sie ihn neu.
+str		The link {object} does not name exactly one object at {feature}. Set that end first.	Der Link {object} nennt bei {feature} nicht genau ein Objekt. Setzen Sie dieses Ende zuerst.
 plural		A link of {association} has an object at its {n} end.	Ein Link von {association} hat an seinem {n} Ende ein Objekt.|Ein Link von {association} hat an jedem seiner {n} Enden ein Objekt.
 str		{object} is not an instance of {type}, the type of the end {end}.	{object} ist keine Instanz von {type}, dem Typ des Endes {end}.
 str		{slot} names {object} as an instance of {type}. Clear that value first.	{slot} nennt {object} als Instanz von {type}. Leeren Sie zuerst diesen Wert.
@@ -567,6 +569,7 @@ str		{object} is no instance of {type}: {link} has it at {end}	{object} ist kein
 str		More links join {objects} to {end} than its multiplicity {bounds} allows	Mehr Links verbinden {objects} mit {end}, als die Multiplizität {bounds} erlaubt
 str		{link} does not name exactly one object at {end}	{link} nennt am Ende {end} nicht genau ein Objekt
 str		A line of {link} ends at {shown}, though its end {end} names {object}	Eine Linie von {link} endet bei {shown}, obwohl sein Ende {end} {object} nennt
+str		A leg of {link} at its end {end} starts at {shown}, not at its own diamond	Ein Schenkel von {link} an seinem Ende {end} beginnt bei {shown}, nicht an seiner eigenen Raute
 str		A line of {link} ends at {shown}, though its end {end} names no object	Eine Linie von {link} endet bei {shown}, obwohl sein Ende {end} kein Objekt nennt
 str		Whether the members imported into {namespace} can be told apart could not be checked	Ob die in {namespace} importierten Mitglieder unterscheidbar sind, konnte nicht geprüft werden
 str		{member} is not imported into {namespace}: it cannot be told apart from {others}	{member} wird nicht in {namespace} importiert: Es ist von {others} nicht zu unterscheiden

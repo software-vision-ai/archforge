@@ -7,7 +7,6 @@
 //! shows, and the actions on a diagram through the narrow context: selecting, placing an element
 //! with its lines, taking nodes off a diagram and asking before an element goes from the model.
 
-use archforge_diagram::grid::bounds_of;
 use archforge_diagram::{Grid, Hit, ProjectView, diagram, node};
 use archforge_mof::{Obj, Store, Uuid};
 use egui::{Pos2, Rect, pos2, vec2};
@@ -144,10 +143,11 @@ pub fn on_diagram(store: &Store, d: Obj, e: Obj) -> bool {
     nodes_of(store, d).into_iter().any(|n| element_of(store, n) == Some(e))
 }
 
-/// A node's rectangle in diagram units as stored, which a gesture that writes its geometry, as a
-/// resize, starts from; where it is drawn is [`crate::canvas::node_rect`].
-pub fn unit_rect(store: &Store, n: Obj) -> Rect {
-    let b = bounds_of(store, n);
+/// A node's rectangle in diagram units where it is drawn ([`archforge_diagram::grid::drawn_bounds`]),
+/// the one its resize handles are painted at, which a resize starts from; on screen it is
+/// [`crate::canvas::node_rect`].
+pub fn unit_rect(store: &Store, notations: &ProjectView, n: Obj) -> Rect {
+    let b = archforge_diagram::grid::drawn_bounds(store, notations, n);
     Rect::from_min_size(pos2(b.x as f32, b.y as f32), vec2(b.width as f32, b.height as f32))
 }
 

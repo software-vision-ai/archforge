@@ -16,7 +16,7 @@ use std::collections::HashMap;
 
 use archforge_diagram::figure::{CardTitle, EndMark, Line};
 use archforge_diagram::grid::bounds_of;
-use archforge_diagram::{Grid, diagram, edge, node, point, style};
+use archforge_diagram::{Grid, edge, node, point, style};
 use archforge_mof::{Obj, Store, Uuid, Value};
 use egui::{Pos2, Rect, Stroke, Vec2, pos2, vec2};
 use serde_json::json;
@@ -984,12 +984,12 @@ pub fn element_of(store: &Store, o: Obj, prop: archforge_mof::PropId) -> Option<
     store.get(o, prop).ok().and_then(|v| v.as_ref()).filter(|e| store.is_alive(*e))
 }
 
-/// The rectangle around every node of the diagram where it is drawn, in diagram units, or none when
-/// it has none.
+/// The rectangle around every node of the diagram where it is drawn, nested ones included, as a card
+/// drawn taller may reach past its parent ([`archforge_diagram::grid::drawn_nodes`]), in diagram
+/// units, or none when it has none.
 pub fn diagram_bounds(store: &Store, notations: &archforge_diagram::ProjectView, d: Obj) -> Option<Rect> {
     let mut out: Option<Rect> = None;
-    for n in refs(store, d, diagram::NODE) {
-        let b = archforge_diagram::grid::drawn_bounds(store, notations, n);
+    for (_, b) in archforge_diagram::grid::drawn_nodes(store, notations, d) {
         let r = Rect::from_min_size(pos2(b.x as f32, b.y as f32), vec2(b.width as f32, b.height as f32));
         if !r.is_finite() {
             continue;

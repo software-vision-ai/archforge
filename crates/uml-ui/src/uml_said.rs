@@ -485,6 +485,7 @@ fn links_said(uis: &[&'static dyn NotationUi], reason: &Reason) -> Option<String
 /// its type shown (AR-953), nor a link's end at it acted on while it names other than one object
 /// (AR-946).
 fn slot_said(object: &str, feature: &str, why: archforge_engine::SlotRule) -> String {
+    use archforge_engine::EndMend::{Clear, Redraw, Set};
     use archforge_engine::SlotRule::{EndShape, HasNone, HasNoneToShow, HasSeveral, NotItsFeature, SharedName};
     let said = match why {
         NotItsFeature => tr("No classifier of the object {object} has {feature}."),
@@ -492,7 +493,10 @@ fn slot_said(object: &str, feature: &str, why: archforge_engine::SlotRule) -> St
         HasSeveral => tr("The object {object} has several slots for {feature}. Clear them first."),
         HasNone => tr("The object {object} has no slot for {feature}, so there is nothing to clear."),
         HasNoneToShow => tr("The object {object} has no slot for {feature}, so there is no type to show."),
-        EndShape => tr("The link {object} does not name exactly one object at {feature}. Set or clear that end first."),
+        // What works: a link object's slots cleared, a plain link drawn anew, any other end set.
+        EndShape(Clear) => tr("The link object {object} has several slots for its end {feature}. Clear them first."),
+        EndShape(Redraw) => tr("The link {object} has several slots for its end {feature}. Remove the link and draw it again."),
+        EndShape(Set) => tr("The link {object} does not name exactly one object at {feature}. Set that end first."),
     };
     fmt(&said, &[("object", object), ("feature", feature)])
 }

@@ -185,6 +185,17 @@ impl Card {
         }
         stored.max((stored + back * scale).min(f64::from(self.height()) * scale))
     }
+
+    /// The height a node is stored at to be drawn `drawn` tall ([`Card::drawn_height`]), its lines
+    /// giving back `back` of its rows, in the units `scale` gives a diagram unit: `drawn` itself past
+    /// what the card asks, else less those rows. A resize dragged from where the card is drawn writes
+    /// it, so the card's foot follows the pointer.
+    pub fn stored_height(&self, drawn: f64, back: f64, scale: f64) -> f64 {
+        if back <= 0.0 || drawn > f64::from(self.height()) * scale {
+            return drawn;
+        }
+        drawn - back * scale
+    }
 }
 
 /// The colours a card is drawn in.

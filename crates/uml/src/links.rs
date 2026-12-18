@@ -38,7 +38,7 @@
 use std::collections::BTreeSet;
 
 use archforge_diagram::ProjectView;
-use archforge_engine::{CommandError, CommandSpec, Ctx, EndMisfit, Facts, Params, Reason, SlotRule, cmd, expected_revision_if_given};
+use archforge_engine::{CommandError, CommandSpec, Ctx, EndMend, EndMisfit, Facts, Params, Reason, SlotRule, cmd, expected_revision_if_given};
 use archforge_mof::{Invalid, Obj, PropId, Store, Uuid, Value};
 use serde_json::{Value as Json, json};
 
@@ -230,8 +230,10 @@ pub struct StaleLine {
 /// The lines of the link `l`, on every diagram, that end at a card of another object than its end
 /// holds: a binary link's line at the side of either end, its first at the source and its second at
 /// the target as `diagram.connect` draws them, and an n-ary link's leg at its card, as a merge may
-/// leave them. At an end not given yet, which has no slot, any object's card is another's. An end of
-/// another shape is the finding `link.end.shape`'s ([`end_held`]), not its lines'.
+/// leave them; and an n-ary link's leg that starts at another card than `l`'s own diamond, the
+/// element its source shows then other than `l`. At an end not given yet, which has no slot, any
+/// object's card is another's. An end of another shape is the finding `link.end.shape`'s
+/// ([`end_held`]), not its lines'.
 pub fn stale_lines(store: &Store, l: Obj) -> Vec<StaleLine> {
     use archforge_diagram::edge;
     let Some(a) = association_of(store, l) else { return Vec::new() };
@@ -248,10 +250,14 @@ pub fn stale_lines(store: &Store, l: Obj) -> Vec<StaleLine> {
         elsewhere.then_some(StaleLine { line, end, side, shows })
     };
     if is_nary(store, l) {
-        // A leg is its end's slot's, so an end without one has none.
+        // A leg is its end's slot's, so an end without one has none; it leaves `l`'s diamond.
         let legs = held.iter().filter_map(|(end, at)| Some((*end, at, at.as_ref().ok()?.slot)));
         let legs = legs.flat_map(|(end, at, slot)| archforge_diagram::views_of(store, slot).1.into_iter().map(move |leg| (leg, end, at)));
-        return legs.filter_map(|(leg, end, at)| off(leg, edge::TARGET, end, at)).collect();
+        let diamond = |leg: Obj, end: Obj| {
+            let shows = shown_at(store, leg, edge::SOURCE);
+            (shows != Some(l)).then_some(StaleLine { line: leg, end, side: edge::SOURCE, shows })
+        };
+        return legs.flat_map(|(leg, end, at)| diamond(leg, end).into_iter().chain(off(leg, edge::TARGET, end, at))).collect();
     }
     let sides = |line: Obj| {
         let paired = held.iter().zip([edge::SOURCE, edge::TARGET]);
@@ -273,13 +279,13 @@ pub(crate) fn shape_refusal(store: &Store, key: &str, l: Obj, end: Obj, shape: E
         EndShape::Values(n) => format!("{link}'s slot for its end {role} holds {n} values, where it names one object"),
         EndShape::NoObject => format!("{link}'s slot for its end {role} names no object"),
     };
-    let mend = match shape {
-        EndShape::Slots(_) if is_link_object(store, l) => "take them away with uml.slot.clear first",
-        EndShape::Slots(_) => "remove the link with element.remove and add it again",
-        _ => "set that end first with uml.link.reconnect",
+    let (mend, how) = match shape {
+        EndShape::Slots(_) if is_link_object(store, l) => (EndMend::Clear, "take them away with uml.slot.clear first"),
+        EndShape::Slots(_) => (EndMend::Redraw, "remove the link with element.remove and add it again"),
+        _ => (EndMend::Set, "set that end first with uml.link.reconnect"),
     };
-    let said = format!("{holds} (link.end.shape); {mend}");
-    refuse(key, said).because(Reason::SlotRefused { object: link.into(), feature: role.into(), why: SlotRule::EndShape })
+    let said = format!("{holds} (link.end.shape); {how}");
+    refuse(key, said).because(Reason::SlotRefused { object: link.into(), feature: role.into(), why: SlotRule::EndShape(mend) })
 }
 
 /// The ends of the link `l`, in its association's order, each with the object it holds, none where
@@ -615,9 +621,10 @@ fn make(store: &mut Store, package: Obj, a: Obj, ends: &[Obj]) -> Result<Obj, Co
 /// [`SlotRule::EndShape`], where it has several slots, even onto the object there
 /// already; and under `object` when `o` is no object, typed as [`Reason::NotAnObject`], or no instance
 /// of the end's type, as [`Reason::EndMisfit`]. Onto the object it holds already, only the lines that
-/// end elsewhere at that end move ([`stale_lines`]), at that end alone, the others as they are; with
-/// none, it changes nothing; and where another end of a binary link has another shape, so no line of
-/// it can be drawn, it is refused as [`SlotRule::EndShape`] about that end, every line kept.
+/// end elsewhere at that end move ([`stale_lines`]), at that end alone, an n-ary link's leg that starts
+/// at another diamond back onto its own, the others as they are; with none, it changes nothing; and
+/// where another end of a binary link has another shape, so no line of it can be drawn, it is refused
+/// as [`SlotRule::EndShape`] about that end, every line kept.
 pub fn reconnect(store: &mut Store, key: &str, l: Obj, end: Obj, o: Obj) -> Result<(), CommandError> {
     let held = end_object(store, l, end);
     if let Err(shape @ EndShape::Slots(_)) = held {
@@ -626,15 +633,10 @@ pub fn reconnect(store: &mut Store, key: &str, l: Obj, end: Obj, o: Obj) -> Resu
     if let Some(refused) = end_refusal(store, "object", end, o) {
         return Err(refused);
     }
-    if held == Ok(o) && !is_nary(store, l) {
+    if held == Ok(o) {
         return mend_end(store, key, l, end, o);
     }
-    if held == Ok(o) && !stale_lines(store, l).iter().any(|stale| stale.end == end) {
-        return Ok(());
-    }
-    if held != Ok(o) {
-        store.transaction(|st| put_end(st, l, end, o)).map_err(fail)?;
-    }
+    store.transaction(|st| put_end(st, l, end, o)).map_err(fail)?;
     if !is_nary(store, l) {
         return reroute_lines(store, l);
     }
@@ -643,25 +645,30 @@ pub fn reconnect(store: &mut Store, key: &str, l: Obj, end: Obj, o: Obj) -> Resu
     crate::nary::draw_legs(store, l, at.slot, o)
 }
 
-/// The lines of the binary link `l` whose end `end`, holding `o`, is at another card ([`stale_lines`])
-/// moved at that end alone onto `o`'s card on their diagram, nested in another card or not
-/// (`archforge_diagram::commands::nodes_showing`), their bends dropped, and gone where it shows no card
-/// of `o`; every other line, and their other end, as they are. Refused under `key` as
-/// [`SlotRule::EndShape`] about the other end where it has another shape, every line kept.
+/// The lines of the link `l` whose end `end`, holding `o`, is at another card ([`stale_lines`]) moved
+/// at that side alone onto `o`'s card on their diagram, or an n-ary link's leg that starts elsewhere
+/// back onto `l`'s diamond there, nested in another card or not
+/// (`archforge_diagram::commands::nodes_showing`), their bends dropped, and gone where the diagram
+/// shows no such card; every other line, and their other side, as they are. Refused under `key` as
+/// [`SlotRule::EndShape`] about the other end of a binary link where it has another shape, every line
+/// kept, as its one line joins both ends.
 fn mend_end(store: &mut Store, key: &str, l: Obj, end: Obj, o: Obj) -> Result<(), CommandError> {
     use archforge_diagram::edge;
     let stale: Vec<StaleLine> = stale_lines(store, l).into_iter().filter(|s| s.end == end).collect();
     if stale.is_empty() {
         return Ok(());
     }
-    let ends = association_of(store, l).map(|a| crate::nary::ends(store, a)).unwrap_or_default();
+    let nary = is_nary(store, l);
+    let ends = association_of(store, l).filter(|_| !nary).map(|a| crate::nary::ends(store, a)).unwrap_or_default();
     if let Some((other, shape)) = ends.into_iter().find_map(|e| Some((e, end_held(store, l, e).err()?))) {
         return Err(shape_refusal(store, key, l, other, shape));
     }
     for s in stale {
         let Some((d, _)) = store.container(s.line).map_err(fail)? else { continue };
-        // A card of `o` anywhere on the diagram, nested in another too, as a line's end reads one.
-        let Some(card) = archforge_diagram::commands::nodes_showing(store, d, o).into_iter().next() else {
+        // A leg starts at its link's diamond and ends at its object's card.
+        let at = if nary && s.side == edge::SOURCE { l } else { o };
+        // A card of `at` anywhere on the diagram, nested in another too, as a line's end reads one.
+        let Some(card) = archforge_diagram::commands::nodes_showing(store, d, at).into_iter().next() else {
             archforge_diagram::destroy_edge_with_links(store, s.line).map_err(fail)?;
             continue;
         };

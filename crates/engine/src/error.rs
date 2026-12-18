@@ -822,9 +822,23 @@ pub enum SlotRule {
     /// The object has no slot for the feature, so a diagram has no row to show its type on (AR-953).
     HasNoneToShow,
     /// The link's end holds other than one slot naming one object, as a file or a merge may leave
-    /// it, which the finding `link.end.shape` reports, so it is mended before a command acts on it
-    /// (AR-946).
-    EndShape,
+    /// it, which the finding `link.end.shape` reports, so it is mended before a command acts on it,
+    /// as the [`EndMend`] says (AR-946).
+    EndShape(EndMend),
+}
+
+/// What mends a link's end of another shape than one slot naming one object, in a
+/// [`SlotRule::EndShape`] (AR-946).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EndMend {
+    /// A link object's end with several slots: they are cleared, as `uml.slot.clear` clears an
+    /// object's slots, and the end set again.
+    Clear,
+    /// A plain link's end with several slots, which no command clears: the link is removed and
+    /// drawn again.
+    Redraw,
+    /// An end of any other shape: it is set, which writes its slot whole.
+    Set,
 }
 
 /// What does not fit in a [`Values`].

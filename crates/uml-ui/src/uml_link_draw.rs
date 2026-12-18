@@ -296,8 +296,8 @@ const BESIDE: f64 = 40.0;
 /// and held clear for the rows its values will add: above its line's middle, as an association class's
 /// card sits; where that lies on a card of the diagram, as above two stacked objects, beside both end
 /// cards, right then left, or else below the middle; above the middle still where all of those are taken.
-/// Every card is where it is drawn ([`archforge_diagram::grid::drawn_bounds`]), a row its line gives
-/// back included.
+/// Every card is where it is drawn, nested ones too, a row its line gives back included
+/// ([`archforge_diagram::grid::drawn_nodes`]).
 fn link_object_place(
     store: &Store,
     notations: &archforge_diagram::ProjectView,
@@ -318,9 +318,7 @@ fn link_object_place(
     let right = ((a.x + a.width).max(b.x + b.width) + BESIDE).round();
     let left = (a.x.min(b.x) - BESIDE - width).round();
     let below = (middle_y + crate::uml_relate::CARD_RISE).round();
-    let tops = store.list(d, archforge_diagram::diagram::NODE).unwrap_or_default();
-    let cards: Vec<archforge_diagram::Rect> =
-        tops.iter().filter_map(archforge_mof::Value::as_ref).map(|n| archforge_diagram::grid::drawn_bounds(store, notations, n)).collect();
+    let cards: Vec<archforge_diagram::Rect> = archforge_diagram::grid::drawn_nodes(store, notations, d).map(|(_, card)| card).collect();
     let clear = |(x, y): &(f64, f64)| !cards.iter().any(|c| c.intersects(&archforge_diagram::Rect::new(*x, *y, width, reach)));
     let (x, y) = [(x, y), (right, beside_y), (left, beside_y), (x, below)].into_iter().find(clear).unwrap_or((x, y));
     archforge_diagram::Rect::new(x, y, width, height)

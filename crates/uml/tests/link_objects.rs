@@ -2,7 +2,7 @@
 
 use archforge_diagram::figure::{Line, Text};
 use archforge_diagram::{Notation, ProjectView};
-use archforge_engine::{CommandError, EngineError, Options, Reason, Session, SlotRule, ValueMisfit};
+use archforge_engine::{CommandError, EndMend, EngineError, Options, Reason, Session, SlotRule, ValueMisfit};
 use archforge_mof::{CompositeSlabs, Obj, Store, Uuid, Value, rows};
 use archforge_uml::values::{self, Value as Given};
 use archforge_uml::{
@@ -317,8 +317,8 @@ fn an_end_set_on_a_link_object_moves_its_line() {
 }
 
 /// An end of a link object takes one object, whatever the end's multiplicity, which counts the links
-/// at an object: two objects or null are refused, changing nothing, an object and a null counted as
-/// the two values they are, and one other object is taken, at an end of `0`, whose bound allows no
+/// at an object: two objects or null are refused, changing nothing, an object and a null, or two
+/// nulls, counted as the two values they are, and one other object is taken, at an end of `0`, whose bound allows no
 /// value, as at one of `2..*`.
 #[test]
 fn an_end_of_a_link_object_takes_one_object_whatever_its_multiplicity() {
@@ -333,10 +333,13 @@ fn an_end_of_a_link_object_takes_one_object_whatever_its_multiplicity() {
         let refused = refusal(&mut s, "uml.slot.set", json!({ "object": job, "feature": w.employee, "values": values }));
         assert!(matches!(refused.reason, Some(Reason::Values(_))), "{values}: {refused}");
     }
-    let refused = refusal(&mut s, "uml.slot.set", json!({ "object": job, "feature": w.employee, "values": [w.jim, null] }));
-    let two = ValueMisfit::Count { given: 2, lower: 1, upper: Some(1) };
-    assert!(matches!(&refused.reason, Some(Reason::Values(v)) if v.misfit == two), "{refused}");
-    assert!(refused.message.ends_with("does not allow 2 values"), "{}", refused.message);
+    // Every entry of a list counts, two nulls as two values; only a lone null gives none.
+    for values in [json!([w.jim, null]), json!([null, null])] {
+        let refused = refusal(&mut s, "uml.slot.set", json!({ "object": job, "feature": w.employee, "values": values }));
+        let two = ValueMisfit::Count { given: 2, lower: 1, upper: Some(1) };
+        assert!(matches!(&refused.reason, Some(Reason::Values(v)) if v.misfit == two), "{values}: {refused}");
+        assert!(refused.message.ends_with("does not allow 2 values"), "{values}: {}", refused.message);
+    }
     one_step(&mut s, "uml.slot.set", json!({ "object": job, "feature": w.employee, "values": [w.jim] }));
     one_step(&mut s, "uml.slot.set", json!({ "object": job, "feature": w.employer, "values": [acme2] }));
     assert_eq!(links::row_text(s.doc(), obj(s.doc(), &job)), "jim —employee/employer— acme2");
@@ -510,14 +513,14 @@ fn a_link_objects_end_with_two_slots_is_cleared_before_it_is_set() {
     });
     assert_eq!(rows(&s, &job, &d), ["employee = don", "employee = jim"], "both slots of the doubled end, the other end left to the line");
     let e = refusal(&mut s, "uml.slot.set", json!({ "object": job, "feature": "employee", "values": [w.jim] }));
-    assert!(matches!(&e.reason, Some(Reason::SlotRefused { why: SlotRule::EndShape, .. })), "{e}");
+    assert!(matches!(&e.reason, Some(Reason::SlotRefused { why: SlotRule::EndShape(EndMend::Clear), .. })), "{e}");
     assert!(
         e.message.ends_with("has 2 slots for its end employee, where it has one (link.end.shape); take them away with uml.slot.clear first"),
         "{e}"
     );
     for onto in [&w.don, &w.jim] {
         let moved = refusal(&mut s, "uml.link.reconnect", json!({ "link": job, "end": 0, "object": onto }));
-        assert!(matches!(&moved.reason, Some(Reason::SlotRefused { why: SlotRule::EndShape, .. })), "{onto}: {moved}");
+        assert!(matches!(&moved.reason, Some(Reason::SlotRefused { why: SlotRule::EndShape(EndMend::Clear), .. })), "{onto}: {moved}");
         assert_eq!((moved.message.as_str(), moved.key.as_deref()), (e.message.as_str(), Some("end")), "onto {onto}, as uml.slot.set says it");
     }
     one_step(&mut s, "uml.slot.clear", json!({ "object": job, "feature": "employee" }));
@@ -826,8 +829,10 @@ fn every_misshapen_end_is_found_and_each_link_command_refuses_or_mends_it() {
                         assert!(error.key.is_some(), "{said}: a store error, {error}");
                         // A plain link has no slots for uml.slot.set to set.
                         let several = setting && shape == links::EndShape::Slots(2) && (cmd == &"uml.link.reconnect" || l == &job);
-                        let typed = matches!(error.reason, Some(Reason::SlotRefused { why: SlotRule::EndShape, .. }));
-                        assert!(!several || typed, "{said}: refused as link.end.shape, {error}");
+                        // What mends it: a link object's slots cleared, a plain link drawn again.
+                        let mend = if l == &job { EndMend::Clear } else { EndMend::Redraw };
+                        let typed = matches!(error.reason, Some(Reason::SlotRefused { why: SlotRule::EndShape(m), .. }) if m == mend);
+                        assert!(!several || typed, "{said}: refused as link.end.shape, mended by {mend:?}, {error}");
                     }
                     Err(other) => panic!("{said}: {other}"),
                 }
@@ -921,7 +926,7 @@ fn setting_an_end_to_its_own_object_mends_only_that_ends_lines() {
         let before = edges(&s, &job);
         let refused = refusal(&mut s, cmd, p);
         assert!(
-            matches!(&refused.reason, Some(Reason::SlotRefused { feature, why: SlotRule::EndShape, .. }) if &**feature == "employer"),
+            matches!(&refused.reason, Some(Reason::SlotRefused { feature, why: SlotRule::EndShape(EndMend::Set), .. }) if &**feature == "employer"),
             "{cmd}: {refused:?}"
         );
         assert_eq!((edges(&s, &job), bends(&s)), (before, 1), "{cmd}: every line kept");
@@ -998,4 +1003,38 @@ fn setting_an_end_to_its_own_object_mends_its_line_onto_a_nested_card() {
     let st = s.doc();
     let source = st.get(obj(st, &line), edge::SOURCE).unwrap().as_ref().unwrap();
     assert_eq!(id_of(st, source), don, "back at don's card in the package's");
+}
+
+/// An n-ary link's leg that a merge left starting at another link's diamond, though it ends at the
+/// object its end names, is `link.end.line` about that other link; setting the end to the object it
+/// names puts the leg back on its own diamond in one step, its other legs as they are (AR-946).
+#[test]
+fn an_nary_links_leg_at_another_links_diamond_is_found_and_mended() {
+    use archforge_diagram::edge;
+    let mut start = session();
+    let w = work(&mut start);
+    let (person, company) = (obj_classifier(&start, &w.don), obj_classifier(&start, &w.acme));
+    let team = run(&mut start, "uml.association.add-nary", json!({ "classes": [person, person, company], "name": "team" }));
+    let one = run(&mut start, "uml.link.add", json!({ "association": team, "ends": [w.don, w.jim, w.acme], "package": w.work }));
+    let two = run(&mut start, "uml.link.add", json!({ "association": team, "ends": [w.jim, w.don, w.acme], "package": w.work }));
+    let (d, cards) = diagram(&mut start, &w.work, &[&w.don, &w.jim, &w.acme]);
+    let diamonds = [(&one, 100), (&two, 500)].map(|(l, x)| run(&mut start, "diagram.place", json!({ "diagram": d, "element": l, "x": x, "y": 100 })));
+    let ends: Vec<String> = nary::ends(start.doc(), obj(start.doc(), &team)).into_iter().map(|e| id_of(start.doc(), e)).collect();
+    let slots: Vec<String> = objects::slots(start.doc(), obj(start.doc(), &one)).into_iter().map(|o| id_of(start.doc(), o)).collect();
+    let legs: Vec<String> = slots
+        .iter()
+        .zip(&cards)
+        .map(|(slot, card)| run(&mut start, "diagram.connect", json!({ "diagram": d, "element": slot, "source": diamonds[0], "target": card })))
+        .collect();
+    let mut s = reopened(&start, |st| st.set(obj(st, &legs[0]), edge::SOURCE, Value::Ref(obj(st, &diamonds[1]))).unwrap());
+    assert_eq!(found(&mut s, "link.end.line"), [vec![one.clone(), ends[0].clone(), legs[0].clone(), w.don.clone(), two.clone()]]);
+    let sides = |s: &S| {
+        let st = s.doc();
+        let at = |e: &str, side| id_of(st, st.get(obj(st, e), side).unwrap().as_ref().unwrap());
+        legs.iter().map(|e| [at(e, edge::SOURCE), at(e, edge::TARGET)]).collect::<Vec<_>>()
+    };
+    one_step(&mut s, "uml.link.reconnect", json!({ "link": one, "end": 0, "object": w.don }));
+    let own: Vec<[String; 2]> = cards.iter().map(|card| [diamonds[0].clone(), card.clone()]).collect();
+    assert_eq!(sides(&s), own, "each leg from its own diamond to its object's card");
+    assert_eq!(found(&mut s, "link.end.line"), Vec::<Vec<String>>::new());
 }

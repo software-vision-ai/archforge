@@ -580,6 +580,147 @@ fn a_link_objects_card_drawn_by_the_link_tool_clears_a_card_drawn_taller() {
     assert!(!made.intersects(drawn), "{made:?} lies on walk's card as drawn, {drawn:?}");
 }
 
+/// The link object walk of Walk, don to rex, its line drawn, and the merge that set its walker to jim
+/// while the line stayed at don: walk's id, with `place` putting its card on the diagram before the
+/// merge, so the card is drawn taller than its node by the walker row its line gives back.
+fn walk_given_back(h: &mut Harness<'static, Shell>, ids: &Ids, place: impl FnOnce(&mut Harness<'static, Shell>, &str)) -> String {
+    let w = run(h, "uml.association-class.add", json!({ "name": "Walk", "from": ids["Person"], "to": ids["Dog"] }));
+    for (end, role) in [(0, "walker"), (1, "pet")] {
+        run(h, "uml.association.set-end", json!({ "association": w, "end": end, "role": role }));
+    }
+    let walk = run(h, "uml.link.add", json!({ "association": w, "ends": [ids["don"], ids["rex"]] }));
+    run(h, "diagram.connect", json!({ "diagram": ids["diagram"], "element": walk, "source": ids["card:don"], "target": ids["card:rex"] }));
+    place(h, &walk);
+    merged(h, ids, |st, by_id| {
+        let (l, jim) = (by_id(st, &walk), by_id(st, &ids["jim"]));
+        let walker = archforge_uml::nary::ends(st, by_id(st, &w))[0];
+        let held = archforge_uml::objects::slots(st, l)
+            .into_iter()
+            .find(|s| st.get(*s, archforge_uml::slot::DEFINING_FEATURE).unwrap().as_ref() == Some(walker))
+            .unwrap();
+        let value = st.list(held, archforge_uml::slot::VALUE).unwrap()[0].as_ref().unwrap();
+        st.set(value, archforge_uml::instance_value::INSTANCE, archforge_mof::Value::Ref(jim)).unwrap();
+    });
+    walk
+}
+
+/// The card of `element` on the family's diagram, and the rect it is drawn in, on screen.
+fn drawn_card(h: &Harness<'static, Shell>, element: &str) -> (String, egui::Rect) {
+    let st = h.state().session.as_ref().unwrap().doc();
+    let card = archforge_diagram::views_of(st, st.by_uuid(archforge_mof::Uuid::parse(element).unwrap()).unwrap()).2[0];
+    let card = st.uuid(card).unwrap().to_string();
+    let rect = rect_of(h, &format!("workspace.canvas.node.{card}"));
+    (card, rect)
+}
+
+/// A screen rect of the family's diagram in diagram units, the diagram drawn at 100 %.
+fn in_units(h: &Harness<'static, Shell>, ids: &Ids, r: egui::Rect) -> egui::Rect {
+    let st = h.state().session.as_ref().unwrap().doc();
+    let don = archforge_diagram::grid::bounds_of(st, st.by_uuid(archforge_mof::Uuid::parse(&ids["card:don"]).unwrap()).unwrap());
+    let origin = rect_of(h, &format!("workspace.canvas.node.{}", ids["card:don"])).min - egui::vec2(don.x as f32, don.y as f32);
+    r.translate(-origin.to_vec2())
+}
+
+/// A link object's card nested in a package's card at its foot, drawn taller than its node for the
+/// end row its line gives back, so it reaches past the package's card, is fitted whole: the diagram's
+/// rect around every card holds the card as drawn (AR-946).
+#[test]
+fn a_nested_card_drawn_past_its_package_is_inside_the_diagrams_bounds() {
+    let (mut h, ids) = family(ThemeKind::Light);
+    let kennel = run(&mut h, "uml.package.add", json!({ "name": "Kennel", "parent": ids["package"] }));
+    let holder =
+        run(&mut h, "diagram.place", json!({ "diagram": ids["diagram"], "element": kennel, "x": 600, "y": 420, "width": 320, "height": 200 }));
+    walk_given_back(&mut h, &ids, |h, walk| {
+        let p = json!({ "diagram": ids["diagram"], "element": walk, "x": 620, "y": 470, "parent": holder });
+        let card = run(h, "diagram.place", p);
+        let st = h.state().session.as_ref().unwrap().doc();
+        let stored = archforge_diagram::grid::bounds_of(st, st.by_uuid(archforge_mof::Uuid::parse(&card).unwrap()).unwrap());
+        run(h, "diagram.move", json!({ "nodes": [card], "dx": 0, "dy": 620.0 - 2.0 - stored.y - stored.height }));
+    });
+    let (_, drawn) = drawn_card(&h, &walk_of(&h));
+    let package = rect_of(&h, &format!("workspace.canvas.node.{holder}"));
+    assert!(drawn.bottom() > package.bottom() + 4.0, "the card {drawn:?} reaches past its package's {package:?}");
+    let s = h.state().session.as_ref().unwrap();
+    let d = s.doc().by_uuid(archforge_mof::Uuid::parse(&ids["diagram"]).unwrap()).unwrap();
+    let bounds = archforge_shell_api::canvas::diagram_bounds(s.doc(), s.view(), d).expect("the diagram's bounds");
+    let drawn = in_units(&h, &ids, drawn);
+    assert!(bounds.contains_rect(drawn.shrink(0.5)), "{bounds:?} holds the card as drawn, {drawn:?}");
+}
+
+/// walk's id, the one link object of Walk.
+fn walk_of(h: &Harness<'static, Shell>) -> String {
+    let st = h.state().session.as_ref().unwrap().doc();
+    let walk = archforge_uml::links::all_links(st).into_iter().find(|l| archforge_uml::links::is_link_object(st, *l)).unwrap();
+    st.uuid(walk).unwrap().to_string()
+}
+
+/// The Link tool keeps a link object's new card off a card nested in a package's card where it
+/// reaches past that package: the place above the new line's middle, clear of the package's card but
+/// under the nested card's grown foot, is taken, so the card goes beside the ends (AR-946).
+#[test]
+fn a_link_objects_card_drawn_by_the_link_tool_clears_a_nested_card() {
+    let (mut h, ids) = family(ThemeKind::Light);
+    run(&mut h, "diagram.move", json!({ "nodes": [ids["card:don"], ids["card:jim"]], "dx": 0, "dy": 300 }));
+    run(&mut h, "diagram.move", json!({ "nodes": [ids["card:rex"]], "dx": 450, "dy": 300 }));
+    run(&mut h, "uml.association-class.add", json!({ "name": "Friendship", "from": ids["Person"], "to": ids["Person"] }));
+    let kennel = run(&mut h, "uml.package.add", json!({ "name": "Kennel", "parent": ids["package"] }));
+    let placed = |h: &Harness<'static, Shell>| {
+        let s = h.state().session.as_ref().unwrap();
+        let made = *s.view().selection.first().expect("the link object drawn is selected");
+        let node = archforge_diagram::views_of(s.doc(), made).2.into_iter().next().expect("its card");
+        rect_of(h, &format!("workspace.canvas.node.{}", s.doc().uuid(node).unwrap()))
+    };
+    // Where the card goes with nothing in the way: above the line's middle.
+    draw(&mut h, &ids, "card:don", "card:jim");
+    assert_eq!(notice(&h), None);
+    let above = in_units(&h, &ids, placed(&h));
+    h.state_mut().session.as_mut().unwrap().undo().unwrap();
+    h.run();
+    // The package's card just over that place, walk's card nested in it at its foot.
+    let foot = above.top() - 8.0;
+    let (x, y) = (above.left() - 20.0, foot - 160.0);
+    let p = json!({ "diagram": ids["diagram"], "element": kennel, "x": x, "y": y, "width": above.width() + 40.0, "height": 160 });
+    let holder = run(&mut h, "diagram.place", p);
+    walk_given_back(&mut h, &ids, |h, walk| {
+        let p = json!({ "diagram": ids["diagram"], "element": walk, "x": x + 20.0, "y": y + 40.0, "parent": holder });
+        let card = run(h, "diagram.place", p);
+        let st = h.state().session.as_ref().unwrap().doc();
+        let stored = archforge_diagram::grid::bounds_of(st, st.by_uuid(archforge_mof::Uuid::parse(&card).unwrap()).unwrap());
+        run(h, "diagram.move", json!({ "nodes": [card], "dx": 0, "dy": f64::from(foot) - 2.0 - stored.y - stored.height }));
+    });
+    let (_, drawn) = drawn_card(&h, &walk_of(&h));
+    let (drawn_units, package) = (in_units(&h, &ids, drawn), in_units(&h, &ids, rect_of(&h, &format!("workspace.canvas.node.{holder}"))));
+    assert!(!package.intersects(above) && drawn_units.intersects(above), "{package:?} clear of {above:?}, walk's card {drawn_units:?} on it");
+    draw(&mut h, &ids, "card:don", "card:jim");
+    assert_eq!(notice(&h), None);
+    let made = placed(&h);
+    assert!(!made.intersects(drawn), "{made:?} lies on walk's card as drawn, {drawn:?}");
+}
+
+/// The bottom right handle of a link object's card drawn taller than its node, dragged down by less
+/// than the rows its line gives back, takes the card's foot with the pointer: the resize starts from
+/// the card as drawn, and writes the height that draws it there (AR-946).
+#[test]
+fn a_card_drawn_taller_resizes_from_where_its_handle_is_drawn() {
+    let (mut h, ids) = family(ThemeKind::Light);
+    let walk = walk_given_back(&mut h, &ids, |h, walk| {
+        run(h, "diagram.place", json!({ "diagram": ids["diagram"], "element": walk, "x": 700, "y": 40 }));
+    });
+    let (card, before) = drawn_card(&h, &walk);
+    let st = h.state().session.as_ref().unwrap().doc();
+    let stored = archforge_diagram::grid::bounds_of(st, st.by_uuid(archforge_mof::Uuid::parse(&card).unwrap()).unwrap()).height as f32;
+    let grown = before.height() - stored;
+    assert!(grown > 12.0, "drawn {before:?} taller than its node, {stored} high");
+    run(&mut h, "view.select", json!({ "ids": [walk] }));
+    h.run();
+    let handle = before.expand(4.0).right_bottom();
+    let down = (grown / 2.0).round();
+    drag(&mut h, handle, handle + egui::vec2(0.0, down));
+    let (_, after) = drawn_card(&h, &walk);
+    assert!((after.bottom() - (before.bottom() + down)).abs() < 1.0, "the foot {after:?} {down} below {before:?}");
+    assert!((after.top() - before.top()).abs() < 1.0 && (after.width() - before.width()).abs() < 1.0, "only its foot moves: {after:?}");
+}
+
 /// The Link tool let go on empty canvas, and started or ended at a class, adds nothing and says what
 /// a link joins; the Relationship tool started or ended at an object says which tool joins those.
 #[test]
