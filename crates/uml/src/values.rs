@@ -607,13 +607,14 @@ pub fn make(store: &mut Store, value: &Value, ty: Option<Obj>) -> Result<Obj, Co
 
 /// Writes `value`, typed by `ty`, into the value specification `v`, which keeps its id, while `v` is
 /// of the metaclass that keeps `value`; gives whether it is. A `v` that says `value` already is left
-/// as it is.
+/// as it is. A `v` that names a data value is never made to name anything else: it goes, with the data
+/// value, through [`crate::data_values::destroy`] where its place is given a new one (AR-949).
 pub(crate) fn write(store: &mut Store, v: Obj, value: &Value, ty: Option<Obj>) -> Result<bool, CommandError> {
     if let Value::Data(data) = value {
         return crate::data_values::write(store, v, data, ty);
     }
     let (class, held) = kept_as(value);
-    if store.class_of(v).ok() != Some(class) {
+    if store.class_of(v).ok() != Some(class) || crate::data_values::named_by(store, v).is_some() {
         return Ok(false);
     }
     let whole = class != OPAQUE_EXPRESSION || one_body(store, v);

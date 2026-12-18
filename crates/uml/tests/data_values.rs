@@ -57,9 +57,11 @@ fn reopened(s: &S, start: u64) -> Store {
     st
 }
 
-/// Runs `cmd`, which must succeed, and gives what it answers.
+/// Runs `cmd`, which must succeed, and gives what it answers. Every data value is then named once.
 fn answer(s: &mut S, cmd: &str, p: Json) -> Json {
-    s.execute(cmd, &p).unwrap_or_else(|e| panic!("{cmd} {p}: {e}")).value
+    let out = s.execute(cmd, &p).unwrap_or_else(|e| panic!("{cmd} {p}: {e}")).value;
+    named_once(s.doc());
+    out
 }
 
 /// Runs `cmd`, which must succeed, and gives the id it made or named.
@@ -85,7 +87,7 @@ fn picture(st: &Store) -> Vec<String> {
 }
 
 /// Runs `cmd` as one undo step: undone it leaves the model as it was, every id among it, and redone
-/// as it made it.
+/// as it made it, every data value named once each time.
 fn one_step(s: &mut S, cmd: &str, p: Json) -> Json {
     let before = picture(s.doc());
     let out = answer(s, cmd, p.clone());
@@ -93,8 +95,10 @@ fn one_step(s: &mut S, cmd: &str, p: Json) -> Json {
     assert_ne!(after, before, "{cmd} {p} changed something");
     s.undo().unwrap();
     assert_eq!(picture(s.doc()), before, "undo of {cmd} {p}");
+    named_once(s.doc());
     s.redo().unwrap();
     assert_eq!(picture(s.doc()), after, "redo of {cmd} {p}");
+    named_once(s.doc());
     out
 }
 
@@ -348,6 +352,24 @@ fn refusals_name_the_holder_path() {
     assert_eq!(e.message, "\"abc\" is no value of ann.address.zip: an Integer is a whole number, such as 42 or -7");
     let e = f.refused(&ann, "sku", json!([{ "fields": {} }]));
     assert!(e.message.contains("is no value of sku"), "a primitive type of the model's own takes text alone: {}", e.message);
+}
+
+/// An attribute retyped from a data type to a class while a data value is set takes an object in its
+/// place: the data value goes with the value it was, its own data values too, never left named by
+/// nothing.
+#[test]
+fn a_value_of_another_kind_in_a_data_values_place_takes_it_along() {
+    let mut f = shop();
+    let ann = f.ann.clone();
+    f.set(&ann, "address", json!([{ "fields": { "street": "1 Main St", "geo": { "fields": { "lat": "51.5" } } } }]));
+    assert_eq!(named_once(f.s.doc()), 2);
+    let attribute = f.listed(&ann, "address")["id"].clone();
+    let customer = answer(&mut f.s, "uml.class.list", json!({ "package": f.shop }))["classes"][0]["id"].clone();
+    one_step(&mut f.s, "uml.attribute.set", json!({ "attribute": attribute, "type": customer }));
+    let bob = f.bob.clone();
+    let out = f.set(&ann, "address", json!([bob]));
+    assert_eq!(out["values"][0]["id"], json!(bob));
+    assert_eq!(named_once(f.s.doc()), 0, "the address and its geo are gone");
 }
 
 /// Taking a slot or a value away takes the data value it names with it, at any depth, so none is left
