@@ -249,8 +249,8 @@ fn a_link_object_is_drawn_as_its_line_and_its_card() {
 }
 
 /// A link's name rule, its header underlined at its line's middle while exactly one end is adorned,
-/// is a link object's too, but its line leaves the name to its card: the shell writes it at the
-/// middle where its card is not drawn. A plain link's line writes it itself.
+/// is a link object's too, but its line leaves the name to its card: the line writes it on a
+/// diagram that does not draw its card. A plain link's line writes it itself.
 #[test]
 fn a_link_objects_line_leaves_its_name_to_its_card() {
     let mut s = session();

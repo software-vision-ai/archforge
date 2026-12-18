@@ -313,11 +313,13 @@ fn has_several(store: &Store, o: Obj, feature: Obj, n: usize) -> CommandError {
 }
 
 /// Gives the object `o` the values `values` of `feature`, each typed by the feature's type, and
-/// gives their slot. The slot it has is edited in place: at each place a value of the metaclass that
-/// keeps the new one is written, any other replaced, and the values past the last new one are taken
-/// away; the values it has already are no change. Each value's paths follow that value, and a
-/// value added after the last one is drawn where the one before it is, as [`crate::slot_paths`]
-/// says. An object with several slots for the feature is refused, as [`SlotRule::HasSeveral`].
+/// gives their slot. The slot it has is edited in place: a value given that it holds already is that
+/// one at whatever place it is given, so it keeps its id and its paths; the others fill the places
+/// left in their order, at each a value of the metaclass that keeps the new one written, any other
+/// replaced, and the values left over are taken away. The values it has already, in their order, are
+/// no change. Each value's paths follow that value, and a value added after the last one is drawn
+/// where the one before it is, as [`crate::slot_paths`] says. An object with several slots for the
+/// feature is refused, as [`SlotRule::HasSeveral`].
 pub fn set_slot(store: &mut Store, o: Obj, feature: Obj, values: &[Given]) -> Result<Obj, CommandError> {
     let s = match slots_for(store, o, feature).as_slice() {
         [] => {
@@ -330,9 +332,22 @@ pub fn set_slot(store: &mut Store, o: Obj, feature: Obj, values: &[Given]) -> Re
         several => return Err(has_several(store, o, feature, several.len())),
     };
     let ty = one(store, feature, typed_element::TYPE);
-    let held: Vec<Obj> = values_of(store, s).collect();
+    let mut free: Vec<Obj> = values_of(store, s).collect();
+    let mut want: Vec<Option<Obj>> = values
+        .iter()
+        .map(|value| {
+            let i = free.iter().position(|v| values::says(store, *v, value))?;
+            Some(free.remove(i))
+        })
+        .collect();
+    let mut rest = free.into_iter();
+    for place in want.iter_mut().filter(|w| w.is_none()) {
+        *place = rest.next();
+    }
+    let dropped: Vec<Obj> = rest.collect();
+    arrange(store, s, want.iter().flatten().chain(&dropped).copied())?;
     for (at, value) in values.iter().enumerate() {
-        let had = held.get(at).copied();
+        let had = want.get(at).copied().flatten();
         if let Some(v) = had
             && values::write(store, v, value, ty)?
         {
@@ -340,8 +355,7 @@ pub fn set_slot(store: &mut Store, o: Obj, feature: Obj, values: &[Given]) -> Re
             continue;
         }
         let spec = values::make(store, value, ty)?;
-        let place = u32::try_from(at).map_err(|_| CommandError::new("a slot holds too many values"))?;
-        store.insert(s, slot::VALUE, place, Value::Ref(spec)).map_err(fail)?;
+        store.insert(s, slot::VALUE, place(at)?, Value::Ref(spec)).map_err(fail)?;
         match had {
             Some(v) => {
                 archforge_diagram::remove_views_of(store, v).map_err(fail)?;
@@ -354,11 +368,28 @@ pub fn set_slot(store: &mut Store, o: Obj, feature: Obj, values: &[Given]) -> Re
             }
         }
     }
-    for v in held.into_iter().skip(values.len()) {
+    for v in dropped {
         archforge_diagram::remove_views_of(store, v).map_err(fail)?;
         store.destroy(v).map_err(fail)?;
     }
     Ok(s)
+}
+
+/// The place `at` in a slot's values.
+fn place(at: usize) -> Result<u32, CommandError> {
+    u32::try_from(at).map_err(|_| CommandError::new("a slot holds too many values"))
+}
+
+/// Puts the values of the slot `s` in the order `order`, each of them once.
+fn arrange(store: &mut Store, s: Obj, order: impl Iterator<Item = Obj>) -> Result<(), CommandError> {
+    let mut now: Vec<Obj> = values_of(store, s).collect();
+    for (to, v) in order.enumerate() {
+        let Some(from) = now.iter().position(|x| *x == v).filter(|from| *from != to) else { continue };
+        store.move_item(s, slot::VALUE, place(from)?, place(to)?).map_err(fail)?;
+        now.remove(from);
+        now.insert(to, v);
+    }
+    Ok(())
 }
 
 /// The object under `object`: an id that names nothing typed as [`Reason::NoElement`], and any
@@ -547,6 +578,8 @@ fn slot_show_type(ctx: &mut C<'_>, p: &Params) -> R {
 
 /// `uml.slot.show-path`: whether a diagram draws the values of one feature of an object that name
 /// objects it shows as paths to them, or lists them on the object's card ([`crate::slot_paths`]).
+/// Paths taken off bring their rows back, and the object's cards on that diagram grow to show them;
+/// no other card changes.
 fn slot_show_path(ctx: &mut C<'_>, p: &Params) -> R {
     let store = &mut *ctx.doc;
     let o = object_param(store, p)?;
@@ -558,11 +591,18 @@ fn slot_show_path(ctx: &mut C<'_>, p: &Params) -> R {
         let said = |object: &str| format!("{object} has no value of {name} naming an object the diagram shows, so there is no path to draw");
         return Err(refused(store, o, &name, SlotRule::NoPath, said));
     }
+    let rows_back = !on && held.iter().any(|s| !crate::slot_paths::paths(store, d, *s).is_empty());
     let mut paths = Vec::new();
     for s in held {
         paths.extend(crate::slot_paths::show(store, d, s, on)?);
     }
-    crate::figures::grow_cards(store, o).map_err(fail)?;
+    if rows_back {
+        let cards: Vec<Obj> =
+            archforge_diagram::views_of(store, o).2.into_iter().filter(|n| archforge_diagram::diagram_of(store, *n) == Some(d)).collect();
+        for n in cards {
+            crate::figures::grow_node(store, o, n).map_err(fail)?;
+        }
+    }
     let paths: Vec<String> = paths.into_iter().filter_map(|e| uuid_of(store, e).ok()).collect();
     Ok(json!({ "id": uuid_of(store, o)?, "diagram": uuid_of(store, d)?, "show": on, "paths": paths }))
 }

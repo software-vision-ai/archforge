@@ -1343,8 +1343,10 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   when the object has no value of the attribute that names an object the diagram shows, and when the
   diagram does not show the object. Drawing a path changes only the diagram: no value
   changes, and one undo takes it back. `diagram_disconnect` on a path's edge takes it off the
-  diagram and keeps the value. Each value's paths follow that value alone when `uml_slot_set` sets
-  the attribute again: a value kept keeps the paths it had, so a path taken off stays off; a value
+  diagram and keeps the value. `show` false grows the object's node on that diagram to show the
+  rows that come back, and no other node. Each value's paths follow that value alone when `uml_slot_set` sets
+  the attribute again: a value kept keeps the paths it had, wherever it is given in the list, so a
+  path taken off stays off and a value removed beside it takes no other value's path; a value
   set to another object keeps its edge, with its id, labels and style, moved onto that object's node,
   or loses it where the diagram does not show that object; and a value added after the last one is
   drawn where the value before it is drawn. Clearing the attribute or removing the object named
@@ -1373,7 +1375,8 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   object, and takes it off the others. A link's line shows its association's arrows and diamonds and
   its ends' roles, and no multiplicity. A diagram writes the link's own name, `: frames`, while
   exactly one end it shows has a role or a mark, and, for a link between two objects, while the
-  diagram draws a slot's path between those objects; nothing sets or keeps that name. The `title`
+  diagram draws a slot's path between those objects; a link object's line writes its name by the
+  same rules where the diagram does not show its card. Nothing sets or keeps that name. The `title`
   of the diamond, or of the link's edge, in `diagram_get` is the name as drawn, and empty or null
   while none is.
 - **What a snapshot has wrong**: `uml_object_findings`, a read-only tool, lists what objects and links

@@ -424,3 +424,93 @@ fn a_path_needs_an_object_on_the_diagram() {
     assert_eq!(e.key.as_deref(), Some("diagram"));
     assert!(matches!(e.reason, Some(Reason::NotOnDiagram { .. })), "{:?}", e.reason);
 }
+
+/// A value given that the slot holds already is that one wherever it is given: put in another order,
+/// or left after the value before it is removed, each value keeps its id, its path, and the path its
+/// bends, labels and style, and a value removed takes no other value's path along.
+#[test]
+fn a_value_kept_keeps_its_path_wherever_it_is_given() {
+    let mut s = session();
+    let w = window(&mut s);
+    run(&mut s, "uml.attribute.add", json!({ "class": w.window_class, "name": "panes", "type": w.area, "multiplicity": "*" }));
+    let set = |s: &mut S, values: &[&String]| one_step(s, "uml.slot.set", json!({ "object": w.window, "feature": "panes", "values": values }));
+    set(&mut s, &[&w.small, &w.medium]);
+    one_step(&mut s, "uml.slot.show-path", json!({ "diagram": w.d, "object": w.window, "feature": "panes", "show": true }));
+    let [path] = paths(&s, &w.d)[..] else { panic!("one path, to medium: small is off the diagram") };
+    let edge_id = id_of(s.doc(), path);
+    run(&mut s, "diagram.route", json!({ "edge": edge_id, "points": [{ "x": 200, "y": 160 }] }));
+    run(&mut s, "diagram.label", json!({ "edge": edge_id, "kind": "to_end", "at": "target", "dx": 12, "dy": -8 }));
+    run(&mut s, "diagram.style", json!({ "ids": [edge_id], "stroke": "#aa3300" }));
+    let drawn = |s: &S| {
+        let st = s.doc();
+        let value = st.get(path, edge::ELEMENT).unwrap().as_ref();
+        (value, archforge_diagram::commands::edge_json(st, path))
+    };
+    let before = drawn(&s);
+    let held = |s: &S| {
+        let st = s.doc();
+        let slot =
+            archforge_uml::slots::listed(st, obj(st, &w.window)).into_iter().find(|l| archforge_core::name_of(st, l.feature) == "panes").unwrap();
+        slot.values
+    };
+    let [small_value, medium_value] = held(&s)[..] else { panic!("two values") };
+    set(&mut s, &[&w.medium, &w.small]);
+    assert_eq!(held(&s), [medium_value, small_value], "the same values, put in the other order");
+    assert_eq!((paths(&s, &w.d), drawn(&s)), (vec![path], before.clone()), "medium's path as it was");
+    set(&mut s, &[&w.medium]);
+    assert_eq!(held(&s), [medium_value], "small's value went");
+    assert_eq!((paths(&s, &w.d), drawn(&s)), (vec![path], before), "medium's value kept its path, its bend, label and style");
+    no_edge_lost_its_element(s.doc());
+}
+
+/// Showing a slot as a path, or taking it off, changes no card but the object's on that diagram: a
+/// card of the object shortened by hand on another diagram keeps its height, while the card on the
+/// diagram asked for grows to show the row that comes back.
+#[test]
+fn a_path_shown_or_taken_off_resizes_no_other_card() {
+    let mut s = session();
+    let w = window(&mut s);
+    let other = run(&mut s, "diagram.add", json!({ "kind": STRUCTURE_DIAGRAM, "element": w.shapes, "name": "Other" }));
+    let elsewhere = run(&mut s, "diagram.place", json!({ "diagram": other, "element": w.window, "x": 0, "y": 0 }));
+    let height = |s: &S, card: &str| archforge_diagram::grid::bounds_of(s.doc(), obj(s.doc(), card)).height;
+    let shorten = |s: &mut S, card: &str| {
+        let width = archforge_diagram::grid::bounds_of(s.doc(), obj(s.doc(), card)).width;
+        run(s, "diagram.resize", json!({ "node": card, "width": width, "height": 20 }));
+        height(s, card)
+    };
+    let low = shorten(&mut s, &elsewhere);
+    assert_eq!(rows(&s, &w.window, &other), ["size = medium"], "the other diagram lists the value");
+    let needed = |s: &S, d: &str| f64::from(figures::card(s.doc(), obj(s.doc(), &w.window), obj(s.doc(), d)).unwrap().height());
+    assert!(low < needed(&s, &other), "shorter than its rows");
+    show_path(&mut s, &w, &w.d, true);
+    assert_eq!(height(&s, &elsewhere), low, "showing the path grew no card elsewhere");
+    let here = shorten(&mut s, &w.cards[0]);
+    show_path(&mut s, &w, &w.d, false);
+    assert_eq!(height(&s, &elsewhere), low, "taking it off grew no card elsewhere");
+    assert!(height(&s, &w.cards[0]) > here && height(&s, &w.cards[0]) >= needed(&s, &w.d), "the card here grew to show the row");
+}
+
+/// A link object drawn without its card follows the second name rule too: with no end adorned, its
+/// line writes `: Frame` while the diagram draws a slot's path between its objects, and none once
+/// the diagram shows its card, which says it already.
+#[test]
+fn a_link_objects_line_names_it_while_a_path_joins_its_objects() {
+    let mut s = session();
+    let w = window(&mut s);
+    let frame = run(&mut s, "uml.association-class.add", json!({ "from": w.window_class, "to": w.area, "name": "Frame" }));
+    let link = run(&mut s, "uml.link.add", json!({ "association": frame, "ends": [w.window, w.medium] }));
+    assert!(figures::link_title(s.doc(), obj(s.doc(), &link)).is_none(), "no end adorned");
+    run(&mut s, "diagram.connect", json!({ "diagram": w.d, "element": link, "source": w.cards[0], "target": w.cards[1] }));
+    let title = |s: &S| {
+        let st = s.doc();
+        UmlNotation.line_on(st, obj(st, &link), obj(st, &w.d)).unwrap().title.map(|t| t.text().into_owned())
+    };
+    assert_eq!(title(&s), None, "no path yet");
+    show_path(&mut s, &w, &w.d, true);
+    assert_eq!(title(&s).as_deref(), Some(": Frame"), "the path joins the link object's objects");
+    let drawn = answer(&mut s, "diagram.get", json!({ "diagram": w.d }));
+    let edge = drawn["edges"].as_array().unwrap().iter().find(|e| e["element"] == link).unwrap().clone();
+    assert_eq!(edge["title"], json!(": Frame"), "diagram.get says it as drawn");
+    run(&mut s, "diagram.place", json!({ "diagram": w.d, "element": link, "x": 200, "y": -200 }));
+    assert_eq!(title(&s), None, "its card says it");
+}

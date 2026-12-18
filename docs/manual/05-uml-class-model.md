@@ -2922,14 +2922,15 @@ such as *size = medium* added.
 
 If you change the value, the line follows it to the new object and keeps its labels and its style,
 or goes when the diagram does not show that object. A value you leave as it is keeps its line, or
-stays on the card if you took its line off. A value you add after the last one is drawn as a line
+stays on the card if you took its line off, even when you remove a value before it. A value you add after the last one is drawn as a line
 where the value before it is. Clearing the attribute, or deleting the object named, takes the line
 too.
 
 <!-- picture: workspace-slot-path light | : Window joined to medium : Area by two lines: the link : frames, its name underlined over it, and under it the path of size, with an open arrow and size at medium -->
 
 A link between the same two objects then says its name, such as `: frames`, even when none of its ends
-has a role or an arrow. So you can tell the link from the path. Between two cards close together, a
+has a role or an arrow. So you can tell the link from the path. A link object says it on its card, or on
+its line where the diagram does not show its card. Between two cards close together, a
 long name is cut so it stays clear of them, as a card's title is cut to its card.
 
 **Select the line** to see its **Properties**. They say what it is, such as *Slot size of : Window*,

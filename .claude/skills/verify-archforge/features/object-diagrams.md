@@ -108,7 +108,12 @@ comparison with `workspace-slot-editor`.
   clear of the two cards where they stand close. Selected, the
   path's Properties say *Slot size of : Window*; Delete takes every selected path off in one step and
   keeps the values. A value set to another object on the diagram keeps its path's edge, labels and
-  style; a value kept keeps its paths, one taken off staying off. Saved and
+  style; a value kept keeps its paths, one taken off staying off, and keeps its path, bends and
+  labels when given in another order or when the value before it is removed. Taking the path off
+  grows the object's card on that diagram to show the row again; a card of the object shortened by
+  hand on another diagram keeps its height. A link object drawn without its card, no end adorned,
+  writes `: Frame` on its line while the path joins its objects, and nothing once its card is placed
+  on the diagram. Saved and
   reopened, the path is back; a comparison lists it as the diagram's change alone, *size = medium*.
   Agents switch it with `uml_slot_show_path`, and `diagram_get` gives the path as an edge of the value,
   `texts` `[null, "size"]`, and the link's `title` `: frames`.

@@ -1093,16 +1093,20 @@ pub fn link_title(store: &Store, l: Obj) -> Option<CardTitle> {
 }
 
 /// The line `element` draws on `diagram`: [`line()`], a binary link's title written also while the
-/// diagram draws a slot's path between its two objects, so the two read apart (AR-951).
+/// diagram draws a slot's path between its two objects, so the two read apart (AR-951). A link
+/// object's line writes its title by the same two rules where the diagram does not show its card,
+/// and none where it does, its card saying it.
 pub fn line_on(store: &Store, element: Obj, diagram: Obj) -> Option<Line> {
     let mut line = line(store, element)?;
-    if line.title.is_none()
-        && matches!(shape(store, element), Some(Shape::Link(..)))
-        && !is_line_with_card(store, element)
-        && crate::links::line_ends(store, element).is_some_and(|(a, b)| crate::slot_paths::joins(store, diagram, a, b))
-    {
-        line.title = Some(crate::objects::title(store, element));
+    if line.title.is_some() || !matches!(shape(store, element), Some(Shape::Link(..))) {
+        return Some(line);
     }
+    let object = crate::links::is_link_object(store, element);
+    if object && crate::nary::node_in(store, diagram, element).is_some() {
+        return Some(line);
+    }
+    let joined = || crate::links::line_ends(store, element).is_some_and(|(a, b)| crate::slot_paths::joins(store, diagram, a, b));
+    line.title = if object { link_title(store, element) } else { None }.or_else(|| joined().then(|| crate::objects::title(store, element)));
     Some(line)
 }
 

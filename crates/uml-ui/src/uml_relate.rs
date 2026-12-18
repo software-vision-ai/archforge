@@ -2063,15 +2063,6 @@ pub(crate) fn line_with_card_extras(
     {
         widgets::record_visible(ui, registry, &format!("workspace.canvas.edge.{id}.tie"), "edge", tied);
     }
-    if archforge_uml::links::is_link_object(d.store, line.element) {
-        let titled = bare_title(paint, d, line);
-        if let Some(titled) = titled
-            && let Some(id) = id
-        {
-            widgets::record_visible(ui, registry, &format!("workspace.canvas.edge.{id}.title"), "label", titled);
-        }
-        return titled;
-    }
     let named = bare_name(paint, d, line.element, line.points);
     if let Some(named) = named
         && let Some(id) = id
@@ -2128,17 +2119,6 @@ fn bare_name(paint: &egui::Painter, d: &Drawing<'_>, element: Obj, points: &[Pos
     let rect = Rect::from_min_size(at, g.size());
     paint.galley(at, g, p.text_secondary.into());
     Some(rect)
-}
-
-/// A link object's title at its line's middle while its card is not on the diagram, where
-/// [`bare_name`] puts a name, cut to the room the cards at the line's ends leave it
-/// ([`archforge_shell_api::canvas::line_title`]). Gives where it was drawn.
-fn bare_title(paint: &egui::Painter, d: &Drawing<'_>, line: &LineDrawn<'_>) -> Option<Rect> {
-    if card_here(d, line.element).is_some() {
-        return None;
-    }
-    let title = archforge_uml::figures::link_title(d.store, line.element)?;
-    archforge_shell_api::canvas::line_title(paint, d, line.line, line.points, &title)
 }
 
 /// Every word the kinds' menu and the panels say through `tr` at run time, for the catalogue.

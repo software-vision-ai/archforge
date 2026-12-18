@@ -85,8 +85,8 @@ arrow; an interface realization dashed in the muted ink to a hollow triangle at 
 association class's line an association's and its card a class's under `Association class`; a link's line its
 association's with its ends' names in place of every multiplicity, modifier and qualifier, and its own name underlined in
 the line's `title` while exactly one end drawn is adorned, by a mark or a name, an n-ary link's a diamond whose title
-follows the legs its diagram shows, AR-965; a link object's line its link's with no `title`, which `link_title` gives for the
-shell to write where its card is not drawn, and its card an object's under `Link object`, its ends' slots no rows while
+follows the legs its diagram shows, AR-965; a link object's line its link's with no `title`, which `link_title` gives and
+`line_on` writes where its card is not drawn, and its card an object's under `Link object`, its ends' slots no rows while
 its line is drawn there, `link_object_reach` the height its card reaches once its class's attributes have values, AR-946),
 `constraints::{specs, constraints_of, context_of, constrained, expression, language, braces, is_context, is_constrainable,
 in_model, expression_problem, suggested_form, form_for, shown_on, form_of, note_links, linked_nodes, show, dropped_by, Dropped, Form, BRACES, NOTE,
@@ -436,7 +436,8 @@ and an n-ary link's slot as its link (`links::leg_of`),
 (`qualifiers::association_of`, AR-803), `line_handles` none for
 an n-ary leg, an association class's line beside its card and a slot's path (AR-951), `line_on` a
 binary link's line with its underlined name while a slot's path joins its objects on that diagram, the
-second name rule (`figures::line_on`, AR-951), `drawn_as_card` no binary
+second name rule, and a link object's by both rules where that diagram does not show its card
+(`figures::line_on`, AR-951), `drawn_as_card` no binary
 association or link, `drawn_behind` a package and `is_label` a generalization set
 (`generalization_sets::is_set`).
 
