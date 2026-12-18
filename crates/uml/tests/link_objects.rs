@@ -1489,3 +1489,38 @@ fn setting_an_end_to_its_own_object_keeps_a_line_it_cannot_mend() {
     let at_jim = vec![job.clone(), w.employee.clone(), line.clone(), nodes[2].clone(), w.don.clone(), w.jim.clone()];
     assert_eq!(found(&mut s, "link.end.line"), [at_jim]);
 }
+
+/// A link object's card sized while its line said both ends, whose line a merge left at jim's card at
+/// an end that names don, on a diagram that shows no card of don: setting the end to don, by
+/// uml.link.reconnect or uml.slot.set, moves no side of the line, so it changes nothing, the card's
+/// size among it, and leaves no undo step (AR-946).
+#[test]
+fn setting_an_end_to_its_own_object_that_moves_no_line_leaves_the_card_as_it_is() {
+    use archforge_diagram::edge;
+    let mut start = session();
+    let w = work(&mut start);
+    let job = run(&mut start, "uml.link.add", json!({ "association": w.job, "ends": [w.don, w.acme], "package": w.work }));
+    let (d, nodes) = diagram(&mut start, &w.work, &[&w.don, &w.acme, &w.jim]);
+    let (line, card) = draw(&mut start, &d, &job, &nodes[0], &nodes[1]);
+    let start = reopened(&start, |st| {
+        st.set(obj(st, &line), edge::SOURCE, Value::Ref(obj(st, &nodes[2]))).unwrap();
+        archforge_core::destroy_with_links(st, obj(st, &nodes[0])).unwrap();
+    });
+    let size = |s: &S| {
+        let r = archforge_diagram::grid::bounds_of(s.doc(), obj(s.doc(), &card));
+        (r.width, r.height)
+    };
+    let (st, l, at) = (start.doc(), obj(start.doc(), &job), obj(start.doc(), &d));
+    assert!(f64::from(figures::card(st, l, at).unwrap().height()) > size(&start).1, "the card lists the end its line gives back");
+    for (cmd, p) in [
+        ("uml.link.reconnect", json!({ "link": job, "end": 0, "object": w.don })),
+        ("uml.slot.set", json!({ "object": job, "feature": "employee", "values": [w.don] })),
+    ] {
+        let mut s = reopened(&start, |_| {});
+        let (before, sized) = (picture(s.doc()), size(&s));
+        run(&mut s, cmd, p);
+        assert_eq!(size(&s), sized, "{cmd}: the card keeps its size");
+        assert_eq!(picture(s.doc()), before, "{cmd}: nothing changes");
+        assert_eq!(s.undo_label(), None, "{cmd}: no undo step");
+    }
+}

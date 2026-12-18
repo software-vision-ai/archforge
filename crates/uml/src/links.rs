@@ -693,6 +693,7 @@ pub fn reconnect(store: &mut Store, key: &str, l: Obj, end: Obj, o: Obj) -> Resu
 /// back onto `l`'s diamond there, nested in another card or not
 /// (`archforge_diagram::commands::nodes_showing`), their bends dropped, and kept as they are, still
 /// found, where the diagram shows no such card; every other line, and their other side, as they are.
+/// A link object's card grows only where a side moved, so a call that moves none changes nothing.
 /// Where another end of a
 /// binary link has another shape, nothing changes, every drawing of it left as it is
 /// ([`drawn_beside_another_shape`]): setting that end moves its line onto both ends' cards.
@@ -702,7 +703,7 @@ fn mend_end(store: &mut Store, l: Obj, end: Obj, o: Obj) -> Result<(), CommandEr
     if stale.is_empty() || drawn_beside_another_shape(store, l, end) {
         return Ok(());
     }
-    let nary = is_nary(store, l);
+    let (nary, mut moved) = (is_nary(store, l), false);
     for s in stale {
         let Some((d, _)) = store.container(s.line).map_err(fail)? else { continue };
         // A leg starts at its link's diamond and ends at its object's card.
@@ -710,12 +711,14 @@ fn mend_end(store: &mut Store, l: Obj, end: Obj, o: Obj) -> Result<(), CommandEr
         // A card of `at` anywhere on the diagram, nested in another too, as a line's end reads one.
         let Some(card) = archforge_diagram::commands::nodes_showing(store, d, at).into_iter().next() else { continue };
         store.set(s.line, s.side, Value::Ref(card)).map_err(fail)?;
+        moved = true;
         // Its bends were for the card it left.
         for w in store.list(s.line, edge::WAYPOINT).map_err(fail)?.into_iter().filter_map(|w| w.as_ref()) {
             store.destroy(w).map_err(fail)?;
         }
     }
-    crate::figures::grow_cards(store, l).map_err(fail)
+    // Where no side moved, nothing changed, the cards' sizes among it.
+    if moved { crate::figures::grow_cards(store, l).map_err(fail) } else { Ok(()) }
 }
 
 /// Whether the binary link `l` is drawn and an end of it other than `end` has another shape
