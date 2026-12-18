@@ -208,8 +208,7 @@ fn several_associations_that_fit_are_asked_in_a_menu_at_the_target() {
     }
 }
 
-/// Where no association fits the tool says so and names both objects; where only an association class
-/// would, it says why that is not made. Nothing is added.
+/// Where no association fits the tool says so and names both objects. Nothing is added.
 #[test]
 fn a_drag_no_association_fits_is_said_and_adds_nothing() {
     let (mut h, ids) = family(ThemeKind::Light);
@@ -218,10 +217,81 @@ fn a_drag_no_association_fits_is_said_and_adds_nothing() {
     draw(&mut h, &ids, "card:don", "card:rex");
     assert_eq!(notice(&h).as_deref(), Some("No association joins don : Person and rex : Dog. Draw one between their classes first."));
     assert_eq!((revision(&h), links(&h).len()), (before, 0));
-    run(&mut h, "uml.association-class.add", json!({ "name": "Ownership", "from": ids["Person"], "to": ids["Dog"] }));
-    draw(&mut h, &ids, "card:don", "card:rex");
-    let said = "Ownership is an association class. Its link would be an object too, which Archforge does not make yet.";
-    assert_eq!((notice(&h).as_deref(), links(&h).len()), (Some(said), 0));
+}
+
+fn cards_and_lines(h: &Harness<'static, Shell>) -> [usize; 2] {
+    let st = h.state().session.as_ref().unwrap().doc();
+    [archforge_diagram::NODE, archforge_diagram::EDGE].map(|class| st.alive().filter(|o| st.class_of(*o).ok() == Some(class)).count())
+}
+
+fn ownership(h: &mut Harness<'static, Shell>, ids: &Ids) -> String {
+    let a = run(h, "uml.association-class.add", json!({ "name": "Ownership", "from": ids["Person"], "to": ids["Dog"] }));
+    run(h, "uml.association.set-end", json!({ "association": a, "end": 1, "role": "pet" }));
+    run(h, "uml.attribute.add", json!({ "class": a, "name": "since", "type": "Integer" }));
+    a
+}
+
+/// Dragged between two objects an association class fits, the Link tool draws its link object (AR-946):
+/// its line, and its card above the line's middle, Link object in its eyebrow and `: Ownership` its
+/// header, tied to the line by a dashed line and no name at the line's middle; one undo step, the link
+/// object selected.
+#[test]
+fn a_drag_draws_a_link_object_with_its_card_tied_to_its_line() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, ids) = family(theme);
+        ownership(&mut h, &ids);
+        let before = cards_and_lines(&h);
+        draw(&mut h, &ids, "card:don", "card:rex");
+        assert_eq!((notice(&h), links(&h)), (None, vec!["don —/pet— rex".to_string()]), "{theme:?}");
+        assert_eq!(cards_and_lines(&h), [before[0] + 1, before[1] + 1], "{theme:?}: its card and its line");
+        let made = selected(&h).expect("the link object is selected");
+        let s = h.state().session.as_ref().unwrap();
+        assert!(archforge_uml::links::is_link_object(s.doc(), s.doc().by_uuid(archforge_mof::Uuid::parse(&made).unwrap()).unwrap()), "{theme:?}");
+        assert_eq!(s.undo_label(), Some("Add link"), "{theme:?}");
+        let (edge, card) = (
+            edge_on(&h, &made, &ids["diagram"]),
+            rect_of(&h, &format!("workspace.canvas.node.{}", node_of(&h, archforge_mof::Uuid::parse(&made).unwrap()))),
+        );
+        let tie = rect_of(&h, &format!("workspace.canvas.edge.{edge}.tie"));
+        let line = rect_of(&h, &format!("workspace.canvas.edge.{edge}"));
+        let on_card = [tie.left_top(), tie.right_top(), tie.left_bottom(), tie.right_bottom()].into_iter().any(|p| card.expand(1.0).contains(p));
+        assert!(card.top() < line.top() && on_card && line.expand(1.0).intersects(tie), "{theme:?}: {card:?} over {line:?}, tied by {tie:?}");
+        let said: Vec<String> = texts_in(&h, card).into_iter().map(|(t, _)| t).collect();
+        assert!(said.iter().any(|t| t == "LINK OBJECT") && said.iter().any(|t| t == ": Ownership"), "{theme:?}: {said:?}");
+        assert!(!h.state().widgets().iter().any(|w| w.id == format!("workspace.canvas.edge.{edge}.title")), "{theme:?}: its card names it");
+        h.state_mut().session.as_mut().unwrap().undo().unwrap();
+        h.run();
+        assert_eq!((links(&h), cards_and_lines(&h)), (vec![], before), "{theme:?}: one step takes both back");
+    }
+}
+
+/// A link object's line drawn without its card names it at the middle, underlined, as a link's name
+/// rule says; its object row dragged from Models onto the diagram brings its card, and its line where
+/// the diagram has none, in one step.
+#[test]
+fn a_link_objects_line_names_it_until_its_card_is_drawn() {
+    let (mut h, ids) = family(ThemeKind::Light);
+    let a = ownership(&mut h, &ids);
+    let job = run(&mut h, "uml.link.add", json!({ "association": a, "ends": [ids["don"], ids["rex"]] }));
+    let edge =
+        run(&mut h, "diagram.connect", json!({ "diagram": ids["diagram"], "element": job, "source": ids["card:don"], "target": ids["card:rex"] }));
+    h.run();
+    let (name, _) = underlined(&h, ": Ownership").expect("the line names its link object");
+    assert_eq!(rect_of(&h, &format!("workspace.canvas.edge.{edge}.title")), name);
+    run(&mut h, "diagram.disconnect", json!({ "edge": edge }));
+    let before = cards_and_lines(&h);
+    archforge_ui_egui::testing::run(h.state_mut(), "view.select", json!({ "ids": [job] })).unwrap();
+    h.state_mut().explorer.focused = true;
+    h.run();
+    let row = rect_of(&h, &format!("workspace.explorer.row.{job}")).center();
+    let empty = rect_of(&h, "workspace.canvas").left_top() + egui::vec2(900.0, 160.0);
+    drag(&mut h, row, empty);
+    assert_eq!((notice(&h), cards_and_lines(&h)), (None, [before[0] + 1, before[1] + 1]), "its card and its line");
+    let edge = edge_on(&h, &job, &ids["diagram"]);
+    assert!(rect_of(&h, &format!("workspace.canvas.edge.{edge}.tie")).width() > 0.0, "tied");
+    h.state_mut().session.as_mut().unwrap().undo().unwrap();
+    h.run();
+    assert_eq!(cards_and_lines(&h), before, "one step");
 }
 
 /// The Link tool let go on empty canvas, and started or ended at a class, adds nothing and says what

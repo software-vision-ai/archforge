@@ -268,9 +268,6 @@ pub enum Reason {
     /// An object's slot names the object as an instance of its feature's type, which the object
     /// would no longer be, so it keeps its classifiers (AR-955).
     SlotNames(Box<SlotNames>),
-    /// The association class `name` has links that are objects too, link objects, which are not
-    /// made yet (AR-964).
-    LinkObject { name: Box<str> },
     /// The stereotype sits in no profile, so nothing about it changes.
     InNoProfile,
     /// A list that takes names of `kind`, each as text, is no list or holds something else.

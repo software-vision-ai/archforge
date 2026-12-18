@@ -7,11 +7,13 @@
 //!
 //! An object, a link and a stereotype application are three kinds apart, each told by where it
 //! sits and what classifies it, never by a mark kept beside it: a link is an InstanceSpecification
-//! a package holds that an association classifies ([`is_link`]), an object one that no association
-//! classifies ([`crate::objects::is_object`]), and an application sits at the Model's top level, or
-//! nowhere ([`crate::applications::is_application`]). An association is the Association metaclass
-//! itself: an association class's instance, a link object, is not made yet, and one a file makes
-//! stays an object.
+//! a package holds that an association or an association class classifies ([`is_link`]), an object
+//! one that no association classifies, by the Association metaclass itself
+//! ([`crate::objects::is_object`]), and an application sits at the Model's top level, or nowhere
+//! ([`crate::applications::is_application`]). An association class's instance is both a link and an
+//! object, a link object (AR-946, UML 2.5.1 §11.5.3.2): one element, its slots for the ends naming
+//! the objects it joins and its slots for the class's attributes holding its values
+//! ([`is_link_object`]).
 //!
 //! The object at each end is an instance of the end's type (`crate::objects::instance_of`): of
 //! the type itself, of a classifier that specializes it, at any depth, or, for an interface, of a
@@ -37,14 +39,13 @@ use std::collections::BTreeSet;
 
 use archforge_diagram::ProjectView;
 use archforge_engine::{CommandError, CommandSpec, Ctx, EndMisfit, Facts, Params, Reason, cmd, expected_revision_if_given};
-use archforge_mof::{ClassId, Invalid, Obj, Store, Uuid, Value};
+use archforge_mof::{Invalid, Obj, Store, Uuid, Value};
 use serde_json::{Value as Json, json};
 
 use crate::commands::{fail, has_packages, id_of, name_of, refuse, short, text, uuid_of, what, with_article};
 use crate::reads::Reads;
 use crate::{
-    ASSOCIATION, ASSOCIATION_CLASS, INSTANCE_SPECIFICATION, INSTANCE_VALUE, PACKAGE, SLOT, instance_specification, instance_value, package, slot,
-    typed_element,
+    ASSOCIATION, INSTANCE_SPECIFICATION, INSTANCE_VALUE, PACKAGE, SLOT, instance_specification, instance_value, package, slot, typed_element,
 };
 
 type C<'a> = Ctx<'a, Store, ProjectView>;
@@ -70,24 +71,35 @@ pub(crate) fn by_association<S: Reads + ?Sized>(store: &S, o: Obj) -> bool {
 }
 
 /// Whether `o` is a link: an InstanceSpecification, by its metaclass itself, that a package holds
-/// and an association classifies.
+/// and an association or an association class classifies.
 pub fn is_link<S: Reads + ?Sized>(store: &S, o: Obj) -> bool {
-    packaged(store, o) && by_association(store, o)
+    packaged(store, o) && association_of(store, o).is_some()
 }
 
-/// The association that classifies the link `l`, the first when a file gives it several.
+/// Whether `o` is a link object (AR-946): a link of an association class, which no association
+/// classifies, so it is an object too ([`crate::objects::is_object`]).
+pub fn is_link_object<S: Reads + ?Sized>(store: &S, o: Obj) -> bool {
+    crate::objects::is_object(store, o) && association_of(store, o).is_some()
+}
+
+/// The association or the association class that classifies the link `l`, the first when a file
+/// gives it several.
 pub fn association_of<S: Reads + ?Sized>(store: &S, l: Obj) -> Option<Obj> {
     store
         .walk(l, instance_specification::CLASSIFIER)
         .filter_map(|v| v.as_ref())
-        .find(|c| store.is_alive(*c) && store.class_of(*c).ok() == Some(ASSOCIATION))
+        .find(|c| store.is_alive(*c) && store.class_of(*c).is_ok_and(crate::is_association))
 }
 
-/// The links `package` holds, in its order.
+pub(crate) fn is_end_of<S: Reads + ?Sized>(store: &S, l: Obj, feature: Obj) -> bool {
+    is_link(store, l) && association_of(store, l).is_some_and(|a| crate::nary::ends(store, a).contains(&feature))
+}
+
+/// The links `package` holds, in its order, link objects among them.
 pub fn links(store: &Store, package: Obj) -> Vec<Obj> {
     crate::commands::members(store, package, package::PACKAGED_ELEMENT, INSTANCE_SPECIFICATION)
         .into_iter()
-        .filter(|l| by_association(store, *l))
+        .filter(|l| association_of(store, *l).is_some())
         .collect()
 }
 
@@ -275,22 +287,15 @@ fn end_said(store: &Store, end: Obj) -> String {
     place.map(|p| p.to_string()).unwrap_or_default()
 }
 
-/// The refusal, under `key`, of `a` as what a link is of, none for an association: an association
-/// class, whose link would be an object too, a link object, typed as [`Reason::LinkObject`]; any
-/// other element, typed as [`Reason::NotA`].
 fn association_refusal(store: &Store, key: &str, a: Obj) -> Option<CommandError> {
-    let name = crate::applications::name_or_id(store, a);
-    match store.class_of(a).ok() {
-        Some(c) if c == ASSOCIATION => None,
-        Some(c) if c == ASSOCIATION_CLASS => {
-            let said = format!("{name} is an association class; its link would be an object too, a link object, which is not supported yet");
-            Some(refuse(key, said).because(Reason::LinkObject { name: name.into() }))
-        }
-        _ => Some(
-            refuse(key, format!("{name} is {}, not an association", crate::commands::a_what(store, a)))
-                .because(Reason::NotA { kind: "association", name }),
-        ),
+    if store.class_of(a).is_ok_and(crate::is_association) {
+        return None;
     }
+    let name = crate::applications::name_or_id(store, a);
+    Some(
+        refuse(key, format!("{name} is {}, not an association", crate::commands::a_what(store, a)))
+            .because(Reason::NotA { kind: "association", name }),
+    )
 }
 
 /// The refusal, under `key`, of `o` at the end `end`, none for an instance of the end's type
@@ -332,18 +337,31 @@ pub struct Offer {
     pub ends: Vec<Obj>,
 }
 
-/// The links that could join `objects`, one for each association with as many ends whose ends
-/// they fit, in Models' order (AR-965): each object at the end it is given for when they fit so,
-/// else at the first end that leaves every other one a place. An object given twice sits at two
-/// ends. An association class is none of them ([`link_object`]).
+/// The links that could join `objects`, one for each association or association class with as many
+/// ends whose ends they fit, in Models' order (AR-965): each object at the end it is given for when
+/// they fit so, else at the first end that leaves every other one a place. An object given twice
+/// sits at two ends.
 pub fn offers(store: &Store, objects: &[Obj]) -> Vec<Offer> {
-    fitting(store, ASSOCIATION, objects)
-}
-
-/// The first association class `objects` fit the ends of, as [`offers`] tells an association they
-/// fit: its link would be a link object, which is not supported yet, and [`Offer::refusal`] says so.
-pub fn link_object(store: &Store, objects: &[Obj]) -> Option<Offer> {
-    fitting(store, ASSOCIATION_CLASS, objects).into_iter().next()
+    if objects.is_empty() || !objects.iter().all(|o| crate::objects::is_object(store, *o)) {
+        return Vec::new();
+    }
+    let classifiers: Vec<Vec<Obj>> = objects.iter().map(|o| crate::objects::classifiers_of(store, *o)).collect();
+    let held = |p: Obj| {
+        let all = store.list(p, package::PACKAGED_ELEMENT).unwrap_or_default();
+        all.iter().filter_map(Value::as_ref).filter(|a| store.is_alive(*a) && store.class_of(*a).is_ok_and(crate::is_association)).collect::<Vec<_>>()
+    };
+    crate::commands::all_packages(store)
+        .into_iter()
+        .flat_map(held)
+        .filter_map(|association| {
+            let ends = crate::nary::ends(store, association);
+            if ends.len() != objects.len() {
+                return None;
+            }
+            let fits: Vec<Vec<bool>> = ends.iter().map(|e| classifiers.iter().map(|c| takes(store, *e, c)).collect()).collect();
+            Some(Offer { association, ends: seated(&fits)?.into_iter().filter_map(|i| objects.get(i).copied()).collect() })
+        })
+        .collect()
 }
 
 impl Offer {
@@ -359,25 +377,6 @@ impl Offer {
         let at: Vec<String> = ends.iter().zip(&self.ends).map(|(e, o)| format!("{} = {}", end_word(store, *e), object_said(store, *o))).collect();
         (association_text(store, self.association), at.join(", "))
     }
-}
-
-/// What [`offers`] gives, of the associations of the metaclass `class`.
-fn fitting(store: &Store, class: ClassId, objects: &[Obj]) -> Vec<Offer> {
-    if objects.is_empty() || !objects.iter().all(|o| crate::objects::is_object(store, *o)) {
-        return Vec::new();
-    }
-    let classifiers: Vec<Vec<Obj>> = objects.iter().map(|o| crate::objects::classifiers_of(store, *o)).collect();
-    let listed = crate::commands::all_packages(store).into_iter().flat_map(|p| crate::commands::members(store, p, package::PACKAGED_ELEMENT, class));
-    listed
-        .filter_map(|association| {
-            let ends = crate::nary::ends(store, association);
-            if ends.len() != objects.len() {
-                return None;
-            }
-            let fits: Vec<Vec<bool>> = ends.iter().map(|e| classifiers.iter().map(|c| takes(store, *e, c)).collect()).collect();
-            Some(Offer { association, ends: seated(&fits)?.into_iter().filter_map(|i| objects.get(i).copied()).collect() })
-        })
-        .collect()
 }
 
 /// The object at each end, given which objects each end takes: each at its own place when all fit
@@ -462,9 +461,10 @@ fn link_refusal(store: &Store, a: Obj, ends: &[Obj]) -> Option<CommandError> {
 }
 
 /// A link of the association `a` in `package`, anonymous, with the object `ends` gives at each of
-/// its ends, in the ends' order: a slot per end naming its object, and no qualifier value. Refused,
-/// changing nothing: what is no association, typed as [`Reason::NotA`], or an association class, as
-/// [`Reason::LinkObject`], under `association`; another number of objects than of ends, typed as
+/// its ends, in the ends' order: a slot per end naming its object, and no qualifier value; of an
+/// association class, a link object, whose attributes' slots `uml.slot.set` gives it (AR-946).
+/// Refused, changing nothing: what is no association, typed as [`Reason::NotA`], under
+/// `association`; another number of objects than of ends, typed as
 /// [`Reason::EndCount`], what is no object, as [`Reason::NotAnObject`], and an object that is no
 /// instance of its end's type, as [`Reason::EndMisfit`], under `ends`. Gives the link.
 pub fn add_link(store: &mut Store, package: Obj, a: Obj, ends: &[Obj]) -> Result<Obj, CommandError> {
@@ -512,6 +512,16 @@ pub fn reconnect(store: &mut Store, l: Obj, end: Obj, o: Obj) -> Result<(), Comm
     let Some(s) = slot_for(store, l, end) else { return Ok(()) };
     crate::nary::follow_leg(store, s, Some(o))?;
     crate::nary::draw_legs(store, l, s, o)
+}
+
+pub(crate) fn reroute_lines(store: &mut Store, l: Obj) -> Result<(), CommandError> {
+    if line_ends(store, l).is_some() {
+        return crate::relations::follow_ends(store, l);
+    }
+    for e in archforge_diagram::views_of(store, l).1 {
+        archforge_diagram::destroy_edge_with_links(store, e).map_err(fail)?;
+    }
+    Ok(())
 }
 
 // The commands.
@@ -698,7 +708,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             &["Link"],
             None,
             concat!(
-                "association: string; the id of the association it is a link of, binary or n-ary; never an association class, whose link would be an object too, a link object, not supported yet\n",
+                "association: string; the id of the association it is a link of, binary or n-ary, or of an association class, whose link is an object too, a link object: uml.slot.set gives it its attributes' values, and on a diagram diagram.place draws its card, tied to its line\n",
                 "ends: array; the objects at its ends, one for each: each an object's id, or an {id, name} object as the reads give them, in the order of the association's ends; or each an {end, object} item, in any order, end its place among the ends from 0, its id or an {id, name} object, as uml.link.list gives a link's ends; each object an instance of its end's type, of a classifier specializing it or, for an interface, of a class realizing it; one object at several ends links it to itself; a qualified end takes no qualifier value\n",
                 "package: string?; the id of the package that holds it; left out, the package of the object at its first end; the answer gives the link's id and, under slots, the ids of its slots in the ends' order: on a diagram a link of two ends is a line, diagram.connect from its first object to its second, and one of three ends or more a diamond, diagram.place the link, then diagram.connect each slot from it to the object at that end"
             ),

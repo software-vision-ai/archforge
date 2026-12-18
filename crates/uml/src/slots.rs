@@ -19,9 +19,10 @@
 //!
 //! A file, a merge or a change to its classifiers may leave an object two slots for one feature, or
 //! one for a feature it may no longer have one for. Such a slot is never set, only listed and
-//! cleared. The commands reach an object alone ([`crate::objects::is_object`]): never a link, whose
-//! slots name its objects, nor a stereotype application or a literal. A diagram that shows the
-//! object may show a slot's type ([`crate::slot_types`]), which is its layout alone (AR-953).
+//! cleared. The commands reach an object alone ([`crate::objects::is_object`]): never a link of an
+//! association, whose slots name its objects, nor a stereotype application or a literal. A diagram
+//! that shows the object may show a slot's type ([`crate::slot_types`]), which is its layout alone
+//! (AR-953).
 
 use std::cell::LazyCell;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -395,6 +396,9 @@ fn slot_set(ctx: &mut C<'_>, p: &Params) -> R {
     let values = read_values(store, feature, &given_param(p)?).map_err(|e| e.refusal(store, feature))?;
     let s = set_slot(store, o, feature, &values)?;
     crate::figures::grow_cards(store, o).map_err(fail)?;
+    if crate::links::is_end_of(store, o, feature) {
+        crate::links::reroute_lines(store, o)?;
+    }
     Ok(json!({ "id": uuid_of(store, o)?, "slot": uuid_of(store, s)?, "values": values_json(store, feature, values_of(store, s)) }))
 }
 
@@ -416,8 +420,13 @@ fn held_param(store: &Store, p: &Params, o: Obj, why: SlotRule, nothing: &str) -
 fn slot_clear(ctx: &mut C<'_>, p: &Params) -> R {
     let store = &mut *ctx.doc;
     let o = object_param(store, p)?;
-    for s in held_param(store, p, o, SlotRule::HasNone, "nothing to clear")? {
+    let held = held_param(store, p, o, SlotRule::HasNone, "nothing to clear")?;
+    let an_end = held.iter().any(|s| feature_of(store, *s).is_some_and(|f| crate::links::is_end_of(store, o, f)));
+    for s in held {
         store.destroy(s).map_err(fail)?;
+    }
+    if an_end {
+        crate::links::reroute_lines(store, o)?;
     }
     Ok(json!({ "id": uuid_of(store, o)? }))
 }
@@ -531,7 +540,7 @@ fn slot_list(ctx: &mut C<'_>, p: &Params) -> R {
 /// The lines `uml.slot.set` and `uml.slot.clear` say their object and feature with.
 macro_rules! slot_lines {
     () => {
-        "object: string; the object's id, never a link's, a stereotype application's or a literal's\nfeature: string; the attribute, as uml.slot.list gives it: its id, or its name while one alone has it"
+        "object: string; the object's id, a link object's among them, whose line follows an end set or cleared on every diagram, never a link's of an association, a stereotype application's or a literal's\nfeature: string; the attribute, as uml.slot.list gives it: its id, or its name while one alone has it"
     };
 }
 

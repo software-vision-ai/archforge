@@ -331,7 +331,7 @@ impl Notation for UmlNotation {
     fn line_handles(&self, store: &Store, element: Obj) -> bool {
         nary::association_of_end(store, element).is_none()
             && links::leg_of(store, element).is_none()
-            && (store.class_of(element).ok() == Some(ASSOCIATION_CLASS) || archforge_diagram::views_of(store, element).2.is_empty())
+            && (figures::is_line_with_card(store, element) || archforge_diagram::views_of(store, element).2.is_empty())
     }
 
     /// What a structure diagram shows as nodes, but a binary association (AR-128) and a binary link
@@ -473,6 +473,8 @@ pub const WORDS: &[&str] = &[
     "Association class · {package}",
     "Object",
     "Object · {package}",
+    "Link object",
+    "Link object · {package}",
     "Package",
     "Constraint · not evaluated",
     "«stereotype»",

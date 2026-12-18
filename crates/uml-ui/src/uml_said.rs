@@ -472,9 +472,6 @@ fn links_said(uis: &[&'static dyn NotationUi], reason: &Reason) -> Option<String
         Reason::EndMisfit(m) => {
             fmt(&tr("{object} is not an instance of {type}, the type of the end {end}."), &[("object", &m.object), ("type", &m.ty), ("end", &m.end)])
         }
-        Reason::LinkObject { name } => {
-            fmt(&tr("{name} is an association class. Its link would be an object too, which Archforge does not make yet."), &[("name", name)])
-        }
         Reason::NoPlace { kind: "end", at, last } => {
             fmt(&tr("There is no end {at}. Give a place from 0 to {last}."), &[("at", &at.to_string()), ("last", &last.to_string())])
         }

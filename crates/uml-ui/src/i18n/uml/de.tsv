@@ -293,7 +293,6 @@ str		The object {object} has no slot for {feature}, so there is no type to show.
 plural		A link of {association} has an object at its {n} end.	Ein Link von {association} hat an seinem {n} Ende ein Objekt.|Ein Link von {association} hat an jedem seiner {n} Enden ein Objekt.
 str		{object} is not an instance of {type}, the type of the end {end}.	{object} ist keine Instanz von {type}, dem Typ des Endes {end}.
 str		{slot} names {object} as an instance of {type}. Clear that value first.	{slot} nennt {object} als Instanz von {type}. Leeren Sie zuerst diesen Wert.
-str		{name} is an association class. Its link would be an object too, which Archforge does not make yet.	{name} ist eine Assoziationsklasse. Ihr Link wäre zugleich ein Objekt, das Archforge noch nicht anlegt.
 str		There is no end {at}. Give a place from 0 to {last}.	Es gibt kein Ende {at}. Geben Sie eine Stelle von 0 bis {last} an.
 str		The end {name} is given twice. Give each end one object.	Das Ende {name} ist doppelt angegeben. Geben Sie jedem Ende ein Objekt.
 str		Give each end with its object, or every object by its id in the order of the ends.	Geben Sie jedes Ende mit seinem Objekt an oder jedes Objekt mit seiner ID in der Reihenfolge der Enden.
@@ -904,6 +903,7 @@ str		None of these is in a set yet.	Keine davon ist schon in einer Menge.
 str		Not in a set yet.	Noch in keiner Menge.
 str		On this generalization set · {n}	An dieser Generalisierungsmenge · {n}
 str		Object	Objekt
+str		Link object	Linkobjekt
 str		Object · in package {package} · model	Objekt · im Paket {package} · Modell
 str		This object	Dieses Objekt
 str		On this object · {n}	An diesem Objekt · {n}
@@ -1174,6 +1174,7 @@ str		«dataType» · {package}	«dataType» · {package}
 str		«primitive» · {package}	«primitive» · {package}
 str		Association class · {package}	Assoziationsklasse · {package}
 str		Object · {package}	Objekt · {package}
+str		Link object · {package}	Linkobjekt · {package}
 # What a limit of an effective result counts, after a number, on the Effective contents canvas.
 str		levels of ownership or nesting	Ebenen von Besitz oder Verschachtelung
 str		units of work	Arbeitseinheiten

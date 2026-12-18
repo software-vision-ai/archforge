@@ -4,7 +4,8 @@
 //! whose metaclass EnumerationLiteral specializes InstanceSpecification; a stereotype application,
 //! which the project's Model holds at its top level, or nothing holds
 //! ([`crate::applications::stereotype_of`]); and a link, which an association classifies
-//! ([`crate::links`], AR-964). An object is told from each by its metaclass itself, by where it
+//! ([`crate::links`], AR-964). A link of an association class, a link object, is an object too
+//! (AR-946). An object is told from each by its metaclass itself, by where it
 //! sits and by what classifies it, never by a mark kept beside it.
 //!
 //! What an object depends on stays while it does (AR-948): a classifier that classifies it is not
@@ -134,14 +135,6 @@ fn is_set(store: &Store, slot: Obj) -> bool {
     values_of(store, slot).next().is_some()
 }
 
-/// The refusal under `key` for `instances`: its objects, else its links, else its literals, one
-/// kind to a refusal ([`Instance`]); `said` given them in words, `the objects bob and alice`, `the
-/// literal Active` or `3 links`, and how many there are, then what to do first: for objects `first`,
-/// when a command does it, as `uml.slot.clear` clears a value (AR-952); for links `remove them`, or
-/// `it` for one, as `element.remove` removes a link (AR-964); else, for literals, for instances no
-/// package holds and with no `first`, `change them in the file`. `reason` is given their names, while
-/// there are at most two told apart, by different names, else none, how many, and their kind. None
-/// when there are none.
 fn refusal(
     store: &Store,
     key: &str,
@@ -170,7 +163,9 @@ fn refusal(
         n => format!("{n} {many}"),
     };
     let them = if count == 1 { "it" } else { "them" };
+    let link_objects_alone = kind == Instance::Link && named.iter().all(|o| is_object(store, *o));
     let then = match first {
+        Some(first) if link_objects_alone => first.to_string(),
         _ if kind == Instance::Link => format!("remove {them}"),
         Some(first) if named.iter().any(|o| is_object(store, *o)) => first.to_string(),
         _ => format!("change {them} in the file"),
@@ -331,7 +326,7 @@ pub fn retype_refusal(store: &Store, key: &str, property: Obj, ty: Option<Obj>) 
 /// keep their type and fit, and for bounds and uniqueness the edit leaves as they are, so a project
 /// whose values already break them takes every other edit. A link's slot for an end is never
 /// asked of bounds or uniqueness: it names its one object whatever the end's bounds, which count
-/// the links at an object instead (AR-964).
+/// the links at an object instead (AR-964); a link object's slot of an attribute is (AR-946).
 pub fn reshape_refusal(store: &Store, property: Obj, ty: Option<Obj>, bounds: (u64, Option<u64>), unique: bool) -> Option<CommandError> {
     if let Some(refused) = retype_refusal(store, "type", property, ty) {
         return Some(refused);
@@ -346,7 +341,7 @@ pub fn reshape_refusal(store: &Store, property: Obj, ty: Option<Obj>, bounds: (u
     let checked = (if raised { bounds.0 } else { 0 }, if lowered { bounds.1 } else { None });
     let name = name_of(store, property);
     let misfits: Vec<(Misfit, Obj)> = slots_of(store, property)
-        .filter(|s| !crate::links::is_link(store, s.object))
+        .filter(|s| !crate::links::is_end_of(store, s.object, property))
         .filter_map(|s| Some((misfit(store, &values_of(store, s.slot).collect::<Vec<_>>(), checked, made_unique)?, s.object)))
         .collect();
     let counted: BTreeSet<Obj> = misfits.iter().filter(|(m, _)| *m == Misfit::Count).map(|(_, o)| *o).collect();

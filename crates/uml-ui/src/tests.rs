@@ -1259,8 +1259,8 @@ fn what_links_stand_in_the_way_of_is_said_in_the_chosen_language() {
 }
 
 /// A link refused is said from its reason in the chosen language: another number of objects than
-/// its association has ends, an object of another classifier at an end, an element that is no
-/// object, and an association class, whose link is an object too (AR-964).
+/// its association has ends, an object of another classifier at an end, and an element that is no
+/// object (AR-964).
 #[test]
 fn a_link_refused_is_said_in_the_chosen_language() {
     use archforge_engine::{EndMisfit, Reason};
@@ -1269,14 +1269,9 @@ fn a_link_refused_is_said_in_the_chosen_language() {
     let count = Reason::EndCount { association: "father/son".into(), ends: 2, given: 1 };
     let misfit = Reason::EndMisfit(Box::new(EndMisfit { object: "rex".into(), end: "son".into(), ty: "Person".into() }));
     let no_object = Reason::NotAnObject { name: "Person".into(), kind: "class" };
-    let link_object = Reason::LinkObject { name: "Line".into() };
     assert_eq!(said(&count).as_deref(), Some("A link of father/son has an object at each of its 2 ends."));
     assert_eq!(said(&misfit).as_deref(), Some("rex is not an instance of Person, the type of the end son."));
     assert_eq!(said(&no_object).as_deref(), Some("Person is a class, not an object."));
-    assert_eq!(
-        said(&link_object).as_deref(),
-        Some("Line is an association class. Its link would be an object too, which Archforge does not make yet.")
-    );
     set_language("fr");
     assert_eq!(said(&misfit).as_deref(), Some("rex n’est pas une instance de Person, le type de l’extrémité son."));
     assert_eq!(said(&no_object).as_deref(), Some("Person est une classe, pas un objet."));

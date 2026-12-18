@@ -1534,7 +1534,6 @@ fn every_reason() -> Vec<archforge_engine::Reason> {
         Reason::EndCount { association: "parenthood".into(), ends: 2, given: 1 },
         Reason::EndMisfit(Box::new(EndMisfit { object: "rex".into(), end: "son".into(), ty: "Person".into() })),
         Reason::SlotNames(Box::new(SlotNames { slot: "rex.owner".into(), object: "jim".into(), ty: "Person".into() })),
-        Reason::LinkObject { name: "Ownership".into() },
         Reason::SlotRefused { object: "don".into(), feature: "age".into(), why: SlotRule::NotItsFeature },
         Reason::SlotRefused { object: "don".into(), feature: "age".into(), why: SlotRule::SharedName },
         Reason::SlotRefused { object: "don".into(), feature: "age".into(), why: SlotRule::HasSeveral },

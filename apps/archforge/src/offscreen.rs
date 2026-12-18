@@ -3,6 +3,7 @@
 //! settled and rendered to RGBA.
 
 mod drawn_links;
+mod link_objects;
 mod object_picker;
 mod slot_editor;
 mod structure_guide;
@@ -425,6 +426,11 @@ screens! {
     /// The link of parenthood from Don to Josh, the list of its son open: the Persons, Josh ticked, and
     /// Amy, an Employee, but not Rex, a Dog (AR-966).
     "workspace-link-end" => WorkspaceLinkEnd,
+    /// The association class Job between Person and Company with its card, and under it the Link
+    /// tool dragged from don : Person to acme : Company: the link object's line, its card above it,
+    /// Link object in its eyebrow, : Job its header and salary = 52000 its row, tied to the line
+    /// as Job's card is to Job's (AR-946).
+    "workspace-link-object" => WorkspaceLinkObject,
     /// The sample class model with Order's composition to OrderLine named contains, its OrderLine
     /// end line at 0..1 and its Order end qualified by lineNo : Integer, the qualifier box drawn
     /// against Order; the association selected with the qualifier editor open on lineNo (AR-127).
@@ -796,6 +802,9 @@ fn drawn(width: f32, height: f32, scale: f32, theme: ThemeKind, screen: Screen) 
     }
     if drawn_links::SCREENS.contains(&screen) {
         drawn_links::reach(&mut harness, screen)?;
+    }
+    if link_objects::SCREENS.contains(&screen) {
+        link_objects::reach(&mut harness, screen)?;
     }
     let sources = [
         Screen::WorkspaceEffectiveSources,
@@ -1598,6 +1607,10 @@ fn prepared(theme: ThemeKind, screen: Screen) -> Result<(Shell, Option<String>),
     if drawn_links::SCREENS.contains(&screen) {
         testing::adopt_project(&mut shell);
         drawn_links::sample(&mut shell, screen)?;
+    }
+    if link_objects::SCREENS.contains(&screen) {
+        testing::adopt_project(&mut shell);
+        link_objects::sample(&mut shell, screen)?;
     }
     if matches!(screen, Screen::WorkspaceTemplate | Screen::WorkspaceTemplateKinds | Screen::WorkspaceTemplateInUse) {
         testing::adopt_project(&mut shell);

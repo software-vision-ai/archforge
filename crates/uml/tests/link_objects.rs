@@ -1,0 +1,309 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
+
+use archforge_diagram::figure::{Line, Text};
+use archforge_diagram::{Notation, ProjectView};
+use archforge_engine::{CommandError, EngineError, Instance, Options, Reason, Session};
+use archforge_mof::{CompositeSlabs, Obj, Store, Uuid, Value};
+use archforge_uml::{ALONE, INSTANCE_SPECIFICATION, STRUCTURE_DIAGRAM, UmlNotation, figures, links, nary, objects, registry, slot};
+use serde_json::{Value as Json, json};
+
+type S = Session<Store, ProjectView>;
+
+fn ids(start: u64) -> Box<dyn FnMut() -> Uuid + Send> {
+    let mut n = start;
+    Box::new(move || {
+        n += 1;
+        let mut r = [0u8; 10];
+        r[2..].copy_from_slice(&n.to_be_bytes());
+        Uuid::v7(1_761_670_800_000, r)
+    })
+}
+
+fn session() -> S {
+    let universe = archforge_diagram::universe_with(vec![archforge_core::metamodel().unwrap(), archforge_uml::metamodel().unwrap()]).unwrap();
+    let slabs = archforge_diagram::with_slabs(
+        CompositeSlabs::new()
+            .with(archforge_core::INDEX, Box::new(archforge_core::CoreSlabs::default()))
+            .unwrap()
+            .with(archforge_uml::INDEX, Box::new(archforge_uml::UmlSlabs::default()))
+            .unwrap(),
+    )
+    .unwrap();
+    let mut st = Store::new(universe, Box::new(slabs), ids(0));
+    let model = st.create(archforge_core::MODEL).unwrap();
+    st.set(model, archforge_core::named_element::NAME, Value::str("Work")).unwrap();
+    Session::with_view(registry().unwrap(), st, 1, Options::default(), ProjectView::new(ALONE))
+}
+
+fn run(s: &mut S, cmd: &str, p: Json) -> String {
+    let out = s.execute(cmd, &p).unwrap_or_else(|e| panic!("{cmd} {p}: {e}"));
+    out.value["id"].as_str().unwrap_or_default().to_string()
+}
+
+fn picture(st: &Store) -> Vec<String> {
+    let u = st.universe();
+    st.alive()
+        .map(|o| {
+            let class = st.class_of(o).unwrap();
+            let values: Vec<String> = u
+                .info(class)
+                .unwrap()
+                .stored
+                .iter()
+                .map(|p| format!("{:?}", st.list(o, *p).ok().or_else(|| st.get(o, *p).ok().map(|v| vec![v]))))
+                .collect();
+            format!("{o:?} {class:?} {:?} {values:?}", st.container(o).unwrap())
+        })
+        .collect()
+}
+
+fn one_step(s: &mut S, cmd: &str, p: Json) -> String {
+    let before = picture(s.doc());
+    let id = run(s, cmd, p);
+    let after = picture(s.doc());
+    s.undo().unwrap();
+    assert_eq!(picture(s.doc()), before, "undo of {cmd}");
+    s.redo().unwrap();
+    assert_eq!(picture(s.doc()), after, "redo of {cmd}");
+    id
+}
+
+fn refusal(s: &mut S, cmd: &str, p: Json) -> CommandError {
+    let before = picture(s.doc());
+    match s.execute(cmd, &p) {
+        Err(EngineError::Failed { error, .. }) => {
+            assert_eq!(picture(s.doc()), before, "{cmd} {p} changed nothing");
+            error
+        }
+        Err(other) => panic!("{cmd} {p}: not a refusal: {other}"),
+        Ok(_) => panic!("{cmd} {p} was carried out; it should be refused"),
+    }
+}
+
+fn obj(st: &Store, id: &str) -> Obj {
+    st.by_uuid(Uuid::parse(id).unwrap()).unwrap()
+}
+
+fn id_of(st: &Store, o: Obj) -> String {
+    st.uuid(o).unwrap().to_string()
+}
+
+fn count(st: &Store, class: archforge_mof::ClassId) -> usize {
+    st.alive().filter(|o| st.class_of(*o).ok() == Some(class)).count()
+}
+
+struct Work {
+    work: String,
+    home: String,
+    job: String,
+    knows: String,
+    employee: String,
+    employer: String,
+    salary: String,
+    phones: String,
+    don: String,
+    jim: String,
+    acme: String,
+}
+
+fn work(s: &mut S) -> Work {
+    let work = run(s, "uml.package.add", json!({ "name": "Work" }));
+    let home = run(s, "uml.package.add", json!({ "name": "Home" }));
+    let person = run(s, "uml.class.add", json!({ "package": work, "name": "Person" }));
+    let company = run(s, "uml.class.add", json!({ "package": work, "name": "Company" }));
+    let job = run(s, "uml.association-class.add", json!({ "from": person, "to": company, "name": "Job" }));
+    run(s, "uml.association.set-end", json!({ "association": job, "end": 0, "role": "employee" }));
+    run(s, "uml.association.set-end", json!({ "association": job, "end": 1, "role": "employer" }));
+    let salary = run(s, "uml.attribute.add", json!({ "class": job, "name": "salary", "type": "Integer" }));
+    let phones = run(s, "uml.attribute.add", json!({ "class": job, "name": "phones", "type": "String", "multiplicity": "*" }));
+    let knows = run(s, "uml.association.add", json!({ "from": person, "to": company, "name": "knows" }));
+    let object =
+        |s: &mut S, name: &str, classifier: &str| run(s, "uml.object.add", json!({ "package": work, "name": name, "classifiers": [classifier] }));
+    let (don, jim, acme) = (object(s, "don", &person), object(s, "jim", &person), object(s, "acme", &company));
+    let st = s.doc();
+    let ends = nary::ends(st, obj(st, &job));
+    let (employee, employer) = (id_of(st, ends[0]), id_of(st, ends[1]));
+    Work { work, home, job, knows, employee, employer, salary, phones, don, jim, acme }
+}
+
+fn features(st: &Store, o: Obj) -> Vec<String> {
+    objects::slots(st, o).into_iter().filter_map(|s| st.get(s, slot::DEFINING_FEATURE).unwrap().as_ref()).map(|f| id_of(st, f)).collect()
+}
+
+fn listed(s: &mut S, cmd: &str, key: &str, p: Json) -> Vec<String> {
+    let out = s.execute(cmd, &p).unwrap().value;
+    out[key].as_array().unwrap().iter().map(|item| item["id"].as_str().unwrap().to_string()).collect()
+}
+
+/// A link of the association class Job joins don and acme as one undo step, and takes the value of
+/// its attribute salary as another: one InstanceSpecification more, a link and an object both,
+/// holding a slot for each end and one for salary. Listed as a link and as an object, it reads
+/// `: Job` as an object and by its ends as a link. A plain association's link and an object of
+/// Person are no link objects.
+#[test]
+fn a_link_object_holds_its_ends_and_its_attributes_on_one_element() {
+    let mut s = session();
+    let w = work(&mut s);
+    let before = count(s.doc(), INSTANCE_SPECIFICATION);
+    let job = one_step(&mut s, "uml.link.add", json!({ "association": w.job, "ends": [w.don, w.acme] }));
+    one_step(&mut s, "uml.slot.set", json!({ "object": job, "feature": "salary", "values": ["1000"] }));
+    let plain = run(&mut s, "uml.link.add", json!({ "association": w.knows, "ends": [w.don, w.acme] }));
+    let st = s.doc();
+    let l = obj(st, &job);
+    assert_eq!(count(st, INSTANCE_SPECIFICATION), before + 2, "one element each, the link object and the plain link");
+    assert!(links::is_link(st, l) && objects::is_object(st, l) && links::is_link_object(st, l), "a link and an object");
+    assert_eq!(features(st, l), [w.employee.clone(), w.employer.clone(), w.salary.clone()], "its ends' slots, then salary's");
+    let ends: Vec<String> = links::link_ends(st, l).into_iter().map(|(_, o)| objects::header(st, o.unwrap())).collect();
+    assert_eq!(ends, ["don : Person", "acme : Company"]);
+    assert_eq!((objects::header(st, l), links::row_text(st, l)), (": Job".to_string(), "don —employee/employer— acme".to_string()));
+    assert!(!links::is_link_object(st, obj(st, &plain)) && !objects::is_object(st, obj(st, &plain)), "a plain link is no object");
+    assert!(!links::is_link_object(st, obj(st, &w.don)), "an object of a class is no link");
+    assert_eq!(listed(&mut s, "uml.link.list", "links", json!({ "package": w.work })), [job.clone(), plain]);
+    assert!(listed(&mut s, "uml.object.list", "objects", json!({ "package": w.work })).contains(&job), "listed as an object too");
+}
+
+fn diagram(s: &mut S, package: &str, shown: &[&str]) -> (String, Vec<String>) {
+    let d = run(s, "diagram.add", json!({ "kind": STRUCTURE_DIAGRAM, "element": package, "name": "Jobs" }));
+    let nodes =
+        shown.iter().enumerate().map(|(i, o)| run(s, "diagram.place", json!({ "diagram": d, "element": o, "x": 400 * i, "y": 400 }))).collect();
+    (d, nodes)
+}
+
+fn draw(s: &mut S, d: &str, job: &str, from: &str, to: &str) -> (String, String) {
+    let line = run(s, "diagram.connect", json!({ "diagram": d, "element": job, "source": from, "target": to }));
+    let card = run(s, "diagram.place", json!({ "diagram": d, "element": job, "x": 200, "y": 0 }));
+    (line, card)
+}
+
+fn rows(s: &S, element: &str, d: &str) -> Vec<String> {
+    let st = s.doc();
+    let card = figures::card(st, obj(st, element), obj(st, d)).unwrap();
+    card.compartments.iter().flatten().map(|r| r.text.clone()).collect()
+}
+
+fn line(s: &S, element: &str) -> Line {
+    UmlNotation.line(s.doc(), obj(s.doc(), element)).unwrap()
+}
+
+fn edges(s: &S, element: &str) -> Vec<[String; 2]> {
+    use archforge_diagram::{edge, node};
+    let st = s.doc();
+    let shown = |e: Obj, prop| id_of(st, st.get(st.get(e, prop).unwrap().as_ref().unwrap(), node::ELEMENT).unwrap().as_ref().unwrap());
+    archforge_diagram::views_of(st, obj(st, element)).1.into_iter().map(|e| [shown(e, edge::SOURCE), shown(e, edge::TARGET)]).collect()
+}
+
+/// A link object on a diagram is its link's line and its card, Link object in its eyebrow and its
+/// package beside it on another package's diagram, its header `: Job`; where the line joins the
+/// objects its ends name, the card's rows are its attributes' slots alone, and off the line its
+/// ends' too. Its line keeps its end handles beside its card.
+#[test]
+fn a_link_object_is_drawn_as_its_line_and_its_card() {
+    let mut s = session();
+    let w = work(&mut s);
+    let job = run(&mut s, "uml.link.add", json!({ "association": w.job, "ends": [w.don, w.acme] }));
+    let (d, cards) = diagram(&mut s, &w.work, &[&w.don, &w.acme]);
+    let (edge, node) = draw(&mut s, &d, &job, &cards[0], &cards[1]);
+    let height = |s: &S| archforge_diagram::grid::bounds_of(s.doc(), obj(s.doc(), &node)).height;
+    let (bare, reach) = (height(&s), figures::link_object_reach(s.doc(), obj(s.doc(), &job), obj(s.doc(), &d)));
+    run(&mut s, "uml.slot.set", json!({ "object": job, "feature": "phones", "values": ["555"] }));
+    run(&mut s, "uml.slot.set", json!({ "object": job, "feature": "salary", "values": ["1000"] }));
+    assert!(bare < reach && height(&s) == reach, "its values grow its card to its reach: {bare} {reach} {}", height(&s));
+    run(&mut s, "uml.slot.clear", json!({ "object": job, "feature": "phones" }));
+    let st = s.doc();
+    let card = figures::card(st, obj(st, &job), obj(st, &d)).unwrap();
+    assert_eq!((card.eyebrow, card.title.text().into_owned()), (Text::said("Link object"), ": Job".to_string()));
+    assert_eq!(rows(&s, &job, &d), ["salary = 1000"], "the line says its ends");
+    assert_eq!(edges(&s, &job), [[w.don.clone(), w.acme.clone()]]);
+    assert!(UmlNotation.line_handles(s.doc(), obj(s.doc(), &job)), "its line's ends move beside its card");
+    run(&mut s, "diagram.disconnect", json!({ "edge": edge }));
+    assert_eq!(rows(&s, &job, &d), ["employee = don", "employer = acme", "salary = 1000"], "without its line, its card says its ends");
+    let (elsewhere, _) = diagram(&mut s, &w.home, &[&job]);
+    let st = s.doc();
+    let away = figures::card(st, obj(st, &job), obj(st, &elsewhere)).unwrap().eyebrow;
+    assert_eq!(away, Text::Said("Link object · {package}", vec![("package", "Work".to_string())]));
+    let st = s.doc();
+    let object = figures::card(st, obj(st, &w.don), obj(st, &d)).unwrap().eyebrow;
+    assert_eq!(object, Text::said("Object"), "an object of a class stays an Object");
+}
+
+/// A link's name rule, its header underlined at its line's middle while exactly one end is adorned,
+/// is a link object's too, but its line leaves the name to its card: the shell writes it at the
+/// middle where its card is not drawn. A plain link's line writes it itself.
+#[test]
+fn a_link_objects_line_leaves_its_name_to_its_card() {
+    let mut s = session();
+    let w = work(&mut s);
+    run(&mut s, "uml.association.set-end", json!({ "association": w.job, "end": 0, "role": "" }));
+    run(&mut s, "uml.association.set-end", json!({ "association": w.knows, "end": 1, "role": "client" }));
+    let job = run(&mut s, "uml.link.add", json!({ "association": w.job, "ends": [w.don, w.acme] }));
+    let plain = run(&mut s, "uml.link.add", json!({ "association": w.knows, "ends": [w.don, w.acme] }));
+    let (d, cards) = diagram(&mut s, &w.work, &[&w.don, &w.acme]);
+    run(&mut s, "diagram.connect", json!({ "diagram": d, "element": job, "source": cards[0], "target": cards[1] }));
+    run(&mut s, "diagram.connect", json!({ "diagram": d, "element": plain, "source": cards[0], "target": cards[1] }));
+    let title = |s: &S, l: &str| figures::link_title(s.doc(), obj(s.doc(), l)).map(|t| t.text().into_owned());
+    assert_eq!((line(&s, &job).title, title(&s, &job)), (None, Some(": Job".to_string())));
+    assert_eq!(line(&s, &plain).title.map(|t| t.text().into_owned()), Some(": knows".to_string()));
+    run(&mut s, "uml.association.set-end", json!({ "association": w.job, "end": 0, "role": "employee" }));
+    assert_eq!(title(&s, &job), None, "both ends adorned, the line names no link");
+}
+
+/// A link object removed takes its line and its card along, as one undo step, and so does an
+/// object at one of its ends; its card taken off its diagram takes its line along, as an association
+/// class's does, the model keeping it.
+#[test]
+fn removing_a_link_object_removes_its_line_and_its_card() {
+    let mut s = session();
+    let w = work(&mut s);
+    let job = run(&mut s, "uml.link.add", json!({ "association": w.job, "ends": [w.don, w.acme] }));
+    let (d, cards) = diagram(&mut s, &w.work, &[&w.don, &w.acme]);
+    let views = |s: &S| [archforge_diagram::NODE, archforge_diagram::EDGE].map(|class| count(s.doc(), class));
+    let bare = views(&s);
+    let (_, card) = draw(&mut s, &d, &job, &cards[0], &cards[1]);
+    assert_eq!(views(&s), [bare[0] + 1, bare[1] + 1], "its card and its line");
+    one_step(&mut s, "element.remove", json!({ "ids": [job] }));
+    assert_eq!(views(&s), bare, "both went");
+    assert!(!s.doc().by_uuid(Uuid::parse(&job).unwrap()).is_some_and(|l| s.doc().is_alive(l)));
+    s.undo().unwrap();
+    one_step(&mut s, "element.remove", json!({ "ids": [w.acme] }));
+    assert_eq!(views(&s), [bare[0] - 1, bare[1]], "acme's card, the link object's card and its line");
+    s.undo().unwrap();
+    one_step(&mut s, "diagram.unplace", json!({ "nodes": [card] }));
+    assert_eq!(views(&s), bare);
+    assert!(links::is_link_object(s.doc(), obj(s.doc(), &job)));
+}
+
+/// A link object's end set on another object moves its line onto that object's card, as one undo
+/// step, and cleared, takes the line away, its card staying; its attributes are set and cleared as
+/// an object's.
+#[test]
+fn an_end_set_on_a_link_object_moves_its_line() {
+    let mut s = session();
+    let w = work(&mut s);
+    let job = run(&mut s, "uml.link.add", json!({ "association": w.job, "ends": [w.don, w.acme] }));
+    let (d, cards) = diagram(&mut s, &w.work, &[&w.don, &w.acme, &w.jim]);
+    draw(&mut s, &d, &job, &cards[0], &cards[1]);
+    one_step(&mut s, "uml.slot.set", json!({ "object": job, "feature": w.employee, "values": [w.jim] }));
+    assert_eq!(edges(&s, &job), [[w.jim.clone(), w.acme.clone()]]);
+    assert_eq!(links::row_text(s.doc(), obj(s.doc(), &job)), "jim —employee/employer— acme");
+    one_step(&mut s, "uml.slot.clear", json!({ "object": job, "feature": w.employee }));
+    assert!(edges(&s, &job).is_empty(), "an end names nobody: no line");
+    assert_eq!(rows(&s, &job, &d), ["employer = acme"], "its card stays, saying its end");
+    run(&mut s, "uml.slot.set", json!({ "object": job, "feature": "phones", "values": ["1", "2"] }));
+    run(&mut s, "uml.slot.clear", json!({ "object": job, "feature": "phones" }));
+    assert_eq!(features(s.doc(), obj(s.doc(), &job)), std::slice::from_ref(&w.employer));
+}
+
+/// An attribute of the association class keeps its bounds against a link object's values, as an
+/// object's: narrowing phones below the two its link object holds is refused, naming the link and
+/// what to do; an end's bounds count the links at an object, never a link object's slot.
+#[test]
+fn a_link_objects_values_keep_its_attributes_bounds() {
+    let mut s = session();
+    let w = work(&mut s);
+    let job = run(&mut s, "uml.link.add", json!({ "association": w.job, "ends": [w.don, w.acme] }));
+    run(&mut s, "uml.slot.set", json!({ "object": job, "feature": "phones", "values": ["1", "2"] }));
+    let refused = refusal(&mut s, "uml.attribute.set", json!({ "attribute": w.phones, "multiplicity": "0..1" }));
+    assert!(matches!(&refused.reason, Some(Reason::ObjectsMisfit(m)) if m.count == 1 && m.kind == Instance::Link), "{:?}", refused.reason);
+    assert!(refused.message.ends_with("change them first"), "{}", refused.message);
+    run(&mut s, "uml.association.set-end", json!({ "association": w.job, "end": 0, "multiplicity": "2..*" }));
+}

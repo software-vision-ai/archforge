@@ -4,10 +4,9 @@
 //!
 //! With one such association the link is drawn at once; with several a menu opens at the object
 //! picked last, a row for each, saying which object sits at which end, and Escape or a press outside
-//! it adds nothing. With none, the canvas's top says so, naming the objects, or that only an
-//! association class fits them. The link and its figure come as one undo step, the link then
-//! selected. The tool takes objects alone: a class is refused in words, and a drop on empty canvas
-//! adds nothing.
+//! it adds nothing. With none, the canvas's top says so, naming the objects. The link and its figure
+//! come as one undo step, the link then selected. The tool takes objects alone: a class is refused in
+//! words, and a drop on empty canvas adds nothing.
 //!
 //! The objects clicked are a draft the shell keeps and draws alone, as an n-ary association's
 //! ([`crate::uml_nary::Preview`]), but that two are joined by a line, as their link would be: the
@@ -27,7 +26,7 @@ use archforge_shell_api::cx::{Ctx, CtxRef};
 use archforge_shell_api::editing::Action;
 use archforge_shell_api::i18n::{fmt, tr, trn};
 use archforge_shell_api::kinds::Press;
-use archforge_shell_api::notation_ui::{NotationUi, Overlaid};
+use archforge_shell_api::notation_ui::Overlaid;
 use archforge_shell_api::panels::{menu_noted_cx, refusal, run_cx};
 
 /// The Link tool's key (`workspace.tools.object-link`).
@@ -215,7 +214,7 @@ fn link(cx: &mut Ctx, diagram: Uuid, ends: &[LinkEnd]) {
     let Some(picked) = ends.iter().map(|e| store.by_uuid(e.object)).collect::<Option<Vec<Obj>>>() else { return };
     let choices: Vec<Choice> = links::offers(store, &picked).iter().filter_map(|offer| choice(store, offer, ends)).collect();
     match (choices.as_slice(), ends.last()) {
-        ([], _) => cx.canvas.notice = Some(none_fits(cx.notation_uis, store, &picked)),
+        ([], _) => cx.canvas.notice = Some(none_fits(store, &picked)),
         ([only], _) => add(cx, diagram, only),
         (_, Some(last)) => {
             let at = last.node;
@@ -237,12 +236,7 @@ fn choice(store: &Store, offer: &links::Offer, picked: &[LinkEnd]) -> Option<Cho
     Some(Choice { ends: seated.collect::<Option<Vec<LinkEnd>>>()?, association: store.uuid(offer.association).ok()? })
 }
 
-/// Why no link joins `picked`: an association class alone fits them, or no association does.
-fn none_fits(uis: &[&'static dyn NotationUi], store: &Store, picked: &[Obj]) -> String {
-    let link_object = links::link_object(store, picked).and_then(|offer| offer.refusal(store)).and_then(|e| e.reason);
-    if let Some(words) = link_object.and_then(|reason| archforge_shell_api::panels::said(uis, &reason)) {
-        return words;
-    }
+fn none_fits(store: &Store, picked: &[Obj]) -> String {
     let named: Vec<String> = picked.iter().map(|o| objects::header(store, *o)).collect();
     match named.as_slice() {
         [first, second] => {
@@ -257,13 +251,23 @@ fn none_fits(uis: &[&'static dyn NotationUi], store: &Store, picked: &[Obj]) -> 
 fn add(cx: &mut Ctx, diagram: Uuid, choice: &Choice) {
     let Some(session) = cx.session.as_mut() else { return };
     let nodes: Vec<Uuid> = choice.ends.iter().map(|e| e.node).collect();
-    let Some(place) = crate::uml_nary::diamond_place(&crate::uml_nary::cards(session.doc(), &nodes)) else { return };
+    let rects = crate::uml_nary::cards(session.doc(), &nodes);
+    let Some(place) = crate::uml_nary::diamond_place(&rects) else { return };
+    let of_class = session.doc().by_uuid(choice.association).and_then(|a| session.doc().class_of(a).ok()) == Some(archforge_uml::ASSOCIATION_CLASS);
     let (objects, cards): (Vec<String>, Vec<String>) = choice.ends.iter().map(|e| (e.object.to_string(), e.node.to_string())).unzip();
+    let on = diagram;
     let diagram = diagram.to_string();
     let out = session.batch(&tr("Add link"), |b| {
         let made = b.execute("uml.link.add", &json!({ "association": choice.association.to_string(), "ends": objects }))?;
         if let [from, to] = cards.as_slice() {
             b.execute("diagram.connect", &json!({ "diagram": diagram, "element": made.get("id"), "source": from, "target": to }))?;
+            if let ([a, z], true) = (rects.as_slice(), of_class) {
+                let at = link_object_place(b.doc(), on, made.get("id").and_then(|id| id.as_str()).unwrap_or_default(), (*a, *z));
+                b.execute(
+                    "diagram.place",
+                    &json!({ "diagram": diagram, "element": made.get("id"), "x": at.x, "y": at.y, "width": at.width, "height": at.height }),
+                )?;
+            }
             return Ok(());
         }
         let id = made.get("id").and_then(|id| id.as_str()).unwrap_or_default();
@@ -282,6 +286,17 @@ fn add(cx: &mut Ctx, diagram: Uuid, choice: &Choice) {
         }
         Err(e) => cx.canvas.notice = Some(refusal(cx.notation_uis, &e)),
     }
+}
+
+fn link_object_place(store: &Store, on: Uuid, link: &str, ends: (archforge_diagram::Rect, archforge_diagram::Rect)) -> archforge_diagram::Rect {
+    let Some((d, l)) = store.by_uuid(on).zip(Uuid::parse(link).and_then(|l| store.by_uuid(l))) else {
+        let (x, y, width, height) = crate::uml_relate::card_place(ends.0, ends.1, archforge_uml::CLASS_SIZE);
+        return archforge_diagram::Rect::new(x, y, width, height);
+    };
+    let (width, height) = archforge_uml::figures::object_size(store, l, d);
+    let reach = archforge_uml::figures::link_object_reach(store, l, d);
+    let (x, y, ..) = crate::uml_relate::card_place(ends.0, ends.1, (width, reach));
+    archforge_diagram::Rect::new(x, y, width, height)
 }
 
 /// Drops what is under way once its diagram is not the open one, something it picked is gone, or a

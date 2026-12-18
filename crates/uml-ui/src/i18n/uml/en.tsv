@@ -292,7 +292,6 @@ str		The object {object} has no slot for {feature}, so there is no type to show.
 plural		A link of {association} has an object at its {n} end.	A link of {association} has an object at its {n} end.|A link of {association} has an object at each of its {n} ends.
 str		{object} is not an instance of {type}, the type of the end {end}.	{object} is not an instance of {type}, the type of the end {end}.
 str		{slot} names {object} as an instance of {type}. Clear that value first.	{slot} names {object} as an instance of {type}. Clear that value first.
-str		{name} is an association class. Its link would be an object too, which Archforge does not make yet.	{name} is an association class. Its link would be an object too, which Archforge does not make yet.
 str		There is no end {at}. Give a place from 0 to {last}.	There is no end {at}. Give a place from 0 to {last}.
 str		The end {name} is given twice. Give each end one object.	The end {name} is given twice. Give each end one object.
 str		Give each end with its object, or every object by its id in the order of the ends.	Give each end with its object, or every object by its id in the order of the ends.
@@ -903,6 +902,7 @@ str		None of these is in a set yet.	None of these is in a set yet.
 str		Not in a set yet.	Not in a set yet.
 str		On this generalization set · {n}	On this generalization set · {n}
 str		Object	Object
+str		Link object	Link object
 str		Object · in package {package} · model	Object · in package {package} · model
 str		This object	This object
 str		On this object · {n}	On this object · {n}
@@ -1173,6 +1173,7 @@ str		«dataType» · {package}	«dataType» · {package}
 str		«primitive» · {package}	«primitive» · {package}
 str		Association class · {package}	Association class · {package}
 str		Object · {package}	Object · {package}
+str		Link object · {package}	Link object · {package}
 # What a limit of an effective result counts, after a number, on the Effective contents canvas.
 str		levels of ownership or nesting	levels of ownership or nesting
 str		units of work	units of work

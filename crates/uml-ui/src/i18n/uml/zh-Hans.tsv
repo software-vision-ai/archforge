@@ -293,7 +293,6 @@ str		The object {object} has no slot for {feature}, so there is no type to show.
 plural		A link of {association} has an object at its {n} end.	{association} 的链接在其 {n} 个端上各有一个对象。
 str		{object} is not an instance of {type}, the type of the end {end}.	{object} 不是端 {end} 的类型 {type} 的实例。
 str		{slot} names {object} as an instance of {type}. Clear that value first.	{slot} 将 {object} 作为 {type} 的实例引用。请先清除该值。
-str		{name} is an association class. Its link would be an object too, which Archforge does not make yet.	{name} 是关联类。它的链接也将是对象，Archforge 尚不创建这种链接。
 str		There is no end {at}. Give a place from 0 to {last}.	没有端 {at}。请给出 0 到 {last} 之间的位置。
 str		The end {name} is given twice. Give each end one object.	端 {name} 给出了两次。请为每个端给出一个对象。
 str		Give each end with its object, or every object by its id in the order of the ends.	请给出每个端及其对象，或按端的顺序用 ID 给出每个对象。
@@ -904,6 +903,7 @@ str		None of these is in a set yet.	这些都尚未属于任何集合。
 str		Not in a set yet.	尚未属于任何集合。
 str		On this generalization set · {n}	此泛化集上 · {n}
 str		Object	对象
+str		Link object	链接对象
 str		Object · in package {package} · model	对象 · 位于包 {package} · 模型
 str		This object	此对象
 str		On this object · {n}	此对象上 · {n}
@@ -1174,6 +1174,7 @@ str		«dataType» · {package}	«dataType» · {package}
 str		«primitive» · {package}	«primitive» · {package}
 str		Association class · {package}	关联类 · {package}
 str		Object · {package}	对象 · {package}
+str		Link object · {package}	链接对象 · {package}
 # What a limit of an effective result counts, after a number, on the Effective contents canvas.
 str		levels of ownership or nesting	所有或嵌套层级
 str		units of work	工作单位

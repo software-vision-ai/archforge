@@ -226,7 +226,10 @@ pub(crate) fn drop_object(cx: &mut Ctx, d: Obj, o: Obj, at: (f64, f64)) {
         let at_object = archforge_uml::links::link_ends(store, l).into_iter().map(|(_, at)| at == Some(o));
         archforge_uml::links::end_slots(store, l).into_iter().zip(at_object).filter_map(|(slot, here)| slot.filter(|_| here)).collect()
     });
-    let lines: Vec<Obj> = lines.collect();
+    let mut lines: Vec<Obj> = lines.collect();
+    if archforge_uml::links::is_link_object(store, o) && archforge_diagram::commands::edges_showing(store, d, o).is_empty() {
+        lines.push(o);
+    }
     archforge_shell_api::editing::place_with_lines_cx(cx, d, o, at, size, &lines, &archforge_uml::UmlNotation, &tr("Place object"));
 }
 

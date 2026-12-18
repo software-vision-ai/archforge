@@ -2820,8 +2820,6 @@ the class at its end, or of a more specific class, or realize the interface ther
   its name or by the roles of its ends, and says which object goes where, such as *father = Don, son
   = Josh*. Pick one. Escape, or a click elsewhere, adds nothing.
 - **None fits**: a message names both objects. Draw an association between their classes first.
-- **Only an association class fits**: Archforge says so. Its link would be an object too, which it does
-  not make yet.
 
 <!-- picture: workspace-link-choosing light | The Link tool dragged from Don : Person to Josh : Person: a menu under Josh's card lists father/son with father = Don, son = Josh, then mentoring with mentor = Don, pupil = Josh, then friendship with Person = Don, Person = Josh -->
 
@@ -2880,8 +2878,28 @@ then deletes the link everywhere. Deleting a link never deletes its objects.
 Taking an object's card off a diagram takes the lines of its links too, and the links stay in
 **Models**. Drag the object back from **Models** to get its card with the lines again.
 
-An association class, an association with facts of its own, has no links yet, and a link says no value
-for a qualifier.
+A link says no value for a qualifier.
+
+### Link objects
+
+A link of an association class is a *link object*: one link that is an object too, with the facts of
+its class. *don* works for *acme* as a *Job* with a *salary*. Draw it with the **Link** tool as any
+link: the association class is among the associations that fit, and its link comes with a card above
+the line's middle, tied to the line by a dashed line as the association class's card is to its own.
+The card says **Link object** over `: Job`, and lists the values that you give it.
+
+<!-- picture: workspace-link-object light | The association class Job between Person and Company with its card above, and under it don : Person and acme : Company joined by a line, its card Link object : Job with salary = 52000 above the line, tied to its middle by a dashed line -->
+
+Select the link object to give it values: its **Properties** are an object's, with a row for each
+attribute of its class and for each end. Set an end to another object and the line moves there on every
+diagram; clear an end and the line goes, as it has nothing to join. While the line joins its objects,
+the card lists the class's attributes alone; without the line, it lists the ends too.
+
+Models lists a link object once, as an object, `: Job`. Drag it from **Models** onto a diagram to get its
+card, with its line between the objects that the diagram shows. Taking its card off a diagram takes its
+line too, as for an association class. Deleting it takes both, and so does deleting an object at one
+of its ends. Without its card, its line names it, `: Job` underlined at the middle, as a link's name
+rule says.
 
 ### Cards
 

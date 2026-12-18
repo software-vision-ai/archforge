@@ -712,7 +712,6 @@ impl DiagramKind for UmlKind {
         crate::uml_adornments::qualifier_boxes(paint, d, line, points, registry, ui)
     }
 
-    /// An association class's tie to its card, or its name while the card is not here (AR-125).
     fn line_extras(
         &self,
         paint: &egui::Painter,
@@ -721,7 +720,7 @@ impl DiagramKind for UmlKind {
         registry: &mut archforge_shell_api::widgets::Registry,
         ui: &egui::Ui,
     ) -> Option<Rect> {
-        crate::uml_relate::association_class_extras(paint, d, line, registry, ui)
+        crate::uml_relate::line_with_card_extras(paint, d, line, registry, ui)
     }
 
     /// A line's stereotypes, above its name (AR-135).
@@ -1349,7 +1348,7 @@ impl NotationUi for UmlUi {
                 Some(Entry { icon: &icons::OBJECT, order: 4, label: archforge_uml::objects::header(store, o), detail })
             }
             // After the objects, so an object's name finds the object before its links.
-            c if c == archforge_uml::INSTANCE_SPECIFICATION && crate::uml_links::is_link(store, o) => {
+            c if c == archforge_uml::INSTANCE_SPECIFICATION && crate::uml_links::is_plain_link(store, o) => {
                 let at = package_of(store, o).map(|p| name(store, p)).unwrap_or_default();
                 let detail = if at.is_empty() { tr_ctx("uml", "Link") } else { format!("{} · {at}", tr_ctx("uml", "Link")) };
                 Some(Entry { icon: &icons::LINK, order: 5, label: archforge_uml::links::row_text(store, o), detail })
@@ -1367,7 +1366,7 @@ impl NotationUi for UmlUi {
         if let Some(object) = archforge_uml::objects::object_of(store, o) {
             return Some(object);
         }
-        if archforge_uml::links::is_link(store, o) {
+        if crate::uml_links::is_plain_link(store, o) {
             return archforge_uml::links::link_ends(store, o).first().and_then(|(_, object)| *object);
         }
         Some(owner_of(store, o).unwrap_or(o))
@@ -1490,7 +1489,7 @@ impl NotationUi for UmlUi {
             return Some(archforge_uml::objects::header(store, o));
         }
         // A link by its ends (AR-968).
-        if crate::uml_links::is_link(store, o) {
+        if crate::uml_links::is_plain_link(store, o) {
             return Some(archforge_uml::links::row_text(store, o));
         }
         let (from, to) = archforge_uml::figures::ends(store, o)?;

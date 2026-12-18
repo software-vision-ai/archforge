@@ -2,8 +2,9 @@
 
 A person shows an object, an instance of their classes, on a UML structure diagram: a card headed
 by the object's underlined header, such as `don : Person`, over the values it holds. They join
-objects with links along the associations between their classes. Manual:
-`docs/manual/05-uml-class-model.md`, "Objects on a diagram" and "Links between objects".
+objects with links along the associations between their classes, and a link of an association class
+is a link object, a link and an object at once. Manual: `docs/manual/05-uml-class-model.md`, "Objects
+on a diagram", "Links between objects" and "Link objects".
 
 Last run 2026-12-15 in the window (AR-942): OD-1, OD-3, OD-6, OD-7, OD-2 at 100 % zoom, and Delete
 of OD-4; and OD-11 and OD-12 (AR-953). 2026-12-16 in the window on 2a94e55e (AR-945): OD-8, OD-10,
@@ -86,6 +87,12 @@ link, and OD-22's press on the last of the three legs. Window tests in
   row that selects the association, and under *Ends · n* a field for each end with its object, picked
   from a list of the objects that the end takes. A pick moves the end and its line on every diagram in
   one undo step. The line, the diamond and each of its legs show the same panel.
+- OD-23: a link object (AR-946): the Link tool between two objects an association class joins draws its
+  line and its card above it, *LINK OBJECT* over `: Job`, tied to the line by a dashed line, in one undo
+  step. Its Properties are an object's: a value set on an attribute shows on its card, and an end set
+  on another object moves its line. Models lists it once, as an object. Saved and reopened, its card,
+  tie and values are back; a comparison lists it as one link, its values in it. Agents make it with
+  `uml_link_add` and give it values with `uml_slot_set`.
 
 ## How to get to it (user POV)
 
@@ -99,6 +106,8 @@ link, and OD-22's press on the last of the three legs. Window tests in
   the Relationship tool's chevron menu; on a package diagram in More tools; on each in the Model menu.
   Or drag the Connect handle of a selected object's card onto another object.
 - A link's Properties: click its line, its diamond or a leg, or its row in Models.
+- A link object: the Link tool between objects of an association class's ends; its Properties by a
+  click on its card or its line, or its row in Models.
 
 ## Driving it with verify-archforge
 
@@ -271,6 +280,17 @@ Then:
   is amy. Click the Association row: the association is selected. On the link of three of OD-19, click
   the diamond, then each leg: every time *Ends · 3*. Save, close and reopen: the panel reads the same.
   View an earlier version: the fields read and open nothing.
+- Link object (OD-23). An association class: `$V exec uml.class.add` Company in `P` as `CO`,
+  `$V exec uml.association-class.add "{\"from\":\"$C\",\"to\":\"$CO\",\"name\":\"Job\"}"` as `J`, its
+  ends `employee` and `employer` by `uml.association.set-end`, and `uml.attribute.add` salary : Integer
+  on `J`; don and `acme` of Company on `D`. The Link tool from don to acme: `diagram.get` lists one node
+  and one edge more, both of the link object, `document.inspect` gives `"undo": "Add link"`, and
+  `$V shot link-object` shows the card *LINK OBJECT* `: Job` above the line, tied to its middle. Undo:
+  both go in one step; redo. `$V exec uml.slot.set "{\"object\":\"<link>\",\"feature\":\"salary\",\"values\":[\"52000\"]}"`:
+  the card says `salary = 52000`. Save, close and reopen: card, tie and row are back. Working changes
+  lists one model row for the link object, named `don —employee/employer— acme`. Through the MCP
+  bridge, `uml_link_add` with `J` and two objects answers its id and slots, and `uml_slot_set` gives it
+  a salary. Compare with the offscreen screen `workspace-link-object`.
 - Compare OD-17 to OD-19 with the offscreen screens `workspace-link-figure`, `-adorned`, `-nary`,
   `-choosing` and `-drawing`, and OD-22 with `workspace-link-properties`, `-nary-properties` and `-end`.
 - Compare OD-15 with `workspace-object-picker`, `-filtered`, `-several`, `-none`, `-alike` and

@@ -622,12 +622,11 @@ fn primitive_type_card(store: &Store, t: Obj, diagram: Obj) -> Card {
     }
 }
 
-/// An object's card on `diagram` (AR-942): Object in its eyebrow, its package beside it when it is
-/// an outsider, its title, its name and its classifiers, and its slots (AR-953), in a compartment it
-/// has only while it has a slot.
 fn object_card(store: &Store, o: Obj, diagram: Obj) -> Card {
     let elsewhere = elsewhere(store, o, diagram);
-    let eyebrow = eyebrow(store, o, "Object", "Object · {package}", elsewhere);
+    let (here, away) =
+        if crate::links::is_link_object(store, o) { ("Link object", "Link object · {package}") } else { ("Object", "Object · {package}") };
+    let eyebrow = eyebrow(store, o, here, away, elsewhere);
     let (mut room, mut hidden) = (MAX_CARD_ROWS, 0);
     let slots = slot_rows(store, o, diagram, &mut room, &mut hidden);
     let mut compartments = if slots.is_empty() { Vec::new() } else { vec![slots] };
@@ -659,10 +658,13 @@ fn object_card(store: &Store, o: Obj, diagram: Obj) -> Card {
 /// card's inset, as a slot has neither a key mark nor a visibility. It says where its value starts, so a
 /// card too narrow for it shortens both and hides neither.
 fn slot_rows(store: &Store, o: Obj, diagram: Obj, room: &mut usize, hidden: &mut usize) -> Vec<Row> {
-    // The slots past the card's room are counted, never read.
     let slots = store.listed(o, crate::instance_specification::SLOT).unwrap_or_default();
-    let listed: Vec<Obj> = slots.iter().take(*room).filter_map(Value::as_ref).collect();
-    *hidden = hidden.saturating_add(slots.len().saturating_sub(listed.len()));
+    let drawn_ends = ends_drawn_as_line(store, o, diagram);
+    let not_on_line =
+        |v: &&Value| drawn_ends.is_empty() || v.as_ref().is_none_or(|s| crate::slots::feature_of(store, s).is_none_or(|f| !drawn_ends.contains(&f)));
+    let count = if drawn_ends.is_empty() { slots.len() } else { slots.iter().filter(not_on_line).count() };
+    let listed: Vec<Obj> = slots.iter().filter(not_on_line).take(*room).filter_map(Value::as_ref).collect();
+    *hidden = hidden.saturating_add(count.saturating_sub(listed.len()));
     let feature_of = |s: Obj| crate::slots::feature_of(store, s);
     let features = listed.iter().filter_map(|s| feature_of(*s)).collect();
     let inherited = crate::slots::inherited_among(store, &crate::objects::classifiers_of(store, o), &features);
@@ -694,6 +696,11 @@ fn slot_rows(store: &Store, o: Obj, diagram: Obj, room: &mut usize, hidden: &mut
     rows
 }
 
+fn ends_drawn_as_line(store: &Store, o: Obj, diagram: Obj) -> Vec<Obj> {
+    let Some(a) = crate::links::association_of(store, o) else { return Vec::new() };
+    if archforge_diagram::commands::edges_showing(store, diagram, o).is_empty() { Vec::new() } else { crate::nary::ends(store, a) }
+}
+
 /// The size a new node of the object `o` takes on `diagram` when none is named: its card's height,
 /// and its title's width with [`OBJECT_SPARE`] between the card's insets, a whole number no less
 /// than [`OBJECT_MIN_WIDTH`] and no more than a node may be.
@@ -701,6 +708,27 @@ pub fn object_size(store: &Store, o: Obj, diagram: Obj) -> (f64, f64) {
     let card = object_card(store, o, diagram);
     let width = f64::from(card.title.width() * OBJECT_SPARE + 2.0 * CARD_INSET).ceil();
     (width.clamp(OBJECT_MIN_WIDTH, MAX_SIZE), f64::from(card.height()).min(MAX_SIZE))
+}
+
+/// The height the card of the link object `l` reaches on `diagram` once each feature of its
+/// classifiers that is no end of its link has a value (AR-946): a row more for each without a slot
+/// yet, up to the rows a card lists.
+pub fn link_object_reach(store: &Store, l: Obj, diagram: Obj) -> f64 {
+    let mut card = object_card(store, l, diagram);
+    let held: BTreeSet<Obj> = crate::objects::slots(store, l).into_iter().filter_map(|s| crate::slots::feature_of(store, s)).collect();
+    let features = crate::slots::slottable_features(store, &crate::objects::classifiers_of(store, l));
+    let unset = features.into_iter().filter(|f| !held.contains(f) && !crate::links::is_end_of(store, l, *f)).count();
+    let listed = card.compartments.first().map_or(0, Vec::len);
+    let more = unset.min(MAX_CARD_ROWS.saturating_sub(listed));
+    if more > 0 {
+        if card.compartments.is_empty() {
+            card.compartments.push(Vec::new());
+        }
+        if let Some(rows) = card.compartments.first_mut() {
+            rows.extend(std::iter::repeat_with(|| Row::plain(String::new())).take(more));
+        }
+    }
+    f64::from(card.height()).min(MAX_SIZE)
 }
 
 /// A stereotype's card on its profile's diagram (AR-134, F1): `«stereotype»` in its eyebrow, its
@@ -1028,6 +1056,19 @@ fn shape<S: crate::reads::Reads + ?Sized>(store: &S, element: Obj) -> Option<Sha
     })
 }
 
+/// Whether `element` is one element drawn as a line and a card tied to it: an association class
+/// (AR-125), or a link object (AR-946).
+pub fn is_line_with_card<S: crate::reads::Reads + ?Sized>(store: &S, element: Obj) -> bool {
+    store.class_of(element).ok() == Some(ASSOCIATION_CLASS) || crate::links::is_link_object(store, element)
+}
+
+/// The title a binary link's line writes at its middle, `: Job` underlined, while exactly one end it
+/// draws is adorned; none for anything else.
+pub fn link_title(store: &Store, l: Obj) -> Option<CardTitle> {
+    let Some(Shape::Link(a, ends)) = shape(store, l) else { return None };
+    shows_name(&binary_ends(store, a, ends, Drawn::Link)).then(|| crate::objects::title(store, l))
+}
+
 /// Whether `element` draws a line, read without drawing it: [`line()`] gives one exactly when it does.
 pub fn draws_line<S: crate::reads::Reads + ?Sized>(store: &S, element: Obj) -> bool {
     shape(store, element).is_some()
@@ -1137,7 +1178,7 @@ pub fn line_words<S: crate::reads::Reads + ?Sized>(store: &S, element: Obj) -> O
         }
         Shape::Link(a, ends) => {
             let ends = binary_ends(store, a, ends, Drawn::Link);
-            let title = shows_name(&ends).then(|| crate::objects::title(store, element));
+            let title = (shows_name(&ends) && !is_line_with_card(store, element)).then(|| crate::objects::title(store, element));
             Line { ends, status: None, title, ..Line::default() }
         }
         // An extension: a solid line with a filled triangle at the metaclass (AR-134, F1).

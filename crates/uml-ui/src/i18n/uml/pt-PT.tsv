@@ -293,7 +293,6 @@ str		The object {object} has no slot for {feature}, so there is no type to show.
 plural		A link of {association} has an object at its {n} end.	Uma ligação de {association} tem um objeto na sua {n} extremidade.|Uma ligação de {association} tem um objeto em cada uma das suas {n} extremidades.
 str		{object} is not an instance of {type}, the type of the end {end}.	{object} não é uma instância de {type}, o tipo da extremidade {end}.
 str		{slot} names {object} as an instance of {type}. Clear that value first.	{slot} indica {object} como instância de {type}. Limpe primeiro esse valor.
-str		{name} is an association class. Its link would be an object too, which Archforge does not make yet.	{name} é uma classe de associação. A sua ligação seria também um objeto, que o Archforge ainda não cria.
 str		There is no end {at}. Give a place from 0 to {last}.	Não existe a extremidade {at}. Indique uma posição de 0 a {last}.
 str		The end {name} is given twice. Give each end one object.	A extremidade {name} é indicada duas vezes. Indique um objeto para cada extremidade.
 str		Give each end with its object, or every object by its id in the order of the ends.	Indique cada extremidade com o seu objeto, ou cada objeto pelo seu identificador pela ordem das extremidades.
@@ -904,6 +903,7 @@ str		None of these is in a set yet.	Nenhuma está ainda num conjunto.
 str		Not in a set yet.	Ainda não está em nenhum conjunto.
 str		On this generalization set · {n}	Neste conjunto de generalização · {n}
 str		Object	Objeto
+str		Link object	Objeto de ligação
 str		Object · in package {package} · model	Objeto · no pacote {package} · modelo
 str		This object	Este objeto
 str		On this object · {n}	Neste objeto · {n}
@@ -1174,6 +1174,7 @@ str		«dataType» · {package}	«dataType» · {package}
 str		«primitive» · {package}	«primitive» · {package}
 str		Association class · {package}	Classe de associação · {package}
 str		Object · {package}	Objeto · {package}
+str		Link object · {package}	Objeto de ligação · {package}
 # What a limit of an effective result counts, after a number, on the Effective contents canvas.
 str		levels of ownership or nesting	níveis de posse ou aninhamento
 str		units of work	unidades de trabalho
