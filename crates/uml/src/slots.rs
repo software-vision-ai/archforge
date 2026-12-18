@@ -407,6 +407,8 @@ fn given_param(p: &Params) -> Result<Vec<Option<String>>, CommandError> {
 fn slot_set(ctx: &mut C<'_>, p: &Params) -> R {
     let store = &mut *ctx.doc;
     let o = object_param(store, p)?;
+    // A link object's take every end of its association class, whichever classifier owns the end, as
+    // `uml.link.add` gives each a slot ([`members`]).
     let may = slottable_features(store, &classifiers_of(store, o));
     let wanted = text(p, "feature");
     let found = feature_named(store, o, &may, wanted)?;

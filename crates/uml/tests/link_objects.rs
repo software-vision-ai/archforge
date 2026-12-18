@@ -457,6 +457,32 @@ fn a_link_objects_card_grows_when_a_card_holding_an_end_is_unplaced() {
     assert!(stored(&s) > height && stored(&s) >= asked(&s), "{} for {}", stored(&s), asked(&s));
 }
 
+/// An end of the association class that the class at the other end owns, as a file may have it, is a
+/// link object's feature as the association class's own ends are: `uml.slot.set` names it by its id and
+/// moves it, and the link object lists its slot.
+#[test]
+fn a_link_objects_end_a_class_owns_is_set_by_its_id() {
+    use archforge_uml::{association, class};
+    let mut s = session();
+    let w = work(&mut s);
+    let person = obj_classifier(&s, &w.don);
+    let mut s = reopened(&s, |st| {
+        let (job, end, person) = (obj(st, &w.job), obj(st, &w.employer), obj(st, &person));
+        st.remove_value(job, association::OWNED_END, &Value::Ref(end)).unwrap();
+        st.push(person, class::OWNED_ATTRIBUTE, Value::Ref(end)).unwrap();
+        // memberEnd, which ownedEnd subsets, lost it too.
+        st.push(job, association::MEMBER_END, Value::Ref(end)).unwrap();
+    });
+    let st = s.doc();
+    assert_eq!(st.container(obj(st, &w.employer)).unwrap().map(|(c, _)| id_of(st, c)), Some(person), "Person owns employer");
+    let job = run(&mut s, "uml.link.add", json!({ "association": w.job, "ends": [w.don, w.acme] }));
+    let company = obj_classifier(&s, &w.acme);
+    let acme2 = run(&mut s, "uml.object.add", json!({ "package": w.work, "name": "acme2", "classifiers": [company] }));
+    one_step(&mut s, "uml.slot.set", json!({ "object": job, "feature": w.employer, "values": [acme2] }));
+    assert_eq!(links::row_text(s.doc(), obj(s.doc(), &job)), "don —employee/employer— acme2");
+    assert!(listed(&mut s, "uml.slot.list", "features", json!({ "object": job })).contains(&w.employer), "listed");
+}
+
 /// A link object whose file holds two slots for one end is refused a new object at that end, as an
 /// object is for any feature with two slots; uml.slot.clear takes both, and the end is set again.
 #[test]
