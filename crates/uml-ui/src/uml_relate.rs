@@ -876,7 +876,7 @@ fn refresh(cx: &mut Ctx, kind: Relate, chooser: Chooser, (from, to): (Obj, Obj),
 }
 
 /// How far above its line's middle an association class's card sits, to the card's foot.
-const CARD_RISE: f64 = 56.0;
+pub(crate) const CARD_RISE: f64 = 56.0;
 
 pub(crate) fn card_place(a: archforge_diagram::Rect, b: archforge_diagram::Rect, (w, h): (f64, f64)) -> (f64, f64, f64, f64) {
     let middle = ((a.x + a.width / 2.0 + b.x + b.width / 2.0) / 2.0, (a.y + a.height / 2.0 + b.y + b.height / 2.0) / 2.0);
@@ -2131,9 +2131,9 @@ fn bare_name(paint: &egui::Painter, d: &Drawing<'_>, element: Obj, points: &[Pos
 }
 
 /// A link object's title at its line's middle while its card is not on the diagram, where
-/// [`bare_name`] puts a name: above a level stretch, cut as a card's title is to the room the cards at
-/// the line's ends leave there, and left out where that room holds only an ellipsis; right of an
-/// upright one. Gives where it was drawn.
+/// [`bare_name`] puts a name: above a level stretch, or right of an upright one. It is cut, as a card's
+/// title is, to the room the cards at the line's ends leave it there, and left out where that room holds
+/// only an ellipsis. Gives where it was drawn.
 fn bare_title(paint: &egui::Painter, d: &Drawing<'_>, line: &LineDrawn<'_>) -> Option<Rect> {
     let (p, z, points) = (d.p, d.view.zoom, line.points);
     if card_here(d, line.element).is_some() {
@@ -2147,33 +2147,42 @@ fn bare_title(paint: &egui::Painter, d: &Drawing<'_>, line: &LineDrawn<'_>) -> O
         let v = along(points, 0.51) - along(points, 0.49);
         v.y.abs() > v.x.abs()
     };
-    if upright {
-        return Some(whole.paint(paint, middle + vec2(8.0 * z, -height / 2.0)));
-    }
-    let room = room_between(d, line.line, middle.x, (middle.y - height - 6.0 * z, middle.y - 6.0 * z), z);
+    let room = if upright {
+        let start = middle.x + 8.0 * z;
+        room_beside(d, line.line, start, (middle.y - height / 2.0, middle.y + height / 2.0), 6.0 * z, false)
+    } else {
+        room_beside(d, line.line, middle.x, (middle.y - height - 6.0 * z, middle.y - 6.0 * z), 6.0 * z, true)
+    };
     let fitted = if whole.size().x <= room { whole } else { lay(room) };
     if fitted.cut && room < 3.0 * types::SMALL.scaled(z).size {
         return None;
     }
     let size = fitted.size();
-    Some(fitted.paint(paint, middle + vec2(-size.x / 2.0, -size.y - 6.0 * z)))
+    let offset = if upright { vec2(8.0 * z, -size.y / 2.0) } else { vec2(-size.x / 2.0, -size.y - 6.0 * z) };
+    Some(fitted.paint(paint, middle + offset))
 }
 
-/// How wide a text centred at `x`, from `top` to `bottom`, may be without reaching the cards at the
-/// ends of the line `edge`, a gap kept from each: twice the way to the nearer card beside it. A card
-/// above or below the text leaves it all the room there is.
-fn room_between(d: &Drawing<'_>, edge: Obj, x: f32, (top, bottom): (f32, f32), z: f32) -> f32 {
-    let mut half = f32::INFINITY;
+/// How wide a text from `top` to `bottom` may be without coming within `gap` of the cards at the ends of
+/// the line `edge`: one that starts at `x` runs right to the first card it would reach; one `centred` at
+/// `x` gets twice the way to the nearer card beside it. A card above or below the text leaves it all
+/// the room there is, and one already where it starts or is centred none.
+fn room_beside(d: &Drawing<'_>, edge: Obj, x: f32, (top, bottom): (f32, f32), gap: f32, centred: bool) -> f32 {
+    let mut room = f32::INFINITY;
     for end in [archforge_diagram::edge::SOURCE, archforge_diagram::edge::TARGET] {
         let Some(node) = d.store.get(edge, end).ok().and_then(|v| v.as_ref()) else { continue };
-        let card = d.node_rect(node);
+        let card = d.node_rect(node).expand(gap);
         if card.bottom() < top || card.top() > bottom {
             continue;
         }
-        let way = if card.max.x <= x { x - card.max.x } else { (card.min.x - x).max(0.0) };
-        half = half.min(way - 6.0 * z);
+        let behind = card.max.x <= x;
+        let way = if behind { x - card.max.x } else { (card.min.x - x).max(0.0) };
+        room = room.min(match (centred, behind) {
+            (false, true) => f32::INFINITY,
+            (false, false) => way,
+            (true, _) => 2.0 * way,
+        });
     }
-    (2.0 * half).max(0.0)
+    room
 }
 
 /// Every word the kinds' menu and the panels say through `tr` at run time, for the catalogue.

@@ -288,6 +288,14 @@ fn add(cx: &mut Ctx, diagram: Uuid, choice: &Choice) {
     }
 }
 
+/// How far beside the end cards a link object's card goes when the place above its line's middle is
+/// taken.
+const BESIDE: f64 = 40.0;
+
+/// Where the Link tool puts the card of the link object `link` on the diagram `on`, sized for its header
+/// and held clear for the rows its values will add: above its line's middle, as an association class's
+/// card sits; where that lies on a card of the diagram, as above two stacked objects, beside both end
+/// cards, right then left, or else below the middle; above the middle still where all of those are taken.
 fn link_object_place(store: &Store, on: Uuid, link: &str, ends: (archforge_diagram::Rect, archforge_diagram::Rect)) -> archforge_diagram::Rect {
     let Some((d, l)) = store.by_uuid(on).zip(Uuid::parse(link).and_then(|l| store.by_uuid(l))) else {
         let (x, y, width, height) = crate::uml_relate::card_place(ends.0, ends.1, archforge_uml::CLASS_SIZE);
@@ -295,7 +303,18 @@ fn link_object_place(store: &Store, on: Uuid, link: &str, ends: (archforge_diagr
     };
     let (width, height) = archforge_uml::figures::object_size(store, l, d);
     let reach = archforge_uml::figures::link_object_reach(store, l, d);
-    let (x, y, ..) = crate::uml_relate::card_place(ends.0, ends.1, (width, reach));
+    let (a, b) = ends;
+    let (x, y, ..) = crate::uml_relate::card_place(a, b, (width, reach));
+    let middle_y = (a.center().1 + b.center().1) / 2.0;
+    let beside_y = (middle_y - reach / 2.0).round();
+    let right = ((a.x + a.width).max(b.x + b.width) + BESIDE).round();
+    let left = (a.x.min(b.x) - BESIDE - width).round();
+    let below = (middle_y + crate::uml_relate::CARD_RISE).round();
+    let tops = store.list(d, archforge_diagram::diagram::NODE).unwrap_or_default();
+    let cards: Vec<archforge_diagram::Rect> =
+        tops.iter().filter_map(archforge_mof::Value::as_ref).map(|n| archforge_diagram::grid::bounds_of(store, n)).collect();
+    let clear = |(x, y): &(f64, f64)| !cards.iter().any(|c| c.intersects(&archforge_diagram::Rect::new(*x, *y, width, reach)));
+    let (x, y) = [(x, y), (right, beside_y), (left, beside_y), (x, below)].into_iter().find(clear).unwrap_or((x, y));
     archforge_diagram::Rect::new(x, y, width, height)
 }
 
