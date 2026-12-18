@@ -214,6 +214,7 @@ fn link_ends_of(store: &Store, classifiers: &[Obj]) -> BTreeSet<Obj> {
 /// The findings of the objects and the links in `store` read at `at`.
 pub fn findings(store: &Store, at: &Inspected) -> Vec<Finding> {
     let (mut out, mut links, mut redefined) = (Vec::new(), BTreeMap::<Obj, BTreeSet<Obj>>::new(), BTreeMap::new());
+    let mut given = BTreeMap::<Vec<Obj>, (BTreeSet<Obj>, BTreeSet<Obj>)>::new();
     let mut find = |rule, status, about: &[Obj]| out.extend(finding(store, at, rule, status, about));
     for o in store.alive().filter(|o| guarded(store, *o)) {
         let held = slots(store, o);
@@ -226,8 +227,10 @@ pub fn findings(store: &Store, at: &Inspected) -> Vec<Finding> {
         for a in classifiers.iter().filter(|c| store.class_of(**c).ok() == Some(ASSOCIATION)) {
             links.entry(*a).or_default().insert(o);
         }
-        let slottable = slottable_features(store, &classifiers);
-        let ends = link_ends_of(store, &classifiers);
+        // Many objects share their classifiers, so what those give is read once for a check.
+        let (slottable, ends) = given
+            .entry(classifiers.clone())
+            .or_insert_with(|| (slottable_features(store, &classifiers).into_iter().collect(), link_ends_of(store, &classifiers)));
         let mut of_feature = BTreeMap::<Obj, Vec<Obj>>::new();
         for s in held {
             let Some(f) = feature_of(store, s) else { continue };
