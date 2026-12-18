@@ -274,6 +274,54 @@ fn a_legs_side_at_a_note_is_told_apart_on_the_link() {
     );
 }
 
+/// A leg of the 3-ary link walk that a file left with both of its sides on jim's card, which is neither
+/// walk's diamond nor don's card, the object its end names, is marked on walk twice, once for each
+/// side, each in its own words: off its own diamond at its start, and ending at jim's card though its
+/// end names don (AR-946).
+#[test]
+fn a_legs_two_sides_on_one_wrong_card_are_each_marked_on_the_link() {
+    let (mut tc, made) = links_model();
+    let id = |v: Json| v["id"].as_str().unwrap().to_string();
+    let p = json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": made["Snapshots"].to_string(), "name": "Walks" });
+    let d = id(run(&mut tc, "diagram.add", p).unwrap());
+    let place = |tc: &mut TestContext, element: String, x: i32| {
+        id(run(tc, "diagram.place", json!({ "diagram": d, "element": element, "x": x, "y": 0 })).unwrap())
+    };
+    let cards = ["don", "jim", "rex"].map(|o| place(&mut tc, made[o].to_string(), 0));
+    let own = place(&mut tc, made["walk"].to_string(), 400);
+    let slots: Vec<String> = {
+        let st = tc.session.as_ref().unwrap().doc();
+        archforge_uml::objects::slots(st, st.by_uuid(made["walk"]).unwrap()).into_iter().map(|o| st.uuid(o).unwrap().to_string()).collect()
+    };
+    let legs: Vec<String> = slots
+        .iter()
+        .zip(&cards)
+        .map(|(slot, card)| id(run(&mut tc, "diagram.connect", json!({ "diagram": d, "element": slot, "source": own, "target": card })).unwrap()))
+        .collect();
+    filed(&mut tc, 0xb5, |st| {
+        let [leg, jim] = [&legs[0], &cards[1]].map(|u| st.by_uuid(Uuid::parse(u).unwrap()).unwrap());
+        st.set(leg, archforge_diagram::edge::SOURCE, Value::Ref(jim)).unwrap();
+        st.set(leg, archforge_diagram::edge::TARGET, Value::Ref(jim)).unwrap();
+    });
+    let snapshots = "Commerce platform › Snapshots";
+    let (link, end) = (format!("{snapshots} › walk(don, jim, rex)"), format!("{snapshots} › walk › person"));
+    let (jim, don) = (format!("{snapshots} › jim"), format!("{snapshots} › don"));
+    let (on_walk, _) = said(&tc, made["walk"]);
+    assert_eq!(
+        on_walk,
+        [
+            [
+                format!("A line of {link} ends at {jim}, though its end {end} names {don}"),
+                format!("A leg of {link} at its end {end} starts at {jim}, not at its own diamond"),
+            ],
+            [
+                format!("Eine Linie von {link} endet bei {jim}, obwohl sein Ende {end} {don} nennt"),
+                format!("Ein Schenkel von {link} an seinem Ende {end} beginnt bei {jim}, nicht an seiner eigenen Raute"),
+            ],
+        ]
+    );
+}
+
 /// rex's two expressions, whose types and number of values nothing tells, are unresolved findings agents
 /// read, and the window says nothing of them.
 #[test]

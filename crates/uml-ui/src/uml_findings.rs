@@ -123,29 +123,26 @@ fn snapshot_said(store: &Store, f: &Finding) -> Option<String> {
             )
         }
         LINK_SHAPE => fmt(&tr("{link} does not name exactly one object at {end}"), &[("link", &first), ("end", &named)]),
-        // The link, its end, the line, the card at its side that is elsewhere, the object the end
-        // names where it names one, then the one that card shows where it shows one; a card of nothing,
-        // as a note, is told by its own path.
+        // The link, its end, the line, the card at its side that is elsewhere, what that side should
+        // show, which carries the side, then what the card shows where it shows something; a card of
+        // nothing, as a note, is told by its own path.
         LINK_LINE => {
-            let link = f.subjects.first().and_then(live);
-            let names = link.is_some_and(|l| archforge_uml::links::end_object(store, l, feature).is_ok());
-            let shows_at = if names { 5 } else { 4 };
-            let shown_at = path(if f.paths.get(shows_at).is_some() { shows_at } else { 3 });
-            if !names {
-                return Some(fmt(
-                    &tr("A line of {link} ends at {shown}, though its end {end} names no object"),
-                    &[("link", &first), ("shown", &shown_at), ("end", &named)],
-                ));
-            }
-            // The side the finding is about is the one its card is at: an n-ary link's leg at its source
-            // starts off its own diamond.
-            let source = |e: Obj| store.get(e, archforge_diagram::edge::SOURCE).ok()?.as_ref();
-            let (line, card) = (f.subjects.get(2).and_then(live), f.subjects.get(3).and_then(live));
-            let at_source = line.zip(card).is_some_and(|(e, c)| source(e) == Some(c));
-            if at_source && link.is_some_and(|l| archforge_uml::links::is_nary(store, l)) {
+            let shown_at = path(if f.paths.get(5).is_some() { 5 } else { 3 });
+            let should = f.subjects.get(4);
+            // The link itself at a leg's start, which starts at its own diamond; only a link of three
+            // ends or more has legs, and no end holds it, as it is no object.
+            let nary = f.subjects.first().and_then(live).is_some_and(|l| archforge_uml::links::is_nary(store, l));
+            if nary && should.is_some() && should == f.subjects.first() {
                 return Some(fmt(
                     &tr("A leg of {link} at its end {end} starts at {shown}, not at its own diamond"),
                     &[("link", &first), ("end", &named), ("shown", &shown_at)],
+                ));
+            }
+            // The end itself where it names no object yet.
+            if should.is_some() && should == f.subjects.get(1) {
+                return Some(fmt(
+                    &tr("A line of {link} ends at {shown}, though its end {end} names no object"),
+                    &[("link", &first), ("shown", &shown_at), ("end", &named)],
                 ));
             }
             fmt(

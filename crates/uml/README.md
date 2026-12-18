@@ -403,9 +403,9 @@ link's end, one slot of one InstanceValue naming an object (`objects::is_object`
 findings all read through, and `uml.link.reconnect` and `uml.slot.set` refuse as `SlotRule::EndShape`, with its `EndMend`, at an end of several slots
 and write whole at any other; `stale_lines` a link's lines that end at another card than its end names, each end paired with its
 side before an end of another shape is skipped, or at any card, a note's too, where an end is not given yet, or an n-ary link's leg that starts at
-another card than its own diamond, which `reconnect` onto that object moves back at that end alone, the leg onto its own diamond; `reconnect`,
-onto that object or another, refused as `SlotRule::EndShape` about the other end of a binary link drawn on a diagram while it has another
-shape, changing nothing, so the line, its bends and the notes linked to it stay; AR-966: `association_text` the association's name or, without
+another card than its own diamond, which `reconnect` onto that object moves back at that end alone, the leg onto its own diamond; while a
+binary link drawn on a diagram has another end of another shape, `reconnect` writes the end and leaves every drawing of the link as it is,
+its bends and the notes linked to it, the line `link.end.line` until that end is set too, which moves it onto both ends' cards; AR-966: `association_text` the association's name or, without
 one, its ends as `father/son`, each by its `end_word`, its role or else its type's name, empty when no end has either, and `candidates` the objects `reconnect`
 takes at an end, in Models' order),
 `RELATIONSHIPS`, `is_relationship` and `is_association`, and the card's `WORDS` and `PLURALS` for the catalogues. Where an association's two
@@ -479,8 +479,9 @@ one read of a link's end), about the link and the end, an end without a slot not
 finding; `link.end.line` a line of a link that ends at the card of
 another object than its end holds (`links::stale_lines`), or, at an end not given yet, at any card,
 or an n-ary link's leg that starts at another card than its own diamond, about the link, the end,
-the line, the card at the side that is elsewhere, which tells that side, the object held where the
-end holds one and the one that card shows where it shows one, a note showing none (AR-946). A link object is read as a
+the line, the card at the side that is elsewhere, what that side should show, which carries the side
+(the link itself at a leg's start, the end itself where it names no object yet, else the object
+held), and the one that card shows where it shows one, a note showing none (AR-946). A link object is read as a
 link at its ends, counted with its association class's other links, and as an object at its attributes,
 and said by its ends while it has no name (AR-946). The two type
 rules are unresolved where the model cannot tell: a value of a data type or of a primitive type of

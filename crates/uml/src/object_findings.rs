@@ -22,8 +22,9 @@
 //! - [`LINK_LINE`], `link.end.line`: a line of a link, on any diagram, that ends at the card of another
 //!   object than its end holds, or at any card where its end is not given yet, or an n-ary link's leg
 //!   that starts at another card than its own diamond: about the link, the end, the line, the card at
-//!   its side that is elsewhere, which tells that side, the object the end holds where it holds one,
-//!   and what that card shows where it shows one, as a note shows nothing.
+//!   its side that is elsewhere, what that side should show, which carries the side (the link itself
+//!   at a leg's start, its own diamond; the end itself where it names no object yet; else the object
+//!   it names), and what that card shows where it shows something, as a note shows nothing.
 //!
 //! Each is a violation. The two type rules give an unresolved finding instead where the model cannot
 //! tell (`Fit::Unknown`): a value of a data type or of a primitive type of the model's own, an
@@ -228,13 +229,19 @@ fn link_ends_of(store: &Store, classifiers: &[Obj]) -> BTreeSet<Obj> {
 
 /// What each line of the link `l` that ends at another card than its end holds is about
 /// ([`crate::links::stale_lines`]): the link, its end, the line, the card at the line's side that is
-/// elsewhere, which tells that side, the line itself where a damaged file left it none, the object the
-/// end holds where it holds one, then the one that card shows where it shows one.
+/// elsewhere, the line itself where a damaged file left it none, then what that side should show,
+/// which carries the side: the link itself at an n-ary link's leg's start, its own diamond, the end
+/// itself where it names no object yet, else the object it names; then what the card shows where it
+/// shows something.
 fn lines_elsewhere(store: &Store, l: Obj) -> Vec<Vec<Obj>> {
     let about = |stale: crate::links::StaleLine| {
         let card = store.get(stale.line, stale.side).ok().and_then(|v| v.as_ref()).unwrap_or(stale.line);
-        let held = crate::links::end_object(store, l, stale.end).ok();
-        [[l, stale.end, stale.line, card].as_slice(), held.as_slice(), stale.shows.as_slice()].concat()
+        let should = if stale.side == archforge_diagram::edge::SOURCE && crate::links::is_nary(store, l) {
+            l
+        } else {
+            crate::links::end_object(store, l, stale.end).unwrap_or(stale.end)
+        };
+        [[l, stale.end, stale.line, card, should].as_slice(), stale.shows.as_slice()].concat()
     };
     crate::links::stale_lines(store, l).into_iter().map(about).collect()
 }

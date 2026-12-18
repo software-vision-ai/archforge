@@ -1378,9 +1378,9 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
     end names, or at any card, a note's too, where its end is not given yet, or a leg of a link of three
     ends or more that starts at another link's diamond. `uml_link_reconnect` onto the object the end
     names moves that end of it back, a leg onto its own diamond. While a drawn binary link's other end
-    is misshapen, `uml_link_reconnect` and `uml_slot_set` refuse to set this end, onto any object, and
-    change nothing, as no line of it could be drawn then: mend that end first, and the line, its bends
-    and its notes stay.
+    is misshapen, `uml_link_reconnect` and `uml_slot_set` set this end and leave the link's line as it
+    is, with its bends and its notes, as it can join no cards yet; the line is listed here until that
+    other end is set too, which moves it onto both ends' cards.
 
   Each is a `violation`. The two type rules are `unresolved` where the model cannot tell: a value of a
   data type or of a primitive type of your own, an expression, an instance without a classifier.
