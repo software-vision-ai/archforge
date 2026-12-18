@@ -623,8 +623,8 @@ fn primitive_type_card(store: &Store, t: Obj, diagram: Obj) -> Card {
 }
 
 /// An object's card on `diagram` (AR-942): Object in its eyebrow, its package beside it when it is
-/// an outsider, its title, its name and its classifiers, and its slots (AR-953), in a compartment it
-/// has only while it has a slot.
+/// an outsider, its title, its name and its classifiers, then the value it specifies, cut to a row
+/// (AR-926), and its slots (AR-953), in a compartment it has only while it has a slot.
 fn object_card(store: &Store, o: Obj, diagram: Obj) -> Card {
     let elsewhere = elsewhere(store, o, diagram);
     let eyebrow = eyebrow(store, o, "Object", "Object · {package}", elsewhere);
@@ -638,7 +638,7 @@ fn object_card(store: &Store, o: Obj, diagram: Obj) -> Card {
     compartments.extend(values);
     Card {
         eyebrow,
-        title: crate::objects::title(store, o),
+        title: crate::objects::title(store, o).with_value(crate::objects::value_words(store, o, MAX_ROW.saturating_add(1)).map(cut)),
         compartments,
         more: if slots_alone { ("+ {n} more slot", "+ {n} more slots") } else { ("+ {n} more line", "+ {n} more lines") },
         hidden,
@@ -695,8 +695,8 @@ fn slot_rows(store: &Store, o: Obj, diagram: Obj, room: &mut usize, hidden: &mut
 }
 
 /// The size a new node of the object `o` takes on `diagram` when none is named: its card's height,
-/// and its title's width with [`OBJECT_SPARE`] between the card's insets, a whole number no less
-/// than [`OBJECT_MIN_WIDTH`] and no more than a node may be.
+/// and its title's width, its value's among it (AR-926), with [`OBJECT_SPARE`] between the card's
+/// insets, a whole number no less than [`OBJECT_MIN_WIDTH`] and no more than a node may be.
 pub fn object_size(store: &Store, o: Obj, diagram: Obj) -> (f64, f64) {
     let card = object_card(store, o, diagram);
     let width = f64::from(card.title.width() * OBJECT_SPARE + 2.0 * CARD_INSET).ceil();

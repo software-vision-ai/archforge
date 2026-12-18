@@ -18,7 +18,8 @@
 //! the association that classifies it and the ends its slots name objects at, and it is named as a
 //! link, to be removed first, as `element.remove` removes one (AR-964). An empty slot holds no value
 //! to lose, and a slot no instance holds no object's, so either goes with its property
-//! ([`removal_refusal`]). An InstanceSpecification no package holds
+//! ([`removal_refusal`]). A generalization through which alone an instance inherits a feature it
+//! sets stays too, and an empty slot of it goes along (AR-940). An InstanceSpecification no package holds
 //! that is no stereotype application, as a file may hold one at the Model's top level or in
 //! nothing, is guarded as an object is and named as one: UML makes it an instance of its
 //! classifiers all the same, and its slots need their features. So are a literal's slots, as a file
@@ -38,6 +39,14 @@
 //! classifiers still has a feature for; a slot only the classifiers it had have goes with them when
 //! empty, and refuses the change while it holds a value (`stranded`). No command reaches a
 //! stereotype application through these.
+//!
+//! An object may specify its value (AR-926): UML's own `InstanceSpecification.specification`
+//! (§9.9.9.5), a value specification read and written through [`crate::values`], typed by the
+//! first of the object's classifiers whose form reads it, so that its type conforms to one
+//! (§9.8.3), and written after `=` in its card's header (§9.8.4, Fig 9.28). A value no classifier's
+//! form reads is refused, and so is a reclassification that would leave the value kept a type
+//! none of the new classifiers is, unless it reads in one of them (`specification_change`). One a
+//! file holds is a finding ([`crate::object_findings::VALUE_TYPE`]).
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
@@ -45,7 +54,7 @@ use std::sync::Arc;
 
 use archforge_diagram::ProjectView;
 use archforge_diagram::figure::{CardTitle, TitleClassifier};
-use archforge_engine::{CommandError, CommandSpec, Ctx, Facts, Instance, ObjectsName, Params, Reason, SlotNames, cmd};
+use archforge_engine::{CommandError, CommandSpec, Ctx, Facts, Instance, ObjectsName, Params, Reason, SlotNames, ValueMisfit, Values, cmd};
 use archforge_mof::{Invalid, Obj, Store, TypeRef, Uuid, Value};
 use serde_json::{Value as Json, json};
 
@@ -53,6 +62,7 @@ use crate::commands::{check_name, fail, has_packages, id_of, name_of, refuse, se
 use crate::profiles::is_kind;
 use crate::reads::Reads;
 use crate::slots::{object_type, slottable_features};
+use crate::values::{MAX_TEXT, ValueError, ValueForm};
 use crate::{
     CLASSIFIER, ENUMERATION_LITERAL, INSTANCE_SPECIFICATION, INTERFACE, PACKAGE, SLOT, STRUCTURAL_FEATURE, instance_specification, instance_value,
     package, slot, typed_element,
@@ -140,8 +150,9 @@ fn is_set(store: &Store, slot: Obj) -> bool {
 /// when a command does it, as `uml.slot.clear` clears a value (AR-952); for links `remove them`, or
 /// `it` for one, as `element.remove` removes a link (AR-964); else, for literals, for instances no
 /// package holds and with no `first`, `change them in the file`. `reason` is given their names, while
-/// there are at most two told apart, by different names, else none, how many, and their kind. None
-/// when there are none.
+/// there are at most two told apart, by different names, else none, how many, and their kind. An
+/// object is named by its name, or its header when it has none, `: Person`, a link by its text,
+/// `don —father/son— jim` (AR-968), and a literal by its name (AR-940). None when there are none.
 fn refusal(
     store: &Store,
     key: &str,
@@ -158,7 +169,12 @@ fn refusal(
         Instance::Link => ("link", "links"),
         Instance::Literal => ("literal", "literals"),
     };
-    let names: Vec<String> = named.iter().take(MAX_NAMED.saturating_add(1)).map(|o| name_of(store, *o)).collect();
+    let said_as = |o: Obj| match kind {
+        Instance::Object => crate::links::object_said(store, o),
+        Instance::Link => crate::links::row_text(store, o),
+        Instance::Literal => name_of(store, o),
+    };
+    let names: Vec<String> = named.iter().take(MAX_NAMED.saturating_add(1)).map(|o| said_as(*o)).collect();
     let alike = matches!(names.as_slice(), [a, b] if a.eq_ignore_ascii_case(b));
     let told = names.len() <= MAX_NAMED && !alike && names.iter().all(|n| !n.is_empty());
     let names = if told { names } else { Vec::new() };
@@ -181,9 +197,11 @@ fn refusal(
 /// The refusal, under `key`, to remove `root` with what it holds, in one removal that takes along
 /// `taken`, every element it takes with what that holds, while an object depends on any of it: one
 /// it classifies that stays, as `taken` does not hold it, as `Person classifies the objects bob
-/// and alice; change them in the file first`, or a link an association classifies, as `places
-/// classifies 2 links; remove them first` (AR-964), typed as [`Reason::ObjectsClassified`]; else one
-/// that stays whose slot holds a value of a property `root` holds, as `age is set on the object
+/// and alice; remove them or change their classifiers first`, as `element.remove` and
+/// `uml.object.set` do (AR-940), or a link an association classifies, as `parenthood classifies
+/// the link don —father/son— jim; remove it first` (AR-964), typed as
+/// [`Reason::ObjectsClassified`]; else one that stays whose slot holds a value of a property
+/// `root` holds, as `age is set on the object
 /// carol; clear it first`, or a literal, as `code is set on the literal Active; change
 /// it in the file first`, typed as [`Reason::ObjectsSet`]. An empty slot refuses nothing, nor does
 /// a slot no instance holds, as a hand-edited file may keep one, nor a slot of an object that goes
@@ -198,11 +216,14 @@ pub fn removal_refusal(store: &Store, key: &str, root: Obj, taken: &BTreeSet<Obj
         let (values, objects): (BTreeSet<Obj>, BTreeSet<Obj>) =
             classified_by(store, c).filter(|o| !goes(*o)).partition(|o| crate::data_values::is_data_value(store, *o));
         if objects.is_empty() {
-            return set_refusal(store, key, values, None);
+            return set_refusal(store, key, values, None, "");
         }
         let name = || name_of(store, c);
         let said = |on: &str, _| format!("{} classifies {on}", name());
-        refusal(store, key, &objects, None, said, |objects, count, kind| Reason::ObjectsClassified { name: name().into(), objects, count, kind })
+        let one = objects.iter().filter(|o| instance_kind(store, **o) == Instance::Object).count() == 1;
+        let first = if one { "remove it or change its classifiers" } else { "remove them or change their classifiers" };
+        let reason = |objects, count, kind| Reason::ObjectsClassified { name: name().into(), objects, count, kind };
+        refusal(store, key, &objects, Some(first), said, reason)
     };
     if let Some(refused) = held.iter().copied().filter(|o| is_kind(store, *o, CLASSIFIER)).find_map(classified) {
         return Err(refused);
@@ -211,7 +232,7 @@ pub fn removal_refusal(store: &Store, key: &str, root: Obj, taken: &BTreeSet<Obj
     for p in held.iter().copied().filter(|o| is_kind(store, *o, STRUCTURAL_FEATURE)) {
         let (set, idle): (Vec<ObjectSlot>, Vec<ObjectSlot>) = slots_of(store, p).partition(|s| is_set(store, s.slot));
         let (going, staying): (Vec<ObjectSlot>, Vec<ObjectSlot>) = set.into_iter().partition(|s| goes(s.object));
-        if let Some(refused) = set_refusal(store, key, staying.iter().map(|s| s.object).collect(), Some(&name_of(store, p))) {
+        if let Some(refused) = set_refusal(store, key, staying.iter().map(|s| s.object).collect(), Some(&name_of(store, p)), "") {
             return Err(refused);
         }
         empty.extend(idle.into_iter().map(|s| s.slot));
@@ -222,12 +243,13 @@ pub fn removal_refusal(store: &Store, key: &str, root: Obj, taken: &BTreeSet<Obj
 }
 
 /// The refusal, under `key`, while `instances` set `field`, or, with none given, are values of a data
-/// type that goes, as `age is set on the object carol; clear it first`, typed as
+/// type that goes, as `age is set on the object carol; clear it first`, `why` said after the instances
+/// where it is not plain, as `, which would no longer inherit it`, typed as
 /// [`Reason::ObjectsSet`] ([`refusal`]). A data value among them is said by what holds it
 /// ([`crate::data_values::held_at`]): while none is an object, a link or a literal, the holder of the
 /// first data value and of each at the same place, with the fields down to it, `address.street is set on
 /// the object ann`. None when there are none.
-fn set_refusal(store: &Store, key: &str, instances: BTreeSet<Obj>, field: Option<&str>) -> Option<CommandError> {
+fn set_refusal(store: &Store, key: &str, instances: BTreeSet<Obj>, field: Option<&str>, why: &str) -> Option<CommandError> {
     let (values, plain): (BTreeSet<Obj>, BTreeSet<Obj>) = instances.into_iter().partition(|o| crate::data_values::is_data_value(store, *o));
     let (name, objects) = match (plain.is_empty(), field) {
         (false, Some(field)) => (field.to_string(), plain),
@@ -238,7 +260,7 @@ fn set_refusal(store: &Store, key: &str, instances: BTreeSet<Obj>, field: Option
             (field.map_or_else(|| first.clone(), |field| format!("{first}.{field}")), holders)
         }
     };
-    let said = |on: &str, _| format!("{name} is set on {on}");
+    let said = |on: &str, _| format!("{name} is set on {on}{why}");
     refusal(store, key, &objects, CLEARED, said, |objects, count, kind| Reason::ObjectsSet { name: name.as_str().into(), objects, count, kind })
 }
 
@@ -281,6 +303,51 @@ pub fn named_refusal(store: &Store, taken: &BTreeSet<Obj>) -> Option<CommandErro
         Reason::ObjectsName(Box::new(ObjectsName { named: named.as_str().into(), property: property.as_str().into(), objects, count, kind }))
     };
     refusal(store, "ids", &objects, CLEARED, said, reason)
+}
+
+/// The refusal, under `key`, to take away the generalizations `gone`, in one removal that takes
+/// along `taken`, while an instance that stays sets a feature it has only through them (AR-940): a
+/// slot's feature is one its classifiers have, owned or inherited (UML 2.5.1 §9.9.9,
+/// `defining_feature`). Only the instances of a classifier at or below a generalization that goes
+/// are asked, an object by its classifiers and a literal by its enumeration, as
+/// [`crate::slots::slottable_features`] gives them before and [`crate::slots::slottable_without`]
+/// after. It names the instances that set the first such feature, as `age is set on the
+/// object carol, which would no longer inherit it; clear it first`, typed as [`Reason::ObjectsSet`], a
+/// data value said by its holder ([`set_refusal`], AR-949).
+/// Without a refusal it gives such slots that are empty, for the removal to take along, as
+/// reclassifying an object does. A feature that goes itself is [`removal_refusal`]'s.
+pub(crate) fn inheritance_refusal(store: &Store, key: &str, gone: &BTreeSet<Obj>, taken: &BTreeSet<Obj>) -> Result<Vec<Obj>, CommandError> {
+    let (mut below, mut open) = (BTreeSet::new(), gone.iter().filter_map(|g| holder(store, *g)).collect::<Vec<Obj>>());
+    while let Some(c) = open.pop() {
+        if below.insert(c) {
+            open.extend(crate::relations::specializations(store, c).into_iter().map(|(_, specific)| specific));
+        }
+    }
+    let mut instances: BTreeMap<Obj, Vec<Obj>> = BTreeMap::new();
+    for c in below {
+        instances.extend(classified_by(store, c).map(|o| (o, classifiers_of(store, o))));
+        let literals = store.list(c, crate::enumeration::OWNED_LITERAL).unwrap_or_default();
+        instances.extend(literals.iter().filter_map(Value::as_ref).filter(|l| guarded(store, *l)).map(|l| (l, vec![c])));
+    }
+    let (mut stranded, mut empty): (BTreeMap<Obj, BTreeSet<Obj>>, Vec<Obj>) = (BTreeMap::new(), Vec::new());
+    for (o, classifiers) in instances.into_iter().filter(|(o, _)| !taken.contains(o)) {
+        let had = slottable_features(store, &classifiers);
+        let has = crate::slots::slottable_without(store, &classifiers, gone);
+        for s in slots(store, o) {
+            let Some(f) = crate::slots::feature_of(store, s).filter(|f| !taken.contains(f) && had.contains(f) && !has.contains(f)) else { continue };
+            if is_set(store, s) {
+                stranded.entry(f).or_default().insert(o);
+            } else {
+                empty.push(s);
+            }
+        }
+    }
+    if let Some((f, instances)) = stranded.into_iter().next()
+        && let Some(refused) = set_refusal(store, key, instances, Some(&name_of(store, f)), ", which would no longer inherit it")
+    {
+        return Err(refused);
+    }
+    Ok(empty)
 }
 
 /// The values that name any of `taken`, each with what it names, an object, a link or a literal:
@@ -416,7 +483,22 @@ pub fn title<S: Reads + ?Sized>(store: &S, o: Obj) -> CardTitle {
     let name = |o: Obj| crate::figures::shared_name(store, o).map(|n| n.to_string()).unwrap_or_default();
     let classifiers = classifiers_of(store, o).into_iter();
     let classifiers = classifiers.map(|c| TitleClassifier { name: name(c), slanted: crate::figures::is_abstract(store, c) }).collect();
-    CardTitle::Instance { name: name(o), classifiers }
+    CardTitle::Instance { name: name(o), classifiers, value: None }
+}
+
+/// The value specification the object `o` specifies its value by (UML 2.5.1 §9.9.9.5), none for
+/// none.
+pub fn specification<S: Reads + ?Sized>(store: &S, o: Obj) -> Option<Obj> {
+    store.get(o, instance_specification::SPECIFICATION).ok().and_then(|v| v.as_ref()).filter(|v| store.is_alive(*v))
+}
+
+/// The value the object `o` specifies, as its card's header writes it after `=` (AR-926): as a slot
+/// of one value writes it ([`slot_text`]), `"S. Crown Street"`, on one line, no more of it read once
+/// it holds `chars` characters; none for none.
+pub fn value_words(store: &Store, o: Obj, chars: usize) -> Option<String> {
+    let v = specification(store, o)?;
+    let shown = crate::values::show_within(store, v, chars.saturating_mul(2));
+    Some(one_line(&as_written(store, v, &shown, false)).into_owned())
 }
 
 /// An object as its row in Models and its card's header say it: [`title`] as one line,
@@ -595,8 +677,7 @@ pub fn slot_text(store: &Store, s: Obj) -> String {
 
 /// [`slot_text`] with what an object's card adds (UML 2.5.1 §9.8.4): `^` before an `inherited`
 /// feature, ` : Type` after a `typed` one that has a type, `^age : Integer = 42`, and the feature as
-/// `named` where its own name does not tell it apart ([`named_apart`]); a data value in a list as it is
-/// written, as its parentheses say where it ends (AR-949). Once it holds
+/// `named` where its own name does not tell it apart ([`named_apart`]). Once it holds
 /// `chars` characters no further value is read, nor more of a name or a string, so a row cut shorter writes
 /// the same. Gives with it how many bytes are before ` = `.
 pub(crate) fn slot_words(store: &Store, s: Obj, named: Option<&str>, inherited: bool, typed: bool, chars: usize) -> (String, usize) {
@@ -625,24 +706,30 @@ pub(crate) fn slot_words(store: &Store, s: Obj, named: Option<&str>, inherited: 
             break;
         }
         let shown = crate::values::show_within(store, v, read.saturating_sub(written));
-        // A String's quotes say where it ends, and that it is no null.
-        let class = store.class_of(v).ok();
-        let shown = match class {
-            Some(crate::LITERAL_STRING) if several => quoted_in_list(&shown),
-            Some(crate::LITERAL_STRING | crate::LITERAL_NULL) => Cow::Borrowed(shown.as_str()),
-            _ if crate::data_values::named_by(store, v).is_some() => Cow::Borrowed(shown.as_str()),
-            _ if shown.trim_start_matches('\\') == "null" => Cow::Owned(format!("\\{shown}")),
-            _ => {
-                let one = if several { in_list(&shown) } else { Cow::Borrowed(shown.as_str()) };
-                // Text of no String that starts with a quote would read as one, up to the next quote.
-                if shown.trim_start_matches('\\').starts_with('"') { Cow::Owned(format!("\\{one}")) } else { one }
-            }
-        };
+        let shown = as_written(store, v, &shown, several);
         let value = format!("{}{shown}", if at == 0 { " " } else { ", " });
         written = written.saturating_add(value.chars().count());
         text.push_str(&one_line(&value));
     }
     (text, value_at)
+}
+
+/// The value `v`, `shown` as a card writes it ([`crate::values::show`]), as a row writes it, alone
+/// or one of `several`: a String's quotes say where it ends, and that it is no null, so the text
+/// `null` of no quotes is `\null`, and text of no String that starts with a quote has a `\` before
+/// it; within several, a `, ` of its own is told from theirs ([`in_list`], [`quoted_in_list`]). A data
+/// value is written as it is, as its parentheses say where it ends (AR-949).
+fn as_written<'a>(store: &Store, v: Obj, shown: &'a str, several: bool) -> Cow<'a, str> {
+    match store.class_of(v).ok() {
+        Some(crate::LITERAL_STRING) if several => quoted_in_list(shown),
+        Some(crate::LITERAL_STRING | crate::LITERAL_NULL) => Cow::Borrowed(shown),
+        _ if crate::data_values::named_by(store, v).is_some() => Cow::Borrowed(shown),
+        _ if shown.trim_start_matches('\\') == "null" => Cow::Owned(format!("\\{shown}")),
+        _ => {
+            let one = if several { in_list(shown) } else { Cow::Borrowed(shown) };
+            if shown.trim_start_matches('\\').starts_with('"') { Cow::Owned(format!("\\{one}")) } else { one }
+        }
+    }
 }
 
 /// `text` as one value of several: a `, ` of its own is written `\, `, and a `\` right before that or at
@@ -903,48 +990,162 @@ fn object_move(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "id": uuid_of(ctx.doc, o)? }))
 }
 
+/// What a call does to an object's specification (AR-926).
+enum Specified {
+    /// It stays as it is.
+    Kept,
+    /// It goes.
+    Cleared,
+    /// It holds the value, typed by the classifier, none for none.
+    Given(crate::values::Value, Option<Obj>),
+}
+
+/// The value read by `read` in the form of each of `classifiers` in their order, with the first
+/// whose form reads it, so the value's type conforms to it (UML 2.5.1 §9.8.3); read as an
+/// expression's text, of no type, for an object of none. None for an empty text. When no form reads
+/// it, why: too long, past a whole number's limit, else not of the form, in that order.
+fn read_in(
+    store: &Store,
+    classifiers: &[Obj],
+    read: impl Fn(ValueForm) -> Result<Option<crate::values::Value>, ValueError>,
+) -> Result<Option<(crate::values::Value, Option<Obj>)>, ValueError> {
+    if classifiers.is_empty() {
+        return Ok(read(ValueForm::Opaque)?.map(|v| (v, None)));
+    }
+    let rank = |e: &ValueError| match e {
+        ValueError::TooLong => 0,
+        ValueError::PastLimit(..) => 1,
+        ValueError::Malformed(..) => 2,
+    };
+    let mut why: Option<ValueError> = None;
+    for c in classifiers {
+        match read(ValueForm::of(store, Some(*c))) {
+            Ok(v) => return Ok(v.map(|v| (v, Some(*c)))),
+            Err(e) => why = Some(why.filter(|w| rank(w) <= rank(&e)).unwrap_or(e)),
+        }
+    }
+    Err(why.unwrap_or(ValueError::TooLong))
+}
+
+/// The refusal, under `specification`, of the value `typed` for an object of the classifiers `to`,
+/// as no classifier's form reads it: too long, or past a whole number's limit, typed as
+/// [`Reason::Values`]; else of none of them, typed as [`Reason::SpecificationUnfit`], `kept` when it
+/// is the value the object has, which classifiers given in place of its own would not read.
+fn specification_refusal(store: &Store, to: &[Obj], typed: &str, kept: bool, why: &ValueError) -> CommandError {
+    let values = |misfit| Reason::Values(Box::new(Values { property: "specification".into(), misfit }));
+    match why {
+        ValueError::TooLong => refuse("specification", format!("the value is longer than {MAX_TEXT} characters; a value is at most {MAX_TEXT}"))
+            .because(values(ValueMisfit::TooLong { max: MAX_TEXT })),
+        ValueError::PastLimit(value, limit) => refuse("specification", format!("the value {value:?} is {}", crate::values::past(*limit)))
+            .because(values(ValueMisfit::PastLimit { value: value.clone(), limit: *limit })),
+        ValueError::Malformed(..) => {
+            let (value, classifiers) = (short(typed.trim()), to.iter().map(|c| name_of(store, *c)).collect::<Vec<_>>());
+            let said = if kept {
+                format!("the object's value {value:?} is of none of {}; change or clear the value first", classifiers.join(", "))
+            } else {
+                format!("{value:?} is no value of any of the object's classifiers, {}", classifiers.join(", "))
+            };
+            refuse("specification", said).because(Reason::SpecificationUnfit { value: value.into(), classifiers: classifiers.into(), kept })
+        }
+    }
+}
+
+/// What a call does to the specification of the object `o` of the classifiers `to` (AR-926): the
+/// text `typed` read in their forms ([`read_in`]), an empty one clearing it; left out, the value it
+/// has kept while `reclassified` is not, or its type is, or specializes or realizes, one of `to`
+/// ([`instance_of`]), or `to` is empty; else read again from its own text in their forms
+/// ([`crate::values::reread`]) and typed by the first that reads it. A value no form reads refuses
+/// the call ([`specification_refusal`]).
+fn specification_change(store: &Store, o: Obj, to: &[Obj], typed: Option<&str>, reclassified: bool) -> Result<Specified, CommandError> {
+    let given = |read: Option<(crate::values::Value, Option<Obj>)>| read.map_or(Specified::Cleared, |(v, ty)| Specified::Given(v, ty));
+    if let Some(typed) = typed {
+        return read_in(store, to, |form| crate::values::parse(store, form, typed))
+            .map(given)
+            .map_err(|why| specification_refusal(store, to, typed, false, &why));
+    }
+    let Some(v) = specification(store, o).filter(|_| reclassified && !to.is_empty()) else { return Ok(Specified::Kept) };
+    let ty = store.get(v, typed_element::TYPE).ok().and_then(|t| t.as_ref()).filter(|t| store.is_alive(*t));
+    if ty.is_some_and(|t| to.iter().any(|c| instance_of(store, &[t], *c))) {
+        return Ok(Specified::Kept);
+    }
+    match read_in(store, to, |form| crate::values::reread(store, form, v)) {
+        Ok(Some((value, ty))) => Ok(Specified::Given(value, ty)),
+        Ok(None) => Ok(Specified::Kept),
+        Err(why) => Err(specification_refusal(store, to, &crate::values::text(store, v), true, &why)),
+    }
+}
+
+/// Gives the object `o` the specification `change` says: its value specification written in place
+/// where its metaclass keeps the value, and typed by the classifier that read it even where the value
+/// is as it was, as [`crate::values::write`] leaves that one's type; else a new one in its place.
+fn specify(store: &mut Store, o: Obj, change: Specified) -> Result<(), CommandError> {
+    let had = specification(store, o);
+    let (value, ty) = match change {
+        Specified::Kept => return Ok(()),
+        Specified::Cleared => return had.map_or(Ok(()), |v| store.destroy(v).map(drop).map_err(fail)),
+        Specified::Given(value, ty) => (value, ty),
+    };
+    if let Some(v) = had
+        && crate::values::write(store, v, &value, ty)?
+    {
+        return store.set(v, typed_element::TYPE, ty.map_or(Value::Null, Value::Ref)).map_err(fail);
+    }
+    if let Some(v) = had {
+        store.destroy(v).map_err(fail)?;
+    }
+    let v = crate::values::make(store, &value, ty)?;
+    store.set(o, instance_specification::SPECIFICATION, Value::Ref(v)).map_err(fail)
+}
+
 /// `uml.object.set`: an object changed, each field left out keeping its value: its classifiers
-/// replaced, in the order given, the slots that strands going with them while empty ([`stranded`]).
-/// The classifiers it has already are no change. A link with it at an end keeps finding it an
+/// replaced, in the order given, the slots that strands going with them while empty ([`stranded`]),
+/// and its specification given, or cleared by an empty text ([`specification_change`], AR-926). The
+/// classifiers it has already are no change. A link with it at an end keeps finding it an
 /// instance of that end's type ([`crate::links::reclassify_refusal`]), and an object's slot that
 /// names it an instance of its feature's ([`named_as_refusal`], AR-955).
 fn object_set(ctx: &mut C<'_>, p: &Params) -> R {
     let o = id_of(ctx.doc, p, "object", INSTANCE_SPECIFICATION, "an object")?;
-    if let Some(to) = classifiers_param(ctx.doc, p, "classifiers")? {
-        let was = classifiers_of(ctx.doc, o);
-        if was != to {
-            if let Some(refused) = crate::links::reclassify_refusal(ctx.doc, "classifiers", o, &to) {
-                return Err(refused);
-            }
-            if let Some(refused) = named_as_refusal(ctx.doc, o, &was, &to) {
-                return Err(refused);
-            }
-            let empty = stranded(ctx.doc, o, &was, &to)?;
-            ctx.doc
-                .transaction(|st| {
-                    while !st.list(o, instance_specification::CLASSIFIER)?.is_empty() {
-                        st.remove_at(o, instance_specification::CLASSIFIER, 0)?;
-                    }
-                    for c in &to {
-                        st.push(o, instance_specification::CLASSIFIER, Value::Ref(*c))?;
-                    }
-                    for s in &empty {
-                        crate::data_values::destroy(st, *s)?;
-                    }
-                    Ok(())
-                })
-                .map_err(fail)?;
+    let was = classifiers_of(ctx.doc, o);
+    let to = classifiers_param(ctx.doc, p, "classifiers")?.filter(|to| *to != was);
+    let mut empty = Vec::new();
+    if let Some(to) = &to {
+        if let Some(refused) = crate::links::reclassify_refusal(ctx.doc, "classifiers", o, to) {
+            return Err(refused);
         }
+        if let Some(refused) = named_as_refusal(ctx.doc, o, &was, to) {
+            return Err(refused);
+        }
+        empty = stranded(ctx.doc, o, &was, to)?;
     }
+    let specified = specification_change(ctx.doc, o, to.as_deref().unwrap_or(&was), p.str("specification"), to.is_some())?;
+    if let Some(to) = &to {
+        ctx.doc
+            .transaction(|st| {
+                while !st.list(o, instance_specification::CLASSIFIER)?.is_empty() {
+                    st.remove_at(o, instance_specification::CLASSIFIER, 0)?;
+                }
+                for c in to {
+                    st.push(o, instance_specification::CLASSIFIER, Value::Ref(*c))?;
+                }
+                for s in &empty {
+                    crate::data_values::destroy(st, *s)?;
+                }
+                Ok(())
+            })
+            .map_err(fail)?;
+    }
+    specify(ctx.doc, o, specified)?;
     Ok(json!({ "id": uuid_of(ctx.doc, o)? }))
 }
 
-/// An object as `uml.object.list` gives it: its id, its name, empty when it is anonymous, and its
-/// classifiers, each `{id, name}`.
+/// An object as `uml.object.list` gives it: its id, its name, empty when it is anonymous, its
+/// classifiers, each `{id, name}`, and its specification as it is typed
+/// ([`crate::values::text`]), null for none.
 fn object_json(store: &Store, o: Obj) -> Json {
     let id = |o: Obj| uuid_of(store, o).unwrap_or_default();
     let classifiers: Vec<Json> = classifiers_of(store, o).into_iter().map(|c| json!({ "id": id(c), "name": name_of(store, c) })).collect();
-    json!({ "id": id(o), "name": name_of(store, o), "classifiers": classifiers })
+    let specification = specification(store, o).map(|v| crate::values::text(store, v));
+    json!({ "id": id(o), "name": name_of(store, o), "classifiers": classifiers, "specification": specification })
 }
 
 /// `uml.object.list`: a package's objects, in its order.
@@ -1019,7 +1220,8 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
                 "object: string; the object's id; every field left out keeps its value\n",
                 "classifiers: array?; its classifiers in place of those it has, in order, ",
                 classifiers_line!(),
-                "; [] leaves it unclassified; a slot of an attribute only the classifiers it had have, owned or inherited, goes with them when empty and refuses the change while it holds a value; refused too while a link has it at an end, or an object's slot names it, as an instance of a type it would no longer be; left out, kept"
+                "; [] leaves it unclassified; a slot of an attribute only the classifiers it had have, owned or inherited, goes with them when empty and refuses the change while it holds a value; refused too while a link has it at an end, or an object's slot names it, as an instance of a type it would no longer be, or while its specification is of none of them and reads as none of their values; left out, kept\n",
+                "specification: string?; the value the object specifies (UML 2.5.1 §9.9.9.5), drawn after = in its card's header, as text read in the form of its first classifier that reads it, in their order, and typed by that one: a whole number for an Integer, true or false for a Boolean, any text for a String, quotes not needed, a literal's name for an enumeration, an expression's text for any other classifier, and for an object of none; refused when no classifier reads it; an empty text clears it; left out, kept"
             ),
             has_objects,
             object_set
@@ -1029,7 +1231,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             "List objects",
             &["Object"],
             None,
-            "package: string; the package's id; its objects in its order, each with its id, its name, empty when anonymous, and its classifiers as {id, name}",
+            "package: string; the package's id; its objects in its order, each with its id, its name, empty when anonymous, its classifiers as {id, name}, and its specification as typed, null for none",
             has_packages,
             object_list
         ),

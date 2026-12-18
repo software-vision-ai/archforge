@@ -80,6 +80,14 @@ pub(crate) enum Typed {
     Cancelled,
 }
 
+/// Forgets the cursor and undo of the field `id` while the keyboard is not in it: one field id holds
+/// what each value, and each object, it is drawn for is typed, and theirs are not its.
+pub(crate) fn forget_edit_unless_focused(ui: &egui::Ui, id: egui::Id) {
+    if !ui.memory(|m| m.has_focus(id)) {
+        ui.data_mut(|d| d.remove::<egui::text_edit::TextEditState>(id));
+    }
+}
+
 /// The field `f` holding `text`, ringed while the keyboard is in it or its text was refused.
 pub(crate) fn field(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, f: Field<'_>, text: &mut String) -> Typed {
     let paint = ui.painter().clone();

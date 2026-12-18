@@ -1080,11 +1080,6 @@ fn diagram_style<V: DiagramView>(ctx: &mut C<'_, V>, p: &Params) -> R {
     Ok(json!({ "styled": if clear { 0 } else { ids.len() }, "cleared": cleared }))
 }
 
-/// Arranges the diagram's boxes in layers along their lines (crate::arrange), keeping its top-left
-/// where it was; a box moves with what it contains, and the lines' waypoints go, since their
-/// routes are worked out anew. One step. A diagram that shows no box, and a box that would land
-/// farther from the origin than [`rules::MAX_COORD`], refused with the reason typed; a stored place
-/// is a finite number, so a box lands infinitely far at worst, never at no number.
 fn diagram_arrange<V: DiagramView>(ctx: &mut C<'_, V>, p: &Params) -> R {
     let d = one_of(ctx.doc, p, "diagram", DIAGRAM, "a diagram")?;
     let st = &*ctx.doc;
@@ -1115,7 +1110,9 @@ fn diagram_arrange<V: DiagramView>(ctx: &mut C<'_, V>, p: &Params) -> R {
             Some((top_of(s)?, top_of(t)?))
         })
         .collect();
-    let places = crate::arrange::arrange(&rects.iter().map(|r| (r.width, r.height)).collect::<Vec<_>>(), &lines);
+    let kind = kind_of(st, d);
+    let layout = ctx.view.layout(&kind, crate::types::type_of(st, d, ctx.view.types(&kind)));
+    let places = layout.arrange(&rects.iter().map(|r| (r.width, r.height)).collect::<Vec<_>>(), &lines);
     // Where the diagram started stays where it is.
     let left = rects.iter().map(|r| r.x).fold(f64::INFINITY, f64::min);
     let top = rects.iter().map(|r| r.y).fold(f64::INFINITY, f64::min);
@@ -1385,7 +1382,7 @@ pub fn specs<V: DiagramView>() -> Vec<CommandSpec<Store, V>> {
             "Arrange diagram",
             &["Diagram"],
             None,
-            "diagram: string; the diagram's id: its boxes are laid out in layers along their lines, the box a line starts at above the box it ends at",
+            "diagram: string; the diagram's id: its boxes are laid out as its notation lays out its type, by default in layers along their lines, the box a line starts at above the box it ends at, or in a grid for lines that rank nothing, each box near those it is joined to",
             has_diagrams::<V>,
             diagram_arrange::<V>
         ),

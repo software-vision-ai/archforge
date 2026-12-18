@@ -631,19 +631,20 @@ as soon as nothing lies wholly inside it. A card only partly over the preview le
   it; after going in by zooming, it shows fitted to the view instead, since you left it zoomed in
   so far that the next zoom would go in again.
 - **Come back by zooming out.** A package's diagram stays open while you zoom out, down to the
-  least zoom, 10 %. Reach 10 % and the diagram you went in from opens again, even when that
-  diagram belongs to another branch of your model, as you left it, provided it has a card of the
-  package you just left. If it has none (the card was removed, or a step was skipped because its
-  diagram is gone, so you land further back), the diagram is fitted to the view instead: all of
-  it shows, unless it is too wide or tall to fit even at 10 %, the least zoom; then the middle of
-  it shows at 10 %, which can be empty space between its cards. While it has the card, three
+  least zoom, 10 %, or lower where the diagram needs less to show whole (**Whole diagram**'s
+  zoom). Reach it and the diagram you
+  went in from opens again, even when that diagram belongs to another branch of your model, as you
+  left it, provided it has a card of the package you just left. If it has none (the card was removed, or a step was skipped because its
+  diagram is gone, so you land further back), the diagram is fitted to the view instead, as
+  **Whole diagram** fits it: all of it shows, unless it is too wide or tall to fit even at 1 %;
+  then the middle of it shows at 1 %, which can be empty space between its cards. While it has the card, three
   cases open the diagram at 100 % with that card at its centre: you went in
   by zooming; or, however you went in (zooming, ⌘↓ or Open), the view you left would now put the
   card out of sight; or it would now show a package filling most of the canvas (60 % or more), the
   amount at which zooming in tries to go into a package, even one that can't open and only shows a
   note. Both are measured on the window as it is when you come back, so a smaller window counts.
-  Zoom out to 10 % again to go back one more step the way you came. When the return already landed
-  at 10 %, stop zooming for a moment, then zoom out again: that takes you back at once, without
+  Zoom out to the least zoom again to go back one more step the way you came. When the return
+  already landed at the least zoom, stop zooming for a moment, then zoom out again: that takes you back at once, without
   zooming in first; a zoom-out started straight after the switch does nothing. Coming back adds no
   step of its own. When the diagram you went in from has been deleted since, zooming out passes
   over it, and over any deleted before it, to the nearest one on your way in that is still there;
@@ -654,7 +655,7 @@ as soon as nothing lies wholly inside it. A card only partly over the preview le
   package you were in at its centre, or, when that diagram has no card of it, fitted to the view
   the same way. If the way back passed over a deleted diagram first, the same note names it and
   the parent package's diagram you returned to. At your project's root there is no parent: the
-  diagram stays at 10 %, and a note under the path bar says so. When the parent package has no
+  diagram stays at its least zoom, and a note under the path bar says so. When the parent package has no
   default diagram to open either, the diagram stays too, and the note says there is nowhere to
   return to: open a diagram from **Models**. So does a zoom out at the root that passed over the
   last way back because its diagram was deleted; with nothing left to pass over, the next one says
@@ -2791,6 +2792,20 @@ A slot's row in **Models** shows the same list with its attribute marked.
 
 <!-- picture: workspace-slot-editor light | rex : Dog selected on Kennel's object diagram. Properties lists under Slots · 6 a line for each attribute: name with its type shown on the diagram, age not shown, status Boarding, nickname null, tags with two values, risk with a locked expression and Replace…, ^alive not shown, and chip with the warning that it can only be cleared, for which rex's card has a badge -->
 
+An object can also stand for one value of its class, as UML draws `streetName : String = "S. Crown
+Street"`. Type the value in **Value**, under the object's **Classifiers** in **Properties**, and
+press Enter or leave the field. The card writes it after the header, smaller and not underlined.
+Archforge reads it as the object's first classifier that can read it: a whole number for an
+*Integer*, *true* or *false* for a *Boolean*, any text for a *String*, without quotes, and a
+literal's name for an enumeration. For any other classifier, and for an object of none, the text
+is kept as an expression. A value that none of its classifiers reads stays in the field with the
+reason under it, and the object keeps the value it had. Empty the field to clear the value. A new
+classifier keeps the value if it reads it; while none of them does, the change is refused. On a
+card too narrow for both, the name is cut before the value. A card that you place after the value
+is set has room for both.
+
+<!-- picture: workspace-object-value light | Figure 9.28 of UML 2.5.1 on Places's object diagram: the card streetName : String, underlined, then = "S. Crown Street" after it, smaller and muted -->
+
 An agent sets values and chooses the types a diagram shows too: ask in **Chat**, or see
 [What the agent can do](07-agents.md#what-the-agent-can-do). The card lists no links: a diagram draws
 them as lines, as the next section says.
@@ -2899,7 +2914,9 @@ one to select the object or the link. Archforge reports only what is certainly w
 - a value of an attribute that none of the object's classes has, or two slots for one attribute;
 - an object at a link's end that is not an instance of the class there;
 - more links at an object than the multiplicity at the other end allows. Two links to the same object
-  count as one, unless you turned **Unique** off at that end.
+  count as one, unless you turned **Unique** off at that end;
+- an object's own value that is of none of its classes, such as `7` for a `: Dog`. Archforge refuses
+  one when you type it, so only a file can hold it.
 
 An attribute or an end that you gave no multiplicity takes one, as UML has it. So give an end `*` when
 an object may have several links there.

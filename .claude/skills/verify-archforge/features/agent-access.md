@@ -16,7 +16,9 @@ Manual: `docs/manual/07-agents.md`.
 - AA-7: the object tools make, name, classify, move, list and remove objects in a package:
   `uml_object_add`, `uml_object_rename`, `uml_object_move`, `uml_object_set`, `uml_object_list`,
   `uml_object_instances` listing a classifier's instances, and `element_remove` taking an object
-  with its slots, the links at it and the values that name it. The link tools join objects along
+  with its slots, the links at it and the values that name it. `uml_object_set` also gives an object
+  its own value, `specification`, which `uml_object_list` gives back (OD-25 of
+  [object-diagrams.md](object-diagrams.md)). The link tools join objects along
   an association: `uml_link_add`, `uml_link_reconnect` and `uml_link_list`, with `element_remove`
   taking a link with its slots.
 - AA-8: the slot tools give an object its values: `uml_slot_set` sets one attribute its classifiers

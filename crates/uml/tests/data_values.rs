@@ -461,6 +461,31 @@ fn removing_the_field_or_the_data_type_is_refused_while_a_data_value_sets_it() {
     assert!(all_of(st, SLOT).is_empty() && all_of(st, INSTANCE_VALUE).is_empty() && all_of(st, INSTANCE_SPECIFICATION).is_empty());
 }
 
+/// A generalization through which alone a data value inherits a field it sets stays while it does, as
+/// an object's does, the refusal saying where by its holder, `address.country` on ann, never
+/// `: Address`; cleared, the generalization goes and takes along the slot it left empty.
+#[test]
+fn a_generalization_a_data_value_inherits_a_field_it_sets_through_stays() {
+    let mut f = shop();
+    let ann = f.ann.clone();
+    let place = run(&mut f.s, "uml.data-type.add", json!({ "package": f.shop, "name": "Place" }));
+    run(&mut f.s, "uml.attribute.add", json!({ "class": place, "name": "country", "type": "String", "multiplicity": "0..1" }));
+    let g = run(&mut f.s, "uml.generalization.add", json!({ "specific": f.address, "general": place }));
+    f.set(&ann, "address", json!([{ "fields": { "street": "1 Main St", "country": "Narnia" } }]));
+    let n = f.ann_address();
+
+    let e = refusal(&mut f.s, "element.remove", json!({ "ids": [g] }));
+    assert_eq!(e.message, "address.country is set on the object ann, which would no longer inherit it; clear it first");
+    let Some(Reason::ObjectsSet { name, objects, count, kind }) = e.reason else { panic!("typed: {e:?}") };
+    assert_eq!((&*name, &*objects, count, kind), ("address.country", &["ann".to_string()][..], 1, Instance::Object));
+
+    one_step(&mut f.s, "uml.slot.clear", json!({ "object": n, "feature": "country" }));
+    one_step(&mut f.s, "element.remove", json!({ "ids": [g] }));
+    let st = f.s.doc();
+    let fields: Vec<String> = objects::slots(st, obj(st, &n)).into_iter().map(|s| objects::slot_text(st, s)).collect();
+    assert_eq!(fields, ["street = \"1 Main St\""]);
+}
+
 /// A data value's slots are checked by the objects' rules, each finding said through its holder,
 /// `Shop::ann::address::street`, and listed with the package of the object that holds it.
 #[test]

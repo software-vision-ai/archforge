@@ -1109,7 +1109,10 @@ fn apart(store: &Store, objs: &[Obj], with: Vec<Obj>, classes: &[Obj]) -> Vec<Ob
 /// [`crate::bindings::argument_removal_problem`]). A classifier of an object that stays, and a
 /// property an object's or a literal's slot holds a value of, stay, refused naming the objects, or
 /// else the literals, once every element named passes its own checks, while an empty slot goes
-/// before its property, in the same step (AR-948, [`crate::objects::removal_refusal`]); an object
+/// before its property, in the same step (AR-948, [`crate::objects::removal_refusal`]); so does a
+/// generalization, named or going with a classifier, through which alone an instance that stays
+/// inherits a feature its slot holds a value of, while an empty such slot goes in the same step
+/// (AR-940, `objects::inheritance_refusal`); an object
 /// named in the same removal goes with them, its slots before the property, while a literal an
 /// object's value names stays while that object does ([`crate::objects::named_refusal`]); a
 /// stereotype application's instance is not removed on its own (AR-962). An object that goes takes
@@ -1226,6 +1229,7 @@ pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diag
     for r in &roots {
         empty.extend(crate::objects::removal_refusal(store, "ids", *r, &doomed)?);
     }
+    empty.extend(crate::objects::inheritance_refusal(store, "ids", &gone_generalizations, &doomed)?);
     // A surviving template parameter's default, or a binding's argument, that would no longer
     // specialize its constraint once what goes has gone is refused before anything goes (AR-130).
     if let Some(why) = crate::templates::constraint_problem(store, &gone_classes, &gone_generalizations, &params) {

@@ -101,9 +101,9 @@ pub mod uml_nesting {
     pub use crate::uml_nesting::{NESTED_ADD_ID, NESTED_ROW_ID, OWNER_ID, add_nested, owner_rows};
 }
 
-/// Objects: the id stem of a classifier's Instances rows (AR-970).
+/// Objects: the id stem of a classifier's Instances rows (AR-970) and the Value field (AR-926).
 pub mod uml_objects {
-    pub use crate::uml_objects::INSTANCE_ROW_ID;
+    pub use crate::uml_objects::{INSTANCE_ROW_ID, VALUE_ID};
 }
 
 /// An object's slots: the id stem of its attributes' lines and what is typed for one (AR-954).
