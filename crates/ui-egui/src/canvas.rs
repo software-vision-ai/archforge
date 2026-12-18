@@ -12,7 +12,6 @@
 //! the bottom centre. The grid dots sit 32 units apart and thin out as the zoom falls.
 
 use archforge_diagram::figure::{CardTitle, EndMark, Lead, Tone};
-use archforge_diagram::grid::bounds_of;
 use archforge_diagram::{DIAGRAM, Grid, LabelPlace, diagram, edge, label, node};
 use archforge_mof::{Obj, Store, Uuid, Value};
 use egui::{Pos2, Rect, Sense, Stroke, StrokeKind, Vec2, pos2, vec2};
@@ -366,7 +365,7 @@ fn canvas(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) -> f32 {
     };
     shell.canvas.size = r.size();
     widgets::record_visible(ui, &mut shell.registry, "workspace.canvas", "canvas", r);
-    let bounds = shell.session.as_ref().map(|s| diagram_bounds(s.doc(), d)).unwrap_or_default();
+    let bounds = shell.session.as_ref().map(|s| diagram_bounds(s.doc(), s.view(), d)).unwrap_or_default();
     // Effective contents fit their own scene (`effective_view::canvas`) and draw no authored node.
     let effective = shell.canvas.inspecting_effective();
     if shell.canvas.fit_pending && !effective {
@@ -375,7 +374,7 @@ fn canvas(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) -> f32 {
     }
     // A node the search found comes to the centre, readable, where the authored diagram shows.
     if let Some(n) = shell.canvas.centre_on.take().filter(|_| !effective)
-        && let Some(n) = shell.session.as_ref().and_then(|s| s.doc().by_uuid(n).map(|o| bounds_of(s.doc(), o)))
+        && let Some(n) = shell.session.as_ref().and_then(|s| s.doc().by_uuid(n).map(|o| archforge_diagram::grid::drawn_bounds(s.doc(), s.view(), o)))
     {
         shell.canvas.zoom = shell.canvas.zoom.max(0.75);
         let centre = vec2((n.x + n.width / 2.0) as f32, (n.y + n.height / 2.0) as f32);
@@ -715,8 +714,8 @@ pub(crate) fn draw_scene(ui: &egui::Ui, clip: &egui::Painter, scene: &Scene<'_>,
         notations,
         kind,
         kinds,
-        boxes: refs(store, d, diagram::NODE).into_iter().map(|n| (n, model_rect(store, view, overrides, n))).collect(),
-        spreads: archforge_diagram::route::spreads(store, d, |n| model_rect(store, view, overrides, n)),
+        boxes: refs(store, d, diagram::NODE).into_iter().map(|n| (n, model_rect(store, notations, view, overrides, n))).collect(),
+        spreads: archforge_diagram::route::spreads(store, d, |n| model_rect(store, notations, view, overrides, n)),
         hovered: live.hovered,
         end_drag: live.end_drag,
         segment_drag: live.segment_drag,
@@ -793,7 +792,7 @@ fn draw_node(
     cards: &mut Vec<(Uuid, Rect)>,
 ) -> Option<(Pos2, Uuid, Uuid, Obj, bool)> {
     let (p, store, view, selection, key_status) = (d.p, d.store, d.view, d.selection, d.key_status);
-    let rect = d.drawn_rect(n);
+    let rect = d.node_rect(n);
     if !rect.is_finite() || rect.width() <= 0.0 || rect.height() <= 0.0 {
         return None;
     }
@@ -1549,7 +1548,7 @@ fn minimap(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, bounds: Optio
     {
         let store = session.doc();
         for n in refs(store, d, diagram::NODE) {
-            let b = bounds_of(store, n);
+            let b = archforge_diagram::grid::drawn_bounds(store, session.view(), n);
             let nr = Rect::from_min_size(pos2(b.x as f32, b.y as f32), vec2(b.width as f32, b.height as f32));
             if !nr.is_finite() {
                 continue;

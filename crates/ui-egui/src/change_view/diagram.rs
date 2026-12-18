@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use archforge_diagram::grid::{bounds_of, middle_of};
+use archforge_diagram::grid::{drawn_bounds, middle_of};
 use archforge_diagram::{LabelPlace, diagram, edge, label, node, node_tree};
 use archforge_mof::{Obj, Uuid, Value};
 use archforge_notations::differences::{Apart, ChangeKind, DiagramSide, DiagramSides, Difference, Placing, shown_name};
@@ -49,7 +49,7 @@ pub(super) fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, t
     let size = vec2(each, (r.bottom() - MARGIN - top - EYEBROW).max(0.0));
     let before = Rect::from_min_size(pos2(r.left() + MARGIN, top + EYEBROW), size);
     let after = before.translate(vec2(each + GUTTER, 0.0));
-    let fitted = framing(sides, vec2(each, (size.y - BAND).max(0.0)));
+    let fitted = framing(&shell.notations.view(), sides, vec2(each, (size.y - BAND).max(0.0)));
     let (framing, [on_before, on_after]) =
         navigate(shell, &ui, [("before", before, sides.before.is_some()), ("after", after, sides.after.is_some())], fitted);
     let (head, mut go) = (cards::head_before(shell), None);
@@ -221,20 +221,23 @@ pub(super) fn apart_words(apart: &Apart) -> [(String, String, String, bool); 2] 
 
 /// The one zoom and pan both sides are drawn with: what fits all either side draws into `size`.
 /// Neither comes from the project or the canvas, so how someone last looked at it is never a difference.
-fn framing(sides: &DiagramSides, size: Vec2) -> (f32, Vec2) {
+fn framing(notations: &archforge_diagram::ProjectView, sides: &DiagramSides, size: Vec2) -> (f32, Vec2) {
     let mut fitted = State::default();
     // Below the canvas's least zoom too, so both sides start with all of either in view.
-    fit(&mut fitted, size, [&sides.before, &sides.after].into_iter().flatten().filter_map(extent).reduce(Rect::union), f32::MIN_POSITIVE);
+    let all = [&sides.before, &sides.after].into_iter().flatten().filter_map(|side| extent(notations, side)).reduce(Rect::union);
+    fit(&mut fitted, size, all, f32::MIN_POSITIVE);
     (fitted.zoom, fitted.pan)
 }
 
 /// The rectangle around what `side` draws: every box, nested ones too, as nothing keeps them inside
 /// their parent, every line, whose bends can reach past the boxes, and where each line's labels were
 /// put, however far from it. A label's own size is left to the margin.
-fn extent(side: &DiagramSide) -> Option<Rect> {
+fn extent(notations: &archforge_diagram::ProjectView, side: &DiagramSide) -> Option<Rect> {
     let (store, point) = (&side.store, |(x, y): (f64, f64)| Rect::from_min_size(pos2(x as f32, y as f32), Vec2::ZERO));
     let tree = refs(store, side.diagram, diagram::NODE).into_iter().flat_map(|top| node_tree(store, top));
-    let boxes = tree.map(|n| bounds_of(store, n)).map(|b| Rect::from_min_size(pos2(b.x as f32, b.y as f32), vec2(b.width as f32, b.height as f32)));
+    let boxes = tree
+        .map(|n| drawn_bounds(store, notations, n))
+        .map(|b| Rect::from_min_size(pos2(b.x as f32, b.y as f32), vec2(b.width as f32, b.height as f32)));
     let bends = side.grid.lines().flat_map(|(_, points)| points.iter().copied());
     let labels = side.grid.lines().flat_map(|(e, points)| {
         refs(store, e, edge::LABEL).into_iter().filter_map(move |l| {
@@ -341,9 +344,10 @@ fn marks(
         let (x, y) = middle_of(points);
         label(shell, clip, p, (side, on_it, e, id), (kind, view), (Align2::CENTER_CENTER, view.to_screen(x, y)), rows, go);
     }
+    let notations = shell.notations.view();
     for n in refs(store, on_it.diagram, diagram::NODE).into_iter().flat_map(|top| node_tree(store, top)) {
         let Some((id, kind)) = kind_of(n) else { continue };
-        let area = view.rect(&bounds_of(store, n));
+        let area = view.rect(&drawn_bounds(store, &notations, n));
         // As the canvas draws no such box.
         if !area.is_finite() || area.width() <= 0.0 || area.height() <= 0.0 {
             continue;

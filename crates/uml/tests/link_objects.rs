@@ -952,3 +952,50 @@ fn a_links_line_at_an_end_not_given_yet_is_found() {
     });
     assert_eq!(found(&mut s, "link.end.line"), Vec::<Vec<String>>::new(), "undrawn");
 }
+
+/// A link a file gave no slot at all, its line drawn between two cards, is `link.end.line` at each end,
+/// about the link, the end, the line and the object the card there shows; the same link undrawn is no
+/// finding (AR-946).
+#[test]
+fn a_link_without_any_slot_is_found_only_where_its_line_is_drawn() {
+    let mut start = session();
+    let w = work(&mut start);
+    let job = run(&mut start, "uml.link.add", json!({ "association": w.job, "ends": [w.don, w.acme], "package": w.work }));
+    let (d, nodes) = diagram(&mut start, &w.work, &[&w.don, &w.acme]);
+    let (line, _) = draw(&mut start, &d, &job, &nodes[0], &nodes[1]);
+    let slotless = |st: &mut Store| {
+        for s in objects::slots(st, obj(st, &job)) {
+            st.destroy(s).unwrap();
+        }
+    };
+    let mut s = reopened(&start, slotless);
+    assert!(objects::slots(s.doc(), obj(s.doc(), &job)).is_empty(), "no slot at all");
+    let at = |end: &str, object: &str| vec![job.clone(), end.to_string(), line.clone(), object.to_string()];
+    assert_eq!(found(&mut s, "link.end.line"), [at(&w.employee, &w.don), at(&w.employer, &w.acme)]);
+    let mut s = reopened(&start, |st| {
+        slotless(st);
+        archforge_diagram::destroy_edge_with_links(st, obj(st, &line)).unwrap();
+    });
+    assert_eq!(found(&mut s, "link.end.line"), Vec::<Vec<String>>::new(), "undrawn");
+}
+
+/// A link object's end whose stale line is drawn to the card of the object the end holds, nested in a
+/// package's card, goes to that nested card when the end is set to that object, as it ended at a
+/// nested card before (AR-946).
+#[test]
+fn setting_an_end_to_its_own_object_mends_its_line_onto_a_nested_card() {
+    use archforge_diagram::edge;
+    let mut start = session();
+    let w = work(&mut start);
+    let job = run(&mut start, "uml.link.add", json!({ "association": w.job, "ends": [w.don, w.acme], "package": w.work }));
+    let (d, nodes) = diagram(&mut start, &w.work, &[&w.jim, &w.acme]);
+    let holder = run(&mut start, "diagram.place", json!({ "diagram": d, "element": w.home, "x": 800, "y": 0, "width": 600, "height": 400 }));
+    let don = run(&mut start, "diagram.place", json!({ "diagram": d, "element": w.don, "x": 840, "y": 60, "parent": holder }));
+    let (line, _) = draw(&mut start, &d, &job, &don, &nodes[1]);
+    let mut s = reopened(&start, |st| st.set(obj(st, &line), edge::SOURCE, Value::Ref(obj(st, &nodes[0]))).unwrap());
+    assert_eq!(edges(&s, &job), [[w.jim.clone(), w.acme.clone()]], "a merge left it at jim");
+    one_step(&mut s, "uml.link.reconnect", json!({ "link": job, "end": 0, "object": w.don }));
+    let st = s.doc();
+    let source = st.get(obj(st, &line), edge::SOURCE).unwrap().as_ref().unwrap();
+    assert_eq!(id_of(st, source), don, "back at don's card in the package's");
+}

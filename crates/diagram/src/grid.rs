@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use archforge_mof::{Obj, Store, Value};
 
 use crate::rules::{MAX_COORD, MAX_SIZE, real};
-use crate::{diagram, edge, node, node_tree, point};
+use crate::{DiagramView, diagram, edge, node, node_tree, point};
 
 /// A cell's side, in the logical unit.
 pub const CELL: f64 = 256.0;
@@ -155,9 +155,34 @@ pub fn middle_of(points: &[(f64, f64)]) -> (f64, f64) {
     points.first().copied().unwrap_or((0.0, 0.0))
 }
 
-/// A node's rectangle as stored.
+/// A node's rectangle as stored: what a command that writes a node's geometry reads. An interface
+/// reads where the node is drawn, [`drawn_bounds`].
 pub fn bounds_of(store: &Store, n: Obj) -> Rect {
     Rect::new(real(store, n, node::X), real(store, n, node::Y), real(store, n, node::WIDTH), real(store, n, node::HEIGHT))
+}
+
+/// The rectangle the node `n` is drawn in, the one an interface reads for it: its stored one
+/// ([`bounds_of`]), taller by the rows of its card its lines would say but, as a merge or a file
+/// leaves them, do not ([`DiagramView::card_rows_given_back`]), no taller than the card asks
+/// ([`drawn_height`]). Where it is drawn, hit, ringed, tied to, routed from, and kept clear of.
+pub fn drawn_bounds<V: DiagramView>(store: &Store, view: &V, n: Obj) -> Rect {
+    let mut b = bounds_of(store, n);
+    b.height = drawn_height(store, view, n, b.height, 1.0);
+    b
+}
+
+/// How tall the node `n` is drawn when it is `height` tall, as stored or as a gesture previews it,
+/// in the units `scale` gives a diagram unit: taller by the rows its lines give back, no taller than
+/// its card asks ([`crate::figure::Card::drawn_height`]), and `height` for a node of nothing or a card
+/// none are given back for, the cheap test first.
+pub fn drawn_height<V: DiagramView>(store: &Store, view: &V, n: Obj, height: f64, scale: f64) -> f64 {
+    let Some(e) = store.get(n, node::ELEMENT).ok().and_then(|v| v.as_ref()) else { return height };
+    let Some(d) = crate::diagram_of(store, n) else { return height };
+    let back = view.card_rows_given_back(store, e, d);
+    if back <= 0.0 {
+        return height;
+    }
+    view.card(store, e, d).map_or(height, |card| card.drawn_height(height, f64::from(back), scale))
 }
 
 /// `diagram`'s top-level nodes in drawing order: the nodes `behind` takes first, then the others,
@@ -181,14 +206,20 @@ impl Grid {
     /// ([`drawing_order`]): a notation's figure that fills its area keeps the figures placed over
     /// it in sight.
     pub fn build_with(store: &Store, diagram: Obj, behind: impl Fn(Obj) -> bool) -> Grid {
+        Grid::build_by(store, diagram, behind, |n| bounds_of(store, n))
+    }
+
+    /// [`Grid::build_with`] with each node at `bounds`: an interface's grid takes [`drawn_bounds`], so
+    /// it hits, and routes lines from, a node where it is drawn.
+    pub fn build_by(store: &Store, diagram: Obj, behind: impl Fn(Obj) -> bool, bounds: impl Fn(Obj) -> Rect) -> Grid {
         let mut nodes = Vec::new();
         let mut node_cells: BTreeMap<(i64, i64), Vec<usize>> = BTreeMap::new();
         let mut index_of: BTreeMap<Obj, usize> = BTreeMap::new();
         let tops: Vec<(Obj, Rect)> =
-            store.list(diagram, diagram::NODE).unwrap_or_default().iter().filter_map(Value::as_ref).map(|n| (n, bounds_of(store, n))).collect();
+            store.list(diagram, diagram::NODE).unwrap_or_default().iter().filter_map(Value::as_ref).map(|n| (n, bounds(n))).collect();
         for top in drawing_order(store, diagram, behind) {
             for n in node_tree(store, top) {
-                let rect = bounds_of(store, n);
+                let rect = bounds(n);
                 let i = nodes.len();
                 index_of.insert(n, i);
                 for c in rect.node_cells() {
@@ -204,7 +235,7 @@ impl Grid {
             |e: &Obj| store.get(*e, edge::TARGET).ok().and_then(|v| v.as_ref()).is_some_and(|t| store.class_of(t).ok() == Some(crate::EDGE));
         let mut middles: BTreeMap<Obj, (f64, f64)> = BTreeMap::new();
         // Where each line's ends sit along their boxes' sides, worked out once for the diagram.
-        let spreads = crate::route::spreads(store, diagram, |n| bounds_of(store, n));
+        let spreads = crate::route::spreads(store, diagram, &bounds);
         for e in all.iter().filter(|e| !on_edge(e)).chain(all.iter().filter(|e| on_edge(e))).copied() {
             let end_obj = |prop| store.get(e, prop).ok().and_then(|v| v.as_ref());
             let rect_of = |o: Option<Obj>| o.and_then(|n| index_of.get(&n)).and_then(|i| nodes.get(*i)).map(|n| n.rect);

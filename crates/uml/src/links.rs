@@ -206,7 +206,9 @@ pub fn end_object(store: &Store, l: Obj, end: Obj) -> Result<Obj, EndShape> {
     end_held(store, l, end).map(|held| held.object)
 }
 
-/// The element the card at `side` of the line `e` shows, `edge::SOURCE` or `edge::TARGET`.
+/// The element the card at `side` of the line `e` shows, `edge::SOURCE` or `edge::TARGET`, nested in
+/// another card or not. Its inverse, the cards of an element on a diagram, is
+/// `archforge_diagram::commands::nodes_showing`, which mending a line reads.
 pub(crate) fn shown_at(store: &Store, e: Obj, side: PropId) -> Option<Obj> {
     let node = store.get(e, side).ok()?.as_ref()?;
     store.get(node, archforge_diagram::node::ELEMENT).ok()?.as_ref()
@@ -642,11 +644,12 @@ pub fn reconnect(store: &mut Store, key: &str, l: Obj, end: Obj, o: Obj) -> Resu
 }
 
 /// The lines of the binary link `l` whose end `end`, holding `o`, is at another card ([`stale_lines`])
-/// moved at that end alone onto `o`'s card on their diagram, their bends dropped, and gone where it
-/// shows no card of `o`; every other line, and their other end, as they are. Refused under `key` as
+/// moved at that end alone onto `o`'s card on their diagram, nested in another card or not
+/// (`archforge_diagram::commands::nodes_showing`), their bends dropped, and gone where it shows no card
+/// of `o`; every other line, and their other end, as they are. Refused under `key` as
 /// [`SlotRule::EndShape`] about the other end where it has another shape, every line kept.
 fn mend_end(store: &mut Store, key: &str, l: Obj, end: Obj, o: Obj) -> Result<(), CommandError> {
-    use archforge_diagram::{diagram, edge, node};
+    use archforge_diagram::edge;
     let stale: Vec<StaleLine> = stale_lines(store, l).into_iter().filter(|s| s.end == end).collect();
     if stale.is_empty() {
         return Ok(());
@@ -657,13 +660,8 @@ fn mend_end(store: &mut Store, key: &str, l: Obj, end: Obj, o: Obj) -> Result<()
     }
     for s in stale {
         let Some((d, _)) = store.container(s.line).map_err(fail)? else { continue };
-        let card = store
-            .list(d, diagram::NODE)
-            .map_err(fail)?
-            .into_iter()
-            .filter_map(|n| n.as_ref())
-            .find(|n| store.get(*n, node::ELEMENT).ok().and_then(|v| v.as_ref()) == Some(o));
-        let Some(card) = card else {
+        // A card of `o` anywhere on the diagram, nested in another too, as a line's end reads one.
+        let Some(card) = archforge_diagram::commands::nodes_showing(store, d, o).into_iter().next() else {
             archforge_diagram::destroy_edge_with_links(store, s.line).map_err(fail)?;
             continue;
         };

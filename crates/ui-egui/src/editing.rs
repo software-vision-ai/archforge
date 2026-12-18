@@ -9,7 +9,7 @@
 
 use std::collections::BTreeMap;
 
-use archforge_diagram::grid::bounds_of;
+use archforge_diagram::grid::{bounds_of, drawn_bounds};
 use archforge_diagram::{Grid, Hit, ProjectView, node};
 use archforge_mof::{Obj, Store, Uuid};
 use egui::{Pos2, Rect, Stroke, StrokeKind, Vec2, pos2, vec2};
@@ -85,7 +85,7 @@ pub(crate) fn select_all(shell: &mut Shell, d: Obj) {
     let mut ids: Vec<Uuid> = Vec::new();
     let boxes =
         nodes_of(store, d).into_iter().flat_map(|top| archforge_diagram::node_tree(store, top)).map(|n| node_target(store, session.view(), n));
-    let lines: Vec<Obj> = Grid::build(store, d).lines().map(|(e, _)| line_target(store, session.view(), e)).collect();
+    let lines: Vec<Obj> = crate::canvas::grid(store, session.view(), d).lines().map(|(e, _)| line_target(store, session.view(), e)).collect();
     let labels = crate::kinds::kind_of(shell, store, d).map(|k| k.also_selects(store, &lines)).unwrap_or_default();
     for id in boxes.chain(lines).chain(labels).filter_map(|o| uuid(store, o)) {
         if !ids.contains(&id) {
@@ -143,7 +143,7 @@ fn single_selected(store: &Store, notations: &ProjectView, d: Obj, selection: &[
 /// The corner handle of the selected node under `pos`, if any.
 fn handle_at(store: &Store, notations: &ProjectView, d: Obj, selection: &[Obj], view: View, pos: Pos2) -> Option<(Obj, Corner)> {
     let n = single_selected(store, notations, d, selection).filter(|n| !notations.node_is_label(store, *n))?;
-    let ring = view.rect(&bounds_of(store, n)).expand(4.0);
+    let ring = view.rect(&drawn_bounds(store, notations, n)).expand(4.0);
     let corners = [
         (Corner::TopLeft, ring.left_top()),
         (Corner::TopRight, ring.right_top()),
@@ -192,6 +192,8 @@ pub(crate) fn preview_rects(shell: &Shell, view: View, pointer: Option<Pos2>) ->
             let delta = pointer - *from;
             for id in nodes {
                 if let Some(n) = store.by_uuid(*id) {
+                    // A preview of the stored rect the move writes; the canvas draws it grown as the
+                    // node is (`canvas::node_rect`).
                     out.insert(*id, view.rect(&bounds_of(store, n)).translate(delta));
                 }
             }
@@ -534,7 +536,7 @@ fn decide(
                 && let Some(entity) = part_of_node(kind, store, n)
                 && let (Some(node), Some(entity_id)) = (uuid(store, n), uuid(store, entity))
             {
-                let rect = view.rect(&bounds_of(store, n));
+                let rect = view.rect(&drawn_bounds(store, notations, n));
                 let y_units = (pos.y - rect.top()) / view.zoom;
                 if y_units < CARD_HEADER {
                     return Action::Rename(node, entity_id);
@@ -824,7 +826,7 @@ fn commit(shell: &mut Shell, view: View, d: Obj, pointer: Option<Pos2>, shift: b
             let store = session.doc();
             let mut ids: Vec<Uuid> = if shift { session.view().selection.iter().filter_map(|o| uuid(store, *o)).collect() } else { Vec::new() };
             for n in nodes_of(store, d) {
-                if view.rect(&bounds_of(store, n)).intersects(area)
+                if view.rect(&drawn_bounds(store, session.view(), n)).intersects(area)
                     && let Some(id) = uuid(store, node_target(store, session.view(), n))
                     && !ids.contains(&id)
                 {
@@ -844,10 +846,11 @@ fn link_target(shell: &Shell, view: View, d: Obj, at: Pos2) -> Option<Uuid> {
     if let Some(n) = node_at(shell, view, d, at) {
         return Some(n);
     }
-    let store = shell.session.as_ref()?.doc();
+    let session = shell.session.as_ref()?;
+    let store = session.doc();
     let (x, y) = view.to_canvas(at);
     let shows_element = |e: Obj| store.get(e, archforge_diagram::edge::ELEMENT).ok().and_then(|v| v.as_ref()).is_some();
-    archforge_diagram::Grid::build(store, d).hit_edge(x, y, shows_element).and_then(|e| uuid(store, e))
+    crate::canvas::grid(store, session.view(), d).hit_edge(x, y, shows_element).and_then(|e| uuid(store, e))
 }
 
 /// Whether the selection is one note link; it is removed (Delete), and true is given.
@@ -916,8 +919,10 @@ fn node_at(shell: &Shell, view: View, d: Obj, at: Pos2) -> Option<Uuid> {
     let store = session.doc();
     let kind = crate::kinds::kind_of(shell, store, d);
     let grid = crate::canvas::grid(store, session.view(), d);
-    let mut under: Vec<Obj> =
-        nodes_of(store, d).into_iter().filter(|n| part_of_node(kind, store, *n).is_some() && view.rect(&bounds_of(store, *n)).contains(at)).collect();
+    let mut under: Vec<Obj> = nodes_of(store, d)
+        .into_iter()
+        .filter(|n| part_of_node(kind, store, *n).is_some() && view.rect(&drawn_bounds(store, session.view(), *n)).contains(at))
+        .collect();
     grid.sort_drawn(&mut under);
     on_top(shell, store, &grid, under.last().copied(), at).filter(|n| part_of_node(kind, store, *n).is_some()).and_then(|n| uuid(store, n))
 }
@@ -1069,16 +1074,15 @@ pub(crate) fn overlays(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rec
         && let Some(kind) = kind
         && let Some(pointer) = ui.input(|i| i.pointer.hover_pos())
     {
-        let target = node_at(shell, view, d, pointer).and_then(|id| shell.session.as_ref()?.doc().by_uuid(id)).map(|n| {
-            let store = shell.session.as_ref().map(|s| s.doc());
-            store.map(|s| view.rect(&bounds_of(s, n))).unwrap_or(Rect::NOTHING)
-        });
+        let target = node_at(shell, view, d, pointer)
+            .and_then(|id| shell.session.as_ref()?.doc().by_uuid(id))
+            .map(|n| shell.session.as_ref().map(|s| view.rect(&drawn_bounds(s.doc(), s.view(), n))).unwrap_or(Rect::NOTHING));
         kind.live_line(&shell.cx_ref(), &paint, p, view, from_node, pointer, target);
     }
     // A note link being drawn: dashed from the note to the pointer.
     if let Some(Gesture::LinkNote { note }) = shell.canvas.gesture
         && let Some(pointer) = ui.input(|i| i.pointer.hover_pos())
-        && let Some(rect) = shell.session.as_ref().and_then(|s| s.doc().by_uuid(note).map(|n| view.rect(&bounds_of(s.doc(), n))))
+        && let Some(rect) = shell.session.as_ref().and_then(|s| s.doc().by_uuid(note).map(|n| view.rect(&drawn_bounds(s.doc(), s.view(), n))))
     {
         let start = crate::canvas::exit_point(rect, pointer);
         let z = view.zoom;
@@ -1094,7 +1098,7 @@ pub(crate) fn overlays(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rec
         let stroke = Stroke::new((1.2 * z).clamp(1.0, 2.5), p.accent);
         paint.extend(egui::Shape::dashed_line(&[fixed, pointer], stroke, 5.0 * z.max(0.5), 4.0 * z.max(0.5)));
         let target = node_at(shell, view, d, pointer).and_then(|id| shell.session.as_ref()?.doc().by_uuid(id));
-        if let Some(rect) = target.and_then(|n| shell.session.as_ref().map(|s| view.rect(&bounds_of(s.doc(), n)))) {
+        if let Some(rect) = target.and_then(|n| shell.session.as_ref().map(|s| view.rect(&drawn_bounds(s.doc(), s.view(), n)))) {
             paint.rect_stroke(rect.expand(3.0), 6.0, Stroke::new(2.0, p.accent), StrokeKind::Outside);
         }
     }
@@ -1119,7 +1123,7 @@ pub(crate) fn overlays(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rec
                 .filter(|n| is_selected(store, s.view(), selection, *n))
                 .filter_map(|n| {
                     let id = uuid(store, n)?;
-                    Some((n, id, overrides.get(&id).copied().unwrap_or_else(|| view.rect(&bounds_of(store, n)))))
+                    Some((n, id, archforge_shell_api::canvas::node_rect(store, s.view(), &view, overrides, n)))
                 })
                 .collect();
             let single = match selected.as_slice() {
@@ -1132,7 +1136,8 @@ pub(crate) fn overlays(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rec
                 _ => None,
             };
             let many: Vec<(Uuid, Rect)> = if selected.len() >= 2 { selected.iter().map(|(_, id, rect)| (*id, *rect)).collect() } else { Vec::new() };
-            let rename_rect = shell.canvas.rename.as_ref().and_then(|rn| store.by_uuid(rn.node)).map(|n| view.rect(&bounds_of(store, n)));
+            let rename_rect =
+                shell.canvas.rename.as_ref().and_then(|rn| store.by_uuid(rn.node)).map(|n| view.rect(&drawn_bounds(store, s.view(), n)));
             (single, many, rename_rect, note)
         }
         None => (None, Vec::new(), None, None),
@@ -1161,10 +1166,9 @@ pub(crate) fn overlays(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rec
         rename_field(shell, ui, p, rect, view.zoom);
     }
     crate::notation_ui::overlays(shell, ui, Layer::Rows, &on);
-    let note_rect = shell
-        .session
-        .as_ref()
-        .and_then(|s| shell.canvas.note_edit.as_ref().and_then(|ne| s.doc().by_uuid(ne.node)).map(|n| view.rect(&bounds_of(s.doc(), n))));
+    let note_rect = shell.session.as_ref().and_then(|s| {
+        shell.canvas.note_edit.as_ref().and_then(|ne| s.doc().by_uuid(ne.node)).map(|n| view.rect(&drawn_bounds(s.doc(), s.view(), n)))
+    });
     if let Some(rect) = note_rect {
         note_field(shell, ui, p, rect, view.zoom);
     }
@@ -1192,7 +1196,7 @@ fn selected_line(
     }
     let (_, edges, _) = archforge_diagram::views_of(store, *element);
     let edge = edges.into_iter().find(|e| store.container(*e).ok().flatten().is_some_and(|(c, _)| c == d))?;
-    let route = Grid::build(store, d).line(edge)?.to_vec();
+    let route = crate::canvas::grid(store, view, d).line(edge)?.to_vec();
     let line = view.of_element(store, *element).and_then(|n| n.line(store, *element)).unwrap_or_default();
     Some((uuid(store, *element)?, route, [line.ends[0].mark, line.ends[1].mark]))
 }

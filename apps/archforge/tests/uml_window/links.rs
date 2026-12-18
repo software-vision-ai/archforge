@@ -523,6 +523,63 @@ fn a_link_objects_card_drawn_between_stacked_objects_clears_every_card() {
     }
 }
 
+/// The Link tool keeps a link object's new card off another card as that card is drawn: the place
+/// above the new line's middle, clear of the card walk's node but under the end row its stale line
+/// gives back, is taken, so the card goes beside the ends (AR-946).
+#[test]
+fn a_link_objects_card_drawn_by_the_link_tool_clears_a_card_drawn_taller() {
+    let (mut h, ids) = family(ThemeKind::Light);
+    run(&mut h, "diagram.move", json!({ "nodes": [ids["card:don"], ids["card:jim"]], "dx": 0, "dy": 300 }));
+    run(&mut h, "diagram.move", json!({ "nodes": [ids["card:rex"]], "dx": 450, "dy": 300 }));
+    let w = run(&mut h, "uml.association-class.add", json!({ "name": "Walk", "from": ids["Person"], "to": ids["Dog"] }));
+    for (end, role) in [(0, "walker"), (1, "pet")] {
+        run(&mut h, "uml.association.set-end", json!({ "association": w, "end": end, "role": role }));
+    }
+    let walk = run(&mut h, "uml.link.add", json!({ "association": w, "ends": [ids["don"], ids["rex"]] }));
+    run(&mut h, "diagram.connect", json!({ "diagram": ids["diagram"], "element": walk, "source": ids["card:don"], "target": ids["card:rex"] }));
+    let card = run(&mut h, "diagram.place", json!({ "diagram": ids["diagram"], "element": walk, "x": 700, "y": 40 }));
+    run(&mut h, "uml.association-class.add", json!({ "name": "Friendship", "from": ids["Person"], "to": ids["Person"] }));
+    merged(&mut h, &ids, |st, by_id| {
+        let (l, jim) = (by_id(st, &walk), by_id(st, &ids["jim"]));
+        let walker = archforge_uml::nary::ends(st, by_id(st, &w))[0];
+        let held = archforge_uml::objects::slots(st, l)
+            .into_iter()
+            .find(|s| st.get(*s, archforge_uml::slot::DEFINING_FEATURE).unwrap().as_ref() == Some(walker))
+            .unwrap();
+        let value = st.list(held, archforge_uml::slot::VALUE).unwrap()[0].as_ref().unwrap();
+        st.set(value, archforge_uml::instance_value::INSTANCE, archforge_mof::Value::Ref(jim)).unwrap();
+    });
+    let placed = |h: &Harness<'static, Shell>| {
+        let s = h.state().session.as_ref().unwrap();
+        let made = *s.view().selection.first().expect("the link object drawn is selected");
+        let node = archforge_diagram::views_of(s.doc(), made).2.into_iter().next().expect("its card");
+        rect_of(h, &format!("workspace.canvas.node.{}", s.doc().uuid(node).unwrap()))
+    };
+    // Where the card goes with nothing in the way: above the line's middle.
+    draw(&mut h, &ids, "card:don", "card:jim");
+    assert_eq!(notice(&h), None);
+    let above = placed(&h);
+    assert!(above.bottom() < rect_of(&h, &format!("workspace.canvas.node.{}", ids["card:don"])).center().y, "above the line: {above:?}");
+    h.state_mut().session.as_mut().unwrap().undo().unwrap();
+    h.run();
+    // walk's card just over that place: its node clear of it, the row its line gives back on it.
+    let st = h.state().session.as_ref().unwrap().doc();
+    let stored = archforge_diagram::grid::bounds_of(st, st.by_uuid(archforge_mof::Uuid::parse(&card).unwrap()).unwrap()).height as f32;
+    let drawn = rect_of(&h, &format!("workspace.canvas.node.{card}"));
+    let grown = drawn.height() - stored;
+    assert!(grown > 4.0, "drawn {drawn:?} taller than its node, {stored} high");
+    let top = above.top() - grown / 2.0 - stored;
+    run(&mut h, "diagram.move", json!({ "nodes": [card], "dx": above.center().x - drawn.center().x, "dy": top - drawn.top() }));
+    h.run();
+    let drawn = rect_of(&h, &format!("workspace.canvas.node.{card}"));
+    let node = egui::Rect::from_min_size(drawn.min, egui::vec2(drawn.width(), stored));
+    assert!(!node.intersects(above) && drawn.intersects(above), "its node {node:?} clear of {above:?}, drawn {drawn:?} on it");
+    draw(&mut h, &ids, "card:don", "card:jim");
+    assert_eq!(notice(&h), None);
+    let made = placed(&h);
+    assert!(!made.intersects(drawn), "{made:?} lies on walk's card as drawn, {drawn:?}");
+}
+
 /// The Link tool let go on empty canvas, and started or ended at a class, adds nothing and says what
 /// a link joins; the Relationship tool started or ended at an object says which tool joins those.
 #[test]

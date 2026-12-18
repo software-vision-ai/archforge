@@ -196,8 +196,9 @@ fn node_in(store: &Store, p: &Params, key: &str, d: Obj) -> Result<Obj, CommandE
     Ok(n)
 }
 
-/// The nodes of the diagram that show `element`, children included.
-fn nodes_showing(store: &Store, d: Obj, element: Obj) -> Vec<Obj> {
+/// The nodes of the diagram `d` that show `element`, nested ones included: the inverse of a node's
+/// element, as a line's end reads it.
+pub fn nodes_showing(store: &Store, d: Obj, element: Obj) -> Vec<Obj> {
     store.referrers(element).into_iter().filter(|(n, prop)| *prop == node::ELEMENT && diagram_of(store, *n) == Some(d)).map(|(n, _)| n).collect()
 }
 

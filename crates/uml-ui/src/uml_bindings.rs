@@ -15,7 +15,6 @@
 //! selectors, each written as one undo step when picked (`uml.template-binding.set`); another
 //! template opens the draft over the binding, its arguments to pick before Apply.
 
-use archforge_diagram::grid::bounds_of;
 use archforge_mof::{Obj, Store, Uuid};
 use archforge_uml::bindings;
 use archforge_uml::templates::{self, Kind};
@@ -125,8 +124,9 @@ pub fn draft_line(cx: &CtxRef, d: Obj) -> Option<(Uuid, Uuid)> {
 /// previews them.
 pub(crate) fn draw_draft(cx: &CtxRef, ui: &egui::Ui, on: &archforge_shell_api::notation_ui::Overlaid<'_>) {
     let Some((from, to)) = draft_line(cx, on.d) else { return };
-    let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
-    let rect = |id: Uuid| on.overrides.get(&id).copied().or_else(|| store.by_uuid(id).map(|n| on.view.rect(&bounds_of(store, n))));
+    let Some(session) = cx.session.as_ref() else { return };
+    let store = session.doc();
+    let rect = |id: Uuid| store.by_uuid(id).map(|n| archforge_shell_api::canvas::node_rect(store, session.view(), &on.view, on.overrides, n));
     if let (Some(a), Some(b)) = (rect(from), rect(to)) {
         paint_draft(&ui.painter().with_clip_rect(on.r), on.p, a, b, on.view.zoom);
     }

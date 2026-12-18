@@ -351,7 +351,7 @@ pub fn drawn_alone_at(
 ) -> (Vec<String>, Vec<(String, egui::Rect)>, usize) {
     let store = session.doc();
     let Some(diagram) = Uuid::parse(d).and_then(|id| store.by_uuid(id)) else { return (Vec::new(), Vec::new(), 0) };
-    let grid = archforge_diagram::Grid::build(store, diagram);
+    let grid = crate::canvas::grid(store, session.view(), diagram);
     let area = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, 700.0));
     let view = crate::canvas::View { origin: area.min, pan: egui::Vec2::ZERO, zoom: 1.0 };
     let badges = std::cell::Cell::new(0);

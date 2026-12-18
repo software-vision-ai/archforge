@@ -144,7 +144,8 @@ pub fn on_diagram(store: &Store, d: Obj, e: Obj) -> bool {
     nodes_of(store, d).into_iter().any(|n| element_of(store, n) == Some(e))
 }
 
-/// A node's rectangle in diagram units.
+/// A node's rectangle in diagram units as stored, which a gesture that writes its geometry, as a
+/// resize, starts from; where it is drawn is [`crate::canvas::node_rect`].
 pub fn unit_rect(store: &Store, n: Obj) -> Rect {
     let b = bounds_of(store, n);
     Rect::from_min_size(pos2(b.x as f32, b.y as f32), vec2(b.width as f32, b.height as f32))

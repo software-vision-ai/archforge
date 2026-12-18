@@ -225,6 +225,17 @@ fn link_ends_of(store: &Store, classifiers: &[Obj]) -> BTreeSet<Obj> {
     associations.flat_map(|a| with_generals(store, *a)).flat_map(|a| crate::nary::ends(store, a)).collect()
 }
 
+/// What each line of the link `l` that ends at another card than its end holds is about
+/// ([`crate::links::stale_lines`]): the link, its end, the line, the object the end holds where it
+/// holds one, then the one the line's card shows.
+fn lines_elsewhere(store: &Store, l: Obj) -> Vec<Vec<Obj>> {
+    let about = |stale: crate::links::StaleLine| {
+        let held = crate::links::end_object(store, l, stale.end).ok();
+        [[l, stale.end, stale.line].as_slice(), held.as_slice(), stale.shows.as_slice()].concat()
+    };
+    crate::links::stale_lines(store, l).into_iter().map(about).collect()
+}
+
 /// The findings of the objects and the links in `store` read at `at`.
 pub fn findings(store: &Store, at: &Inspected) -> Vec<Finding> {
     let (mut out, mut links, mut redefined) = (Vec::new(), BTreeMap::<Obj, BTreeSet<Obj>>::new(), BTreeMap::new());
@@ -233,6 +244,12 @@ pub fn findings(store: &Store, at: &Inspected) -> Vec<Finding> {
     for o in store.alive().filter(|o| guarded(store, *o)) {
         let held = slots(store, o);
         if held.is_empty() {
+            // A link given no end yet is no finding, but its line drawn to a card is.
+            if crate::links::is_link(store, o) {
+                for about in lines_elsewhere(store, o) {
+                    find(LINK_LINE, FindingStatus::Violation, &about);
+                }
+            }
             continue;
         }
         let literal = store.class_of(o).ok() == Some(ENUMERATION_LITERAL);
@@ -303,10 +320,8 @@ pub fn findings(store: &Store, at: &Inspected) -> Vec<Finding> {
                 Err(_) => find(LINK_SHAPE, FindingStatus::Violation, &[o, end]),
             }
         }
-        // The link, its end, the line, the object the end holds, then the one the line's card shows.
-        for stale in crate::links::stale_lines(store, o) {
-            let held = crate::links::end_object(store, o, stale.end).ok();
-            find(LINK_LINE, FindingStatus::Violation, &[[o, stale.end, stale.line].as_slice(), held.as_slice(), stale.shows.as_slice()].concat());
+        for about in lines_elsewhere(store, o) {
+            find(LINK_LINE, FindingStatus::Violation, &about);
         }
     }
     let mut literals = BTreeMap::new();

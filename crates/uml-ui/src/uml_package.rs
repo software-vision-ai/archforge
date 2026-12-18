@@ -12,7 +12,6 @@
 //! gives way to the name at the body's top left (AR-571).
 
 use archforge_diagram::figure::Tone;
-use archforge_diagram::grid::bounds_of;
 use archforge_diagram::node;
 use archforge_mof::{Obj, Store, Uuid};
 use archforge_uml::defaults::{BindingProblem, DefaultDiagram};
@@ -242,7 +241,7 @@ pub fn preview(store: &Store, notations: &archforge_diagram::ProjectView, d: Obj
     let all = grid.visible(archforge_diagram::Rect::new(-1.0e9, -1.0e9, 2.0e9, 2.0e9));
     let mut boxes: Vec<(Rect, MiniLook, Vec<usize>)> = Vec::new();
     for n in &all.nodes {
-        let b = bounds_of(store, *n);
+        let b = archforge_diagram::grid::drawn_bounds(store, notations, *n);
         let r = Rect::from_min_size(pos2(b.x as f32, b.y as f32), vec2(b.width as f32, b.height as f32));
         if !r.is_finite() || r.width() <= 0.0 || r.height() <= 0.0 {
             continue;

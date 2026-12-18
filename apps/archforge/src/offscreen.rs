@@ -2373,7 +2373,8 @@ fn sample_reuse(shell: &mut Shell) -> Result<(), String> {
 fn sample_supplier(shell: &mut Shell) -> Result<(), String> {
     let d = shell.canvas.active.ok_or("no diagram is open")?;
     let (diagram, order, at) = {
-        let store = shell.session.as_ref().ok_or("no project is open")?.doc();
+        let session = shell.session.as_ref().ok_or("no project is open")?;
+        let store = session.doc();
         let diagram = store.by_uuid(d).ok_or("the diagram")?;
         let nodes = store.list(diagram, archforge_diagram::diagram::NODE).map_err(|e| e.to_string())?;
         let of_order = |n: &archforge_mof::Obj| {
@@ -2384,7 +2385,7 @@ fn sample_supplier(shell: &mut Shell) -> Result<(), String> {
                 .is_some_and(|e| archforge_core::name_of(store, e) == "Order")
         };
         let order = nodes.iter().filter_map(|v| v.as_ref()).find(of_order).ok_or("no card of Order")?;
-        let bounds = archforge_shell_api::canvas::diagram_bounds(store, diagram).ok_or("the diagram is empty")?;
+        let bounds = archforge_shell_api::canvas::diagram_bounds(store, session.view(), diagram).ok_or("the diagram is empty")?;
         (diagram, store.uuid(order).map_err(|e| e.to_string())?, (f64::from(bounds.right()) + 80.0, f64::from(bounds.top()) + 40.0))
     };
     if let Some(uml) = uml_mut(testing::notation_states(shell)) {

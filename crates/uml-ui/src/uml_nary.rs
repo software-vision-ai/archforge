@@ -326,7 +326,7 @@ pub(crate) fn finish(cx: &mut Ctx, d: Obj) {
     let store = session.doc();
     let Some(diagram) = uuid(store, d) else { return };
     let picked: Vec<Uuid> = ends.iter().map(|e| e.node).collect();
-    let Some(place) = diamond_place(&cards(store, &picked)) else { return };
+    let Some(place) = diamond_place(&cards(store, session.view(), &picked)) else { return };
     let classes: Vec<String> = ends.iter().map(|e| e.class.to_string()).collect();
     let nodes: Vec<String> = ends.iter().map(|e| e.node.to_string()).collect();
     let out = session.batch(&tr("Add n-ary association"), |b| {
@@ -518,8 +518,8 @@ fn draw_draft(cx: &Ctx, paint: &egui::Painter, p: &Palette, view: View, d: Obj, 
     Preview { nodes: &nodes, texts: &texts, diamond_from: 2, takes: &takes }.draw(cx, paint, p, view, d, pointer);
 }
 
-pub(crate) fn cards(store: &Store, nodes: &[Uuid]) -> Vec<archforge_diagram::Rect> {
-    nodes.iter().filter_map(|n| store.by_uuid(*n)).map(|n| archforge_diagram::grid::bounds_of(store, n)).collect()
+pub(crate) fn cards(store: &Store, notations: &archforge_diagram::ProjectView, nodes: &[Uuid]) -> Vec<archforge_diagram::Rect> {
+    nodes.iter().filter_map(|n| store.by_uuid(*n)).map(|n| archforge_diagram::grid::drawn_bounds(store, notations, n)).collect()
 }
 
 /// A figure drawn click by click, as the canvas previews it (A3), nothing of it in the model: a
@@ -548,7 +548,7 @@ impl Preview<'_> {
             let (x, y) = view.to_canvas(at);
             match archforge_shell_api::editing::hit(store, notations, &grid, x, y) {
                 Some(archforge_diagram::Hit::Node(n)) if (self.takes)(uuid(store, n)?) => {
-                    Some(view.rect(&archforge_diagram::grid::bounds_of(store, n)))
+                    Some(view.rect(&archforge_diagram::grid::drawn_bounds(store, notations, n)))
                 }
                 _ => None,
             }
@@ -556,7 +556,7 @@ impl Preview<'_> {
         if let Some(t) = target {
             paint.rect_stroke(t.expand(3.0), 6.0, Stroke::new(2.0, p.accent), StrokeKind::Outside);
         }
-        let units = cards(store, self.nodes);
+        let units = cards(store, notations, self.nodes);
         let rects: Vec<Rect> = units.iter().map(|r| view.rect(r)).collect();
         if rects.len() < self.diamond_from {
             let towards = |from: Pos2| pointer.map(|at| target.map_or(at, |t| exit_point(t, from)));
@@ -647,8 +647,9 @@ fn selected(cx: &Ctx) -> Option<Obj> {
 /// drags onto another class or object; the diamond's end does not move.
 fn leg_handles(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, view: View, d: Obj) {
     let Some(a) = selected(cx) else { return };
-    let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
-    let grid = archforge_diagram::Grid::build(store, d);
+    let Some(session) = cx.session.as_ref() else { return };
+    let store = session.doc();
+    let grid = archforge_shell_api::canvas::grid(store, session.view(), d);
     let hint = crate::uml_ui::moves_end(store, a);
     let mut handles: Vec<(usize, Uuid, Pos2, Pos2)> = Vec::new();
     for (i, end) in legs(store, a) {
@@ -1464,7 +1465,7 @@ pub fn put_recommends(cx: &mut Ctx, drawn: bool) -> Result<std::collections::BTr
             let rects: Vec<archforge_diagram::Rect> = [&customer_node, &product_node, &catalog_node]
                 .iter()
                 .filter_map(|n| Uuid::parse(n).and_then(|u| store.by_uuid(u)))
-                .map(|n| archforge_diagram::grid::bounds_of(store, n))
+                .map(|n| archforge_diagram::grid::drawn_bounds(store, session.view(), n))
                 .collect();
             diamond_place(&rects).ok_or("the diamond's place")?
         };

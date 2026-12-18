@@ -13,7 +13,7 @@ use serde_json::json;
 use crate::er_state::er;
 use archforge_shell_api::canvas::{CARD_FIRST_ROW, CARD_ROW, Tool};
 use archforge_shell_api::cx::Ctx;
-use archforge_shell_api::editing::{NodeRename, element_of, nodes_of, on_diagram, place_with_lines_cx, select_cx, unit_rect, uuid};
+use archforge_shell_api::editing::{NodeRename, element_of, nodes_of, on_diagram, place_with_lines_cx, select_cx, uuid};
 use archforge_shell_api::i18n::tr;
 
 /// A new entity's node: the design's width, and its height without columns.
@@ -188,8 +188,10 @@ fn free_place(cx: &Ctx, schema: Obj) -> Option<(Uuid, f64, f64)> {
         return None;
     }
     let nodes = nodes_of(store, d);
-    let (x, y) = match nodes.iter().map(|n| unit_rect(store, *n)).filter(|r| r.is_finite()).max_by(|a, b| a.right().total_cmp(&b.right())) {
-        Some(r) => ((r.right() + 40.0) as f64, r.top() as f64),
+    let drawn =
+        nodes.iter().map(|n| archforge_diagram::grid::drawn_bounds(store, session.view(), *n)).filter(|r| r.x.is_finite() && r.width.is_finite());
+    let (x, y) = match drawn.max_by(|a, b| (a.x + a.width).total_cmp(&(b.x + b.width))) {
+        Some(r) => (r.x + r.width + 40.0, r.y),
         None => (40.0, 40.0),
     };
     Some((uuid(store, d)?, x, y))

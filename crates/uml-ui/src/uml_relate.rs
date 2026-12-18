@@ -908,7 +908,7 @@ pub(crate) fn connect_class(cx: &mut Ctx, d: Obj, from: (Obj, Uuid), to: (Obj, U
         cx.canvas.notice = Some(tr("No free name is left"));
         return;
     };
-    let rect_of = |node: Uuid| store.by_uuid(node).map(|n| archforge_diagram::grid::bounds_of(store, n));
+    let rect_of = |node: Uuid| store.by_uuid(node).map(|n| archforge_diagram::grid::drawn_bounds(store, session.view(), n));
     let to_rect = match &new {
         Some((_, (x, y, w, h))) => Some(archforge_diagram::Rect::new(*x, *y, *w, *h)),
         None => rect_of(to.1),
@@ -2084,7 +2084,7 @@ pub(crate) fn line_with_card_extras(
 fn tie(paint: &egui::Painter, d: &Drawing<'_>, element: Obj, points: &[Pos2], selected: bool) -> Option<Rect> {
     let (p, z) = (d.p, d.view.zoom);
     // Where the card is drawn, taller than its node for rows a line gives back.
-    let rect = d.drawn_rect(card_here(d, element)?);
+    let rect = d.node_rect(card_here(d, element)?);
     let middle = along(points, 0.5);
     let from = exit_point(rect, middle);
     if !from.is_finite() || !middle.is_finite() || rect.contains(middle) {
@@ -2172,7 +2172,7 @@ fn room_beside(d: &Drawing<'_>, edge: Obj, x: f32, (top, bottom): (f32, f32), ga
     for end in [archforge_diagram::edge::SOURCE, archforge_diagram::edge::TARGET] {
         let Some(node) = d.store.get(edge, end).ok().and_then(|v| v.as_ref()) else { continue };
         // Where the card is drawn, taller than its node for rows a line gives back.
-        let card = d.drawn_rect(node).expand(gap);
+        let card = d.node_rect(node).expand(gap);
         if card.bottom() < top || card.top() > bottom {
             continue;
         }

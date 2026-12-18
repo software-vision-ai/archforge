@@ -2200,7 +2200,7 @@ pub fn put_nested_priority(cx: &mut Ctx) -> Result<(String, String), String> {
         .into_iter()
         .find(|n| archforge_diagram::diagram_of(store, *n) == Some(diagram))
         .ok_or("Order's card")?;
-    let b = archforge_diagram::grid::bounds_of(store, node);
+    let b = archforge_diagram::grid::drawn_bounds(store, session.view(), node);
     let order = store.uuid(order).map_err(|e| e.to_string())?.to_string();
     let id = |v: serde_json::Value| v["id"].as_str().unwrap_or_default().to_string();
     let mut priority = String::new();

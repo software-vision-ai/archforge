@@ -825,28 +825,10 @@ pub struct Drawing<'a> {
 }
 
 impl Drawing<'_> {
-    /// A node's rectangle on screen: the gesture's preview when it has one, else as stored.
+    /// Where the node `n` is drawn on screen ([`node_rect`]): the one rect its card is painted, hit
+    /// and ringed in, and what the kinds draw on it, a line's tie to it and a title beside it take.
     pub fn node_rect(&self, n: Obj) -> Rect {
-        self.store.uuid(n).ok().and_then(|id| self.overrides.get(&id).copied()).unwrap_or_else(|| self.view.rect(&bounds_of(self.store, n)))
-    }
-
-    /// Where the card of the node `n` is drawn: its node's rect ([`Drawing::node_rect`]), taller by the
-    /// rows its lines would say but, as a merge or a file leaves them, do not, no taller than the card
-    /// asks ([`archforge_diagram::figure::Card::drawn_height`]). The one rect a card is drawn in: its
-    /// paint, its hit, its widget, what the kinds draw on it and a line's tie to it all take it.
-    pub fn drawn_rect(&self, n: Obj) -> Rect {
-        use archforge_diagram::DiagramView;
-        let mut rect = self.node_rect(n);
-        let Some(e) = self.store.get(n, node::ELEMENT).ok().and_then(|v| v.as_ref()) else { return rect };
-        let back = self.notations.card_rows_given_back(self.store, e, self.diagram);
-        if back > 0.0
-            && let Some(card) = self.notations.card(self.store, e, self.diagram)
-        {
-            let z = f64::from(self.view.zoom);
-            let drawn = card.drawn_height(f64::from(rect.height()), f64::from(back), z);
-            rect.max.y = rect.top() + drawn as f32;
-        }
-        rect
+        node_rect(self.store, self.notations, self.view, self.overrides, n)
     }
 
     /// The kinds asked in turn what they draw of a card or a line, and the links between nodes: the
@@ -1002,11 +984,12 @@ pub fn element_of(store: &Store, o: Obj, prop: archforge_mof::PropId) -> Option<
     store.get(o, prop).ok().and_then(|v| v.as_ref()).filter(|e| store.is_alive(*e))
 }
 
-/// The rectangle around every node of the diagram, in diagram units, or none when it has none.
-pub fn diagram_bounds(store: &Store, d: Obj) -> Option<Rect> {
+/// The rectangle around every node of the diagram where it is drawn, in diagram units, or none when
+/// it has none.
+pub fn diagram_bounds(store: &Store, notations: &archforge_diagram::ProjectView, d: Obj) -> Option<Rect> {
     let mut out: Option<Rect> = None;
     for n in refs(store, d, diagram::NODE) {
-        let b = bounds_of(store, n);
+        let b = archforge_diagram::grid::drawn_bounds(store, notations, n);
         let r = Rect::from_min_size(pos2(b.x as f32, b.y as f32), vec2(b.width as f32, b.height as f32));
         if !r.is_finite() {
             continue;
@@ -1057,20 +1040,45 @@ pub fn fit(state: &mut State, size: Vec2, bounds: Option<Rect>, least: f32) {
 /// The index of diagram `d` as the canvas draws and hits it: the nodes their notations draw behind
 /// (a card that stands behind others) under the other figures, each group in stored order, so a
 /// card or a note placed over such a card stays in sight and takes the press (AR-570). The store's
-/// order is untouched.
+/// order is untouched. Each node is where it is drawn ([`archforge_diagram::grid::drawn_bounds`]),
+/// so a press, a line's end and a route meet the card as it is painted.
 pub fn grid(store: &Store, notations: &archforge_diagram::ProjectView, d: Obj) -> Grid {
-    Grid::build_with(store, d, |n| notations.node_drawn_behind(store, n))
+    Grid::build_by(store, d, |n| notations.node_drawn_behind(store, n), |n| archforge_diagram::grid::drawn_bounds(store, notations, n))
 }
 
-/// A node's rectangle in diagram coordinates: as stored, or a gesture's preview turned back from
-/// the screen. Lines are routed from these, so panning and zooming route nothing anew.
-pub fn model_rect(store: &Store, view: &View, overrides: &std::collections::BTreeMap<Uuid, Rect>, n: Obj) -> archforge_diagram::Rect {
+/// Where the node `n` is drawn on screen, the one rect the interface reads for a node: a gesture's
+/// preview of its stored rect when it has one, else its stored rect, taller by the rows its lines give
+/// back ([`archforge_diagram::grid::drawn_bounds`]). A gesture that writes a node's geometry reads the
+/// stored rect ([`crate::editing::unit_rect`]).
+pub fn node_rect(
+    store: &Store,
+    notations: &archforge_diagram::ProjectView,
+    view: &View,
+    overrides: &std::collections::BTreeMap<Uuid, Rect>,
+    n: Obj,
+) -> Rect {
+    let mut rect = store.uuid(n).ok().and_then(|id| overrides.get(&id).copied()).unwrap_or_else(|| view.rect(&bounds_of(store, n)));
+    let drawn = archforge_diagram::grid::drawn_height(store, notations, n, f64::from(rect.height()), f64::from(view.zoom));
+    rect.max.y = rect.top() + drawn as f32;
+    rect
+}
+
+/// A node's rectangle in diagram coordinates where it is drawn ([`node_rect`]), turned back from the
+/// screen. Lines are routed from these, so panning and zooming route nothing anew.
+pub fn model_rect(
+    store: &Store,
+    notations: &archforge_diagram::ProjectView,
+    view: &View,
+    overrides: &std::collections::BTreeMap<Uuid, Rect>,
+    n: Obj,
+) -> archforge_diagram::Rect {
     match store.uuid(n).ok().and_then(|id| overrides.get(&id)) {
         Some(r) => {
             let (x, y) = view.to_canvas(r.min);
-            archforge_diagram::Rect::new(x, y, f64::from(r.width() / view.zoom), f64::from(r.height() / view.zoom))
+            let height = archforge_diagram::grid::drawn_height(store, notations, n, f64::from(r.height() / view.zoom), 1.0);
+            archforge_diagram::Rect::new(x, y, f64::from(r.width() / view.zoom), height)
         }
-        None => bounds_of(store, n),
+        None => archforge_diagram::grid::drawn_bounds(store, notations, n),
     }
 }
 
@@ -1452,7 +1460,7 @@ pub fn edge_points(d: &Drawing<'_>, e: Obj) -> Option<Vec<Pos2>> {
     } else if let Some(route) = dragged {
         route.iter().map(|(x, y)| view.to_screen(*x, *y)).collect()
     } else {
-        let rect_of = |n: Obj| model_rect(store, view, d.overrides, n);
+        let rect_of = |n: Obj| model_rect(store, d.notations, view, d.overrides, n);
         let via: Vec<(f64, f64)> = refs(store, e, edge::WAYPOINT).into_iter().map(|w| (real(store, w, point::X), real(store, w, point::Y))).collect();
         let way = archforge_diagram::route::way_of(store, e);
         // The other cards and notes on the diagram, which an avoiding line goes around.
