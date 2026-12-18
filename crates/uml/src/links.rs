@@ -206,15 +206,43 @@ pub fn end_object(store: &Store, l: Obj, end: Obj) -> Result<Obj, EndShape> {
     end_held(store, l, end).map(|held| held.object)
 }
 
-/// The element the card at `side` of the line `e` shows, `edge::SOURCE` or `edge::TARGET`, nested in
-/// another card or not. Its inverse, the cards of an element on a diagram, is
-/// `archforge_diagram::commands::nodes_showing`, which mending a line reads.
-pub(crate) fn shown_at(store: &Store, e: Obj, side: PropId) -> Option<Obj> {
-    let node = store.get(e, side).ok()?.as_ref()?;
+/// The card at `side` of the line `e`, `edge::SOURCE` or `edge::TARGET`: a node of the line's own
+/// diagram that is there, nested in another or not, a note's among them. None where a damaged file
+/// or a merge left that side at nothing, at something gone, at something that is no node, as a line,
+/// or at a node of another diagram.
+fn card_at(store: &Store, e: Obj, side: PropId) -> Option<Obj> {
+    let node = store.get(e, side).ok()?.as_ref().filter(|n| store.is_alive(*n) && store.class_of(*n).ok() == Some(archforge_diagram::NODE))?;
+    let here = archforge_diagram::diagram_of(store, e)?;
+    (archforge_diagram::diagram_of(store, node) == Some(here)).then_some(node)
+}
+
+/// The two cards the line `e` joins, at its source then at its target, where it is drawn between two
+/// cards of its diagram, nested in another or not, a note's among them; none where a damaged file or
+/// a merge left either side at nothing, at something gone, at something that is no node, as a line,
+/// or at a node of another diagram. The one test of what a line shows at its ends: a link object's
+/// card leaves an end's row to its line only where every line of it there is drawable and shows that
+/// end's object (`crate::figures`), and a line that is not is `link.end.line` at the side without a
+/// card ([`stale_lines`]), kept by an edit of the other end ([`reconnect`]).
+pub fn drawable(store: &Store, e: Obj) -> Option<(Obj, Obj)> {
+    use archforge_diagram::edge;
+    card_at(store, e, edge::SOURCE).zip(card_at(store, e, edge::TARGET))
+}
+
+/// What the card at `side` of the line `e` shows, `edge::SOURCE` or `edge::TARGET`, where the line is
+/// [`drawable`]: none for a line that is not, or for a card of nothing, as a note.
+pub(crate) fn drawn_showing(store: &Store, e: Obj, side: PropId) -> Option<Obj> {
+    let (source, target) = drawable(store, e)?;
+    shown_by(store, if side == archforge_diagram::edge::SOURCE { source } else { target })
+}
+
+/// What the card `node` shows, none for a note. Its inverse, the cards of an element on a diagram,
+/// is `archforge_diagram::commands::nodes_showing`, which mending a line reads.
+fn shown_by(store: &Store, node: Obj) -> Option<Obj> {
     store.get(node, archforge_diagram::node::ELEMENT).ok()?.as_ref()
 }
 
-/// A line of a link that ends at the card of another object than its end holds ([`stale_lines`]).
+/// A line of a link that ends at the card of another object than its end holds, or at no card of its
+/// diagram ([`stale_lines`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StaleLine {
     /// The line, a binary link's or an n-ary link's leg.
@@ -223,7 +251,10 @@ pub struct StaleLine {
     pub end: Obj,
     /// That side of the line, `edge::SOURCE` or `edge::TARGET`.
     pub side: PropId,
-    /// What the card at that side shows, none for a card of nothing.
+    /// The card at that side, none where the line has no card of its diagram there, so that it cannot
+    /// be drawn ([`drawable`]).
+    pub card: Option<Obj>,
+    /// What the card at that side shows, none for a card of nothing or for no card.
     pub shows: Option<Obj>,
 }
 
@@ -232,37 +263,41 @@ pub struct StaleLine {
 /// the target as `diagram.connect` draws them, and an n-ary link's leg at its card, as a merge may
 /// leave them; and an n-ary link's leg that starts at another card than `l`'s own diamond, the
 /// element its source shows then other than `l`. At an end not given yet, which has no slot, any
-/// card the line is drawn to is another's, a note's included. An end of another shape is the finding `link.end.shape`'s
-/// ([`end_held`]), not its lines'.
+/// card the line is drawn to is another's, a note's included. An end of another shape is the finding
+/// `link.end.shape`'s ([`end_held`]), not its lines', but for a side without a card of the line's
+/// diagram ([`drawable`]), which is found whatever its end holds, as no line of it can be drawn. An
+/// n-ary link's leg is its end's one slot's ([`leg_of`]), so an end of another shape has none.
 pub fn stale_lines(store: &Store, l: Obj) -> Vec<StaleLine> {
     use archforge_diagram::edge;
     let Some(a) = association_of(store, l) else { return Vec::new() };
     // Each end with what it holds, the ends of another shape kept in their places, so that the second
     // end stays at the target whatever the first holds.
     let held: Vec<(Obj, Result<EndHeld, EndShape>)> = crate::nary::ends(store, a).into_iter().map(|end| (end, end_held(store, l, end))).collect();
-    let off = |line: Obj, side, end: Obj, at: &Result<EndHeld, EndShape>| {
-        let shows = shown_at(store, line, side);
-        let elsewhere = match at {
-            Ok(at) => shows != Some(at.object),
+    // What a side should show: an object, anything at an end not given yet, or what a finding of the
+    // end's shape leaves alone.
+    let off = |line: Obj, side, end: Obj, wants: Result<Obj, EndShape>| {
+        let card = card_at(store, line, side);
+        let shows = card.and_then(|c| shown_by(store, c));
+        let elsewhere = match (card, wants) {
+            (None, _) => true,
+            (Some(_), Ok(object)) => shows != Some(object),
             // Drawn to any card at all, a note's too, which shows nothing.
-            Err(EndShape::NoSlot) => store.get(line, side).ok().and_then(|v| v.as_ref()).is_some(),
-            Err(_) => false,
+            (Some(_), Err(EndShape::NoSlot)) => true,
+            (Some(_), Err(_)) => false,
         };
-        elsewhere.then_some(StaleLine { line, end, side, shows })
+        elsewhere.then_some(StaleLine { line, end, side, card, shows })
     };
     if is_nary(store, l) {
         // A leg is its end's slot's, so an end without one has none; it leaves `l`'s diamond.
-        let legs = held.iter().filter_map(|(end, at)| Some((*end, at, at.as_ref().ok()?.slot)));
-        let legs = legs.flat_map(|(end, at, slot)| archforge_diagram::views_of(store, slot).1.into_iter().map(move |leg| (leg, end, at)));
-        let diamond = |leg: Obj, end: Obj| {
-            let shows = shown_at(store, leg, edge::SOURCE);
-            (shows != Some(l)).then_some(StaleLine { line: leg, end, side: edge::SOURCE, shows })
-        };
-        return legs.flat_map(|(leg, end, at)| diamond(leg, end).into_iter().chain(off(leg, edge::TARGET, end, at))).collect();
+        let legs = held.iter().filter_map(|(end, at)| Some((*end, at.as_ref().ok()?)));
+        let legs = legs.flat_map(|(end, at)| archforge_diagram::views_of(store, at.slot).1.into_iter().map(move |leg| (leg, end, at.object)));
+        let sides =
+            |(leg, end, object): (Obj, Obj, Obj)| off(leg, edge::SOURCE, end, Ok(l)).into_iter().chain(off(leg, edge::TARGET, end, Ok(object)));
+        return legs.flat_map(sides).collect();
     }
     let sides = |line: Obj| {
         let paired = held.iter().zip([edge::SOURCE, edge::TARGET]);
-        paired.filter_map(move |((end, at), side)| off(line, side, *end, at))
+        paired.filter_map(move |((end, at), side)| off(line, side, *end, at.map(|at| at.object)))
     };
     archforge_diagram::views_of(store, l).1.into_iter().flat_map(sides).collect()
 }
@@ -617,7 +652,9 @@ fn make(store: &mut Store, package: Obj, a: Obj, ends: &[Obj]) -> Result<Obj, Co
 /// The end `end` of the link `l`, one of its association's ends, moved onto the object `o`: its
 /// slot names `o` alone, and is made when a file left it out. Every diagram's line of the link, or
 /// the end's leg of an n-ary one, follows onto `o`'s card, its bends dropped, and goes where the
-/// diagram does not show `o` (AR-965). The slot is written whole, whatever it held ([`EndShape`]);
+/// diagram does not show `o` (AR-965); a binary link's line moves at its other side too onto a card of
+/// the object there where it is elsewhere, and keeps that side where its diagram shows no card of it,
+/// found as `link.end.line` ([`stale_lines`]). The slot is written whole, whatever it held ([`EndShape`]);
 /// refused under `key`, changing nothing, as
 /// [`SlotRule::EndShape`], where it has several slots, even onto the object there
 /// already; and under `object` when `o` is no object, typed as [`Reason::NotAnObject`], or no instance
@@ -644,7 +681,7 @@ pub fn reconnect(store: &mut Store, key: &str, l: Obj, end: Obj, o: Obj) -> Resu
         return Ok(());
     }
     if !is_nary(store, l) {
-        return reroute_lines(store, l);
+        return reroute_lines(store, l, Some(end));
     }
     let Ok(at) = end_held(store, l, end) else { return Ok(()) };
     crate::nary::follow_leg(store, at.slot, Some(o))?;
@@ -654,8 +691,9 @@ pub fn reconnect(store: &mut Store, key: &str, l: Obj, end: Obj, o: Obj) -> Resu
 /// The lines of the link `l` whose end `end`, holding `o`, is at another card ([`stale_lines`]) moved
 /// at that side alone onto `o`'s card on their diagram, or an n-ary link's leg that starts elsewhere
 /// back onto `l`'s diamond there, nested in another card or not
-/// (`archforge_diagram::commands::nodes_showing`), their bends dropped, and gone where the diagram
-/// shows no such card; every other line, and their other side, as they are. Where another end of a
+/// (`archforge_diagram::commands::nodes_showing`), their bends dropped, and kept as they are, still
+/// found, where the diagram shows no such card; every other line, and their other side, as they are.
+/// Where another end of a
 /// binary link has another shape, nothing changes, every drawing of it left as it is
 /// ([`drawn_beside_another_shape`]): setting that end moves its line onto both ends' cards.
 fn mend_end(store: &mut Store, l: Obj, end: Obj, o: Obj) -> Result<(), CommandError> {
@@ -670,10 +708,7 @@ fn mend_end(store: &mut Store, l: Obj, end: Obj, o: Obj) -> Result<(), CommandEr
         // A leg starts at its link's diamond and ends at its object's card.
         let at = if nary && s.side == edge::SOURCE { l } else { o };
         // A card of `at` anywhere on the diagram, nested in another too, as a line's end reads one.
-        let Some(card) = archforge_diagram::commands::nodes_showing(store, d, at).into_iter().next() else {
-            archforge_diagram::destroy_edge_with_links(store, s.line).map_err(fail)?;
-            continue;
-        };
+        let Some(card) = archforge_diagram::commands::nodes_showing(store, d, at).into_iter().next() else { continue };
         store.set(s.line, s.side, Value::Ref(card)).map_err(fail)?;
         // Its bends were for the card it left.
         for w in store.list(s.line, edge::WAYPOINT).map_err(fail)?.into_iter().filter_map(|w| w.as_ref()) {
@@ -696,15 +731,47 @@ fn drawn_beside_another_shape(store: &Store, l: Obj, end: Obj) -> bool {
     others.into_iter().any(|e| e != end && end_held(store, l, e).is_err())
 }
 
-/// Every diagram's line of the binary link `l` moved onto the cards of the objects its ends name
-/// now, its bends dropped, and gone where an end names no object; a link object's card then grows
-/// to list the ends its line no longer says.
-pub(crate) fn reroute_lines(store: &mut Store, l: Obj) -> Result<(), CommandError> {
-    if line_ends(store, l).is_some() {
-        crate::relations::follow_ends(store, l)?;
-    } else {
+/// Every diagram's line of the binary link `l` moved at each side onto a card of the object its end
+/// names now, nested in another card or not, its bends dropped where a side moves: a side at a card of
+/// that object already stays, and so does one whose object its diagram shows no card of, still found
+/// as `link.end.line` ([`stale_lines`]), but at the end `edited`, just set, whose line goes then, as
+/// the diagram does not show what it joins. Every line goes where an end names no object, as once
+/// `uml.slot.clear` takes an end; a link object's card then grows to list the ends its line no longer
+/// says.
+pub(crate) fn reroute_lines(store: &mut Store, l: Obj, edited: Option<Obj>) -> Result<(), CommandError> {
+    use archforge_diagram::edge;
+    let Some((from, to)) = line_ends(store, l) else {
         for e in archforge_diagram::views_of(store, l).1 {
             archforge_diagram::destroy_edge_with_links(store, e).map_err(fail)?;
+        }
+        return crate::figures::grow_cards(store, l).map_err(fail);
+    };
+    let ends = association_of(store, l).map(|a| crate::nary::ends(store, a)).unwrap_or_default();
+    for line in archforge_diagram::views_of(store, l).1 {
+        let Some((d, _)) = store.container(line).map_err(fail)? else { continue };
+        let (mut moves, mut gone) = (Vec::new(), false);
+        for ((side, object), end) in [(edge::SOURCE, from), (edge::TARGET, to)].into_iter().zip(&ends) {
+            if card_at(store, line, side).and_then(|c| shown_by(store, c)) == Some(object) {
+                continue;
+            }
+            match archforge_diagram::commands::nodes_showing(store, d, object).into_iter().next() {
+                Some(card) => moves.push((side, card)),
+                None => gone |= edited == Some(*end),
+            }
+        }
+        if gone {
+            archforge_diagram::destroy_edge_with_links(store, line).map_err(fail)?;
+            continue;
+        }
+        if moves.is_empty() {
+            continue;
+        }
+        for (side, card) in moves {
+            store.set(line, side, Value::Ref(card)).map_err(fail)?;
+        }
+        // Its bends were for the cards it left.
+        for w in store.list(line, edge::WAYPOINT).map_err(fail)?.into_iter().filter_map(|w| w.as_ref()) {
+            store.destroy(w).map_err(fail)?;
         }
     }
     crate::figures::grow_cards(store, l).map_err(fail)
@@ -909,7 +976,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             concat!(
                 "link: string; the link's id\n",
                 "end: integer, 0..31; which end, by its place among its association's ends from 0; set whole whatever its one slot held, made where it has none; an end with several slots, a link.end.shape finding, is refused, typed as SlotRefused EndShape, until a link object's uml.slot.clear takes them\n",
-                "object: string; the id of the object the end moves onto, an instance of the end's type, of a classifier specializing it or, for an interface, of a class realizing it; onto the object the end names already, only the lines that end at another card there move back (link.end.line), and with none it changes nothing; the link's line, or that end's leg of one of three ends or more, follows it on every diagram, and goes where the diagram does not show it; while the other end of a link of two ends drawn on a diagram has no one object (link.end.shape, or not given yet), the end is set and every drawing of the link stays as it is, its line a link.end.line finding at this end until that other end is set, which moves it onto both ends' cards\n",
+                "object: string; the id of the object the end moves onto, an instance of the end's type, of a classifier specializing it or, for an interface, of a class realizing it; onto the object the end names already, only the lines that end at another card there, or at no card of their diagram, move back (link.end.line), one the diagram shows no card of that object for staying as it is, and with none it changes nothing; the link's line, or that end's leg of one of three ends or more, follows it on every diagram, and goes where the diagram does not show it; a line of a link of two ends moves at its other side too onto a card of the object there, and keeps that side where the diagram shows none; while the other end of a link of two ends drawn on a diagram has no one object (link.end.shape, or not given yet), the end is set and every drawing of the link stays as it is, its line a link.end.line finding at this end until that other end is set, which moves it onto both ends' cards\n",
                 "expected_revision: object?; the history and the revision the project state gives, {\"history\": h, \"revision\": r}; checked whenever given, and left out or null not checked"
             ),
             has_links,

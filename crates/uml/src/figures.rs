@@ -701,15 +701,16 @@ fn slot_rows(store: &Store, o: Obj, diagram: Obj, drawn_ends: &[Obj], room: &mut
 }
 
 /// The ends of the link object `o` whose rows its card on `diagram` leaves to its lines there: each end
-/// that holds one object ([`crate::links::end_held`]) whose card every line of `o` on `diagram` has at
-/// that end, its first end at a line's source and its second at its target, as `diagram.connect` draws
-/// them. An end of another shape keeps its rows on the card, so that what to mend is in sight; and so
-/// does one whose object no line shows there, as after a merge that moved the end on one side and drew
-/// the link's line to its old object on the other.
+/// that holds one object ([`crate::links::end_held`]) whose card every line of `o` on `diagram` is
+/// drawn to at that end ([`crate::links::drawable`]), its first end at a line's source and its second
+/// at its target, as `diagram.connect` draws them. An end of another shape keeps its rows on the card,
+/// so that what to mend is in sight; and so does one whose object no line shows there, as after a merge
+/// that moved the end on one side and drew the link's line to its old object on the other, or where a
+/// line has no card at either side, which the canvas cannot draw.
 fn ends_drawn_as_line(store: &Store, o: Obj, diagram: Obj) -> Vec<Obj> {
-    use crate::links::{end_object, shown_at};
+    use crate::links::{drawn_showing, end_object};
     let Some((lines, ends)) = lines_and_ends(store, o, diagram) else { return Vec::new() };
-    let drawn = |end: Obj, side| end_object(store, o, end).is_ok_and(|x| lines.iter().all(|l| shown_at(store, *l, side) == Some(x)));
+    let drawn = |end: Obj, side| end_object(store, o, end).is_ok_and(|x| lines.iter().all(|l| drawn_showing(store, *l, side) == Some(x)));
     let sides = [archforge_diagram::edge::SOURCE, archforge_diagram::edge::TARGET];
     ends.into_iter().zip(sides).filter(|(end, side)| drawn(*end, *side)).map(|(end, _)| end).collect()
 }

@@ -123,16 +123,25 @@ fn snapshot_said(store: &Store, f: &Finding) -> Option<String> {
             )
         }
         LINK_SHAPE => fmt(&tr("{link} does not name exactly one object at {end}"), &[("link", &first), ("end", &named)]),
-        // The link, its end, the line, the card at its side that is elsewhere, what that side should
-        // show, which carries the side, then what the card shows where it shows something; a card of
-        // nothing, as a note, is told by its own path.
+        // The link, its end, the line, the card at its side that is elsewhere, or the line itself where
+        // it has no card there, what that side should show, which carries the side, then what the card
+        // shows where it shows something; a card of nothing, as a note, is told by its own path.
         LINK_LINE => {
             let shown_at = path(if f.paths.get(5).is_some() { 5 } else { 3 });
             let should = f.subjects.get(4);
             // The link itself at a leg's start, which starts at its own diamond; only a link of three
             // ends or more has legs, and no end holds it, as it is no object.
             let nary = f.subjects.first().and_then(live).is_some_and(|l| archforge_uml::links::is_nary(store, l));
-            if nary && should.is_some() && should == f.subjects.first() {
+            let at_diamond = nary && should.is_some() && should == f.subjects.first();
+            if f.subjects.get(3).is_some() && f.subjects.get(3) == f.subjects.get(2) {
+                let said = if at_diamond {
+                    tr("A leg of {link} at its end {end} starts at no card, not at its own diamond")
+                } else {
+                    tr("A line of {link} ends at no card for its end {end}")
+                };
+                return Some(fmt(&said, &[("link", &first), ("end", &named)]));
+            }
+            if at_diamond {
                 return Some(fmt(
                     &tr("A leg of {link} at its end {end} starts at {shown}, not at its own diamond"),
                     &[("link", &first), ("end", &named), ("shown", &shown_at)],

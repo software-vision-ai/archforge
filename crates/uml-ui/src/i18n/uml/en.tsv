@@ -570,6 +570,8 @@ str		{link} does not name exactly one object at {end}	{link} does not name exact
 str		A line of {link} ends at {shown}, though its end {end} names {object}	A line of {link} ends at {shown}, though its end {end} names {object}
 str		A leg of {link} at its end {end} starts at {shown}, not at its own diamond	A leg of {link} at its end {end} starts at {shown}, not at its own diamond
 str		A line of {link} ends at {shown}, though its end {end} names no object	A line of {link} ends at {shown}, though its end {end} names no object
+str		A line of {link} ends at no card for its end {end}	A line of {link} ends at no card for its end {end}
+str		A leg of {link} at its end {end} starts at no card, not at its own diamond	A leg of {link} at its end {end} starts at no card, not at its own diamond
 str		Whether the members imported into {namespace} can be told apart could not be checked	Whether the members imported into {namespace} can be told apart could not be checked
 str		{member} is not imported into {namespace}: it cannot be told apart from {others}	{member} is not imported into {namespace}: it cannot be told apart from {others}
 str		Whether members of {namespace} hide imported ones could not be checked	Whether members of {namespace} hide imported ones could not be checked

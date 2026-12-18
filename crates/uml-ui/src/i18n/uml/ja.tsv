@@ -571,6 +571,8 @@ str		{link} does not name exactly one object at {end}	{link} は端 {end} でち
 str		A line of {link} ends at {shown}, though its end {end} names {object}	{link} の線は {shown} で終わっていますが、端 {end} は {object} を指しています
 str		A leg of {link} at its end {end} starts at {shown}, not at its own diamond	{link} の端 {end} の脚は自身のひし形ではなく {shown} から始まっています
 str		A line of {link} ends at {shown}, though its end {end} names no object	{link} の線は {shown} で終わっていますが、端 {end} はどのオブジェクトも指していません
+str		A line of {link} ends at no card for its end {end}	{link} の線は端 {end} でどのカードにもつながっていません
+str		A leg of {link} at its end {end} starts at no card, not at its own diamond	{link} の端 {end} の脚は自身のひし形ではなく、どのカードからも始まっていません
 str		Whether the members imported into {namespace} can be told apart could not be checked	{namespace} にインポートされたメンバーを区別できるか確認できませんでした
 str		{member} is not imported into {namespace}: it cannot be told apart from {others}	{member} は {namespace} にインポートされません：{others} と区別できません
 str		Whether members of {namespace} hide imported ones could not be checked	{namespace} のメンバーがインポートされたメンバーを隠すか確認できませんでした

@@ -571,6 +571,8 @@ str		{link} does not name exactly one object at {end}	{link} 在端 {end} 上没
 str		A line of {link} ends at {shown}, though its end {end} names {object}	{link} 的一条线止于 {shown}，但其端 {end} 指向 {object}
 str		A leg of {link} at its end {end} starts at {shown}, not at its own diamond	{link} 在其端 {end} 的分支起于 {shown}，而不是其自身的菱形
 str		A line of {link} ends at {shown}, though its end {end} names no object	{link} 的一条线止于 {shown}，但其端 {end} 未指向任何对象
+str		A line of {link} ends at no card for its end {end}	{link} 的一条线在其端 {end} 未连到任何卡片
+str		A leg of {link} at its end {end} starts at no card, not at its own diamond	{link} 在其端 {end} 的分支不起于任何卡片，而不是其自身的菱形
 str		Whether the members imported into {namespace} can be told apart could not be checked	无法检查导入到 {namespace} 的成员能否区分
 str		{member} is not imported into {namespace}: it cannot be told apart from {others}	{member} 未导入到 {namespace}：它无法与 {others} 区分
 str		Whether members of {namespace} hide imported ones could not be checked	无法检查 {namespace} 的成员是否隐藏了导入的成员

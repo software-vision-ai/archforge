@@ -408,6 +408,46 @@ fn a_link_objects_card_holds_the_end_row_its_line_gives_back() {
     assert!(stored(&ids["card:jim"]) < tall.height(), "shortened by hand");
 }
 
+/// A link object's line that a merge left at jim's card, where its end names don, goes back to don's
+/// card when that end of it is dragged onto don's card, in one step; dropped there again, it changes
+/// nothing (AR-946).
+#[test]
+fn a_stale_links_end_dragged_onto_its_own_objects_card_goes_back() {
+    let (mut h, ids) = family(ThemeKind::Light);
+    let a = run(&mut h, "uml.association-class.add", json!({ "name": "Walk", "from": ids["Person"], "to": ids["Dog"] }));
+    let walk = run(&mut h, "uml.link.add", json!({ "association": a, "ends": [ids["don"], ids["rex"]] }));
+    let p = json!({ "diagram": ids["diagram"], "element": walk, "source": ids["card:don"], "target": ids["card:rex"] });
+    let line = run(&mut h, "diagram.connect", p);
+    run(&mut h, "diagram.place", json!({ "diagram": ids["diagram"], "element": walk, "x": 700, "y": 400 }));
+    merged(&mut h, &ids, |st, by_id| {
+        st.set(by_id(st, &line), archforge_diagram::edge::SOURCE, archforge_mof::Value::Ref(by_id(st, &ids["card:jim"]))).unwrap();
+    });
+    let source = |h: &Harness<'static, Shell>| {
+        let st = h.state().session.as_ref().unwrap().doc();
+        let e = st.by_uuid(archforge_mof::Uuid::parse(&line).unwrap()).unwrap();
+        let card = st.get(e, archforge_diagram::edge::SOURCE).unwrap().as_ref().unwrap();
+        st.uuid(card).unwrap().to_string()
+    };
+    assert_eq!(source(&h), ids["card:jim"], "a merge left it at jim's card");
+    for changes in [true, false] {
+        h.state_mut().session.as_mut().unwrap().execute("view.select", &json!({ "ids": [walk] })).unwrap();
+        h.run();
+        let revision = h.state().session.as_ref().unwrap().revision();
+        let (handle, don) = (rect_of(&h, "workspace.canvas.line-end.source").center(), card(&h, &ids, "card:don"));
+        drag(&mut h, handle, don);
+        assert_eq!(source(&h), ids["card:don"], "back at don's card; notice {:?}", notice(&h));
+        let now = h.state().session.as_ref().unwrap().revision();
+        assert_eq!(now != revision, changes, "changed the model");
+        if changes {
+            h.state_mut().session.as_mut().unwrap().undo().unwrap();
+            h.run();
+            assert_eq!(source(&h), ids["card:jim"], "one step");
+            h.state_mut().session.as_mut().unwrap().redo().unwrap();
+            h.run();
+        }
+    }
+}
+
 /// A link object's card drawn taller than its node, for the end row its line gives back, is tied to
 /// its line from where it is drawn: with the card above the line, the tie leaves the card's drawn foot,
 /// not its node's foot inside it (AR-946).

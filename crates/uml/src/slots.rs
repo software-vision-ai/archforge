@@ -497,7 +497,7 @@ fn slot_clear(ctx: &mut C<'_>, p: &Params) -> R {
         store.destroy(s).map_err(fail)?;
     }
     if an_end {
-        crate::links::reroute_lines(store, o)?;
+        crate::links::reroute_lines(store, o, None)?;
     }
     Ok(json!({ "id": uuid_of(store, o)? }))
 }

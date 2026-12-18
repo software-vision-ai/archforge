@@ -571,6 +571,8 @@ str		{link} does not name exactly one object at {end}	{link} não nomeia exatame
 str		A line of {link} ends at {shown}, though its end {end} names {object}	Uma linha de {link} termina em {shown}, embora a sua extremidade {end} nomeie {object}
 str		A leg of {link} at its end {end} starts at {shown}, not at its own diamond	Um ramo de {link} na sua extremidade {end} começa em {shown}, não no seu próprio losango
 str		A line of {link} ends at {shown}, though its end {end} names no object	Uma linha de {link} termina em {shown}, embora a sua extremidade {end} não nomeie nenhum objeto
+str		A line of {link} ends at no card for its end {end}	Uma linha de {link} não termina em nenhum cartão na sua extremidade {end}
+str		A leg of {link} at its end {end} starts at no card, not at its own diamond	Um ramo de {link} na sua extremidade {end} não começa em nenhum cartão, nem no seu próprio losango
 str		Whether the members imported into {namespace} can be told apart could not be checked	Não foi possível verificar se os membros importados em {namespace} se distinguem
 str		{member} is not imported into {namespace}: it cannot be told apart from {others}	{member} não é importado em {namespace}: não se distingue de {others}
 str		Whether members of {namespace} hide imported ones could not be checked	Não foi possível verificar se membros de {namespace} ocultam membros importados

@@ -1174,3 +1174,318 @@ fn an_nary_links_leg_at_another_links_diamond_is_found_and_mended() {
     one_step(&mut s, "uml.link.reconnect", json!({ "link": one, "end": 0, "object": w.don }));
     assert_eq!(sides(&s), own, "back on its own diamond from the note");
 }
+
+/// How a damaged file or a merge may leave a line of a link on its diagram ([`links::drawable`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LineShape {
+    /// Between the cards of the objects its ends name, a leg from its own diamond.
+    Right,
+    /// A side at nothing, as a store changed in memory may leave it; no file opens so.
+    NoSource,
+    NoTarget,
+    /// A side at a card of another diagram, which a file may give.
+    SourceElsewhere,
+    TargetElsewhere,
+    /// A side at another line, which a file may give.
+    SourceAtLine,
+    TargetAtLine,
+    SourceAtNote,
+    TargetAtNote,
+    /// Both sides at jim's card, which no end names at either side.
+    BothAtJim,
+    /// A leg's start at another link's diamond.
+    SourceAtAnotherDiamond,
+}
+
+/// The table's model: job, a link object, and knows, a plain link, both don to acme, and one, a
+/// link of three ends (don, jim, acme), whose diamond and two's stand on one diagram with the cards
+/// of don, acme and jim; job's line, knows's and one's first leg each with a bend and a note linked;
+/// a second note for a side left at a note; jim's card on another diagram.
+struct Table {
+    start: S,
+    w: Work,
+    d: String,
+    /// The cards of don, acme and jim.
+    cards: [String; 3],
+    away: String,
+    /// One's other two legs.
+    legs: [String; 2],
+    notes: [String; 2],
+    diamonds: [String; 2],
+    job: String,
+    knows: String,
+    one: String,
+    lines: [String; 3],
+    knows_ends: [String; 2],
+    one_ends: [String; 3],
+}
+
+fn table() -> Table {
+    let mut start = session();
+    let w = work(&mut start);
+    let job = run(&mut start, "uml.link.add", json!({ "association": w.job, "ends": [w.don, w.acme], "package": w.work }));
+    let knows = run(&mut start, "uml.link.add", json!({ "association": w.knows, "ends": [w.don, w.acme], "package": w.work }));
+    let (person, company) = (obj_classifier(&start, &w.don), obj_classifier(&start, &w.acme));
+    let team = run(&mut start, "uml.association.add-nary", json!({ "classes": [person, person, company], "name": "team" }));
+    let one = run(&mut start, "uml.link.add", json!({ "association": team, "ends": [w.don, w.jim, w.acme], "package": w.work }));
+    let two = run(&mut start, "uml.link.add", json!({ "association": team, "ends": [w.jim, w.don, w.acme], "package": w.work }));
+    let (d, nodes) = diagram(&mut start, &w.work, &[&w.don, &w.acme, &w.jim]);
+    let (job_line, _) = draw(&mut start, &d, &job, &nodes[0], &nodes[1]);
+    let knows_line = run(&mut start, "diagram.connect", json!({ "diagram": d, "element": knows, "source": nodes[0], "target": nodes[1] }));
+    let diamonds = [(&one, 100), (&two, 500)].map(|(l, x)| run(&mut start, "diagram.place", json!({ "diagram": d, "element": l, "x": x, "y": 900 })));
+    let slots: Vec<String> = objects::slots(start.doc(), obj(start.doc(), &one)).into_iter().map(|o| id_of(start.doc(), o)).collect();
+    let legs: Vec<String> = slots
+        .iter()
+        .zip([&nodes[0], &nodes[2], &nodes[1]])
+        .map(|(slot, card)| run(&mut start, "diagram.connect", json!({ "diagram": d, "element": slot, "source": diamonds[0], "target": card })))
+        .collect();
+    let notes = [("Ask about it", 0), ("Elsewhere", 900)]
+        .map(|(text, x)| run(&mut start, "diagram.note", json!({ "diagram": d, "text": text, "x": x, "y": 1200 })));
+    let lines = [job_line, knows_line, legs[0].clone()];
+    for line in &lines {
+        start.execute("diagram.route", &json!({ "edge": line, "points": [{ "x": 300, "y": 700 }] })).unwrap();
+        run(&mut start, "diagram.link-note", json!({ "diagram": d, "note": notes[0], "target": line }));
+    }
+    let ends = |s: &S, a: &str| -> Vec<String> { nary::ends(s.doc(), obj(s.doc(), a)).into_iter().map(|e| id_of(s.doc(), e)).collect() };
+    let (k, o) = (ends(&start, &w.knows), ends(&start, &team));
+    let cards = [nodes[0].clone(), nodes[1].clone(), nodes[2].clone()];
+    let (_, away) = diagram(&mut start, &w.work, &[&w.jim]);
+    Table {
+        away: away[0].clone(),
+        legs: [legs[1].clone(), legs[2].clone()],
+        knows_ends: [k[0].clone(), k[1].clone()],
+        one_ends: [o[0].clone(), o[1].clone(), o[2].clone()],
+        start,
+        w,
+        d,
+        cards,
+        notes,
+        diamonds,
+        job,
+        knows,
+        one,
+        lines,
+    }
+}
+
+/// Runs `cmd` as [`one_step`] does where it changes the model, and checks it changed nothing else.
+fn step(s: &mut S, cmd: &str, p: Json) {
+    let before = picture(s.doc());
+    run(s, cmd, p);
+    let after = picture(s.doc());
+    if after != before {
+        s.undo().unwrap();
+        assert_eq!(picture(s.doc()), before, "undo of {cmd}");
+        s.redo().unwrap();
+        assert_eq!(picture(s.doc()), after, "redo of {cmd}");
+    }
+}
+
+/// Every way a damaged file or a merge may leave a link's line (none at its source or its target, at
+/// a note at either, both at a card no end names, a leg's start at another link's diamond) crossed with
+/// every shape it may leave either end in, at a link object, a plain link and a link of three ends:
+/// the link object's card leaves an end's row to its line only where the line is drawn between two
+/// cards and shows that end's object there, and is drawn taller by the rows it lists past that;
+/// `link.end.line` finds each side at a card of another object, at any card where the end has no slot,
+/// and at no card whatever the end holds, and `link.end.shape` each end of another shape; and setting
+/// either end to its object, one step, or refused as several slots, keeps every line and note link of
+/// the diagram, the bends of each whose cards stay (AR-946).
+#[test]
+fn every_line_shape_with_every_end_shape_shows_finds_and_keeps_its_drawing() {
+    use archforge_diagram::edge;
+    use links::EndShape;
+    let t = table();
+    let w = &t.w;
+    let shapes = misshapen();
+    let shows = |card: &str| -> Option<String> {
+        let at = [(&t.cards[0], &w.don), (&t.cards[1], &w.acme), (&t.cards[2], &w.jim), (&t.diamonds[0], &t.one)];
+        at.iter().find(|(c, _)| **c == card).map(|(_, o)| (*o).clone()).or_else(|| (card == t.diamonds[1]).then(|| "two".to_string()))
+    };
+    for (link, line, ends, objects, nary) in [
+        (&t.job, &t.lines[0], vec![w.employee.clone(), w.employer.clone()], vec![w.don.clone(), w.acme.clone()], false),
+        (&t.knows, &t.lines[1], t.knows_ends.to_vec(), vec![w.don.clone(), w.acme.clone()], false),
+        (&t.one, &t.lines[2], t.one_ends.to_vec(), vec![w.don.clone(), w.jim.clone(), w.acme.clone()], true),
+    ] {
+        use LineShape::*;
+        let mut drawn =
+            vec![Right, NoSource, NoTarget, SourceElsewhere, TargetElsewhere, SourceAtLine, TargetAtLine, SourceAtNote, TargetAtNote, BothAtJim];
+        if nary {
+            drawn.push(SourceAtAnotherDiamond);
+        }
+        // Where the line's sides are, a leg's source at its own diamond and its target at don's card;
+        // a line of another link for a side left at a line.
+        let (source, target) = if nary { (&t.diamonds[0], &t.cards[0]) } else { (&t.cards[0], &t.cards[1]) };
+        let other_line = if nary { &t.lines[1] } else { &t.legs[1] };
+        let here: Vec<&String> = t.cards.iter().chain(&t.notes).chain(&t.diamonds).collect();
+        for shape in drawn {
+            let raw_source = match shape {
+                NoSource => None,
+                SourceElsewhere => Some(t.away.clone()),
+                SourceAtLine => Some(other_line.clone()),
+                SourceAtNote => Some(t.notes[1].clone()),
+                BothAtJim => Some(t.cards[2].clone()),
+                SourceAtAnotherDiamond => Some(t.diamonds[1].clone()),
+                _ => Some(source.clone()),
+            };
+            let raw_target = match shape {
+                NoTarget => None,
+                TargetElsewhere => Some(t.away.clone()),
+                TargetAtLine => Some(other_line.clone()),
+                TargetAtNote => Some(t.notes[1].clone()),
+                BothAtJim => Some(t.cards[2].clone()),
+                _ => Some(target.clone()),
+            };
+            // The card of the diagram at each side, none where the side is at no card of it.
+            let (at_source, at_target) = [&raw_source, &raw_target].map(|raw| raw.clone().filter(|r| here.contains(&r))).into();
+            let place = |st: &mut Store| {
+                for (side, at) in [(edge::SOURCE, &raw_source), (edge::TARGET, &raw_target)] {
+                    st.set(obj(st, line), side, at.as_ref().map_or(Value::Null, |c| Value::Ref(obj(st, c)))).unwrap();
+                }
+            };
+            let mut cases: Vec<Option<(usize, usize)>> = vec![None];
+            cases.extend((0..2).flat_map(|end| (0..shapes.len()).map(move |i| Some((end, i)))));
+            for case in cases {
+                let shape_of = |end: usize| case.filter(|(at, _)| *at == end).map(|(_, i)| shapes[i].0);
+                let said = format!("{link} drawn {shape:?}, end shapes {:?}", (shape_of(0), shape_of(1)));
+                let shaped = |st: &mut Store| {
+                    place(st);
+                    if let Some((end, i)) = case {
+                        let l = obj(st, link);
+                        shapes[i].1(st, l, obj(st, &ends[end]), obj(st, &w.jim));
+                    }
+                };
+                let mut s = reopened(&t.start, shaped);
+                // What the findings report.
+                let mut expected: Vec<(String, String, String)> = Vec::new();
+                let mut judge = |end: usize, card: &Option<String>, wants: Option<&String>, should: String| {
+                    let elsewhere = match (card, wants) {
+                        (None, _) => true,
+                        (Some(c), Some(object)) => shows(c).as_ref() != Some(object),
+                        (Some(_), None) => shape_of(end) == Some(EndShape::NoSlot),
+                    };
+                    if elsewhere {
+                        expected.push((ends[end].clone(), card.clone().unwrap_or_else(|| line.clone()), should));
+                    }
+                };
+                if !nary {
+                    for (end, card) in [(0, &at_source), (1, &at_target)] {
+                        let held = shape_of(end).is_none();
+                        let should = if held { objects[end].clone() } else { ends[end].clone() };
+                        judge(end, card, held.then_some(&objects[end]), should);
+                    }
+                } else if shape_of(0).is_none() {
+                    // A leg is its end's one slot's, so an end of another shape has none.
+                    judge(0, &at_source, Some(link), link.clone());
+                    judge(0, &at_target, Some(&objects[0]), objects[0].clone());
+                }
+                expected.sort();
+                let mut got: Vec<(String, String, String)> = found(&mut s, "link.end.line")
+                    .into_iter()
+                    .filter(|f| f[0] == *link)
+                    .map(|f| (f[1].clone(), f[3].clone(), f[4].clone()))
+                    .collect();
+                got.sort();
+                assert_eq!(got, expected, "{said}: link.end.line");
+                let misshapen: Vec<Vec<String>> = case
+                    .filter(|(_, i)| shapes[*i].0 != EndShape::NoSlot)
+                    .map(|(end, _)| vec![link.clone(), ends[end].clone()])
+                    .into_iter()
+                    .collect();
+                let shaped_found: Vec<Vec<String>> = found(&mut s, "link.end.shape").into_iter().filter(|f| f[0] == *link).collect();
+                assert_eq!(shaped_found, misshapen, "{said}: link.end.shape");
+                // What the card shows: an end's row is left to the line only where the line is drawn
+                // between two cards and shows that end's object at its side.
+                if link == &t.job {
+                    let between = at_source.is_some() && at_target.is_some();
+                    let on_line = |end: usize, card: &Option<String>| {
+                        between && shape_of(end).is_none() && card.as_ref().and_then(|c| shows(c)).as_ref() == Some(&objects[end])
+                    };
+                    let listed: Vec<bool> = [(0, &at_source), (1, &at_target)]
+                        .into_iter()
+                        .map(|(end, card)| shape_of(end) != Some(EndShape::NoSlot) && !on_line(end, card))
+                        .collect();
+                    let rows = rows(&s, link, &t.d);
+                    let said_rows: Vec<bool> = ["employee", "employer"].iter().map(|role| rows.iter().any(|r| r.starts_with(role))).collect();
+                    assert_eq!(said_rows, listed, "{said}: the card's end rows {rows:?}");
+                    let back = figures::rows_given_back(s.doc(), obj(s.doc(), link), obj(s.doc(), &t.d));
+                    assert_eq!(back > 0.0, listed.contains(&true), "{said}: drawn {back} taller for the rows it lists");
+                }
+                // Setting either end to its object keeps every drawing it can keep.
+                for end in 0..2 {
+                    let mut s = reopened(&t.start, shaped);
+                    let p = json!({ "link": link, "end": end, "object": objects[end] });
+                    if let Some(EndShape::Slots(_)) = shape_of(end) {
+                        refusal(&mut s, "uml.link.reconnect", p);
+                        continue;
+                    }
+                    let before = drawing(&s, &t.d);
+                    step(&mut s, "uml.link.reconnect", p);
+                    let after = drawing(&s, &t.d);
+                    for (id, from, to, bends) in &before {
+                        let kept = after.iter().find(|(e, ..)| e == id);
+                        let Some((_, now_from, now_to, now_bends)) = kept else { panic!("{said}: end {end} set lost the line {id}") };
+                        if (now_from, now_to) == (from, to) {
+                            assert_eq!(now_bends, bends, "{said}: end {end} set kept {id}'s cards and its bends");
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Setting a link's end to another object moves its line onto that object's card and, at its other
+/// side, onto a card of the object there, nested in a package's card or not; where the diagram shows
+/// no card of that other object, as after a merge that moved the other end, the line keeps that side
+/// where it is, found as `link.end.line`, and is not taken away (AR-946).
+#[test]
+fn setting_an_end_keeps_its_line_at_the_other_ends_card_nested_or_not_on_the_diagram() {
+    use archforge_diagram::edge;
+    let mut start = session();
+    let w = work(&mut start);
+    let company = obj_classifier(&start, &w.acme);
+    let globex = run(&mut start, "uml.object.add", json!({ "package": w.work, "name": "globex", "classifiers": [company] }));
+    let job = run(&mut start, "uml.link.add", json!({ "association": w.job, "ends": [w.don, w.acme], "package": w.work }));
+    let (d, nodes) = diagram(&mut start, &w.work, &[&w.don, &w.jim]);
+    let holder = run(&mut start, "diagram.place", json!({ "diagram": d, "element": w.home, "x": 800, "y": 0, "width": 600, "height": 400 }));
+    let acme = run(&mut start, "diagram.place", json!({ "diagram": d, "element": w.acme, "x": 840, "y": 60, "parent": holder }));
+    let (line, _) = draw(&mut start, &d, &job, &nodes[0], &acme);
+    let sides = |s: &S| {
+        let st = s.doc();
+        let at = |side| id_of(st, st.get(obj(st, &line), side).unwrap().as_ref().unwrap());
+        [at(edge::SOURCE), at(edge::TARGET)]
+    };
+    let mut s = reopened(&start, |_| {});
+    one_step(&mut s, "uml.link.reconnect", json!({ "link": job, "end": 0, "object": w.jim }));
+    assert_eq!(sides(&s), [nodes[1].clone(), acme.clone()], "onto jim's card, still at acme's in the package's");
+    let mut s = reopened(&start, |st| {
+        let held = links::end_held(st, obj(st, &job), obj(st, &w.employer)).unwrap();
+        st.set(held.value, instance_value::INSTANCE, Value::Ref(obj(st, &globex))).unwrap();
+    });
+    one_step(&mut s, "uml.link.reconnect", json!({ "link": job, "end": 0, "object": w.jim }));
+    assert_eq!(sides(&s), [nodes[1].clone(), acme.clone()], "onto jim's card, kept at acme's, as globex has none here");
+    let at_acme = vec![job.clone(), w.employer.clone(), line.clone(), acme.clone(), globex.clone(), w.acme.clone()];
+    assert_eq!(found(&mut s, "link.end.line"), [at_acme], "found at acme's card");
+}
+
+/// A link's line a merge left at jim's card at an end that names don, on a diagram that shows no card
+/// of don, stays as it is when the end is set to don, which it cannot show there: still found, never
+/// taken away (AR-946).
+#[test]
+fn setting_an_end_to_its_own_object_keeps_a_line_it_cannot_mend() {
+    use archforge_diagram::edge;
+    let mut start = session();
+    let w = work(&mut start);
+    let job = run(&mut start, "uml.link.add", json!({ "association": w.job, "ends": [w.don, w.acme], "package": w.work }));
+    let (d, nodes) = diagram(&mut start, &w.work, &[&w.don, &w.acme, &w.jim]);
+    let (line, _) = draw(&mut start, &d, &job, &nodes[0], &nodes[1]);
+    let mut s = reopened(&start, |st| {
+        st.set(obj(st, &line), edge::SOURCE, Value::Ref(obj(st, &nodes[2]))).unwrap();
+        archforge_core::destroy_with_links(st, obj(st, &nodes[0])).unwrap();
+    });
+    let before = drawing(&s, &d);
+    step(&mut s, "uml.link.reconnect", json!({ "link": job, "end": 0, "object": w.don }));
+    assert_eq!(drawing(&s, &d), before, "the line stays at jim's card");
+    let at_jim = vec![job.clone(), w.employee.clone(), line.clone(), nodes[2].clone(), w.don.clone(), w.jim.clone()];
+    assert_eq!(found(&mut s, "link.end.line"), [at_jim]);
+}

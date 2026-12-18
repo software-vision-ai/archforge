@@ -369,7 +369,8 @@ pub(crate) fn end_dragged(store: &Store, element: Obj, source: bool) -> Option<(
 }
 
 /// Moves the end `end` of `link` onto the object of the card `to_node`, one undo step, only while
-/// the model is at `at`, the revision the drag began on; its own object changes nothing, and what
+/// the model is at `at`, the revision the drag began on; its own object changes nothing, but where a
+/// line of the link ends elsewhere at that end ([`links::stale_lines`]), which it moves back; and what
 /// the end does not take is refused in words.
 pub(crate) fn reconnect(cx: &mut Ctx, link: Obj, end: usize, to_node: Uuid, at: archforge_engine::Revision) {
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
@@ -377,8 +378,10 @@ pub(crate) fn reconnect(cx: &mut Ctx, link: Obj, end: usize, to_node: Uuid, at: 
         cx.canvas.notice = Some(joins());
         return;
     };
-    let now = links::link_ends(store, link).get(end).and_then(|(_, o)| *o);
-    let (Ok(id), false) = (store.uuid(link), now.is_some() && now == store.by_uuid(to.object)) else { return };
+    let held = links::link_ends(store, link).get(end).copied();
+    let same = held.and_then(|(_, o)| o).is_some_and(|o| Some(o) == store.by_uuid(to.object));
+    let mends = held.is_some_and(|(e, _)| links::stale_lines(store, link).iter().any(|s| s.end == e));
+    let (Ok(id), false) = (store.uuid(link), same && !mends) else { return };
     let revision = json!({ "history": at.history, "revision": at.revision });
     let params = json!({ "link": id.to_string(), "end": end, "object": to.object.to_string(), "expected_revision": revision });
     if let Err(e) = run_cx(cx, "uml.link.reconnect", params) {

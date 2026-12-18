@@ -88,7 +88,7 @@ the line's `title` while exactly one end drawn is adorned, by a mark or a name, 
 follows the legs its diagram shows, AR-965; a link object's line its link's with no `title`, which `link_title` gives for the
 shell to write where its card is not drawn, and its card an object's under `Link object`, its ends' slots no rows while
 its line is drawn there, an end of another shape than one slot naming one object (`links::EndShape`), as a file may give, keeping its rows, and one whose object no line
-there shows at that end, as a merge may leave it, keeping its row, `link_object_reach` the height its card reaches once its class's attributes have values, `rows_given_back` the height of the end rows its card lists that its line there would say but does not, which the canvas draws the card the taller by, AR-946),
+there shows at that end, as a merge may leave it, keeping its row, as does every end while a line of it there has no card of its diagram at either side (`links::drawable`), `link_object_reach` the height its card reaches once its class's attributes have values, `rows_given_back` the height of the end rows its card lists that its line there would say but does not, which the canvas draws the card the taller by, AR-946),
 `constraints::{specs, constraints_of, context_of, constrained, expression, language, braces, is_context, is_constrainable,
 in_model, expression_problem, suggested_form, form_for, shown_on, form_of, note_links, linked_nodes, show, dropped_by, Dropped, Form, BRACES, NOTE,
 MAX_CONSTRAINED, NO_CONSTRAINTS}` (AR-133: `uml.constraint.{add, set, move, show, list}`; a Constraint owned by a classifier of the model's own
@@ -387,7 +387,7 @@ leaves its tags as it, its object, its feature or the last object it names is re
 read by nothing; an object taken off a diagram keeps its types for when it is placed there again),
 `links::{specs, is_link, association_of, links, links_of, all_links, link_ends, end_slots, end_word, association_text, candidates, row_text,
 add_link, reconnect, is_nary, leg_of, Leg, line_ends, offers, Offer, is_link_object, end_held, EndHeld, end_object, EndShape, stale_lines,
-StaleLine, NO_LINKS}` (AR-964: `uml.link.{add, reconnect, list}`; an InstanceSpecification a package
+StaleLine, drawable, NO_LINKS}` (AR-964: `uml.link.{add, reconnect, list}`; an InstanceSpecification a package
 holds and an association or an association class classifies, with a slot per member end naming the object there; `uml.link.add` answers with the
 link's id and its `slots` in the ends' order, and `uml.link.list` gives each end's `slot`; AR-965: a diagram draws a binary
 link as an edge of the link, and one of three ends or more (`is_nary`) as a node of the link, a diamond, with an edge of each
@@ -401,9 +401,13 @@ attributes' bounds and uniqueness asked of its values as of an object's, never o
 link's end, one slot of one InstanceValue naming an object (`objects::is_object`, never a plain link a file names), or the
 `EndShape` it has instead, which `link_ends`, `end_slots`, `line_ends`, `leg_of`, a link object's card rows and the
 findings all read through, and `uml.link.reconnect` and `uml.slot.set` refuse as `SlotRule::EndShape`, with its `EndMend`, at an end of several slots
-and write whole at any other; `stale_lines` a link's lines that end at another card than its end names, each end paired with its
-side before an end of another shape is skipped, or at any card, a note's too, where an end is not given yet, or an n-ary link's leg that starts at
-another card than its own diamond, which `reconnect` onto that object moves back at that end alone, the leg onto its own diamond; while a
+and write whole at any other; `drawable` the two cards a line joins where both its sides are at a card of its own diagram, the one
+test of what a line shows at its ends; `stale_lines` a link's lines that end at another card than its end names, each end paired with its
+side before an end of another shape is skipped, or at any card, a note's too, where an end is not given yet, or at no card of the line's
+diagram whatever the end holds, each with that `card`, or an n-ary link's leg that starts at another card than its own diamond, which
+`reconnect` onto that object moves back at that end alone, the leg onto its own diamond, a line it cannot mend there kept as it is; a binary
+link's line `reconnect` moves onto another object follows at its other side too onto a card of the object there, nested or not, and keeps
+that side where its diagram shows none of it; while a
 binary link drawn on a diagram has another end of another shape, `reconnect` writes the end and leaves every drawing of the link as it is,
 its bends and the notes linked to it, the line `link.end.line` until that end is set too, which moves it onto both ends' cards; AR-966: `association_text` the association's name or, without
 one, its ends as `father/son`, each by its `end_word`, its role or else its type's name, empty when no end has either, and `candidates` the objects `reconnect`
@@ -478,8 +482,9 @@ end with several slots, or one that does not hold one value naming an object (`l
 one read of a link's end), about the link and the end, an end without a slot not given yet and no
 finding; `link.end.line` a line of a link that ends at the card of
 another object than its end holds (`links::stale_lines`), or, at an end not given yet, at any card,
-or an n-ary link's leg that starts at another card than its own diamond, about the link, the end,
-the line, the card at the side that is elsewhere, what that side should show, which carries the side
+or at no card of its diagram whatever its end holds (`links::drawable`), or an n-ary link's leg that
+starts at another card than its own diamond, about the link, the end, the line, the card at the side
+that is elsewhere, or the line itself where it has no card there, what that side should show, which carries the side
 (the link itself at a leg's start, the end itself where it names no object yet, else the object
 held), and the one that card shows where it shows one, a note showing none (AR-946). A link object is read as a
 link at its ends, counted with its association class's other links, and as an object at its attributes,

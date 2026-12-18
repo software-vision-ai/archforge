@@ -20,9 +20,11 @@
 //!   is no object's, so it is neither typed nor counted. An end without a slot is not given yet, which
 //!   is no finding.
 //! - [`LINK_LINE`], `link.end.line`: a line of a link, on any diagram, that ends at the card of another
-//!   object than its end holds, or at any card where its end is not given yet, or an n-ary link's leg
-//!   that starts at another card than its own diamond: about the link, the end, the line, the card at
-//!   its side that is elsewhere, what that side should show, which carries the side (the link itself
+//!   object than its end holds, or at any card where its end is not given yet, or at no card of its
+//!   diagram whatever its end holds, so that it cannot be drawn ([`crate::links::drawable`]), or an
+//!   n-ary link's leg that starts at another card than its own diamond: about the link, the end, the
+//!   line, the card at its side that is elsewhere, or the line itself where it has none there, what
+//!   that side should show, which carries the side (the link itself
 //!   at a leg's start, its own diamond; the end itself where it names no object yet; else the object
 //!   it names), and what that card shows where it shows something, as a note shows nothing.
 //!
@@ -229,13 +231,14 @@ fn link_ends_of(store: &Store, classifiers: &[Obj]) -> BTreeSet<Obj> {
 
 /// What each line of the link `l` that ends at another card than its end holds is about
 /// ([`crate::links::stale_lines`]): the link, its end, the line, the card at the line's side that is
-/// elsewhere, the line itself where a damaged file left it none, then what that side should show,
+/// elsewhere, the line itself where it has no card of its diagram there, so that it cannot be drawn
+/// ([`crate::links::drawable`]), then what that side should show,
 /// which carries the side: the link itself at an n-ary link's leg's start, its own diamond, the end
 /// itself where it names no object yet, else the object it names; then what the card shows where it
 /// shows something.
 fn lines_elsewhere(store: &Store, l: Obj) -> Vec<Vec<Obj>> {
     let about = |stale: crate::links::StaleLine| {
-        let card = store.get(stale.line, stale.side).ok().and_then(|v| v.as_ref()).unwrap_or(stale.line);
+        let card = stale.card.unwrap_or(stale.line);
         let should = if stale.side == archforge_diagram::edge::SOURCE && crate::links::is_nary(store, l) {
             l
         } else {
