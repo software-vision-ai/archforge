@@ -390,7 +390,7 @@ link as an edge of the link, and one of three ends or more (`is_nary`) as a node
 slot (`leg_of`), which `diagram.connect` and `diagram.connect-all` draw by `line_ends`; a reconnected link's line or leg
 follows on every diagram, as an association's does, and `uml.link.reconnect` checks an `expected_revision` given; `offers` gives each association whose ends some objects fit, the objects
 in its ends' order, as given when that fits, its `text` how a list of several says it, `father/son` with `father = don, son = jim`,
-association classes among them in Models' order; AR-946: an association class's link a link object, one element that
+association classes of two ends among them in Models' order; AR-946: an association class's link a link object, one element that
 `is_link` and `objects::is_object` both read, its slots of its class's attributes set and cleared by `uml.slot.set` and
 `uml.slot.clear`, which move its line on every diagram when they set an end and take it away when they clear one, its
 attributes' bounds and uniqueness asked of its values as of an object's, never of its ends' slots; AR-966: `association_text` the association's name or, without

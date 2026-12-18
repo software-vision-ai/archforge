@@ -323,41 +323,82 @@ fn obj_classifier(s: &S, o: &str) -> String {
     id_of(st, objects::classifiers_of(st, obj(st, o))[0])
 }
 
+fn ternary_job(st: &mut Store) {
+    use archforge_uml::{ASSOCIATION_CLASS, CLASS, PACKAGE, PROPERTY, association, named_element, package, typed_element};
+    let named = |st: &mut Store, class, name: &str| {
+        let o = st.create(class).unwrap();
+        st.set(o, named_element::NAME, Value::str(name)).unwrap();
+        o
+    };
+    let firm = named(st, PACKAGE, "Firm");
+    let model = st.alive().find(|o| st.class_of(*o).ok() == Some(archforge_core::MODEL)).unwrap();
+    st.push(model, archforge_core::model::MEMBER, Value::Ref(firm)).unwrap();
+    let classes = ["Person", "Company", "Site", "Job"].map(|name| {
+        let c = named(st, if name == "Job" { ASSOCIATION_CLASS } else { CLASS }, name);
+        st.push(firm, package::PACKAGED_ELEMENT, Value::Ref(c)).unwrap();
+        c
+    });
+    for (ty, role) in [(classes[0], "employee"), (classes[1], "employer"), (classes[2], "site")] {
+        let end = named(st, PROPERTY, role);
+        st.set(end, typed_element::TYPE, Value::Ref(ty)).unwrap();
+        st.push(classes[3], association::MEMBER_END, Value::Ref(end)).unwrap();
+        st.push(classes[3], association::OWNED_END, Value::Ref(end)).unwrap();
+    }
+}
+
+fn named(s: &S, name: &str) -> String {
+    let st = s.doc();
+    id_of(st, st.alive().find(|o| archforge_core::name_of(st, *o) == name).unwrap())
+}
+
+fn ternary_objects(s: &mut S) -> [String; 4] {
+    let firm = named(s, "Firm");
+    [("don", "Person"), ("acme", "Company"), ("here", "Site"), ("there", "Site")].map(|(name, class)| {
+        let class = named(s, class);
+        run(s, "uml.object.add", json!({ "package": firm, "name": name, "classifiers": [class] }))
+    })
+}
+
+/// An association class of three ends, as only a file makes one, is offered no link to draw: the
+/// Link tool draws a link object as a line between two objects.
+#[test]
+fn objects_are_offered_no_link_of_an_association_class_of_three_ends() {
+    let mut s = session_shaped(ternary_job);
+    let objects = ternary_objects(&mut s);
+    let st = s.doc();
+    let picked: Vec<Obj> = objects[..3].iter().map(|o| obj(st, o)).collect();
+    assert!(links::offers(st, &picked).is_empty());
+}
+
+/// An end cleared takes a link object's line away, so its card, drawn at the height its line left
+/// it, grows to list its other end's slot, in the same undo step.
+#[test]
+fn a_link_objects_card_grows_for_the_end_its_line_no_longer_shows() {
+    let mut s = session();
+    let w = work(&mut s);
+    let job = run(&mut s, "uml.link.add", json!({ "association": w.job, "ends": [w.don, w.acme] }));
+    let (d, cards) = diagram(&mut s, &w.work, &[&w.don, &w.acme]);
+    run(&mut s, "diagram.connect", json!({ "diagram": d, "element": job, "source": cards[0], "target": cards[1] }));
+    let (width, height) = figures::object_size(s.doc(), obj(s.doc(), &job), obj(s.doc(), &d));
+    let card = run(&mut s, "diagram.place", json!({ "diagram": d, "element": job, "x": 200, "y": 0, "width": width, "height": height }));
+    let fits = |s: &S| {
+        let st = s.doc();
+        let needed = f64::from(figures::card(st, obj(st, &job), obj(st, &d)).unwrap().height());
+        archforge_diagram::grid::bounds_of(st, obj(st, &card)).height >= needed
+    };
+    assert!(fits(&s), "drawn at its height");
+    one_step(&mut s, "uml.slot.clear", json!({ "object": job, "feature": w.employee }));
+    assert_eq!(rows(&s, &job, &d), ["employer = acme"]);
+    assert!(fits(&s), "grown to list employer");
+}
+
 /// A link of an association class of three ends, as only a file makes one, is a link object but no
 /// n-ary link: its slots draw no legs, and an end set takes one object in one undo step.
 #[test]
 fn a_link_object_of_three_ends_draws_no_legs_and_its_end_takes_one_object() {
-    use archforge_uml::{ASSOCIATION_CLASS, CLASS, PACKAGE, PROPERTY, association, named_element, package, typed_element};
-    let mut s = session_shaped(|st| {
-        let named = |st: &mut Store, class, name: &str| {
-            let o = st.create(class).unwrap();
-            st.set(o, named_element::NAME, Value::str(name)).unwrap();
-            o
-        };
-        let work = named(st, PACKAGE, "Firm");
-        let classes = ["Person", "Company", "Site", "Job"].map(|name| {
-            let c = named(st, if name == "Job" { ASSOCIATION_CLASS } else { CLASS }, name);
-            st.push(work, package::PACKAGED_ELEMENT, Value::Ref(c)).unwrap();
-            c
-        });
-        for (ty, role) in [(classes[0], "employee"), (classes[1], "employer"), (classes[2], "site")] {
-            let end = named(st, PROPERTY, role);
-            st.set(end, typed_element::TYPE, Value::Ref(ty)).unwrap();
-            st.push(classes[3], association::MEMBER_END, Value::Ref(end)).unwrap();
-            st.push(classes[3], association::OWNED_END, Value::Ref(end)).unwrap();
-        }
-    });
-    let named = |s: &S, name: &str| {
-        let st = s.doc();
-        id_of(st, st.alive().find(|o| archforge_core::name_of(st, *o) == name).unwrap())
-    };
+    let mut s = session_shaped(ternary_job);
     let (work, job) = (named(&s, "Firm"), named(&s, "Job"));
-    let object = |s: &mut S, name: &str, class: &str| {
-        let class = named(s, class);
-        run(s, "uml.object.add", json!({ "package": work, "name": name, "classifiers": [class] }))
-    };
-    let (don, acme, here, there) =
-        (object(&mut s, "don", "Person"), object(&mut s, "acme", "Company"), object(&mut s, "here", "Site"), object(&mut s, "there", "Site"));
+    let [don, acme, here, there] = ternary_objects(&mut s);
     let made = s.execute("uml.link.add", &json!({ "association": job, "ends": [don, acme, here] })).unwrap().value;
     let (link, site) = (made["id"].as_str().unwrap().to_string(), made["slots"][2].as_str().unwrap().to_string());
     let st = s.doc();

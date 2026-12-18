@@ -443,6 +443,7 @@ fn slot_clear(ctx: &mut C<'_>, p: &Params) -> R {
     }
     if an_end {
         crate::links::reroute_lines(store, o)?;
+        crate::figures::grow_cards(store, o).map_err(fail)?;
     }
     Ok(json!({ "id": uuid_of(store, o)? }))
 }

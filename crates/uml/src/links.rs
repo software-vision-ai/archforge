@@ -337,10 +337,10 @@ pub struct Offer {
     pub ends: Vec<Obj>,
 }
 
-/// The links that could join `objects`, one for each association or association class with as many
-/// ends whose ends they fit, in Models' order (AR-965): each object at the end it is given for when
-/// they fit so, else at the first end that leaves every other one a place. An object given twice
-/// sits at two ends.
+/// The links that could join `objects`, one for each association, or association class of two ends,
+/// with as many ends whose ends they fit, in Models' order (AR-965): each object at the end it is
+/// given for when they fit so, else at the first end that leaves every other one a place. An object
+/// given twice sits at two ends.
 pub fn offers(store: &Store, objects: &[Obj]) -> Vec<Offer> {
     if objects.is_empty() || !objects.iter().all(|o| crate::objects::is_object(store, *o)) {
         return Vec::new();
@@ -355,7 +355,8 @@ pub fn offers(store: &Store, objects: &[Obj]) -> Vec<Offer> {
         .flat_map(held)
         .filter_map(|association| {
             let ends = crate::nary::ends(store, association);
-            if ends.len() != objects.len() {
+            let undrawn = ends.len() != 2 && store.class_of(association).ok() == Some(crate::ASSOCIATION_CLASS);
+            if ends.len() != objects.len() || undrawn {
                 return None;
             }
             let fits: Vec<Vec<bool>> = ends.iter().map(|e| classifiers.iter().map(|c| takes(store, *e, c)).collect()).collect();
