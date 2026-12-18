@@ -623,9 +623,10 @@ fn make(store: &mut Store, package: Obj, a: Obj, ends: &[Obj]) -> Result<Obj, Co
 /// already; and under `object` when `o` is no object, typed as [`Reason::NotAnObject`], or no instance
 /// of the end's type, as [`Reason::EndMisfit`]. Onto the object it holds already, only the lines that
 /// end elsewhere at that end move ([`stale_lines`]), at that end alone, an n-ary link's leg that starts
-/// at another diamond back onto its own, the others as they are; with none, it changes nothing; and
-/// where another end of a binary link has another shape, so no line of it can be drawn, it is refused
-/// as [`SlotRule::EndShape`] about that end, every line kept.
+/// at another diamond back onto its own, the others as they are; with none, it changes nothing. Where
+/// a binary link is drawn and its other end has another shape, so no line of it could be drawn after,
+/// it is refused as [`SlotRule::EndShape`] about that end, changing nothing, every line kept with its
+/// bends and the notes linked to it, whether the end moves onto another object or back onto its own.
 pub fn reconnect(store: &mut Store, key: &str, l: Obj, end: Obj, o: Obj) -> Result<(), CommandError> {
     let held = end_object(store, l, end);
     if let Err(shape @ EndShape::Slots(_)) = held {
@@ -636,6 +637,9 @@ pub fn reconnect(store: &mut Store, key: &str, l: Obj, end: Obj, o: Obj) -> Resu
     }
     if held == Ok(o) {
         return mend_end(store, key, l, end, o);
+    }
+    if let Some(refused) = drawn_beside_another_shape(store, key, l, end) {
+        return Err(refused);
     }
     store.transaction(|st| put_end(st, l, end, o)).map_err(fail)?;
     if !is_nary(store, l) {
@@ -652,18 +656,17 @@ pub fn reconnect(store: &mut Store, key: &str, l: Obj, end: Obj, o: Obj) -> Resu
 /// (`archforge_diagram::commands::nodes_showing`), their bends dropped, and gone where the diagram
 /// shows no such card; every other line, and their other side, as they are. Refused under `key` as
 /// [`SlotRule::EndShape`] about the other end of a binary link where it has another shape, every line
-/// kept, as its one line joins both ends.
+/// kept, as its one line joins both ends ([`drawn_beside_another_shape`]).
 fn mend_end(store: &mut Store, key: &str, l: Obj, end: Obj, o: Obj) -> Result<(), CommandError> {
     use archforge_diagram::edge;
     let stale: Vec<StaleLine> = stale_lines(store, l).into_iter().filter(|s| s.end == end).collect();
     if stale.is_empty() {
         return Ok(());
     }
-    let nary = is_nary(store, l);
-    let ends = association_of(store, l).filter(|_| !nary).map(|a| crate::nary::ends(store, a)).unwrap_or_default();
-    if let Some((other, shape)) = ends.into_iter().find_map(|e| Some((e, end_held(store, l, e).err()?))) {
-        return Err(shape_refusal(store, key, l, other, shape));
+    if let Some(refused) = drawn_beside_another_shape(store, key, l, end) {
+        return Err(refused);
     }
+    let nary = is_nary(store, l);
     for s in stale {
         let Some((d, _)) = store.container(s.line).map_err(fail)? else { continue };
         // A leg starts at its link's diamond and ends at its object's card.
@@ -680,6 +683,21 @@ fn mend_end(store: &mut Store, key: &str, l: Obj, end: Obj, o: Obj) -> Result<()
         }
     }
     crate::figures::grow_cards(store, l).map_err(fail)
+}
+
+/// The refusal, under `key`, of setting the end `end` of the binary link `l` while `l` is drawn and
+/// its other end has another shape ([`end_held`]): its one line joins both ends, so none could be
+/// drawn after and every drawing of it would go, its bends and the notes linked to it with it. The
+/// refusal is [`SlotRule::EndShape`] about that other end, saying how to mend it first
+/// ([`shape_refusal`]). None for an n-ary link, whose legs are each their own end's, and for a link
+/// drawn nowhere, which loses nothing.
+fn drawn_beside_another_shape(store: &Store, key: &str, l: Obj, end: Obj) -> Option<CommandError> {
+    if is_nary(store, l) || archforge_diagram::views_of(store, l).1.is_empty() {
+        return None;
+    }
+    let others = crate::nary::ends(store, association_of(store, l)?).into_iter().filter(|e| *e != end);
+    let (other, shape) = others.into_iter().find_map(|e| Some((e, end_held(store, l, e).err()?)))?;
+    Some(shape_refusal(store, key, l, other, shape))
 }
 
 /// Every diagram's line of the binary link `l` moved onto the cards of the objects its ends name
@@ -895,7 +913,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             concat!(
                 "link: string; the link's id\n",
                 "end: integer, 0..31; which end, by its place among its association's ends from 0; set whole whatever its one slot held, made where it has none; an end with several slots, a link.end.shape finding, is refused, typed as SlotRefused EndShape, until a link object's uml.slot.clear takes them\n",
-                "object: string; the id of the object the end moves onto, an instance of the end's type, of a classifier specializing it or, for an interface, of a class realizing it; onto the object the end names already, only the lines that end at another card there move back (link.end.line), and with none it changes nothing; the link's line, or that end's leg of one of three ends or more, follows it on every diagram, and goes where the diagram does not show it\n",
+                "object: string; the id of the object the end moves onto, an instance of the end's type, of a classifier specializing it or, for an interface, of a class realizing it; onto the object the end names already, only the lines that end at another card there move back (link.end.line), and with none it changes nothing; the link's line, or that end's leg of one of three ends or more, follows it on every diagram, and goes where the diagram does not show it; while the other end of a link of two ends drawn on a diagram is a link.end.shape finding, it is refused, typed as SlotRefused EndShape about that end, and nothing changes, so its drawing stays\n",
                 "expected_revision: object?; the history and the revision the project state gives, {\"history\": h, \"revision\": r}; checked whenever given, and left out or null not checked"
             ),
             has_links,

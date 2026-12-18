@@ -846,6 +846,51 @@ fn every_misshapen_end_is_found_and_each_link_command_refuses_or_mends_it() {
     }
 }
 
+/// A drawn binary link whose other end a file left of another shape, a link object or a plain link,
+/// refuses its end set to another object, by uml.link.reconnect and a link object's uml.slot.set, as
+/// `link.end.shape` about that other end with how to mend it: its one line could join nothing after,
+/// so nothing changes, its line with its bend and the note linked to it kept, and no step is left to
+/// undo (AR-946).
+#[test]
+fn an_end_set_to_another_object_beside_an_end_of_another_shape_keeps_its_drawing() {
+    let mut start = session();
+    let w = work(&mut start);
+    let job = run(&mut start, "uml.link.add", json!({ "association": w.job, "ends": [w.don, w.acme], "package": w.work }));
+    let knows = run(&mut start, "uml.link.add", json!({ "association": w.knows, "ends": [w.don, w.acme], "package": w.work }));
+    let (d, nodes) = diagram(&mut start, &w.work, &[&w.don, &w.acme, &w.jim]);
+    let (job_line, _) = draw(&mut start, &d, &job, &nodes[0], &nodes[1]);
+    let knows_line = run(&mut start, "diagram.connect", json!({ "diagram": d, "element": knows, "source": nodes[0], "target": nodes[1] }));
+    let note = run(&mut start, "diagram.note", json!({ "diagram": d, "text": "Ask about jobs", "x": 0, "y": 900 }));
+    for line in [&job_line, &knows_line] {
+        start.execute("diagram.route", &json!({ "edge": line, "points": [{ "x": 300, "y": 900 }] })).unwrap();
+        run(&mut start, "diagram.link-note", json!({ "diagram": d, "note": note, "target": line }));
+    }
+    let knows_ends: Vec<String> = nary::ends(start.doc(), obj(start.doc(), &w.knows)).into_iter().map(|e| id_of(start.doc(), e)).collect();
+    for (shape, make) in misshapen() {
+        for (l, [this, other]) in [(&job, [&w.employee, &w.employer]), (&knows, [&knows_ends[0], &knows_ends[1]])] {
+            let mut sets = vec![("uml.link.reconnect", json!({ "link": l, "end": 0, "object": w.jim }))];
+            if l == &job {
+                sets.push(("uml.slot.set", json!({ "object": l, "feature": this, "values": [w.jim] })));
+            }
+            for (cmd, p) in sets {
+                let mut s = reopened(&start, |st| make(st, obj(st, l), obj(st, other), obj(st, &w.acme)));
+                let said = format!("{shape:?} at the other end of {l}: {cmd}");
+                let (drawn, word) = (edges(&s, l), links::end_word(s.doc(), obj(s.doc(), other)));
+                let error = refusal(&mut s, cmd, p);
+                let mend = match shape {
+                    links::EndShape::Slots(_) if l == &job => EndMend::Clear,
+                    links::EndShape::Slots(_) => EndMend::Redraw,
+                    _ => EndMend::Set,
+                };
+                let about = matches!(&error.reason, Some(Reason::SlotRefused { feature, why: SlotRule::EndShape(m), .. }) if *m == mend && **feature == *word);
+                assert!(about, "{said}: refused as link.end.shape about {word}, mended by {mend:?}: {error}");
+                assert_eq!(edges(&s, l), drawn, "{said}: its line where it was");
+                assert_eq!(s.undo_label(), None, "{said}: no step to undo");
+            }
+        }
+    }
+}
+
 /// A link object's end whose one value names a plain link, as a file may give it, names no object: it
 /// is `link.end.shape`, not an object of another type at the end, and the link reads no object there
 /// (AR-946).
