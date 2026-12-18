@@ -417,6 +417,7 @@ str		Null stands alone: {name} is null or holds values, never both.	Null stands 
 str		No object has the name or the id {value}. Give an object without a name by its id.	No object has the name or the id {value}. Give an object without a name by its id.
 str		{name} takes {n} objects named {object}. Give the id of one.	{name} takes {n} objects named {object}. Give the id of one.
 str		{object} is not an instance of {type}, the type of {name}.	{object} is not an instance of {type}, the type of {name}.
+str		{field} is no field of {type}. Its fields are {fields}.	{field} is no field of {type}. Its fields are {fields}.
 str		A value is empty. Clear the field to show the default.	A value is empty. Clear the field to show the default.
 str		A value is longer than {n} characters.	A value is longer than {n} characters.
 plural		{name} holds [{bounds}] values; {n} is given.	{name} holds [{bounds}] values; {n} is given.|{name} holds [{bounds}] values; {n} are given.
@@ -935,6 +936,7 @@ str		explicitly null	explicitly null
 str		read only, {value}	read only, {value}
 str		{name} is explicitly null	{name} is explicitly null
 str		{name}, value {n}	{name}, value {n}
+str		Value {n}	Value {n}
 str		Add value	Add value
 str		Add a value of {name}	Add a value of {name}
 str		Remove value {n} of {name}	Remove value {n} of {name}

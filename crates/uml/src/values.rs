@@ -129,6 +129,9 @@ pub enum Value {
     Opaque(String),
     /// The absence of a value said explicitly, which no text reads as.
     Null,
+    /// A value of a data type given field by field, kept as an InstanceValue that names a data value
+    /// ([`crate::data_values`], AR-949).
+    Data(Box<crate::data_values::DataValue>),
 }
 
 /// Why a typed value does not read.
@@ -467,13 +470,37 @@ fn write_said(store: &Store, v: Obj, depth: usize, words: &mut Words) {
         Some(c) if c == INTERVAL => ends(interval::MIN, interval::MAX, words),
         Some(c) if c == DURATION_INTERVAL => ends(duration_interval::MIN, duration_interval::MAX, words),
         Some(c) if c == TIME_INTERVAL => ends(time_interval::MIN, time_interval::MAX, words),
-        Some(c) if c == INSTANCE_VALUE => {
-            if let Some(i) = one(store, v, instance_value::INSTANCE) {
-                write_object(store, i, words);
-            }
-        }
+        Some(c) if c == INSTANCE_VALUE => match one(store, v, instance_value::INSTANCE) {
+            Some(n) if crate::data_values::is_data_value(store, n) => write_data(store, n, depth, words),
+            Some(i) => write_object(store, i, words),
+            None => {}
+        },
         _ => words.push(&text_within(store, v, words.room)),
     }
+}
+
+/// Writes the data value `n` as a card writes it (AR-949), each field it has a slot for and its values in
+/// parentheses, `(street = "1 Main St", city = "Springfield")`, `depth` values above the deepest one written.
+fn write_data(store: &Store, n: Obj, depth: usize, words: &mut Words) {
+    words.push("(");
+    for (at, s) in crate::objects::slots(store, n).into_iter().enumerate() {
+        if words.is_full() {
+            break;
+        }
+        if at > 0 {
+            words.push(", ");
+        }
+        words.push(&crate::slots::feature_of(store, s).map(|f| name_of(store, f)).unwrap_or_default());
+        words.push(" =");
+        for (i, v) in crate::objects::values_of(store, s).enumerate() {
+            words.push(if i == 0 { " " } else { ", " });
+            match depth.checked_sub(1) {
+                Some(depth) => write_value(store, v, depth, words),
+                None => words.push("…"),
+            }
+        }
+    }
+    words.push(")");
 }
 
 /// Writes an object as [`crate::links::object_said`] has it, its name, or its header, `: Person`, when
@@ -560,6 +587,7 @@ fn kept_as(value: &Value) -> (ClassId, Option<(PropId, MofValue)>) {
         Value::Literal(i) | Value::Instance(i) => (INSTANCE_VALUE, instance_value::INSTANCE, MofValue::Ref(*i)),
         Value::Opaque(s) => (OPAQUE_EXPRESSION, opaque_expression::BODY, MofValue::str(s)),
         Value::Null => return (LITERAL_NULL, None),
+        Value::Data(_) => return (INSTANCE_VALUE, None),
     };
     (class, Some((prop, held)))
 }
@@ -568,6 +596,9 @@ fn kept_as(value: &Value) -> (ClassId, Option<(PropId, MofValue)>) {
 /// a literal of its kind, a LiteralNull for null, an InstanceValue for an enumeration's literal or
 /// another instance, an opaque expression for any other text.
 pub fn make(store: &mut Store, value: &Value, ty: Option<Obj>) -> Result<Obj, CommandError> {
+    if let Value::Data(data) = value {
+        return crate::data_values::make(store, data, ty);
+    }
     let (class, held) = kept_as(value);
     let o = store.create(class).map_err(fail)?;
     hold(store, o, held, ty)?;
@@ -578,6 +609,9 @@ pub fn make(store: &mut Store, value: &Value, ty: Option<Obj>) -> Result<Obj, Co
 /// of the metaclass that keeps `value`; gives whether it is. A `v` that says `value` already is left
 /// as it is.
 pub(crate) fn write(store: &mut Store, v: Obj, value: &Value, ty: Option<Obj>) -> Result<bool, CommandError> {
+    if let Value::Data(data) = value {
+        return crate::data_values::write(store, v, data, ty);
+    }
     let (class, held) = kept_as(value);
     if store.class_of(v).ok() != Some(class) {
         return Ok(false);
@@ -659,10 +693,20 @@ pub(crate) enum Key {
     },
     Null,
     Unread(Obj),
+    /// A data value by what each of its fields holds ([`crate::data_values::key`]).
+    Data(Vec<(Option<Obj>, Vec<Key>)>),
 }
 
 /// What tells the value specification `v` from another ([`Key`]).
 pub(crate) fn key(store: &Store, v: Obj) -> Key {
+    key_within(store, v, crate::data_values::KEY_DEPTH)
+}
+
+/// [`key`], reading data values inside data values no more than `depth` deep.
+pub(crate) fn key_within(store: &Store, v: Obj, depth: usize) -> Key {
+    if let Some(n) = crate::data_values::named_by(store, v) {
+        return Key::Data(crate::data_values::key(store, n, depth));
+    }
     match stored(store, v) {
         Some(Value::Integer(n)) => Key::Integer(n),
         Some(Value::Real(n)) => Key::Real(if n == 0.0 { 0 } else { n.to_bits() }),
@@ -679,6 +723,6 @@ pub(crate) fn key(store: &Store, v: Obj) -> Key {
             }
         }
         Some(Value::Null) => Key::Null,
-        None => Key::Unread(v),
+        Some(Value::Data(_)) | None => Key::Unread(v),
     }
 }

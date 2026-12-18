@@ -2656,3 +2656,71 @@ fn what_is_typed_as_its_attribute_takes_objects_is_said() {
     key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
     assert_eq!((values(&mut h, rex, "note"), h.state().panels.menu), (Json::Null, None));
 }
+
+/// Adds to Zoo the data type Address with street and city, and Dog's `name` of it, as `multiplicity`
+/// says; gives the ids of the attribute and the fields (AR-949).
+fn addresses(tc: &mut TestContext, made: &BTreeMap<&str, Uuid>, name: &str, multiplicity: &str) -> (Uuid, Uuid, Uuid) {
+    let id = |out: Json| Uuid::parse(out["id"].as_str().unwrap()).unwrap();
+    let address = id(run(tc, "uml.data-type.add", json!({ "package": made["Zoo"].to_string(), "name": format!("{name}Address") })).unwrap());
+    let field = |tc: &mut TestContext, name: &str| {
+        id(run(tc, "uml.attribute.add", json!({ "class": address.to_string(), "name": name, "type": "String" })).unwrap())
+    };
+    let (street, city) = (field(tc, "street"), field(tc, "city"));
+    let params = json!({ "class": made["Dog"].to_string(), "name": name, "type": address.to_string(), "multiplicity": multiplicity });
+    (id(run(tc, "uml.attribute.add", params).unwrap()), street, city)
+}
+
+/// The data value of an attribute a data type types (AR-949) is filled field by field under its line:
+/// `Add value` gives it one with no field set, each field is then given as any value is, in one undo
+/// step, the data value keeping its id, and emptied it has the field no more. Each field's line says
+/// whose it is, `home, street`.
+#[test]
+fn a_data_value_is_filled_field_by_field_under_its_attributes_line() {
+    let (mut tc, made) = zoo();
+    let rex = made["rex"];
+    let (home, street, city) = addresses(&mut tc, &made, "home", "0..1");
+    select(&mut tc, &rex.to_string());
+    let mut h = panel(tc);
+    let add = format!("{SLOT_ID}.{home}.add");
+    let was = revision(h.state());
+    press(&mut h, &add);
+    assert_eq!(revision(h.state()), was + 1, "one step");
+    let held = values(&mut h, rex, "home");
+    assert_eq!(held[0]["fields"], json!({}), "{held}");
+    let n = held[0]["id"].as_str().unwrap().to_string();
+    assert!(!ids(&h).contains(&add), "a value of one is added once");
+    let field = |f: Uuid| format!("{SLOT_ID}.{n}.{f}.value.0");
+    let after = |fields: Json| json!([{ "id": n, "fields": fields }]);
+    one_step(&mut h, rex, "home", after(json!({ "street": ["Crown Street 14"] })), |h| enter(h, &field(street), "Crown Street 14"));
+    one_step(&mut h, rex, "home", after(json!({ "street": ["Crown Street 14"], "city": ["Springfield"] })), |h| {
+        enter(h, &field(city), "Springfield")
+    });
+    for said in ["home : homeAddress: (street = \"Crown Street 14\", city = \"Springfield\")", "home, street: \"Crown Street 14\""] {
+        assert!(h.query_by_label(said).is_some(), "{said}");
+    }
+    one_step(&mut h, rex, "home", after(json!({ "city": ["Springfield"] })), |h| enter(h, &field(street), ""));
+    one_step(&mut h, rex, "home", Json::Null, |h| press(h, &format!("{SLOT_ID}.{home}.clear")));
+}
+
+/// An attribute that takes several data values lists each under `Value n`, with what takes it away,
+/// and `Add value` under the last (AR-949).
+#[test]
+fn several_data_values_are_each_listed_and_taken_away_alone() {
+    let (mut tc, made) = zoo();
+    let rex = made["rex"];
+    let (homes, street, _) = addresses(&mut tc, &made, "homes", "0..*");
+    let given = json!([{ "fields": { "street": "North" } }, { "fields": { "street": "South" } }]);
+    run(&mut tc, "uml.slot.set", json!({ "object": rex.to_string(), "feature": "homes", "values": given })).unwrap();
+    select(&mut tc, &rex.to_string());
+    let mut h = panel(tc);
+    let held = values(&mut h, rex, "homes");
+    let n: Vec<String> = (0..2).map(|i| held[i]["id"].as_str().unwrap().to_string()).collect();
+    for place in 0..2 {
+        assert!(ids(&h).contains(&format!("{SLOT_ID}.{}.{street}.value.0", n[place])), "{place}");
+    }
+    assert!(painted(&h).iter().any(|t| t == "Value 2"), "{:?}", painted(&h));
+    assert!(ids(&h).contains(&format!("{SLOT_ID}.{homes}.add")));
+    one_step(&mut h, rex, "homes", json!([{ "id": n[1], "fields": { "street": ["South"] } }]), |h| {
+        press(h, &format!("{SLOT_ID}.{homes}.value.0.remove"))
+    });
+}

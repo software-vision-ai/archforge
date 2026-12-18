@@ -418,6 +418,7 @@ str		Null stands alone: {name} is null or holds values, never both.	null 只能�
 str		No object has the name or the id {value}. Give an object without a name by its id.	没有名称或 ID 为 {value} 的对象。没有名称的对象请用 ID 给出。
 str		{name} takes {n} objects named {object}. Give the id of one.	{name} 可取 {n} 个名为 {object} 的对象。请给出其中一个的 ID。
 str		{object} is not an instance of {type}, the type of {name}.	{object} 不是 {name} 的类型 {type} 的实例。
+str		{field} is no field of {type}. Its fields are {fields}.	{field} 不是 {type} 的字段。它的字段是 {fields}。
 str		A value is empty. Clear the field to show the default.	有一个值为空。清空该字段即可显示默认值。
 str		A value is longer than {n} characters.	有一个值超过 {n} 个字符。
 plural		{name} holds [{bounds}] values; {n} is given.	{name} 包含 [{bounds}] 个值；给出了 {n} 个。
@@ -936,6 +937,7 @@ str		explicitly null	显式为 null
 str		read only, {value}	只读，{value}
 str		{name} is explicitly null	{name} 显式为 null
 str		{name}, value {n}	{name}，值 {n}
+str		Value {n}	值 {n}
 str		Add value	添加值
 str		Add a value of {name}	添加 {name} 的值
 str		Remove value {n} of {name}	移除 {name} 的值 {n}

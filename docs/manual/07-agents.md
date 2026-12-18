@@ -1323,6 +1323,20 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   has, a name several have, another element, an object of another class, and one object twice in a
   unique attribute, by its id or its name. Text an older version kept for such an attribute is
   listed as `{kind, text}` until the attribute is set again. A default of such a type stays text.
+- **A data type's value**: an attribute typed by a data type with attributes of its own takes a
+  value field by field, `{"fields": {"street": "Crown Street 14", "city": "Springfield"}}`, each
+  field named by its name, or by its id where two have the name, and given `values` as a slot is.
+  A field typed by a data type takes such a value in turn. A field left out has no value. Setting
+  the attribute again writes each value in place, so it and its fields keep their ids; a value
+  given with its `id` keeps it at another place, as when the first of two is taken away. Each value
+  belongs to the one object that holds it: it goes with that object, its slot or the value itself,
+  and is never shared. A refusal names where the value is, `ann.address.street`, as does a finding
+  of `uml_object_findings`. `uml_slot_list` gives such a value as `{id, fields}`, `fields` keyed by
+  name. Given that `id` as the `object`, `uml_slot_list` lists the value's fields in the order of
+  the data type's attributes, and `uml_slot_set` and `uml_slot_clear` change one field. An object's
+  card writes the value `address = (street = "Crown Street 14", city = "Springfield")`. An
+  attribute or a data type a value sets is not removed until the value is cleared. A primitive type
+  of the model's own keeps taking text.
 - **An object's values on a diagram**: an object's card lists its values, `name = "Don"`, with `^`
   before an inherited attribute, and `uml_slot_set` makes a card that is too short high enough.
   `uml_slot_show_type` with `diagram`, `object`, `feature` and `show` has one diagram show the type

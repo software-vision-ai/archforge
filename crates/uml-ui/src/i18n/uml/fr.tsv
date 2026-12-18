@@ -418,6 +418,7 @@ str		Null stands alone: {name} is null or holds values, never both.	Null est seu
 str		No object has the name or the id {value}. Give an object without a name by its id.	Aucun objet n’a le nom ou l’identifiant {value}. Indiquez un objet sans nom par son identifiant.
 str		{name} takes {n} objects named {object}. Give the id of one.	{name} accepte {n} objets nommés {object}. Indiquez l’identifiant de l’un d’eux.
 str		{object} is not an instance of {type}, the type of {name}.	{object} n’est pas une instance de {type}, le type de {name}.
+str		{field} is no field of {type}. Its fields are {fields}.	{field} n’est pas un champ de {type}. Ses champs sont {fields}.
 str		A value is empty. Clear the field to show the default.	Une valeur est vide. Videz le champ pour afficher la valeur par défaut.
 str		A value is longer than {n} characters.	Une valeur dépasse {n} caractères.
 plural		{name} holds [{bounds}] values; {n} is given.	{name} contient [{bounds}] valeurs ; {n} est donnée.|{name} contient [{bounds}] valeurs ; {n} sont données.
@@ -936,6 +937,7 @@ str		explicitly null	null explicite
 str		read only, {value}	lecture seule, {value}
 str		{name} is explicitly null	{name} est explicitement null
 str		{name}, value {n}	{name}, valeur {n}
+str		Value {n}	Valeur {n}
 str		Add value	Ajouter une valeur
 str		Add a value of {name}	Ajouter une valeur de {name}
 str		Remove value {n} of {name}	Retirer la valeur {n} de {name}

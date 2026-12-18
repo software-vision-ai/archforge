@@ -396,12 +396,39 @@ pub enum ValueProblem {
     NotAnObject(Obj),
     /// An object that is no instance of the feature's type: the object, and the type (AR-955).
     NoInstance(Obj, Obj),
+    /// A key of a data value that names none of its data type's fields: the key as given, cut short,
+    /// and the data type (AR-949).
+    NoField(String, Obj),
+    /// What does not fit a field of a data value given for the feature: the fields down to it, the
+    /// outermost first, and the problem of its values (AR-949).
+    InField(Vec<Obj>, Box<ValueProblem>),
 }
 
 impl ValueProblem {
     /// Why, as a refusal says it.
     pub fn said(&self, store: &Store, property: Obj) -> String {
-        let p = name_of(store, property);
+        self.said_of(store, &name_of(store, property))
+    }
+
+    /// The problem of the values of `field` in a data value given for the feature, wherever it is
+    /// inside the data values given.
+    pub(crate) fn in_field(self, field: Obj) -> ValueProblem {
+        match self {
+            ValueProblem::InField(mut path, problem) => {
+                path.insert(0, field);
+                ValueProblem::InField(path, problem)
+            }
+            problem => ValueProblem::InField(vec![field], Box::new(problem)),
+        }
+    }
+
+    /// The feature named `p` and the fields down from it to `path`: `address.street`.
+    fn down(store: &Store, p: &str, path: &[Obj]) -> String {
+        std::iter::once(p.to_string()).chain(path.iter().map(|f| name_of(store, *f))).collect::<Vec<_>>().join(".")
+    }
+
+    /// [`ValueProblem::said`] of the feature named `p`.
+    fn said_of(&self, store: &Store, p: &str) -> String {
         match self {
             ValueProblem::TooMany => format!("{p} holds at most {MAX_VALUES} values"),
             ValueProblem::Empty => "a value is empty; clear the property to show its default".into(),
@@ -429,6 +456,11 @@ impl ValueProblem {
             ValueProblem::NoInstance(o, ty) => {
                 format!("{} is no instance of {}, the type of {p}", crate::links::object_said(store, *o), name_of(store, *ty))
             }
+            ValueProblem::NoField(key, dt) => {
+                let fields = field_names(store, *dt).join(", ");
+                format!("{key:?} names no one field of {}, the type of {p}; its fields are {fields}", name_of(store, *dt))
+            }
+            ValueProblem::InField(path, problem) => problem.said_of(store, &Self::down(store, p, path)),
         }
     }
 
@@ -438,8 +470,19 @@ impl ValueProblem {
         refuse("values", self.said(store, property)).because(Reason::Values(Box::new(self.typed(store, property))))
     }
 
+    /// [`ValueProblem::refusal`] of the values of the field `named` names by its holder, `ann.address.zip`
+    /// (AR-949).
+    pub fn refusal_named(&self, store: &Store, named: String) -> CommandError {
+        refuse("values", self.said_of(store, &named)).because(Reason::Values(Box::new(self.typed_of(store, named))))
+    }
+
     /// Why, typed for an interface to say: the property's name and what does not fit.
     pub fn typed(&self, store: &Store, property: Obj) -> Values {
+        self.typed_of(store, name_of(store, property))
+    }
+
+    /// [`ValueProblem::typed`] of the feature named `property`.
+    fn typed_of(&self, store: &Store, property: String) -> Values {
         let misfit = match self {
             ValueProblem::TooMany => ValueMisfit::TooMany { max: MAX_VALUES },
             ValueProblem::Empty => ValueMisfit::Empty,
@@ -467,9 +510,18 @@ impl ValueProblem {
             ValueProblem::SeveralObjects(name, count) => ValueMisfit::SeveralObjects { name: name.clone(), count: *count },
             ValueProblem::NotAnObject(o) => ValueMisfit::NotAnObject { name: name_or_id(store, *o), kind: crate::commands::what(store, *o) },
             ValueProblem::NoInstance(o, ty) => ValueMisfit::NoInstance { object: crate::links::object_said(store, *o), ty: name_of(store, *ty) },
+            ValueProblem::NoField(key, dt) => {
+                ValueMisfit::NoField { field: key.clone(), data_type: name_of(store, *dt), fields: field_names(store, *dt) }
+            }
+            ValueProblem::InField(path, problem) => return problem.typed_of(store, Self::down(store, &property, path)),
         };
-        Values { property: name_of(store, property), misfit }
+        Values { property, misfit }
     }
+}
+
+/// The names of the fields of the data type `dt`, in its attribute order.
+fn field_names(store: &Store, dt: Obj) -> Vec<String> {
+    crate::slots::slottable_features(store, &[dt]).into_iter().map(|f| name_of(store, f)).collect()
 }
 
 /// What a value of `form` is, as a refusal says it.
@@ -506,7 +558,7 @@ pub fn bounds_text(lower: u64, upper: Option<u64>) -> String {
 /// The values typed in `texts`, read by `property`'s type, as many as its multiplicity allows and
 /// each once while it is unique. An empty list clears the property, so its default shows.
 pub fn read_values(store: &Store, property: Obj, texts: &[String]) -> Result<Vec<crate::values::Value>, ValueProblem> {
-    let out = read_some(store, property, texts, |t| read_typed(store, property, t))?;
+    let out = read_some(store, property, texts, |t| read_typed(store, property, t), |t| short(t.trim()))?;
     let (lower, upper) = crate::modifiers::bounds(store, property);
     if !out.is_empty() && u64::try_from(out.len()).is_ok_and(|n| n < lower) {
         return Err(ValueProblem::Count(out.len(), lower, upper));
@@ -521,13 +573,15 @@ pub(crate) fn read_typed(store: &Store, feature: Obj, text: &str) -> Result<crat
 }
 
 /// [`read_values`] of some of `feature`'s values, which may be fewer than its multiplicity asks: an
-/// object's, which describes it as far as it is known (AR-952). `read` reads one text, as
-/// [`read_typed`] does or, for a feature whose values are objects, as the object it names (AR-955).
-pub(crate) fn read_some(
+/// object's, which describes it as far as it is known (AR-952). `read` reads one given, as
+/// [`read_typed`] does a text or, for a feature whose values are objects, as the object it names
+/// (AR-955), and `said` says it as a refusal of one given twice does.
+pub(crate) fn read_some<T>(
     store: &Store,
     feature: Obj,
-    texts: &[String],
-    read: impl Fn(&str) -> Result<crate::values::Value, ValueProblem>,
+    texts: &[T],
+    read: impl Fn(&T) -> Result<crate::values::Value, ValueProblem>,
+    said: impl Fn(&T) -> String,
 ) -> Result<Vec<crate::values::Value>, ValueProblem> {
     if texts.len() > MAX_VALUES {
         return Err(ValueProblem::TooMany);
@@ -539,7 +593,7 @@ pub(crate) fn read_some(
         if unique && out.contains(&v) {
             return Err(ValueProblem::Twice(match v {
                 crate::values::Value::Instance(o) => crate::links::object_said(store, o),
-                _ => short(t.trim()),
+                _ => said(t),
             }));
         }
         out.push(v);
@@ -555,7 +609,7 @@ pub(crate) fn read_some(
 /// replacing those set; none clears it.
 pub fn set_values(store: &mut Store, instance: Obj, property: Obj, values: &[crate::values::Value]) -> Result<(), CommandError> {
     if let Some(s) = slot_of(store, instance, property) {
-        store.destroy(s).map_err(fail)?;
+        crate::data_values::destroy(store, s).map_err(fail)?;
     }
     if values.is_empty() {
         return Ok(());
@@ -804,7 +858,7 @@ fn apply_cmd(ctx: &mut C<'_>, p: &Params) -> R {
 /// its definition stay.
 fn unapply_cmd(ctx: &mut C<'_>, p: &Params) -> R {
     let (element, _, instance) = application_param(ctx.doc, p)?;
-    archforge_core::destroy_with_links(ctx.doc, instance).map_err(fail)?;
+    crate::data_values::destroy(ctx.doc, instance).map_err(fail)?;
     Ok(json!({ "id": uuid_of(ctx.doc, element)? }))
 }
 

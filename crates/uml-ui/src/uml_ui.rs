@@ -1378,8 +1378,8 @@ impl NotationUi for UmlUi {
     /// default-diagram binding's on its package, named, as its Diagram preview says it (396-K), an
     /// import's on its line, a packaged element's visibility on the element, an imported member
     /// left out or unsettled on its namespace (400-10b), a package merge rule's on what it concerns
-    /// first, C5's on the merge's line (401-20), and what a snapshot has wrong on its object, or on its
-    /// link's line for the type of what the link joins (AR-939).
+    /// first, C5's on the merge's line (401-20), and what a snapshot has wrong on its object, a data
+    /// value's on what holds it, or on its link's line for the type of what the link joins (AR-939).
     fn problems(&self, _: &[&'static dyn NotationUi], store: &Store, at: archforge_engine::Revision, out: &mut Vec<Problem>) {
         for f in findings_at(store, at).iter() {
             // A binding that names no live owner comes first itself, which nothing selects or mends;
@@ -1391,7 +1391,7 @@ impl NotationUi for UmlUi {
             if let Some(element) = element
                 && let Some(text) = crate::uml_findings::said(store, f, element)
             {
-                out.push(Problem { element, text });
+                out.push(Problem { element: archforge_uml::data_values::root(store, element), text });
             }
         }
     }

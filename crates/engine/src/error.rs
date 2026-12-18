@@ -862,6 +862,9 @@ pub enum ValueMisfit {
     /// The object `object`, by its name or its header, is no instance of `ty`, the feature's type
     /// (AR-955).
     NoInstance { object: String, ty: String },
+    /// `field`, as given and cut short, names no field of the data type `data_type`, whose fields are
+    /// `fields`, where a value of it is given field by field (AR-949).
+    NoField { field: String, data_type: String, fields: Vec<String> },
 }
 
 /// What a value of a stereotype property's type is, in a [`ValueMisfit::Unread`].
