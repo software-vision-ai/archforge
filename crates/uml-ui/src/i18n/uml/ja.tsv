@@ -296,6 +296,8 @@ str		The link {object} does not name exactly one object at {feature}. Set that e
 plural		A link of {association} has an object at its {n} end.	{association} のリンクは、{n} 個の端のそれぞれにオブジェクトを 1 つ持ちます。
 str		{object} is not an instance of {type}, the type of the end {end}.	{object} は、端 {end} の型である {type} のインスタンスではありません。
 str		{slot} names {object} as an instance of {type}. Clear that value first.	{slot} は {object} を {type} のインスタンスとして参照しています。先にその値を消去してください。
+plural		{value} is no value of {classifiers}.	{value} は {classifiers} のいずれの値でもありません。
+str		Change or clear the value first.	先に値を変更するか、消去してください。
 str		There is no end {at}. Give a place from 0 to {last}.	端 {at} はありません。0 から {last} までの位置を指定してください。
 str		The end {name} is given twice. Give each end one object.	端 {name} が 2 回指定されています。各端にオブジェクトを 1 つずつ指定してください。
 str		Give each end with its object, or every object by its id in the order of the ends.	各端をそのオブジェクトとともに指定するか、すべてのオブジェクトを端の順に ID で指定してください。
@@ -318,6 +320,7 @@ plural		{n} object sets {property} to {named}.	{n} 個のオブジェクトが {
 plural		{n} literal sets {property} to {named}.	{n} 個のリテラルが {property} を {named} に設定しています。
 plural		The object {objects} sets {property} to {named}.	オブジェクト {objects} が {property} を {named} に設定しています。
 plural		The literal {literals} sets {property} to {named}.	リテラル {literals} が {property} を {named} に設定しています。
+plural		Remove it or change its classifiers first.	先に削除するか、分類子を変更してください。
 plural		Change it in the file first.	先にファイルで変更してください。
 plural		Remove it first.	先に削除してください。
 plural		Clear the value first.	先に値を消去してください。
@@ -420,6 +423,8 @@ str		Null stands alone: {name} is null or holds values, never both.	null は単�
 str		No object has the name or the id {value}. Give an object without a name by its id.	名前または ID が {value} のオブジェクトはありません。名前のないオブジェクトは ID で指定してください。
 str		{name} takes {n} objects named {object}. Give the id of one.	{name} に指定できる {object} という名前のオブジェクトが {n} 個あります。いずれかの ID を指定してください。
 str		{object} is not an instance of {type}, the type of {name}.	{object} は、{name} の型である {type} のインスタンスではありません。
+str		{field} is no field of {type}. Its fields are {fields}.	{field} は {type} のフィールドではありません。フィールドは {fields} です。
+str		{value} is no value {name} holds. Give a new one by its fields.	{value} は {name} が持つ値ではありません。新しい値はフィールドで指定してください。
 str		A value is empty. Clear the field to show the default.	空の値があります。既定値を表示するにはフィールドを空にしてください。
 str		A value is longer than {n} characters.	{n} 文字を超える値があります。
 plural		{name} holds [{bounds}] values; {n} is given.	{name} が持つ値は [{bounds}] 個ですが、{n} 個が指定されています。
@@ -573,6 +578,7 @@ str		A leg of {link} at its end {end} starts at {shown}, not at its own diamond	
 str		A line of {link} ends at {shown}, though its end {end} names no object	{link} の線は {shown} で終わっていますが、端 {end} はどのオブジェクトも指していません
 str		A line of {link} ends at no card for its end {end}	{link} の線は端 {end} でどのカードにもつながっていません
 str		A leg of {link} at its end {end} starts at no card, not at its own diamond	{link} の端 {end} の脚は自身のひし形ではなく、どのカードからも始まっていません
+plural		{object} has the value {value}, which is no {classifiers}	{object} の値は {value} ですが、これは {classifiers} のいずれの値でもありません
 str		Whether the members imported into {namespace} can be told apart could not be checked	{namespace} にインポートされたメンバーを区別できるか確認できませんでした
 str		{member} is not imported into {namespace}: it cannot be told apart from {others}	{member} は {namespace} にインポートされません：{others} と区別できません
 str		Whether members of {namespace} hide imported ones could not be checked	{namespace} のメンバーがインポートされたメンバーを隠すか確認できませんでした
@@ -945,6 +951,8 @@ str		explicitly null	明示的に null
 str		read only, {value}	読み取り専用、{value}
 str		{name} is explicitly null	{name} は明示的に null
 str		{name}, value {n}	{name}、値 {n}
+str		Value {n}	値 {n}
+str		A value here is only read, so it cannot be given again with the others. Nothing was written.	ここにある値は読み取り専用のため、ほかの値と一緒にもう一度渡せません。何も書き込まれませんでした。
 str		Add value	値を追加
 str		Add a value of {name}	{name} の値を追加
 str		Remove value {n} of {name}	{name} の値 {n} を外す

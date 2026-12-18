@@ -655,18 +655,26 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   ends.
 - **Objects on a UML structure diagram**: `diagram_place` puts an object of any package on a
   package's UML structure diagram as a card headed by its underlined header, such as `don :
-  Person`. A card placed without a `width` has room for that whole header, and one placed without
+  Person`, then its value, if it has one. A card placed without a `width` has room for that whole
+  header and the value, and one placed without
   a `height` is as high as it needs; renaming the object later leaves the card's size as it is.
   The object stays in its package. A link between two objects, an object's slot and an applied
   stereotype have no card and are refused, and a profile's diagram shows no object.
 - **What a card is titled**: each node `diagram_get` lists has a `title`, the text its card is
-  headed by: `don : Person` for an object, the name for a class, a package or a table. It is null
+  headed by: `don : Person` for an object, `streetName : String = "S. Crown Street"` for an
+  object with a value, the name for a class, a package or a table. It is null
   for a node that draws no card, such as a note. Read it to know what the window shows without
   asking for the element. The node of an object has `rows` too, what its card lists under the
   header, such as `^name = "Don"`, and `rows_fit`, whether the card is drawn tall enough to show
   them all. A link object's card is drawn taller than its node's `height` by the end rows a line
   that shows another object gives back; the node keeps its own height, and the card is back at it
   once the line is mended. Both are null for any other node.
+- **An object's value**: `uml_object_set` takes `specification`, the value an object stands for
+  as text, read as its first classifier that reads it reads a value: a whole number for an
+  `Integer`, `true` or `false` for a `Boolean`, any text for a `String`, without quotes, and a
+  literal's name for an enumeration. For another classifier, and for an object of none, it is kept
+  as an expression. A value none of them reads is refused with the reason, an empty text clears it,
+  and leaving it out keeps it. `uml_object_list` gives it as `specification`, null for none.
 - **A package's default diagram**: a package's first UML structure diagram is its default from the
   moment it is made: `diagram_add` binds it in the same undo step. A second UML structure diagram leaves the default as it is, a profile's diagram is no one's
   default, and a package that has UML structure diagrams but no default gets none by adding another.
@@ -1321,10 +1329,26 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   case, while one such object alone has it; an object without a name is given by its id. The value
   follows the object, so it says the object's name after a rename. `uml_slot_list` and
   `uml_slot_set` give such a value as `{id, name}`, the name being the object's header, `: Person`,
-  when it has none; `id` gives it back. Refused, each with its reason: a name or an id no object
-  has, a name several have, another element, an object of another class, and one object twice in a
+  when it has none; `id` gives it back, and `{"id": …}` alone keeps an object the attribute, or a
+  link object's end, holds as it is, as it keeps a data value. Refused, each with its reason: a
+  name or an id no object has, an id alone of an object the attribute does not hold, a name several have, another element, an object of another class, and one object twice in a
   unique attribute, by its id or its name. Text an older version kept for such an attribute is
   listed as `{kind, text}` until the attribute is set again. A default of such a type stays text.
+- **A data type's value**: an attribute typed by a data type with attributes of its own takes a
+  value field by field, `{"fields": {"street": "Crown Street 14", "city": "Springfield"}}`, each
+  field named by its name, or by its id where two have the name, and given `values` as a slot is.
+  A field typed by a data type takes such a value in turn. A field left out has no value. Setting
+  the attribute again writes each value in place, so it and its fields keep their ids; a value
+  given with its `id` keeps it at another place, as when the first of two is taken away, and
+  `{"id": …}` alone keeps a value the attribute holds as it is, its fields untouched. Each value
+  belongs to the one object that holds it: it goes with that object, its slot or the value itself,
+  and is never shared. A refusal names where the value is, `ann.address.street`, as does a finding
+  of `uml_object_findings`. `uml_slot_list` gives such a value as `{id, fields}`, `fields` keyed by
+  name. Given that `id` as the `object`, `uml_slot_list` lists the value's fields in the order of
+  the data type's attributes, and `uml_slot_set` and `uml_slot_clear` change one field. An object's
+  card writes the value `address = (street = "Crown Street 14", city = "Springfield")`. An
+  attribute or a data type a value sets is not removed until the value is cleared. A primitive type
+  of the model's own keeps taking text.
 - **An object's values on a diagram**: an object's card lists its values, `name = "Don"`, with `^`
   before an inherited attribute, and `uml_slot_set` makes a card that is too short high enough.
   `uml_slot_show_type` with `diagram`, `object`, `feature` and `show` has one diagram show the type
@@ -1387,9 +1411,11 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
     object, as it is. Moving the other end keeps such a line, never takes it away. While a drawn binary link's other end
     is misshapen, `uml_link_reconnect` and `uml_slot_set` set this end and leave the link's line as it
     is, with its bends and its notes, as it can join no cards yet; the line is listed here until that
-    other end is set too, which moves it onto both ends' cards.
+    other end is set too, which moves it onto both ends' cards;
+  - `object.value.type`: an object's own value, its `specification`, that is of none of its
+    classifiers. `uml_object_set` refuses one, so only a file holds it.
 
-  Each is a `violation`. The two type rules are `unresolved` where the model cannot tell: a value of a
+  Each is a `violation`. The three type rules are `unresolved` where the model cannot tell: a value of a
   data type or of a primitive type of your own, an expression, an instance without a classifier.
   `object.slot.unique` is `unresolved` where only such texts repeat, as two alike may give two values, and
   `object.slot.upper` where the attribute has an upper bound and such a text among its values, as one

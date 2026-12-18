@@ -904,7 +904,7 @@ fn carry(store: &mut Store, plan: &Plan, to: Obj) -> Result<(), CommandError> {
     }
     for (instance, joins) in &plan.references.applications {
         if joins.is_some() {
-            archforge_core::destroy_with_links(store, *instance).map_err(fail)?;
+            crate::data_values::destroy(store, *instance).map_err(fail)?;
         }
     }
     for (link, prop) in store.referrers(original) {

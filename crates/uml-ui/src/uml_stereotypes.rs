@@ -635,6 +635,13 @@ fn values_said(uis: &[&'static dyn NotationUi], values: &Values) -> Option<Strin
         ValueMisfit::NoInstance { object, ty } => {
             fmt(&tr("{object} is not an instance of {type}, the type of {name}."), &[("object", object), ("type", ty), ("name", p_name)])
         }
+        ValueMisfit::NoField { field, data_type, fields } => fmt(
+            &tr("{field} is no field of {type}. Its fields are {fields}."),
+            &[("field", field), ("type", data_type), ("fields", &fields.join(", "))],
+        ),
+        ValueMisfit::NotHeld { value } => {
+            fmt(&tr("{value} is no value {name} holds. Give a new one by its fields."), &[("value", value), ("name", p_name)])
+        }
     })
 }
 

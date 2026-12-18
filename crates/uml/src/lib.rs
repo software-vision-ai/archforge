@@ -41,6 +41,7 @@ pub mod bindings;
 pub mod commands;
 pub mod constraints;
 pub mod convert;
+pub mod data_values;
 pub mod defaults;
 pub mod descriptions;
 pub mod effective;
@@ -189,6 +190,14 @@ impl Notation for UmlNotation {
     /// otherwise ([`STRUCTURE_TYPES`]).
     fn types(&self, kind: &str) -> &'static [&'static str] {
         if kind == STRUCTURE_DIAGRAM { &STRUCTURE_TYPES } else { &[] }
+    }
+
+    fn layout(&self, kind: &str, ty: Option<&str>) -> archforge_diagram::arrange::Layout {
+        if kind == STRUCTURE_DIAGRAM && ty == Some(OBJECT_DIAGRAM_TYPE) {
+            archforge_diagram::arrange::Layout::Graph
+        } else {
+            archforge_diagram::arrange::Layout::Layers
+        }
     }
 
     /// A UML structure diagram is of a package, or of a profile, showing its stereotypes and the

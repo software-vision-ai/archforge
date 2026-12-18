@@ -5,7 +5,7 @@
 //! Here are their harnesses, samples, fake hosts and probes;
 //! the tests are in the module of their area: the canvas, its tools and tabs, and relationships in
 //! `canvas`; Properties in `properties` and its keys in `properties_keys`; Models in `models`;
-//! objects' cards in `objects`, links in `links`; profiles and stereotypes in `profiles`; Chat in `chat`; the rail's panels and About in
+//! objects' cards in `objects`, links in `links`, a large snapshot arranged and fitted in `large_snapshot`; profiles and stereotypes in `profiles`; Chat in `chat`; the rail's panels and About in
 //! `panels`; the Edit and Model menus in `edit_menu` and `model_menu`; Effective contents on a
 //! diagram's tab in `effective`; a version shown, left for
 //! and detailed in `read_only`, `version_chip` and `version_details`; text typed and not yet kept in `unkept`; UML's refusals in the chosen
@@ -32,6 +32,7 @@ mod canvas;
 mod chat;
 mod edit_menu;
 mod effective;
+mod large_snapshot;
 mod links;
 mod model_menu;
 mod models;

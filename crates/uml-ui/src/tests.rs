@@ -1172,8 +1172,8 @@ fn a_property_objects_set_is_said_in_the_chosen_language() {
 }
 
 /// A classifier that objects stay classified by, refused for removal, is said from its reason in
-/// the chosen language: the objects named, one or two, or counted, then where to change them
-/// (AR-948).
+/// the chosen language: the objects named, one or two, or counted, then to remove them or change
+/// their classifiers first (AR-948, AR-940).
 #[test]
 fn a_classifier_of_objects_is_said_in_the_chosen_language() {
     use archforge_engine::{Instance, Reason};
@@ -1182,13 +1182,19 @@ fn a_classifier_of_objects_is_said_in_the_chosen_language() {
         let objects: Box<[String]> = objects.iter().map(|o| o.to_string()).collect();
         archforge_shell_api::panels::said(UIS, &Reason::ObjectsClassified { name: "Person".into(), objects, count, kind: Instance::Object })
     };
-    assert_eq!(said(&["alice"], 1).as_deref(), Some("Person classifies the object alice. Change it in the file first."));
-    assert_eq!(said(&["bob", "alice"], 2).as_deref(), Some("Person classifies the objects bob and alice. Change them in the file first."));
-    assert_eq!(said(&[], 1).as_deref(), Some("Person classifies 1 object. Change it in the file first."));
-    assert_eq!(said(&[], 3).as_deref(), Some("Person classifies 3 objects. Change them in the file first."));
+    assert_eq!(said(&["alice"], 1).as_deref(), Some("Person classifies the object alice. Remove it or change its classifiers first."));
+    assert_eq!(
+        said(&["bob", "alice"], 2).as_deref(),
+        Some("Person classifies the objects bob and alice. Remove them or change their classifiers first.")
+    );
+    assert_eq!(said(&[], 1).as_deref(), Some("Person classifies 1 object. Remove it or change its classifiers first."));
+    assert_eq!(said(&[], 3).as_deref(), Some("Person classifies 3 objects. Remove them or change their classifiers first."));
     set_language("de");
-    assert_eq!(said(&["bob", "alice"], 2).as_deref(), Some("Person klassifiziert die Objekte bob und alice. Ändern Sie sie zuerst in der Datei."));
-    assert_eq!(said(&[], 1).as_deref(), Some("Person klassifiziert 1 Objekt. Ändern Sie es zuerst in der Datei."));
+    assert_eq!(
+        said(&["bob", "alice"], 2).as_deref(),
+        Some("Person klassifiziert die Objekte bob und alice. Entfernen Sie sie zuerst oder ändern Sie ihre Klassifizierer.")
+    );
+    assert_eq!(said(&[], 1).as_deref(), Some("Person klassifiziert 1 Objekt. Entfernen Sie es zuerst oder ändern Sie seine Klassifizierer."));
     set_language("en");
 }
 
@@ -1237,7 +1243,8 @@ fn what_classifies_no_object_is_said_in_the_chosen_language() {
 
 /// What links stand in the way of is said from its reason in the chosen language, never as
 /// objects to change in the file: an association that classifies links, and an end a link has an
-/// object at, each followed by removing them first, as a link is removed (AR-964).
+/// object at, each followed by removing them first, as a link is removed (AR-964); a link named by
+/// its text (AR-940).
 #[test]
 fn what_links_stand_in_the_way_of_is_said_in_the_chosen_language() {
     use archforge_engine::{Instance, Reason};
@@ -1254,6 +1261,9 @@ fn what_links_stand_in_the_way_of_is_said_in_the_chosen_language() {
     assert_eq!(classified(1).as_deref(), Some("places classifies 1 link. Remove it first."));
     assert_eq!(classified(2).as_deref(), Some("places classifies 2 links. Remove them first."));
     assert_eq!(set(3).as_deref(), Some("3 links have an object at son. Remove them first."));
+    let named = Reason::ObjectsSet { name: "son".into(), objects: Box::new(["don —father/son— jim".into()]), count: 1, kind: Instance::Link };
+    let named = || archforge_shell_api::panels::said(UIS, &named);
+    assert_eq!(named().as_deref(), Some("The link don —father/son— jim has an object at son. Remove it first."));
     set_language("de");
     assert_eq!(classified(2).as_deref(), Some("places klassifiziert 2 Links. Entfernen Sie sie zuerst."));
     set_language("en");
@@ -5401,6 +5411,63 @@ fn an_objects_properties_rename_reclassify_and_move_it_one_undo_step_each() {
         h.run();
         assert!(painted(&h).iter().any(|t| t == "Classifiers · 0"), "{theme:?}");
         assert!(painted(&h).iter().any(|t| t.starts_with("None yet. Add the classifiers")), "{theme:?}: {:?}", painted(&h));
+    }
+}
+
+/// An object's Value (AR-926), between its Classifiers and its Slots: typed and entered it is the
+/// object's specification, one undo step, read back into the field; a value none of its classifiers
+/// reads is refused under the field, which keeps the text, and nothing changes; emptied, it is
+/// cleared; Escape gives the typing up; and a value typed and left by moving the selection is
+/// written. In light and dark.
+#[test]
+fn an_objects_value_is_typed_in_its_properties_and_refused_under_its_field() {
+    for theme in [Appearance::Light, Appearance::Dark] {
+        let (mut tc, ids) = objects_model(0, true);
+        let integer = named(&tc, archforge_uml::PRIMITIVE_TYPE, "Integer");
+        let snapshots = ids["Snapshots"].to_string();
+        let made = run(&mut tc, "uml.object.add", serde_json::json!({ "package": snapshots, "name": "n", "classifiers": [integer.to_string()] }));
+        let n = Uuid::parse(made.unwrap()["id"].as_str().unwrap()).unwrap();
+        let mut h = properties(tc, theme, egui::vec2(900.0, 900.0));
+        select(h.state_mut(), &n.to_string());
+        h.run();
+        let value = |h: &Harness<'static, TestContext>| {
+            let st = h.state().session.as_ref().unwrap().doc();
+            archforge_uml::objects::specification(st, st.by_uuid(n).unwrap()).map(|v| archforge_uml::values::text(st, v))
+        };
+        let order = self::ids(&h);
+        let at = |id: &str| order.iter().position(|e| e == id).unwrap_or_else(|| panic!("{theme:?}: no {id}"));
+        assert!(
+            at(&format!("{}.{integer}.remove", crate::uml_objects::CLASSIFIER_ROW_ID)) < at(crate::uml_objects::VALUE_ID),
+            "after the classifiers"
+        );
+        assert!(painted(&h).iter().any(|t| t == "No value"), "{theme:?}: its hint while it has none");
+        let before = revision(h.state());
+        retype(&mut h, crate::uml_objects::VALUE_ID, "abc");
+        key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+        assert_eq!((value(&h), revision(h.state())), (None, before), "{theme:?}: refused, nothing changes");
+        assert!(painted(&h).iter().any(|t| t == "abc is no value of Integer."), "{theme:?}: {:?}", painted(&h));
+        assert!(self::ids(&h).contains(&format!("{}.refusal", crate::uml_objects::VALUE_ID)), "{theme:?}: said under the field");
+        retype(&mut h, crate::uml_objects::VALUE_ID, "42");
+        key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+        assert_eq!((value(&h).as_deref(), revision(h.state())), (Some("42"), before + 1), "{theme:?}: one step");
+        assert!(!self::ids(&h).contains(&format!("{}.refusal", crate::uml_objects::VALUE_ID)), "{theme:?}: the refusal goes");
+        assert!(painted(&h).iter().any(|t| t == "42"), "{theme:?}: read back into the field");
+        h.state_mut().session.as_mut().unwrap().undo().unwrap();
+        h.run();
+        assert_eq!(value(&h), None, "{theme:?}: undone");
+        h.state_mut().session.as_mut().unwrap().redo().unwrap();
+        h.run();
+        retype(&mut h, crate::uml_objects::VALUE_ID, "7");
+        key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+        assert_eq!(value(&h).as_deref(), Some("42"), "{theme:?}: Escape gives it up");
+        assert!(uml(h.state()).object_value.is_none(), "{theme:?}");
+        retype(&mut h, crate::uml_objects::VALUE_ID, "");
+        key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+        assert_eq!(value(&h), None, "{theme:?}: emptied, cleared");
+        retype(&mut h, crate::uml_objects::VALUE_ID, "9");
+        select(h.state_mut(), &ids["don"].to_string());
+        h.run();
+        assert_eq!(value(&h).as_deref(), Some("9"), "{theme:?}: written as the selection moved on");
     }
 }
 

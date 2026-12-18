@@ -5,6 +5,7 @@
 mod drawn_links;
 mod link_objects;
 mod object_picker;
+mod object_value;
 mod slot_editor;
 mod structure_guide;
 mod uml_samples;
@@ -374,6 +375,17 @@ screens! {
     "workspace-object-slots-cut" => WorkspaceObjectSlotsCut,
     /// The same at 45 %, where a card shows its title alone.
     "workspace-object-slots-afar" => WorkspaceObjectSlotsAfar,
+    /// Figure 9.28 of UML 2.5.1 rebuilt on Places's object diagram at 200 %, Models and Properties
+    /// folded: streetName : String = "S. Crown Street", its value after its title, small and in
+    /// the secondary ink, on a card placed to fit both (AR-926).
+    "workspace-object-value" => WorkspaceObjectValue,
+    /// Objects with a value of each kind at 100 %: the figure's, deliveryStreetName : String with the
+    /// same value on a narrower card, its name cut before its value, streetNumber : Integer = 381, delivered : Boolean = true, an
+    /// anonymous : Colour = red and total, of no classifier, = price * quantity (AR-926).
+    "workspace-object-values" => WorkspaceObjectValues,
+    /// The same with streetNumber selected and `three hundred` typed for its Value, refused under
+    /// the field, which keeps it (AR-926).
+    "workspace-object-value-refused" => WorkspaceObjectValueRefused,
     /// rex : Dog selected on Kennel's object diagram, its Properties listing a line for each
     /// attribute Dog has or inherits: name, status and tags with values, tags two of them, nickname
     /// null, age and ^alive left out, risk with a read-only Expression, and chip, left over for an
@@ -388,6 +400,12 @@ screens! {
     /// The same in the narrowest Properties, with two attributes of long names, one with a long value
     /// (AR-954).
     "workspace-slot-editor-narrow" => WorkspaceSlotEditorNarrow,
+    /// The same with rex's home, an Address, set field by field (AR-949): its card writes `home = (street
+    /// = "Crown Street 14", city = "Springfield")`, and its Properties list the line of home with a line
+    /// for each field of its data value under it, stood in.
+    "workspace-slot-editor-nested" => WorkspaceSlotEditorNested,
+    /// The same with the street of rex's home being typed in its field (AR-949).
+    "workspace-slot-editor-nested-typing" => WorkspaceSlotEditorNestedTyping,
     /// rex : Dog selected on Family's object diagram, the list of its owner open: not shown, then jim,
     /// ticked, ann, sue, one without a name by its header and tom (AR-963).
     "workspace-object-picker" => WorkspaceObjectPicker,
@@ -799,6 +817,9 @@ fn drawn(width: f32, height: f32, scale: f32, theme: ThemeKind, screen: Screen) 
     }
     if object_picker::SCREENS.contains(&screen) {
         object_picker::reach(&mut harness, screen)?;
+    }
+    if object_value::SCREENS.contains(&screen) {
+        object_value::reach(&mut harness, screen)?;
     }
     if drawn_links::SCREENS.contains(&screen) {
         drawn_links::reach(&mut harness, screen)?;
@@ -1603,6 +1624,10 @@ fn prepared(theme: ThemeKind, screen: Screen) -> Result<(Shell, Option<String>),
     if object_picker::SCREENS.contains(&screen) {
         testing::adopt_project(&mut shell);
         object_picker::sample(&mut shell, screen)?;
+    }
+    if object_value::SCREENS.contains(&screen) {
+        testing::adopt_project(&mut shell);
+        object_value::sample(&mut shell, screen)?;
     }
     if drawn_links::SCREENS.contains(&screen) {
         testing::adopt_project(&mut shell);

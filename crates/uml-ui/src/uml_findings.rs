@@ -13,7 +13,7 @@
 //! it would nag about a good example. Agents read it with its status.
 
 use archforge_mof::{Obj, Store, Uuid};
-use archforge_shell_api::i18n::{fmt, tr};
+use archforge_shell_api::i18n::{fmt, tr, trn};
 use archforge_shell_api::panels::PATH_SEP;
 use archforge_uml::findings::{Finding, FindingStatus, Site};
 
@@ -67,34 +67,41 @@ pub(crate) fn said(store: &Store, f: &Finding, element: Obj) -> Option<String> {
 }
 
 /// What the finding `f` of an object or a link says is wrong ([`archforge_uml::object_findings`]), its
-/// feature's or end's type and bounds read from `store`; none for one that cannot be told.
+/// feature's or end's type and bounds, or the object's classifiers, read from `store`; none for one that
+/// cannot be told.
 fn snapshot_said(store: &Store, f: &Finding) -> Option<String> {
     use archforge_uml::object_findings::{
-        LINK_LINE, LINK_SHAPE, LINK_TYPE, LINK_UPPER, SLOT_FEATURE, SLOT_REPEATED, SLOT_TYPE, SLOT_UNIQUE, SLOT_UPPER,
+        LINK_LINE, LINK_SHAPE, LINK_TYPE, LINK_UPPER, SLOT_FEATURE, SLOT_REPEATED, SLOT_TYPE, SLOT_UNIQUE, SLOT_UPPER, VALUE_TYPE,
     };
     if f.status != FindingStatus::Violation {
         return None;
     }
     let path = |i: usize| f.paths.get(i).map_or_else(String::new, shown);
     let live = |u: &Uuid| store.by_uuid(*u);
-    // The feature is the one property named, after its object, or after the objects an end joins.
-    let at = f.subjects.iter().position(|u| live(u).and_then(|o| class_of(store, o)) == Some(archforge_uml::PROPERTY))?;
-    let (feature, named) = (live(f.subjects.get(at)?)?, path(at));
     // A built-in type by its name, any other by its path, as two packages may each have a `Status`.
     let type_said = |t| match archforge_uml::members::is_built_in(store, t) {
         true => archforge_core::name_of(store, t),
         false => shown(&archforge_uml::defaults::path_of(store, t).into()),
     };
+    // The value, the last name of its path at `at`, or the instance it names, by its path after it.
+    let value_at = |at: usize| match f.paths.get(at + 1) {
+        Some(named) => shown(named),
+        None => f.paths.get(at).and_then(|v| v.paths().first()?.parts().last()).map(ToString::to_string).unwrap_or_default(),
+    };
+    if f.rule == VALUE_TYPE {
+        let classifiers: Vec<String> = archforge_uml::objects::classifiers_of(store, live(f.subjects.first()?)?).into_iter().map(type_said).collect();
+        let said = value_type_said(u64::try_from(classifiers.len()).ok()?);
+        return Some(fmt(&said, &[("object", &path(0)), ("value", &value_at(1)), ("classifiers", &classifiers.join(", "))]));
+    }
+    // The feature is the one property named, after its object, or after the objects an end joins.
+    let at = f.subjects.iter().position(|u| live(u).and_then(|o| class_of(store, o)) == Some(archforge_uml::PROPERTY))?;
+    let (feature, named) = (live(f.subjects.get(at)?)?, path(at));
     let ty = || archforge_uml::nary::end_type(store, feature).map(type_said).unwrap_or_default();
     let bounds = || {
         let (lower, upper) = archforge_uml::modifiers::bounds(store, feature);
         archforge_uml::applications::bounds_text(lower, upper)
     };
-    // The instance a value names, by its path; else the value itself, the last name of its path.
-    let value = || match f.paths.get(4) {
-        Some(named) => shown(named),
-        None => f.paths.get(3).and_then(|v| v.paths().first()?.parts().last()).map(ToString::to_string).unwrap_or_default(),
-    };
+    let value = || value_at(3);
     let first = path(0);
     Some(match f.rule {
         SLOT_TYPE => fmt(
@@ -161,6 +168,11 @@ fn snapshot_said(store: &Store, f: &Finding) -> Option<String> {
         }
         _ => return None,
     })
+}
+
+/// What an object's own value of none of its `n` classifiers says (AR-926).
+fn value_type_said(n: u64) -> String {
+    trn("{object} has the value {value}, which is no {classifiers}", "{object} has the value {value}, which is none of {classifiers}", n)
 }
 
 /// A package merge's finding of `rule`, its `status` as agents read it (`violation`, `unresolved`

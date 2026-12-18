@@ -389,3 +389,32 @@ fn a_value_the_model_cannot_check_is_not_marked() {
     assert_eq!(found.len(), 4);
     assert_eq!(said(&tc, made["rex"]), (Default::default(), 0));
 }
+
+/// An object's own value of none of its classifiers, which a file may hold, is marked on the object with
+/// its value and its classifiers (AR-926): tess's 7, which is no Dog, and nemo's, which is none of Dog
+/// and Old.
+#[test]
+fn an_objects_value_of_none_of_its_classifiers_is_marked_on_it() {
+    let (mut tc, made) = zoo();
+    let classifiers = [made["Dog"].to_string(), made["Old"].to_string()];
+    let nemo = run(&mut tc, "uml.object.add", json!({ "package": made["Zoo"].to_string(), "name": "nemo", "classifiers": classifiers })).unwrap();
+    let nemo = Uuid::parse(nemo["id"].as_str().unwrap()).unwrap();
+    filed(&mut tc, 0xb0, |st| {
+        for o in [made["tess"], nemo] {
+            let seven = make(st, &Given::Integer(7), None).unwrap();
+            st.set(st.by_uuid(o).unwrap(), instance_specification::SPECIFICATION, Value::Ref(seven)).unwrap();
+        }
+    });
+    let zoo = "Commerce platform › Zoo";
+    let (on_tess, marked) = said(&tc, made["tess"]);
+    assert_eq!(
+        on_tess,
+        [
+            [format!("{zoo} › tess has the value 7, which is no {zoo} › Dog")],
+            [format!("{zoo} › tess hat den Wert 7, aber das ist kein Wert vom Typ {zoo} › Dog")],
+        ]
+    );
+    let (on_nemo, _) = said(&tc, nemo);
+    assert_eq!(on_nemo[0], [format!("{zoo} › nemo has the value 7, which is none of {zoo} › Dog, {zoo} › Old")]);
+    assert_eq!(marked, 3, "tess, nemo and rex, whose chip no classifier gives");
+}

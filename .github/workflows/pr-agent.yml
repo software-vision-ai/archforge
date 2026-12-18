@@ -80,6 +80,11 @@ jobs:
       PR_REVIEWER.REQUIRE_SCORE_REVIEW: "false"
       PR_REVIEWER.REQUIRE_ESTIMATE_CONTRIBUTION_TIME_COST: "false"
       PR_REVIEWER.REQUIRE_SECURITY_REVIEW: "true"
+      # At most this many findings per review. A review that reports as many as the limit may have
+      # left one out, so PR-Agent 0.50.0 marks it partial and resolves none of the earlier findings
+      # (`allow_resolution` in pr_agent/tools/pr_reviewer.py). With the image's default of 3, a large
+      # pull request that drew 3 findings a round kept every earlier finding open, fixed or not.
+      PR_REVIEWER.NUM_MAX_FINDINGS: "10"
       PR_REVIEWER.ENABLE_REVIEW_LABELS_SECURITY: "false"
       PR_REVIEWER.ENABLE_REVIEW_LABELS_EFFORT: "false"
       PR_REVIEWER.ENABLE_HELP_TEXT: "false"

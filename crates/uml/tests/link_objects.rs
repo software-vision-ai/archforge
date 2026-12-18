@@ -345,6 +345,44 @@ fn an_end_of_a_link_object_takes_one_object_whatever_its_multiplicity() {
     assert_eq!(links::row_text(s.doc(), obj(s.doc(), &job)), "jim —employee/employer— acme2");
 }
 
+/// An id given alone keeps the value a slot holds as it is, one rule for a data value (AR-949) and an
+/// object, a link object's end's among them (AR-946): `{"id": don}` at the end don holds changes
+/// nothing, but mends a line a file left at another card; an attribute holding jim keeps him alike;
+/// an id alone of an object the slot does not hold is refused as not held, changing nothing.
+#[test]
+fn an_id_alone_keeps_the_object_a_slot_or_a_link_objects_end_holds() {
+    let mut s = session();
+    let w = work(&mut s);
+    let job = run(&mut s, "uml.link.add", json!({ "association": w.job, "ends": [w.don, w.acme], "package": w.work }));
+    let (d, nodes) = diagram(&mut s, &w.work, &[&w.don, &w.acme, &w.jim]);
+    draw(&mut s, &d, &job, &nodes[0], &nodes[1]);
+    let kept = |s: &mut S, object: &str, feature: &str, id: &str| {
+        let before = picture(s.doc());
+        run(s, "uml.slot.set", json!({ "object": object, "feature": feature, "values": [{ "id": id }] }));
+        assert_eq!(picture(s.doc()), before, "{feature} kept as it is");
+    };
+    kept(&mut s, &job, "employee", &w.don);
+    let not_held = |s: &mut S, object: &str, feature: &str, id: &str| {
+        let refused = refusal(s, "uml.slot.set", json!({ "object": object, "feature": feature, "values": [{ "id": id }] }));
+        let misfit = ValueMisfit::NotHeld { value: id.to_string() };
+        assert!(matches!(&refused.reason, Some(Reason::Values(v)) if v.misfit == misfit), "{feature}: {refused}");
+        assert!(refused.message.contains(&format!("is the id of no value {feature} holds")), "{}", refused.message);
+    };
+    not_held(&mut s, &job, "employee", &w.jim);
+    let person = obj_classifier(&s, &w.don);
+    run(&mut s, "uml.attribute.add", json!({ "class": person, "name": "mentor", "type": person }));
+    run(&mut s, "uml.slot.set", json!({ "object": w.don, "feature": "mentor", "values": [w.jim] }));
+    kept(&mut s, &w.don, "mentor", &w.jim);
+    not_held(&mut s, &w.don, "mentor", &w.don);
+    let mut s = reopened(&s, |st| {
+        let line = archforge_diagram::views_of(st, obj(st, &job)).1[0];
+        st.set(line, archforge_diagram::edge::SOURCE, Value::Ref(obj(st, &nodes[2]))).unwrap();
+    });
+    assert_eq!(edges(&s, &job), [[w.jim.clone(), w.acme.clone()]], "the file's line at jim");
+    one_step(&mut s, "uml.slot.set", json!({ "object": job, "feature": "employee", "values": [{ "id": w.don }] }));
+    assert_eq!(edges(&s, &job), [[w.don.clone(), w.acme.clone()]], "kept, its line mended onto don");
+}
+
 fn obj_classifier(s: &S, o: &str) -> String {
     let st = s.doc();
     id_of(st, objects::classifiers_of(st, obj(st, o))[0])

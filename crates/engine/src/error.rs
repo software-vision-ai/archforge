@@ -262,6 +262,11 @@ pub enum Reason {
     /// An object's slot names the object as an instance of its feature's type, which the object
     /// would no longer be, so it keeps its classifiers (AR-955).
     SlotNames(Box<SlotNames>),
+    /// An object's value, `value` as typed and cut short, reads as a value of none of its
+    /// `classifiers`, named in their order, so its type would conform to none of them (UML 2.5.1
+    /// §9.8.3, AR-926); `kept`, the value the object has, which the classifiers given in place of its
+    /// own would not read, so it keeps them.
+    SpecificationUnfit { value: Box<str>, classifiers: Box<[String]>, kept: bool },
     /// The stereotype sits in no profile, so nothing about it changes.
     InNoProfile,
     /// A list that takes names of `kind`, each as text, is no list or holds something else.
@@ -877,6 +882,12 @@ pub enum ValueMisfit {
     /// The object `object`, by its name or its header, is no instance of `ty`, the feature's type
     /// (AR-955).
     NoInstance { object: String, ty: String },
+    /// `field`, as given and cut short, names no field of the data type `data_type`, whose fields are
+    /// `fields`, where a value of it is given field by field (AR-949).
+    NoField { field: String, data_type: String, fields: Vec<String> },
+    /// `value`, as given and cut short, is the id of no value the slot holds, where a value, a data
+    /// value or an object, is given by its id alone to keep it as it is (AR-949, AR-946).
+    NotHeld { value: String },
 }
 
 /// What a value of a stereotype property's type is, in a [`ValueMisfit::Unread`].

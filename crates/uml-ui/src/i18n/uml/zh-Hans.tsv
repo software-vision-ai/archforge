@@ -296,6 +296,8 @@ str		The link {object} does not name exactly one object at {feature}. Set that e
 plural		A link of {association} has an object at its {n} end.	{association} 的链接在其 {n} 个端上各有一个对象。
 str		{object} is not an instance of {type}, the type of the end {end}.	{object} 不是端 {end} 的类型 {type} 的实例。
 str		{slot} names {object} as an instance of {type}. Clear that value first.	{slot} 将 {object} 作为 {type} 的实例引用。请先清除该值。
+plural		{value} is no value of {classifiers}.	{value} 不是 {classifiers} 中任何一个的值。
+str		Change or clear the value first.	请先更改或清除该值。
 str		There is no end {at}. Give a place from 0 to {last}.	没有端 {at}。请给出 0 到 {last} 之间的位置。
 str		The end {name} is given twice. Give each end one object.	端 {name} 给出了两次。请为每个端给出一个对象。
 str		Give each end with its object, or every object by its id in the order of the ends.	请给出每个端及其对象，或按端的顺序用 ID 给出每个对象。
@@ -318,6 +320,7 @@ plural		{n} object sets {property} to {named}.	{n} 个对象将 {property} 设�
 plural		{n} literal sets {property} to {named}.	{n} 个字面量将 {property} 设为 {named}。
 plural		The object {objects} sets {property} to {named}.	对象 {objects} 将 {property} 设为 {named}。
 plural		The literal {literals} sets {property} to {named}.	字面量 {literals} 将 {property} 设为 {named}。
+plural		Remove it or change its classifiers first.	请先删除它或更改其分类器。
 plural		Change it in the file first.	请先在文件中更改。
 plural		Remove it first.	请先删除。
 plural		Clear the value first.	请先清除该值。
@@ -420,6 +423,8 @@ str		Null stands alone: {name} is null or holds values, never both.	null 只能�
 str		No object has the name or the id {value}. Give an object without a name by its id.	没有名称或 ID 为 {value} 的对象。没有名称的对象请用 ID 给出。
 str		{name} takes {n} objects named {object}. Give the id of one.	{name} 可取 {n} 个名为 {object} 的对象。请给出其中一个的 ID。
 str		{object} is not an instance of {type}, the type of {name}.	{object} 不是 {name} 的类型 {type} 的实例。
+str		{field} is no field of {type}. Its fields are {fields}.	{field} 不是 {type} 的字段。它的字段是 {fields}。
+str		{value} is no value {name} holds. Give a new one by its fields.	{value} 不是 {name} 持有的值。请通过字段给出一个新值。
 str		A value is empty. Clear the field to show the default.	有一个值为空。清空该字段即可显示默认值。
 str		A value is longer than {n} characters.	有一个值超过 {n} 个字符。
 plural		{name} holds [{bounds}] values; {n} is given.	{name} 包含 [{bounds}] 个值；给出了 {n} 个。
@@ -573,6 +578,7 @@ str		A leg of {link} at its end {end} starts at {shown}, not at its own diamond	
 str		A line of {link} ends at {shown}, though its end {end} names no object	{link} 的一条线止于 {shown}，但其端 {end} 未指向任何对象
 str		A line of {link} ends at no card for its end {end}	{link} 的一条线在其端 {end} 未连到任何卡片
 str		A leg of {link} at its end {end} starts at no card, not at its own diamond	{link} 在其端 {end} 的分支不起于任何卡片，而不是其自身的菱形
+plural		{object} has the value {value}, which is no {classifiers}	{object} 的值为 {value}，但这不是 {classifiers} 中任何一个的值
 str		Whether the members imported into {namespace} can be told apart could not be checked	无法检查导入到 {namespace} 的成员能否区分
 str		{member} is not imported into {namespace}: it cannot be told apart from {others}	{member} 未导入到 {namespace}：它无法与 {others} 区分
 str		Whether members of {namespace} hide imported ones could not be checked	无法检查 {namespace} 的成员是否隐藏了导入的成员
@@ -945,6 +951,8 @@ str		explicitly null	显式为 null
 str		read only, {value}	只读，{value}
 str		{name} is explicitly null	{name} 显式为 null
 str		{name}, value {n}	{name}，值 {n}
+str		Value {n}	值 {n}
+str		A value here is only read, so it cannot be given again with the others. Nothing was written.	这里有一个值只能读取，因此无法与其他值一起再次给出。没有写入任何内容。
 str		Add value	添加值
 str		Add a value of {name}	添加 {name} 的值
 str		Remove value {n} of {name}	移除 {name} 的值 {n}

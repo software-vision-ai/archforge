@@ -614,7 +614,7 @@ fn put_end(st: &mut Store, l: Obj, end: Obj, o: Obj) -> Result<(), Invalid> {
     };
     let held: Vec<Obj> = st.list(s, slot::VALUE)?.iter().filter_map(Value::as_ref).collect();
     for v in held {
-        st.destroy(v)?;
+        crate::data_values::destroy(st, v)?;
     }
     let v = st.create(INSTANCE_VALUE)?;
     st.set(v, instance_value::INSTANCE, Value::Ref(o))?;

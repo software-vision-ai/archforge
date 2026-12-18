@@ -27,11 +27,14 @@
 //!   that side should show, which carries the side (the link itself
 //!   at a leg's start, its own diamond; the end itself where it names no object yet; else the object
 //!   it names), and what that card shows where it shows something, as a note shows nothing.
+//! - [`VALUE_TYPE`], `object.value.type`: an object's own value (AR-926) that is of none of its
+//!   classifiers, which `uml.object.set` refuses and a file may hold. An object of none has no type to
+//!   fit, a literal's value is its own, never one of its enumeration's, and a link has none.
 //!
-//! Each is a violation. The two type rules give an unresolved finding instead where the model cannot
-//! tell (`Fit::Unknown`): a value of a data type or of a primitive type of the model's own, an
-//! expression, an instance without a classifier, a type that is a template's parameter or a UML
-//! metaclass. [`SLOT_UPPER`] gives one where a slot of a bounded feature holds an expression and its other
+//! Each is a violation. The three type rules give an unresolved finding instead where the model cannot
+//! tell (`Fit::Unknown`), [`VALUE_TYPE`] where it cannot for one classifier and the others misfit: a
+//! value of a data type or of a primitive type of the model's own, an expression, an instance without a
+//! classifier, a type that is a template's parameter or a UML metaclass. [`SLOT_UPPER`] gives one where a slot of a bounded feature holds an expression and its other
 //! values keep the bound, as an expression may give no value or several, and [`SLOT_UNIQUE`] where only expressions repeat, as two alike may give two values.
 //! Never a finding: a feature without a slot, a link's end's among them, fewer values or links than the lower bound,
 //! an instance of a classifier that specializes the type, realizes it or substitutes for it, a literal
@@ -55,9 +58,12 @@
 //! another count for their own association alone, though each is a link of the general one too.
 //!
 //! A finding is about the instance first, then its slot, the feature, the value and what the value
-//! names; for [`SLOT_REPEATED`], the instance, the feature and each of its slots; for [`LINK_UPPER`],
-//! the objects at the other ends, the end and its links. Each reads by its path
-//! (`crate::defaults::path_with`), an object without a name as `: Person`.
+//! names; for [`VALUE_TYPE`], the instance, its value and what that names; for [`SLOT_REPEATED`], the
+//! instance, the feature and each of its slots; for [`LINK_UPPER`], the objects at the other ends, the
+//! end and its links. Each reads by its path (`crate::defaults::path_with`), an object without a name as
+//! `: Person`. A data value is checked as an object is, its slots by these rules (AR-949), and reads by
+//! the slot that holds it, `Shop::ann::address::street`: its findings are listed with the package of the
+//! object or the link that holds it.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
@@ -70,7 +76,7 @@ use crate::commands::{fail, has_packages, id_of};
 use crate::defaults::path_with;
 use crate::effective::Inspected;
 use crate::findings::{Finding, FindingStatus};
-use crate::objects::{classifiers_of, guarded, instance_of, slots, values_of};
+use crate::objects::{classifiers_of, guarded, instance_of, slots, specification, values_of};
 use crate::pages::{current_cursor, findings_page, offset_in};
 use crate::relations::specializes;
 use crate::slots::{feature_of, redefined_in, slottable_features, with_generals};
@@ -100,8 +106,12 @@ pub const LINK_SHAPE: &str = "link.end.shape";
 /// ([`crate::links::stale_lines`]).
 pub const LINK_LINE: &str = "link.end.line";
 
+/// An object's own value that is of none of its classifiers.
+pub const VALUE_TYPE: &str = "object.value.type";
+
 /// Every rule of the objects and the links, which `uml.object.findings` lists.
-pub const RULES: [&str; 9] = [SLOT_TYPE, SLOT_UPPER, SLOT_UNIQUE, SLOT_FEATURE, SLOT_REPEATED, LINK_TYPE, LINK_UPPER, LINK_SHAPE, LINK_LINE];
+pub const RULES: [&str; 10] =
+    [SLOT_TYPE, SLOT_UPPER, SLOT_UNIQUE, SLOT_FEATURE, SLOT_REPEATED, LINK_TYPE, LINK_UPPER, LINK_SHAPE, LINK_LINE, VALUE_TYPE];
 
 /// The most characters of a value a finding's path gives.
 const VALUE_SHOWN: usize = 40;
@@ -167,6 +177,19 @@ fn fit(store: &Store, ty: Option<Obj>, v: Obj) -> Fit {
         },
     };
     if fits { Fit::Fits } else { Fit::Misfits }
+}
+
+/// Whether `v`, the value an instance of `classifiers` specifies, is of one of them: it fits one, or
+/// there are none; it misfits every one; or else that cannot be told.
+fn fit_one_of(store: &Store, classifiers: &[Obj], v: Obj) -> Fit {
+    let each: Vec<Fit> = classifiers.iter().map(|c| fit(store, Some(*c), v)).collect();
+    if each.is_empty() || each.contains(&Fit::Fits) {
+        Fit::Fits
+    } else if each.contains(&Fit::Unknown) {
+        Fit::Unknown
+    } else {
+        Fit::Misfits
+    }
 }
 
 /// Whether the literal `i` is a value of the enumeration `ty`: its own, one it inherits (UML 2.5.1
@@ -255,8 +278,10 @@ pub fn findings(store: &Store, at: &Inspected) -> Vec<Finding> {
     let mut given = BTreeMap::<Vec<Obj>, (BTreeSet<Obj>, BTreeSet<Obj>)>::new();
     let mut find = |rule, status, about: &[Obj]| out.extend(finding(store, at, rule, status, about));
     for o in store.alive().filter(|o| guarded(store, *o)) {
+        let literal = store.class_of(o).ok() == Some(ENUMERATION_LITERAL);
+        let value = specification(store, o).filter(|_| !literal && !crate::links::by_association(store, o));
         let held = slots(store, o);
-        if held.is_empty() {
+        if held.is_empty() && value.is_none() {
             // A link given no end yet is no finding, but its line drawn to a card is.
             if crate::links::is_link(store, o) {
                 for about in lines_elsewhere(store, o) {
@@ -265,8 +290,12 @@ pub fn findings(store: &Store, at: &Inspected) -> Vec<Finding> {
             }
             continue;
         }
-        let literal = store.class_of(o).ok() == Some(ENUMERATION_LITERAL);
         let classifiers = classifiers_of(store, o);
+        if let Some(v) = value
+            && let Some(status) = fit_one_of(store, &classifiers, v).status()
+        {
+            find(VALUE_TYPE, status, &about_value(store, &[o], v));
+        }
         // A file may give a link several associations; it counts for each, an association class's too.
         for a in classifiers.iter().filter(|c| store.class_of(**c).is_ok_and(crate::is_association)) {
             links.entry(*a).or_default().insert(o);
@@ -294,7 +323,7 @@ pub fn findings(store: &Store, at: &Inspected) -> Vec<Finding> {
             let asked = Asked::of(store, f);
             for v in values_of(store, s) {
                 if let Some(status) = fit(store, asked.ty, v).status() {
-                    find(SLOT_TYPE, status, &about_value(store, [o, s, f], v));
+                    find(SLOT_TYPE, status, &about_value(store, &[o, s, f], v));
                 }
             }
             let numeric = matches!(ValueForm::of(store, asked.ty), ValueForm::Integer | ValueForm::Real | ValueForm::UnlimitedNatural);
@@ -316,7 +345,7 @@ pub fn findings(store: &Store, at: &Inspected) -> Vec<Finding> {
             let proven = again.iter().find(|(_, k)| !matches!(k, Key::Opaque { .. }));
             let status = if proven.is_some() { FindingStatus::Violation } else { FindingStatus::Unresolved };
             if let Some((v, _)) = proven.or(again.first()) {
-                find(SLOT_UNIQUE, status, &about_value(store, [o, s, f], *v));
+                find(SLOT_UNIQUE, status, &about_value(store, &[o, s, f], *v));
             }
         }
         for (f, held) in of_feature.into_iter().filter(|(_, held)| held.len() > 1) {
@@ -327,7 +356,7 @@ pub fn findings(store: &Store, at: &Inspected) -> Vec<Finding> {
             match crate::links::end_held(store, o, end) {
                 Ok(at) => {
                     if let Some(status) = fit(store, Asked::of(store, end).ty, at.value).status() {
-                        find(LINK_TYPE, status, &about_value(store, [o, at.slot, end], at.value));
+                        find(LINK_TYPE, status, &about_value(store, &[o, at.slot, end], at.value));
                     }
                 }
                 Err(_) => find(LINK_SHAPE, FindingStatus::Violation, &[o, end]),
@@ -358,14 +387,14 @@ fn as_number(key: Key) -> Key {
     digits.parse().map(Key::Integer).or_else(|_| digits.parse().map(|n| Key::Unlimited(Some(n)))).unwrap_or(key)
 }
 
-/// What a finding of the value `v` is about: `slot`, its instance, the slot and the feature, then the
-/// value and the instance it names.
-fn about_value(store: &Store, slot: [Obj; 3], v: Obj) -> Vec<Obj> {
+/// What a finding of the value `v` is about: `held`, its instance, then the slot and the feature that
+/// hold it where a slot does, then the value and the instance it names.
+fn about_value(store: &Store, held: &[Obj], v: Obj) -> Vec<Obj> {
     let named = match stored(store, v) {
         Some(Value::Instance(i) | Value::Literal(i)) => Some(i),
         _ => None,
     };
-    slot.into_iter().chain([v]).chain(named).collect()
+    held.iter().copied().chain([v]).chain(named).collect()
 }
 
 /// `n` as a bound counts.
@@ -470,14 +499,32 @@ fn collections(n: u64, k: u32, ordered: bool, unique: bool) -> Option<u64> {
 /// no UUID.
 fn finding(store: &Store, at: &Inspected, rule: &'static str, status: FindingStatus, about: &[Obj]) -> Option<Finding> {
     let subjects = about.iter().map(|o| store.uuid(*o).ok()).collect::<Option<Box<_>>>()?;
-    let paths = about.iter().map(|o| path_with(store, *o, said).into()).collect();
+    let paths = about.iter().map(|o| path_through(store, *o, MAX_HELD).into()).collect();
     Some(Finding { rule, status, subjects, paths, inspected: at.clone() })
 }
 
+/// How many data values inside data values a finding's path reads through.
+const MAX_HELD: usize = 16;
+
+/// `o`'s path ([`path_with`]), a data value read as the slot that holds it, `Shop::ann::address`, and what
+/// it holds below that, `Shop::ann::address::street` (AR-949), through `depth` data values at most.
+fn path_through(store: &Store, o: Obj, depth: usize) -> crate::effective::Path {
+    let (mut below, mut at, mut seen) = (Vec::new(), Some(o), BTreeSet::new());
+    while let Some(p) = at.filter(|p| depth > 0 && seen.insert(*p)) {
+        if let Some((s, _)) = crate::data_values::holder_of(store, p) {
+            return below.iter().rev().fold(path_through(store, s, depth - 1), |path, name: &String| path.child(name));
+        }
+        below.push(said(store, p));
+        at = store.container(p).ok().flatten().map(|(c, _)| c);
+    }
+    path_with(store, o, said)
+}
+
 /// `o` as a finding's path says it, on one line: a link as its row in Models, a link object too while
-/// it has no name, an object by its name or its header, a slot by its feature, an end without a role by its type, an association without a name
-/// by its ends, a value as a card writes it, cut short, a card as what it shows and a note by its text,
-/// cut short; anything else, and what says nothing, by its name or its id.
+/// it has no name, an object by its name or its header, a slot by its feature, an end without a role by
+/// its type, an association without a name by its ends, a value as a card writes it, cut short, a card
+/// as what it shows and a note by its text, cut short; anything else, and what says nothing, by its
+/// name or its id.
 fn said(store: &Store, o: Obj) -> String {
     let unnamed_link = |o| crate::links::is_link(store, o) && archforge_core::name_of(store, o).is_empty();
     let said = match store.class_of(o) {
@@ -529,7 +576,9 @@ fn object_findings(ctx: &mut Ctx<'_, Store, ProjectView>, p: &Params) -> Result<
     let listed = store.uuid(package.map_or_else(|| crate::commands::model(store), Ok)?).map_err(fail)?;
     let offset = offset_in(cursor, listed, of)?;
     let found = crate::findings::shared(store, at);
-    let inside = |f: &Finding| package.is_none_or(|p| f.subjects.first().and_then(|id| store.by_uuid(*id)).is_some_and(|o| store.contains(p, o)));
+    let held = |o: Obj| crate::data_values::root(store, o);
+    let inside =
+        |f: &Finding| package.is_none_or(|p| f.subjects.first().and_then(|id| store.by_uuid(*id)).is_some_and(|o| store.contains(p, held(o))));
     let found: Vec<&Finding> = found.iter().filter(|f| RULES.contains(&f.rule) && inside(f)).collect();
     findings_page((store, at.history), p, (listed, offset), found.into_iter(), of).map(Json::Object)
 }
@@ -542,7 +591,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
         &["Object"],
         None,
         concat!(
-            "package: string?; a package's id: what its objects and links, and those of the packages inside it, have provably wrong against the class model; left out or null, the whole model's. Each is {rule, status, subjects, paths, path_names}, ordered by its first path, then by its subjects. The rules: object.slot.type, a value that is none of its attribute's type; object.slot.upper, more values than its upper bound; object.slot.unique, one value twice though it is unique; object.slot.feature, a slot of an attribute none of the object's classifiers has; object.slot.repeated, several slots of one attribute; link.end.type, an object that is no instance of its end's type; link.end.upper, objects linked to more objects than the upper bound of the end across, one linked twice counted once where that end is unique; link.end.shape, a link's end with several slots, or with one that does not hold one value naming an object, which the link and slot commands refuse to act on but to set whole; an end without a slot is not given yet and never listed; link.end.line, a line of a link on a diagram that ends at another object than its end holds. The status is violation, or unresolved where a type rule cannot tell, as for an expression or a value of a data type, where only such values repeat, and where an attribute with an upper bound holds one, as it may give no value or several; a missing slot and too few values are never listed\n",
+            "package: string?; a package's id: what its objects and links, and those of the packages inside it, have provably wrong against the class model; left out or null, the whole model's. Each is {rule, status, subjects, paths, path_names}, ordered by its first path, then by its subjects. The rules: object.slot.type, a value that is none of its attribute's type; object.slot.upper, more values than its upper bound; object.slot.unique, one value twice though it is unique; object.slot.feature, a slot of an attribute none of the object's classifiers has; object.slot.repeated, several slots of one attribute; link.end.type, an object that is no instance of its end's type; link.end.upper, objects linked to more objects than the upper bound of the end across, one linked twice counted once where that end is unique; link.end.shape, a link's end with several slots, or with one that does not hold one value naming an object, which the link and slot commands refuse to act on but to set whole; an end without a slot is not given yet and never listed; link.end.line, a line of a link on a diagram that ends at another object than its end holds; object.value.type, an object's own value that is of none of its classifiers. The status is violation, or unresolved where a type rule cannot tell, as for an expression or a value of a data type, where only such values repeat, and where an attribute with an upper bound holds one, as it may give no value or several; a missing slot and too few values are never listed\n",
             "cursor: string?; the next_cursor an earlier page gave, passed back as it was given, to continue from there; refused when it is no such cursor or one of another listing, and as ExpiredResult when the model changed since it was given (an undo or a redo included) or it was given in another session; left out or null, the first page\n",
             "page_size: integer = 100, 1..100; the most findings the page holds"
         ),

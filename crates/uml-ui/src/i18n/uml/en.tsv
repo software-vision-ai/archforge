@@ -295,6 +295,8 @@ str		The link {object} does not name exactly one object at {feature}. Set that e
 plural		A link of {association} has an object at its {n} end.	A link of {association} has an object at its {n} end.|A link of {association} has an object at each of its {n} ends.
 str		{object} is not an instance of {type}, the type of the end {end}.	{object} is not an instance of {type}, the type of the end {end}.
 str		{slot} names {object} as an instance of {type}. Clear that value first.	{slot} names {object} as an instance of {type}. Clear that value first.
+plural		{value} is no value of {classifiers}.	{value} is no value of {classifiers}.|{value} is a value of none of {classifiers}.
+str		Change or clear the value first.	Change or clear the value first.
 str		There is no end {at}. Give a place from 0 to {last}.	There is no end {at}. Give a place from 0 to {last}.
 str		The end {name} is given twice. Give each end one object.	The end {name} is given twice. Give each end one object.
 str		Give each end with its object, or every object by its id in the order of the ends.	Give each end with its object, or every object by its id in the order of the ends.
@@ -317,6 +319,7 @@ plural		{n} object sets {property} to {named}.	{n} object sets {property} to {na
 plural		{n} literal sets {property} to {named}.	{n} literal sets {property} to {named}.|{n} literals set {property} to {named}.
 plural		The object {objects} sets {property} to {named}.	The object {objects} sets {property} to {named}.|The objects {objects} set {property} to {named}.
 plural		The literal {literals} sets {property} to {named}.	The literal {literals} sets {property} to {named}.|The literals {literals} set {property} to {named}.
+plural		Remove it or change its classifiers first.	Remove it or change its classifiers first.|Remove them or change their classifiers first.
 plural		Change it in the file first.	Change it in the file first.|Change them in the file first.
 plural		Remove it first.	Remove it first.|Remove them first.
 plural		Clear the value first.	Clear the value first.|Clear the values first.
@@ -419,6 +422,8 @@ str		Null stands alone: {name} is null or holds values, never both.	Null stands 
 str		No object has the name or the id {value}. Give an object without a name by its id.	No object has the name or the id {value}. Give an object without a name by its id.
 str		{name} takes {n} objects named {object}. Give the id of one.	{name} takes {n} objects named {object}. Give the id of one.
 str		{object} is not an instance of {type}, the type of {name}.	{object} is not an instance of {type}, the type of {name}.
+str		{field} is no field of {type}. Its fields are {fields}.	{field} is no field of {type}. Its fields are {fields}.
+str		{value} is no value {name} holds. Give a new one by its fields.	{value} is no value {name} holds. Give a new one by its fields.
 str		A value is empty. Clear the field to show the default.	A value is empty. Clear the field to show the default.
 str		A value is longer than {n} characters.	A value is longer than {n} characters.
 plural		{name} holds [{bounds}] values; {n} is given.	{name} holds [{bounds}] values; {n} is given.|{name} holds [{bounds}] values; {n} are given.
@@ -572,6 +577,7 @@ str		A leg of {link} at its end {end} starts at {shown}, not at its own diamond	
 str		A line of {link} ends at {shown}, though its end {end} names no object	A line of {link} ends at {shown}, though its end {end} names no object
 str		A line of {link} ends at no card for its end {end}	A line of {link} ends at no card for its end {end}
 str		A leg of {link} at its end {end} starts at no card, not at its own diamond	A leg of {link} at its end {end} starts at no card, not at its own diamond
+plural		{object} has the value {value}, which is no {classifiers}	{object} has the value {value}, which is no {classifiers}|{object} has the value {value}, which is none of {classifiers}
 str		Whether the members imported into {namespace} can be told apart could not be checked	Whether the members imported into {namespace} can be told apart could not be checked
 str		{member} is not imported into {namespace}: it cannot be told apart from {others}	{member} is not imported into {namespace}: it cannot be told apart from {others}
 str		Whether members of {namespace} hide imported ones could not be checked	Whether members of {namespace} hide imported ones could not be checked
@@ -944,6 +950,8 @@ str		explicitly null	explicitly null
 str		read only, {value}	read only, {value}
 str		{name} is explicitly null	{name} is explicitly null
 str		{name}, value {n}	{name}, value {n}
+str		Value {n}	Value {n}
+str		A value here is only read, so it cannot be given again with the others. Nothing was written.	A value here is only read, so it cannot be given again with the others. Nothing was written.
 str		Add value	Add value
 str		Add a value of {name}	Add a value of {name}
 str		Remove value {n} of {name}	Remove value {n} of {name}

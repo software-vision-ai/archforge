@@ -1,10 +1,37 @@
-//! Arrange a diagram (owner request of 2026-11-01): boxes in layers along their lines, the box a
-//! line starts at above the box it ends at, each layer ordered so lines cross little; groups of
-//! boxes with no line between them side by side, and boxes with no line at all in rows below.
-//! Pure geometry over sizes and lines; the command moves the nodes.
+//! Arrange a diagram: boxes in layers along their lines, the box a line starts at above the box it
+//! ends at, each layer ordered so lines cross little; groups of boxes with no line between them
+//! side by side, and boxes with no line at all in rows below. A diagram whose lines rank nothing,
+//! a snapshot of objects and their links, is arranged as a graph instead ([`graph`]); its notation
+//! says which ([`Layout`]). Pure geometry over sizes and lines; the command moves the nodes.
 
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+
+mod graph;
+
+pub use graph::graph;
+
+/// How `diagram.arrange` places a diagram's boxes: its kind's notation says, by the diagram's type
+/// ([`crate::Notation::layout`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Layout {
+    /// In layers along the lines ([`arrange`]), for lines that rank what they join.
+    #[default]
+    Layers,
+    /// In a grid, the boxes a line joins near each other ([`graph`]), for lines that rank nothing,
+    /// as the links between objects.
+    Graph,
+}
+
+impl Layout {
+    /// The top-left place of each box, by its index in `sizes`, laid out this way.
+    pub fn arrange(self, sizes: &[(f64, f64)], lines: &[(usize, usize)]) -> Vec<(f64, f64)> {
+        match self {
+            Self::Layers => arrange(sizes, lines),
+            Self::Graph => graph(sizes, lines),
+        }
+    }
+}
 
 /// The space between boxes in a layer, and between layers, where the lines run.
 const GAP_X: f64 = 80.0;

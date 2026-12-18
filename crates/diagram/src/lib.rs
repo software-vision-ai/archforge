@@ -52,6 +52,12 @@ pub trait DiagramView: archforge_engine::View<Store> {
         let _ = kind;
         &[]
     }
+    /// How `diagram.arrange` places the boxes of a diagram of `kind` and of type `ty`
+    /// ([`crate::Notation::layout`]): in layers along their lines by default.
+    fn layout(&self, kind: &str, ty: Option<&str>) -> arrange::Layout {
+        let _ = (kind, ty);
+        arrange::Layout::Layers
+    }
     /// Where a new diagram goes: a container and its list property, None for a diagram without a
     /// container, or why no diagram can be added now.
     fn home(&self, store: &Store) -> Result<Option<(Obj, PropId)>, String>;

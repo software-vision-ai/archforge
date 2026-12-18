@@ -165,6 +165,8 @@ pub struct UmlState {
     pub stereotypes: crate::uml_stereotypes::Stereotypes,
     /// An object's values typed and not yet written, and those refused (AR-954).
     pub slots: Vec<crate::uml_slots::SlotEdit>,
+    /// An object's own value typed and not yet written, or refused (AR-926).
+    pub object_value: Option<crate::uml_objects::ValueTyped>,
     /// The open list of objects that gives a value of an object's attribute (AR-963), or a link's end
     /// another object (AR-966).
     pub picker: crate::uml_object_pick::Picker,
@@ -247,6 +249,9 @@ impl NotationState for UmlState {
         crate::uml_bindings::retain_valid(&mut self.binding, store);
         crate::uml_nary::retain_valid(self, store);
         crate::uml_stereotypes::retain_valid(&mut self.stereotypes, store);
+        if self.object_value.as_ref().is_some_and(|v| store.by_uuid(v.object).is_none()) {
+            self.object_value = None;
+        }
         if self.ends.as_ref().is_some_and(|e| store.by_uuid(e.association).is_none()) {
             self.ends = None;
         }
@@ -262,7 +267,7 @@ impl NotationState for UmlState {
     }
 
     /// An editor card open, a binding drafted, the question removing an n-ary end asks, a
-    /// stereotype's value, an object's or an association's ends typed and not written, a member typed in place,
+    /// stereotype's value, an object's own value (AR-926), its slots' or an association's ends typed and not written, a member typed in place,
     /// or an n-ary association or a link being drawn. An association's ends count only while they hold
     /// something not yet written, so an open Modifiers fold stops nothing; a selection moved on has
     /// ended them ([`crate::uml_relate::finish_ends`]).
@@ -272,16 +277,18 @@ impl NotationState for UmlState {
             || self.nary_remove.is_some()
             || self.stereotypes.value.is_some()
             || !self.slots.is_empty()
+            || self.object_value.is_some()
             || self.ends.as_ref().is_some_and(crate::uml_relate::EndsEdit::unwritten)
             || self.inline.is_some()
             || self.nary.is_some()
             || self.link.is_some()
     }
 
-    /// An object's value, a stereotype's value, or an association end's role or multiplicity typed and
-    /// not in `store`.
+    /// An object's value, its slot's (AR-954) or its own (AR-926), a stereotype's value, or an
+    /// association end's role or multiplicity typed and not in `store`.
     fn unkept(&self, store: &Store) -> bool {
         self.slots.iter().any(|e| crate::uml_slots::unkept(store, e))
+            || self.object_value.as_ref().is_some_and(|v| crate::uml_objects::value_unkept(store, v))
             || self.stereotypes.value.as_ref().is_some_and(|v| crate::uml_stereotypes::unkept(store, v))
             || self.ends.as_ref().is_some_and(|e| crate::uml_relate::unkept(store, e))
     }
