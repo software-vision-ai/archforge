@@ -489,7 +489,8 @@ fn a_link_objects_end_a_class_owns_is_set_by_its_id() {
 }
 
 /// A link object whose file holds two slots for one end is refused a new object at that end, as an
-/// object is for any feature with two slots; uml.slot.clear takes both, and the end is set again.
+/// object is for any feature with two slots; its card lists both while its line is drawn, the line
+/// showing one, so that what to clear is in sight; uml.slot.clear takes both, and the end is set again.
 #[test]
 fn a_link_objects_end_with_two_slots_is_cleared_before_it_is_set() {
     let mut s = session();
@@ -503,6 +504,9 @@ fn a_link_objects_end_with_two_slots_is_cleared_before_it_is_set() {
         st.push(extra, slot::VALUE, Value::Ref(v)).unwrap();
         st.push(l, instance_specification::SLOT, Value::Ref(extra)).unwrap();
     });
+    let (d, nodes) = diagram(&mut s, &w.work, &[&w.don, &w.acme]);
+    draw(&mut s, &d, &job, &nodes[0], &nodes[1]);
+    assert_eq!(rows(&s, &job, &d), ["employee = don", "employee = jim"], "both slots of the doubled end, the other end left to the line");
     let e = refusal(&mut s, "uml.slot.set", json!({ "object": job, "feature": "employee", "values": [w.jim] }));
     assert!(matches!(&e.reason, Some(Reason::SlotRefused { why: SlotRule::HasSeveral, .. })), "{e}");
     assert!(e.message.ends_with("has 2 slots for employee, where an object has one; take them away with uml.slot.clear first"), "{e}");

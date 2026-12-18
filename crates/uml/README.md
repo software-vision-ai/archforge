@@ -87,7 +87,7 @@ association's with its ends' names in place of every multiplicity, modifier and 
 the line's `title` while exactly one end drawn is adorned, by a mark or a name, an n-ary link's a diamond whose title
 follows the legs its diagram shows, AR-965; a link object's line its link's with no `title`, which `link_title` gives for the
 shell to write where its card is not drawn, and its card an object's under `Link object`, its ends' slots no rows while
-its line is drawn there, `link_object_reach` the height its card reaches once its class's attributes have values, AR-946),
+its line is drawn there, an end with several slots, as a file may give, keeping them all, `link_object_reach` the height its card reaches once its class's attributes have values, AR-946),
 `constraints::{specs, constraints_of, context_of, constrained, expression, language, braces, is_context, is_constrainable,
 in_model, expression_problem, suggested_form, form_for, shown_on, form_of, note_links, linked_nodes, show, dropped_by, Dropped, Form, BRACES, NOTE,
 MAX_CONSTRAINED, NO_CONSTRAINTS}` (AR-133: `uml.constraint.{add, set, move, show, list}`; a Constraint owned by a classifier of the model's own

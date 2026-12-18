@@ -696,9 +696,17 @@ fn slot_rows(store: &Store, o: Obj, diagram: Obj, room: &mut usize, hidden: &mut
     rows
 }
 
+/// The ends of the link object `o` whose rows its card on `diagram` leaves to its line there: each end
+/// exactly one slot gives, while a line of `o` is on `diagram`. An end that several slots give, as a
+/// file may, keeps them all on the card, the one line drawing only one of them, so that what
+/// `uml.slot.clear` must take before the end is set again is in sight.
 fn ends_drawn_as_line(store: &Store, o: Obj, diagram: Obj) -> Vec<Obj> {
     let Some(a) = crate::links::association_of(store, o) else { return Vec::new() };
-    if archforge_diagram::commands::edges_showing(store, diagram, o).is_empty() { Vec::new() } else { crate::nary::ends(store, a) }
+    if archforge_diagram::commands::edges_showing(store, diagram, o).is_empty() {
+        return Vec::new();
+    }
+    let given: Vec<Obj> = crate::objects::slots(store, o).into_iter().filter_map(|s| crate::slots::feature_of(store, s)).collect();
+    crate::nary::ends(store, a).into_iter().filter(|end| given.iter().filter(|f| *f == end).count() == 1).collect()
 }
 
 /// The size a new node of the object `o` takes on `diagram` when none is named: its card's height,
