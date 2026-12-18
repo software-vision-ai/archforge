@@ -360,9 +360,10 @@ fn read_back_as(store: &Store, feature: Obj, v: Obj, chars: usize) -> ReadBack {
 /// Gives the object `o` the values `values` of `feature`, each typed by the feature's type, and
 /// gives their slot. The slot it has is edited in place: at each place a value of the metaclass that
 /// keeps the new one is written, any other replaced, and the values past the last new one are taken
-/// away; the values it has already are no change. A data value given as one the slot holds is moved
-/// to its new place first, so it keeps its id (AR-949). An object with several slots for the feature
-/// is refused, as [`SlotRule::HasSeveral`].
+/// away; the values it has already are no change. A data value given as one the slot holds, by its id,
+/// is that one at whatever place it is given, so it keeps its id; the others fill the places left in
+/// their order (AR-949). An object with several slots for the feature is refused, as
+/// [`SlotRule::HasSeveral`].
 pub fn set_slot(store: &mut Store, o: Obj, feature: Obj, values: &[Given]) -> Result<Obj, CommandError> {
     let s = match slots_for(store, o, feature).as_slice() {
         [] => {
@@ -380,34 +381,56 @@ pub fn set_slot(store: &mut Store, o: Obj, feature: Obj, values: &[Given]) -> Re
         }
     };
     let ty = one(store, feature, typed_element::TYPE);
-    let mut held: Vec<Obj> = values_of(store, s).collect();
-    for (at, value) in values.iter().enumerate() {
-        let Given::Data(data) = value else { continue };
-        let names = |v: &Obj| data.kept.is_some() && crate::data_values::named_by(store, *v) == data.kept;
-        let Some(from) = held.iter().skip(at).position(names).map(|i| i + at).filter(|from| *from != at) else { continue };
-        let place = |i: usize| u32::try_from(i).map_err(|_| CommandError::new("a slot holds too many values"));
-        store.move_item(s, slot::VALUE, place(from)?, place(at)?).map_err(fail)?;
-        let v = held.remove(from);
-        held.insert(at, v);
+    let mut free: Vec<Obj> = values_of(store, s).collect();
+    let mut want: Vec<Option<Obj>> = values
+        .iter()
+        .map(|value| {
+            let Given::Data(data) = value else { return None };
+            let kept = data.kept?;
+            let i = free.iter().position(|v| crate::data_values::named_by(store, *v) == Some(kept))?;
+            Some(free.remove(i))
+        })
+        .collect();
+    let mut rest = free.into_iter();
+    for place in want.iter_mut().filter(|w| w.is_none()) {
+        *place = rest.next();
     }
+    let dropped: Vec<Obj> = rest.collect();
+    arrange(store, s, want.iter().flatten().chain(&dropped).copied())?;
     for (at, value) in values.iter().enumerate() {
-        let had = held.get(at).copied();
+        let had = want.get(at).copied().flatten();
         if let Some(v) = had
             && values::write(store, v, value, ty)?
         {
             continue;
         }
         let spec = values::make(store, value, ty)?;
-        let place = u32::try_from(at).map_err(|_| CommandError::new("a slot holds too many values"))?;
-        store.insert(s, slot::VALUE, place, Value::Ref(spec)).map_err(fail)?;
+        store.insert(s, slot::VALUE, place(at)?, Value::Ref(spec)).map_err(fail)?;
         if let Some(v) = had {
             crate::data_values::destroy(store, v).map_err(fail)?;
         }
     }
-    for v in held.into_iter().skip(values.len()) {
+    for v in dropped {
         crate::data_values::destroy(store, v).map_err(fail)?;
     }
     Ok(s)
+}
+
+/// The place `at` in a slot's values.
+fn place(at: usize) -> Result<u32, CommandError> {
+    u32::try_from(at).map_err(|_| CommandError::new("a slot holds too many values"))
+}
+
+/// Puts the values of the slot `s` in the order `order`, each of them once.
+fn arrange(store: &mut Store, s: Obj, order: impl Iterator<Item = Obj>) -> Result<(), CommandError> {
+    let mut now: Vec<Obj> = values_of(store, s).collect();
+    for (to, v) in order.enumerate() {
+        let Some(from) = now.iter().position(|x| *x == v).filter(|from| *from != to) else { continue };
+        store.move_item(s, slot::VALUE, place(from)?, place(to)?).map_err(fail)?;
+        now.remove(from);
+        now.insert(to, v);
+    }
+    Ok(())
 }
 
 /// The object under `object`, or a data value one of its slots holds at any depth (AR-949): an id that

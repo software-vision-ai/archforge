@@ -273,6 +273,31 @@ fn edits_keep_every_id() {
     assert_eq!(named_once(f.s.doc()), 2, "ann's address and South");
 }
 
+/// A data value given by its id keeps it, and the slots of its fields keep theirs, at whatever place it
+/// is given, later than the one it holds too; one given without an id beside it is a new one.
+#[test]
+fn a_data_value_given_by_its_id_keeps_it_at_any_place() {
+    let mut f = shop();
+    let ann = f.ann.clone();
+    let fields_of = |f: &Shop, n: &Json| objects::slots(f.s.doc(), obj(f.s.doc(), n["id"].as_str().unwrap()));
+    let given = f.set(&ann, "homes", json!([{ "fields": { "street": "B" } }]));
+    let b = given["values"][0].clone();
+    let b_fields = fields_of(&f, &b);
+    let after = f.set(&ann, "homes", json!([{ "fields": { "street": "New" } }, b]));
+    assert_eq!(after["values"][1], b, "B keeps its id at the later place");
+    assert_eq!(fields_of(&f, &after["values"][1]), b_fields, "and its street's slot");
+    assert_ne!(after["values"][0]["id"], b["id"]);
+    assert_eq!(after["values"][0]["fields"], json!({ "street": ["New"] }));
+    assert_eq!(named_once(f.s.doc()), 2);
+
+    let two = f.set(&ann, "homes", json!([{ "fields": { "street": "A" } }, { "fields": { "street": "B" } }]));
+    let (a, b) = (two["values"][0].clone(), two["values"][1].clone());
+    let after = f.set(&ann, "homes", json!([b, { "fields": { "street": "New" } }, a]));
+    assert_eq!((after["values"][0].clone(), after["values"][2].clone()), (b, a.clone()), "each keeps its id, whatever the order");
+    assert!(![&a["id"], &two["values"][1]["id"]].contains(&&after["values"][1]["id"]), "the new one is new");
+    assert_eq!(named_once(f.s.doc()), 3);
+}
+
 /// A data value holds data values: Address's geo is a Geo, written inside its holder's parentheses,
 /// read back alike, and given anew a copy, never shared. Two that say the same are one value, which a
 /// unique feature holds once.
