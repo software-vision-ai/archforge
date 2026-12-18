@@ -2083,7 +2083,8 @@ pub(crate) fn line_with_card_extras(
 
 fn tie(paint: &egui::Painter, d: &Drawing<'_>, element: Obj, points: &[Pos2], selected: bool) -> Option<Rect> {
     let (p, z) = (d.p, d.view.zoom);
-    let rect = d.node_rect(card_here(d, element)?);
+    // Where the card is drawn, taller than its node for rows a line gives back.
+    let rect = d.drawn_rect(card_here(d, element)?);
     let middle = along(points, 0.5);
     let from = exit_point(rect, middle);
     if !from.is_finite() || !middle.is_finite() || rect.contains(middle) {

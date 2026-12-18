@@ -793,7 +793,7 @@ fn draw_node(
     cards: &mut Vec<(Uuid, Rect)>,
 ) -> Option<(Pos2, Uuid, Uuid, Obj, bool)> {
     let (p, store, view, selection, key_status) = (d.p, d.store, d.view, d.selection, d.key_status);
-    let rect = d.node_rect(n);
+    let rect = d.drawn_rect(n);
     if !rect.is_finite() || rect.width() <= 0.0 || rect.height() <= 0.0 {
         return None;
     }
@@ -813,15 +813,6 @@ fn draw_node(
     // The card the element's notation describes, when it describes one.
     let mut card = element.and_then(|e| d.notations.of_element(store, e)?.card(store, e, d.diagram));
     let mut rect = rect;
-    // Rows its line would say but, as a merge or a file leaves it, does not: the card is drawn tall
-    // enough to hold them, no taller than it needs, its node as it is. Here, as the card's paint, its
-    // hit and what the kinds draw on it all take this rect, as for a draft row below.
-    if let (Some(e), Some(c)) = (element, card.as_ref()) {
-        let back = d.notations.of_element(store, e).map_or(0.0, |notation| notation.card_rows_given_back(store, e, d.diagram));
-        if back > 0.0 {
-            rect.max.y = rect.max.y.max((rect.max.y + back * z).min(rect.top() + card_height(c) * z));
-        }
-    }
     if let Some(id) = id {
         widgets::record_visible(ui, registry, &format!("workspace.canvas.node.{id}"), "node", rect);
     }

@@ -408,6 +408,37 @@ fn a_link_objects_card_holds_the_end_row_its_line_gives_back() {
     assert!(stored(&ids["card:jim"]) < tall.height(), "shortened by hand");
 }
 
+/// A link object's card drawn taller than its node, for the end row its line gives back, is tied to
+/// its line from where it is drawn: with the card above the line, the tie leaves the card's drawn foot,
+/// not its node's foot inside it (AR-946).
+#[test]
+fn a_link_objects_tie_leaves_its_card_where_it_is_drawn() {
+    let (mut h, ids) = family(ThemeKind::Light);
+    let a = run(&mut h, "uml.association-class.add", json!({ "name": "Friendship", "from": ids["Person"], "to": ids["Person"] }));
+    for (end, role) in [(0, "friend"), (1, "mate")] {
+        run(&mut h, "uml.association.set-end", json!({ "association": a, "end": end, "role": role }));
+    }
+    let pals = run(&mut h, "uml.link.add", json!({ "association": a, "ends": [ids["don"], ids["jim"]] }));
+    let line =
+        run(&mut h, "diagram.connect", json!({ "diagram": ids["diagram"], "element": pals, "source": ids["card:don"], "target": ids["card:jim"] }));
+    let card = run(&mut h, "diagram.place", json!({ "diagram": ids["diagram"], "element": pals, "x": 300, "y": 0 }));
+    merged(&mut h, &ids, |st, by_id| {
+        let (l, jim) = (by_id(st, &pals), by_id(st, &ids["jim"]));
+        let friend = archforge_uml::nary::ends(st, by_id(st, &a))[0];
+        let held = archforge_uml::objects::slots(st, l)
+            .into_iter()
+            .find(|s| st.get(*s, archforge_uml::slot::DEFINING_FEATURE).unwrap().as_ref() == Some(friend))
+            .unwrap();
+        let value = st.list(held, archforge_uml::slot::VALUE).unwrap()[0].as_ref().unwrap();
+        st.set(value, archforge_uml::instance_value::INSTANCE, archforge_mof::Value::Ref(jim)).unwrap();
+    });
+    let st = h.state().session.as_ref().unwrap().doc();
+    let stored = archforge_diagram::grid::bounds_of(st, st.by_uuid(archforge_mof::Uuid::parse(&card).unwrap()).unwrap()).height as f32;
+    let (drawn, tie) = (rect_of(&h, &format!("workspace.canvas.node.{card}")), rect_of(&h, &format!("workspace.canvas.edge.{line}.tie")));
+    assert!(drawn.height() > stored + 1.0, "drawn {drawn:?} taller than its node, {stored} high");
+    assert!((tie.top() - drawn.bottom()).abs() < 1.0, "the tie {tie:?} leaves the card's drawn foot, {drawn:?}");
+}
+
 /// The Link tool between two stacked objects puts the link object's card beside them, where the place
 /// above its line's middle would lie on the upper one, and on no other card.
 #[test]

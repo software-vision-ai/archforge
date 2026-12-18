@@ -576,6 +576,25 @@ fn a_link_objects_end_its_line_shows_another_object_at_stays_on_its_card() {
     assert_eq!(rows(&s, &job, &d), ["employee = jim"], "the end the line shows wrongly, on the card");
 }
 
+/// A link object's end slot that a file gives a second object beside the one its line shows keeps its
+/// row on the card, both values in sight, where the line would hide the second (AR-946).
+#[test]
+fn a_link_objects_end_slot_with_a_second_object_keeps_its_row_on_its_card() {
+    let mut s = session();
+    let w = work(&mut s);
+    let job = run(&mut s, "uml.link.add", json!({ "association": w.job, "ends": [w.don, w.acme], "package": w.work }));
+    let (d, nodes) = diagram(&mut s, &w.work, &[&w.don, &w.acme]);
+    draw(&mut s, &d, &job, &nodes[0], &nodes[1]);
+    let s = reopened(&s, |st| {
+        let (l, end, jim) = (obj(st, &job), obj(st, &w.employee), obj(st, &w.jim));
+        let held = objects::slots(st, l).into_iter().find(|x| st.get(*x, slot::DEFINING_FEATURE).unwrap().as_ref() == Some(end)).unwrap();
+        let v = values::make(st, &Given::Instance(jim), None).unwrap();
+        st.push(held, slot::VALUE, Value::Ref(v)).unwrap();
+    });
+    let listed = rows(&s, &job, &d);
+    assert!(listed.len() == 1 && listed[0].starts_with("employee = ") && ["don", "jim"].iter().all(|o| listed[0].contains(o)), "{listed:?}");
+}
+
 /// A file's instance that both an association and an association class classify stays a link of
 /// the association, whichever it names first: never a link object.
 #[test]
@@ -816,4 +835,49 @@ fn every_misshapen_end_is_found_and_each_link_command_refuses_or_mends_it() {
             }
         }
     }
+}
+
+/// A link object's end whose one value names a plain link, as a file may give it, names no object: it
+/// is `link.end.shape`, not an object of another type at the end, and the link reads no object there
+/// (AR-946).
+#[test]
+fn a_links_end_naming_a_plain_link_names_no_object() {
+    let mut start = session();
+    let w = work(&mut start);
+    let job = run(&mut start, "uml.link.add", json!({ "association": w.job, "ends": [w.don, w.acme], "package": w.work }));
+    let knows = run(&mut start, "uml.link.add", json!({ "association": w.knows, "ends": [w.don, w.acme], "package": w.work }));
+    let mut s = reopened(&start, |st| {
+        let (l, end) = (obj(st, &job), obj(st, &w.employee));
+        let held = objects::slots(st, l).into_iter().find(|x| st.get(*x, slot::DEFINING_FEATURE).unwrap().as_ref() == Some(end)).unwrap();
+        let value = st.list(held, slot::VALUE).unwrap()[0].as_ref().unwrap();
+        st.set(value, instance_value::INSTANCE, Value::Ref(obj(st, &knows))).unwrap();
+    });
+    let at = links::end_object(s.doc(), obj(s.doc(), &job), obj(s.doc(), &w.employee));
+    assert_eq!(at, Err(links::EndShape::NoObject));
+    assert_eq!(found(&mut s, "link.end.shape"), [[job.clone(), w.employee.clone()]]);
+    assert_eq!(found(&mut s, "link.end.type"), Vec::<Vec<String>>::new(), "no object of another type");
+    let (l, employee) = (obj(s.doc(), &job), obj(s.doc(), &w.employee));
+    assert_eq!(links::link_ends(s.doc(), l).into_iter().find(|(end, _)| *end == employee), Some((employee, None)), "no object at employee");
+}
+
+/// A binary link's line is paired with its ends by side, its first end at the source and its second
+/// at the target, whatever the first holds: with the first end left without a value by a file, the
+/// line at the second end's object is no stale line (AR-946).
+#[test]
+fn a_links_line_keeps_its_second_end_at_the_target_whatever_the_first_holds() {
+    let mut start = session();
+    let w = work(&mut start);
+    let job = run(&mut start, "uml.link.add", json!({ "association": w.job, "ends": [w.don, w.acme], "package": w.work }));
+    let (d, nodes) = diagram(&mut start, &w.work, &[&w.don, &w.acme]);
+    draw(&mut start, &d, &job, &nodes[0], &nodes[1]);
+    let mut s = reopened(&start, |st| {
+        let (l, end) = (obj(st, &job), obj(st, &w.employee));
+        let held = objects::slots(st, l).into_iter().find(|x| st.get(*x, slot::DEFINING_FEATURE).unwrap().as_ref() == Some(end)).unwrap();
+        for v in st.list(held, slot::VALUE).unwrap() {
+            st.destroy(v.as_ref().unwrap()).unwrap();
+        }
+    });
+    assert_eq!(links::stale_lines(s.doc(), obj(s.doc(), &job)), []);
+    assert_eq!(found(&mut s, "link.end.line"), Vec::<Vec<String>>::new());
+    assert_eq!(found(&mut s, "link.end.shape"), [[job.clone(), w.employee.clone()]]);
 }

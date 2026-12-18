@@ -398,10 +398,11 @@ association classes of two ends among them in Models' order; AR-946: an associat
 `is_link` and `objects::is_object` both read, its slots of its class's attributes set and cleared by `uml.slot.set` and
 `uml.slot.clear`, which move its line on every diagram when they set an end and take it away when they clear one, its
 attributes' bounds and uniqueness asked of its values as of an object's, never of its ends' slots; `end_held` the one read of a
-link's end, one slot of one InstanceValue naming an object, or the `EndShape` it has instead, which `link_ends`, `end_slots`,
-`line_ends`, `leg_of`, a link object's card rows and the findings all read through, and `uml.link.reconnect` and `uml.slot.set`
-refuse as `SlotRule::EndShape` at an end of several slots and write whole at any other; `stale_lines` a link's lines that end at
-another card than its end names, which `reconnect` onto that object moves back; AR-966: `association_text` the association's name or, without
+link's end, one slot of one InstanceValue naming an object (`objects::is_object`, never a plain link a file names), or the
+`EndShape` it has instead, which `link_ends`, `end_slots`, `line_ends`, `leg_of`, a link object's card rows and the
+findings all read through, and `uml.link.reconnect` and `uml.slot.set` refuse as `SlotRule::EndShape` at an end of several slots
+and write whole at any other; `stale_lines` a link's lines that end at another card than its end names, each end paired with its
+side before an end of another shape is skipped, which `reconnect` onto that object moves back; AR-966: `association_text` the association's name or, without
 one, its ends as `father/son`, each by its `end_word`, its role or else its type's name, empty when no end has either, and `candidates` the objects `reconnect`
 takes at an end, in Models' order),
 `RELATIONSHIPS`, `is_relationship` and `is_association`, and the card's `WORDS` and `PLURALS` for the catalogues. Where an association's two

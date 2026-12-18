@@ -174,6 +174,17 @@ impl Card {
     pub fn shows_every_row(&self, height: f32) -> bool {
         self.hidden == 0 && (self.compartments.iter().all(Vec::is_empty) || self.height() - CARD_FOOT <= height + 1.0)
     }
+
+    /// How tall the card is drawn on a node `stored` tall whose lines give back `back` of its rows
+    /// ([`crate::Notation::card_rows_given_back`]): the node's height, taller by those rows, no taller
+    /// than the card asks ([`Card::height`]), in the units `scale` gives a diagram unit. The canvas
+    /// draws a card and what ties to it at this height, and a command keeps it once a line is gone.
+    pub fn drawn_height(&self, stored: f64, back: f64, scale: f64) -> f64 {
+        if back <= 0.0 {
+            return stored;
+        }
+        stored.max((stored + back * scale).min(f64::from(self.height()) * scale))
+    }
 }
 
 /// The colours a card is drawn in.
