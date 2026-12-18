@@ -10,10 +10,14 @@
 //! stays whatever happens to the path.
 //!
 //! `uml.slot.show-path` draws a slot's values as paths on one diagram, or takes them away. As a
-//! slot's values change, its paths follow on every diagram that drew it: a value
-//! that names another object moves its path there, one more value gets a path where its object is
-//! shown, and a value taken away takes its path along. An object taken off a diagram takes the paths
-//! at its card with it, and the slot's row comes back.
+//! slot's values change, each value's paths follow that value alone, never the slot: a value kept
+//! keeps the paths it had, on the diagrams that drew it and no other, so a path taken off stays off;
+//! a value that names another object now moves each of its paths onto that object's card, the edge
+//! keeping its id, labels and style and dropping its bends, or loses it where the diagram does not
+//! show that object; a value replaced by one of another kind, or taken away, takes its paths along.
+//! A value added after the slot's last one is drawn as a path on each diagram that draws the value
+//! before it as one, where that diagram shows the object it names. An object taken off a diagram
+//! takes the paths at its card with it, and the slot's row comes back.
 
 use std::collections::BTreeSet;
 
@@ -98,12 +102,6 @@ fn shown(store: &Store, diagram: Obj, o: Obj) -> bool {
     crate::nary::node_in(store, diagram, o).is_some()
 }
 
-/// The diagrams that draw a value of the slot `s` as a path.
-pub fn diagrams(store: &Store, s: Obj) -> BTreeSet<Obj> {
-    let edges = values_of(store, s).flat_map(|v| archforge_diagram::views_of(store, v).1);
-    edges.filter_map(|e| archforge_diagram::diagram_of(store, e)).collect()
-}
-
 /// Draws the values of the slot `s` as paths on `diagram`, or takes its paths there away. Each value
 /// that names an object the diagram shows gets a path from the card of the object holding `s`, one
 /// drawn already kept. Gives the paths the diagram draws for `s` then.
@@ -128,20 +126,42 @@ pub(crate) fn show(store: &mut Store, diagram: Obj, s: Obj, on: bool) -> Result<
     Ok(paths(store, diagram, s))
 }
 
-/// The paths of the slot `s` brought in line with its values on each of `diagrams`, those that drew
-/// it before its values changed: a path whose value is gone or names another object than its card's
-/// goes, and every value naming an object such a diagram shows has its path there.
-pub(crate) fn follow(store: &mut Store, s: Obj, diagrams: &BTreeSet<Obj>) -> Result<(), CommandError> {
-    if !store.is_alive(s) {
-        return Ok(());
-    }
-    for d in diagrams {
-        for e in paths(store, *d, s) {
-            if !joins_its_ends(store, e) {
-                archforge_diagram::destroy_edge_with_links(store, e).map_err(fail)?;
-            }
+/// The paths of the value `v` after it changed: each runs on from the card of the object holding its
+/// slot to that of the object it names now on the same diagram, keeping its id, labels and style
+/// and dropping the bends made for its old ends, and goes where the diagram does not show both, or
+/// where `v` names no object any more.
+pub(crate) fn follow(store: &mut Store, v: Obj) -> Result<(), CommandError> {
+    use archforge_diagram::edge;
+    for e in archforge_diagram::views_of(store, v).1 {
+        if joins_its_ends(store, e) {
+            continue;
         }
-        show(store, *d, s, true)?;
+        let d = archforge_diagram::diagram_of(store, e);
+        let cards = ends(store, v).zip(d).map(|((owner, named), d)| (crate::nary::node_in(store, d, owner), crate::nary::node_in(store, d, named)));
+        let Some((Some(from), Some(to))) = cards else {
+            archforge_diagram::destroy_edge_with_links(store, e).map_err(fail)?;
+            continue;
+        };
+        store.set(e, edge::SOURCE, archforge_mof::Value::Ref(from)).map_err(fail)?;
+        store.set(e, edge::TARGET, archforge_mof::Value::Ref(to)).map_err(fail)?;
+        for w in store.list(e, edge::WAYPOINT).map_err(fail)?.iter().filter_map(archforge_mof::Value::as_ref).collect::<Vec<_>>() {
+            store.destroy(w).map_err(fail)?;
+        }
+    }
+    Ok(())
+}
+
+/// Draws the value `v`, just added after the value `before` in its slot, as a path on each diagram
+/// that draws `before` as one and shows the object `v` names.
+pub(crate) fn draw_after(store: &mut Store, before: Obj, v: Obj) -> Result<(), CommandError> {
+    let Some((owner, named)) = ends(store, v) else { return Ok(()) };
+    let edges = archforge_diagram::views_of(store, before).1;
+    let diagrams: BTreeSet<Obj> = edges.into_iter().filter_map(|e| archforge_diagram::diagram_of(store, e)).collect();
+    for d in diagrams {
+        let card = |o: Obj| crate::nary::node_in(store, d, o);
+        if let (Some(from), Some(to), true) = (card(owner), card(named), edges_showing(store, d, v).is_empty()) {
+            crate::nary::new_edge(store, d, v, from, to)?;
+        }
     }
     Ok(())
 }

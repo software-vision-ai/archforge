@@ -2919,8 +2919,11 @@ The line is part of this diagram only. It changes nothing in the model, other di
 choice, and one Undo takes it back. A comparison of two versions lists it as the diagram's change,
 such as *size = medium* added.
 
-If you change the value, the line follows it to the new object, or goes when the diagram does not show
-that object. Clearing the attribute, or deleting the object named, takes the line too.
+If you change the value, the line follows it to the new object and keeps its labels and its style,
+or goes when the diagram does not show that object. A value you leave as it is keeps its line, or
+stays on the card if you took its line off. A value you add after the last one is drawn as a line
+where the value before it is. Clearing the attribute, or deleting the object named, takes the line
+too.
 
 <!-- picture: workspace-slot-path light | : Window joined to medium : Area by two lines: the link : frames, its name underlined over it, and under it the path of size, with an open arrow and size at medium -->
 
@@ -2933,8 +2936,8 @@ object. Untick **Show as path on this diagram** to list the value on the card ag
 
 <!-- picture: workspace-slot-path-properties light | The path of size selected: Properties say Slot size of : Window, Slot as a path · to medium : Area · this diagram, with the rows Object : Window and Value medium : Area, and Show as path on this diagram ticked -->
 
-Delete, or ⇧⌫, on the selected line takes it off this diagram, and the value stays. The card lists the
-value again and grows to show it.
+Delete, or ⇧⌫, on the selected lines takes them all off this diagram in one step, and the values
+stay. The card lists the values again and grows to show them.
 
 ### When an example no longer fits its classes
 

@@ -927,6 +927,7 @@ str		Slot {feature} of {object}	Slot {feature} of {object}
 str		Slot as a path · to {object} · this diagram	Slot as a path · to {object} · this diagram
 str		The path is this diagram's layout: the value stays when it is hidden or taken off the diagram.	The path is this diagram's layout: the value stays when it is hidden or taken off the diagram.
 str		{name} taken off the diagram; its value stays	{name} taken off the diagram; its value stays
+plural		{n} path taken off the diagram; its value stays	{n} path taken off the diagram; its value stays|{n} paths taken off the diagram; their values stay
 plural		{n} slot goes with it.	{n} slot goes with it.|{n} slots go with it.
 plural		{n} link goes with it.	{n} link goes with it.|{n} links go with it.
 str		A slot goes with its object, or when its attribute is cleared.	A slot goes with its object, or when its attribute is cleared.

@@ -151,3 +151,39 @@ fn delete_takes_a_path_off_the_diagram_and_keeps_its_value() {
         assert!(!tc.cx(|cx| UmlUi.canvas_delete(cx, shift)), "an object is the shell's to delete");
     }
 }
+
+/// Delete with several paths selected takes every one of them off the open diagram in one undo step,
+/// their values kept, and leaves another element selected beside them as it is.
+#[test]
+fn delete_takes_every_selected_path_off_in_one_step() {
+    let (mut tc, made) = window();
+    let (shapes, window_class, medium) = (made["Shapes"].to_string(), made["Window"].to_string(), made["medium"].to_string());
+    let other = run(&mut tc, "uml.object.add", json!({ "package": shapes, "name": "other", "classifiers": [window_class] })).unwrap();
+    let other = other["id"].as_str().unwrap().to_string();
+    run(&mut tc, "uml.slot.set", json!({ "object": other, "feature": "size", "values": [medium] })).unwrap();
+    run(&mut tc, "diagram.place", json!({ "diagram": made["diagram"].to_string(), "element": other, "x": 80, "y": 320 })).unwrap();
+    show_path(&mut tc, &made, true);
+    let params = json!({ "diagram": made["diagram"].to_string(), "object": other, "feature": "size", "show": true });
+    run(&mut tc, "uml.slot.show-path", params).unwrap();
+    let drawn = |tc: &TestContext| {
+        let st = tc.session.as_ref().unwrap().doc();
+        let d = st.by_uuid(made["diagram"]).unwrap();
+        let value_of = |o: Uuid| {
+            let s = archforge_uml::objects::slots(st, st.by_uuid(o).unwrap())[0];
+            st.list(s, archforge_uml::slot::VALUE).unwrap()[0].as_ref().unwrap()
+        };
+        let values = [value_of(made["window"]), value_of(Uuid::parse(&other).unwrap())];
+        (values.map(|v| archforge_diagram::commands::edges_showing(st, d, v).len()), values.map(|v| st.uuid(v).unwrap().to_string()))
+    };
+    let (before, values) = drawn(&tc);
+    assert_eq!(before, [1, 1], "two paths drawn");
+    let said = size_values(&mut tc, &made);
+    tc.session.as_mut().unwrap().execute("view.select", &json!({ "ids": [values[0], values[1], window_class] })).unwrap();
+    let was = revision(&tc);
+    assert!(tc.cx(|cx| UmlUi.canvas_delete(cx, false)), "UML takes the key");
+    assert_eq!((drawn(&tc).0, revision(&tc)), ([0, 0], was + 1), "both paths off, in one step");
+    assert_eq!(size_values(&mut tc, &made), said, "the values stay");
+    assert!(tc.session.as_ref().unwrap().doc().by_uuid(made["Window"]).is_some(), "the class selected beside them stays");
+    tc.session.as_mut().unwrap().undo().unwrap();
+    assert_eq!(drawn(&tc).0, [1, 1], "one undo brings both back");
+}

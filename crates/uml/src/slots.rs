@@ -315,9 +315,9 @@ fn has_several(store: &Store, o: Obj, feature: Obj, n: usize) -> CommandError {
 /// Gives the object `o` the values `values` of `feature`, each typed by the feature's type, and
 /// gives their slot. The slot it has is edited in place: at each place a value of the metaclass that
 /// keeps the new one is written, any other replaced, and the values past the last new one are taken
-/// away; the values it has already are no change. A diagram that drew the slot's values as paths
-/// draws its new ones so ([`crate::slot_paths`]). An object with several slots for the
-/// feature is refused, as [`SlotRule::HasSeveral`].
+/// away; the values it has already are no change. Each value's paths follow that value, and a
+/// value added after the last one is drawn where the one before it is, as [`crate::slot_paths`]
+/// says. An object with several slots for the feature is refused, as [`SlotRule::HasSeveral`].
 pub fn set_slot(store: &mut Store, o: Obj, feature: Obj, values: &[Given]) -> Result<Obj, CommandError> {
     let s = match slots_for(store, o, feature).as_slice() {
         [] => {
@@ -331,27 +331,33 @@ pub fn set_slot(store: &mut Store, o: Obj, feature: Obj, values: &[Given]) -> Re
     };
     let ty = one(store, feature, typed_element::TYPE);
     let held: Vec<Obj> = values_of(store, s).collect();
-    let drawn = crate::slot_paths::diagrams(store, s);
     for (at, value) in values.iter().enumerate() {
         let had = held.get(at).copied();
         if let Some(v) = had
             && values::write(store, v, value, ty)?
         {
+            crate::slot_paths::follow(store, v)?;
             continue;
         }
         let spec = values::make(store, value, ty)?;
         let place = u32::try_from(at).map_err(|_| CommandError::new("a slot holds too many values"))?;
         store.insert(s, slot::VALUE, place, Value::Ref(spec)).map_err(fail)?;
-        if let Some(v) = had {
-            archforge_diagram::remove_views_of(store, v).map_err(fail)?;
-            store.destroy(v).map_err(fail)?;
+        match had {
+            Some(v) => {
+                archforge_diagram::remove_views_of(store, v).map_err(fail)?;
+                store.destroy(v).map_err(fail)?;
+            }
+            None => {
+                if let Some(before) = at.checked_sub(1).and_then(|b| values_of(store, s).nth(b)) {
+                    crate::slot_paths::draw_after(store, before, spec)?;
+                }
+            }
         }
     }
     for v in held.into_iter().skip(values.len()) {
         archforge_diagram::remove_views_of(store, v).map_err(fail)?;
         store.destroy(v).map_err(fail)?;
     }
-    crate::slot_paths::follow(store, s, &drawn)?;
     Ok(s)
 }
 

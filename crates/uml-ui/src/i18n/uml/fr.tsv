@@ -928,6 +928,7 @@ str		Slot {feature} of {object}	Emplacement {feature} de {object}
 str		Slot as a path · to {object} · this diagram	Emplacement en chemin · vers {object} · ce diagramme
 str		The path is this diagram's layout: the value stays when it is hidden or taken off the diagram.	Le chemin fait partie de la mise en page de ce diagramme : la valeur reste quand il est masqué ou retiré du diagramme.
 str		{name} taken off the diagram; its value stays	{name} retiré du diagramme ; sa valeur reste
+plural		{n} path taken off the diagram; its value stays	{n} chemin retiré du diagramme ; sa valeur reste|{n} chemins retirés du diagramme ; leurs valeurs restent
 plural		{n} slot goes with it.	{n} emplacement part avec lui.|{n} emplacements partent avec lui.
 plural		{n} link goes with it.	{n} lien part avec lui.|{n} liens partent avec lui.
 str		A slot goes with its object, or when its attribute is cleared.	Un emplacement part avec son objet, ou quand son attribut est effacé.

@@ -386,15 +386,17 @@ a property of the slot, kept in a marked core tag per diagram and slot (`archfor
 `archforge.slot-types.<diagram id>.<slot id>`, so two branches' choices for two slots are both kept once merged, and a release without it opens the project and draws the rows without types; a slot
 leaves its tags as it, its object, its feature or the last object it names is removed, and undo brings it back; a tag whose diagram is gone is
 read by nothing; an object taken off a diagram keeps its types for when it is placed there again),
-`slot_paths::{ends, feature, slot_of, joins, drawn, paths, drawable, diagrams}` (AR-951, UML 2.5.1 Figure 9.32: a slot's value
+`slot_paths::{ends, feature, slot_of, joins, drawn, paths, drawable}` (AR-951, UML 2.5.1 Figure 9.32: a slot's value
 that names an object, drawn as a path, a diagram edge whose element is the InstanceValue, from the node of the object holding
 the slot to the node of the object named, the layout of that diagram alone and no property of the model; a slot is drawn as a
 path where its values have such edges, and `uml.slot.show-path` alone draws them, as `connects` leaves the value out, so
 `diagram.connect` and `diagram.connect-all` never do; `diagram.disconnect` takes one away and keeps the value; a value
-removed takes its edges first, and a slot set again moves its paths onto the objects it names now where the diagram shows
-them; `ends` a value's two objects, `feature` the attribute written at the target end, `slot_of` the slot a value drawn as
+removed takes its edges first; a slot set again moves each value's paths with that value alone: a value kept keeps the
+paths it had and no other, a value naming another object keeps its edges, their ids, labels and style, moved onto that
+object's card where the diagram shows it and gone where it does not, and a value added after the last one is drawn where
+the value before it is drawn; `ends` a value's two objects, `feature` the attribute written at the target end, `slot_of` the slot a value drawn as
 a path belongs to, `joins` whether a path joins two objects on a diagram, `drawn` and `paths` a slot's values and edges
-there, `drawable` whether one of its values names an object there, `diagrams` those where it is drawn),
+there, `drawable` whether one of its values names an object there),
 `links::{specs, is_link, association_of, links, links_of, all_links, link_ends, end_slots, end_word, association_text, candidates, row_text,
 add_link, reconnect, is_nary, leg_of, Leg, line_ends, offers, Offer, is_link_object, NO_LINKS}` (AR-964: `uml.link.{add, reconnect, list}`; an InstanceSpecification a package
 holds and an association or an association class classifies, with a slot per member end naming the object there; `uml.link.add` answers with the

@@ -29,8 +29,8 @@ link object drawn with its card above its line, where an association class's car
 an association class's is by `uml_relate`'s line extras, which write its title at the line's middle while its
 card is not there, and its card dragged from Models bringing its line, AR-946), a slot drawn as a path
 (`uml_slot_paths`, AR-951: selected, its Properties say *Slot size of : Window*, with rows for the object
-and the value and the check that lists it on the card again, and Delete takes it off the diagram keeping
-the value), adornments and overlays, package navigation with its way back, and its types, class, package and object, each
+and the value and the check that lists it on the card again, and Delete takes every selected path off the
+diagram in one undo step, keeping the values), adornments and overlays, package navigation with its way back, and its types, class, package and object, each
 with its words and the sketch New diagram draws on its card, keyed by `archforge_uml::STRUCTURE_TYPES`,
 AR-957, and its toolbar: a class diagram's classifier tool, with Object in its menu, Package and
 Relationship, with Link in its menu, a package diagram's Package and Relationship, an object diagram's

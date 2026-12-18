@@ -928,6 +928,7 @@ str		Slot {feature} of {object}	{object} のスロット {feature}
 str		Slot as a path · to {object} · this diagram	パスとしてのスロット · {object} へ · この図
 str		The path is this diagram's layout: the value stays when it is hidden or taken off the diagram.	パスはこの図のレイアウトです。非表示にしても図から外しても値は残ります。
 str		{name} taken off the diagram; its value stays	{name} を図から外しました。値は残ります
+plural		{n} path taken off the diagram; its value stays	{n} 本のパスを図から外しました。値は残ります
 plural		{n} slot goes with it.	{n} 個のスロットも一緒に削除されます。
 plural		{n} link goes with it.	{n} 個のリンクも一緒に削除されます。
 str		A slot goes with its object, or when its attribute is cleared.	スロットは、そのオブジェクトと一緒に、または属性の値が消去されたときになくなります。

@@ -928,6 +928,7 @@ str		Slot {feature} of {object}	{object} 的槽 {feature}
 str		Slot as a path · to {object} · this diagram	作为路径的槽 · 指向 {object} · 此图
 str		The path is this diagram's layout: the value stays when it is hidden or taken off the diagram.	路径属于此图的布局：将其隐藏或从图中移除时，值会保留。
 str		{name} taken off the diagram; its value stays	已将{name}从图中移除；其值保留
+plural		{n} path taken off the diagram; its value stays	已将 {n} 条路径从图中移除；其值保留
 plural		{n} slot goes with it.	{n} 个槽将一并删除。
 plural		{n} link goes with it.	{n} 个链接将一并删除。
 str		A slot goes with its object, or when its attribute is cleared.	槽会随其对象一起删除，或在其属性被清除时删除。

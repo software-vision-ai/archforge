@@ -105,7 +105,9 @@ comparison with `workspace-slot-editor`.
   card, an open arrow and the attribute's name there, nothing at its middle, and the card stops listing
   it. One undo step, no model change: undone, the row is back. A link between the same two objects
   writes its name, `: frames`, while the path is drawn, though no end of it is adorned. Selected, the
-  path's Properties say *Slot size of : Window*; Delete takes the path off and keeps the value. Saved and
+  path's Properties say *Slot size of : Window*; Delete takes every selected path off in one step and
+  keeps the values. A value set to another object on the diagram keeps its path's edge, labels and
+  style; a value kept keeps its paths, one taken off staying off. Saved and
   reopened, the path is back; a comparison lists it as the diagram's change alone, *size = medium*.
   Agents switch it with `uml_slot_show_path`, and `diagram_get` gives the path as an edge of the value,
   `texts` `[null, "size"]`, and the link's `title` `: frames`.
@@ -343,8 +345,12 @@ Then:
   gives `size` `[{id, "medium"}]`, and the card lists the row again; undo. Save, close and reopen: the
   path is back. Working changes lists one diagram row, *size = medium*, and no model row. Through the
   MCP bridge, `uml_slot_show_path` with `"show": false` lists the row again, and with `"show": true`
-  answers the path's id in `paths`; `diagram_disconnect` on it keeps the value. Compare with the
-  offscreen screens `workspace-slot-path`, `-properties` and `-check`.
+  answers the path's id in `paths`; `diagram_disconnect` on it keeps the value. Move the path's *size*
+  label, place `small` of Area on `D` and pick small for size in the slot editor: the same edge
+  (`diagram.get`) runs to small with its label where it was. With a second Window object whose size is
+  drawn too, select both paths (`$V app view.select` with both values' ids) and press Delete: both go
+  in one step, and one undo brings both back. Compare with the offscreen screens `workspace-slot-path`,
+  `-properties` and `-check`.
 - Compare OD-17 to OD-19 with the offscreen screens `workspace-link-figure`, `-adorned`, `-nary`,
   `-choosing` and `-drawing`, and OD-22 with `workspace-link-properties`, `-nary-properties` and `-end`.
 - Compare OD-15 with `workspace-object-picker`, `-filtered`, `-several`, `-none`, `-alike` and

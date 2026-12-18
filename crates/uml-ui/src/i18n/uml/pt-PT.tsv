@@ -928,6 +928,7 @@ str		Slot {feature} of {object}	Ranhura {feature} de {object}
 str		Slot as a path · to {object} · this diagram	Ranhura como caminho · para {object} · este diagrama
 str		The path is this diagram's layout: the value stays when it is hidden or taken off the diagram.	O caminho faz parte da disposição deste diagrama: o valor fica quando é ocultado ou retirado do diagrama.
 str		{name} taken off the diagram; its value stays	{name} retirado do diagrama; o valor fica
+plural		{n} path taken off the diagram; its value stays	{n} caminho retirado do diagrama; o valor fica|{n} caminhos retirados do diagrama; os valores ficam
 plural		{n} slot goes with it.	{n} ranhura vai com ele.|{n} ranhuras vão com ele.
 plural		{n} link goes with it.	{n} ligação vai com ele.|{n} ligações vão com ele.
 str		A slot goes with its object, or when its attribute is cleared.	Uma ranhura vai com o seu objeto, ou quando o seu atributo é limpo.

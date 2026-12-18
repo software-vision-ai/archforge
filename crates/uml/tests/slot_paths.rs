@@ -126,6 +126,8 @@ struct Window {
     small: String,
     d: String,
     cards: [String; 2],
+    window_class: String,
+    area: String,
 }
 
 fn window(s: &mut S) -> Window {
@@ -141,7 +143,7 @@ fn window(s: &mut S) -> Window {
     let d = run(s, "diagram.add", json!({ "kind": STRUCTURE_DIAGRAM, "element": shapes, "name": "Figure 9.32" }));
     let place = |s: &mut S, o: &str, x: i32| run(s, "diagram.place", json!({ "diagram": d, "element": o, "x": x, "y": 0 }));
     let cards = [place(s, &window, 0), place(s, &medium, 400)];
-    Window { shapes, frames, window, medium, small, d, cards }
+    Window { shapes, frames, window, medium, small, d, cards, window_class, area }
 }
 
 fn show_path(s: &mut S, w: &Window, d: &str, show: bool) -> Json {
@@ -281,6 +283,68 @@ fn a_link_writes_its_name_while_a_path_joins_its_objects() {
     assert_eq!((edge(&value)["title"].clone(), edge(&value)["texts"].clone()), (Json::Null, json!([null, "size"])), "and the path's words");
     show_path(&mut s, &w, &w.d, false);
     assert_eq!(title(&s, &w.d), None, "the path gone, the name goes");
+}
+
+/// A value kept keeps exactly the paths it had: a path taken off stays off when the slot is set to the
+/// same values again, while the other value keeps its own edge. A value added after the last one is
+/// drawn where the value before it is drawn, and nowhere else.
+#[test]
+fn a_value_kept_keeps_the_paths_it_had() {
+    let mut s = session();
+    let w = window(&mut s);
+    run(&mut s, "uml.attribute.add", json!({ "class": w.window_class, "name": "panes", "type": w.area, "multiplicity": "*" }));
+    let large = run(&mut s, "uml.object.add", json!({ "package": w.shapes, "name": "large", "classifiers": [w.area] }));
+    for (o, x) in [(&w.small, 0), (&large, 400)] {
+        run(&mut s, "diagram.place", json!({ "diagram": w.d, "element": o, "x": x, "y": 400 }));
+    }
+    let set = |s: &mut S, values: &[&String]| one_step(s, "uml.slot.set", json!({ "object": w.window, "feature": "panes", "values": values }));
+    let to = |s: &S, o: &String| paths(s, &w.d).into_iter().filter(|e| ends_shown(s.doc(), *e)[1] == *o).collect::<Vec<_>>();
+    set(&mut s, &[&w.medium, &w.small]);
+    one_step(&mut s, "uml.slot.show-path", json!({ "diagram": w.d, "object": w.window, "feature": "panes", "show": true }));
+    let (to_medium, to_small) = (to(&s, &w.medium), to(&s, &w.small));
+    let ([to_medium], [to_small]) = (to_medium.as_slice(), to_small.as_slice()) else { panic!("a path to each") };
+    let (to_medium, to_small) = (*to_medium, *to_small);
+    let taken = id_of(s.doc(), to_medium);
+    run(&mut s, "diagram.disconnect", json!({ "edge": taken }));
+    let unchanged = s.revision();
+    run(&mut s, "uml.slot.set", json!({ "object": w.window, "feature": "panes", "values": [w.medium, w.small] }));
+    assert_eq!(s.revision(), unchanged, "the same values are no change");
+    assert_eq!(paths(&s, &w.d), [to_small], "the path taken off stays off, the other kept as it was");
+    set(&mut s, &[&w.medium, &w.small, &large]);
+    assert_eq!((to(&s, &w.small), to(&s, &large).len()), (vec![to_small], 1), "large is drawn after small");
+    set(&mut s, &[&w.medium]);
+    set(&mut s, &[&w.medium, &large]);
+    assert!(paths(&s, &w.d).is_empty(), "added after medium, which is not drawn, large is not either");
+    no_edge_lost_its_element(s.doc());
+}
+
+/// A value set to another object the diagram shows moves its path there: the same edge, its labels
+/// and style kept, joining the Window to the new object, in one undo step. Set to an object the
+/// diagram does not show, the path goes.
+#[test]
+fn a_path_moved_to_another_object_keeps_its_edge() {
+    let mut s = session();
+    let w = window(&mut s);
+    run(&mut s, "diagram.place", json!({ "diagram": w.d, "element": w.small, "x": 0, "y": 400 }));
+    show_path(&mut s, &w, &w.d, true);
+    let [path] = paths(&s, &w.d)[..] else { panic!("one path") };
+    let edge_id = id_of(s.doc(), path);
+    run(&mut s, "diagram.label", json!({ "edge": edge_id, "kind": "to_end", "at": "target", "dx": 12, "dy": -8 }));
+    run(&mut s, "diagram.style", json!({ "ids": [edge_id], "stroke": "#aa3300" }));
+    let layout = |s: &S| {
+        let e = archforge_diagram::commands::edge_json(s.doc(), path);
+        (e["labels"].clone(), e["style"].clone())
+    };
+    let before = layout(&s);
+    assert_eq!(before.0.as_array().map(Vec::len), Some(1));
+    one_step(&mut s, "uml.slot.set", json!({ "object": w.window, "feature": "size", "values": [w.small] }));
+    assert_eq!(paths(&s, &w.d), [path], "the same edge");
+    assert_eq!(ends_shown(s.doc(), path), [w.window.clone(), w.small.clone()], "joining the Window to small now");
+    assert_eq!(layout(&s), before, "its label and style kept");
+    let large = run(&mut s, "uml.object.add", json!({ "package": w.shapes, "name": "large", "classifiers": [w.area] }));
+    one_step(&mut s, "uml.slot.set", json!({ "object": w.window, "feature": "size", "values": [large] }));
+    assert!(paths(&s, &w.d).is_empty(), "large is not on the diagram");
+    no_edge_lost_its_element(s.doc());
 }
 
 /// The paths follow the slot's values: a value naming another object moves its path to that object's

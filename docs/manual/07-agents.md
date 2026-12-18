@@ -1343,9 +1343,12 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   when the object has no value of the attribute that names an object the diagram shows, and when the
   diagram does not show the object. Drawing a path changes only the diagram: no value
   changes, and one undo takes it back. `diagram_disconnect` on a path's edge takes it off the
-  diagram and keeps the value. The paths follow the values: setting the attribute to another object
-  moves the path there, or takes it away where the diagram does not show that object, and clearing
-  the attribute or removing the object named takes it too. `diagram_connect` and
+  diagram and keeps the value. Each value's paths follow that value alone when `uml_slot_set` sets
+  the attribute again: a value kept keeps the paths it had, so a path taken off stays off; a value
+  set to another object keeps its edge, with its id, labels and style, moved onto that object's node,
+  or loses it where the diagram does not show that object; and a value added after the last one is
+  drawn where the value before it is drawn. Clearing the attribute or removing the object named
+  takes the path too. `diagram_connect` and
   `diagram_connect_all` never draw a path.
 - **Links**: `uml_link_add` joins objects along an association, binary or n-ary, one object at
   each end: `ends` lists the objects by id in the order of the association's ends, or as
