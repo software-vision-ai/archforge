@@ -406,17 +406,40 @@ fn slot_set(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "id": uuid_of(store, o)?, "slot": uuid_of(store, s)?, "values": values_json(store, feature, values_of(store, s)) }))
 }
 
+/// The element `text` names for the end `end`, as the link commands read an end's object: its id,
+/// else the name of an object the end takes ([`crate::links::candidates`]) or of any other object.
+/// The end's multiplicity, which counts links, bounds nothing here, and whether the element is an
+/// object that fits the end is [`crate::links::reconnect`]'s to say.
+fn end_object(store: &Store, end: Obj, text: &str) -> Result<Obj, ValueProblem> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Err(ValueProblem::Missing);
+    }
+    if let Some(o) = with_id(store, text) {
+        return Ok(o);
+    }
+    let fits = named(store, &crate::links::candidates(store, end), text);
+    match fits.as_slice() {
+        [o] => Ok(*o),
+        [first, ..] => Err(ValueProblem::SeveralObjects(name_of(store, *first), fits.len())),
+        [] => {
+            let all: Vec<Obj> = store.alive().filter(|o| is_object(store, *o)).collect();
+            named(store, &all, text).first().copied().ok_or_else(|| ValueProblem::NoObject(short(text)))
+        }
+    }
+}
+
 /// `uml.slot.set` of the end `end` of the link object `l`: one object, whatever the end's
-/// multiplicity, which counts the links at an object.
+/// multiplicity, which counts the links at an object ([`end_object`]).
 fn set_end(store: &mut Store, l: Obj, end: Obj, given: &[Option<String>]) -> R {
-    let read = if let [Some(_)] = given { read_values(store, end, given).map_err(|e| e.refusal(store, end))? } else { Vec::new() };
-    let [Given::Instance(object)] = read.as_slice() else {
+    let [Some(text)] = given else {
         return Err(ValueProblem::Count(given.iter().flatten().count(), 1, Some(1)).refusal(store, end));
     };
+    let object = end_object(store, end, text).map_err(|e| e.refusal(store, end))?;
     if let several @ [_, _, ..] = slots_for(store, l, end).as_slice() {
         return Err(has_several(store, l, end, several.len()));
     }
-    crate::links::reconnect(store, l, end, *object)?;
+    crate::links::reconnect(store, l, end, object)?;
     let Some(s) = slots_for(store, l, end).first().copied() else {
         return Err(refuse("feature", format!("{} has no slot for {}", crate::links::object_said(store, l), name_of(store, end))));
     };

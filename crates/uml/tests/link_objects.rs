@@ -317,12 +317,13 @@ fn an_end_set_on_a_link_object_moves_its_line() {
 }
 
 /// An end of a link object takes one object, whatever the end's multiplicity, which counts the links
-/// at an object: two objects or null are refused, changing nothing, and one other object is taken.
+/// at an object: two objects or null are refused, changing nothing, and one other object is taken,
+/// at an end of `0`, whose bound allows no value, as at one of `2..*`.
 #[test]
 fn an_end_of_a_link_object_takes_one_object_whatever_its_multiplicity() {
     let mut s = session();
     let w = work(&mut s);
-    run(&mut s, "uml.association.set-end", json!({ "association": w.job, "end": 0, "multiplicity": "*" }));
+    run(&mut s, "uml.association.set-end", json!({ "association": w.job, "end": 0, "multiplicity": "0" }));
     run(&mut s, "uml.association.set-end", json!({ "association": w.job, "end": 1, "multiplicity": "2..*" }));
     let company = obj_classifier(&s, &w.acme);
     let acme2 = run(&mut s, "uml.object.add", json!({ "package": w.work, "name": "acme2", "classifiers": [company] }));
