@@ -1012,6 +1012,23 @@ fn more_links_than_every_qualifier_value_together_allows_are_a_violation() {
     assert_eq!(crowded(&f), 1);
 }
 
+/// A qualifier that takes no value is filled in one way whatever its type, so the bound across counts
+/// every link, a String's too.
+#[test]
+fn a_qualifier_of_no_value_leaves_one_group() {
+    let mut f = shop();
+    let owns = f.owns("owns", ("*", true), ("1", true));
+    let p = json!({ "association": owns, "end": 0, "name": "tag", "type": "String", "multiplicity": "0..0" });
+    run(&mut f.s, "uml.qualifier.add", p);
+    let don = f.object("don", &[&f.person.clone()]);
+    for name in ["rex", "max"] {
+        let o = f.object(name, &[&f.dog.clone()]);
+        f.link(&owns, &[&don, &o]);
+    }
+    assert_eq!(f.found().len(), 1, "{:#?}", f.found());
+    assert!(f.found()[0].starts_with("link.end.upper: Model::Shop::don | Model::Shop::owns::pet | "), "{:#?}", f.found());
+}
+
 /// A link whose slot for an end names several objects, as a file may have it, joins none that can be
 /// told, so it is not counted, whichever comes first.
 #[test]

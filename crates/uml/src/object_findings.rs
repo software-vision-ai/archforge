@@ -272,8 +272,9 @@ pub fn findings(store: &Store, at: &Inspected) -> Vec<Finding> {
             find(SLOT_REPEATED, FindingStatus::Violation, &[&[o, f], held.as_slice()].concat());
         }
     }
+    let mut literals = BTreeMap::new();
     for (a, of) in links {
-        for about in crowded(store, a, &of) {
+        for about in crowded(store, a, &of, &mut literals) {
             find(LINK_UPPER, FindingStatus::Violation, &about);
         }
     }
@@ -309,7 +310,7 @@ fn count(n: usize) -> u64 {
 
 /// Where `links`, the links of the association `a`, pass an end's upper bound: for each the objects at
 /// the other ends, in the ends' order, the end and the links that join them to it, by UUID.
-fn crowded(store: &Store, a: Obj, links: &BTreeSet<Obj>) -> Vec<Vec<Obj>> {
+fn crowded(store: &Store, a: Obj, links: &BTreeSet<Obj>, literals: &mut BTreeMap<Obj, u64>) -> Vec<Vec<Obj>> {
     let ends = crate::nary::ends(store, a);
     let joined = |l: &Obj| {
         let held = slots(store, *l);
@@ -322,7 +323,7 @@ fn crowded(store: &Store, a: Obj, links: &BTreeSet<Obj>) -> Vec<Vec<Obj>> {
         let Some(upper) = of.upper else { continue };
         let most = std::cell::LazyCell::new(|| {
             let across = ends.iter().enumerate().filter(|(j, _)| *j != i);
-            most_under(store, upper, across.flat_map(|(_, e)| crate::qualifiers::qualifiers(store, *e)))
+            most_under(store, upper, across.flat_map(|(_, e)| crate::qualifiers::qualifiers(store, *e)), literals)
         });
         let mut groups = BTreeMap::<Vec<Obj>, Vec<(Obj, Obj)>>::new();
         for (l, objects) in &joined {
@@ -358,28 +359,33 @@ fn object_at(store: &Store, held: &[Obj], end: Obj) -> Option<Obj> {
 
 /// The most objects links join to the same ones at an end bounded by `upper` across from `qualifiers`:
 /// `upper` for each combination of values they can have. None where that has no end the model tells.
-fn most_under(store: &Store, upper: u64, mut qualifiers: impl Iterator<Item = Obj>) -> Option<u64> {
+fn most_under(store: &Store, upper: u64, mut qualifiers: impl Iterator<Item = Obj>, literals: &mut BTreeMap<Obj, u64>) -> Option<u64> {
     if upper == 0 {
         return Some(0);
     }
-    qualifiers.try_fold(upper, |most, q| most.checked_mul(values_of_qualifier(store, q)?))
+    qualifiers.try_fold(upper, |most, q| most.checked_mul(values_of_qualifier(store, q, literals)?))
 }
 
 /// How many ways the qualifier `q` can be filled: as many lists of its type's values as its multiplicity
 /// takes, the empty one where it need not have any. None where the model does not tell, as for a String,
 /// for a qualifier without an upper bound and for an enumeration without literals yet, and where there
 /// are too many to count.
-fn values_of_qualifier(store: &Store, q: Obj) -> Option<u64> {
+fn values_of_qualifier(store: &Store, q: Obj, literals: &mut BTreeMap<Obj, u64>) -> Option<u64> {
     let asked = Asked::of(store, q);
     let upper = asked.upper.and_then(|upper| u32::try_from(upper).ok()).filter(|upper| *upper <= u64::BITS)?;
+    if upper == 0 {
+        // A qualifier that takes no value is filled in one way, the empty one, whatever its type.
+        return Some(1);
+    }
     if asked.ty.is_some_and(|ty| crate::templates::is_parameter_element(store, ty)) {
         return None;
     }
     let values = match ValueForm::of(store, asked.ty) {
         ValueForm::Boolean => 2,
-        ValueForm::Enumeration(e) => {
+        // Counted once for a check, as many associations may share the type.
+        ValueForm::Enumeration(e) => *literals.entry(e).or_insert_with(|| {
             count(store.alive().filter(|i| store.class_of(*i).ok() == Some(ENUMERATION_LITERAL) && has_literal(store, e, *i)).count())
-        }
+        }),
         _ => return None,
     };
     let lower = store.get(q, multiplicity_element::LOWER_VALUE).ok().and_then(|v| v.as_ref()).filter(|v| store.is_alive(*v));
