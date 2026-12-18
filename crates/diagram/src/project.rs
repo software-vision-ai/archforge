@@ -166,6 +166,14 @@ pub trait Notation: Send + Sync + 'static {
         let _ = (store, element);
         false
     }
+    /// Whether the diagram edge `edge`, which shows an element of the notation's, is kept but
+    /// neither drawn nor hit, as a line that no longer joins what its element stands for until a
+    /// command runs it between the right nodes again, such as a slot's path a merge left at another
+    /// card (AR-951). None is by default.
+    fn hides_line(&self, store: &Store, edge: Obj) -> bool {
+        let _ = (store, edge);
+        false
+    }
     /// The classes whose elements may be a skill's subject.
     fn skill_subjects(&self) -> &'static [ClassId] {
         &[]
@@ -507,6 +515,13 @@ impl ProjectView {
     /// answers ([`Notation::is_label`]); not when it shows none.
     pub fn node_is_label(&self, store: &Store, node: Obj) -> bool {
         self.node_element(store, node).is_some_and(|(n, e)| n.is_label(store, e))
+    }
+
+    /// Whether diagram edge `edge` is kept but neither drawn nor hit, as the notation of the live
+    /// element it shows answers ([`Notation::hides_line`]); not when it shows none.
+    pub fn line_hidden(&self, store: &Store, edge: Obj) -> bool {
+        let element = store.get(edge, crate::edge::ELEMENT).ok().and_then(|v| v.as_ref());
+        element.and_then(|e| self.of_element(store, e)).is_some_and(|n| n.hides_line(store, edge))
     }
 
     /// The live element diagram node `node` shows, with its notation, when one holds it.

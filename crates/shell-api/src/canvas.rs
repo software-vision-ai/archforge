@@ -1056,10 +1056,10 @@ pub fn fit(state: &mut State, size: Vec2, bounds: Option<Rect>, least: f32) {
 
 /// The index of diagram `d` as the canvas draws and hits it: the nodes their notations draw behind
 /// (a card that stands behind others) under the other figures, each group in stored order, so a
-/// card or a note placed over such a card stays in sight and takes the press (AR-570). The store's
-/// order is untouched.
+/// card or a note placed over such a card stays in sight and takes the press (AR-570); the lines
+/// their notations hide left out (AR-951). The store's order is untouched.
 pub fn grid(store: &Store, notations: &archforge_diagram::ProjectView, d: Obj) -> Grid {
-    Grid::build_with(store, d, |n| notations.node_drawn_behind(store, n))
+    Grid::build_with(store, d, |n| notations.node_drawn_behind(store, n), |e| notations.line_hidden(store, e))
 }
 
 /// A node's rectangle in diagram coordinates: as stored, or a gesture's preview turned back from

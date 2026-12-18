@@ -2944,7 +2944,8 @@ long name is cut so it stays clear of them, as a card's title is cut to its card
 under *Slot as a path · to medium : Area · this diagram*, and list the object that has the value and
 the object it names. On a diagram that does not draw the value as a line, they say *Slot · model*
 instead. Click either row to select that
-object. Untick **Show as path on this diagram** to list the value on the card again.
+object. Untick **Show as path on this diagram** to list that value on the card again; the attribute's
+other values keep their lines.
 
 <!-- picture: workspace-slot-path-properties light | The path of size selected: Properties say Slot size of : Window, Slot as a path · to medium : Area · this diagram, with the rows Object : Window and Value medium : Area, and Show as path on this diagram ticked -->
 
@@ -2952,7 +2953,7 @@ Delete, or ⇧⌫, on the selected lines takes them all off this diagram in one 
 stay. The card lists the values again and grows to show them.
 
 A merge can leave a line ending at another object than its value names. That line is not the value's
-line: the card lists the value again. Tick **Show as path on this diagram**, or set the value, and the
+line: the diagram does not draw it, and the card lists the value again. Tick **Show as path on this diagram**, or set the value, and the
 line runs to the object the value names, or goes where the diagram does not show that object.
 
 ### When an example no longer fits its classes

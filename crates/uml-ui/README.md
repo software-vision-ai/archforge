@@ -30,7 +30,8 @@ cards where a card stands there, tied to the line as an association class's is b
 middle while its card is not there being the line's own, and its card dragged from Models bringing its line, AR-946), a slot drawn as a path
 (`uml_slot_paths`, AR-951: selected, its Properties say *Slot size of : Window*, under *Slot as a path · to medium : Area ·
 this diagram* while the open diagram draws it and *Slot · model* while it does not (`NotationUi::words_on`), with rows for the
-object and the value and the check that lists it on the card again, and Delete takes every selected path off the
+object and the value and the check, a check box ticked while the open diagram draws that value, that lists that value
+alone on the card again or draws it alone, the slot's other paths kept as they are, and Delete takes every selected path off the
 diagram in one undo step, keeping the values; the slot editor writes each value it keeps with that value's id, so of two
 that say the same the one removed or edited is that one, the other keeping its path, and its check shows a dash while the
 diagram draws some of an attribute's values as paths and not the rest, a click drawing the rest), adornments and overlays, package navigation with its way back, and its types, class, package and object, each

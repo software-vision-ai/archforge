@@ -9,10 +9,11 @@
 //! the diagram's layout alone: drawing or taking away a path changes no model element, and the value
 //! stays whatever happens to the path.
 //!
-//! `uml.slot.show-path` draws a slot's values as paths on one diagram, or takes them away. As a
-//! slot's values change, each value's paths follow that value alone, never the slot: a value kept,
-//! the one whose id is given with it or else the first that says the same wherever it is given,
-//! keeps the paths it had, on the diagrams that drew it and no other, so a path taken off stays off;
+//! `uml.slot.show-path` draws a slot's values as paths on one diagram, or takes them away: every
+//! value, or the one given with the others' paths kept as they are. As a slot's values change, each
+//! value's paths follow that value alone, never the slot: a value kept, the one whose id is given
+//! with it or else the first that says the same wherever it is given, keeps the paths it had, on the
+//! diagrams that drew it and no other, so a path taken off stays off;
 //! a value that names another object now moves each of its paths onto that object's card, the edge
 //! keeping its id, labels and style and dropping its bends, or loses it where the diagram does not
 //! show that object; a value replaced by one of another kind, or taken away, takes its paths along.
@@ -22,9 +23,10 @@
 //!
 //! An edge of a value is its path only while it runs from a card of the object holding the slot to
 //! one of the object the value names. One a merge left at another card ([`stale_paths`]) hides no
-//! row and joins nothing, as a link's line left so does not ([`crate::links`]), until the next
-//! `uml.slot.set` or `uml.slot.show-path` on the slot runs it between the cards its value names
-//! again, or takes it away where the diagram does not show both.
+//! row and joins nothing, as a link's line left so does not ([`crate::links`]), and the canvas
+//! neither draws nor hits it ([`is_stale`]), until the next `uml.slot.set` or `uml.slot.show-path` on
+//! the slot runs it between the cards its value names again, or takes it away where the diagram does
+//! not show both.
 
 use std::collections::BTreeSet;
 
@@ -134,6 +136,15 @@ pub fn stale_paths(store: &Store, s: Obj) -> Vec<Obj> {
     edges.filter(|e| !joins_its_ends(store, *e)).collect()
 }
 
+/// Whether the edge `e` is one of [`stale_paths`]: an edge of a slot's value that is not its path.
+/// The canvas neither draws nor hits it, the card's row saying the value, until the next
+/// `uml.slot.set` or `uml.slot.show-path` on the slot mends it, its id kept.
+pub fn is_stale(store: &Store, e: Obj) -> bool {
+    let v = store.get(e, archforge_diagram::edge::ELEMENT).ok().and_then(|v| v.as_ref());
+    let in_slot = v.and_then(|v| store.container(v).ok().flatten()).is_some_and(|(_, prop)| prop == slot::VALUE);
+    in_slot && !joins_its_ends(store, e)
+}
+
 /// Whether `diagram` could draw the value `v` as a path: it names an object, and the diagram shows
 /// both that object and the one holding its slot.
 pub fn can_draw(store: &Store, diagram: Obj, v: Obj) -> bool {
@@ -154,35 +165,31 @@ fn shown(store: &Store, diagram: Obj, o: Obj) -> bool {
     crate::nary::node_in(store, diagram, o).is_some()
 }
 
-/// Draws the values of the slot `s` as paths on `diagram`, or takes its paths there away, any edge of
-/// its values left at another card with them. Each value that names an object the diagram shows gets
-/// a path from the card of the object holding `s`, one drawn already kept and one left at another
-/// card run between the cards it names again ([`mend`]). Gives the paths the diagram draws for `s`
-/// then.
-pub(crate) fn show(store: &mut Store, diagram: Obj, s: Obj, on: bool) -> Result<Vec<Obj>, CommandError> {
-    let values: Vec<Obj> = values_of(store, s).collect();
-    let edges: Vec<Obj> = values.iter().flat_map(|v| edges_showing(store, diagram, *v)).collect();
+/// Draws the value `v` as a path on `diagram`, or takes its paths there away, any edge of it left at
+/// another card with them, the slot's other values and their paths as they are. A value that names
+/// an object the diagram shows gets a path from the card of the object holding its slot, one drawn
+/// already kept and one left at another card run between the cards it names again ([`mend`]).
+pub(crate) fn show(store: &mut Store, diagram: Obj, v: Obj, on: bool) -> Result<(), CommandError> {
+    let edges = edges_showing(store, diagram, v);
     if !on {
         for e in edges {
             archforge_diagram::destroy_edge_with_links(store, e).map_err(fail)?;
         }
-        return Ok(Vec::new());
+        return Ok(());
     }
     let stale: Vec<Obj> = edges.into_iter().filter(|e| !joins_its_ends(store, *e)).collect();
     for e in stale {
         mend(store, e)?;
     }
-    for v in values {
-        let Some((owner, named)) = ends(store, v) else { continue };
-        if !edges_showing(store, diagram, v).is_empty() {
-            continue;
-        }
-        let card = |o: Obj| crate::nary::node_in(store, diagram, o);
-        if let (Some(from), Some(to)) = (card(owner), card(named)) {
-            crate::nary::new_edge(store, diagram, v, from, to)?;
-        }
+    let Some((owner, named)) = ends(store, v) else { return Ok(()) };
+    if !edges_showing(store, diagram, v).is_empty() {
+        return Ok(());
     }
-    Ok(paths(store, diagram, s))
+    let card = |o: Obj| crate::nary::node_in(store, diagram, o);
+    if let (Some(from), Some(to)) = (card(owner), card(named)) {
+        crate::nary::new_edge(store, diagram, v, from, to)?;
+    }
+    Ok(())
 }
 
 /// The paths of the value `v` after it changed: each runs on from the card of the object holding its

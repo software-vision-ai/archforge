@@ -2,12 +2,14 @@
 //! `archforge_uml::slot_paths`, so selecting it selects that value. Its Properties say what it is,
 //! `Slot size of : Window`, under `Slot as a path · to medium : Area · this diagram` while the open
 //! diagram draws it and `Slot · model` while it does not; then the object holding the slot and the
-//! one the value names, a row each that selects it, and the check that draws the slot as a path on
-//! the open diagram, unticked to list it on the card again, offered while the diagram shows both.
+//! one the value names, a row each that selects it, and the check that draws this value as a path on
+//! the open diagram, unticked to list it on the card again, offered while the diagram shows both; the
+//! slot's other values keep their paths either way.
 //! Delete takes the path off the diagram and keeps the value, Shift held or not.
 
 use archforge_mof::{Obj, Store};
 use archforge_uml::{objects, slot_paths};
+use egui::accesskit::{Role, Toggled};
 use egui::pos2;
 use serde_json::json;
 
@@ -16,9 +18,10 @@ use archforge_shell_api::cx::Ctx;
 use archforge_shell_api::i18n::{fmt, tr, trn};
 use archforge_shell_api::notation_ui::Words;
 use archforge_shell_api::panels::{self, PAD, ROW, run_cx};
+use archforge_shell_api::widgets::egui_id;
 
 /// The rows of the object holding the slot and of the object its value names, and the check that
-/// draws the slot as a path.
+/// draws the value as a path.
 pub const OBJECT_ID: &str = "workspace.properties.path.object";
 pub const VALUE_ID: &str = "workspace.properties.path.value";
 pub const SHOWN_ID: &str = "workspace.properties.path.shown";
@@ -64,12 +67,12 @@ pub(crate) fn words_on(store: &Store, v: Obj, open: Option<Obj>) -> Option<Words
 }
 
 /// The path's panel at `y`: the object holding the slot, the object its value names, and the check
-/// that draws the slot as a path on the open diagram.
+/// that draws the value `v` alone as a path on the open diagram.
 pub(crate) fn body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: egui::Rect, mut y: f32, v: Obj) {
     let open = crate::uml_stereotypes::open_class_diagram(cx);
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
     let Some(Path { owner, feature, named }) = path(store, v) else { return };
-    let (Ok(object), Ok(feature)) = (store.uuid(owner), store.uuid(feature)) else { return };
+    let (Ok(object), Ok(feature), Ok(value)) = (store.uuid(owner), store.uuid(feature), store.uuid(v)) else { return };
     let rows = [(OBJECT_ID, tr("Object"), owner, objects::header(store, owner)), (VALUE_ID, tr("Value"), named, objects::header(store, named))];
     let drawn = open.is_some_and(|(_, d)| slot_paths::is_drawn(store, d, v));
     let offered = open.filter(|(_, d)| drawn || slot_paths::can_draw(store, *d, v));
@@ -85,8 +88,13 @@ pub(crate) fn body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: egui::Rect, mut 
     if let Some((diagram, _)) = offered {
         let mut on = drawn;
         panels::check_cx(cx, ui, p, pos2(left, y + 2.0), SHOWN_ID, &tr("Show as path on this diagram"), &mut on);
+        ui.ctx().accesskit_node_builder(egui_id(SHOWN_ID), |node| {
+            node.set_role(Role::CheckBox);
+            node.set_toggled(if drawn { Toggled::True } else { Toggled::False });
+        });
         if on != drawn {
-            let params = json!({ "diagram": diagram.to_string(), "object": object.to_string(), "feature": feature.to_string(), "show": on });
+            let id = |u: archforge_mof::Uuid| u.to_string();
+            let params = json!({ "diagram": id(diagram), "object": id(object), "feature": id(feature), "value": id(value), "show": on });
             if run_cx(cx, "uml.slot.show-path", params).is_ok() && !on {
                 panels::select_element_cx(cx, object);
             }

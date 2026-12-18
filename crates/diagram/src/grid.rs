@@ -174,13 +174,14 @@ impl Grid {
     /// missing is left out; a note link that ends on an edge ends at that edge's middle, so it is
     /// indexed after the edges between nodes.
     pub fn build(store: &Store, diagram: Obj) -> Grid {
-        Grid::build_with(store, diagram, |_| false)
+        Grid::build_with(store, diagram, |_| false, |_| false)
     }
 
     /// [`Grid::build`] with the top-level nodes `behind` takes drawn, and hit, under the others
     /// ([`drawing_order`]): a notation's figure that fills its area keeps the figures placed over
-    /// it in sight.
-    pub fn build_with(store: &Store, diagram: Obj, behind: impl Fn(Obj) -> bool) -> Grid {
+    /// it in sight. The edges `hidden` takes are left out, with the note links that end on them:
+    /// kept by the diagram, they are neither drawn nor hit.
+    pub fn build_with(store: &Store, diagram: Obj, behind: impl Fn(Obj) -> bool, hidden: impl Fn(Obj) -> bool) -> Grid {
         let mut nodes = Vec::new();
         let mut node_cells: BTreeMap<(i64, i64), Vec<usize>> = BTreeMap::new();
         let mut index_of: BTreeMap<Obj, usize> = BTreeMap::new();
@@ -205,7 +206,7 @@ impl Grid {
         let mut middles: BTreeMap<Obj, (f64, f64)> = BTreeMap::new();
         // Where each line's ends sit along their boxes' sides, worked out once for the diagram.
         let spreads = crate::route::spreads(store, diagram, |n| bounds_of(store, n));
-        for e in all.iter().filter(|e| !on_edge(e)).chain(all.iter().filter(|e| on_edge(e))).copied() {
+        for e in all.iter().filter(|e| !on_edge(e)).chain(all.iter().filter(|e| on_edge(e))).copied().filter(|e| !hidden(*e)) {
             let end_obj = |prop| store.get(e, prop).ok().and_then(|v| v.as_ref());
             let rect_of = |o: Option<Obj>| o.and_then(|n| index_of.get(&n)).and_then(|i| nodes.get(*i)).map(|n| n.rect);
             let (source, target) = (end_obj(edge::SOURCE), end_obj(edge::TARGET));

@@ -119,8 +119,11 @@ comparison with `workspace-slot-editor`.
   where it was, with its bend. Taking one of two paths off reads in Compare by its own value,
   `panes = small`, and leaves the attribute's check in Slots with a dash; a click draws the other again
   and keeps the first's line. A path taken off, its value still selected, says *Slot · model*, never
-  *this diagram*. A path edge a merge left at another card lists the row on the card again and is no
-  path in `uml.slot.list`, until `uml.slot.set` or `uml.slot.show-path` on the slot runs it to the card
+  *this diagram*. Of two paths of panes, unticking *Show as path on this diagram* in one path's
+  Properties takes that path alone off, the other kept with its bend; ticked again with that value
+  selected, it draws that value alone. A path edge a merge left at another card is not drawn, a click
+  where it runs selects nothing, the card lists the row again and `uml.slot.list` names no path,
+  until `uml.slot.set` or `uml.slot.show-path` on the slot runs it to the card
   its value names. Saved and
   reopened, the path is back; a comparison lists it as the diagram's change alone, *size = medium*.
   Agents switch it with `uml_slot_show_path`, and `diagram_get` gives the path as an edge of the value,

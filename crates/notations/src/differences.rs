@@ -657,7 +657,11 @@ pub fn diagram_sides(
     let (marks, mut apart) = marks_of(&changed, [("before", &old), ("after", &new)], diagram)?;
     let view = notations.view();
     let side = |store: Store| {
-        store.by_uuid(diagram).map(|d| DiagramSide { grid: Grid::build_with(&store, d, |n| view.node_drawn_behind(&store, n)), diagram: d, store })
+        store.by_uuid(diagram).map(|d| DiagramSide {
+            grid: Grid::build_with(&store, d, |n| view.node_drawn_behind(&store, n), |e| view.line_hidden(&store, e)),
+            diagram: d,
+            store,
+        })
     };
     let (before, after) = (side(old), side(new));
     apart.itself = before.is_some() && after.is_some() && changed.contains(&diagram);

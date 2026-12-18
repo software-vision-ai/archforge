@@ -85,7 +85,7 @@ pub(crate) fn select_all(shell: &mut Shell, d: Obj) {
     let mut ids: Vec<Uuid> = Vec::new();
     let boxes =
         nodes_of(store, d).into_iter().flat_map(|top| archforge_diagram::node_tree(store, top)).map(|n| node_target(store, session.view(), n));
-    let lines: Vec<Obj> = Grid::build(store, d).lines().map(|(e, _)| line_target(store, session.view(), e)).collect();
+    let lines: Vec<Obj> = crate::canvas::grid(store, session.view(), d).lines().map(|(e, _)| line_target(store, session.view(), e)).collect();
     let labels = crate::kinds::kind_of(shell, store, d).map(|k| k.also_selects(store, &lines)).unwrap_or_default();
     for id in boxes.chain(lines).chain(labels).filter_map(|o| uuid(store, o)) {
         if !ids.contains(&id) {
@@ -844,10 +844,11 @@ fn link_target(shell: &Shell, view: View, d: Obj, at: Pos2) -> Option<Uuid> {
     if let Some(n) = node_at(shell, view, d, at) {
         return Some(n);
     }
-    let store = shell.session.as_ref()?.doc();
+    let session = shell.session.as_ref()?;
+    let store = session.doc();
     let (x, y) = view.to_canvas(at);
     let shows_element = |e: Obj| store.get(e, archforge_diagram::edge::ELEMENT).ok().and_then(|v| v.as_ref()).is_some();
-    archforge_diagram::Grid::build(store, d).hit_edge(x, y, shows_element).and_then(|e| uuid(store, e))
+    crate::canvas::grid(store, session.view(), d).hit_edge(x, y, shows_element).and_then(|e| uuid(store, e))
 }
 
 /// Whether the selection is one note link; it is removed (Delete), and true is given.

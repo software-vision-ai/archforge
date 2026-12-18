@@ -625,3 +625,43 @@ fn a_path_left_at_another_card_is_no_path_until_the_slot_is_drawn_or_set_again()
     assert_eq!(paths(&s, &w.d), [], "set again with medium off the diagram, it goes");
     no_edge_lost_its_element(s.doc());
 }
+
+/// Given one value of the slot, `uml.slot.show-path` takes that value's path alone off the diagram,
+/// in one step, and draws it alone again, the other value's path kept with its id and its bends
+/// either way; a value the slot does not hold, or one naming an object off the diagram, is refused.
+#[test]
+fn a_value_given_is_drawn_or_taken_off_alone() {
+    let mut s = session();
+    let w = window(&mut s);
+    run(&mut s, "uml.attribute.add", json!({ "class": w.window_class, "name": "panes", "type": w.area, "multiplicity": "*" }));
+    run(&mut s, "uml.slot.set", json!({ "object": w.window, "feature": "panes", "values": [w.medium, w.small] }));
+    let small_card = run(&mut s, "diagram.place", json!({ "diagram": w.d, "element": w.small, "x": 400, "y": 300 }));
+    let ask = |value: &str, show: bool| json!({ "diagram": w.d, "object": w.window, "feature": "panes", "value": value, "show": show });
+    answer(&mut s, "uml.slot.show-path", ask("", true));
+    let drawn = |s: &S| {
+        let st = s.doc();
+        let panes = archforge_uml::objects::slots(st, obj(st, &w.window))[1];
+        let bends = |e: Obj| st.list(e, edge::WAYPOINT).unwrap().len();
+        let values: Vec<Obj> = st.list(panes, archforge_uml::slot::VALUE).unwrap().iter().filter_map(Value::as_ref).collect();
+        let edges =
+            values.iter().map(|v| archforge_diagram::commands::edges_showing(st, obj(st, &w.d), *v).into_iter().map(|e| (e, bends(e))).collect());
+        (values.iter().map(|v| id_of(st, *v)).collect::<Vec<_>>(), edges.collect::<Vec<Vec<_>>>())
+    };
+    let (values, edges) = drawn(&s);
+    let medium_path = id_of(s.doc(), edges[0][0].0);
+    run(&mut s, "diagram.route", json!({ "edge": medium_path, "points": [{ "x": 300, "y": 160 }] }));
+    let medium = drawn(&s).1[0].clone();
+    assert_eq!((medium.len(), medium[0].1, edges[1].len()), (1, 1, 1), "both drawn, medium's path bent");
+    let out = one_step(&mut s, "uml.slot.show-path", ask(&values[1], false));
+    assert_eq!(drawn(&s).1, [medium.clone(), vec![]], "small's path alone taken off");
+    assert_eq!(out["paths"], json!([medium_path]), "the slot's paths left");
+    one_step(&mut s, "uml.slot.show-path", ask(&values[1], true));
+    let after = drawn(&s).1;
+    assert_eq!((&after[0], after[1].len()), (&medium, 1), "small's path alone drawn again");
+    let no_path = Some(Reason::SlotRefused { object: ": Window".into(), feature: "panes".into(), why: SlotRule::NoPath });
+    let e = refusal(&mut s, "uml.slot.show-path", ask(&w.window, true));
+    assert_eq!((e.key.as_deref(), e.reason), (Some("value"), no_path.clone()), "not a value of the slot");
+    run(&mut s, "diagram.unplace", json!({ "nodes": [small_card] }));
+    assert_eq!(refusal(&mut s, "uml.slot.show-path", ask(&values[1], true)).reason, no_path, "small is off the diagram");
+    no_edge_lost_its_element(s.doc());
+}

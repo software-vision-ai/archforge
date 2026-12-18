@@ -368,6 +368,12 @@ impl Notation for UmlNotation {
         generalization_sets::is_set(store, element)
     }
 
+    /// A slot's path a merge left at another card than its value names, which the card's row says
+    /// until the next `uml.slot.set` or `uml.slot.show-path` mends it (AR-951).
+    fn hides_line(&self, store: &Store, edge: Obj) -> bool {
+        slot_paths::is_stale(store, edge)
+    }
+
     /// A skill sits on a package, a class, an interface, an enumeration, a data type, a primitive
     /// type of the model's own, an association class, an attribute or an operation; it aims at
     /// every class, interface, enumeration, data type, primitive type, association class,

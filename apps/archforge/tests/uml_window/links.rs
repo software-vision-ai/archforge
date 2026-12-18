@@ -467,6 +467,46 @@ fn a_link_objects_tie_leaves_its_card_where_it_is_drawn() {
     assert!((tie.top() - drawn.bottom()).abs() < 1.0, "the tie {tie:?} leaves the card's drawn foot, {drawn:?}");
 }
 
+/// A slot's path a merge left at another card than its value names, jim's in place of rex's, is kept
+/// but neither drawn nor hit, so no line says `pet` where don's card lists `pet = rex`; a click where
+/// it runs selects no path. `uml.slot.show-path` runs it to rex's card again, its id kept, and it is
+/// drawn.
+#[test]
+fn a_path_left_at_another_card_is_neither_drawn_nor_hit_until_it_is_mended() {
+    let (mut h, ids) = family(ThemeKind::Light);
+    run(&mut h, "uml.attribute.add", json!({ "class": ids["Person"], "name": "pet", "type": ids["Dog"] }));
+    run(&mut h, "uml.slot.set", json!({ "object": ids["don"], "feature": "pet", "values": [ids["rex"]] }));
+    let show = json!({ "diagram": ids["diagram"], "object": ids["don"], "feature": "pet", "show": true });
+    let out = h.state_mut().session.as_mut().unwrap().execute("uml.slot.show-path", &show).unwrap();
+    let path = out.value["paths"][0].as_str().unwrap().to_string();
+    h.run();
+    let edge = format!("workspace.canvas.edge.{path}");
+    let drawn = |h: &Harness<'static, Shell>| {
+        let texts = text_boxes(h);
+        (h.state().widgets().iter().any(|w| w.id == edge), texts.iter().any(|(t, _)| t == "pet"), texts.iter().any(|(t, _)| t == "pet = rex"))
+    };
+    assert_eq!(drawn(&h), (true, true, false), "drawn to rex, its name at rex, no row");
+    merged(&mut h, &ids, |st, by_id| {
+        st.set(by_id(st, &path), archforge_diagram::edge::TARGET, archforge_mof::Value::Ref(by_id(st, &ids["card:jim"]))).unwrap()
+    });
+    assert_eq!(drawn(&h), (false, false, true), "left at jim's card: not drawn, the row says the value");
+    let (at, value) = {
+        let s = h.state();
+        let st = s.session.as_ref().unwrap().doc();
+        let e = st.by_uuid(archforge_mof::Uuid::parse(&path).unwrap()).unwrap();
+        let line = archforge_diagram::Grid::build(st, st.by_uuid(s.canvas.active.unwrap()).unwrap()).line(e).unwrap().to_vec();
+        let (a, b) = (line[0], line[1]);
+        let c = egui::vec2(((a.0 + b.0) / 2.0) as f32, ((a.1 + b.1) / 2.0) as f32);
+        let value = st.get(e, archforge_diagram::edge::ELEMENT).unwrap().as_ref().unwrap();
+        (rect_of(&h, "workspace.canvas").min + s.canvas.pan + c * s.canvas.zoom, value)
+    };
+    archforge_ui_egui::testing::click(&mut h, at);
+    assert!(!h.state().session.as_ref().unwrap().view().selection.contains(&value), "a click where it runs selects no path");
+    run(&mut h, "uml.slot.show-path", show);
+    h.run();
+    assert_eq!(drawn(&h), (true, true, false), "run to rex again, its id kept");
+}
+
 /// The Link tool between two stacked objects puts the link object's card beside them, where the place
 /// above its line's middle would lie on the upper one, and on no other card.
 #[test]
