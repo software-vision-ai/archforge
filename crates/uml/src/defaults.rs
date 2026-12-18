@@ -158,29 +158,36 @@ pub fn findings(store: &Store, at: &Inspected) -> Vec<Finding> {
 }
 
 /// The display path of `o`: a binding's is that of the element it names its owner, a diagram's
-/// that of what it is of followed by its own name, anything else its own name after those of the
-/// packages it sits in, from the top. Each without a name by its id.
-pub(crate) fn path_of(store: &Store, o: Obj) -> Path {
+/// that of what it is of followed by its own name, anything else its own name after those of what
+/// holds it (`path_with`). Each without a name by its id.
+pub fn path_of(store: &Store, o: Obj) -> Path {
     let class = store.class_of(o).ok();
     // What a binding or a diagram names, when it is neither: a damaged file can't make it loop.
     let plain = |x: &Obj| ![Some(DEFAULT_DIAGRAM_BINDING), Some(DIAGRAM)].contains(&store.class_of(*x).ok());
     let named = |prop| store.get(o, prop).ok().and_then(|v| v.as_ref()).filter(|x| store.is_alive(*x)).filter(plain);
+    let named_path = |x| path_with(store, x, name_or_id);
     if class == Some(DEFAULT_DIAGRAM_BINDING) {
-        named(OWNER_ELEMENT).map_or_else(|| [name_or_id(store, o)].into_iter().collect(), |x| packages_path(store, x))
+        named(OWNER_ELEMENT).map_or_else(|| [name_or_id(store, o)].into_iter().collect(), named_path)
     } else if class == Some(DIAGRAM) {
-        named(diagram::ELEMENT).map_or_else(Path::default, |x| packages_path(store, x)).child(&name_or_id(store, o))
+        named(diagram::ELEMENT).map_or_else(Path::default, named_path).child(&name_or_id(store, o))
     } else {
-        packages_path(store, o)
+        named_path(o)
     }
 }
 
-/// The name of `o` after those of the packages it sits in, from the top. A walk that comes back to
-/// where it has been, as a damaged file could make it, stops there.
-fn packages_path(store: &Store, o: Obj) -> Path {
+/// `o` as `said` says it after what holds it, each said so, from the top: the packages it sits in
+/// and, for a nested classifier, a member or a part of one, what holds it within its package,
+/// `Model::Shop::Person::age`. It starts below the project's Model, a profile and UML's own library.
+/// A walk that comes back to where it has been, as a damaged file could make it, stops there.
+pub(crate) fn path_with(store: &Store, o: Obj, said: fn(&Store, Obj) -> String) -> Path {
+    let starts = |c: &Obj| {
+        let class = store.class_of(*c).ok();
+        class == Some(archforge_core::MODEL) || (class != Some(PACKAGE) && crate::profiles::is_kind(store, *c, PACKAGE))
+    };
     let (mut seen, mut names, mut at) = (HashSet::new(), Vec::new(), Some(o));
     while let Some(p) = at.filter(|p| seen.insert(*p)) {
-        names.push(name_or_id(store, p));
-        at = crate::commands::package_of(store, p);
+        names.push(said(store, p));
+        at = store.container(p).ok().flatten().map(|(c, _)| c).filter(|c| !starts(c));
     }
     names.into_iter().rev().collect()
 }

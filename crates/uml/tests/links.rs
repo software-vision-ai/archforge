@@ -450,26 +450,56 @@ fn removing_an_object_removes_its_links_and_undo_restores_them() {
     assert!(links::links_of(st, obj(st, &f.sue)).is_empty(), "sue stays, with no link");
 }
 
-/// An association a link stays classified by stays, refused naming the links, typed, and so does
-/// an n-ary association's end a link has an object at; an end's bounds change whatever its links
-/// hold; with its links removed, the association goes.
+/// An association a link stays classified by stays, refused naming the links by their text, typed,
+/// and so does an n-ary association's end a link has an object at (AR-940); an end's bounds change
+/// whatever its links hold; with its links removed, the association goes.
 #[test]
 fn an_association_a_link_has_stays_until_its_links_go() {
     let mut s = session();
     let f = family(&mut s);
     let link = run(&mut s, "uml.link.add", json!({ "association": f.parenthood, "ends": [f.don, f.jim] }));
     let refused = refusal(&mut s, "element.remove", json!({ "ids": [f.parenthood] }));
-    let classified = Reason::ObjectsClassified { name: "parenthood".into(), objects: Box::new([]), count: 1, kind: Instance::Link };
+    let named = Box::new(["don —father/son— jim".into()]);
+    let classified = Reason::ObjectsClassified { name: "parenthood".into(), objects: named, count: 1, kind: Instance::Link };
     assert_eq!(refused.reason, Some(classified), "{}", refused.message);
-    assert!(refused.message.ends_with("parenthood classifies 1 link; remove it first"), "{}", refused.message);
+    assert_eq!(refused.message, "parenthood classifies the link don —father/son— jim; remove it first");
     // An end's bounds count the links at an object, never a link's values: they change freely.
     run(&mut s, "uml.association.set-end", json!({ "association": f.parenthood, "end": 1, "multiplicity": "2..*" }));
     run(&mut s, "uml.link.add", json!({ "association": f.walk, "ends": [f.don, f.jim, f.rex] }));
     let refused = refusal(&mut s, "uml.association.remove-end", json!({ "association": f.walk, "end": 2, "binary": true }));
-    assert!(matches!(refused.reason, Some(Reason::ObjectsSet { kind: Instance::Link, count: 1, .. })), "{:?}", refused.reason);
+    let set = Reason::ObjectsSet { name: "dog".into(), objects: Box::new(["walk(don, jim, rex)".into()]), count: 1, kind: Instance::Link };
+    assert_eq!(refused.reason, Some(set), "{}", refused.message);
     run(&mut s, "element.remove", json!({ "ids": [link] }));
     run(&mut s, "element.remove", json!({ "ids": [f.parenthood] }));
     assert!(s.doc().by_uuid(Uuid::parse(&f.parenthood).unwrap()).is_none_or(|a| !s.doc().is_alive(a)), "parenthood went");
+}
+
+/// An end with links under it is moved onto no other class, refused naming the links by their
+/// text, typed, under `class`: parenthood's son with `uml.relationship.reconnect` and walk's dog end
+/// with `uml.association.reconnect-end`; two links that read alike are counted. Moved onto the class
+/// it has, nothing is refused (AR-940).
+#[test]
+fn moving_an_end_with_links_under_it_is_refused_naming_the_links() {
+    let mut s = session();
+    let f = family(&mut s);
+    let cat = run(&mut s, "uml.class.add", json!({ "package": f.family, "name": "Cat" }));
+    run(&mut s, "uml.link.add", json!({ "association": f.parenthood, "ends": [f.don, f.jim] }));
+    run(&mut s, "uml.link.add", json!({ "association": f.walk, "ends": [f.don, f.jim, f.rex] }));
+    let cases = [
+        ("uml.relationship.reconnect", json!({ "relationship": f.parenthood, "end": "target", "class": cat }), "son", "don —father/son— jim"),
+        ("uml.association.reconnect-end", json!({ "association": f.walk, "end": 2, "class": cat }), "dog", "walk(don, jim, rex)"),
+    ];
+    for (cmd, p, end, link) in cases {
+        let refused = refusal(&mut s, cmd, p);
+        assert_eq!(refused.message, format!("{end} is set on the link {link}; remove it first"), "{cmd}");
+        let set = Reason::ObjectsSet { name: end.into(), objects: Box::new([link.into()]), count: 1, kind: Instance::Link };
+        assert_eq!((refused.reason, refused.key.as_deref()), (Some(set), Some("class")), "{cmd}");
+    }
+    run(&mut s, "uml.link.add", json!({ "association": f.parenthood, "ends": [f.don, f.jim] }));
+    let refused = refusal(&mut s, "uml.relationship.reconnect", json!({ "relationship": f.parenthood, "end": "target", "class": cat }));
+    assert_eq!(refused.message, "son is set on 2 links; remove them first");
+    assert_eq!(refused.reason, Some(Reason::ObjectsSet { name: "son".into(), objects: Box::new([]), count: 2, kind: Instance::Link }));
+    run(&mut s, "uml.relationship.reconnect", json!({ "relationship": f.parenthood, "end": "target", "class": f.person }));
 }
 
 /// No object ever holds a slot for an association's end: after links of a binary, an n-ary and a

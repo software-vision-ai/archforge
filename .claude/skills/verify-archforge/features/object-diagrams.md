@@ -21,8 +21,12 @@ shows, and an agent changing the value meanwhile. Window tests cover them. OD-17
 (AR-965), and OD-22, their Properties (AR-966), ran in the window on 2026-12-17, on dd2ad186, OD-21
 through the MCP bridge too. Not run there: the diamond's right click menu, a double click to finish a
 link, and OD-22's press on the last of the three legs. Window tests in
-`apps/archforge/tests/uml_window/links.rs` cover the first two. OD-29 (AR-959) is written and not
-yet run in the window; `apps/archforge/tests/uml_window/large_snapshot.rs` covers it in the harness.
+`apps/archforge/tests/uml_window/links.rs` cover the first two. OD-23, what no longer fits (AR-939),
+ran in the window and through the MCP bridge on 2026-12-17, on f85dec2f. Not run there: the badge's
+hover text and German, which window tests in `crates/uml-ui/src/tests/` cover, and the last
+comparison with `workspace-slot-editor`.
+OD-29 (AR-959) is written and not yet run in the window;
+`apps/archforge/tests/uml_window/large_snapshot.rs` covers it in the harness.
 
 ## Sub-features
 
@@ -87,6 +91,13 @@ yet run in the window; `apps/archforge/tests/uml_window/large_snapshot.rs` cover
   row that selects the association, and under *Ends · n* a field for each end with its object, picked
   from a list of the objects that the end takes. A pick moves the end and its line on every diagram in
   one undo step. The line, the diamond and each of its legs show the same panel.
+- OD-23: what an object or a link has provably wrong against its classes is badged on its card or line,
+  and listed under Problems of its diagram and its package (AR-939). Retyping or narrowing an attribute
+  that objects set goes through. What cannot be checked, a missing value and too few values show nothing.
+- OD-24: the class model strands no object (AR-940). Removing a class, an association or an end that
+  objects or links are instances of, or a generalization through which alone an object inherits a
+  value it sets, is refused naming them: an object by its name or header, a link by its text. Moving
+  an end with links under it is refused alike. A refusal adds no undo step and no change.
 - OD-29: Arrange diagram on an object diagram lays its cards out in a grid, each object near the
   objects it links to, no card over another, no taller than three times its width; a class diagram
   showing the same objects stays in layers (AR-959). One undo step, back whole after close and
@@ -283,6 +294,23 @@ Then:
   is amy. Click the Association row: the association is selected. On the link of three of OD-19, click
   the diamond, then each leg: every time *Ends · 3*. Save, close and reopen: the panel reads the same.
   View an earlier version: the fields read and open nothing.
+- What no longer fits (OD-23). With don of Person and his card on `D`, add
+  `age` of Integer and `tags` of String `0..*` to Person, set don's `age` to `["42"]` and leave `tags`
+  out: `$V exec uml.object.findings '{}'` gives `"total": 0` and no card has a badge. Then
+  `$V exec uml.attribute.set "{\"attribute\":\"<age>\",\"type\":\"Boolean\"}"`: it goes through, and
+  `uml.object.findings` gives one finding, `object.slot.type`, `violation`, don first. don's card has the
+  badge `workspace.canvas.problem.<card>`. Point at it: *… › don sets … › Person › age to 42, which is no
+  Boolean*. Select the package in Models: its Properties say *Problems · 1* and the same; click
+  that row, and don is selected. Undo: the badge and the list go. Set `tags` to `["a","b"]` and
+  `uml.attribute.set` its `multiplicity` to `0..1`: *… sets more values of … than its multiplicity 0..1
+  allows*. A link: with father and son between Persons, set the son's end to `0..1`
+  (`uml.association.set-end`) and link don to two sons: don's card is badged, *More links join … don to …
+  son than its multiplicity 0..1 allows*, and the links' lines are not. Not reported: an attribute typed
+  by a data type with any text in it: `uml.object.findings` gives it as `unresolved`,
+  its upper bound too when the attribute has one, and no badge shows.
+  With German chosen in Settings the problem reads in German. Save, close and reopen: the same badges.
+  Compare with the offscreen screen `workspace-slot-editor`: rex's card is badged for `chip`, which no
+  class of his has, and not for `risk`, an expression.
 - Arrange and Whole diagram (OD-29). Build the render spike's snapshot in `P`: a class Person `C`
   with attributes `name: String`, `age: Integer` and `email: String`, an association `knows` from
   Person to Person as `K`, an object diagram `S`, then 500 objects `p0` … `p499` of Person, each with
@@ -312,6 +340,16 @@ Then:
   `-narrow`.
 - Compare OD-11 and OD-12 with the offscreen screens `workspace-object-slots`, which is Figure 9.29 of UML
   2.5.1, `workspace-object-slots-cut` and `workspace-object-slots-afar`.
+- Nothing stranded (OD-24). With don of Person, give Person `age` of Integer, add Employee
+  specializing Person as `G` (`uml.generalization.add`), and `jim` of Employee with `age` set to
+  `["40"]`. Through `$V mcp`, `element_remove` with Person's id is refused: *Person classifies the
+  object don; remove it or change its classifiers first*. `element_remove` with `G` is refused: *age
+  is set on the object jim, which would no longer inherit it; clear it first*. After each,
+  `document.inspect` gives the same `undo` as before, and after a save Versions, Working changes
+  lists nothing new. With father and son between Persons and a link of don and jim,
+  `uml.relationship.reconnect` of son onto a class Cat is refused naming the link
+  `don —father/son— jim`. Clear jim's `age` (`uml.slot.clear`): `G` goes in one undo step, and undo
+  brings it back. Save, close and reopen: the refusals read the same.
 
 ## Gotchas
 

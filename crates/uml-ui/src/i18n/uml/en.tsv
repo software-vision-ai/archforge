@@ -311,23 +311,14 @@ plural		{name} classifies {n} object.	{name} classifies {n} object.|{name} class
 plural		{name} classifies the object {objects}.	{name} classifies the object {objects}.|{name} classifies the objects {objects}.
 plural		{name} classifies {n} link.	{name} classifies {n} link.|{name} classifies {n} links.
 plural		{name} classifies the link {links}.	{name} classifies the link {links}.|{name} classifies the links {links}.
-plural		Values on {n} object don't fit {name} [{bounds}].	Values on {n} object don't fit {name} [{bounds}].|Values on {n} objects don't fit {name} [{bounds}].
-plural		Values on {n} literal don't fit {name} [{bounds}].	Values on {n} literal don't fit {name} [{bounds}].|Values on {n} literals don't fit {name} [{bounds}].
-plural		Values on the object {objects} don't fit {name} [{bounds}].	Values on the object {objects} don't fit {name} [{bounds}].|Values on the objects {objects} don't fit {name} [{bounds}].
-plural		Values on the literal {literals} don't fit {name} [{bounds}].	Values on the literal {literals} don't fit {name} [{bounds}].|Values on the literals {literals} don't fit {name} [{bounds}].
-plural		{n} object sets {name} to one value twice.	{n} object sets {name} to one value twice.|{n} objects set {name} to one value twice.
-plural		{n} literal sets {name} to one value twice.	{n} literal sets {name} to one value twice.|{n} literals set {name} to one value twice.
-plural		The object {objects} sets {name} to one value twice.	The object {objects} sets {name} to one value twice.|The objects {objects} set {name} to one value twice.
-plural		The literal {literals} sets {name} to one value twice.	The literal {literals} sets {name} to one value twice.|The literals {literals} set {name} to one value twice.
 plural		{n} object sets {property} to {named}.	{n} object sets {property} to {named}.|{n} objects set {property} to {named}.
 plural		{n} literal sets {property} to {named}.	{n} literal sets {property} to {named}.|{n} literals set {property} to {named}.
 plural		The object {objects} sets {property} to {named}.	The object {objects} sets {property} to {named}.|The objects {objects} set {property} to {named}.
 plural		The literal {literals} sets {property} to {named}.	The literal {literals} sets {property} to {named}.|The literals {literals} set {property} to {named}.
+plural		Remove it or change its classifiers first.	Remove it or change its classifiers first.|Remove them or change their classifiers first.
 plural		Change it in the file first.	Change it in the file first.|Change them in the file first.
 plural		Remove it first.	Remove it first.|Remove them first.
 plural		Clear the value first.	Clear the value first.|Clear the values first.
-str		Change the values first.	Change the values first.
-str		Remove the repeats first.	Remove the repeats first.
 plural		Values on {n} element don't fit {name} [{bounds}].	Values on {n} element don't fit {name} [{bounds}].|Values on {n} elements don't fit {name} [{bounds}].
 plural		{n} element sets {name} to one value twice.	{n} element sets {name} to one value twice.|{n} elements set {name} to one value twice.
 str		The literal {literal} is the value of {property} in «{stereotype}» on {element}. Set another value there first.	The literal {literal} is the value of {property} in «{stereotype}» on {element}. Set another value there first.
@@ -567,6 +558,13 @@ str		{import} does not join two packages of the model	{import} does not join two
 str		{package} imports itself	{package} imports itself
 str		{import} is neither public nor private	{import} is neither public nor private
 str		{element} is neither public nor private	{element} is neither public nor private
+str		{object} sets {feature} to {value}, which is no {type}	{object} sets {feature} to {value}, which is no {type}
+str		{object} sets more values of {feature} than its multiplicity {bounds} allows	{object} sets more values of {feature} than its multiplicity {bounds} allows
+str		{object} sets {feature} to {value} more than once, though its values are unique	{object} sets {feature} to {value} more than once, though its values are unique
+str		{object} has a slot for {feature}, which no classifier gives it	{object} has a slot for {feature}, which no classifier gives it
+str		{object} has more than one slot for {feature}	{object} has more than one slot for {feature}
+str		{object} is no instance of {type}: {link} has it at {end}	{object} is no instance of {type}: {link} has it at {end}
+str		More links join {objects} to {end} than its multiplicity {bounds} allows	More links join {objects} to {end} than its multiplicity {bounds} allows
 str		Whether the members imported into {namespace} can be told apart could not be checked	Whether the members imported into {namespace} can be told apart could not be checked
 str		{member} is not imported into {namespace}: it cannot be told apart from {others}	{member} is not imported into {namespace}: it cannot be told apart from {others}
 str		Whether members of {namespace} hide imported ones could not be checked	Whether members of {namespace} hide imported ones could not be checked

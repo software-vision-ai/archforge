@@ -770,7 +770,9 @@ fn a_feature_with_two_slots_is_cleared_before_it_is_set() {
 }
 
 /// A slot of a feature its classifiers no longer have is left over: listed last and marked, never
-/// set, and cleared by its id or its name. Clearing a feature without a slot is refused.
+/// set, and cleared by its id or its name. Clearing a feature without a slot is refused. Removing the
+/// generalization the feature came through is refused while the slot holds a value (AR-940), so a
+/// file leaves it over here.
 #[test]
 fn a_slot_its_classifiers_no_longer_have_a_feature_for_is_marked_and_cleared() {
     let mut f = family();
@@ -779,7 +781,11 @@ fn a_slot_its_classifiers_no_longer_have_a_feature_for_is_marked_and_cleared() {
     }
     let up = f.s.doc().alive().find(|o| f.s.doc().class_of(*o).ok() == Some(archforge_uml::GENERALIZATION)).unwrap();
     let up = f.s.doc().uuid(up).unwrap().to_string();
-    run(&mut f.s, "element.remove", json!({ "ids": [up] }));
+    let e = refusal(&mut f.s, "element.remove", json!({ "ids": [up] }));
+    assert!(matches!(e.reason, Some(Reason::ObjectsSet { count: 1, .. })), "{}", e.message);
+    let mut st = reopened(&f.s, 1 << 40);
+    st.destroy(obj(&st, &up)).unwrap();
+    f.s = session_over(st);
     let said = |r: &Json| (r["name"].as_str().unwrap().to_string(), r["slottable"].as_bool().unwrap(), r["values"].clone());
     let rows: Vec<_> = f.listed().iter().map(said).collect();
     let left = |name: &str, value: &str| (name.to_string(), false, json!([value]));
@@ -1365,9 +1371,8 @@ fn only_an_object_has_its_slots_set_cleared_and_listed() {
     assert_eq!((e.key.as_deref(), e.reason), (Some("object"), Some(Reason::NoElement { id: "nobody".into() })));
 }
 
-/// A value stands in the way of what would lose it until it is cleared: its attribute removed or
-/// given another type, or its object given classifiers without it, one that only replaces it by
-/// redefining it among them.
+/// A value stands in the way of what would lose it until it is cleared: its attribute removed, or its
+/// object given classifiers without it, one that only replaces it by redefining it among them.
 #[test]
 fn a_cleared_slot_no_longer_stands_in_the_way() {
     let mut f = family();
@@ -1379,7 +1384,6 @@ fn a_cleared_slot_no_longer_stands_in_the_way() {
     let set = Reason::ObjectsSet { name: "age".into(), objects: Box::new(["don".into()]), count: 1, kind: Instance::Object };
     for (cmd, p, said) in [
         ("element.remove", json!({ "ids": [age] }), "age is set on the object don; clear it first"),
-        ("uml.attribute.set", json!({ "attribute": age, "type": "Real" }), "age is set on the object don; clear it first"),
         (
             "uml.object.set",
             json!({ "object": f.don, "classifiers": [teacher] }),
