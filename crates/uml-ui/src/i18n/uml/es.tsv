@@ -316,6 +316,7 @@ plural		{n} object sets {property} to {named}.	{n} objeto asigna {named} a {prop
 plural		{n} literal sets {property} to {named}.	{n} literal asigna {named} a {property}.|{n} literales asignan {named} a {property}.
 plural		The object {objects} sets {property} to {named}.	El objeto {objects} asigna {named} a {property}.|Los objetos {objects} asignan {named} a {property}.
 plural		The literal {literals} sets {property} to {named}.	El literal {literals} asigna {named} a {property}.|Los literales {literals} asignan {named} a {property}.
+plural		Remove it or change its classifiers first.	Elimínalo o cambia sus clasificadores primero.|Elimínalos o cambia sus clasificadores primero.
 plural		Change it in the file first.	Cámbialo antes en el archivo.|Cámbialos antes en el archivo.
 plural		Remove it first.	Elimínalo primero.|Elimínalos primero.
 plural		Clear the value first.	Borra primero el valor.|Borra primero los valores.

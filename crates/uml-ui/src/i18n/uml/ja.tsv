@@ -316,6 +316,7 @@ plural		{n} object sets {property} to {named}.	{n} 個のオブジェクトが {
 plural		{n} literal sets {property} to {named}.	{n} 個のリテラルが {property} を {named} に設定しています。
 plural		The object {objects} sets {property} to {named}.	オブジェクト {objects} が {property} を {named} に設定しています。
 plural		The literal {literals} sets {property} to {named}.	リテラル {literals} が {property} を {named} に設定しています。
+plural		Remove it or change its classifiers first.	先に削除するか、分類子を変更してください。
 plural		Change it in the file first.	先にファイルで変更してください。
 plural		Remove it first.	先に削除してください。
 plural		Clear the value first.	先に値を消去してください。

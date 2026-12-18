@@ -60,17 +60,29 @@ fn once(all: impl IntoIterator<Item = Obj>) -> Vec<Obj> {
 /// their order, each feature once. A classifier gives its own and those it inherits, the nearest
 /// first, without any that another of them redefines.
 pub fn slottable_features(store: &Store, classifiers: &[Obj]) -> Vec<Obj> {
-    once(classifiers.iter().flat_map(|c| given_by(store, *c)))
+    let generals = |at: Obj| crate::relations::generals(store, at);
+    once(classifiers.iter().flat_map(|c| given_by(store, *c, generals)))
+}
+
+/// The features an object of `classifiers` may have a slot for once the generalizations `gone` are
+/// removed (AR-940): what [`slottable_features`] gives as if they were not there.
+pub(crate) fn slottable_without(store: &Store, classifiers: &[Obj], gone: &BTreeSet<Obj>) -> BTreeSet<Obj> {
+    let generals = |at: Obj| {
+        let kept = refs(store, at, crate::classifier::GENERALIZATION).into_iter().filter(|g| !gone.contains(g));
+        kept.filter_map(|g| one(store, g, crate::generalization::GENERAL)).collect()
+    };
+    classifiers.iter().flat_map(|c| given_by(store, *c, generals)).collect()
 }
 
 /// The features an object of the classifier `c` alone may have a slot for: the attributes `c` owns,
 /// association ends among them, and what it joins when it is an association class; then those of
-/// the classifiers it specializes, at any depth, the nearest first, private attributes included and
-/// an association class's private ends left out. One that another of them redefines, directly or
-/// through others, is replaced by it wherever the redefinition sits. An end its association owns
-/// is never its classes', nor a realized interface's attribute the realizing class's.
-fn given_by(store: &Store, c: Obj) -> Vec<Obj> {
-    let all = once(with_generals(store, c).flat_map(|g| members(store, g, g != c)));
+/// the classifiers it specializes through `generals`, at any depth, the nearest first, private
+/// attributes included and an association class's private ends left out. One that another of them
+/// redefines, directly or through others, is replaced by it wherever the redefinition sits. An end
+/// its association owns is never its classes', nor a realized interface's attribute the realizing
+/// class's.
+fn given_by(store: &Store, c: Obj, generals: impl Fn(Obj) -> Vec<Obj>) -> Vec<Obj> {
+    let all = once(reached(c, generals).flat_map(|g| members(store, g, g != c)));
     let mut replaced = BTreeSet::new();
     let redefines = |p: Obj| crate::modifiers::redefines(store, p).into_iter().filter(move |t| *t != p);
     let mut open: Vec<Obj> = all.iter().flat_map(|p| redefines(*p)).collect();
@@ -104,10 +116,16 @@ pub(crate) fn redefined_in(store: &Store, c: Obj, feature: Obj) -> bool {
 
 /// `c`, then the classifiers it specializes at any depth, the nearest first, each read as it is reached.
 pub(crate) fn with_generals(store: &Store, c: Obj) -> impl Iterator<Item = Obj> + '_ {
+    reached(c, move |at| crate::relations::generals(store, at))
+}
+
+/// `c`, then what `generals` gives of it and of each it gives, at any depth, the nearest first, each
+/// once and read as it is reached.
+fn reached(c: Obj, generals: impl Fn(Obj) -> Vec<Obj>) -> impl Iterator<Item = Obj> {
     let (mut next, mut seen) = (VecDeque::from([c]), BTreeSet::from([c]));
     std::iter::from_fn(move || {
         let at = next.pop_front()?;
-        next.extend(crate::relations::generals(store, at).into_iter().filter(|g| seen.insert(*g)));
+        next.extend(generals(at).into_iter().filter(|g| seen.insert(*g)));
         Some(at)
     })
 }

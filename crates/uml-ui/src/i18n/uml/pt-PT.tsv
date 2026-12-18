@@ -316,6 +316,7 @@ plural		{n} object sets {property} to {named}.	{n} objeto define {property} como
 plural		{n} literal sets {property} to {named}.	{n} literal define {property} como {named}.|{n} literais definem {property} como {named}.
 plural		The object {objects} sets {property} to {named}.	O objeto {objects} define {property} como {named}.|Os objetos {objects} definem {property} como {named}.
 plural		The literal {literals} sets {property} to {named}.	O literal {literals} define {property} como {named}.|Os literais {literals} definem {property} como {named}.
+plural		Remove it or change its classifiers first.	Remova-o primeiro ou altere os seus classificadores.|Remova-os primeiro ou altere os seus classificadores.
 plural		Change it in the file first.	Altere-o primeiro no ficheiro.|Altere-os primeiro no ficheiro.
 plural		Remove it first.	Remova-a primeiro.|Remova-as primeiro.
 plural		Clear the value first.	Limpe primeiro o valor.|Limpe primeiro os valores.
