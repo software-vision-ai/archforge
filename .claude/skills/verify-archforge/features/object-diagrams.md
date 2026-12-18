@@ -25,6 +25,8 @@ link, and OD-22's press on the last of the three legs. Window tests in
 ran in the window and through the MCP bridge on 2026-12-17, on f85dec2f. Not run there: the badge's
 hover text and German, which window tests in `crates/uml-ui/src/tests/` cover, and the last
 comparison with `workspace-slot-editor`.
+OD-29 (AR-959) is written and not yet run in the window;
+`apps/archforge/tests/uml_window/large_snapshot.rs` covers it in the harness.
 
 ## Sub-features
 
@@ -96,6 +98,14 @@ comparison with `workspace-slot-editor`.
   objects or links are instances of, or a generalization through which alone an object inherits a
   value it sets, is refused naming them: an object by its name or header, a link by its text. Moving
   an end with links under it is refused alike. A refusal adds no undo step and no change.
+- OD-29: Arrange diagram on an object diagram lays its cards out in a grid, each object near the
+  objects it links to, no card over another, no taller than three times its width; a class diagram
+  showing the same objects stays in layers (AR-959). One undo step, back whole after close and
+  reopen. Whole diagram then shows every card, below 10 % when needed, down to 1 %; a diagram too
+  large even there shows its middle and the canvas says *This diagram is too large to show whole
+  even at 1 %, so its middle is shown.* While Whole diagram's zoom is below 10 %, zooming out from
+  any zoom steps down to it, no further, never stopping at 10 %; reaching it is the package's least
+  zoom, where zooming out leaves the package.
 
 ## How to get to it (user POV)
 
@@ -109,6 +119,9 @@ comparison with `workspace-slot-editor`.
   the Relationship tool's chevron menu; on a package diagram in More tools; on each in the Model menu.
   Or drag the Connect handle of a selected object's card onto another object.
 - A link's Properties: click its line, its diamond or a leg, or its row in Models.
+- Arrange: **Arrange diagram**, the last tool on the toolbar (`workspace.tools.arrange`); agents use
+  `diagram_arrange`. Whole diagram: the minimap's footer (`workspace.minimap.fit`) or View ▸ Whole
+  diagram.
 
 ## Driving it with verify-archforge
 
@@ -298,6 +311,29 @@ Then:
   With German chosen in Settings the problem reads in German. Save, close and reopen: the same badges.
   Compare with the offscreen screen `workspace-slot-editor`: rex's card is badged for `chip`, which no
   class of his has, and not for `risk`, an expression.
+- Arrange and Whole diagram (OD-29). Build the render spike's snapshot in `P`: a class Person `C`
+  with attributes `name: String`, `age: Integer` and `email: String`, an association `knows` from
+  Person to Person as `K`, an object diagram `S`, then 500 objects `p0` … `p499` of Person, each with
+  three `uml.slot.set` values and placed with `diagram.place` at `x = (i % 25) * 340`,
+  `y = (i / 25) * 220`, width 260, and 1,000 links, `uml.link.add` with `{"association": K, "ends":
+  [p_i, p_j]}` for j = i + 1 and i + 25, round the end; then `diagram.connect-all` on `S`. Put them in
+  one `$V batch` file of about 3,000 steps rather than 3,000 calls. Open `S` and click
+  `workspace.tools.arrange`. `diagram.get` on `S`: 500 nodes whose extent is no taller than three
+  times its width, and none over another; today's layers made one column 260 wide and 132,886 tall.
+  Every card is on the canvas, the minimap's footer reads 10 % or less, and no notice shows.
+  `document.inspect` gives `"undo": "Arrange diagram"`; `engine.undo` once: every card back at its
+  place. Redo, save, close and reopen: the cards where arrange put them. Working changes lists layout
+  changes only, no model row. Whole diagram again, note the percentage, press `workspace.zoom.in`
+  twice and `workspace.zoom.out` once: no notice; once more: the noted percentage again, and the
+  package's way out answers as at its least zoom; once more: the percentage stays. Size the window
+  so Whole diagram reads between 8 and 10 % (about 1440 by 900 points), press Whole diagram, then
+  `workspace.zoom.in` once, which passes 10 %, and `workspace.zoom.out` once: the noted
+  percentage again, not 10 %. Make a class diagram of `P`, drag the same objects onto it, or
+  `diagram.place` them, `diagram.connect-all`, and arrange it: one column, as before. Through the MCP bridge,
+  `diagram_arrange` on `S` gives `{"arranged": 500}` and the window shows what the toolbar did. For
+  the notice, place two notes 400,000 apart on a diagram (`diagram.note` at `x: 0` and
+  `x: 400000`) and press `workspace.minimap.fit`: 1 %, the middle between them shown, and the
+  notice in amber at the top left of the canvas (`workspace.canvas.notice`).
 - Compare OD-17 to OD-19 with the offscreen screens `workspace-link-figure`, `-adorned`, `-nary`,
   `-choosing` and `-drawing`, and OD-22 with `workspace-link-properties`, `-nary-properties` and `-end`.
 - Compare OD-15 with `workspace-object-picker`, `-filtered`, `-several`, `-none`, `-alike` and
@@ -332,3 +368,7 @@ Then:
 - Text stops shrinking at 50 % zoom. A new card has a quarter of its header's width to spare, so its
   header is whole down to 40 %; further out, or on a card made narrower, it is cut, its name first.
 - `diagram.get` gives the whole header in `title`, never the cut one: only a picture shows a cut.
+- At the zoom Whole diagram takes on the 500-object snapshot, under 10 % and lower with Models
+  and Properties open, a card is some 20 points across: judge OD-29's arrangement from
+  `diagram.get` and the minimap, and its neighbours at 50 %, not from the fitted picture. Release
+  builds arrange it in well under a second; a debug build of the dev bundle takes longer.

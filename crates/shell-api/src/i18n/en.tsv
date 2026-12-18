@@ -79,6 +79,7 @@ str		Give the fill colour as #rrggbb, such as #3366cc.	Give the fill colour as #
 str		Give the border or line colour as #rrggbb, such as #3366cc.	Give the border or line colour as #rrggbb, such as #3366cc.
 str		Give the text colour as #rrggbb, such as #3366cc.	Give the text colour as #rrggbb, such as #3366cc.
 str		This diagram shows no box to arrange.	This diagram shows no box to arrange.
+str		This diagram is too large to show whole even at {n} %, so its middle is shown.	This diagram is too large to show whole even at {n} %, so its middle is shown.
 str		Arranged, a box would land farther than {max} from the origin. Move the boxes nearer to it first.	Arranged, a box would land farther than {max} from the origin. Move the boxes nearer to it first.
 str		A line bends at most {max} times.	A line bends at most {max} times.
 str		{notation} elements cannot be removed yet.	{notation} elements cannot be removed yet.
