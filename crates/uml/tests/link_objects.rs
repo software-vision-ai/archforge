@@ -20,6 +20,10 @@ fn ids(start: u64) -> Box<dyn FnMut() -> Uuid + Send> {
 }
 
 fn session() -> S {
+    session_shaped(|_| {})
+}
+
+fn session_shaped(shape: impl FnOnce(&mut Store)) -> S {
     let universe = archforge_diagram::universe_with(vec![archforge_core::metamodel().unwrap(), archforge_uml::metamodel().unwrap()]).unwrap();
     let slabs = archforge_diagram::with_slabs(
         CompositeSlabs::new()
@@ -32,6 +36,7 @@ fn session() -> S {
     let mut st = Store::new(universe, Box::new(slabs), ids(0));
     let model = st.create(archforge_core::MODEL).unwrap();
     st.set(model, archforge_core::named_element::NAME, Value::str("Work")).unwrap();
+    shape(&mut st);
     Session::with_view(registry().unwrap(), st, 1, Options::default(), ProjectView::new(ALONE))
 }
 
@@ -291,6 +296,79 @@ fn an_end_set_on_a_link_object_moves_its_line() {
     run(&mut s, "uml.slot.set", json!({ "object": job, "feature": "phones", "values": ["1", "2"] }));
     run(&mut s, "uml.slot.clear", json!({ "object": job, "feature": "phones" }));
     assert_eq!(features(s.doc(), obj(s.doc(), &job)), std::slice::from_ref(&w.employer));
+}
+
+/// An end of a link object takes one object, whatever the end's multiplicity, which counts the links
+/// at an object: two objects or null are refused, changing nothing, and one other object is taken.
+#[test]
+fn an_end_of_a_link_object_takes_one_object_whatever_its_multiplicity() {
+    let mut s = session();
+    let w = work(&mut s);
+    run(&mut s, "uml.association.set-end", json!({ "association": w.job, "end": 0, "multiplicity": "*" }));
+    run(&mut s, "uml.association.set-end", json!({ "association": w.job, "end": 1, "multiplicity": "2..*" }));
+    let company = obj_classifier(&s, &w.acme);
+    let acme2 = run(&mut s, "uml.object.add", json!({ "package": w.work, "name": "acme2", "classifiers": [company] }));
+    let job = run(&mut s, "uml.link.add", json!({ "association": w.job, "ends": [w.don, w.acme] }));
+    for values in [json!([w.don, w.jim]), json!([null])] {
+        let refused = refusal(&mut s, "uml.slot.set", json!({ "object": job, "feature": w.employee, "values": values }));
+        assert!(matches!(refused.reason, Some(Reason::Values(_))), "{values}: {refused}");
+    }
+    one_step(&mut s, "uml.slot.set", json!({ "object": job, "feature": w.employee, "values": [w.jim] }));
+    one_step(&mut s, "uml.slot.set", json!({ "object": job, "feature": w.employer, "values": [acme2] }));
+    assert_eq!(links::row_text(s.doc(), obj(s.doc(), &job)), "jim —employee/employer— acme2");
+}
+
+fn obj_classifier(s: &S, o: &str) -> String {
+    let st = s.doc();
+    id_of(st, objects::classifiers_of(st, obj(st, o))[0])
+}
+
+/// A link of an association class of three ends, as only a file makes one, is a link object but no
+/// n-ary link: its slots draw no legs, and an end set takes one object in one undo step.
+#[test]
+fn a_link_object_of_three_ends_draws_no_legs_and_its_end_takes_one_object() {
+    use archforge_uml::{ASSOCIATION_CLASS, CLASS, PACKAGE, PROPERTY, association, named_element, package, typed_element};
+    let mut s = session_shaped(|st| {
+        let named = |st: &mut Store, class, name: &str| {
+            let o = st.create(class).unwrap();
+            st.set(o, named_element::NAME, Value::str(name)).unwrap();
+            o
+        };
+        let work = named(st, PACKAGE, "Firm");
+        let classes = ["Person", "Company", "Site", "Job"].map(|name| {
+            let c = named(st, if name == "Job" { ASSOCIATION_CLASS } else { CLASS }, name);
+            st.push(work, package::PACKAGED_ELEMENT, Value::Ref(c)).unwrap();
+            c
+        });
+        for (ty, role) in [(classes[0], "employee"), (classes[1], "employer"), (classes[2], "site")] {
+            let end = named(st, PROPERTY, role);
+            st.set(end, typed_element::TYPE, Value::Ref(ty)).unwrap();
+            st.push(classes[3], association::MEMBER_END, Value::Ref(end)).unwrap();
+            st.push(classes[3], association::OWNED_END, Value::Ref(end)).unwrap();
+        }
+    });
+    let named = |s: &S, name: &str| {
+        let st = s.doc();
+        id_of(st, st.alive().find(|o| archforge_core::name_of(st, *o) == name).unwrap())
+    };
+    let (work, job) = (named(&s, "Firm"), named(&s, "Job"));
+    let object = |s: &mut S, name: &str, class: &str| {
+        let class = named(s, class);
+        run(s, "uml.object.add", json!({ "package": work, "name": name, "classifiers": [class] }))
+    };
+    let (don, acme, here, there) =
+        (object(&mut s, "don", "Person"), object(&mut s, "acme", "Company"), object(&mut s, "here", "Site"), object(&mut s, "there", "Site"));
+    let made = s.execute("uml.link.add", &json!({ "association": job, "ends": [don, acme, here] })).unwrap().value;
+    let (link, site) = (made["id"].as_str().unwrap().to_string(), made["slots"][2].as_str().unwrap().to_string());
+    let st = s.doc();
+    assert!(links::is_link_object(st, obj(st, &link)) && !links::is_nary(st, obj(st, &link)), "an association class is never n-ary");
+    let (d, cards) = diagram(&mut s, &work, &[&don, &acme, &here, &there]);
+    let card = run(&mut s, "diagram.place", json!({ "diagram": d, "element": link, "x": 400, "y": 0 }));
+    refusal(&mut s, "diagram.connect", json!({ "diagram": d, "element": site, "source": card, "target": cards[2] }));
+    one_step(&mut s, "uml.slot.set", json!({ "object": link, "feature": "site", "values": [there] }));
+    assert_eq!(links::row_text(s.doc(), obj(s.doc(), &link)), "Job(don, acme, there)");
+    refusal(&mut s, "uml.slot.set", json!({ "object": link, "feature": "site", "values": [here, there] }));
+    assert!(s.doc().alive().all(|o| s.doc().class_of(o).ok() != Some(archforge_diagram::EDGE)), "no leg anywhere");
 }
 
 /// An attribute of the association class keeps its bounds against a link object's values, as an

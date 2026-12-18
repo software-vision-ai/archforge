@@ -393,13 +393,29 @@ fn slot_set(ctx: &mut C<'_>, p: &Params) -> R {
             format!("no classifier of {object} has {name}; uml.slot.list gives those it may have")
         }));
     };
-    let values = read_values(store, feature, &given_param(p)?).map_err(|e| e.refusal(store, feature))?;
+    let given = given_param(p)?;
+    if crate::links::is_end_of(store, o, feature) {
+        return set_end(store, o, feature, &given);
+    }
+    let values = read_values(store, feature, &given).map_err(|e| e.refusal(store, feature))?;
     let s = set_slot(store, o, feature, &values)?;
     crate::figures::grow_cards(store, o).map_err(fail)?;
-    if crate::links::is_end_of(store, o, feature) {
-        crate::links::reroute_lines(store, o)?;
-    }
     Ok(json!({ "id": uuid_of(store, o)?, "slot": uuid_of(store, s)?, "values": values_json(store, feature, values_of(store, s)) }))
+}
+
+/// `uml.slot.set` of the end `end` of the link object `l`: one object, whatever the end's
+/// multiplicity, which counts the links at an object.
+fn set_end(store: &mut Store, l: Obj, end: Obj, given: &[Option<String>]) -> R {
+    let read = if let [Some(_)] = given { read_values(store, end, given).map_err(|e| e.refusal(store, end))? } else { Vec::new() };
+    let [Given::Instance(object)] = read.as_slice() else {
+        return Err(ValueProblem::Count(given.iter().flatten().count(), 1, Some(1)).refusal(store, end));
+    };
+    crate::links::reconnect(store, l, end, *object)?;
+    crate::figures::grow_cards(store, l).map_err(fail)?;
+    let Some(s) = slots_for(store, l, end).first().copied() else {
+        return Err(refuse("feature", format!("{} has no slot for {}", crate::links::object_said(store, l), name_of(store, end))));
+    };
+    Ok(json!({ "id": uuid_of(store, l)?, "slot": uuid_of(store, s)?, "values": values_json(store, end, values_of(store, s)) }))
 }
 
 /// The slots the object `o` has for the feature under `feature`, one its classifiers no longer have
@@ -540,7 +556,7 @@ fn slot_list(ctx: &mut C<'_>, p: &Params) -> R {
 /// The lines `uml.slot.set` and `uml.slot.clear` say their object and feature with.
 macro_rules! slot_lines {
     () => {
-        "object: string; the object's id, a link object's among them, whose line follows an end set or cleared on every diagram, never a link's of an association, a stereotype application's or a literal's\nfeature: string; the attribute, as uml.slot.list gives it: its id, or its name while one alone has it"
+        "object: string; the object's id, a link object's among them, whose end takes one object and whose line follows an end set or cleared on every diagram, never a link's of an association, a stereotype application's or a literal's\nfeature: string; the attribute, as uml.slot.list gives it: its id, or its name while one alone has it"
     };
 }
 
