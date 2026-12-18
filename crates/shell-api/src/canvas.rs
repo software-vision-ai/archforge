@@ -13,6 +13,7 @@
 //! its old paths), and so will a notation's screens, without the shell.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use archforge_diagram::figure::{CardTitle, EndMark, Line};
 use archforge_diagram::grid::bounds_of;
@@ -21,7 +22,7 @@ use archforge_mof::{Obj, Store, Uuid, Value};
 use egui::{Pos2, Rect, Stroke, Vec2, pos2, vec2};
 use serde_json::json;
 
-use crate::cx::{Ctx, Request};
+use crate::cx::{Ctx, Request, Session};
 use crate::i18n::{fmt, tr};
 use crate::kinds::ExtraLabel;
 use crate::ux::{self, Palette, Run, Type, types};
@@ -640,6 +641,8 @@ pub struct State {
     /// zoom out at the top goes no further, so the gesture rests and the canvas fades on the same
     /// diagram.
     pub switched: Option<f64>,
+    /// The index the last frame was drawn from ([`kept_grid`]).
+    pub kept_grid: Option<KeptGrid>,
 }
 
 /// A cardinality text as drawn: its line, which end (0 the line's start, 1 its end), where it
@@ -722,6 +725,7 @@ impl Default for State {
             settled: 0,
             zoom_intent: 0.0,
             switched: None,
+            kept_grid: None,
         }
     }
 }
@@ -1041,6 +1045,55 @@ pub fn fit(state: &mut State, size: Vec2, bounds: Option<Rect>, least: f32) {
 /// order is untouched.
 pub fn grid(store: &Store, notations: &archforge_diagram::ProjectView, d: Obj) -> Grid {
     Grid::build_with(store, d, |n| notations.node_drawn_behind(store, n))
+}
+
+/// What [`grid`] reads: the session's store, told from another session's by the session's undo
+/// history and from its own earlier states by how many changes it has applied, and the diagram.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GridKey {
+    history: u64,
+    changes: u64,
+    diagram: Obj,
+}
+
+/// The index the canvas drew its last frame from, with the key it was built at.
+#[derive(Clone)]
+pub struct KeptGrid {
+    key: GridKey,
+    grid: Arc<Grid>,
+}
+
+impl KeptGrid {
+    pub fn grid(&self) -> &Arc<Grid> {
+        &self.grid
+    }
+}
+
+impl std::fmt::Debug for KeptGrid {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("KeptGrid").field("key", &self.key).finish_non_exhaustive()
+    }
+}
+
+impl PartialEq for KeptGrid {
+    fn eq(&self, other: &KeptGrid) -> bool {
+        self.key == other.key && Arc::ptr_eq(&self.grid, &other.grid)
+    }
+}
+
+/// The index of diagram `d` as the canvas draws and hits it ([`grid`]), built only when its
+/// [`GridKey`] differs from the one `state` keeps.
+pub fn kept_grid(state: &mut State, session: &Session, d: Obj) -> Arc<Grid> {
+    let key = GridKey { history: session.history(), changes: session.doc().changes(), diagram: d };
+    match &state.kept_grid {
+        Some(kept) if kept.key == key => Arc::clone(&kept.grid),
+        _ => {
+            let notations = archforge_diagram::ProjectView::new(session.view().notations());
+            let built = Arc::new(grid(session.doc(), &notations, d));
+            state.kept_grid = Some(KeptGrid { key, grid: Arc::clone(&built) });
+            built
+        }
+    }
 }
 
 /// A node's rectangle in diagram coordinates: as stored, or a gesture's preview turned back from

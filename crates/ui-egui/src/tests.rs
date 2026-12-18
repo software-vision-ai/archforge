@@ -30,6 +30,7 @@ mod effective_open;
 mod effective_reads;
 mod effective_release;
 mod field_keys;
+mod kept_grid;
 mod model_menu;
 mod read_only;
 mod skill_chords;
