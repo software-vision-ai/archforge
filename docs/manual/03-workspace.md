@@ -287,12 +287,16 @@ border width, and for lines their colour, width and routing (straight, right-ang
 - Double-click a box's name to rename it in place.
 - The tools float at the bottom of the diagram: **Select**, **Pan**, the diagram's own tools,
   **Note** and **Link note**, view toggles, and **Arrange diagram**, which lays the whole diagram
-  out tidily in one step. Picking a tool, here or in the **Model** menu, gives the diagram the
-  keyboard, so Esc puts the tool down and goes back to **Select** at once, before you click the
-  diagram. When the diagram is too narrow for all of them, the tools end after the diagram's own
-  in **More** (…), which shows the rest just above it.
+  out tidily in one step: a class or package diagram in layers along its lines, and an object
+  diagram in a grid, each object near the objects it links to. Picking a tool, here or in the
+  **Model** menu, gives the diagram the keyboard, so Esc puts the tool down and goes back to
+  **Select** at once, before you click the diagram. When the diagram is too narrow for all of
+  them, the tools end after the diagram's own in **More** (…), which shows the rest just above it.
 - The **minimap** at the bottom right shows the whole diagram; drag its rectangle to move the
-  view, and use its footer to zoom. **Whole diagram** fits everything in the window.
+  view, and use its footer to zoom. **Whole diagram** fits everything in the window, zooming out
+  below 10 % when the diagram needs it, down to 1 %. A diagram too large even at 1 % shows its
+  middle, and the canvas says so. Zooming in from there goes as usual; zooming out goes no
+  further.
 
 ## Search
 
