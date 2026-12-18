@@ -284,6 +284,14 @@ fn read_back_as(store: &Store, feature: Obj, v: Obj, chars: usize) -> ReadBack {
     }
 }
 
+/// The refusal of `o` holding `n` slots for `feature`, where an object has one.
+fn has_several(store: &Store, o: Obj, feature: Obj, n: usize) -> CommandError {
+    let name = name_or_id(store, feature);
+    refused(store, o, &name, SlotRule::HasSeveral, |object| {
+        format!("{object} has {n} slots for {name}, where an object has one; take them away with uml.slot.clear first")
+    })
+}
+
 /// Gives the object `o` the values `values` of `feature`, each typed by the feature's type, and
 /// gives their slot. The slot it has is edited in place: at each place a value of the metaclass that
 /// keeps the new one is written, any other replaced, and the values past the last new one are taken
@@ -298,12 +306,7 @@ pub fn set_slot(store: &mut Store, o: Obj, feature: Obj, values: &[Given]) -> Re
             s
         }
         [s] => *s,
-        several => {
-            let (name, n) = (name_or_id(store, feature), several.len());
-            return Err(refused(store, o, &name, SlotRule::HasSeveral, |object| {
-                format!("{object} has {n} slots for {name}, where an object has one; take them away with uml.slot.clear first")
-            }));
-        }
+        several => return Err(has_several(store, o, feature, several.len())),
     };
     let ty = one(store, feature, typed_element::TYPE);
     let held: Vec<Obj> = values_of(store, s).collect();
@@ -410,6 +413,9 @@ fn set_end(store: &mut Store, l: Obj, end: Obj, given: &[Option<String>]) -> R {
     let [Given::Instance(object)] = read.as_slice() else {
         return Err(ValueProblem::Count(given.iter().flatten().count(), 1, Some(1)).refusal(store, end));
     };
+    if let several @ [_, _, ..] = slots_for(store, l, end).as_slice() {
+        return Err(has_several(store, l, end, several.len()));
+    }
     crate::links::reconnect(store, l, end, *object)?;
     let Some(s) = slots_for(store, l, end).first().copied() else {
         return Err(refuse("feature", format!("{} has no slot for {}", crate::links::object_said(store, l), name_of(store, end))));

@@ -642,19 +642,19 @@ fn diagram_resize<V: DiagramView>(ctx: &mut C<'_, V>, p: &Params) -> R {
 /// state of its own. The model is untouched. A list refused carries its reason typed.
 fn diagram_unplace<V: DiagramView>(ctx: &mut C<'_, V>, p: &Params) -> R {
     let nodes = list_of(ctx.doc, p, "nodes", &[NODE], "node", "a node", "nothing to remove")?;
-    // The edges that show what the nodes and the nodes nested in them show, on the nodes' own
-    // diagrams: a card nested in another (`diagram.place` with a parent) goes with it, its line too.
-    let mut lines: Vec<Obj> = Vec::new();
-    for top in &nodes {
-        for n in node_tree(ctx.doc, *top) {
-            if let (Some(e), Some(d)) = (element_of(ctx.doc, n, node::ELEMENT), diagram_of(ctx.doc, n)) {
-                lines.extend(edges_showing(ctx.doc, d, e));
-            }
+    // One walk over the nodes and the nodes nested in them (`diagram.place` with a parent), which go
+    // with them, finds the lines that go: those showing what a going node shows, on its own diagram,
+    // and those with a going node as an end.
+    let (mut lines, mut going): (Vec<Obj>, Vec<Obj>) = (Vec::new(), Vec::new());
+    for n in nodes.iter().flat_map(|top| node_tree(ctx.doc, *top)) {
+        if let (Some(e), Some(d)) = (element_of(ctx.doc, n, node::ELEMENT), diagram_of(ctx.doc, n)) {
+            lines.extend(edges_showing(ctx.doc, d, e));
         }
+        going.extend(ctx.doc.referrers(n).into_iter().filter(|(_, prop)| *prop == edge::SOURCE || *prop == edge::TARGET).map(|(e, _)| e));
     }
     lines.sort();
     lines.dedup();
-    let going: Vec<Obj> = lines.iter().copied().chain(nodes.iter().flat_map(|n| crate::edges_on(ctx.doc, *n))).collect();
+    going.extend_from_slice(&lines);
     let asked = cards_of_lines(ctx.doc, &*ctx.view, &going);
     let gone = ctx
         .doc

@@ -2,9 +2,12 @@
 
 use archforge_diagram::figure::{Line, Text};
 use archforge_diagram::{Notation, ProjectView};
-use archforge_engine::{CommandError, EngineError, Instance, Options, Reason, Session};
-use archforge_mof::{CompositeSlabs, Obj, Store, Uuid, Value};
-use archforge_uml::{ALONE, INSTANCE_SPECIFICATION, STRUCTURE_DIAGRAM, UmlNotation, figures, links, nary, objects, registry, slot};
+use archforge_engine::{CommandError, EngineError, Instance, Options, Reason, Session, SlotRule};
+use archforge_mof::{CompositeSlabs, Obj, Store, Uuid, Value, rows};
+use archforge_uml::values::{self, Value as Given};
+use archforge_uml::{
+    ALONE, INSTANCE_SPECIFICATION, SLOT, STRUCTURE_DIAGRAM, UmlNotation, figures, instance_specification, links, nary, objects, registry, slot,
+};
 use serde_json::{Value as Json, json};
 
 type S = Session<Store, ProjectView>;
@@ -23,7 +26,7 @@ fn session() -> S {
     session_shaped(|_| {})
 }
 
-fn session_shaped(shape: impl FnOnce(&mut Store)) -> S {
+fn store(start: u64) -> Store {
     let universe = archforge_diagram::universe_with(vec![archforge_core::metamodel().unwrap(), archforge_uml::metamodel().unwrap()]).unwrap();
     let slabs = archforge_diagram::with_slabs(
         CompositeSlabs::new()
@@ -33,10 +36,25 @@ fn session_shaped(shape: impl FnOnce(&mut Store)) -> S {
             .unwrap(),
     )
     .unwrap();
-    let mut st = Store::new(universe, Box::new(slabs), ids(0));
+    Store::new(universe, Box::new(slabs), ids(start))
+}
+
+fn session_shaped(shape: impl FnOnce(&mut Store)) -> S {
+    let mut st = store(0);
     let model = st.create(archforge_core::MODEL).unwrap();
     st.set(model, archforge_core::named_element::NAME, Value::str("Work")).unwrap();
     shape(&mut st);
+    Session::with_view(registry().unwrap(), st, 1, Options::default(), ProjectView::new(ALONE))
+}
+
+/// A session over what `s` holds after `edit`, as a file edited by hand opens.
+fn reopened(s: &S, edit: impl FnOnce(&mut Store)) -> S {
+    let tables: Vec<_> = archforge_core::TABLES.iter().chain(archforge_diagram::TABLES).chain(archforge_uml::TABLES).copied().collect();
+    let junctions: Vec<_> = archforge_core::JUNCTIONS.iter().chain(archforge_diagram::JUNCTIONS).chain(archforge_uml::JUNCTIONS).copied().collect();
+    let saved = rows::snapshot(s.doc(), &tables, &junctions).unwrap();
+    let mut st = store(1 << 40);
+    rows::restore(&mut st, &saved, &tables, &junctions).unwrap();
+    edit(&mut st);
     Session::with_view(registry().unwrap(), st, 1, Options::default(), ProjectView::new(ALONE))
 }
 
@@ -413,6 +431,53 @@ fn a_link_objects_card_grows_when_the_diagram_takes_its_line_away() {
     assert_eq!(stored(&s), height);
     one_step(&mut s, "diagram.unplace", json!({ "nodes": [cards[1]] }));
     assert!(stored(&s) > height && stored(&s) >= asked(&s), "acme unplaced: {} for {}", stored(&s), asked(&s));
+}
+
+/// A link object's line whose end card is nested in another card goes when that card is unplaced,
+/// and the link object's card, left on the diagram, grows to list its ends.
+#[test]
+fn a_link_objects_card_grows_when_a_card_holding_an_end_is_unplaced() {
+    let mut s = session();
+    let w = work(&mut s);
+    let inner = run(&mut s, "uml.package.add", json!({ "name": "Inner", "parent": w.work }));
+    run(&mut s, "uml.object.move", json!({ "object": w.don, "package": inner }));
+    let job = run(&mut s, "uml.link.add", json!({ "association": w.job, "ends": [w.don, w.acme], "package": w.work }));
+    let d = run(&mut s, "diagram.add", json!({ "kind": STRUCTURE_DIAGRAM, "element": w.work, "name": "Jobs" }));
+    let holder = run(&mut s, "diagram.place", json!({ "diagram": d, "element": inner, "x": 0, "y": 300, "width": 400, "height": 300 }));
+    let don = run(&mut s, "diagram.place", json!({ "diagram": d, "element": w.don, "x": 40, "y": 380, "parent": holder }));
+    let acme = run(&mut s, "diagram.place", json!({ "diagram": d, "element": w.acme, "x": 800, "y": 380 }));
+    run(&mut s, "diagram.connect", json!({ "diagram": d, "element": job, "source": don, "target": acme }));
+    let (width, height) = figures::object_size(s.doc(), obj(s.doc(), &job), obj(s.doc(), &d));
+    let card = run(&mut s, "diagram.place", json!({ "diagram": d, "element": job, "x": 500, "y": 0, "width": width, "height": height }));
+    let stored = |s: &S| archforge_diagram::grid::bounds_of(s.doc(), obj(s.doc(), &card)).height;
+    let asked = |s: &S| f64::from(figures::card(s.doc(), obj(s.doc(), &job), obj(s.doc(), &d)).unwrap().height());
+    assert_eq!(archforge_diagram::node_tree(s.doc(), obj(s.doc(), &holder)), [obj(s.doc(), &holder), obj(s.doc(), &don)], "don's card is nested");
+    one_step(&mut s, "diagram.unplace", json!({ "nodes": [holder] }));
+    assert!(edges(&s, &job).is_empty(), "the line went with don's card");
+    assert!(stored(&s) > height && stored(&s) >= asked(&s), "{} for {}", stored(&s), asked(&s));
+}
+
+/// A link object whose file holds two slots for one end is refused a new object at that end, as an
+/// object is for any feature with two slots; uml.slot.clear takes both, and the end is set again.
+#[test]
+fn a_link_objects_end_with_two_slots_is_cleared_before_it_is_set() {
+    let mut s = session();
+    let w = work(&mut s);
+    let job = run(&mut s, "uml.link.add", json!({ "association": w.job, "ends": [w.don, w.acme], "package": w.work }));
+    let mut s = reopened(&s, |st| {
+        let (l, end, jim) = (obj(st, &job), obj(st, &w.employee), obj(st, &w.jim));
+        let v = values::make(st, &Given::Instance(jim), None).unwrap();
+        let extra = st.create(SLOT).unwrap();
+        st.set(extra, slot::DEFINING_FEATURE, Value::Ref(end)).unwrap();
+        st.push(extra, slot::VALUE, Value::Ref(v)).unwrap();
+        st.push(l, instance_specification::SLOT, Value::Ref(extra)).unwrap();
+    });
+    let e = refusal(&mut s, "uml.slot.set", json!({ "object": job, "feature": "employee", "values": [w.jim] }));
+    assert!(matches!(&e.reason, Some(Reason::SlotRefused { why: SlotRule::HasSeveral, .. })), "{e}");
+    assert!(e.message.ends_with("has 2 slots for employee, where an object has one; take them away with uml.slot.clear first"), "{e}");
+    one_step(&mut s, "uml.slot.clear", json!({ "object": job, "feature": "employee" }));
+    one_step(&mut s, "uml.slot.set", json!({ "object": job, "feature": "employee", "values": [w.jim] }));
+    assert_eq!(links::row_text(s.doc(), obj(s.doc(), &job)), "jim —employee/employer— acme");
 }
 
 /// A file's instance that both an association and an association class classify stays a link of
