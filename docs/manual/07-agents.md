@@ -1328,7 +1328,8 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   field named by its name, or by its id where two have the name, and given `values` as a slot is.
   A field typed by a data type takes such a value in turn. A field left out has no value. Setting
   the attribute again writes each value in place, so it and its fields keep their ids; a value
-  given with its `id` keeps it at another place, as when the first of two is taken away. Each value
+  given with its `id` keeps it at another place, as when the first of two is taken away, and
+  `{"id": …}` alone keeps a value the attribute holds as it is, its fields untouched. Each value
   belongs to the one object that holds it: it goes with that object, its slot or the value itself,
   and is never shared. A refusal names where the value is, `ann.address.street`, as does a finding
   of `uml_object_findings`. `uml_slot_list` gives such a value as `{id, fields}`, `fields` keyed by

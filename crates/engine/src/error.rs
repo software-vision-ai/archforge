@@ -865,6 +865,9 @@ pub enum ValueMisfit {
     /// `field`, as given and cut short, names no field of the data type `data_type`, whose fields are
     /// `fields`, where a value of it is given field by field (AR-949).
     NoField { field: String, data_type: String, fields: Vec<String> },
+    /// `value`, as given and cut short, is the id of no data value the slot holds, where a data value
+    /// is given by its id alone to keep it as it is (AR-949).
+    NotHeld { value: String },
 }
 
 /// What a value of a stereotype property's type is, in a [`ValueMisfit::Unread`].

@@ -33,18 +33,24 @@ const MAX_DEPTH: usize = 16;
 
 /// A value of a data type as it is given: its type and, in the type's attribute order, each field
 /// given with its values. A field left out has no slot. `kept` is the data value it is given as, by
-/// its id, which a slot that holds it keeps wherever the value now stands; two are the same value by
-/// their type and fields alone.
+/// its id, which a slot that holds it keeps wherever the value now stands; `as_is` when it is given by
+/// its id alone, which keeps it as it is, its fields unread and unwritten. Two are the same value by
+/// their type and fields, or, given as they are, by the data value they keep.
 #[derive(Debug, Clone)]
 pub struct DataValue {
     pub data_type: Obj,
     pub fields: Vec<(Obj, Vec<Value>)>,
     pub kept: Option<Obj>,
+    pub as_is: bool,
 }
 
 impl PartialEq for DataValue {
     fn eq(&self, other: &Self) -> bool {
-        (self.data_type, &self.fields) == (other.data_type, &other.fields)
+        match (self.as_is, other.as_is) {
+            (false, false) => (self.data_type, &self.fields) == (other.data_type, &other.fields),
+            (true, true) => self.kept == other.kept,
+            _ => false,
+        }
     }
 }
 
@@ -207,8 +213,12 @@ pub(crate) fn destroy(store: &mut Store, o: Obj) -> Result<usize, Invalid> {
     })
 }
 
-/// A new InstanceValue typed by `ty` that names a new data value holding `data`, which the Model holds.
+/// A new InstanceValue typed by `ty` that names a new data value holding `data`, which the Model holds;
+/// refused for a data value kept as it is, which is never made anew.
 pub(crate) fn make(store: &mut Store, data: &DataValue, ty: Option<Obj>) -> Result<Obj, CommandError> {
+    if data.as_is {
+        return Err(CommandError::new("a data value given by its id alone is one its slot holds"));
+    }
     let model = crate::commands::model(store)?;
     let n = store.create(INSTANCE_SPECIFICATION).map_err(fail)?;
     store.push(n, instance_specification::CLASSIFIER, MofValue::Ref(data.data_type)).map_err(fail)?;
@@ -222,9 +232,13 @@ pub(crate) fn make(store: &mut Store, data: &DataValue, ty: Option<Obj>) -> Resu
 
 /// Writes `data`, typed by `ty`, into the value `v` in place, while `v` names a data value of `data`'s
 /// type alone; gives whether it does. The data value keeps its id, and so do each slot of a field given
-/// and each value written over ([`crate::slots::set_slot`]); a field left out loses its slot.
+/// and each value written over ([`crate::slots::set_slot`]); a field left out loses its slot. One kept as
+/// it is is written where `v` names it, and nothing of it changes.
 pub(crate) fn write(store: &mut Store, v: Obj, data: &DataValue, ty: Option<Obj>) -> Result<bool, CommandError> {
     let Some(n) = named_by(store, v).filter(|n| crate::objects::classifiers_of(store, *n) == [data.data_type]) else { return Ok(false) };
+    if data.as_is {
+        return Ok(Some(n) == data.kept);
+    }
     write_fields(store, n, data)?;
     if one(store, v, typed_element::TYPE) != ty {
         store.set(v, typed_element::TYPE, ty.map_or(MofValue::Null, MofValue::Ref)).map_err(fail)?;

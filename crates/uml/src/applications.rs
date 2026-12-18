@@ -399,6 +399,8 @@ pub enum ValueProblem {
     /// A key of a data value that names none of its data type's fields: the key as given, cut short,
     /// and the data type (AR-949).
     NoField(String, Obj),
+    /// An id given alone that names no data value the slot holds, as given, cut short (AR-949).
+    NotHeld(String),
     /// What does not fit a field of a data value given for the feature: the fields down to it, the
     /// outermost first, and the problem of its values (AR-949).
     InField(Vec<Obj>, Box<ValueProblem>),
@@ -460,6 +462,7 @@ impl ValueProblem {
                 let fields = field_names(store, *dt).join(", ");
                 format!("{key:?} names no one field of {}, the type of {p}; its fields are {fields}", name_of(store, *dt))
             }
+            ValueProblem::NotHeld(id) => format!("{id:?} is the id of no data value {p} holds; give a new one by its fields"),
             ValueProblem::InField(path, problem) => problem.said_of(store, &Self::down(store, p, path)),
         }
     }
@@ -513,6 +516,7 @@ impl ValueProblem {
             ValueProblem::NoField(key, dt) => {
                 ValueMisfit::NoField { field: key.clone(), data_type: name_of(store, *dt), fields: field_names(store, *dt) }
             }
+            ValueProblem::NotHeld(id) => ValueMisfit::NotHeld { value: id.clone() },
             ValueProblem::InField(path, problem) => return problem.typed_of(store, Self::down(store, &property, path)),
         };
         Values { property, misfit }

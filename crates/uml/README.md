@@ -346,7 +346,7 @@ AR-943; an Integer's or an UnlimitedNatural's whole number past a signed 64-bit 
 written `null`, and a default a file holds as one kept by every edit that types no text for it; a value no text typed in its
 place keeps whole, an expression, an opaque expression in several bodies or a language, a time or duration value, an
 interval or, but in an object's slot that takes objects, one naming an object, told by `read_only` with its metaclass and what it says, AR-952),
-`slots::{specs, slottable_features, object_type, candidates, listed, Listed, read_values, read_back, read_back_within, converts, set_slot, data_given, Item, ReadBack}` (AR-952: `uml.slot.{set, clear, list, show-type}`; an object's values for
+`slots::{specs, slottable_features, object_type, candidates, listed, Listed, read_values, read_back, read_back_within, converts, set_slot, Item, ReadBack}` (AR-952: `uml.slot.{set, clear, list, show-type}`; an object's values for
 the features of its classifiers; `slottable_features` gives those an object of some classifiers may have a slot for, UML's
 `Classifier::allSlottableFeatures`: each classifier's own attributes and ends it owns, an association class's ends, then
 what it inherits at any depth, the nearest first, private attributes included and an association class's private ends
@@ -379,8 +379,8 @@ literal's; AR-949: a feature a data type with attributes types takes a data valu
 `{"fields": {…}}` with an optional `id`, each field by its name or its id with its values, read into a
 `values::Value::Data`, a key that names no field or one twice refused as `ValueMisfit::NoField` with the
 fields there are, a misfit inside said by its path, `address.zip`, as `ValueProblem::InField`; `uml.slot.list`
-gives it as `{id, fields}`, `ReadBack::Data` by its id, and `data_given` as `uml.slot.set` takes it again,
-its id kept; a data value's id is an `object` the slot commands take, a refusal then naming it from its
+gives it as `{id, fields}`, `ReadBack::Data` by its id, and `{"id": …}` alone, an `Item::Held`, gives again
+one the slot holds as it is, its fields unread, an id the slot does not hold refused as `ValueMisfit::NotHeld`; a data value's id is an `object` the slot commands take, a refusal then naming it from its
 holder, `ann.address.street`),
 `data_values::{DataValue, data_type, is_data_value, named_by, holder_of, root, held_at, path, outermost_slot}` (AR-949: a
 data value kept as UML 2.5.1 keeps one (§9.8.3, §9.9.10), form A2 of the plan: an InstanceSpecification the

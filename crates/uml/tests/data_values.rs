@@ -302,6 +302,25 @@ fn a_data_value_given_by_its_id_keeps_it_at_any_place() {
     assert_eq!(named_once(f.s.doc()), 3);
 }
 
+/// A data value given by its id alone is kept as it is, its fields neither read nor written, beside one
+/// given anew. An id alone that the slot holds no data value by is refused, typed, changing nothing.
+#[test]
+fn a_data_value_given_by_its_id_alone_is_kept_as_it_is() {
+    let mut f = shop();
+    let ann = f.ann.clone();
+    let a = f.set(&ann, "homes", json!([{ "fields": { "street": "A", "zip": "12345" } }]))["values"][0].clone();
+    let after = f.set(&ann, "homes", json!([{ "id": a["id"] }, { "fields": { "street": "B" } }]));
+    assert_eq!(after["values"][0], a, "A is kept whole");
+    assert_eq!(after["values"][1]["fields"], json!({ "street": ["B"] }));
+    let address = f.set(&ann, "address", json!([{ "fields": { "street": "C" } }]))["values"][0]["id"].clone();
+    for id in [address.as_str().unwrap().to_string(), f.bob.clone()] {
+        let e = f.refused(&ann, "homes", json!([{ "id": id }]));
+        assert!(e.message.contains("is the id of no data value homes holds"), "{}", e.message);
+        let Some(Reason::Values(values)) = e.reason else { panic!("typed: {e:?}") };
+        assert_eq!(values.misfit, ValueMisfit::NotHeld { value: id.clone() });
+    }
+}
+
 /// A data value holds data values: Address's geo is a Geo, written inside its holder's parentheses,
 /// read back alike, and given anew a copy, never shared. Two that say the same are one value, which a
 /// unique feature holds once.

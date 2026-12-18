@@ -2753,3 +2753,30 @@ fn an_empty_slot_is_a_data_values_line_only_for_a_data_type() {
     assert_eq!((revision(h.state()), h.state().panels.notice.clone()), (was + 1, None), "one step, nothing refused");
     assert_eq!(values(&mut h, rex, "home")[0]["fields"], json!({}));
 }
+
+/// `Add value` adds one data value and leaves those held as they are, a field among them that no text
+/// gives back, as a file may hold an expression (AR-949).
+#[test]
+fn add_value_keeps_the_data_values_held_whatever_their_fields_hold() {
+    let (mut tc, made) = zoo();
+    let rex = made["rex"];
+    let (homes, _, city) = addresses(&mut tc, &made, "homes", "0..*");
+    run(&mut tc, "uml.slot.set", json!({ "object": rex.to_string(), "feature": "homes", "values": [{ "fields": { "street": "A" } }] })).unwrap();
+    let listed = run(&mut tc, "uml.slot.list", json!({ "object": rex.to_string() })).unwrap();
+    let held = listed["features"].as_array().unwrap().iter().find(|f| f["name"] == "homes").unwrap()["values"][0]["id"].as_str().unwrap().to_string();
+    filed(&mut tc, 0xd0, |st| {
+        let sum = told(st, archforge_uml::EXPRESSION, archforge_uml::expression::SYMBOL, "sum");
+        slot(st, st.by_uuid(Uuid::parse(&held).unwrap()).unwrap(), st.by_uuid(city).unwrap(), sum);
+    });
+    select(&mut tc, &rex.to_string());
+    let mut h = panel(tc);
+    let before = values(&mut h, rex, "homes");
+    assert_eq!(before[0]["fields"]["city"], json!([{ "kind": "Expression", "text": "sum" }]), "{before}");
+    let was = revision(h.state());
+    press(&mut h, &format!("{SLOT_ID}.{homes}.add"));
+    assert_eq!((revision(h.state()), h.state().panels.notice.clone()), (was + 1, None), "one step, nothing refused");
+    let after = values(&mut h, rex, "homes");
+    assert_eq!(after[0], before[0], "the value held is kept whole, its id and fields");
+    assert_eq!(after[1]["fields"], json!({}), "{after}");
+    assert_eq!(after.as_array().map(Vec::len), Some(2));
+}

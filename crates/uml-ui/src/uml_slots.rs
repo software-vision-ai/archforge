@@ -66,6 +66,8 @@ const LOST: &str = "The attribute changed while you typed, so “{text}” was n
 const CHANGED: &str = "The value changed while you typed, so yours was not written. Enter it again to replace the value there now.";
 const ALL_CHANGED: &str = "The values changed while you typed, so yours was not written. Enter it again to replace all of them.";
 const RETYPED: &str = "The attribute's type changed while you typed, so yours was not written. Enter it again to add it.";
+/// Why an act that gives the values again wrote nothing, as one of them is only read.
+const UNGIVEN: &str = "A value here is only read, so it cannot be given again with the others. Nothing was written.";
 const PASTE_TOO_LONG: &str = "The text pasted is too long and was left out. A value has at most {n} characters.";
 const OBJECT_GONE: &str = "The object is gone, so “{text}” was not written.";
 pub(crate) const MEANWHILE: &str = "This changed while you were choosing, so nothing was written. Choose again.";
@@ -1259,22 +1261,30 @@ fn held(cx: &Ctx, object: Uuid, feature: Uuid) -> Had {
     Had { of_type, values, kept_as: line.values.iter().map(|v| store.class_of(*v).ok()).collect() }
 }
 
-/// `held` as `uml.slot.set` takes values, a data value field by field, so each is written again in place
-/// ([`archforge_uml::slots::data_given`]); none for no slot, for null alone, and for a read-only value or
-/// more values than it takes, which what is typed or picked replaces whole.
-fn given(cx: &Ctx, held: &[ReadBack]) -> Vec<Json> {
-    if held == [ReadBack::Null] || held.len() > archforge_uml::applications::MAX_VALUES {
-        return Vec::new();
+/// `held` as `uml.slot.set` takes values, a data value by its id alone, which keeps it as it is (AR-949);
+/// none for no slot and for null alone. None where they cannot be given again: a value only read, or
+/// more values than it takes.
+fn given(held: &[ReadBack]) -> Option<Vec<Json>> {
+    if held == [ReadBack::Null] {
+        return Some(Vec::new());
     }
-    let store = cx.session.as_ref().map(|s| s.doc());
+    if held.len() > archforge_uml::applications::MAX_VALUES {
+        return None;
+    }
     let text = |v: &ReadBack| match v {
         ReadBack::Text(text) => Some(json!(text)),
         ReadBack::Object(id) => Some(json!(id.to_string())),
         ReadBack::Null => Some(Json::Null),
-        ReadBack::Data(id) => store.and_then(|store| archforge_uml::slots::data_given(store, store.by_uuid(*id)?)),
+        ReadBack::Data(id) => Some(json!({ "id": id.to_string() })),
         ReadBack::ReadOnly(_) => None,
     };
-    held.iter().map(text).collect::<Option<_>>().unwrap_or_default()
+    held.iter().map(text).collect()
+}
+
+/// [`given`] for what is typed or picked over `held`: values that cannot be given again, which only
+/// *Replace…* edits, it replaces whole (AR-954).
+fn given_over(held: &[ReadBack]) -> Vec<Json> {
+    given(held).unwrap_or_default()
 }
 
 /// Gives `object` the values `values` of `feature`, or clears its slot when there are none. A slot
@@ -1363,7 +1373,7 @@ fn commit(cx: &mut Ctx, edit: &SlotEdit) -> Result<bool, Unwritten> {
         return Ok(false);
     }
     let now = held(cx, edit.object, edit.feature);
-    let mut values = given(cx, &now.values);
+    let mut values = given_over(&now.values);
     let had = values.len();
     // One more goes after whatever there is, but for an attribute of another type it is another value.
     let follows = edit.adds && now.of_type == edit.was.of_type && (had > 0 || now.values.is_empty());
@@ -1488,7 +1498,7 @@ fn done(cx: &mut Ctx, ui: &egui::Ui, frame: Frame, diagram: Option<Uuid>) -> (Ve
             }
             Act::Open => {
                 let was = held(cx, object, feature);
-                let place = given(cx, &was.values).len();
+                let place = given_over(&was.values).len();
                 open.retain(|e| e.feature != feature || e.place != place);
                 open.push(SlotEdit { object, feature, place, over: place, adds: place > 0, was: was.clone(), text: String::new(), refused: None });
                 let id = egui_id(&value_id(&scope, feature, place));
@@ -1504,7 +1514,10 @@ fn done(cx: &mut Ctx, ui: &egui::Ui, frame: Frame, diagram: Option<Uuid>) -> (Ve
                     _ => place,
                 };
                 let before = held(cx, object, feature);
-                let mut values = given(cx, &before.values);
+                let Some(mut values) = given(&before.values) else {
+                    cx.panels.notice = Some(tr(UNGIVEN));
+                    continue;
+                };
                 if place >= values.len() {
                     continue;
                 }
@@ -1517,11 +1530,13 @@ fn done(cx: &mut Ctx, ui: &egui::Ui, frame: Frame, diagram: Option<Uuid>) -> (Ve
                 }
                 out
             }
-            Act::AddData => {
-                let mut values = given(cx, &held(cx, object, feature).values);
-                values.push(json!({ "fields": {} }));
-                write(cx, object, feature, &values)
-            }
+            Act::AddData => match given(&held(cx, object, feature).values) {
+                Some(mut values) => {
+                    values.push(json!({ "fields": {} }));
+                    write(cx, object, feature, &values)
+                }
+                None => Err(tr(UNGIVEN)),
+            },
             Act::ShowType(on) => {
                 let Some(diagram) = diagram.filter(|_| !emptied(cx)) else { continue };
                 let params = json!({ "diagram": diagram.to_string(), "object": object.to_string(), "feature": feature.to_string(), "show": on });
@@ -1535,7 +1550,7 @@ fn done(cx: &mut Ctx, ui: &egui::Ui, frame: Frame, diagram: Option<Uuid>) -> (Ve
                 let values: Vec<Json> = match act {
                     Act::Pick(place, choice) => {
                         picked = Some(place);
-                        let mut values = given(cx, &before.values);
+                        let mut values = given_over(&before.values);
                         if !values.is_empty() {
                             stay = others_stay(cx, object, feature, place);
                         }
@@ -1605,5 +1620,5 @@ pub(crate) fn finish(cx: &mut Ctx, subject: Option<Uuid>) {
 /// test.
 #[cfg(feature = "snapshot")]
 pub(crate) fn texts() -> impl Iterator<Item = &'static str> {
-    [QUOTES, LEFT_OVER, SEVERAL, GONE, OTHER, LOST, CHANGED, ALL_CHANGED, RETYPED, OBJECT_GONE, PASTE_TOO_LONG, MEANWHILE].into_iter()
+    [QUOTES, LEFT_OVER, SEVERAL, GONE, OTHER, LOST, CHANGED, ALL_CHANGED, RETYPED, OBJECT_GONE, UNGIVEN, PASTE_TOO_LONG, MEANWHILE].into_iter()
 }

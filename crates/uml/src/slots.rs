@@ -233,14 +233,15 @@ fn read_object(store: &Store, ty: Obj, among: &LazyCell<Vec<Obj>, impl FnOnce() 
     }
 }
 
-/// One value given for an object's feature, as `uml.slot.set` takes it: its text, null, or a data
-/// value's fields, each by its name or its id with its values, and the id of the data value it is,
-/// when it is given as one (AR-949).
+/// One value given for an object's feature, as `uml.slot.set` takes it: its text, null, a data value's
+/// fields, each by its name or its id with its values, and the id of the data value it is, when it is
+/// given as one, or the id alone of a data value the slot holds, kept as it is (AR-949).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Item {
     Text(String),
     Null,
     Fields { id: Option<String>, fields: Vec<(String, Vec<Item>)> },
+    Held(String),
 }
 
 impl Item {
@@ -250,6 +251,7 @@ impl Item {
             Item::Text(text) => short(text.trim()),
             Item::Null => "null".into(),
             Item::Fields { fields, .. } => short(&format!("({})", fields.iter().map(|(key, _)| key.as_str()).collect::<Vec<_>>().join(", "))),
+            Item::Held(id) => short(id),
         }
     }
 }
@@ -271,6 +273,7 @@ pub fn read_values(store: &Store, feature: Obj, given: &[Item]) -> Result<Vec<Gi
             let read = |item: &Item| match item {
                 Item::Text(text) => ty.map_or_else(|| read_typed(store, feature, text), |ty| read_object(store, ty, &among, text)),
                 Item::Fields { id, fields } => read_data(store, feature, (id.as_deref(), fields), &item.said()),
+                Item::Held(id) => read_held(store, feature, id),
                 Item::Null => Err(ValueProblem::NullAmongValues),
             };
             read_some(store, feature, given, read, Item::said).map_err(|e| if e == ValueProblem::Empty { ValueProblem::Missing } else { e })
@@ -300,7 +303,16 @@ fn read_data(store: &Store, feature: Obj, (id, fields): (Option<&str>, &[(String
     }
     let fields = may.into_iter().filter_map(|f| Some((f, given.remove(&f)?))).collect();
     let kept = id.and_then(|id| with_id(store, id)).filter(|n| crate::data_values::is_data_value(store, *n));
-    Ok(Given::Data(Box::new(crate::data_values::DataValue { data_type: dt, fields, kept })))
+    Ok(Given::Data(Box::new(crate::data_values::DataValue { data_type: dt, fields, kept, as_is: false })))
+}
+
+/// The data value `id` names, of `feature`'s data type, kept as it is; any other id refused as
+/// [`ValueProblem::NotHeld`], as is one no slot of `feature` holds ([`set_slot`]).
+fn read_held(store: &Store, feature: Obj, id: &str) -> Result<Given, ValueProblem> {
+    let dt = crate::data_values::data_type(store, feature);
+    let of_type = |n: &Obj| crate::data_values::is_data_value(store, *n) && dt.is_some_and(|dt| classifiers_of(store, *n) == [dt]);
+    let (Some(n), Some(dt)) = (with_id(store, id).filter(of_type), dt) else { return Err(ValueProblem::NotHeld(short(id))) };
+    Ok(Given::Data(Box::new(crate::data_values::DataValue { data_type: dt, fields: Vec::new(), kept: Some(n), as_is: true })))
 }
 
 /// Whether the value `v` of `feature`, given again by the text it has, or an object by its id, would be
@@ -391,6 +403,15 @@ pub fn set_slot(store: &mut Store, o: Obj, feature: Obj, values: &[Given]) -> Re
             Some(free.remove(i))
         })
         .collect();
+    for (at, value) in values.iter().enumerate() {
+        if let Given::Data(data) = value
+            && data.as_is
+            && want.get(at).copied().flatten().is_none()
+        {
+            let id = data.kept.and_then(|n| store.uuid(n).ok()).map(|u| u.to_string()).unwrap_or_default();
+            return Err(ValueProblem::NotHeld(id).refusal_named(store, name_or_id(store, feature)));
+        }
+    }
     let mut rest = free.into_iter();
     for place in want.iter_mut().filter(|w| w.is_none()) {
         *place = rest.next();
@@ -490,7 +511,8 @@ fn given_param(p: &Params) -> Result<Vec<Item>, CommandError> {
 
 /// The refusal of values that are none of what `uml.slot.set` takes.
 fn values_expected() -> CommandError {
-    refuse("values", "a list of values, each as text, a data value as {\"fields\": {…}}, or null alone").because(Reason::ValuesExpected)
+    refuse("values", "a list of values, each as text, a data value as {\"fields\": {…}} or one held as {\"id\": …}, or null alone")
+        .because(Reason::ValuesExpected)
 }
 
 /// The deepest data value inside data values a call gives.
@@ -501,6 +523,9 @@ fn item_of(item: &Json, depth: usize) -> Result<Item, CommandError> {
     match item {
         Json::Null => Ok(Item::Null),
         Json::String(s) => Ok(Item::Text(s.clone())),
+        Json::Object(o) if o.len() == 1 && o.contains_key("id") => {
+            o.get("id").and_then(Json::as_str).map(|id| Item::Held(id.to_string())).ok_or_else(values_expected)
+        }
         Json::Object(o) if depth < MAX_FIELDS_DEPTH && o.keys().all(|k| k == "fields" || k == "id") => {
             let fields = o.get("fields").and_then(Json::as_object).ok_or_else(values_expected)?;
             let field = |(key, given): (&String, &Json)| {
@@ -667,26 +692,6 @@ fn fields_with(store: &Store, n: Obj, mut listed_as: impl FnMut(Obj, Vec<Obj>) -
 /// back (AR-949).
 fn fields_json(store: &Store, n: Obj) -> Json {
     fields_with(store, n, |f, values| Some(values_json(store, f, values))).unwrap_or_default()
-}
-
-/// The data value `n` as `uml.slot.set` takes it, `{"id": …, "fields": {…}}`, each value as it is
-/// given: its text, an object by its id, null, or a data value alike, so a list given again keeps
-/// each, wherever it then stands (AR-949). None where a value is only read ([`ReadBack::ReadOnly`]), which no text gives.
-pub fn data_given(store: &Store, n: Obj) -> Option<Json> {
-    given_within(store, n, crate::data_values::KEY_DEPTH)
-}
-
-/// [`data_given`], no more than `depth` data values deep.
-fn given_within(store: &Store, n: Obj, depth: usize) -> Option<Json> {
-    let item = |f: Obj, v: Obj| match read_back(store, f, v) {
-        ReadBack::Object(id) => Some(json!(id.to_string())),
-        ReadBack::Null => Some(Json::Null),
-        ReadBack::Text(text) => Some(json!(text)),
-        ReadBack::Data(id) => given_within(store, store.by_uuid(id)?, depth.checked_sub(1)?),
-        ReadBack::ReadOnly(_) => None,
-    };
-    let fields = fields_with(store, n, |f, values| values.into_iter().map(|v| item(f, v)).collect::<Option<Vec<Json>>>().map(Json::Array))?;
-    Some(json!({ "id": uuid_of(store, n).ok()?, "fields": fields }))
 }
 
 /// `uml.slot.list`: every feature an object may have a value for, in order, then each one a slot of

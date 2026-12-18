@@ -419,6 +419,7 @@ str		No object has the name or the id {value}. Give an object without a name by 
 str		{name} takes {n} objects named {object}. Give the id of one.	{name} に指定できる {object} という名前のオブジェクトが {n} 個あります。いずれかの ID を指定してください。
 str		{object} is not an instance of {type}, the type of {name}.	{object} は、{name} の型である {type} のインスタンスではありません。
 str		{field} is no field of {type}. Its fields are {fields}.	{field} は {type} のフィールドではありません。フィールドは {fields} です。
+str		{value} is no value {name} holds. Give a new one by its fields.	{value} は {name} が持つ値ではありません。新しい値はフィールドで指定してください。
 str		A value is empty. Clear the field to show the default.	空の値があります。既定値を表示するにはフィールドを空にしてください。
 str		A value is longer than {n} characters.	{n} 文字を超える値があります。
 plural		{name} holds [{bounds}] values; {n} is given.	{name} が持つ値は [{bounds}] 個ですが、{n} 個が指定されています。
@@ -938,6 +939,7 @@ str		read only, {value}	読み取り専用、{value}
 str		{name} is explicitly null	{name} は明示的に null
 str		{name}, value {n}	{name}、値 {n}
 str		Value {n}	値 {n}
+str		A value here is only read, so it cannot be given again with the others. Nothing was written.	ここにある値は読み取り専用のため、ほかの値と一緒にもう一度渡せません。何も書き込まれませんでした。
 str		Add value	値を追加
 str		Add a value of {name}	{name} の値を追加
 str		Remove value {n} of {name}	{name} の値 {n} を外す
