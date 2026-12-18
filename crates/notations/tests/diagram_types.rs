@@ -367,6 +367,39 @@ fn a_comparison_reads_a_type_change_as_the_diagrams_never_a_tags() {
     assert!(found.iter().all(|f| f.3.is_none()), "a removed diagram has no type change: {found:?}");
 }
 
+/// A slot drawn as a path, or listed on its card again, reads in a comparison as the diagram's change
+/// alone, the path a line of its layout named by its slot, `size = medium`, and nothing of the model
+/// (AR-951).
+#[test]
+fn a_comparison_reads_a_slot_drawn_as_a_path_as_the_diagrams_alone() {
+    let (mut s, pkg) = shop();
+    let window = id(&mut s, "uml.class.add", json!({ "package": pkg, "name": "Window" }));
+    let area = id(&mut s, "uml.class.add", json!({ "package": pkg, "name": "Area" }));
+    run(&mut s, "uml.attribute.add", json!({ "class": window, "name": "size", "type": area }));
+    let d = diagram(&mut s, &pkg, "Figure 9.32", Some(OBJECT_DIAGRAM_TYPE));
+    let a_window = id(&mut s, "uml.object.add", json!({ "package": pkg, "classifiers": [window] }));
+    let medium = id(&mut s, "uml.object.add", json!({ "package": pkg, "name": "medium", "classifiers": [area] }));
+    run(&mut s, "uml.slot.set", json!({ "object": a_window, "feature": "size", "values": [medium] }));
+    for (o, x) in [(&a_window, 0), (&medium, 400)] {
+        run(&mut s, "diagram.place", json!({ "diagram": d, "element": o, "x": x, "y": 0 }));
+    }
+    let show = |s: &mut Session, on: bool| run(s, "uml.slot.show-path", json!({ "diagram": d, "object": a_window, "feature": "size", "show": on }));
+    let changes = |s: &mut Session, before: &Rows| {
+        let found = classified(&NOTATIONS, before, &state(s.doc()), |_| {}).unwrap();
+        found.into_iter().map(|f| (f.area, f.kind, f.name.unwrap_or_default())).collect::<Vec<_>>()
+    };
+    let text = state(s.doc());
+    let path = show(&mut s, true)["paths"][0].as_str().unwrap().to_string();
+    let drawn = state(s.doc());
+    assert_eq!(changes(&mut s, &text), [(Area::Diagram, ChangeKind::Added, "size = medium".to_string())], "the diagram's change alone");
+    let sides = diagram_sides(&NOTATIONS, &text, &drawn, Uuid::parse(&d).unwrap(), |_| {}).unwrap().unwrap();
+    let layout = [Placed { id: Uuid::parse(&path).unwrap(), kind: Placing::Placed, name: Some("size = medium".into()), line: true }];
+    assert_eq!((sides.apart.model, sides.apart.layout, sides.apart.itself), (vec![], layout.to_vec(), false));
+    show(&mut s, false);
+    assert_eq!(changes(&mut s, &drawn), [(Area::Diagram, ChangeKind::Removed, "size = medium".to_string())]);
+    assert_eq!(changes(&mut s, &text), [], "drawn and listed again is no change");
+}
+
 /// A diagram that shows a value's type, or no longer, reads in a comparison as that diagram's change
 /// alone, with the values by their object and attribute, never as a tag's nor the model's (AR-953):
 /// as the tag is first made, as it lists another and as it lists none. Opened, the change marks the

@@ -1,0 +1,153 @@
+//! A slot drawn as a path in the shell (AR-951): its Properties, its check in the slot editor, and
+//! Delete on it.
+
+use std::collections::BTreeMap;
+
+use archforge_mof::{Obj, Uuid};
+use archforge_shell_api::testing::TestContext;
+use serde_json::{Value as Json, json};
+
+use super::slots::{Panel, press};
+use super::{Appearance, NotationUi as _, UmlUi, context, ids, open, properties, revision, run, select, set_language};
+use crate::uml_slot_paths::{OBJECT_ID, SHOWN_ID, VALUE_ID};
+use crate::uml_slots::SLOT_ID;
+
+type Ids = BTreeMap<&'static str, Uuid>;
+
+/// UML 2.5.1's Figure 9.32: in Shapes, Window, whose size is an Area, `: Window` and `medium : Area`
+/// on the diagram Shapes, open, the Window's size set to medium.
+fn window() -> (TestContext, Ids) {
+    let mut tc = context();
+    let mut made = Ids::new();
+    let mut add = |tc: &mut TestContext, key: &'static str, cmd: &str, params: Json| -> String {
+        let out = run(tc, cmd, params).unwrap_or_else(|e| panic!("{cmd} {key}: {e}"));
+        let id = out["id"].as_str().unwrap().to_string();
+        made.insert(key, Uuid::parse(&id).unwrap());
+        id
+    };
+    let shapes = add(&mut tc, "Shapes", "uml.package.add", json!({ "name": "Shapes" }));
+    let window = add(&mut tc, "Window", "uml.class.add", json!({ "package": shapes, "name": "Window" }));
+    let area = add(&mut tc, "Area", "uml.class.add", json!({ "package": shapes, "name": "Area" }));
+    add(&mut tc, "size", "uml.attribute.add", json!({ "class": window, "name": "size", "type": area }));
+    let a_window = add(&mut tc, "window", "uml.object.add", json!({ "package": shapes, "name": "", "classifiers": [window] }));
+    let medium = add(&mut tc, "medium", "uml.object.add", json!({ "package": shapes, "name": "medium", "classifiers": [area] }));
+    run(&mut tc, "uml.slot.set", json!({ "object": a_window, "feature": "size", "values": [medium] })).unwrap();
+    let d = add(&mut tc, "diagram", "diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": shapes, "name": "Shapes" }));
+    for (o, x) in [(&a_window, 80), (&medium, 480)] {
+        run(&mut tc, "diagram.place", json!({ "diagram": d, "element": o, "x": x, "y": 80 })).unwrap();
+    }
+    open(&mut tc, made["diagram"]);
+    (tc, made)
+}
+
+fn show_path(tc: &mut TestContext, made: &Ids, show: bool) -> Json {
+    let params = json!({ "diagram": made["diagram"].to_string(), "object": made["window"].to_string(), "feature": "size", "show": show });
+    run(tc, "uml.slot.show-path", params).unwrap()
+}
+
+/// The value of the Window's size, which the path is drawn for.
+fn value(tc: &TestContext, made: &Ids) -> Obj {
+    let st = tc.session.as_ref().unwrap().doc();
+    let s = archforge_uml::objects::slots(st, st.by_uuid(made["window"]).unwrap())[0];
+    st.list(s, archforge_uml::slot::VALUE).unwrap()[0].as_ref().unwrap()
+}
+
+fn paths(tc: &TestContext, made: &Ids) -> usize {
+    let st = tc.session.as_ref().unwrap().doc();
+    archforge_diagram::commands::edges_showing(st, st.by_uuid(made["diagram"]).unwrap(), value(tc, made)).len()
+}
+
+fn size_values(tc: &mut TestContext, made: &Ids) -> Json {
+    let out = run(tc, "uml.slot.list", json!({ "object": made["window"].to_string() })).unwrap();
+    out["features"].as_array().unwrap().iter().find(|f| f["name"] == "size").unwrap()["values"].clone()
+}
+
+fn select_path(tc: &mut TestContext, made: &Ids) {
+    let v = value(tc, made);
+    let id = tc.session.as_ref().unwrap().doc().uuid(v).unwrap();
+    select(tc, &id.to_string());
+}
+
+/// The path selected says what it is, `Slot size of : Window`, under `Slot as a path · to medium :
+/// Area · this diagram`, its panel the Slot's, never a value's generic one: the object holding the
+/// slot, the object its value names and the check that draws it as a path, each a row of its own.
+#[test]
+fn a_path_selected_says_what_it_is() {
+    let (mut tc, made) = window();
+    show_path(&mut tc, &made, true);
+    let v = value(&tc, &made);
+    let st = tc.session.as_ref().unwrap().doc();
+    let words = UmlUi.words(st, v).unwrap();
+    assert_eq!(
+        (words.name.as_str(), words.kind.as_str(), words.word.as_str()),
+        ("Slot size of : Window", "Slot as a path · to medium : Area · this diagram", "Slot")
+    );
+    assert_eq!(UmlUi.heading(st, v).as_deref(), Some("Slot"));
+    set_language("de");
+    assert_eq!(UmlUi.words(st, v).unwrap().name, "Slot size von : Window");
+    set_language("en");
+    select_path(&mut tc, &made);
+    let h = properties(tc, Appearance::Light, egui::vec2(900.0, 900.0));
+    assert_eq!(ids(&h), [OBJECT_ID, VALUE_ID, SHOWN_ID]);
+}
+
+/// Unticked in the path's Properties, the slot is listed on the card again, in one step, its value
+/// kept, and its object selected; the object's slot editor ticks it on again.
+#[test]
+fn the_check_switches_between_the_path_and_the_row() {
+    let (mut tc, made) = window();
+    show_path(&mut tc, &made, true);
+    select_path(&mut tc, &made);
+    let said = size_values(&mut tc, &made);
+    let mut h: Panel = properties(tc, Appearance::Light, egui::vec2(900.0, 900.0));
+    let was = revision(h.state());
+    press(&mut h, SHOWN_ID);
+    assert_eq!((paths(h.state(), &made), revision(h.state())), (0, was + 1), "one step");
+    assert_eq!(size_values(h.state_mut(), &made), said, "the value stays");
+    let selected = h.state().session.as_ref().unwrap().view().selection.clone();
+    let st = h.state().session.as_ref().unwrap().doc();
+    assert_eq!(selected, [st.by_uuid(made["window"]).unwrap()], "its object selected");
+    h.run();
+    let check = format!("{SLOT_ID}.{}.path", made["size"]);
+    assert!(ids(&h).contains(&check), "the slot editor offers the check: {:?}", ids(&h));
+    press(&mut h, &check);
+    assert_eq!((paths(h.state(), &made), revision(h.state())), (1, was + 2), "drawn as a path again");
+}
+
+/// The slot editor offers the check only for a slot naming an object the open diagram shows.
+#[test]
+fn the_slot_editor_offers_the_path_only_where_one_can_be_drawn() {
+    let (mut tc, made) = window();
+    select(&mut tc, &made["window"].to_string());
+    let check = format!("{SLOT_ID}.{}.path", made["size"]);
+    let medium_card = {
+        let st = tc.session.as_ref().unwrap().doc();
+        let node = archforge_diagram::views_of(st, st.by_uuid(made["medium"]).unwrap()).2[0];
+        st.uuid(node).unwrap().to_string()
+    };
+    let mut h: Panel = properties(tc, Appearance::Light, egui::vec2(900.0, 1400.0));
+    assert!(ids(&h).contains(&check), "medium is on the diagram");
+    run(h.state_mut(), "diagram.unplace", json!({ "nodes": [medium_card] })).unwrap();
+    h.run();
+    assert!(!ids(&h).contains(&check), "medium is off it");
+}
+
+/// Delete on a selected path takes it off the diagram, Shift held or not, as one undo step, and the
+/// value stays; nothing else selected, UML leaves Delete to the shell.
+#[test]
+fn delete_takes_a_path_off_the_diagram_and_keeps_its_value() {
+    for shift in [false, true] {
+        let (mut tc, made) = window();
+        show_path(&mut tc, &made, true);
+        let said = size_values(&mut tc, &made);
+        select_path(&mut tc, &made);
+        let was = revision(&tc);
+        assert!(tc.cx(|cx| UmlUi.canvas_delete(cx, shift)), "UML takes the key");
+        assert_eq!((paths(&tc, &made), revision(&tc)), (0, was + 1), "one step, shift {shift}");
+        assert_eq!(size_values(&mut tc, &made), said, "the value stays");
+        tc.session.as_mut().unwrap().undo().unwrap();
+        assert_eq!(paths(&tc, &made), 1, "undone, the path is back");
+        select(&mut tc, &made["window"].to_string());
+        assert!(!tc.cx(|cx| UmlUi.canvas_delete(cx, shift)), "an object is the shell's to delete");
+    }
+}

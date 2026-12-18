@@ -851,18 +851,22 @@ fn diagram_disconnect<V: DiagramView>(ctx: &mut C<'_, V>, p: &Params) -> R {
     Ok(json!({ "removed": gone }))
 }
 
-/// The cards on its diagram of what each edge of `lines` shows, each with the height it asks while
-/// the edge is drawn.
+/// The cards on its diagram of what each edge of `lines` shows and of the two it joins, each with the
+/// height it asks while the edge is drawn.
 fn cards_of_lines<V: DiagramView>(store: &Store, view: &V, lines: &[Obj]) -> Vec<(Obj, f64)> {
-    let mut out: Vec<(Obj, f64)> = Vec::new();
+    let mut nodes: Vec<Obj> = Vec::new();
     for e in lines {
         let (Some(element), Some(d)) = (element_of(store, *e, edge::ELEMENT), diagram_of(store, *e)) else { continue };
-        let Some(card) = view.card(store, element, d) else { continue };
-        out.extend(nodes_showing(store, d, element).into_iter().map(|n| (n, f64::from(card.height()))));
+        nodes.extend(nodes_showing(store, d, element));
+        nodes.extend([edge::SOURCE, edge::TARGET].into_iter().filter_map(|end| element_of(store, *e, end)));
     }
-    out.sort_by_key(|(n, _)| *n);
-    out.dedup_by_key(|(n, _)| *n);
-    out
+    nodes.sort();
+    nodes.dedup();
+    let height = |n: Obj| {
+        let (element, d) = (element_of(store, n, node::ELEMENT)?, diagram_of(store, n)?);
+        Some((n, f64::from(view.card(store, element, d)?.height())))
+    };
+    nodes.into_iter().filter_map(height).collect()
 }
 
 /// Grows each card of `asked` still drawn whose card asks for more height now that its line is gone
@@ -1271,6 +1275,18 @@ pub fn edge_json(store: &Store, e: Obj) -> Json {
     })
 }
 
+/// The edge `e` of diagram `d` as `diagram.get` gives it: as [`edge_json`], with `title` the
+/// underlined name its line writes at its middle, as a UML link's `: frames`, and `texts` what it
+/// writes at its source end and at its target end, as a UML slot's path `[null, "size"]`, null for
+/// none.
+fn drawn_edge_json<V: DiagramView>(view: &V, store: &Store, d: Obj, e: Obj) -> Json {
+    let mut out = edge_json(store, e);
+    let line = element_of(store, e, edge::ELEMENT).and_then(|element| view.line_on(store, element, d)).unwrap_or_default();
+    out["title"] = line.title.map_or(Json::Null, |t| json!(t.text()));
+    out["texts"] = json!(line.ends.map(|end| end.text));
+    out
+}
+
 /// A diagram's id, kind, type, name and element. Its type is the kind's default when no type tag
 /// lists it, and null for a kind without types (AR-956).
 fn diagram_head<V: DiagramView>(view: &V, store: &Store, d: Obj) -> Json {
@@ -1301,7 +1317,8 @@ fn diagram_get<V: DiagramView>(ctx: &mut C<'_, V>, p: &Params) -> R {
     let mut out = diagram_head(ctx.view, ctx.doc, d);
     let nodes = ctx.doc.list(d, diagram::NODE).map_err(fail)?;
     let nodes: Vec<Json> = nodes.iter().filter_map(Value::as_ref).map(|n| node_json(ctx.view, ctx.doc, d, n, 0)).collect();
-    let edges: Vec<Json> = ctx.doc.list(d, diagram::EDGE).map_err(fail)?.iter().filter_map(Value::as_ref).map(|e| edge_json(ctx.doc, e)).collect();
+    let edges: Vec<Json> =
+        ctx.doc.list(d, diagram::EDGE).map_err(fail)?.iter().filter_map(Value::as_ref).map(|e| drawn_edge_json(ctx.view, ctx.doc, d, e)).collect();
     if let Some(o) = out.as_object_mut() {
         o.insert("style".into(), style_json(ctx.doc, d, diagram::STYLE));
         o.insert("nodes".into(), Json::Array(nodes));
@@ -1427,6 +1444,6 @@ pub fn specs<V: DiagramView>() -> Vec<CommandSpec<Store, V>> {
         ),
         cmd!(noundo "view.open-diagram", "Open diagram", &["View"], None, "diagram: string; the diagram's id", has_diagrams::<V>, view_open_diagram::<V>),
         cmd!(query "diagram.list", "List diagrams", &["Diagram"], None, "element: string = \"\"; only the diagrams of this element, or all", always, diagram_list::<V>),
-        cmd!(query "diagram.get", "Get diagram", &["Diagram"], None, "diagram: string; the diagram's id; each node comes with the title of its card, null when it draws none, and, when that title names an instance, as a UML object's does, with the rows the card lists, whatever its height, and in rows_fit whether it is tall enough to show them all, else null for both", has_diagrams::<V>, diagram_get::<V>),
+        cmd!(query "diagram.get", "Get diagram", &["Diagram"], None, "diagram: string; the diagram's id; each node comes with the title of its card, null when it draws none, and, when that title names an instance, as a UML object's does, with the rows the card lists, whatever its height, and in rows_fit whether it is tall enough to show them all, else null for both; each edge with the title its line writes at its middle, as a UML link's : frames, else null, and in texts what it writes at its source end and at its target end, null for nothing, as a UML slot's path [null, \"size\"]", has_diagrams::<V>, diagram_get::<V>),
     ]
 }

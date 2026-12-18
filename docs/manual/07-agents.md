@@ -664,7 +664,9 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   for a node that draws no card, such as a note. Read it to know what the window shows without
   asking for the element. The node of an object has `rows` too, what its card lists under the
   header, such as `^name = "Don"`, and `rows_fit`, whether the card is tall enough to show them all.
-  Both are null for any other node.
+  Both are null for any other node. Each edge has a `title` too, the underlined name its line writes
+  at its middle, such as a link's `: frames`, null for none, and `texts`, what the line writes at its
+  source end and at its target end, such as `[null, "size"]` for a slot's path.
 - **A package's default diagram**: a package's first UML structure diagram is its default from the
   moment it is made: `diagram_add` binds it in the same undo step. A second UML structure diagram leaves the default as it is, a profile's diagram is no one's
   default, and a package that has UML structure diagrams but no default gets none by adding another.
@@ -1331,6 +1333,20 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   clearing the value ends it. Given a `diagram` that shows the object, `uml_slot_list` says for each
   attribute whether that diagram is set to show its type, as `type_shown`. The setting stays while
   the card is too short for the row.
+- **A value drawn as a path**: `uml_slot_show_path` with `diagram`, `object`, `feature` and `show`
+  draws the attribute's values that name objects the diagram shows as paths, or lists them on the
+  card again (UML 2.5.1, Figure 9.32). A path is a solid line from the object's node to the named
+  object's node, with an open arrow and the attribute's name there; the card then leaves that value
+  out. The answer gives the `paths`, the ids of the edges drawn. In `diagram_get` each path is an
+  edge whose `element` is the value's id, with `texts` `[null, "size"]`. Given a `diagram`,
+  `uml_slot_list` lists each attribute's `paths` on that diagram. It is refused, with the reason,
+  when the object has no value of the attribute that names an object the diagram shows, and when the
+  diagram does not show the object. Drawing a path changes only the diagram: no value
+  changes, and one undo takes it back. `diagram_disconnect` on a path's edge takes it off the
+  diagram and keeps the value. The paths follow the values: setting the attribute to another object
+  moves the path there, or takes it away where the diagram does not show that object, and clearing
+  the attribute or removing the object named takes it too. `diagram_connect` and
+  `diagram_connect_all` never draw a path.
 - **Links**: `uml_link_add` joins objects along an association, binary or n-ary, one object at
   each end: `ends` lists the objects by id in the order of the association's ends, or as
   `{end, object}` items, the end by its place from 0 or its id. Each object is an instance of its
@@ -1353,8 +1369,10 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   diagram shows. `uml_link_reconnect` moves the link's line too, on every diagram that shows the new
   object, and takes it off the others. A link's line shows its association's arrows and diamonds and
   its ends' roles, and no multiplicity. A diagram writes the link's own name, `: frames`, while
-  exactly one end it shows has a role or a mark; nothing sets or keeps that name. The diamond's
-  `title` in `diagram_get` is the name as drawn, and empty while none is.
+  exactly one end it shows has a role or a mark, and, for a link between two objects, while the
+  diagram draws a slot's path between those objects; nothing sets or keeps that name. The `title`
+  of the diamond, or of the link's edge, in `diagram_get` is the name as drawn, and empty or null
+  while none is.
 - **What a snapshot has wrong**: `uml_object_findings`, a read-only tool, lists what objects and links
   have provably wrong against their classes. It takes an optional `package`, whose objects and links
   it lists with those of the packages inside it (the whole model when left out), and `cursor` and

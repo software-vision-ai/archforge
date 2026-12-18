@@ -3,8 +3,9 @@
 A person shows an object, an instance of their classes, on a UML structure diagram: a card headed
 by the object's underlined header, such as `don : Person`, over the values it holds. They join
 objects with links along the associations between their classes, and a link of an association class
-is a link object, a link and an object at once. Manual: `docs/manual/05-uml-class-model.md`, "Objects
-on a diagram", "Links between objects" and "Link objects".
+is a link object, a link and an object at once. A value that names another object may be drawn as a
+path instead of a row. Manual: `docs/manual/05-uml-class-model.md`, "Objects on a diagram", "Links
+between objects", "Link objects" and "Slots drawn as paths".
 
 Last run 2026-12-15 in the window (AR-942): OD-1, OD-3, OD-6, OD-7, OD-2 at 100 % zoom, and Delete
 of OD-4; and OD-11 and OD-12 (AR-953). 2026-12-16 in the window on 2a94e55e (AR-945): OD-8, OD-10,
@@ -99,6 +100,15 @@ comparison with `workspace-slot-editor`.
   on another object moves its line. Models lists it once, as an object. Saved and reopened, its card,
   tie and values are back; a comparison lists it as one link, its values in it. Agents make it with
   `uml_link_add` and give it values with `uml_slot_set`.
+- OD-27: a slot drawn as a path (AR-951, UML 2.5.1 Figure 9.32): *Show as path on this diagram* in the
+  object's Slots draws a value that names an object the diagram shows as a solid line to that object's
+  card, an open arrow and the attribute's name there, nothing at its middle, and the card stops listing
+  it. One undo step, no model change: undone, the row is back. A link between the same two objects
+  writes its name, `: frames`, while the path is drawn, though no end of it is adorned. Selected, the
+  path's Properties say *Slot size of : Window*; Delete takes the path off and keeps the value. Saved and
+  reopened, the path is back; a comparison lists it as the diagram's change alone, *size = medium*.
+  Agents switch it with `uml_slot_show_path`, and `diagram_get` gives the path as an edge of the value,
+  `texts` `[null, "size"]`, and the link's `title` `: frames`.
 
 ## How to get to it (user POV)
 
@@ -114,6 +124,8 @@ comparison with `workspace-slot-editor`.
 - A link's Properties: click its line, its diamond or a leg, or its row in Models.
 - A link object: the Link tool between objects of an association class's ends; its Properties by a
   click on its card or its line, or its row in Models.
+- A slot as a path: select the object, then *Show as path on this diagram* on the attribute's line
+  under Slots; the path's Properties by a click on the path.
 
 ## Driving it with verify-archforge
 
@@ -314,6 +326,25 @@ Then:
   lists one model row for the link object, named `don —employee/employer— acme`. Through the MCP
   bridge, `uml_link_add` with `J` and two objects answers its id and slots, and `uml_slot_set` gives it
   a salary. Compare with the offscreen screen `workspace-link-object`.
+- Slot as a path (OD-27). The model of Figure 9.32: `$V exec uml.class.add` Window as `W` and Area as
+  `A` in `P`, `$V exec uml.attribute.add "{\"class\":\"$W\",\"name\":\"size\",\"type\":\"$A\"}"`,
+  `$V exec uml.association.add "{\"from\":\"$W\",\"to\":\"$A\",\"name\":\"frames\"}"` as `F`, the
+  objects `""` of Window as `WIN` and `medium` of Area as `MED`, both placed on `D`, and
+  `$V exec uml.slot.set "{\"object\":\"$WIN\",\"feature\":\"size\",\"values\":[\"$MED\"]}"`; then
+  `uml.link.add` of `F` between them and `diagram.connect` of the link from `WIN`'s card to `MED`'s.
+  `diagram.get`: the link's edge has `"title": null`. Select `: Window`, then tick *Show as path on this
+  diagram* on size's line (`workspace.properties.slot.<size>.path`): the card loses `size = medium`, a
+  second line runs to medium with an arrow and *size* at medium, `diagram.get` lists an edge whose
+  `element` is the value's id with `"texts": [null, "size"]`, the link's edge has `"title": ": frames"`,
+  and `document.inspect` gives `"undo": "Show slot as path"`. `$V shot slot-path`. Undo: the path and
+  the name go, the row is back, in one step; redo. Click the path: Properties say *Slot size of :
+  Window* over *Slot as a path · to medium : Area · this diagram*, with the rows Object and Value and
+  the ticked check. Press Delete: the path goes, the toast says the value stays, `uml.slot.list` still
+  gives `size` `[{id, "medium"}]`, and the card lists the row again; undo. Save, close and reopen: the
+  path is back. Working changes lists one diagram row, *size = medium*, and no model row. Through the
+  MCP bridge, `uml_slot_show_path` with `"show": false` lists the row again, and with `"show": true`
+  answers the path's id in `paths`; `diagram_disconnect` on it keeps the value. Compare with the
+  offscreen screens `workspace-slot-path`, `-properties` and `-check`.
 - Compare OD-17 to OD-19 with the offscreen screens `workspace-link-figure`, `-adorned`, `-nary`,
   `-choosing` and `-drawing`, and OD-22 with `workspace-link-properties`, `-nary-properties` and `-end`.
 - Compare OD-15 with `workspace-object-picker`, `-filtered`, `-several`, `-none`, `-alike` and

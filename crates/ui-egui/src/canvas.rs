@@ -1217,7 +1217,7 @@ fn draw_edge(
         return None;
     };
     let notation = d.notations.of_element(store, element);
-    let line = notation.and_then(|nt| nt.line(store, element)).unwrap_or_default();
+    let line = notation.and_then(|nt| nt.line_on(store, element, d.diagram)).unwrap_or_default();
     let mut points = edge_points(d, e)?;
     let n = points.len();
     // A selected element marks the line its notation draws selected with it, as a selected member

@@ -9,9 +9,11 @@
 //! own, as no text says it; a value; a value no text gives back, read only until it is replaced; and
 //! a slot that can only be cleared, left over for an attribute its classifiers no longer have, or one
 //! of two a merge gave it. While a diagram that shows the object is open, a check for each slot has
-//! the object's card there write the attribute's type.
+//! the object's card there write the attribute's type, and, for a slot whose value names an object that
+//! diagram shows, a second draws it as a path (AR-951).
 //!
-//! Each change is one undo step of `uml.slot.set`, `uml.slot.clear` or `uml.slot.show-type`. What is
+//! Each change is one undo step of `uml.slot.set`, `uml.slot.clear`, `uml.slot.show-type` or
+//! `uml.slot.show-path`. What is
 //! typed ([`SlotEdit`]) is written by Enter or as the keyboard leaves its field, given up by Escape,
 //! and kept in its field with the reason under it when it is refused. Text typed under a selection
 //! that moved to another object is written where it was typed ([`finish`]), never on the object shown next.
@@ -194,6 +196,9 @@ struct Line {
     marked: bool,
     /// Whether the open diagram shows its type, while one shows the object.
     type_shown: Option<bool>,
+    /// Whether the open diagram draws its values as paths, while one shows the object and a value
+    /// naming an object it shows, or draws one so already (AR-951).
+    path_shown: Option<bool>,
 }
 
 impl Line {
@@ -254,6 +259,10 @@ fn lines(store: &Store, o: Obj, diagram: Option<Obj>, selected: Option<Obj>) -> 
             type_shown: diagram
                 .filter(|_| !of_type.is_empty() && !matches!(state, State::NotShown | State::Stuck(..)))
                 .map(|d| !archforge_uml::slot_types::shown_among(store, d, &l.slots).is_empty()),
+            path_shown: diagram.and_then(|d| {
+                let drawn = l.slots.iter().any(|s| !archforge_uml::slot_paths::paths(store, d, *s).is_empty());
+                (drawn || l.slots.iter().any(|s| archforge_uml::slot_paths::drawable(store, d, *s))).then_some(drawn)
+            }),
             of_type,
             type_id: type_id(store, f),
             state,
@@ -283,6 +292,7 @@ enum Act {
     /// Opens the menu the value at a place is picked from.
     OpenMenu(MenuId, usize),
     ShowType(bool),
+    ShowPath(bool),
 }
 
 /// What the section's controls leave and ask this frame. It is done once they are all drawn, so each
@@ -537,6 +547,26 @@ fn attribute(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, (left, width): (f32, 
         });
         if on != was {
             frame.asked.push((line.feature, Act::ShowType(on)));
+        } else if ui.memory(|m| m.has_focus(eid)) {
+            ui.memory_mut(|m| m.data.insert_temp(eid, now));
+        }
+        y += 24.0;
+    }
+    if let Some(was) = line.path_shown {
+        let (mut on, check) = (was, format!("{id}.path"));
+        let (eid, now) = (egui_id(&check), Some((frame.object, frame.diagram, was)));
+        let reached = ui.memory_mut(|m| m.data.remove_temp::<Option<(Uuid, Option<Uuid>, bool)>>(eid)).flatten();
+        if ui.memory(|m| m.has_focus(eid)) && reached.is_some() && reached != now {
+            ui.memory_mut(|m| m.surrender_focus(eid));
+        }
+        archforge_shell_api::panels::check_cx(cx, ui, p, pos2(left, y + 2.0), &check, &tr("Show as path on this diagram"), &mut on);
+        ui.ctx().accesskit_node_builder(egui_id(&check), |node| {
+            node.set_role(Role::CheckBox);
+            node.set_toggled(if was { Toggled::True } else { Toggled::False });
+            node.set_label(fmt(&tr("Show {name} as a path on this diagram"), &[("name", &line.name)]));
+        });
+        if on != was {
+            frame.asked.push((line.feature, Act::ShowPath(on)));
         } else if ui.memory(|m| m.has_focus(eid)) {
             ui.memory_mut(|m| m.data.insert_temp(eid, now));
         }
@@ -848,7 +878,7 @@ fn unpressed(cx: &Ctx, ui: &egui::Ui, frame: &mut Frame, shown: (Uuid, Option<Uu
         // Asked by the keyboard, whose control has lost it already where its values changed ([`Keyed`]), or
         // by assistive technology, which presses what it last read.
         let keyed = frame.keyed.as_ref().filter(|k| ui.memory(|m| m.has_focus(k.id))).map(|k| k.feature);
-        frame.asked.retain(|(feature, act)| same(feature) || (keyed == Some(*feature) && !matches!(act, Act::ShowType(_))));
+        frame.asked.retain(|(feature, act)| same(feature) || (keyed == Some(*feature) && !matches!(act, Act::ShowType(_) | Act::ShowPath(_))));
     }
     // A field the pointer reached holds what was not pressed, once its line changed since.
     if frame.reached
@@ -1356,6 +1386,11 @@ fn done(cx: &mut Ctx, ui: &egui::Ui, frame: Frame, diagram: Option<Uuid>) -> Vec
                 let Some(diagram) = diagram.filter(|_| !emptied(cx)) else { continue };
                 let params = json!({ "diagram": diagram.to_string(), "object": object.to_string(), "feature": feature.to_string(), "show": on });
                 run_cx(cx, "uml.slot.show-type", params).map(|_| ())
+            }
+            Act::ShowPath(on) => {
+                let Some(diagram) = diagram.filter(|_| !emptied(cx)) else { continue };
+                let params = json!({ "diagram": diagram.to_string(), "object": object.to_string(), "feature": feature.to_string(), "show": on });
+                run_cx(cx, "uml.slot.show-path", params).map(|_| ())
             }
             Act::Clear | Act::Null | Act::Pick(..) => {
                 // Once done, it takes the place of what is typed for the value picked, or for the whole

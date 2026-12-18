@@ -1278,6 +1278,7 @@ pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diag
     let standing = archforge_diagram::Standing::before(store, |c| is_relationship_kind(store, c));
     let mut gone = 0;
     for s in empty {
+        gone += archforge_diagram::remove_views_of(store, s).map_err(fail)?;
         gone += archforge_core::destroy_with_links(store, s).map_err(fail)?;
     }
     // Template parameters go before the rest, each signature left with none going with its last

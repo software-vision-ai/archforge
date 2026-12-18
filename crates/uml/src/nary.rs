@@ -113,7 +113,7 @@ pub fn node_in(store: &Store, d: Obj, element: Obj) -> Option<Obj> {
 }
 
 /// A new edge of `element` on diagram `d`, from `source` to `target`.
-fn new_edge(store: &mut Store, d: Obj, element: Obj, source: Obj, target: Obj) -> Result<Obj, CommandError> {
+pub(crate) fn new_edge(store: &mut Store, d: Obj, element: Obj, source: Obj, target: Obj) -> Result<Obj, CommandError> {
     use archforge_diagram::{EDGE, diagram, edge};
     let e = store.create(EDGE).map_err(fail)?;
     store.set(e, edge::ELEMENT, Value::Ref(element)).map_err(fail)?;

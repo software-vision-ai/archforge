@@ -1,0 +1,362 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
+
+use archforge_diagram::figure::{EndMark, Line};
+use archforge_diagram::{DIAGRAM, EDGE, Notation, ProjectView, edge};
+use archforge_engine::{CommandError, EngineError, Options, Reason, Session, SlotRule};
+use archforge_mof::{CompositeSlabs, Obj, Store, Uuid, Value, rows};
+use archforge_uml::{ALONE, INSTANCE_VALUE, STRUCTURE_DIAGRAM, UmlNotation, figures, registry, slot_paths};
+use serde_json::{Value as Json, json};
+
+type S = Session<Store, ProjectView>;
+
+fn ids(start: u64) -> Box<dyn FnMut() -> Uuid + Send> {
+    let mut n = start;
+    Box::new(move || {
+        n += 1;
+        let mut r = [0u8; 10];
+        r[2..].copy_from_slice(&n.to_be_bytes());
+        Uuid::v7(1_761_670_800_000, r)
+    })
+}
+
+fn store(start: u64) -> Store {
+    let universe = archforge_diagram::universe_with(vec![archforge_core::metamodel().unwrap(), archforge_uml::metamodel().unwrap()]).unwrap();
+    let slabs = archforge_diagram::with_slabs(
+        CompositeSlabs::new()
+            .with(archforge_core::INDEX, Box::new(archforge_core::CoreSlabs::default()))
+            .unwrap()
+            .with(archforge_uml::INDEX, Box::new(archforge_uml::UmlSlabs::default()))
+            .unwrap(),
+    )
+    .unwrap();
+    Store::new(universe, Box::new(slabs), ids(start))
+}
+
+fn session() -> S {
+    let mut st = store(0);
+    let model = st.create(archforge_core::MODEL).unwrap();
+    st.set(model, archforge_core::named_element::NAME, Value::str("Shapes")).unwrap();
+    Session::with_view(registry().unwrap(), st, 1, Options::default(), ProjectView::new(ALONE))
+}
+
+/// A session over what `s` holds, saved to rows and read back, as a project reopens.
+fn reopened(s: &S) -> S {
+    let tables: Vec<_> = archforge_core::TABLES.iter().chain(archforge_diagram::TABLES).chain(archforge_uml::TABLES).copied().collect();
+    let junctions: Vec<_> = archforge_core::JUNCTIONS.iter().chain(archforge_diagram::JUNCTIONS).chain(archforge_uml::JUNCTIONS).copied().collect();
+    let saved = rows::snapshot(s.doc(), &tables, &junctions).unwrap();
+    let mut st = store(1 << 40);
+    rows::restore(&mut st, &saved, &tables, &junctions).unwrap();
+    Session::with_view(registry().unwrap(), st, 1, Options::default(), ProjectView::new(ALONE))
+}
+
+fn answer(s: &mut S, cmd: &str, p: Json) -> Json {
+    s.execute(cmd, &p).unwrap_or_else(|e| panic!("{cmd} {p}: {e}")).value
+}
+
+fn run(s: &mut S, cmd: &str, p: Json) -> String {
+    answer(s, cmd, p)["id"].as_str().unwrap_or_default().to_string()
+}
+
+fn picture_of(st: &Store, keep: impl Fn(Obj) -> bool) -> Vec<String> {
+    let u = st.universe();
+    st.alive()
+        .filter(|o| keep(*o))
+        .map(|o| {
+            let class = st.class_of(o).unwrap();
+            let values: Vec<String> = u
+                .info(class)
+                .unwrap()
+                .stored
+                .iter()
+                .map(|p| format!("{:?}", st.list(o, *p).ok().or_else(|| st.get(o, *p).ok().map(|v| vec![v]))))
+                .collect();
+            format!("{o:?} {class:?} {:?} {values:?}", st.container(o).unwrap())
+        })
+        .collect()
+}
+
+fn picture(st: &Store) -> Vec<String> {
+    picture_of(st, |_| true)
+}
+
+/// What the model holds, without any diagram or what is drawn on one.
+fn model(st: &Store) -> Vec<String> {
+    picture_of(st, |o| st.class_of(o).ok() != Some(DIAGRAM) && archforge_diagram::diagram_of(st, o).is_none())
+}
+
+fn one_step(s: &mut S, cmd: &str, p: Json) -> Json {
+    let before = picture(s.doc());
+    let out = answer(s, cmd, p);
+    let after = picture(s.doc());
+    s.undo().unwrap();
+    assert_eq!(picture(s.doc()), before, "undo of {cmd}");
+    s.redo().unwrap();
+    assert_eq!(picture(s.doc()), after, "redo of {cmd}");
+    out
+}
+
+fn refusal(s: &mut S, cmd: &str, p: Json) -> CommandError {
+    let before = picture(s.doc());
+    match s.execute(cmd, &p) {
+        Err(EngineError::Failed { error, .. }) => {
+            assert_eq!(picture(s.doc()), before, "{cmd} {p} changed nothing");
+            error
+        }
+        Err(other) => panic!("{cmd} {p}: not a refusal: {other}"),
+        Ok(_) => panic!("{cmd} {p} was carried out; it should be refused"),
+    }
+}
+
+fn obj(st: &Store, id: &str) -> Obj {
+    st.by_uuid(Uuid::parse(id).unwrap()).unwrap()
+}
+
+fn id_of(st: &Store, o: Obj) -> String {
+    st.uuid(o).unwrap().to_string()
+}
+
+/// UML 2.5.1's Figure 9.32: a Window whose size is an Area, an association frames between the two
+/// that names neither end, and the objects `: Window` and `medium : Area`, the Window's size set to
+/// medium, both on one diagram. `small` is another Area, kept off the diagram.
+struct Window {
+    shapes: String,
+    frames: String,
+    window: String,
+    medium: String,
+    small: String,
+    d: String,
+    cards: [String; 2],
+}
+
+fn window(s: &mut S) -> Window {
+    let shapes = run(s, "uml.package.add", json!({ "name": "Shapes" }));
+    let class = |s: &mut S, name: &str| run(s, "uml.class.add", json!({ "package": shapes, "name": name }));
+    let (window_class, area) = (class(s, "Window"), class(s, "Area"));
+    run(s, "uml.attribute.add", json!({ "class": window_class, "name": "size", "type": area }));
+    run(s, "uml.attribute.add", json!({ "class": window_class, "name": "title", "type": "String" }));
+    let frames = run(s, "uml.association.add", json!({ "from": window_class, "to": area, "name": "frames" }));
+    let object = |s: &mut S, name: &str, of: &str| run(s, "uml.object.add", json!({ "package": shapes, "name": name, "classifiers": [of] }));
+    let (window, medium, small) = (object(s, "", &window_class), object(s, "medium", &area), object(s, "small", &area));
+    run(s, "uml.slot.set", json!({ "object": window, "feature": "size", "values": [medium] }));
+    let d = run(s, "diagram.add", json!({ "kind": STRUCTURE_DIAGRAM, "element": shapes, "name": "Figure 9.32" }));
+    let place = |s: &mut S, o: &str, x: i32| run(s, "diagram.place", json!({ "diagram": d, "element": o, "x": x, "y": 0 }));
+    let cards = [place(s, &window, 0), place(s, &medium, 400)];
+    Window { shapes, frames, window, medium, small, d, cards }
+}
+
+fn show_path(s: &mut S, w: &Window, d: &str, show: bool) -> Json {
+    one_step(s, "uml.slot.show-path", json!({ "diagram": d, "object": w.window, "feature": "size", "show": show }))
+}
+
+fn rows(s: &S, element: &str, d: &str) -> Vec<String> {
+    let st = s.doc();
+    let card = figures::card(st, obj(st, element), obj(st, d)).unwrap();
+    card.compartments.iter().flatten().map(|r| r.text.clone()).collect()
+}
+
+/// The paths `d` draws for the Window's size, by the edges whose element is a value.
+fn paths(s: &S, d: &str) -> Vec<Obj> {
+    let st = s.doc();
+    st.list(obj(st, d), archforge_diagram::diagram::EDGE)
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_ref)
+        .filter(|e| st.get(*e, edge::ELEMENT).unwrap().as_ref().is_some_and(|v| st.class_of(v).ok() == Some(INSTANCE_VALUE)))
+        .collect()
+}
+
+fn ends_shown(st: &Store, e: Obj) -> [String; 2] {
+    let shown = |prop| {
+        let n = st.get(e, prop).unwrap().as_ref().unwrap();
+        id_of(st, st.get(n, archforge_diagram::node::ELEMENT).unwrap().as_ref().unwrap())
+    };
+    [shown(edge::SOURCE), shown(edge::TARGET)]
+}
+
+fn values(s: &mut S, w: &Window) -> Json {
+    let out = answer(s, "uml.slot.list", json!({ "object": w.window }));
+    out["features"].as_array().unwrap().iter().find(|f| f["name"] == "size").unwrap()["values"].clone()
+}
+
+/// No edge lost the element it shows: every value that went took its path along.
+fn no_edge_lost_its_element(st: &Store) {
+    let lost = st.alive().filter(|o| st.class_of(*o).ok() == Some(EDGE)).filter(|e| st.get(*e, edge::ELEMENT).unwrap().as_ref().is_none()).count();
+    assert_eq!(lost, 0, "an edge without its element");
+}
+
+/// Drawing a slot as a path is one undo step that changes the diagram alone: the model reads the
+/// same, the path runs from the object holding the slot to the one its value names, solid, an open
+/// arrow and the attribute's name at the target and nothing at its middle, and the card stops
+/// listing the slot. Drawing it as text again brings the row back, the value untouched.
+#[test]
+fn a_slot_drawn_as_a_path_changes_the_diagram_alone() {
+    let mut s = session();
+    let w = window(&mut s);
+    run(&mut s, "uml.slot.set", json!({ "object": w.window, "feature": "title", "values": ["Main"] }));
+    assert_eq!(rows(&s, &w.window, &w.d), ["size = medium", "title = \"Main\""]);
+    let before = model(s.doc());
+    let out = show_path(&mut s, &w, &w.d, true);
+    assert_eq!(model(s.doc()), before, "no model element changed");
+    let [path] = paths(&s, &w.d)[..] else { panic!("one path") };
+    let st = s.doc();
+    assert_eq!(out["paths"], json!([id_of(st, path)]), "answered with the path's id");
+    assert_eq!(ends_shown(st, path), [w.window.clone(), w.medium.clone()], "from the Window to medium");
+    let value = st.get(path, edge::ELEMENT).unwrap().as_ref().unwrap();
+    assert_eq!(slot_paths::ends(st, value).map(|(a, b)| [id_of(st, a), id_of(st, b)]), Some([w.window.clone(), w.medium.clone()]));
+    let line: Line = UmlNotation.line_on(st, value, obj(st, &w.d)).unwrap();
+    assert_eq!(line.ends.each_ref().map(|e| e.mark), [EndMark::None, EndMark::OpenArrow]);
+    assert_eq!(line.ends.each_ref().map(|e| e.text.as_deref()), [None, Some("size")], "the attribute's name at the target");
+    assert!(!line.dashed && line.title.is_none() && line.keyword.is_none(), "solid, nothing at its middle: {line:?}");
+    assert_eq!(UmlNotation.slot_text(st, value, "to_end"), "size", "what a moved label says");
+    assert_eq!(rows(&s, &w.window, &w.d), ["title = \"Main\""], "the card stops listing size");
+    show_path(&mut s, &w, &w.d, false);
+    assert_eq!(model(s.doc()), before, "still no model element changed");
+    assert!(paths(&s, &w.d).is_empty());
+    assert_eq!(rows(&s, &w.window, &w.d), ["size = medium", "title = \"Main\""], "the row comes back");
+}
+
+/// A path taken away by itself, by diagram.disconnect or with the card at its end, leaves the value
+/// as it was, and the card lists it again, grown to show it.
+#[test]
+fn taking_a_path_away_keeps_the_value() {
+    let mut s = session();
+    let w = window(&mut s);
+    let said = values(&mut s, &w);
+    show_path(&mut s, &w, &w.d, true);
+    let path = id_of(s.doc(), paths(&s, &w.d)[0]);
+    let st = s.doc();
+    let card = obj(st, &w.cards[0]);
+    let low = figures::card(st, obj(st, &w.window), obj(st, &w.d)).unwrap().height().max(20.0);
+    let width = archforge_diagram::grid::bounds_of(st, card).width;
+    run(&mut s, "diagram.resize", json!({ "node": w.cards[0], "width": width, "height": low }));
+    let st = s.doc();
+    let needed = figures::card(st, obj(st, &w.window), obj(st, &w.d)).unwrap().height();
+    assert!(f64::from(needed) <= archforge_diagram::grid::bounds_of(st, card).height, "as low as its card without the row");
+    one_step(&mut s, "diagram.disconnect", json!({ "edge": path }));
+    assert_eq!(values(&mut s, &w), said, "the value stays");
+    assert_eq!(rows(&s, &w.window, &w.d), ["size = medium"]);
+    let st = s.doc();
+    let needed = figures::card(st, obj(st, &w.window), obj(st, &w.d)).unwrap().height();
+    assert!(f64::from(needed) > f64::from(low), "the row asks for room");
+    assert!(archforge_diagram::grid::bounds_of(st, card).height >= f64::from(needed), "the card grew to show the row again");
+    show_path(&mut s, &w, &w.d, true);
+    one_step(&mut s, "diagram.unplace", json!({ "nodes": [w.cards[1]] }));
+    assert!(paths(&s, &w.d).is_empty(), "the path went with medium's card");
+    assert_eq!(values(&mut s, &w), said, "the value stays");
+    assert_eq!(rows(&s, &w.window, &w.d), ["size = medium"]);
+    no_edge_lost_its_element(s.doc());
+}
+
+/// A link between the two objects writes its name, `: frames`, while the diagram draws the slot's
+/// path between them, though no end of it is adorned, so the link and the path read apart (L3). The
+/// rule reads the diagram: another diagram of the same link without the path leaves the name out.
+#[test]
+fn a_link_writes_its_name_while_a_path_joins_its_objects() {
+    let mut s = session();
+    let w = window(&mut s);
+    let link = run(&mut s, "uml.link.add", json!({ "association": w.frames, "ends": [w.window, w.medium] }));
+    let connect = |s: &mut S, d: &str, cards: &[String]| {
+        run(s, "diagram.connect", json!({ "diagram": d, "element": link, "source": cards[0], "target": cards[1] }))
+    };
+    connect(&mut s, &w.d, &w.cards);
+    let other = run(&mut s, "diagram.add", json!({ "kind": STRUCTURE_DIAGRAM, "element": w.shapes, "name": "Other" }));
+    let others: Vec<String> = [&w.window, &w.medium]
+        .iter()
+        .enumerate()
+        .map(|(i, o)| run(&mut s, "diagram.place", json!({ "diagram": other, "element": o, "x": 400 * i, "y": 0 })))
+        .collect();
+    connect(&mut s, &other, &others);
+    let title = |s: &S, d: &str| {
+        let st = s.doc();
+        UmlNotation.line_on(st, obj(st, &link), obj(st, d)).unwrap().title.map(|t| t.text().into_owned())
+    };
+    assert_eq!(title(&s, &w.d), None, "no end adorned, no path");
+    show_path(&mut s, &w, &w.d, true);
+    assert_eq!(title(&s, &w.d).as_deref(), Some(": frames"), "the path joins the link's objects");
+    assert_eq!(title(&s, &other), None, "the other diagram draws no path");
+    let drawn = answer(&mut s, "diagram.get", json!({ "diagram": w.d }));
+    let edge = |id: &str| drawn["edges"].as_array().unwrap().iter().find(|e| e["element"] == id).unwrap().clone();
+    assert_eq!(edge(&link)["title"], json!(": frames"), "diagram.get says the link's name");
+    let value = id_of(s.doc(), s.doc().get(paths(&s, &w.d)[0], edge::ELEMENT).unwrap().as_ref().unwrap());
+    assert_eq!((edge(&value)["title"].clone(), edge(&value)["texts"].clone()), (Json::Null, json!([null, "size"])), "and the path's words");
+    show_path(&mut s, &w, &w.d, false);
+    assert_eq!(title(&s, &w.d), None, "the path gone, the name goes");
+}
+
+/// The paths follow the slot's values: a value naming another object moves its path to that object's
+/// card where the diagram shows it, and takes it away where it does not; clearing the slot, or
+/// removing the object a value names, takes the paths along, never leaving an edge without its element.
+#[test]
+fn a_slots_paths_follow_its_values() {
+    let mut s = session();
+    let w = window(&mut s);
+    let small = run(&mut s, "diagram.place", json!({ "diagram": w.d, "element": w.small, "x": 0, "y": 400 }));
+    show_path(&mut s, &w, &w.d, true);
+    one_step(&mut s, "uml.slot.set", json!({ "object": w.window, "feature": "size", "values": [w.small] }));
+    let [path] = paths(&s, &w.d)[..] else { panic!("one path") };
+    assert_eq!(ends_shown(s.doc(), path), [w.window.clone(), w.small.clone()], "the path moved to small");
+    assert_eq!(rows(&s, &w.window, &w.d), Vec::<String>::new());
+    run(&mut s, "diagram.unplace", json!({ "nodes": [small] }));
+    run(&mut s, "uml.slot.set", json!({ "object": w.window, "feature": "size", "values": [w.medium] }));
+    assert!(paths(&s, &w.d).is_empty(), "the diagram drew no path any more");
+    show_path(&mut s, &w, &w.d, true);
+    one_step(&mut s, "uml.slot.clear", json!({ "object": w.window, "feature": "size" }));
+    assert!(paths(&s, &w.d).is_empty(), "cleared with its values");
+    no_edge_lost_its_element(s.doc());
+    run(&mut s, "uml.slot.set", json!({ "object": w.window, "feature": "size", "values": [w.medium] }));
+    show_path(&mut s, &w, &w.d, true);
+    one_step(&mut s, "element.remove", json!({ "ids": [w.medium] }));
+    assert!(paths(&s, &w.d).is_empty(), "the value went with medium, and its path");
+    no_edge_lost_its_element(s.doc());
+}
+
+/// The choice is kept with the diagram: reopened, the path is there and the card leaves the row out.
+#[test]
+fn a_path_is_kept_with_the_project() {
+    let mut s = session();
+    let w = window(&mut s);
+    show_path(&mut s, &w, &w.d, true);
+    let s = reopened(&s);
+    assert_eq!(paths(&s, &w.d).len(), 1);
+    assert_eq!(rows(&s, &w.window, &w.d), Vec::<String>::new());
+}
+
+/// Only uml.slot.show-path draws a path: diagram.connect-all leaves the values on the card, and
+/// uml.slot.list with the diagram names the paths it draws.
+#[test]
+fn only_show_path_draws_a_path() {
+    let mut s = session();
+    let w = window(&mut s);
+    run(&mut s, "diagram.connect-all", json!({ "diagram": w.d }));
+    assert!(paths(&s, &w.d).is_empty(), "connect-all drew no path");
+    assert_eq!(rows(&s, &w.window, &w.d), ["size = medium"]);
+    show_path(&mut s, &w, &w.d, true);
+    let path = id_of(s.doc(), paths(&s, &w.d)[0]);
+    let listed = answer(&mut s, "uml.slot.list", json!({ "object": w.window, "diagram": w.d }));
+    let size = listed["features"].as_array().unwrap().iter().find(|f| f["name"] == "size").unwrap().clone();
+    assert_eq!(size["paths"], json!([path]));
+    let title = listed["features"].as_array().unwrap().iter().find(|f| f["name"] == "title").unwrap().clone();
+    assert_eq!(title["paths"], json!([]));
+}
+
+/// A path needs a value naming an object the diagram shows: a slot of text, a slot the object does
+/// not have, and a value whose object is off the diagram are refused, typed; so is a diagram without
+/// the object.
+#[test]
+fn a_path_needs_an_object_on_the_diagram() {
+    let mut s = session();
+    let w = window(&mut s);
+    let no_path = |feature: &str| Some(Reason::SlotRefused { object: ": Window".into(), feature: feature.into(), why: SlotRule::NoPath });
+    let ask = |d: &str, feature: &str| json!({ "diagram": d, "object": w.window, "feature": feature, "show": true });
+    run(&mut s, "uml.slot.set", json!({ "object": w.window, "feature": "title", "values": ["Main"] }));
+    assert_eq!(refusal(&mut s, "uml.slot.show-path", ask(&w.d, "title")).reason, no_path("title"), "text names no object");
+    run(&mut s, "uml.slot.clear", json!({ "object": w.window, "feature": "title" }));
+    let e = refusal(&mut s, "uml.slot.show-path", ask(&w.d, "title"));
+    assert_eq!((e.key.as_deref(), e.reason), (Some("feature"), no_path("title")), "no slot at all");
+    run(&mut s, "diagram.unplace", json!({ "nodes": [w.cards[1]] }));
+    assert_eq!(refusal(&mut s, "uml.slot.show-path", ask(&w.d, "size")).reason, no_path("size"), "medium is off the diagram");
+    let empty = run(&mut s, "diagram.add", json!({ "kind": STRUCTURE_DIAGRAM, "element": w.shapes, "name": "Empty" }));
+    let e = refusal(&mut s, "uml.slot.show-path", ask(&empty, "size"));
+    assert_eq!(e.key.as_deref(), Some("diagram"));
+    assert!(matches!(e.reason, Some(Reason::NotOnDiagram { .. })), "{:?}", e.reason);
+}

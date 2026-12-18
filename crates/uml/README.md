@@ -348,7 +348,7 @@ AR-943; an Integer's or an UnlimitedNatural's whole number past a signed 64-bit 
 written `null`, and a default a file holds as one kept by every edit that types no text for it; a value no text typed in its
 place keeps whole, an expression, an opaque expression in several bodies or a language, a time or duration value, an
 interval or, but in an object's slot that takes objects, one naming an object, told by `read_only` with its metaclass and what it says, AR-952),
-`slots::{specs, slottable_features, object_type, candidates, listed, Listed, read_values, read_back, read_back_within, converts, set_slot, ReadBack}` (AR-952: `uml.slot.{set, clear, list, show-type}`; an object's values for
+`slots::{specs, slottable_features, object_type, candidates, listed, Listed, read_values, read_back, read_back_within, converts, set_slot, ReadBack}` (AR-952: `uml.slot.{set, clear, list, show-type, show-path}`; an object's values for
 the features of its classifiers; `slottable_features` gives those an object of some classifiers may have a slot for, UML's
 `Classifier::allSlottableFeatures`: each classifier's own attributes and ends it owns, an association class's ends, then
 what it inherits at any depth, the nearest first, private attributes included and an association class's private ends
@@ -376,13 +376,25 @@ slot is left over for, marked not slottable, and, given a `diagram` that shows t
 one's type, `type_shown`; `listed` gives an interface the same rows, whose values `read_back_within` reads no further than
 asked (AR-954); `uml.slot.show-type` has a UML structure diagram show the type of one feature of an object it
 shows, or not, refused as `Reason::NotOnDiagram` where it does not show the object and with `SlotRule::HasNoneToShow`
-without a slot (AR-953); only an object's slots, never a link's, a stereotype application's or a
+without a slot (AR-953); `uml.slot.show-path` has a UML structure diagram draw one feature's values
+that name objects it shows as paths, or list them on the card again, answering the edges in `paths`, refused as
+`Reason::NotOnDiagram` where it does not show the object and with `SlotRule::NoPath` when no value names an object it
+shows, and `uml.slot.list` with a `diagram` gives each feature's `paths` there (AR-951); only an object's slots, never a link's, a stereotype application's or a
 literal's),
 `slot_types::{TAG_MARK, is_key, is_tag, shown_among, by_diagram}` (AR-953: the slots whose type a diagram shows, its layout and never
 a property of the slot, kept in a marked core tag per diagram and slot (`archforge_diagram::marked`), named
 `archforge.slot-types.<diagram id>.<slot id>`, so two branches' choices for two slots are both kept once merged, and a release without it opens the project and draws the rows without types; a slot
 leaves its tags as it, its object, its feature or the last object it names is removed, and undo brings it back; a tag whose diagram is gone is
 read by nothing; an object taken off a diagram keeps its types for when it is placed there again),
+`slot_paths::{ends, feature, slot_of, joins, drawn, paths, drawable, diagrams}` (AR-951, UML 2.5.1 Figure 9.32: a slot's value
+that names an object, drawn as a path, a diagram edge whose element is the InstanceValue, from the node of the object holding
+the slot to the node of the object named, the layout of that diagram alone and no property of the model; a slot is drawn as a
+path where its values have such edges, and `uml.slot.show-path` alone draws them, as `connects` leaves the value out, so
+`diagram.connect` and `diagram.connect-all` never do; `diagram.disconnect` takes one away and keeps the value; a value
+removed takes its edges first, and a slot set again moves its paths onto the objects it names now where the diagram shows
+them; `ends` a value's two objects, `feature` the attribute written at the target end, `slot_of` the slot a value drawn as
+a path belongs to, `joins` whether a path joins two objects on a diagram, `drawn` and `paths` a slot's values and edges
+there, `drawable` whether one of its values names an object there, `diagrams` those where it is drawn),
 `links::{specs, is_link, association_of, links, links_of, all_links, link_ends, end_slots, end_word, association_text, candidates, row_text,
 add_link, reconnect, is_nary, leg_of, Leg, line_ends, offers, Offer, is_link_object, NO_LINKS}` (AR-964: `uml.link.{add, reconnect, list}`; an InstanceSpecification a package
 holds and an association or an association class classifies, with a slot per member end naming the object there; `uml.link.add` answers with the
@@ -420,7 +432,9 @@ modules: `selects_as` an n-ary association's end as its association (`nary::asso
 and an n-ary link's slot as its link (`links::leg_of`),
 `drawn_selected_with` a qualifier's association, its line and an association class's card
 (`qualifiers::association_of`, AR-803), `line_handles` none for
-an n-ary leg and an association class's line beside its card, `drawn_as_card` no binary
+an n-ary leg, an association class's line beside its card and a slot's path (AR-951), `line_on` a
+binary link's line with its underlined name while a slot's path joins its objects on that diagram, the
+second name rule (`figures::line_on`, AR-951), `drawn_as_card` no binary
 association or link, `drawn_behind` a package and `is_label` a generalization set
 (`generalization_sets::is_set`).
 

@@ -272,7 +272,7 @@ pub(crate) fn slot_holding(store: &Store, v: Obj) -> Option<Obj> {
 /// slot (AR-955). It gives how many elements went.
 pub(crate) fn destroy_value(store: &mut Store, v: Obj) -> Result<usize, Invalid> {
     let slot = slot_holding(store, v);
-    let gone = store.destroy(v)?;
+    let gone = archforge_diagram::remove_views_of(store, v)? + store.destroy(v)?;
     match slot.filter(|s| values_of(store, *s).next().is_none()) {
         Some(s) => Ok(gone + archforge_core::destroy_with_links(store, s)?),
         None => Ok(gone),
@@ -558,15 +558,24 @@ fn shortened(name: &str, most: usize) -> Cow<'_, str> {
 /// starts with a quote has a `\` before it. A slot without a value ends at `=`. A line break in it is
 /// written `↵`, so it is one line.
 pub fn slot_text(store: &Store, s: Obj) -> String {
-    slot_words(store, s, None, false, false, usize::MAX).0
+    slot_words(store, s, None, false, false, usize::MAX, &BTreeSet::new()).0
 }
 
 /// [`slot_text`] with what an object's card adds (UML 2.5.1 §9.8.4): `^` before an `inherited`
 /// feature, ` : Type` after a `typed` one that has a type, `^age : Integer = 42`, and the feature as
-/// `named` where its own name does not tell it apart ([`named_apart`]). Once it holds
-/// `chars` characters no further value is read, nor more of a name or a string, so a row cut shorter writes
-/// the same. Gives with it how many bytes are before ` = `.
-pub(crate) fn slot_words(store: &Store, s: Obj, named: Option<&str>, inherited: bool, typed: bool, chars: usize) -> (String, usize) {
+/// `named` where its own name does not tell it apart ([`named_apart`]), and without the values
+/// `drawn` as paths ([`crate::slot_paths`]). Once it holds `chars` characters no further value is
+/// read, nor more of a name or a string, so a row cut shorter writes the same. Gives with it how many
+/// bytes are before ` = `.
+pub(crate) fn slot_words(
+    store: &Store,
+    s: Obj,
+    named: Option<&str>,
+    inherited: bool,
+    typed: bool,
+    chars: usize,
+    drawn: &BTreeSet<Obj>,
+) -> (String, usize) {
     // A break of two characters is written as one, so twice as many are read: cut there, the row is still
     // longer than `chars` and reads as cut.
     let read = chars.saturating_mul(2);
@@ -587,7 +596,7 @@ pub(crate) fn slot_words(store: &Store, s: Obj, named: Option<&str>, inherited: 
     text.push_str(" =");
     let mut written = text.chars().count();
     let several = values_of(store, s).nth(1).is_some() || feature.is_none_or(|f| crate::modifiers::bounds(store, f).1 != Some(1));
-    for (at, v) in values_of(store, s).enumerate() {
+    for (at, v) in values_of(store, s).filter(|v| !drawn.contains(v)).enumerate() {
         if written >= read {
             break;
         }
@@ -895,6 +904,7 @@ fn object_set(ctx: &mut C<'_>, p: &Params) -> R {
                         st.push(o, instance_specification::CLASSIFIER, Value::Ref(*c))?;
                     }
                     for s in &empty {
+                        archforge_diagram::remove_views_of(st, *s)?;
                         st.destroy(*s)?;
                     }
                     Ok(())
