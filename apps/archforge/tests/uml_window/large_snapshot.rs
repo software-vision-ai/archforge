@@ -79,6 +79,33 @@ fn arrange_and_whole_diagram_show_a_large_snapshot_whole() {
 }
 
 #[test]
+fn the_zoom_buttons_step_back_out_to_the_fitted_zoom_and_no_further() {
+    use archforge_shell_api::canvas::{ZOOM_RANGE, ZOOM_STEP};
+    let mut h = workspace_harness(ThemeKind::Light, egui::vec2(1000.0, 620.0));
+    open_snapshot(&mut h);
+    let arrange = rect_of(&h, "workspace.tools.arrange").center();
+    click(&mut h, arrange);
+    h.run();
+    let fitted = h.state().canvas.zoom;
+    assert!(fitted * ZOOM_STEP * ZOOM_STEP < ZOOM_RANGE.0, "{fitted}");
+    let press = |h: &mut Harness<'static, Shell>, button: &str| {
+        let at = rect_of(h, button).center();
+        click(h, at);
+        h.run();
+        h.state().canvas.zoom
+    };
+    press(&mut h, "workspace.zoom.in");
+    press(&mut h, "workspace.zoom.in");
+    let above = press(&mut h, "workspace.zoom.out");
+    assert!((above - fitted * ZOOM_STEP).abs() < 1e-6, "a step above {fitted}: {above}");
+    assert_eq!(h.state().canvas.notice, None, "above the fitted zoom the package stays open");
+    let back = press(&mut h, "workspace.zoom.out");
+    assert!((back - fitted).abs() < 1e-6, "back on {fitted}: {back}");
+    let again = press(&mut h, "workspace.zoom.out");
+    assert!((again - fitted).abs() < 1e-6, "no further than {fitted}: {again}");
+}
+
+#[test]
 fn a_diagram_too_large_to_show_whole_says_why() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
         let mut h = workspace_harness(theme, egui::vec2(1440.0, 900.0));

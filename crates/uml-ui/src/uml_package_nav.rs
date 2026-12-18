@@ -8,7 +8,8 @@
 //! - **In**: a selected package's Open, ⌘↓, or zooming in until one package covers
 //!   [`ENTER_COVER`] of the canvas opens the package's diagram at 100 %, its content centred.
 //! - **Out by zoom**: a package's diagram stays open until the zoom reaches its least, 10 %
-//!   ([`archforge_shell_api::canvas::ZOOM_RANGE`]); there the diagram it was entered from opens
+//!   ([`archforge_shell_api::canvas::ZOOM_RANGE`]), or Whole diagram's below it
+//!   ([`archforge_shell_api::canvas::zoom_out_floor`]); there the diagram it was entered from opens
 //!   again, even when that diagram is in another branch (Decision 4): fitted, down to 10 %, when it
 //!   no longer has a card of the package; else as it was left when that view is still sound
 //!   ([`restorable`]); else at 100 %, the package left centred (AR-668). The return takes its step
@@ -428,10 +429,10 @@ pub(crate) fn before_draw(cx: &mut Ctx, ui: &egui::Ui, r: Rect, d: Obj) {
         {
             enter_by(cx, id, now, true);
         }
-    } else if cx.canvas.zoom <= archforge_shell_api::canvas::ZOOM_RANGE.0 + f32::EPSILON {
-        // Out: the zoom has reached its least, 10 %: back the way in came, even into another
-        // branch, past diagrams deleted since; with no way in, one level up; at the root, or with
-        // no parent's default, no further.
+    } else if cx.canvas.zoom <= archforge_shell_api::canvas::zoom_out_floor(cx.canvas) + f32::EPSILON {
+        // Out: the zoom has reached its least, 10 % or Whole diagram's below it: back the way in
+        // came, even into another branch, past diagrams deleted since; with no way in, one level
+        // up; at the root, or with no parent's default, no further.
         let Ok(left) = store.uuid(here) else { return };
         let parent = archforge_uml::commands::package_of(store, here).map(|p| store.uuid(p));
         let back = take_return(cx);

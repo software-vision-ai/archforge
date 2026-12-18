@@ -631,9 +631,9 @@ as soon as nothing lies wholly inside it. A card only partly over the preview le
   it; after going in by zooming, it shows fitted to the view instead, since you left it zoomed in
   so far that the next zoom would go in again.
 - **Come back by zooming out.** A package's diagram stays open while you zoom out, down to the
-  least zoom, 10 %. Reach 10 % and the diagram you went in from opens again, even when that
-  diagram belongs to another branch of your model, as you left it, provided it has a card of the
-  package you just left. If it has none (the card was removed, or a step was skipped because its
+  least zoom, 10 %, or lower where **Whole diagram** showed it lower. Reach it and the diagram you
+  went in from opens again, even when that diagram belongs to another branch of your model, as you
+  left it, provided it has a card of the package you just left. If it has none (the card was removed, or a step was skipped because its
   diagram is gone, so you land further back), the diagram is fitted to the view instead: all of
   it shows, unless it is too wide or tall to fit even at 10 %, the least zoom; then the middle of
   it shows at 10 %, which can be empty space between its cards. While it has the card, three

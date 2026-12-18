@@ -540,6 +540,10 @@ pub struct State {
     pub zoom: f32,
     /// The canvas's size as last drawn, which the View menu's zooms keep their centre in.
     pub size: Vec2,
+    /// The zoom Whole diagram shows the diagram last drawn at, from its extent as drawn, where
+    /// that is below the zoom's range; else the range's least ([`whole_diagram_floor`]). A view
+    /// below the range zooms out to it and no further.
+    pub whole_floor: f32,
     /// True until the diagram just opened has been fitted into the canvas once.
     pub fit_pending: bool,
     /// A node the next frame brings to the canvas's centre (what the search found).
@@ -690,6 +694,7 @@ impl Default for State {
             pan: Vec2::ZERO,
             zoom: 1.0,
             size: Vec2::ZERO,
+            whole_floor: ZOOM_RANGE.0,
             fit_pending: false,
             centre_on: None,
             reopen_pending: false,
@@ -1004,15 +1009,17 @@ pub fn diagram_bounds(store: &Store, d: Obj) -> Option<Rect> {
     out
 }
 
-fn zoom_out_floor(zoom: f32) -> f32 {
-    zoom.min(ZOOM_RANGE.0)
+/// The least zoom a zoom out reaches from the view of `state`: the zoom's range's least, or below
+/// it, where the view is, Whole diagram's zoom ([`State::whole_floor`]), never above the view.
+pub fn zoom_out_floor(state: &State) -> f32 {
+    if state.zoom < ZOOM_RANGE.0 { state.whole_floor.min(state.zoom) } else { ZOOM_RANGE.0 }
 }
 
 fn zoom_about(state: &mut State, factor: f32, at: Vec2) {
     if !factor.is_finite() || factor <= 0.0 {
         return;
     }
-    let new = (state.zoom * factor).clamp(zoom_out_floor(state.zoom), ZOOM_RANGE.1);
+    let new = (state.zoom * factor).clamp(zoom_out_floor(state), ZOOM_RANGE.1);
     let ratio = new / state.zoom;
     state.pan = at - (at - state.pan) * ratio;
     state.zoom = new;
@@ -1050,10 +1057,17 @@ pub fn fit(state: &mut State, size: Vec2, bounds: Option<Rect>, least: f32) {
     }
 }
 
+/// The zoom Whole diagram shows a diagram of `bounds` at in a canvas of `size`, where that is
+/// below the zoom's range, at least [`FIT_LEAST`]; else the range's least.
+pub fn whole_diagram_floor(size: Vec2, bounds: Option<Rect>) -> f32 {
+    whole_zoom(size, bounds).map_or(ZOOM_RANGE.0, |z| z.max(FIT_LEAST).min(ZOOM_RANGE.0))
+}
+
 /// Whole diagram on the authored canvas: [`fit`] down to [`FIT_LEAST`], below the zoom's range
 /// when the diagram needs it. A diagram too large to show whole even there shows its middle,
 /// and the canvas's notice says why.
 pub fn fit_whole(state: &mut State, size: Vec2, bounds: Option<Rect>) {
+    state.whole_floor = whole_diagram_floor(size, bounds);
     fit(state, size, bounds, FIT_LEAST);
     if whole_zoom(size, bounds).is_some_and(|z| z < FIT_LEAST) {
         let least = format!("{}", (FIT_LEAST * 100.0).round());
@@ -1763,4 +1777,21 @@ fn a_diagram_too_large_for_the_least_zoom_shows_its_middle_and_says_why() {
     let middle = wide.center().to_vec2() * state.zoom + state.pan;
     assert!((middle - size / 2.0).length() < 1e-3, "its middle in the middle: {middle:?}");
     assert_eq!(state.notice.as_deref(), Some("This diagram is too large to show whole even at 1 %, so its middle is shown."));
+}
+
+#[cfg(test)]
+#[test]
+fn zooming_out_after_whole_diagram_steps_back_to_the_fitted_zoom_and_no_further() {
+    let size = vec2(1200.0, 800.0);
+    let mut state = State::default();
+    fit_whole(&mut state, size, Some(Rect::from_min_size(Pos2::ZERO, vec2(6720.0, 14_000.0))));
+    let fitted = state.zoom;
+    assert!(fitted < ZOOM_RANGE.0 / 1.25 / 1.25, "{fitted}");
+    zoom_by(&mut state, ZOOM_STEP, size / 2.0);
+    zoom_by(&mut state, ZOOM_STEP, size / 2.0);
+    zoom_by(&mut state, 1.0 / ZOOM_STEP, size / 2.0);
+    zoom_by(&mut state, 1.0 / ZOOM_STEP, size / 2.0);
+    assert!((state.zoom - fitted).abs() < 1e-6, "back on the fitted zoom {fitted}: {}", state.zoom);
+    zoom_by(&mut state, 1.0 / ZOOM_STEP, size / 2.0);
+    assert!((state.zoom - fitted).abs() < 1e-6, "and no further: {}", state.zoom);
 }
