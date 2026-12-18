@@ -852,8 +852,9 @@ fn diagram_disconnect<V: DiagramView>(ctx: &mut C<'_, V>, p: &Params) -> R {
 }
 
 /// The cards on its diagram of what each edge of `lines` shows and of the two it joins, each with the
-/// height it asks while the edge is drawn.
-fn cards_of_lines<V: DiagramView>(store: &Store, view: &V, lines: &[Obj]) -> Vec<(Obj, f64)> {
+/// height it asks while the edge is drawn and the height the canvas draws it at: its node's, and
+/// taller by the rows its lines give back ([`DiagramView::card_rows_given_back`]) up to the card's own.
+fn cards_of_lines<V: DiagramView>(store: &Store, view: &V, lines: &[Obj]) -> Vec<(Obj, f64, f64)> {
     let mut nodes: Vec<Obj> = Vec::new();
     for e in lines {
         let (Some(element), Some(d)) = (element_of(store, *e, edge::ELEMENT), diagram_of(store, *e)) else { continue };
@@ -862,25 +863,31 @@ fn cards_of_lines<V: DiagramView>(store: &Store, view: &V, lines: &[Obj]) -> Vec
     }
     nodes.sort();
     nodes.dedup();
-    let height = |n: Obj| {
+    let heights = |n: Obj| {
         let (element, d) = (element_of(store, n, node::ELEMENT)?, diagram_of(store, n)?);
-        Some((n, f64::from(view.card(store, element, d)?.height())))
+        let asks = f64::from(view.card(store, element, d)?.height());
+        let back = f64::from(view.card_rows_given_back(store, element, d));
+        let stored = crate::grid::bounds_of(store, n).height;
+        Some((n, asks, stored.max((stored + back).min(asks))))
     };
-    nodes.into_iter().filter_map(height).collect()
+    nodes.into_iter().filter_map(heights).collect()
 }
 
 /// Grows each card of `asked` still drawn whose card asks for more height now that its line is gone
 /// than it did with it, as a line that said some of its rows leaves them to the card; its width is
-/// kept, and a card that asks no more keeps its height.
-fn grow_where_lines_went<V: DiagramView>(store: &mut Store, view: &V, asked: Vec<(Obj, f64)>) -> Result<(), Invalid> {
-    for (n, before) in asked {
+/// kept. A card that asks no more keeps the height it was drawn at, up to what it asks: a card the
+/// canvas drew taller than its node, for rows a line gave back, keeps them in sight once the line is
+/// gone; any other keeps its height.
+fn grow_where_lines_went<V: DiagramView>(store: &mut Store, view: &V, asked: Vec<(Obj, f64, f64)>) -> Result<(), Invalid> {
+    for (n, before, drawn) in asked {
         let (Some(element), Some(d)) = (store.is_alive(n).then(|| element_of(store, n, node::ELEMENT)).flatten(), diagram_of(store, n)) else {
             continue;
         };
         let Some(card) = view.card(store, element, d) else { continue };
         let needed = f64::from(card.height()).min(rules::MAX_SIZE);
-        if needed > before && crate::grid::bounds_of(store, n).height < needed {
-            store.set(n, node::HEIGHT, Value::Real(needed))?;
+        let keep = if needed > before { needed } else { drawn.min(needed) };
+        if crate::grid::bounds_of(store, n).height < keep {
+            store.set(n, node::HEIGHT, Value::Real(keep))?;
         }
     }
     Ok(())

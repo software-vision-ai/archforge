@@ -626,6 +626,10 @@ impl DiagramView for ProjectView {
     fn line_on(&self, store: &Store, element: Obj, diagram: Obj) -> Option<Line> {
         self.of_element(store, element)?.line_on(store, element, diagram)
     }
+
+    fn card_rows_given_back(&self, store: &Store, element: Obj, diagram: Obj) -> f32 {
+        self.of_element(store, element).map_or(0.0, |n| n.card_rows_given_back(store, element, diagram))
+    }
 }
 
 impl SkillHost for ProjectView {

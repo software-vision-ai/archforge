@@ -38,8 +38,8 @@
 use std::collections::BTreeSet;
 
 use archforge_diagram::ProjectView;
-use archforge_engine::{CommandError, CommandSpec, Ctx, EndMisfit, Facts, Params, Reason, cmd, expected_revision_if_given};
-use archforge_mof::{Invalid, Obj, Store, Uuid, Value};
+use archforge_engine::{CommandError, CommandSpec, Ctx, EndMisfit, Facts, Params, Reason, SlotRule, cmd, expected_revision_if_given};
+use archforge_mof::{Invalid, Obj, PropId, Store, Uuid, Value};
 use serde_json::{Value as Json, json};
 
 use crate::commands::{fail, has_packages, id_of, name_of, refuse, short, text, uuid_of, what, with_article};
@@ -133,7 +133,7 @@ pub fn leg_of<S: Reads + ?Sized>(store: &S, s: Obj) -> Option<Leg> {
     let (link, _) = store.container(s).ok().flatten().filter(|(l, prop)| *prop == instance_specification::SLOT && is_nary(store, *l))?;
     let association = association_of(store, link)?;
     let end = store.get(s, slot::DEFINING_FEATURE).ok()?.as_ref().filter(|e| crate::nary::ends(store, association).contains(e))?;
-    (slot_for(store, link, end) == Some(s)).then_some(Leg { link, association, end })
+    end_held(store, link, end).is_ok_and(|held| held.slot == s).then_some(Leg { link, association, end })
 }
 
 /// What the line of `element` joins on a diagram (AR-965): a binary link's the objects at its two
@@ -141,7 +141,7 @@ pub fn leg_of<S: Reads + ?Sized>(store: &S, s: Obj) -> Option<Leg> {
 /// the diamond, to the object there. None where a file left an end without an object.
 pub fn line_ends(store: &Store, element: Obj) -> Option<(Obj, Obj)> {
     if let Some(leg) = leg_of(store, element) {
-        return Some((leg.link, named_by(store, element)?));
+        return Some((leg.link, end_object(store, leg.link, leg.end).ok()?));
     }
     let a = association_of(store, element).filter(|_| is_link(store, element))?;
     match ends_of(store, element, a).as_slice() {
@@ -150,42 +150,131 @@ pub fn line_ends(store: &Store, element: Obj) -> Option<(Obj, Obj)> {
     }
 }
 
-/// The slot of the link `l` for the end `end`, the first when a file gives it several.
-fn slot_for<S: Reads + ?Sized>(store: &S, l: Obj, end: Obj) -> Option<Obj> {
-    let slots = store.walk(l, instance_specification::SLOT).filter_map(|v| v.as_ref()).filter(|s| store.is_alive(*s));
-    slots.into_iter().find(|s| store.get(*s, slot::DEFINING_FEATURE).ok().and_then(|v| v.as_ref()) == Some(end))
-}
-
-/// The slots of the link `l`, one for each of its association's ends, in their order, none where a
-/// file left one out: what a diagram connects to draw an n-ary link's legs.
+/// The slots of the link `l`, one for each of its association's ends, in their order, none where the
+/// end has another shape ([`end_held`]): what a diagram connects to draw an n-ary link's legs.
 pub fn end_slots(store: &Store, l: Obj) -> Vec<Option<Obj>> {
     let ends = association_of(store, l).map(|a| crate::nary::ends(store, a)).unwrap_or_default();
-    ends.into_iter().map(|e| slot_for(store, l, e)).collect()
+    ends.into_iter().map(|e| end_held(store, l, e).ok().map(|held| held.slot)).collect()
 }
 
-/// The object the slot `s` names: the instance of its first value, an InstanceValue's.
-pub(crate) fn named_by(store: &Store, s: Obj) -> Option<Obj> {
-    let v = store.walk(s, slot::VALUE).next()?.as_ref().filter(|v| store.class_of(*v).ok() == Some(INSTANCE_VALUE))?;
-    store.get(v, instance_value::INSTANCE).ok()?.as_ref().filter(|o| store.is_alive(*o))
+/// What the end of a link holds where it holds other than UML gives it, one slot of one InstanceValue
+/// naming an object: a shape a file or a merge leaves, which the finding `link.end.shape` reports
+/// ([`crate::object_findings::LINK_SHAPE`]) and a command refuses to act on until it is set whole, as
+/// [`SlotRule::EndShape`]; or no slot, an end not given yet, as an object of an association class has
+/// before its ends are set, which no finding reports.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EndShape {
+    /// No slot for the end.
+    NoSlot,
+    /// So many slots for the end, two or more.
+    Slots(usize),
+    /// One slot, holding so many values: none, or two or more, a null beside an object among them.
+    Values(usize),
+    /// One slot of one value that names no object: a null, a literal, an expression, or an object
+    /// no longer there.
+    NoObject,
 }
 
-/// The ends of the link `l`, in its association's order, each with the object its slot names;
-/// none for an end with no slot, or one naming nothing, as a file may leave it.
+/// An end of a link as UML gives it: its one slot, the slot's one value and the object that names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EndHeld {
+    pub slot: Obj,
+    pub value: Obj,
+    pub object: Obj,
+}
+
+/// The end `end` of the link `l` as it holds it, or the shape it has instead. The one read of a
+/// link's end: what its line joins, its row, its card's rows, the commands that move it and the
+/// findings all go through it, so none reads a shape the others do not.
+pub fn end_held<S: Reads + ?Sized>(store: &S, l: Obj, end: Obj) -> Result<EndHeld, EndShape> {
+    let of_end = |s: &Obj| store.is_alive(*s) && store.get(*s, slot::DEFINING_FEATURE).ok().and_then(|v| v.as_ref()) == Some(end);
+    let slots: Vec<Obj> = store.walk(l, instance_specification::SLOT).filter_map(|v| v.as_ref()).filter(of_end).collect();
+    let slot = match slots.as_slice() {
+        [] => return Err(EndShape::NoSlot),
+        [s] => *s,
+        several => return Err(EndShape::Slots(several.len())),
+    };
+    let values: Vec<Obj> = store.walk(slot, slot::VALUE).filter_map(|v| v.as_ref()).collect();
+    let [value] = values.as_slice() else { return Err(EndShape::Values(values.len())) };
+    let named = (store.class_of(*value).ok() == Some(INSTANCE_VALUE)).then(|| store.get(*value, instance_value::INSTANCE).ok()?.as_ref());
+    let object = named.flatten().filter(|o| store.is_alive(*o)).ok_or(EndShape::NoObject)?;
+    Ok(EndHeld { slot, value: *value, object })
+}
+
+/// The object at the end `end` of the link `l`, or the shape the end has instead ([`end_held`]).
+pub fn end_object(store: &Store, l: Obj, end: Obj) -> Result<Obj, EndShape> {
+    end_held(store, l, end).map(|held| held.object)
+}
+
+/// The element the card at `side` of the line `e` shows, `edge::SOURCE` or `edge::TARGET`.
+pub(crate) fn shown_at(store: &Store, e: Obj, side: PropId) -> Option<Obj> {
+    let node = store.get(e, side).ok()?.as_ref()?;
+    store.get(node, archforge_diagram::node::ELEMENT).ok()?.as_ref()
+}
+
+/// A line of a link that ends at the card of another object than its end holds ([`stale_lines`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StaleLine {
+    /// The line, a binary link's or an n-ary link's leg.
+    pub line: Obj,
+    /// The end whose side of the line is elsewhere.
+    pub end: Obj,
+    /// What the card at that side shows, none for a card of nothing.
+    pub shows: Option<Obj>,
+}
+
+/// The lines of the link `l`, on every diagram, that end at a card of another object than its end
+/// holds: a binary link's line at the side of either end, its first at the source and its second at
+/// the target as `diagram.connect` draws them, and an n-ary link's leg at its card, as a merge may
+/// leave them. An end of another shape is the finding `link.end.shape`'s ([`end_held`]), not its
+/// lines'.
+pub fn stale_lines(store: &Store, l: Obj) -> Vec<StaleLine> {
+    use archforge_diagram::edge;
+    let Some(a) = association_of(store, l) else { return Vec::new() };
+    let held: Vec<(Obj, EndHeld)> = crate::nary::ends(store, a).into_iter().filter_map(|end| Some((end, end_held(store, l, end).ok()?))).collect();
+    let off = |line: Obj, side, (end, at): &(Obj, EndHeld)| {
+        let shows = shown_at(store, line, side);
+        (shows != Some(at.object)).then_some(StaleLine { line, end: *end, shows })
+    };
+    if is_nary(store, l) {
+        let legs = held.iter().flat_map(|e| archforge_diagram::views_of(store, e.1.slot).1.into_iter().map(move |leg| (leg, e)));
+        return legs.filter_map(|(leg, e)| off(leg, edge::TARGET, e)).collect();
+    }
+    let sides = |line: Obj| held.iter().zip([edge::SOURCE, edge::TARGET]).filter_map(move |(e, side)| off(line, side, e));
+    archforge_diagram::views_of(store, l).1.into_iter().flat_map(sides).collect()
+}
+
+/// The refusal, under `key`, of acting on the end `end` of the link `l`, which has `shape`
+/// ([`SlotRule::EndShape`]): what it holds, the finding that reports it, and how to mend it, several
+/// slots taken away by `uml.slot.clear` on a link object and with the link on any other, any other
+/// shape set again whole.
+pub(crate) fn shape_refusal(store: &Store, key: &str, l: Obj, end: Obj, shape: EndShape) -> CommandError {
+    let (link, role) = (object_said(store, l), end_word(store, end));
+    let holds = match shape {
+        EndShape::NoSlot => format!("{link} has no slot for its end {role}, where it has one naming one object"),
+        EndShape::Slots(n) => format!("{link} has {n} slots for its end {role}, where it has one"),
+        EndShape::Values(0) => format!("{link}'s slot for its end {role} holds no value, where it names one object"),
+        EndShape::Values(n) => format!("{link}'s slot for its end {role} holds {n} values, where it names one object"),
+        EndShape::NoObject => format!("{link}'s slot for its end {role} names no object"),
+    };
+    let mend = match shape {
+        EndShape::Slots(_) if is_link_object(store, l) => "take them away with uml.slot.clear first",
+        EndShape::Slots(_) => "remove the link with element.remove and add it again",
+        _ => "set that end first with uml.link.reconnect",
+    };
+    let said = format!("{holds} (link.end.shape); {mend}");
+    refuse(key, said).because(Reason::SlotRefused { object: link.into(), feature: role.into(), why: SlotRule::EndShape })
+}
+
+/// The ends of the link `l`, in its association's order, each with the object it holds, none where
+/// it has another shape ([`end_held`]).
 pub fn link_ends(store: &Store, l: Obj) -> Vec<(Obj, Option<Obj>)> {
     association_of(store, l).map(|a| ends_of(store, l, a)).unwrap_or_default()
 }
 
-/// The ends of the link `l` of the association `a`, as [`link_ends`] gives them, its slots read
-/// once for them all.
+/// The ends of the link `l` of the association `a`, as [`link_ends`] gives them.
 fn ends_of(store: &Store, l: Obj, a: Obj) -> Vec<(Obj, Option<Obj>)> {
-    let slots: Vec<(Obj, Obj)> = store
-        .walk(l, instance_specification::SLOT)
-        .filter_map(|v| v.as_ref())
-        .filter(|s| store.is_alive(*s))
-        .filter_map(|s| Some((store.get(s, slot::DEFINING_FEATURE).ok()?.as_ref()?, s)))
-        .collect();
-    let object_at = |e: Obj| slots.iter().find(|(feature, _)| *feature == e).and_then(|(_, s)| named_by(store, *s));
-    crate::nary::ends(store, a).into_iter().map(|e| (e, object_at(e))).collect()
+    crate::nary::ends(store, a).into_iter().map(|e| (e, end_object(store, l, e).ok())).collect()
 }
 
 /// The links with the object `o` at an end, each once, found from the values that name it: a
@@ -435,10 +524,13 @@ fn count_refusal(store: &Store, key: &str, a: Obj, given: usize) -> Option<Comma
     Some(refuse(key, said).because(Reason::EndCount { association: name.into(), ends, given }))
 }
 
-/// The slot of the link `l` for the end `end` made to name the object `o` alone, by an
-/// InstanceValue typed by the end's type; the slot made when there is none.
+/// The slot of the link `l` for the end `end`, its one when it has no more ([`EndShape::Slots`]),
+/// made to name the object `o` alone, by an InstanceValue typed by the end's type; the slot made when
+/// there is none.
 fn put_end(st: &mut Store, l: Obj, end: Obj, o: Obj) -> Result<(), Invalid> {
-    let s = match slot_for(st, l, end) {
+    let of_end = |s: &Obj| st.get(*s, slot::DEFINING_FEATURE).ok().and_then(|v| v.as_ref()) == Some(end);
+    let found = st.walk(l, instance_specification::SLOT).filter_map(|v| v.as_ref()).find(of_end);
+    let s = match found {
         Some(s) => s,
         None => {
             let s = st.create(SLOT)?;
@@ -502,34 +594,33 @@ fn make(store: &mut Store, package: Obj, a: Obj, ends: &[Obj]) -> Result<Obj, Co
 /// The end `end` of the link `l`, one of its association's ends, moved onto the object `o`: its
 /// slot names `o` alone, and is made when a file left it out. Every diagram's line of the link, or
 /// the end's leg of an n-ary one, follows onto `o`'s card, its bends dropped, and goes where the
-/// diagram does not show `o` (AR-965). Refused, changing nothing, at an end of a link object that a
-/// file gives several slots, as [`archforge_engine::SlotRule::HasSeveral`], even onto the object there
+/// diagram does not show `o` (AR-965). The slot is written whole, whatever it held ([`EndShape`]);
+/// refused under `key`, changing nothing, as
+/// [`SlotRule::EndShape`], where it has several slots, even onto the object there
 /// already; and under `object` when `o` is no object, typed as [`Reason::NotAnObject`], or no instance
-/// of the end's type, as [`Reason::EndMisfit`]. Onto the object there already, the slot's one value,
-/// it changes nothing; a slot a file gave other values beside it is left with that one alone.
-pub fn reconnect(store: &mut Store, l: Obj, end: Obj, o: Obj) -> Result<(), CommandError> {
-    if let Some(refused) = crate::slots::several_at_end(store, l, end) {
-        return Err(refused);
+/// of the end's type, as [`Reason::EndMisfit`]. Onto the object it holds already, only the lines that
+/// end elsewhere at that end move ([`stale_lines`]), the others keeping their bends; with none, it
+/// changes nothing.
+pub fn reconnect(store: &mut Store, key: &str, l: Obj, end: Obj, o: Obj) -> Result<(), CommandError> {
+    let held = end_object(store, l, end);
+    if let Err(shape @ EndShape::Slots(_)) = held {
+        return Err(shape_refusal(store, key, l, end, shape));
     }
     if let Some(refused) = end_refusal(store, "object", end, o) {
         return Err(refused);
     }
-    if names_alone(store, l, end, o) {
+    if held == Ok(o) && !stale_lines(store, l).iter().any(|stale| stale.end == end) {
         return Ok(());
     }
-    store.transaction(|st| put_end(st, l, end, o)).map_err(fail)?;
+    if held != Ok(o) {
+        store.transaction(|st| put_end(st, l, end, o)).map_err(fail)?;
+    }
     if !is_nary(store, l) {
         return reroute_lines(store, l);
     }
-    let Some(s) = slot_for(store, l, end) else { return Ok(()) };
-    crate::nary::follow_leg(store, s, Some(o))?;
-    crate::nary::draw_legs(store, l, s, o)
-}
-
-/// Whether the slot of the link `l` for `end` holds one value alone, naming `o`: the end as moving
-/// it onto `o` leaves it, and not one a file gave a second value that the first object hides.
-fn names_alone(store: &Store, l: Obj, end: Obj, o: Obj) -> bool {
-    slot_for(store, l, end).is_some_and(|s| store.walk(s, slot::VALUE).count() == 1 && named_by(store, s) == Some(o))
+    let Ok(at) = end_held(store, l, end) else { return Ok(()) };
+    crate::nary::follow_leg(store, at.slot, Some(o))?;
+    crate::nary::draw_legs(store, l, at.slot, o)
 }
 
 /// Every diagram's line of the binary link `l` moved onto the cards of the objects its ends name
@@ -683,7 +774,7 @@ fn link_reconnect(ctx: &mut C<'_>, p: &Params) -> R {
     let members = crate::nary::ends(ctx.doc, a);
     let (_, end) = end_given(ctx.doc, "end", a, &members, p.get("end").unwrap_or(&Json::Null))?;
     let o = object_given(ctx.doc, "object", p.get("object").unwrap_or(&Json::Null))?;
-    reconnect(ctx.doc, l, end, o)?;
+    reconnect(ctx.doc, "end", l, end, o)?;
     Ok(json!({ "id": uuid_of(ctx.doc, l)? }))
 }
 
@@ -698,7 +789,7 @@ fn id_json(store: &Store, o: Option<Obj>) -> Json {
 
 /// A link as `uml.link.list` gives it: its id, its association as `{id, name}` and its ends in the
 /// association's order, each `{end: {id, name}, object: {id, name}, slot: id}`, the object and the
-/// slot null where a file left the end without one.
+/// slot null where the end holds other than one slot naming one object ([`end_held`]).
 fn link_json(store: &Store, l: Obj) -> Json {
     let end = |((e, o), s): ((Obj, Option<Obj>), Option<Obj>)| json!({ "end": named_json(store, e), "object": o.map(|o| named_json(store, o)), "slot": id_json(store, s) });
     let ends: Vec<Json> = link_ends(store, l).into_iter().zip(end_slots(store, l)).map(end).collect();
@@ -744,8 +835,8 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             None,
             concat!(
                 "link: string; the link's id\n",
-                "end: integer, 0..31; which end, by its place among its association's ends from 0; a link object's end that a file gives several slots is refused until uml.slot.clear takes them\n",
-                "object: string; the id of the object the end moves onto, an instance of the end's type, of a classifier specializing it or, for an interface, of a class realizing it; the object there already changes nothing; the link's line, or that end's leg of one of three ends or more, follows it on every diagram, and goes where the diagram does not show it\n",
+                "end: integer, 0..31; which end, by its place among its association's ends from 0; set whole whatever its one slot held, made where it has none; an end with several slots, a link.end.shape finding, is refused, typed as SlotRefused EndShape, until a link object's uml.slot.clear takes them\n",
+                "object: string; the id of the object the end moves onto, an instance of the end's type, of a classifier specializing it or, for an interface, of a class realizing it; onto the object the end names already, only the lines that end at another card there move back (link.end.line), and with none it changes nothing; the link's line, or that end's leg of one of three ends or more, follows it on every diagram, and goes where the diagram does not show it\n",
                 "expected_revision: object?; the history and the revision the project state gives, {\"history\": h, \"revision\": r}; checked whenever given, and left out or null not checked"
             ),
             has_links,
@@ -757,7 +848,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             &["Link"],
             None,
             concat!(
-                "package: string?; the id of a package, whose links are listed in its order; left out, every package's, by package in Models' order, then in each package's order; each link with its id, its association as {id, name} and its ends in the association's order, each {end: {id, name}, object: {id, name}, slot: id}, the slot what diagram.connect draws the end's leg by on a link of three ends or more\n",
+                "package: string?; the id of a package, whose links are listed in its order; left out, every package's, by package in Models' order, then in each package's order; each link with its id, its association as {id, name} and its ends in the association's order, each {end: {id, name}, object: {id, name}, slot: id}, the slot what diagram.connect draws the end's leg by on a link of three ends or more; the object and the slot null at an end that names other than one object (link.end.shape)\n",
                 "object: string?; the id of an object; only the links with it at an end are listed"
             ),
             has_packages,

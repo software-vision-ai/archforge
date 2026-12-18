@@ -291,6 +291,7 @@ str		The object {object} has several slots for {feature}. Clear them first.	Das 
 str		The object {object} has no slot for {feature}, so there is nothing to clear.	Das Objekt {object} hat keinen Slot für {feature}, daher gibt es nichts zu leeren.
 str		The object {object} has no slot for {feature}, so there is no type to show.	Das Objekt {object} hat keinen Slot für {feature}, daher gibt es keinen Typ zu zeigen.
 str		No value of {feature} of the object {object} names an object on this diagram, so there is no path to draw.	Kein Wert von {feature} des Objekts {object} nennt ein Objekt in diesem Diagramm, daher gibt es keinen Pfad zu zeichnen.
+str		The link {object} does not name exactly one object at {feature}. Set or clear that end first.	Der Link {object} nennt bei {feature} nicht genau ein Objekt. Setzen oder leeren Sie dieses Ende zuerst.
 plural		A link of {association} has an object at its {n} end.	Ein Link von {association} hat an seinem {n} Ende ein Objekt.|Ein Link von {association} hat an jedem seiner {n} Enden ein Objekt.
 str		{object} is not an instance of {type}, the type of the end {end}.	{object} ist keine Instanz von {type}, dem Typ des Endes {end}.
 str		{slot} names {object} as an instance of {type}. Clear that value first.	{slot} nennt {object} als Instanz von {type}. Leeren Sie zuerst diesen Wert.
@@ -565,6 +566,8 @@ str		{object} has a slot for {feature}, which no classifier gives it	{object} ha
 str		{object} has more than one slot for {feature}	{object} hat mehr als einen Slot für {feature}
 str		{object} is no instance of {type}: {link} has it at {end}	{object} ist keine Instanz von {type}: {link} hat es am Ende {end}
 str		More links join {objects} to {end} than its multiplicity {bounds} allows	Mehr Links verbinden {objects} mit {end}, als die Multiplizität {bounds} erlaubt
+str		{link} does not name exactly one object at {end}	{link} nennt am Ende {end} nicht genau ein Objekt
+str		A line of {link} ends at {shown}, though its end {end} names {object}	Eine Linie von {link} endet bei {shown}, obwohl sein Ende {end} {object} nennt
 str		Whether the members imported into {namespace} can be told apart could not be checked	Ob die in {namespace} importierten Mitglieder unterscheidbar sind, konnte nicht geprüft werden
 str		{member} is not imported into {namespace}: it cannot be told apart from {others}	{member} wird nicht in {namespace} importiert: Es ist von {others} nicht zu unterscheiden
 str		Whether members of {namespace} hide imported ones could not be checked	Ob Mitglieder von {namespace} importierte verdecken, konnte nicht geprüft werden

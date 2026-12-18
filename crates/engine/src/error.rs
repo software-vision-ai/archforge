@@ -824,6 +824,10 @@ pub enum SlotRule {
     /// The object has no value of the feature naming an object the diagram shows, so there is no
     /// path to draw (AR-951).
     NoPath,
+    /// The link's end holds other than one slot naming one object, as a file or a merge may leave
+    /// it, which the finding `link.end.shape` reports, so it is mended before a command acts on it
+    /// (AR-946).
+    EndShape,
 }
 
 /// What does not fit in a [`Values`].

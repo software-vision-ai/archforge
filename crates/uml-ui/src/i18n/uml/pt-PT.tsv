@@ -291,6 +291,7 @@ str		The object {object} has several slots for {feature}. Clear them first.	O ob
 str		The object {object} has no slot for {feature}, so there is nothing to clear.	O objeto {object} não tem nenhuma ranhura para {feature}, por isso não há nada para limpar.
 str		The object {object} has no slot for {feature}, so there is no type to show.	O objeto {object} não tem nenhuma ranhura para {feature}, por isso não há nenhum tipo para mostrar.
 str		No value of {feature} of the object {object} names an object on this diagram, so there is no path to draw.	Nenhum valor de {feature} do objeto {object} nomeia um objeto deste diagrama, por isso não há nenhum caminho para desenhar.
+str		The link {object} does not name exactly one object at {feature}. Set or clear that end first.	A ligação {object} não nomeia exatamente um objeto em {feature}. Defina ou limpe essa extremidade primeiro.
 plural		A link of {association} has an object at its {n} end.	Uma ligação de {association} tem um objeto na sua {n} extremidade.|Uma ligação de {association} tem um objeto em cada uma das suas {n} extremidades.
 str		{object} is not an instance of {type}, the type of the end {end}.	{object} não é uma instância de {type}, o tipo da extremidade {end}.
 str		{slot} names {object} as an instance of {type}. Clear that value first.	{slot} indica {object} como instância de {type}. Limpe primeiro esse valor.
@@ -565,6 +566,8 @@ str		{object} has a slot for {feature}, which no classifier gives it	{object} te
 str		{object} has more than one slot for {feature}	{object} tem mais de uma ranhura para {feature}
 str		{object} is no instance of {type}: {link} has it at {end}	{object} não é uma instância de {type}: {link} tem-no na extremidade {end}
 str		More links join {objects} to {end} than its multiplicity {bounds} allows	Mais ligações unem {objects} a {end} do que a sua multiplicidade {bounds} permite
+str		{link} does not name exactly one object at {end}	{link} não nomeia exatamente um objeto na extremidade {end}
+str		A line of {link} ends at {shown}, though its end {end} names {object}	Uma linha de {link} termina em {shown}, embora a sua extremidade {end} nomeie {object}
 str		Whether the members imported into {namespace} can be told apart could not be checked	Não foi possível verificar se os membros importados em {namespace} se distinguem
 str		{member} is not imported into {namespace}: it cannot be told apart from {others}	{member} não é importado em {namespace}: não se distingue de {others}
 str		Whether members of {namespace} hide imported ones could not be checked	Não foi possível verificar se membros de {namespace} ocultam membros importados

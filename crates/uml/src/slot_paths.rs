@@ -246,15 +246,11 @@ pub(crate) fn draw_after(store: &mut Store, before: Obj, v: Obj) -> Result<(), C
 }
 
 /// Whether the edge `e` of a value runs from a card of the object holding its slot to one of the
-/// object the value names, the source and the target as `uml.slot.show-path` draws them.
+/// object the value names, the source and the target as `uml.slot.show-path` draws them, each side
+/// read as a link's line is ([`crate::links::stale_lines`]).
 fn joins_its_ends(store: &Store, e: Obj) -> bool {
     use archforge_diagram::edge;
     let Some((owner, named)) = store.get(e, edge::ELEMENT).ok().and_then(|v| v.as_ref()).and_then(|v| ends(store, v)) else { return false };
-    shown_at(store, e, edge::SOURCE) == Some(owner) && shown_at(store, e, edge::TARGET) == Some(named)
-}
-
-/// The element the card at `side` of the edge `e` shows, `edge::SOURCE` or `edge::TARGET`.
-fn shown_at(store: &Store, e: Obj, side: archforge_mof::PropId) -> Option<Obj> {
-    let node = store.get(e, side).ok()?.as_ref()?;
-    store.get(node, archforge_diagram::node::ELEMENT).ok()?.as_ref()
+    let shown_at = |side| crate::links::shown_at(store, e, side);
+    shown_at(edge::SOURCE) == Some(owner) && shown_at(edge::TARGET) == Some(named)
 }
