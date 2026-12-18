@@ -92,7 +92,7 @@ comparison with `workspace-slot-editor`.
 - OD-23: what an object or a link has provably wrong against its classes is badged on its card or line,
   and listed under Problems of its diagram and its package (AR-939). Retyping or narrowing an attribute
   that objects set goes through. What cannot be checked, a missing value and too few values show nothing.
-- OD-24: an object's own value (AR-926), UML 2.5.1's `streetName : String = "S. Crown Street"`
+- OD-25: an object's own value (AR-926), UML 2.5.1's `streetName : String = "S. Crown Street"`
   (Figure 9.28): set with `uml.object.set`'s `specification` or the Value field in its Properties,
   read in the form of its first classifier that reads it and refused, typed, when none does. The card
   writes it after its header, `= "S. Crown Street"`, small and in the secondary ink and not
@@ -301,7 +301,7 @@ Then:
   With German chosen in Settings the problem reads in German. Save, close and reopen: the same badges.
   Compare with the offscreen screen `workspace-slot-editor`: rex's card is badged for `chip`, which no
   class of his has, and not for `risk`, an expression.
-- A value (OD-24). Give Person `age` of Integer so the built-in types are in the model, find
+- A value (OD-25). Give Person `age` of Integer so the built-in types are in the model, find
   String's and Integer's ids with `$V exec uml.type.list '{}'`, and add `streetName` of String as `S`
   and `n` of Integer as `N`. `$V exec uml.object.set "{\"object\":\"$S\",\"specification\":\"S. Crown Street\"}"`
   answers `"specification": "S. Crown Street"`, as `uml.object.list` does; place `S` on `D` without a
@@ -317,7 +317,7 @@ Then:
   card are back. Change the value and save again: Versions, comparing the two versions, lists the
   object changed and reads the value's text, the old and the new. Through `$V mcp`,
   `uml_object_set` with `specification` answers alike, and `uml_object_list` gives it back.
-- Compare OD-24 with the offscreen screens `workspace-object-value`, which is Figure 9.28 of UML 2.5.1,
+- Compare OD-25 with the offscreen screens `workspace-object-value`, which is Figure 9.28 of UML 2.5.1,
   `workspace-object-values` and `workspace-object-value-refused`.
 - Compare OD-17 to OD-19 with the offscreen screens `workspace-link-figure`, `-adorned`, `-nary`,
   `-choosing` and `-drawing`, and OD-22 with `workspace-link-properties`, `-nary-properties` and `-end`.

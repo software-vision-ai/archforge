@@ -17,7 +17,7 @@ Manual: `docs/manual/07-agents.md`.
   `uml_object_add`, `uml_object_rename`, `uml_object_move`, `uml_object_set`, `uml_object_list`,
   `uml_object_instances` listing a classifier's instances, and `element_remove` taking an object
   with its slots, the links at it and the values that name it. `uml_object_set` also gives an object
-  its own value, `specification`, which `uml_object_list` gives back (OD-24 of
+  its own value, `specification`, which `uml_object_list` gives back (OD-25 of
   [object-diagrams.md](object-diagrams.md)). The link tools join objects along
   an association: `uml_link_add`, `uml_link_reconnect` and `uml_link_list`, with `element_remove`
   taking a link with its slots.
