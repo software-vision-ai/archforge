@@ -1528,10 +1528,12 @@ impl NotationUi for UmlUi {
     }
 
     /// Writes what was typed for an element that is no longer the selection: an association's ends
-    /// ([`crate::uml_relate::finish_ends`]) and an object's values ([`crate::uml_slots::finish`]).
+    /// ([`crate::uml_relate::finish_ends`]), an object's values ([`crate::uml_slots::finish`]) and
+    /// its own value ([`crate::uml_objects::finish_value`], AR-926).
     fn selection_moved(&self, cx: &mut Ctx, subject: Option<Uuid>) {
         crate::uml_relate::finish_ends(cx, subject);
         crate::uml_slots::finish(cx, subject);
+        crate::uml_objects::finish_value(cx, subject);
     }
 
     /// A template binding being drawn (AR-131), then a selection of several elements holding a

@@ -2791,6 +2791,20 @@ A slot's row in **Models** shows the same list with its attribute marked.
 
 <!-- picture: workspace-slot-editor light | rex : Dog selected on Kennel's object diagram. Properties lists under Slots · 6 a line for each attribute: name with its type shown on the diagram, age not shown, status Boarding, nickname null, tags with two values, risk with a locked expression and Replace…, ^alive not shown, and chip with the warning that it can only be cleared -->
 
+An object can also stand for one value of its class, as UML draws `streetName : String = "S. Crown
+Street"`. Type the value in **Value**, under the object's **Classifiers** in **Properties**, and
+press Enter or leave the field. The card writes it after the header, smaller and not underlined.
+Archforge reads it as the object's first classifier that can read it: a whole number for an
+*Integer*, *true* or *false* for a *Boolean*, any text for a *String*, without quotes, and a
+literal's name for an enumeration. For any other classifier, and for an object of none, the text
+is kept as an expression. A value that none of its classifiers reads stays in the field with the
+reason under it, and the object keeps the value it had. Empty the field to clear the value. A new
+classifier keeps the value if it reads it; while none of them does, the change is refused. On a
+card too narrow for both, the name is cut before the value. A card that you place after the value
+is set has room for both.
+
+<!-- picture: workspace-object-value light | Figure 9.28 of UML 2.5.1 on Places's object diagram: the card streetName : String, underlined, then = "S. Crown Street" after it, smaller and muted -->
+
 An agent sets values and chooses the types a diagram shows too: ask in **Chat**, or see
 [What the agent can do](07-agents.md#what-the-agent-can-do). The card lists no links: a diagram draws
 them as lines, as the next section says.

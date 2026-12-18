@@ -268,6 +268,11 @@ pub enum Reason {
     /// An object's slot names the object as an instance of its feature's type, which the object
     /// would no longer be, so it keeps its classifiers (AR-955).
     SlotNames(Box<SlotNames>),
+    /// An object's value, `value` as typed and cut short, reads as a value of none of its
+    /// `classifiers`, named in their order, so its type would conform to none of them (UML 2.5.1
+    /// §9.8.3, AR-926); `kept`, the value the object has, which the classifiers given in place of its
+    /// own would not read, so it keeps them.
+    SpecificationUnfit { value: Box<str>, classifiers: Box<[String]>, kept: bool },
     /// The association class `name` has links that are objects too, link objects, which are not
     /// made yet (AR-964).
     LinkObject { name: Box<str> },

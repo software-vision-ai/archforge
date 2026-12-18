@@ -86,6 +86,12 @@ link, and OD-22's press on the last of the three legs. Window tests in
   row that selects the association, and under *Ends · n* a field for each end with its object, picked
   from a list of the objects that the end takes. A pick moves the end and its line on every diagram in
   one undo step. The line, the diamond and each of its legs show the same panel.
+- OD-23: an object's own value (AR-926), UML 2.5.1's `streetName : String = "S. Crown Street"`
+  (Figure 9.28): set with `uml.object.set`'s `specification` or the Value field in its Properties,
+  read in the form of its first classifier that reads it and refused, typed, when none does. The card
+  writes it after its header, `= "S. Crown Street"`, small and in the secondary ink and not
+  underlined; a narrow card cuts the name before the value. A card placed after the value is set fits
+  both. One undo step; saved; a comparison names it.
 
 ## How to get to it (user POV)
 
@@ -271,6 +277,23 @@ Then:
   is amy. Click the Association row: the association is selected. On the link of three of OD-19, click
   the diamond, then each leg: every time *Ends · 3*. Save, close and reopen: the panel reads the same.
   View an earlier version: the fields read and open nothing.
+- A value (OD-23). Give Person `age` of Integer so the built-in types are in the model, find
+  String's and Integer's ids with `$V exec uml.type.list '{}'`, and add `streetName` of String as `S`
+  and `n` of Integer as `N`. `$V exec uml.object.set "{\"object\":\"$S\",\"specification\":\"S. Crown Street\"}"`
+  answers `"specification": "S. Crown Street"`, as `uml.object.list` does; place `S` on `D` without a
+  width: `diagram.get` gives `"title": "streetName : String = \"S. Crown Street\""` and a `width` of
+  about 420, and `$V shot object-value` shows the value after the underlined header, smaller and
+  muted. `$V app engine.undo '{}'` twice takes the card and the value; redo brings both. `abc` for
+  `N` is refused, saying *"abc" is no value of any of the object's classifiers, Integer*, and changes
+  nothing; `42` is kept, and `""` clears it. Select `N` and open Properties: type `three` in
+  `workspace.properties.object.value` and Enter: the field keeps it with
+  `workspace.properties.object.value.refusal` under it; `7` and Enter writes it. Reclassify `N` to
+  String with `uml.object.set`: `7` is kept, now a String. Save, close and reopen: the value and the
+  card are back. After a save, change it: Versions, Working changes names the object changed, and the
+  change opened says *What it shows changed from 7 to 8.* Through `$V mcp`, `uml_object_set` with
+  `specification` answers alike.
+- Compare OD-23 with the offscreen screens `workspace-object-value`, which is Figure 9.28 of UML 2.5.1,
+  `workspace-object-values` and `workspace-object-value-refused`.
 - Compare OD-17 to OD-19 with the offscreen screens `workspace-link-figure`, `-adorned`, `-nary`,
   `-choosing` and `-drawing`, and OD-22 with `workspace-link-properties`, `-nary-properties` and `-end`.
 - Compare OD-15 with `workspace-object-picker`, `-filtered`, `-several`, `-none`, `-alike` and
@@ -289,8 +312,8 @@ Then:
 - `app_click` on the canvas presses the canvas as a whole and selects no card. Use `app_drag` from a
   point to the same point. Two of them are too slow for a double click, and `app_key` refuses
   Shift+Delete.
-- A card is sized once, when it is placed: renaming the object or adding a class later cuts the
-  header instead of widening the card. The Object tool's card is placed with its header still empty,
+- A card is sized once, when it is placed: renaming the object, adding a class or giving it a value
+  later cuts the header instead of widening the card. The Object tool's card is placed with its header still empty,
   so it is 180 wide, and a longer header is cut on it.
 - Text stops shrinking at 50 % zoom. A new card has a quarter of its header's width to spare, so its
   header is whole down to 40 %; further out, or on a card made narrower, it is cut, its name first.

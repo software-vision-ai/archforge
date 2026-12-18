@@ -292,6 +292,8 @@ str		The object {object} has no slot for {feature}, so there is no type to show.
 plural		A link of {association} has an object at its {n} end.	A link of {association} has an object at its {n} end.|A link of {association} has an object at each of its {n} ends.
 str		{object} is not an instance of {type}, the type of the end {end}.	{object} is not an instance of {type}, the type of the end {end}.
 str		{slot} names {object} as an instance of {type}. Clear that value first.	{slot} names {object} as an instance of {type}. Clear that value first.
+plural		{value} is no value of {classifiers}.	{value} is no value of {classifiers}.|{value} is a value of none of {classifiers}.
+str		Change or clear the value first.	Change or clear the value first.
 str		{name} is an association class. Its link would be an object too, which Archforge does not make yet.	{name} is an association class. Its link would be an object too, which Archforge does not make yet.
 str		There is no end {at}. Give a place from 0 to {last}.	There is no end {at}. Give a place from 0 to {last}.
 str		The end {name} is given twice. Give each end one object.	The end {name} is given twice. Give each end one object.

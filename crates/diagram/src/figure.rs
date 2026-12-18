@@ -58,9 +58,12 @@ pub struct Card {
 pub enum CardTitle {
     /// The element's name.
     Named(String),
-    /// An instance: its name, empty for an anonymous one, and what it is an instance of, in
-    /// order. Drawn underlined, the name stronger than the rest: `don : Person`.
-    Instance { name: String, classifiers: Vec<TitleClassifier> },
+    /// An instance: its name, empty for an anonymous one, what it is an instance of, in order,
+    /// and the value its specification gives, as a card writes it, none for none (AR-926). Drawn
+    /// underlined, the name stronger than the rest, `don : Person`, then the value after
+    /// [`VALUE_LEAD`], smaller, in the secondary ink and not underlined:
+    /// `streetName : String = "S. Crown Street"`.
+    Instance { name: String, classifiers: Vec<TitleClassifier>, value: Option<String> },
 }
 
 /// A classifier an instance's title names.
@@ -90,7 +93,7 @@ impl CardTitle {
         let rest = |text| TitlePart { text, own: false, slanted: false };
         let (name, classifiers) = match self {
             CardTitle::Named(name) => return vec![own(name)],
-            CardTitle::Instance { name, classifiers } => (name.as_str(), classifiers),
+            CardTitle::Instance { name, classifiers, .. } => (name.as_str(), classifiers),
         };
         let mut parts = Vec::with_capacity(classifiers.len().saturating_mul(2).saturating_add(1));
         if !name.is_empty() {
@@ -110,24 +113,59 @@ impl CardTitle {
         parts
     }
 
-    /// The title as one line of text.
+    /// The value an instance's title writes after its parts and [`VALUE_LEAD`]; none for a name.
+    pub fn value(&self) -> Option<&str> {
+        match self {
+            CardTitle::Instance { value, .. } => value.as_deref(),
+            CardTitle::Named(_) => None,
+        }
+    }
+
+    /// The title with `value` after it, an instance's; a name's as it is.
+    pub fn with_value(self, value: Option<String>) -> CardTitle {
+        match self {
+            CardTitle::Instance { name, classifiers, .. } => CardTitle::Instance { name, classifiers, value },
+            named => named,
+        }
+    }
+
+    /// The title as one line of text: its parts joined, then ` = ` and its value when it has one.
     pub fn text(&self) -> std::borrow::Cow<'_, str> {
         match self {
             CardTitle::Named(name) => name.into(),
-            CardTitle::Instance { .. } => self.parts().iter().map(|p| p.text).collect::<String>().into(),
+            CardTitle::Instance { value, .. } => {
+                let parts = self.parts().iter().map(|p| p.text).collect::<String>();
+                match value {
+                    Some(v) => format!("{parts} {VALUE_LEAD}{v}").into(),
+                    None => parts.into(),
+                }
+            }
         }
     }
 
     /// How wide the title is drawn on one line, in diagram units, worked out without a font: that
     /// width or a little more, so a card this wide between its insets ([`CARD_INSET`]) shows it
-    /// whole.
+    /// whole, its value and the gap before it ([`VALUE_GAP`]) among it.
     pub fn width(&self) -> f32 {
-        self.parts().iter().map(|p| crate::advances::width(p.text, p.own, CARD_TITLE_SIZE)).sum()
+        let title: f32 = self.parts().iter().map(|p| crate::advances::width(p.text, p.own, CARD_TITLE_SIZE)).sum();
+        let value = |v: &str| {
+            VALUE_GAP * CARD_TITLE_SIZE
+                + crate::advances::width(VALUE_LEAD, false, CARD_VALUE_SIZE)
+                + crate::advances::width(v, false, CARD_VALUE_SIZE)
+        };
+        title + self.value().map_or(0.0, value)
     }
 }
 
 /// The size a card's title is set in, in diagram units.
 pub const CARD_TITLE_SIZE: f32 = 20.0;
+/// The size an instance's value is set in after its title, in diagram units: the design's small
+/// text beside the title's section text (AR-926).
+pub const CARD_VALUE_SIZE: f32 = 12.0;
+/// What an instance's title writes before its value (UML 2.5.1 §9.8.4).
+pub const VALUE_LEAD: &str = "= ";
+/// The gap between an instance's title and its value, a share of the title's size.
+pub const VALUE_GAP: f32 = 0.25;
 /// How far a card's header and its marks are from its sides.
 pub const CARD_INSET: f32 = 18.0;
 /// A card's header's height in diagram units: the canvas draws a card by these five measures, and
@@ -338,7 +376,7 @@ mod tests {
 
     fn instance(name: &str, classifiers: &[(&str, bool)]) -> CardTitle {
         let classifiers = classifiers.iter().map(|(n, slanted)| TitleClassifier { name: n.to_string(), slanted: *slanted }).collect();
-        CardTitle::Instance { name: name.into(), classifiers }
+        CardTitle::Instance { name: name.into(), classifiers, value: None }
     }
 
     /// An instance's title in each of its four forms, and a plain name's.
@@ -372,5 +410,20 @@ mod tests {
         assert_eq!(width("顧"), width("客"));
         assert!(width("\u{1f600}") > width("顧"));
         assert!(instance("", &[("don", false)]).width() > CardTitle::Named("don".into()).width(), "the colon counts");
+    }
+
+    /// An instance's value follows its title after `=`, in the one line of text and in its width,
+    /// smaller than the title; a name takes none (AR-926, UML 2.5.1 Fig 9.28).
+    #[test]
+    fn an_instances_value_follows_its_title() {
+        let street = instance("streetName", &[("String", false)]).with_value(Some("\"S. Crown Street\"".into()));
+        assert_eq!(street.text(), "streetName : String = \"S. Crown Street\"");
+        assert_eq!(street.value(), Some("\"S. Crown Street\""));
+        assert_eq!(street.parts().iter().map(|p| p.text).collect::<String>(), "streetName : String", "the value is no part of the title");
+        let bare = instance("streetName", &[("String", false)]);
+        let value = street.width() - bare.width();
+        assert!(value > 0.0 && value < instance("", &[("= \"S. Crown Street\"", false)]).width(), "smaller than the title's text: {value}");
+        assert_eq!(street.clone().with_value(None), bare);
+        assert_eq!(CardTitle::Named("Order".into()).with_value(Some("1".into())), CardTitle::Named("Order".into()));
     }
 }

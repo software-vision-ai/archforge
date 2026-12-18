@@ -293,6 +293,8 @@ str		The object {object} has no slot for {feature}, so there is no type to show.
 plural		A link of {association} has an object at its {n} end.	Ein Link von {association} hat an seinem {n} Ende ein Objekt.|Ein Link von {association} hat an jedem seiner {n} Enden ein Objekt.
 str		{object} is not an instance of {type}, the type of the end {end}.	{object} ist keine Instanz von {type}, dem Typ des Endes {end}.
 str		{slot} names {object} as an instance of {type}. Clear that value first.	{slot} nennt {object} als Instanz von {type}. Leeren Sie zuerst diesen Wert.
+plural		{value} is no value of {classifiers}.	{value} ist kein Wert von {classifiers}.|{value} ist kein Wert eines der Klassifikatoren {classifiers}.
+str		Change or clear the value first.	Ändern oder leeren Sie zuerst den Wert.
 str		{name} is an association class. Its link would be an object too, which Archforge does not make yet.	{name} ist eine Assoziationsklasse. Ihr Link wäre zugleich ein Objekt, das Archforge noch nicht anlegt.
 str		There is no end {at}. Give a place from 0 to {last}.	Es gibt kein Ende {at}. Geben Sie eine Stelle von 0 bis {last} an.
 str		The end {name} is given twice. Give each end one object.	Das Ende {name} ist doppelt angegeben. Geben Sie jedem Ende ein Objekt.
