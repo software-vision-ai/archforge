@@ -1,9 +1,10 @@
 //! A slot drawn as a path in the shell (AR-951): the path is the appearance of one value of the slot,
 //! `archforge_uml::slot_paths`, so selecting it selects that value. Its Properties say what it is,
-//! `Slot size of : Window`, under `Slot as a path · to medium : Area · this diagram`; then the object
-//! holding the slot and the one the value names, a row each that selects it, and the check that draws
-//! the slot as a path on this diagram, unticked to list it on the card again. Delete takes the path
-//! off the diagram and keeps the value, Shift held or not.
+//! `Slot size of : Window`, under `Slot as a path · to medium : Area · this diagram` while the open
+//! diagram draws it and `Slot · model` while it does not; then the object holding the slot and the
+//! one the value names, a row each that selects it, and the check that draws the slot as a path on
+//! the open diagram, unticked to list it on the card again, offered while the diagram shows both.
+//! Delete takes the path off the diagram and keeps the value, Shift held or not.
 
 use archforge_mof::{Obj, Store};
 use archforge_uml::{objects, slot_paths};
@@ -35,23 +36,31 @@ fn path(store: &Store, v: Obj) -> Option<Path> {
     Some(Path { owner, feature: slot_paths::feature(store, v)?, named })
 }
 
-/// Whether `o` is a value a slot's path is drawn for, whose Properties are a path's.
+/// Whether `o` is a slot's value a path may be drawn for, drawn or not, whose Properties are a
+/// path's panel: said to be a path only where the open diagram draws it ([`words_on`]).
 pub(crate) fn is_path(store: &Store, o: Obj) -> bool {
     path(store, o).is_some()
 }
 
-/// How Properties names the path of the value `v`: `Slot size of : Window`.
+/// How Properties names the path of the value `v`, `Slot size of : Window`, as a slot of the model
+/// wherever no diagram is said to draw it.
 pub(crate) fn words(store: &Store, v: Obj) -> Option<Words> {
-    let Path { owner, feature, named } = path(store, v)?;
+    let Path { owner, feature, .. } = path(store, v)?;
     let name =
         fmt(&tr("Slot {feature} of {object}"), &[("feature", &archforge_core::name_of(store, feature)), ("object", &objects::header(store, owner))]);
-    Some(Words {
-        kind: fmt(&tr("Slot as a path · to {object} · this diagram"), &[("object", &objects::header(store, named))]),
-        word: tr("Slot"),
-        this: tr("This slot"),
-        on_this: tr("On this slot · {n}"),
-        name,
-    })
+    Some(Words { kind: tr("Slot · model"), word: tr("Slot"), this: tr("This slot"), on_this: tr("On this slot · {n}"), name })
+}
+
+/// [`words`], under `Slot as a path · to medium : Area · this diagram` while the diagram `open` draws
+/// `v` as a path; none for anything but a value a path may be drawn for.
+pub(crate) fn words_on(store: &Store, v: Obj, open: Option<Obj>) -> Option<Words> {
+    let mut words = words(store, v)?;
+    if open.is_some_and(|d| slot_paths::is_drawn(store, d, v))
+        && let Some((_, named)) = slot_paths::ends(store, v)
+    {
+        words.kind = fmt(&tr("Slot as a path · to {object} · this diagram"), &[("object", &objects::header(store, named))]);
+    }
+    Some(words)
 }
 
 /// The path's panel at `y`: the object holding the slot, the object its value names, and the check
@@ -62,7 +71,8 @@ pub(crate) fn body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: egui::Rect, mut 
     let Some(Path { owner, feature, named }) = path(store, v) else { return };
     let (Ok(object), Ok(feature)) = (store.uuid(owner), store.uuid(feature)) else { return };
     let rows = [(OBJECT_ID, tr("Object"), owner, objects::header(store, owner)), (VALUE_ID, tr("Value"), named, objects::header(store, named))];
-    let drawn = open.is_some_and(|(_, d)| !archforge_diagram::commands::edges_showing(store, d, v).is_empty());
+    let drawn = open.is_some_and(|(_, d)| slot_paths::is_drawn(store, d, v));
+    let offered = open.filter(|(_, d)| drawn || slot_paths::can_draw(store, *d, v));
     let (left, width) = (r.left() + PAD, (r.width() - 2.0 * PAD).max(0.0));
     for (id, caption, o, label) in rows {
         ux::text(ui.painter(), pos2(left, y), &caption, types::CAPTION, p.text_secondary, Some(width));
@@ -72,7 +82,7 @@ pub(crate) fn body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: egui::Rect, mut 
         }
         y += 17.0 + ROW + 10.0;
     }
-    if let Some((diagram, _)) = open {
+    if let Some((diagram, _)) = offered {
         let mut on = drawn;
         panels::check_cx(cx, ui, p, pos2(left, y + 2.0), SHOWN_ID, &tr("Show as path on this diagram"), &mut on);
         if on != drawn {

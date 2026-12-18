@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 
 use archforge_mof::{Obj, Uuid};
 use archforge_shell_api::testing::TestContext;
+use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use serde_json::{Value as Json, json};
 
 use super::slots::{Panel, press};
@@ -77,7 +78,7 @@ fn a_path_selected_says_what_it_is() {
     show_path(&mut tc, &made, true);
     let v = value(&tc, &made);
     let st = tc.session.as_ref().unwrap().doc();
-    let words = UmlUi.words(st, v).unwrap();
+    let words = UmlUi.words_on(st, v, st.by_uuid(made["diagram"])).unwrap();
     assert_eq!(
         (words.name.as_str(), words.kind.as_str(), words.word.as_str()),
         ("Slot size of : Window", "Slot as a path · to medium : Area · this diagram", "Slot")
@@ -214,4 +215,72 @@ fn removing_the_first_of_two_alike_keeps_the_seconds_path() {
     press(&mut h, &format!("{SLOT_ID}.{panes}.value.0.remove"));
     assert_eq!(revision(h.state()), was + 1, "one step");
     assert_eq!(held(h.state()), [second], "the second stays, with its path");
+}
+
+/// A value the open diagram does not draw as a path is no path there: taken off, its Properties say
+/// `Slot · model`, as with no diagram said, never `this diagram`, and offer the check that draws it
+/// while the diagram shows both objects, and not once it does not.
+#[test]
+fn a_value_the_open_diagram_does_not_draw_is_not_said_to_be_a_path_there() {
+    let (mut tc, made) = window();
+    show_path(&mut tc, &made, true);
+    let v = value(&tc, &made);
+    let kind = |tc: &TestContext| {
+        let st = tc.session.as_ref().unwrap().doc();
+        (UmlUi.words_on(st, v, st.by_uuid(made["diagram"])).unwrap().kind, UmlUi.words(st, v).unwrap().kind)
+    };
+    assert_eq!(kind(&tc), ("Slot as a path · to medium : Area · this diagram".to_string(), "Slot · model".to_string()));
+    show_path(&mut tc, &made, false);
+    assert_eq!(kind(&tc), ("Slot · model".to_string(), "Slot · model".to_string()), "taken off the open diagram");
+    select_path(&mut tc, &made);
+    let medium_card = {
+        let st = tc.session.as_ref().unwrap().doc();
+        let node = archforge_diagram::views_of(st, st.by_uuid(made["medium"]).unwrap()).2[0];
+        st.uuid(node).unwrap().to_string()
+    };
+    let mut h: Panel = properties(tc, Appearance::Light, egui::vec2(900.0, 900.0));
+    assert_eq!(ids(&h), [OBJECT_ID, VALUE_ID, SHOWN_ID], "the check that draws it here");
+    run(h.state_mut(), "diagram.unplace", json!({ "nodes": [medium_card] })).unwrap();
+    h.run();
+    assert_eq!(ids(&h), [OBJECT_ID, VALUE_ID], "no check where it cannot be drawn");
+}
+
+/// Of two values drawn as paths, one taken off leaves the slot editor's check with a dash, neither
+/// ticked nor empty; a click draws the one taken off, in one step, and keeps the other's path with
+/// its id, and the check is ticked.
+#[test]
+fn some_values_drawn_show_a_dash_and_a_click_draws_the_rest() {
+    let (mut tc, made) = window();
+    let (shapes, area, d) = (made["Shapes"].to_string(), made["Area"].to_string(), made["diagram"].to_string());
+    let small = run(&mut tc, "uml.object.add", json!({ "package": shapes, "name": "small", "classifiers": [area] })).unwrap();
+    let small = small["id"].as_str().unwrap().to_string();
+    run(&mut tc, "diagram.place", json!({ "diagram": d, "element": small, "x": 480, "y": 320 })).unwrap();
+    let panes = json!({ "class": made["Window"].to_string(), "name": "panes", "type": area, "multiplicity": "*" });
+    let panes = run(&mut tc, "uml.attribute.add", panes).unwrap()["id"].as_str().unwrap().to_string();
+    let window = made["window"].to_string();
+    run(&mut tc, "uml.slot.set", json!({ "object": window, "feature": panes, "values": [made["medium"].to_string(), small] })).unwrap();
+    run(&mut tc, "uml.slot.show-path", json!({ "diagram": d, "object": window, "feature": panes, "show": true })).unwrap();
+    let drawn = |tc: &TestContext| {
+        let st = tc.session.as_ref().unwrap().doc();
+        let o = st.by_uuid(made["window"]).unwrap();
+        let line = archforge_uml::slots::listed(st, o).into_iter().find(|l| archforge_core::name_of(st, l.feature) == "panes").unwrap();
+        let d = st.by_uuid(made["diagram"]).unwrap();
+        line.values.iter().map(|v| archforge_diagram::commands::edges_showing(st, d, *v)).collect::<Vec<_>>()
+    };
+    let Ok([first, second]) = <[_; 2]>::try_from(drawn(&tc)) else { panic!("two values") };
+    assert_eq!((first.len(), second.len()), (1, 1), "each drawn as a path");
+    let second = tc.session.as_ref().unwrap().doc().uuid(second[0]).unwrap().to_string();
+    run(&mut tc, "diagram.disconnect", json!({ "edge": second })).unwrap();
+    select(&mut tc, &window);
+    let mut h: Panel = properties(tc, Appearance::Light, egui::vec2(900.0, 1400.0));
+    let label = "Show panes as a path on this diagram";
+    let toggled = |h: &Panel| h.get_by_label(label).accesskit_node().toggled();
+    assert_eq!(toggled(&h), Some(egui::accesskit::Toggled::Mixed), "one of two drawn");
+    let was = revision(h.state());
+    press(&mut h, &format!("{SLOT_ID}.{panes}.path"));
+    assert_eq!(revision(h.state()), was + 1, "one step");
+    let Ok([kept, again]) = <[_; 2]>::try_from(drawn(h.state())) else { panic!("two values") };
+    assert_eq!((kept, again.len()), (first, 1), "the first's path kept, the second drawn again");
+    h.run();
+    assert_eq!(toggled(&h), Some(egui::accesskit::Toggled::True), "both drawn");
 }

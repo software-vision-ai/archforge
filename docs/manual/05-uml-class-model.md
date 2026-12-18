@@ -2915,7 +2915,11 @@ beside the arrow and nothing in the middle. This is UML 2.5.1's Figure 9.32.
 To draw it, select the object, and under **Slots** tick **Show as path on this diagram** on the
 attribute's line. The card stops listing the attribute, and the line is drawn to every object that the
 attribute names and the diagram shows. An object that the diagram does not show stays on the card.
-Untick it to list the value on the card again.
+Untick it to list the value on the card again. When the diagram draws some of an attribute's values as
+lines and not the others, the box shows a dash; click it to draw the others too, and the lines there
+stay as they are.
+
+<!-- picture: workspace-slot-path-mixed light | : Window selected: panes holds medium, drawn as a line, and small, listed on the card as panes = small; its Show as path on this diagram box shows a dash -->
 
 The line is part of this diagram only. It changes nothing in the model, other diagrams keep their own
 choice, and one Undo takes it back. A comparison of two versions lists it as the diagram's change,
@@ -2937,13 +2941,19 @@ its line where the diagram does not show its card. Between two cards close toget
 long name is cut so it stays clear of them, as a card's title is cut to its card.
 
 **Select the line** to see its **Properties**. They say what it is, such as *Slot size of : Window*,
-and list the object that has the value and the object it names. Click either row to select that
+under *Slot as a path · to medium : Area · this diagram*, and list the object that has the value and
+the object it names. On a diagram that does not draw the value as a line, they say *Slot · model*
+instead. Click either row to select that
 object. Untick **Show as path on this diagram** to list the value on the card again.
 
 <!-- picture: workspace-slot-path-properties light | The path of size selected: Properties say Slot size of : Window, Slot as a path · to medium : Area · this diagram, with the rows Object : Window and Value medium : Area, and Show as path on this diagram ticked -->
 
 Delete, or ⇧⌫, on the selected lines takes them all off this diagram in one step, and the values
 stay. The card lists the values again and grows to show them.
+
+A merge can leave a line ending at another object than its value names. That line is not the value's
+line: the card lists the value again. Tick **Show as path on this diagram**, or set the value, and the
+line runs to the object the value names, or goes where the diagram does not show that object.
 
 ### When an example no longer fits its classes
 

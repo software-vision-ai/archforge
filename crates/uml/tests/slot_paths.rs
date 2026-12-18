@@ -41,11 +41,17 @@ fn session() -> S {
 
 /// A session over what `s` holds, saved to rows and read back, as a project reopens.
 fn reopened(s: &S) -> S {
+    reopened_with(s, |_| {})
+}
+
+/// [`reopened`], read back with `edit` made to it, as a merge may leave a project.
+fn reopened_with(s: &S, edit: impl FnOnce(&mut Store)) -> S {
     let tables: Vec<_> = archforge_core::TABLES.iter().chain(archforge_diagram::TABLES).chain(archforge_uml::TABLES).copied().collect();
     let junctions: Vec<_> = archforge_core::JUNCTIONS.iter().chain(archforge_diagram::JUNCTIONS).chain(archforge_uml::JUNCTIONS).copied().collect();
     let saved = rows::snapshot(s.doc(), &tables, &junctions).unwrap();
     let mut st = store(1 << 40);
     rows::restore(&mut st, &saved, &tables, &junctions).unwrap();
+    edit(&mut st);
     Session::with_view(registry().unwrap(), st, 1, Options::default(), ProjectView::new(ALONE))
 }
 
@@ -579,5 +585,43 @@ fn a_value_given_by_its_id_keeps_its_path_among_two_alike() {
     one_step(&mut s, "uml.slot.set", json!({ "object": w.window, "feature": "panes", "values": given }));
     assert_eq!(held(&s), [second], "the second stays, the first goes");
     assert_eq!(paths(&s, &w.d), [kept], "with its path, the first's gone with it");
+    no_edge_lost_its_element(s.doc());
+}
+
+/// A path a merge left at another card than its value names, `small`'s, is no path of the value, as
+/// a link's line left so is none of its link's: the Window's card lists the slot, `uml.slot.list`
+/// names no path and the slot's paths leave it out. `uml.slot.show-path` runs it from the Window to
+/// medium again, keeping its id; `uml.slot.set` with the value it has does too, and takes it away
+/// where the diagram does not show medium.
+#[test]
+fn a_path_left_at_another_card_is_no_path_until_the_slot_is_drawn_or_set_again() {
+    let mut s = session();
+    let w = window(&mut s);
+    let small_card = run(&mut s, "diagram.place", json!({ "diagram": w.d, "element": w.small, "x": 800, "y": 0 }));
+    show_path(&mut s, &w, &w.d, true);
+    let [path] = paths(&s, &w.d)[..] else { panic!("one path") };
+    let path = id_of(s.doc(), path);
+    let left = |s: &S| reopened_with(s, |st| st.set(obj(st, &path), edge::TARGET, Value::Ref(obj(st, &small_card))).unwrap());
+    let mut s = left(&s);
+    let st = s.doc();
+    let size = archforge_uml::objects::slots(st, obj(st, &w.window))[0];
+    assert_eq!(slot_paths::stale_paths(st, size), [obj(st, &path)], "left at small's card");
+    assert_eq!(slot_paths::paths(st, obj(st, &w.d), size), [], "no path of the value");
+    assert_eq!(rows(&s, &w.window, &w.d), ["size = medium"], "the card lists the slot");
+    let listed = answer(&mut s, "uml.slot.list", json!({ "object": w.window, "diagram": w.d }));
+    let listed = listed["features"].as_array().unwrap().iter().find(|f| f["name"] == "size").unwrap()["paths"].clone();
+    assert_eq!(listed, json!([]), "uml.slot.list names no path");
+    let out = show_path(&mut s, &w, &w.d, true);
+    assert_eq!(out["paths"], json!([path]), "run to medium again, its id kept");
+    assert_eq!(ends_shown(s.doc(), obj(s.doc(), &path)), [w.window.clone(), w.medium.clone()]);
+    assert_eq!(rows(&s, &w.window, &w.d), Vec::<String>::new(), "the card leaves the slot to the path");
+    let mut s = left(&s);
+    one_step(&mut s, "uml.slot.set", json!({ "object": w.window, "feature": "size", "values": [w.medium] }));
+    assert_eq!(ends_shown(s.doc(), obj(s.doc(), &path)), [w.window.clone(), w.medium.clone()], "set again, it runs to medium");
+    let mut s = left(&s);
+    run(&mut s, "diagram.unplace", json!({ "nodes": [w.cards[1]] }));
+    assert_eq!(paths(&s, &w.d).len(), 1, "left at small's card, it stays as medium goes");
+    one_step(&mut s, "uml.slot.set", json!({ "object": w.window, "feature": "size", "values": [w.medium] }));
+    assert_eq!(paths(&s, &w.d), [], "set again with medium off the diagram, it goes");
     no_edge_lost_its_element(s.doc());
 }

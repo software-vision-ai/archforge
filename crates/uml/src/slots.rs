@@ -328,8 +328,9 @@ pub(crate) fn several_at_end(store: &Store, l: Obj, end: Obj) -> Option<CommandE
 /// one at whatever place it is given, the first that says the same, so it keeps its id and its paths; the others fill the places
 /// left in their order, at each a value of the metaclass that keeps the new one written, any other
 /// replaced, and the values left over are taken away. The values it has already, in their order, are
-/// no change. Each value's paths follow that value, and a value added after the last one is drawn
-/// where the one before it is, as [`crate::slot_paths`] says. An object with several slots for the
+/// no change. Each value's paths follow that value, a value added after the last one is drawn where
+/// the one before it is, and an edge of a value left at another card than it names runs between the
+/// cards it names again, as [`crate::slot_paths`] says. An object with several slots for the
 /// feature is refused, as [`SlotRule::HasSeveral`].
 pub fn set_slot(store: &mut Store, o: Obj, feature: Obj, values: &[Given]) -> Result<Obj, CommandError> {
     set_slot_keeping(store, o, feature, values, &[])
@@ -395,6 +396,7 @@ fn set_slot_keeping(store: &mut Store, o: Obj, feature: Obj, values: &[Given], k
         archforge_diagram::remove_views_of(store, v).map_err(fail)?;
         store.destroy(v).map_err(fail)?;
     }
+    crate::slot_paths::mend_stale(store, s)?;
     Ok(s)
 }
 
@@ -776,7 +778,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             concat!(
                 "diagram: string; the id of a UML structure diagram that shows the object\n",
                 slot_lines!(),
-                "; one the object has a slot for, never an end of a link object\nshow: bool; whether each value of it that names an object the diagram shows is drawn as a path, a solid line from the object's card to that object's with an open arrow and the attribute's name there, the card's row leaving it out, or listed on the card, as it is until asked; refused when it names no object the diagram shows; each diagram chooses for itself, the choice is its layout and never the model's: no value changes, diagram.disconnect takes one path away and the value stays, and as the values change the paths follow them; gives the ids of the paths drawn, the edges diagram.get gives with the value's id for their element"
+                "; one the object has a slot for, never an end of a link object\nshow: bool; whether each value of it that names an object the diagram shows is drawn as a path, a solid line from the object's card to that object's with an open arrow and the attribute's name there, the card's row leaving it out, or listed on the card, as it is until asked; refused when it names no object the diagram shows; each diagram chooses for itself, the choice is its layout and never the model's: no value changes, diagram.disconnect takes one path away and the value stays, and as the values change the paths follow them; an edge of a value a merge left at another card than the value names is no path, and is run between the cards it names again, or taken away, with either choice; gives the ids of the paths drawn, the edges diagram.get gives with the value's id for their element"
             ),
             has_objects,
             slot_show_path

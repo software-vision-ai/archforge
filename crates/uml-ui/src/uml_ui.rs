@@ -1472,6 +1472,12 @@ impl NotationUi for UmlUi {
         words_of(store, o)
     }
 
+    /// [`words`](NotationUi::words), but a slot's value that the diagram `open` draws as a path is
+    /// said to be one there (AR-951).
+    fn words_on(&self, store: &Store, o: Obj, open: Option<Obj>) -> Option<Words> {
+        crate::uml_slot_paths::words_on(store, o, open).or_else(|| self.words(store, o))
+    }
+
     /// An unnamed relationship by its ends as its line runs (AR-216): a generalization from its
     /// specific classifier to its general one, `CardPayment → Payment`, as a set's members read; a
     /// realization, a dependency, a template binding and a binary association alike. An n-ary

@@ -1035,8 +1035,6 @@ pub enum LineKind {
     Link,
     /// An n-ary link's leg, from its diamond to one of its objects.
     LinkLeg,
-    /// A slot's value drawn as a path, from the object holding the slot to the one it names (AR-951).
-    SlotPath,
     /// A public package import, which passes the imported members on.
     PackageImport,
     /// A private package import, which keeps the imported members to the importing package.
@@ -1064,8 +1062,7 @@ impl LineKind {
             | LineKind::InterfaceRealization
             | LineKind::TemplateBinding
             | LineKind::Link
-            | LineKind::LinkLeg
-            | LineKind::SlotPath => None,
+            | LineKind::LinkLeg => None,
         }
     }
 }
@@ -1163,11 +1160,19 @@ pub fn draws_line<S: crate::reads::Reads + ?Sized>(store: &S, element: Obj) -> b
 /// apart), a link, a generalization, a dependency, an interface realization, a package import or a
 /// package merge.
 pub fn line(store: &Store, element: Obj) -> Option<Line> {
-    let mut line = line_words(store, element).map(LineWords::copied)?;
-    if let Some(name) = crate::slot_paths::named_apart(store, element) {
-        line.ends[1].text = Some(name);
+    if let Some(feature) = crate::slot_paths::feature(store, element) {
+        return Some(slot_path_line(store, element, feature));
     }
-    Some(line)
+    line_words(store, element).map(LineWords::copied)
+}
+
+/// The path the value `v` of a slot of `feature` is drawn as: solid, an open arrow at the object it
+/// names and the feature's name there, by the name the card's row writes where its own does not tell
+/// it from another of the object's ([`crate::slot_paths::named_apart`]).
+fn slot_path_line(store: &Store, v: Obj, feature: Obj) -> Line {
+    let name = crate::slot_paths::named_apart(store, v).unwrap_or_else(|| link_end_name(store, feature));
+    let at = End { text: (!name.is_empty()).then_some(name), slot: "to_end", ..End::marked(EndMark::OpenArrow) };
+    Line { ends: [End::marked(EndMark::None), at], status: None, ..Line::default() }
 }
 
 /// An end's role as its line writes it, the end's name held as the store holds it, shared: `/`
@@ -1238,7 +1243,8 @@ impl LineWords {
 }
 
 /// The line `element` draws ([`line()`]), its keyword and roles held apart ([`LineWords`]). A
-/// link's title is in the line already.
+/// link's title is in the line already. None for a slot's value drawn as a path, whose name only the
+/// live store tells apart ([`line()`]).
 pub fn line_words<S: crate::reads::Reads + ?Sized>(store: &S, element: Obj) -> Option<LineWords> {
     let shape = shape(store, element)?;
     let kind = match shape {
@@ -1247,7 +1253,7 @@ pub fn line_words<S: crate::reads::Reads + ?Sized>(store: &S, element: Obj) -> O
         Shape::Binary(_) => LineKind::Association,
         Shape::Link(..) => LineKind::Link,
         Shape::LinkLeg(..) => LineKind::LinkLeg,
-        Shape::SlotPath(_) => LineKind::SlotPath,
+        Shape::SlotPath(_) => return None,
         Shape::Extension => LineKind::Extension,
         Shape::Generalization => LineKind::Generalization,
         Shape::Dependency => LineKind::Dependency,
@@ -1262,11 +1268,7 @@ pub fn line_words<S: crate::reads::Reads + ?Sized>(store: &S, element: Obj) -> O
             leg_line(store, a, element, Drawn::Association)
         }
         Shape::LinkLeg(leg) => leg_line(store, leg.association, leg.end, Drawn::Link),
-        Shape::SlotPath(feature) => {
-            let name = link_end_name(store, feature);
-            let at = End { text: (!name.is_empty()).then_some(name), slot: "to_end", ..End::marked(EndMark::OpenArrow) };
-            Line { ends: [End::marked(EndMark::None), at], status: None, ..Line::default() }
-        }
+        Shape::SlotPath(_) => return None,
         Shape::Binary(ends) => {
             roles = [Role::of(store, ends[0]), Role::of(store, ends[1])];
             Line { ends: binary_ends(store, element, ends, Drawn::Association), status: None, ..Line::default() }

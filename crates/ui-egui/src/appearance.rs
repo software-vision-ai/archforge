@@ -212,7 +212,7 @@ fn diagram_routing(store: &Store, d: Obj) -> (usize, bool) {
 }
 
 /// The open diagram.
-fn open_diagram(shell: &Shell) -> Option<Obj> {
+pub(crate) fn open_diagram(shell: &Shell) -> Option<Obj> {
     let store = shell.session.as_ref()?.doc();
     shell.canvas.active.and_then(|a| store.by_uuid(a)).filter(|d| store.is_alive(*d) && store.class_of(*d).ok() == Some(DIAGRAM))
 }

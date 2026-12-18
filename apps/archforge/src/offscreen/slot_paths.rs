@@ -1,7 +1,8 @@
 //! A slot drawn as a path (AR-951): UML 2.5.1's Figure 9.32, `: Window` whose size is `medium :
 //! Area` drawn as a path, beside a link of frames between the same two objects, which writes its
-//! name for the path; the path selected with its Properties; and the object selected, its slot
-//! editor ticking Show as path on this diagram.
+//! name for the path; the path selected with its Properties; the object selected, its slot editor
+//! ticking Show as path on this diagram; and the same with a dash for panes, one of whose two values
+//! is drawn as a path.
 
 use serde_json::json;
 
@@ -10,7 +11,8 @@ use archforge_ui_egui::Shell;
 use archforge_ui_egui::state::{Explorer, Panel};
 use archforge_ui_egui::testing;
 
-pub(super) const SCREENS: [Screen; 3] = [Screen::WorkspaceSlotPath, Screen::WorkspaceSlotPathProperties, Screen::WorkspaceSlotPathCheck];
+pub(super) const SCREENS: [Screen; 4] =
+    [Screen::WorkspaceSlotPath, Screen::WorkspaceSlotPathProperties, Screen::WorkspaceSlotPathCheck, Screen::WorkspaceSlotPathMixed];
 
 /// The package Shapes with Window, whose size is an Area, and Area, the association frames between
 /// them naming neither end, the objects `: Window` and `medium : Area` on its object diagram, the
@@ -41,7 +43,20 @@ pub(super) fn sample(shell: &mut Shell, screen: Screen) -> Result<(), String> {
     let shown = json!({ "diagram": diagram, "object": a_window, "feature": "size", "show": true });
     let out = session.execute("uml.slot.show-path", &shown).map_err(|e| format!("uml.slot.show-path: {e:?}"))?;
     let path = out.value["paths"][0].as_str().ok_or("the path drawn")?.to_string();
-    make_as_high_as(shell, &from, &to)?;
+    if screen == Screen::WorkspaceSlotPathMixed {
+        let small = object(shell, "small", &area)?;
+        sample_run(shell, "diagram.place", json!({ "diagram": diagram, "element": small, "x": 520, "y": 400, "width": 180 }))?;
+        sample_run(shell, "uml.attribute.add", json!({ "class": window, "name": "panes", "type": area, "multiplicity": "*" }))?;
+        sample_run(shell, "uml.slot.set", json!({ "object": a_window, "feature": "panes", "values": [medium, small] }))?;
+        let session = shell.session.as_mut().ok_or("the sample needs a session")?;
+        let panes = json!({ "diagram": diagram, "object": a_window, "feature": "panes", "show": true });
+        let out = session.execute("uml.slot.show-path", &panes).map_err(|e| format!("uml.slot.show-path: {e:?}"))?;
+        let to_small = out.value["paths"][1].as_str().ok_or("the path to small")?.to_string();
+        sample_run(shell, "diagram.disconnect", json!({ "edge": to_small }))?;
+        sample_run(shell, "diagram.resize", json!({ "node": from, "width": 180, "height": 120 }))?;
+    } else {
+        make_as_high_as(shell, &from, &to)?;
+    }
     let zoom = if screen == Screen::WorkspaceSlotPath { 1.6 } else { 1.0 };
     sample_open(shell, &diagram, zoom, egui::Vec2::ZERO)?;
     if screen == Screen::WorkspaceSlotPath {

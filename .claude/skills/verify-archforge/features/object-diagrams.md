@@ -117,7 +117,11 @@ comparison with `workspace-slot-editor`.
   `Framed::size` and `Sized::size` at their arrows, as the card's rows do. An attribute that is not
   unique holding medium twice, both drawn: the first value's remove in Slots keeps the second's line
   where it was, with its bend. Taking one of two paths off reads in Compare by its own value,
-  `panes = small`. Saved and
+  `panes = small`, and leaves the attribute's check in Slots with a dash; a click draws the other again
+  and keeps the first's line. A path taken off, its value still selected, says *Slot · model*, never
+  *this diagram*. A path edge a merge left at another card lists the row on the card again and is no
+  path in `uml.slot.list`, until `uml.slot.set` or `uml.slot.show-path` on the slot runs it to the card
+  its value names. Saved and
   reopened, the path is back; a comparison lists it as the diagram's change alone, *size = medium*.
   Agents switch it with `uml_slot_show_path`, and `diagram_get` gives the path as an edge of the value,
   `texts` `[null, "size"]`, and the link's `title` `: frames`.
@@ -359,8 +363,12 @@ Then:
   label, place `small` of Area on `D` and pick small for size in the slot editor: the same edge
   (`diagram.get`) runs to small with its label where it was. With a second Window object whose size is
   drawn too, select both paths (`$V app view.select` with both values' ids) and press Delete: both go
-  in one step, and one undo brings both back. Compare with the offscreen screens `workspace-slot-path`,
-  `-properties` and `-check`.
+  in one step, and one undo brings both back. Give Window `panes : Area [*]`, set it to medium and
+  small, both placed, tick its check, then `diagram.disconnect` the path to small: the check shows a dash
+  (`ui.inspect`: toggled mixed), and a click draws the path to small again in one step, the path to
+  medium keeping its id. Select the path of size, then take it off with `uml.slot.show-path` `"show":
+  false`: Properties say *Slot · model* under *Slot size of : Window*. Compare with the offscreen screens
+  `workspace-slot-path`, `-properties`, `-check` and `-mixed`.
 - Compare OD-17 to OD-19 with the offscreen screens `workspace-link-figure`, `-adorned`, `-nary`,
   `-choosing` and `-drawing`, and OD-22 with `workspace-link-properties`, `-nary-properties` and `-end`.
 - Compare OD-15 with `workspace-object-picker`, `-filtered`, `-several`, `-none`, `-alike` and

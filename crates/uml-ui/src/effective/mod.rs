@@ -402,7 +402,7 @@ fn line_kind(kind: LineKind) -> Option<String> {
         LineKind::PackageImport => tr("Package import"),
         LineKind::PackageAccess => tr("Package access"),
         LineKind::PackageMerge => tr("Package merge"),
-        LineKind::Leg | LineKind::Extension | LineKind::TemplateBinding | LineKind::Link | LineKind::LinkLeg | LineKind::SlotPath => return None,
+        LineKind::Leg | LineKind::Extension | LineKind::TemplateBinding | LineKind::Link | LineKind::LinkLeg => return None,
     })
 }
 

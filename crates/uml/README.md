@@ -388,7 +388,7 @@ a property of the slot, kept in a marked core tag per diagram and slot (`archfor
 `archforge.slot-types.<diagram id>.<slot id>`, so two branches' choices for two slots are both kept once merged, and a release without it opens the project and draws the rows without types; a slot
 leaves its tags as it, its object, its feature or the last object it names is removed, and undo brings it back; a tag whose diagram is gone is
 read by nothing; an object taken off a diagram keeps its types for when it is placed there again),
-`slot_paths::{ends, feature, slot_of, joins, drawn, paths, drawable, named_apart, path_text}` (AR-951, UML 2.5.1 Figure 9.32: a slot's value
+`slot_paths::{ends, feature, slot_of, joins, is_drawn, drawn, paths, stale_paths, can_draw, drawable, undrawn, named_apart, path_text}` (AR-951, UML 2.5.1 Figure 9.32: a slot's value
 that names an object, drawn as a path, a diagram edge whose element is the InstanceValue, from the node of the object holding
 the slot to the node of the object named, the layout of that diagram alone and no property of the model; a slot is drawn as a
 path where its values have such edges, and `uml.slot.show-path` alone draws them, as `connects` leaves the value out, so
@@ -396,9 +396,12 @@ path where its values have such edges, and `uml.slot.show-path` alone draws them
 removed takes its edges first; a slot set again moves each value's paths with that value alone: a value kept, the one whose id
 `uml.slot.set` is given with it or else the first that says the same, keeps the paths it had and no other, a value naming another object keeps its edges, their ids, labels and style, moved onto that
 object's card where the diagram shows it and gone where it does not, and a value added after the last one is drawn where
-the value before it is drawn; `ends` a value's two objects, `feature` the attribute written at the target end, `slot_of` the slot a value drawn as
-a path belongs to, `joins` whether a path joins two objects on a diagram, `drawn` and `paths` a slot's values and edges
-there, `drawable` whether one of its values names an object there, `named_apart` the attribute's name as the card's row
+the value before it is drawn; an edge of a value is its path only while it runs from a card of the slot's object to one of
+the object the value names, and one a merge left at another card (`stale_paths`) hides no row and joins nothing until the next
+`uml.slot.set` or `uml.slot.show-path` on the slot runs it between those cards again or takes it away; `ends` a value's two objects, `feature` the attribute written at the target end, `slot_of` the slot a value drawn as
+a path belongs to, `joins` whether a path joins two objects on a diagram, `is_drawn` whether a diagram draws a value as one,
+`drawn` and `paths` a slot's values and edges there, `can_draw` and `drawable` whether a value or one of a slot's values names
+an object there, `undrawn` those it could draw and does not, `named_apart` the attribute's name as the card's row
 writes it where two of one name read alike, `Framed::size`, which the path writes too, and `path_text` what a
 comparison lists a path as, its attribute and its own value, `panes = small`),
 `links::{specs, is_link, association_of, links, links_of, all_links, link_ends, end_slots, end_word, association_text, candidates, row_text,

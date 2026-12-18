@@ -441,6 +441,9 @@ screens! {
     "workspace-slot-path-properties" => WorkspaceSlotPathProperties,
     /// The same, : Window selected, its slot editor ticking Show as path on this diagram (AR-951).
     "workspace-slot-path-check" => WorkspaceSlotPathCheck,
+    /// The same, : Window's panes holding medium, drawn as a path, and small, taken off the diagram
+    /// that shows it: : Window selected, its slot editor's check for panes with a dash (AR-951).
+    "workspace-slot-path-mixed" => WorkspaceSlotPathMixed,
     /// The sample class model with Order's composition to OrderLine named contains, its OrderLine
     /// end line at 0..1 and its Order end qualified by lineNo : Integer, the qualifier box drawn
     /// against Order; the association selected with the qualifier editor open on lineNo (AR-127).

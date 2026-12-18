@@ -196,9 +196,30 @@ struct Line {
     marked: bool,
     /// Whether the open diagram shows its type, while one shows the object.
     type_shown: Option<bool>,
-    /// Whether the open diagram draws its values as paths, while one shows the object and a value
-    /// naming an object it shows, or draws one so already (AR-951).
-    path_shown: Option<bool>,
+    /// How many of its values the open diagram draws as paths of those it could, while one shows the
+    /// object and a value naming an object it shows, or draws one so already (AR-951).
+    path_shown: Option<Paths>,
+}
+
+/// How many of an attribute's values that name objects the open diagram shows it draws as paths.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Paths {
+    No,
+    Some,
+    All,
+}
+
+impl Paths {
+    /// What the values `drawn` and those `undrawn`, which the diagram could draw and does not, come
+    /// to; none for no value of either.
+    fn of(drawn: bool, undrawn: bool) -> Option<Paths> {
+        match (drawn, undrawn) {
+            (false, false) => None,
+            (false, true) => Some(Paths::No),
+            (true, true) => Some(Paths::Some),
+            (true, false) => Some(Paths::All),
+        }
+    }
 }
 
 impl Line {
@@ -260,8 +281,8 @@ fn lines(store: &Store, o: Obj, diagram: Option<Obj>, selected: Option<Obj>) -> 
                 .filter(|_| !of_type.is_empty() && !matches!(state, State::NotShown | State::Stuck(..)))
                 .map(|d| !archforge_uml::slot_types::shown_among(store, d, &l.slots).is_empty()),
             path_shown: diagram.and_then(|d| {
-                let drawn = l.slots.iter().any(|s| !archforge_uml::slot_paths::paths(store, d, *s).is_empty());
-                (drawn || l.slots.iter().any(|s| archforge_uml::slot_paths::drawable(store, d, *s))).then_some(drawn)
+                let drawn = l.slots.iter().any(|s| !archforge_uml::slot_paths::drawn(store, d, *s).is_empty());
+                Paths::of(drawn, l.slots.iter().any(|s| !archforge_uml::slot_paths::undrawn(store, d, *s).is_empty()))
             }),
             of_type,
             type_id: type_id(store, f),
@@ -552,17 +573,23 @@ fn attribute(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, (left, width): (f32, 
         }
         y += 24.0;
     }
-    if let Some(was) = line.path_shown {
-        let (mut on, check) = (was, format!("{id}.path"));
-        let (eid, now) = (egui_id(&check), Some((frame.object, frame.diagram, was)));
-        let reached = ui.memory_mut(|m| m.data.remove_temp::<Option<(Uuid, Option<Uuid>, bool)>>(eid)).flatten();
+    if let Some(drawn) = line.path_shown {
+        let (was, mixed, check) = (drawn == Paths::All, drawn == Paths::Some, format!("{id}.path"));
+        let mut on = was;
+        let (eid, now) = (egui_id(&check), Some((frame.object, frame.diagram, drawn)));
+        let reached = ui.memory_mut(|m| m.data.remove_temp::<Option<(Uuid, Option<Uuid>, Paths)>>(eid)).flatten();
         if ui.memory(|m| m.has_focus(eid)) && reached.is_some() && reached != now {
             ui.memory_mut(|m| m.surrender_focus(eid));
         }
-        archforge_shell_api::panels::check_cx(cx, ui, p, pos2(left, y + 2.0), &check, &tr("Show as path on this diagram"), &mut on);
+        let label = tr("Show as path on this diagram");
+        archforge_shell_api::panels::check_mixed_cx(cx, ui, p, pos2(left, y + 2.0), &check, &label, &mut on, mixed);
         ui.ctx().accesskit_node_builder(egui_id(&check), |node| {
             node.set_role(Role::CheckBox);
-            node.set_toggled(if was { Toggled::True } else { Toggled::False });
+            node.set_toggled(match drawn {
+                Paths::No => Toggled::False,
+                Paths::Some => Toggled::Mixed,
+                Paths::All => Toggled::True,
+            });
             node.set_label(fmt(&tr("Show {name} as a path on this diagram"), &[("name", &line.name)]));
         });
         if on != was {
