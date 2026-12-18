@@ -135,7 +135,9 @@ node's `title`, the title of the card it draws as one line, null for a note and 
 the edges between them, so a multi-node drag is one step (the engine's `coalesce` key joins the
 steps of one drag); `diagram.style` sets a style as a whole and a call naming nothing removes it;
 `diagram.connect-all` adds an edge for every relationship whose both ends the diagram shows and
-which it does not show yet. A refusal of an id, an element of the wrong kind, a place, a size, a
+which it does not show yet. `diagram.disconnect` and `diagram.unplace` grow a card left on the
+diagram whose card (`DiagramView::card`) asks for more height once a line of its element is gone,
+as a link object's card lists the ends its line said (AR-946). A refusal of an id, an element of the wrong kind, a place, a size, a
 name or a note's text, an element placed where it is not shown or shown already, a box on another
 diagram or nested too deep, a note's link routed or a line bent too often, and a notation's elements
 it does not remove carries its reason typed for an interface to say (AR-439); so does a kind word

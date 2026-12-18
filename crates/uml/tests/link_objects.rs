@@ -392,6 +392,79 @@ fn a_link_objects_card_grows_for_the_end_its_line_no_longer_shows() {
     assert!(fits(&s), "grown to list employer");
 }
 
+/// A link object's line taken away by the diagram commands, disconnected or with an end's card
+/// unplaced, leaves its ends to its card, which grows to list them in the same undo step.
+#[test]
+fn a_link_objects_card_grows_when_the_diagram_takes_its_line_away() {
+    let mut s = session();
+    let w = work(&mut s);
+    let job = run(&mut s, "uml.link.add", json!({ "association": w.job, "ends": [w.don, w.acme] }));
+    let (d, cards) = diagram(&mut s, &w.work, &[&w.don, &w.acme]);
+    let line = run(&mut s, "diagram.connect", json!({ "diagram": d, "element": job, "source": cards[0], "target": cards[1] }));
+    let (width, height) = figures::object_size(s.doc(), obj(s.doc(), &job), obj(s.doc(), &d));
+    let card = run(&mut s, "diagram.place", json!({ "diagram": d, "element": job, "x": 200, "y": 0, "width": width, "height": height }));
+    let stored = |s: &S| archforge_diagram::grid::bounds_of(s.doc(), obj(s.doc(), &card)).height;
+    let asked = |s: &S| f64::from(figures::card(s.doc(), obj(s.doc(), &job), obj(s.doc(), &d)).unwrap().height());
+    assert_eq!(stored(&s), height, "drawn at the height its line leaves it");
+    one_step(&mut s, "diagram.disconnect", json!({ "edge": line }));
+    assert_eq!(rows(&s, &job, &d), ["employee = don", "employer = acme"]);
+    assert!(stored(&s) > height && stored(&s) >= asked(&s), "disconnected: {} for {}", stored(&s), asked(&s));
+    s.undo().unwrap();
+    assert_eq!(stored(&s), height);
+    one_step(&mut s, "diagram.unplace", json!({ "nodes": [cards[1]] }));
+    assert!(stored(&s) > height && stored(&s) >= asked(&s), "acme unplaced: {} for {}", stored(&s), asked(&s));
+}
+
+/// A file's instance that both an association and an association class classify stays a link of
+/// the association, whichever it names first: never a link object.
+#[test]
+fn an_association_before_an_association_class_keeps_a_link_its_own() {
+    use archforge_uml::{ASSOCIATION, ASSOCIATION_CLASS, CLASS, INSTANCE_SPECIFICATION, PACKAGE, PROPERTY};
+    use archforge_uml::{association, instance_specification, named_element, package, typed_element};
+    let s = session_shaped(|st| {
+        let named = |st: &mut Store, class, name: &str| {
+            let o = st.create(class).unwrap();
+            st.set(o, named_element::NAME, Value::str(name)).unwrap();
+            o
+        };
+        let firm = named(st, PACKAGE, "Firm");
+        let model = st.alive().find(|o| st.class_of(*o).ok() == Some(archforge_core::MODEL)).unwrap();
+        st.push(model, archforge_core::model::MEMBER, Value::Ref(firm)).unwrap();
+        let classes = [(CLASS, "Person"), (CLASS, "Company"), (ASSOCIATION_CLASS, "Job"), (ASSOCIATION, "knows")].map(|(class, name)| {
+            let c = named(st, class, name);
+            st.push(firm, package::PACKAGED_ELEMENT, Value::Ref(c)).unwrap();
+            c
+        });
+        for a in [classes[2], classes[3]] {
+            for ty in [classes[0], classes[1]] {
+                let end = st.create(PROPERTY).unwrap();
+                st.set(end, typed_element::TYPE, Value::Ref(ty)).unwrap();
+                st.push(a, association::MEMBER_END, Value::Ref(end)).unwrap();
+                st.push(a, association::OWNED_END, Value::Ref(end)).unwrap();
+            }
+        }
+        let both = named(st, INSTANCE_SPECIFICATION, "both");
+        st.push(both, instance_specification::CLASSIFIER, Value::Ref(classes[2])).unwrap();
+        st.push(both, instance_specification::CLASSIFIER, Value::Ref(classes[3])).unwrap();
+        st.push(firm, package::PACKAGED_ELEMENT, Value::Ref(both)).unwrap();
+    });
+    let (both, knows) = (named(&s, "both"), named(&s, "knows"));
+    let st = s.doc();
+    assert_eq!(links::association_of(st, obj(st, &both)).map(|a| id_of(st, a)), Some(knows));
+    assert!(links::is_link(st, obj(st, &both)) && !links::is_link_object(st, obj(st, &both)));
+}
+
+/// `uml.link.add` tells an agent how to draw what it makes: a diamond with legs for a link of an
+/// association of three ends or more, and for a link object of an association class of as many,
+/// which only a file makes, its card alone.
+#[test]
+fn link_add_says_a_link_object_of_three_ends_is_drawn_as_its_card() {
+    let specs = links::specs();
+    let add = specs.iter().find(|c| c.id == "uml.link.add").unwrap();
+    assert!(add.params.contains("a link of an association of three ends or more a diamond"), "{}", add.params);
+    assert!(add.params.contains("a link object of an association class of three ends or more, which only a file makes, is drawn as its card alone"));
+}
+
 /// A link of an association class of three ends, as only a file makes one, is a link object but no
 /// n-ary link: its slots draw no legs, and an end set takes one object in one undo step.
 #[test]

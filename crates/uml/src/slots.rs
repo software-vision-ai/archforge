@@ -411,7 +411,6 @@ fn set_end(store: &mut Store, l: Obj, end: Obj, given: &[Option<String>]) -> R {
         return Err(ValueProblem::Count(given.iter().flatten().count(), 1, Some(1)).refusal(store, end));
     };
     crate::links::reconnect(store, l, end, *object)?;
-    crate::figures::grow_cards(store, l).map_err(fail)?;
     let Some(s) = slots_for(store, l, end).first().copied() else {
         return Err(refuse("feature", format!("{} has no slot for {}", crate::links::object_said(store, l), name_of(store, end))));
     };
@@ -443,7 +442,6 @@ fn slot_clear(ctx: &mut C<'_>, p: &Params) -> R {
     }
     if an_end {
         crate::links::reroute_lines(store, o)?;
-        crate::figures::grow_cards(store, o).map_err(fail)?;
     }
     Ok(json!({ "id": uuid_of(store, o)? }))
 }

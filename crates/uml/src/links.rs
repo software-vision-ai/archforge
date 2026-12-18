@@ -83,12 +83,18 @@ pub fn is_link_object<S: Reads + ?Sized>(store: &S, o: Obj) -> bool {
 }
 
 /// The association or the association class that classifies the link `l`, the first when a file
-/// gives it several.
+/// gives it several, an association before any association class, so a link that an association
+/// classifies stays its link.
 pub fn association_of<S: Reads + ?Sized>(store: &S, l: Obj) -> Option<Obj> {
-    store
-        .walk(l, instance_specification::CLASSIFIER)
-        .filter_map(|v| v.as_ref())
-        .find(|c| store.is_alive(*c) && store.class_of(*c).is_ok_and(crate::is_association))
+    let mut class_of_link = None;
+    for c in store.walk(l, instance_specification::CLASSIFIER).filter_map(|v| v.as_ref()).filter(|c| store.is_alive(*c)) {
+        match store.class_of(c) {
+            Ok(ASSOCIATION) => return Some(c),
+            Ok(class) if crate::is_association(class) && class_of_link.is_none() => class_of_link = Some(c),
+            _ => {}
+        }
+    }
+    class_of_link
 }
 
 pub(crate) fn is_end_of<S: Reads + ?Sized>(store: &S, l: Obj, feature: Obj) -> bool {
@@ -508,21 +514,25 @@ pub fn reconnect(store: &mut Store, l: Obj, end: Obj, o: Obj) -> Result<(), Comm
     }
     store.transaction(|st| put_end(st, l, end, o)).map_err(fail)?;
     if !is_nary(store, l) {
-        return crate::relations::follow_ends(store, l);
+        return reroute_lines(store, l);
     }
     let Some(s) = slot_for(store, l, end) else { return Ok(()) };
     crate::nary::follow_leg(store, s, Some(o))?;
     crate::nary::draw_legs(store, l, s, o)
 }
 
+/// Every diagram's line of the binary link `l` moved onto the cards of the objects its ends name
+/// now, its bends dropped, and gone where an end names no object; a link object's card then grows
+/// to list the ends its line no longer says.
 pub(crate) fn reroute_lines(store: &mut Store, l: Obj) -> Result<(), CommandError> {
     if line_ends(store, l).is_some() {
-        return crate::relations::follow_ends(store, l);
+        crate::relations::follow_ends(store, l)?;
+    } else {
+        for e in archforge_diagram::views_of(store, l).1 {
+            archforge_diagram::destroy_edge_with_links(store, e).map_err(fail)?;
+        }
     }
-    for e in archforge_diagram::views_of(store, l).1 {
-        archforge_diagram::destroy_edge_with_links(store, e).map_err(fail)?;
-    }
-    Ok(())
+    crate::figures::grow_cards(store, l).map_err(fail)
 }
 
 // The commands.
@@ -711,7 +721,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             concat!(
                 "association: string; the id of the association it is a link of, binary or n-ary, or of an association class, whose link is an object too, a link object: uml.slot.set gives it its attributes' values, and on a diagram diagram.place draws its card, tied to its line\n",
                 "ends: array; the objects at its ends, one for each: each an object's id, or an {id, name} object as the reads give them, in the order of the association's ends; or each an {end, object} item, in any order, end its place among the ends from 0, its id or an {id, name} object, as uml.link.list gives a link's ends; each object an instance of its end's type, of a classifier specializing it or, for an interface, of a class realizing it; one object at several ends links it to itself; a qualified end takes no qualifier value\n",
-                "package: string?; the id of the package that holds it; left out, the package of the object at its first end; the answer gives the link's id and, under slots, the ids of its slots in the ends' order: on a diagram a link of two ends is a line, diagram.connect from its first object to its second, and one of three ends or more a diamond, diagram.place the link, then diagram.connect each slot from it to the object at that end"
+                "package: string?; the id of the package that holds it; left out, the package of the object at its first end; the answer gives the link's id and, under slots, the ids of its slots in the ends' order: on a diagram a link of two ends is a line, diagram.connect from its first object to its second, and a link of an association of three ends or more a diamond, diagram.place the link, then diagram.connect each slot from it to the object at that end; a link object of an association class of three ends or more, which only a file makes, is drawn as its card alone, diagram.place it"
             ),
             crate::objects::has_objects,
             link_add

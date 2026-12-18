@@ -654,6 +654,8 @@ fn diagram_unplace<V: DiagramView>(ctx: &mut C<'_, V>, p: &Params) -> R {
     }
     lines.sort();
     lines.dedup();
+    let going: Vec<Obj> = lines.iter().copied().chain(nodes.iter().flat_map(|n| crate::edges_on(ctx.doc, *n))).collect();
+    let asked = cards_of_lines(ctx.doc, &*ctx.view, &going);
     let gone = ctx
         .doc
         .transaction(|st| {
@@ -671,6 +673,7 @@ fn diagram_unplace<V: DiagramView>(ctx: &mut C<'_, V>, p: &Params) -> R {
             Ok(gone)
         })
         .map_err(fail)?;
+    grow_where_lines_went(ctx.doc, &*ctx.view, asked).map_err(fail)?;
     Ok(json!({ "removed": gone }))
 }
 
@@ -842,8 +845,41 @@ fn diagram_connect_all<V: DiagramView>(ctx: &mut C<'_, V>, p: &Params) -> R {
 
 fn diagram_disconnect<V: DiagramView>(ctx: &mut C<'_, V>, p: &Params) -> R {
     let e = one_of(ctx.doc, p, "edge", EDGE, "an edge")?;
+    let asked = cards_of_lines(ctx.doc, &*ctx.view, &[e]);
     let gone = crate::destroy_edge_with_links(ctx.doc, e).map_err(fail)?;
+    grow_where_lines_went(ctx.doc, &*ctx.view, asked).map_err(fail)?;
     Ok(json!({ "removed": gone }))
+}
+
+/// The cards on its diagram of what each edge of `lines` shows, each with the height it asks while
+/// the edge is drawn.
+fn cards_of_lines<V: DiagramView>(store: &Store, view: &V, lines: &[Obj]) -> Vec<(Obj, f64)> {
+    let mut out: Vec<(Obj, f64)> = Vec::new();
+    for e in lines {
+        let (Some(element), Some(d)) = (element_of(store, *e, edge::ELEMENT), diagram_of(store, *e)) else { continue };
+        let Some(card) = view.card(store, element, d) else { continue };
+        out.extend(nodes_showing(store, d, element).into_iter().map(|n| (n, f64::from(card.height()))));
+    }
+    out.sort_by_key(|(n, _)| *n);
+    out.dedup_by_key(|(n, _)| *n);
+    out
+}
+
+/// Grows each card of `asked` still drawn whose card asks for more height now that its line is gone
+/// than it did with it, as a line that said some of its rows leaves them to the card; its width is
+/// kept, and a card that asks no more keeps its height.
+fn grow_where_lines_went<V: DiagramView>(store: &mut Store, view: &V, asked: Vec<(Obj, f64)>) -> Result<(), Invalid> {
+    for (n, before) in asked {
+        let (Some(element), Some(d)) = (store.is_alive(n).then(|| element_of(store, n, node::ELEMENT)).flatten(), diagram_of(store, n)) else {
+            continue;
+        };
+        let Some(card) = view.card(store, element, d) else { continue };
+        let needed = f64::from(card.height()).min(rules::MAX_SIZE);
+        if needed > before && crate::grid::bounds_of(store, n).height < needed {
+            store.set(n, node::HEIGHT, Value::Real(needed))?;
+        }
+    }
+    Ok(())
 }
 
 /// Links a note to a node, or to an edge that shows a relationship, in its diagram: an edge with no
