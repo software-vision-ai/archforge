@@ -20,7 +20,7 @@ use crate::{canvas, menu_bar, panels, widgets};
 
 /// A project's session, as the notations' registry composes it (`archforge_notations::Session`),
 /// named from the crates below it, so this crate takes no notation.
-type Session = archforge_engine::Session<Store, ProjectView>;
+pub(crate) type Session = archforge_engine::Session<Store, ProjectView>;
 
 /// The shell's parts a notation's screens and the shared controls change, each borrowed apart, so
 /// two of them can be held at once. The fields carry the shell's own names.

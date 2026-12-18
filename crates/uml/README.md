@@ -8,7 +8,7 @@ written by hand.
 **Layer.** 7, the notations' layer above the MOF core (4), the shared core (5) and the diagrams (6),
 whose project view it joins as `UmlNotation` (structure diagrams of a package, of the one UML kind
 `uml.structure` (`STRUCTURE_DIAGRAM`; the earlier `uml.class` is no kind any more and refused, AR-551), each a class, package or
-object diagram by its type (`STRUCTURE_TYPES`, class the default, kept in core tags by the diagrams' `types`, AR-956), classes as plain cards
+object diagram by its type (`STRUCTURE_TYPES`, class the default, kept in core tags by the diagrams' `types`, AR-956), an object diagram arranged as a graph and the others in layers (`layout`, AR-959), classes as plain cards
 with their attributes and operations; skills on packages, classes, attributes and operations,
 aiming at every class, attribute, operation or association below) and whose commands it adds to (`commands`: `uml.package.{add,
 rename, list}`, `uml.class.{add, rename, list}`; a name told apart from its siblings', whatever the
@@ -400,7 +400,10 @@ keeps no field to keep in step.
 (`element.remove`), refuses an association's end, an element of a kind UML does not remove yet and
 a classifier template parameter that is no template's as `Reason::ElementNotRemovable`, naming the
 element by its name, or its id when it has none; the English, "{id} cannot be removed yet", is
-unchanged.
+unchanged. It refuses too what would strand an instance that stays (AR-940): a classifier that
+classifies one, as `Reason::ObjectsClassified`, and a generalization through which alone one
+inherits a feature its slot holds a value of, as `Reason::ObjectsSet`, an empty such slot going in
+the same step. Each names its objects by name or header and its links by their text.
 
 **What a removal reports** (AR-675). `commands::remove_elements` gives an
 `archforge_diagram::Removed`: the objects that went, the elements and diagrams a nested package

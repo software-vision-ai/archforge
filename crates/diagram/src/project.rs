@@ -39,6 +39,13 @@ pub trait Notation: Send + Sync + 'static {
         let _ = kind;
         &[]
     }
+    /// How `diagram.arrange` places the boxes of a diagram of `kind`, one of its kinds, and of type
+    /// `ty`, one of the kind's types, none for a kind without types: in layers along their lines by
+    /// default.
+    fn layout(&self, kind: &str, ty: Option<&str>) -> crate::arrange::Layout {
+        let _ = (kind, ty);
+        crate::arrange::Layout::Layers
+    }
     /// Whether a diagram of `kind` must be of an element.
     fn needs_element(&self, kind: &str) -> bool {
         let _ = kind;
@@ -552,6 +559,10 @@ impl DiagramView for ProjectView {
     /// As the notation whose diagrams are of `kind` says; none for a kind no notation has.
     fn types(&self, kind: &str) -> &'static [&'static str] {
         self.of_kind(kind).map_or(&[], |n| n.types(kind))
+    }
+
+    fn layout(&self, kind: &str, ty: Option<&str>) -> crate::arrange::Layout {
+        self.of_kind(kind).map_or(crate::arrange::Layout::Layers, |n| n.layout(kind, ty))
     }
 
     /// Diagrams are members of the project's Model, beside what they show.

@@ -317,6 +317,7 @@ plural		{n} object sets {property} to {named}.	{n} object sets {property} to {na
 plural		{n} literal sets {property} to {named}.	{n} literal sets {property} to {named}.|{n} literals set {property} to {named}.
 plural		The object {objects} sets {property} to {named}.	The object {objects} sets {property} to {named}.|The objects {objects} set {property} to {named}.
 plural		The literal {literals} sets {property} to {named}.	The literal {literals} sets {property} to {named}.|The literals {literals} set {property} to {named}.
+plural		Remove it or change its classifiers first.	Remove it or change its classifiers first.|Remove them or change their classifiers first.
 plural		Change it in the file first.	Change it in the file first.|Change them in the file first.
 plural		Remove it first.	Remove it first.|Remove them first.
 plural		Clear the value first.	Clear the value first.|Clear the values first.

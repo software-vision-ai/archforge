@@ -191,6 +191,14 @@ impl Notation for UmlNotation {
         if kind == STRUCTURE_DIAGRAM { &STRUCTURE_TYPES } else { &[] }
     }
 
+    fn layout(&self, kind: &str, ty: Option<&str>) -> archforge_diagram::arrange::Layout {
+        if kind == STRUCTURE_DIAGRAM && ty == Some(OBJECT_DIAGRAM_TYPE) {
+            archforge_diagram::arrange::Layout::Graph
+        } else {
+            archforge_diagram::arrange::Layout::Layers
+        }
+    }
+
     /// A UML structure diagram is of a package, or of a profile, showing its stereotypes and the
     /// metaclasses they extend (AR-134).
     fn is_of(&self, _kind: &str, class: ClassId) -> bool {

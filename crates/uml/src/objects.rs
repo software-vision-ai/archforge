@@ -18,7 +18,8 @@
 //! the association that classifies it and the ends its slots name objects at, and it is named as a
 //! link, to be removed first, as `element.remove` removes one (AR-964). An empty slot holds no value
 //! to lose, and a slot no instance holds no object's, so either goes with its property
-//! ([`removal_refusal`]). An InstanceSpecification no package holds
+//! ([`removal_refusal`]). A generalization through which alone an instance inherits a feature it
+//! sets stays too, and an empty slot of it goes along (AR-940). An InstanceSpecification no package holds
 //! that is no stereotype application, as a file may hold one at the Model's top level or in
 //! nothing, is guarded as an object is and named as one: UML makes it an instance of its
 //! classifiers all the same, and its slots need their features. So are a literal's slots, as a file
@@ -149,8 +150,9 @@ fn is_set(store: &Store, slot: Obj) -> bool {
 /// when a command does it, as `uml.slot.clear` clears a value (AR-952); for links `remove them`, or
 /// `it` for one, as `element.remove` removes a link (AR-964); else, for literals, for instances no
 /// package holds and with no `first`, `change them in the file`. `reason` is given their names, while
-/// there are at most two told apart, by different names, else none, how many, and their kind. None
-/// when there are none.
+/// there are at most two told apart, by different names, else none, how many, and their kind. An
+/// object is named by its name, or its header when it has none, `: Person`, a link by its text,
+/// `don —father/son— jim` (AR-968), and a literal by its name (AR-940). None when there are none.
 fn refusal(
     store: &Store,
     key: &str,
@@ -167,7 +169,12 @@ fn refusal(
         Instance::Link => ("link", "links"),
         Instance::Literal => ("literal", "literals"),
     };
-    let names: Vec<String> = named.iter().take(MAX_NAMED.saturating_add(1)).map(|o| name_of(store, *o)).collect();
+    let said_as = |o: Obj| match kind {
+        Instance::Object => crate::links::object_said(store, o),
+        Instance::Link => crate::links::row_text(store, o),
+        Instance::Literal => name_of(store, o),
+    };
+    let names: Vec<String> = named.iter().take(MAX_NAMED.saturating_add(1)).map(|o| said_as(*o)).collect();
     let alike = matches!(names.as_slice(), [a, b] if a.eq_ignore_ascii_case(b));
     let told = names.len() <= MAX_NAMED && !alike && names.iter().all(|n| !n.is_empty());
     let names = if told { names } else { Vec::new() };
@@ -190,9 +197,11 @@ fn refusal(
 /// The refusal, under `key`, to remove `root` with what it holds, in one removal that takes along
 /// `taken`, every element it takes with what that holds, while an object depends on any of it: one
 /// it classifies that stays, as `taken` does not hold it, as `Person classifies the objects bob
-/// and alice; change them in the file first`, or a link an association classifies, as `places
-/// classifies 2 links; remove them first` (AR-964), typed as [`Reason::ObjectsClassified`]; else one
-/// that stays whose slot holds a value of a property `root` holds, as `age is set on the object
+/// and alice; remove them or change their classifiers first`, as `element.remove` and
+/// `uml.object.set` do (AR-940), or a link an association classifies, as `parenthood classifies
+/// the link don —father/son— jim; remove it first` (AR-964), typed as
+/// [`Reason::ObjectsClassified`]; else one that stays whose slot holds a value of a property
+/// `root` holds, as `age is set on the object
 /// carol; clear it first`, or a literal, as `code is set on the literal Active; change
 /// it in the file first`, typed as [`Reason::ObjectsSet`]. An empty slot refuses nothing, nor does
 /// a slot no instance holds, as a hand-edited file may keep one, nor a slot of an object that goes
@@ -204,10 +213,13 @@ pub fn removal_refusal(store: &Store, key: &str, root: Obj, taken: &BTreeSet<Obj
     let held = archforge_diagram::within(store, root).unwrap_or_default();
     let goes = |o: Obj| taken.contains(&o);
     let classified = |c: Obj| {
-        let objects = classified_by(store, c).filter(|o| !goes(*o)).collect();
+        let objects: BTreeSet<Obj> = classified_by(store, c).filter(|o| !goes(*o)).collect();
         let name = || name_of(store, c);
         let said = |on: &str, _| format!("{} classifies {on}", name());
-        refusal(store, key, &objects, None, said, |objects, count, kind| Reason::ObjectsClassified { name: name().into(), objects, count, kind })
+        let one = objects.iter().filter(|o| instance_kind(store, **o) == Instance::Object).count() == 1;
+        let first = if one { "remove it or change its classifiers" } else { "remove them or change their classifiers" };
+        let reason = |objects, count, kind| Reason::ObjectsClassified { name: name().into(), objects, count, kind };
+        refusal(store, key, &objects, Some(first), said, reason)
     };
     if let Some(refused) = held.iter().copied().filter(|o| is_kind(store, *o, CLASSIFIER)).find_map(classified) {
         return Err(refused);
@@ -266,6 +278,53 @@ pub fn named_refusal(store: &Store, taken: &BTreeSet<Obj>) -> Option<CommandErro
         Reason::ObjectsName(Box::new(ObjectsName { named: named.as_str().into(), property: property.as_str().into(), objects, count, kind }))
     };
     refusal(store, "ids", &objects, CLEARED, said, reason)
+}
+
+/// The refusal, under `key`, to take away the generalizations `gone`, in one removal that takes
+/// along `taken`, while an instance that stays sets a feature it has only through them (AR-940): a
+/// slot's feature is one its classifiers have, owned or inherited (UML 2.5.1 §9.9.9,
+/// `defining_feature`). Only the instances of a classifier at or below a generalization that goes
+/// are asked, an object by its classifiers and a literal by its enumeration, as
+/// [`crate::slots::slottable_features`] gives them before and [`crate::slots::slottable_without`]
+/// after. It names the instances that set the first such feature, as `age is set on the
+/// object carol, which would no longer inherit it; clear it first`, typed as [`Reason::ObjectsSet`].
+/// Without a refusal it gives such slots that are empty, for the removal to take along, as
+/// reclassifying an object does. A feature that goes itself is [`removal_refusal`]'s.
+pub(crate) fn inheritance_refusal(store: &Store, key: &str, gone: &BTreeSet<Obj>, taken: &BTreeSet<Obj>) -> Result<Vec<Obj>, CommandError> {
+    let (mut below, mut open) = (BTreeSet::new(), gone.iter().filter_map(|g| holder(store, *g)).collect::<Vec<Obj>>());
+    while let Some(c) = open.pop() {
+        if below.insert(c) {
+            open.extend(crate::relations::specializations(store, c).into_iter().map(|(_, specific)| specific));
+        }
+    }
+    let mut instances: BTreeMap<Obj, Vec<Obj>> = BTreeMap::new();
+    for c in below {
+        instances.extend(classified_by(store, c).map(|o| (o, classifiers_of(store, o))));
+        let literals = store.list(c, crate::enumeration::OWNED_LITERAL).unwrap_or_default();
+        instances.extend(literals.iter().filter_map(Value::as_ref).filter(|l| guarded(store, *l)).map(|l| (l, vec![c])));
+    }
+    let (mut stranded, mut empty): (BTreeMap<Obj, BTreeSet<Obj>>, Vec<Obj>) = (BTreeMap::new(), Vec::new());
+    for (o, classifiers) in instances.into_iter().filter(|(o, _)| !taken.contains(o)) {
+        let had = slottable_features(store, &classifiers);
+        let has = crate::slots::slottable_without(store, &classifiers, gone);
+        for s in slots(store, o) {
+            let Some(f) = crate::slots::feature_of(store, s).filter(|f| !taken.contains(f) && had.contains(f) && !has.contains(f)) else { continue };
+            if is_set(store, s) {
+                stranded.entry(f).or_default().insert(o);
+            } else {
+                empty.push(s);
+            }
+        }
+    }
+    if let Some((f, objects)) = stranded.into_iter().next() {
+        let name = name_of(store, f);
+        let said = |on: &str, _| format!("{name} is set on {on}, which would no longer inherit it");
+        let reason = |objects, count, kind| Reason::ObjectsSet { name: name.as_str().into(), objects, count, kind };
+        if let Some(refused) = refusal(store, key, &objects, CLEARED, said, reason) {
+            return Err(refused);
+        }
+    }
+    Ok(empty)
 }
 
 /// The values that name any of `taken`, each with what it names, an object, a link or a literal:
