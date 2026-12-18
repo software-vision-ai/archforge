@@ -791,8 +791,9 @@ pub struct Drawing<'a> {
     /// card, a line's ends and what goes over its labels), so a figure is drawn as the kind that
     /// draws its element says whatever diagram shows it.
     pub kinds: &'a [&'static dyn crate::kinds::DiagramKind],
-    /// The diagram's cards and notes in diagram coordinates (a drag's preview where it has one),
-    /// and where each line's ends sit along their sides: worked out once a frame.
+    /// The diagram's cards and notes, nested ones included, in diagram coordinates where they are
+    /// drawn (a drag's preview where it has one), which an avoiding line goes around as the grid's
+    /// routes do ([`grid`]), and where each line's ends sit along their sides: worked out once a frame.
     pub boxes: Vec<(Obj, archforge_diagram::Rect)>,
     pub spreads: std::collections::HashMap<Obj, (f64, f64)>,
     /// The line under the pointer, drawn with a halo so its route reads.

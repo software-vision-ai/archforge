@@ -232,13 +232,12 @@ impl Grid {
     }
 
     /// [`Grid::build_with`] with each node at `bounds`: an interface's grid takes [`drawn_bounds`], so
-    /// it hits, and routes lines from, a node where it is drawn.
+    /// it hits, routes lines from, and routes avoiding lines around, a node where it is drawn, nested
+    /// ones too.
     pub fn build_by(store: &Store, diagram: Obj, behind: impl Fn(Obj) -> bool, bounds: impl Fn(Obj) -> Rect) -> Grid {
         let mut nodes = Vec::new();
         let mut node_cells: BTreeMap<(i64, i64), Vec<usize>> = BTreeMap::new();
         let mut index_of: BTreeMap<Obj, usize> = BTreeMap::new();
-        let tops: Vec<(Obj, Rect)> =
-            store.list(diagram, diagram::NODE).unwrap_or_default().iter().filter_map(Value::as_ref).map(|n| (n, bounds(n))).collect();
         for top in drawing_order(store, diagram, behind) {
             for n in node_tree(store, top) {
                 let rect = bounds(n);
@@ -286,10 +285,11 @@ impl Grid {
                     .filter_map(Value::as_ref)
                     .map(|w| (real(store, w, point::X), real(store, w, point::Y)))
                     .collect();
-                // The other boxes on the diagram, which an avoiding line goes around.
+                // The other boxes on the diagram, nested ones too, at `bounds`, which an avoiding line
+                // goes around.
                 let way = crate::route::way_of(store, e);
                 let boxes: Vec<Rect> = if way == crate::Way::Avoiding {
-                    tops.iter().filter(|(n, _)| Some(*n) != source && Some(*n) != target).map(|(_, r)| *r).collect()
+                    nodes.iter().filter(|n| Some(n.obj) != source && Some(n.obj) != target).map(|n| n.rect).collect()
                 } else {
                     Vec::new()
                 };

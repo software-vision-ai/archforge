@@ -297,7 +297,9 @@ const BESIDE: f64 = 40.0;
 /// card sits; where that lies on a card of the diagram, as above two stacked objects, beside both end
 /// cards, right then left, or else below the middle; above the middle still where all of those are taken.
 /// Every card is where it is drawn, nested ones too, a row its line gives back included
-/// ([`archforge_diagram::grid::drawn_nodes`]).
+/// ([`archforge_diagram::grid::drawn_nodes`]). A place past the diagram's reach
+/// ([`archforge_diagram::rules::MAX_COORD`]) is never taken, as `diagram.place` would refuse it and
+/// the link with it: the first in reach where none is clear, else the one above held to the reach.
 fn link_object_place(
     store: &Store,
     notations: &archforge_diagram::ProjectView,
@@ -320,7 +322,15 @@ fn link_object_place(
     let below = (middle_y + crate::uml_relate::CARD_RISE).round();
     let cards: Vec<archforge_diagram::Rect> = archforge_diagram::grid::drawn_nodes(store, notations, d).map(|(_, card)| card).collect();
     let clear = |(x, y): &(f64, f64)| !cards.iter().any(|c| c.intersects(&archforge_diagram::Rect::new(*x, *y, width, reach)));
-    let (x, y) = [(x, y), (right, beside_y), (left, beside_y), (x, below)].into_iter().find(clear).unwrap_or((x, y));
+    // A place `diagram.place` takes: its corner no farther from the origin than a diagram reaches.
+    let in_reach = |(x, y): &(f64, f64)| [*x, *y].into_iter().all(|v| archforge_diagram::rules::coord_problem(v).is_none());
+    let places = [(x, y), (right, beside_y), (left, beside_y), (x, below)];
+    let limit = archforge_diagram::rules::MAX_COORD;
+    let (x, y) = places
+        .into_iter()
+        .find(|p| in_reach(p) && clear(p))
+        .or_else(|| places.into_iter().find(in_reach))
+        .unwrap_or((x.clamp(-limit, limit), y.clamp(-limit, limit)));
     archforge_diagram::Rect::new(x, y, width, height)
 }
 

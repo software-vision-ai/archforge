@@ -962,6 +962,26 @@ fn a_links_line_at_an_end_not_given_yet_is_found() {
     assert_eq!(found(&mut s, "link.end.line"), Vec::<Vec<String>>::new(), "undrawn");
 }
 
+/// A link's line drawn to a note at an end not given yet, as a merge may leave it, is `link.end.line`
+/// about the link, the end, the line and the note, which shows nothing (AR-946).
+#[test]
+fn a_links_line_on_a_note_at_an_end_not_given_yet_is_found() {
+    let mut start = session();
+    let w = work(&mut start);
+    let job = run(&mut start, "uml.link.add", json!({ "association": w.job, "ends": [w.don, w.acme], "package": w.work }));
+    let (d, nodes) = diagram(&mut start, &w.work, &[&w.don, &w.acme]);
+    let (line, _) = draw(&mut start, &d, &job, &nodes[0], &nodes[1]);
+    let note = run(&mut start, "diagram.note", json!({ "diagram": d, "text": "Ask about jobs", "x": 600, "y": 0 }));
+    let mut s = reopened(&start, |st| {
+        let (l, end) = (obj(st, &job), obj(st, &w.employee));
+        let held = objects::slots(st, l).into_iter().find(|x| st.get(*x, slot::DEFINING_FEATURE).unwrap().as_ref() == Some(end)).unwrap();
+        st.destroy(held).unwrap();
+        st.set(obj(st, &line), archforge_diagram::edge::SOURCE, Value::Ref(obj(st, &note))).unwrap();
+    });
+    assert_eq!(found(&mut s, "link.end.line"), [[job.clone(), w.employee.clone(), line.clone(), note.clone()]]);
+    assert_eq!(found(&mut s, "link.end.shape"), Vec::<Vec<String>>::new(), "an end not given yet");
+}
+
 /// A link a file gave no slot at all, its line drawn between two cards, is `link.end.line` at each end,
 /// about the link, the end, the line, the card there and the object it shows; the same link undrawn is
 /// no finding (AR-946).

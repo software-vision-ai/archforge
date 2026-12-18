@@ -402,7 +402,7 @@ link's end, one slot of one InstanceValue naming an object (`objects::is_object`
 `EndShape` it has instead, which `link_ends`, `end_slots`, `line_ends`, `leg_of`, a link object's card rows and the
 findings all read through, and `uml.link.reconnect` and `uml.slot.set` refuse as `SlotRule::EndShape`, with its `EndMend`, at an end of several slots
 and write whole at any other; `stale_lines` a link's lines that end at another card than its end names, each end paired with its
-side before an end of another shape is skipped, or at any object's card where an end is not given yet, or an n-ary link's leg that starts at
+side before an end of another shape is skipped, or at any card, a note's too, where an end is not given yet, or an n-ary link's leg that starts at
 another card than its own diamond, which `reconnect` onto that object moves back at that end alone, the leg onto its own diamond, refused
 as `SlotRule::EndShape` about the other end of a binary link while it has another shape; AR-966: `association_text` the association's name or, without
 one, its ends as `father/son`, each by its `end_word`, its role or else its type's name, empty when no end has either, and `candidates` the objects `reconnect`

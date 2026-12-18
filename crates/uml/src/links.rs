@@ -232,7 +232,7 @@ pub struct StaleLine {
 /// the target as `diagram.connect` draws them, and an n-ary link's leg at its card, as a merge may
 /// leave them; and an n-ary link's leg that starts at another card than `l`'s own diamond, the
 /// element its source shows then other than `l`. At an end not given yet, which has no slot, any
-/// object's card is another's. An end of another shape is the finding `link.end.shape`'s
+/// card the line is drawn to is another's, a note's included. An end of another shape is the finding `link.end.shape`'s
 /// ([`end_held`]), not its lines'.
 pub fn stale_lines(store: &Store, l: Obj) -> Vec<StaleLine> {
     use archforge_diagram::edge;
@@ -244,7 +244,8 @@ pub fn stale_lines(store: &Store, l: Obj) -> Vec<StaleLine> {
         let shows = shown_at(store, line, side);
         let elsewhere = match at {
             Ok(at) => shows != Some(at.object),
-            Err(EndShape::NoSlot) => shows.is_some(),
+            // Drawn to any card at all, a note's too, which shows nothing.
+            Err(EndShape::NoSlot) => store.get(line, side).ok().and_then(|v| v.as_ref()).is_some(),
             Err(_) => false,
         };
         elsewhere.then_some(StaleLine { line, end, side, shows })

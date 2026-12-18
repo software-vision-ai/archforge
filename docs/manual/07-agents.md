@@ -1375,7 +1375,7 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
     end without a slot is not given yet and is not listed. The link and slot commands refuse to act on such an end, but `uml_link_reconnect` and
     `uml_slot_set` set it whole, and `uml_slot_clear` takes its slots away;
   - `link.end.line`: a line of a link on a diagram that ends at the card of another object than its
-    end names, or at any object's card where its end is not given yet, or a leg of a link of three
+    end names, or at any card, a note's too, where its end is not given yet, or a leg of a link of three
     ends or more that starts at another link's diamond. `uml_link_reconnect` onto the object the end
     names moves that end of it back, a leg onto its own diamond, and refuses while a binary link's
     other end is misshapen, as no line of it can be drawn then.

@@ -169,9 +169,17 @@ fn stored_of(store: &Store, notations: &ProjectView, id: Uuid, base: Rect, drawn
     Rect::from_min_size(drawn.min, vec2(drawn.width(), height as f32))
 }
 
-/// The drawn rectangle a resize by `corner` gives, in diagram units, never smaller than the rule's
-/// least.
-fn resized(base: Rect, corner: Corner, delta: Vec2) -> Rect {
+/// The least size the node `id` is drawn at in diagram units: the rule's least, as tall as a node
+/// stored that tall is drawn ([`archforge_diagram::grid::drawn_height`]), so a resize that reaches it
+/// stops there with the far edge where it was.
+fn least_drawn(store: &Store, notations: &ProjectView, id: Uuid) -> Vec2 {
+    let height = store.by_uuid(id).map_or(MIN_SIZE, |n| archforge_diagram::grid::drawn_height(store, notations, n, MIN_SIZE, 1.0));
+    vec2(MIN_SIZE as f32, height as f32)
+}
+
+/// The drawn rectangle a resize by `corner` gives, in diagram units, never smaller than `least`, the
+/// edge across from the handle held where it was.
+fn resized(base: Rect, corner: Corner, delta: Vec2, least: Vec2) -> Rect {
     let (mut min, mut max) = (base.min, base.max);
     match corner {
         Corner::TopLeft => min += delta,
@@ -185,12 +193,11 @@ fn resized(base: Rect, corner: Corner, delta: Vec2) -> Rect {
         }
         Corner::BottomRight => max += delta,
     }
-    let least = MIN_SIZE as f32;
-    if max.x - min.x < least {
-        if matches!(corner, Corner::TopLeft | Corner::BottomLeft) { min.x = max.x - least } else { max.x = min.x + least }
+    if max.x - min.x < least.x {
+        if matches!(corner, Corner::TopLeft | Corner::BottomLeft) { min.x = max.x - least.x } else { max.x = min.x + least.x }
     }
-    if max.y - min.y < least {
-        if matches!(corner, Corner::TopLeft | Corner::TopRight) { min.y = max.y - least } else { max.y = min.y + least }
+    if max.y - min.y < least.y {
+        if matches!(corner, Corner::TopLeft | Corner::TopRight) { min.y = max.y - least.y } else { max.y = min.y + least.y }
     }
     Rect::from_min_max(min, max)
 }
@@ -218,7 +225,8 @@ pub(crate) fn preview_rects(shell: &Shell, view: View, pointer: Option<Pos2>) ->
         }
         Gesture::Resize { node, corner, base, from } => {
             // The stored rect the resize writes, which the canvas draws as tall as the pointer reaches.
-            let r = stored_of(store, session.view(), *node, *base, resized(*base, *corner, (pointer - *from) / view.zoom));
+            let drawn = resized(*base, *corner, (pointer - *from) / view.zoom, least_drawn(store, session.view(), *node));
+            let r = stored_of(store, session.view(), *node, *base, drawn);
             out.insert(*node, Rect::from_min_size(view.to_screen(r.left() as f64, r.top() as f64), r.size() * view.zoom));
         }
         Gesture::Marquee { .. }
@@ -740,11 +748,11 @@ fn commit(shell: &mut Shell, view: View, d: Obj, pointer: Option<Pos2>, shift: b
             }
         }
         Gesture::Resize { node, corner, base, from } => {
-            let drawn = resized(base, corner, (pointer - from) / view.zoom);
+            let Some(session) = shell.session.as_mut() else { return };
+            let drawn = resized(base, corner, (pointer - from) / view.zoom, least_drawn(session.doc(), session.view(), node));
             if (drawn.min - base.min).length() < DRAG_MIN && (drawn.size() - base.size()).length() < DRAG_MIN {
                 return;
             }
-            let Some(session) = shell.session.as_mut() else { return };
             let r = stored_of(session.doc(), session.view(), node, base, drawn);
             let node = node.to_string();
             let (dx, dy) = ((r.left() - base.left()) as f64, (r.top() - base.top()) as f64);

@@ -752,6 +752,101 @@ fn a_card_drawn_taller_dragged_across_keeps_its_stored_height() {
     assert!((after.width - f64::from(before.width() + 30.0)).abs() < 1.0, "only wider: {after:?}");
 }
 
+/// A card drawn taller than its node, its node as short as a node may be, keeps its foot where it is
+/// drawn when its top handle is dragged down: the card is drawn no shorter than that, so the drag
+/// stops at once and nothing moves (AR-946).
+#[test]
+fn a_card_drawn_taller_at_its_least_keeps_its_foot_when_its_top_is_dragged_down() {
+    let (mut h, ids) = family(ThemeKind::Light);
+    let walk = walk_given_back(&mut h, &ids, |h, walk| {
+        run(h, "diagram.place", json!({ "diagram": ids["diagram"], "element": walk, "x": 700, "y": 40 }));
+    });
+    let (card, drawn) = drawn_card(&h, &walk);
+    run(&mut h, "diagram.resize", json!({ "node": card, "width": drawn.width(), "height": archforge_diagram::rules::MIN_SIZE }));
+    h.run();
+    let stored = |h: &Harness<'static, Shell>| {
+        let st = h.state().session.as_ref().unwrap().doc();
+        archforge_diagram::grid::bounds_of(st, st.by_uuid(archforge_mof::Uuid::parse(&card).unwrap()).unwrap())
+    };
+    let (kept, (_, before)) = (stored(&h), drawn_card(&h, &walk));
+    assert!(f64::from(before.height()) > kept.height + 12.0, "drawn {before:?} taller than its node, {kept:?}");
+    run(&mut h, "view.select", json!({ "ids": [walk] }));
+    h.run();
+    let handle = before.expand(4.0).left_top();
+    drag(&mut h, handle, handle + egui::vec2(0.0, 30.0));
+    let (_, after) = drawn_card(&h, &walk);
+    assert_eq!(stored(&h), kept, "its node as it was");
+    assert!((after.bottom() - before.bottom()).abs() < 1.0, "its foot where it was: {before:?} then {after:?}");
+}
+
+/// The Link tool between two objects at the top of the diagram's reach, where the place above their
+/// line's middle lies past it, draws the link object's card beside them, in reach, rather than have
+/// `diagram.place` refuse the card and the link with it (AR-946).
+#[test]
+fn a_link_objects_card_drawn_at_the_top_of_the_diagrams_reach_stays_in_it() {
+    let (mut h, ids) = family(ThemeKind::Light);
+    run(&mut h, "uml.association-class.add", json!({ "name": "Friendship", "from": ids["Person"], "to": ids["Person"] }));
+    let top = 30.0 - archforge_diagram::rules::MAX_COORD;
+    run(&mut h, "diagram.move", json!({ "nodes": [ids["card:don"], ids["card:jim"]], "dx": 0, "dy": top - 120.0 }));
+    h.state_mut().canvas.pan = egui::vec2(0.0, (40.0 + 120.0 - top) as f32);
+    h.run();
+    draw(&mut h, &ids, "card:don", "card:jim");
+    assert_eq!(notice(&h), None);
+    let s = h.state().session.as_ref().unwrap();
+    let made = *s.view().selection.first().expect("the link object drawn is selected");
+    let node = archforge_diagram::views_of(s.doc(), made).2.into_iter().next().expect("its card");
+    let at = archforge_diagram::grid::bounds_of(s.doc(), node);
+    assert!(at.y >= -archforge_diagram::rules::MAX_COORD && at.y < top + 100.0, "{at:?} in reach, beside the objects");
+}
+
+/// An avoiding line between two objects goes around a link object's card nested in a package's card
+/// where the card is drawn past the package's foot for the end row its line gives back, as the canvas
+/// paints it and as it hits it (AR-946).
+#[test]
+fn an_avoiding_line_goes_around_a_nested_card_drawn_past_its_package() {
+    let (mut h, ids) = family(ThemeKind::Light);
+    run(&mut h, "diagram.move", json!({ "nodes": [ids["card:don"], ids["card:jim"]], "dx": 0, "dy": 300 }));
+    run(&mut h, "diagram.move", json!({ "nodes": [ids["card:rex"]], "dx": -250, "dy": 450 }));
+    let knows = associate(&mut h, &ids, "knows", ["Person", "Person"], ["", ""]);
+    let link = run(&mut h, "uml.link.add", json!({ "association": knows, "ends": [ids["don"], ids["jim"]] }));
+    let line =
+        run(&mut h, "diagram.connect", json!({ "diagram": ids["diagram"], "element": link, "source": ids["card:don"], "target": ids["card:jim"] }));
+    run(&mut h, "diagram.style", json!({ "ids": [line], "routing": "right-angled", "avoid": true }));
+    let at = |h: &Harness<'static, Shell>, id: &str| {
+        let st = h.state().session.as_ref().unwrap().doc();
+        archforge_diagram::grid::bounds_of(st, st.by_uuid(archforge_mof::Uuid::parse(id).unwrap()).unwrap())
+    };
+    let don = at(&h, &ids["card:don"]);
+    let y = don.y + don.height / 2.0;
+    // The package's card clear of the line by the router's margin, walk's card at its foot, both
+    // midway between don and jim, clear of their ways out.
+    let foot = y - archforge_diagram::route::MARGIN - 0.5;
+    let kennel = run(&mut h, "uml.package.add", json!({ "name": "Kennel", "parent": ids["package"] }));
+    let p = json!({ "diagram": ids["diagram"], "element": kennel, "x": 320, "y": foot - 160.0, "width": 220, "height": 160 });
+    let holder = run(&mut h, "diagram.place", p);
+    walk_given_back(&mut h, &ids, |h, walk| {
+        let card = run(h, "diagram.place", json!({ "diagram": ids["diagram"], "element": walk, "x": 360, "y": foot - 120.0, "parent": holder }));
+        let stored = at(h, &card);
+        run(h, "diagram.move", json!({ "nodes": [card], "dx": 0, "dy": foot - 1.0 - stored.y - stored.height }));
+    });
+    h.run();
+    let drawn = in_units(&h, &ids, drawn_card(&h, &walk_of(&h)).1);
+    assert!(f64::from(drawn.bottom()) > y + 1.0, "walk's card {drawn:?} reaches past the line's height {y}");
+    let s = h.state().session.as_ref().unwrap();
+    let (st, d, e) = (
+        s.doc(),
+        s.doc().by_uuid(archforge_mof::Uuid::parse(&ids["diagram"]).unwrap()).unwrap(),
+        s.doc().by_uuid(archforge_mof::Uuid::parse(&line).unwrap()).unwrap(),
+    );
+    let grid = archforge_shell_api::canvas::grid(st, s.view(), d);
+    let crossing = (0..=40)
+        .map(|i| f64::from(drawn.left() + drawn.width() * i as f32 / 40.0))
+        .find(|x| grid.hit_keeping(*x, y, |_| false) == Some(archforge_diagram::Hit::Edge(e)));
+    assert_eq!(crossing, None, "the line as hit crosses walk's card {drawn:?} at its height {y}");
+    let painted = rect_of(&h, &format!("workspace.canvas.edge.{line}"));
+    assert!(painted.height() > 30.0, "the line as painted goes around walk's card: {painted:?}");
+}
+
 /// The Link tool let go on empty canvas, and started or ended at a class, adds nothing and says what
 /// a link joins; the Relationship tool started or ended at an object says which tool joins those.
 #[test]

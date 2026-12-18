@@ -714,7 +714,13 @@ pub(crate) fn draw_scene(ui: &egui::Ui, clip: &egui::Painter, scene: &Scene<'_>,
         notations,
         kind,
         kinds,
-        boxes: refs(store, d, diagram::NODE).into_iter().map(|n| (n, model_rect(store, notations, view, overrides, n))).collect(),
+        // Every card and note, nested ones too, as drawn: a card grown past the one it sits in is
+        // in an avoiding line's way where it is painted.
+        boxes: refs(store, d, diagram::NODE)
+            .into_iter()
+            .flat_map(|top| archforge_diagram::node_tree(store, top))
+            .map(|n| (n, model_rect(store, notations, view, overrides, n)))
+            .collect(),
         spreads: archforge_diagram::route::spreads(store, d, |n| model_rect(store, notations, view, overrides, n)),
         hovered: live.hovered,
         end_drag: live.end_drag,
