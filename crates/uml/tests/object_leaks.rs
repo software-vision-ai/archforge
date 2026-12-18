@@ -472,20 +472,18 @@ fn removing_a_class_with_objects_is_refused_by_name_or_cleans_up() {
 }
 
 /// Removing the generalization through which an object's slot reaches its feature (carol :
-/// Employee sets Person's age) is refused naming the object, or takes the slot along: never a slot
-/// whose feature is no longer one of its object's classifier's.
+/// Employee sets Person's age) is refused naming the object, typed, changing nothing: never a slot
+/// whose feature is no longer one of its object's classifier's (AR-940).
 #[test]
-#[ignore = "passes with AR-923, which keeps objects valid when the class model changes"]
 fn removing_a_generalization_an_objects_slot_reaches_its_feature_through_is_refused() {
     let (mut s, w) = world_without_ghost();
-    let out = s.execute("element.remove", &json!({ "ids": [w.is_a] }));
+    let refused = refusal(&mut s, "element.remove", json!({ "ids": [w.is_a] }));
+    assert_eq!(refused.message, "age is set on the object carol, which would no longer inherit it; clear it first");
+    let set = Reason::ObjectsSet { name: "age".into(), objects: Box::new(["carol".into()]), count: 1, kind: Instance::Object };
+    assert_eq!((refused.reason, refused.key.as_deref()), (Some(set), Some("ids")));
     let st = s.doc();
     let carol = obj(st, &w.carol);
-    let kept = slots(st).into_iter().any(|(_, f, o, _)| o == Some(carol) && f == Some(obj(st, &w.age)));
-    assert!(out.is_err() || !kept, "carol : Employee still sets Person's age, which Employee no longer has");
-    if let Err(EngineError::Failed { error, .. }) = out {
-        assert!(error.message.contains("carol"), "{}", error.message);
-    }
+    assert!(slots(st).into_iter().any(|(_, f, o, _)| o == Some(carol) && f == Some(obj(st, &w.age))), "carol still sets age");
     let _ = w.employee;
 }
 
@@ -673,7 +671,7 @@ fn removing_a_stereotype_only_an_object_is_classified_by_is_refused() {
     run(&mut s, "uml.stereotype.unapply", json!({ "element": w.person, "stereotype": w.entity }));
     assert!(profiles::applications_of(s.doc(), obj(s.doc(), &w.entity)).is_empty(), "Entity is applied to nothing");
     let refused = refusal(&mut s, "element.remove", json!({ "ids": [w.entity] }));
-    assert_eq!(refused.message, "Entity classifies the object ghost; change it in the file first");
+    assert_eq!(refused.message, "Entity classifies the object ghost; remove it or change its classifiers first");
     assert_eq!(
         refused.reason,
         Some(Reason::ObjectsClassified { name: "Entity".into(), objects: Box::new(["ghost".into()]), count: 1, kind: Instance::Object })
@@ -691,7 +689,7 @@ fn removing_a_class_names_the_objects_that_depend_on_it() {
     let (s, w) = world_without_ghost();
     let mut alone = session_over(reopened(&s, 1 << 46));
     let refused = refusal(&mut alone, "element.remove", json!({ "ids": [w.person] }));
-    assert_eq!(refused.message, "Person classifies the objects bob and alice; change them in the file first");
+    assert_eq!(refused.message, "Person classifies the objects bob and alice; remove them or change their classifiers first");
     let named =
         Reason::ObjectsClassified { name: "Person".into(), objects: Box::new(["bob".into(), "alice".into()]), count: 2, kind: Instance::Object };
     assert_eq!(refused.reason, Some(named));
@@ -1576,4 +1574,131 @@ fn removing_a_class_takes_association_classes_that_specialize_one_another() {
         assert!(!st.is_alive(review) && !st.is_alive(audit) && !st.is_alive(g), "flip {flip}");
         assert_eq!(st.first_problem(), None, "flip {flip}");
     }
+}
+
+/// Removing a generalization takes along an object's empty slot of the feature it reached through
+/// it, in one step that undo brings back, the object staying: carol's slot of Person's age, emptied,
+/// goes with Employee's generalization of Person.
+#[test]
+fn removing_a_generalization_takes_an_objects_empty_slot_it_reaches_its_feature_through_along() {
+    let (s, w) = world_without_ghost();
+    let mut st = reopened(&s, 1 << 46);
+    let (carol, age, is_a) = (obj(&st, &w.carol), obj(&st, &w.age), obj(&st, &w.is_a));
+    let held = slots(&st).into_iter().find(|(_, f, o, _)| *f == Some(age) && *o == Some(carol)).unwrap().0;
+    for v in st.list(held, slot::VALUE).unwrap() {
+        st.destroy(v.as_ref().unwrap()).unwrap();
+    }
+    let mut s = session_over(st);
+    let before = picture(s.doc());
+    run(&mut s, "element.remove", json!({ "ids": [w.is_a] }));
+    let st = s.doc();
+    assert!(!st.is_alive(is_a) && !st.is_alive(held), "the generalization and carol's empty slot went");
+    assert!(st.is_alive(carol) && st.list(carol, instance_specification::SLOT).unwrap().is_empty(), "carol stays, with no slot");
+    assert_eq!(st.first_problem(), None);
+    s.undo().unwrap();
+    assert_eq!(picture(s.doc()), before, "undo brings back the generalization and the empty slot");
+}
+
+/// A generalization goes while an object still inherits its feature another way: with Employee
+/// specializing Person through Manager too, Employee's own generalization of Person goes, carol
+/// keeping her age; Manager, the way left, is then refused for her, as its generalizations go with
+/// it, and goes once she goes with it.
+#[test]
+fn a_generalization_goes_while_an_object_inherits_its_feature_another_way() {
+    let (mut s, w) = world_without_ghost();
+    let manager = run(&mut s, "uml.class.add", json!({ "package": w.commerce, "name": "Manager" }));
+    run(&mut s, "uml.generalization.add", json!({ "specific": w.employee, "general": manager }));
+    run(&mut s, "uml.generalization.add", json!({ "specific": manager, "general": w.person }));
+    run(&mut s, "element.remove", json!({ "ids": [w.is_a] }));
+    let (carol, age) = (obj(s.doc(), &w.carol), obj(s.doc(), &w.age));
+    assert!(slots(s.doc()).into_iter().any(|(_, f, o, n)| o == Some(carol) && f == Some(age) && n == 1), "carol keeps her age");
+    let refused = refusal(&mut s, "element.remove", json!({ "ids": [manager] }));
+    assert_eq!(refused.message, "age is set on the object carol, which would no longer inherit it; clear it first");
+    let set = Reason::ObjectsSet { name: "age".into(), objects: Box::new(["carol".into()]), count: 1, kind: Instance::Object };
+    assert_eq!(refused.reason, Some(set));
+    run(&mut s, "element.remove", json!({ "ids": [manager, w.carol] }));
+    assert_eq!(s.doc().first_problem(), None);
+}
+
+/// A class an object is classified by and sets nothing of stays while the object does: removing
+/// Visitor is refused naming don : Visitor, typed, with what to do first, and an anonymous object
+/// by its header; reclassified or removed with it, they stand in the way no more (AR-940).
+#[test]
+fn removing_a_class_only_objects_are_classified_by_names_them() {
+    let (mut s, w) = world_without_ghost();
+    let visitor = run(&mut s, "uml.class.add", json!({ "package": w.commerce, "name": "Visitor" }));
+    let don = run(&mut s, "uml.object.add", json!({ "package": w.commerce, "name": "don", "classifiers": [visitor] }));
+    let refused = refusal(&mut s, "element.remove", json!({ "ids": [visitor] }));
+    assert_eq!(refused.message, "Visitor classifies the object don; remove it or change its classifiers first");
+    let named = |objects: &[&str]| {
+        let objects = objects.iter().map(|o| o.to_string()).collect();
+        Some(Reason::ObjectsClassified { name: "Visitor".into(), objects, count: 1, kind: Instance::Object })
+    };
+    assert_eq!(refused.reason, named(&["don"]));
+    let anonymous = run(&mut s, "uml.object.add", json!({ "package": w.commerce, "name": "", "classifiers": [visitor] }));
+    let refused = refusal(&mut s, "element.remove", json!({ "ids": [visitor] }));
+    assert_eq!(refused.message, "Visitor classifies the objects don and : Visitor; remove them or change their classifiers first");
+    run(&mut s, "uml.object.set", json!({ "object": don, "classifiers": [] }));
+    let refused = refusal(&mut s, "element.remove", json!({ "ids": [visitor] }));
+    assert_eq!(refused.reason, named(&[": Visitor"]));
+    let (don, gone) = (obj(s.doc(), &don), obj(s.doc(), &anonymous));
+    run(&mut s, "element.remove", json!({ "ids": [visitor, anonymous] }));
+    let anonymous = gone;
+    let st = s.doc();
+    assert!(st.is_alive(don) && !st.is_alive(anonymous), "don stays, unclassified");
+    assert_eq!(st.first_problem(), None);
+}
+
+/// No removal strands an object or reaches the user as the store's own error: every element of a
+/// model with objects, their slots and values, links of a binary and an n-ary association, a
+/// literal set and an attribute inherited one way or two, ivy : Intern having age only through
+/// Manager, removed alone, is either refused, never with the store's "is required by", or goes
+/// leaving every object's slot with a feature the object still has, every value with what it names
+/// and a model that opens, each removal undone before the next (AR-940).
+#[test]
+fn no_removal_strands_an_object_or_reaches_the_user_as_a_store_error() {
+    let (mut s, w) = world_without_ghost();
+    let manager = run(&mut s, "uml.class.add", json!({ "package": w.commerce, "name": "Manager" }));
+    let intern = run(&mut s, "uml.class.add", json!({ "package": w.commerce, "name": "Intern" }));
+    run(&mut s, "uml.generalization.add", json!({ "specific": w.employee, "general": manager }));
+    run(&mut s, "uml.generalization.add", json!({ "specific": manager, "general": w.person }));
+    run(&mut s, "uml.generalization.add", json!({ "specific": intern, "general": manager }));
+    let ivy = run(&mut s, "uml.object.add", json!({ "package": w.commerce, "name": "ivy", "classifiers": [intern] }));
+    run(&mut s, "uml.slot.set", json!({ "object": ivy, "feature": w.age, "values": ["20"] }));
+    let parenthood = run(&mut s, "uml.association.add", json!({ "from": w.person, "to": w.person, "name": "parenthood" }));
+    let walk = run(&mut s, "uml.association.add-nary", json!({ "classes": [w.person, w.person, w.employee], "name": "walk" }));
+    run(&mut s, "uml.link.add", json!({ "association": parenthood, "ends": [w.alice, w.bob] }));
+    run(&mut s, "uml.link.add", json!({ "association": walk, "ends": [w.alice, w.bob, w.carol] }));
+    let st = s.doc();
+    let slottable = |st: &Store, s: Obj| {
+        let holder = st.container(s).unwrap().map(|(o, _)| o).filter(|o| archforge_uml::objects::is_object(st, *o));
+        let feature = st.get(s, slot::DEFINING_FEATURE).unwrap().as_ref();
+        holder.zip(feature).map(|(o, f)| archforge_uml::slots::slottable_features(st, &archforge_uml::objects::classifiers_of(st, o)).contains(&f))
+    };
+    let had: Vec<(Obj, bool)> = slots(st).into_iter().filter_map(|(sl, _, _, _)| slottable(st, sl).map(|ok| (sl, ok))).collect();
+    let all: Vec<String> = st.alive().map(|o| id_of(st, o)).collect();
+    let (mut refused, mut removed) = (0, 0);
+    for id in &all {
+        match s.execute("element.remove", &json!({ "ids": [id] })) {
+            Err(EngineError::Failed { error, .. }) => {
+                assert!(!error.message.contains("is required by"), "{id}: the store's own error: {}", error.message);
+                refused += 1;
+            }
+            Err(other) => panic!("{id}: not a refusal: {other}"),
+            Ok(_) => {
+                let st = s.doc();
+                assert_eq!(st.first_problem(), None, "{id}");
+                for (sl, was) in &had {
+                    if *was && st.is_alive(*sl) {
+                        assert_eq!(slottable(st, *sl), Some(true), "{id}: a slot its object no longer has a feature for");
+                    }
+                }
+                let values = st.alive().filter(|v| st.class_of(*v).ok() == Some(archforge_uml::INSTANCE_VALUE));
+                assert!(values.into_iter().all(|v| st.get(v, instance_value::INSTANCE).unwrap().as_ref().is_some_and(|i| st.is_alive(i))), "{id}");
+                s.undo().unwrap();
+                removed += 1;
+            }
+        }
+    }
+    assert!(refused > 0 && removed > 0, "{refused} refused, {removed} removed");
 }

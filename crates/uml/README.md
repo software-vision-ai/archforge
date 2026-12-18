@@ -399,7 +399,10 @@ keeps no field to keep in step.
 (`element.remove`), refuses an association's end, an element of a kind UML does not remove yet and
 a classifier template parameter that is no template's as `Reason::ElementNotRemovable`, naming the
 element by its name, or its id when it has none; the English, "{id} cannot be removed yet", is
-unchanged.
+unchanged. It refuses too what would strand an instance that stays (AR-940): a classifier that
+classifies one, as `Reason::ObjectsClassified`, and a generalization through which alone one
+inherits a feature its slot holds a value of, as `Reason::ObjectsSet`, an empty such slot going in
+the same step. Each names its objects by name or header and its links by their text.
 
 **What a removal reports** (AR-675). `commands::remove_elements` gives an
 `archforge_diagram::Removed`: the objects that went, the elements and diagrams a nested package

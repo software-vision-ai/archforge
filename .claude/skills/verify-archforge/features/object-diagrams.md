@@ -86,6 +86,10 @@ link, and OD-22's press on the last of the three legs. Window tests in
   row that selects the association, and under *Ends · n* a field for each end with its object, picked
   from a list of the objects that the end takes. A pick moves the end and its line on every diagram in
   one undo step. The line, the diamond and each of its legs show the same panel.
+- OD-24: the class model strands no object (AR-940). Removing a class, an association or an end that
+  objects or links are instances of, or a generalization through which alone an object inherits a
+  value it sets, is refused naming them: an object by its name or header, a link by its text. Moving
+  an end with links under it is refused alike. A refusal adds no undo step and no change.
 
 ## How to get to it (user POV)
 
@@ -277,6 +281,16 @@ Then:
   `-narrow`.
 - Compare OD-11 and OD-12 with the offscreen screens `workspace-object-slots`, which is Figure 9.29 of UML
   2.5.1, `workspace-object-slots-cut` and `workspace-object-slots-afar`.
+- Nothing stranded (OD-24). With don of Person, give Person `age` of Integer, add Employee
+  specializing Person as `G` (`uml.generalization.add`), and `jim` of Employee with `age` set to
+  `["40"]`. Through `$V mcp`, `element_remove` with Person's id is refused: *Person classifies the
+  object don; remove it or change its classifiers first*. `element_remove` with `G` is refused: *age
+  is set on the object jim, which would no longer inherit it; clear it first*. After each,
+  `document.inspect` gives the same `undo` as before, and after a save Versions, Working changes
+  lists nothing new. With father and son between Persons and a link of don and jim,
+  `uml.relationship.reconnect` of son onto a class Cat is refused naming the link
+  `don —father/son— jim`. Clear jim's `age` (`uml.slot.clear`): `G` goes in one undo step, and undo
+  brings it back. Save, close and reopen: the refusals read the same.
 
 ## Gotchas
 

@@ -132,6 +132,33 @@ pub(crate) fn inherited_among(store: &Store, classifiers: &[Obj], asked: &BTreeS
     out
 }
 
+/// The features an object of `classifiers` may have a slot for once the generalizations `gone` are
+/// removed (AR-940): what [`slottable_features`] gives as if they were not there.
+pub(crate) fn slottable_without(store: &Store, classifiers: &[Obj], gone: &BTreeSet<Obj>) -> BTreeSet<Obj> {
+    let generals = |at: Obj| {
+        let kept = refs(store, at, crate::classifier::GENERALIZATION).into_iter().filter(|g| !gone.contains(g));
+        kept.filter_map(|g| one(store, g, crate::generalization::GENERAL)).collect::<Vec<Obj>>()
+    };
+    let redefines = |p: Obj| crate::modifiers::redefines(store, p).into_iter().filter(move |t| *t != p);
+    let mut out = BTreeSet::new();
+    for c in classifiers.iter().copied() {
+        let (mut next, mut seen, mut all) = (VecDeque::from([c]), BTreeSet::from([c]), Vec::new());
+        while let Some(at) = next.pop_front() {
+            all.extend(members(store, at, at != c));
+            next.extend(generals(at).into_iter().filter(|g| seen.insert(*g)));
+        }
+        let all = once(all);
+        let (mut replaced, mut open) = (BTreeSet::new(), all.iter().flat_map(|p| redefines(*p)).collect::<Vec<Obj>>());
+        while let Some(p) = open.pop() {
+            if replaced.insert(p) {
+                open.extend(redefines(p));
+            }
+        }
+        out.extend(all.into_iter().filter(|p| !replaced.contains(p)));
+    }
+    out
+}
+
 /// Whether the feature of the slot `s` has a type its row can show. A diagram's setting to show it says
 /// something only then, and stays as it was set whatever rows the card has room for.
 pub fn is_typed(store: &Store, s: Obj) -> bool {

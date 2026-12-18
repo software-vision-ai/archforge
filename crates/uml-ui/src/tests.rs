@@ -1171,8 +1171,8 @@ fn a_property_objects_set_is_said_in_the_chosen_language() {
 }
 
 /// A classifier that objects stay classified by, refused for removal, is said from its reason in
-/// the chosen language: the objects named, one or two, or counted, then where to change them
-/// (AR-948).
+/// the chosen language: the objects named, one or two, or counted, then to remove them or change
+/// their classifiers first (AR-948, AR-940).
 #[test]
 fn a_classifier_of_objects_is_said_in_the_chosen_language() {
     use archforge_engine::{Instance, Reason};
@@ -1181,13 +1181,19 @@ fn a_classifier_of_objects_is_said_in_the_chosen_language() {
         let objects: Box<[String]> = objects.iter().map(|o| o.to_string()).collect();
         archforge_shell_api::panels::said(UIS, &Reason::ObjectsClassified { name: "Person".into(), objects, count, kind: Instance::Object })
     };
-    assert_eq!(said(&["alice"], 1).as_deref(), Some("Person classifies the object alice. Change it in the file first."));
-    assert_eq!(said(&["bob", "alice"], 2).as_deref(), Some("Person classifies the objects bob and alice. Change them in the file first."));
-    assert_eq!(said(&[], 1).as_deref(), Some("Person classifies 1 object. Change it in the file first."));
-    assert_eq!(said(&[], 3).as_deref(), Some("Person classifies 3 objects. Change them in the file first."));
+    assert_eq!(said(&["alice"], 1).as_deref(), Some("Person classifies the object alice. Remove it or change its classifiers first."));
+    assert_eq!(
+        said(&["bob", "alice"], 2).as_deref(),
+        Some("Person classifies the objects bob and alice. Remove them or change their classifiers first.")
+    );
+    assert_eq!(said(&[], 1).as_deref(), Some("Person classifies 1 object. Remove it or change its classifiers first."));
+    assert_eq!(said(&[], 3).as_deref(), Some("Person classifies 3 objects. Remove them or change their classifiers first."));
     set_language("de");
-    assert_eq!(said(&["bob", "alice"], 2).as_deref(), Some("Person klassifiziert die Objekte bob und alice. Ändern Sie sie zuerst in der Datei."));
-    assert_eq!(said(&[], 1).as_deref(), Some("Person klassifiziert 1 Objekt. Ändern Sie es zuerst in der Datei."));
+    assert_eq!(
+        said(&["bob", "alice"], 2).as_deref(),
+        Some("Person klassifiziert die Objekte bob und alice. Entfernen Sie sie zuerst oder ändern Sie ihre Klassifizierer.")
+    );
+    assert_eq!(said(&[], 1).as_deref(), Some("Person klassifiziert 1 Objekt. Entfernen Sie es zuerst oder ändern Sie seine Klassifizierer."));
     set_language("en");
 }
 
@@ -1236,7 +1242,8 @@ fn what_classifies_no_object_is_said_in_the_chosen_language() {
 
 /// What links stand in the way of is said from its reason in the chosen language, never as
 /// objects to change in the file: an association that classifies links, and an end a link has an
-/// object at, each followed by removing them first, as a link is removed (AR-964).
+/// object at, each followed by removing them first, as a link is removed (AR-964); a link named by
+/// its text (AR-940).
 #[test]
 fn what_links_stand_in_the_way_of_is_said_in_the_chosen_language() {
     use archforge_engine::{Instance, Reason};
@@ -1253,6 +1260,9 @@ fn what_links_stand_in_the_way_of_is_said_in_the_chosen_language() {
     assert_eq!(classified(1).as_deref(), Some("places classifies 1 link. Remove it first."));
     assert_eq!(classified(2).as_deref(), Some("places classifies 2 links. Remove them first."));
     assert_eq!(set(3).as_deref(), Some("3 links have an object at son. Remove them first."));
+    let named = Reason::ObjectsSet { name: "son".into(), objects: Box::new(["don —father/son— jim".into()]), count: 1, kind: Instance::Link };
+    let named = || archforge_shell_api::panels::said(UIS, &named);
+    assert_eq!(named().as_deref(), Some("The link don —father/son— jim has an object at son. Remove it first."));
     set_language("de");
     assert_eq!(classified(2).as_deref(), Some("places klassifiziert 2 Links. Entfernen Sie sie zuerst."));
     set_language("en");
