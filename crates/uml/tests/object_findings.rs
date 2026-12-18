@@ -967,7 +967,7 @@ fn the_end_across_from_a_qualified_one_is_passed_by_a_bound_of_0_alone() {
 /// under all of them together pass it under one: three where each of two values takes one. A qualifier
 /// that need not have a value has one case more, one that may have two has their sets too, or their
 /// lists where it is ordered, repeats among them where it is not unique, and one without an upper bound
-/// has no end.
+/// has no end unless it is unique, as it then holds each value once at most.
 #[test]
 fn more_links_than_every_qualifier_value_together_allows_are_a_violation() {
     let mut f = shop();
@@ -1022,6 +1022,11 @@ fn more_links_than_every_qualifier_value_together_allows_are_a_violation() {
     assert_eq!(crowded(&f), 1);
     flag(&mut f, multiplicity_element::IS_ORDERED, false);
     assert_eq!(crowded(&f), 1, "two bags of one value, three of two");
+    flag(&mut f, multiplicity_element::IS_UNIQUE, true);
+    set(&mut f, json!({ "multiplicity": "*", "type": size }));
+    assert_eq!(f.found(), NOTHING, "the 16 sets of four sizes hold seven dogs");
+    set(&mut f, json!({ "type": "Boolean" }));
+    assert_eq!(crowded(&f), 1, "the four sets of two values do not");
 }
 
 /// A null beside the object at a link's end says nothing, so the link still counts.

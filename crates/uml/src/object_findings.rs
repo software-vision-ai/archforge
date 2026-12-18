@@ -369,14 +369,13 @@ fn most_under(store: &Store, upper: u64, mut qualifiers: impl Iterator<Item = Ob
 }
 
 /// How many ways the qualifier `q` can be filled: as many collections of its type's values as its
-/// multiplicity takes, the empty one where it need not have any, each kept in order where it is ordered and
-/// without a value twice where it is unique. None where the model does not tell, as for a String,
-/// for a qualifier without an upper bound and for an enumeration without literals yet, and where there
-/// are too many to count.
+/// multiplicity takes, the empty one where it need not have any, each kept in order where it is ordered
+/// and without a value twice where it is unique. None where the model does not tell, as for a String,
+/// for a qualifier that may repeat a value without an upper bound and for an enumeration without
+/// literals yet, and where there are too many to count.
 fn values_of_qualifier(store: &Store, q: Obj, literals: &mut BTreeMap<Obj, u64>) -> Option<u64> {
     let asked = Asked::of(store, q);
-    let upper = asked.upper.and_then(|upper| u32::try_from(upper).ok()).filter(|upper| *upper <= u64::BITS)?;
-    if upper == 0 {
+    if asked.upper == Some(0) {
         // A qualifier that takes no value is filled in one way, the empty one, whatever its type.
         return Some(1);
     }
@@ -395,6 +394,9 @@ fn values_of_qualifier(store: &Store, q: Obj, literals: &mut BTreeMap<Obj, u64>)
     let told = lower.is_none_or(|v| store.class_of(v).ok() == Some(LITERAL_INTEGER));
     let lower = if told { u32::try_from(crate::modifiers::bounds(store, q).0).ok()? } else { 0 };
     let (_, _, ordered, unique) = crate::modifiers::flags(store, q);
+    // A unique qualifier holds each value once at most, so it holds no more than there are, bound or not.
+    let upper = if unique { Some(asked.upper.map_or(values, |upper| upper.min(values))) } else { asked.upper };
+    let upper = upper.and_then(|upper| u32::try_from(upper).ok()).filter(|upper| *upper <= u64::BITS)?;
     let ways = (lower..=upper).try_fold(0_u64, |ways, k| ways.checked_add(collections(values, k, ordered, unique)?))?;
     (values > 0 && ways > 0).then_some(ways)
 }
