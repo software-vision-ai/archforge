@@ -852,8 +852,8 @@ fn diagram_disconnect<V: DiagramView>(ctx: &mut C<'_, V>, p: &Params) -> R {
 }
 
 /// The cards on its diagram of what each edge of `lines` shows and of the two it joins, each with the
-/// height it asks while the edge is drawn and the height the canvas draws it at: its node's, and
-/// taller by the rows its lines give back ([`DiagramView::card_rows_given_back`]) up to the card's own.
+/// height it asks while the edge is drawn and the height the canvas draws it at
+/// ([`crate::figure::Card::drawn_height`]).
 fn cards_of_lines<V: DiagramView>(store: &Store, view: &V, lines: &[Obj]) -> Vec<(Obj, f64, f64)> {
     let mut nodes: Vec<Obj> = Vec::new();
     for e in lines {
@@ -865,10 +865,9 @@ fn cards_of_lines<V: DiagramView>(store: &Store, view: &V, lines: &[Obj]) -> Vec
     nodes.dedup();
     let heights = |n: Obj| {
         let (element, d) = (element_of(store, n, node::ELEMENT)?, diagram_of(store, n)?);
-        let asks = f64::from(view.card(store, element, d)?.height());
+        let card = view.card(store, element, d)?;
         let back = f64::from(view.card_rows_given_back(store, element, d));
-        let stored = crate::grid::bounds_of(store, n).height;
-        Some((n, asks, stored.max((stored + back).min(asks))))
+        Some((n, f64::from(card.height()), card.drawn_height(crate::grid::bounds_of(store, n).height, back, 1.0)))
     };
     nodes.into_iter().filter_map(heights).collect()
 }

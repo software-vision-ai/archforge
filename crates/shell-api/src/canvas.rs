@@ -830,6 +830,25 @@ impl Drawing<'_> {
         self.store.uuid(n).ok().and_then(|id| self.overrides.get(&id).copied()).unwrap_or_else(|| self.view.rect(&bounds_of(self.store, n)))
     }
 
+    /// Where the card of the node `n` is drawn: its node's rect ([`Drawing::node_rect`]), taller by the
+    /// rows its lines would say but, as a merge or a file leaves them, do not, no taller than the card
+    /// asks ([`archforge_diagram::figure::Card::drawn_height`]). The one rect a card is drawn in: its
+    /// paint, its hit, its widget, what the kinds draw on it and a line's tie to it all take it.
+    pub fn drawn_rect(&self, n: Obj) -> Rect {
+        use archforge_diagram::DiagramView;
+        let mut rect = self.node_rect(n);
+        let Some(e) = self.store.get(n, node::ELEMENT).ok().and_then(|v| v.as_ref()) else { return rect };
+        let back = self.notations.card_rows_given_back(self.store, e, self.diagram);
+        if back > 0.0
+            && let Some(card) = self.notations.card(self.store, e, self.diagram)
+        {
+            let z = f64::from(self.view.zoom);
+            let drawn = card.drawn_height(f64::from(rect.height()), f64::from(back), z);
+            rect.max.y = rect.top() + drawn as f32;
+        }
+        rect
+    }
+
     /// The kinds asked in turn what they draw of a card or a line, and the links between nodes: the
     /// diagram's own first, then every other kind the shell knows, each once.
     pub fn kinds_asked(&self) -> impl Iterator<Item = &'static dyn crate::kinds::DiagramKind> + '_ {

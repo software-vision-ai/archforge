@@ -170,8 +170,8 @@ pub enum EndShape {
     Slots(usize),
     /// One slot, holding so many values: none, or two or more, a null beside an object among them.
     Values(usize),
-    /// One slot of one value that names no object: a null, a literal, an expression, or an object
-    /// no longer there.
+    /// One slot of one value that names no object: a null, a literal, an expression, an instance that
+    /// is no object, as a plain link a file names, or an object no longer there.
     NoObject,
 }
 
@@ -197,7 +197,7 @@ pub fn end_held<S: Reads + ?Sized>(store: &S, l: Obj, end: Obj) -> Result<EndHel
     let values: Vec<Obj> = store.walk(slot, slot::VALUE).filter_map(|v| v.as_ref()).collect();
     let [value] = values.as_slice() else { return Err(EndShape::Values(values.len())) };
     let named = (store.class_of(*value).ok() == Some(INSTANCE_VALUE)).then(|| store.get(*value, instance_value::INSTANCE).ok()?.as_ref());
-    let object = named.flatten().filter(|o| store.is_alive(*o)).ok_or(EndShape::NoObject)?;
+    let object = named.flatten().filter(|o| store.is_alive(*o) && crate::objects::is_object(store, *o)).ok_or(EndShape::NoObject)?;
     Ok(EndHeld { slot, value: *value, object })
 }
 
@@ -231,16 +231,22 @@ pub struct StaleLine {
 pub fn stale_lines(store: &Store, l: Obj) -> Vec<StaleLine> {
     use archforge_diagram::edge;
     let Some(a) = association_of(store, l) else { return Vec::new() };
-    let held: Vec<(Obj, EndHeld)> = crate::nary::ends(store, a).into_iter().filter_map(|end| Some((end, end_held(store, l, end).ok()?))).collect();
-    let off = |line: Obj, side, (end, at): &(Obj, EndHeld)| {
+    // Each end with what it holds, the ends of another shape kept in their places, so that the second
+    // end stays at the target whatever the first holds.
+    let held: Vec<(Obj, Option<EndHeld>)> = crate::nary::ends(store, a).into_iter().map(|end| (end, end_held(store, l, end).ok())).collect();
+    let off = |line: Obj, side, end: Obj, at: &EndHeld| {
         let shows = shown_at(store, line, side);
-        (shows != Some(at.object)).then_some(StaleLine { line, end: *end, shows })
+        (shows != Some(at.object)).then_some(StaleLine { line, end, shows })
     };
     if is_nary(store, l) {
-        let legs = held.iter().flat_map(|e| archforge_diagram::views_of(store, e.1.slot).1.into_iter().map(move |leg| (leg, e)));
-        return legs.filter_map(|(leg, e)| off(leg, edge::TARGET, e)).collect();
+        let legs = held.iter().filter_map(|(end, at)| Some((*end, at.as_ref()?)));
+        let legs = legs.flat_map(|(end, at)| archforge_diagram::views_of(store, at.slot).1.into_iter().map(move |leg| (leg, end, at)));
+        return legs.filter_map(|(leg, end, at)| off(leg, edge::TARGET, end, at)).collect();
     }
-    let sides = |line: Obj| held.iter().zip([edge::SOURCE, edge::TARGET]).filter_map(move |(e, side)| off(line, side, e));
+    let sides = |line: Obj| {
+        let paired = held.iter().zip([edge::SOURCE, edge::TARGET]);
+        paired.filter_map(move |((end, at), side)| off(line, side, *end, at.as_ref()?))
+    };
     archforge_diagram::views_of(store, l).1.into_iter().flat_map(sides).collect()
 }
 
