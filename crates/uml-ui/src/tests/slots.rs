@@ -21,7 +21,7 @@ pub(super) type Panel = Harness<'static, TestContext>;
 /// object. rex and tess are objects of Dog, rex placed on the diagram Pets and tess not. As a file
 /// may give them, rex has a read-only Expression for risk and an OpaqueExpression in OCL for mood,
 /// and a slot left over for chip. Gives the context with rex selected, and the ids by name.
-fn zoo() -> (TestContext, BTreeMap<&'static str, Uuid>) {
+pub(super) fn zoo() -> (TestContext, BTreeMap<&'static str, Uuid>) {
     let mut tc = context();
     let mut made = BTreeMap::new();
     let mut add = |tc: &mut TestContext, key: &'static str, cmd: &str, params: Json| -> String {
@@ -101,7 +101,7 @@ fn told(st: &mut Store, class: ClassId, prop: PropId, text: &str) -> Obj {
 }
 
 /// Gives `object` one more slot of `feature`, holding `value`.
-fn slot(st: &mut Store, object: Obj, feature: Obj, value: Obj) {
+pub(super) fn slot(st: &mut Store, object: Obj, feature: Obj, value: Obj) {
     let s = st.create(archforge_uml::SLOT).unwrap();
     st.set(s, archforge_uml::slot::DEFINING_FEATURE, Value::Ref(feature)).unwrap();
     st.push(s, archforge_uml::slot::VALUE, Value::Ref(value)).unwrap();

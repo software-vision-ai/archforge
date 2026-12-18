@@ -286,6 +286,26 @@ fn each_import_rule_gives_its_finding_in_the_owning_paths_order() {
     assert_eq!(shadowing.paths.iter().map(|p| p.to_string()).collect::<Vec<_>>(), ["Sales", "Shared::Money", "Sales::Money", "Sales → Shared"]);
 }
 
+/// A nested class reads by the class that holds it (AR-939), as a source and as an import's end, in an
+/// import that names it and in one it holds.
+#[test]
+fn a_nested_class_reads_by_what_holds_it() {
+    let mut st = imports_project();
+    let [order, loose, shared] = [0x20, 0x14, 0x11].map(|n| st.by_uuid(id(n)).unwrap());
+    let line = st.create_with_uuid(CLASS, id(0x40)).unwrap();
+    st.set(line, named_element::NAME, Value::str("Line")).unwrap();
+    st.push(order, archforge_uml::class::NESTED_CLASSIFIER, Value::Ref(line)).unwrap();
+    import(&mut st, 0x41, line, Some(loose), VisibilityKind::Public);
+    let named = st.create_with_uuid(ELEMENT_IMPORT, id(0x42)).unwrap();
+    st.set(named, archforge_uml::element_import::IMPORTED_ELEMENT, Value::Ref(line)).unwrap();
+    st.set(named, archforge_uml::element_import::VISIBILITY, Value::Enum(VisibilityKind::Protected.index())).unwrap();
+    st.push(shared, namespace::ELEMENT_IMPORT, Value::Ref(named)).unwrap();
+    let found = collect(&st, &HERE, CONTRIBUTORS);
+    let paths = |import: u8| found.iter().find(|f| f.subjects[0] == id(import)).unwrap().paths.iter().map(ToString::to_string).collect::<Vec<_>>();
+    assert_eq!(paths(0x41), ["Shared::Order::Line → Loose", "Shared::Order::Line", "Loose"]);
+    assert_eq!(paths(0x42), ["Shared → Shared::Order::Line", "Shared", "Shared::Order::Line"]);
+}
+
 /// A package importing itself is a violation of `ns.import.self`, read from the stored import alone,
 /// whatever its members come to; an element import of its own namespace is no package importing
 /// itself.

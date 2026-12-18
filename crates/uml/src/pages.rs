@@ -5,10 +5,19 @@
 //! rather than answered with what the model holds now. The cursor also names what it pages, so one
 //! given for another list is refused, and carries a check of its own, so one cut short or mistyped
 //! is refused as malformed. Agents pass it back as it was given and read nothing in it.
+//!
+//! The listings of findings read their cursor and make their page here (`current_cursor`,
+//! `offset_in`, `findings_page`): a merge's, `uml.package-merge.findings`, and the objects',
+//! `uml.object.findings` (AR-939).
 
 use std::hash::{DefaultHasher, Hasher};
 
+use archforge_engine::{CommandError, Params, Reason};
 use archforge_mof::{Store, Uuid};
+use serde_json::{Map, Value as Json};
+
+use crate::commands::refuse;
+use crate::findings::Finding;
 
 /// The most entries one page holds, and the page size a caller who names none gets.
 pub const PAGE_MAX: usize = 100;
@@ -71,7 +80,76 @@ impl Cursor {
     }
 }
 
-/// What a merge findings cursor's check is taken over besides its fields.
+/// The cursor under `cursor`, none when it is left out, read in the session's `history` (AR-628):
+/// refused when it is no cursor's, and as [`Reason::ExpiredResult`] when the model changed since it
+/// was given, or it was given in another session, whatever the change did, the removal of what it
+/// pages among it; so no page of what the model holds now is answered under it. `of` names what
+/// gives the cursors, as `merge`.
+pub(crate) fn current_cursor(store: &Store, history: u64, p: &Params, of: &str) -> Result<Option<Cursor>, CommandError> {
+    let key = "cursor";
+    let Some(word) = p.str(key) else { return Ok(None) };
+    let none = || format!("this is no cursor a {of}'s findings gave; pass one back as it was given, or leave it out for the first page");
+    let cursor = Cursor::read(word).ok_or_else(|| refuse(key, none()))?;
+    if !cursor.current(store, history) {
+        let said = "expiredResult: the model has changed since this cursor was given, so the pages it continued are gone; list the findings again without a cursor";
+        return Err(refuse(key, said).because(Reason::ExpiredResult));
+    }
+    Ok(Some(cursor))
+}
+
+/// Where the page `cursor` asks for starts in the findings of `subject`, the first when there is no
+/// cursor; a cursor of another subject is refused, `of` naming what each is.
+pub(crate) fn offset_in(cursor: Option<Cursor>, subject: Uuid, of: &str) -> Result<usize, CommandError> {
+    match cursor {
+        Some(cursor) if cursor.subject != subject => {
+            let said = format!("this cursor pages the findings of another {of}; pass it with that {of}, or leave it out for this {of}'s first page");
+            Err(refuse("cursor", said))
+        }
+        Some(cursor) => Ok(cursor.offset),
+        None => Ok(0),
+    }
+}
+
+/// The page from `offset` of `found`, the findings of `subject` in their order, as a listing answers
+/// it: the `total` of them, the `offset`, the `page_size` asked for, at most so many `findings`,
+/// each as [`finding_json`] gives it, and `next_cursor` while findings follow them. An offset past
+/// them is no cursor's a page gave, and is refused.
+pub(crate) fn findings_page<'a>(
+    (store, history): (&Store, u64),
+    p: &Params,
+    (subject, offset): (Uuid, usize),
+    found: impl ExactSizeIterator<Item = &'a Finding>,
+    of: &str,
+) -> Result<Map<String, Json>, CommandError> {
+    let size = p.integer("page_size").and_then(|n| usize::try_from(n).ok());
+    let size = size.ok_or_else(|| refuse("page_size", format!("a page holds 1 to {PAGE_MAX} findings")))?;
+    let total = found.len();
+    if offset > 0 && offset >= total {
+        let said = format!("this cursor points past the {of}'s findings, which no page gave; leave it out for the first page");
+        return Err(refuse("cursor", said));
+    }
+    let mut page = Map::new();
+    page.insert("total".into(), total.into());
+    page.insert("offset".into(), offset.into());
+    page.insert("page_size".into(), size.into());
+    page.insert("findings".into(), found.skip(offset).take(size).map(finding_json).collect());
+    let next = offset.saturating_add(size);
+    if next < total {
+        page.insert("next_cursor".into(), Cursor::at(store, history, subject, next).word().into());
+    }
+    Ok(page)
+}
+
+/// A finding as a listing gives it: [`Finding::json`] without `inspected`, the revision it was read
+/// at, which a merge's answer cannot name ([`crate::package_relationships`]); its pages give it
+/// alike, so one listing continues the other.
+pub(crate) fn finding_json(f: &Finding) -> Json {
+    let mut finding = f.json();
+    finding.as_object_mut().map(|fields| fields.remove("inspected"));
+    finding
+}
+
+/// What a findings cursor's check is taken over besides its fields.
 const DOMAIN: &[u8] = b"archforge.page-cursor.1";
 
 /// `fields` and their check in `domain`, as lower-case hexadecimal: the one encoding of every page

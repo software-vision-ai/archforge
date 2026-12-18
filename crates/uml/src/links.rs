@@ -14,12 +14,12 @@
 //! stays an object.
 //!
 //! The object at each end is an instance of the end's type (`crate::objects::instance_of`): of
-//! the type itself, of a classifier that specializes it, at any depth, or, for an interface, of a
-//! class that realizes it. One object may sit at several ends, a link from an object to itself. A
-//! qualified end links as any end does: a link holds no qualifier value, as UML gives it no place
-//! (D6). An object never holds a slot for an association's end: the link holds it. Only how many
-//! objects a link has, and of what, is checked here; how many links an object has at an end, which
-//! its multiplicity counts, is not.
+//! the type itself, of a classifier that specializes it, at any depth, or substitutes for it, or, for
+//! an interface, of a class that realizes it. One object may sit at several ends, a link from an object
+//! to itself. A qualified end links as any end does: a link holds no qualifier value, as UML gives it
+//! no place (D6). An object never holds a slot for an association's end: the link holds it. Only how
+//! many objects a link has, and of what, is checked here; how many links an object has at an end, which
+//! its multiplicity counts, refuses nothing and is a finding ([`crate::object_findings`]).
 //!
 //! On a UML structure diagram a binary link is an edge of the link, and a link of three ends or
 //! more ([`is_nary`]) a diamond, a node of the link, with an edge of each of its slots to the object

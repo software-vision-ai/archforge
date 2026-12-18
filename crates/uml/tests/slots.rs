@@ -1371,9 +1371,8 @@ fn only_an_object_has_its_slots_set_cleared_and_listed() {
     assert_eq!((e.key.as_deref(), e.reason), (Some("object"), Some(Reason::NoElement { id: "nobody".into() })));
 }
 
-/// A value stands in the way of what would lose it until it is cleared: its attribute removed or
-/// given another type, or its object given classifiers without it, one that only replaces it by
-/// redefining it among them.
+/// A value stands in the way of what would lose it until it is cleared: its attribute removed, or its
+/// object given classifiers without it, one that only replaces it by redefining it among them.
 #[test]
 fn a_cleared_slot_no_longer_stands_in_the_way() {
     let mut f = family();
@@ -1385,7 +1384,6 @@ fn a_cleared_slot_no_longer_stands_in_the_way() {
     let set = Reason::ObjectsSet { name: "age".into(), objects: Box::new(["don".into()]), count: 1, kind: Instance::Object };
     for (cmd, p, said) in [
         ("element.remove", json!({ "ids": [age] }), "age is set on the object don; clear it first"),
-        ("uml.attribute.set", json!({ "attribute": age, "type": "Real" }), "age is set on the object don; clear it first"),
         (
             "uml.object.set",
             json!({ "object": f.don, "classifiers": [teacher] }),

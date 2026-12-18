@@ -61,6 +61,7 @@ pub mod modifiers;
 pub mod names;
 pub mod nary;
 pub mod nesting;
+pub mod object_findings;
 pub mod objects;
 pub mod package_relationships;
 pub mod pages;
@@ -504,6 +505,7 @@ pub fn registry() -> Result<Arc<archforge_engine::Registry<Store, ProjectView>>,
     specs.extend(bindings::specs());
     specs.extend(applications::specs());
     specs.extend(objects::specs());
+    specs.extend(object_findings::specs());
     specs.extend(slots::specs());
     specs.extend(links::specs());
     specs.extend(archforge_diagram::commands::specs::<ProjectView>());
