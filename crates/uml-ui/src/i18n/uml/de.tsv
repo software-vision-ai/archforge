@@ -311,14 +311,6 @@ plural		{name} classifies {n} object.	{name} klassifiziert {n} Objekt.|{name} kl
 plural		{name} classifies the object {objects}.	{name} klassifiziert das Objekt {objects}.|{name} klassifiziert die Objekte {objects}.
 plural		{name} classifies {n} link.	{name} klassifiziert {n} Link.|{name} klassifiziert {n} Links.
 plural		{name} classifies the link {links}.	{name} klassifiziert den Link {links}.|{name} klassifiziert die Links {links}.
-plural		Values on {n} object don't fit {name} [{bounds}].	Die Werte in {n} Objekt passen nicht zu {name} [{bounds}].|Die Werte in {n} Objekten passen nicht zu {name} [{bounds}].
-plural		Values on {n} literal don't fit {name} [{bounds}].	Die Werte in {n} Literal passen nicht zu {name} [{bounds}].|Die Werte in {n} Literalen passen nicht zu {name} [{bounds}].
-plural		Values on the object {objects} don't fit {name} [{bounds}].	Die Werte im Objekt {objects} passen nicht zu {name} [{bounds}].|Die Werte in den Objekten {objects} passen nicht zu {name} [{bounds}].
-plural		Values on the literal {literals} don't fit {name} [{bounds}].	Die Werte im Literal {literals} passen nicht zu {name} [{bounds}].|Die Werte in den Literalen {literals} passen nicht zu {name} [{bounds}].
-plural		{n} object sets {name} to one value twice.	{n} Objekt setzt {name} zweimal auf denselben Wert.|{n} Objekte setzen {name} zweimal auf denselben Wert.
-plural		{n} literal sets {name} to one value twice.	{n} Literal setzt {name} zweimal auf denselben Wert.|{n} Literale setzen {name} zweimal auf denselben Wert.
-plural		The object {objects} sets {name} to one value twice.	Das Objekt {objects} setzt {name} zweimal auf denselben Wert.|Die Objekte {objects} setzen {name} zweimal auf denselben Wert.
-plural		The literal {literals} sets {name} to one value twice.	Das Literal {literals} setzt {name} zweimal auf denselben Wert.|Die Literale {literals} setzen {name} zweimal auf denselben Wert.
 plural		{n} object sets {property} to {named}.	{n} Objekt setzt {property} auf {named}.|{n} Objekte setzen {property} auf {named}.
 plural		{n} literal sets {property} to {named}.	{n} Literal setzt {property} auf {named}.|{n} Literale setzen {property} auf {named}.
 plural		The object {objects} sets {property} to {named}.	Das Objekt {objects} setzt {property} auf {named}.|Die Objekte {objects} setzen {property} auf {named}.
@@ -326,8 +318,6 @@ plural		The literal {literals} sets {property} to {named}.	Das Literal {literals
 plural		Change it in the file first.	Ändern Sie es zuerst in der Datei.|Ändern Sie sie zuerst in der Datei.
 plural		Remove it first.	Entfernen Sie ihn zuerst.|Entfernen Sie sie zuerst.
 plural		Clear the value first.	Leeren Sie zuerst den Wert.|Leeren Sie zuerst die Werte.
-str		Change the values first.	Ändern Sie zuerst die Werte.
-str		Remove the repeats first.	Entfernen Sie zuerst die Wiederholungen.
 plural		Values on {n} element don't fit {name} [{bounds}].	Die Werte an {n} Element passen nicht zu {name} [{bounds}].|Die Werte an {n} Elementen passen nicht zu {name} [{bounds}].
 plural		{n} element sets {name} to one value twice.	{n} Element setzt {name} zweimal auf denselben Wert.|{n} Elemente setzen {name} zweimal auf denselben Wert.
 str		The literal {literal} is the value of {property} in «{stereotype}» on {element}. Set another value there first.	Das Literal {literal} ist der Wert von {property} in «{stereotype}» auf {element}. Setzen Sie dort zuerst einen anderen Wert.
@@ -567,6 +557,13 @@ str		{import} does not join two packages of the model	{import} verbindet nicht z
 str		{package} imports itself	{package} importiert sich selbst
 str		{import} is neither public nor private	{import} ist weder öffentlich noch privat
 str		{element} is neither public nor private	{element} ist weder öffentlich noch privat
+str		{object} sets {feature} to {value}, which is no {type}	{object} setzt {feature} auf {value}, aber das ist kein Wert vom Typ {type}
+str		{object} sets more values of {feature} than its multiplicity {bounds} allows	{object} setzt mehr Werte für {feature}, als die Multiplizität {bounds} erlaubt
+str		{object} sets {feature} to {value} more than once, though its values are unique	{object} setzt {feature} mehr als einmal auf {value}, obwohl die Werte eindeutig sind
+str		{object} has a slot for {feature}, which no classifier gives it	{object} hat einen Slot für {feature}, aber kein Klassifikator gibt dem Objekt dieses Merkmal
+str		{object} has more than one slot for {feature}	{object} hat mehr als einen Slot für {feature}
+str		{object} is no instance of {type}: {link} has it at {end}	{object} ist keine Instanz von {type}: {link} hat es am Ende {end}
+str		More links join {objects} to {end} than its multiplicity {bounds} allows	Mehr Links verbinden {objects} mit {end}, als die Multiplizität {bounds} erlaubt
 str		Whether the members imported into {namespace} can be told apart could not be checked	Ob die in {namespace} importierten Mitglieder unterscheidbar sind, konnte nicht geprüft werden
 str		{member} is not imported into {namespace}: it cannot be told apart from {others}	{member} wird nicht in {namespace} importiert: Es ist von {others} nicht zu unterscheiden
 str		Whether members of {namespace} hide imported ones could not be checked	Ob Mitglieder von {namespace} importierte verdecken, konnte nicht geprüft werden

@@ -230,20 +230,14 @@ pub enum Reason {
     /// its type.
     ValuesSet { name: String, elements: usize },
     /// The property `name` is set on `count` objects, or links or literals as `kind` says, so it
-    /// stays and keeps its type: `objects` names them while there are at most two told apart, else
-    /// none, as they are counted (AR-948); a link sets an end of its association (AR-964).
+    /// stays, and an association's end keeps its classifier: `objects` names them while there are at
+    /// most two told apart, else none, as they are counted (AR-948); a link sets an end of its
+    /// association (AR-964).
     ObjectsSet { name: Box<str>, objects: Box<[String]>, count: usize, kind: Instance },
     /// The classifier `name` classifies `count` objects, or links as `kind` says, so it stays:
     /// `objects` names them while there are at most two told apart, else none, as they are counted
     /// (AR-948); an association classifies links (AR-964).
     ObjectsClassified { name: Box<str>, objects: Box<[String]>, count: usize, kind: Instance },
-    /// The values objects, or literals, set of a property do not fit the bounds it would take, so
-    /// it keeps its own (AR-948).
-    ObjectsMisfit(Box<ObjectsMisfit>),
-    /// The property `name` would be unique while `count` objects, or literals as `kind` says, set
-    /// it to one value twice, so it stays as it is: `objects` names them while there are at most
-    /// two told apart, else none, as they are counted (AR-948).
-    ObjectsRepeat { name: Box<str>, objects: Box<[String]>, count: usize, kind: Instance },
     /// A literal that values objects, or literals, set of a property name, so it stays (AR-948).
     ObjectsName(Box<ObjectsName>),
     /// The element `name`, or its id when it has none, of `kind` as the notation names it, such as
@@ -972,22 +966,6 @@ pub enum TargetRule {
     Composite,
     /// It is leaf: nothing redefines it.
     Leaf,
-}
-
-/// What a [`Reason::ObjectsMisfit`] names; boxed in the reason, so the error stays small.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ObjectsMisfit {
-    /// The property's name.
-    pub name: Box<str>,
-    /// The objects, or literals as `kind` says, whose values do not fit, while there are at most
-    /// two told apart, else none, as they are counted.
-    pub objects: Box<[String]>,
-    /// How many of them hold values that do not fit.
-    pub count: usize,
-    /// The bounds the property would take, written as a multiplicity, as `1..2`.
-    pub bounds: Box<str>,
-    /// Whether they are objects or literals.
-    pub kind: Instance,
 }
 
 /// What a [`Reason::ObjectsName`] names; boxed in the reason, so the error stays small.

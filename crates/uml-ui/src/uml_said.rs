@@ -435,11 +435,7 @@ fn profile_said(uis: &[&'static dyn NotationUi], reason: &Reason) -> Option<Stri
             let said = tr("{name} is {what}, which classifies no object. Only classes, interfaces and data types of any kind do.");
             fmt(&said, &[("name", name), ("what", &what)])
         }
-        Reason::ObjectsSet { .. }
-        | Reason::ObjectsClassified { .. }
-        | Reason::ObjectsMisfit(_)
-        | Reason::ObjectsRepeat { .. }
-        | Reason::ObjectsName(_) => objects_said(reason)?,
+        Reason::ObjectsSet { .. } | Reason::ObjectsClassified { .. } | Reason::ObjectsName(_) => objects_said(reason)?,
         Reason::SlotRefused { object, feature, why } => slot_said(object, feature, *why),
         Reason::SlotNames(n) => fmt(
             &tr("{slot} names {object} as an instance of {type}. Clear that value first."),
@@ -500,17 +496,14 @@ fn slot_said(object: &str, feature: &str, why: archforge_engine::SlotRule) -> St
 }
 
 /// What objects, links or literals hold that stands in the way, named, one or two, or counted, then
-/// what to do first: clear an object's value, change its values or remove its repeats (AR-952),
-/// remove a link (AR-964), and change a literal's values, or an object's classifiers, in the file
-/// (AR-948); none for another reason.
+/// what to do first: clear an object's value (AR-952), remove a link (AR-964), and change a literal's
+/// values, or an object's classifiers, in the file (AR-948); none for another reason.
 fn objects_said(reason: &Reason) -> Option<String> {
     use archforge_engine::Instance::{Link, Literal, Object};
     let (objects, count, kind, mut args): (&[String], usize, _, Vec<(&str, &str)>) = match reason {
-        Reason::ObjectsSet { name, objects, count, kind } | Reason::ObjectsRepeat { name, objects, count, kind } => {
+        Reason::ObjectsSet { name, objects, count, kind } | Reason::ObjectsClassified { name, objects, count, kind } => {
             (objects, *count, *kind, vec![("name", name)])
         }
-        Reason::ObjectsClassified { name, objects, count, kind } => (objects, *count, *kind, vec![("name", name)]),
-        Reason::ObjectsMisfit(m) => (&m.objects, m.count, m.kind, vec![("name", &m.name), ("bounds", &m.bounds)]),
         Reason::ObjectsName(l) => (&l.objects, l.count, l.kind, vec![("property", &l.property), ("named", &l.named)]),
         _ => return None,
     };
@@ -529,30 +522,6 @@ fn objects_said(reason: &Reason) -> Option<String> {
         }
         (Reason::ObjectsClassified { .. }, Link, false) => trn("{name} classifies {n} link.", "{name} classifies {n} links.", n),
         (Reason::ObjectsClassified { .. }, Link, true) => trn("{name} classifies the link {links}.", "{name} classifies the links {links}.", n),
-        (Reason::ObjectsMisfit(_), Object, false) => {
-            trn("Values on {n} object don't fit {name} [{bounds}].", "Values on {n} objects don't fit {name} [{bounds}].", n)
-        }
-        (Reason::ObjectsMisfit(_), Object, true) => {
-            trn("Values on the object {objects} don't fit {name} [{bounds}].", "Values on the objects {objects} don't fit {name} [{bounds}].", n)
-        }
-        (Reason::ObjectsMisfit(_), Literal, false) => {
-            trn("Values on {n} literal don't fit {name} [{bounds}].", "Values on {n} literals don't fit {name} [{bounds}].", n)
-        }
-        (Reason::ObjectsMisfit(_), Literal, true) => {
-            trn("Values on the literal {literals} don't fit {name} [{bounds}].", "Values on the literals {literals} don't fit {name} [{bounds}].", n)
-        }
-        (Reason::ObjectsRepeat { .. }, Object, false) => {
-            trn("{n} object sets {name} to one value twice.", "{n} objects set {name} to one value twice.", n)
-        }
-        (Reason::ObjectsRepeat { .. }, Object, true) => {
-            trn("The object {objects} sets {name} to one value twice.", "The objects {objects} set {name} to one value twice.", n)
-        }
-        (Reason::ObjectsRepeat { .. }, Literal, false) => {
-            trn("{n} literal sets {name} to one value twice.", "{n} literals set {name} to one value twice.", n)
-        }
-        (Reason::ObjectsRepeat { .. }, Literal, true) => {
-            trn("The literal {literals} sets {name} to one value twice.", "The literals {literals} set {name} to one value twice.", n)
-        }
         (Reason::ObjectsName(_), Object, false) => trn("{n} object sets {property} to {named}.", "{n} objects set {property} to {named}.", n),
         (Reason::ObjectsName(_), Object, true) => {
             trn("The object {objects} sets {property} to {named}.", "The objects {objects} set {property} to {named}.", n)
@@ -568,8 +537,6 @@ fn objects_said(reason: &Reason) -> Option<String> {
     let then = match (reason, kind) {
         (_, Link) => trn("Remove it first.", "Remove them first.", n),
         (Reason::ObjectsSet { .. } | Reason::ObjectsName(_), Object) => trn("Clear the value first.", "Clear the values first.", n),
-        (Reason::ObjectsMisfit(_), Object) => tr("Change the values first."),
-        (Reason::ObjectsRepeat { .. }, Object) => tr("Remove the repeats first."),
         _ => trn("Change it in the file first.", "Change them in the file first.", n),
     };
     Some(format!("{} {}", fmt(&said, &args), then))

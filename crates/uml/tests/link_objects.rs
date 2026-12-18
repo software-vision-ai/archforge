@@ -2,7 +2,7 @@
 
 use archforge_diagram::figure::{Line, Text};
 use archforge_diagram::{Notation, ProjectView};
-use archforge_engine::{CommandError, EngineError, Instance, Options, Reason, Session, SlotRule};
+use archforge_engine::{CommandError, EngineError, Options, Reason, Session, SlotRule};
 use archforge_mof::{CompositeSlabs, Obj, Store, Uuid, Value, rows};
 use archforge_uml::values::{self, Value as Given};
 use archforge_uml::{
@@ -123,7 +123,6 @@ struct Work {
     employee: String,
     employer: String,
     salary: String,
-    phones: String,
     don: String,
     jim: String,
     acme: String,
@@ -138,7 +137,7 @@ fn work(s: &mut S) -> Work {
     run(s, "uml.association.set-end", json!({ "association": job, "end": 0, "role": "employee" }));
     run(s, "uml.association.set-end", json!({ "association": job, "end": 1, "role": "employer" }));
     let salary = run(s, "uml.attribute.add", json!({ "class": job, "name": "salary", "type": "Integer" }));
-    let phones = run(s, "uml.attribute.add", json!({ "class": job, "name": "phones", "type": "String", "multiplicity": "*" }));
+    run(s, "uml.attribute.add", json!({ "class": job, "name": "phones", "type": "String", "multiplicity": "*" }));
     let knows = run(s, "uml.association.add", json!({ "from": person, "to": company, "name": "knows" }));
     let object =
         |s: &mut S, name: &str, classifier: &str| run(s, "uml.object.add", json!({ "package": work, "name": name, "classifiers": [classifier] }));
@@ -146,7 +145,7 @@ fn work(s: &mut S) -> Work {
     let st = s.doc();
     let ends = nary::ends(st, obj(st, &job));
     let (employee, employer) = (id_of(st, ends[0]), id_of(st, ends[1]));
-    Work { work, home, job, knows, employee, employer, salary, phones, don, jim, acme }
+    Work { work, home, job, knows, employee, employer, salary, don, jim, acme }
 }
 
 fn features(st: &Store, o: Obj) -> Vec<String> {
@@ -549,19 +548,4 @@ fn a_link_object_of_three_ends_draws_no_legs_and_its_end_takes_one_object() {
     assert_eq!(links::row_text(s.doc(), obj(s.doc(), &link)), "Job(don, acme, there)");
     refusal(&mut s, "uml.slot.set", json!({ "object": link, "feature": "site", "values": [here, there] }));
     assert!(s.doc().alive().all(|o| s.doc().class_of(o).ok() != Some(archforge_diagram::EDGE)), "no leg anywhere");
-}
-
-/// An attribute of the association class keeps its bounds against a link object's values, as an
-/// object's: narrowing phones below the two its link object holds is refused, naming the link and
-/// what to do; an end's bounds count the links at an object, never a link object's slot.
-#[test]
-fn a_link_objects_values_keep_its_attributes_bounds() {
-    let mut s = session();
-    let w = work(&mut s);
-    let job = run(&mut s, "uml.link.add", json!({ "association": w.job, "ends": [w.don, w.acme] }));
-    run(&mut s, "uml.slot.set", json!({ "object": job, "feature": "phones", "values": ["1", "2"] }));
-    let refused = refusal(&mut s, "uml.attribute.set", json!({ "attribute": w.phones, "multiplicity": "0..1" }));
-    assert!(matches!(&refused.reason, Some(Reason::ObjectsMisfit(m)) if m.count == 1 && m.kind == Instance::Link), "{:?}", refused.reason);
-    assert!(refused.message.ends_with("change them first"), "{}", refused.message);
-    run(&mut s, "uml.association.set-end", json!({ "association": w.job, "end": 0, "multiplicity": "2..*" }));
 }

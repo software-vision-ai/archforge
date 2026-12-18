@@ -311,14 +311,6 @@ plural		{name} classifies {n} object.	{name} 是 {n} 个对象的分类器。
 plural		{name} classifies the object {objects}.	{name} 是对象 {objects} 的分类器。
 plural		{name} classifies {n} link.	{name} 是 {n} 个链接的分类器。
 plural		{name} classifies the link {links}.	{name} 是链接 {links} 的分类器。
-plural		Values on {n} object don't fit {name} [{bounds}].	{n} 个对象上的值不符合 {name} [{bounds}]。
-plural		Values on {n} literal don't fit {name} [{bounds}].	{n} 个字面量上的值不符合 {name} [{bounds}]。
-plural		Values on the object {objects} don't fit {name} [{bounds}].	对象 {objects} 上的值不符合 {name} [{bounds}]。
-plural		Values on the literal {literals} don't fit {name} [{bounds}].	字面量 {literals} 上的值不符合 {name} [{bounds}]。
-plural		{n} object sets {name} to one value twice.	{n} 个对象为 {name} 设置了两次同一个值。
-plural		{n} literal sets {name} to one value twice.	{n} 个字面量为 {name} 设置了两次同一个值。
-plural		The object {objects} sets {name} to one value twice.	对象 {objects} 为 {name} 设置了两次同一个值。
-plural		The literal {literals} sets {name} to one value twice.	字面量 {literals} 为 {name} 设置了两次同一个值。
 plural		{n} object sets {property} to {named}.	{n} 个对象将 {property} 设为 {named}。
 plural		{n} literal sets {property} to {named}.	{n} 个字面量将 {property} 设为 {named}。
 plural		The object {objects} sets {property} to {named}.	对象 {objects} 将 {property} 设为 {named}。
@@ -326,8 +318,6 @@ plural		The literal {literals} sets {property} to {named}.	字面量 {literals} 
 plural		Change it in the file first.	请先在文件中更改。
 plural		Remove it first.	请先删除。
 plural		Clear the value first.	请先清除该值。
-str		Change the values first.	请先更改这些值。
-str		Remove the repeats first.	请先删除重复的值。
 plural		Values on {n} element don't fit {name} [{bounds}].	{n} 个元素上的值不符合 {name} [{bounds}]。
 plural		{n} element sets {name} to one value twice.	{n} 个元素为 {name} 设置了两次同一个值。
 str		The literal {literal} is the value of {property} in «{stereotype}» on {element}. Set another value there first.	字面量 {literal} 是 {element} 上 «{stereotype}» 中 {property} 的值。请先在那里设置另一个值。
@@ -567,6 +557,13 @@ str		{import} does not join two packages of the model	{import} 没有连接模�
 str		{package} imports itself	{package} 导入了自身
 str		{import} is neither public nor private	{import} 既不是公共的也不是私有的
 str		{element} is neither public nor private	{element} 既不是公共的也不是私有的
+str		{object} sets {feature} to {value}, which is no {type}	{object} 将 {feature} 设为 {value}，但这不是 {type} 的值
+str		{object} sets more values of {feature} than its multiplicity {bounds} allows	{object} 为 {feature} 设置的值多于其多重性 {bounds} 所允许的数量
+str		{object} sets {feature} to {value} more than once, though its values are unique	{object} 多次将 {feature} 设为 {value}，但其值必须唯一
+str		{object} has a slot for {feature}, which no classifier gives it	{object} 有 {feature} 的槽，但没有分类器为该对象提供此特性
+str		{object} has more than one slot for {feature}	{object} 有多个 {feature} 的槽
+str		{object} is no instance of {type}: {link} has it at {end}	{object} 不是 {type} 的实例，但 {link} 在端 {end} 上有它
+str		More links join {objects} to {end} than its multiplicity {bounds} allows	连接 {objects} 与 {end} 的链接多于其多重性 {bounds} 所允许的数量
 str		Whether the members imported into {namespace} can be told apart could not be checked	无法检查导入到 {namespace} 的成员能否区分
 str		{member} is not imported into {namespace}: it cannot be told apart from {others}	{member} 未导入到 {namespace}：它无法与 {others} 区分
 str		Whether members of {namespace} hide imported ones could not be checked	无法检查 {namespace} 的成员是否隐藏了导入的成员

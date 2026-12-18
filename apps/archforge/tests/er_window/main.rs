@@ -1379,8 +1379,8 @@ fn every_reason() -> Vec<archforge_engine::Reason> {
     use archforge_diagram::project::{ELEMENT, NOTATION_ELEMENT};
     use archforge_engine::{
         Accepted, BindingFault, DefaultKind, End, EndMisfit, GenerationRule, InUse, Instance, LiteralValued, MappingRule, NoProperty, NotOneOf,
-        ObjectsMisfit, ObjectsName, Parameter, Reason, Revision, SequenceRule, SizeRule, SlotNames, SlotRule, TargetRule, TypeInUse, Unextended,
-        Used, ValueMisfit, Values, WordPlace,
+        ObjectsName, Parameter, Reason, Revision, SequenceRule, SizeRule, SlotNames, SlotRule, TargetRule, TypeInUse, Unextended, Used, ValueMisfit,
+        Values, WordPlace,
     };
     // UML's kinds and relationships, ER's, the diagrams', and the words of a side, a part, an axis
     // or a notation.
@@ -1539,38 +1539,6 @@ fn every_reason() -> Vec<archforge_engine::Reason> {
         Reason::SlotRefused { object: "don".into(), feature: "age".into(), why: SlotRule::HasSeveral },
         Reason::SlotRefused { object: "don".into(), feature: "age".into(), why: SlotRule::HasNone },
         Reason::SlotRefused { object: "don".into(), feature: "age".into(), why: SlotRule::HasNoneToShow },
-        Reason::ObjectsMisfit(Box::new(ObjectsMisfit {
-            name: "nickname".into(),
-            objects: Box::new(["alice".into()]),
-            count: 1,
-            bounds: "1".into(),
-            kind: Instance::Object,
-        })),
-        Reason::ObjectsMisfit(Box::new(ObjectsMisfit {
-            name: "nickname".into(),
-            objects: Box::new([]),
-            count: 3,
-            bounds: "1..2".into(),
-            kind: Instance::Object,
-        })),
-        Reason::ObjectsMisfit(Box::new(ObjectsMisfit {
-            name: "code".into(),
-            objects: Box::new(["Active".into(), "Retired".into()]),
-            count: 2,
-            bounds: "1".into(),
-            kind: Instance::Literal,
-        })),
-        Reason::ObjectsMisfit(Box::new(ObjectsMisfit {
-            name: "code".into(),
-            objects: Box::new([]),
-            count: 3,
-            bounds: "1..2".into(),
-            kind: Instance::Literal,
-        })),
-        Reason::ObjectsRepeat { name: "friends".into(), objects: Box::new(["alice".into(), "bob".into()]), count: 2, kind: Instance::Object },
-        Reason::ObjectsRepeat { name: "friends".into(), objects: Box::new([]), count: 3, kind: Instance::Object },
-        Reason::ObjectsRepeat { name: "codes".into(), objects: Box::new(["Active".into()]), count: 1, kind: Instance::Literal },
-        Reason::ObjectsRepeat { name: "codes".into(), objects: Box::new([]), count: 3, kind: Instance::Literal },
         Reason::ObjectsName(Box::new(ObjectsName {
             named: "Active".into(),
             property: "status".into(),

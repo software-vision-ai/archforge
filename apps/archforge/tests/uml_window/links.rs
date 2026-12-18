@@ -832,3 +832,28 @@ fn a_links_ends_only_read_while_a_version_shows() {
     assert!(h.state().panels.menu.is_none() && !h.state().widgets().iter().any(|w| w.id.starts_with(&format!("{END}.1."))), "no list");
     assert_eq!(*rows_now(&h), *earlier);
 }
+
+/// An attribute retyped below a value an object sets goes through: the object's card gets a badge, and
+/// its package's Properties list what is wrong; undone, both go (AR-939).
+#[test]
+fn retyping_an_attribute_badges_the_object_whose_value_no_longer_fits() {
+    let (mut h, made) = family(ThemeKind::Light);
+    let age = run(&mut h, "uml.attribute.add", json!({ "class": made["Person"], "name": "age", "type": "Integer" }));
+    run(&mut h, "uml.slot.set", json!({ "object": made["don"], "feature": age, "values": ["42"] }));
+    run(&mut h, "view.select", json!({ "ids": [made["package"]] }));
+    h.state_mut().state.show_panel(archforge_shell_api::state::Panel::Properties);
+    h.run();
+    let marked = |h: &Harness<'static, Shell>| -> (Vec<String>, Vec<String>) {
+        let badges = ids(h).into_iter().filter_map(|i| i.strip_prefix("workspace.canvas.problem.").map(String::from)).collect();
+        (badges, painted(h).into_iter().filter(|t| t.starts_with("Problems") || t.contains("which is no")).collect())
+    };
+    assert_eq!(marked(&h), (vec![], vec![]));
+    run(&mut h, "uml.attribute.set", json!({ "attribute": age, "type": "Boolean" }));
+    h.run();
+    let (badges, said) = marked(&h);
+    assert_eq!(badges, [made["card:don"].clone()], "don's card, not jim's");
+    assert_eq!(said, ["Problems · 1", "Commerce platform › Family › don sets Commerce platform › Family › Person › age to 42, which is no Boolean"]);
+    h.state_mut().session.as_mut().unwrap().undo().unwrap();
+    h.run();
+    assert_eq!(marked(&h), (vec![], vec![]));
+}
