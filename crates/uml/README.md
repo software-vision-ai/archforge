@@ -67,7 +67,8 @@ kind_keywords, Bounds, PropertyValues, OperationValues, MAX_PARAMETERS}` (AR-669
 multiplicity and a classifier's stereotype keywords written from plain values, which the cards fill from the model and effective
 rendering can fill from elsewhere, so both write the same text; `applications::keywords` and `modifiers::suffix` write through it) (UML's `Notation::drawn_behind`
 says a package's card is drawn and hit under the diagram's other figures, AR-570; `grow_cards`
-grows a classifier's nodes to their card's height, never shrinking one and keeping its width, which every command that adds
+grows a classifier's nodes to their card's height, never shrinking one and keeping its width, but a link object's, which it widens to show
+each of its own rows whole (`Card::rows_width`), never narrowing one, as an object's keeps its width (AR-946), which every command that adds
 or edits a member does in its own step, never by the rows a link object's lines give back (`rows_given_back`), which only the
 canvas draws, so that a card is back at its own height once its lines are mended; `grow_node` grows one node so, a plain card only, which `uml.stereotype.set-value`
 and `uml.stereotype.show-values` do for the nodes on diagrams that show values (AR-241), while `uml.slot.set` grows an object's on every diagram (AR-953); a class's card with its

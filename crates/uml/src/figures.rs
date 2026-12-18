@@ -440,14 +440,30 @@ pub fn grow_cards(store: &mut Store, element: Obj) -> Result<(), archforge_mof::
 /// which lists rows, ever grows: a package's folder, a note and an n-ary association's diamond keep
 /// their size, as does a node that draws no card. A node holds the height its own rows ask: the rows
 /// a link object's lines give back ([`rows_given_back`]) the canvas draws past it while they do, and
-/// no node holds them, so that once its lines are mended the card is back at its own size.
+/// no node holds them, so that once its lines are mended the card is back at its own size. A link
+/// object's card, placed as wide as its header, grows wider too, to show each of its own rows whole
+/// ([`archforge_diagram::figure::Card::rows_width`]), as a value set adds one (AR-946); an object's
+/// keeps its width, a long value cut, as its card was sized for it when it was placed.
 pub fn grow_node(store: &mut Store, element: Obj, n: Obj) -> Result<(), archforge_mof::Invalid> {
     let Some(d) = archforge_diagram::diagram_of(store, n) else { return Ok(()) };
     let Some(card) = card(store, element, d).filter(|c| c.tone == Tone::Plain) else { return Ok(()) };
     let back = rows_given_back(store, element, d);
     let needed = f64::from(card.height() - back).min(archforge_diagram::rules::MAX_SIZE);
-    if archforge_diagram::grid::bounds_of(store, n).height < needed {
+    let bounds = archforge_diagram::grid::bounds_of(store, n);
+    if bounds.height < needed {
         store.set(n, archforge_diagram::node::HEIGHT, Value::Real(needed))?;
+    }
+    if !crate::links::is_link_object(store, element) {
+        return Ok(());
+    }
+    // Its own rows: those its lines give back are drawn past the node, never written into it.
+    let own = match lines_and_ends(store, element, d) {
+        Some((_, ends)) if back > 0.0 => object_card_leaving(store, element, d, &ends),
+        _ => card,
+    };
+    let wide = f64::from(own.rows_width()).ceil().min(archforge_diagram::rules::MAX_SIZE);
+    if bounds.width < wide {
+        store.set(n, archforge_diagram::node::WIDTH, Value::Real(wide))?;
     }
     Ok(())
 }

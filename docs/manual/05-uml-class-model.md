@@ -2902,7 +2902,11 @@ its class. *don* works for *acme* as a *Job* with a *salary*. Draw it with the *
 link: the association class is among the associations that fit, and its link comes with a card above
 the line's middle, tied to the line by a dashed line as the association class's card is to its own.
 Where a card already stands there, as above two objects one over the other, the card goes beside them.
-The card says **Link object** over `: Job`, and lists the values that you give it.
+The card says **Link object** over `: Job`, and lists the values that you give it. It is placed as
+wide as its header and widens, as it grows taller, to show each value you set whole, such as
+`salary = 52000`; one undo takes the value and the size back. A card you made wider keeps its width.
+An object's card keeps the width it was placed at, as [Objects on a diagram](#objects-on-a-diagram)
+says.
 
 <!-- picture: workspace-link-object light | The association class Job between Person and Company with its card above, and under it don : Person and acme : Company joined by a line, its card Link object : Job with salary = 52000 above the line, tied to its middle by a dashed line -->
 

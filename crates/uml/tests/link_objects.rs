@@ -435,6 +435,51 @@ fn objects_are_offered_no_link_of_an_association_class_of_three_ends() {
     assert!(links::offers(st, &picked).is_empty());
 }
 
+/// A link object's card, placed as wide as its header, widens to show a value set on it whole,
+/// `salary = 52000`, as it grows taller for it, in the value's undo step, so one undo gives back its
+/// size with the value; a card made wider by hand stays as wide; and a row its lines give back, an end
+/// a merge left its line at another card for, never widens it, as it never makes it taller (AR-946).
+#[test]
+fn a_link_objects_card_widens_for_a_value_set_on_it() {
+    let mut start = session();
+    let w = work(&mut start);
+    let person = obj_classifier(&start, &w.don);
+    let long = run(&mut start, "uml.object.add", json!({ "package": w.work, "name": "theLongestNamedEmployeeOfTheYear", "classifiers": [person] }));
+    let job = run(&mut start, "uml.link.add", json!({ "association": w.job, "ends": [long, w.acme], "package": w.work }));
+    let (d, nodes) = diagram(&mut start, &w.work, &[&long, &w.acme, &w.don]);
+    let (line, card) = draw(&mut start, &d, &job, &nodes[0], &nodes[1]);
+    let size = |s: &S| {
+        let b = archforge_diagram::grid::bounds_of(s.doc(), obj(s.doc(), &card));
+        (b.width, b.height)
+    };
+    let rows_width = |s: &S| f64::from(figures::card(s.doc(), obj(s.doc(), &job), obj(s.doc(), &d)).unwrap().rows_width());
+    let mut s = reopened(&start, |_| {});
+    let placed = size(&s);
+    let salary = json!({ "object": job, "feature": "salary", "values": ["52000"] });
+    one_step(&mut s, "uml.slot.set", salary.clone());
+    assert_eq!(rows(&s, &job, &d), ["salary = 52000"]);
+    let wide = rows_width(&s);
+    assert!(wide > placed.0, "the row is wider than the card placed, {} to {wide}", placed.0);
+    assert_eq!(size(&s).0, wide.ceil(), "as wide as the row, whole");
+    assert!(size(&s).1 > placed.1, "taller for the row too");
+    s.undo().unwrap();
+    assert_eq!((size(&s), rows(&s, &job, &d)), (placed, Vec::<String>::new()), "one undo: the size and the value");
+    s.redo().unwrap();
+    let height = size(&s).1;
+    run(&mut s, "diagram.resize", json!({ "node": card, "width": 500, "height": height }));
+    run(&mut s, "uml.slot.set", json!({ "object": job, "feature": "salary", "values": ["1"] }));
+    assert_eq!(size(&s).0, 500.0, "never narrower than it was made");
+    let mut s = reopened(&start, |st| st.set(obj(st, &line), archforge_diagram::edge::SOURCE, Value::Ref(obj(st, &nodes[2]))).unwrap());
+    assert_eq!(rows(&s, &job, &d), ["employee = theLongestNamedEmployeeOfTheYear"], "the row its line gives back");
+    run(&mut s, "uml.slot.set", salary);
+    let own = figures::card(s.doc(), obj(s.doc(), &job), obj(s.doc(), &d)).unwrap().compartments[0]
+        .iter()
+        .find(|r| r.text == "salary = 52000")
+        .unwrap()
+        .width();
+    assert_eq!(size(&s).0, f64::from(own).ceil(), "as wide as its own row, not the one given back, {}", rows_width(&s));
+}
+
 /// An end cleared takes a link object's line away, so its card, drawn at the height its line left
 /// it, grows to list its other end's slot, in the same undo step.
 #[test]

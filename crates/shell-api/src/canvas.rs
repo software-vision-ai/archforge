@@ -873,7 +873,7 @@ const COMPARTMENT_TOP: f32 = CARD_FIRST_ROW - CARD_HEADER;
 pub const CARD_INSET: f32 = archforge_diagram::figure::CARD_INSET;
 /// Where a row's text starts when the row keeps room for a mark before it
 /// ([`archforge_diagram::figure::Lead`]).
-pub const CARD_TEXT: f32 = 42.0;
+pub const CARD_TEXT: f32 = archforge_diagram::figure::CARD_TEXT;
 /// How strongly the card of an element of another scope shows: the design's 60 %.
 const FOREIGN_ALPHA: f32 = 0.6;
 /// Below this zoom a node shows its name only.

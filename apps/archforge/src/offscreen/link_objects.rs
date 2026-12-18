@@ -63,12 +63,8 @@ pub(super) fn reach(h: &mut Harness, _screen: Screen) -> Result<(), String> {
     let shell = h.state_mut();
     let made = shell.session.as_ref().ok_or("a session")?.view().selection.first().copied().ok_or("the link object drawn is selected")?;
     let id = shell.session.as_ref().ok_or("a session")?.doc().uuid(made).map_err(|e| e.to_string())?.to_string();
+    // The card widens for the value as it grows taller for it (AR-946), so it shows it whole.
     sample_run(shell, "uml.slot.set", json!({ "object": id, "feature": "salary", "values": ["52000"] }))?;
-    let st = shell.session.as_ref().ok_or("a session")?.doc();
-    let node = archforge_diagram::views_of(st, made).2.into_iter().next().ok_or("the link object's card")?;
-    let height = archforge_diagram::grid::bounds_of(st, node).height;
-    let node = st.uuid(node).map_err(|e| e.to_string())?.to_string();
-    sample_run(shell, "diagram.resize", json!({ "node": node, "width": 180, "height": height }))?;
     h.run();
     let empty = egui::pos2(from.x, from.y - 200.0);
     button(h, empty, true);
