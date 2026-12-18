@@ -19,9 +19,9 @@ use egui::{Pos2, Rect, Sense, Stroke, StrokeKind, Vec2, pos2, vec2};
 use serde_json::json;
 
 pub(crate) use archforge_shell_api::canvas::{
-    CARD_FIRST_ROW, CARD_HEADER, CARD_INSET, CARD_ROW, CARD_TEXT, DETAIL_ZOOM, Look, TOAST_FRAMES, ZOOM_RANGE, ZOOM_STEP, card_height, card_palette,
-    colour, dashed_rect, diagram_bounds, edge_points, element_of, eyebrow_case, fit, grid, ink_for, kept_grid, line_mark, look_of, name_from_afar,
-    open_cx, real, refs, row_at, say, title_line, with_draft, zoom_by,
+    CARD_FIRST_ROW, CARD_HEADER, CARD_INSET, CARD_ROW, CARD_TEXT, DETAIL_ZOOM, FIT_LEAST, Look, TOAST_FRAMES, ZOOM_RANGE, ZOOM_STEP, card_height,
+    card_palette, colour, dashed_rect, diagram_bounds, edge_points, element_of, eyebrow_case, fit, fit_whole, grid, ink_for, kept_grid, line_mark,
+    look_of, name_from_afar, open_cx, real, refs, row_at, say, title_line, with_draft, zoom_by,
 };
 pub use archforge_shell_api::canvas::{CardLabel, CardPart, EndText, MinimapDrag, State, Toast, Tool, line, self_loop};
 pub(crate) use archforge_shell_api::canvas::{Drawing, END_HANDLE, View, along, end_glyph, end_handles_at, exit_point, nesting_route};
@@ -370,7 +370,7 @@ fn canvas(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) -> f32 {
     // Effective contents fit their own scene (`effective_view::canvas`) and draw no authored node.
     let effective = shell.canvas.inspecting_effective();
     if shell.canvas.fit_pending && !effective {
-        fit(&mut shell.canvas, r.size(), bounds, ZOOM_RANGE.0);
+        fit_whole(&mut shell.canvas, r.size(), bounds);
         shell.canvas.fit_pending = false;
     }
     // A node the search found comes to the centre, readable, where the authored diagram shows.
@@ -1602,7 +1602,7 @@ fn minimap(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, bounds: Optio
     // The footer: Whole diagram, then − 100 % +.
     let fit_text = ux::text(&paint, m.min + vec2(12.0, 134.0), &tr("Whole diagram"), types::SMALL, p.text_secondary, Some(90.0));
     if control(shell, ui, "workspace.minimap.fit", "button", fit_text.expand(4.0), true).clicked() {
-        fit(&mut shell.canvas, r.size(), bounds, ZOOM_RANGE.0);
+        fit_whole(&mut shell.canvas, r.size(), bounds);
     }
     let plus = Rect::from_center_size(pos2(m.right() - 20.0, m.top() + 142.0), Vec2::splat(20.0));
     let minus = Rect::from_center_size(pos2(m.right() - 76.0, m.top() + 142.0), Vec2::splat(20.0));
