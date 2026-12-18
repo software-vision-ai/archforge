@@ -7427,6 +7427,7 @@ workspace-slot-editor	tab	workspace.tabs.019a2bc3-2280-7000-8000-000000000028
 workspace-slot-editor	button	workspace.tabs.019a2bc3-2280-7000-8000-000000000028.close
 workspace-slot-editor	canvas	workspace.canvas
 workspace-slot-editor	node	workspace.canvas.node.019a2bc3-2280-7000-8000-00000000002c
+workspace-slot-editor	badge	workspace.canvas.problem.019a2bc3-2280-7000-8000-00000000002c
 workspace-slot-editor	button	workspace.canvas.adorn.connect
 workspace-slot-editor	toolbar	workspace.canvas.path
 workspace-slot-editor	button	workspace.canvas.path.0
@@ -7533,6 +7534,7 @@ workspace-slot-editor-typing	tab	workspace.tabs.019a2bc3-2280-7000-8000-00000000
 workspace-slot-editor-typing	button	workspace.tabs.019a2bc3-2280-7000-8000-000000000028.close
 workspace-slot-editor-typing	canvas	workspace.canvas
 workspace-slot-editor-typing	node	workspace.canvas.node.019a2bc3-2280-7000-8000-00000000002c
+workspace-slot-editor-typing	badge	workspace.canvas.problem.019a2bc3-2280-7000-8000-00000000002c
 workspace-slot-editor-typing	button	workspace.canvas.adorn.connect
 workspace-slot-editor-typing	toolbar	workspace.canvas.path
 workspace-slot-editor-typing	button	workspace.canvas.path.0
@@ -7640,6 +7642,7 @@ workspace-slot-editor-replace	tab	workspace.tabs.019a2bc3-2280-7000-8000-0000000
 workspace-slot-editor-replace	button	workspace.tabs.019a2bc3-2280-7000-8000-000000000028.close
 workspace-slot-editor-replace	canvas	workspace.canvas
 workspace-slot-editor-replace	node	workspace.canvas.node.019a2bc3-2280-7000-8000-00000000002c
+workspace-slot-editor-replace	badge	workspace.canvas.problem.019a2bc3-2280-7000-8000-00000000002c
 workspace-slot-editor-replace	button	workspace.canvas.adorn.connect
 workspace-slot-editor-replace	toolbar	workspace.canvas.path
 workspace-slot-editor-replace	button	workspace.canvas.path.0
@@ -7753,6 +7756,7 @@ workspace-slot-editor-narrow	tab	workspace.tabs.019a2bc3-2280-7000-8000-00000000
 workspace-slot-editor-narrow	button	workspace.tabs.019a2bc3-2280-7000-8000-00000000002a.close
 workspace-slot-editor-narrow	canvas	workspace.canvas
 workspace-slot-editor-narrow	node	workspace.canvas.node.019a2bc3-2280-7000-8000-00000000002e
+workspace-slot-editor-narrow	badge	workspace.canvas.problem.019a2bc3-2280-7000-8000-00000000002e
 workspace-slot-editor-narrow	toolbar	workspace.canvas.path
 workspace-slot-editor-narrow	button	workspace.canvas.path.0
 workspace-slot-editor-narrow	text	workspace.canvas.path.1

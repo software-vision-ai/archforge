@@ -1835,6 +1835,37 @@ fn stereotype_values_breaking_the_bounds_are_said_before_values_repeated() {
     assert_eq!(unique, ("1 element sets tags to one value twice; remove the repeats first".to_string(), repeat, Some("unique".to_string())));
 }
 
+/// Two identical expressions with a language, as a file may hold them, are one value twice, so making
+/// their property unique is refused; the same text in two languages is two values, and goes through.
+#[test]
+fn identical_expressions_with_a_language_are_one_value_twice() {
+    use archforge_uml::opaque_expression;
+    for (languages, repeats) in [(["OCL", "OCL"], true), (["OCL", "Java"], false)] {
+        let mut s = session();
+        let [shop, order, _, _, _, entity, ..] = applied_shop(&mut s);
+        let money = run(&mut s, "uml.data-type.add", json!({ "package": shop, "name": "Money" }));
+        let prices = json!({ "class": entity, "name": "prices", "type": money, "multiplicity": "*", "unique": false });
+        let prices = run(&mut s, "uml.attribute.add", prices);
+        let instance = run(&mut s, "uml.stereotype.apply", json!({ "element": order, "stereotype": entity }));
+        run(&mut s, "uml.stereotype.set-value", json!({ "element": order, "stereotype": entity, "property": "prices", "values": ["x", "x"] }));
+        let (tables, junctions) = tables();
+        let mut st = store(1 << 40);
+        rows::restore(&mut st, &rows::snapshot(s.doc(), &tables, &junctions).unwrap(), &tables, &junctions).unwrap();
+        let held = applications::values(&st, obj(&st, &instance), obj(&st, &prices));
+        for (v, language) in held.into_iter().zip(languages) {
+            st.push(v, opaque_expression::LANGUAGE, Value::str(language)).unwrap();
+        }
+        let mut s = session_over(st);
+        let unique = json!({ "attribute": prices, "unique": true });
+        if repeats {
+            let twice = refused(&mut s, "uml.attribute.set", unique);
+            assert!(twice.contains("1 element sets prices to one value twice; remove the repeats first"), "{twice}");
+        } else {
+            run(&mut s, "uml.attribute.set", unique);
+        }
+    }
+}
+
 /// A property left unset shows its default and is not set; a value set, even one equal to the
 /// default, is set; clearing it shows the default again.
 #[test]

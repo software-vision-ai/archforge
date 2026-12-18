@@ -61,7 +61,7 @@ use crate::package_relationships::Checks;
 use crate::{
     ASSOCIATION, ASSOCIATION_CLASS, CLASS, DATA_TYPE, DEPENDENCY, ENUMERATION, GENERALIZATION, INTERFACE, INTERFACE_REALIZATION, PACKAGE,
     PRIMITIVE_TYPE, PROPERTY, VisibilityKind, association, behaviored_classifier, classifier, dependency, generalization, interface_realization,
-    package, property, typed_element,
+    package, property, substitution, typed_element,
 };
 
 type C<'a> = Ctx<'a, Store, ProjectView>;
@@ -112,6 +112,12 @@ pub fn specializes(store: &Store, from: Obj, to: Obj) -> bool {
 /// The interfaces `c` realizes itself, never those a classifier it specializes does.
 pub(crate) fn contracts(store: &Store, c: Obj) -> Vec<Obj> {
     list(store, c, behaviored_classifier::INTERFACE_REALIZATION).into_iter().filter_map(|r| one(store, r, interface_realization::CONTRACT)).collect()
+}
+
+/// The classifiers `c` substitutes for itself, by UML's Substitution (UML 2.5.1 §9.9.22), which no
+/// command makes, never those a classifier it specializes does.
+pub(crate) fn substituted(store: &Store, c: Obj) -> Vec<Obj> {
+    list(store, c, classifier::SUBSTITUTION).into_iter().filter_map(|s| one(store, s, substitution::CONTRACT)).collect()
 }
 
 /// Whether nothing may specialize the classifier `c`: UML's `isFinalSpecialization` (AR-137).
@@ -1029,8 +1035,8 @@ fn association_of(store: &Store, p: &Params, key: &str) -> Result<Obj, CommandEr
 /// `uml.association.set-end`: one end of an association or an association class set: its role,
 /// multiplicity, navigability and aggregation, with the rules between the two ends kept, and its
 /// static and modifiers (AR-126), its context the class at the other end. A field the call leaves
-/// out keeps what the end has; clearing is said explicitly. An end objects or literals set keeps
-/// bounds and uniqueness their values fit (AR-948, [`crate::objects::reshape_refusal`]).
+/// out keeps what the end has; clearing is said explicitly. Links past the bounds it takes are a
+/// finding ([`crate::object_findings`]).
 fn association_set_end(ctx: &mut C<'_>, p: &Params) -> R {
     let a = association_of(ctx.doc, p, "association")?;
     // An n-ary association's ends are set one by one as a binary one's are (AR-128).
@@ -1110,9 +1116,6 @@ fn association_set_end(ctx: &mut C<'_>, p: &Params) -> R {
         name: role.to_string(),
     };
     let modifiers = crate::modifiers::read(ctx.doc, p, &shape, Some(end))?;
-    if let Some(refused) = crate::objects::reshape_refusal(ctx.doc, end, shape.ty, (lower, upper), modifiers.unique) {
-        return Err(refused);
-    }
     let role = role.to_string();
     own_end(ctx.doc, a, end)?;
     set_name(ctx.doc, end, &role)?;
@@ -1135,8 +1138,7 @@ fn association_set_end(ctx: &mut C<'_>, p: &Params) -> R {
 
 /// `uml.association.set-end` on an n-ary association's end (AR-128): its role, free among all its
 /// ends' roles whatever the case; its multiplicity, navigability, static and modifiers, its context
-/// the classes at all its other ends. Its ends are never aggregations: none but `none` is taken. An
-/// end objects or literals set keeps bounds and uniqueness their values fit (AR-948).
+/// the classes at all its other ends. Its ends are never aggregations: none but `none` is taken.
 fn nary_set_end(ctx: &mut C<'_>, p: &Params, a: Obj) -> R {
     let ends = crate::nary::ends(ctx.doc, a);
     let last = ends.len().saturating_sub(1);
@@ -1173,9 +1175,6 @@ fn nary_set_end(ctx: &mut C<'_>, p: &Params, a: Obj) -> R {
         name: role.clone(),
     };
     let modifiers = crate::modifiers::read(ctx.doc, p, &shape, Some(end))?;
-    if let Some(refused) = crate::objects::reshape_refusal(ctx.doc, end, shape.ty, (lower, upper), modifiers.unique) {
-        return Err(refused);
-    }
     own_end(ctx.doc, a, end)?;
     set_name(ctx.doc, end, &role)?;
     if let Some(typed) = p.str("multiplicity") {

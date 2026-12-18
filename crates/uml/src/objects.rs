@@ -9,9 +9,11 @@
 //!
 //! What an object depends on stays while it does (AR-948): a classifier that classifies it is not
 //! removed, nor is a property one of its slots holds a value of ([`removal_refusal`]), nor a
-//! literal one of its values names ([`named_refusal`]), and such a property keeps a type its values
-//! read in and bounds they fit ([`reshape_refusal`]). Another object its values name is no such
-//! thing: removed, it takes those values along, and each slot that leaves without one
+//! literal one of its values names ([`named_refusal`]), nor is an association's end moved onto
+//! another classifier while a link has an object there ([`retype_refusal`]). The type of an attribute
+//! or a qualifier, and any property's bounds and uniqueness, change freely: what an object's values
+//! then have wrong is a finding ([`crate::object_findings`], AR-939). Another object its values name
+//! is no such thing: removed, it takes those values along, and each slot that leaves without one
 //! ([`slots_losing_values`], AR-955). A link's are guarded alike,
 //! the association that classifies it and the ends its slots name objects at, and it is named as a
 //! link, to be removed first, as `element.remove` removes one (AR-964). An empty slot holds no value
@@ -23,9 +25,8 @@
 //! may give a literal slots, its own values kept out of every count of objects and applications,
 //! and it is named as a literal. Each refusal names the objects in store order while at most two
 //! are told apart, by different names, and counts them otherwise, the literals the same way when no
-//! object stands in the way, and says what to do first: clear an object's value, or change its
-//! values, with the commands of [`crate::slots`] (AR-952), and change a literal's in the file, as no
-//! command reaches its slots.
+//! object stands in the way, and says what to do first: clear an object's value, with
+//! `uml.slot.clear` (AR-952), and change a literal's in the file, as no command reaches its slots.
 //!
 //! The commands (AR-962) add an object to a package, rename, move and reclassify it, and list a
 //! package's objects, or a classifier's instances (AR-970); `element.remove` removes one with its
@@ -51,13 +52,10 @@ use std::sync::Arc;
 
 use archforge_diagram::ProjectView;
 use archforge_diagram::figure::{CardTitle, TitleClassifier};
-use archforge_engine::{
-    CommandError, CommandSpec, Ctx, Facts, Instance, ObjectsMisfit, ObjectsName, Params, Reason, SlotNames, ValueMisfit, Values, cmd,
-};
+use archforge_engine::{CommandError, CommandSpec, Ctx, Facts, Instance, ObjectsName, Params, Reason, SlotNames, ValueMisfit, Values, cmd};
 use archforge_mof::{Invalid, Obj, Store, TypeRef, Uuid, Value};
 use serde_json::{Value as Json, json};
 
-use crate::applications::{Misfit, misfit};
 use crate::commands::{check_name, fail, has_packages, id_of, name_of, refuse, set_name, short, text, uuid_of, what, with_article};
 use crate::profiles::is_kind;
 use crate::reads::Reads;
@@ -88,7 +86,7 @@ pub fn is_object<S: Reads + ?Sized>(store: &S, o: Obj) -> bool {
 /// ([`crate::applications::is_application`]), wherever it sits. An object is one, and so are an
 /// instance no package holds that no stereotype classifies and a literal, as a file may give either
 /// slots.
-fn guarded(store: &Store, o: Obj) -> bool {
+pub(crate) fn guarded(store: &Store, o: Obj) -> bool {
     store.is_alive(o)
         && store.class_of(o).is_ok_and(|c| store.universe().conforms(c, TypeRef::Class(INSTANCE_SPECIFICATION)))
         && !crate::applications::is_application(store, o)
@@ -314,11 +312,10 @@ pub fn slots_losing_values(store: &Store, root: Obj) -> Vec<(Obj, usize)> {
     out.into_iter().collect()
 }
 
-/// The refusal, under `key`, of the structural feature `property` taking the type `ty` while an
-/// object or a literal sets a value of it, which the type would read otherwise, as `age is set on
-/// the object carol; clear it first`, typed as [`Reason::ObjectsSet`]: an attribute or
-/// a qualifier given another type, an association's end moved onto another classifier. None when
-/// it keeps its type or nothing sets it.
+/// The refusal, under `key`, of the association's end `property` moved onto the classifier `ty` while
+/// a link has an object there, as `son is set on 2 links; remove them first`, or an object or a
+/// literal sets it, as a file may have one do, typed as [`Reason::ObjectsSet`]. None when it keeps its
+/// classifier or nothing sets it.
 pub fn retype_refusal(store: &Store, key: &str, property: Obj, ty: Option<Obj>) -> Option<CommandError> {
     let typed = store.get(property, typed_element::TYPE).ok().and_then(|v| v.as_ref()).filter(|t| store.is_alive(*t));
     if ty == typed {
@@ -328,54 +325,6 @@ pub fn retype_refusal(store: &Store, key: &str, property: Obj, ty: Option<Obj>) 
     let name = name_of(store, property);
     let said = |on: &str, _| format!("{name} is set on {on}");
     refusal(store, key, &setting, CLEARED, said, |objects, count, kind| Reason::ObjectsSet { name: name.as_str().into(), objects, count, kind })
-}
-
-/// The refusal of `property` taking the type `ty` and the bounds `bounds`, unique or not, while
-/// objects have slots of it, as a stereotype's values are kept
-/// ([`crate::applications::reshape_refusal`]): another type while an object sets a value of it,
-/// under `type` ([`retype_refusal`]); else a bound the edit tightens, each on its own, that an
-/// object's values break, an empty slot's none among them, under `multiplicity`, naming those objects alone,
-/// typed as [`Reason::ObjectsMisfit`]; else uniqueness the property gains that an object breaks
-/// setting one value twice, under `unique`, as `the object alice sets friends to one value twice;
-/// remove the repeats first`, typed as [`Reason::ObjectsRepeat`]. None when the objects' values
-/// keep their type and fit, and for bounds and uniqueness the edit leaves as they are, so a project
-/// whose values already break them takes every other edit. A link's slot for an end is never
-/// asked of bounds or uniqueness: it names its one object whatever the end's bounds, which count
-/// the links at an object instead (AR-964).
-pub fn reshape_refusal(store: &Store, property: Obj, ty: Option<Obj>, bounds: (u64, Option<u64>), unique: bool) -> Option<CommandError> {
-    if let Some(refused) = retype_refusal(store, "type", property, ty) {
-        return Some(refused);
-    }
-    let (was, was_unique) = (crate::modifiers::bounds(store, property), crate::modifiers::flags(store, property).3);
-    let raised = bounds.0 > was.0;
-    let lowered = bounds.1.is_some_and(|u| was.1.is_none_or(|w| u < w));
-    let made_unique = unique && !was_unique;
-    if !raised && !lowered && !made_unique {
-        return None;
-    }
-    let checked = (if raised { bounds.0 } else { 0 }, if lowered { bounds.1 } else { None });
-    let name = name_of(store, property);
-    let misfits: Vec<(Misfit, Obj)> = slots_of(store, property)
-        .filter(|s| !crate::links::is_link(store, s.object))
-        .filter_map(|s| Some((misfit(store, &values_of(store, s.slot).collect::<Vec<_>>(), checked, made_unique)?, s.object)))
-        .collect();
-    let counted: BTreeSet<Obj> = misfits.iter().filter(|(m, _)| *m == Misfit::Count).map(|(_, o)| *o).collect();
-    if !counted.is_empty() {
-        let fit = crate::applications::bounds_text(bounds.0, bounds.1);
-        let said = |on: &str, _| format!("the values set on {on} do not fit {name} [{fit}]");
-        let reason = |objects, count, kind| {
-            Reason::ObjectsMisfit(Box::new(ObjectsMisfit { name: name.as_str().into(), objects, count, bounds: fit.as_str().into(), kind }))
-        };
-        return refusal(store, "multiplicity", &counted, Some("change them"), said, reason);
-    }
-    let repeated = misfits.into_iter().map(|(_, o)| o).collect();
-    let said = |on: &str, n: usize| format!("{on} {} {name} to one value twice", if n == 1 { "sets" } else { "set" });
-    refusal(store, "unique", &repeated, Some("remove the repeats"), said, |objects, count, kind| Reason::ObjectsRepeat {
-        name: name.as_str().into(),
-        objects,
-        count,
-        kind,
-    })
 }
 
 // The commands (AR-962).
@@ -418,7 +367,9 @@ pub(crate) fn in_models_order(store: &Store, found: &BTreeSet<Obj>) -> Vec<Obj> 
 /// an object's slot typed by `ty` take. One of them is `ty`, or specializes it at any depth. An
 /// interface has no direct instances (UML 2.5.1 §10.4.3), so an object is an instance of one too
 /// when one of its classifiers realizes it, or an interface specializing it, itself or through a
-/// classifier it specializes. A circle of them, as a file may hold one, is walked once.
+/// classifier it specializes. A classifier that substitutes for another, as a file may have it, counts
+/// as that one, since its instances may stand wherever the other's are expected (§9.9.22). A circle of
+/// them, as a file may hold one, is walked once.
 pub(crate) fn instance_of(store: &Store, classifiers: &[Obj], ty: Obj) -> bool {
     let realized = store.class_of(ty).ok() == Some(INTERFACE);
     let (mut seen, mut open) = (BTreeSet::new(), classifiers.to_vec());
@@ -428,6 +379,7 @@ pub(crate) fn instance_of(store: &Store, classifiers: &[Obj], ty: Obj) -> bool {
         }
         if seen.insert(c) {
             open.extend(crate::relations::generals(store, c));
+            open.extend(crate::relations::substituted(store, c));
             if realized {
                 open.extend(crate::relations::contracts(store, c));
             }
