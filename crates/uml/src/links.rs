@@ -164,7 +164,7 @@ pub fn end_slots(store: &Store, l: Obj) -> Vec<Option<Obj>> {
 }
 
 /// The object the slot `s` names: the instance of its first value, an InstanceValue's.
-fn named_by(store: &Store, s: Obj) -> Option<Obj> {
+pub(crate) fn named_by(store: &Store, s: Obj) -> Option<Obj> {
     let v = store.walk(s, slot::VALUE).next()?.as_ref().filter(|v| store.class_of(*v).ok() == Some(INSTANCE_VALUE))?;
     store.get(v, instance_value::INSTANCE).ok()?.as_ref().filter(|o| store.is_alive(*o))
 }
@@ -502,10 +502,14 @@ fn make(store: &mut Store, package: Obj, a: Obj, ends: &[Obj]) -> Result<Obj, Co
 /// The end `end` of the link `l`, one of its association's ends, moved onto the object `o`: its
 /// slot names `o` alone, and is made when a file left it out. Every diagram's line of the link, or
 /// the end's leg of an n-ary one, follows onto `o`'s card, its bends dropped, and goes where the
-/// diagram does not show `o` (AR-965). Refused under `object`, changing
-/// nothing, when `o` is no object, typed as [`Reason::NotAnObject`], or no instance of the end's
-/// type, as [`Reason::EndMisfit`]. Onto the object there already, it changes nothing.
+/// diagram does not show `o` (AR-965). Refused, changing nothing, at an end of a link object that a
+/// file gives several slots, as [`archforge_engine::SlotRule::HasSeveral`], even onto the object there
+/// already; and under `object` when `o` is no object, typed as [`Reason::NotAnObject`], or no instance
+/// of the end's type, as [`Reason::EndMisfit`]. Onto the object there already, it changes nothing.
 pub fn reconnect(store: &mut Store, l: Obj, end: Obj, o: Obj) -> Result<(), CommandError> {
+    if let Some(refused) = crate::slots::several_at_end(store, l, end) {
+        return Err(refused);
+    }
     if let Some(refused) = end_refusal(store, "object", end, o) {
         return Err(refused);
     }
@@ -733,7 +737,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             None,
             concat!(
                 "link: string; the link's id\n",
-                "end: integer, 0..31; which end, by its place among its association's ends from 0\n",
+                "end: integer, 0..31; which end, by its place among its association's ends from 0; a link object's end that a file gives several slots is refused until uml.slot.clear takes them\n",
                 "object: string; the id of the object the end moves onto, an instance of the end's type, of a classifier specializing it or, for an interface, of a class realizing it; the object there already changes nothing; the link's line, or that end's leg of one of three ends or more, follows it on every diagram, and goes where the diagram does not show it\n",
                 "expected_revision: object?; the history and the revision the project state gives, {\"history\": h, \"revision\": r}; checked whenever given, and left out or null not checked"
             ),

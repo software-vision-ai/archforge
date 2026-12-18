@@ -6,7 +6,8 @@ use archforge_engine::{CommandError, EngineError, Options, Reason, Session, Slot
 use archforge_mof::{CompositeSlabs, Obj, Store, Uuid, Value, rows};
 use archforge_uml::values::{self, Value as Given};
 use archforge_uml::{
-    ALONE, INSTANCE_SPECIFICATION, SLOT, STRUCTURE_DIAGRAM, UmlNotation, figures, instance_specification, links, nary, objects, registry, slot,
+    ALONE, INSTANCE_SPECIFICATION, SLOT, STRUCTURE_DIAGRAM, UmlNotation, figures, instance_specification, instance_value, links, nary, objects,
+    registry, slot,
 };
 use serde_json::{Value as Json, json};
 
@@ -489,8 +490,9 @@ fn a_link_objects_end_a_class_owns_is_set_by_its_id() {
 }
 
 /// A link object whose file holds two slots for one end is refused a new object at that end, as an
-/// object is for any feature with two slots; its card lists both while its line is drawn, the line
-/// showing one, so that what to clear is in sight; uml.slot.clear takes both, and the end is set again.
+/// object is for any feature with two slots, by uml.slot.set and by uml.link.reconnect alike, even
+/// onto the object there already; its card lists both while its line is drawn, the line showing one,
+/// so that what to clear is in sight; uml.slot.clear takes both, and the end is set again.
 #[test]
 fn a_link_objects_end_with_two_slots_is_cleared_before_it_is_set() {
     let mut s = session();
@@ -510,9 +512,36 @@ fn a_link_objects_end_with_two_slots_is_cleared_before_it_is_set() {
     let e = refusal(&mut s, "uml.slot.set", json!({ "object": job, "feature": "employee", "values": [w.jim] }));
     assert!(matches!(&e.reason, Some(Reason::SlotRefused { why: SlotRule::HasSeveral, .. })), "{e}");
     assert!(e.message.ends_with("has 2 slots for employee, where an object has one; take them away with uml.slot.clear first"), "{e}");
+    for onto in [&w.don, &w.jim] {
+        let moved = refusal(&mut s, "uml.link.reconnect", json!({ "link": job, "end": 0, "object": onto }));
+        assert!(matches!(&moved.reason, Some(Reason::SlotRefused { why: SlotRule::HasSeveral, .. })), "{onto}: {moved}");
+        assert_eq!(moved.message, e.message, "onto {onto}, as uml.slot.set says it");
+    }
     one_step(&mut s, "uml.slot.clear", json!({ "object": job, "feature": "employee" }));
     one_step(&mut s, "uml.slot.set", json!({ "object": job, "feature": "employee", "values": [w.jim] }));
     assert_eq!(links::row_text(s.doc(), obj(s.doc(), &job)), "jim —employee/employer— acme");
+}
+
+/// A link object's end whose object its line does not show there keeps its row on the card, as a merge
+/// leaves it when one side moved the end and the other drew the line to the old object; the end its
+/// line shows is left to the line.
+#[test]
+fn a_link_objects_end_its_line_shows_another_object_at_stays_on_its_card() {
+    let mut s = session();
+    let w = work(&mut s);
+    let job = run(&mut s, "uml.link.add", json!({ "association": w.job, "ends": [w.don, w.acme], "package": w.work }));
+    let (d, nodes) = diagram(&mut s, &w.work, &[&w.don, &w.acme]);
+    draw(&mut s, &d, &job, &nodes[0], &nodes[1]);
+    assert_eq!(rows(&s, &job, &d), Vec::<String>::new(), "its line says both ends");
+    let s = reopened(&s, |st| {
+        let (l, end, jim) = (obj(st, &job), obj(st, &w.employee), obj(st, &w.jim));
+        let held = objects::slots(st, l).into_iter().find(|x| st.get(*x, slot::DEFINING_FEATURE).unwrap().as_ref() == Some(end)).unwrap();
+        let value = st.list(held, slot::VALUE).unwrap()[0].as_ref().unwrap();
+        st.set(value, instance_value::INSTANCE, Value::Ref(jim)).unwrap();
+    });
+    assert_eq!(links::row_text(s.doc(), obj(s.doc(), &job)), "jim —employee/employer— acme");
+    assert_eq!(edges(&s, &job), [[w.don.clone(), w.acme.clone()]], "its line still at don");
+    assert_eq!(rows(&s, &job, &d), ["employee = jim"], "the end the line shows wrongly, on the card");
 }
 
 /// A file's instance that both an association and an association class classify stays a link of

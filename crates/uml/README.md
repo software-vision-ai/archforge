@@ -87,7 +87,8 @@ association's with its ends' names in place of every multiplicity, modifier and 
 the line's `title` while exactly one end drawn is adorned, by a mark or a name, an n-ary link's a diamond whose title
 follows the legs its diagram shows, AR-965; a link object's line its link's with no `title`, which `link_title` gives for the
 shell to write where its card is not drawn, and its card an object's under `Link object`, its ends' slots no rows while
-its line is drawn there, an end with several slots, as a file may give, keeping them all, `link_object_reach` the height its card reaches once its class's attributes have values, AR-946),
+its line is drawn there, an end with several slots, as a file may give, keeping them all, and one whose object no line
+there shows at that end, as a merge may leave it, keeping its row, `link_object_reach` the height its card reaches once its class's attributes have values, AR-946),
 `constraints::{specs, constraints_of, context_of, constrained, expression, language, braces, is_context, is_constrainable,
 in_model, expression_problem, suggested_form, form_for, shown_on, form_of, note_links, linked_nodes, show, dropped_by, Dropped, Form, BRACES, NOTE,
 MAX_CONSTRAINED, NO_CONSTRAINTS}` (AR-133: `uml.constraint.{add, set, move, show, list}`; a Constraint owned by a classifier of the model's own
@@ -364,7 +365,8 @@ one object given twice being one value however it is given; it gives the object'
 metaclass fits keeping their ids, so a comparison shows the value changed alone, and the values it has already are no
 change; refused typed: a feature none of its classifiers has, or one another replaces by redefining it, as
 `Reason::SlotRefused` with `SlotRule::NotItsFeature`, a name several have with `SharedName`, two slots for one feature, as a
-file or a merge may give, with `HasSeveral`, and values that do not fit as `Reason::Values`, no value at all as
+file or a merge may give, with `HasSeveral` (at a link object's end by `uml.link.reconnect` too, even onto the object
+there already), and values that do not fit as `Reason::Values`, no value at all as
 `ValueMisfit::Missing`, null beside another as `NullAmongValues` and, for a feature that takes objects, a name or an id
 nothing has as `NoObject`, a name several have as `SeveralObjects`, another element as `NotAnObject` and an object of
 another classifier as `NoInstance`; `uml.slot.clear` takes every slot of a feature away, one

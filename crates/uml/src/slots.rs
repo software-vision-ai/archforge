@@ -312,6 +312,17 @@ fn has_several(store: &Store, o: Obj, feature: Obj, n: usize) -> CommandError {
     })
 }
 
+/// The refusal of moving the end `end` of the link object `l` while a file gives that end several
+/// slots, as [`SlotRule::HasSeveral`]: the way out it names, `uml.slot.clear`, takes a link object's
+/// slots; none for anything else, a plain link's end moved as before.
+pub(crate) fn several_at_end(store: &Store, l: Obj, end: Obj) -> Option<CommandError> {
+    if !crate::links::is_link_object(store, l) {
+        return None;
+    }
+    let n = slots_for(store, l, end).len();
+    (n > 1).then(|| has_several(store, l, end, n))
+}
+
 /// Gives the object `o` the values `values` of `feature`, each typed by the feature's type, and
 /// gives their slot. The slot it has is edited in place: at each place a value of the metaclass that
 /// keeps the new one is written, any other replaced, and the values past the last new one are taken
@@ -468,9 +479,6 @@ fn set_end(store: &mut Store, l: Obj, end: Obj, given: &[Option<String>]) -> R {
         return Err(ValueProblem::Count(n, 1, Some(1)).refusal(store, end));
     };
     let object = end_object(store, end, text).map_err(|e| e.refusal(store, end))?;
-    if let several @ [_, _, ..] = slots_for(store, l, end).as_slice() {
-        return Err(has_several(store, l, end, several.len()));
-    }
     crate::links::reconnect(store, l, end, object)?;
     let Some(s) = slots_for(store, l, end).first().copied() else {
         return Err(refuse("feature", format!("{} has no slot for {}", crate::links::object_said(store, l), name_of(store, end))));

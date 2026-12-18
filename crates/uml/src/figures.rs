@@ -696,17 +696,28 @@ fn slot_rows(store: &Store, o: Obj, diagram: Obj, room: &mut usize, hidden: &mut
     rows
 }
 
-/// The ends of the link object `o` whose rows its card on `diagram` leaves to its line there: each end
-/// exactly one slot gives, while a line of `o` is on `diagram`. An end that several slots give, as a
-/// file may, keeps them all on the card, the one line drawing only one of them, so that what
-/// `uml.slot.clear` must take before the end is set again is in sight.
+/// The ends of the link object `o` whose rows its card on `diagram` leaves to its lines there: each end
+/// exactly one slot gives, naming the object whose card every line of `o` on `diagram` has at that end,
+/// its first end at a line's source and its second at its target, as `diagram.connect` draws them. An
+/// end that several slots give, as a file may, keeps them all on the card, a line drawing only one of
+/// them, so that what `uml.slot.clear` must take before the end is set again is in sight; and so does
+/// one whose object no line shows there, as after a merge that moved the end on one side and drew the
+/// link's line to its old object on the other.
 fn ends_drawn_as_line(store: &Store, o: Obj, diagram: Obj) -> Vec<Obj> {
+    use archforge_diagram::{edge, node};
     let Some(a) = crate::links::association_of(store, o) else { return Vec::new() };
-    if archforge_diagram::commands::edges_showing(store, diagram, o).is_empty() {
+    let lines = archforge_diagram::commands::edges_showing(store, diagram, o);
+    if lines.is_empty() {
         return Vec::new();
     }
-    let given: Vec<Obj> = crate::objects::slots(store, o).into_iter().filter_map(|s| crate::slots::feature_of(store, s)).collect();
-    crate::nary::ends(store, a).into_iter().filter(|end| given.iter().filter(|f| *f == end).count() == 1).collect()
+    let slots = crate::objects::slots(store, o);
+    let sole_object = |end: Obj| match slots.iter().filter(|s| crate::slots::feature_of(store, **s) == Some(end)).collect::<Vec<_>>().as_slice() {
+        [s] => crate::links::named_by(store, **s),
+        _ => None,
+    };
+    let shown = |line: Obj, side| store.get(line, side).ok()?.as_ref().and_then(|n| store.get(n, node::ELEMENT).ok()?.as_ref());
+    let drawn = |end: Obj, side| sole_object(end).is_some_and(|x| lines.iter().all(|l| shown(*l, side) == Some(x)));
+    crate::nary::ends(store, a).into_iter().zip([edge::SOURCE, edge::TARGET]).filter(|(end, side)| drawn(*end, *side)).map(|(end, _)| end).collect()
 }
 
 /// The size a new node of the object `o` takes on `diagram` when none is named: its card's height,
