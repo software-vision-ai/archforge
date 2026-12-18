@@ -20,8 +20,8 @@ use serde_json::json;
 
 pub(crate) use archforge_shell_api::canvas::{
     CARD_FIRST_ROW, CARD_HEADER, CARD_INSET, CARD_ROW, CARD_TEXT, DETAIL_ZOOM, Look, TOAST_FRAMES, ZOOM_RANGE, ZOOM_STEP, card_height, card_palette,
-    colour, dashed_rect, diagram_bounds, edge_points, element_of, eyebrow_case, fit, grid, ink_for, line_mark, look_of, name_from_afar, open_cx,
-    real, refs, row_at, say, title_line, with_draft, zoom_by,
+    colour, dashed_rect, diagram_bounds, edge_points, element_of, eyebrow_case, fit, grid, ink_for, kept_grid, line_mark, look_of, name_from_afar,
+    open_cx, real, refs, row_at, say, title_line, with_draft, zoom_by,
 };
 pub use archforge_shell_api::canvas::{CardLabel, CardPart, EndText, MinimapDrag, State, Toast, Tool, line, self_loop};
 pub(crate) use archforge_shell_api::canvas::{Drawing, END_HANDLE, View, along, end_glyph, end_handles_at, exit_point, nesting_route};
@@ -447,9 +447,10 @@ fn canvas(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) -> f32 {
     let pointer = resp.interact_pointer_pos().or_else(|| ui.input(|i| i.pointer.hover_pos()));
     let overrides = crate::editing::preview_rects(shell, view, pointer);
     let renaming = shell.canvas.rename.as_ref().map(|rn| rn.node).or_else(|| shell.canvas.note_edit.as_ref().map(|ne| ne.node));
-    let grid = shell.session.as_ref().map(|s| grid(s.doc(), s.view(), d));
+    let grid = shell.session.as_ref().map(|s| kept_grid(&mut shell.canvas, s, d));
+    let grid = grid.as_deref();
     let mut pending_badges: Vec<(Pos2, Uuid, Uuid, Obj, bool)> = Vec::new();
-    if let (Some(session), Some(grid)) = (shell.session.as_ref(), grid.as_ref()) {
+    if let (Some(session), Some(grid)) = (shell.session.as_ref(), grid) {
         let store = session.doc();
         let live = Live {
             selection: &selection,
@@ -510,7 +511,7 @@ fn canvas(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) -> f32 {
         let texts = shell.problems.get(&element_obj).cloned().unwrap_or_default();
         badge(shell, ui, p, at, control_id, element, &texts, many);
     }
-    if let Some(grid) = grid.as_ref() {
+    if let Some(grid) = grid {
         crate::editing::pointer(shell, ui, &resp, view, grid, d);
     }
     crate::editing::overlays(shell, ui, p, r, view, d, &overrides);
