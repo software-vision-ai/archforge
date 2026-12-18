@@ -241,12 +241,23 @@ fn shown_by(store: &Store, element: Obj) -> Option<Obj> {
 }
 
 /// The element of the leg of each end of `shown`, an n-ary association or a link of one, by the
-/// end's place: the association's end, or the link's slot for it.
+/// end's place: the association's end, or each of the link's slots for it, whatever it holds, as a
+/// merge may empty one, give it a second value or a second slot, so that each leg keeps its handle.
 fn legs(store: &Store, shown: Obj) -> Vec<(usize, Obj)> {
     if nary::is_nary(store, shown) {
         return nary::ends(store, shown).into_iter().enumerate().collect();
     }
-    archforge_uml::links::end_slots(store, shown).into_iter().enumerate().filter_map(|(i, slot)| Some((i, slot?))).collect()
+    let ends = archforge_uml::links::association_of(store, shown).map(|a| nary::ends(store, a)).unwrap_or_default();
+    let slots = |(i, end): (usize, Obj)| archforge_uml::links::slots_of_end(store, shown, end).into_iter().map(move |s| (i, s));
+    ends.into_iter().enumerate().flat_map(slots).collect()
+}
+
+/// The id of the handle of a leg of the end at place `i`, the `k`th of that end's on the diagram:
+/// `workspace.canvas.leg-end.<i>` for its first, and `.<k>` after it for each more, as a file may draw
+/// a link or an association twice on one diagram, or give an end of a link two slots, so that no
+/// handle takes another's place.
+fn leg_handle_id(i: usize, k: usize) -> String {
+    if k == 0 { format!("workspace.canvas.leg-end.{i}") } else { format!("workspace.canvas.leg-end.{i}.{k}") }
 }
 
 // Drawing.
@@ -665,14 +676,17 @@ fn leg_handles(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, view: View, d:
         }
     }
     let paint = ui.painter().with_clip_rect(r);
+    let mut seen: Vec<usize> = Vec::new();
     for (i, end, at, fixed) in handles {
+        let k = seen.iter().filter(|x| **x == i).count();
+        seen.push(i);
         if !r.contains(at) {
             continue;
         }
         let radius = archforge_shell_api::canvas::END_HANDLE;
         paint.circle_filled(at, radius, p.surface);
         paint.circle_stroke(at, radius, Stroke::new(1.5, p.accent));
-        let id = format!("workspace.canvas.leg-end.{i}");
+        let id = leg_handle_id(i, k);
         let handle = Rect::from_center_size(at, Vec2::splat(12.0));
         widgets::record_visible(ui, cx.registry, &id, "button", handle);
         let resp = ui

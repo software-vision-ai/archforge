@@ -5709,6 +5709,22 @@ fn the_search_lists_each_link_by_its_ends_and_shows_its_first_object() {
     assert_eq!(listed, 6 + 2 + 4, "every object and link is listed, the application never");
 }
 
+/// A link whose first end a merge emptied, chosen in the search, brings into view the object the
+/// next end names, so that it is still found on a diagram (AR-946).
+#[test]
+fn a_link_whose_first_end_names_no_object_shows_its_next_ends_object() {
+    let (mut tc, ids) = links_model();
+    let link = ids["don-jim"];
+    slots::filed(&mut tc, 7, |st| {
+        let first = archforge_uml::links::end_slots(st, st.by_uuid(link).unwrap())[0].unwrap();
+        for v in st.list(first, archforge_uml::slot::VALUE).unwrap() {
+            st.destroy(v.as_ref().unwrap()).unwrap();
+        }
+    });
+    let st = tc.session.as_ref().unwrap().doc();
+    assert_eq!(UmlUi.shown(st, st.by_uuid(link).unwrap()), st.by_uuid(ids["jim"]), "jim, at its second end");
+}
+
 // A classifier's instances in its Properties (AR-970).
 
 /// The Instances section of the selected classifier alone, drawn as its Properties draw it, at the

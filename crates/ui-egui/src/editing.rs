@@ -1207,14 +1207,15 @@ pub(crate) fn overlays(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rec
     keyboard(shell, ui, d);
 }
 
-/// The selected line element of `d`, the route of its line there and its ends' marks, when one
-/// line is selected.
+/// The selected line element of `d`, the route of each line of it drawn there and its ends' marks,
+/// when one line is selected: every line of it, as a file or a merge may draw an element twice on one
+/// diagram, each keeping its handles; a line the canvas cannot route left out.
 fn selected_line(
     store: &Store,
     view: &archforge_diagram::ProjectView,
     d: Obj,
     selection: &[Obj],
-) -> Option<(Uuid, Vec<(f64, f64)>, [archforge_diagram::figure::EndMark; 2])> {
+) -> Option<(Uuid, Vec<Vec<(f64, f64)>>, [archforge_diagram::figure::EndMark; 2])> {
     let [element] = selection else { return None };
     // Its notation says whether its line has handles: a leg of a figure drawn on a node moves only
     // its far end, by its own handle; a card's element has no line, but an element drawn as both a
@@ -1223,16 +1224,22 @@ fn selected_line(
         return None;
     }
     let (_, edges, _) = archforge_diagram::views_of(store, *element);
-    let edge = edges.into_iter().find(|e| store.container(*e).ok().flatten().is_some_and(|(c, _)| c == d))?;
-    let route = crate::canvas::grid(store, view, d).line(edge)?.to_vec();
+    let grid = crate::canvas::grid(store, view, d);
+    let here = edges.into_iter().filter(|e| store.container(*e).ok().flatten().is_some_and(|(c, _)| c == d));
+    let routes: Vec<Vec<(f64, f64)>> = here.filter_map(|e| Some(grid.line(e)?.to_vec())).collect();
+    if routes.is_empty() {
+        return None;
+    }
     let line = view.of_element(store, *element).and_then(|n| n.line(store, *element)).unwrap_or_default();
-    Some((uuid(store, *element)?, route, [line.ends[0].mark, line.ends[1].mark]))
+    Some((uuid(store, *element)?, routes, [line.ends[0].mark, line.ends[1].mark]))
 }
 
 /// A selected line's two end handles, each on the line clear of its end's mark so the mark shows
 /// whole, on the end itself where it has none, the two kept apart on screen
 /// ([`crate::canvas::end_handles_at`]): each drags onto another element to move that end there, and
-/// says so on hover in the words of `kind`; a line it has none for shows no handles.
+/// says so on hover in the words of `kind`; a line it has none for shows no handles. An element drawn
+/// twice on the diagram has handles on each of its lines, `workspace.canvas.line-end.source` and
+/// `.target` on the first, with `.<k>` after them on the `k`th after it.
 #[allow(clippy::too_many_arguments, reason = "the handles sit on a line over the canvas, for its kind")]
 fn line_ends(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, view: View, d: Obj, kind: &'static dyn crate::kinds::DiagramKind) {
     if shell.looking_only() || shell.canvas.inspecting_effective() {
@@ -1243,15 +1250,34 @@ fn line_ends(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, view: View,
         let hint = kind.reconnects(s.doc(), s.doc().by_uuid(element)?)?;
         Some((element, route, marks, hint))
     });
-    let Some((element, route, marks, hint)) = shown else { return };
+    let Some((element, routes, marks, hint)) = shown else { return };
+    for (k, route) in routes.iter().enumerate() {
+        line_end_handles(shell, ui, p, r, view, (element, k), route, marks, &hint);
+    }
+}
+
+/// The two end handles of the `k`th line of `element` drawn on the diagram, along `route`
+/// ([`line_ends`]).
+#[allow(clippy::too_many_arguments, reason = "the handles sit on one line over the canvas, for its element")]
+fn line_end_handles(
+    shell: &mut Shell,
+    ui: &egui::Ui,
+    p: &Palette,
+    r: Rect,
+    view: View,
+    (element, k): (Uuid, usize),
+    route: &[(f64, f64)],
+    marks: [archforge_diagram::figure::EndMark; 2],
+    hint: &str,
+) {
     let mut screen: Vec<Pos2> = route.iter().map(|(x, y)| view.to_screen(*x, *y)).collect();
     // An end a kind moved off its node's border in the last frame starts where it moved to.
     let n = screen.len();
-    for k in [0, n.saturating_sub(1)] {
-        if let Some(at) = screen.get(k).copied()
+    for i in [0, n.saturating_sub(1)] {
+        if let Some(at) = screen.get(i).copied()
             && let Some((_, outer)) = shell.canvas.moved_ends.iter().find(|(from, _)| (*from - at).length() < 0.5)
         {
-            screen[k] = *outer;
+            screen[i] = *outer;
         }
     }
     let (Some(a), Some(b)) = (screen.first().copied(), screen.last().copied()) else { return };
@@ -1266,12 +1292,13 @@ fn line_ends(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, view: View,
         let radius = crate::canvas::END_HANDLE;
         paint.circle_filled(at, radius, p.surface);
         paint.circle_stroke(at, radius, Stroke::new(1.5, p.accent));
-        let id = format!("workspace.canvas.line-end.{}", if source { "source" } else { "target" });
+        let side = if source { "source" } else { "target" };
+        let id = if k == 0 { format!("workspace.canvas.line-end.{side}") } else { format!("workspace.canvas.line-end.{side}.{k}") };
         widgets::record_visible(ui, &mut shell.registry, &id, "button", handle);
         let resp = ui
             .interact(handle.expand(2.0), widgets::egui_id(&id), egui::Sense::click_and_drag())
             .on_hover_cursor(egui::CursorIcon::Crosshair)
-            .on_hover_text(hint.as_str());
+            .on_hover_text(hint);
         if resp.drag_started_by(egui::PointerButton::Primary)
             && let Some(at) = shell.session.as_ref().map(|s| s.token())
         {

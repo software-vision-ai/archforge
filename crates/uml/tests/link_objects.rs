@@ -1287,7 +1287,8 @@ fn step(s: &mut S, cmd: &str, p: Json) {
 /// the link object's card leaves an end's row to its line only where the line is drawn between two
 /// cards and shows that end's object there, and is drawn taller by the rows it lists past that;
 /// `link.end.line` finds each side at a card of another object, at any card where the end has no slot,
-/// and at no card whatever the end holds, and `link.end.shape` each end of another shape; and setting
+/// and at no card whatever the end holds, a leg's start at another card than its own diamond whatever
+/// its slot holds, and `link.end.shape` each end of another shape; and setting
 /// either end to its object, one step, or refused as several slots, keeps every line and note link of
 /// the diagram, the bends of each whose cards stay (AR-946).
 #[test]
@@ -1373,10 +1374,12 @@ fn every_line_shape_with_every_end_shape_shows_finds_and_keeps_its_drawing() {
                         let should = if held { objects[end].clone() } else { ends[end].clone() };
                         judge(end, card, held.then_some(&objects[end]), should);
                     }
-                } else if shape_of(0).is_none() {
-                    // A leg is its end's one slot's, so an end of another shape has none.
+                } else if shape_of(0) != Some(EndShape::NoSlot) {
+                    // A leg is its end's slot's whatever the slot holds, judged at its start whatever
+                    // that is, and at its card by the object its end names; an end without a slot has none.
+                    let held = shape_of(0).is_none();
                     judge(0, &at_source, Some(link), link.clone());
-                    judge(0, &at_target, Some(&objects[0]), objects[0].clone());
+                    judge(0, &at_target, held.then_some(&objects[0]), if held { objects[0].clone() } else { ends[0].clone() });
                 }
                 expected.sort();
                 let mut got: Vec<(String, String, String)> = found(&mut s, "link.end.line")
@@ -1523,4 +1526,187 @@ fn setting_an_end_to_its_own_object_that_moves_no_line_leaves_the_card_as_it_is(
         assert_eq!(picture(s.doc()), before, "{cmd}: nothing changes");
         assert_eq!(s.undo_label(), None, "{cmd}: no undo step");
     }
+}
+
+/// A leg of a link of three ends whose slot a merge emptied, or gave a second value, is still its
+/// link's leg, by what the slot is alone: drawn as a leg, selected as its link, moved by its own
+/// handle and not a line's; no new leg is drawn for that slot, as it names no one object; and
+/// uml.link.reconnect sets the end, the same leg moving onto the object's card, in one step (AR-946).
+#[test]
+fn an_nary_links_leg_whose_slot_holds_other_than_one_object_stays_its_leg_and_follows_its_end() {
+    use archforge_diagram::edge;
+    let mut start = session();
+    let w = work(&mut start);
+    let (person, company) = (obj_classifier(&start, &w.don), obj_classifier(&start, &w.acme));
+    let team = run(&mut start, "uml.association.add-nary", json!({ "classes": [person, person, company], "name": "team" }));
+    let one = run(&mut start, "uml.link.add", json!({ "association": team, "ends": [w.don, w.jim, w.acme], "package": w.work }));
+    let (d, cards) = diagram(&mut start, &w.work, &[&w.don, &w.jim, &w.acme]);
+    let diamond = run(&mut start, "diagram.place", json!({ "diagram": d, "element": one, "x": 100, "y": 100 }));
+    let slots: Vec<String> = links::end_slots(start.doc(), obj(start.doc(), &one)).into_iter().map(|s| id_of(start.doc(), s.unwrap())).collect();
+    let legs: Vec<String> = slots
+        .iter()
+        .zip(&cards)
+        .map(|(slot, card)| run(&mut start, "diagram.connect", json!({ "diagram": d, "element": slot, "source": diamond, "target": card })))
+        .collect();
+    let witness = id_of(start.doc(), nary::ends(start.doc(), obj(start.doc(), &team))[1]);
+    let emptied = |st: &mut Store| {
+        for v in st.list(obj(st, &slots[1]), slot::VALUE).unwrap() {
+            st.destroy(v.as_ref().unwrap()).unwrap();
+        }
+    };
+    let doubled = |st: &mut Store| {
+        let v = values::make(st, &Given::Instance(obj(st, &w.acme)), None).unwrap();
+        st.push(obj(st, &slots[1]), slot::VALUE, Value::Ref(v)).unwrap();
+    };
+    for (shape, edit) in [(links::EndShape::Values(0), &emptied as &dyn Fn(&mut Store)), (links::EndShape::Values(2), &doubled)] {
+        let mut s = reopened(&start, edit);
+        let (st, slot) = (s.doc(), obj(s.doc(), &slots[1]));
+        assert_eq!(links::end_object(st, obj(st, &one), obj(st, &witness)), Err(shape));
+        let leg = links::leg_of(st, slot).unwrap_or_else(|| panic!("{shape:?}: still a leg"));
+        assert_eq!((id_of(st, leg.link), id_of(st, leg.end)), (one.clone(), witness.clone()), "{shape:?}");
+        assert_eq!(id_of(st, UmlNotation.selects_as(st, slot)), one, "{shape:?}: selects its link");
+        assert!(UmlNotation.line(st, slot).is_some() && !UmlNotation.line_handles(st, slot), "{shape:?}: drawn as a leg, its own handle");
+        assert_eq!(links::line_ends(st, slot), None, "{shape:?}: no new leg drawn for it");
+        refusal(&mut s, "diagram.connect", json!({ "diagram": d, "element": slots[1], "source": diamond, "target": cards[1] }));
+        assert_eq!(found(&mut s, "link.end.line"), Vec::<Vec<String>>::new(), "{shape:?}: its leg is the shape's finding");
+        one_step(&mut s, "uml.link.reconnect", json!({ "link": one, "end": 1, "object": w.don }));
+        let st = s.doc();
+        let target = st.get(obj(st, &legs[1]), edge::TARGET).unwrap().as_ref().map(|c| id_of(st, c));
+        assert_eq!(target, Some(cards[0].clone()), "{shape:?}: the same leg at don's card");
+        assert_eq!(links::end_object(st, obj(st, &one), obj(st, &witness)).map(|o| id_of(st, o)), Ok(w.don.clone()), "{shape:?}");
+    }
+}
+
+/// A line of `element` on the diagram `d` from the node `source` to `target`, made in the store as a
+/// file or a merge may hold one beside another of the same element on one diagram, which no command
+/// draws.
+fn edge_in(st: &mut Store, d: Obj, element: Obj, source: Obj, target: Obj) -> Obj {
+    use archforge_diagram::edge;
+    let e = st.create(archforge_diagram::EDGE).unwrap();
+    for (prop, at) in [(edge::ELEMENT, element), (edge::SOURCE, source), (edge::TARGET, target)] {
+        st.set(e, prop, Value::Ref(at)).unwrap();
+    }
+    st.push(d, archforge_diagram::diagram::EDGE, Value::Ref(e)).unwrap();
+    e
+}
+
+/// A node of `element` on the diagram `d` at `(x, y)`, `width` by `height`, made in the store as a file
+/// or a merge may hold a second beside another of the same element on one diagram.
+fn node_in(st: &mut Store, d: Obj, element: Obj, (x, y, width, height): (f64, f64, f64, f64)) -> Obj {
+    use archforge_diagram::node;
+    let n = st.create(archforge_diagram::NODE).unwrap();
+    st.set(n, node::ELEMENT, Value::Ref(element)).unwrap();
+    for (prop, v) in [(node::X, x), (node::Y, y), (node::WIDTH, width), (node::HEIGHT, height)] {
+        st.set(n, prop, Value::Real(v)).unwrap();
+    }
+    st.push(d, archforge_diagram::diagram::NODE, Value::Ref(n)).unwrap();
+    n
+}
+
+/// The height the card of a link object `element` is stored at on `d`, and the height it is drawn at.
+fn card_heights(s: &S, element: &str, card: &str, d: &str) -> (f64, f64) {
+    let st = s.doc();
+    let stored = archforge_diagram::grid::bounds_of(st, obj(st, card)).height;
+    let back = f64::from(figures::rows_given_back(st, obj(st, element), obj(st, d)));
+    (stored, figures::card(st, obj(st, element), obj(st, d)).unwrap().drawn_height(stored, back, 1.0))
+}
+
+/// A link object drawn once or twice on one diagram, every line of it left by a merge at jim's card at
+/// an end that names don, so that its card is drawn taller by that end's row: its node holds its own
+/// height alone, never the row its lines give back, whatever edits its card: a line of two taken
+/// away, which leaves the other giving the row back, and a value set, which grows it by that value's
+/// row alone; once the end is mended, by uml.link.reconnect or uml.slot.set, the card is drawn at its
+/// node's height again, and that is the height its rows ask. diagram.get reads its own height, and its
+/// rows as fitting, as the canvas draws them (AR-946).
+#[test]
+fn a_link_objects_card_is_back_at_its_own_height_once_its_lines_are_mended() {
+    use archforge_diagram::edge;
+    for twice in [false, true] {
+        let mut start = session();
+        let w = work(&mut start);
+        let job = run(&mut start, "uml.link.add", json!({ "association": w.job, "ends": [w.don, w.acme], "package": w.work }));
+        let (d, nodes) = diagram(&mut start, &w.work, &[&w.don, &w.acme, &w.jim]);
+        let (line, card) = draw(&mut start, &d, &job, &nodes[0], &nodes[1]);
+        let merged = |st: &mut Store| {
+            st.set(obj(st, &line), edge::SOURCE, Value::Ref(obj(st, &nodes[2]))).unwrap();
+            if twice {
+                edge_in(st, obj(st, &d), obj(st, &job), obj(st, &nodes[2]), obj(st, &nodes[1]));
+            }
+        };
+        let s = reopened(&start, merged);
+        let lines: Vec<String> = archforge_diagram::views_of(s.doc(), obj(s.doc(), &job)).1.into_iter().map(|e| id_of(s.doc(), e)).collect();
+        assert_eq!(lines.len(), if twice { 2 } else { 1 });
+        let other = lines.iter().find(|e| **e != line).cloned();
+        let (own, drawn) = card_heights(&s, &job, &card, &d);
+        assert!(drawn > own, "twice {twice}: drawn {drawn} past its {own} for the row its lines give back");
+        let mut read = reopened(&start, merged);
+        let got = read.execute("diagram.get", &json!({ "diagram": d })).unwrap().value;
+        let node = got["nodes"].as_array().unwrap().iter().find(|n| n["id"] == card.as_str()).unwrap().clone();
+        assert_eq!(
+            (node["height"].as_f64(), &node["rows_fit"]),
+            (Some(own), &json!(true)),
+            "twice {twice}: its rows fit as drawn, its own height read"
+        );
+        for (cmd, p) in [
+            ("uml.link.reconnect", json!({ "link": job, "end": 0, "object": w.don })),
+            ("uml.slot.set", json!({ "object": job, "feature": "employee", "values": [w.don] })),
+        ] {
+            let mut s = reopened(&start, merged);
+            if let Some(other) = &other {
+                one_step(&mut s, "diagram.disconnect", json!({ "edge": other }));
+                assert_eq!(card_heights(&s, &job, &card, &d), (own, drawn), "twice: the other line still gives the row back, which no node holds");
+            }
+            one_step(&mut s, "uml.slot.set", json!({ "object": job, "feature": "salary", "values": ["52000"] }));
+            let (valued, _) = card_heights(&s, &job, &card, &d);
+            assert!(valued > own, "twice {twice}: grown for the salary's row");
+            one_step(&mut s, cmd, p);
+            let st = s.doc();
+            let asks = f64::from(figures::card(st, obj(st, &job), obj(st, &d)).unwrap().height());
+            assert_eq!(card_heights(&s, &job, &card, &d), (valued, valued), "twice {twice}, {cmd}: drawn at its node's height once mended");
+            assert_eq!(valued, asks, "twice {twice}, {cmd}: the height its rows ask, none of the end's row kept");
+        }
+    }
+}
+
+/// A link of three ends drawn twice on one diagram, a leg of each left by a merge at jim's card at an
+/// end that names don: taking one diamond's leg away and mending the end leaves every card, the
+/// diamonds and the objects', at the size it had, as no card lists what a leg says (AR-946).
+#[test]
+fn an_nary_links_legs_taken_away_and_mended_leave_every_card_its_size() {
+    use archforge_diagram::edge;
+    let mut start = session();
+    let w = work(&mut start);
+    let (person, company) = (obj_classifier(&start, &w.don), obj_classifier(&start, &w.acme));
+    let team = run(&mut start, "uml.association.add-nary", json!({ "classes": [person, person, company], "name": "team" }));
+    let one = run(&mut start, "uml.link.add", json!({ "association": team, "ends": [w.jim, w.don, w.acme], "package": w.work }));
+    let (d, cards) = diagram(&mut start, &w.work, &[&w.don, &w.jim, &w.acme]);
+    let slots: Vec<String> = links::end_slots(start.doc(), obj(start.doc(), &one)).into_iter().map(|s| id_of(start.doc(), s.unwrap())).collect();
+    let diamond = run(&mut start, "diagram.place", json!({ "diagram": d, "element": one, "x": 100, "y": 100 }));
+    let at = [&cards[1], &cards[0], &cards[2]];
+    for (slot, card) in slots.iter().zip(at) {
+        run(&mut start, "diagram.connect", json!({ "diagram": d, "element": slot, "source": diamond, "target": card }));
+    }
+    let mut s = reopened(&start, |st| {
+        let (at_d, first) = (obj(st, &d), obj(st, &diamond));
+        let r = archforge_diagram::grid::bounds_of(st, first);
+        let second = node_in(st, at_d, obj(st, &one), (700.0, 100.0, r.width, r.height));
+        for (slot, card) in slots.iter().zip(at) {
+            edge_in(st, at_d, obj(st, slot), second, obj(st, card));
+        }
+        for leg in archforge_diagram::views_of(st, obj(st, &slots[1])).1 {
+            st.set(leg, edge::TARGET, Value::Ref(obj(st, &cards[1]))).unwrap();
+        }
+    });
+    let first_legs: Vec<String> = archforge_diagram::views_of(s.doc(), obj(s.doc(), &slots[1])).1.into_iter().map(|e| id_of(s.doc(), e)).collect();
+    let sizes = |s: &S| -> Vec<(f64, f64)> {
+        let st = s.doc();
+        let nodes = st.alive().filter(|n| st.class_of(*n).ok() == Some(archforge_diagram::NODE)).collect::<Vec<_>>();
+        nodes.into_iter().map(|n| archforge_diagram::grid::bounds_of(st, n)).map(|r| (r.width, r.height)).collect()
+    };
+    let before = sizes(&s);
+    assert_eq!(found(&mut s, "link.end.line").len(), 2, "both legs at jim's card");
+    one_step(&mut s, "diagram.disconnect", json!({ "edge": first_legs[1] }));
+    assert_eq!(sizes(&s), before, "taken away");
+    one_step(&mut s, "uml.link.reconnect", json!({ "link": one, "end": 1, "object": w.don }));
+    assert_eq!((sizes(&s), found(&mut s, "link.end.line").len()), (before, 0), "mended");
 }

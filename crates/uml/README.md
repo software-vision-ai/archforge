@@ -68,7 +68,8 @@ multiplicity and a classifier's stereotype keywords written from plain values, w
 rendering can fill from elsewhere, so both write the same text; `applications::keywords` and `modifiers::suffix` write through it) (UML's `Notation::drawn_behind`
 says a package's card is drawn and hit under the diagram's other figures, AR-570; `grow_cards`
 grows a classifier's nodes to their card's height, never shrinking one and keeping its width, which every command that adds
-or edits a member does in its own step; `grow_node` grows one node so, a plain card only, which `uml.stereotype.set-value`
+or edits a member does in its own step, never by the rows a link object's lines give back (`rows_given_back`), which only the
+canvas draws, so that a card is back at its own height once its lines are mended; `grow_node` grows one node so, a plain card only, which `uml.stereotype.set-value`
 and `uml.stereotype.show-values` do for the nodes on diagrams that show values (AR-241), while `uml.slot.set` grows an object's on every diagram (AR-953); a class's card with its
 members' visibility, type and multiplicity, abstract names slanted, static members underlined; an interface's and a data
 type's the same under `«interface»` and `«dataType»`; a primitive type's `«primitive»` over its
@@ -386,12 +387,14 @@ a property of the slot, kept in a marked core tag per diagram and slot (`archfor
 leaves its tags as it, its object, its feature or the last object it names is removed, and undo brings it back; a tag whose diagram is gone is
 read by nothing; an object taken off a diagram keeps its types for when it is placed there again),
 `links::{specs, is_link, association_of, links, links_of, all_links, link_ends, end_slots, end_word, association_text, candidates, row_text,
-add_link, reconnect, is_nary, leg_of, Leg, line_ends, offers, Offer, is_link_object, end_held, EndHeld, end_object, EndShape, stale_lines,
-StaleLine, drawable, NO_LINKS}` (AR-964: `uml.link.{add, reconnect, list}`; an InstanceSpecification a package
+add_link, reconnect, is_nary, leg_of, Leg, line_ends, offers, Offer, is_link_object, end_held, EndHeld, end_object, EndShape, slots_of_end,
+stale_lines, StaleLine, drawable, NO_LINKS}` (AR-964: `uml.link.{add, reconnect, list}`; an InstanceSpecification a package
 holds and an association or an association class classifies, with a slot per member end naming the object there; `uml.link.add` answers with the
 link's id and its `slots` in the ends' order, and `uml.link.list` gives each end's `slot`; AR-965: a diagram draws a binary
 link as an edge of the link, and one of three ends or more (`is_nary`) as a node of the link, a diamond, with an edge of each
-slot (`leg_of`), which `diagram.connect` and `diagram.connect-all` draw by `line_ends`; a reconnected link's line or leg
+slot (`leg_of`), a leg by what its slot is alone, whatever it holds, so that a leg whose slot a merge emptied, gave a second value or
+doubled is still its link's, selected, drawn and moved by its handle as one, while `diagram.connect` and `diagram.connect-all` draw a new
+one by `line_ends` only for a slot naming one object; a reconnected link's line or leg
 follows on every diagram, as an association's does, and `uml.link.reconnect` checks an `expected_revision` given; `offers` gives each association whose ends some objects fit, the objects
 in its ends' order, as given when that fits, its `text` how a list of several says it, `father/son` with `father = don, son = jim`,
 association classes of two ends among them in Models' order; AR-946: an association class's link a link object, one element that
@@ -399,7 +402,7 @@ association classes of two ends among them in Models' order; AR-946: an associat
 `uml.slot.clear`, which move its line on every diagram when they set an end and take it away when they clear one, its
 attributes' bounds and uniqueness asked of its values as of an object's, never of its ends' slots; `end_held` the one read of a
 link's end, one slot of one InstanceValue naming an object (`objects::is_object`, never a plain link a file names), or the
-`EndShape` it has instead, which `link_ends`, `end_slots`, `line_ends`, `leg_of`, a link object's card rows and the
+`EndShape` it has instead, which `link_ends`, `line_ends`, a link object's card rows and the
 findings all read through, and `uml.link.reconnect` and `uml.slot.set` refuse as `SlotRule::EndShape`, with its `EndMend`, at an end of several slots
 and write whole at any other; `drawable` the two cards a line joins where both its sides are at a card of its own diagram, the one
 test of what a line shows at its ends; `stale_lines` a link's lines that end at another card than its end names, each end paired with its

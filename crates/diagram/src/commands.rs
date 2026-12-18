@@ -872,7 +872,9 @@ fn cards_of_lines<V: DiagramView>(store: &Store, view: &V, lines: &[Obj]) -> Vec
 /// than it did with it, as a line that said some of its rows leaves them to the card; its width is
 /// kept. A card that asks no more keeps the height it was drawn at, up to what it asks: a card the
 /// canvas drew taller than its node, for rows a line gave back, keeps them in sight once the line is
-/// gone; any other keeps its height.
+/// gone; any other keeps its height. A node holds the user's own height alone: the rows its lines
+/// still there give back ([`DiagramView::card_rows_given_back`]) the canvas draws past it, and the node
+/// never holds them, so that once those lines are mended the card is back at its own size.
 fn grow_where_lines_went<V: DiagramView>(store: &mut Store, view: &V, asked: Vec<(Obj, f64, f64)>) -> Result<(), Invalid> {
     for (n, before, drawn) in asked {
         let (Some(element), Some(d)) = (store.is_alive(n).then(|| element_of(store, n, node::ELEMENT)).flatten(), diagram_of(store, n)) else {
@@ -880,7 +882,8 @@ fn grow_where_lines_went<V: DiagramView>(store: &mut Store, view: &V, asked: Vec
         };
         let Some(card) = view.card(store, element, d) else { continue };
         let needed = f64::from(card.height()).min(rules::MAX_SIZE);
-        let keep = if needed > before { needed } else { drawn.min(needed) };
+        let back = f64::from(view.card_rows_given_back(store, element, d));
+        let keep = if needed > before { needed } else { drawn.min(needed) } - back;
         if crate::grid::bounds_of(store, n).height < keep {
             store.set(n, node::HEIGHT, Value::Real(keep))?;
         }
@@ -1209,7 +1212,8 @@ fn style_json(store: &Store, owner: Obj, prop: PropId) -> Json {
 /// The node `n` of diagram `d` as `diagram.get` gives it, with the nodes in it: `title` what the card
 /// of its element is titled, null for a node that draws no card, a note's among them, and `rows` what
 /// that card lists, top to bottom, when its title names an instance (AR-953), with `rows_fit` whether it is tall enough to show them all,
-/// both null for any other.
+/// as the canvas draws it ([`crate::grid::drawn_height`]): taller than its node by the rows its lines
+/// give back, which no node holds; both null for any other.
 fn node_json<V: DiagramView>(view: &V, store: &Store, d: Obj, n: Obj, depth: usize) -> Json {
     let children: Vec<Json> = if depth > MAX_DEPTH {
         Vec::new()
@@ -1230,7 +1234,7 @@ fn node_json<V: DiagramView>(view: &V, store: &Store, d: Obj, n: Obj, depth: usi
         "element": element.map(|e| uuid_json(store, e)).unwrap_or(Json::Null),
         "title": card.as_ref().map(|c| c.title.text()),
         "rows": rows.map(|c| c.compartments.iter().flatten().map(|r| r.text.as_str()).collect::<Vec<_>>()),
-        "rows_fit": rows.map(|c| c.shows_every_row(real(store, n, node::HEIGHT) as f32)),
+        "rows_fit": rows.map(|c| c.shows_every_row(crate::grid::drawn_height(store, view, n, real(store, n, node::HEIGHT), 1.0) as f32)),
         "kind": store.get(n, node::KIND).ok().and_then(|v| v.as_str().map(str::to_string)),
         "text": store.get(n, node::TEXT).ok().and_then(|v| v.as_str().map(str::to_string)),
         "x": real(store, n, node::X),
@@ -1433,6 +1437,6 @@ pub fn specs<V: DiagramView>() -> Vec<CommandSpec<Store, V>> {
         ),
         cmd!(noundo "view.open-diagram", "Open diagram", &["View"], None, "diagram: string; the diagram's id", has_diagrams::<V>, view_open_diagram::<V>),
         cmd!(query "diagram.list", "List diagrams", &["Diagram"], None, "element: string = \"\"; only the diagrams of this element, or all", always, diagram_list::<V>),
-        cmd!(query "diagram.get", "Get diagram", &["Diagram"], None, "diagram: string; the diagram's id; each node comes with the title of its card, null when it draws none, and, when that title names an instance, as a UML object's does, with the rows the card lists, whatever its height, and in rows_fit whether it is tall enough to show them all, else null for both", has_diagrams::<V>, diagram_get::<V>),
+        cmd!(query "diagram.get", "Get diagram", &["Diagram"], None, "diagram: string; the diagram's id; each node comes with the title of its card, null when it draws none, and, when that title names an instance, as a UML object's does, with the rows the card lists, whatever its height, and in rows_fit whether it is drawn tall enough to show them all, a card drawn taller than its node's height by the rows its lines give back while they do not say them, else null for both", has_diagrams::<V>, diagram_get::<V>),
     ]
 }

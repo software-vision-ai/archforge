@@ -1358,7 +1358,8 @@ impl NotationUi for UmlUi {
     }
 
     /// A member's class, a literal's enumeration, a slot's object or the object a link's first end
-    /// names (AR-934), which the canvas brings into view for it.
+    /// names (AR-934), which the canvas brings into view for it; past an end a merge left naming no
+    /// object, the next end's that names one (AR-946).
     fn shown(&self, store: &Store, o: Obj) -> Option<Obj> {
         if archforge_uml::generalization_sets::is_set(store, o) {
             return archforge_uml::generalization_sets::general_of(store, o);
@@ -1367,7 +1368,7 @@ impl NotationUi for UmlUi {
             return Some(object);
         }
         if crate::uml_links::is_plain_link(store, o) {
-            return archforge_uml::links::link_ends(store, o).first().and_then(|(_, object)| *object);
+            return archforge_uml::links::link_ends(store, o).into_iter().find_map(|(_, object)| object);
         }
         Some(owner_of(store, o).unwrap_or(o))
     }

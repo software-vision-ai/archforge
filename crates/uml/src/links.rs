@@ -124,8 +124,11 @@ pub struct Leg {
     pub end: Obj,
 }
 
-/// The leg the slot `s` draws (AR-965): an n-ary link's, the one its link has for that end. None
-/// for any other element, an object's slot and a binary link's among them.
+/// The leg the slot `s` draws (AR-965), by what it is alone: a slot of an n-ary link whose defining
+/// feature is one of its association's ends, whatever it holds, so that a leg whose slot a merge
+/// emptied, gave a second value or doubled is still its link's, selected, drawn and moved by its
+/// handle as one. What it holds is read only where a new leg is drawn ([`line_ends`]). None for any
+/// other element, an object's slot and a binary link's among them.
 pub fn leg_of<S: Reads + ?Sized>(store: &S, s: Obj) -> Option<Leg> {
     if store.class_of(s).ok() != Some(SLOT) {
         return None;
@@ -133,15 +136,24 @@ pub fn leg_of<S: Reads + ?Sized>(store: &S, s: Obj) -> Option<Leg> {
     let (link, _) = store.container(s).ok().flatten().filter(|(l, prop)| *prop == instance_specification::SLOT && is_nary(store, *l))?;
     let association = association_of(store, link)?;
     let end = store.get(s, slot::DEFINING_FEATURE).ok()?.as_ref().filter(|e| crate::nary::ends(store, association).contains(e))?;
-    end_held(store, link, end).is_ok_and(|held| held.slot == s).then_some(Leg { link, association, end })
+    Some(Leg { link, association, end })
 }
 
-/// What the line of `element` joins on a diagram (AR-965): a binary link's the objects at its two
-/// ends, in its association's order; an n-ary link's slot's its leg, from the link, whose node is
-/// the diamond, to the object there. None where a file left an end without an object.
+/// The slots of the link `l` for its end `end`, in its order, whatever they hold: none, one, or the
+/// several a file may give ([`EndShape::Slots`]).
+pub fn slots_of_end<S: Reads + ?Sized>(store: &S, l: Obj, end: Obj) -> Vec<Obj> {
+    let of_end = |s: &Obj| store.is_alive(*s) && store.get(*s, slot::DEFINING_FEATURE).ok().and_then(|v| v.as_ref()) == Some(end);
+    store.walk(l, instance_specification::SLOT).filter_map(|v| v.as_ref()).filter(of_end).collect()
+}
+
+/// What the line of `element` joins on a diagram, where a new one may be drawn (AR-965): a binary
+/// link's the objects at its two ends, in its association's order; an n-ary link's slot's its leg,
+/// from the link, whose node is the diamond, to the object there, only where the slot is its end's
+/// one slot naming one object ([`end_held`]). None where a file left an end without one object.
 pub fn line_ends(store: &Store, element: Obj) -> Option<(Obj, Obj)> {
     if let Some(leg) = leg_of(store, element) {
-        return Some((leg.link, end_object(store, leg.link, leg.end).ok()?));
+        let held = end_held(store, leg.link, leg.end).ok().filter(|held| held.slot == element)?;
+        return Some((leg.link, held.object));
     }
     let a = association_of(store, element).filter(|_| is_link(store, element))?;
     match ends_of(store, element, a).as_slice() {
@@ -150,11 +162,12 @@ pub fn line_ends(store: &Store, element: Obj) -> Option<(Obj, Obj)> {
     }
 }
 
-/// The slots of the link `l`, one for each of its association's ends, in their order, none where the
-/// end has another shape ([`end_held`]): what a diagram connects to draw an n-ary link's legs.
+/// The slots of the link `l`, one for each of its association's ends, in their order, whatever it
+/// holds, none where the end has no slot or several ([`slots_of_end`]). A new leg is drawn only for
+/// one naming one object ([`line_ends`]).
 pub fn end_slots(store: &Store, l: Obj) -> Vec<Option<Obj>> {
     let ends = association_of(store, l).map(|a| crate::nary::ends(store, a)).unwrap_or_default();
-    ends.into_iter().map(|e| end_held(store, l, e).ok().map(|held| held.slot)).collect()
+    ends.into_iter().map(|e| if let [s] = slots_of_end(store, l, e).as_slice() { Some(*s) } else { None }).collect()
 }
 
 /// What the end of a link holds where it holds other than UML gives it, one slot of one InstanceValue
@@ -187,9 +200,7 @@ pub struct EndHeld {
 /// link's end: what its line joins, its row, its card's rows, the commands that move it and the
 /// findings all go through it, so none reads a shape the others do not.
 pub fn end_held<S: Reads + ?Sized>(store: &S, l: Obj, end: Obj) -> Result<EndHeld, EndShape> {
-    let of_end = |s: &Obj| store.is_alive(*s) && store.get(*s, slot::DEFINING_FEATURE).ok().and_then(|v| v.as_ref()) == Some(end);
-    let slots: Vec<Obj> = store.walk(l, instance_specification::SLOT).filter_map(|v| v.as_ref()).filter(of_end).collect();
-    let slot = match slots.as_slice() {
+    let slot = match slots_of_end(store, l, end).as_slice() {
         [] => return Err(EndShape::NoSlot),
         [s] => *s,
         several => return Err(EndShape::Slots(several.len())),
@@ -266,7 +277,8 @@ pub struct StaleLine {
 /// card the line is drawn to is another's, a note's included. An end of another shape is the finding
 /// `link.end.shape`'s ([`end_held`]), not its lines', but for a side without a card of the line's
 /// diagram ([`drawable`]), which is found whatever its end holds, as no line of it can be drawn. An
-/// n-ary link's leg is its end's one slot's ([`leg_of`]), so an end of another shape has none.
+/// n-ary link's legs are those of its end's slots, whatever they hold ([`leg_of`]): a leg of an end of
+/// another shape is found at its start alone, and at a side without a card.
 pub fn stale_lines(store: &Store, l: Obj) -> Vec<StaleLine> {
     use archforge_diagram::edge;
     let Some(a) = association_of(store, l) else { return Vec::new() };
@@ -288,11 +300,14 @@ pub fn stale_lines(store: &Store, l: Obj) -> Vec<StaleLine> {
         elsewhere.then_some(StaleLine { line, end, side, card, shows })
     };
     if is_nary(store, l) {
-        // A leg is its end's slot's, so an end without one has none; it leaves `l`'s diamond.
-        let legs = held.iter().filter_map(|(end, at)| Some((*end, at.as_ref().ok()?)));
-        let legs = legs.flat_map(|(end, at)| archforge_diagram::views_of(store, at.slot).1.into_iter().map(move |leg| (leg, end, at.object)));
-        let sides =
-            |(leg, end, object): (Obj, Obj, Obj)| off(leg, edge::SOURCE, end, Ok(l)).into_iter().chain(off(leg, edge::TARGET, end, Ok(object)));
+        // A leg is a slot's of its end, whatever the slot holds; it leaves `l`'s diamond.
+        let legs = held.iter().flat_map(|(end, at)| {
+            let slots = slots_of_end(store, l, *end).into_iter();
+            slots.flat_map(|s| archforge_diagram::views_of(store, s).1).map(move |leg| (leg, *end, at.map(|at| at.object)))
+        });
+        let sides = |(leg, end, object): (Obj, Obj, Result<Obj, EndShape>)| {
+            off(leg, edge::SOURCE, end, Ok(l)).into_iter().chain(off(leg, edge::TARGET, end, object))
+        };
         return legs.flat_map(sides).collect();
     }
     let sides = |line: Obj| {
@@ -931,8 +946,9 @@ fn id_json(store: &Store, o: Option<Obj>) -> Json {
 }
 
 /// A link as `uml.link.list` gives it: its id, its association as `{id, name}` and its ends in the
-/// association's order, each `{end: {id, name}, object: {id, name}, slot: id}`, the object and the
-/// slot null where the end holds other than one slot naming one object ([`end_held`]).
+/// association's order, each `{end: {id, name}, object: {id, name}, slot: id}`, the object null where
+/// the end holds other than one slot naming one object ([`end_held`]), and the slot where it has no
+/// slot or several ([`end_slots`]).
 fn link_json(store: &Store, l: Obj) -> Json {
     let end = |((e, o), s): ((Obj, Option<Obj>), Option<Obj>)| json!({ "end": named_json(store, e), "object": o.map(|o| named_json(store, o)), "slot": id_json(store, s) });
     let ends: Vec<Json> = link_ends(store, l).into_iter().zip(end_slots(store, l)).map(end).collect();
@@ -991,7 +1007,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             &["Link"],
             None,
             concat!(
-                "package: string?; the id of a package, whose links are listed in its order; left out, every package's, by package in Models' order, then in each package's order; each link with its id, its association as {id, name} and its ends in the association's order, each {end: {id, name}, object: {id, name}, slot: id}, the slot what diagram.connect draws the end's leg by on a link of three ends or more; the object and the slot null at an end that names other than one object (link.end.shape)\n",
+                "package: string?; the id of a package, whose links are listed in its order; left out, every package's, by package in Models' order, then in each package's order; each link with its id, its association as {id, name} and its ends in the association's order, each {end: {id, name}, object: {id, name}, slot: id}, the slot what diagram.connect draws the end's leg by on a link of three ends or more, once it names one object; the object null at an end that names other than one object (link.end.shape), and the slot null where the end has no slot or several\n",
                 "object: string?; the id of an object; only the links with it at an end are listed"
             ),
             has_packages,

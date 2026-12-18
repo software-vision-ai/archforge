@@ -337,7 +337,8 @@ fn a_link_objects_title_keeps_clear_of_close_cards() {
 }
 
 /// The project opened again from its rows as `edit` leaves them, as a merge or a file may, with its
-/// diagram open as [`family`] opens it; `edit` given the store and a lookup of an element by id.
+/// diagram open as [`family`] opens it; `edit` given the store and a lookup of an element by id. Each
+/// opens at a path of its own, as the window adopts a project once per path.
 fn merged(
     h: &mut Harness<'static, Shell>,
     ids: &Ids,
@@ -350,9 +351,11 @@ fn merged(
     archforge_mof::rows::restore(&mut st, &rows_now(h), &tables, &junctions).unwrap();
     edit(&mut st, &|st, id| st.by_uuid(archforge_mof::Uuid::parse(id).unwrap()).unwrap());
     let rows = archforge_mof::rows::snapshot(&st, &tables, &junctions).unwrap();
+    static OPENED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let path = format!("/tmp/Merged-{}.archforge", OPENED.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
     h.state_mut().open_project(archforge_ui_egui::Opened {
         name: "Family".into(),
-        path: "/tmp/Merged.archforge".into(),
+        path: path.into(),
         model: Some(std::sync::Arc::new(rows)),
         ..Default::default()
     });
@@ -1261,6 +1264,135 @@ fn a_link_of_three_is_selected_moved_removed_and_deleted_as_its_association_is()
             undo(&mut h);
         }
     }
+}
+
+/// A link of three, don, jim and rex, drawn with the Link tool, selected; its id.
+fn adopted(h: &mut Harness<'static, Shell>, ids: &Ids) -> String {
+    adoption(h, ids);
+    pick(h, ids, &["card:don", "card:jim", "card:rex"]);
+    h.key_press(egui::Key::Enter);
+    h.run();
+    selected(h).unwrap()
+}
+
+/// The ids of the end handles the canvas shows, line ends and leg ends, in the order it records them.
+fn end_handles(h: &Harness<'static, Shell>) -> Vec<String> {
+    let handle = |id: &str| id.starts_with("workspace.canvas.line-end.") || id.starts_with("workspace.canvas.leg-end.");
+    h.state().widgets().iter().filter(|w| handle(&w.id)).map(|w| w.id.clone()).collect()
+}
+
+/// The card the target of the line `e` is at.
+fn target_of(h: &Harness<'static, Shell>, e: &str) -> String {
+    let st = h.state().session.as_ref().unwrap().doc();
+    let e = st.by_uuid(archforge_mof::Uuid::parse(e).unwrap()).unwrap();
+    st.uuid(st.get(e, archforge_diagram::edge::TARGET).unwrap().as_ref().unwrap()).unwrap().to_string()
+}
+
+/// A line of `element` on the diagram `d` from `source` to `target`, made in the store as a file or a
+/// merge may draw an element twice on one diagram, which no command does.
+fn edge_in(st: &mut archforge_mof::Store, d: archforge_mof::Obj, element: archforge_mof::Obj, ends: [archforge_mof::Obj; 2]) -> archforge_mof::Obj {
+    use archforge_diagram::edge;
+    let e = st.create(archforge_diagram::EDGE).unwrap();
+    for (prop, at) in [(edge::ELEMENT, element), (edge::SOURCE, ends[0]), (edge::TARGET, ends[1])] {
+        st.set(e, prop, archforge_mof::Value::Ref(at)).unwrap();
+    }
+    st.push(d, archforge_diagram::diagram::EDGE, archforge_mof::Value::Ref(e)).unwrap();
+    e
+}
+
+/// A leg of a link of three whose slot a merge emptied, or gave a second value, keeps its handle while
+/// the link is selected, and dragged onto an object's card sets that end to the object, the same leg
+/// following onto the card, in one step (AR-946).
+#[test]
+fn a_legs_handle_stays_and_mends_a_slot_a_merge_emptied_or_gave_a_second_value() {
+    for second in [false, true] {
+        let (mut h, mut ids) = family(ThemeKind::Light);
+        with_tom(&mut h, &mut ids);
+        let link = adopted(&mut h, &ids);
+        let slot = {
+            let st = h.state().session.as_ref().unwrap().doc();
+            let l = st.by_uuid(archforge_mof::Uuid::parse(&link).unwrap()).unwrap();
+            st.uuid(archforge_uml::links::end_slots(st, l)[1].unwrap()).unwrap().to_string()
+        };
+        let leg = edge_on(&h, &slot, &ids["diagram"]);
+        merged(&mut h, &ids, |st, by_id| {
+            let s = by_id(st, &slot);
+            if second {
+                let v = st.create(archforge_uml::INSTANCE_VALUE).unwrap();
+                st.set(v, archforge_uml::instance_value::INSTANCE, archforge_mof::Value::Ref(by_id(st, &ids["rex"]))).unwrap();
+                st.push(s, archforge_uml::slot::VALUE, archforge_mof::Value::Ref(v)).unwrap();
+            } else {
+                for v in st.list(s, archforge_uml::slot::VALUE).unwrap() {
+                    st.destroy(v.as_ref().unwrap()).unwrap();
+                }
+            }
+        });
+        run(&mut h, "view.select", json!({ "ids": [link] }));
+        h.run();
+        let legs = ["workspace.canvas.leg-end.0", "workspace.canvas.leg-end.1", "workspace.canvas.leg-end.2"];
+        assert_eq!(end_handles(&h), legs, "second value {second}: a handle on each leg");
+        drag_handle(&mut h, &ids, "workspace.canvas.leg-end.1", "card:tom");
+        assert_eq!((notice(&h), links(&h)), (None, vec!["Adoption(don, tom, rex)".to_string()]), "second value {second}");
+        assert_eq!(target_of(&h, &leg), ids["card:tom"], "second value {second}: the same leg at tom's card");
+        assert_eq!(h.state().session.as_ref().unwrap().undo_label(), Some("Reconnect link"), "second value {second}");
+    }
+}
+
+/// A link a merge drew twice on one diagram keeps a handle at each end of each of its lines, the
+/// first's under the usual ids and the next's under the same with `.1` after them; and a link of three
+/// drawn twice keeps both of each leg's handles, none taking another's place. Dragged, either moves
+/// the end, every line of it following (AR-946).
+#[test]
+fn a_link_drawn_twice_on_one_diagram_keeps_a_handle_on_each_drawing() {
+    let (mut h, mut ids) = family(ThemeKind::Light);
+    with_tom(&mut h, &mut ids);
+    let parenthood = associate(&mut h, &ids, "", ["Person", "Person"], ["father", "son"]);
+    let two = run(&mut h, "uml.link.add", json!({ "association": parenthood, "ends": [ids["don"], ids["jim"]] }));
+    run(&mut h, "diagram.connect", json!({ "diagram": ids["diagram"], "element": two, "source": ids["card:don"], "target": ids["card:jim"] }));
+    merged(&mut h, &ids, |st, by_id| {
+        let (d, l) = (by_id(st, &ids["diagram"]), by_id(st, &two));
+        let second = edge_in(st, d, l, [by_id(st, &ids["card:don"]), by_id(st, &ids["card:jim"])]);
+        let bend = st.create(archforge_diagram::POINT).unwrap();
+        st.set(bend, archforge_diagram::point::X, archforge_mof::Value::Real(310.0)).unwrap();
+        st.set(bend, archforge_diagram::point::Y, archforge_mof::Value::Real(700.0)).unwrap();
+        st.push(second, archforge_diagram::edge::WAYPOINT, archforge_mof::Value::Ref(bend)).unwrap();
+    });
+    run(&mut h, "view.select", json!({ "ids": [two] }));
+    h.run();
+    let ends = ["source", "target", "source.1", "target.1"].map(|k| format!("workspace.canvas.line-end.{k}"));
+    assert_eq!(end_handles(&h), ends, "a handle at each end of each line");
+    drag_handle(&mut h, &ids, "workspace.canvas.line-end.target.1", "card:tom");
+    assert_eq!((notice(&h), links(&h)), (None, vec!["don —father/son— tom".to_string()]));
+    let three = adopted(&mut h, &ids);
+    merged(&mut h, &ids, |st, by_id| {
+        let (d, l) = (by_id(st, &ids["diagram"]), by_id(st, &three));
+        let shown = archforge_diagram::grid::bounds_of(st, archforge_diagram::commands::nodes_showing(st, d, l)[0]);
+        let diamond = st.create(archforge_diagram::NODE).unwrap();
+        st.set(diamond, archforge_diagram::node::ELEMENT, archforge_mof::Value::Ref(l)).unwrap();
+        let (x, y, width, height) = (300.0, 700.0, shown.width, shown.height);
+        for (prop, v) in [
+            (archforge_diagram::node::X, x),
+            (archforge_diagram::node::Y, y),
+            (archforge_diagram::node::WIDTH, width),
+            (archforge_diagram::node::HEIGHT, height),
+        ] {
+            st.set(diamond, prop, archforge_mof::Value::Real(v)).unwrap();
+        }
+        st.push(d, archforge_diagram::diagram::NODE, archforge_mof::Value::Ref(diamond)).unwrap();
+        let slots = archforge_uml::links::end_slots(st, l);
+        let cards = ["card:don", "card:jim", "card:rex"].map(|c| by_id(st, &ids[c]));
+        for (slot, card) in slots.into_iter().zip(cards) {
+            edge_in(st, d, slot.unwrap(), [diamond, card]);
+        }
+    });
+    run(&mut h, "view.select", json!({ "ids": [three] }));
+    h.run();
+    let mut legs = end_handles(&h);
+    legs.sort();
+    let each = ["0", "0.1", "1", "1.1", "2", "2.1"].map(|k| format!("workspace.canvas.leg-end.{k}"));
+    assert_eq!(legs, each, "both of each leg's handles");
+    drag_handle(&mut h, &ids, "workspace.canvas.leg-end.1.1", "card:tom");
+    assert_eq!((notice(&h), links(&h).contains(&"Adoption(don, tom, rex)".to_string())), (None, true));
 }
 
 /// Delete on a link's line takes the link from the model and leaves its objects; an object's card

@@ -663,8 +663,10 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   headed by: `don : Person` for an object, the name for a class, a package or a table. It is null
   for a node that draws no card, such as a note. Read it to know what the window shows without
   asking for the element. The node of an object has `rows` too, what its card lists under the
-  header, such as `^name = "Don"`, and `rows_fit`, whether the card is tall enough to show them all.
-  Both are null for any other node.
+  header, such as `^name = "Don"`, and `rows_fit`, whether the card is drawn tall enough to show
+  them all. A link object's card is drawn taller than its node's `height` by the end rows a line
+  that shows another object gives back; the node keeps its own height, and the card is back at it
+  once the line is mended. Both are null for any other node.
 - **A package's default diagram**: a package's first UML structure diagram is its default from the
   moment it is made: `diagram_add` binds it in the same undo step. A second UML structure diagram leaves the default as it is, a profile's diagram is no one's
   default, and a package that has UML structure diagrams but no default gets none by adding another.
@@ -1373,7 +1375,9 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   - `link.end.shape`: a link's end that does not name exactly one object: several slots, or one slot
     with no value, several values, or a value that is no object, as a file or a merge may leave it. An
     end without a slot is not given yet and is not listed. The link and slot commands refuse to act on such an end, but `uml_link_reconnect` and
-    `uml_slot_set` set it whole, and `uml_slot_clear` takes its slots away;
+    `uml_slot_set` set it whole, and `uml_slot_clear` takes its slots away. A leg drawn for such an
+    end's slot stays its link's leg, and `uml_link_reconnect` moves it with the end; `diagram_connect`
+    draws a new leg only for a slot that names one object;
   - `link.end.line`: a line of a link on a diagram that ends at the card of another object than its
     end names, or at any card, a note's too, where its end is not given yet, or at no card of its
     diagram at all, as a file may leave it at a card of another diagram or at another line, which no
