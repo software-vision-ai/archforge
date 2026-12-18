@@ -2896,7 +2896,8 @@ The card says **Link object** over `: Job`, and lists the values that you give i
 Select the link object to give it values: its **Properties** are an object's, with a row for each
 attribute of its class and for each end. Set an end to another object and the line moves there on every
 diagram; clear an end and the line goes, as it has nothing to join. While the line joins its objects,
-the card lists the class's attributes alone; without the line, it lists the ends too.
+the card lists the class's attributes alone; without the line, it lists the ends too. An end that
+a file gives two objects stays on the card with both, so that you see what to clear before you set it.
 
 Models lists a link object once, as an object, `: Job`. Drag it from **Models** onto a diagram to get its
 card, with its line between the objects that the diagram shows. Taking its card off a diagram takes its
