@@ -456,9 +456,11 @@ value twice though it is unique, `object.slot.feature` a slot of a feature no cl
 object has, `object.slot.repeated` several slots of one feature, `link.end.type` an object that is
 no instance of its end's type, and `link.end.upper` objects that links join to more objects at an end
 than its upper bound allows, each counted once where the end is unique and once for each link where it
-is not (UML 2.5.1 §11.5.3.1), about those objects, the end and the links. The two type
-rules are unresolved where the model cannot tell: a value of a data type or of a primitive type of
-the model's own, an expression, an instance without a classifier, a type that is a template
+is not (UML 2.5.1 §11.5.3.1), about those objects, the end and the links, and `object.value.type`
+an object's own value (AR-926) that is of none of its classifiers, as a file may hold it, about the
+object, the value and what that names; a literal's value and a link's are not asked. The three type
+rules are unresolved where the model cannot tell, the value's where it cannot for one classifier and
+the others misfit: a value of a data type or of a primitive type of the model's own, an expression, an instance without a classifier, a type that is a template
 parameter or a metaclass; `object.slot.unique` is where only expressions repeat, and
 `object.slot.upper` is where a slot of a bounded feature holds an expression and its other values keep
 the bound. A missing slot, fewer values or links than the lower bound, an instance of a specializing, substituting or realizing class, a literal the type inherits, a number the type has
@@ -466,7 +468,7 @@ however it was typed and a value repeated in a feature that is not unique are ne
 partial example has nothing wrong.
 A finding's paths name a nested classifier and a member by every classifier and package around it
 (`defaults::path_of`, AR-939), as `Shop::Order::Line::price`.
-`uml.object.findings` (AR-939), a query, lists those seven rules' findings, of the whole model or,
+`uml.object.findings` (AR-939), a query, lists those eight rules' findings, of the whole model or,
 given a `package`, of what it holds at any depth, read from the same source, a page at a time as a
 merge's.
 Every finding

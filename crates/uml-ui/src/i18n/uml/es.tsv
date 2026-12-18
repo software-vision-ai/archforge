@@ -567,6 +567,7 @@ str		{object} has a slot for {feature}, which no classifier gives it	{object} ti
 str		{object} has more than one slot for {feature}	{object} tiene más de una ranura para {feature}
 str		{object} is no instance of {type}: {link} has it at {end}	{object} no es una instancia de {type}: {link} lo tiene en el extremo {end}
 str		More links join {objects} to {end} than its multiplicity {bounds} allows	Más enlaces unen {objects} con {end} de los que permite su multiplicidad {bounds}
+plural		{object} has the value {value}, which is no {classifiers}	{object} tiene el valor {value}, pero no es un valor de {classifiers}|{object} tiene el valor {value}, pero no es un valor de ninguno de {classifiers}
 str		Whether the members imported into {namespace} can be told apart could not be checked	No se ha podido comprobar si los miembros importados en {namespace} se pueden distinguir
 str		{member} is not imported into {namespace}: it cannot be told apart from {others}	{member} no se importa en {namespace}: no se puede distinguir de {others}
 str		Whether members of {namespace} hide imported ones could not be checked	No se ha podido comprobar si los miembros de {namespace} ocultan miembros importados

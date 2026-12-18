@@ -44,7 +44,8 @@
 //! first of the object's classifiers whose form reads it, so that its type conforms to one
 //! (§9.8.3), and written after `=` in its card's header (§9.8.4, Fig 9.28). A value no classifier's
 //! form reads is refused, and so is a reclassification that would leave the value kept a type
-//! none of the new classifiers is, unless it reads in one of them (`specification_change`).
+//! none of the new classifiers is, unless it reads in one of them (`specification_change`). One a
+//! file holds is a finding ([`crate::object_findings::VALUE_TYPE`]).
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};

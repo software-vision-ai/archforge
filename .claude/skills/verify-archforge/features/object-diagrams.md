@@ -97,7 +97,8 @@ comparison with `workspace-slot-editor`.
   read in the form of its first classifier that reads it and refused, typed, when none does. The card
   writes it after its header, `= "S. Crown Street"`, small and in the secondary ink and not
   underlined; a narrow card cuts the name before the value. A card placed after the value is set fits
-  both. One undo step; saved; a comparison names it.
+  both. One undo step; saved; a comparison names it. A value of none of its classifiers, which only a
+  file holds, is a finding, `object.value.type`, and badged as OD-23's are.
 
 ## How to get to it (user POV)
 
@@ -311,7 +312,8 @@ Then:
   nothing; `42` is kept, and `""` clears it. Select `N` and open Properties: type `three` in
   `workspace.properties.object.value` and Enter: the field keeps it with
   `workspace.properties.object.value.refusal` under it; `7` and Enter writes it. Reclassify `N` to
-  String with `uml.object.set`: `7` is kept, now a String. Save, close and reopen: the value and the
+  String with `uml.object.set`: `7` is kept, now a String. `$V exec uml.object.findings '{}'` lists no
+  `object.value.type` all along, as no command makes one; window tests cover its badge. Save, close and reopen: the value and the
   card are back. Change the value and save again: Versions, comparing the two versions, lists the
   object changed and reads the value's text, the old and the new. Through `$V mcp`,
   `uml_object_set` with `specification` answers alike, and `uml_object_list` gives it back.

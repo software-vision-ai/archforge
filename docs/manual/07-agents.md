@@ -1378,8 +1378,10 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   - `link.end.type`: an object at a link's end that is no instance of the end's type;
   - `link.end.upper`: objects that more links join to an end than its upper bound allows, listed with
     the end and the links. Links to the same object count as one where the end is unique.
+  - `object.value.type`: an object's own value, its `specification`, that is of none of its
+    classifiers. `uml_object_set` refuses one, so only a file holds it.
 
-  Each is a `violation`. The two type rules are `unresolved` where the model cannot tell: a value of a
+  Each is a `violation`. The three type rules are `unresolved` where the model cannot tell: a value of a
   data type or of a primitive type of your own, an expression, an instance without a classifier.
   `object.slot.unique` is `unresolved` where only such texts repeat, as two alike may give two values, and
   `object.slot.upper` where the attribute has an upper bound and such a text among its values, as one

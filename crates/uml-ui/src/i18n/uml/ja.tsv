@@ -567,6 +567,7 @@ str		{object} has a slot for {feature}, which no classifier gives it	{object} �
 str		{object} has more than one slot for {feature}	{object} には {feature} のスロットが 2 つ以上あります
 str		{object} is no instance of {type}: {link} has it at {end}	{object} は {type} のインスタンスではありませんが、{link} の端 {end} にあります
 str		More links join {objects} to {end} than its multiplicity {bounds} allows	{objects} と {end} を結ぶリンクが、多重度 {bounds} で許される数より多くあります
+plural		{object} has the value {value}, which is no {classifiers}	{object} の値は {value} ですが、これは {classifiers} のいずれの値でもありません
 str		Whether the members imported into {namespace} can be told apart could not be checked	{namespace} にインポートされたメンバーを区別できるか確認できませんでした
 str		{member} is not imported into {namespace}: it cannot be told apart from {others}	{member} は {namespace} にインポートされません：{others} と区別できません
 str		Whether members of {namespace} hide imported ones could not be checked	{namespace} のメンバーがインポートされたメンバーを隠すか確認できませんでした

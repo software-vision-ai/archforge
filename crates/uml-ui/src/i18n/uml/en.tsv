@@ -566,6 +566,7 @@ str		{object} has a slot for {feature}, which no classifier gives it	{object} ha
 str		{object} has more than one slot for {feature}	{object} has more than one slot for {feature}
 str		{object} is no instance of {type}: {link} has it at {end}	{object} is no instance of {type}: {link} has it at {end}
 str		More links join {objects} to {end} than its multiplicity {bounds} allows	More links join {objects} to {end} than its multiplicity {bounds} allows
+plural		{object} has the value {value}, which is no {classifiers}	{object} has the value {value}, which is no {classifiers}|{object} has the value {value}, which is none of {classifiers}
 str		Whether the members imported into {namespace} can be told apart could not be checked	Whether the members imported into {namespace} can be told apart could not be checked
 str		{member} is not imported into {namespace}: it cannot be told apart from {others}	{member} is not imported into {namespace}: it cannot be told apart from {others}
 str		Whether members of {namespace} hide imported ones could not be checked	Whether members of {namespace} hide imported ones could not be checked

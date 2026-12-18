@@ -466,6 +466,54 @@ fn a_literal_and_an_instance_no_package_holds_are_checked_too() {
     );
 }
 
+/// The id of the type that types the attribute `attribute`.
+fn type_of(f: &Shop, attribute: &str) -> String {
+    let st = f.s.doc();
+    let ty = st.get(obj(st, attribute), typed_element::TYPE).unwrap().as_ref().unwrap();
+    st.uuid(ty).unwrap().to_string()
+}
+
+/// An object's own value (AR-926) that is of none of its classifiers, which `uml.object.set` refuses and
+/// a file may hold, is a violation said by the object, the value and what the value names: a text for an
+/// Integer, and rex, a Dog, for a Person. What the command writes is right: a whole number for an
+/// Integer, a text for an Integer and a String, and a literal's value is its own; an expression for a
+/// class cannot be told, and a value of an object of no classifier has no type to fit.
+#[test]
+fn an_objects_value_of_none_of_its_classifiers_is_a_violation() {
+    let mut f = shop();
+    let (integer, string, person, dog) = (type_of(&f, &f.age), type_of(&f, &f.name), f.person.clone(), f.dog.clone());
+    let status = run(&mut f.s, "uml.enumeration.add", json!({ "package": f.shop, "name": "Status" }));
+    let active = run(&mut f.s, "uml.literal.add", json!({ "enumeration": status, "name": "Active" }));
+    let given: [(&str, Vec<&str>, &str); 4] =
+        [("n", vec![&integer], "42"), ("s", vec![&integer, &string], "abc"), ("don", vec![&person], "the founder"), ("free", vec![], "x")];
+    let mut made = Vec::new();
+    for (name, classifiers, specification) in given {
+        let o = f.object(name, &classifiers);
+        run(&mut f.s, "uml.object.set", json!({ "object": o, "specification": specification }));
+        made.push(o);
+    }
+    let rex = f.object("rex", &[&dog]);
+    assert_eq!(f.found(), ["object.value.type unresolved: Model::Shop::don | Model::Shop::don::the founder"]);
+    let (n, don) = (made[0].clone(), made[2].clone());
+    f.as_a_file(|st| {
+        for (o, given) in [(&n, Given::String("many".into())), (&don, Given::Instance(obj(st, &rex))), (&active, Given::Integer(1))] {
+            let o = obj(st, o);
+            if let Some(had) = objects::specification(st, o) {
+                st.destroy(had).unwrap();
+            }
+            let v = value(st, &given);
+            st.set(o, instance_specification::SPECIFICATION, Value::Ref(v)).unwrap();
+        }
+    });
+    assert_eq!(
+        f.found(),
+        [
+            "object.value.type: Model::Shop::don | Model::Shop::don::rex | Model::Shop::rex",
+            "object.value.type: Model::Shop::n | Model::Shop::n::\"many\"",
+        ]
+    );
+}
+
 /// An object without a name is said by its classifier, never by an id, and a long value is cut short.
 #[test]
 fn an_object_without_a_name_and_a_long_value_read_plainly() {
@@ -1189,6 +1237,8 @@ fn all_wrong() -> (Shop, String) {
         slot_of(st, obj(st, &don), obj(st, &tags), &held);
         let held = [value(st, &Given::String("c".into()))];
         slot_of(st, obj(st, &rex), obj(st, &tags), &held);
+        let text = value(st, &Given::String("a dog".into()));
+        st.set(obj(st, &rex), instance_specification::SPECIFICATION, Value::Ref(text)).unwrap();
         let max = obj(st, &max);
         st.remove_value(max, instance_specification::CLASSIFIER, &Value::Ref(obj(st, &dog))).unwrap();
         st.push(max, instance_specification::CLASSIFIER, Value::Ref(obj(st, &person))).unwrap();

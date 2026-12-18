@@ -2913,7 +2913,9 @@ one to select the object or the link. Archforge reports only what is certainly w
 - a value of an attribute that none of the object's classes has, or two slots for one attribute;
 - an object at a link's end that is not an instance of the class there;
 - more links at an object than the multiplicity at the other end allows. Two links to the same object
-  count as one, unless you turned **Unique** off at that end.
+  count as one, unless you turned **Unique** off at that end;
+- an object's own value that is of none of its classes, such as `7` for a `: Dog`. Archforge refuses
+  one when you type it, so only a file can hold it.
 
 An attribute or an end that you gave no multiplicity takes one, as UML has it. So give an end `*` when
 an object may have several links there.
