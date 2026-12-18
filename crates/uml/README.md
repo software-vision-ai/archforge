@@ -88,7 +88,7 @@ the line's `title` while exactly one end drawn is adorned, by a mark or a name, 
 follows the legs its diagram shows, AR-965; a link object's line its link's with no `title`, which `link_title` gives for the
 shell to write where its card is not drawn, and its card an object's under `Link object`, its ends' slots no rows while
 its line is drawn there, an end with several slots, as a file may give, keeping them all, and one whose object no line
-there shows at that end, as a merge may leave it, keeping its row, `link_object_reach` the height its card reaches once its class's attributes have values, AR-946),
+there shows at that end, as a merge may leave it, keeping its row, `link_object_reach` the height its card reaches once its class's attributes have values, `rows_given_back` the height of the end rows its card lists that its line there would say but does not, which the canvas draws the card the taller by, AR-946),
 `constraints::{specs, constraints_of, context_of, constrained, expression, language, braces, is_context, is_constrainable,
 in_model, expression_problem, suggested_form, form_for, shown_on, form_of, note_links, linked_nodes, show, dropped_by, Dropped, Form, BRACES, NOTE,
 MAX_CONSTRAINED, NO_CONSTRAINTS}` (AR-133: `uml.constraint.{add, set, move, show, list}`; a Constraint owned by a classifier of the model's own
@@ -421,7 +421,8 @@ that takes them (AR-677), for the delete dialog to say how many move up.
 modules: `selects_as` an n-ary association's end as its association (`nary::association_of_end`)
 and an n-ary link's slot as its link (`links::leg_of`),
 `drawn_selected_with` a qualifier's association, its line and an association class's card
-(`qualifiers::association_of`, AR-803), `line_handles` none for
+(`qualifiers::association_of`, AR-803), `card_rows_given_back` a link object's end rows its line
+does not say, as a merge leaves them (`figures::rows_given_back`, AR-946), `line_handles` none for
 an n-ary leg and an association class's line beside its card, `drawn_as_card` no binary
 association or link, `drawn_behind` a package and `is_label` a generalization set
 (`generalization_sets::is_set`).

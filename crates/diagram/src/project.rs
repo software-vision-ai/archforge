@@ -98,6 +98,14 @@ pub trait Notation: Send + Sync + 'static {
         let _ = (store, element, diagram);
         None
     }
+    /// How much taller than its node the canvas draws `element`'s card on `diagram`, in the card's
+    /// units: the height of the rows the card lists that a line of `element` there would say in their
+    /// place but, as a merge or a file leaves it, does not say. The node keeps the height it was given
+    /// while the line said them; the card is drawn no taller than its rows need. None by default.
+    fn card_rows_given_back(&self, store: &Store, element: Obj, diagram: Obj) -> f32 {
+        let _ = (store, element, diagram);
+        0.0
+    }
     /// The element that owns `element` as a nested member, its node tied to `element`'s by a line
     /// ending in ⊕ at it where a diagram shows both, worked out from the model, never stored: a
     /// nested classifier's owner (AR-132). None for an element nested in nothing.

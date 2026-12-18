@@ -505,7 +505,8 @@ fn make(store: &mut Store, package: Obj, a: Obj, ends: &[Obj]) -> Result<Obj, Co
 /// diagram does not show `o` (AR-965). Refused, changing nothing, at an end of a link object that a
 /// file gives several slots, as [`archforge_engine::SlotRule::HasSeveral`], even onto the object there
 /// already; and under `object` when `o` is no object, typed as [`Reason::NotAnObject`], or no instance
-/// of the end's type, as [`Reason::EndMisfit`]. Onto the object there already, it changes nothing.
+/// of the end's type, as [`Reason::EndMisfit`]. Onto the object there already, the slot's one value,
+/// it changes nothing; a slot a file gave other values beside it is left with that one alone.
 pub fn reconnect(store: &mut Store, l: Obj, end: Obj, o: Obj) -> Result<(), CommandError> {
     if let Some(refused) = crate::slots::several_at_end(store, l, end) {
         return Err(refused);
@@ -513,7 +514,7 @@ pub fn reconnect(store: &mut Store, l: Obj, end: Obj, o: Obj) -> Result<(), Comm
     if let Some(refused) = end_refusal(store, "object", end, o) {
         return Err(refused);
     }
-    if link_ends(store, l).contains(&(end, Some(o))) {
+    if names_alone(store, l, end, o) {
         return Ok(());
     }
     store.transaction(|st| put_end(st, l, end, o)).map_err(fail)?;
@@ -523,6 +524,12 @@ pub fn reconnect(store: &mut Store, l: Obj, end: Obj, o: Obj) -> Result<(), Comm
     let Some(s) = slot_for(store, l, end) else { return Ok(()) };
     crate::nary::follow_leg(store, s, Some(o))?;
     crate::nary::draw_legs(store, l, s, o)
+}
+
+/// Whether the slot of the link `l` for `end` holds one value alone, naming `o`: the end as moving
+/// it onto `o` leaves it, and not one a file gave a second value that the first object hides.
+fn names_alone(store: &Store, l: Obj, end: Obj, o: Obj) -> bool {
+    slot_for(store, l, end).is_some_and(|s| store.walk(s, slot::VALUE).count() == 1 && named_by(store, s) == Some(o))
 }
 
 /// Every diagram's line of the binary link `l` moved onto the cards of the objects its ends name

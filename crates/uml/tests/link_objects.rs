@@ -522,6 +522,35 @@ fn a_link_objects_end_with_two_slots_is_cleared_before_it_is_set() {
     assert_eq!(links::row_text(s.doc(), obj(s.doc(), &job)), "jim —employee/employer— acme");
 }
 
+/// A link object's end slot that a file gives a second object is left with one alone when the end is
+/// set, by uml.slot.set or uml.link.reconnect, even to the object its first value names already.
+#[test]
+fn a_link_objects_end_slot_with_two_objects_keeps_one_when_set_to_its_first() {
+    let mut s = session();
+    let w = work(&mut s);
+    let job = run(&mut s, "uml.link.add", json!({ "association": w.job, "ends": [w.don, w.acme], "package": w.work }));
+    let mut s = reopened(&s, |st| {
+        let (l, end, jim) = (obj(st, &job), obj(st, &w.employee), obj(st, &w.jim));
+        let held = objects::slots(st, l).into_iter().find(|x| st.get(*x, slot::DEFINING_FEATURE).unwrap().as_ref() == Some(end)).unwrap();
+        let v = values::make(st, &Given::Instance(jim), None).unwrap();
+        st.push(held, slot::VALUE, Value::Ref(v)).unwrap();
+    });
+    let named = |s: &S| {
+        let st = s.doc();
+        let (l, end) = (obj(st, &job), obj(st, &w.employee));
+        let held = objects::slots(st, l).into_iter().find(|x| st.get(*x, slot::DEFINING_FEATURE).unwrap().as_ref() == Some(end)).unwrap();
+        let values = st.list(held, slot::VALUE).unwrap();
+        values.iter().map(|v| id_of(st, st.get(v.as_ref().unwrap(), instance_value::INSTANCE).unwrap().as_ref().unwrap())).collect::<Vec<_>>()
+    };
+    assert_eq!(named(&s), [w.don.clone(), w.jim.clone()], "the file's two objects at one end");
+    run(&mut s, "uml.slot.set", json!({ "object": job, "feature": "employee", "values": [w.don] }));
+    assert_eq!(named(&s), vec![w.don.clone()], "uml.slot.set leaves don alone");
+    s.undo().unwrap();
+    assert_eq!(named(&s), [w.don.clone(), w.jim.clone()], "one undo step gives both back");
+    run(&mut s, "uml.link.reconnect", json!({ "link": job, "end": 0, "object": w.don }));
+    assert_eq!(named(&s), vec![w.don.clone()], "uml.link.reconnect leaves don alone");
+}
+
 /// A link object's end whose object its line does not show there keeps its row on the card, as a merge
 /// leaves it when one side moved the end and the other drew the line to the old object; the end its
 /// line shows is left to the line.

@@ -803,9 +803,6 @@ fn draw_node(
         return None;
     }
     let id = store.uuid(n).ok();
-    if let Some(id) = id {
-        widgets::record_visible(ui, registry, &format!("workspace.canvas.node.{id}"), "node", rect);
-    }
     let renaming = id.is_some() && id == d.renaming;
     let element = element_of(store, n, node::ELEMENT);
     // As the gestures take it: a card draws selected with what a click on it selects, as a line does.
@@ -815,9 +812,21 @@ fn draw_node(
     let with = !selected && element.is_some_and(|e| drawn_selected_with(d, e));
     // The card the element's notation describes, when it describes one.
     let mut card = element.and_then(|e| d.notations.of_element(store, e)?.card(store, e, d.diagram));
+    let mut rect = rect;
+    // Rows its line would say but, as a merge or a file leaves it, does not: the card is drawn tall
+    // enough to hold them, no taller than it needs, its node as it is. Here, as the card's paint, its
+    // hit and what the kinds draw on it all take this rect, as for a draft row below.
+    if let (Some(e), Some(c)) = (element, card.as_ref()) {
+        let back = d.notations.of_element(store, e).map_or(0.0, |notation| notation.card_rows_given_back(store, e, d.diagram));
+        if back > 0.0 {
+            rect.max.y = rect.max.y.max((rect.max.y + back * z).min(rect.top() + card_height(c) * z));
+        }
+    }
+    if let Some(id) = id {
+        widgets::record_visible(ui, registry, &format!("workspace.canvas.node.{id}"), "node", rect);
+    }
     // A row typed in place: its place is kept blank under the field, and a new one's card grows to
     // hold it while it is typed.
-    let mut rect = rect;
     if let (Some(c), Some((of, compartment, row))) = (card.as_mut(), d.draft)
         && element == Some(of)
     {
