@@ -2725,6 +2725,29 @@ fn several_data_values_are_each_listed_and_taken_away_alone() {
     });
 }
 
+/// A data value is never given again as text, so writing the others never changes it, whatever text it
+/// would read as (`archforge_uml::slots::converts`): with the first of homes named `north`, as a file may
+/// name one, taking the second away goes through, the first kept by its id, and nothing is refused (AR-949).
+#[test]
+fn a_named_data_value_stays_while_another_is_taken_away() {
+    let (mut tc, made) = zoo();
+    let rex = made["rex"];
+    let (homes, _, _) = addresses(&mut tc, &made, "homes", "0..*");
+    let given = json!([{ "fields": { "street": "North" } }, { "fields": { "street": "South" } }]);
+    let out = run(&mut tc, "uml.slot.set", json!({ "object": rex.to_string(), "feature": "homes", "values": given })).unwrap();
+    let north = Uuid::parse(out["values"][0]["id"].as_str().unwrap()).unwrap();
+    filed(&mut tc, 0xc4, |st| {
+        let n = st.by_uuid(north).unwrap();
+        let name = st.universe().info(st.class_of(n).unwrap()).and_then(|i| i.name_prop).unwrap();
+        st.set(n, name, Value::str("north")).unwrap();
+    });
+    select(&mut tc, &rex.to_string());
+    let mut h = panel(tc);
+    let first = values(&mut h, rex, "homes")[0].clone();
+    assert_eq!(first["id"], json!(north.to_string()));
+    one_step(&mut h, rex, "homes", json!([first]), |h| press(h, &format!("{SLOT_ID}.{homes}.value.1.remove")));
+}
+
 /// A slot without a value, as a file may hold one, is a data value's line only where a data type with
 /// attributes types the attribute (AR-949): an Integer's has its empty field and says it has no value,
 /// and an Address's has `Add value`, which gives it one.

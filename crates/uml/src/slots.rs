@@ -335,9 +335,10 @@ fn read_held(store: &Store, feature: Obj, id: &str) -> Result<Given, ValueProble
 
 /// Whether the value `v` of `feature`, given again by the text it has, or an object by its id, would be
 /// another value, as one of another type that a file or a merge gave is: the String `007` of an Integer
-/// reads as 7.
+/// reads as 7. Never a data value, which is given again by its id, never as text (AR-949).
 pub fn converts(store: &Store, feature: Obj, v: Obj) -> bool {
     let given = match read_back(store, feature, v) {
+        ReadBack::Data(_) => return false,
         ReadBack::Object(id) => id.to_string(),
         _ => values::text(store, v),
     };
