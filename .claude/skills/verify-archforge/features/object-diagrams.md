@@ -93,7 +93,7 @@ comparison with `workspace-slot-editor`.
 - OD-23: what an object or a link has provably wrong against its classes is badged on its card or line,
   and listed under Problems of its diagram and its package (AR-939). Retyping or narrowing an attribute
   that objects set goes through. What cannot be checked, a missing value and too few values show nothing.
-- OD-24: a link object (AR-946): the Link tool between two objects an association class joins draws its
+- OD-26: a link object (AR-946): the Link tool between two objects an association class joins draws its
   line and its card above it, *LINK OBJECT* over `: Job`, tied to the line by a dashed line, in one undo
   step. Its Properties are an object's: a value set on an attribute shows on its card, and an end set
   on another object moves its line. Models lists it once, as an object. Saved and reopened, its card,
@@ -303,7 +303,7 @@ Then:
   With German chosen in Settings the problem reads in German. Save, close and reopen: the same badges.
   Compare with the offscreen screen `workspace-slot-editor`: rex's card is badged for `chip`, which no
   class of his has, and not for `risk`, an expression.
-- Link object (OD-24). An association class: `$V exec uml.class.add` Company in `P` as `CO`,
+- Link object (OD-26). An association class: `$V exec uml.class.add` Company in `P` as `CO`,
   `$V exec uml.association-class.add "{\"from\":\"$C\",\"to\":\"$CO\",\"name\":\"Job\"}"` as `J`, its
   ends `employee` and `employer` by `uml.association.set-end`, and `uml.attribute.add` salary : Integer
   on `J`; don and `acme` of Company on `D`. The Link tool from don to acme: `diagram.get` lists one node
