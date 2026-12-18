@@ -192,13 +192,16 @@ impl Asked {
 /// of an association class it specializes; or an attribute of a classifier of a kind no command gives
 /// attributes ([`crate::members::member_lists`]), such as an enumeration in a file. One that the same
 /// classifier redefines is replaced, as an attribute is.
-fn has_otherwise(store: &Store, classifiers: &[Obj], feature: Obj) -> bool {
+fn has_otherwise(store: &Store, classifiers: &[Obj], feature: Obj, redefined: &mut BTreeMap<(Obj, Obj), bool>) -> bool {
     let holder = store.container(feature).ok().flatten().map(|(c, _)| c);
     let gives = |g: Obj| {
         let end = store.class_of(g).is_ok_and(|c| [ASSOCIATION, ASSOCIATION_CLASS].contains(&c)) && crate::nary::ends(store, g).contains(&feature);
         end || (holder == Some(g) && crate::members::member_lists(store, g).is_none())
     };
-    classifiers.iter().any(|c| with_generals(store, *c).any(gives) && !redefined_in(store, *c, feature))
+    // The links of an association ask alike, so each classifier is asked once of a feature.
+    classifiers
+        .iter()
+        .any(|c| with_generals(store, *c).any(gives) && !*redefined.entry((*c, feature)).or_insert_with(|| redefined_in(store, *c, feature)))
 }
 
 /// The ends of the associations among `classifiers` and of those they specialize, which a link's
@@ -210,7 +213,7 @@ fn link_ends_of(store: &Store, classifiers: &[Obj]) -> BTreeSet<Obj> {
 
 /// The findings of the objects and the links in `store` read at `at`.
 pub fn findings(store: &Store, at: &Inspected) -> Vec<Finding> {
-    let (mut out, mut links) = (Vec::new(), BTreeMap::<Obj, BTreeSet<Obj>>::new());
+    let (mut out, mut links, mut redefined) = (Vec::new(), BTreeMap::<Obj, BTreeSet<Obj>>::new(), BTreeMap::new());
     let mut find = |rule, status, about: &[Obj]| out.extend(finding(store, at, rule, status, about));
     for o in store.alive().filter(|o| guarded(store, *o)) {
         let held = slots(store, o);
@@ -229,7 +232,7 @@ pub fn findings(store: &Store, at: &Inspected) -> Vec<Finding> {
         for s in held {
             let Some(f) = feature_of(store, s) else { continue };
             of_feature.entry(f).or_default().push(s);
-            if !literal && !slottable.contains(&f) && !has_otherwise(store, &classifiers, f) {
+            if !literal && !slottable.contains(&f) && !has_otherwise(store, &classifiers, f, &mut redefined) {
                 find(SLOT_FEATURE, FindingStatus::Violation, &[o, s, f]);
             }
             let asked = Asked::of(store, f);
@@ -362,12 +365,14 @@ fn most_under(store: &Store, upper: u64, mut qualifiers: impl Iterator<Item = Ob
     qualifiers.try_fold(upper, |most, q| most.checked_mul(values_of_qualifier(store, q)?))
 }
 
-/// How many values the qualifier `q` can have, no value counted as one where it need not have any; none
-/// where the model does not tell, as for a String, for several values at once and for an enumeration
-/// without literals yet.
+/// How many ways the qualifier `q` can be filled: as many lists of its type's values as its multiplicity
+/// takes, the empty one where it need not have any. None where the model does not tell, as for a String,
+/// for a qualifier without an upper bound and for an enumeration without literals yet, and where there
+/// are too many to count.
 fn values_of_qualifier(store: &Store, q: Obj) -> Option<u64> {
     let asked = Asked::of(store, q);
-    if asked.upper != Some(1) || asked.ty.is_some_and(|ty| crate::templates::is_parameter_element(store, ty)) {
+    let upper = asked.upper.and_then(|upper| u32::try_from(upper).ok()).filter(|upper| *upper <= u64::BITS)?;
+    if asked.ty.is_some_and(|ty| crate::templates::is_parameter_element(store, ty)) {
         return None;
     }
     let values = match ValueForm::of(store, asked.ty) {
@@ -375,11 +380,13 @@ fn values_of_qualifier(store: &Store, q: Obj) -> Option<u64> {
         ValueForm::Enumeration(e) => {
             count(store.alive().filter(|i| store.class_of(*i).ok() == Some(ENUMERATION_LITERAL) && has_literal(store, e, *i)).count())
         }
-        _ => 0,
+        _ => return None,
     };
     let lower = store.get(q, multiplicity_element::LOWER_VALUE).ok().and_then(|v| v.as_ref()).filter(|v| store.is_alive(*v));
-    let needed = crate::modifiers::bounds(store, q).0 == 1 && lower.is_none_or(|v| store.class_of(v).ok() == Some(LITERAL_INTEGER));
-    (values > 0).then(|| values + u64::from(!needed))
+    let told = lower.is_none_or(|v| store.class_of(v).ok() == Some(LITERAL_INTEGER));
+    let lower = if told { u32::try_from(crate::modifiers::bounds(store, q).0).ok()? } else { 0 };
+    let ways = (lower..=upper).try_fold(0_u64, |ways, n| ways.checked_add(values.checked_pow(n)?))?;
+    (values > 0 && ways > 0).then_some(ways)
 }
 
 /// The finding of `rule` with `status` about `about` in `store` read at `at`; none when one of them has

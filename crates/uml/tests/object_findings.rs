@@ -296,6 +296,36 @@ fn a_slot_of_an_attribute_its_class_redefines_is_a_violation() {
     assert_eq!(f.found(), ["object.slot.feature: Model::Shop::jim | Model::Shop::jim::name | Model::Shop::Person::name"]);
 }
 
+/// So is one of an attribute that a file gives an enumeration, once the object's enumeration, which
+/// specializes it, redefines that attribute.
+#[test]
+fn a_slot_of_an_attribute_its_enumeration_redefines_is_a_violation() {
+    let mut f = shop();
+    let [general, special] = ["Code", "Short"].map(|name| run(&mut f.s, "uml.enumeration.add", json!({ "package": f.shop, "name": name })));
+    let odd = f.object("odd", &[]);
+    let mut own = None;
+    f.as_a_file(|st| {
+        let is_a = st.create(archforge_uml::GENERALIZATION).unwrap();
+        st.set(is_a, archforge_uml::generalization::GENERAL, Value::Ref(obj(st, &general))).unwrap();
+        st.push(obj(st, &special), classifier::GENERALIZATION, Value::Ref(is_a)).unwrap();
+        let [inherited, redefining] = [(&general, "code"), (&special, "short")].map(|(owner, name)| {
+            let p = st.create(PROPERTY).unwrap();
+            st.set(p, named_element::NAME, Value::str(name)).unwrap();
+            st.push(obj(st, owner), data_type::OWNED_ATTRIBUTE, Value::Ref(p)).unwrap();
+            p
+        });
+        own = Some([inherited, redefining].map(|p| st.uuid(p).unwrap()));
+        st.push(obj(st, &odd), instance_specification::CLASSIFIER, Value::Ref(obj(st, &special))).unwrap();
+        slot_of(st, obj(st, &odd), inherited, &[]);
+    });
+    assert_eq!(f.found(), NOTHING);
+    f.as_a_file(|st| {
+        let [inherited, redefining] = own.unwrap().map(|id| st.by_uuid(id).unwrap());
+        st.push(redefining, archforge_uml::property::REDEFINED_PROPERTY, Value::Ref(inherited)).unwrap();
+    });
+    assert_eq!(f.found(), ["object.slot.feature: Model::Shop::odd | Model::Shop::odd::code | Model::Shop::Code::code"]);
+}
+
 /// Several slots of one attribute are one violation naming every slot.
 #[test]
 fn two_slots_of_one_attribute_are_one_violation_naming_both() {
@@ -935,7 +965,8 @@ fn the_end_across_from_a_qualified_one_is_passed_by_a_bound_of_0_alone() {
 
 /// A qualifier of a Boolean or of an enumeration has so many values, so more dogs than the bound allows
 /// under all of them together pass it under one: three where each of two values takes one. A qualifier
-/// that need not have a value has one case more, and one that may have several has no end.
+/// that need not have a value has one case more, one that may have two has their lists too, and one
+/// without an upper bound has no end.
 #[test]
 fn more_links_than_every_qualifier_value_together_allows_are_a_violation() {
     let mut f = shop();
@@ -973,6 +1004,12 @@ fn more_links_than_every_qualifier_value_together_allows_are_a_violation() {
     }
     run(&mut f.s, "uml.literal.add", json!({ "enumeration": size, "name": "Giant" }));
     assert_eq!(f.found(), NOTHING);
+    set(&mut f, json!({ "multiplicity": "1..2", "type": "Boolean" }));
+    dog(&mut f, "kim");
+    dog(&mut f, "lou");
+    assert_eq!(f.found(), NOTHING, "two lists of one value, four of two");
+    dog(&mut f, "moe");
+    assert_eq!(crowded(&f), 1);
 }
 
 /// A link whose slot for an end names several objects, as a file may have it, joins none that can be

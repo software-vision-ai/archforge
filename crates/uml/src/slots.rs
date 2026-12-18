@@ -71,28 +71,35 @@ pub fn slottable_features(store: &Store, classifiers: &[Obj]) -> Vec<Obj> {
 /// is never its classes', nor a realized interface's attribute the realizing class's.
 fn given_by(store: &Store, c: Obj) -> Vec<Obj> {
     let all = once(with_generals(store, c).flat_map(|g| members(store, g, g != c)));
-    let replaced = replaced_by(store, &all);
-    all.into_iter().filter(|p| !replaced.contains(p)).collect()
-}
-
-/// What the properties `given` redefine, directly or through others.
-fn replaced_by(store: &Store, given: &[Obj]) -> BTreeSet<Obj> {
     let mut replaced = BTreeSet::new();
     let redefines = |p: Obj| crate::modifiers::redefines(store, p).into_iter().filter(move |t| *t != p);
-    let mut open: Vec<Obj> = given.iter().flat_map(|p| redefines(*p)).collect();
+    let mut open: Vec<Obj> = all.iter().flat_map(|p| redefines(*p)).collect();
     while let Some(p) = open.pop() {
         if replaced.insert(p) {
             open.extend(redefines(p));
         }
     }
-    replaced
+    all.into_iter().filter(|p| !replaced.contains(p)).collect()
 }
 
 /// Whether an attribute or an end of `c`, or of a classifier it specializes, redefines `feature`,
-/// directly or through others.
+/// directly or through others, whatever kind of classifier a file gives it to.
 pub(crate) fn redefined_in(store: &Store, c: Obj, feature: Obj) -> bool {
-    let given: Vec<Obj> = with_generals(store, c).flat_map(|g| members(store, g, false).into_iter().chain(crate::nary::ends(store, g))).collect();
-    replaced_by(store, &given).contains(&feature)
+    let generals: BTreeSet<Obj> = with_generals(store, c).collect();
+    let given =
+        |p: Obj| owner_of(store, p).is_some_and(|o| generals.contains(&o)) || generals.iter().any(|g| crate::nary::ends(store, *g).contains(&p));
+    let (mut open, mut seen) = (vec![feature], BTreeSet::from([feature]));
+    while let Some(at) = open.pop() {
+        for (p, prop) in store.referrers(at) {
+            if prop == crate::property::REDEFINED_PROPERTY && store.is_alive(p) && seen.insert(p) {
+                if given(p) {
+                    return true;
+                }
+                open.push(p);
+            }
+        }
+    }
+    false
 }
 
 /// `c`, then the classifiers it specializes at any depth, the nearest first, each read as it is reached.
