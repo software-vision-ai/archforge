@@ -348,10 +348,12 @@ fn crowded(store: &Store, a: Obj, links: &BTreeSet<Obj>, literals: &mut BTreeMap
 /// a file may have it, so which of them the link joins cannot be told.
 fn object_at(store: &Store, held: &[Obj], end: Obj) -> Option<Obj> {
     let here = held.iter().filter(|s| feature_of(store, **s) == Some(end)).flat_map(|s| values_of(store, *s));
+    // A null says nothing of the object, as in a slot's checks; anything else names one or none told.
     let named: BTreeSet<Option<Obj>> = here
-        .map(|v| match stored(store, v) {
-            Some(Value::Instance(o) | Value::Literal(o)) => Some(o),
-            _ => None,
+        .filter_map(|v| match stored(store, v) {
+            Some(Value::Null) => None,
+            Some(Value::Instance(o) | Value::Literal(o)) => Some(Some(o)),
+            _ => Some(None),
         })
         .collect();
     if named.len() == 1 { named.into_iter().next().flatten() } else { None }
@@ -366,8 +368,9 @@ fn most_under(store: &Store, upper: u64, mut qualifiers: impl Iterator<Item = Ob
     qualifiers.try_fold(upper, |most, q| most.checked_mul(values_of_qualifier(store, q, literals)?))
 }
 
-/// How many ways the qualifier `q` can be filled: as many lists of its type's values as its multiplicity
-/// takes, the empty one where it need not have any. None where the model does not tell, as for a String,
+/// How many ways the qualifier `q` can be filled: as many collections of its type's values as its
+/// multiplicity takes, the empty one where it need not have any, each kept in order where it is ordered and
+/// without a value twice where it is unique. None where the model does not tell, as for a String,
 /// for a qualifier without an upper bound and for an enumeration without literals yet, and where there
 /// are too many to count.
 fn values_of_qualifier(store: &Store, q: Obj, literals: &mut BTreeMap<Obj, u64>) -> Option<u64> {
@@ -391,8 +394,27 @@ fn values_of_qualifier(store: &Store, q: Obj, literals: &mut BTreeMap<Obj, u64>)
     let lower = store.get(q, multiplicity_element::LOWER_VALUE).ok().and_then(|v| v.as_ref()).filter(|v| store.is_alive(*v));
     let told = lower.is_none_or(|v| store.class_of(v).ok() == Some(LITERAL_INTEGER));
     let lower = if told { u32::try_from(crate::modifiers::bounds(store, q).0).ok()? } else { 0 };
-    let ways = (lower..=upper).try_fold(0_u64, |ways, n| ways.checked_add(values.checked_pow(n)?))?;
+    let (_, _, ordered, unique) = crate::modifiers::flags(store, q);
+    let ways = (lower..=upper).try_fold(0_u64, |ways, k| ways.checked_add(collections(values, k, ordered, unique)?))?;
     (values > 0 && ways > 0).then_some(ways)
+}
+
+/// How many collections of `k` values can be made of `n`: lists where they are `ordered`, sets where
+/// they are `unique`, and lists or bags of them where not; none past what a u64 holds.
+fn collections(n: u64, k: u32, ordered: bool, unique: bool) -> Option<u64> {
+    // n·(n−1)·…·(n−k+1) is n!/(n−k)!; divided by 1·2·…·k it is n choose k.
+    let falling = |n: u64| (0..u64::from(k)).try_fold(1_u128, |out, i| out.checked_mul(u128::from(n.checked_sub(i)?)));
+    let choose = |n: u64| (0..u64::from(k)).try_fold(1_u128, |out, i| Some(out.checked_mul(u128::from(n - i))? / u128::from(i + 1)));
+    let out = match (ordered, unique) {
+        (true, true) => falling(n).or(Some(0)),
+        (true, false) => n.checked_pow(k).map(u128::from),
+        (false, true) if u64::from(k) > n => Some(0),
+        (false, true) => choose(n),
+        // Bags of k from n are sets of k from n + k − 1; of none there is only the empty one.
+        (false, false) if n == 0 => Some(u128::from(k == 0)),
+        (false, false) => choose(n.checked_add(u64::from(k))? - 1),
+    };
+    out.and_then(|out| u64::try_from(out).ok())
 }
 
 /// The finding of `rule` with `status` about `about` in `store` read at `at`; none when one of them has

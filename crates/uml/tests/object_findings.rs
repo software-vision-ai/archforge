@@ -965,8 +965,9 @@ fn the_end_across_from_a_qualified_one_is_passed_by_a_bound_of_0_alone() {
 
 /// A qualifier of a Boolean or of an enumeration has so many values, so more dogs than the bound allows
 /// under all of them together pass it under one: three where each of two values takes one. A qualifier
-/// that need not have a value has one case more, one that may have two has their lists too, and one
-/// without an upper bound has no end.
+/// that need not have a value has one case more, one that may have two has their sets too, or their
+/// lists where it is ordered, repeats among them where it is not unique, and one without an upper bound
+/// has no end.
 #[test]
 fn more_links_than_every_qualifier_value_together_allows_are_a_violation() {
     let mut f = shop();
@@ -1005,11 +1006,40 @@ fn more_links_than_every_qualifier_value_together_allows_are_a_violation() {
     run(&mut f.s, "uml.literal.add", json!({ "enumeration": size, "name": "Giant" }));
     assert_eq!(f.found(), NOTHING);
     set(&mut f, json!({ "multiplicity": "1..2", "type": "Boolean" }));
+    assert_eq!(crowded(&f), 1, "{{true}}, {{false}} and {{true, false}} hold three of the four");
+    let flag = |f: &mut Shop, prop, on: bool| {
+        let tag = tag.clone();
+        f.as_a_file(move |st| st.set(obj(st, &tag), prop, Value::Bool(on)).unwrap());
+    };
+    flag(&mut f, multiplicity_element::IS_ORDERED, true);
+    assert_eq!(f.found(), NOTHING, "two lists of one value, two of two");
     dog(&mut f, "kim");
+    assert_eq!(crowded(&f), 1);
+    flag(&mut f, multiplicity_element::IS_UNIQUE, false);
     dog(&mut f, "lou");
     assert_eq!(f.found(), NOTHING, "two lists of one value, four of two");
     dog(&mut f, "moe");
     assert_eq!(crowded(&f), 1);
+    flag(&mut f, multiplicity_element::IS_ORDERED, false);
+    assert_eq!(crowded(&f), 1, "two bags of one value, three of two");
+}
+
+/// A null beside the object at a link's end says nothing, so the link still counts.
+#[test]
+fn a_null_beside_the_object_at_a_links_end_is_left_out() {
+    let mut f = shop();
+    let owns = f.owns("owns", ("*", true), ("1", true));
+    let don = f.object("don", &[&f.person.clone()]);
+    let [rex, max] = ["rex", "max"].map(|name| f.object(name, &[&f.dog.clone()]));
+    f.link(&owns, &[&don, &rex]);
+    let second = f.link(&owns, &[&don, &max]);
+    f.as_a_file(|st| {
+        let at_pet = objects::slots(st, obj(st, &second))[1];
+        let null = value(st, &Given::Null);
+        st.push(at_pet, slot::VALUE, Value::Ref(null)).unwrap();
+    });
+    assert_eq!(f.found().len(), 1, "{:#?}", f.found());
+    assert!(f.found()[0].starts_with("link.end.upper: Model::Shop::don | Model::Shop::owns::pet | "), "{:#?}", f.found());
 }
 
 /// A qualifier that takes no value is filled in one way whatever its type, so the bound across counts
