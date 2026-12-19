@@ -243,3 +243,31 @@ fn a_frame_of_a_drag_of_several_cards_measures_each_once() {
     h.run();
     assert!(h.state().canvas.gesture.is_none(), "dropped");
 }
+
+/// A frame works out only the cards a gesture previews (AR-946): none while nothing is dragged,
+/// whatever the diagram holds, measuring none, and the one card dragged while it is. Every other card
+/// is read from the index where it is drawn.
+#[test]
+fn a_frame_works_out_only_the_cards_a_gesture_previews() {
+    let (mut h, _, a, _, _) = sketch_harness();
+    let measured = archforge_notations::fake::measured;
+    for frame in 1..=3 {
+        let before = measured();
+        h.step();
+        assert_eq!((crate::canvas::worked_out(), measured() - before), (0, 0), "frame {frame} with nothing dragged");
+    }
+    run(&mut h, "view.select", json!({ "ids": [a] }));
+    let (from, button) = (card(&h, &a), egui::PointerButton::Primary);
+    h.event(egui::Event::PointerMoved(from));
+    h.event(egui::Event::PointerButton { pos: from, button, pressed: true, modifiers: egui::Modifiers::NONE });
+    h.run();
+    let to = from + egui::vec2(60.0, 40.0);
+    h.event(egui::Event::PointerMoved(to));
+    h.run();
+    assert!(matches!(&h.state().canvas.gesture, Some(archforge_shell_api::editing::Gesture::Move { nodes, .. }) if nodes.len() == 1), "a drag");
+    h.step();
+    assert_eq!(crate::canvas::worked_out(), 1, "the card dragged alone");
+    h.event(egui::Event::PointerButton { pos: to, button, pressed: false, modifiers: egui::Modifiers::NONE });
+    h.run();
+    assert_eq!(crate::canvas::worked_out(), 0, "dropped");
+}

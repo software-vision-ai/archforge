@@ -12,7 +12,7 @@
 //! the bottom centre. The grid dots sit 32 units apart and thin out as the zoom falls.
 
 use archforge_diagram::figure::{CardTitle, EndMark, LINK_ROOM, Lead, Tone};
-use archforge_diagram::{DIAGRAM, Grid, LabelPlace, diagram, edge, label, node};
+use archforge_diagram::{DIAGRAM, Grid, LabelPlace, edge, label, node};
 use archforge_mof::{Obj, Store, Uuid, Value};
 use egui::{Pos2, Rect, Sense, Stroke, StrokeKind, Vec2, pos2, vec2};
 use serde_json::json;
@@ -680,14 +680,16 @@ pub(crate) struct Drawn {
     /// Each card drawn, its node and where it was on screen, in the order they were drawn.
     pub(crate) cards: Vec<(Uuid, Rect)>,
     pub(crate) badges: Vec<(Pos2, Uuid, Uuid, Obj, bool)>,
-    /// Each card and note, nested ones included, by its node, where the frame drew it in diagram
-    /// coordinates and on screen, each measured once ([`archforge_shell_api::canvas::Drawing::drawn`]).
+    /// Each card and note a gesture previews, nested ones included, by its node, where the frame drew
+    /// it in diagram coordinates and on screen, each measured once
+    /// ([`archforge_shell_api::canvas::Drawing::drawn`]); every other is where the index holds it.
     pub(crate) placed: std::collections::HashMap<Obj, (archforge_diagram::Rect, Rect)>,
 }
 
-/// Where a frame drew each card and note of its diagram ([`Drawn::placed`]), with the session's undo
-/// history and the count of changes its store had then: what draws over the diagram reads a card
-/// there while the store is as it was, so a dragged card is measured once a frame (AR-946).
+/// Where a frame drew each card and note of its diagram a gesture previews ([`Drawn::placed`]), with
+/// the session's undo history and the count of changes its store had then: what draws over the
+/// diagram reads a card there while the store is as it was, so a dragged card is measured once a
+/// frame (AR-946), and every other from the index the frame drew from.
 pub(crate) struct Painted {
     pub(crate) session: (u64, u64),
     pub(crate) at: std::collections::HashMap<Obj, (archforge_diagram::Rect, Rect)>,
@@ -715,6 +717,20 @@ pub(crate) fn on_top<'a>(at: Pos2, cards: &[(Uuid, Rect)], parts: &'a [CardPart]
     under.chain(parts).chain(labels).max_by_key(|(order, _)| *order).map(|(_, top)| top)
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How many nodes the last frame drawn on this thread worked out itself, those a gesture previews
+    /// ([`Drawing::drawn`]).
+    static WORKED_OUT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How many nodes the last frame drawn on this thread worked out itself rather than read from the
+/// index ([`Drawing::drawn`]).
+#[cfg(test)]
+pub(crate) fn worked_out() -> usize {
+    WORKED_OUT.get()
+}
+
 /// Draws the part of the diagram in view, lines under cards, from what it is handed: no window
 /// state is read, so any store can be drawn, in a context that has the window's fonts. Each thing
 /// drawn is recorded in `registry`.
@@ -724,25 +740,31 @@ pub(crate) fn draw_scene(ui: &egui::Ui, clip: &egui::Painter, scene: &Scene<'_>,
     let (x0, y0) = view.to_canvas(r.min);
     let (x1, y1) = view.to_canvas(r.max);
     let mut visible = grid.visible(archforge_diagram::Rect::new(x0, y0, x1 - x0, y1 - y0));
+    // The nodes a gesture previews, nested ones too, each where it is drawn, worked out once a frame;
+    // every other node is read from the index as the frame goes (AR-946).
+    let previewed: Vec<Obj> =
+        overrides.keys().filter_map(|id| store.by_uuid(*id)).filter(|n| store.is_alive(*n) && grid.drawn_at(*n).is_some()).collect();
     // Nodes dragged into view draw too, in the drawing order: a card drawn behind others stays
     // under the other figures when dragged in (AR-570).
     let shown = visible.nodes.len();
-    for n in refs(store, d, diagram::NODE) {
-        if !visible.nodes.contains(&n) && store.uuid(n).ok().is_some_and(|id| overrides.contains_key(&id)) {
-            visible.nodes.push(n);
+    for n in &previewed {
+        if !visible.nodes.contains(n) {
+            visible.nodes.push(*n);
         }
     }
     if visible.nodes.len() > shown {
         grid.sort_drawn(&mut visible.nodes);
     }
-    // Every card and note, nested ones too, as drawn, each measured once a frame at most: a card
-    // grown past the one it sits in is in an avoiding line's way where it is painted.
-    let order: Vec<Obj> = refs(store, d, diagram::NODE).into_iter().flat_map(|top| archforge_diagram::node_tree(store, top)).collect();
     let drawn: std::collections::HashMap<Obj, (archforge_diagram::Rect, Rect)> =
-        order.iter().map(|n| (*n, archforge_shell_api::canvas::drawn_node(store, notations, view, overrides, grid, *n))).collect();
-    let at = |n: Obj| drawn.get(&n).map_or_else(|| model_rect(store, notations, view, overrides, n), |(at, _)| *at);
-    let boxes = order.iter().map(|n| (*n, at(*n))).collect();
-    let spreads = archforge_diagram::route::spreads(store, d, at);
+        previewed.iter().map(|n| (*n, archforge_shell_api::canvas::drawn_node(store, notations, view, overrides, grid, *n))).collect();
+    #[cfg(test)]
+    WORKED_OUT.set(drawn.len());
+    // Where each line's ends sit: the index's, unless a preview moves a node.
+    let at = |n: Obj| match drawn.get(&n) {
+        Some((at, _)) => *at,
+        None => grid.rect(n).unwrap_or_else(|| model_rect(store, notations, view, overrides, n)),
+    };
+    let spreads = (!drawn.is_empty()).then(|| archforge_diagram::route::spreads(store, d, at));
     let draw = Drawing {
         p,
         store,
@@ -757,7 +779,7 @@ pub(crate) fn draw_scene(ui: &egui::Ui, clip: &egui::Painter, scene: &Scene<'_>,
         notations,
         kind,
         kinds,
-        boxes,
+        grid,
         spreads,
         drawn,
         hovered: live.hovered,
@@ -1124,19 +1146,19 @@ const CONTAINMENT_RADIUS: f32 = 7.0;
 fn draw_nesting_lines(paint: &egui::Painter, d: &Drawing<'_>) {
     let (p, store, z) = (d.p, d.store, d.view.zoom);
     let mut node_of: std::collections::HashMap<Obj, Obj> = std::collections::HashMap::new();
-    for (n, _) in &d.boxes {
-        if let Some(e) = element_of(store, *n, node::ELEMENT) {
-            node_of.entry(e).or_insert(*n);
+    for (n, _) in d.boxes() {
+        if let Some(e) = element_of(store, n, node::ELEMENT) {
+            node_of.entry(e).or_insert(n);
         }
     }
-    for (n, _) in &d.boxes {
-        let Some(e) = element_of(store, *n, node::ELEMENT) else { continue };
+    for (n, _) in d.boxes() {
+        let Some(e) = element_of(store, n, node::ELEMENT) else { continue };
         let Some(notation) = d.notations.of_element(store, e) else { continue };
         let Some(owner) = notation.nested_in(store, e) else { continue };
         let Some(on) = node_of.get(&owner).copied() else { continue };
-        let others: Vec<Rect> = d.boxes.iter().filter(|(b, _)| *b != on && *b != *n).map(|(b, _)| d.node_rect(*b)).collect();
-        let Some((points, centre)) = nesting_route(d.node_rect(on), d.node_rect(*n), CONTAINMENT_RADIUS * z, &others) else { continue };
-        let selected = [*n, e, on, owner].iter().any(|o| d.selection.contains(o));
+        let others: Vec<Rect> = d.boxes().filter(|(b, _)| *b != on && *b != n).map(|(b, _)| d.node_rect(b)).collect();
+        let Some((points, centre)) = nesting_route(d.node_rect(on), d.node_rect(n), CONTAINMENT_RADIUS * z, &others) else { continue };
+        let selected = [n, e, on, owner].iter().any(|o| d.selection.contains(o));
         let ink = if selected { p.accent } else { p.text_secondary };
         let stroke = Stroke::new((1.2 * z).clamp(1.0, 2.5), ink);
         paint.add(egui::Shape::line(points, stroke));

@@ -60,7 +60,7 @@ pub(crate) fn draw_card(paint: &egui::Painter, d: &Drawing<'_>, c: &CardDrawn<'_
     // figure lies wholly inside it, and then the name is in the body.
     let area = if z >= DETAIL_ZOOM { preview_area(paint, d.p, rect, z) } else { None };
     // Every figure on the diagram, nested ones among them, as drawn.
-    let figures = d.boxes.iter().map(|(n, _)| d.node_rect(*n));
+    let figures = d.boxes().map(|(n, _)| d.node_rect(n));
     let enclosed = area.is_some_and(|area| preview_enclosed(area, figures));
     let preview_at = area.filter(|_| !enclosed);
     // Its tab, over its top left, holding its name: the name as it is typed while it is renamed.

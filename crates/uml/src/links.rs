@@ -951,11 +951,13 @@ fn id_json(store: &Store, o: Option<Obj>) -> Json {
 }
 
 /// A link as `uml.link.list` gives it: its id, its association as `{id, name}` and its ends in the
-/// association's order, each `{end: {id, name}, object: {id, name}, slot: id}`, the object null where
-/// the end holds other than one slot naming one object ([`end_held`]), and the slot where it has no
-/// slot or several ([`end_slots`]).
+/// association's order, each `{end: {id, name}, object: {id, name}, slot: id}`, the end named as
+/// `uml.slot.list` names it and `uml.slot.set` finds it ([`end_name`]), the object null where the end
+/// holds other than one slot naming one object ([`end_held`]), and the slot where it has no slot or
+/// several ([`end_slots`]).
 fn link_json(store: &Store, l: Obj) -> Json {
-    let end = |((e, o), s): ((Obj, Option<Obj>), Option<Obj>)| json!({ "end": named_json(store, e), "object": o.map(|o| named_json(store, o)), "slot": id_json(store, s) });
+    let named_end = |e: Obj| json!({ "id": uuid_of(store, e).unwrap_or_default(), "name": end_name(store, e) });
+    let end = |((e, o), s): ((Obj, Option<Obj>), Option<Obj>)| json!({ "end": named_end(e), "object": o.map(|o| named_json(store, o)), "slot": id_json(store, s) });
     let ends: Vec<Json> = link_ends(store, l).into_iter().zip(end_slots(store, l)).map(end).collect();
     json!({ "id": uuid_of(store, l).unwrap_or_default(), "association": association_of(store, l).map(|a| named_json(store, a)), "ends": ends })
 }
@@ -1012,7 +1014,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             &["Link"],
             None,
             concat!(
-                "package: string?; the id of a package, whose links are listed in its order; left out, every package's, by package in Models' order, then in each package's order; each link with its id, its association as {id, name} and its ends in the association's order, each {end: {id, name}, object: {id, name}, slot: id}, the slot what diagram.connect draws the end's leg by on a link of three ends or more, once it names one object; the object null at an end that names other than one object (link.end.shape), and the slot null where the end has no slot or several\n",
+                "package: string?; the id of a package, whose links are listed in its order; left out, every package's, by package in Models' order, then in each package's order; each link with its id, its association as {id, name} and its ends in the association's order, each {end: {id, name}, object: {id, name}, slot: id}, the end's name the one uml.slot.list gives it and uml.slot.set finds it by, its role or else its type's, numbered where two read alike, Person 1, the slot what diagram.connect draws the end's leg by on a link of three ends or more, once it names one object; the object null at an end that names other than one object (link.end.shape), and the slot null where the end has no slot or several\n",
                 "object: string?; the id of an object; only the links with it at an end are listed"
             ),
             has_packages,

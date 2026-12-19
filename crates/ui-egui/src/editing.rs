@@ -853,9 +853,11 @@ fn commit(shell: &mut Shell, view: View, d: Obj, pointer: Option<Pos2>, shift: b
             let Some(session) = shell.session.as_ref() else { return };
             let store = session.doc();
             let mut ids: Vec<Uuid> = if shift { session.view().selection.iter().filter_map(|o| uuid(store, *o)).collect() } else { Vec::new() };
-            for n in nodes_of(store, d) {
-                if view.rect(&drawn_bounds(store, session.view(), n)).intersects(area)
-                    && let Some(id) = uuid(store, node_target(store, session.view(), n))
+            // Each card where the canvas drew it, as the index it drew from holds it (AR-946).
+            let grid = archforge_shell_api::canvas::current_grid(&shell.canvas, session, d);
+            let drawn = |n: Obj| grid.rect(n).unwrap_or_else(|| drawn_bounds(store, session.view(), n));
+            for n in outermost(store, session.view(), d, |n| view.rect(&drawn(n)).intersects(area)) {
+                if let Some(id) = uuid(store, node_target(store, session.view(), n))
                     && !ids.contains(&id)
                 {
                     ids.push(id);
@@ -941,7 +943,8 @@ pub fn remove_selected_line(shell: &mut Shell) -> bool {
 /// The topmost node of `d` under a screen point whose element takes part in the diagram kind's
 /// gestures: on its card, the one drawn on top where cards overlap (a card its notation draws
 /// behind the others lies under them, whatever their stored order), or on a part of one its kind
-/// drew outside it, the one drawn on top where a card covers a part (AR-570).
+/// drew outside it, the one drawn on top where a card covers a part (AR-570). A nested card counts
+/// where it lies outside its parent ([`outermost`]).
 fn node_at(shell: &Shell, view: View, d: Obj, at: Pos2) -> Option<Uuid> {
     let session = shell.session.as_ref()?;
     let store = session.doc();
@@ -950,10 +953,36 @@ fn node_at(shell: &Shell, view: View, d: Obj, at: Pos2) -> Option<Uuid> {
     // where it holds it, measuring none again (AR-946).
     let grid = archforge_shell_api::canvas::current_grid(&shell.canvas, session, d);
     let drawn = |n: Obj| grid.rect(n).unwrap_or_else(|| drawn_bounds(store, session.view(), n));
-    let mut under: Vec<Obj> =
-        nodes_of(store, d).into_iter().filter(|n| part_of_node(kind, store, *n).is_some() && view.rect(&drawn(*n)).contains(at)).collect();
+    let mut under: Vec<Obj> = outermost(store, session.view(), d, |n| view.rect(&drawn(n)).contains(at))
+        .into_iter()
+        .filter(|n| part_of_node(kind, store, *n).is_some())
+        .collect();
     grid.sort_drawn(&mut under);
     on_top(shell, store, &grid, under.last().copied(), at).filter(|n| part_of_node(kind, store, *n).is_some()).and_then(|n| uuid(store, n))
+}
+
+/// The nodes of `d` that `meets` holds for, in the diagram's order, each the outermost on its branch
+/// of the node tree: a nested node is tried only where its parent fails, so a card within its parent
+/// is met through the parent alone, as before, and one drawn past its parent's box, a link object's
+/// with the rows a stale line gives back (AR-946), is met where it lies outside it. A node its
+/// notation says holds a label is looked through, as [`hit`] looks through it: the label takes a
+/// press only where a frame drew it. Containment is a tree, so the walk ends.
+fn outermost(store: &Store, notations: &ProjectView, d: Obj, meets: impl Fn(Obj) -> bool) -> Vec<Obj> {
+    let mut out = Vec::new();
+    let mut next = nodes_of(store, d);
+    next.reverse();
+    while let Some(n) = next.pop() {
+        if notations.node_is_label(store, n) {
+            continue;
+        }
+        if meets(n) {
+            out.push(n);
+        } else {
+            let children = store.list(n, node::CHILD).unwrap_or_default();
+            next.extend(children.iter().rev().filter_map(archforge_mof::Value::as_ref).filter(|c| store.is_alive(*c)));
+        }
+    }
+    out
 }
 
 /// Of the card under a point and the part of a card under it, the one drawn on top: the later in

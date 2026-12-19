@@ -800,14 +800,18 @@ pub struct Drawing<'a> {
     /// card, a line's ends and what goes over its labels), so a figure is drawn as the kind that
     /// draws its element says whatever diagram shows it.
     pub kinds: &'a [&'static dyn crate::kinds::DiagramKind],
-    /// The diagram's cards and notes, nested ones included, in diagram coordinates where they are
-    /// drawn (a drag's preview where it has one), which an avoiding line goes around as the grid's
-    /// routes do ([`grid`]), and where each line's ends sit along their sides: worked out once a frame.
-    pub boxes: Vec<(Obj, archforge_diagram::Rect)>,
-    pub spreads: std::collections::HashMap<Obj, (f64, f64)>,
-    /// Each of `boxes` by its node, where it is drawn in diagram coordinates and on screen
-    /// ([`drawn_node`]), worked out once a frame: what [`Drawing::node_rect`],
-    /// [`Drawing::model_rect`] and a line's route read, so no node is measured again (AR-946).
+    /// The index of the diagram at the store's state ([`grid`], [`kept_grid`]), which holds each card
+    /// and note where it is drawn and where each line's ends sit along their sides: what a frame reads
+    /// of every node a gesture does not preview, measuring none (AR-946).
+    pub grid: &'a Grid,
+    /// Where each line's ends sit along their sides while a gesture previews a node, worked out once
+    /// a frame from the previews; none while no node is previewed, when the grid's are read
+    /// ([`Drawing::spread`]).
+    pub spreads: Option<std::collections::HashMap<Obj, (f64, f64)>>,
+    /// Each node a gesture previews, where it is drawn in diagram coordinates and on screen
+    /// ([`drawn_node`]), worked out once a frame; every other node is read from `grid`. What
+    /// [`Drawing::node_rect`], [`Drawing::model_rect`] and [`Drawing::boxes`] read, so no node is
+    /// measured again and none but a previewed one is worked out each frame (AR-946).
     pub drawn: std::collections::HashMap<Obj, (archforge_diagram::Rect, Rect)>,
     /// The line under the pointer, drawn with a halo so its route reads.
     pub hovered: Option<Obj>,
@@ -841,21 +845,41 @@ pub struct Drawing<'a> {
 impl Drawing<'_> {
     /// Where the node `n` is drawn on screen ([`node_rect`]): the one rect its card is painted, hit
     /// and ringed in, and what the kinds draw on it, a line's tie to it and a title beside it take.
-    /// Read from [`Drawing::drawn`]; a node it does not hold is measured.
+    /// Read from [`Drawing::drawn`] for a previewed node, else from [`Drawing::grid`]; a node neither
+    /// holds is measured.
     pub fn node_rect(&self, n: Obj) -> Rect {
-        match self.drawn.get(&n) {
-            Some((_, on_screen)) => *on_screen,
-            None => node_rect(self.store, self.notations, self.view, self.overrides, n),
+        match (self.drawn.get(&n), self.grid.rect(n)) {
+            (Some((_, on_screen)), _) => *on_screen,
+            (None, Some(at)) => self.view.rect(&at),
+            (None, None) => node_rect(self.store, self.notations, self.view, self.overrides, n),
         }
     }
 
     /// Where the node `n` is drawn in diagram coordinates ([`model_rect`]), which its lines are
-    /// routed from. Read from [`Drawing::drawn`]; a node it does not hold is measured.
+    /// routed from. Read as [`Drawing::node_rect`] reads it.
     pub fn model_rect(&self, n: Obj) -> archforge_diagram::Rect {
-        match self.drawn.get(&n) {
-            Some((at, _)) => *at,
-            None => model_rect(self.store, self.notations, self.view, self.overrides, n),
+        match (self.drawn.get(&n), self.grid.rect(n)) {
+            (Some((at, _)), _) => *at,
+            (None, Some(at)) => at,
+            (None, None) => model_rect(self.store, self.notations, self.view, self.overrides, n),
         }
+    }
+
+    /// The diagram's cards and notes, nested ones included, in drawing order, in diagram coordinates
+    /// where they are drawn, a gesture's preview where it has one: what an avoiding line goes around,
+    /// as the grid's routes do, read from [`Drawing::grid`] as the frame goes, never gathered.
+    pub fn boxes(&self) -> impl Iterator<Item = (Obj, archforge_diagram::Rect)> + '_ {
+        self.grid.nodes().map(|(n, at)| (n, self.drawn.get(&n).map_or(at, |(previewed, _)| *previewed)))
+    }
+
+    /// Where the ends of the line `e` sit along their sides: the frame's own while a gesture previews
+    /// a node ([`Drawing::spreads`]), else the grid's; the middle of each side for a line neither holds.
+    pub fn spread(&self, e: Obj) -> (f64, f64) {
+        match &self.spreads {
+            Some(spreads) => spreads.get(&e).copied(),
+            None => self.grid.spread(e),
+        }
+        .unwrap_or((0.5, 0.5))
     }
 
     /// The kinds asked in turn what they draw of a card or a line, and the links between nodes: the
@@ -1680,11 +1704,11 @@ pub fn edge_points(d: &Drawing<'_>, e: Obj) -> Option<Vec<Pos2>> {
         let way = archforge_diagram::route::way_of(store, e);
         // The other cards and notes on the diagram, which an avoiding line goes around.
         let boxes: Vec<archforge_diagram::Rect> = if way == archforge_diagram::Way::Avoiding {
-            d.boxes.iter().filter(|(n, _)| *n != source && *n != target).map(|(_, r)| *r).collect()
+            d.boxes().filter(|(n, _)| *n != source && *n != target).map(|(_, r)| r).collect()
         } else {
             Vec::new()
         };
-        let at = d.spreads.get(&e).copied().unwrap_or((0.5, 0.5));
+        let at = d.spread(e);
         archforge_diagram::route(way, &rect_of(source), &rect_of(target), at, &via, &boxes).into_iter().map(|(x, y)| view.to_screen(x, y)).collect()
     };
     if points.len() < 2 || points.iter().any(|q| !q.is_finite()) {

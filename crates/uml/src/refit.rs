@@ -412,7 +412,10 @@ impl Reach {
         } else if class == archforge_diagram::EDGE {
             self.edge(store, o);
         } else if class == archforge_core::LINK {
-            if let Some(element) = store.get(o, archforge_core::link::TARGET).ok().and_then(|v| v.as_ref()) {
+            // A link at a link, which only a damaged file holds, reaches no further: no read loops.
+            if let Some(element) = store.get(o, archforge_core::link::TARGET).ok().and_then(|v| v.as_ref())
+                && store.class_of(element).ok() != Some(archforge_core::LINK)
+            {
                 self.reach(store, element, false);
             }
         } else if deep {
@@ -442,32 +445,40 @@ impl Reach {
     }
 
     /// The cards of the object `o` and of what it is part of: the object or link that holds it where it
-    /// is a data value, and the element it is applied to where it is a stereotype application.
+    /// is a data value, and the element it is applied to where it is a stereotype application, through
+    /// each core link from it, as its element's card reads it ([`crate::applications::applied_to`]).
+    /// Each object is read once: a damaged file may apply one application to another and that one back.
     fn cards_of(&mut self, store: &Store, o: Obj) {
-        visit(1);
-        let root = crate::data_values::root(store, o);
-        for x in [o, root] {
-            if crate::links::is_link_object(store, x) {
-                let (_, lines, cards) = archforge_diagram::views_of(store, x);
-                if !lines.is_empty() || !cards.is_empty() {
-                    self.drawn.insert(x);
-                }
-                self.cards.extend(cards);
+        let (mut next, mut seen) = (vec![o], BTreeSet::new());
+        while let Some(o) = next.pop() {
+            if !seen.insert(o) {
+                continue;
             }
-        }
-        // A data value a stereotype's value holds is part of the application, which its element's card
-        // writes.
-        if !crate::applications::is_application(store, root) {
-            return;
-        }
-        let applied: Vec<_> = store.referring(root).filter(|(_, prop)| *prop == archforge_core::link::SOURCE).collect();
-        visit(applied.len());
-        for (link, _) in applied {
-            if let Some(element) = store.get(link, archforge_core::link::TARGET).ok().and_then(|v| v.as_ref())
-                && element != root
-                && store.class_of(element).ok() == Some(INSTANCE_SPECIFICATION)
-            {
-                self.cards_of(store, element);
+            visit(1);
+            let root = crate::data_values::root(store, o);
+            for x in [o, root] {
+                if crate::links::is_link_object(store, x) {
+                    let (_, lines, cards) = archforge_diagram::views_of(store, x);
+                    if !lines.is_empty() || !cards.is_empty() {
+                        self.drawn.insert(x);
+                    }
+                    self.cards.extend(cards);
+                }
+            }
+            // A data value a stereotype's value holds is part of the application, which its element's
+            // card writes.
+            if !crate::applications::is_application(store, root) {
+                continue;
+            }
+            let applied: Vec<_> = store.referring(root).filter(|(_, prop)| *prop == archforge_core::link::SOURCE).collect();
+            visit(applied.len());
+            for (link, _) in applied {
+                if let Some(element) = store.get(link, archforge_core::link::TARGET).ok().and_then(|v| v.as_ref())
+                    && element != root
+                    && store.class_of(element).ok() == Some(INSTANCE_SPECIFICATION)
+                {
+                    next.push(element);
+                }
             }
         }
     }
@@ -551,6 +562,8 @@ impl Reach {
     /// classifiers, each of which a card may name it by: what a name or a place changed reaches, so
     /// it costs what `o` holds. An instance and what it holds are no owner of a feature.
     fn owned(&mut self, store: &Store, o: Obj) {
+        // Containment is a tree, which the store keeps as a change makes one and as a file is read
+        // back (`archforge_mof::rows::restore` refuses a loop), so the walk ends.
         let mut next = vec![o];
         while let Some(o) = next.pop() {
             visit(1);
@@ -642,4 +655,44 @@ fn holding(store: &Store, v: Obj) -> Option<Obj> {
         at = container;
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use archforge_mof::{CompositeSlabs, Uuid};
+
+    use super::*;
+
+    /// A store over the core, the diagrams and UML, its ids counted up so none repeats.
+    fn store() -> Store {
+        let universe = archforge_diagram::universe_with(vec![archforge_core::metamodel().unwrap(), crate::metamodel().unwrap()]).unwrap();
+        let slabs = CompositeSlabs::new()
+            .with(archforge_core::INDEX, Box::new(archforge_core::CoreSlabs::default()))
+            .and_then(|s| s.with(crate::INDEX, Box::new(crate::UmlSlabs::default())))
+            .and_then(archforge_diagram::with_slabs)
+            .unwrap();
+        let mut n: u64 = 0;
+        let ids = move || {
+            n += 1;
+            let mut r = [0u8; 10];
+            r[2..].copy_from_slice(&n.to_be_bytes());
+            Uuid::v7(1_761_670_800_000, r)
+        };
+        Store::new(universe, Box::new(slabs), Box::new(ids))
+    }
+
+    /// Two core links at each other, which no command makes but a file may hold, end the reach of
+    /// either: a link reaches the element at its target, and a link there no further.
+    #[test]
+    fn links_at_each_other_end_the_reach() {
+        let mut st = store();
+        let (a, b) = (st.create(archforge_core::LINK).unwrap(), st.create(archforge_core::LINK).unwrap());
+        st.set(a, archforge_core::link::TARGET, Value::Ref(b)).unwrap();
+        st.set(b, archforge_core::link::TARGET, Value::Ref(a)).unwrap();
+        for (o, deep) in [(a, true), (b, false)] {
+            let mut reach = Reach::default();
+            reach.reach(&st, o, deep);
+            assert!(reach.is_empty(), "no card is reached");
+        }
+    }
 }

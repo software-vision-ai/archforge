@@ -1079,6 +1079,82 @@ fn a_link_objects_card_follows_rows_another_element_says() {
     }
 }
 
+/// Stereotype applications applied to each other, which no command makes but a damaged file may
+/// hold beside one applied to a link object, end the reach of a change to their stereotype: each is
+/// read once. Each link object's card the stereotype is applied to is reached, through any core link
+/// from an application as the card reads it, not one more (AR-946).
+#[test]
+fn applications_applied_to_each_other_end_the_reach_of_a_change() {
+    let mut s = session();
+    let w = work(&mut s);
+    let audit = run(&mut s, "uml.profile.add", json!({ "name": "Audit" }));
+    let audited = run(&mut s, "uml.stereotype.add", json!({ "profile": audit, "name": "Audited", "extends": ["Class"] }));
+    let job = run(&mut s, "uml.link.add", json!({ "association": w.job, "ends": [w.don, w.acme], "package": w.work }));
+    let other = run(&mut s, "uml.link.add", json!({ "association": w.job, "ends": [w.jim, w.acme], "package": w.work }));
+    let alone = run(&mut s, "uml.link.add", json!({ "association": w.job, "ends": [w.don, w.acme], "package": w.home }));
+    let d = run(&mut s, "diagram.add", json!({ "kind": STRUCTURE_DIAGRAM, "element": w.work, "name": "Jobs" }));
+    for (l, y) in [(&job, 0), (&other, 300), (&alone, 600)] {
+        run(&mut s, "diagram.place", json!({ "diagram": d, "element": l, "x": 0, "y": y }));
+    }
+    let mut s = reopened(&s, |st| {
+        let (stereotype, job, other) = (obj(st, &audited), obj(st, &job), obj(st, &other));
+        let model = archforge_uml::commands::model(st).unwrap();
+        let mut application = || {
+            let app = st.create(INSTANCE_SPECIFICATION).unwrap();
+            st.push(app, instance_specification::CLASSIFIER, Value::Ref(stereotype)).unwrap();
+            st.push(model, archforge_core::model::MEMBER, Value::Ref(app)).unwrap();
+            app
+        };
+        let (a, b) = (application(), application());
+        let applied = archforge_uml::profiles::APPLICATION_LINK;
+        for (from, to, kind) in [(a, job, applied), (a, b, applied), (b, a, applied), (a, other, archforge_core::LinkKind::Satisfaction)] {
+            archforge_core::link(st, model, kind, from, to, None).unwrap();
+        }
+    });
+    let was = archforge_uml::testing::cards_reached();
+    s.execute("uml.stereotype.set", &json!({ "stereotype": audited, "name": "Checked" })).unwrap();
+    assert_eq!(archforge_uml::testing::cards_reached() - was, 2, "the cards of job and other, and not alone's");
+}
+
+/// `uml.link.list` names each end of a link as `uml.slot.list` does, by the name `uml.slot.set` finds
+/// it by: a link object's two ends without a role that read alike `Person 1` and `Person 2`, and a
+/// plain link's ends without a role by their types (AR-946).
+#[test]
+fn uml_link_list_names_each_end_as_uml_slot_list_does() {
+    let mut s = session();
+    let w = work(&mut s);
+    let person = obj_classifier(&s, &w.don);
+    let pairing = run(&mut s, "uml.association-class.add", json!({ "from": person, "to": person, "name": "Pairing" }));
+    let pair = run(&mut s, "uml.link.add", json!({ "association": pairing, "ends": [w.don, w.jim], "package": w.work }));
+    let knows = run(&mut s, "uml.link.add", json!({ "association": w.knows, "ends": [w.don, w.acme], "package": w.work }));
+    let ends = |s: &mut S, l: &str| -> Vec<(String, String)> {
+        let out = s.execute("uml.link.list", &json!({ "package": w.work })).unwrap().value;
+        let link = out["links"].as_array().unwrap().iter().find(|x| x["id"] == *l).unwrap().clone();
+        link["ends"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| (e["end"]["id"].as_str().unwrap().into(), e["end"]["name"].as_str().unwrap().into()))
+            .collect()
+    };
+    let listed = ends(&mut s, &pair);
+    let slots = s.execute("uml.slot.list", &json!({ "object": pair })).unwrap().value;
+    let named: Vec<(String, String)> = slots["features"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|f| listed.iter().any(|(id, _)| f["id"] == *id))
+        .map(|f| (f["id"].as_str().unwrap().into(), f["name"].as_str().unwrap().into()))
+        .collect();
+    assert_eq!(listed.iter().map(|(_, n)| n.as_str()).collect::<Vec<_>>(), ["Person 1", "Person 2"]);
+    assert_eq!(named, listed, "uml.slot.list names them alike");
+    assert_eq!(ends(&mut s, &knows).into_iter().map(|(_, n)| n).collect::<Vec<_>>(), ["Person", "Company"], "a plain link's ends");
+    run(&mut s, "uml.slot.set", json!({ "object": pair, "feature": listed[1].1, "values": [w.don] }));
+    let out = s.execute("uml.link.list", &json!({ "package": w.work })).unwrap().value;
+    let link = out["links"].as_array().unwrap().iter().find(|x| x["id"] == *pair).unwrap().clone();
+    assert_eq!(link["ends"][1]["object"]["id"], json!(w.don), "the listed name sets that end");
+}
+
 /// The name `uml.slot.list` gives each feature of a link object is the one `uml.slot.set` and
 /// `uml.slot.clear` find it by, and nothing else (AR-946): an end without a role by its type's name,
 /// an attribute by its own, each exactly first and else whatever the case, ends and attributes alike;

@@ -893,6 +893,71 @@ fn a_link_objects_title_keeps_clear_of_an_end_card_drawn_taller() {
     assert!(!title.intersects(drawn), "{title:?} clear of the card as drawn, {drawn:?}");
 }
 
+/// A link object's card nested in a package's card and drawn past the package's foot, for the end
+/// row its stale line gives back, is met where it lies outside the package: a marquee over that strip
+/// alone selects it, and a note's link let go on the strip ends at it (AR-946). Within the package,
+/// the package is met, as before.
+#[test]
+fn a_nested_card_drawn_past_its_package_is_met_where_it_lies_outside_it() {
+    let (mut h, ids) = family(ThemeKind::Light);
+    let f = run(&mut h, "uml.association-class.add", json!({ "name": "Friendship", "from": ids["Person"], "to": ids["Person"] }));
+    for (end, role) in [(0, "friend"), (1, "mate")] {
+        run(&mut h, "uml.association.set-end", json!({ "association": f, "end": end, "role": role }));
+    }
+    let pals = run(&mut h, "uml.link.add", json!({ "association": f, "ends": [ids["don"], ids["jim"]] }));
+    run(&mut h, "diagram.connect", json!({ "diagram": ids["diagram"], "element": pals, "source": ids["card:don"], "target": ids["card:jim"] }));
+    let yard = run(&mut h, "uml.package.add", json!({ "name": "Yard", "parent": ids["package"] }));
+    let frame = run(&mut h, "diagram.place", json!({ "diagram": ids["diagram"], "element": yard, "x": 820, "y": 120, "width": 360, "height": 420 }));
+    let nested = run(&mut h, "diagram.place", json!({ "diagram": ids["diagram"], "element": pals, "x": 860, "y": 220, "parent": frame }));
+    // The package's foot at the card's node's foot.
+    let st = h.state().session.as_ref().unwrap().doc();
+    let bounds = |id: &str| archforge_diagram::grid::bounds_of(st, st.by_uuid(archforge_mof::Uuid::parse(id).unwrap()).unwrap());
+    let (at, node) = (bounds(&frame), bounds(&nested));
+    run(&mut h, "diagram.resize", json!({ "node": frame, "width": at.width, "height": node.y + node.height - at.y }));
+    let note = run(&mut h, "diagram.note", json!({ "diagram": ids["diagram"], "text": "Sundays", "x": 60, "y": 560 }));
+    merged(&mut h, &ids, |st, by_id| {
+        let (l, jim) = (by_id(st, &pals), by_id(st, &ids["jim"]));
+        let friend = archforge_uml::nary::ends(st, by_id(st, &f))[0];
+        let held = archforge_uml::objects::slots(st, l)
+            .into_iter()
+            .find(|s| st.get(*s, archforge_uml::slot::DEFINING_FEATURE).unwrap().as_ref() == Some(friend))
+            .unwrap();
+        let value = st.list(held, archforge_uml::slot::VALUE).unwrap()[0].as_ref().unwrap();
+        st.set(value, archforge_uml::instance_value::INSTANCE, archforge_mof::Value::Ref(jim)).unwrap();
+    });
+    // The middle of the strip the card is drawn past its package's foot, on screen as drawn now.
+    let strip = |h: &Harness<'static, Shell>| {
+        let (package, drawn) = (rect_of(h, &format!("workspace.canvas.node.{frame}")), rect_of(h, &format!("workspace.canvas.node.{nested}")));
+        assert!(drawn.bottom() > package.bottom() + 4.0 && drawn.top() > package.top(), "{drawn:?} drawn past the foot of {package:?}");
+        (package, drawn, egui::pos2(drawn.center().x, (package.bottom() + drawn.bottom()) / 2.0))
+    };
+    // A note's link let go on the strip.
+    press(&mut h, "workspace.tools.link");
+    let (from, (_, _, at)) = (rect_of(&h, &format!("workspace.canvas.node.{note}")).center(), strip(&h));
+    drag(&mut h, from, at);
+    let st = h.state().session.as_ref().unwrap().doc();
+    let by = |id: &str| st.by_uuid(archforge_mof::Uuid::parse(id).unwrap()).unwrap();
+    let linked: Vec<_> = st
+        .referrers(by(&note))
+        .into_iter()
+        .filter(|(_, prop)| *prop == archforge_diagram::edge::SOURCE)
+        .filter_map(|(e, _)| st.get(e, archforge_diagram::edge::TARGET).ok()?.as_ref())
+        .collect();
+    assert_eq!(linked, [by(&nested)], "the note's link ends at the card");
+    let selected = |h: &Harness<'static, Shell>| {
+        let s = h.state().session.as_ref().unwrap();
+        s.view().selection.iter().map(|o| s.doc().uuid(*o).unwrap().to_string()).collect::<Vec<_>>()
+    };
+    for (into, selects, said) in
+        [(false, &pals, "the marquee over the strip selects the card"), (true, &yard, "a marquee into the package selects it")]
+    {
+        let (package, drawn, at) = strip(&h);
+        let y = if into { package.bottom() - 2.0 } else { package.bottom() + 2.0 };
+        drag(&mut h, egui::pos2(drawn.left() - 30.0, y), at);
+        assert_eq!(selected(&h), std::slice::from_ref(selects), "{said}");
+    }
+}
+
 /// The Link tool between two stacked objects puts the link object's card beside them, where the place
 /// above its line's middle would lie on the upper one, and on no other card.
 #[test]

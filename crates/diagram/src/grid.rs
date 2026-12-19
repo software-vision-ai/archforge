@@ -114,6 +114,9 @@ pub struct Grid {
     edges: Vec<EdgeItem>,
     node_cells: BTreeMap<(i64, i64), Vec<usize>>,
     edge_cells: BTreeMap<(i64, i64), Vec<usize>>,
+    /// Where each line's ends sit along their boxes' sides ([`crate::route::spreads`]), as the build
+    /// worked them out.
+    spreads: std::collections::HashMap<Obj, (f64, f64)>,
 }
 
 /// How far a node's own line loops out of its right side, and half its height there.
@@ -323,7 +326,7 @@ impl Grid {
             }
             edges.push(EdgeItem { obj: e, points, bounds });
         }
-        Grid { nodes, index_of, edges, node_cells, edge_cells }
+        Grid { nodes, index_of, edges, node_cells, edge_cells, spreads }
     }
 
     /// How many nodes and edges are indexed.
@@ -351,6 +354,13 @@ impl Grid {
     /// from the index reads it and measures no node again (AR-946); none for a node it does not hold.
     pub fn rect(&self, n: Obj) -> Option<Rect> {
         self.index_of.get(&n).and_then(|i| self.nodes.get(*i)).map(|item| item.rect)
+    }
+
+    /// Where the ends of the line `e` sit along their boxes' sides, as the index routed it
+    /// ([`crate::route::spreads`]): what a frame drawn from the index reads while no node is moved, so
+    /// it works none out again (AR-946); none for a line it does not hold.
+    pub fn spread(&self, e: Obj) -> Option<(f64, f64)> {
+        self.spreads.get(&e).copied()
     }
 
     /// Every node indexed with the rectangle it was indexed at ([`Grid::rect`]), nested ones included,
