@@ -2,8 +2,9 @@
 
 A person shows an object, an instance of their classes, on a UML structure diagram: a card headed
 by the object's underlined header, such as `don : Person`, over the values it holds. They join
-objects with links along the associations between their classes. Manual:
-`docs/manual/05-uml-class-model.md`, "Objects on a diagram" and "Links between objects".
+objects with links along the associations between their classes, and a link of an association class
+is a link object, a link and an object at once. Manual: `docs/manual/05-uml-class-model.md`, "Objects
+on a diagram", "Links between objects" and "Link objects".
 
 Last run 2026-12-15 in the window (AR-942): OD-1, OD-3, OD-6, OD-7, OD-2 at 100 % zoom, and Delete
 of OD-4; and OD-11 and OD-12 (AR-953). 2026-12-16 in the window on 2a94e55e (AR-945): OD-8, OD-10,
@@ -106,6 +107,15 @@ OD-29 (AR-959) is written and not yet run in the window;
   underlined; a narrow card cuts the name before the value. A card placed after the value is set fits
   both. One undo step; saved; a comparison names it. A value of none of its classifiers, which only a
   file holds, is a finding, `object.value.type`, and badged as OD-23's are.
+- OD-26: a link object (AR-946): the Link tool between two objects an association class joins draws its
+  line and its card above it, *LINK OBJECT* over `: Job`, tied to the line by a dashed line, in one undo
+  step. Its Properties are an object's: a value set on an attribute shows on its card, whole, the card
+  widening for it as it grows taller, in the value's undo step, and an end set
+  on another object moves its line. Models lists it once, as an object; dragged from there onto a
+  diagram that shows its ends, it brings its line and a card no taller than its own rows, an end's card
+  nested in a package's card too, and the search brings its line to the centre where no card shows it. Saved and reopened, its card,
+  tie and values are back; a comparison lists it as one link, its values in it. Agents make it with
+  `uml_link_add` and give it values with `uml_slot_set`.
 - OD-28: a data type's value, given field by field (AR-949). The card writes `home = (street = "…",
   city = "…")`; Properties list a line for each field under the attribute's line, stood in, and
   `Add value` makes one. Edits keep every id; what takes the value, its slot or its object away takes
@@ -131,6 +141,8 @@ OD-29 (AR-959) is written and not yet run in the window;
   the Relationship tool's chevron menu; on a package diagram in More tools; on each in the Model menu.
   Or drag the Connect handle of a selected object's card onto another object.
 - A link's Properties: click its line, its diamond or a leg, or its row in Models.
+- A link object: the Link tool between objects of an association class's ends; its Properties by a
+  click on its card or its line, or its row in Models.
 - Arrange: **Arrange diagram**, the last tool on the toolbar (`workspace.tools.arrange`); agents use
   `diagram_arrange`. Whole diagram: the minimap's footer (`workspace.minimap.fit`) or View ▸ Whole
   diagram.
@@ -341,6 +353,28 @@ Then:
   `uml_object_set` with `specification` answers alike, and `uml_object_list` gives it back.
 - Compare OD-25 with the offscreen screens `workspace-object-value`, which is Figure 9.28 of UML 2.5.1,
   `workspace-object-values` and `workspace-object-value-refused`.
+- Link object (OD-26). An association class: `$V exec uml.class.add` Company in `P` as `CO`,
+  `$V exec uml.association-class.add "{\"from\":\"$C\",\"to\":\"$CO\",\"name\":\"Job\"}"` as `J`, its
+  ends `employee` and `employer` by `uml.association.set-end`, and `uml.attribute.add` salary : Integer
+  on `J`; don and `acme` of Company on `D`. The Link tool from don to acme: `diagram.get` lists one node
+  and one edge more, both of the link object, `document.inspect` gives `"undo": "Add link"`, and
+  `$V shot link-object` shows the card *LINK OBJECT* `: Job` above the line, tied to its middle. Undo:
+  both go in one step; redo. `$V exec uml.slot.set "{\"object\":\"<link>\",\"feature\":\"salary\",\"values\":[\"52000\"]}"`:
+  the card says `salary = 52000` whole, and `diagram.get` gives its node a `width` wider than the 120 it
+  was placed at; one `engine.undo` takes the value and the width, redo gives both back. Save, close and reopen: card, tie and row are back. Working changes
+  lists one model row for the link object, named `don —employee/employer— acme`. Through the MCP
+  bridge, `uml_link_add` with `J` and two objects answers its id and slots, and `uml_slot_set` gives it
+  a salary. `diagram.unplace` its card, which takes its line too, then drag its row from Models onto
+  empty canvas with `app_drag`: `document.inspect` gives `"undo": "Place object"`, `diagram.get` lists
+  its line again and its card at a `height` of 106, its one row `salary = 52000` and no end's. `$V exec
+  uml.object.rename` it `gig`, `diagram.unplace` the card again, `diagram.connect` its line alone
+  between don's and acme's cards, pan the line out of view, search `gig` and click
+  `workspace.header.search.result.0`: the line is at the canvas's centre and the link object selected.
+  Place its card on a second object diagram and search `gig` again from `D`: `D` stays open, its
+  line at the centre. Place a package card on `D`, take acme's card off and place acme nested in the
+  package card (`diagram.place` with `parent`), unplace the link object's card, and drag its row from
+  Models again: its line joins don's card to acme's nested one. Drag acme's row from Models onto `D`:
+  the canvas says *Already on this diagram*. Compare with the offscreen screen `workspace-link-object`.
 - Data values (OD-28). With don of Person and his card on `D`, add the data type
   `$V exec uml.data-type.add "{\"package\":\"$P\",\"name\":\"Address\"}"` as `A`, its attributes
   `street` and `city` of String and `zip` of Integer `0..1` (`uml.attribute.add` with `"class":"$A"`),

@@ -196,8 +196,9 @@ fn node_in(store: &Store, p: &Params, key: &str, d: Obj) -> Result<Obj, CommandE
     Ok(n)
 }
 
-/// The nodes of the diagram that show `element`, children included.
-fn nodes_showing(store: &Store, d: Obj, element: Obj) -> Vec<Obj> {
+/// The nodes of the diagram `d` that show `element`, nested ones included: the inverse of a node's
+/// element, as a line's end reads it.
+pub fn nodes_showing(store: &Store, d: Obj, element: Obj) -> Vec<Obj> {
     store.referrers(element).into_iter().filter(|(n, prop)| *prop == node::ELEMENT && diagram_of(store, *n) == Some(d)).map(|(n, _)| n).collect()
 }
 
@@ -642,18 +643,20 @@ fn diagram_resize<V: DiagramView>(ctx: &mut C<'_, V>, p: &Params) -> R {
 /// state of its own. The model is untouched. A list refused carries its reason typed.
 fn diagram_unplace<V: DiagramView>(ctx: &mut C<'_, V>, p: &Params) -> R {
     let nodes = list_of(ctx.doc, p, "nodes", &[NODE], "node", "a node", "nothing to remove")?;
-    // The edges that show what the nodes and the nodes nested in them show, on the nodes' own
-    // diagrams: a card nested in another (`diagram.place` with a parent) goes with it, its line too.
-    let mut lines: Vec<Obj> = Vec::new();
-    for top in &nodes {
-        for n in node_tree(ctx.doc, *top) {
-            if let (Some(e), Some(d)) = (element_of(ctx.doc, n, node::ELEMENT), diagram_of(ctx.doc, n)) {
-                lines.extend(edges_showing(ctx.doc, d, e));
-            }
+    // One walk over the nodes and the nodes nested in them (`diagram.place` with a parent), which go
+    // with them, finds the lines that go: those showing what a going node shows, on its own diagram,
+    // and those with a going node as an end.
+    let (mut lines, mut going): (Vec<Obj>, Vec<Obj>) = (Vec::new(), Vec::new());
+    for n in nodes.iter().flat_map(|top| node_tree(ctx.doc, *top)) {
+        if let (Some(e), Some(d)) = (element_of(ctx.doc, n, node::ELEMENT), diagram_of(ctx.doc, n)) {
+            lines.extend(edges_showing(ctx.doc, d, e));
         }
+        going.extend(ctx.doc.referrers(n).into_iter().filter(|(_, prop)| *prop == edge::SOURCE || *prop == edge::TARGET).map(|(e, _)| e));
     }
     lines.sort();
     lines.dedup();
+    going.extend_from_slice(&lines);
+    let asked = cards_of_lines(ctx.doc, &*ctx.view, &going);
     let gone = ctx
         .doc
         .transaction(|st| {
@@ -671,6 +674,7 @@ fn diagram_unplace<V: DiagramView>(ctx: &mut C<'_, V>, p: &Params) -> R {
             Ok(gone)
         })
         .map_err(fail)?;
+    grow_where_lines_went(ctx.doc, &*ctx.view, asked).map_err(fail)?;
     Ok(json!({ "removed": gone }))
 }
 
@@ -842,8 +846,73 @@ fn diagram_connect_all<V: DiagramView>(ctx: &mut C<'_, V>, p: &Params) -> R {
 
 fn diagram_disconnect<V: DiagramView>(ctx: &mut C<'_, V>, p: &Params) -> R {
     let e = one_of(ctx.doc, p, "edge", EDGE, "an edge")?;
+    let asked = cards_of_lines(ctx.doc, &*ctx.view, &[e]);
     let gone = crate::destroy_edge_with_links(ctx.doc, e).map_err(fail)?;
+    grow_where_lines_went(ctx.doc, &*ctx.view, asked).map_err(fail)?;
     Ok(json!({ "removed": gone }))
+}
+
+/// What a card lists: its compartments' rows, and the rows it leaves out.
+type Listed = (Vec<Vec<crate::figure::Row>>, usize);
+
+/// What `card` lists.
+fn listed(card: crate::figure::Card) -> Listed {
+    (card.compartments, card.hidden)
+}
+
+/// A card a line's element draws on the line's diagram, as it was while the line was there.
+struct Asked {
+    node: Obj,
+    /// The height its card asked.
+    asks: f64,
+    /// The height the canvas drew it at ([`crate::figure::Card::drawn_height`]).
+    drawn: f64,
+    /// Its own rows ([`DiagramView::own_card`]), those its lines gave back left out.
+    own: Option<Listed>,
+}
+
+/// The cards on its diagram of what each edge of `lines` shows, as they are while the edge is drawn.
+fn cards_of_lines<V: DiagramView>(store: &Store, view: &V, lines: &[Obj]) -> Vec<Asked> {
+    let mut out: Vec<Asked> = Vec::new();
+    for e in lines {
+        let (Some(element), Some(d)) = (element_of(store, *e, edge::ELEMENT), diagram_of(store, *e)) else { continue };
+        let Some(card) = view.card(store, element, d) else { continue };
+        let (asks, back) = (f64::from(card.height()), f64::from(view.card_rows_given_back(store, element, d)));
+        let own = view.own_card(store, element, d).map(listed);
+        let drawn = |n: Obj| card.drawn_height(crate::grid::bounds_of(store, n).height, back, 1.0);
+        out.extend(nodes_showing(store, d, element).into_iter().map(|node| Asked { node, asks, drawn: drawn(node), own: own.clone() }));
+    }
+    out.sort_by_key(|a| a.node);
+    out.dedup_by_key(|a| a.node);
+    out
+}
+
+/// Grows each card of `asked` still drawn whose own rows ([`DiagramView::own_card`]) the lines gone
+/// changed, as a line that said some of its rows leaves them to the card; its width is kept. A card
+/// whose own rows are those it had keeps its size, the height a user gave it among it, even where a
+/// line gone gave rows back that a line still there says. One that asks for more height now than it
+/// did with the line grows to it; one that asks no more keeps the height it was drawn at, up to what
+/// it asks: a card the canvas drew taller than its node, for rows a line gave back, keeps them in sight
+/// once the line is gone. A node holds the user's own height alone: the rows its lines still there
+/// give back ([`DiagramView::card_rows_given_back`]) the canvas draws past it, and the node never
+/// holds them, so that once those lines are mended the card is back at its own size.
+fn grow_where_lines_went<V: DiagramView>(store: &mut Store, view: &V, asked: Vec<Asked>) -> Result<(), Invalid> {
+    for Asked { node: n, asks: before, drawn, own } in asked {
+        let (Some(element), Some(d)) = (store.is_alive(n).then(|| element_of(store, n, node::ELEMENT)).flatten(), diagram_of(store, n)) else {
+            continue;
+        };
+        if view.own_card(store, element, d).map(listed) == own {
+            continue;
+        }
+        let Some(card) = view.card(store, element, d) else { continue };
+        let needed = f64::from(card.height()).min(rules::MAX_SIZE);
+        let back = f64::from(view.card_rows_given_back(store, element, d));
+        let keep = if needed > before { needed } else { drawn.min(needed) } - back;
+        if crate::grid::bounds_of(store, n).height < keep {
+            store.set(n, node::HEIGHT, Value::Real(keep))?;
+        }
+    }
+    Ok(())
 }
 
 /// Links a note to a node, or to an edge that shows a relationship, in its diagram: an edge with no
@@ -1164,7 +1233,8 @@ fn style_json(store: &Store, owner: Obj, prop: PropId) -> Json {
 /// The node `n` of diagram `d` as `diagram.get` gives it, with the nodes in it: `title` what the card
 /// of its element is titled, null for a node that draws no card, a note's among them, and `rows` what
 /// that card lists, top to bottom, when its title names an instance (AR-953), with `rows_fit` whether it is tall enough to show them all,
-/// both null for any other.
+/// as the canvas draws it ([`crate::grid::drawn_height`]): taller than its node by the rows its lines
+/// give back, which no node holds; both null for any other.
 fn node_json<V: DiagramView>(view: &V, store: &Store, d: Obj, n: Obj, depth: usize) -> Json {
     let children: Vec<Json> = if depth > MAX_DEPTH {
         Vec::new()
@@ -1185,7 +1255,7 @@ fn node_json<V: DiagramView>(view: &V, store: &Store, d: Obj, n: Obj, depth: usi
         "element": element.map(|e| uuid_json(store, e)).unwrap_or(Json::Null),
         "title": card.as_ref().map(|c| c.title.text()),
         "rows": rows.map(|c| c.compartments.iter().flatten().map(|r| r.text.as_str()).collect::<Vec<_>>()),
-        "rows_fit": rows.map(|c| c.shows_every_row(real(store, n, node::HEIGHT) as f32)),
+        "rows_fit": rows.map(|c| c.shows_every_row(crate::grid::drawn_height(store, view, n, real(store, n, node::HEIGHT), 1.0) as f32)),
         "kind": store.get(n, node::KIND).ok().and_then(|v| v.as_str().map(str::to_string)),
         "text": store.get(n, node::TEXT).ok().and_then(|v| v.as_str().map(str::to_string)),
         "x": real(store, n, node::X),
@@ -1388,6 +1458,6 @@ pub fn specs<V: DiagramView>() -> Vec<CommandSpec<Store, V>> {
         ),
         cmd!(noundo "view.open-diagram", "Open diagram", &["View"], None, "diagram: string; the diagram's id", has_diagrams::<V>, view_open_diagram::<V>),
         cmd!(query "diagram.list", "List diagrams", &["Diagram"], None, "element: string = \"\"; only the diagrams of this element, or all", always, diagram_list::<V>),
-        cmd!(query "diagram.get", "Get diagram", &["Diagram"], None, "diagram: string; the diagram's id; each node comes with the title of its card, null when it draws none, and, when that title names an instance, as a UML object's does, with the rows the card lists, whatever its height, and in rows_fit whether it is tall enough to show them all, else null for both", has_diagrams::<V>, diagram_get::<V>),
+        cmd!(query "diagram.get", "Get diagram", &["Diagram"], None, "diagram: string; the diagram's id; each node comes with the title of its card, null when it draws none, and, when that title names an instance, as a UML object's does, with the rows the card lists, whatever its height, and in rows_fit whether it is drawn tall enough to show them all, a card drawn taller than its node's height by the rows its lines give back while they do not say them, else null for both", has_diagrams::<V>, diagram_get::<V>),
     ]
 }

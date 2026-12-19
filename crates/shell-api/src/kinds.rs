@@ -530,8 +530,10 @@ pub trait DiagramKind: Sync {
     /// The line drawn from a node to the pointer while connecting; a plain line by default.
     #[allow(clippy::too_many_arguments, reason = "a live line is drawn from its node to the pointer over the view")]
     fn live_line(&self, cx: &CtxRef, paint: &egui::Painter, p: &Palette, view: View, from_node: Uuid, pointer: Pos2, target: Option<Rect>) {
-        let Some(rect) =
-            cx.session.as_ref().and_then(|s| s.doc().by_uuid(from_node).map(|n| view.rect(&archforge_diagram::grid::bounds_of(s.doc(), n))))
+        let Some(rect) = cx
+            .session
+            .as_ref()
+            .and_then(|s| s.doc().by_uuid(from_node).map(|n| view.rect(&archforge_diagram::grid::drawn_bounds(s.doc(), s.view(), n))))
         else {
             return;
         };

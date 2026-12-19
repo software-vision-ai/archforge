@@ -18,13 +18,19 @@ click selecting one (AR-970), its links,
 rows of their package after its objects, each by its ends, `don —father/son— jim`, which the
 search finds it by (AR-934), named so in Properties under their kind line and never renamed
 (AR-968), with Properties for the association each is a link of and the object at each of its ends,
-picked from the same list as a value (AR-966), its problems,
+picked from the same list as a value (AR-966), a link object, an association class's link, an object
+in all of these, its row, its search entry and its Properties an object's, the search bringing its
+card, else its line, else its first end's object as a link's, a line the canvas cannot draw counting as none (`archforge_diagram::drawable`), and a drag from Models sizing its card
+once its line is drawn, without the ends that line says (AR-946), its problems,
 the stored merges that make a model invalid as stored for the shell's banner, each on its merge
 (`invalid_stored`, AR-632), refusals and words) and the UML structure diagram's kind
 (`DiagramKind`: the classifier, Package, Relationship, Object and Link tools and their gestures, its
 cards, lines, n-ary associations, links between objects (`uml_link_draw`, AR-965: dragged between two
 or clicked in turn, the associations that fit asked about in a menu when there are several, a link of
-three or more sharing `uml_nary`'s diamond, its preview, leg handles and menu), adornments and overlays, package navigation with its way back, and its types, class, package and object, each
+three or more sharing `uml_nary`'s diamond, its preview, leg handles and menu; an association class's
+link object drawn with its card above its line, where an association class's card goes, or beside its end
+cards where a card stands there, tied to the line as an association class's is by `uml_relate`'s line extras,
+which write its title at the line's middle while its card is not there, cut to the room the end cards leave, and its card dragged from Models bringing its line, AR-946), adornments and overlays, package navigation with its way back, and its types, class, package and object, each
 with its words and the sketch New diagram draws on its card, keyed by `archforge_uml::STRUCTURE_TYPES`,
 AR-957, and its toolbar: a class diagram's classifier tool, with Object in its menu, Package and
 Relationship, with Link in its menu, a package diagram's Package and Relationship, an object diagram's

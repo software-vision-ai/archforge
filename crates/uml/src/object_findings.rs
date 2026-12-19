@@ -15,6 +15,18 @@
 //! - [`LINK_TYPE`], `link.end.type`: an object at a link's end that is no instance of the end's type.
 //! - [`LINK_UPPER`], `link.end.upper`: objects joined to more objects at the end across from them than
 //!   its upper bound allows.
+//! - [`LINK_SHAPE`], `link.end.shape`: a link's end that has several slots, or one that does not hold
+//!   one value naming an object, about the link and the end ([`crate::links::EndShape`]); such an end
+//!   is no object's, so it is neither typed nor counted. An end without a slot is not given yet, which
+//!   is no finding.
+//! - [`LINK_LINE`], `link.end.line`: a line of a link, on any diagram, that ends at the card of another
+//!   object than its end holds, or at any card where its end is not given yet, or at no card of its
+//!   diagram whatever its end holds, so that it cannot be drawn ([`archforge_diagram::drawable`]), or an
+//!   n-ary link's leg that starts at another card than its own diamond: about the link, the end, the
+//!   line, the card at its side that is elsewhere, or the line itself where it has none there, what
+//!   that side should show, which carries the side (the link itself
+//!   at a leg's start, its own diamond; the end itself where it names no object yet; else the object
+//!   it names), and what that card shows where it shows something, as a note shows nothing.
 //! - [`VALUE_TYPE`], `object.value.type`: an object's own value (AR-926) that is of none of its
 //!   classifiers, which `uml.object.set` refuses and a file may hold. An object of none has no type to
 //!   fit, a literal's value is its own, never one of its enumeration's, and a link has none.
@@ -24,7 +36,7 @@
 //! value of a data type or of a primitive type of the model's own, an expression, an instance without a
 //! classifier, a type that is a template's parameter or a UML metaclass. [`SLOT_UPPER`] gives one where a slot of a bounded feature holds an expression and its other
 //! values keep the bound, as an expression may give no value or several, and [`SLOT_UNIQUE`] where only expressions repeat, as two alike may give two values.
-//! Never a finding: a feature without a slot, fewer values or links than the lower bound,
+//! Never a finding: a feature without a slot, a link's end's among them, fewer values or links than the lower bound,
 //! an instance of a classifier that specializes the type, realizes it or substitutes for it, a literal
 //! the type inherits, a number the type has however it was typed, a value repeated where the feature is
 //! not unique.
@@ -40,9 +52,10 @@
 //! under every value together: by any link where it is 0, and never where the values have no end the
 //! model tells, as a String's.
 //!
-//! Two limits: the links of an association that specializes another count for their own association
-//! alone, though each is a link of the general one too; and an object of an association class, which is
-//! a link in UML, is not counted as one.
+//! A link object, an association class's instance (UML 2.5.1 §11.5.3.2), is read as both (AR-946): its
+//! slots for the ends as a link's, counted against the ends' bounds with the association class's other
+//! links, and its attributes' as an object's. One limit: the links of an association that specializes
+//! another count for their own association alone, though each is a link of the general one too.
 //!
 //! A finding is about the instance first, then its slot, the feature, the value and what the value
 //! names; for [`VALUE_TYPE`], the instance, its value and what that names; for [`SLOT_REPEATED`], the
@@ -87,11 +100,18 @@ pub const SLOT_REPEATED: &str = "object.slot.repeated";
 pub const LINK_TYPE: &str = "link.end.type";
 /// Objects joined to more objects at the end across from them than its upper bound.
 pub const LINK_UPPER: &str = "link.end.upper";
+/// A link's end that has several slots, or one that does not name one object ([`crate::links::EndShape`]).
+pub const LINK_SHAPE: &str = "link.end.shape";
+/// A line of a link that ends at a card of another object than its end holds
+/// ([`crate::links::stale_lines`]).
+pub const LINK_LINE: &str = "link.end.line";
+
 /// An object's own value that is of none of its classifiers.
 pub const VALUE_TYPE: &str = "object.value.type";
 
 /// Every rule of the objects and the links, which `uml.object.findings` lists.
-pub const RULES: [&str; 8] = [SLOT_TYPE, SLOT_UPPER, SLOT_UNIQUE, SLOT_FEATURE, SLOT_REPEATED, LINK_TYPE, LINK_UPPER, VALUE_TYPE];
+pub const RULES: [&str; 10] =
+    [SLOT_TYPE, SLOT_UPPER, SLOT_UNIQUE, SLOT_FEATURE, SLOT_REPEATED, LINK_TYPE, LINK_UPPER, LINK_SHAPE, LINK_LINE, VALUE_TYPE];
 
 /// The most characters of a value a finding's path gives.
 const VALUE_SHOWN: usize = 40;
@@ -225,11 +245,31 @@ fn has_otherwise(store: &Store, classifiers: &[Obj], feature: Obj, redefined: &m
         .any(|c| with_generals(store, *c).any(gives) && !*redefined.entry((*c, feature)).or_insert_with(|| redefined_in(store, *c, feature)))
 }
 
-/// The ends of the associations among `classifiers` and of those they specialize, which a link's
-/// slots name its objects at.
+/// The ends of the associations and association classes among `classifiers` and of those they
+/// specialize, which a link's slots, a link object's among them, name its objects at.
 fn link_ends_of(store: &Store, classifiers: &[Obj]) -> BTreeSet<Obj> {
-    let associations = classifiers.iter().filter(|c| store.class_of(**c).ok() == Some(ASSOCIATION));
+    let associations = classifiers.iter().filter(|c| store.class_of(**c).is_ok_and(crate::is_association));
     associations.flat_map(|a| with_generals(store, *a)).flat_map(|a| crate::nary::ends(store, a)).collect()
+}
+
+/// What each line of the link `l` that ends at another card than its end holds is about
+/// ([`crate::links::stale_lines`]): the link, its end, the line, the card at the line's side that is
+/// elsewhere, the line itself where it has no card of its diagram there, so that it cannot be drawn
+/// ([`archforge_diagram::drawable`]), then what that side should show,
+/// which carries the side: the link itself at an n-ary link's leg's start, its own diamond, the end
+/// itself where it names no object yet, else the object it names; then what the card shows where it
+/// shows something.
+fn lines_elsewhere(store: &Store, l: Obj) -> Vec<Vec<Obj>> {
+    let about = |stale: crate::links::StaleLine| {
+        let card = stale.card.unwrap_or(stale.line);
+        let should = if stale.side == archforge_diagram::edge::SOURCE && crate::links::is_nary(store, l) {
+            l
+        } else {
+            crate::links::end_object(store, l, stale.end).unwrap_or(stale.end)
+        };
+        [[l, stale.end, stale.line, card, should].as_slice(), stale.shows.as_slice()].concat()
+    };
+    crate::links::stale_lines(store, l).into_iter().map(about).collect()
 }
 
 /// The findings of the objects and the links in `store` read at `at`.
@@ -242,6 +282,12 @@ pub fn findings(store: &Store, at: &Inspected) -> Vec<Finding> {
         let value = specification(store, o).filter(|_| !literal && !crate::links::by_association(store, o));
         let held = slots(store, o);
         if held.is_empty() && value.is_none() {
+            // A link given no end yet is no finding, but its line drawn to a card is.
+            if crate::links::is_link(store, o) {
+                for about in lines_elsewhere(store, o) {
+                    find(LINK_LINE, FindingStatus::Violation, &about);
+                }
+            }
             continue;
         }
         let classifiers = classifiers_of(store, o);
@@ -250,8 +296,8 @@ pub fn findings(store: &Store, at: &Inspected) -> Vec<Finding> {
         {
             find(VALUE_TYPE, status, &about_value(store, &[o], v));
         }
-        // A file may give a link several associations; it counts for each.
-        for a in classifiers.iter().filter(|c| store.class_of(**c).ok() == Some(ASSOCIATION)) {
+        // A file may give a link several associations; it counts for each, an association class's too.
+        for a in classifiers.iter().filter(|c| store.class_of(**c).is_ok_and(crate::is_association)) {
             links.entry(*a).or_default().insert(o);
         }
         // Many objects share their classifiers, so what those give is read once for a check.
@@ -259,22 +305,26 @@ pub fn findings(store: &Store, at: &Inspected) -> Vec<Finding> {
             .entry(classifiers.clone())
             .or_insert_with(|| (slottable_features(store, &classifiers).into_iter().collect(), link_ends_of(store, &classifiers)));
         let mut of_feature = BTreeMap::<Obj, Vec<Obj>>::new();
+        // The ends it holds a slot for: an end not yet given is no finding, as a missing slot is not.
+        let mut at_ends = BTreeSet::new();
         for s in held {
             let Some(f) = feature_of(store, s) else { continue };
-            of_feature.entry(f).or_default().push(s);
+            if ends.contains(&f) {
+                at_ends.insert(f);
+            }
             if !literal && !slottable.contains(&f) && !has_otherwise(store, &classifiers, f, &mut redefined) {
                 find(SLOT_FEATURE, FindingStatus::Violation, &[o, s, f]);
             }
+            // A link's end is read whole, once, below.
+            if ends.contains(&f) {
+                continue;
+            }
+            of_feature.entry(f).or_default().push(s);
             let asked = Asked::of(store, f);
-            let at_end = ends.contains(&f);
-            let type_rule = if at_end { LINK_TYPE } else { SLOT_TYPE };
             for v in values_of(store, s) {
                 if let Some(status) = fit(store, asked.ty, v).status() {
-                    find(type_rule, status, &about_value(store, &[o, s, f], v));
+                    find(SLOT_TYPE, status, &about_value(store, &[o, s, f], v));
                 }
-            }
-            if at_end {
-                continue;
             }
             let numeric = matches!(ValueForm::of(store, asked.ty), ValueForm::Integer | ValueForm::Real | ValueForm::UnlimitedNatural);
             let told = |v| if numeric { as_number(key(store, v)) } else { key(store, v) };
@@ -300,6 +350,20 @@ pub fn findings(store: &Store, at: &Inspected) -> Vec<Finding> {
         }
         for (f, held) in of_feature.into_iter().filter(|(_, held)| held.len() > 1) {
             find(SLOT_REPEATED, FindingStatus::Violation, &[&[o, f], held.as_slice()].concat());
+        }
+        // Each end it holds a slot for, of its associations or of those they specialize.
+        for end in at_ends {
+            match crate::links::end_held(store, o, end) {
+                Ok(at) => {
+                    if let Some(status) = fit(store, Asked::of(store, end).ty, at.value).status() {
+                        find(LINK_TYPE, status, &about_value(store, &[o, at.slot, end], at.value));
+                    }
+                }
+                Err(_) => find(LINK_SHAPE, FindingStatus::Violation, &[o, end]),
+            }
+        }
+        for about in lines_elsewhere(store, o) {
+            find(LINK_LINE, FindingStatus::Violation, &about);
         }
     }
     let mut literals = BTreeMap::new();
@@ -342,10 +406,7 @@ fn count(n: usize) -> u64 {
 /// the other ends, in the ends' order, the end and the links that join them to it, by UUID.
 fn crowded(store: &Store, a: Obj, links: &BTreeSet<Obj>, literals: &mut BTreeMap<Obj, u64>) -> Vec<Vec<Obj>> {
     let ends = crate::nary::ends(store, a);
-    let joined = |l: &Obj| {
-        let held = slots(store, *l);
-        Some((*l, ends.iter().map(|end| object_at(store, &held, *end)).collect::<Option<Vec<Obj>>>()?))
-    };
+    let joined = |l: &Obj| Some((*l, ends.iter().map(|end| crate::links::end_object(store, *l, *end).ok()).collect::<Option<Vec<Obj>>>()?));
     let joined: Vec<(Obj, Vec<Obj>)> = links.iter().filter_map(joined).collect();
     let mut out = Vec::new();
     for (i, end) in ends.iter().enumerate() {
@@ -372,21 +433,6 @@ fn crowded(store: &Store, a: Obj, links: &BTreeSet<Obj>, literals: &mut BTreeMap
         }
     }
     out
-}
-
-/// The object that `held`, a link's slots, name at `end`; none where they name none, or more than one, as
-/// a file may have it, so which of them the link joins cannot be told.
-fn object_at(store: &Store, held: &[Obj], end: Obj) -> Option<Obj> {
-    let here = held.iter().filter(|s| feature_of(store, **s) == Some(end)).flat_map(|s| values_of(store, *s));
-    // A null says nothing of the object, as in a slot's checks; anything else names one or none told.
-    let named: BTreeSet<Option<Obj>> = here
-        .filter_map(|v| match stored(store, v) {
-            Some(Value::Null) => None,
-            Some(Value::Instance(o) | Value::Literal(o)) => Some(Some(o)),
-            _ => Some(None),
-        })
-        .collect();
-    if named.len() == 1 { named.into_iter().next().flatten() } else { None }
 }
 
 /// The most objects links join to the same ones at an end bounded by `upper` across from `qualifiers`:
@@ -474,18 +520,29 @@ fn path_through(store: &Store, o: Obj, depth: usize) -> crate::effective::Path {
     path_with(store, o, said)
 }
 
-/// `o` as a finding's path says it, on one line: a link as its row in Models, an object by its name or
-/// its header, a slot by its feature, an end without a role by its type, an association without a name
-/// by its ends, a value as a card writes it, cut short; anything else, and what says nothing, by its
+/// `o` as a finding's path says it, on one line: a link as its row in Models, a link object too while
+/// it has no name, an object by its name or its header, a slot by its feature, an end without a role by
+/// its type, an association without a name by its ends, a value as a card writes it, cut short, a card
+/// as what it shows and a note by its text, cut short; anything else, and what says nothing, by its
 /// name or its id.
 fn said(store: &Store, o: Obj) -> String {
+    let unnamed_link = |o| crate::links::is_link(store, o) && archforge_core::name_of(store, o).is_empty();
     let said = match store.class_of(o) {
-        Ok(INSTANCE_SPECIFICATION) if crate::links::by_association(store, o) => crate::links::row_text(store, o),
+        // A link object without a name is told apart from the others of its association class by its ends.
+        Ok(INSTANCE_SPECIFICATION) if crate::links::by_association(store, o) || unnamed_link(o) => crate::links::row_text(store, o),
         Ok(INSTANCE_SPECIFICATION) => crate::links::object_said(store, o),
         Ok(SLOT) => feature_of(store, o).map(|f| crate::links::end_word(store, f)).unwrap_or_default(),
         Ok(PROPERTY) => crate::links::end_word(store, o),
         Ok(ASSOCIATION | ASSOCIATION_CLASS) => crate::links::association_text(store, o),
         Ok(c) if store.universe().conforms(c, TypeRef::Class(VALUE_SPECIFICATION)) => value_said(store, o),
+        // A card as what it shows, a note by its text on one line, cut short.
+        Ok(archforge_diagram::NODE) => match store.get(o, archforge_diagram::node::ELEMENT).ok().and_then(|v| v.as_ref()) {
+            Some(shown) => said(store, shown),
+            None => {
+                let text = store.get(o, archforge_diagram::node::TEXT).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default();
+                cut_short(crate::objects::in_row(&text, VALUE_SHOWN.saturating_add(1)).into_owned())
+            }
+        },
         _ => String::new(),
     };
     if said.is_empty() { crate::applications::name_or_id(store, o) } else { said }
@@ -495,7 +552,11 @@ fn said(store: &Store, o: Obj) -> String {
 /// ellipsis when there are more.
 fn value_said(store: &Store, v: Obj) -> String {
     let more = VALUE_SHOWN.saturating_add(1);
-    let mut text = crate::objects::in_row(&crate::values::show_within(store, v, more), more).into_owned();
+    cut_short(crate::objects::in_row(&crate::values::show_within(store, v, more), more).into_owned())
+}
+
+/// `text` cut to at most [`VALUE_SHOWN`] characters, the last an ellipsis when there are more.
+fn cut_short(mut text: String) -> String {
     if let Some((cut, _)) = text.char_indices().nth(VALUE_SHOWN.saturating_sub(1)).filter(|_| text.chars().nth(VALUE_SHOWN).is_some()) {
         text.truncate(cut);
         text.push('…');
@@ -530,7 +591,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
         &["Object"],
         None,
         concat!(
-            "package: string?; a package's id: what its objects and links, and those of the packages inside it, have provably wrong against the class model; left out or null, the whole model's. Each is {rule, status, subjects, paths, path_names}, ordered by its first path, then by its subjects. The rules: object.slot.type, a value that is none of its attribute's type; object.slot.upper, more values than its upper bound; object.slot.unique, one value twice though it is unique; object.slot.feature, a slot of an attribute none of the object's classifiers has; object.slot.repeated, several slots of one attribute; link.end.type, an object that is no instance of its end's type; link.end.upper, objects linked to more objects than the upper bound of the end across, one linked twice counted once where that end is unique; object.value.type, an object's own value that is of none of its classifiers. The status is violation, or unresolved where a type rule cannot tell, as for an expression or a value of a data type, where only such values repeat, and where an attribute with an upper bound holds one, as it may give no value or several; a missing slot and too few values are never listed\n",
+            "package: string?; a package's id: what its objects and links, and those of the packages inside it, have provably wrong against the class model; left out or null, the whole model's. Each is {rule, status, subjects, paths, path_names}, ordered by its first path, then by its subjects. The rules: object.slot.type, a value that is none of its attribute's type; object.slot.upper, more values than its upper bound; object.slot.unique, one value twice though it is unique; object.slot.feature, a slot of an attribute none of the object's classifiers has; object.slot.repeated, several slots of one attribute; link.end.type, an object that is no instance of its end's type; link.end.upper, objects linked to more objects than the upper bound of the end across, one linked twice counted once where that end is unique; link.end.shape, a link's end with several slots, or with one that does not hold one value naming an object, which the link and slot commands refuse to act on but to set whole; an end without a slot is not given yet and never listed; link.end.line, a line of a link on a diagram that ends at another object than its end holds; object.value.type, an object's own value that is of none of its classifiers. The status is violation, or unresolved where a type rule cannot tell, as for an expression or a value of a data type, where only such values repeat, and where an attribute with an upper bound holds one, as it may give no value or several; a missing slot and too few values are never listed\n",
             "cursor: string?; the next_cursor an earlier page gave, passed back as it was given, to continue from there; refused when it is no such cursor or one of another listing, and as ExpiredResult when the model changed since it was given (an undo or a redo included) or it was given in another session; left out or null, the first page\n",
             "page_size: integer = 100, 1..100; the most findings the page holds"
         ),

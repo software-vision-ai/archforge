@@ -241,12 +241,23 @@ fn shown_by(store: &Store, element: Obj) -> Option<Obj> {
 }
 
 /// The element of the leg of each end of `shown`, an n-ary association or a link of one, by the
-/// end's place: the association's end, or the link's slot for it.
+/// end's place: the association's end, or each of the link's slots for it, whatever it holds, as a
+/// merge may empty one, give it a second value or a second slot, so that each leg keeps its handle.
 fn legs(store: &Store, shown: Obj) -> Vec<(usize, Obj)> {
     if nary::is_nary(store, shown) {
         return nary::ends(store, shown).into_iter().enumerate().collect();
     }
-    archforge_uml::links::end_slots(store, shown).into_iter().enumerate().filter_map(|(i, slot)| Some((i, slot?))).collect()
+    let ends = archforge_uml::links::association_of(store, shown).map(|a| nary::ends(store, a)).unwrap_or_default();
+    let slots = |(i, end): (usize, Obj)| archforge_uml::links::slots_of_end(store, shown, end).into_iter().map(move |s| (i, s));
+    ends.into_iter().enumerate().flat_map(slots).collect()
+}
+
+/// The id of the handle of a leg of the end at place `i`, the `k`th of that end's on the diagram:
+/// `workspace.canvas.leg-end.<i>` for its first, and `.<k>` after it for each more, as a file may draw
+/// a link or an association twice on one diagram, or give an end of a link two slots, so that no
+/// handle takes another's place.
+fn leg_handle_id(i: usize, k: usize) -> String {
+    if k == 0 { format!("workspace.canvas.leg-end.{i}") } else { format!("workspace.canvas.leg-end.{i}.{k}") }
 }
 
 // Drawing.
@@ -326,7 +337,7 @@ pub(crate) fn finish(cx: &mut Ctx, d: Obj) {
     let store = session.doc();
     let Some(diagram) = uuid(store, d) else { return };
     let picked: Vec<Uuid> = ends.iter().map(|e| e.node).collect();
-    let Some(place) = diamond_place(&cards(store, &picked)) else { return };
+    let Some(place) = diamond_place(&cards(store, session.view(), &picked)) else { return };
     let classes: Vec<String> = ends.iter().map(|e| e.class.to_string()).collect();
     let nodes: Vec<String> = ends.iter().map(|e| e.node.to_string()).collect();
     let out = session.batch(&tr("Add n-ary association"), |b| {
@@ -518,8 +529,8 @@ fn draw_draft(cx: &Ctx, paint: &egui::Painter, p: &Palette, view: View, d: Obj, 
     Preview { nodes: &nodes, texts: &texts, diamond_from: 2, takes: &takes }.draw(cx, paint, p, view, d, pointer);
 }
 
-pub(crate) fn cards(store: &Store, nodes: &[Uuid]) -> Vec<archforge_diagram::Rect> {
-    nodes.iter().filter_map(|n| store.by_uuid(*n)).map(|n| archforge_diagram::grid::bounds_of(store, n)).collect()
+pub(crate) fn cards(store: &Store, notations: &archforge_diagram::ProjectView, nodes: &[Uuid]) -> Vec<archforge_diagram::Rect> {
+    nodes.iter().filter_map(|n| store.by_uuid(*n)).map(|n| archforge_diagram::grid::drawn_bounds(store, notations, n)).collect()
 }
 
 /// A figure drawn click by click, as the canvas previews it (A3), nothing of it in the model: a
@@ -548,7 +559,7 @@ impl Preview<'_> {
             let (x, y) = view.to_canvas(at);
             match archforge_shell_api::editing::hit(store, notations, &grid, x, y) {
                 Some(archforge_diagram::Hit::Node(n)) if (self.takes)(uuid(store, n)?) => {
-                    Some(view.rect(&archforge_diagram::grid::bounds_of(store, n)))
+                    Some(view.rect(&archforge_diagram::grid::drawn_bounds(store, notations, n)))
                 }
                 _ => None,
             }
@@ -556,7 +567,7 @@ impl Preview<'_> {
         if let Some(t) = target {
             paint.rect_stroke(t.expand(3.0), 6.0, Stroke::new(2.0, p.accent), StrokeKind::Outside);
         }
-        let units = cards(store, self.nodes);
+        let units = cards(store, notations, self.nodes);
         let rects: Vec<Rect> = units.iter().map(|r| view.rect(r)).collect();
         if rects.len() < self.diamond_from {
             let towards = |from: Pos2| pointer.map(|at| target.map_or(at, |t| exit_point(t, from)));
@@ -647,8 +658,9 @@ fn selected(cx: &Ctx) -> Option<Obj> {
 /// drags onto another class or object; the diamond's end does not move.
 fn leg_handles(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, view: View, d: Obj) {
     let Some(a) = selected(cx) else { return };
-    let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
-    let grid = archforge_diagram::Grid::build(store, d);
+    let Some(session) = cx.session.as_ref() else { return };
+    let store = session.doc();
+    let grid = archforge_shell_api::canvas::grid(store, session.view(), d);
     let hint = crate::uml_ui::moves_end(store, a);
     let mut handles: Vec<(usize, Uuid, Pos2, Pos2)> = Vec::new();
     for (i, end) in legs(store, a) {
@@ -664,14 +676,17 @@ fn leg_handles(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, view: View, d:
         }
     }
     let paint = ui.painter().with_clip_rect(r);
+    let mut seen: Vec<usize> = Vec::new();
     for (i, end, at, fixed) in handles {
+        let k = seen.iter().filter(|x| **x == i).count();
+        seen.push(i);
         if !r.contains(at) {
             continue;
         }
         let radius = archforge_shell_api::canvas::END_HANDLE;
         paint.circle_filled(at, radius, p.surface);
         paint.circle_stroke(at, radius, Stroke::new(1.5, p.accent));
-        let id = format!("workspace.canvas.leg-end.{i}");
+        let id = leg_handle_id(i, k);
         let handle = Rect::from_center_size(at, Vec2::splat(12.0));
         widgets::record_visible(ui, cx.registry, &id, "button", handle);
         let resp = ui
@@ -1464,7 +1479,7 @@ pub fn put_recommends(cx: &mut Ctx, drawn: bool) -> Result<std::collections::BTr
             let rects: Vec<archforge_diagram::Rect> = [&customer_node, &product_node, &catalog_node]
                 .iter()
                 .filter_map(|n| Uuid::parse(n).and_then(|u| store.by_uuid(u)))
-                .map(|n| archforge_diagram::grid::bounds_of(store, n))
+                .map(|n| archforge_diagram::grid::drawn_bounds(store, session.view(), n))
                 .collect();
             diamond_place(&rects).ok_or("the diamond's place")?
         };

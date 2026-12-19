@@ -464,6 +464,35 @@ fn a_flush_row_starts_at_the_cards_inset() {
     assert_eq!(starts(vec![Row::plain("age".into()), Row::plain("age".into())], 1.0, 98.0), [at("+ 2 more", CARD_TEXT)]);
 }
 
+/// A card as wide as a row needs, worked out without a font ([`Row::width`]), shows the row whole in
+/// the real one at every zoom that draws rows, whatever its lead, a value's and a linked row's too, as
+/// a link object's card is widened for a value set on it (AR-946).
+#[test]
+fn a_card_as_wide_as_a_rows_width_shows_it_whole_in_the_real_font() {
+    let h = harness(ThemeKind::Light);
+    let valued = |text: &str, lead: Lead| Row { lead, value_at: text.find(" = "), ..Row::plain(text.into()) };
+    let rows = [
+        valued("salary = 52000", Lead::Flush),
+        valued("salary = 52000", Lead::Room),
+        valued("employee = theLongestNamedEmployeeOfTheYear", Lead::Flush),
+        valued("^name = \"Don\"", Lead::Flush),
+        valued("WWMMWW = 1234567890", Lead::Room),
+        valued("illi = ill", Lead::Flush),
+        valued("клиент = Работник", Lead::Flush),
+        Row { linked: true, ..valued("owner = jim", Lead::Room) },
+        Row::plain("+ id : Integer [0..1]".into()),
+    ];
+    for row in rows {
+        let width = row.width().ceil();
+        for z in [0.5, 0.51, 0.6, 0.64, 0.8, 1.0, 1.25, 1.5625, 2.0, 3.3, 4.0] {
+            let rect = egui::Rect::from_min_size(egui::pos2(40.0, 40.0), egui::vec2(width, 200.0) * z);
+            let d = drawn(&h, &card(instance("", &["Job"]), vec![vec![row.clone()]]), rect, z, palette(false));
+            let said: Vec<String> = d.texts.iter().map(|(_, s)| s.iter().map(|s| s.0.as_str()).collect()).collect();
+            assert!(said.contains(&row.text), "{:?} cut at {z} in {width}: {said:?}", row.text);
+        }
+    }
+}
+
 /// A row with a value too wide for its card keeps both in sight, at every zoom and down to the narrowest
 /// card: the value is cut, inside a word too, filling the card up to its inset, where what is before it
 /// leaves it a few characters; else that is shortened to its start and its end, and a short value stays whole.

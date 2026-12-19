@@ -9,7 +9,7 @@
 
 use std::collections::BTreeMap;
 
-use archforge_diagram::grid::bounds_of;
+use archforge_diagram::grid::{bounds_of, drawn_bounds};
 use archforge_diagram::{Grid, Hit, ProjectView, node};
 use archforge_mof::{Obj, Store, Uuid};
 use egui::{Pos2, Rect, Stroke, StrokeKind, Vec2, pos2, vec2};
@@ -85,7 +85,7 @@ pub(crate) fn select_all(shell: &mut Shell, d: Obj) {
     let mut ids: Vec<Uuid> = Vec::new();
     let boxes =
         nodes_of(store, d).into_iter().flat_map(|top| archforge_diagram::node_tree(store, top)).map(|n| node_target(store, session.view(), n));
-    let lines: Vec<Obj> = Grid::build(store, d).lines().map(|(e, _)| line_target(store, session.view(), e)).collect();
+    let lines: Vec<Obj> = crate::canvas::grid(store, session.view(), d).lines().map(|(e, _)| line_target(store, session.view(), e)).collect();
     let labels = crate::kinds::kind_of(shell, store, d).map(|k| k.also_selects(store, &lines)).unwrap_or_default();
     for id in boxes.chain(lines).chain(labels).filter_map(|o| uuid(store, o)) {
         if !ids.contains(&id) {
@@ -143,7 +143,7 @@ fn single_selected(store: &Store, notations: &ProjectView, d: Obj, selection: &[
 /// The corner handle of the selected node under `pos`, if any.
 fn handle_at(store: &Store, notations: &ProjectView, d: Obj, selection: &[Obj], view: View, pos: Pos2) -> Option<(Obj, Corner)> {
     let n = single_selected(store, notations, d, selection).filter(|n| !notations.node_is_label(store, *n))?;
-    let ring = view.rect(&bounds_of(store, n)).expand(4.0);
+    let ring = view.rect(&drawn_bounds(store, notations, n)).expand(4.0);
     let corners = [
         (Corner::TopLeft, ring.left_top()),
         (Corner::TopRight, ring.right_top()),
@@ -153,8 +153,33 @@ fn handle_at(store: &Store, notations: &ProjectView, d: Obj, selection: &[Obj], 
     corners.into_iter().find(|(_, c)| (*c - pos).length() <= HANDLE_REACH).map(|(corner, _)| (n, corner))
 }
 
-/// The rectangle a resize by `corner` gives, in diagram units, never smaller than the rule's least.
-fn resized(base: Rect, corner: Corner, delta: Vec2) -> Rect {
+/// The rectangle in diagram units the node `id` is stored at to be drawn as `drawn`, a resize from
+/// `base`, where it was drawn: its height the one that draws that tall
+/// ([`archforge_diagram::grid::stored_height`]), never below the rule's least, so the card's foot
+/// follows the pointer that drags its handle. A drag that leaves the drawn height as it was keeps the
+/// stored one, which several stored heights may draw alike, so the card goes back to it once its
+/// lines give no rows back.
+fn stored_of(store: &Store, notations: &ProjectView, id: Uuid, base: Rect, drawn: Rect) -> Rect {
+    let Some(n) = store.by_uuid(id) else { return drawn };
+    let height = if (drawn.height() - base.height()).abs() < 0.5 {
+        bounds_of(store, n).height
+    } else {
+        archforge_diagram::grid::stored_height(store, notations, n, f64::from(drawn.height()), 1.0).max(MIN_SIZE)
+    };
+    Rect::from_min_size(drawn.min, vec2(drawn.width(), height as f32))
+}
+
+/// The least size the node `id` is drawn at in diagram units: the rule's least, as tall as a node
+/// stored that tall is drawn ([`archforge_diagram::grid::drawn_height`]), so a resize that reaches it
+/// stops there with the far edge where it was.
+fn least_drawn(store: &Store, notations: &ProjectView, id: Uuid) -> Vec2 {
+    let height = store.by_uuid(id).map_or(MIN_SIZE, |n| archforge_diagram::grid::drawn_height(store, notations, n, MIN_SIZE, 1.0));
+    vec2(MIN_SIZE as f32, height as f32)
+}
+
+/// The drawn rectangle a resize by `corner` gives, in diagram units, never smaller than `least`, the
+/// edge across from the handle held where it was.
+fn resized(base: Rect, corner: Corner, delta: Vec2, least: Vec2) -> Rect {
     let (mut min, mut max) = (base.min, base.max);
     match corner {
         Corner::TopLeft => min += delta,
@@ -168,12 +193,11 @@ fn resized(base: Rect, corner: Corner, delta: Vec2) -> Rect {
         }
         Corner::BottomRight => max += delta,
     }
-    let least = MIN_SIZE as f32;
-    if max.x - min.x < least {
-        if matches!(corner, Corner::TopLeft | Corner::BottomLeft) { min.x = max.x - least } else { max.x = min.x + least }
+    if max.x - min.x < least.x {
+        if matches!(corner, Corner::TopLeft | Corner::BottomLeft) { min.x = max.x - least.x } else { max.x = min.x + least.x }
     }
-    if max.y - min.y < least {
-        if matches!(corner, Corner::TopLeft | Corner::TopRight) { min.y = max.y - least } else { max.y = min.y + least }
+    if max.y - min.y < least.y {
+        if matches!(corner, Corner::TopLeft | Corner::TopRight) { min.y = max.y - least.y } else { max.y = min.y + least.y }
     }
     Rect::from_min_max(min, max)
 }
@@ -181,9 +205,10 @@ fn resized(base: Rect, corner: Corner, delta: Vec2) -> Rect {
 /// The screen rectangles of the nodes a gesture moves or resizes, as the canvas previews them.
 pub(crate) fn preview_rects(shell: &Shell, view: View, pointer: Option<Pos2>) -> BTreeMap<Uuid, Rect> {
     let mut out = BTreeMap::new();
-    let (Some(store), Some(gesture), Some(pointer)) = (shell.session.as_ref().map(|s| s.doc()), shell.canvas.gesture.as_ref(), pointer) else {
+    let (Some(session), Some(gesture), Some(pointer)) = (shell.session.as_ref(), shell.canvas.gesture.as_ref(), pointer) else {
         return out;
     };
+    let store = session.doc();
     if !pointer.is_finite() {
         return out;
     }
@@ -192,12 +217,16 @@ pub(crate) fn preview_rects(shell: &Shell, view: View, pointer: Option<Pos2>) ->
             let delta = pointer - *from;
             for id in nodes {
                 if let Some(n) = store.by_uuid(*id) {
+                    // A preview of the stored rect the move writes; the canvas draws it grown as the
+                    // node is (`canvas::node_rect`).
                     out.insert(*id, view.rect(&bounds_of(store, n)).translate(delta));
                 }
             }
         }
         Gesture::Resize { node, corner, base, from } => {
-            let r = resized(*base, *corner, (pointer - *from) / view.zoom);
+            // The stored rect the resize writes, which the canvas draws as tall as the pointer reaches.
+            let drawn = resized(*base, *corner, (pointer - *from) / view.zoom, least_drawn(store, session.view(), *node));
+            let r = stored_of(store, session.view(), *node, *base, drawn);
             out.insert(*node, Rect::from_min_size(view.to_screen(r.left() as f64, r.top() as f64), r.size() * view.zoom));
         }
         Gesture::Marquee { .. }
@@ -428,7 +457,7 @@ fn decide(
                 if let Some((n, corner)) = handle_at(store, notations, d, selection, view, from)
                     && let Some(id) = uuid(store, n)
                 {
-                    return Action::Start(Gesture::Resize { node: id, corner, base: unit_rect(store, n), from }, None);
+                    return Action::Start(Gesture::Resize { node: id, corner, base: unit_rect(store, notations, n), from }, None);
                 }
                 // Such a label moves on this diagram alone: its node when it has one, else the
                 // diagram's kind places it where it is let go.
@@ -534,7 +563,7 @@ fn decide(
                 && let Some(entity) = part_of_node(kind, store, n)
                 && let (Some(node), Some(entity_id)) = (uuid(store, n), uuid(store, entity))
             {
-                let rect = view.rect(&bounds_of(store, n));
+                let rect = view.rect(&drawn_bounds(store, notations, n));
                 let y_units = (pos.y - rect.top()) / view.zoom;
                 if y_units < CARD_HEADER {
                     return Action::Rename(node, entity_id);
@@ -719,11 +748,12 @@ fn commit(shell: &mut Shell, view: View, d: Obj, pointer: Option<Pos2>, shift: b
             }
         }
         Gesture::Resize { node, corner, base, from } => {
-            let r = resized(base, corner, (pointer - from) / view.zoom);
-            if (r.min - base.min).length() < DRAG_MIN && (r.size() - base.size()).length() < DRAG_MIN {
+            let Some(session) = shell.session.as_mut() else { return };
+            let drawn = resized(base, corner, (pointer - from) / view.zoom, least_drawn(session.doc(), session.view(), node));
+            if (drawn.min - base.min).length() < DRAG_MIN && (drawn.size() - base.size()).length() < DRAG_MIN {
                 return;
             }
-            let Some(session) = shell.session.as_mut() else { return };
+            let r = stored_of(session.doc(), session.view(), node, base, drawn);
             let node = node.to_string();
             let (dx, dy) = ((r.left() - base.left()) as f64, (r.top() - base.top()) as f64);
             let (w, h) = (r.width() as f64, r.height() as f64);
@@ -824,7 +854,7 @@ fn commit(shell: &mut Shell, view: View, d: Obj, pointer: Option<Pos2>, shift: b
             let store = session.doc();
             let mut ids: Vec<Uuid> = if shift { session.view().selection.iter().filter_map(|o| uuid(store, *o)).collect() } else { Vec::new() };
             for n in nodes_of(store, d) {
-                if view.rect(&bounds_of(store, n)).intersects(area)
+                if view.rect(&drawn_bounds(store, session.view(), n)).intersects(area)
                     && let Some(id) = uuid(store, node_target(store, session.view(), n))
                     && !ids.contains(&id)
                 {
@@ -844,10 +874,11 @@ fn link_target(shell: &Shell, view: View, d: Obj, at: Pos2) -> Option<Uuid> {
     if let Some(n) = node_at(shell, view, d, at) {
         return Some(n);
     }
-    let store = shell.session.as_ref()?.doc();
+    let session = shell.session.as_ref()?;
+    let store = session.doc();
     let (x, y) = view.to_canvas(at);
     let shows_element = |e: Obj| store.get(e, archforge_diagram::edge::ELEMENT).ok().and_then(|v| v.as_ref()).is_some();
-    archforge_diagram::Grid::build(store, d).hit_edge(x, y, shows_element).and_then(|e| uuid(store, e))
+    crate::canvas::grid(store, session.view(), d).hit_edge(x, y, shows_element).and_then(|e| uuid(store, e))
 }
 
 /// Whether the selection is one note link; it is removed (Delete), and true is given.
@@ -916,8 +947,10 @@ fn node_at(shell: &Shell, view: View, d: Obj, at: Pos2) -> Option<Uuid> {
     let store = session.doc();
     let kind = crate::kinds::kind_of(shell, store, d);
     let grid = crate::canvas::grid(store, session.view(), d);
-    let mut under: Vec<Obj> =
-        nodes_of(store, d).into_iter().filter(|n| part_of_node(kind, store, *n).is_some() && view.rect(&bounds_of(store, *n)).contains(at)).collect();
+    let mut under: Vec<Obj> = nodes_of(store, d)
+        .into_iter()
+        .filter(|n| part_of_node(kind, store, *n).is_some() && view.rect(&drawn_bounds(store, session.view(), *n)).contains(at))
+        .collect();
     grid.sort_drawn(&mut under);
     on_top(shell, store, &grid, under.last().copied(), at).filter(|n| part_of_node(kind, store, *n).is_some()).and_then(|n| uuid(store, n))
 }
@@ -1069,16 +1102,15 @@ pub(crate) fn overlays(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rec
         && let Some(kind) = kind
         && let Some(pointer) = ui.input(|i| i.pointer.hover_pos())
     {
-        let target = node_at(shell, view, d, pointer).and_then(|id| shell.session.as_ref()?.doc().by_uuid(id)).map(|n| {
-            let store = shell.session.as_ref().map(|s| s.doc());
-            store.map(|s| view.rect(&bounds_of(s, n))).unwrap_or(Rect::NOTHING)
-        });
+        let target = node_at(shell, view, d, pointer)
+            .and_then(|id| shell.session.as_ref()?.doc().by_uuid(id))
+            .map(|n| shell.session.as_ref().map(|s| view.rect(&drawn_bounds(s.doc(), s.view(), n))).unwrap_or(Rect::NOTHING));
         kind.live_line(&shell.cx_ref(), &paint, p, view, from_node, pointer, target);
     }
     // A note link being drawn: dashed from the note to the pointer.
     if let Some(Gesture::LinkNote { note }) = shell.canvas.gesture
         && let Some(pointer) = ui.input(|i| i.pointer.hover_pos())
-        && let Some(rect) = shell.session.as_ref().and_then(|s| s.doc().by_uuid(note).map(|n| view.rect(&bounds_of(s.doc(), n))))
+        && let Some(rect) = shell.session.as_ref().and_then(|s| s.doc().by_uuid(note).map(|n| view.rect(&drawn_bounds(s.doc(), s.view(), n))))
     {
         let start = crate::canvas::exit_point(rect, pointer);
         let z = view.zoom;
@@ -1094,7 +1126,7 @@ pub(crate) fn overlays(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rec
         let stroke = Stroke::new((1.2 * z).clamp(1.0, 2.5), p.accent);
         paint.extend(egui::Shape::dashed_line(&[fixed, pointer], stroke, 5.0 * z.max(0.5), 4.0 * z.max(0.5)));
         let target = node_at(shell, view, d, pointer).and_then(|id| shell.session.as_ref()?.doc().by_uuid(id));
-        if let Some(rect) = target.and_then(|n| shell.session.as_ref().map(|s| view.rect(&bounds_of(s.doc(), n)))) {
+        if let Some(rect) = target.and_then(|n| shell.session.as_ref().map(|s| view.rect(&drawn_bounds(s.doc(), s.view(), n)))) {
             paint.rect_stroke(rect.expand(3.0), 6.0, Stroke::new(2.0, p.accent), StrokeKind::Outside);
         }
     }
@@ -1119,7 +1151,7 @@ pub(crate) fn overlays(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rec
                 .filter(|n| is_selected(store, s.view(), selection, *n))
                 .filter_map(|n| {
                     let id = uuid(store, n)?;
-                    Some((n, id, overrides.get(&id).copied().unwrap_or_else(|| view.rect(&bounds_of(store, n)))))
+                    Some((n, id, archforge_shell_api::canvas::node_rect(store, s.view(), &view, overrides, n)))
                 })
                 .collect();
             let single = match selected.as_slice() {
@@ -1132,7 +1164,8 @@ pub(crate) fn overlays(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rec
                 _ => None,
             };
             let many: Vec<(Uuid, Rect)> = if selected.len() >= 2 { selected.iter().map(|(_, id, rect)| (*id, *rect)).collect() } else { Vec::new() };
-            let rename_rect = shell.canvas.rename.as_ref().and_then(|rn| store.by_uuid(rn.node)).map(|n| view.rect(&bounds_of(store, n)));
+            let rename_rect =
+                shell.canvas.rename.as_ref().and_then(|rn| store.by_uuid(rn.node)).map(|n| view.rect(&drawn_bounds(store, s.view(), n)));
             (single, many, rename_rect, note)
         }
         None => (None, Vec::new(), None, None),
@@ -1161,10 +1194,9 @@ pub(crate) fn overlays(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rec
         rename_field(shell, ui, p, rect, view.zoom);
     }
     crate::notation_ui::overlays(shell, ui, Layer::Rows, &on);
-    let note_rect = shell
-        .session
-        .as_ref()
-        .and_then(|s| shell.canvas.note_edit.as_ref().and_then(|ne| s.doc().by_uuid(ne.node)).map(|n| view.rect(&bounds_of(s.doc(), n))));
+    let note_rect = shell.session.as_ref().and_then(|s| {
+        shell.canvas.note_edit.as_ref().and_then(|ne| s.doc().by_uuid(ne.node)).map(|n| view.rect(&drawn_bounds(s.doc(), s.view(), n)))
+    });
     if let Some(rect) = note_rect {
         note_field(shell, ui, p, rect, view.zoom);
     }
@@ -1175,14 +1207,15 @@ pub(crate) fn overlays(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rec
     keyboard(shell, ui, d);
 }
 
-/// The selected line element of `d`, the route of its line there and its ends' marks, when one
-/// line is selected.
+/// The selected line element of `d`, the route of each line of it drawn there and its ends' marks,
+/// when one line is selected: every line of it, as a file or a merge may draw an element twice on one
+/// diagram, each keeping its handles; a line the canvas cannot route left out.
 fn selected_line(
     store: &Store,
     view: &archforge_diagram::ProjectView,
     d: Obj,
     selection: &[Obj],
-) -> Option<(Uuid, Vec<(f64, f64)>, [archforge_diagram::figure::EndMark; 2])> {
+) -> Option<(Uuid, Vec<Vec<(f64, f64)>>, [archforge_diagram::figure::EndMark; 2])> {
     let [element] = selection else { return None };
     // Its notation says whether its line has handles: a leg of a figure drawn on a node moves only
     // its far end, by its own handle; a card's element has no line, but an element drawn as both a
@@ -1191,16 +1224,22 @@ fn selected_line(
         return None;
     }
     let (_, edges, _) = archforge_diagram::views_of(store, *element);
-    let edge = edges.into_iter().find(|e| store.container(*e).ok().flatten().is_some_and(|(c, _)| c == d))?;
-    let route = Grid::build(store, d).line(edge)?.to_vec();
+    let grid = crate::canvas::grid(store, view, d);
+    let here = edges.into_iter().filter(|e| store.container(*e).ok().flatten().is_some_and(|(c, _)| c == d));
+    let routes: Vec<Vec<(f64, f64)>> = here.filter_map(|e| Some(grid.line(e)?.to_vec())).collect();
+    if routes.is_empty() {
+        return None;
+    }
     let line = view.of_element(store, *element).and_then(|n| n.line(store, *element)).unwrap_or_default();
-    Some((uuid(store, *element)?, route, [line.ends[0].mark, line.ends[1].mark]))
+    Some((uuid(store, *element)?, routes, [line.ends[0].mark, line.ends[1].mark]))
 }
 
 /// A selected line's two end handles, each on the line clear of its end's mark so the mark shows
 /// whole, on the end itself where it has none, the two kept apart on screen
 /// ([`crate::canvas::end_handles_at`]): each drags onto another element to move that end there, and
-/// says so on hover in the words of `kind`; a line it has none for shows no handles.
+/// says so on hover in the words of `kind`; a line it has none for shows no handles. An element drawn
+/// twice on the diagram has handles on each of its lines, `workspace.canvas.line-end.source` and
+/// `.target` on the first, with `.<k>` after them on the `k`th after it.
 #[allow(clippy::too_many_arguments, reason = "the handles sit on a line over the canvas, for its kind")]
 fn line_ends(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, view: View, d: Obj, kind: &'static dyn crate::kinds::DiagramKind) {
     if shell.looking_only() || shell.canvas.inspecting_effective() {
@@ -1211,15 +1250,34 @@ fn line_ends(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, view: View,
         let hint = kind.reconnects(s.doc(), s.doc().by_uuid(element)?)?;
         Some((element, route, marks, hint))
     });
-    let Some((element, route, marks, hint)) = shown else { return };
+    let Some((element, routes, marks, hint)) = shown else { return };
+    for (k, route) in routes.iter().enumerate() {
+        line_end_handles(shell, ui, p, r, view, (element, k), route, marks, &hint);
+    }
+}
+
+/// The two end handles of the `k`th line of `element` drawn on the diagram, along `route`
+/// ([`line_ends`]).
+#[allow(clippy::too_many_arguments, reason = "the handles sit on one line over the canvas, for its element")]
+fn line_end_handles(
+    shell: &mut Shell,
+    ui: &egui::Ui,
+    p: &Palette,
+    r: Rect,
+    view: View,
+    (element, k): (Uuid, usize),
+    route: &[(f64, f64)],
+    marks: [archforge_diagram::figure::EndMark; 2],
+    hint: &str,
+) {
     let mut screen: Vec<Pos2> = route.iter().map(|(x, y)| view.to_screen(*x, *y)).collect();
     // An end a kind moved off its node's border in the last frame starts where it moved to.
     let n = screen.len();
-    for k in [0, n.saturating_sub(1)] {
-        if let Some(at) = screen.get(k).copied()
+    for i in [0, n.saturating_sub(1)] {
+        if let Some(at) = screen.get(i).copied()
             && let Some((_, outer)) = shell.canvas.moved_ends.iter().find(|(from, _)| (*from - at).length() < 0.5)
         {
-            screen[k] = *outer;
+            screen[i] = *outer;
         }
     }
     let (Some(a), Some(b)) = (screen.first().copied(), screen.last().copied()) else { return };
@@ -1234,12 +1292,13 @@ fn line_ends(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, view: View,
         let radius = crate::canvas::END_HANDLE;
         paint.circle_filled(at, radius, p.surface);
         paint.circle_stroke(at, radius, Stroke::new(1.5, p.accent));
-        let id = format!("workspace.canvas.line-end.{}", if source { "source" } else { "target" });
+        let side = if source { "source" } else { "target" };
+        let id = if k == 0 { format!("workspace.canvas.line-end.{side}") } else { format!("workspace.canvas.line-end.{side}.{k}") };
         widgets::record_visible(ui, &mut shell.registry, &id, "button", handle);
         let resp = ui
             .interact(handle.expand(2.0), widgets::egui_id(&id), egui::Sense::click_and_drag())
             .on_hover_cursor(egui::CursorIcon::Crosshair)
-            .on_hover_text(hint.as_str());
+            .on_hover_text(hint);
         if resp.drag_started_by(egui::PointerButton::Primary)
             && let Some(at) = shell.session.as_ref().map(|s| s.token())
         {

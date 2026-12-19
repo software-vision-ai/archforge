@@ -1270,8 +1270,8 @@ fn what_links_stand_in_the_way_of_is_said_in_the_chosen_language() {
 }
 
 /// A link refused is said from its reason in the chosen language: another number of objects than
-/// its association has ends, an object of another classifier at an end, an element that is no
-/// object, and an association class, whose link is an object too (AR-964).
+/// its association has ends, an object of another classifier at an end, and an element that is no
+/// object (AR-964).
 #[test]
 fn a_link_refused_is_said_in_the_chosen_language() {
     use archforge_engine::{EndMisfit, Reason};
@@ -1280,14 +1280,9 @@ fn a_link_refused_is_said_in_the_chosen_language() {
     let count = Reason::EndCount { association: "father/son".into(), ends: 2, given: 1 };
     let misfit = Reason::EndMisfit(Box::new(EndMisfit { object: "rex".into(), end: "son".into(), ty: "Person".into() }));
     let no_object = Reason::NotAnObject { name: "Person".into(), kind: "class" };
-    let link_object = Reason::LinkObject { name: "Line".into() };
     assert_eq!(said(&count).as_deref(), Some("A link of father/son has an object at each of its 2 ends."));
     assert_eq!(said(&misfit).as_deref(), Some("rex is not an instance of Person, the type of the end son."));
     assert_eq!(said(&no_object).as_deref(), Some("Person is a class, not an object."));
-    assert_eq!(
-        said(&link_object).as_deref(),
-        Some("Line is an association class. Its link would be an object too, which Archforge does not make yet.")
-    );
     set_language("fr");
     assert_eq!(said(&misfit).as_deref(), Some("rex n’est pas une instance de Person, le type de l’extrémité son."));
     assert_eq!(said(&no_object).as_deref(), Some("Person est une classe, pas un objet."));
@@ -1301,7 +1296,7 @@ fn a_link_refused_is_said_in_the_chosen_language() {
 /// given classifiers its type does not take (AR-955).
 #[test]
 fn a_slot_refused_is_said_in_the_chosen_language() {
-    use archforge_engine::{Reason, SlotNames, SlotRule, ValueMisfit, Values};
+    use archforge_engine::{EndMend, Reason, SlotNames, SlotRule, ValueMisfit, Values};
     let _tc = context();
     let said = |reason: &Reason| archforge_shell_api::panels::said(UIS, reason);
     let slot = |why| Reason::SlotRefused { object: "don : Person".into(), feature: "age".into(), why };
@@ -1316,6 +1311,9 @@ fn a_slot_refused_is_said_in_the_chosen_language() {
         (slot(SlotRule::HasSeveral), "The object don : Person has several slots for age. Clear them first."),
         (slot(SlotRule::HasNone), "The object don : Person has no slot for age, so there is nothing to clear."),
         (slot(SlotRule::HasNoneToShow), "The object don : Person has no slot for age, so there is no type to show."),
+        (slot(SlotRule::EndShape(EndMend::Clear)), "The link object don : Person has several slots for its end age. Clear them first."),
+        (slot(SlotRule::EndShape(EndMend::Redraw)), "The link don : Person has several slots for its end age. Remove the link and draw it again."),
+        (slot(SlotRule::EndShape(EndMend::Set)), "The link don : Person does not name exactly one object at age. Set that end first."),
         (values(ValueMisfit::Missing), "No value of age is given. Give one, or clear its slot."),
         (values(ValueMisfit::NullAmongValues), "Null stands alone: age is null or holds values, never both."),
         (objects(no_object()), "No object has the name or the id bill. Give an object without a name by its id."),
@@ -5776,6 +5774,22 @@ fn the_search_lists_each_link_by_its_ends_and_shows_its_first_object() {
     assert_eq!(instances.len(), 6 + 2 + 4 + 1, "the model holds the application besides the objects and links");
     let listed = instances.iter().filter(|o| UmlUi.entry(st, **o).is_some()).count();
     assert_eq!(listed, 6 + 2 + 4, "every object and link is listed, the application never");
+}
+
+/// A link whose first end a merge emptied, chosen in the search, brings into view the object the
+/// next end names, so that it is still found on a diagram (AR-946).
+#[test]
+fn a_link_whose_first_end_names_no_object_shows_its_next_ends_object() {
+    let (mut tc, ids) = links_model();
+    let link = ids["don-jim"];
+    slots::filed(&mut tc, 7, |st| {
+        let first = archforge_uml::links::end_slots(st, st.by_uuid(link).unwrap())[0].unwrap();
+        for v in st.list(first, archforge_uml::slot::VALUE).unwrap() {
+            st.destroy(v.as_ref().unwrap()).unwrap();
+        }
+    });
+    let st = tc.session.as_ref().unwrap().doc();
+    assert_eq!(UmlUi.shown(st, st.by_uuid(link).unwrap()), st.by_uuid(ids["jim"]), "jim, at its second end");
 }
 
 // A classifier's instances in its Properties (AR-970).

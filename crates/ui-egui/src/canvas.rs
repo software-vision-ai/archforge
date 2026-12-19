@@ -11,8 +11,7 @@
 //! 200 by 156 at 16 px from the right and 14 px above the status bar, the toolbar 342 by 50 at
 //! the bottom centre. The grid dots sit 32 units apart and thin out as the zoom falls.
 
-use archforge_diagram::figure::{CardTitle, EndMark, Lead, Tone};
-use archforge_diagram::grid::bounds_of;
+use archforge_diagram::figure::{CardTitle, EndMark, LINK_ROOM, Lead, Tone};
 use archforge_diagram::{DIAGRAM, Grid, LabelPlace, diagram, edge, label, node};
 use archforge_mof::{Obj, Store, Uuid, Value};
 use egui::{Pos2, Rect, Sense, Stroke, StrokeKind, Vec2, pos2, vec2};
@@ -352,6 +351,21 @@ fn tab_label(paint: &egui::Painter, p: &Palette, plain: &str, effective: bool) -
     (fmt(&words, &[("diagram", plain)]), vec![around(before), name, around(after)])
 }
 
+/// Where the figure `o` is drawn, in diagram units: a node where it is drawn
+/// ([`archforge_diagram::grid::drawn_bounds`]), a line the box around its route as the canvas draws
+/// it ([`archforge_shell_api::canvas::grid`]); none for a line the canvas cannot draw.
+fn figure_bounds(store: &Store, notations: &archforge_diagram::ProjectView, o: Obj) -> Option<archforge_diagram::Rect> {
+    if store.class_of(o).ok() != Some(archforge_diagram::EDGE) {
+        return Some(archforge_diagram::grid::drawn_bounds(store, notations, o));
+    }
+    let d = archforge_diagram::diagram_of(store, o)?;
+    let grid = archforge_shell_api::canvas::grid(store, notations, d);
+    let points = grid.line(o)?;
+    let (x0, y0) = points.iter().fold((f64::INFINITY, f64::INFINITY), |(x, y), p| (x.min(p.0), y.min(p.1)));
+    let (x1, y1) = points.iter().fold((f64::NEG_INFINITY, f64::NEG_INFINITY), |(x, y), p| (x.max(p.0), y.max(p.1)));
+    (x0.is_finite() && y1.is_finite()).then_some(archforge_diagram::Rect { x: x0, y: y0, width: x1 - x0, height: y1 - y0 })
+}
+
 /// The canvas: plain when no diagram is open; else the grid, the diagram, the minimap and the
 /// toolbar, with the pointer panning, zooming and selecting. Gives the room the path bar takes at
 /// its top.
@@ -366,7 +380,7 @@ fn canvas(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) -> f32 {
     };
     shell.canvas.size = r.size();
     widgets::record_visible(ui, &mut shell.registry, "workspace.canvas", "canvas", r);
-    let bounds = shell.session.as_ref().map(|s| diagram_bounds(s.doc(), d)).unwrap_or_default();
+    let bounds = shell.session.as_ref().map(|s| diagram_bounds(s.doc(), s.view(), d)).unwrap_or_default();
     // Effective contents fit their own scene (`effective_view::canvas`) and draw no authored node.
     let effective = shell.canvas.inspecting_effective();
     shell.canvas.whole_floor = if effective { ZOOM_RANGE.0 } else { whole_diagram_floor(r.size(), bounds) };
@@ -374,9 +388,10 @@ fn canvas(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) -> f32 {
         fit_whole(&mut shell.canvas, r.size(), bounds);
         shell.canvas.fit_pending = false;
     }
-    // A node the search found comes to the centre, readable, where the authored diagram shows.
+    // A node or a line the search found comes to the centre, readable, where the authored diagram
+    // shows.
     if let Some(n) = shell.canvas.centre_on.take().filter(|_| !effective)
-        && let Some(n) = shell.session.as_ref().and_then(|s| s.doc().by_uuid(n).map(|o| bounds_of(s.doc(), o)))
+        && let Some(n) = shell.session.as_ref().and_then(|s| s.doc().by_uuid(n).and_then(|o| figure_bounds(s.doc(), s.view(), o)))
     {
         shell.canvas.zoom = shell.canvas.zoom.max(0.75);
         let centre = vec2((n.x + n.width / 2.0) as f32, (n.y + n.height / 2.0) as f32);
@@ -717,8 +732,14 @@ pub(crate) fn draw_scene(ui: &egui::Ui, clip: &egui::Painter, scene: &Scene<'_>,
         notations,
         kind,
         kinds,
-        boxes: refs(store, d, diagram::NODE).into_iter().map(|n| (n, model_rect(store, view, overrides, n))).collect(),
-        spreads: archforge_diagram::route::spreads(store, d, |n| model_rect(store, view, overrides, n)),
+        // Every card and note, nested ones too, as drawn: a card grown past the one it sits in is
+        // in an avoiding line's way where it is painted.
+        boxes: refs(store, d, diagram::NODE)
+            .into_iter()
+            .flat_map(|top| archforge_diagram::node_tree(store, top))
+            .map(|n| (n, model_rect(store, notations, view, overrides, n)))
+            .collect(),
+        spreads: archforge_diagram::route::spreads(store, d, |n| model_rect(store, notations, view, overrides, n)),
         hovered: live.hovered,
         end_drag: live.end_drag,
         segment_drag: live.segment_drag,
@@ -805,9 +826,6 @@ fn draw_node(
         return None;
     }
     let id = store.uuid(n).ok();
-    if let Some(id) = id {
-        widgets::record_visible(ui, registry, &format!("workspace.canvas.node.{id}"), "node", rect);
-    }
     let renaming = id.is_some() && id == d.renaming;
     let element = element_of(store, n, node::ELEMENT);
     // As the gestures take it: a card draws selected with what a click on it selects, as a line does.
@@ -817,9 +835,12 @@ fn draw_node(
     let with = !selected && element.is_some_and(|e| drawn_selected_with(d, e));
     // The card the element's notation describes, when it describes one.
     let mut card = element.and_then(|e| d.notations.of_element(store, e)?.card(store, e, d.diagram));
+    let mut rect = rect;
+    if let Some(id) = id {
+        widgets::record_visible(ui, registry, &format!("workspace.canvas.node.{id}"), "node", rect);
+    }
     // A row typed in place: its place is kept blank under the field, and a new one's card grows to
     // hold it while it is typed.
-    let mut rect = rect;
     if let (Some(c), Some((of, compartment, row))) = (card.as_mut(), d.draft)
         && element == Some(of)
     {
@@ -1143,7 +1164,7 @@ fn draw_rows(inner: &egui::Painter, p: &Palette, card: &archforge_diagram::figur
                     ux::text(inner, pos2(rect.left() + CARD_INSET * z, y + z), b, types::CAPTION.scaled(z), p.card_ink, None);
                 }
                 let text_x = rect.left() + text_start(row) * z;
-                let room_x = (rect.right() - CARD_INSET * z - text_x - if row.linked { 18.0 * z } else { 0.0 }).max(0.0);
+                let room_x = (rect.right() - CARD_INSET * z - text_x - if row.linked { LINK_ROOM * z } else { 0.0 }).max(0.0);
                 // An abstract operation slanted, a static member underlined, a value kept in sight.
                 let marks = ux::Marks { slanted: row.slanted, underlined: row.underlined, value_at: row.value_at, beside: &labels };
                 let drawn = ux::text_marked(inner, pos2(text_x, y), &row.text, types::UI.scaled(z), p.text, Some(room_x), marks);
@@ -1550,8 +1571,7 @@ fn minimap(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, bounds: Optio
         && let Some(d) = shell.canvas.active.and_then(|id| session.doc().by_uuid(id))
     {
         let store = session.doc();
-        for n in refs(store, d, diagram::NODE) {
-            let b = bounds_of(store, n);
+        for (_, b) in archforge_diagram::grid::drawn_nodes(store, session.view(), d) {
             let nr = Rect::from_min_size(pos2(b.x as f32, b.y as f32), vec2(b.width as f32, b.height as f32));
             if !nr.is_finite() {
                 continue;

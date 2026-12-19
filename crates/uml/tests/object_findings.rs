@@ -863,8 +863,8 @@ fn an_object_of_a_substituting_class_fits() {
 }
 
 /// A link has a slot for each end of its association, an end a class owns and an inherited one, as a
-/// file may hold them, among them; and how many values the slot holds is never asked, as the end's
-/// bounds count links.
+/// file may hold them, among them; and how many values the slot holds is never asked of the end's
+/// bounds, which count links: a second object there is the end's shape (`link.end.shape`).
 #[test]
 fn a_links_slot_fits_every_end_of_its_association_whatever_it_holds() {
     let mut f = shop();
@@ -887,7 +887,7 @@ fn a_links_slot_fits_every_end_of_its_association_whatever_it_holds() {
         let held = [value(st, &Given::Instance(obj(st, &rex)))];
         slot_of(st, obj(st, &second), pet, &held);
     });
-    assert_eq!(f.found(), NOTHING);
+    assert_eq!(f.found(), ["link.end.shape: Model::Shop::don —owner/pet— ? | Model::Shop::Person::pet"]);
 }
 
 /// A link's slot of an inherited end is a violation once its own association redefines that end, as one
@@ -956,6 +956,42 @@ fn an_attribute_of_a_link_that_is_an_object_too_is_checked_as_an_objects() {
     f.change(&age, json!({ "type": "Boolean" }));
     let rules: Vec<String> = f.found().iter().map(|line| line.split(':').next().unwrap().to_owned()).collect();
     assert_eq!(rules, ["object.slot.upper", "object.slot.type"], "{:#?}", f.found());
+}
+
+/// A link object, an association class's instance (UML 2.5.1 §11.5.3.2), is a link and an object at
+/// once (AR-946): its links count against the bounds of the ends, an object at an end is asked the end's
+/// type as a link's is, and its attributes are asked what an object's are, narrowed or retyped below its
+/// values.
+#[test]
+fn a_link_object_is_checked_as_a_link_and_as_an_object() {
+    let mut f = shop();
+    let (person, dog) = (f.person.clone(), f.dog.clone());
+    let walks = run(&mut f.s, "uml.association-class.add", json!({ "from": person, "to": dog, "name": "walks" }));
+    for (end, role, multiplicity) in [(0, "walker", "0..1"), (1, "pet", "*")] {
+        run(&mut f.s, "uml.association.set-end", json!({ "association": walks, "end": end, "role": role, "multiplicity": multiplicity }));
+    }
+    let hours = f.attribute(&walks, "hours", "Integer", "*");
+    let [don, jim] = ["don", "jim"].map(|name| f.object(name, &[&person]));
+    let rex = f.object("rex", &[&dog]);
+    let first = f.link(&walks, &[&don, &rex]);
+    f.set(&first, "hours", json!(["2", "3"]));
+    assert_eq!(f.found(), NOTHING);
+    f.link(&walks, &[&jim, &rex]);
+    let [by_don, by_jim] = ["don", "jim"].map(|walker| format!("Model::Shop::{walker} —walker/pet— rex"));
+    let walkers = format!("link.end.upper: Model::Shop::rex | Model::Shop::walks::walker | {by_don} | {by_jim}");
+    assert_eq!(f.found(), std::slice::from_ref(&walkers), "a dog has one walker at most");
+    f.change(&hours, json!({ "type": "Boolean", "multiplicity": "0..1" }));
+    let hours_of = |rule: &str, value: &str| format!("{rule}: {by_don} | {by_don}::hours | Model::Shop::walks::hours{value}");
+    let [two, three] = ["2", "3"].map(|v| hours_of("object.slot.type", &format!(" | {by_don}::hours::{v}")));
+    let attributes = [hours_of("object.slot.upper", ""), two, three];
+    assert_eq!(f.found(), [&attributes[..], std::slice::from_ref(&walkers)].concat());
+    f.as_a_file(|st| {
+        let (rex, dog, person) = (obj(st, &rex), obj(st, &dog), obj(st, &person));
+        st.remove_value(rex, instance_specification::CLASSIFIER, &Value::Ref(dog)).unwrap();
+        st.push(rex, instance_specification::CLASSIFIER, Value::Ref(person)).unwrap();
+    });
+    let pet = |link: &str| format!("link.end.type: {link} | {link}::pet | Model::Shop::walks::pet | {link}::pet::rex | Model::Shop::rex");
+    assert_eq!(f.found(), [&[pet(&by_don)], &attributes[..], &[pet(&by_jim), walkers]].concat(), "rex at pet is asked as a link's end");
 }
 
 /// A number stays right under every type that has it, however it was typed: an Integer's and an
@@ -1077,9 +1113,10 @@ fn more_links_than_every_qualifier_value_together_allows_are_a_violation() {
     assert_eq!(crowded(&f), 1, "the four sets of two values do not");
 }
 
-/// A null beside the object at a link's end says nothing, so the link still counts.
+/// A null beside the object at a link's end is a second value, so the end has no object of its own
+/// (`link.end.shape`) and the link is not counted.
 #[test]
-fn a_null_beside_the_object_at_a_links_end_is_left_out() {
+fn a_null_beside_the_object_at_a_links_end_is_its_shape() {
     let mut f = shop();
     let owns = f.owns("owns", ("*", true), ("1", true));
     let don = f.object("don", &[&f.person.clone()]);
@@ -1091,8 +1128,7 @@ fn a_null_beside_the_object_at_a_links_end_is_left_out() {
         let null = value(st, &Given::Null);
         st.push(at_pet, slot::VALUE, Value::Ref(null)).unwrap();
     });
-    assert_eq!(f.found().len(), 1, "{:#?}", f.found());
-    assert!(f.found()[0].starts_with("link.end.upper: Model::Shop::don | Model::Shop::owns::pet | "), "{:#?}", f.found());
+    assert_eq!(f.found(), ["link.end.shape: Model::Shop::don —owner/pet— ? | Model::Shop::owns::pet"]);
 }
 
 /// A qualifier that takes no value is filled in one way whatever its type, so the bound across counts
@@ -1113,7 +1149,8 @@ fn a_qualifier_of_no_value_leaves_one_group() {
 }
 
 /// A link whose slot for an end names several objects, as a file may have it, joins none that can be
-/// told, so it is not counted, whichever comes first.
+/// told, so its end's shape is the finding (`link.end.shape`) and it is not counted, whichever comes
+/// first.
 #[test]
 fn a_link_naming_two_objects_at_one_end_is_not_counted() {
     for rex_first in [true, false] {
@@ -1129,7 +1166,7 @@ fn a_link_naming_two_objects_at_one_end_is_not_counted() {
             let also = value(st, &Given::Instance(obj(st, then)));
             st.push(at_pet, slot::VALUE, Value::Ref(also)).unwrap();
         });
-        assert_eq!(f.found(), NOTHING, "rex first: {rex_first}");
+        assert_eq!(f.found(), ["link.end.shape: Model::Shop::don —owner/pet— ? | Model::Shop::owns::pet"], "rex first: {rex_first}");
     }
 }
 
@@ -1225,12 +1262,21 @@ fn all_wrong() -> (Shop, String) {
     let (dog, jim) = (f.dog.clone(), in_yard(&mut f, "jim", &person));
     let (rex, max) = (in_yard(&mut f, "rex", &dog), in_yard(&mut f, "max", &dog));
     f.set(&jim, "age", json!(["42"]));
-    f.link(&owns, &[&jim, &rex]);
+    let drawn = f.link(&owns, &[&jim, &rex]);
     f.link(&owns, &[&jim, &max]);
+    let two_pets = f.link(&owns, &[&don, &rex]);
+    // The line of jim's link to rex, which the file moves onto max's card.
+    let d = run(&mut f.s, "diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": yard, "name": "Yard" }));
+    let place = |f: &mut Shop, o: &str, x: u32| run(&mut f.s, "diagram.place", json!({ "diagram": d, "element": o, "x": x, "y": 0 }));
+    let (at_jim, at_rex, at_max) = (place(&mut f, &jim, 0), place(&mut f, &rex, 400), place(&mut f, &max, 800));
+    let line = run(&mut f.s, "diagram.connect", json!({ "diagram": d, "element": drawn, "source": at_jim, "target": at_rex }));
     f.change(&f.tags.clone(), json!({ "unique": true }));
     f.change(&f.age.clone(), json!({ "type": "String" }));
     let (age, tags) = (f.age.clone(), f.tags.clone());
     f.as_a_file(|st| {
+        st.set(obj(st, &line), archforge_diagram::edge::TARGET, Value::Ref(obj(st, &at_max))).unwrap();
+        let (at_pet, also) = (objects::slots(st, obj(st, &two_pets))[1], value(st, &Given::Instance(obj(st, &max))));
+        st.push(at_pet, slot::VALUE, Value::Ref(also)).unwrap();
         let held = [value(st, &Given::String("old".into())), value(st, &Given::String("older".into()))];
         slot_of(st, obj(st, &don), obj(st, &age), &held);
         let held = [value(st, &Given::String("b".into()))];

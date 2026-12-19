@@ -17,7 +17,7 @@ use std::sync::Arc;
 
 use archforge_diagram::figure::{CardTitle, EndMark, Line, VALUE_GAP, VALUE_LEAD};
 use archforge_diagram::grid::bounds_of;
-use archforge_diagram::{Grid, diagram, edge, node, point, style};
+use archforge_diagram::{Grid, edge, node, point, style};
 use archforge_mof::{Obj, Store, Uuid, Value};
 use egui::{Pos2, Rect, Stroke, Vec2, pos2, vec2};
 use serde_json::json;
@@ -546,7 +546,7 @@ pub struct State {
     pub whole_floor: f32,
     /// True until the diagram just opened has been fitted into the canvas once.
     pub fit_pending: bool,
-    /// A node the next frame brings to the canvas's centre (what the search found).
+    /// A node, or a line, the next frame brings to the canvas's centre (what the search found).
     pub centre_on: Option<Uuid>,
     /// True when the active tab changed without the view: the next frame opens it through the
     /// engine, so the view's open diagram and the canvas agree.
@@ -800,8 +800,9 @@ pub struct Drawing<'a> {
     /// card, a line's ends and what goes over its labels), so a figure is drawn as the kind that
     /// draws its element says whatever diagram shows it.
     pub kinds: &'a [&'static dyn crate::kinds::DiagramKind],
-    /// The diagram's cards and notes in diagram coordinates (a drag's preview where it has one),
-    /// and where each line's ends sit along their sides: worked out once a frame.
+    /// The diagram's cards and notes, nested ones included, in diagram coordinates where they are
+    /// drawn (a drag's preview where it has one), which an avoiding line goes around as the grid's
+    /// routes do ([`grid`]), and where each line's ends sit along their sides: worked out once a frame.
     pub boxes: Vec<(Obj, archforge_diagram::Rect)>,
     pub spreads: std::collections::HashMap<Obj, (f64, f64)>,
     /// The line under the pointer, drawn with a halo so its route reads.
@@ -834,9 +835,10 @@ pub struct Drawing<'a> {
 }
 
 impl Drawing<'_> {
-    /// A node's rectangle on screen: the gesture's preview when it has one, else as stored.
+    /// Where the node `n` is drawn on screen ([`node_rect`]): the one rect its card is painted, hit
+    /// and ringed in, and what the kinds draw on it, a line's tie to it and a title beside it take.
     pub fn node_rect(&self, n: Obj) -> Rect {
-        self.store.uuid(n).ok().and_then(|id| self.overrides.get(&id).copied()).unwrap_or_else(|| self.view.rect(&bounds_of(self.store, n)))
+        node_rect(self.store, self.notations, self.view, self.overrides, n)
     }
 
     /// The kinds asked in turn what they draw of a card or a line, and the links between nodes: the
@@ -871,7 +873,7 @@ const COMPARTMENT_TOP: f32 = CARD_FIRST_ROW - CARD_HEADER;
 pub const CARD_INSET: f32 = archforge_diagram::figure::CARD_INSET;
 /// Where a row's text starts when the row keeps room for a mark before it
 /// ([`archforge_diagram::figure::Lead`]).
-pub const CARD_TEXT: f32 = 42.0;
+pub const CARD_TEXT: f32 = archforge_diagram::figure::CARD_TEXT;
 /// How strongly the card of an element of another scope shows: the design's 60 %.
 const FOREIGN_ALPHA: f32 = 0.6;
 /// Below this zoom a node shows its name only.
@@ -995,11 +997,12 @@ pub fn element_of(store: &Store, o: Obj, prop: archforge_mof::PropId) -> Option<
     store.get(o, prop).ok().and_then(|v| v.as_ref()).filter(|e| store.is_alive(*e))
 }
 
-/// The rectangle around every node of the diagram, in diagram units, or none when it has none.
-pub fn diagram_bounds(store: &Store, d: Obj) -> Option<Rect> {
+/// The rectangle around every node of the diagram where it is drawn, nested ones included, as a card
+/// drawn taller may reach past its parent ([`archforge_diagram::grid::drawn_nodes`]), in diagram
+/// units, or none when it has none.
+pub fn diagram_bounds(store: &Store, notations: &archforge_diagram::ProjectView, d: Obj) -> Option<Rect> {
     let mut out: Option<Rect> = None;
-    for n in refs(store, d, diagram::NODE) {
-        let b = bounds_of(store, n);
+    for (_, b) in archforge_diagram::grid::drawn_nodes(store, notations, d) {
         let r = Rect::from_min_size(pos2(b.x as f32, b.y as f32), vec2(b.width as f32, b.height as f32));
         if !r.is_finite() {
             continue;
@@ -1078,9 +1081,27 @@ pub fn fit_whole(state: &mut State, size: Vec2, bounds: Option<Rect>) {
 /// The index of diagram `d` as the canvas draws and hits it: the nodes their notations draw behind
 /// (a card that stands behind others) under the other figures, each group in stored order, so a
 /// card or a note placed over such a card stays in sight and takes the press (AR-570). The store's
-/// order is untouched.
+/// order is untouched. Each node is where it is drawn ([`archforge_diagram::grid::drawn_bounds`]),
+/// so a press, a line's end and a route meet the card as it is painted.
 pub fn grid(store: &Store, notations: &archforge_diagram::ProjectView, d: Obj) -> Grid {
-    Grid::build_with(store, d, |n| notations.node_drawn_behind(store, n))
+    Grid::build_by(store, d, |n| notations.node_drawn_behind(store, n), |n| archforge_diagram::grid::drawn_bounds(store, notations, n))
+}
+
+/// Where the node `n` is drawn on screen, the one rect the interface reads for a node: a gesture's
+/// preview of its stored rect when it has one, else its stored rect, taller by the rows its lines give
+/// back ([`archforge_diagram::grid::drawn_bounds`]). A gesture that writes a node's geometry reads the
+/// stored rect ([`crate::editing::unit_rect`]).
+pub fn node_rect(
+    store: &Store,
+    notations: &archforge_diagram::ProjectView,
+    view: &View,
+    overrides: &std::collections::BTreeMap<Uuid, Rect>,
+    n: Obj,
+) -> Rect {
+    let mut rect = store.uuid(n).ok().and_then(|id| overrides.get(&id).copied()).unwrap_or_else(|| view.rect(&bounds_of(store, n)));
+    let drawn = archforge_diagram::grid::drawn_height(store, notations, n, f64::from(rect.height()), f64::from(view.zoom));
+    rect.max.y = rect.top() + drawn as f32;
+    rect
 }
 
 /// What [`grid`] reads: the session's store, told from another session's by the session's undo
@@ -1132,15 +1153,22 @@ pub fn kept_grid(state: &mut State, session: &Session, d: Obj) -> Arc<Grid> {
     }
 }
 
-/// A node's rectangle in diagram coordinates: as stored, or a gesture's preview turned back from
-/// the screen. Lines are routed from these, so panning and zooming route nothing anew.
-pub fn model_rect(store: &Store, view: &View, overrides: &std::collections::BTreeMap<Uuid, Rect>, n: Obj) -> archforge_diagram::Rect {
+/// A node's rectangle in diagram coordinates where it is drawn ([`node_rect`]), turned back from the
+/// screen. Lines are routed from these, so panning and zooming route nothing anew.
+pub fn model_rect(
+    store: &Store,
+    notations: &archforge_diagram::ProjectView,
+    view: &View,
+    overrides: &std::collections::BTreeMap<Uuid, Rect>,
+    n: Obj,
+) -> archforge_diagram::Rect {
     match store.uuid(n).ok().and_then(|id| overrides.get(&id)) {
         Some(r) => {
             let (x, y) = view.to_canvas(r.min);
-            archforge_diagram::Rect::new(x, y, f64::from(r.width() / view.zoom), f64::from(r.height() / view.zoom))
+            let height = archforge_diagram::grid::drawn_height(store, notations, n, f64::from(r.height() / view.zoom), 1.0);
+            archforge_diagram::Rect::new(x, y, f64::from(r.width() / view.zoom), height)
         }
-        None => bounds_of(store, n),
+        None => archforge_diagram::grid::drawn_bounds(store, notations, n),
     }
 }
 
@@ -1581,7 +1609,7 @@ pub fn edge_points(d: &Drawing<'_>, e: Obj) -> Option<Vec<Pos2>> {
     } else if let Some(route) = dragged {
         route.iter().map(|(x, y)| view.to_screen(*x, *y)).collect()
     } else {
-        let rect_of = |n: Obj| model_rect(store, view, d.overrides, n);
+        let rect_of = |n: Obj| model_rect(store, d.notations, view, d.overrides, n);
         let via: Vec<(f64, f64)> = refs(store, e, edge::WAYPOINT).into_iter().map(|w| (real(store, w, point::X), real(store, w, point::Y))).collect();
         let way = archforge_diagram::route::way_of(store, e);
         // The other cards and notes on the diagram, which an avoiding line goes around.

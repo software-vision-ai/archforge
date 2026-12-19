@@ -1536,7 +1536,6 @@ fn every_reason() -> Vec<archforge_engine::Reason> {
         Reason::SlotNames(Box::new(SlotNames { slot: "rex.owner".into(), object: "jim".into(), ty: "Person".into() })),
         Reason::SpecificationUnfit { value: "abc".into(), classifiers: Box::new(["Integer".into()]), kept: false },
         Reason::SpecificationUnfit { value: "abc".into(), classifiers: Box::new(["Integer".into(), "Boolean".into()]), kept: true },
-        Reason::LinkObject { name: "Ownership".into() },
         Reason::SlotRefused { object: "don".into(), feature: "age".into(), why: SlotRule::NotItsFeature },
         Reason::SlotRefused { object: "don".into(), feature: "age".into(), why: SlotRule::SharedName },
         Reason::SlotRefused { object: "don".into(), feature: "age".into(), why: SlotRule::HasSeveral },

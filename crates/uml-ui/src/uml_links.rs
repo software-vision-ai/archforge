@@ -29,14 +29,13 @@ use archforge_shell_api::widgets::egui_id;
 pub const ASSOCIATION_ID: &str = "workspace.properties.link.association";
 pub const END_ID: &str = "workspace.properties.link.end";
 
-/// Whether `o` is a link, which a link's row and words are for.
-pub(crate) fn is_link(store: &Store, o: Obj) -> bool {
-    links::is_link(store, o)
+pub(crate) fn is_plain_link(store: &Store, o: Obj) -> bool {
+    links::is_link(store, o) && !objects::is_object(store, o)
 }
 
 /// The package that holds the link `l`: where it belongs in Models and where `+` adds beside it.
 pub(crate) fn home_of(store: &Store, l: Obj) -> Option<Obj> {
-    is_link(store, l).then(|| archforge_uml::commands::package_of(store, l)).flatten()
+    is_plain_link(store, l).then(|| archforge_uml::commands::package_of(store, l)).flatten()
 }
 
 /// The rows of the links `package` holds, at `depth`, in its order, each its text; a row whose
@@ -44,6 +43,7 @@ pub(crate) fn home_of(store: &Store, l: Obj) -> Option<Obj> {
 pub(crate) fn rows(store: &Store, package: Obj, depth: u8, t: &Tree<'_>) -> Vec<Row> {
     links::links(store, package)
         .into_iter()
+        .filter(|l| is_plain_link(store, *l))
         .filter_map(|l| {
             let label = links::row_text(store, l);
             if t.matches(&label) { t.row(l, depth, "link", &icons::LINK, label) } else { None }
@@ -55,7 +55,7 @@ pub(crate) fn rows(store: &Store, package: Obj, depth: u8, t: &Tree<'_>) -> Vec<
 pub(crate) fn shown_by(store: &Store, o: Obj) -> Option<Obj> {
     let slot = store.class_of(o).ok() == Some(archforge_uml::SLOT);
     let l = if slot { store.container(o).ok().flatten()?.0 } else { o };
-    is_link(store, l).then_some(l)
+    is_plain_link(store, l).then_some(l)
 }
 
 /// How Properties names the link `l`, its title its text.

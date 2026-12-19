@@ -3,6 +3,7 @@
 //! settled and rendered to RGBA.
 
 mod drawn_links;
+mod link_objects;
 mod object_picker;
 mod object_value;
 mod slot_editor;
@@ -443,6 +444,11 @@ screens! {
     /// The link of parenthood from Don to Josh, the list of its son open: the Persons, Josh ticked, and
     /// Amy, an Employee, but not Rex, a Dog (AR-966).
     "workspace-link-end" => WorkspaceLinkEnd,
+    /// The association class Job between Person and Company with its card, and under it the Link
+    /// tool dragged from don : Person to acme : Company: the link object's line, its card above it,
+    /// Link object in its eyebrow, : Job its header and salary = 52000 its row, tied to the line
+    /// as Job's card is to Job's (AR-946).
+    "workspace-link-object" => WorkspaceLinkObject,
     /// The sample class model with Order's composition to OrderLine named contains, its OrderLine
     /// end line at 0..1 and its Order end qualified by lineNo : Integer, the qualifier box drawn
     /// against Order; the association selected with the qualifier editor open on lineNo (AR-127).
@@ -817,6 +823,9 @@ fn drawn(width: f32, height: f32, scale: f32, theme: ThemeKind, screen: Screen) 
     }
     if drawn_links::SCREENS.contains(&screen) {
         drawn_links::reach(&mut harness, screen)?;
+    }
+    if link_objects::SCREENS.contains(&screen) {
+        link_objects::reach(&mut harness, screen)?;
     }
     let sources = [
         Screen::WorkspaceEffectiveSources,
@@ -1624,6 +1633,10 @@ fn prepared(theme: ThemeKind, screen: Screen) -> Result<(Shell, Option<String>),
         testing::adopt_project(&mut shell);
         drawn_links::sample(&mut shell, screen)?;
     }
+    if link_objects::SCREENS.contains(&screen) {
+        testing::adopt_project(&mut shell);
+        link_objects::sample(&mut shell, screen)?;
+    }
     if matches!(screen, Screen::WorkspaceTemplate | Screen::WorkspaceTemplateKinds | Screen::WorkspaceTemplateInUse) {
         testing::adopt_project(&mut shell);
         testing::cx(&mut shell, uml_ui::open_sample)?;
@@ -2385,7 +2398,8 @@ fn sample_reuse(shell: &mut Shell) -> Result<(), String> {
 fn sample_supplier(shell: &mut Shell) -> Result<(), String> {
     let d = shell.canvas.active.ok_or("no diagram is open")?;
     let (diagram, order, at) = {
-        let store = shell.session.as_ref().ok_or("no project is open")?.doc();
+        let session = shell.session.as_ref().ok_or("no project is open")?;
+        let store = session.doc();
         let diagram = store.by_uuid(d).ok_or("the diagram")?;
         let nodes = store.list(diagram, archforge_diagram::diagram::NODE).map_err(|e| e.to_string())?;
         let of_order = |n: &archforge_mof::Obj| {
@@ -2396,7 +2410,7 @@ fn sample_supplier(shell: &mut Shell) -> Result<(), String> {
                 .is_some_and(|e| archforge_core::name_of(store, e) == "Order")
         };
         let order = nodes.iter().filter_map(|v| v.as_ref()).find(of_order).ok_or("no card of Order")?;
-        let bounds = archforge_shell_api::canvas::diagram_bounds(store, diagram).ok_or("the diagram is empty")?;
+        let bounds = archforge_shell_api::canvas::diagram_bounds(store, session.view(), diagram).ok_or("the diagram is empty")?;
         (diagram, store.uuid(order).map_err(|e| e.to_string())?, (f64::from(bounds.right()) + 80.0, f64::from(bounds.top()) + 40.0))
     };
     if let Some(uml) = uml_mut(testing::notation_states(shell)) {

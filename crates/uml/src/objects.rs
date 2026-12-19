@@ -4,7 +4,8 @@
 //! whose metaclass EnumerationLiteral specializes InstanceSpecification; a stereotype application,
 //! which the project's Model holds at its top level, or nothing holds
 //! ([`crate::applications::stereotype_of`]); and a link, which an association classifies
-//! ([`crate::links`], AR-964). An object is told from each by its metaclass itself, by where it
+//! ([`crate::links`], AR-964). A link of an association class, a link object, is an object too
+//! (AR-946). An object is told from each by its metaclass itself, by where it
 //! sits and by what classifies it, never by a mark kept beside it.
 //!
 //! What an object depends on stays while it does (AR-948): a classifier that classifies it is not
@@ -186,7 +187,9 @@ fn refusal(
         n => format!("{n} {many}"),
     };
     let them = if count == 1 { "it" } else { "them" };
+    let link_objects_alone = kind == Instance::Link && named.iter().all(|o| is_object(store, *o));
     let then = match first {
+        Some(first) if link_objects_alone => first.to_string(),
         _ if kind == Instance::Link => format!("remove {them}"),
         Some(first) if named.iter().any(|o| is_object(store, *o)) => first.to_string(),
         _ => format!("change {them} in the file"),
