@@ -464,6 +464,13 @@ impl Store {
         self.corrupt.as_deref()
     }
 
+    /// The ops the recording holds so far, in order, the engine's delta to be; None while no
+    /// recording is on. Its length before a change marks where that change's ops start, for
+    /// [`Store::as_before`] and for a reader of what the change touched.
+    pub fn recorded(&self) -> Option<&[Op]> {
+        self.recording.as_deref()
+    }
+
     pub fn is_alive(&self, obj: Obj) -> bool {
         self.reg.alive.get(obj.0 as usize).copied().unwrap_or(false)
     }
@@ -1599,6 +1606,36 @@ impl Store {
             }
         }
         Ok(())
+    }
+
+    /// What `read` reads of the store as it was before the ops recorded since `mark`
+    /// ([`Store::recorded`]): those ops are taken back unrecorded, `read` sees the state before them,
+    /// and they are applied again, so the store, its recording and its count of [`Store::changes`] end
+    /// as they were, and what a reader keeps by that count, as a page's cursor, holds still. `read` is
+    /// handed the store at counts a later change reaches again, so it must keep nothing by the count.
+    /// Its cost is the ops since the mark, never the store's size. With no op since the mark, or
+    /// outside a recording, `read` sees the store as it is. Ops that cannot be taken back leave the
+    /// store as it was, its count too, and read nothing. Applying them again cannot fail on the state
+    /// they were made on; if it does, the store marks itself corrupt.
+    pub fn as_before<T>(&mut self, mark: usize, read: impl FnOnce(&Store) -> T) -> R<T> {
+        let ops: Vec<Op> = self.recording.as_deref().and_then(|ops| ops.get(mark..)).map(<[Op]>::to_vec).unwrap_or_default();
+        if ops.is_empty() {
+            return Ok(read(self));
+        }
+        let (count, back) = (self.changes, Delta(ops.iter().rev().map(Op::inverse).collect()));
+        if let Err(e) = self.apply_delta(&back) {
+            self.changes = count;
+            return Err(e);
+        }
+        let seen = read(self);
+        if let Err(e) = self.apply_delta(&Delta(ops)) {
+            let why = format!("applying a change again after reading the state before it failed: {e}");
+            log::error!("{why}");
+            self.corrupt = Some(why.clone());
+            return Err(Invalid::Corrupt(why));
+        }
+        self.changes = count;
+        Ok(seen)
     }
 }
 

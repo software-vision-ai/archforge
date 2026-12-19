@@ -198,20 +198,41 @@ fn idle(shell: &Shell) -> bool {
     (shell.viewing().is_some() || testing::changes_settled(shell)) && !testing::reading_versions(shell) && !shell.is_held()
 }
 
-/// Draws frames until nothing is on its way twice running, giving the comparing threads their turn
-/// between frames: the shell crate keeps off the clock, so the wait is a bound on frames, not on
-/// time. A screen that never settles within it fails rather than drawing half read.
+/// How long a screen may take to settle. The comparing threads run on the clock, not on frames:
+/// a frame costs a tenth of a millisecond here and far more on a loaded machine, so a bound on
+/// frames ran out before a starved thread answered.
+const SETTLE_WITHIN: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// Draws frames until nothing is on its way twice running. A screen that never settles within
+/// [`SETTLE_WITHIN`] fails rather than drawing half read.
 fn settle(h: &mut egui_kittest::Harness<'static, Shell>) -> Result<(), String> {
+    until_calm(
+        || {
+            h.run();
+            idle(h.state())
+        },
+        SETTLE_WITHIN,
+    )
+}
+
+/// Runs `frame`, which draws one and says whether nothing is on its way, until it says so twice
+/// running, or fails once `within` has passed. After a frame that finds work on its way the thread
+/// sleeps a moment, handing the processor to the threads that do that work.
+fn until_calm(mut frame: impl FnMut() -> bool, within: std::time::Duration) -> Result<(), String> {
+    let started = std::time::Instant::now();
     let mut calm = 0;
-    for _ in 0..2_000 {
-        h.run();
-        calm = if idle(h.state()) { calm + 1 } else { 0 };
+    loop {
+        calm = if frame() { calm + 1 } else { 0 };
         if calm == 2 {
             return Ok(());
         }
-        std::thread::yield_now();
+        if started.elapsed() > within {
+            return Err("the versions were still being read".into());
+        }
+        if calm == 0 {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
     }
-    Err("the versions were still being read".into())
 }
 
 /// The version listed as `hash`.
@@ -295,6 +316,25 @@ pub(super) fn reach(h: &mut egui_kittest::Harness<'static, Shell>, screen: Scree
 mod tests {
     use super::*;
     use archforge_notations::differences::{Area, ChangeKind};
+
+    /// A screen waits for a comparing thread as long as it takes on the clock, however few frames
+    /// that is: one that answers only after 300 ms settles, where a bound of 2,000 frames ran out
+    /// within milliseconds. One that never answers still fails once the time has passed.
+    #[test]
+    fn a_screen_settles_when_its_reads_answer_however_late() {
+        let answers = std::time::Instant::now() + std::time::Duration::from_millis(300);
+        let mut frames = 0;
+        let settled = until_calm(
+            || {
+                frames += 1;
+                std::time::Instant::now() >= answers
+            },
+            SETTLE_WITHIN,
+        );
+        assert_eq!(settled, Ok(()), "settled after {frames} frames");
+        assert!(std::time::Instant::now() >= answers);
+        assert!(until_calm(|| false, std::time::Duration::from_millis(50)).is_err(), "a read that never answers fails");
+    }
 
     /// Every Versions screen of the manual builds its versions and reaches what it shows in both
     /// appearances: what is compared, the list, the details, the version in view, the two sides,

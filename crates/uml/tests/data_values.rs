@@ -320,7 +320,7 @@ fn a_data_value_given_by_its_id_alone_is_kept_as_it_is() {
     let address = f.set(&ann, "address", json!([{ "fields": { "street": "C" } }]))["values"][0]["id"].clone();
     for id in [address.as_str().unwrap().to_string(), f.bob.clone()] {
         let e = f.refused(&ann, "homes", json!([{ "id": id }]));
-        assert!(e.message.contains("is the id of no data value homes holds"), "{}", e.message);
+        assert!(e.message.contains("is the id of no value homes holds"), "{}", e.message);
         let Some(Reason::Values(values)) = e.reason else { panic!("typed: {e:?}") };
         assert_eq!(values.misfit, ValueMisfit::NotHeld { value: id.clone() });
     }

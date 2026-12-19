@@ -366,8 +366,8 @@ fn another_number_of_objects_than_ends_is_refused_typed() {
     assert!(matches!(refused.reason, Some(Reason::UnknownKey { .. })), "{:?}", refused.reason);
 }
 
-/// What a link is of is an association: a class is refused as none, and an association class as
-/// a link object, which is not made yet.
+/// What a link is of is an association or an association class, whose link is a link object
+/// (AR-946): a class is refused as none.
 #[test]
 fn what_is_no_association_is_refused_typed() {
     let mut s = session();
@@ -375,8 +375,8 @@ fn what_is_no_association_is_refused_typed() {
     let refused = refusal(&mut s, "uml.link.add", json!({ "association": f.person, "ends": [f.don, f.jim] }));
     assert_eq!(refused.key.as_deref(), Some("association"));
     assert_eq!(refused.reason, Some(Reason::NotA { kind: "association", name: "Person".into() }));
-    let refused = refusal(&mut s, "uml.link.add", json!({ "association": f.ownership, "ends": [f.don, f.rex] }));
-    assert_eq!(refused.reason, Some(Reason::LinkObject { name: "Ownership".into() }));
+    let owned = run(&mut s, "uml.link.add", json!({ "association": f.ownership, "ends": [f.don, f.rex] }));
+    assert!(links::is_link_object(s.doc(), obj(s.doc(), &owned)));
 }
 
 /// A link along a qualified end holds no qualifier value: a slot for each end and nothing else,
@@ -753,7 +753,7 @@ fn offered(s: &S, objects: &[&str]) -> Vec<(String, Vec<String>)> {
 }
 
 /// Two objects are offered every association whose ends take them, in Models' order, swapped only
-/// when nothing else fits; an association class is told apart, with the reason it is refused.
+/// when nothing else fits, an association class among them, whose link is a link object.
 #[test]
 fn offers_are_the_associations_whose_ends_take_the_objects() {
     let mut s = session();
@@ -762,8 +762,9 @@ fn offers_are_the_associations_whose_ends_take_the_objects() {
     assert_eq!(offered(&s, &[&f.don, &f.jim]), [offer("parenthood", &["don", "jim"])], "jim, an Employee, is a Person");
     assert_eq!(offered(&s, &[&f.jim, &f.don]), [offer("parenthood", &["jim", "don"])]);
     assert_eq!(offered(&s, &[&f.don, &f.don]), [offer("parenthood", &["don", "don"])], "a link to itself");
-    assert_eq!(offered(&s, &[&f.don, &f.rex]), [offer("registry", &["don", "rex"])], "the association class Ownership is left out");
-    assert_eq!(offered(&s, &[&f.rex, &f.don]), [offer("registry", &["don", "rex"])], "only the other way round fits");
+    let owned = [offer("Ownership", &["don", "rex"]), offer("registry", &["don", "rex"])];
+    assert_eq!(offered(&s, &[&f.don, &f.rex]), owned, "the association class Ownership first, as Models has it");
+    assert_eq!(offered(&s, &[&f.rex, &f.don]), owned, "only the other way round fits");
     let mentoring = run(&mut s, "uml.association.add", json!({ "from": f.person, "to": f.person, "name": "mentoring" }));
     assert_eq!(offered(&s, &[&f.don, &f.jim]), [offer("parenthood", &["don", "jim"]), offer("mentoring", &["don", "jim"])]);
     assert!(offered(&s, &[&f.rex, &f.rex]).is_empty(), "nothing joins two dogs");
@@ -772,12 +773,9 @@ fn offers_are_the_associations_whose_ends_take_the_objects() {
     assert!(offered(&s, &[&f.don]).is_empty() && offered(&s, &[]).is_empty());
     run(&mut s, "element.remove", json!({ "ids": [mentoring, f.registry] }));
     let st = s.doc();
-    let pair = [obj(st, &f.rex), obj(st, &f.don)];
-    assert!(links::offers(st, &pair).is_empty());
-    let ownership = links::link_object(st, &pair).unwrap();
-    assert_eq!((ownership.association, &ownership.ends[..]), (obj(st, &f.ownership), &[obj(st, &f.don), obj(st, &f.rex)][..]));
-    assert_eq!(ownership.refusal(st).unwrap().reason, Some(Reason::LinkObject { name: "Ownership".into() }));
-    assert_eq!(links::link_object(st, &[obj(st, &f.rex), obj(st, &f.rex)]), None);
+    let ownership = links::offers(st, &[obj(st, &f.rex), obj(st, &f.don)]);
+    assert_eq!(ownership.iter().map(|o| o.refusal(st)).collect::<Vec<_>>(), [None], "Ownership's link is made");
+    assert!(offered(&s, &[&f.rex, &f.rex]).is_empty());
 }
 
 /// Each of three objects sits at the first end that leaves the others a place; an end typed by an
@@ -800,9 +798,9 @@ fn offers_seat_three_objects_at_the_ends_that_take_them() {
     let pet = run(&mut s, "uml.interface.add", json!({ "package": f.family, "name": "Pet" }));
     let dog = id_of(s.doc(), objects::classifiers_of(s.doc(), obj(s.doc(), &f.rex))[0]);
     run(&mut s, "uml.association.add", json!({ "from": f.person, "to": pet, "name": "keeps" }));
-    assert_eq!(offered(&s, &[&f.don, &f.rex]).len(), 1, "a Dog is no Pet yet");
+    assert_eq!(offered(&s, &[&f.don, &f.rex]).len(), 2, "Ownership and registry: a Dog is no Pet yet");
     run(&mut s, "uml.realization.add", json!({ "class": dog, "interface": pet }));
-    assert_eq!(offered(&s, &[&f.don, &f.rex])[1], ("keeps".to_string(), vec!["don".to_string(), "rex".to_string()]));
+    assert_eq!(offered(&s, &[&f.don, &f.rex])[2], ("keeps".to_string(), vec!["don".to_string(), "rex".to_string()]));
 }
 
 /// An end's candidates are exactly the objects `uml.link.reconnect` puts there, in Models' order: an

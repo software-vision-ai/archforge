@@ -12,7 +12,6 @@
 //! gives way to the name at the body's top left (AR-571).
 
 use archforge_diagram::figure::Tone;
-use archforge_diagram::grid::bounds_of;
 use archforge_diagram::node;
 use archforge_mof::{Obj, Store, Uuid};
 use archforge_uml::defaults::{BindingProblem, DefaultDiagram};
@@ -60,7 +59,8 @@ pub(crate) fn draw_card(paint: &egui::Painter, d: &Drawing<'_>, c: &CardDrawn<'_
     // Where the preview goes: none from afar, on a card with no room for it or while another
     // figure lies wholly inside it, and then the name is in the body.
     let area = if z >= DETAIL_ZOOM { preview_area(paint, d.p, rect, z) } else { None };
-    let figures = d.boxes.iter().flat_map(|(top, _)| archforge_diagram::node_tree(d.store, *top)).map(|n| d.node_rect(n));
+    // Every figure on the diagram, nested ones among them, as drawn.
+    let figures = d.boxes().map(|(n, _)| d.node_rect(n));
     let enclosed = area.is_some_and(|area| preview_enclosed(area, figures));
     let preview_at = area.filter(|_| !enclosed);
     // Its tab, over its top left, holding its name: the name as it is typed while it is renamed.
@@ -236,13 +236,14 @@ pub struct Preview {
 }
 
 /// `d` scaled to fit `area`, centred, enlarged at most [`PREVIEW_MOST`]: none when it shows
-/// nothing.
+/// nothing. Each card is where `d`'s index holds it, measured as the index is built and not again
+/// (AR-946).
 pub fn preview(store: &Store, notations: &archforge_diagram::ProjectView, d: Obj, area: Rect) -> Option<Preview> {
     let grid = archforge_shell_api::canvas::grid(store, notations, d);
     let all = grid.visible(archforge_diagram::Rect::new(-1.0e9, -1.0e9, 2.0e9, 2.0e9));
     let mut boxes: Vec<(Rect, MiniLook, Vec<usize>)> = Vec::new();
     for n in &all.nodes {
-        let b = bounds_of(store, *n);
+        let b = grid.rect(*n).unwrap_or_else(|| archforge_diagram::grid::drawn_bounds(store, notations, *n));
         let r = Rect::from_min_size(pos2(b.x as f32, b.y as f32), vec2(b.width as f32, b.height as f32));
         if !r.is_finite() || r.width() <= 0.0 || r.height() <= 0.0 {
             continue;

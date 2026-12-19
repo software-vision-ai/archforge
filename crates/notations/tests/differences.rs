@@ -2153,6 +2153,39 @@ fn a_link_added_reconnected_or_removed_is_one_difference() {
     }
 }
 
+/// A link object added with a value of its class's attribute, the value changed, an end moved and
+/// the link object removed is one difference each, the link object's, named from its ends as a
+/// link's (AR-946): its slots and their values are no differences of their own.
+#[test]
+fn a_link_object_and_its_values_are_one_difference() {
+    let Linked { mut s, person, don, jim, sue, .. } = linked();
+    let mentoring = run(&mut s, "uml.association-class.add", json!({ "from": person, "to": person, "name": "Mentoring" }));
+    for (end, role) in [(0, "mentor"), (1, "pupil")] {
+        run(&mut s, "uml.association.set-end", json!({ "association": mentoring, "end": end, "role": role }));
+    }
+    run(&mut s, "uml.attribute.add", json!({ "class": mentoring, "name": "since", "type": "Integer" }));
+    let without = state(&s);
+    let mentors = link(&mut s, &mentoring, &[&don, &jim]);
+    run(&mut s, "uml.slot.set", json!({ "object": mentors, "feature": "since", "values": ["2020"] }));
+    let added = state(&s);
+    run(&mut s, "uml.slot.set", json!({ "object": mentors, "feature": "since", "values": ["2021"] }));
+    let valued = state(&s);
+    let st = s.doc();
+    let pupil = st.uuid(archforge_uml::nary::ends(st, st.by_uuid(uuid(&mentoring)).unwrap())[1]).unwrap().to_string();
+    run(&mut s, "uml.slot.set", json!({ "object": mentors, "feature": pupil, "values": [sue] }));
+    let moved = state(&s);
+    run(&mut s, "element.remove", json!({ "ids": [mentors] }));
+    let steps = [
+        (&without, &added, ChangeKind::Added, "don —mentor/pupil— jim"),
+        (&added, &valued, ChangeKind::Changed, "don —mentor/pupil— jim"),
+        (&valued, &moved, ChangeKind::Changed, "don —mentor/pupil— sue"),
+        (&moved, &state(&s), ChangeKind::Removed, "don —mentor/pupil— sue"),
+    ];
+    for (before, after, kind, name) in steps {
+        assert_eq!(in_the_model(&differences(before, after)), [(mentors.clone(), kind, Some(name), None)]);
+    }
+}
+
 /// A link is named by the objects at its ends, an anonymous one by its header, and by no name a file
 /// gave it. An object's removal takes its link along, one difference each, and an object's rename
 /// is no change of its link.

@@ -103,6 +103,23 @@ pub trait DiagramView: archforge_engine::View<Store> {
         let _ = (store, element, diagram);
         None
     }
+    /// How much taller than its node a card of `element` on `diagram` is drawn, for rows its lines
+    /// there would say but do not ([`crate::Notation::card_rows_given_back`]); none by default.
+    fn card_rows_given_back(&self, store: &Store, element: Obj, diagram: Obj) -> f32 {
+        let _ = (store, element, diagram);
+        0.0
+    }
+    /// The card a node of `element` on `diagram` is sized for: its `card` less the rows its lines there
+    /// give back ([`crate::Notation::own_card`]); the card itself by default.
+    fn own_card(&self, store: &Store, element: Obj, diagram: Obj) -> Option<figure::Card> {
+        self.card(store, element, diagram)
+    }
+    /// The size a node of `element` on `diagram` is stored at to show its own rows whole
+    /// ([`crate::Notation::fitted_size`]); none, as by default, where nothing sizes it by them.
+    fn fitted_size(&self, store: &Store, element: Obj, diagram: Obj) -> Option<(f64, f64)> {
+        let _ = (store, element, diagram);
+        None
+    }
 }
 
 /// A universe of the diagram metamodel and the metamodels given.
@@ -225,6 +242,23 @@ pub fn views_of(store: &Store, element: Obj) -> (Vec<Obj>, Vec<Obj>, Vec<Obj>) {
         }
     }
     (diagrams, edges, nodes)
+}
+
+/// The node at `side` of the edge `e`, `edge::SOURCE` or `edge::TARGET`: a node of the edge's own
+/// diagram, nested in another or not, a note's among them. None where a damaged file or a merge left
+/// that side at nothing, at something gone, at something that is no node, as a line, or at a node of
+/// another diagram.
+pub fn end_node(store: &Store, e: Obj, side: PropId) -> Option<Obj> {
+    let node = store.get(e, side).ok()?.as_ref().filter(|n| store.is_alive(*n) && store.class_of(*n).ok() == Some(NODE))?;
+    let here = diagram_of(store, e)?;
+    (diagram_of(store, node) == Some(here)).then_some(node)
+}
+
+/// The two nodes the line `e` of an element joins, at its source then at its target, where the canvas
+/// draws it: both of its own diagram ([`end_node`]). None where either side is not. The one test of
+/// whether such a line is drawn, which the search and a notation's reads share.
+pub fn drawable(store: &Store, e: Obj) -> Option<(Obj, Obj)> {
+    end_node(store, e, edge::SOURCE).zip(end_node(store, e, edge::TARGET))
 }
 
 /// `element` and everything it contains, each once, in the order a walk down meets them: what

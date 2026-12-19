@@ -16,7 +16,7 @@
 //! import resolver reads. Every element holds one, public until it is set otherwise.
 
 use archforge_diagram::ProjectView;
-use archforge_engine::{CommandError, CommandSpec, Ctx, Facts, Params, Reason, always, cmd, expected_revision};
+use archforge_engine::{CommandError, CommandSpec, Ctx, Facts, Params, Reason, always, expected_revision};
 use archforge_mof::{ClassId, Invalid, Obj, Store, Uuid, Value};
 use serde_json::{Value as Json, json};
 
@@ -1416,18 +1416,26 @@ struct Whole {
 /// what it holds, and the relationships `with` that go with the classifiers `classes` that go, an
 /// association class with what it holds, whose diagrams go too; a nested package goes alone, as it
 /// hands what it holds and its diagrams up. The links at an object that goes go too, with their
-/// slots and values, so they stand in the way of nothing that goes with them (AR-964).
+/// slots and values, so they stand in the way of nothing that goes with them (AR-964); a link object
+/// among them is an object that goes, so the links at it go as well, and so on until no more link
+/// joins what goes (AR-946): removing an object takes what removing each link object at it would.
 fn whole(store: &Store, objs: &[Obj], with: Vec<Obj>, classes: &[Obj]) -> Whole {
     let nested = |o: Obj| store.class_of(o).ok() == Some(PACKAGE) && package_of(store, o).is_some();
     let within = |o: &Obj| archforge_diagram::within(store, *o).unwrap_or_default();
+    let objects = |set: &[Obj]| set.iter().copied().filter(|o| crate::objects::is_object(store, *o)).collect::<Vec<Obj>>();
     let mut roots: Vec<Obj> = objs.iter().copied().filter(|o| store.is_alive(*o) && !nested(*o)).collect();
     roots.extend(apart(store, &roots, with, classes));
     let mut all: std::collections::BTreeSet<Obj> = roots.iter().flat_map(within).collect();
-    let links: Vec<Obj> = crate::links::at_any(store, all.iter().copied().filter(|o| crate::objects::is_object(store, *o)))
-        .into_iter()
-        .filter(|l| !all.contains(l))
-        .collect();
-    all.extend(links.iter().flat_map(within));
+    let mut links: Vec<Obj> = Vec::new();
+    // Each round reads only the objects the round before added.
+    let mut going = objects(&all.iter().copied().collect::<Vec<Obj>>());
+    while !going.is_empty() {
+        let more: Vec<Obj> = crate::links::at_any(store, going).into_iter().filter(|l| !all.contains(l)).collect();
+        let held: Vec<Obj> = more.iter().flat_map(within).collect();
+        all.extend(held.iter().copied());
+        going = objects(&held);
+        links.extend(more);
+    }
     Whole { roots, links, all }
 }
 

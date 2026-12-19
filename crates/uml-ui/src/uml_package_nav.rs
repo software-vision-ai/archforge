@@ -36,7 +36,7 @@
 
 use std::collections::HashMap;
 
-use archforge_diagram::{diagram, grid::bounds_of, node};
+use archforge_diagram::{ProjectView, diagram, grid::drawn_bounds, node};
 use archforge_mof::{Obj, Store, Uuid, Value};
 use egui::{Rect, Stroke, StrokeKind, Vec2, pos2, vec2};
 use serde_json::json;
@@ -159,8 +159,8 @@ fn element(store: &Store, n: Obj) -> Option<Obj> {
     store.get(n, node::ELEMENT).ok().and_then(|v| v.as_ref()).filter(|e| store.is_alive(*e))
 }
 
-fn screen(view: archforge_shell_api::canvas::View, store: &Store, n: Obj) -> Rect {
-    view.rect(&bounds_of(store, n))
+fn screen(view: archforge_shell_api::canvas::View, store: &Store, notations: &ProjectView, n: Obj) -> Rect {
+    view.rect(&drawn_bounds(store, notations, n))
 }
 
 fn area(r: Rect) -> f32 {
@@ -316,11 +316,13 @@ fn take_return(cx: &mut Ctx) -> Back {
 /// The package whose card on diagram `d` covers the most of canvas `r` at `view`, with the share of
 /// the canvas it covers; none when `d` shows no package. Zooming in enters it once that share
 /// reaches [`ENTER_COVER`].
-fn most_covered(store: &Store, d: Obj, view: archforge_shell_api::canvas::View, r: Rect) -> Option<(Obj, f32)> {
+fn most_covered(store: &Store, notations: &ProjectView, d: Obj, view: archforge_shell_api::canvas::View, r: Rect) -> Option<(Obj, f32)> {
     let canvas_area = area(r).max(1.0);
     nodes(store, d)
         .into_iter()
-        .filter_map(|n| element(store, n).filter(|e| is_package(store, *e)).map(|e| (e, area(screen(view, store, n).intersect(r)) / canvas_area)))
+        .filter_map(|n| {
+            element(store, n).filter(|e| is_package(store, *e)).map(|e| (e, area(screen(view, store, notations, n).intersect(r)) / canvas_area))
+        })
         .max_by(|a, b| a.1.total_cmp(&b.1))
 }
 
@@ -332,13 +334,14 @@ fn most_covered(store: &Store, d: Obj, view: archforge_shell_api::canvas::View, 
 /// place to come back to, nor one some package covers more of, since the next zoom-in tick would
 /// take that package (delegated UX decision, AR-668); a zoom entry keeps no view at all, neither
 /// for the return nor for the tab left ([`enter_by`]).
-fn restorable(store: &Store, r: Rect, d: Obj, card: Obj, (pan, zoom): (Vec2, f32)) -> bool {
+fn restorable(store: &Store, notations: &ProjectView, r: Rect, d: Obj, card: Obj, (pan, zoom): (Vec2, f32)) -> bool {
     let (least, most) = archforge_shell_api::canvas::ZOOM_RANGE;
     if !pan.is_finite() || !zoom.is_finite() || !(least..=most).contains(&zoom) {
         return false;
     }
     let view = archforge_shell_api::canvas::View { origin: r.min, pan, zoom };
-    area(screen(view, store, card).intersect(r)) > 0.0 && most_covered(store, d, view, r).is_none_or(|(_, cover)| cover < ENTER_COVER)
+    area(screen(view, store, notations, card).intersect(r)) > 0.0
+        && most_covered(store, notations, d, view, r).is_none_or(|(_, cover)| cover < ENTER_COVER)
 }
 
 /// Lands diagram `d` on canvas `r` after a zoom out. When `d` has no card of the package left, its
@@ -346,18 +349,18 @@ fn restorable(store: &Store, r: Rect, d: Obj, card: Obj, (pan, zoom): (Vec2, f32
 /// big for that ([`archforge_shell_api::canvas::fit`]), as an emptied diagram is; else at the view
 /// it was left with when that is [`restorable`]; else at [`LANDING`] with that card centred.
 fn land(cx: &mut Ctx, r: Rect, d: Obj, landing: Landing) {
-    let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
+    let Some((store, notations)) = cx.session.as_ref().map(|s| (s.doc(), s.view())) else { return };
     let card = store.by_uuid(landing.package).and_then(|p| nodes(store, d).into_iter().find(|n| element(store, *n) == Some(p)));
     cx.canvas.fit_pending = false;
     match (card, landing.view) {
-        (Some(card), Some(view)) if restorable(store, r, d, card, view) => (cx.canvas.pan, cx.canvas.zoom) = view,
+        (Some(card), Some(view)) if restorable(store, notations, r, d, card, view) => (cx.canvas.pan, cx.canvas.zoom) = view,
         (Some(card), _) => {
-            let b = bounds_of(store, card);
+            let b = drawn_bounds(store, notations, card);
             let centre = vec2((b.x + b.width / 2.0) as f32, (b.y + b.height / 2.0) as f32);
             centre_at_landing(cx.canvas, r, Some(centre));
         }
         (None, _) => {
-            let bounds = archforge_shell_api::canvas::diagram_bounds(store, d);
+            let bounds = archforge_shell_api::canvas::diagram_bounds(store, notations, d);
             archforge_shell_api::canvas::fit(cx.canvas, r.size(), bounds, archforge_shell_api::canvas::FIT_LEAST);
         }
     }
@@ -377,7 +380,7 @@ fn centre_at_landing(state: &mut archforge_shell_api::canvas::State, r: Rect, ce
 /// diagram's frame leaves it all be.
 pub(crate) fn before_draw(cx: &mut Ctx, ui: &egui::Ui, r: Rect, d: Obj) {
     let now = ui.input(|i| i.time);
-    let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
+    let Some((store, notations)) = cx.session.as_ref().map(|s| (s.doc(), s.view())) else { return };
     let Some(here) = package_of_diagram(store, d) else { return };
     // A switch landed: a zoom out as `land` places it, an entry at 100 % with its content centred.
     // Only the tab the switch opened lands: opening another first drops it (`canvas::open`).
@@ -393,7 +396,7 @@ pub(crate) fn before_draw(cx: &mut Ctx, ui: &egui::Ui, r: Rect, d: Obj) {
     if let Some(landing) = reveal {
         land(cx, r, d, landing);
     } else if centre {
-        let boxes: Vec<archforge_diagram::Rect> = nodes(store, d).into_iter().map(|n| bounds_of(store, n)).collect();
+        let boxes: Vec<archforge_diagram::Rect> = archforge_diagram::grid::drawn_nodes(store, notations, d).map(|(_, b)| b).collect();
         let centre = if boxes.is_empty() {
             None
         } else {
@@ -420,11 +423,11 @@ pub(crate) fn before_draw(cx: &mut Ctx, ui: &egui::Ui, r: Rect, d: Obj) {
     if intent == 0.0 || (intent - 1.0).abs() < f32::EPSILON || nav.disarmed || fit_pending {
         return;
     }
-    let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
+    let Some((store, notations)) = cx.session.as_ref().map(|s| (s.doc(), s.view())) else { return };
     let view = archforge_shell_api::canvas::View { origin: r.min, pan: cx.canvas.pan, zoom: cx.canvas.zoom };
     if intent > 1.0 {
         // In: the package covering the most of the canvas, once it covers enough.
-        if let Some((package, cover)) = most_covered(store, d, view, r)
+        if let Some((package, cover)) = most_covered(store, notations, d, view, r)
             && cover >= ENTER_COVER
             && let Ok(id) = store.uuid(package)
         {
@@ -648,13 +651,13 @@ fn widgets_record(cx: &mut Ctx, ui: &egui::Ui, bar: Rect) {
 
 /// A selected package's Open, inside its card's top right while the card is big enough to hold it.
 fn open_control(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, d: Obj, now: f64) {
-    let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
+    let Some((store, notations)) = cx.session.as_ref().map(|s| (s.doc(), s.view())) else { return };
     let Some(package) = selected_package(cx, store, d) else { return };
     let Some(o) = store.by_uuid(package) else { return };
     let Some(n) = nodes(store, d).into_iter().find(|n| element(store, *n) == Some(o)) else { return };
     let Ok(node_id) = store.uuid(n) else { return };
     let view = archforge_shell_api::canvas::View { origin: r.min, pan: cx.canvas.pan, zoom: cx.canvas.zoom };
-    let card = screen(view, store, n);
+    let card = screen(view, store, notations, n);
     let paint = ui.painter().with_clip_rect(r);
     let label = tr("Open");
     let g = ux::galley(&paint, &label, types::CAPTION_STRONG, p.on_accent, None);

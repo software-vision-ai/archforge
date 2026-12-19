@@ -11,16 +11,15 @@
 //! 200 by 156 at 16 px from the right and 14 px above the status bar, the toolbar 342 by 50 at
 //! the bottom centre. The grid dots sit 32 units apart and thin out as the zoom falls.
 
-use archforge_diagram::figure::{CardTitle, EndMark, Lead, Tone};
-use archforge_diagram::grid::bounds_of;
-use archforge_diagram::{DIAGRAM, Grid, LabelPlace, diagram, edge, label, node};
+use archforge_diagram::figure::{CardTitle, EndMark, LINK_ROOM, Lead, Tone};
+use archforge_diagram::{DIAGRAM, Grid, LabelPlace, edge, label, node};
 use archforge_mof::{Obj, Store, Uuid, Value};
 use egui::{Pos2, Rect, Sense, Stroke, StrokeKind, Vec2, pos2, vec2};
 use serde_json::json;
 
 pub(crate) use archforge_shell_api::canvas::{
     CARD_FIRST_ROW, CARD_HEADER, CARD_INSET, CARD_ROW, CARD_TEXT, DETAIL_ZOOM, FIT_LEAST, Look, TOAST_FRAMES, ZOOM_RANGE, ZOOM_STEP, card_height,
-    card_palette, colour, dashed_rect, diagram_bounds, edge_points, element_of, eyebrow_case, fit, fit_whole, grid, ink_for, kept_grid, line_mark,
+    card_palette, colour, dashed_rect, edge_points, element_of, eyebrow_case, fit, fit_whole, grid, grid_bounds, ink_for, kept_grid, line_mark,
     look_of, name_from_afar, open_cx, real, refs, row_at, say, title_line, whole_diagram_floor, with_draft, zoom_by,
 };
 pub use archforge_shell_api::canvas::{CardLabel, CardPart, EndText, MinimapDrag, State, Toast, Tool, line, self_loop};
@@ -352,6 +351,22 @@ fn tab_label(paint: &egui::Painter, p: &Palette, plain: &str, effective: bool) -
     (fmt(&words, &[("diagram", plain)]), vec![around(before), name, around(after)])
 }
 
+/// Where the canvas centres the figure `o` it brings into view, in diagram units, read from the
+/// index the canvas draws from while it is current ([`archforge_shell_api::canvas::current_grid`]):
+/// a node's middle where it is drawn; a line's point halfway along its route as the canvas draws it
+/// ([`archforge_diagram::grid::middle_of`]), which lies on the line however it bends, where the middle
+/// of the box around it may not, as a U-shaped route's does (AR-946). None for a line the canvas
+/// cannot draw. The search, a finding and Models' *Show in diagram* all come here (`centre_on`).
+fn figure_centre(state: &State, session: &archforge_notations::Session, o: Obj) -> Option<(f64, f64)> {
+    let store = session.doc();
+    let d = archforge_diagram::diagram_of(store, o)?;
+    let grid = archforge_shell_api::canvas::current_grid(state, session, d);
+    if store.class_of(o).ok() != Some(archforge_diagram::EDGE) {
+        return Some(grid.rect(o).unwrap_or_else(|| archforge_diagram::grid::drawn_bounds(store, session.view(), o)).center());
+    }
+    grid.line(o).map(archforge_diagram::grid::middle_of)
+}
+
 /// The canvas: plain when no diagram is open; else the grid, the diagram, the minimap and the
 /// toolbar, with the pointer panning, zooming and selecting. Gives the room the path bar takes at
 /// its top.
@@ -366,20 +381,24 @@ fn canvas(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) -> f32 {
     };
     shell.canvas.size = r.size();
     widgets::record_visible(ui, &mut shell.registry, "workspace.canvas", "canvas", r);
-    let bounds = shell.session.as_ref().map(|s| diagram_bounds(s.doc(), d)).unwrap_or_default();
     // Effective contents fit their own scene (`effective_view::canvas`) and draw no authored node.
     let effective = shell.canvas.inspecting_effective();
+    // The diagram's extent, read from the index the frame draws from, which holds each node where it
+    // is drawn, so no node is measured again each frame (AR-946).
+    let kept = if effective { None } else { shell.session.as_ref().map(|s| kept_grid(&mut shell.canvas, s, d)) };
+    let bounds = kept.as_deref().and_then(grid_bounds);
     shell.canvas.whole_floor = if effective { ZOOM_RANGE.0 } else { whole_diagram_floor(r.size(), bounds) };
     if shell.canvas.fit_pending && !effective {
         fit_whole(&mut shell.canvas, r.size(), bounds);
         shell.canvas.fit_pending = false;
     }
-    // A node the search found comes to the centre, readable, where the authored diagram shows.
+    // A node or a line the search found comes to the centre, readable, where the authored diagram
+    // shows.
     if let Some(n) = shell.canvas.centre_on.take().filter(|_| !effective)
-        && let Some(n) = shell.session.as_ref().and_then(|s| s.doc().by_uuid(n).map(|o| bounds_of(s.doc(), o)))
+        && let Some((x, y)) = shell.session.as_ref().and_then(|s| s.doc().by_uuid(n).and_then(|o| figure_centre(&shell.canvas, s, o)))
     {
         shell.canvas.zoom = shell.canvas.zoom.max(0.75);
-        let centre = vec2((n.x + n.width / 2.0) as f32, (n.y + n.height / 2.0) as f32);
+        let centre = vec2(x as f32, y as f32);
         let pan = r.size() / 2.0 - centre * shell.canvas.zoom;
         if pan.is_finite() {
             shell.canvas.pan = pan;
@@ -451,6 +470,7 @@ fn canvas(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) -> f32 {
     let grid = shell.session.as_ref().map(|s| kept_grid(&mut shell.canvas, s, d));
     let grid = grid.as_deref();
     let mut pending_badges: Vec<(Pos2, Uuid, Uuid, Obj, bool)> = Vec::new();
+    let mut painted: Option<Painted> = None;
     if let (Some(session), Some(grid)) = (shell.session.as_ref(), grid) {
         let store = session.doc();
         let live = Live {
@@ -507,6 +527,7 @@ fn canvas(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) -> f32 {
             let _ = resp.clone().on_hover_text_at_pointer(words);
         }
         pending_badges = drawn.badges;
+        painted = Some(Painted { session: (session.history(), store.changes()), at: drawn.placed });
     }
     for (at, control_id, element, element_obj, many) in pending_badges {
         let texts = shell.problems.get(&element_obj).cloned().unwrap_or_default();
@@ -515,7 +536,7 @@ fn canvas(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) -> f32 {
     if let Some(grid) = grid {
         crate::editing::pointer(shell, ui, &resp, view, grid, d);
     }
-    crate::editing::overlays(shell, ui, p, r, view, d, &overrides);
+    crate::editing::overlays(shell, ui, p, r, view, d, &overrides, painted.as_ref());
     // What the diagram's kind draws over the canvas (a path bar, a button over a selected card),
     // beside or under the toggle and Return to Effective contents at its top right, and the fade of
     // a switch over that.
@@ -531,7 +552,7 @@ fn canvas(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) -> f32 {
     crate::notation_ui::overlays(shell, ui, Layer::Offers, &Overlaid { p, r, view, d, overrides: &overrides });
     toast(shell, ui, p, r);
     if minimap_shown(shell, r) {
-        minimap(shell, ui, p, r, bounds, &view);
+        minimap(shell, ui, p, r, (bounds, grid), &view);
     } else if r.width() >= 16.0 + layout(shell).width + 16.0 + 28.0 + MINIMAP_GAP.x {
         // Its button, where the toolbar leaves room for it: live when the user folded the minimap,
         // not available when the canvas is too small for it.
@@ -659,6 +680,19 @@ pub(crate) struct Drawn {
     /// Each card drawn, its node and where it was on screen, in the order they were drawn.
     pub(crate) cards: Vec<(Uuid, Rect)>,
     pub(crate) badges: Vec<(Pos2, Uuid, Uuid, Obj, bool)>,
+    /// Each card and note a gesture previews, nested ones included, by its node, where the frame drew
+    /// it in diagram coordinates and on screen, each measured once
+    /// ([`archforge_shell_api::canvas::Drawing::drawn`]); every other is where the index holds it.
+    pub(crate) placed: std::collections::HashMap<Obj, (archforge_diagram::Rect, Rect)>,
+}
+
+/// Where a frame drew each card and note of its diagram a gesture previews ([`Drawn::placed`]), with
+/// the session's undo history and the count of changes its store had then: what draws over the
+/// diagram reads a card there while the store is as it was, so a dragged card is measured once a
+/// frame (AR-946), and every other from the index the frame drew from.
+pub(crate) struct Painted {
+    pub(crate) session: (u64, u64),
+    pub(crate) at: std::collections::HashMap<Obj, (archforge_diagram::Rect, Rect)>,
 }
 
 /// What lies on top at a point among the cards a frame drew and the parts and labels their kinds
@@ -683,6 +717,20 @@ pub(crate) fn on_top<'a>(at: Pos2, cards: &[(Uuid, Rect)], parts: &'a [CardPart]
     under.chain(parts).chain(labels).max_by_key(|(order, _)| *order).map(|(_, top)| top)
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How many nodes the last frame drawn on this thread worked out itself, those a gesture previews
+    /// ([`Drawing::drawn`]).
+    static WORKED_OUT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How many nodes the last frame drawn on this thread worked out itself rather than read from the
+/// index ([`Drawing::drawn`]).
+#[cfg(test)]
+pub(crate) fn worked_out() -> usize {
+    WORKED_OUT.get()
+}
+
 /// Draws the part of the diagram in view, lines under cards, from what it is handed: no window
 /// state is read, so any store can be drawn, in a context that has the window's fonts. Each thing
 /// drawn is recorded in `registry`.
@@ -692,17 +740,31 @@ pub(crate) fn draw_scene(ui: &egui::Ui, clip: &egui::Painter, scene: &Scene<'_>,
     let (x0, y0) = view.to_canvas(r.min);
     let (x1, y1) = view.to_canvas(r.max);
     let mut visible = grid.visible(archforge_diagram::Rect::new(x0, y0, x1 - x0, y1 - y0));
+    // The nodes a gesture previews, nested ones too, each where it is drawn, worked out once a frame;
+    // every other node is read from the index as the frame goes (AR-946).
+    let previewed: Vec<Obj> =
+        overrides.keys().filter_map(|id| store.by_uuid(*id)).filter(|n| store.is_alive(*n) && grid.drawn_at(*n).is_some()).collect();
     // Nodes dragged into view draw too, in the drawing order: a card drawn behind others stays
     // under the other figures when dragged in (AR-570).
     let shown = visible.nodes.len();
-    for n in refs(store, d, diagram::NODE) {
-        if !visible.nodes.contains(&n) && store.uuid(n).ok().is_some_and(|id| overrides.contains_key(&id)) {
-            visible.nodes.push(n);
+    for n in &previewed {
+        if !visible.nodes.contains(n) {
+            visible.nodes.push(*n);
         }
     }
     if visible.nodes.len() > shown {
         grid.sort_drawn(&mut visible.nodes);
     }
+    let drawn: std::collections::HashMap<Obj, (archforge_diagram::Rect, Rect)> =
+        previewed.iter().map(|n| (*n, archforge_shell_api::canvas::drawn_node(store, notations, view, overrides, grid, *n))).collect();
+    #[cfg(test)]
+    WORKED_OUT.set(drawn.len());
+    // Where each line's ends sit: the index's, unless a preview moves a node.
+    let at = |n: Obj| match drawn.get(&n) {
+        Some((at, _)) => *at,
+        None => grid.rect(n).unwrap_or_else(|| model_rect(store, notations, view, overrides, n)),
+    };
+    let spreads = (!drawn.is_empty()).then(|| archforge_diagram::route::spreads(store, d, at));
     let draw = Drawing {
         p,
         store,
@@ -717,8 +779,9 @@ pub(crate) fn draw_scene(ui: &egui::Ui, clip: &egui::Painter, scene: &Scene<'_>,
         notations,
         kind,
         kinds,
-        boxes: refs(store, d, diagram::NODE).into_iter().map(|n| (n, model_rect(store, view, overrides, n))).collect(),
-        spreads: archforge_diagram::route::spreads(store, d, |n| model_rect(store, view, overrides, n)),
+        grid,
+        spreads,
+        drawn,
         hovered: live.hovered,
         end_drag: live.end_drag,
         segment_drag: live.segment_drag,
@@ -755,6 +818,7 @@ pub(crate) fn draw_scene(ui: &egui::Ui, clip: &egui::Painter, scene: &Scene<'_>,
         kind_cards: draw.kind_cards.take(),
         cards,
         badges,
+        placed: draw.drawn,
     }
 }
 
@@ -805,9 +869,6 @@ fn draw_node(
         return None;
     }
     let id = store.uuid(n).ok();
-    if let Some(id) = id {
-        widgets::record_visible(ui, registry, &format!("workspace.canvas.node.{id}"), "node", rect);
-    }
     let renaming = id.is_some() && id == d.renaming;
     let element = element_of(store, n, node::ELEMENT);
     // As the gestures take it: a card draws selected with what a click on it selects, as a line does.
@@ -817,9 +878,12 @@ fn draw_node(
     let with = !selected && element.is_some_and(|e| drawn_selected_with(d, e));
     // The card the element's notation describes, when it describes one.
     let mut card = element.and_then(|e| d.notations.of_element(store, e)?.card(store, e, d.diagram));
+    let mut rect = rect;
+    if let Some(id) = id {
+        widgets::record_visible(ui, registry, &format!("workspace.canvas.node.{id}"), "node", rect);
+    }
     // A row typed in place: its place is kept blank under the field, and a new one's card grows to
     // hold it while it is typed.
-    let mut rect = rect;
     if let (Some(c), Some((of, compartment, row))) = (card.as_mut(), d.draft)
         && element == Some(of)
     {
@@ -1082,19 +1146,19 @@ const CONTAINMENT_RADIUS: f32 = 7.0;
 fn draw_nesting_lines(paint: &egui::Painter, d: &Drawing<'_>) {
     let (p, store, z) = (d.p, d.store, d.view.zoom);
     let mut node_of: std::collections::HashMap<Obj, Obj> = std::collections::HashMap::new();
-    for (n, _) in &d.boxes {
-        if let Some(e) = element_of(store, *n, node::ELEMENT) {
-            node_of.entry(e).or_insert(*n);
+    for (n, _) in d.boxes() {
+        if let Some(e) = element_of(store, n, node::ELEMENT) {
+            node_of.entry(e).or_insert(n);
         }
     }
-    for (n, _) in &d.boxes {
-        let Some(e) = element_of(store, *n, node::ELEMENT) else { continue };
+    for (n, _) in d.boxes() {
+        let Some(e) = element_of(store, n, node::ELEMENT) else { continue };
         let Some(notation) = d.notations.of_element(store, e) else { continue };
         let Some(owner) = notation.nested_in(store, e) else { continue };
         let Some(on) = node_of.get(&owner).copied() else { continue };
-        let others: Vec<Rect> = d.boxes.iter().filter(|(b, _)| *b != on && *b != *n).map(|(b, _)| d.node_rect(*b)).collect();
-        let Some((points, centre)) = nesting_route(d.node_rect(on), d.node_rect(*n), CONTAINMENT_RADIUS * z, &others) else { continue };
-        let selected = [*n, e, on, owner].iter().any(|o| d.selection.contains(o));
+        let others: Vec<Rect> = d.boxes().filter(|(b, _)| *b != on && *b != n).map(|(b, _)| d.node_rect(b)).collect();
+        let Some((points, centre)) = nesting_route(d.node_rect(on), d.node_rect(n), CONTAINMENT_RADIUS * z, &others) else { continue };
+        let selected = [n, e, on, owner].iter().any(|o| d.selection.contains(o));
         let ink = if selected { p.accent } else { p.text_secondary };
         let stroke = Stroke::new((1.2 * z).clamp(1.0, 2.5), ink);
         paint.add(egui::Shape::line(points, stroke));
@@ -1143,7 +1207,7 @@ fn draw_rows(inner: &egui::Painter, p: &Palette, card: &archforge_diagram::figur
                     ux::text(inner, pos2(rect.left() + CARD_INSET * z, y + z), b, types::CAPTION.scaled(z), p.card_ink, None);
                 }
                 let text_x = rect.left() + text_start(row) * z;
-                let room_x = (rect.right() - CARD_INSET * z - text_x - if row.linked { 18.0 * z } else { 0.0 }).max(0.0);
+                let room_x = (rect.right() - CARD_INSET * z - text_x - if row.linked { LINK_ROOM * z } else { 0.0 }).max(0.0);
                 // An abstract operation slanted, a static member underlined, a value kept in sight.
                 let marks = ux::Marks { slanted: row.slanted, underlined: row.underlined, value_at: row.value_at, beside: &labels };
                 let drawn = ux::text_marked(inner, pos2(text_x, y), &row.text, types::UI.scaled(z), p.text, Some(room_x), marks);
@@ -1516,8 +1580,9 @@ fn draw_link(paint: &egui::Painter, d: &Drawing<'_>, e: Obj, registry: &mut widg
     }
 }
 
-/// The minimap: the whole diagram small, the viewport over it, and the zoom control.
-fn minimap(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, bounds: Option<Rect>, view: &View) {
+/// The minimap: the whole diagram small, the viewport over it, and the zoom control. Its nodes and
+/// `bounds` are read from `grid`, the index the frame drew from, measuring no node again (AR-946).
+fn minimap(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, (bounds, grid): (Option<Rect>, Option<&Grid>), view: &View) {
     let paint = ui.painter().clone();
     let m = Rect::from_min_size(pos2(r.right() - MINIMAP_GAP.x - MINIMAP.x, r.bottom() - MINIMAP_GAP.y - MINIMAP.y), MINIMAP);
     if m.left() < r.left() || m.top() < r.top() {
@@ -1546,19 +1611,13 @@ fn minimap(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, bounds: Optio
     let scale = (inner.width() / shown.width().max(1.0)).min(inner.height() / shown.height().max(1.0));
     let map = |q: Pos2| inner.min + (q - shown.min) * scale + (inner.size() - shown.size() * scale) / 2.0;
     let boxed = paint.with_clip_rect(bx);
-    if let Some(session) = shell.session.as_ref()
-        && let Some(d) = shell.canvas.active.and_then(|id| session.doc().by_uuid(id))
-    {
-        let store = session.doc();
-        for n in refs(store, d, diagram::NODE) {
-            let b = bounds_of(store, n);
-            let nr = Rect::from_min_size(pos2(b.x as f32, b.y as f32), vec2(b.width as f32, b.height as f32));
-            if !nr.is_finite() {
-                continue;
-            }
-            let small = Rect::from_min_max(map(nr.min), map(nr.max));
-            boxed.rect_filled(Rect::from_min_size(small.min, small.size().max(Vec2::splat(2.0))), 1.0, p.accent);
+    for (_, b) in grid.into_iter().flat_map(Grid::nodes) {
+        let nr = Rect::from_min_size(pos2(b.x as f32, b.y as f32), vec2(b.width as f32, b.height as f32));
+        if !nr.is_finite() {
+            continue;
         }
+        let small = Rect::from_min_max(map(nr.min), map(nr.max));
+        boxed.rect_filled(Rect::from_min_size(small.min, small.size().max(Vec2::splat(2.0))), 1.0, p.accent);
     }
     if bounds.is_none() {
         let g = ux::galley(&paint, &tr("Empty diagram"), types::SMALL, p.text_muted, Some(inner.width()));

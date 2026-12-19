@@ -1735,6 +1735,18 @@ fn a_diagrams_two_sides_move_together() {
     });
 }
 
+/// Both sides of a diagram compared are drawn from their indexes, which hold each box where it is
+/// drawn: a frame fits them and marks what differs without measuring a box again (AR-946).
+#[test]
+fn a_diagrams_sides_are_drawn_without_measuring_a_box_again() {
+    diagram_compared(|h, _| {
+        assert!(has_id(h, BEFORE) && has_id(h, AFTER), "both sides drawn");
+        let before = archforge_notations::fake::measured();
+        h.run_steps(4);
+        assert_eq!(archforge_notations::fake::measured() - before, 0, "four frames, no box measured");
+    });
+}
+
 /// A mark whose element differs too opens that element's change, by a click or by Enter once Tab
 /// has brought it into view; a mark whose element doesn't differ is no link.
 #[test]

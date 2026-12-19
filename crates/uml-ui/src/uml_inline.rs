@@ -173,7 +173,7 @@ fn row_place(cx: &Ctx, store: &Store, view: View, c: Obj) -> Option<(Rect, f32)>
         Some(i) => i,
         None => card.compartments.iter().take(compartment + 1).map(Vec::len).sum::<usize>().checked_sub(1)?,
     };
-    let mut rect = view.rect(&archforge_diagram::grid::bounds_of(store, n));
+    let mut rect = view.rect(&archforge_diagram::grid::drawn_bounds(store, cx.session.as_ref()?.view(), n));
     if row.is_none() {
         rect.max.y = rect.max.y.max(rect.top() + archforge_shell_api::canvas::card_height(&card) * view.zoom);
     }

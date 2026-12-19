@@ -20,7 +20,7 @@
 //! nests, with their relationships and views, in the same step (`commands::remove_elements`).
 
 use archforge_diagram::ProjectView;
-use archforge_engine::{CommandError, CommandSpec, Ctx, Facts, Params, Reason, cmd};
+use archforge_engine::{CommandError, CommandSpec, Ctx, Facts, Params, Reason};
 use archforge_mof::{ClassId, Obj, PropId, Store, Value};
 use serde_json::{Value as Json, json};
 

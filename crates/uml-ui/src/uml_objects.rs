@@ -319,7 +319,8 @@ pub(crate) fn place_object(cx: &mut Ctx, d: Obj, x: f64, y: f64) {
 
 /// An object dragged from Models onto a UML structure diagram: its card, sized by its header and
 /// centred where it was let go, with the lines of its links to the objects the diagram shows, as one
-/// undo step, then selected. One the diagram shows already is
+/// undo step, then selected; a link object's card sized once its own line is drawn, without the
+/// ends that line says (AR-946). One the diagram shows already is
 /// said so and left; one the diagram may not show, as on a profile's, is refused with the reason.
 pub(crate) fn drop_object(cx: &mut Ctx, d: Obj, o: Obj, at: (f64, f64)) {
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
@@ -327,7 +328,6 @@ pub(crate) fn drop_object(cx: &mut Ctx, d: Obj, o: Obj, at: (f64, f64)) {
         cx.canvas.notice = Some(tr("Already on this diagram"));
         return;
     }
-    let size = archforge_uml::figures::object_size(store, o, d);
     let lines = archforge_uml::links::links_of(store, o).into_iter().flat_map(|l| {
         if !archforge_uml::links::is_nary(store, l) {
             return vec![l];
@@ -335,8 +335,13 @@ pub(crate) fn drop_object(cx: &mut Ctx, d: Obj, o: Obj, at: (f64, f64)) {
         let at_object = archforge_uml::links::link_ends(store, l).into_iter().map(|(_, at)| at == Some(o));
         archforge_uml::links::end_slots(store, l).into_iter().zip(at_object).filter_map(|(slot, here)| slot.filter(|_| here)).collect()
     });
-    let lines: Vec<Obj> = lines.collect();
-    archforge_shell_api::editing::place_with_lines_cx(cx, d, o, at, size, &lines, &archforge_uml::UmlNotation, &tr("Place object"));
+    let mut lines: Vec<Obj> = lines.collect();
+    if archforge_uml::links::is_link_object(store, o) && archforge_diagram::commands::edges_showing(store, d, o).is_empty() {
+        lines.push(o);
+    }
+    // Its size, `figures::object_size`, is UML's for a new node of an object, read once the lines
+    // between the cards already there are drawn.
+    archforge_shell_api::editing::place_with_lines_cx(cx, d, o, at, None, &lines, &archforge_uml::UmlNotation, &tr("Place object"));
 }
 
 /// An object's Properties: its Name, which renames it, empty making it anonymous, beside its

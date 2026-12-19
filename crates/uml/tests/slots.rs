@@ -741,12 +741,37 @@ fn a_name_two_features_share_is_refused_and_each_is_set_by_its_id() {
     run(&mut f.s, "uml.object.set", json!({ "object": f.don, "classifiers": [f.employee, buyer] }));
     let e = f.refused("age", json!(["1"]));
     assert_eq!((e.key.as_deref(), e.reason), (Some("feature"), slot_refused("age", SlotRule::SharedName)));
-    assert_eq!(e.message, "the object don may have 2 features named age, of Person and Buyer; give the id of one, as uml.slot.list gives them");
+    assert_eq!(
+        e.message,
+        "the object don may have 2 features named age: age of Person and age of Buyer; give the id of one, as uml.slot.list gives them"
+    );
     f.set(&theirs, json!(["1"]));
     let rows: Vec<Json> = f.listed().into_iter().filter(|r| r["name"] == "age").collect();
     assert_eq!(rows.iter().map(|r| r["values"].clone()).collect::<Vec<_>>(), [Json::Null, json!(["1"])]);
     let e = refusal(&mut f.s, "uml.slot.clear", json!({ "object": f.don, "feature": "age" }));
     assert_eq!(e.reason, slot_refused("age", SlotRule::SharedName));
+}
+
+/// A name a feature of the object's classifiers shares with one a slot is left over for names the
+/// classifiers' own (AR-946): don's value of Person's name stays once Employee's name redefines it,
+/// listed last as not slottable, and `name` sets and clears Employee's; the leftover is cleared by its
+/// id. Two features of its classifiers that share a name are still refused, as SharedName.
+#[test]
+fn a_name_a_left_over_slot_shares_names_the_feature_the_classifiers_have() {
+    let mut f = family();
+    let inherited = f.id("name");
+    f.set("name", json!(["Don"]));
+    let own = attribute(&mut f.s, &f.employee.clone(), "name", json!({ "type": "String", "redefines": [inherited] }));
+    let rows = |f: &mut Family| -> Vec<(Json, Json, Json)> {
+        f.listed().into_iter().filter(|r| r["name"] == "name").map(|r| (r["id"].clone(), r["slottable"].clone(), r["values"].clone())).collect()
+    };
+    assert_eq!(rows(&mut f), [(json!(own), json!(true), Json::Null), (json!(inherited), json!(false), json!(["Don"]))], "the leftover listed last");
+    f.set("name", json!(["Donald"]));
+    assert_eq!(rows(&mut f), [(json!(own), json!(true), json!(["Donald"])), (json!(inherited), json!(false), json!(["Don"]))], "Employee's set");
+    one_step(&mut f.s, "uml.slot.clear", json!({ "object": f.don, "feature": "NAME" }));
+    assert_eq!(rows(&mut f), [(json!(own), json!(true), Json::Null), (json!(inherited), json!(false), json!(["Don"]))], "Employee's cleared");
+    one_step(&mut f.s, "uml.slot.clear", json!({ "object": f.don, "feature": inherited }));
+    assert_eq!(rows(&mut f), [(json!(own), json!(true), Json::Null)], "the leftover cleared by its id");
 }
 
 /// An object with two slots for one feature, as a file or a merge may give it, is refused a value, as

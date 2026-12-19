@@ -83,14 +83,14 @@ fn draw_constraint(paint: &egui::Painter, inner: &egui::Painter, d: &Drawing<'_>
 /// the note is selected.
 pub(crate) fn draw_links(paint: &egui::Painter, d: &Drawing<'_>) {
     let (p, store, z) = (d.p, d.store, d.view.zoom);
-    for (n, _) in &d.boxes {
-        let Some(e) = element_of(store, *n, node::ELEMENT) else { continue };
+    for (n, _) in d.boxes() {
+        let Some(e) = element_of(store, n, node::ELEMENT) else { continue };
         let targets = archforge_uml::constraints::note_links(store, e, d.diagram);
         if targets.is_empty() {
             continue;
         }
-        let from_rect = d.node_rect(*n);
-        let selected = d.selection.contains(n) || d.selection.contains(&e);
+        let from_rect = d.node_rect(n);
+        let selected = d.selection.contains(&n) || d.selection.contains(&e);
         let stroke = Stroke::new((1.25 * z).clamp(1.0, 2.5), if selected { p.accent } else { p.purple });
         for t in targets {
             let to_rect = d.node_rect(t);

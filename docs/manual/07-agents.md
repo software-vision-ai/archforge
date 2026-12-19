@@ -665,8 +665,10 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   object with a value, the name for a class, a package or a table. It is null
   for a node that draws no card, such as a note. Read it to know what the window shows without
   asking for the element. The node of an object has `rows` too, what its card lists under the
-  header, such as `^name = "Don"`, and `rows_fit`, whether the card is tall enough to show them all.
-  Both are null for any other node.
+  header, such as `^name = "Don"`, and `rows_fit`, whether the card is drawn tall enough to show
+  them all. A link object's card is drawn taller than its node's `height` by the end rows a line
+  that shows another object gives back; the node keeps its own height, and the card is back at it
+  once the line is mended. Both are null for any other node.
 - **An object's value**: `uml_object_set` takes `specification`, the value an object stands for
   as text, read as its first classifier that reads it reads a value: a whole number for an
   `Integer`, `true` or `false` for a `Boolean`, any text for a `String`, without quotes, and a
@@ -1301,7 +1303,9 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   renames it, or makes it anonymous with an empty name; `uml_object_move` puts it in another
   package; `uml_object_set` replaces its classifiers, refused while a slot one of them alone has
   holds a value, and while a link has the object at an end, or an object's value names it, as an
-  instance of a type it would no longer be; `uml_object_list` lists a package's objects with their
+  instance of a type it would no longer be; a link object it leaves an object alone, its
+  association class taken once its ends are cleared, loses its lines in the same step;
+  `uml_object_list` lists a package's objects with their
   classifiers, and `uml_object_instances` a classifier's instances: the objects it classifies
   itself, not those of its subclasses, each with its header and package. An object is removed by
   `element_remove` with its slots, the links at it and every value that names it; a slot left
@@ -1320,15 +1324,17 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   `{kind, text}` for a value made elsewhere that no text gives back, such as an OCL expression.
   Every edit elsewhere keeps such a value whole; setting the attribute replaces it. An attribute
   the object has a value for though its classifiers no longer have it comes last, with `slottable`
-  false: clear it.
+  false: clear it, by its id where an attribute its classifiers have shares its name, as that name
+  names theirs.
 - **An object as a value**: an attribute typed by a class, an interface or an association class
   takes objects as its `values`: instances of that type, of a class that specializes it or, for an
   interface, of a class that realizes it. Give each object by its id, or by its name, whatever the
   case, while one such object alone has it; an object without a name is given by its id. The value
   follows the object, so it says the object's name after a rename. `uml_slot_list` and
   `uml_slot_set` give such a value as `{id, name}`, the name being the object's header, `: Person`,
-  when it has none; `id` gives it back. Refused, each with its reason: a name or an id no object
-  has, a name several have, another element, an object of another class, and one object twice in a
+  when it has none; `id` gives it back, and `{"id": …}` alone keeps an object the attribute, or a
+  link object's end, holds as it is, as it keeps a data value. Refused, each with its reason: a
+  name or an id no object has, an id alone of an object the attribute does not hold, a name several have, another element, an object of another class, and one object twice in a
   unique attribute, by its id or its name. Text an older version kept for such an attribute is
   listed as `{kind, text}` until the attribute is set again. A default of such a type stays text.
 - **A data type's value**: an attribute typed by a data type with attributes of its own takes a
@@ -1392,7 +1398,30 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   - `object.slot.repeated`: several slots of one attribute;
   - `link.end.type`: an object at a link's end that is no instance of the end's type;
   - `link.end.upper`: objects that more links join to an end than its upper bound allows, listed with
-    the end and the links. Links to the same object count as one where the end is unique.
+    the end and the links. Links to the same object count as one where the end is unique;
+  - `link.end.shape`: a link's end that does not name exactly one object: several slots, or one slot
+    with no value, several values, or a value that is no object, as a file or a merge may leave it. An
+    end without a slot is not given yet and is not listed. `uml_link_reconnect`, and `uml_slot_set` at a
+    link object's end, set such an end whole, but refuse one of several slots, as `SlotRefused` with
+    `EndShape`: at a link object's end `Clear`, as `uml_slot_clear` takes the slots away first, and at a
+    plain link's `Redraw`, as no command clears it, so `element_remove` takes the link and
+    `uml_link_add` makes it again. `diagram_connect` refuses the line of a binary link with such an
+    end, as it lacks an end, and `diagram_connect_all` skips it. A leg drawn for such an end's slot
+    stays its link's leg, and `uml_link_reconnect` moves it with the end; `diagram_connect` draws a new
+    leg only for a slot that names one object;
+  - `link.end.line`: a line of a link on a diagram that ends at the card of another object than its
+    end names, or at any card, a note's too, where its end is not given yet, or at no card of its
+    diagram at all, as a file may leave it at a card of another diagram or at another line, which no
+    line can be drawn to; or a leg of a link of three ends or more that starts at another link's
+    diamond. `uml_link_reconnect` onto the object the end names moves that end of it back, a leg onto
+    its own diamond, and leaves a line it cannot move there, as the diagram shows no card of that
+    object, as it is. Moving the other end keeps such a line, never takes it away. `uml_slot_clear` on
+    a link object's end keeps its lines, their bends and their notes, listed here at that end until
+    it is set again, which sets it as setting it directly from the object whose card the line is drawn
+    at does: onto the new object's card, or away where the diagram shows none. While a drawn binary link's other end
+    is misshapen, `uml_link_reconnect` and `uml_slot_set` set this end and leave the link's line as it
+    is, with its bends and its notes, as it can join no cards yet; the line is listed here until that
+    other end is set too, which moves it onto both ends' cards;
   - `object.value.type`: an object's own value, its `specification`, that is of none of its
     classifiers. `uml_object_set` refuses one, so only a file holds it.
 
@@ -1401,7 +1430,7 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   `object.slot.unique` is `unresolved` where only such texts repeat, as two alike may give two values, and
   `object.slot.upper` where the attribute has an upper bound and such a text among its values, as one
   may give no value or several. So `10 EUR` in an attribute of multiplicity 1 has both findings. The
-  window shows no badge for those. A missing slot, too few values or links, and an instance of a more
+  window shows no badge for those. A missing slot, a link's end's too, too few values or links, and an instance of a more
   specific class are never listed. No edit is refused for a finding.
 - **Nested classifiers**: `uml_nested_add` makes a class, an interface, an enumeration or a data
   type inside a class, an interface or an association class; `uml_classifier_set_owner` moves any

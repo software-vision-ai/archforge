@@ -16,7 +16,7 @@
 //! `element.remove`; an association that goes takes them with its ends.
 
 use archforge_diagram::ProjectView;
-use archforge_engine::{CommandError, CommandSpec, Ctx, Facts, Params, Reason, cmd};
+use archforge_engine::{CommandError, CommandSpec, Ctx, Facts, Params, Reason};
 use archforge_mof::{Obj, Store, Value};
 use serde_json::{Value as Json, json};
 

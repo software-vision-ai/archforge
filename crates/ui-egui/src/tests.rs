@@ -8054,6 +8054,26 @@ fn a_stores_diagram_draws_with_no_shell() {
     }
 }
 
+/// A card nested in another, dragged into view while the card it sits in stays out of it, is drawn
+/// at the drag's preview, as a card at the diagram's top is (AR-570, AR-946).
+#[test]
+fn a_nested_card_dragged_into_view_is_drawn() {
+    let (mut h, d, _, b, _) = sketch_harness();
+    let note = {
+        let s = h.state_mut().session.as_mut().unwrap();
+        let made = s.execute("diagram.note", &serde_json::json!({ "diagram": d, "text": "Later", "parent": b, "x": 620, "y": 120 })).unwrap();
+        archforge_mof::Uuid::parse(made.value["id"].as_str().unwrap()).unwrap()
+    };
+    let session = h.state_mut().session.take().unwrap();
+    drop(h);
+    let (none, clean) = (std::collections::BTreeMap::new(), std::collections::BTreeMap::new());
+    let (texts, ..) = drawn_alone(&session, &d, Some(&SketchKind(SKETCH)), false, 400.0, &none, &clean);
+    assert!(!texts.iter().any(|x| x == "Later"), "out of view: {texts:?}");
+    let dragged = [(note, egui::Rect::from_min_size(egui::pos2(20.0, 300.0), egui::vec2(160.0, 80.0)))];
+    let (texts, ..) = drawn_alone(&session, &d, Some(&SketchKind(SKETCH)), false, 400.0, &dragged.into_iter().collect(), &clean);
+    assert!(texts.iter().any(|x| x == "Later"), "a drag brought it into view: {texts:?}");
+}
+
 /// Runs `check` in both appearances.
 fn in_both_appearances(check: impl Fn(ThemeKind)) {
     [ThemeKind::Light, ThemeKind::Dark].into_iter().for_each(check);
@@ -9773,8 +9793,8 @@ impl crate::kinds::DiagramKind for SketchKind {
     /// Draws [`SKETCH_LINKS`] under the first node's card, recorded under its own kind once each
     /// time it is asked.
     fn draw_links(&self, paint: &egui::Painter, d: &crate::canvas::Drawing<'_>, registry: &mut crate::widgets::Registry, ui: &egui::Ui) {
-        let Some((n, _)) = d.boxes.first() else { return };
-        let at = d.node_rect(*n).left_bottom() + egui::vec2(0.0, 30.0);
+        let Some((n, _)) = d.boxes().next() else { return };
+        let at = d.node_rect(n).left_bottom() + egui::vec2(0.0, 30.0);
         let rect = crate::ux::text(paint, at, SKETCH_LINKS, crate::ux::types::SMALL, d.p.text, None);
         crate::widgets::record_visible(ui, registry, &format!("workspace.canvas.sketch-links.{}", self.0), "label", rect);
     }
@@ -10264,8 +10284,8 @@ impl crate::kinds::DiagramKind for OtherKind {
     /// Records that it was asked under its own id, drawing nothing.
     fn draw_links(&self, _: &egui::Painter, d: &crate::canvas::Drawing<'_>, registry: &mut crate::widgets::Registry, ui: &egui::Ui) {
         other_asked("draw_links");
-        let Some((n, _)) = d.boxes.first() else { return };
-        let at = d.node_rect(*n).left_top();
+        let Some((n, _)) = d.boxes().next() else { return };
+        let at = d.node_rect(n).left_top();
         crate::widgets::record_visible(
             ui,
             registry,

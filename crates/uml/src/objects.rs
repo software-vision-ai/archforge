@@ -4,7 +4,8 @@
 //! whose metaclass EnumerationLiteral specializes InstanceSpecification; a stereotype application,
 //! which the project's Model holds at its top level, or nothing holds
 //! ([`crate::applications::stereotype_of`]); and a link, which an association classifies
-//! ([`crate::links`], AR-964). An object is told from each by its metaclass itself, by where it
+//! ([`crate::links`], AR-964). A link of an association class, a link object, is an object too
+//! (AR-946). An object is told from each by its metaclass itself, by where it
 //! sits and by what classifies it, never by a mark kept beside it.
 //!
 //! What an object depends on stays while it does (AR-948): a classifier that classifies it is not
@@ -54,7 +55,7 @@ use std::sync::Arc;
 
 use archforge_diagram::ProjectView;
 use archforge_diagram::figure::{CardTitle, TitleClassifier};
-use archforge_engine::{CommandError, CommandSpec, Ctx, Facts, Instance, ObjectsName, Params, Reason, SlotNames, ValueMisfit, Values, cmd};
+use archforge_engine::{CommandError, CommandSpec, Ctx, Facts, Instance, ObjectsName, Params, Reason, SlotNames, ValueMisfit, Values};
 use archforge_mof::{Invalid, Obj, Store, TypeRef, Uuid, Value};
 use serde_json::{Value as Json, json};
 
@@ -186,7 +187,9 @@ fn refusal(
         n => format!("{n} {many}"),
     };
     let them = if count == 1 { "it" } else { "them" };
+    let link_objects_alone = kind == Instance::Link && named.iter().all(|o| is_object(store, *o));
     let then = match first {
+        Some(first) if link_objects_alone => first.to_string(),
         _ if kind == Instance::Link => format!("remove {them}"),
         Some(first) if named.iter().any(|o| is_object(store, *o)) => first.to_string(),
         _ => format!("change {them} in the file"),
@@ -343,7 +346,9 @@ pub(crate) fn inheritance_refusal(store: &Store, key: &str, gone: &BTreeSet<Obj>
         }
     }
     if let Some((f, instances)) = stranded.into_iter().next()
-        && let Some(refused) = set_refusal(store, key, instances, Some(&name_of(store, f)), ", which would no longer inherit it")
+        && let Some(first) = instances.first().copied()
+        && let Some(refused) =
+            set_refusal(store, key, instances, Some(&crate::slots::listed_name(store, first, f)), ", which would no longer inherit it")
     {
         return Err(refused);
     }
@@ -545,7 +550,14 @@ pub fn slot_names(store: &Store, named: &BTreeSet<Obj>, beside: &BTreeSet<Obj>) 
         let Some(o) = holder(store, s) else { return (s, String::new()) };
         let (held_by, features) = holders.entry(o).or_insert_with(|| {
             let features = slots(store, o).into_iter().filter_map(feature_of).collect();
-            (holder_said(o), told_apart(store, features, usize::MAX))
+            let mut names = told_apart(store, features, usize::MAX);
+            // A link's end by the name its card and `uml.slot.list` give it (AR-946).
+            for (f, name) in &mut names {
+                if crate::links::is_end_of(store, o, *f) {
+                    *name = crate::links::end_name(store, *f);
+                }
+            }
+            (holder_said(o), names)
         });
         let feature = feature_of(s).and_then(|f| features.get(&f)).map_or("", String::as_str);
         (s, format!("{held_by}.{feature}"))
@@ -672,7 +684,11 @@ fn shortened(name: &str, most: usize) -> Cow<'_, str> {
 /// starts with a quote has a `\` before it. A slot without a value ends at `=`. A line break in it is
 /// written `↵`, so it is one line.
 pub fn slot_text(store: &Store, s: Obj) -> String {
-    slot_words(store, s, None, false, false, usize::MAX).0
+    // A link's end by its name, its role or else its type's, `Person 1 = don` (AR-946).
+    let link = store.container(s).ok().flatten().map(|(l, _)| l);
+    let end = crate::slots::feature_of(store, s).filter(|f| link.is_some_and(|l| crate::links::is_end_of(store, l, *f)));
+    let named = end.map(|f| crate::links::end_name(store, f));
+    slot_words(store, s, named.as_deref(), false, false, usize::MAX).0
 }
 
 /// [`slot_text`] with what an object's card adds (UML 2.5.1 §9.8.4): `^` before an `inherited`
@@ -900,7 +916,8 @@ fn stranded(store: &Store, o: Obj, was: &[Obj], to: &[Obj]) -> Result<Vec<Obj>, 
             empty.push(s);
             continue;
         }
-        let name = name_of(store, feature);
+        // A link object's end by the name its card and `uml.slot.list` give it (AR-946).
+        let name = crate::slots::listed_name(store, o, feature);
         let said = |on: &str, _| format!("{name} is set on {on}, and no classifier given has {name}");
         let reason = |objects, count, kind| Reason::ObjectsSet { name: name.as_str().into(), objects, count, kind };
         if let Some(refused) = refusal(store, "classifiers", &BTreeSet::from([o]), CLEARED, said, reason) {

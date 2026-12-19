@@ -156,7 +156,7 @@ fn pictures_of_a_large_snapshot_arranged() {
         println!("{tag}: fitted at {:.3}, notice {:?}", h.state().canvas.zoom, h.state().canvas.notice);
         let near = h.state().session.as_ref().zip(h.state().canvas.active).and_then(|(s, d)| {
             let st = s.doc();
-            archforge_shell_api::canvas::diagram_bounds(st, st.by_uuid(d)?)
+            archforge_shell_api::canvas::diagram_bounds(st, s.view(), st.by_uuid(d)?)
         });
         let top_left = near.map_or(egui::Vec2::ZERO, |b| b.min.to_vec2());
         (h.state_mut().canvas.zoom, h.state_mut().canvas.pan) = (0.5, egui::vec2(40.0, 80.0) - top_left * 0.5);

@@ -674,7 +674,16 @@ impl DiagramKind for UmlKind {
             }))
             .collect();
         let (width, _) = kind.size();
-        archforge_shell_api::editing::place_with_lines_cx(cx, d, c, at, (width, content_height(store, c)), &links, &notation, &kind.place_step());
+        archforge_shell_api::editing::place_with_lines_cx(
+            cx,
+            d,
+            c,
+            at,
+            Some((width, content_height(store, c))),
+            &links,
+            &notation,
+            &kind.place_step(),
+        );
     }
 
     /// A diagram a package owns shows that package's effective contents (399-A).
@@ -712,7 +721,6 @@ impl DiagramKind for UmlKind {
         crate::uml_adornments::qualifier_boxes(paint, d, line, points, registry, ui)
     }
 
-    /// An association class's tie to its card, or its name while the card is not here (AR-125).
     fn line_extras(
         &self,
         paint: &egui::Painter,
@@ -721,7 +729,7 @@ impl DiagramKind for UmlKind {
         registry: &mut archforge_shell_api::widgets::Registry,
         ui: &egui::Ui,
     ) -> Option<Rect> {
-        crate::uml_relate::association_class_extras(paint, d, line, registry, ui)
+        crate::uml_relate::line_with_card_extras(paint, d, line, registry, ui)
     }
 
     /// A line's stereotypes, above its name (AR-135).
@@ -1349,7 +1357,7 @@ impl NotationUi for UmlUi {
                 Some(Entry { icon: &icons::OBJECT, order: 4, label: archforge_uml::objects::header(store, o), detail })
             }
             // After the objects, so an object's name finds the object before its links.
-            c if c == archforge_uml::INSTANCE_SPECIFICATION && crate::uml_links::is_link(store, o) => {
+            c if c == archforge_uml::INSTANCE_SPECIFICATION && crate::uml_links::is_plain_link(store, o) => {
                 let at = package_of(store, o).map(|p| name(store, p)).unwrap_or_default();
                 let detail = if at.is_empty() { tr_ctx("uml", "Link") } else { format!("{} · {at}", tr_ctx("uml", "Link")) };
                 Some(Entry { icon: &icons::LINK, order: 5, label: archforge_uml::links::row_text(store, o), detail })
@@ -1359,7 +1367,11 @@ impl NotationUi for UmlUi {
     }
 
     /// A member's class, a literal's enumeration, a slot's object or the object a link's first end
-    /// names (AR-934), which the canvas brings into view for it.
+    /// names (AR-934), which the canvas brings into view for it: of its ends, the first whose object
+    /// a diagram has a card of, else the first that names an object, past an end a merge left naming
+    /// none (AR-946). A link object is itself where a diagram draws it, its card or else its line
+    /// alone, and an end's object as a link's where none does, a line the canvas cannot draw
+    /// ([`archforge_diagram::drawable`]) drawing it nowhere (AR-946).
     fn shown(&self, store: &Store, o: Obj) -> Option<Obj> {
         if archforge_uml::generalization_sets::is_set(store, o) {
             return archforge_uml::generalization_sets::general_of(store, o);
@@ -1367,8 +1379,14 @@ impl NotationUi for UmlUi {
         if let Some(object) = archforge_uml::objects::object_of(store, o) {
             return Some(object);
         }
-        if archforge_uml::links::is_link(store, o) {
-            return archforge_uml::links::link_ends(store, o).first().and_then(|(_, object)| *object);
+        let undrawn = |o: Obj| {
+            let (_, lines, cards) = archforge_diagram::views_of(store, o);
+            cards.is_empty() && lines.into_iter().all(|e| archforge_diagram::drawable(store, e).is_none())
+        };
+        if crate::uml_links::is_plain_link(store, o) || (archforge_uml::links::is_link_object(store, o) && undrawn(o)) {
+            let named: Vec<Obj> = archforge_uml::links::link_ends(store, o).into_iter().filter_map(|(_, object)| object).collect();
+            let carded = |x: &&Obj| !archforge_diagram::views_of(store, **x).2.is_empty();
+            return named.iter().find(carded).or(named.first()).copied();
         }
         Some(owner_of(store, o).unwrap_or(o))
     }
@@ -1491,7 +1509,7 @@ impl NotationUi for UmlUi {
             return Some(archforge_uml::objects::header(store, o));
         }
         // A link by its ends (AR-968).
-        if crate::uml_links::is_link(store, o) {
+        if crate::uml_links::is_plain_link(store, o) {
             return Some(archforge_uml::links::row_text(store, o));
         }
         let (from, to) = archforge_uml::figures::ends(store, o)?;
@@ -2203,7 +2221,7 @@ pub fn put_nested_priority(cx: &mut Ctx) -> Result<(String, String), String> {
         .into_iter()
         .find(|n| archforge_diagram::diagram_of(store, *n) == Some(diagram))
         .ok_or("Order's card")?;
-    let b = archforge_diagram::grid::bounds_of(store, node);
+    let b = archforge_diagram::grid::drawn_bounds(store, session.view(), node);
     let order = store.uuid(order).map_err(|e| e.to_string())?.to_string();
     let id = |v: serde_json::Value| v["id"].as_str().unwrap_or_default().to_string();
     let mut priority = String::new();

@@ -196,8 +196,9 @@ fn node_in(store: &Store, p: &Params, key: &str, d: Obj) -> Result<Obj, CommandE
     Ok(n)
 }
 
-/// The nodes of the diagram that show `element`, children included.
-fn nodes_showing(store: &Store, d: Obj, element: Obj) -> Vec<Obj> {
+/// The nodes of the diagram `d` that show `element`, nested ones included: the inverse of a node's
+/// element, as a line's end reads it.
+pub fn nodes_showing(store: &Store, d: Obj, element: Obj) -> Vec<Obj> {
     store.referrers(element).into_iter().filter(|(n, prop)| *prop == node::ELEMENT && diagram_of(store, *n) == Some(d)).map(|(n, _)| n).collect()
 }
 
@@ -642,18 +643,20 @@ fn diagram_resize<V: DiagramView>(ctx: &mut C<'_, V>, p: &Params) -> R {
 /// state of its own. The model is untouched. A list refused carries its reason typed.
 fn diagram_unplace<V: DiagramView>(ctx: &mut C<'_, V>, p: &Params) -> R {
     let nodes = list_of(ctx.doc, p, "nodes", &[NODE], "node", "a node", "nothing to remove")?;
-    // The edges that show what the nodes and the nodes nested in them show, on the nodes' own
-    // diagrams: a card nested in another (`diagram.place` with a parent) goes with it, its line too.
-    let mut lines: Vec<Obj> = Vec::new();
-    for top in &nodes {
-        for n in node_tree(ctx.doc, *top) {
-            if let (Some(e), Some(d)) = (element_of(ctx.doc, n, node::ELEMENT), diagram_of(ctx.doc, n)) {
-                lines.extend(edges_showing(ctx.doc, d, e));
-            }
+    // One walk over the nodes and the nodes nested in them (`diagram.place` with a parent), which go
+    // with them, finds the lines that go: those showing what a going node shows, on its own diagram,
+    // and those with a going node as an end.
+    let (mut lines, mut going): (Vec<Obj>, Vec<Obj>) = (Vec::new(), Vec::new());
+    for n in nodes.iter().flat_map(|top| node_tree(ctx.doc, *top)) {
+        if let (Some(e), Some(d)) = (element_of(ctx.doc, n, node::ELEMENT), diagram_of(ctx.doc, n)) {
+            lines.extend(edges_showing(ctx.doc, d, e));
         }
+        going.extend(ctx.doc.referrers(n).into_iter().filter(|(_, prop)| *prop == edge::SOURCE || *prop == edge::TARGET).map(|(e, _)| e));
     }
     lines.sort();
     lines.dedup();
+    going.extend_from_slice(&lines);
+    let before = fitting_of_lines(ctx.doc, &*ctx.view, &going);
     let gone = ctx
         .doc
         .transaction(|st| {
@@ -671,6 +674,7 @@ fn diagram_unplace<V: DiagramView>(ctx: &mut C<'_, V>, p: &Params) -> R {
             Ok(gone)
         })
         .map_err(fail)?;
+    fit_all(ctx.doc, &*ctx.view, before).map_err(fail)?;
     Ok(json!({ "removed": gone }))
 }
 
@@ -776,12 +780,14 @@ pub fn check_line<V: DiagramView>(view: &V, store: &Store, at: Placement, elemen
 pub fn draw_line<V: DiagramView>(view: &V, store: &mut Store, at: Placement, element: Obj) -> Result<Obj, CommandError> {
     check_edge(view, store, at.diagram, &kind_of(store, at.diagram), Some(element), at.source, at.target)?;
     let named = view.text_slots(store.class_of(element).map_err(fail)?).contains(&"name");
+    let before = fitting(store, view, at.diagram, element);
     store
         .transaction(|st| {
             let e = new_edge(st, at.diagram, Some(element), at.source, at.target)?;
             if named {
                 new_label(st, e, "name", LabelPlace::Middle, (0.0, 0.0))?;
             }
+            fit_all(st, view, before)?;
             Ok(e)
         })
         .map_err(fail)
@@ -794,7 +800,9 @@ fn diagram_connect<V: DiagramView>(ctx: &mut C<'_, V>, p: &Params) -> R {
     let target = node_in(ctx.doc, p, "target", d)?;
     let element = if str_of(p, "element").is_empty() { None } else { Some(any_of(ctx.doc, p, "element")?) };
     check_edge(&*ctx.view, ctx.doc, d, &kind, element, source, target)?;
+    let before = element.map(|o| fitting(ctx.doc, &*ctx.view, d, o)).unwrap_or_default();
     let e = new_edge(ctx.doc, d, element, source, target).map_err(fail)?;
+    fit_all(ctx.doc, &*ctx.view, before).map_err(fail)?;
     select(ctx, vec![e]);
     Ok(json!({ "id": uuid_of(ctx.doc, e)? }))
 }
@@ -825,6 +833,8 @@ fn diagram_connect_all<V: DiagramView>(ctx: &mut C<'_, V>, p: &Params) -> R {
             missing.push((o, *s, *t));
         }
     }
+    let before: Vec<(Obj, (f64, f64))> = missing.iter().flat_map(|(o, _, _)| fitting(ctx.doc, &*ctx.view, d, *o)).collect();
+    let view = &*ctx.view;
     let added = ctx
         .doc
         .transaction(|st| {
@@ -832,6 +842,7 @@ fn diagram_connect_all<V: DiagramView>(ctx: &mut C<'_, V>, p: &Params) -> R {
             for (o, s, t) in &missing {
                 edges.push(new_edge(st, d, Some(*o), *s, *t)?);
             }
+            fit_all(st, view, before)?;
             Ok(edges)
         })
         .map_err(fail)?;
@@ -842,8 +853,85 @@ fn diagram_connect_all<V: DiagramView>(ctx: &mut C<'_, V>, p: &Params) -> R {
 
 fn diagram_disconnect<V: DiagramView>(ctx: &mut C<'_, V>, p: &Params) -> R {
     let e = one_of(ctx.doc, p, "edge", EDGE, "an edge")?;
+    let before = fitting_of_lines(ctx.doc, &*ctx.view, &[e]);
     let gone = crate::destroy_edge_with_links(ctx.doc, e).map_err(fail)?;
+    fit_all(ctx.doc, &*ctx.view, before).map_err(fail)?;
     Ok(json!({ "removed": gone }))
+}
+
+/// The nodes on their diagrams of what each of `lines` shows, each with the size its own rows ask
+/// there now ([`DiagramView::fitted_size`]), read before a command changes what the lines say, for
+/// [`fit_all`] to size them after.
+fn fitting_of_lines<V: DiagramView>(store: &Store, view: &V, lines: &[Obj]) -> Vec<(Obj, (f64, f64))> {
+    let mut out: Vec<(Obj, (f64, f64))> = Vec::new();
+    for e in lines {
+        let (Some(element), Some(d)) = (element_of(store, *e, edge::ELEMENT), diagram_of(store, *e)) else { continue };
+        out.extend(fitting(store, view, d, element));
+    }
+    out.sort_by_key(|(n, _)| *n);
+    out.dedup_by_key(|(n, _)| *n);
+    out
+}
+
+/// The nodes of `element` on the diagram `d`, nested ones included, each with the size its own rows
+/// ask now ([`DiagramView::fitted_size`]); none where nothing sizes it by them.
+fn fitting<V: DiagramView>(store: &Store, view: &V, d: Obj, element: Obj) -> Vec<(Obj, (f64, f64))> {
+    match view.fitted_size(store, element, d) {
+        Some(asked) => nodes_showing(store, d, element).into_iter().map(|n| (n, asked)).collect(),
+        None => Vec::new(),
+    }
+}
+
+/// Sizes each node of `before`, still drawn, by its own rows as they ask now ([`fit_node`]), each with
+/// the size they asked before the command.
+fn fit_all<V: DiagramView>(store: &mut Store, view: &V, before: Vec<(Obj, (f64, f64))>) -> Result<(), Invalid> {
+    for (n, was) in before {
+        let (Some(element), Some(d)) = (store.is_alive(n).then(|| element_of(store, n, node::ELEMENT)).flatten(), diagram_of(store, n)) else {
+            continue;
+        };
+        if let Some(now) = view.fitted_size(store, element, d) {
+            fit_node(store, n, was, now)?;
+        }
+    }
+    Ok(())
+}
+
+/// The one rule a node sized by its own rows follows as they change (AR-946), each of its width and
+/// height on its own, `stored` being what the node holds and `was` what its rows asked before: as it
+/// is where they ask what they did, `now` equal to `was`; what they ask `now` where the node was at
+/// what they asked, so a card the rows sized follows them, taller or shorter, wider or narrower, as a
+/// line comes to say rows for them or goes; and else `now` and the room it was given beyond its rows,
+/// `stored` less `was`, so a card made larger by hand keeps that room as its rows grow and shrink, and
+/// one made smaller than its rows follows them once they change. Never more than a node may be
+/// ([`crate::rules::MAX_SIZE`]); a node is placed at `now` ([`DiagramView::new_size`]).
+pub fn fit(stored: (f64, f64), was: (f64, f64), now: (f64, f64)) -> (f64, f64) {
+    let one = |stored: f64, was: f64, now: f64| {
+        if (was - now).abs() < FIT_SLACK {
+            stored
+        } else if (stored - was).abs() < FIT_SLACK {
+            now
+        } else {
+            (now + (stored - was).max(0.0)).min(crate::rules::MAX_SIZE)
+        }
+    };
+    (one(stored.0, was.0, now.0), one(stored.1, was.1, now.1))
+}
+
+/// How near two sizes are taken as one by [`fit`]: less than half a unit, as a resize rounds.
+const FIT_SLACK: f64 = 0.5;
+
+/// Writes the node `n` at the size [`fit`] gives it, its own rows having asked `was` and asking `now`;
+/// leaves it as it is where that is its size.
+pub fn fit_node(store: &mut Store, n: Obj, was: (f64, f64), now: (f64, f64)) -> Result<(), Invalid> {
+    let b = crate::grid::bounds_of(store, n);
+    let (width, height) = fit((b.width, b.height), was, now);
+    if width != b.width {
+        store.set(n, node::WIDTH, Value::Real(width))?;
+    }
+    if height != b.height {
+        store.set(n, node::HEIGHT, Value::Real(height))?;
+    }
+    Ok(())
 }
 
 /// Links a note to a node, or to an edge that shows a relationship, in its diagram: an edge with no
@@ -1164,7 +1252,8 @@ fn style_json(store: &Store, owner: Obj, prop: PropId) -> Json {
 /// The node `n` of diagram `d` as `diagram.get` gives it, with the nodes in it: `title` what the card
 /// of its element is titled, null for a node that draws no card, a note's among them, and `rows` what
 /// that card lists, top to bottom, when its title names an instance (AR-953), with `rows_fit` whether it is tall enough to show them all,
-/// both null for any other.
+/// as the canvas draws it ([`crate::grid::drawn_height`]): taller than its node by the rows its lines
+/// give back, which no node holds; both null for any other.
 fn node_json<V: DiagramView>(view: &V, store: &Store, d: Obj, n: Obj, depth: usize) -> Json {
     let children: Vec<Json> = if depth > MAX_DEPTH {
         Vec::new()
@@ -1185,7 +1274,7 @@ fn node_json<V: DiagramView>(view: &V, store: &Store, d: Obj, n: Obj, depth: usi
         "element": element.map(|e| uuid_json(store, e)).unwrap_or(Json::Null),
         "title": card.as_ref().map(|c| c.title.text()),
         "rows": rows.map(|c| c.compartments.iter().flatten().map(|r| r.text.as_str()).collect::<Vec<_>>()),
-        "rows_fit": rows.map(|c| c.shows_every_row(real(store, n, node::HEIGHT) as f32)),
+        "rows_fit": rows.map(|c| c.shows_every_row(crate::grid::drawn_height(store, view, n, real(store, n, node::HEIGHT), 1.0) as f32)),
         "kind": store.get(n, node::KIND).ok().and_then(|v| v.as_str().map(str::to_string)),
         "text": store.get(n, node::TEXT).ok().and_then(|v| v.as_str().map(str::to_string)),
         "x": real(store, n, node::X),
@@ -1388,6 +1477,6 @@ pub fn specs<V: DiagramView>() -> Vec<CommandSpec<Store, V>> {
         ),
         cmd!(noundo "view.open-diagram", "Open diagram", &["View"], None, "diagram: string; the diagram's id", has_diagrams::<V>, view_open_diagram::<V>),
         cmd!(query "diagram.list", "List diagrams", &["Diagram"], None, "element: string = \"\"; only the diagrams of this element, or all", always, diagram_list::<V>),
-        cmd!(query "diagram.get", "Get diagram", &["Diagram"], None, "diagram: string; the diagram's id; each node comes with the title of its card, null when it draws none, and, when that title names an instance, as a UML object's does, with the rows the card lists, whatever its height, and in rows_fit whether it is tall enough to show them all, else null for both", has_diagrams::<V>, diagram_get::<V>),
+        cmd!(query "diagram.get", "Get diagram", &["Diagram"], None, "diagram: string; the diagram's id; each node comes with the title of its card, null when it draws none, and, when that title names an instance, as a UML object's does, with the rows the card lists, whatever its height, and in rows_fit whether it is drawn tall enough to show them all, a card drawn taller than its node's height by the rows its lines give back while they do not say them, else null for both", has_diagrams::<V>, diagram_get::<V>),
     ]
 }

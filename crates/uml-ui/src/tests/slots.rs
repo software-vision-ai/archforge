@@ -2836,3 +2836,32 @@ fn add_value_keeps_the_data_values_held_whatever_their_fields_hold() {
     assert_eq!(after[1]["fields"], json!({}), "{after}");
     assert_eq!(after.as_array().map(Vec::len), Some(2));
 }
+
+/// A link object of Pair, an association class whose two ends are Person's with no role and take many
+/// each, lists its ends as its link's panel lists them, `Person, 1 of 2` and `Person, 2 of 2`, and each
+/// as one object picked, never a list added to: an end takes one object whatever its multiplicity,
+/// which counts the links at an object (AR-946).
+#[test]
+fn a_link_objects_ends_are_told_apart_and_each_takes_one_object() {
+    let (mut tc, made) = family();
+    let person = made["Person"].to_string();
+    let out = run(&mut tc, "uml.association-class.add", json!({ "from": person, "to": person, "name": "Pair" })).unwrap();
+    let pair = out["id"].as_str().unwrap().to_string();
+    for end in [0, 1] {
+        run(&mut tc, "uml.association.set-end", json!({ "association": pair, "end": end, "multiplicity": "*" })).unwrap();
+    }
+    let ends = json!([made["jim"].to_string(), made["ann"].to_string()]);
+    let link = run(&mut tc, "uml.link.add", json!({ "association": pair, "ends": ends })).unwrap()["id"].as_str().unwrap().to_string();
+    select(&mut tc, &link);
+    let h = panel(tc);
+    let st = h.state().session.as_ref().unwrap().doc();
+    let pair = st.by_uuid(Uuid::parse(&pair).unwrap()).unwrap();
+    let shown = painted(&h);
+    for (end, label) in archforge_uml::nary::ends(st, pair).into_iter().zip(["Person, 1 of 2", "Person, 2 of 2"]) {
+        assert!(shown.iter().any(|t| t == label), "{label}: {shown:?}");
+        let line = format!("{SLOT_ID}.{}", st.uuid(end).unwrap());
+        let parts: Vec<String> = ids(&h).into_iter().filter(|id| id.starts_with(&format!("{line}."))).collect();
+        assert!(parts.contains(&format!("{line}.value.0")), "{label}: its object picked: {parts:?}");
+        assert!(!parts.iter().any(|id| id.ends_with(".add") || id.ends_with(".remove")), "{label}: never added to: {parts:?}");
+    }
+}

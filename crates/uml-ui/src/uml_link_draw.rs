@@ -4,10 +4,9 @@
 //!
 //! With one such association the link is drawn at once; with several a menu opens at the object
 //! picked last, a row for each, saying which object sits at which end, and Escape or a press outside
-//! it adds nothing. With none, the canvas's top says so, naming the objects, or that only an
-//! association class fits them. The link and its figure come as one undo step, the link then
-//! selected. The tool takes objects alone: a class is refused in words, and a drop on empty canvas
-//! adds nothing.
+//! it adds nothing. With none, the canvas's top says so, naming the objects. The link and its figure
+//! come as one undo step, the link then selected. The tool takes objects alone: a class is refused in
+//! words, and a drop on empty canvas adds nothing.
 //!
 //! The objects clicked are a draft the shell keeps and draws alone, as an n-ary association's
 //! ([`crate::uml_nary::Preview`]), but that two are joined by a line, as their link would be: the
@@ -27,7 +26,7 @@ use archforge_shell_api::cx::{Ctx, CtxRef};
 use archforge_shell_api::editing::Action;
 use archforge_shell_api::i18n::{fmt, tr, trn};
 use archforge_shell_api::kinds::Press;
-use archforge_shell_api::notation_ui::{NotationUi, Overlaid};
+use archforge_shell_api::notation_ui::Overlaid;
 use archforge_shell_api::panels::{menu_noted_cx, refusal, run_cx};
 
 /// The Link tool's key (`workspace.tools.object-link`).
@@ -215,7 +214,7 @@ fn link(cx: &mut Ctx, diagram: Uuid, ends: &[LinkEnd]) {
     let Some(picked) = ends.iter().map(|e| store.by_uuid(e.object)).collect::<Option<Vec<Obj>>>() else { return };
     let choices: Vec<Choice> = links::offers(store, &picked).iter().filter_map(|offer| choice(store, offer, ends)).collect();
     match (choices.as_slice(), ends.last()) {
-        ([], _) => cx.canvas.notice = Some(none_fits(cx.notation_uis, store, &picked)),
+        ([], _) => cx.canvas.notice = Some(none_fits(store, &picked)),
         ([only], _) => add(cx, diagram, only),
         (_, Some(last)) => {
             let at = last.node;
@@ -237,12 +236,7 @@ fn choice(store: &Store, offer: &links::Offer, picked: &[LinkEnd]) -> Option<Cho
     Some(Choice { ends: seated.collect::<Option<Vec<LinkEnd>>>()?, association: store.uuid(offer.association).ok()? })
 }
 
-/// Why no link joins `picked`: an association class alone fits them, or no association does.
-fn none_fits(uis: &[&'static dyn NotationUi], store: &Store, picked: &[Obj]) -> String {
-    let link_object = links::link_object(store, picked).and_then(|offer| offer.refusal(store)).and_then(|e| e.reason);
-    if let Some(words) = link_object.and_then(|reason| archforge_shell_api::panels::said(uis, &reason)) {
-        return words;
-    }
+fn none_fits(store: &Store, picked: &[Obj]) -> String {
     let named: Vec<String> = picked.iter().map(|o| objects::header(store, *o)).collect();
     match named.as_slice() {
         [first, second] => {
@@ -257,13 +251,23 @@ fn none_fits(uis: &[&'static dyn NotationUi], store: &Store, picked: &[Obj]) -> 
 fn add(cx: &mut Ctx, diagram: Uuid, choice: &Choice) {
     let Some(session) = cx.session.as_mut() else { return };
     let nodes: Vec<Uuid> = choice.ends.iter().map(|e| e.node).collect();
-    let Some(place) = crate::uml_nary::diamond_place(&crate::uml_nary::cards(session.doc(), &nodes)) else { return };
+    let rects = crate::uml_nary::cards(session.doc(), session.view(), &nodes);
+    let Some(place) = crate::uml_nary::diamond_place(&rects) else { return };
+    let of_class = session.doc().by_uuid(choice.association).and_then(|a| session.doc().class_of(a).ok()) == Some(archforge_uml::ASSOCIATION_CLASS);
     let (objects, cards): (Vec<String>, Vec<String>) = choice.ends.iter().map(|e| (e.object.to_string(), e.node.to_string())).unzip();
+    let on = diagram;
     let diagram = diagram.to_string();
     let out = session.batch(&tr("Add link"), |b| {
         let made = b.execute("uml.link.add", &json!({ "association": choice.association.to_string(), "ends": objects }))?;
         if let [from, to] = cards.as_slice() {
             b.execute("diagram.connect", &json!({ "diagram": diagram, "element": made.get("id"), "source": from, "target": to }))?;
+            if let ([a, z], true) = (rects.as_slice(), of_class) {
+                let at = link_object_place(b.doc(), b.view(), on, made.get("id").and_then(|id| id.as_str()).unwrap_or_default(), (*a, *z));
+                b.execute(
+                    "diagram.place",
+                    &json!({ "diagram": diagram, "element": made.get("id"), "x": at.x, "y": at.y, "width": at.width, "height": at.height }),
+                )?;
+            }
             return Ok(());
         }
         let id = made.get("id").and_then(|id| id.as_str()).unwrap_or_default();
@@ -282,6 +286,52 @@ fn add(cx: &mut Ctx, diagram: Uuid, choice: &Choice) {
         }
         Err(e) => cx.canvas.notice = Some(refusal(cx.notation_uis, &e)),
     }
+}
+
+/// How far beside the end cards a link object's card goes when the place above its line's middle is
+/// taken.
+const BESIDE: f64 = 40.0;
+
+/// Where the Link tool puts the card of the link object `link` on the diagram `on`, sized for its header
+/// and held clear for the rows its values will add: above its line's middle, as an association class's
+/// card sits; where that lies on a card of the diagram, as above two stacked objects, beside both end
+/// cards, right then left, or else below the middle; above the middle still where all of those are taken.
+/// Every card is where it is drawn, nested ones too, a row its line gives back included
+/// ([`archforge_diagram::grid::drawn_nodes`]). A place past the diagram's reach
+/// ([`archforge_diagram::rules::MAX_COORD`]) is never taken, as `diagram.place` would refuse it and
+/// the link with it: the first in reach where none is clear, else the one above held to the reach.
+fn link_object_place(
+    store: &Store,
+    notations: &archforge_diagram::ProjectView,
+    on: Uuid,
+    link: &str,
+    ends: (archforge_diagram::Rect, archforge_diagram::Rect),
+) -> archforge_diagram::Rect {
+    let Some((d, l)) = store.by_uuid(on).zip(Uuid::parse(link).and_then(|l| store.by_uuid(l))) else {
+        let (x, y, width, height) = crate::uml_relate::card_place(ends.0, ends.1, archforge_uml::CLASS_SIZE);
+        return archforge_diagram::Rect::new(x, y, width, height);
+    };
+    let (width, height) = archforge_uml::figures::object_size(store, l, d);
+    let reach = archforge_uml::figures::link_object_reach(store, l, d);
+    let (a, b) = ends;
+    let (x, y, ..) = crate::uml_relate::card_place(a, b, (width, reach));
+    let middle_y = (a.center().1 + b.center().1) / 2.0;
+    let beside_y = (middle_y - reach / 2.0).round();
+    let right = ((a.x + a.width).max(b.x + b.width) + BESIDE).round();
+    let left = (a.x.min(b.x) - BESIDE - width).round();
+    let below = (middle_y + crate::uml_relate::CARD_RISE).round();
+    let cards: Vec<archforge_diagram::Rect> = archforge_diagram::grid::drawn_nodes(store, notations, d).map(|(_, card)| card).collect();
+    let clear = |(x, y): &(f64, f64)| !cards.iter().any(|c| c.intersects(&archforge_diagram::Rect::new(*x, *y, width, reach)));
+    // A place `diagram.place` takes: its corner no farther from the origin than a diagram reaches.
+    let in_reach = |(x, y): &(f64, f64)| [*x, *y].into_iter().all(|v| archforge_diagram::rules::coord_problem(v).is_none());
+    let places = [(x, y), (right, beside_y), (left, beside_y), (x, below)];
+    let limit = archforge_diagram::rules::MAX_COORD;
+    let (x, y) = places
+        .into_iter()
+        .find(|p| in_reach(p) && clear(p))
+        .or_else(|| places.into_iter().find(in_reach))
+        .unwrap_or((x.clamp(-limit, limit), y.clamp(-limit, limit)));
+    archforge_diagram::Rect::new(x, y, width, height)
 }
 
 /// Drops what is under way once its diagram is not the open one, something it picked is gone, or a
@@ -319,7 +369,8 @@ pub(crate) fn end_dragged(store: &Store, element: Obj, source: bool) -> Option<(
 }
 
 /// Moves the end `end` of `link` onto the object of the card `to_node`, one undo step, only while
-/// the model is at `at`, the revision the drag began on; its own object changes nothing, and what
+/// the model is at `at`, the revision the drag began on; its own object changes nothing, but where a
+/// line of the link ends elsewhere at that end ([`links::stale_lines`]), which it moves back; and what
 /// the end does not take is refused in words.
 pub(crate) fn reconnect(cx: &mut Ctx, link: Obj, end: usize, to_node: Uuid, at: archforge_engine::Revision) {
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
@@ -327,8 +378,10 @@ pub(crate) fn reconnect(cx: &mut Ctx, link: Obj, end: usize, to_node: Uuid, at: 
         cx.canvas.notice = Some(joins());
         return;
     };
-    let now = links::link_ends(store, link).get(end).and_then(|(_, o)| *o);
-    let (Ok(id), false) = (store.uuid(link), now.is_some() && now == store.by_uuid(to.object)) else { return };
+    let held = links::link_ends(store, link).get(end).copied();
+    let same = held.and_then(|(_, o)| o).is_some_and(|o| Some(o) == store.by_uuid(to.object));
+    let mends = held.is_some_and(|(e, _)| links::stale_lines(store, link).iter().any(|s| s.end == e));
+    let (Ok(id), false) = (store.uuid(link), same && !mends) else { return };
     let revision = json!({ "history": at.history, "revision": at.revision });
     let params = json!({ "link": id.to_string(), "end": end, "object": to.object.to_string(), "expected_revision": revision });
     if let Err(e) = run_cx(cx, "uml.link.reconnect", params) {
@@ -341,8 +394,9 @@ pub(crate) fn reconnect(cx: &mut Ctx, link: Obj, end: usize, to_node: Uuid, at: 
 fn menu(cx: &mut Ctx, ui: &egui::Ui, on: &Overlaid<'_>) {
     let Some(Linking::Choosing { diagram, at, choices }) = uml(cx.notation_states).and_then(|uml| uml.link.clone()) else { return };
     let held = cx.panels.menu == Some(menus::LINK_ASSOCIATION);
-    let shown = cx.session.as_ref().map(|s| s.doc()).filter(|st| held && !cx.looking_only && st.uuid(on.d).ok() == Some(diagram)).and_then(|st| {
-        let card = on.view.rect(&archforge_diagram::grid::bounds_of(st, st.by_uuid(at)?));
+    let shown = cx.session.as_ref().filter(|s| held && !cx.looking_only && s.doc().uuid(on.d).ok() == Some(diagram)).and_then(|s| {
+        let st = s.doc();
+        let card = on.view.rect(&archforge_diagram::grid::drawn_bounds(st, s.view(), st.by_uuid(at)?));
         let said: Option<Vec<(String, String)>> = choices.iter().map(|c| said(st, c)).collect();
         Some((Rect::from_min_max(on.r.clamp(card.min), on.r.clamp(card.max)), said?))
     });

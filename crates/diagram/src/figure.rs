@@ -168,6 +168,12 @@ pub const VALUE_LEAD: &str = "= ";
 pub const VALUE_GAP: f32 = 0.25;
 /// How far a card's header and its marks are from its sides.
 pub const CARD_INSET: f32 = 18.0;
+/// Where a row's text starts when the row keeps room for a mark before it ([`Lead`]).
+pub const CARD_TEXT: f32 = 42.0;
+/// The size a card's row is set in, in diagram units: the design's interface text.
+pub const CARD_ROW_SIZE: f32 = 13.0;
+/// The room a linked row keeps after its text for the link's mark.
+pub const LINK_ROOM: f32 = 18.0;
 /// A card's header's height in diagram units: the canvas draws a card by these five measures, and
 /// a command grows a node by them ([`Card::height`]).
 pub const CARD_HEADER: f32 = 66.0;
@@ -206,11 +212,39 @@ impl Card {
         if any { CARD_FIRST_ROW + at * CARD_ROW + CARD_FOOT } else { CARD_HEADER }
     }
 
+    /// How wide the card is to show each of its rows whole ([`Row::width`]), in diagram units; none
+    /// without a row.
+    pub fn rows_width(&self) -> f32 {
+        self.compartments.iter().flatten().map(Row::width).fold(0.0, f32::max)
+    }
+
     /// Whether a card `height` units tall shows every row: none left out by the notation
     /// ([`Card::hidden`]), and the last ending within it, a unit of slack for rounding, as the canvas
     /// draws them.
     pub fn shows_every_row(&self, height: f32) -> bool {
         self.hidden == 0 && (self.compartments.iter().all(Vec::is_empty) || self.height() - CARD_FOOT <= height + 1.0)
+    }
+
+    /// How tall the card is drawn on a node `stored` tall whose lines give back `back` of its rows
+    /// ([`crate::Notation::card_rows_given_back`]): the node's height, taller by those rows, no taller
+    /// than the card asks ([`Card::height`]), in the units `scale` gives a diagram unit. The canvas
+    /// draws a card and what ties to it at this height, and a command keeps it once a line is gone.
+    pub fn drawn_height(&self, stored: f64, back: f64, scale: f64) -> f64 {
+        if back <= 0.0 {
+            return stored;
+        }
+        stored.max((stored + back * scale).min(f64::from(self.height()) * scale))
+    }
+
+    /// The height a node is stored at to be drawn `drawn` tall ([`Card::drawn_height`]), its lines
+    /// giving back `back` of its rows, in the units `scale` gives a diagram unit: `drawn` itself past
+    /// what the card asks, else less those rows. A resize dragged from where the card is drawn writes
+    /// it, so the card's foot follows the pointer.
+    pub fn stored_height(&self, drawn: f64, back: f64, scale: f64) -> f64 {
+        if back <= 0.0 || drawn > f64::from(self.height()) * scale {
+            return drawn;
+        }
+        drawn - back * scale
     }
 }
 
@@ -268,6 +302,18 @@ impl Row {
     /// A row of `text` alone, with the room of a mark before it, cut between words.
     pub fn plain(text: String) -> Row {
         Row { lead: Lead::Room, text, linked: false, slanted: false, underlined: false, value_at: None }
+    }
+
+    /// How wide a card is to show the row whole, in diagram units, worked out without a font as a
+    /// title's width is ([`CardTitle::width`]): its text from where its [`Lead`] starts it, the room
+    /// of a link's mark after it when it is linked ([`LINK_ROOM`]), and the inset at the card's right.
+    pub fn width(&self) -> f32 {
+        let start = match self.lead {
+            Lead::Flush => CARD_INSET,
+            Lead::Mark(_) | Lead::Room => CARD_TEXT,
+        };
+        let link = if self.linked { LINK_ROOM } else { 0.0 };
+        start + crate::advances::width(&self.text, false, CARD_ROW_SIZE) + link + CARD_INSET
     }
 }
 

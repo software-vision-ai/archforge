@@ -289,12 +289,14 @@ str		Several attributes of the object {object} are named {feature}. Give the id 
 str		The object {object} has several slots for {feature}. Clear them first.	The object {object} has several slots for {feature}. Clear them first.
 str		The object {object} has no slot for {feature}, so there is nothing to clear.	The object {object} has no slot for {feature}, so there is nothing to clear.
 str		The object {object} has no slot for {feature}, so there is no type to show.	The object {object} has no slot for {feature}, so there is no type to show.
+str		The link object {object} has several slots for its end {feature}. Clear them first.	The link object {object} has several slots for its end {feature}. Clear them first.
+str		The link {object} has several slots for its end {feature}. Remove the link and draw it again.	The link {object} has several slots for its end {feature}. Remove the link and draw it again.
+str		The link {object} does not name exactly one object at {feature}. Set that end first.	The link {object} does not name exactly one object at {feature}. Set that end first.
 plural		A link of {association} has an object at its {n} end.	A link of {association} has an object at its {n} end.|A link of {association} has an object at each of its {n} ends.
 str		{object} is not an instance of {type}, the type of the end {end}.	{object} is not an instance of {type}, the type of the end {end}.
 str		{slot} names {object} as an instance of {type}. Clear that value first.	{slot} names {object} as an instance of {type}. Clear that value first.
 plural		{value} is no value of {classifiers}.	{value} is no value of {classifiers}.|{value} is a value of none of {classifiers}.
 str		Change or clear the value first.	Change or clear the value first.
-str		{name} is an association class. Its link would be an object too, which Archforge does not make yet.	{name} is an association class. Its link would be an object too, which Archforge does not make yet.
 str		There is no end {at}. Give a place from 0 to {last}.	There is no end {at}. Give a place from 0 to {last}.
 str		The end {name} is given twice. Give each end one object.	The end {name} is given twice. Give each end one object.
 str		Give each end with its object, or every object by its id in the order of the ends.	Give each end with its object, or every object by its id in the order of the ends.
@@ -569,6 +571,12 @@ str		{object} has a slot for {feature}, which no classifier gives it	{object} ha
 str		{object} has more than one slot for {feature}	{object} has more than one slot for {feature}
 str		{object} is no instance of {type}: {link} has it at {end}	{object} is no instance of {type}: {link} has it at {end}
 str		More links join {objects} to {end} than its multiplicity {bounds} allows	More links join {objects} to {end} than its multiplicity {bounds} allows
+str		{link} does not name exactly one object at {end}	{link} does not name exactly one object at {end}
+str		A line of {link} ends at {shown}, though its end {end} names {object}	A line of {link} ends at {shown}, though its end {end} names {object}
+str		A leg of {link} at its end {end} starts at {shown}, not at its own diamond	A leg of {link} at its end {end} starts at {shown}, not at its own diamond
+str		A line of {link} ends at {shown}, though its end {end} names no object	A line of {link} ends at {shown}, though its end {end} names no object
+str		A line of {link} ends at no card for its end {end}	A line of {link} ends at no card for its end {end}
+str		A leg of {link} at its end {end} starts at no card, not at its own diamond	A leg of {link} at its end {end} starts at no card, not at its own diamond
 plural		{object} has the value {value}, which is no {classifiers}	{object} has the value {value}, which is no {classifiers}|{object} has the value {value}, which is none of {classifiers}
 str		Whether the members imported into {namespace} can be told apart could not be checked	Whether the members imported into {namespace} can be told apart could not be checked
 str		{member} is not imported into {namespace}: it cannot be told apart from {others}	{member} is not imported into {namespace}: it cannot be told apart from {others}
@@ -906,6 +914,7 @@ str		None of these is in a set yet.	None of these is in a set yet.
 str		Not in a set yet.	Not in a set yet.
 str		On this generalization set · {n}	On this generalization set · {n}
 str		Object	Object
+str		Link object	Link object
 str		Object · in package {package} · model	Object · in package {package} · model
 str		This object	This object
 str		On this object · {n}	On this object · {n}
@@ -1178,6 +1187,7 @@ str		«dataType» · {package}	«dataType» · {package}
 str		«primitive» · {package}	«primitive» · {package}
 str		Association class · {package}	Association class · {package}
 str		Object · {package}	Object · {package}
+str		Link object · {package}	Link object · {package}
 # What a limit of an effective result counts, after a number, on the Effective contents canvas.
 str		levels of ownership or nesting	levels of ownership or nesting
 str		units of work	units of work

@@ -267,9 +267,6 @@ pub enum Reason {
     /// §9.8.3, AR-926); `kept`, the value the object has, which the classifiers given in place of its
     /// own would not read, so it keeps them.
     SpecificationUnfit { value: Box<str>, classifiers: Box<[String]>, kept: bool },
-    /// The association class `name` has links that are objects too, link objects, which are not
-    /// made yet (AR-964).
-    LinkObject { name: Box<str> },
     /// The stereotype sits in no profile, so nothing about it changes.
     InNoProfile,
     /// A list that takes names of `kind`, each as text, is no list or holds something else.
@@ -829,6 +826,24 @@ pub enum SlotRule {
     HasNone,
     /// The object has no slot for the feature, so a diagram has no row to show its type on (AR-953).
     HasNoneToShow,
+    /// The link's end holds other than one slot naming one object, as a file or a merge may leave
+    /// it, which the finding `link.end.shape` reports, so it is mended before a command acts on it,
+    /// as the [`EndMend`] says (AR-946).
+    EndShape(EndMend),
+}
+
+/// What mends a link's end of another shape than one slot naming one object, in a
+/// [`SlotRule::EndShape`] (AR-946).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EndMend {
+    /// A link object's end with several slots: they are cleared, as `uml.slot.clear` clears an
+    /// object's slots, and the end set again.
+    Clear,
+    /// A plain link's end with several slots, which no command clears: the link is removed and
+    /// drawn again.
+    Redraw,
+    /// An end of any other shape: it is set, which writes its slot whole.
+    Set,
 }
 
 /// What does not fit in a [`Values`].
@@ -870,8 +885,8 @@ pub enum ValueMisfit {
     /// `field`, as given and cut short, names no field of the data type `data_type`, whose fields are
     /// `fields`, where a value of it is given field by field (AR-949).
     NoField { field: String, data_type: String, fields: Vec<String> },
-    /// `value`, as given and cut short, is the id of no data value the slot holds, where a data value
-    /// is given by its id alone to keep it as it is (AR-949).
+    /// `value`, as given and cut short, is the id of no value the slot holds, where a value, a data
+    /// value or an object, is given by its id alone to keep it as it is (AR-949, AR-946).
     NotHeld { value: String },
 }
 
