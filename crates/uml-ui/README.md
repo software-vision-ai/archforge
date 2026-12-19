@@ -20,7 +20,7 @@ search finds it by (AR-934), named so in Properties under their kind line and ne
 (AR-968), with Properties for the association each is a link of and the object at each of its ends,
 picked from the same list as a value (AR-966), a link object, an association class's link, an object
 in all of these, its row, its search entry and its Properties an object's, the search bringing its
-card, else its line, else its first end's object as a link's, and a drag from Models sizing its card
+card, else its line, else its first end's object as a link's, a line the canvas cannot draw counting as none (`archforge_diagram::drawable`), and a drag from Models sizing its card
 once its line is drawn, without the ends that line says (AR-946), its problems,
 the stored merges that make a model invalid as stored for the shell's banner, each on its merge
 (`invalid_stored`, AR-632), refusals and words) and the UML structure diagram's kind

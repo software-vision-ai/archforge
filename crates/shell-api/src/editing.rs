@@ -138,9 +138,10 @@ pub fn nodes_of(store: &Store, d: Obj) -> Vec<Obj> {
     store.list(d, diagram::NODE).unwrap_or_default().iter().filter_map(archforge_mof::Value::as_ref).filter(|n| store.is_alive(*n)).collect()
 }
 
-/// Whether diagram `d` shows element `e`.
+/// Whether diagram `d` shows element `e` by a node, at its top or nested in another, as
+/// `diagram.place` reads it before it refuses a second.
 pub fn on_diagram(store: &Store, d: Obj, e: Obj) -> bool {
-    nodes_of(store, d).into_iter().any(|n| element_of(store, n) == Some(e))
+    !archforge_diagram::commands::nodes_showing(store, d, e).is_empty()
 }
 
 /// A node's rectangle in diagram units where it is drawn ([`archforge_diagram::grid::drawn_bounds`]),
@@ -157,7 +158,8 @@ pub fn owner_of(store: &Store, d: Obj) -> Option<Obj> {
 }
 
 /// Places element `e` dropped on diagram `d`, centred on `at`, with those of `links` that join it
-/// to an element the diagram shows, as one undo step named `label`; then selects it. Its size is
+/// to an element the diagram shows, by a node at its top or nested in another, as one undo step named
+/// `label`; then selects it. Its size is
 /// `size`, or with None the size the notation gives a new node of it ([`Notation::new_size`]),
 /// worked out once the lines of `links` that do not end at it are drawn, which go first: a card that
 /// leaves out what its line says, as a link object's leaves its ends (AR-946), is sized without it.
@@ -177,8 +179,9 @@ pub fn place_with_lines_cx(
     let Some(session) = cx.session.as_ref() else { return };
     let store = session.doc();
     let (Some(diagram_id), Some(element_id)) = (uuid(store, d), uuid(store, e)) else { return };
-    // (line's element, source, target), None for the element being placed.
-    let shown = |t: Obj| nodes_of(store, d).into_iter().find(|n| element_of(store, *n) == Some(t)).and_then(|n| uuid(store, n));
+    // (line's element, source, target), None for the element being placed; an end at a node nested
+    // in another too, as a line's end reads one.
+    let shown = |t: Obj| archforge_diagram::commands::nodes_showing(store, d, t).into_iter().next().and_then(|n| uuid(store, n));
     let mut lines: Vec<(Uuid, Option<Uuid>, Option<Uuid>)> = Vec::new();
     for &l in links {
         let Some((from, to)) = notation.ends(store, l) else { continue };

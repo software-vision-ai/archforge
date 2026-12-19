@@ -6,7 +6,7 @@
 //! diagram that shows it. On a tab drawing a scene of Effective contents the result that holds it
 //! is brought into view and selected instead, or the canvas says it is not among them.
 
-use archforge_diagram::{DIAGRAM, NODE, diagram, edge, node};
+use archforge_diagram::{DIAGRAM, NODE, diagram, node};
 use archforge_mof::{Obj, Store, Uuid};
 use serde_json::json;
 
@@ -154,7 +154,7 @@ pub(crate) fn go(shell: &mut Shell, found: Found) {
                 Some(n) if store.class_of(n).ok() == Some(NODE) => (vec![n], Vec::new()),
                 Some(e) => {
                     let (_, lines, cards) = archforge_diagram::views_of(store, e);
-                    (cards, lines.into_iter().filter(|l| drawn(store, *l)).collect())
+                    (cards, lines.into_iter().filter(|l| archforge_diagram::drawable(store, *l).is_some()).collect())
                 }
                 None => (Vec::new(), Vec::new()),
             };
@@ -182,17 +182,6 @@ pub(crate) fn go(shell: &mut Shell, found: Found) {
             }
         }
     }
-}
-
-/// Whether the canvas draws the line `e`: both its ends on its diagram, as a file may leave one at
-/// another diagram's card.
-fn drawn(store: &Store, e: Obj) -> bool {
-    let d = archforge_diagram::diagram_of(store, e);
-    let on_d = |side| {
-        let end = store.get(e, side).ok().and_then(|v| v.as_ref());
-        end.is_some_and(|x| store.is_alive(x) && archforge_diagram::diagram_of(store, x) == d)
-    };
-    d.is_some() && on_d(edge::SOURCE) && on_d(edge::TARGET)
 }
 
 #[cfg(test)]

@@ -37,7 +37,7 @@
 
 use std::collections::BTreeSet;
 
-use archforge_diagram::ProjectView;
+use archforge_diagram::{ProjectView, drawable, end_node};
 use archforge_engine::{CommandError, CommandSpec, Ctx, EndMend, EndMisfit, Facts, Params, Reason, SlotRule, cmd, expected_revision_if_given};
 use archforge_mof::{Invalid, Obj, PropId, Store, Uuid, Value};
 use serde_json::{Value as Json, json};
@@ -217,30 +217,12 @@ pub fn end_object(store: &Store, l: Obj, end: Obj) -> Result<Obj, EndShape> {
     end_held(store, l, end).map(|held| held.object)
 }
 
-/// The card at `side` of the line `e`, `edge::SOURCE` or `edge::TARGET`: a node of the line's own
-/// diagram that is there, nested in another or not, a note's among them. None where a damaged file
-/// or a merge left that side at nothing, at something gone, at something that is no node, as a line,
-/// or at a node of another diagram.
-fn card_at(store: &Store, e: Obj, side: PropId) -> Option<Obj> {
-    let node = store.get(e, side).ok()?.as_ref().filter(|n| store.is_alive(*n) && store.class_of(*n).ok() == Some(archforge_diagram::NODE))?;
-    let here = archforge_diagram::diagram_of(store, e)?;
-    (archforge_diagram::diagram_of(store, node) == Some(here)).then_some(node)
-}
-
-/// The two cards the line `e` joins, at its source then at its target, where it is drawn between two
-/// cards of its diagram, nested in another or not, a note's among them; none where a damaged file or
-/// a merge left either side at nothing, at something gone, at something that is no node, as a line,
-/// or at a node of another diagram. The one test of what a line shows at its ends: a link object's
-/// card leaves an end's row to its line only where every line of it there is drawable and shows that
-/// end's object (`crate::figures`), and a line that is not is `link.end.line` at the side without a
-/// card ([`stale_lines`]), kept by an edit of the other end ([`reconnect`]).
-pub fn drawable(store: &Store, e: Obj) -> Option<(Obj, Obj)> {
-    use archforge_diagram::edge;
-    card_at(store, e, edge::SOURCE).zip(card_at(store, e, edge::TARGET))
-}
-
 /// What the card at `side` of the line `e` shows, `edge::SOURCE` or `edge::TARGET`, where the line is
-/// [`drawable`]: none for a line that is not, or for a card of nothing, as a note.
+/// [`drawable`], the one test of whether a line is drawn, which the search shares: none for a line
+/// that is not, or for a card of nothing, as a note. A link object's card leaves an end's row to its
+/// line only where every line of it there shows that end's object here (`crate::figures`), and a
+/// line that is not drawable is `link.end.line` at the side without a card ([`stale_lines`]), kept by
+/// an edit of the other end ([`reconnect`]).
 pub(crate) fn drawn_showing(store: &Store, e: Obj, side: PropId) -> Option<Obj> {
     let (source, target) = drawable(store, e)?;
     shown_by(store, if side == archforge_diagram::edge::SOURCE { source } else { target })
@@ -288,7 +270,7 @@ pub fn stale_lines(store: &Store, l: Obj) -> Vec<StaleLine> {
     // What a side should show: an object, anything at an end not given yet, or what a finding of the
     // end's shape leaves alone.
     let off = |line: Obj, side, end: Obj, wants: Result<Obj, EndShape>| {
-        let card = card_at(store, line, side);
+        let card = end_node(store, line, side);
         let shows = card.and_then(|c| shown_by(store, c));
         let elsewhere = match (card, wants) {
             (None, _) => true,
@@ -681,7 +663,8 @@ fn make(store: &mut Store, package: Obj, a: Obj, ends: &[Obj]) -> Result<Obj, Co
 /// a binary link is drawn and another end of it has another shape, its one line can join nothing, so
 /// the end is written and every drawing of the link left as it is, its bends and the notes linked to
 /// it kept: the line is `link.end.line` at this end ([`stale_lines`]) until the other end is set, which
-/// then moves it onto both ends' cards. Onto the object it holds already, it then changes nothing.
+/// then moves it onto both ends' cards; a card of it that lists the end, as one drawn without its line
+/// does, grows still where its rows changed. Onto the object it holds already, it then changes nothing.
 pub fn reconnect(store: &mut Store, (key, given): (&str, &str), l: Obj, end: Obj, o: Obj) -> Result<(), CommandError> {
     let held = end_object(store, l, end);
     if let Err(shape @ EndShape::Slots(_)) = held {
@@ -696,7 +679,8 @@ pub fn reconnect(store: &mut Store, (key, given): (&str, &str), l: Obj, end: Obj
     }
     store.transaction(|st| put_end(st, l, end, o)).map_err(fail)?;
     if drawn_beside_another_shape(store, l, end) {
-        return Ok(());
+        // Every line stays, but a card that lists the end lists what it holds now.
+        return grow_where_changed(store, l, before);
     }
     if !is_nary(store, l) {
         return reroute_lines(store, l, Some(end), before);
@@ -801,7 +785,7 @@ pub(crate) fn reroute_lines(store: &mut Store, l: Obj, edited: Option<Obj>, befo
         let Some((d, _)) = store.container(line).map_err(fail)? else { continue };
         let (mut moves, mut gone) = (Vec::new(), false);
         for ((side, object), end) in [(edge::SOURCE, from), (edge::TARGET, to)].into_iter().zip(&ends) {
-            if card_at(store, line, side).and_then(|c| shown_by(store, c)) == Some(object) {
+            if end_node(store, line, side).and_then(|c| shown_by(store, c)) == Some(object) {
                 continue;
             }
             match archforge_diagram::commands::nodes_showing(store, d, object).into_iter().next() {

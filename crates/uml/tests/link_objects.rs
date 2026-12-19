@@ -1075,6 +1075,43 @@ fn an_end_set_beside_an_end_of_another_shape_keeps_the_drawing_until_that_end_is
     }
 }
 
+/// A link object drawn as its line on one diagram and as its card alone on another, Lone, its first
+/// end left by a file without a slot and its second empty: its first end set, by uml.link.reconnect
+/// or uml.slot.set, keeps every line as it was, as its line can join nothing yet, and grows its card
+/// on Lone, sized while it listed no first end, for the row that end lists now (AR-946).
+#[test]
+fn an_end_set_beside_an_end_of_another_shape_grows_a_card_for_the_row_it_lists() {
+    use links::EndShape::{NoSlot, Values};
+    let mut start = session();
+    let w = work(&mut start);
+    let job = run(&mut start, "uml.link.add", json!({ "association": w.job, "ends": [w.don, w.acme], "package": w.work }));
+    let (d, nodes) = diagram(&mut start, &w.work, &[&w.don, &w.acme]);
+    let shaped = |shape| misshapen().into_iter().find(|(s, _)| *s == shape).unwrap().1;
+    run(&mut start, "diagram.connect", json!({ "diagram": d, "element": job, "source": nodes[0], "target": nodes[1] }));
+    let misshapen = |st: &mut Store| {
+        shaped(NoSlot)(st, obj(st, &job), obj(st, &w.employee), obj(st, &w.acme));
+        shaped(Values(0))(st, obj(st, &job), obj(st, &w.employer), obj(st, &w.acme));
+    };
+    for (cmd, p) in [
+        ("uml.link.reconnect", json!({ "link": job, "end": 0, "object": w.jim })),
+        ("uml.slot.set", json!({ "object": job, "feature": "employee", "values": [w.jim] })),
+    ] {
+        let mut s = reopened(&start, misshapen);
+        let lone = run(&mut s, "diagram.add", json!({ "kind": STRUCTURE_DIAGRAM, "element": w.work, "name": "Lone" }));
+        let card = run(&mut s, "diagram.place", json!({ "diagram": lone, "element": job, "x": 0, "y": 0 }));
+        assert!(rows(&s, &job, &lone).iter().all(|r| !r.starts_with("employee")), "{cmd}: no first end listed");
+        let (sized, _) = card_heights(&s, &job, &card, &lone);
+        let before = drawing(&s, &d);
+        one_step(&mut s, cmd, p);
+        assert_eq!(drawing(&s, &d), before, "{cmd}: every line as it was");
+        assert!(rows(&s, &job, &lone).contains(&"employee = jim".to_string()), "{cmd}: the first end listed");
+        let st = s.doc();
+        let asks = f64::from(figures::card(st, obj(st, &job), obj(st, &lone)).unwrap().height());
+        assert!(asks > sized, "{cmd}: a row more than the {sized} it was sized for");
+        assert_eq!(card_heights(&s, &job, &card, &lone), (asks, asks), "{cmd}: grown to the row it lists");
+    }
+}
+
 /// A drawn binary link both of whose ends a file left of another shape, two empty slots among them,
 /// takes one end set, then the other, each in one step, onto the objects whose cards its line joins
 /// already: its drawing stays through both, its bend and the note linked to it, and nothing is found
@@ -1330,7 +1367,7 @@ fn an_nary_links_leg_at_another_links_diamond_is_found_and_mended() {
     assert_eq!(sides(&s), own, "back on its own diamond from the note");
 }
 
-/// How a damaged file or a merge may leave a line of a link on its diagram ([`links::drawable`]).
+/// How a damaged file or a merge may leave a line of a link on its diagram ([`archforge_diagram::drawable`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum LineShape {
     /// Between the cards of the objects its ends name, a leg from its own diamond.

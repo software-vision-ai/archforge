@@ -40,7 +40,8 @@ fn card_centre(h: &Harness, name: &str) -> Result<egui::Pos2, String> {
         .alive()
         .find(|o| archforge_uml::objects::is_object(st, *o) && archforge_core::name_of(st, *o) == name)
         .ok_or_else(|| format!("no object {name:?}"))?;
-    let node = archforge_diagram::views_of(st, object).2.into_iter().next().ok_or("its card")?;
+    let d = h.state().canvas.active.and_then(|d| st.by_uuid(d)).ok_or("the open diagram")?;
+    let node = archforge_diagram::commands::nodes_showing(st, d, object).into_iter().next().ok_or("its card")?;
     let id = format!("workspace.canvas.node.{}", st.uuid(node).map_err(|e| e.to_string())?);
     let w = h.state().widgets().iter().find(|w| w.id == id).cloned().ok_or_else(|| format!("no control {id} was drawn"))?;
     Ok(egui::pos2((w.rect[0] + w.rect[2]) / 2.0, (w.rect[1] + w.rect[3]) / 2.0))

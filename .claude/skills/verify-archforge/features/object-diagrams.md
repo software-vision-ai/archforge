@@ -112,8 +112,8 @@ OD-29 (AR-959) is written and not yet run in the window;
   step. Its Properties are an object's: a value set on an attribute shows on its card, whole, the card
   widening for it as it grows taller, in the value's undo step, and an end set
   on another object moves its line. Models lists it once, as an object; dragged from there onto a
-  diagram that shows its ends, it brings its line and a card no taller than its own rows, and the search
-  brings its line to the centre where no card shows it. Saved and reopened, its card,
+  diagram that shows its ends, it brings its line and a card no taller than its own rows, an end's card
+  nested in a package's card too, and the search brings its line to the centre where no card shows it. Saved and reopened, its card,
   tie and values are back; a comparison lists it as one link, its values in it. Agents make it with
   `uml_link_add` and give it values with `uml_slot_set`.
 - OD-28: a data type's value, given field by field (AR-949). The card writes `home = (street = "…",
@@ -371,7 +371,10 @@ Then:
   between don's and acme's cards, pan the line out of view, search `gig` and click
   `workspace.header.search.result.0`: the line is at the canvas's centre and the link object selected.
   Place its card on a second object diagram and search `gig` again from `D`: `D` stays open, its
-  line at the centre. Compare with the offscreen screen `workspace-link-object`.
+  line at the centre. Place a package card on `D`, take acme's card off and place acme nested in the
+  package card (`diagram.place` with `parent`), unplace the link object's card, and drag its row from
+  Models again: its line joins don's card to acme's nested one. Drag acme's row from Models onto `D`:
+  the canvas says *Already on this diagram*. Compare with the offscreen screen `workspace-link-object`.
 - Data values (OD-28). With don of Person and his card on `D`, add the data type
   `$V exec uml.data-type.add "{\"package\":\"$P\",\"name\":\"Address\"}"` as `A`, its attributes
   `street` and `city` of String and `zip` of Integer `0..1` (`uml.attribute.add` with `"class":"$A"`),
