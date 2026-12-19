@@ -566,7 +566,8 @@ fn an_object_an_end_does_not_take_is_refused_under_the_input_that_gave_it() {
 
 /// A link object's card, placed as wide as its header, widens to show a value set on it whole,
 /// `salary = 52000`, as it grows taller for it, in the value's undo step, so one undo gives back its
-/// size with the value; a card made wider by hand stays as wide; and a row its lines give back, an end
+/// size with the value; a card made wider by hand keeps the room it was given beyond its rows as a
+/// shorter value narrows them; and a row its lines give back, an end
 /// a merge left its line at another card for, never widens it, as it never makes it taller (AR-946).
 #[test]
 fn a_link_objects_card_widens_for_a_value_set_on_it() {
@@ -597,7 +598,9 @@ fn a_link_objects_card_widens_for_a_value_set_on_it() {
     let height = size(&s).1;
     run(&mut s, "diagram.resize", json!({ "node": card, "width": 500, "height": height }));
     run(&mut s, "uml.slot.set", json!({ "object": job, "feature": "salary", "values": ["1"] }));
-    assert_eq!(size(&s).0, 500.0, "never narrower than it was made");
+    let narrower = figures::fitted_size(s.doc(), obj(s.doc(), &job), obj(s.doc(), &d)).unwrap().0;
+    assert!(narrower < wide.ceil(), "a shorter value asks less, {narrower} from {wide}");
+    assert_eq!(size(&s).0, narrower + (500.0 - wide.ceil()), "made wider by hand: the room it was given beyond its rows kept");
     let mut s = reopened(&start, |st| st.set(obj(st, &line), archforge_diagram::edge::SOURCE, Value::Ref(obj(st, &nodes[2]))).unwrap());
     assert_eq!(rows(&s, &job, &d), ["employee = theLongestNamedEmployeeOfTheYear"], "the row its line gives back");
     run(&mut s, "uml.slot.set", salary);
@@ -665,7 +668,8 @@ fn a_link_objects_card_grows_when_the_diagram_takes_its_line_away() {
 /// placed where its line is not drawn, as wide and tall as its end rows; its line then drawn, by
 /// `diagram.connect` or `diagram.connect-all`, shorter and narrower again, as its end rows go;
 /// disconnected or with an end's card unplaced, taller and wider for them, each in one undo step. A
-/// card sized by hand keeps its size as rows go and grows only to show the rows it lists.
+/// card made larger by hand keeps the room it was given beyond its rows as they come and go, by a line
+/// taken and drawn again and by a value set and cleared, so it is never left under its hand size.
 #[test]
 fn a_link_objects_card_is_sized_by_its_own_rows_wherever_it_is_placed_drawn_or_left() {
     let mut start = session();
@@ -717,16 +721,172 @@ fn a_link_objects_card_is_sized_by_its_own_rows_wherever_it_is_placed_drawn_or_l
         assert_eq!(size(&s, &card), listing, "acme unplaced: as wide and tall as its end rows again");
         s.undo().unwrap();
         assert_eq!(size(&s, &card), drawn);
-        // Sized by hand: never under what it was made, grown only to show the rows it lists.
-        run(&mut s, "diagram.resize", json!({ "node": card, "width": 400, "height": 30 }));
+        // Made larger by hand: the room it was given beyond its rows kept as its end rows come and go.
+        let hand = (drawn.0 + 40.0, drawn.1 + 14.0);
+        run(&mut s, "diagram.resize", json!({ "node": card, "width": hand.0, "height": hand.1 }));
         one_step(&mut s, "diagram.disconnect", json!({ "edge": line }));
-        assert_eq!(size(&s, &card), (400.0, listing.1), "by hand: as wide as it was made, taller for its end rows");
+        assert_eq!(size(&s, &card), (listing.0 + 40.0, listing.1 + 14.0), "by hand: its end rows and its room");
         run(&mut s, "diagram.connect", json!({ "diagram": d, "element": job, "source": cards[0], "target": cards[1] }));
-        assert_eq!(size(&s, &card), (400.0, drawn.1), "by hand: as wide as it was made, the height its rows grew it to following them");
-        run(&mut s, "diagram.resize", json!({ "node": card, "width": 400, "height": 300 }));
+        assert_eq!(size(&s, &card), hand, "by hand: its line drawn again, the size it was made");
         run(&mut s, "diagram.unplace", json!({ "nodes": [cards[1]] }));
-        assert_eq!(size(&s, &card), (400.0, 300.0), "by hand: kept as its end rows come");
+        assert_eq!(size(&s, &card), (listing.0 + 40.0, listing.1 + 14.0), "by hand: acme unplaced, its end rows and its room");
     }
+    // Made larger by hand, then a value set and cleared: its room kept both ways, the value's row
+    // counted once.
+    let fitted = |s: &S| figures::fitted_size(s.doc(), obj(s.doc(), &job), obj(s.doc(), &d)).unwrap();
+    let salary = json!({ "object": job, "feature": "salary" });
+    let mut s = reopened(&start, |_| {});
+    run(&mut s, "diagram.connect", json!({ "diagram": d, "element": job, "source": cards[0], "target": cards[1] }));
+    let card = place(&mut s);
+    one_step(&mut s, "uml.slot.clear", salary.clone());
+    let bare = fitted(&s);
+    assert_eq!(size(&s, &card), bare, "the value cleared: its card follows its rows");
+    let hand = (bare.0 + 40.0, bare.1 + 14.0);
+    run(&mut s, "diagram.resize", json!({ "node": card, "width": hand.0, "height": hand.1 }));
+    let mut set = salary.clone();
+    set["values"] = json!(["5200000000"]);
+    one_step(&mut s, "uml.slot.set", set);
+    let valued = fitted(&s);
+    assert!(valued.0 > bare.0 && valued.1 > bare.1, "the value's row asks more, {valued:?} from {bare:?}");
+    assert_eq!(size(&s, &card), (valued.0 + 40.0, valued.1 + 14.0), "by hand: the value's row and its room");
+    one_step(&mut s, "uml.slot.clear", salary);
+    assert_eq!(size(&s, &card), hand, "by hand: the value cleared, the size it was made");
+}
+
+/// Every UML command that changes what a link object's card lists sizes the card by its own rows, in
+/// the command's own undo step (AR-946): a name its title or a row says, a role, the type an end with
+/// no role is named by, a literal a value names, a type shown, a value set or cleared, an end's object,
+/// and a line taken with the card it ended at, by `element.remove`.
+/// A command that changes nothing the card lists leaves its size as it is.
+#[test]
+fn every_change_to_what_a_link_objects_card_lists_sizes_it_by_its_rows() {
+    let mut start = session();
+    let w = work(&mut start);
+    let long = "theLongestNamedOneOfTheYearAndMore";
+    let person = obj_classifier(&start, &w.don);
+    let other = run(&mut start, "uml.object.add", json!({ "package": w.work, "name": long, "classifiers": [person] }));
+    let job = run(&mut start, "uml.link.add", json!({ "association": w.job, "ends": [w.don, w.acme], "package": w.work }));
+    run(&mut start, "uml.slot.set", json!({ "object": job, "feature": "salary", "values": ["52000"] }));
+    let grade = run(&mut start, "uml.enumeration.add", json!({ "package": w.work, "name": "Grade" }));
+    let senior = run(&mut start, "uml.literal.add", json!({ "enumeration": grade, "name": "senior" }));
+    run(&mut start, "uml.attribute.add", json!({ "class": w.job, "name": "grade", "type": grade }));
+    run(&mut start, "uml.slot.set", json!({ "object": job, "feature": "grade", "values": ["senior"] }));
+    let (d, cards) = diagram(&mut start, &w.work, &[&w.don, &w.acme]);
+    let card = run(&mut start, "diagram.place", json!({ "diagram": d, "element": job, "x": 200, "y": 0 }));
+    let size = |s: &S| {
+        let b = archforge_diagram::grid::bounds_of(s.doc(), obj(s.doc(), &card));
+        (b.width, b.height)
+    };
+    let fitted = |s: &S| figures::fitted_size(s.doc(), obj(s.doc(), &job), obj(s.doc(), &d)).unwrap();
+    let line = json!({ "diagram": d, "element": job, "source": cards[0], "target": cards[1] });
+    let cleared = json!({ "object": job, "feature": "employee" });
+    let table: Vec<(&str, Vec<(&str, Json)>, &str, Json)> = vec![
+        ("an end's object renamed", vec![], "uml.object.rename", json!({ "object": w.don, "name": "donaldTheLongestNamedOfThemAll" })),
+        ("the link object renamed", vec![], "uml.object.rename", json!({ "object": job, "name": "theJobOfTheLongestNamedKindThereIs" })),
+        (
+            "its association class renamed",
+            vec![],
+            "uml.association-class.rename",
+            json!({ "association_class": w.job, "name": "EmploymentOfTheLongestKind" }),
+        ),
+        ("an attribute renamed", vec![], "uml.attribute.set", json!({ "attribute": w.salary, "name": "salaryInWholeEurosBeforeTax" })),
+        ("an end's role renamed", vec![], "uml.association.set-end", json!({ "association": w.job, "end": 0, "role": "employeeOfTheMonth" })),
+        (
+            "the type of an end with no role renamed",
+            vec![("uml.association.set-end", json!({ "association": w.job, "end": 0, "role": "" }))],
+            "uml.class.rename",
+            json!({ "class": person, "name": "PersonOfTheLongestName" }),
+        ),
+        ("a literal a value names renamed", vec![], "uml.literal.rename", json!({ "literal": senior, "name": "seniorPrincipalOfStaff" })),
+        ("a slot's type shown", vec![], "uml.slot.show-type", json!({ "diagram": d, "object": job, "feature": "salary", "show": true })),
+        ("a value set", vec![], "uml.slot.set", json!({ "object": job, "feature": "salary", "values": ["5200000000"] })),
+        ("a value cleared", vec![], "uml.slot.clear", json!({ "object": job, "feature": "salary" })),
+        ("an end reconnected", vec![], "uml.link.reconnect", json!({ "link": job, "end": 0, "object": other })),
+        (
+            "the card a cleared end's line ends at removed",
+            vec![("diagram.connect", line), ("uml.slot.clear", cleared)],
+            "element.remove",
+            json!({ "ids": [w.don] }),
+        ),
+    ];
+    for (said, before_it, cmd, p) in table {
+        let mut s = reopened(&start, |_| {});
+        for (c, q) in before_it {
+            run(&mut s, c, q);
+        }
+        let was = fitted(&s);
+        assert_eq!(size(&s), was, "{said}: at the size its rows ask first");
+        one_step(&mut s, cmd, p);
+        let now = fitted(&s);
+        assert_ne!(now, was, "{said}: its rows ask another size");
+        assert_eq!(size(&s), now, "{said}: sized by its rows");
+        s.undo().unwrap();
+        assert_eq!(size(&s), was, "{said}: one undo gives its size back");
+    }
+    let mut s = reopened(&start, |_| {});
+    let was = size(&s);
+    one_step(&mut s, "uml.object.rename", json!({ "object": w.jim, "name": "jimTheLongestNamedOfThemAll" }));
+    assert_eq!(size(&s), was, "an object it does not list renamed: its size as it was");
+}
+
+/// The name `uml.slot.list` gives each feature of a link object is the one `uml.slot.set` and
+/// `uml.slot.clear` find it by, and nothing else (AR-946): an end without a role by its type's name,
+/// an attribute by its own, each exactly first and else whatever the case, ends and attributes alike;
+/// a name two features answer to whatever the case is refused, naming both. Two ends that read alike
+/// are `Company 1` and `Company 2`, and `Company` names neither.
+#[test]
+fn a_link_objects_features_are_found_by_the_names_uml_slot_list_gives_them_alone() {
+    let mut start = session();
+    let w = work(&mut start);
+    let (person, company) = (obj_classifier(&start, &w.don), obj_classifier(&start, &w.acme));
+    let globex = run(&mut start, "uml.object.add", json!({ "package": w.work, "name": "globex", "classifiers": [company] }));
+    let hire = run(&mut start, "uml.association-class.add", json!({ "from": person, "to": company, "name": "Hire" }));
+    let attribute = run(&mut start, "uml.attribute.add", json!({ "class": hire, "name": "company", "type": "String" }));
+    let link = run(&mut start, "uml.link.add", json!({ "association": hire, "ends": [w.don, w.acme], "package": w.work }));
+    run(&mut start, "uml.slot.set", json!({ "object": link, "feature": "company", "values": ["Acme Inc"] }));
+    let ends = |s: &S| nary::ends(s.doc(), obj(s.doc(), &hire)).into_iter().map(|e| id_of(s.doc(), e)).collect::<Vec<_>>();
+    let listed = |s: &mut S| -> Vec<(String, String)> {
+        let out = s.execute("uml.slot.list", &json!({ "object": link })).unwrap().value;
+        out["features"].as_array().unwrap().iter().map(|f| (f["name"].as_str().unwrap().into(), f["id"].as_str().unwrap().into())).collect()
+    };
+    let holds = |s: &S| features(s.doc(), obj(s.doc(), &link));
+    let mut s = reopened(&start, |_| {});
+    let names: Vec<String> = listed(&mut s).into_iter().map(|(name, _)| name).collect();
+    assert_eq!(names, ["company", "Person", "Company"]);
+    // Each listed name, given back, finds that feature and no other.
+    for (name, id) in listed(&mut s) {
+        let mut s = reopened(&start, |_| {});
+        one_step(&mut s, "uml.slot.clear", json!({ "object": link, "feature": name }));
+        let left = holds(&s);
+        assert!(!left.contains(&id) && left.len() == 2, "{name}: its slot alone cleared, {left:?}");
+    }
+    one_step(&mut s, "uml.slot.set", json!({ "object": link, "feature": "Company", "values": [globex] }));
+    let employer = obj(s.doc(), &ends(&s)[1]);
+    assert_eq!(links::end_object(s.doc(), obj(s.doc(), &link), employer), Ok(obj(s.doc(), &globex)), "Company: the end");
+    let company_said = s.execute("uml.slot.list", &json!({ "object": link })).unwrap().value["features"][0]["values"].clone();
+    assert_eq!(company_said, json!(["Acme Inc"]), "the attribute company as it was");
+    one_step(&mut s, "uml.slot.set", json!({ "object": link, "feature": "PERSON", "values": [w.jim] }));
+    let employee = obj(s.doc(), &ends(&s)[0]);
+    assert_eq!(links::end_object(s.doc(), obj(s.doc(), &link), employee), Ok(obj(s.doc(), &w.jim)), "an end's name whatever the case");
+    let e = refusal(&mut s, "uml.slot.set", json!({ "object": link, "feature": "COMPANY", "values": ["x"] }));
+    assert!(matches!(e.reason, Some(Reason::SlotRefused { why: SlotRule::SharedName, .. })), "{:?}", e.reason);
+    assert!(e.message.contains("may have 2 features named COMPANY: company of Hire and the end Company of Hire;"), "{}", e.message);
+    refusal(&mut s, "uml.slot.clear", json!({ "object": link, "feature": "COMPANY" }));
+    // A role that reads as the other end's type: the two are numbered, and the name alone is neither.
+    let mut s = reopened(&start, |_| {});
+    run(&mut s, "uml.slot.clear", json!({ "object": link, "feature": "company" }));
+    run(&mut s, "element.remove", json!({ "ids": [attribute] }));
+    run(&mut s, "uml.association.set-end", json!({ "association": hire, "end": 0, "role": "Company" }));
+    let names: Vec<String> = listed(&mut s).into_iter().map(|(name, _)| name).collect();
+    assert_eq!(names, ["Company 1", "Company 2"]);
+    one_step(&mut s, "uml.slot.set", json!({ "object": link, "feature": "company 2", "values": [globex] }));
+    let employer = obj(s.doc(), &ends(&s)[1]);
+    assert_eq!(links::end_object(s.doc(), obj(s.doc(), &link), employer), Ok(obj(s.doc(), &globex)), "company 2: the second end");
+    one_step(&mut s, "uml.slot.set", json!({ "object": link, "feature": "Company 1", "values": [w.jim] }));
+    let employee = obj(s.doc(), &ends(&s)[0]);
+    assert_eq!(links::end_object(s.doc(), obj(s.doc(), &link), employee), Ok(obj(s.doc(), &w.jim)), "Company 1: the first end");
+    let e = refusal(&mut s, "uml.slot.set", json!({ "object": link, "feature": "Company", "values": [w.acme] }));
+    assert!(matches!(e.reason, Some(Reason::SlotRefused { why: SlotRule::NotItsFeature, .. })), "Company names neither end, {:?}", e.reason);
 }
 
 /// A link object's line whose end card is nested in another card goes when that card is unplaced,
@@ -995,6 +1155,42 @@ fn a_links_line_at_another_card_goes_back_when_its_end_is_set_to_the_object_it_n
         let before = picture(s.doc());
         run(&mut s, cmd, p);
         assert_eq!(picture(s.doc()), before, "{cmd} onto don again changes nothing");
+    }
+}
+
+/// A cleared end set again mends its line as setting the end onto the object it names does, and never
+/// takes it away (AR-946): a line a merge left at jim's card, where its end names don, on a diagram that
+/// shows no card of don, stays at jim's card with its bend, found as `link.end.line`, whether the end
+/// is set to don directly or cleared first and set by `uml.slot.set` or `uml.link.reconnect`.
+#[test]
+fn a_cleared_end_set_again_mends_its_line_and_never_takes_it_away() {
+    use archforge_diagram::edge;
+    let mut start = session();
+    let w = work(&mut start);
+    let job = run(&mut start, "uml.link.add", json!({ "association": w.job, "ends": [w.don, w.acme], "package": w.work }));
+    let (d, nodes) = diagram(&mut start, &w.work, &[&w.don, &w.acme, &w.jim]);
+    let (line, _) = draw(&mut start, &d, &job, &nodes[0], &nodes[1]);
+    start.execute("diagram.route", &json!({ "edge": line, "points": [{ "x": 300, "y": 900 }] })).unwrap();
+    let stale = |st: &mut Store| {
+        st.set(obj(st, &line), edge::SOURCE, Value::Ref(obj(st, &nodes[2]))).unwrap();
+        st.destroy(obj(st, &nodes[0])).unwrap();
+    };
+    let set = ("uml.slot.set", json!({ "object": job, "feature": "employee", "values": [w.don] }));
+    let reconnect = ("uml.link.reconnect", json!({ "link": job, "end": 0, "object": w.don }));
+    let at_jim = vec![job.clone(), w.employee.clone(), line.clone(), nodes[2].clone(), w.don.clone(), w.jim.clone()];
+    let mut s = reopened(&start, stale);
+    let picture_before = drawing(&s, &d);
+    run(&mut s, set.0, set.1.clone());
+    let direct = drawing(&s, &d);
+    assert_eq!(direct, picture_before, "set directly: the line as it was");
+    assert_eq!(found(&mut s, "link.end.line"), std::slice::from_ref(&at_jim), "set directly: still found at jim's card");
+    for (cmd, p) in [set, reconnect] {
+        let mut s = reopened(&start, stale);
+        one_step(&mut s, "uml.slot.clear", json!({ "object": job, "feature": "employee" }));
+        one_step(&mut s, cmd, p);
+        assert_eq!(drawing(&s, &d), direct, "{cmd} after a clear: the line, its bend and its cards as a direct set leaves them");
+        assert_eq!(edges(&s, &job), [[w.jim.clone(), w.acme.clone()]], "{cmd} after a clear: at jim's card still");
+        assert_eq!(found(&mut s, "link.end.line"), std::slice::from_ref(&at_jim), "{cmd} after a clear: found until mended");
     }
 }
 

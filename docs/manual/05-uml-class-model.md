@@ -2904,10 +2904,11 @@ the line's middle, tied to the line by a dashed line as the association class's 
 Where a card already stands there, as above two objects one over the other, the card goes beside them.
 The card says **Link object** over `: Job`, and lists the values that you give it. It is sized to
 show its rows whole: it is placed as wide and as tall as they ask, such as `salary = 52000`, and
-follows them as they change, when you set a value or its line comes or goes, wider or narrower,
-taller or shorter; one undo takes the change and the size back. A card you sized yourself is never
-made smaller than you made it, and grows only to show its rows. An object's card keeps the width it
-was placed at, as [Objects on a diagram](#objects-on-a-diagram) says.
+follows them as they change, whatever changes them: a value set or cleared, its line coming or
+going, a name or a role renamed, a type shown. It grows wider or narrower, taller or shorter, and one
+undo takes the change and the size back. A card you made larger yourself keeps the room you gave it
+beyond its rows, as they grow and shrink. An object's card keeps the width it was placed at, as
+[Objects on a diagram](#objects-on-a-diagram) says.
 
 <!-- picture: workspace-link-object light | The association class Job between Person and Company with its card above, and under it don : Person and acme : Company joined by a line, its card Link object : Job with salary = 52000 above the line, tied to its middle by a dashed line -->
 

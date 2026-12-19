@@ -26,7 +26,7 @@
 //! nor is a default cleared that a binding relies on ([`needs_argument_problem`]).
 
 use archforge_diagram::ProjectView;
-use archforge_engine::{CommandError, CommandSpec, Ctx, End, Facts, Parameter, Params, Reason, cmd};
+use archforge_engine::{CommandError, CommandSpec, Ctx, End, Facts, Parameter, Params, Reason};
 use archforge_mof::{Obj, Store, TypeRef, Value};
 use serde_json::{Map, Value as Json, json};
 

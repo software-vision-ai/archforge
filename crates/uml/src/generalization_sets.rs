@@ -23,7 +23,7 @@
 use std::collections::BTreeSet;
 
 use archforge_diagram::{ProjectView, diagram, node};
-use archforge_engine::{CommandError, CommandSpec, Ctx, Facts, Params, Reason, cmd};
+use archforge_engine::{CommandError, CommandSpec, Ctx, Facts, Params, Reason};
 use archforge_mof::{Obj, Store, Uuid, Value};
 use serde_json::{Value as Json, json};
 

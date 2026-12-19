@@ -833,7 +833,7 @@ fn diagram_connect_all<V: DiagramView>(ctx: &mut C<'_, V>, p: &Params) -> R {
             missing.push((o, *s, *t));
         }
     }
-    let before: Vec<(Obj, Option<(f64, f64)>)> = missing.iter().flat_map(|(o, _, _)| fitting(ctx.doc, &*ctx.view, d, *o)).collect();
+    let before: Vec<(Obj, (f64, f64))> = missing.iter().flat_map(|(o, _, _)| fitting(ctx.doc, &*ctx.view, d, *o)).collect();
     let view = &*ctx.view;
     let added = ctx
         .doc
@@ -862,8 +862,8 @@ fn diagram_disconnect<V: DiagramView>(ctx: &mut C<'_, V>, p: &Params) -> R {
 /// The nodes on their diagrams of what each of `lines` shows, each with the size its own rows ask
 /// there now ([`DiagramView::fitted_size`]), read before a command changes what the lines say, for
 /// [`fit_all`] to size them after.
-fn fitting_of_lines<V: DiagramView>(store: &Store, view: &V, lines: &[Obj]) -> Vec<(Obj, Option<(f64, f64)>)> {
-    let mut out: Vec<(Obj, Option<(f64, f64)>)> = Vec::new();
+fn fitting_of_lines<V: DiagramView>(store: &Store, view: &V, lines: &[Obj]) -> Vec<(Obj, (f64, f64))> {
+    let mut out: Vec<(Obj, (f64, f64))> = Vec::new();
     for e in lines {
         let (Some(element), Some(d)) = (element_of(store, *e, edge::ELEMENT), diagram_of(store, *e)) else { continue };
         out.extend(fitting(store, view, d, element));
@@ -875,16 +875,16 @@ fn fitting_of_lines<V: DiagramView>(store: &Store, view: &V, lines: &[Obj]) -> V
 
 /// The nodes of `element` on the diagram `d`, nested ones included, each with the size its own rows
 /// ask now ([`DiagramView::fitted_size`]); none where nothing sizes it by them.
-fn fitting<V: DiagramView>(store: &Store, view: &V, d: Obj, element: Obj) -> Vec<(Obj, Option<(f64, f64)>)> {
+fn fitting<V: DiagramView>(store: &Store, view: &V, d: Obj, element: Obj) -> Vec<(Obj, (f64, f64))> {
     match view.fitted_size(store, element, d) {
-        Some(asked) => nodes_showing(store, d, element).into_iter().map(|n| (n, Some(asked))).collect(),
+        Some(asked) => nodes_showing(store, d, element).into_iter().map(|n| (n, asked)).collect(),
         None => Vec::new(),
     }
 }
 
 /// Sizes each node of `before`, still drawn, by its own rows as they ask now ([`fit_node`]), each with
 /// the size they asked before the command.
-fn fit_all<V: DiagramView>(store: &mut Store, view: &V, before: Vec<(Obj, Option<(f64, f64)>)>) -> Result<(), Invalid> {
+fn fit_all<V: DiagramView>(store: &mut Store, view: &V, before: Vec<(Obj, (f64, f64))>) -> Result<(), Invalid> {
     for (n, was) in before {
         let (Some(element), Some(d)) = (store.is_alive(n).then(|| element_of(store, n, node::ELEMENT)).flatten(), diagram_of(store, n)) else {
             continue;
@@ -897,19 +897,24 @@ fn fit_all<V: DiagramView>(store: &mut Store, view: &V, before: Vec<(Obj, Option
 }
 
 /// The one rule a node sized by its own rows follows as they change (AR-946), each of its width and
-/// height on its own, `stored` being what the node holds: as it is where the rows ask what they did
-/// (`was`); what they ask `now` where the node was at what they asked, so a card the rows sized follows
-/// them, taller or shorter, wider or narrower, as a line comes to say rows for it or goes; and else
-/// the larger of the two, so a size given by hand is never made smaller and grows only to show the
-/// rows whole. With no `was`, as for a value set, it only grows. A node is placed at `now`
-/// ([`DiagramView::new_size`]), which is no larger than a node may be.
-pub fn fit(stored: (f64, f64), was: Option<(f64, f64)>, now: (f64, f64)) -> (f64, f64) {
-    let one = |stored: f64, was: Option<f64>, now: f64| match was {
-        Some(was) if (was - now).abs() < FIT_SLACK => stored,
-        Some(was) if (stored - was).abs() < FIT_SLACK => now,
-        _ => stored.max(now),
+/// height on its own, `stored` being what the node holds and `was` what its rows asked before: as it
+/// is where they ask what they did, `now` equal to `was`; what they ask `now` where the node was at
+/// what they asked, so a card the rows sized follows them, taller or shorter, wider or narrower, as a
+/// line comes to say rows for them or goes; and else `now` and the room it was given beyond its rows,
+/// `stored` less `was`, so a card made larger by hand keeps that room as its rows grow and shrink, and
+/// one made smaller than its rows follows them once they change. Never more than a node may be
+/// ([`crate::rules::MAX_SIZE`]); a node is placed at `now` ([`DiagramView::new_size`]).
+pub fn fit(stored: (f64, f64), was: (f64, f64), now: (f64, f64)) -> (f64, f64) {
+    let one = |stored: f64, was: f64, now: f64| {
+        if (was - now).abs() < FIT_SLACK {
+            stored
+        } else if (stored - was).abs() < FIT_SLACK {
+            now
+        } else {
+            (now + (stored - was).max(0.0)).min(crate::rules::MAX_SIZE)
+        }
     };
-    (one(stored.0, was.map(|w| w.0), now.0), one(stored.1, was.map(|w| w.1), now.1))
+    (one(stored.0, was.0, now.0), one(stored.1, was.1, now.1))
 }
 
 /// How near two sizes are taken as one by [`fit`]: less than half a unit, as a resize rounds.
@@ -917,7 +922,7 @@ const FIT_SLACK: f64 = 0.5;
 
 /// Writes the node `n` at the size [`fit`] gives it, its own rows having asked `was` and asking `now`;
 /// leaves it as it is where that is its size.
-pub fn fit_node(store: &mut Store, n: Obj, was: Option<(f64, f64)>, now: (f64, f64)) -> Result<(), Invalid> {
+pub fn fit_node(store: &mut Store, n: Obj, was: (f64, f64), now: (f64, f64)) -> Result<(), Invalid> {
     let b = crate::grid::bounds_of(store, n);
     let (width, height) = fit((b.width, b.height), was, now);
     if width != b.width {

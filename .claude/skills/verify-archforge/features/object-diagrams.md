@@ -114,7 +114,8 @@ OD-29 (AR-959) is written and not yet run in the window;
   widening for it as it grows taller, in the value's undo step, and an end set
   on another object moves its line; an end cleared keeps its line where it is, badged, until it is set
   again. Its card follows its own rows: placed as wide and tall as they ask, narrower and shorter once
-  its line is drawn, wider and taller once it goes; one sized by hand is never made smaller. Removing an
+  its line is drawn, wider and taller once it goes, and for any rename, type shown or value that changes a row; one made larger by hand
+  keeps the room it was given beyond its rows both ways. Removing an
   object at its end takes it and every link at it. Models lists it once, as an object; dragged from there onto a
   diagram that shows its ends, it brings its line and a card no taller than its own rows, an end's card
   nested in a package's card too, and the search brings its line to the centre where no card shows it. Saved and reopened, its card,

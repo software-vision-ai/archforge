@@ -34,7 +34,6 @@
 use archforge_diagram::ProjectView;
 use archforge_engine::{
     Accepted, AppliedTo, CommandError, CommandSpec, Ctx, Facts, LiteralValued, NoProperty, Params, Reason, Unextended, ValueMisfit, Values, always,
-    cmd,
 };
 use archforge_mof::{Obj, Store, Uuid, Value};
 use serde_json::{Value as Json, json};

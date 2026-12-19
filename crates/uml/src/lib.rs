@@ -36,6 +36,31 @@ macro_rules! kept_modifier_lines {
     };
 }
 
+/// Registers a UML command as the engine's `cmd!` does, but runs every undoable one through
+/// `links::fitting`: once it ran, each link object's card is sized by its own rows, whatever the
+/// command changed that the card lists, so no command leaves one cut (AR-946). A query and a command
+/// with no undo step change no document, so they run as they are.
+macro_rules! cmd {
+    (query $($spec:tt)*) => {
+        archforge_engine::cmd!(query $($spec)*)
+    };
+    (noundo $($spec:tt)*) => {
+        archforge_engine::cmd!(noundo $($spec)*)
+    };
+    ($id:expr, $label:expr, $menu:expr, $shortcut:expr, $params:expr, $enabled:expr, $run:expr) => {
+        archforge_engine::cmd!($id, $label, $menu, $shortcut, $params, $enabled, {
+            // Named apart from every command's own function, which `$run` names.
+            fn run_fitted(
+                ctx: &mut archforge_engine::Ctx<'_, archforge_mof::Store, archforge_diagram::ProjectView>,
+                p: &archforge_engine::Params,
+            ) -> Result<serde_json::Value, archforge_engine::CommandError> {
+                $crate::links::fitting(ctx, p, $run)
+            }
+            run_fitted
+        })
+    };
+}
+
 pub mod applications;
 pub mod bindings;
 pub mod commands;
@@ -432,9 +457,14 @@ impl Notation for UmlNotation {
     }
 
     /// Removes UML elements with what they hold and what shows them; an enumeration with its
-    /// literals. Counts what went and what a nested package handed up (AR-675).
+    /// literals. Counts what went and what a nested package handed up (AR-675). Each link object's
+    /// card left is sized by its own rows after, as a UML command's is (`links::fitting`): one whose
+    /// line went with a card lists the rows the line said again (AR-946).
     fn remove(&self, store: &mut Store, objs: &[Obj]) -> Result<archforge_diagram::Removed, archforge_engine::CommandError> {
-        commands::remove_elements(store, objs)
+        let before = links::cards(store);
+        let removed = commands::remove_elements(store, objs)?;
+        links::fit_cards(store, before)?;
+        Ok(removed)
     }
 
     /// Sets a UML element's description, kept as a Comment the element owns (AR-186).

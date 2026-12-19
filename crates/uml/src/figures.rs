@@ -438,15 +438,14 @@ pub fn grow_cards(store: &mut Store, element: Obj) -> Result<(), archforge_mof::
 /// Grows node `n`, which shows `element`, to the height of the card it draws on its diagram when
 /// it is shorter, its width kept; leaves it as it is otherwise. Only a plain card, a classifier's,
 /// which lists rows, ever grows: a package's folder, a note and an n-ary association's diamond keep
-/// their size, as does a node that draws no card. A link object's card grows to its [`fitted_size`] by
-/// the one rule its size follows (`archforge_diagram::commands::fit_node`), wider too, to show each of
-/// its own rows whole, as a value set adds one, never to the rows its lines give back
-/// ([`rows_given_back`]), which the canvas draws past it (AR-946); an object's keeps its width, a long
-/// value cut, as its card was sized for it when it was placed.
+/// their size, as does a node that draws no card. A link object's card is left to the one rule its
+/// size follows, which every UML command applies once it ran ([`fitted_size`], AR-946), so it is never
+/// sized twice; an object's keeps its width, a long value cut, as its card was sized for it when it was
+/// placed.
 pub fn grow_node(store: &mut Store, element: Obj, n: Obj) -> Result<(), archforge_mof::Invalid> {
     let Some(d) = archforge_diagram::diagram_of(store, n) else { return Ok(()) };
-    if let Some(now) = fitted_size(store, element, d) {
-        return archforge_diagram::commands::fit_node(store, n, None, now);
+    if fitted_size(store, element, d).is_some() {
+        return Ok(());
     }
     let Some(card) = card(store, element, d).filter(|c| c.tone == Tone::Plain) else { return Ok(()) };
     let needed = f64::from(card.height()).min(archforge_diagram::rules::MAX_SIZE);

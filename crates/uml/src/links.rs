@@ -38,7 +38,7 @@
 use std::collections::BTreeSet;
 
 use archforge_diagram::{ProjectView, drawable, end_node};
-use archforge_engine::{CommandError, CommandSpec, Ctx, EndMend, EndMisfit, Facts, Params, Reason, SlotRule, cmd, expected_revision_if_given};
+use archforge_engine::{CommandError, CommandSpec, Ctx, EndMend, EndMisfit, Facts, Params, Reason, SlotRule, expected_revision_if_given};
 use archforge_mof::{Invalid, Obj, PropId, Store, Uuid, Value};
 use serde_json::{Value as Json, json};
 
@@ -427,11 +427,12 @@ pub fn association_text(store: &Store, a: Obj) -> String {
     if words.iter().all(String::is_empty) { String::new() } else { words.join("/") }
 }
 
-/// An end as the model's text names one, a link object's card row, `uml.slot.list` and a refusal
-/// alike (AR-946): its [`end_word`], its role or else its type's name, numbered from 1 among its
-/// association's ends whose words read alike whatever their case, `Person 1` and `Person 2` for two
-/// ends of Person with no role, as Properties numbers them; its place among the ends from 0 where it
-/// has neither, as a file may give it, which is how a command gives an end.
+/// An end as the model's text names one, a link object's card row, `uml.slot.list`, the name
+/// `uml.slot.set` finds it by and a refusal alike (AR-946): its [`end_word`], its role or else its
+/// type's name, numbered from 1 among its association's ends whose words read alike whatever their
+/// case, `Person 1` and `Person 2` for two ends of Person with no role, which Properties writes
+/// `Person, 1 of 2`; its place among the ends from 0 where it has neither, as a file may give it, which
+/// is how a command gives an end.
 pub fn end_name(store: &Store, end: Obj) -> String {
     let word = end_word(store, end);
     let association =
@@ -668,10 +669,13 @@ fn make(store: &mut Store, package: Obj, a: Obj, ends: &[Obj]) -> Result<Obj, Co
 /// [`SlotRule::EndShape`], where it has several slots, even onto the object there
 /// already; and under `given`, the input that gave `o`, `uml.link.reconnect`'s `object` or
 /// `uml.slot.set`'s `values`, when `o` is no object, typed as [`Reason::NotAnObject`], or no instance
-/// of the end's type, as [`Reason::EndMisfit`]. Each card of the link follows its own rows
-/// (`links::fit_cards`), so one sized by hand on a diagram it left as it was keeps its size. Onto the object it holds already, only the lines that
-/// end elsewhere at that end move ([`stale_lines`]), at that end alone, an n-ary link's leg that starts
-/// at another diamond back onto its own, the others as they are; with none, it changes nothing. While
+/// of the end's type, as [`Reason::EndMisfit`]. The command that runs it sizes each card of the link
+/// by its own rows after, as every UML command does (`links::fitting`). Onto the object it holds
+/// already, only the lines that end elsewhere at that end move ([`stale_lines`]), at that end alone, an
+/// n-ary link's leg that starts at another diamond back onto its own, the others as they are; with
+/// none, it changes nothing. An end of a binary link that names no object, as once `uml.slot.clear`
+/// takes it, is set as its lines are mended: each moves onto the cards of the objects its ends name,
+/// and stays where it is, found, where the diagram shows no card of `o`, never going (AR-946). While
 /// a binary link is drawn and another end of it has another shape, its one line can join nothing, so
 /// the end is written and every drawing of the link left as it is, its bends and the notes linked to
 /// it kept: the line is `link.end.line` at this end ([`stale_lines`]) until the other end is set, which
@@ -685,17 +689,18 @@ pub fn reconnect(store: &mut Store, (key, given): (&str, &str), l: Obj, end: Obj
     if let Some(refused) = end_refusal(store, given, end, o) {
         return Err(refused);
     }
-    let before = listing(store, l);
     if held == Ok(o) {
-        return mend_end(store, l, end, o, before);
+        return mend_end(store, l, end, o);
     }
     store.transaction(|st| put_end(st, l, end, o)).map_err(fail)?;
     if drawn_beside_another_shape(store, l, end) {
-        // Every line stays, but a card that lists the end lists what it holds now.
-        return fit_cards(store, l, before);
+        // Every line stays, and a card that lists the end lists what it holds now.
+        return Ok(());
     }
     if !is_nary(store, l) {
-        return reroute_lines(store, l, Some(end), before);
+        // A line at an end that named no object is `link.end.line` there already: it is mended, never
+        // taken away where the diagram shows no card of `o`.
+        return reroute_lines(store, l, held.is_ok().then_some(end));
     }
     let Ok(at) = end_held(store, l, end) else { return Ok(()) };
     crate::nary::follow_leg(store, at.slot, Some(o))?;
@@ -707,12 +712,9 @@ pub fn reconnect(store: &mut Store, (key, given): (&str, &str), l: Obj, end: Obj
 /// back onto `l`'s diamond there, nested in another card or not
 /// (`archforge_diagram::commands::nodes_showing`), their bends dropped, and kept as they are, still
 /// found, where the diagram shows no such card; every other line, and their other side, as they are.
-/// A link object's card follows its own rows ([`fit_cards`]), so a call that moves no side changes
-/// nothing.
-/// Where another end of a
-/// binary link has another shape, nothing changes, every drawing of it left as it is
-/// ([`drawn_beside_another_shape`]): setting that end moves its line onto both ends' cards.
-fn mend_end(store: &mut Store, l: Obj, end: Obj, o: Obj, before: Listing) -> Result<(), CommandError> {
+/// Where another end of a binary link has another shape, nothing changes, every drawing of it left as
+/// it is ([`drawn_beside_another_shape`]): setting that end moves its line onto both ends' cards.
+fn mend_end(store: &mut Store, l: Obj, end: Obj, o: Obj) -> Result<(), CommandError> {
     use archforge_diagram::edge;
     let stale: Vec<StaleLine> = stale_lines(store, l).into_iter().filter(|s| s.end == end).collect();
     if stale.is_empty() || drawn_beside_another_shape(store, l, end) {
@@ -731,35 +733,62 @@ fn mend_end(store: &mut Store, l: Obj, end: Obj, o: Obj, before: Listing) -> Res
             store.destroy(w).map_err(fail)?;
         }
     }
-    // Only a card on a diagram where a side moved lists other rows now.
-    fit_cards(store, l, before)
+    Ok(())
 }
 
-/// The size each card of the link `l` asks for its own rows, by its node
-/// ([`crate::figures::fitted_size`]): the rows its lines give back left out, as its node never holds
-/// them; none for a link that is no link object. An edit of its ends or values reads it first, so that
-/// each card follows its own rows by the one rule ([`fit_cards`]).
-pub(crate) type Listing = Vec<(Obj, Option<(f64, f64)>)>;
-
-/// The size each card of the link `l` asks now ([`Listing`]).
-pub(crate) fn listing(store: &Store, l: Obj) -> Listing {
-    let asked = |n: Obj| crate::figures::fitted_size(store, l, archforge_diagram::diagram_of(store, n)?);
-    archforge_diagram::views_of(store, l).2.into_iter().map(|n| (n, asked(n))).collect()
+/// Every card of a link object on its diagram ([`Cards`]), with the size its node holds and the size
+/// its own rows ask there ([`crate::figures::fitted_size`]), which leaves out the rows its lines give
+/// back, as its node never holds them.
+pub(crate) fn cards(store: &Store) -> Cards {
+    let mut out = Vec::new();
+    for l in store.alive().filter(|o| store.class_of(*o).ok() == Some(crate::INSTANCE_SPECIFICATION) && is_link_object(store, *o)) {
+        for n in archforge_diagram::views_of(store, l).2 {
+            let Some(d) = archforge_diagram::diagram_of(store, n) else { continue };
+            if let Some(asked) = crate::figures::fitted_size(store, l, d) {
+                let b = archforge_diagram::grid::bounds_of(store, n);
+                out.push((n, (b.width, b.height), asked));
+            }
+        }
+    }
+    Cards(out)
 }
 
-/// Sizes each card of the link `l` by its own rows as they ask now, having asked as `before` said
-/// ([`listing`]), by the one rule (`archforge_diagram::commands::fit_node`): one whose rows ask what
-/// they did keeps its size, one a person sized by hand on a diagram the edit did not touch among them,
-/// and one whose end a line gave back until the edit mended it; one at the size its rows asked follows
-/// them; one sized by hand only grows to them.
-pub(crate) fn fit_cards(store: &mut Store, l: Obj, before: Listing) -> Result<(), CommandError> {
-    for (n, was) in before {
-        let Some(d) = archforge_diagram::diagram_of(store, n).filter(|_| store.is_alive(n)) else { continue };
+/// What [`cards`] reads before a command: each card of a link object by its node, the size the node
+/// holds and the size its own rows ask.
+pub(crate) struct Cards(Vec<(Obj, (f64, f64), (f64, f64))>);
+
+/// Sizes each card of `before`, still drawn, by its own rows as they ask now, having asked as `before`
+/// says, by the one rule (`archforge_diagram::commands::fit_node`): one whose rows ask what they did
+/// keeps its size, one a person sized by hand among them; one at the size its rows asked follows them;
+/// one sized by hand keeps the room it was given beyond its rows. A card the command sized itself, as
+/// drawing a line does, keeps that size, so no card is fitted twice.
+pub(crate) fn fit_cards(store: &mut Store, before: Cards) -> Result<(), CommandError> {
+    for (n, held, was) in before.0 {
+        if !store.is_alive(n) {
+            continue;
+        }
+        let b = archforge_diagram::grid::bounds_of(store, n);
+        if (b.width, b.height) != held {
+            continue;
+        }
+        let (Some(l), Some(d)) = (shown_by(store, n), archforge_diagram::diagram_of(store, n)) else { continue };
         if let Some(now) = crate::figures::fitted_size(store, l, d) {
             archforge_diagram::commands::fit_node(store, n, was, now).map_err(fail)?;
         }
     }
     Ok(())
+}
+
+/// Runs the UML command `run` and then sizes each link object's card by its own rows ([`fit_cards`]),
+/// whatever the command changed that the card lists (AR-946): a name, a type shown, a value, a slot, a
+/// line, a stereotype. Every undoable UML command runs through it (the crate's `cmd!`), and so does a
+/// UML element's removal, so the window, the control channel and Chat size a card alike, in the
+/// command's own undo step, and no command is left out.
+pub(crate) fn fitting(ctx: &mut C<'_>, p: &Params, run: archforge_engine::cmd::RunFn<Store, ProjectView>) -> R {
+    let before = cards(ctx.doc);
+    let value = run(ctx, p)?;
+    fit_cards(ctx.doc, before)?;
+    Ok(value)
 }
 
 /// Whether the binary link `l` is drawn and an end of it other than `end` has another shape
@@ -782,12 +811,11 @@ fn drawn_beside_another_shape(store: &Store, l: Obj, end: Obj) -> bool {
 /// the diagram does not show what it joins. Where an end names no object, as once `uml.slot.clear`
 /// takes an end, every line stays as it is, its bends and the notes linked to it kept, as at an end of
 /// any other shape: it is `link.end.line` at that end until the end is set, which mends it there in
-/// place (AR-946). A link object's card follows its own rows where they changed since `before`
-/// ([`listing`]), every other card keeping its size.
-pub(crate) fn reroute_lines(store: &mut Store, l: Obj, edited: Option<Obj>, before: Listing) -> Result<(), CommandError> {
+/// place, as [`reconnect`] does (AR-946).
+pub(crate) fn reroute_lines(store: &mut Store, l: Obj, edited: Option<Obj>) -> Result<(), CommandError> {
     use archforge_diagram::edge;
     let Some((from, to)) = line_ends(store, l) else {
-        return fit_cards(store, l, before);
+        return Ok(());
     };
     let ends = association_of(store, l).map(|a| crate::nary::ends(store, a)).unwrap_or_default();
     for line in archforge_diagram::views_of(store, l).1 {
@@ -817,7 +845,7 @@ pub(crate) fn reroute_lines(store: &mut Store, l: Obj, edited: Option<Obj>, befo
             store.destroy(w).map_err(fail)?;
         }
     }
-    fit_cards(store, l, before)
+    Ok(())
 }
 
 // The commands.

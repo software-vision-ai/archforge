@@ -68,7 +68,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use archforge_diagram::ProjectView;
-use archforge_engine::{CommandError, CommandSpec, Ctx, Params, cmd};
+use archforge_engine::{CommandError, CommandSpec, Ctx, Params};
 use archforge_mof::{Obj, Store, TypeRef};
 use serde_json::Value as Json;
 

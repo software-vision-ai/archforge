@@ -35,7 +35,7 @@
 use std::collections::BTreeSet;
 
 use archforge_diagram::ProjectView;
-use archforge_engine::{CommandError, CommandSpec, Ctx, Facts, InUse, Named, Params, Reason, Used, always, cmd};
+use archforge_engine::{CommandError, CommandSpec, Ctx, Facts, InUse, Named, Params, Reason, Used, always};
 use archforge_mof::{ClassId, Obj, Store, Value};
 use serde_json::{Value as Json, json};
 

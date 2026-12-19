@@ -741,7 +741,10 @@ fn a_name_two_features_share_is_refused_and_each_is_set_by_its_id() {
     run(&mut f.s, "uml.object.set", json!({ "object": f.don, "classifiers": [f.employee, buyer] }));
     let e = f.refused("age", json!(["1"]));
     assert_eq!((e.key.as_deref(), e.reason), (Some("feature"), slot_refused("age", SlotRule::SharedName)));
-    assert_eq!(e.message, "the object don may have 2 features named age, of Person and Buyer; give the id of one, as uml.slot.list gives them");
+    assert_eq!(
+        e.message,
+        "the object don may have 2 features named age: age of Person and age of Buyer; give the id of one, as uml.slot.list gives them"
+    );
     f.set(&theirs, json!(["1"]));
     let rows: Vec<Json> = f.listed().into_iter().filter(|r| r["name"] == "age").collect();
     assert_eq!(rows.iter().map(|r| r["values"].clone()).collect::<Vec<_>>(), [Json::Null, json!(["1"])]);

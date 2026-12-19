@@ -121,8 +121,9 @@ pub trait Notation: Send + Sync + 'static {
     }
     /// The width and height a node of `element` on `diagram` is stored at to show its own rows
     /// ([`own_card`](Self::own_card)) whole, where the notation sizes a node by them: it is placed at
-    /// that size, and as the rows change, a node at it follows them and one sized otherwise only grows
-    /// to them ([`crate::commands::fit`]). None by default, the node keeping the size it has.
+    /// that size, and as the rows change, a node at it follows them and one made larger by hand keeps
+    /// the room it was given beyond them ([`crate::commands::fit`]). None by default, the node keeping
+    /// the size it has.
     fn fitted_size(&self, store: &Store, element: Obj, diagram: Obj) -> Option<(f64, f64)> {
         let _ = (store, element, diagram);
         None
