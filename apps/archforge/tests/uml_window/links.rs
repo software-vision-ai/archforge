@@ -542,6 +542,63 @@ fn the_search_passes_a_line_the_canvas_cannot_draw_for_a_card_on_another_diagram
     assert_eq!(selected(&h).as_deref(), Some(job.as_str()), "selected");
 }
 
+/// bond, a link object no diagram draws, and a plain link of walks, both from don, whose card no
+/// diagram has, to rex, whose card the open diagram has: the search brings rex's card to the centre
+/// for each, the first end whose object a diagram shows, and selects the link (AR-946).
+#[test]
+fn the_search_goes_to_the_first_end_a_diagram_shows_of_a_link_drawn_nowhere() {
+    let (mut h, ids) = family(ThemeKind::Light);
+    let a = ownership(&mut h, &ids);
+    let job = run(&mut h, "uml.link.add", json!({ "association": a, "ends": [ids["don"], ids["rex"]] }));
+    run(&mut h, "uml.object.rename", json!({ "object": job, "name": "bond" }));
+    let walks = associate(&mut h, &ids, "walks", ["Person", "Dog"], ["keeper", "ward"]);
+    let walk = run(&mut h, "uml.link.add", json!({ "association": walks, "ends": [ids["don"], ids["rex"]] }));
+    run(&mut h, "diagram.unplace", json!({ "nodes": [ids["card:don"]] }));
+    let rex = format!("workspace.canvas.node.{}", ids["card:rex"]);
+    for (query, link) in [("bond", &job), ("keeper", &walk)] {
+        h.state_mut().canvas.pan = egui::vec2(-3000.0, -3000.0);
+        h.run();
+        assert!(!h.state().widgets().iter().any(|w| w.id == rex), "{query}: rex's card out of sight");
+        archforge_ui_egui::testing::open_home_search(h.state_mut(), query);
+        h.run();
+        key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+        h.run();
+        assert!(!h.state().home_search.open, "{query}: the search went to it");
+        assert!(h.state().widgets().iter().any(|w| w.id == rex), "{query}: rex's card brought into sight");
+        let (at, centre) = (rect_of(&h, &rex).center(), rect_of(&h, "workspace.canvas").center());
+        assert!((at - centre).length() < 2.0, "{query}: rex's card at the centre: {at:?} for {centre:?}");
+        assert_eq!(selected(&h).as_deref(), Some(link.as_str()), "{query}: the link selected");
+    }
+}
+
+/// A link object selected shows its line's end handles only where the open diagram draws its line:
+/// none while the diagram has its card alone, and once its line is drawn there, one at each end of
+/// the route the canvas drew it along, at don's card and at rex's (AR-946).
+#[test]
+fn a_link_object_selected_shows_line_handles_only_where_its_line_is_drawn() {
+    let (mut h, ids) = family(ThemeKind::Light);
+    let a = ownership(&mut h, &ids);
+    let job = run(&mut h, "uml.link.add", json!({ "association": a, "ends": [ids["don"], ids["rex"]] }));
+    run(&mut h, "diagram.place", json!({ "diagram": ids["diagram"], "element": job, "x": 900, "y": 120 }));
+    archforge_ui_egui::testing::run(h.state_mut(), "view.select", json!({ "ids": [job] })).unwrap();
+    h.run();
+    let handles = |h: &Harness<'static, Shell>| {
+        let ids = ["workspace.canvas.line-end.source", "workspace.canvas.line-end.target"];
+        ids.map(|id| h.state().widgets().iter().find(|w| w.id == id).map(|_| rect_of(h, id).center()))
+    };
+    assert_eq!(handles(&h), [None, None], "its card alone: no line, no handles");
+    let edge =
+        run(&mut h, "diagram.connect", json!({ "diagram": ids["diagram"], "element": job, "source": ids["card:don"], "target": ids["card:rex"] }));
+    archforge_ui_egui::testing::run(h.state_mut(), "view.select", json!({ "ids": [job] })).unwrap();
+    h.run();
+    let [Some(source), Some(target)] = handles(&h) else { panic!("its line drawn: both handles, {:?}", handles(&h)) };
+    let line = rect_of(&h, &format!("workspace.canvas.edge.{edge}")).expand(8.0);
+    assert!(line.contains(source) && line.contains(target), "on the route drawn, {line:?}: {source:?}, {target:?}");
+    let card = |key: &str| rect_of(&h, &format!("workspace.canvas.node.{}", ids[key]));
+    let near = |at: egui::Pos2, key: &str| card(key).expand(16.0).contains(at);
+    assert!(near(source, "card:don") && near(target, "card:rex"), "at don's card and at rex's: {source:?}, {target:?}");
+}
+
 /// A link object's line between two close cards keeps its title clear of them: side by side, a long
 /// association class name is cut to the room between them, as a card's title is cut to its card; beside
 /// an upright stretch that passes close to a card, to the room left of that card.

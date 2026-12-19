@@ -548,14 +548,16 @@ pub(crate) struct Preview<'a> {
 
 impl Preview<'_> {
     pub fn draw(&self, cx: &Ctx, paint: &egui::Painter, p: &Palette, view: View, d: Obj, pointer: Option<Pos2>) {
-        let Some((store, notations)) = cx.session.as_ref().map(|s| (s.doc(), s.view())) else { return };
+        let Some(session) = cx.session.as_ref() else { return };
+        let (store, notations) = (session.doc(), session.view());
         let z = view.zoom;
         let stroke = Stroke::new((1.5 * z).clamp(1.0, 3.0), p.accent);
         let dashed = |paint: &egui::Painter, a: Pos2, b: Pos2| {
             paint.extend(egui::Shape::dashed_line(&[a, b], Stroke::new((1.2 * z).clamp(1.0, 2.5), p.accent), 5.0 * z.max(0.5), 4.0 * z.max(0.5)));
         };
         let target = pointer.and_then(|at| {
-            let grid = archforge_shell_api::canvas::grid(store, notations, d);
+            // Read each frame the pointer is over the canvas: the index the canvas drew from.
+            let grid = archforge_shell_api::canvas::current_grid(cx.canvas, session, d);
             let (x, y) = view.to_canvas(at);
             match archforge_shell_api::editing::hit(store, notations, &grid, x, y) {
                 Some(archforge_diagram::Hit::Node(n)) if (self.takes)(uuid(store, n)?) => {
@@ -660,13 +662,23 @@ fn leg_handles(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, view: View, d:
     let Some(a) = selected(cx) else { return };
     let Some(session) = cx.session.as_ref() else { return };
     let store = session.doc();
-    let grid = archforge_shell_api::canvas::grid(store, session.view(), d);
+    // Read each frame: no index without a leg on `d`, else the one the canvas drew from.
+    let on_d: Vec<(usize, Obj, Vec<Obj>)> = legs(store, a)
+        .into_iter()
+        .map(|(i, end)| {
+            (i, end, archforge_diagram::views_of(store, end).1.into_iter().filter(|e| archforge_diagram::diagram_of(store, *e) == Some(d)).collect())
+        })
+        .collect();
+    if on_d.iter().all(|(_, _, here)| here.is_empty()) {
+        return;
+    }
+    let grid = archforge_shell_api::canvas::current_grid(cx.canvas, session, d);
     let hint = crate::uml_ui::moves_end(store, a);
     let mut handles: Vec<(usize, Uuid, Pos2, Pos2)> = Vec::new();
-    for (i, end) in legs(store, a) {
+    for (i, end, here) in on_d {
         let Some(end_id) = uuid(store, end) else { continue };
         let mark = archforge_uml::figures::line(store, end).map(|l| l.ends[1].mark).unwrap_or(archforge_diagram::figure::EndMark::None);
-        for leg in archforge_diagram::views_of(store, end).1.into_iter().filter(|e| archforge_diagram::diagram_of(store, *e) == Some(d)) {
+        for leg in here {
             let Some(route) = grid.line(leg) else { continue };
             let screen: Vec<Pos2> = route.iter().map(|(x, y)| view.to_screen(*x, *y)).collect();
             let (Some(first), Some(last)) = (screen.first().copied(), screen.last().copied()) else { continue };

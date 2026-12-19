@@ -946,7 +946,8 @@ fn node_at(shell: &Shell, view: View, d: Obj, at: Pos2) -> Option<Uuid> {
     let session = shell.session.as_ref()?;
     let store = session.doc();
     let kind = crate::kinds::kind_of(shell, store, d);
-    let grid = crate::canvas::grid(store, session.view(), d);
+    // Read each frame a line is drawn or an end moved: the index the canvas drew from.
+    let grid = archforge_shell_api::canvas::current_grid(&shell.canvas, session, d);
     let mut under: Vec<Obj> = nodes_of(store, d)
         .into_iter()
         .filter(|n| part_of_node(kind, store, *n).is_some() && view.rect(&drawn_bounds(store, session.view(), *n)).contains(at))
@@ -1209,14 +1210,16 @@ pub(crate) fn overlays(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rec
 
 /// The selected line element of `d`, the route of each line of it drawn there and its ends' marks,
 /// when one line is selected: every line of it, as a file or a merge may draw an element twice on one
-/// diagram, each keeping its handles; a line the canvas cannot route left out.
+/// diagram, each keeping its handles; a line the canvas cannot route left out. Read each frame, so a
+/// selection with no line on `d`, a card's, reads no index, and the routes are those the canvas drew
+/// ([`archforge_shell_api::canvas::current_grid`]).
 fn selected_line(
-    store: &Store,
-    view: &archforge_diagram::ProjectView,
+    canvas: &archforge_shell_api::canvas::State,
+    session: &archforge_notations::Session,
     d: Obj,
-    selection: &[Obj],
 ) -> Option<(Uuid, Vec<Vec<(f64, f64)>>, [archforge_diagram::figure::EndMark; 2])> {
-    let [element] = selection else { return None };
+    let (store, view) = (session.doc(), session.view());
+    let [element] = view.selection.as_slice() else { return None };
     // Its notation says whether its line has handles: a leg of a figure drawn on a node moves only
     // its far end, by its own handle; a card's element has no line, but an element drawn as both a
     // card and a line has both, and its line keeps its handles.
@@ -1224,9 +1227,12 @@ fn selected_line(
         return None;
     }
     let (_, edges, _) = archforge_diagram::views_of(store, *element);
-    let grid = crate::canvas::grid(store, view, d);
-    let here = edges.into_iter().filter(|e| store.container(*e).ok().flatten().is_some_and(|(c, _)| c == d));
-    let routes: Vec<Vec<(f64, f64)>> = here.filter_map(|e| Some(grid.line(e)?.to_vec())).collect();
+    let here: Vec<Obj> = edges.into_iter().filter(|e| store.container(*e).ok().flatten().is_some_and(|(c, _)| c == d)).collect();
+    if here.is_empty() {
+        return None;
+    }
+    let grid = archforge_shell_api::canvas::current_grid(canvas, session, d);
+    let routes: Vec<Vec<(f64, f64)>> = here.into_iter().filter_map(|e| Some(grid.line(e)?.to_vec())).collect();
     if routes.is_empty() {
         return None;
     }
@@ -1246,7 +1252,7 @@ fn line_ends(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, view: View,
         return;
     }
     let shown = shell.session.as_ref().and_then(|s| {
-        let (element, route, marks) = selected_line(s.doc(), s.view(), d, &s.view().selection)?;
+        let (element, route, marks) = selected_line(&shell.canvas, s, d)?;
         let hint = kind.reconnects(s.doc(), s.doc().by_uuid(element)?)?;
         Some((element, route, marks, hint))
     });

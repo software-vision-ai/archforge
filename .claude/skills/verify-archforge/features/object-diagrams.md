@@ -371,9 +371,11 @@ Then:
   between don's and acme's cards, pan the line out of view, search `gig` and click
   `workspace.header.search.result.0`: the line is at the canvas's centre and the link object selected.
   Place its card on a second object diagram and search `gig` again from `D`: `D` stays open, its
-  line at the centre. Place a package card on `D`, take acme's card off and place acme nested in the
-  package card (`diagram.place` with `parent`), unplace the link object's card, and drag its row from
-  Models again: its line joins don's card to acme's nested one. Drag acme's row from Models onto `D`:
+  line at the centre. Unplace its card on the second diagram, and on `D` don's card, which takes its
+  line, then search `gig`: acme's card is at the centre, as the first end a diagram shows. Place don on
+  `D` again, a package card on `D`, take acme's card off and place acme nested in the package card
+  (`diagram.place` with `parent`), and drag the link object's row from Models: its line joins don's
+  card to acme's nested one. Drag acme's row from Models onto `D`:
   the canvas says *Already on this diagram*. Compare with the offscreen screen `workspace-link-object`.
 - Data values (OD-28). With don of Person and his card on `D`, add the data type
   `$V exec uml.data-type.add "{\"package\":\"$P\",\"name\":\"Address\"}"` as `A`, its attributes

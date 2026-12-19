@@ -309,7 +309,8 @@ Every word you type must match, whatever its capitals and accents: *strasse* fin
 accents too. Choose a diagram to open it; choose an element to select it, show its row in Models
 and bring it to the centre of a diagram that shows it: its card on the diagram you have open, else
 its line there, else its card on another diagram, else its line there, that diagram opening. A link
-comes by the card of the object at its first end, and so does a link object that no diagram draws.
+comes by the card of the first of its ends' objects that a diagram shows, and so does a link object
+that no diagram draws.
 A line that a damaged file or a merge left without a card at one of its ends is not drawn, so the
 search passes over it.
 

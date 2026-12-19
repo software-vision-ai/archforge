@@ -1141,7 +1141,7 @@ impl PartialEq for KeptGrid {
 /// The index of diagram `d` as the canvas draws and hits it ([`grid`]), built only when its
 /// [`GridKey`] differs from the one `state` keeps.
 pub fn kept_grid(state: &mut State, session: &Session, d: Obj) -> Arc<Grid> {
-    let key = GridKey { history: session.history(), changes: session.doc().changes(), diagram: d };
+    let key = grid_key(session, d);
     match &state.kept_grid {
         Some(kept) if kept.key == key => Arc::clone(&kept.grid),
         _ => {
@@ -1151,6 +1151,21 @@ pub fn kept_grid(state: &mut State, session: &Session, d: Obj) -> Arc<Grid> {
             built
         }
     }
+}
+
+/// The index of diagram `d` for what reads its lines over the canvas each frame, a selected line's
+/// handles or the card under the pointer: the one [`kept_grid`] holds while its key still matches, as
+/// it does once the frame has drawn `d`, else one built now and not kept.
+pub fn current_grid(state: &State, session: &Session, d: Obj) -> Arc<Grid> {
+    match &state.kept_grid {
+        Some(kept) if kept.key == grid_key(session, d) => Arc::clone(&kept.grid),
+        _ => Arc::new(grid(session.doc(), &archforge_diagram::ProjectView::new(session.view().notations()), d)),
+    }
+}
+
+/// What [`grid`] reads of `session` for diagram `d` ([`GridKey`]).
+fn grid_key(session: &Session, d: Obj) -> GridKey {
+    GridKey { history: session.history(), changes: session.doc().changes(), diagram: d }
 }
 
 /// A node's rectangle in diagram coordinates where it is drawn ([`node_rect`]), turned back from the
