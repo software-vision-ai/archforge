@@ -40,7 +40,8 @@ redefines `isAbstract`), the redefining property is the class's: `class::IS_ABST
 `classifier::IS_ABSTRACT`.
 
 **Public API.** `metamodel()`, `universe()`, the constants, the structs and enums, `UmlSlabs`,
-`TABLES`, `JUNCTIONS`, `INDEX`, `URI`, `VERSION`, `CONTENT_HASH`; `UmlNotation`, `ALONE`,
+`TABLES`, `JUNCTIONS`, `INDEX`, `URI`, `VERSION`, `CONTENT_HASH`; with the feature `testing` alone,
+`testing::unchecked` (see *Testing feature*); `UmlNotation`, `ALONE`,
 `STRUCTURE_DIAGRAM`, `STRUCTURE_TYPES` with `CLASS_DIAGRAM_TYPE`, `PACKAGE_DIAGRAM_TYPE` and `OBJECT_DIAGRAM_TYPE` (a structure diagram's types as their keys, the default first, AR-956), `CLASS_SIZE`, `PRIMITIVE_TYPE_SIZE`, `OBJECT_MIN_WIDTH`, `OBJECT_SPARE`, `CLASSIFIERS` and `is_classifier`, `registry`, `commands::{specs, packages, classes,
 interfaces, enumerations, data_types, primitive_types, literals, classifiers, package_of, remove_elements, diagrams_handed_up, packaged_visibility, MAX_NAME}` (`uml.package.set` (AR-607): a package made public or private within its owner, UML's `PackageableElement::visibility`, the one the import resolver reads, a visibility left out kept, only on the `expected_revision` read; `uml.enumeration.{add,
 rename, move, list}`: an enumeration in a package, its name shared with the classes and interfaces
@@ -431,7 +432,10 @@ the object whose card its line is drawn at, its line moved onto the new object's
 (`figures::fitted_size`) once the command ran: the crate's `cmd!` runs every undoable UML command through `refit::fitting`, and a
 UML element's removal sizes the cards it leaves alike, so whatever a command changes that the card lists, a name, a role, a type shown, a value or
 a line, the card follows, at a cost that follows the change, never the model: the ops the command recorded (`Store::recorded`) name what it
-touched, each is mapped to the link objects whose cards read it, an owner renamed or moved to the cards of the features it holds, and those
+touched, each is mapped to the link objects whose cards read it, an owner renamed or moved to the cards of the features it holds, an
+op on what names a diagram, as the tag listing the diagrams that show stereotypes' values, to the link objects' cards on that diagram, an
+object whose name or classifiers changed, its own or theirs, to the cards of each link object whose value names it, and an end or an end's
+type touched to every link of its association, whose ends' names number each other, `Person 1`; and those
 cards alone are sized, by what their rows asked in the state before the command (`Store::as_before`) and ask now, a link object the
 command left an object alone, its association class taken from its classifiers, losing its lines in the same step; one whose rows ask what they did keeps its size, one made larger by hand keeps its room, one the command
 sized itself, as drawing a line does, is sized once, and one drawn without its line grows for the end it lists even while another end's shape keeps every line as it was, and an object the end does not take refused under the input that gave it,
@@ -876,6 +880,12 @@ take (AR-653).
 
 **Measured** (release, M4 Max): a million UML objects (classes with three typed attributes and
 their multiplicity literals), rename p99 well inside a frame; see the test's output.
+
+**Testing feature.** With the feature `testing`, which the crate's own tests turn on, every undoable UML command and UML element's
+removal is checked against a full scan of the link objects' cards, as every card was sized before a change's reach was read from its
+ops: a card the reach missed, sized otherwise than the full scan sizes it, or a link object left an object alone with a line, fails the
+change, naming it, so whatever test runs that change fails (AR-946). `testing::unchecked(f)` runs `f` without the scan on its thread,
+for a test that times commands over many link objects. It is never on in a build that ships.
 
 **Tests.** `tests/core_over_uml.rs`: the shared core and UML in one store (a Folder holding a
 Package, comments, tags and links across the two, destroy with links and undo, the core's rules, the

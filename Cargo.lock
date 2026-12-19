@@ -515,6 +515,7 @@ dependencies = [
  "archforge-diagram",
  "archforge-engine",
  "archforge-mof",
+ "archforge-uml",
  "serde_json",
 ]
 

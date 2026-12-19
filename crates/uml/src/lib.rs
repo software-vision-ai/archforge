@@ -100,6 +100,8 @@ pub mod revalidation;
 pub mod slot_types;
 pub mod slots;
 pub mod templates;
+#[cfg(feature = "testing")]
+pub mod testing;
 pub mod values;
 
 use std::sync::Arc;

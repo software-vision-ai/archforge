@@ -858,6 +858,88 @@ fn every_change_to_what_a_link_objects_card_lists_sizes_it_by_its_rows() {
     assert_eq!(size(&s), was, "an object it does not list renamed: its size as it was");
 }
 
+/// A link object's card follows the rows another element says for it, in the command's own undo
+/// step (AR-946): the stereotype values its diagram is set to show, an object a value names by its
+/// classifiers' names, and an end's name its sibling end numbers. Each fails without the reach from
+/// that element to the card.
+#[test]
+fn a_link_objects_card_follows_rows_another_element_says() {
+    type Made = (S, String, String, String, &'static str, Json);
+    // Its diagram shows the values of a stereotype applied to it, as a file may apply one.
+    let shown = || -> Made {
+        let mut s = session();
+        let w = work(&mut s);
+        let audit = run(&mut s, "uml.profile.add", json!({ "name": "Audit" }));
+        let audited = run(&mut s, "uml.stereotype.add", json!({ "profile": audit, "name": "Audited", "extends": ["Class"] }));
+        let reviewer = run(&mut s, "uml.attribute.add", json!({ "class": audited, "name": "reviewer", "type": "String" }));
+        let job = run(&mut s, "uml.link.add", json!({ "association": w.job, "ends": [w.don, w.acme], "package": w.work }));
+        let d = run(&mut s, "diagram.add", json!({ "kind": STRUCTURE_DIAGRAM, "element": w.work, "name": "Jobs" }));
+        let card = run(&mut s, "diagram.place", json!({ "diagram": d, "element": job, "x": 0, "y": 0 }));
+        let s = reopened(&s, |st| {
+            let (stereotype, element, property) = (obj(st, &audited), obj(st, &job), obj(st, &reviewer));
+            let model = archforge_uml::commands::model(st).unwrap();
+            let app = st.create(INSTANCE_SPECIFICATION).unwrap();
+            st.push(app, instance_specification::CLASSIFIER, Value::Ref(stereotype)).unwrap();
+            st.push(model, archforge_core::model::MEMBER, Value::Ref(app)).unwrap();
+            archforge_core::link(st, model, archforge_uml::profiles::APPLICATION_LINK, app, element, None).unwrap();
+            let long = Given::String("Margaret Hamilton of the Apollo Guidance Computer".into());
+            archforge_uml::applications::set_values(st, app, property, &[long]).unwrap();
+        });
+        (s, job, d.clone(), card, "uml.stereotype.show-values", json!({ "diagram": d, "show": true }))
+    };
+    // A value names an object without a name, `mentor = : Employee`, by its classifier's name.
+    let anonymous = || -> Made {
+        let mut s = session();
+        let w = work(&mut s);
+        let person = obj_classifier(&s, &w.don);
+        let employee = run(&mut s, "uml.class.add", json!({ "package": w.work, "name": "Employee" }));
+        run(&mut s, "uml.generalization.add", json!({ "specific": employee, "general": person }));
+        run(&mut s, "uml.attribute.add", json!({ "class": w.job, "name": "mentor", "type": person }));
+        let nobody = run(&mut s, "uml.object.add", json!({ "package": w.work, "name": "", "classifiers": [employee] }));
+        let job = run(&mut s, "uml.link.add", json!({ "association": w.job, "ends": [w.don, w.acme], "package": w.work }));
+        run(&mut s, "uml.slot.set", json!({ "object": job, "feature": "mentor", "values": [nobody] }));
+        let d = run(&mut s, "diagram.add", json!({ "kind": STRUCTURE_DIAGRAM, "element": w.work, "name": "Jobs" }));
+        let card = run(&mut s, "diagram.place", json!({ "diagram": d, "element": job, "x": 0, "y": 0 }));
+        (s, job, d, card, "uml.class.rename", json!({ "class": employee, "name": "EmployeeOfTheLongestNameThereIs" }))
+    };
+    // An end without a role is named by its type, numbered once its sibling reads alike: the end
+    // cleared has no slot, so only its association reaches the card.
+    let numbered = || -> Made {
+        let mut s = session();
+        let w = work(&mut s);
+        let person = obj_classifier(&s, &w.don);
+        let mentoring = run(&mut s, "uml.association-class.add", json!({ "from": person, "to": person, "name": "Mentoring" }));
+        run(&mut s, "uml.association.set-end", json!({ "association": mentoring, "end": 1, "role": "mentee" }));
+        let donald = run(&mut s, "uml.object.add", json!({ "package": w.work, "name": "donaldTheLongestNamedOne", "classifiers": [person] }));
+        let link = run(&mut s, "uml.link.add", json!({ "association": mentoring, "ends": [donald, w.jim], "package": w.work }));
+        run(&mut s, "uml.slot.clear", json!({ "object": link, "feature": "mentee" }));
+        let d = run(&mut s, "diagram.add", json!({ "kind": STRUCTURE_DIAGRAM, "element": w.work, "name": "Jobs" }));
+        let card = run(&mut s, "diagram.place", json!({ "diagram": d, "element": link, "x": 0, "y": 0 }));
+        (s, link, d, card, "uml.association.set-end", json!({ "association": mentoring, "end": 1, "role": "" }))
+    };
+    let table: [(&str, &dyn Fn() -> Made); 3] = [
+        ("its diagram set to show its stereotype's values", &shown),
+        ("the classifier of an object a value names without a name renamed", &anonymous),
+        ("an end's sibling made to read as it does", &numbered),
+    ];
+    for (said, made) in table {
+        let (mut s, l, d, card, cmd, p) = made();
+        let size = |s: &S| {
+            let b = archforge_diagram::grid::bounds_of(s.doc(), obj(s.doc(), &card));
+            (b.width, b.height)
+        };
+        let fitted = |s: &S| figures::fitted_size(s.doc(), obj(s.doc(), &l), obj(s.doc(), &d)).unwrap();
+        let was = fitted(&s);
+        assert_eq!(size(&s), was, "{said}: at the size its rows ask first");
+        one_step(&mut s, cmd, p);
+        let now = fitted(&s);
+        assert_ne!(now, was, "{said}: its rows ask another size");
+        assert_eq!(size(&s), now, "{said}: sized by its rows");
+        s.undo().unwrap();
+        assert_eq!(size(&s), was, "{said}: one undo gives its size back");
+    }
+}
+
 /// The name `uml.slot.list` gives each feature of a link object is the one `uml.slot.set` and
 /// `uml.slot.clear` find it by, and nothing else (AR-946): an end without a role by its type's name,
 /// an attribute by its own, each exactly first and else whatever the case, ends and attributes alike;
@@ -2409,58 +2491,62 @@ fn an_nary_links_legs_taken_away_and_mended_leave_every_card_its_size() {
 /// whole well under a second. Each time is the median of 11 runs, and each is printed.
 #[test]
 fn sizing_link_objects_cards_costs_what_the_command_changed_not_the_model() {
-    use std::time::{Duration, Instant};
-    let ledger = |s: &mut S, package: &str| {
-        let class = run(s, "uml.class.add", json!({ "package": package, "name": "Ledger" }));
-        run(s, "uml.attribute.add", json!({ "class": class, "name": "total", "type": "Integer" }))
-    };
-    let mut bare = session();
-    let bare_package = run(&mut bare, "uml.package.add", json!({ "name": "Books" }));
-    let bare_total = ledger(&mut bare, &bare_package);
-    let mut s = session();
-    let w = work(&mut s);
-    let total = ledger(&mut s, &w.work);
-    let (d, _) = diagram(&mut s, &w.work, &[&w.don, &w.acme]);
-    let mut each = Vec::new();
-    for i in 0..1000 {
-        let started = Instant::now();
-        let job = run(&mut s, "uml.link.add", json!({ "association": w.job, "ends": [w.don, w.acme], "package": w.work }));
-        run(&mut s, "diagram.place", json!({ "diagram": d, "element": job, "x": 300 * (i % 40), "y": 600 + 200 * (i / 40) }));
-        each.push(started.elapsed());
-    }
-    let st = s.doc();
-    let cards = st.alive().filter(|o| links::is_link_object(st, *o)).map(|l| archforge_diagram::views_of(st, l).2.len()).sum::<usize>();
-    assert_eq!(cards, 1000, "1000 link objects, each drawn as a card");
-    let built: Duration = each.iter().sum();
-    // Linear: the 100 last cost each what the 100 first did, by their medians, which a pause leaves as they are.
-    let middle = |runs: &[Duration]| {
-        let mut runs = runs.to_vec();
-        runs.sort();
-        runs[runs.len() / 2]
-    };
-    let (first, last) = (middle(&each[..100]), middle(&each[900..]));
-    println!("1000 link objects built and drawn in {built:?}: each of the first 100 in {first:?}, of the last 100 in {last:?} (medians)");
-    assert!(last <= first * 2, "linear: each of the last 100 took {last:?} against {first:?}");
-    assert!(built < Duration::from_secs(1), "built in {built:?}");
-    let sets = |s: &mut S, attribute: &str, round: usize| {
-        let started = Instant::now();
-        for i in 0..100 {
-            run(s, "uml.attribute.set", json!({ "attribute": attribute, "name": format!("total{round}x{i}") }));
+    // Timed without the full scan the suite checks every other command against, a pass over the
+    // whole model for each (`archforge_uml::testing`).
+    archforge_uml::testing::unchecked(|| {
+        use std::time::{Duration, Instant};
+        let ledger = |s: &mut S, package: &str| {
+            let class = run(s, "uml.class.add", json!({ "package": package, "name": "Ledger" }));
+            run(s, "uml.attribute.add", json!({ "class": class, "name": "total", "type": "Integer" }))
+        };
+        let mut bare = session();
+        let bare_package = run(&mut bare, "uml.package.add", json!({ "name": "Books" }));
+        let bare_total = ledger(&mut bare, &bare_package);
+        let mut s = session();
+        let w = work(&mut s);
+        let total = ledger(&mut s, &w.work);
+        let (d, _) = diagram(&mut s, &w.work, &[&w.don, &w.acme]);
+        let mut each = Vec::new();
+        for i in 0..1000 {
+            let started = Instant::now();
+            let job = run(&mut s, "uml.link.add", json!({ "association": w.job, "ends": [w.don, w.acme], "package": w.work }));
+            run(&mut s, "diagram.place", json!({ "diagram": d, "element": job, "x": 300 * (i % 40), "y": 600 + 200 * (i / 40) }));
+            each.push(started.elapsed());
         }
-        started.elapsed().as_secs_f64() * 1000.0
-    };
-    let (mut beside, mut alone) = (Vec::new(), Vec::new());
-    for round in 0..11 {
-        alone.push(sets(&mut bare, &bare_total, round));
-        beside.push(sets(&mut s, &total, round));
-    }
-    let median = |runs: &mut Vec<f64>| {
-        runs.sort_by(f64::total_cmp);
-        runs[runs.len() / 2]
-    };
-    let (beside, alone) = (median(&mut beside), median(&mut alone));
-    println!("100 uml.attribute.set on a class no card reads: {beside:.2} ms beside 1000 drawn link objects, {alone:.2} ms in a model with none");
-    assert!(beside <= 2.0 * alone, "{beside:.2} ms beside 1000 link objects against {alone:.2} ms with none");
+        let st = s.doc();
+        let cards = st.alive().filter(|o| links::is_link_object(st, *o)).map(|l| archforge_diagram::views_of(st, l).2.len()).sum::<usize>();
+        assert_eq!(cards, 1000, "1000 link objects, each drawn as a card");
+        let built: Duration = each.iter().sum();
+        // Linear: the 100 last cost each what the 100 first did, by their medians, which a pause leaves as they are.
+        let middle = |runs: &[Duration]| {
+            let mut runs = runs.to_vec();
+            runs.sort();
+            runs[runs.len() / 2]
+        };
+        let (first, last) = (middle(&each[..100]), middle(&each[900..]));
+        println!("1000 link objects built and drawn in {built:?}: each of the first 100 in {first:?}, of the last 100 in {last:?} (medians)");
+        assert!(last <= first * 2, "linear: each of the last 100 took {last:?} against {first:?}");
+        assert!(built < Duration::from_secs(1), "built in {built:?}");
+        let sets = |s: &mut S, attribute: &str, round: usize| {
+            let started = Instant::now();
+            for i in 0..100 {
+                run(s, "uml.attribute.set", json!({ "attribute": attribute, "name": format!("total{round}x{i}") }));
+            }
+            started.elapsed().as_secs_f64() * 1000.0
+        };
+        let (mut beside, mut alone) = (Vec::new(), Vec::new());
+        for round in 0..11 {
+            alone.push(sets(&mut bare, &bare_total, round));
+            beside.push(sets(&mut s, &total, round));
+        }
+        let median = |runs: &mut Vec<f64>| {
+            runs.sort_by(f64::total_cmp);
+            runs[runs.len() / 2]
+        };
+        let (beside, alone) = (median(&mut beside), median(&mut alone));
+        println!("100 uml.attribute.set on a class no card reads: {beside:.2} ms beside 1000 drawn link objects, {alone:.2} ms in a model with none");
+        assert!(beside <= 2.0 * alone, "{beside:.2} ms beside 1000 link objects against {alone:.2} ms with none");
+    });
 }
 
 /// Each line on the diagrams of `st` whose element is an object or a link, by its element's id, that

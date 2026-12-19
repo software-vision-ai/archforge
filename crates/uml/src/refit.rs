@@ -5,7 +5,8 @@
 //! before the command, read in the state before it ([`Store::as_before`]), and what they ask now; and
 //! a link object that stopped being one, its association class taken from its classifiers, loses
 //! its lines, which no notation draws for an object. A command whose changes reach no link object's
-//! drawing returns once it has read its own ops.
+//! drawing returns once it has read its own ops. In tests, with the feature `testing`, every change is
+//! checked against a full scan of the cards, so a card the reach misses fails whatever test runs it.
 
 use std::collections::BTreeSet;
 
@@ -16,8 +17,8 @@ use serde_json::Value as Json;
 
 use crate::commands::fail;
 use crate::{
-    CLASSIFIER, ENUMERATION_LITERAL, GENERALIZATION, INSTANCE_SPECIFICATION, NAMESPACE, PROPERTY, SLOT, VALUE_SPECIFICATION, generalization,
-    instance_specification, instance_value, slot, typed_element,
+    CLASSIFIER, ENUMERATION_LITERAL, GENERALIZATION, INSTANCE_SPECIFICATION, NAMESPACE, PROPERTY, SLOT, VALUE_SPECIFICATION, association,
+    generalization, instance_specification, instance_value, slot, typed_element,
 };
 
 /// How deep a value nests in values, or a classifier's specializations are followed, at most.
@@ -44,16 +45,29 @@ pub(crate) fn fitting(
 pub(crate) struct Mark {
     at: usize,
     own: bool,
+    /// The full scan the change is checked against, in tests alone.
+    #[cfg(feature = "testing")]
+    scan: Option<scan::Scan>,
 }
 
 impl Mark {
     /// The mark before a change.
     pub(crate) fn take(store: &mut Store) -> Mark {
-        if let Some(ops) = store.recorded() {
-            return Mark { at: ops.len(), own: false };
+        #[cfg(feature = "testing")]
+        let scan = scan::Scan::take(store);
+        let (at, own) = match store.recorded() {
+            Some(ops) => (ops.len(), false),
+            None => {
+                store.begin();
+                (0, true)
+            }
+        };
+        Mark {
+            at,
+            own,
+            #[cfg(feature = "testing")]
+            scan,
         }
-        store.begin();
-        Mark { at: 0, own: true }
     }
 
     /// Once the change `ran`, sizes each link object's card its ops reach by its own rows, having
@@ -66,12 +80,96 @@ impl Mark {
     /// loses every line it has on every diagram, with the notes' links on them, in the same step,
     /// and keeps its cards as an object's. A change refused fits nothing.
     pub(crate) fn fit(self, store: &mut Store, ran: bool) -> Result<(), CommandError> {
+        #[cfg(feature = "testing")]
+        let scanned = self.scan.filter(|_| ran).map(|scan| {
+            let held = scan.ran(store);
+            (scan, held)
+        });
         let fitted = if ran { fit_reached(store, self.at) } else { Ok(()) };
+        #[cfg(feature = "testing")]
+        let fitted = fitted.and_then(|()| scanned.map_or(Ok(()), |(scan, held)| scan.check(store, &held)));
         if self.own {
             // The ops of a change outside a recording are kept by no one.
             drop(store.end());
         }
         fitted
+    }
+}
+
+/// The full scan every change is checked against in tests, with the feature `testing` (AR-946), as
+/// every card was sized before a change's reach was read from its ops: before the change, each link
+/// object's card with the size its node holds and the size its rows ask, and each link object with a
+/// line; after it, a card the change left at the size it held must be at what the one rule
+/// (`archforge_diagram::commands::fit`) gives from what its rows asked then and ask now, and a link
+/// object the change left an object alone must have no line. A card or a line [`Reach`] missed fails
+/// the change, naming it, so whatever test runs that command fails. A test that times commands over
+/// many link objects leaves the scan out ([`crate::testing::unchecked`]).
+#[cfg(feature = "testing")]
+mod scan {
+    use std::collections::BTreeMap;
+
+    use archforge_engine::CommandError;
+    use archforge_mof::{Obj, Store};
+
+    use super::{asked, shown_by, size_of};
+
+    pub(super) struct Scan {
+        /// Each link object's card, the size it holds and the size its rows ask.
+        cards: Vec<(Obj, (f64, f64), (f64, f64))>,
+        /// Each link object drawn as a line.
+        lined: Vec<Obj>,
+    }
+
+    impl Scan {
+        /// The scan before a change; none where this thread leaves it out.
+        pub(super) fn take(store: &Store) -> Option<Scan> {
+            if !crate::testing::checked() {
+                return None;
+            }
+            let (mut cards, mut lined) = (Vec::new(), Vec::new());
+            let links =
+                store.alive().filter(|o| store.class_of(*o).ok() == Some(crate::INSTANCE_SPECIFICATION) && crate::links::is_link_object(store, *o));
+            for l in links.collect::<Vec<_>>() {
+                let (_, lines, nodes) = archforge_diagram::views_of(store, l);
+                if !lines.is_empty() {
+                    lined.push(l);
+                }
+                cards.extend(nodes.into_iter().filter_map(|n| asked(store, n).map(|(held, was)| (n, held, was))));
+            }
+            Some(Scan { cards, lined })
+        }
+
+        /// The size each card holds once the change ran, before it is fitted.
+        pub(super) fn ran(&self, store: &Store) -> BTreeMap<Obj, (f64, f64)> {
+            self.cards.iter().filter(|(n, ..)| store.is_alive(*n)).map(|(n, ..)| (*n, size_of(store, *n))).collect()
+        }
+
+        /// The change refused where its fit differs from the full scan's.
+        pub(super) fn check(self, store: &Store, ran: &BTreeMap<Obj, (f64, f64)>) -> Result<(), CommandError> {
+            let said = |o: Obj| store.uuid(o).map(|u| u.to_string()).unwrap_or_else(|_| format!("{o:?}"));
+            for (n, held, was) in self.cards {
+                let Some(after_run) = ran.get(&n).copied().filter(|_| store.is_alive(n)) else { continue };
+                let want = match asked(store, n) {
+                    Some((_, now)) if after_run == held => archforge_diagram::commands::fit(held, was, now),
+                    _ => after_run,
+                };
+                let is = size_of(store, n);
+                if is != want {
+                    let l = shown_by(store, n).map(said).unwrap_or_default();
+                    return Err(CommandError::new(format!(
+                        "refit missed the card {} of the link object {l}: it is {is:?}, where the full scan sizes it {want:?}",
+                        said(n)
+                    )));
+                }
+            }
+            for l in self.lined {
+                let alone = store.is_alive(l) && !crate::links::is_link_object(store, l) && !crate::links::is_link(store, l);
+                if alone && !archforge_diagram::views_of(store, l).1.is_empty() {
+                    return Err(CommandError::new(format!("refit left the lines of {}, which is no link object now", said(l))));
+                }
+            }
+            Ok(())
+        }
     }
 }
 
@@ -137,64 +235,67 @@ fn shown_by(store: &Store, n: Obj) -> Option<Obj> {
 }
 
 /// The objects a change's ops touched: each op's own object, and apart, each object an op's value
-/// names, as a line's old end, a node a diagram takes in or an object a value names. `placed` holds
-/// each object whose name or place changed, as a package renamed or a class moved: a card names a
-/// feature by its owners' names where two of its features share a name (`Work::Job::salary`), so it
-/// reads every owner above it. `unties` says whether an op took a reference or an object away, which
-/// the state after the change no longer shows.
+/// names, as a line's old end, a node a diagram takes in, a diagram a tag lists or an object a value
+/// names. `placed` holds each object whose name or place changed, as a package renamed or a class
+/// moved: a card names a feature by its owners' names where two of its features share a name
+/// (`Work::Job::salary`), so it reads every owner above it. `diagrams` holds each diagram whose own
+/// setting an op changed, neither its name nor what it holds. `unties` says whether an op took a
+/// reference or an object away, which the state after the change no longer shows.
 struct Touched {
     own: BTreeSet<Obj>,
     named: BTreeSet<Obj>,
     placed: BTreeSet<Obj>,
+    diagrams: BTreeSet<Obj>,
     unties: bool,
 }
 
 impl Touched {
     fn of(store: &Store, ops: &[Op]) -> Touched {
-        let mut touched = Touched { own: BTreeSet::new(), named: BTreeSet::new(), placed: BTreeSet::new(), unties: false };
-        let composite = |prop: PropId| store.universe().prop(prop).is_some_and(|p| p.is_composite);
-        let name_of = |o: Obj| store.class_of(o).ok().and_then(|c| store.universe().info(c)).and_then(|i| i.name_prop);
+        let (mut own, mut named, mut placed, mut diagrams, mut unties) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new(), BTreeSet::new(), false);
+        let prop = |p: PropId| store.universe().prop(p);
         for op in ops {
-            touched.own.insert(op.obj());
-            let (prop, values): (Option<PropId>, [Option<&Value>; 2]) = match op {
+            own.insert(op.obj());
+            let (changed, values): (Option<PropId>, [Option<&Value>; 2]) = match op {
                 Op::Set { prop, old, new, .. } => {
-                    touched.unties |= old.as_ref().is_some();
+                    unties |= old.as_ref().is_some();
                     (Some(*prop), [Some(old), Some(new)])
                 }
                 Op::Insert { prop, value, .. } => (Some(*prop), [Some(value), None]),
                 Op::Remove { prop, value, .. } => {
-                    touched.unties = true;
+                    unties = true;
                     (Some(*prop), [Some(value), None])
                 }
                 Op::Destroy { .. } => {
-                    touched.unties = true;
+                    unties = true;
                     (None, [None, None])
                 }
                 Op::Create { .. } | Op::Move { .. } | Op::Reorder { .. } => (None, [None, None]),
             };
             let values = values.into_iter().flatten().filter_map(Value::as_ref);
-            match prop {
-                Some(prop) if composite(prop) => {
-                    let values: Vec<Obj> = values.collect();
-                    touched.placed.extend(values.iter().copied());
-                    touched.named.extend(values);
-                }
-                Some(prop) if name_of(op.obj()) == Some(prop) => {
-                    touched.placed.insert(op.obj());
-                    touched.named.extend(values);
-                }
-                _ => touched.named.extend(values),
+            let Some(changed) = changed.and_then(prop) else { continue };
+            if changed.is_composite {
+                let values: Vec<Obj> = values.collect();
+                placed.extend(values.iter().copied());
+                named.extend(values);
+                continue;
             }
+            if changed.is_name {
+                placed.insert(op.obj());
+            } else if store.class_of(op.obj()).ok() == Some(archforge_diagram::DIAGRAM) {
+                diagrams.insert(op.obj());
+            }
+            named.extend(values);
         }
-        touched
+        Touched { own, named, placed, diagrams, unties }
     }
 }
 
 /// The nodes of the link objects' cards that read what a change touched, in one state of the store or
-/// in both. A card reads its link object, its slots and their values, a data value they hold, the
-/// objects at its ends, its classifiers and their features, its general classifiers, the types of
-/// those features, a stereotype applied to it with its values, and its lines and the cards they end
-/// at on its diagram.
+/// in both. A card reads its link object, its slots and their values, a data value they hold, each
+/// object a value names, by its name or else its classifiers' names, the objects at its ends, its
+/// ends' names, which each end's siblings number, its classifiers and their features, its general
+/// classifiers, the types of those features, a stereotype applied to it with its values, what its
+/// diagram is set to show, and its lines and the cards they end at on its diagram.
 #[derive(Default)]
 struct Reach {
     /// The nodes of link objects' cards.
@@ -212,12 +313,172 @@ impl Reach {
     fn read(&mut self, store: &Store, touched: &Touched) {
         for o in &touched.own {
             self.reach(store, *o, true);
+            for d in diagrams_named(store, *o) {
+                self.diagram(store, d);
+            }
         }
         for o in touched.named.difference(&touched.own) {
             self.reach(store, *o, false);
         }
         for o in &touched.placed {
             self.owned(store, *o);
+        }
+        for d in &touched.diagrams {
+            self.diagram(store, *d);
+        }
+    }
+
+    /// Adds the cards that read `o`. A touched object is followed `deep` to what reads it through the
+    /// model, as an object's name reaches each link object whose end names it; an object a value
+    /// named is no change of its own, so it reaches only the cards it is part of, and a diagram it
+    /// names, as a tag that lists it, each link object's card on it.
+    fn reach(&mut self, store: &Store, o: Obj, deep: bool) {
+        let Ok(class) = store.class_of(o) else { return };
+        if !store.is_alive(o) {
+            return;
+        }
+        let is = |kind| store.universe().conforms(class, TypeRef::Class(kind));
+        if class == INSTANCE_SPECIFICATION {
+            self.instance(store, o, deep);
+        } else if class == ENUMERATION_LITERAL {
+            if deep {
+                self.named(store, o);
+            }
+        } else if class == SLOT {
+            if let Some(holder) = holder_of(store, o) {
+                self.instance(store, holder, false);
+            }
+        } else if is(VALUE_SPECIFICATION) {
+            if let Some(holder) = holding(store, o) {
+                self.instance(store, holder, false);
+            }
+        } else if class == archforge_diagram::DIAGRAM {
+            if !deep {
+                self.diagram(store, o);
+            }
+        } else if class == archforge_diagram::NODE {
+            self.node(store, o);
+        } else if class == archforge_diagram::EDGE {
+            self.edge(store, o);
+        } else if class == archforge_core::LINK {
+            if let Some(element) = store.get(o, archforge_core::link::TARGET).ok().and_then(|v| v.as_ref()) {
+                self.reach(store, element, false);
+            }
+        } else if deep {
+            if is(PROPERTY) {
+                self.feature(store, o);
+            } else if class == GENERALIZATION {
+                if let Some((specific, _)) = store.container(o).ok().flatten() {
+                    self.classifier(store, specific, &mut BTreeSet::new());
+                }
+            } else if is(CLASSIFIER) {
+                self.classifier(store, o, &mut BTreeSet::new());
+            }
+        }
+    }
+
+    /// The cards of the object `o`: its own, those of the object or link that holds it where it is a
+    /// data value, and those of the element it is applied to where it is a stereotype application;
+    /// and where what a value naming it writes `changed`, its name, its classifiers or their names,
+    /// the cards of each object or link whose value names it ([`Reach::named`]). An object whose slots
+    /// or lines changed alone, or that an op's value only names, is written as it was, so it reaches
+    /// no further: an object at a thousand links costs no more to edit than one at none.
+    fn instance(&mut self, store: &Store, o: Obj, changed: bool) {
+        self.cards_of(store, o);
+        if changed {
+            self.named(store, o);
+        }
+    }
+
+    /// The cards of the object `o` and of what it is part of: the object or link that holds it where it
+    /// is a data value, and the element it is applied to where it is a stereotype application.
+    fn cards_of(&mut self, store: &Store, o: Obj) {
+        for x in [o, crate::data_values::root(store, o)] {
+            if crate::links::is_link_object(store, x) {
+                let (_, lines, cards) = archforge_diagram::views_of(store, x);
+                if !lines.is_empty() || !cards.is_empty() {
+                    self.drawn.insert(x);
+                }
+                self.cards.extend(cards);
+            }
+        }
+        if !crate::applications::is_application(store, o) {
+            return;
+        }
+        let applied = store.referring(o).filter(|(_, prop)| *prop == archforge_core::link::SOURCE);
+        for (link, _) in applied.collect::<Vec<_>>() {
+            if let Some(element) = store.get(link, archforge_core::link::TARGET).ok().and_then(|v| v.as_ref())
+                && element != o
+                && store.class_of(element).ok() == Some(INSTANCE_SPECIFICATION)
+            {
+                self.cards_of(store, element);
+            }
+        }
+    }
+
+    /// The cards of each object a value names `o` in: the objects at a link object's ends, an
+    /// enumeration's literal a slot holds.
+    fn named(&mut self, store: &Store, o: Obj) {
+        let values: Vec<Obj> = store.referring(o).filter(|(_, prop)| *prop == instance_value::INSTANCE).map(|(v, _)| v).collect();
+        for v in values {
+            if let Some(holder) = holding(store, v) {
+                self.cards_of(store, holder);
+            }
+        }
+    }
+
+    /// The cards that read the feature `f`: each object's with a slot of it, and where it is an end
+    /// of an association, each link's of that association, as each end's name is numbered by its
+    /// siblings' (`Person 1`), so an end renamed or retyped renames another.
+    fn feature(&mut self, store: &Store, f: Obj) {
+        self.slots_of(store, f);
+        let associations: Vec<Obj> = store.referring(f).filter(|(_, prop)| *prop == association::MEMBER_END).map(|(a, _)| a).collect();
+        for a in associations {
+            let links: Vec<Obj> = store.referring(a).filter(|(_, prop)| *prop == instance_specification::CLASSIFIER).map(|(l, _)| l).collect();
+            for l in links {
+                self.cards_of(store, l);
+            }
+        }
+    }
+
+    /// The cards of each object with a slot of the feature `f`.
+    fn slots_of(&mut self, store: &Store, f: Obj) {
+        let slots: Vec<Obj> = store.referring(f).filter(|(_, prop)| *prop == slot::DEFINING_FEATURE).map(|(s, _)| s).collect();
+        for s in slots {
+            if let Some(holder) = holder_of(store, s) {
+                self.cards_of(store, holder);
+            }
+        }
+    }
+
+    /// The cards that read the classifier `c`: each of its instances', which a value names by its
+    /// classifiers' names where it has no name of its own, each that reads a feature it types, and
+    /// each that reads a classifier specializing it, whose instances inherit its features and name
+    /// them by it.
+    fn classifier(&mut self, store: &Store, c: Obj, seen: &mut BTreeSet<Obj>) {
+        if seen.len() >= MAX_DEPTH || !seen.insert(c) {
+            return;
+        }
+        let readers: Vec<_> = store.referring(c).collect();
+        for (x, prop) in readers {
+            if prop == instance_specification::CLASSIFIER {
+                self.instance(store, x, true);
+            } else if prop == typed_element::TYPE && store.class_of(x).is_ok_and(|k| store.universe().conforms(k, TypeRef::Class(PROPERTY))) {
+                self.feature(store, x);
+            } else if prop == generalization::GENERAL
+                && let Some((specific, _)) = store.container(x).ok().flatten()
+            {
+                self.classifier(store, specific, seen);
+            }
+        }
+    }
+
+    /// Each link object's card on the diagram `d`, nested in another card or not: what the diagram is
+    /// set to show, as a stereotype's values, its cards read.
+    fn diagram(&mut self, store: &Store, d: Obj) {
+        let tops: Vec<Obj> = store.list(d, archforge_diagram::diagram::NODE).unwrap_or_default().iter().filter_map(Value::as_ref).collect();
+        for n in tops.into_iter().flat_map(|top| archforge_diagram::node_tree(store, top)) {
+            self.node(store, n);
         }
     }
 
@@ -240,121 +501,6 @@ impl Reach {
         }
     }
 
-    /// Adds the cards that read `o`. A touched object is followed `deep` to what reads it through the
-    /// model, as an object's name reaches each link object whose end names it; an object a value
-    /// named is no change of its own, so it reaches only the cards it is part of.
-    fn reach(&mut self, store: &Store, o: Obj, deep: bool) {
-        let Ok(class) = store.class_of(o) else { return };
-        if !store.is_alive(o) {
-            return;
-        }
-        let is = |kind| store.universe().conforms(class, TypeRef::Class(kind));
-        if class == INSTANCE_SPECIFICATION {
-            self.instance(store, o);
-            if deep {
-                self.named(store, o);
-            }
-        } else if class == ENUMERATION_LITERAL {
-            if deep {
-                self.named(store, o);
-            }
-        } else if class == SLOT {
-            if let Some(holder) = holder_of(store, o) {
-                self.instance(store, holder);
-            }
-        } else if is(VALUE_SPECIFICATION) {
-            if let Some(holder) = holding(store, o) {
-                self.instance(store, holder);
-            }
-        } else if class == archforge_diagram::NODE {
-            self.node(store, o);
-        } else if class == archforge_diagram::EDGE {
-            self.edge(store, o);
-        } else if class == archforge_core::LINK {
-            if let Some(element) = store.get(o, archforge_core::link::TARGET).ok().and_then(|v| v.as_ref()) {
-                self.reach(store, element, false);
-            }
-        } else if deep {
-            if is(PROPERTY) {
-                self.slots_of(store, o);
-            } else if class == GENERALIZATION {
-                if let Some((specific, _)) = store.container(o).ok().flatten() {
-                    self.classifier(store, specific, &mut BTreeSet::new());
-                }
-            } else if is(CLASSIFIER) {
-                self.classifier(store, o, &mut BTreeSet::new());
-            }
-        }
-    }
-
-    /// The cards of the object `o`: its own, those of the object or link that holds it where it is a
-    /// data value, and those of the element it is applied to where it is a stereotype application.
-    fn instance(&mut self, store: &Store, o: Obj) {
-        for x in [o, crate::data_values::root(store, o)] {
-            if crate::links::is_link_object(store, x) {
-                let (_, lines, cards) = archforge_diagram::views_of(store, x);
-                if !lines.is_empty() || !cards.is_empty() {
-                    self.drawn.insert(x);
-                }
-                self.cards.extend(cards);
-            }
-        }
-        if !crate::applications::is_application(store, o) {
-            return;
-        }
-        let applied = store.referring(o).filter(|(_, prop)| *prop == archforge_core::link::SOURCE);
-        for (link, _) in applied.collect::<Vec<_>>() {
-            if let Some(element) = store.get(link, archforge_core::link::TARGET).ok().and_then(|v| v.as_ref())
-                && element != o
-                && store.class_of(element).ok() == Some(INSTANCE_SPECIFICATION)
-            {
-                self.instance(store, element);
-            }
-        }
-    }
-
-    /// The cards of each object a value names `o` in: the objects at a link object's ends, an
-    /// enumeration's literal a slot holds.
-    fn named(&mut self, store: &Store, o: Obj) {
-        let values: Vec<Obj> = store.referring(o).filter(|(_, prop)| *prop == instance_value::INSTANCE).map(|(v, _)| v).collect();
-        for v in values {
-            if let Some(holder) = holding(store, v) {
-                self.instance(store, holder);
-            }
-        }
-    }
-
-    /// The cards of each object with a slot of the feature `f`.
-    fn slots_of(&mut self, store: &Store, f: Obj) {
-        let slots: Vec<Obj> = store.referring(f).filter(|(_, prop)| *prop == slot::DEFINING_FEATURE).map(|(s, _)| s).collect();
-        for s in slots {
-            if let Some(holder) = holder_of(store, s) {
-                self.instance(store, holder);
-            }
-        }
-    }
-
-    /// The cards that read the classifier `c`: each of its instances', each object's with a slot of a
-    /// feature it types, and each that reads a classifier specializing it, whose instances inherit
-    /// its features and name them by it.
-    fn classifier(&mut self, store: &Store, c: Obj, seen: &mut BTreeSet<Obj>) {
-        if seen.len() >= MAX_DEPTH || !seen.insert(c) {
-            return;
-        }
-        let readers: Vec<_> = store.referring(c).collect();
-        for (x, prop) in readers {
-            if prop == instance_specification::CLASSIFIER {
-                self.instance(store, x);
-            } else if prop == typed_element::TYPE && store.class_of(x).is_ok_and(|k| store.universe().conforms(k, TypeRef::Class(PROPERTY))) {
-                self.slots_of(store, x);
-            } else if prop == generalization::GENERAL
-                && let Some((specific, _)) = store.container(x).ok().flatten()
-            {
-                self.classifier(store, specific, seen);
-            }
-        }
-    }
-
     /// The node `n` where it is a link object's card.
     fn node(&mut self, store: &Store, n: Obj) {
         if shown_by(store, n).is_some_and(|l| crate::links::is_link_object(store, l)) {
@@ -373,9 +519,26 @@ impl Reach {
         if let Some(element) = store.get(e, edge::ELEMENT).ok().and_then(|v| v.as_ref())
             && store.class_of(element).ok() == Some(INSTANCE_SPECIFICATION)
         {
-            self.instance(store, element);
+            self.cards_of(store, element);
         }
     }
+}
+
+/// The diagrams the object `o` names by a reference of its own, as a tag lists the diagrams that show
+/// stereotypes' values: an op on it changes what they are set to show.
+fn diagrams_named(store: &Store, o: Obj) -> Vec<Obj> {
+    let Some(info) = store.class_of(o).ok().and_then(|c| store.universe().info(c)) else { return Vec::new() };
+    let diagram = |x: &Obj| store.class_of(*x).ok() == Some(archforge_diagram::DIAGRAM);
+    let mut out = Vec::new();
+    for p in &info.stored {
+        let Some(meta) = store.universe().prop(*p) else { continue };
+        if meta.is_composite || !matches!(meta.ty, TypeRef::Class(_) | TypeRef::Any) {
+            continue;
+        }
+        let values = if meta.is_many() { store.list(o, *p).unwrap_or_default() } else { store.get(o, *p).map(|v| vec![v]).unwrap_or_default() };
+        out.extend(values.iter().filter_map(Value::as_ref).filter(diagram));
+    }
+    out
 }
 
 /// The object or link whose slot `s` is.
