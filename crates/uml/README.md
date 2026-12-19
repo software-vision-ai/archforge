@@ -417,7 +417,9 @@ link as an edge of the link, and one of three ends or more (`is_nary`) as a node
 slot (`leg_of`), a leg by what its slot is alone, whatever it holds, so that a leg whose slot a merge emptied, gave a second value or
 doubled is still its link's, selected, drawn and moved by its handle as one, while `diagram.connect` and `diagram.connect-all` draw a new
 one by `line_ends` only for a slot naming one object; a reconnected link's line or leg
-follows on every diagram, as an association's does, and `uml.link.reconnect` checks an `expected_revision` given; `offers` gives each association whose ends some objects fit, the objects
+follows on every diagram, as an association's does, a link object's card growing only where its rows changed, so one sized by hand
+on a diagram the edit left as it was keeps its size, and an object the end does not take refused under the input that gave it,
+`reconnect`'s `(key, given)`: `uml.link.reconnect`'s `object`, `uml.slot.set`'s `values`; `uml.link.reconnect` checks an `expected_revision` given; `offers` gives each association whose ends some objects fit, the objects
 in its ends' order, as given when that fits, its `text` how a list of several says it, `father/son` with `father = don, son = jim`,
 association classes of two ends among them in Models' order; AR-946: an association class's link a link object, one element that
 `is_link` and `objects::is_object` both read, its slots of its class's attributes set and cleared by `uml.slot.set` and

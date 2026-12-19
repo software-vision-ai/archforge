@@ -672,31 +672,34 @@ fn make(store: &mut Store, package: Obj, a: Obj, ends: &[Obj]) -> Result<Obj, Co
 /// found as `link.end.line` ([`stale_lines`]). The slot is written whole, whatever it held ([`EndShape`]);
 /// refused under `key`, changing nothing, as
 /// [`SlotRule::EndShape`], where it has several slots, even onto the object there
-/// already; and under `object` when `o` is no object, typed as [`Reason::NotAnObject`], or no instance
-/// of the end's type, as [`Reason::EndMisfit`]. Onto the object it holds already, only the lines that
+/// already; and under `given`, the input that gave `o`, `uml.link.reconnect`'s `object` or
+/// `uml.slot.set`'s `values`, when `o` is no object, typed as [`Reason::NotAnObject`], or no instance
+/// of the end's type, as [`Reason::EndMisfit`]. Only a card of the link whose rows the edit changed
+/// grows (`links::listing`), so one sized by hand on a diagram it left as it was keeps its size. Onto the object it holds already, only the lines that
 /// end elsewhere at that end move ([`stale_lines`]), at that end alone, an n-ary link's leg that starts
 /// at another diamond back onto its own, the others as they are; with none, it changes nothing. While
 /// a binary link is drawn and another end of it has another shape, its one line can join nothing, so
 /// the end is written and every drawing of the link left as it is, its bends and the notes linked to
 /// it kept: the line is `link.end.line` at this end ([`stale_lines`]) until the other end is set, which
 /// then moves it onto both ends' cards. Onto the object it holds already, it then changes nothing.
-pub fn reconnect(store: &mut Store, key: &str, l: Obj, end: Obj, o: Obj) -> Result<(), CommandError> {
+pub fn reconnect(store: &mut Store, (key, given): (&str, &str), l: Obj, end: Obj, o: Obj) -> Result<(), CommandError> {
     let held = end_object(store, l, end);
     if let Err(shape @ EndShape::Slots(_)) = held {
         return Err(shape_refusal(store, key, l, end, shape));
     }
-    if let Some(refused) = end_refusal(store, "object", end, o) {
+    if let Some(refused) = end_refusal(store, given, end, o) {
         return Err(refused);
     }
+    let before = listing(store, l);
     if held == Ok(o) {
-        return mend_end(store, l, end, o);
+        return mend_end(store, l, end, o, before);
     }
     store.transaction(|st| put_end(st, l, end, o)).map_err(fail)?;
     if drawn_beside_another_shape(store, l, end) {
         return Ok(());
     }
     if !is_nary(store, l) {
-        return reroute_lines(store, l, Some(end));
+        return reroute_lines(store, l, Some(end), before);
     }
     let Ok(at) = end_held(store, l, end) else { return Ok(()) };
     crate::nary::follow_leg(store, at.slot, Some(o))?;
@@ -708,17 +711,18 @@ pub fn reconnect(store: &mut Store, key: &str, l: Obj, end: Obj, o: Obj) -> Resu
 /// back onto `l`'s diamond there, nested in another card or not
 /// (`archforge_diagram::commands::nodes_showing`), their bends dropped, and kept as they are, still
 /// found, where the diagram shows no such card; every other line, and their other side, as they are.
-/// A link object's card grows only where a side moved, so a call that moves none changes nothing.
+/// A link object's card grows only where its rows changed, on a diagram where a side moved, so a call
+/// that moves none changes nothing.
 /// Where another end of a
 /// binary link has another shape, nothing changes, every drawing of it left as it is
 /// ([`drawn_beside_another_shape`]): setting that end moves its line onto both ends' cards.
-fn mend_end(store: &mut Store, l: Obj, end: Obj, o: Obj) -> Result<(), CommandError> {
+fn mend_end(store: &mut Store, l: Obj, end: Obj, o: Obj, before: Listing) -> Result<(), CommandError> {
     use archforge_diagram::edge;
     let stale: Vec<StaleLine> = stale_lines(store, l).into_iter().filter(|s| s.end == end).collect();
     if stale.is_empty() || drawn_beside_another_shape(store, l, end) {
         return Ok(());
     }
-    let (nary, mut moved) = (is_nary(store, l), false);
+    let nary = is_nary(store, l);
     for s in stale {
         let Some((d, _)) = store.container(s.line).map_err(fail)? else { continue };
         // A leg starts at its link's diamond and ends at its object's card.
@@ -726,14 +730,40 @@ fn mend_end(store: &mut Store, l: Obj, end: Obj, o: Obj) -> Result<(), CommandEr
         // A card of `at` anywhere on the diagram, nested in another too, as a line's end reads one.
         let Some(card) = archforge_diagram::commands::nodes_showing(store, d, at).into_iter().next() else { continue };
         store.set(s.line, s.side, Value::Ref(card)).map_err(fail)?;
-        moved = true;
         // Its bends were for the card it left.
         for w in store.list(s.line, edge::WAYPOINT).map_err(fail)?.into_iter().filter_map(|w| w.as_ref()) {
             store.destroy(w).map_err(fail)?;
         }
     }
-    // Where no side moved, nothing changed, the cards' sizes among it.
-    if moved { crate::figures::grow_cards(store, l).map_err(fail) } else { Ok(()) }
+    // Only a card on a diagram where a side moved lists other rows now.
+    grow_where_changed(store, l, before)
+}
+
+/// What each card of the link `l` lists, by its node: its rows and how many it leaves out, the rows
+/// its lines give back among them. An edit of its ends reads it first, so that only a card whose rows
+/// the edit changed grows ([`grow_where_changed`]).
+pub(crate) type Listing = Vec<(Obj, Option<(Vec<Vec<archforge_diagram::figure::Row>>, usize)>)>;
+
+/// What each card of the link `l` lists now ([`Listing`]).
+pub(crate) fn listing(store: &Store, l: Obj) -> Listing {
+    let listed = |n: Obj| {
+        let d = archforge_diagram::diagram_of(store, n)?;
+        crate::figures::card(store, l, d).map(|c| (c.compartments, c.hidden))
+    };
+    archforge_diagram::views_of(store, l).2.into_iter().map(|n| (n, listed(n))).collect()
+}
+
+/// Grows each card of the link `l` whose rows differ from those it listed `before` ([`listing`]) to
+/// them ([`crate::figures::grow_node`]); every other keeps its size, one a person sized by hand on a
+/// diagram the edit did not touch among them.
+fn grow_where_changed(store: &mut Store, l: Obj, before: Listing) -> Result<(), CommandError> {
+    let now = listing(store, l);
+    for (n, was) in before {
+        if now.iter().any(|(m, listed)| *m == n && *listed != was) {
+            crate::figures::grow_node(store, l, n).map_err(fail)?;
+        }
+    }
+    Ok(())
 }
 
 /// Whether the binary link `l` is drawn and an end of it other than `end` has another shape
@@ -755,14 +785,14 @@ fn drawn_beside_another_shape(store: &Store, l: Obj, end: Obj) -> bool {
 /// as `link.end.line` ([`stale_lines`]), but at the end `edited`, just set, whose line goes then, as
 /// the diagram does not show what it joins. Every line goes where an end names no object, as once
 /// `uml.slot.clear` takes an end; a link object's card then grows to list the ends its line no longer
-/// says.
-pub(crate) fn reroute_lines(store: &mut Store, l: Obj, edited: Option<Obj>) -> Result<(), CommandError> {
+/// says, where its rows changed since `before` ([`listing`]), every other card keeping its size.
+pub(crate) fn reroute_lines(store: &mut Store, l: Obj, edited: Option<Obj>, before: Listing) -> Result<(), CommandError> {
     use archforge_diagram::edge;
     let Some((from, to)) = line_ends(store, l) else {
         for e in archforge_diagram::views_of(store, l).1 {
             archforge_diagram::destroy_edge_with_links(store, e).map_err(fail)?;
         }
-        return crate::figures::grow_cards(store, l).map_err(fail);
+        return grow_where_changed(store, l, before);
     };
     let ends = association_of(store, l).map(|a| crate::nary::ends(store, a)).unwrap_or_default();
     for line in archforge_diagram::views_of(store, l).1 {
@@ -792,7 +822,7 @@ pub(crate) fn reroute_lines(store: &mut Store, l: Obj, edited: Option<Obj>) -> R
             store.destroy(w).map_err(fail)?;
         }
     }
-    crate::figures::grow_cards(store, l).map_err(fail)
+    grow_where_changed(store, l, before)
 }
 
 // The commands.
@@ -932,7 +962,7 @@ fn link_reconnect(ctx: &mut C<'_>, p: &Params) -> R {
     let members = crate::nary::ends(ctx.doc, a);
     let (_, end) = end_given(ctx.doc, "end", a, &members, p.get("end").unwrap_or(&Json::Null))?;
     let o = object_given(ctx.doc, "object", p.get("object").unwrap_or(&Json::Null))?;
-    reconnect(ctx.doc, "end", l, end, o)?;
+    reconnect(ctx.doc, ("end", "object"), l, end, o)?;
     Ok(json!({ "id": uuid_of(ctx.doc, l)? }))
 }
 

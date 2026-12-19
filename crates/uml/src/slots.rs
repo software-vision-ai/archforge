@@ -644,7 +644,7 @@ fn set_end(store: &mut Store, l: Obj, end: Obj, given: &[Item]) -> R {
         _ => return Err(ValueProblem::Count(given.len(), 1, Some(1)).refusal(store, end)),
     };
     let object = end_object(store, end, text).map_err(|e| e.refusal(store, end))?;
-    crate::links::reconnect(store, "feature", l, end, object)?;
+    crate::links::reconnect(store, ("feature", "values"), l, end, object)?;
     let held = crate::links::end_held(store, l, end).map_err(|shape| crate::links::shape_refusal(store, "feature", l, end, shape))?;
     let values = values_json(store, end, values_of(store, held.slot), crate::data_values::MAX_DEPTH);
     Ok(json!({ "id": uuid_of(store, l)?, "slot": uuid_of(store, held.slot)?, "values": values }))
@@ -699,11 +699,12 @@ fn slot_clear(ctx: &mut C<'_>, p: &Params) -> R {
     let o = object_param(store, p)?;
     let held = held_param(store, p, o, SlotRule::HasNone, "nothing to clear")?;
     let an_end = held.iter().any(|s| feature_of(store, *s).is_some_and(|f| crate::links::is_end_of(store, o, f)));
+    let before = crate::links::listing(store, o);
     for s in held {
         crate::data_values::destroy(store, s).map_err(fail)?;
     }
     if an_end {
-        crate::links::reroute_lines(store, o, None)?;
+        crate::links::reroute_lines(store, o, None, before)?;
     }
     Ok(json!({ "id": uuid_of(store, o)? }))
 }

@@ -435,6 +435,78 @@ fn objects_are_offered_no_link_of_an_association_class_of_three_ends() {
     assert!(links::offers(st, &picked).is_empty());
 }
 
+/// An edit of a link object's end grows only a card whose rows it changed: drawn on diagrams A and B,
+/// its card on B shortened by hand and its line on A left by a merge at jim's card where its end
+/// names don, setting the end to don, by `uml.slot.set` or `uml.link.reconnect`, mends A's line and
+/// keeps B's card at its size, as B's line was right; moving the end onto jim moves both lines, the
+/// cards listing what they did, and B's card keeps its size again. Taking the end away takes both
+/// lines, so each card lists its ends and grows for them, B's too.
+#[test]
+fn an_end_edit_grows_only_the_cards_whose_rows_it_changed() {
+    let mut start = session();
+    let w = work(&mut start);
+    let job = run(&mut start, "uml.link.add", json!({ "association": w.job, "ends": [w.don, w.acme], "package": w.work }));
+    run(&mut start, "uml.slot.set", json!({ "object": job, "feature": "salary", "values": ["52000"] }));
+    let (a, at_a) = diagram(&mut start, &w.work, &[&w.don, &w.acme, &w.jim]);
+    let (line_a, _) = draw(&mut start, &a, &job, &at_a[0], &at_a[1]);
+    let b = run(&mut start, "diagram.add", json!({ "kind": STRUCTURE_DIAGRAM, "element": w.work, "name": "Jobs B" }));
+    let at_b: Vec<String> = [&w.don, &w.acme, &w.jim]
+        .iter()
+        .enumerate()
+        .map(|(i, o)| run(&mut start, "diagram.place", json!({ "diagram": b, "element": o, "x": 400 * i, "y": 400 })))
+        .collect();
+    let (_, card_b) = draw(&mut start, &b, &job, &at_b[0], &at_b[1]);
+    let size = |s: &S, card: &str| {
+        let r = archforge_diagram::grid::bounds_of(s.doc(), obj(s.doc(), card));
+        (r.width, r.height)
+    };
+    let full = size(&start, &card_b);
+    run(&mut start, "diagram.resize", json!({ "node": card_b, "width": full.0, "height": 70 }));
+    let shortened = size(&start, &card_b);
+    assert!(shortened.1 < full.1, "B's card made shorter than its rows by hand");
+    let stale = |st: &mut Store| st.set(obj(st, &line_a), archforge_diagram::edge::SOURCE, Value::Ref(obj(st, &at_a[2]))).unwrap();
+    for (cmd, p) in [
+        ("uml.slot.set", json!({ "object": job, "feature": "employee", "values": [w.don] })),
+        ("uml.link.reconnect", json!({ "link": job, "end": 0, "object": w.don })),
+    ] {
+        let mut s = reopened(&start, stale);
+        assert_eq!(edges(&s, &job), [[w.jim.clone(), w.acme.clone()], [w.don.clone(), w.acme.clone()]], "{cmd}: A's line at jim");
+        one_step(&mut s, cmd, p);
+        assert_eq!(edges(&s, &job), [[w.don.clone(), w.acme.clone()], [w.don.clone(), w.acme.clone()]], "{cmd}: A's line mended");
+        assert_eq!(size(&s, &card_b), shortened, "{cmd}: B's card, whose line was right, keeps its size");
+    }
+    for (cmd, p) in [
+        ("uml.slot.set", json!({ "object": job, "feature": "employee", "values": [w.jim] })),
+        ("uml.link.reconnect", json!({ "link": job, "end": 0, "object": w.jim })),
+    ] {
+        let mut s = reopened(&start, |_| {});
+        one_step(&mut s, cmd, p);
+        assert_eq!(edges(&s, &job), [[w.jim.clone(), w.acme.clone()], [w.jim.clone(), w.acme.clone()]], "{cmd}: both lines at jim");
+        assert_eq!(size(&s, &card_b), shortened, "{cmd}: B's card lists what it did and keeps its size");
+    }
+    let mut s = reopened(&start, |_| {});
+    one_step(&mut s, "uml.slot.clear", json!({ "object": job, "feature": "employee" }));
+    assert!(edges(&s, &job).is_empty(), "no line without the end");
+    assert!(size(&s, &card_b).1 > shortened.1, "B's card lists its other end now and grows for it");
+}
+
+/// `uml.slot.set` refuses an object at a link object's end that the end does not take under `values`,
+/// the input that gave it, and `uml.link.reconnect` under `object`, its own.
+#[test]
+fn an_object_an_end_does_not_take_is_refused_under_the_input_that_gave_it() {
+    let mut s = session();
+    let w = work(&mut s);
+    let job = run(&mut s, "uml.link.add", json!({ "association": w.job, "ends": [w.don, w.acme], "package": w.work }));
+    for (cmd, p, key) in [
+        ("uml.slot.set", json!({ "object": job, "feature": "employee", "values": [w.acme] }), "values"),
+        ("uml.link.reconnect", json!({ "link": job, "end": 0, "object": w.acme }), "object"),
+    ] {
+        let refused = refusal(&mut s, cmd, p);
+        assert!(matches!(refused.reason, Some(Reason::EndMisfit(_))), "{cmd}: {refused}");
+        assert_eq!(refused.key.as_deref(), Some(key), "{cmd}: {refused}");
+    }
+}
+
 /// A link object's card, placed as wide as its header, widens to show a value set on it whole,
 /// `salary = 52000`, as it grows taller for it, in the value's undo step, so one undo gives back its
 /// size with the value; a card made wider by hand stays as wide; and a row its lines give back, an end
