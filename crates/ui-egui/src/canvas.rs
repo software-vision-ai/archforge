@@ -470,6 +470,7 @@ fn canvas(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) -> f32 {
     let grid = shell.session.as_ref().map(|s| kept_grid(&mut shell.canvas, s, d));
     let grid = grid.as_deref();
     let mut pending_badges: Vec<(Pos2, Uuid, Uuid, Obj, bool)> = Vec::new();
+    let mut painted: Option<Painted> = None;
     if let (Some(session), Some(grid)) = (shell.session.as_ref(), grid) {
         let store = session.doc();
         let live = Live {
@@ -526,6 +527,7 @@ fn canvas(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) -> f32 {
             let _ = resp.clone().on_hover_text_at_pointer(words);
         }
         pending_badges = drawn.badges;
+        painted = Some(Painted { session: (session.history(), store.changes()), at: drawn.placed });
     }
     for (at, control_id, element, element_obj, many) in pending_badges {
         let texts = shell.problems.get(&element_obj).cloned().unwrap_or_default();
@@ -534,7 +536,7 @@ fn canvas(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) -> f32 {
     if let Some(grid) = grid {
         crate::editing::pointer(shell, ui, &resp, view, grid, d);
     }
-    crate::editing::overlays(shell, ui, p, r, view, d, &overrides);
+    crate::editing::overlays(shell, ui, p, r, view, d, &overrides, painted.as_ref());
     // What the diagram's kind draws over the canvas (a path bar, a button over a selected card),
     // beside or under the toggle and Return to Effective contents at its top right, and the fade of
     // a switch over that.
@@ -678,6 +680,17 @@ pub(crate) struct Drawn {
     /// Each card drawn, its node and where it was on screen, in the order they were drawn.
     pub(crate) cards: Vec<(Uuid, Rect)>,
     pub(crate) badges: Vec<(Pos2, Uuid, Uuid, Obj, bool)>,
+    /// Each card and note, nested ones included, by its node, where the frame drew it in diagram
+    /// coordinates and on screen, each measured once ([`archforge_shell_api::canvas::Drawing::drawn`]).
+    pub(crate) placed: std::collections::HashMap<Obj, (archforge_diagram::Rect, Rect)>,
+}
+
+/// Where a frame drew each card and note of its diagram ([`Drawn::placed`]), with the session's undo
+/// history and the count of changes its store had then: what draws over the diagram reads a card
+/// there while the store is as it was, so a dragged card is measured once a frame (AR-946).
+pub(crate) struct Painted {
+    pub(crate) session: (u64, u64),
+    pub(crate) at: std::collections::HashMap<Obj, (archforge_diagram::Rect, Rect)>,
 }
 
 /// What lies on top at a point among the cards a frame drew and the parts and labels their kinds
@@ -783,6 +796,7 @@ pub(crate) fn draw_scene(ui: &egui::Ui, clip: &egui::Painter, scene: &Scene<'_>,
         kind_cards: draw.kind_cards.take(),
         cards,
         badges,
+        placed: draw.drawn,
     }
 }
 

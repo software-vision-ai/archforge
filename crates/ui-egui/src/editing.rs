@@ -1096,15 +1096,27 @@ pub(crate) fn ask_delete(shell: &mut Shell, node: Uuid, entity: Uuid) {
 /// Draws what sits over the diagram: the marquee, a selected node's adorners, the Arrange bar,
 /// the name typed in place and the element menu, with the notations' drafts, rows and menus each at
 /// its layer among them ([`crate::notation_ui::Layer`]); then reads the keys.
-pub(crate) fn overlays(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, view: View, d: Obj, overrides: &BTreeMap<Uuid, Rect>) {
+pub(crate) fn overlays(
+    shell: &mut Shell,
+    ui: &mut egui::Ui,
+    p: &Palette,
+    r: Rect,
+    view: View,
+    d: Obj,
+    overrides: &BTreeMap<Uuid, Rect>,
+    painted: Option<&crate::canvas::Painted>,
+) {
     let paint = ui.painter().with_clip_rect(r);
     let kind = shell.session.as_ref().and_then(|s| crate::kinds::kind_of(shell, s.doc(), d));
-    // Where a node is drawn on screen, as the frame painted it: read from the index the canvas drew
-    // from, a drag's preview where it has one, so no node is measured again (AR-946).
+    // Where a node is drawn on screen, as the frame painted it: where the frame put it while the store
+    // is as it was then, else read from the index the canvas drew from, a drag's preview where it has
+    // one, so no node is measured again (AR-946).
+    let painted = painted.filter(|at| shell.session.as_ref().is_some_and(|s| at.session == (s.history(), s.doc().changes()))).map(|at| &at.at);
     let grid = shell.session.as_ref().map(|s| archforge_shell_api::canvas::current_grid(&shell.canvas, s, d));
-    let drawn = |s: &archforge_notations::Session, n: Obj| match &grid {
-        Some(grid) => archforge_shell_api::canvas::drawn_node(s.doc(), s.view(), &view, overrides, grid, n).1,
-        None => view.rect(&drawn_bounds(s.doc(), s.view(), n)),
+    let drawn = |s: &archforge_notations::Session, n: Obj| match (painted.and_then(|at| at.get(&n)), &grid) {
+        (Some((_, on_screen)), _) => *on_screen,
+        (None, Some(grid)) => archforge_shell_api::canvas::drawn_node(s.doc(), s.view(), &view, overrides, grid, n).1,
+        (None, None) => view.rect(&drawn_bounds(s.doc(), s.view(), n)),
     };
     if let Some(Gesture::Connect { from_node, .. }) = shell.canvas.gesture
         && let Some(kind) = kind

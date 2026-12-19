@@ -555,21 +555,21 @@ impl Preview<'_> {
         let dashed = |paint: &egui::Painter, a: Pos2, b: Pos2| {
             paint.extend(egui::Shape::dashed_line(&[a, b], Stroke::new((1.2 * z).clamp(1.0, 2.5), p.accent), 5.0 * z.max(0.5), 4.0 * z.max(0.5)));
         };
+        // Read each frame the draft shows: the index the canvas drew from, which holds each card where
+        // it is drawn, so none is measured again (AR-946).
+        let grid = archforge_shell_api::canvas::current_grid(cx.canvas, session, d);
+        let drawn = |n: Obj| grid.rect(n).unwrap_or_else(|| archforge_diagram::grid::drawn_bounds(store, notations, n));
         let target = pointer.and_then(|at| {
-            // Read each frame the pointer is over the canvas: the index the canvas drew from.
-            let grid = archforge_shell_api::canvas::current_grid(cx.canvas, session, d);
             let (x, y) = view.to_canvas(at);
             match archforge_shell_api::editing::hit(store, notations, &grid, x, y) {
-                Some(archforge_diagram::Hit::Node(n)) if (self.takes)(uuid(store, n)?) => {
-                    Some(view.rect(&archforge_diagram::grid::drawn_bounds(store, notations, n)))
-                }
+                Some(archforge_diagram::Hit::Node(n)) if (self.takes)(uuid(store, n)?) => Some(view.rect(&drawn(n))),
                 _ => None,
             }
         });
         if let Some(t) = target {
             paint.rect_stroke(t.expand(3.0), 6.0, Stroke::new(2.0, p.accent), StrokeKind::Outside);
         }
-        let units = cards(store, notations, self.nodes);
+        let units: Vec<archforge_diagram::Rect> = self.nodes.iter().filter_map(|n| store.by_uuid(*n)).map(drawn).collect();
         let rects: Vec<Rect> = units.iter().map(|r| view.rect(r)).collect();
         if rects.len() < self.diamond_from {
             let towards = |from: Pos2| pointer.map(|at| target.map_or(at, |t| exit_point(t, from)));

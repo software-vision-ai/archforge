@@ -2623,23 +2623,39 @@ fn an_nary_links_legs_taken_away_and_mended_leave_every_card_its_size() {
     assert_eq!((sizes(&s), found(&mut s, "link.end.line").len()), (before, 0), "mended");
 }
 
+/// What a command's fit cost, counted on this thread (`archforge_uml::testing`): the link objects'
+/// cards its reach found, the objects the reach read to find them, and the times a link object's card
+/// was sized by its own rows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Cost {
+    cards: usize,
+    visited: usize,
+    sized: usize,
+}
+
 /// What sizing a link object's card costs a command follows what the command changed, never the
-/// model (AR-946), counted in the cards a command's fit reaches (`archforge_uml::testing::cards_reached`),
-/// which no clock sways: building 1000 link objects drawn as cards through commands, each of the
-/// last 100 reaches what each of the first 100 did; an attribute of a class no card reads, set 100
-/// times beside them, reaches none; and a slot of the object at the ends of all 1000, set and
-/// cleared 50 times each, reaches what it does on an object at no link, as a slot is no part of what
-/// the cards write of it. The times are printed beside the counts, for information alone.
+/// model (AR-946), counted as [`Cost`], which no clock sways, so a pass over the model's cards, in the
+/// reach or beside it, fails it: building 1000 link objects drawn as cards through commands, each
+/// costs what the first did; an attribute of a class no card reads, set 100
+/// times beside them, costs what it does in a model with no link object, reaching no card and reading
+/// a handful of objects; a slot of the object at the ends of all 1000, set and cleared 50 times each,
+/// costs what it does on an object at no link, as a slot is no part of what the cards write of it;
+/// and that object renamed reaches each of the 1000 cards, which write its name. The times are
+/// printed beside the counts, for information alone: a slot set or cleared at 1000 drawn link objects
+/// takes longer than at none for the merge check every UML command ends with
+/// (`archforge_uml::revalidation::commit_check`), outside the fit.
 #[test]
 fn sizing_link_objects_cards_costs_what_the_command_changed_not_the_model() {
     // Timed without the full scan the suite checks every other command against, a pass over the
-    // whole model for each (`archforge_uml::testing`); the count is kept either way.
+    // whole model for each (`archforge_uml::testing`); the counts are kept either way.
     archforge_uml::testing::unchecked(|| {
+        use archforge_uml::testing::{cards_reached, cards_sized, objects_visited};
         use std::time::{Duration, Instant};
-        let reached = |s: &mut S, cmd: &str, p: Json| {
-            let before = archforge_uml::testing::cards_reached();
+        let cost = |s: &mut S, cmd: &str, p: Json| {
+            let before = (cards_reached(), objects_visited(), cards_sized());
             let id = run(s, cmd, p);
-            (id, archforge_uml::testing::cards_reached() - before)
+            let cost = Cost { cards: cards_reached() - before.0, visited: objects_visited() - before.1, sized: cards_sized() - before.2 };
+            (id, cost)
         };
         let ledger = |s: &mut S, package: &str| {
             let class = run(s, "uml.class.add", json!({ "package": package, "name": "Ledger" }));
@@ -2659,18 +2675,19 @@ fn sizing_link_objects_cards_costs_what_the_command_changed_not_the_model() {
         let person = obj_classifier(&s, &w.don);
         run(&mut s, "uml.attribute.add", json!({ "class": person, "name": "nick", "type": "String" }));
         let (d, _) = diagram(&mut s, &w.work, &[&w.don, &w.acme]);
-        let (mut each, mut counts) = (Vec::new(), Vec::new());
+        let (mut each, mut costs) = (Vec::new(), Vec::new());
         for i in 0..1000 {
             let started = Instant::now();
-            let (job, count) = reached(&mut s, "uml.link.add", json!({ "association": w.job, "ends": [w.don, w.acme], "package": w.work }));
+            let (job, count) = cost(&mut s, "uml.link.add", json!({ "association": w.job, "ends": [w.don, w.acme], "package": w.work }));
             run(&mut s, "diagram.place", json!({ "diagram": d, "element": job, "x": 300 * (i % 40), "y": 600 + 200 * (i / 40) }));
             each.push(started.elapsed());
-            counts.push(count);
+            costs.push(count);
         }
         let st = s.doc();
         let cards = st.alive().filter(|o| links::is_link_object(st, *o)).map(|l| archforge_diagram::views_of(st, l).2.len()).sum::<usize>();
         assert_eq!(cards, 1000, "1000 link objects, each drawn as a card");
-        assert_eq!(counts[900..], counts[..100], "each of the last 100 reaches what each of the first 100 did");
+        let first = costs[0];
+        assert!(costs.iter().all(|c| *c == first), "each of the 1000 costs what the first did, {first:?}: {:?}", costs.iter().find(|c| **c != first));
         let middle = |runs: &[Duration]| {
             let mut runs = runs.to_vec();
             runs.sort();
@@ -2678,35 +2695,47 @@ fn sizing_link_objects_cards_costs_what_the_command_changed_not_the_model() {
         };
         let built: Duration = each.iter().sum();
         println!(
-            "1000 link objects built and drawn in {built:?}: each of the first 100 in {:?}, of the last 100 in {:?} (medians), reaching {} cards each",
+            "1000 link objects built and drawn in {built:?}: each of the first 100 in {:?}, of the last 100 in {:?} (medians), each costing {:?}",
             middle(&each[..100]),
             middle(&each[900..]),
-            counts[999]
+            costs[999]
         );
         let sets = |s: &mut S, attribute: &str| {
-            let (started, mut count) = (Instant::now(), 0);
-            for i in 0..100 {
-                count += reached(s, "uml.attribute.set", json!({ "attribute": attribute, "name": format!("total{i}") })).1;
-            }
-            (started.elapsed().as_secs_f64() * 1000.0, count)
+            let started = Instant::now();
+            let costs: Vec<Cost> =
+                (0..100).map(|i| cost(s, "uml.attribute.set", json!({ "attribute": attribute, "name": format!("total{i}") })).1).collect();
+            (started.elapsed().as_secs_f64() * 1000.0, costs)
         };
-        let ((alone, _), (beside, count)) = (sets(&mut bare, &bare_total), sets(&mut s, &total));
-        println!("100 uml.attribute.set on a class no card reads: {beside:.2} ms beside 1000 drawn link objects, {alone:.2} ms in a model with none");
-        assert_eq!(count, 0, "an attribute of a class no card reads reaches no card");
+        let ((alone, none), (beside, costs)) = (sets(&mut bare, &bare_total), sets(&mut s, &total));
+        println!(
+            "100 uml.attribute.set on a class no card reads: {beside:.2} ms beside 1000 drawn link objects, {alone:.2} ms in a model with none, each costing {:?}",
+            costs[99]
+        );
+        assert_eq!(costs, none, "an attribute of a class no card reads costs what it does in a model with no link object");
+        assert!(
+            costs.iter().all(|c| c.cards == 0 && c.sized == 0 && c.visited <= 8),
+            "it reaches no card and reads a handful of objects: {:?}",
+            costs[99]
+        );
         // A slot made and taken away changes the object itself, never what a value naming it writes.
         let slots = |s: &mut S, object: &str| {
-            let (started, mut count) = (Instant::now(), 0);
+            let (started, mut costs) = (Instant::now(), Vec::new());
             for i in 0..50 {
-                count += reached(s, "uml.slot.set", json!({ "object": object, "feature": "nick", "values": [format!("n{i}")] })).1;
-                count += reached(s, "uml.slot.clear", json!({ "object": object, "feature": "nick" })).1;
+                costs.push(cost(s, "uml.slot.set", json!({ "object": object, "feature": "nick", "values": [format!("n{i}")] })).1);
+                costs.push(cost(s, "uml.slot.clear", json!({ "object": object, "feature": "nick" })).1);
             }
-            (started.elapsed().as_secs_f64() * 1000.0, count)
+            (started.elapsed().as_secs_f64() * 1000.0, costs)
         };
         let ((unlinked, alone), (linked, at_links)) = (slots(&mut bare, &solo), slots(&mut s, &w.don));
         println!(
-            "50 uml.slot.set and 50 uml.slot.clear: {linked:.2} ms on an object at 1000 drawn link objects, {unlinked:.2} ms on one at none, reaching {at_links} and {alone} cards"
+            "50 uml.slot.set and 50 uml.slot.clear: {linked:.2} ms on an object at 1000 drawn link objects, {unlinked:.2} ms on one at none (the merge check's, outside the fit), each costing {:?} and {:?}",
+            at_links[0], alone[0]
         );
-        assert_eq!(at_links, alone, "a slot of an object at 1000 drawn link objects reaches what one at none does");
+        assert_eq!(at_links, alone, "a slot of an object at 1000 drawn link objects costs what one at none does");
+        // Its name is what each card writes at its end: every card is reached, and only those.
+        let (_, renamed) = cost(&mut s, "uml.object.rename", json!({ "object": w.don, "name": "donald" }));
+        println!("uml.object.rename of the object at 1000 drawn link objects costing {renamed:?}");
+        assert_eq!(renamed.cards, 1000, "renamed, the object at the ends of 1000 drawn link objects reaches each of their cards");
     });
 }
 

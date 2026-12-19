@@ -337,6 +337,8 @@ impl Notation for UmlNotation {
     }
 
     fn card_rows_given_back(&self, store: &Store, element: Obj, diagram: Obj) -> f32 {
+        #[cfg(feature = "testing")]
+        testing::measure();
         figures::rows_given_back(store, element, diagram)
     }
 

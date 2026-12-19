@@ -387,6 +387,7 @@ impl Reach {
     /// lists it, each link object's card on it. An object whose name or classifiers changed reaches
     /// the cards whose values name it apart ([`Touched`]'s `written`).
     fn reach(&mut self, store: &Store, o: Obj, deep: bool) {
+        visit(1);
         let Ok(class) = store.class_of(o) else { return };
         if !store.is_alive(o) {
             return;
@@ -443,6 +444,7 @@ impl Reach {
     /// The cards of the object `o` and of what it is part of: the object or link that holds it where it
     /// is a data value, and the element it is applied to where it is a stereotype application.
     fn cards_of(&mut self, store: &Store, o: Obj) {
+        visit(1);
         let root = crate::data_values::root(store, o);
         for x in [o, root] {
             if crate::links::is_link_object(store, x) {
@@ -458,8 +460,9 @@ impl Reach {
         if !crate::applications::is_application(store, root) {
             return;
         }
-        let applied = store.referring(root).filter(|(_, prop)| *prop == archforge_core::link::SOURCE);
-        for (link, _) in applied.collect::<Vec<_>>() {
+        let applied: Vec<_> = store.referring(root).filter(|(_, prop)| *prop == archforge_core::link::SOURCE).collect();
+        visit(applied.len());
+        for (link, _) in applied {
             if let Some(element) = store.get(link, archforge_core::link::TARGET).ok().and_then(|v| v.as_ref())
                 && element != root
                 && store.class_of(element).ok() == Some(INSTANCE_SPECIFICATION)
@@ -473,6 +476,7 @@ impl Reach {
     /// enumeration's literal a slot holds.
     fn named(&mut self, store: &Store, o: Obj) {
         let values: Vec<Obj> = store.referring(o).filter(|(_, prop)| *prop == instance_value::INSTANCE).map(|(v, _)| v).collect();
+        visit(values.len());
         for v in values {
             if let Some(holder) = holding(store, v) {
                 self.cards_of(store, holder);
@@ -486,8 +490,10 @@ impl Reach {
     fn feature(&mut self, store: &Store, f: Obj) {
         self.slots_of(store, f);
         let associations: Vec<Obj> = store.referring(f).filter(|(_, prop)| *prop == association::MEMBER_END).map(|(a, _)| a).collect();
+        visit(associations.len());
         for a in associations {
             let links: Vec<Obj> = store.referring(a).filter(|(_, prop)| *prop == instance_specification::CLASSIFIER).map(|(l, _)| l).collect();
+            visit(links.len());
             for l in links {
                 self.cards_of(store, l);
             }
@@ -497,6 +503,7 @@ impl Reach {
     /// The cards of each object with a slot of the feature `f`.
     fn slots_of(&mut self, store: &Store, f: Obj) {
         let slots: Vec<Obj> = store.referring(f).filter(|(_, prop)| *prop == slot::DEFINING_FEATURE).map(|(s, _)| s).collect();
+        visit(slots.len());
         for s in slots {
             if let Some(holder) = holder_of(store, s) {
                 self.cards_of(store, holder);
@@ -515,6 +522,7 @@ impl Reach {
                 continue;
             }
             let readers: Vec<_> = store.referring(c).collect();
+            visit(1 + readers.len());
             for (x, prop) in readers {
                 if prop == instance_specification::CLASSIFIER {
                     self.instance(store, x, true);
@@ -532,6 +540,7 @@ impl Reach {
     /// Each link object's card on the diagram `d`, nested in another card or not: what the diagram is
     /// set to show, as a stereotype's values, its cards read.
     fn diagram(&mut self, store: &Store, d: Obj) {
+        visit(1);
         let tops: Vec<Obj> = store.list(d, archforge_diagram::diagram::NODE).unwrap_or_default().iter().filter_map(Value::as_ref).collect();
         for n in tops.into_iter().flat_map(|top| archforge_diagram::node_tree(store, top)) {
             self.node(store, n);
@@ -544,6 +553,7 @@ impl Reach {
     fn owned(&mut self, store: &Store, o: Obj) {
         let mut next = vec![o];
         while let Some(o) = next.pop() {
+            visit(1);
             let Ok(class) = store.class_of(o) else { continue };
             if !store.is_alive(o) {
                 continue;
@@ -559,6 +569,7 @@ impl Reach {
 
     /// The node `n` where it is a link object's card.
     fn node(&mut self, store: &Store, n: Obj) {
+        visit(1);
         if shown_by(store, n).is_some_and(|l| crate::links::is_link_object(store, l)) {
             self.cards.insert(n);
         }
@@ -567,6 +578,7 @@ impl Reach {
     /// The cards the line `e` ends at, and those of the link object it is a line of.
     fn edge(&mut self, store: &Store, e: Obj) {
         use archforge_diagram::edge;
+        visit(1);
         for side in [edge::SOURCE, edge::TARGET] {
             if let Some(n) = store.get(e, side).ok().and_then(|v| v.as_ref()) {
                 self.node(store, n);
@@ -578,6 +590,15 @@ impl Reach {
             self.cards_of(store, element);
         }
     }
+}
+
+/// Counts `objects` more read by a reach, what the crate's tests count of a change's fit
+/// ([`crate::testing::objects_visited`]); nothing outside them.
+fn visit(objects: usize) {
+    #[cfg(feature = "testing")]
+    crate::testing::visit(objects);
+    #[cfg(not(feature = "testing"))]
+    let _ = objects;
 }
 
 /// The diagrams the object `o` names by a reference of its own, as a tag lists the diagrams that show

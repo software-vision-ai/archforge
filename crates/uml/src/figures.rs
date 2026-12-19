@@ -800,6 +800,8 @@ pub fn fitted_size(store: &Store, o: Obj, diagram: Obj) -> Option<(f64, f64)> {
     if store.class_of(o).ok() != Some(crate::INSTANCE_SPECIFICATION) || !crate::links::is_link_object(store, o) {
         return None;
     }
+    #[cfg(feature = "testing")]
+    crate::testing::size();
     let card = match ends_left_to_card(store, o, diagram) {
         Some(ends) => object_card_leaving(store, o, diagram, &ends),
         None => object_card(store, o, diagram),

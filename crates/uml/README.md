@@ -41,7 +41,7 @@ redefines `isAbstract`), the redefining property is the class's: `class::IS_ABST
 
 **Public API.** `metamodel()`, `universe()`, the constants, the structs and enums, `UmlSlabs`,
 `TABLES`, `JUNCTIONS`, `INDEX`, `URI`, `VERSION`, `CONTENT_HASH`; with the feature `testing` alone,
-`testing::{unchecked, cards_reached}` (see *Testing feature*); `UmlNotation`, `ALONE`,
+`testing::{unchecked, cards_reached, objects_visited, cards_sized, measured}` (see *Testing feature*); `UmlNotation`, `ALONE`,
 `STRUCTURE_DIAGRAM`, `STRUCTURE_TYPES` with `CLASS_DIAGRAM_TYPE`, `PACKAGE_DIAGRAM_TYPE` and `OBJECT_DIAGRAM_TYPE` (a structure diagram's types as their keys, the default first, AR-956), `CLASS_SIZE`, `PRIMITIVE_TYPE_SIZE`, `OBJECT_MIN_WIDTH`, `OBJECT_SPARE`, `CLASSIFIERS` and `is_classifier`, `registry`, `commands::{specs, packages, classes,
 interfaces, enumerations, data_types, primitive_types, literals, classifiers, package_of, remove_elements, diagrams_handed_up, packaged_visibility, MAX_NAME}` (`uml.package.set` (AR-607): a package made public or private within its owner, UML's `PackageableElement::visibility`, the one the import resolver reads, a visibility left out kept, only on the `expected_revision` read; `uml.enumeration.{add,
 rename, move, list}`: an enumeration in a package, its name shared with the classes and interfaces
@@ -890,8 +890,12 @@ removal is checked against a full scan of the objects' cards, a link object's am
 reach was read from its ops: a card the reach missed, a link object's card sized otherwise than the full scan sizes it, an object's card
 that became one included, a link object's card left an object's and not grown to its rows, or a link object left an object alone with a
 line, fails the change, naming it, so whatever test runs that change fails (AR-946). `testing::unchecked(f)` runs `f` without the scan on
-its thread, for a test that times commands over many link objects, and `testing::cards_reached()` counts the cards the changes on the
-thread reached, scanned or not, a cost a test asserts that no clock sways. It is never on in a build that ships.
+its thread, for a test that times commands over many link objects. What a change's fit costs is counted on the thread, scanned or
+not, a cost a test asserts that no clock sways: `testing::cards_reached()` the cards its reach found, `testing::objects_visited()` the
+objects the reach read to find them, and `testing::cards_sized()` each time a link object's card was sized by its own rows, which a
+pass over the model's cards does once a card wherever it runs. `testing::measured()` counts each time a UML card was measured where it
+is drawn, which a screen's test reads to tell a frame that reads its index from one that measures again. It is never on in a build
+that ships.
 
 **Tests.** `tests/core_over_uml.rs`: the shared core and UML in one store (a Folder holding a
 Package, comments, tags and links across the two, destroy with links and undo, the core's rules, the

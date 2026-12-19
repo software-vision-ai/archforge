@@ -10970,6 +10970,29 @@ fn an_n_ary_association_is_drawn_class_by_class_and_finished_as_one_undo_step() 
     }
 }
 
+/// A frame of an n-ary association drafted reads the cards it picked and the card under the pointer
+/// where the canvas's index holds them, as the canvas draws them (AR-946): with two ends picked and
+/// the pointer over a third class, a frame of the diagram as it was measures no card.
+#[test]
+fn a_frame_of_an_n_ary_draft_measures_no_card_again() {
+    let (mut h, ids) = nary_sample(ThemeKind::Light, false);
+    arm_nary(&mut h);
+    for n in ["customer", "product"] {
+        let at = card(&h, &ids[n]);
+        click(&mut h, at);
+    }
+    let at = card(&h, &ids["catalog"]);
+    h.event(egui::Event::PointerMoved(at));
+    h.run();
+    assert!(matches!(&uml_of(h.state()).nary, Some(uml_nary::Nary::Draft { ends, .. }) if ends.len() == 2), "a draft of two ends");
+    let measured = archforge_uml::testing::measured;
+    for frame in 1..=3 {
+        let before = measured();
+        h.step();
+        assert_eq!(measured() - before, 0, "frame {frame}: no card measured again");
+    }
+}
+
 /// Backspace drops the draft's last end; Escape, another tool, a click on empty canvas and another
 /// diagram each drop the draft, leaving the model as it was and no draft for the next gesture.
 #[test]

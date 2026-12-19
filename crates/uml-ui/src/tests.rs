@@ -2993,6 +2993,35 @@ fn umls_legs_start_at_the_diamond() {
     }
 }
 
+/// A package's Diagram preview draws each card of the diagram it shows where that diagram's index
+/// holds it, measured as the index is built and not again (AR-946): drawn a frame, the preview of a
+/// diagram of three classes measures their cards as often as building the diagram's index alone does.
+#[test]
+fn a_package_preview_measures_its_diagrams_cards_only_as_their_index_is_built() {
+    let mut tc = context();
+    let s = tc.session.as_mut().unwrap();
+    let mut run = |cmd: &str, p: serde_json::Value| s.execute(cmd, &p).unwrap().value["id"].as_str().unwrap_or_default().to_string();
+    let package = run("uml.package.add", serde_json::json!({ "name": "Sales" }));
+    let d = run("diagram.add", serde_json::json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": package, "name": "Sales" }));
+    for (i, name) in ["Order", "Customer", "Invoice"].into_iter().enumerate() {
+        let class = run("uml.class.add", serde_json::json!({ "package": package, "name": name }));
+        run("diagram.place", serde_json::json!({ "diagram": d, "element": class, "x": 300 * i, "y": 100 }));
+    }
+    let s = tc.session.as_ref().unwrap();
+    let (store, notations) = (s.doc(), s.view());
+    let d = store.by_uuid(Uuid::parse(&d).unwrap()).unwrap();
+    let measured = archforge_uml::testing::measured;
+    let before = measured();
+    let _ = archforge_shell_api::canvas::grid(store, notations, d);
+    let built = measured() - before;
+    assert!(built >= 3, "building the index measures each card: {built}");
+    let area = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(240.0, 160.0));
+    let before = measured();
+    let shown = crate::uml_package::preview(store, notations, d, area).expect("the diagram shows its cards");
+    assert_eq!(measured() - before, built, "the preview measures its cards as the index is built, none again");
+    assert_eq!(shown.cards.len(), 3, "each card shown");
+}
+
 /// A package's Diagram preview gives way to its name only while another figure lies wholly inside
 /// it (AR-571): a figure partly over it, one around the card, one with no area and the package's own
 /// card leave it; of several, one inside is enough; a package lying inside it, with a class inside

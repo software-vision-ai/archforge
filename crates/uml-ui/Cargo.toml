@@ -36,6 +36,8 @@ serde_json.workspace = true
 [dev-dependencies]
 # The test context the screens' tests run against without the shell (ADR 0005).
 archforge-shell-api = { workspace = true, features = ["testing"] }
+# What the tests count of UML's work, a card measured where it is drawn among it (`archforge_uml::testing`).
+archforge-uml = { workspace = true, features = ["testing"] }
 # The harness the test context draws a screen in, which the tests drive.
 egui_kittest.workspace = true
 # A bounded wait for what the effective-result worker's thread makes true (`deadline::wait_until`).

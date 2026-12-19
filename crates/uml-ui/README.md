@@ -58,7 +58,8 @@ gate's `layers` step; `forge-ux/adr/0004`), so the shell's tests never reach it:
 fake notation. Its tests run against the shell's
 interfaces' test context (`archforge_shell_api::testing`, `forge-ux/adr/0005`, "Tests follow the
 plugin"), without the shell: what UML's own code draws or decides (its refusal words, its hooks,
-its Properties bodies and editors) in `src/tests.rs`, drawn in both appearances. Its window tests
+its Properties bodies and editors) in `src/tests.rs`, drawn in both appearances, the cards UML
+measures counted by `archforge_uml::testing`. Its window tests
 (the canvas, its tools and tabs, and relationships; Properties, Models, profiles and stereotypes,
 Chat, the menus, the rail's panels and the views of a version) drive the whole window with the
 notations the app registers, so they are the app's: `apps/archforge/tests/uml_window/`, one module

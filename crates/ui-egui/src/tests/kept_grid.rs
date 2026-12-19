@@ -213,3 +213,33 @@ fn a_frame_of_a_diagram_as_it_was_measures_no_card_again() {
     assert!(measured() > before, "moved: the index built again measures the cards");
     unchanged(&mut h, "moved");
 }
+
+/// A frame of a drag measures each card dragged once (AR-946): where the frame draws it, at the
+/// drag's preview. What it draws over the diagram, the cards selected among it, reads each card
+/// where the frame drew it and measures none again.
+#[test]
+fn a_frame_of_a_drag_of_several_cards_measures_each_once() {
+    let (mut h, _, a, b, _) = sketch_harness();
+    run(&mut h, "view.select", json!({ "ids": [a, b] }));
+    let (from, button) = (card(&h, &a), egui::PointerButton::Primary);
+    h.event(egui::Event::PointerMoved(from));
+    h.event(egui::Event::PointerButton { pos: from, button, pressed: true, modifiers: egui::Modifiers::NONE });
+    h.run();
+    let to = from + egui::vec2(60.0, 40.0);
+    h.event(egui::Event::PointerMoved(to));
+    h.run();
+    let dragged = match &h.state().canvas.gesture {
+        Some(archforge_shell_api::editing::Gesture::Move { nodes, .. }) => nodes.len(),
+        other => panic!("a move under way, not {other:?}"),
+    };
+    assert_eq!(dragged, 2, "the two cards selected are dragged");
+    let measured = archforge_notations::fake::measured;
+    for frame in 1..=3 {
+        let before = measured();
+        h.step();
+        assert_eq!(measured() - before, dragged, "frame {frame}: each card dragged measured once");
+    }
+    h.event(egui::Event::PointerButton { pos: to, button, pressed: false, modifiers: egui::Modifiers::NONE });
+    h.run();
+    assert!(h.state().canvas.gesture.is_none(), "dropped");
+}

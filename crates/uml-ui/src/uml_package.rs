@@ -236,13 +236,14 @@ pub struct Preview {
 }
 
 /// `d` scaled to fit `area`, centred, enlarged at most [`PREVIEW_MOST`]: none when it shows
-/// nothing.
+/// nothing. Each card is where `d`'s index holds it, measured as the index is built and not again
+/// (AR-946).
 pub fn preview(store: &Store, notations: &archforge_diagram::ProjectView, d: Obj, area: Rect) -> Option<Preview> {
     let grid = archforge_shell_api::canvas::grid(store, notations, d);
     let all = grid.visible(archforge_diagram::Rect::new(-1.0e9, -1.0e9, 2.0e9, 2.0e9));
     let mut boxes: Vec<(Rect, MiniLook, Vec<usize>)> = Vec::new();
     for n in &all.nodes {
-        let b = archforge_diagram::grid::drawn_bounds(store, notations, *n);
+        let b = grid.rect(*n).unwrap_or_else(|| archforge_diagram::grid::drawn_bounds(store, notations, *n));
         let r = Rect::from_min_size(pos2(b.x as f32, b.y as f32), vec2(b.width as f32, b.height as f32));
         if !r.is_finite() || r.width() <= 0.0 || r.height() <= 0.0 {
             continue;
