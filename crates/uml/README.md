@@ -41,7 +41,7 @@ redefines `isAbstract`), the redefining property is the class's: `class::IS_ABST
 
 **Public API.** `metamodel()`, `universe()`, the constants, the structs and enums, `UmlSlabs`,
 `TABLES`, `JUNCTIONS`, `INDEX`, `URI`, `VERSION`, `CONTENT_HASH`; with the feature `testing` alone,
-`testing::unchecked` (see *Testing feature*); `UmlNotation`, `ALONE`,
+`testing::{unchecked, cards_reached}` (see *Testing feature*); `UmlNotation`, `ALONE`,
 `STRUCTURE_DIAGRAM`, `STRUCTURE_TYPES` with `CLASS_DIAGRAM_TYPE`, `PACKAGE_DIAGRAM_TYPE` and `OBJECT_DIAGRAM_TYPE` (a structure diagram's types as their keys, the default first, AR-956), `CLASS_SIZE`, `PRIMITIVE_TYPE_SIZE`, `OBJECT_MIN_WIDTH`, `OBJECT_SPARE`, `CLASSIFIERS` and `is_classifier`, `registry`, `commands::{specs, packages, classes,
 interfaces, enumerations, data_types, primitive_types, literals, classifiers, package_of, remove_elements, diagrams_handed_up, packaged_visibility, MAX_NAME}` (`uml.package.set` (AR-607): a package made public or private within its owner, UML's `PackageableElement::visibility`, the one the import resolver reads, a visibility left out kept, only on the `expected_revision` read; `uml.enumeration.{add,
 rename, move, list}`: an enumeration in a package, its name shared with the classes and interfaces
@@ -438,8 +438,10 @@ object whose name or classifiers changed, its own or theirs, to the cards of eac
 instances through every classifier specializing it, however many, a stereotype application's value, a data value's field among them, to
 the card of the element it is applied to, and an end or an end's
 type touched to every link of its association, whose ends' names number each other, `Person 1`; and those
-cards alone are sized, by what their rows asked in the state before the command (`Store::as_before`) and ask now, a link object the
-command left an object alone, its association class taken from its classifiers, losing its lines in the same step; one whose rows ask what they did keeps its size, one made larger by hand keeps its room, one the command
+cards alone are sized, by what their rows asked in the state before the command (`Store::as_before`) and ask now, an object's card the
+command made a link object's from the size an object's card asked (`figures::object_size`), and a link object the
+command left an object alone, its association class taken from its classifiers, losing its lines in the same step, its cards grown to
+their rows as an object's (`figures::grow_node`); one whose rows ask what they did keeps its size, one made larger by hand keeps its room, one the command
 sized itself, as drawing a line does, is sized once, and one drawn without its line grows for the end it lists even while another end's shape keeps every line as it was, and an object the end does not take refused under the input that gave it,
 `reconnect`'s `(key, given)`: `uml.link.reconnect`'s `object`, `uml.slot.set`'s `values`; `uml.link.reconnect` checks an `expected_revision` given; `offers` gives each association whose ends some objects fit, the objects
 in its ends' order, as given when that fits, its `text` how a list of several says it, `father/son` with `father = don, son = jim`,
@@ -884,10 +886,12 @@ take (AR-653).
 their multiplicity literals), rename p99 well inside a frame; see the test's output.
 
 **Testing feature.** With the feature `testing`, which the crate's own tests turn on, every undoable UML command and UML element's
-removal is checked against a full scan of the link objects' cards, as every card was sized before a change's reach was read from its
-ops: a card the reach missed, sized otherwise than the full scan sizes it, or a link object left an object alone with a line, fails the
-change, naming it, so whatever test runs that change fails (AR-946). `testing::unchecked(f)` runs `f` without the scan on its thread,
-for a test that times commands over many link objects. It is never on in a build that ships.
+removal is checked against a full scan of the objects' cards, a link object's among them, as every card was sized before a change's
+reach was read from its ops: a card the reach missed, a link object's card sized otherwise than the full scan sizes it, an object's card
+that became one included, a link object's card left an object's and not grown to its rows, or a link object left an object alone with a
+line, fails the change, naming it, so whatever test runs that change fails (AR-946). `testing::unchecked(f)` runs `f` without the scan on
+its thread, for a test that times commands over many link objects, and `testing::cards_reached()` counts the cards the changes on the
+thread reached, scanned or not, a cost a test asserts that no clock sways. It is never on in a build that ships.
 
 **Tests.** `tests/core_over_uml.rs`: the shared core and UML in one store (a Folder holding a
 Package, comments, tags and links across the two, destroy with links and undo, the core's rules, the

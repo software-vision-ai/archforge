@@ -186,3 +186,30 @@ fn a_frame_paints_each_card_where_the_index_it_draws_from_holds_it() {
     let stored = view.rect(&archforge_diagram::grid::bounds_of(store, at(&a)));
     assert_ne!(card(&a), Some(stored), "not where the store holds it");
 }
+
+/// A frame of a diagram as it was measures no card again (AR-946): its extent, which fits and floors
+/// the zoom, its minimap and its cards are read from the index it draws from, so panning, zooming and
+/// selecting measure none; a command that changes the diagram has the index built again, which
+/// measures each card, and the frames after it none.
+#[test]
+fn a_frame_of_a_diagram_as_it_was_measures_no_card_again() {
+    let (mut h, _, a, _, _) = sketch_harness();
+    assert!(h.state().widgets().iter().any(|w| w.id == "workspace.minimap"), "the minimap is drawn");
+    let measured = archforge_notations::fake::measured;
+    let unchanged = |h: &mut Harness<'static, Shell>, said: &str| {
+        let before = measured();
+        h.state_mut().canvas.pan += egui::vec2(-40.0, -25.0);
+        h.run();
+        h.state_mut().canvas.zoom = 0.5;
+        h.run();
+        assert_eq!(measured() - before, 0, "{said}: panned and zoomed, no card measured");
+    };
+    unchanged(&mut h, "opened");
+    let before = measured();
+    run(&mut h, "view.select", json!({ "ids": [a] }));
+    assert_eq!(measured() - before, 0, "selected, no card measured");
+    let before = measured();
+    run(&mut h, "diagram.move", json!({ "nodes": [a], "dx": 0, "dy": 300 }));
+    assert!(measured() > before, "moved: the index built again measures the cards");
+    unchanged(&mut h, "moved");
+}

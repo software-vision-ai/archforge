@@ -353,6 +353,13 @@ impl Grid {
         self.index_of.get(&n).and_then(|i| self.nodes.get(*i)).map(|item| item.rect)
     }
 
+    /// Every node indexed with the rectangle it was indexed at ([`Grid::rect`]), nested ones included,
+    /// in drawing order: what reads all of a diagram's cards each frame, its extent or its minimap,
+    /// without measuring one again (AR-946).
+    pub fn nodes(&self) -> impl Iterator<Item = (Obj, Rect)> + '_ {
+        self.nodes.iter().map(|item| (item.obj, item.rect))
+    }
+
     /// Every line indexed with its points, in drawing order: one pass, where [`Grid::line`] looks
     /// up one.
     pub fn lines(&self) -> impl Iterator<Item = (Obj, &[(f64, f64)])> {

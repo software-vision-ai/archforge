@@ -325,9 +325,22 @@ fn a_link_object_dragged_from_models_is_as_tall_as_its_own_rows_beside_its_new_l
     assert_eq!(archforge_diagram::grid::bounds_of(st, node).height, f64::from(card.height()), "as tall as its own rows ask");
 }
 
+/// Where the canvas centres the figure `figure` it brings into view, on screen: a card's middle; a
+/// line's point halfway along its route as the frame drew it, which lies on the line however it
+/// bends (AR-946).
+fn centre_point(h: &Harness<'static, Shell>, figure: &str) -> egui::Pos2 {
+    let Some(edge) = figure.strip_prefix("workspace.canvas.edge.") else { return rect_of(h, figure).center() };
+    let st = h.state().session.as_ref().unwrap().doc();
+    let e = st.by_uuid(archforge_mof::Uuid::parse(edge).unwrap()).unwrap();
+    let route = h.state().canvas.kept_grid.as_ref().expect("the diagram drawn").grid().line(e).expect("its line drawn").to_vec();
+    let (x, y) = archforge_diagram::grid::middle_of(&route);
+    let (canvas, pan, zoom) = (rect_of(h, "workspace.canvas"), h.state().canvas.pan, h.state().canvas.zoom);
+    canvas.min + pan + egui::vec2(x as f32, y as f32) * zoom
+}
+
 /// A link object whose card no diagram shows, found by the search, comes to the canvas's centre by
-/// its line where a diagram draws it alone, and else by its first end's card, as a link does;
-/// selected either way (AR-946).
+/// the point halfway along its line where a diagram draws it alone, and else by its first end's card,
+/// as a link does; selected either way (AR-946).
 #[test]
 fn a_link_object_drawn_as_its_line_alone_is_brought_to_the_centre_by_the_search() {
     let (mut h, ids) = family(ThemeKind::Light);
@@ -344,7 +357,7 @@ fn a_link_object_drawn_as_its_line_alone_is_brought_to_the_centre_by_the_search(
         h.run();
         assert!(!h.state().home_search.open, "the search went to it");
         assert!(h.state().widgets().iter().any(|w| w.id == figure), "{figure} brought into sight");
-        let (at, centre) = (rect_of(h, figure).center(), rect_of(h, "workspace.canvas").center());
+        let (at, centre) = (centre_point(h, figure), rect_of(h, "workspace.canvas").center());
         assert!((at - centre).length() < 2.0, "{figure} at the centre: {at:?} for {centre:?}");
         assert_eq!(selected(h).as_deref(), Some(job.as_str()), "selected");
     };
@@ -352,6 +365,49 @@ fn a_link_object_drawn_as_its_line_alone_is_brought_to_the_centre_by_the_search(
     let edge =
         run(&mut h, "diagram.connect", json!({ "diagram": ids["diagram"], "element": job, "source": ids["card:don"], "target": ids["card:rex"] }));
     found_at_centre(&mut h, &format!("workspace.canvas.edge.{edge}"));
+}
+
+/// A line the search finds comes to the canvas's centre by the point halfway along its route, which
+/// lies on the line however it bends, never by the middle of the box around it (AR-946): routed as a
+/// U, down from don's card, along and back up to rex's, the box's middle lies between its arms, off
+/// the line, while the point halfway along lies on its route, which comes to the canvas's centre with
+/// the stretch it lies on in view.
+#[test]
+fn a_line_found_by_the_search_comes_to_the_centre_halfway_along_its_route() {
+    let (mut h, ids) = family(ThemeKind::Light);
+    let a = ownership(&mut h, &ids);
+    let job = run(&mut h, "uml.link.add", json!({ "association": a, "ends": [ids["don"], ids["rex"]] }));
+    run(&mut h, "uml.object.rename", json!({ "object": job, "name": "bond" }));
+    let edge =
+        run(&mut h, "diagram.connect", json!({ "diagram": ids["diagram"], "element": job, "source": ids["card:don"], "target": ids["card:rex"] }));
+    run(&mut h, "diagram.route", json!({ "edge": edge, "points": [{ "x": 100, "y": 3000 }, { "x": 350, "y": 3000 }] }));
+    h.state_mut().canvas.pan = egui::vec2(-3000.0, -3000.0);
+    h.run();
+    let figure = format!("workspace.canvas.edge.{edge}");
+    assert!(!h.state().widgets().iter().any(|w| w.id == figure), "out of sight");
+    archforge_ui_egui::testing::open_home_search(h.state_mut(), "bond");
+    h.run();
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    h.run();
+    assert!(!h.state().home_search.open, "the search went to it");
+    let route = {
+        let st = h.state().session.as_ref().unwrap().doc();
+        let e = st.by_uuid(archforge_mof::Uuid::parse(&edge).unwrap()).unwrap();
+        h.state().canvas.kept_grid.as_ref().expect("the diagram drawn").grid().line(e).expect("its line drawn").to_vec()
+    };
+    let (canvas, pan, zoom) = (rect_of(&h, "workspace.canvas"), h.state().canvas.pan, h.state().canvas.zoom);
+    let screen = |(x, y): (f64, f64)| canvas.min + pan + egui::vec2(x as f32, y as f32) * zoom;
+    let near_line = |p: (f64, f64)| route.windows(2).map(|s| archforge_diagram::grid::distance(s[0], s[1], p)).fold(f64::INFINITY, f64::min);
+    let (x0, x1) = route.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), p| (a.min(p.0), b.max(p.0)));
+    let (y0, y1) = route.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), p| (a.min(p.1), b.max(p.1)));
+    assert!(near_line(((x0 + x1) / 2.0, (y0 + y1) / 2.0)) > 100.0, "the box's middle lies off the line");
+    let middle = archforge_diagram::grid::middle_of(&route);
+    assert!(near_line(middle) < 0.01, "halfway along lies on the line");
+    let at = screen(middle);
+    assert!((at - canvas.center()).length() < 2.0, "halfway along at the centre: {at:?} for {:?}", canvas.center());
+    let stretch = route.windows(2).find(|s| archforge_diagram::grid::distance(s[0], s[1], middle) < 0.01).expect("the stretch it lies on");
+    assert!(canvas.intersects(egui::Rect::from_two_pos(screen(stretch[0]), screen(stretch[1]))), "the stretch it lies on in view");
+    assert_eq!(selected(&h).as_deref(), Some(job.as_str()), "selected");
 }
 
 /// The search goes to a link object on the open diagram first: there its line, the tab kept, though
@@ -387,7 +443,7 @@ fn the_search_goes_to_a_line_on_the_open_diagram_before_a_card_on_another() {
     };
     let centred = |h: &Harness<'static, Shell>, figure: &str| {
         assert!(h.state().widgets().iter().any(|w| w.id == figure), "{figure} brought into sight");
-        let (at, centre) = (rect_of(h, figure).center(), rect_of(h, "workspace.canvas").center());
+        let (at, centre) = (centre_point(h, figure), rect_of(h, "workspace.canvas").center());
         assert!((at - centre).length() < 2.0, "{figure} at the centre: {at:?} for {centre:?}");
     };
     assert_eq!(search_from(&mut h, &ids["diagram"]), Some(id(&ids["diagram"])), "the open diagram's line, its tab kept");

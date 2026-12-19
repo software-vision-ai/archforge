@@ -436,6 +436,25 @@ fn the_state_before_the_ops_since_a_mark_is_read_and_left_as_it_was() {
     assert_eq!(st.get(x.class, NAMED_ELEMENT_NAME).unwrap(), s("Customer"), "the recording undoes whole");
 }
 
+/// Ops since a mark that cannot all be taken back, as a raw change past the recording leaves them,
+/// leave the store as it was, its count of changes too, and read nothing: the first is taken back
+/// and applied again before the second refuses.
+#[test]
+fn ops_that_cannot_be_taken_back_leave_the_store_and_its_count_as_they_were() {
+    let mut st = store();
+    let x = sample(&mut st);
+    st.begin();
+    st.set(x.class, CLASS_IS_ABSTRACT, Value::Bool(true)).unwrap();
+    st.set(x.class, NAMED_ELEMENT_NAME, s("Buyer")).unwrap();
+    // Past the recording: the flag as the recording does not hold it.
+    st.apply_delta(&Delta(vec![Op::Set { obj: x.class, prop: CLASS_IS_ABSTRACT, old: Value::Bool(true), new: Value::Bool(false) }])).unwrap();
+    let (before, count) = (picture(&st), st.changes());
+    let mut read = false;
+    assert!(st.as_before(0, |_| read = true).is_err(), "the flag cannot be taken back");
+    assert!(!read, "nothing read");
+    assert_eq!((picture(&st), st.changes()), (before, count), "the store and its count as they were");
+}
+
 #[test]
 fn a_delta_that_does_not_fit_is_refused_whole() {
     let mut st = store();

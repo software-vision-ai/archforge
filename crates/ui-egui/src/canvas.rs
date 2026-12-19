@@ -19,7 +19,7 @@ use serde_json::json;
 
 pub(crate) use archforge_shell_api::canvas::{
     CARD_FIRST_ROW, CARD_HEADER, CARD_INSET, CARD_ROW, CARD_TEXT, DETAIL_ZOOM, FIT_LEAST, Look, TOAST_FRAMES, ZOOM_RANGE, ZOOM_STEP, card_height,
-    card_palette, colour, dashed_rect, diagram_bounds, edge_points, element_of, eyebrow_case, fit, fit_whole, grid, ink_for, kept_grid, line_mark,
+    card_palette, colour, dashed_rect, edge_points, element_of, eyebrow_case, fit, fit_whole, grid, grid_bounds, ink_for, kept_grid, line_mark,
     look_of, name_from_afar, open_cx, real, refs, row_at, say, title_line, whole_diagram_floor, with_draft, zoom_by,
 };
 pub use archforge_shell_api::canvas::{CardLabel, CardPart, EndText, MinimapDrag, State, Toast, Tool, line, self_loop};
@@ -351,19 +351,20 @@ fn tab_label(paint: &egui::Painter, p: &Palette, plain: &str, effective: bool) -
     (fmt(&words, &[("diagram", plain)]), vec![around(before), name, around(after)])
 }
 
-/// Where the figure `o` is drawn, in diagram units: a node where it is drawn
-/// ([`archforge_diagram::grid::drawn_bounds`]), a line the box around its route as the canvas draws
-/// it ([`archforge_shell_api::canvas::grid`]); none for a line the canvas cannot draw.
-fn figure_bounds(store: &Store, notations: &archforge_diagram::ProjectView, o: Obj) -> Option<archforge_diagram::Rect> {
-    if store.class_of(o).ok() != Some(archforge_diagram::EDGE) {
-        return Some(archforge_diagram::grid::drawn_bounds(store, notations, o));
-    }
+/// Where the canvas centres the figure `o` it brings into view, in diagram units, read from the
+/// index the canvas draws from while it is current ([`archforge_shell_api::canvas::current_grid`]):
+/// a node's middle where it is drawn; a line's point halfway along its route as the canvas draws it
+/// ([`archforge_diagram::grid::middle_of`]), which lies on the line however it bends, where the middle
+/// of the box around it may not, as a U-shaped route's does (AR-946). None for a line the canvas
+/// cannot draw. The search, a finding and Models' *Show in diagram* all come here (`centre_on`).
+fn figure_centre(state: &State, session: &archforge_notations::Session, o: Obj) -> Option<(f64, f64)> {
+    let store = session.doc();
     let d = archforge_diagram::diagram_of(store, o)?;
-    let grid = archforge_shell_api::canvas::grid(store, notations, d);
-    let points = grid.line(o)?;
-    let (x0, y0) = points.iter().fold((f64::INFINITY, f64::INFINITY), |(x, y), p| (x.min(p.0), y.min(p.1)));
-    let (x1, y1) = points.iter().fold((f64::NEG_INFINITY, f64::NEG_INFINITY), |(x, y), p| (x.max(p.0), y.max(p.1)));
-    (x0.is_finite() && y1.is_finite()).then_some(archforge_diagram::Rect { x: x0, y: y0, width: x1 - x0, height: y1 - y0 })
+    let grid = archforge_shell_api::canvas::current_grid(state, session, d);
+    if store.class_of(o).ok() != Some(archforge_diagram::EDGE) {
+        return Some(grid.rect(o).unwrap_or_else(|| archforge_diagram::grid::drawn_bounds(store, session.view(), o)).center());
+    }
+    grid.line(o).map(archforge_diagram::grid::middle_of)
 }
 
 /// The canvas: plain when no diagram is open; else the grid, the diagram, the minimap and the
@@ -380,9 +381,12 @@ fn canvas(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) -> f32 {
     };
     shell.canvas.size = r.size();
     widgets::record_visible(ui, &mut shell.registry, "workspace.canvas", "canvas", r);
-    let bounds = shell.session.as_ref().map(|s| diagram_bounds(s.doc(), s.view(), d)).unwrap_or_default();
     // Effective contents fit their own scene (`effective_view::canvas`) and draw no authored node.
     let effective = shell.canvas.inspecting_effective();
+    // The diagram's extent, read from the index the frame draws from, which holds each node where it
+    // is drawn, so no node is measured again each frame (AR-946).
+    let kept = if effective { None } else { shell.session.as_ref().map(|s| kept_grid(&mut shell.canvas, s, d)) };
+    let bounds = kept.as_deref().and_then(grid_bounds);
     shell.canvas.whole_floor = if effective { ZOOM_RANGE.0 } else { whole_diagram_floor(r.size(), bounds) };
     if shell.canvas.fit_pending && !effective {
         fit_whole(&mut shell.canvas, r.size(), bounds);
@@ -391,10 +395,10 @@ fn canvas(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) -> f32 {
     // A node or a line the search found comes to the centre, readable, where the authored diagram
     // shows.
     if let Some(n) = shell.canvas.centre_on.take().filter(|_| !effective)
-        && let Some(n) = shell.session.as_ref().and_then(|s| s.doc().by_uuid(n).and_then(|o| figure_bounds(s.doc(), s.view(), o)))
+        && let Some((x, y)) = shell.session.as_ref().and_then(|s| s.doc().by_uuid(n).and_then(|o| figure_centre(&shell.canvas, s, o)))
     {
         shell.canvas.zoom = shell.canvas.zoom.max(0.75);
-        let centre = vec2((n.x + n.width / 2.0) as f32, (n.y + n.height / 2.0) as f32);
+        let centre = vec2(x as f32, y as f32);
         let pan = r.size() / 2.0 - centre * shell.canvas.zoom;
         if pan.is_finite() {
             shell.canvas.pan = pan;
@@ -546,7 +550,7 @@ fn canvas(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) -> f32 {
     crate::notation_ui::overlays(shell, ui, Layer::Offers, &Overlaid { p, r, view, d, overrides: &overrides });
     toast(shell, ui, p, r);
     if minimap_shown(shell, r) {
-        minimap(shell, ui, p, r, bounds, &view);
+        minimap(shell, ui, p, r, (bounds, grid), &view);
     } else if r.width() >= 16.0 + layout(shell).width + 16.0 + 28.0 + MINIMAP_GAP.x {
         // Its button, where the toolbar leaves room for it: live when the user folded the minimap,
         // not available when the canvas is too small for it.
@@ -1540,8 +1544,9 @@ fn draw_link(paint: &egui::Painter, d: &Drawing<'_>, e: Obj, registry: &mut widg
     }
 }
 
-/// The minimap: the whole diagram small, the viewport over it, and the zoom control.
-fn minimap(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, bounds: Option<Rect>, view: &View) {
+/// The minimap: the whole diagram small, the viewport over it, and the zoom control. Its nodes and
+/// `bounds` are read from `grid`, the index the frame drew from, measuring no node again (AR-946).
+fn minimap(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, (bounds, grid): (Option<Rect>, Option<&Grid>), view: &View) {
     let paint = ui.painter().clone();
     let m = Rect::from_min_size(pos2(r.right() - MINIMAP_GAP.x - MINIMAP.x, r.bottom() - MINIMAP_GAP.y - MINIMAP.y), MINIMAP);
     if m.left() < r.left() || m.top() < r.top() {
@@ -1570,18 +1575,13 @@ fn minimap(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, bounds: Optio
     let scale = (inner.width() / shown.width().max(1.0)).min(inner.height() / shown.height().max(1.0));
     let map = |q: Pos2| inner.min + (q - shown.min) * scale + (inner.size() - shown.size() * scale) / 2.0;
     let boxed = paint.with_clip_rect(bx);
-    if let Some(session) = shell.session.as_ref()
-        && let Some(d) = shell.canvas.active.and_then(|id| session.doc().by_uuid(id))
-    {
-        let store = session.doc();
-        for (_, b) in archforge_diagram::grid::drawn_nodes(store, session.view(), d) {
-            let nr = Rect::from_min_size(pos2(b.x as f32, b.y as f32), vec2(b.width as f32, b.height as f32));
-            if !nr.is_finite() {
-                continue;
-            }
-            let small = Rect::from_min_max(map(nr.min), map(nr.max));
-            boxed.rect_filled(Rect::from_min_size(small.min, small.size().max(Vec2::splat(2.0))), 1.0, p.accent);
+    for (_, b) in grid.into_iter().flat_map(Grid::nodes) {
+        let nr = Rect::from_min_size(pos2(b.x as f32, b.y as f32), vec2(b.width as f32, b.height as f32));
+        if !nr.is_finite() {
+            continue;
         }
+        let small = Rect::from_min_max(map(nr.min), map(nr.max));
+        boxed.rect_filled(Rect::from_min_size(small.min, small.size().max(Vec2::splat(2.0))), 1.0, p.accent);
     }
     if bounds.is_none() {
         let g = ux::galley(&paint, &tr("Empty diagram"), types::SMALL, p.text_muted, Some(inner.width()));

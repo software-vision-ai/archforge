@@ -1018,15 +1018,19 @@ pub fn element_of(store: &Store, o: Obj, prop: archforge_mof::PropId) -> Option<
 /// drawn taller may reach past its parent ([`archforge_diagram::grid::drawn_nodes`]), in diagram
 /// units, or none when it has none.
 pub fn diagram_bounds(store: &Store, notations: &archforge_diagram::ProjectView, d: Obj) -> Option<Rect> {
-    let mut out: Option<Rect> = None;
-    for (_, b) in archforge_diagram::grid::drawn_nodes(store, notations, d) {
-        let r = Rect::from_min_size(pos2(b.x as f32, b.y as f32), vec2(b.width as f32, b.height as f32));
-        if !r.is_finite() {
-            continue;
-        }
-        out = Some(out.map_or(r, |o| o.union(r)));
-    }
-    out
+    around(archforge_diagram::grid::drawn_nodes(store, notations, d).map(|(_, b)| b))
+}
+
+/// [`diagram_bounds`] read from `grid`, the index of the diagram a frame draws from ([`kept_grid`]),
+/// which holds each node where it is drawn: what a frame reads, measuring no node again (AR-946).
+pub fn grid_bounds(grid: &Grid) -> Option<Rect> {
+    around(grid.nodes().map(|(_, b)| b))
+}
+
+/// The rectangle around `boxes`, those not finite left out; none when none is left.
+fn around(boxes: impl Iterator<Item = archforge_diagram::Rect>) -> Option<Rect> {
+    let boxes = boxes.map(|b| Rect::from_min_size(pos2(b.x as f32, b.y as f32), vec2(b.width as f32, b.height as f32)));
+    boxes.filter(Rect::is_finite).reduce(Rect::union)
 }
 
 /// The least zoom a zoom out reaches from the view of `state`: the zoom's range's least, or Whole

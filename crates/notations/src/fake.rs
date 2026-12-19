@@ -148,6 +148,17 @@ const JUNCTIONS: &[Junction] = &[
     },
 ];
 
+thread_local! {
+    static MEASURED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How many times a card of the fake notation has been measured where it is drawn on this thread
+/// ([`archforge_diagram::grid::drawn_bounds`] asks its rows given back each time): what a shell test
+/// reads to tell a frame that reads its index from one that measures every card again (AR-946).
+pub fn measured() -> usize {
+    MEASURED.get()
+}
+
 /// The fake notation: packages of classes, each sketched as a card with its attributes and its
 /// operations, their
 /// generalizations as lines with a triangle at the general end and a text at the specific one, and
@@ -215,6 +226,11 @@ impl Notation for Sketch {
             "to_end" => end(1),
             _ => String::new(),
         }
+    }
+    /// None, each time counted ([`measured`]).
+    fn card_rows_given_back(&self, _: &Store, _: Obj, _: Obj) -> f32 {
+        MEASURED.set(MEASURED.get().saturating_add(1));
+        0.0
     }
     /// A class's card: its name, its attributes, then its operations.
     fn card(&self, store: &Store, element: Obj, _: Obj) -> Option<Card> {
