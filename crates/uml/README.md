@@ -434,7 +434,9 @@ UML element's removal sizes the cards it leaves alike, so whatever a command cha
 a line, the card follows, at a cost that follows the change, never the model: the ops the command recorded (`Store::recorded`) name what it
 touched, each is mapped to the link objects whose cards read it, an owner renamed or moved to the cards of the features it holds, an
 op on what names a diagram, as the tag listing the diagrams that show stereotypes' values, to the link objects' cards on that diagram, an
-object whose name or classifiers changed, its own or theirs, to the cards of each link object whose value names it, and an end or an end's
+object whose name or classifiers changed, its own or theirs, to the cards of each link object whose value names it, a classifier to its
+instances through every classifier specializing it, however many, a stereotype application's value, a data value's field among them, to
+the card of the element it is applied to, and an end or an end's
 type touched to every link of its association, whose ends' names number each other, `Person 1`; and those
 cards alone are sized, by what their rows asked in the state before the command (`Store::as_before`) and ask now, a link object the
 command left an object alone, its association class taken from its classifiers, losing its lines in the same step; one whose rows ask what they did keeps its size, one made larger by hand keeps its room, one the command

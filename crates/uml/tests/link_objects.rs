@@ -858,9 +858,56 @@ fn every_change_to_what_a_link_objects_card_lists_sizes_it_by_its_rows() {
     assert_eq!(size(&s), was, "an object it does not list renamed: its size as it was");
 }
 
+/// A link object's card follows a classifier whatever number of classifiers specialize it (AR-946):
+/// of 70 classes specializing Staff, the link object is an instance of the last, so Staff given back
+/// its general, whose attribute a slot the link object kept holds, marks that row inherited again,
+/// `^badge…`, and the card widens for it in the command's own step.
+#[test]
+fn a_link_objects_card_follows_a_classifier_however_many_specialize_it() {
+    let mut s = session();
+    let w = work(&mut s);
+    let badged = run(&mut s, "uml.class.add", json!({ "package": w.work, "name": "Badged" }));
+    run(&mut s, "uml.attribute.add", json!({ "class": badged, "name": "badgeNumberOfTheLongestKindThereIs", "type": "Integer" }));
+    let staff = run(&mut s, "uml.class.add", json!({ "package": w.work, "name": "Staff" }));
+    let general = run(&mut s, "uml.generalization.add", json!({ "specific": staff, "general": badged }));
+    let specifics: Vec<String> = (0..70)
+        .map(|i| {
+            let c = run(&mut s, "uml.class.add", json!({ "package": w.work, "name": format!("Staff{i}") }));
+            run(&mut s, "uml.generalization.add", json!({ "specific": c, "general": staff }));
+            c
+        })
+        .collect();
+    let job = run(&mut s, "uml.link.add", json!({ "association": w.job, "ends": [w.don, w.acme], "package": w.work }));
+    run(&mut s, "uml.object.set", json!({ "object": job, "classifiers": [w.job, specifics[69]] }));
+    run(&mut s, "uml.slot.set", json!({ "object": job, "feature": "badgeNumberOfTheLongestKindThereIs", "values": ["7"] }));
+    let d = run(&mut s, "diagram.add", json!({ "kind": STRUCTURE_DIAGRAM, "element": w.work, "name": "Jobs" }));
+    let card = run(&mut s, "diagram.place", json!({ "diagram": d, "element": job, "x": 0, "y": 0 }));
+    // As a file may leave it: Staff without its general, the slot kept, the card at its rows' size.
+    let mut s = reopened(&s, |st| {
+        st.destroy(obj(st, &general)).unwrap();
+        let (n, l, d) = (obj(st, &card), obj(st, &job), obj(st, &d));
+        let (width, height) = figures::fitted_size(st, l, d).unwrap();
+        st.set(n, archforge_diagram::node::WIDTH, Value::Real(width)).unwrap();
+        st.set(n, archforge_diagram::node::HEIGHT, Value::Real(height)).unwrap();
+    });
+    let size = |s: &S| {
+        let b = archforge_diagram::grid::bounds_of(s.doc(), obj(s.doc(), &card));
+        (b.width, b.height)
+    };
+    let fitted = |s: &S| figures::fitted_size(s.doc(), obj(s.doc(), &job), obj(s.doc(), &d)).unwrap();
+    let was = fitted(&s);
+    assert_eq!(size(&s), was, "at the size its rows ask first");
+    one_step(&mut s, "uml.generalization.add", json!({ "specific": staff, "general": badged }));
+    let now = fitted(&s);
+    assert!(now.0 > was.0, "the inherited row is wider: {now:?} against {was:?}");
+    assert_eq!(size(&s), now, "sized by its rows");
+    s.undo().unwrap();
+    assert_eq!(size(&s), was, "one undo gives its size back");
+}
+
 /// A link object's card follows the rows another element says for it, in the command's own undo
-/// step (AR-946): the stereotype values its diagram is set to show, an object a value names by its
-/// classifiers' names, and an end's name its sibling end numbers. Each fails without the reach from
+/// step (AR-946): the stereotype values its diagram is set to show, a data value one of them holds,
+/// an object a value names by its classifiers' names, and an end's name its sibling end numbers. Each fails without the reach from
 /// that element to the card.
 #[test]
 fn a_link_objects_card_follows_rows_another_element_says() {
@@ -917,8 +964,35 @@ fn a_link_objects_card_follows_rows_another_element_says() {
         let card = run(&mut s, "diagram.place", json!({ "diagram": d, "element": link, "x": 0, "y": 0 }));
         (s, link, d, card, "uml.association.set-end", json!({ "association": mentoring, "end": 1, "role": "" }))
     };
-    let table: [(&str, &dyn Fn() -> Made); 3] = [
+    // A stereotype's value holds a data value, as a file may give it, whose field is renamed.
+    let held = || -> Made {
+        let mut s = session();
+        let w = work(&mut s);
+        let place = run(&mut s, "uml.data-type.add", json!({ "package": w.work, "name": "Place" }));
+        let street = run(&mut s, "uml.attribute.add", json!({ "class": place, "name": "street", "type": "String" }));
+        let audit = run(&mut s, "uml.profile.add", json!({ "name": "Audit" }));
+        let audited = run(&mut s, "uml.stereotype.add", json!({ "profile": audit, "name": "Audited", "extends": ["Class"] }));
+        let site = run(&mut s, "uml.attribute.add", json!({ "class": audited, "name": "site", "type": place }));
+        let job = run(&mut s, "uml.link.add", json!({ "association": w.job, "ends": [w.don, w.acme], "package": w.work }));
+        let d = run(&mut s, "diagram.add", json!({ "kind": STRUCTURE_DIAGRAM, "element": w.work, "name": "Jobs" }));
+        let card = run(&mut s, "diagram.place", json!({ "diagram": d, "element": job, "x": 0, "y": 0 }));
+        let mut s = reopened(&s, |st| {
+            let (stereotype, element, site, place, street) = (obj(st, &audited), obj(st, &job), obj(st, &site), obj(st, &place), obj(st, &street));
+            let model = archforge_uml::commands::model(st).unwrap();
+            let app = st.create(INSTANCE_SPECIFICATION).unwrap();
+            st.push(app, instance_specification::CLASSIFIER, Value::Ref(stereotype)).unwrap();
+            st.push(model, archforge_core::model::MEMBER, Value::Ref(app)).unwrap();
+            archforge_core::link(st, model, archforge_uml::profiles::APPLICATION_LINK, app, element, None).unwrap();
+            let fields = vec![(street, vec![Given::String("1".into())])];
+            let value = archforge_uml::data_values::DataValue { data_type: place, fields, kept: None, as_is: false };
+            archforge_uml::applications::set_values(st, app, site, &[Given::Data(Box::new(value))]).unwrap();
+        });
+        run(&mut s, "uml.stereotype.show-values", json!({ "diagram": d, "show": true }));
+        (s, job, d, card, "uml.attribute.set", json!({ "attribute": street, "name": "streetNameAndNumberOfTheHouseWhereItIs" }))
+    };
+    let table: [(&str, &dyn Fn() -> Made); 4] = [
         ("its diagram set to show its stereotype's values", &shown),
+        ("a field of a data value its stereotype's value holds renamed", &held),
         ("the classifier of an object a value names without a name renamed", &anonymous),
         ("an end's sibling made to read as it does", &numbered),
     ];
@@ -2486,9 +2560,13 @@ fn an_nary_links_legs_taken_away_and_mended_leave_every_card_its_size() {
 
 /// What sizing a link object's card costs a command follows what the command changed, never the
 /// model (AR-946): an attribute of a class no card reads, set 100 times, takes no longer, within
-/// twice, beside 1000 link objects drawn as cards than in a model with none, and the 1000 are built
-/// through commands in time linear in their number, the second 500 within twice the first and the
-/// whole well under a second. Each time is the median of 11 runs, and each is printed.
+/// twice, beside 1000 link objects drawn as cards than in a model with none; a slot of the object at
+/// the ends of all 1000, set and cleared 50 times each, takes no longer, within twice, than at the
+/// ends of 1000 link objects drawn nowhere, as a slot is no part of what the cards write of it; and
+/// the 1000 are built through commands in time linear in their number, each of the last 100 within
+/// twice each of the first 100, and the whole well under a second. Each time is the median of 11
+/// runs, and each is printed, beside the time on an object at no link, which the merge rules' check
+/// of every element naming a changed object makes longer at 1000 links, drawn or not.
 #[test]
 fn sizing_link_objects_cards_costs_what_the_command_changed_not_the_model() {
     // Timed without the full scan the suite checks every other command against, a pass over the
@@ -2502,9 +2580,25 @@ fn sizing_link_objects_cards_costs_what_the_command_changed_not_the_model() {
         let mut bare = session();
         let bare_package = run(&mut bare, "uml.package.add", json!({ "name": "Books" }));
         let bare_total = ledger(&mut bare, &bare_package);
+        // An object at no link, on a diagram as don is.
+        let member = run(&mut bare, "uml.class.add", json!({ "package": bare_package, "name": "Member" }));
+        run(&mut bare, "uml.attribute.add", json!({ "class": member, "name": "nick", "type": "String" }));
+        let solo = run(&mut bare, "uml.object.add", json!({ "package": bare_package, "name": "solo", "classifiers": [member] }));
+        diagram(&mut bare, &bare_package, &[&solo]);
+        // The same 1000 link objects at don, drawn nowhere.
+        let mut undrawn = session();
+        let u = work(&mut undrawn);
+        let undrawn_person = obj_classifier(&undrawn, &u.don);
+        run(&mut undrawn, "uml.attribute.add", json!({ "class": undrawn_person, "name": "nick", "type": "String" }));
+        diagram(&mut undrawn, &u.work, &[&u.don, &u.acme]);
+        for _ in 0..1000 {
+            run(&mut undrawn, "uml.link.add", json!({ "association": u.job, "ends": [u.don, u.acme], "package": u.work }));
+        }
         let mut s = session();
         let w = work(&mut s);
         let total = ledger(&mut s, &w.work);
+        let person = obj_classifier(&s, &w.don);
+        run(&mut s, "uml.attribute.add", json!({ "class": person, "name": "nick", "type": "String" }));
         let (d, _) = diagram(&mut s, &w.work, &[&w.don, &w.acme]);
         let mut each = Vec::new();
         for i in 0..1000 {
@@ -2546,6 +2640,26 @@ fn sizing_link_objects_cards_costs_what_the_command_changed_not_the_model() {
         let (beside, alone) = (median(&mut beside), median(&mut alone));
         println!("100 uml.attribute.set on a class no card reads: {beside:.2} ms beside 1000 drawn link objects, {alone:.2} ms in a model with none");
         assert!(beside <= 2.0 * alone, "{beside:.2} ms beside 1000 link objects against {alone:.2} ms with none");
+        // A slot made and taken away changes the object itself, never what a value naming it writes.
+        let slots = |s: &mut S, object: &str, round: usize| {
+            let started = Instant::now();
+            for i in 0..50 {
+                run(s, "uml.slot.set", json!({ "object": object, "feature": "nick", "values": [format!("n{round}x{i}")] }));
+                run(s, "uml.slot.clear", json!({ "object": object, "feature": "nick" }));
+            }
+            started.elapsed().as_secs_f64() * 1000.0
+        };
+        let (mut drawn, mut hidden, mut unlinked) = (Vec::new(), Vec::new(), Vec::new());
+        for round in 0..11 {
+            unlinked.push(slots(&mut bare, &solo, round));
+            hidden.push(slots(&mut undrawn, &u.don, round));
+            drawn.push(slots(&mut s, &w.don, round));
+        }
+        let (drawn, hidden, unlinked) = (median(&mut drawn), median(&mut hidden), median(&mut unlinked));
+        println!(
+            "50 uml.slot.set and 50 uml.slot.clear: {drawn:.2} ms on an object at 1000 drawn link objects, {hidden:.2} ms at 1000 drawn nowhere, {unlinked:.2} ms at none"
+        );
+        assert!(drawn <= 2.0 * hidden, "{drawn:.2} ms at 1000 drawn link objects against {hidden:.2} ms at 1000 drawn nowhere");
     });
 }
 

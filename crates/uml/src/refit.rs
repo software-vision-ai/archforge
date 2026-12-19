@@ -17,11 +17,11 @@ use serde_json::Value as Json;
 
 use crate::commands::fail;
 use crate::{
-    CLASSIFIER, ENUMERATION_LITERAL, GENERALIZATION, INSTANCE_SPECIFICATION, NAMESPACE, PROPERTY, SLOT, VALUE_SPECIFICATION, association,
-    generalization, instance_specification, instance_value, slot, typed_element,
+    CLASSIFIER, GENERALIZATION, INSTANCE_SPECIFICATION, NAMESPACE, PROPERTY, SLOT, VALUE_SPECIFICATION, association, generalization,
+    instance_specification, instance_value, slot, typed_element,
 };
 
-/// How deep a value nests in values, or a classifier's specializations are followed, at most.
+/// How deep a value nests in values, at most.
 const MAX_DEPTH: usize = 64;
 
 /// Runs the UML command `run` and then sizes each link object's card whose rows it could have
@@ -238,23 +238,35 @@ fn shown_by(store: &Store, n: Obj) -> Option<Obj> {
 /// names, as a line's old end, a node a diagram takes in, a diagram a tag lists or an object a value
 /// names. `placed` holds each object whose name or place changed, as a package renamed or a class
 /// moved: a card names a feature by its owners' names where two of its features share a name
-/// (`Work::Job::salary`), so it reads every owner above it. `diagrams` holds each diagram whose own
+/// (`Work::Job::salary`), so it reads every owner above it. `written` holds each object whose name or
+/// classifiers changed, all a value naming it writes of it. `diagrams` holds each diagram whose own
 /// setting an op changed, neither its name nor what it holds. `unties` says whether an op took a
 /// reference or an object away, which the state after the change no longer shows.
 struct Touched {
     own: BTreeSet<Obj>,
     named: BTreeSet<Obj>,
     placed: BTreeSet<Obj>,
+    written: BTreeSet<Obj>,
     diagrams: BTreeSet<Obj>,
     unties: bool,
 }
 
 impl Touched {
     fn of(store: &Store, ops: &[Op]) -> Touched {
-        let (mut own, mut named, mut placed, mut diagrams, mut unties) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new(), BTreeSet::new(), false);
+        let (mut own, mut named, mut placed, mut written, mut diagrams, mut unties) =
+            (BTreeSet::new(), BTreeSet::new(), BTreeSet::new(), BTreeSet::new(), BTreeSet::new(), false);
         let prop = |p: PropId| store.universe().prop(p);
         for op in ops {
             own.insert(op.obj());
+            let on = match op {
+                Op::Set { prop, .. } | Op::Insert { prop, .. } | Op::Remove { prop, .. } | Op::Move { prop, .. } | Op::Reorder { prop, .. } => {
+                    Some(*prop)
+                }
+                Op::Create { .. } | Op::Destroy { .. } => None,
+            };
+            if on.is_some_and(|p| p == instance_specification::CLASSIFIER || prop(p).is_some_and(|p| p.is_name)) {
+                written.insert(op.obj());
+            }
             let (changed, values): (Option<PropId>, [Option<&Value>; 2]) = match op {
                 Op::Set { prop, old, new, .. } => {
                     unties |= old.as_ref().is_some();
@@ -286,7 +298,7 @@ impl Touched {
             }
             named.extend(values);
         }
-        Touched { own, named, placed, diagrams, unties }
+        Touched { own, named, placed, written, diagrams, unties }
     }
 }
 
@@ -323,15 +335,21 @@ impl Reach {
         for o in &touched.placed {
             self.owned(store, *o);
         }
+        for o in &touched.written {
+            if store.is_alive(*o) {
+                self.named(store, *o);
+            }
+        }
         for d in &touched.diagrams {
             self.diagram(store, *d);
         }
     }
 
     /// Adds the cards that read `o`. A touched object is followed `deep` to what reads it through the
-    /// model, as an object's name reaches each link object whose end names it; an object a value
-    /// named is no change of its own, so it reaches only the cards it is part of, and a diagram it
-    /// names, as a tag that lists it, each link object's card on it.
+    /// model, as a feature reaches each object with a slot of it; an object a value named is no change
+    /// of its own, so it reaches only the cards it is part of, and a diagram it names, as a tag that
+    /// lists it, each link object's card on it. An object whose name or classifiers changed reaches
+    /// the cards whose values name it apart ([`Touched`]'s `written`).
     fn reach(&mut self, store: &Store, o: Obj, deep: bool) {
         let Ok(class) = store.class_of(o) else { return };
         if !store.is_alive(o) {
@@ -339,11 +357,7 @@ impl Reach {
         }
         let is = |kind| store.universe().conforms(class, TypeRef::Class(kind));
         if class == INSTANCE_SPECIFICATION {
-            self.instance(store, o, deep);
-        } else if class == ENUMERATION_LITERAL {
-            if deep {
-                self.named(store, o);
-            }
+            self.instance(store, o, false);
         } else if class == SLOT {
             if let Some(holder) = holder_of(store, o) {
                 self.instance(store, holder, false);
@@ -369,10 +383,10 @@ impl Reach {
                 self.feature(store, o);
             } else if class == GENERALIZATION {
                 if let Some((specific, _)) = store.container(o).ok().flatten() {
-                    self.classifier(store, specific, &mut BTreeSet::new());
+                    self.classifier(store, specific);
                 }
             } else if is(CLASSIFIER) {
-                self.classifier(store, o, &mut BTreeSet::new());
+                self.classifier(store, o);
             }
         }
     }
@@ -393,7 +407,8 @@ impl Reach {
     /// The cards of the object `o` and of what it is part of: the object or link that holds it where it
     /// is a data value, and the element it is applied to where it is a stereotype application.
     fn cards_of(&mut self, store: &Store, o: Obj) {
-        for x in [o, crate::data_values::root(store, o)] {
+        let root = crate::data_values::root(store, o);
+        for x in [o, root] {
             if crate::links::is_link_object(store, x) {
                 let (_, lines, cards) = archforge_diagram::views_of(store, x);
                 if !lines.is_empty() || !cards.is_empty() {
@@ -402,13 +417,15 @@ impl Reach {
                 self.cards.extend(cards);
             }
         }
-        if !crate::applications::is_application(store, o) {
+        // A data value a stereotype's value holds is part of the application, which its element's card
+        // writes.
+        if !crate::applications::is_application(store, root) {
             return;
         }
-        let applied = store.referring(o).filter(|(_, prop)| *prop == archforge_core::link::SOURCE);
+        let applied = store.referring(root).filter(|(_, prop)| *prop == archforge_core::link::SOURCE);
         for (link, _) in applied.collect::<Vec<_>>() {
             if let Some(element) = store.get(link, archforge_core::link::TARGET).ok().and_then(|v| v.as_ref())
-                && element != o
+                && element != root
                 && store.class_of(element).ok() == Some(INSTANCE_SPECIFICATION)
             {
                 self.cards_of(store, element);
@@ -454,21 +471,24 @@ impl Reach {
     /// The cards that read the classifier `c`: each of its instances', which a value names by its
     /// classifiers' names where it has no name of its own, each that reads a feature it types, and
     /// each that reads a classifier specializing it, whose instances inherit its features and name
-    /// them by it.
-    fn classifier(&mut self, store: &Store, c: Obj, seen: &mut BTreeSet<Obj>) {
-        if seen.len() >= MAX_DEPTH || !seen.insert(c) {
-            return;
-        }
-        let readers: Vec<_> = store.referring(c).collect();
-        for (x, prop) in readers {
-            if prop == instance_specification::CLASSIFIER {
-                self.instance(store, x, true);
-            } else if prop == typed_element::TYPE && store.class_of(x).is_ok_and(|k| store.universe().conforms(k, TypeRef::Class(PROPERTY))) {
-                self.feature(store, x);
-            } else if prop == generalization::GENERAL
-                && let Some((specific, _)) = store.container(x).ok().flatten()
-            {
-                self.classifier(store, specific, seen);
+    /// them by it, at any depth and however many specialize it, each classifier read once.
+    fn classifier(&mut self, store: &Store, c: Obj) {
+        let (mut next, mut seen) = (vec![c], BTreeSet::new());
+        while let Some(c) = next.pop() {
+            if !seen.insert(c) {
+                continue;
+            }
+            let readers: Vec<_> = store.referring(c).collect();
+            for (x, prop) in readers {
+                if prop == instance_specification::CLASSIFIER {
+                    self.instance(store, x, true);
+                } else if prop == typed_element::TYPE && store.class_of(x).is_ok_and(|k| store.universe().conforms(k, TypeRef::Class(PROPERTY))) {
+                    self.feature(store, x);
+                } else if prop == generalization::GENERAL
+                    && let Some((specific, _)) = store.container(x).ok().flatten()
+                {
+                    next.push(specific);
+                }
             }
         }
     }
