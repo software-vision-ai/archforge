@@ -438,29 +438,20 @@ pub fn grow_cards(store: &mut Store, element: Obj) -> Result<(), archforge_mof::
 /// Grows node `n`, which shows `element`, to the height of the card it draws on its diagram when
 /// it is shorter, its width kept; leaves it as it is otherwise. Only a plain card, a classifier's,
 /// which lists rows, ever grows: a package's folder, a note and an n-ary association's diamond keep
-/// their size, as does a node that draws no card. A node holds the height its own rows ask: the rows
-/// a link object's lines give back ([`rows_given_back`]) the canvas draws past it while they do, and
-/// no node holds them, so that once its lines are mended the card is back at its own size. A link
-/// object's card, placed as wide as its header, grows wider too, to show each of its own rows whole
-/// ([`archforge_diagram::figure::Card::rows_width`]), as a value set adds one (AR-946); an object's
-/// keeps its width, a long value cut, as its card was sized for it when it was placed.
+/// their size, as does a node that draws no card. A link object's card grows to its [`fitted_size`] by
+/// the one rule its size follows (`archforge_diagram::commands::fit_node`), wider too, to show each of
+/// its own rows whole, as a value set adds one, never to the rows its lines give back
+/// ([`rows_given_back`]), which the canvas draws past it (AR-946); an object's keeps its width, a long
+/// value cut, as its card was sized for it when it was placed.
 pub fn grow_node(store: &mut Store, element: Obj, n: Obj) -> Result<(), archforge_mof::Invalid> {
     let Some(d) = archforge_diagram::diagram_of(store, n) else { return Ok(()) };
+    if let Some(now) = fitted_size(store, element, d) {
+        return archforge_diagram::commands::fit_node(store, n, None, now);
+    }
     let Some(card) = card(store, element, d).filter(|c| c.tone == Tone::Plain) else { return Ok(()) };
-    let back = rows_given_back(store, element, d);
-    let needed = f64::from(card.height() - back).min(archforge_diagram::rules::MAX_SIZE);
-    let bounds = archforge_diagram::grid::bounds_of(store, n);
-    if bounds.height < needed {
+    let needed = f64::from(card.height()).min(archforge_diagram::rules::MAX_SIZE);
+    if archforge_diagram::grid::bounds_of(store, n).height < needed {
         store.set(n, archforge_diagram::node::HEIGHT, Value::Real(needed))?;
-    }
-    if !crate::links::is_link_object(store, element) {
-        return Ok(());
-    }
-    // Its own rows: those its lines give back are drawn past the node, never written into it.
-    let own = own_card(store, element, d).unwrap_or(card);
-    let wide = f64::from(own.rows_width()).ceil().min(archforge_diagram::rules::MAX_SIZE);
-    if bounds.width < wide {
-        store.set(n, archforge_diagram::node::WIDTH, Value::Real(wide))?;
     }
     Ok(())
 }
@@ -695,7 +686,13 @@ fn slot_rows(store: &Store, o: Obj, diagram: Obj, drawn_ends: &[Obj], room: &mut
     let typed = crate::slot_types::shown_among(store, diagram, &listed);
     // One more than a row holds, so that one written shorter reads as cut.
     let chars = MAX_ROW.saturating_add(1);
-    let apart = crate::objects::named_apart(store, &listed, chars);
+    let mut apart = crate::objects::named_apart(store, &listed, chars);
+    // A link object's end by its name, its role or else its type's, `Person 1 = don` (AR-946).
+    for s in &listed {
+        if let Some(f) = feature_of(*s).filter(|f| crate::links::is_end_of(store, o, *f)) {
+            apart.insert(*s, crate::objects::in_row(&crate::links::end_name(store, f), chars / 2).into_owned());
+        }
+    }
     let row = |s: Obj, named: Option<&str>| {
         let inherits = feature_of(s).is_some_and(|f| inherited.contains(&f));
         let (text, value_at) = crate::objects::slot_words(store, s, named, inherits, typed.contains(&s), chars);
@@ -782,17 +779,39 @@ fn ends_left_to_card(store: &Store, o: Obj, diagram: Obj) -> Option<Vec<Obj>> {
     (ends_drawn_as_line(store, o, diagram).len() != ends.len()).then_some(ends)
 }
 
-/// The size a new node of the object `o` takes on `diagram` when none is named: its own card's height
-/// ([`own_card`]), never the rows its lines there give back, which the canvas draws past it, and its
-/// title's width, its value's among it (AR-926), with [`OBJECT_SPARE`] between the card's insets, a
-/// whole number no less than [`OBJECT_MIN_WIDTH`] and no more than a node may be.
+/// The size a new node of the object `o` takes on `diagram` when none is named: a link object's
+/// [`fitted_size`]; any other's its card's height and its title's width, its value's among it
+/// (AR-926), with [`OBJECT_SPARE`] between the card's insets, a whole number no less than
+/// [`OBJECT_MIN_WIDTH`] and no more than a node may be, its rows cut to it as an object's card is.
 pub fn object_size(store: &Store, o: Obj, diagram: Obj) -> (f64, f64) {
+    if let Some(size) = fitted_size(store, o, diagram) {
+        return size;
+    }
+    let card = object_card(store, o, diagram);
+    (title_width(&card), f64::from(card.height()).min(MAX_SIZE))
+}
+
+/// The size a node of the link object `o` on `diagram` is stored at to show its own rows whole
+/// ([`own_card`]), the one size its card is placed at, connected, disconnected, unplaced beside and
+/// grown to (AR-946, `archforge_diagram::commands::fit`): its own rows' height, never the rows its lines
+/// there give back, which the canvas draws past it, and the width of its title ([`object_size`]) or of
+/// its widest own row ([`Card::rows_width`]), whichever is more, no more than a node may be. None for
+/// anything else: an object's card keeps the width it was placed at, a long value cut.
+pub fn fitted_size(store: &Store, o: Obj, diagram: Obj) -> Option<(f64, f64)> {
+    if store.class_of(o).ok() != Some(crate::INSTANCE_SPECIFICATION) || !crate::links::is_link_object(store, o) {
+        return None;
+    }
     let card = match ends_left_to_card(store, o, diagram) {
         Some(ends) => object_card_leaving(store, o, diagram, &ends),
         None => object_card(store, o, diagram),
     };
-    let width = f64::from(card.title.width() * OBJECT_SPARE + 2.0 * CARD_INSET).ceil();
-    (width.clamp(OBJECT_MIN_WIDTH, MAX_SIZE), f64::from(card.height()).min(MAX_SIZE))
+    let rows = f64::from(card.rows_width()).ceil().min(MAX_SIZE);
+    Some((title_width(&card).max(rows), f64::from(card.height()).min(MAX_SIZE)))
+}
+
+/// How wide an object's card is placed for its title, its value's among it ([`object_size`]).
+fn title_width(card: &Card) -> f64 {
+    f64::from(card.title.width() * OBJECT_SPARE + 2.0 * CARD_INSET).ceil().clamp(OBJECT_MIN_WIDTH, MAX_SIZE)
 }
 
 /// The height the card of the link object `l` reaches on `diagram` once each feature of its

@@ -59,7 +59,8 @@ pub(crate) fn draw_card(paint: &egui::Painter, d: &Drawing<'_>, c: &CardDrawn<'_
     // Where the preview goes: none from afar, on a card with no room for it or while another
     // figure lies wholly inside it, and then the name is in the body.
     let area = if z >= DETAIL_ZOOM { preview_area(paint, d.p, rect, z) } else { None };
-    let figures = d.boxes.iter().flat_map(|(top, _)| archforge_diagram::node_tree(d.store, *top)).map(|n| d.node_rect(n));
+    // Every figure on the diagram, nested ones among them, as drawn.
+    let figures = d.boxes.iter().map(|(n, _)| d.node_rect(*n));
     let enclosed = area.is_some_and(|area| preview_enclosed(area, figures));
     let preview_at = area.filter(|_| !enclosed);
     // Its tab, over its top left, holding its name: the name as it is typed while it is renamed.

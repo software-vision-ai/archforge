@@ -97,7 +97,9 @@ pub fn association_of<S: Reads + ?Sized>(store: &S, l: Obj) -> Option<Obj> {
     class_of_link
 }
 
-pub(crate) fn is_end_of<S: Reads + ?Sized>(store: &S, l: Obj, feature: Obj) -> bool {
+/// Whether `feature` is an end of the association of the link `l`, a link object's among them: the
+/// feature of a slot that names the object at that end.
+pub fn is_end_of<S: Reads + ?Sized>(store: &S, l: Obj, feature: Obj) -> bool {
     is_link(store, l) && association_of(store, l).is_some_and(|a| crate::nary::ends(store, a).contains(&feature))
 }
 
@@ -304,7 +306,7 @@ pub fn stale_lines(store: &Store, l: Obj) -> Vec<StaleLine> {
 /// slots taken away by `uml.slot.clear` on a link object and with the link on any other, any other
 /// shape set again whole.
 pub(crate) fn shape_refusal(store: &Store, key: &str, l: Obj, end: Obj, shape: EndShape) -> CommandError {
-    let (link, role) = (object_said(store, l), end_word(store, end));
+    let (link, role) = (object_said(store, l), end_name(store, end));
     let holds = match shape {
         EndShape::NoSlot => format!("{link} has no slot for its end {role}, where it has one naming one object"),
         EndShape::Slots(n) => format!("{link} has {n} slots for its end {role}, where it has one"),
@@ -355,7 +357,7 @@ pub(crate) fn reclassify_refusal(store: &Store, key: &str, o: Obj, to: &[Obj]) -
         (!crate::objects::instance_of(store, to, ty)).then_some((end, ty))
     })?;
     let (end, ty) = misfit;
-    let (object, end, ty) = (object_said(store, o), end_said(store, end), name_of(store, ty));
+    let (object, end, ty) = (object_said(store, o), end_name(store, end), name_of(store, ty));
     let said = format!("{object} would be no instance of {ty}, which the end {end} of its link takes; reconnect or remove the link first");
     Some(refuse(key, said).because(Reason::EndMisfit(Box::new(EndMisfit { object: object.into(), end: end.into(), ty: ty.into() }))))
 }
@@ -425,16 +427,26 @@ pub fn association_text(store: &Store, a: Obj) -> String {
     if words.iter().all(String::is_empty) { String::new() } else { words.join("/") }
 }
 
-/// An end as a refusal names it: its role, or its place among its association's ends from 0.
-fn end_said(store: &Store, end: Obj) -> String {
-    let role = name_of(store, end);
-    if !role.is_empty() {
-        return role;
+/// An end as the model's text names one, a link object's card row, `uml.slot.list` and a refusal
+/// alike (AR-946): its [`end_word`], its role or else its type's name, numbered from 1 among its
+/// association's ends whose words read alike whatever their case, `Person 1` and `Person 2` for two
+/// ends of Person with no role, as Properties numbers them; its place among the ends from 0 where it
+/// has neither, as a file may give it, which is how a command gives an end.
+pub fn end_name(store: &Store, end: Obj) -> String {
+    let word = end_word(store, end);
+    let association =
+        crate::nary::association_of_end(store, end).or_else(|| store.get(end, crate::property::ASSOCIATION).ok().and_then(|v| v.as_ref()));
+    let ends = association.map(|a| crate::nary::ends(store, a)).unwrap_or_default();
+    let Some(place) = ends.iter().position(|e| *e == end) else { return word };
+    if word.is_empty() {
+        return place.to_string();
     }
-    let place = crate::nary::association_of_end(store, end)
-        .or_else(|| store.get(end, crate::property::ASSOCIATION).ok().and_then(|v| v.as_ref()))
-        .and_then(|a| crate::nary::ends(store, a).iter().position(|e| *e == end));
-    place.map(|p| p.to_string()).unwrap_or_default()
+    let reads = word.to_lowercase();
+    let alike: Vec<Obj> = ends.into_iter().filter(|e| end_word(store, *e).to_lowercase() == reads).collect();
+    match alike.iter().position(|e| *e == end) {
+        Some(n) if alike.len() > 1 => format!("{word} {}", n + 1),
+        _ => word,
+    }
 }
 
 fn association_refusal(store: &Store, key: &str, a: Obj) -> Option<CommandError> {
@@ -462,7 +474,7 @@ fn end_refusal(store: &Store, key: &str, end: Obj, o: Obj) -> Option<CommandErro
     if takes(store, end, &crate::objects::classifiers_of(store, o)) {
         return None;
     }
-    let (object, end, ty) = (object_said(store, o), end_said(store, end), name_of(store, ty));
+    let (object, end, ty) = (object_said(store, o), end_name(store, end), name_of(store, ty));
     let said = format!("{object} is no instance of {ty}, which the end {end} takes");
     Some(refuse(key, said).because(Reason::EndMisfit(Box::new(EndMisfit { object: object.into(), end: end.into(), ty: ty.into() }))))
 }
@@ -522,10 +534,10 @@ impl Offer {
     }
 
     /// The link offered as a list of several says it: what it is of ([`association_text`]), and which
-    /// object sits at which end ([`end_word`]), as its slots will read, `father = don, son = jim`.
+    /// object sits at which end ([`end_name`]), as its slots will read, `father = don, son = jim`.
     pub fn text(&self, store: &Store) -> (String, String) {
         let ends = crate::nary::ends(store, self.association);
-        let at: Vec<String> = ends.iter().zip(&self.ends).map(|(e, o)| format!("{} = {}", end_word(store, *e), object_said(store, *o))).collect();
+        let at: Vec<String> = ends.iter().zip(&self.ends).map(|(e, o)| format!("{} = {}", end_name(store, *e), object_said(store, *o))).collect();
         (association_text(store, self.association), at.join(", "))
     }
 }
@@ -656,15 +668,15 @@ fn make(store: &mut Store, package: Obj, a: Obj, ends: &[Obj]) -> Result<Obj, Co
 /// [`SlotRule::EndShape`], where it has several slots, even onto the object there
 /// already; and under `given`, the input that gave `o`, `uml.link.reconnect`'s `object` or
 /// `uml.slot.set`'s `values`, when `o` is no object, typed as [`Reason::NotAnObject`], or no instance
-/// of the end's type, as [`Reason::EndMisfit`]. Only a card of the link whose rows the edit changed
-/// grows (`links::listing`), so one sized by hand on a diagram it left as it was keeps its size. Onto the object it holds already, only the lines that
+/// of the end's type, as [`Reason::EndMisfit`]. Each card of the link follows its own rows
+/// (`links::fit_cards`), so one sized by hand on a diagram it left as it was keeps its size. Onto the object it holds already, only the lines that
 /// end elsewhere at that end move ([`stale_lines`]), at that end alone, an n-ary link's leg that starts
 /// at another diamond back onto its own, the others as they are; with none, it changes nothing. While
 /// a binary link is drawn and another end of it has another shape, its one line can join nothing, so
 /// the end is written and every drawing of the link left as it is, its bends and the notes linked to
 /// it kept: the line is `link.end.line` at this end ([`stale_lines`]) until the other end is set, which
 /// then moves it onto both ends' cards; a card of it that lists the end, as one drawn without its line
-/// does, grows still where its rows changed. Onto the object it holds already, it then changes nothing.
+/// does, follows its own rows still. Onto the object it holds already, it then changes nothing.
 pub fn reconnect(store: &mut Store, (key, given): (&str, &str), l: Obj, end: Obj, o: Obj) -> Result<(), CommandError> {
     let held = end_object(store, l, end);
     if let Err(shape @ EndShape::Slots(_)) = held {
@@ -680,7 +692,7 @@ pub fn reconnect(store: &mut Store, (key, given): (&str, &str), l: Obj, end: Obj
     store.transaction(|st| put_end(st, l, end, o)).map_err(fail)?;
     if drawn_beside_another_shape(store, l, end) {
         // Every line stays, but a card that lists the end lists what it holds now.
-        return grow_where_changed(store, l, before);
+        return fit_cards(store, l, before);
     }
     if !is_nary(store, l) {
         return reroute_lines(store, l, Some(end), before);
@@ -695,8 +707,8 @@ pub fn reconnect(store: &mut Store, (key, given): (&str, &str), l: Obj, end: Obj
 /// back onto `l`'s diamond there, nested in another card or not
 /// (`archforge_diagram::commands::nodes_showing`), their bends dropped, and kept as they are, still
 /// found, where the diagram shows no such card; every other line, and their other side, as they are.
-/// A link object's card grows only where its rows changed, on a diagram where a side moved, so a call
-/// that moves none changes nothing.
+/// A link object's card follows its own rows ([`fit_cards`]), so a call that moves no side changes
+/// nothing.
 /// Where another end of a
 /// binary link has another shape, nothing changes, every drawing of it left as it is
 /// ([`drawn_beside_another_shape`]): setting that end moves its line onto both ends' cards.
@@ -720,33 +732,31 @@ fn mend_end(store: &mut Store, l: Obj, end: Obj, o: Obj, before: Listing) -> Res
         }
     }
     // Only a card on a diagram where a side moved lists other rows now.
-    grow_where_changed(store, l, before)
+    fit_cards(store, l, before)
 }
 
-/// What each card of the link `l` lists of its own, by its node: its rows and how many it leaves out,
-/// the rows its lines give back left out ([`crate::figures::own_card`]), as its node never holds
-/// them. An edit of its ends reads it first, so that only a card whose own rows the edit changed
-/// grows ([`grow_where_changed`]).
-pub(crate) type Listing = Vec<(Obj, Option<(Vec<Vec<archforge_diagram::figure::Row>>, usize)>)>;
+/// The size each card of the link `l` asks for its own rows, by its node
+/// ([`crate::figures::fitted_size`]): the rows its lines give back left out, as its node never holds
+/// them; none for a link that is no link object. An edit of its ends or values reads it first, so that
+/// each card follows its own rows by the one rule ([`fit_cards`]).
+pub(crate) type Listing = Vec<(Obj, Option<(f64, f64)>)>;
 
-/// What each card of the link `l` lists of its own now ([`Listing`]).
+/// The size each card of the link `l` asks now ([`Listing`]).
 pub(crate) fn listing(store: &Store, l: Obj) -> Listing {
-    let listed = |n: Obj| {
-        let d = archforge_diagram::diagram_of(store, n)?;
-        crate::figures::own_card(store, l, d).map(|c| (c.compartments, c.hidden))
-    };
-    archforge_diagram::views_of(store, l).2.into_iter().map(|n| (n, listed(n))).collect()
+    let asked = |n: Obj| crate::figures::fitted_size(store, l, archforge_diagram::diagram_of(store, n)?);
+    archforge_diagram::views_of(store, l).2.into_iter().map(|n| (n, asked(n))).collect()
 }
 
-/// Grows each card of the link `l` whose own rows differ from those it listed `before` ([`listing`])
-/// to them ([`crate::figures::grow_node`]); every other keeps its size, one a person sized by hand on
-/// a diagram the edit did not touch among them, and one whose end a line gave back until the edit
-/// mended it.
-fn grow_where_changed(store: &mut Store, l: Obj, before: Listing) -> Result<(), CommandError> {
-    let now = listing(store, l);
+/// Sizes each card of the link `l` by its own rows as they ask now, having asked as `before` said
+/// ([`listing`]), by the one rule (`archforge_diagram::commands::fit_node`): one whose rows ask what
+/// they did keeps its size, one a person sized by hand on a diagram the edit did not touch among them,
+/// and one whose end a line gave back until the edit mended it; one at the size its rows asked follows
+/// them; one sized by hand only grows to them.
+pub(crate) fn fit_cards(store: &mut Store, l: Obj, before: Listing) -> Result<(), CommandError> {
     for (n, was) in before {
-        if now.iter().any(|(m, listed)| *m == n && *listed != was) {
-            crate::figures::grow_node(store, l, n).map_err(fail)?;
+        let Some(d) = archforge_diagram::diagram_of(store, n).filter(|_| store.is_alive(n)) else { continue };
+        if let Some(now) = crate::figures::fitted_size(store, l, d) {
+            archforge_diagram::commands::fit_node(store, n, was, now).map_err(fail)?;
         }
     }
     Ok(())
@@ -769,16 +779,15 @@ fn drawn_beside_another_shape(store: &Store, l: Obj, end: Obj) -> bool {
 /// names now, nested in another card or not, its bends dropped where a side moves: a side at a card of
 /// that object already stays, and so does one whose object its diagram shows no card of, still found
 /// as `link.end.line` ([`stale_lines`]), but at the end `edited`, just set, whose line goes then, as
-/// the diagram does not show what it joins. Every line goes where an end names no object, as once
-/// `uml.slot.clear` takes an end; a link object's card then grows to list the ends its line no longer
-/// says, where its rows changed since `before` ([`listing`]), every other card keeping its size.
+/// the diagram does not show what it joins. Where an end names no object, as once `uml.slot.clear`
+/// takes an end, every line stays as it is, its bends and the notes linked to it kept, as at an end of
+/// any other shape: it is `link.end.line` at that end until the end is set, which mends it there in
+/// place (AR-946). A link object's card follows its own rows where they changed since `before`
+/// ([`listing`]), every other card keeping its size.
 pub(crate) fn reroute_lines(store: &mut Store, l: Obj, edited: Option<Obj>, before: Listing) -> Result<(), CommandError> {
     use archforge_diagram::edge;
     let Some((from, to)) = line_ends(store, l) else {
-        for e in archforge_diagram::views_of(store, l).1 {
-            archforge_diagram::destroy_edge_with_links(store, e).map_err(fail)?;
-        }
-        return grow_where_changed(store, l, before);
+        return fit_cards(store, l, before);
     };
     let ends = association_of(store, l).map(|a| crate::nary::ends(store, a)).unwrap_or_default();
     for line in archforge_diagram::views_of(store, l).1 {
@@ -808,7 +817,7 @@ pub(crate) fn reroute_lines(store: &mut Store, l: Obj, edited: Option<Obj>, befo
             store.destroy(w).map_err(fail)?;
         }
     }
-    grow_where_changed(store, l, before)
+    fit_cards(store, l, before)
 }
 
 // The commands.
@@ -895,7 +904,7 @@ fn ends_given(store: &Store, p: &Params, a: Obj) -> Result<Vec<Obj>, CommandErro
         let (at, end) = end_given(store, KEY, a, &members, &map["end"])?;
         let o = object_given(store, KEY, &map["object"])?;
         if placed.get_mut(at).and_then(|p| p.replace(o)).is_some() {
-            let name = end_said(store, end);
+            let name = end_name(store, end);
             return Err(
                 refuse(KEY, format!("the end {name} is given twice; give each end one object")).because(Reason::NamedTwice { kind: "end", name })
             );

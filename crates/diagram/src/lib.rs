@@ -114,6 +114,12 @@ pub trait DiagramView: archforge_engine::View<Store> {
     fn own_card(&self, store: &Store, element: Obj, diagram: Obj) -> Option<figure::Card> {
         self.card(store, element, diagram)
     }
+    /// The size a node of `element` on `diagram` is stored at to show its own rows whole
+    /// ([`crate::Notation::fitted_size`]); none, as by default, where nothing sizes it by them.
+    fn fitted_size(&self, store: &Store, element: Obj, diagram: Obj) -> Option<(f64, f64)> {
+        let _ = (store, element, diagram);
+        None
+    }
 }
 
 /// A universe of the diagram metamodel and the metamodels given.

@@ -656,7 +656,7 @@ fn diagram_unplace<V: DiagramView>(ctx: &mut C<'_, V>, p: &Params) -> R {
     lines.sort();
     lines.dedup();
     going.extend_from_slice(&lines);
-    let asked = cards_of_lines(ctx.doc, &*ctx.view, &going);
+    let before = fitting_of_lines(ctx.doc, &*ctx.view, &going);
     let gone = ctx
         .doc
         .transaction(|st| {
@@ -674,7 +674,7 @@ fn diagram_unplace<V: DiagramView>(ctx: &mut C<'_, V>, p: &Params) -> R {
             Ok(gone)
         })
         .map_err(fail)?;
-    grow_where_lines_went(ctx.doc, &*ctx.view, asked).map_err(fail)?;
+    fit_all(ctx.doc, &*ctx.view, before).map_err(fail)?;
     Ok(json!({ "removed": gone }))
 }
 
@@ -780,12 +780,14 @@ pub fn check_line<V: DiagramView>(view: &V, store: &Store, at: Placement, elemen
 pub fn draw_line<V: DiagramView>(view: &V, store: &mut Store, at: Placement, element: Obj) -> Result<Obj, CommandError> {
     check_edge(view, store, at.diagram, &kind_of(store, at.diagram), Some(element), at.source, at.target)?;
     let named = view.text_slots(store.class_of(element).map_err(fail)?).contains(&"name");
+    let before = fitting(store, view, at.diagram, element);
     store
         .transaction(|st| {
             let e = new_edge(st, at.diagram, Some(element), at.source, at.target)?;
             if named {
                 new_label(st, e, "name", LabelPlace::Middle, (0.0, 0.0))?;
             }
+            fit_all(st, view, before)?;
             Ok(e)
         })
         .map_err(fail)
@@ -798,7 +800,9 @@ fn diagram_connect<V: DiagramView>(ctx: &mut C<'_, V>, p: &Params) -> R {
     let target = node_in(ctx.doc, p, "target", d)?;
     let element = if str_of(p, "element").is_empty() { None } else { Some(any_of(ctx.doc, p, "element")?) };
     check_edge(&*ctx.view, ctx.doc, d, &kind, element, source, target)?;
+    let before = element.map(|o| fitting(ctx.doc, &*ctx.view, d, o)).unwrap_or_default();
     let e = new_edge(ctx.doc, d, element, source, target).map_err(fail)?;
+    fit_all(ctx.doc, &*ctx.view, before).map_err(fail)?;
     select(ctx, vec![e]);
     Ok(json!({ "id": uuid_of(ctx.doc, e)? }))
 }
@@ -829,6 +833,8 @@ fn diagram_connect_all<V: DiagramView>(ctx: &mut C<'_, V>, p: &Params) -> R {
             missing.push((o, *s, *t));
         }
     }
+    let before: Vec<(Obj, Option<(f64, f64)>)> = missing.iter().flat_map(|(o, _, _)| fitting(ctx.doc, &*ctx.view, d, *o)).collect();
+    let view = &*ctx.view;
     let added = ctx
         .doc
         .transaction(|st| {
@@ -836,6 +842,7 @@ fn diagram_connect_all<V: DiagramView>(ctx: &mut C<'_, V>, p: &Params) -> R {
             for (o, s, t) in &missing {
                 edges.push(new_edge(st, d, Some(*o), *s, *t)?);
             }
+            fit_all(st, view, before)?;
             Ok(edges)
         })
         .map_err(fail)?;
@@ -846,71 +853,78 @@ fn diagram_connect_all<V: DiagramView>(ctx: &mut C<'_, V>, p: &Params) -> R {
 
 fn diagram_disconnect<V: DiagramView>(ctx: &mut C<'_, V>, p: &Params) -> R {
     let e = one_of(ctx.doc, p, "edge", EDGE, "an edge")?;
-    let asked = cards_of_lines(ctx.doc, &*ctx.view, &[e]);
+    let before = fitting_of_lines(ctx.doc, &*ctx.view, &[e]);
     let gone = crate::destroy_edge_with_links(ctx.doc, e).map_err(fail)?;
-    grow_where_lines_went(ctx.doc, &*ctx.view, asked).map_err(fail)?;
+    fit_all(ctx.doc, &*ctx.view, before).map_err(fail)?;
     Ok(json!({ "removed": gone }))
 }
 
-/// What a card lists: its compartments' rows, and the rows it leaves out.
-type Listed = (Vec<Vec<crate::figure::Row>>, usize);
-
-/// What `card` lists.
-fn listed(card: crate::figure::Card) -> Listed {
-    (card.compartments, card.hidden)
-}
-
-/// A card a line's element draws on the line's diagram, as it was while the line was there.
-struct Asked {
-    node: Obj,
-    /// The height its card asked.
-    asks: f64,
-    /// The height the canvas drew it at ([`crate::figure::Card::drawn_height`]).
-    drawn: f64,
-    /// Its own rows ([`DiagramView::own_card`]), those its lines gave back left out.
-    own: Option<Listed>,
-}
-
-/// The cards on its diagram of what each edge of `lines` shows, as they are while the edge is drawn.
-fn cards_of_lines<V: DiagramView>(store: &Store, view: &V, lines: &[Obj]) -> Vec<Asked> {
-    let mut out: Vec<Asked> = Vec::new();
+/// The nodes on their diagrams of what each of `lines` shows, each with the size its own rows ask
+/// there now ([`DiagramView::fitted_size`]), read before a command changes what the lines say, for
+/// [`fit_all`] to size them after.
+fn fitting_of_lines<V: DiagramView>(store: &Store, view: &V, lines: &[Obj]) -> Vec<(Obj, Option<(f64, f64)>)> {
+    let mut out: Vec<(Obj, Option<(f64, f64)>)> = Vec::new();
     for e in lines {
         let (Some(element), Some(d)) = (element_of(store, *e, edge::ELEMENT), diagram_of(store, *e)) else { continue };
-        let Some(card) = view.card(store, element, d) else { continue };
-        let (asks, back) = (f64::from(card.height()), f64::from(view.card_rows_given_back(store, element, d)));
-        let own = view.own_card(store, element, d).map(listed);
-        let drawn = |n: Obj| card.drawn_height(crate::grid::bounds_of(store, n).height, back, 1.0);
-        out.extend(nodes_showing(store, d, element).into_iter().map(|node| Asked { node, asks, drawn: drawn(node), own: own.clone() }));
+        out.extend(fitting(store, view, d, element));
     }
-    out.sort_by_key(|a| a.node);
-    out.dedup_by_key(|a| a.node);
+    out.sort_by_key(|(n, _)| *n);
+    out.dedup_by_key(|(n, _)| *n);
     out
 }
 
-/// Grows each card of `asked` still drawn whose own rows ([`DiagramView::own_card`]) the lines gone
-/// changed, as a line that said some of its rows leaves them to the card; its width is kept. A card
-/// whose own rows are those it had keeps its size, the height a user gave it among it, even where a
-/// line gone gave rows back that a line still there says. One that asks for more height now than it
-/// did with the line grows to it; one that asks no more keeps the height it was drawn at, up to what
-/// it asks: a card the canvas drew taller than its node, for rows a line gave back, keeps them in sight
-/// once the line is gone. A node holds the user's own height alone: the rows its lines still there
-/// give back ([`DiagramView::card_rows_given_back`]) the canvas draws past it, and the node never
-/// holds them, so that once those lines are mended the card is back at its own size.
-fn grow_where_lines_went<V: DiagramView>(store: &mut Store, view: &V, asked: Vec<Asked>) -> Result<(), Invalid> {
-    for Asked { node: n, asks: before, drawn, own } in asked {
+/// The nodes of `element` on the diagram `d`, nested ones included, each with the size its own rows
+/// ask now ([`DiagramView::fitted_size`]); none where nothing sizes it by them.
+fn fitting<V: DiagramView>(store: &Store, view: &V, d: Obj, element: Obj) -> Vec<(Obj, Option<(f64, f64)>)> {
+    match view.fitted_size(store, element, d) {
+        Some(asked) => nodes_showing(store, d, element).into_iter().map(|n| (n, Some(asked))).collect(),
+        None => Vec::new(),
+    }
+}
+
+/// Sizes each node of `before`, still drawn, by its own rows as they ask now ([`fit_node`]), each with
+/// the size they asked before the command.
+fn fit_all<V: DiagramView>(store: &mut Store, view: &V, before: Vec<(Obj, Option<(f64, f64)>)>) -> Result<(), Invalid> {
+    for (n, was) in before {
         let (Some(element), Some(d)) = (store.is_alive(n).then(|| element_of(store, n, node::ELEMENT)).flatten(), diagram_of(store, n)) else {
             continue;
         };
-        if view.own_card(store, element, d).map(listed) == own {
-            continue;
+        if let Some(now) = view.fitted_size(store, element, d) {
+            fit_node(store, n, was, now)?;
         }
-        let Some(card) = view.card(store, element, d) else { continue };
-        let needed = f64::from(card.height()).min(rules::MAX_SIZE);
-        let back = f64::from(view.card_rows_given_back(store, element, d));
-        let keep = if needed > before { needed } else { drawn.min(needed) } - back;
-        if crate::grid::bounds_of(store, n).height < keep {
-            store.set(n, node::HEIGHT, Value::Real(keep))?;
-        }
+    }
+    Ok(())
+}
+
+/// The one rule a node sized by its own rows follows as they change (AR-946), each of its width and
+/// height on its own, `stored` being what the node holds: as it is where the rows ask what they did
+/// (`was`); what they ask `now` where the node was at what they asked, so a card the rows sized follows
+/// them, taller or shorter, wider or narrower, as a line comes to say rows for it or goes; and else
+/// the larger of the two, so a size given by hand is never made smaller and grows only to show the
+/// rows whole. With no `was`, as for a value set, it only grows. A node is placed at `now`
+/// ([`DiagramView::new_size`]), which is no larger than a node may be.
+pub fn fit(stored: (f64, f64), was: Option<(f64, f64)>, now: (f64, f64)) -> (f64, f64) {
+    let one = |stored: f64, was: Option<f64>, now: f64| match was {
+        Some(was) if (was - now).abs() < FIT_SLACK => stored,
+        Some(was) if (stored - was).abs() < FIT_SLACK => now,
+        _ => stored.max(now),
+    };
+    (one(stored.0, was.map(|w| w.0), now.0), one(stored.1, was.map(|w| w.1), now.1))
+}
+
+/// How near two sizes are taken as one by [`fit`]: less than half a unit, as a resize rounds.
+const FIT_SLACK: f64 = 0.5;
+
+/// Writes the node `n` at the size [`fit`] gives it, its own rows having asked `was` and asking `now`;
+/// leaves it as it is where that is its size.
+pub fn fit_node(store: &mut Store, n: Obj, was: Option<(f64, f64)>, now: (f64, f64)) -> Result<(), Invalid> {
+    let b = crate::grid::bounds_of(store, n);
+    let (width, height) = fit((b.width, b.height), was, now);
+    if width != b.width {
+        store.set(n, node::WIDTH, Value::Real(width))?;
+    }
+    if height != b.height {
+        store.set(n, node::HEIGHT, Value::Real(height))?;
     }
     Ok(())
 }

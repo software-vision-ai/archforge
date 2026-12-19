@@ -2902,24 +2902,29 @@ its class. *don* works for *acme* as a *Job* with a *salary*. Draw it with the *
 link: the association class is among the associations that fit, and its link comes with a card above
 the line's middle, tied to the line by a dashed line as the association class's card is to its own.
 Where a card already stands there, as above two objects one over the other, the card goes beside them.
-The card says **Link object** over `: Job`, and lists the values that you give it. It is placed as
-wide as its header and widens, as it grows taller, to show each value you set whole, such as
-`salary = 52000`; one undo takes the value and the size back. A card you made wider keeps its width.
-An object's card keeps the width it was placed at, as [Objects on a diagram](#objects-on-a-diagram)
-says.
+The card says **Link object** over `: Job`, and lists the values that you give it. It is sized to
+show its rows whole: it is placed as wide and as tall as they ask, such as `salary = 52000`, and
+follows them as they change, when you set a value or its line comes or goes, wider or narrower,
+taller or shorter; one undo takes the change and the size back. A card you sized yourself is never
+made smaller than you made it, and grows only to show its rows. An object's card keeps the width it
+was placed at, as [Objects on a diagram](#objects-on-a-diagram) says.
 
 <!-- picture: workspace-link-object light | The association class Job between Person and Company with its card above, and under it don : Person and acme : Company joined by a line, its card Link object : Job with salary = 52000 above the line, tied to its middle by a dashed line -->
 
 Select the link object to give it values: its **Properties** are an object's, with a row for each
-attribute of its class and for each end. Set an end to another object and the line moves there on every
-diagram; clear an end and the line goes, as it has nothing to join. While the line joins its objects,
-the card lists the class's attributes alone; without the line, it lists the ends too. An end that
-a file gives two objects stays on the card with both, so that you see what to clear before you set it.
+attribute of its class and for each end, named by its role, or else by its class, numbered where two
+ends have the same class, as *Person, 1 of 2*. Each end holds one object, which you pick from a list.
+Set an end to another object and the line moves there on every diagram. Clear an end and the line
+stays where it is, with its bends and the notes linked to it, and gets a badge, as it no longer joins
+what its end names; set the end again and the line moves onto that object's card. While the line
+joins its objects, the card lists the class's attributes alone; without the line, it lists the ends
+too. An end that a file gives two objects stays on the card with both, so that you see what to clear
+before you set it.
 
 Models lists a link object once, as an object, `: Job`. Drag it from **Models** onto a diagram to get its
 card, with its line between the objects that the diagram shows. Taking its card off a diagram takes its
 line too, as for an association class. Deleting it takes both, and so does deleting an object at one
-of its ends. Without its card, its line names it, `: Job` underlined at the middle, as a link's name
+of its ends; either way, a link that has the link object at an end goes with it. Without its card, its line names it, `: Job` underlined at the middle, as a link's name
 rule says.
 
 ### When an example no longer fits its classes
@@ -2959,7 +2964,8 @@ you add it here or Chat or another tool does, and one undo takes the growth back
 A card is never made shorter for you: one you made shorter by hand stays so until a member of its
 class is next added or edited (moving a member leaves it as it is), and says how many rows it
 cannot show, such as `+ 2 more literals`. An enumeration holds at most 256 literals; past that, a
-new one is refused and the reason says so.
+new one is refused and the reason says so. A link object's card is the one card that follows its
+rows both ways, as [Link objects](#link-objects) says.
 
 ### Removing and deleting
 

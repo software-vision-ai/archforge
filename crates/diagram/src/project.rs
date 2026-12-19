@@ -119,6 +119,14 @@ pub trait Notation: Send + Sync + 'static {
     fn own_card(&self, store: &Store, element: Obj, diagram: Obj) -> Option<Card> {
         self.card(store, element, diagram)
     }
+    /// The width and height a node of `element` on `diagram` is stored at to show its own rows
+    /// ([`own_card`](Self::own_card)) whole, where the notation sizes a node by them: it is placed at
+    /// that size, and as the rows change, a node at it follows them and one sized otherwise only grows
+    /// to them ([`crate::commands::fit`]). None by default, the node keeping the size it has.
+    fn fitted_size(&self, store: &Store, element: Obj, diagram: Obj) -> Option<(f64, f64)> {
+        let _ = (store, element, diagram);
+        None
+    }
     /// The element that owns `element` as a nested member, its node tied to `element`'s by a line
     /// ending in ⊕ at it where a diagram shows both, worked out from the model, never stored: a
     /// nested classifier's owner (AR-132). None for an element nested in nothing.
@@ -640,6 +648,10 @@ impl DiagramView for ProjectView {
 
     fn own_card(&self, store: &Store, element: Obj, diagram: Obj) -> Option<crate::figure::Card> {
         self.of_element(store, element)?.own_card(store, element, diagram)
+    }
+
+    fn fitted_size(&self, store: &Store, element: Obj, diagram: Obj) -> Option<(f64, f64)> {
+        self.of_element(store, element)?.fitted_size(store, element, diagram)
     }
 }
 

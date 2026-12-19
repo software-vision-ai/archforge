@@ -390,9 +390,15 @@ fn read_back_as(store: &Store, feature: Obj, v: Obj, chars: usize) -> ReadBack {
     }
 }
 
+/// The feature `f` of the object `o` as a refusal or a read names it: a link object's end by its name
+/// ([`crate::links::end_name`]), its role or else its type's, any other by its name or its id.
+fn feature_said(store: &Store, o: Obj, f: Obj) -> String {
+    if crate::links::is_end_of(store, o, f) { crate::links::end_name(store, f) } else { name_or_id(store, f) }
+}
+
 /// The refusal of `o` holding `n` slots for `feature`, where an object has one.
 fn has_several(store: &Store, o: Obj, feature: Obj, n: usize) -> CommandError {
-    let name = name_or_id(store, feature);
+    let name = feature_said(store, o, feature);
     refused(store, o, &name, SlotRule::HasSeveral, |object| {
         format!("{object} has {n} slots for {name}, where an object has one; take them away with uml.slot.clear first")
     })
@@ -433,7 +439,7 @@ pub fn set_slot(store: &mut Store, o: Obj, feature: Obj, values: &[Given]) -> Re
             && want.get(at).copied().flatten().is_none()
         {
             let id = data.kept.and_then(|n| store.uuid(n).ok()).map(|u| u.to_string()).unwrap_or_default();
-            return Err(ValueProblem::NotHeld(id).refusal_named(store, name_or_id(store, feature)));
+            return Err(ValueProblem::NotHeld(id).refusal_named(store, feature_said(store, o, feature)));
         }
     }
     let mut rest = free.into_iter();
@@ -507,7 +513,9 @@ fn feature_named(store: &Store, o: Obj, may: &[Obj], wanted: &str) -> Result<Opt
     }
     let left = once(slots(store, o).into_iter().filter_map(|s| feature_of(store, s)));
     match [may, &left].into_iter().map(|all| named(store, all, wanted)).find(|found| !found.is_empty()).as_deref() {
-        None => Ok(None),
+        // A link object's end by the name uml.slot.list gives it, its type's where it has no role,
+        // `Person 1` (AR-946).
+        None => Ok(may.iter().copied().find(|f| crate::links::is_end_of(store, o, *f) && crate::links::end_name(store, *f) == wanted)),
         Some([f]) => Ok(Some(*f)),
         Some(several) => {
             let name = several.first().map(|f| name_of(store, *f)).unwrap_or_default();
@@ -599,9 +607,12 @@ fn slot_set(ctx: &mut C<'_>, p: &Params) -> R {
         true => e.refusal_named(store, format!("{}.{}", said_as(store, o), name_of(store, feature))),
         false => e.refusal(store, feature),
     })?;
-    let s = set_slot(store, o, feature, &values)?;
     let shown = crate::data_values::root(store, o);
+    // A link object's cards follow their own rows (AR-946); any other card grows to show its rows.
+    let before = crate::links::listing(store, shown);
+    let s = set_slot(store, o, feature, &values)?;
     crate::figures::grow_cards(store, shown).map_err(fail)?;
+    crate::links::fit_cards(store, shown, before)?;
     Ok(
         json!({ "id": uuid_of(store, o)?, "slot": uuid_of(store, s)?, "values": values_json(store, feature, values_of(store, s), crate::data_values::MAX_DEPTH) }),
     )
@@ -634,16 +645,18 @@ fn end_object(store: &Store, end: Obj, text: &str) -> Result<Obj, ValueProblem> 
 /// multiplicity, which counts the links at an object ([`end_object`]); the object it names now given
 /// by its id alone ([`kept_objects`]) kept, its lines mended.
 fn set_end(store: &mut Store, l: Obj, end: Obj, given: &[Item]) -> R {
+    // Said by its name, its role or else its type's.
+    let refused = |problem: ValueProblem| problem.refusal_named(store, crate::links::end_name(store, end));
     let text = match given {
         [Item::Text(text)] => text,
         // An id alone that names no object the end holds now, and fields, which name no object.
-        [Item::Held(id)] => return Err(ValueProblem::NotHeld(short(id)).refusal(store, end)),
-        [item @ Item::Fields { .. }] => return Err(ValueProblem::NoObject(item.said()).refusal(store, end)),
+        [Item::Held(id)] => return Err(refused(ValueProblem::NotHeld(short(id)))),
+        [item @ Item::Fields { .. }] => return Err(refused(ValueProblem::NoObject(item.said()))),
         // Every value given counts, a null too; a lone null names no object, so it gives none.
-        [Item::Null] => return Err(ValueProblem::Count(0, 1, Some(1)).refusal(store, end)),
-        _ => return Err(ValueProblem::Count(given.len(), 1, Some(1)).refusal(store, end)),
+        [Item::Null] => return Err(refused(ValueProblem::Count(0, 1, Some(1)))),
+        _ => return Err(refused(ValueProblem::Count(given.len(), 1, Some(1)))),
     };
-    let object = end_object(store, end, text).map_err(|e| e.refusal(store, end))?;
+    let object = end_object(store, end, text).map_err(refused)?;
     crate::links::reconnect(store, ("feature", "values"), l, end, object)?;
     let held = crate::links::end_held(store, l, end).map_err(|shape| crate::links::shape_refusal(store, "feature", l, end, shape))?;
     let values = values_json(store, end, values_of(store, held.slot), crate::data_values::MAX_DEPTH);
@@ -686,7 +699,7 @@ fn held_param(store: &Store, p: &Params, o: Obj, why: SlotRule, nothing: &str) -
     let found = feature_named(store, o, &slottable_features(store, &classifiers_of(store, o)), wanted)?;
     let held = found.map(|f| slots_for(store, o, f)).unwrap_or_default();
     if held.is_empty() {
-        let name = found.map_or_else(|| short(wanted), |f| name_or_id(store, f));
+        let name = found.map_or_else(|| short(wanted), |f| feature_said(store, o, f));
         return Err(refused(store, o, &name, why, |object| format!("{object} has no slot for {name}, so there is {nothing}")));
     }
     Ok(held)
@@ -699,13 +712,16 @@ fn slot_clear(ctx: &mut C<'_>, p: &Params) -> R {
     let o = object_param(store, p)?;
     let held = held_param(store, p, o, SlotRule::HasNone, "nothing to clear")?;
     let an_end = held.iter().any(|s| feature_of(store, *s).is_some_and(|f| crate::links::is_end_of(store, o, f)));
-    // What the link object's cards list, read only when an end goes, which reroutes its lines.
-    let before = an_end.then(|| crate::links::listing(store, o));
+    // What a link object's cards ask for their own rows, which they follow (AR-946).
+    let shown = crate::data_values::root(store, o);
+    let before = crate::links::listing(store, shown);
     for s in held {
         crate::data_values::destroy(store, s).map_err(fail)?;
     }
-    if let Some(before) = before {
+    if an_end {
         crate::links::reroute_lines(store, o, None, before)?;
+    } else {
+        crate::links::fit_cards(store, shown, before)?;
     }
     Ok(json!({ "id": uuid_of(store, o)? }))
 }
@@ -825,11 +841,13 @@ fn slot_list(ctx: &mut C<'_>, p: &Params) -> R {
     let o = object_param(store, p)?;
     let on = if text(p, "diagram").is_empty() { None } else { Some(diagram_of_param(store, p, o)?) };
     let named = |o: Obj| json!({ "id": uuid_of(store, o).unwrap_or_default(), "name": name_of(store, o) });
+    // A link object's end by its name, its role or else its type's (AR-946).
+    let said = |f: Obj| if crate::links::is_end_of(store, o, f) { crate::links::end_name(store, f) } else { name_of(store, f) };
     let row = |l: Listed| {
         let f = l.feature;
         let (lower, upper) = crate::modifiers::bounds(store, f);
         let mut row = json!({
-            "id": uuid_of(store, f).unwrap_or_default(), "name": name_of(store, f), "classifier": owner_of(store, f).map(named),
+            "id": uuid_of(store, f).unwrap_or_default(), "name": said(f), "classifier": owner_of(store, f).map(named),
             "type": one(store, f, typed_element::TYPE).map(named), "multiplicity": bounds_text(lower, upper),
             "inherited": l.inherited, "slottable": l.slottable, "slots": l.slots.len(),
             "values": if l.slots.is_empty() { Json::Null } else { values_json(store, f, l.values, crate::data_values::MAX_DEPTH) },
@@ -846,7 +864,7 @@ fn slot_list(ctx: &mut C<'_>, p: &Params) -> R {
 /// The lines `uml.slot.set` and `uml.slot.clear` say their object and feature with.
 macro_rules! slot_lines {
     () => {
-        "object: string; the object's id, a link object's among them, whose end takes one object, written whole, and whose line follows an end set or cleared on every diagram, an end with several slots refused as link.end.shape until uml.slot.clear takes them, never a link's of an association, a stereotype application's or a literal's, or a data value's, as uml.slot.list gives it in a value, to reach one of its fields\nfeature: string; the attribute, as uml.slot.list gives it: its id, or its name while one alone has it"
+        "object: string; the object's id, a link object's among them, whose end takes one object, written whole, and whose line follows an end set on every diagram and stays where it is while an end is cleared, found as link.end.line until the end is set again, an end with several slots refused as link.end.shape until uml.slot.clear takes them, never a link's of an association, a stereotype application's or a literal's, or a data value's, as uml.slot.list gives it in a value, to reach one of its fields\nfeature: string; the attribute, as uml.slot.list gives it: its id, or its name while one alone has it, a link object's end by its role or else its type's name, numbered where two read alike, Person 1"
     };
 }
 
@@ -896,7 +914,7 @@ pub fn specs() -> Vec<CommandSpec<Store, ProjectView>> {
             "List slots",
             &["Object", "Slot", "Value"],
             None,
-            "object: string; the object's id, or a data value's, as a value gives it; every attribute it may have values for, its classifiers' own first, then those they inherit, the nearest first, each with its id, its name, the classifier that owns it and its type as {id, name}, its multiplicity, whether it is inherited, how many slots the object has for it, one at most unless a file or a merge gave more, and its values: null when it has no slot, else a list of each as it is typed, an object as {id, name}, its header for its name when it has none, : Person, a data value as {id, fields}, its fields by name with their values listed alike, null for an explicit null and {kind, text} for a value nothing typed gives back, such as an Expression; then each attribute a slot is left over for, though its classifiers no longer have it, with slottable false: uml.slot.clear takes it away\ndiagram: string = \"\"; the id of a UML structure diagram that shows the object, to say besides, in type_shown, whether that diagram is set to show each attribute's type, as uml.slot.show-type sets it; false for one without a type, and kept while the card has no room for the row",
+            "object: string; the object's id, or a data value's, as a value gives it; every attribute it may have values for, its classifiers' own first, then those they inherit, the nearest first, each with its id, its name, a link object's end's its role or else its type's, numbered where two read alike, Person 1, the classifier that owns it and its type as {id, name}, its multiplicity, whether it is inherited, how many slots the object has for it, one at most unless a file or a merge gave more, and its values: null when it has no slot, else a list of each as it is typed, an object as {id, name}, its header for its name when it has none, : Person, a data value as {id, fields}, its fields by name with their values listed alike, null for an explicit null and {kind, text} for a value nothing typed gives back, such as an Expression; then each attribute a slot is left over for, though its classifiers no longer have it, with slottable false: uml.slot.clear takes it away\ndiagram: string = \"\"; the id of a UML structure diagram that shows the object, to say besides, in type_shown, whether that diagram is set to show each attribute's type, as uml.slot.show-type sets it; false for one without a type, and kept while the card has no room for the row",
             has_objects,
             slot_list
         ),

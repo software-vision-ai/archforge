@@ -805,6 +805,10 @@ pub struct Drawing<'a> {
     /// routes do ([`grid`]), and where each line's ends sit along their sides: worked out once a frame.
     pub boxes: Vec<(Obj, archforge_diagram::Rect)>,
     pub spreads: std::collections::HashMap<Obj, (f64, f64)>,
+    /// Each of `boxes` by its node, where it is drawn in diagram coordinates and on screen
+    /// ([`drawn_node`]), worked out once a frame: what [`Drawing::node_rect`],
+    /// [`Drawing::model_rect`] and a line's route read, so no node is measured again (AR-946).
+    pub drawn: std::collections::HashMap<Obj, (archforge_diagram::Rect, Rect)>,
     /// The line under the pointer, drawn with a halo so its route reads.
     pub hovered: Option<Obj>,
     /// A drag under way: a cardinality text's line, end and centre, or a line's route with a
@@ -837,8 +841,21 @@ pub struct Drawing<'a> {
 impl Drawing<'_> {
     /// Where the node `n` is drawn on screen ([`node_rect`]): the one rect its card is painted, hit
     /// and ringed in, and what the kinds draw on it, a line's tie to it and a title beside it take.
+    /// Read from [`Drawing::drawn`]; a node it does not hold is measured.
     pub fn node_rect(&self, n: Obj) -> Rect {
-        node_rect(self.store, self.notations, self.view, self.overrides, n)
+        match self.drawn.get(&n) {
+            Some((_, on_screen)) => *on_screen,
+            None => node_rect(self.store, self.notations, self.view, self.overrides, n),
+        }
+    }
+
+    /// Where the node `n` is drawn in diagram coordinates ([`model_rect`]), which its lines are
+    /// routed from. Read from [`Drawing::drawn`]; a node it does not hold is measured.
+    pub fn model_rect(&self, n: Obj) -> archforge_diagram::Rect {
+        match self.drawn.get(&n) {
+            Some((at, _)) => *at,
+            None => model_rect(self.store, self.notations, self.view, self.overrides, n),
+        }
     }
 
     /// The kinds asked in turn what they draw of a card or a line, and the links between nodes: the
@@ -1166,6 +1183,36 @@ pub fn current_grid(state: &State, session: &Session, d: Obj) -> Arc<Grid> {
 /// What [`grid`] reads of `session` for diagram `d` ([`GridKey`]).
 fn grid_key(session: &Session, d: Obj) -> GridKey {
     GridKey { history: session.history(), changes: session.doc().changes(), diagram: d }
+}
+
+/// Where the node `n` is drawn in a frame, measured once ([`Drawing::drawn`]): in diagram coordinates
+/// ([`model_rect`]) and on screen ([`node_rect`]). A node no gesture previews is read from `grid`, the
+/// index of the diagram at the store's state ([`grid`], [`kept_grid`]), which holds it where it is
+/// drawn, so it is measured only when the index is built; one a gesture previews, whose preview is
+/// the frame's own, is measured once a frame.
+pub fn drawn_node(
+    store: &Store,
+    notations: &archforge_diagram::ProjectView,
+    view: &View,
+    overrides: &std::collections::BTreeMap<Uuid, Rect>,
+    grid: &Grid,
+    n: Obj,
+) -> (archforge_diagram::Rect, Rect) {
+    match store.uuid(n).ok().and_then(|id| overrides.get(&id).copied()) {
+        None => {
+            let at = grid.rect(n).unwrap_or_else(|| archforge_diagram::grid::drawn_bounds(store, notations, n));
+            (at, view.rect(&at))
+        }
+        Some(preview) => {
+            let at = model_rect(store, notations, view, overrides, n);
+            // The preview itself, taller only where the rows its lines give back draw past it.
+            let mut on_screen = preview;
+            if at.height > f64::from(preview.height() / view.zoom) {
+                on_screen.max.y = preview.top() + (at.height * f64::from(view.zoom)) as f32;
+            }
+            (at, on_screen)
+        }
+    }
 }
 
 /// A node's rectangle in diagram coordinates where it is drawn ([`node_rect`]), turned back from the
@@ -1624,7 +1671,7 @@ pub fn edge_points(d: &Drawing<'_>, e: Obj) -> Option<Vec<Pos2>> {
     } else if let Some(route) = dragged {
         route.iter().map(|(x, y)| view.to_screen(*x, *y)).collect()
     } else {
-        let rect_of = |n: Obj| model_rect(store, d.notations, view, d.overrides, n);
+        let rect_of = |n: Obj| d.model_rect(n);
         let via: Vec<(f64, f64)> = refs(store, e, edge::WAYPOINT).into_iter().map(|w| (real(store, w, point::X), real(store, w, point::Y))).collect();
         let way = archforge_diagram::route::way_of(store, e);
         // The other cards and notes on the diagram, which an avoiding line goes around.

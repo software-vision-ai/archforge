@@ -109,9 +109,13 @@ OD-29 (AR-959) is written and not yet run in the window;
   file holds, is a finding, `object.value.type`, and badged as OD-23's are.
 - OD-26: a link object (AR-946): the Link tool between two objects an association class joins draws its
   line and its card above it, *LINK OBJECT* over `: Job`, tied to the line by a dashed line, in one undo
-  step. Its Properties are an object's: a value set on an attribute shows on its card, whole, the card
+  step. Its Properties are an object's, each end one object picked from a list, labelled by its role or
+  else its type, numbered where two read alike: a value set on an attribute shows on its card, whole, the card
   widening for it as it grows taller, in the value's undo step, and an end set
-  on another object moves its line. Models lists it once, as an object; dragged from there onto a
+  on another object moves its line; an end cleared keeps its line where it is, badged, until it is set
+  again. Its card follows its own rows: placed as wide and tall as they ask, narrower and shorter once
+  its line is drawn, wider and taller once it goes; one sized by hand is never made smaller. Removing an
+  object at its end takes it and every link at it. Models lists it once, as an object; dragged from there onto a
   diagram that shows its ends, it brings its line and a card no taller than its own rows, an end's card
   nested in a package's card too, and the search brings its line to the centre where no card shows it. Saved and reopened, its card,
   tie and values are back; a comparison lists it as one link, its values in it. Agents make it with
@@ -361,7 +365,12 @@ Then:
   `$V shot link-object` shows the card *LINK OBJECT* `: Job` above the line, tied to its middle. Undo:
   both go in one step; redo. `$V exec uml.slot.set "{\"object\":\"<link>\",\"feature\":\"salary\",\"values\":[\"52000\"]}"`:
   the card says `salary = 52000` whole, and `diagram.get` gives its node a `width` wider than the 120 it
-  was placed at; one `engine.undo` takes the value and the width, redo gives both back. Save, close and reopen: card, tie and row are back. Working changes
+  was placed at; one `engine.undo` takes the value and the width, redo gives both back. `diagram.disconnect`
+  its line: `diagram.get` gives the card the rows `employee = don`, `employer = acme` and `salary = 52000`
+  and a greater `width` and `height`; `engine.undo`: both as they were. Select it: *employee* and
+  *employer* each pick one object, with no *Add value*. `$V exec uml.slot.clear` its `employee`: the
+  line stays where it was and gets a badge; `uml.slot.set` it to don: the badge goes and the line is
+  where it was. Save, close and reopen: card, tie and row are back. Working changes
   lists one model row for the link object, named `don —employee/employer— acme`. Through the MCP
   bridge, `uml_link_add` with `J` and two objects answers its id and slots, and `uml_slot_set` gives it
   a salary. `diagram.unplace` its card, which takes its line too, then drag its row from Models onto

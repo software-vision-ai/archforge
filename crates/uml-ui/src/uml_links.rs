@@ -83,29 +83,38 @@ pub(crate) fn association_said(text: String) -> String {
 }
 
 /// Ends whose labels read alike are counted, `Person, 1 of 2`; one without a role or a type, as a
-/// file may leave it, is said by its place, `End 1`.
+/// file may leave it, is said by its place, `End 1` ([`end_labels`]).
 fn ends(store: &Store, l: Obj) -> Vec<End> {
-    let end = |(e, o): (Obj, Option<Obj>)| {
+    let held = links::link_ends(store, l);
+    let labels = end_labels(store, &held.iter().map(|(e, _)| *e).collect::<Vec<Obj>>());
+    let end = |((e, o), label): ((Obj, Option<Obj>), String)| {
         Some(End {
             end: store.uuid(e).ok()?,
-            label: links::end_word(store, e),
+            label,
             type_name: nary::end_type(store, e).map(|ty| name_of(store, ty)).unwrap_or_default(),
             object: o.and_then(|o| Some((store.uuid(o).ok()?, objects::header(store, o)))),
         })
     };
-    let mut ends: Vec<End> = links::link_ends(store, l).into_iter().filter_map(end).collect();
-    for (i, end) in ends.iter_mut().enumerate().filter(|(_, end)| end.label.is_empty()) {
-        end.label = fmt(&tr("End {n}"), &[("n", &(i + 1).to_string())]);
+    held.into_iter().zip(labels).filter_map(end).collect()
+}
+
+/// How Properties labels each of `ends`, an association's ends in its order, a link's panel and a link
+/// object's slots alike: by its role or else its type's name ([`links::end_word`]), those that read
+/// alike counted, `Person, 1 of 2`, and one with neither, as a file may leave it, by its place, `End 1`.
+pub(crate) fn end_labels(store: &Store, ends: &[Obj]) -> Vec<String> {
+    let mut labels: Vec<String> = ends.iter().map(|e| links::end_word(store, *e)).collect();
+    for (i, label) in labels.iter_mut().enumerate().filter(|(_, label)| label.is_empty()) {
+        *label = fmt(&tr("End {n}"), &[("n", &(i + 1).to_string())]);
     }
-    let reads: Vec<String> = ends.iter().map(|e| e.label.to_lowercase()).collect();
-    for (i, end) in ends.iter_mut().enumerate() {
+    let reads: Vec<String> = labels.iter().map(|label| label.to_lowercase()).collect();
+    for (i, label) in labels.iter_mut().enumerate() {
         let alike: Vec<usize> = (0..reads.len()).filter(|j| reads.get(*j) == reads.get(i)).collect();
         if let Some(n) = alike.iter().position(|j| *j == i).filter(|_| alike.len() > 1) {
             let (n, count) = ((n + 1).to_string(), alike.len().to_string());
-            end.label = fmt(&tr("{package}, {n} of {count}"), &[("package", &end.label), ("n", &n), ("count", &count)]);
+            *label = fmt(&tr("{package}, {n} of {count}"), &[("package", label), ("n", &n), ("count", &count)]);
         }
     }
-    ends
+    labels
 }
 
 /// What the list of an end's objects was opened over.

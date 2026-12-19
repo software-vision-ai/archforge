@@ -251,13 +251,22 @@ fn too_many(l: &Listed) -> bool {
 /// The lines of the object `o`, read for `diagram` when one that shows the object is open, or of a data
 /// value it holds, whose lines are `within` what holds it, named after it, `address, street`.
 fn lines(store: &Store, o: Obj, diagram: Option<Obj>, selected: Option<Obj>, within: Option<&str>) -> Vec<Line> {
+    // A link object's ends, labelled as its link's panel labels them, two of Person `Person, 1 of 2`.
+    let ends = archforge_uml::links::association_of(store, o)
+        .filter(|_| within.is_none() && archforge_uml::links::is_link_object(store, o))
+        .map(|a| archforge_uml::nary::ends(store, a))
+        .unwrap_or_default();
+    let labels = crate::uml_links::end_labels(store, &ends);
     let line = |l: Listed| {
         let f = l.feature;
-        let own = archforge_core::name_of(store, f);
+        let end = ends.iter().position(|e| *e == f);
+        let own = end.and_then(|i| labels.get(i).cloned()).unwrap_or_else(|| archforge_core::name_of(store, f));
         let name = within.map_or_else(|| own.clone(), |within| format!("{within}, {own}"));
         let ty = store.get(f, archforge_uml::typed_element::TYPE).ok().and_then(|v| v.as_ref()).filter(|t| store.is_alive(*t));
         let of_type = ty.map(|t| format!(" : {}", archforge_core::name_of(store, t))).unwrap_or_default();
-        let upper = archforge_uml::modifiers::bounds(store, f).1;
+        // An end takes one object, whatever its multiplicity, which counts the links at an object
+        // (AR-946): picked, never added to.
+        let upper = if end.is_some() { Some(1) } else { archforge_uml::modifiers::bounds(store, f).1 };
         let held = l.values.len();
         let data =
             archforge_uml::data_values::data_type(store, f).is_some_and(|ty| !archforge_uml::slots::slottable_features(store, &[ty]).is_empty());

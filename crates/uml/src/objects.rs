@@ -675,7 +675,11 @@ fn shortened(name: &str, most: usize) -> Cow<'_, str> {
 /// starts with a quote has a `\` before it. A slot without a value ends at `=`. A line break in it is
 /// written `↵`, so it is one line.
 pub fn slot_text(store: &Store, s: Obj) -> String {
-    slot_words(store, s, None, false, false, usize::MAX).0
+    // A link's end by its name, its role or else its type's, `Person 1 = don` (AR-946).
+    let link = store.container(s).ok().flatten().map(|(l, _)| l);
+    let end = crate::slots::feature_of(store, s).filter(|f| link.is_some_and(|l| crate::links::is_end_of(store, l, *f)));
+    let named = end.map(|f| crate::links::end_name(store, f));
+    slot_words(store, s, named.as_deref(), false, false, usize::MAX).0
 }
 
 /// [`slot_text`] with what an object's card adds (UML 2.5.1 §9.8.4): `^` before an `inherited`

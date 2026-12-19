@@ -126,7 +126,10 @@ pub(crate) fn draw_draft(cx: &CtxRef, ui: &egui::Ui, on: &archforge_shell_api::n
     let Some((from, to)) = draft_line(cx, on.d) else { return };
     let Some(session) = cx.session.as_ref() else { return };
     let store = session.doc();
-    let rect = |id: Uuid| store.by_uuid(id).map(|n| archforge_shell_api::canvas::node_rect(store, session.view(), &on.view, on.overrides, n));
+    // Where each node is drawn, read from the index the canvas drew from (AR-946).
+    let grid = archforge_shell_api::canvas::current_grid(cx.canvas, session, on.d);
+    let rect =
+        |id: Uuid| store.by_uuid(id).map(|n| archforge_shell_api::canvas::drawn_node(store, session.view(), &on.view, on.overrides, &grid, n).1);
     if let (Some(a), Some(b)) = (rect(from), rect(to)) {
         paint_draft(&ui.painter().with_clip_rect(on.r), on.p, a, b, on.view.zoom);
     }

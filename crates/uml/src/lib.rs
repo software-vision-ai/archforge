@@ -316,6 +316,11 @@ impl Notation for UmlNotation {
         figures::own_card(store, element, diagram)
     }
 
+    /// A link object's card, sized to show its own rows whole (AR-946).
+    fn fitted_size(&self, store: &Store, element: Obj, diagram: Obj) -> Option<(f64, f64)> {
+        figures::fitted_size(store, element, diagram)
+    }
+
     fn line(&self, store: &Store, element: Obj) -> Option<Line> {
         figures::line(store, element)
     }

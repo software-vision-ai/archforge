@@ -19,7 +19,9 @@ rows of their package after its objects, each by its ends, `don —father/son—
 search finds it by (AR-934), named so in Properties under their kind line and never renamed
 (AR-968), with Properties for the association each is a link of and the object at each of its ends,
 picked from the same list as a value (AR-966), a link object, an association class's link, an object
-in all of these, its row, its search entry and its Properties an object's, the search bringing its
+in all of these, its row, its search entry and its Properties an object's, each end one object picked from the list, never a list
+of values whatever the end's multiplicity, labelled as a link's Properties label its ends, by role or else type, numbered where two
+read alike (`uml_links::end_labels`), the search bringing its
 card, else its line, else as a link's the object of its first end that a diagram has a card of, else of its first end that names one, a line the canvas cannot draw counting as none (`archforge_diagram::drawable`), and a drag from Models sizing its card
 once its line is drawn, without the ends that line says (AR-946), its problems,
 the stored merges that make a model invalid as stored for the shell's banner, each on its merge

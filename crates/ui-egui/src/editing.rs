@@ -946,12 +946,12 @@ fn node_at(shell: &Shell, view: View, d: Obj, at: Pos2) -> Option<Uuid> {
     let session = shell.session.as_ref()?;
     let store = session.doc();
     let kind = crate::kinds::kind_of(shell, store, d);
-    // Read each frame a line is drawn or an end moved: the index the canvas drew from.
+    // Read each frame a line is drawn or an end moved: the index the canvas drew from, each card
+    // where it holds it, measuring none again (AR-946).
     let grid = archforge_shell_api::canvas::current_grid(&shell.canvas, session, d);
-    let mut under: Vec<Obj> = nodes_of(store, d)
-        .into_iter()
-        .filter(|n| part_of_node(kind, store, *n).is_some() && view.rect(&drawn_bounds(store, session.view(), *n)).contains(at))
-        .collect();
+    let drawn = |n: Obj| grid.rect(n).unwrap_or_else(|| drawn_bounds(store, session.view(), n));
+    let mut under: Vec<Obj> =
+        nodes_of(store, d).into_iter().filter(|n| part_of_node(kind, store, *n).is_some() && view.rect(&drawn(*n)).contains(at)).collect();
     grid.sort_drawn(&mut under);
     on_top(shell, store, &grid, under.last().copied(), at).filter(|n| part_of_node(kind, store, *n).is_some()).and_then(|n| uuid(store, n))
 }
@@ -1099,19 +1099,26 @@ pub(crate) fn ask_delete(shell: &mut Shell, node: Uuid, entity: Uuid) {
 pub(crate) fn overlays(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, view: View, d: Obj, overrides: &BTreeMap<Uuid, Rect>) {
     let paint = ui.painter().with_clip_rect(r);
     let kind = shell.session.as_ref().and_then(|s| crate::kinds::kind_of(shell, s.doc(), d));
+    // Where a node is drawn on screen, as the frame painted it: read from the index the canvas drew
+    // from, a drag's preview where it has one, so no node is measured again (AR-946).
+    let grid = shell.session.as_ref().map(|s| archforge_shell_api::canvas::current_grid(&shell.canvas, s, d));
+    let drawn = |s: &archforge_notations::Session, n: Obj| match &grid {
+        Some(grid) => archforge_shell_api::canvas::drawn_node(s.doc(), s.view(), &view, overrides, grid, n).1,
+        None => view.rect(&drawn_bounds(s.doc(), s.view(), n)),
+    };
     if let Some(Gesture::Connect { from_node, .. }) = shell.canvas.gesture
         && let Some(kind) = kind
         && let Some(pointer) = ui.input(|i| i.pointer.hover_pos())
     {
         let target = node_at(shell, view, d, pointer)
             .and_then(|id| shell.session.as_ref()?.doc().by_uuid(id))
-            .map(|n| shell.session.as_ref().map(|s| view.rect(&drawn_bounds(s.doc(), s.view(), n))).unwrap_or(Rect::NOTHING));
+            .map(|n| shell.session.as_ref().map(|s| drawn(s, n)).unwrap_or(Rect::NOTHING));
         kind.live_line(&shell.cx_ref(), &paint, p, view, from_node, pointer, target);
     }
     // A note link being drawn: dashed from the note to the pointer.
     if let Some(Gesture::LinkNote { note }) = shell.canvas.gesture
         && let Some(pointer) = ui.input(|i| i.pointer.hover_pos())
-        && let Some(rect) = shell.session.as_ref().and_then(|s| s.doc().by_uuid(note).map(|n| view.rect(&drawn_bounds(s.doc(), s.view(), n))))
+        && let Some(rect) = shell.session.as_ref().and_then(|s| s.doc().by_uuid(note).map(|n| drawn(s, n)))
     {
         let start = crate::canvas::exit_point(rect, pointer);
         let z = view.zoom;
@@ -1127,7 +1134,7 @@ pub(crate) fn overlays(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rec
         let stroke = Stroke::new((1.2 * z).clamp(1.0, 2.5), p.accent);
         paint.extend(egui::Shape::dashed_line(&[fixed, pointer], stroke, 5.0 * z.max(0.5), 4.0 * z.max(0.5)));
         let target = node_at(shell, view, d, pointer).and_then(|id| shell.session.as_ref()?.doc().by_uuid(id));
-        if let Some(rect) = target.and_then(|n| shell.session.as_ref().map(|s| view.rect(&drawn_bounds(s.doc(), s.view(), n)))) {
+        if let Some(rect) = target.and_then(|n| shell.session.as_ref().map(|s| drawn(s, n))) {
             paint.rect_stroke(rect.expand(3.0), 6.0, Stroke::new(2.0, p.accent), StrokeKind::Outside);
         }
     }
@@ -1152,7 +1159,7 @@ pub(crate) fn overlays(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rec
                 .filter(|n| is_selected(store, s.view(), selection, *n))
                 .filter_map(|n| {
                     let id = uuid(store, n)?;
-                    Some((n, id, archforge_shell_api::canvas::node_rect(store, s.view(), &view, overrides, n)))
+                    Some((n, id, drawn(s, n)))
                 })
                 .collect();
             let single = match selected.as_slice() {
@@ -1165,8 +1172,7 @@ pub(crate) fn overlays(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rec
                 _ => None,
             };
             let many: Vec<(Uuid, Rect)> = if selected.len() >= 2 { selected.iter().map(|(_, id, rect)| (*id, *rect)).collect() } else { Vec::new() };
-            let rename_rect =
-                shell.canvas.rename.as_ref().and_then(|rn| store.by_uuid(rn.node)).map(|n| view.rect(&drawn_bounds(store, s.view(), n)));
+            let rename_rect = shell.canvas.rename.as_ref().and_then(|rn| store.by_uuid(rn.node)).map(|n| drawn(s, n));
             (single, many, rename_rect, note)
         }
         None => (None, Vec::new(), None, None),
@@ -1195,9 +1201,7 @@ pub(crate) fn overlays(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rec
         rename_field(shell, ui, p, rect, view.zoom);
     }
     crate::notation_ui::overlays(shell, ui, Layer::Rows, &on);
-    let note_rect = shell.session.as_ref().and_then(|s| {
-        shell.canvas.note_edit.as_ref().and_then(|ne| s.doc().by_uuid(ne.node)).map(|n| view.rect(&drawn_bounds(s.doc(), s.view(), n)))
-    });
+    let note_rect = shell.session.as_ref().and_then(|s| shell.canvas.note_edit.as_ref().and_then(|ne| s.doc().by_uuid(ne.node)).map(|n| drawn(s, n)));
     if let Some(rect) = note_rect {
         note_field(shell, ui, p, rect, view.zoom);
     }

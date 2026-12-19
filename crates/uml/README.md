@@ -61,14 +61,14 @@ element's id or a built-in type's name, Integer, String, Boolean, Real or Unlimi
 the package Types the first time it is used and never twice, a built-in name always meaning the one
 in Types; a multiplicity is typed, `0`, `1`, `0..1`, `*`, `1..*`,
 `2..5`, and one that does not read is a `MultiplicityError` naming why; members are removed through `element.remove`), `figures::{card, line, ends, text_slots, slot_text, attribute_text, member_text,
-operation_text, multiplicity, visibility, is_static, is_abstract, member_ends, navigable, grow_cards, grow_node, object_size, link_title, link_object_reach, MAX_CARD_ROWS}` and
+operation_text, multiplicity, visibility, is_static, is_abstract, member_ends, navigable, grow_cards, grow_node, object_size, fitted_size, link_title, link_object_reach, MAX_CARD_ROWS}` and
 its value formatter `figures::{visibility_mark, bounds, multiplicity_text, modifier_text, stereotypes, stereotype_keywords, row_text,
 kind_keywords, Bounds, PropertyValues, OperationValues, MAX_PARAMETERS}` (AR-669: a member's row, an end's role and text, a
 multiplicity and a classifier's stereotype keywords written from plain values, which the cards fill from the model and effective
 rendering can fill from elsewhere, so both write the same text; `applications::keywords` and `modifiers::suffix` write through it) (UML's `Notation::drawn_behind`
 says a package's card is drawn and hit under the diagram's other figures, AR-570; `grow_cards`
-grows a classifier's nodes to their card's height, never shrinking one and keeping its width, but a link object's, which it widens to show
-each of its own rows whole (`Card::rows_width`), never narrowing one, as an object's keeps its width (AR-946), which every command that adds
+grows a classifier's nodes to their card's height, never shrinking one and keeping its width, but a link object's, which it grows to its
+`fitted_size` by the one rule its size follows (`archforge_diagram::commands::fit_node`), wider too, never narrowing one, as an object's keeps its width (AR-946), which every command that adds
 or edits a member does in its own step, never by the rows a link object's lines give back (`rows_given_back`), which only the
 canvas draws, so that a card is back at its own height once its lines are mended; `grow_node` grows one node so, a plain card only, which `uml.stereotype.set-value`
 and `uml.stereotype.show-values` do for the nodes on diagrams that show values (AR-241), while `uml.slot.set` grows an object's on every diagram (AR-953); a class's card with its
@@ -78,8 +78,10 @@ name and no compartment; an object's, an InstanceSpecification that is an object
 a stereotype's application, its title `don : Person` under Object, its slots in one compartment, in the object's order, none when it holds no slot: a row
 `name = "Don"`, `^age = 42` for a feature no classifier of the object owns, `age : Integer = 42` where its diagram shows the
 type, from the card's inset, its `value_at` saying where the value starts, so a narrow card shortens both and hides neither (AR-953), its new node
-a quarter wider than the title by `object_size`, worked out without a font (AR-942), and as tall as its own rows (`own_card`), a link
-object's end rows its lines there give back left to the canvas (AR-946); an enumeration's with
+a quarter wider than the title by `object_size`, worked out without a font (AR-942), and as tall as its own rows (`own_card`), but a link
+object's at its `fitted_size`, the one size its card is placed, connected, disconnected, unplaced beside and grown to: as wide as its
+title or its widest own row, whichever is more, and as tall as its own rows, the end rows its lines there give back left to the canvas,
+UML's `Notation::fitted_size` (AR-946); an enumeration's with
 `«enumeration»` and one compartment of its literals; at most `MAX_CARD_ROWS` rows a card, the rest
 counted in its `hidden`; an association's line with its
 name, roles, multiplicities, an arrow at every end it navigates to and a diamond at the whole of
@@ -368,8 +370,10 @@ one object given twice being one value however it is given; it gives the object'
 metaclass fits keeping their ids, so a comparison shows the value changed alone, and the values it has already are no
 change; refused typed: a feature none of its classifiers has, or one another replaces by redefining it, as
 `Reason::SlotRefused` with `SlotRule::NotItsFeature`, a name several have with `SharedName`, two slots for one feature, as a
-file or a merge may give, with `HasSeveral` (at a link object's end by `uml.link.reconnect` too, even onto the object
-there already), and values that do not fit as `Reason::Values`, no value at all as
+file or a merge may give, with `HasSeveral`, but at a link object's end, by `uml.link.reconnect` too and even onto the object
+there already, with `EndShape(EndMend::Clear)`, its slots taken away by `uml.slot.clear` first (`uml.link.reconnect` refuses
+a plain link's end of several slots with `EndShape(EndMend::Redraw)`, the link removed and added again, as no command clears
+it), and values that do not fit as `Reason::Values`, no value at all as
 `ValueMisfit::Missing`, null beside another as `NullAmongValues` and, for a feature that takes objects, a name or an id
 nothing has as `NoObject`, a name several have as `SeveralObjects`, another element as `NotAnObject` and an object of
 another classifier as `NoInstance`; `uml.slot.clear` takes every slot of a feature away, one
@@ -409,8 +413,8 @@ a property of the slot, kept in a marked core tag per diagram and slot (`archfor
 `archforge.slot-types.<diagram id>.<slot id>`, so two branches' choices for two slots are both kept once merged, and a release without it opens the project and draws the rows without types; a slot
 leaves its tags as it, its object, its feature or the last object it names is removed, and undo brings it back; a tag whose diagram is gone is
 read by nothing; an object taken off a diagram keeps its types for when it is placed there again),
-`links::{specs, is_link, association_of, links, links_of, all_links, link_ends, end_slots, end_word, association_text, candidates, row_text,
-add_link, reconnect, is_nary, leg_of, Leg, line_ends, offers, Offer, is_link_object, end_held, EndHeld, end_object, EndShape, slots_of_end,
+`links::{specs, is_link, association_of, links, links_of, all_links, link_ends, end_slots, end_word, end_name, association_text, candidates, row_text,
+add_link, reconnect, is_nary, leg_of, Leg, line_ends, offers, Offer, is_link_object, is_end_of, end_held, EndHeld, end_object, EndShape, slots_of_end,
 stale_lines, StaleLine, NO_LINKS}` (AR-964: `uml.link.{add, reconnect, list}`; an InstanceSpecification a package
 holds and an association or an association class classifies, with a slot per member end naming the object there; `uml.link.add` answers with the
 link's id and its `slots` in the ends' order, and `uml.link.list` gives each end's `slot`; AR-965: a diagram draws a binary
@@ -418,13 +422,16 @@ link as an edge of the link, and one of three ends or more (`is_nary`) as a node
 slot (`leg_of`), a leg by what its slot is alone, whatever it holds, so that a leg whose slot a merge emptied, gave a second value or
 doubled is still its link's, selected, drawn and moved by its handle as one, while `diagram.connect` and `diagram.connect-all` draw a new
 one by `line_ends` only for a slot naming one object; a reconnected link's line or leg
-follows on every diagram, as an association's does, a link object's card growing only where its own rows changed (`figures::own_card`), so one sized by hand
+follows on every diagram, as an association's does, a link object's card following its own rows by the one rule (`figures::fitted_size`), so one sized by hand
 on a diagram the edit left as it was keeps its size, as does one whose end a line gave back until the edit mended it, and one drawn without its line grows for the end it lists even while another end's shape keeps every line as it was, and an object the end does not take refused under the input that gave it,
 `reconnect`'s `(key, given)`: `uml.link.reconnect`'s `object`, `uml.slot.set`'s `values`; `uml.link.reconnect` checks an `expected_revision` given; `offers` gives each association whose ends some objects fit, the objects
 in its ends' order, as given when that fits, its `text` how a list of several says it, `father/son` with `father = don, son = jim`,
 association classes of two ends among them in Models' order; AR-946: an association class's link a link object, one element that
 `is_link` and `objects::is_object` both read, its slots of its class's attributes set and cleared by `uml.slot.set` and
-`uml.slot.clear`, which move its line on every diagram when they set an end and take it away when they clear one, its
+`uml.slot.clear`, which move its line on every diagram when they set an end and keep it as it is, its bends and the notes linked to it,
+when they clear one, `link.end.line` at that end until it is set again, which mends it in place; `is_end_of` whether a feature is an
+end of a link's association; `end_name` an end as a link object's rows, its slots, `uml.slot.list`, `uml.slot.set`'s `feature` and every
+refusal name it: its `end_word`, numbered from 1 among the association's ends whose words read alike, `Person 1`, `Person 2`; its
 attributes' bounds and uniqueness asked of its values as of an object's, never of its ends' slots; `end_held` the one read of a
 link's end, one slot of one InstanceValue naming an object (`objects::is_object`, never a plain link a file names), or the
 `EndShape` it has instead, which `link_ends`, `line_ends`, a link object's card rows and the

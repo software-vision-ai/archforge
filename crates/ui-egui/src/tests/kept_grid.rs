@@ -117,3 +117,72 @@ fn the_overlays_read_the_index_the_canvas_drew_from_while_the_diagram_is_as_it_w
     let redrawn = kept(&h);
     assert!(!Arc::ptr_eq(&drawn, &redrawn) && Arc::ptr_eq(&redrawn, &current(&h)), "drawn again: the new index it keeps");
 }
+
+/// A frame reads where each card is drawn from the index it draws from, measuring no card again
+/// (AR-946): drawn from an index that holds each card 40 units lower and 30 taller than the store
+/// does, it paints each there; a card a drag previews is painted at its preview.
+#[test]
+fn a_frame_paints_each_card_where_the_index_it_draws_from_holds_it() {
+    let (mut h, d, a, b, _) = sketch_harness();
+    let session = h.state_mut().session.take().unwrap();
+    drop(h);
+    crate::i18n::set_language("en");
+    let store = session.doc();
+    let at = |id: &str| store.by_uuid(archforge_mof::Uuid::parse(id).unwrap()).unwrap();
+    let diagram = at(&d);
+    let elsewhere = |n: archforge_mof::Obj| {
+        let r = archforge_diagram::grid::bounds_of(store, n);
+        archforge_diagram::Rect::new(r.x, r.y + 40.0, r.width, r.height + 30.0)
+    };
+    let grid = Grid::build_by(store, diagram, |_| false, elsewhere);
+    let area = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1600.0, 900.0));
+    let view = crate::canvas::View { origin: area.min, pan: egui::Vec2::ZERO, zoom: 1.0 };
+    let dragged = archforge_mof::Uuid::parse(&b).unwrap();
+    let preview = egui::Rect::from_min_size(egui::pos2(700.0, 500.0), egui::vec2(240.0, 166.0));
+    let overrides = [(dragged, preview)].into_iter().collect();
+    let none = std::collections::BTreeMap::new();
+    let painted = std::cell::RefCell::new(Vec::new());
+    let mut h = Harness::builder().with_size(egui::vec2(1600.0, 900.0)).build_ui(|ui| {
+        if !ui.ctx().fonts(|f| f.definitions().families.contains_key(&egui::FontFamily::Name("ux-regular".into()))) {
+            ui.ctx().set_fonts(crate::fonts::definitions());
+            return;
+        }
+        let scene = crate::canvas::Scene {
+            p: crate::ux::palette(false),
+            store,
+            notations: session.view(),
+            kind: Some(&SketchKind(SKETCH)),
+            kinds: SKETCH_KINDS,
+            diagram,
+            view: &view,
+            grid: &grid,
+            area,
+        };
+        let live = crate::canvas::Live {
+            selection: &[],
+            overrides: &overrides,
+            key_status: false,
+            looking_only: false,
+            renaming: None,
+            problems: &none,
+            hovered: None,
+            end_drag: None,
+            segment_drag: None,
+            draft: None,
+            rename_text: None,
+            label_drag: None,
+        };
+        let mut registry = crate::widgets::Registry::default();
+        registry.begin_frame();
+        let drawn = crate::canvas::draw_scene(ui, &ui.painter().with_clip_rect(area), &scene, live, &mut registry);
+        *painted.borrow_mut() = drawn.cards;
+    });
+    h.run();
+    drop(h);
+    let cards = painted.into_inner();
+    let card = |id: &str| cards.iter().find(|(c, _)| c.to_string() == id).map(|(_, r)| *r);
+    assert_eq!(card(&a), Some(view.rect(&elsewhere(at(&a)))), "the card where the index holds it");
+    assert_eq!(card(&b), Some(preview), "the card a drag previews, at its preview");
+    let stored = view.rect(&archforge_diagram::grid::bounds_of(store, at(&a)));
+    assert_ne!(card(&a), Some(stored), "not where the store holds it");
+}

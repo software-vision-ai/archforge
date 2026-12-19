@@ -109,6 +109,8 @@ struct EdgeItem {
 /// included), in drawing order.
 pub struct Grid {
     nodes: Vec<NodeItem>,
+    /// Where each node is among `nodes`.
+    index_of: BTreeMap<Obj, usize>,
     edges: Vec<EdgeItem>,
     node_cells: BTreeMap<(i64, i64), Vec<usize>>,
     edge_cells: BTreeMap<(i64, i64), Vec<usize>>,
@@ -321,7 +323,7 @@ impl Grid {
             }
             edges.push(EdgeItem { obj: e, points, bounds });
         }
-        Grid { nodes, edges, node_cells, edge_cells }
+        Grid { nodes, index_of, edges, node_cells, edge_cells }
     }
 
     /// How many nodes and edges are indexed.
@@ -342,7 +344,13 @@ impl Grid {
 
     /// Where `n` comes in the drawing order, nested nodes included: later is drawn on top.
     pub fn drawn_at(&self, n: Obj) -> Option<usize> {
-        self.nodes.iter().position(|item| item.obj == n)
+        self.index_of.get(&n).copied()
+    }
+
+    /// The rectangle the node `n` was indexed at, as the build's `bounds` gave it, so a frame drawn
+    /// from the index reads it and measures no node again (AR-946); none for a node it does not hold.
+    pub fn rect(&self, n: Obj) -> Option<Rect> {
+        self.index_of.get(&n).and_then(|i| self.nodes.get(*i)).map(|item| item.rect)
     }
 
     /// Every line indexed with its points, in drawing order: one pass, where [`Grid::line`] looks

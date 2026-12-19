@@ -718,6 +718,14 @@ pub(crate) fn draw_scene(ui: &egui::Ui, clip: &egui::Painter, scene: &Scene<'_>,
     if visible.nodes.len() > shown {
         grid.sort_drawn(&mut visible.nodes);
     }
+    // Every card and note, nested ones too, as drawn, each measured once a frame at most: a card
+    // grown past the one it sits in is in an avoiding line's way where it is painted.
+    let order: Vec<Obj> = refs(store, d, diagram::NODE).into_iter().flat_map(|top| archforge_diagram::node_tree(store, top)).collect();
+    let drawn: std::collections::HashMap<Obj, (archforge_diagram::Rect, Rect)> =
+        order.iter().map(|n| (*n, archforge_shell_api::canvas::drawn_node(store, notations, view, overrides, grid, *n))).collect();
+    let at = |n: Obj| drawn.get(&n).map_or_else(|| model_rect(store, notations, view, overrides, n), |(at, _)| *at);
+    let boxes = order.iter().map(|n| (*n, at(*n))).collect();
+    let spreads = archforge_diagram::route::spreads(store, d, at);
     let draw = Drawing {
         p,
         store,
@@ -732,14 +740,9 @@ pub(crate) fn draw_scene(ui: &egui::Ui, clip: &egui::Painter, scene: &Scene<'_>,
         notations,
         kind,
         kinds,
-        // Every card and note, nested ones too, as drawn: a card grown past the one it sits in is
-        // in an avoiding line's way where it is painted.
-        boxes: refs(store, d, diagram::NODE)
-            .into_iter()
-            .flat_map(|top| archforge_diagram::node_tree(store, top))
-            .map(|n| (n, model_rect(store, notations, view, overrides, n)))
-            .collect(),
-        spreads: archforge_diagram::route::spreads(store, d, |n| model_rect(store, notations, view, overrides, n)),
+        boxes,
+        spreads,
+        drawn,
         hovered: live.hovered,
         end_drag: live.end_drag,
         segment_drag: live.segment_drag,
