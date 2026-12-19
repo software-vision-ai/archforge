@@ -1,5 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
+use std::collections::BTreeSet;
+
 use archforge_diagram::figure::{Line, Text};
 use archforge_diagram::{Notation, ProjectView};
 use archforge_engine::{CommandError, EndMend, EngineError, Options, Reason, Session, SlotRule, ValueMisfit};
@@ -771,6 +773,20 @@ fn every_change_to_what_a_link_objects_card_lists_sizes_it_by_its_rows() {
     let senior = run(&mut start, "uml.literal.add", json!({ "enumeration": grade, "name": "senior" }));
     run(&mut start, "uml.attribute.add", json!({ "class": w.job, "name": "grade", "type": grade }));
     run(&mut start, "uml.slot.set", json!({ "object": job, "feature": "grade", "values": ["senior"] }));
+    let place = run(&mut start, "uml.data-type.add", json!({ "package": w.work, "name": "Place" }));
+    let street = run(&mut start, "uml.attribute.add", json!({ "class": place, "name": "street", "type": "String" }));
+    run(&mut start, "uml.attribute.add", json!({ "class": w.job, "name": "site", "type": place }));
+    // A second Job, whose salary the card tells apart from Job's by their owners' names.
+    let hr = run(&mut start, "uml.package.add", json!({ "name": "hr" }));
+    let far = run(&mut start, "uml.package.add", json!({ "name": "theDepartmentOfTheLongestNames" }));
+    let other_job = run(&mut start, "uml.class.add", json!({ "package": hr, "name": "Job" }));
+    let other_salary = run(&mut start, "uml.attribute.add", json!({ "class": other_job, "name": "salary", "type": "Integer" }));
+    let two_jobs = || {
+        vec![
+            ("uml.object.set", json!({ "object": job, "classifiers": [w.job, other_job] })),
+            ("uml.slot.set", json!({ "object": job, "feature": other_salary, "values": ["1"] })),
+        ]
+    };
     let (d, cards) = diagram(&mut start, &w.work, &[&w.don, &w.acme]);
     let card = run(&mut start, "diagram.place", json!({ "diagram": d, "element": job, "x": 200, "y": 0 }));
     let size = |s: &S| {
@@ -798,6 +814,19 @@ fn every_change_to_what_a_link_objects_card_lists_sizes_it_by_its_rows() {
             json!({ "class": person, "name": "PersonOfTheLongestName" }),
         ),
         ("a literal a value names renamed", vec![], "uml.literal.rename", json!({ "literal": senior, "name": "seniorPrincipalOfStaff" })),
+        (
+            "a field of a data value it holds renamed",
+            vec![("uml.slot.set", json!({ "object": job, "feature": "site", "values": [{ "fields": { "street": "1" } }] }))],
+            "uml.attribute.set",
+            json!({ "attribute": street, "name": "streetNameAndNumberOfTheHouse" }),
+        ),
+        (
+            "the package that tells two features apart renamed",
+            two_jobs(),
+            "uml.package.rename",
+            json!({ "package": hr, "name": "humanResourcesOfTheYear" }),
+        ),
+        ("the classifier that tells two features apart moved", two_jobs(), "uml.class.move", json!({ "class": other_job, "package": far })),
         ("a slot's type shown", vec![], "uml.slot.show-type", json!({ "diagram": d, "object": job, "feature": "salary", "show": true })),
         ("a value set", vec![], "uml.slot.set", json!({ "object": job, "feature": "salary", "values": ["5200000000"] })),
         ("a value cleared", vec![], "uml.slot.clear", json!({ "object": job, "feature": "salary" })),
@@ -1158,40 +1187,68 @@ fn a_links_line_at_another_card_goes_back_when_its_end_is_set_to_the_object_it_n
     }
 }
 
-/// A cleared end set again mends its line as setting the end onto the object it names does, and never
-/// takes it away (AR-946): a line a merge left at jim's card, where its end names don, on a diagram that
-/// shows no card of don, stays at jim's card with its bend, found as `link.end.line`, whether the end
-/// is set to don directly or cleared first and set by `uml.slot.set` or `uml.link.reconnect`.
+/// Setting a cleared end of a link object draws what setting it directly draws (AR-946): the end is
+/// set as it is set from the object whose card its line is drawn at. With jim's card on the diagram,
+/// the line moves onto it; with none, the line goes and the card lists the end; set to don, at whose
+/// card the line is drawn, nothing moves. Each by `uml.slot.set` and by `uml.link.reconnect`, against
+/// the same set made directly, the lines, their bends, the card's rows and size and what is found
+/// alike. Set directly to the object it names already, an end keeps a line a merge left at another
+/// card as it is, found as `link.end.line`, and changes nothing.
 #[test]
-fn a_cleared_end_set_again_mends_its_line_and_never_takes_it_away() {
+fn setting_a_cleared_end_draws_what_setting_it_directly_draws() {
     use archforge_diagram::edge;
     let mut start = session();
     let w = work(&mut start);
     let job = run(&mut start, "uml.link.add", json!({ "association": w.job, "ends": [w.don, w.acme], "package": w.work }));
-    let (d, nodes) = diagram(&mut start, &w.work, &[&w.don, &w.acme, &w.jim]);
-    let (line, _) = draw(&mut start, &d, &job, &nodes[0], &nodes[1]);
+    let (d, nodes) = diagram(&mut start, &w.work, &[&w.don, &w.acme]);
+    let (line, card) = draw(&mut start, &d, &job, &nodes[0], &nodes[1]);
     start.execute("diagram.route", &json!({ "edge": line, "points": [{ "x": 300, "y": 900 }] })).unwrap();
+    let at_start = drawing(&start, &d);
+    let size = |s: &S| {
+        let b = archforge_diagram::grid::bounds_of(s.doc(), obj(s.doc(), &card));
+        (b.width, b.height)
+    };
+    let table: Vec<(&str, bool, &str)> =
+        vec![("jim's card shown", true, &w.jim), ("no card of jim", false, &w.jim), ("don, at whose card it is", false, &w.don)];
+    for (said, shown, to) in table {
+        let set = ("uml.slot.set", json!({ "object": job, "feature": "employee", "values": [to] }));
+        let reconnect = ("uml.link.reconnect", json!({ "link": job, "end": 0, "object": to }));
+        for (cmd, p) in [set, reconnect] {
+            let (mut direct, mut cleared) = (reopened(&start, |_| {}), reopened(&start, |_| {}));
+            for s in [&mut direct, &mut cleared] {
+                if shown {
+                    run(s, "diagram.place", json!({ "diagram": d, "element": w.jim, "x": 800, "y": 400 }));
+                }
+            }
+            one_step(&mut cleared, "uml.slot.clear", json!({ "object": job, "feature": "employee" }));
+            // Set directly to don, it changes nothing, so it keeps no undo step.
+            run(&mut direct, cmd, p.clone());
+            one_step(&mut cleared, cmd, p);
+            let alike = |s: &mut S| (drawing(s, &d), rows(s, &job, &d), size(s), found(s, "link.end.line"));
+            let (that, this) = (alike(&mut direct), alike(&mut cleared));
+            assert_eq!(this, that, "{said}, {cmd} after a clear: as a direct set draws it");
+            match (shown, to == w.don) {
+                (true, _) => assert_eq!(edges(&cleared, &job), [[w.jim.clone(), w.acme.clone()]], "{said}: onto jim's card"),
+                (false, false) => assert!(
+                    archforge_diagram::views_of(cleared.doc(), obj(cleared.doc(), &job)).1.is_empty()
+                        && this.1.contains(&"employee = jim".to_string()),
+                    "{said}: the line gone, the end listed: {:?}",
+                    this.1
+                ),
+                (false, true) => assert_eq!(this.0, at_start, "{said}: nothing moved"),
+            }
+        }
+    }
     let stale = |st: &mut Store| {
-        st.set(obj(st, &line), edge::SOURCE, Value::Ref(obj(st, &nodes[2]))).unwrap();
+        let jim = node_in(st, obj(st, &d), obj(st, &w.jim), (800.0, 400.0, 120.0, 60.0));
+        st.set(obj(st, &line), edge::SOURCE, Value::Ref(jim)).unwrap();
         st.destroy(obj(st, &nodes[0])).unwrap();
     };
-    let set = ("uml.slot.set", json!({ "object": job, "feature": "employee", "values": [w.don] }));
-    let reconnect = ("uml.link.reconnect", json!({ "link": job, "end": 0, "object": w.don }));
-    let at_jim = vec![job.clone(), w.employee.clone(), line.clone(), nodes[2].clone(), w.don.clone(), w.jim.clone()];
     let mut s = reopened(&start, stale);
-    let picture_before = drawing(&s, &d);
-    run(&mut s, set.0, set.1.clone());
-    let direct = drawing(&s, &d);
-    assert_eq!(direct, picture_before, "set directly: the line as it was");
-    assert_eq!(found(&mut s, "link.end.line"), std::slice::from_ref(&at_jim), "set directly: still found at jim's card");
-    for (cmd, p) in [set, reconnect] {
-        let mut s = reopened(&start, stale);
-        one_step(&mut s, "uml.slot.clear", json!({ "object": job, "feature": "employee" }));
-        one_step(&mut s, cmd, p);
-        assert_eq!(drawing(&s, &d), direct, "{cmd} after a clear: the line, its bend and its cards as a direct set leaves them");
-        assert_eq!(edges(&s, &job), [[w.jim.clone(), w.acme.clone()]], "{cmd} after a clear: at jim's card still");
-        assert_eq!(found(&mut s, "link.end.line"), std::slice::from_ref(&at_jim), "{cmd} after a clear: found until mended");
-    }
+    let before = (drawing(&s, &d), found(&mut s, "link.end.line"));
+    assert_eq!(before.1.len(), 1, "a line at jim's card where its end names don");
+    run(&mut s, "uml.slot.set", json!({ "object": job, "feature": "employee", "values": [w.don] }));
+    assert_eq!((drawing(&s, &d), found(&mut s, "link.end.line")), before, "set directly to don, which it names: nothing changes");
 }
 
 /// A link object's card whose line a merge left between the wrong cards at both ends lists both ends,
@@ -2343,4 +2400,164 @@ fn an_nary_links_legs_taken_away_and_mended_leave_every_card_its_size() {
     assert_eq!(sizes(&s), before, "taken away");
     one_step(&mut s, "uml.link.reconnect", json!({ "link": one, "end": 1, "object": w.don }));
     assert_eq!((sizes(&s), found(&mut s, "link.end.line").len()), (before, 0), "mended");
+}
+
+/// What sizing a link object's card costs a command follows what the command changed, never the
+/// model (AR-946): an attribute of a class no card reads, set 100 times, takes no longer, within
+/// twice, beside 1000 link objects drawn as cards than in a model with none, and the 1000 are built
+/// through commands in time linear in their number, the second 500 within twice the first and the
+/// whole well under a second. Each time is the median of 11 runs, and each is printed.
+#[test]
+fn sizing_link_objects_cards_costs_what_the_command_changed_not_the_model() {
+    use std::time::{Duration, Instant};
+    let ledger = |s: &mut S, package: &str| {
+        let class = run(s, "uml.class.add", json!({ "package": package, "name": "Ledger" }));
+        run(s, "uml.attribute.add", json!({ "class": class, "name": "total", "type": "Integer" }))
+    };
+    let mut bare = session();
+    let bare_package = run(&mut bare, "uml.package.add", json!({ "name": "Books" }));
+    let bare_total = ledger(&mut bare, &bare_package);
+    let mut s = session();
+    let w = work(&mut s);
+    let total = ledger(&mut s, &w.work);
+    let (d, _) = diagram(&mut s, &w.work, &[&w.don, &w.acme]);
+    let mut each = Vec::new();
+    for i in 0..1000 {
+        let started = Instant::now();
+        let job = run(&mut s, "uml.link.add", json!({ "association": w.job, "ends": [w.don, w.acme], "package": w.work }));
+        run(&mut s, "diagram.place", json!({ "diagram": d, "element": job, "x": 300 * (i % 40), "y": 600 + 200 * (i / 40) }));
+        each.push(started.elapsed());
+    }
+    let st = s.doc();
+    let cards = st.alive().filter(|o| links::is_link_object(st, *o)).map(|l| archforge_diagram::views_of(st, l).2.len()).sum::<usize>();
+    assert_eq!(cards, 1000, "1000 link objects, each drawn as a card");
+    let built: Duration = each.iter().sum();
+    // Linear: the 100 last cost each what the 100 first did, by their medians, which a pause leaves as they are.
+    let middle = |runs: &[Duration]| {
+        let mut runs = runs.to_vec();
+        runs.sort();
+        runs[runs.len() / 2]
+    };
+    let (first, last) = (middle(&each[..100]), middle(&each[900..]));
+    println!("1000 link objects built and drawn in {built:?}: each of the first 100 in {first:?}, of the last 100 in {last:?} (medians)");
+    assert!(last <= first * 2, "linear: each of the last 100 took {last:?} against {first:?}");
+    assert!(built < Duration::from_secs(1), "built in {built:?}");
+    let sets = |s: &mut S, attribute: &str, round: usize| {
+        let started = Instant::now();
+        for i in 0..100 {
+            run(s, "uml.attribute.set", json!({ "attribute": attribute, "name": format!("total{round}x{i}") }));
+        }
+        started.elapsed().as_secs_f64() * 1000.0
+    };
+    let (mut beside, mut alone) = (Vec::new(), Vec::new());
+    for round in 0..11 {
+        alone.push(sets(&mut bare, &bare_total, round));
+        beside.push(sets(&mut s, &total, round));
+    }
+    let median = |runs: &mut Vec<f64>| {
+        runs.sort_by(f64::total_cmp);
+        runs[runs.len() / 2]
+    };
+    let (beside, alone) = (median(&mut beside), median(&mut alone));
+    println!("100 uml.attribute.set on a class no card reads: {beside:.2} ms beside 1000 drawn link objects, {alone:.2} ms in a model with none");
+    assert!(beside <= 2.0 * alone, "{beside:.2} ms beside 1000 link objects against {alone:.2} ms with none");
+}
+
+/// Each line on the diagrams of `st` whose element is an object or a link, by its element's id, that
+/// the notation draws no line for: a line left behind.
+fn stray_lines(st: &Store) -> Vec<String> {
+    use archforge_diagram::edge;
+    let shows = |e: Obj| st.get(e, edge::ELEMENT).ok().and_then(|v| v.as_ref());
+    let edges = st.alive().filter(|e| st.class_of(*e).ok() == Some(archforge_diagram::EDGE));
+    edges
+        .filter_map(shows)
+        .filter(|x| st.class_of(*x).ok() == Some(INSTANCE_SPECIFICATION) && figures::line(st, *x).is_none())
+        .map(|x| id_of(st, x))
+        .collect()
+}
+
+/// A link object that stops being one leaves no line behind (AR-946): taking its association class
+/// from its classifiers with `uml.object.set`, once its ends are cleared, the one command that makes
+/// a link object an object and no link, takes its lines on every diagram in the same step, so no
+/// diagram keeps a line no notation draws, and keeps its card as the object's; one undo brings them
+/// back. Its association class kept beside another classifier keeps them. `element.remove` of the
+/// association class is refused while it classifies a link, its ends set or cleared, and
+/// `uml.relationship.convert.preview` takes no association class, so neither strands a line.
+#[test]
+fn a_link_object_that_stops_being_one_takes_its_lines_with_it() {
+    enum Then {
+        Gone,
+        Kept,
+        Refused(&'static str),
+    }
+    let mut start = session();
+    let w = work(&mut start);
+    let job = run(&mut start, "uml.link.add", json!({ "association": w.job, "ends": [w.don, w.acme], "package": w.work }));
+    let (d, cards) = diagram(&mut start, &w.work, &[&w.don, &w.acme]);
+    let (line, card) = draw(&mut start, &d, &job, &cards[0], &cards[1]);
+    let person = obj_classifier(&start, &w.don);
+    let cleared = || {
+        vec![("uml.slot.clear", json!({ "object": job, "feature": "employee" })), ("uml.slot.clear", json!({ "object": job, "feature": "employer" }))]
+    };
+    let table: Vec<(&str, Vec<(&str, Json)>, &str, Json, Then)> = vec![
+        ("its association class taken for a class", cleared(), "uml.object.set", json!({ "object": job, "classifiers": [person] }), Then::Gone),
+        ("every classifier taken", cleared(), "uml.object.set", json!({ "object": job, "classifiers": [] }), Then::Gone),
+        ("a class given beside it", cleared(), "uml.object.set", json!({ "object": job, "classifiers": [w.job, person] }), Then::Kept),
+        ("its association class removed", vec![], "element.remove", json!({ "ids": [w.job] }), Then::Refused("ids")),
+        ("its association class removed, its ends cleared", cleared(), "element.remove", json!({ "ids": [w.job] }), Then::Refused("ids")),
+        (
+            "its association class converted",
+            vec![],
+            "uml.relationship.convert.preview",
+            json!({ "relationship": w.job, "target_kind": "package_import" }),
+            Then::Refused("relationship"),
+        ),
+    ];
+    for (said, before_it, cmd, p, then) in table {
+        let mut s = reopened(&start, |_| {});
+        for (c, q) in before_it {
+            run(&mut s, c, q);
+        }
+        assert!(s.doc().is_alive(obj(s.doc(), &line)) && stray_lines(s.doc()).is_empty(), "{said}: its line drawn first");
+        if let Then::Refused(key) = then {
+            assert_eq!(refusal(&mut s, cmd, p).key.as_deref(), Some(key), "{said}: refused");
+            continue;
+        }
+        one_step(&mut s, cmd, p);
+        let st = s.doc();
+        let l = obj(st, &job);
+        assert_eq!(stray_lines(st), Vec::<String>::new(), "{said}: no line left behind");
+        assert_eq!(archforge_diagram::views_of(st, l).2, [obj(st, &card)], "{said}: its card stays");
+        match then {
+            Then::Gone => assert!(!links::is_link_object(st, l) && archforge_diagram::views_of(st, l).1.is_empty(), "{said}: its lines gone"),
+            _ => assert!(links::is_link_object(st, l) && st.is_alive(obj(st, &line)), "{said}: still a link object, its line kept"),
+        }
+        s.undo().unwrap();
+        assert!(s.doc().is_alive(obj(s.doc(), &line)), "{said}: one undo brings its line back");
+    }
+}
+
+/// An end of a link object is named alike wherever a refusal, a finding or a list names it
+/// (AR-946): by its role, or else by its type's name ([`links::end_name`]), never by an empty name.
+/// Taking the association class from an object whose roleless end is still set is refused naming
+/// that end `Person`, in the message and in its typed reason; taking Person from the object that end
+/// names is refused naming `the end Person`; and the slot of that end is said by its link and
+/// `Person` where a refusal names a slot ([`objects::slot_names`]).
+#[test]
+fn a_refusal_names_a_roleless_end_of_a_link_object_by_its_type() {
+    let mut s = session();
+    let w = work(&mut s);
+    run(&mut s, "uml.association.set-end", json!({ "association": w.job, "end": 0, "role": "" }));
+    let job = run(&mut s, "uml.link.add", json!({ "association": w.job, "ends": [w.don, w.acme], "package": w.work }));
+    let (person, company) = (obj_classifier(&s, &w.don), obj_classifier(&s, &w.acme));
+    run(&mut s, "uml.slot.clear", json!({ "object": job, "feature": "employer" }));
+    let e = refusal(&mut s, "uml.object.set", json!({ "object": job, "classifiers": [person] }));
+    assert!(e.message.starts_with("Person is set on"), "{}", e.message);
+    assert!(matches!(&e.reason, Some(Reason::ObjectsSet { name, .. }) if &**name == "Person"), "{:?}", e.reason);
+    let e = refusal(&mut s, "uml.object.set", json!({ "object": w.don, "classifiers": [company] }));
+    assert!(e.message.contains("the end Person of its link"), "{}", e.message);
+    let st = s.doc();
+    let end = objects::slots(st, obj(st, &job))[0];
+    let said = objects::slot_names(st, &BTreeSet::from([end]), &BTreeSet::new());
+    assert!(said[&end].ends_with(".Person"), "a slot of it said by its link and its end's name: {said:?}");
 }

@@ -69,7 +69,7 @@ rendering can fill from elsewhere, so both write the same text; `applications::k
 says a package's card is drawn and hit under the diagram's other figures, AR-570; `grow_cards`
 grows a classifier's nodes to their card's height, never shrinking one and keeping its width, an object's keeping its width too, and
 leaves a link object's to the one rule its size follows, which every undoable UML command and a UML element's removal apply once they
-ran (`links::fitting`, AR-946), which every command that adds
+ran (`refit::fitting`, AR-946), which every command that adds
 or edits a member does in its own step, never by the rows a link object's lines give back (`rows_given_back`), which only the
 canvas draws, so that a card is back at its own height once its lines are mended; `grow_node` grows one node so, a plain card only, which `uml.stereotype.set-value`
 and `uml.stereotype.show-values` do for the nodes on diagrams that show values (AR-241), while `uml.slot.set` grows an object's on every diagram (AR-953); a class's card with its
@@ -361,8 +361,9 @@ the features of its classifiers; `slottable_features` gives those an object of s
 what it inherits at any depth, the nearest first, private attributes included and an association class's private ends
 left out, without any that another of the same classifier's features redefines, wherever the redefinition sits;
 `uml.slot.set` gives an object one feature's values, the feature by its id, or by the name `uml.slot.list` gives it, exactly
-and else whatever the case, a link object's end by its `end_name` as an attribute by its name, a name two features answer
-to at once refused with `SharedName`, naming each, one function giving the list's names and the lookup's (AR-946), each value a
+and else whatever the case, a link object's end by its `end_name` as an attribute by its name, a feature the object's
+classifiers have ranked above one a slot is left over for, which answers only where none of theirs does, a name two features
+of one rank answer to at once refused with `SharedName`, naming each, one function giving the list's names and the lookup's (AR-946), each value a
 text read by the feature's type as a stereotype's is, as many as its upper bound takes and each once while it is unique,
 fewer than its lower bound taken, as an object says what is known of it, or null alone, `[null]`, an explicit null no text
 says; a feature typed by a class, an interface or an association class of the model takes objects, as `object_type` says
@@ -425,18 +426,22 @@ link as an edge of the link, and one of three ends or more (`is_nary`) as a node
 slot (`leg_of`), a leg by what its slot is alone, whatever it holds, so that a leg whose slot a merge emptied, gave a second value or
 doubled is still its link's, selected, drawn and moved by its handle as one, while `diagram.connect` and `diagram.connect-all` draw a new
 one by `line_ends` only for a slot naming one object; a reconnected link's line or leg
-follows on every diagram, as an association's does, an end that named no object, as `uml.slot.clear` leaves it, mended once set and its
-line never taken, kept at its card where the diagram shows no card of the object; a link object's card follows its own rows by the one rule
-(`figures::fitted_size`) once the command ran: the crate's `cmd!` runs every undoable UML command through `links::fitting`, and a
+follows on every diagram, as an association's does, an end that named no object, as `uml.slot.clear` leaves it, set as a direct set from
+the object whose card its line is drawn at, its line moved onto the new object's card or taken where the diagram shows none; a link object's card follows its own rows by the one rule
+(`figures::fitted_size`) once the command ran: the crate's `cmd!` runs every undoable UML command through `refit::fitting`, and a
 UML element's removal sizes the cards it leaves alike, so whatever a command changes that the card lists, a name, a role, a type shown, a value or
-a line, the card follows; one whose rows ask what they did keeps its size, one made larger by hand keeps its room, one the command
+a line, the card follows, at a cost that follows the change, never the model: the ops the command recorded (`Store::recorded`) name what it
+touched, each is mapped to the link objects whose cards read it, an owner renamed or moved to the cards of the features it holds, and those
+cards alone are sized, by what their rows asked in the state before the command (`Store::as_before`) and ask now, a link object the
+command left an object alone, its association class taken from its classifiers, losing its lines in the same step; one whose rows ask what they did keeps its size, one made larger by hand keeps its room, one the command
 sized itself, as drawing a line does, is sized once, and one drawn without its line grows for the end it lists even while another end's shape keeps every line as it was, and an object the end does not take refused under the input that gave it,
 `reconnect`'s `(key, given)`: `uml.link.reconnect`'s `object`, `uml.slot.set`'s `values`; `uml.link.reconnect` checks an `expected_revision` given; `offers` gives each association whose ends some objects fit, the objects
 in its ends' order, as given when that fits, its `text` how a list of several says it, `father/son` with `father = don, son = jim`,
 association classes of two ends among them in Models' order; AR-946: an association class's link a link object, one element that
 `is_link` and `objects::is_object` both read, its slots of its class's attributes set and cleared by `uml.slot.set` and
 `uml.slot.clear`, which move its line on every diagram when they set an end and keep it as it is, its bends and the notes linked to it,
-when they clear one, `link.end.line` at that end until it is set again, which mends it in place; `is_end_of` whether a feature is an
+when they clear one, `link.end.line` at that end until it is set again, which sets it as a direct set from the object whose card the line is
+drawn at does, onto the new object's card or away where the diagram shows none; `is_end_of` whether a feature is an
 end of a link's association; `end_name` an end as a link object's rows, its slots, `uml.slot.list`, `uml.slot.set`'s `feature` and every
 refusal name it: its `end_word`, numbered from 1 among the association's ends whose words read alike, `Person 1`, `Person 2`; its
 attributes' bounds and uniqueness asked of its values as of an object's, never of its ends' slots; `end_held` the one read of a

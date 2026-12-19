@@ -402,6 +402,40 @@ fn the_store_counts_the_changes_it_applies() {
     assert!(st.changes() > undone, "a redo counts");
 }
 
+/// A reader of the state before a change, inside the recording that holds it, sees that state: the
+/// change's ops since the mark are taken back, read past and applied again, so the store, its
+/// recording and its count of changes end exactly as they were, an object the change made or
+/// destroyed included. Outside a recording, or with no op since the mark, it reads the store as it is.
+#[test]
+fn the_state_before_the_ops_since_a_mark_is_read_and_left_as_it_was() {
+    let mut st = store();
+    let x = sample(&mut st);
+    assert_eq!(st.recorded(), None, "no recording");
+    assert!(st.as_before(0, |st| st.is_alive(x.comment)).unwrap(), "outside a recording, the store as it is");
+    st.begin();
+    st.set(x.class, NAMED_ELEMENT_NAME, s("Client")).unwrap();
+    let mark = st.recorded().unwrap().len();
+    assert_eq!(st.as_before(mark, |st| st.get(x.class, NAMED_ELEMENT_NAME).unwrap()).unwrap(), s("Client"), "nothing since the mark");
+    st.set(x.class, NAMED_ELEMENT_NAME, s("Buyer")).unwrap();
+    st.destroy(x.comment).unwrap();
+    let made = st.create(CLASS).unwrap();
+    st.push(x.pkg, PACKAGE_PACKAGED_ELEMENT, Value::Ref(made)).unwrap();
+    let (after, ops, count) = (picture(&st), st.recorded().unwrap().to_vec(), st.changes());
+    let seen = st
+        .as_before(mark, |st| (st.get(x.class, NAMED_ELEMENT_NAME).unwrap(), st.is_alive(x.comment), st.is_alive(made), st.referrers(x.class)))
+        .unwrap();
+    assert_eq!((seen.0, seen.1, seen.2), (s("Client"), true, false), "the name, the comment and the class as before the mark");
+    assert!(seen.3.contains(&(x.comment, COMMENT_ANNOTATED_ELEMENT)), "the indexes as before too");
+    assert_eq!(
+        (picture(&st), st.recorded().unwrap(), st.changes()),
+        (after, ops.as_slice(), count),
+        "the store, its recording and its count as they were"
+    );
+    let delta = st.end().unwrap();
+    st.apply(&Store::invert(&delta)).unwrap();
+    assert_eq!(st.get(x.class, NAMED_ELEMENT_NAME).unwrap(), s("Customer"), "the recording undoes whole");
+}
+
 #[test]
 fn a_delta_that_does_not_fit_is_refused_whole() {
     let mut st = store();

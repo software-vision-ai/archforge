@@ -400,8 +400,8 @@ fn feature_said(store: &Store, o: Obj, f: Obj) -> String {
 /// The name `uml.slot.list` gives the feature `f` of the object `o`, and the one name a command finds
 /// it by ([`feature_named`]), so the two never differ: a link object's end by its name
 /// ([`crate::links::end_name`]), its role or else its type's, numbered where two read alike (AR-946);
-/// any other by its own name.
-fn listed_name(store: &Store, o: Obj, f: Obj) -> String {
+/// any other by its own name. Every refusal, finding and list that names a slot's feature names it so.
+pub(crate) fn listed_name(store: &Store, o: Obj, f: Obj) -> String {
     if crate::links::is_end_of(store, o, f) { crate::links::end_name(store, f) } else { name_of(store, f) }
 }
 
@@ -509,10 +509,11 @@ fn said_as(store: &Store, o: Obj) -> String {
 }
 
 /// The feature of the object `o` that `wanted` names: the element with that id; else the one feature
-/// `uml.slot.list` gives ([`listed`]) by the name it gives it ([`listed_name`]), exactly, else whatever
-/// the case, every feature alike, a link object's end among them. None when none has it. A name two of
-/// them answer to at once is refused as [`SlotRule::SharedName`], naming each, and no name or id at all
-/// as [`Reason::IdEmpty`].
+/// `uml.slot.list` gives ([`listed`]) by the name it gives it ([`listed_name`]), a link object's end
+/// among them, ranked as the list ranks them: one its classifiers have, by that name exactly, else
+/// whatever the case, above one a slot is left over for, which answers only where none of theirs does
+/// (AR-946). None when none has it. A name two features of one rank answer to at once is refused as
+/// [`SlotRule::SharedName`], naming each, and no name or id at all as [`Reason::IdEmpty`].
 fn feature_named(store: &Store, o: Obj, wanted: &str) -> Result<Option<Obj>, CommandError> {
     if wanted.trim().is_empty() {
         let said = "no feature is given; give its name or id, as uml.slot.list gives them";
@@ -521,19 +522,23 @@ fn feature_named(store: &Store, o: Obj, wanted: &str) -> Result<Option<Obj>, Com
     if let Some(f) = with_id(store, wanted) {
         return Ok(Some(f));
     }
-    let all: Vec<(Obj, String)> = listed(store, o).into_iter().map(|l| (l.feature, listed_name(store, o, l.feature))).collect();
-    let among = |is: &dyn Fn(&str) -> bool| all.iter().filter(|(_, name)| is(name)).collect::<Vec<_>>();
-    let mut found = among(&|name| name == wanted);
-    if found.is_empty() {
-        let wanted = wanted.to_lowercase();
-        found = among(&|name| name.to_lowercase() == wanted);
-    }
+    let all: Vec<(Obj, String, bool)> = listed(store, o).into_iter().map(|l| (l.feature, listed_name(store, o, l.feature), l.slottable)).collect();
+    let among = |rank: bool, is: &dyn Fn(&str) -> bool| {
+        all.iter().filter(|(_, name, slottable)| *slottable == rank && is(name)).map(|(f, name, _)| (*f, name.clone())).collect::<Vec<_>>()
+    };
+    let lowered = wanted.to_lowercase();
+    let (exactly, lower) = (|name: &str| name == wanted, |name: &str| name.to_lowercase() == lowered);
+    let found = [true, false]
+        .into_iter()
+        .map(|rank| Some(among(rank, &exactly)).filter(|f| !f.is_empty()).unwrap_or_else(|| among(rank, &lower)))
+        .find(|found| !found.is_empty())
+        .unwrap_or_default();
     match found.as_slice() {
         [] => Ok(None),
         [(f, _)] => Ok(Some(*f)),
         several => {
             let name = short(wanted);
-            let each = |(f, listed): &&(Obj, String)| {
+            let each = |(f, listed): &(Obj, String)| {
                 if crate::links::is_end_of(store, o, *f) {
                     let of = crate::links::association_of(store, o).map(|a| name_or_id(store, a)).unwrap_or_default();
                     return format!("the end {listed} of {of}");
@@ -614,7 +619,7 @@ fn slot_set(ctx: &mut C<'_>, p: &Params) -> R {
     let wanted = text(p, "feature");
     let found = feature_named(store, o, wanted)?;
     let Some(feature) = found.filter(|f| may.contains(f)) else {
-        let name = found.map_or_else(|| short(wanted), |f| name_or_id(store, f));
+        let name = found.map_or_else(|| short(wanted), |f| feature_said(store, o, f));
         return Err(refused(store, o, &name, SlotRule::NotItsFeature, |object| {
             format!("no classifier of {object} has {name}; uml.slot.list gives those it may have")
         }));
@@ -630,7 +635,7 @@ fn slot_set(ctx: &mut C<'_>, p: &Params) -> R {
     })?;
     let s = set_slot(store, o, feature, &values)?;
     // A card grows to show its rows; a link object's follows its own rows once the command ran
-    // (`links::fitting`), so it is sized once (AR-946).
+    // (`refit::fitting`), so it is sized once (AR-946).
     crate::figures::grow_cards(store, crate::data_values::root(store, o)).map_err(fail)?;
     Ok(
         json!({ "id": uuid_of(store, o)?, "slot": uuid_of(store, s)?, "values": values_json(store, feature, values_of(store, s), crate::data_values::MAX_DEPTH) }),
@@ -878,7 +883,7 @@ fn slot_list(ctx: &mut C<'_>, p: &Params) -> R {
 /// The lines `uml.slot.set` and `uml.slot.clear` say their object and feature with.
 macro_rules! slot_lines {
     () => {
-        "object: string; the object's id, a link object's among them, whose end takes one object, written whole, and whose line follows an end set on every diagram and stays where it is while an end is cleared, found as link.end.line until the end is set again, an end with several slots refused as link.end.shape until uml.slot.clear takes them, never a link's of an association, a stereotype application's or a literal's, or a data value's, as uml.slot.list gives it in a value, to reach one of its fields\nfeature: string; the attribute, as uml.slot.list gives it: its id, or the name the list gives it, exactly and else whatever the case, while one alone answers to it, a link object's end by its role or else its type's name, numbered where two read alike, Person 1"
+        "object: string; the object's id, a link object's among them, whose end takes one object, written whole, and whose line follows an end set on every diagram and stays where it is while an end is cleared, found as link.end.line until the end is set again, which sets it as setting it directly from the object whose card the line is drawn at does, the line moved onto the new object's card or taken away where the diagram shows none, an end with several slots refused as link.end.shape until uml.slot.clear takes them, never a link's of an association, a stereotype application's or a literal's, or a data value's, as uml.slot.list gives it in a value, to reach one of its fields\nfeature: string; the attribute, as uml.slot.list gives it: its id, or the name the list gives it, exactly and else whatever the case, one its classifiers have before one a slot is left over for, while one alone of them answers to it, a link object's end by its role or else its type's name, numbered where two read alike, Person 1"
     };
 }
 

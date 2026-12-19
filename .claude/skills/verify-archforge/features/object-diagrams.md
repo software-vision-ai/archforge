@@ -113,7 +113,8 @@ OD-29 (AR-959) is written and not yet run in the window;
   else its type, numbered where two read alike: a value set on an attribute shows on its card, whole, the card
   widening for it as it grows taller, in the value's undo step, and an end set
   on another object moves its line; an end cleared keeps its line where it is, badged, until it is set
-  again. Its card follows its own rows: placed as wide and tall as they ask, narrower and shorter once
+  again, as if set directly from the object at the line's card: onto the new object's card, or gone where
+  the diagram has none. Its card follows its own rows: placed as wide and tall as they ask, narrower and shorter once
   its line is drawn, wider and taller once it goes, and for any rename, type shown or value that changes a row; one made larger by hand
   keeps the room it was given beyond its rows both ways. Removing an
   object at its end takes it and every link at it. Models lists it once, as an object; dragged from there onto a

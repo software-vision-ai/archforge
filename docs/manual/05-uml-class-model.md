@@ -2917,7 +2917,9 @@ attribute of its class and for each end, named by its role, or else by its class
 ends have the same class, as *Person, 1 of 2*. Each end holds one object, which you pick from a list.
 Set an end to another object and the line moves there on every diagram. Clear an end and the line
 stays where it is, with its bends and the notes linked to it, and gets a badge, as it no longer joins
-what its end names; set the end again and the line moves onto that object's card. While the line
+what its end names; set the end again and it is as if you set it directly from the object whose
+card the line is drawn at: the line moves onto the new object's card, or goes where the diagram has
+no card of it, and the card lists the end. While the line
 joins its objects, the card lists the class's attributes alone; without the line, it lists the ends
 too. An end that a file gives two objects stays on the card with both, so that you see what to clear
 before you set it.
@@ -2926,7 +2928,8 @@ Models lists a link object once, as an object, `: Job`. Drag it from **Models** 
 card, with its line between the objects that the diagram shows. Taking its card off a diagram takes its
 line too, as for an association class. Deleting it takes both, and so does deleting an object at one
 of its ends; either way, a link that has the link object at an end goes with it. Without its card, its line names it, `: Job` underlined at the middle, as a link's name
-rule says.
+rule says. Take the association class from its classifiers, once both its ends are cleared, and it is
+an object alone: its lines go in the same step, and its card stays as an object's.
 
 ### When an example no longer fits its classes
 

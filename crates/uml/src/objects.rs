@@ -346,7 +346,9 @@ pub(crate) fn inheritance_refusal(store: &Store, key: &str, gone: &BTreeSet<Obj>
         }
     }
     if let Some((f, instances)) = stranded.into_iter().next()
-        && let Some(refused) = set_refusal(store, key, instances, Some(&name_of(store, f)), ", which would no longer inherit it")
+        && let Some(first) = instances.first().copied()
+        && let Some(refused) =
+            set_refusal(store, key, instances, Some(&crate::slots::listed_name(store, first, f)), ", which would no longer inherit it")
     {
         return Err(refused);
     }
@@ -548,7 +550,14 @@ pub fn slot_names(store: &Store, named: &BTreeSet<Obj>, beside: &BTreeSet<Obj>) 
         let Some(o) = holder(store, s) else { return (s, String::new()) };
         let (held_by, features) = holders.entry(o).or_insert_with(|| {
             let features = slots(store, o).into_iter().filter_map(feature_of).collect();
-            (holder_said(o), told_apart(store, features, usize::MAX))
+            let mut names = told_apart(store, features, usize::MAX);
+            // A link's end by the name its card and `uml.slot.list` give it (AR-946).
+            for (f, name) in &mut names {
+                if crate::links::is_end_of(store, o, *f) {
+                    *name = crate::links::end_name(store, *f);
+                }
+            }
+            (holder_said(o), names)
         });
         let feature = feature_of(s).and_then(|f| features.get(&f)).map_or("", String::as_str);
         (s, format!("{held_by}.{feature}"))
@@ -907,7 +916,8 @@ fn stranded(store: &Store, o: Obj, was: &[Obj], to: &[Obj]) -> Result<Vec<Obj>, 
             empty.push(s);
             continue;
         }
-        let name = name_of(store, feature);
+        // A link object's end by the name its card and `uml.slot.list` give it (AR-946).
+        let name = crate::slots::listed_name(store, o, feature);
         let said = |on: &str, _| format!("{name} is set on {on}, and no classifier given has {name}");
         let reason = |objects, count, kind| Reason::ObjectsSet { name: name.as_str().into(), objects, count, kind };
         if let Some(refused) = refusal(store, "classifiers", &BTreeSet::from([o]), CLEARED, said, reason) {

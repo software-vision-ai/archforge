@@ -37,9 +37,9 @@ macro_rules! kept_modifier_lines {
 }
 
 /// Registers a UML command as the engine's `cmd!` does, but runs every undoable one through
-/// `links::fitting`: once it ran, each link object's card is sized by its own rows, whatever the
-/// command changed that the card lists, so no command leaves one cut (AR-946). A query and a command
-/// with no undo step change no document, so they run as they are.
+/// `refit::fitting`: once it ran, each link object's card whose rows it could have changed is sized
+/// by those rows, whatever the command changed that the card lists, so no command leaves one cut
+/// (AR-946). A query and a command with no undo step change no document, so they run as they are.
 macro_rules! cmd {
     (query $($spec:tt)*) => {
         archforge_engine::cmd!(query $($spec)*)
@@ -54,7 +54,7 @@ macro_rules! cmd {
                 ctx: &mut archforge_engine::Ctx<'_, archforge_mof::Store, archforge_diagram::ProjectView>,
                 p: &archforge_engine::Params,
             ) -> Result<serde_json::Value, archforge_engine::CommandError> {
-                $crate::links::fitting(ctx, p, $run)
+                $crate::refit::fitting(ctx, p, $run)
             }
             run_fitted
         })
@@ -94,6 +94,7 @@ pub mod pages;
 pub mod profiles;
 pub mod qualifiers;
 pub mod reads;
+mod refit;
 pub mod relations;
 pub mod revalidation;
 pub mod slot_types;
@@ -458,13 +459,13 @@ impl Notation for UmlNotation {
 
     /// Removes UML elements with what they hold and what shows them; an enumeration with its
     /// literals. Counts what went and what a nested package handed up (AR-675). Each link object's
-    /// card left is sized by its own rows after, as a UML command's is (`links::fitting`): one whose
+    /// card left is sized by its own rows after, as a UML command's is (`refit::fitting`): one whose
     /// line went with a card lists the rows the line said again (AR-946).
     fn remove(&self, store: &mut Store, objs: &[Obj]) -> Result<archforge_diagram::Removed, archforge_engine::CommandError> {
-        let before = links::cards(store);
-        let removed = commands::remove_elements(store, objs)?;
-        links::fit_cards(store, before)?;
-        Ok(removed)
+        let mark = refit::Mark::take(store);
+        let removed = commands::remove_elements(store, objs);
+        mark.fit(store, removed.is_ok())?;
+        removed
     }
 
     /// Sets a UML element's description, kept as a Comment the element owns (AR-186).

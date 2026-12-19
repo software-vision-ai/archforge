@@ -1303,7 +1303,9 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   renames it, or makes it anonymous with an empty name; `uml_object_move` puts it in another
   package; `uml_object_set` replaces its classifiers, refused while a slot one of them alone has
   holds a value, and while a link has the object at an end, or an object's value names it, as an
-  instance of a type it would no longer be; `uml_object_list` lists a package's objects with their
+  instance of a type it would no longer be; a link object it leaves an object alone, its
+  association class taken once its ends are cleared, loses its lines in the same step;
+  `uml_object_list` lists a package's objects with their
   classifiers, and `uml_object_instances` a classifier's instances: the objects it classifies
   itself, not those of its subclasses, each with its header and package. An object is removed by
   `element_remove` with its slots, the links at it and every value that names it; a slot left
@@ -1322,7 +1324,8 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   `{kind, text}` for a value made elsewhere that no text gives back, such as an OCL expression.
   Every edit elsewhere keeps such a value whole; setting the attribute replaces it. An attribute
   the object has a value for though its classifiers no longer have it comes last, with `slottable`
-  false: clear it.
+  false: clear it, by its id where an attribute its classifiers have shares its name, as that name
+  names theirs.
 - **An object as a value**: an attribute typed by a class, an interface or an association class
   takes objects as its `values`: instances of that type, of a class that specializes it or, for an
   interface, of a class that realizes it. Give each object by its id, or by its name, whatever the
@@ -1414,7 +1417,8 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
     its own diamond, and leaves a line it cannot move there, as the diagram shows no card of that
     object, as it is. Moving the other end keeps such a line, never takes it away. `uml_slot_clear` on
     a link object's end keeps its lines, their bends and their notes, listed here at that end until
-    it is set again, which mends them in place. While a drawn binary link's other end
+    it is set again, which sets it as setting it directly from the object whose card the line is drawn
+    at does: onto the new object's card, or away where the diagram shows none. While a drawn binary link's other end
     is misshapen, `uml_link_reconnect` and `uml_slot_set` set this end and leave the link's line as it
     is, with its bends and its notes, as it can join no cards yet; the line is listed here until that
     other end is set too, which moves it onto both ends' cards;
