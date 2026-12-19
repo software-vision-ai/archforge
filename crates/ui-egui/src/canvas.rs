@@ -351,6 +351,21 @@ fn tab_label(paint: &egui::Painter, p: &Palette, plain: &str, effective: bool) -
     (fmt(&words, &[("diagram", plain)]), vec![around(before), name, around(after)])
 }
 
+/// Where the figure `o` is drawn, in diagram units: a node where it is drawn
+/// ([`archforge_diagram::grid::drawn_bounds`]), a line the box around its route as the canvas draws
+/// it ([`archforge_shell_api::canvas::grid`]); none for a line the canvas cannot draw.
+fn figure_bounds(store: &Store, notations: &archforge_diagram::ProjectView, o: Obj) -> Option<archforge_diagram::Rect> {
+    if store.class_of(o).ok() != Some(archforge_diagram::EDGE) {
+        return Some(archforge_diagram::grid::drawn_bounds(store, notations, o));
+    }
+    let d = archforge_diagram::diagram_of(store, o)?;
+    let grid = archforge_shell_api::canvas::grid(store, notations, d);
+    let points = grid.line(o)?;
+    let (x0, y0) = points.iter().fold((f64::INFINITY, f64::INFINITY), |(x, y), p| (x.min(p.0), y.min(p.1)));
+    let (x1, y1) = points.iter().fold((f64::NEG_INFINITY, f64::NEG_INFINITY), |(x, y), p| (x.max(p.0), y.max(p.1)));
+    (x0.is_finite() && y1.is_finite()).then_some(archforge_diagram::Rect { x: x0, y: y0, width: x1 - x0, height: y1 - y0 })
+}
+
 /// The canvas: plain when no diagram is open; else the grid, the diagram, the minimap and the
 /// toolbar, with the pointer panning, zooming and selecting. Gives the room the path bar takes at
 /// its top.
@@ -373,9 +388,10 @@ fn canvas(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) -> f32 {
         fit_whole(&mut shell.canvas, r.size(), bounds);
         shell.canvas.fit_pending = false;
     }
-    // A node the search found comes to the centre, readable, where the authored diagram shows.
+    // A node or a line the search found comes to the centre, readable, where the authored diagram
+    // shows.
     if let Some(n) = shell.canvas.centre_on.take().filter(|_| !effective)
-        && let Some(n) = shell.session.as_ref().and_then(|s| s.doc().by_uuid(n).map(|o| archforge_diagram::grid::drawn_bounds(s.doc(), s.view(), o)))
+        && let Some(n) = shell.session.as_ref().and_then(|s| s.doc().by_uuid(n).and_then(|o| figure_bounds(s.doc(), s.view(), o)))
     {
         shell.canvas.zoom = shell.canvas.zoom.max(0.75);
         let centre = vec2((n.x + n.width / 2.0) as f32, (n.y + n.height / 2.0) as f32);

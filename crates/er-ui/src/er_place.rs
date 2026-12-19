@@ -175,7 +175,7 @@ pub(crate) fn place_dropped(cx: &mut Ctx, d: Obj, entity: Uuid, at: (f64, f64)) 
         .chain(archforge_er::rules::supertype_links(store, e))
         .chain(archforge_er::rules::subtype_links(store, e))
         .collect();
-    place_with_lines_cx(cx, d, e, at, (ENTITY_WIDTH, height), &links, &archforge_er::ErNotation, &tr("Place table"));
+    place_with_lines_cx(cx, d, e, at, Some((ENTITY_WIDTH, height)), &links, &archforge_er::ErNotation, &tr("Place table"));
 }
 
 /// Where a new table lands on the open diagram when the diagram is of `schema`: to the right of

@@ -131,8 +131,9 @@ pub(crate) fn hits<'a>(index: &'a [Entry], query: &str) -> (Vec<&'a Entry>, Vec<
 }
 
 /// Goes to what a row found: a diagram opens in its tab; an element is selected and shown on the
-/// open diagram, or on the first diagram that draws it, which then opens. A tab drawing a scene of
-/// Effective contents shows the result that holds the element ([`crate::effective_view::go_to`]).
+/// open diagram, or on the first diagram that draws it, which then opens: its card, or its line
+/// where no card shows it. A tab drawing a scene of Effective contents shows the result that holds
+/// the element ([`crate::effective_view::go_to`]).
 pub(crate) fn go(shell: &mut Shell, found: Found) {
     match found {
         Found::Diagram(id) => crate::canvas::open(shell, id),
@@ -143,14 +144,17 @@ pub(crate) fn go(shell: &mut Shell, found: Found) {
             }
             let Some(store) = shell.session.as_ref().map(|s| s.doc()) else { return };
             // What the canvas draws for it: the element a part belongs to, the first end of a
-            // line's element, a note's own node.
+            // line's element, a note's own node; its cards, or its lines where it has none.
             let shown = match crate::notation_ui::of(shell.notation_uis, store, o) {
                 Some(ui) => ui.shown(store, o),
                 None => Some(o),
             };
             let nodes: Vec<Obj> = match shown {
                 Some(n) if store.class_of(n).ok() == Some(NODE) => vec![n],
-                Some(e) => archforge_diagram::views_of(store, e).2,
+                Some(e) => match archforge_diagram::views_of(store, e) {
+                    (_, lines, cards) if cards.is_empty() => lines,
+                    (_, _, cards) => cards,
+                },
                 None => Vec::new(),
             };
             let active = shell.canvas.active.and_then(|a| store.by_uuid(a));

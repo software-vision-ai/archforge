@@ -674,7 +674,16 @@ impl DiagramKind for UmlKind {
             }))
             .collect();
         let (width, _) = kind.size();
-        archforge_shell_api::editing::place_with_lines_cx(cx, d, c, at, (width, content_height(store, c)), &links, &notation, &kind.place_step());
+        archforge_shell_api::editing::place_with_lines_cx(
+            cx,
+            d,
+            c,
+            at,
+            Some((width, content_height(store, c))),
+            &links,
+            &notation,
+            &kind.place_step(),
+        );
     }
 
     /// A diagram a package owns shows that package's effective contents (399-A).
@@ -1359,7 +1368,9 @@ impl NotationUi for UmlUi {
 
     /// A member's class, a literal's enumeration, a slot's object or the object a link's first end
     /// names (AR-934), which the canvas brings into view for it; past an end a merge left naming no
-    /// object, the next end's that names one (AR-946).
+    /// object, the next end's that names one (AR-946). A link object is itself where a diagram draws
+    /// it, its card or else its line alone, and its first end's object as a link's where none does
+    /// (AR-946).
     fn shown(&self, store: &Store, o: Obj) -> Option<Obj> {
         if archforge_uml::generalization_sets::is_set(store, o) {
             return archforge_uml::generalization_sets::general_of(store, o);
@@ -1367,7 +1378,11 @@ impl NotationUi for UmlUi {
         if let Some(object) = archforge_uml::objects::object_of(store, o) {
             return Some(object);
         }
-        if crate::uml_links::is_plain_link(store, o) {
+        let undrawn = |o: Obj| {
+            let (_, lines, cards) = archforge_diagram::views_of(store, o);
+            lines.is_empty() && cards.is_empty()
+        };
+        if crate::uml_links::is_plain_link(store, o) || (archforge_uml::links::is_link_object(store, o) && undrawn(o)) {
             return archforge_uml::links::link_ends(store, o).into_iter().find_map(|(_, object)| object);
         }
         Some(owner_of(store, o).unwrap_or(o))

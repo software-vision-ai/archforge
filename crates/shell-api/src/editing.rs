@@ -156,15 +156,20 @@ pub fn owner_of(store: &Store, d: Obj) -> Option<Obj> {
     store.get(d, diagram::ELEMENT).ok().and_then(|v| v.as_ref()).filter(|o| store.is_alive(*o))
 }
 
-/// Places element `e` dropped on diagram `d`, centred on `at` at `size`, with those of `links`
-/// that join it to an element the diagram shows, as one undo step named `label`; then selects it.
+/// Places element `e` dropped on diagram `d`, centred on `at`, with those of `links` that join it
+/// to an element the diagram shows, as one undo step named `label`; then selects it. Its size is
+/// `size`, or with None the size the notation gives a new node of it ([`Notation::new_size`]),
+/// worked out once the lines of `links` that do not end at it are drawn, which go first: a card that
+/// leaves out what its line says, as a link object's leaves its ends (AR-946), is sized without it.
+///
+/// [`Notation::new_size`]: archforge_diagram::Notation::new_size
 #[allow(clippy::too_many_arguments, reason = "a drop is placed with its size, its lines and its step's name")]
 pub fn place_with_lines_cx(
     cx: &mut Ctx,
     d: Obj,
     e: Obj,
     at: (f64, f64),
-    size: (f64, f64),
+    size: Option<(f64, f64)>,
     links: &[Obj],
     notation: &dyn archforge_diagram::Notation,
     label: &str,
@@ -172,8 +177,6 @@ pub fn place_with_lines_cx(
     let Some(session) = cx.session.as_ref() else { return };
     let store = session.doc();
     let (Some(diagram_id), Some(element_id)) = (uuid(store, d), uuid(store, e)) else { return };
-    let (x, y) = ((at.0 - size.0 / 2.0).round(), (at.1 - size.1 / 2.0).round());
-    let place = json!({ "diagram": diagram_id.to_string(), "element": element_id.to_string(), "x": x, "y": y, "width": size.0, "height": size.1 });
     // (line's element, source, target), None for the element being placed.
     let shown = |t: Obj| nodes_of(store, d).into_iter().find(|n| element_of(store, *n) == Some(t)).and_then(|n| uuid(store, n));
     let mut lines: Vec<(Uuid, Option<Uuid>, Option<Uuid>)> = Vec::new();
@@ -186,16 +189,25 @@ pub fn place_with_lines_cx(
             lines.push((id, a, b));
         }
     }
+    let connect = |element: &Uuid, source: String, target: String| json!({ "diagram": diagram_id.to_string(), "element": element.to_string(), "source": source, "target": target });
     let out = cx.session.as_mut().map(|session| {
         session.batch(label, |b| {
+            // The lines between cards the diagram shows already go first, so a size read after them
+            // sees them.
+            for (element, source, target) in &lines {
+                if let (Some(source), Some(target)) = (source, target) {
+                    b.execute("diagram.connect", &connect(element, source.to_string(), target.to_string()))?;
+                }
+            }
+            let (width, height) = size.unwrap_or_else(|| notation.new_size(b.doc(), e, d));
+            let (x, y) = ((at.0 - width / 2.0).round(), (at.1 - height / 2.0).round());
+            let place =
+                json!({ "diagram": diagram_id.to_string(), "element": element_id.to_string(), "x": x, "y": y, "width": width, "height": height });
             let placed = b.execute("diagram.place", &place)?;
             let node = placed.get("id").and_then(|i| i.as_str()).unwrap_or_default().to_string();
-            for (element, source, target) in &lines {
+            for (element, source, target) in lines.iter().filter(|(_, source, target)| source.is_none() || target.is_none()) {
                 let end = |x: &Option<Uuid>| x.map_or(node.clone(), |u| u.to_string());
-                b.execute(
-                    "diagram.connect",
-                    &json!({ "diagram": diagram_id.to_string(), "element": element.to_string(), "source": end(source), "target": end(target) }),
-                )?;
+                b.execute("diagram.connect", &connect(element, end(source), end(target)))?;
             }
             Ok(())
         })

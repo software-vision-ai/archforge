@@ -111,7 +111,9 @@ OD-29 (AR-959) is written and not yet run in the window;
   line and its card above it, *LINK OBJECT* over `: Job`, tied to the line by a dashed line, in one undo
   step. Its Properties are an object's: a value set on an attribute shows on its card, whole, the card
   widening for it as it grows taller, in the value's undo step, and an end set
-  on another object moves its line. Models lists it once, as an object. Saved and reopened, its card,
+  on another object moves its line. Models lists it once, as an object; dragged from there onto a
+  diagram that shows its ends, it brings its line and a card no taller than its own rows, and the search
+  brings its line to the centre where no card shows it. Saved and reopened, its card,
   tie and values are back; a comparison lists it as one link, its values in it. Agents make it with
   `uml_link_add` and give it values with `uml_slot_set`.
 - OD-28: a data type's value, given field by field (AR-949). The card writes `home = (street = "…",
@@ -362,7 +364,12 @@ Then:
   was placed at; one `engine.undo` takes the value and the width, redo gives both back. Save, close and reopen: card, tie and row are back. Working changes
   lists one model row for the link object, named `don —employee/employer— acme`. Through the MCP
   bridge, `uml_link_add` with `J` and two objects answers its id and slots, and `uml_slot_set` gives it
-  a salary. Compare with the offscreen screen `workspace-link-object`.
+  a salary. `diagram.unplace` its card, which takes its line too, then drag its row from Models onto
+  empty canvas with `app_drag`: `document.inspect` gives `"undo": "Place object"`, `diagram.get` lists
+  its line again and its card at a `height` of 106, its one row `salary = 52000` and no end's. `$V exec
+  uml.object.rename` it `gig`, `diagram.unplace` the card again, `diagram.connect` its line alone
+  between don's and acme's cards, pan the line out of view, search `gig` and click
+  `workspace.header.search.result.0`: the line is at the canvas's centre and the link object selected. Compare with the offscreen screen `workspace-link-object`.
 - Data values (OD-28). With don of Person and his card on `D`, add the data type
   `$V exec uml.data-type.add "{\"package\":\"$P\",\"name\":\"Address\"}"` as `A`, its attributes
   `street` and `city` of String and `zip` of Integer `0..1` (`uml.attribute.add` with `"class":"$A"`),

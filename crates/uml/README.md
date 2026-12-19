@@ -466,7 +466,8 @@ and an n-ary link's slot as its link (`links::leg_of`),
 `drawn_selected_with` a qualifier's association, its line and an association class's card
 (`qualifiers::association_of`, AR-803), `card_rows_given_back` a link object's end rows its line
 does not say, as a merge leaves them (`figures::rows_given_back`, AR-946), `own_card` its card with
-every end's rows left out while its lines give some back (`figures::own_card`), `line_handles` none for
+every end's rows left out while its lines leave an end to the card, told by which ends they say and
+never by a height (`figures::own_card`), `line_handles` none for
 an n-ary leg and an association class's line beside its card, `drawn_as_card` no binary
 association or link, `drawn_behind` a package and `is_label` a generalization set
 (`generalization_sets::is_set`).

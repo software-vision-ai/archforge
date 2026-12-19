@@ -297,6 +297,63 @@ fn a_link_objects_line_names_it_until_its_card_is_drawn() {
     assert_eq!(cards_and_lines(&h), before, "one step");
 }
 
+/// A link object dragged from Models onto a diagram that shows both its ends and not its line brings
+/// its line and its card in one step, the card as tall as its own rows ask once that line says its
+/// ends: no row of an end held for the line to hide (AR-946).
+#[test]
+fn a_link_object_dragged_from_models_is_as_tall_as_its_own_rows_beside_its_new_line() {
+    let (mut h, ids) = family(ThemeKind::Light);
+    let a = ownership(&mut h, &ids);
+    let job = run(&mut h, "uml.link.add", json!({ "association": a, "ends": [ids["don"], ids["rex"]] }));
+    run(&mut h, "uml.slot.set", json!({ "object": job, "feature": "since", "values": ["2020"] }));
+    let before = cards_and_lines(&h);
+    archforge_ui_egui::testing::run(h.state_mut(), "view.select", json!({ "ids": [job] })).unwrap();
+    h.state_mut().explorer.focused = true;
+    h.run();
+    let row = rect_of(&h, &format!("workspace.explorer.row.{job}")).center();
+    let empty = rect_of(&h, "workspace.canvas").left_top() + egui::vec2(900.0, 160.0);
+    drag(&mut h, row, empty);
+    assert_eq!((notice(&h), cards_and_lines(&h)), (None, [before[0] + 1, before[1] + 1]), "its card and its line");
+    let s = h.state().session.as_ref().unwrap();
+    assert_eq!(s.undo_label(), Some("Place object"), "one step");
+    let st = s.doc();
+    let of = |id: &str| st.by_uuid(archforge_mof::Uuid::parse(id).unwrap()).unwrap();
+    let card = archforge_uml::figures::card(st, of(&job), of(&ids["diagram"])).unwrap();
+    let rows: Vec<&str> = card.compartments.iter().flatten().map(|r| r.text.as_str()).collect();
+    assert_eq!(rows, ["since = 2020"], "its line says its ends");
+    let node = of(&node_of(&h, archforge_mof::Uuid::parse(&job).unwrap()));
+    assert_eq!(archforge_diagram::grid::bounds_of(st, node).height, f64::from(card.height()), "as tall as its own rows ask");
+}
+
+/// A link object whose card no diagram shows, found by the search, comes to the canvas's centre by
+/// its line where a diagram draws it alone, and else by its first end's card, as a link does;
+/// selected either way (AR-946).
+#[test]
+fn a_link_object_drawn_as_its_line_alone_is_brought_to_the_centre_by_the_search() {
+    let (mut h, ids) = family(ThemeKind::Light);
+    let a = ownership(&mut h, &ids);
+    let job = run(&mut h, "uml.link.add", json!({ "association": a, "ends": [ids["don"], ids["rex"]] }));
+    run(&mut h, "uml.object.rename", json!({ "object": job, "name": "bond" }));
+    let found_at_centre = |h: &mut Harness<'static, Shell>, figure: &str| {
+        h.state_mut().canvas.pan = egui::vec2(-3000.0, -3000.0);
+        h.run();
+        assert!(!h.state().widgets().iter().any(|w| w.id == figure), "{figure} out of sight");
+        archforge_ui_egui::testing::open_home_search(h.state_mut(), "bond");
+        h.run();
+        key(h, egui::Key::Enter, egui::Modifiers::NONE);
+        h.run();
+        assert!(!h.state().home_search.open, "the search went to it");
+        assert!(h.state().widgets().iter().any(|w| w.id == figure), "{figure} brought into sight");
+        let (at, centre) = (rect_of(h, figure).center(), rect_of(h, "workspace.canvas").center());
+        assert!((at - centre).length() < 2.0, "{figure} at the centre: {at:?} for {centre:?}");
+        assert_eq!(selected(h).as_deref(), Some(job.as_str()), "selected");
+    };
+    found_at_centre(&mut h, &format!("workspace.canvas.node.{}", ids["card:don"]));
+    let edge =
+        run(&mut h, "diagram.connect", json!({ "diagram": ids["diagram"], "element": job, "source": ids["card:don"], "target": ids["card:rex"] }));
+    found_at_centre(&mut h, &format!("workspace.canvas.edge.{edge}"));
+}
+
 /// A link object's line between two close cards keeps its title clear of them: side by side, a long
 /// association class name is cut to the room between them, as a card's title is cut to its card; beside
 /// an upright stretch that passes close to a card, to the room left of that card.

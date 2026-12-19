@@ -1864,6 +1864,41 @@ fn a_link_objects_card_sized_by_hand_keeps_its_size_when_its_stale_line_goes_or_
     }
 }
 
+/// A link object's card at the most rows a card lists, each an attribute's slot, whose line a merge
+/// left at jim's card at the end that names don: that end's row takes the last attribute's place on
+/// the card at the same height. A value set on that attribute then widens the card for its own rows,
+/// those it lists once the end is mended, the long value among them, never for the end's row
+/// (AR-946).
+#[test]
+fn a_link_objects_card_at_its_most_rows_widens_for_its_own_rows_past_a_stale_ends_row() {
+    let mut start = session();
+    let w = work(&mut start);
+    let job = run(&mut start, "uml.link.add", json!({ "association": w.job, "ends": [w.don, w.acme], "package": w.work }));
+    let most = figures::MAX_CARD_ROWS;
+    let names: Vec<String> = (0..most).map(|i| format!("a{i:03}")).collect();
+    for name in &names {
+        run(&mut start, "uml.attribute.add", json!({ "class": w.job, "name": name, "type": "String" }));
+        run(&mut start, "uml.slot.set", json!({ "object": job, "feature": name, "values": ["1"] }));
+    }
+    let (d, nodes) = diagram(&mut start, &w.work, &[&w.don, &w.acme, &w.jim]);
+    let (line, card) = draw(&mut start, &d, &job, &nodes[0], &nodes[1]);
+    let last = names.last().unwrap();
+    let mut s = reopened(&start, |st| st.set(obj(st, &line), archforge_diagram::edge::SOURCE, Value::Ref(obj(st, &nodes[2]))).unwrap());
+    let listed = rows(&s, &job, &d);
+    assert_eq!((listed.len(), listed[0].as_str()), (most, "employee = don"), "the end's row in, at the most rows");
+    assert!(listed.iter().all(|r| !r.starts_with(&format!("{last} "))), "the last attribute out");
+    let (st, l, at) = (s.doc(), obj(s.doc(), &job), obj(s.doc(), &d));
+    assert_eq!(figures::rows_given_back(st, l, at), 0.0, "at the same height");
+    one_step(&mut s, "uml.slot.set", json!({ "object": job, "feature": last, "values": ["x".repeat(40)] }));
+    let width = archforge_diagram::grid::bounds_of(s.doc(), obj(s.doc(), &card)).width;
+    one_step(&mut s, "uml.link.reconnect", json!({ "link": job, "end": 0, "object": w.don }));
+    let st = s.doc();
+    let mended = figures::card(st, obj(st, &job), obj(st, &d)).unwrap();
+    let texts: Vec<&str> = mended.compartments.iter().flatten().map(|r| r.text.as_str()).collect();
+    assert!(texts.iter().all(|t| !t.starts_with("employee")) && texts.iter().any(|t| t.starts_with(&format!("{last} "))), "mended");
+    assert_eq!(width, f64::from(mended.rows_width()).ceil(), "as wide as the rows it lists once mended, the long value among them");
+}
+
 /// A link of three ends drawn twice on one diagram, a leg of each left by a merge at jim's card at an
 /// end that names don: taking one diamond's leg away and mending the end leaves every card, the
 /// diamonds and the objects', at the size it had, as no card lists what a leg says (AR-946).

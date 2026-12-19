@@ -760,12 +760,16 @@ pub fn rows_given_back(store: &Store, o: Obj, diagram: Obj) -> f32 {
     (object_card_leaving(store, o, diagram, &drawn).height() - object_card_leaving(store, o, diagram, &ends).height()).max(0.0)
 }
 
-/// The card a node of `c` on `diagram` is sized for: its [`card`], but a link object's whose lines
-/// there give rows back ([`rows_given_back`]) with every end's rows left out, as the canvas draws
-/// those past its node (AR-946).
+/// The card a node of `c` on `diagram` is sized for: its [`card`], but a link object's with every
+/// end's rows left out while its lines there leave an end to the card, one no line says, as
+/// the canvas draws those rows past its node (AR-946). Told by which ends its lines say, never by a
+/// height: on a card at the most rows it lists, an end's row takes an attribute's place and the
+/// height stays.
 pub fn own_card(store: &Store, c: Obj, diagram: Obj) -> Option<Card> {
-    if rows_given_back(store, c, diagram) > 0.0
+    if store.class_of(c).ok() == Some(crate::INSTANCE_SPECIFICATION)
+        && crate::links::is_link_object(store, c)
         && let Some((_, ends)) = lines_and_ends(store, c, diagram)
+        && ends_drawn_as_line(store, c, diagram).len() != ends.len()
     {
         return Some(object_card_leaving(store, c, diagram, &ends));
     }

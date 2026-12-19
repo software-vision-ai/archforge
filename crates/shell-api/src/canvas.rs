@@ -546,7 +546,7 @@ pub struct State {
     pub whole_floor: f32,
     /// True until the diagram just opened has been fitted into the canvas once.
     pub fit_pending: bool,
-    /// A node the next frame brings to the canvas's centre (what the search found).
+    /// A node, or a line, the next frame brings to the canvas's centre (what the search found).
     pub centre_on: Option<Uuid>,
     /// True when the active tab changed without the view: the next frame opens it through the
     /// engine, so the view's open diagram and the canvas agree.
