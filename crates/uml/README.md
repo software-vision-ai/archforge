@@ -78,7 +78,8 @@ name and no compartment; an object's, an InstanceSpecification that is an object
 a stereotype's application, its title `don : Person` under Object, its slots in one compartment, in the object's order, none when it holds no slot: a row
 `name = "Don"`, `^age = 42` for a feature no classifier of the object owns, `age : Integer = 42` where its diagram shows the
 type, from the card's inset, its `value_at` saying where the value starts, so a narrow card shortens both and hides neither (AR-953), its new node
-a quarter wider than the title by `object_size`, worked out without a font (AR-942); an enumeration's with
+a quarter wider than the title by `object_size`, worked out without a font (AR-942), and as tall as its own rows (`own_card`), a link
+object's end rows its lines there give back left to the canvas (AR-946); an enumeration's with
 `«enumeration»` and one compartment of its literals; at most `MAX_CARD_ROWS` rows a card, the rest
 counted in its `hidden`; an association's line with its
 name, roles, multiplicities, an arrow at every end it navigates to and a diamond at the whole of

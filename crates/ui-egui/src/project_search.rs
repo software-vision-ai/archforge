@@ -6,7 +6,7 @@
 //! diagram that shows it. On a tab drawing a scene of Effective contents the result that holds it
 //! is brought into view and selected instead, or the canvas says it is not among them.
 
-use archforge_diagram::{DIAGRAM, NODE, diagram, node};
+use archforge_diagram::{DIAGRAM, NODE, diagram, edge, node};
 use archforge_mof::{Obj, Store, Uuid};
 use serde_json::json;
 
@@ -130,10 +130,11 @@ pub(crate) fn hits<'a>(index: &'a [Entry], query: &str) -> (Vec<&'a Entry>, Vec<
     (diagrams, elements)
 }
 
-/// Goes to what a row found: a diagram opens in its tab; an element is selected and shown on the
-/// open diagram, or on the first diagram that draws it, which then opens: its card, or its line
-/// where no card shows it. A tab drawing a scene of Effective contents shows the result that holds
-/// the element ([`crate::effective_view::go_to`]).
+/// Goes to what a row found: a diagram opens in its tab; an element is selected and shown where a
+/// diagram draws it: its card on the open diagram, else its line there, else its card on another
+/// diagram, else its line there, that diagram then opening; a line only where the canvas draws it,
+/// both its ends on its diagram. A tab drawing a scene of Effective contents shows the result that
+/// holds the element ([`crate::effective_view::go_to`]).
 pub(crate) fn go(shell: &mut Shell, found: Found) {
     match found {
         Found::Diagram(id) => crate::canvas::open(shell, id),
@@ -144,21 +145,22 @@ pub(crate) fn go(shell: &mut Shell, found: Found) {
             }
             let Some(store) = shell.session.as_ref().map(|s| s.doc()) else { return };
             // What the canvas draws for it: the element a part belongs to, the first end of a
-            // line's element, a note's own node; its cards, or its lines where it has none.
+            // line's element, a note's own node; its cards and the lines of it the canvas draws.
             let shown = match crate::notation_ui::of(shell.notation_uis, store, o) {
                 Some(ui) => ui.shown(store, o),
                 None => Some(o),
             };
-            let nodes: Vec<Obj> = match shown {
-                Some(n) if store.class_of(n).ok() == Some(NODE) => vec![n],
-                Some(e) => match archforge_diagram::views_of(store, e) {
-                    (_, lines, cards) if cards.is_empty() => lines,
-                    (_, _, cards) => cards,
-                },
-                None => Vec::new(),
+            let (cards, lines): (Vec<Obj>, Vec<Obj>) = match shown {
+                Some(n) if store.class_of(n).ok() == Some(NODE) => (vec![n], Vec::new()),
+                Some(e) => {
+                    let (_, lines, cards) = archforge_diagram::views_of(store, e);
+                    (cards, lines.into_iter().filter(|l| drawn(store, *l)).collect())
+                }
+                None => (Vec::new(), Vec::new()),
             };
             let active = shell.canvas.active.and_then(|a| store.by_uuid(a));
-            let node = nodes.iter().copied().find(|n| archforge_diagram::diagram_of(store, *n) == active).or_else(|| nodes.first().copied());
+            let here = |f: &&Obj| archforge_diagram::diagram_of(store, **f) == active;
+            let node = cards.iter().find(here).or_else(|| lines.iter().find(here)).or_else(|| cards.first()).or_else(|| lines.first()).copied();
             let target = node.and_then(|n| {
                 let d = archforge_diagram::diagram_of(store, n)?;
                 Some((store.uuid(d).ok()?, store.uuid(n).ok()?))
@@ -180,6 +182,17 @@ pub(crate) fn go(shell: &mut Shell, found: Found) {
             }
         }
     }
+}
+
+/// Whether the canvas draws the line `e`: both its ends on its diagram, as a file may leave one at
+/// another diagram's card.
+fn drawn(store: &Store, e: Obj) -> bool {
+    let d = archforge_diagram::diagram_of(store, e);
+    let on_d = |side| {
+        let end = store.get(e, side).ok().and_then(|v| v.as_ref());
+        end.is_some_and(|x| store.is_alive(x) && archforge_diagram::diagram_of(store, x) == d)
+    };
+    d.is_some() && on_d(edge::SOURCE) && on_d(edge::TARGET)
 }
 
 #[cfg(test)]

@@ -766,21 +766,31 @@ pub fn rows_given_back(store: &Store, o: Obj, diagram: Obj) -> f32 {
 /// height: on a card at the most rows it lists, an end's row takes an attribute's place and the
 /// height stays.
 pub fn own_card(store: &Store, c: Obj, diagram: Obj) -> Option<Card> {
-    if store.class_of(c).ok() == Some(crate::INSTANCE_SPECIFICATION)
-        && crate::links::is_link_object(store, c)
-        && let Some((_, ends)) = lines_and_ends(store, c, diagram)
-        && ends_drawn_as_line(store, c, diagram).len() != ends.len()
-    {
-        return Some(object_card_leaving(store, c, diagram, &ends));
+    match ends_left_to_card(store, c, diagram) {
+        Some(ends) => Some(object_card_leaving(store, c, diagram, &ends)),
+        None => card(store, c, diagram),
     }
-    card(store, c, diagram)
 }
 
-/// The size a new node of the object `o` takes on `diagram` when none is named: its card's height,
-/// and its title's width, its value's among it (AR-926), with [`OBJECT_SPARE`] between the card's
-/// insets, a whole number no less than [`OBJECT_MIN_WIDTH`] and no more than a node may be.
+/// Every end of the link object `o` while its lines on `diagram` leave one to its card, one no line
+/// there says ([`ends_drawn_as_line`]); None for anything else.
+fn ends_left_to_card(store: &Store, o: Obj, diagram: Obj) -> Option<Vec<Obj>> {
+    if store.class_of(o).ok() != Some(crate::INSTANCE_SPECIFICATION) || !crate::links::is_link_object(store, o) {
+        return None;
+    }
+    let (_, ends) = lines_and_ends(store, o, diagram)?;
+    (ends_drawn_as_line(store, o, diagram).len() != ends.len()).then_some(ends)
+}
+
+/// The size a new node of the object `o` takes on `diagram` when none is named: its own card's height
+/// ([`own_card`]), never the rows its lines there give back, which the canvas draws past it, and its
+/// title's width, its value's among it (AR-926), with [`OBJECT_SPARE`] between the card's insets, a
+/// whole number no less than [`OBJECT_MIN_WIDTH`] and no more than a node may be.
 pub fn object_size(store: &Store, o: Obj, diagram: Obj) -> (f64, f64) {
-    let card = object_card(store, o, diagram);
+    let card = match ends_left_to_card(store, o, diagram) {
+        Some(ends) => object_card_leaving(store, o, diagram, &ends),
+        None => object_card(store, o, diagram),
+    };
     let width = f64::from(card.title.width() * OBJECT_SPARE + 2.0 * CARD_INSET).ceil();
     (width.clamp(OBJECT_MIN_WIDTH, MAX_SIZE), f64::from(card.height()).min(MAX_SIZE))
 }

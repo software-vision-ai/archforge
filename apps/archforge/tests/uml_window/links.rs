@@ -354,6 +354,87 @@ fn a_link_object_drawn_as_its_line_alone_is_brought_to_the_centre_by_the_search(
     found_at_centre(&mut h, &format!("workspace.canvas.edge.{edge}"));
 }
 
+/// The search goes to a link object on the open diagram first: there its line, the tab kept, though
+/// another diagram, Pets, has its card. From a diagram that draws neither, its card on Pets before its
+/// line on the first, Pets opening (AR-946).
+#[test]
+fn the_search_goes_to_a_line_on_the_open_diagram_before_a_card_on_another() {
+    let (mut h, ids) = family(ThemeKind::Light);
+    let a = ownership(&mut h, &ids);
+    let job = run(&mut h, "uml.link.add", json!({ "association": a, "ends": [ids["don"], ids["rex"]] }));
+    run(&mut h, "uml.object.rename", json!({ "object": job, "name": "bond" }));
+    let edge =
+        run(&mut h, "diagram.connect", json!({ "diagram": ids["diagram"], "element": job, "source": ids["card:don"], "target": ids["card:rex"] }));
+    let diagram = |h: &mut Harness<'static, Shell>, name: &str| {
+        let kind = archforge_uml::STRUCTURE_DIAGRAM;
+        run(h, "diagram.add", json!({ "kind": kind, "type": archforge_uml::OBJECT_DIAGRAM_TYPE, "element": ids["package"], "name": name }))
+    };
+    let pets = diagram(&mut h, "Pets");
+    let card = run(&mut h, "diagram.place", json!({ "diagram": pets, "element": job, "x": 100, "y": 100 }));
+    let neither = diagram(&mut h, "Neither");
+    let id = |s: &str| archforge_mof::Uuid::parse(s).unwrap();
+    let search_from = |h: &mut Harness<'static, Shell>, open: &str| {
+        archforge_ui_egui::canvas::open(h.state_mut(), id(open));
+        h.run();
+        h.state_mut().canvas.pan = egui::vec2(-3000.0, -3000.0);
+        h.run();
+        archforge_ui_egui::testing::open_home_search(h.state_mut(), "bond");
+        h.run();
+        key(h, egui::Key::Enter, egui::Modifiers::NONE);
+        h.run();
+        assert!(!h.state().home_search.open, "the search went to it");
+        h.state().canvas.active
+    };
+    let centred = |h: &Harness<'static, Shell>, figure: &str| {
+        assert!(h.state().widgets().iter().any(|w| w.id == figure), "{figure} brought into sight");
+        let (at, centre) = (rect_of(h, figure).center(), rect_of(h, "workspace.canvas").center());
+        assert!((at - centre).length() < 2.0, "{figure} at the centre: {at:?} for {centre:?}");
+    };
+    assert_eq!(search_from(&mut h, &ids["diagram"]), Some(id(&ids["diagram"])), "the open diagram's line, its tab kept");
+    centred(&h, &format!("workspace.canvas.edge.{edge}"));
+    assert_eq!(search_from(&mut h, &neither), Some(id(&pets)), "from a diagram drawing neither, its card on Pets");
+    centred(&h, &format!("workspace.canvas.node.{card}"));
+    assert_eq!(selected(&h).as_deref(), Some(job.as_str()), "selected");
+}
+
+/// A link object dropped from Models onto a diagram that has a line of it, which a merge left at jim's
+/// card at the end that names don, and no card of it: its node takes the height of its own rows alone,
+/// and the canvas draws the card taller by that end's row, which it lists while the line does not say
+/// it, so that once the line is mended the card is at its own height (AR-946).
+#[test]
+fn a_link_object_dropped_beside_its_stale_line_keeps_its_own_height() {
+    let (mut h, ids) = family(ThemeKind::Light);
+    let a = ownership(&mut h, &ids);
+    let job = run(&mut h, "uml.link.add", json!({ "association": a, "ends": [ids["don"], ids["rex"]] }));
+    run(&mut h, "uml.slot.set", json!({ "object": job, "feature": "since", "values": ["2020"] }));
+    let edge =
+        run(&mut h, "diagram.connect", json!({ "diagram": ids["diagram"], "element": job, "source": ids["card:don"], "target": ids["card:rex"] }));
+    merged(&mut h, &ids, |st, by_id| {
+        st.set(by_id(st, &edge), archforge_diagram::edge::SOURCE, archforge_mof::Value::Ref(by_id(st, &ids["card:jim"]))).unwrap();
+    });
+    let before = cards_and_lines(&h);
+    archforge_ui_egui::testing::run(h.state_mut(), "view.select", json!({ "ids": [job] })).unwrap();
+    h.state_mut().explorer.focused = true;
+    h.run();
+    let row = rect_of(&h, &format!("workspace.explorer.row.{job}")).center();
+    let empty = rect_of(&h, "workspace.canvas").left_top() + egui::vec2(900.0, 160.0);
+    drag(&mut h, row, empty);
+    assert_eq!((notice(&h), cards_and_lines(&h)), (None, [before[0] + 1, before[1]]), "its card, beside the line it has");
+    let st = h.state().session.as_ref().unwrap().doc();
+    let of = |s: &str| st.by_uuid(archforge_mof::Uuid::parse(s).unwrap()).unwrap();
+    let (l, d) = (of(&job), of(&ids["diagram"]));
+    let own = archforge_uml::figures::own_card(st, l, d).unwrap();
+    let rows: Vec<&str> = own.compartments.iter().flatten().map(|r| r.text.as_str()).collect();
+    assert_eq!(rows, ["since = 2020"], "its own rows");
+    let back = archforge_uml::figures::rows_given_back(st, l, d);
+    assert!(back > 0.0, "the line gives the end's row back");
+    let node = node_of(&h, archforge_mof::Uuid::parse(&job).unwrap());
+    let stored = archforge_diagram::grid::bounds_of(st, of(&node)).height;
+    assert_eq!(stored, f64::from(own.height()), "its node as tall as its own rows");
+    let drawn = rect_of(&h, &format!("workspace.canvas.node.{node}")).height();
+    assert!((drawn - (own.height() + back)).abs() < 1.0, "drawn {drawn} with the end's row past its node");
+}
+
 /// A link object's line between two close cards keeps its title clear of them: side by side, a long
 /// association class name is cut to the room between them, as a card's title is cut to its card; beside
 /// an upright stretch that passes close to a card, to the room left of that card.

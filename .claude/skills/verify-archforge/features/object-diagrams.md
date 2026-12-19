@@ -369,7 +369,9 @@ Then:
   its line again and its card at a `height` of 106, its one row `salary = 52000` and no end's. `$V exec
   uml.object.rename` it `gig`, `diagram.unplace` the card again, `diagram.connect` its line alone
   between don's and acme's cards, pan the line out of view, search `gig` and click
-  `workspace.header.search.result.0`: the line is at the canvas's centre and the link object selected. Compare with the offscreen screen `workspace-link-object`.
+  `workspace.header.search.result.0`: the line is at the canvas's centre and the link object selected.
+  Place its card on a second object diagram and search `gig` again from `D`: `D` stays open, its
+  line at the centre. Compare with the offscreen screen `workspace-link-object`.
 - Data values (OD-28). With don of Person and his card on `D`, add the data type
   `$V exec uml.data-type.add "{\"package\":\"$P\",\"name\":\"Address\"}"` as `A`, its attributes
   `street` and `city` of String and `zip` of Integer `0..1` (`uml.attribute.add` with `"class":"$A"`),

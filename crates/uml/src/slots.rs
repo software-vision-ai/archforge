@@ -699,11 +699,12 @@ fn slot_clear(ctx: &mut C<'_>, p: &Params) -> R {
     let o = object_param(store, p)?;
     let held = held_param(store, p, o, SlotRule::HasNone, "nothing to clear")?;
     let an_end = held.iter().any(|s| feature_of(store, *s).is_some_and(|f| crate::links::is_end_of(store, o, f)));
-    let before = crate::links::listing(store, o);
+    // What the link object's cards list, read only when an end goes, which reroutes its lines.
+    let before = an_end.then(|| crate::links::listing(store, o));
     for s in held {
         crate::data_values::destroy(store, s).map_err(fail)?;
     }
-    if an_end {
+    if let Some(before) = before {
         crate::links::reroute_lines(store, o, None, before)?;
     }
     Ok(json!({ "id": uuid_of(store, o)? }))
