@@ -739,23 +739,25 @@ fn mend_end(store: &mut Store, l: Obj, end: Obj, o: Obj, before: Listing) -> Res
     grow_where_changed(store, l, before)
 }
 
-/// What each card of the link `l` lists, by its node: its rows and how many it leaves out, the rows
-/// its lines give back among them. An edit of its ends reads it first, so that only a card whose rows
-/// the edit changed grows ([`grow_where_changed`]).
+/// What each card of the link `l` lists of its own, by its node: its rows and how many it leaves out,
+/// the rows its lines give back left out ([`crate::figures::own_card`]), as its node never holds
+/// them. An edit of its ends reads it first, so that only a card whose own rows the edit changed
+/// grows ([`grow_where_changed`]).
 pub(crate) type Listing = Vec<(Obj, Option<(Vec<Vec<archforge_diagram::figure::Row>>, usize)>)>;
 
-/// What each card of the link `l` lists now ([`Listing`]).
+/// What each card of the link `l` lists of its own now ([`Listing`]).
 pub(crate) fn listing(store: &Store, l: Obj) -> Listing {
     let listed = |n: Obj| {
         let d = archforge_diagram::diagram_of(store, n)?;
-        crate::figures::card(store, l, d).map(|c| (c.compartments, c.hidden))
+        crate::figures::own_card(store, l, d).map(|c| (c.compartments, c.hidden))
     };
     archforge_diagram::views_of(store, l).2.into_iter().map(|n| (n, listed(n))).collect()
 }
 
-/// Grows each card of the link `l` whose rows differ from those it listed `before` ([`listing`]) to
-/// them ([`crate::figures::grow_node`]); every other keeps its size, one a person sized by hand on a
-/// diagram the edit did not touch among them.
+/// Grows each card of the link `l` whose own rows differ from those it listed `before` ([`listing`])
+/// to them ([`crate::figures::grow_node`]); every other keeps its size, one a person sized by hand on
+/// a diagram the edit did not touch among them, and one whose end a line gave back until the edit
+/// mended it.
 fn grow_where_changed(store: &mut Store, l: Obj, before: Listing) -> Result<(), CommandError> {
     let now = listing(store, l);
     for (n, was) in before {

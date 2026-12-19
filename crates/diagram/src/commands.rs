@@ -852,34 +852,58 @@ fn diagram_disconnect<V: DiagramView>(ctx: &mut C<'_, V>, p: &Params) -> R {
     Ok(json!({ "removed": gone }))
 }
 
-/// The cards on its diagram of what each edge of `lines` shows, each with the height it asks while
-/// the edge is drawn and the height the canvas draws it at ([`crate::figure::Card::drawn_height`]).
-fn cards_of_lines<V: DiagramView>(store: &Store, view: &V, lines: &[Obj]) -> Vec<(Obj, f64, f64)> {
-    let mut out: Vec<(Obj, f64, f64)> = Vec::new();
+/// What a card lists: its compartments' rows, and the rows it leaves out.
+type Listed = (Vec<Vec<crate::figure::Row>>, usize);
+
+/// What `card` lists.
+fn listed(card: crate::figure::Card) -> Listed {
+    (card.compartments, card.hidden)
+}
+
+/// A card a line's element draws on the line's diagram, as it was while the line was there.
+struct Asked {
+    node: Obj,
+    /// The height its card asked.
+    asks: f64,
+    /// The height the canvas drew it at ([`crate::figure::Card::drawn_height`]).
+    drawn: f64,
+    /// Its own rows ([`DiagramView::own_card`]), those its lines gave back left out.
+    own: Option<Listed>,
+}
+
+/// The cards on its diagram of what each edge of `lines` shows, as they are while the edge is drawn.
+fn cards_of_lines<V: DiagramView>(store: &Store, view: &V, lines: &[Obj]) -> Vec<Asked> {
+    let mut out: Vec<Asked> = Vec::new();
     for e in lines {
         let (Some(element), Some(d)) = (element_of(store, *e, edge::ELEMENT), diagram_of(store, *e)) else { continue };
         let Some(card) = view.card(store, element, d) else { continue };
         let (asks, back) = (f64::from(card.height()), f64::from(view.card_rows_given_back(store, element, d)));
+        let own = view.own_card(store, element, d).map(listed);
         let drawn = |n: Obj| card.drawn_height(crate::grid::bounds_of(store, n).height, back, 1.0);
-        out.extend(nodes_showing(store, d, element).into_iter().map(|n| (n, asks, drawn(n))));
+        out.extend(nodes_showing(store, d, element).into_iter().map(|node| Asked { node, asks, drawn: drawn(node), own: own.clone() }));
     }
-    out.sort_by_key(|(n, ..)| *n);
-    out.dedup_by_key(|(n, ..)| *n);
+    out.sort_by_key(|a| a.node);
+    out.dedup_by_key(|a| a.node);
     out
 }
 
-/// Grows each card of `asked` still drawn whose card asks for more height now that its line is gone
-/// than it did with it, as a line that said some of its rows leaves them to the card; its width is
-/// kept. A card that asks no more keeps the height it was drawn at, up to what it asks: a card the
-/// canvas drew taller than its node, for rows a line gave back, keeps them in sight once the line is
-/// gone; any other keeps its height. A node holds the user's own height alone: the rows its lines
-/// still there give back ([`DiagramView::card_rows_given_back`]) the canvas draws past it, and the node
-/// never holds them, so that once those lines are mended the card is back at its own size.
-fn grow_where_lines_went<V: DiagramView>(store: &mut Store, view: &V, asked: Vec<(Obj, f64, f64)>) -> Result<(), Invalid> {
-    for (n, before, drawn) in asked {
+/// Grows each card of `asked` still drawn whose own rows ([`DiagramView::own_card`]) the lines gone
+/// changed, as a line that said some of its rows leaves them to the card; its width is kept. A card
+/// whose own rows are those it had keeps its size, the height a user gave it among it, even where a
+/// line gone gave rows back that a line still there says. One that asks for more height now than it
+/// did with the line grows to it; one that asks no more keeps the height it was drawn at, up to what
+/// it asks: a card the canvas drew taller than its node, for rows a line gave back, keeps them in sight
+/// once the line is gone. A node holds the user's own height alone: the rows its lines still there
+/// give back ([`DiagramView::card_rows_given_back`]) the canvas draws past it, and the node never
+/// holds them, so that once those lines are mended the card is back at its own size.
+fn grow_where_lines_went<V: DiagramView>(store: &mut Store, view: &V, asked: Vec<Asked>) -> Result<(), Invalid> {
+    for Asked { node: n, asks: before, drawn, own } in asked {
         let (Some(element), Some(d)) = (store.is_alive(n).then(|| element_of(store, n, node::ELEMENT)).flatten(), diagram_of(store, n)) else {
             continue;
         };
+        if view.own_card(store, element, d).map(listed) == own {
+            continue;
+        }
         let Some(card) = view.card(store, element, d) else { continue };
         let needed = f64::from(card.height()).min(rules::MAX_SIZE);
         let back = f64::from(view.card_rows_given_back(store, element, d));

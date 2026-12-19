@@ -1823,6 +1823,47 @@ fn a_link_objects_card_is_back_at_its_own_height_once_its_lines_are_mended() {
     }
 }
 
+/// A link object drawn twice on one diagram, one line joining the objects its ends name and one a
+/// merge left at jim's card at the end that names don, its card made shorter than its rows by hand:
+/// the stale line taken away, disconnected or with jim's card unplaced, or its end mended, leaves the
+/// card the size it was given, as the row that line gave back is the other line's to say and the
+/// card's own rows are those it had (AR-946).
+#[test]
+fn a_link_objects_card_sized_by_hand_keeps_its_size_when_its_stale_line_goes_or_is_mended() {
+    let mut start = session();
+    let w = work(&mut start);
+    let job = run(&mut start, "uml.link.add", json!({ "association": w.job, "ends": [w.don, w.acme], "package": w.work }));
+    run(&mut start, "uml.slot.set", json!({ "object": job, "feature": "salary", "values": ["52000"] }));
+    let (d, nodes) = diagram(&mut start, &w.work, &[&w.don, &w.acme, &w.jim]);
+    let (line, card) = draw(&mut start, &d, &job, &nodes[0], &nodes[1]);
+    let size = |s: &S| {
+        let r = archforge_diagram::grid::bounds_of(s.doc(), obj(s.doc(), &card));
+        (r.width, r.height)
+    };
+    let own = size(&start);
+    run(&mut start, "diagram.resize", json!({ "node": card, "width": own.0, "height": 60 }));
+    let shortened = size(&start);
+    assert!(shortened.1 < own.1, "made shorter than its rows by hand");
+    let merged = |st: &mut Store| {
+        edge_in(st, obj(st, &d), obj(st, &job), obj(st, &nodes[2]), obj(st, &nodes[1]));
+    };
+    for cmd in ["diagram.disconnect", "diagram.unplace", "uml.link.reconnect"] {
+        let mut s = reopened(&start, merged);
+        let lines = archforge_diagram::views_of(s.doc(), obj(s.doc(), &job)).1;
+        let stale = lines.into_iter().map(|e| id_of(s.doc(), e)).find(|e| *e != line).unwrap();
+        let (_, drawn) = card_heights(&s, &job, &card, &d);
+        assert!(drawn > shortened.1, "{cmd}: drawn {drawn} past its node for the row the stale line gives back");
+        let p = match cmd {
+            "diagram.disconnect" => json!({ "edge": stale }),
+            "diagram.unplace" => json!({ "nodes": [nodes[2]] }),
+            _ => json!({ "link": job, "end": 0, "object": w.don }),
+        };
+        one_step(&mut s, cmd, p);
+        assert_eq!(rows(&s, &job, &d), ["salary = 52000"], "{cmd}: the line left says the end");
+        assert_eq!(size(&s), shortened, "{cmd}: the card keeps the size it was given by hand");
+    }
+}
+
 /// A link of three ends drawn twice on one diagram, a leg of each left by a merge at jim's card at an
 /// end that names don: taking one diamond's leg away and mending the end leaves every card, the
 /// diamonds and the objects', at the size it had, as no card lists what a leg says (AR-946).

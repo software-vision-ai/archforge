@@ -90,7 +90,7 @@ the line's `title` while exactly one end drawn is adorned, by a mark or a name, 
 follows the legs its diagram shows, AR-965; a link object's line its link's with no `title`, which `link_title` gives for the
 shell to write where its card is not drawn, and its card an object's under `Link object`, its ends' slots no rows while
 its line is drawn there, an end of another shape than one slot naming one object (`links::EndShape`), as a file may give, keeping its rows, and one whose object no line
-there shows at that end, as a merge may leave it, keeping its row, as does every end while a line of it there has no card of its diagram at either side (`links::drawable`), `link_object_reach` the height its card reaches once its class's attributes have values, `rows_given_back` the height of the end rows its card lists that its line there would say but does not, which the canvas draws the card the taller by, AR-946),
+there shows at that end, as a merge may leave it, keeping its row, as does every end while a line of it there has no card of its diagram at either side (`links::drawable`), `link_object_reach` the height its card reaches once its class's attributes have values, `rows_given_back` the height of the end rows its card lists that its line there would say but does not, which the canvas draws the card the taller by, `own_card` the card its node is sized for, those rows left out, AR-946),
 `constraints::{specs, constraints_of, context_of, constrained, expression, language, braces, is_context, is_constrainable,
 in_model, expression_problem, suggested_form, form_for, shown_on, form_of, note_links, linked_nodes, show, dropped_by, Dropped, Form, BRACES, NOTE,
 MAX_CONSTRAINED, NO_CONSTRAINTS}` (AR-133: `uml.constraint.{add, set, move, show, list}`; a Constraint owned by a classifier of the model's own
@@ -417,8 +417,8 @@ link as an edge of the link, and one of three ends or more (`is_nary`) as a node
 slot (`leg_of`), a leg by what its slot is alone, whatever it holds, so that a leg whose slot a merge emptied, gave a second value or
 doubled is still its link's, selected, drawn and moved by its handle as one, while `diagram.connect` and `diagram.connect-all` draw a new
 one by `line_ends` only for a slot naming one object; a reconnected link's line or leg
-follows on every diagram, as an association's does, a link object's card growing only where its rows changed, so one sized by hand
-on a diagram the edit left as it was keeps its size, and an object the end does not take refused under the input that gave it,
+follows on every diagram, as an association's does, a link object's card growing only where its own rows changed (`figures::own_card`), so one sized by hand
+on a diagram the edit left as it was keeps its size, as does one whose end a line gave back until the edit mended it, and an object the end does not take refused under the input that gave it,
 `reconnect`'s `(key, given)`: `uml.link.reconnect`'s `object`, `uml.slot.set`'s `values`; `uml.link.reconnect` checks an `expected_revision` given; `offers` gives each association whose ends some objects fit, the objects
 in its ends' order, as given when that fits, its `text` how a list of several says it, `father/son` with `father = don, son = jim`,
 association classes of two ends among them in Models' order; AR-946: an association class's link a link object, one element that
@@ -465,7 +465,8 @@ modules: `selects_as` an n-ary association's end as its association (`nary::asso
 and an n-ary link's slot as its link (`links::leg_of`),
 `drawn_selected_with` a qualifier's association, its line and an association class's card
 (`qualifiers::association_of`, AR-803), `card_rows_given_back` a link object's end rows its line
-does not say, as a merge leaves them (`figures::rows_given_back`, AR-946), `line_handles` none for
+does not say, as a merge leaves them (`figures::rows_given_back`, AR-946), `own_card` its card with
+every end's rows left out while its lines give some back (`figures::own_card`), `line_handles` none for
 an n-ary leg and an association class's line beside its card, `drawn_as_card` no binary
 association or link, `drawn_behind` a package and `is_label` a generalization set
 (`generalization_sets::is_set`).

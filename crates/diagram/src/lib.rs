@@ -109,6 +109,11 @@ pub trait DiagramView: archforge_engine::View<Store> {
         let _ = (store, element, diagram);
         0.0
     }
+    /// The card a node of `element` on `diagram` is sized for: its `card` less the rows its lines there
+    /// give back ([`crate::Notation::own_card`]); the card itself by default.
+    fn own_card(&self, store: &Store, element: Obj, diagram: Obj) -> Option<figure::Card> {
+        self.card(store, element, diagram)
+    }
 }
 
 /// A universe of the diagram metamodel and the metamodels given.

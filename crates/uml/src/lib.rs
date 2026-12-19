@@ -312,6 +312,10 @@ impl Notation for UmlNotation {
         figures::rows_given_back(store, element, diagram)
     }
 
+    fn own_card(&self, store: &Store, element: Obj, diagram: Obj) -> Option<Card> {
+        figures::own_card(store, element, diagram)
+    }
+
     fn line(&self, store: &Store, element: Obj) -> Option<Line> {
         figures::line(store, element)
     }

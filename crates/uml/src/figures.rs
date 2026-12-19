@@ -457,10 +457,7 @@ pub fn grow_node(store: &mut Store, element: Obj, n: Obj) -> Result<(), archforg
         return Ok(());
     }
     // Its own rows: those its lines give back are drawn past the node, never written into it.
-    let own = match lines_and_ends(store, element, d) {
-        Some((_, ends)) if back > 0.0 => object_card_leaving(store, element, d, &ends),
-        _ => card,
-    };
+    let own = own_card(store, element, d).unwrap_or(card);
     let wide = f64::from(own.rows_width()).ceil().min(archforge_diagram::rules::MAX_SIZE);
     if bounds.width < wide {
         store.set(n, archforge_diagram::node::WIDTH, Value::Real(wide))?;
@@ -761,6 +758,18 @@ pub fn rows_given_back(store: &Store, o: Obj, diagram: Obj) -> f32 {
         return 0.0;
     }
     (object_card_leaving(store, o, diagram, &drawn).height() - object_card_leaving(store, o, diagram, &ends).height()).max(0.0)
+}
+
+/// The card a node of `c` on `diagram` is sized for: its [`card`], but a link object's whose lines
+/// there give rows back ([`rows_given_back`]) with every end's rows left out, as the canvas draws
+/// those past its node (AR-946).
+pub fn own_card(store: &Store, c: Obj, diagram: Obj) -> Option<Card> {
+    if rows_given_back(store, c, diagram) > 0.0
+        && let Some((_, ends)) = lines_and_ends(store, c, diagram)
+    {
+        return Some(object_card_leaving(store, c, diagram, &ends));
+    }
+    card(store, c, diagram)
 }
 
 /// The size a new node of the object `o` takes on `diagram` when none is named: its card's height,
