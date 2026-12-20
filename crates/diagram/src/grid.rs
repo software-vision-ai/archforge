@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use archforge_mof::{Obj, Store, Value};
 
 use crate::rules::{MAX_COORD, MAX_SIZE, real};
-use crate::{diagram, edge, node, node_tree, point};
+use crate::{DiagramView, diagram, edge, node, node_tree, point};
 
 /// A cell's side, in the logical unit.
 pub const CELL: f64 = 256.0;
@@ -109,9 +109,14 @@ struct EdgeItem {
 /// included), in drawing order.
 pub struct Grid {
     nodes: Vec<NodeItem>,
+    /// Where each node is among `nodes`.
+    index_of: BTreeMap<Obj, usize>,
     edges: Vec<EdgeItem>,
     node_cells: BTreeMap<(i64, i64), Vec<usize>>,
     edge_cells: BTreeMap<(i64, i64), Vec<usize>>,
+    /// Where each line's ends sit along their boxes' sides ([`crate::route::spreads`]), as the build
+    /// worked them out.
+    spreads: std::collections::HashMap<Obj, (f64, f64)>,
 }
 
 /// How far a node's own line loops out of its right side, and half its height there.
@@ -155,9 +160,56 @@ pub fn middle_of(points: &[(f64, f64)]) -> (f64, f64) {
     points.first().copied().unwrap_or((0.0, 0.0))
 }
 
-/// A node's rectangle as stored.
+/// A node's rectangle as stored: what a command that writes a node's geometry reads. An interface
+/// reads where the node is drawn, [`drawn_bounds`].
 pub fn bounds_of(store: &Store, n: Obj) -> Rect {
     Rect::new(real(store, n, node::X), real(store, n, node::Y), real(store, n, node::WIDTH), real(store, n, node::HEIGHT))
+}
+
+/// The rectangle the node `n` is drawn in, the one an interface reads for it: its stored one
+/// ([`bounds_of`]), taller by the rows of its card its lines would say but, as a merge or a file
+/// leaves them, do not ([`DiagramView::card_rows_given_back`]), no taller than the card asks
+/// ([`drawn_height`]). Where it is drawn, hit, ringed, tied to, routed from, and kept clear of.
+pub fn drawn_bounds<V: DiagramView>(store: &Store, view: &V, n: Obj) -> Rect {
+    let mut b = bounds_of(store, n);
+    b.height = drawn_height(store, view, n, b.height, 1.0);
+    b
+}
+
+/// How tall the node `n` is drawn when it is `height` tall, as stored or as a gesture previews it,
+/// in the units `scale` gives a diagram unit: taller by the rows its lines give back, no taller than
+/// its card asks ([`crate::figure::Card::drawn_height`]), and `height` for a node of nothing or a card
+/// none are given back for, the cheap test first.
+pub fn drawn_height<V: DiagramView>(store: &Store, view: &V, n: Obj, height: f64, scale: f64) -> f64 {
+    let Some(e) = store.get(n, node::ELEMENT).ok().and_then(|v| v.as_ref()) else { return height };
+    let Some(d) = crate::diagram_of(store, n) else { return height };
+    let back = view.card_rows_given_back(store, e, d);
+    if back <= 0.0 {
+        return height;
+    }
+    view.card(store, e, d).map_or(height, |card| card.drawn_height(height, f64::from(back), scale))
+}
+
+/// The height the node `n` is stored at to be drawn `drawn` tall, in the units `scale` gives a
+/// diagram unit, the inverse of [`drawn_height`] ([`crate::figure::Card::stored_height`]): what a
+/// resize dragged from where the card is drawn writes. Several stored heights draw a card at the
+/// height it asks, so a drag that leaves the drawn height as it was keeps the stored one instead.
+pub fn stored_height<V: DiagramView>(store: &Store, view: &V, n: Obj, drawn: f64, scale: f64) -> f64 {
+    let Some(e) = store.get(n, node::ELEMENT).ok().and_then(|v| v.as_ref()) else { return drawn };
+    let Some(d) = crate::diagram_of(store, n) else { return drawn };
+    let back = view.card_rows_given_back(store, e, d);
+    if back <= 0.0 {
+        return drawn;
+    }
+    view.card(store, e, d).map_or(drawn, |card| card.stored_height(drawn, f64::from(back), scale))
+}
+
+/// Every node of the diagram `d`, nested ones included, with the rectangle it is drawn in
+/// ([`drawn_bounds`]): the one walk an interface takes over all of a diagram's cards, to fit them in
+/// view, to keep a new card clear of them, or to frame them.
+pub fn drawn_nodes<'a, V: DiagramView>(store: &'a Store, view: &'a V, d: Obj) -> impl Iterator<Item = (Obj, Rect)> + 'a {
+    let tops = store.list(d, diagram::NODE).unwrap_or_default();
+    tops.into_iter().filter_map(|v| v.as_ref()).flat_map(move |top| node_tree(store, top)).map(move |n| (n, drawn_bounds(store, view, n)))
 }
 
 /// `diagram`'s top-level nodes in drawing order: the nodes `behind` takes first, then the others,
@@ -174,22 +226,27 @@ impl Grid {
     /// missing is left out; a note link that ends on an edge ends at that edge's middle, so it is
     /// indexed after the edges between nodes.
     pub fn build(store: &Store, diagram: Obj) -> Grid {
-        Grid::build_with(store, diagram, |_| false, |_| false)
+        Grid::build_with(store, diagram, |_| false)
     }
 
     /// [`Grid::build`] with the top-level nodes `behind` takes drawn, and hit, under the others
     /// ([`drawing_order`]): a notation's figure that fills its area keeps the figures placed over
-    /// it in sight. The edges `hidden` takes are left out, with the note links that end on them:
-    /// kept by the diagram, they are neither drawn nor hit.
-    pub fn build_with(store: &Store, diagram: Obj, behind: impl Fn(Obj) -> bool, hidden: impl Fn(Obj) -> bool) -> Grid {
+    /// it in sight.
+    pub fn build_with(store: &Store, diagram: Obj, behind: impl Fn(Obj) -> bool) -> Grid {
+        Grid::build_by(store, diagram, behind, |_| false, |n| bounds_of(store, n))
+    }
+
+    /// [`Grid::build_with`] with the edges `hidden` takes left out, with the note links that end on
+    /// them, as the diagram keeps them but neither draws nor hits them, and each node at `bounds`: an
+    /// interface's grid takes [`drawn_bounds`], so it hits, routes lines from, and routes avoiding
+    /// lines around, a node where it is drawn, nested ones too.
+    pub fn build_by(store: &Store, diagram: Obj, behind: impl Fn(Obj) -> bool, hidden: impl Fn(Obj) -> bool, bounds: impl Fn(Obj) -> Rect) -> Grid {
         let mut nodes = Vec::new();
         let mut node_cells: BTreeMap<(i64, i64), Vec<usize>> = BTreeMap::new();
         let mut index_of: BTreeMap<Obj, usize> = BTreeMap::new();
-        let tops: Vec<(Obj, Rect)> =
-            store.list(diagram, diagram::NODE).unwrap_or_default().iter().filter_map(Value::as_ref).map(|n| (n, bounds_of(store, n))).collect();
         for top in drawing_order(store, diagram, behind) {
             for n in node_tree(store, top) {
-                let rect = bounds_of(store, n);
+                let rect = bounds(n);
                 let i = nodes.len();
                 index_of.insert(n, i);
                 for c in rect.node_cells() {
@@ -205,7 +262,7 @@ impl Grid {
             |e: &Obj| store.get(*e, edge::TARGET).ok().and_then(|v| v.as_ref()).is_some_and(|t| store.class_of(t).ok() == Some(crate::EDGE));
         let mut middles: BTreeMap<Obj, (f64, f64)> = BTreeMap::new();
         // Where each line's ends sit along their boxes' sides, worked out once for the diagram.
-        let spreads = crate::route::spreads(store, diagram, |n| bounds_of(store, n));
+        let spreads = crate::route::spreads(store, diagram, &hidden, &bounds);
         for e in all.iter().filter(|e| !on_edge(e)).chain(all.iter().filter(|e| on_edge(e))).copied().filter(|e| !hidden(*e)) {
             let end_obj = |prop| store.get(e, prop).ok().and_then(|v| v.as_ref());
             let rect_of = |o: Option<Obj>| o.and_then(|n| index_of.get(&n)).and_then(|i| nodes.get(*i)).map(|n| n.rect);
@@ -234,10 +291,11 @@ impl Grid {
                     .filter_map(Value::as_ref)
                     .map(|w| (real(store, w, point::X), real(store, w, point::Y)))
                     .collect();
-                // The other boxes on the diagram, which an avoiding line goes around.
+                // The other boxes on the diagram, nested ones too, at `bounds`, which an avoiding line
+                // goes around.
                 let way = crate::route::way_of(store, e);
                 let boxes: Vec<Rect> = if way == crate::Way::Avoiding {
-                    tops.iter().filter(|(n, _)| Some(*n) != source && Some(*n) != target).map(|(_, r)| *r).collect()
+                    nodes.iter().filter(|n| Some(n.obj) != source && Some(n.obj) != target).map(|n| n.rect).collect()
                 } else {
                     Vec::new()
                 };
@@ -269,7 +327,7 @@ impl Grid {
             }
             edges.push(EdgeItem { obj: e, points, bounds });
         }
-        Grid { nodes, edges, node_cells, edge_cells }
+        Grid { nodes, index_of, edges, node_cells, edge_cells, spreads }
     }
 
     /// How many nodes and edges are indexed.
@@ -290,7 +348,27 @@ impl Grid {
 
     /// Where `n` comes in the drawing order, nested nodes included: later is drawn on top.
     pub fn drawn_at(&self, n: Obj) -> Option<usize> {
-        self.nodes.iter().position(|item| item.obj == n)
+        self.index_of.get(&n).copied()
+    }
+
+    /// The rectangle the node `n` was indexed at, as the build's `bounds` gave it, so a frame drawn
+    /// from the index reads it and measures no node again (AR-946); none for a node it does not hold.
+    pub fn rect(&self, n: Obj) -> Option<Rect> {
+        self.index_of.get(&n).and_then(|i| self.nodes.get(*i)).map(|item| item.rect)
+    }
+
+    /// Where the ends of the line `e` sit along their boxes' sides, as the index routed it
+    /// ([`crate::route::spreads`]): what a frame drawn from the index reads while no node is moved, so
+    /// it works none out again (AR-946); none for a line it does not hold.
+    pub fn spread(&self, e: Obj) -> Option<(f64, f64)> {
+        self.spreads.get(&e).copied()
+    }
+
+    /// Every node indexed with the rectangle it was indexed at ([`Grid::rect`]), nested ones included,
+    /// in drawing order: what reads all of a diagram's cards each frame, its extent or its minimap,
+    /// without measuring one again (AR-946).
+    pub fn nodes(&self) -> impl Iterator<Item = (Obj, Rect)> + '_ {
+        self.nodes.iter().map(|item| (item.obj, item.rect))
     }
 
     /// Every line indexed with its points, in drawing order: one pass, where [`Grid::line`] looks

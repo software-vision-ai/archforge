@@ -51,7 +51,7 @@ use std::sync::Arc;
 
 use archforge_diagram::{KeptResult, ProjectView};
 use archforge_engine::{
-    CommandError, CommandSpec, Ctx, End, InvalidStoredModel, MergeViolation, Params, Reason, ResourceLimit, Revision, cmd, expected_revision,
+    CommandError, CommandSpec, Ctx, End, InvalidStoredModel, MergeViolation, Params, Reason, ResourceLimit, Revision, expected_revision,
 };
 use archforge_mof::{Obj, Store, Uuid, Value};
 use serde_json::{Value as Json, json};

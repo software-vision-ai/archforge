@@ -159,7 +159,7 @@ impl SavedView {
     /// the canvas takes; one that does not is left out whole, never bent into another.
     fn ok(&self) -> bool {
         let id = |t: &String| archforge_mof::Uuid::parse(t).is_some();
-        let (min, max) = crate::canvas::ZOOM_RANGE;
+        let (min, max) = (crate::canvas::FIT_LEAST, crate::canvas::ZOOM_RANGE.1);
         self.tabs.len() <= MAX_VIEW_TABS
             && self.tabs.iter().all(id)
             && self.active.as_ref().is_none_or(id)

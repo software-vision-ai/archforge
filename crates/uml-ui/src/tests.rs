@@ -1173,8 +1173,8 @@ fn a_property_objects_set_is_said_in_the_chosen_language() {
 }
 
 /// A classifier that objects stay classified by, refused for removal, is said from its reason in
-/// the chosen language: the objects named, one or two, or counted, then where to change them
-/// (AR-948).
+/// the chosen language: the objects named, one or two, or counted, then to remove them or change
+/// their classifiers first (AR-948, AR-940).
 #[test]
 fn a_classifier_of_objects_is_said_in_the_chosen_language() {
     use archforge_engine::{Instance, Reason};
@@ -1183,13 +1183,19 @@ fn a_classifier_of_objects_is_said_in_the_chosen_language() {
         let objects: Box<[String]> = objects.iter().map(|o| o.to_string()).collect();
         archforge_shell_api::panels::said(UIS, &Reason::ObjectsClassified { name: "Person".into(), objects, count, kind: Instance::Object })
     };
-    assert_eq!(said(&["alice"], 1).as_deref(), Some("Person classifies the object alice. Change it in the file first."));
-    assert_eq!(said(&["bob", "alice"], 2).as_deref(), Some("Person classifies the objects bob and alice. Change them in the file first."));
-    assert_eq!(said(&[], 1).as_deref(), Some("Person classifies 1 object. Change it in the file first."));
-    assert_eq!(said(&[], 3).as_deref(), Some("Person classifies 3 objects. Change them in the file first."));
+    assert_eq!(said(&["alice"], 1).as_deref(), Some("Person classifies the object alice. Remove it or change its classifiers first."));
+    assert_eq!(
+        said(&["bob", "alice"], 2).as_deref(),
+        Some("Person classifies the objects bob and alice. Remove them or change their classifiers first.")
+    );
+    assert_eq!(said(&[], 1).as_deref(), Some("Person classifies 1 object. Remove it or change its classifiers first."));
+    assert_eq!(said(&[], 3).as_deref(), Some("Person classifies 3 objects. Remove them or change their classifiers first."));
     set_language("de");
-    assert_eq!(said(&["bob", "alice"], 2).as_deref(), Some("Person klassifiziert die Objekte bob und alice. Ändern Sie sie zuerst in der Datei."));
-    assert_eq!(said(&[], 1).as_deref(), Some("Person klassifiziert 1 Objekt. Ändern Sie es zuerst in der Datei."));
+    assert_eq!(
+        said(&["bob", "alice"], 2).as_deref(),
+        Some("Person klassifiziert die Objekte bob und alice. Entfernen Sie sie zuerst oder ändern Sie ihre Klassifizierer.")
+    );
+    assert_eq!(said(&[], 1).as_deref(), Some("Person klassifiziert 1 Objekt. Entfernen Sie es zuerst oder ändern Sie seine Klassifizierer."));
     set_language("en");
 }
 
@@ -1238,7 +1244,8 @@ fn what_classifies_no_object_is_said_in_the_chosen_language() {
 
 /// What links stand in the way of is said from its reason in the chosen language, never as
 /// objects to change in the file: an association that classifies links, and an end a link has an
-/// object at, each followed by removing them first, as a link is removed (AR-964).
+/// object at, each followed by removing them first, as a link is removed (AR-964); a link named by
+/// its text (AR-940).
 #[test]
 fn what_links_stand_in_the_way_of_is_said_in_the_chosen_language() {
     use archforge_engine::{Instance, Reason};
@@ -1255,6 +1262,9 @@ fn what_links_stand_in_the_way_of_is_said_in_the_chosen_language() {
     assert_eq!(classified(1).as_deref(), Some("places classifies 1 link. Remove it first."));
     assert_eq!(classified(2).as_deref(), Some("places classifies 2 links. Remove them first."));
     assert_eq!(set(3).as_deref(), Some("3 links have an object at son. Remove them first."));
+    let named = Reason::ObjectsSet { name: "son".into(), objects: Box::new(["don —father/son— jim".into()]), count: 1, kind: Instance::Link };
+    let named = || archforge_shell_api::panels::said(UIS, &named);
+    assert_eq!(named().as_deref(), Some("The link don —father/son— jim has an object at son. Remove it first."));
     set_language("de");
     assert_eq!(classified(2).as_deref(), Some("places klassifiziert 2 Links. Entfernen Sie sie zuerst."));
     set_language("en");
@@ -1287,7 +1297,7 @@ fn a_link_refused_is_said_in_the_chosen_language() {
 /// given classifiers its type does not take (AR-955).
 #[test]
 fn a_slot_refused_is_said_in_the_chosen_language() {
-    use archforge_engine::{Reason, SlotNames, SlotRule, ValueMisfit, Values};
+    use archforge_engine::{EndMend, Reason, SlotNames, SlotRule, ValueMisfit, Values};
     let _tc = context();
     let said = |reason: &Reason| archforge_shell_api::panels::said(UIS, reason);
     let slot = |why| Reason::SlotRefused { object: "don : Person".into(), feature: "age".into(), why };
@@ -1302,7 +1312,9 @@ fn a_slot_refused_is_said_in_the_chosen_language() {
         (slot(SlotRule::HasSeveral), "The object don : Person has several slots for age. Clear them first."),
         (slot(SlotRule::HasNone), "The object don : Person has no slot for age, so there is nothing to clear."),
         (slot(SlotRule::HasNoneToShow), "The object don : Person has no slot for age, so there is no type to show."),
-        (slot(SlotRule::EndShape), "The link don : Person does not name exactly one object at age. Set or clear that end first."),
+        (slot(SlotRule::EndShape(EndMend::Clear)), "The link object don : Person has several slots for its end age. Clear them first."),
+        (slot(SlotRule::EndShape(EndMend::Redraw)), "The link don : Person has several slots for its end age. Remove the link and draw it again."),
+        (slot(SlotRule::EndShape(EndMend::Set)), "The link don : Person does not name exactly one object at age. Set that end first."),
         (values(ValueMisfit::Missing), "No value of age is given. Give one, or clear its slot."),
         (values(ValueMisfit::NullAmongValues), "Null stands alone: age is null or holds values, never both."),
         (objects(no_object()), "No object has the name or the id bill. Give an object without a name by its id."),
@@ -2980,6 +2992,35 @@ fn umls_legs_start_at_the_diamond() {
         let card = crate::uml_nary::leg_start(st, customer, || panic!("a class card's place is not asked"), tip, next);
         assert_eq!(card, None, "{theme:?}: a class's line starts at its card");
     }
+}
+
+/// A package's Diagram preview draws each card of the diagram it shows where that diagram's index
+/// holds it, measured as the index is built and not again (AR-946): drawn a frame, the preview of a
+/// diagram of three classes measures their cards as often as building the diagram's index alone does.
+#[test]
+fn a_package_preview_measures_its_diagrams_cards_only_as_their_index_is_built() {
+    let mut tc = context();
+    let s = tc.session.as_mut().unwrap();
+    let mut run = |cmd: &str, p: serde_json::Value| s.execute(cmd, &p).unwrap().value["id"].as_str().unwrap_or_default().to_string();
+    let package = run("uml.package.add", serde_json::json!({ "name": "Sales" }));
+    let d = run("diagram.add", serde_json::json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": package, "name": "Sales" }));
+    for (i, name) in ["Order", "Customer", "Invoice"].into_iter().enumerate() {
+        let class = run("uml.class.add", serde_json::json!({ "package": package, "name": name }));
+        run("diagram.place", serde_json::json!({ "diagram": d, "element": class, "x": 300 * i, "y": 100 }));
+    }
+    let s = tc.session.as_ref().unwrap();
+    let (store, notations) = (s.doc(), s.view());
+    let d = store.by_uuid(Uuid::parse(&d).unwrap()).unwrap();
+    let measured = archforge_uml::testing::measured;
+    let before = measured();
+    let _ = archforge_shell_api::canvas::grid(store, notations, d);
+    let built = measured() - before;
+    assert!(built >= 3, "building the index measures each card: {built}");
+    let area = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(240.0, 160.0));
+    let before = measured();
+    let shown = crate::uml_package::preview(store, notations, d, area).expect("the diagram shows its cards");
+    assert_eq!(measured() - before, built, "the preview measures its cards as the index is built, none again");
+    assert_eq!(shown.cards.len(), 3, "each card shown");
 }
 
 /// A package's Diagram preview gives way to its name only while another figure lies wholly inside
@@ -5403,6 +5444,63 @@ fn an_objects_properties_rename_reclassify_and_move_it_one_undo_step_each() {
     }
 }
 
+/// An object's Value (AR-926), between its Classifiers and its Slots: typed and entered it is the
+/// object's specification, one undo step, read back into the field; a value none of its classifiers
+/// reads is refused under the field, which keeps the text, and nothing changes; emptied, it is
+/// cleared; Escape gives the typing up; and a value typed and left by moving the selection is
+/// written. In light and dark.
+#[test]
+fn an_objects_value_is_typed_in_its_properties_and_refused_under_its_field() {
+    for theme in [Appearance::Light, Appearance::Dark] {
+        let (mut tc, ids) = objects_model(0, true);
+        let integer = named(&tc, archforge_uml::PRIMITIVE_TYPE, "Integer");
+        let snapshots = ids["Snapshots"].to_string();
+        let made = run(&mut tc, "uml.object.add", serde_json::json!({ "package": snapshots, "name": "n", "classifiers": [integer.to_string()] }));
+        let n = Uuid::parse(made.unwrap()["id"].as_str().unwrap()).unwrap();
+        let mut h = properties(tc, theme, egui::vec2(900.0, 900.0));
+        select(h.state_mut(), &n.to_string());
+        h.run();
+        let value = |h: &Harness<'static, TestContext>| {
+            let st = h.state().session.as_ref().unwrap().doc();
+            archforge_uml::objects::specification(st, st.by_uuid(n).unwrap()).map(|v| archforge_uml::values::text(st, v))
+        };
+        let order = self::ids(&h);
+        let at = |id: &str| order.iter().position(|e| e == id).unwrap_or_else(|| panic!("{theme:?}: no {id}"));
+        assert!(
+            at(&format!("{}.{integer}.remove", crate::uml_objects::CLASSIFIER_ROW_ID)) < at(crate::uml_objects::VALUE_ID),
+            "after the classifiers"
+        );
+        assert!(painted(&h).iter().any(|t| t == "No value"), "{theme:?}: its hint while it has none");
+        let before = revision(h.state());
+        retype(&mut h, crate::uml_objects::VALUE_ID, "abc");
+        key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+        assert_eq!((value(&h), revision(h.state())), (None, before), "{theme:?}: refused, nothing changes");
+        assert!(painted(&h).iter().any(|t| t == "abc is no value of Integer."), "{theme:?}: {:?}", painted(&h));
+        assert!(self::ids(&h).contains(&format!("{}.refusal", crate::uml_objects::VALUE_ID)), "{theme:?}: said under the field");
+        retype(&mut h, crate::uml_objects::VALUE_ID, "42");
+        key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+        assert_eq!((value(&h).as_deref(), revision(h.state())), (Some("42"), before + 1), "{theme:?}: one step");
+        assert!(!self::ids(&h).contains(&format!("{}.refusal", crate::uml_objects::VALUE_ID)), "{theme:?}: the refusal goes");
+        assert!(painted(&h).iter().any(|t| t == "42"), "{theme:?}: read back into the field");
+        h.state_mut().session.as_mut().unwrap().undo().unwrap();
+        h.run();
+        assert_eq!(value(&h), None, "{theme:?}: undone");
+        h.state_mut().session.as_mut().unwrap().redo().unwrap();
+        h.run();
+        retype(&mut h, crate::uml_objects::VALUE_ID, "7");
+        key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+        assert_eq!(value(&h).as_deref(), Some("42"), "{theme:?}: Escape gives it up");
+        assert!(uml(h.state()).object_value.is_none(), "{theme:?}");
+        retype(&mut h, crate::uml_objects::VALUE_ID, "");
+        key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+        assert_eq!(value(&h), None, "{theme:?}: emptied, cleared");
+        retype(&mut h, crate::uml_objects::VALUE_ID, "9");
+        select(h.state_mut(), &ids["don"].to_string());
+        h.run();
+        assert_eq!(value(&h).as_deref(), Some("9"), "{theme:?}: written as the selection moved on");
+    }
+}
+
 /// Deleting an object says what goes with it, its slots counted, `2 slots go with it.`; an
 /// anonymous one is named by its header; a slot is not deleted on its own, and Models says why.
 #[test]
@@ -5706,6 +5804,22 @@ fn the_search_lists_each_link_by_its_ends_and_shows_its_first_object() {
     assert_eq!(instances.len(), 6 + 2 + 4 + 1, "the model holds the application besides the objects and links");
     let listed = instances.iter().filter(|o| UmlUi.entry(st, **o).is_some()).count();
     assert_eq!(listed, 6 + 2 + 4, "every object and link is listed, the application never");
+}
+
+/// A link whose first end a merge emptied, chosen in the search, brings into view the object the
+/// next end names, so that it is still found on a diagram (AR-946).
+#[test]
+fn a_link_whose_first_end_names_no_object_shows_its_next_ends_object() {
+    let (mut tc, ids) = links_model();
+    let link = ids["don-jim"];
+    slots::filed(&mut tc, 7, |st| {
+        let first = archforge_uml::links::end_slots(st, st.by_uuid(link).unwrap())[0].unwrap();
+        for v in st.list(first, archforge_uml::slot::VALUE).unwrap() {
+            st.destroy(v.as_ref().unwrap()).unwrap();
+        }
+    });
+    let st = tc.session.as_ref().unwrap().doc();
+    assert_eq!(UmlUi.shown(st, st.by_uuid(link).unwrap()), st.by_uuid(ids["jim"]), "jim, at its second end");
 }
 
 // A classifier's instances in its Properties (AR-970).

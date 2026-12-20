@@ -16,7 +16,7 @@
 //! import resolver reads. Every element holds one, public until it is set otherwise.
 
 use archforge_diagram::ProjectView;
-use archforge_engine::{CommandError, CommandSpec, Ctx, Facts, Params, Reason, always, cmd, expected_revision};
+use archforge_engine::{CommandError, CommandSpec, Ctx, Facts, Params, Reason, always, expected_revision};
 use archforge_mof::{ClassId, Invalid, Obj, Store, Uuid, Value};
 use serde_json::{Value as Json, json};
 
@@ -1109,7 +1109,10 @@ fn apart(store: &Store, objs: &[Obj], with: Vec<Obj>, classes: &[Obj]) -> Vec<Ob
 /// [`crate::bindings::argument_removal_problem`]). A classifier of an object that stays, and a
 /// property an object's or a literal's slot holds a value of, stay, refused naming the objects, or
 /// else the literals, once every element named passes its own checks, while an empty slot goes
-/// before its property, in the same step (AR-948, [`crate::objects::removal_refusal`]); an object
+/// before its property, in the same step (AR-948, [`crate::objects::removal_refusal`]); so does a
+/// generalization, named or going with a classifier, through which alone an instance that stays
+/// inherits a feature its slot holds a value of, while an empty such slot goes in the same step
+/// (AR-940, `objects::inheritance_refusal`); an object
 /// named in the same removal goes with them, its slots before the property, while a literal an
 /// object's value names stays while that object does ([`crate::objects::named_refusal`]); a
 /// stereotype application's instance is not removed on its own (AR-962). An object that goes takes
@@ -1221,10 +1224,12 @@ pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diag
         }
     }
     let Whole { roots, links, all: mut doomed } = whole(store, objs, with.clone(), &classes);
+    doomed.extend(crate::data_values::taken_along(store, &doomed));
     let mut empty = std::collections::BTreeSet::new();
     for r in &roots {
         empty.extend(crate::objects::removal_refusal(store, "ids", *r, &doomed)?);
     }
+    empty.extend(crate::objects::inheritance_refusal(store, "ids", &gone_generalizations, &doomed)?);
     // A surviving template parameter's default, or a binding's argument, that would no longer
     // specialize its constraint once what goes has gone is refused before anything goes (AR-130).
     if let Some(why) = crate::templates::constraint_problem(store, &gone_classes, &gone_generalizations, &params) {
@@ -1278,8 +1283,7 @@ pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diag
     let standing = archforge_diagram::Standing::before(store, |c| is_relationship_kind(store, c));
     let mut gone = 0;
     for s in empty {
-        gone += archforge_diagram::remove_views_of(store, s).map_err(fail)?;
-        gone += archforge_core::destroy_with_links(store, s).map_err(fail)?;
+        gone += crate::data_values::destroy(store, s).map_err(fail)?;
     }
     // Template parameters go before the rest, each signature left with none going with its last
     // (AR-130); those of a template that goes too go with it.
@@ -1387,7 +1391,7 @@ pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diag
                     }
                 }
                 let views = archforge_diagram::remove_views_of(st, o)?;
-                Ok(values + views + archforge_core::destroy_with_links(st, o)?)
+                Ok(values + views + crate::data_values::destroy(st, o)?)
             })
             .map_err(fail)?;
     }
@@ -1412,18 +1416,26 @@ struct Whole {
 /// what it holds, and the relationships `with` that go with the classifiers `classes` that go, an
 /// association class with what it holds, whose diagrams go too; a nested package goes alone, as it
 /// hands what it holds and its diagrams up. The links at an object that goes go too, with their
-/// slots and values, so they stand in the way of nothing that goes with them (AR-964).
+/// slots and values, so they stand in the way of nothing that goes with them (AR-964); a link object
+/// among them is an object that goes, so the links at it go as well, and so on until no more link
+/// joins what goes (AR-946): removing an object takes what removing each link object at it would.
 fn whole(store: &Store, objs: &[Obj], with: Vec<Obj>, classes: &[Obj]) -> Whole {
     let nested = |o: Obj| store.class_of(o).ok() == Some(PACKAGE) && package_of(store, o).is_some();
     let within = |o: &Obj| archforge_diagram::within(store, *o).unwrap_or_default();
+    let objects = |set: &[Obj]| set.iter().copied().filter(|o| crate::objects::is_object(store, *o)).collect::<Vec<Obj>>();
     let mut roots: Vec<Obj> = objs.iter().copied().filter(|o| store.is_alive(*o) && !nested(*o)).collect();
     roots.extend(apart(store, &roots, with, classes));
     let mut all: std::collections::BTreeSet<Obj> = roots.iter().flat_map(within).collect();
-    let links: Vec<Obj> = crate::links::at_any(store, all.iter().copied().filter(|o| crate::objects::is_object(store, *o)))
-        .into_iter()
-        .filter(|l| !all.contains(l))
-        .collect();
-    all.extend(links.iter().flat_map(within));
+    let mut links: Vec<Obj> = Vec::new();
+    // Each round reads only the objects the round before added.
+    let mut going = objects(&all.iter().copied().collect::<Vec<Obj>>());
+    while !going.is_empty() {
+        let more: Vec<Obj> = crate::links::at_any(store, going).into_iter().filter(|l| !all.contains(l)).collect();
+        let held: Vec<Obj> = more.iter().flat_map(within).collect();
+        all.extend(held.iter().copied());
+        going = objects(&held);
+        links.extend(more);
+    }
     Whole { roots, links, all }
 }
 

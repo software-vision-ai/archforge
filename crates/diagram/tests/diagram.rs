@@ -15,13 +15,12 @@ use archforge_mof::toy::{self, CLASS, GENERALIZATION, PACKAGE, ToySlabs};
 use archforge_mof::{ClassId, CompositeSlabs, Obj, Problem, PropId, Store, Uuid, Value, rows};
 use serde_json::{Value as Json, json};
 
-/// The test notation's view: the selection, the open diagram, and a policy of classes and
-/// generalizations, its diagrams of an element where `needs_element` says so.
 #[derive(Debug, Clone, PartialEq, Default)]
 struct TestView {
     selection: Vec<Obj>,
     open: Option<Obj>,
     needs_element: bool,
+    layout: arrange::Layout,
 }
 
 impl archforge_engine::View<Store> for TestView {
@@ -75,6 +74,9 @@ impl DiagramView for TestView {
     }
     fn default_size(&self, _: ClassId) -> (f64, f64) {
         (120.0, 80.0)
+    }
+    fn layout(&self, _: &str, _: Option<&str>) -> arrange::Layout {
+        self.layout
     }
 }
 
@@ -534,6 +536,58 @@ fn every_connect_link_and_label_rule_carries_its_reason_typed() {
     check(&mut s, "diagram.label", label(&sm.edge), "kind", Reason::Labelled { slot: "general" }, "has a general label already");
 }
 
+#[test]
+fn arrange_lays_a_diagram_out_as_its_view_says_in_one_step() {
+    for layout in [arrange::Layout::Layers, arrange::Layout::Graph] {
+        let mut st = store();
+        let m = model(&mut st);
+        let mut classes = vec![m.a];
+        for i in 0..60 {
+            let c = st.create(CLASS).unwrap();
+            st.set(c, toy::NAMED_ELEMENT_NAME, Value::str(&format!("C{i}"))).unwrap();
+            st.push(m.package, toy::PACKAGE_PACKAGED_ELEMENT, Value::Ref(c)).unwrap();
+            let g = st.create(GENERALIZATION).unwrap();
+            st.set(g, toy::GENERALIZATION_GENERAL, Value::Ref(*classes.last().unwrap())).unwrap();
+            st.push(c, toy::CLASS_GENERALIZATION, Value::Ref(g)).unwrap();
+            classes.push(c);
+        }
+        let view = TestView { layout, ..TestView::default() };
+        let mut s = Session::with_view(registry(), st, 1, Options::default(), view);
+        let package = id(s.doc(), m.package);
+        let d = run(&mut s, "diagram.add", json!({ "kind": "toy.class", "element": package, "name": "chain" }));
+        let ids: Vec<String> = classes.iter().map(|c| id(s.doc(), *c)).collect();
+        let nodes: Vec<String> = ids.iter().map(|e| run(&mut s, "diagram.place", json!({ "diagram": d, "element": e, "x": 0, "y": 0 }))).collect();
+        run(&mut s, "diagram.connect-all", json!({ "diagram": d }));
+        let placed = picture(s.doc());
+        run(&mut s, "diagram.arrange", json!({ "diagram": d }));
+        let arranged = picture(s.doc());
+        let boxes: Vec<Rect> = nodes.iter().map(|n| grid::bounds_of(s.doc(), obj(s.doc(), n))).collect();
+        let (width, height) = (
+            boxes.iter().map(|b| b.x + b.width).fold(f64::MIN, f64::max) - boxes.iter().map(|b| b.x).fold(f64::MAX, f64::min),
+            boxes.iter().map(|b| b.y + b.height).fold(f64::MIN, f64::max) - boxes.iter().map(|b| b.y).fold(f64::MAX, f64::min),
+        );
+        for (i, a) in boxes.iter().enumerate() {
+            for b in &boxes[i + 1..] {
+                assert!(
+                    a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y,
+                    "{layout:?}: {a:?} over {b:?}"
+                );
+            }
+        }
+        match layout {
+            arrange::Layout::Layers => {
+                assert!(boxes.windows(2).all(|w| w[1].y < w[0].y), "{layout:?}: each specific class above its general one");
+                assert!(height > 20.0 * width, "{layout:?}: one column, {width} wide and {height} tall");
+            }
+            arrange::Layout::Graph => assert!(height <= 3.0 * width, "{layout:?}: {width} wide and {height} tall"),
+        }
+        s.undo().unwrap();
+        assert_eq!(picture(s.doc()), placed, "{layout:?}: undone in one step");
+        s.redo().unwrap();
+        assert_eq!(picture(s.doc()), arranged, "{layout:?}: redone the same");
+    }
+}
+
 /// `diagram.style`'s colours and `diagram.arrange` refuse with their reason typed beside the
 /// unchanged English, under the parameter each is about: a fill, stroke or text colour not of the
 /// form #rrggbb, each alone, a diagram that shows no box, and boxes arranged beyond the reach of a
@@ -710,6 +764,25 @@ fn the_grid_finds_the_topmost_node_the_nearest_edge_and_what_a_viewport_shows() 
     assert!(Grid::build(st, obj(st, &sm.a)).is_empty(), "a node is not a diagram");
     let out = s.execute("diagram.style", &json!({ "ids": [sm.a, sm.b] })).unwrap().value;
     assert_eq!((out["styled"].as_u64(), out["cleared"].as_u64()), (Some(0), Some(1)), "A's style went; B had none");
+}
+
+/// A line the diagram keeps but does not draw takes no place beside those drawn: the lines at a box's
+/// side spread as they would without it, and the grid neither hits nor shows it.
+#[test]
+fn a_hidden_line_takes_no_place_at_its_boxes() {
+    let (mut s, m) = session();
+    let sm = sample(&mut s, &m);
+    run(&mut s, "diagram.style", json!({ "ids": [sm.diagram], "routing": "straight" }));
+    let st = s.doc();
+    let (d, e) = (obj(st, &sm.diagram), obj(st, &sm.edge));
+    let rect = |n| grid::bounds_of(st, n);
+    assert!(archforge_diagram::route::spreads(st, d, |_| false, rect).contains_key(&e));
+    assert!(!archforge_diagram::route::spreads(st, d, |x| x == e, rect).contains_key(&e), "no place for a hidden line");
+    let drawn = Grid::build_by(st, d, |_| false, |_| false, rect);
+    let hiding = Grid::build_by(st, d, |_| false, |x| x == e, rect);
+    let all = Rect::new(-5000.0, -5000.0, 10_000.0, 10_000.0);
+    assert!(drawn.visible(all).edges.contains(&e) && !hiding.visible(all).edges.contains(&e));
+    assert_eq!((hiding.len().0, hiding.len().1 + 1), drawn.len(), "its line alone left out");
 }
 
 #[test]

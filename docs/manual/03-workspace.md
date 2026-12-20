@@ -287,12 +287,16 @@ border width, and for lines their colour, width and routing (straight, right-ang
 - Double-click a box's name to rename it in place.
 - The tools float at the bottom of the diagram: **Select**, **Pan**, the diagram's own tools,
   **Note** and **Link note**, view toggles, and **Arrange diagram**, which lays the whole diagram
-  out tidily in one step. Picking a tool, here or in the **Model** menu, gives the diagram the
-  keyboard, so Esc puts the tool down and goes back to **Select** at once, before you click the
-  diagram. When the diagram is too narrow for all of them, the tools end after the diagram's own
-  in **More** (…), which shows the rest just above it.
+  out tidily in one step: a class or package diagram in layers along its lines, and an object
+  diagram in a grid, each object near the objects it links to. Picking a tool, here or in the
+  **Model** menu, gives the diagram the keyboard, so Esc puts the tool down and goes back to
+  **Select** at once, before you click the diagram. When the diagram is too narrow for all of
+  them, the tools end after the diagram's own in **More** (…), which shows the rest just above it.
 - The **minimap** at the bottom right shows the whole diagram; drag its rectangle to move the
-  view, and use its footer to zoom. **Whole diagram** fits everything in the window.
+  view, and use its footer to zoom. **Whole diagram** fits everything in the window, zooming out
+  below 10 % when the diagram needs it, down to 1 %. A diagram too large even at 1 % shows its
+  middle, and the canvas says so. While a diagram needs less than 10 % to show whole, zooming
+  out goes down to that zoom, no further, from wherever you zoom out.
 
 ## Search
 
@@ -303,7 +307,12 @@ Every word you type must match, whatever its capitals and accents: *strasse* fin
 *prufen* finds *prüfen*. The search on Home, the filter fields in **Diagrams**, **Models** and
 **Versions**, the version chip's list and the list of stereotypes to apply ignore capitals and
 accents too. Choose a diagram to open it; choose an element to select it, show its row in Models
-and bring it to the centre of a diagram that shows it.
+and bring it to the centre of a diagram that shows it: its card on the diagram you have open, else
+its line there, else its card on another diagram, else its line there, that diagram opening. A link
+comes by the card of the first of its ends' objects that a diagram shows, and so does a link object
+that no diagram draws.
+A line that a damaged file or a merge left without a card at one of its ends is not drawn, so the
+search passes over it.
 
 <!-- picture: workspace-search light | Search finds diagrams and elements by name -->
 

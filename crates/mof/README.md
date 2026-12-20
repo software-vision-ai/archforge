@@ -39,6 +39,7 @@ must not hold, though one whose object is gone may be taken again; handles never
 | `Store::{get, list, owned_elements, container, contains, referrers, by_name, by_prefix, by_uuid, uuid, class_of, reflect}` | reading, including derived unions and the indexes |
 | `Store::{validate, validate_all}` | lower bounds and sibling names |
 | `Store::apply_delta` | a delta outside a recording, all or nothing |
+| `Store::recorded`, `Store::as_before` | `pub fn recorded(&self) -> Option<&[Op]>`: the ops the recording holds so far, whose length before a change marks where its ops start; `pub fn as_before<T>(&mut self, mark: usize, read: impl FnOnce(&Store) -> T) -> R<T>`: what `read` reads of the state before the ops since the mark, taken back unrecorded and applied again, so the store, its recording and its count of changes end as they were, ops that cannot be taken back leaving them as they were too, at a cost of those ops alone (UML sizes a link object's card by what its rows asked before a command) |
 | `Store::freeze`, `Frozen::rows` | `pub fn freeze(&self) -> Frozen`: the objects as they are now, copied in bulk (the registry's arrays and each slab, text shared) into a `Send` copy with no indexes; `Frozen::rows(tables, junctions)` builds on another thread exactly the rows `rows::snapshot` gave at the copy, and later edits never reach it |
 | `Frozen::account`, `rows::account`, `rows::Account` | `pub fn account(&self, tables, junctions, caps: Account) -> R<Account>`: the reference edges and accounted bytes (every row, cell and text) of the rows `Frozen::rows` would build, counted object by object without building a row, the walk stopping after the first object that takes a count past its cap in `caps`; plain counts, which the caller holds against its own limits (an effective-result worker's snapshot, 398-C) |
 | `rows::restore_into_empty_ticked`, `rows::Halted` | `restore_into_empty` asking a tick before each object is made and before its values are set; an error the tick gives stops the restore with no store given back, as `Halted::Stopped`, and refused rows are `Halted::Refused` |
@@ -60,7 +61,7 @@ p99 186 µs; undoing all 10,000 in 59 ms. Freezing an ER model of 19,002 objects
 back to the identical store, each refusal naming its cause and changing nothing, containment moves
 and cycles, opposites both ways, subsets and derived unions, destroy with required and optional
 referrers, indexes exact against a rebuild after random sequences with undo back to empty, and the
-store as the engine's document (rollback on panic and on failure, batch, gesture, sweep).
+store as the engine's document (rollback on panic and on failure, batch, gesture, sweep), and the state before a recording's ops read and left as it was.
 
 **Known lacks.** A destroyed object keeps its slot until the store is dropped: the engine does not
 yet tell the document when a history step is gone. `validate_all` over many

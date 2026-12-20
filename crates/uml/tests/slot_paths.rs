@@ -391,14 +391,20 @@ fn a_path_is_kept_with_the_project() {
     assert_eq!(rows(&s, &w.window, &w.d), Vec::<String>::new());
 }
 
-/// Only uml.slot.show-path draws a path: diagram.connect-all leaves the values on the card, and
-/// uml.slot.list with the diagram names the paths it draws.
+/// Only uml.slot.show-path draws a path: diagram.connect-all leaves the values on the card,
+/// diagram.connect refuses one, and uml.slot.list with the diagram names the paths it draws.
 #[test]
 fn only_show_path_draws_a_path() {
     let mut s = session();
     let w = window(&mut s);
     run(&mut s, "diagram.connect-all", json!({ "diagram": w.d }));
     assert!(paths(&s, &w.d).is_empty(), "connect-all drew no path");
+    let value = {
+        let st = s.doc();
+        let size = archforge_uml::objects::slots(st, obj(st, &w.window))[0];
+        id_of(st, st.list(size, archforge_uml::slot::VALUE).unwrap()[0].as_ref().unwrap())
+    };
+    refusal(&mut s, "diagram.connect", json!({ "diagram": w.d, "element": value, "source": w.cards[0], "target": w.cards[1] }));
     assert_eq!(rows(&s, &w.window, &w.d), ["size = medium"]);
     show_path(&mut s, &w, &w.d, true);
     let path = id_of(s.doc(), paths(&s, &w.d)[0]);
@@ -560,9 +566,9 @@ fn paths_of_two_attributes_of_one_name_read_apart() {
     assert_eq!(said, [["Framed::size", "Framed::size"], ["Sized::size", "Sized::size"]].map(|p| p.map(String::from)));
 }
 
-/// Of two values that say the same, as an attribute that is not unique may hold, the one whose id is
-/// given with it is the one kept: the slot set to that one alone keeps its id and its path, and the
-/// other goes with its own.
+/// Of two values that say the same, as an attribute that is not unique may hold, the one given by its
+/// own id is the one kept: the slot set to that one alone keeps its id and its path, and the other
+/// goes with its own. A value given by the id of one the slot does not hold is refused.
 #[test]
 fn a_value_given_by_its_id_keeps_its_path_among_two_alike() {
     let mut s = session();
@@ -581,16 +587,26 @@ fn a_value_given_by_its_id_keeps_its_path_among_two_alike() {
     let edge_of = |s: &S, v: Obj| archforge_diagram::commands::edges_showing(s.doc(), obj(s.doc(), &w.d), v);
     let [kept] = edge_of(&s, second)[..] else { panic!("one path for each") };
     assert_eq!(edge_of(&s, first).len(), 1);
-    let given = json!([{ "id": id_of(s.doc(), second), "value": w.medium }]);
-    one_step(&mut s, "uml.slot.set", json!({ "object": w.window, "feature": "panes", "values": given }));
+    run(&mut s, "diagram.place", json!({ "diagram": w.d, "element": w.small, "x": 0, "y": 400 }));
+    let by_id = |s: &S, v: Obj| json!({ "id": id_of(s.doc(), v) });
+    let (one, other) = (by_id(&s, first), by_id(&s, second));
+    one_step(&mut s, "uml.slot.set", json!({ "object": w.window, "feature": "panes", "values": [w.small, other] }));
+    assert_eq!(held(&s), [first, second], "each value at its own place");
+    assert_eq!(edge_of(&s, second), [kept], "the one given by its id keeps its path");
+    let moved = edge_of(&s, first);
+    assert_eq!(moved.iter().map(|e| ends_shown(s.doc(), *e)[1].clone()).collect::<Vec<_>>(), [w.small.clone()], "the other's runs to small now");
+    one_step(&mut s, "uml.slot.set", json!({ "object": w.window, "feature": "panes", "values": [other] }));
     assert_eq!(held(&s), [second], "the second stays, the first goes");
     assert_eq!(paths(&s, &w.d), [kept], "with its path, the first's gone with it");
+    let e = refusal(&mut s, "uml.slot.set", json!({ "object": w.window, "feature": "panes", "values": [one] }));
+    assert_eq!(e.key.as_deref(), Some("values"), "a value that went is none of the slot's: {e:?}");
     no_edge_lost_its_element(s.doc());
 }
 
 /// A path a merge left at another card than its value names, `small`'s, is no path of the value, as
 /// a link's line left so is none of its link's: the Window's card lists the slot, `uml.slot.list`
-/// names no path and the slot's paths leave it out. `uml.slot.show-path` runs it from the Window to
+/// names no path and the slot's paths leave it out, diagram.get gives it without a word, and
+/// diagram.arrange does not read it. `uml.slot.show-path` runs it from the Window to
 /// medium again, keeping its id; `uml.slot.set` with the value it has does too, and takes it away
 /// where the diagram does not show medium.
 #[test]
@@ -611,6 +627,17 @@ fn a_path_left_at_another_card_is_no_path_until_the_slot_is_drawn_or_set_again()
     let listed = answer(&mut s, "uml.slot.list", json!({ "object": w.window, "diagram": w.d }));
     let listed = listed["features"].as_array().unwrap().iter().find(|f| f["name"] == "size").unwrap()["paths"].clone();
     assert_eq!(listed, json!([]), "uml.slot.list names no path");
+    let drawn = answer(&mut s, "diagram.get", json!({ "diagram": w.d }));
+    let edge = drawn["edges"].as_array().unwrap().iter().find(|e| e["id"] == path).unwrap();
+    assert_eq!((edge["title"].clone(), edge["texts"].clone()), (Json::Null, json!([null, null])), "diagram.get says it writes nothing");
+    let arranged = |s: &S| {
+        let mut s = reopened(s);
+        run(&mut s, "diagram.arrange", json!({ "diagram": w.d }));
+        [&w.cards[0], &w.cards[1], &small_card].map(|n| archforge_diagram::grid::bounds_of(s.doc(), obj(s.doc(), n)))
+    };
+    let mut without = reopened(&s);
+    run(&mut without, "diagram.disconnect", json!({ "edge": path }));
+    assert_eq!(arranged(&s), arranged(&without), "arranged as if it were not there");
     let out = show_path(&mut s, &w, &w.d, true);
     assert_eq!(out["paths"], json!([path]), "run to medium again, its id kept");
     assert_eq!(ends_shown(s.doc(), obj(s.doc(), &path)), [w.window.clone(), w.medium.clone()]);
@@ -664,4 +691,95 @@ fn a_value_given_is_drawn_or_taken_off_alone() {
     run(&mut s, "diagram.unplace", json!({ "nodes": [small_card] }));
     assert_eq!(refusal(&mut s, "uml.slot.show-path", ask(&values[1], true)).reason, no_path, "small is off the diagram");
     no_edge_lost_its_element(s.doc());
+}
+
+/// What holds a value drawn as a path takes the path along as it goes, in one undo step: the object
+/// holding the slot, alone or with its package, and the object the value names; a package removed
+/// alone leaves its object to the package above, and the path with it. An attribute, a class or an object's classifier whose slot is set is refused
+/// as it is without a path, and the path stays; a type changed leaves the value and its path.
+#[test]
+fn a_path_goes_with_whatever_takes_its_value() {
+    let mut start = session();
+    let w = window(&mut start);
+    let inner = run(&mut start, "uml.package.add", json!({ "name": "Inner", "parent": w.shapes }));
+    run(&mut start, "uml.object.move", json!({ "object": w.window, "package": inner }));
+    show_path(&mut start, &w, &w.d, true);
+    let [path] = paths(&start, &w.d)[..] else { panic!("one path") };
+    let removed = [
+        ("the object holding the slot", json!([w.window]), 0),
+        ("the object named", json!([w.medium]), 0),
+        ("the package and the object in it", json!([inner, w.window]), 0),
+        ("the package alone, its object moved up", json!([inner]), 1),
+    ];
+    for (what, ids, left) in removed {
+        let mut s = reopened(&start);
+        one_step(&mut s, "element.remove", json!({ "ids": ids }));
+        assert_eq!(paths(&s, &w.d).len(), left, "{what}");
+        no_edge_lost_its_element(s.doc());
+    }
+    let size = {
+        let st = start.doc();
+        id_of(st, slot_paths::feature(st, st.get(path, edge::ELEMENT).unwrap().as_ref().unwrap()).unwrap())
+    };
+    for id in [&size, &w.window_class, &w.area] {
+        refusal(&mut start, "element.remove", json!({ "ids": [id] }));
+    }
+    refusal(&mut start, "uml.object.set", json!({ "object": w.window, "classifiers": [w.area] }));
+    assert_eq!(paths(&start, &w.d), [path], "refused, the path stays");
+    let said = values(&mut start, &w);
+    one_step(&mut start, "uml.attribute.set", json!({ "attribute": size, "type": w.window_class }));
+    assert_eq!((values(&mut start, &w), paths(&start, &w.d)), (said, vec![path]), "of another type, the value and its path stay");
+}
+
+/// A card nested in another, as an object's in a package's card, is one a path runs from or to: drawn,
+/// listed and taken away there as between two cards of the diagram itself, and gone with the card that
+/// holds it.
+#[test]
+fn a_path_runs_to_a_card_nested_in_another() {
+    let mut s = session();
+    let w = window(&mut s);
+    run(&mut s, "diagram.unplace", json!({ "nodes": [w.cards[1]] }));
+    let inner = run(&mut s, "uml.package.add", json!({ "name": "Inner", "parent": w.shapes }));
+    run(&mut s, "uml.object.move", json!({ "object": w.medium, "package": inner }));
+    let holder = run(&mut s, "diagram.place", json!({ "diagram": w.d, "element": inner, "x": 400, "y": 0, "width": 400, "height": 300 }));
+    run(&mut s, "diagram.place", json!({ "diagram": w.d, "element": w.medium, "x": 440, "y": 80, "parent": holder }));
+    let link = run(&mut s, "uml.link.add", json!({ "association": w.frames, "ends": [w.window, w.medium] }));
+    show_path(&mut s, &w, &w.d, true);
+    let [path] = paths(&s, &w.d)[..] else { panic!("one path") };
+    assert_eq!(ends_shown(s.doc(), path), [w.window.clone(), w.medium.clone()]);
+    assert_eq!(rows(&s, &w.window, &w.d), Vec::<String>::new(), "the card leaves the row to the path");
+    let st = s.doc();
+    let title = UmlNotation.line_on(st, obj(st, &link), obj(st, &w.d)).unwrap().title.map(|t| t.text().into_owned());
+    assert_eq!(title.as_deref(), Some(": frames"), "a link between them says its name");
+    show_path(&mut s, &w, &w.d, false);
+    assert_eq!((paths(&s, &w.d), rows(&s, &w.window, &w.d)), (vec![], vec!["size = medium".to_string()]));
+    show_path(&mut s, &w, &w.d, true);
+    one_step(&mut s, "diagram.unplace", json!({ "nodes": [holder] }));
+    assert_eq!((paths(&s, &w.d), rows(&s, &w.window, &w.d)), (vec![], vec!["size = medium".to_string()]), "gone with the package's card");
+    no_edge_lost_its_element(s.doc());
+}
+
+/// A path named from the other object than a link's first reads the same: the link says its name
+/// whichever of its objects holds the slot, and a path to a third object names no link between two
+/// others.
+#[test]
+fn a_link_says_its_name_whichever_object_holds_the_slot() {
+    let mut s = session();
+    let w = window(&mut s);
+    run(&mut s, "uml.attribute.add", json!({ "class": w.area, "name": "in", "type": w.window_class }));
+    run(&mut s, "diagram.place", json!({ "diagram": w.d, "element": w.small, "x": 0, "y": 400 }));
+    let mut link = |to: &String| run(&mut s, "uml.link.add", json!({ "association": w.frames, "ends": [w.window, to] }));
+    let links = [link(&w.medium), link(&w.small)];
+    for area in [&w.medium, &w.small] {
+        run(&mut s, "uml.slot.set", json!({ "object": area, "feature": "in", "values": [w.window] }));
+    }
+    let named = |s: &S| {
+        let st = s.doc();
+        links.each_ref().map(|l| UmlNotation.line_on(st, obj(st, l), obj(st, &w.d)).unwrap().title.is_some())
+    };
+    assert_eq!(named(&s), [false, false]);
+    one_step(&mut s, "uml.slot.show-path", json!({ "diagram": w.d, "object": w.small, "feature": "in", "show": true }));
+    assert_eq!(named(&s), [false, true], "small's path to the Window names its own link alone");
+    show_path(&mut s, &w, &w.d, true);
+    assert_eq!(named(&s), [true, true]);
 }

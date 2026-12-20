@@ -8,7 +8,6 @@
 //! many-to-many line offers its mapping table; Delete removes a selected relationship and a toast
 //! offers Undo.
 
-use archforge_diagram::grid::bounds_of;
 use archforge_er::Cardinality;
 use archforge_er::figures::end_mark;
 use archforge_mof::{Obj, Uuid};
@@ -198,9 +197,10 @@ pub(crate) fn popover(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, anchor:
 /// The line being drawn: from the source entity's border to the pointer, with the chosen ends,
 /// and a ring on the entity under the pointer.
 pub(crate) fn live_line(cx: &CtxRef, paint: &egui::Painter, p: &Palette, view: View, from_node: Uuid, pointer: Pos2, target: Option<Rect>) {
-    let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
+    let Some(session) = cx.session.as_ref() else { return };
+    let store = session.doc();
     let Some(n) = store.by_uuid(from_node) else { return };
-    let rect = view.rect(&bounds_of(store, n));
+    let rect = view.rect(&archforge_diagram::grid::drawn_bounds(store, session.view(), n));
     if !rect.is_finite() || !pointer.is_finite() {
         return;
     }

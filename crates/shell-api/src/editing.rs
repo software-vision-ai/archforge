@@ -7,7 +7,6 @@
 //! shows, and the actions on a diagram through the narrow context: selecting, placing an element
 //! with its lines, taking nodes off a diagram and asking before an element goes from the model.
 
-use archforge_diagram::grid::bounds_of;
 use archforge_diagram::{Grid, Hit, ProjectView, diagram, node};
 use archforge_mof::{Obj, Store, Uuid};
 use egui::{Pos2, Rect, pos2, vec2};
@@ -139,14 +138,17 @@ pub fn nodes_of(store: &Store, d: Obj) -> Vec<Obj> {
     store.list(d, diagram::NODE).unwrap_or_default().iter().filter_map(archforge_mof::Value::as_ref).filter(|n| store.is_alive(*n)).collect()
 }
 
-/// Whether diagram `d` shows element `e`.
+/// Whether diagram `d` shows element `e` by a node, at its top or nested in another, as
+/// `diagram.place` reads it before it refuses a second.
 pub fn on_diagram(store: &Store, d: Obj, e: Obj) -> bool {
-    nodes_of(store, d).into_iter().any(|n| element_of(store, n) == Some(e))
+    !archforge_diagram::commands::nodes_showing(store, d, e).is_empty()
 }
 
-/// A node's rectangle in diagram units.
-pub fn unit_rect(store: &Store, n: Obj) -> Rect {
-    let b = bounds_of(store, n);
+/// A node's rectangle in diagram units where it is drawn ([`archforge_diagram::grid::drawn_bounds`]),
+/// the one its resize handles are painted at, which a resize starts from; on screen it is
+/// [`crate::canvas::node_rect`].
+pub fn unit_rect(store: &Store, notations: &ProjectView, n: Obj) -> Rect {
+    let b = archforge_diagram::grid::drawn_bounds(store, notations, n);
     Rect::from_min_size(pos2(b.x as f32, b.y as f32), vec2(b.width as f32, b.height as f32))
 }
 
@@ -155,15 +157,21 @@ pub fn owner_of(store: &Store, d: Obj) -> Option<Obj> {
     store.get(d, diagram::ELEMENT).ok().and_then(|v| v.as_ref()).filter(|o| store.is_alive(*o))
 }
 
-/// Places element `e` dropped on diagram `d`, centred on `at` at `size`, with those of `links`
-/// that join it to an element the diagram shows, as one undo step named `label`; then selects it.
+/// Places element `e` dropped on diagram `d`, centred on `at`, with those of `links` that join it
+/// to an element the diagram shows, by a node at its top or nested in another, as one undo step named
+/// `label`; then selects it. Its size is
+/// `size`, or with None the size the notation gives a new node of it ([`Notation::new_size`]),
+/// worked out once the lines of `links` that do not end at it are drawn, which go first: a card that
+/// leaves out what its line says, as a link object's leaves its ends (AR-946), is sized without it.
+///
+/// [`Notation::new_size`]: archforge_diagram::Notation::new_size
 #[allow(clippy::too_many_arguments, reason = "a drop is placed with its size, its lines and its step's name")]
 pub fn place_with_lines_cx(
     cx: &mut Ctx,
     d: Obj,
     e: Obj,
     at: (f64, f64),
-    size: (f64, f64),
+    size: Option<(f64, f64)>,
     links: &[Obj],
     notation: &dyn archforge_diagram::Notation,
     label: &str,
@@ -171,10 +179,9 @@ pub fn place_with_lines_cx(
     let Some(session) = cx.session.as_ref() else { return };
     let store = session.doc();
     let (Some(diagram_id), Some(element_id)) = (uuid(store, d), uuid(store, e)) else { return };
-    let (x, y) = ((at.0 - size.0 / 2.0).round(), (at.1 - size.1 / 2.0).round());
-    let place = json!({ "diagram": diagram_id.to_string(), "element": element_id.to_string(), "x": x, "y": y, "width": size.0, "height": size.1 });
-    // (line's element, source, target), None for the element being placed.
-    let shown = |t: Obj| nodes_of(store, d).into_iter().find(|n| element_of(store, *n) == Some(t)).and_then(|n| uuid(store, n));
+    // (line's element, source, target), None for the element being placed; an end at a node nested
+    // in another too, as a line's end reads one.
+    let shown = |t: Obj| archforge_diagram::commands::nodes_showing(store, d, t).into_iter().next().and_then(|n| uuid(store, n));
     let mut lines: Vec<(Uuid, Option<Uuid>, Option<Uuid>)> = Vec::new();
     for &l in links {
         let Some((from, to)) = notation.ends(store, l) else { continue };
@@ -185,16 +192,25 @@ pub fn place_with_lines_cx(
             lines.push((id, a, b));
         }
     }
+    let connect = |element: &Uuid, source: String, target: String| json!({ "diagram": diagram_id.to_string(), "element": element.to_string(), "source": source, "target": target });
     let out = cx.session.as_mut().map(|session| {
         session.batch(label, |b| {
+            // The lines between cards the diagram shows already go first, so a size read after them
+            // sees them.
+            for (element, source, target) in &lines {
+                if let (Some(source), Some(target)) = (source, target) {
+                    b.execute("diagram.connect", &connect(element, source.to_string(), target.to_string()))?;
+                }
+            }
+            let (width, height) = size.unwrap_or_else(|| notation.new_size(b.doc(), e, d));
+            let (x, y) = ((at.0 - width / 2.0).round(), (at.1 - height / 2.0).round());
+            let place =
+                json!({ "diagram": diagram_id.to_string(), "element": element_id.to_string(), "x": x, "y": y, "width": width, "height": height });
             let placed = b.execute("diagram.place", &place)?;
             let node = placed.get("id").and_then(|i| i.as_str()).unwrap_or_default().to_string();
-            for (element, source, target) in &lines {
+            for (element, source, target) in lines.iter().filter(|(_, source, target)| source.is_none() || target.is_none()) {
                 let end = |x: &Option<Uuid>| x.map_or(node.clone(), |u| u.to_string());
-                b.execute(
-                    "diagram.connect",
-                    &json!({ "diagram": diagram_id.to_string(), "element": element.to_string(), "source": end(source), "target": end(target) }),
-                )?;
+                b.execute("diagram.connect", &connect(element, end(source), end(target)))?;
             }
             Ok(())
         })

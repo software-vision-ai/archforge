@@ -11,15 +11,15 @@
 //!
 //! `uml.slot.show-path` draws a slot's values as paths on one diagram, or takes them away: every
 //! value, or the one given with the others' paths kept as they are. As a slot's values change, each
-//! value's paths follow that value alone, never the slot: a value kept, the one whose id is given
-//! with it or else the first that says the same wherever it is given, keeps the paths it had, on the
+//! value's paths follow that value alone, never the slot: a value kept, the one given by its own id
+//! or else the first that says the same wherever it is given, keeps the paths it had, on the
 //! diagrams that drew it and no other, so a path taken off stays off;
 //! a value that names another object now moves each of its paths onto that object's card, the edge
 //! keeping its id, labels and style and dropping its bends, or loses it where the diagram does not
 //! show that object; a value replaced by one of another kind, or taken away, takes its paths along.
-//! A value added after the slot's last one is drawn as a path on each diagram that draws the value
-//! before it as one, where that diagram shows the object it names. An object taken off a diagram
-//! takes the paths at its card with it, and the slot's row comes back.
+//! A value added after another is drawn as a path on each diagram that draws the value before it as
+//! one, where that diagram shows the object it names. An object taken off a diagram takes the paths
+//! at its card with it, and the slot's row comes back.
 //!
 //! An edge of a value is its path only while it runs from a card of the object holding the slot to
 //! one of the object the value names. One a merge left at another card ([`stale_paths`]) hides no
@@ -94,21 +94,36 @@ pub fn named_apart(store: &Store, v: Obj) -> Option<String> {
 /// other values; none for anything but a value a path may be drawn for.
 pub fn path_text(store: &Store, v: Obj) -> Option<String> {
     let s = slot_of(store, v)?;
-    let others: BTreeSet<Obj> = values_of(store, s).filter(|other| *other != v).collect();
     let named = named_apart(store, v);
-    Some(crate::objects::slot_words(store, s, named.as_deref(), false, false, usize::MAX, &others).0)
+    Some(crate::objects::slot_words(store, s, named.as_deref(), false, false, usize::MAX, &|other| other != v).0)
 }
 
 /// Whether `diagram` draws a path between the objects `a` and `b`, from either to the other: a link
-/// between them then writes its name (AR-920, L3).
+/// between them then writes its name (AR-920, L3). Every line of a link asks it each frame, so the
+/// lines at the cards of both are walked side by side and the shorter walk ends it: an object of many
+/// links costs each of them no more than what is at its other end.
 pub fn joins(store: &Store, diagram: Obj, a: Obj, b: Obj) -> bool {
-    let from = |owner: Obj, named: Obj| {
-        crate::objects::slots(store, owner)
-            .into_iter()
-            .flat_map(|s| values_of(store, s).collect::<Vec<_>>())
-            .any(|v| ends(store, v) == Some((owner, named)) && is_drawn(store, diagram, v))
+    let joined = |e: Obj| {
+        let path = element_of(store, e).and_then(|v| ends(store, v));
+        (path == Some((a, b)) || path == Some((b, a))) && joins_its_ends(store, e)
     };
-    from(a, b) || from(b, a)
+    lines_at(store, diagram, a).zip(lines_at(store, diagram, b)).flat_map(|(x, y)| [x, y]).flatten().any(joined)
+}
+
+/// The lines at the cards of `o` on `diagram`, one step for each thing read to find them, a line or
+/// not, so that a reader that stops early has paid for no more.
+fn lines_at(store: &Store, diagram: Obj, o: Obj) -> impl Iterator<Item = Option<Obj>> + '_ {
+    use archforge_diagram::{edge, node};
+    store.referring(o).flat_map(move |(n, prop)| {
+        let card = prop == node::ELEMENT && archforge_diagram::diagram_of(store, n) == Some(diagram);
+        let lines = card.then(|| store.referring(n).map(|(e, side)| (side == edge::SOURCE || side == edge::TARGET).then_some(e)));
+        std::iter::once(None).chain(lines.into_iter().flatten())
+    })
+}
+
+/// The element the edge `e` shows.
+fn element_of(store: &Store, e: Obj) -> Option<Obj> {
+    store.get(e, archforge_diagram::edge::ELEMENT).ok()?.as_ref()
 }
 
 /// Whether `diagram` draws the value `v` as a path: an edge of it there runs from a card of the
@@ -117,9 +132,16 @@ pub fn is_drawn(store: &Store, diagram: Obj, v: Obj) -> bool {
     edges_showing(store, diagram, v).into_iter().any(|e| joins_its_ends(store, e))
 }
 
-/// The values of the slot `s` that `diagram` draws as paths.
-pub fn drawn(store: &Store, diagram: Obj, s: Obj) -> BTreeSet<Obj> {
-    values_of(store, s).filter(|v| is_drawn(store, diagram, *v)).collect()
+/// Whether `diagram` draws a value of the slot `s` as a path.
+pub fn any_drawn(store: &Store, diagram: Obj, s: Obj) -> bool {
+    values_of(store, s).any(|v| is_drawn(store, diagram, v))
+}
+
+/// Whether the slot `s` has values and `diagram` draws every one as a path, so a card there has no
+/// row for it; its values are read up to the first that is not.
+pub fn all_drawn(store: &Store, diagram: Obj, s: Obj) -> bool {
+    let mut values = values_of(store, s).peekable();
+    values.peek().is_some() && values.all(|v| is_drawn(store, diagram, v))
 }
 
 /// The paths `diagram` draws for the slot `s`, in the order of its values; an edge of a value left at
@@ -140,8 +162,7 @@ pub fn stale_paths(store: &Store, s: Obj) -> Vec<Obj> {
 /// The canvas neither draws nor hits it, the card's row saying the value, until the next
 /// `uml.slot.set` or `uml.slot.show-path` on the slot mends it, its id kept.
 pub fn is_stale(store: &Store, e: Obj) -> bool {
-    let v = store.get(e, archforge_diagram::edge::ELEMENT).ok().and_then(|v| v.as_ref());
-    let in_slot = v.and_then(|v| store.container(v).ok().flatten()).is_some_and(|(_, prop)| prop == slot::VALUE);
+    let in_slot = element_of(store, e).and_then(|v| store.container(v).ok().flatten()).is_some_and(|(_, prop)| prop == slot::VALUE);
     in_slot && !joins_its_ends(store, e)
 }
 
@@ -151,14 +172,9 @@ pub fn can_draw(store: &Store, diagram: Obj, v: Obj) -> bool {
     ends(store, v).is_some_and(|(owner, named)| shown(store, diagram, owner) && shown(store, diagram, named))
 }
 
-/// Whether `diagram` could draw a value of the slot `s` as a path ([`can_draw`]).
-pub fn drawable(store: &Store, diagram: Obj, s: Obj) -> bool {
-    values_of(store, s).any(|v| can_draw(store, diagram, v))
-}
-
-/// The values of the slot `s` that `diagram` could draw as paths and does not, in their order.
-pub fn undrawn(store: &Store, diagram: Obj, s: Obj) -> Vec<Obj> {
-    values_of(store, s).filter(|v| can_draw(store, diagram, *v) && !is_drawn(store, diagram, *v)).collect()
+/// Whether `diagram` could draw a value of the slot `s` as a path and does not.
+pub fn any_undrawn(store: &Store, diagram: Obj, s: Obj) -> bool {
+    values_of(store, s).any(|v| can_draw(store, diagram, v) && !is_drawn(store, diagram, v))
 }
 
 fn shown(store: &Store, diagram: Obj, o: Obj) -> bool {
@@ -219,9 +235,8 @@ pub(crate) fn mend_stale(store: &mut Store, s: Obj) -> Result<(), CommandError> 
 /// away where the diagram does not show both, or where the value names no object.
 fn mend(store: &mut Store, e: Obj) -> Result<(), CommandError> {
     use archforge_diagram::edge;
-    let v = store.get(e, edge::ELEMENT).ok().and_then(|v| v.as_ref());
     let d = archforge_diagram::diagram_of(store, e);
-    let cards = v
+    let cards = element_of(store, e)
         .and_then(|v| ends(store, v))
         .zip(d)
         .map(|((owner, named), d)| (crate::nary::node_in(store, d, owner), crate::nary::node_in(store, d, named)));
@@ -257,7 +272,7 @@ pub(crate) fn draw_after(store: &mut Store, before: Obj, v: Obj) -> Result<(), C
 /// read as a link's line is ([`crate::links::stale_lines`]).
 fn joins_its_ends(store: &Store, e: Obj) -> bool {
     use archforge_diagram::edge;
-    let Some((owner, named)) = store.get(e, edge::ELEMENT).ok().and_then(|v| v.as_ref()).and_then(|v| ends(store, v)) else { return false };
-    let shown_at = |side| crate::links::shown_at(store, e, side);
-    shown_at(edge::SOURCE) == Some(owner) && shown_at(edge::TARGET) == Some(named)
+    let Some((owner, named)) = element_of(store, e).and_then(|v| ends(store, v)) else { return false };
+    let shown = |side| crate::links::drawn_showing(store, e, side);
+    shown(edge::SOURCE) == Some(owner) && shown(edge::TARGET) == Some(named)
 }

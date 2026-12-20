@@ -36,11 +36,37 @@ macro_rules! kept_modifier_lines {
     };
 }
 
+/// Registers a UML command as the engine's `cmd!` does, but runs every undoable one through
+/// `refit::fitting`: once it ran, each link object's card whose rows it could have changed is sized
+/// by those rows, whatever the command changed that the card lists, so no command leaves one cut
+/// (AR-946). A query and a command with no undo step change no document, so they run as they are.
+macro_rules! cmd {
+    (query $($spec:tt)*) => {
+        archforge_engine::cmd!(query $($spec)*)
+    };
+    (noundo $($spec:tt)*) => {
+        archforge_engine::cmd!(noundo $($spec)*)
+    };
+    ($id:expr, $label:expr, $menu:expr, $shortcut:expr, $params:expr, $enabled:expr, $run:expr) => {
+        archforge_engine::cmd!($id, $label, $menu, $shortcut, $params, $enabled, {
+            // Named apart from every command's own function, which `$run` names.
+            fn run_fitted(
+                ctx: &mut archforge_engine::Ctx<'_, archforge_mof::Store, archforge_diagram::ProjectView>,
+                p: &archforge_engine::Params,
+            ) -> Result<serde_json::Value, archforge_engine::CommandError> {
+                $crate::refit::fitting(ctx, p, $run)
+            }
+            run_fitted
+        })
+    };
+}
+
 pub mod applications;
 pub mod bindings;
 pub mod commands;
 pub mod constraints;
 pub mod convert;
+pub mod data_values;
 pub mod defaults;
 pub mod descriptions;
 pub mod effective;
@@ -68,12 +94,15 @@ pub mod pages;
 pub mod profiles;
 pub mod qualifiers;
 pub mod reads;
+mod refit;
 pub mod relations;
 pub mod revalidation;
 pub mod slot_paths;
 pub mod slot_types;
 pub mod slots;
 pub mod templates;
+#[cfg(feature = "testing")]
+pub mod testing;
 pub mod values;
 
 use std::sync::Arc;
@@ -192,6 +221,14 @@ impl Notation for UmlNotation {
         if kind == STRUCTURE_DIAGRAM { &STRUCTURE_TYPES } else { &[] }
     }
 
+    fn layout(&self, kind: &str, ty: Option<&str>) -> archforge_diagram::arrange::Layout {
+        if kind == STRUCTURE_DIAGRAM && ty == Some(OBJECT_DIAGRAM_TYPE) {
+            archforge_diagram::arrange::Layout::Graph
+        } else {
+            archforge_diagram::arrange::Layout::Layers
+        }
+    }
+
     /// A UML structure diagram is of a package, or of a profile, showing its stereotypes and the
     /// metaclasses they extend (AR-134).
     fn is_of(&self, _kind: &str, class: ClassId) -> bool {
@@ -301,7 +338,18 @@ impl Notation for UmlNotation {
     }
 
     fn card_rows_given_back(&self, store: &Store, element: Obj, diagram: Obj) -> f32 {
+        #[cfg(feature = "testing")]
+        testing::measure();
         figures::rows_given_back(store, element, diagram)
+    }
+
+    fn own_card(&self, store: &Store, element: Obj, diagram: Obj) -> Option<Card> {
+        figures::own_card(store, element, diagram)
+    }
+
+    /// A link object's card, sized to show its own rows whole (AR-946).
+    fn fitted_size(&self, store: &Store, element: Obj, diagram: Obj) -> Option<(f64, f64)> {
+        figures::fitted_size(store, element, diagram)
     }
 
     fn line(&self, store: &Store, element: Obj) -> Option<Line> {
@@ -428,9 +476,14 @@ impl Notation for UmlNotation {
     }
 
     /// Removes UML elements with what they hold and what shows them; an enumeration with its
-    /// literals. Counts what went and what a nested package handed up (AR-675).
+    /// literals. Counts what went and what a nested package handed up (AR-675). Each link object's
+    /// card left is sized by its own rows after, as a UML command's is (`refit::fitting`): one whose
+    /// line went with a card lists the rows the line said again (AR-946).
     fn remove(&self, store: &mut Store, objs: &[Obj]) -> Result<archforge_diagram::Removed, archforge_engine::CommandError> {
-        commands::remove_elements(store, objs)
+        let mark = refit::Mark::take(store);
+        let removed = commands::remove_elements(store, objs);
+        mark.fit(store, removed.is_ok())?;
+        removed
     }
 
     /// Sets a UML element's description, kept as a Comment the element owns (AR-186).

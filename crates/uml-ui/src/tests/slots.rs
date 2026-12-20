@@ -2656,3 +2656,212 @@ fn what_is_typed_as_its_attribute_takes_objects_is_said() {
     key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
     assert_eq!((values(&mut h, rex, "note"), h.state().panels.menu), (Json::Null, None));
 }
+
+/// Adds to Zoo the data type Address with street and city, and Dog's `name` of it, as `multiplicity`
+/// says; gives the ids of the attribute and the fields (AR-949).
+fn addresses(tc: &mut TestContext, made: &BTreeMap<&str, Uuid>, name: &str, multiplicity: &str) -> (Uuid, Uuid, Uuid) {
+    let id = |out: Json| Uuid::parse(out["id"].as_str().unwrap()).unwrap();
+    let address = id(run(tc, "uml.data-type.add", json!({ "package": made["Zoo"].to_string(), "name": format!("{name}Address") })).unwrap());
+    let field = |tc: &mut TestContext, name: &str| {
+        id(run(tc, "uml.attribute.add", json!({ "class": address.to_string(), "name": name, "type": "String" })).unwrap())
+    };
+    let (street, city) = (field(tc, "street"), field(tc, "city"));
+    let params = json!({ "class": made["Dog"].to_string(), "name": name, "type": address.to_string(), "multiplicity": multiplicity });
+    (id(run(tc, "uml.attribute.add", params).unwrap()), street, city)
+}
+
+/// The data value of an attribute a data type types (AR-949) is filled field by field under its line:
+/// `Add value` gives it one with no field set, each field is then given as any value is, in one undo
+/// step, the data value keeping its id, and emptied it has the field no more. Each field's line says
+/// whose it is, `home, street`.
+#[test]
+fn a_data_value_is_filled_field_by_field_under_its_attributes_line() {
+    let (mut tc, made) = zoo();
+    let rex = made["rex"];
+    let (home, street, city) = addresses(&mut tc, &made, "home", "0..1");
+    select(&mut tc, &rex.to_string());
+    let mut h = panel(tc);
+    let add = format!("{SLOT_ID}.{home}.add");
+    let was = revision(h.state());
+    press(&mut h, &add);
+    assert_eq!(revision(h.state()), was + 1, "one step");
+    let held = values(&mut h, rex, "home");
+    assert_eq!(held[0]["fields"], json!({}), "{held}");
+    let n = held[0]["id"].as_str().unwrap().to_string();
+    assert!(!ids(&h).contains(&add), "a value of one is added once");
+    let field = |f: Uuid| format!("{SLOT_ID}.{n}.{f}.value.0");
+    let after = |fields: Json| json!([{ "id": n, "fields": fields }]);
+    one_step(&mut h, rex, "home", after(json!({ "street": ["Crown Street 14"] })), |h| enter(h, &field(street), "Crown Street 14"));
+    one_step(&mut h, rex, "home", after(json!({ "street": ["Crown Street 14"], "city": ["Springfield"] })), |h| {
+        enter(h, &field(city), "Springfield")
+    });
+    for said in ["home : homeAddress: (street = \"Crown Street 14\", city = \"Springfield\")", "home, street: \"Crown Street 14\""] {
+        assert!(h.query_by_label(said).is_some(), "{said}");
+    }
+    one_step(&mut h, rex, "home", after(json!({ "city": ["Springfield"] })), |h| enter(h, &field(street), ""));
+    one_step(&mut h, rex, "home", Json::Null, |h| press(h, &format!("{SLOT_ID}.{home}.clear")));
+}
+
+/// An attribute that takes several data values lists each under `Value n`, with what takes it away,
+/// and `Add value` under the last (AR-949).
+#[test]
+fn several_data_values_are_each_listed_and_taken_away_alone() {
+    let (mut tc, made) = zoo();
+    let rex = made["rex"];
+    let (homes, street, _) = addresses(&mut tc, &made, "homes", "0..*");
+    let given = json!([{ "fields": { "street": "North" } }, { "fields": { "street": "South" } }]);
+    run(&mut tc, "uml.slot.set", json!({ "object": rex.to_string(), "feature": "homes", "values": given })).unwrap();
+    select(&mut tc, &rex.to_string());
+    let mut h = panel(tc);
+    let held = values(&mut h, rex, "homes");
+    let n: Vec<String> = (0..2).map(|i| held[i]["id"].as_str().unwrap().to_string()).collect();
+    for place in 0..2 {
+        assert!(ids(&h).contains(&format!("{SLOT_ID}.{}.{street}.value.0", n[place])), "{place}");
+    }
+    assert!(painted(&h).iter().any(|t| t == "Value 2"), "{:?}", painted(&h));
+    assert!(ids(&h).contains(&format!("{SLOT_ID}.{homes}.add")));
+    one_step(&mut h, rex, "homes", json!([{ "id": n[1], "fields": { "street": ["South"] } }]), |h| {
+        press(h, &format!("{SLOT_ID}.{homes}.value.0.remove"))
+    });
+}
+
+/// A data value is never given again as text, so writing the others never changes it, whatever text it
+/// would read as (`archforge_uml::slots::converts`): with the first of homes named `north`, as a file may
+/// name one, taking the second away goes through, the first kept by its id, and nothing is refused (AR-949).
+#[test]
+fn a_named_data_value_stays_while_another_is_taken_away() {
+    let (mut tc, made) = zoo();
+    let rex = made["rex"];
+    let (homes, _, _) = addresses(&mut tc, &made, "homes", "0..*");
+    let given = json!([{ "fields": { "street": "North" } }, { "fields": { "street": "South" } }]);
+    let out = run(&mut tc, "uml.slot.set", json!({ "object": rex.to_string(), "feature": "homes", "values": given })).unwrap();
+    let north = Uuid::parse(out["values"][0]["id"].as_str().unwrap()).unwrap();
+    filed(&mut tc, 0xc4, |st| {
+        let n = st.by_uuid(north).unwrap();
+        let name = st.universe().info(st.class_of(n).unwrap()).and_then(|i| i.name_prop).unwrap();
+        st.set(n, name, Value::str("north")).unwrap();
+    });
+    select(&mut tc, &rex.to_string());
+    let mut h = panel(tc);
+    let first = values(&mut h, rex, "homes")[0].clone();
+    assert_eq!(first["id"], json!(north.to_string()));
+    one_step(&mut h, rex, "homes", json!([first]), |h| press(h, &format!("{SLOT_ID}.{homes}.value.1.remove")));
+}
+
+/// A circle of data values, a data value whose field `next` names itself, which no command makes, opens
+/// as a file holds it, and Properties draw it so many data values deep and no further (AR-949).
+#[test]
+fn a_data_value_that_names_itself_opens_and_is_drawn_so_deep() {
+    let (mut tc, made) = zoo();
+    let rex = made["rex"];
+    let id = |out: Json| Uuid::parse(out["id"].as_str().unwrap()).unwrap();
+    let place = id(run(&mut tc, "uml.data-type.add", json!({ "package": made["Zoo"].to_string(), "name": "Place" })).unwrap());
+    let attribute = |tc: &mut TestContext, class: Uuid, name: &str, ty: &str| {
+        let params = json!({ "class": class.to_string(), "name": name, "type": ty, "multiplicity": "0..1" });
+        id(run(tc, "uml.attribute.add", params).unwrap())
+    };
+    attribute(&mut tc, place, "street", "String");
+    let next = attribute(&mut tc, place, "next", &place.to_string());
+    attribute(&mut tc, made["Dog"], "home", &place.to_string());
+    let given = json!([{ "fields": { "street": "North" } }]);
+    let out = run(&mut tc, "uml.slot.set", json!({ "object": rex.to_string(), "feature": "home", "values": given })).unwrap();
+    let north = Uuid::parse(out["values"][0]["id"].as_str().unwrap()).unwrap();
+    filed(&mut tc, 0xc6, |st| {
+        let (n, next) = (st.by_uuid(north).unwrap(), st.by_uuid(next).unwrap());
+        let s = st.create(archforge_uml::SLOT).unwrap();
+        st.set(s, archforge_uml::slot::DEFINING_FEATURE, Value::Ref(next)).unwrap();
+        st.push(n, archforge_uml::instance_specification::SLOT, Value::Ref(s)).unwrap();
+        let v = st.create(archforge_uml::INSTANCE_VALUE).unwrap();
+        st.set(v, archforge_uml::instance_value::INSTANCE, Value::Ref(n)).unwrap();
+        st.push(s, archforge_uml::slot::VALUE, Value::Ref(v)).unwrap();
+    });
+    select(&mut tc, &rex.to_string());
+    let h = panel(tc);
+    let drawn = painted(&h).iter().filter(|t| t.contains("North")).count();
+    assert!((2..10).contains(&drawn), "drawn some data values deep, no further: {:?}", painted(&h));
+}
+
+/// A slot without a value, as a file may hold one, is a data value's line only where a data type with
+/// attributes types the attribute (AR-949): an Integer's has its empty field and says it has no value,
+/// and an Address's has `Add value`, which gives it one.
+#[test]
+fn an_empty_slot_is_a_data_values_line_only_for_a_data_type() {
+    let (mut tc, made) = zoo();
+    let rex = made["rex"];
+    let (home, _, _) = addresses(&mut tc, &made, "home", "0..1");
+    filed(&mut tc, 0xc0, |st| {
+        let o = st.by_uuid(rex).unwrap();
+        for feature in [made["age"], home] {
+            let s = st.create(archforge_uml::SLOT).unwrap();
+            st.set(s, archforge_uml::slot::DEFINING_FEATURE, Value::Ref(st.by_uuid(feature).unwrap())).unwrap();
+            st.push(o, archforge_uml::instance_specification::SLOT, Value::Ref(s)).unwrap();
+        }
+    });
+    select(&mut tc, &rex.to_string());
+    let mut h = panel(tc);
+    let shown = ids(&h);
+    assert!(shown.contains(&at(&made, "age", "value.0")) && !shown.contains(&at(&made, "age", "add")), "age has its field alone");
+    for said in ["age : Integer: No value", "home : homeAddress: No value"] {
+        assert!(h.query_by_label(said).is_some(), "{said}");
+    }
+    let was = revision(h.state());
+    press(&mut h, &format!("{SLOT_ID}.{home}.add"));
+    assert_eq!((revision(h.state()), h.state().panels.notice.clone()), (was + 1, None), "one step, nothing refused");
+    assert_eq!(values(&mut h, rex, "home")[0]["fields"], json!({}));
+}
+
+/// `Add value` adds one data value and leaves those held as they are, a field among them that no text
+/// gives back, as a file may hold an expression (AR-949).
+#[test]
+fn add_value_keeps_the_data_values_held_whatever_their_fields_hold() {
+    let (mut tc, made) = zoo();
+    let rex = made["rex"];
+    let (homes, _, city) = addresses(&mut tc, &made, "homes", "0..*");
+    run(&mut tc, "uml.slot.set", json!({ "object": rex.to_string(), "feature": "homes", "values": [{ "fields": { "street": "A" } }] })).unwrap();
+    let listed = run(&mut tc, "uml.slot.list", json!({ "object": rex.to_string() })).unwrap();
+    let held = listed["features"].as_array().unwrap().iter().find(|f| f["name"] == "homes").unwrap()["values"][0]["id"].as_str().unwrap().to_string();
+    filed(&mut tc, 0xd0, |st| {
+        let sum = told(st, archforge_uml::EXPRESSION, archforge_uml::expression::SYMBOL, "sum");
+        slot(st, st.by_uuid(Uuid::parse(&held).unwrap()).unwrap(), st.by_uuid(city).unwrap(), sum);
+    });
+    select(&mut tc, &rex.to_string());
+    let mut h = panel(tc);
+    let before = values(&mut h, rex, "homes");
+    assert_eq!(before[0]["fields"]["city"], json!([{ "kind": "Expression", "text": "sum" }]), "{before}");
+    let was = revision(h.state());
+    press(&mut h, &format!("{SLOT_ID}.{homes}.add"));
+    assert_eq!((revision(h.state()), h.state().panels.notice.clone()), (was + 1, None), "one step, nothing refused");
+    let after = values(&mut h, rex, "homes");
+    assert_eq!(after[0], before[0], "the value held is kept whole, its id and fields");
+    assert_eq!(after[1]["fields"], json!({}), "{after}");
+    assert_eq!(after.as_array().map(Vec::len), Some(2));
+}
+
+/// A link object of Pair, an association class whose two ends are Person's with no role and take many
+/// each, lists its ends as its link's panel lists them, `Person, 1 of 2` and `Person, 2 of 2`, and each
+/// as one object picked, never a list added to: an end takes one object whatever its multiplicity,
+/// which counts the links at an object (AR-946).
+#[test]
+fn a_link_objects_ends_are_told_apart_and_each_takes_one_object() {
+    let (mut tc, made) = family();
+    let person = made["Person"].to_string();
+    let out = run(&mut tc, "uml.association-class.add", json!({ "from": person, "to": person, "name": "Pair" })).unwrap();
+    let pair = out["id"].as_str().unwrap().to_string();
+    for end in [0, 1] {
+        run(&mut tc, "uml.association.set-end", json!({ "association": pair, "end": end, "multiplicity": "*" })).unwrap();
+    }
+    let ends = json!([made["jim"].to_string(), made["ann"].to_string()]);
+    let link = run(&mut tc, "uml.link.add", json!({ "association": pair, "ends": ends })).unwrap()["id"].as_str().unwrap().to_string();
+    select(&mut tc, &link);
+    let h = panel(tc);
+    let st = h.state().session.as_ref().unwrap().doc();
+    let pair = st.by_uuid(Uuid::parse(&pair).unwrap()).unwrap();
+    let shown = painted(&h);
+    for (end, label) in archforge_uml::nary::ends(st, pair).into_iter().zip(["Person, 1 of 2", "Person, 2 of 2"]) {
+        assert!(shown.iter().any(|t| t == label), "{label}: {shown:?}");
+        let line = format!("{SLOT_ID}.{}", st.uuid(end).unwrap());
+        let parts: Vec<String> = ids(&h).into_iter().filter(|id| id.starts_with(&format!("{line}."))).collect();
+        assert!(parts.contains(&format!("{line}.value.0")), "{label}: its object picked: {parts:?}");
+        assert!(!parts.iter().any(|id| id.ends_with(".add") || id.ends_with(".remove")), "{label}: never added to: {parts:?}");
+    }
+}

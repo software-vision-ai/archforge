@@ -39,6 +39,13 @@ pub trait Notation: Send + Sync + 'static {
         let _ = kind;
         &[]
     }
+    /// How `diagram.arrange` places the boxes of a diagram of `kind`, one of its kinds, and of type
+    /// `ty`, one of the kind's types, none for a kind without types: in layers along their lines by
+    /// default.
+    fn layout(&self, kind: &str, ty: Option<&str>) -> crate::arrange::Layout {
+        let _ = (kind, ty);
+        crate::arrange::Layout::Layers
+    }
     /// Whether a diagram of `kind` must be of an element.
     fn needs_element(&self, kind: &str) -> bool {
         let _ = kind;
@@ -105,6 +112,21 @@ pub trait Notation: Send + Sync + 'static {
     fn card_rows_given_back(&self, store: &Store, element: Obj, diagram: Obj) -> f32 {
         let _ = (store, element, diagram);
         0.0
+    }
+    /// The card a node of `element` on `diagram` is sized for: its [`card`](Self::card) with the rows
+    /// its lines there give back ([`card_rows_given_back`](Self::card_rows_given_back)) left out, as
+    /// the canvas draws those past the node. The card itself by default.
+    fn own_card(&self, store: &Store, element: Obj, diagram: Obj) -> Option<Card> {
+        self.card(store, element, diagram)
+    }
+    /// The width and height a node of `element` on `diagram` is stored at to show its own rows
+    /// ([`own_card`](Self::own_card)) whole, where the notation sizes a node by them: it is placed at
+    /// that size, and as the rows change, a node at it follows them and one made larger by hand keeps
+    /// the room it was given beyond them ([`crate::commands::fit`]). None by default, the node keeping
+    /// the size it has.
+    fn fitted_size(&self, store: &Store, element: Obj, diagram: Obj) -> Option<(f64, f64)> {
+        let _ = (store, element, diagram);
+        None
     }
     /// The element that owns `element` as a nested member, its node tied to `element`'s by a line
     /// ending in ⊕ at it where a diagram shows both, worked out from the model, never stored: a
@@ -517,13 +539,6 @@ impl ProjectView {
         self.node_element(store, node).is_some_and(|(n, e)| n.is_label(store, e))
     }
 
-    /// Whether diagram edge `edge` is kept but neither drawn nor hit, as the notation of the live
-    /// element it shows answers ([`Notation::hides_line`]); not when it shows none.
-    pub fn line_hidden(&self, store: &Store, edge: Obj) -> bool {
-        let element = store.get(edge, crate::edge::ELEMENT).ok().and_then(|v| v.as_ref());
-        element.and_then(|e| self.of_element(store, e)).is_some_and(|n| n.hides_line(store, edge))
-    }
-
     /// The live element diagram node `node` shows, with its notation, when one holds it.
     fn node_element(&self, store: &Store, node: Obj) -> Option<(&'static dyn Notation, Obj)> {
         let element = store.get(node, crate::node::ELEMENT).ok().and_then(|v| v.as_ref())?;
@@ -581,6 +596,10 @@ impl DiagramView for ProjectView {
     /// As the notation whose diagrams are of `kind` says; none for a kind no notation has.
     fn types(&self, kind: &str) -> &'static [&'static str] {
         self.of_kind(kind).map_or(&[], |n| n.types(kind))
+    }
+
+    fn layout(&self, kind: &str, ty: Option<&str>) -> crate::arrange::Layout {
+        self.of_kind(kind).map_or(crate::arrange::Layout::Layers, |n| n.layout(kind, ty))
     }
 
     /// Diagrams are members of the project's Model, beside what they show.
@@ -642,8 +661,22 @@ impl DiagramView for ProjectView {
         self.of_element(store, element)?.line_on(store, element, diagram)
     }
 
+    /// As the notation of the live element the edge shows answers; not when it shows none.
+    fn line_hidden(&self, store: &Store, edge: Obj) -> bool {
+        let element = store.get(edge, crate::edge::ELEMENT).ok().and_then(|v| v.as_ref());
+        element.and_then(|e| self.of_element(store, e)).is_some_and(|n| n.hides_line(store, edge))
+    }
+
     fn card_rows_given_back(&self, store: &Store, element: Obj, diagram: Obj) -> f32 {
         self.of_element(store, element).map_or(0.0, |n| n.card_rows_given_back(store, element, diagram))
+    }
+
+    fn own_card(&self, store: &Store, element: Obj, diagram: Obj) -> Option<crate::figure::Card> {
+        self.of_element(store, element)?.own_card(store, element, diagram)
+    }
+
+    fn fitted_size(&self, store: &Store, element: Obj, diagram: Obj) -> Option<(f64, f64)> {
+        self.of_element(store, element)?.fitted_size(store, element, diagram)
     }
 }
 

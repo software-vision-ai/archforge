@@ -121,8 +121,9 @@ pub fn way_of(store: &Store, e: Obj) -> Way {
 /// lines are grouped by the side that faces the box at their other end, and spread over the middle
 /// three fifths of that side in the order of those boxes along it, so they leave side by side and
 /// do not cross beside it. A lone line sits in the middle; a line missing here sits in the middle.
+/// A line `hidden` takes, which the diagram keeps but does not draw, takes no place.
 /// `rect` gives a box's rectangle (the store's, or a drag's preview).
-pub fn spreads(store: &Store, d: Obj, rect: impl Fn(Obj) -> Rect) -> HashMap<Obj, (f64, f64)> {
+pub fn spreads(store: &Store, d: Obj, hidden: impl Fn(Obj) -> bool, rect: impl Fn(Obj) -> Rect) -> HashMap<Obj, (f64, f64)> {
     let ends = |x: Obj| {
         let at = |p| store.get(x, p).ok().and_then(|v| v.as_ref());
         at(edge::SOURCE).zip(at(edge::TARGET)).filter(|(a, b)| a != b && at(edge::ELEMENT).is_some())
@@ -131,7 +132,7 @@ pub fn spreads(store: &Store, d: Obj, rect: impl Fn(Obj) -> Rect) -> HashMap<Obj
     let mut groups: HashMap<(Obj, Side), Vec<(f64, Obj, usize)>> = HashMap::new();
     let mut rects: HashMap<Obj, Rect> = HashMap::new();
     let mut rect_of = |n: Obj| *rects.entry(n).or_insert_with(|| rect(n));
-    for e in store.list(d, diagram::EDGE).unwrap_or_default().iter().filter_map(Value::as_ref) {
+    for e in store.list(d, diagram::EDGE).unwrap_or_default().iter().filter_map(Value::as_ref).filter(|e| !hidden(*e)) {
         let Some((s, t)) = ends(e) else { continue };
         let (rs, rt) = (rect_of(s), rect_of(t));
         for (end, own, other) in [(0, (s, rs), rt), (1, (t, rt), rs)] {

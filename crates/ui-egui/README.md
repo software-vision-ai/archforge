@@ -45,7 +45,7 @@ centre (`canvas`: the
 diagram tabs, the open diagram drawn read-only from the diagram metamodel in the design's style
 with each notation's cards and lines as it describes them (`archforge_diagram::figure`: ER's
 table cards and crow's foot lines; a card drawn taller than its node by the rows its notation says
-its line would say but does not, `Notation::card_rows_given_back`, in the rect `Drawing::drawn_rect` gives, AR-946; its geometry that names no shell, the view's mapping and where lines, marks, handles and end texts sit, is `archforge-shell-api`'s `canvas`), notes, links and labels, pan and zoom, the minimap with the zoom control, the canvas
+its line would say but does not, `Notation::card_rows_given_back`, in the rect `Drawing::node_rect` gives, the one every hit, ring and placement reads, AR-946; its geometry that names no shell, the view's mapping and where lines, marks, handles and end texts sit, is `archforge-shell-api`'s `canvas`), notes, links and labels, pan and zoom, the minimap with the zoom control, the canvas
 toolbar, whose tools after Select and Pan are the open diagram kind's for its type, with More tools
 opening the Model menu's rows of the tools that neither a button of the type's bar nor its chevron's
 menu arms (AR-961, AR-945) (`kinds::DiagramKind`, the interface in `archforge-shell-api`'s `kinds` with the data types it hands across, what one frame's

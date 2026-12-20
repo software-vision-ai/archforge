@@ -13,15 +13,16 @@
 //! its old paths), and so will a notation's screens, without the shell.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
-use archforge_diagram::figure::{CardTitle, EndMark, Line};
+use archforge_diagram::figure::{CardTitle, EndMark, Line, VALUE_GAP, VALUE_LEAD};
 use archforge_diagram::grid::bounds_of;
-use archforge_diagram::{Grid, diagram, edge, node, point, style};
+use archforge_diagram::{DiagramView, Grid, edge, node, point, style};
 use archforge_mof::{Obj, Store, Uuid, Value};
 use egui::{Pos2, Rect, Stroke, Vec2, pos2, vec2};
 use serde_json::json;
 
-use crate::cx::{Ctx, Request};
+use crate::cx::{Ctx, Request, Session};
 use crate::i18n::{fmt, tr};
 use crate::kinds::ExtraLabel;
 use crate::ux::{self, Palette, Run, Type, types};
@@ -539,9 +540,13 @@ pub struct State {
     pub zoom: f32,
     /// The canvas's size as last drawn, which the View menu's zooms keep their centre in.
     pub size: Vec2,
+    /// The zoom Whole diagram shows the diagram last drawn at, from its extent as drawn, where
+    /// that is below the zoom's range; else the range's least ([`whole_diagram_floor`]). The zoom
+    /// steps out to it and no further.
+    pub whole_floor: f32,
     /// True until the diagram just opened has been fitted into the canvas once.
     pub fit_pending: bool,
-    /// A node the next frame brings to the canvas's centre (what the search found).
+    /// A node, or a line, the next frame brings to the canvas's centre (what the search found).
     pub centre_on: Option<Uuid>,
     /// True when the active tab changed without the view: the next frame opens it through the
     /// engine, so the view's open diagram and the canvas agree.
@@ -640,6 +645,8 @@ pub struct State {
     /// zoom out at the top goes no further, so the gesture rests and the canvas fades on the same
     /// diagram.
     pub switched: Option<f64>,
+    /// The index the last frame was drawn from ([`kept_grid`]).
+    pub kept_grid: Option<KeptGrid>,
 }
 
 /// A cardinality text as drawn: its line, which end (0 the line's start, 1 its end), where it
@@ -687,6 +694,7 @@ impl Default for State {
             pan: Vec2::ZERO,
             zoom: 1.0,
             size: Vec2::ZERO,
+            whole_floor: ZOOM_RANGE.0,
             fit_pending: false,
             centre_on: None,
             reopen_pending: false,
@@ -722,6 +730,7 @@ impl Default for State {
             settled: 0,
             zoom_intent: 0.0,
             switched: None,
+            kept_grid: None,
         }
     }
 }
@@ -791,10 +800,19 @@ pub struct Drawing<'a> {
     /// card, a line's ends and what goes over its labels), so a figure is drawn as the kind that
     /// draws its element says whatever diagram shows it.
     pub kinds: &'a [&'static dyn crate::kinds::DiagramKind],
-    /// The diagram's cards and notes in diagram coordinates (a drag's preview where it has one),
-    /// and where each line's ends sit along their sides: worked out once a frame.
-    pub boxes: Vec<(Obj, archforge_diagram::Rect)>,
-    pub spreads: std::collections::HashMap<Obj, (f64, f64)>,
+    /// The index of the diagram at the store's state ([`grid`], [`kept_grid`]), which holds each card
+    /// and note where it is drawn and where each line's ends sit along their sides: what a frame reads
+    /// of every node a gesture does not preview, measuring none (AR-946).
+    pub grid: &'a Grid,
+    /// Where each line's ends sit along their sides while a gesture previews a node, worked out once
+    /// a frame from the previews; none while no node is previewed, when the grid's are read
+    /// ([`Drawing::spread`]).
+    pub spreads: Option<std::collections::HashMap<Obj, (f64, f64)>>,
+    /// Each node a gesture previews, where it is drawn in diagram coordinates and on screen
+    /// ([`drawn_node`]), worked out once a frame; every other node is read from `grid`. What
+    /// [`Drawing::node_rect`], [`Drawing::model_rect`] and [`Drawing::boxes`] read, so no node is
+    /// measured again and none but a previewed one is worked out each frame (AR-946).
+    pub drawn: std::collections::HashMap<Obj, (archforge_diagram::Rect, Rect)>,
     /// The line under the pointer, drawn with a halo so its route reads.
     pub hovered: Option<Obj>,
     /// A drag under way: a cardinality text's line, end and centre, or a line's route with a
@@ -825,28 +843,43 @@ pub struct Drawing<'a> {
 }
 
 impl Drawing<'_> {
-    /// A node's rectangle on screen: the gesture's preview when it has one, else as stored.
+    /// Where the node `n` is drawn on screen ([`node_rect`]): the one rect its card is painted, hit
+    /// and ringed in, and what the kinds draw on it, a line's tie to it and a title beside it take.
+    /// Read from [`Drawing::drawn`] for a previewed node, else from [`Drawing::grid`]; a node neither
+    /// holds is measured.
     pub fn node_rect(&self, n: Obj) -> Rect {
-        self.store.uuid(n).ok().and_then(|id| self.overrides.get(&id).copied()).unwrap_or_else(|| self.view.rect(&bounds_of(self.store, n)))
+        match (self.drawn.get(&n), self.grid.rect(n)) {
+            (Some((_, on_screen)), _) => *on_screen,
+            (None, Some(at)) => self.view.rect(&at),
+            (None, None) => node_rect(self.store, self.notations, self.view, self.overrides, n),
+        }
     }
 
-    /// Where the card of the node `n` is drawn: its node's rect ([`Drawing::node_rect`]), taller by the
-    /// rows its lines would say but, as a merge or a file leaves them, do not, no taller than the card
-    /// asks ([`archforge_diagram::figure::Card::drawn_height`]). The one rect a card is drawn in: its
-    /// paint, its hit, its widget, what the kinds draw on it and a line's tie to it all take it.
-    pub fn drawn_rect(&self, n: Obj) -> Rect {
-        use archforge_diagram::DiagramView;
-        let mut rect = self.node_rect(n);
-        let Some(e) = self.store.get(n, node::ELEMENT).ok().and_then(|v| v.as_ref()) else { return rect };
-        let back = self.notations.card_rows_given_back(self.store, e, self.diagram);
-        if back > 0.0
-            && let Some(card) = self.notations.card(self.store, e, self.diagram)
-        {
-            let z = f64::from(self.view.zoom);
-            let drawn = card.drawn_height(f64::from(rect.height()), f64::from(back), z);
-            rect.max.y = rect.top() + drawn as f32;
+    /// Where the node `n` is drawn in diagram coordinates ([`model_rect`]), which its lines are
+    /// routed from. Read as [`Drawing::node_rect`] reads it.
+    pub fn model_rect(&self, n: Obj) -> archforge_diagram::Rect {
+        match (self.drawn.get(&n), self.grid.rect(n)) {
+            (Some((at, _)), _) => *at,
+            (None, Some(at)) => at,
+            (None, None) => model_rect(self.store, self.notations, self.view, self.overrides, n),
         }
-        rect
+    }
+
+    /// The diagram's cards and notes, nested ones included, in drawing order, in diagram coordinates
+    /// where they are drawn, a gesture's preview where it has one: what an avoiding line goes around,
+    /// as the grid's routes do, read from [`Drawing::grid`] as the frame goes, never gathered.
+    pub fn boxes(&self) -> impl Iterator<Item = (Obj, archforge_diagram::Rect)> + '_ {
+        self.grid.nodes().map(|(n, at)| (n, self.drawn.get(&n).map_or(at, |(previewed, _)| *previewed)))
+    }
+
+    /// Where the ends of the line `e` sit along their sides: the frame's own while a gesture previews
+    /// a node ([`Drawing::spreads`]), else the grid's; the middle of each side for a line neither holds.
+    pub fn spread(&self, e: Obj) -> (f64, f64) {
+        match &self.spreads {
+            Some(spreads) => spreads.get(&e).copied(),
+            None => self.grid.spread(e),
+        }
+        .unwrap_or((0.5, 0.5))
     }
 
     /// The kinds asked in turn what they draw of a card or a line, and the links between nodes: the
@@ -860,6 +893,9 @@ impl Drawing<'_> {
 /// The zoom's range and a step of the zoom buttons.
 pub const ZOOM_RANGE: (f32, f32) = (0.1, 4.0);
 pub const ZOOM_STEP: f32 = 1.25;
+/// The least zoom Whole diagram goes to ([`fit_whole`]), below the zoom's range when a diagram
+/// needs it.
+pub const FIT_LEAST: f32 = 0.01;
 /// The margin "Whole diagram" leaves around the nodes.
 const FIT_MARGIN: f32 = 48.0;
 /// How many frames a toast stays.
@@ -878,7 +914,7 @@ const COMPARTMENT_TOP: f32 = CARD_FIRST_ROW - CARD_HEADER;
 pub const CARD_INSET: f32 = archforge_diagram::figure::CARD_INSET;
 /// Where a row's text starts when the row keeps room for a mark before it
 /// ([`archforge_diagram::figure::Lead`]).
-pub const CARD_TEXT: f32 = 42.0;
+pub const CARD_TEXT: f32 = archforge_diagram::figure::CARD_TEXT;
 /// How strongly the card of an element of another scope shows: the design's 60 %.
 const FOREIGN_ALPHA: f32 = 0.6;
 /// Below this zoom a node shows its name only.
@@ -1002,26 +1038,36 @@ pub fn element_of(store: &Store, o: Obj, prop: archforge_mof::PropId) -> Option<
     store.get(o, prop).ok().and_then(|v| v.as_ref()).filter(|e| store.is_alive(*e))
 }
 
-/// The rectangle around every node of the diagram, in diagram units, or none when it has none.
-pub fn diagram_bounds(store: &Store, d: Obj) -> Option<Rect> {
-    let mut out: Option<Rect> = None;
-    for n in refs(store, d, diagram::NODE) {
-        let b = bounds_of(store, n);
-        let r = Rect::from_min_size(pos2(b.x as f32, b.y as f32), vec2(b.width as f32, b.height as f32));
-        if !r.is_finite() {
-            continue;
-        }
-        out = Some(out.map_or(r, |o| o.union(r)));
-    }
-    out
+/// The rectangle around every node of the diagram where it is drawn, nested ones included, as a card
+/// drawn taller may reach past its parent ([`archforge_diagram::grid::drawn_nodes`]), in diagram
+/// units, or none when it has none.
+pub fn diagram_bounds(store: &Store, notations: &archforge_diagram::ProjectView, d: Obj) -> Option<Rect> {
+    around(archforge_diagram::grid::drawn_nodes(store, notations, d).map(|(_, b)| b))
 }
 
-/// Zooms by `factor` about `at`, a point on the screen, so what is under it stays there.
+/// [`diagram_bounds`] read from `grid`, the index of the diagram a frame draws from ([`kept_grid`]),
+/// which holds each node where it is drawn: what a frame reads, measuring no node again (AR-946).
+pub fn grid_bounds(grid: &Grid) -> Option<Rect> {
+    around(grid.nodes().map(|(_, b)| b))
+}
+
+/// The rectangle around `boxes`, those not finite left out; none when none is left.
+fn around(boxes: impl Iterator<Item = archforge_diagram::Rect>) -> Option<Rect> {
+    let boxes = boxes.map(|b| Rect::from_min_size(pos2(b.x as f32, b.y as f32), vec2(b.width as f32, b.height as f32)));
+    boxes.filter(Rect::is_finite).reduce(Rect::union)
+}
+
+/// The least zoom a zoom out reaches from the view of `state`: the zoom's range's least, or Whole
+/// diagram's zoom where that is lower ([`State::whole_floor`]), never above the view.
+pub fn zoom_out_floor(state: &State) -> f32 {
+    state.whole_floor.min(ZOOM_RANGE.0).min(state.zoom)
+}
+
 fn zoom_about(state: &mut State, factor: f32, at: Vec2) {
     if !factor.is_finite() || factor <= 0.0 {
         return;
     }
-    let new = (state.zoom * factor).clamp(ZOOM_RANGE.0, ZOOM_RANGE.1);
+    let new = (state.zoom * factor).clamp(zoom_out_floor(state), ZOOM_RANGE.1);
     let ratio = new / state.zoom;
     state.pan = at - (at - state.pan) * ratio;
     state.zoom = new;
@@ -1034,13 +1080,18 @@ pub fn zoom_by(state: &mut State, factor: f32, at: Vec2) {
     state.zoom_intent = if state.zoom_intent == 0.0 { factor } else { state.zoom_intent * factor };
 }
 
-/// Fits the whole diagram into the canvas, zoomed out no further than `least`, or shows an empty
-/// one at 100 % from its top left.
+fn whole_zoom(size: Vec2, bounds: Option<Rect>) -> Option<f32> {
+    let b = bounds.filter(|b| b.width() > 0.0 && b.height() > 0.0)?;
+    let room = (size - Vec2::splat(2.0 * FIT_MARGIN)).max(Vec2::splat(1.0));
+    Some((room.x / b.width()).min(room.y / b.height()).min(1.0))
+}
+
+/// Fits the whole diagram into the canvas, zoomed out no further than `least`, its middle in the
+/// middle, or shows an empty one at 100 % from its top left.
 pub fn fit(state: &mut State, size: Vec2, bounds: Option<Rect>, least: f32) {
-    match bounds {
-        Some(b) if b.width() > 0.0 && b.height() > 0.0 => {
-            let room = (size - Vec2::splat(2.0 * FIT_MARGIN)).max(Vec2::splat(1.0));
-            let z = (room.x / b.width()).min(room.y / b.height()).min(1.0).max(least);
+    match (bounds, whole_zoom(size, bounds)) {
+        (Some(b), Some(z)) => {
+            let z = z.max(least);
             state.zoom = z;
             state.pan = (size - b.size() * z) / 2.0 - b.min.to_vec2() * z;
         }
@@ -1054,23 +1105,162 @@ pub fn fit(state: &mut State, size: Vec2, bounds: Option<Rect>, least: f32) {
     }
 }
 
+/// The zoom Whole diagram shows a diagram of `bounds` at in a canvas of `size`, where that is
+/// below the zoom's range, at least [`FIT_LEAST`]; else the range's least.
+pub fn whole_diagram_floor(size: Vec2, bounds: Option<Rect>) -> f32 {
+    whole_zoom(size, bounds).map_or(ZOOM_RANGE.0, |z| z.max(FIT_LEAST).min(ZOOM_RANGE.0))
+}
+
+/// Whole diagram on the authored canvas: [`fit`] down to [`FIT_LEAST`], below the zoom's range
+/// when the diagram needs it. A diagram too large to show whole even there shows its middle,
+/// and the canvas's notice says why.
+pub fn fit_whole(state: &mut State, size: Vec2, bounds: Option<Rect>) {
+    state.whole_floor = whole_diagram_floor(size, bounds);
+    fit(state, size, bounds, FIT_LEAST);
+    if whole_zoom(size, bounds).is_some_and(|z| z < FIT_LEAST) {
+        let least = format!("{}", (FIT_LEAST * 100.0).round());
+        state.notice = Some(fmt(&tr("This diagram is too large to show whole even at {n} %, so its middle is shown."), &[("n", &least)]));
+    }
+}
+
 /// The index of diagram `d` as the canvas draws and hits it: the nodes their notations draw behind
 /// (a card that stands behind others) under the other figures, each group in stored order, so a
 /// card or a note placed over such a card stays in sight and takes the press (AR-570); the lines
-/// their notations hide left out (AR-951). The store's order is untouched.
+/// their notations hide left out (AR-951). The store's order is untouched. Each node is where it is
+/// drawn ([`archforge_diagram::grid::drawn_bounds`]), so a press, a line's end and a route meet the
+/// card as it is painted.
 pub fn grid(store: &Store, notations: &archforge_diagram::ProjectView, d: Obj) -> Grid {
-    Grid::build_with(store, d, |n| notations.node_drawn_behind(store, n), |e| notations.line_hidden(store, e))
+    let (behind, hidden) = (|n| notations.node_drawn_behind(store, n), |e| notations.line_hidden(store, e));
+    Grid::build_by(store, d, behind, hidden, |n| archforge_diagram::grid::drawn_bounds(store, notations, n))
 }
 
-/// A node's rectangle in diagram coordinates: as stored, or a gesture's preview turned back from
-/// the screen. Lines are routed from these, so panning and zooming route nothing anew.
-pub fn model_rect(store: &Store, view: &View, overrides: &std::collections::BTreeMap<Uuid, Rect>, n: Obj) -> archforge_diagram::Rect {
+/// Where the node `n` is drawn on screen, the one rect the interface reads for a node: a gesture's
+/// preview of its stored rect when it has one, else its stored rect, taller by the rows its lines give
+/// back ([`archforge_diagram::grid::drawn_bounds`]). A gesture that writes a node's geometry reads the
+/// stored rect ([`crate::editing::unit_rect`]).
+pub fn node_rect(
+    store: &Store,
+    notations: &archforge_diagram::ProjectView,
+    view: &View,
+    overrides: &std::collections::BTreeMap<Uuid, Rect>,
+    n: Obj,
+) -> Rect {
+    let mut rect = store.uuid(n).ok().and_then(|id| overrides.get(&id).copied()).unwrap_or_else(|| view.rect(&bounds_of(store, n)));
+    let drawn = archforge_diagram::grid::drawn_height(store, notations, n, f64::from(rect.height()), f64::from(view.zoom));
+    rect.max.y = rect.top() + drawn as f32;
+    rect
+}
+
+/// What [`grid`] reads: the session's store, told from another session's by the session's undo
+/// history and from its own earlier states by how many changes it has applied, and the diagram.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GridKey {
+    history: u64,
+    changes: u64,
+    diagram: Obj,
+}
+
+/// The index the canvas drew its last frame from, with the key it was built at.
+#[derive(Clone)]
+pub struct KeptGrid {
+    key: GridKey,
+    grid: Arc<Grid>,
+}
+
+impl KeptGrid {
+    pub fn grid(&self) -> &Arc<Grid> {
+        &self.grid
+    }
+}
+
+impl std::fmt::Debug for KeptGrid {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("KeptGrid").field("key", &self.key).finish_non_exhaustive()
+    }
+}
+
+impl PartialEq for KeptGrid {
+    fn eq(&self, other: &KeptGrid) -> bool {
+        self.key == other.key && Arc::ptr_eq(&self.grid, &other.grid)
+    }
+}
+
+/// The index of diagram `d` as the canvas draws and hits it ([`grid`]), built only when its
+/// [`GridKey`] differs from the one `state` keeps.
+pub fn kept_grid(state: &mut State, session: &Session, d: Obj) -> Arc<Grid> {
+    let key = grid_key(session, d);
+    match &state.kept_grid {
+        Some(kept) if kept.key == key => Arc::clone(&kept.grid),
+        _ => {
+            let notations = archforge_diagram::ProjectView::new(session.view().notations());
+            let built = Arc::new(grid(session.doc(), &notations, d));
+            state.kept_grid = Some(KeptGrid { key, grid: Arc::clone(&built) });
+            built
+        }
+    }
+}
+
+/// The index of diagram `d` for what reads its lines over the canvas each frame, a selected line's
+/// handles or the card under the pointer: the one [`kept_grid`] holds while its key still matches, as
+/// it does once the frame has drawn `d`, else one built now and not kept.
+pub fn current_grid(state: &State, session: &Session, d: Obj) -> Arc<Grid> {
+    match &state.kept_grid {
+        Some(kept) if kept.key == grid_key(session, d) => Arc::clone(&kept.grid),
+        _ => Arc::new(grid(session.doc(), &archforge_diagram::ProjectView::new(session.view().notations()), d)),
+    }
+}
+
+/// What [`grid`] reads of `session` for diagram `d` ([`GridKey`]).
+fn grid_key(session: &Session, d: Obj) -> GridKey {
+    GridKey { history: session.history(), changes: session.doc().changes(), diagram: d }
+}
+
+/// Where the node `n` is drawn in a frame, measured once ([`Drawing::drawn`]): in diagram coordinates
+/// ([`model_rect`]) and on screen ([`node_rect`]). A node no gesture previews is read from `grid`, the
+/// index of the diagram at the store's state ([`grid`], [`kept_grid`]), which holds it where it is
+/// drawn, so it is measured only when the index is built; one a gesture previews, whose preview is
+/// the frame's own, is measured once a frame.
+pub fn drawn_node(
+    store: &Store,
+    notations: &archforge_diagram::ProjectView,
+    view: &View,
+    overrides: &std::collections::BTreeMap<Uuid, Rect>,
+    grid: &Grid,
+    n: Obj,
+) -> (archforge_diagram::Rect, Rect) {
+    match store.uuid(n).ok().and_then(|id| overrides.get(&id).copied()) {
+        None => {
+            let at = grid.rect(n).unwrap_or_else(|| archforge_diagram::grid::drawn_bounds(store, notations, n));
+            (at, view.rect(&at))
+        }
+        Some(preview) => {
+            let at = model_rect(store, notations, view, overrides, n);
+            // The preview itself, taller only where the rows its lines give back draw past it.
+            let mut on_screen = preview;
+            if at.height > f64::from(preview.height() / view.zoom) {
+                on_screen.max.y = preview.top() + (at.height * f64::from(view.zoom)) as f32;
+            }
+            (at, on_screen)
+        }
+    }
+}
+
+/// A node's rectangle in diagram coordinates where it is drawn ([`node_rect`]), turned back from the
+/// screen. Lines are routed from these, so panning and zooming route nothing anew.
+pub fn model_rect(
+    store: &Store,
+    notations: &archforge_diagram::ProjectView,
+    view: &View,
+    overrides: &std::collections::BTreeMap<Uuid, Rect>,
+    n: Obj,
+) -> archforge_diagram::Rect {
     match store.uuid(n).ok().and_then(|id| overrides.get(&id)) {
         Some(r) => {
             let (x, y) = view.to_canvas(r.min);
-            archforge_diagram::Rect::new(x, y, f64::from(r.width() / view.zoom), f64::from(r.height() / view.zoom))
+            let height = archforge_diagram::grid::drawn_height(store, notations, n, f64::from(r.height() / view.zoom), 1.0);
+            archforge_diagram::Rect::new(x, y, f64::from(r.width() / view.zoom), height)
         }
-        None => bounds_of(store, n),
+        None => archforge_diagram::grid::drawn_bounds(store, notations, n),
     }
 }
 
@@ -1149,13 +1339,15 @@ pub fn package_frame(paint: &egui::Painter, p: &Palette, rect: Rect, tab: Rect, 
 /// A card's title set on one line, as [`title_line`] lays it out.
 pub struct TitleLine {
     galley: std::sync::Arc<egui::Galley>,
-    /// Whether it was cut to its room.
+    /// Whether it was cut to its room, its value too (AR-926).
     pub cut: bool,
     ty: Type,
     inks: [ux::Colour; 2],
     /// Where the underline turns from the name's ink to the rest's, from the line's start; none for
     /// a title that has no underline.
     split: Option<f32>,
+    /// An instance's value after the title, with where its box starts from the line's (AR-926).
+    value: Option<(std::sync::Arc<egui::Galley>, Vec2)>,
 }
 
 /// The title of an instance drawn as the line `edge`, written at the middle of `points` where a line's
@@ -1194,6 +1386,7 @@ pub fn room_beside(d: &Drawing<'_>, edge: Obj, x: f32, (top, bottom): (f32, f32)
     let mut room = f32::INFINITY;
     for end in [archforge_diagram::edge::SOURCE, archforge_diagram::edge::TARGET] {
         let Some(node) = d.store.get(edge, end).ok().and_then(|v| v.as_ref()) else { continue };
+        // Where the card is drawn, taller than its node for rows a line gives back.
         let card = d.node_rect(node).expand(gap);
         if card.bottom() < top || card.top() > bottom {
             continue;
@@ -1214,8 +1407,56 @@ pub fn room_beside(d: &Drawing<'_>, edge: Obj, x: f32, (top, bottom): (f32, f32)
 /// end. An instance's title is its name in `ty`, then what it is an instance of in the same size,
 /// regular and in the secondary ink, an abstract classifier slanted, all of it underlined. Where
 /// that is too wide the name is cut, and what it is an instance of stays whole; only where that
-/// leaves no room for an ellipsis is the whole line cut at its end.
+/// leaves no room for an ellipsis is the whole line cut at its end. An instance's value follows
+/// after a gap, `= "S. Crown Street"`, small, regular, in the secondary ink and not underlined, on
+/// the title's baseline (AR-926): the name is cut before it, then the value at its end,
+/// and only then what the instance is an instance of; with no room for the value's ellipsis it is
+/// left out.
 pub fn title_line(painter: &egui::Painter, title: &CardTitle, ty: Type, p: &Palette, slanted: bool, room: f32) -> TitleLine {
+    let Some(value) = title.value() else { return title_alone(painter, title, ty, p, slanted, room) };
+    let small = Type { semibold: false, ..types::SMALL.scaled(ty.size / types::SECTION.size) };
+    let gap = VALUE_GAP * ty.size;
+    let written = format!("{VALUE_LEAD}{value}");
+    let set = |width: f32| ux::galley(painter, &written, small, p.text_secondary, Some(width.max(0.0)));
+    let whole = ux::galley(painter, &written, small, p.text_secondary, None);
+    let title_room = (room - gap - glyphs_end(&whole)).max(least_title(painter, title, ty, p, slanted));
+    let line = title_alone(painter, title, ty, p, slanted, title_room);
+    let left = room - gap - glyphs_end(&line.galley);
+    let shows_past_lead =
+        |g: &egui::Galley| g.rows.first().is_some_and(|r| r.glyphs.iter().filter(|glyph| glyph.chr != '…').count() > VALUE_LEAD.chars().count());
+    // egui lets a text cut at a width run half a point over it, so the whole point below is tried too.
+    let mut cuts = std::iter::once(whole).chain([left, (left - 0.5).floor()].into_iter().map(set));
+    let Some(shown) = cuts.find(|g| glyphs_end(g) <= left && shows_past_lead(g)) else {
+        return TitleLine { cut: true, ..title_alone(painter, title, ty, p, slanted, room) };
+    };
+    let baseline = |g: &egui::Galley| g.rows.first().and_then(|r| r.glyphs.first().map(|glyph| r.pos.y + glyph.pos.y)).unwrap_or(0.0);
+    let at = vec2(glyphs_end(&line.galley) + gap, baseline(&line.galley) - baseline(&shown));
+    TitleLine { cut: line.cut || shown.elided, value: Some((shown, at)), ..line }
+}
+
+/// Where the last glyph of `g`'s first row ends, from its start.
+fn glyphs_end(g: &egui::Galley) -> f32 {
+    g.rows.first().and_then(|r| r.glyphs.last()).map_or(0.0, |glyph| glyph.max_x())
+}
+
+/// How wide `title` is at its least before what it is an instance of is cut: an ellipsis for its
+/// name, then the rest whole ([`title_alone`]).
+fn least_title(painter: &egui::Painter, title: &CardTitle, ty: Type, p: &Palette, slanted: bool) -> f32 {
+    let parts = title.parts();
+    let own = parts.iter().take_while(|part| part.own).count();
+    let run = |text, own: bool, part_slanted: bool| Run {
+        text,
+        ty: Type { semibold: own && ty.semibold, ..ty },
+        color: if own { p.text } else { p.text_secondary },
+        slanted: slanted || part_slanted,
+    };
+    let runs: Vec<Run<'_>> =
+        (own > 0).then(|| run("…", true, false)).into_iter().chain(parts.iter().skip(own).map(|part| run(part.text, false, part.slanted))).collect();
+    glyphs_end(&ux::laid_out(painter, &runs, None, 1, true))
+}
+
+/// [`title_line`] without an instance's value: the title alone, as a card shows it from afar too.
+fn title_alone(painter: &egui::Painter, title: &CardTitle, ty: Type, p: &Palette, slanted: bool, room: f32) -> TitleLine {
     let inks = [p.text, p.text_secondary];
     let parts = title.parts();
     let runs: Vec<Run<'_>> = parts
@@ -1231,11 +1472,11 @@ pub fn title_line(painter: &egui::Painter, title: &CardTitle, ty: Type, p: &Pale
     let lay = |runs: &[Run<'_>], width: Option<f32>| ux::laid_out(painter, runs, width, 1, instance);
     let whole = lay(&runs, Some(room));
     let cut = whole.elided || whole.size().x > room;
-    let line = |galley, cut, split| TitleLine { galley, cut, ty, inks, split };
+    let line = |galley, cut, split| TitleLine { galley, cut, ty, inks, split, value: None };
     if !instance {
         return line(whole, cut, None);
     }
-    let end = |g: &egui::Galley| g.rows.first().and_then(|r| r.glyphs.last()).map_or(0.0, |glyph| glyph.max_x());
+    let end = glyphs_end;
     let own = parts.iter().take_while(|part| part.own).count();
     let (name, rest) = runs.split_at(own);
     let (Some(named), false) = (name.first(), rest.is_empty()) else {
@@ -1244,16 +1485,20 @@ pub fn title_line(painter: &egui::Painter, title: &CardTitle, ty: Type, p: &Pale
     };
     if cut {
         let left = room - end(&lay(rest, None));
-        // egui wraps at a whole point and lets a text run half a point over it, so a name that does so
-        // is cut at the whole point below; an ellipsis is the least of it.
-        let mut shorter = [left, (left - 0.5).floor()]
+        // egui wraps at a whole point and lets a text run half a point over it, and a name set again
+        // with the rest may take a fraction more than alone, so the name is cut at each of the whole
+        // points below too, the first whose line fits taken; an ellipsis is the least of it.
+        let shorter = [left, (left - 0.5).floor(), (left - 1.5).floor()]
             .into_iter()
             .map(|width| lay(name, Some(width)))
             .chain(std::iter::once_with(|| lay(&[Run { text: "…", ..*named }], None)));
-        if let Some(short) = shorter.find(|g| end(g) <= left) {
+        let set_again = shorter.map(|short| {
             let text: String = short.rows.iter().flat_map(|r| &r.glyphs).map(|glyph| glyph.chr).collect();
             let joined: Vec<Run<'_>> = std::iter::once(Run { text: &text, ..*named }).chain(rest.iter().copied()).collect();
-            return line(lay(&joined, None), text != named.text, Some(end(&short)));
+            (lay(&joined, None), text != named.text, end(&short))
+        });
+        if let Some((joined, cut, split)) = set_again.into_iter().find(|(joined, ..)| end(joined) <= room) {
+            return line(joined, cut, Some(split));
         }
     }
     // Cut inside the name, the line ends in the name's ink.
@@ -1264,15 +1509,20 @@ pub fn title_line(painter: &egui::Painter, title: &CardTitle, ty: Type, p: &Pale
 }
 
 impl TitleLine {
-    /// The size of the box the title takes ([`TitleLine::paint`]).
+    /// The size of the box the title takes ([`TitleLine::paint`]), its value's among it.
     pub fn size(&self) -> Vec2 {
-        self.galley.size()
+        let own = self.galley.size();
+        self.value.as_ref().map_or(own, |(g, at)| vec2(at.x + g.size().x, own.y.max(at.y + g.size().y)))
     }
 
-    /// Draws the title with its line box's top-left corner at `at`, and gives the box it took.
+    /// Draws the title with its line box's top-left corner at `at`, and gives the box it took: its
+    /// value first, then the title over its underline.
     pub fn paint(self, painter: &egui::Painter, at: Pos2) -> Rect {
-        let rect = Rect::from_min_size(at, self.galley.size());
+        let rect = Rect::from_min_size(at, self.size());
         let [own, rest] = self.inks;
+        if let Some((value, from)) = self.value {
+            painter.galley(at + from, value, rest.into());
+        }
         if let Some(split) = self.split {
             ux::underline_split(painter, at, &self.galley, self.ty, split, own, rest);
         }
@@ -1287,7 +1537,7 @@ impl TitleLine {
 /// it was cut, for the card to show it whole on hover.
 pub fn name_from_afar(inner: &egui::Painter, title: &CardTitle, rect: Rect, z: f32, p: &Palette) -> (Rect, bool) {
     let room = (rect.width() - 2.0 * CARD_INSET * z).max(0.0);
-    let line = title_line(inner, title, types::SECTION.scaled(z.max(DETAIL_ZOOM)), p, false, room);
+    let line = title_alone(inner, title, types::SECTION.scaled(z.max(DETAIL_ZOOM)), p, false, room);
     let (at, cut) = (Rect::from_center_size(rect.center(), line.size()), line.cut);
     (line.paint(inner, at.min), cut)
 }
@@ -1503,16 +1753,16 @@ pub fn edge_points(d: &Drawing<'_>, e: Obj) -> Option<Vec<Pos2>> {
     } else if let Some(route) = dragged {
         route.iter().map(|(x, y)| view.to_screen(*x, *y)).collect()
     } else {
-        let rect_of = |n: Obj| model_rect(store, view, d.overrides, n);
+        let rect_of = |n: Obj| d.model_rect(n);
         let via: Vec<(f64, f64)> = refs(store, e, edge::WAYPOINT).into_iter().map(|w| (real(store, w, point::X), real(store, w, point::Y))).collect();
         let way = archforge_diagram::route::way_of(store, e);
         // The other cards and notes on the diagram, which an avoiding line goes around.
         let boxes: Vec<archforge_diagram::Rect> = if way == archforge_diagram::Way::Avoiding {
-            d.boxes.iter().filter(|(n, _)| *n != source && *n != target).map(|(_, r)| *r).collect()
+            d.boxes().filter(|(n, _)| *n != source && *n != target).map(|(_, r)| r).collect()
         } else {
             Vec::new()
         };
-        let at = d.spreads.get(&e).copied().unwrap_or((0.5, 0.5));
+        let at = d.spread(e);
         archforge_diagram::route(way, &rect_of(source), &rect_of(target), at, &via, &boxes).into_iter().map(|(x, y)| view.to_screen(x, y)).collect()
     };
     if points.len() < 2 || points.iter().any(|q| !q.is_finite()) {
@@ -1723,4 +1973,71 @@ fn every_relationship_end_draws_its_two_crows_foot_marks() {
     assert_eq!(marks(EndMark::ExactlyOne), (2, 0), "exactly one is two bars");
     assert_eq!(marks(EndMark::ZeroOrMore), (2, 1));
     assert_eq!(marks(EndMark::OneOrMore), (3, 0), "one or more is a bar and a crow's foot");
+}
+
+#[cfg(test)]
+#[test]
+fn whole_diagram_reaches_a_diagram_larger_than_ten_percent_shows() {
+    let size = vec2(1200.0, 800.0);
+    let mut state = State::default();
+    let tall = Rect::from_min_size(pos2(-260.0, 40.0), vec2(6720.0, 52_000.0));
+    fit_whole(&mut state, size, Some(tall));
+    assert!(state.zoom < ZOOM_RANGE.0 && state.zoom >= FIT_LEAST, "{}", state.zoom);
+    for corner in [tall.left_top(), tall.right_bottom()] {
+        let on = corner.to_vec2() * state.zoom + state.pan;
+        assert!((0.0..=size.x).contains(&on.x) && (0.0..=size.y).contains(&on.y), "{corner:?} at {on:?}");
+    }
+    assert_eq!(state.notice, None);
+    let fitted = state.zoom;
+    zoom_by(&mut state, 1.0 / ZOOM_STEP, size / 2.0);
+    assert_eq!(state.zoom, fitted, "no further out");
+    zoom_by(&mut state, ZOOM_STEP, size / 2.0);
+    assert!((state.zoom - fitted * ZOOM_STEP).abs() < 1e-6, "in a step: {}", state.zoom);
+    fit_whole(&mut state, size, Some(Rect::from_min_size(Pos2::ZERO, vec2(300.0, 200.0))));
+    assert_eq!(state.zoom, 1.0);
+}
+
+#[cfg(test)]
+#[test]
+fn a_diagram_too_large_for_the_least_zoom_shows_its_middle_and_says_why() {
+    let size = vec2(1200.0, 800.0);
+    let mut state = State::default();
+    let wide = Rect::from_min_size(pos2(0.0, 0.0), vec2(400_000.0, 600.0));
+    fit_whole(&mut state, size, Some(wide));
+    assert_eq!(state.zoom, FIT_LEAST);
+    let middle = wide.center().to_vec2() * state.zoom + state.pan;
+    assert!((middle - size / 2.0).length() < 1e-3, "its middle in the middle: {middle:?}");
+    assert_eq!(state.notice.as_deref(), Some("This diagram is too large to show whole even at 1 %, so its middle is shown."));
+}
+
+#[cfg(test)]
+#[test]
+fn zooming_out_after_whole_diagram_steps_back_to_the_fitted_zoom_and_no_further() {
+    let size = vec2(1200.0, 800.0);
+    let mut state = State::default();
+    fit_whole(&mut state, size, Some(Rect::from_min_size(Pos2::ZERO, vec2(6720.0, 14_000.0))));
+    let fitted = state.zoom;
+    assert!(fitted < ZOOM_RANGE.0 / 1.25 / 1.25, "{fitted}");
+    zoom_by(&mut state, ZOOM_STEP, size / 2.0);
+    zoom_by(&mut state, ZOOM_STEP, size / 2.0);
+    zoom_by(&mut state, 1.0 / ZOOM_STEP, size / 2.0);
+    zoom_by(&mut state, 1.0 / ZOOM_STEP, size / 2.0);
+    assert!((state.zoom - fitted).abs() < 1e-6, "back on the fitted zoom {fitted}: {}", state.zoom);
+    zoom_by(&mut state, 1.0 / ZOOM_STEP, size / 2.0);
+    assert!((state.zoom - fitted).abs() < 1e-6, "and no further: {}", state.zoom);
+}
+
+#[cfg(test)]
+#[test]
+fn a_step_in_from_a_fit_just_under_ten_percent_steps_back_out_to_it() {
+    let size = vec2(1200.0, 800.0);
+    let mut state = State::default();
+    fit_whole(&mut state, size, Some(Rect::from_min_size(Pos2::ZERO, vec2(6720.0, 7_800.0))));
+    let fitted = state.zoom;
+    assert!(fitted < ZOOM_RANGE.0 && fitted * ZOOM_STEP > ZOOM_RANGE.0, "{fitted}");
+    zoom_by(&mut state, ZOOM_STEP, size / 2.0);
+    zoom_by(&mut state, 1.0 / ZOOM_STEP, size / 2.0);
+    assert!((state.zoom - fitted).abs() < 1e-6, "back on the fitted zoom {fitted}: {}", state.zoom);
+    zoom_by(&mut state, 1.0 / ZOOM_STEP, size / 2.0);
+    assert!((state.zoom - fitted).abs() < 1e-6, "and no further: {}", state.zoom);
 }

@@ -19,7 +19,7 @@
 use std::collections::BTreeSet;
 
 use archforge_diagram::ProjectView;
-use archforge_engine::{CommandError, CommandSpec, Ctx, End, Facts, Params, Reason, cmd, expected_revision_if_given};
+use archforge_engine::{CommandError, CommandSpec, Ctx, End, Facts, Params, Reason, expected_revision_if_given};
 use archforge_mof::{Obj, Store, Value};
 use serde_json::{Value as Json, json};
 
@@ -381,7 +381,7 @@ fn remove_end(ctx: &mut C<'_>, p: &Params) -> R {
     let orphans = crate::constraints::orphans(&crate::constraints::dropped_by(ctx.doc, &[end]));
     let diamonds = diamonds(ctx.doc, a);
     for s in empty {
-        archforge_core::destroy_with_links(ctx.doc, s).map_err(fail)?;
+        crate::data_values::destroy(ctx.doc, s).map_err(fail)?;
     }
     // The end and each constraint left naming nothing go with their views, and with the links and
     // skills on them, as every removal does (`archforge_core::destroy_with_links`).

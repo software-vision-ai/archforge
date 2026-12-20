@@ -441,6 +441,12 @@ fn profile_said(uis: &[&'static dyn NotationUi], reason: &Reason) -> Option<Stri
             &tr("{slot} names {object} as an instance of {type}. Clear that value first."),
             &[("slot", &n.slot), ("object", &n.object), ("type", &n.ty)],
         ),
+        Reason::SpecificationUnfit { value, classifiers, kept } => {
+            let n = u64::try_from(classifiers.len()).ok()?;
+            let said = trn("{value} is no value of {classifiers}.", "{value} is a value of none of {classifiers}.", n);
+            let said = fmt(&said, &[("value", value), ("classifiers", &classifiers.join(", "))]);
+            if *kept { format!("{said} {}", tr("Change or clear the value first.")) } else { said }
+        }
         other => return links_said(uis, other).or_else(|| crate::uml_stereotypes::said(uis, other)),
     })
 }
@@ -485,6 +491,7 @@ fn links_said(uis: &[&'static dyn NotationUi], reason: &Reason) -> Option<String
 /// its type shown (AR-953), nor drawn as a path (AR-951), nor a link's end at it acted on while it
 /// names other than one object (AR-946).
 fn slot_said(object: &str, feature: &str, why: archforge_engine::SlotRule) -> String {
+    use archforge_engine::EndMend::{Clear, Redraw, Set};
     use archforge_engine::SlotRule::{EndShape, HasNone, HasNoneToShow, HasSeveral, NoPath, NotItsFeature, SharedName};
     let said = match why {
         NotItsFeature => tr("No classifier of the object {object} has {feature}."),
@@ -492,15 +499,19 @@ fn slot_said(object: &str, feature: &str, why: archforge_engine::SlotRule) -> St
         HasSeveral => tr("The object {object} has several slots for {feature}. Clear them first."),
         HasNone => tr("The object {object} has no slot for {feature}, so there is nothing to clear."),
         HasNoneToShow => tr("The object {object} has no slot for {feature}, so there is no type to show."),
+        // What works: a link object's slots cleared, a plain link drawn anew, any other end set.
+        EndShape(Clear) => tr("The link object {object} has several slots for its end {feature}. Clear them first."),
+        EndShape(Redraw) => tr("The link {object} has several slots for its end {feature}. Remove the link and draw it again."),
+        EndShape(Set) => tr("The link {object} does not name exactly one object at {feature}. Set that end first."),
         NoPath => tr("No value of {feature} of the object {object} names an object on this diagram, so there is no path to draw."),
-        EndShape => tr("The link {object} does not name exactly one object at {feature}. Set or clear that end first."),
     };
     fmt(&said, &[("object", object), ("feature", feature)])
 }
 
 /// What objects, links or literals hold that stands in the way, named, one or two, or counted, then
-/// what to do first: clear an object's value (AR-952), remove a link (AR-964), and change a literal's
-/// values, or an object's classifiers, in the file (AR-948); none for another reason.
+/// what to do first: clear an object's value (AR-952), remove a link (AR-964), remove an object or
+/// change its classifiers (AR-940), and change a literal's values in the file (AR-948); none for
+/// another reason.
 fn objects_said(reason: &Reason) -> Option<String> {
     use archforge_engine::Instance::{Link, Literal, Object};
     let (objects, count, kind, mut args): (&[String], usize, _, Vec<(&str, &str)>) = match reason {
@@ -538,6 +549,9 @@ fn objects_said(reason: &Reason) -> Option<String> {
     let list = crate::uml_sets::and_list(objects);
     args.extend([("objects", list.as_str()), ("links", list.as_str()), ("literals", list.as_str())]);
     let then = match (reason, kind) {
+        (Reason::ObjectsClassified { .. }, Object) => {
+            trn("Remove it or change its classifiers first.", "Remove them or change their classifiers first.", n)
+        }
         (_, Link) => trn("Remove it first.", "Remove them first.", n),
         (Reason::ObjectsSet { .. } | Reason::ObjectsName(_), Object) => trn("Clear the value first.", "Clear the values first.", n),
         _ => trn("Change it in the file first.", "Change them in the file first.", n),

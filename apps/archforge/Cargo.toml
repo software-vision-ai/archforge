@@ -86,7 +86,9 @@ archforge-diagram.workspace = true
 archforge-er.workspace = true
 archforge-mcp.workspace = true
 archforge-secrets = { workspace = true, features = ["testing"] }
-archforge-uml.workspace = true
+# What the window tests count of UML's work, a card measured where it is drawn among it
+# (`archforge_uml::testing`).
+archforge-uml = { workspace = true, features = ["testing"] }
 # The words the shell hands its lookups through a table, for the tests across every catalogue, and
 # what ER's and UML's window tests (`tests/er_window`, `tests/uml_window`) and the screenshot
 # tool's own tests reach in the shell.

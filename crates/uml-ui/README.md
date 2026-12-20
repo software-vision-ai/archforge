@@ -8,17 +8,23 @@ bodies and editors for members, ends, constraints, qualifiers, template paramete
 nested classifiers, generalization sets, profiles and the stereotypes applied, its objects, rows
 of their package after its classifiers and generalization sets, each its header, `don : Person`,
 which the search finds it by (AR-936), opening onto its slots, with Properties for its name,
-package and classifiers (AR-969) and its Slots, a line for each attribute its classifiers have or
+package and classifiers (AR-969), its value, typed and written as its field is left, a refusal kept
+under it with the text (AR-926), and its Slots, a line for each attribute its classifiers have or
 inherit, set or not, with the control its type gives it, null, Clear and the open diagram's choice to
 show its type (AR-954) and, for a value naming an object that diagram shows, to draw it as a path
 (AR-951), a value that is an object picked by its header from a list that filters as it
-is typed into (`uml_object_pick`, AR-963), and a classifier's instances at the end of its Properties, a
+is typed into (`uml_object_pick`, AR-963), a data value filled field by field under its attribute's
+line, each field a line of its own, `Add value` making one (AR-949), and a classifier's instances at the end of its Properties, a
 click selecting one (AR-970), its links,
 rows of their package after its objects, each by its ends, `don —father/son— jim`, which the
 search finds it by (AR-934), named so in Properties under their kind line and never renamed
 (AR-968), with Properties for the association each is a link of and the object at each of its ends,
 picked from the same list as a value (AR-966), a link object, an association class's link, an object
-in all of these, its row, its search entry and its Properties an object's (AR-946), its problems,
+in all of these, its row, its search entry and its Properties an object's, each end one object picked from the list, never a list
+of values whatever the end's multiplicity, labelled as a link's Properties label its ends, by role or else type, numbered where two
+read alike (`uml_links::end_labels`), the search bringing its
+card, else its line, else as a link's the object of its first end that a diagram has a card of, else of its first end that names one, a line the canvas cannot draw counting as none (`archforge_diagram::drawable`), and a drag from Models sizing its card
+once its line is drawn, without the ends that line says (AR-946), its problems,
 the stored merges that make a model invalid as stored for the shell's banner, each on its merge
 (`invalid_stored`, AR-632), refusals and words) and the UML structure diagram's kind
 (`DiagramKind`: the classifier, Package, Relationship, Object and Link tools and their gestures, its
@@ -32,7 +38,7 @@ middle while its card is not there being the line's own, and its card dragged fr
 this diagram* while the open diagram draws it and *Slot · model* while it does not (`NotationUi::words_on`), with rows for the
 object and the value and the check, a check box ticked while the open diagram draws that value, that lists that value
 alone on the card again or draws it alone, the slot's other paths kept as they are, and Delete takes every selected path off the
-diagram in one undo step, keeping the values; the slot editor writes each value it keeps with that value's id, so of two
+diagram in one undo step, keeping the values; the slot editor gives each object it keeps by that value's own id, so of two
 that say the same the one removed or edited is that one, the other keeping its path, and its check shows a dash while the
 diagram draws some of an attribute's values as paths and not the rest, a click drawing the rest), adornments and overlays, package navigation with its way back, and its types, class, package and object, each
 with its words and the sketch New diagram draws on its card, keyed by `archforge_uml::STRUCTURE_TYPES`,
@@ -60,7 +66,8 @@ gate's `layers` step; `forge-ux/adr/0004`), so the shell's tests never reach it:
 fake notation. Its tests run against the shell's
 interfaces' test context (`archforge_shell_api::testing`, `forge-ux/adr/0005`, "Tests follow the
 plugin"), without the shell: what UML's own code draws or decides (its refusal words, its hooks,
-its Properties bodies and editors) in `src/tests.rs`, drawn in both appearances. Its window tests
+its Properties bodies and editors) in `src/tests.rs`, drawn in both appearances, the cards UML
+measures counted by `archforge_uml::testing`. Its window tests
 (the canvas, its tools and tabs, and relationships; Properties, Models, profiles and stereotypes,
 Chat, the menus, the rail's panels and the views of a version) drive the whole window with the
 notations the app registers, so they are the app's: `apps/archforge/tests/uml_window/`, one module

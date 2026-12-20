@@ -290,11 +290,15 @@ str		Several attributes of the object {object} are named {feature}. Give the id 
 str		The object {object} has several slots for {feature}. Clear them first.	O objeto {object} tem várias ranhuras para {feature}. Limpe-as primeiro.
 str		The object {object} has no slot for {feature}, so there is nothing to clear.	O objeto {object} não tem nenhuma ranhura para {feature}, por isso não há nada para limpar.
 str		The object {object} has no slot for {feature}, so there is no type to show.	O objeto {object} não tem nenhuma ranhura para {feature}, por isso não há nenhum tipo para mostrar.
+str		The link object {object} has several slots for its end {feature}. Clear them first.	O objeto de ligação {object} tem várias ranhuras para a sua extremidade {feature}. Limpe-as primeiro.
+str		The link {object} has several slots for its end {feature}. Remove the link and draw it again.	A ligação {object} tem várias ranhuras para a sua extremidade {feature}. Remova a ligação e desenhe-a de novo.
+str		The link {object} does not name exactly one object at {feature}. Set that end first.	A ligação {object} não nomeia exatamente um objeto em {feature}. Defina essa extremidade primeiro.
 str		No value of {feature} of the object {object} names an object on this diagram, so there is no path to draw.	Nenhum valor de {feature} do objeto {object} nomeia um objeto deste diagrama, por isso não há nenhum caminho para desenhar.
-str		The link {object} does not name exactly one object at {feature}. Set or clear that end first.	A ligação {object} não nomeia exatamente um objeto em {feature}. Defina ou limpe essa extremidade primeiro.
 plural		A link of {association} has an object at its {n} end.	Uma ligação de {association} tem um objeto na sua {n} extremidade.|Uma ligação de {association} tem um objeto em cada uma das suas {n} extremidades.
 str		{object} is not an instance of {type}, the type of the end {end}.	{object} não é uma instância de {type}, o tipo da extremidade {end}.
 str		{slot} names {object} as an instance of {type}. Clear that value first.	{slot} indica {object} como instância de {type}. Limpe primeiro esse valor.
+plural		{value} is no value of {classifiers}.	{value} não é um valor de {classifiers}.|{value} não é um valor de nenhum de {classifiers}.
+str		Change or clear the value first.	Altere ou limpe primeiro o valor.
 str		There is no end {at}. Give a place from 0 to {last}.	Não existe a extremidade {at}. Indique uma posição de 0 a {last}.
 str		The end {name} is given twice. Give each end one object.	A extremidade {name} é indicada duas vezes. Indique um objeto para cada extremidade.
 str		Give each end with its object, or every object by its id in the order of the ends.	Indique cada extremidade com o seu objeto, ou cada objeto pelo seu identificador pela ordem das extremidades.
@@ -317,6 +321,7 @@ plural		{n} object sets {property} to {named}.	{n} objeto define {property} como
 plural		{n} literal sets {property} to {named}.	{n} literal define {property} como {named}.|{n} literais definem {property} como {named}.
 plural		The object {objects} sets {property} to {named}.	O objeto {objects} define {property} como {named}.|Os objetos {objects} definem {property} como {named}.
 plural		The literal {literals} sets {property} to {named}.	O literal {literals} define {property} como {named}.|Os literais {literals} definem {property} como {named}.
+plural		Remove it or change its classifiers first.	Remova-o primeiro ou altere os seus classificadores.|Remova-os primeiro ou altere os seus classificadores.
 plural		Change it in the file first.	Altere-o primeiro no ficheiro.|Altere-os primeiro no ficheiro.
 plural		Remove it first.	Remova-a primeiro.|Remova-as primeiro.
 plural		Clear the value first.	Limpe primeiro o valor.|Limpe primeiro os valores.
@@ -419,6 +424,8 @@ str		Null stands alone: {name} is null or holds values, never both.	Null fica so
 str		No object has the name or the id {value}. Give an object without a name by its id.	Nenhum objeto tem o nome ou o identificador {value}. Indique um objeto sem nome pelo seu identificador.
 str		{name} takes {n} objects named {object}. Give the id of one.	{name} aceita {n} objetos chamados {object}. Indique o identificador de um deles.
 str		{object} is not an instance of {type}, the type of {name}.	{object} não é uma instância de {type}, o tipo de {name}.
+str		{field} is no field of {type}. Its fields are {fields}.	{field} não é um campo de {type}. Os seus campos são {fields}.
+str		{value} is no value {name} holds. Give a new one by its fields.	{value} não é um valor que {name} tenha. Indique um novo pelos seus campos.
 str		A value is empty. Clear the field to show the default.	Um valor está vazio. Limpe o campo para mostrar o predefinido.
 str		A value is longer than {n} characters.	Um valor tem mais de {n} caracteres.
 plural		{name} holds [{bounds}] values; {n} is given.	{name} contém [{bounds}] valores; foi dado {n}.|{name} contém [{bounds}] valores; foram dados {n}.
@@ -568,6 +575,11 @@ str		{object} is no instance of {type}: {link} has it at {end}	{object} não é 
 str		More links join {objects} to {end} than its multiplicity {bounds} allows	Mais ligações unem {objects} a {end} do que a sua multiplicidade {bounds} permite
 str		{link} does not name exactly one object at {end}	{link} não nomeia exatamente um objeto na extremidade {end}
 str		A line of {link} ends at {shown}, though its end {end} names {object}	Uma linha de {link} termina em {shown}, embora a sua extremidade {end} nomeie {object}
+str		A leg of {link} at its end {end} starts at {shown}, not at its own diamond	Um ramo de {link} na sua extremidade {end} começa em {shown}, não no seu próprio losango
+str		A line of {link} ends at {shown}, though its end {end} names no object	Uma linha de {link} termina em {shown}, embora a sua extremidade {end} não nomeie nenhum objeto
+str		A line of {link} ends at no card for its end {end}	Uma linha de {link} não termina em nenhum cartão na sua extremidade {end}
+str		A leg of {link} at its end {end} starts at no card, not at its own diamond	Um ramo de {link} na sua extremidade {end} não começa em nenhum cartão, nem no seu próprio losango
+plural		{object} has the value {value}, which is no {classifiers}	{object} tem o valor {value}, mas isso não é um valor de {classifiers}|{object} tem o valor {value}, mas isso não é um valor de nenhum de {classifiers}
 str		Whether the members imported into {namespace} can be told apart could not be checked	Não foi possível verificar se os membros importados em {namespace} se distinguem
 str		{member} is not imported into {namespace}: it cannot be told apart from {others}	{member} não é importado em {namespace}: não se distingue de {others}
 str		Whether members of {namespace} hide imported ones could not be checked	Não foi possível verificar se membros de {namespace} ocultam membros importados
@@ -945,6 +957,8 @@ str		explicitly null	null explícito
 str		read only, {value}	só de leitura, {value}
 str		{name} is explicitly null	{name} é explicitamente null
 str		{name}, value {n}	{name}, valor {n}
+str		Value {n}	Valor {n}
+str		A value here is only read, so it cannot be given again with the others. Nothing was written.	Um valor aqui é apenas lido, por isso não pode ser dado de novo com os outros. Nada foi escrito.
 str		Add value	Adicionar valor
 str		Add a value of {name}	Adicionar um valor de {name}
 str		Remove value {n} of {name}	Remover o valor {n} de {name}

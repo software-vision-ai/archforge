@@ -631,19 +631,20 @@ as soon as nothing lies wholly inside it. A card only partly over the preview le
   it; after going in by zooming, it shows fitted to the view instead, since you left it zoomed in
   so far that the next zoom would go in again.
 - **Come back by zooming out.** A package's diagram stays open while you zoom out, down to the
-  least zoom, 10 %. Reach 10 % and the diagram you went in from opens again, even when that
-  diagram belongs to another branch of your model, as you left it, provided it has a card of the
-  package you just left. If it has none (the card was removed, or a step was skipped because its
-  diagram is gone, so you land further back), the diagram is fitted to the view instead: all of
-  it shows, unless it is too wide or tall to fit even at 10 %, the least zoom; then the middle of
-  it shows at 10 %, which can be empty space between its cards. While it has the card, three
+  least zoom, 10 %, or lower where the diagram needs less to show whole (**Whole diagram**'s
+  zoom). Reach it and the diagram you
+  went in from opens again, even when that diagram belongs to another branch of your model, as you
+  left it, provided it has a card of the package you just left. If it has none (the card was removed, or a step was skipped because its
+  diagram is gone, so you land further back), the diagram is fitted to the view instead, as
+  **Whole diagram** fits it: all of it shows, unless it is too wide or tall to fit even at 1 %;
+  then the middle of it shows at 1 %, which can be empty space between its cards. While it has the card, three
   cases open the diagram at 100 % with that card at its centre: you went in
   by zooming; or, however you went in (zooming, ⌘↓ or Open), the view you left would now put the
   card out of sight; or it would now show a package filling most of the canvas (60 % or more), the
   amount at which zooming in tries to go into a package, even one that can't open and only shows a
   note. Both are measured on the window as it is when you come back, so a smaller window counts.
-  Zoom out to 10 % again to go back one more step the way you came. When the return already landed
-  at 10 %, stop zooming for a moment, then zoom out again: that takes you back at once, without
+  Zoom out to the least zoom again to go back one more step the way you came. When the return
+  already landed at the least zoom, stop zooming for a moment, then zoom out again: that takes you back at once, without
   zooming in first; a zoom-out started straight after the switch does nothing. Coming back adds no
   step of its own. When the diagram you went in from has been deleted since, zooming out passes
   over it, and over any deleted before it, to the nearest one on your way in that is still there;
@@ -654,7 +655,7 @@ as soon as nothing lies wholly inside it. A card only partly over the preview le
   package you were in at its centre, or, when that diagram has no card of it, fitted to the view
   the same way. If the way back passed over a deleted diagram first, the same note names it and
   the parent package's diagram you returned to. At your project's root there is no parent: the
-  diagram stays at 10 %, and a note under the path bar says so. When the parent package has no
+  diagram stays at its least zoom, and a note under the path bar says so. When the parent package has no
   default diagram to open either, the diagram stays too, and the note says there is nowhere to
   return to: open a diagram from **Models**. So does a zoom out at the root that passed over the
   last way back because its diagram was deleted; with nothing left to pass over, the next one says
@@ -2793,6 +2794,20 @@ A slot's row in **Models** shows the same list with its attribute marked.
 
 <!-- picture: workspace-slot-editor light | rex : Dog selected on Kennel's object diagram. Properties lists under Slots · 6 a line for each attribute: name with its type shown on the diagram, age not shown, status Boarding, nickname null, tags with two values, risk with a locked expression and Replace…, ^alive not shown, and chip with the warning that it can only be cleared, for which rex's card has a badge -->
 
+An object can also stand for one value of its class, as UML draws `streetName : String = "S. Crown
+Street"`. Type the value in **Value**, under the object's **Classifiers** in **Properties**, and
+press Enter or leave the field. The card writes it after the header, smaller and not underlined.
+Archforge reads it as the object's first classifier that can read it: a whole number for an
+*Integer*, *true* or *false* for a *Boolean*, any text for a *String*, without quotes, and a
+literal's name for an enumeration. For any other classifier, and for an object of none, the text
+is kept as an expression. A value that none of its classifiers reads stays in the field with the
+reason under it, and the object keeps the value it had. Empty the field to clear the value. A new
+classifier keeps the value if it reads it; while none of them does, the change is refused. On a
+card too narrow for both, the name is cut before the value. A card that you place after the value
+is set has room for both.
+
+<!-- picture: workspace-object-value light | Figure 9.28 of UML 2.5.1 on Places's object diagram: the card streetName : String, underlined, then = "S. Crown Street" after it, smaller and muted -->
+
 An agent sets values and chooses the types a diagram shows too: ask in **Chat**, or see
 [What the agent can do](07-agents.md#what-the-agent-can-do). The card lists no links: a diagram draws
 them as lines, as the next section says.
@@ -2889,63 +2904,75 @@ its class. *don* works for *acme* as a *Job* with a *salary*. Draw it with the *
 link: the association class is among the associations that fit, and its link comes with a card above
 the line's middle, tied to the line by a dashed line as the association class's card is to its own.
 Where a card already stands there, as above two objects one over the other, the card goes beside them.
-The card says **Link object** over `: Job`, and lists the values that you give it.
+The card says **Link object** over `: Job`, and lists the values that you give it. It is sized to
+show its rows whole: it is placed as wide and as tall as they ask, such as `salary = 52000`, and
+follows them as they change, whatever changes them: a value set or cleared, its line coming or
+going, a name or a role renamed, a type shown. It grows wider or narrower, taller or shorter, and one
+undo takes the change and the size back. A card you made larger yourself keeps the room you gave it
+beyond its rows, as they grow and shrink. An object's card keeps the width it was placed at, as
+[Objects on a diagram](#objects-on-a-diagram) says.
 
 <!-- picture: workspace-link-object light | The association class Job between Person and Company with its card above, and under it don : Person and acme : Company joined by a line, its card Link object : Job with salary = 52000 above the line, tied to its middle by a dashed line -->
 
 Select the link object to give it values: its **Properties** are an object's, with a row for each
-attribute of its class and for each end. Set an end to another object and the line moves there on every
-diagram; clear an end and the line goes, as it has nothing to join. While the line joins its objects,
-the card lists the class's attributes alone; without the line, it lists the ends too. An end that
-a file gives two objects stays on the card with both, so that you see what to clear before you set it.
+attribute of its class and for each end, named by its role, or else by its class, numbered where two
+ends have the same class, as *Person, 1 of 2*. Each end holds one object, which you pick from a list.
+Set an end to another object and the line moves there on every diagram. Clear an end and the line
+stays where it is, with its bends and the notes linked to it, and gets a badge, as it no longer joins
+what its end names; set the end again and it is as if you set it directly from the object whose
+card the line is drawn at: the line moves onto the new object's card, or goes where the diagram has
+no card of it, and the card lists the end. While the line
+joins its objects, the card lists the class's attributes alone; without the line, it lists the ends
+too. An end that a file gives two objects stays on the card with both, so that you see what to clear
+before you set it.
 
 Models lists a link object once, as an object, `: Job`. Drag it from **Models** onto a diagram to get its
 card, with its line between the objects that the diagram shows. Taking its card off a diagram takes its
 line too, as for an association class. Deleting it takes both, and so does deleting an object at one
-of its ends. Without its card, its line names it, `: Job` underlined at the middle, as a link's name
-rule says.
+of its ends; either way, a link that has the link object at an end goes with it. Without its card, its line names it, `: Job` underlined at the middle, as a link's name
+rule says. Take the association class from its classifiers, once both its ends are cleared, and it is
+an object alone: its lines go in the same step, and its card stays as an object's.
 
 ### Slots drawn as paths
 
-A value that is an object, such as the *size* of a *Window* that is the *Area* *medium*, can be drawn
-as a line instead of a row on the card. The line goes from the object that has the value to the object
-that the value names. It is solid and has an open arrow at the object named, with the attribute's name
-beside the arrow and nothing in the middle. This is UML 2.5.1's Figure 9.32.
+A value that is an object, such as the *size* of a *Window* that is the *Area* *medium*, can be
+drawn as a line instead of a row on the card. The line goes from the object that has the value to
+the object that the value names. It is solid and has an open arrow at the object named, with the
+attribute's name beside the arrow and nothing in the middle. This is UML 2.5.1's Figure 9.32.
 
 To draw it, select the object, and under **Slots** tick **Show as path on this diagram** on the
-attribute's line. The card stops listing the attribute, and the line is drawn to every object that the
-attribute names and the diagram shows. An object that the diagram does not show stays on the card.
-Untick it to list the value on the card again. When the diagram draws some of an attribute's values as
-lines and not the others, the box shows a dash; click it to draw the others too, and the lines there
-stay as they are.
+attribute's line. The card stops listing the attribute, and the line is drawn to every object that
+the attribute names and the diagram shows. An object that the diagram does not show stays on the
+card. Untick it to list the value on the card again. When the diagram draws some of an attribute's
+values as lines and not the others, the box shows a dash; click it to draw the others too, and the
+lines there stay as they are.
 
 <!-- picture: workspace-slot-path-mixed light | : Window selected: panes holds medium, drawn as a line, and small, listed on the card as panes = small; its Show as path on this diagram box shows a dash -->
 
-The line is part of this diagram only. It changes nothing in the model, other diagrams keep their own
-choice, and one Undo takes it back. A comparison of two versions lists it as the diagram's change,
-such as *size = medium* added, each line by its own value. Where the object has two attributes of
-one name, the line names its attribute as the card does, such as `Framed::size`.
+The line is part of this diagram only. It changes nothing in the model, other diagrams keep their
+own choice, and one Undo takes it back. A comparison of two versions lists it as the diagram's
+change, such as *size = medium* added, each line by its own value. Where the object has two
+attributes of one name, the line names its attribute as the card does, such as `Framed::size`.
 
 If you change the value, the line follows it to the new object and keeps its labels and its style,
 or goes when the diagram does not show that object. A value you leave as it is keeps its line, or
 stays on the card if you took its line off, even when you remove a value before it. Of two values
-that are the same, the one you remove takes its own line, and the other keeps its line. A value you add after the last one is drawn as a line
-where the value before it is. Clearing the attribute, or deleting the object named, takes the line
-too.
+that are the same, the one you remove takes its own line, and the other keeps its line. A value you
+add after the last one is drawn as a line where the value before it is. Clearing the attribute, or
+deleting the object named, takes the line too.
 
 <!-- picture: workspace-slot-path light | : Window joined to medium : Area by two lines: the link : frames, its name underlined over it, and under it the path of size, with an open arrow and size at medium -->
 
-A link between the same two objects then says its name, such as `: frames`, even when none of its ends
-has a role or an arrow. So you can tell the link from the path. A link object says it on its card, or on
-its line where the diagram does not show its card. Between two cards close together, a
+A link between the same two objects then says its name, such as `: frames`, even when none of its
+ends has a role or an arrow. So you can tell the link from the path. A link object says it on its
+card, or on its line where the diagram does not show its card. Between two cards close together, a
 long name is cut so it stays clear of them, as a card's title is cut to its card.
 
 **Select the line** to see its **Properties**. They say what it is, such as *Slot size of : Window*,
 under *Slot as a path · to medium : Area · this diagram*, and list the object that has the value and
 the object it names. On a diagram that does not draw the value as a line, they say *Slot · model*
-instead. Click either row to select that
-object. Untick **Show as path on this diagram** to list that value on the card again; the attribute's
-other values keep their lines.
+instead. Click either row to select that object. Untick **Show as path on this diagram** to list
+that value on the card again; the attribute's other values keep their lines.
 
 <!-- picture: workspace-slot-path-properties light | The path of size selected: Properties say Slot size of : Window, Slot as a path · to medium : Area · this diagram, with the rows Object : Window and Value medium : Area, and Show as path on this diagram ticked -->
 
@@ -2953,8 +2980,9 @@ Delete, or ⇧⌫, on the selected lines takes them all off this diagram in one 
 stay. The card lists the values again and grows to show them.
 
 A merge can leave a line ending at another object than its value names. That line is not the value's
-line: the diagram does not draw it, and the card lists the value again. Tick **Show as path on this diagram**, or set the value, and the
-line runs to the object the value names, or goes where the diagram does not show that object.
+line: the diagram does not draw it, and the card lists the value again. Tick **Show as path on this
+diagram**, or set the value, and the line runs to the object the value names, or goes where the
+diagram does not show that object.
 
 ### When an example no longer fits its classes
 
@@ -2972,7 +3000,9 @@ one to select the object or the link. Archforge reports only what is certainly w
 - a value of an attribute that none of the object's classes has, or two slots for one attribute;
 - an object at a link's end that is not an instance of the class there;
 - more links at an object than the multiplicity at the other end allows. Two links to the same object
-  count as one, unless you turned **Unique** off at that end.
+  count as one, unless you turned **Unique** off at that end;
+- an object's own value that is of none of its classes, such as `7` for a `: Dog`. Archforge refuses
+  one when you type it, so only a file can hold it.
 
 An attribute or an end that you gave no multiplicity takes one, as UML has it. So give an end `*` when
 an object may have several links there.
@@ -2991,7 +3021,8 @@ you add it here or Chat or another tool does, and one undo takes the growth back
 A card is never made shorter for you: one you made shorter by hand stays so until a member of its
 class is next added or edited (moving a member leaves it as it is), and says how many rows it
 cannot show, such as `+ 2 more literals`. An enumeration holds at most 256 literals; past that, a
-new one is refused and the reason says so.
+new one is refused and the reason says so. A link object's card is the one card that follows its
+rows both ways, as [Link objects](#link-objects) says.
 
 ### Removing and deleting
 

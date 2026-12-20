@@ -1,5 +1,6 @@
 //! An instance's title as its card draws it (AR-942): one line in two inks with one underline
-//! under all of it, its name cut before what it is an instance of, the same from afar. Beside it,
+//! under all of it, its name cut before what it is an instance of, the same from afar, and its
+//! value after it, small and not underlined, the name cut before it (AR-926). Beside it,
 //! the line under a card's header, which a card of no compartment goes without, and a new card's
 //! width, worked out without a font, against the title set in the real one.
 
@@ -18,7 +19,12 @@ fn classifier(name: &str) -> TitleClassifier {
 }
 
 fn instance(name: &str, classifiers: &[&str]) -> CardTitle {
-    CardTitle::Instance { name: name.into(), classifiers: classifiers.iter().map(|c| classifier(c)).collect() }
+    CardTitle::Instance { name: name.into(), classifiers: classifiers.iter().map(|c| classifier(c)).collect(), value: None }
+}
+
+/// UML 2.5.1 Fig 9.28's instance: `streetName : String = "S. Crown Street"`.
+fn street() -> CardTitle {
+    instance("streetName", &["String"]).with_value(Some("\"S. Crown Street\"".into()))
 }
 
 /// A card under `title` with `compartments`, the eyebrow Object.
@@ -41,10 +47,11 @@ fn card(title: CardTitle, compartments: Vec<Vec<Row>>) -> Card {
 /// A stretch of a text as drawn: its characters, ink and slant.
 type Stretch = (String, egui::Color32, bool);
 
-/// What a card draws: its texts, each with the box of its line and its stretches, its level lines,
-/// and its filled rectangles.
+/// What a card draws: its texts, each with the box of its line and its stretches, and each one's
+/// size and baseline, its level lines, and its filled rectangles.
 struct Drawn {
     texts: Vec<(egui::Rect, Vec<Stretch>)>,
+    set: Vec<(f32, f32)>,
     lines: Vec<(f32, f32, f32, f32, egui::Color32)>,
     fills: Vec<(egui::Rect, egui::Color32)>,
 }
@@ -58,6 +65,22 @@ impl Drawn {
     fn said(&self) -> String {
         self.title().1.iter().map(|s| s.0.as_str()).collect()
     }
+    /// The value after the title, drawn just before it: its text, its line's box, its stretches, and
+    /// its size and baseline; none when none is drawn.
+    fn value(&self) -> Option<(String, egui::Rect, &[Stretch], (f32, f32))> {
+        let at = self.texts.len().checked_sub(2)?;
+        let (line, stretches) = &self.texts[at];
+        let text: String = stretches.iter().map(|s| s.0.as_str()).collect();
+        text.starts_with("= ").then(|| (text, *line, stretches.as_slice(), self.set[at]))
+    }
+    /// The title and its value as one line of text, as [`CardTitle::text`] writes them.
+    fn said_whole(&self) -> String {
+        self.value().map_or_else(|| self.said(), |(value, ..)| format!("{} {value}", self.said()))
+    }
+    /// How wide the title is drawn with its value, from its first glyph to the end of the last.
+    fn width_whole(&self) -> f32 {
+        self.value().map_or(self.title().0.right(), |v| v.1.right()) - self.title().0.left()
+    }
 }
 
 /// Draws `card` at `rect` and zoom `z` in `p`, and gives what it painted. A glyph's stretch is the
@@ -68,7 +91,7 @@ fn drawn(h: &Harness<'static, Shell>, card: &Card, rect: egui::Rect, z: f32, p: 
         paint_card(ui.painter(), &p, border, card, rect, z, true, false);
     });
     out.textures_delta.clear();
-    let mut all = Drawn { texts: Vec::new(), lines: Vec::new(), fills: Vec::new() };
+    let mut all = Drawn { texts: Vec::new(), set: Vec::new(), lines: Vec::new(), fills: Vec::new() };
     for c in out.shapes {
         match c.shape {
             egui::Shape::Text(t) => {
@@ -87,6 +110,7 @@ fn drawn(h: &Harness<'static, Shell>, card: &Card, rect: egui::Rect, z: f32, p: 
                 }
                 stretches.retain(|s| !s.0.is_empty());
                 all.texts.push((line, stretches));
+                all.set.push((sections[0].format.font_id.size, t.pos.y + row.pos.y + row.glyphs[0].pos.y));
             }
             // Not a dash of its outline.
             egui::Shape::LineSegment { points: [a, b], stroke } if a.y == b.y && (!card.elsewhere || rect.shrink(2.0).y_range().contains(a.y)) => {
@@ -311,6 +335,10 @@ fn a_new_cards_width_shows_its_title_whole_in_the_real_font() {
         instance("façadeÉlève", &["Señorío", "Łódź", "Žluťoučký"]),
         instance("a_b_c_1_2_3", &["Order_Item_2", "X9"]),
         instance("the customer", &["Order line"]),
+        street(),
+        instance("", &["Integer"]).with_value(Some("-42".into())),
+        instance("open", &["Boolean"]).with_value(Some("true".into())),
+        instance("c", &["Colour"]).with_value(Some("Colour::red".into())),
     ];
     let mut others =
         vec![instance("AVAVAV_To_y_j", &["Ty_Wa_Yo", "P.F,T;"]), instance("клиент", &["Человек", "Работник"]), instance("πελάτης", &["Άνθρωπος"])];
@@ -322,9 +350,9 @@ fn a_new_cards_width_shows_its_title_whole_in_the_real_font() {
         let room = (title.width() + 2.0 * CARD_INSET).ceil() - 2.0 * CARD_INSET;
         for z in [0.5, 0.51, 0.6, 0.64, 0.8, 1.0, 1.25, 1.5625, 2.0, 3.3, 4.0] {
             let d = drawn(&h, &card(title.clone(), vec![]), boxed(room, z), z, palette(false));
-            assert_eq!(d.said(), title.text(), "cut at {z} in {room}");
+            assert_eq!(d.said_whole(), title.text(), "cut at {z} in {room}");
             if i < latin.len() && z == 1.0 {
-                let spare = (room - d.title().0.width()) / room;
+                let spare = (room - d.width_whole()) / room;
                 widest = widest.max(spare);
             }
         }
@@ -340,7 +368,8 @@ fn a_titles_letters_are_as_wide_as_the_real_fonts() {
     let mut out = h.ctx.run_ui(egui::RawInput::default(), |ui| {
         // The soft hyphen is drawn as nothing, and Inter has no ŉ of one glyph.
         for c in ('!'..='~').chain('\u{a1}'..='\u{17f}').chain('\u{400}'..='\u{45f}').filter(|c| !matches!(c, '\u{ad}' | 'ŉ')) {
-            for title in [instance(&c.to_string(), &[]), instance("", &[&c.to_string()])] {
+            let value = instance("", &[]).with_value(Some(c.to_string()));
+            for title in [instance(&c.to_string(), &[]), instance("", &[&c.to_string()]), value] {
                 let line = title_line(ui.painter(), &title, crate::ux::types::SECTION, palette(false), false, 1000.0);
                 let (set, measured) = (line.paint(ui.painter(), egui::Pos2::ZERO).width(), title.width());
                 assert!((measured / 1.03 - 0.1..=measured).contains(&set), "{:?}: {set} set, {measured} measured", title.text());
@@ -348,6 +377,69 @@ fn a_titles_letters_are_as_wide_as_the_real_fonts() {
         }
     });
     out.textures_delta.clear();
+}
+
+/// An instance's value follows its title on its line, after a gap: small, regular, in the secondary
+/// ink, not underlined and on the title's baseline (AR-926), at every zoom that shows a
+/// card's details and in both appearances. From afar the title is shown alone.
+#[test]
+fn an_instances_value_follows_its_title_small_in_the_secondary_ink() {
+    in_both_appearances(|theme| {
+        let (h, p) = (harness(theme), palette(theme == ThemeKind::Dark));
+        for z in ZOOMS {
+            let d = drawn(&h, &card(street(), vec![]), boxed(2000.0, z), z, p);
+            if z < DETAIL_ZOOM {
+                assert_eq!((d.said(), d.value().map(|v| v.0)), ("streetName : String".into(), None), "{theme:?} at {z}");
+                continue;
+            }
+            let what = format!("{theme:?} at {z}");
+            let (text, line, stretches, (size, baseline)) = d.value().unwrap_or_else(|| panic!("{what}: no value"));
+            assert_eq!(text, "= \"S. Crown Street\"", "{what}");
+            assert_eq!(stretches, [(text.clone(), p.text_secondary.into(), false)], "{what}");
+            let (title_size, title_baseline) = d.set[d.set.len() - 1];
+            assert_eq!((size, title_size), (12.0 * z, 20.0 * z), "{what}: the small text beside the section text");
+            assert!((baseline - title_baseline).abs() < 0.5, "{what}: {baseline} on {title_baseline}");
+            let gap = line.left() - d.title().0.right();
+            assert!((gap - 5.0 * z).abs() <= 1.0, "{what}: {gap} apart");
+            let under = d.lines.iter().map(|l| l.1).fold(f32::MIN, f32::max);
+            assert!((under - d.title().0.right()).abs() < 0.01, "{what}: the underline ends with the title, at {under}");
+        }
+    });
+}
+
+/// A title with a value too wide for its card gives up its name first, then its value, cut at its
+/// end; what it is an instance of stays whole while any of the value shows, and where not even the
+/// value's first letter has room, the value is left out and the title cut as it would be alone. It
+/// never runs past its room, but for the ellipsis alone.
+#[test]
+fn a_title_with_a_value_is_cut_in_its_name_before_its_value() {
+    let h = harness(ThemeKind::Light);
+    let full = street().width();
+    let mut seen = std::collections::BTreeSet::new();
+    for room in (5..=(full.ceil() as u16 + 20)).step_by(3).map(f32::from) {
+        for z in [0.6, 1.0, 2.0] {
+            let d = drawn(&h, &card(street(), vec![]), boxed(room, z), z, palette(false));
+            let (said, what) = (d.said(), format!("in {room} at {z}"));
+            assert!(d.width_whole() <= (room * z).max(20.0 * z) + 1.0, "{what}: {} runs over", d.said_whole());
+            let Some((value, ..)) = d.value() else {
+                seen.insert("left out");
+                assert!(said.contains('…'), "{what}: {said} with no value");
+                continue;
+            };
+            assert!(said.ends_with(" : String"), "{what}: {said} cut before its value {value}");
+            if value != "= \"S. Crown Street\"" {
+                seen.insert("value cut");
+                assert_eq!((said.as_str(), value.ends_with('…')), ("… : String", true), "{what}: {value}");
+            } else if said != "streetName : String" {
+                seen.insert("name cut");
+                let name = said.trim_end_matches(" : String");
+                assert!(name.strip_suffix('…').is_some_and(|kept| "streetName".starts_with(kept)), "{what}: {said}");
+            } else {
+                seen.insert("whole");
+            }
+        }
+    }
+    assert_eq!(seen, ["left out", "name cut", "value cut", "whole"].into(), "every step of the cut seen");
 }
 
 /// A row that keeps no room for a mark starts at the card's inset, where its header's texts do, and
@@ -370,6 +462,35 @@ fn a_flush_row_starts_at_the_cards_inset() {
     }
     assert_eq!(starts(vec![flush(), flush(), flush()], 1.0, 120.0), [at("age = 30", CARD_INSET), at("+ 2 more", CARD_INSET)]);
     assert_eq!(starts(vec![Row::plain("age".into()), Row::plain("age".into())], 1.0, 98.0), [at("+ 2 more", CARD_TEXT)]);
+}
+
+/// A card as wide as a row needs, worked out without a font ([`Row::width`]), shows the row whole in
+/// the real one at every zoom that draws rows, whatever its lead, a value's and a linked row's too, as
+/// a link object's card is widened for a value set on it (AR-946).
+#[test]
+fn a_card_as_wide_as_a_rows_width_shows_it_whole_in_the_real_font() {
+    let h = harness(ThemeKind::Light);
+    let valued = |text: &str, lead: Lead| Row { lead, value_at: text.find(" = "), ..Row::plain(text.into()) };
+    let rows = [
+        valued("salary = 52000", Lead::Flush),
+        valued("salary = 52000", Lead::Room),
+        valued("employee = theLongestNamedEmployeeOfTheYear", Lead::Flush),
+        valued("^name = \"Don\"", Lead::Flush),
+        valued("WWMMWW = 1234567890", Lead::Room),
+        valued("illi = ill", Lead::Flush),
+        valued("клиент = Работник", Lead::Flush),
+        Row { linked: true, ..valued("owner = jim", Lead::Room) },
+        Row::plain("+ id : Integer [0..1]".into()),
+    ];
+    for row in rows {
+        let width = row.width().ceil();
+        for z in [0.5, 0.51, 0.6, 0.64, 0.8, 1.0, 1.25, 1.5625, 2.0, 3.3, 4.0] {
+            let rect = egui::Rect::from_min_size(egui::pos2(40.0, 40.0), egui::vec2(width, 200.0) * z);
+            let d = drawn(&h, &card(instance("", &["Job"]), vec![vec![row.clone()]]), rect, z, palette(false));
+            let said: Vec<String> = d.texts.iter().map(|(_, s)| s.iter().map(|s| s.0.as_str()).collect()).collect();
+            assert!(said.contains(&row.text), "{:?} cut at {z} in {width}: {said:?}", row.text);
+        }
+    }
 }
 
 /// A row with a value too wide for its card keeps both in sight, at every zoom and down to the narrowest

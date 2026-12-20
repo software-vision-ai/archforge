@@ -2226,6 +2226,38 @@ fn a_links_difference_is_named_by_its_ends() {
     assert!(!seen.after.unwrap().renamed_from(&seen.before.unwrap()), "a name nothing shows");
 }
 
+/// A data value set, edited field by field or cleared is one difference, the slot's that holds it, as
+/// the object's card writes it (AR-949): the data value, the value naming it, its own slots and their
+/// values, a data value inside it among them, are no differences of their own.
+#[test]
+fn a_data_value_set_edited_or_cleared_is_one_difference_of_its_slot() {
+    let (mut s, family, person) = family();
+    let geo = run(&mut s, "uml.data-type.add", json!({ "package": family, "name": "Geo" }));
+    run(&mut s, "uml.attribute.add", json!({ "class": geo, "name": "lat", "type": "Real" }));
+    let address = run(&mut s, "uml.data-type.add", json!({ "package": family, "name": "Address" }));
+    run(&mut s, "uml.attribute.add", json!({ "class": address, "name": "street", "type": "String" }));
+    run(&mut s, "uml.attribute.add", json!({ "class": address, "name": "geo", "type": geo, "multiplicity": "0..1" }));
+    run(&mut s, "uml.attribute.add", json!({ "class": person, "name": "address", "type": address }));
+    let ann = object(&mut s, &family, "ann", &[&person]);
+    let without = state(&s);
+    let given = json!([{ "fields": { "street": "1 Main St", "geo": { "fields": { "lat": "1.5" } } } }]);
+    let out = s.execute("uml.slot.set", &json!({ "object": ann, "feature": "address", "values": given })).unwrap().value;
+    let (slot, n) = (out["slot"].as_str().unwrap().to_string(), out["values"][0]["id"].as_str().unwrap().to_string());
+    let set = state(&s);
+    run(&mut s, "uml.slot.set", json!({ "object": n, "feature": "street", "values": ["2 Elm St"] }));
+    let edited = state(&s);
+    run(&mut s, "uml.slot.clear", json!({ "object": ann, "feature": "address" }));
+    let steps = [
+        (&without, &set, ChangeKind::Added, "address = (street = \"1 Main St\", geo = (lat = 1.5))"),
+        (&set, &edited, ChangeKind::Changed, "address = (street = \"2 Elm St\", geo = (lat = 1.5))"),
+        (&edited, &state(&s), ChangeKind::Removed, "address = (street = \"2 Elm St\", geo = (lat = 1.5))"),
+    ];
+    for (before, after, kind, name) in steps {
+        let found = differences(before, after);
+        assert_eq!(in_the_model(&found), [(slot.clone(), kind, Some(name), None)], "{kind:?}");
+    }
+}
+
 /// An opened link reads as its row on each side and marks the one slot whose object changed; its
 /// package lists it as changed too. An object at its end, and the end itself, are related to the
 /// link, as its slots and values are listed nowhere else.

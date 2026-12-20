@@ -116,9 +116,9 @@ pub(crate) fn remove_selected(cx: &mut Ctx) -> bool {
     let Some((_, d)) = crate::uml_stereotypes::open_class_diagram(cx) else { return false };
     let Some(session) = cx.session.as_ref() else { return false };
     let store = session.doc();
-    let drawn = |v: &Obj| archforge_diagram::commands::edges_showing(store, d, *v);
-    let paths: Vec<Obj> = session.view().selection.iter().copied().filter(|o| is_path(store, *o) && !drawn(o).is_empty()).collect();
-    let edges: Vec<String> = paths.iter().flat_map(drawn).filter_map(|e| store.uuid(e).ok()).map(|e| e.to_string()).collect();
+    let paths: Vec<Obj> = session.view().selection.iter().copied().filter(|o| slot_paths::is_drawn(store, d, *o)).collect();
+    let edges = paths.iter().flat_map(|v| archforge_diagram::commands::edges_showing(store, d, *v));
+    let edges: Vec<String> = edges.filter_map(|e| store.uuid(e).ok()).map(|e| e.to_string()).collect();
     let said = match paths.as_slice() {
         [] => return false,
         [v] => fmt(&tr("{name} taken off the diagram; its value stays"), &[("name", &words(store, *v).map(|w| w.name).unwrap_or_default())]),

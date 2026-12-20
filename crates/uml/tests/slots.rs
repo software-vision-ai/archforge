@@ -682,12 +682,11 @@ fn values_that_do_not_fit_are_refused() {
             misfit("name", ValueMisfit::Missing),
             "no value of name is given; give one, or null alone, or take its slot away with uml.slot.clear",
         ),
-        ("age", json!([30]), Some(Reason::ValuesExpected), "a list of values, each as text or as {\"id\": …, \"value\": …}, or null alone"),
         (
             "age",
-            json!([{ "id": "x" }]),
+            json!([30]),
             Some(Reason::ValuesExpected),
-            "a list of values, each as text or as {\"id\": …, \"value\": …}, or null alone",
+            "a list of values, each as text, a data value as {\"fields\": {…}} or one held as {\"id\": …}, or null alone",
         ),
         ("marks", json!(vec!["1"; 257]), misfit("marks", ValueMisfit::TooMany { max: 256 }), "marks holds at most 256 values"),
     ] {
@@ -742,12 +741,37 @@ fn a_name_two_features_share_is_refused_and_each_is_set_by_its_id() {
     run(&mut f.s, "uml.object.set", json!({ "object": f.don, "classifiers": [f.employee, buyer] }));
     let e = f.refused("age", json!(["1"]));
     assert_eq!((e.key.as_deref(), e.reason), (Some("feature"), slot_refused("age", SlotRule::SharedName)));
-    assert_eq!(e.message, "the object don may have 2 features named age, of Person and Buyer; give the id of one, as uml.slot.list gives them");
+    assert_eq!(
+        e.message,
+        "the object don may have 2 features named age: age of Person and age of Buyer; give the id of one, as uml.slot.list gives them"
+    );
     f.set(&theirs, json!(["1"]));
     let rows: Vec<Json> = f.listed().into_iter().filter(|r| r["name"] == "age").collect();
     assert_eq!(rows.iter().map(|r| r["values"].clone()).collect::<Vec<_>>(), [Json::Null, json!(["1"])]);
     let e = refusal(&mut f.s, "uml.slot.clear", json!({ "object": f.don, "feature": "age" }));
     assert_eq!(e.reason, slot_refused("age", SlotRule::SharedName));
+}
+
+/// A name a feature of the object's classifiers shares with one a slot is left over for names the
+/// classifiers' own (AR-946): don's value of Person's name stays once Employee's name redefines it,
+/// listed last as not slottable, and `name` sets and clears Employee's; the leftover is cleared by its
+/// id. Two features of its classifiers that share a name are still refused, as SharedName.
+#[test]
+fn a_name_a_left_over_slot_shares_names_the_feature_the_classifiers_have() {
+    let mut f = family();
+    let inherited = f.id("name");
+    f.set("name", json!(["Don"]));
+    let own = attribute(&mut f.s, &f.employee.clone(), "name", json!({ "type": "String", "redefines": [inherited] }));
+    let rows = |f: &mut Family| -> Vec<(Json, Json, Json)> {
+        f.listed().into_iter().filter(|r| r["name"] == "name").map(|r| (r["id"].clone(), r["slottable"].clone(), r["values"].clone())).collect()
+    };
+    assert_eq!(rows(&mut f), [(json!(own), json!(true), Json::Null), (json!(inherited), json!(false), json!(["Don"]))], "the leftover listed last");
+    f.set("name", json!(["Donald"]));
+    assert_eq!(rows(&mut f), [(json!(own), json!(true), json!(["Donald"])), (json!(inherited), json!(false), json!(["Don"]))], "Employee's set");
+    one_step(&mut f.s, "uml.slot.clear", json!({ "object": f.don, "feature": "NAME" }));
+    assert_eq!(rows(&mut f), [(json!(own), json!(true), Json::Null), (json!(inherited), json!(false), json!(["Don"]))], "Employee's cleared");
+    one_step(&mut f.s, "uml.slot.clear", json!({ "object": f.don, "feature": inherited }));
+    assert_eq!(rows(&mut f), [(json!(own), json!(true), Json::Null)], "the leftover cleared by its id");
 }
 
 /// An object with two slots for one feature, as a file or a merge may give it, is refused a value, as
@@ -776,7 +800,9 @@ fn a_feature_with_two_slots_is_cleared_before_it_is_set() {
 }
 
 /// A slot of a feature its classifiers no longer have is left over: listed last and marked, never
-/// set, and cleared by its id or its name. Clearing a feature without a slot is refused.
+/// set, and cleared by its id or its name. Clearing a feature without a slot is refused. Removing the
+/// generalization the feature came through is refused while the slot holds a value (AR-940), so a
+/// file leaves it over here.
 #[test]
 fn a_slot_its_classifiers_no_longer_have_a_feature_for_is_marked_and_cleared() {
     let mut f = family();
@@ -785,7 +811,11 @@ fn a_slot_its_classifiers_no_longer_have_a_feature_for_is_marked_and_cleared() {
     }
     let up = f.s.doc().alive().find(|o| f.s.doc().class_of(*o).ok() == Some(archforge_uml::GENERALIZATION)).unwrap();
     let up = f.s.doc().uuid(up).unwrap().to_string();
-    run(&mut f.s, "element.remove", json!({ "ids": [up] }));
+    let e = refusal(&mut f.s, "element.remove", json!({ "ids": [up] }));
+    assert!(matches!(e.reason, Some(Reason::ObjectsSet { count: 1, .. })), "{}", e.message);
+    let mut st = reopened(&f.s, 1 << 40);
+    st.destroy(obj(&st, &up)).unwrap();
+    f.s = session_over(st);
     let said = |r: &Json| (r["name"].as_str().unwrap().to_string(), r["slottable"].as_bool().unwrap(), r["values"].clone());
     let rows: Vec<_> = f.listed().iter().map(said).collect();
     let left = |name: &str, value: &str| (name.to_string(), false, json!([value]));

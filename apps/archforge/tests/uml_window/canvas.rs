@@ -10970,6 +10970,29 @@ fn an_n_ary_association_is_drawn_class_by_class_and_finished_as_one_undo_step() 
     }
 }
 
+/// A frame of an n-ary association drafted reads the cards it picked and the card under the pointer
+/// where the canvas's index holds them, as the canvas draws them (AR-946): with two ends picked and
+/// the pointer over a third class, a frame of the diagram as it was measures no card.
+#[test]
+fn a_frame_of_an_n_ary_draft_measures_no_card_again() {
+    let (mut h, ids) = nary_sample(ThemeKind::Light, false);
+    arm_nary(&mut h);
+    for n in ["customer", "product"] {
+        let at = card(&h, &ids[n]);
+        click(&mut h, at);
+    }
+    let at = card(&h, &ids["catalog"]);
+    h.event(egui::Event::PointerMoved(at));
+    h.run();
+    assert!(matches!(&uml_of(h.state()).nary, Some(uml_nary::Nary::Draft { ends, .. }) if ends.len() == 2), "a draft of two ends");
+    let measured = archforge_uml::testing::measured;
+    for frame in 1..=3 {
+        let before = measured();
+        h.step();
+        assert_eq!(measured() - before, 0, "frame {frame}: no card measured again");
+    }
+}
+
 /// Backspace drops the draft's last end; Escape, another tool, a click on empty canvas and another
 /// diagram each drop the draft, leaving the model as it was and no draft for the next gesture.
 #[test]
@@ -11692,8 +11715,8 @@ fn a_return_by_zoom_does_not_restore_a_view_another_package_covers() {
 /// its saved view was sound (AR-668): Top, left at 60 % by entering Sales, loses Sales' card; the
 /// return shows both classes far apart in view, below 100 %. Emptied entirely, Top shows at 100 %
 /// from its top left, as an empty diagram fits. So does Top as the owning parent's default when
-/// Sales' diagram was opened directly, with no route back. Classes wider apart than ten canvases
-/// fit only down to the least zoom, 10 %, the middle between them in the canvas's centre.
+/// Sales' diagram was opened directly, with no route back. Classes too far apart to show whole
+/// even at the least zoom, 1 %, fit down to it, the middle between them in the canvas's centre.
 #[test]
 fn a_return_to_a_diagram_without_the_packages_card_fits_its_content() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -11720,7 +11743,7 @@ fn a_return_to_a_diagram_without_the_packages_card_fits_its_content() {
             if emptied {
                 assert_eq!((c.pan, c.zoom), (egui::Vec2::ZERO, 1.0), "{theme:?} routed {routed}: the empty diagram from its top left");
             } else if far[1] > 4000 {
-                assert_eq!(c.zoom, archforge_shell_api::canvas::ZOOM_RANGE.0, "{theme:?}: too wide to fit, at the least zoom");
+                assert_eq!(c.zoom, archforge_shell_api::canvas::FIT_LEAST, "{theme:?}: too wide to fit, at the least zoom");
                 // The classes span x 0 to 400 200 and y 0 to 120: their middle at the centre.
                 let middle = c.pan + egui::vec2(200_100.0, 60.0) * c.zoom;
                 assert!((middle - c.size / 2.0).length() < 1.0, "{theme:?}: the middle shown, {middle:?} in {:?}", c.size);
@@ -11876,9 +11899,9 @@ fn a_return_restores_the_view_an_entry_by_open_or_command_down_left() {
 
 /// A return that lands at the least zoom goes back one more step on the next zoom-out once the
 /// switch has rested, with no zoom-in first (AR-668): Top → Sales → Archive, Archive's card then
-/// removed from Sales' diagram, whose classes lie too far apart to fit above 10 %; zooming out of
-/// Archive lands on Sales fitted at 10 %, where a zoom-out straight away does nothing, and after
-/// the rest one fresh zoom-out returns to Top.
+/// removed from Sales' diagram, whose classes lie too far apart to show whole even at 1 %; zooming
+/// out of Archive lands on Sales fitted at 1 %, its least zoom, where a zoom-out straight away
+/// does nothing, and after the rest one fresh zoom-out returns to Top.
 #[test]
 fn a_return_landing_at_the_least_zoom_goes_back_on_the_next_zoom_out() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -11908,7 +11931,7 @@ fn a_return_landing_at_the_least_zoom_goes_back_on_the_next_zoom_out() {
         h.run();
         rest(&mut h);
         assert_eq!(zoom_out_gesture(&mut h, 40, true), vec![archive_d, sales_d], "{theme:?}: back to Sales");
-        assert_eq!(h.state().canvas.zoom, archforge_shell_api::canvas::ZOOM_RANGE.0, "{theme:?}: Sales too wide, fitted at 10 %");
+        assert_eq!(h.state().canvas.zoom, archforge_shell_api::canvas::FIT_LEAST, "{theme:?}: Sales too wide, fitted at 1 %");
         assert_eq!(zoom_out_gesture(&mut h, 1, true), vec![sales_d], "{theme:?}: a zoom-out straight after the switch does nothing");
         rest(&mut h);
         assert_eq!(zoom_out_gesture(&mut h, 1, true), vec![sales_d, top], "{theme:?}: one fresh zoom-out back to Top");

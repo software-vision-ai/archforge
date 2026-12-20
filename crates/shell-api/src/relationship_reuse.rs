@@ -143,7 +143,7 @@ pub fn draw(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, view: View, kind:
                 st.is_alive(*n) && st.class_of(*n).ok() == Some(archforge_diagram::NODE) && archforge_diagram::diagram_of(st, *n) == Some(d)
             })
         };
-        let node = on(c.source).and(on(c.target)).map(|n| view.rect(&archforge_diagram::grid::bounds_of(st, n)))?;
+        let node = on(c.source).and(on(c.target)).map(|n| view.rect(&archforge_diagram::grid::drawn_bounds(st, s.view(), n)))?;
         let detail = |id| kind.and_then(|k| k.reuse_detail(st, c.kind, id));
         Some((node, c.candidates.iter().map(|c| (shows(st, d, c.id), detail(c.id))).collect::<Vec<_>>()))
     });

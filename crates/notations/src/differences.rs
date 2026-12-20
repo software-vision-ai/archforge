@@ -359,6 +359,7 @@ pub fn classified(notations: &Notations, before: &Rows, after: &Rows, repair: im
     take_out_marked(&old, &new, &mut kinds);
     let mut retyped = retypes(&notations.view(), &old, &new, &mut kinds);
     let mut value_types = value_types(&old, &new, &mut kinds);
+    fold_data_values(&old, &new, &mut kinds);
     fold_links(&old, &new, &mut kinds);
     let named = |((id, class), kind): ((Uuid, ClassId), ChangeKind)| {
         let (name, path) = name_and_path(if kind == ChangeKind::Removed { &old } else { &new }, id);
@@ -533,6 +534,32 @@ fn took_over(old: &Store, new: &Store, id: Uuid) -> Vec<Uuid> {
     found
 }
 
+/// Takes the parts of data values out of `kinds`, each data value, the value naming it, its slots and
+/// their values at any depth, and marks the slot of an object or a link that holds them as changed,
+/// unless it was added or removed itself ([`archforge_uml::data_values::outermost_slot`]), so an
+/// address set, edited or cleared is one difference, `address = (street = "2 Elm St")` in `ann`
+/// (AR-949). A part outside data values on a side it is on stays listed.
+fn fold_data_values(old: &Store, new: &Store, kinds: &mut BTreeMap<(Uuid, ClassId), ChangeKind>) {
+    let mut slots = BTreeSet::new();
+    let held = |store: &Store, id: Uuid| {
+        let slot = archforge_uml::data_values::outermost_slot(store, store.by_uuid(id)?)?;
+        store.uuid(slot).ok()
+    };
+    kinds.retain(|(id, _), kind| {
+        let on: &[&Store] = match kind {
+            ChangeKind::Added => &[new],
+            ChangeKind::Removed => &[old],
+            ChangeKind::Changed => &[old, new],
+        };
+        let found: Vec<Uuid> = on.iter().filter_map(|store| held(store, *id)).collect();
+        slots.extend(&found);
+        found.len() < on.len()
+    });
+    for slot in slots {
+        kinds.entry((slot, archforge_uml::SLOT)).or_insert(ChangeKind::Changed);
+    }
+}
+
 /// Takes the parts of links ([`link_of`]) out of `kinds` and marks each link they lie in as changed,
 /// unless it was added or removed itself, so a link added, reconnected or removed is one difference
 /// (AR-938). A part outside links on a side it is on, such as a slot a file moved from a link into an
@@ -657,10 +684,11 @@ pub fn diagram_sides(
     let (marks, mut apart) = marks_of(&changed, [("before", &old), ("after", &new)], diagram)?;
     let view = notations.view();
     let side = |store: Store| {
-        store.by_uuid(diagram).map(|d| DiagramSide {
-            grid: Grid::build_with(&store, d, |n| view.node_drawn_behind(&store, n), |e| view.line_hidden(&store, e)),
-            diagram: d,
-            store,
+        store.by_uuid(diagram).map(|d| {
+            // Each box where the canvas draws it, as the change view draws the side as the canvas would.
+            let drawn = |n| archforge_diagram::grid::drawn_bounds(&store, &view, n);
+            let (behind, hidden) = (|n| view.node_drawn_behind(&store, n), |e| view.line_hidden(&store, e));
+            DiagramSide { grid: Grid::build_by(&store, d, behind, hidden, drawn), diagram: d, store }
         })
     };
     let (before, after) = (side(old), side(new));
