@@ -1759,10 +1759,10 @@ differ in what the objects get, and `diagram_get` says whether it worked:
 | Figure | After the classes and the objects | `diagram_get` answers |
 |---|---|---|
 | 9.28 | `uml_object_set` with `specification` *S. Crown Street*, before `diagram_place`, so that the card has room for it | `title` `streetName : String = "S. Crown Street"` |
-| 9.29 | `uml_slot_set` for each attribute, then `uml_slot_show_type` for *streetNumber* | `title` `myAddress : Address`, `rows` `streetName = "S. Crown Street"` and `streetNumber : Integer = 381` |
+| 9.29 | `uml_slot_set` for each attribute and, after `diagram_place`, `uml_slot_show_type` for *streetNumber* | `title` `myAddress : Address`, `rows` `streetName = "S. Crown Street"` and `streetNumber : Integer = 381` |
 | 9.30 | `uml_link_add`, then `diagram_connect` | `title` `Don : Person` and `Josh : Person`; an edge with `texts` `["father", "son"]` and no `title` |
 | 9.31 | `uml_slot_set` of *size*, with the id of *medium* in `values` | `title` `: Window` with `rows` `size = medium`, and `title` `medium : Area` |
-| 9.32 | the same, then `uml_slot_show_path` with `show` true | `title` `: Window` without `rows`; an edge with `texts` `[null, "size"]` |
+| 9.32 | the same and, after `diagram_place` for both objects, `uml_slot_show_path` with `show` true | `title` `: Window` without `rows`; an edge with `texts` `[null, "size"]` |
 
 Figure 9.28's object is a *String*, a built-in type that is in the model once an attribute uses it.
 `uml_type_list` gives its id, and so does that attribute's `type` in `uml_class_get`.

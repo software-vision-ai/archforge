@@ -1488,8 +1488,9 @@ An object can stand for one plain value, such as the name of a street.
 1. On *Commerce*, select *Places* and choose **Open** on its card, or press ⌘↓ (Ctrl+↓).
 2. Add the class *Address* with the attributes `streetName : String` and `streetNumber : Integer`.
 3. Choose the **+** at the start of the tab strip, then the **UML structure diagram** card and
-   **Continue**, then the **Object diagram** card and **Continue**. In **Name**, type *Values* in
-   place of *Places*. Leave **Package** as it is, *Places*, and choose **Create**.
+   **Continue**, then the **Object diagram** card and **Continue**. In **Name**, type *Values*.
+   **Package** shows the package of what you have selected, here *Places*. If it shows another one,
+   choose *Places*. Then choose **Create**.
 4. Choose the **Object** tool, the first after **Pan**, and click on the canvas. Type *streetName* and
    press Enter.
 5. In **Properties**, choose the **+** of **Classifiers**, then *String*. The card reads
@@ -1506,7 +1507,7 @@ An object can stand for one plain value, such as the name of a street.
 
 Most objects have a slot for each fact you know of them.
 
-1. Make a second object diagram in the same package, as in step 3 above, named *Slots with values*.
+1. Make a second object diagram in the package *Places*, as in step 3 above, named *Slots with values*.
 2. Place an object named *myAddress* on it, and choose *Address* for its **Classifiers**. **Slots** now
    lists the attributes of *Address*, each *not shown*.
 3. Under *streetName*, type *S. Crown Street* and press Enter. Under *streetNumber*, type *381* and
@@ -1530,8 +1531,8 @@ class.
    and let go on the same card. A line leaves *Person* and comes back to it.
 3. **Properties** shows two sections named **End at Person**. Type *father* in the **Role** of the
    first and press Enter, then *son* in the **Role** of the second and press Enter.
-4. Make an object diagram named *Father and son*. Place *Don* on the left and *Josh* on the right, and
-   choose *Person* for the **Classifiers** of each.
+4. Make an object diagram named *Father and son* in the package *Links*. Place *Don* on the left and
+   *Josh* on the right, and choose *Person* for the **Classifiers** of each.
 5. Choose the **Link** tool, after **Object**. Press on *Don*, drag onto *Josh* and let go.
 
 A line joins the two, with *father* at *Don* and *son* at *Josh*. The object you start from takes the
@@ -1546,9 +1547,9 @@ A value can be an object too.
 
 1. Go back to the tab *Commerce* and open *Shapes*. Add the class *Area*, then the class *Window* with
    the attribute `size : Area`.
-2. Make an object diagram named *Window and area*. Place an object on the left and press Enter without
-   typing a name, then choose *Window* for its **Classifiers**. The card reads `: Window`, some window
-   that needs no name.
+2. Make an object diagram named *Window and area* in the package *Shapes*. Place an object on the
+   left and press Enter without typing a name, then choose *Window* for its **Classifiers**. The
+   card reads `: Window`, some window that needs no name.
 3. Place *medium* on the right, and choose *Area* for its **Classifiers**.
 4. Select `: Window`. Under **Slots**, open the list of *size* and choose *medium : Area*.
 
@@ -1574,8 +1575,9 @@ Untick the box and the row comes back: the model is the same either way.
 ### How these differ from the printed figures
 
 The words are the specification's. The look is Archforge's own: rounded cards, *OBJECT* above each
-name, text at the left, straight quotes, and a space on each side of the colon. In Figure 9.28 the
-specification prints the value under the name. It allows the form after `=` too, which Archforge writes.
+name, text at the left, an object's name in bolder type than its class, straight quotes, and a space on
+each side of the colon. In Figure 9.28 the specification prints the value under the name. It allows the
+form after `=` too, which Archforge writes, in smaller and lighter type.
 
 The rules and the other ways in are in the [Reference](#reference): [objects](#objects-on-a-diagram),
 [links](#links-between-objects), [links that are objects too](#link-objects),

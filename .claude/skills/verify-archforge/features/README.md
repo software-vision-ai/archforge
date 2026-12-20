@@ -14,7 +14,7 @@ index, then use the matching feature file as the recipe. `$V` is
 | ER diagrams: schemas, tables, columns, keys, relationships | [er-diagrams.md](er-diagrams.md) | not yet driven |
 
 Objects and links in Models and Properties are SD-9 of structure-diagrams.md. Links between
-object cards come with a later story of Epic AR-156 and join object-diagrams.md with it.
+object cards are in object-diagrams.md.
 
 ## Baseline preconditions
 

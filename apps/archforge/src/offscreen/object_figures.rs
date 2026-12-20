@@ -1,6 +1,6 @@
 //! UML 2.5.1's five figures of objects, slots, values and links, 9.28 to 9.32 (AR-960), each built
-//! by its screen's sample through the commands an agent uses, and every text `diagram.get` gives for
-//! it compared with what the specification prints.
+//! by its screen's sample through the commands an agent uses, 9.30's link apart ([`link`]), and every
+//! text `diagram.get` gives for it compared with what the specification prints.
 
 use serde_json::{Value, json};
 
@@ -10,7 +10,7 @@ use super::*;
 type Card = (&'static str, Option<&'static str>, &'static [&'static str]);
 
 /// A figure's number, the screen that builds it, its cards, and the texts at the two ends of each
-/// line, copied from the specification's page 129.
+/// line, copied from the specification's page 129. Each line runs from the first card to the second.
 type Figure = (&'static str, Screen, &'static [Card], &'static [[Option<&'static str>; 2]]);
 
 const FIGURES: [Figure; 5] = [
@@ -65,7 +65,9 @@ fn the_specifications_object_figures_say_what_it_prints() {
             })
             .collect();
         assert_eq!(read("nodes", &["title", "rows", "rows_fit"]), cards, "Figure {number}: its cards, whole");
-        let lines: Vec<Value> = lines.iter().map(|ends| json!([null, ends])).collect();
-        assert_eq!(read("edges", &["title", "texts"]), lines, "Figure {number}: its lines, none with a name");
+        let at = |card: usize| drawn["nodes"][card]["id"].clone();
+        let lines: Vec<Value> = lines.iter().map(|ends| json!([null, ends, at(0), at(1)])).collect();
+        let read = read("edges", &["title", "texts", "source", "target"]);
+        assert_eq!(read, lines, "Figure {number}: its lines, none with a name, from the first card to the second");
     }
 }

@@ -4,8 +4,9 @@ A person shows an object, an instance of their classes, on a UML structure diagr
 by the object's underlined header, such as `don : Person`, over the values it holds. They join
 objects with links along the associations between their classes, and a link of an association class
 is a link object, a link and an object at once. A value that names another object may be drawn as a
-path instead of a row. Manual: `docs/manual/05-uml-class-model.md`, "Objects on a diagram", "Links
-between objects", "Link objects" and "Slots drawn as paths".
+path instead of a row. Manual: `docs/manual/05-uml-class-model.md`, "Walk through five object
+diagrams", "Objects on a diagram", "Links between objects", "Link objects" and "Slots drawn as paths";
+and `docs/manual/07-agents.md`, "Rebuild the specification's object diagrams".
 
 Last run 2026-12-15 in the window (AR-942): OD-1, OD-3, OD-6, OD-7, OD-2 at 100 % zoom, and Delete
 of OD-4; and OD-11 and OD-12 (AR-953). 2026-12-16 in the window on 2a94e55e (AR-945): OD-8, OD-10,
@@ -654,6 +655,7 @@ cat > "$E/expected.txt" <<'EOF'
 9.31 [[": Window", "size = medium"], ["medium : Area"]]
 9.32 [[": Window"], ["medium : Area"], [null, null, "size"]]
 EOF
+rm -f "$E/built.txt" "$E/redone.txt"
 for f in "${FIGURES[@]}"; do
   tool batch "$(tr -d '\n' < "$E/$f.json")" > "$E/$f-made.json" || cat "$E/$f-made.json"
   texts $f >> "$E/built.txt"
@@ -691,7 +693,7 @@ Close and reopen the project ([save-and-reopen.md](save-and-reopen.md)), then co
 . "$(readlink plan/verify/latest)/evidence/golden.sh"
 for f in "${FIGURES[@]}"; do
   drawn $f > "$E/$f-reopened.json"
-  diff "$E/$f-saved.json" "$E/$f-reopened.json" && echo "$f PASS"
+  [ -s "$E/$f-saved.json" ] && diff "$E/$f-saved.json" "$E/$f-reopened.json" && echo "$f PASS"
 done
 ```
 
