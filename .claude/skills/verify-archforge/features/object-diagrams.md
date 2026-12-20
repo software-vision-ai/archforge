@@ -30,8 +30,10 @@ comparison with `workspace-slot-editor`. OD-25, an object's value (AR-926), ran 
 2026-12-18, on 72ff0663. OD-28, data values (AR-949), ran and passed on 2026-12-18, on 5872a237.
 OD-29 (AR-959) is written and not yet run in the window;
 `apps/archforge/tests/uml_window/large_snapshot.rs` covers it in the harness. OD-27, slots as paths
-(AR-951), is written and not yet run in the window; `crates/uml-ui/src/tests/slot_paths.rs` and
-`apps/archforge/tests/uml_window/links.rs` cover it in the harness.
+(AR-951), ran and passed on 2026-12-20, on 85dd91bf, in light and dark. Not run there: a key held
+down physically, whose repeat the window test covers, an edge left by a merge, a link object drawn
+without its card, and a card shortened by hand on a second diagram. OD-30, the golden run (AR-960),
+is written and not yet run in the window.
 
 ## Sub-features
 
@@ -173,6 +175,9 @@ OD-29 (AR-959) is written and not yet run in the window;
   even at 1 %, so its middle is shown.* While Whole diagram's zoom is below 10 %, zooming out from
   any zoom steps down to it, no further, never stopping at 10 %; reaching it is the package's least
   zoom, where zooming out leaves the package.
+- OD-30: the golden run (AR-960). An agent builds UML 2.5.1's Figures 9.28 to 9.32, each in one undo
+  step, and each says what the specification prints. They undo, redo and reopen whole, and two
+  versions compare.
 
 ## How to get to it (user POV)
 
@@ -526,6 +531,187 @@ Then:
   `uml.relationship.reconnect` of son onto a class Cat is refused naming the link
   `don —father/son— jim`. Clear jim's `age` (`uml.slot.clear`): `G` goes in one undo step, and undo
   brings it back. Save, close and reopen: the refusals read the same.
+
+### The golden run (OD-30)
+
+UML 2.5.1's Figures 9.28 to 9.32, built through the MCP bridge in a new project of its own. Run the
+blocks from the repository root, in this order. The first writes functions that each of the others
+starts by reading:
+
+- `tool` calls one agent tool and prints its answer.
+- `made` prints the id that a step of a figure's batch made.
+- `drawn` prints a figure's whole diagram, as `diagram_get` gives it.
+- `texts` prints what is written on it: a list for each card, its `title` then its `rows`, and one
+  for each line, its `title` then its two `texts`.
+
+```sh
+cat > "$(readlink plan/verify/latest)/evidence/golden.sh" <<'EOF'
+V=.claude/skills/verify-archforge/scripts/verify-archforge
+E=$(readlink plan/verify/latest)/evidence
+FIGURES=(9.28 9.29 9.30 9.31 9.32)
+tool() {
+  printf '%s\n' \
+    '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"verify","version":"0"}}}' \
+    '{"jsonrpc":"2.0","method":"notifications/initialized"}' \
+    "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"$1\",\"arguments\":$2}}" |
+    $V mcp | python3 -I -c 'if True:
+      import json, sys
+      answer = [json.loads(line) for line in sys.stdin][-1]["result"]
+      print(answer["content"][0]["text"])
+      sys.exit(1 if answer.get("isError") else 0)'
+}
+made() { python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["results"][int(sys.argv[2])]["id"])' "$E/$1-made.json" "$2"; }
+drawn() { tool diagram_get "{\"diagram\":\"$(made "$1" 1)\"}" | python3 -I -c 'import json, sys; print(json.dumps(json.load(sys.stdin)["result"]))'; }
+texts() {
+  drawn "$1" | python3 -I -c 'if True:
+    import json, sys
+    d = json.load(sys.stdin)
+    said = [[n["title"], *n["rows"]] for n in d["nodes"]] + [[e["title"], *e["texts"]] for e in d["edges"]]
+    print(sys.argv[1], json.dumps(said))' "$1"
+}
+EOF
+```
+
+One batch for each figure, in a package and on an object diagram of its own. Figure 9.32 is
+Figure 9.31 with the row drawn as a path:
+
+```sh
+. "$(readlink plan/verify/latest)/evidence/golden.sh"
+cat > "$E/9.28.json" <<'EOF'
+{"label": "Figure 9.28", "steps": [
+ {"command": "uml.package.add", "params": {"name": "Figure 9.28"}},
+ {"command": "diagram.add", "params": {"kind": "uml.structure", "type": "object", "element": "$0.id", "name": "Figure 9.28"}},
+ {"command": "uml.class.add", "params": {"package": "$0.id", "name": "Address"}},
+ {"command": "uml.attribute.add", "params": {"class": "$2.id", "name": "streetName", "type": "String"}},
+ {"command": "uml.class.get", "params": {"class": "$2.id"}},
+ {"command": "uml.object.add", "params": {"package": "$0.id", "name": "streetName", "classifiers": ["$4.attributes.0.type.id"]}},
+ {"command": "uml.object.set", "params": {"object": "$5.id", "specification": "S. Crown Street"}},
+ {"command": "diagram.place", "params": {"diagram": "$1.id", "element": "$5.id", "x": 60, "y": 60}}
+]}
+EOF
+cat > "$E/9.29.json" <<'EOF'
+{"label": "Figure 9.29", "steps": [
+ {"command": "uml.package.add", "params": {"name": "Figure 9.29"}},
+ {"command": "diagram.add", "params": {"kind": "uml.structure", "type": "object", "element": "$0.id", "name": "Figure 9.29"}},
+ {"command": "uml.class.add", "params": {"package": "$0.id", "name": "Address"}},
+ {"command": "uml.attribute.add", "params": {"class": "$2.id", "name": "streetName", "type": "String"}},
+ {"command": "uml.attribute.add", "params": {"class": "$2.id", "name": "streetNumber", "type": "Integer"}},
+ {"command": "uml.object.add", "params": {"package": "$0.id", "name": "myAddress", "classifiers": ["$2.id"]}},
+ {"command": "uml.slot.set", "params": {"object": "$5.id", "feature": "streetName", "values": ["S. Crown Street"]}},
+ {"command": "uml.slot.set", "params": {"object": "$5.id", "feature": "streetNumber", "values": ["381"]}},
+ {"command": "diagram.place", "params": {"diagram": "$1.id", "element": "$5.id", "x": 60, "y": 60, "width": 310}},
+ {"command": "uml.slot.show-type", "params": {"diagram": "$1.id", "object": "$5.id", "feature": "streetNumber", "show": true}}
+]}
+EOF
+cat > "$E/9.30.json" <<'EOF'
+{"label": "Figure 9.30", "steps": [
+ {"command": "uml.package.add", "params": {"name": "Figure 9.30"}},
+ {"command": "diagram.add", "params": {"kind": "uml.structure", "type": "object", "element": "$0.id", "name": "Figure 9.30"}},
+ {"command": "uml.class.add", "params": {"package": "$0.id", "name": "Person"}},
+ {"command": "uml.association.add", "params": {"from": "$2.id", "to": "$2.id"}},
+ {"command": "uml.association.set-end", "params": {"association": "$3.id", "end": 0, "role": "father"}},
+ {"command": "uml.association.set-end", "params": {"association": "$3.id", "end": 1, "role": "son"}},
+ {"command": "uml.object.add", "params": {"package": "$0.id", "name": "Don", "classifiers": ["$2.id"]}},
+ {"command": "uml.object.add", "params": {"package": "$0.id", "name": "Josh", "classifiers": ["$2.id"]}},
+ {"command": "diagram.place", "params": {"diagram": "$1.id", "element": "$6.id", "x": 60, "y": 90, "width": 200}},
+ {"command": "diagram.place", "params": {"diagram": "$1.id", "element": "$7.id", "x": 440, "y": 90, "width": 200}},
+ {"command": "uml.link.add", "params": {"association": "$3.id", "ends": ["$6.id", "$7.id"]}},
+ {"command": "diagram.connect", "params": {"diagram": "$1.id", "element": "$10.id", "source": "$8.id", "target": "$9.id"}}
+]}
+EOF
+cat > "$E/9.31.json" <<'EOF'
+{"label": "Figure 9.31", "steps": [
+ {"command": "uml.package.add", "params": {"name": "Figure 9.31"}},
+ {"command": "diagram.add", "params": {"kind": "uml.structure", "type": "object", "element": "$0.id", "name": "Figure 9.31"}},
+ {"command": "uml.class.add", "params": {"package": "$0.id", "name": "Area"}},
+ {"command": "uml.class.add", "params": {"package": "$0.id", "name": "Window"}},
+ {"command": "uml.attribute.add", "params": {"class": "$3.id", "name": "size", "type": "$2.id"}},
+ {"command": "uml.object.add", "params": {"package": "$0.id", "name": "", "classifiers": ["$3.id"]}},
+ {"command": "uml.object.add", "params": {"package": "$0.id", "name": "medium", "classifiers": ["$2.id"]}},
+ {"command": "uml.slot.set", "params": {"object": "$5.id", "feature": "size", "values": ["$6.id"]}},
+ {"command": "diagram.place", "params": {"diagram": "$1.id", "element": "$5.id", "x": 60, "y": 90, "width": 180}},
+ {"command": "diagram.place", "params": {"diagram": "$1.id", "element": "$6.id", "x": 440, "y": 90, "width": 180}}
+]}
+EOF
+sed -e 's/Figure 9.31/Figure 9.32/' -e '$d' "$E/9.31.json" > "$E/9.32.json"
+cat >> "$E/9.32.json" <<'EOF'
+ ,{"command": "uml.slot.show-path", "params": {"diagram": "$1.id", "object": "$5.id", "feature": "size", "show": true}},
+ {"command": "diagram.resize", "params": {"node": "$8.id", "width": 180, "height": 66}}
+]}
+EOF
+```
+
+Build each figure, undo it and redo it, and compare the texts. `expected.txt` holds the
+specification's own texts as Archforge writes them, with straight quotes, a space on each side of
+the colon, and 9.28's value after `=`:
+
+```sh
+. "$(readlink plan/verify/latest)/evidence/golden.sh"
+cat > "$E/expected.txt" <<'EOF'
+9.28 [["streetName : String = \"S. Crown Street\""]]
+9.29 [["myAddress : Address", "streetName = \"S. Crown Street\"", "streetNumber : Integer = 381"]]
+9.30 [["Don : Person"], ["Josh : Person"], [null, "father", "son"]]
+9.31 [[": Window", "size = medium"], ["medium : Area"]]
+9.32 [[": Window"], ["medium : Area"], [null, null, "size"]]
+EOF
+for f in "${FIGURES[@]}"; do
+  tool batch "$(tr -d '\n' < "$E/$f.json")" > "$E/$f-made.json" || cat "$E/$f-made.json"
+  texts $f >> "$E/built.txt"
+  tool undo '{}'
+  tool diagram_get "{\"diagram\":\"$(made $f 1)\"}" && echo "FAIL: $f is still there"
+  tool redo '{}'
+  texts $f >> "$E/redone.txt"
+done
+diff "$E/expected.txt" "$E/built.txt" && diff "$E/expected.txt" "$E/redone.txt" && echo PASS
+```
+
+No line says `FAIL` and the last one is `PASS`. Undo and redo each answer with the figure's label,
+such as `Figure 9.28`, so a figure is one step, and between them `diagram_get` is refused, as the
+diagram is gone.
+
+Open each *Figure* diagram by a double click on its row in the Diagrams explorer, take
+`$V shot golden-9.28` and so on, and set each beside the specification's figure (§9.8.5, printed
+page 129). Only the house style may differ: the rounded card, *OBJECT* over the
+header, text at the left. No text is cut, and 9.32's line has its open arrow and *size* at medium's
+card. The offscreen screens to compare with are `workspace-object-value`, `workspace-object-slots`,
+`workspace-link-figure`, `workspace-slot-row-figure` and `workspace-slot-path-figure`.
+
+Keep each whole diagram, then save. `save_project` answers with `"saved":true`:
+
+```sh
+. "$(readlink plan/verify/latest)/evidence/golden.sh"
+for f in "${FIGURES[@]}"; do drawn $f > "$E/$f-saved.json"; done
+tool save_project '{}'
+```
+
+Close and reopen the project ([save-and-reopen.md](save-and-reopen.md)), then compare. It prints
+`PASS` five times:
+
+```sh
+. "$(readlink plan/verify/latest)/evidence/golden.sh"
+for f in "${FIGURES[@]}"; do
+  drawn $f > "$E/$f-reopened.json"
+  diff "$E/$f-saved.json" "$E/$f-reopened.json" && echo "$f PASS"
+done
+```
+
+Change one value and save a second version. `texts` gives `streetNumber : Integer = 382`:
+
+```sh
+. "$(readlink plan/verify/latest)/evidence/golden.sh"
+tool uml_slot_set "{\"object\":\"$(made 9.29 5)\",\"feature\":\"streetNumber\",\"values\":[\"382\"]}"
+texts 9.29
+tool save_project '{}'
+```
+
+Compare the two versions. Open Versions (`workspace.explorers.source-control`), click the older of
+the two rows under History (`workspace.versions.row.…`, the newest first), then
+`workspace.version-details.compare`. Choose the newer version for After:
+`workspace.version-compare.after`, then `workspace.version-compare.list.row.1`. The page says
+*1 difference*. Its one row is `382`, marked **C**, and the path under it ends with
+`Figure 9.29 / myAddress : Address / streetNumber = 382`. Take `$V shot golden-compared`.
+
+The test in `apps/archforge/src/offscreen/object_figures.rs` compares the same texts in the suite.
 
 ## Gotchas
 

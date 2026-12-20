@@ -91,10 +91,11 @@ pub(super) fn sample(shell: &mut Shell, screen: Screen) -> Result<(), String> {
             sample_run(shell, "uml.association.set-end", json!({ "association": a, "end": 1, "navigable": true }))?;
         }
     }
+    let called = if screen == Screen::WorkspaceLinkFigure { "Father and son" } else { "Links" };
     let diagram = sample_run(
         shell,
         "diagram.add",
-        json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": package, "name": "Links", "type": archforge_uml::OBJECT_DIAGRAM_TYPE }),
+        json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": package, "name": called, "type": archforge_uml::OBJECT_DIAGRAM_TYPE }),
     )?;
     for (name, class, [x, y, width]) in objects {
         let o = sample_run(shell, "uml.object.add", json!({ "package": package, "name": name, "classifiers": [classes.get(class)] }))?;
