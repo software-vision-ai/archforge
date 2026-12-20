@@ -32,9 +32,9 @@ can't be released again, so the next release always bumps it first.
    `Archforge v<version>`, with every package, `SHA256SUMS` and 104 screenshots: the README
    gallery's 8, which the workflow makes no draft without, and the 96 guide pictures
    of the wiki and the user manual (see [Screenshots](#screenshots)). Its notes are Archforge's own
-   lines (install Dolt first, the macOS package is signed and the Windows packages are not, what
-   isn't available yet) above GitHub's notes from the pull requests merged since the last release:
-   *What's Changed*, *New Contributors* and the *Full Changelog* link.
+   lines (install Dolt first, which packages are signed, what isn't available yet) above GitHub's
+   notes from the pull requests merged since the last release: *What's Changed*, *New Contributors*
+   and the *Full Changelog* link.
 4. **Check it.** Download a package or two, and follow the
    [release checklist](release-checklist.md) in the running app.
 5. **Publish** the draft on GitHub. Publishing creates the tag `v<version>` on the commit that was
@@ -158,14 +158,21 @@ sections that load them.
 
 ## Signing the macOS package
 
-From 0.16.0, the release's disk image is signed with a Developer ID, notarised by Apple and stapled,
-so macOS opens Archforge without a warning. The macOS job's **Sign, notarise and staple the disk
-image** step runs `packaging/macos/package.sh <version> --sign`. The script signs `archforge-cli`
-and then the bundle, both with the hardened runtime, builds the disk image again and signs it. Then
-it sends the image to Apple's notary service and staples Apple's ticket to it. If Apple refuses the
-image, the script prints Apple's log of why and fails. The **Check the disk image** step then checks
-the signatures, the hardened runtime of both executables, Gatekeeper's verdict and the stapled
-ticket.
+No release is signed yet: 0.16.0 and those before it ship the disk image unsigned, so macOS asks
+before it first opens Archforge, as the README says. Once the six secrets below are set, a release's
+disk image is signed with a Developer ID, notarised by Apple and stapled, and macOS opens Archforge
+without a warning. Signing needs no change to the workflow, and the release's notes say by
+themselves whether the macOS package is signed. Three pages say that the packages are not signed,
+and change in the pull request before the first signed release: the README's *Get started*, the
+manual's [introduction](manual/01-introduction.md) and
+[Getting started](manual/02-getting-started.md).
+
+With the secrets set, the macOS job's **Sign, notarise and staple the disk image** step runs
+`packaging/macos/package.sh <version> --sign`. The script signs `archforge-cli` and then the bundle,
+both with the hardened runtime, builds the disk image again and signs it. Then it sends the image to
+Apple's notary service and staples Apple's ticket to it. If Apple refuses the image, the script
+prints Apple's log of why and fails. The **Check the disk image** step then checks the signatures,
+the hardened runtime of both executables, Gatekeeper's verdict and the stapled ticket.
 
 The Windows packages are not signed yet, so Windows SmartScreen asks before it first opens
 Archforge, as the README says.
@@ -178,8 +185,7 @@ secrets are set decides:
 
 | Run | No secret set | All six set | Some set |
 |---|---|---|---|
-| Push to `release` | Fails and names the missing secrets. A release must be signed. | Signed | Fails and names the missing secrets |
-| Run started by hand | Unsigned, with a notice | Signed, and sent to Apple | Fails and names the missing secrets |
+| Push to `release`, or a run started by hand | Unsigned, with a warning | Signed, and sent to Apple | Fails and names the missing secrets |
 
 The secrets are repository secrets (*Settings → Secrets and variables → Actions*). GitHub never
 gives them to a pull request's run from a fork, and the skipped step keeps them from every other

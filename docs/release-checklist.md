@@ -201,13 +201,17 @@ This item uses the package from the draft release, not the build above. One appe
 `archforge-<version>-macos-universal.dmg` from the draft release with a browser. Open it, drag
 Archforge to **Applications**, and open Archforge from **Applications**.
 
-**Expect:** macOS asks only whether you want to open an app downloaded from the internet, and says
-Apple checked it for malicious software. Choose **Open**, and Archforge starts on Home. macOS never
-says it cannot check Archforge, and **System Settings** → **Privacy & Security** offers no **Open
-Anyway**.
+**Expect, when the release's notes say the macOS package is signed:** macOS asks only whether you
+want to open an app downloaded from the internet, and says Apple checked it for malicious software.
+Choose **Open**, and Archforge starts on Home. macOS never says it cannot check Archforge, and
+**System Settings** → **Privacy & Security** offers no **Open Anyway**.
 
-**Covers:** Gatekeeper's check of the signed, notarised and stapled disk image, which only a
-downloaded package shows.
+**Expect, when they say the packages are not signed:** macOS says it cannot check Archforge for
+malicious software and doesn't open it. **System Settings** → **Privacy & Security** names Archforge
+and offers **Open Anyway**. Choose it and confirm, and Archforge starts on Home; after that it opens
+without asking. The steps are the ones the README gives.
+
+**Covers:** Gatekeeper's check of the disk image, which only a downloaded package shows.
 
 ## Keeping this list current
 
