@@ -29,12 +29,13 @@ ran in the window and through the MCP bridge on 2026-12-17, on f85dec2f. Not run
 hover text and German, which window tests in `crates/uml-ui/src/tests/` cover, and the last
 comparison with `workspace-slot-editor`. OD-25, an object's value (AR-926), ran and passed on
 2026-12-18, on 72ff0663. OD-28, data values (AR-949), ran and passed on 2026-12-18, on 5872a237.
-OD-29 (AR-959) is written and not yet run in the window;
-`apps/archforge/tests/uml_window/large_snapshot.rs` covers it in the harness. OD-27, slots as paths
+OD-29 (AR-959) ran and passed on 2026-12-20, on 68adc5e6, in light. Not run there: a window sized
+so that one zoom step passes 10 %, which `apps/archforge/tests/uml_window/large_snapshot.rs` covers,
+and the class diagram's cards dragged on by hand, which an agent placed. OD-27, slots as paths
 (AR-951), ran and passed on 2026-12-20, on 85dd91bf, in light and dark. Not run there: a key held
 down physically, whose repeat the window test covers, an edge left by a merge, a link object drawn
 without its card, and a card shortened by hand on a second diagram. OD-30, the golden run (AR-960),
-is written and not yet run in the window.
+ran and passed on 2026-12-20, on 68adc5e6, in light.
 
 ## Sub-features
 
@@ -496,11 +497,13 @@ Then:
   Person to Person as `K`, an object diagram `S`, then 500 objects `p0` … `p499` of Person, each with
   three `uml.slot.set` values and placed with `diagram.place` at `x = (i % 25) * 340`,
   `y = (i / 25) * 220`, width 260, and 1,000 links, `uml.link.add` with `{"association": K, "ends":
-  [p_i, p_j]}` for j = i + 1 and i + 25, round the end; then `diagram.connect-all` on `S`. Put them in
-  one `$V batch` file of about 3,000 steps rather than 3,000 calls. Open `S` and click
+  [p_i, p_j]}` for j = i + 1 and i + 25, round the end; then `diagram.connect-all` on `S`. Give both
+  ends of `K` the multiplicity `*`, or a problem's badge covers every card. Put the 3,500 steps in
+  `$V batch` files of at most 256 steps, a batch's limit, with the ids that earlier ones gave. Open `S` and click
   `workspace.tools.arrange`. `diagram.get` on `S`: 500 nodes whose extent is no taller than three
   times its width, and none over another; today's layers made one column 260 wide and 132,886 tall.
-  Every card is on the canvas, the minimap's footer reads 10 % or less, and no notice shows.
+  Every card is on the canvas, the minimap's footer reads 10 % or less, and no notice shows. (At 1280
+  points the minimap has room only with a side panel closed.)
   `document.inspect` gives `"undo": "Arrange diagram"`; `engine.undo` once: every card back at its
   place. Redo, save, close and reopen: the cards where arrange put them. Working changes lists layout
   changes only, no model row. Whole diagram again, note the percentage, press `workspace.zoom.in`
