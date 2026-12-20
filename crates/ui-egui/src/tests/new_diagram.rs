@@ -179,7 +179,7 @@ fn a_refused_create_leaves_nothing_behind() {
         let mut h = with_packages(ThemeKind::Light, kinds, &["Sales"]);
         let state = |h: &Harness<'static, Shell>| {
             let s = h.state().session.as_ref().unwrap();
-            (made(h), s.undo_label().map(str::to_string), s.counter())
+            (made(h), s.undo_label().map(str::to_string), s.revision())
         };
         let before = state(&h);
         to_details(&mut h);
@@ -272,4 +272,165 @@ fn a_kind_without_the_hooks_keeps_its_dialog() {
     pick_owner(&mut h, 1);
     click_id(&mut h, "workspace.new-diagram.create");
     assert_eq!(made(&h), names(&["Sales", "Billing"], &["Sales"]));
+}
+
+/// Gives the control `id` the keyboard, as Tab does.
+fn focus(h: &mut Harness<'static, Shell>, id: &str) {
+    h.ctx.memory_mut(|m| m.request_focus(crate::widgets::egui_id(id)));
+    h.run();
+}
+
+/// Whether the control `id` has the keyboard.
+fn has_keyboard(h: &Harness<'static, Shell>, id: &str) -> bool {
+    h.ctx.memory(|m| m.focused()) == Some(crate::widgets::egui_id(id))
+}
+
+/// One press of Enter.
+fn enter(h: &mut Harness<'static, Shell>) {
+    key(h, egui::Key::Enter, egui::Modifiers::NONE);
+}
+
+/// Goes from the first step to the details, over the type for a kind that has types.
+fn on_to_details(h: &mut Harness<'static, Shell>) {
+    click_id(h, "workspace.tabs.add");
+    while h.state().diagrams.new.as_ref().is_some_and(|n| n.step != crate::diagrams::Step::Details) {
+        click_id(h, "workspace.new-diagram.continue");
+    }
+}
+
+/// Whatever a Create is refused for (no name, the new package, the diagram, a kind's own making of
+/// what it is of) and however it is asked for, with the menu of what the diagram is of open or not,
+/// the dialog says why, that menu is closed, and the next letter typed goes into the name.
+#[test]
+fn after_a_refused_create_the_name_has_the_keyboard() {
+    type Ask = fn(&mut Harness<'static, Shell>);
+    let asks: [(&str, Ask); 5] = [
+        ("Enter in the name", |h| {
+            focus(h, "workspace.new-diagram.name");
+            enter(h);
+        }),
+        ("a click on Create", |h| click_id(h, "workspace.new-diagram.create")),
+        ("Enter on Create", |h| {
+            focus(h, "workspace.new-diagram.create");
+            enter(h);
+        }),
+        ("Enter in the name, the menu open", |h| {
+            click_id(h, "workspace.new-diagram.schema");
+            focus(h, "workspace.new-diagram.name");
+            enter(h);
+        }),
+        ("Enter on Create, the menu open", |h| {
+            click_id(h, "workspace.new-diagram.schema");
+            focus(h, "workspace.new-diagram.create");
+            enter(h);
+        }),
+    ];
+    let refusals = [
+        (OUTLINE_THEN_SKETCH, "", "Name the diagram"),
+        (OUTLINE_THEN_SKETCH, "Sales", "Sales"),
+        (UNKNOWN_OUTLINE, "Billing", "test.unknown"),
+        (SKETCH_THEN_OUTLINE, "", "Name the diagram"),
+        (SKETCH_THEN_OUTLINE, "Billing", "the sketch makes no package"),
+    ];
+    for (how, ask) in asks {
+        for (kinds, typed, why) in refusals {
+            let mut h = with_packages(ThemeKind::Light, kinds, &["Sales"]);
+            on_to_details(&mut h);
+            pick_owner(&mut h, 1);
+            type_name(&mut h, typed);
+            ask(&mut h);
+            let edit = h.state().diagrams.new.clone().unwrap_or_else(|| panic!("{how}, {typed:?}: the dialog stays"));
+            assert!(edit.refused.as_ref().is_some_and(|r| r.contains(why)), "{how}, {typed:?}: {:?}", edit.refused);
+            assert_eq!(edit.menu, None, "{how}, {typed:?}: no menu over the refusal");
+            assert!(has_keyboard(&h, "workspace.new-diagram.name"), "{how}, {typed:?}");
+            h.event(egui::Event::Text("!".into()));
+            h.run();
+            assert_eq!(name(&h), format!("{typed}!"), "{how}: typed into the name");
+            assert_eq!(made(&h), names(&["Sales"], &[]), "{how}, {typed:?}: nothing made");
+        }
+    }
+}
+
+/// A letter typed in the frame after the refused Enter is not lost, and the next Enter creates.
+#[test]
+fn typing_goes_on_right_after_a_refused_enter() {
+    let mut h = with_packages(ThemeKind::Dark, OUTLINE_THEN_SKETCH, &["Sales"]);
+    to_details(&mut h);
+    type_name(&mut h, "");
+    h.key_down(egui::Key::Enter);
+    h.key_up(egui::Key::Enter);
+    h.event(egui::Event::Text("Goals".into()));
+    h.run();
+    assert_eq!(name(&h), "Goals");
+    enter(&mut h);
+    assert!(h.state().diagrams.new.is_none(), "{:?}", h.state().diagrams.new);
+    assert_eq!(made(&h), names(&["Sales"], &["Goals"]));
+}
+
+/// Enter held down, or pressed again and again, makes one diagram. Held from the card on, it stops
+/// at the details, which the person has not read yet: the name keeps the keyboard, and Enter
+/// pressed there creates.
+#[test]
+fn enter_held_or_repeated_makes_one_diagram() {
+    let hold = |h: &mut Harness<'static, Shell>| {
+        for _ in 0..8 {
+            h.key_down(egui::Key::Enter);
+        }
+        h.run();
+    };
+    let revision = |h: &Harness<'static, Shell>| h.state().session.as_ref().unwrap().revision();
+    // One diagram, and one undo back to `before`: nothing else was changed, before it or after it.
+    let one_made = |h: &mut Harness<'static, Shell>, before: u64| {
+        assert!(h.state().diagrams.new.is_none());
+        assert_eq!(made(h), names(&["Sales"], &["Sales"]));
+        h.state_mut().session.as_mut().unwrap().undo().unwrap();
+        assert_eq!((made(h), revision(h)), (names(&["Sales"], &[]), before));
+    };
+    // Held from the first card on, then let go.
+    let mut h = with_packages(ThemeKind::Light, OUTLINE_THEN_SKETCH, &["Sales"]);
+    click_id(&mut h, "workspace.tabs.add");
+    hold(&mut h);
+    assert_eq!(h.state().diagrams.new.as_ref().map(|n| (n.step, n.refused.clone())), Some((crate::diagrams::Step::Details, None)));
+    assert!(has_keyboard(&h, "workspace.new-diagram.name"));
+    assert_eq!(made(&h), names(&["Sales"], &[]), "nothing made unread");
+    h.key_up(egui::Key::Enter);
+    // Pressed in the name and held.
+    let before = revision(&h);
+    hold(&mut h);
+    one_made(&mut h, before);
+    // Pressed again and again.
+    let mut h = with_packages(ThemeKind::Light, OUTLINE_THEN_SKETCH, &["Sales"]);
+    to_details(&mut h);
+    let before = revision(&h);
+    for _ in 0..4 {
+        h.key_down(egui::Key::Enter);
+        h.key_up(egui::Key::Enter);
+    }
+    h.run();
+    one_made(&mut h, before);
+    // Held on an empty name, it is refused once and the name keeps the keyboard.
+    let mut h = with_packages(ThemeKind::Light, OUTLINE_THEN_SKETCH, &["Sales"]);
+    to_details(&mut h);
+    type_name(&mut h, "");
+    hold(&mut h);
+    assert_eq!(h.state().diagrams.new.as_ref().and_then(|n| n.refused.clone()).as_deref(), Some("Name the diagram"));
+    assert!(has_keyboard(&h, "workspace.new-diagram.name"));
+    assert_eq!(made(&h), names(&["Sales"], &[]));
+}
+
+/// A row of the menu of what the diagram is of picked with Enter, or the menu closed with Escape,
+/// gives the field the keyboard back, and the dialog stays.
+#[test]
+fn the_closed_menu_gives_its_field_the_keyboard_back() {
+    for (press, owner) in [(egui::Key::Enter, "Billing"), (egui::Key::Escape, "Sales")] {
+        let mut h = with_packages(ThemeKind::Light, OUTLINE_THEN_SKETCH, &["Sales", "Billing"]);
+        to_details(&mut h);
+        focus(&mut h, "workspace.new-diagram.schema");
+        key(&mut h, egui::Key::Space, egui::Modifiers::NONE);
+        focus(&mut h, "workspace.new-diagram.schema.1");
+        key(&mut h, press, egui::Modifiers::NONE);
+        let edit = h.state().diagrams.new.clone().expect("the dialog stays");
+        assert_eq!((edit.menu, edit.owner), (None, owner_named(&h, owner)), "{press:?}");
+        assert!(has_keyboard(&h, "workspace.new-diagram.schema"), "{press:?}");
+    }
 }

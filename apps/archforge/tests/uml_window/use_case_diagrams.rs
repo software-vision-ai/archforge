@@ -249,6 +249,29 @@ fn a_use_case_diagram_is_made_from_the_keyboard() {
     assert_eq!(held(&h).1, [(USE_CASE_DIAGRAM.to_string(), "Sales".to_string())]);
 }
 
+/// For each kind of diagram, Enter on an empty name is refused and the next letters typed go into
+/// the name, so a second Enter makes the diagram, one of it.
+#[test]
+fn a_name_refused_by_enter_is_typed_and_created_without_the_mouse() {
+    for kind in [archforge_er::DIAGRAM_KIND, STRUCTURE_DIAGRAM, USE_CASE_DIAGRAM] {
+        let mut h = with_packages(ThemeKind::Light, &["Sales"]);
+        press(&mut h, "workspace.tabs.add");
+        press(&mut h, &format!("workspace.new-diagram.type.{kind}"));
+        while step(&h).is_some_and(|s| s != Step::Details) {
+            press(&mut h, "workspace.new-diagram.continue");
+        }
+        key(&mut h, egui::Key::A, egui::Modifiers::COMMAND);
+        key(&mut h, egui::Key::Backspace, egui::Modifiers::NONE);
+        key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+        assert_eq!(h.state().diagrams.new.as_ref().and_then(|n| n.refused.as_deref()), Some("Name the diagram"), "{kind}");
+        h.event(egui::Event::Text("Goals".into()));
+        h.run();
+        key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+        assert_eq!(step(&h), None, "{kind}: {:?}", h.state().diagrams.new);
+        assert_eq!(held(&h).1, [(kind.to_string(), "Goals".to_string())]);
+    }
+}
+
 /// Use case diagrams stand in a group of their own in Diagrams, after the structure diagrams, whose
 /// `+` opens New diagram on their details; one whose tab was closed opens again from its row.
 #[test]

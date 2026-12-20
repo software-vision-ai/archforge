@@ -462,9 +462,11 @@ fn free_name(store: &Store) -> String {
 /// the diagram of it, of the type chosen when its kind has types, opened in the centre. A kind that
 /// names the command for a new one
 /// ([`DiagramKind::new_owner_command`](crate::kinds::DiagramKind::new_owner_command)) has both made
-/// in one undo step. A refusal stays in the dialog.
+/// in one undo step. A refusal stays in the dialog, with no menu open over it.
 fn create(shell: &mut Shell) {
-    let Some(edit) = shell.diagrams.new.clone() else { return };
+    let Some(edit) = shell.diagrams.new.as_mut() else { return };
+    edit.menu = None;
+    let edit = edit.clone();
     let name = edit.name.trim().to_string();
     if name.is_empty() {
         if let Some(e) = shell.diagrams.new.as_mut() {
@@ -1223,7 +1225,8 @@ fn go_on_from_kind(shell: &mut Shell) {
 /// The last step: the name for a new diagram of its type, or of its kind for a kind without types,
 /// as the title, the name, what it is of, the refusal in plain words; Back returns to the types, or
 /// to the kinds for a kind without types, with all of it kept, Cancel (or Escape) closes with
-/// nothing made, Create (or Enter) makes it.
+/// nothing made, Create (or Enter in the name) makes it. While the dialog stays after either, the
+/// name has the keyboard: every refusal can be answered there.
 fn details_step(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, paint: &egui::Painter, window: Rect) {
     let Some(kind) = shell.diagrams.new.as_ref().and_then(|n| kind_named(shell, n.kind)) else { return };
     let refused = shell.diagrams.new.as_ref().and_then(|e| e.refused.clone());
@@ -1255,8 +1258,9 @@ fn details_step(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, paint: &egui:
     widgets::record_visible(ui, &mut shell.registry, "workspace.new-diagram.name", "field", field);
     let inner = crate::panels::field_inner(ui, field);
     let Some(edit) = shell.diagrams.new.as_mut() else { return };
+    let name_id = widgets::egui_id("workspace.new-diagram.name");
     let text_edit = egui::TextEdit::singleline(&mut edit.name)
-        .id(widgets::egui_id("workspace.new-diagram.name"))
+        .id(name_id)
         .frame(egui::Frame::NONE)
         .margin(egui::Margin::ZERO)
         .font(types::SMALL.font())
@@ -1279,7 +1283,9 @@ fn details_step(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, paint: &egui:
         paint.rect_stroke(field, 6.0, Stroke::new(1.0, p.focus), StrokeKind::Inside);
     }
     // Enter ends a one-line field's input, so the field has lost the focus in the frame it is pressed.
-    let enter = out.response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+    // Held down since the step before, it ends the input too, but creates nothing.
+    let ended = out.response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+    let enter = ended && crate::menu_bar::press(ui.ctx(), egui::Key::Enter, false);
     // What it is of, the whole width.
     let new_word = shell.session.as_ref().map(|s| kind.new_owner_in(s.doc())).unwrap_or_else(|| kind.new_owner());
     let chosen = match shell.diagrams.new.as_ref().and_then(|e| e.owner) {
@@ -1337,8 +1343,14 @@ fn details_step(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, paint: &egui:
         }
     } else if escape || clicked == Some(1) {
         shell.diagrams.new = None;
-    } else if clicked == Some(0) || (enter && open.is_none()) {
-        create(shell);
+    } else {
+        let asked = clicked == Some(0) || enter;
+        if asked {
+            create(shell);
+        }
+        if (asked || ended) && shell.diagrams.new.is_some() {
+            ui.memory_mut(|m| m.request_focus(name_id));
+        }
     }
 }
 
@@ -1368,7 +1380,8 @@ fn select(shell: &mut Shell, ui: &egui::Ui, p: &Palette, at: egui::Pos2, width: 
     field
 }
 
-/// A menu under `anchor`; gives the index picked, closing on a pick or a click elsewhere.
+/// A menu under `anchor`, the field `id`; gives the index picked, closing on a pick, Escape or a
+/// click elsewhere. The first two give the field the keyboard back.
 fn menu(shell: &mut Shell, ui: &egui::Ui, p: &Palette, anchor: Rect, id: &str, items: &[String]) -> Option<usize> {
     let height = 8.0 + items.len() as f32 * 30.0;
     let r = ux::drop_rect(ui, anchor, anchor.left(), vec2(anchor.width(), height));
@@ -1394,10 +1407,14 @@ fn menu_body(shell: &mut Shell, ui: &egui::Ui, p: &Palette, anchor: Rect, r: Rec
         }
     }
     let outside = ui.input(|i| i.pointer.any_pressed() && !i.pointer.interact_pos().is_some_and(|pos| r.contains(pos) || anchor.contains(pos)));
-    if (picked.is_some() || outside || ui.input(|i| i.key_pressed(egui::Key::Escape)))
+    let back = picked.is_some() || ui.input(|i| i.key_pressed(egui::Key::Escape));
+    if (back || outside)
         && let Some(edit) = shell.diagrams.new.as_mut()
     {
         edit.menu = None;
+    }
+    if back {
+        ui.memory_mut(|m| m.request_focus(widgets::egui_id(id)));
     }
     picked
 }

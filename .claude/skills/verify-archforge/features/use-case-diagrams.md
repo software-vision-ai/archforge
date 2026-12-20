@@ -11,7 +11,8 @@ notes; it shows no element of the model yet.
 - UC-2: the name suggested is the context's, and follows the context chosen until a name is typed.
 - UC-3: Create, by the button or Enter in the name, makes the diagram and opens it. A new package,
   or the project's root in an empty project, is made with it in one undo step; a refused Create
-  makes nothing. Escape and Cancel make nothing, and Back keeps the name and the context.
+  makes nothing and leaves the cursor in the name. Escape and Cancel make nothing, and Back keeps
+  the name and the context.
 - UC-4: use case diagrams stand in the group "UML use case diagrams" of the Diagrams explorer, with
   its own `+`, and open from their rows.
 - UC-5: the canvas has Select, Pan, Note, Link note and the view tools, and no UML tool. Notes are
@@ -50,6 +51,9 @@ package.
   Create: `uml.package.list` has `Support` and one undo takes it back with its diagram. The same
   with `Sales` typed is refused in the dialog (`workspace.new-diagram.notice`), and
   `document.inspect` gives the revision it had before.
+- A refused Enter (UC-3), the same for the other two kinds: empty Name, press Enter ("Name the
+  diagram"), then `app_type` `Goals` without a click: Name reads `Goals`, and Enter creates. Enter
+  held down on a card stops at the details with nothing made.
 - The group (UC-4): click `workspace.explorers.diagrams`; `ui.inspect` lists
   `workspace.diagrams.group.uml.use-case`, its `.add` and a row for each diagram. Close the
   diagram's tab (`workspace.tabs.<id>.close`) and click its row (`workspace.diagrams.row.<id>`): it
