@@ -988,7 +988,7 @@ fn a_nested_card_drawn_past_its_package_is_met_where_it_lies_outside_it() {
 
 /// A slot's path a merge left at another card than its value names, jim's in place of rex's, is kept
 /// but neither drawn nor hit, so no line says `pet` where don's card lists `pet = rex`; a click where
-/// it runs selects no path, and Delete with its value selected changes nothing. `uml.slot.show-path` runs it to rex's card again, its id kept, and it is
+/// it runs selects no path, and Delete with it or its value selected changes nothing. `uml.slot.show-path` runs it to rex's card again, its id kept, and it is
 /// drawn.
 #[test]
 fn a_path_left_at_another_card_is_neither_drawn_nor_hit_until_it_is_mended() {
@@ -1022,14 +1022,21 @@ fn a_path_left_at_another_card_is_neither_drawn_nor_hit_until_it_is_mended() {
     archforge_ui_egui::testing::click(&mut h, at);
     assert!(!h.state().session.as_ref().unwrap().view().selection.contains(&value), "a click where it runs selects no path");
     let value = h.state().session.as_ref().unwrap().doc().uuid(value).unwrap().to_string();
-    h.state_mut().session.as_mut().unwrap().execute("view.select", &json!({ "ids": [value] })).unwrap();
-    h.run();
-    let revision = h.state().session.as_ref().unwrap().revision();
-    key(&mut h, egui::Key::Delete, egui::Modifiers::NONE);
-    assert_eq!(h.state().session.as_ref().unwrap().revision(), revision, "its value selected, Delete takes away no line that is not drawn");
+    let delete = |h: &mut Harness<'static, Shell>, id: &str| {
+        h.state_mut().session.as_mut().unwrap().execute("view.select", &json!({ "ids": [id] })).unwrap();
+        h.run();
+        let revision = h.state().session.as_ref().unwrap().revision();
+        key(h, egui::Key::Delete, egui::Modifiers::NONE);
+        (h.state().session.as_ref().unwrap().revision() - revision, notice(h))
+    };
+    for id in [&value, &path] {
+        assert_eq!(delete(&mut h, id), (0, None), "Delete takes away no line that is not drawn, nor tries to delete the value");
+    }
     run(&mut h, "uml.slot.show-path", show);
     h.run();
     assert_eq!(drawn(&h), (true, true, false), "run to rex again, its id kept");
+    assert_eq!(delete(&mut h, &path), (1, None), "drawn, its line selected by its own id goes as its value's does");
+    assert_eq!(drawn(&h), (false, false, true), "and its value stays");
 }
 
 /// The Link tool between two stacked objects puts the link object's card beside them, where the place

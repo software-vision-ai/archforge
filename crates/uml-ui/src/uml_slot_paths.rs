@@ -110,17 +110,31 @@ pub(crate) fn body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: egui::Rect, mut 
 }
 
 /// Every selected path the open diagram draws taken off it with Delete, Shift held or not, their
-/// values kept: edges, which `diagram.disconnect` takes away, together as one undo step. Any other
-/// element selected beside them stays as it is. Gives whether a path was selected there.
+/// values kept: edges, which `diagram.disconnect` takes away, together as one undo step. A path is
+/// selected by its value, or by its own edge, as an agent may select it. Any other element selected
+/// beside them stays as it is, and so does the value of a path the diagram does not draw, which Delete
+/// on the canvas never takes from the model. Gives whether a slot's value was selected.
 pub(crate) fn remove_selected(cx: &mut Ctx) -> bool {
-    let Some((_, d)) = crate::uml_stereotypes::open_class_diagram(cx) else { return false };
+    let open = crate::uml_stereotypes::open_class_diagram(cx);
     let Some(session) = cx.session.as_ref() else { return false };
-    let store = session.doc();
-    let paths: Vec<Obj> = session.view().selection.iter().copied().filter(|o| slot_paths::is_drawn(store, d, *o)).collect();
+    let (store, selection) = (session.doc(), &session.view().selection);
+    let values = |selection: &[Obj]| {
+        let mut values = crate::uml_sets::elements(store, selection);
+        values.retain(|o| store.container(*o).ok().flatten().is_some_and(|(_, prop)| prop == archforge_uml::slot::VALUE));
+        values
+    };
+    if values(selection).is_empty() {
+        return false;
+    }
+    let Some((_, d)) = open else { return true };
+    // A line of another diagram never stands for this one's.
+    let elsewhere = |o: &Obj| store.class_of(*o).ok() == Some(archforge_diagram::EDGE) && archforge_diagram::diagram_of(store, *o) != Some(d);
+    let mut paths = values(&selection.iter().copied().filter(|o| !elsewhere(o)).collect::<Vec<_>>());
+    paths.retain(|v| slot_paths::is_drawn(store, d, *v));
     let edges = paths.iter().flat_map(|v| archforge_diagram::commands::edges_showing(store, d, *v));
     let edges: Vec<String> = edges.filter_map(|e| store.uuid(e).ok()).map(|e| e.to_string()).collect();
     let said = match paths.as_slice() {
-        [] => return false,
+        [] => return true,
         [v] => fmt(&tr("{name} taken off the diagram; its value stays"), &[("name", &words(store, *v).map(|w| w.name).unwrap_or_default())]),
         several => {
             let n = u64::try_from(several.len()).unwrap_or(u64::MAX);

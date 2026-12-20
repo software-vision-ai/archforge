@@ -594,7 +594,8 @@ fn a_value_given_by_its_id_keeps_its_path_among_two_alike() {
     assert_eq!(held(&s), [first, second], "each value at its own place");
     assert_eq!(edge_of(&s, second), [kept], "the one given by its id keeps its path");
     let moved = edge_of(&s, first);
-    assert_eq!(moved.iter().map(|e| ends_shown(s.doc(), *e)[1].clone()).collect::<Vec<_>>(), [w.small.clone()], "the other's runs to small now");
+    assert_eq!(moved.len(), 1);
+    assert_eq!(ends_shown(s.doc(), moved[0])[1], w.small, "the other's runs to small now");
     one_step(&mut s, "uml.slot.set", json!({ "object": w.window, "feature": "panes", "values": [other] }));
     assert_eq!(held(&s), [second], "the second stays, the first goes");
     assert_eq!(paths(&s, &w.d), [kept], "with its path, the first's gone with it");
