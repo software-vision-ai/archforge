@@ -2979,10 +2979,10 @@ that value on the card again; the attribute's other values keep their lines.
 <!-- picture: workspace-slot-path-properties light | The path of size selected: Properties say Slot size of : Window, Slot as a path · to medium : Area · this diagram, with the rows Object : Window and Value medium : Area, and Show as path on this diagram ticked -->
 
 Delete, or ⇧⌫, on the selected lines takes them all off this diagram in one step, and the values
-stay. The card lists the values again and grows to show them, as it does whenever such a line goes.
-What else you selected stays selected, and the next Delete is for it; with nothing else selected, the
-object that has the value is. When a card is selected too, the first Delete takes the card off, and
-the next one the lines. Delete never removes a value from the model.
+stay. The card lists the values again and grows to show them, as it does whenever such a line goes
+and its value stays. What else you selected stays selected, and the next Delete is for it; with
+nothing else selected, nothing is. When a card is selected too, the first Delete takes the card off,
+and the next one the lines. Delete never removes a value from the model.
 
 A merge can leave a line ending at another object than its value names, or two lines for one value.
 A line that ends at the wrong object is not drawn, and the card lists the value again, as high as it

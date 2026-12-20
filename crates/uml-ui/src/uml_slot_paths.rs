@@ -8,8 +8,6 @@
 //! slot's other values keep their paths either way.
 //! Delete takes the path off the diagram and keeps the value, Shift held or not.
 
-use std::collections::BTreeSet;
-
 use archforge_mof::{Obj, Store, Uuid};
 use archforge_uml::{objects, slot_paths};
 use egui::accesskit::{Role, Toggled};
@@ -116,10 +114,10 @@ pub(crate) fn body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: egui::Rect, mut 
 /// Every selected path the open diagram draws taken off it with Delete, Shift held or not, their
 /// values kept: edges, which `diagram.disconnect` takes away, together as one undo step. A path is
 /// selected by its value, or by its own edge, as an agent may select it. What else is selected stays as
-/// it is and stays selected, so the next Delete is for it; with nothing else selected, the objects whose
-/// cards list the values again are, as the check in Properties leaves them. False when the open diagram
-/// draws no selected value: the key is then the shell's, for the rest of the selection, and takes no
-/// slot's value from the model ([`is_value`]).
+/// it is and stays selected, so the next Delete is for it; with nothing else selected, nothing is, so a
+/// key held or pressed again takes no object's card away. False when the open diagram draws no selected
+/// value: the key is then the shell's, for the rest of the selection, and takes no slot's value from the
+/// model ([`is_value`]).
 pub(crate) fn remove_selected(cx: &mut Ctx) -> bool {
     let open = crate::uml_stereotypes::open_class_diagram(cx);
     let Some((session, (_, d))) = cx.session.as_ref().zip(open) else { return false };
@@ -149,8 +147,6 @@ pub(crate) fn remove_selected(cx: &mut Ctx) -> bool {
             trn("{n} path taken off the diagram; its value stays", "{n} paths taken off the diagram; their values stay", n)
         }
     };
-    let owners: BTreeSet<Obj> = values.iter().filter_map(|v| slot_paths::ends(store, *v)).map(|(owner, _)| owner).collect();
-    let owners: Vec<Uuid> = owners.into_iter().filter_map(|o| store.uuid(o).ok()).collect();
     let edges = values.iter().flat_map(|v| archforge_diagram::commands::edges_showing(store, d, *v));
     let edges: Vec<String> = edges.filter_map(|e| store.uuid(e).ok()).map(|e| e.to_string()).collect();
     let Some(session) = cx.session.as_mut() else { return false };
@@ -171,10 +167,10 @@ pub(crate) fn remove_selected(cx: &mut Ctx) -> bool {
     });
     // A note linked to a path went with it.
     rest.retain(|id| cx.session.as_ref().is_some_and(|s| s.doc().by_uuid(*id).is_some()));
-    match if rest.is_empty() { owners } else { rest }.as_slice() {
+    match rest.as_slice() {
         [one] => panels::select_element_cx(cx, *one),
-        several => {
-            let ids: Vec<String> = several.iter().map(Uuid::to_string).collect();
+        none_or_several => {
+            let ids: Vec<String> = none_or_several.iter().map(Uuid::to_string).collect();
             if let Err(e) = run_cx(cx, "view.select", json!({ "ids": ids })) {
                 cx.panels.notice = Some(e);
             }

@@ -1,7 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_diagram::figure::{EndMark, Line};
-use archforge_diagram::{DIAGRAM, EDGE, Notation, ProjectView, edge};
+use archforge_diagram::{DIAGRAM, EDGE, NODE, Notation, ProjectView, edge};
 use archforge_engine::{CommandError, EngineError, Options, Reason, Session, SlotRule};
 use archforge_mof::{CompositeSlabs, Obj, Store, Uuid, Value, rows};
 use archforge_uml::{ALONE, INSTANCE_VALUE, STRUCTURE_DIAGRAM, UmlNotation, figures, registry, slot_paths};
@@ -974,8 +974,8 @@ fn with_more_edges(s: &S, w: &Window, others: &[&str], first: bool) -> S {
 
 /// A merge may leave several edges of one value on a diagram, one at each side's card. Drawing the slot,
 /// or setting it as it is, leaves one, its path: one that joins the value's cards already, whatever comes
-/// before it, its id and bends kept, the notes linked to the others linked to it, each once; and with no
-/// such one, one of the others, run between them.
+/// before it, its id and bends kept, the notes linked to the others linked to it, each once; with no such
+/// one, one of the others, run between them; and none where the value's object is off the diagram.
 #[test]
 fn one_edge_of_a_value_is_left_on_a_diagram() {
     let mut s = session();
@@ -1017,17 +1017,17 @@ fn one_edge_of_a_value_is_left_on_a_diagram() {
         }
         // Every one left at small's card: the first is run to medium's, the other goes.
         let mut s = with_more_edges(&s, &w, &[&small_card], false);
-        let st_path = obj(s.doc(), &path);
         assert_eq!(paths(&s, &w.d).len(), 2);
         s = reopened_with(&s, |st| st.set(obj(st, &path), edge::TARGET, Value::Ref(obj(st, &small_card))).unwrap());
-        assert!(st_path != archforge_mof::Obj(0));
+        let mut off = reopened(&s);
         one_step(&mut s, cmd, given.clone());
         let [left] = paths(&s, &w.d)[..] else { panic!("{cmd}: one edge") };
         assert_eq!(ends_shown(s.doc(), left), [w.window.clone(), w.medium.clone()], "{cmd}: run to medium's card");
-        // With medium off the diagram, a set or a path shown takes both away.
-        let mut s = reopened(&s);
-        run(&mut s, "diagram.unplace", json!({ "nodes": [w.cards[1]] }));
-        assert_eq!(paths(&s, &w.d).len(), 0);
+        // The same two with medium's card off the diagram, which leaves them where they are: both go.
+        run(&mut off, "diagram.unplace", json!({ "nodes": [w.cards[1]] }));
+        assert_eq!(paths(&off, &w.d).len(), 2, "{cmd}: both at small's card still");
+        one_step(&mut off, cmd, given.clone());
+        assert_eq!((paths(&off, &w.d), rows(&off, &w.window, &w.d)), (vec![], vec!["size = medium".to_string()]), "{cmd}: neither left");
     }
 }
 
@@ -1142,6 +1142,17 @@ fn all_nodes(got: &Json) -> Vec<Json> {
     all
 }
 
+/// The paths `d` draws that end at a card nested in another, each with its value and the node its card is
+/// nested in.
+fn nested_paths(s: &S, d: &str) -> Vec<[Obj; 3]> {
+    let st = s.doc();
+    let held_in = |e: Obj, side| {
+        let (up, _) = st.container(st.get(e, side).unwrap().as_ref().unwrap()).unwrap().unwrap();
+        (st.class_of(up).ok() == Some(NODE)).then(|| [e, st.get(e, edge::ELEMENT).unwrap().as_ref().unwrap(), up])
+    };
+    paths(s, d).into_iter().flat_map(|e| [edge::SOURCE, edge::TARGET].into_iter().filter_map(move |side| held_in(e, side))).collect()
+}
+
 /// The ids `uml.slot.list` gives the values of `feature` of the object `o` themselves.
 fn own_ids(s: &mut S, o: &str, feature: &str) -> Vec<String> {
     let list = answer(s, "uml.slot.list", json!({ "object": o }));
@@ -1169,10 +1180,12 @@ fn paths_hold(s: &mut S, diagrams: &[String], step: &str) {
 
 /// Commands that draw, move and take away slots' paths, in any order: each is refused and changes
 /// nothing, or is one step undone and redone exactly, and after it, its undo and its redo what
-/// `paths_hold` says holds. Two Windows, each with a size, panes and a title, three Areas, one nested
-/// in a package's card, on two diagrams.
+/// `paths_hold` says holds. Two Windows, each with a size, panes and a title, three Areas and a package
+/// whose card others are nested in, on two diagrams; among the steps some take that card with a path to a
+/// card in it, the value staying.
 #[test]
 fn slot_paths_hold_through_any_sequence_of_commands() {
+    let mut taken_with_the_package = 0;
     for seed in 1..=12u64 {
         let mut rng = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
         let mut s = session();
@@ -1185,6 +1198,13 @@ fn slot_paths_hold_through_any_sequence_of_commands() {
         let second = run(&mut s, "diagram.add", json!({ "kind": STRUCTURE_DIAGRAM, "element": w.shapes, "name": "Second" }));
         let (diagrams, holders, areas) = ([w.d.clone(), second], [w.window.clone(), other], [w.medium.clone(), w.small.clone(), large]);
         let everything: Vec<&String> = holders.iter().chain(&areas).chain([&inner]).collect();
+        for d in &diagrams {
+            let package = json!({ "diagram": d, "element": inner, "x": 600, "y": 400, "width": 800, "height": 600 });
+            let package = run(&mut s, "diagram.place", package);
+            for (i, area) in areas[1..].iter().enumerate() {
+                run(&mut s, "diagram.place", json!({ "diagram": d, "element": area, "x": 40 + 300 * i, "y": 80, "parent": package }));
+            }
+        }
         for step in 0..150 {
             let (d, o, a, b) = (rng.pick(&diagrams).clone(), rng.pick(&holders).clone(), rng.pick(&areas).clone(), rng.pick(&areas).clone());
             let objects = ["size", "panes"];
@@ -1192,7 +1212,9 @@ fn slot_paths_hold_through_any_sequence_of_commands() {
             let placed = all_nodes(&answer(&mut s, "diagram.get", json!({ "diagram": d })));
             let nodes: Vec<String> = placed.iter().map(|n| n["id"].as_str().unwrap().to_string()).collect();
             let edges: Vec<String> = paths(&s, &d).into_iter().map(|e| id_of(s.doc(), e)).collect();
-            let (cmd, given) = match rng.below(20) {
+            let package = placed.iter().find(|n| n["element"] == json!(inner)).map(|n| n["id"].as_str().unwrap());
+            let nested = nested_paths(&s, &d);
+            let (cmd, given) = match rng.below(23) {
                 0..=5 => ("uml.slot.show-path", json!({ "diagram": d, "object": o, "feature": feature, "show": rng.below(4) > 0 })),
                 6 => match own_ids(&mut s, &o, "panes") {
                     held if held.is_empty() => continue,
@@ -1206,22 +1228,38 @@ fn slot_paths_hold_through_any_sequence_of_commands() {
                 11 => ("uml.slot.set", json!({ "object": o, "feature": "title", "values": ["Main"] })),
                 12 => ("uml.slot.clear", json!({ "object": o, "feature": *rng.pick(&["size", "panes", "title"]) })),
                 13..=15 => {
-                    let place = json!({ "diagram": d, "element": *rng.pick(&everything), "x": rng.below(8) * 150, "y": rng.below(8) * 100 });
+                    let element = *rng.pick(&everything);
+                    let mut place = json!({ "diagram": d, "element": element, "x": rng.below(8) * 150, "y": rng.below(8) * 100 });
+                    if let Some(package) = package.filter(|_| *element != inner && rng.below(3) > 0) {
+                        place["parent"] = json!(package);
+                    }
                     ("diagram.place", place)
                 }
                 16 if !nodes.is_empty() => ("diagram.unplace", json!({ "nodes": [rng.pick(&nodes)] })),
                 17 if !edges.is_empty() => ("diagram.disconnect", json!({ "edge": rng.pick(&edges) })),
                 18 => ("uml.object.move", json!({ "object": a, "package": if rng.below(2) == 0 { &inner } else { &w.shapes } })),
+                // Nested cards are few, so their package's goes a step of its own often enough to take some.
+                20 if !nested.is_empty() => ("diagram.unplace", json!({ "nodes": [package] })),
+                // A Window's card no taller than its rows, so that a row that comes back needs room.
+                21 | 22 => {
+                    let Some(n) = placed.iter().find(|n| n["element"] == json!(o)) else { continue };
+                    let height = figures::own_card(s.doc(), obj(s.doc(), &o), obj(s.doc(), &d)).unwrap().height();
+                    ("diagram.resize", json!({ "node": n["id"], "width": n["width"], "height": height }))
+                }
                 19 if rng.below(3) == 0 => ("element.remove", json!({ "ids": [*rng.pick(&everything)] })),
                 _ => continue,
             };
             let said = format!("seed {seed}, step {step}: {cmd} {given}");
             let before = picture(s.doc());
             let revision = s.revision();
-            if s.execute(cmd, &given).is_err() {
+            if let Err(e) = s.execute(cmd, &given) {
+                assert!(!e.to_string().contains("refit "), "{e}: {said}");
                 assert!(picture(s.doc()) == before, "refused, and changed something: {said}");
                 continue;
             }
+            let st = s.doc();
+            taken_with_the_package +=
+                usize::from(nested.iter().any(|[e, v, package]| [e, v, package].map(|o| st.is_alive(*o)) == [false, true, false]));
             paths_hold(&mut s, &diagrams, &said);
             if s.revision() == revision {
                 assert!(picture(s.doc()) == before, "no undo step, and changed something: {said}");
@@ -1239,4 +1277,5 @@ fn slot_paths_hold_through_any_sequence_of_commands() {
             }
         }
     }
+    assert!(taken_with_the_package >= 10, "the steps reach paths to nested cards: {taken_with_the_package}");
 }

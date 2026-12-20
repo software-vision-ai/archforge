@@ -132,34 +132,35 @@ OD-29 (AR-959) is written and not yet run in the window;
   two objects writes its name, `: frames`, while the path is drawn, though no end of it is adorned,
   cut to stay clear of the two cards where they stand close. Selected, the path's Properties say
   *Slot size of : Window*; Delete takes every selected path off in one step and keeps the values,
-  and what else is selected stays so for the next Delete, else the paths' objects are selected; a
-  value not drawn takes no Delete from a link selected beside it and never goes itself. A value set
-  to another object on the diagram keeps its path's edge, labels and style; a value kept keeps its
-  paths, one taken off staying off, and keeps its path, bends and labels when given in another order
-  or when the value before it is removed. Taking the path off grows the object's card on that
-  diagram to show the row again, as does removing the package whose card holds the named object's; a
-  card of the object shortened by hand on another diagram keeps its height. A link object's card,
-  sized by its own rows, narrows and shortens as a path takes a row off it and follows its rows back
-  once the path goes, by `uml.slot.show-path`, Delete or its target's card taken off. A link object
-  drawn without its card, no end adorned, writes `: Frame` on its line while the path joins its
-  objects, and nothing once its card is placed on the diagram. Two attributes of one name from two
-  classes, both drawn as paths, say `Framed::size` and `Sized::size` at their arrows, as the card's
-  rows, the paths' Properties and the toast of Delete do; with one drawn, the row left keeps its
-  name, `^Sized::size`. An attribute that is not unique holding medium twice, both drawn: the first
-  value's remove in Slots keeps the second's line where it was, with its bend. Taking one of two
-  paths off reads in Compare by its own value, `panes = small`, and leaves the attribute's check in
-  Slots with a dash; a click draws the other again and keeps the first's line. A path taken off, its
-  value still selected, says *Slot · model*, never *this diagram*. Of two paths of panes, unticking
-  *Show as path on this diagram* in one path's Properties takes that path alone off, the other kept
-  with its bend; ticked again with that value selected, it draws that value alone. A path edge a
-  merge left at another card is not drawn, a click where it runs selects nothing, Appearance offers
-  no look for it, the card lists the row again, drawn high enough for it, and `uml.slot.list` names
-  no path, until `uml.slot.set`, `uml.slot.show-path` or *Show as path on this diagram* on the slot
-  runs it to the card its value names, or takes it away where that card is off the diagram; of two
-  edges of one value the one drawn is left, with the other's note links. Saved and reopened, the
-  path is back; a comparison lists it as the diagram's change alone, *size = medium*. Agents switch
-  it with `uml_slot_show_path`, and `diagram_get` gives the path as an edge of the value, `texts`
-  `[null, "size"]`, and the link's `title` `: frames`.
+  and what else is selected stays so for the next Delete, else nothing is, so Delete held or pressed
+  again, with Shift or without, takes no card off and opens no dialog; a value not drawn takes no
+  Delete from a link selected beside it and never goes itself. A value set to another object on the
+  diagram keeps its path's edge, labels and style; a value kept keeps its paths, one taken off
+  staying off, and keeps its path, bends and labels when given in another order or when the value
+  before it is removed. Taking the path off grows the object's card on that diagram to show the row
+  again, as does removing the package whose card holds the named object's while the object itself is
+  in another package; a card of the object shortened by hand on another diagram keeps its height. A
+  link object's card, sized by its own rows, narrows and shortens as a path takes a row off it and
+  follows its rows back once the path goes, by `uml.slot.show-path`, Delete or its target's card
+  taken off. A link object drawn without its card, no end adorned, writes `: Frame` on its line
+  while the path joins its objects, and nothing once its card is placed on the diagram. Two
+  attributes of one name from two classes, both drawn as paths, say `Framed::size` and `Sized::size`
+  at their arrows, as the card's rows, the paths' Properties and the toast of Delete do; with one
+  drawn, the row left keeps its name, `^Sized::size`. An attribute that is not unique holding medium
+  twice, both drawn: the first value's remove in Slots keeps the second's line where it was, with
+  its bend. Taking one of two paths off reads in Compare by its own value, `panes = small`, and
+  leaves the attribute's check in Slots with a dash; a click draws the other again and keeps the
+  first's line. A path taken off, its value still selected, says *Slot · model*, never *this
+  diagram*. Of two paths of panes, unticking *Show as path on this diagram* in one path's Properties
+  takes that path alone off, the other kept with its bend; ticked again with that value selected, it
+  draws that value alone. A path edge a merge left at another card is not drawn, a click where it
+  runs selects nothing, Appearance offers no look for it, the card lists the row again, drawn high
+  enough for it, and `uml.slot.list` names no path, until `uml.slot.set`, `uml.slot.show-path` or
+  *Show as path on this diagram* on the slot runs it to the card its value names, or takes it away
+  where that card is off the diagram; of two edges of one value the one drawn is left, with the
+  other's note links. Saved and reopened, the path is back; a comparison lists it as the diagram's
+  change alone, *size = medium*. Agents switch it with `uml_slot_show_path`, and `diagram_get` gives
+  the path as an edge of the value, `texts` `[null, "size"]`, and the link's `title` `: frames`.
 - OD-28: a data type's value, given field by field (AR-949). The card writes `home = (street = "…",
   city = "…")`; Properties list a line for each field under the attribute's line, stood in, and
   `Add value` makes one. Edits keep every id; what takes the value, its slot or its object away takes
@@ -455,10 +456,12 @@ Then:
   toggled mixed), and a click draws the path to small again in one step, the path to medium keeping
   its id. Select the path of size, then take it off with `uml.slot.show-path` `"show": false`:
   Properties say *Slot · model* under *Slot size of : Window*. Compare with the offscreen screens
-  `workspace-slot-path`, `-properties`, `-check` and `-mixed`. Delete beside other things: select
-  the path and the link (`$V app view.select` with both ids) and press Delete twice: first the path
-  goes and the link stays selected, then the link goes. With the path off again, select its value
-  and a link and press Delete once: the link goes, `uml.slot.list` still gives the value. The
+  `workspace-slot-path`, `-properties`, `-check` and `-mixed`. Delete held: with the path alone
+  selected, hold Delete for a second, then the same with ⇧Delete: the path goes in one undo step,
+  the Window object's card stays and no dialog opens; undo each time. Delete beside other things:
+  select the path and the link (`$V app view.select` with both ids) and press Delete twice: first
+  the path goes and the link stays selected, then the link goes. With the path off again, select its
+  value and a link and press Delete once: the link goes, `uml.slot.list` still gives the value. The
   value's id for `uml.slot.show-path` is `values[0].value` in `uml.slot.list`.
 - Data values (OD-28). With don of Person and his card on `D`, add the data type
   `$V exec uml.data-type.add "{\"package\":\"$P\",\"name\":\"Address\"}"` as `A`, its attributes

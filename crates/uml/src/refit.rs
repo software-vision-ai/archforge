@@ -263,9 +263,9 @@ fn fit_reached(store: &mut Store, at: usize) -> Result<(), CommandError> {
 
 /// The cards, in the state before a change, of the objects whose slots' values had an edge the change
 /// took away or moved (AR-951), each with the height its own rows asked then: the row a path said, or one
-/// left at another card left past the card's node, may be the card's own again, whatever took the edge,
-/// the card it ran to or one that card was nested in, the object it named, or the edge alone. A link
-/// object's card is none of them, as it follows its rows by its own rule ([`asked`]).
+/// left at another card left past the card's node, is the card's own again where the value stays, whatever
+/// took the edge, the card it ran to, one that card was nested in, or the edge alone. A link object's
+/// card is none of them, as it follows its rows by its own rule ([`asked`]).
 fn left_by_paths(store: &Store, touched: &Touched) -> Vec<(Obj, f32)> {
     let mut held = BTreeSet::new();
     for e in &touched.own {

@@ -1377,27 +1377,30 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   id, with `texts` `[null, "size"]`, the attribute named as the card's row names it, `Framed::size`,
   where the object has two attributes of one name. Given a `diagram`, `uml_slot_list` lists each
   attribute's `paths` on that diagram. `uml_slot_show_path` is refused, each with its reason, when
-  no value asked for names an object the diagram shows, when the object has no such `value` for the
-  attribute, for an end of a link object, which the link's line shows, and when the diagram does not
-  show the object. Drawing a path changes only the diagram: no value changes, and one undo takes it
-  back. `diagram_disconnect` on a path's edge takes it off the diagram and keeps the value. Whatever
-  takes a path away, `show` false, the named object's node taken off, or the object or a package
-  that holds it removed, the node of the object that has the value grows on that diagram to show the
-  row that comes back, and no other node does; a link object's node takes the size its rows ask,
-  both ways. Each value's paths follow that value alone when `uml_slot_set` sets the attribute
-  again: a value kept keeps the paths it had, wherever it is given in the list, so a path taken off
-  stays off and a value removed beside it takes no other value's path. Of two values that say the
-  same, give the one to keep as `{"id": …}` alone, with the value's own id, its `value` in
-  `uml_slot_list` and its path's `element`; otherwise the first that says the same is kept. A value
-  set to another object keeps its edge, with its id, labels and style, moved onto that object's
-  node, or loses it where the diagram does not show that object; and a value added after another is
-  drawn where the value before it is drawn. Clearing the attribute, or removing the object named or
-  the object itself, takes the path too. A merge can leave a path's edge at another object's node
-  than its value names, or two edges of one value: an edge at the wrong node is not drawn, its
-  `texts` are null and no `paths` list it, until `uml_slot_show_path` or `uml_slot_set` on the
-  attribute runs it to the right node, or takes it away where the diagram does not show the object
-  named. Either leaves one edge of each value on a diagram, with the notes linked to the others
-  linked to it. `diagram_connect` and `diagram_connect_all` never draw a path.
+  no value asked for names an object the diagram shows, unless a merge left an edge of one there,
+  which the call takes away, when the object has no such `value` for the attribute, for an end of a
+  link object, which the link's line shows, and when the diagram does not show the object. Drawing a
+  path changes only the diagram: no value changes, and one undo takes it back. `diagram_disconnect`
+  on a path's edge takes it off the diagram and keeps the value. Where a path goes and its value
+  stays, the node of the object that has the value grows on that diagram to show the row that comes
+  back, and no other node does: with `show` false or `diagram_disconnect`, with the named object's
+  node taken off, and with a package removed whose node holds the named object's node while the
+  object itself is in another package. Removing the named object removes the value too, so no row
+  comes back. A link object's node takes the size its rows ask, both ways. Each value's paths follow
+  that value alone when `uml_slot_set` sets the attribute again: a value kept keeps the paths it
+  had, wherever it is given in the list, so a path taken off stays off and a value removed beside it
+  takes no other value's path. Of two values that say the same, give the one to keep as `{"id": …}`
+  alone, with the value's own id, its `value` in `uml_slot_list` and its path's `element`; otherwise
+  the first that says the same is kept. A value set to another object keeps its edge, with its id,
+  labels and style, moved onto that object's node, or loses it where the diagram does not show that
+  object; and a value added after another is drawn where the value before it is drawn. Clearing the
+  attribute, or removing the object named or the object itself, takes the path too. A merge can
+  leave a path's edge at another object's node than its value names, or two edges of one value: an
+  edge at the wrong node is not drawn, its `texts` are null and no `paths` list it, until
+  `uml_slot_show_path` or `uml_slot_set` on the attribute runs it to the right node, or takes it
+  away where the diagram does not show the object named. Either leaves one edge of each value on a
+  diagram, with the notes linked to the others linked to it. `diagram_connect` and
+  `diagram_connect_all` never draw a path.
 - **Links**: `uml_link_add` joins objects along an association, binary or n-ary, one object at
   each end: `ends` lists the objects by id in the order of the association's ends, or as
   `{end, object}` items, the end by its place from 0 or its id. Each object is an instance of its

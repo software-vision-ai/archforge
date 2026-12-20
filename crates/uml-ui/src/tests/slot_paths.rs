@@ -174,8 +174,8 @@ fn the_slot_editor_offers_the_path_only_where_one_can_be_drawn() {
 }
 
 /// Delete on a selected path takes it off the diagram, Shift held or not, as one undo step, and the
-/// value stays, its object selected; with no path selected, a value the diagram does not draw among
-/// them, UML leaves Delete to the shell.
+/// value stays, nothing selected for the next press; with no path selected, a value the diagram does not
+/// draw among them, UML leaves Delete to the shell.
 #[test]
 fn delete_takes_a_path_off_the_diagram_and_keeps_its_value() {
     for shift in [false, true] {
@@ -186,7 +186,7 @@ fn delete_takes_a_path_off_the_diagram_and_keeps_its_value() {
         let was = revision(&tc);
         assert!(tc.cx(|cx| UmlUi.canvas_delete(cx, shift)), "UML takes the key");
         assert_eq!((paths(&tc, &made), revision(&tc)), (0, was + 1), "one step, shift {shift}");
-        assert_eq!(selected(&tc), [made["window"]], "its object selected, whose card lists the value again");
+        assert_eq!(selected(&tc), Vec::<Uuid>::new(), "nothing selected, so the next press takes nothing");
         assert_eq!(size_values(&mut tc, &made), said, "the value stays");
         tc.session.as_mut().unwrap().undo().unwrap();
         assert_eq!(paths(&tc, &made), 1, "undone, the path is back");

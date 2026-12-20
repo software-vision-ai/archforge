@@ -1099,15 +1099,14 @@ fn deletes(selected: &[&'static str], shift: bool, presses: usize) -> Vec<([bool
 
 /// Delete takes the selected paths off the diagram, one undo step for them all, and the next press is
 /// for what else is selected, which stays selected: a link goes from the model, as it does alone. With
-/// nothing else, the object whose card lists the value again is selected. With a card selected the card
-/// goes first, as ever, and the path by the next press. A value the diagram does not draw takes no
+/// nothing else, nothing is. With a card selected the card goes first, as ever, and the path by the next press. A value the diagram does not draw takes no
 /// press: alone nothing happens, and a link beside it goes. Whatever is selected and Shift held or not,
 /// the value stays in the model and another diagram's path on it.
 #[test]
 fn delete_takes_paths_off_and_goes_on_to_the_rest_of_the_selection() {
     let (kept, off, unlinked) = ([true, true, true, true], [true, false, true, true], [true, false, true, false]);
     for shift in [false, true] {
-        assert_eq!(deletes(&["value"], shift, 1), [(off, vec!["don"], 1, None, false)], "a path, shift {shift}");
+        assert_eq!(deletes(&["value"], shift, 1), [(off, vec![], 1, None, false)], "a path, shift {shift}");
         assert_eq!(deletes(&["value", "undrawn"], shift, 2), vec![(off, vec!["value"], 0, None, false); 2], "an undrawn value, shift {shift}");
     }
     for selected in [["value", "link"], ["link", "value"]] {
@@ -1126,6 +1125,43 @@ fn delete_takes_paths_off_and_goes_on_to_the_rest_of_the_selection() {
     assert_eq!((path.0, path.1.as_slice(), path.2), (off, &["jim"][..], 1), "then the path");
     let [asked] = &deletes(&["value", "jim"], true, 1)[..] else { panic!("one press") };
     assert_eq!((asked.0, asked.2, asked.4), (kept, 0, true), "Shift held, the card's object asked about");
+}
+
+/// Delete, Shift held or not, pressed three times or held so that the key repeats, with a path alone
+/// selected, takes the path off in one undo step and does nothing more: nothing is selected for the next
+/// press, so don's card and its other lines stay on the diagram, don stays in the model and no dialog asks
+/// about him.
+#[test]
+fn delete_repeated_on_a_path_takes_the_path_alone() {
+    for (shift, held) in [(false, false), (false, true), (true, false), (true, true)] {
+        let (mut h, ids) = with_a_path();
+        let said = format!("shift {shift}, held {held}");
+        let modifiers = if shift { egui::Modifiers::SHIFT } else { egui::Modifiers::NONE };
+        let on = |h: &Harness<'static, Shell>, id: &str| {
+            let st = h.state().session.as_ref().unwrap().doc();
+            st.by_uuid(archforge_mof::Uuid::parse(&ids[id]).unwrap()).is_some_and(|o| st.is_alive(o))
+        };
+        h.state_mut().session.as_mut().unwrap().execute("view.select", &json!({ "ids": [ids["value"]] })).unwrap();
+        h.state_mut().canvas.focused = true;
+        h.run();
+        let was = h.state().session.as_ref().unwrap().revision();
+        for _ in 0..3 {
+            if held {
+                h.key_down_modifiers(modifiers, egui::Key::Delete);
+                h.run();
+            } else {
+                key(&mut h, egui::Key::Delete, modifiers);
+            }
+            let session = h.state().session.as_ref().unwrap();
+            let edges =
+                archforge_diagram::views_of(session.doc(), session.doc().by_uuid(archforge_mof::Uuid::parse(&ids["value"]).unwrap()).unwrap()).1;
+            assert_eq!((edges.len(), session.revision() - was), (1, 1), "{said}: the path gone, the other diagram's kept, one undo step");
+            assert!(["card:don", "don", "link", "card:rex"].iter().all(|id| on(&h, id)), "{said}: the cards, don and his link stay");
+            assert!(h.state().explorer.delete.is_none(), "{said}: no dialog");
+            assert_eq!(notice(&h), None, "{said}");
+        }
+        assert!(h.state().session.as_ref().unwrap().view().selection.is_empty(), "{said}: nothing selected");
+    }
 }
 
 /// A path left at another card by a merge, its value's object off the diagram: no card lists it as
