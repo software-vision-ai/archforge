@@ -1,0 +1,78 @@
+# UML use case diagrams
+
+A person makes a UML use case diagram of a package, or of the project's root in an empty project,
+from New diagram, and opens it again from its own group in the Diagrams explorer. The diagram holds
+notes; it shows no element of the model yet.
+
+## Sub-features
+
+- UC-1: New diagram offers a third card, "UML use case diagram", with an actor joined to a goal
+  inside a boundary; it leads straight to "Step 2 of 2", the name and the Context.
+- UC-2: the name suggested is the context's, and follows the context chosen until a name is typed.
+- UC-3: Create, by the button or Enter in the name, makes the diagram and opens it. A new package,
+  or the project's root in an empty project, is made with it in one undo step; a refused Create
+  makes nothing. Escape and Cancel make nothing, and Back keeps the name and the context.
+- UC-4: use case diagrams stand in the group "UML use case diagrams" of the Diagrams explorer, with
+  its own `+`, and open from their rows.
+- UC-5: the canvas has Select, Pan, Note, Link note and the view tools, and no UML tool. Notes are
+  added, moved, undone and redone. Anything dragged in from Models is refused in a sentence on the
+  canvas, and `diagram.place` refuses it too.
+- UC-6: a use case diagram is never a package's default diagram, and keeps its name when its package
+  is renamed.
+- UC-7: agents add and list use case diagrams through `diagram.add` and `diagram.list` with the kind
+  `uml.use-case`.
+
+## How to get to it (user POV)
+
+- The tab strip's **+** → New diagram → UML use case diagram → Continue.
+- Diagrams explorer (left rail, first icon) → **+** beside "UML use case diagrams".
+- Agents: `diagram_add`, `diagram_list` and `diagram_note` over MCP.
+
+## Driving it with verify-archforge
+
+Preconditions: a run with a project open (README, baseline). UC-3 starts from a project with no
+package.
+
+- The card and the root (UC-1, UC-3): `$V where workspace.tabs.add <w>` → `app_click`; `where
+  workspace.new-diagram.type.uml.use-case` → click; `$V shot use-case-card` shows the third card
+  chosen, its name whole, and "Step 1 of 2". `where workspace.new-diagram.continue` → click: "New
+  UML use case diagram", "Step 2 of 2", Name and Context, both with the project's name. Click
+  `workspace.new-diagram.create`: `document.inspect` gives `"undo": "Add diagram"` and the diagram in
+  `diagram` and `tabs`; `$V exec uml.package.list '{}'` lists the root package.
+  - `$V app engine.undo '{}'` once: `diagram.list` and `uml.package.list` are empty.
+    `$V app engine.redo '{}'` once: both are back.
+- The suggested name (UC-2), with packages `Sales` and `Billing` added through `uml.package.add`:
+  open the details as above; click `workspace.new-diagram.schema`, then `.schema.1` and, opened
+  again, `.schema.2`: Name reads `Sales`, then `Billing`. Click `workspace.new-diagram.name`,
+  `app_type` `Goals` (mode replace) and pick `.schema.1`: Name still reads `Goals`. Click
+  `workspace.new-diagram.back`, then Continue: both are as they were.
+- A new package (UC-3): pick the last row of Context, "New package", type `Support` and click
+  Create: `uml.package.list` has `Support` and one undo takes it back with its diagram. The same
+  with `Sales` typed is refused in the dialog (`workspace.new-diagram.notice`), and
+  `document.inspect` gives the revision it had before.
+- The group (UC-4): click `workspace.explorers.diagrams`; `ui.inspect` lists
+  `workspace.diagrams.group.uml.use-case`, its `.add` and a row for each diagram. Close the
+  diagram's tab (`workspace.tabs.<id>.close`) and click its row (`workspace.diagrams.row.<id>`): it
+  is open again. Save, close and reopen (save-and-reopen.md): the row opens it again.
+- The canvas (UC-5): `ui.inspect` lists `workspace.tools.select`, `.pan`, `.note` and `.link`, and no
+  `.classifier`, `.package`, `.relationship` or `.object`. Click `workspace.tools.note`, then the
+  empty canvas, and type a text: `diagram.get` has one node. Drag the note, undo and redo: its `x`
+  and `y` follow. Drag a class, a package and an object from Models onto the canvas: each says "A
+  diagram of this kind does not show <name>." on the canvas, and `document.inspect` gives the same
+  revision. `$V exec diagram.place '{"diagram":"<id>","element":"<class id>","x":0,"y":0}'` is
+  refused with nothing changed.
+- Default and name (UC-6), on a package without a structure diagram: after a use case diagram is
+  made, `$V exec uml.package.default.get '{"package":"<id>"}'` gives no default; the first structure
+  diagram made then is `"state": "bound"`. `uml.package.rename` renames a structure diagram that has
+  the package's name and leaves the use case diagram's.
+- Agents (UC-7): `$V exec diagram.add '{"kind":"uml.use-case","element":"<package id>","name":"Goals"}'`,
+  then `$V exec diagram.list '{}'` has it with `"kind": "uml.use-case"`.
+- Without the window: `cargo xtask shot --screen workspace-new-diagram-use-case`, `-details` after
+  it, and `--screen workspace-use-case-diagram`, each in light and `dark`.
+
+## Gotchas
+
+- The Context field keeps the dialog's older control id, `workspace.new-diagram.schema`.
+- Context is listed by `uml.package.list`'s packages, the root first, and "New package" is always
+  its last row.
+- In an empty project the root takes the project's name, whatever name the diagram is given.

@@ -982,6 +982,7 @@ str		On this element · {n}	On this element · {n}
 str		Relationships carry no skills	Relationships carry no skills
 str		This element carries no skills	This element carries no skills
 str		Diagram	Diagram
+str		Add diagram	Add diagram
 str		Default diagram	Default diagram
 str		Diagram · of {owner}	Diagram · of {owner}
 str		This diagram	This diagram

@@ -574,7 +574,7 @@ fn each_notation_answers_the_page_of_its_elements() {
 }
 
 /// The app's screens parts, ER's before UML's, give a shell the lists the shell knew before it
-/// was given parts: ER's notation and kind, then UML's, each the part's own.
+/// was given parts: ER's notation and kind, then UML's two, each the part's own.
 #[test]
 fn the_apps_screens_parts_give_a_shell_er_then_uml() {
     let shell = Shell::new(Services::default(), &archforge_notations::NOTATIONS, &SCREENS);
@@ -591,7 +591,8 @@ fn the_apps_screens_parts_give_a_shell_er_then_uml() {
         kinds(&[archforge_er_ui::ER.kinds, archforge_uml_ui::UML.kinds].concat()),
         "ER's kind, then UML's"
     );
-    assert_eq!(kinds(archforge_ui_egui::testing::kinds(&shell)), [archforge_er::DIAGRAM_KIND, archforge_uml::STRUCTURE_DIAGRAM]);
+    let named = [archforge_er::DIAGRAM_KIND, archforge_uml::STRUCTURE_DIAGRAM, archforge_uml::USE_CASE_DIAGRAM];
+    assert_eq!(kinds(archforge_ui_egui::testing::kinds(&shell)), named);
 }
 
 /// An ER project's New diagram starts at ER and makes a class diagram beside its ER diagrams when
@@ -2023,7 +2024,8 @@ fn new_diagram_asks_the_kind_first_then_its_details_and_back_keeps_what_was_type
         let at = rect_of(&h, "workspace.explorers.diagrams").center();
         click(&mut h, at);
         let row = |depth: u8, label: &str, count: usize| (depth, label.to_string(), count);
-        assert_eq!(diagram_rows(&h), [row(0, "ER diagrams", 0), row(0, "UML structure diagrams", 1), row(1, "Domain", 0)]);
+        let groups = [row(0, "ER diagrams", 0), row(0, "UML structure diagrams", 1), row(1, "Domain", 0), row(0, "UML use case diagrams", 0)];
+        assert_eq!(diagram_rows(&h), groups);
         assert!(h.state().canvas.active.is_some(), "it opens at once");
         // A group's + has chosen the kind: the dialog opens on the details, Back before them.
         let at = rect_of(&h, "workspace.diagrams.group.er.add").center();
@@ -2155,9 +2157,10 @@ fn the_diagrams_explorer_groups_the_diagrams_by_kind_and_opens_each_with_its_pac
         let at = rect_of(&h, "workspace.explorers.diagrams").center();
         click(&mut h, at);
         // Every kind the shell knows has its group, by name, empty or not, with its +: UML
-        // structure diagrams after ER diagrams (AR-554).
+        // structure diagrams after ER diagrams (AR-554), then UML use case diagrams.
         let row = |depth: u8, label: &str, count: usize| (depth, label.to_string(), count);
-        assert_eq!(diagram_rows(&h), vec![row(0, "ER diagrams", 0), row(0, "UML structure diagrams", 0)]);
+        let use_cases = row(0, "UML use case diagrams", 0);
+        assert_eq!(diagram_rows(&h), vec![row(0, "ER diagrams", 0), row(0, "UML structure diagrams", 0), use_cases.clone()]);
         let found = painted(&h);
         assert_eq!(found.iter().filter(|t| *t == "UML structure diagrams").count(), 1, "{theme:?}: {found:?}");
         let (er, structure) =
@@ -2168,7 +2171,7 @@ fn the_diagrams_explorer_groups_the_diagrams_by_kind_and_opens_each_with_its_pac
             let reversed: Vec<&dyn archforge_shell_api::kinds::DiagramKind> =
                 archforge_ui_egui::testing::kinds(h.state()).iter().rev().copied().collect();
             let labels: Vec<String> = archforge_ui_egui::testing::diagram_rows(h.state(), &reversed, None).0.into_iter().map(|r| r.1).collect();
-            assert_eq!(labels, ["ER diagrams", "UML structure diagrams"], "{theme:?}");
+            assert_eq!(labels, ["ER diagrams", "UML structure diagrams", "UML use case diagrams"], "{theme:?}");
         }
         // The groups are every kind a project can hold, so no diagram is left without one.
         let mut shown: Vec<&str> = archforge_ui_egui::testing::kinds(h.state()).iter().map(|k| k.kind()).collect();
@@ -2212,7 +2215,14 @@ fn the_diagrams_explorer_groups_the_diagrams_by_kind_and_opens_each_with_its_pac
         h.run();
         assert_eq!(
             diagram_rows(&h),
-            vec![row(0, "ER diagrams", 1), row(1, "Shop", 0), row(0, "UML structure diagrams", 2), row(1, "Sales", 0), row(1, "Orders", 0)]
+            vec![
+                row(0, "ER diagrams", 1),
+                row(1, "Shop", 0),
+                row(0, "UML structure diagrams", 2),
+                row(1, "Sales", 0),
+                row(1, "Orders", 0),
+                use_cases.clone()
+            ]
         );
         // Grouping is the explorer's alone: the model keeps each diagram once, where it was.
         {
@@ -2247,11 +2257,11 @@ fn the_diagrams_explorer_groups_the_diagrams_by_kind_and_opens_each_with_its_pac
         // A group folds and opens with a click.
         let at = rect_of(&h, "workspace.diagrams.group.uml.structure").center();
         click(&mut h, at);
-        assert_eq!(diagram_rows(&h), vec![row(0, "ER diagrams", 1), row(1, "Shop", 0), row(0, "UML structure diagrams", 2)]);
+        assert_eq!(diagram_rows(&h), vec![row(0, "ER diagrams", 1), row(1, "Shop", 0), row(0, "UML structure diagrams", 2), use_cases]);
         assert!(!ids(&h).iter().any(|i| i == &format!("workspace.diagrams.row.{orders}")));
         let at = rect_of(&h, "workspace.diagrams.group.uml.structure").center();
         click(&mut h, at);
-        assert_eq!(diagram_rows(&h).len(), 5);
+        assert_eq!(diagram_rows(&h).len(), 6);
         // The filter narrows the diagrams, or shows a whole group named by it; groups with no match go.
         h.state_mut().diagrams.filter = "ord".into();
         h.run();
@@ -2326,7 +2336,8 @@ fn typing_a_groups_name_opens_the_folded_folders_its_diagrams_sit_in() {
             row(2, "Shop", 0),
             row(0, "UML structure diagrams", 1),
             row(1, "Views", 1),
-            row(2, "Sales", 0)
+            row(2, "Sales", 0),
+            row(0, "UML use case diagrams", 0)
         ]
     );
     // The folder's row in each group is a control of its own.
@@ -2342,7 +2353,9 @@ fn typing_a_groups_name_opens_the_folded_folders_its_diagrams_sit_in() {
     }
     // Folded shut, the folder hides its diagrams; typing a group's name opens it again.
     h.state_mut().diagrams.collapsed.insert(folder);
-    assert_eq!(diagram_rows(&h), vec![row(0, "ER diagrams", 1), row(1, "Views", 1), row(0, "UML structure diagrams", 1), row(1, "Views", 1)]);
+    let groups =
+        [row(0, "ER diagrams", 1), row(1, "Views", 1), row(0, "UML structure diagrams", 1), row(1, "Views", 1), row(0, "UML use case diagrams", 0)];
+    assert_eq!(diagram_rows(&h), groups);
     h.state_mut().diagrams.filter = "structure".into();
     assert_eq!(diagram_rows(&h), vec![row(0, "UML structure diagrams", 1), row(1, "Views", 1), row(2, "Sales", 0)]);
 }

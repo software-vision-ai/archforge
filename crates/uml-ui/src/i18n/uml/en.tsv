@@ -2,6 +2,8 @@
 str		built-in	built-in
 str		New UML structure diagram	New UML structure diagram
 str		Classes, packages and the relationships between them.	Classes, packages and the relationships between them.
+str		New UML use case diagram	New UML use case diagram
+str		Actors, goals and system boundaries.	Actors, goals and system boundaries.
 str		Class diagram	Class diagram
 str		Classes, interfaces and the relationships between them.	Classes, interfaces and the relationships between them.
 str		New class diagram	New class diagram
@@ -167,6 +169,9 @@ str		Classifier kinds	Classifier kinds
 str		Package	Package
 str		UML structure diagram	UML structure diagram
 str		UML structure diagrams	UML structure diagrams
+str		UML use case diagram	UML use case diagram
+str		UML use case diagrams	UML use case diagrams
+str		Context	Context
 str		Class · model, in every diagram	Class · model, in every diagram
 str		Interface · model, in every diagram	Interface · model, in every diagram
 str		Enumeration · model, in every diagram	Enumeration · model, in every diagram

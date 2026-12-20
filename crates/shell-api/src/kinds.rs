@@ -239,6 +239,23 @@ pub trait DiagramKind: Sync {
     fn owner_of(&self, store: &Store, selected: Obj) -> Option<Obj>;
     /// Makes a new element for a diagram to be of, named `name`; its id.
     fn add_owner(&self, cx: &mut Ctx, name: &str) -> Result<String, String>;
+    /// The command that makes a new element for a diagram to be of, named `name`, as `store`
+    /// stands, with its params; it answers the element's `id`. New diagram's Create runs it and
+    /// `diagram.add` as one undo step, so one undo takes both back and a refusal leaves neither.
+    /// None, and by default: Create makes the element with
+    /// [`add_owner`](DiagramKind::add_owner), a step of its own before the diagram's.
+    fn new_owner_command(&self, store: &Store, name: &str) -> Option<(&'static str, serde_json::Value)> {
+        let _ = (store, name);
+        None
+    }
+    /// The name New diagram suggests for a diagram of `owner`, none for the new one the dialog
+    /// offers; `free` is a name no diagram has yet, for an element with no name of its own before
+    /// Create. A kind that answers has its suggestion follow what the diagram is of until the user
+    /// types a name. None, and by default: the name stays as the dialog opened with it.
+    fn suggested_name(&self, store: &Store, owner: Option<Obj>, free: &str) -> Option<String> {
+        let _ = (store, owner, free);
+        None
+    }
     /// The hover text of the toolbar's status marks toggle, in its own words in the language in use
     /// when asked, where its cards mark a status; none: the toolbar shows no such toggle.
     fn status_marks(&self) -> Option<String> {

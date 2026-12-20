@@ -3,6 +3,8 @@
 str		built-in	組み込み
 str		New UML structure diagram	新しいUML構造図
 str		Classes, packages and the relationships between them.	クラス、パッケージ、およびそれらの間の関係。
+str		New UML use case diagram	新しいUMLユースケース図
+str		Actors, goals and system boundaries.	アクター、ゴール、システム境界。
 str		Class diagram	クラス図
 str		Classes, interfaces and the relationships between them.	クラス、インターフェース、およびそれらの間の関係。
 str		New class diagram	新しいクラス図
@@ -168,6 +170,9 @@ str		Classifier kinds	分類子の種類
 str		Package	パッケージ
 str		UML structure diagram	UML構造図
 str		UML structure diagrams	UML構造図
+str		UML use case diagram	UMLユースケース図
+str		UML use case diagrams	UMLユースケース図
+str		Context	コンテキスト
 str		Class · model, in every diagram	クラス · モデル、すべての図に
 str		Interface · model, in every diagram	インターフェース · モデル、すべての図に
 str		Enumeration · model, in every diagram	列挙 · モデル、すべての図に

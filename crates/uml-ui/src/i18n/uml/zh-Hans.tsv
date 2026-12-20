@@ -3,6 +3,8 @@
 str		built-in	内置
 str		New UML structure diagram	新建UML结构图
 str		Classes, packages and the relationships between them.	类、包以及它们之间的关系。
+str		New UML use case diagram	新建UML用例图
+str		Actors, goals and system boundaries.	参与者、目标和系统边界。
 str		Class diagram	类图
 str		Classes, interfaces and the relationships between them.	类、接口以及它们之间的关系。
 str		New class diagram	新建类图
@@ -168,6 +170,9 @@ str		Classifier kinds	分类器类型
 str		Package	包
 str		UML structure diagram	UML结构图
 str		UML structure diagrams	UML结构图
+str		UML use case diagram	UML用例图
+str		UML use case diagrams	UML用例图
+str		Context	上下文
 str		Class · model, in every diagram	类 · 模型，在每个图中
 str		Interface · model, in every diagram	接口 · 模型，在每个图中
 str		Enumeration · model, in every diagram	枚举 · 模型，在每个图中

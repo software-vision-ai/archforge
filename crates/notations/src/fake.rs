@@ -2,8 +2,9 @@
 //! shell's, whose own tests give it this notation's screens part, and the project store's. Its
 //! model is archforge-mof's toy metamodel: packages holding classes and the associations between
 //! them, a class's attributes, operations and generalizations, an element's description in an owned
-//! comment. Its one diagram kind, [`KIND`], is of a package and shows its classes as cards and
-//! their generalizations and associations as lines; a sketch is rough or neat ([`TYPES`]).
+//! comment. Its first diagram kind, [`KIND`], is of a package and shows its classes as cards and
+//! their generalizations and associations as lines; a sketch is rough or neat ([`TYPES`]). Its
+//! second, [`OUTLINE`], is of a package, has no types and shows no element.
 //! Its commands add, rename, list and read them; the shell's removal removes them. Kept as small
 //! as the interfaces allow; behind the `testing` feature, never shipped.
 
@@ -23,8 +24,12 @@ use serde_json::{Value as Json, json};
 
 use crate::{Notations, Part};
 
-/// The fake notation's one diagram kind: a sketch of a package's classes.
+/// The fake notation's first diagram kind: a sketch of a package's classes.
 pub const KIND: &str = "test.sketch";
+
+/// The fake notation's second diagram kind: an outline of a package, which holds notes alone. It
+/// lets the shell's tests ask a kind without types, and one that shows no element.
+pub const OUTLINE: &str = "test.outline";
 
 /// The types of a sketch, the default first, as their keys: a rough sketch unless said otherwise,
 /// or a neat one. They change nothing it shows; they let the tests of what holds notations tell a
@@ -174,23 +179,23 @@ impl Notation for Sketch {
     fn metamodel(&self) -> u16 {
         INDEX
     }
-    /// [`KIND`].
+    /// [`KIND`], then [`OUTLINE`].
     fn kinds(&self) -> &'static [&'static str] {
-        &[KIND]
+        &[KIND, OUTLINE]
     }
     /// A sketch is rough or neat ([`TYPES`]).
     fn types(&self, kind: &str) -> &'static [&'static str] {
         if kind == KIND { &TYPES } else { &[] }
     }
-    /// A sketch is of a package.
+    /// A sketch and an outline are of a package.
     fn needs_element(&self, kind: &str) -> bool {
-        kind == KIND
+        kind == KIND || kind == OUTLINE
     }
     /// Of a package.
     fn is_of(&self, kind: &str, class: ClassId) -> bool {
-        kind == KIND && class == PACKAGE
+        (kind == KIND || kind == OUTLINE) && class == PACKAGE
     }
-    /// Its classes as cards.
+    /// A sketch shows its classes as cards.
     fn shows(&self, kind: &str, class: ClassId) -> bool {
         kind == KIND && class == CLASS
     }

@@ -9,7 +9,7 @@
 //! `panels`; the Edit and Model menus in `edit_menu` and `model_menu`; Effective contents on a
 //! diagram's tab in `effective`; a version shown, left for
 //! and detailed in `read_only`, `version_chip` and `version_details`; text typed and not yet kept in `unkept`; UML's refusals in the chosen
-//! language in `words`.
+//! language in `words`; use case diagrams in `use_case_diagrams`.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use egui_kittest::Harness;
@@ -44,6 +44,7 @@ mod properties_keys;
 mod read_only;
 mod toolbars;
 mod unkept;
+mod use_case_diagrams;
 mod version_chip;
 mod version_details;
 mod words;

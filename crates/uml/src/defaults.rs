@@ -386,7 +386,7 @@ fn target(store: &Store, binding: Obj, owner: Option<Obj>) -> Result<Obj, Bindin
 }
 
 /// Whether `d` is a UML structure diagram.
-fn is_structure(store: &Store, d: Obj) -> bool {
+pub(crate) fn is_structure(store: &Store, d: Obj) -> bool {
     store.get(d, diagram::KIND).ok().is_some_and(|v| v.as_str() == Some(STRUCTURE_DIAGRAM))
 }
 

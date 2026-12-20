@@ -6,7 +6,9 @@ primitive types, generated from OMG's `UML.xmi` by `cargo xtask generate uml`. O
 written by hand.
 
 **Layer.** 7, the notations' layer above the MOF core (4), the shared core (5) and the diagrams (6),
-whose project view it joins as `UmlNotation` (structure diagrams of a package, of the one UML kind
+whose project view it joins as `UmlNotation` (use case diagrams of a package, of the kind
+`uml.use-case` (`USE_CASE_DIAGRAM`, AR-991), which show no element yet, have no types, are never a package's
+default diagram and keep their own name when their package is renamed; structure diagrams of a package, of the kind
 `uml.structure` (`STRUCTURE_DIAGRAM`; the earlier `uml.class` is no kind any more and refused, AR-551), each a class, package or
 object diagram by its type (`STRUCTURE_TYPES`, class the default, kept in core tags by the diagrams' `types`, AR-956), an object diagram arranged as a graph and the others in layers (`layout`, AR-959), classes as plain cards
 with their attributes and operations; skills on packages, classes, attributes and operations,
@@ -42,7 +44,7 @@ redefines `isAbstract`), the redefining property is the class's: `class::IS_ABST
 **Public API.** `metamodel()`, `universe()`, the constants, the structs and enums, `UmlSlabs`,
 `TABLES`, `JUNCTIONS`, `INDEX`, `URI`, `VERSION`, `CONTENT_HASH`; with the feature `testing` alone,
 `testing::{unchecked, cards_reached, objects_visited, cards_sized, measured}` (see *Testing feature*); `UmlNotation`, `ALONE`,
-`STRUCTURE_DIAGRAM`, `STRUCTURE_TYPES` with `CLASS_DIAGRAM_TYPE`, `PACKAGE_DIAGRAM_TYPE` and `OBJECT_DIAGRAM_TYPE` (a structure diagram's types as their keys, the default first, AR-956), `CLASS_SIZE`, `PRIMITIVE_TYPE_SIZE`, `OBJECT_MIN_WIDTH`, `OBJECT_SPARE`, `CLASSIFIERS` and `is_classifier`, `registry`, `commands::{specs, packages, classes,
+`STRUCTURE_DIAGRAM`, `USE_CASE_DIAGRAM`, `STRUCTURE_TYPES` with `CLASS_DIAGRAM_TYPE`, `PACKAGE_DIAGRAM_TYPE` and `OBJECT_DIAGRAM_TYPE` (a structure diagram's types as their keys, the default first, AR-956), `CLASS_SIZE`, `PRIMITIVE_TYPE_SIZE`, `OBJECT_MIN_WIDTH`, `OBJECT_SPARE`, `CLASSIFIERS` and `is_classifier`, `registry`, `commands::{specs, packages, classes,
 interfaces, enumerations, data_types, primitive_types, literals, classifiers, package_of, remove_elements, diagrams_handed_up, packaged_visibility, MAX_NAME}` (`uml.package.set` (AR-607): a package made public or private within its owner, UML's `PackageableElement::visibility`, the one the import resolver reads, a visibility left out kept, only on the `expected_revision` read; `uml.enumeration.{add,
 rename, move, list}`: an enumeration in a package, its name shared with the classes and interfaces
 there, removed with its literals through `element.remove`; `uml.data-type.{add, rename, move,

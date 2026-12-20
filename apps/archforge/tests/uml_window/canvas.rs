@@ -204,7 +204,13 @@ fn a_package_and_a_class_placed_on_one_structure_diagram_show_in_models_diagrams
         let row = |depth: u8, label: &str, count: usize| (depth, label.to_string(), count);
         assert_eq!(
             diagram_rows(&h),
-            [row(0, "ER diagrams", 0), row(0, "UML structure diagrams", 2), row(1, "Commerce platform", 0), row(1, "Sales", 0)],
+            [
+                row(0, "ER diagrams", 0),
+                row(0, "UML structure diagrams", 2),
+                row(1, "Commerce platform", 0),
+                row(1, "Sales", 0),
+                row(0, "UML use case diagrams", 0)
+            ],
             "{theme:?}"
         );
         let group = rect_of(&h, &format!("workspace.diagrams.group.{}", archforge_uml::STRUCTURE_DIAGRAM));

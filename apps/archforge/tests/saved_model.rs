@@ -1,8 +1,8 @@
 //! ER's and UML's own models in a project's Dolt database, saved, closed and opened again: the
 //! fingerprint of their tables, a project of ER alone taking UML, and each notation's own elements
 //! (nested classifiers, profiles, stereotype applications, names shared across kinds, schemas and
-//! domain checks named alike, templates and their bindings, default diagrams, a package move) come
-//! back as made. The project store's own behaviour is tested on the fake notation in
+//! domain checks named alike, templates and their bindings, default diagrams, use case diagrams, a
+//! package move) come back as made. The project store's own behaviour is tested on the fake notation in
 //! archforge-project's tests; these check what only the real notations hold, so they live in the
 //! app, the one crate that holds both (ADR 0005). Needs dolt 2.6 or later, as the project tests do.
 #![cfg(unix)]
@@ -656,6 +656,79 @@ fn type_tags(st: &Store) -> Vec<(String, Vec<String>)> {
         .collect();
     out.sort();
     out
+}
+
+/// AR-991: a use case diagram added on one branch merges with a class added to its package on
+/// another, and both are there. Two branches that each add a use case diagram stop on a conflict,
+/// as two structure diagrams do: every new diagram takes the next place in the Model's list of
+/// members, and both take the same one. The refused merge changes nothing and the branch keeps its
+/// diagram, so neither is lost unseen.
+#[test]
+fn use_case_diagrams_two_branches_add_never_merge_unseen() {
+    let env = Env::new("use-cases-merged");
+    let schema = schema();
+    let project = Project::create(&env.dolt, &env.opts(), &env.base.join("Projects"), "Use cases", "test", &timestamp(1_761_670_800)).unwrap();
+    project.prepare_model(&schema).unwrap();
+    let mut s = archforge_notations::NOTATIONS.new_project_session("Shop", ids(0)).unwrap();
+    let shop = run(&mut s, "uml.package.add", json!({ "name": "Shop" }));
+    let base = rows_of(s.doc(), &schema);
+    project.write_model(&schema, &base).unwrap();
+    assert!(project.commit("Base").unwrap());
+    for (branch, from) in [("buying", 1 << 40), ("selling", 1 << 41)] {
+        edit_on_branch(&project, &schema, branch, &base, from, |s| {
+            run(s, "diagram.add", json!({ "kind": archforge_uml::USE_CASE_DIAGRAM, "element": shop, "name": branch }));
+        });
+    }
+    edit_on_branch(&project, &schema, "order", &base, 1 << 42, |s| {
+        run(s, "uml.class.add", json!({ "package": shop, "name": "Order" }));
+    });
+    merge(&project, "buying").unwrap();
+    merge(&project, "order").expect("a diagram of a package and a class added to it merge without a conflict");
+    let merged = project.read_model(&schema).unwrap();
+    let refused = merge(&project, "selling").expect_err("two diagrams added at one place of the Model's list conflict");
+    assert!(refused.contains("conflict"), "{refused}");
+    assert_eq!(project.read_model(&schema).unwrap(), merged, "the refused merge changed nothing");
+    project.set_current_branch(SafeBranch::typed("selling").unwrap());
+    let theirs = project.read_model(&schema).unwrap();
+    project.close().unwrap();
+    for (rows, name, classes) in [(&merged, "buying", &["Order"][..]), (&theirs, "selling", &[])] {
+        let opened = archforge_notations::NOTATIONS.session_from_rows_diagnosed(rows, ids(1 << 43), |_| {}).expect("the project opens");
+        let st = opened.session.doc();
+        let of_class = |class| st.alive().filter(move |o| st.class_of(*o).ok() == Some(class)).collect::<Vec<_>>();
+        let diagrams = of_class(archforge_diagram::DIAGRAM);
+        assert_eq!(diagrams.len(), 1, "{name}");
+        let read = |p| st.get(diagrams[0], p).unwrap();
+        assert_eq!(
+            (read(archforge_diagram::diagram::NAME).as_str(), read(archforge_diagram::diagram::KIND).as_str()),
+            (Some(name), Some(archforge_uml::USE_CASE_DIAGRAM))
+        );
+        assert_eq!(read(archforge_diagram::diagram::ELEMENT).as_ref().map(|p| archforge_core::name_of(st, p)), Some("Shop".to_string()), "{name}");
+        let found: Vec<String> = of_class(archforge_uml::CLASS).into_iter().map(|c| archforge_core::name_of(st, c)).collect();
+        assert_eq!(found, classes, "{name}");
+        assert_eq!(opened.problems, [], "{name}");
+        assert_eq!(archforge_diagram::defaults::bindings(st), [], "{name}: no default was written");
+    }
+}
+
+/// AR-991: a use case diagram with a note is saved through a real dolt with no table or column
+/// added, and opened again under its id, with its kind, its name, its package and its note.
+#[test]
+fn a_use_case_diagram_is_saved_and_opened_again() {
+    let env = Env::new("use-case-diagram");
+    let schema = schema();
+    let project = Project::create(&env.dolt, &env.opts(), &env.base.join("Projects"), "Use cases", "test", &timestamp(1_761_670_800)).unwrap();
+    let path = project.path().to_path_buf();
+    project.close().unwrap();
+    let mut s = archforge_notations::NOTATIONS.new_project_session("Shop", ids(0)).unwrap();
+    let shop = run(&mut s, "uml.package.add", json!({ "name": "Shop" }));
+    let d = run(&mut s, "diagram.add", json!({ "kind": archforge_uml::USE_CASE_DIAGRAM, "element": shop, "name": "Buying" }));
+    run(&mut s, "diagram.note", json!({ "diagram": d, "text": "Ask sales first", "x": 40, "y": 60 }));
+    let read = |s: &mut Session| s.execute("diagram.get", &json!({ "diagram": d })).unwrap().value;
+    let made = read(&mut s);
+    assert_eq!((made["kind"].as_str(), made["nodes"].as_array().map(Vec::len)), (Some(archforge_uml::USE_CASE_DIAGRAM), Some(1)), "{made}");
+    assert_eq!(schema.fingerprint(), CURRENT, "no table changed");
+    let mut back = save_and_reopen(&env, &schema, &path, s.doc(), "Use cases").expect("a project with a use case diagram opens");
+    assert_eq!(read(&mut back), made);
 }
 
 /// AR-956: two branches retype one object diagram, to class on one and to package on the other,

@@ -384,9 +384,10 @@ fn package_add(ctx: &mut C<'_>, p: &Params) -> R {
     Ok(json!({ "id": uuid_of(ctx.doc, pkg)? }))
 }
 
-/// `uml.package.rename`: a package renamed, the diagrams still named like it following. The
-/// package Types keeps its name while it holds built-in types, and a package becomes Types only as
-/// `members::types_problem` allows, its refusal typed (AR-563).
+/// `uml.package.rename`: a package renamed, its UML structure diagrams still named like it
+/// following; its UML use case diagrams keep their own names. The package Types keeps its name while
+/// it holds built-in types, and a package becomes Types only as `members::types_problem` allows, its
+/// refusal typed (AR-563).
 fn package_rename(ctx: &mut C<'_>, p: &Params) -> R {
     let pkg = id_of(ctx.doc, p, "package", PACKAGE, "a package")?;
     let name = text(p, "name");
@@ -401,6 +402,7 @@ fn package_rename(ctx: &mut C<'_>, p: &Params) -> R {
         .doc
         .alive()
         .filter(|d| ctx.doc.class_of(*d).ok() == Some(archforge_diagram::DIAGRAM))
+        .filter(|d| crate::defaults::is_structure(ctx.doc, *d))
         .filter(|d| ctx.doc.get(*d, archforge_diagram::diagram::ELEMENT).ok().and_then(|v| v.as_ref()) == Some(pkg))
         .filter(|d| {
             ctx.doc.get(*d, archforge_diagram::diagram::NAME).ok().and_then(|v| v.as_str().map(str::to_string)).as_deref() == Some(old.as_str())

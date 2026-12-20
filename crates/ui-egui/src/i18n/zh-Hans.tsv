@@ -983,6 +983,7 @@ str		On this element · {n}	此元素上 · {n}
 str		Relationships carry no skills	关系不带技能
 str		This element carries no skills	此元素不带技能
 str		Diagram	图
+str		Add diagram	添加图
 str		Default diagram	默认图
 str		Diagram · of {owner}	图 · 属于 {owner}
 str		This diagram	此图

@@ -32,6 +32,7 @@ mod effective_release;
 mod field_keys;
 mod kept_grid;
 mod model_menu;
+mod new_diagram;
 mod read_only;
 mod skill_chords;
 mod switch_ask;

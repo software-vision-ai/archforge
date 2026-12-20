@@ -136,6 +136,7 @@ fn a_new_diagram_refused_by_its_schema_says_why_in_plain_words() {
         let new = archforge_ui_egui::diagrams::NewDiagram {
             step,
             name: "Shop".into(),
+            typed: false,
             kind: archforge_er::DIAGRAM_KIND,
             ty: None,
             owner: None,

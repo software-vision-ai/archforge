@@ -132,6 +132,7 @@ fn the_onboarding_names_only_what_the_table_has_and_both_modes_say_the_same_scop
         // association classes (AR-125): an agent is told it can make them.
         for promise in [
             "UML structure diagrams",
+            "UML use case diagrams",
             "interfaces",
             "data types with their attributes and operations",
             "enumerations with their literals",
@@ -152,6 +153,11 @@ fn the_onboarding_names_only_what_the_table_has_and_both_modes_say_the_same_scop
             // A command's id in the compact mode, its tool's name in the other.
             let promise = if compact || !promise.starts_with("uml.") { promise.to_string() } else { archforge_mcp::tool_name(promise) };
             assert!(text.contains(&promise), "compact {compact}: says nothing of {promise}");
+        }
+        // Every diagram kind diagram.add takes is named to an agent that may add one.
+        for kind in kinds.iter().filter(|_| !read_only) {
+            let named = text.split(|c: char| !(c.is_ascii_lowercase() || c == '.' || c == '-')).any(|w| w == *kind);
+            assert!(named, "compact {compact}: says nothing of the kind {kind}");
         }
         assert!(!text.contains("C4"), "compact {compact}: advertises C4");
         assert_eq!(text.contains("This session is read-only"), read_only, "compact {compact}: says whether it may change the model");

@@ -130,6 +130,14 @@ screens! {
     "workspace-new-diagram-type" => WorkspaceNewDiagramType,
     /// New diagram's last step for a class diagram: its name and the root package.
     "workspace-new-diagram-details" => WorkspaceNewDiagramDetails,
+    /// New diagram's first step with the UML use case diagram chosen, the last of the cards.
+    "workspace-new-diagram-use-case" => WorkspaceNewDiagramUseCase,
+    /// New diagram's second and last step for a UML use case diagram: its Context, the package
+    /// Services, and its name, suggested from it.
+    "workspace-new-diagram-use-case-details" => WorkspaceNewDiagramUseCaseDetails,
+    /// A UML use case diagram of the package Services open with a note on it, in its own group of
+    /// the Diagrams explorer beside a class diagram's.
+    "workspace-use-case-diagram" => WorkspaceUseCaseDiagram,
     /// A class diagram of the root package with two packages on it, Sales selected with its Open.
     "workspace-packages" => WorkspacePackages,
     /// Inside Sales: its classes, a package of its own, and the path bar back to the root.
@@ -1277,6 +1285,24 @@ fn prepared(theme: ThemeKind, screen: Screen) -> Result<(Shell, Option<String>),
     if screen == Screen::WorkspaceClassDiagram {
         testing::adopt_project(&mut shell);
         sample_class_diagram(&mut shell)?;
+    }
+    if matches!(screen, Screen::WorkspaceNewDiagramUseCase | Screen::WorkspaceNewDiagramUseCaseDetails) {
+        testing::adopt_project(&mut shell);
+        let services = sample_use_case_diagram(&mut shell)?;
+        archforge_ui_egui::diagrams::open_new(&mut shell);
+        if let Some(edit) = shell.diagrams.new.as_mut() {
+            edit.kind = archforge_uml::USE_CASE_DIAGRAM;
+            edit.ty = None;
+            edit.owner = Some(services);
+            edit.name = "Services".into();
+            if screen == Screen::WorkspaceNewDiagramUseCaseDetails {
+                edit.step = archforge_ui_egui::diagrams::Step::Details;
+            }
+        }
+    }
+    if screen == Screen::WorkspaceUseCaseDiagram {
+        testing::adopt_project(&mut shell);
+        sample_use_case_diagram(&mut shell)?;
     }
     if matches!(screen, Screen::WorkspaceNewDiagramKind | Screen::WorkspaceNewDiagramType | Screen::WorkspaceNewDiagramDetails) {
         testing::adopt_project(&mut shell);
@@ -3001,6 +3027,29 @@ fn sample_class_diagram(shell: &mut Shell) -> Result<(), String> {
     }
     archforge_ui_egui::canvas::open(shell, diagram);
     Ok(())
+}
+
+/// The package Services with its class diagram, Library services, and its use case diagram, Member
+/// services, open with a note on it, the Diagrams explorer showing. Gives Services.
+fn sample_use_case_diagram(shell: &mut Shell) -> Result<archforge_mof::Uuid, String> {
+    use serde_json::json;
+    let session = shell.session.as_mut().ok_or_else(|| "the sample needs a session".to_string())?;
+    let run = |session: &mut archforge_notations::Session, command: &str, params: serde_json::Value| -> Result<String, String> {
+        let out = session.execute(command, &params).map_err(|e| format!("{command}: {e:?}"))?;
+        Ok(out.value.get("id").and_then(|i| i.as_str()).unwrap_or_default().to_string())
+    };
+    let services = run(session, "uml.package.add", json!({ "name": "Services" }))?;
+    run(session, "diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": services, "name": "Library services" }))?;
+    let diagram = run(session, "diagram.add", json!({ "kind": archforge_uml::USE_CASE_DIAGRAM, "element": services, "name": "Member services" }))?;
+    run(session, "diagram.note", json!({ "diagram": diagram, "text": "What a member comes to the desk for.", "x": 120, "y": 120 }))?;
+    run(session, "view.select", json!({ "ids": [diagram] }))?;
+    session.mark_saved().map_err(|e| format!("mark_saved: {e:?}"))?;
+    let (Some(services), Some(diagram)) = (archforge_mof::Uuid::parse(&services), archforge_mof::Uuid::parse(&diagram)) else {
+        return Err("the sample's ids".into());
+    };
+    shell.state.show_explorer(archforge_ui_egui::state::Explorer::Diagrams);
+    archforge_ui_egui::canvas::open(shell, diagram);
+    Ok(services)
 }
 
 /// The root package's class diagram with Customer and two packages, Sales and Billing, each with
