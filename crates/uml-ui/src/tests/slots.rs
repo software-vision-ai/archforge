@@ -130,11 +130,16 @@ fn enter(h: &mut Panel, id: &str, text: &str) {
     key(h, egui::Key::Enter, egui::Modifiers::NONE);
 }
 
-/// The values `object` has for `feature` as `uml.slot.list` gives them, null for no slot.
+/// The values `object` has for `feature` as `uml.slot.list` gives them, null for no slot; one that
+/// names an object by that object alone, without the id of the value itself.
 fn values(h: &mut Panel, object: Uuid, feature: &str) -> Json {
     let listed = run(h.state_mut(), "uml.slot.list", json!({ "object": object.to_string() })).unwrap();
     let row = listed["features"].as_array().unwrap().iter().find(|f| f["name"] == feature).cloned();
-    row.unwrap_or_else(|| panic!("no attribute {feature}"))["values"].clone()
+    let mut values = row.unwrap_or_else(|| panic!("no attribute {feature}"))["values"].clone();
+    for object in values.as_array_mut().into_iter().flatten().filter_map(Json::as_object_mut).filter(|o| o.contains_key("name")) {
+        object.remove("value").expect("the value's own id");
+    }
+    values
 }
 
 /// Does `act`, which gives `feature` of `object` the values `after`, in one undo step: undone, it has

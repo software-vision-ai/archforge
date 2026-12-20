@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use archforge_mof::{Obj, Store, Value};
 
 use crate::rules::{MAX_COORD, MAX_SIZE, real};
-use crate::{DiagramView, diagram, edge, node, node_tree, point};
+use crate::{DiagramView, LineRole, diagram, edge, node, node_tree, point};
 
 /// A cell's side, in the logical unit.
 pub const CELL: f64 = 256.0;
@@ -117,6 +117,8 @@ pub struct Grid {
     /// Where each line's ends sit along their boxes' sides ([`crate::route::spreads`]), as the build
     /// worked them out.
     spreads: std::collections::HashMap<Obj, (f64, f64)>,
+    /// Whether a line says a card's row ([`Grid::row_lines`]).
+    row_lines: bool,
 }
 
 /// How far a node's own line loops out of its right side, and half its height there.
@@ -233,14 +235,15 @@ impl Grid {
     /// ([`drawing_order`]): a notation's figure that fills its area keeps the figures placed over
     /// it in sight.
     pub fn build_with(store: &Store, diagram: Obj, behind: impl Fn(Obj) -> bool) -> Grid {
-        Grid::build_by(store, diagram, behind, |_| false, |n| bounds_of(store, n))
+        Grid::build_by(store, diagram, behind, |_| LineRole::Own, |n| bounds_of(store, n))
     }
 
-    /// [`Grid::build_with`] with the edges `hidden` takes left out, with the note links that end on
-    /// them, as the diagram keeps them but neither draws nor hits them, and each node at `bounds`: an
-    /// interface's grid takes [`drawn_bounds`], so it hits, routes lines from, and routes avoiding
-    /// lines around, a node where it is drawn, nested ones too.
-    pub fn build_by(store: &Store, diagram: Obj, behind: impl Fn(Obj) -> bool, hidden: impl Fn(Obj) -> bool, bounds: impl Fn(Obj) -> Rect) -> Grid {
+    /// [`Grid::build_with`] with each edge's line what `role` says it is, asked once an edge: one
+    /// [`LineRole::Hidden`] left out, with the note links that end on it, as the diagram keeps it but
+    /// neither draws nor hits it, and one [`LineRole::Row`] told of ([`Grid::row_lines`]); and each node
+    /// at `bounds`: an interface's grid takes [`drawn_bounds`], so it hits, routes lines from, and
+    /// routes avoiding lines around, a node where it is drawn, nested ones too.
+    pub fn build_by(store: &Store, diagram: Obj, behind: impl Fn(Obj) -> bool, role: impl Fn(Obj) -> LineRole, bounds: impl Fn(Obj) -> Rect) -> Grid {
         let mut nodes = Vec::new();
         let mut node_cells: BTreeMap<(i64, i64), Vec<usize>> = BTreeMap::new();
         let mut index_of: BTreeMap<Obj, usize> = BTreeMap::new();
@@ -260,10 +263,18 @@ impl Grid {
         let all: Vec<Obj> = store.list(diagram, diagram::EDGE).unwrap_or_default().iter().filter_map(Value::as_ref).collect();
         let on_edge =
             |e: &Obj| store.get(*e, edge::TARGET).ok().and_then(|v| v.as_ref()).is_some_and(|t| store.class_of(t).ok() == Some(crate::EDGE));
+        let (mut hidden, mut row_lines) = (BTreeSet::new(), false);
+        for e in &all {
+            match role(*e) {
+                LineRole::Own => {}
+                LineRole::Row => row_lines = true,
+                LineRole::Hidden => drop(hidden.insert(*e)),
+            }
+        }
         let mut middles: BTreeMap<Obj, (f64, f64)> = BTreeMap::new();
         // Where each line's ends sit along their boxes' sides, worked out once for the diagram.
-        let spreads = crate::route::spreads(store, diagram, &hidden, &bounds);
-        for e in all.iter().filter(|e| !on_edge(e)).chain(all.iter().filter(|e| on_edge(e))).copied().filter(|e| !hidden(*e)) {
+        let spreads = crate::route::spreads(store, diagram, |e| hidden.contains(&e), &bounds);
+        for e in all.iter().filter(|e| !on_edge(e)).chain(all.iter().filter(|e| on_edge(e))).copied().filter(|e| !hidden.contains(e)) {
             let end_obj = |prop| store.get(e, prop).ok().and_then(|v| v.as_ref());
             let rect_of = |o: Option<Obj>| o.and_then(|n| index_of.get(&n)).and_then(|i| nodes.get(*i)).map(|n| n.rect);
             let (source, target) = (end_obj(edge::SOURCE), end_obj(edge::TARGET));
@@ -327,7 +338,14 @@ impl Grid {
             }
             edges.push(EdgeItem { obj: e, points, bounds });
         }
-        Grid { nodes, index_of, edges, node_cells, edge_cells, spreads }
+        Grid { nodes, index_of, edges, node_cells, edge_cells, spreads, row_lines }
+    }
+
+    /// Whether a line of the diagram says a card's row ([`LineRole::Row`]), told once as the index was
+    /// built, so that a frame drawn from it looks for such lines on no card and beside no line of a
+    /// diagram that has none ([`crate::Notation::card_on`]).
+    pub fn row_lines(&self) -> bool {
+        self.row_lines
     }
 
     /// How many nodes and edges are indexed.

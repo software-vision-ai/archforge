@@ -1474,7 +1474,7 @@ fn a_row_a_path_takes_off_is_never_given_back() {
 /// `diagram.disconnect`, the card at its end unplaced, `uml.slot.set` to an object the diagram does
 /// not show and to one it does, `uml.slot.clear`, and `element.remove` of the object its value names. A
 /// card made larger by hand keeps the room it was given beyond its rows. An end of the link is drawn as
-/// no path: its line says it.
+/// no path, nor taken off as one, refused for a reason of its own: its line says it.
 #[test]
 fn a_link_objects_card_follows_its_rows_as_its_paths_come_and_go() {
     let mut start = session();
@@ -1502,8 +1502,11 @@ fn a_link_objects_card_follows_its_rows_as_its_paths_come_and_go() {
     };
     let listing = fitted(&start);
     assert_eq!((size(&start), rows(&start, &job, &d)), (listing, vec!["mentor = jim".to_string()]), "its row listed");
-    let e = refusal(&mut start, "uml.slot.show-path", json!({ "diagram": d, "object": job, "feature": "employee", "show": true }));
-    assert!(matches!(e.reason, Some(Reason::SlotRefused { why: SlotRule::NoPath, .. })), "an end is its line's to say, {:?}", e.reason);
+    for on in [true, false] {
+        let e = refusal(&mut start, "uml.slot.show-path", json!({ "diagram": d, "object": job, "feature": "employee", "show": on }));
+        let end = Reason::SlotRefused { object: ": Job".into(), feature: "employee".into(), why: SlotRule::LineEnd };
+        assert_eq!((e.key.as_deref(), e.reason), (Some("feature"), Some(end)), "an end is its line's to say, shown {on}");
+    }
     one_step(&mut start, "uml.slot.show-path", show(true));
     let drawn = fitted(&start);
     assert_eq!((size(&start), rows(&start, &job, &d)), (drawn, Vec::new()), "the row given to the path");

@@ -69,6 +69,46 @@ fn select_path(tc: &mut TestContext, made: &Ids) {
     select(tc, &id.to_string());
 }
 
+/// What is selected, by its ids.
+fn selected(tc: &TestContext) -> Vec<Uuid> {
+    let session = tc.session.as_ref().unwrap();
+    session.view().selection.iter().map(|o| session.doc().uuid(*o).unwrap()).collect()
+}
+
+/// A slot whose attribute shares its name with another of the object's is named in Properties and in
+/// the toast as its card's row and its path name it, `Framed::size`, whether the path is drawn or not.
+#[test]
+fn a_shared_name_is_told_apart_in_properties_and_the_toast() {
+    let (mut tc, made) = window();
+    let (shapes, d) = (made["Shapes"].to_string(), made["diagram"].to_string());
+    let mut add = |cmd: &str, params: Json| run(&mut tc, cmd, params).unwrap()["id"].as_str().unwrap().to_string();
+    let pane = add("uml.class.add", json!({ "package": shapes, "name": "Pane" }));
+    let sizes = ["Framed", "Sized"].map(|name| {
+        let general = add("uml.class.add", json!({ "package": shapes, "name": name }));
+        add("uml.generalization.add", json!({ "specific": pane, "general": general }));
+        add("uml.attribute.add", json!({ "class": general, "name": "size", "type": made["Area"].to_string() }))
+    });
+    let a_pane = add("uml.object.add", json!({ "package": shapes, "name": "", "classifiers": [pane] }));
+    add("diagram.place", json!({ "diagram": d, "element": a_pane, "x": 80, "y": 320 }));
+    for size in &sizes {
+        run(&mut tc, "uml.slot.set", json!({ "object": a_pane, "feature": size, "values": [made["medium"].to_string()] })).unwrap();
+    }
+    run(&mut tc, "uml.slot.show-path", json!({ "diagram": d, "object": a_pane, "feature": sizes[0], "show": true })).unwrap();
+    let values = {
+        let st = tc.session.as_ref().unwrap().doc();
+        let slots = archforge_uml::objects::slots(st, st.by_uuid(Uuid::parse(&a_pane).unwrap()).unwrap());
+        slots.into_iter().map(|s| st.list(s, archforge_uml::slot::VALUE).unwrap()[0].as_ref().unwrap()).collect::<Vec<_>>()
+    };
+    let st = tc.session.as_ref().unwrap().doc();
+    let names: Vec<String> = values.iter().map(|v| UmlUi.words_on(st, *v, st.by_uuid(made["diagram"])).unwrap().name).collect();
+    assert_eq!(names, ["Slot Framed::size of : Pane", "Slot Sized::size of : Pane"], "one drawn, one on the card");
+    let drawn = st.uuid(values[0]).unwrap().to_string();
+    select(&mut tc, &drawn);
+    assert!(tc.cx(|cx| UmlUi.canvas_delete(cx, false)));
+    let toast = tc.canvas.toast.as_ref().unwrap().text.clone();
+    assert_eq!(toast, "Slot Framed::size of : Pane taken off the diagram; its value stays");
+}
+
 /// The path selected says what it is, `Slot size of : Window`, under `Slot as a path · to medium :
 /// Area · this diagram`, its panel the Slot's, never a value's generic one: the object holding the
 /// slot, the object its value names and the check that draws it as a path, each a row of its own.
@@ -134,7 +174,8 @@ fn the_slot_editor_offers_the_path_only_where_one_can_be_drawn() {
 }
 
 /// Delete on a selected path takes it off the diagram, Shift held or not, as one undo step, and the
-/// value stays; nothing else selected, UML leaves Delete to the shell.
+/// value stays, its object selected; with no path selected, a value the diagram does not draw among
+/// them, UML leaves Delete to the shell.
 #[test]
 fn delete_takes_a_path_off_the_diagram_and_keeps_its_value() {
     for shift in [false, true] {
@@ -145,11 +186,18 @@ fn delete_takes_a_path_off_the_diagram_and_keeps_its_value() {
         let was = revision(&tc);
         assert!(tc.cx(|cx| UmlUi.canvas_delete(cx, shift)), "UML takes the key");
         assert_eq!((paths(&tc, &made), revision(&tc)), (0, was + 1), "one step, shift {shift}");
+        assert_eq!(selected(&tc), [made["window"]], "its object selected, whose card lists the value again");
         assert_eq!(size_values(&mut tc, &made), said, "the value stays");
         tc.session.as_mut().unwrap().undo().unwrap();
         assert_eq!(paths(&tc, &made), 1, "undone, the path is back");
         select(&mut tc, &made["window"].to_string());
         assert!(!tc.cx(|cx| UmlUi.canvas_delete(cx, shift)), "an object is the shell's to delete");
+        show_path(&mut tc, &made, false);
+        select_path(&mut tc, &made);
+        assert!(!tc.cx(|cx| UmlUi.canvas_delete(cx, shift)), "a value not drawn leaves the key to the shell");
+        let st = tc.session.as_ref().unwrap().doc();
+        assert!(UmlUi.line_is_layout(st, value(&tc, &made)), "which never removes it from the model");
+        assert!(!UmlUi.line_is_layout(st, st.by_uuid(made["window"]).unwrap()));
     }
 }
 
@@ -185,6 +233,7 @@ fn delete_takes_every_selected_path_off_in_one_step() {
     assert_eq!((drawn(&tc).0, revision(&tc)), ([0, 0], was + 1), "both paths off, in one step");
     assert_eq!(size_values(&mut tc, &made), said, "the values stay");
     assert!(tc.session.as_ref().unwrap().doc().by_uuid(made["Window"]).is_some(), "the class selected beside them stays");
+    assert_eq!(selected(&tc), [made["Window"]], "and stays selected, for the next Delete");
     tc.session.as_mut().unwrap().undo().unwrap();
     assert_eq!(drawn(&tc).0, [1, 1], "one undo brings both back");
 }

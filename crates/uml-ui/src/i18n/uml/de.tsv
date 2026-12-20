@@ -293,7 +293,9 @@ str		The object {object} has no slot for {feature}, so there is no type to show.
 str		The link object {object} has several slots for its end {feature}. Clear them first.	Das Linkobjekt {object} hat mehrere Slots für sein Ende {feature}. Leeren Sie sie zuerst.
 str		The link {object} has several slots for its end {feature}. Remove the link and draw it again.	Der Link {object} hat mehrere Slots für sein Ende {feature}. Entfernen Sie den Link und zeichnen Sie ihn neu.
 str		The link {object} does not name exactly one object at {feature}. Set that end first.	Der Link {object} nennt bei {feature} nicht genau ein Objekt. Setzen Sie dieses Ende zuerst.
-str		No value of {feature} of the object {object} names an object on this diagram, so there is no path to draw.	Kein Wert von {feature} des Objekts {object} nennt ein Objekt in diesem Diagramm, daher gibt es keinen Pfad zu zeichnen.
+str		There is no path to draw for {feature} of the object {object}: this diagram shows no object it would lead to.	Für {feature} des Objekts {object} gibt es keinen Pfad zu zeichnen: Dieses Diagramm zeigt kein Objekt, zu dem er führen würde.
+str		The line of the link object {object} shows its end {feature}, so that end is never drawn as a path.	Die Linie des Linkobjekts {object} zeigt sein Ende {feature}, daher wird dieses Ende nie als Pfad gezeichnet.
+str		The object {object} does not have that value for {feature}. Give the id of one it has.	Das Objekt {object} hat diesen Wert für {feature} nicht. Geben Sie die ID eines vorhandenen Werts an.
 plural		A link of {association} has an object at its {n} end.	Ein Link von {association} hat an seinem {n} Ende ein Objekt.|Ein Link von {association} hat an jedem seiner {n} Enden ein Objekt.
 str		{object} is not an instance of {type}, the type of the end {end}.	{object} ist keine Instanz von {type}, dem Typ des Endes {end}.
 str		{slot} names {object} as an instance of {type}. Clear that value first.	{slot} nennt {object} als Instanz von {type}. Leeren Sie zuerst diesen Wert.

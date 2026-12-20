@@ -38,7 +38,9 @@ middle while its card is not there being the line's own, and its card dragged fr
 this diagram* while the open diagram draws it and *Slot · model* while it does not (`NotationUi::words_on`), with rows for the
 object and the value and the check, a check box ticked while the open diagram draws that value, that lists that value
 alone on the card again or draws it alone, the slot's other paths kept as they are, and Delete takes every selected path off the
-diagram in one undo step, keeping the values; the slot editor gives each object it keeps by that value's own id, so of two
+diagram in one undo step, keeping the values and the rest of the selection, else selecting their objects, while a value not
+drawn leaves the key to the shell, which never removes it (`NotationUi::line_is_layout`);
+the slot editor gives each object it keeps by that value's own id, so of two
 that say the same the one removed or edited is that one, the other keeping its path, and its check shows a dash while the
 diagram draws some of an attribute's values as paths and not the rest, a click drawing the rest), adornments and overlays, package navigation with its way back, and its types, class, package and object, each
 with its words and the sketch New diagram draws on its card, keyed by `archforge_uml::STRUCTURE_TYPES`,

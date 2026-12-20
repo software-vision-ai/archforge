@@ -1130,8 +1130,8 @@ pub fn fit_whole(state: &mut State, size: Vec2, bounds: Option<Rect>) {
 /// drawn ([`archforge_diagram::grid::drawn_bounds`]), so a press, a line's end and a route meet the
 /// card as it is painted.
 pub fn grid(store: &Store, notations: &archforge_diagram::ProjectView, d: Obj) -> Grid {
-    let (behind, hidden) = (|n| notations.node_drawn_behind(store, n), |e| notations.line_hidden(store, e));
-    Grid::build_by(store, d, behind, hidden, |n| archforge_diagram::grid::drawn_bounds(store, notations, n))
+    let (behind, role) = (|n| notations.node_drawn_behind(store, n), |e| notations.line_role(store, e));
+    Grid::build_by(store, d, behind, role, |n| archforge_diagram::grid::drawn_bounds(store, notations, n))
 }
 
 /// Where the node `n` is drawn on screen, the one rect the interface reads for a node: a gesture's

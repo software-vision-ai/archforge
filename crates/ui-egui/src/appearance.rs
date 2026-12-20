@@ -9,7 +9,7 @@
 //! angles can go around the cards in the way. With nothing selected the panel sets the diagram's
 //! routing (owner decisions).
 
-use archforge_diagram::{DIAGRAM, NODE, ProjectView, diagram, edge, node, style};
+use archforge_diagram::{DIAGRAM, DiagramView, NODE, ProjectView, diagram, edge, node, style};
 use archforge_mof::{Obj, Store, Value};
 use egui::{Pos2, Rect, Stroke, StrokeKind, Vec2, pos2, vec2};
 use serde_json::json;
@@ -57,10 +57,11 @@ fn targets(shell: &Shell) -> (Vec<Obj>, Vec<Obj>) {
             }
         }
         for e in all_edges.iter().filter(|e| **e == *o || element(**e, edge::ELEMENT) == Some(*o)) {
-            // A line its notation draws in its own fixed look keeps it.
+            // A line its notation draws in its own fixed look keeps it, and one kept but not drawn, which
+            // no click reaches, takes none.
             let styled = element(*e, edge::ELEMENT)
-                .is_some_and(|el| session.view().of_element(store, el).and_then(|n| n.line_on(store, el, d)).is_none_or(|l| l.styled));
-            if styled && !edges.contains(e) {
+                .is_some_and(|el| session.view().of_element(store, el).and_then(|n| n.line(store, el)).is_none_or(|l| l.styled));
+            if styled && !session.view().line_hidden(store, *e) && !edges.contains(e) {
                 edges.push(*e);
             }
         }

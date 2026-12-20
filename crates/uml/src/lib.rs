@@ -108,7 +108,7 @@ pub mod values;
 use std::sync::Arc;
 
 use archforge_diagram::figure::{Card, Line};
-use archforge_diagram::{Notation, ProjectView};
+use archforge_diagram::{LineRole, Notation, ProjectView};
 use archforge_mof::{ClassId, MetaError, Obj, Store, Universe};
 
 pub use generated::classes::*;
@@ -337,6 +337,10 @@ impl Notation for UmlNotation {
         figures::card(store, element, diagram)
     }
 
+    fn card_on(&self, store: &Store, element: Obj, diagram: Obj, row_lines: bool) -> Option<Card> {
+        figures::card_on(store, element, diagram, row_lines)
+    }
+
     fn card_rows_given_back(&self, store: &Store, element: Obj, diagram: Obj) -> f32 {
         #[cfg(feature = "testing")]
         testing::measure();
@@ -358,8 +362,8 @@ impl Notation for UmlNotation {
 
     /// A binary link's line writes its name also while the diagram draws a slot's path between its
     /// two objects (AR-951).
-    fn line_on(&self, store: &Store, element: Obj, diagram: Obj) -> Option<Line> {
-        figures::line_on(store, element, diagram)
+    fn line_on(&self, store: &Store, element: Obj, diagram: Obj, row_lines: bool) -> Option<Line> {
+        figures::line_on(store, element, diagram, row_lines)
     }
 
     /// A nested classifier's owner, tied to it on a diagram by a line ending in ⊕ at the owner
@@ -416,10 +420,11 @@ impl Notation for UmlNotation {
         generalization_sets::is_set(store, element)
     }
 
-    /// A slot's path a merge left at another card than its value names, which the card's row says
-    /// until the next `uml.slot.set` or `uml.slot.show-path` mends it (AR-951).
-    fn hides_line(&self, store: &Store, edge: Obj) -> bool {
-        slot_paths::is_stale(store, edge)
+    /// A slot's path says its card's row; one a merge left at another card than its value names is
+    /// hidden, the card's row saying the value until the next `uml.slot.set` or `uml.slot.show-path`
+    /// mends it (AR-951).
+    fn line_role(&self, store: &Store, edge: Obj) -> LineRole {
+        slot_paths::role(store, edge)
     }
 
     /// A skill sits on a package, a class, an interface, an enumeration, a data type, a primitive

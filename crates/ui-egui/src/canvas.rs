@@ -877,7 +877,7 @@ fn draw_node(
     // qualifier, draws its ring without the handles the gestures would not take (AR-803).
     let with = !selected && element.is_some_and(|e| drawn_selected_with(d, e));
     // The card the element's notation describes, when it describes one.
-    let mut card = element.and_then(|e| d.notations.of_element(store, e)?.card(store, e, d.diagram));
+    let mut card = element.and_then(|e| d.notations.of_element(store, e)?.card_on(store, e, d.diagram, d.grid.row_lines()));
     let mut rect = rect;
     if let Some(id) = id {
         widgets::record_visible(ui, registry, &format!("workspace.canvas.node.{id}"), "node", rect);
@@ -1283,7 +1283,7 @@ fn draw_edge(
         return None;
     };
     let notation = d.notations.of_element(store, element);
-    let line = notation.and_then(|nt| nt.line_on(store, element, d.diagram)).unwrap_or_default();
+    let line = notation.and_then(|nt| nt.line_on(store, element, d.diagram, d.grid.row_lines())).unwrap_or_default();
     let mut points = edge_points(d, e)?;
     let n = points.len();
     // A selected element marks the line its notation draws selected with it, as a selected member

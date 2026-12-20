@@ -24,12 +24,16 @@
 //! An edge of a value is its path only while it runs from a card of the object holding the slot to
 //! one of the object the value names. One a merge left at another card ([`stale_paths`]) hides no
 //! row and joins nothing, as a link's line left so does not ([`crate::links`]), and the canvas
-//! neither draws nor hits it ([`is_stale`]), until the next `uml.slot.set` or `uml.slot.show-path` on
+//! neither draws nor hits it ([`role`]) but draws the card past its node for the row
+//! ([`crate::figures::rows_given_back`]), until the next `uml.slot.set` or `uml.slot.show-path` on
 //! the slot runs it between the cards its value names again, or takes it away where the diagram does
-//! not show both.
+//! not show both. Either leaves one edge of a value on a diagram at most, where a merge may have left
+//! several. Whichever command takes a path away, the card it said a row of has room for that row
+//! again (`refit`).
 
 use std::collections::BTreeSet;
 
+use archforge_diagram::LineRole;
 use archforge_diagram::commands::edges_showing;
 use archforge_engine::CommandError;
 use archforge_mof::{Obj, Store};
@@ -79,23 +83,12 @@ pub fn slot_of<S: Reads + ?Sized>(store: &S, v: Obj) -> Option<Obj> {
     store.container(v).ok().flatten().map(|(s, _)| s)
 }
 
-/// The name the card's row of the slot holding `v` writes its feature by where the feature's own name
-/// does not tell it from another of the object's, `Framed::size`, so that its path says the same; none
-/// where the own name does, and for anything but a value a path may be drawn for.
-pub fn named_apart(store: &Store, v: Obj) -> Option<String> {
-    let s = slot_of(store, v)?;
-    let o = crate::objects::object_of(store, s)?;
-    let chars = crate::figures::MAX_ROW.saturating_add(1);
-    crate::objects::named_apart(store, &crate::objects::slots(store, o), chars).remove(&s)
-}
-
 /// What the path of the value `v` is called where it is listed apart, as a comparison lists it: its
-/// slot's feature, by the name its card's row writes, and `v` alone, `panes = small`, never the slot's
-/// other values; none for anything but a value a path may be drawn for.
+/// slot by the name its card's row writes ([`crate::objects::row_name`]), and `v` alone,
+/// `panes = small`, never the slot's other values; none for anything but a value a path may be drawn for.
 pub fn path_text(store: &Store, v: Obj) -> Option<String> {
     let s = slot_of(store, v)?;
-    let named = named_apart(store, v);
-    Some(crate::objects::slot_words(store, s, named.as_deref(), false, false, usize::MAX, &|other| other != v).0)
+    Some(crate::objects::slot_words(store, s, Some(&crate::objects::row_name(store, s)), false, false, usize::MAX, &|other| other != v).0)
 }
 
 /// Whether `diagram` draws a path between the objects `a` and `b`, from either to the other: a link
@@ -132,6 +125,24 @@ pub fn is_drawn(store: &Store, diagram: Obj, v: Obj) -> bool {
     edges_showing(store, diagram, v).into_iter().any(|e| joins_its_ends(store, e))
 }
 
+/// The diagram the edge `e` of a slot's value is on and the object holding that slot, whose card there
+/// leaves the value's row out while the edge is its path, or is drawn past its node for it while the edge
+/// is left at another card; none for an edge of anything else.
+pub(crate) fn row_of(store: &Store, e: Obj) -> Option<(Obj, Obj)> {
+    let s = slot_of_edge(store, e)?;
+    Some((archforge_diagram::diagram_of(store, e)?, crate::objects::object_of(store, s)?))
+}
+
+/// Whether the card on `diagram` of the object holding the slot `s` lists the slot for a path left at
+/// another card: every value of `s` was drawn as a path there, and one's edge is none now
+/// ([`stale_paths`]).
+pub(crate) fn left_to_card(store: &Store, diagram: Obj, s: Obj) -> bool {
+    use archforge_diagram::{diagram_of, edge};
+    let has_edge = |v: Obj| store.referring(v).any(|(e, prop)| prop == edge::ELEMENT && diagram_of(store, e) == Some(diagram));
+    let mut values = values_of(store, s).peekable();
+    values.peek().is_some() && values.all(has_edge) && !all_drawn(store, diagram, s)
+}
+
 /// Whether `diagram` draws a value of the slot `s` as a path.
 pub fn any_drawn(store: &Store, diagram: Obj, s: Obj) -> bool {
     values_of(store, s).any(|v| is_drawn(store, diagram, v))
@@ -158,23 +169,36 @@ pub fn stale_paths(store: &Store, s: Obj) -> Vec<Obj> {
     edges.filter(|e| !joins_its_ends(store, *e)).collect()
 }
 
-/// Whether the edge `e` is one of [`stale_paths`]: an edge of a slot's value that is not its path.
-/// The canvas neither draws nor hits it, the card's row saying the value, until the next
-/// `uml.slot.set` or `uml.slot.show-path` on the slot mends it, its id kept.
-pub fn is_stale(store: &Store, e: Obj) -> bool {
-    let in_slot = element_of(store, e).and_then(|v| store.container(v).ok().flatten()).is_some_and(|(_, prop)| prop == slot::VALUE);
-    in_slot && !joins_its_ends(store, e)
+/// What the line of the edge `e` is to the cards of its diagram: a slot's value's path says its card's
+/// row; one of [`stale_paths`] is hidden, which the canvas neither draws nor hits, the card's row saying
+/// the value, until the next `uml.slot.set` or `uml.slot.show-path` on the slot mends it, its id kept;
+/// and any other is a line of its own.
+pub fn role(store: &Store, e: Obj) -> LineRole {
+    match slot_of_edge(store, e) {
+        None => LineRole::Own,
+        Some(_) if joins_its_ends(store, e) => LineRole::Row,
+        Some(_) => LineRole::Hidden,
+    }
 }
 
-/// Whether `diagram` could draw the value `v` as a path: it names an object, and the diagram shows
-/// both that object and the one holding its slot.
-pub fn can_draw(store: &Store, diagram: Obj, v: Obj) -> bool {
+/// The slot whose value the edge `e` shows, whatever that value is now; none for an edge of anything
+/// else.
+fn slot_of_edge(store: &Store, e: Obj) -> Option<Obj> {
+    store.container(element_of(store, e)?).ok().flatten().filter(|(_, prop)| *prop == slot::VALUE).map(|(s, _)| s)
+}
+
+/// Whether showing the value `v` as a path on `diagram` has anything to do there: the value names an
+/// object, and the diagram shows both that object and the one holding its slot, or it holds an edge of
+/// `v` left at another card ([`stale_paths`]), which showing the value mends or takes away.
+pub fn can_show(store: &Store, diagram: Obj, v: Obj) -> bool {
     ends(store, v).is_some_and(|(owner, named)| shown(store, diagram, owner) && shown(store, diagram, named))
+        || edges_showing(store, diagram, v).into_iter().any(|e| !joins_its_ends(store, e))
 }
 
-/// Whether `diagram` could draw a value of the slot `s` as a path and does not.
+/// Whether a value of the slot `s` may be shown as a path on `diagram` ([`can_show`]), which draws none
+/// for it.
 pub fn any_undrawn(store: &Store, diagram: Obj, s: Obj) -> bool {
-    values_of(store, s).any(|v| can_draw(store, diagram, v) && !is_drawn(store, diagram, v))
+    values_of(store, s).any(|v| !is_drawn(store, diagram, v) && can_show(store, diagram, v))
 }
 
 fn shown(store: &Store, diagram: Obj, o: Obj) -> bool {
@@ -183,24 +207,19 @@ fn shown(store: &Store, diagram: Obj, o: Obj) -> bool {
 
 /// Draws the value `v` as a path on `diagram`, or takes its paths there away, any edge of it left at
 /// another card with them, the slot's other values and their paths as they are. A value that names
-/// an object the diagram shows gets a path from the card of the object holding its slot, one drawn
-/// already kept and one left at another card run between the cards it names again ([`mend`]).
+/// an object the diagram shows gets a path from the card of the object holding its slot, its edge there
+/// kept as that one path ([`settle`]).
 pub(crate) fn show(store: &mut Store, diagram: Obj, v: Obj, on: bool) -> Result<(), CommandError> {
-    let edges = edges_showing(store, diagram, v);
     if !on {
-        for e in edges {
+        for e in edges_showing(store, diagram, v) {
             archforge_diagram::destroy_edge_with_links(store, e).map_err(fail)?;
         }
         return Ok(());
     }
-    let stale: Vec<Obj> = edges.into_iter().filter(|e| !joins_its_ends(store, *e)).collect();
-    for e in stale {
-        mend(store, e)?;
-    }
-    let Some((owner, named)) = ends(store, v) else { return Ok(()) };
-    if !edges_showing(store, diagram, v).is_empty() {
+    if settle(store, diagram, v)? {
         return Ok(());
     }
+    let Some((owner, named)) = ends(store, v) else { return Ok(()) };
     let card = |o: Obj| crate::nary::node_in(store, diagram, o);
     if let (Some(from), Some(to)) = (card(owner), card(named)) {
         crate::nary::new_edge(store, diagram, v, from, to)?;
@@ -208,46 +227,68 @@ pub(crate) fn show(store: &mut Store, diagram: Obj, v: Obj, on: bool) -> Result<
     Ok(())
 }
 
-/// The paths of the value `v` after it changed: each runs on from the card of the object holding its
-/// slot to that of the object it names now on the same diagram, keeping its id, labels and style
-/// and dropping the bends made for its old ends, and goes where the diagram does not show both, or
-/// where `v` names no object any more.
+/// The paths of the value `v` after it changed, or as a merge left them: on each diagram with an edge of
+/// `v`, that one path, or none ([`settle`]).
 pub(crate) fn follow(store: &mut Store, v: Obj) -> Result<(), CommandError> {
-    for e in archforge_diagram::views_of(store, v).1 {
-        if !joins_its_ends(store, e) {
-            mend(store, e)?;
+    let edges = archforge_diagram::views_of(store, v).1;
+    let diagrams: BTreeSet<Obj> = edges.into_iter().filter_map(|e| archforge_diagram::diagram_of(store, e)).collect();
+    for d in diagrams {
+        settle(store, d, v)?;
+    }
+    Ok(())
+}
+
+/// [`follow`] for each value of the slot `s`.
+pub(crate) fn mend(store: &mut Store, s: Obj) -> Result<(), CommandError> {
+    for v in values_of(store, s).collect::<Vec<_>>() {
+        follow(store, v)?;
+    }
+    Ok(())
+}
+
+/// Leaves one edge of the value `v` on `diagram`, its path, or none: the first that is its path already,
+/// or else the first left at another card, run from the card of the object holding the slot to that of the
+/// object `v` names, its id, labels and style kept and the bends made for its old ends dropped. Any other
+/// edge of `v` there goes, as a merge may leave two, the notes linked to it linked to the one kept; and
+/// each goes where the diagram does not show both objects, or `v` names none any more. Gives whether one
+/// is left.
+fn settle(store: &mut Store, diagram: Obj, v: Obj) -> Result<bool, CommandError> {
+    use archforge_diagram::edge;
+    let edges = edges_showing(store, diagram, v);
+    let path = edges.iter().copied().find(|e| joins_its_ends(store, *e));
+    let card = |o: Obj| crate::nary::node_in(store, diagram, o);
+    let cards = ends(store, v).and_then(|(owner, named)| card(owner).zip(card(named)));
+    let kept = path.or_else(|| cards.and(edges.first().copied()));
+    if let (None, Some(e), Some((from, to))) = (path, kept, cards) {
+        store.set(e, edge::SOURCE, archforge_mof::Value::Ref(from)).map_err(fail)?;
+        store.set(e, edge::TARGET, archforge_mof::Value::Ref(to)).map_err(fail)?;
+        for w in store.list(e, edge::WAYPOINT).map_err(fail)?.iter().filter_map(archforge_mof::Value::as_ref).collect::<Vec<_>>() {
+            store.destroy(w).map_err(fail)?;
         }
     }
-    Ok(())
-}
-
-/// The edges of the slot `s`'s values left at another card than their value names ([`stale_paths`]),
-/// each run between the cards it names again, or taken away ([`mend`]).
-pub(crate) fn mend_stale(store: &mut Store, s: Obj) -> Result<(), CommandError> {
-    for e in stale_paths(store, s) {
-        mend(store, e)?;
-    }
-    Ok(())
-}
-
-/// The edge `e` of a value run from the card of the object holding its slot to that of the object
-/// the value names on its diagram, keeping its id, labels and style and dropping its bends; taken
-/// away where the diagram does not show both, or where the value names no object.
-fn mend(store: &mut Store, e: Obj) -> Result<(), CommandError> {
-    use archforge_diagram::edge;
-    let d = archforge_diagram::diagram_of(store, e);
-    let cards = element_of(store, e)
-        .and_then(|v| ends(store, v))
-        .zip(d)
-        .map(|((owner, named), d)| (crate::nary::node_in(store, d, owner), crate::nary::node_in(store, d, named)));
-    let Some((Some(from), Some(to))) = cards else {
+    for e in edges.into_iter().filter(|e| Some(*e) != kept) {
+        if let Some(kept) = kept {
+            relink_notes(store, e, kept)?;
+        }
         archforge_diagram::destroy_edge_with_links(store, e).map_err(fail)?;
-        return Ok(());
+    }
+    Ok(kept.is_some())
+}
+
+/// Links each note linked to the edge `from` to the edge `to` in its place, its link kept, but one linked
+/// to `to` already, whose link to `from` is left to go with it.
+fn relink_notes(store: &mut Store, from: Obj, to: Obj) -> Result<(), CommandError> {
+    use archforge_diagram::edge;
+    let far = |side| if side == edge::SOURCE { edge::TARGET } else { edge::SOURCE };
+    let links_at = |store: &Store, e: Obj| -> Vec<(Obj, archforge_mof::PropId, Option<Obj>)> {
+        let at = store.referrers(e).into_iter().filter(|(_, side)| *side == edge::SOURCE || *side == edge::TARGET);
+        at.map(|(link, side)| (link, side, store.get(link, far(side)).ok().and_then(|v| v.as_ref()))).collect()
     };
-    store.set(e, edge::SOURCE, archforge_mof::Value::Ref(from)).map_err(fail)?;
-    store.set(e, edge::TARGET, archforge_mof::Value::Ref(to)).map_err(fail)?;
-    for w in store.list(e, edge::WAYPOINT).map_err(fail)?.iter().filter_map(archforge_mof::Value::as_ref).collect::<Vec<_>>() {
-        store.destroy(w).map_err(fail)?;
+    let mut linked: BTreeSet<Option<Obj>> = links_at(store, to).into_iter().map(|(_, _, note)| note).collect();
+    for (link, side, note) in links_at(store, from) {
+        if linked.insert(note) {
+            store.set(link, side, archforge_mof::Value::Ref(to)).map_err(fail)?;
+        }
     }
     Ok(())
 }

@@ -293,7 +293,9 @@ str		The object {object} has no slot for {feature}, so there is no type to show.
 str		The link object {object} has several slots for its end {feature}. Clear them first.	O objeto de ligação {object} tem várias ranhuras para a sua extremidade {feature}. Limpe-as primeiro.
 str		The link {object} has several slots for its end {feature}. Remove the link and draw it again.	A ligação {object} tem várias ranhuras para a sua extremidade {feature}. Remova a ligação e desenhe-a de novo.
 str		The link {object} does not name exactly one object at {feature}. Set that end first.	A ligação {object} não nomeia exatamente um objeto em {feature}. Defina essa extremidade primeiro.
-str		No value of {feature} of the object {object} names an object on this diagram, so there is no path to draw.	Nenhum valor de {feature} do objeto {object} nomeia um objeto deste diagrama, por isso não há nenhum caminho para desenhar.
+str		There is no path to draw for {feature} of the object {object}: this diagram shows no object it would lead to.	Não há nenhum caminho para desenhar para {feature} do objeto {object}: este diagrama não mostra nenhum objeto a que ele levaria.
+str		The line of the link object {object} shows its end {feature}, so that end is never drawn as a path.	A linha do objeto de ligação {object} mostra a sua extremidade {feature}, por isso essa extremidade nunca é desenhada como caminho.
+str		The object {object} does not have that value for {feature}. Give the id of one it has.	O objeto {object} não tem esse valor para {feature}. Indique o identificador de um que tenha.
 plural		A link of {association} has an object at its {n} end.	Uma ligação de {association} tem um objeto na sua {n} extremidade.|Uma ligação de {association} tem um objeto em cada uma das suas {n} extremidades.
 str		{object} is not an instance of {type}, the type of the end {end}.	{object} não é uma instância de {type}, o tipo da extremidade {end}.
 str		{slot} names {object} as an instance of {type}. Clear that value first.	{slot} indica {object} como instância de {type}. Limpe primeiro esse valor.

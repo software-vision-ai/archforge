@@ -293,7 +293,9 @@ str		The object {object} has no slot for {feature}, so there is no type to show.
 str		The link object {object} has several slots for its end {feature}. Clear them first.	El objeto de enlace {object} tiene varias ranuras para su extremo {feature}. Bórralas primero.
 str		The link {object} has several slots for its end {feature}. Remove the link and draw it again.	El enlace {object} tiene varias ranuras para su extremo {feature}. Quite el enlace y dibújelo de nuevo.
 str		The link {object} does not name exactly one object at {feature}. Set that end first.	El enlace {object} no nombra exactamente un objeto en {feature}. Establezca ese extremo primero.
-str		No value of {feature} of the object {object} names an object on this diagram, so there is no path to draw.	Ningún valor de {feature} del objeto {object} nombra un objeto de este diagrama, así que no hay ninguna ruta que dibujar.
+str		There is no path to draw for {feature} of the object {object}: this diagram shows no object it would lead to.	No hay ninguna ruta que dibujar para {feature} del objeto {object}: este diagrama no muestra ningún objeto al que llevaría.
+str		The line of the link object {object} shows its end {feature}, so that end is never drawn as a path.	La línea del objeto de enlace {object} muestra su extremo {feature}, así que ese extremo nunca se dibuja como ruta.
+str		The object {object} does not have that value for {feature}. Give the id of one it has.	El objeto {object} no tiene ese valor para {feature}. Indica el identificador de uno que tenga.
 plural		A link of {association} has an object at its {n} end.	Un enlace de {association} tiene un objeto en su {n} extremo.|Un enlace de {association} tiene un objeto en cada uno de sus {n} extremos.
 str		{object} is not an instance of {type}, the type of the end {end}.	{object} no es una instancia de {type}, el tipo del extremo {end}.
 str		{slot} names {object} as an instance of {type}. Clear that value first.	{slot} nombra a {object} como instancia de {type}. Borra primero ese valor.

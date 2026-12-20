@@ -958,7 +958,7 @@ impl Kennel {
 
     /// The values `uml.slot.list` gives for rex's `feature`.
     fn values(&mut self, feature: &str) -> Json {
-        listed(&mut self.s, &self.rex).into_iter().find(|r| r["name"] == feature).unwrap()["values"].clone()
+        by_object(listed(&mut self.s, &self.rex).into_iter().find(|r| r["name"] == feature).unwrap()["values"].clone())
     }
 
     /// The refusal of rex's `feature` set to `values`.
@@ -973,7 +973,17 @@ impl Kennel {
     }
 }
 
-/// An object as a value of it is listed.
+/// `values` as a command gives them, each that names an object by that object alone, without the id of
+/// the value itself, which every one has.
+fn by_object(mut values: Json) -> Json {
+    for object in values.as_array_mut().into_iter().flatten().filter_map(Json::as_object_mut).filter(|o| o.contains_key("name")) {
+        let own = object.remove("value").unwrap();
+        assert!(own.as_str().is_some_and(|own| Uuid::parse(own).is_some() && object["id"] != own), "{own}: an id, not the object's");
+    }
+    values
+}
+
+/// An object as a value of it is listed, its own id left out ([`by_object`]).
 fn item(id: &str, name: &str) -> Json {
     json!({ "id": id, "name": name })
 }
@@ -995,7 +1005,7 @@ fn a_value_of_a_class_is_an_object_given_by_its_id_or_its_name() {
         assert_eq!(k.texts(&k.rex), [format!("owner = {name}")]);
     }
     let out = k.s.execute("uml.slot.set", &json!({ "object": k.rex, "feature": "owner", "values": ["jim"] })).unwrap();
-    assert_eq!(out.value["values"], json!([item(&jim, "jim")]), "as the list gives it");
+    assert_eq!(by_object(out.value["values"].clone()), json!([item(&jim, "jim")]), "as the list gives it");
     k.s = session_over(reopened(&k.s, 1 << 40));
     assert_eq!((k.s.doc().first_problem(), k.values("owner")), (None, json!([item(&jim, "jim")])));
 }

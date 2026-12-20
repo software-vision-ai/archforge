@@ -293,7 +293,9 @@ str		The object {object} has no slot for {feature}, so there is no type to show.
 str		The link object {object} has several slots for its end {feature}. Clear them first.	链接对象 {object} 的端 {feature} 有多个槽。请先清除它们。
 str		The link {object} has several slots for its end {feature}. Remove the link and draw it again.	链接 {object} 的端 {feature} 有多个槽。请移除该链接并重新绘制。
 str		The link {object} does not name exactly one object at {feature}. Set that end first.	链接 {object} 在 {feature} 上没有恰好指向一个对象。请先设置该端。
-str		No value of {feature} of the object {object} names an object on this diagram, so there is no path to draw.	对象 {object} 的 {feature} 没有值指向此图中的对象，因此没有可绘制的路径。
+str		There is no path to draw for {feature} of the object {object}: this diagram shows no object it would lead to.	对象 {object} 的 {feature} 没有可绘制的路径：此图中没有路径所指向的对象。
+str		The line of the link object {object} shows its end {feature}, so that end is never drawn as a path.	链接对象 {object} 的连线已表示其端 {feature}，因此该端从不绘制为路径。
+str		The object {object} does not have that value for {feature}. Give the id of one it has.	对象 {object} 的 {feature} 没有该值。请给出其已有值的 ID。
 plural		A link of {association} has an object at its {n} end.	{association} 的链接在其 {n} 个端上各有一个对象。
 str		{object} is not an instance of {type}, the type of the end {end}.	{object} 不是端 {end} 的类型 {type} 的实例。
 str		{slot} names {object} as an instance of {type}. Clear that value first.	{slot} 将 {object} 作为 {type} 的实例引用。请先清除该值。

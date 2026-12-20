@@ -861,51 +861,62 @@ fn diagram_disconnect<V: DiagramView>(ctx: &mut C<'_, V>, p: &Params) -> R {
     Ok(json!({ "removed": gone }))
 }
 
-/// What each of `lines` may say rows for, each with the line's diagram: the element it shows and what
-/// the two cards it joins show, as a UML slot's path says a row of the object it leaves (AR-951).
-fn said_by(store: &Store, lines: &[Obj]) -> Vec<(Obj, Obj)> {
-    let mut out: Vec<(Obj, Obj)> = Vec::new();
-    for e in lines {
-        let (Some(element), Some(d)) = (element_of(store, *e, edge::ELEMENT), diagram_of(store, *e)) else { continue };
-        let at = |end| element_of(store, *e, end).and_then(|n| element_of(store, n, node::ELEMENT));
-        out.extend([Some(element), at(edge::SOURCE), at(edge::TARGET)].into_iter().flatten().map(|shown| (d, shown)));
-    }
-    out.sort();
-    out.dedup();
-    out
+/// What those of `lines` that say a card's row, or leave it to the card as they are kept but not drawn
+/// ([`crate::LineRole`]), say it of, each with the line's diagram: the nearest of what holds the line's
+/// element that the diagram shows, as the object a UML slot's path leaves (AR-951).
+fn rows_said_of<V: DiagramView>(store: &Store, view: &V, lines: &[Obj]) -> BTreeSet<(Obj, Obj)> {
+    let up = |o: &Obj| store.container(*o).ok().flatten().map(|(up, _)| up);
+    let of = |e: &Obj| {
+        let (element, d) = (element_of(store, *e, edge::ELEMENT)?, diagram_of(store, *e)?);
+        let holder = std::iter::successors(up(&element), up).find(|o| !nodes_showing(store, d, *o).is_empty())?;
+        Some((d, holder))
+    };
+    lines.iter().filter(|e| view.line_role(store, **e) != crate::LineRole::Own).filter_map(of).collect()
 }
 
-/// The nodes on their diagrams of what each of `lines` may say rows for ([`said_by`]), each with the
-/// size its own rows ask there now ([`DiagramView::fitted_size`]), read before a command changes what
-/// the lines say, for [`fit_all`] to size them after.
+/// The nodes on their diagrams of what each of `lines` shows, as a UML link object's line says its
+/// ends, and of what it says a card's row of ([`rows_said_of`]), each with the size its own rows ask
+/// there now ([`DiagramView::fitted_size`]), read before a command changes what the lines say, for
+/// [`fit_all`] to size them after.
 fn fitting_of_lines<V: DiagramView>(store: &Store, view: &V, lines: &[Obj]) -> Vec<(Obj, (f64, f64))> {
-    said_by(store, lines).into_iter().flat_map(|(d, element)| fitting(store, view, d, element)).collect()
+    let mut said = rows_said_of(store, view, lines);
+    said.extend(lines.iter().filter_map(|e| Some((diagram_of(store, *e)?, element_of(store, *e, edge::ELEMENT)?))));
+    said.into_iter().flat_map(|(d, element)| fitting(store, view, d, element)).collect()
 }
 
-/// The nodes on their diagrams of what each of `lines` may say rows for ([`said_by`]) that nothing
-/// sizes by their own rows, each with the height its card asks there now, read before a command takes
-/// the lines away, for [`grow_all`] after.
+/// The nodes on their diagrams of what each of `lines` says a card's row of ([`rows_said_of`]) that
+/// nothing sizes by their own rows, each with the height its card asks there now, read before a
+/// command takes the lines away, for [`grow_all`] after.
 fn asking_of_lines<V: DiagramView>(store: &Store, view: &V, lines: &[Obj]) -> Vec<(Obj, f32)> {
     let asks = |(d, element): (Obj, Obj)| {
-        let card = view.card(store, element, d).filter(|_| view.fitted_size(store, element, d).is_none())?;
+        let card = view.own_card(store, element, d).filter(|_| view.fitted_size(store, element, d).is_none())?;
         Some(nodes_showing(store, d, element).into_iter().map(move |n| (n, card.height())))
     };
-    said_by(store, lines).into_iter().filter_map(asks).flatten().collect()
+    rows_said_of(store, view, lines).into_iter().filter_map(asks).flatten().collect()
 }
 
-/// Grows each node of `before`, still drawn, whose card asks for more height than it did, as a line
-/// that said some of its rows leaves them to it (AR-951), to what it asks now; its width is kept, and
-/// none is ever made shorter.
+/// Grows each node of `before`, still drawn, as its card asks for rows a line said ([`grow_back`]).
 fn grow_all<V: DiagramView>(store: &mut Store, view: &V, before: Vec<(Obj, f32)>) -> Result<(), Invalid> {
     for (n, was) in before {
         let (Some(element), Some(d)) = (store.is_alive(n).then(|| element_of(store, n, node::ELEMENT)).flatten(), diagram_of(store, n)) else {
             continue;
         };
-        let Some(now) = view.card(store, element, d).map(|card| card.height()).filter(|now| *now > was) else { continue };
-        let needed = f64::from(now).min(crate::rules::MAX_SIZE);
-        if crate::grid::bounds_of(store, n).height < needed {
-            store.set(n, node::HEIGHT, Value::Real(needed))?;
+        if let Some(card) = view.own_card(store, element, d) {
+            grow_back(store, n, was, card.height())?;
         }
+    }
+    Ok(())
+}
+
+/// The one rule a node that nothing sizes by its own rows follows as a line that said some of them
+/// goes, whichever command takes it (AR-951): its card asking for more height `now` than it `was`
+/// before, the node grows to that where it is shorter, no more than a node may be, so a row that comes
+/// back has room. Its width is kept, none is ever made shorter, and one whose rows ask no more, a card
+/// a person made shorter than its rows among them, keeps its size.
+pub fn grow_back(store: &mut Store, n: Obj, was: f32, now: f32) -> Result<(), Invalid> {
+    let needed = f64::from(now).min(crate::rules::MAX_SIZE);
+    if now > was && crate::grid::bounds_of(store, n).height < needed {
+        store.set(n, node::HEIGHT, Value::Real(needed))?;
     }
     Ok(())
 }
@@ -1291,8 +1302,9 @@ fn style_json(store: &Store, owner: Obj, prop: PropId) -> Json {
 /// of its element is titled, null for a node that draws no card, a note's among them, and `rows` what
 /// that card lists, top to bottom, when its title names an instance (AR-953), with `rows_fit` whether it is tall enough to show them all,
 /// as the canvas draws it ([`crate::grid::drawn_height`]): taller than its node by the rows its lines
-/// give back, which no node holds; both null for any other.
-fn node_json<V: DiagramView>(view: &V, store: &Store, d: Obj, n: Obj, depth: usize) -> Json {
+/// give back, which no node holds; both null for any other. `row_lines` is whether a line of `d` says
+/// a card's row ([`crate::Notation::card_on`]).
+fn node_json<V: DiagramView>(view: &V, store: &Store, d: Obj, n: Obj, row_lines: bool, depth: usize) -> Json {
     let children: Vec<Json> = if depth > MAX_DEPTH {
         Vec::new()
     } else {
@@ -1301,11 +1313,11 @@ fn node_json<V: DiagramView>(view: &V, store: &Store, d: Obj, n: Obj, depth: usi
             .unwrap_or_default()
             .iter()
             .filter_map(Value::as_ref)
-            .map(|c| node_json(view, store, d, c, depth.saturating_add(1)))
+            .map(|c| node_json(view, store, d, c, row_lines, depth.saturating_add(1)))
             .collect()
     };
     let element = element_of(store, n, node::ELEMENT);
-    let card = element.and_then(|e| view.card(store, e, d));
+    let card = element.and_then(|e| view.card_on(store, e, d, row_lines));
     let rows = card.as_ref().filter(|c| matches!(c.title, CardTitle::Instance { .. }));
     json!({
         "id": uuid_json(store, n),
@@ -1361,14 +1373,17 @@ pub fn edge_json(store: &Store, e: Obj) -> Json {
 
 /// The edge `e` of diagram `d` as `diagram.get` gives it: as [`edge_json`], with `title` the
 /// underlined name its line writes at its middle, as a UML link's `: frames`, and `texts` what it
-/// writes at its source end and at its target end, as a UML slot's path `[null, "size"]`, null for
-/// none. A line kept but not drawn ([`DiagramView::line_hidden`]) writes nothing.
-fn drawn_edge_json<V: DiagramView>(view: &V, store: &Store, d: Obj, e: Obj) -> Json {
+/// writes at its source end and at its target end, as a UML slot's path `[null, "size"]` and an
+/// association `["0..1", "panes 1..*"]`, its end's role then its own text, null for none; the boxes a
+/// line draws at an end, an association's qualifiers, are not in them. A line kept but not drawn
+/// ([`crate::LineRole::Hidden`]) writes nothing. `row_lines` is whether a line of `d` says a card's row.
+fn drawn_edge_json<V: DiagramView>(view: &V, store: &Store, d: Obj, (e, role): (Obj, crate::LineRole), row_lines: bool) -> Json {
     let mut out = edge_json(store, e);
-    let drawn = element_of(store, e, edge::ELEMENT).filter(|_| !view.line_hidden(store, e));
-    let line = drawn.and_then(|element| view.line_on(store, element, d)).unwrap_or_default();
+    let drawn = element_of(store, e, edge::ELEMENT).filter(|_| role != crate::LineRole::Hidden);
+    let line = drawn.and_then(|element| view.line_on(store, element, d, row_lines)).unwrap_or_default();
+    let said = |end: crate::figure::End| Some([end.role, end.text].into_iter().flatten().collect::<Vec<_>>().join(" ")).filter(|s| !s.is_empty());
     out["title"] = line.title.map_or(Json::Null, |t| json!(t.text()));
-    out["texts"] = json!(line.ends.map(|end| end.text));
+    out["texts"] = json!(line.ends.map(said));
     out
 }
 
@@ -1400,10 +1415,13 @@ fn diagram_list<V: DiagramView>(ctx: &mut C<'_, V>, p: &Params) -> R {
 fn diagram_get<V: DiagramView>(ctx: &mut C<'_, V>, p: &Params) -> R {
     let d = one_of(ctx.doc, p, "diagram", DIAGRAM, "a diagram")?;
     let mut out = diagram_head(ctx.view, ctx.doc, d);
-    let nodes = ctx.doc.list(d, diagram::NODE).map_err(fail)?;
-    let nodes: Vec<Json> = nodes.iter().filter_map(Value::as_ref).map(|n| node_json(ctx.view, ctx.doc, d, n, 0)).collect();
-    let edges: Vec<Json> =
-        ctx.doc.list(d, diagram::EDGE).map_err(fail)?.iter().filter_map(Value::as_ref).map(|e| drawn_edge_json(ctx.view, ctx.doc, d, e)).collect();
+    let (view, store) = (&*ctx.view, &*ctx.doc);
+    let edges = store.list(d, diagram::EDGE).map_err(fail)?;
+    let edges: Vec<_> = edges.iter().filter_map(Value::as_ref).map(|e| (e, view.line_role(store, e))).collect();
+    let row_lines = edges.iter().any(|(_, role)| *role == crate::LineRole::Row);
+    let nodes = store.list(d, diagram::NODE).map_err(fail)?;
+    let nodes: Vec<Json> = nodes.iter().filter_map(Value::as_ref).map(|n| node_json(view, store, d, n, row_lines, 0)).collect();
+    let edges: Vec<Json> = edges.into_iter().map(|e| drawn_edge_json(view, store, d, e, row_lines)).collect();
     if let Some(o) = out.as_object_mut() {
         o.insert("style".into(), style_json(ctx.doc, d, diagram::STYLE));
         o.insert("nodes".into(), Json::Array(nodes));
@@ -1529,6 +1547,6 @@ pub fn specs<V: DiagramView>() -> Vec<CommandSpec<Store, V>> {
         ),
         cmd!(noundo "view.open-diagram", "Open diagram", &["View"], None, "diagram: string; the diagram's id", has_diagrams::<V>, view_open_diagram::<V>),
         cmd!(query "diagram.list", "List diagrams", &["Diagram"], None, "element: string = \"\"; only the diagrams of this element, or all", always, diagram_list::<V>),
-        cmd!(query "diagram.get", "Get diagram", &["Diagram"], None, "diagram: string; the diagram's id; each node comes with the title of its card, null when it draws none, and, when that title names an instance, as a UML object's does, with the rows the card lists, whatever its height, and in rows_fit whether it is drawn tall enough to show them all, a card drawn taller than its node's height by the rows its lines give back while they do not say them, else null for both; each edge with the title its line writes at its middle, as a UML link's : frames, else null, and in texts what it writes at its source end and at its target end, null for nothing, as a UML slot's path [null, \"size\"], an edge kept but not drawn, as a merge may leave a slot's path, writing nothing", has_diagrams::<V>, diagram_get::<V>),
+        cmd!(query "diagram.get", "Get diagram", &["Diagram"], None, "diagram: string; the diagram's id; each node comes with the title of its card, null when it draws none, and, when that title names an instance, as a UML object's does, with the rows the card lists, whatever its height, and in rows_fit whether it is drawn tall enough to show them all, a card drawn taller than its node's height by the rows its lines give back while they do not say them, else null for both; each edge with the title its line writes at its middle, as a UML link's : frames, else null, and in texts what it writes at its source end and at its target end, each end's role before its own text and null for nothing, as a UML slot's path [null, \"size\"] and an association [\"0..1\", \"panes 1..*\"], the qualifiers an association draws in boxes at its ends not among them, an edge kept but not drawn, as a merge may leave a slot's path, writing nothing", has_diagrams::<V>, diagram_get::<V>),
     ]
 }

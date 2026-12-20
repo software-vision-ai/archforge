@@ -293,7 +293,9 @@ str		The object {object} has no slot for {feature}, so there is no type to show.
 str		The link object {object} has several slots for its end {feature}. Clear them first.	L’objet-lien {object} a plusieurs emplacements pour son extrémité {feature}. Effacez-les d’abord.
 str		The link {object} has several slots for its end {feature}. Remove the link and draw it again.	Le lien {object} a plusieurs emplacements pour son extrémité {feature}. Supprimez le lien et tracez-le à nouveau.
 str		The link {object} does not name exactly one object at {feature}. Set that end first.	Le lien {object} ne nomme pas exactement un objet à {feature}. Définissez d’abord cette extrémité.
-str		No value of {feature} of the object {object} names an object on this diagram, so there is no path to draw.	Aucune valeur de {feature} de l’objet {object} ne désigne un objet de ce diagramme, il n’y a donc aucun chemin à tracer.
+str		There is no path to draw for {feature} of the object {object}: this diagram shows no object it would lead to.	Il n’y a aucun chemin à tracer pour {feature} de l’objet {object} : ce diagramme ne montre aucun objet auquel il mènerait.
+str		The line of the link object {object} shows its end {feature}, so that end is never drawn as a path.	La ligne de l’objet-lien {object} montre son extrémité {feature}, cette extrémité n’est donc jamais tracée comme chemin.
+str		The object {object} does not have that value for {feature}. Give the id of one it has.	L’objet {object} n’a pas cette valeur pour {feature}. Indiquez l’identifiant d’une valeur qu’il a.
 plural		A link of {association} has an object at its {n} end.	Un lien de {association} a un objet à sa {n} extrémité.|Un lien de {association} a un objet à chacune de ses {n} extrémités.
 str		{object} is not an instance of {type}, the type of the end {end}.	{object} n’est pas une instance de {type}, le type de l’extrémité {end}.
 str		{slot} names {object} as an instance of {type}. Clear that value first.	{slot} désigne {object} comme instance de {type}. Effacez d’abord cette valeur.

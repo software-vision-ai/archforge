@@ -2763,7 +2763,8 @@ Fill in what matters and leave the rest at *not shown*: the card lists only what
   leaves the card.
 - **Show type on this diagram** is there while a diagram that shows the object is open.
 - **Show as path on this diagram** is there when the value is an object that the open diagram shows
-  too. See [Slots drawn as paths](#slots-drawn-as-paths).
+  too, or when a merge left its line at another object. See
+  [Slots drawn as paths](#slots-drawn-as-paths).
 - A value that the field cannot take stays in it, with the reason under it, and the object keeps the
   value it had. Until you correct it or give it up with Escape, it counts as an unsaved change:
   closing the project or quitting asks first.
@@ -2952,7 +2953,8 @@ lines there stay as they are.
 The line is part of this diagram only. It changes nothing in the model, other diagrams keep their
 own choice, and one Undo takes it back. A comparison of two versions lists it as the diagram's
 change, such as *size = medium* added, each line by its own value. Where the object has two
-attributes of one name, the line names its attribute as the card does, such as `Framed::size`.
+attributes of one name, the card, the line and the line's Properties all call each by the same
+name, such as `Framed::size`, whichever of the two are drawn as lines.
 
 If you change the value, the line follows it to the new object and keeps its labels and its style,
 or goes when the diagram does not show that object. A value you leave as it is keeps its line, or
@@ -2977,12 +2979,16 @@ that value on the card again; the attribute's other values keep their lines.
 <!-- picture: workspace-slot-path-properties light | The path of size selected: Properties say Slot size of : Window, Slot as a path · to medium : Area · this diagram, with the rows Object : Window and Value medium : Area, and Show as path on this diagram ticked -->
 
 Delete, or ⇧⌫, on the selected lines takes them all off this diagram in one step, and the values
-stay. The card lists the values again and grows to show them.
+stay. The card lists the values again and grows to show them, as it does whenever such a line goes.
+What else you selected stays selected, and the next Delete is for it; with nothing else selected, the
+object that has the value is. When a card is selected too, the first Delete takes the card off, and
+the next one the lines. Delete never removes a value from the model.
 
-A merge can leave a line ending at another object than its value names. That line is not the value's
-line: the diagram does not draw it, and the card lists the value again. Tick **Show as path on this
-diagram**, or set the value, and the line runs to the object the value names, or goes where the
-diagram does not show that object.
+A merge can leave a line ending at another object than its value names, or two lines for one value.
+A line that ends at the wrong object is not drawn, and the card lists the value again, as high as it
+needs. Tick **Show as path on this diagram**, on the attribute's line or in the value's Properties,
+or set the value. One line is left then: it runs to the object the value names, with the notes that
+were linked to the others, or goes where the diagram does not show that object.
 
 ### When an example no longer fits its classes
 

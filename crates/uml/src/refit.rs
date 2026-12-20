@@ -4,8 +4,9 @@
 //! it ([`Reach`]), and those alone are seen to. Each card is sized by its own rows, by what they asked
 //! before the command, read in the state before it ([`Store::as_before`]), and what they ask now; and
 //! a link object that stopped being one, its association class taken from its classifiers, loses
-//! its lines, which no notation draws for an object. A command whose changes reach no link object's
-//! drawing returns once it has read its own ops. In tests, with the feature `testing`, every change is
+//! its lines, which no notation draws for an object. An object's card, which only ever grows, grows as
+//! a slot's path that said one of its rows goes ([`left_by_paths`], AR-951). A command whose changes
+//! reach no link object's drawing and take nothing away returns once it has read its own ops. In tests, with the feature `testing`, every change is
 //! checked against a full scan of the cards, so a card the reach misses fails whatever test runs it.
 
 use std::collections::BTreeSet;
@@ -105,8 +106,10 @@ impl Mark {
 /// it held must be, where it is a link object's card now, at what the one rule
 /// (`archforge_diagram::commands::fit`) gives from what it asked then and its rows ask now, a link
 /// object's before or an object's that became one, and where a link object's card became an object's,
-/// grown to its rows where it is shorter, its width kept; and a link object the change left an object
-/// alone must have no line. A card or a line [`Reach`] missed fails the change, naming it, so
+/// grown to its rows where it is shorter, its width kept; an object's card whose slots' values had an
+/// edge the change took or moved must be no shorter than its rows where they ask for more than they did,
+/// and every other object's card as the change left it (AR-951); and a link object the change left an
+/// object alone must have no line. A card or a line [`Reach`] missed fails the change, naming it, so
 /// whatever test runs that command fails. A test that times commands over many link objects leaves
 /// the scan out ([`crate::testing::unchecked`]).
 #[cfg(feature = "testing")]
@@ -116,13 +119,28 @@ mod scan {
     use archforge_engine::CommandError;
     use archforge_mof::{Obj, Store};
 
-    use super::{Sized, asked, shown_by, size_of, sized};
+    use super::{Sized, asked, asked_by_object, shown_by, size_of, sized};
 
     pub(super) struct Scan {
         /// Each object's card, a link object's among them, as it was sized.
         cards: Vec<(Obj, Sized)>,
+        /// Each object's card whose slots' values have an edge on its diagram, with the height its own
+        /// rows ask and those edges.
+        left: BTreeMap<Obj, (f32, Vec<EdgeAt>)>,
         /// Each link object drawn as a line.
         lined: Vec<Obj>,
+    }
+
+    /// An edge with the nodes it joins.
+    type EdgeAt = (Obj, [Option<Obj>; 2]);
+
+    /// The edges of the values of the slots of the object whose card is at `n`, on its diagram.
+    fn edges_of(store: &Store, n: Obj) -> Vec<EdgeAt> {
+        use archforge_diagram::edge;
+        let Some((o, d)) = shown_by(store, n).zip(archforge_diagram::diagram_of(store, n)) else { return Vec::new() };
+        let values = crate::objects::slots(store, o).into_iter().flat_map(|s| crate::objects::values_of(store, s).collect::<Vec<_>>());
+        let edges = values.flat_map(|v| archforge_diagram::commands::edges_showing(store, d, v));
+        edges.map(|e| (e, [edge::SOURCE, edge::TARGET].map(|side| store.get(e, side).ok().and_then(|v| v.as_ref())))).collect()
     }
 
     impl Scan {
@@ -131,16 +149,22 @@ mod scan {
             if !crate::testing::checked() {
                 return None;
             }
-            let (mut cards, mut lined) = (Vec::new(), Vec::new());
+            let (mut cards, mut left, mut lined) = (Vec::new(), BTreeMap::new(), Vec::new());
             let objects = store.alive().filter(|o| store.class_of(*o).ok() == Some(crate::INSTANCE_SPECIFICATION));
             for o in objects.collect::<Vec<_>>() {
                 let (_, lines, nodes) = archforge_diagram::views_of(store, o);
                 if !lines.is_empty() && crate::links::is_link_object(store, o) {
                     lined.push(o);
                 }
-                cards.extend(nodes.into_iter().filter_map(|n| sized(store, n).map(|sized| (n, sized))));
+                for n in nodes {
+                    let edges = edges_of(store, n);
+                    if let Some(asked) = asked_by_object(store, n).filter(|_| !edges.is_empty()) {
+                        left.insert(n, (asked, edges));
+                    }
+                    cards.extend(sized(store, n).map(|sized| (n, sized)));
+                }
             }
-            Some(Scan { cards, lined })
+            Some(Scan { cards, left, lined })
         }
 
         /// The size each card holds once the change ran, before it is fitted.
@@ -158,6 +182,11 @@ mod scan {
                     (None, Some(o)) if linked && after_run == held => {
                         let rows = archforge_diagram::diagram_of(store, n).map_or(0.0, |d| crate::figures::object_size(store, o, d).1);
                         (after_run.0, after_run.1.max(rows))
+                    }
+                    (None, _) => {
+                        let changed = self.left.get(&n).filter(|(_, edges)| edges_of(store, n) != *edges);
+                        let back = changed.and_then(|(was, _)| asked_by_object(store, n).filter(|now| now > was));
+                        (after_run.0, after_run.1.max(back.map_or(0.0, f64::from).min(archforge_diagram::rules::MAX_SIZE)))
                     }
                     _ => after_run,
                 };
@@ -195,12 +224,12 @@ fn fit_reached(store: &mut Store, at: usize) -> Result<(), CommandError> {
     }
     // What the state before the change read the same way finds too: a line the change took away, a
     // value it destroyed, joined what is gone now to the card that read it.
-    let (before, were) = store
+    let (before, were, left) = store
         .as_before(at, |st| {
             reach.read(st, &touched);
             let before: Vec<_> = reach.cards.iter().filter_map(|n| sized(st, *n).map(|sized| (*n, sized))).collect();
             let were: Vec<Obj> = reach.drawn.iter().copied().filter(|l| crate::links::is_link_object(st, *l)).collect();
-            (before, were)
+            (before, were, left_by_paths(st, &touched))
         })
         .map_err(fail)?;
     #[cfg(feature = "testing")]
@@ -224,7 +253,43 @@ fn fit_reached(store: &mut Store, at: usize) -> Result<(), CommandError> {
             _ => {}
         }
     }
+    for (n, was) in left {
+        if let Some(now) = asked_by_object(store, n) {
+            archforge_diagram::commands::grow_back(store, n, was, now).map_err(fail)?;
+        }
+    }
     Ok(())
+}
+
+/// The cards, in the state before a change, of the objects whose slots' values had an edge the change
+/// took away or moved (AR-951), each with the height its own rows asked then: the row a path said, or one
+/// left at another card left past the card's node, may be the card's own again, whatever took the edge,
+/// the card it ran to or one that card was nested in, the object it named, or the edge alone. A link
+/// object's card is none of them, as it follows its rows by its own rule ([`asked`]).
+fn left_by_paths(store: &Store, touched: &Touched) -> Vec<(Obj, f32)> {
+    let mut held = BTreeSet::new();
+    for e in &touched.own {
+        if store.class_of(*e).ok() == Some(archforge_diagram::EDGE) {
+            visit(1);
+            held.extend(crate::slot_paths::row_of(store, *e));
+        }
+    }
+    let cards = held.into_iter().flat_map(|(d, o)| archforge_diagram::commands::nodes_showing(store, d, o));
+    cards.filter_map(|n| Some((n, asked_by_object(store, n)?))).collect()
+}
+
+/// The height the card at the node `n` of an object asks by its own rows ([`crate::figures::own_card`]);
+/// none for a node that is gone or shows anything else, a link object, which is sized by [`asked`],
+/// among them.
+fn asked_by_object(store: &Store, n: Obj) -> Option<f32> {
+    if !store.is_alive(n) {
+        return None;
+    }
+    let (o, d) = (shown_by(store, n)?, archforge_diagram::diagram_of(store, n)?);
+    if !crate::objects::is_object(store, o) || crate::links::is_link_object(store, o) {
+        return None;
+    }
+    crate::figures::own_card(store, o, d).map(|card| card.height())
 }
 
 /// What a node of a card held and asked before a change: a link object's card the size its own rows

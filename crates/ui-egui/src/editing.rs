@@ -905,14 +905,17 @@ fn remove_selected_link(shell: &mut Shell) -> bool {
 /// Removes the selected line's element of any notation with the lines that show it, as one undo
 /// step, and says so in the toast with Undo; false when no such line is selected. An element its
 /// notation also draws as a card is never deleted from the model here, card or no card: Delete on
-/// its line takes it from the diagram, and only ⇧⌫ and its dialog delete it.
+/// its line takes it from the diagram, and only ⇧⌫ and its dialog delete it. One whose line its
+/// notation says is layout alone ([`crate::notation_ui::NotationUi::line_is_layout`]) is passed over.
 pub fn remove_selected_line(shell: &mut Shell) -> bool {
     let Some(session) = shell.session.as_ref() else { return false };
     let store = session.doc();
-    let element = session.view().selection.iter().copied().find_map(|o| match store.class_of(o).ok() {
+    let elements = session.view().selection.iter().copied().filter_map(|o| match store.class_of(o).ok() {
         Some(c) if c == archforge_diagram::EDGE => store.get(o, archforge_diagram::edge::ELEMENT).ok().and_then(|v| v.as_ref()),
         _ => Some(o),
     });
+    let layout = |e: Obj| crate::notation_ui::of(shell.notation_uis, store, e).is_some_and(|ui| ui.line_is_layout(store, e));
+    let element = elements.into_iter().find(|e| !layout(*e));
     let Some(element) = element.filter(|e| {
         let (_, edges, nodes) = archforge_diagram::views_of(store, *e);
         !edges.is_empty() && nodes.is_empty() && !session.view().drawn_as_card(store, *e)
@@ -1281,7 +1284,7 @@ fn selected_line(
     if routes.is_empty() {
         return None;
     }
-    let line = view.of_element(store, *element).and_then(|n| n.line_on(store, *element, d)).unwrap_or_default();
+    let line = view.of_element(store, *element).and_then(|n| n.line(store, *element)).unwrap_or_default();
     Some((uuid(store, *element)?, routes, [line.ends[0].mark, line.ends[1].mark]))
 }
 

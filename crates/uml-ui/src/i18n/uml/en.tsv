@@ -292,7 +292,9 @@ str		The object {object} has no slot for {feature}, so there is no type to show.
 str		The link object {object} has several slots for its end {feature}. Clear them first.	The link object {object} has several slots for its end {feature}. Clear them first.
 str		The link {object} has several slots for its end {feature}. Remove the link and draw it again.	The link {object} has several slots for its end {feature}. Remove the link and draw it again.
 str		The link {object} does not name exactly one object at {feature}. Set that end first.	The link {object} does not name exactly one object at {feature}. Set that end first.
-str		No value of {feature} of the object {object} names an object on this diagram, so there is no path to draw.	No value of {feature} of the object {object} names an object on this diagram, so there is no path to draw.
+str		There is no path to draw for {feature} of the object {object}: this diagram shows no object it would lead to.	There is no path to draw for {feature} of the object {object}: this diagram shows no object it would lead to.
+str		The line of the link object {object} shows its end {feature}, so that end is never drawn as a path.	The line of the link object {object} shows its end {feature}, so that end is never drawn as a path.
+str		The object {object} does not have that value for {feature}. Give the id of one it has.	The object {object} does not have that value for {feature}. Give the id of one it has.
 plural		A link of {association} has an object at its {n} end.	A link of {association} has an object at its {n} end.|A link of {association} has an object at each of its {n} ends.
 str		{object} is not an instance of {type}, the type of the end {end}.	{object} is not an instance of {type}, the type of the end {end}.
 str		{slot} names {object} as an instance of {type}. Clear that value first.	{slot} names {object} as an instance of {type}. Clear that value first.

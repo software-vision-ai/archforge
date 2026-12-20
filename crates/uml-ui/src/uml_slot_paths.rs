@@ -3,11 +3,14 @@
 //! `Slot size of : Window`, under `Slot as a path · to medium : Area · this diagram` while the open
 //! diagram draws it and `Slot · model` while it does not; then the object holding the slot and the
 //! one the value names, a row each that selects it, and the check that draws this value as a path on
-//! the open diagram, unticked to list it on the card again, offered while the diagram shows both; the
+//! the open diagram, unticked to list it on the card again, offered while the diagram shows both or
+//! holds a path of the value a merge left at another card, which the check mends or takes away; the
 //! slot's other values keep their paths either way.
 //! Delete takes the path off the diagram and keeps the value, Shift held or not.
 
-use archforge_mof::{Obj, Store};
+use std::collections::BTreeSet;
+
+use archforge_mof::{Obj, Store, Uuid};
 use archforge_uml::{objects, slot_paths};
 use egui::accesskit::{Role, Toggled};
 use egui::pos2;
@@ -45,12 +48,13 @@ pub(crate) fn is_path(store: &Store, o: Obj) -> bool {
     path(store, o).is_some()
 }
 
-/// How Properties names the path of the value `v`, `Slot size of : Window`, as a slot of the model
-/// wherever no diagram is said to draw it.
+/// How Properties names the path of the value `v`, `Slot size of : Window`, its attribute by the name its
+/// card's row and its path write ([`objects::row_name`]), as a slot of the model wherever no diagram is
+/// said to draw it.
 pub(crate) fn words(store: &Store, v: Obj) -> Option<Words> {
-    let Path { owner, feature, .. } = path(store, v)?;
-    let name =
-        fmt(&tr("Slot {feature} of {object}"), &[("feature", &archforge_core::name_of(store, feature)), ("object", &objects::header(store, owner))]);
+    let Path { owner, .. } = path(store, v)?;
+    let feature = objects::row_name(store, slot_paths::slot_of(store, v)?);
+    let name = fmt(&tr("Slot {feature} of {object}"), &[("feature", &feature), ("object", &objects::header(store, owner))]);
     Some(Words { kind: tr("Slot · model"), word: tr("Slot"), this: tr("This slot"), on_this: tr("On this slot · {n}"), name })
 }
 
@@ -75,7 +79,7 @@ pub(crate) fn body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: egui::Rect, mut 
     let (Ok(object), Ok(feature), Ok(value)) = (store.uuid(owner), store.uuid(feature), store.uuid(v)) else { return };
     let rows = [(OBJECT_ID, tr("Object"), owner, objects::header(store, owner)), (VALUE_ID, tr("Value"), named, objects::header(store, named))];
     let drawn = open.is_some_and(|(_, d)| slot_paths::is_drawn(store, d, v));
-    let offered = open.filter(|(_, d)| drawn || slot_paths::can_draw(store, *d, v));
+    let offered = open.filter(|(_, d)| drawn || slot_paths::can_show(store, *d, v));
     let (left, width) = (r.left() + PAD, (r.width() - 2.0 * PAD).max(0.0));
     for (id, caption, o, label) in rows {
         ux::text(ui.painter(), pos2(left, y), &caption, types::CAPTION, p.text_secondary, Some(width));
@@ -111,36 +115,44 @@ pub(crate) fn body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: egui::Rect, mut 
 
 /// Every selected path the open diagram draws taken off it with Delete, Shift held or not, their
 /// values kept: edges, which `diagram.disconnect` takes away, together as one undo step. A path is
-/// selected by its value, or by its own edge, as an agent may select it. Any other element selected
-/// beside them stays as it is, and so does the value of a path the diagram does not draw, which Delete
-/// on the canvas never takes from the model. Gives whether a slot's value was selected.
+/// selected by its value, or by its own edge, as an agent may select it. What else is selected stays as
+/// it is and stays selected, so the next Delete is for it; with nothing else selected, the objects whose
+/// cards list the values again are, as the check in Properties leaves them. False when the open diagram
+/// draws no selected value: the key is then the shell's, for the rest of the selection, and takes no
+/// slot's value from the model ([`is_value`]).
 pub(crate) fn remove_selected(cx: &mut Ctx) -> bool {
     let open = crate::uml_stereotypes::open_class_diagram(cx);
-    let Some(session) = cx.session.as_ref() else { return false };
-    let (store, selection) = (session.doc(), &session.view().selection);
-    let values = |selection: &[Obj]| {
-        let mut values = crate::uml_sets::elements(store, selection);
-        values.retain(|o| store.container(*o).ok().flatten().is_some_and(|(_, prop)| prop == archforge_uml::slot::VALUE));
-        values
+    let Some((session, (_, d))) = cx.session.as_ref().zip(open) else { return false };
+    let store = session.doc();
+    // The value whose path here a selected thing stands for; a line of another diagram stands for none.
+    let path_of = |o: Obj| {
+        let line = store.class_of(o).ok()? == archforge_diagram::EDGE;
+        if line && archforge_diagram::diagram_of(store, o) != Some(d) {
+            return None;
+        }
+        let v = if line { store.get(o, archforge_diagram::edge::ELEMENT).ok()?.as_ref()? } else { o };
+        slot_paths::is_drawn(store, d, v).then_some(v)
     };
-    if values(selection).is_empty() {
-        return false;
+    let (mut values, mut rest) = (Vec::new(), Vec::new());
+    for o in session.view().selection.iter().copied() {
+        match path_of(o) {
+            Some(v) if values.contains(&v) => {}
+            Some(v) => values.push(v),
+            None => rest.extend(store.uuid(o).ok()),
+        }
     }
-    let Some((_, d)) = open else { return true };
-    // A line of another diagram never stands for this one's.
-    let elsewhere = |o: &Obj| store.class_of(*o).ok() == Some(archforge_diagram::EDGE) && archforge_diagram::diagram_of(store, *o) != Some(d);
-    let mut paths = values(&selection.iter().copied().filter(|o| !elsewhere(o)).collect::<Vec<_>>());
-    paths.retain(|v| slot_paths::is_drawn(store, d, *v));
-    let edges = paths.iter().flat_map(|v| archforge_diagram::commands::edges_showing(store, d, *v));
-    let edges: Vec<String> = edges.filter_map(|e| store.uuid(e).ok()).map(|e| e.to_string()).collect();
-    let said = match paths.as_slice() {
-        [] => return true,
+    let said = match values.as_slice() {
+        [] => return false,
         [v] => fmt(&tr("{name} taken off the diagram; its value stays"), &[("name", &words(store, *v).map(|w| w.name).unwrap_or_default())]),
         several => {
             let n = u64::try_from(several.len()).unwrap_or(u64::MAX);
             trn("{n} path taken off the diagram; its value stays", "{n} paths taken off the diagram; their values stay", n)
         }
     };
+    let owners: BTreeSet<Obj> = values.iter().filter_map(|v| slot_paths::ends(store, *v)).map(|(owner, _)| owner).collect();
+    let owners: Vec<Uuid> = owners.into_iter().filter_map(|o| store.uuid(o).ok()).collect();
+    let edges = values.iter().flat_map(|v| archforge_diagram::commands::edges_showing(store, d, *v));
+    let edges: Vec<String> = edges.filter_map(|e| store.uuid(e).ok()).map(|e| e.to_string()).collect();
     let Some(session) = cx.session.as_mut() else { return false };
     let out = session.batch(&tr("Remove from this diagram"), |b| {
         for edge in &edges {
@@ -148,16 +160,31 @@ pub(crate) fn remove_selected(cx: &mut Ctx) -> bool {
         }
         Ok(())
     });
-    match out {
-        Ok(_) => {
-            let undo_label = cx.session.as_ref().and_then(|s| s.undo_label().map(str::to_string));
-            cx.canvas.toast = Some(archforge_shell_api::canvas::Toast {
-                text: said,
-                until: cx.frames.saturating_add(archforge_shell_api::canvas::TOAST_FRAMES),
-                undo_label,
-            });
+    if let Err(e) = out {
+        cx.canvas.notice = Some(panels::refusal(cx.notation_uis, &e));
+        return true;
+    }
+    cx.canvas.toast = Some(archforge_shell_api::canvas::Toast {
+        text: said,
+        until: cx.frames.saturating_add(archforge_shell_api::canvas::TOAST_FRAMES),
+        undo_label: cx.session.as_ref().and_then(|s| s.undo_label().map(str::to_string)),
+    });
+    // A note linked to a path went with it.
+    rest.retain(|id| cx.session.as_ref().is_some_and(|s| s.doc().by_uuid(*id).is_some()));
+    match if rest.is_empty() { owners } else { rest }.as_slice() {
+        [one] => panels::select_element_cx(cx, *one),
+        several => {
+            let ids: Vec<String> = several.iter().map(Uuid::to_string).collect();
+            if let Err(e) = run_cx(cx, "view.select", json!({ "ids": ids })) {
+                cx.panels.notice = Some(e);
+            }
         }
-        Err(e) => cx.canvas.notice = Some(panels::refusal(cx.notation_uis, &e)),
     }
     true
+}
+
+/// Whether `o` is a slot's value, whose line is its diagrams' layout alone, so no Delete on the canvas
+/// takes it from the model (`NotationUi::line_is_layout`).
+pub(crate) fn is_value(store: &Store, o: Obj) -> bool {
+    store.container(o).ok().flatten().is_some_and(|(_, prop)| prop == archforge_uml::slot::VALUE)
 }

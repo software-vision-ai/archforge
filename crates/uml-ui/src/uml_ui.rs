@@ -1810,9 +1810,14 @@ impl NotationUi for UmlUi {
     }
 
     /// A selected generalization set goes from the model, its generalizations kept, Shift held or
-    /// not (AR-129); a selected slot's path goes from the diagram, its value kept (AR-951).
+    /// not (AR-129); the selected slots' paths go from the diagram, their values kept (AR-951).
     fn canvas_delete(&self, cx: &mut Ctx, _shift: bool) -> bool {
         crate::uml_sets::remove_selected_set(cx) || crate::uml_slot_paths::remove_selected(cx)
+    }
+
+    /// A slot's value, drawn as a path or listed on its object's card (AR-951).
+    fn line_is_layout(&self, store: &Store, obj: Obj) -> bool {
+        crate::uml_slot_paths::is_value(store, obj)
     }
 
     /// ⌥⌘G: the selected generalizations into a new set (AR-129).

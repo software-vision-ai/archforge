@@ -134,7 +134,7 @@ fn a_frame_paints_each_card_where_the_index_it_draws_from_holds_it() {
         let r = archforge_diagram::grid::bounds_of(store, n);
         archforge_diagram::Rect::new(r.x, r.y + 40.0, r.width, r.height + 30.0)
     };
-    let grid = Grid::build_by(store, diagram, |_| false, |_| false, elsewhere);
+    let grid = Grid::build_by(store, diagram, |_| false, |_| archforge_diagram::LineRole::Own, elsewhere);
     let area = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1600.0, 900.0));
     let view = crate::canvas::View { origin: area.min, pan: egui::Vec2::ZERO, zoom: 1.0 };
     let dragged = archforge_mof::Uuid::parse(&b).unwrap();

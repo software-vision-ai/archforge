@@ -632,6 +632,13 @@ pub trait NotationUi: Sync {
     /// (`shift`): removes one of its own selected elements its own way and gives true; false
     /// leaves the key to the next notation and then to the shared removals.
     fn canvas_delete(&self, cx: &mut Ctx, shift: bool) -> bool;
+    /// Whether a line of `obj` is its diagrams' layout alone, as a slot's value drawn as a path is: the
+    /// shared removal of a selected line then passes `obj` over, so Delete never takes it from the
+    /// model, whether a diagram draws it or not; false by default.
+    fn line_is_layout(&self, store: &Store, obj: Obj) -> bool {
+        let _ = (store, obj);
+        false
+    }
     /// Reads a chord of its own on the selection, once the canvas has the keys and changes are
     /// allowed; true when it took the keys this frame, false by default.
     fn canvas_keys(&self, cx: &mut Ctx, ui: &egui::Ui) -> bool {
