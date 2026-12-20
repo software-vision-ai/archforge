@@ -293,6 +293,9 @@ str		The object {object} has no slot for {feature}, so there is no type to show.
 str		The link object {object} has several slots for its end {feature}. Clear them first.	リンクオブジェクト {object} には端 {feature} のスロットが複数あります。先に消去してください。
 str		The link {object} has several slots for its end {feature}. Remove the link and draw it again.	リンク {object} には端 {feature} のスロットが複数あります。リンクを削除して描き直してください。
 str		The link {object} does not name exactly one object at {feature}. Set that end first.	リンク {object} は {feature} でちょうど 1 つのオブジェクトを指していません。先にその端を設定してください。
+str		There is no path to draw for {feature} of the object {object}: this diagram shows no object it would lead to.	オブジェクト {object} の {feature} には描くパスがありません。パスの先になるオブジェクトがこの図に表示されていません。
+str		The line of the link object {object} shows its end {feature}, so that end is never drawn as a path.	リンクオブジェクト {object} の線が端 {feature} を表すため、その端をパスとして描くことはありません。
+str		The object {object} does not have that value for {feature}. Give the id of one it has.	オブジェクト {object} の {feature} にその値はありません。実際にある値の ID を指定してください。
 plural		A link of {association} has an object at its {n} end.	{association} のリンクは、{n} 個の端のそれぞれにオブジェクトを 1 つ持ちます。
 str		{object} is not an instance of {type}, the type of the end {end}.	{object} は、端 {end} の型である {type} のインスタンスではありません。
 str		{slot} names {object} as an instance of {type}. Clear that value first.	{slot} は {object} を {type} のインスタンスとして参照しています。先にその値を消去してください。
@@ -938,6 +941,11 @@ str		End {n}	端 {n}
 str		Slot · model	スロット · モデル
 str		This slot	このスロット
 str		On this slot · {n}	このスロット · {n}
+str		Slot {feature} of {object}	{object} のスロット {feature}
+str		Slot as a path · to {object} · this diagram	パスとしてのスロット · {object} へ · この図
+str		The path is this diagram's layout: the value stays when it is hidden or taken off the diagram.	パスはこの図のレイアウトです。非表示にしても図から外しても値は残ります。
+str		{name} taken off the diagram; its value stays	{name} を図から外しました。値は残ります
+plural		{n} path taken off the diagram; its value stays	{n} 本のパスを図から外しました。値は残ります
 plural		{n} slot goes with it.	{n} 個のスロットも一緒に削除されます。
 plural		{n} link goes with it.	{n} 個のリンクも一緒に削除されます。
 str		A slot goes with its object, or when its attribute is cleared.	スロットは、そのオブジェクトと一緒に、または属性の値が消去されたときになくなります。
@@ -968,6 +976,8 @@ str		Every instance of {name} is a value here already.	{name} のインスタン
 str		{package}, {n} of {count}	{package}、{count} 件中 {n} 件目
 str		Show type on this diagram	この図に型を表示
 str		Show the type of {name} on this diagram	この図に {name} の型を表示
+str		Show as path on this diagram	この図にパスとして表示
+str		Show {name} as a path on this diagram	この図に {name} をパスとして表示
 str		Quotes are part of the text. A double quote in it is written \"; typed without the backslash, it reads the same.	引用符は文字列の一部です。二重引用符は \" と表記されます。バックスラッシュなしで入力しても同じに読まれます。
 str		No classifier gives the object this attribute any more. Its slot can only be cleared.	このオブジェクトにこの属性を与える分類子はもうありません。スロットは消去しかできません。
 str		The object has {n} slots for this attribute, not one. Clear them to give it a value.	このオブジェクトには、この属性のスロットが 1 つではなく {n} 個あります。値を与えるには、まず消去してください。

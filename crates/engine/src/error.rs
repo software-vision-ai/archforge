@@ -810,7 +810,7 @@ pub struct Values {
     pub misfit: ValueMisfit,
 }
 
-/// Why an object's feature is neither set nor cleared, nor its type shown, in a
+/// Why an object's feature is neither set nor cleared, nor its type shown, nor drawn as a path, in a
 /// [`Reason::SlotRefused`] (AR-952).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SlotRule {
@@ -826,6 +826,14 @@ pub enum SlotRule {
     HasNone,
     /// The object has no slot for the feature, so a diagram has no row to show its type on (AR-953).
     HasNoneToShow,
+    /// The object has no value of the feature naming an object the diagram shows, or the value given
+    /// is none, so there is no path to draw (AR-951).
+    NoPath,
+    /// The feature is an end of the link object, which the link's line says, so it is drawn as no
+    /// path, nor is one taken off (AR-951).
+    LineEnd,
+    /// The value given is none the object has for the feature (AR-951).
+    NotItsValue,
     /// The link's end holds other than one slot naming one object, as a file or a merge may leave
     /// it, which the finding `link.end.shape` reports, so it is mended before a command acts on it,
     /// as the [`EndMend`] says (AR-946).

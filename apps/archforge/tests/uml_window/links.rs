@@ -694,6 +694,34 @@ fn a_link_objects_title_keeps_clear_of_close_cards() {
     assert!(!title.intersects(don) && title.right() < jim.left(), "{title:?} clear of {don:?} and {jim:?}");
 }
 
+/// A link's name, which the diagram writes while a slot's path joins its two objects (AR-951), keeps
+/// clear of close cards as a link object's title does: a long association name is cut to the room
+/// between them.
+#[test]
+fn a_links_name_beside_a_path_keeps_clear_of_close_cards() {
+    let (mut h, ids) = family(ThemeKind::Light);
+    let name = "GuardianshipRegisteredWithTheCityCouncil";
+    let a = run(&mut h, "uml.association.add", json!({ "from": ids["Person"], "to": ids["Person"], "name": name }));
+    run(&mut h, "uml.attribute.add", json!({ "class": ids["Person"], "name": "guardian", "type": ids["Person"] }));
+    run(&mut h, "uml.slot.set", json!({ "object": ids["don"], "feature": "guardian", "values": [ids["jim"]] }));
+    let link = run(&mut h, "uml.link.add", json!({ "association": a, "ends": [ids["don"], ids["jim"]] }));
+    let node = |h: &Harness<'static, Shell>, card: &str| rect_of(h, &format!("workspace.canvas.node.{}", ids[card]));
+    let gap = node(&h, "card:jim").left() - node(&h, "card:don").right();
+    run(&mut h, "diagram.move", json!({ "nodes": [ids["card:jim"]], "dx": 90.0 - gap, "dy": 0 }));
+    let edge =
+        run(&mut h, "diagram.connect", json!({ "diagram": ids["diagram"], "element": link, "source": ids["card:don"], "target": ids["card:jim"] }));
+    h.run();
+    let key = format!("workspace.canvas.edge.{edge}.title");
+    assert!(!h.state().widgets().iter().any(|w| w.id == key), "no end adorned and no path: no name");
+    run(&mut h, "uml.slot.show-path", json!({ "diagram": ids["diagram"], "object": ids["don"], "feature": "guardian", "show": true }));
+    h.run();
+    let (don, jim, title) = (node(&h, "card:don"), node(&h, "card:jim"), rect_of(&h, &key));
+    assert!((jim.left() - don.right() - 90.0).abs() < 1.0, "close: {don:?} {jim:?}");
+    assert!(title.width() > 0.0 && don.right() < title.left() && title.right() < jim.left(), "{title:?} between {don:?} and {jim:?}");
+    let (_, painted) = text_boxes(&h).into_iter().find(|(t, _)| *t == format!(": {name}")).expect("the link's name");
+    assert!(don.right() < painted.left() && painted.right() < jim.left(), "cut: {painted:?}");
+}
+
 /// The project opened again from its rows as `edit` leaves them, as a merge or a file may, with its
 /// diagram open as [`family`] opens it; `edit` given the store and a lookup of an element by id. Each
 /// opens at a path of its own, as the window adopts a project once per path.
@@ -955,6 +983,228 @@ fn a_nested_card_drawn_past_its_package_is_met_where_it_lies_outside_it() {
         let y = if into { package.bottom() - 2.0 } else { package.bottom() + 2.0 };
         drag(&mut h, egui::pos2(drawn.left() - 30.0, y), at);
         assert_eq!(selected(&h), std::slice::from_ref(selects), "{said}");
+    }
+}
+
+/// A slot's path a merge left at another card than its value names, jim's in place of rex's, is kept
+/// but neither drawn nor hit, so no line says `pet` where don's card lists `pet = rex`; a click where
+/// it runs selects no path, and Delete with it or its value selected changes nothing. `uml.slot.show-path` runs it to rex's card again, its id kept, and it is
+/// drawn.
+#[test]
+fn a_path_left_at_another_card_is_neither_drawn_nor_hit_until_it_is_mended() {
+    let (mut h, ids) = family(ThemeKind::Light);
+    run(&mut h, "uml.attribute.add", json!({ "class": ids["Person"], "name": "pet", "type": ids["Dog"] }));
+    run(&mut h, "uml.slot.set", json!({ "object": ids["don"], "feature": "pet", "values": [ids["rex"]] }));
+    let show = json!({ "diagram": ids["diagram"], "object": ids["don"], "feature": "pet", "show": true });
+    let out = h.state_mut().session.as_mut().unwrap().execute("uml.slot.show-path", &show).unwrap();
+    let path = out.value["paths"][0].as_str().unwrap().to_string();
+    h.run();
+    let edge = format!("workspace.canvas.edge.{path}");
+    let drawn = |h: &Harness<'static, Shell>| {
+        let texts = texts_in(h, rect_of(h, "workspace.canvas"));
+        (h.state().widgets().iter().any(|w| w.id == edge), texts.iter().any(|(t, _)| t == "pet"), texts.iter().any(|(t, _)| t == "pet = rex"))
+    };
+    assert_eq!(drawn(&h), (true, true, false), "drawn to rex, its name at rex, no row");
+    merged(&mut h, &ids, |st, by_id| {
+        st.set(by_id(st, &path), archforge_diagram::edge::TARGET, archforge_mof::Value::Ref(by_id(st, &ids["card:jim"]))).unwrap()
+    });
+    assert_eq!(drawn(&h), (false, false, true), "left at jim's card: not drawn, the row says the value");
+    let (at, value) = {
+        let s = h.state();
+        let st = s.session.as_ref().unwrap().doc();
+        let e = st.by_uuid(archforge_mof::Uuid::parse(&path).unwrap()).unwrap();
+        let line = archforge_diagram::Grid::build(st, st.by_uuid(s.canvas.active.unwrap()).unwrap()).line(e).unwrap().to_vec();
+        let (a, b) = (line[0], line[1]);
+        let c = egui::vec2(((a.0 + b.0) / 2.0) as f32, ((a.1 + b.1) / 2.0) as f32);
+        let value = st.get(e, archforge_diagram::edge::ELEMENT).unwrap().as_ref().unwrap();
+        (rect_of(&h, "workspace.canvas").min + s.canvas.pan + c * s.canvas.zoom, value)
+    };
+    archforge_ui_egui::testing::click(&mut h, at);
+    assert!(!h.state().session.as_ref().unwrap().view().selection.contains(&value), "a click where it runs selects no path");
+    let value = h.state().session.as_ref().unwrap().doc().uuid(value).unwrap().to_string();
+    let delete = |h: &mut Harness<'static, Shell>, id: &str| {
+        h.state_mut().session.as_mut().unwrap().execute("view.select", &json!({ "ids": [id] })).unwrap();
+        h.run();
+        let revision = h.state().session.as_ref().unwrap().revision();
+        key(h, egui::Key::Delete, egui::Modifiers::NONE);
+        (h.state().session.as_ref().unwrap().revision() - revision, notice(h))
+    };
+    for id in [&value, &path] {
+        assert_eq!(delete(&mut h, id), (0, None), "Delete takes away no line that is not drawn, nor tries to delete the value");
+    }
+    run(&mut h, "uml.slot.show-path", show);
+    h.run();
+    assert_eq!(drawn(&h), (true, true, false), "run to rex again, its id kept");
+    assert_eq!(delete(&mut h, &path), (1, None), "drawn, its line selected by its own id goes as its value's does");
+    assert_eq!(drawn(&h), (false, false, true), "and its value stays");
+}
+
+/// What [`family`] makes with don's pet set to rex and drawn as a path, the same on a second diagram,
+/// and a link between don and jim drawn on the first: the attribute's id, the value's and the link's
+/// under `pet`, `value` and `link`.
+fn with_a_path() -> (Harness<'static, Shell>, Ids) {
+    let (mut h, mut ids) = family(ThemeKind::Light);
+    let pet = run(&mut h, "uml.attribute.add", json!({ "class": ids["Person"], "name": "pet", "type": ids["Dog"] }));
+    run(&mut h, "uml.slot.set", json!({ "object": ids["don"], "feature": "pet", "values": [ids["rex"]] }));
+    let other = run(&mut h, "diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": ids["package"], "name": "Other" }));
+    for (o, x) in [("don", 0), ("rex", 400)] {
+        run(&mut h, "diagram.place", json!({ "diagram": other, "element": ids[o], "x": x, "y": 0 }));
+    }
+    for d in [&ids["diagram"], &other] {
+        run(&mut h, "uml.slot.show-path", json!({ "diagram": d, "object": ids["don"], "feature": "pet", "show": true }));
+    }
+    let a = associate(&mut h, &ids, "parenthood", ["Person", "Person"], ["", "son"]);
+    let link = run(&mut h, "uml.link.add", json!({ "association": a, "ends": [ids["don"], ids["jim"]] }));
+    let line = json!({ "diagram": ids["diagram"], "element": link, "source": ids["card:don"], "target": ids["card:jim"] });
+    run(&mut h, "diagram.connect", line);
+    let value = {
+        let st = h.state().session.as_ref().unwrap().doc();
+        let don = st.by_uuid(archforge_mof::Uuid::parse(&ids["don"]).unwrap()).unwrap();
+        let slot = archforge_uml::objects::slots(st, don)[0];
+        st.uuid(st.list(slot, archforge_uml::slot::VALUE).unwrap()[0].as_ref().unwrap()).unwrap().to_string()
+    };
+    ids.extend([("pet", pet), ("link", link), ("value", value), ("other", other)]);
+    h.run();
+    (h, ids)
+}
+
+/// Delete, Shift held or not, with the things named `selected` in `ids` selected, each press its own:
+/// after each, whether the value is in the model, drawn on the first diagram and on the other, whether
+/// the link is in the model, what is selected, the undo steps made and what the canvas or a dialog says.
+#[allow(clippy::type_complexity, reason = "one row of a table of presses")]
+fn deletes(selected: &[&'static str], shift: bool, presses: usize) -> Vec<([bool; 4], Vec<&'static str>, u64, Option<String>, bool)> {
+    let (mut h, ids) = with_a_path();
+    let chosen: Vec<&String> = selected.iter().filter(|key| **key != "undrawn").map(|key| &ids[key]).collect();
+    if selected.contains(&"undrawn") {
+        run(&mut h, "uml.slot.show-path", json!({ "diagram": ids["diagram"], "object": ids["don"], "feature": "pet", "show": false }));
+    }
+    let select = json!({ "ids": chosen });
+    h.state_mut().session.as_mut().unwrap().execute("view.select", &select).unwrap();
+    h.state_mut().canvas.focused = true;
+    h.run();
+    let press = |h: &mut Harness<'static, Shell>| {
+        let was = h.state().session.as_ref().unwrap().revision();
+        key(h, egui::Key::Delete, if shift { egui::Modifiers::SHIFT } else { egui::Modifiers::NONE });
+        let session = h.state().session.as_ref().unwrap();
+        let st = session.doc();
+        let by_id = |id: &String| st.by_uuid(archforge_mof::Uuid::parse(id).unwrap());
+        let drawn = |d: &str| by_id(&ids["value"]).is_some_and(|v| archforge_uml::slot_paths::is_drawn(st, by_id(&ids[d]).unwrap(), v));
+        let left = [by_id(&ids["value"]).is_some(), drawn("diagram"), drawn("other"), by_id(&ids["link"]).is_some()];
+        let name = |o: &archforge_mof::Obj| ids.iter().find(|(_, id)| by_id(id) == Some(*o)).map_or("?", |(name, _)| *name);
+        let dialog = h.state().explorer.delete.is_some();
+        (left, session.view().selection.iter().map(name).collect(), session.revision() - was, notice(h), dialog)
+    };
+    (0..presses).map(|_| press(&mut h)).collect()
+}
+
+/// Delete takes the selected paths off the diagram, one undo step for them all, and the next press is
+/// for what else is selected, which stays selected: a link goes from the model, as it does alone. With
+/// nothing else, nothing is. With a card selected the card goes first, as ever, and the path by the next press. A value the diagram does not draw takes no
+/// press: alone nothing happens, and a link beside it goes. Whatever is selected and Shift held or not,
+/// the value stays in the model and another diagram's path on it.
+#[test]
+fn delete_takes_paths_off_and_goes_on_to_the_rest_of_the_selection() {
+    let (kept, off, unlinked) = ([true, true, true, true], [true, false, true, true], [true, false, true, false]);
+    for shift in [false, true] {
+        assert_eq!(deletes(&["value"], shift, 1), [(off, vec![], 1, None, false)], "a path, shift {shift}");
+        assert_eq!(deletes(&["value", "undrawn"], shift, 2), vec![(off, vec!["value"], 0, None, false); 2], "an undrawn value, shift {shift}");
+    }
+    for selected in [["value", "link"], ["link", "value"]] {
+        let [first, second] = &deletes(&selected, false, 2)[..] else { panic!("two presses") };
+        assert_eq!(*first, (off, vec!["link"], 1, None, false), "{selected:?}: the path off, the link still selected");
+        assert_eq!((second.0, second.2, second.3.as_ref()), (unlinked, 1, None), "{selected:?}: and the next press removes the link");
+        let undrawn = [selected[0], selected[1], "undrawn"];
+        let [only] = &deletes(&undrawn, false, 1)[..] else { panic!("one press") };
+        assert_eq!((only.0, only.2, only.3.as_ref()), (unlinked, 1, None), "{undrawn:?}: the link goes, the value stays");
+    }
+    let shifted = deletes(&["value", "link"], true, 2);
+    assert_eq!(shifted[0], (off, vec!["link"], 1, None, false), "Shift held, the path off alone");
+    assert_eq!(shifted[1], (off, vec!["link"], 0, None, false), "and the link is asked about nowhere, as with Shift alone");
+    let [card, path] = &deletes(&["value", "jim"], false, 2)[..] else { panic!("two presses") };
+    assert_eq!((card.0, card.2, card.3.as_ref()), (kept, 1, None), "jim's card first, the path still drawn");
+    assert_eq!((path.0, path.1.as_slice(), path.2), (off, &["jim"][..], 1), "then the path");
+    let [asked] = &deletes(&["value", "jim"], true, 1)[..] else { panic!("one press") };
+    assert_eq!((asked.0, asked.2, asked.4), (kept, 0, true), "Shift held, the card's object asked about");
+}
+
+/// Delete, Shift held or not, pressed three times or held so that the key repeats, with a path alone
+/// selected, takes the path off in one undo step and does nothing more: nothing is selected for the next
+/// press, so don's card and its other lines stay on the diagram, don stays in the model and no dialog asks
+/// about him.
+#[test]
+fn delete_repeated_on_a_path_takes_the_path_alone() {
+    for (shift, held) in [(false, false), (false, true), (true, false), (true, true)] {
+        let (mut h, ids) = with_a_path();
+        let said = format!("shift {shift}, held {held}");
+        let modifiers = if shift { egui::Modifiers::SHIFT } else { egui::Modifiers::NONE };
+        let on = |h: &Harness<'static, Shell>, id: &str| {
+            let st = h.state().session.as_ref().unwrap().doc();
+            st.by_uuid(archforge_mof::Uuid::parse(&ids[id]).unwrap()).is_some_and(|o| st.is_alive(o))
+        };
+        h.state_mut().session.as_mut().unwrap().execute("view.select", &json!({ "ids": [ids["value"]] })).unwrap();
+        h.state_mut().canvas.focused = true;
+        h.run();
+        let was = h.state().session.as_ref().unwrap().revision();
+        for _ in 0..3 {
+            if held {
+                h.key_down_modifiers(modifiers, egui::Key::Delete);
+                h.run();
+            } else {
+                key(&mut h, egui::Key::Delete, modifiers);
+            }
+            let session = h.state().session.as_ref().unwrap();
+            let edges =
+                archforge_diagram::views_of(session.doc(), session.doc().by_uuid(archforge_mof::Uuid::parse(&ids["value"]).unwrap()).unwrap()).1;
+            assert_eq!((edges.len(), session.revision() - was), (1, 1), "{said}: the path gone, the other diagram's kept, one undo step");
+            assert!(["card:don", "don", "link", "card:rex"].iter().all(|id| on(&h, id)), "{said}: the cards, don and his link stay");
+            assert!(h.state().explorer.delete.is_none(), "{said}: no dialog");
+            assert_eq!(notice(&h), None, "{said}");
+        }
+        assert!(h.state().session.as_ref().unwrap().view().selection.is_empty(), "{said}: nothing selected");
+    }
+}
+
+/// A path left at another card by a merge, its value's object off the diagram: no card lists it as
+/// drawn, Appearance has no line to style for it, and its Properties and don's slot editor offer the
+/// check that draws it, unticked, which takes the edge away here, where nothing can be drawn.
+#[test]
+fn a_path_left_at_another_card_is_offered_to_be_seen_to() {
+    for by_slot in [false, true] {
+        let (mut h, ids) = with_a_path();
+        let edge = |h: &Harness<'static, Shell>| {
+            let st = h.state().session.as_ref().unwrap().doc();
+            let at = |id: &String| st.by_uuid(archforge_mof::Uuid::parse(id).unwrap()).unwrap();
+            let edges = archforge_diagram::commands::edges_showing(st, at(&ids["diagram"]), at(&ids["value"]));
+            edges.into_iter().map(|e| st.uuid(e).unwrap().to_string()).collect::<Vec<_>>()
+        };
+        let path = edge(&h).remove(0);
+        let select = |h: &mut Harness<'static, Shell>, id: &str, panel: archforge_shell_api::state::Panel| {
+            h.state_mut().session.as_mut().unwrap().execute("view.select", &json!({ "ids": [id] })).unwrap();
+            h.state_mut().state.panel = panel;
+            h.run();
+            h.state().widgets().iter().map(|w| w.id.clone()).collect::<Vec<_>>()
+        };
+        let styles = |ids: &[String]| ids.iter().any(|id| id.starts_with("workspace.appearance.line"));
+        use archforge_shell_api::state::Panel::{Appearance, Properties};
+        assert!(styles(&select(&mut h, &ids["value"], Appearance)), "drawn, its line has a look");
+        merged(&mut h, &ids, |st, by_id| {
+            st.set(by_id(st, &path), archforge_diagram::edge::TARGET, archforge_mof::Value::Ref(by_id(st, &ids["card:jim"]))).unwrap()
+        });
+        run(&mut h, "diagram.unplace", json!({ "nodes": [ids["card:rex"]] }));
+        assert_eq!(edge(&h), std::slice::from_ref(&path), "left at jim's card");
+        for id in [&ids["value"], &path] {
+            assert!(!styles(&select(&mut h, id, Appearance)), "no line drawn, none to style");
+        }
+        let (of, check) = if by_slot {
+            (&ids["don"], format!("workspace.properties.slot.{}.path", ids["pet"]))
+        } else {
+            (&ids["value"], "workspace.properties.path.shown".to_string())
+        };
+        assert!(select(&mut h, of, Properties).contains(&check), "{check} offered");
+        press(&mut h, &check);
+        h.run();
+        assert_eq!((edge(&h), notice(&h)), (vec![], None), "{check}: the edge is gone");
+        assert!(!select(&mut h, of, Properties).contains(&check), "{check}: nothing more to do");
     }
 }
 

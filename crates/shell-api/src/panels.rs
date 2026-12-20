@@ -1438,17 +1438,27 @@ pub fn off_words_cx(cx: &CtxRef) -> String {
 
 /// A check box with its label; a click flips `on`.
 pub fn check_cx(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, at: egui::Pos2, id: &str, label: &str, on: &mut bool) -> f32 {
+    check_mixed_cx(cx, ui, p, at, id, label, on, false)
+}
+
+/// [`check_cx`] for what holds of some of what it is about and not of the rest while `mixed`: a dash
+/// then in place of the tick, and a click ticks it.
+#[allow(clippy::too_many_arguments, reason = "a check is drawn at its place, under its id, with its label and its state")]
+pub fn check_mixed_cx(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, at: egui::Pos2, id: &str, label: &str, on: &mut bool, mixed: bool) -> f32 {
     let paint = ui.painter();
     let b = Rect::from_min_size(at, Vec2::splat(16.0));
-    paint.rect_filled(b, 4.0, if *on { p.accent_fill } else { p.surface });
-    paint.rect_stroke(b, 4.0, Stroke::new(1.0, if *on { p.accent_fill } else { p.border }), StrokeKind::Inside);
-    if *on {
+    let filled = *on || mixed;
+    paint.rect_filled(b, 4.0, if filled { p.accent_fill } else { p.surface });
+    paint.rect_stroke(b, 4.0, Stroke::new(1.0, if filled { p.accent_fill } else { p.border }), StrokeKind::Inside);
+    if mixed {
+        ux::icon_in(paint, b.shrink(4.0), &icons::MINUS, p.on_accent);
+    } else if *on {
         ux::icon_in(paint, b.shrink(3.0), &icons::TICK, p.on_accent);
     }
     let g = ux::text(paint, at + vec2(24.0, -1.0), label, types::SMALL, p.text, None);
     let hit = Rect::from_min_max(b.min, pos2(g.right(), b.bottom()));
     if control_cx(cx, ui, id, "check", hit, true).accessible_name(label).clicked() {
-        *on = !*on;
+        *on = mixed || !*on;
     }
     g.right() + 20.0
 }

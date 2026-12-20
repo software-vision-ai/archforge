@@ -40,6 +40,7 @@ mod uml_qualifiers;
 mod uml_relate;
 mod uml_said;
 mod uml_sets;
+mod uml_slot_paths;
 mod uml_slots;
 mod uml_state;
 mod uml_stereotypes;

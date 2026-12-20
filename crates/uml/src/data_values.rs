@@ -197,13 +197,18 @@ pub(crate) fn taken_along(store: &Store, taken: &BTreeSet<Obj>) -> Vec<Obj> {
 
 /// Destroys `o` with what it holds and the links at any of it, then each data value a value among them
 /// names, at any depth, that nothing else names ([`going_with`]): a value, a slot, an object, a link, a
-/// package or anything else that holds them. Every place a slot or its value goes does so through this,
-/// so no data value is left that nothing names (AR-949). Gives how many elements went.
+/// package or anything else that holds them, each with what diagrams draw of it, a value's paths
+/// (AR-951) among it. Every place a slot or its value goes does so through this, so no data value is
+/// left that nothing names (AR-949) and no path is left that shows nothing. Gives how many objects went.
 pub(crate) fn destroy(store: &mut Store, o: Obj) -> Result<usize, Invalid> {
     let held: BTreeSet<Obj> = archforge_diagram::within(store, o)?.into_iter().collect();
     let nested = going_with(store, &held);
     store.transaction(|st| {
-        let mut gone = archforge_core::destroy_with_links(st, o)?;
+        let mut gone = 0;
+        for going in std::iter::once(o).chain(nested.iter().copied()) {
+            gone += archforge_diagram::remove_views_of(st, going)?;
+        }
+        gone += archforge_core::destroy_with_links(st, o)?;
         // What names them goes first: in a circle each is named from inside another that goes.
         for n in &nested {
             let naming: Vec<Obj> =

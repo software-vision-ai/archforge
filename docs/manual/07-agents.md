@@ -669,6 +669,12 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   them all. A link object's card is drawn taller than its node's `height` by the end rows a line
   that shows another object gives back; the node keeps its own height, and the card is back at it
   once the line is mended. Both are null for any other node.
+  Each edge has a `title` too, the underlined name its line writes at its middle, such as a link's
+  `: frames`, null for none, and `texts`, what the line writes at its source end and at its target
+  end, null for an end that writes nothing: `[null, "size"]` for a slot's path, and
+  `["0..1", "panes 1..*"]` for an association, each end's role before its multiplicity. The
+  qualifiers of an association are boxes at its ends and are not in `texts`; read them with
+  `uml_relationship_list`.
 - **An object's value**: `uml_object_set` takes `specification`, the value an object stands for
   as text, read as its first classifier that reads it reads a value: a whole number for an
   `Integer`, `true` or `false` for a `Boolean`, any text for a `String`, without quotes, and a
@@ -1331,8 +1337,9 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   interface, of a class that realizes it. Give each object by its id, or by its name, whatever the
   case, while one such object alone has it; an object without a name is given by its id. The value
   follows the object, so it says the object's name after a rename. `uml_slot_list` and
-  `uml_slot_set` give such a value as `{id, name}`, the name being the object's header, `: Person`,
-  when it has none; `id` gives it back, and `{"id": …}` alone keeps an object the attribute, or a
+  `uml_slot_set` give such a value as `{id, name, value}`, the name being the object's header,
+  `: Person`, when it has none, and `value` the id of the value itself; `id` gives it back, and
+  `{"id": …}` alone keeps an object the attribute, or a
   link object's end, holds as it is, as it keeps a data value. Refused, each with its reason: a
   name or an id no object has, an id alone of an object the attribute does not hold, a name several have, another element, an object of another class, and one object twice in a
   unique attribute, by its id or its name. Text an older version kept for such an attribute is
@@ -1360,6 +1367,40 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   clearing the value ends it. Given a `diagram` that shows the object, `uml_slot_list` says for each
   attribute whether that diagram is set to show its type, as `type_shown`. The setting stays while
   the card is too short for the row.
+- **A value drawn as a path**: `uml_slot_show_path` with `diagram`, `object`, `feature` and `show`
+  draws the attribute's values that name objects the diagram shows as paths, or lists them on the
+  card again (UML 2.5.1, Figure 9.32). A path is a solid line from the object's node to the named
+  object's node, with an open arrow and the attribute's name there; the card then leaves that value
+  out. Given a `value`, the id of one of its values, which `uml_slot_list` gives as `value` beside
+  the object it names, it draws or takes off that value's path alone. The answer gives the `paths`,
+  the ids of the edges drawn. In `diagram_get` each path is an edge whose `element` is the value's
+  id, with `texts` `[null, "size"]`, the attribute named as the card's row names it, `Framed::size`,
+  where the object has two attributes of one name. Given a `diagram`, `uml_slot_list` lists each
+  attribute's `paths` on that diagram. `uml_slot_show_path` is refused, each with its reason, when
+  no value asked for names an object the diagram shows, unless a merge left an edge of one there,
+  which the call takes away, when the object has no such `value` for the attribute, for an end of a
+  link object, which the link's line shows, and when the diagram does not show the object. Drawing a
+  path changes only the diagram: no value changes, and one undo takes it back. `diagram_disconnect`
+  on a path's edge takes it off the diagram and keeps the value. Where a path goes and its value
+  stays, the node of the object that has the value grows on that diagram to show the row that comes
+  back, and no other node does: with `show` false or `diagram_disconnect`, with the named object's
+  node taken off, and with a package removed whose node holds the named object's node while the
+  object itself is in another package. Removing the named object removes the value too, so no row
+  comes back. A link object's node takes the size its rows ask, both ways. Each value's paths follow
+  that value alone when `uml_slot_set` sets the attribute again: a value kept keeps the paths it
+  had, wherever it is given in the list, so a path taken off stays off and a value removed beside it
+  takes no other value's path. Of two values that say the same, give the one to keep as `{"id": …}`
+  alone, with the value's own id, its `value` in `uml_slot_list` and its path's `element`; otherwise
+  the first that says the same is kept. A value set to another object keeps its edge, with its id,
+  labels and style, moved onto that object's node, or loses it where the diagram does not show that
+  object; and a value added after another is drawn where the value before it is drawn. Clearing the
+  attribute, or removing the object named or the object itself, takes the path too. A merge can
+  leave a path's edge at another object's node than its value names, or two edges of one value: an
+  edge at the wrong node is not drawn, its `texts` are null and no `paths` list it, until
+  `uml_slot_show_path` or `uml_slot_set` on the attribute runs it to the right node, or takes it
+  away where the diagram does not show the object named. Either leaves one edge of each value on a
+  diagram, with the notes linked to the others linked to it. `diagram_connect` and
+  `diagram_connect_all` never draw a path.
 - **Links**: `uml_link_add` joins objects along an association, binary or n-ary, one object at
   each end: `ends` lists the objects by id in the order of the association's ends, or as
   `{end, object}` items, the end by its place from 0 or its id. Each object is an instance of its
@@ -1382,8 +1423,11 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   diagram shows. `uml_link_reconnect` moves the link's line too, on every diagram that shows the new
   object, and takes it off the others. A link's line shows its association's arrows and diamonds and
   its ends' roles, and no multiplicity. A diagram writes the link's own name, `: frames`, while
-  exactly one end it shows has a role or a mark; nothing sets or keeps that name. The diamond's
-  `title` in `diagram_get` is the name as drawn, and empty while none is.
+  exactly one end it shows has a role or a mark, and, for a link between two objects, while the
+  diagram draws a slot's path between those objects; a link object's line writes its name by the
+  same rules where the diagram does not show its card. Nothing sets or keeps that name. The `title`
+  of the diamond, or of the link's edge, in `diagram_get` is the name as drawn, and empty or null
+  while none is.
 - **What a snapshot has wrong**: `uml_object_findings`, a read-only tool, lists what objects and links
   have provably wrong against their classes. It takes an optional `package`, whose objects and links
   it lists with those of the packages inside it (the whole model when left out), and `cursor` and

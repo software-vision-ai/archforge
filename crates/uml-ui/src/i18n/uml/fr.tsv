@@ -293,6 +293,9 @@ str		The object {object} has no slot for {feature}, so there is no type to show.
 str		The link object {object} has several slots for its end {feature}. Clear them first.	L’objet-lien {object} a plusieurs emplacements pour son extrémité {feature}. Effacez-les d’abord.
 str		The link {object} has several slots for its end {feature}. Remove the link and draw it again.	Le lien {object} a plusieurs emplacements pour son extrémité {feature}. Supprimez le lien et tracez-le à nouveau.
 str		The link {object} does not name exactly one object at {feature}. Set that end first.	Le lien {object} ne nomme pas exactement un objet à {feature}. Définissez d’abord cette extrémité.
+str		There is no path to draw for {feature} of the object {object}: this diagram shows no object it would lead to.	Il n’y a aucun chemin à tracer pour {feature} de l’objet {object} : ce diagramme ne montre aucun objet auquel il mènerait.
+str		The line of the link object {object} shows its end {feature}, so that end is never drawn as a path.	La ligne de l’objet-lien {object} montre son extrémité {feature}, cette extrémité n’est donc jamais tracée comme chemin.
+str		The object {object} does not have that value for {feature}. Give the id of one it has.	L’objet {object} n’a pas cette valeur pour {feature}. Indiquez l’identifiant d’une valeur qu’il a.
 plural		A link of {association} has an object at its {n} end.	Un lien de {association} a un objet à sa {n} extrémité.|Un lien de {association} a un objet à chacune de ses {n} extrémités.
 str		{object} is not an instance of {type}, the type of the end {end}.	{object} n’est pas une instance de {type}, le type de l’extrémité {end}.
 str		{slot} names {object} as an instance of {type}. Clear that value first.	{slot} désigne {object} comme instance de {type}. Effacez d’abord cette valeur.
@@ -938,6 +941,11 @@ str		End {n}	Extrémité {n}
 str		Slot · model	Emplacement · modèle
 str		This slot	Cet emplacement
 str		On this slot · {n}	Sur cet emplacement · {n}
+str		Slot {feature} of {object}	Emplacement {feature} de {object}
+str		Slot as a path · to {object} · this diagram	Emplacement en chemin · vers {object} · ce diagramme
+str		The path is this diagram's layout: the value stays when it is hidden or taken off the diagram.	Le chemin fait partie de la mise en page de ce diagramme : la valeur reste quand il est masqué ou retiré du diagramme.
+str		{name} taken off the diagram; its value stays	{name} retiré du diagramme ; sa valeur reste
+plural		{n} path taken off the diagram; its value stays	{n} chemin retiré du diagramme ; sa valeur reste|{n} chemins retirés du diagramme ; leurs valeurs restent
 plural		{n} slot goes with it.	{n} emplacement part avec lui.|{n} emplacements partent avec lui.
 plural		{n} link goes with it.	{n} lien part avec lui.|{n} liens partent avec lui.
 str		A slot goes with its object, or when its attribute is cleared.	Un emplacement part avec son objet, ou quand son attribut est effacé.
@@ -968,6 +976,8 @@ str		Every instance of {name} is a value here already.	Chaque instance de {name}
 str		{package}, {n} of {count}	{package}, {n} sur {count}
 str		Show type on this diagram	Voir le type dans ce diagramme
 str		Show the type of {name} on this diagram	Afficher le type de {name} dans ce diagramme
+str		Show as path on this diagram	Voir comme chemin dans ce diagramme
+str		Show {name} as a path on this diagram	Afficher {name} comme chemin dans ce diagramme
 str		Quotes are part of the text. A double quote in it is written \"; typed without the backslash, it reads the same.	Les guillemets font partie du texte. Un guillemet droit s’y écrit \" ; tapé sans la barre oblique inverse, il se lit de même.
 str		No classifier gives the object this attribute any more. Its slot can only be cleared.	Aucun classificateur ne donne plus cet attribut à l’objet. Son emplacement ne peut qu’être effacé.
 str		The object has {n} slots for this attribute, not one. Clear them to give it a value.	L’objet a {n} emplacements pour cet attribut, au lieu d’un. Effacez-les pour lui donner une valeur.

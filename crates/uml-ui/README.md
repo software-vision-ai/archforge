@@ -11,7 +11,8 @@ which the search finds it by (AR-936), opening onto its slots, with Properties f
 package and classifiers (AR-969), its value, typed and written as its field is left, a refusal kept
 under it with the text (AR-926), and its Slots, a line for each attribute its classifiers have or
 inherit, set or not, with the control its type gives it, null, Clear and the open diagram's choice to
-show its type (AR-954), a value that is an object picked by its header from a list that filters as it
+show its type (AR-954) and, for a value naming an object that diagram shows, to draw it as a path
+(AR-951), a value that is an object picked by its header from a list that filters as it
 is typed into (`uml_object_pick`, AR-963), a data value filled field by field under its attribute's
 line, each field a line of its own, `Add value` making one (AR-949), and a classifier's instances at the end of its Properties, a
 click selecting one (AR-970), its links,
@@ -31,8 +32,17 @@ cards, lines, n-ary associations, links between objects (`uml_link_draw`, AR-965
 or clicked in turn, the associations that fit asked about in a menu when there are several, a link of
 three or more sharing `uml_nary`'s diamond, its preview, leg handles and menu; an association class's
 link object drawn with its card above its line, where an association class's card goes, or beside its end
-cards where a card stands there, tied to the line as an association class's is by `uml_relate`'s line extras,
-which write its title at the line's middle while its card is not there, cut to the room the end cards leave, and its card dragged from Models bringing its line, AR-946), adornments and overlays, package navigation with its way back, and its types, class, package and object, each
+cards where a card stands there, tied to the line as an association class's is by `uml_relate`'s line extras, its title at the line's
+middle while its card is not there being the line's own, and its card dragged from Models bringing its line, AR-946), a slot drawn as a path
+(`uml_slot_paths`, AR-951: selected, its Properties say *Slot size of : Window*, under *Slot as a path · to medium : Area ·
+this diagram* while the open diagram draws it and *Slot · model* while it does not (`NotationUi::words_on`), with rows for the
+object and the value and the check, a check box ticked while the open diagram draws that value, that lists that value
+alone on the card again or draws it alone, the slot's other paths kept as they are, and Delete takes every selected path off the
+diagram in one undo step, keeping the values and the rest of the selection, else selecting nothing, while a value not
+drawn leaves the key to the shell, which never removes it (`NotationUi::line_is_layout`);
+the slot editor gives each object it keeps by that value's own id, so of two
+that say the same the one removed or edited is that one, the other keeping its path, and its check shows a dash while the
+diagram draws some of an attribute's values as paths and not the rest, a click drawing the rest), adornments and overlays, package navigation with its way back, and its types, class, package and object, each
 with its words and the sketch New diagram draws on its card, keyed by `archforge_uml::STRUCTURE_TYPES`,
 AR-957, and its toolbar: a class diagram's classifier tool, with Object in its menu, Package and
 Relationship, with Link in its menu, a package diagram's Package and Relationship, an object diagram's

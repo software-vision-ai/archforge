@@ -103,6 +103,29 @@ pub trait DiagramView: archforge_engine::View<Store> {
         let _ = (store, element, diagram);
         None
     }
+    /// [`DiagramView::card`] where it is known whether a line of `diagram` says a card's row
+    /// ([`crate::Notation::card_on`]); the card itself by default.
+    fn card_on(&self, store: &Store, element: Obj, diagram: Obj, row_lines: bool) -> Option<figure::Card> {
+        let _ = row_lines;
+        self.card(store, element, diagram)
+    }
+    /// The line an edge of `element` draws on `diagram`, where it is known whether a line there says a
+    /// card's row ([`crate::Notation::line_on`]); none by default.
+    fn line_on(&self, store: &Store, element: Obj, diagram: Obj, row_lines: bool) -> Option<figure::Line> {
+        let _ = (store, element, diagram, row_lines);
+        None
+    }
+    /// What the line of the diagram edge `edge` is ([`crate::Notation::line_role`]); every one a line of
+    /// its own by default.
+    fn line_role(&self, store: &Store, edge: Obj) -> LineRole {
+        let _ = (store, edge);
+        LineRole::Own
+    }
+    /// Whether the diagram edge `edge` is kept but neither drawn nor hit, so that nothing the diagram
+    /// says or lays out reads it ([`LineRole::Hidden`]).
+    fn line_hidden(&self, store: &Store, edge: Obj) -> bool {
+        self.line_role(store, edge) == LineRole::Hidden
+    }
     /// How much taller than its node a card of `element` on `diagram` is drawn, for rows its lines
     /// there would say but do not ([`crate::Notation::card_rows_given_back`]); none by default.
     fn card_rows_given_back(&self, store: &Store, element: Obj, diagram: Obj) -> f32 {
@@ -120,6 +143,22 @@ pub trait DiagramView: archforge_engine::View<Store> {
         let _ = (store, element, diagram);
         None
     }
+}
+
+/// What the line of a diagram's edge is to the cards there, as its element's notation says
+/// ([`Notation::line_role`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum LineRole {
+    /// A line of its own: a relationship's, a link's or a note's.
+    #[default]
+    Own,
+    /// A line that says a row of the card of what holds its element: the card leaves the row out while
+    /// the line is drawn, as an object's does for a slot's value drawn as a path (AR-951).
+    Row,
+    /// A line kept but neither drawn nor hit, as it no longer joins what its element stands for until a
+    /// command runs it between the right nodes again, such as a slot's path a merge left at another card
+    /// (AR-951).
+    Hidden,
 }
 
 /// A universe of the diagram metamodel and the metamodels given.

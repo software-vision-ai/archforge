@@ -488,11 +488,11 @@ fn links_said(uis: &[&'static dyn NotationUi], reason: &Reason) -> Option<String
 }
 
 /// Why the feature named `feature` of the object `object` is neither set nor cleared (AR-952), nor
-/// its type shown (AR-953), nor a link's end at it acted on while it names other than one object
-/// (AR-946).
+/// its type shown (AR-953), nor drawn as a path (AR-951), nor a link's end at it acted on while it
+/// names other than one object (AR-946).
 fn slot_said(object: &str, feature: &str, why: archforge_engine::SlotRule) -> String {
     use archforge_engine::EndMend::{Clear, Redraw, Set};
-    use archforge_engine::SlotRule::{EndShape, HasNone, HasNoneToShow, HasSeveral, NotItsFeature, SharedName};
+    use archforge_engine::SlotRule::{EndShape, HasNone, HasNoneToShow, HasSeveral, LineEnd, NoPath, NotItsFeature, NotItsValue, SharedName};
     let said = match why {
         NotItsFeature => tr("No classifier of the object {object} has {feature}."),
         SharedName => tr("Several attributes of the object {object} are named {feature}. Give the id of one."),
@@ -503,6 +503,10 @@ fn slot_said(object: &str, feature: &str, why: archforge_engine::SlotRule) -> St
         EndShape(Clear) => tr("The link object {object} has several slots for its end {feature}. Clear them first."),
         EndShape(Redraw) => tr("The link {object} has several slots for its end {feature}. Remove the link and draw it again."),
         EndShape(Set) => tr("The link {object} does not name exactly one object at {feature}. Set that end first."),
+        // Said of the whole slot and of one value given alike, whatever keeps each off the diagram.
+        NoPath => tr("There is no path to draw for {feature} of the object {object}: this diagram shows no object it would lead to."),
+        LineEnd => tr("The line of the link object {object} shows its end {feature}, so that end is never drawn as a path."),
+        NotItsValue => tr("The object {object} does not have that value for {feature}. Give the id of one it has."),
     };
     fmt(&said, &[("object", object), ("feature", feature)])
 }

@@ -252,8 +252,8 @@ fn a_link_object_is_drawn_as_its_line_and_its_card() {
 }
 
 /// A link's name rule, its header underlined at its line's middle while exactly one end is adorned,
-/// is a link object's too, but its line leaves the name to its card: the shell writes it at the
-/// middle where its card is not drawn. A plain link's line writes it itself.
+/// is a link object's too, but its line leaves the name to its card: the line writes it on a
+/// diagram that does not draw its card. A plain link's line writes it itself.
 #[test]
 fn a_link_objects_line_leaves_its_name_to_its_card() {
     let mut s = session();
@@ -1439,6 +1439,106 @@ fn a_link_object_of_three_ends_draws_no_legs_and_its_end_takes_one_object() {
     assert_eq!(links::row_text(s.doc(), obj(s.doc(), &link)), "Job(don, acme, there)");
     refusal(&mut s, "uml.slot.set", json!({ "object": link, "feature": "site", "values": [here, there] }));
     assert!(s.doc().alive().all(|o| s.doc().class_of(o).ok() != Some(archforge_diagram::EDGE)), "no leg anywhere");
+}
+
+/// A row a slot's path takes off a link object's card is never among the rows its line gives back: a
+/// merge that leaves an end its line does not say gives back what that end's row needs, just what the
+/// card grew by, while the path keeps another row off it (AR-951).
+#[test]
+fn a_row_a_path_takes_off_is_never_given_back() {
+    let mut s = session();
+    let w = work(&mut s);
+    let person = id_of(s.doc(), objects::classifiers_of(s.doc(), obj(s.doc(), &w.don))[0]);
+    run(&mut s, "uml.attribute.add", json!({ "class": w.job, "name": "mentor", "type": person }));
+    let job = run(&mut s, "uml.link.add", json!({ "association": w.job, "ends": [w.don, w.acme], "package": w.work }));
+    run(&mut s, "uml.slot.set", json!({ "object": job, "feature": "mentor", "values": [w.jim] }));
+    let (d, cards) = diagram(&mut s, &w.work, &[&w.don, &w.acme, &w.jim]);
+    draw(&mut s, &d, &job, &cards[0], &cards[1]);
+    run(&mut s, "uml.slot.show-path", json!({ "diagram": d, "object": job, "feature": "mentor", "show": true }));
+    let height = |s: &S| figures::card(s.doc(), obj(s.doc(), &job), obj(s.doc(), &d)).unwrap().height();
+    let given_back = |s: &S| UmlNotation.card_rows_given_back(s.doc(), obj(s.doc(), &job), obj(s.doc(), &d));
+    assert_eq!((rows(&s, &job, &d), given_back(&s)), (Vec::<String>::new(), 0.0), "the line says both ends, the path mentor");
+    let before = height(&s);
+    let s = reopened(&s, |st| {
+        let (l, end, jim) = (obj(st, &job), obj(st, &w.employee), obj(st, &w.jim));
+        let held = objects::slots(st, l).into_iter().find(|x| st.get(*x, slot::DEFINING_FEATURE).unwrap().as_ref() == Some(end)).unwrap();
+        let v = st.list(held, slot::VALUE).unwrap()[0].as_ref().unwrap();
+        st.set(v, instance_value::INSTANCE, Value::Ref(jim)).unwrap();
+    });
+    assert_eq!(rows(&s, &job, &d), ["employee = jim"], "the end's row is back, mentor's still off");
+    assert!(given_back(&s) > 0.0 && (given_back(&s) - (height(&s) - before)).abs() < 0.01, "{} given back", given_back(&s));
+}
+
+/// Whatever draws a path of a link object's slot, moves it or takes it away, its card keeps the size
+/// its own rows ask, in the command's own undo step (AR-951): `uml.slot.show-path` both ways,
+/// `diagram.disconnect`, the card at its end unplaced, `uml.slot.set` to an object the diagram does
+/// not show and to one it does, `uml.slot.clear`, and `element.remove` of the object its value names. A
+/// card made larger by hand keeps the room it was given beyond its rows. An end of the link is drawn as
+/// no path, nor taken off as one, refused for a reason of its own: its line says it.
+#[test]
+fn a_link_objects_card_follows_its_rows_as_its_paths_come_and_go() {
+    let mut start = session();
+    let w = work(&mut start);
+    let person = id_of(start.doc(), objects::classifiers_of(start.doc(), obj(start.doc(), &w.don))[0]);
+    run(&mut start, "uml.attribute.add", json!({ "class": w.job, "name": "mentor", "type": person }));
+    let tall = "a person with a name far wider than the card's title";
+    let off = run(&mut start, "uml.object.add", json!({ "package": w.work, "name": tall, "classifiers": [person] }));
+    let job = run(&mut start, "uml.link.add", json!({ "association": w.job, "ends": [w.don, w.acme], "package": w.work }));
+    run(&mut start, "uml.slot.set", json!({ "object": job, "feature": "mentor", "values": [w.jim] }));
+    let (d, cards) = diagram(&mut start, &w.work, &[&w.don, &w.acme, &w.jim]);
+    let (_, card) = draw(&mut start, &d, &job, &cards[0], &cards[1]);
+    let size = |s: &S| {
+        let b = archforge_diagram::grid::bounds_of(s.doc(), obj(s.doc(), &card));
+        (b.width, b.height)
+    };
+    let fitted = |s: &S| figures::fitted_size(s.doc(), obj(s.doc(), &job), obj(s.doc(), &d)).unwrap();
+    let show = |on: bool| json!({ "diagram": d, "object": job, "feature": "mentor", "show": on });
+    let set = |to: &str| json!({ "object": job, "feature": "mentor", "values": [to] });
+    let path = |s: &S| {
+        let st = s.doc();
+        let on_job =
+            |e: &Obj| archforge_uml::slot_paths::is_drawn(st, obj(st, &d), st.get(*e, archforge_diagram::edge::ELEMENT).unwrap().as_ref().unwrap());
+        st.alive().filter(|o| st.class_of(*o).ok() == Some(archforge_diagram::EDGE)).find(on_job).map(|e| id_of(st, e))
+    };
+    let listing = fitted(&start);
+    assert_eq!((size(&start), rows(&start, &job, &d)), (listing, vec!["mentor = jim".to_string()]), "its row listed");
+    for on in [true, false] {
+        let e = refusal(&mut start, "uml.slot.show-path", json!({ "diagram": d, "object": job, "feature": "employee", "show": on }));
+        let end = Reason::SlotRefused { object: ": Job".into(), feature: "employee".into(), why: SlotRule::LineEnd };
+        assert_eq!((e.key.as_deref(), e.reason), (Some("feature"), Some(end)), "an end is its line's to say, shown {on}");
+    }
+    one_step(&mut start, "uml.slot.show-path", show(true));
+    let drawn = fitted(&start);
+    assert_eq!((size(&start), rows(&start, &job, &d)), (drawn, Vec::new()), "the row given to the path");
+    assert!(drawn.1 < listing.1, "shorter, {drawn:?} from {listing:?}");
+    let edge = path(&start).expect("the path to jim");
+    let taken: [(&str, Json, &[&str]); 6] = [
+        ("uml.slot.show-path", show(false), &["mentor = jim"]),
+        ("diagram.disconnect", json!({ "edge": edge }), &["mentor = jim"]),
+        ("diagram.unplace", json!({ "nodes": [cards[2]] }), &["mentor = jim"]),
+        ("uml.slot.set", set(&off), &["mentor = a person with a name far wider than the card's title"]),
+        ("uml.slot.clear", json!({ "object": job, "feature": "mentor" }), &[]),
+        ("element.remove", json!({ "ids": [w.jim] }), &[]),
+    ];
+    for by_hand in [(0.0, 0.0), (40.0, 14.0)] {
+        for (cmd, p, left) in &taken {
+            let mut s = reopened(&start, |_| {});
+            if by_hand != (0.0, 0.0) {
+                run(&mut s, "diagram.resize", json!({ "node": card, "width": drawn.0 + by_hand.0, "height": drawn.1 + by_hand.1 }));
+            }
+            one_step(&mut s, cmd, p.clone());
+            assert_eq!(path(&s), None, "{cmd}: no path left");
+            assert_eq!(rows(&s, &job, &d), *left, "{cmd}");
+            let asked = fitted(&s);
+            assert_eq!(size(&s), (asked.0 + by_hand.0, asked.1 + by_hand.1), "{cmd}: its rows and the room it was given");
+            if *cmd == "uml.slot.set" {
+                assert!(asked.0 > listing.0, "{cmd}: wider for the longer name, {asked:?}");
+            }
+        }
+    }
+    run(&mut start, "diagram.place", json!({ "diagram": d, "element": off, "x": 400, "y": 800 }));
+    one_step(&mut start, "uml.slot.set", set(&off));
+    assert_eq!((path(&start), size(&start)), (Some(edge), fitted(&start)), "moved to another object's card, the path's edge and the card stay");
 }
 
 /// The findings of `rule` that `uml.object.findings` lists, each by its subjects.

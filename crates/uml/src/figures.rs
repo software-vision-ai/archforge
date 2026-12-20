@@ -15,8 +15,11 @@
 //! its eyebrow Association class (AR-125), which the canvas ties to the line's middle; an object as
 //! a plain card with its underlined title, `don : Person` (AR-942), and, when it has slots, one
 //! compartment of them, `name = "Don"` (AR-953); a link as its association's line with its ends'
-//! names alone, and its underlined name, `: frames`, while one end alone is adorned, an n-ary link
-//! as its association's diamond with a leg to each object (AR-965); a template binding dashed, with
+//! names alone, and its underlined name, `: frames`, while one end alone is adorned or a slot's path
+//! joins its two objects, an n-ary link as its association's diamond with a leg to each object
+//! (AR-965); a slot's value that names an object drawn as a path, a solid line from the object
+//! holding the slot to an open arrow at the one it names, the attribute's name there and nothing at
+//! its middle, its card's row then left out (AR-951, [`crate::slot_paths`]); a template binding dashed, with
 //! an open arrow at its template and its `«bind» <T -> Order>` label at its
 //! middle (AR-131). An element's stereotypes (AR-135) take the place of a card's kind word (a
 //! keyword kind keeps its keyword first), start a member's row and sit at a line's middle; a diagram
@@ -25,7 +28,7 @@
 //! other figures (AR-570). The canvas draws these descriptions; rows, ends and keywords are written
 //! from plain values the cards fill from the model, as values from elsewhere can be (AR-669).
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::convert::Infallible;
 use std::sync::Arc;
 
@@ -43,7 +46,7 @@ use crate::{
 /// The most parameters an operation's row names, and the longest row a card draws: a row is
 /// built every frame, so neither grows with what the model holds.
 pub const MAX_PARAMETERS: usize = 8;
-const MAX_ROW: usize = 200;
+pub(crate) const MAX_ROW: usize = 200;
 /// The most rows a card lists, across its compartments: a card is at most
 /// [`archforge_diagram::rules::MAX_SIZE`] tall, which holds no more than this many rows, so the
 /// rows built every frame never grow with the model. The rest are counted in `hidden`, which the
@@ -374,6 +377,12 @@ pub fn operation_text(store: &Store, op: Obj) -> String {
 /// keyword («interface», «dataType»); an enumeration's card is its own, a primitive type's too, and
 /// a package's.
 pub fn card(store: &Store, c: Obj, diagram: Obj) -> Option<Card> {
+    card_on(store, c, diagram, true)
+}
+
+/// [`card`] where `row_lines` says whether a line of `diagram` says a card's row, as a slot's path does
+/// ([`crate::slot_paths`]): where none does, an object's card looks for no path of its values.
+pub fn card_on(store: &Store, c: Obj, diagram: Obj, row_lines: bool) -> Option<Card> {
     // The eyebrow alone, and with the outsider's package beside it.
     let (here, away, is_class) = match store.class_of(c).ok()? {
         k if k == crate::PACKAGE => return Some(package_card(store, c)),
@@ -389,7 +398,7 @@ pub fn card(store: &Store, c: Obj, diagram: Obj) -> Option<Card> {
         // An InstanceSpecification draws a card as an object, or as an n-ary link's diamond: never
         // as a binary link, nor as a stereotype's application.
         k if k == INSTANCE_SPECIFICATION && crate::links::is_nary(store, c) => return Some(link_diamond(store, c, diagram)),
-        k if k == INSTANCE_SPECIFICATION => return crate::objects::is_object(store, c).then(|| object_card(store, c, diagram)),
+        k if k == INSTANCE_SPECIFICATION => return crate::objects::is_object(store, c).then(|| object_card(store, c, diagram, row_lines)),
         k if k == crate::CONSTRAINT => return Some(constraint_card(store, c, diagram)),
         k if k == ASSOCIATION => {
             return crate::nary::is_nary(store, c).then(|| diamond_card(store, c, "N-ary association", CardTitle::Named(name(store, c))));
@@ -631,19 +640,21 @@ fn primitive_type_card(store: &Store, t: Obj, diagram: Obj) -> Card {
 /// An object's card on `diagram` (AR-942): Object in its eyebrow, Link object for a link object
 /// (AR-946), its package beside it when it is an outsider, its title, its name and its classifiers,
 /// then the value it specifies, cut to a row (AR-926), and its slots (AR-953), but a link object's
-/// ends its lines there say ([`ends_drawn_as_line`]), in a compartment it has only while it has a slot.
-fn object_card(store: &Store, o: Obj, diagram: Obj) -> Card {
-    object_card_leaving(store, o, diagram, &ends_drawn_as_line(store, o, diagram))
+/// ends its lines there say ([`ends_drawn_as_line`]), in a compartment it has only while it has a slot;
+/// `row_lines` as [`card_on`] takes it.
+fn object_card(store: &Store, o: Obj, diagram: Obj, row_lines: bool) -> Card {
+    object_card_leaving(store, o, diagram, &ends_drawn_as_line(store, o, diagram), row_lines)
 }
 
-/// [`object_card`] with the rows of the slots of `lined`, ends its line says, left out.
-fn object_card_leaving(store: &Store, o: Obj, diagram: Obj, lined: &[Obj]) -> Card {
+/// [`object_card`] with the rows of the slots of the features `lined` left out, ends its line says among
+/// them.
+fn object_card_leaving(store: &Store, o: Obj, diagram: Obj, lined: &[Obj], row_lines: bool) -> Card {
     let elsewhere = elsewhere(store, o, diagram);
     let (here, away) =
         if crate::links::is_link_object(store, o) { ("Link object", "Link object · {package}") } else { ("Object", "Object · {package}") };
     let eyebrow = eyebrow(store, o, here, away, elsewhere);
     let (mut room, mut hidden) = (MAX_CARD_ROWS, 0);
-    let slots = slot_rows(store, o, diagram, lined, &mut room, &mut hidden);
+    let slots = slot_rows(store, o, diagram, (lined, row_lines), &mut room, &mut hidden);
     let mut compartments = if slots.is_empty() { Vec::new() } else { vec![slots] };
     let unlisted = hidden;
     let values = value_compartments(store, o, diagram, &mut room, &mut hidden);
@@ -668,33 +679,33 @@ fn object_card_leaving(store: &Store, o: Obj, diagram: Obj, lined: &[Obj]) -> Ca
 /// The slots of the object `o` as its card on `diagram` lists them, in the object's order: each as
 /// [`crate::objects::slot_text`] writes it, `^` before an inherited feature and the type after one
 /// whose type the diagram shows ([`crate::slot_types`]), `^age : Integer = 42`, and two features of one
-/// name with their classes, `Person::age = 42`. Two that still read alike, as a file may name a feature
+/// name with their classes, `Person::age = 42`, told apart among all the object's slots, listed or not
+/// ([`crate::objects::row_names`]). Two that still read alike, as a file may name a feature
 /// `age : Integer`, have their features' ids. A row starts at the
 /// card's inset, as a slot has neither a key mark nor a visibility. It says where its value starts, so a
-/// card too narrow for it shortens both and hides neither.
-fn slot_rows(store: &Store, o: Obj, diagram: Obj, drawn_ends: &[Obj], room: &mut usize, hidden: &mut usize) -> Vec<Row> {
-    let slots = store.listed(o, crate::instance_specification::SLOT).unwrap_or_default();
-    let not_on_line =
-        |v: &&Value| drawn_ends.is_empty() || v.as_ref().is_none_or(|s| crate::slots::feature_of(store, s).is_none_or(|f| !drawn_ends.contains(&f)));
-    let count = if drawn_ends.is_empty() { slots.len() } else { slots.iter().filter(not_on_line).count() };
-    let listed: Vec<Obj> = slots.iter().filter(not_on_line).take(*room).filter_map(Value::as_ref).collect();
-    *hidden = hidden.saturating_add(count.saturating_sub(listed.len()));
+/// card too narrow for it shortens both and hides neither. The slots of the features `left_out`, ends a
+/// link object's line says among them, are left out, and so, where `row_lines` says a line of the
+/// diagram says a card's row, is a value the diagram draws as a path, a slot whose values are all drawn
+/// so having no row ([`crate::slot_paths`]): of a slot's values, those up to the first drawn as none
+/// are read to tell.
+fn slot_rows(store: &Store, o: Obj, diagram: Obj, (left_out, row_lines): (&[Obj], bool), room: &mut usize, hidden: &mut usize) -> Vec<Row> {
+    let held = crate::objects::slots(store, o);
     let feature_of = |s: Obj| crate::slots::feature_of(store, s);
+    let said = |s: &&Obj| {
+        let left = !left_out.is_empty() && feature_of(**s).is_some_and(|f| left_out.contains(&f));
+        !(left || row_lines && crate::slot_paths::all_drawn(store, diagram, **s))
+    };
+    let mut listed: Vec<Obj> = held.iter().filter(said).copied().collect();
+    *hidden = hidden.saturating_add(listed.len().saturating_sub(*room));
+    listed.truncate(*room);
     let features = listed.iter().filter_map(|s| feature_of(*s)).collect();
     let inherited = crate::slots::inherited_among(store, &crate::objects::classifiers_of(store, o), &features);
     let typed = crate::slot_types::shown_among(store, diagram, &listed);
-    // One more than a row holds, so that one written shorter reads as cut.
-    let chars = MAX_ROW.saturating_add(1);
-    let mut apart = crate::objects::named_apart(store, &listed, chars);
-    // A link object's end by its name, its role or else its type's, `Person 1 = don` (AR-946).
-    for s in &listed {
-        if let Some(f) = feature_of(*s).filter(|f| crate::links::is_end_of(store, o, *f)) {
-            apart.insert(*s, crate::objects::in_row(&crate::links::end_name(store, f), chars / 2).into_owned());
-        }
-    }
+    let apart = if listed.is_empty() { BTreeMap::new() } else { crate::objects::row_names(store, o, &held) };
+    let drawn = |v: Obj| row_lines && crate::slot_paths::is_drawn(store, diagram, v);
     let row = |s: Obj, named: Option<&str>| {
         let inherits = feature_of(s).is_some_and(|f| inherited.contains(&f));
-        let (text, value_at) = crate::objects::slot_words(store, s, named, inherits, typed.contains(&s), chars);
+        let (text, value_at) = crate::objects::slot_words(store, s, named, inherits, typed.contains(&s), crate::objects::ROW_CHARS, &drawn);
         Row { lead: Lead::Flush, value_at: Some(value_at), ..Row::plain(cut(text)) }
     };
     let mut rows = capped(listed.clone(), room, hidden, |s| row(s, apart.get(&s).map(String::as_str)));
@@ -738,44 +749,43 @@ fn lines_and_ends(store: &Store, o: Obj, diagram: Obj) -> Option<(Vec<Obj>, Vec<
     (!lines.is_empty()).then(|| (lines, crate::nary::ends(store, a)))
 }
 
-/// The height of the rows the card of the link object `o` on `diagram` lists for ends a line of it
-/// there would say, but does not: an end of another shape than one slot naming one object
-/// ([`crate::links::EndShape`]), or one whose object no line shows at that end, as a file or a merge
-/// leaves them: the canvas draws the card that much taller than its node, which was sized while the
-/// line said them
-/// (AR-946). None for anything else, the cheap tests first, as the canvas asks it of every card.
+/// The height of the rows the card of the object `o` on `diagram` lists for what a line there would say,
+/// but does not (`left_to_card`), as a file or a merge leaves them: the canvas draws the card that much
+/// taller than its node, which was sized while the line said them (AR-946). None for anything else, the
+/// cheap tests first, as the canvas asks it of every card.
 pub fn rows_given_back(store: &Store, o: Obj, diagram: Obj) -> f32 {
-    if store.class_of(o).ok() != Some(crate::INSTANCE_SPECIFICATION) || !crate::links::is_link_object(store, o) {
-        return 0.0;
-    }
-    let Some((_, ends)) = lines_and_ends(store, o, diagram) else { return 0.0 };
-    let drawn = ends_drawn_as_line(store, o, diagram);
-    if drawn.len() == ends.len() {
-        return 0.0;
-    }
-    (object_card_leaving(store, o, diagram, &drawn).height() - object_card_leaving(store, o, diagram, &ends).height()).max(0.0)
+    let Some(features) = left_to_card(store, o, diagram) else { return 0.0 };
+    (object_card(store, o, diagram, true).height() - object_card_leaving(store, o, diagram, &features, true).height()).max(0.0)
 }
 
-/// The card a node of `c` on `diagram` is sized for: its [`card`], but a link object's with every
-/// end's rows left out while its lines there leave an end to the card, one no line says, as
-/// the canvas draws those rows past its node (AR-946). Told by which ends its lines say, never by a
+/// The card a node of `c` on `diagram` is sized for: its [`card`], but an object's with the rows a line
+/// there would say left out while one of them is left to the card (`left_to_card`), as
+/// the canvas draws those rows past its node (AR-946). Told by which rows its lines say, never by a
 /// height: on a card at the most rows it lists, an end's row takes an attribute's place and the
 /// height stays.
 pub fn own_card(store: &Store, c: Obj, diagram: Obj) -> Option<Card> {
-    match ends_left_to_card(store, c, diagram) {
-        Some(ends) => Some(object_card_leaving(store, c, diagram, &ends)),
+    match left_to_card(store, c, diagram) {
+        Some(features) => Some(object_card_leaving(store, c, diagram, &features, true)),
         None => card(store, c, diagram),
     }
 }
 
-/// Every end of the link object `o` while its lines on `diagram` leave one to its card, one no line
-/// there says ([`ends_drawn_as_line`]); None for anything else.
-fn ends_left_to_card(store: &Store, o: Obj, diagram: Obj) -> Option<Vec<Obj>> {
-    if store.class_of(o).ok() != Some(crate::INSTANCE_SPECIFICATION) || !crate::links::is_link_object(store, o) {
+/// The features whose rows the lines on `diagram` would say for the card of the object `o`, while one of
+/// them is left to the card: every end of a link object its lines there do not all say
+/// ([`ends_drawn_as_line`]), being of another shape than one slot naming one object
+/// ([`crate::links::EndShape`]) or naming one no line shows at that end; and the feature of each slot whose
+/// every value was drawn as a path there and one's was left at another card
+/// ([`crate::slot_paths::left_to_card`], AR-951). None where none is, and for anything but an object.
+fn left_to_card(store: &Store, o: Obj, diagram: Obj) -> Option<Vec<Obj>> {
+    if store.class_of(o).ok() != Some(INSTANCE_SPECIFICATION) || !crate::objects::is_object(store, o) {
         return None;
     }
-    let (_, ends) = lines_and_ends(store, o, diagram)?;
-    (ends_drawn_as_line(store, o, diagram).len() != ends.len()).then_some(ends)
+    let ends = lines_and_ends(store, o, diagram).map(|(_, ends)| ends).unwrap_or_default();
+    let ends_left = !ends.is_empty() && ends_drawn_as_line(store, o, diagram).len() != ends.len();
+    let slots = store.listed(o, crate::instance_specification::SLOT).unwrap_or_default().iter().filter_map(Value::as_ref);
+    let left: Vec<Obj> =
+        slots.filter(|s| crate::slot_paths::left_to_card(store, diagram, *s)).filter_map(|s| crate::slots::feature_of(store, s)).collect();
+    (ends_left || !left.is_empty()).then(|| ends.into_iter().chain(left).collect())
 }
 
 /// The size a new node of the object `o` takes on `diagram` when none is named: a link object's
@@ -786,7 +796,7 @@ pub fn object_size(store: &Store, o: Obj, diagram: Obj) -> (f64, f64) {
     if let Some(size) = fitted_size(store, o, diagram) {
         return size;
     }
-    let card = object_card(store, o, diagram);
+    let card = object_card(store, o, diagram, true);
     (title_width(&card), f64::from(card.height()).min(MAX_SIZE))
 }
 
@@ -802,9 +812,9 @@ pub fn fitted_size(store: &Store, o: Obj, diagram: Obj) -> Option<(f64, f64)> {
     }
     #[cfg(feature = "testing")]
     crate::testing::size();
-    let card = match ends_left_to_card(store, o, diagram) {
-        Some(ends) => object_card_leaving(store, o, diagram, &ends),
-        None => object_card(store, o, diagram),
+    let card = match left_to_card(store, o, diagram) {
+        Some(features) => object_card_leaving(store, o, diagram, &features, true),
+        None => object_card(store, o, diagram, true),
     };
     let rows = f64::from(card.rows_width()).ceil().min(MAX_SIZE);
     Some((title_width(&card).max(rows), f64::from(card.height()).min(MAX_SIZE)))
@@ -819,7 +829,7 @@ fn title_width(card: &Card) -> f64 {
 /// classifiers that is no end of its link has a value (AR-946): a row more for each without a slot
 /// yet, up to the rows a card lists.
 pub fn link_object_reach(store: &Store, l: Obj, diagram: Obj) -> f64 {
-    let mut card = object_card(store, l, diagram);
+    let mut card = object_card(store, l, diagram, true);
     let held: BTreeSet<Obj> = crate::objects::slots(store, l).into_iter().filter_map(|s| crate::slots::feature_of(store, s)).collect();
     let features = crate::slots::slottable_features(store, &crate::objects::classifiers_of(store, l));
     let unset = features.into_iter().filter(|f| !held.contains(f) && !crate::links::is_end_of(store, l, *f)).count();
@@ -1132,6 +1142,7 @@ enum Shape {
     Binary([Obj; 2]),
     Link(Obj, [Obj; 2]),
     LinkLeg(crate::links::Leg),
+    SlotPath,
     Extension,
     Generalization,
     Dependency,
@@ -1141,7 +1152,8 @@ enum Shape {
 }
 
 /// The line `element` draws, by its metatype; none for one that draws no line, as an n-ary
-/// association or a link of one, whose diamond is a card, does not, nor an object or its slot.
+/// association or a link of one, whose diamond is a card, does not, nor an object or its slot. A
+/// slot's value drawn as a path is its feature's.
 fn shape<S: crate::reads::Reads + ?Sized>(store: &S, element: Obj) -> Option<Shape> {
     Some(match store.class_of(element).ok()? {
         c if c == crate::PROPERTY => Shape::Leg(crate::nary::association_of_end(store, element)?),
@@ -1151,6 +1163,7 @@ fn shape<S: crate::reads::Reads + ?Sized>(store: &S, element: Obj) -> Option<Sha
             Shape::Link(a, member_ends(store, a)?)
         }
         c if c == crate::SLOT => Shape::LinkLeg(crate::links::leg_of(store, element)?),
+        c if c == crate::INSTANCE_VALUE => crate::slot_paths::ends(store, element).map(|_| Shape::SlotPath)?,
         c if c == crate::EXTENSION => Shape::Extension,
         c if c == GENERALIZATION => Shape::Generalization,
         c if c == DEPENDENCY => Shape::Dependency,
@@ -1174,6 +1187,28 @@ pub fn link_title(store: &Store, l: Obj) -> Option<CardTitle> {
     shows_name(&binary_ends(store, a, ends, Drawn::Link)).then(|| crate::objects::title(store, l))
 }
 
+/// The line `element` draws on `diagram`: [`line()`], a binary link's title written also while the
+/// diagram draws a slot's path between its two objects, so the two read apart (AR-951). A link
+/// object's line writes its title by the same two rules where the diagram does not show its card,
+/// and none where it does, its card saying it. No path is looked for where `row_lines` says no line of
+/// the diagram says a card's row ([`card_on`]).
+pub fn line_on(store: &Store, element: Obj, diagram: Obj, row_lines: bool) -> Option<Line> {
+    let Some(words) = line_words(store, element) else { return slot_path_line(store, element) };
+    let link = words.kind == LineKind::Link;
+    let mut line = words.copied();
+    // A link that is no object writes its title already while one end alone is adorned.
+    let named = shows_name(&line.ends);
+    if !link || line.title.is_some() || !(named || row_lines) {
+        return Some(line);
+    }
+    if crate::links::is_link_object(store, element) && crate::nary::node_in(store, diagram, element).is_some() {
+        return Some(line);
+    }
+    let joined = || crate::links::line_ends(store, element).is_some_and(|(a, b)| crate::slot_paths::joins(store, diagram, a, b));
+    line.title = (named || joined()).then(|| crate::objects::title(store, element));
+    Some(line)
+}
+
 /// Whether `element` draws a line, read without drawing it: [`line()`] gives one exactly when it does.
 pub fn draws_line<S: crate::reads::Reads + ?Sized>(store: &S, element: Obj) -> bool {
     shape(store, element).is_some()
@@ -1183,7 +1218,15 @@ pub fn draws_line<S: crate::reads::Reads + ?Sized>(store: &S, element: Obj) -> b
 /// apart), a link, a generalization, a dependency, an interface realization, a package import or a
 /// package merge.
 pub fn line(store: &Store, element: Obj) -> Option<Line> {
-    line_words(store, element).map(LineWords::copied)
+    line_words(store, element).map(LineWords::copied).or_else(|| slot_path_line(store, element))
+}
+
+/// The path the value `v` of a slot is drawn as: solid, an open arrow at the object it names and the
+/// slot's name there, the one its card's row has ([`crate::objects::row_name`]); none for anything else.
+fn slot_path_line(store: &Store, v: Obj) -> Option<Line> {
+    let name = crate::objects::row_name(store, crate::slot_paths::slot_of(store, v)?);
+    let at = End { text: (!name.is_empty()).then_some(name), slot: "to_end", ..End::marked(EndMark::OpenArrow) };
+    Some(Line { ends: [End::marked(EndMark::None), at], status: None, ..Line::default() })
 }
 
 /// An end's role as its line writes it, the end's name held as the store holds it, shared: `/`
@@ -1254,7 +1297,8 @@ impl LineWords {
 }
 
 /// The line `element` draws ([`line()`]), its keyword and roles held apart ([`LineWords`]). A
-/// link's title is in the line already.
+/// link's title is in the line already. None for a slot's value drawn as a path, whose name only the
+/// live store tells apart ([`line()`]).
 pub fn line_words<S: crate::reads::Reads + ?Sized>(store: &S, element: Obj) -> Option<LineWords> {
     let shape = shape(store, element)?;
     let kind = match shape {
@@ -1263,6 +1307,7 @@ pub fn line_words<S: crate::reads::Reads + ?Sized>(store: &S, element: Obj) -> O
         Shape::Binary(_) => LineKind::Association,
         Shape::Link(..) => LineKind::Link,
         Shape::LinkLeg(..) => LineKind::LinkLeg,
+        Shape::SlotPath => return None,
         Shape::Extension => LineKind::Extension,
         Shape::Generalization => LineKind::Generalization,
         Shape::Dependency => LineKind::Dependency,
@@ -1277,6 +1322,7 @@ pub fn line_words<S: crate::reads::Reads + ?Sized>(store: &S, element: Obj) -> O
             leg_line(store, a, element, Drawn::Association)
         }
         Shape::LinkLeg(leg) => leg_line(store, leg.association, leg.end, Drawn::Link),
+        Shape::SlotPath => return None,
         Shape::Binary(ends) => {
             roles = [Role::of(store, ends[0]), Role::of(store, ends[1])];
             Line { ends: binary_ends(store, element, ends, Drawn::Association), status: None, ..Line::default() }
@@ -1380,7 +1426,7 @@ pub fn text_slots(class: archforge_mof::ClassId) -> &'static [&'static str] {
         &["to_end", "to_role"]
     } else if class == INSTANCE_SPECIFICATION {
         &["from_end", "to_end"]
-    } else if class == crate::SLOT {
+    } else if class == crate::SLOT || class == crate::INSTANCE_VALUE {
         &["to_end"]
     } else {
         &[]
@@ -1406,6 +1452,9 @@ pub fn slot_text(store: &Store, element: Obj, slot: &str) -> String {
         Some(Shape::LinkLeg(leg)) => Some([None, Some(leg.end)]),
         _ => None,
     };
+    if let Some(s) = crate::slot_paths::slot_of(store, element).filter(|_| slot == "to_end") {
+        return crate::objects::row_name(store, s);
+    }
     if let Some([from, to]) = named {
         let end = if slot == "from_end" { from } else { to.filter(|_| slot == "to_end") };
         return end.map(|e| link_end_name(store, e)).unwrap_or_default();

@@ -110,13 +110,15 @@ fn subject(shell: &Shell, project: &str) -> Subject {
                         name: crate::diagrams::diagram_name(store, o),
                     }
                 }
-                _ => crate::notation_ui::of(shell.notation_uis, store, o).and_then(|ui| ui.words(store, o)).unwrap_or_else(|| Words {
-                    kind: tr("Element · model"),
-                    word: tr("Element"),
-                    this: tr("This element"),
-                    on_this: tr("On this element · {n}"),
-                    name: archforge_core::name_of(store, o),
-                }),
+                _ => crate::notation_ui::of(shell.notation_uis, store, o)
+                    .and_then(|ui| ui.words_on(store, o, crate::appearance::open_diagram(shell)))
+                    .unwrap_or_else(|| Words {
+                        kind: tr("Element · model"),
+                        word: tr("Element"),
+                        this: tr("This element"),
+                        on_this: tr("On this element · {n}"),
+                        name: archforge_core::name_of(store, o),
+                    }),
             };
             Subject::of(o, store.uuid(o).ok(), class, words)
         }

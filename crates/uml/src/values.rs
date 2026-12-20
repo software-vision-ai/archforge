@@ -617,11 +617,16 @@ pub(crate) fn write(store: &mut Store, v: Obj, value: &Value, ty: Option<Obj>) -
     if store.class_of(v).ok() != Some(class) || crate::data_values::named_by(store, v).is_some() {
         return Ok(false);
     }
-    let whole = class != OPAQUE_EXPRESSION || one_body(store, v);
-    if !whole || stored(store, v).as_ref() != Some(value) {
+    if !says(store, v, value) {
         hold(store, v, held, ty)?;
     }
     Ok(true)
+}
+
+/// Whether the value specification `v` says `value` already, so that [`write`] leaves it as it is.
+pub(crate) fn says(store: &Store, v: Obj, value: &Value) -> bool {
+    let whole = store.class_of(v).ok() != Some(OPAQUE_EXPRESSION) || one_body(store, v);
+    whole && stored(store, v).as_ref() == Some(value)
 }
 
 /// Gives the value specification `v` the value `held` ([`kept_as`]) in place of the one it has, an

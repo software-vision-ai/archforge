@@ -292,6 +292,9 @@ str		The object {object} has no slot for {feature}, so there is no type to show.
 str		The link object {object} has several slots for its end {feature}. Clear them first.	The link object {object} has several slots for its end {feature}. Clear them first.
 str		The link {object} has several slots for its end {feature}. Remove the link and draw it again.	The link {object} has several slots for its end {feature}. Remove the link and draw it again.
 str		The link {object} does not name exactly one object at {feature}. Set that end first.	The link {object} does not name exactly one object at {feature}. Set that end first.
+str		There is no path to draw for {feature} of the object {object}: this diagram shows no object it would lead to.	There is no path to draw for {feature} of the object {object}: this diagram shows no object it would lead to.
+str		The line of the link object {object} shows its end {feature}, so that end is never drawn as a path.	The line of the link object {object} shows its end {feature}, so that end is never drawn as a path.
+str		The object {object} does not have that value for {feature}. Give the id of one it has.	The object {object} does not have that value for {feature}. Give the id of one it has.
 plural		A link of {association} has an object at its {n} end.	A link of {association} has an object at its {n} end.|A link of {association} has an object at each of its {n} ends.
 str		{object} is not an instance of {type}, the type of the end {end}.	{object} is not an instance of {type}, the type of the end {end}.
 str		{slot} names {object} as an instance of {type}. Clear that value first.	{slot} names {object} as an instance of {type}. Clear that value first.
@@ -937,6 +940,11 @@ str		End {n}	End {n}
 str		Slot · model	Slot · model
 str		This slot	This slot
 str		On this slot · {n}	On this slot · {n}
+str		Slot {feature} of {object}	Slot {feature} of {object}
+str		Slot as a path · to {object} · this diagram	Slot as a path · to {object} · this diagram
+str		The path is this diagram's layout: the value stays when it is hidden or taken off the diagram.	The path is this diagram's layout: the value stays when it is hidden or taken off the diagram.
+str		{name} taken off the diagram; its value stays	{name} taken off the diagram; its value stays
+plural		{n} path taken off the diagram; its value stays	{n} path taken off the diagram; its value stays|{n} paths taken off the diagram; their values stay
 plural		{n} slot goes with it.	{n} slot goes with it.|{n} slots go with it.
 plural		{n} link goes with it.	{n} link goes with it.|{n} links go with it.
 str		A slot goes with its object, or when its attribute is cleared.	A slot goes with its object, or when its attribute is cleared.
@@ -967,6 +975,8 @@ str		Every instance of {name} is a value here already.	Every instance of {name} 
 str		{package}, {n} of {count}	{package}, {n} of {count}
 str		Show type on this diagram	Show type on this diagram
 str		Show the type of {name} on this diagram	Show the type of {name} on this diagram
+str		Show as path on this diagram	Show as path on this diagram
+str		Show {name} as a path on this diagram	Show {name} as a path on this diagram
 str		Quotes are part of the text. A double quote in it is written \"; typed without the backslash, it reads the same.	Quotes are part of the text. A double quote in it is written \"; typed without the backslash, it reads the same.
 str		No classifier gives the object this attribute any more. Its slot can only be cleared.	No classifier gives the object this attribute any more. Its slot can only be cleared.
 str		The object has {n} slots for this attribute, not one. Clear them to give it a value.	The object has {n} slots for this attribute, not one. Clear them to give it a value.

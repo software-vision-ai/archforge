@@ -293,6 +293,9 @@ str		The object {object} has no slot for {feature}, so there is no type to show.
 str		The link object {object} has several slots for its end {feature}. Clear them first.	Das Linkobjekt {object} hat mehrere Slots für sein Ende {feature}. Leeren Sie sie zuerst.
 str		The link {object} has several slots for its end {feature}. Remove the link and draw it again.	Der Link {object} hat mehrere Slots für sein Ende {feature}. Entfernen Sie den Link und zeichnen Sie ihn neu.
 str		The link {object} does not name exactly one object at {feature}. Set that end first.	Der Link {object} nennt bei {feature} nicht genau ein Objekt. Setzen Sie dieses Ende zuerst.
+str		There is no path to draw for {feature} of the object {object}: this diagram shows no object it would lead to.	Für {feature} des Objekts {object} gibt es keinen Pfad zu zeichnen: Dieses Diagramm zeigt kein Objekt, zu dem er führen würde.
+str		The line of the link object {object} shows its end {feature}, so that end is never drawn as a path.	Die Linie des Linkobjekts {object} zeigt sein Ende {feature}, daher wird dieses Ende nie als Pfad gezeichnet.
+str		The object {object} does not have that value for {feature}. Give the id of one it has.	Das Objekt {object} hat diesen Wert für {feature} nicht. Geben Sie die ID eines vorhandenen Werts an.
 plural		A link of {association} has an object at its {n} end.	Ein Link von {association} hat an seinem {n} Ende ein Objekt.|Ein Link von {association} hat an jedem seiner {n} Enden ein Objekt.
 str		{object} is not an instance of {type}, the type of the end {end}.	{object} ist keine Instanz von {type}, dem Typ des Endes {end}.
 str		{slot} names {object} as an instance of {type}. Clear that value first.	{slot} nennt {object} als Instanz von {type}. Leeren Sie zuerst diesen Wert.
@@ -938,6 +941,11 @@ str		End {n}	Ende {n}
 str		Slot · model	Slot · Modell
 str		This slot	Dieser Slot
 str		On this slot · {n}	An diesem Slot · {n}
+str		Slot {feature} of {object}	Slot {feature} von {object}
+str		Slot as a path · to {object} · this diagram	Slot als Pfad · zu {object} · dieses Diagramm
+str		The path is this diagram's layout: the value stays when it is hidden or taken off the diagram.	Der Pfad gehört zum Layout dieses Diagramms: Der Wert bleibt, wenn er ausgeblendet oder aus dem Diagramm genommen wird.
+str		{name} taken off the diagram; its value stays	{name} aus dem Diagramm genommen; der Wert bleibt
+plural		{n} path taken off the diagram; its value stays	{n} Pfad aus dem Diagramm genommen; sein Wert bleibt|{n} Pfade aus dem Diagramm genommen; ihre Werte bleiben
 plural		{n} slot goes with it.	{n} Slot geht mit.|{n} Slots gehen mit.
 plural		{n} link goes with it.	{n} Link geht mit.|{n} Links gehen mit.
 str		A slot goes with its object, or when its attribute is cleared.	Ein Slot geht mit seinem Objekt oder wenn sein Attribut geleert wird.
@@ -968,6 +976,8 @@ str		Every instance of {name} is a value here already.	Jede Instanz von {name} i
 str		{package}, {n} of {count}	{package}, {n} von {count}
 str		Show type on this diagram	Typ in diesem Diagramm zeigen
 str		Show the type of {name} on this diagram	Typ von {name} in diesem Diagramm zeigen
+str		Show as path on this diagram	Als Pfad in diesem Diagramm zeigen
+str		Show {name} as a path on this diagram	{name} als Pfad in diesem Diagramm zeigen
 str		Quotes are part of the text. A double quote in it is written \"; typed without the backslash, it reads the same.	Anführungszeichen gehören zum Text. Ein doppeltes steht darin als \"; ohne den umgekehrten Schrägstrich getippt, wird es gleich gelesen.
 str		No classifier gives the object this attribute any more. Its slot can only be cleared.	Kein Klassifikator gibt dem Objekt dieses Attribut noch. Sein Slot lässt sich nur noch leeren.
 str		The object has {n} slots for this attribute, not one. Clear them to give it a value.	Das Objekt hat {n} Slots für dieses Attribut statt eines. Leeren Sie sie, um ihm einen Wert zu geben.

@@ -687,7 +687,8 @@ pub fn diagram_sides(
         store.by_uuid(diagram).map(|d| {
             // Each box where the canvas draws it, as the change view draws the side as the canvas would.
             let drawn = |n| archforge_diagram::grid::drawn_bounds(&store, &view, n);
-            DiagramSide { grid: Grid::build_by(&store, d, |n| view.node_drawn_behind(&store, n), drawn), diagram: d, store }
+            let (behind, role) = (|n| view.node_drawn_behind(&store, n), |e| view.line_role(&store, e));
+            DiagramSide { grid: Grid::build_by(&store, d, behind, role, drawn), diagram: d, store }
         })
     };
     let (before, after) = (side(old), side(new));
@@ -1062,7 +1063,7 @@ fn repaired(
     Ok((restored, rows))
 }
 
-/// The name of `obj`, an object's header, a link's objects and ends or the words made for it, or those of the element it shows; none when there are none.
+/// The name of `obj`, an object's header, a link's objects and ends or the words made for it, or those of the element it shows, a slot's path its feature's and its own value's, `panes = small`; none when there are none.
 pub fn shown_name(store: &Store, obj: Obj) -> Option<String> {
     resolved_name(store, obj).map(|(name, _)| name)
 }
@@ -1079,7 +1080,8 @@ fn resolved_name(store: &Store, obj: Obj) -> Option<(String, Option<String>)> {
         Some((words, own))
     };
     called(obj).or_else(|| {
-        called([archforge_diagram::node::ELEMENT, archforge_diagram::edge::ELEMENT].iter().find_map(|p| store.get(obj, *p).ok()?.as_ref())?)
+        let shown = [archforge_diagram::node::ELEMENT, archforge_diagram::edge::ELEMENT].iter().find_map(|p| store.get(obj, *p).ok()?.as_ref())?;
+        archforge_uml::slot_paths::path_text(store, shown).map(|words| (words, None)).or_else(|| called(shown))
     })
 }
 

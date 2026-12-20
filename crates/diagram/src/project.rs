@@ -14,8 +14,8 @@ use archforge_engine::{CommandError, CommandSpec, Ctx, Facts, Params, Reason, al
 use archforge_mof::{ClassId, Invalid, Obj, PropId, Store, Uuid};
 use serde_json::{Value as Json, json};
 
-use crate::DiagramView;
 use crate::figure::{Card, Line};
+use crate::{DiagramView, LineRole};
 
 /// A node's width and height when its notation names none.
 pub const DEFAULT_SIZE: (f64, f64) = (160.0, 100.0);
@@ -105,6 +105,13 @@ pub trait Notation: Send + Sync + 'static {
         let _ = (store, element, diagram);
         None
     }
+    /// [`Notation::card`] asked by what draws or reads a whole diagram, which has told once whether one
+    /// of its lines says a card's row, `row_lines` ([`LineRole::Row`], [`crate::Grid::row_lines`]): on a
+    /// diagram without such a line a notation looks for none card by card. The card itself by default.
+    fn card_on(&self, store: &Store, element: Obj, diagram: Obj, row_lines: bool) -> Option<Card> {
+        let _ = row_lines;
+        self.card(store, element, diagram)
+    }
     /// How much taller than its node the canvas draws `element`'s card on `diagram`, in the card's
     /// units: the height of the rows the card lists that a line of `element` there would say in their
     /// place but, as a merge or a file leaves it, does not say. The node keeps the height it was given
@@ -139,6 +146,13 @@ pub trait Notation: Send + Sync + 'static {
     fn line(&self, store: &Store, element: Obj) -> Option<Line> {
         let _ = (store, element);
         None
+    }
+    /// The line an edge of `element` draws on `diagram`, where what else the diagram draws may
+    /// change it, `row_lines` whether one of its lines says a card's row, as [`Notation::card_on`] is
+    /// told: [`Notation::line`] by default.
+    fn line_on(&self, store: &Store, element: Obj, diagram: Obj, row_lines: bool) -> Option<Line> {
+        let _ = (diagram, row_lines);
+        self.line(store, element)
     }
     /// The text of `element`'s slot a label shows, such as its name.
     fn slot_text(&self, store: &Store, element: Obj, slot: &str) -> String {
@@ -181,6 +195,13 @@ pub trait Notation: Send + Sync + 'static {
     fn is_label(&self, store: &Store, element: Obj) -> bool {
         let _ = (store, element);
         false
+    }
+    /// What the line of the diagram edge `edge`, which shows an element of the notation's, is to the
+    /// cards there: a line of its own, as by default, one that says a card's row, or one kept but not
+    /// drawn.
+    fn line_role(&self, store: &Store, edge: Obj) -> LineRole {
+        let _ = (store, edge);
+        LineRole::Own
     }
     /// The classes whose elements may be a skill's subject.
     fn skill_subjects(&self) -> &'static [ClassId] {
@@ -641,6 +662,20 @@ impl DiagramView for ProjectView {
 
     fn card(&self, store: &Store, element: Obj, diagram: Obj) -> Option<crate::figure::Card> {
         self.of_element(store, element)?.card(store, element, diagram)
+    }
+
+    fn card_on(&self, store: &Store, element: Obj, diagram: Obj, row_lines: bool) -> Option<crate::figure::Card> {
+        self.of_element(store, element)?.card_on(store, element, diagram, row_lines)
+    }
+
+    fn line_on(&self, store: &Store, element: Obj, diagram: Obj, row_lines: bool) -> Option<Line> {
+        self.of_element(store, element)?.line_on(store, element, diagram, row_lines)
+    }
+
+    /// As the notation of the live element the edge shows answers; a line of its own when it shows none.
+    fn line_role(&self, store: &Store, edge: Obj) -> LineRole {
+        let element = store.get(edge, crate::edge::ELEMENT).ok().and_then(|v| v.as_ref());
+        element.and_then(|e| self.of_element(store, e)).map(|n| n.line_role(store, edge)).unwrap_or_default()
     }
 
     fn card_rows_given_back(&self, store: &Store, element: Obj, diagram: Obj) -> f32 {

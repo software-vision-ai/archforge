@@ -12489,6 +12489,15 @@ impl crate::notation_ui::NotationUi for SketchUi {
             name: archforge_core::name_of(store, o),
         })
     }
+    /// A class's words, which say so of one the diagram open does not show.
+    fn words_on(&self, store: &archforge_mof::Store, o: archforge_mof::Obj, open: Option<archforge_mof::Obj>) -> Option<crate::notation_ui::Words> {
+        let mut words = self.words(store, o)?;
+        let shown = |d| archforge_diagram::views_of(store, o).2.into_iter().any(|n| archforge_diagram::diagram_of(store, n) == Some(d));
+        if open.is_some_and(|d| !shown(d)) {
+            words.kind = "Class · sketch · not on this diagram".into();
+        }
+        Some(words)
+    }
     /// Keeps the selection it is told of, so a test sees it asked.
     fn selection_moved(&self, cx: &mut crate::cx::Ctx, subject: Option<archforge_mof::Uuid>) {
         if let Some(state) = cx.notation_states.own_mut::<SketchState>() {
@@ -13380,6 +13389,30 @@ fn a_second_notations_elements_show_in_the_tree_are_found_and_get_their_own_prop
     let texts = painted(&h);
     assert!(texts.iter().any(|t| t == "Class · sketch"), "{texts:?}");
     assert!(ids(&h).iter().any(|i| i == "workspace.properties.sketch.attribute.0"), "the class's attributes section");
+}
+
+/// Properties names the selection as its notation does on the diagram open (AR-951): a class the
+/// open diagram does not show by the words its notation has for that, one it shows by its own.
+#[test]
+fn properties_names_the_selection_by_the_diagram_open() {
+    let (mut h, ..) = sketch_harness();
+    let select = |h: &mut Harness<'static, Shell>, name: &str| {
+        let st = h.state().session.as_ref().unwrap().doc();
+        let id = st.uuid(st.alive().find(|o| archforge_core::name_of(st, *o) == name).unwrap()).unwrap();
+        h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [id.to_string()] })).unwrap();
+        h.state_mut().state.show_panel(crate::state::Panel::Properties);
+        h.run();
+        painted(h)
+    };
+    let pkg = {
+        let st = h.state().session.as_ref().unwrap().doc();
+        st.uuid(st.alive().find(|o| archforge_core::name_of(st, *o) == "sales").unwrap()).unwrap().to_string()
+    };
+    h.state_mut().session.as_mut().unwrap().execute("sketch.class.add", &serde_json::json!({ "package": pkg, "name": "Lead" })).unwrap();
+    let texts = select(&mut h, "Lead");
+    assert!(texts.iter().any(|t| t == "Class · sketch · not on this diagram"), "{texts:?}");
+    let texts = select(&mut h, "Party");
+    assert!(texts.iter().any(|t| t == "Class · sketch"), "{texts:?}");
 }
 
 /// Every notation the shell registered is told of the selection on each frame the right panel

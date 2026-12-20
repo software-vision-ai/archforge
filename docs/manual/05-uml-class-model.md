@@ -2762,6 +2762,9 @@ Fill in what matters and leave the rest at *not shown*: the card lists only what
 - The bin beside the attribute's name clears it, as emptying its field does. The attribute then
   leaves the card.
 - **Show type on this diagram** is there while a diagram that shows the object is open.
+- **Show as path on this diagram** is there when the value is an object that the open diagram shows
+  too, or when a merge left its line at another object. See
+  [Slots drawn as paths](#slots-drawn-as-paths).
 - A value that the field cannot take stays in it, with the reason under it, and the object keeps the
   value it had. Until you correct it or give it up with Escape, it counts as an unsaved change:
   closing the project or quitting asks first.
@@ -2930,6 +2933,62 @@ line too, as for an association class. Deleting it takes both, and so does delet
 of its ends; either way, a link that has the link object at an end goes with it. Without its card, its line names it, `: Job` underlined at the middle, as a link's name
 rule says. Take the association class from its classifiers, once both its ends are cleared, and it is
 an object alone: its lines go in the same step, and its card stays as an object's.
+
+### Slots drawn as paths
+
+A value that is an object, such as the *size* of a *Window* that is the *Area* *medium*, can be
+drawn as a line instead of a row on the card. The line goes from the object that has the value to
+the object that the value names. It is solid and has an open arrow at the object named, with the
+attribute's name beside the arrow and nothing in the middle. This is UML 2.5.1's Figure 9.32.
+
+To draw it, select the object, and under **Slots** tick **Show as path on this diagram** on the
+attribute's line. The card stops listing the attribute, and the line is drawn to every object that
+the attribute names and the diagram shows. An object that the diagram does not show stays on the
+card. Untick it to list the value on the card again. When the diagram draws some of an attribute's
+values as lines and not the others, the box shows a dash; click it to draw the others too, and the
+lines there stay as they are.
+
+<!-- picture: workspace-slot-path-mixed light | : Window selected: panes holds medium, drawn as a line, and small, listed on the card as panes = small; its Show as path on this diagram box shows a dash -->
+
+The line is part of this diagram only. It changes nothing in the model, other diagrams keep their
+own choice, and one Undo takes it back. A comparison of two versions lists it as the diagram's
+change, such as *size = medium* added, each line by its own value. Where the object has two
+attributes of one name, the card, the line and the line's Properties all call each by the same
+name, such as `Framed::size`, whichever of the two are drawn as lines.
+
+If you change the value, the line follows it to the new object and keeps its labels and its style,
+or goes when the diagram does not show that object. A value you leave as it is keeps its line, or
+stays on the card if you took its line off, even when you remove a value before it. Of two values
+that are the same, the one you remove takes its own line, and the other keeps its line. A value you
+add after the last one is drawn as a line where the value before it is. Clearing the attribute, or
+deleting the object named, takes the line too.
+
+<!-- picture: workspace-slot-path light | : Window joined to medium : Area by two lines: the link : frames, its name underlined over it, and under it the path of size, with an open arrow and size at medium -->
+
+A link between the same two objects then says its name, such as `: frames`, even when none of its
+ends has a role or an arrow. So you can tell the link from the path. A link object says it on its
+card, or on its line where the diagram does not show its card. Between two cards close together, a
+long name is cut so it stays clear of them, as a card's title is cut to its card.
+
+**Select the line** to see its **Properties**. They say what it is, such as *Slot size of : Window*,
+under *Slot as a path · to medium : Area · this diagram*, and list the object that has the value and
+the object it names. On a diagram that does not draw the value as a line, they say *Slot · model*
+instead. Click either row to select that object. Untick **Show as path on this diagram** to list
+that value on the card again; the attribute's other values keep their lines.
+
+<!-- picture: workspace-slot-path-properties light | The path of size selected: Properties say Slot size of : Window, Slot as a path · to medium : Area · this diagram, with the rows Object : Window and Value medium : Area, and Show as path on this diagram ticked -->
+
+Delete, or ⇧⌫, on the selected lines takes them all off this diagram in one step, and the values
+stay. The card lists the values again and grows to show them, as it does whenever such a line goes
+and its value stays. What else you selected stays selected, and the next Delete is for it; with
+nothing else selected, nothing is. When a card is selected too, the first Delete takes the card off,
+and the next one the lines. Delete never removes a value from the model.
+
+A merge can leave a line ending at another object than its value names, or two lines for one value.
+A line that ends at the wrong object is not drawn, and the card lists the value again, as high as it
+needs. Tick **Show as path on this diagram**, on the attribute's line or in the value's Properties,
+or set the value. One line is left then: it runs to the object the value names, with the notes that
+were linked to the others, or goes where the diagram does not show that object.
 
 ### When an example no longer fits its classes
 

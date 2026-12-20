@@ -10,7 +10,7 @@
 use std::collections::BTreeMap;
 
 use archforge_diagram::grid::{bounds_of, drawn_bounds};
-use archforge_diagram::{Grid, Hit, ProjectView, node};
+use archforge_diagram::{DiagramView, Grid, Hit, ProjectView, node};
 use archforge_mof::{Obj, Store, Uuid};
 use egui::{Pos2, Rect, Stroke, StrokeKind, Vec2, pos2, vec2};
 use serde_json::json;
@@ -905,14 +905,17 @@ fn remove_selected_link(shell: &mut Shell) -> bool {
 /// Removes the selected line's element of any notation with the lines that show it, as one undo
 /// step, and says so in the toast with Undo; false when no such line is selected. An element its
 /// notation also draws as a card is never deleted from the model here, card or no card: Delete on
-/// its line takes it from the diagram, and only ⇧⌫ and its dialog delete it.
+/// its line takes it from the diagram, and only ⇧⌫ and its dialog delete it. One whose line its
+/// notation says is layout alone ([`crate::notation_ui::NotationUi::line_is_layout`]) is passed over.
 pub fn remove_selected_line(shell: &mut Shell) -> bool {
     let Some(session) = shell.session.as_ref() else { return false };
     let store = session.doc();
-    let element = session.view().selection.iter().copied().find_map(|o| match store.class_of(o).ok() {
+    let elements = session.view().selection.iter().copied().filter_map(|o| match store.class_of(o).ok() {
         Some(c) if c == archforge_diagram::EDGE => store.get(o, archforge_diagram::edge::ELEMENT).ok().and_then(|v| v.as_ref()),
         _ => Some(o),
     });
+    let layout = |e: Obj| crate::notation_ui::of(shell.notation_uis, store, e).is_some_and(|ui| ui.line_is_layout(store, e));
+    let element = elements.into_iter().find(|e| !layout(*e));
     let Some(element) = element.filter(|e| {
         let (_, edges, nodes) = archforge_diagram::views_of(store, *e);
         !edges.is_empty() && nodes.is_empty() && !session.view().drawn_as_card(store, *e)
@@ -1880,14 +1883,15 @@ fn line_element_here(shell: &Shell, d: Obj, kind: Option<&'static dyn crate::kin
 }
 
 /// Removes from diagram `d` the lines that show the selected elements, as one undo step, the
-/// model untouched: what Delete does to a line whose element's card is not on this diagram.
+/// model untouched: what Delete does to a line whose element's card is not on this diagram. A line
+/// kept but not drawn there stays, as nothing on screen says it would go.
 fn remove_lines_here(shell: &mut Shell, d: Obj) {
     let Some(session) = shell.session.as_ref() else { return };
     let store = session.doc();
     let edges: Vec<String> = selected_elements(store, d, &session.view().selection)
         .into_iter()
         .flat_map(|e| archforge_diagram::views_of(store, e).1)
-        .filter(|e| archforge_diagram::diagram_of(store, *e) == Some(d))
+        .filter(|e| archforge_diagram::diagram_of(store, *e) == Some(d) && !session.view().line_hidden(store, *e))
         .filter_map(|e| uuid(store, e).map(|u| u.to_string()))
         .collect();
     if edges.is_empty() {

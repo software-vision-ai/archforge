@@ -766,6 +766,25 @@ fn the_grid_finds_the_topmost_node_the_nearest_edge_and_what_a_viewport_shows() 
     assert_eq!((out["styled"].as_u64(), out["cleared"].as_u64()), (Some(0), Some(1)), "A's style went; B had none");
 }
 
+/// A line the diagram keeps but does not draw takes no place beside those drawn: the lines at a box's
+/// side spread as they would without it, and the grid neither hits nor shows it.
+#[test]
+fn a_hidden_line_takes_no_place_at_its_boxes() {
+    let (mut s, m) = session();
+    let sm = sample(&mut s, &m);
+    run(&mut s, "diagram.style", json!({ "ids": [sm.diagram], "routing": "straight" }));
+    let st = s.doc();
+    let (d, e) = (obj(st, &sm.diagram), obj(st, &sm.edge));
+    let rect = |n| grid::bounds_of(st, n);
+    assert!(archforge_diagram::route::spreads(st, d, |_| false, rect).contains_key(&e));
+    assert!(!archforge_diagram::route::spreads(st, d, |x| x == e, rect).contains_key(&e), "no place for a hidden line");
+    let drawn = Grid::build_by(st, d, |_| false, |_| LineRole::Own, rect);
+    let hiding = Grid::build_by(st, d, |_| false, |x| if x == e { LineRole::Hidden } else { LineRole::Own }, rect);
+    let all = Rect::new(-5000.0, -5000.0, 10_000.0, 10_000.0);
+    assert!(drawn.visible(all).edges.contains(&e) && !hiding.visible(all).edges.contains(&e));
+    assert_eq!((hiding.len().0, hiding.len().1 + 1), drawn.len(), "its line alone left out");
+}
+
 #[test]
 fn the_rules_report_what_the_commands_never_make() {
     let mut st = store();

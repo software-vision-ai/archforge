@@ -21,6 +21,7 @@ use crate::uml_ui::UmlUi;
 
 mod links;
 mod object_findings;
+mod slot_paths;
 mod slots;
 
 /// UML alone, as a test context is given it.
@@ -1290,10 +1291,10 @@ fn a_link_refused_is_said_in_the_chosen_language() {
 }
 
 /// A slot refused is said from its reason in the chosen language: a feature its object's classifiers do
-/// not have, a name several share, several slots for one feature, none to clear, and values a slot
-/// does not take, none given or null beside another (AR-952), or naming no object, several, no
-/// object at all or one of another class where its values are objects, and an object a slot names
-/// given classifiers its type does not take (AR-955).
+/// not have, a name several share, several slots for one feature, none to clear, no value a path could
+/// be drawn for (AR-951), and values a slot does not take, none given or null beside another (AR-952),
+/// or naming no object, several, no object at all or one of another class where its values are objects,
+/// and an object a slot names given classifiers its type does not take (AR-955).
 #[test]
 fn a_slot_refused_is_said_in_the_chosen_language() {
     use archforge_engine::{EndMend, Reason, SlotNames, SlotRule, ValueMisfit, Values};
@@ -1311,6 +1312,9 @@ fn a_slot_refused_is_said_in_the_chosen_language() {
         (slot(SlotRule::HasSeveral), "The object don : Person has several slots for age. Clear them first."),
         (slot(SlotRule::HasNone), "The object don : Person has no slot for age, so there is nothing to clear."),
         (slot(SlotRule::HasNoneToShow), "The object don : Person has no slot for age, so there is no type to show."),
+        (slot(SlotRule::NoPath), "There is no path to draw for age of the object don : Person: this diagram shows no object it would lead to."),
+        (slot(SlotRule::LineEnd), "The line of the link object don : Person shows its end age, so that end is never drawn as a path."),
+        (slot(SlotRule::NotItsValue), "The object don : Person does not have that value for age. Give the id of one it has."),
         (slot(SlotRule::EndShape(EndMend::Clear)), "The link object don : Person has several slots for its end age. Clear them first."),
         (slot(SlotRule::EndShape(EndMend::Redraw)), "The link don : Person has several slots for its end age. Remove the link and draw it again."),
         (slot(SlotRule::EndShape(EndMend::Set)), "The link don : Person does not name exactly one object at age. Set that end first."),

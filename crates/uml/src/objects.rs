@@ -609,6 +609,47 @@ pub(crate) fn named_apart(store: &Store, held: &[Obj], chars: usize) -> BTreeMap
     held.iter().filter_map(|s| Some((*s, said.get(&feature_of(*s)?)?.clone()))).collect()
 }
 
+/// What each slot of the object `o` is called where its feature's own name does not say it, among
+/// `held`, all its slots: an end of a link object by its name, its role or else its type's, `Person 1`
+/// (AR-946), and a feature that shares its name with another of the object's by its owners' names too
+/// ([`named_apart`]). The one name a slot has wherever it is said of its object, its card's row, its path,
+/// Properties and a notice, for one slot by [`row_name`]; told among every slot, never those one card
+/// lists, so a slot drawn as a path renames no other (AR-951).
+pub(crate) fn row_names(store: &Store, o: Obj, held: &[Obj]) -> BTreeMap<Obj, String> {
+    let mut names = named_apart(store, held, ROW_CHARS);
+    if crate::links::is_link(store, o) {
+        for s in held {
+            if let Some(f) = crate::slots::feature_of(store, *s).filter(|f| crate::links::is_end_of(store, o, *f)) {
+                names.insert(*s, in_row(&crate::links::end_name(store, f), ROW_CHARS / 2).into_owned());
+            }
+        }
+    }
+    names
+}
+
+/// What the slot `s` is called where it is said of its object: as `row_names` gives it, else its
+/// feature's own name, cut as a row cuts it. A path asks it every frame, so the names of all the slots are
+/// worked out only where another's feature reads by the same name, or its own may be what one told apart
+/// reads by, and for an end.
+pub fn row_name(store: &Store, s: Obj) -> String {
+    let feature_of = |s: Obj| crate::slots::feature_of(store, s);
+    let name_of = |f: Obj| crate::figures::shared_name(store, f).unwrap_or_default();
+    let Some(f) = feature_of(s) else { return String::new() };
+    let name = name_of(f);
+    let own = in_row(&name, ROW_CHARS / 2);
+    let Some(o) = holder(store, s) else { return own.into_owned() };
+    let held = slots(store, o);
+    let alike = |other: Obj| other != f && in_row(&name_of(other), ROW_CHARS / 2) == own;
+    if own.contains("::") || held.iter().filter_map(|s| feature_of(*s)).any(alike) || crate::links::is_end_of(store, o, f) {
+        return row_names(store, o, &held).remove(&s).unwrap_or_else(|| own.into_owned());
+    }
+    own.into_owned()
+}
+
+/// How many characters a card's row reads to write one: one more than it holds, so that one written
+/// shorter reads as cut.
+pub(crate) const ROW_CHARS: usize = crate::figures::MAX_ROW.saturating_add(1);
+
 /// Each of `features` by its name behind as few of its owners' as tell it from the others, `age`,
 /// `Person::age`, `Shop::Person::age`, or behind all where none do, as a file may have it. Whole names
 /// are compared, shared and not copied; only then is each written, its own name and its owners' together
@@ -688,15 +729,24 @@ pub fn slot_text(store: &Store, s: Obj) -> String {
     let link = store.container(s).ok().flatten().map(|(l, _)| l);
     let end = crate::slots::feature_of(store, s).filter(|f| link.is_some_and(|l| crate::links::is_end_of(store, l, *f)));
     let named = end.map(|f| crate::links::end_name(store, f));
-    slot_words(store, s, named.as_deref(), false, false, usize::MAX).0
+    slot_words(store, s, named.as_deref(), false, false, usize::MAX, &|_| false).0
 }
 
 /// [`slot_text`] with what an object's card adds (UML 2.5.1 §9.8.4): `^` before an `inherited`
 /// feature, ` : Type` after a `typed` one that has a type, `^age : Integer = 42`, and the feature as
-/// `named` where its own name does not tell it apart ([`named_apart`]). Once it holds
-/// `chars` characters no further value is read, nor more of a name or a string, so a row cut shorter writes
-/// the same. Gives with it how many bytes are before ` = `.
-pub(crate) fn slot_words(store: &Store, s: Obj, named: Option<&str>, inherited: bool, typed: bool, chars: usize) -> (String, usize) {
+/// `named` where its own name does not tell it apart ([`named_apart`]), and without the values
+/// `left_out`, as a diagram's card leaves those it draws as paths ([`crate::slot_paths`]). Once it holds
+/// `chars` characters no further value is read, nor more of a name or a string, so a row cut shorter
+/// writes the same. Gives with it how many bytes are before ` = `.
+pub(crate) fn slot_words(
+    store: &Store,
+    s: Obj,
+    named: Option<&str>,
+    inherited: bool,
+    typed: bool,
+    chars: usize,
+    left_out: &dyn Fn(Obj) -> bool,
+) -> (String, usize) {
     // A break of two characters is written as one, so twice as many are read: cut there, the row is still
     // longer than `chars` and reads as cut.
     let read = chars.saturating_mul(2);
@@ -717,7 +767,7 @@ pub(crate) fn slot_words(store: &Store, s: Obj, named: Option<&str>, inherited: 
     text.push_str(" =");
     let mut written = text.chars().count();
     let several = values_of(store, s).nth(1).is_some() || feature.is_none_or(|f| crate::modifiers::bounds(store, f).1 != Some(1));
-    for (at, v) in values_of(store, s).enumerate() {
+    for (at, v) in values_of(store, s).filter(|v| !left_out(*v)).enumerate() {
         if written >= read {
             break;
         }
