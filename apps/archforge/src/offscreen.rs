@@ -4,6 +4,8 @@
 
 mod drawn_links;
 mod link_objects;
+#[cfg(test)]
+mod object_figures;
 mod object_picker;
 mod object_value;
 mod slot_editor;
@@ -450,9 +452,15 @@ screens! {
     /// Link object in its eyebrow, : Job its header and salary = 52000 its row, tied to the line
     /// as Job's card is to Job's (AR-946).
     "workspace-link-object" => WorkspaceLinkObject,
-    /// UML 2.5.1's Figure 9.32: : Window whose size is drawn as a path to medium : Area, a solid line
-    /// with an open arrow and size at medium, the card listing no row for it, beside the link of
-    /// frames between the same two objects, which writes : frames for the path (AR-951).
+    /// Figure 9.31 of UML 2.5.1 rebuilt on Shapes's object diagram at 200 %, Models and Properties
+    /// folded: : Window with size = medium on its card, and medium : Area beside it (AR-960).
+    "workspace-slot-row-figure" => WorkspaceSlotRowFigure,
+    /// Figure 9.32 of UML 2.5.1, the same two objects with the size drawn as a path: no row on the
+    /// card, and a solid line with an open arrow and size at medium (AR-960).
+    "workspace-slot-path-figure" => WorkspaceSlotPathFigure,
+    /// : Window whose size is drawn as a path to medium : Area, a solid line with an open arrow and
+    /// size at medium, the card listing no row for it, beside the link of frames between the same two
+    /// objects, which writes : frames for the path (AR-951).
     "workspace-slot-path" => WorkspaceSlotPath,
     /// The same, the path selected, its Properties saying Slot size of : Window: the object holding
     /// the slot, the object its value names and the check that draws it as a path (AR-951).

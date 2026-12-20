@@ -19,7 +19,9 @@ the first time to a small model you can build on, and shows how an agent joins i
    classes to interfaces, enumerations, data types, primitive types, association classes, property
    modifiers and constraints, with a guide to which element you need, and
    [packages](05-uml-class-model.md#organise-the-model-in-packages) for a model that grows, with [a
-   walkthrough of a shop in packages](05-uml-class-model.md#walk-through-a-shop-in-packages). Then
+   walkthrough of a shop in packages](05-uml-class-model.md#walk-through-a-shop-in-packages).
+   [Five object diagrams](05-uml-class-model.md#walk-through-five-object-diagrams) give your classes
+   examples, with values and links. Then
    [Going further](05-uml-class-model.md#going-further), short sections to read when you need them:
    - [static members](05-uml-class-model.md#a-member-of-the-class-as-a-whole-static-members);
    - [qualified associations](05-uml-class-model.md#find-an-item-by-a-key-qualified-associations)
@@ -49,7 +51,9 @@ the first time to a small model you can build on, and shows how an agent joins i
    - [connecting an agent of your own](07-agents.md#connecting-an-agent) through the
      command-line tool;
    - [a walkthrough of the Commerce platform](07-agents.md#a-walkthrough-the-commerce-platform)
-     in UML structure commands, and [what a refusal means](07-agents.md#when-a-call-is-refused).
+     in UML structure commands, [the specification's object
+     diagrams](07-agents.md#rebuild-the-specifications-object-diagrams) built by an agent, and
+     [what a refusal means](07-agents.md#when-a-call-is-refused).
 8. [Help and support](08-help-and-support.md): About Archforge, supporting the project, and
    reporting a problem.
 9. [Versions](09-versions.md): what a version is, how it differs from autosave and undo,

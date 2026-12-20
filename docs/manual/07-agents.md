@@ -1406,13 +1406,16 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   `{end, object}` items, the end by its place from 0 or its id. Each object is an instance of its
   end's type, of a classifier that specializes it or, for an interface, of a class that realizes
   it; one object at several ends makes a link to itself. The link goes in the package given, or in
-  the package of the object at its first end.
-  An association class makes no link yet, as its link would be an object too, and a qualified end
-  takes no qualifier value. `uml_link_reconnect` moves one end of a link, by its place, onto
+  the package of the object at its first end. A qualified end takes no qualifier value.
+  `uml_link_reconnect` moves one end of a link, by its place, onto
   another object; `uml_link_list` lists links by package or by object, each with its association
   and the object at each end. A link is removed with its slots by `element_remove`; an association
-  or an end a link has stays until the link goes. A link is never an object: it is not listed,
-  counted or named as one.
+  or an end a link has stays until the link goes. An association's link is never an object: it is
+  not listed, counted or named as one.
+- **Link objects**: along an association class, `uml_link_add` makes a link that is an object too.
+  `uml_link_list` and `uml_object_list` both list it, under one id. `uml_slot_set` gives it values for
+  the association class's attributes, and sets its ends as well. On a diagram `diagram_place` draws its
+  card and `diagram_connect` its line; a card without its line lists the ends as rows.
 - **Links on a UML structure diagram**: draw a link between two objects with `diagram_connect`, the
   link's id as `element`, from the node of the object at its first end to that of the object at its
   second. A link of three objects or more is a diamond: `diagram_place` with the link's id, then
@@ -1725,6 +1728,44 @@ of Shared. The dependency of Order on Money stays, since both its ends stay:
 
 The root package is never removed: `ids: the model's root package holds the whole model and stays`.
 See **What a removal answers**.
+
+## Rebuild the specification's object diagrams
+
+This is how an agent builds the five figures of [Walk through five object
+diagrams](05-uml-class-model.md#walk-through-five-object-diagrams), UML 2.5.1's Figures 9.28 to 9.32.
+Each figure is one `batch`, so one `undo` takes it back. This one is Figure 9.30, two objects and a
+link, and runs as it stands:
+
+```json
+{"label": "Figure 9.30", "steps": [
+  {"command": "uml.package.add", "params": {"name": "Figure 9.30"}},
+  {"command": "diagram.add", "params": {"kind": "uml.structure", "type": "object", "element": "$0.id", "name": "Figure 9.30"}},
+  {"command": "uml.class.add", "params": {"package": "$0.id", "name": "Person"}},
+  {"command": "uml.association.add", "params": {"from": "$2.id", "to": "$2.id"}},
+  {"command": "uml.association.set-end", "params": {"association": "$3.id", "end": 0, "role": "father"}},
+  {"command": "uml.association.set-end", "params": {"association": "$3.id", "end": 1, "role": "son"}},
+  {"command": "uml.object.add", "params": {"package": "$0.id", "name": "Don", "classifiers": ["$2.id"]}},
+  {"command": "uml.object.add", "params": {"package": "$0.id", "name": "Josh", "classifiers": ["$2.id"]}},
+  {"command": "diagram.place", "params": {"diagram": "$1.id", "element": "$6.id", "x": 60, "y": 90, "width": 200}},
+  {"command": "diagram.place", "params": {"diagram": "$1.id", "element": "$7.id", "x": 440, "y": 90, "width": 200}},
+  {"command": "uml.link.add", "params": {"association": "$3.id", "ends": ["$6.id", "$7.id"]}},
+  {"command": "diagram.connect", "params": {"diagram": "$1.id", "element": "$10.id", "source": "$8.id", "target": "$9.id"}}
+]}
+```
+
+The others start the same way, with a package, an object diagram, the classes and their objects. They
+differ in what the objects get, and `diagram_get` says whether it worked:
+
+| Figure | After the classes and the objects | `diagram_get` answers |
+|---|---|---|
+| 9.28 | `uml_object_set` with `specification` *S. Crown Street*, before `diagram_place`, so that the card has room for it | `title` `streetName : String = "S. Crown Street"` |
+| 9.29 | `uml_slot_set` for each attribute and, after `diagram_place`, `uml_slot_show_type` for *streetNumber* | `title` `myAddress : Address`, `rows` `streetName = "S. Crown Street"` and `streetNumber : Integer = 381` |
+| 9.30 | `uml_link_add`, then `diagram_connect` | `title` `Don : Person` and `Josh : Person`; an edge with `texts` `["father", "son"]` and no `title` |
+| 9.31 | `uml_slot_set` of *size*, with the id of *medium* in `values` | `title` `: Window` with `rows` `size = medium`, and `title` `medium : Area` |
+| 9.32 | the same and, after `diagram_place` for both objects, `uml_slot_show_path` with `show` true | `title` `: Window` without `rows`; an edge with `texts` `[null, "size"]` |
+
+Figure 9.28's object is a *String*, a built-in type that is in the model once an attribute uses it.
+`uml_type_list` gives its id, and so does that attribute's `type` in `uml_class_get`.
 
 ## When a call is refused
 

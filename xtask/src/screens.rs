@@ -28,9 +28,11 @@ pub const GALLERY: [(&str, &str); 4] =
 /// The wiki loads them from the latest release; the README shows none of them. The guide's last
 /// ten are the manual's UML structure walkthrough's (409-B, 409-C, 409-D, 409-E, 409-F). Then come the
 /// chat pages' screens: AI Agents set up and with a program to install, the Chat panel ready, and a
-/// turn's changes as one undo step. The last nine are the versions pages' (AR-351): four of the
+/// turn's changes as one undo step. The next nine are the versions pages' (AR-351): four of the
 /// manual's Versions chapter for the overview, and five of the two step-by-step pages' own project.
-pub const WIKI_GALLERY: [(&str, &str); 43] = [
+/// The last five are the manual's walkthrough of object diagrams, UML 2.5.1's Figures 9.28 to 9.32
+/// (AR-960).
+pub const WIKI_GALLERY: [(&str, &str); 48] = [
     ("workspace-guide-classifier-kinds", "guide-classifier-kinds"),
     ("workspace-guide-relate-kinds", "guide-relate-kinds"),
     ("workspace-guide-literals", "guide-literals"),
@@ -74,6 +76,11 @@ pub const WIKI_GALLERY: [(&str, &str); 43] = [
     ("workspace-guide-change-element", "guide-change-element"),
     ("workspace-guide-compare", "guide-compare"),
     ("workspace-guide-change-diagram", "guide-change-diagram"),
+    ("workspace-object-value", "guide-object-value"),
+    ("workspace-object-slots", "guide-object-slots"),
+    ("workspace-link-figure", "guide-object-link"),
+    ("workspace-slot-row-figure", "guide-object-slot-row"),
+    ("workspace-slot-path-figure", "guide-object-slot-path"),
 ];
 
 /// The file of the app that holds its one list of screens, `offscreen::SCREENS`.
@@ -345,6 +352,24 @@ mod tests {
             ("workspace-guide-change-diagram", "guide-change-diagram"),
         ] {
             assert!(WIKI_GALLERY.contains(&pair), "the wiki gallery does not publish {} as screenshot-{}", pair.0, pair.1);
+        }
+    }
+
+    /// The wiki's guide publishes the picture of each figure that the manual's walkthrough of object
+    /// diagrams shows.
+    #[test]
+    fn the_wiki_gallery_publishes_the_object_diagrams_walkthrough() {
+        let chapter = std::fs::read_to_string(util::root().join("docs/manual/05-uml-class-model.md")).unwrap();
+        let walkthrough = chapter.split("\n## ").find(|part| part.starts_with("Walk through five object diagrams")).unwrap();
+        for pair in [
+            ("workspace-object-value", "guide-object-value"),
+            ("workspace-object-slots", "guide-object-slots"),
+            ("workspace-link-figure", "guide-object-link"),
+            ("workspace-slot-row-figure", "guide-object-slot-row"),
+            ("workspace-slot-path-figure", "guide-object-slot-path"),
+        ] {
+            assert!(WIKI_GALLERY.contains(&pair), "the wiki gallery does not publish {} as screenshot-{}", pair.0, pair.1);
+            assert!(walkthrough.contains(&format!("<!-- picture: {} light |", pair.0)), "the walkthrough does not show {}", pair.0);
         }
     }
 
