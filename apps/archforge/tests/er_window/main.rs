@@ -1541,6 +1541,7 @@ fn every_reason() -> Vec<archforge_engine::Reason> {
         Reason::SlotRefused { object: "don".into(), feature: "age".into(), why: SlotRule::HasSeveral },
         Reason::SlotRefused { object: "don".into(), feature: "age".into(), why: SlotRule::HasNone },
         Reason::SlotRefused { object: "don".into(), feature: "age".into(), why: SlotRule::HasNoneToShow },
+        Reason::SlotRefused { object: "don".into(), feature: "age".into(), why: SlotRule::NoPath },
         Reason::ObjectsName(Box::new(ObjectsName {
             named: "Active".into(),
             property: "status".into(),
