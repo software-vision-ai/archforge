@@ -444,8 +444,11 @@ fn a_project_made_for_other_tables_is_refused() {
     let mut c = project.server().connect().unwrap();
     c.query_drop("USE project").unwrap();
     c.query_drop("INSERT INTO settings (`key`, `value`) VALUES ('model_schema', '0123456789abcdef')").unwrap();
-    // A fingerprint no earlier Archforge made: refused as it is, nothing added.
-    assert!(matches!(project.prepare_model(&schema), Err(Error::OtherModel { .. })));
+    // A fingerprint no earlier Archforge made: refused as it is, nothing added. The reason comes
+    // before the path, so that it shows where there is room for little of the sentence.
+    let refused = project.prepare_model(&schema).expect_err("another Archforge's model");
+    assert!(matches!(refused, Error::OtherModel { .. }));
+    assert!(refused.to_string().starts_with("it was made by another version of Archforge: "), "{refused}");
     let tables: i64 = c.query_first("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'project'").unwrap().unwrap();
     assert_eq!(tables, 1, "only the settings");
     // An earlier Archforge's fingerprint over tables that are not an earlier shape: refused.
@@ -1315,6 +1318,218 @@ fn tables_first_used_since_a_save_go_with_dont_save() {
         assert_eq!(project.read_model(&schema).unwrap(), base);
         assert!(!project.has_unsaved().unwrap());
     }
+    project.close().unwrap();
+}
+
+/// A table first used since the last version goes again once nothing is in it, with its name in the
+/// list of those in use, so an edit undone leaves nothing unsaved, closed and opened again too. One
+/// the last version has stays, though nothing is in it.
+#[test]
+fn a_table_first_used_since_the_last_version_goes_with_its_last_row() {
+    let env = Env::new("first-use");
+    let schema = schema();
+    let project = Project::create(&env.dolt, &env.opts(), &env.base.join("Projects"), "Tables", "test", &timestamp(1_761_670_800)).unwrap();
+    let path = project.path().to_path_buf();
+    project.prepare_model(&schema).unwrap();
+    let base = rows_of(archforge_notations::fake::NOTATIONS.new_project_session("Tables", ids(1 << 30)).unwrap().doc(), &schema);
+    project.write_model(&schema, &base).unwrap();
+    assert!(project.commit("Saved").unwrap());
+    let tables = |project: &Project| -> (Vec<String>, Vec<String>) {
+        let mut c = working(project);
+        (c.query("SHOW TABLES").unwrap(), c.query("SELECT name FROM model_tables ORDER BY name").unwrap())
+    };
+    let (saved, more) = (tables(&project), rows_of(model().doc(), &schema));
+    for _ in 0..2 {
+        project.write_model(&schema, &more).unwrap();
+        assert_eq!(project.read_model(&schema).unwrap(), more);
+        assert!(tables(&project).1.len() > saved.1.len());
+        project.write_model(&schema, &base).unwrap();
+        assert!(!project.has_unsaved().unwrap());
+        assert_eq!(tables(&project), saved);
+    }
+    project.close().unwrap();
+    let project = Project::open(&env.dolt, &env.opts(), &path).unwrap();
+    project.prepare_model(&schema).unwrap();
+    assert!(!project.has_unsaved().unwrap(), "opened again");
+    project.write_model(&schema, &more).unwrap();
+    assert!(project.commit("More").unwrap());
+    let used = tables(&project);
+    for _ in 0..2 {
+        project.write_model(&schema, &base).unwrap();
+        assert_eq!(tables(&project), used, "tables of the last version");
+    }
+    assert_eq!(project.read_model(&schema).unwrap(), base);
+    assert!(project.has_unsaved().unwrap());
+    project.close().unwrap();
+}
+
+/// Rows that refer to an element that is not among them are refused before anything is written, for
+/// every column that refers to one: the writing asks the database's foreign keys nothing.
+#[test]
+fn rows_that_refer_to_no_element_are_refused_and_nothing_is_written() {
+    let env = Env::new("dangling");
+    let schema = schema();
+    let project = Project::create(&env.dolt, &env.opts(), &env.base.join("Projects"), "Dangling", "test", &timestamp(1_761_670_800)).unwrap();
+    project.prepare_model(&schema).unwrap();
+    let sound = one_of_each(&schema);
+    project.write_model(&schema, &sound).unwrap();
+    let before = untouched(&project);
+    let gone = Uuid([0xab; 16]);
+    let lists = schema.junctions();
+    for (table, column) in schema.references() {
+        let mut rows = sound.clone();
+        if let Some(at) = schema.tables().iter().position(|t| t.name == table) {
+            let column = schema.tables()[at].columns.iter().position(|c| c.name == column).unwrap();
+            rows.tables[at][0][column] = rows::Cell::Id(gone);
+        } else {
+            let entry = &mut rows.junctions[lists.iter().position(|j| j.name == table).unwrap()][0];
+            if column == "owner" { entry.0 = gone } else { entry.2 = rows::Cell::Id(gone) }
+        }
+        let refused = project.write_model(&schema, &rows).expect_err("no such element");
+        let said = format!("{table}.{column} refers to {gone}");
+        assert!(matches!(&refused, Error::Damaged { why, .. } if why.contains(&said)), "{said}: {refused:?}");
+    }
+    assert_eq!(untouched(&project), before);
+    assert_eq!(project.read_model(&schema).unwrap(), sound);
+    project.close().unwrap();
+}
+
+/// A row without a value its column must have is refused, though the column was added by an upgrade
+/// and so has a default: what the model does not say is not made up.
+#[test]
+fn a_value_a_row_lacks_is_refused_and_never_filled_in() {
+    let env = Env::new("lacks");
+    let schema = schema();
+    let project = Project::create(&env.dolt, &env.opts(), &env.base.join("Projects"), "Lacks", "test", &timestamp(1_761_670_800)).unwrap();
+    project.prepare_model(&schema).unwrap();
+    let sound = rows_of(model().doc(), &schema);
+    project.write_model(&schema, &sound).unwrap();
+    working(&project).query_drop("ALTER TABLE sketch_class MODIFY COLUMN is_abstract TINYINT NOT NULL DEFAULT 0").unwrap();
+    let class = schema.tables().iter().position(|t| t.name == "sketch_class").unwrap();
+    let is_abstract = schema.tables()[class].columns.iter().position(|c| c.name == "is_abstract").unwrap();
+    let mut lacking = sound.clone();
+    for (n, row) in (0u8..).zip(&mut lacking.tables[class]) {
+        // Rows the table does not hold yet: the same ones would be written over.
+        row[0] = rows::Cell::Id(Uuid([0xcd ^ n; 16]));
+        row[is_abstract] = rows::Cell::Null;
+    }
+    lacking.junctions.iter_mut().for_each(Vec::clear);
+    for (table, column) in schema.references() {
+        let Some(at) = schema.tables().iter().position(|t| t.name == table) else { continue };
+        let column = schema.tables()[at].columns.iter().position(|c| c.name == column).unwrap();
+        lacking.tables[at].iter_mut().for_each(|row| row[column] = rows::Cell::Null);
+    }
+    let before = untouched(&project);
+    let refused = project.write_model(&schema, &lacking);
+    assert!(matches!(&refused, Err(Error::Sql { source, .. }) if source.to_string().contains("is_abstract")), "{refused:?}");
+    assert_eq!(untouched(&project), before);
+    project.close().unwrap();
+}
+
+/// 1800 classes of a package of their own, each with an attribute: many more rows than one statement
+/// takes.
+fn many_classes(s: &mut Session) -> Vec<String> {
+    let package = run(s, "sketch.package.add", json!({ "name": "sales" }));
+    let class = |n| {
+        let class = run(s, "sketch.class.add", json!({ "package": package, "name": format!("Order{n}") }));
+        run(s, "sketch.attribute.add", json!({ "class": class, "name": "id" }));
+        class
+    };
+    (0..1800).map(class).collect()
+}
+
+/// A large write that fails near its end, here where a trigger refuses the claim of a new class,
+/// changes nothing, though the tables before had most of their rows taken out; the same rows go in
+/// once it no longer fails.
+#[test]
+fn a_large_write_that_fails_part_way_changes_nothing() {
+    let env = Env::new("half");
+    let schema = schema();
+    let project = Project::create(&env.dolt, &env.opts(), &env.base.join("Projects"), "Half", "test", &timestamp(1_761_670_800)).unwrap();
+    project.prepare_model(&schema).unwrap();
+    let mut s = model();
+    let classes = many_classes(&mut s);
+    let whole = rows_of(s.doc(), &schema);
+    let added = run(&mut s, "sketch.package.add", json!({ "name": "more" }));
+    run(&mut s, "sketch.class.add", json!({ "package": added, "name": "Added" }));
+    run(&mut s, "element.remove", json!({ "ids": classes[..600] }));
+    let third = rows_of(s.doc(), &schema);
+    run(&mut s, "element.remove", json!({ "ids": classes[600..] }));
+    let most = rows_of(s.doc(), &schema);
+    for edited in [&third, &most] {
+        project.write_model(&schema, &whole).unwrap();
+        let mut c = working(&project);
+        c.query_drop(
+            "CREATE TRIGGER refused BEFORE INSERT ON model_claim FOR EACH ROW BEGIN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'refused'; END",
+        )
+        .unwrap();
+        let before = untouched(&project);
+        assert!(matches!(project.write_model(&schema, edited), Err(Error::Sql { .. })));
+        assert_eq!(untouched(&project), before);
+        assert_eq!(restored(&project.read_model(&schema).unwrap(), &schema), whole);
+        c.query_drop("DROP TRIGGER refused").unwrap();
+        project.write_model(&schema, edited).unwrap();
+        assert_eq!(restored(&project.read_model(&schema).unwrap(), &schema), *edited);
+    }
+    project.close().unwrap();
+}
+
+/// However much of a model an edit takes out, changes or puts back, the tables hold exactly its
+/// rows, every reference still held, and taking all of it out takes no longer than putting it in: for
+/// each row that goes, the database is not made to look for the rows that refer to it.
+#[test]
+fn a_large_part_of_a_model_goes_and_comes_back_and_goes_no_slower_than_it_came() {
+    let env = Env::new("large");
+    let schema = schema();
+    let project = Project::create(&env.dolt, &env.opts(), &env.base.join("Projects"), "Large", "test", &timestamp(1_761_670_800)).unwrap();
+    project.prepare_model(&schema).unwrap();
+    let mut s = model();
+    let base = rows_of(s.doc(), &schema);
+    let classes = many_classes(&mut s);
+    let whole = rows_of(s.doc(), &schema);
+    project.write_model(&schema, &whole).unwrap();
+    assert!(project.commit("Saved").unwrap());
+    let sorted = |mut rows: rows::Rows| {
+        rows.tables.iter_mut().for_each(|t| t.sort_by_cached_key(|row| format!("{row:?}")));
+        rows.junctions.iter_mut().for_each(|j| j.sort_by_cached_key(|row| format!("{row:?}")));
+        rows
+    };
+    let timed = |rows: &rows::Rows| {
+        let started = std::time::Instant::now();
+        project.write_model(&schema, rows).unwrap();
+        let took = started.elapsed();
+        assert!(sorted(project.read_model(&schema).unwrap()) == sorted(rows.clone()), "other rows than were written");
+        let mut c = working(&project);
+        let broken: i64 = c.query_first("CALL DOLT_VERIFY_CONSTRAINTS('--all', '--output-only')").unwrap().unwrap();
+        let parts: usize = c.query_first("SELECT COUNT(*) FROM model_part").unwrap().unwrap();
+        assert_eq!((broken, parts), (0, rows.tables.iter().map(Vec::len).sum()), "references that name nothing, and elements");
+        took
+    };
+    let (mut went, mut came) = (Vec::new(), Vec::new());
+    for _ in 0..3 {
+        went.push(timed(&base));
+        came.push(timed(&whole));
+        assert!(!project.has_unsaved().unwrap());
+    }
+    // A third of the classes, scattered and then the last ones of the package's list: more rows stay
+    // than go. Then every class and claim another.
+    for third in [classes.iter().step_by(3).collect::<Vec<_>>(), classes[1200..].iter().collect()] {
+        run(&mut s, "element.remove", json!({ "ids": third }));
+        timed(&rows_of(s.doc(), &schema));
+        s.undo().unwrap();
+        timed(&whole);
+    }
+    let mut renamed = whole.clone();
+    let class = schema.tables().iter().position(|t| t.name == "sketch_class").unwrap();
+    let name = schema.tables()[class].columns.iter().position(|c| c.name == "name").unwrap();
+    for (n, row) in renamed.tables[class].iter_mut().enumerate() {
+        row[name] = rows::Cell::Text(format!("Purchase{n}").into());
+    }
+    timed(&renamed);
+    timed(&whole);
+    assert!(!project.has_unsaved().unwrap());
+    let (went, came) = (went.iter().min().unwrap(), came.iter().min().unwrap());
+    assert!(went <= came, "taken out in {went:?}, put in in {came:?}");
     project.close().unwrap();
 }
 

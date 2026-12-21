@@ -56,15 +56,28 @@ pub(crate) struct Held {
 pub(crate) struct Rules {
     /// Beside each table of the schema.
     tables: Vec<TableRules>,
-    /// Beside each list table: whether its owner owns its entries.
-    owning: Vec<bool>,
+    /// Beside each list table.
+    lists: Vec<ListRules>,
     entries: Vec<EntryRule>,
+}
+
+/// What is read of a list table's rows.
+#[derive(Debug)]
+struct ListRules {
+    name: &'static str,
+    /// Whether its entries are elements.
+    refers: bool,
+    /// Whether its owner owns them.
+    owning: bool,
 }
 
 /// What is read of a table's rows.
 #[derive(Debug)]
 struct TableRules {
+    name: &'static str,
     id: usize,
+    /// The columns that name an element, each with its name.
+    refers: Vec<(usize, &'static str)>,
     /// The columns that name an element the row's own owns.
     owned: Vec<usize>,
     /// In the order they are tried.
@@ -152,9 +165,11 @@ impl Rules {
                 let of = format!("name {} {} {}", find.metamodel(name.metamodel()), universe.prop_name(name), find.kind(kind));
                 rules.push(Rule { of, key: vec![Place::Owner, Place::Name(find.column(at, name)?)] });
             }
+            let refers =
+                t.columns.iter().enumerate().filter(|(_, c)| c.prop.is_some_and(|p| refers(universe, p))).map(|(i, c)| (i, c.name)).collect();
             let owned = t.columns.iter().enumerate().filter(|(_, c)| c.prop.is_some_and(owns)).map(|(i, _)| i).collect();
             let id = t.columns.iter().position(|c| c.prop.is_none()).ok_or_else(|| format!("the table {} has no id", t.name))?;
-            out.push(TableRules { id, owned, claims: rules });
+            out.push(TableRules { name: t.name, id, refers, owned, claims: rules });
         }
         for class in claims.elements.iter().flat_map(|c| c.classes) {
             find.table(*class)?;
@@ -170,7 +185,8 @@ impl Rules {
                 list: find.list(table, c.list)?,
             });
         }
-        Ok(Rules { tables: out, owning: junctions.iter().map(|j| owns(j.prop)).collect(), entries })
+        let lists = junctions.iter().map(|j| ListRules { name: j.name, refers: refers(universe, j.prop), owning: owns(j.prop) }).collect();
+        Ok(Rules { tables: out, lists, entries })
     }
 
     /// The rules as text, for the fingerprint of the tables they are written to, whose order the
@@ -191,9 +207,13 @@ impl Rules {
 
     /// What `rows`, of the tables these rules were made for, hold. Two elements that claim the same,
     /// as a merge by an Archforge without claims or a file may leave them, both keep it on their
-    /// own row, and the one of the lower id has it: the same however the rows are ordered.
-    pub(crate) fn held(&self, rows: &Rows) -> Held {
+    /// own row, and the one of the lower id has it: the same however the rows are ordered. Refused
+    /// with the reason where a row refers to an element, or a list has an owner, that is not among
+    /// `rows`. The foreign keys would refuse it too, but the rows are written without them (see
+    /// `writing`).
+    pub(crate) fn held(&self, rows: &Rows) -> Result<Held, String> {
         let model = Model::new(self, rows);
+        model.whole(self)?;
         let mut parts = Vec::with_capacity(model.elements.len());
         let mut claims: BTreeMap<Uuid, Uuid> = BTreeMap::new();
         let mut claim = |claim: Uuid, part: Uuid| {
@@ -223,7 +243,7 @@ impl Rules {
                 }
             }
         }
-        Held { parts, claims: claims.into_iter().map(|(claim, part)| [Cell::Id(claim), Cell::Id(part)]).collect() }
+        Ok(Held { parts, claims: claims.into_iter().map(|(claim, part)| [Cell::Id(claim), Cell::Id(part)]).collect() })
     }
 }
 
@@ -326,7 +346,7 @@ impl<'a> Model<'a> {
                 }
             }
         }
-        for (_, list) in rules.owning.iter().zip(&rows.junctions).filter(|(owning, _)| **owning) {
+        for (_, list) in rules.lists.iter().zip(&rows.junctions).filter(|(read, _)| read.owning) {
             for (owner, _, part) in list {
                 if let Cell::Id(part) = part {
                     own(*owner, *part);
@@ -341,6 +361,33 @@ impl<'a> Model<'a> {
             }
         }
         Model { rows, elements, single }
+    }
+
+    /// Refused unless every element a row refers to, and the owner of every list, is there.
+    fn whole(&self, rules: &Rules) -> Result<(), String> {
+        let there = |id: &Uuid| self.elements.contains_key(id);
+        let refused = |table: &str, column: &str, id: Uuid| Err(format!("{table}.{column} refers to {id}, which is no element of the model"));
+        for (read, table_rows) in rules.tables.iter().zip(&self.rows.tables) {
+            for (row, (at, column)) in table_rows.iter().flat_map(|row| read.refers.iter().map(move |at| (row, *at))) {
+                if let Some(id) = id_at(row, at).filter(|id| !there(id)) {
+                    return refused(read.name, column, id);
+                }
+            }
+        }
+        for (read, list) in rules.lists.iter().zip(&self.rows.junctions) {
+            for (owner, _, entry) in list {
+                if !there(owner) {
+                    return refused(read.name, "owner", *owner);
+                }
+                if let Cell::Id(entry) = entry
+                    && read.refers
+                    && !there(entry)
+                {
+                    return refused(read.name, "value", *entry);
+                }
+            }
+        }
+        Ok(())
     }
 
     /// What the element `id` of `row` claims by `rule`; none when it has not the rule's whole key.

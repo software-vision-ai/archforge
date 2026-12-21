@@ -61,7 +61,8 @@ pub const EARLIER_MODELS: &[&str] = &[
     "bb92f9913c8937ef",
 ];
 /// The table that names every model table rows have gone to: one the project lacks is then lost,
-/// not unused, and the project is refused rather than read short (owner decision).
+/// not unused, and the project is refused rather than read short (owner decision). A table first used
+/// since the last version leaves it when its last row goes, and is dropped.
 const IN_USE: &str = "model_tables";
 /// The tables a project keeps of its model beside the metamodels' own.
 const OWN: [&str; 3] = [IN_USE, held::PARTS, held::CLAIMS];
@@ -474,7 +475,8 @@ impl Project {
         Ok(unknown)
     }
 
-    /// Makes the model's rows `rows`, all of them or none: only those that differ are written.
+    /// Makes the model's rows `rows`, all of them or none: only those that differ are written. Rows
+    /// that refer to an element that is not among them are refused.
     pub fn write_model(&self, schema: &ModelSchema, rows: &Rows) -> Result<(), Error> {
         self.write_model_on(&mut *self.model_connection()?, schema, rows)
     }
@@ -485,37 +487,68 @@ impl Project {
             return Err(Error::Damaged { path: self.path().to_path_buf(), why: "the rows do not match the model's tables".into() });
         }
         let damaged = |why: String| Error::Damaged { path: self.path().to_path_buf(), why };
+        // Looked at here, for all of the model at once, as the rows are written with the foreign key
+        // checks off (see `writing`).
+        let held = schema.rules.held(rows).map_err(damaged)?;
         let shapes = shapes(c, schema).map_err(damaged)?;
         let recorded = in_use(c, &shapes).map_err(damaged)?;
         check_own(&shapes).map_err(damaged)?;
+        let used = schema.used(rows);
+        // A table first used since the last version, and used no more, goes again, so that an edit and
+        // its undo leave no change. One the last version has stays, so the list of the tables in use
+        // only grows from version to version.
+        let unused: Vec<&str> = shapes.keys().map(String::as_str).filter(|t| schema.is_model_table(t) && !used.contains(t)).collect();
+        let made = if unused.is_empty() { BTreeSet::new() } else { made_since_the_last_version(c, self.path())? };
+        let unused: Vec<&str> = unused.into_iter().filter(|table| made.contains(*table)).collect();
         // The tables rows go to for the first time are made first: made and left empty, should the
         // writing fail, they hold what a table the project lacks holds.
-        let used = schema.used(rows);
         for (table, definition) in schema.definitions(|table| used.contains(table) && !shapes.contains_key(table)) {
             c.query_drop(format!("CREATE TABLE IF NOT EXISTS `{table}` ({definition})")).map_err(sql("cannot create a model table"))?;
         }
-        let (has, made) = (|table: &str| shapes.contains_key(table) || used.contains(table), |table: &str| !shapes.contains_key(table));
+        let new: Vec<&str> = used.iter().copied().filter(|table| !recorded.contains(*table)).collect();
+        let written = c
+            .query_drop("SET foreign_key_checks = 0")
+            .map_err(sql("cannot start writing the model"))
+            .and_then(|()| self.write_rows(c, schema, rows, &held, &shapes, (&new, &unused)));
+        let checked = c.query_drop("SET foreign_key_checks = 1").map_err(sql("cannot finish writing the model"));
+        written.and(checked)?;
+        // Empty by now and in use no more: one that stays holds what a table the project lacks holds.
+        for table in unused {
+            if let Err(e) = c.query_drop(format!("DROP TABLE IF EXISTS `{table}`")) {
+                log::warn!("{} keeps the unused table {table}: {e}", self.path().display());
+            }
+        }
+        Ok(())
+    }
+
+    /// Writes `rows` and what they hold, `held`, in one transaction. Every table they go to is there,
+    /// and those of `shapes` may hold rows already. The tables `new` are recorded as in use, and
+    /// `unused` so no more.
+    fn write_rows(
+        &self,
+        c: &mut mysql::Conn,
+        schema: &ModelSchema,
+        rows: &Rows,
+        held: &held::Held,
+        shapes: &BTreeMap<String, Shape>,
+        (new, unused): (&[&str], &[&str]),
+    ) -> Result<(), Error> {
         let of = |table, columns, key| Target { path: self.path(), table, columns, key };
-        let held = schema.rules.held(rows);
         let mut tx = c.start_transaction(mysql::TxOpts::default()).map_err(sql("cannot start writing the model"))?;
         // The tables rows go to are recorded as in use with the rows, never apart from them.
-        let new: Vec<&str> = used.iter().copied().filter(|table| !recorded.contains(*table)).collect();
-        record_in_use(&mut tx, &new)?;
-        // An element's row comes before what refers to it, and goes after it.
-        let parts = of(held::PARTS, held::PART_COLUMNS.to_vec(), RowKey::Id(0));
-        let part_rows = parts.difference(&mut tx, &held.parts, false)?;
-        parts.write(&mut tx, &part_rows)?;
-        for (t, table_rows) in schema.tables.iter().zip(&rows.tables).filter(|(t, _)| has(t.name)) {
+        record_in_use(&mut tx, new)?;
+        forget_in_use(&mut tx, unused)?;
+        of(held::PARTS, held::PART_COLUMNS.to_vec(), RowKey::Id(0)).bring(&mut tx, &held.parts, false)?;
+        for (t, table_rows) in schema.tables.iter().zip(&rows.tables) {
             let id = t.columns.iter().position(|col| col.prop.is_none()).unwrap_or_default();
             let table = of(t.name, t.columns.iter().map(|col| (col.name, col.sql)).collect(), RowKey::Id(id));
-            table.bring(&mut tx, table_rows, made(t.name))?;
+            table.bring(&mut tx, table_rows, !shapes.contains_key(t.name))?;
         }
-        for ((j, value), list_rows) in schema.junctions.iter().zip(&rows.junctions).filter(|((j, _), _)| has(j.name)) {
+        for ((j, value), list_rows) in schema.junctions.iter().zip(&rows.junctions) {
             let list_rows: Vec<[Cell; 3]> =
                 list_rows.iter().map(|(owner, at, value)| [Cell::Id(*owner), Cell::Int(i64::from(*at)), value.clone()]).collect();
-            of(j.name, list_columns(value).to_vec(), RowKey::Place).bring(&mut tx, &list_rows, made(j.name))?;
+            of(j.name, list_columns(value).to_vec(), RowKey::Place).bring(&mut tx, &list_rows, !shapes.contains_key(j.name))?;
         }
-        parts.delete(&mut tx, &part_rows)?;
         of(held::CLAIMS, held::CLAIM_COLUMNS.to_vec(), RowKey::Id(0)).bring(&mut tx, &held.claims, false)?;
         tx.commit().map_err(sql("cannot finish writing the model"))
     }
@@ -783,14 +816,24 @@ impl Project {
 const MAX_STATUS: usize = 2 * MAX_TABLES + 2;
 
 /// The tables `dolt_status` lists as changed, by name: a renamed table under both its names.
-pub(crate) fn changed_tables(c: &mut impl Queryable, path: &std::path::Path) -> Result<std::collections::BTreeSet<String>, Error> {
+pub(crate) fn changed_tables(c: &mut impl Queryable, path: &std::path::Path) -> Result<BTreeSet<String>, Error> {
+    listed_tables(c, path, "")
+}
+
+/// The tables the last version lacks, but for one staged for a version that was not made.
+fn made_since_the_last_version(c: &mut impl Queryable, path: &std::path::Path) -> Result<BTreeSet<String>, Error> {
+    listed_tables(c, path, "WHERE status = 'new table' AND NOT staged")
+}
+
+/// The tables of the rows of `dolt_status` that are as `wanted` says, by name.
+fn listed_tables(c: &mut impl Queryable, path: &std::path::Path, wanted: &str) -> Result<BTreeSet<String>, Error> {
     let rows: Vec<mysql::Row> = c
-        .query(format!("SELECT LEFT(CAST(table_name AS CHAR), 160) FROM dolt_status LIMIT {}", MAX_STATUS + 1))
+        .query(format!("SELECT LEFT(CAST(table_name AS CHAR), 160) FROM dolt_status {wanted} LIMIT {}", MAX_STATUS + 1))
         .map_err(sql("cannot read the project's status"))?;
     if rows.len() > MAX_STATUS {
         return Err(Error::Damaged { path: path.to_path_buf(), why: format!("its status lists more than {MAX_STATUS} tables") });
     }
-    let mut names = std::collections::BTreeSet::new();
+    let mut names = BTreeSet::new();
     for row in &rows {
         let Some(name) = row.get_opt::<String, usize>(0).and_then(Result::ok) else {
             return Err(Error::Damaged { path: path.to_path_buf(), why: "its status names a table that does not read".into() });
@@ -1054,6 +1097,14 @@ fn record_in_use(c: &mut impl Queryable, names: &[&str]) -> Result<(), Error> {
         .map_err(sql("cannot record the model's tables"))?;
     }
     Ok(())
+}
+
+/// Records `names` as model tables in use no more.
+fn forget_in_use(c: &mut impl Queryable, names: &[&str]) -> Result<(), Error> {
+    names.chunks(BATCH).try_for_each(|chunk| {
+        c.exec_drop(format!("DELETE FROM `{IN_USE}` WHERE `name` IN ({})", vec!["?"; chunk.len()].join(", ")), chunk.to_vec())
+            .map_err(sql("cannot record the model's tables"))
+    })
 }
 
 /// The model tables rows have gone to, as the project records them in a table of exactly the shape

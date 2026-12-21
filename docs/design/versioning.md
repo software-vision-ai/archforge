@@ -70,8 +70,15 @@ Short file names: `lib.rs` is `crates/ui-egui/src/lib.rs` unless a path says oth
   (`crates/project/src/held.rs`): `model_part`, one row for every element, which every reference to an
   element and every list's owner is a foreign key to; and `model_claim`, one row for everything that
   may exist once, such as a name in its owner or a diagram's type. A merge that would keep a reference
-  to an element the other branch removed, or two of what may exist once, is refused and changes
-  nothing.
+  to an element the other branch removed, or two of what may exist once, is refused. `CALL DOLT_MERGE`
+  over a connection that commits each statement then changes nothing. `dolt merge` on the command line
+  stays in progress until `dolt merge --abort`: until then the project does not open, or opens with
+  half-merged rows, and after it both branches are as they were.
+- The rows are written with the database's foreign key checks off, after a look at the whole model that
+  every element a row refers to is there: with them on, the database looks for the rows that refer to
+  each row that goes, which took seconds for a large removal.
+- A table first used since the last version is removed again with its last row, and its name from
+  `model_tables`, so an edit and its undo leave `dolt_status` empty.
 - So the Dolt working set is the current work.
 
 ### Save
@@ -691,7 +698,7 @@ Checks against what exists:
 | No changes | Working changes | "No changes since the last version." Save version… disabled, with the reason in its tooltip |
 | Nothing unsaved: the status bar says Saved (an untouched new project, or nothing changed since the last version) | ⌘S, File ▸ Save, an agent's save without a description | No version is made and the host is not asked. Text still being typed, or a failed save or write, is not Saved, so ⌘S keeps the text or tries again. A save with a description is still the host's to decide (AR-383, AR-413) |
 | Text typed and not yet kept (a skill's text before its typing pauses or refused, a description being typed or refused) | Working changes, status bar, chip, the close and quit questions, shown or parked | Unsaved work, never "No changes": Working changes lists what was kept, the status bar says Unsaved changes, and with nothing listed Save version… is off with "What you're typing isn't kept yet" |
-| Unsaved only in `settings` or `model_tables` (an upgrade, a table first used) | Working changes, status bar | Working changes lists nothing; the status bar keeps Unsaved changes, and ⌘S saves them. Save version… stays disabled |
+| Unsaved only in `settings` or `model_tables` (an upgrade) | Working changes, status bar | Working changes lists nothing; the status bar keeps Unsaved changes, and ⌘S saves them. Save version… stays disabled |
 | A branch with no version | Compare | That branch is not offered as a side of a comparison |
 | Identical pair | Compare | "These two versions are the same." |
 | Restoring a version equal to current work | Details, banner | Not offered; found only when it runs: "This version is the same as your current work." No version is made |

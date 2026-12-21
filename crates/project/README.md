@@ -38,9 +38,17 @@ diagram's type, one relationship of a kind between the same two. The rules come 
 own the lists (`archforge_mof::claims`, composed by `Notations::claims`). Two branches that each make
 one conflict in its row. The claim stands on the element's row of `model_part` too, so a rename on one
 branch and a move on the other conflict there. Both tables are made with the first preparation,
-written with the model's rows, and part of its fingerprint. A write compares the model's rows with
-those the tables hold and writes only the ones that differ, so an edit and its undo leave nothing
-unsaved, but for a table first used in between (`model_tables` only grows).
+written with the model's rows, and part of its fingerprint. A merge refused on Dolt's command line stays
+in progress until `dolt merge --abort`: until then the project does not open, or opens with half-merged
+rows, and after it both branches are as they were.
+
+A write compares the model's rows with those the tables hold and writes only the ones that differ,
+all of them or none. A table of which more rows go or change than stay, once they are many, is
+emptied and filled again. The rows are written with the database's foreign key checks off, because
+with them on a large removal takes seconds. Rows that refer to an element that is not among them are
+refused before anything is written. A table first used since the last version goes again with its
+last row, and its name from `model_tables`, so an edit and its undo leave nothing unsaved. One the
+last version has stays.
 
 The project's conversations (AR-206; the signed-off schema is `docs/design/chat-storage.md`) live in
 seven tables of its own, `chat` and `chat_*`, outside the model's tables and fingerprint; no model
