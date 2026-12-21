@@ -8,9 +8,12 @@
 //!   is refused.
 //! - [`CLAIMS`] has one row for everything that may exist once ([`Claims`]), keyed by a digest of
 //!   what that is, with the element that has it. Two branches that each make one put two elements
-//!   in one row, which Dolt refuses. An element's claim stands on its own row of [`PARTS`] too: of
-//!   two branches, one may rename an element and the other move it, each claim then a row of its own
-//!   that merges, and the element's row, changed by both, is the conflict.
+//!   in one row, which Dolt refuses.
+//! - An element's own row of [`PARTS`] holds one digest of its owner and its claim. Of two branches,
+//!   one may move an element and the other name it, or both may move it, apart: every other row then
+//!   merges, and this one, changed by both, is the conflict. The owner is in it whether or not the
+//!   element claims anything, as an element without a name claims none until the other branch names
+//!   it; and the two are one cell, as Dolt merges two cells of a row that each branch changed one of.
 //!
 //! Both are worked out of the rows written, by rules the metamodels give; nothing reads them back
 //! into a model. A claim's own row names its element without a foreign key: an element that goes, or
@@ -25,8 +28,8 @@ use archforge_mof::{ClassId, NameKind, PropId, TypeRef, Universe, Uuid};
 
 /// The table of every element.
 pub(crate) const PARTS: &str = "model_part";
-/// Its columns: the element's id, and its claim where it has one.
-pub(crate) const PART_COLUMNS: [(&str, &str); 2] = [("id", "BINARY(16) NOT NULL"), ("claim", "BINARY(16) NULL")];
+/// Its columns: the element's id, and the digest of its owner and its claim.
+pub(crate) const PART_COLUMNS: [(&str, &str); 2] = [("id", "BINARY(16) NOT NULL"), ("owner_and_claim", "BINARY(16) NOT NULL")];
 /// The table of what may exist once.
 pub(crate) const CLAIMS: &str = "model_claim";
 /// Its columns: the claim, and the element that has it.
@@ -205,12 +208,11 @@ impl Rules {
         text
     }
 
-    /// What `rows`, of the tables these rules were made for, hold. Two elements that claim the same,
-    /// as a merge by an Archforge without claims or a file may leave them, both keep it on their
-    /// own row, and the one of the lower id has it: the same however the rows are ordered. Refused
-    /// with the reason where a row refers to an element, or a list has an owner, that is not among
-    /// `rows`. The foreign keys would refuse it too, but the rows are written without them (see
-    /// `writing`).
+    /// What `rows`, of the tables these rules were made for, hold. Of two elements that claim the
+    /// same, as a merge by an Archforge without claims or a file may leave them, the one of the lower
+    /// id has the claim: the same however the rows are ordered. Refused with the reason where a row
+    /// refers to an element, or a list has an owner, that is not among `rows`. The foreign keys would
+    /// refuse it too, but the rows are written without them (see `writing`).
     pub(crate) fn held(&self, rows: &Rows) -> Result<Held, String> {
         let model = Model::new(self, rows);
         model.whole(self)?;
@@ -226,7 +228,9 @@ impl Rules {
                 if let Some(own) = own {
                     claim(own, id);
                 }
-                parts.push([Cell::Id(id), own.map_or(Cell::Null, Cell::Id)]);
+                let owner = model.elements.get(&id).and_then(|e| e.owner);
+                let held = [owner, own].iter().fold(Digest::of("part"), |held, one| held.with(one.as_ref().map_or(&[], |id| &id.0)));
+                parts.push([Cell::Id(id), Cell::Id(held.id())]);
             }
         }
         for rule in &self.entries {

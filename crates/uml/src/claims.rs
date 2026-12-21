@@ -5,14 +5,17 @@
 use archforge_mof::claims::{Claim, Key};
 
 use crate::{
-    DEPENDENCY, GENERALIZATION, INSTANCE_SPECIFICATION, INTERFACE_REALIZATION, PACKAGE_IMPORT, PACKAGE_MERGE, PROFILE_APPLICATION, SLOT, STEREOTYPE,
-    TEMPLATE_BINDING, dependency, generalization, instance_specification, interface_realization, package_import, package_merge, profile_application,
-    slot, template_binding,
+    CLASS, CLASSIFIER_TEMPLATE_PARAMETER, DATA_TYPE, DEPENDENCY, ENUMERATION, GENERALIZATION, INSTANCE_SPECIFICATION, INTERFACE,
+    INTERFACE_REALIZATION, PACKAGE_IMPORT, PACKAGE_MERGE, PRIMITIVE_TYPE, PROFILE_APPLICATION, SLOT, STEREOTYPE, TEMPLATE_BINDING, dependency,
+    generalization, instance_specification, interface_realization, package_import, package_merge, profile_application, slot, template_binding,
 };
 
 /// An object has one slot for a feature, and one relationship of each of these kinds joins the same
 /// two elements in the same order. A stereotype is applied by an instance of it that a core link
-/// joins to the element ([`crate::applications`]): the link claims the two.
+/// joins to the element ([`crate::applications`]): the link claims the two. A template parameter is
+/// named by the classifier it holds ([`crate::templates`]), and the name is one among all of its
+/// signature, so that classifier, of any class a parameter's may be, claims it there; every other
+/// classifier claims its name in its owner.
 pub const CLAIMS: &[Claim] = &[
     Claim { of: "uml slot", classes: &[SLOT], key: &[Key::Owner, Key::One(slot::DEFINING_FEATURE)] },
     Claim { of: "uml generalization", classes: &[GENERALIZATION], key: &[Key::Owner, Key::One(generalization::GENERAL)] },
@@ -22,6 +25,11 @@ pub const CLAIMS: &[Claim] = &[
     Claim { of: "uml package merge", classes: &[PACKAGE_MERGE], key: &[Key::Owner, Key::One(package_merge::MERGED_PACKAGE)] },
     Claim { of: "uml profile application", classes: &[PROFILE_APPLICATION], key: &[Key::Owner, Key::One(profile_application::APPLIED_PROFILE)] },
     Claim { of: "uml template binding", classes: &[TEMPLATE_BINDING], key: &[Key::Owner, Key::One(template_binding::SIGNATURE)] },
+    Claim {
+        of: "uml template parameter",
+        classes: &[CLASS, INTERFACE, DATA_TYPE, ENUMERATION, PRIMITIVE_TYPE],
+        key: &[Key::OwnerOf(CLASSIFIER_TEMPLATE_PARAMETER), Key::Name],
+    },
     Claim {
         of: "uml stereotype",
         classes: &[archforge_core::LINK],

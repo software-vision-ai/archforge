@@ -749,13 +749,14 @@ impl Project {
         // current branch has moved to since.
         let branch = self.current_branch();
         let mut c = self.connection_to(&branch).map_err(untouched)?;
+        // Whatever an interrupted step left staged is unstaged first, so only the tables changed since
+        // the last version go in, and what is staged and changed no more is not taken for one.
+        unstage(&mut c).map_err(sql("cannot prepare the save")).map_err(untouched)?;
         let tables = unsaved_tables(&mut c, self.path()).map_err(untouched)?;
         if tables.is_empty() {
             self.changes_saved();
             return Ok(Saved::NothingNew);
         }
-        // Whatever an interrupted step left staged is unstaged first, so only these tables go in.
-        c.query_drop("CALL DOLT_RESET()").map_err(sql("cannot prepare the save")).map_err(untouched)?;
         stage(&mut c, &tables).map_err(sql("cannot prepare the save")).map_err(untouched)?;
         let before = head(&mut c).ok();
         match commit(&mut c) {
@@ -765,10 +766,19 @@ impl Project {
             }
             Err(source) => {
                 // On a connection of its own: the failure may have been this one's.
-                let after = self.connection_to(&branch).ok().and_then(|mut fresh| head(&mut fresh).ok());
+                let mut fresh = self.connection_to(&branch).ok();
+                let after = fresh.as_mut().and_then(|c| head(c).ok());
                 let version = after_failed_commit(before.as_deref(), after.as_deref(), reply_lost(&source));
-                if matches!(version, AfterFailure::Version(_)) {
-                    self.changes_saved();
+                match (&version, fresh) {
+                    (AfterFailure::Version(_), _) => self.changes_saved(),
+                    // What it staged is a change of its own, which would stay when the work is undone.
+                    (AfterFailure::NoVersion, Some(mut c)) => {
+                        if let Err(e) = unstage(&mut c) {
+                            log::warn!("{} keeps staged what a failed save left: {e}", self.path().display());
+                        }
+                    }
+                    // The commit may still be running, and takes what is staged.
+                    _ => {}
                 }
                 Err(SaveFailure { error: sql("cannot save the project")(source), version })
             }
@@ -820,7 +830,8 @@ pub(crate) fn changed_tables(c: &mut impl Queryable, path: &std::path::Path) -> 
     listed_tables(c, path, "")
 }
 
-/// The tables the last version lacks, but for one staged for a version that was not made.
+/// The tables the last version lacks, but for one still staged for a version that was never made: a
+/// change of the stage, so taking such a table away would leave two.
 fn made_since_the_last_version(c: &mut impl Queryable, path: &std::path::Path) -> Result<BTreeSet<String>, Error> {
     listed_tables(c, path, "WHERE status = 'new table' AND NOT staged")
 }
@@ -854,6 +865,11 @@ fn listed_tables(c: &mut impl Queryable, path: &std::path::Path, wanted: &str) -
 /// The changed tables a Save commits: every one but the conversations'.
 pub(crate) fn unsaved_tables(c: &mut impl Queryable, path: &std::path::Path) -> Result<Vec<String>, Error> {
     Ok(changed_tables(c, path)?.into_iter().filter(|name| !is_chat_table(name)).collect())
+}
+
+/// Takes back whatever is staged; the work stays as it is.
+pub(crate) fn unstage(c: &mut impl Queryable) -> Result<(), mysql::Error> {
+    c.query_drop("CALL DOLT_RESET()")
 }
 
 /// Stages exactly `tables`, by name.
@@ -1358,6 +1374,49 @@ mod tests {
         assert!(matches!(full.take(&mysql::Value::Int(1)), Err(Error::ModelTooLarge { .. })));
         let mut heavy = Budget { cells: 0, bytes: MAX_READ_BYTES };
         assert!(matches!(heavy.row(), Err(Error::ModelTooLarge { .. })));
+    }
+
+    /// The model is written with the foreign key checks of its connection off, and the connection
+    /// checks them again after it, whether the writing went through or failed: what else is written
+    /// over it, as where a branch is made, is held to the elements there are.
+    #[cfg(unix)]
+    #[test]
+    fn a_connection_checks_foreign_keys_again_once_the_model_is_written() {
+        use archforge_dolt::{Dolt, Home, ServerOptions};
+        use archforge_notations::fake::NOTATIONS;
+        let base = std::env::temp_dir().join(format!("af-fk-{}", std::process::id()));
+        std::fs::create_dir_all(base.join("run")).unwrap();
+        let dolt = Dolt::find(&Home::prepare(&base.join("home")).unwrap()).unwrap();
+        let opts = ServerOptions { run_root: Some(base.join("run")), ..ServerOptions::new(base.join("records")) };
+        let project = Project::create(&dolt, &opts, &base.join("Projects"), "Checks", "test", "2026-01-01T00:00:00.000Z").unwrap();
+        let (tables, junctions) = NOTATIONS.storage();
+        let schema = ModelSchema::new(&NOTATIONS.universe().unwrap(), tables, junctions, &NOTATIONS.claims()).unwrap();
+        project.prepare_model(&schema).unwrap();
+        let mut n = 0;
+        let ids = Box::new(move || {
+            n += 1;
+            Uuid([n; 16])
+        });
+        let mut s = NOTATIONS.new_project_session("Checks", ids).unwrap();
+        s.execute("sketch.package.add", &serde_json::json!({ "name": "shop" })).unwrap();
+        let rows = archforge_mof::rows::snapshot(s.doc(), schema.tables(), &schema.junctions()).unwrap();
+        // One element twice, which the database refuses.
+        let mut twice = rows.clone();
+        let of_packages = schema.tables().iter().position(|t| t.name == "sketch_package").unwrap();
+        let mut another = twice.tables[of_packages][0].clone();
+        another[0] = Cell::Id(Uuid([0xee; 16]));
+        twice.tables[of_packages].extend([another.clone(), another]);
+        let mut c = project.model_connection().unwrap();
+        for (what, written, refused) in [("written", &rows, false), ("failed", &twice, true), ("written again", &rows, false)] {
+            let result = project.write_model_on(&mut c, &schema, written);
+            assert_eq!(matches!(result, Err(Error::Sql { .. })), refused, "{what}: {result:?}");
+            let missing = "INSERT INTO `core_model_member` VALUES (UNHEX(REPEAT('ab', 16)), 0, UNHEX(REPEAT('ab', 16)))";
+            let held = c.query_drop(missing);
+            assert!(held.as_ref().is_err_and(|e| e.to_string().contains("Foreign key violation")), "{what}: {held:?}");
+        }
+        drop(c);
+        project.close().unwrap();
+        std::fs::remove_dir_all(&base).unwrap();
     }
 
     #[test]

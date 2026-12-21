@@ -30,7 +30,7 @@ use archforge_mof::Uuid;
 use archforge_secrets::SecretStore;
 use mysql::prelude::Queryable;
 
-use crate::model::{changed_tables, columns_of, same_column, sql, stage, tables_held_by};
+use crate::model::{changed_tables, columns_of, same_column, sql, stage, tables_held_by, unstage};
 use crate::{Error, FORMAT, Project};
 
 /// The conversations' tables, all made together with the first conversation.
@@ -950,7 +950,7 @@ impl Project {
             return Ok(false);
         }
         // Whatever an interrupted step left staged is unstaged first, so only these tables go in.
-        c.query_drop("CALL DOLT_RESET()").map_err(sql("cannot prepare the chat commit"))?;
+        unstage(c).map_err(sql("cannot prepare the chat commit"))?;
         stage(c, &tables).map_err(sql("cannot prepare the chat commit"))?;
         // The commit's reply is not read: converting a row that is not one string would panic.
         c.exec_drop("CALL DOLT_COMMIT('-m', ?, '--author', ?)", (message, CHAT_AUTHOR)).map_err(sql("cannot commit the conversations"))?;

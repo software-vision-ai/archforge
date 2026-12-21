@@ -55,6 +55,18 @@ struct Difference<'a, R> {
     gone: Vec<KeyOf>,
 }
 
+impl<'a, R> Difference<'a, R> {
+    fn all_new(rows: &'a [R]) -> Difference<'a, R> {
+        Difference { new: rows.iter().collect(), changed: Vec::new(), gone: Vec::new() }
+    }
+}
+
+/// The most rows that may go from a table that is to hold `rows` rows without more going than stay,
+/// once they are many.
+fn most_gone(rows: usize) -> usize {
+    rows.max(BATCH)
+}
+
 impl RowKey {
     fn of(self, cells: &[Cell]) -> Option<KeyOf> {
         match (self, cells) {
@@ -75,57 +87,73 @@ impl Target<'_> {
         if rows.is_empty() {
             return if empty { Ok(()) } else { self.clear(c) };
         }
-        let Difference { new, changed, gone } = self.difference(c, rows, empty)?;
-        let (other, stay) = (gone.len() + changed.len(), rows.len().saturating_sub(new.len() + changed.len()));
-        if other > BATCH && other > stay {
+        let difference = if empty { Some(Difference::all_new(rows)) } else { self.difference(c, rows)? };
+        let Some(Difference { new, changed, gone }) = difference else {
             self.clear(c)?;
             return self.insert(c, &rows.iter().collect::<Vec<_>>());
-        }
+        };
         self.delete(c, &gone)?;
         self.insert(c, &new)?;
         self.update(c, &changed)
     }
 
-    /// What sets the table apart from `rows`; every row is new to a table known to be `empty`. A
-    /// row it holds that does not read as a row of its columns is one to write again.
-    fn difference<'r, R: AsRef<[Cell]>>(&self, c: &mut impl Queryable, rows: &'r [R], empty: bool) -> Result<Difference<'r, R>, Error> {
+    /// What sets the table apart from `rows`, none where it is to be emptied and filled again. No more
+    /// of it is read than decides that, however many rows it holds.
+    fn difference<'r, R: AsRef<[Cell]>>(&self, c: &mut impl Queryable, rows: &'r [R]) -> Result<Option<Difference<'r, R>>, Error> {
+        let names: Vec<String> = self.columns.iter().map(|(name, _)| format!("`{name}`")).collect();
+        let most = rows.len() + most_gone(rows.len()) + 1;
+        let stored = c
+            .query_iter(format!("SELECT {} FROM `{}` LIMIT {most}", names.join(", "), self.table))
+            .map_err(sql("cannot read what a table holds"))?
+            .map(|row| row.map_err(sql("cannot read what a table holds")));
+        self.compare(rows, stored, |row, i| row.as_ref(i))
+    }
+
+    /// [`Target::difference`] from the rows `stored`, whose cells `at` gives. A row that does not read
+    /// as a row of the table's columns is one to write again.
+    fn compare<'r, R: AsRef<[Cell]>, S>(
+        &self,
+        rows: &'r [R],
+        stored: impl Iterator<Item = Result<S, Error>>,
+        at: impl Fn(&S, usize) -> Option<&mysql::Value>,
+    ) -> Result<Option<Difference<'r, R>>, Error> {
         let mut out = Difference { new: Vec::new(), changed: Vec::new(), gone: Vec::new() };
-        if empty {
-            out.new.extend(rows);
-            return Ok(out);
-        }
         // Each row to write by its key, until the table is found to hold it.
         let mut wanted: HashMap<KeyOf, &R> = HashMap::with_capacity(rows.len());
         for row in rows {
             let key = self.key.of(row.as_ref()).ok_or_else(|| self.unkeyed())?;
             wanted.insert(key, row);
         }
-        let names: Vec<String> = self.columns.iter().map(|(name, _)| format!("`{name}`")).collect();
-        let stored = c.query_iter(format!("SELECT {} FROM `{}`", names.join(", "), self.table)).map_err(sql("cannot read what a table holds"))?;
         for row in stored {
-            let row = row.map_err(sql("cannot read what a table holds"))?;
-            let key = self.stored_key(&row).ok_or_else(|| self.unkeyed())?;
+            let row = row?;
+            let key = self.stored_key(|i| at(&row, i)).ok_or_else(|| self.unkeyed())?;
             match wanted.remove(&key) {
+                None if out.gone.len() == most_gone(rows.len()) => return Ok(None),
                 None => out.gone.push(key),
                 Some(cells) => {
-                    let same = self.columns.iter().zip(cells.as_ref()).enumerate().all(|(i, ((_, ty), cell))| holds(row.as_ref(i), ty, cell));
+                    let same = self.columns.iter().zip(cells.as_ref()).enumerate().all(|(i, ((_, ty), cell))| holds(at(&row, i), ty, cell));
                     if !same {
                         out.changed.push(cells);
                     }
                 }
             }
         }
+        let (other, stay) = (out.gone.len() + out.changed.len(), rows.len().saturating_sub(wanted.len() + out.changed.len()));
+        if other > BATCH && other > stay {
+            return Ok(None);
+        }
         // In the order they were given, so that what is written hangs on no hash.
         out.new.extend(rows.iter().filter(|row| self.key.of(row.as_ref()).is_some_and(|key| wanted.contains_key(&key))));
-        Ok(out)
+        Ok(Some(out))
     }
 
     fn unkeyed(&self) -> Error {
         Error::Damaged { path: self.path.to_path_buf(), why: format!("a row of {} has no key", self.table) }
     }
 
-    fn stored_key(&self, row: &mysql::Row) -> Option<KeyOf> {
-        let read = |i: usize| from_sql(row.as_ref(i)?, self.columns.get(i)?.1).ok();
+    /// The key of the stored row whose cells `at` gives.
+    fn stored_key<'v>(&self, at: impl Fn(usize) -> Option<&'v mysql::Value>) -> Option<KeyOf> {
+        let read = |i: usize| from_sql(at(i)?, self.columns.get(i)?.1).ok();
         match self.key {
             RowKey::Id(at) => match read(at)? {
                 Cell::Id(id) => Some((id, 0)),
@@ -250,5 +278,57 @@ fn cell_bytes(cell: &Cell) -> usize {
         Cell::Text(t) => t.len() + 4,
         Cell::Id(_) => 20,
         _ => 8,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// However many rows a table holds that are not to stay, no more of them are read and kept than
+    /// decide that it is emptied: here they never end.
+    #[test]
+    fn a_table_of_many_unexpected_rows_is_read_no_further_than_decides() {
+        let id = |n: usize| Uuid((n as u128).to_be_bytes());
+        let columns = vec![("id", "BINARY(16) NOT NULL"), ("name", "MEDIUMTEXT NULL")];
+        let target = Target { path: Path::new("/p"), table: "t", columns, key: RowKey::Id(0) };
+        let row = |n: usize| [Cell::Id(id(n)), Cell::Text("a".into())];
+        for wanted in [1, BATCH, 3 * BATCH] {
+            let rows: Vec<[Cell; 2]> = (0..wanted).map(row).collect();
+            let read = std::cell::Cell::new(0);
+            // The rows that stay come first, then those that do not.
+            let stored = (0..).map(|n| {
+                read.set(n + 1);
+                assert!(n <= 100 * BATCH, "the reading does not end");
+                Ok(row(n).iter().map(to_sql).collect::<Vec<_>>())
+            });
+            assert!(target.compare(&rows, stored, |row, i| row.get(i)).unwrap().is_none(), "emptied");
+            assert_eq!(read.get(), wanted + most_gone(wanted) + 1, "{wanted} rows to write");
+        }
+    }
+
+    /// A table is emptied when more of its rows go or change than stay, once they are many, and
+    /// changed row by row otherwise.
+    #[test]
+    fn a_table_is_emptied_only_when_most_of_it_goes_or_changes() {
+        let id = |n: usize| Uuid((n as u128).to_be_bytes());
+        let columns = vec![("id", "BINARY(16) NOT NULL"), ("name", "MEDIUMTEXT NULL")];
+        let target = Target { path: Path::new("/p"), table: "t", columns, key: RowKey::Id(0) };
+        let row = |n: usize, name: &str| [Cell::Id(id(n)), Cell::Text(name.into())];
+        // Of `stay` rows that stay as they are, `change` that change, `new` ones and `go` that go.
+        let compared = |stay: usize, change: usize, new: usize, go: usize| {
+            let rows: Vec<[Cell; 2]> = (0..stay + change + new).map(|n| row(n, "a")).collect();
+            let there = (0..stay).map(|n| row(n, "a")).chain((stay..stay + change).map(|n| row(n, "b")));
+            let there = there.chain((0..go).map(|n| row(1_000_000 + n, "a")));
+            let stored = there.map(|cells| Ok(cells.iter().map(to_sql).collect::<Vec<_>>()));
+            target.compare(&rows, stored, |row, i| row.get(i)).unwrap().map(|d| (d.new.len(), d.changed.len(), d.gone.len()))
+        };
+        assert_eq!(compared(3, 2, 4, 1), Some((4, 2, 1)));
+        assert_eq!(compared(0, 300, 7, 200), Some((7, 300, 200)), "not many yet");
+        assert_eq!(compared(0, 300, 7, 201), None);
+        assert_eq!(compared(501, 300, 7, 201), Some((7, 300, 201)), "as many stay");
+        assert_eq!(compared(500, 300, 7, 201), None);
+        assert_eq!(compared(2000, 0, 7, 2000), Some((7, 0, 2000)));
+        assert_eq!(compared(2000, 0, 7, 2001), None);
     }
 }

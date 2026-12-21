@@ -75,19 +75,22 @@ diagram no type tag lists (made without a type, or by a release without types) i
 default. The tags are kept so that a merge of two branches, row by row as Dolt merges, never loses
 a type change unseen. Setting a type lists the diagram in that type's tag alone, the default's
 included (`types::set`, which `diagram.add` with a type and `diagram.set-type` call), so a change
-from a listed type is one listing gone and one added: two branches changing one diagram's type
-apart merge into a diagram two tags list, which reads as the first of them in the kind's order of
-types and is reported as the project opens (`types::open_problems`), until its type is set again.
+from a listed type is one listing gone and one added. A diagram's one type is claimed
+(`claims::LISTED`), so a merge of two branches that give one diagram different types is refused. A
+diagram two tags list all the same, as rows edited by hand in the database may have it, reads as the
+first of them in the kind's order of types and is reported as the project opens
+(`types::open_problems`), until its type is set again.
 A diagram leaves its tag only as its type changes and as it is removed, by `diagram.remove` or with
 its element (`remove_views_of`).
 The tags are one `marked::Family`, shared with what a notation keeps about a diagram the same way,
 such as the slots whose type a UML diagram shows (AR-953). A tag stays once made, listing nothing or
 not, so no branch lists an element in a tag another removed, nor is it changed as a diagram its key
-names is removed. An
-element one branch lists and another removes leaves the list as the merged rows are read, one both
-added is listed once, and a place a merge left out is closed (`marked::mended`), so the project opens. A tag is made under an id fixed by its name, a
-version 8 UUID of FNV-1a hashes of it, so the tag two branches each make is one row once
-merged and never two tags of one name; a tag found by its name and mark is used whatever its id.
+names is removed. A merge in which one branch lists an element the other removes is refused, as with
+every reference. An element both branches added is listed once as the merged rows are read, and a
+place a merge left out is closed (`marked::mended`), so the project opens. A tag is made under an id
+fixed by its name, a version 8 UUID of FNV-1a hashes of it, so the tag two branches each make is one
+row once merged and never two tags of one name; a tag found by its name and mark is used whatever
+its id.
 Two branches adding to one tag's list at once still conflict in Dolt, as any two additions to one
 list do. No diagram field and no kind word changes, so the saved model's fingerprint stays. A
 comparison lists a type change as the diagram's, never as its tag's, and no change at all for a
@@ -187,8 +190,8 @@ notation's elements it does not describe yet (`NotDescribable`). A list longer t
 limit stays untyped, as the engine's limit on a call's size refuses one that long first.
 
 **Tests.** `archforge-notations/tests/diagram_types.rs` holds the types', over UML's, as the toy
-metamodel has no core tags; `apps/archforge/tests/saved_model.rs` merges two branches' type changes
-through a real Dolt. `tests/diagram.rs`, over the MOF core's toy metamodel with a test notation of classes and
+metamodel has no core tags; `apps/archforge/tests/saved_model.rs` has a real Dolt refuse the merge of
+two branches' type changes, and merge what does not concern one diagram's type. `tests/diagram.rs`, over the MOF core's toy metamodel with a test notation of classes and
 generalizations: the registry and the metamodel; every command's round trip; refusals that name
 their key and change nothing, with their reasons typed; the cascades on the store with the delta inverted back; the grid's
 topmost node, nearest edge and viewport; the rules over hand-made data; the sweep; seeded random

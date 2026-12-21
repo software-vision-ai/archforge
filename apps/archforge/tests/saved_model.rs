@@ -165,6 +165,20 @@ fn untouched(project: &Project) -> (String, String, i64, i64) {
     (unsaved, head_of(project), commits, branches)
 }
 
+/// What a refused merge must leave alone on `branch`: every table as it is worked on and as it is
+/// staged, those that hold the model together among them, the head and its history, and no merge, no
+/// conflict and no broken reference left behind.
+fn state_of(project: &Project, branch: &str) -> Vec<String> {
+    let mut c = project.server().connect().unwrap();
+    c.query_drop(format!("USE `project/{branch}`")).unwrap();
+    let one = "SELECT CONCAT_WS(' ', DOLT_HASHOF_DB('WORKING'), DOLT_HASHOF_DB('STAGED'), HASHOF('HEAD'), \
+         (SELECT COUNT(*) FROM dolt_log), (SELECT is_merging FROM dolt_merge_status), \
+         (SELECT COUNT(*) FROM dolt_conflicts), (SELECT COUNT(*) FROM dolt_constraint_violations))";
+    let mut state: Vec<String> = c.query(one).unwrap();
+    state.extend(c.query::<String, _>("SELECT CONCAT_WS(' ', table_name, staged, status) FROM dolt_status").unwrap());
+    state
+}
+
 /// The fingerprint of the app's model tables, ER's and UML's with the core's and the diagrams',
 /// is the one this build saves under, and no earlier one.
 #[test]
@@ -178,7 +192,7 @@ fn a_change_of_the_model_tables_keeps_the_fingerprint_it_had() {
     assert!(!EARLIER_MODELS.contains(&"3afa5109a47ff478"));
 }
 
-const CURRENT: &str = "846ed0df7125f22e";
+const CURRENT: &str = "d2f460821439eac9";
 
 /// The fingerprint of the tables of the Archforge that held ER alone (before UML joined).
 const ER_ALONE: &str = "8c7ee9a29f10f219";
@@ -694,9 +708,10 @@ fn two_retypes_of_one_diagram_merged_are_reported_and_never_one_kept_unseen() {
     }
     merge(&project, "to-class").unwrap();
     let mut merged = project.read_model(&schema).unwrap();
+    let before = state_of(&project, "main");
     assert_eq!(stops(&project, "main", "to-package"), (BTreeSet::from(["model_claim".to_string()]), BTreeSet::new()));
     merge(&project, "to-package").expect_err("a diagram has one type");
-    assert_eq!(project.read_model(&schema).unwrap(), merged, "the refused merge changed nothing");
+    assert_eq!(state_of(&project, "main"), before, "the refused merge changed nothing");
     // The rows such a merge gave before: the diagram in the package tag's list too.
     let listed = schema.junctions().iter().position(|j| j.name == "core_tag_element").unwrap();
     let entry = |id: &str| rows::Cell::Id(Uuid::parse(id).unwrap());
@@ -854,10 +869,10 @@ fn the_types_a_diagram_shows_are_saved_and_merge_to_one_tag() {
     });
     merge(&project, "age-a").unwrap();
     merge(&project, "age-b").expect("the same tag made on two branches merges without a conflict");
-    let merged = project.read_model(&schema).unwrap();
+    let (merged, before) = (project.read_model(&schema).unwrap(), state_of(&project, "main"));
     let refused = merge(&project, "height").expect_err("two tags added at one place of the Model's list conflict");
     assert!(refused.contains("conflict"), "{refused}");
-    assert_eq!(project.read_model(&schema).unwrap(), merged, "the refused merge changed nothing");
+    assert_eq!(state_of(&project, "main"), before, "the refused merge changed nothing");
     project.close().unwrap();
     let mut opened = archforge_notations::NOTATIONS.session_from_rows(&merged, ids(1 << 44)).expect("the merged project opens");
     assert_eq!((tag(opened.doc()), rows(&mut opened)), (1, typed));
@@ -866,10 +881,10 @@ fn the_types_a_diagram_shows_are_saved_and_merge_to_one_tag() {
     assert_eq!((tag(back.doc()), rows(&mut back)), (2, json!(["age : Integer = 42", "height : Integer = 180"])));
     let project = Project::open(&env.dolt, &env.opts(), &path).unwrap();
     project.prepare_model(&schema).unwrap();
-    let shown = project.read_model(&schema).unwrap();
+    let before = state_of(&project, "main");
     assert_eq!(stops(&project, "main", "cleared"), (BTreeSet::new(), BTreeSet::from(["core_tag_element".to_string()])));
     merge(&project, "cleared").expect_err("a value cleared on one branch, its type shown on main");
-    assert_eq!(project.read_model(&schema).unwrap(), shown, "the refused merge changed nothing");
+    assert_eq!(state_of(&project, "main"), before, "the refused merge changed nothing");
     project.close().unwrap();
 }
 
@@ -1323,6 +1338,11 @@ fn workshop() -> (Session, Named) {
     for name in ["age", "height"] {
         run(&mut s, "uml.attribute.add", json!({ "class": o["A"], "name": name, "type": "Integer" }));
     }
+    // A template of two parameters, by the names T and V.
+    o.insert("Pair", run(&mut s, "uml.class.add", json!({ "package": o["R"], "name": "Pair" })));
+    for name in ["T", "V"] {
+        o.insert(name, run(&mut s, "uml.template-parameter.add", json!({ "classifier": o["Pair"], "name": name, "kind": "class" })));
+    }
     o.insert("don", run(&mut s, "uml.object.add", json!({ "package": o["R"], "name": "don", "classifiers": [o["A"]] })));
     run(&mut s, "uml.slot.set", json!({ "object": o["don"], "feature": "age", "values": ["42"] }));
     let structure = archforge_uml::STRUCTURE_DIAGRAM;
@@ -1349,11 +1369,11 @@ fn workshop() -> (Session, Named) {
     (s, o)
 }
 
-/// Makes `edits` on `s`, a package command with the revision it is made at.
+/// Makes `edits` on `s`, a package command and a reconnect with the revision it is made at.
 fn make(s: &mut Session, edits: &[Edit]) {
     for (command, p) in edits {
         let mut p = p.clone();
-        if command.starts_with("uml.package-") {
+        if command.starts_with("uml.package-") || *command == "uml.relationship.reconnect" {
             p["expected_revision"] = json!({ "history": s.history(), "revision": s.revision() });
         }
         run(s, command, p);
@@ -1395,13 +1415,12 @@ fn rows_on(project: &Project, schema: &ModelSchema, branch: &str) -> rows::Rows 
 fn merged(project: &Project, schema: &ModelSchema, into: &str, from: &str) -> Result<rows::Rows, String> {
     let copy = format!("{into}-takes-{from}");
     project.run_on_branch(into, &format!("CALL DOLT_BRANCH('{copy}', '{into}')")).unwrap();
-    let before = rows_on(project, schema, &copy);
+    let before = state_of(project, &copy);
     let merged = project.run_on_branch(&copy, &format!("CALL DOLT_MERGE('--author', 'Test <test@example.invalid>', '-m', 'Merged', '{from}')"));
-    let after = rows_on(project, schema, &copy);
     if merged.is_err() {
-        assert!(after == before, "the refused merge of {from} into {into} changed something");
+        assert_eq!(state_of(project, &copy), before, "the refused merge of {from} into {into} changed something");
     }
-    merged.map(|()| after)
+    merged.map(|()| rows_on(project, schema, &copy))
 }
 
 /// Pairs of branches that Dolt merged into a project Archforge did not open, or with something
@@ -1469,6 +1488,8 @@ fn a_merge_that_would_leave_two_of_what_may_exist_once_is_refused() {
     let project = project_of(&env, &schema, "Twice", &base);
     let rename = |class: &str, name: &str| ("uml.class.rename", json!({ "class": o[class], "name": name }));
     let class = |name: &str| ("uml.class.add", json!({ "package": o["P"], "name": name }));
+    let parameter = |of: &str, name: &str| ("uml.template-parameter.set", json!({ "parameter": o[of], "name": name }));
+    let add_parameter = |of: &str, name: &str, kind: &str| ("uml.template-parameter.add", json!({ "classifier": o[of], "name": name, "kind": kind }));
     let skill = |subject: Option<&str>, name: &str| {
         let mut p = json!({ "name": name, "description": "How", "body": "So." });
         if let Some(subject) = subject {
@@ -1497,6 +1518,9 @@ fn a_merge_that_would_leave_two_of_what_may_exist_once_is_refused() {
         ("a name renamed to and added in another case", "uml_class", [rename("A", "New"), class("NEW")], ALONE),
         ("a name two are renamed to", "uml_class", [rename("A", "New"), rename("B", "New")], ALONE),
         ("a name added", "uml_class", [class("New"), class("New")], false),
+        ("a template parameter's name renamed to and added", "uml_class", [parameter("T", "New"), add_parameter("Pair", "new", "interface")], ALONE),
+        ("a template parameter's name two are renamed to", "uml_class", [parameter("T", "New"), parameter("V", "NEW")], ALONE),
+        ("a template parameter's name added", "uml_class", [add_parameter("Pair", "New", "class"), add_parameter("Pair", "New", "data-type")], false),
         ("a skill's name for one subject", "core_skill", [skill(Some("P"), "Naming"), skill(Some("P"), "naming")], false),
         ("a skill's name for the model", "core_skill", [skill(None, "Naming"), skill(None, "naming")], false),
         ("a check's name in two tables", "er_check_constraint", [check("t1", "rule"), check("t2", "Rule")], ALONE),
@@ -1557,8 +1581,8 @@ fn a_merge_that_would_leave_two_of_what_may_exist_once_is_refused() {
 }
 
 /// What may exist twice is not claimed: two diagrams of one name, elements of different kinds of
-/// one name, one name in two packages, an element on two diagrams, and one element's relationships
-/// to two others.
+/// one name, one name in two packages or two templates' parameters, a parameter and a class of one
+/// name, an element on two diagrams, and one element's relationships to two others.
 #[test]
 fn what_two_branches_may_both_make_is_claimed_by_neither() {
     let env = Env::new("merge-both");
@@ -1570,7 +1594,10 @@ fn what_two_branches_may_both_make_is_claimed_by_neither() {
     let place = |on: &str| ("diagram.place", json!({ "diagram": o[on], "element": o["C"] }));
     let general = |to: &str| ("uml.generalization.add", json!({ "specific": o["A"], "general": o[to] }));
     let named = |command: &'static str, owner: &str, of: &str| (command, json!({ owner: o[of], "name": "More" }));
-    let pairs: [(&str, [Edit; 2]); 5] = [
+    let parameter = |of: &str| ("uml.template-parameter.add", json!({ "classifier": o[of], "name": "More", "kind": "class" }));
+    let pairs: [(&str, [Edit; 2]); 7] = [
+        ("one parameter name in two templates", [parameter("Pair"), parameter("Template")]),
+        ("a parameter and a class beside its template of one name", [parameter("Pair"), named("uml.class.add", "package", "R")]),
         ("two diagrams of one name", [diagram.clone(), diagram]),
         ("an attribute and an operation of one name", [named("uml.attribute.add", "class", "B"), named("uml.operation.add", "class", "B")]),
         ("one name in two packages", [named("uml.class.add", "package", "P"), named("uml.class.add", "package", "Q")]),
@@ -1644,21 +1671,87 @@ fn swapped_names_merge_with_a_third_ones_new_name() {
     project.close().unwrap();
 }
 
-/// One branch gives a class another name, the other another package: the name would be claimed in
-/// both, in two rows that do not conflict, so the class's own row, which both changed, refuses it.
+/// Of two branches, one gives an element another owner and the other a name, another owner of its
+/// own or, where its owner follows what it joins, something else to join. Neither meets the other in
+/// a list or in what is claimed, so the element's own row, which both changed, refuses it. An element
+/// without a name is no exception, though it claims none until the other branch names it, and
+/// neither is a name that is free in the new owner: a named class moved and renamed is refused alike.
 #[test]
-fn a_class_renamed_on_one_branch_and_moved_on_the_other_is_refused() {
-    let env = Env::new("renamed-moved");
+fn an_element_two_branches_gave_an_owner_and_a_name_or_another_owner_is_refused() {
+    let env = Env::new("owner-apart");
     let schema = schema();
-    let (s, o) = workshop();
+    let (mut s, mut o) = workshop();
+    // A package in Q whose elements go up to Q with it, a package of a class and its dependency, and
+    // in Q an object and a class named X. What is moved is the last of its package, so that no other
+    // element takes the place it leaves.
+    o.insert("Sub", run(&mut s, "uml.package.add", json!({ "parent": o["Q"], "name": "Sub" })));
+    o.insert("inner class", run(&mut s, "uml.class.add", json!({ "package": o["Sub"], "name": "Inner" })));
+    let clients = run(&mut s, "uml.package.add", json!({ "name": "Clients" }));
+    o.insert("Client", run(&mut s, "uml.class.add", json!({ "package": clients, "name": "Client" })));
+    o.insert("needs", run(&mut s, "uml.dependency.add", json!({ "client": o["Client"], "supplier": o["D"] })));
+    for (object, association, package) in [("object", "joined", "P"), ("inner object", "inner joined", "Sub")] {
+        o.insert(association, run(&mut s, "uml.association-class.add", json!({ "name": "", "from": o["A"], "to": o["B"] })));
+        run(&mut s, "uml.association-class.move", json!({ "association_class": o[association], "package": o[package] }));
+        o.insert(object, run(&mut s, "uml.object.add", json!({ "package": o[package], "name": "", "classifiers": [o["A"]] })));
+    }
+    for (command, p) in [("uml.object.add", json!({ "classifiers": [o["A"]] })), ("uml.class.add", json!({}))] {
+        let mut p = p;
+        (p["package"], p["name"]) = (json!(o["Q"]), json!("X"));
+        run(&mut s, command, p);
+    }
     let base = rows_of(s.doc(), &schema);
-    let project = project_of(&env, &schema, "Moved", &base);
-    edit_on_branch(&project, &schema, "renamed", &base, 1 << 40, |s| make(s, &[("uml.class.rename", json!({ "class": o["D"], "name": "New" }))]));
-    edit_on_branch(&project, &schema, "moved", &base, 1 << 41, |s| make(s, &[("uml.class.move", json!({ "class": o["D"], "package": o["Q"] }))]));
-    for (into, from) in [("renamed", "moved"), ("moved", "renamed")] {
-        let (conflicts, missing) = stops(&project, into, from);
-        assert_eq!((conflicts, missing), (BTreeSet::from(["model_part".to_string()]), BTreeSet::new()));
-        merged(&project, &schema, into, from).expect_err("the class's row conflicts");
+    let project = project_of(&env, &schema, "Apart", &base);
+    let object = |of: &str, to: &str| ("uml.object.move", json!({ "object": o[of], "package": o[to] }));
+    let named = |of: &str, name: &str| ("uml.object.rename", json!({ "object": o[of], "name": name }));
+    let joined = |of: &str, to: &str| ("uml.association-class.move", json!({ "association_class": o[of], "package": o[to] }));
+    let joined_named = |of: &str, name: &str| ("uml.association-class.rename", json!({ "association_class": o[of], "name": name }));
+    let class = |of: &str, to: &str| ("uml.class.move", json!({ "class": o[of], "package": o[to] }));
+    let class_named = |of: &str, name: &str| ("uml.class.rename", json!({ "class": o[of], "name": name }));
+    let owner = |of: &str, to: &str| ("uml.classifier.set-owner", json!({ "classifier": o[of], "owner": o[to] }));
+    let reconnect = |end: &str, to: &str| ("uml.relationship.reconnect", json!({ "relationship": o["needs"], "end": end, "class": o[to] }));
+    let ungroup = ("element.remove", json!({ "ids": [o["Sub"]] }));
+    let pairs: Vec<(&str, Edit, Edit)> = vec![
+        ("an object without a name / a name taken there", object("object", "Q"), named("object", "x")),
+        ("an object without a name / a name free there", object("object", "Q"), named("object", "Free")),
+        ("its package removed / a name taken above", ungroup.clone(), named("inner object", "X")),
+        ("an association class without a name / a name taken there", joined("joined", "Q"), joined_named("joined", "X")),
+        ("the same with the Owner selector's command", owner("joined", "Q"), joined_named("joined", "X")),
+        ("an association class's package removed / a name taken above", ungroup.clone(), joined_named("inner joined", "X")),
+        ("a named class / another name", class("D", "Q"), class_named("D", "New")),
+        ("a named class nested / another name", owner("D", "Moves"), class_named("D", "New")),
+        ("a class's package removed / another name", ungroup.clone(), class_named("inner class", "New")),
+        ("an object without a name / the same to another package", object("object", "Q"), object("object", "R")),
+        ("its package removed / it to another package", ungroup.clone(), object("inner object", "R")),
+        ("an association class without a name / the same to another package", joined("joined", "Q"), joined("joined", "R")),
+        ("a dependency's class / the dependency to a class elsewhere", class("Client", "Q"), reconnect("source", "Moves")),
+        ("a dependency's class / the dependency to another supplier", class("Client", "Q"), reconnect("target", "B")),
+    ];
+    for ((n, (what, one, other)), from) in pairs.iter().enumerate().zip((40..).map(|n| 1u64 << 40 | n << 20)) {
+        let branches = [format!("one-{n}"), format!("other-{n}")];
+        for ((branch, edit), from) in branches.iter().zip([one, other]).zip([from, from + (1 << 10)]) {
+            edit_on_branch(&project, &schema, branch, &base, from, |s| make(s, std::slice::from_ref(edit)));
+        }
+        for (into, from) in [(&branches[0], &branches[1]), (&branches[1], &branches[0])] {
+            let stopped = stops(&project, into, from);
+            assert_eq!(stopped, (BTreeSet::from(["model_part".to_string()]), BTreeSet::new()), "{what}: {from} into {into}");
+            merged(&project, &schema, into, from).expect_err(what);
+        }
+    }
+    // Anything else the other branch changes of the element merges, and so does the same move.
+    let label = ("uml.relationship.rename", json!({ "relationship": o["needs"], "name": "uses" }));
+    let classified = ("uml.object.set", json!({ "object": o["object"], "classifiers": [o["B"]] }));
+    let pairs: Vec<(&str, Edit, Edit)> = vec![
+        ("an object without a name / its classifier", object("object", "Q"), classified),
+        ("an object without a name / the same move", object("object", "Q"), object("object", "Q")),
+        ("a dependency's class / the dependency's label", class("Client", "Q"), label),
+        ("a package removed / another object's name", ungroup, named("object", "Free")),
+    ];
+    for ((n, (_, one, other)), from) in pairs.iter().enumerate().zip((40..).map(|n| 1u64 << 41 | n << 20)) {
+        let branches = [format!("moves-{n}"), format!("edits-{n}")];
+        for ((branch, edit), from) in branches.iter().zip([one, other]).zip([from, from + (1 << 10)]) {
+            edit_on_branch(&project, &schema, branch, &base, from, |s| make(s, std::slice::from_ref(edit)));
+        }
+        merged_alike(&project, &schema, &branches[0], &branches[1]);
     }
     project.close().unwrap();
 }

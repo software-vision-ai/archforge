@@ -36,19 +36,21 @@ everything that may exist once, keyed by a digest of what it is, with the elemen
 among elements of one kind in one owner, an object's slot for a feature, an element on a diagram, a
 diagram's type, one relationship of a kind between the same two. The rules come from the crates that
 own the lists (`archforge_mof::claims`, composed by `Notations::claims`). Two branches that each make
-one conflict in its row. The claim stands on the element's row of `model_part` too, so a rename on one
-branch and a move on the other conflict there. Both tables are made with the first preparation,
-written with the model's rows, and part of its fingerprint. A merge refused on Dolt's command line stays
-in progress until `dolt merge --abort`: until then the project does not open, or opens with half-merged
-rows, and after it both branches are as they were.
+one conflict in its row. An element's row of `model_part` holds a digest of its owner and its own
+claim, in one cell and also when it claims nothing, as an element without a name. So when one branch
+gives an element another owner and the other a name or yet another owner, that cell conflicts. Both
+tables are made with the first preparation, written with the model's rows, and part of its
+fingerprint. A merge refused on Dolt's command line stays in progress until `dolt merge --abort`:
+until then the project does not open, or opens with half-merged rows, and after it both branches are
+as they were.
 
 A write compares the model's rows with those the tables hold and writes only the ones that differ,
 all of them or none. A table of which more rows go or change than stay, once they are many, is
 emptied and filled again. The rows are written with the database's foreign key checks off, because
 with them on a large removal takes seconds. Rows that refer to an element that is not among them are
 refused before anything is written. A table first used since the last version goes again with its
-last row, and its name from `model_tables`, so an edit and its undo leave nothing unsaved. One the
-last version has stays.
+last row, and its name from `model_tables`, so an edit and its undo leave nothing unsaved, also after
+a Save that failed, which takes back what it staged. One the last version has stays.
 
 The project's conversations (AR-206; the signed-off schema is `docs/design/chat-storage.md`) live in
 seven tables of its own, `chat` and `chat_*`, outside the model's tables and fingerprint; no model

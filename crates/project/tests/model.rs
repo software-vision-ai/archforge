@@ -451,27 +451,31 @@ fn a_project_made_for_other_tables_is_refused() {
     assert!(refused.to_string().starts_with("it was made by another version of Archforge: "), "{refused}");
     let tables: i64 = c.query_first("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'project'").unwrap().unwrap();
     assert_eq!(tables, 1, "only the settings");
-    // An earlier Archforge's fingerprint over tables that are not an earlier shape: refused.
-    c.exec_drop("UPDATE settings SET `value` = ? WHERE `key` = 'model_schema'", (EARLIER_MODELS[0],)).unwrap();
-    // A table Archforge does not know: another model, or a later Archforge's.
-    c.query_drop("CREATE TABLE library_book (id BINARY(16) NOT NULL PRIMARY KEY, title MEDIUMTEXT NULL)").unwrap();
-    assert!(matches!(project.prepare_model(&schema), Err(Error::OtherModel { .. })));
-    // A table Archforge knows, with columns it does not write.
-    c.query_drop("DROP TABLE library_book").unwrap();
-    c.query_drop("CREATE TABLE diagram_point (id BINARY(16) NOT NULL PRIMARY KEY, x MEDIUMTEXT NULL)").unwrap();
-    assert!(matches!(project.prepare_model(&schema), Err(Error::OtherModel { .. })));
-    // Columns past the ones Archforge writes: a later Archforge's.
-    c.query_drop("DROP TABLE diagram_point").unwrap();
-    c.query_drop("CREATE TABLE diagram_point (id BINARY(16) NOT NULL PRIMARY KEY, x DOUBLE NOT NULL, y DOUBLE NOT NULL, z DOUBLE NULL)").unwrap();
-    assert!(matches!(project.prepare_model(&schema), Err(Error::OtherModel { .. })));
-    // A column that may be empty where Archforge's may not.
-    c.query_drop("DROP TABLE diagram_point").unwrap();
-    c.query_drop("CREATE TABLE diagram_point (id BINARY(16) NOT NULL PRIMARY KEY, x DOUBLE NULL)").unwrap();
-    assert!(matches!(project.prepare_model(&schema), Err(Error::OtherModel { .. })));
-    // A list table of another shape.
-    c.query_drop("DROP TABLE diagram_point").unwrap();
-    c.query_drop("CREATE TABLE diagram_diagram_node (owner BINARY(16) NOT NULL, position INT NOT NULL, value MEDIUMTEXT NOT NULL, PRIMARY KEY (owner, position))").unwrap();
-    assert!(matches!(project.prepare_model(&schema), Err(Error::OtherModel { .. })));
+    // An earlier Archforge's fingerprint over a project that has every table of its own, each case
+    // with one table that is not an earlier shape, which alone refuses it: without that table the
+    // project is brought up to date.
+    let earlier = "UPDATE settings SET `value` = ? WHERE `key` = 'model_schema'";
+    c.query_drop("DELETE FROM settings WHERE `key` = 'model_schema'").unwrap();
+    project.prepare_model(&schema).unwrap();
+    let wrong = [
+        ("a table Archforge does not know", "library_book", "id BINARY(16) NOT NULL PRIMARY KEY, title MEDIUMTEXT NULL"),
+        ("columns it does not write", "diagram_point", "id BINARY(16) NOT NULL PRIMARY KEY, x MEDIUMTEXT NULL"),
+        ("columns past those it writes", "diagram_point", "id BINARY(16) NOT NULL PRIMARY KEY, x DOUBLE NOT NULL, y DOUBLE NOT NULL, z DOUBLE NULL"),
+        ("a column that may be empty where its may not", "diagram_point", "id BINARY(16) NOT NULL PRIMARY KEY, x DOUBLE NULL"),
+        (
+            "a list table of another shape",
+            "diagram_diagram_node",
+            "owner BINARY(16) NOT NULL, position INT NOT NULL, value MEDIUMTEXT NOT NULL, PRIMARY KEY (owner, position)",
+        ),
+    ];
+    for (what, table, columns) in wrong {
+        c.exec_drop(earlier, (EARLIER_MODELS[0],)).unwrap();
+        c.query_drop(format!("CREATE TABLE {table} ({columns})")).unwrap();
+        let refused = project.prepare_model(&schema);
+        assert!(matches!(&refused, Err(Error::OtherModel { found, .. }) if found == EARLIER_MODELS[0]), "{what}: {refused:?}");
+        c.query_drop(format!("DROP TABLE {table}")).unwrap();
+        project.prepare_model(&schema).unwrap_or_else(|e| panic!("without {what}: {e}"));
+    }
     drop(c);
     project.close().unwrap();
 }
@@ -1363,6 +1367,45 @@ fn a_table_first_used_since_the_last_version_goes_with_its_last_row() {
     project.close().unwrap();
 }
 
+/// A Save that fails leaves the work as it was before, nothing of it staged: undone then, it leaves
+/// nothing unsaved, a table first used for it included, and there is nothing to save. The same
+/// when the reply was lost and what was staged stays: the next Save finds nothing new.
+#[test]
+fn work_undone_after_a_save_that_failed_leaves_nothing_unsaved() {
+    let env = Env::new("failed-save");
+    let schema = schema();
+    let project = Project::create(&env.dolt, &env.opts(), &env.base.join("Projects"), "Failed", "test", &timestamp(1_761_670_800)).unwrap();
+    project.prepare_model(&schema).unwrap();
+    let mut s = archforge_notations::fake::NOTATIONS.new_project_session("Failed", ids(1 << 30)).unwrap();
+    run(&mut s, "sketch.package.add", json!({ "name": "shop" }));
+    let base = rows_of(s.doc(), &schema);
+    project.write_model(&schema, &base).unwrap();
+    assert!(project.commit("Saved").unwrap());
+    let before = untouched(&project);
+    let edited = rows_of(model().doc(), &schema);
+    run(&mut s, "sketch.package.add", json!({ "name": "sales" }));
+    let more = rows_of(s.doc(), &schema);
+    let refused = |c: &mut mysql::Conn| c.query_drop("SELECT nothing FROM nowhere");
+    let lost = |_: &mut mysql::Conn| Err(mysql::Error::IoError(std::io::ErrorKind::TimedOut.into()));
+    // Work in tables the last version has, and work that is the first of its kind.
+    for work in [&more, &edited] {
+        project.write_model(&schema, work).unwrap();
+        assert_eq!(project.save_with(refused).unwrap_err().version, archforge_project::AfterFailure::NoVersion);
+        assert!(project.has_unsaved().unwrap(), "the work is still there");
+        assert_eq!(project.read_model(&schema).unwrap(), *work);
+        project.write_model(&schema, &base).unwrap();
+        assert!(!project.has_unsaved().unwrap());
+        assert_eq!(untouched(&project), before);
+    }
+    project.write_model(&schema, &more).unwrap();
+    assert_eq!(project.save_with(lost).unwrap_err().version, archforge_project::AfterFailure::CannotTell);
+    project.write_model(&schema, &base).unwrap();
+    assert!(!project.commit("Nothing to save").unwrap());
+    assert!(!project.has_unsaved().unwrap());
+    assert_eq!(untouched(&project), before);
+    project.close().unwrap();
+}
+
 /// Rows that refer to an element that is not among them are refused before anything is written, for
 /// every column that refers to one: the writing asks the database's foreign keys nothing.
 #[test]
@@ -1533,9 +1576,8 @@ fn a_large_part_of_a_model_goes_and_comes_back_and_goes_no_slower_than_it_came()
     project.close().unwrap();
 }
 
-/// Two elements that claim the same, as rows written past the commands may, never stop a write:
-/// both keep the claim on their own rows, and the one of the lower id has it until its name is
-/// another.
+/// Two elements that claim the same, as rows written past the commands may, never stop a write: the
+/// one of the lower id has the claim until its name is another.
 #[test]
 fn two_elements_that_claim_the_same_are_written_and_one_has_the_claim() {
     let env = Env::new("claimed-twice");
@@ -1544,23 +1586,74 @@ fn two_elements_that_claim_the_same_are_written_and_one_has_the_claim() {
     let mut rows = project.read_model(&schema).unwrap();
     let class = schema.tables().iter().position(|t| t.name == "sketch_class").unwrap();
     let name = schema.tables()[class].columns.iter().position(|c| c.name == "name").unwrap();
-    let id = |row: &[rows::Cell]| if let rows::Cell::Id(id) = &row[0] { *id } else { panic!("a class without an id") };
+    rows.tables[class].sort_by_key(|row| id_of(row));
     let (low, high) = (0, 1);
-    rows.tables[class].sort_by_key(|row| id(row));
-    let (first, second) = (id(&rows.tables[class][low]), id(&rows.tables[class][high]));
-    let claimed = |project: &Project| -> Vec<(Vec<u8>, Vec<u8>)> {
-        let query = "SELECT p.id, c.part FROM model_part p JOIN model_claim c ON c.claim = p.claim WHERE p.id IN (?, ?) ORDER BY p.id";
-        working(project).exec(query, (first.0.to_vec(), second.0.to_vec())).unwrap()
+    let both = [low, high].map(|at| id_of(&rows.tables[class][at]).0.to_vec());
+    let claimed = |project: &Project| -> Vec<Vec<u8>> {
+        working(project).exec("SELECT part FROM model_claim WHERE part IN (?, ?) ORDER BY part", both.to_vec()).unwrap()
     };
-    let (one, other) = (first.0.to_vec(), second.0.to_vec());
-    assert_eq!(claimed(&project), [(one.clone(), one.clone()), (other.clone(), other.clone())]);
+    assert_eq!(claimed(&project), both);
     rows.tables[class][low][name] = rows::Cell::Text("ORDER".into());
     rows.tables[class][high][name] = rows::Cell::Text("Order".into());
     project.write_model(&schema, &rows).unwrap();
-    assert_eq!(claimed(&project), [(one.clone(), one.clone()), (other.clone(), one.clone())], "whatever the case of the names");
+    assert_eq!(claimed(&project), both[..1], "whatever the case of the names");
     rows.tables[class][low][name] = rows::Cell::Text("Purchase".into());
     project.write_model(&schema, &rows).unwrap();
-    assert_eq!(claimed(&project), [(one.clone(), one), (other.clone(), other)], "each its own again");
+    assert_eq!(claimed(&project), both, "each its own again");
+    project.close().unwrap();
+}
+
+/// The id of a row, its first cell.
+fn id_of(row: &[rows::Cell]) -> Uuid {
+    if let rows::Cell::Id(id) = &row[0] { *id } else { panic!("a row without an id") }
+}
+
+/// An element's own row changes with its owner and with its name, and a name it has not is no
+/// exception: two branches that change one each, or its owner apart, conflict in the one cell. It
+/// changes with nothing else, and is what it was once both are.
+#[test]
+fn an_elements_row_changes_with_its_owner_whether_or_not_it_has_a_name() {
+    let env = Env::new("owner-cell");
+    let schema = schema();
+    let mut s = model();
+    for name in ["sales", "billing"] {
+        run(&mut s, "sketch.package.add", json!({ "name": name }));
+    }
+    let project = Project::create(&env.dolt, &env.opts(), &env.base.join("Projects"), "Owners", "test", &timestamp(1_761_670_800)).unwrap();
+    project.prepare_model(&schema).unwrap();
+    let mut rows = rows_of(s.doc(), &schema);
+    let table = |name: &str| schema.tables().iter().position(|t| t.name == name).unwrap();
+    let column = |at: usize, name: &str| schema.tables()[at].columns.iter().position(|c| c.name == name).unwrap();
+    let (class, package) = (table("sketch_class"), table("sketch_package"));
+    let (name, is_abstract) = (column(class, "name"), column(class, "is_abstract"));
+    let order = rows.tables[class].iter().position(|row| row[name] == rows::Cell::Text("Order".into())).unwrap();
+    let id = id_of(&rows.tables[class][order]);
+    let packages: Vec<Uuid> = rows.tables[package].iter().map(|row| id_of(row)).collect();
+    // Both lists of a package that have the class in them name its owner.
+    let owned = |rows: &mut rows::Rows, owner: Uuid| {
+        let lists = schema.junctions();
+        for (_, list) in lists.iter().zip(&mut rows.junctions).filter(|(j, _)| j.name.starts_with("sketch_package_")) {
+            list.iter_mut().filter(|(_, _, entry)| *entry == rows::Cell::Id(id)).for_each(|(of, at, _)| (*of, *at) = (owner, 7));
+        }
+    };
+    let own = |rows: &rows::Rows| -> Vec<u8> {
+        project.write_model(&schema, rows).unwrap();
+        working(&project).exec_first("SELECT owner_and_claim FROM model_part WHERE id = ?", (id.0.to_vec(),)).unwrap().unwrap()
+    };
+    let mut seen = Vec::new();
+    for called in ["Order", "Purchase", ""] {
+        for owner in &packages {
+            rows.tables[class][order][name] = rows::Cell::Text(called.into());
+            owned(&mut rows, *owner);
+            seen.push(own(&rows));
+        }
+    }
+    let first = seen[0].clone();
+    assert_eq!(seen.into_iter().collect::<BTreeSet<_>>().len(), 9, "three owners by three names, none among them");
+    rows.tables[class][order][name] = rows::Cell::Text("Order".into());
+    rows.tables[class][order][is_abstract] = rows::Cell::Bool(true);
+    owned(&mut rows, packages[0]);
+    assert_eq!(own(&rows), first);
     project.close().unwrap();
 }
 

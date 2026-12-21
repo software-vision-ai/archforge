@@ -11,9 +11,11 @@
 //! - A tag stays once made, listing nothing or not, so no branch lists an element in a tag another
 //!   branch removed. An element leaves the list as it is removed, as it leaves every list. A tag
 //!   about a diagram that is removed stays as it is: no other diagram takes its id, and undo has it.
-//! - A list is mended as the rows are read ([`mended`]). An element one branch lists and the other
-//!   removes leaves it, as what the tag kept about it went with it. One that both branches added
-//!   is listed once, and the places count up again.
+//! - A list is mended as the rows are read ([`mended`]). An element that both branches added is
+//!   listed once, and the places count up again.
+//!
+//! What one branch lists and the other removes needs no mending: the tables hold a tag's entries as
+//! they hold every reference to an element, so such a merge is refused.
 
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
@@ -117,10 +119,11 @@ impl Family {
 }
 
 /// `rows`, read in the shape `tables` and `junctions`, with each list of a tag of `marks` as one branch
-/// would have written it. Merged row by row, a list may name an element that one branch removed and
-/// no table holds, name one twice that both branches added at places of their own, or leave a place
-/// out where one branch took an element away and the other added one. What any other tag or list
-/// holds stays as it was read, so a reference lost there is still refused.
+/// would have written it. Merged row by row, a list may name an element twice that both branches added
+/// at places of their own, or leave a place out where one branch took an element away and the other
+/// added one. An element that no table holds leaves the list too: no merge brings one, but rows
+/// edited by hand in the database may. What any other tag or list holds stays as it was read, so a
+/// reference lost there is still refused.
 pub fn mended<'a>(rows: &'a Rows, tables: &[Table], junctions: &[Junction], marks: &[Mark]) -> Cow<'a, Rows> {
     let lists = junctions.iter().position(|j| j.class == TAG && j.prop == tag::ELEMENT);
     let Some((at, listed)) = lists.and_then(|at| Some((at, rows.junctions.get(at)?))) else { return Cow::Borrowed(rows) };
