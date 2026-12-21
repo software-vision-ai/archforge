@@ -165,7 +165,7 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
         let notice = notice_words(shell).map(|words| Notice::laid_out(page.painter(), &p, words, body));
         let covered = notice.as_ref().map_or(0.0, |n| n.card.size.y + 2.0 * n.gap);
         // Over a notice whose words scroll, the wheel is theirs.
-        let taken = notice.as_ref().is_some_and(|n| n.scrolls() && page.rect_contains_pointer(Rect::from_min_size(n.at, n.card.size)));
+        let taken = notice.as_ref().is_some_and(|n| n.scrolls() && page.rect_contains_pointer(n.inside()));
         let source = egui::scroll_area::ScrollSource { mouse_wheel: !taken, ..Default::default() };
         egui::ScrollArea::vertical().id_salt("home.page").auto_shrink([false, false]).scroll_source(source).show(&mut page, |ui| {
             let origin = ui.max_rect().min;
@@ -204,6 +204,11 @@ impl Notice {
         self.card.text.size().y > self.card.size.y - 2.0 * Refusal::PAD + 0.5
     }
 
+    /// The card inside its border: where words that scroll are seen, and where the wheel is theirs.
+    fn inside(&self) -> Rect {
+        Rect::from_min_size(self.at, self.card.size).shrink(1.0)
+    }
+
     /// Draws the card over `page` and says its words as a status.
     fn show(self, shell: &mut Shell, page: &mut egui::Ui, p: &Palette) {
         let (card, words) = self.card.frame(page.painter(), p, self.at, p.danger);
@@ -212,17 +217,17 @@ impl Notice {
         // A click on the card is not one on the project under it.
         let _ = page.interact(card, page.scope_id().with("home.notice.card"), Sense::CLICK);
         if self.scrolls() {
-            let part = Rect::from_min_max(words.min, pos2(card.right() - 4.0, (card.bottom() - Refusal::PAD).max(words.top())));
-            let mut part = page.new_child(egui::UiBuilder::new().max_rect(part).layout(egui::Layout::top_down(egui::Align::Min)));
-            part.set_clip_rect(card.intersect(page.clip_rect()));
+            let inside = self.inside();
+            // The space around the words scrolls with them, so the whole card takes the wheel.
+            let (text_at, height) = (words.min - inside.min, words.height() + 2.0 * (words.top() - inside.top()));
+            let mut part = page.new_child(egui::UiBuilder::new().max_rect(inside).layout(egui::Layout::top_down(egui::Align::Min)));
+            part.set_clip_rect(inside.intersect(page.clip_rect()));
             // Salted with the words, so another reason starts at its first row.
-            egui::ScrollArea::vertical().id_salt(("home.notice.words", &self.words)).min_scrolled_height(0.0).auto_shrink([false, false]).show(
-                &mut part,
-                |ui| {
-                    let (r, _) = ui.allocate_exact_size(self.card.text.size(), Sense::hover());
-                    ui.painter().galley(r.min, self.card.text, p.text.into());
-                },
-            );
+            let scroll = egui::ScrollArea::vertical().id_salt(("home.notice.words", &self.words));
+            scroll.min_scrolled_height(0.0).auto_shrink([false, false]).show(&mut part, |ui| {
+                let (r, _) = ui.allocate_exact_size(vec2(inside.width(), height), Sense::hover());
+                ui.painter().galley(r.min + text_at, self.card.text, p.text.into());
+            });
         } else {
             page.painter().galley(words.min, self.card.text, p.text.into());
         }

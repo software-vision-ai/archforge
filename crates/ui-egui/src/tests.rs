@@ -3633,12 +3633,21 @@ fn a_reason_longer_than_its_card_scrolls_in_it() {
             let row = crate::ux::types::SMALL.line;
             assert!(through.top() <= all.top() && through.bottom() >= all.top() + row, "{case}: the first row shows, {all:?} through {through:?}");
             assert!(card.contains_rect(through.shrink(4.0)), "{case}: seen in the card {card:?} alone, {all:?} through {through:?}");
-            // The wheel over the card moves its words, and not the page.
-            let footer = h.state().widgets().iter().find(|w| w.id == "home.footer.help").map(|w| w.rect);
-            wheel(&mut h, card.center(), -20_000.0);
-            let (all, through) = words(&h);
-            assert!(through.bottom() + 1.0 >= all.bottom(), "{case}: the last row shows, {all:?} through {through:?}");
-            assert_eq!(h.state().widgets().iter().find(|w| w.id == "home.footer.help").map(|w| w.rect), footer, "{case}: the page stays");
+            // The wheel anywhere on the card moves its words, and not the page: on them, on the dot, and
+            // in the space around them.
+            let footer = |h: &Harness<'static, Shell>| h.state().widgets().iter().find(|w| w.id == "home.footer.help").map(|w| w.rect);
+            let still = footer(&h);
+            let inside = card.shrink(3.0);
+            let dot = egui::pos2(card.left() + 17.0, card.top() + 19.0);
+            for at in [card.center(), dot, inside.left_top(), inside.right_top(), inside.left_bottom(), inside.right_bottom()] {
+                wheel(&mut h, at, -20_000.0);
+                let (all, through) = words(&h);
+                assert!(through.bottom() + 1.0 >= all.bottom(), "{case} at {at:?}: the last row shows, {all:?} through {through:?}");
+                wheel(&mut h, at, 20_000.0);
+                let (all, through) = words(&h);
+                assert!(through.top() <= all.top(), "{case} at {at:?}: and the first again, {all:?} through {through:?}");
+                assert_eq!(footer(&h), still, "{case} at {at:?}: the page stays");
+            }
         }
         // Over a card that shows its reason whole, the wheel moves the page as anywhere on it.
         let (mut h, _) = home_at_its_foot(theme, crate::state::RecentView::List, egui::vec2(1280.0, 800.0));
