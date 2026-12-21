@@ -3809,6 +3809,61 @@ fn the_reason_on_home_is_read_and_closed_by_the_keyboard() {
     });
 }
 
+/// Each failure is said afresh, from its first row, though the one before it had the same words and
+/// was read to its end: after the card was closed, and when it never left the window between the
+/// two; a failed opening's and a failed folder pick's alike. A new opening takes away what either
+/// said.
+#[test]
+fn a_reason_said_again_starts_at_its_first_row() {
+    let why = "a folder on the way to the project could not be read ".repeat(16);
+    let why = why.trim();
+    // The top of the reason as drawn, and the part of the window it is seen through.
+    let top = |h: &Harness<'static, Shell>| {
+        let drawn = h.output().shapes.iter().find_map(|c| match &c.shape {
+            egui::Shape::Text(t) if t.galley.text().ends_with(why) => Some((t.pos.y, c.clip_rect)),
+            _ => None,
+        });
+        drawn.expect("the reason is drawn")
+    };
+    in_both_appearances(|theme| {
+        for size in [TINY, egui::vec2(1280.0, 800.0)] {
+            for picker in [false, true] {
+                let (mut h, host) = home_at_its_foot(theme, crate::state::RecentView::List, size);
+                let fail = |h: &mut Harness<'static, Shell>| {
+                    if picker {
+                        let (tx, rx) = std::sync::mpsc::channel();
+                        tx.send(crate::Picked::Unavailable(why.into())).unwrap();
+                        h.state_mut().picking = Some((crate::Pick::Open, rx));
+                    } else {
+                        h.state_mut().open_path(std::path::Path::new("/tmp/Shop 1.archforge"));
+                        let (_, tx) = host.opens.lock().unwrap().pop().expect("it opens");
+                        tx.send(Err(crate::CreateError::Failed { detail: why.into() })).unwrap();
+                    }
+                    h.run_steps(2);
+                };
+                fail(&mut h);
+                let first = top(&h);
+                for between in ["the close button", "Escape", "nothing"] {
+                    let case = format!("{theme:?} {size:?} picker {picker} after {between}");
+                    let card = rect_of(&h, "home.notice");
+                    wheel(&mut h, card.center(), -20_000.0);
+                    assert!(top(&h).0 < first.0, "{case}: read to its end");
+                    match between {
+                        "the close button" => click_id(&mut h, "home.notice.close"),
+                        "Escape" => key(&mut h, egui::Key::Escape, egui::Modifiers::NONE),
+                        _ => {}
+                    }
+                    fail(&mut h);
+                    assert_eq!(top(&h), first, "{case}: from the first row");
+                }
+                h.state_mut().open_path(std::path::Path::new("/tmp/Shop 2.archforge"));
+                h.run_steps(2);
+                assert!(!has_id(&h, "home.notice"), "{theme:?} {size:?} picker {picker}: an opening takes it away");
+            }
+        }
+    });
+}
+
 /// The card with the reason hides nothing for good and passes no click on: Home scrolls until its
 /// last recent project and its footer are clear of the card, and a click on the card opens no
 /// project under it.

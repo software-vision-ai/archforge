@@ -230,8 +230,9 @@ impl Notice {
             let (text_at, height) = (words.min - inside.min, words.height() + 2.0 * (words.top() - inside.top()));
             let mut part = page.new_child(egui::UiBuilder::new().max_rect(inside).layout(egui::Layout::top_down(egui::Align::Min)));
             part.set_clip_rect(inside.intersect(page.clip_rect()));
-            // Salted with the words, so another reason starts at its first row.
-            let scroll = egui::ScrollArea::vertical().id_salt(("home.notice.words", &self.words));
+            // Salted with the failure and the words, so each reason starts at its first row, the same
+            // one said again too.
+            let scroll = egui::ScrollArea::vertical().id_salt(("home.notice.words", shell.failures, &self.words));
             let (up, down) =
                 page.input_mut(|i| (crate::actions::take_alone(i, egui::Key::PageUp), crate::actions::take_alone(i, egui::Key::PageDown)));
             // A page keeps the last row of the one before in sight.
