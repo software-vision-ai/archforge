@@ -3535,10 +3535,15 @@ fn home_at_its_foot(theme: ThemeKind, view: crate::state::RecentView, size: egui
 /// Turns the wheel over Home's page until it is at its foot.
 fn scroll_home_down(h: &mut Harness<'static, Shell>) {
     let at = h.ctx.content_rect().center();
+    wheel(h, at, -20_000.0);
+}
+
+/// Turns the wheel by `dy` points with the pointer at `at`, and lets the scrolling settle.
+fn wheel(h: &mut Harness<'static, Shell>, at: egui::Pos2, dy: f32) {
     h.event(egui::Event::PointerMoved(at));
     h.event(egui::Event::MouseWheel {
         unit: egui::MouseWheelUnit::Point,
-        delta: egui::vec2(0.0, -20_000.0),
+        delta: egui::vec2(0.0, dy),
         phase: egui::TouchPhase::Move,
         modifiers: egui::Modifiers::NONE,
         source: egui::MouseWheelSource::Wheel,
@@ -3593,6 +3598,55 @@ fn a_recent_project_that_cannot_be_opened_says_why_without_scrolling() {
                 assert!(!painted(&h).contains(&line), "{case}: said until the next opening");
             }
         }
+    });
+}
+
+/// A reason longer than its card stays readable: the card keeps inside a window short or zoomed in
+/// (a zoom leaves the page fewer points) and starts at the reason's first row, and the wheel over it
+/// brings its last row into sight without moving the page.
+#[test]
+fn a_reason_longer_than_its_card_scrolls_in_it() {
+    let why = "a folder on the way to the project could not be read ".repeat(16);
+    let line = format!("The project could not be opened: {}", why.trim());
+    in_both_appearances(|theme| {
+        for size in [egui::vec2(214.0, 150.0), egui::vec2(320.0, 200.0), egui::vec2(640.0, 400.0), egui::vec2(1280.0, 800.0)] {
+            let case = format!("{theme:?} {size:?}");
+            let (mut h, _) = home_at_its_foot(theme, crate::state::RecentView::List, size);
+            h.state_mut().open_error = Some(why.trim().into());
+            h.run_steps(2);
+            // The words as laid out, and the part of the window they are seen through.
+            let words = |h: &Harness<'static, Shell>| {
+                let seen = h.output().shapes.iter().find_map(|c| match &c.shape {
+                    egui::Shape::Text(t) if t.galley.text() == line => {
+                        Some((t.galley.elided, egui::Rect::from_min_size(t.pos, t.galley.size()), c.clip_rect))
+                    }
+                    _ => None,
+                });
+                let (cut, all, through) = seen.unwrap_or_else(|| panic!("{case}: {:?}", painted(h)));
+                assert!(!cut, "{case}: no row is left out");
+                (all, through)
+            };
+            let page = h.ctx.content_rect().with_min_y(crate::home::STRIP + crate::home::BAR);
+            let card = rect_of(&h, "home.notice");
+            assert!(page.contains_rect(card), "{case}: {card:?} is inside the page {page:?}");
+            let (all, through) = words(&h);
+            let row = crate::ux::types::SMALL.line;
+            assert!(through.top() <= all.top() && through.bottom() >= all.top() + row, "{case}: the first row shows, {all:?} through {through:?}");
+            assert!(card.contains_rect(through.shrink(4.0)), "{case}: seen in the card {card:?} alone, {all:?} through {through:?}");
+            // The wheel over the card moves its words, and not the page.
+            let footer = h.state().widgets().iter().find(|w| w.id == "home.footer.help").map(|w| w.rect);
+            wheel(&mut h, card.center(), -20_000.0);
+            let (all, through) = words(&h);
+            assert!(through.bottom() + 1.0 >= all.bottom(), "{case}: the last row shows, {all:?} through {through:?}");
+            assert_eq!(h.state().widgets().iter().find(|w| w.id == "home.footer.help").map(|w| w.rect), footer, "{case}: the page stays");
+        }
+        // Over a card that shows its reason whole, the wheel moves the page as anywhere on it.
+        let (mut h, _) = home_at_its_foot(theme, crate::state::RecentView::List, egui::vec2(1280.0, 800.0));
+        h.state_mut().open_error = Some("the folder is gone".into());
+        h.run_steps(2);
+        let (at, before) = (rect_of(&h, "home.notice").center(), rect_of(&h, "home.recent.11"));
+        wheel(&mut h, at, -20_000.0);
+        assert!(rect_of(&h, "home.recent.11").top() < before.top(), "{theme:?}: the page moves");
     });
 }
 

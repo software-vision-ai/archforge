@@ -162,23 +162,72 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
         // pointer is near it.
         page.spacing_mut().scroll = egui::style::ScrollStyle::floating();
         // The page ends above the notice, so its last rows and its footer scroll clear of it.
-        let notice = notice_words(shell).map(|words| (Refusal::laid_out(page.painter(), &p, &words, body.width() - 2.0 * GAP), words));
-        let covered = notice.as_ref().map_or(0.0, |(card, _)| card.size.y + 2.0 * GAP);
-        egui::ScrollArea::vertical().id_salt("home.page").auto_shrink([false, false]).show(&mut page, |ui| {
+        let notice = notice_words(shell).map(|words| Notice::laid_out(page.painter(), &p, words, body));
+        let covered = notice.as_ref().map_or(0.0, |n| n.card.size.y + 2.0 * n.gap);
+        // Over a notice whose words scroll, the wheel is theirs.
+        let taken = notice.as_ref().is_some_and(|n| n.scrolls() && page.rect_contains_pointer(Rect::from_min_size(n.at, n.card.size)));
+        let source = egui::scroll_area::ScrollSource { mouse_wheel: !taken, ..Default::default() };
+        egui::ScrollArea::vertical().id_salt("home.page").auto_shrink([false, false]).scroll_source(source).show(&mut page, |ui| {
             let origin = ui.max_rect().min;
             let height = content(shell, ui, &p, origin, body.width(), body.height() - covered) + covered;
             ui.allocate_rect(Rect::from_min_size(origin, vec2(body.width(), height)), Sense::hover());
         });
-        if let Some((card, words)) = notice {
-            let at = pos2(body.center().x - card.size.x / 2.0, body.bottom() - GAP - card.size.y);
-            let card = card.paint(page.painter(), &p, at, p.danger);
-            // Home's cards have the same fill, so its border tells it apart from one under it.
-            page.painter().rect_stroke(card, 8.0, Stroke::new(1.0, p.border), StrokeKind::Inside);
-            // A click on the card is not one on the project under it.
-            let _ = page.interact(card, page.scope_id().with("home.notice.card"), Sense::CLICK);
-            crate::widgets::announce(&page, &mut shell.registry, "home.notice", card, &words);
+        if let Some(notice) = notice {
+            notice.show(shell, &mut page, &p);
         }
     });
+}
+
+/// Home's card with what [`notice_words`] says, laid out over the page's foot.
+struct Notice {
+    card: Refusal,
+    at: Pos2,
+    /// The space over and under the card.
+    gap: f32,
+    words: String,
+}
+
+impl Notice {
+    /// The card for `words` over the foot of `body`: as tall as they are, but no taller than a
+    /// refusal's rows nor than the page, which is short in a small or zoomed-in window. Words that
+    /// do not fit scroll in it, so none is left out. The space around it gives way before its last row.
+    fn laid_out(paint: &egui::Painter, p: &Palette, words: String, body: Rect) -> Notice {
+        let mut card = Refusal::laid_out(paint, p, &words, body.width() - 2.0 * GAP, usize::MAX);
+        let gap = ((body.height() - Refusal::height(1)) / 2.0).floor().clamp(0.0, GAP);
+        card.size.y = card.size.y.min(Refusal::height(Refusal::ROWS)).min(body.height() - 2.0 * gap).max(0.0);
+        let at = pos2(body.center().x - card.size.x / 2.0, body.bottom() - gap - card.size.y);
+        Notice { card, at, gap, words }
+    }
+
+    /// Whether the words are taller than the card has room for.
+    fn scrolls(&self) -> bool {
+        self.card.text.size().y > self.card.size.y - 2.0 * Refusal::PAD + 0.5
+    }
+
+    /// Draws the card over `page` and says its words as a status.
+    fn show(self, shell: &mut Shell, page: &mut egui::Ui, p: &Palette) {
+        let (card, words) = self.card.frame(page.painter(), p, self.at, p.danger);
+        // Home's cards have the same fill, so its border tells it apart from one under it.
+        page.painter().rect_stroke(card, 8.0, Stroke::new(1.0, p.border), StrokeKind::Inside);
+        // A click on the card is not one on the project under it.
+        let _ = page.interact(card, page.scope_id().with("home.notice.card"), Sense::CLICK);
+        if self.scrolls() {
+            let part = Rect::from_min_max(words.min, pos2(card.right() - 4.0, (card.bottom() - Refusal::PAD).max(words.top())));
+            let mut part = page.new_child(egui::UiBuilder::new().max_rect(part).layout(egui::Layout::top_down(egui::Align::Min)));
+            part.set_clip_rect(card.intersect(page.clip_rect()));
+            // Salted with the words, so another reason starts at its first row.
+            egui::ScrollArea::vertical().id_salt(("home.notice.words", &self.words)).min_scrolled_height(0.0).auto_shrink([false, false]).show(
+                &mut part,
+                |ui| {
+                    let (r, _) = ui.allocate_exact_size(self.card.text.size(), Sense::hover());
+                    ui.painter().galley(r.min, self.card.text, p.text.into());
+                },
+            );
+        } else {
+            page.painter().galley(words.min, self.card.text, p.text.into());
+        }
+        crate::widgets::announce(page, &mut shell.registry, "home.notice", card, &self.words);
+    }
 }
 
 /// Why the last opening failed, or why no folder picker appeared, in the host's words. Home says it

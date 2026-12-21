@@ -202,41 +202,52 @@ fn refused_toast(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
     let minimap = crate::kinds::active_kind(shell).and_then(|_| minimap_box(shell, r));
     let right = minimap.map_or(r.right() - edge, |m| m.left() - edge);
     let paint = ui.painter();
-    let refusal = Refusal::laid_out(paint, p, &words, right - r.left() - edge);
+    let refusal = Refusal::laid_out(paint, p, &words, right - r.left() - edge, Refusal::ROWS);
     let Vec2 { x: width, y: height } = refusal.size;
     let other_toast = shell.canvas.toast.is_some() || crate::chat_delete::toast_up(shell);
     let foot = r.bottom() - REFUSED_TOAST_FOOT - if other_toast { OVER_UNDO_TOAST } else { 0.0 };
     let left = (r.center().x - width / 2.0).min(right - width).max(r.left() + edge);
-    let card = refusal.paint(paint, p, pos2(left, (foot - height).max(r.top() + 8.0)), p.amber);
+    let (card, at) = refusal.frame(paint, p, pos2(left, (foot - height).max(r.top() + 8.0)), p.amber);
+    paint.galley(at.min, refusal.text, p.text.into());
     widgets::announce(ui, &mut shell.registry, "workspace.canvas.notice", card, &words);
 }
 
 /// The raised card that says why something did not happen, laid out and not yet drawn: the canvas's
-/// refused step, and on Home an opening that failed. A dot, then the words, wrapped to eight rows
-/// at most.
+/// refused step, and on Home an opening that failed. A dot, then the words.
 pub(crate) struct Refusal {
-    text: std::sync::Arc<egui::Galley>,
+    pub(crate) text: std::sync::Arc<egui::Galley>,
     pub(crate) size: Vec2,
 }
 
 impl Refusal {
-    /// The card for `words`, no wider than `room`.
-    pub(crate) fn laid_out(paint: &egui::Painter, p: &Palette, words: &str, room: f32) -> Refusal {
+    /// The rows a card shows at most at once.
+    pub(crate) const ROWS: usize = 8;
+    /// The least space over and under its words.
+    pub(crate) const PAD: f32 = 11.0;
+
+    /// The card for `words`, no wider than `room`, its words wrapped to `rows` rows at most.
+    pub(crate) fn laid_out(paint: &egui::Painter, p: &Palette, words: &str, room: f32, rows: usize) -> Refusal {
         let width = REFUSED_TOAST.x.min(room).max(0.0);
-        let text = ux::galley_rows(paint, words, types::SMALL, p.text, Some((width - REFUSED_TOAST_TEXT - 8.0).max(0.0)), 8);
-        let height = (text.size().y + 22.0).max(REFUSED_TOAST.y);
+        let text = ux::galley_rows(paint, words, types::SMALL, p.text, Some((width - REFUSED_TOAST_TEXT - 8.0).max(0.0)), rows);
+        let height = (text.size().y + 2.0 * Refusal::PAD).max(REFUSED_TOAST.y);
         Refusal { text, size: vec2(width, height) }
     }
 
-    /// Draws the card with its top left corner at `at` and its dot in `dot`; gives its rect.
-    pub(crate) fn paint(self, paint: &egui::Painter, p: &Palette, at: Pos2, dot: ux::Colour) -> Rect {
+    /// The height that takes `rows` rows of words.
+    pub(crate) fn height(rows: usize) -> f32 {
+        rows as f32 * types::SMALL.line + 2.0 * Refusal::PAD
+    }
+
+    /// Draws the card with its top left corner at `at` and its dot in `dot`, without the words; gives
+    /// its rect and the place of its words, which reach past it when the card is not as tall as they are.
+    pub(crate) fn frame(&self, paint: &egui::Painter, p: &Palette, at: Pos2, dot: ux::Colour) -> (Rect, Rect) {
         let card = Rect::from_min_size(at, self.size);
         ux::shadow(paint, card, 8.0, p.shadow);
         paint.rect_filled(card, 8.0, p.surface);
-        let words = pos2(card.left() + REFUSED_TOAST_TEXT, card.center().y - self.text.size().y / 2.0);
-        paint.circle_filled(pos2(card.left() + 17.0, words.y + types::SMALL.line / 2.0), 3.0, dot);
-        paint.galley(words, self.text, p.text.into());
-        card
+        let top = (card.center().y - self.text.size().y / 2.0).max(card.top() + Refusal::PAD);
+        let words = Rect::from_min_size(pos2(card.left() + REFUSED_TOAST_TEXT, top), self.text.size());
+        paint.circle_filled(pos2(card.left() + 17.0, words.top() + types::SMALL.line / 2.0), 3.0, dot);
+        (card, words)
     }
 }
 
