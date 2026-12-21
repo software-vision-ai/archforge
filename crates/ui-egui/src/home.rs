@@ -16,6 +16,7 @@ use egui::{Pos2, Rect, Sense, Stroke, StrokeKind, Vec2, pos2, vec2};
 use ux::Colour;
 
 use crate::Shell;
+use crate::canvas::Refusal;
 use crate::i18n::tr;
 use crate::panels::MenuId;
 use crate::state::{RecentSort, RecentView};
@@ -160,12 +161,113 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
         // The design draws no scroll bar; a thin floating one shows while the page scrolls or the
         // pointer is near it.
         page.spacing_mut().scroll = egui::style::ScrollStyle::floating();
-        egui::ScrollArea::vertical().id_salt("home.page").auto_shrink([false, false]).show(&mut page, |ui| {
+        // The page ends above the notice, so its last rows and its footer scroll clear of it.
+        let notice = notice_words(shell).map(|words| Notice::laid_out(page.painter(), &p, words, body));
+        let covered = notice.as_ref().map_or(0.0, |n| n.card.size.y + 2.0 * n.gap);
+        // A menu of Home reads the Escape that closes it and leaves it in the input.
+        let menu = shell.panels.menu.is_some();
+        // Over a notice whose words scroll, the wheel is theirs.
+        let taken = notice.as_ref().is_some_and(|n| n.scrolls() && page.rect_contains_pointer(n.inside()));
+        let source = egui::scroll_area::ScrollSource { mouse_wheel: !taken, ..Default::default() };
+        egui::ScrollArea::vertical().id_salt("home.page").auto_shrink([false, false]).scroll_source(source).show(&mut page, |ui| {
             let origin = ui.max_rect().min;
-            let height = content(shell, ui, &p, origin, body.width(), body.height());
+            let height = content(shell, ui, &p, origin, body.width(), body.height() - covered) + covered;
             ui.allocate_rect(Rect::from_min_size(origin, vec2(body.width(), height)), Sense::hover());
         });
+        if let Some(notice) = notice {
+            notice.show(shell, &mut page, &p, !menu);
+        }
     });
+}
+
+/// The space at the right of the notice's words, for its close button.
+const NOTICE_CLOSE: f32 = 40.0;
+
+/// Home's card with what [`notice_words`] says, laid out over the page's foot.
+struct Notice {
+    card: Refusal,
+    at: Pos2,
+    /// The space over and under the card.
+    gap: f32,
+    words: String,
+}
+
+impl Notice {
+    /// The card for `words` over the foot of `body`: as tall as they are, but no taller than a
+    /// refusal's rows nor than the page, which is short in a small or zoomed-in window. Words that
+    /// do not fit scroll in it, so none is left out. The space around it gives way before its last row.
+    fn laid_out(paint: &egui::Painter, p: &Palette, words: String, body: Rect) -> Notice {
+        let mut card = Refusal::laid_out(paint, p, &words, body.width() - 2.0 * GAP, usize::MAX, NOTICE_CLOSE);
+        let gap = ((body.height() - Refusal::height(1)) / 2.0).floor().clamp(0.0, GAP);
+        card.size.y = card.size.y.min(Refusal::height(Refusal::ROWS)).min(body.height() - 2.0 * gap).max(0.0);
+        let at = pos2(body.center().x - card.size.x / 2.0, body.bottom() - gap - card.size.y);
+        Notice { card, at, gap, words }
+    }
+
+    /// Whether the words are taller than the card has room for.
+    fn scrolls(&self) -> bool {
+        self.card.text.size().y > self.card.size.y - 2.0 * Refusal::PAD + 0.5
+    }
+
+    /// The card inside its border: where words that scroll are seen, and where the wheel is theirs.
+    fn inside(&self) -> Rect {
+        Rect::from_min_size(self.at, self.card.size).shrink(1.0)
+    }
+
+    /// Draws the card over `page` and says its words as a status. Its close button and Escape take it
+    /// away, so it never keeps what is under it out of reach, however short the window. Page Up and
+    /// Page Down scroll words that do not fit. `escapes` is false while a menu of Home has Escape;
+    /// Home's search, drawn before the card, takes the one that closes it.
+    fn show(self, shell: &mut Shell, page: &mut egui::Ui, p: &Palette, escapes: bool) {
+        let (card, words) = self.card.frame(page.painter(), p, self.at, p.danger);
+        // Home's cards have the same fill, so its border tells it apart from one under it.
+        page.painter().rect_stroke(card, 8.0, Stroke::new(1.0, p.border), StrokeKind::Inside);
+        // A click on the card is not one on the project under it.
+        let _ = page.interact(card, page.scope_id().with("home.notice.card"), Sense::CLICK);
+        if self.scrolls() {
+            let inside = self.inside();
+            // The space around the words scrolls with them, so the whole card takes the wheel.
+            let (text_at, height) = (words.min - inside.min, words.height() + 2.0 * (words.top() - inside.top()));
+            let mut part = page.new_child(egui::UiBuilder::new().max_rect(inside).layout(egui::Layout::top_down(egui::Align::Min)));
+            part.set_clip_rect(inside.intersect(page.clip_rect()));
+            // Salted with the failure and the words, so each reason starts at its first row, the same
+            // one said again too.
+            let scroll = egui::ScrollArea::vertical().id_salt(("home.notice.words", shell.failures, &self.words));
+            let (up, down) =
+                page.input_mut(|i| (crate::actions::take_alone(i, egui::Key::PageUp), crate::actions::take_alone(i, egui::Key::PageDown)));
+            // A page keeps the last row of the one before in sight.
+            let by = (inside.height() - 2.0 * types::SMALL.line).max(types::SMALL.line) * (f32::from(up) - f32::from(down));
+            scroll.min_scrolled_height(0.0).auto_shrink([false, false]).show(&mut part, |ui| {
+                let (r, _) = ui.allocate_exact_size(vec2(inside.width(), height), Sense::hover());
+                ui.painter().galley(r.min + text_at, self.card.text, p.text.into());
+                if by != 0.0 {
+                    ui.scroll_with_delta(vec2(0.0, by));
+                }
+            });
+        } else {
+            page.painter().galley(words.min, self.card.text, p.text.into());
+        }
+        crate::widgets::announce(page, &mut shell.registry, "home.notice", card, &self.words);
+        let close = Rect::from_center_size(pos2(card.right() - 22.0, card.top() + 20.0), Vec2::splat(24.0));
+        let resp = control(shell, page, "home.notice.close", "button", close, true).on_hover_text(tr("Close"));
+        let _ = resp.clone().accessible_name(tr("Close"));
+        ux::icon_in(page.painter(), close, &icons::CLOSE, if resp.hovered() { p.text } else { p.text_muted });
+        archforge_shell_api::panels::focus_ring(page.painter(), p, close, 6.0, &resp);
+        if resp.clicked() || escapes && page.input_mut(|i| crate::actions::take_alone(i, egui::Key::Escape)) {
+            shell.open_error = None;
+            shell.picker_error = None;
+        }
+    }
+}
+
+/// Why the last opening failed, or why no folder picker appeared, in the host's words. Home says it
+/// on a card at the window's foot, over the page and not in it: the project was often chosen far
+/// down the page. Its close button, Escape, or the next opening or pick takes it away.
+fn notice_words(shell: &Shell) -> Option<String> {
+    match (&shell.open_error, &shell.picker_error) {
+        (Some(why), _) => Some(crate::i18n::fmt(&tr("The project could not be opened: {why}"), &[("why", why)])),
+        (None, why) => why.clone(),
+    }
 }
 
 /// What a control that is off says ([`crate::panels::off_words_cx`]).
@@ -397,16 +499,6 @@ fn content(shell: &mut Shell, ui: &egui::Ui, p: &Palette, origin: Pos2, width: f
         p.text_secondary,
         Some(inner),
     );
-    // Why the last opening failed: the host's words, at the right, level with the title.
-    let line = match (&shell.open_error, &shell.picker_error) {
-        (Some(why), _) => Some(crate::i18n::fmt(&tr("The project could not be opened: {why}"), &[("why", why)])),
-        (None, Some(why)) => Some(why.clone()),
-        _ => None,
-    };
-    if let Some(line) = line {
-        let g = ux::galley_rows(&paint, &line, types::CAPTION, p.danger, Some(inner.clamp(0.0, 480.0)), 2);
-        paint.galley(pos2(right - g.size().x, origin.y + 81.0), g, p.danger.into());
-    }
     let mut y = 175.0;
     // Without a Dolt there are no projects: that comes first, in the banner's place.
     if shell.dolt_missing.is_some() {

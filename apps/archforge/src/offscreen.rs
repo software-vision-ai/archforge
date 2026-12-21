@@ -75,6 +75,8 @@ screens! {
     "settings-ai-agents-not-available" => SettingsAgentsNotAvailable,
     /// Home when no Dolt Archforge can use is found: the notice with Install Dolt and Look again.
     "home-dolt-missing" => HomeDoltMissing,
+    /// Home after a recent project could not be opened: why, on the card at the window's foot.
+    "home-cannot-open" => HomeCannotOpen,
     /// The New project dialog over Home, a name typed and the usual folder.
     "new-project" => NewProject,
     /// The same after a creation failed for want of Dolt.
@@ -1104,13 +1106,19 @@ fn prepared(theme: ThemeKind, screen: Screen) -> Result<(Shell, Option<String>),
     });
     let mut shell = Shell::new(Services { ids: Some(ids), ..Services::default() }, &archforge_notations::NOTATIONS, &crate::SCREENS);
     shell.state.theme = theme;
-    if matches!(screen, Screen::HomeGallery | Screen::HomeSearch) {
+    if matches!(screen, Screen::HomeGallery | Screen::HomeSearch | Screen::HomeCannotOpen) {
         shell.services.projects_folder = Some(Folder { path: "/Users/robin/Documents/Archforge".into(), label: "Documents / Archforge".into() });
         let now = testing::now();
         for (name, ago) in [("Billing", 9 * 86_400), ("Warehouse", 2 * 86_400), ("Customer care", 3 * 3_600), ("Commerce platform", 600)] {
             shell.state.remember(name, std::path::Path::new(&format!("/Users/robin/Documents/Archforge/{name}.archforge")), now - ago);
         }
-        shell.state.recent_view = archforge_ui_egui::state::RecentView::Gallery;
+        if screen == Screen::HomeCannotOpen {
+            // The banner closed, so the recent projects are in the window.
+            shell.state.home_banner_closed = true;
+            shell.open_error = Some("the folder holds no Archforge project, or its files are damaged".into());
+        } else {
+            shell.state.recent_view = archforge_ui_egui::state::RecentView::Gallery;
+        }
         shell.state.pin(std::path::Path::new("/Users/robin/Projects/Architecture"));
         shell.home_search.open = screen == Screen::HomeSearch;
     }
@@ -1150,6 +1158,7 @@ fn prepared(theme: ThemeKind, screen: Screen) -> Result<(Shell, Option<String>),
             | Screen::SettingsAgentsNoStore
             | Screen::SettingsAgentsNotAvailable
             | Screen::HomeDoltMissing
+            | Screen::HomeCannotOpen
             | Screen::NewProject
             | Screen::NewProjectFailed
             | Screen::NewProjectFolder

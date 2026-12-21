@@ -980,8 +980,11 @@ pub struct Shell {
     pub save_error: Option<String>,
     pub open_error: Option<String>,
     /// Why the last folder pick showed no picker, for Home and the status bar; gone with
-    /// the next pick that shows one.
+    /// the next pick that shows one and with the next opening the person asks for.
     pub picker_error: Option<String>,
+    /// Counts the openings and folder picks that failed, so Home says each anew, from its first
+    /// row, though its words are those of the one before.
+    failures: u64,
     /// The folder pick asked of the host and not yet answered, with what it is for: one at a time.
     picking: Option<(Pick, std::sync::mpsc::Receiver<Picked>)>,
     /// The Models explorer's own state: folds, filter, a name being typed, the dialogs.
@@ -1106,6 +1109,7 @@ impl Shell {
             save_error: None,
             open_error: None,
             picker_error: None,
+            failures: 0,
             picking: None,
             explorer: explorer::State::default(),
             diagrams: diagrams::State::default(),
@@ -1905,7 +1909,14 @@ impl Shell {
         let Some((pick, _)) = self.picking.take() else { return };
         match (pick, chosen) {
             (Pick::Location, chosen) => new_project::take_location(self, chosen),
-            (_, Err(why)) => self.picker_error = why,
+            (_, Err(why)) => {
+                if why.is_some() {
+                    self.failures += 1;
+                    // The newest failure is the one said.
+                    self.open_error = None;
+                }
+                self.picker_error = why;
+            }
             (Pick::Open, Ok(path)) => {
                 self.picker_error = None;
                 self.open_path(&path);
@@ -1940,6 +1951,7 @@ impl Shell {
             return;
         }
         if self.tabs.len() >= MAX_TABS {
+            self.failures += 1;
             self.open_error = Some(crate::i18n::tr("Close a project to open another"));
             return;
         }
@@ -1948,6 +1960,7 @@ impl Shell {
         let Some(host) = &self.services.projects else { return };
         self.opening = Some(host.open_on(path, self.state.branch_of(path)));
         self.open_error = None;
+        self.picker_error = None;
     }
 
     /// The answers of a save, of an opening and of closings the host was working on.
