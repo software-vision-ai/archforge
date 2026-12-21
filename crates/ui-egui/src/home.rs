@@ -16,6 +16,7 @@ use egui::{Pos2, Rect, Sense, Stroke, StrokeKind, Vec2, pos2, vec2};
 use ux::Colour;
 
 use crate::Shell;
+use crate::canvas::Refusal;
 use crate::i18n::tr;
 use crate::panels::MenuId;
 use crate::state::{RecentSort, RecentView};
@@ -160,12 +161,34 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
         // The design draws no scroll bar; a thin floating one shows while the page scrolls or the
         // pointer is near it.
         page.spacing_mut().scroll = egui::style::ScrollStyle::floating();
+        // The page ends above the notice, so its last rows and its footer scroll clear of it.
+        let notice = notice_words(shell).map(|words| (Refusal::laid_out(page.painter(), &p, &words, body.width() - 2.0 * GAP), words));
+        let covered = notice.as_ref().map_or(0.0, |(card, _)| card.size.y + 2.0 * GAP);
         egui::ScrollArea::vertical().id_salt("home.page").auto_shrink([false, false]).show(&mut page, |ui| {
             let origin = ui.max_rect().min;
-            let height = content(shell, ui, &p, origin, body.width(), body.height());
+            let height = content(shell, ui, &p, origin, body.width(), body.height() - covered) + covered;
             ui.allocate_rect(Rect::from_min_size(origin, vec2(body.width(), height)), Sense::hover());
         });
+        if let Some((card, words)) = notice {
+            let at = pos2(body.center().x - card.size.x / 2.0, body.bottom() - GAP - card.size.y);
+            let card = card.paint(page.painter(), &p, at, p.danger);
+            // Home's cards have the same fill, so its border tells it apart from one under it.
+            page.painter().rect_stroke(card, 8.0, Stroke::new(1.0, p.border), StrokeKind::Inside);
+            // A click on the card is not one on the project under it.
+            let _ = page.interact(card, page.scope_id().with("home.notice.card"), Sense::CLICK);
+            crate::widgets::announce(&page, &mut shell.registry, "home.notice", card, &words);
+        }
     });
+}
+
+/// Why the last opening failed, or why no folder picker appeared, in the host's words. Home says it
+/// on a card at the window's foot, over the page and not in it: the project was often chosen far
+/// down the page. The next opening or pick takes it away.
+fn notice_words(shell: &Shell) -> Option<String> {
+    match (&shell.open_error, &shell.picker_error) {
+        (Some(why), _) => Some(crate::i18n::fmt(&tr("The project could not be opened: {why}"), &[("why", why)])),
+        (None, why) => why.clone(),
+    }
 }
 
 /// What a control that is off says ([`crate::panels::off_words_cx`]).
@@ -397,16 +420,6 @@ fn content(shell: &mut Shell, ui: &egui::Ui, p: &Palette, origin: Pos2, width: f
         p.text_secondary,
         Some(inner),
     );
-    // Why the last opening failed: the host's words, at the right, level with the title.
-    let line = match (&shell.open_error, &shell.picker_error) {
-        (Some(why), _) => Some(crate::i18n::fmt(&tr("The project could not be opened: {why}"), &[("why", why)])),
-        (None, Some(why)) => Some(why.clone()),
-        _ => None,
-    };
-    if let Some(line) = line {
-        let g = ux::galley_rows(&paint, &line, types::CAPTION, p.danger, Some(inner.clamp(0.0, 480.0)), 2);
-        paint.galley(pos2(right - g.size().x, origin.y + 81.0), g, p.danger.into());
-    }
     let mut y = 175.0;
     // Without a Dolt there are no projects: that comes first, in the banner's place.
     if shell.dolt_missing.is_some() {

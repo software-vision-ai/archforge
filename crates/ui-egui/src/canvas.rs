@@ -201,20 +201,43 @@ fn refused_toast(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
     let edge = 16.0;
     let minimap = crate::kinds::active_kind(shell).and_then(|_| minimap_box(shell, r));
     let right = minimap.map_or(r.right() - edge, |m| m.left() - edge);
-    let width = REFUSED_TOAST.x.min(right - r.left() - edge).max(0.0);
     let paint = ui.painter();
-    let text = ux::galley_rows(paint, &words, types::SMALL, p.text, Some((width - REFUSED_TOAST_TEXT - 8.0).max(0.0)), 8);
-    let height = (text.size().y + 22.0).max(REFUSED_TOAST.y);
+    let refusal = Refusal::laid_out(paint, p, &words, right - r.left() - edge);
+    let Vec2 { x: width, y: height } = refusal.size;
     let other_toast = shell.canvas.toast.is_some() || crate::chat_delete::toast_up(shell);
     let foot = r.bottom() - REFUSED_TOAST_FOOT - if other_toast { OVER_UNDO_TOAST } else { 0.0 };
     let left = (r.center().x - width / 2.0).min(right - width).max(r.left() + edge);
-    let card = Rect::from_min_size(pos2(left, (foot - height).max(r.top() + 8.0)), vec2(width, height));
-    ux::shadow(paint, card, 8.0, p.shadow);
-    paint.rect_filled(card, 8.0, p.surface);
-    let at = pos2(card.left() + REFUSED_TOAST_TEXT, card.center().y - text.size().y / 2.0);
-    paint.circle_filled(pos2(card.left() + 17.0, at.y + types::SMALL.line / 2.0), 3.0, p.amber);
-    paint.galley(at, text, p.text.into());
+    let card = refusal.paint(paint, p, pos2(left, (foot - height).max(r.top() + 8.0)), p.amber);
     widgets::announce(ui, &mut shell.registry, "workspace.canvas.notice", card, &words);
+}
+
+/// The raised card that says why something did not happen, laid out and not yet drawn: the canvas's
+/// refused step, and on Home an opening that failed. A dot, then the words, wrapped to eight rows
+/// at most.
+pub(crate) struct Refusal {
+    text: std::sync::Arc<egui::Galley>,
+    pub(crate) size: Vec2,
+}
+
+impl Refusal {
+    /// The card for `words`, no wider than `room`.
+    pub(crate) fn laid_out(paint: &egui::Painter, p: &Palette, words: &str, room: f32) -> Refusal {
+        let width = REFUSED_TOAST.x.min(room).max(0.0);
+        let text = ux::galley_rows(paint, words, types::SMALL, p.text, Some((width - REFUSED_TOAST_TEXT - 8.0).max(0.0)), 8);
+        let height = (text.size().y + 22.0).max(REFUSED_TOAST.y);
+        Refusal { text, size: vec2(width, height) }
+    }
+
+    /// Draws the card with its top left corner at `at` and its dot in `dot`; gives its rect.
+    pub(crate) fn paint(self, paint: &egui::Painter, p: &Palette, at: Pos2, dot: ux::Colour) -> Rect {
+        let card = Rect::from_min_size(at, self.size);
+        ux::shadow(paint, card, 8.0, p.shadow);
+        paint.rect_filled(card, 8.0, p.surface);
+        let words = pos2(card.left() + REFUSED_TOAST_TEXT, card.center().y - self.text.size().y / 2.0);
+        paint.circle_filled(pos2(card.left() + 17.0, words.y + types::SMALL.line / 2.0), 3.0, dot);
+        paint.galley(words, self.text, p.text.into());
+        card
+    }
 }
 
 /// The toast at the canvas's foot: the text and Undo, gone after its frames or on Undo.

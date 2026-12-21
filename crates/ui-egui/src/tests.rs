@@ -3518,6 +3518,109 @@ fn a_failed_opening_says_why_on_home_and_a_cancelled_picker_opens_nothing() {
     assert_eq!(h.state().open_error.as_deref(), Some("The opening stopped without an answer"));
 }
 
+/// Home with twelve recent projects in `view`, in a window of `size`, scrolled to its foot.
+fn home_at_its_foot(theme: ThemeKind, view: crate::state::RecentView, size: egui::Vec2) -> (Harness<'static, Shell>, std::sync::Arc<SavingHost>) {
+    let (mut h, host) = saving_harness(None, None);
+    h.state_mut().state.theme = theme;
+    h.state_mut().state.recent_view = view;
+    for n in 0..12 {
+        h.state_mut().state.remember(&format!("Shop {n}"), &std::path::PathBuf::from(format!("/tmp/Shop {n}.archforge")), n);
+    }
+    h.set_size(size);
+    h.run_steps(2);
+    scroll_home_down(&mut h);
+    (h, host)
+}
+
+/// Turns the wheel over Home's page until it is at its foot.
+fn scroll_home_down(h: &mut Harness<'static, Shell>) {
+    let at = h.ctx.content_rect().center();
+    h.event(egui::Event::PointerMoved(at));
+    h.event(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0.0, -20_000.0),
+        phase: egui::TouchPhase::Move,
+        modifiers: egui::Modifiers::NONE,
+        source: egui::MouseWheelSource::Wheel,
+    });
+    h.run_steps(60);
+}
+
+/// Where the last frame painted `text` whole: inside the window and its clip, no line of it cut.
+fn seen_whole(h: &Harness<'static, Shell>, text: &str) -> Option<egui::Rect> {
+    let window = h.ctx.content_rect();
+    h.output().shapes.iter().find_map(|c| match &c.shape {
+        egui::Shape::Text(t) if t.galley.text() == text && !t.galley.elided => {
+            let r = egui::Rect::from_min_size(t.pos, t.galley.size());
+            (window.contains_rect(r) && c.clip_rect.contains_rect(r)).then_some(r)
+        }
+        _ => None,
+    })
+}
+
+/// The recent project whose row or card is wholly in the window and lowest in it.
+fn lowest_recent(h: &Harness<'static, Shell>) -> String {
+    let page = h.ctx.content_rect().with_min_y(crate::home::STRIP + crate::home::BAR);
+    let shown = |w: &&crate::widgets::Entry| {
+        (w.kind == "row" || w.kind == "card") && w.id.starts_with("home.recent.") && page.contains(rect_of(h, &w.id).center())
+    };
+    let entry = h.state().widgets().iter().filter(shown).max_by(|a, b| a.rect[1].total_cmp(&b.rect[1]));
+    entry.map(|w| w.id.clone()).expect("a recent project is in the window")
+}
+
+/// A recent project that cannot be opened says why where the person is looking, however far down
+/// Home is scrolled: on a card at the window's foot, whole, in the list and in the gallery.
+#[test]
+fn a_recent_project_that_cannot_be_opened_says_why_without_scrolling() {
+    use crate::state::RecentView;
+    let why = "its model tables were written by another version of Archforge, so this one cannot read them; create a new project to carry on";
+    let line = format!("The project could not be opened: {why}");
+    in_both_appearances(|theme| {
+        for view in [RecentView::List, RecentView::Gallery] {
+            for size in [egui::vec2(640.0, 400.0), egui::vec2(1280.0, 800.0), egui::vec2(1920.0, 1200.0)] {
+                let case = format!("{theme:?} {view:?} {size:?}");
+                let (mut h, host) = home_at_its_foot(theme, view, size);
+                let project = lowest_recent(&h);
+                click_id(&mut h, &project);
+                h.run_steps(2);
+                let (_, tx) = host.opens.lock().unwrap().pop().unwrap_or_else(|| panic!("{case}: {project} opens"));
+                tx.send(Err(crate::CreateError::Failed { detail: why.into() })).unwrap();
+                h.run_steps(4);
+                assert!(seen_whole(&h, &line).is_some(), "{case}: {:?}", painted(&h));
+                // The next opening takes it away.
+                h.state_mut().open_path(std::path::Path::new("/tmp/Shop 1.archforge"));
+                h.run_steps(2);
+                assert!(!painted(&h).contains(&line), "{case}: said until the next opening");
+            }
+        }
+    });
+}
+
+/// The card with the reason hides nothing for good and passes no click on: Home scrolls until its
+/// last recent project and its footer are clear of the card, and a click on the card opens no
+/// project under it.
+#[test]
+fn the_reason_on_home_leaves_the_page_in_reach_and_takes_its_own_clicks() {
+    use crate::state::RecentView;
+    in_both_appearances(|theme| {
+        for view in [RecentView::List, RecentView::Gallery] {
+            let (mut h, host) = home_at_its_foot(theme, view, egui::vec2(1280.0, 800.0));
+            h.state_mut().open_error = Some("the folder is gone".into());
+            h.run_steps(2);
+            // Before the page is scrolled on, the card stands over the recent projects.
+            let card = rect_of(&h, "home.notice");
+            click(&mut h, card.center());
+            h.run_steps(2);
+            assert!(host.opens.lock().unwrap().is_empty(), "{theme:?} {view:?}: a click on the card opens nothing");
+            scroll_home_down(&mut h);
+            let card = rect_of(&h, "home.notice");
+            for id in ["home.recent.11", "home.footer.help"] {
+                assert!(rect_of(&h, id).bottom() <= card.top(), "{theme:?} {view:?}: {id} is clear of the card");
+            }
+        }
+    });
+}
+
 #[test]
 fn opening_from_the_workspace_says_it_waits_and_why_it_failed_and_keeps_the_project() {
     let (mut h, host) = saving_harness(Some(commerce()), Some("/tmp/Broken.archforge"));
