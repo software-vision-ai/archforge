@@ -1910,7 +1910,11 @@ impl Shell {
         match (pick, chosen) {
             (Pick::Location, chosen) => new_project::take_location(self, chosen),
             (_, Err(why)) => {
-                self.failures += u64::from(why.is_some());
+                if why.is_some() {
+                    self.failures += 1;
+                    // The newest failure is the one said.
+                    self.open_error = None;
+                }
                 self.picker_error = why;
             }
             (Pick::Open, Ok(path)) => {

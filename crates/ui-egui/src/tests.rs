@@ -3864,6 +3864,52 @@ fn a_reason_said_again_starts_at_its_first_row() {
     });
 }
 
+/// The card says the newest failure: a folder pick that fails takes the place of a failed opening,
+/// as an opening takes that of a failed pick. A pick called off says nothing, and leaves the reason
+/// shown where the person had read to.
+#[test]
+fn the_newest_failure_is_the_one_home_says() {
+    let (opening, picker) = ("the project could not be read ".repeat(24), "no folder picker could be shown ".repeat(24));
+    let (opening, picker) = (opening.trim(), picker.trim());
+    // The top of the reason that ends with `why` as drawn, if it is.
+    let top = |h: &Harness<'static, Shell>, why: &str| {
+        h.output().shapes.iter().find_map(|c| match &c.shape {
+            egui::Shape::Text(t) if t.galley.text().ends_with(why) => Some(t.pos.y),
+            _ => None,
+        })
+    };
+    in_both_appearances(|theme| {
+        for size in [TINY, egui::vec2(1280.0, 800.0)] {
+            let case = format!("{theme:?} {size:?}");
+            let (mut h, host) = home_at_its_foot(theme, crate::state::RecentView::List, size);
+            let open = |h: &mut Harness<'static, Shell>| {
+                h.state_mut().open_path(std::path::Path::new("/tmp/Shop 1.archforge"));
+                let (_, tx) = host.opens.lock().unwrap().pop().expect("it opens");
+                tx.send(Err(crate::CreateError::Failed { detail: opening.into() })).unwrap();
+                h.run_steps(2);
+            };
+            let pick = |h: &mut Harness<'static, Shell>, answer: crate::Picked| {
+                let (tx, rx) = std::sync::mpsc::channel();
+                tx.send(answer).unwrap();
+                h.state_mut().picking = Some((crate::Pick::Open, rx));
+                h.run_steps(2);
+            };
+            open(&mut h);
+            let first = top(&h, opening).expect("the opening's reason");
+            let card = rect_of(&h, "home.notice");
+            wheel(&mut h, card.center(), -20_000.0);
+            let read_to = top(&h, opening);
+            assert!(read_to < Some(first), "{case}: read on");
+            pick(&mut h, crate::Picked::Nothing);
+            assert_eq!(top(&h, opening), read_to, "{case}: a pick called off leaves it");
+            pick(&mut h, crate::Picked::Unavailable(picker.into()));
+            assert_eq!((top(&h, opening), top(&h, picker)), (None, Some(first)), "{case}: the pick's reason, from its first row");
+            open(&mut h);
+            assert_eq!((top(&h, opening), top(&h, picker)), (Some(first), None), "{case}: the opening's again");
+        }
+    });
+}
+
 /// The card with the reason hides nothing for good and passes no click on: Home scrolls until its
 /// last recent project and its footer are clear of the card, and a click on the card opens no
 /// project under it.
