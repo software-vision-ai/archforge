@@ -73,8 +73,8 @@ a version is and how to save one with a description.
 - On Home, **Recent projects** lists the last twelve projects you opened. Choose one to open it;
   it comes back with the diagrams you had open and the view you left them in.
 - When a project can't be opened from Home, a card at the bottom of the window says why, however far
-  down you have scrolled. A long reason scrolls in the card. The card stays until you next open a
-  project.
+  down you have scrolled. A long reason scrolls in the card, with the wheel or with **Page Up** and
+  **Page Down**. The card stays until you close it with its **×** or **Esc**, or next open a project.
 - To open a project that is not in the list, choose **Browse files** on the **Open a project** card,
   or **+ Open project…** in the strip at the very top, and pick the project's `.archforge` folder.
 - A project holding diagrams of a kind Archforge does not support, such as the UML class diagrams

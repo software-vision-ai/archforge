@@ -342,6 +342,7 @@ home-cannot-open	row	home.recent.1
 home-cannot-open	button	home.recent.1.more
 home-cannot-open	row	home.recent.2
 home-cannot-open	status	home.notice
+home-cannot-open	button	home.notice.close
 new-project	button	home.header.account
 new-project	button	home.header.help
 new-project	field	home.header.search

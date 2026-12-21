@@ -41,8 +41,8 @@ structure-diagrams batch; the diagram's id at hand as `D`.
   `result` objects: equal is PASS. `$V shot after-reopen` for the picture.
 - Refused opening (SR-5): with the project closed, rename its `project/.dolt` folder in the run's
   HOME, `app_scroll` Home down and click its row. `$V app ui.inspect '{}'` lists `home.notice`
-  inside the window, and `$V shot` shows the reason on the card. Repeat after `home.recent.grid`,
-  then rename the folder back.
+  inside the window, and `$V shot` shows the reason on the card. `home.notice.close` takes the card
+  away, and so does Escape. Repeat after `home.recent.grid`, then rename the folder back.
 
 ## Gotchas
 

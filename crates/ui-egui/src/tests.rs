@@ -3534,8 +3534,8 @@ fn home_at_its_foot(theme: ThemeKind, view: crate::state::RecentView, size: egui
 
 /// Turns the wheel over Home's page until it is at its foot.
 fn scroll_home_down(h: &mut Harness<'static, Shell>) {
-    let at = h.ctx.content_rect().center();
-    wheel(h, at, -20_000.0);
+    let page = h.ctx.content_rect().with_min_y(crate::home::STRIP + crate::home::BAR);
+    wheel(h, page.center(), -20_000.0);
 }
 
 /// Turns the wheel by `dy` points with the pointer at `at`, and lets the scrolling settle.
@@ -3656,6 +3656,156 @@ fn a_reason_longer_than_its_card_scrolls_in_it() {
         let (at, before) = (rect_of(&h, "home.notice").center(), rect_of(&h, "home.recent.11"));
         wheel(&mut h, at, -20_000.0);
         assert!(rect_of(&h, "home.recent.11").top() < before.top(), "{theme:?}: the page moves");
+    });
+}
+
+/// The smallest window the card is tested in: the narrowest and shortest one zoomed in to 300%.
+const TINY: egui::Vec2 = egui::vec2(214.0, 150.0);
+
+/// Home's own controls in view and where each stands, but for the card with the reason.
+fn home_controls(h: &Harness<'static, Shell>) -> Vec<(String, [f32; 4])> {
+    let own = |w: &&crate::widgets::Entry| w.id.starts_with("home.") && !w.id.starts_with("home.notice");
+    h.state().widgets().iter().filter(own).map(|w| (w.id.clone(), w.rect)).collect()
+}
+
+/// The card's close button and Escape take it away in a window of any size, short ones where the
+/// card leaves less than a row of the page clear among them. Then the page is what it was before:
+/// each control where it stood, and a project the card stood over opens again.
+#[test]
+fn the_reason_on_home_closes_and_gives_the_page_back() {
+    use crate::state::RecentView;
+    let why = "a folder on the way to the project could not be read ".repeat(16);
+    in_both_appearances(|theme| {
+        for view in [RecentView::List, RecentView::Gallery] {
+            for size in [TINY, egui::vec2(320.0, 200.0), egui::vec2(640.0, 400.0), egui::vec2(1280.0, 800.0)] {
+                for by_key in [false, true] {
+                    let case = format!("{theme:?} {view:?} {size:?} by key {by_key}");
+                    let (mut h, host) = home_at_its_foot(theme, view, size);
+                    // Off the foot, where the page is longer while the card is up.
+                    let page = egui::Rect::from_min_max(egui::pos2(0.0, crate::home::STRIP + crate::home::BAR), size.to_pos2());
+                    // The part in view of a recent project, once one shows enough of itself to click.
+                    let project = |h: &Harness<'static, Shell>| {
+                        let of = |w: &&crate::widgets::Entry| w.id.starts_with("home.recent.") && (w.kind == "row" || w.kind == "card");
+                        let shown = h.state().widgets().iter().filter(of).map(|w| rect_of(h, &w.id).intersect(page));
+                        shown.filter(|r| r.height() > 20.0).max_by(|a, b| a.top().total_cmp(&b.top()))
+                    };
+                    wheel(&mut h, page.center(), 150.0);
+                    for _ in 0..20 {
+                        if project(&h).is_some() {
+                            break;
+                        }
+                        wheel(&mut h, page.center(), 20.0);
+                    }
+                    let under = project(&h).unwrap_or_else(|| panic!("{case}: a project is in view, {:?}", home_controls(&h)));
+                    let before = home_controls(&h);
+                    h.state_mut().open_error = Some(why.trim().into());
+                    h.state_mut().picker_error = Some("no folder picker here".into());
+                    h.run_steps(2);
+                    let card = rect_of(&h, "home.notice");
+                    assert!(card.contains_rect(rect_of(&h, "home.notice.close")), "{case}: the button is on the card");
+                    if by_key {
+                        key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+                    } else {
+                        click_id(&mut h, "home.notice.close");
+                    }
+                    h.run_steps(2);
+                    assert!(!has_id(&h, "home.notice"), "{case}: closed, with nothing older said in its place");
+                    assert_eq!((&h.state().open_error, &h.state().picker_error), (&None, &None), "{case}");
+                    assert!(host.opens.lock().unwrap().is_empty(), "{case}: closing opens nothing");
+                    assert_eq!(home_controls(&h), before, "{case}: the page as it was");
+                    click(&mut h, under.center());
+                    h.run_steps(2);
+                    assert_eq!(host.opens.lock().unwrap().len(), 1, "{case}: the project at {under:?} opens");
+                }
+            }
+        }
+    });
+}
+
+/// By the keyboard alone, in the smallest window: Page Down and Page Up read a long reason to its
+/// end and back without moving the page, Tab still reaches what it reaches without the card, and
+/// the card's button with it, and an Escape for a menu or the search leaves the card.
+#[test]
+fn the_reason_on_home_is_read_and_closed_by_the_keyboard() {
+    let why = "a folder on the way to the project could not be read ".repeat(16);
+    let line = format!("The project could not be opened: {}", why.trim());
+    let words = |h: &Harness<'static, Shell>| {
+        let drawn = h.output().shapes.iter().find_map(|c| match &c.shape {
+            egui::Shape::Text(t) if t.galley.text() == line => Some((egui::Rect::from_min_size(t.pos, t.galley.size()), c.clip_rect)),
+            _ => None,
+        });
+        drawn.expect("the reason is drawn")
+    };
+    // Every control Tab stops at, in order, until it comes round.
+    let stops = |h: &mut Harness<'static, Shell>| -> Vec<egui::Id> {
+        let mut out = Vec::new();
+        for _ in 0..200 {
+            key(h, egui::Key::Tab, egui::Modifiers::NONE);
+            let Some(id) = h.ctx.memory(|m| m.focused()) else { continue };
+            if out.contains(&id) {
+                return out;
+            }
+            out.push(id);
+        }
+        panic!("Tab does not come round: {}", out.len());
+    };
+    in_both_appearances(|theme| {
+        for size in [TINY, egui::vec2(640.0, 400.0)] {
+            let case = format!("{theme:?} {size:?}");
+            let (mut h, _host) = home_at_its_foot(theme, crate::state::RecentView::List, size);
+            let bare = stops(&mut h);
+            h.state_mut().open_error = Some(why.trim().into());
+            h.run_steps(2);
+            let with_card = stops(&mut h);
+            let lost: Vec<_> = bare.iter().filter(|id| !with_card.contains(id)).collect();
+            assert!(lost.is_empty(), "{case}: Tab still reaches them all, but for {lost:?}");
+            let close = h.ctx.memory(|m| m.focused());
+            assert!(close.is_some() && with_card.len() > bare.len(), "{case}: and the card's button");
+            let still = home_controls(&h);
+            let mut pages = 0;
+            loop {
+                let (all, through) = words(&h);
+                if through.bottom() + 1.0 >= all.bottom() {
+                    break;
+                }
+                key(&mut h, egui::Key::PageDown, egui::Modifiers::NONE);
+                h.run_steps(60);
+                let (now, _) = words(&h);
+                assert!(now.top() < all.top() && all.top() - now.top() < through.height(), "{case}: on by less than what shows");
+                pages += 1;
+                assert!(pages < 100, "{case}: the end is reached");
+            }
+            assert!(pages > 0, "{case}: the reason did not fit");
+            for _ in 0..pages {
+                key(&mut h, egui::Key::PageUp, egui::Modifiers::NONE);
+                h.run_steps(60);
+            }
+            let (all, through) = words(&h);
+            assert!(through.top() <= all.top(), "{case}: back at the first row");
+            assert_eq!(home_controls(&h), still, "{case}: the page stays");
+            // An Escape that closes something over Home is that thing's.
+            h.state_mut().panels.menu = Some(crate::home::RECENT_SORT);
+            h.run_steps(2);
+            key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+            assert!(h.state().panels.menu.is_none() && has_id(&h, "home.notice"), "{case}: the menu's Escape");
+            h.state_mut().about = Some(Default::default());
+            h.run_steps(2);
+            key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+            assert!(h.state().about.is_none() && has_id(&h, "home.notice"), "{case}: About's Escape");
+            if has_id(&h, "home.header.search") {
+                click_id(&mut h, "home.header.search");
+                h.run_steps(2);
+                key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+                assert!(has_id(&h, "home.notice"), "{case}: the search's Escape");
+            }
+            for held in NOT_ALONE {
+                key(&mut h, egui::Key::Escape, held);
+                assert!(has_id(&h, "home.notice"), "{case}: Escape with {held:?}");
+            }
+            key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+            h.run_steps(2);
+            assert!(!has_id(&h, "home.notice"), "{case}: Escape alone closes it");
+        }
     });
 }
 
