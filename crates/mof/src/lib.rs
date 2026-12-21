@@ -6,6 +6,7 @@
 //! Generated code (one crate per metamodel) brings the typed slabs and the `Reflect` for each
 //! metaclass; this crate knows no metamodel of its own. Pure: it builds for the portable target.
 
+pub mod claims;
 pub mod compare;
 mod id;
 pub mod meta;

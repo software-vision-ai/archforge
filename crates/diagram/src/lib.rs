@@ -8,6 +8,7 @@
 
 mod advances;
 pub mod arrange;
+pub mod claims;
 pub mod commands;
 pub mod defaults;
 pub mod figure;

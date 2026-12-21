@@ -4,13 +4,15 @@
 #![cfg(unix)]
 #![allow(clippy::unwrap_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use archforge_dolt::{Dolt, Home, ServerOptions};
-use archforge_mof::rows;
-use archforge_mof::{Store, Uuid};
+use archforge_mof::claims::{Claim, Key};
+use archforge_mof::{DataKind, PropId, Store, TypeRef, Uuid};
+use archforge_mof::{rows, toy};
 use archforge_notations::Session;
 use archforge_project::{EARLIER_MODELS, Error, MOST_UNKNOWN_KINDS, ModelSchema, Project, SafeBranch, timestamp};
 use mysql::prelude::Queryable;
@@ -98,7 +100,7 @@ fn ids(start: u64) -> Box<dyn FnMut() -> Uuid + Send> {
 fn schema() -> ModelSchema {
     let universe = archforge_notations::fake::NOTATIONS.store(ids(0)).unwrap().universe().clone();
     let (tables, junctions) = archforge_notations::fake::NOTATIONS.storage();
-    ModelSchema::new(&universe, tables, junctions).unwrap()
+    ModelSchema::new(&universe, tables, junctions, &archforge_notations::fake::NOTATIONS.claims()).unwrap()
 }
 
 fn run(s: &mut Session, cmd: &str, p: Json) -> String {
@@ -165,7 +167,7 @@ fn a_saved_model_opens_again_identical_and_the_unsaved_state_follows() {
     // lacks reads as empty.
     let held: i64 = c.query_first("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'project'").unwrap().unwrap();
     let used = written.tables.iter().filter(|t| !t.is_empty()).count() + written.junctions.iter().filter(|j| !j.is_empty()).count();
-    assert_eq!(held as usize, used + 2, "the tables used, the settings and the list of the tables used");
+    assert_eq!(held as usize, used + 4, "the tables used, the settings, the list of the tables used, the elements and what may exist once");
     // The packet limit is the one the server is started with.
     let packet: u64 = c.query_first("SELECT @@max_allowed_packet").unwrap().unwrap();
     assert_eq!(packet, archforge_dolt::MAX_PACKET as u64);
@@ -178,6 +180,17 @@ fn working(project: &Project) -> mysql::Conn {
     let mut c = project.server().connect().unwrap();
     c.query_drop("USE project").unwrap();
     c
+}
+
+/// The foreign key to the elements that each column has, by its table and its name.
+fn held_by(c: &mut mysql::Conn) -> BTreeMap<(String, String), String> {
+    let rows: Vec<(String, String, String)> = c
+        .query(
+            "SELECT table_name, column_name, constraint_name FROM information_schema.key_column_usage
+             WHERE table_schema = 'project' AND referenced_table_name = 'model_part' AND referenced_column_name = 'id'",
+        )
+        .unwrap();
+    rows.into_iter().map(|(table, column, name)| ((table, column), name)).collect()
 }
 
 /// The hash of the project's last commit.
@@ -345,6 +358,8 @@ fn a_version_from_before_an_upgrade_reads_as_the_upgrade_leaves_it() {
     // As an earlier Archforge saved it: later columns (one optional, two that a new object fills),
     // a list table and the list of the tables in use all missing, and a row the fills must reach.
     let mut c = working(&project);
+    let style = held_by(&mut c).remove(&("diagram_diagram".into(), "style".into())).expect("a diagram's style is held");
+    c.query_drop(format!("ALTER TABLE diagram_diagram DROP FOREIGN KEY `{style}`")).unwrap();
     c.query_drop("ALTER TABLE diagram_diagram DROP COLUMN `style`").unwrap();
     c.query_drop("ALTER TABLE diagram_style DROP COLUMN `avoid`").unwrap();
     c.query_drop("ALTER TABLE diagram_style DROP COLUMN `routing`").unwrap();
@@ -472,6 +487,9 @@ fn a_project_of_an_earlier_archforge_gets_the_columns_and_tables_added_since() {
     // last columns: one optional, two that a new object fills), and a list table, missing.
     let mut c = project.server().connect().unwrap();
     c.query_drop("USE project").unwrap();
+    let references = held_by(&mut c);
+    let style = &references[&("diagram_diagram".to_string(), "style".to_string())];
+    c.query_drop(format!("ALTER TABLE diagram_diagram DROP FOREIGN KEY `{style}`")).unwrap();
     c.query_drop("ALTER TABLE diagram_diagram DROP COLUMN `style`").unwrap();
     c.query_drop("ALTER TABLE diagram_style DROP COLUMN `avoid`").unwrap();
     c.query_drop("ALTER TABLE diagram_style DROP COLUMN `routing`").unwrap();
@@ -492,6 +510,11 @@ fn a_project_of_an_earlier_archforge_gets_the_columns_and_tables_added_since() {
     assert_eq!(filled, (0, 0));
     let held: String = c.query_first("SELECT `value` FROM settings WHERE `key` = 'model_schema'").unwrap().unwrap();
     assert_eq!(held, schema.fingerprint(), "the fingerprint is the current one");
+    // The column that refers to an element comes with its foreign key, named as a new project's.
+    let mut expected = references;
+    expected.retain(|(table, _), _| table != "core_model_skill");
+    assert_eq!(held_by(&mut c), expected);
+    c.query_drop("UPDATE diagram_diagram SET style = UNHEX('00000000000000000000000000000def')").expect_err("a style that is no element is refused");
     // The tables it held are the ones in use; the one it lacked is not.
     let in_use: i64 = c.query_first("SELECT COUNT(*) FROM model_tables WHERE name IN ('diagram_style', 'core_model_skill')").unwrap().unwrap();
     assert_eq!(in_use, 1);
@@ -1075,4 +1098,277 @@ fn a_branch_is_prepared_and_read_on_its_own() {
     let kept: Option<String> = c.query_first("SELECT `value` FROM settings WHERE `key` = 'model_schema'").unwrap();
     assert!(kept.is_some(), "the fingerprint went to the branch checked");
     project.close().unwrap();
+}
+
+/// One row for every table and one entry for every list of the model, every reference among them to
+/// the first table's row.
+fn one_of_each(schema: &ModelSchema) -> rows::Rows {
+    use rows::Cell;
+    let universe = archforge_notations::fake::NOTATIONS.universe().unwrap();
+    let mut next = ids(0);
+    let id: Vec<Uuid> = schema.tables().iter().map(|_| next()).collect();
+    let value = |p: PropId| match universe.prop(p).unwrap().ty {
+        TypeRef::Data(d) => match universe.data_type(d).unwrap().kind {
+            DataKind::String => Cell::Text("x".into()),
+            DataKind::Boolean => Cell::Bool(true),
+            DataKind::Real => Cell::Real(1.0),
+            _ => Cell::Int(1),
+        },
+        _ => Cell::Id(id[0]),
+    };
+    rows::Rows {
+        tables: schema
+            .tables()
+            .iter()
+            .zip(&id)
+            .map(|(t, id)| vec![t.columns.iter().map(|c| c.prop.map_or(Cell::Id(*id), value)).collect()])
+            .collect(),
+        junctions: schema.junctions().iter().map(|j| vec![(id[0], 0, value(j.prop))]).collect(),
+    }
+}
+
+/// Every element has one row in one table, and every column that holds an element's id is a foreign
+/// key to it, by what the database says of its columns: a list's owner and its entries too. One that
+/// names no element is refused, and so is an element's removal while something names it.
+#[test]
+fn every_reference_to_an_element_is_a_foreign_key() {
+    let env = Env::new("held");
+    let schema = schema();
+    let project = Project::create(&env.dolt, &env.opts(), &env.base.join("Projects"), "Held", "test", &timestamp(1_761_670_800)).unwrap();
+    project.prepare_model(&schema).unwrap();
+    let written = one_of_each(&schema);
+    project.write_model(&schema, &written).unwrap();
+    assert!(project.commit("Saved").unwrap());
+    let mut c = working(&project);
+    let of_an_element: BTreeSet<(String, String)> = c
+        .query(
+            "SELECT table_name, column_name FROM information_schema.columns
+             WHERE table_schema = 'project' AND column_type = 'binary(16)' AND column_name <> 'id'
+             AND table_name NOT LIKE 'chat%' AND table_name NOT IN ('model_part', 'model_claim')",
+        )
+        .unwrap()
+        .into_iter()
+        .collect();
+    let held: BTreeSet<(String, String)> = held_by(&mut c).into_keys().collect();
+    assert_eq!(held, of_an_element);
+    assert!(schema.junctions().iter().all(|j| held.contains(&(j.name.to_string(), "owner".to_string()))), "every list was made");
+    for (table, column) in &held {
+        let refused = c.query_drop(format!("UPDATE `{table}` SET `{column}` = UNHEX('00000000000000000000000000000abc')"));
+        assert!(refused.is_err_and(|e| e.to_string().contains("Foreign key violation")), "{table}.{column}");
+    }
+    let parts: BTreeSet<Vec<u8>> = c.query("SELECT id FROM model_part").unwrap().into_iter().collect();
+    assert_eq!(parts.len(), schema.tables().len(), "one row for every element");
+    let refused = c.query_drop("DELETE FROM model_part").expect_err("elements that others name");
+    assert!(refused.to_string().contains("Foreign key violation"), "{refused}");
+    drop(c);
+    // Everything goes at once all the same, and comes back.
+    let none =
+        rows::Rows { tables: written.tables.iter().map(|_| Vec::new()).collect(), junctions: written.junctions.iter().map(|_| Vec::new()).collect() };
+    project.write_model(&schema, &none).unwrap();
+    assert_eq!(project.read_model(&schema).unwrap(), none);
+    project.write_model(&schema, &written).unwrap();
+    assert_eq!(project.read_model(&schema).unwrap(), written);
+    assert!(!project.has_unsaved().unwrap());
+    project.close().unwrap();
+}
+
+/// A write touches only the rows that differ from those the project holds, in the tables of the
+/// lists as in the others, and an edit written and undone leaves nothing unsaved.
+#[test]
+fn only_the_rows_that_differ_are_written_and_an_undone_edit_leaves_nothing_unsaved() {
+    let env = Env::new("differ");
+    let schema = schema();
+    let project = Project::create(&env.dolt, &env.opts(), &env.base.join("Projects"), "Differ", "test", &timestamp(1_761_670_800)).unwrap();
+    project.prepare_model(&schema).unwrap();
+    let mut s = model();
+    let sales = run(&mut s, "sketch.package.add", json!({ "name": "sales" }));
+    let order = run(&mut s, "sketch.class.add", json!({ "package": sales, "name": "Order" }));
+    run(&mut s, "sketch.attribute.add", json!({ "class": order, "name": "id" }));
+    let base = rows_of(s.doc(), &schema);
+    project.write_model(&schema, &base).unwrap();
+    assert!(project.commit("Saved").unwrap());
+    // On a branch of its own, every change of a row of the model leaves a line behind.
+    working(&project).query_drop("CALL DOLT_BRANCH('watched')").unwrap();
+    project.set_current_branch(SafeBranch::typed("watched").unwrap());
+    let mut c = project.server().connect().unwrap();
+    c.query_drop("USE `project/watched`").unwrap();
+    c.query_drop("CREATE TABLE touched (n INT NOT NULL PRIMARY KEY AUTO_INCREMENT, what VARCHAR(100) NOT NULL)").unwrap();
+    let mut tables: Vec<String> = c.query("SELECT name FROM model_tables").unwrap();
+    assert!(tables.iter().any(|t| t == "sketch_class_owned_attribute"), "{tables:?}");
+    tables.extend(["model_part".to_string(), "model_claim".to_string()]);
+    for table in &tables {
+        for (n, change) in ["insert", "update", "delete"].iter().enumerate() {
+            c.query_drop(format!(
+                "CREATE TRIGGER t{n}_{table} AFTER {change} ON {table} FOR EACH ROW INSERT INTO touched (what) VALUES ('{change} {table}')"
+            ))
+            .unwrap();
+        }
+    }
+    let touched = |c: &mut mysql::Conn| {
+        let mut what: Vec<String> = c.query("SELECT what FROM touched").unwrap();
+        c.query_drop("DELETE FROM touched").unwrap();
+        what.sort();
+        what
+    };
+    project.write_model(&schema, &base).unwrap();
+    assert_eq!(touched(&mut c), Vec::<String>::new(), "the same rows again");
+    let lists = ["sketch_class_feature", "sketch_class_owned_attribute"];
+    let expected = |rows: &[(&str, &str)]| {
+        let mut what: Vec<String> = rows.iter().map(|(change, table)| format!("{change} {table}")).collect();
+        what.sort();
+        what
+    };
+    run(&mut s, "sketch.attribute.add", json!({ "class": order, "name": "total" }));
+    project.write_model(&schema, &rows_of(s.doc(), &schema)).unwrap();
+    let of = ["model_part", "model_claim", "sketch_property"].into_iter().chain(lists);
+    let of: Vec<&str> = of.collect();
+    assert_eq!(touched(&mut c), expected(&of.iter().map(|t| ("insert", *t)).collect::<Vec<_>>()), "an attribute more");
+    s.undo().unwrap();
+    project.write_model(&schema, &rows_of(s.doc(), &schema)).unwrap();
+    assert_eq!(touched(&mut c), expected(&of.iter().map(|t| ("delete", *t)).collect::<Vec<_>>()), "and undone");
+    let mut renamed = base.clone();
+    let class = schema.tables().iter().position(|t| t.name == "sketch_class").unwrap();
+    let name = schema.tables()[class].columns.iter().position(|col| col.name == "name").unwrap();
+    let row = renamed.tables[class].iter_mut().find(|row| row[0] == rows::Cell::Id(Uuid::parse(&order).unwrap())).unwrap();
+    row[name] = rows::Cell::Text("Purchase".into());
+    project.write_model(&schema, &renamed).unwrap();
+    let of = [("update", "sketch_class"), ("update", "model_part"), ("delete", "model_claim"), ("insert", "model_claim")];
+    assert_eq!(touched(&mut c), expected(&of), "another name");
+    drop(c);
+    // The same on main, where nothing watches.
+    project.set_current_branch(SafeBranch::default());
+    s.redo().unwrap();
+    project.write_model(&schema, &rows_of(s.doc(), &schema)).unwrap();
+    assert!(project.has_unsaved().unwrap());
+    s.undo().unwrap();
+    project.write_model(&schema, &rows_of(s.doc(), &schema)).unwrap();
+    assert!(!project.has_unsaved().unwrap());
+    project.close().unwrap();
+}
+
+/// A project saved before its elements had a table of their own is refused as made for other
+/// tables and left as it is: under an earlier Archforge's fingerprint, though its tables could take
+/// every column they lack, and without a fingerprint.
+#[test]
+fn a_project_saved_before_its_elements_were_held_is_refused_and_left_as_it_is() {
+    let env = Env::new("before-parts");
+    let schema = schema();
+    let project = saved_project(&env, &schema);
+    let mut c = working(&project);
+    for ((table, _), name) in held_by(&mut c) {
+        c.query_drop(format!("ALTER TABLE `{table}` DROP FOREIGN KEY `{name}`")).unwrap();
+    }
+    c.query_drop("DROP TABLE model_part, model_claim").unwrap();
+    let earlier = "UPDATE settings SET `value` = ? WHERE `key` = 'model_schema'";
+    for fingerprint in EARLIER_MODELS {
+        c.exec_drop(earlier, (fingerprint,)).unwrap();
+        commit_all(&mut c, "Saved by an earlier Archforge");
+        let before = untouched(&project);
+        let refused = project.prepare_model(&schema).expect_err("its elements have no table");
+        assert!(matches!(&refused, Error::OtherModel { found, .. } if found == fingerprint), "{refused:?}");
+        assert_eq!(untouched(&project), before, "{fingerprint}");
+    }
+    c.query_drop("DELETE FROM settings WHERE `key` = 'model_schema'").unwrap();
+    commit_all(&mut c, "Saved without a fingerprint");
+    let before = untouched(&project);
+    assert!(matches!(project.prepare_model(&schema), Err(Error::OtherModel { .. })));
+    assert_eq!(untouched(&project), before, "without a fingerprint");
+    drop(c);
+    project.close().unwrap();
+}
+
+/// A project that lost the table of what may exist once is damaged: it is neither read nor written,
+/// so a merge is never left without it.
+#[test]
+fn a_project_without_what_holds_it_together_is_neither_read_nor_written() {
+    let env = Env::new("no-claims");
+    let schema = schema();
+    let project = saved_project(&env, &schema);
+    let written = project.read_model(&schema).unwrap();
+    let mut c = working(&project);
+    c.query_drop("RENAME TABLE model_claim TO kept").unwrap();
+    for refused in [project.read_model(&schema).err(), project.write_model(&schema, &written).err()] {
+        assert!(matches!(&refused, Some(Error::Damaged { why, .. }) if why.contains("model_claim")), "{refused:?}");
+    }
+    c.query_drop("RENAME TABLE kept TO model_claim").unwrap();
+    assert_eq!(project.read_model(&schema).unwrap(), written);
+    drop(c);
+    project.close().unwrap();
+}
+
+/// Don't save takes away the tables made since the last save, whose rows refer to each other's, and
+/// the rows go there again.
+#[test]
+fn tables_first_used_since_a_save_go_with_dont_save() {
+    let env = Env::new("dont-save");
+    let schema = schema();
+    let project = Project::create(&env.dolt, &env.opts(), &env.base.join("Projects"), "Tables", "test", &timestamp(1_761_670_800)).unwrap();
+    project.prepare_model(&schema).unwrap();
+    let base = rows_of(archforge_notations::fake::NOTATIONS.new_project_session("Tables", ids(1 << 30)).unwrap().doc(), &schema);
+    project.write_model(&schema, &base).unwrap();
+    assert!(project.commit("Saved").unwrap());
+    let more = rows_of(model().doc(), &schema);
+    for _ in 0..2 {
+        project.write_model(&schema, &more).unwrap();
+        assert_eq!(project.read_model(&schema).unwrap(), more);
+        project.discard("2026-01-01T00:00:00.000Z").unwrap();
+        assert_eq!(project.read_model(&schema).unwrap(), base);
+        assert!(!project.has_unsaved().unwrap());
+    }
+    project.close().unwrap();
+}
+
+/// Two elements that claim the same, as rows written past the commands may, never stop a write:
+/// both keep the claim on their own rows, and the one of the lower id has it until its name is
+/// another.
+#[test]
+fn two_elements_that_claim_the_same_are_written_and_one_has_the_claim() {
+    let env = Env::new("claimed-twice");
+    let schema = schema();
+    let project = saved_project(&env, &schema);
+    let mut rows = project.read_model(&schema).unwrap();
+    let class = schema.tables().iter().position(|t| t.name == "sketch_class").unwrap();
+    let name = schema.tables()[class].columns.iter().position(|c| c.name == "name").unwrap();
+    let id = |row: &[rows::Cell]| if let rows::Cell::Id(id) = &row[0] { *id } else { panic!("a class without an id") };
+    let (low, high) = (0, 1);
+    rows.tables[class].sort_by_key(|row| id(row));
+    let (first, second) = (id(&rows.tables[class][low]), id(&rows.tables[class][high]));
+    let claimed = |project: &Project| -> Vec<(Vec<u8>, Vec<u8>)> {
+        let query = "SELECT p.id, c.part FROM model_part p JOIN model_claim c ON c.claim = p.claim WHERE p.id IN (?, ?) ORDER BY p.id";
+        working(project).exec(query, (first.0.to_vec(), second.0.to_vec())).unwrap()
+    };
+    let (one, other) = (first.0.to_vec(), second.0.to_vec());
+    assert_eq!(claimed(&project), [(one.clone(), one.clone()), (other.clone(), other.clone())]);
+    rows.tables[class][low][name] = rows::Cell::Text("ORDER".into());
+    rows.tables[class][high][name] = rows::Cell::Text("Order".into());
+    project.write_model(&schema, &rows).unwrap();
+    assert_eq!(claimed(&project), [(one.clone(), one.clone()), (other.clone(), one.clone())], "whatever the case of the names");
+    rows.tables[class][low][name] = rows::Cell::Text("Purchase".into());
+    project.write_model(&schema, &rows).unwrap();
+    assert_eq!(claimed(&project), [(one.clone(), one), (other.clone(), other)], "each its own again");
+    project.close().unwrap();
+}
+
+/// A rule of what may exist once that the tables cannot answer is refused with its reason as the
+/// schema is made, never left out of the claims: a class without a table, a property its class does
+/// not store, and two rules under one word, whose claims would be taken for each other's. Every
+/// rule is part of the fingerprint, as the projects written under it hold its claims.
+#[test]
+fn a_claim_the_tables_cannot_hold_is_refused() {
+    let fake = &archforge_notations::fake::NOTATIONS;
+    let universe = fake.universe().unwrap();
+    let made = |more: &[Claim]| {
+        let ((tables, junctions), mut claims) = (fake.storage(), fake.claims());
+        claims.elements.extend(more);
+        ModelSchema::new(&universe, tables, junctions, &claims)
+    };
+    const ONE: Claim = Claim { of: "general", classes: &[toy::GENERALIZATION], key: &[Key::Owner, Key::One(toy::GENERALIZATION_GENERAL)] };
+    let refused = |claims: &[Claim]| made(claims).err().expect("refused");
+    assert!(refused(&[ONE, ONE]).contains("two rules claim the \"general\""));
+    assert!(refused(&[Claim { key: &[Key::One(toy::CLASS_IS_ABSTRACT)], ..ONE }]).contains("sketch_generalization does not hold"));
+    assert!(refused(&[Claim { classes: &[toy::ELEMENT], ..ONE }]).contains("Element is claimed and has no table"));
+    let fingerprint = |claims: &[Claim]| made(claims).unwrap().fingerprint().to_string();
+    assert_eq!(fingerprint(&[]), schema().fingerprint());
+    let others = BTreeSet::from([fingerprint(&[]), fingerprint(&[ONE]), fingerprint(&[Claim { key: &[Key::Owner], ..ONE }])]);
+    assert_eq!(others.len(), 3, "another rule, another fingerprint");
 }

@@ -18,6 +18,7 @@ use std::sync::Arc;
 
 use archforge_diagram::default_diagram_binding::{DEFAULT_DIAGRAM, OWNER_ELEMENT};
 use archforge_diagram::{DiagramView, Notation, OpenProblem, ProjectView};
+use archforge_mof::claims::{Claim, Claims, Listed};
 use archforge_mof::rows::{Account, Cell, Halted, Rows};
 use archforge_mof::schema::{Junction, Table};
 use archforge_mof::{ClassId, CompositeSlabs, Frozen, MetaError, Metamodel, NameKind, Slabs, Store, Universe, Uuid};
@@ -38,6 +39,10 @@ pub struct Part {
     /// the check a project gets as it opens ([`Notations::name_kind`]); none for names that never clash
     /// there.
     pub name_kind: fn(ClassId) -> Option<NameKind>,
+    /// What else may exist once among its elements, and among the entries of its lists, for the
+    /// tables to refuse a merge that brings two ([`Notations::claims`]).
+    pub claims: &'static [Claim],
+    pub listed: &'static [Listed],
     /// The control methods its notation answers through the shell's agent hook (ADR 0006), listed
     /// beside its command table, so the command-line tool offers them before Archforge runs and
     /// the shell finds the notation of a method by this list; none for a part that answers none.
@@ -61,6 +66,8 @@ const SHARED: &[Part] = &[
         // Skills share the model's one list but are named uniquely per subject, by their own rule
         // (`archforge_core::skills::first_duplicate`).
         name_kind: |c| if c == archforge_core::SKILL { None } else { ONE_KIND },
+        claims: archforge_core::skills::CLAIMS,
+        listed: &[],
         methods: &[],
     },
     Part {
@@ -73,6 +80,8 @@ const SHARED: &[Part] = &[
         // A diagram's name is a label: two diagrams may be named alike, as `diagram.add`, `diagram.rename`
         // and a package's own diagram, named like its package, let them be (AR-208).
         name_kind: |c| if c == archforge_diagram::DIAGRAM { None } else { ONE_KIND },
+        claims: archforge_diagram::claims::CLAIMS,
+        listed: archforge_diagram::claims::LISTED,
         methods: &[],
     },
 ];
@@ -89,6 +98,8 @@ const ER_AND_UML: &[Part] = &[
         junctions: archforge_er::JUNCTIONS,
         // ER's own rule, the one its commands ask too (AR-209).
         name_kind: archforge_er::names::kind,
+        claims: archforge_er::claims::CLAIMS,
+        listed: &[],
         // ER answers no control method of its own.
         methods: &[],
     },
@@ -101,6 +112,8 @@ const ER_AND_UML: &[Part] = &[
         junctions: archforge_uml::JUNCTIONS,
         // UML's own rule, the one its commands ask too.
         name_kind: archforge_uml::names::kind,
+        claims: archforge_uml::claims::CLAIMS,
+        listed: &[],
         methods: archforge_uml::methods::METHODS,
     },
 ];
@@ -440,6 +453,17 @@ impl Notations {
         let tables = self.parts().flat_map(|n| n.tables).copied().collect();
         let junctions = self.parts().flat_map(|n| n.junctions).copied().collect();
         (tables, junctions)
+    }
+
+    /// What may exist once in a project's model, every part's rules: what the host claims in the
+    /// tables of [`Notations::storage`], so that a merge never brings two of it.
+    pub fn claims(&self) -> Claims {
+        let classes = self.parts().flat_map(|n| n.tables).map(|t| t.class);
+        Claims {
+            names: classes.filter_map(|c| Some((c, self.name_kind(c)?))).collect(),
+            elements: self.parts().flat_map(|n| n.claims).copied().collect(),
+            entries: self.parts().flat_map(|n| n.listed).copied().collect(),
+        }
     }
 
     /// Refused when any of `diagrams` is of a kind none of the notations knows, naming them all.

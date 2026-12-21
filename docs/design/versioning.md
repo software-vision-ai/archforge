@@ -63,9 +63,15 @@ Short file names: `lib.rs` is `crates/ui-egui/src/lib.rs` unless a path says oth
   after 300 ms of quiet (`apps/archforge/src/projects.rs`, `write_waiting`). A model that can't be
   turned into rows fails like a write: it stays waiting with the reason, Save and closing say it, and it
   is tried again with the next change or Save.
-- `Project::write_model` replaces every row of every model table in one transaction, with no commit
-  (`crates/project/src/model.rs:247-312`). The same rows written again leave `dolt_status` empty
-  (`crates/project/tests/model.rs`; measured).
+- `Project::write_model` compares the model's rows with those its tables hold and writes the ones that
+  differ in one transaction, with no commit (`crates/project/src/writing.rs`). The same rows written
+  again write nothing and leave `dolt_status` empty (`crates/project/tests/model.rs`).
+- With them it writes two tables that make a merge in Dolt whole or refused
+  (`crates/project/src/held.rs`): `model_part`, one row for every element, which every reference to an
+  element and every list's owner is a foreign key to; and `model_claim`, one row for everything that
+  may exist once, such as a name in its owner or a diagram's type. A merge that would keep a reference
+  to an element the other branch removed, or two of what may exist once, is refused and changes
+  nothing.
 - So the Dolt working set is the current work.
 
 ### Save
@@ -88,7 +94,7 @@ One line of commits, four kinds:
 |---|---|---|---|
 | Dolt's root | The server's own identity | `Initialize data repository` (measured) | none |
 | Creation | `Archforge` | `Create the project` | `settings` (`crates/project/src/lib.rs:369-376`) |
-| **Save** | `Archforge` | `Saved <time>` | Every changed table but the chat tables: model and list tables (diagrams and skills included), `model_tables`, `settings` |
+| **Save** | `Archforge` | `Saved <time>` | Every changed table but the chat tables: model and list tables (diagrams and skills included), `model_part`, `model_claim`, `model_tables`, `settings` |
 | Chat | `Archforge chat`, `chat@localhost` | `Chat N: turn n`, `Conversations kept…` | The seven chat tables, and `settings` when the format raise is its only change (`crates/project/src/chat.rs:915-932`) |
 
 `prepare_model` runs after the creation commit (`projects.rs:298`), so no commit holds a model before the
@@ -120,7 +126,7 @@ back a deleted conversation (`chat.rs:1535-1570`). What Dolt gives us, measured:
 | `DOLT_BRANCH('-m')` and `'-D'` on `main` | Refused: it is the default branch |
 | `DOLT_BRANCH('-d', name)` | Refused while any other session is on the branch, by its database or by a checkout, and only then unless merged. `-D` skips both; no flag skips only the second (measured on 2.7.7, and so in 2.7.5's source) |
 | Trigger on a branch | Not visible from `main`'s `information_schema` |
-| A new branch at `HEAD` before the first Save | Holds only what the creation commit holds: no `model_tables`, no fingerprint |
+| A new branch at `HEAD` before the first Save | Holds only what the creation commit holds: no `model_tables`, `model_part` or `model_claim`, no fingerprint |
 
 What `read_model` (`model.rs:318-394`) must change to read history:
 

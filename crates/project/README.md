@@ -24,8 +24,23 @@ is looked at in two queries, whatever the number of tables. A project whose mode
 earlier Archforge's is brought up to date when it opens, but only by adding the columns that come
 after the ones a table has, empty or holding what a new object holds. A table
 Archforge does not know, columns it does not write, or a list table of another shape keep the
-project refused, unchanged. Opening refuses a project whose database holds triggers,
+project refused, unchanged, and so does the lack of the two tables below: a project saved before
+they came (0.16.0 and earlier) is made anew. Opening refuses a project whose database holds triggers,
 stored procedures or events, since Archforge's writes would set them off.
+
+Dolt merges two branches row by row, so the tables themselves refuse what would not open. `model_part`
+has one row for every element, by its id: every column and every list that refers to an element, and
+every list's owner, is a foreign key to it, found from the metamodels, tag entries included. A merge
+in which one branch removes what the other refers to is refused. `model_claim` has one row for
+everything that may exist once, keyed by a digest of what it is, with the element that has it: a name
+among elements of one kind in one owner, an object's slot for a feature, an element on a diagram, a
+diagram's type, one relationship of a kind between the same two. The rules come from the crates that
+own the lists (`archforge_mof::claims`, composed by `Notations::claims`). Two branches that each make
+one conflict in its row. The claim stands on the element's row of `model_part` too, so a rename on one
+branch and a move on the other conflict there. Both tables are made with the first preparation,
+written with the model's rows, and part of its fingerprint. A write compares the model's rows with
+those the tables hold and writes only the ones that differ, so an edit and its undo leave nothing
+unsaved, but for a table first used in between (`model_tables` only grows).
 
 The project's conversations (AR-206; the signed-off schema is `docs/design/chat-storage.md`) live in
 seven tables of its own, `chat` and `chat_*`, outside the model's tables and fingerprint; no model
@@ -50,6 +65,7 @@ model.
 | `Project::{settings, path, server, close}` | the open project's facts, its server, and closing it |
 | `Settings` | format, name, created by, created at |
 | `timestamp` | `pub fn timestamp(unix_seconds: u64) -> String` (RFC 3339, UTC) |
+| `ModelSchema::{new, tables, junctions, fingerprint, references}` | a model's tables and list tables, with what may exist once in them (a rule the tables cannot hold is refused); `references`: each column that refers to an element, after its table |
 | `Project::{prepare_model, write_model, read_model, has_unsaved, commit}` | the model's tables; Save commits every changed table but the conversations' |
 | `Project::check_branch_settings` | what `check_branch` checks first, writing nothing: the branch's database is usable, its settings read cleanly, and it holds no triggers, procedures or events |
 | `Project::{unknown_diagram_kinds, branch_named}`, `MOST_UNKNOWN_KINDS` | the kinds of a branch's diagrams outside the known ones, at most `MOST_UNKNOWN_KINDS`, read raw from `diagram_diagram.kind` on every shape it has had, as UTF-8 text whatever its character set and cut to 256 bytes, before the project is prepared and writing nothing (no table, no diagrams; a generated `kind` is damaged, as the shape check finds it; held while a rename is unclear); the branch a stored name means, only looked up: what a host checks before an opening writes anything |

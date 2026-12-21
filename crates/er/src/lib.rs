@@ -5,6 +5,7 @@
 //! its diagrams are the diagram metamodel's, with the ER policy in [`ErNotation`]. Pure: builds for
 //! the portable target.
 
+pub mod claims;
 pub mod commands;
 pub mod figures;
 mod generated;

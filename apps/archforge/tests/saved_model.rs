@@ -8,6 +8,7 @@
 #![cfg(unix)]
 #![allow(clippy::unwrap_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
@@ -103,7 +104,7 @@ fn ids(start: u64) -> Box<dyn FnMut() -> Uuid + Send> {
 fn schema() -> ModelSchema {
     let universe = archforge_notations::NOTATIONS.store(ids(0)).unwrap().universe().clone();
     let (tables, junctions) = archforge_notations::NOTATIONS.storage();
-    ModelSchema::new(&universe, tables, junctions).unwrap()
+    ModelSchema::new(&universe, tables, junctions, &archforge_notations::NOTATIONS.claims()).unwrap()
 }
 
 /// Runs the command `cmd` with `p` on `s`, failing the test on a refusal, and gives the id it
@@ -172,9 +173,12 @@ fn a_change_of_the_model_tables_keeps_the_fingerprint_it_had() {
     // one: projects of this build must stay upgradable by the next.
     assert_eq!(schema().fingerprint(), CURRENT, "the model's tables changed: add {CURRENT} to EARLIER_MODELS, then update CURRENT");
     assert!(!EARLIER_MODELS.contains(&CURRENT));
+    // The tables of the last Archforge whose projects held no table of the elements: none of those
+    // is brought up to date.
+    assert!(!EARLIER_MODELS.contains(&"3afa5109a47ff478"));
 }
 
-const CURRENT: &str = "3afa5109a47ff478";
+const CURRENT: &str = "846ed0df7125f22e";
 
 /// The fingerprint of the tables of the Archforge that held ER alone (before UML joined).
 const ER_ALONE: &str = "8c7ee9a29f10f219";
@@ -659,10 +663,10 @@ fn type_tags(st: &Store) -> Vec<(String, Vec<String>)> {
 }
 
 /// AR-956: two branches retype one object diagram, to class on one and to package on the other,
-/// and Dolt merges them row by row without a conflict. The merged project opens, lists the
-/// diagram under both type tags and reports it; the diagram reads as the first of its kind's types
-/// listed, class, until its type is set again. Before, the class change only took the diagram off
-/// its object tag, so the merge kept the package change and lost the class change unseen.
+/// each in a tag the other leaves alone. A diagram's one type is claimed, so Dolt refuses the second
+/// merge and changes nothing: neither change is lost unseen. Rows that hold both types all the same
+/// open: the diagram is listed under both type tags and reported; it reads as the first of its
+/// kind's types listed, class, until its type is set again.
 #[test]
 fn two_retypes_of_one_diagram_merged_are_reported_and_never_one_kept_unseen() {
     let env = Env::new("retypes-merged");
@@ -675,10 +679,10 @@ fn two_retypes_of_one_diagram_merged_are_reported_and_never_one_kept_unseen() {
         run(&mut s, "diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": shop, "name": name, "type": ty }))
     };
     // Each type has its tag in the base, so each branch lists the diagram in a tag the other leaves
-    // alone and the rows do not conflict.
+    // alone and no list conflicts.
     let orders = typed("Orders", "object");
     typed("Stock", "object");
-    typed("Layers", "package");
+    let layers = typed("Layers", "package");
     typed("Classes", "class");
     let base = rows_of(s.doc(), &schema);
     project.write_model(&schema, &base).unwrap();
@@ -689,7 +693,16 @@ fn two_retypes_of_one_diagram_merged_are_reported_and_never_one_kept_unseen() {
         });
     }
     merge(&project, "to-class").unwrap();
-    merge(&project, "to-package").expect("the two retypes merge without a conflict");
+    let mut merged = project.read_model(&schema).unwrap();
+    assert_eq!(stops(&project, "main", "to-package"), (BTreeSet::from(["model_claim".to_string()]), BTreeSet::new()));
+    merge(&project, "to-package").expect_err("a diagram has one type");
+    assert_eq!(project.read_model(&schema).unwrap(), merged, "the refused merge changed nothing");
+    // The rows such a merge gave before: the diagram in the package tag's list too.
+    let listed = schema.junctions().iter().position(|j| j.name == "core_tag_element").unwrap();
+    let entry = |id: &str| rows::Cell::Id(Uuid::parse(id).unwrap());
+    let package = merged.junctions[listed].iter().find(|(_, _, d)| *d == entry(&layers)).unwrap().0;
+    merged.junctions[listed].push((package, 1, entry(&orders)));
+    project.write_model(&schema, &merged).unwrap();
     let merged = project.read_model(&schema).unwrap();
     project.close().unwrap();
     let mut opened = archforge_notations::NOTATIONS.session_from_rows_diagnosed(&merged, ids(1 << 42), |_| {}).expect("the merged project opens");
@@ -802,8 +815,8 @@ fn two_branches_values_of_one_attribute_never_merge_unseen() {
 /// AR-953: a diagram's choice to show a value's type is one tag under an id of its own, so it comes
 /// back as a project is saved and opened again, and two branches that each make it merge into one
 /// tag. A branch that makes the tag of another value stops on a conflict in the Model's list of tags,
-/// so no choice is lost unseen. One that cleared a value whose type main shows merges, and the project
-/// opens with the other types still shown (the value and its type are gone).
+/// so no choice is lost unseen. So does one that cleared a value whose type main shows, on the tag's
+/// entry: the value it names would be gone.
 #[test]
 fn the_types_a_diagram_shows_are_saved_and_merge_to_one_tag() {
     let env = Env::new("slot-types");
@@ -853,14 +866,11 @@ fn the_types_a_diagram_shows_are_saved_and_merge_to_one_tag() {
     assert_eq!((tag(back.doc()), rows(&mut back)), (2, json!(["age : Integer = 42", "height : Integer = 180"])));
     let project = Project::open(&env.dolt, &env.opts(), &path).unwrap();
     project.prepare_model(&schema).unwrap();
-    merge(&project, "cleared").expect("a value cleared on one branch and its type shown on main merge");
-    let merged = project.read_model(&schema).unwrap();
+    let shown = project.read_model(&schema).unwrap();
+    assert_eq!(stops(&project, "main", "cleared"), (BTreeSet::new(), BTreeSet::from(["core_tag_element".to_string()])));
+    merge(&project, "cleared").expect_err("a value cleared on one branch, its type shown on main");
+    assert_eq!(project.read_model(&schema).unwrap(), shown, "the refused merge changed nothing");
     project.close().unwrap();
-    let cleared = json!(["height : Integer = 180"]);
-    let mut opened = archforge_notations::NOTATIONS.session_from_rows(&merged, ids(1 << 45)).expect("the merged project opens");
-    assert_eq!((tag(opened.doc()), rows(&mut opened)), (2, cleared.clone()));
-    let mut back = save_and_reopen(&env, &schema, &path, opened.doc(), "Cleared").expect("saved, it opens again");
-    assert_eq!((tag(back.doc()), rows(&mut back)), (2, cleared));
 }
 
 /// AR-953: two branches that each hide the type of another value merge, and both stay hidden. In
@@ -1253,5 +1263,402 @@ fn a_version_from_before_a_package_move_keeps_its_owner_and_appearances() {
         [(sales, Area::Model, ChangeKind::Changed), (billing, Area::Model, ChangeKind::Changed), (placed, Area::Diagram, ChangeKind::Added)]
     );
     assert_eq!(untouched(&project), before, "reading a version and the work changes nothing");
+    project.close().unwrap();
+}
+
+/// Every column that holds an element's id, a list's owner and entries among them, refers to the
+/// table of the elements, in every table of the app's notations: told by the tables' own
+/// description of what they store, with no exception. That each of these is a foreign key in the
+/// database is the project store's own (archforge-project's tests).
+#[test]
+fn every_reference_to_an_element_is_held() {
+    let schema = schema();
+    let mut expected = BTreeSet::new();
+    for t in schema.tables() {
+        expected.extend(t.columns.iter().filter(|c| c.prop.is_some() && c.sql.starts_with("BINARY(16)")).map(|c| (t.name, c.name)));
+    }
+    let single = expected.len();
+    for j in schema.junctions() {
+        expected.insert((j.name, "owner"));
+        if j.reference {
+            expected.insert((j.name, "value"));
+        }
+    }
+    assert!(single > 0 && expected.contains(&("core_tag_element", "value")), "the entries of a tag among them");
+    assert_eq!(schema.references().collect::<BTreeSet<_>>(), expected);
+}
+
+/// A project of its own named `name`, `base` saved in it as its first version.
+fn project_of(env: &Env, schema: &ModelSchema, name: &str, base: &rows::Rows) -> Project {
+    let project = Project::create(&env.dolt, &env.opts(), &env.base.join("Projects"), name, "test", &timestamp(1_761_670_800)).unwrap();
+    project.prepare_model(schema).unwrap();
+    project.write_model(schema, base).unwrap();
+    assert!(project.commit("Base").unwrap());
+    project
+}
+
+/// The elements the merge tests change, by the names they go by here.
+type Named = BTreeMap<&'static str, String>;
+
+/// A change a branch makes: a command and what it takes.
+type Edit = (&'static str, Json);
+
+/// The model two branches of the merge tests start from: packages with classes, an object with a
+/// value, diagrams with and without a type (every type has a diagram of its own beside), a note, a
+/// profile, a template, and a schema of tables.
+fn workshop() -> (Session, Named) {
+    let mut s = archforge_notations::NOTATIONS.new_project_session("Workshop", ids(0)).unwrap();
+    let mut o = Named::new();
+    let top = run(&mut s, "uml.package.add", json!({ "name": "Top" }));
+    for name in ["P", "Q", "R"] {
+        o.insert(name, run(&mut s, "uml.package.add", json!({ "parent": top, "name": name })));
+    }
+    for name in ["A", "B", "C", "D"] {
+        o.insert(name, run(&mut s, "uml.class.add", json!({ "package": o["P"], "name": name })));
+    }
+    o.insert("Moves", run(&mut s, "uml.class.add", json!({ "package": o["R"], "name": "Moves" })));
+    o.insert("Face", run(&mut s, "uml.interface.add", json!({ "package": o["R"], "name": "Face" })));
+    o.insert("Template", run(&mut s, "uml.class.add", json!({ "package": o["R"], "name": "Template" })));
+    run(&mut s, "uml.template-parameter.add", json!({ "classifier": o["Template"], "name": "T", "kind": "class" }));
+    for name in ["age", "height"] {
+        run(&mut s, "uml.attribute.add", json!({ "class": o["A"], "name": name, "type": "Integer" }));
+    }
+    o.insert("don", run(&mut s, "uml.object.add", json!({ "package": o["R"], "name": "don", "classifiers": [o["A"]] })));
+    run(&mut s, "uml.slot.set", json!({ "object": o["don"], "feature": "age", "values": ["42"] }));
+    let structure = archforge_uml::STRUCTURE_DIAGRAM;
+    for (name, ty) in [("Classes", "class"), ("Typed", "class"), ("Packages", "package"), ("Objects", "object")] {
+        o.insert(name, run(&mut s, "diagram.add", json!({ "kind": structure, "element": top, "name": name, "type": ty })));
+    }
+    o.insert("Untyped", run(&mut s, "diagram.add", json!({ "kind": structure, "element": top, "name": "Untyped" })));
+    for (name, element, x) in [("seen don", "don", 0), ("seen A", "A", 400), ("seen B", "B", 800)] {
+        o.insert(name, run(&mut s, "diagram.place", json!({ "diagram": o["Objects"], "element": o[element], "x": x })));
+    }
+    o.insert("knows", run(&mut s, "uml.association.add", json!({ "from": o["A"], "to": o["B"], "name": "knows" })));
+    o.insert("note", run(&mut s, "diagram.note", json!({ "diagram": o["Objects"], "text": "Look" })));
+    for name in ["Applied", "Other"] {
+        o.insert(name, run(&mut s, "uml.profile.add", json!({ "name": name })));
+    }
+    o.insert("Entity", run(&mut s, "uml.stereotype.add", json!({ "profile": o["Applied"], "name": "Entity", "extends": ["Class"] })));
+    run(&mut s, "uml.profile.apply", json!({ "package": top, "profile": o["Applied"] }));
+    let schema = run(&mut s, "er.schema.add", json!({ "name": "shop" }));
+    for (table, key, column) in [("t1", "t1 key", "t1 more"), ("t2", "t2 key", "t2 more"), ("t3", "t3 key", "t3 more")] {
+        o.insert(table, run(&mut s, "er.entity.add", json!({ "schema": schema, "name": table })));
+        o.insert(key, run(&mut s, "er.attribute.add", json!({ "entity": o[table], "name": "id", "type": "BIGINT", "primary_key": true })));
+        o.insert(column, run(&mut s, "er.attribute.add", json!({ "entity": o[table], "name": "more", "type": "TEXT" })));
+    }
+    (s, o)
+}
+
+/// Makes `edits` on `s`, a package command with the revision it is made at.
+fn make(s: &mut Session, edits: &[Edit]) {
+    for (command, p) in edits {
+        let mut p = p.clone();
+        if command.starts_with("uml.package-") {
+            p["expected_revision"] = json!({ "history": s.history(), "revision": s.revision() });
+        }
+        run(s, command, p);
+    }
+}
+
+/// The tables that stop a merge of `from` into `into`: those whose rows conflict, and those the
+/// merge would leave with a reference to no element. None when it goes through. The branches stay as
+/// they are.
+fn stops(project: &Project, into: &str, from: &str) -> (BTreeSet<String>, BTreeSet<String>) {
+    let mut c = project.server().connect().unwrap();
+    c.query_drop(format!("USE `project/{into}`")).unwrap();
+    c.query_drop("SET autocommit = 0").unwrap();
+    c.query_drop(format!("CALL DOLT_MERGE('--no-commit', '{from}')")).unwrap();
+    let conflicts = c.query("SELECT `table` FROM dolt_conflicts").unwrap().into_iter().collect();
+    let missing = c.query("SELECT `table` FROM dolt_constraint_violations").unwrap().into_iter().collect();
+    c.query_drop("ROLLBACK").unwrap();
+    (conflicts, missing)
+}
+
+/// What is claimed on `branch`, each claim with the element that has it.
+fn claims_on(project: &Project, branch: &str) -> BTreeMap<Vec<u8>, Uuid> {
+    let mut c = project.server().connect().unwrap();
+    c.query_drop(format!("USE `project/{branch}`")).unwrap();
+    let rows: Vec<(Vec<u8>, Vec<u8>)> = c.query("SELECT claim, part FROM model_claim").unwrap();
+    rows.into_iter().map(|(claim, part)| (claim, Uuid(part.try_into().unwrap()))).collect()
+}
+
+/// The model's rows on `branch`.
+fn rows_on(project: &Project, schema: &ModelSchema, branch: &str) -> rows::Rows {
+    project.set_current_branch(SafeBranch::typed(branch).unwrap());
+    let rows = project.read_model(schema).unwrap();
+    project.set_current_branch(SafeBranch::default());
+    rows
+}
+
+/// Merges `from` into a copy of `into`, so both branches stay as they are: the merged rows, or
+/// Dolt's refusal, which changed nothing.
+fn merged(project: &Project, schema: &ModelSchema, into: &str, from: &str) -> Result<rows::Rows, String> {
+    let copy = format!("{into}-takes-{from}");
+    project.run_on_branch(into, &format!("CALL DOLT_BRANCH('{copy}', '{into}')")).unwrap();
+    let before = rows_on(project, schema, &copy);
+    let merged = project.run_on_branch(&copy, &format!("CALL DOLT_MERGE('--author', 'Test <test@example.invalid>', '-m', 'Merged', '{from}')"));
+    let after = rows_on(project, schema, &copy);
+    if merged.is_err() {
+        assert!(after == before, "the refused merge of {from} into {into} changed something");
+    }
+    merged.map(|()| after)
+}
+
+/// Pairs of branches that Dolt merged into a project Archforge did not open, or with something
+/// missing: one takes away what the other refers to. Each is refused in both directions because a
+/// reference would name no element, and no list both branches wrote to stops it: without the
+/// references it would go through. (A diagram's other type is its claim's to refuse as well.)
+#[test]
+fn a_merge_that_would_leave_a_reference_to_no_element_is_refused() {
+    let env = Env::new("merge-missing");
+    let schema = schema();
+    let (s, o) = workshop();
+    let base = rows_of(s.doc(), &schema);
+    let project = project_of(&env, &schema, "Missing", &base);
+    let remove = |what: &str| ("element.remove", json!({ "ids": [o[what]] }));
+    let drop_diagram = |what: &str| ("diagram.remove", json!({ "diagram": o[what] }));
+    let retype = |diagram: &str, ty: &str| ("diagram.set-type", json!({ "diagram": o[diagram], "type": ty }));
+    let show_values = |diagram: &str| ("uml.stereotype.show-values", json!({ "diagram": o[diagram], "show": true }));
+    let show_type = ("uml.slot.show-type", json!({ "diagram": o["Objects"], "object": o["don"], "feature": "age", "show": true }));
+    let pairs: Vec<(&str, Edit, Vec<Edit>)> = vec![
+        ("a class / placed on a diagram", remove("D"), vec![("diagram.place", json!({ "diagram": o["Classes"], "element": o["D"] }))]),
+        ("a class / the type of an attribute", remove("D"), vec![("uml.attribute.add", json!({ "class": o["B"], "name": "d", "type": o["D"] }))]),
+        ("a class / a generalization to it", remove("D"), vec![("uml.generalization.add", json!({ "specific": o["B"], "general": o["D"] }))]),
+        (
+            "a column / an index on it",
+            ("er.attribute.remove", json!({ "attribute": o["t1 more"] })),
+            vec![("er.index.add", json!({ "entity": o["t1"], "columns": [{ "attribute": o["t1 more"] }], "name": "ix" }))],
+        ),
+        ("a package / a class added into it", remove("Q"), vec![("uml.class.add", json!({ "package": o["Q"], "name": "New" }))]),
+        ("a package / a class moved into it", remove("Q"), vec![("uml.class.move", json!({ "class": o["Moves"], "package": o["Q"] }))]),
+        (
+            "a package / a diagram of it",
+            remove("Q"),
+            vec![("diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": o["Q"], "name": "Of Q" }))],
+        ),
+        ("a diagram / its first type", drop_diagram("Untyped"), vec![retype("Untyped", "package")]),
+        ("a diagram / another type", drop_diagram("Typed"), vec![retype("Typed", "package")]),
+        ("a diagram without a type / its stereotype values", drop_diagram("Untyped"), vec![show_values("Untyped")]),
+        ("a diagram with a type / its stereotype values", drop_diagram("Typed"), vec![show_values("Typed")]),
+        ("a value emptied / its type shown", ("uml.slot.clear", json!({ "object": o["don"], "feature": "age" })), vec![show_type.clone()]),
+        ("an object / the type of its value shown", remove("don"), vec![show_type]),
+    ];
+    for ((n, (what, gone, refers)), from) in pairs.iter().enumerate().zip((40..).map(|n| 1u64 << 40 | n << 20)) {
+        let (one, other) = (format!("gone-{n}"), format!("refers-{n}"));
+        edit_on_branch(&project, &schema, &one, &base, from, |s| make(s, std::slice::from_ref(gone)));
+        edit_on_branch(&project, &schema, &other, &base, from + (1 << 10), |s| make(s, refers));
+        for (into, from) in [(&one, &other), (&other, &one)] {
+            let (conflicts, missing) = stops(&project, into, from);
+            assert!(!missing.is_empty(), "{what}: {from} into {into}");
+            assert!(conflicts.iter().all(|table| table == "model_claim"), "{what}: {from} into {into}: {conflicts:?} stop it too");
+            merged(&project, &schema, into, from).expect_err(what);
+        }
+    }
+    project.close().unwrap();
+}
+
+/// Pairs of branches that each make one of what may exist once. The claim stops the merge in both
+/// directions: the two rows of one claim conflict, whether or not a list both branches wrote to
+/// conflicts beside it. Of the pairs marked so no list does, so without the claim they would merge.
+#[test]
+fn a_merge_that_would_leave_two_of_what_may_exist_once_is_refused() {
+    let env = Env::new("merge-twice");
+    let schema = schema();
+    let (s, o) = workshop();
+    let base = rows_of(s.doc(), &schema);
+    let project = project_of(&env, &schema, "Twice", &base);
+    let rename = |class: &str, name: &str| ("uml.class.rename", json!({ "class": o[class], "name": name }));
+    let class = |name: &str| ("uml.class.add", json!({ "package": o["P"], "name": name }));
+    let skill = |subject: Option<&str>, name: &str| {
+        let mut p = json!({ "name": name, "description": "How", "body": "So." });
+        if let Some(subject) = subject {
+            p["subject"] = json!(o[subject]);
+        }
+        ("skill.add", p)
+    };
+    let check = |table: &str, name: &str| ("er.check.add", json!({ "entity": o[table], "expression": "more <> ''", "name": name }));
+    let key =
+        |command: &'static str, table: &str, column: &str, name: &str| (command, json!({ "entity": o[table], "columns": [o[column]], "name": name }));
+    let index = ("er.index.add", json!({ "entity": o["t2"], "columns": [{ "attribute": o["t2 more"] }], "name": "RULE" }));
+    let foreign = ("er.foreign-key.add", json!({ "entity": o["t2"], "references": o["t3"], "columns": [o["t2 key"]], "name": "Rule" }));
+    let place = |element: &str, x: f64| ("diagram.place", json!({ "diagram": o["Classes"], "element": o[element], "x": x }));
+    let retype = |diagram: &str, ty: &str| ("diagram.set-type", json!({ "diagram": o[diagram], "type": ty }));
+    let supertype = |table: &str| ("er.generalization.add", json!({ "supertype": o[table], "subtype": o["t3"] }));
+    let slot = ("uml.slot.set", json!({ "object": o["don"], "feature": "height", "values": ["180"] }));
+    let link = ("diagram.link-note", json!({ "diagram": o["Objects"], "note": o["note"], "target": o["seen A"] }));
+    let import = ("uml.package-import.add", json!({ "importing_package": o["P"], "imported_package": o["Q"], "visibility": "public" }));
+    let bind = ("uml.template-binding.add", json!({ "bound": o["A"], "template": o["Template"], "arguments": { "T": o["B"] } }));
+    let line = ("diagram.connect", json!({ "diagram": o["Objects"], "source": o["seen A"], "target": o["seen B"], "element": o["knows"] }));
+    let twice = |edit: Edit| [edit.clone(), edit];
+    const ALONE: bool = true;
+    // What there would be two of, the table of the first branch's, and what each branch does.
+    let pairs: Vec<(&str, &str, [Edit; 2], bool)> = vec![
+        ("a name renamed to and added", "uml_class", [rename("A", "New"), class("New")], ALONE),
+        ("a name renamed to and added in another case", "uml_class", [rename("A", "New"), class("NEW")], ALONE),
+        ("a name two are renamed to", "uml_class", [rename("A", "New"), rename("B", "New")], ALONE),
+        ("a name added", "uml_class", [class("New"), class("New")], false),
+        ("a skill's name for one subject", "core_skill", [skill(Some("P"), "Naming"), skill(Some("P"), "naming")], false),
+        ("a skill's name for the model", "core_skill", [skill(None, "Naming"), skill(None, "naming")], false),
+        ("a check's name in two tables", "er_check_constraint", [check("t1", "rule"), check("t2", "Rule")], ALONE),
+        ("a check's name an index has", "er_check_constraint", [check("t1", "rule"), index], ALONE),
+        ("a unique constraint's name a foreign key has", "er_unique_constraint", [key("er.unique.add", "t1", "t1 more", "rule"), foreign], ALONE),
+        ("a primary key's name a check has", "er_primary_key", [key("er.primary-key.set", "t1", "t1 key", "rule"), check("t2", "rule")], ALONE),
+        ("an object's slot for a feature", "uml_slot", twice(slot), false),
+        ("an element shown on a diagram", "diagram_node", [place("C", 0.0), place("C", 300.0)], false),
+        ("a relationship's line on a diagram", "diagram_edge", twice(line), false),
+        ("a diagram's type, its first", "core_tag", [retype("Untyped", "class"), retype("Untyped", "package")], ALONE),
+        ("a diagram's type, another", "core_tag", [retype("Typed", "object"), retype("Typed", "package")], ALONE),
+        ("a table's supertype", "er_generalization", [supertype("t1"), supertype("t2")], false),
+        ("a generalization", "uml_generalization", twice(("uml.generalization.add", json!({ "specific": o["A"], "general": o["B"] }))), false),
+        (
+            "an interface realization",
+            "uml_interface_realization",
+            twice(("uml.realization.add", json!({ "class": o["A"], "interface": o["Face"] }))),
+            false,
+        ),
+        ("a dependency", "uml_dependency", twice(("uml.dependency.add", json!({ "client": o["A"], "supplier": o["B"] }))), false),
+        ("a package import", "uml_package_import", twice(import), false),
+        (
+            "a package merge",
+            "uml_package_merge",
+            twice(("uml.package-merge.add", json!({ "receiving_package": o["P"], "merged_package": o["Q"] }))),
+            false,
+        ),
+        (
+            "a profile application",
+            "uml_profile_application",
+            twice(("uml.profile.apply", json!({ "package": o["P"], "profile": o["Other"] }))),
+            false,
+        ),
+        ("a template binding", "uml_template_binding", twice(bind), false),
+        ("a stereotype on an element", "core_link", twice(("uml.stereotype.apply", json!({ "element": o["A"], "stereotype": o["Entity"] }))), false),
+        ("a note's link to its target", "diagram_edge", twice(link), false),
+    ];
+    for ((n, (what, table, edits, alone)), from) in pairs.iter().enumerate().zip((40..).map(|n| 1u64 << 40 | n << 20)) {
+        let branches = [format!("one-{n}"), format!("other-{n}")];
+        for ((branch, edit), from) in branches.iter().zip(edits).zip([from, from + (1 << 10)]) {
+            edit_on_branch(&project, &schema, branch, &base, from, |s| make(s, std::slice::from_ref(edit)));
+        }
+        // The claim itself, as each branch stored it: one row, another element in it.
+        let [ours, theirs] = [&branches[0], &branches[1]].map(|branch| claims_on(&project, branch));
+        let mut rivals = ours.iter().filter(|(claim, part)| theirs.get(*claim).is_some_and(|other| other != *part));
+        let first = rows_on(&project, &schema, &branches[0]);
+        let at = schema.tables().iter().position(|t| t.name == *table).unwrap();
+        let of_the_table = |part: &Uuid| first.tables[at].iter().any(|row| row[0] == rows::Cell::Id(*part));
+        assert!(rivals.any(|(_, part)| of_the_table(part)), "{what}: no claim of a {table} is on both branches");
+        for (into, from) in [(&branches[0], &branches[1]), (&branches[1], &branches[0])] {
+            let (conflicts, _) = stops(&project, into, from);
+            assert!(conflicts.contains("model_claim"), "{what}: {from} into {into}: {conflicts:?}");
+            assert_eq!(conflicts.iter().all(|table| table.starts_with("model_")), *alone, "{what}: {from} into {into}: {conflicts:?}");
+            merged(&project, &schema, into, from).expect_err(what);
+        }
+    }
+    project.close().unwrap();
+}
+
+/// What may exist twice is not claimed: two diagrams of one name, elements of different kinds of
+/// one name, one name in two packages, an element on two diagrams, and one element's relationships
+/// to two others.
+#[test]
+fn what_two_branches_may_both_make_is_claimed_by_neither() {
+    let env = Env::new("merge-both");
+    let schema = schema();
+    let (s, o) = workshop();
+    let base = rows_of(s.doc(), &schema);
+    let project = project_of(&env, &schema, "Both", &base);
+    let diagram = ("diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": o["P"], "name": "Again" }));
+    let place = |on: &str| ("diagram.place", json!({ "diagram": o[on], "element": o["C"] }));
+    let general = |to: &str| ("uml.generalization.add", json!({ "specific": o["A"], "general": o[to] }));
+    let named = |command: &'static str, owner: &str, of: &str| (command, json!({ owner: o[of], "name": "More" }));
+    let pairs: [(&str, [Edit; 2]); 5] = [
+        ("two diagrams of one name", [diagram.clone(), diagram]),
+        ("an attribute and an operation of one name", [named("uml.attribute.add", "class", "B"), named("uml.operation.add", "class", "B")]),
+        ("one name in two packages", [named("uml.class.add", "package", "P"), named("uml.class.add", "package", "Q")]),
+        ("an element on two diagrams", [place("Classes"), place("Typed")]),
+        ("two generalizations of one class", [general("B"), general("C")]),
+    ];
+    for ((n, (what, edits)), from) in pairs.iter().enumerate().zip((40..).map(|n| 1u64 << 40 | n << 20)) {
+        let branches = [format!("one-{n}"), format!("other-{n}")];
+        for ((branch, edit), from) in branches.iter().zip(edits).zip([from, from + (1 << 10)]) {
+            edit_on_branch(&project, &schema, branch, &base, from, |s| make(s, std::slice::from_ref(edit)));
+        }
+        let (conflicts, _) = stops(&project, &branches[0], &branches[1]);
+        assert!(!conflicts.contains("model_claim"), "{what}: {conflicts:?}");
+    }
+    project.close().unwrap();
+}
+
+/// Merges `one` and `other` in both directions, each clean with one result, which opens.
+fn merged_alike(project: &Project, schema: &ModelSchema, one: &str, other: &str) -> Session {
+    let [rows, mirrored] = [(one, other), (other, one)].map(|(into, from)| merged(project, schema, into, from).unwrap());
+    assert!(rows == mirrored, "both directions give the same rows");
+    let opened = archforge_notations::NOTATIONS.session_from_rows_diagnosed(&rows, ids(1 << 50), |_| {}).unwrap();
+    assert_eq!(opened.problems, []);
+    opened.session
+}
+
+/// A diagram removed, saved, brought back by undo and saved again is the same diagram: another
+/// branch that gave it its first type, or another one, merges with it, and it keeps the type.
+#[test]
+fn a_diagram_whose_removal_was_undone_merges_with_the_type_another_branch_gave_it() {
+    let env = Env::new("undone-removal");
+    let schema = schema();
+    let (s, o) = workshop();
+    let base = rows_of(s.doc(), &schema);
+    let project = project_of(&env, &schema, "Undone", &base);
+    for (diagram, from) in [("Untyped", 1 << 40), ("Typed", 1 << 41)] {
+        let [undone, typed] = ["undone", "typed"].map(|branch| format!("{branch}-{}", diagram.to_lowercase()));
+        edit_on_branch(&project, &schema, &undone, &base, from, |s| {
+            make(s, &[("diagram.remove", json!({ "diagram": o[diagram] }))]);
+            project.set_current_branch(SafeBranch::typed(&undone).unwrap());
+            project.write_model(&schema, &rows_of(s.doc(), &schema)).unwrap();
+            assert!(project.commit("Removed").unwrap());
+            s.undo().unwrap();
+        });
+        edit_on_branch(&project, &schema, &typed, &base, from + (1 << 20), |s| {
+            make(s, &[("diagram.set-type", json!({ "diagram": o[diagram], "type": "package" }))]);
+        });
+        let mut opened = merged_alike(&project, &schema, &undone, &typed);
+        let read = opened.execute("diagram.get", &json!({ "diagram": o[diagram] })).unwrap().value;
+        assert_eq!((&read["name"], &read["type"]), (&json!(diagram), &json!("package")));
+    }
+    project.close().unwrap();
+}
+
+/// One branch swaps the names of two classes, the other gives a third class of the package another
+/// name: nothing is claimed twice, whichever way they merge.
+#[test]
+fn swapped_names_merge_with_a_third_ones_new_name() {
+    let env = Env::new("swapped");
+    let schema = schema();
+    let (s, o) = workshop();
+    let base = rows_of(s.doc(), &schema);
+    let project = project_of(&env, &schema, "Swapped", &base);
+    let rename = |class: &str, name: &str| ("uml.class.rename", json!({ "class": o[class], "name": name }));
+    edit_on_branch(&project, &schema, "swap", &base, 1 << 40, |s| make(s, &[rename("A", "Free"), rename("B", "A"), rename("A", "B")]));
+    edit_on_branch(&project, &schema, "third", &base, 1 << 41, |s| make(s, &[rename("C", "Third")]));
+    let opened = merged_alike(&project, &schema, "swap", "third");
+    let st = opened.doc();
+    let named = ["A", "B", "C", "D"].map(|class| archforge_core::name_of(st, st.by_uuid(Uuid::parse(&o[class]).unwrap()).unwrap()));
+    assert_eq!(named, ["B", "A", "Third", "D"]);
+    project.close().unwrap();
+}
+
+/// One branch gives a class another name, the other another package: the name would be claimed in
+/// both, in two rows that do not conflict, so the class's own row, which both changed, refuses it.
+#[test]
+fn a_class_renamed_on_one_branch_and_moved_on_the_other_is_refused() {
+    let env = Env::new("renamed-moved");
+    let schema = schema();
+    let (s, o) = workshop();
+    let base = rows_of(s.doc(), &schema);
+    let project = project_of(&env, &schema, "Moved", &base);
+    edit_on_branch(&project, &schema, "renamed", &base, 1 << 40, |s| make(s, &[("uml.class.rename", json!({ "class": o["D"], "name": "New" }))]));
+    edit_on_branch(&project, &schema, "moved", &base, 1 << 41, |s| make(s, &[("uml.class.move", json!({ "class": o["D"], "package": o["Q"] }))]));
+    for (into, from) in [("renamed", "moved"), ("moved", "renamed")] {
+        let (conflicts, missing) = stops(&project, into, from);
+        assert_eq!((conflicts, missing), (BTreeSet::from(["model_part".to_string()]), BTreeSet::new()));
+        merged(&project, &schema, into, from).expect_err("the class's row conflicts");
+    }
     project.close().unwrap();
 }
