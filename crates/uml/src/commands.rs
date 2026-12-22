@@ -1300,7 +1300,7 @@ pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diag
     empty.extend(crate::objects::inheritance_refusal(store, "ids", &gone_generalizations, &doomed)?);
     // A surviving template parameter's default, or a binding's argument, that would no longer
     // specialize its constraint once what goes has gone is refused before anything goes (AR-130).
-    if let Some(why) = crate::templates::constraint_problem(store, &gone_classes, &gone_generalizations, &params) {
+    if let Some(why) = crate::templates::constraint_problem(store, &gone_classes, &gone_generalizations, objs) {
         return Err(refuse("ids", why));
     }
     // A classifier a binding that stays uses as an argument stays too (AR-131): the binding would
@@ -1558,12 +1558,12 @@ fn goes_by(store: &Store, objs: &[Obj], going: &[Obj], o: Obj) -> bool {
 }
 
 /// The template parameters among `objs` whose template does not go with them: a template that
-/// goes, named among `objs` or inside one of them, takes its parameters along (AR-130).
+/// goes, named among `objs`, inside one of them or taken along by an association class, takes its
+/// parameters along (AR-130), while one a nested package holds is handed up and stays (AR-1002).
 fn removed_parameters(store: &Store, objs: &[Obj]) -> Vec<Obj> {
-    objs.iter()
-        .copied()
-        .filter(|o| crate::templates::template_of(store, *o).is_some_and(|t| !objs.iter().any(|x| *x == t || store.contains(*x, t))))
-        .collect()
+    let classes: Vec<Obj> = going_for_constraints(store, objs).0.into_iter().collect();
+    let going = going_with(store, &classes);
+    objs.iter().copied().filter(|o| crate::templates::template_of(store, *o).is_some_and(|t| !goes_by(store, objs, &going, t))).collect()
 }
 
 /// The relationships that go when `classes` go: those that touch any of them or a classifier
