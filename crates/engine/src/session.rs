@@ -688,13 +688,14 @@ impl<D: Document, V: View<D>> Session<D, V> {
         Ok(())
     }
 
-    /// Runs the registry's commit check on the change `delta` made, inside the guard, and gives
-    /// the change back when it passes; a refusal or a panic takes the change back to `view0` and
-    /// `next0` and is given as the error. Without a check, nothing runs and nothing is copied.
+    /// Asks the document whether it keeps the change `delta` made ([`Document::may_keep`]), then runs
+    /// the registry's commit check on it, inside the guard, and gives the change back when both
+    /// pass; a refusal or a panic takes the change back to `view0` and `next0` and is given as the
+    /// error. Nothing is copied.
     fn check_commit(&mut self, id: &str, delta: D::Delta, view0: &V, next0: u64) -> Result<D::Delta, EngineError> {
-        let Some(check) = self.registry.commit_check() else { return Ok(delta) };
-        let doc = &self.doc;
-        match guard(id, || check(doc, &delta).map_err(|error| EngineError::Failed { id: id.to_string(), error })) {
+        let (doc, check) = (&self.doc, self.registry.commit_check());
+        let checked = || doc.may_keep(&delta).and_then(|()| check.map_or(Ok(()), |check| check(doc, &delta)));
+        match guard(id, || checked().map_err(|error| EngineError::Failed { id: id.to_string(), error })) {
             Ok(()) => Ok(delta),
             Err(e) => {
                 self.roll_back(id, Some(delta), view0.clone(), next0)?;

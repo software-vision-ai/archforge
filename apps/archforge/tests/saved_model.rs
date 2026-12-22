@@ -1198,6 +1198,56 @@ fn packages_removed_together_never_hand_up_two_of_one_name() {
     assert_eq!(archforge_uml::commands::classes(back.doc(), home).len(), 3, "Order, Étage and Report");
 }
 
+/// AR-1001: a model may nest 256 levels deep. Each command that adds an element deeper, or moves one
+/// whose contents would lie deeper, was let through, and the project was refused as it opened.
+#[test]
+fn a_model_nested_too_deep_is_refused_and_the_project_opens_again() {
+    let (env, schema) = (Env::new("nested"), schema());
+    let once = Once::new(&env, &schema, "Nested");
+    let mut s = archforge_notations::NOTATIONS.new_project_session("Nested", ids(0)).unwrap();
+    let chain = |s: &mut Session, name: &str, levels: usize| -> Vec<String> {
+        let mut made: Vec<String> = Vec::new();
+        for n in 1..=levels {
+            let parent = made.last().map(String::as_str).unwrap_or_default();
+            made.push(run(s, "uml.package.add", json!({ "parent": parent, "name": format!("{name}{n}") })));
+        }
+        made
+    };
+    // The project's root and the model in it are above the first.
+    let deep = chain(&mut s, "P", 255);
+    let (last, above) = (&deep[254], &deep[253]);
+    let words = "an element would lie more than 256 levels deep, and the project would not open again";
+    // Nothing goes into the deepest package, whatever it is, on its own or in one batch.
+    once.refused(&mut s, "uml.package.add", json!({ "parent": last, "name": "Deeper" }), words);
+    run(&mut s, "uml.package.rename", json!({ "package": last, "name": "Last" }));
+    once.refused(&mut s, "uml.class.add", json!({ "package": last, "name": "Deeper" }), words);
+    run(&mut s, "uml.package.rename", json!({ "package": last, "name": "Deepest" }));
+    let batch = s.batch("Add two", |b| {
+        b.execute("uml.package.add", &json!({ "name": "Beside" }))?;
+        b.execute("uml.package.add", &json!({ "parent": last, "name": "Deeper" })).map(|_| ())
+    });
+    assert!(batch.is_err_and(|e| e.to_string().contains(words)), "a batch is held to the same");
+    // A class goes in where there is a level left, and takes nothing itself.
+    let order = run(&mut s, "uml.class.add", json!({ "package": above, "name": "Order" }));
+    once.refused(&mut s, "uml.nested.add", json!({ "owner": order, "kind": "class", "name": "Line" }), words);
+    run(&mut s, "uml.class.rename", json!({ "class": order, "name": "Invoice" }));
+    once.refused(&mut s, "uml.attribute.add", json!({ "class": order, "name": "total" }), words);
+    // An attribute on the last level takes no multiplicity, which would lie in it.
+    let invoice = run(&mut s, "uml.class.add", json!({ "package": deep[252], "name": "Order" }));
+    let total = run(&mut s, "uml.attribute.add", json!({ "class": invoice, "name": "total" }));
+    once.refused(&mut s, "uml.attribute.set", json!({ "attribute": total, "multiplicity": "0..5" }), words);
+    // What is moved is held to the limit with all it holds: a package of three levels, and a class
+    // with a member.
+    let moved = chain(&mut s, "M", 3);
+    once.refused(&mut s, "uml.package.move", json!({ "package": moved[0], "to": deep[252] }), words);
+    let line = run(&mut s, "uml.class.add", json!({ "package": moved[0], "name": "Line" }));
+    run(&mut s, "uml.attribute.add", json!({ "class": line, "name": "count" }));
+    once.refused(&mut s, "uml.classifier.set-owner", json!({ "classifier": line, "owner": order }), words);
+    // One level up there is room for all three.
+    run(&mut s, "uml.package.move", json!({ "package": moved[0], "to": deep[251] }));
+    save_and_reopen(&env, &schema, &once.path, s.doc(), "Moved").expect("a model of 256 levels opens");
+}
+
 /// AR-209, found beside it: a domain given two checks whose names differed only in case saved, but
 /// the check as it opened refused it. As SQL names a domain's constraints once, the commands refuse
 /// them, and a domain whose checks are named apart opens again.

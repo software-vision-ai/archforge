@@ -63,6 +63,7 @@ str		Give at least one element.	要素を 1 つ以上指定してください。
 str		Give the boxes as a list of ids.	ボックスは ID のリストで指定してください。
 str		Give the diagrams, boxes and lines as a list of ids.	図、ボックス、線は ID のリストで指定してください。
 str		Boxes nest at most {max} deep.	ボックスの入れ子は最大 {max} 階層までです。
+str		Elements nest at most {max} levels deep.	要素の入れ子は最大 {max} 階層までです。
 str		This box shows an element and draws its text. Only a note takes a text of its own.	このボックスは要素を表示し、その要素のテキストを描画します。独自のテキストを持てるのはノートだけです。
 str		A note's link is a straight line and does not bend.	ノートのリンクは直線で、折れ曲がりません。
 str		A line between two elements shows a relationship. Name the relationship.	2 つの要素の間の線はリレーションシップを表します。リレーションシップを指定してください。

@@ -70,7 +70,7 @@ pub enum Error {
         why: String,
     },
     /// The model is past a read budget (the rows of a table, or the cells or bytes of all of it), so
-    /// it is not read at all: asking again cannot help.
+    /// it is not read at all, nor written: asking again cannot help.
     ModelTooLarge {
         why: String,
     },

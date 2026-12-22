@@ -15,6 +15,7 @@ Manual: `docs/manual/03-workspace.md`, `docs/manual/09-versions.md`.
 - SR-6: undo the first use of a kind of element; nothing is left unsaved, also after reopening.
 - SR-7: a command that would make a second of what may exist once is refused, so the project saves
   and opens again.
+- SR-8: elements nested deeper than a project opens are refused, so the project saves and opens again.
 
 ## How to get to it (user POV)
 
@@ -65,6 +66,10 @@ structure-diagrams batch; the diagram's id at hand as `D`.
 
   Read `$V exec diagram.get '{"diagram":"<D>"}'` and `$V exec uml.package.list '{}'` into `evidence/`,
   save, close and reopen as above, and read both again: each `result` is as it was.
+- Nested too deep (SR-8): add packages one inside the other with `$V exec uml.package.add`, each with
+  the id of the one before as `parent`. The 256th is refused: "an element would lie more than 256
+  levels deep". So is moving a package that holds another into the 254th with
+  `$V exec uml.package.move`. Save, close and reopen as above: the 255 packages are there.
 
 ## Gotchas
 

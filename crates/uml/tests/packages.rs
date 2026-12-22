@@ -949,16 +949,23 @@ fn a_package_cards_path_follows_a_rename_and_a_move() {
     assert_eq!(path_of(&s, &lines, &d), ["Model", "Selling", "Orders"]);
 }
 
-/// A card is built every frame, so a package nested deeper than the path holds names its nearest
-/// owners only, its parent last (AR-564).
+/// A card is built every frame, so a package nested deeper than the path holds, built in the store as
+/// no command nests one so deep, names its nearest owners only, its parent last (AR-564).
 #[test]
 fn a_package_card_names_at_most_its_nearest_owners() {
     let mut s = session();
-    let mut at = run(&mut s, "uml.package.add", json!({ "name": "P0" }));
-    let d = run(&mut s, "diagram.add", json!({ "kind": STRUCTURE_DIAGRAM, "element": at, "name": "Deep" }));
+    let top = run(&mut s, "uml.package.add", json!({ "name": "P0" }));
+    let d = run(&mut s, "diagram.add", json!({ "kind": STRUCTURE_DIAGRAM, "element": top, "name": "Deep" }));
+    let mut st = reread(&s);
+    let mut at = st.by_uuid(Uuid::parse(&top).unwrap()).unwrap();
     for i in 1..=300 {
-        at = run(&mut s, "uml.package.add", json!({ "name": format!("P{i}"), "parent": at }));
+        let p = st.create(PACKAGE).unwrap();
+        st.set(p, archforge_uml::named_element::NAME, Value::str(&format!("P{i}"))).unwrap();
+        st.push(at, archforge_uml::package::PACKAGED_ELEMENT, Value::Ref(p)).unwrap();
+        at = p;
     }
+    let at = st.uuid(at).unwrap().to_string();
+    let s = over(st);
     let path = path_of(&s, &at, &d);
     assert_eq!(path.len(), 256);
     assert_eq!((path[0].as_str(), path[255].as_str()), ("P44", "P299"), "the root and the farthest owners are left out");

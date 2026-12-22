@@ -155,7 +155,7 @@ pub fn refusal(uis: &[&'static dyn NotationUi], e: &archforge_engine::EngineErro
 }
 
 /// A typed refusal in the user's words: the shell's own, which the engine, the diagrams or both
-/// notations give (a name or a text refused, an id of no element or none given, an item's key no
+/// notations give (a name or a text refused, elements nested too deep, an id of no element or none given, an item's key no
 /// list takes, an expression or a description refused, a coordinate, a default that is none of an
 /// enumeration's literals), then the one notation of `uis` whose commands give it
 /// ([`NotationUi::said`]); none for a reason or a kind of
@@ -169,6 +169,9 @@ pub fn said(uis: &[&'static dyn NotationUi], reason: &archforge_engine::Reason) 
         Reason::TooLong { max } => fmt(&tr("It can't be longer than {max} characters."), &[("max", &max.to_string())]),
         Reason::ControlCharacter => tr("It can't hold a control or hidden character."),
         Reason::EdgeSpace => tr("It can't start or end with a space."),
+        Reason::TooDeep { kind: archforge_mof::rows::NESTED, max } => {
+            fmt(&tr("Elements nest at most {max} levels deep."), &[("max", &max.to_string())])
+        }
         Reason::IdEmpty { kind: archforge_diagram::project::ELEMENT } => tr("No element is given. Give its id."),
         Reason::NoElement { id } => fmt(&tr("There is no element with the id {id}."), &[("id", id)]),
         Reason::UnknownKey { key, takes } => {

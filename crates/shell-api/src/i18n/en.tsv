@@ -62,6 +62,7 @@ str		Give at least one element.	Give at least one element.
 str		Give the boxes as a list of ids.	Give the boxes as a list of ids.
 str		Give the diagrams, boxes and lines as a list of ids.	Give the diagrams, boxes and lines as a list of ids.
 str		Boxes nest at most {max} deep.	Boxes nest at most {max} deep.
+str		Elements nest at most {max} levels deep.	Elements nest at most {max} levels deep.
 str		This box shows an element and draws its text. Only a note takes a text of its own.	This box shows an element and draws its text. Only a note takes a text of its own.
 str		A note's link is a straight line and does not bend.	A note's link is a straight line and does not bend.
 str		A line between two elements shows a relationship. Name the relationship.	A line between two elements shows a relationship. Name the relationship.
