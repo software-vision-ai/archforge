@@ -1367,9 +1367,9 @@ fn a_table_first_used_since_the_last_version_goes_with_its_last_row() {
     project.close().unwrap();
 }
 
-/// A Save that fails leaves the work as it was before, nothing of it staged: undone then, it leaves
-/// nothing unsaved, a table first used for it included, and there is nothing to save. The same
-/// when the reply was lost and what was staged stays: the next Save finds nothing new.
+/// A Save that fails leaves the work as it was before, and what it staged counts for nothing: undone
+/// then, it leaves nothing unsaved, a table first used for it included, and there is nothing to
+/// save. The same when the reply was lost and what was staged stays: the next Save finds nothing new.
 #[test]
 fn work_undone_after_a_save_that_failed_leaves_nothing_unsaved() {
     let env = Env::new("failed-save");
@@ -1407,8 +1407,8 @@ fn work_undone_after_a_save_that_failed_leaves_nothing_unsaved() {
 }
 
 /// A Save whose staging fails, refused part of the way or with its reply lost after it staged
-/// everything, takes back what it staged as a failed commit does: the work stays, and undone it
-/// leaves nothing unsaved, a table first used for it included, and nothing to save.
+/// everything, is as one whose commit fails: the work stays, and undone it leaves nothing unsaved, a
+/// table first used for it included, and nothing to save.
 #[test]
 fn work_undone_after_a_save_whose_staging_failed_leaves_nothing_unsaved() {
     type Staging = fn(&mut mysql::Conn, &[String]) -> Result<(), mysql::Error>;
@@ -1483,6 +1483,112 @@ fn a_write_that_fails_takes_back_the_tables_it_made() {
     assert!(!project.has_unsaved().unwrap(), "the edit into it and its undo");
     assert_eq!(tables(&project), saved);
     assert_eq!(untouched(&project), before);
+    project.close().unwrap();
+}
+
+/// A Save's staging that lands after the Save gave up is no change of its own: a Save unstages
+/// first and commits what the working set changed since the last version. So the work stays
+/// unsaved, and undone, a table first used for it included, it leaves nothing unsaved and nothing to
+/// save.
+#[test]
+fn work_staged_after_its_save_gave_up_and_undone_leaves_nothing_unsaved() {
+    let env = Env::new("late-staging");
+    let schema = schema();
+    let project = Project::create(&env.dolt, &env.opts(), &env.base.join("Projects"), "Late", "test", &timestamp(1_761_670_800)).unwrap();
+    project.prepare_model(&schema).unwrap();
+    let mut s = archforge_notations::fake::NOTATIONS.new_project_session("Late", ids(1 << 30)).unwrap();
+    run(&mut s, "sketch.package.add", json!({ "name": "shop" }));
+    let base = rows_of(s.doc(), &schema);
+    project.write_model(&schema, &base).unwrap();
+    assert!(project.commit("Saved").unwrap());
+    let before = untouched(&project);
+    let tables = |project: &Project| -> Vec<String> { working(project).query("SHOW TABLES").unwrap() };
+    let saved = tables(&project);
+    let edited = rows_of(model().doc(), &schema);
+    run(&mut s, "sketch.package.add", json!({ "name": "sales" }));
+    let more = rows_of(s.doc(), &schema);
+    // Work in tables the last version has, and work that is the first of its kind.
+    for work in [&more, &edited] {
+        project.write_model(&schema, work).unwrap();
+        let lost = || Err(mysql::Error::IoError(std::io::ErrorKind::TimedOut.into()));
+        let failed = project.save_with_steps(|_, _| lost(), |_| panic!("a commit after the staging failed")).unwrap_err();
+        assert_eq!(failed.version, archforge_project::AfterFailure::NoVersion);
+        let mut c = working(&project);
+        let changed: Vec<String> = c.query("SELECT table_name FROM dolt_status").unwrap();
+        changed.iter().for_each(|table| c.exec_drop("CALL DOLT_ADD(?)", (table,)).unwrap());
+        drop(c);
+        assert!(project.has_unsaved().unwrap(), "the work is still unsaved");
+        assert_eq!(project.read_model(&schema).unwrap(), *work);
+        project.write_model(&schema, &base).unwrap();
+        assert!(!project.has_unsaved().unwrap(), "nothing staged counts once the work is undone");
+        assert_eq!(tables(&project), saved, "the tables first used for it are gone");
+        assert!(!project.commit("Nothing to save").unwrap());
+        assert_eq!(untouched(&project), before);
+    }
+    project.close().unwrap();
+}
+
+/// What a step that failed left of the model and could not take back, as when the database stopped
+/// while a failed write took its tables away, goes when the project is prepared, as each opening
+/// does: an empty table of the model that the last version lacks and `model_tables` does not name,
+/// staged or not. So the project opens saved, and a Save makes no version. Preparing a project that
+/// holds no such table writes nothing; a table of the model that holds rows, one the last version
+/// has and one that is not the model's stay.
+#[test]
+fn an_opening_takes_away_the_empty_tables_a_step_that_failed_left() {
+    let env = Env::new("left-tables");
+    let schema = schema();
+    let project = Project::create(&env.dolt, &env.opts(), &env.base.join("Projects"), "Left", "test", &timestamp(1_761_670_800)).unwrap();
+    let path = project.path().to_path_buf();
+    project.prepare_model(&schema).unwrap();
+    let base = rows_of(archforge_notations::fake::NOTATIONS.new_project_session("Left", ids(1 << 30)).unwrap().doc(), &schema);
+    project.write_model(&schema, &base).unwrap();
+    assert!(project.commit("Saved").unwrap());
+    let edited = rows_of(model().doc(), &schema);
+    let first: Vec<&str> =
+        (0..schema.tables().len()).filter(|t| base.tables[*t].is_empty() && !edited.tables[*t].is_empty()).map(|t| schema.tables()[t].name).collect();
+    assert!(first.len() >= 3, "{first:?}");
+    // Each table as a first use makes it.
+    project.write_model(&schema, &edited).unwrap();
+    let made: Vec<String> = first[..3]
+        .iter()
+        .map(|table| working(&project).query_first::<(String, String), _>(format!("SHOW CREATE TABLE `{table}`")).unwrap().unwrap().1)
+        .collect();
+    project.write_model(&schema, &base).unwrap();
+    let mut c = working(&project);
+    c.query_drop(&made[2]).unwrap();
+    c.exec_drop("CALL DOLT_ADD(?)", (first[2],)).unwrap();
+    c.query_drop("CALL DOLT_COMMIT('-m', 'An empty table', '--author', 'T <t@t>')").unwrap();
+    let staged = |c: &mut mysql::Conn| -> String { c.query_first("SELECT DOLT_HASHOF_DB('STAGED')").unwrap().unwrap() };
+    let (before, stage) = (untouched(&project), staged(&mut c));
+    let tables = |project: &Project| -> Vec<String> { working(project).query("SHOW TABLES").unwrap() };
+    let saved = tables(&project);
+    project.prepare_model(&schema).unwrap();
+    assert_eq!((untouched(&project), staged(&mut c)), (before.clone(), stage), "nothing left, nothing written");
+    // Left as a failed write leaves them, one also staged, as a late staging leaves it.
+    c.query_drop(&made[0]).unwrap();
+    c.query_drop(&made[1]).unwrap();
+    c.exec_drop("CALL DOLT_ADD(?)", (first[1],)).unwrap();
+    drop(c);
+    assert!(project.has_unsaved().unwrap());
+    project.close().unwrap();
+    let project = Project::open(&env.dolt, &env.opts(), &path).unwrap();
+    project.prepare_model(&schema).unwrap();
+    assert_eq!(tables(&project), saved, "the empty tables left are gone, the one the last version has stays");
+    assert!(!project.has_unsaved().unwrap());
+    assert!(!project.commit("Nothing new").unwrap());
+    assert_eq!(untouched(&project), before);
+    // A table of the model that holds rows the list does not name, and one that is not the model's.
+    project.write_model(&schema, &edited).unwrap();
+    let mut c = working(&project);
+    c.exec_drop("DELETE FROM model_tables WHERE name = ?", (first[0],)).unwrap();
+    c.query_drop("CREATE TABLE sketch_extra (id INT PRIMARY KEY)").unwrap();
+    drop(c);
+    project.close().unwrap();
+    let project = Project::open(&env.dolt, &env.opts(), &path).unwrap();
+    project.prepare_model(&schema).unwrap();
+    let kept = tables(&project);
+    assert!([first[0], first[2], "sketch_extra"].iter().all(|table| kept.iter().any(|t| t == table)), "{kept:?}");
     project.close().unwrap();
 }
 

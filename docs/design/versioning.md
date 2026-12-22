@@ -81,7 +81,12 @@ Short file names: `lib.rs` is `crates/ui-egui/src/lib.rs` unless a path says oth
   every element a row refers to is there: with them on, the database looks for the rows that refer to
   each row that goes, which took seconds for a large removal.
 - A table first used since the last version is removed again with its last row, and its name from
-  `model_tables`, so an edit and its undo leave `dolt_status` empty.
+  `model_tables`, so an edit and its undo leave nothing unsaved.
+- Whether the project is unsaved is what a Save would commit, the working set against the last
+  version: what a failed Save left staged counts for nothing (`dolt_diff_summary` is read when
+  anything is staged). An empty model table the last version lacks and `model_tables` does not
+  name, which a failed write left, is taken away by that write or, when it could not, by the next
+  preparation of the model.
 - So the Dolt working set is the current work.
 
 ### Save

@@ -53,15 +53,15 @@ emptied and filled again. The rows are written with the database's foreign key c
 with them on a large removal takes seconds. Rows that refer to an element that is not among them are
 refused before anything is written. A table first used since the last version goes again with its
 last row, and its name from `model_tables`, so an edit and its undo leave nothing unsaved. One the
-last version has stays. So that this holds after a step that failed, the step takes back what it
-left: a Save that failed in its staging or its commit unstages what it staged, and a write that fails
-before its transaction commits, or whose commit the server refuses, takes away the tables it made
-for its rows, as the database does not take a table's making back with the transaction. Two
-exceptions stay. A Save that cannot tell whether it made a version leaves staged what it staged, as
-its commit may still take it. A table a write made stays when no answer came to its commit, its
-connection was lost or Archforge stopped halfway: empty and recorded nowhere, the next write records
-it or removes it, but a Save before that keeps it. Either way an
-undone first use then shows unsaved until the next Save.
+last version has stays. This holds after a step that failed, too, whatever it left. What is staged
+counts for nothing outside a Save: a Save unstages first and commits what the working set changed
+since the last version, and that is what tells whether the project is unsaved, so a table first used
+that a failed Save left staged goes with the undo as any other. An empty table of the model that the
+last version lacks and `model_tables` does not name, staged or not, is what a failed write left, as
+the database keeps a table's making whatever becomes of the transaction, and no version needs it.
+The write takes such tables away after it fails; when it cannot, as when Archforge or the database
+stopped halfway, preparing the model at the next opening does, and writes nothing when there is
+none. A table that holds rows, one the last version has and one that is not the model's stay.
 
 The project's conversations (AR-206; the signed-off schema is `docs/design/chat-storage.md`) live in
 seven tables of its own, `chat` and `chat_*`, outside the model's tables and fingerprint; no model

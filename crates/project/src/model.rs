@@ -329,7 +329,8 @@ impl VersionReader {
 impl Project {
     /// Records the model tables' fingerprint, bringing a project made by an earlier Archforge up to
     /// date; a project made for other tables is refused. The tables themselves are made as rows go
-    /// there.
+    /// there. An empty table of the model that the last version lacks and no list of the tables in
+    /// use names, left by a step that failed, is taken away.
     pub fn prepare_model(&self, schema: &ModelSchema) -> Result<(), Error> {
         self.prepare_on(self.model_connection()?, schema).map(|_| ())
     }
@@ -381,6 +382,11 @@ impl Project {
                 c.exec_drop("INSERT INTO settings (`key`, `value`) VALUES (?, ?)", (SCHEMA_KEY, &schema.fingerprint))
                     .map_err(sql("cannot record the model's fingerprint"))?;
             }
+        }
+        // What a step that failed left and could not take back goes here, before anything reads the
+        // model; the project opens all the same when it cannot.
+        if let Err(e) = self.take_away_left(&mut c, schema) {
+            log::warn!("{} keeps what a step that failed left: {e}", self.path().display());
         }
         Ok(c)
     }
@@ -500,30 +506,30 @@ impl Project {
         let unused: Vec<&str> = shapes.keys().map(String::as_str).filter(|t| schema.is_model_table(t) && !used.contains(t)).collect();
         let made = if unused.is_empty() { BTreeSet::new() } else { made_since_the_last_version(c, self.path())? };
         let unused: Vec<&str> = unused.into_iter().filter(|table| made.contains(*table)).collect();
-        // The tables rows go to for the first time are made first, and the database never takes a
-        // table's making back with a transaction. So a write that fails before its transaction
-        // commits, or whose commit is refused, takes them away again: a Save would take one for a
-        // table the version needs, which the model does not record. One whose commit went unanswered
-        // may hold the rows, and stays.
-        let mut made_now = Vec::new();
-        let mut prepared = Ok(());
+        // The tables rows go to for the first time are made first. The database keeps a table's
+        // making whatever becomes of the transaction, so after a write that fails, those that hold no
+        // row go again (`take_away_left`).
+        let mut made_now = false;
+        let mut written = Ok(());
         for (table, definition) in schema.definitions(|table| used.contains(table) && !shapes.contains_key(table)) {
-            made_now.push(table);
-            prepared = c.query_drop(format!("CREATE TABLE IF NOT EXISTS `{table}` ({definition})")).map_err(sql("cannot create a model table"));
-            if prepared.is_err() {
+            made_now = true;
+            written = c.query_drop(format!("CREATE TABLE IF NOT EXISTS `{table}` ({definition})")).map_err(sql("cannot create a model table"));
+            if written.is_err() {
                 break;
             }
         }
         let new: Vec<&str> = used.iter().copied().filter(|table| !recorded.contains(*table)).collect();
-        let written = match prepared.and_then(|()| c.query_drop("SET foreign_key_checks = 0").map_err(sql("cannot start writing the model"))) {
-            Ok(()) => self.write_rows(c, schema, rows, &held, &shapes, (&new, &unused)),
-            Err(e) => Err(Unwritten::Before(e)),
-        };
-        if let Err(Unwritten::Before(_)) = &written {
-            self.take_back_made(c, &made_now);
-        }
+        let written = written
+            .and_then(|()| c.query_drop("SET foreign_key_checks = 0").map_err(sql("cannot start writing the model")))
+            .and_then(|()| self.write_rows(c, schema, rows, &held, &shapes, (&new, &unused)));
         let checked = c.query_drop("SET foreign_key_checks = 1").map_err(sql("cannot finish writing the model"));
-        written.map_err(Unwritten::error).and(checked)?;
+        if written.is_err()
+            && made_now
+            && let Err(e) = self.take_away_left(c, schema)
+        {
+            log::warn!("{} keeps the empty tables a failed write made: {e}", self.path().display());
+        }
+        written.and(checked)?;
         // Empty by now and in use no more: one that stays holds what a table the project lacks holds.
         for table in unused {
             if let Err(e) = c.query_drop(format!("DROP TABLE IF EXISTS `{table}`")) {
@@ -533,15 +539,28 @@ impl Project {
         Ok(())
     }
 
-    /// Takes away the tables `made` for a write whose transaction never committed: empty, and in no
-    /// record of the tables in use. One that stays, as when the connection is lost, holds what a
-    /// table the project lacks holds.
-    fn take_back_made(&self, c: &mut mysql::Conn, made: &[&str]) {
-        for table in made {
-            if let Err(e) = c.query_drop(format!("DROP TABLE IF EXISTS `{table}`")) {
-                log::warn!("{} keeps the empty table {table} a failed write made: {e}", self.path().display());
+    /// Takes away what steps that failed left of the model and could not take back themselves, as when
+    /// Archforge or the database stopped halfway: each table of the model that the last version
+    /// lacks, that the list of the tables in use does not name and that holds no row, staged or not.
+    /// No version needs one, as rows and their table's name are written together. Writes nothing when
+    /// there is none.
+    fn take_away_left(&self, c: &mut mysql::Conn, schema: &ModelSchema) -> Result<(), Error> {
+        let made = made_since_the_last_version(c, self.path())?;
+        let made: Vec<&str> = made.iter().map(String::as_str).filter(|table| schema.is_model_table(table)).collect();
+        if made.is_empty() {
+            return Ok(());
+        }
+        let damaged = |why: String| Error::Damaged { path: self.path().to_path_buf(), why };
+        let shapes = shapes(c, schema).map_err(damaged)?;
+        let recorded = in_use(c, &shapes).map_err(damaged)?;
+        for table in made.into_iter().filter(|table| matches!(shapes.get(*table), Some(Shape::Columns(_))) && !recorded.contains(*table)) {
+            let row: Option<u8> = c.query_first(format!("SELECT 1 FROM `{table}` LIMIT 1")).map_err(sql("cannot read a model table"))?;
+            if row.is_none() {
+                c.query_drop(format!("DROP TABLE IF EXISTS `{table}`")).map_err(sql("cannot take away an empty model table"))?;
+                log::info!("{} no longer holds the empty table {table} a step that failed left", self.path().display());
             }
         }
+        Ok(())
     }
 
     /// Writes `rows` and what they hold, `held`, in one transaction. Every table they go to is there,
@@ -555,29 +574,25 @@ impl Project {
         held: &held::Held,
         shapes: &BTreeMap<String, Shape>,
         (new, unused): (&[&str], &[&str]),
-    ) -> Result<(), Unwritten> {
+    ) -> Result<(), Error> {
         let of = |table, columns, key| Target { path: self.path(), table, columns, key };
-        let mut tx = c.start_transaction(mysql::TxOpts::default()).map_err(sql("cannot start writing the model")).map_err(Unwritten::Before)?;
-        let mut filled = || -> Result<(), Error> {
-            // The tables rows go to are recorded as in use with the rows, never apart from them.
-            record_in_use(&mut tx, new)?;
-            forget_in_use(&mut tx, unused)?;
-            of(held::PARTS, held::PART_COLUMNS.to_vec(), RowKey::Id(0)).bring(&mut tx, &held.parts, false)?;
-            for (t, table_rows) in schema.tables.iter().zip(&rows.tables) {
-                let id = t.columns.iter().position(|col| col.prop.is_none()).unwrap_or_default();
-                let table = of(t.name, t.columns.iter().map(|col| (col.name, col.sql)).collect(), RowKey::Id(id));
-                table.bring(&mut tx, table_rows, !shapes.contains_key(t.name))?;
-            }
-            for ((j, value), list_rows) in schema.junctions.iter().zip(&rows.junctions) {
-                let list_rows: Vec<[Cell; 3]> =
-                    list_rows.iter().map(|(owner, at, value)| [Cell::Id(*owner), Cell::Int(i64::from(*at)), value.clone()]).collect();
-                of(j.name, list_columns(value).to_vec(), RowKey::Place).bring(&mut tx, &list_rows, !shapes.contains_key(j.name))?;
-            }
-            of(held::CLAIMS, held::CLAIM_COLUMNS.to_vec(), RowKey::Id(0)).bring(&mut tx, &held.claims, false)
-        };
-        // A transaction that fails is rolled back as it goes.
-        filled().map_err(Unwritten::Before)?;
-        tx.commit().map_err(Unwritten::of_commit)
+        let mut tx = c.start_transaction(mysql::TxOpts::default()).map_err(sql("cannot start writing the model"))?;
+        // The tables rows go to are recorded as in use with the rows, never apart from them.
+        record_in_use(&mut tx, new)?;
+        forget_in_use(&mut tx, unused)?;
+        of(held::PARTS, held::PART_COLUMNS.to_vec(), RowKey::Id(0)).bring(&mut tx, &held.parts, false)?;
+        for (t, table_rows) in schema.tables.iter().zip(&rows.tables) {
+            let id = t.columns.iter().position(|col| col.prop.is_none()).unwrap_or_default();
+            let table = of(t.name, t.columns.iter().map(|col| (col.name, col.sql)).collect(), RowKey::Id(id));
+            table.bring(&mut tx, table_rows, !shapes.contains_key(t.name))?;
+        }
+        for ((j, value), list_rows) in schema.junctions.iter().zip(&rows.junctions) {
+            let list_rows: Vec<[Cell; 3]> =
+                list_rows.iter().map(|(owner, at, value)| [Cell::Id(*owner), Cell::Int(i64::from(*at)), value.clone()]).collect();
+            of(j.name, list_columns(value).to_vec(), RowKey::Place).bring(&mut tx, &list_rows, !shapes.contains_key(j.name))?;
+        }
+        of(held::CLAIMS, held::CLAIM_COLUMNS.to_vec(), RowKey::Id(0)).bring(&mut tx, &held.claims, false)?;
+        tx.commit().map_err(sql("cannot finish writing the model"))
     }
 
     /// The model's rows as the project holds them. Every table it holds must have exactly its
@@ -736,9 +751,9 @@ impl VersionReader {
 }
 
 impl Project {
-    /// Whether the project holds changes not yet committed. The conversations are left out: they
-    /// are committed in chat commits of their own, and a chat message never makes the project
-    /// unsaved (owner decision, AR-206).
+    /// Whether the project holds changes not yet committed: what a Save would commit, whatever a step
+    /// that failed left staged. The conversations are left out: they are committed in chat commits
+    /// of their own, and a chat message never makes the project unsaved (owner decision, AR-206).
     pub fn has_unsaved(&self) -> Result<bool, Error> {
         let mut c = self.model_connection()?;
         Ok(!unsaved_tables(&mut c, self.path())?.is_empty())
@@ -794,12 +809,9 @@ impl Project {
             self.changes_saved();
             return Ok(Saved::NothingNew);
         }
-        // From here on, a save that fails without a version takes back what it staged, which would
-        // be a change of its own and stay when the work is undone.
-        if let Err(source) = staging(&mut c, &tables) {
-            self.take_back_staged(&branch, None);
-            return Err(untouched(sql("cannot prepare the save")(source)));
-        }
+        // What a save that fails leaves staged is no change of its own (`unsaved_tables`), and the
+        // next one unstages it first.
+        staging(&mut c, &tables).map_err(sql("cannot prepare the save")).map_err(untouched)?;
         let before = head(&mut c).ok();
         match commit(&mut c) {
             Ok(()) => {
@@ -808,26 +820,13 @@ impl Project {
             }
             Err(source) => {
                 // On a connection of its own: the failure may have been this one's.
-                let mut fresh = self.connection_to(&branch).ok();
-                let after = fresh.as_mut().and_then(|c| head(c).ok());
+                let after = self.connection_to(&branch).ok().and_then(|mut fresh| head(&mut fresh).ok());
                 let version = after_failed_commit(before.as_deref(), after.as_deref(), reply_lost(&source));
-                match &version {
-                    AfterFailure::Version(_) => self.changes_saved(),
-                    AfterFailure::NoVersion => self.take_back_staged(&branch, fresh),
-                    // The commit may still be running, and takes what is staged.
-                    AfterFailure::CannotTell => {}
+                if matches!(version, AfterFailure::Version(_)) {
+                    self.changes_saved();
                 }
                 Err(SaveFailure { error: sql("cannot save the project")(source), version })
             }
-        }
-    }
-
-    /// Takes back what a failed save staged on `branch`, on `fresh` or else a connection of its
-    /// own: the failure may have been its own connection's.
-    fn take_back_staged(&self, branch: &SafeBranch, fresh: Option<Session>) {
-        let taken = fresh.map_or_else(|| self.connection_to(branch), Ok).and_then(|mut c| unstage(&mut c).map_err(sql("cannot take back the save")));
-        if let Err(e) = taken {
-            log::warn!("{} keeps staged what a failed save left: {e}", self.path().display());
         }
     }
 
@@ -868,56 +867,36 @@ impl Project {
     }
 }
 
-/// Why a write failed: before its transaction committed, so that nothing of it stays, or in the
-/// commit, whose outcome is not told.
-#[derive(Debug)]
-enum Unwritten {
-    Before(Error),
-    Commit(Error),
-}
-
-impl Unwritten {
-    /// A commit the server refused took nothing; one whose answer never came may have taken all.
-    fn of_commit(e: mysql::Error) -> Unwritten {
-        let lost = reply_lost(&e);
-        let error = sql("cannot finish writing the model")(e);
-        if lost { Unwritten::Commit(error) } else { Unwritten::Before(error) }
-    }
-
-    fn error(self) -> Error {
-        match self {
-            Unwritten::Before(e) | Unwritten::Commit(e) => e,
-        }
-    }
-}
-
 /// The most rows of `dolt_status` read: each table may be listed staged and not staged.
 const MAX_STATUS: usize = 2 * MAX_TABLES + 2;
 
 /// The tables `dolt_status` lists as changed, by name: a renamed table under both its names.
 pub(crate) fn changed_tables(c: &mut impl Queryable, path: &std::path::Path) -> Result<BTreeSet<String>, Error> {
-    listed_tables(c, path, "")
+    listed_tables(c, path, "").map(|(names, _)| names)
 }
 
-/// The tables the last version lacks, but for one still staged for a version that was never made: a
-/// change of the stage, so taking such a table away would leave two.
+/// The tables the last version lacks, staged or not.
 fn made_since_the_last_version(c: &mut impl Queryable, path: &std::path::Path) -> Result<BTreeSet<String>, Error> {
-    listed_tables(c, path, "WHERE status = 'new table' AND NOT staged")
+    listed_tables(c, path, "WHERE status = 'new table'").map(|(names, _)| names)
 }
 
-/// The tables of the rows of `dolt_status` that are as `wanted` says, by name.
-fn listed_tables(c: &mut impl Queryable, path: &std::path::Path, wanted: &str) -> Result<BTreeSet<String>, Error> {
+/// The tables of the rows of `dolt_status` that are as `wanted` says, by name, and whether any of
+/// those rows is of the stage.
+fn listed_tables(c: &mut impl Queryable, path: &std::path::Path, wanted: &str) -> Result<(BTreeSet<String>, bool), Error> {
     let rows: Vec<mysql::Row> = c
-        .query(format!("SELECT LEFT(CAST(table_name AS CHAR), 160) FROM dolt_status {wanted} LIMIT {}", MAX_STATUS + 1))
+        .query(format!("SELECT LEFT(CAST(table_name AS CHAR), 160), staged FROM dolt_status {wanted} LIMIT {}", MAX_STATUS + 1))
         .map_err(sql("cannot read the project's status"))?;
     if rows.len() > MAX_STATUS {
         return Err(Error::Damaged { path: path.to_path_buf(), why: format!("its status lists more than {MAX_STATUS} tables") });
     }
     let mut names = BTreeSet::new();
+    let mut staged = false;
     for row in &rows {
         let Some(name) = row.get_opt::<String, usize>(0).and_then(Result::ok) else {
             return Err(Error::Damaged { path: path.to_path_buf(), why: "its status names a table that does not read".into() });
         };
+        // One that does not read as not staged is taken for staged, which only reads the changes.
+        staged |= !matches!(row.get_opt::<i64, usize>(1), Some(Ok(0)));
         match name.split_once(" -> ") {
             Some((from, to)) => {
                 names.insert(from.to_string());
@@ -928,12 +907,40 @@ fn listed_tables(c: &mut impl Queryable, path: &std::path::Path, wanted: &str) -
             }
         }
     }
-    Ok(names)
+    Ok((names, staged))
 }
 
-/// The changed tables a Save commits: every one but the conversations'.
+/// The changed tables a Save commits: every one but the conversations'. A Save unstages first and
+/// commits what the working set changed since the last version, so what a step that failed left
+/// staged is no change of its own: with anything staged, those are read instead.
 pub(crate) fn unsaved_tables(c: &mut impl Queryable, path: &std::path::Path) -> Result<Vec<String>, Error> {
-    Ok(changed_tables(c, path)?.into_iter().filter(|name| !is_chat_table(name)).collect())
+    let (listed, staged) = listed_tables(c, path, "")?;
+    let changed = if staged { changed_since_the_last_version(c, path)? } else { listed };
+    Ok(changed.into_iter().filter(|name| !is_chat_table(name)).collect())
+}
+
+/// The tables the working set changed since the last version, whatever is staged, by name: a
+/// renamed table under both its names.
+fn changed_since_the_last_version(c: &mut impl Queryable, path: &std::path::Path) -> Result<BTreeSet<String>, Error> {
+    let rows: Vec<mysql::Row> = c
+        .query(format!(
+            "SELECT LEFT(CAST(from_table_name AS CHAR), 64), LEFT(CAST(to_table_name AS CHAR), 64) FROM dolt_diff_summary('HEAD', 'WORKING') LIMIT {}",
+            MAX_STATUS + 1
+        ))
+        .map_err(sql("cannot read the project's changes"))?;
+    if rows.len() > MAX_STATUS {
+        return Err(Error::Damaged { path: path.to_path_buf(), why: format!("its changes name more than {MAX_STATUS} tables") });
+    }
+    let mut names = BTreeSet::new();
+    for row in &rows {
+        for at in 0..2 {
+            let Some(name) = row.get_opt::<Option<String>, usize>(at).and_then(Result::ok) else {
+                return Err(Error::Damaged { path: path.to_path_buf(), why: "its changes name a table that does not read".into() });
+            };
+            names.extend(name.filter(|name| !name.is_empty()));
+        }
+    }
+    Ok(names)
 }
 
 /// Takes back whatever is staged; the work stays as it is.
@@ -1409,16 +1416,6 @@ pub(crate) fn from_sql(v: &mysql::Value, sql: &str) -> Result<Cell, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// A write whose commit the server refused took nothing, so the tables it made go again; one
-    /// whose commit went unanswered may have taken all, and keeps them.
-    #[test]
-    fn a_refused_commit_wrote_nothing_and_a_lost_one_cannot_tell() {
-        let refused = mysql::Error::MySqlError(mysql::MySqlError { state: "40001".into(), message: "serialization failure".into(), code: 1213 });
-        assert!(matches!(Unwritten::of_commit(refused), Unwritten::Before(Error::Sql { .. })));
-        let lost = mysql::Error::IoError(std::io::ErrorKind::ConnectionReset.into());
-        assert!(matches!(Unwritten::of_commit(lost), Unwritten::Commit(Error::Sql { .. })));
-    }
 
     /// The first kinds are the smallest distinct ones, at most `most`, NULL as none; past the rows,
     /// or with a kind longer than any text, read on past, the reading is refused beside the kinds read;
