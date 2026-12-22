@@ -21,6 +21,11 @@ use archforge_project::{EARLIER_MODELS, ModelSchema, Project, SafeBranch, timest
 use mysql::prelude::Queryable;
 use serde_json::{Value as Json, json};
 
+#[path = "saved_model/merging.rs"]
+mod merging;
+#[path = "saved_model/random.rs"]
+mod random;
+
 /// A folder of its own in the temporary directory, removed when dropped, so on every path. It is
 /// made with `create_dir`, which fails for a name already there: no two runs ever share one.
 struct Folder(PathBuf);
