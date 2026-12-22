@@ -750,6 +750,18 @@ fn an_argument_names_its_parameter_whatever_the_case() {
     let read = bindings(&mut s, &bound);
     let argument = &read["binds"][0]["arguments"][0];
     assert_eq!((&argument["parameter"]["id"], &argument["argument"]["name"]), (&json!(parameter), &json!("Entity")));
+    // An id is that parameter's, though one before it is named like it in capitals.
+    run(&mut s, "element.remove", json!({ "ids": [b] }));
+    let other = run(&mut s, "uml.template-parameter.add", json!({ "classifier": shop.repository, "name": "K" }));
+    run(&mut s, "uml.template-parameter.set", json!({ "parameter": parameter, "name": other.to_uppercase() }));
+    run(&mut s, "uml.template-parameter.set", json!({ "parameter": parameter, "default": shop.entity }));
+    run(&mut s, "uml.template-binding.add", add(json!({ &other: shop.order })));
+    let read = bindings(&mut s, &bound);
+    let given = |id: &str| {
+        let all = read["binds"][0]["arguments"].as_array().unwrap();
+        all.iter().find(|a| a["parameter"]["id"] == id).map(|a| a["argument"]["name"].clone())
+    };
+    assert_eq!(given(&other), Some(json!("Order")));
 }
 
 /// A parameter left out uses its default, whatever it is at the time; a parameter without a default

@@ -351,8 +351,8 @@ fn misfit(store: &Store, p: Obj, arg: Arg) -> CommandError {
 
 /// The parameters of `template` a call's `arguments` object names, each with the argument it is
 /// given, or none to go back to the default; read and checked against the template before anything
-/// is written. A parameter is named by its id or its name, whatever the case, as a template's
-/// parameters are told apart, and named once.
+/// is written. A parameter is named by its id or, where that is no parameter's, by its name, whatever
+/// the case, as a template's parameters are told apart, and named once.
 fn arguments(store: &Store, template: Obj, given: &Map<String, Json>) -> Result<Vec<(Obj, Option<Arg>)>, CommandError> {
     let params = templates::parameters(store, template);
     if given.len() > templates::MAX_PARAMETERS {
@@ -361,8 +361,9 @@ fn arguments(store: &Store, template: Obj, given: &Map<String, Json>) -> Result<
     }
     let mut out: Vec<(Obj, Option<Arg>)> = Vec::new();
     for (key, value) in given {
-        let is_named = |p: &Obj| uuid_of(store, *p).is_ok_and(|u| u == *key) || archforge_mof::same_name(&templates::parameter_name(store, *p), key);
-        let p = params.iter().copied().find(is_named).ok_or_else(|| {
+        let by_id = params.iter().find(|p| uuid_of(store, **p).is_ok_and(|u| u == *key));
+        let by_name = || params.iter().find(|p| archforge_mof::same_name(&templates::parameter_name(store, **p), key));
+        let p = by_id.or_else(by_name).copied().ok_or_else(|| {
             let names: Vec<String> = params.iter().map(|p| templates::parameter_name(store, *p)).collect();
             refuse(
                 "arguments",
