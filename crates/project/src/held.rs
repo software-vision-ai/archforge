@@ -476,7 +476,7 @@ impl Claimed {
     }
 
     fn name(self, name: &str) -> Claimed {
-        Claimed { claim: self.claim.with(name.to_lowercase().as_bytes()), spelled: self.spelled.with(name.as_bytes()) }
+        Claimed { claim: self.claim.with(archforge_mof::name_key(name).as_bytes()), spelled: self.spelled.with(name.as_bytes()) }
     }
 }
 

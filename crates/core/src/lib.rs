@@ -13,7 +13,7 @@ pub mod skills;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use archforge_mof::{Invalid, MetaError, Metamodel, Obj, Store, Universe, Value};
+use archforge_mof::{Invalid, MetaError, Metamodel, Obj, Store, Universe, Value, name_key, same_name};
 
 pub use generated::classes::*;
 pub use generated::meta::*;
@@ -62,7 +62,7 @@ pub fn problems(store: &Store) -> Vec<CoreProblem> {
             Some(_) => {}
         }
         if class == TAG {
-            let name = store.get(o, tag::NAME).ok().and_then(|v| v.as_str().map(str::to_lowercase)).unwrap_or_default();
+            let name = store.get(o, tag::NAME).ok().and_then(|v| v.as_str().map(name_key)).unwrap_or_default();
             for e in store.list(o, tag::ELEMENT).unwrap_or_default().iter().filter_map(Value::as_ref) {
                 if let Some(first) = tags_on.insert((e, name.clone()), o) {
                     out.push(CoreProblem::DuplicateTag { element: e, name: name.clone(), tags: [first, o] });
@@ -85,11 +85,10 @@ pub fn problems(store: &Store) -> Vec<CoreProblem> {
 
 /// Whether a tag named `name` may be applied to `element`: no other tag of that name is on it.
 pub fn tag_name_free(store: &Store, element: Obj, name: &str, except: Option<Obj>) -> bool {
-    let wanted = name.to_lowercase();
     !store.referrers(element).into_iter().any(|(tag, prop)| {
         prop == tag::ELEMENT
             && Some(tag) != except
-            && store.get(tag, tag::NAME).ok().and_then(|v| v.as_str().map(str::to_lowercase)).as_deref() == Some(wanted.as_str())
+            && store.get(tag, tag::NAME).ok().and_then(|v| v.as_str().map(|n| same_name(n, name))) == Some(true)
     })
 }
 

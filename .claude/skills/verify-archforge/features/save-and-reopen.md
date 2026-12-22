@@ -13,6 +13,8 @@ Manual: `docs/manual/03-workspace.md`, `docs/manual/09-versions.md`.
 - SR-5: a recent project that cannot be opened says why on a card at the window's foot, without
   scrolling, in the list and in the gallery.
 - SR-6: undo the first use of a kind of element; nothing is left unsaved, also after reopening.
+- SR-7: a command that would make a second of what may exist once is refused, so the project saves
+  and opens again.
 
 ## How to get to it (user POV)
 
@@ -49,6 +51,20 @@ structure-diagrams batch; the diagram's id at hand as `D`.
   second for it to be written, then `$V app engine.undo '{}'`: `document.inspect` shows
   `"unsaved": false`. Close and reopen as above: it still shows `"unsaved": false`, so the undone
   edit left nothing in the project's database either.
+- No second of one name (SR-7), each refused with the reason after it. `S` is a package, `C` a class
+  in it, `D` a diagram of `S` that shows `C` as the node `N`, linked to the note `T`; the packages `A`
+  and `B` in `S` hold the classes `Étage` and `étage`; and `uml.profile.add '{"name":"types"}'` ran:
+  - `$V exec uml.operation.add '{"class":"<C>","name":"pay","parameters":[{"name":"É"},{"name":"é"}]}'`:
+    "two parameters are named é".
+  - `$V exec uml.attribute.add '{"class":"<C>","name":"total","type":"Integer"}'`: "the root package
+    holds a profile named types".
+  - `$V exec diagram.connect '{"diagram":"<D>","source":"<T>","target":"<N>"}'`: "the note is linked to
+    it already".
+  - `$V exec element.remove '{"ids":["<A>","<B>"]}'`: "would take a class named Étage and a class
+    named étage at once".
+
+  Read `$V exec diagram.get '{"diagram":"<D>"}'` and `$V exec uml.package.list '{}'` into `evidence/`,
+  save, close and reopen as above, and read both again: each `result` is as it was.
 
 ## Gotchas
 

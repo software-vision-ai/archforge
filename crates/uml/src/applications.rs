@@ -820,7 +820,7 @@ fn property_param(store: &Store, p: &Params, key: &str, stereotype: Obj) -> Resu
     let wanted = text(p, key);
     let all = profiles::properties(store, stereotype);
     let by_id = Uuid::parse(wanted).and_then(|u| store.by_uuid(u)).filter(|o| all.contains(o));
-    let by_name = || all.iter().copied().find(|a| name_of(store, *a).eq_ignore_ascii_case(wanted));
+    let by_name = || all.iter().copied().find(|a| archforge_mof::same_name(&name_of(store, *a), wanted));
     by_id.or_else(by_name).ok_or_else(|| {
         let has: Vec<String> = all.iter().map(|a| name_of(store, *a)).collect();
         let offered = if has.is_empty() { "it has none".to_string() } else { format!("it has {}", has.join(", ")) };

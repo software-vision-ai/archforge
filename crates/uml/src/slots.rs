@@ -221,7 +221,7 @@ fn with_id(store: &Store, text: &str) -> Option<Obj> {
 fn named(store: &Store, all: &[Obj], wanted: &str) -> Vec<Obj> {
     let among = |is: &dyn Fn(&str) -> bool| all.iter().copied().filter(|o| is(&name_of(store, *o))).collect::<Vec<_>>();
     let exactly = among(&|n| n == wanted);
-    if exactly.is_empty() { among(&|n| n.to_lowercase() == wanted.to_lowercase()) } else { exactly }
+    if exactly.is_empty() { among(&|n| archforge_mof::same_name(n, wanted)) } else { exactly }
 }
 
 /// The instance of `ty` that `text` names: the one with that id; else the one of `among`
@@ -545,8 +545,7 @@ fn feature_named(store: &Store, o: Obj, wanted: &str) -> Result<Option<Obj>, Com
     let among = |rank: bool, is: &dyn Fn(&str) -> bool| {
         all.iter().filter(|(_, name, slottable)| *slottable == rank && is(name)).map(|(f, name, _)| (*f, name.clone())).collect::<Vec<_>>()
     };
-    let lowered = wanted.to_lowercase();
-    let (exactly, lower) = (|name: &str| name == wanted, |name: &str| name.to_lowercase() == lowered);
+    let (exactly, lower) = (|name: &str| name == wanted, |name: &str| archforge_mof::same_name(name, wanted));
     let found = [true, false]
         .into_iter()
         .map(|rank| Some(among(rank, &exactly)).filter(|f| !f.is_empty()).unwrap_or_else(|| among(rank, &lower)))

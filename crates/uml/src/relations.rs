@@ -1056,7 +1056,7 @@ fn association_set_end(ctx: &mut C<'_>, p: &Params) -> R {
         return Err(refuse("role", format!("the role {problem}")).because(problem.reason));
     }
     let other_role = name_of(ctx.doc, other);
-    if !role.is_empty() && other_role.to_lowercase() == role.to_lowercase() {
+    if !role.is_empty() && archforge_mof::same_name(&other_role, role) {
         let message = format!("the other end's role is {other_role} already");
         return Err(refuse("role", message).because(Reason::NameTaken { kind: "association end", name: other_role }));
     }

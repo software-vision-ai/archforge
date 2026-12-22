@@ -167,7 +167,7 @@ TargetOtherDiagram, LinkUnlabelled, Labelled}` and reasons it had: a line betwee
 names no relationship, one the diagram's kind does not connect (`NotShown`), one that lacks an end,
 a box at either end that does not show that end, and one shown already (`ShownAlready`); a note's
 link from a box that shows an element (`NotA` a `commands::NOTE`), to itself (`Itself`) or twice
-(`Again`), both of the relationship `commands::NOTE_LINK`, to what no note links to, and onto another
+(`Again`, which `diagram.connect` with no element refuses too, AR-1000), both of the relationship `commands::NOTE_LINK`, to what no note links to, and onto another
 diagram; a label on a note's link, and one of a text a label of the line shows already. A line's
 labels are of distinct texts, never as many as `rules::MAX_LABELS`, and the engine refuses a place
 other than `source`, `middle` or `target` before the command runs, so those two refusals stay

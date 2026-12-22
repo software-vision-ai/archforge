@@ -295,6 +295,14 @@ fn an_older_model_s_top_level_packages_go_into_the_root_and_one_named_after_the_
     st.set(shop, archforge_uml::named_element::NAME, Value::str("Shop")).unwrap();
     st.push(model, archforge_core::model::MEMBER, Value::Ref(shop)).unwrap();
     assert_eq!(archforge_uml::commands::ensure_root(&mut st).unwrap(), shop);
+    // A profile is a package too: a root is never made beside one named after the project (AR-1000).
+    let mut st = store();
+    let model = st.alive().find(|o| st.class_of(*o).ok() == Some(archforge_core::MODEL)).unwrap();
+    let profile = st.create(archforge_uml::PROFILE).unwrap();
+    st.set(profile, archforge_uml::named_element::NAME, Value::str("shop")).unwrap();
+    st.push(model, archforge_core::model::MEMBER, Value::Ref(profile)).unwrap();
+    let e = archforge_uml::commands::ensure_root(&mut st).unwrap_err();
+    assert!(e.message.contains("the model holds a profile named shop"), "{}", e.message);
 }
 
 /// The description of the element `id`, as Properties and the reads give it.

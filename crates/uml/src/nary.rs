@@ -20,7 +20,7 @@ use std::collections::BTreeSet;
 
 use archforge_diagram::ProjectView;
 use archforge_engine::{CommandError, CommandSpec, Ctx, End, Facts, Params, Reason, expected_revision_if_given};
-use archforge_mof::{Obj, Store, Value};
+use archforge_mof::{Obj, Store, Value, name_key};
 use serde_json::{Value as Json, json};
 
 use crate::commands::{a_what, classifier_of, fail, id_of, name_of, refuse, set_name, short, text, uuid_of};
@@ -89,12 +89,12 @@ pub fn default_role(store: &Store, c: Obj, taken: &[String]) -> String {
     } else {
         lowered
     };
-    let taken: BTreeSet<String> = taken.iter().map(|t| t.to_lowercase()).collect();
-    if !taken.contains(&stem.to_lowercase()) {
+    let taken: BTreeSet<String> = taken.iter().map(|t| name_key(t)).collect();
+    if !taken.contains(&name_key(&stem)) {
         return stem;
     }
     // At most MAX_ENDS roles are taken, so a free number is among the next few.
-    (2..=MAX_ENDS.saturating_add(2)).map(|n| format!("{stem}{n}")).find(|r| !taken.contains(&r.to_lowercase())).unwrap_or(stem)
+    (2..=MAX_ENDS.saturating_add(2)).map(|n| format!("{stem}{n}")).find(|r| !taken.contains(&name_key(r))).unwrap_or(stem)
 }
 
 /// The diamonds of `a`, an n-ary association or a link of one: each node that shows it, with its
