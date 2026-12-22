@@ -99,7 +99,8 @@ fn at(n: u64) -> String {
 fn schema() -> ModelSchema {
     let universe = archforge_notations::fake::NOTATIONS.store(ids(0)).unwrap().universe().clone();
     let (tables, junctions) = archforge_notations::fake::NOTATIONS.storage();
-    ModelSchema::new(&universe, tables, junctions, &archforge_notations::fake::NOTATIONS.claims()).unwrap()
+    ModelSchema::new(&universe, tables, junctions, &archforge_notations::fake::NOTATIONS.claims(), &archforge_notations::fake::NOTATIONS.list_rules())
+        .unwrap()
 }
 
 /// A new project's session on the fake notation.
@@ -1208,7 +1209,16 @@ fn a_model_table_may_not_take_a_conversations_name() {
     let universe = archforge_notations::fake::NOTATIONS.store(ids(0)).unwrap().universe().clone();
     let (mut tables, junctions) = archforge_notations::fake::NOTATIONS.storage();
     tables[0].name = "chat_note";
-    assert!(ModelSchema::new(&universe, tables, junctions, &archforge_notations::fake::NOTATIONS.claims()).is_err_and(|e| e.contains("chat_note")));
+    assert!(
+        ModelSchema::new(
+            &universe,
+            tables,
+            junctions,
+            &archforge_notations::fake::NOTATIONS.claims(),
+            &archforge_notations::fake::NOTATIONS.list_rules()
+        )
+        .is_err_and(|e| e.contains("chat_note"))
+    );
 }
 
 #[test]

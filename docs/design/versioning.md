@@ -66,7 +66,7 @@ Short file names: `lib.rs` is `crates/ui-egui/src/lib.rs` unless a path says oth
 - `Project::write_model` compares the model's rows with those its tables hold and writes the ones that
   differ in one transaction, with no commit (`crates/project/src/writing.rs`). The same rows written
   again write nothing and leave `dolt_status` empty (`crates/project/tests/model.rs`).
-- With them it writes two tables that make a merge in Dolt whole or refused
+- With them it writes three tables that make a merge in Dolt whole or refused
   (`crates/project/src/held.rs`): `model_part`, one row for every element, which every reference to an
   element and every list's owner is a foreign key to, with a digest of the element's owner and claim;
   and `model_claim`, one row for everything that may exist once, such as a name in its owner or a
@@ -77,6 +77,16 @@ Short file names: `lib.rs` is `crates/ui-egui/src/lib.rs` unless a path says oth
   connection that commits each statement then changes nothing. `dolt merge` on the command line
   stays in progress until `dolt merge --abort`: until then the project does not open, or opens with
   half-merged rows, and after it both branches are as they were.
+- What two branches add to one list merges. A list of parts has no table of its own: each element's row
+  of `model_part` holds its owner and, in one cell, its place: the owner, the list and a rank. The
+  entries of a list are read in the order of rank and id, so an addition changes no other row and both
+  directions of a merge give one order. The third table, `model_order`, has one row for each mark
+  (`crates/mof/src/places.rs`): of a list whose order was changed, or, where the list is decided as a
+  whole, anything in it, and one of who owns whom. A mark is a digest of the one before it and of the
+  step, so two branches that did the same agree and two that did different things conflict. Each
+  notation says of each list whether additions merge, whether it has an order, or whether it is decided
+  as a whole (`lists.rs` of its model crate). Ranks and marks are taken in the command's own undo step,
+  so undo and redo write back the rows that were there.
 - The rows are written with the database's foreign key checks off, after a look at the whole model that
   every element a row refers to is there: with them on, the database looks for the rows that refer to
   each row that goes, which took seconds for a large removal.
@@ -109,7 +119,7 @@ One line of commits, four kinds:
 |---|---|---|---|
 | Dolt's root | The server's own identity | `Initialize data repository` (measured) | none |
 | Creation | `Archforge` | `Create the project` | `settings` (`crates/project/src/lib.rs:369-376`) |
-| **Save** | `Archforge` | `Saved <time>` | Every changed table but the chat tables: model and list tables (diagrams and skills included), `model_part`, `model_claim`, `model_tables`, `settings` |
+| **Save** | `Archforge` | `Saved <time>` | Every changed table but the chat tables: model and list tables (diagrams and skills included), `model_part`, `model_claim`, `model_order`, `model_tables`, `settings` |
 | Chat | `Archforge chat`, `chat@localhost` | `Chat N: turn n`, `Conversations kept…` | The seven chat tables, and `settings` when the format raise is its only change (`crates/project/src/chat.rs:915-932`) |
 
 `prepare_model` runs after the creation commit (`projects.rs:298`), so no commit holds a model before the
@@ -136,12 +146,12 @@ back a deleted conversation (`chat.rs:1535-1570`). What Dolt gives us, measured:
 | `DOLT_RESET('--hard')` | Affects only the branch of that connection |
 | `dolt_log` on a branch | That branch's own line. 1,500 commits filtered and paged: about 48 ms including client start-up |
 | `dolt_branches` | Names, heads and a `dirty` column, which counts any uncommitted table, a chat table included |
-| `dolt_diff` on a list table | Inserting at the front reports every later position as modified |
+| `dolt_diff` on a list table | Inserting at the front reports every later position as modified; a list of parts has no table, and an addition to it is one row of `model_part` |
 | `dolt_diff` after a column was added | Every row reports modified, changed or not |
 | `DOLT_BRANCH('-m')` and `'-D'` on `main` | Refused: it is the default branch |
 | `DOLT_BRANCH('-d', name)` | Refused while any other session is on the branch, by its database or by a checkout, and only then unless merged. `-D` skips both; no flag skips only the second (measured on 2.7.7, and so in 2.7.5's source) |
 | Trigger on a branch | Not visible from `main`'s `information_schema` |
-| A new branch at `HEAD` before the first Save | Holds only what the creation commit holds: no `model_tables`, `model_part` or `model_claim`, no fingerprint |
+| A new branch at `HEAD` before the first Save | Holds only what the creation commit holds: no `model_tables`, `model_part`, `model_claim` or `model_order`, no fingerprint |
 
 What `read_model` (`model.rs:318-394`) must change to read history:
 
@@ -436,8 +446,8 @@ version's changed items (AR-486).
 Differences are found by comparing rows by identity, not from Dolt's diff output:
 
 - Object tables have `id BINARY(16) PRIMARY KEY`, so rename and move stay one element.
-- List tables are keyed by owner and position, so values are compared per owner, which removes the
-  shift noise.
+- Lists are compared per owner by their values, in order, which leaves out how they are stored: ranks,
+  marks and positions are no change of the model.
 - `dolt_diff_summary` is a cheap "are these identical?" check between two saved versions only, once the
   chat tables and `settings` are left out of its rows. Anything involving current work compares the live
   session's rows, since an edit may not have reached the database yet.

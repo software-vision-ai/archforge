@@ -553,6 +553,25 @@ impl Store {
         self.marks.get(&of).copied()
     }
 
+    /// Every mark of a live object's list, and the tree's.
+    pub(crate) fn marks(&self) -> impl Iterator<Item = (Marked, Mark)> + '_ {
+        let there = |of: &Marked| if let Marked::List(obj, _) = of { self.is_alive(*obj) } else { true };
+        self.marks.iter().filter(move |(of, _)| there(of)).map(|(of, mark)| (*of, *mark))
+    }
+
+    /// Runs `f`, which says itself what becomes of ranks and marks ([`Store::placed`]).
+    pub(crate) fn unplaced<T>(&mut self, f: impl FnOnce(&mut Store) -> T) -> T {
+        let was = std::mem::replace(&mut self.placing, false);
+        let out = f(self);
+        self.placing = was;
+        out
+    }
+
+    /// Gives ranks and marks as `placing` says.
+    pub(crate) fn placed(&mut self, placing: Placing) -> R<()> {
+        self.perform(Op::Placed(Arc::new(placing)))
+    }
+
     /// The object as the generated code sees it.
     pub fn reflect(&self, obj: Obj) -> R<&dyn Reflect> {
         self.check_alive(obj)?;

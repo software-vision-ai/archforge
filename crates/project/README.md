@@ -24,8 +24,8 @@ is looked at in two queries, whatever the number of tables. A project whose mode
 earlier Archforge's is brought up to date when it opens, but only by adding the columns that come
 after the ones a table has, empty or holding what a new object holds. A table
 Archforge does not know, columns it does not write, or a list table of another shape keep the
-project refused, unchanged, and so does the lack of the two tables below: a project saved before
-they came (0.16.0 and earlier) is made anew. Opening refuses a project whose database holds triggers,
+project refused, unchanged, and so does the lack of the three tables below or of a column of one: a project
+saved before they came (0.16.0 and earlier) is made anew. Opening refuses a project whose database holds triggers,
 stored procedures or events, since Archforge's writes would set them off.
 
 Dolt merges two branches row by row, so the tables themselves refuse what would not open. `model_part`
@@ -42,10 +42,27 @@ gives an element another owner and the other a name or yet another owner, that c
 digest holds a claimed name as spelled, so a rename that changes only the case meets a move as well
 (UML's package Types is known by its name exactly), while the claim ignores case. A name nothing
 claims, as a dependency's, is in neither: no rule reads it with the owner, so its rename and a move
-merge. Both tables are made with the first preparation, written with the model's rows, and part of
-its fingerprint. A merge refused on Dolt's command line stays in progress until `dolt merge --abort`:
+merge. All three tables are made with the first preparation, written with the model's rows, and part
+of its fingerprint. A merge refused on Dolt's command line stays in progress until `dolt merge --abort`:
 until then the project does not open, or opens with half-merged rows, and after it both branches are
 as they were.
+
+What two branches add to one list merges (AR-995). A list of parts has no table: an element's row of
+`model_part` names its owner and holds its place in one cell, the owner, the list and a rank among
+the entries, so an addition is a row of its own, and an element two branches put in two places is
+refused. A list that refers to elements held elsewhere, or holds values, keeps its table, keyed by
+owner and position; one without order, a tag's elements, by owner and value. `model_order` has one
+row for each mark the store keeps (`archforge_mof::places`): of a list whose order, or whose content
+where it is decided as a whole, only one branch may change, and of who owns whom, so that two moves
+never close a loop. The notations say which rule a list has (`Notations::list_rules`). Places and
+marks are read back, as they are the only record of a list of parts: a place whose list, owner or
+rank cannot be is damage, and the project is refused with the row. They are no content of the model.
+A holder in which a name would mean more were it elsewhere says so in its digest: a UML package that
+is not Types names the primitive types in it that are called like a built-in one, so a merge never
+makes one of the person's own types a built-in one. Types itself says nothing, so that each branch
+may use another built-in type for the first time. Where one of them renamed or moved Types meanwhile,
+the type is an ordinary one after the merge, and the package's digest gets its name with the next
+write.
 
 A write compares the model's rows with those the tables hold and writes only the ones that differ,
 all of them or none. A table of which more rows go or change than stay, once they are many, is
@@ -86,7 +103,7 @@ model.
 | `Project::{settings, path, server, close}` | the open project's facts, its server, and closing it |
 | `Settings` | format, name, created by, created at |
 | `timestamp` | `pub fn timestamp(unix_seconds: u64) -> String` (RFC 3339, UTC) |
-| `ModelSchema::{new, tables, junctions, fingerprint, references}` | a model's tables and list tables, with what may exist once in them (a rule the tables cannot hold is refused); `references`: each column that refers to an element, after its table |
+| `ModelSchema::{new, tables, junctions, fingerprint, references}` | a model's tables and list tables, with what may exist once in them and what two branches may do to each list (a rule the tables cannot hold is refused); `references`: each column that refers to an element, after its table |
 | `Project::{prepare_model, write_model, read_model, has_unsaved, commit}` | the model's tables; Save commits every changed table but the conversations' |
 | `Project::{save_version, save_with, save_with_steps}`, `Saved`, `SaveFailure`, `AfterFailure` | Save, saying the new version or, when it failed, whether a version exists all the same; `save_with` takes the commit step and `save_with_steps` the staging too, so a test can fail them or lose their reply |
 | `Project::check_branch_settings` | what `check_branch` checks first, writing nothing: the branch's database is usable, its settings read cleanly, and it holds no triggers, procedures or events |

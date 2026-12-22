@@ -271,7 +271,7 @@ pub(crate) fn base_held(notations: &archforge_notations::Notations, v: &State, l
         (_, Some(_)) => None,
         (_, None) => {
             let (tables, junctions) = notations.storage();
-            Some(Arc::new(Rows { tables: vec![Vec::new(); tables.len()], junctions: vec![Vec::new(); junctions.len()] }))
+            Some(Arc::new(Rows { tables: vec![Vec::new(); tables.len()], junctions: vec![Vec::new(); junctions.len()], ..Rows::default() }))
         }
     }
 }

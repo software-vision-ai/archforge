@@ -50,6 +50,7 @@ const PARTS: &[Part] = &[Part {
     name_kind: |_| Some(NameKind::Group("")),
     claims: &[],
     listed: &[],
+    reserved: &[],
     lists: LISTS,
     leaves: LEAVES,
     inside: &[],

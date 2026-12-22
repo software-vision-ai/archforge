@@ -109,6 +109,31 @@ fn a_mixed_structure_diagram_saved_as_rows_opens_again_as_the_same_store() {
     assert_eq!(line(st), line(s.doc()), "the line drawn as it was");
 }
 
+/// What is kept of the order of lists beside them is no content: an order changed and changed back
+/// leaves a mark for another branch to meet, and no difference for anyone to see. Undone, the rows
+/// are those of before.
+#[test]
+fn an_order_changed_and_changed_back_leaves_a_mark_and_no_difference() {
+    let mut s = NOTATIONS.new_project_session("Commerce", ids(0)).unwrap();
+    let sales = id(&mut s, "uml.package.add", json!({ "name": "Sales" }));
+    let order = id(&mut s, "uml.class.add", json!({ "package": sales, "name": "Order" }));
+    let [number, _] = ["number", "date"].map(|name| id(&mut s, "uml.attribute.add", json!({ "class": order, "name": name })));
+    let (tables, junctions) = NOTATIONS.storage();
+    let rows_now = |s: &Session| rows::snapshot(s.doc(), &tables, &junctions).unwrap();
+    let before = rows_now(&s);
+    for at in [1, 0] {
+        s.execute("uml.attribute.move", &json!({ "attribute": number, "at": at })).unwrap();
+    }
+    let after = rows_now(&s);
+    assert_ne!(after.order.marks, before.order.marks, "another branch's order would meet this one");
+    for (one, other) in [(&before, &after), (&after, &before)] {
+        assert!(archforge_mof::compare::compare(one, other, &tables, &junctions, usize::MAX).unwrap().is_empty());
+    }
+    s.undo().unwrap();
+    s.undo().unwrap();
+    assert_eq!(rows_now(&s), before);
+}
+
 /// Dependencies at packages saved as rows and opened again through `session_from_rows` are the
 /// same store row for row, each held where it was: Sales's on Billing by Sales, Order's by its
 /// package. Opened again, drawing Sales on Billing once more reuses the one there is, with no undo
@@ -775,7 +800,7 @@ fn the_kind_check_reads_a_diagram_table_of_any_shape_by_its_column_names() {
         row(Cell::Text("legacy.kind".into()), legacy),
         row(Cell::Null, kindless),
     ];
-    let rows = rows::Rows { tables: vec![diagrams], junctions: Vec::new() };
+    let rows = rows::Rows { tables: vec![diagrams], ..rows::Rows::default() };
     let refused = NOTATIONS.check_kinds_in_rows(&rows, &earlier).unwrap_err();
     let unknown = |id, kind: &str| UnknownDiagram { id, name: String::new(), kind: kind.into() };
     assert_eq!(refused.diagrams, [unknown(legacy, "legacy.kind"), unknown(kindless, "")], "every one, in the order read");
@@ -786,7 +811,7 @@ fn the_kind_check_reads_a_diagram_table_of_any_shape_by_its_column_names() {
     // A shape without the diagram table holds no diagram.
     assert_eq!(NOTATIONS.check_kinds_in_rows(&rows, &[]), Ok(()));
     // One whose diagram table has no kind column holds diagrams of no kind.
-    let rows = rows::Rows { tables: vec![vec![vec![Cell::Id(known)]]], junctions: Vec::new() };
+    let rows = rows::Rows { tables: vec![vec![vec![Cell::Id(known)]]], ..rows::Rows::default() };
     let refused = NOTATIONS.check_kinds_in_rows(&rows, &diagrams_of(KINDLESS)).unwrap_err();
     assert_eq!((refused.diagrams.len(), refused.diagrams[0].kind.as_str()), (1, ""));
 }

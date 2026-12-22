@@ -234,6 +234,10 @@ impl Store {
         let mut run: Vec<Obj> = Vec::new();
         let mut at = values.len();
         let mut left = open.len();
+        // The place of the next entry that stays for sure, further on towards the start; the places
+        // up to which there is none need no second look.
+        let mut low: Option<usize> = None;
+        let mut searched = values.len();
         while left > 0 || !run.is_empty() {
             let here = at.checked_sub(1).and_then(entry);
             let stays = match here {
@@ -246,9 +250,12 @@ impl Store {
                     left -= 1;
                     let fits = kept(o).filter(|own| {
                         let below_high = high.as_ref().is_none_or(|h| before(*own, (&h.0, h.1)).is_lt());
-                        // The next entry that stays for sure, further on towards the start.
-                        let low = (0..at.saturating_sub(1)).rev().filter_map(entry).find(|o| !open.contains(o));
-                        let above_low = low.is_none_or(|l| self.rank(l).is_some_and(|rank| before((rank, self.uuid_of(l)), *own).is_lt()));
+                        if below_high && searched >= at {
+                            low = (0..at.saturating_sub(1)).rev().find(|i| entry(*i).is_some_and(|o| !open.contains(&o)));
+                            searched = low.map_or(0, |i| i + 1);
+                        }
+                        let above_low =
+                            low.and_then(entry).is_none_or(|l| self.rank(l).is_some_and(|rank| before((rank, self.uuid_of(l)), *own).is_lt()));
                         below_high && above_low
                     });
                     match fits {
@@ -442,4 +449,36 @@ fn first_changed(now: &[Value], touched: &Touched, ops: &[Op]) -> Option<usize> 
     }
     let same = now.iter().zip(&was).take_while(|(a, b)| a == b).count();
     (same < now.len() || same < was.len()).then_some(same)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::places::{ListRules, MAX_RANK};
+    use crate::toy::{self, CLASS, CLASS_FEATURE, CLASS_OWNED_ATTRIBUTE, PROPERTY};
+
+    /// Where no rank is left between two entries, or an entry has none, the whole list gets fresh
+    /// ranks and a mark: an addition then changes its order as another branch sees it.
+    #[test]
+    fn a_full_gap_places_the_whole_list_afresh_and_marks_it() {
+        for full in [true, false] {
+            let lists = [(CLASS_OWNED_ATTRIBUTE, ListRule::Additions), (CLASS_FEATURE, ListRule::NoOrder)];
+            let rules = ListRules::new(lists, [PROPERTY], []);
+            let mut st = toy::store().unwrap().with_rules(Arc::new(rules));
+            let class = st.create(CLASS).unwrap();
+            let entries: Vec<Obj> = (0..3).map(|_| st.create(PROPERTY).unwrap()).collect();
+            for (at, entry) in entries.iter().take(2).enumerate() {
+                st.insert(class, CLASS_OWNED_ATTRIBUTE, at as u32, Value::Ref(*entry)).unwrap();
+            }
+            assert_eq!(st.mark(Marked::List(class, CLASS_OWNED_ATTRIBUTE)), None);
+            let rank = |last: u8| Rank::new(&[vec![0; MAX_RANK - 1], vec![last]].concat());
+            let ranks = if full { [rank(1), rank(2)] } else { [Some(Rank::at(0)), None] };
+            let ranks = entries.iter().zip(ranks).map(|(o, new)| (*o, st.rank(*o).cloned(), new)).collect();
+            st.placed(Placing { ranks, marks: Vec::new() }).unwrap();
+            st.insert(class, CLASS_OWNED_ATTRIBUTE, 1, Value::Ref(entries[2])).unwrap();
+            let now = [entries[0], entries[2], entries[1]].map(|o| st.rank(o).cloned());
+            assert_eq!(now, [0, 1, 2].map(|at| Some(Rank::at(at))));
+            assert!(st.mark(Marked::List(class, CLASS_OWNED_ATTRIBUTE)).is_some());
+        }
+    }
 }

@@ -9,6 +9,14 @@
 //! - [`CLAIMS`] has one row for everything that may exist once ([`Claims`]), keyed by a digest of
 //!   what that is, with the element that has it. Two branches that each make one put two elements
 //!   in one row, which Dolt refuses.
+//! - An element's own row of [`PARTS`] also holds its place in the list that owns it: the owner, the
+//!   list and the rank among its entries, as one cell ([`archforge_mof::places`]). Each addition to a
+//!   list is a row of its own, so what two branches add merges, and an element two branches put in
+//!   two places is refused. An element a single property holds has an owner and no place.
+//! - [`ORDER`] has one row for each mark: of a list whose order, or whose content where it is decided
+//!   as a whole, two branches must not both change, and of who owns whom.
+//! - A holder whose elements' names would mean more were it elsewhere ([`archforge_mof::claims::Reserved`])
+//!   has those names in its digest too.
 //! - An element's own row of [`PARTS`] holds one digest of its owner and its claim. Of two branches,
 //!   one may move an element and the other name it, or both may move it, apart: every other row then
 //!   merges, and this one, changed by both, is the conflict. The owner is in it whether or not the
@@ -19,25 +27,87 @@
 //!   ignores case. A name no claim is made of, as a dependency's, is in neither: no rule reads it
 //!   with the owner, so its rename and a move merge.
 //!
-//! Both are worked out of the rows written, by rules the metamodels give; nothing reads them back
-//! into a model. A claim's own row names its element without a foreign key: an element that goes, or
+//! The digests and the claims are worked out of the rows written, by rules the metamodels give;
+//! nothing reads them back into a model. The places and the marks are read back: they are the only
+//! record of a list of parts. A claim's own row names its element without a foreign key: an element that goes, or
 //! claims something else, changes its row of [`PARTS`], so there is nothing left for one to refuse.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use archforge_mof::claims::{Claims, Key};
+use archforge_mof::claims::{Claims, Key, Listed};
+use archforge_mof::digest::Digest;
+use archforge_mof::places::{ListRule, ListRules, MAX_RANK, Mark, Rank};
 use archforge_mof::rows::{Cell, MAX_NESTING, Rows};
 use archforge_mof::schema::{Junction, Table};
 use archforge_mof::{ClassId, NameKind, PropId, TypeRef, Universe, Uuid};
 
 /// The table of every element.
 pub(crate) const PARTS: &str = "model_part";
-/// Its columns: the element's id, and the digest of its owner and its claim.
-pub(crate) const PART_COLUMNS: [(&str, &str); 2] = [("id", "BINARY(16) NOT NULL"), ("owner_and_claim", "BINARY(16) NOT NULL")];
+/// Its columns: the element's id, the digest of its owner and its claim, its owner, and its place in
+/// the owner's list ([`place`]), both empty where it has none.
+pub(crate) const PART_COLUMNS: [(&str, &str); 4] =
+    [("id", "BINARY(16) NOT NULL"), ("owner_and_claim", "BINARY(16) NOT NULL"), (OWNER, "BINARY(16) NULL"), ("place", "VARBINARY(4177) NULL")];
+/// The most bytes of a place: the owner's id, the longest name of a list, the zero after it and the
+/// longest rank. [`PART_COLUMNS`] says it.
+pub(crate) const MAX_PLACE: usize = 16 + MAX_NAME + 1 + MAX_RANK;
+/// The longest name SQL takes.
+pub(crate) const MAX_NAME: usize = 64;
+/// The column that names an element's owner, or the one whose list it is.
+pub(crate) const OWNER: &str = "owner";
 /// The table of what may exist once.
 pub(crate) const CLAIMS: &str = "model_claim";
 /// Its columns: the claim, and the element that has it.
 pub(crate) const CLAIM_COLUMNS: [(&str, &str); 2] = [("claim", "BINARY(16) NOT NULL"), ("part", "BINARY(16) NOT NULL")];
+/// The table of the marks.
+pub(crate) const ORDER: &str = "model_order";
+/// Its columns: the element whose list it is, the list's name, and the mark. The mark of who owns
+/// whom is under the element nothing owns, with no list's name.
+pub(crate) const ORDER_COLUMNS: [(&str, &str); 3] =
+    [(OWNER, "BINARY(16) NOT NULL"), ("list", "VARCHAR(64) NOT NULL"), ("mark", "BINARY(16) NOT NULL")];
+/// The tables that hold a model together, each with its columns and how many of the first of them
+/// are its key.
+pub(crate) const TOGETHER: [(&str, &[(&str, &str)], usize); 3] = [(PARTS, &PART_COLUMNS, 1), (CLAIMS, &CLAIM_COLUMNS, 1), (ORDER, &ORDER_COLUMNS, 2)];
+/// The columns of them that refer to an element.
+pub(crate) const TOGETHER_REFER: [(&str, &str); 2] = [(PARTS, OWNER), (ORDER, OWNER)];
+
+/// How a project stores a list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Kept {
+    /// By the places of the elements it owns: it has no table.
+    Places,
+    /// In a table of its own keyed by the owner and the element, as nobody sees an order.
+    Set,
+    /// In a table of its own keyed by the owner and the position.
+    Positions,
+}
+
+/// How the list `j` is stored; refused where two of its entries could not be told apart, or where the
+/// entries two branches each add would meet at one position.
+pub(crate) fn kept(universe: &Universe, rules: &ListRules, j: &Junction) -> Result<Kept, String> {
+    let Some(prop) = universe.prop(j.prop) else { return Err(format!("{} has no property", j.name)) };
+    if prop.is_composite {
+        return Ok(Kept::Places);
+    }
+    match rules.of(j.prop) {
+        ListRule::NoOrder if refers(universe, j.prop) && prop.is_unique => Ok(Kept::Set),
+        ListRule::NoOrder => Err(format!("{} has no order and does not hold elements, each once", j.name)),
+        ListRule::Additions => Err(format!("{} takes what each branch adds and does not own it", j.name)),
+        ListRule::Whole => Ok(Kept::Positions),
+    }
+}
+
+/// An element's place: its owner, the list and the rank in it, as one cell. A name holds no zero, so
+/// the rank starts after the first one.
+fn place(owner: Uuid, list: &str, rank: &Rank) -> Cell {
+    Cell::Bytes(owner.0.iter().copied().chain(list.bytes()).chain([0]).chain(rank.bytes().iter().copied()).collect())
+}
+
+/// The owner, the list's name and the rank a [`place`] says; none for bytes that are no place.
+pub(crate) fn read_place(bytes: &[u8]) -> Option<(Uuid, &[u8], Rank)> {
+    let (owner, rest) = bytes.split_first_chunk::<16>()?;
+    let end = rest.iter().position(|b| *b == 0).filter(|end| (1..=MAX_NAME).contains(end))?;
+    Some((Uuid(*owner), rest.get(..end)?, Rank::new(rest.get(end + 1..)?)?))
+}
 
 /// The foreign key that holds the elements `column` of `table` refers to, as a table's definition
 /// says it. Its name is made of the two alone, so two branches that each make the table make one.
@@ -51,11 +121,12 @@ pub(crate) fn refers(universe: &Universe, prop: PropId) -> bool {
     universe.prop(prop).is_some_and(|p| matches!(p.ty, TypeRef::Class(_) | TypeRef::Any))
 }
 
-/// The rows of [`PARTS`] and [`CLAIMS`] for a model.
+/// The rows of [`PARTS`], [`CLAIMS`] and [`ORDER`] for a model.
 #[derive(Debug, Default, PartialEq)]
 pub(crate) struct Held {
-    pub(crate) parts: Vec<[Cell; 2]>,
+    pub(crate) parts: Vec<[Cell; 4]>,
     pub(crate) claims: Vec<[Cell; 2]>,
+    pub(crate) order: Vec<[Cell; 3]>,
 }
 
 /// The rules of a project's [`Claims`], found in its tables.
@@ -63,15 +134,17 @@ pub(crate) struct Held {
 pub(crate) struct Rules {
     /// Beside each table of the schema.
     tables: Vec<TableRules>,
-    /// Beside each list table.
-    lists: Vec<ListRules>,
+    /// Beside each list.
+    lists: Vec<ListRead>,
     entries: Vec<EntryRule>,
+    reserved: Vec<ReservedRule>,
 }
 
-/// What is read of a list table's rows.
+/// What is read of a list's rows.
 #[derive(Debug)]
-struct ListRules {
+struct ListRead {
     name: &'static str,
+    rule: ListRule,
     /// Whether its entries are elements.
     refers: bool,
     /// Whether its owner owns them.
@@ -104,6 +177,19 @@ struct EntryRule {
     mark: usize,
     value: &'static str,
     list: usize,
+}
+
+/// A [`Reserved`] as it is read: the numbers are a table's, a column's or a list's.
+#[derive(Debug)]
+struct ReservedRule {
+    table: usize,
+    name: usize,
+    list: usize,
+    named: usize,
+    their_name: usize,
+    names: &'static [&'static str],
+    home: &'static str,
+    root: EntryRule,
 }
 
 /// Where a [`Key`] is read: the numbers are a table's, a column's or a list table's.
@@ -152,7 +238,7 @@ impl Named {
 impl Rules {
     /// `claims` found in `tables` and `junctions`; refused where a rule names a class without a
     /// table or a property its class does not store, or is told apart from no other.
-    pub(crate) fn new(universe: &Universe, tables: &[Table], junctions: &[Junction], claims: &Claims) -> Result<Rules, String> {
+    pub(crate) fn new(universe: &Universe, tables: &[Table], junctions: &[Junction], claims: &Claims, lists: &ListRules) -> Result<Rules, String> {
         let find = Find { universe, tables, junctions };
         let owns = |p: PropId| universe.prop(p).is_some_and(|p| p.is_composite);
         let mut of: HashSet<&str> = HashSet::new();
@@ -181,19 +267,24 @@ impl Rules {
         for class in claims.elements.iter().flat_map(|c| c.classes) {
             find.table(*class)?;
         }
-        let mut entries = Vec::with_capacity(claims.entries.len());
-        for c in &claims.entries {
-            let table = find.table(c.class)?;
-            entries.push(EntryRule {
-                of: c.of.to_string(),
+        let entries = claims.entries.iter().map(|c| find.entry(c)).collect::<Result<_, _>>()?;
+        let mut reserved = Vec::with_capacity(claims.reserved.len());
+        for r in &claims.reserved {
+            let (table, named) = (find.table(r.class)?, find.table(r.named)?);
+            reserved.push(ReservedRule {
                 table,
-                mark: find.column(table, c.mark)?,
-                value: c.value,
-                list: find.list(table, c.list)?,
+                name: find.name(table)?,
+                list: find.list(table, r.list)?,
+                named,
+                their_name: find.name(named)?,
+                names: r.names,
+                home: r.home,
+                root: find.entry(&r.root)?,
             });
         }
-        let lists = junctions.iter().map(|j| ListRules { name: j.name, refers: refers(universe, j.prop), owning: owns(j.prop) }).collect();
-        Ok(Rules { tables: out, lists, entries })
+        let read = |j: &Junction| ListRead { name: j.name, rule: lists.of(j.prop), refers: refers(universe, j.prop), owning: owns(j.prop) };
+        let lists = junctions.iter().map(read).collect();
+        Ok(Rules { tables: out, lists, entries, reserved })
     }
 
     /// The rules as text, for the fingerprint of the tables they are written to, whose order the
@@ -208,6 +299,13 @@ impl Rules {
         }
         for rule in &self.entries {
             text.push_str(&format!("claim {} {} {} {} {}\n", rule.table, rule.of, rule.mark, rule.value, rule.list));
+        }
+        for list in &self.lists {
+            text.push_str(&format!("list {} {:?}\n", list.name, list.rule));
+        }
+        for r in &self.reserved {
+            let root = format!("{} {} {} {}", r.root.table, r.root.mark, r.root.value, r.root.list);
+            text.push_str(&format!("reserved {} {} {} {} {} {:?} {} {root}\n", r.table, r.name, r.list, r.named, r.their_name, r.names, r.home));
         }
         text
     }
@@ -225,6 +323,7 @@ impl Rules {
         let mut claim = |claim: Uuid, part: Uuid| {
             claims.entry(claim).and_modify(|has| *has = part.min(*has)).or_insert(part);
         };
+        let reserved = self.reserved.iter().flat_map(|rule| model.reserved(self, rule)).collect::<HashMap<_, _>>();
         for (rules, table_rows) in self.tables.iter().zip(&rows.tables) {
             for row in table_rows {
                 let Some(id) = id_at(row, rules.id) else { continue };
@@ -232,10 +331,16 @@ impl Rules {
                 if let Some(own) = own {
                     claim(own.claim.id(), id);
                 }
-                let owner = model.elements.get(&id).and_then(|e| e.owner);
+                let element = model.elements.get(&id);
+                let owner = element.and_then(|e| e.owner);
                 let spelled = own.map(|own| own.spelled.id());
                 let held = [owner, spelled].iter().fold(Digest::of("part"), |held, one| held.with(one.as_ref().map_or(&[], |id| &id.0)));
-                parts.push([Cell::Id(id), Cell::Id(held.id())]);
+                let held = reserved.get(&id).into_iter().flatten().fold(held, |held, name| held.with(name.as_bytes()));
+                let place = match (owner, element.and_then(|e| e.place.as_ref())) {
+                    (Some(owner), Some((list, rank))) => place(owner, self.lists.get(*list).map_or("", |list| list.name), rank),
+                    _ => Cell::Null,
+                };
+                parts.push([Cell::Id(id), Cell::Id(held.id()), owner.map_or(Cell::Null, Cell::Id), place]);
             }
         }
         for rule in &self.entries {
@@ -252,7 +357,13 @@ impl Rules {
                 }
             }
         }
-        Ok(Held { parts, claims: claims.into_iter().map(|(claim, part)| [Cell::Id(claim), Cell::Id(part)]).collect() })
+        let marked = |owner: Uuid, list: &str, mark: Mark| [Cell::Id(owner), Cell::Text(list.into()), Cell::Id(Uuid(mark.0))];
+        let marks =
+            self.lists.iter().zip(&rows.order.marks).flat_map(|(list, marks)| marks.iter().map(move |(o, mark)| marked(*o, list.name, *mark)));
+        // The one element nothing owns; of several, as a file may leave them, always the same.
+        let top = rows.order.tree.and_then(|mark| Some((model.elements.iter().filter(|(_, e)| e.owner.is_none()).map(|(id, _)| *id).min()?, mark)));
+        let order = marks.chain(top.map(|(top, mark)| marked(top, "", mark))).collect();
+        Ok(Held { parts, claims: claims.into_iter().map(|(claim, part)| [Cell::Id(claim), Cell::Id(part)]).collect(), order })
     }
 }
 
@@ -294,6 +405,17 @@ impl Find<'_> {
         self.junctions.iter().position(|j| Some(j.class) == class && j.prop == prop).ok_or_else(|| self.missing(table, prop))
     }
 
+    fn entry(&self, c: &Listed) -> Result<EntryRule, String> {
+        let table = self.table(c.class)?;
+        Ok(EntryRule { of: c.of.to_string(), table, mark: self.column(table, c.mark)?, value: c.value, list: self.list(table, c.list)? })
+    }
+
+    /// The column of the name of the elements of `table`.
+    fn name(&self, table: usize) -> Result<usize, String> {
+        let name = self.tables.get(table).and_then(|t| self.universe.info(t.class)?.name_prop);
+        self.column(table, name.ok_or("a claim reads the name of a class without one")?)
+    }
+
     fn named(&self, table: usize, prop: PropId) -> Result<Named, String> {
         self.column(table, prop).map(Named::Column).or_else(|_| self.list(table, prop).map(Named::List))
     }
@@ -303,10 +425,7 @@ impl Find<'_> {
             Key::Owner => Place::Owner,
             Key::Within(class) => Place::Within(self.table(class)?),
             Key::OwnerOf(class) => Place::OwnerOf(self.table(class)?),
-            Key::Name => {
-                let name = self.tables.get(table).and_then(|t| self.universe.info(t.class)?.name_prop);
-                Place::Name(self.column(table, name.ok_or("a claim reads the name of a class without one")?)?)
-            }
+            Key::Name => Place::Name(self.name(table)?),
             Key::One(prop) => Place::One(self.named(table, prop)?),
             Key::OneOrNone(prop) => Place::OneOrNone(self.named(table, prop)?),
             Key::Pair(a, b) => Place::Pair(self.column(table, a)?, self.column(table, b)?),
@@ -322,6 +441,8 @@ impl Find<'_> {
 struct Model<'a> {
     rows: &'a Rows,
     elements: HashMap<Uuid, Element>,
+    /// An element two rows say they own, if there is one: only one of them could be stored.
+    twice: Option<Uuid>,
     /// The one entry of each list a rule reads, by the list table and the owner; none for a list
     /// of several.
     single: HashMap<(usize, Uuid), Option<Uuid>>,
@@ -331,6 +452,8 @@ struct Element {
     table: usize,
     row: usize,
     owner: Option<Uuid>,
+    /// The list that owns it, among the lists, and its rank there.
+    place: Option<(usize, Rank)>,
 }
 
 impl<'a> Model<'a> {
@@ -339,26 +462,36 @@ impl<'a> Model<'a> {
         for (table, (read, table_rows)) in rules.tables.iter().zip(&rows.tables).enumerate() {
             for (row, cells) in table_rows.iter().enumerate() {
                 if let Some(id) = id_at(cells, read.id) {
-                    elements.insert(id, Element { table, row, owner: None });
+                    elements.insert(id, Element { table, row, owner: None, place: None });
                 }
             }
         }
-        let mut own = |owner: Uuid, part: Uuid| {
-            if let Some(part) = elements.get_mut(&part) {
-                part.owner = Some(owner);
+        let mut twice = None;
+        let mut own = |owner: Uuid, part: Uuid, place: Option<(usize, Rank)>| {
+            if let Some(element) = elements.get_mut(&part) {
+                if element.owner.is_some() {
+                    twice = Some(part);
+                }
+                (element.owner, element.place) = (Some(owner), place);
             }
         };
         for (read, table_rows) in rules.tables.iter().zip(&rows.tables) {
             for (cells, column) in table_rows.iter().flat_map(|cells| read.owned.iter().map(move |c| (cells, *c))) {
                 if let (Some(owner), Some(part)) = (id_at(cells, read.id), id_at(cells, column)) {
-                    own(owner, part);
+                    own(owner, part, None);
                 }
             }
         }
-        for (_, list) in rules.lists.iter().zip(&rows.junctions).filter(|(read, _)| read.owning) {
-            for (owner, _, part) in list {
+        for (index, (read, list)) in rules.lists.iter().zip(&rows.junctions).enumerate().filter(|(_, (read, _))| read.owning) {
+            let given = rows.order.ranks.get(index).filter(|ranks| ranks.len() == list.len());
+            for (row, (owner, at, part)) in list.iter().enumerate() {
+                let rank = match given.and_then(|ranks| ranks.get(row)) {
+                    _ if read.rule == ListRule::NoOrder => Rank::none(),
+                    Some(rank) => rank.clone(),
+                    None => Rank::at(usize::try_from(*at).unwrap_or(usize::MAX)),
+                };
                 if let Cell::Id(part) = part {
-                    own(*owner, *part);
+                    own(*owner, *part, Some((index, rank)));
                 }
             }
         }
@@ -369,11 +502,60 @@ impl<'a> Model<'a> {
                 single.entry((at, *owner)).and_modify(|one| *one = None).or_insert(entry);
             }
         }
-        Model { rows, elements, single }
+        Model { rows, elements, twice, single }
     }
 
-    /// Refused unless every element a row refers to, and the owner of every list, is there.
+    /// The reserved names the elements of each holder carry, in one order, by the holder: not of the
+    /// home, where each may come from another branch.
+    fn reserved(&self, rules: &Rules, rule: &ReservedRule) -> BTreeMap<Uuid, BTreeSet<&'a str>> {
+        let text = |row: &'a [Cell], column: usize| if let Some(Cell::Text(text)) = row.get(column) { Some(&**text) } else { None };
+        let rows_of = |table: usize| {
+            let id = rules.tables.get(table).map_or(usize::MAX, |t| t.id);
+            self.rows.tables.get(table).into_iter().flatten().filter_map(move |row| Some((id_at(row, id)?, row.as_slice())))
+        };
+        let mut held: BTreeMap<Uuid, BTreeSet<&str>> = BTreeMap::new();
+        for (part, row) in rows_of(rule.named) {
+            let Some(name) = text(row, rule.their_name).filter(|name| rule.names.contains(name)) else { continue };
+            if let Some(Element { owner: Some(owner), place: Some((list, _)), .. }) = self.elements.get(&part)
+                && *list == rule.list
+            {
+                held.entry(*owner).or_default().insert(name);
+            }
+        }
+        if held.is_empty() {
+            return held;
+        }
+        let owner = |id: &Uuid| self.elements.get(id).and_then(|e| e.owner);
+        // The first the root's mark lists, where it is a holder at the top; of several marks the one
+        // the store reads first, which is the one of the lowest id.
+        let marked: BTreeSet<Uuid> =
+            rows_of(rule.root.table).filter(|(_, row)| text(row, rule.root.mark) == Some(rule.root.value)).map(|(id, _)| id).collect();
+        let at_top = |id: &Uuid| {
+            let holder = self.elements.get(id).is_some_and(|e| e.table == rule.table);
+            holder && owner(id).is_some_and(|top| owner(&top).is_none())
+        };
+        let listed = self.rows.junctions.get(rule.root.list).map(Vec::as_slice).unwrap_or_default();
+        let first = |mark: &Uuid| listed.iter().filter(|(of, ..)| of == mark).min_by_key(|(_, at, _)| *at);
+        let root = marked.iter().filter_map(|mark| if let Some((_, _, Cell::Id(id))) = first(mark) { Some(*id) } else { None }).find(at_top);
+        let home = rows_of(rule.table).find(|(id, row)| {
+            let under = match root {
+                Some(root) => owner(id) == Some(root),
+                None => at_top(id),
+            };
+            under && text(row, rule.name) == Some(rule.home)
+        });
+        if let Some((home, _)) = home {
+            held.remove(&home);
+        }
+        held
+    }
+
+    /// Refused unless every element a row refers to, and the owner of every list, is there, and every
+    /// element has one owner at most.
     fn whole(&self, rules: &Rules) -> Result<(), String> {
+        if let Some(twice) = self.twice {
+            return Err(format!("{twice} is owned in two places"));
+        }
         let there = |id: &Uuid| self.elements.contains_key(id);
         let refused = |table: &str, column: &str, id: Uuid| Err(format!("{table}.{column} refers to {id}, which is no element of the model"));
         for (read, table_rows) in rules.tables.iter().zip(&self.rows.tables) {
@@ -394,6 +576,11 @@ impl<'a> Model<'a> {
                 {
                     return refused(read.name, "value", *entry);
                 }
+            }
+        }
+        for (read, marks) in rules.lists.iter().zip(&self.rows.order.marks) {
+            if let Some((owner, _)) = marks.iter().find(|(owner, _)| !there(owner)) {
+                return refused(ORDER, read.name, *owner);
             }
         }
         Ok(())
@@ -487,23 +674,25 @@ fn id_at(row: &[Cell], column: usize) -> Option<Uuid> {
     }
 }
 
-/// A 16-byte digest of a word and what follows it, each with its length before it: FNV-1a of 128
-/// bits, which its definition fixes, so no change of the toolchain moves what a project holds.
-#[derive(Clone, Copy)]
-struct Digest(u128);
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-impl Digest {
-    fn of(word: &str) -> Digest {
-        Digest(0x6c62_272e_07bb_0142_62b8_2175_6295_c58d).with(word.as_bytes())
-    }
-
-    fn with(self, bytes: &[u8]) -> Digest {
-        let length = (bytes.len() as u64).to_be_bytes();
-        let step = |h: u128, b: &u8| (h ^ u128::from(*b)).wrapping_mul(0x0000_0000_0100_0000_0000_0000_0000_013b);
-        Digest(bytes.iter().fold(length.iter().fold(self.0, step), step))
-    }
-
-    fn id(self) -> Uuid {
-        Uuid(self.0.to_be_bytes())
+    /// A place reads back as it was written, up to the longest name and rank, which fill the column
+    /// exactly; other bytes are no place.
+    #[test]
+    fn a_place_reads_back_as_written() {
+        let owner = Uuid([7; 16]);
+        for (list, rank) in [("a", vec![]), ("core_model_member", vec![0, 1, 0]), (&"n".repeat(MAX_NAME), vec![9; MAX_RANK])] {
+            let rank = Rank::new(&rank).unwrap();
+            let Cell::Bytes(bytes) = place(owner, list, &rank) else { panic!("not bytes") };
+            assert!(bytes.len() <= MAX_PLACE);
+            assert_eq!(read_place(&bytes), Some((owner, list.as_bytes(), rank)));
+        }
+        let whole: Vec<u8> = [&owner.0[..], b"list", &[0], &[1; MAX_RANK + 1]].concat();
+        for bytes in [&whole[..], &whole[..15], &whole[..20], &[&owner.0[..], &[0, 1]].concat()] {
+            assert_eq!(read_place(bytes), None);
+        }
+        assert_eq!(PART_COLUMNS[3].1, format!("VARBINARY({MAX_PLACE}) NULL"));
     }
 }

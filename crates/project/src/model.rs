@@ -6,9 +6,10 @@
 //! shape of it, row by row within budgets of rows, cells and bytes, never
 //! sizing an allocation from what is read; and Save, a Dolt commit of everything written.
 //!
-//! Dolt merges two branches row by row. The tables of the elements and of what may exist once
-//! (`held`) make it refuse a merge that would leave a reference to no element, or two of what may
-//! exist once, in place of a project that does not open.
+//! Dolt merges two branches row by row. The tables of the elements, of what may exist once and of
+//! the marks (`held`) make it bring together what two branches each add to a list, and refuse a merge
+//! that would leave a reference to no element, two of what may exist once, or an order neither
+//! branch gave a list, in place of a project that does not open.
 //!
 //! The tables are described by the metamodels' generated code (`Table`, `Junction`); a project
 //! records a fingerprint of that description. A project made by an earlier Archforge, whose tables
@@ -16,16 +17,18 @@
 //! other project made for other tables is refused rather than read wrongly.
 
 use archforge_mof::claims::Claims;
+use archforge_mof::places::{ListRules, Mark, Rank, before};
 use archforge_mof::rows::{Cell, Rows};
 use archforge_mof::schema::{Junction, Table};
 use archforge_mof::{DataKind, MAX_STRING, TypeRef, Universe, Uuid, Value};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use mysql::prelude::Queryable;
 
 use crate::VersionReader;
 use crate::branch_name::SafeBranch;
 use crate::chat::{head, is_chat_table, is_commit};
+use crate::held::{Kept, OWNER};
 use crate::saving::{AfterFailure, Author, SaveFailure, Saved, after_failed_commit, reply_lost};
 use crate::sessions::{Session, Sessions};
 use crate::writing::{BATCH, RowKey, Target};
@@ -48,10 +51,11 @@ const SCHEMA_KEY: &str = "model_schema";
 /// change, the fingerprint they had goes here. A fingerprint not listed is another model's, or a
 /// later Archforge's, and is refused.
 ///
-/// No project from before the table of the elements, `model_part`, is brought up to date (owner
-/// decision: until Archforge is in production, a project is made anew instead). So the fingerprint
-/// of 0.16.0, 3afa5109a47ff478, is left out, and a project under one of those listed is refused when
-/// it lacks that table.
+/// No project from before the table of the elements, `model_part`, with their places in it is
+/// brought up to date (owner decision: until Archforge is in production, a project is made anew
+/// instead). So the fingerprints of 0.16.0, 3afa5109a47ff478, and of that table without places,
+/// d2f460821439eac9, are left out, and a project under one of those listed is refused when it lacks
+/// that table or its places.
 pub const EARLIER_MODELS: &[&str] = &[
     // Before line routing: no Diagram.style, no Style.routing or Style.avoid.
     "7666551b88d9af5b",
@@ -65,17 +69,36 @@ pub const EARLIER_MODELS: &[&str] = &[
 /// since the last version leaves it when its last row goes, and is dropped.
 const IN_USE: &str = "model_tables";
 /// The tables a project keeps of its model beside the metamodels' own.
-const OWN: [&str; 3] = [IN_USE, held::PARTS, held::CLAIMS];
+const OWN: [&str; 4] = [IN_USE, held::PARTS, held::CLAIMS, held::ORDER];
 /// The most tables a project's database may hold for an upgrade to look at.
 pub(crate) const MAX_TABLES: usize = 4096;
-/// The columns of a list table: the element whose list it is, the place in it, and what is there.
-const OWNER: &str = "owner";
+/// The columns of a list table beside the element whose list it is: the place in it, which one
+/// without order has not, and what is there.
 const POSITION: &str = "position";
 const VALUE: &str = "value";
 
-/// The columns of a list table whose values are of the SQL type `value`, each with its own.
-fn list_columns(value: &str) -> [(&str, &str); 3] {
-    [(OWNER, "BINARY(16) NOT NULL"), (POSITION, "INT NOT NULL"), (VALUE, value)]
+/// A list of the model as the project stores it.
+struct List {
+    junction: Junction,
+    /// The SQL type of its values.
+    value: &'static str,
+    kept: Kept,
+}
+
+impl List {
+    /// The columns of its table, each with its type, the first two its key; none for a list without one.
+    fn columns(&self) -> Vec<(&'static str, &'static str)> {
+        match self.kept {
+            Kept::Places => Vec::new(),
+            Kept::Set => vec![(OWNER, "BINARY(16) NOT NULL"), (VALUE, self.value)],
+            Kept::Positions => vec![(OWNER, "BINARY(16) NOT NULL"), (POSITION, "INT NOT NULL"), (VALUE, self.value)],
+        }
+    }
+
+    /// Its table's name; none for a list without one.
+    fn table(&self) -> Option<&'static str> {
+        (self.kept != Kept::Places).then_some(self.junction.name)
+    }
 }
 
 /// The table that holds the diagrams, under this name in every shape the model's tables have had.
@@ -93,11 +116,11 @@ const KIND_BYTES: usize = 256;
 /// model's reading refuses too, so it is refused before any of it is converted.
 const KIND_LONGEST: u64 = (MAX_STRING * 4) as u64;
 
-/// The model's tables as the project stores them: the generated tables and junctions with the SQL
-/// type of each junction's value, and their fingerprint.
+/// The model's tables as the project stores them: the generated tables, the lists, and their
+/// fingerprint.
 pub struct ModelSchema {
     tables: Vec<Table>,
-    junctions: Vec<(Junction, &'static str)>,
+    lists: Vec<List>,
     fingerprint: String,
     /// For each column that may not be empty, the value a new object holds there, as SQL: what a
     /// column added to an earlier project's table gives the rows already in it.
@@ -111,11 +134,12 @@ pub struct ModelSchema {
 
 impl ModelSchema {
     /// The schema of `tables` and `junctions` of the metamodels in `universe`, which hold once what
-    /// `claims` says may exist once.
-    pub fn new(universe: &Universe, tables: Vec<Table>, junctions: Vec<Junction>, claims: &Claims) -> Result<ModelSchema, String> {
+    /// `claims` says may exist once, and whose lists two branches may change as `rules` says.
+    pub fn new(universe: &Universe, tables: Vec<Table>, junctions: Vec<Junction>, claims: &Claims, rules: &ListRules) -> Result<ModelSchema, String> {
         // A name SQL takes: plain, and no longer than its 64 characters.
-        let plain = |s: &str| !s.is_empty() && s.len() <= 64 && s.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
-        // Every table, the settings and the model's own three, within what an upgrade looks at.
+        let plain =
+            |s: &str| !s.is_empty() && s.len() <= held::MAX_NAME && s.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
+        // Every table, the settings and the model's own, within what an upgrade looks at.
         let most = MAX_TABLES - 1 - OWN.len();
         if tables.len() + junctions.len() > most {
             return Err(format!("the model has more than {most} tables"));
@@ -164,7 +188,7 @@ impl ModelSchema {
             }
             text.push('\n');
         }
-        let mut with_types = Vec::with_capacity(junctions.len());
+        let mut lists = Vec::with_capacity(junctions.len());
         for j in junctions {
             if !plain(j.name) {
                 return Err(format!("the junction {:?} has a name that is not a plain identifier", j.name));
@@ -185,21 +209,23 @@ impl ModelSchema {
                     _ => "BINARY(16) NOT NULL",
                 }
             };
-            text.push_str(&format!("{} {}\n", j.name, sql));
-            with_types.push((j, sql));
+            let kept = held::kept(universe, rules, &j)?;
+            text.push_str(&format!("{} {sql} {kept:?}\n", j.name));
+            lists.push(List { junction: j, value: sql, kept });
         }
         let mut references = BTreeSet::new();
         for t in &tables {
             references.extend(t.columns.iter().filter(|c| c.prop.is_some_and(|p| held::refers(universe, p))).map(|c| (t.name, c.name)));
         }
-        for (j, _) in &with_types {
-            references.insert((j.name, OWNER));
-            if held::refers(universe, j.prop) {
-                references.insert((j.name, VALUE));
+        for list in lists.iter().filter(|list| list.table().is_some()) {
+            references.insert((list.junction.name, OWNER));
+            if held::refers(universe, list.junction.prop) {
+                references.insert((list.junction.name, VALUE));
             }
         }
+        references.extend(held::TOGETHER_REFER);
         // What the tables hold a merge to is of their description as much as their columns are.
-        for (table, columns) in [(held::PARTS, held::PART_COLUMNS), (held::CLAIMS, held::CLAIM_COLUMNS)] {
+        for (table, columns, _) in held::TOGETHER {
             for (name, ty) in columns {
                 text.push_str(&format!("{table}.{name} {ty}\n"));
             }
@@ -207,14 +233,14 @@ impl ModelSchema {
         for (table, column) in &references {
             text.push_str(&format!("{table} {}\n", held::reference(table, column)));
         }
-        let rules = held::Rules::new(universe, &tables, &with_types.iter().map(|(j, _)| *j).collect::<Vec<_>>(), claims)?;
+        let rules = held::Rules::new(universe, &tables, &lists.iter().map(|list| list.junction).collect::<Vec<_>>(), claims, rules)?;
         text.push_str(&rules.describe());
-        Ok(ModelSchema { tables, junctions: with_types, fingerprint: fingerprint(&text), fills, rules, references })
+        Ok(ModelSchema { tables, lists, fingerprint: fingerprint(&text), fills, rules, references })
     }
 
     /// The columns that refer to an element, each after its table: every single reference, every
-    /// list's owner and the values of every list of references. Each is a foreign key to the table
-    /// of the elements.
+    /// list's owner and the values of every list of references, and the owners the tables that hold
+    /// the model together name. Each is a foreign key to the table of the elements.
     pub fn references(&self) -> impl Iterator<Item = (&'static str, &'static str)> {
         self.references.iter().copied()
     }
@@ -228,9 +254,9 @@ impl ModelSchema {
         &self.fingerprint
     }
 
-    /// The junctions without their value types, as `rows` takes them.
+    /// The lists, as `rows` takes them.
     pub fn junctions(&self) -> Vec<Junction> {
-        self.junctions.iter().map(|(j, _)| *j).collect()
+        self.lists.iter().map(|list| list.junction).collect()
     }
 }
 
@@ -397,7 +423,7 @@ impl Project {
     pub fn check_branch(&self, branch: &SafeBranch, schema: &ModelSchema) -> Result<Rows, Error> {
         self.check_branch_settings(branch)?;
         let mut c = self.prepare_on(self.connection_to(branch)?, schema)?;
-        self.version_reader().read_rows(&mut c, schema, None)
+        self.version_reader().read_rows(&mut c, &mut *self.connection_to(branch)?, schema, None)
     }
 
     /// What [`Project::check_branch`] checks first on `branch`, writing nothing: that it is there and
@@ -489,7 +515,7 @@ impl Project {
 
     /// [`Project::write_model`] over `c`, so to the branch `c` is on.
     pub(crate) fn write_model_on(&self, c: &mut mysql::Conn, schema: &ModelSchema, rows: &Rows) -> Result<(), Error> {
-        if rows.tables.len() != schema.tables.len() || rows.junctions.len() != schema.junctions.len() {
+        if rows.tables.len() != schema.tables.len() || rows.junctions.len() != schema.lists.len() {
             return Err(Error::Damaged { path: self.path().to_path_buf(), why: "the rows do not match the model's tables".into() });
         }
         let damaged = |why: String| Error::Damaged { path: self.path().to_path_buf(), why };
@@ -586,12 +612,19 @@ impl Project {
             let table = of(t.name, t.columns.iter().map(|col| (col.name, col.sql)).collect(), RowKey::Id(id));
             table.bring(&mut tx, table_rows, !shapes.contains_key(t.name))?;
         }
-        for ((j, value), list_rows) in schema.junctions.iter().zip(&rows.junctions) {
-            let list_rows: Vec<[Cell; 3]> =
-                list_rows.iter().map(|(owner, at, value)| [Cell::Id(*owner), Cell::Int(i64::from(*at)), value.clone()]).collect();
-            of(j.name, list_columns(value).to_vec(), RowKey::Place).bring(&mut tx, &list_rows, !shapes.contains_key(j.name))?;
+        for (list, list_rows) in schema.lists.iter().zip(&rows.junctions) {
+            let Some(name) = list.table() else { continue };
+            let (table, empty) = (of(name, list.columns(), RowKey::Two), !shapes.contains_key(name));
+            if list.kept == Kept::Set {
+                let list_rows: Vec<[Cell; 2]> = list_rows.iter().map(|(owner, _, value)| [Cell::Id(*owner), value.clone()]).collect();
+                table.bring(&mut tx, &list_rows, empty)?;
+            } else {
+                let row = |(owner, at, value): &(Uuid, u32, Cell)| [Cell::Id(*owner), Cell::Int(i64::from(*at)), value.clone()];
+                table.bring(&mut tx, &list_rows.iter().map(row).collect::<Vec<_>>(), empty)?;
+            }
         }
         of(held::CLAIMS, held::CLAIM_COLUMNS.to_vec(), RowKey::Id(0)).bring(&mut tx, &held.claims, false)?;
+        of(held::ORDER, held::ORDER_COLUMNS.to_vec(), RowKey::Two).bring(&mut tx, &held.order, false)?;
         tx.commit().map_err(sql("cannot finish writing the model"))
     }
 
@@ -601,7 +634,8 @@ impl Project {
     /// within the budgets of rows per table and of cells and bytes for the whole model, past which it
     /// is [`Error::ModelTooLarge`].
     pub fn read_model(&self, schema: &ModelSchema) -> Result<Rows, Error> {
-        self.version_reader().read_rows(&mut *self.model_connection()?, schema, None)
+        let branch = self.current_branch();
+        self.version_reader().read_rows(&mut *self.connection_to(&branch)?, &mut *self.connection_to(&branch)?, schema, None)
     }
 
     /// [`VersionReader::read_model_at`], on this project.
@@ -639,14 +673,17 @@ impl VersionReader {
             Some(held) => return Err(refused(format!("its model tables are {held:?} where this Archforge has {:?}", schema.fingerprint))),
             None => return Err(refused("it records no fingerprint of its model tables".into())),
         };
-        self.read_rows(&mut c, schema, earlier)
+        self.read_rows(&mut c, &mut *self.revision_connection(branch, commit)?, schema, earlier)
     }
 
     /// The model's rows as the database `c` is using holds them: the reading behind
     /// [`Project::read_model`] and [`Project::read_model_at`]. `earlier` names the commit when its
     /// tables are of an earlier shape, which is then accepted as [`earlier_columns`] says; without
     /// it only exactly the generated shape is.
-    fn read_rows(&self, c: &mut mysql::Conn, schema: &ModelSchema, earlier: Option<&str>) -> Result<Rows, Error> {
+    ///
+    /// The elements and their places are as many rows again, so they are read at once, the places
+    /// over the connection `beside`, which uses the same database.
+    fn read_rows(&self, c: &mut mysql::Conn, beside: &mut mysql::Conn, schema: &ModelSchema, earlier: Option<&str>) -> Result<Rows, Error> {
         let damaged = |why: String| Error::Damaged { path: self.path().to_path_buf(), why };
         // A shape refused is another Archforge's work in a commit read as earlier, damage otherwise.
         let refused = |why: String| match earlier {
@@ -656,9 +693,8 @@ impl VersionReader {
         let shapes = shapes(c, schema).map_err(damaged)?;
         if earlier.is_some() {
             foreign_table(&shapes).map_err(refused)?;
-        } else {
-            check_own(&shapes).map_err(damaged)?;
         }
+        check_own(&shapes).map_err(refused)?;
         // An earlier Archforge may have kept no list: the tables it left are the ones in use.
         let recorded = if earlier.is_some() && !shapes.contains_key(IN_USE) {
             std::collections::BTreeSet::new()
@@ -673,14 +709,49 @@ impl VersionReader {
                 return Err(damaged(format!("the table {name:?}, which the model uses, is missing")));
             }
         }
+        std::thread::scope(|scope| {
+            let order = std::thread::Builder::new().name("archforge-read".into()).spawn_scoped(scope, || self.read_order(beside, schema));
+            let order = order.map_err(|e| Error::io("no thread could read the places of", self.path(), e))?;
+            let (mut rows, mut budget) = self.read_elements(c, schema, &shapes, earlier)?;
+            let (placed, marks, taken) = order.join().map_err(|_| damaged("the reading of the places ended early".into()))??;
+            budget.add(&taken)?;
+            for ((list, placed), out) in schema.lists.iter().zip(placed).zip(&mut rows.junctions) {
+                let mut ranks = Vec::new();
+                if list.kept == Kept::Places {
+                    for (owner, rank, part) in placed {
+                        out.push((owner, next_in(out, owner), Cell::Id(part)));
+                        ranks.push(rank);
+                    }
+                }
+                rows.order.ranks.push(ranks);
+            }
+            (rows.order.marks, rows.order.tree) = marks;
+            Ok(rows)
+        })
+    }
+
+    /// The rows of the elements' own tables and of the lists that have one, and what they take of
+    /// the budgets. A list kept by its places is left empty.
+    fn read_elements(
+        &self,
+        c: &mut mysql::Conn,
+        schema: &ModelSchema,
+        shapes: &BTreeMap<String, Shape>,
+        earlier: Option<&str>,
+    ) -> Result<(Rows, Budget), Error> {
+        let damaged = |why: String| Error::Damaged { path: self.path().to_path_buf(), why };
+        let refused = |why: String| match earlier {
+            Some(commit) => Error::VersionShape { commit: commit.to_string(), why },
+            None => damaged(why),
+        };
         let mut budget = Budget::default();
         let mut rows = Rows::default();
         for t in &schema.tables {
             let held = if earlier.is_some() {
-                earlier_columns(schema, &shapes, t).map_err(refused)?
+                earlier_columns(schema, shapes, t).map_err(refused)?
             } else {
                 let expected: Vec<(&str, &str)> = t.columns.iter().map(|col| (col.name, col.sql)).collect();
-                check_shape(&shapes, t.name, &expected).map_err(damaged)?.then_some(t.columns.len())
+                check_shape(shapes, t.name, &expected).map_err(damaged)?.then_some(t.columns.len())
             };
             let Some(held) = held else {
                 rows.tables.push(Vec::new());
@@ -704,9 +775,9 @@ impl VersionReader {
                 budget.row()?;
                 let mut cells = Vec::with_capacity(t.columns.len());
                 for (i, col) in t.columns.iter().take(held).enumerate() {
-                    let v = row.as_ref(i).cloned().unwrap_or(mysql::Value::NULL);
-                    budget.take(&v)?;
-                    cells.push(from_sql(&v, col.sql).map_err(|why| damaged(format!("{}.{}: {why}", t.name, col.name)))?);
+                    let v = row.as_ref(i).unwrap_or(&mysql::Value::NULL);
+                    budget.take(v)?;
+                    cells.push(from_sql(v, col.sql).map_err(|why| damaged(format!("{}.{}: {why}", t.name, col.name)))?);
                 }
                 for (v, cell) in &filled {
                     budget.take(v)?;
@@ -716,38 +787,124 @@ impl VersionReader {
             }
             rows.tables.push(out);
         }
-        for (j, value_sql) in &schema.junctions {
-            if !check_shape(&shapes, j.name, &list_columns(value_sql)).map_err(refused)? {
-                rows.junctions.push(Vec::new());
+        for list in &schema.lists {
+            let there = list.kept != Kept::Places && check_shape(shapes, list.junction.name, &list.columns()).map_err(refused)?;
+            rows.junctions.push(if there { self.read_list(c, list, &mut budget)? } else { Vec::new() });
+        }
+        Ok((rows, budget))
+    }
+
+    /// The places of the parts and the marks, and what they take of the budgets.
+    fn read_order(&self, c: &mut mysql::Conn, schema: &ModelSchema) -> Result<(Vec<Vec<Placed>>, Marks, Budget), Error> {
+        let mut budget = Budget::default();
+        let placed = self.read_places(c, schema, &mut budget)?;
+        let marks = self.read_marks(c, schema, &mut budget)?;
+        Ok((placed, marks, budget))
+    }
+
+    /// The parts of each list that is kept by their places, by their owners and in their order: the
+    /// one of their places, whichever row comes first.
+    fn read_places(&self, c: &mut mysql::Conn, schema: &ModelSchema, budget: &mut Budget) -> Result<Vec<Vec<Placed>>, Error> {
+        let damaged = |why: String| Error::Damaged { path: self.path().to_path_buf(), why };
+        let unreadable = |e: mysql::Error| damaged(format!("the table {} cannot be read: {e}", held::PARTS));
+        let mut out: Vec<Vec<Placed>> = schema.lists.iter().map(|_| Vec::new()).collect();
+        let lists = schema.lists.iter().enumerate().filter(|(_, list)| list.kept == Kept::Places);
+        let lists: HashMap<&[u8], usize> = lists.map(|(at, list)| (list.junction.name.as_bytes(), at)).collect();
+        let query = format!("SELECT `id`, `place` FROM `{}` WHERE `place` IS NOT NULL LIMIT {}", held::PARTS, MAX_TABLE_ROWS + 1);
+        for (held, row) in c.query_iter(query).map_err(unreadable)?.enumerate() {
+            let row = row.map_err(unreadable)?;
+            within_rows(held::PARTS, held)?;
+            let (Some(id), Some(place)) = (row.as_ref(0), row.as_ref(1)) else { continue };
+            budget.take(id)?;
+            budget.take(place)?;
+            let Ok(Cell::Id(part)) = from_sql(id, "BINARY(16)") else { return Err(damaged(format!("{} has a row without its id", held::PARTS))) };
+            let read = if let mysql::Value::Bytes(bytes) = place { held::read_place(bytes) } else { None };
+            let (owner, list, rank) = read.ok_or_else(|| damaged(format!("the place of {part} does not read")))?;
+            let list = lists.get(list).and_then(|at| out.get_mut(*at));
+            let list = list.ok_or_else(|| damaged(format!("{part} is in a list this Archforge does not know")))?;
+            list.push((owner, rank, part));
+        }
+        for placed in &mut out {
+            placed.sort_unstable_by(|a, b| a.0.cmp(&b.0).then_with(|| before((&a.1, a.2), (&b.1, b.2))));
+        }
+        Ok(out)
+    }
+
+    /// The rows of the table of `list`, which has the shape Archforge makes.
+    fn read_list(&self, c: &mut mysql::Conn, list: &List, budget: &mut Budget) -> Result<Vec<(Uuid, u32, Cell)>, Error> {
+        let name = list.junction.name;
+        let damaged = |why: String| Error::Damaged { path: self.path().to_path_buf(), why };
+        let unreadable = |e: mysql::Error| damaged(format!("the table {name} cannot be read: {e}"));
+        let names: Vec<String> = list.columns().iter().map(|(name, _)| format!("`{name}`")).collect();
+        let mut out = Vec::new();
+        for row in c.query_iter(format!("SELECT {} FROM `{name}` LIMIT {}", names.join(", "), MAX_TABLE_ROWS + 1)).map_err(unreadable)? {
+            let row = row.map_err(unreadable)?;
+            within_rows(name, out.len())?;
+            let get = |i: usize| row.as_ref(i).unwrap_or(&mysql::Value::NULL);
+            (0..names.len()).try_for_each(|i| budget.take(get(i)))?;
+            let Ok(Cell::Id(owner)) = from_sql(get(0), "BINARY(16)") else { return Err(damaged(format!("{name} has a row without its owner"))) };
+            let value = from_sql(get(names.len() - 1), list.value).map_err(|why| damaged(format!("{name}: {why}")))?;
+            let at = match from_sql(get(1), "INT NOT NULL") {
+                _ if list.kept == Kept::Set => Some(0),
+                Ok(Cell::Int(i)) => u32::try_from(i).ok(),
+                _ => None,
+            };
+            out.push((owner, at.ok_or_else(|| damaged(format!("{name} has a position that is not a number in range")))?, value));
+        }
+        if list.kept == Kept::Set {
+            let id = |cell: &Cell| if let Cell::Id(id) = cell { Some(*id) } else { None };
+            out.sort_unstable_by_key(|(owner, _, value)| (*owner, id(value)));
+            let mut last = None;
+            for (owner, at, _) in &mut out {
+                *at = last.filter(|(of, _)| of == owner).map_or(0, |(_, at)| at + 1);
+                last = Some((*owner, *at));
+            }
+        }
+        Ok(out)
+    }
+
+    /// The marks of the lists, and the one of who owns whom.
+    fn read_marks(&self, c: &mut mysql::Conn, schema: &ModelSchema, budget: &mut Budget) -> Result<Marks, Error> {
+        let damaged = |why: String| Error::Damaged { path: self.path().to_path_buf(), why };
+        let unreadable = |e: mysql::Error| damaged(format!("the table {} cannot be read: {e}", held::ORDER));
+        let lists: HashMap<&[u8], usize> = schema.lists.iter().enumerate().map(|(at, list)| (list.junction.name.as_bytes(), at)).collect();
+        let (mut marked, mut tree) = (schema.lists.iter().map(|_| Vec::new()).collect::<Vec<_>>(), None);
+        // An element may have several marks, so not the count of the elements bounds them but the
+        // budget of values.
+        let query = format!("SELECT `owner`, `list`, `mark` FROM `{}` LIMIT {}", held::ORDER, MAX_READ_CELLS / 3 + 1);
+        for row in c.query_iter(query).map_err(unreadable)? {
+            let row = row.map_err(unreadable)?;
+            let get = |i: usize| row.as_ref(i).unwrap_or(&mysql::Value::NULL);
+            (0..3).try_for_each(|i| budget.take(get(i)))?;
+            let (Ok(Cell::Id(owner)), mysql::Value::Bytes(list), Ok(Cell::Id(mark))) =
+                (from_sql(get(0), "BINARY(16)"), get(1), from_sql(get(2), "BINARY(16)"))
+            else {
+                return Err(damaged(format!("a row of {} does not read", held::ORDER)));
+            };
+            let mark = Mark(mark.0);
+            if list.is_empty() {
+                if tree.replace(mark).is_some() {
+                    return Err(damaged("who owns whom is marked twice".into()));
+                }
                 continue;
             }
-            let mut out = Vec::new();
-            let read = c
-                .query_iter(format!("SELECT `owner`, `position`, `value` FROM `{}` LIMIT {}", j.name, MAX_TABLE_ROWS + 1))
-                .map_err(|e| damaged(format!("the table {} cannot be read: {e}", j.name)))?;
-            for row in read {
-                let row = row.map_err(|e| damaged(format!("the table {} cannot be read: {e}", j.name)))?;
-                within_rows(j.name, out.len())?;
-                let get = |i: usize| row.as_ref(i).cloned().unwrap_or(mysql::Value::NULL);
-                let (owner, at, value) = (get(0), get(1), get(2));
-                for v in [&owner, &at, &value] {
-                    budget.take(v)?;
-                }
-                let Cell::Id(owner) = from_sql(&owner, "BINARY(16)").map_err(|why| damaged(format!("{}: {why}", j.name)))? else {
-                    return Err(damaged(format!("{} has a row without its owner", j.name)));
-                };
-                let at = match from_sql(&at, "INT NOT NULL") {
-                    Ok(Cell::Int(i)) => u32::try_from(i).ok(),
-                    _ => None,
-                }
-                .ok_or_else(|| damaged(format!("{} has a position that is not a number in range", j.name)))?;
-                let value = from_sql(&value, value_sql).map_err(|why| damaged(format!("{}: {why}", j.name)))?;
-                out.push((owner, at, value));
-            }
-            rows.junctions.push(out);
+            let marks = lists.get(list.as_slice()).and_then(|at| marked.get_mut(*at));
+            marks.ok_or_else(|| damaged(format!("{} names a list this Archforge does not know", held::ORDER)))?.push((owner, mark));
         }
-        Ok(rows)
+        marked.iter_mut().for_each(|marks| marks.sort_unstable());
+        Ok((marked, tree))
     }
+}
+
+/// A part as its place says: its owner, its rank in the list, and the part.
+type Placed = (Uuid, Rank, Uuid);
+
+/// The marks of each list, by the lists' owners, and the mark of who owns whom.
+type Marks = (Vec<Vec<(Uuid, Mark)>>, Option<Mark>);
+
+/// The position after the last of `rows`, when that is one of `owner`'s; the first otherwise.
+fn next_in(rows: &[(Uuid, u32, Cell)], owner: Uuid) -> u32 {
+    rows.last().filter(|(of, ..)| *of == owner).map_or(0, |(_, at, _)| at.saturating_add(1))
 }
 
 impl Project {
@@ -1020,6 +1177,13 @@ impl Budget {
         self.check()
     }
 
+    /// What another reading of the same model took.
+    fn add(&mut self, other: &Budget) -> Result<(), Error> {
+        self.cells += other.cells;
+        self.bytes += other.bytes;
+        self.check()
+    }
+
     /// Whether what is taken is still within the budgets of cells and bytes.
     fn check(&self) -> Result<(), Error> {
         if self.cells > MAX_READ_CELLS || self.bytes > MAX_READ_BYTES {
@@ -1049,8 +1213,8 @@ fn upgrade(c: &mut mysql::Conn, schema: &ModelSchema) -> Result<Vec<String>, Ref
             added.push(format!("ALTER TABLE `{}` ADD COLUMN `{}` {}{fill}{}", t.name, col.name, col.sql, reference.unwrap_or_default()));
         }
     }
-    for (j, value) in &schema.junctions {
-        check_shape(&shapes, j.name, &list_columns(value)).map_err(Refusal::Shape)?;
+    for (name, list) in schema.lists.iter().filter_map(|list| Some((list.table()?, list))) {
+        check_shape(&shapes, name, &list.columns()).map_err(Refusal::Shape)?;
     }
     check_own(&shapes).map_err(Refusal::Shape)?;
     Ok(added)
@@ -1119,32 +1283,30 @@ impl ModelSchema {
     /// The model's tables and list tables that `rows` go to.
     fn used(&self, rows: &Rows) -> BTreeSet<&'static str> {
         let tables = self.tables.iter().map(|t| t.name).zip(rows.tables.iter().map(Vec::is_empty));
-        let lists = self.junctions.iter().map(|(j, _)| j.name).zip(rows.junctions.iter().map(Vec::is_empty));
+        let lists = self.lists.iter().zip(&rows.junctions).filter_map(|(list, rows)| Some((list.table()?, rows.is_empty())));
         tables.chain(lists).filter(|(_, empty)| !empty).map(|(name, _)| name).collect()
     }
 
     /// The model's tables and list tables that are `wanted`, each with what its definition says
     /// between its brackets.
     fn definitions(&self, wanted: impl Fn(&str) -> bool) -> Vec<(&'static str, String)> {
-        let column = |(name, ty): (&str, &str)| format!("`{name}` {ty}");
         let mut out: Vec<(&'static str, Vec<String>)> = Vec::new();
         for t in self.tables.iter().filter(|t| wanted(t.name)) {
-            out.push((t.name, t.columns.iter().map(|col| column((col.name, col.sql))).collect()));
+            out.push((t.name, t.columns.iter().map(|col| format!("`{}` {}", col.name, col.sql)).collect()));
         }
-        for (j, value) in self.junctions.iter().filter(|(j, _)| wanted(j.name)) {
-            let key = format!("PRIMARY KEY (`{OWNER}`, `{POSITION}`)");
-            out.push((j.name, list_columns(value).into_iter().map(column).chain([key]).collect()));
+        for (name, list) in self.lists.iter().filter_map(|list| Some((list.table()?, list))).filter(|(name, _)| wanted(name)) {
+            out.push((name, keyed(&list.columns(), 2)));
         }
-        let references = |table| self.references.range((table, "")..).take_while(move |(t, _)| *t == table);
         for (table, parts) in &mut out {
-            parts.extend(references(*table).map(|(t, column)| held::reference(t, column)));
+            let references = self.references.range((*table, "")..).take_while(|(t, _)| t == table);
+            parts.extend(references.map(|(t, column)| held::reference(t, column)));
         }
         out.into_iter().map(|(table, parts)| (table, parts.join(", "))).collect()
     }
 
     /// Whether `name` is one of the model's tables or list tables.
     fn is_model_table(&self, name: &str) -> bool {
-        self.tables.iter().any(|t| t.name == name) || self.junctions.iter().any(|(j, _)| j.name == name)
+        self.tables.iter().any(|t| t.name == name) || self.lists.iter().any(|list| list.table() == Some(name))
     }
 
     /// Whether `name` is a table the project holds: the model's, the settings, the tables in use or
@@ -1154,25 +1316,31 @@ impl ModelSchema {
     }
 }
 
+/// What the definition of a table of `columns` says, whose key is the first `key` of them.
+fn keyed(columns: &[(&str, &str)], key: usize) -> Vec<String> {
+    let names: Vec<String> = columns.iter().take(key).map(|(name, _)| format!("`{name}`")).collect();
+    columns.iter().map(|(name, ty)| format!("`{name}` {ty}")).chain([format!("PRIMARY KEY ({})", names.join(", "))]).collect()
+}
+
 /// Makes the tables a project keeps of its model beside the metamodels' own: the list of the tables
-/// in use, the elements and what may exist once.
+/// in use, the elements, what may exist once and the marks.
 fn create_own(c: &mut impl Queryable) -> Result<(), Error> {
     c.query_drop(format!("CREATE TABLE IF NOT EXISTS `{IN_USE}` (`name` VARCHAR(64) NOT NULL PRIMARY KEY)"))
         .map_err(sql("cannot create the table of the model's tables"))?;
-    for (table, columns) in [(held::PARTS, held::PART_COLUMNS), (held::CLAIMS, held::CLAIM_COLUMNS)] {
-        let key = columns[0].0;
-        let columns = columns.map(|(name, ty)| format!("`{name}` {ty}")).join(", ");
-        c.query_drop(format!("CREATE TABLE IF NOT EXISTS `{table}` ({columns}, PRIMARY KEY (`{key}`))"))
+    for (table, columns, key) in held::TOGETHER {
+        let references = held::TOGETHER_REFER.iter().filter(|(of, _)| *of == table).map(|(of, column)| held::reference(of, column));
+        let definition: Vec<String> = keyed(columns, key).into_iter().chain(references).collect();
+        c.query_drop(format!("CREATE TABLE IF NOT EXISTS `{table}` ({})", definition.join(", ")))
             .map_err(sql("cannot create the tables that hold the model together"))?;
     }
     Ok(())
 }
 
-/// Refused unless the project has the tables of its elements and of what may exist once, of the shape
-/// [`create_own`] makes.
+/// Refused unless the project has the tables of its elements, of what may exist once and of the
+/// marks, of the shape [`create_own`] makes.
 fn check_own(shapes: &BTreeMap<String, Shape>) -> Result<(), String> {
-    for (table, columns) in [(held::PARTS, held::PART_COLUMNS), (held::CLAIMS, held::CLAIM_COLUMNS)] {
-        if !check_shape(shapes, table, &columns)? {
+    for (table, columns, _) in held::TOGETHER {
+        if !check_shape(shapes, table, columns)? {
             return Err(format!("the table {table:?}, which holds the model together, is missing"));
         }
     }
@@ -1357,6 +1525,7 @@ pub(crate) fn to_sql(cell: &Cell) -> mysql::Value {
         Cell::Real(r) => mysql::Value::Double(*r),
         Cell::Text(t) => mysql::Value::Bytes(t.as_bytes().to_vec()),
         Cell::Id(u) => mysql::Value::Bytes(u.0.to_vec()),
+        Cell::Bytes(b) => mysql::Value::Bytes(b.to_vec()),
     }
 }
 
@@ -1392,6 +1561,15 @@ pub(crate) fn from_sql(v: &mysql::Value, sql: &str) -> Result<Cell, String> {
                 Ok(Cell::Text(s.into()))
             }
             _ => Err("a text is too long or not text".into()),
+        };
+    }
+    if sql.starts_with("VARCHAR") || sql.starts_with("VARBINARY") {
+        let mysql::Value::Bytes(b) = v else { return Err("a name or a place is not one".into()) };
+        return match std::str::from_utf8(b) {
+            _ if b.len() > held::MAX_PLACE => Err("a name or a place is too long".into()),
+            _ if sql.starts_with("VARBINARY") => Ok(Cell::Bytes(b.as_slice().into())),
+            Ok(name) => Ok(Cell::Text(name.into())),
+            Err(_) => Err("a name is not UTF-8".into()),
         };
     }
     if sql.starts_with("TINYINT") {
@@ -1466,7 +1644,7 @@ mod tests {
         let opts = ServerOptions { run_root: Some(base.join("run")), ..ServerOptions::new(base.join("records")) };
         let project = Project::create(&dolt, &opts, &base.join("Projects"), "Checks", "test", "2026-01-01T00:00:00.000Z").unwrap();
         let (tables, junctions) = NOTATIONS.storage();
-        let schema = ModelSchema::new(&NOTATIONS.universe().unwrap(), tables, junctions, &NOTATIONS.claims()).unwrap();
+        let schema = ModelSchema::new(&NOTATIONS.universe().unwrap(), tables, junctions, &NOTATIONS.claims(), &NOTATIONS.list_rules()).unwrap();
         project.prepare_model(&schema).unwrap();
         let mut n = 0;
         let ids = Box::new(move || {
@@ -1486,7 +1664,7 @@ mod tests {
         for (what, written, refused) in [("written", &rows, false), ("failed", &twice, true), ("written again", &rows, false)] {
             let result = project.write_model_on(&mut c, &schema, written);
             assert_eq!(matches!(result, Err(Error::Sql { .. })), refused, "{what}: {result:?}");
-            let missing = "INSERT INTO `core_model_member` VALUES (UNHEX(REPEAT('ab', 16)), 0, UNHEX(REPEAT('ab', 16)))";
+            let missing = "INSERT INTO `model_order` VALUES (UNHEX(REPEAT('ab', 16)), 'core_model_member', UNHEX(REPEAT('ab', 16)))";
             let held = c.query_drop(missing);
             assert!(held.as_ref().is_err_and(|e| e.to_string().contains("Foreign key violation")), "{what}: {held:?}");
         }
@@ -1510,7 +1688,7 @@ mod tests {
         let opts = ServerOptions { run_root: Some(base.join("run")), ..ServerOptions::new(base.join("records")) };
         let project = Project::create(&dolt, &opts, &base.join("Projects"), "Gone", "test", "2026-01-01T00:00:00.000Z").unwrap();
         let (tables, junctions) = NOTATIONS.storage();
-        let schema = ModelSchema::new(&NOTATIONS.universe().unwrap(), tables, junctions, &NOTATIONS.claims()).unwrap();
+        let schema = ModelSchema::new(&NOTATIONS.universe().unwrap(), tables, junctions, &NOTATIONS.claims(), &NOTATIONS.list_rules()).unwrap();
         project.prepare_model(&schema).unwrap();
         let mut n = 0u64;
         let ids = Box::new(move || {

@@ -503,6 +503,7 @@ fn a_comparison_on_its_way_wakes_the_window_and_the_root_is_no_change() {
         let nothing = std::sync::Arc::new(archforge_mof::rows::Rows {
             tables: vec![Vec::new(); rows.tables.len()],
             junctions: vec![Vec::new(); rows.junctions.len()],
+            ..Rows::default()
         });
         opened(h, "c3");
         h.run_steps(4);
@@ -2491,7 +2492,7 @@ fn another_version_is_read_and_a_late_answer_dropped() {
         tap(h, SELECT_BEFORE);
         tap(h, &row_id(3));
         frames_until(h, |_| asked(host) == ["c1"]);
-        let nothing = Rows { tables: vec![Vec::new(); before.tables.len()], junctions: vec![Vec::new(); before.junctions.len()] };
+        let nothing = Rows { tables: vec![Vec::new(); before.tables.len()], junctions: vec![Vec::new(); before.junctions.len()], ..Rows::default() };
         answer(host, "c1", Ok(Arc::new(nothing)));
         let of_c1 =
             |h: &Harness<'static, Shell>| h.state().versions.compare_results.found.clone().filter(|(key, ..)| key.sides.0.as_deref() == Some("c1"));

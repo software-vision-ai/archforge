@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use archforge_dolt::{Dolt, Home, ServerOptions};
 use archforge_mof::claims::{Claim, Key};
+use archforge_mof::places::{ListRule, ListRules, Mark, Rank};
 use archforge_mof::{DataKind, PropId, Store, TypeRef, Uuid};
 use archforge_mof::{rows, toy};
 use archforge_notations::Session;
@@ -100,7 +101,8 @@ fn ids(start: u64) -> Box<dyn FnMut() -> Uuid + Send> {
 fn schema() -> ModelSchema {
     let universe = archforge_notations::fake::NOTATIONS.store(ids(0)).unwrap().universe().clone();
     let (tables, junctions) = archforge_notations::fake::NOTATIONS.storage();
-    ModelSchema::new(&universe, tables, junctions, &archforge_notations::fake::NOTATIONS.claims()).unwrap()
+    ModelSchema::new(&universe, tables, junctions, &archforge_notations::fake::NOTATIONS.claims(), &archforge_notations::fake::NOTATIONS.list_rules())
+        .unwrap()
 }
 
 fn run(s: &mut Session, cmd: &str, p: Json) -> String {
@@ -131,6 +133,11 @@ fn model() -> Session {
 
 fn rows_of(st: &Store, schema: &ModelSchema) -> rows::Rows {
     rows::snapshot(st, schema.tables(), &schema.junctions()).unwrap()
+}
+
+/// Whether the list `name` has a table: one of parts has none, as each part's own row says its place.
+fn has_a_table(schema: &ModelSchema, name: &str) -> bool {
+    schema.references().any(|(table, column)| (table, column) == (name, "owner"))
 }
 
 #[test]
@@ -166,8 +173,14 @@ fn a_saved_model_opens_again_identical_and_the_unsaved_state_follows() {
     // The project holds the tables its rows went to, not every table of the model: a table it
     // lacks reads as empty.
     let held: i64 = c.query_first("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'project'").unwrap().unwrap();
-    let used = written.tables.iter().filter(|t| !t.is_empty()).count() + written.junctions.iter().filter(|j| !j.is_empty()).count();
-    assert_eq!(held as usize, used + 4, "the tables used, the settings, the list of the tables used, the elements and what may exist once");
+    let lists = schema.junctions();
+    let used = written.tables.iter().filter(|t| !t.is_empty()).count()
+        + lists.iter().zip(&written.junctions).filter(|(j, entries)| has_a_table(&schema, j.name) && !entries.is_empty()).count();
+    assert_eq!(
+        held as usize,
+        used + 5,
+        "the tables used, the settings, the list of the tables used, the elements, what may exist once and the marks"
+    );
     // The packet limit is the one the server is started with.
     let packet: u64 = c.query_first("SELECT @@max_allowed_packet").unwrap().unwrap();
     assert_eq!(packet, archforge_dolt::MAX_PACKET as u64);
@@ -364,7 +377,7 @@ fn a_version_from_before_an_upgrade_reads_as_the_upgrade_leaves_it() {
     c.query_drop("ALTER TABLE diagram_style DROP COLUMN `avoid`").unwrap();
     c.query_drop("ALTER TABLE diagram_style DROP COLUMN `routing`").unwrap();
     c.query_drop("INSERT INTO diagram_style (id, name, fill, stroke, `text`, line) VALUES (UNHEX('00000000000000000000000000000abc'), NULL, '#FFFFFF', NULL, NULL, 2)").unwrap();
-    c.query_drop("DROP TABLE core_model_skill").unwrap();
+    c.query_drop("DROP TABLE core_skill_trigger").unwrap();
     c.query_drop("DROP TABLE model_tables").unwrap();
     c.exec_drop("UPDATE settings SET `value` = ? WHERE `key` = 'model_schema'", (EARLIER_MODELS[EARLIER_MODELS.len() - 1],)).unwrap();
     let saved = commit_all(&mut c, "Saved by an earlier Archforge");
@@ -464,8 +477,8 @@ fn a_project_made_for_other_tables_is_refused() {
         ("a column that may be empty where its may not", "diagram_point", "id BINARY(16) NOT NULL PRIMARY KEY, x DOUBLE NULL"),
         (
             "a list table of another shape",
-            "diagram_diagram_node",
-            "owner BINARY(16) NOT NULL, position INT NOT NULL, value MEDIUMTEXT NOT NULL, PRIMARY KEY (owner, position)",
+            "core_tag_element",
+            "owner BINARY(16) NOT NULL, position INT NOT NULL, value BINARY(16) NOT NULL, PRIMARY KEY (owner, position)",
         ),
     ];
     for (what, table, columns) in wrong {
@@ -501,7 +514,7 @@ fn a_project_of_an_earlier_archforge_gets_the_columns_and_tables_added_since() {
     c.query_drop("ALTER TABLE diagram_style DROP COLUMN `avoid`").unwrap();
     c.query_drop("ALTER TABLE diagram_style DROP COLUMN `routing`").unwrap();
     c.query_drop("INSERT INTO diagram_style (id, name, fill, stroke, `text`, line) VALUES (UNHEX('00000000000000000000000000000abc'), NULL, '#FFFFFF', NULL, NULL, 2)").unwrap();
-    c.query_drop("DROP TABLE core_model_skill").unwrap();
+    c.query_drop("DROP TABLE core_skill_trigger").unwrap();
     c.query_drop("DROP TABLE model_tables").unwrap();
     c.exec_drop("UPDATE settings SET `value` = ? WHERE `key` = 'model_schema'", (EARLIER_MODELS[EARLIER_MODELS.len() - 1],)).unwrap();
     drop(c);
@@ -519,11 +532,11 @@ fn a_project_of_an_earlier_archforge_gets_the_columns_and_tables_added_since() {
     assert_eq!(held, schema.fingerprint(), "the fingerprint is the current one");
     // The column that refers to an element comes with its foreign key, named as a new project's.
     let mut expected = references;
-    expected.retain(|(table, _), _| table != "core_model_skill");
+    expected.retain(|(table, _), _| table != "core_skill_trigger");
     assert_eq!(held_by(&mut c), expected);
     c.query_drop("UPDATE diagram_diagram SET style = UNHEX('00000000000000000000000000000def')").expect_err("a style that is no element is refused");
     // The tables it held are the ones in use; the one it lacked is not.
-    let in_use: i64 = c.query_first("SELECT COUNT(*) FROM model_tables WHERE name IN ('diagram_style', 'core_model_skill')").unwrap().unwrap();
+    let in_use: i64 = c.query_first("SELECT COUNT(*) FROM model_tables WHERE name IN ('diagram_style', 'core_skill_trigger')").unwrap().unwrap();
     assert_eq!(in_use, 1);
     // Opened again, nothing more to add.
     project.prepare_model(&schema).unwrap();
@@ -688,6 +701,30 @@ fn a_damaged_database_is_refused_with_a_reason_and_without_reading_it() {
         &["ALTER TABLE model_tables MODIFY `name` VARCHAR(64) NOT NULL"],
     );
     assert!(e.contains("shape"), "{e}");
+    // The places of the parts and the marks are the only record of a list of parts: one that cannot
+    // be is refused, never left out.
+    c.query_drop("SET foreign_key_checks = 0").unwrap();
+    let part = "(SELECT * FROM (SELECT `id` FROM model_part WHERE `place` IS NOT NULL ORDER BY `id` LIMIT 1) AS one)";
+    let kept: Vec<u8> = c.query_first(format!("SELECT `place` FROM model_part WHERE `id` = {part}")).unwrap().unwrap();
+    let hex = |bytes: &[u8]| bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
+    let id: Vec<u8> = c.query_first(format!("SELECT {part}")).unwrap().unwrap();
+    let set = |place: &[u8]| format!("UPDATE model_part SET `place` = x'{}' WHERE `id` = x'{}'", hex(place), hex(&id));
+    let list = kept[16..].iter().position(|b| *b == 0).unwrap() + 16;
+    for (place, why) in [
+        (kept[..15].to_vec(), "does not read"),
+        (kept[..list].to_vec(), "does not read"),
+        (kept[..=list].iter().copied().chain(std::iter::repeat_n(1, archforge_mof::places::MAX_RANK + 1)).collect(), "does not read"),
+        ([&kept[..16], b"no_such_list", &kept[list..]].concat(), "is in a list this Archforge does not know"),
+    ] {
+        let e = refused(&mut c, &[&set(&place)], &[&set(&kept)]);
+        assert!(e.contains(why), "{e}");
+    }
+    let mark = |list: &str, n: u8| format!("INSERT INTO model_order VALUES (x'{}', '{list}', x'{}')", hex(&[n; 16]), hex(&[7; 16]));
+    let clear = "DELETE FROM model_order WHERE `mark` = x'07070707070707070707070707070707'";
+    let e = refused(&mut c, &[&mark("no_such_list", 1)], &[clear]);
+    assert!(e.contains("names a list this Archforge does not know"), "{e}");
+    let e = refused(&mut c, &[&mark("", 1), &mark("", 2)], &[clear]);
+    assert!(e.contains("marked twice"), "{e}");
     // After every repair the model reads again.
     assert!(project.read_model(&schema).is_ok());
     drop(c);
@@ -1108,12 +1145,15 @@ fn a_branch_is_prepared_and_read_on_its_own() {
 }
 
 /// One row for every table and one entry for every list of the model, every reference among them to
-/// the first table's row.
+/// the first table's row, every part a row more of its own, and a mark for every list and for who owns
+/// whom.
 fn one_of_each(schema: &ModelSchema) -> rows::Rows {
     use rows::Cell;
     let universe = archforge_notations::fake::NOTATIONS.universe().unwrap();
+    let rules = archforge_notations::fake::NOTATIONS.list_rules();
     let mut next = ids(0);
     let id: Vec<Uuid> = schema.tables().iter().map(|_| next()).collect();
+    let owns = |p: PropId| universe.prop(p).unwrap().is_composite;
     let value = |p: PropId| match universe.prop(p).unwrap().ty {
         TypeRef::Data(d) => match universe.data_type(d).unwrap().kind {
             DataKind::String => Cell::Text("x".into()),
@@ -1123,20 +1163,38 @@ fn one_of_each(schema: &ModelSchema) -> rows::Rows {
         },
         _ => Cell::Id(id[0]),
     };
-    rows::Rows {
-        tables: schema
-            .tables()
-            .iter()
-            .zip(&id)
-            .map(|(t, id)| vec![t.columns.iter().map(|c| c.prop.map_or(Cell::Id(*id), value)).collect()])
-            .collect(),
-        junctions: schema.junctions().iter().map(|j| vec![(id[0], 0, value(j.prop))]).collect(),
+    let row = |t: &archforge_mof::schema::Table, id: Uuid| -> Vec<Cell> {
+        t.columns.iter().map(|c| c.prop.map_or(Cell::Id(id), |p| if owns(p) { Cell::Null } else { value(p) })).collect()
+    };
+    let mut rows = rows::Rows { tables: schema.tables().iter().zip(&id).map(|(t, id)| vec![row(t, *id)]).collect(), ..rows::Rows::default() };
+    let mut part = |rows: &mut rows::Rows, p: PropId| {
+        // A part of the last table's class where the list takes any element.
+        let fits = |t: &archforge_mof::schema::Table| universe.conforms(t.class, universe.prop(p).unwrap().ty);
+        let at = schema.tables().iter().position(fits).unwrap_or(schema.tables().len() - 1);
+        let id = next();
+        rows.tables[at].push(row(&schema.tables()[at], id));
+        Cell::Id(id)
+    };
+    for (at, t) in schema.tables().iter().enumerate() {
+        for (column, p) in t.columns.iter().enumerate().filter_map(|(n, c)| Some((n, c.prop.filter(|p| owns(*p))?))) {
+            rows.tables[at][0][column] = part(&mut rows, p);
+        }
     }
+    for (n, j) in (0u8..).zip(schema.junctions()) {
+        let entry = if owns(j.prop) { part(&mut rows, j.prop) } else { value(j.prop) };
+        rows.junctions.push(vec![(id[0], 0, entry)]);
+        let ranks = if !owns(j.prop) { vec![] } else { vec![if rules.of(j.prop) == ListRule::NoOrder { Rank::none() } else { Rank::at(0) }] };
+        rows.order.ranks.push(ranks);
+        rows.order.marks.push(vec![(id[0], Mark([n; 16]))]);
+    }
+    rows.order.tree = Some(Mark([0xff; 16]));
+    rows
 }
 
 /// Every element has one row in one table, and every column that holds an element's id is a foreign
-/// key to it, by what the database says of its columns: a list's owner and its entries too. One that
-/// names no element is refused, and so is an element's removal while something names it.
+/// key to it, by what the database says of its columns: an element's owner, and a list's owner and its
+/// entries too. One that names no element is refused, and so is an element's removal while something
+/// names it.
 #[test]
 fn every_reference_to_an_element_is_a_foreign_key() {
     let env = Env::new("held");
@@ -1150,27 +1208,31 @@ fn every_reference_to_an_element_is_a_foreign_key() {
     let of_an_element: BTreeSet<(String, String)> = c
         .query(
             "SELECT table_name, column_name FROM information_schema.columns
-             WHERE table_schema = 'project' AND column_type = 'binary(16)' AND column_name <> 'id'
-             AND table_name NOT LIKE 'chat%' AND table_name NOT IN ('model_part', 'model_claim')",
+             WHERE table_schema = 'project' AND column_type = 'binary(16)' AND column_name NOT IN ('id', 'owner_and_claim', 'mark')
+             AND table_name NOT LIKE 'chat%' AND table_name <> 'model_claim'",
         )
         .unwrap()
         .into_iter()
         .collect();
     let held: BTreeSet<(String, String)> = held_by(&mut c).into_keys().collect();
     assert_eq!(held, of_an_element);
-    assert!(schema.junctions().iter().all(|j| held.contains(&(j.name.to_string(), "owner".to_string()))), "every list was made");
+    assert_eq!(held, schema.references().map(|(table, column)| (table.to_string(), column.to_string())).collect(), "every list was made");
     for (table, column) in &held {
         let refused = c.query_drop(format!("UPDATE `{table}` SET `{column}` = UNHEX('00000000000000000000000000000abc')"));
         assert!(refused.is_err_and(|e| e.to_string().contains("Foreign key violation")), "{table}.{column}");
     }
     let parts: BTreeSet<Vec<u8>> = c.query("SELECT id FROM model_part").unwrap().into_iter().collect();
-    assert_eq!(parts.len(), schema.tables().len(), "one row for every element");
+    assert_eq!(parts.len(), written.tables.iter().map(Vec::len).sum::<usize>(), "one row for every element");
     let refused = c.query_drop("DELETE FROM model_part").expect_err("elements that others name");
     assert!(refused.to_string().contains("Foreign key violation"), "{refused}");
     drop(c);
     // Everything goes at once all the same, and comes back.
-    let none =
-        rows::Rows { tables: written.tables.iter().map(|_| Vec::new()).collect(), junctions: written.junctions.iter().map(|_| Vec::new()).collect() };
+    let mut none = written.clone();
+    none.tables.iter_mut().for_each(Vec::clear);
+    none.junctions.iter_mut().for_each(Vec::clear);
+    none.order.ranks.iter_mut().for_each(Vec::clear);
+    none.order.marks.iter_mut().for_each(Vec::clear);
+    none.order.tree = None;
     project.write_model(&schema, &none).unwrap();
     assert_eq!(project.read_model(&schema).unwrap(), none);
     project.write_model(&schema, &written).unwrap();
@@ -1180,7 +1242,8 @@ fn every_reference_to_an_element_is_a_foreign_key() {
 }
 
 /// A write touches only the rows that differ from those the project holds, in the tables of the
-/// lists as in the others, and an edit written and undone leaves nothing unsaved.
+/// lists as in the others, and an edit written and undone leaves nothing unsaved. What an addition
+/// writes says nothing of its neighbours nor of the list.
 #[test]
 fn only_the_rows_that_differ_are_written_and_an_undone_edit_leaves_nothing_unsaved() {
     let env = Env::new("differ");
@@ -1201,8 +1264,8 @@ fn only_the_rows_that_differ_are_written_and_an_undone_edit_leaves_nothing_unsav
     c.query_drop("USE `project/watched`").unwrap();
     c.query_drop("CREATE TABLE touched (n INT NOT NULL PRIMARY KEY AUTO_INCREMENT, what VARCHAR(100) NOT NULL)").unwrap();
     let mut tables: Vec<String> = c.query("SELECT name FROM model_tables").unwrap();
-    assert!(tables.iter().any(|t| t == "sketch_class_owned_attribute"), "{tables:?}");
-    tables.extend(["model_part".to_string(), "model_claim".to_string()]);
+    assert!(tables.iter().any(|t| t == "sketch_class_feature"), "{tables:?}");
+    tables.extend(["model_part", "model_claim", "model_order"].map(String::from));
     for table in &tables {
         for (n, change) in ["insert", "update", "delete"].iter().enumerate() {
             c.query_drop(format!(
@@ -1219,7 +1282,6 @@ fn only_the_rows_that_differ_are_written_and_an_undone_edit_leaves_nothing_unsav
     };
     project.write_model(&schema, &base).unwrap();
     assert_eq!(touched(&mut c), Vec::<String>::new(), "the same rows again");
-    let lists = ["sketch_class_feature", "sketch_class_owned_attribute"];
     let expected = |rows: &[(&str, &str)]| {
         let mut what: Vec<String> = rows.iter().map(|(change, table)| format!("{change} {table}")).collect();
         what.sort();
@@ -1227,8 +1289,7 @@ fn only_the_rows_that_differ_are_written_and_an_undone_edit_leaves_nothing_unsav
     };
     run(&mut s, "sketch.attribute.add", json!({ "class": order, "name": "total" }));
     project.write_model(&schema, &rows_of(s.doc(), &schema)).unwrap();
-    let of = ["model_part", "model_claim", "sketch_property"].into_iter().chain(lists);
-    let of: Vec<&str> = of.collect();
+    let of = ["model_part", "model_claim", "sketch_property", "sketch_class_feature"];
     assert_eq!(touched(&mut c), expected(&of.iter().map(|t| ("insert", *t)).collect::<Vec<_>>()), "an attribute more");
     s.undo().unwrap();
     project.write_model(&schema, &rows_of(s.doc(), &schema)).unwrap();
@@ -1253,9 +1314,9 @@ fn only_the_rows_that_differ_are_written_and_an_undone_edit_leaves_nothing_unsav
     project.close().unwrap();
 }
 
-/// A project saved before its elements had a table of their own is refused as made for other
-/// tables and left as it is: under an earlier Archforge's fingerprint, though its tables could take
-/// every column they lack, and without a fingerprint.
+/// A project saved before its elements had a table of their own, or before that table said their
+/// places, is refused as made for other tables and left as it is: under an earlier Archforge's
+/// fingerprint, though its tables could take every column they lack, and without a fingerprint.
 #[test]
 fn a_project_saved_before_its_elements_were_held_is_refused_and_left_as_it_is() {
     let env = Env::new("before-parts");
@@ -1265,15 +1326,22 @@ fn a_project_saved_before_its_elements_were_held_is_refused_and_left_as_it_is() 
     for ((table, _), name) in held_by(&mut c) {
         c.query_drop(format!("ALTER TABLE `{table}` DROP FOREIGN KEY `{name}`")).unwrap();
     }
-    c.query_drop("DROP TABLE model_part, model_claim").unwrap();
     let earlier = "UPDATE settings SET `value` = ? WHERE `key` = 'model_schema'";
-    for fingerprint in EARLIER_MODELS {
-        c.exec_drop(earlier, (fingerprint,)).unwrap();
-        commit_all(&mut c, "Saved by an earlier Archforge");
-        let before = untouched(&project);
-        let refused = project.prepare_model(&schema).expect_err("its elements have no table");
-        assert!(matches!(&refused, Error::OtherModel { found, .. } if found == fingerprint), "{refused:?}");
-        assert_eq!(untouched(&project), before, "{fingerprint}");
+    let made_so = [
+        ("no places", "ALTER TABLE model_part DROP COLUMN `owner`, DROP COLUMN `place`", "DROP TABLE model_order"),
+        ("no table of its elements", "DROP TABLE model_part", "DROP TABLE model_claim"),
+    ];
+    for (what, one, other) in made_so {
+        c.query_drop(one).unwrap();
+        c.query_drop(other).unwrap();
+        for fingerprint in EARLIER_MODELS {
+            c.exec_drop(earlier, (fingerprint,)).unwrap();
+            commit_all(&mut c, "Saved by an earlier Archforge");
+            let before = untouched(&project);
+            let refused = project.prepare_model(&schema).expect_err(what);
+            assert!(matches!(&refused, Error::OtherModel { found, .. } if found == fingerprint), "{what}: {refused:?}");
+            assert_eq!(untouched(&project), before, "{what}: {fingerprint}");
+        }
     }
     c.query_drop("DELETE FROM settings WHERE `key` = 'model_schema'").unwrap();
     commit_all(&mut c, "Saved without a fingerprint");
@@ -1605,7 +1673,11 @@ fn rows_that_refer_to_no_element_are_refused_and_nothing_is_written() {
     let before = untouched(&project);
     let gone = Uuid([0xab; 16]);
     let lists = schema.junctions();
-    for (table, column) in schema.references() {
+    let refused = |rows: &rows::Rows, said: &str| {
+        let refused = project.write_model(&schema, rows).expect_err("refused");
+        assert!(matches!(&refused, Error::Damaged { why, .. } if why.contains(said)), "{said}: {refused:?}");
+    };
+    for (table, column) in schema.references().filter(|(table, _)| !table.starts_with("model_")) {
         let mut rows = sound.clone();
         if let Some(at) = schema.tables().iter().position(|t| t.name == table) {
             let column = schema.tables()[at].columns.iter().position(|c| c.name == column).unwrap();
@@ -1614,10 +1686,25 @@ fn rows_that_refer_to_no_element_are_refused_and_nothing_is_written() {
             let entry = &mut rows.junctions[lists.iter().position(|j| j.name == table).unwrap()][0];
             if column == "owner" { entry.0 = gone } else { entry.2 = rows::Cell::Id(gone) }
         }
-        let refused = project.write_model(&schema, &rows).expect_err("no such element");
-        let said = format!("{table}.{column} refers to {gone}");
-        assert!(matches!(&refused, Error::Damaged { why, .. } if why.contains(&said)), "{said}: {refused:?}");
+        refused(&rows, &format!("{table}.{column} refers to {gone}"));
     }
+    // The lists without a table too, what owns their entries and the entries themselves, and a mark.
+    for (at, j) in lists.iter().enumerate() {
+        let [mut owner, mut entry, mut marked] = [sound.clone(), sound.clone(), sound.clone()];
+        owner.junctions[at][0].0 = gone;
+        refused(&owner, &format!("{}.owner refers to {gone}", j.name));
+        if matches!(sound.junctions[at][0].2, rows::Cell::Id(_)) {
+            entry.junctions[at][0].2 = rows::Cell::Id(gone);
+            refused(&entry, &format!("{}.value refers to {gone}", j.name));
+        }
+        marked.order.marks[at][0].0 = gone;
+        refused(&marked, &format!("model_order.{} refers to {gone}", j.name));
+    }
+    // One element in two lists that own it: only one of them could be kept.
+    let mut twice = sound.clone();
+    let [one, other] = ["core_model_member", "core_folder_member"].map(|name| lists.iter().position(|j| j.name == name).unwrap());
+    twice.junctions[one][0].2 = sound.junctions[other][0].2.clone();
+    refused(&twice, "is owned in two places");
     assert_eq!(untouched(&project), before);
     assert_eq!(project.read_model(&schema).unwrap(), sound);
     project.close().unwrap();
@@ -1756,6 +1843,29 @@ fn a_large_part_of_a_model_goes_and_comes_back_and_goes_no_slower_than_it_came()
     }
     timed(&renamed);
     timed(&whole);
+    // Many marks, and many entries of a list without order, are told apart by more than their owner:
+    // a third of either goes, while most stay.
+    let at = |name: &str| schema.junctions().iter().position(|j| j.name == name).unwrap();
+    let (feature, tagged) = (at("sketch_class_feature"), at("core_tag_element"));
+    let ids: Vec<Uuid> = classes.iter().map(|id| Uuid::parse(id).unwrap()).collect();
+    let mut many = whole.clone();
+    let tags = schema.tables().iter().position(|t| t.name == "core_tag").unwrap();
+    let tag = Uuid([0xee; 16]);
+    many.tables[tags]
+        .push(schema.tables()[tags].columns.iter().map(|c| if c.prop.is_none() { rows::Cell::Id(tag) } else { rows::Cell::Null }).collect());
+    let model = many.junctions[at("core_model_member")][0].0;
+    many.junctions[at("core_model_tag")].push((model, 0, rows::Cell::Id(tag)));
+    many.order.ranks[at("core_model_tag")].push(Rank::none());
+    let mut fewer = many.clone();
+    for (rows, step) in [(&mut many, 1), (&mut fewer, 2)] {
+        let kept = || ids.iter().enumerate().filter(|(n, _)| step == 1 || n % 3 != 0).map(|(_, id)| *id);
+        rows.order.marks[feature] = kept().map(|id| (id, Mark([7; 16]))).collect();
+        rows.junctions[tagged] = kept().zip(0..).map(|(id, at)| (tag, at, rows::Cell::Id(id))).collect();
+    }
+    timed(&many);
+    timed(&fewer);
+    timed(&many);
+    timed(&whole);
     assert!(!project.has_unsaved().unwrap());
     let (went, came) = (went.iter().min().unwrap(), came.iter().min().unwrap());
     assert!(went <= came, "taken out in {went:?}, put in in {came:?}");
@@ -1843,6 +1953,23 @@ fn an_elements_row_changes_with_its_owner_whether_or_not_it_has_a_name() {
     project.close().unwrap();
 }
 
+/// A rule no table keeps is refused as the schema is made: what two branches each add to a list that
+/// does not own its entries would stand at one position. A list's rule is part of the fingerprint, as
+/// its table hangs on it.
+#[test]
+fn a_list_rule_no_table_keeps_is_refused() {
+    let fake = &archforge_notations::fake::NOTATIONS;
+    let universe = fake.universe().unwrap();
+    let made = |rule: ListRule| {
+        let (tables, junctions) = fake.storage();
+        ModelSchema::new(&universe, tables, junctions, &fake.claims(), &ListRules::new([(toy::COMMENT_ANNOTATED_ELEMENT, rule)], [], []))
+    };
+    let refused = made(ListRule::Additions).err().expect("refused");
+    assert!(refused.contains("annotated_element takes what each branch adds and does not own it"), "{refused}");
+    let [whole, unordered] = [ListRule::Whole, ListRule::NoOrder].map(|rule| made(rule).unwrap().fingerprint().to_string());
+    assert_ne!(whole, unordered);
+}
+
 /// A rule of what may exist once that the tables cannot answer is refused with its reason as the
 /// schema is made, never left out of the claims: a class without a table, a property its class does
 /// not store, and two rules under one word, whose claims would be taken for each other's. Every
@@ -1854,7 +1981,7 @@ fn a_claim_the_tables_cannot_hold_is_refused() {
     let made = |more: &[Claim]| {
         let ((tables, junctions), mut claims) = (fake.storage(), fake.claims());
         claims.elements.extend(more);
-        ModelSchema::new(&universe, tables, junctions, &claims)
+        ModelSchema::new(&universe, tables, junctions, &claims, &fake.list_rules())
     };
     const ONE: Claim = Claim { of: "general", classes: &[toy::GENERALIZATION], key: &[Key::Owner, Key::One(toy::GENERALIZATION_GENERAL)] };
     let refused = |claims: &[Claim]| made(claims).err().expect("refused");

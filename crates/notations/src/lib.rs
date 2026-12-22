@@ -18,7 +18,7 @@ use std::sync::Arc;
 
 use archforge_diagram::default_diagram_binding::{DEFAULT_DIAGRAM, OWNER_ELEMENT};
 use archforge_diagram::{DiagramView, Notation, OpenProblem, ProjectView};
-use archforge_mof::claims::{Claim, Claims, Listed};
+use archforge_mof::claims::{Claim, Claims, Listed, Reserved};
 use archforge_mof::places::{Inside, ListRule, ListRules};
 use archforge_mof::rows::{Account, Cell, Halted, Rows};
 use archforge_mof::schema::{Junction, Table};
@@ -44,6 +44,8 @@ pub struct Part {
     /// tables to refuse a merge that brings two ([`Notations::claims`]).
     pub claims: &'static [Claim],
     pub listed: &'static [Listed],
+    /// The names that mean more than a name in one place ([`Notations::claims`]).
+    pub reserved: &'static [Reserved],
     /// What two branches may do to each of its lists its commands write, the classes whose elements
     /// never stand inside anything they hold, and what counts as inside what names it
     /// ([`Notations::list_rules`]).
@@ -75,6 +77,7 @@ const SHARED: &[Part] = &[
         name_kind: |c| if c == archforge_core::SKILL { None } else { ONE_KIND },
         claims: archforge_core::skills::CLAIMS,
         listed: &[],
+        reserved: &[],
         lists: archforge_core::lists::LISTS,
         leaves: archforge_core::lists::LEAVES,
         inside: &[],
@@ -92,6 +95,7 @@ const SHARED: &[Part] = &[
         name_kind: |c| if c == archforge_diagram::DIAGRAM { None } else { ONE_KIND },
         claims: archforge_diagram::claims::CLAIMS,
         listed: archforge_diagram::claims::LISTED,
+        reserved: &[],
         lists: archforge_diagram::lists::LISTS,
         leaves: archforge_diagram::lists::LEAVES,
         inside: &[],
@@ -113,6 +117,7 @@ const ER_AND_UML: &[Part] = &[
         name_kind: archforge_er::names::kind,
         claims: archforge_er::claims::CLAIMS,
         listed: &[],
+        reserved: &[],
         lists: archforge_er::lists::LISTS,
         leaves: archforge_er::lists::LEAVES,
         inside: &[],
@@ -130,6 +135,7 @@ const ER_AND_UML: &[Part] = &[
         name_kind: archforge_uml::names::kind,
         claims: archforge_uml::claims::CLAIMS,
         listed: &[],
+        reserved: archforge_uml::claims::RESERVED,
         lists: archforge_uml::lists::LISTS,
         leaves: archforge_uml::lists::LEAVES,
         inside: archforge_uml::lists::INSIDE,
@@ -482,6 +488,7 @@ impl Notations {
             names: classes.filter_map(|c| Some((c, self.name_kind(c)?))).collect(),
             elements: self.parts().flat_map(|n| n.claims).copied().collect(),
             entries: self.parts().flat_map(|n| n.listed).copied().collect(),
+            reserved: self.parts().flat_map(|n| n.reserved).copied().collect(),
         }
     }
 

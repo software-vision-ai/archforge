@@ -103,14 +103,19 @@ fn rows(h: &H) -> archforge_mof::rows::Rows {
     archforge_mof::rows::snapshot(h.state().session.as_ref().expect("a model is open").doc(), &tables, &junctions).unwrap()
 }
 
-/// `rows` with each table's and each list table's rows in one order, so two snapshots of the same
-/// model compare equal whatever order their rows were read in.
+/// `rows` with each table's and each list's rows, their ranks with them, in one order, so two
+/// snapshots of the same model compare equal whatever order their rows were read in.
 fn sorted(mut rows: archforge_mof::rows::Rows) -> archforge_mof::rows::Rows {
     for t in &mut rows.tables {
         t.sort_by_key(|r| format!("{r:?}"));
     }
-    for j in &mut rows.junctions {
-        j.sort_by_key(|r| format!("{r:?}"));
+    for (j, ranks) in rows.junctions.iter_mut().zip(&mut rows.order.ranks) {
+        let mut both: Vec<_> = j.drain(..).zip(ranks.drain(..).map(Some).chain(std::iter::repeat(None))).collect();
+        both.sort_by_key(|(r, _)| format!("{r:?}"));
+        for (r, rank) in both {
+            j.push(r);
+            ranks.extend(rank);
+        }
     }
     rows
 }

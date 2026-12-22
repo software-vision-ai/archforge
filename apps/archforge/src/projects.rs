@@ -1576,7 +1576,10 @@ fn schema(inner: &Inner) -> Result<Arc<ModelSchema>, CreateError> {
     let failed = |detail: String| CreateError::Failed { detail };
     let universe = archforge_notations::NOTATIONS.store(Box::new(|| archforge_mof::Uuid([0; 16]))).map_err(failed)?.universe().clone();
     let (tables, junctions) = archforge_notations::NOTATIONS.storage();
-    let s = Arc::new(ModelSchema::new(&universe, tables, junctions, &archforge_notations::NOTATIONS.claims()).map_err(failed)?);
+    let s = Arc::new(
+        ModelSchema::new(&universe, tables, junctions, &archforge_notations::NOTATIONS.claims(), &archforge_notations::NOTATIONS.list_rules())
+            .map_err(failed)?,
+    );
     *held = Some(s.clone());
     Ok(s)
 }

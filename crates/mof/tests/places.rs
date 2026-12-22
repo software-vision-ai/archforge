@@ -296,7 +296,9 @@ fn adding_marks_nothing_and_reordering_and_joining_do() {
     assert_eq!((listed(&st, one, CLASS_OWNED_ATTRIBUTE), mark(&st, one, CLASS_OWNED_ATTRIBUTE)), (vec![a, b, c], None));
     st.destroy(b).unwrap();
     assert_eq!(mark(&st, one, CLASS_OWNED_ATTRIBUTE), None);
+    let count = st.changes();
     st.move_item(one, CLASS_OWNED_ATTRIBUTE, 0, 1).unwrap();
+    assert_eq!(st.changes(), count + 1, "the move alone changed the content");
     let moved = mark(&st, one, CLASS_OWNED_ATTRIBUTE);
     assert!(moved.is_some());
     st.push(two, CLASS_OWNED_ATTRIBUTE, Value::Ref(a)).unwrap();
@@ -392,4 +394,37 @@ fn a_store_without_rules_marks_nothing() {
     assert_eq!(state(&st).marks, BTreeMap::new());
     let rules = ListRules::new([(CLASS_OWNED_OPERATION, ListRule::Additions)], [], []);
     assert_eq!([CLASS_OWNED_OPERATION, CLASS_OWNED_ATTRIBUTE].map(|list| rules.of(list)), [ListRule::Additions, ListRule::Whole]);
+}
+
+/// Where tests run, a command that breaks what the rules take for granted fails there and then: one
+/// that writes a list no rule is given for, one that gives what a single property holds another
+/// holder, and one that moves what is said to be in no loop of owners into one of its own class.
+#[test]
+fn a_command_the_rules_do_not_cover_fails_its_test() {
+    let fails = |rules: ListRules, edit: &dyn Fn(&mut Store)| {
+        let mut st = toy::store().unwrap().with_rules(Arc::new(rules));
+        let failed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| edit(&mut st))).unwrap_err();
+        failed.downcast_ref::<String>().cloned().unwrap_or_default()
+    };
+    let unsaid = ListRules::new([(PACKAGE_PACKAGED_ELEMENT, ListRule::Additions)], [], []);
+    let why = fails(unsaid, &|st| {
+        let class = st.create(CLASS).unwrap();
+        made(st, class, CLASS_OWNED_OPERATION, OPERATION, 0);
+    });
+    assert!(why.contains("was changed and no rule says"), "{why}");
+    let why = fails(rules(), &|st| {
+        let holders = [st.create(PROPERTY).unwrap(), st.create(PROPERTY).unwrap()];
+        let bound = st.create(LITERAL_INTEGER).unwrap();
+        for holder in holders {
+            st.set(holder, MULTIPLICITY_LOWER_VALUE, Value::Ref(bound)).unwrap();
+        }
+    });
+    assert!(why.contains("lowerValue held went to"), "{why}");
+    let leaves = ListRules::new([(PACKAGE_PACKAGED_ELEMENT, ListRule::Additions)], [PACKAGE], []);
+    let why = fails(leaves, &|st| {
+        let tops = [st.create(PACKAGE).unwrap(), st.create(PACKAGE).unwrap()];
+        let inner = made(st, tops[0], PACKAGE_PACKAGED_ELEMENT, PACKAGE, 0);
+        st.push(tops[1], PACKAGE_PACKAGED_ELEMENT, Value::Ref(inner)).unwrap();
+    });
+    assert!(why.contains("may close a loop of owners"), "{why}");
 }

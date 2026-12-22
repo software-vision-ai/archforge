@@ -50,8 +50,9 @@ The project database today holds three kinds of table (`crates/project/src/model
 
 - `settings`: key–value, the project's own (`format`, `name`, `created_by`, `created_at`,
   `model_schema`);
-- `model_tables`, `model_part` and `model_claim`: the generated tables rows have gone to, the
-  elements those rows are of, and what may exist once among them (`crates/project/src/held.rs`);
+- `model_tables`, `model_part`, `model_claim` and `model_order`: the generated tables rows have gone
+  to, the elements those rows are of with their places, what may exist once among them, and the marks
+  of what two branches must not both change (`crates/project/src/held.rs`);
 - the generated model tables (`core_*`, `uml_*`, `er_*`, diagram tables) and their list tables,
   described by the metamodels' generated code and fingerprinted (`EARLIER_MODELS`). Each is made
   when rows first go there; one missing table reads as empty.

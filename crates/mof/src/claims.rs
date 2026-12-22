@@ -16,6 +16,7 @@ pub struct Claims {
     pub names: Vec<(ClassId, NameKind)>,
     pub elements: Vec<Claim>,
     pub entries: Vec<Listed>,
+    pub reserved: Vec<Reserved>,
 }
 
 /// What an element of `classes` claims: `of` what, by every one of `key`. An element claims by the
@@ -61,4 +62,23 @@ pub struct Listed {
     pub mark: PropId,
     pub value: &'static str,
     pub list: PropId,
+}
+
+/// Names that mean more than a name in one place: an element of the class `named` in the list `list`
+/// of the holder of `class` that is their home, named exactly like one of `names`. The home is the
+/// holder named `home`, exactly, that the root owns: the holder that `root`, which claims nothing by
+/// itself, lists first, among those the model's own top element owns; without a root, that element.
+///
+/// What a holder is follows from its name and its owner, and what its elements are from theirs, so
+/// one branch could make a holder the home while another puts such a name into it. So a holder that
+/// is not the home says in its own row which of the names its elements carry, and the two meet there.
+/// The home says nothing: each name may come to it on another branch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Reserved {
+    pub class: ClassId,
+    pub list: PropId,
+    pub named: ClassId,
+    pub names: &'static [&'static str],
+    pub home: &'static str,
+    pub root: Listed,
 }
