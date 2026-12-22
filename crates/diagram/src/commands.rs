@@ -696,6 +696,9 @@ fn check_edge<V: DiagramView>(
         if element_of(store, source, node::ELEMENT).is_some() && element_of(store, target, node::ELEMENT).is_some() {
             return Err(refuse("element", "an edge between two elements shows a relationship; name it").because(Reason::NoRelationship));
         }
+        if source == target {
+            return Err(note_to_itself());
+        }
         return check_unlinked(store, source, target);
     };
     check_ends(view, store, kind, e, source, target)?;
@@ -703,6 +706,11 @@ fn check_edge<V: DiagramView>(
         return Err(refuse("element", "the diagram shows this relationship already").because(Reason::ShownAlready { name: name_or_id(store, e) }));
     }
     Ok(())
+}
+
+/// The refusal of a note's link to the note itself, its reason typed.
+fn note_to_itself() -> CommandError {
+    refuse("target", "a note does not link to itself").because(Reason::Itself { relationship: NOTE_LINK, kind: NOTE })
 }
 
 /// Checks that no edge with no element joins `one` and `target` yet, whichever of them it starts at
@@ -1012,7 +1020,7 @@ fn diagram_link_note<V: DiagramView>(ctx: &mut C<'_, V>, p: &Params) -> R {
     }
     let target = any_of(ctx.doc, p, "target")?;
     if target == note {
-        return Err(refuse("target", "a note does not link to itself").because(Reason::Itself { relationship: NOTE_LINK, kind: NOTE }));
+        return Err(note_to_itself());
     }
     let unlinkable = |said: &str| Err(refuse("target", said).because(Reason::NotLinkable));
     match ctx.doc.class_of(target).ok() {
@@ -1508,7 +1516,7 @@ pub fn specs<V: DiagramView>() -> Vec<CommandSpec<Store, V>> {
             "Connect",
             &["Diagram"],
             None,
-            "diagram: string; the diagram's id\nsource: string; the first node's id\ntarget: string; the second node's id\nelement: string = \"\"; the id of the relationship shown, or nothing for an anchor to a note, which joins the two once",
+            "diagram: string; the diagram's id\nsource: string; the first node's id\ntarget: string; the second node's id\nelement: string = \"\"; the id of the relationship shown, or nothing for an anchor to a note, which joins the two once and never the note to itself",
             has_diagrams::<V>,
             diagram_connect::<V>
         ),
