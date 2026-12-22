@@ -10,7 +10,8 @@
 //!   an enumeration literal; a generalization set; an object, an instance specification in a
 //!   package, anonymous with no name, which never clashes (AR-962): each a kind of its own; a link,
 //!   an instance specification an association classifies, is the same kind as an object, as UML
-//!   gives both one metaclass, and is anonymous, as no command names one (AR-964);
+//!   gives both one metaclass, and is anonymous (AR-964) but for a link object, which
+//!   `uml.object.rename` names;
 //! - any other metaclass is a kind of its own, as UML's default rule has it;
 //! - a profile is a package's kind (AR-134); a stereotype, the hidden UML library's metaclass
 //!   classes (each in the library alone, which is unnamed), a stereotype's `base_` attributes

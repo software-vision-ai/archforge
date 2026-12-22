@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 
 use archforge_core::skills::Problem;
 use archforge_engine::{DefaultKind, GenerationRule, MappingRule, Reason, SizeRule};
-use archforge_mof::{Obj, Store, Value};
+use archforge_mof::{Obj, Store, Value, first_twice, name_key, same_name};
 
 use crate::{
     ATTRIBUTE, CHECK_CONSTRAINT, Cardinality, DOMAIN, Deferrability, ENTITY, ENUM_TYPE, EntityKind, FOREIGN_KEY, GENERALIZATION, Generation,
@@ -66,11 +66,6 @@ fn control_character() -> Problem {
     Problem::new(Reason::ControlCharacter, "holds a control character")
 }
 
-/// Whether two names are the same name, ignoring case.
-pub fn same_name(a: &str, b: &str) -> bool {
-    a.to_lowercase() == b.to_lowercase()
-}
-
 /// The name of an element, or empty: the core's lookup, which every notation shares.
 pub fn name_of(store: &Store, obj: Obj) -> String {
     archforge_core::name_of(store, obj)
@@ -93,19 +88,12 @@ pub fn attribute_name_free(store: &Store, entity: Obj, name: &str, except: Optio
     crate::names::clash(store, entity, ATTRIBUTE, name, except).is_none()
 }
 
-/// The first name used twice among `names`, ignoring case, as the second one is written; empty
-/// names name nothing.
-pub fn first_twice<'a>(names: impl IntoIterator<Item = &'a str>) -> Option<&'a str> {
-    let mut seen: BTreeSet<String> = BTreeSet::new();
-    names.into_iter().filter(|n| !n.is_empty()).find(|n| !seen.insert(n.to_lowercase()))
-}
-
 /// The names used twice among `children`, ignoring case, in one pass.
 fn duplicate_names(store: &Store, children: &[Obj]) -> Vec<String> {
     let mut seen: BTreeSet<String> = BTreeSet::new();
     let mut out = Vec::new();
     for c in children {
-        let name = name_of(store, *c).to_lowercase();
+        let name = name_key(&name_of(store, *c));
         if !seen.insert(name.clone()) {
             out.push(name);
         }
@@ -152,8 +140,8 @@ pub fn role_of(store: &Store, r: Obj, prop: archforge_mof::PropId) -> String {
 /// What tells a relationship apart from others between the same two entities: each end's entity
 /// with its role, in a fixed order.
 fn ends_with_roles(store: &Store, r: Obj) -> Option<[(Obj, String); 2]> {
-    let from = (reference(store, r, relationship::FROM)?, role_of(store, r, relationship::FROM_ROLE).to_lowercase());
-    let to = (reference(store, r, relationship::TO)?, role_of(store, r, relationship::TO_ROLE).to_lowercase());
+    let from = (reference(store, r, relationship::FROM)?, name_key(&role_of(store, r, relationship::FROM_ROLE)));
+    let to = (reference(store, r, relationship::TO)?, name_key(&role_of(store, r, relationship::TO_ROLE)));
     Some(if from <= to { [from, to] } else { [to, from] })
 }
 
@@ -469,7 +457,7 @@ pub fn literals_problem(literals: &[String]) -> Option<Problem> {
             let said = format!("the literal {shown:?} {p}");
             return Some(Problem::new(Reason::LiteralName { name: shown.into(), why: Box::new(p.reason) }, said));
         }
-        if !seen.insert(l.to_lowercase()) {
+        if !seen.insert(name_key(l)) {
             let said = format!("the literal {shown:?} appears twice");
             return Some(Problem::new(Reason::NamedTwice { kind: LITERAL, name: shown }, said));
         }
@@ -1586,7 +1574,7 @@ pub fn problems(store: &Store) -> Vec<String> {
             }
             let mut seen: BTreeSet<String> = BTreeSet::new();
             for (_, name) in constraint_names(store, o) {
-                if !seen.insert(name.to_lowercase()) {
+                if !seen.insert(name_key(&name)) {
                     out.push(format!("the constraint name {name:?} is used twice in {o}"));
                 }
             }

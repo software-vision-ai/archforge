@@ -283,7 +283,7 @@ fn built_in(store: &Store, name: &str) -> Option<Obj> {
 /// the model's own, never a template parameter's classifier.
 pub fn arg_of(store: &Store, key: &str, value: &str) -> Result<Arg, CommandError> {
     let value = value.trim();
-    if let Some(b) = crate::members::BUILT_IN.iter().find(|b| b.eq_ignore_ascii_case(value)) {
+    if let Some(b) = crate::members::BUILT_IN.iter().find(|b| archforge_mof::same_name(b, value)) {
         return Ok(built_in(store, b).map_or(Arg::BuiltIn(b), Arg::Classifier));
     }
     let Some(uuid) = archforge_mof::Uuid::parse(value) else {
@@ -384,7 +384,7 @@ fn arguments(store: &Store, template: Obj, given: &Map<String, Json>) -> Result<
         // is said now, before anything is written.
         if let Some(Arg::BuiltIn(b)) = arg
             && let Some(pkg) = crate::members::types_package(store)
-            && let Some(c) = crate::commands::classifiers(store, pkg).into_iter().find(|c| name_of(store, *c).eq_ignore_ascii_case(b))
+            && let Some(c) = crate::commands::classifiers(store, pkg).into_iter().find(|c| archforge_mof::same_name(&name_of(store, *c), b))
         {
             return Err(refuse(
                 "arguments",

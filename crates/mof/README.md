@@ -48,6 +48,7 @@ must not hold, though one whose object is gone may be taken again; handles never
 | `Reflect`, `Slabs` | what generated code implements; `Slabs::duplicate` is the copy `freeze` takes |
 | `Op`, `Delta`, `Invalid`, `Problem`, `Value`, `Uuid` | the data; `Op::obj`, the object a change is to |
 | `schema::{Table, Column, Junction}` | the storage schema a metamodel's generated code describes, as data for the project crate |
+| `name_key`, `same_name`, `first_twice` | when two names are one, whatever the case of any letter: the one rule the name index, the check of a model as it opens, a project's claims and every command that asks whether a name is taken ask. `pub fn name_key(name: &str) -> String` is what a name is told apart by; `pub fn same_name(a: &str, b: &str) -> bool`; `pub fn first_twice<'a>(names: impl IntoIterator<Item = &'a str>) -> Option<&'a str>`: the first of names given together that an earlier one has already |
 | `claims::{Claims, Claim, Key, Listed}` | what may exist once in a model, as data for the project crate, so that a merge of two branches keeps it: names by `NameKind`, an element told apart by a `Key` of several parts, an entry of the lists a mark marks |
 | `rows::built_here` | feature `testing`: how many times rows were built on the calling thread, for tests of which thread builds them |
 | `toy` | feature `testing`: a twenty-metaclass metamodel in the generated shape, for tests; `tests/toy.xmi` is the same metamodel as XMI, and the generator's fidelity test proves they agree |

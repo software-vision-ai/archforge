@@ -1283,7 +1283,7 @@ fn domain_fields(p: &Params) -> Result<DomainFields, CommandError> {
     }
     // A domain names each of its checks once, whatever the case, as the project's check as it
     // opens asks (AR-209).
-    if let Some(name) = rules::first_twice(checks.iter().map(|(_, n)| n.as_str())) {
+    if let Some(name) = archforge_mof::first_twice(checks.iter().map(|(_, n)| n.as_str())) {
         let twice = Reason::NamedTwice { kind: CHECK, name: name.to_string() };
         return Err(refuse("checks", format!("two checks are named {name}")).because(twice));
     }

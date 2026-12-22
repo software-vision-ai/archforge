@@ -765,6 +765,8 @@ Drag a classifier's row in **Models** onto a package's row to move it there, or 
 its **Owner** in **Properties** (see [Nested classifiers](#nested-classifiers)). A classifier of
 another package on a diagram is drawn dimmed, its package named above its name. Removing a package
 hands what it holds up to the package around it, in the end the root package, which itself stays.
+When that package would then hold two elements of one kind and name, from what it has or from
+several packages removed together, nothing is removed and the message names the element.
 Removed from **Models**, it goes at once unless something goes with the package itself, such as a
 dependency on it or a stereotype applied to it; then Archforge asks first. It counts only the
 relationships that go with the package itself; the relationships of what it hands up stay.

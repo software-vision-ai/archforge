@@ -272,8 +272,7 @@ fn read(store: &Store, form: ValueForm, text: &str, escaped: bool) -> Result<Opt
         ValueForm::String => Value::String(text.into_owned()),
         ValueForm::Opaque => Value::Opaque(text.to_string()),
         ValueForm::Enumeration(e) => {
-            let wanted = t.to_lowercase();
-            let l = crate::commands::literals(store, e).into_iter().find(|l| name_of(store, *l).to_lowercase() == wanted).ok_or_else(bad)?;
+            let l = crate::commands::literals(store, e).into_iter().find(|l| archforge_mof::same_name(&name_of(store, *l), t)).ok_or_else(bad)?;
             Value::Literal(l)
         }
     }))
