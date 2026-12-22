@@ -21,7 +21,7 @@ use crate::model::{from_sql, sql, to_sql};
 /// Rows written or deleted per statement at most.
 pub(crate) const BATCH: usize = 500;
 /// The temporary table, seen by the writing session alone, of the keys of the rows to take out where
-/// they are many.
+/// they are many: made and taken away by each such delete, whether it goes through or not.
 const GONE: &str = "model_gone";
 /// Bytes of values sent per statement at most: a quarter of the packet limit, so a statement of
 /// long texts never exceeds it.
@@ -228,13 +228,20 @@ impl Target<'_> {
     fn delete_listed(&self, c: &mut impl Queryable, gone: &[KeyOf], id: &str, place: Option<&str>) -> Result<(), mysql::Error> {
         let table = self.table;
         c.query_drop(format!("CREATE TEMPORARY TABLE `{GONE}` (`id` BINARY(16) NOT NULL, `place` INT NOT NULL, PRIMARY KEY (`id`, `place`))"))?;
-        for chunk in gone.chunks(BATCH) {
-            let params: Vec<mysql::Value> = chunk.iter().flat_map(|(id, at)| [mysql::Value::Bytes(id.0.to_vec()), mysql::Value::Int(*at)]).collect();
-            c.exec_drop(format!("INSERT INTO `{GONE}` (`id`, `place`) VALUES {}", vec!["(?, ?)"; chunk.len()].join(", ")), params)?;
-        }
-        let same_place = place.map(|place| format!(" AND `{table}`.`{place}` = `{GONE}`.`place`")).unwrap_or_default();
-        c.query_drop(format!("DELETE `{table}` FROM `{table}` JOIN `{GONE}` ON `{table}`.`{id}` = `{GONE}`.`id`{same_place}"))?;
-        c.query_drop(format!("DROP TEMPORARY TABLE `{GONE}`"))
+        let mut deleted = || -> Result<(), mysql::Error> {
+            for chunk in gone.chunks(BATCH) {
+                let params: Vec<mysql::Value> =
+                    chunk.iter().flat_map(|(id, at)| [mysql::Value::Bytes(id.0.to_vec()), mysql::Value::Int(*at)]).collect();
+                c.exec_drop(format!("INSERT INTO `{GONE}` (`id`, `place`) VALUES {}", vec!["(?, ?)"; chunk.len()].join(", ")), params)?;
+            }
+            let same_place = place.map(|place| format!(" AND `{table}`.`{place}` = `{GONE}`.`place`")).unwrap_or_default();
+            c.query_drop(format!("DELETE `{table}` FROM `{table}` JOIN `{GONE}` ON `{table}`.`{id}` = `{GONE}`.`id`{same_place}"))
+        };
+        let deleted = deleted();
+        // Whatever became of the delete: a temporary table outlives the transaction's rollback, and
+        // the next large delete over this connection makes it anew.
+        let dropped = c.query_drop(format!("DROP TEMPORARY TABLE `{GONE}`"));
+        deleted.and(dropped)
     }
 }
 

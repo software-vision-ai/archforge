@@ -1495,6 +1495,67 @@ mod tests {
         std::fs::remove_dir_all(&base).unwrap();
     }
 
+    /// A large delete puts the keys of the rows it takes out in a temporary table of its session,
+    /// which a rollback keeps. So one that fails after making it takes it away all the same: the
+    /// next large delete over the same connection, as where a branch is made, goes through, as it
+    /// does after one that did not fail, and as it does over a connection of its own.
+    #[cfg(unix)]
+    #[test]
+    fn a_large_delete_after_one_that_failed_on_its_connection_goes_through() {
+        use archforge_dolt::{Dolt, Home, ServerOptions};
+        use archforge_notations::fake::NOTATIONS;
+        let base = std::env::temp_dir().join(format!("af-gone-{}", std::process::id()));
+        std::fs::create_dir_all(base.join("run")).unwrap();
+        let dolt = Dolt::find(&Home::prepare(&base.join("home")).unwrap()).unwrap();
+        let opts = ServerOptions { run_root: Some(base.join("run")), ..ServerOptions::new(base.join("records")) };
+        let project = Project::create(&dolt, &opts, &base.join("Projects"), "Gone", "test", "2026-01-01T00:00:00.000Z").unwrap();
+        let (tables, junctions) = NOTATIONS.storage();
+        let schema = ModelSchema::new(&NOTATIONS.universe().unwrap(), tables, junctions, &NOTATIONS.claims()).unwrap();
+        project.prepare_model(&schema).unwrap();
+        let mut n = 0u64;
+        let ids = Box::new(move || {
+            n += 1;
+            Uuid(u128::from(n).to_be_bytes())
+        });
+        let mut s = NOTATIONS.new_project_session("Gone", ids).unwrap();
+        let packages: Vec<serde_json::Value> = (0..1300)
+            .map(|i| s.execute("sketch.package.add", &serde_json::json!({ "name": format!("p{i}") })).unwrap().value["id"].clone())
+            .collect();
+        let whole = archforge_mof::rows::snapshot(s.doc(), schema.tables(), &schema.junctions()).unwrap();
+        s.execute("element.remove", &serde_json::json!({ "ids": packages[..600] })).unwrap();
+        let fewer = archforge_mof::rows::snapshot(s.doc(), schema.tables(), &schema.junctions()).unwrap();
+        let count = |c: &mut mysql::Conn| -> Option<i64> { c.query_first("SELECT COUNT(*) FROM sketch_package").unwrap() };
+        let refuse =
+            "CREATE TRIGGER refused BEFORE DELETE ON model_part FOR EACH ROW BEGIN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'refused'; END";
+        let mut c = project.model_connection().unwrap();
+        // Nothing wrong: two large deletes in a row over one connection.
+        for _ in 0..2 {
+            project.write_model_on(&mut c, &schema, &whole).unwrap();
+            project.write_model_on(&mut c, &schema, &fewer).unwrap();
+            assert_eq!(count(&mut c), Some(700));
+        }
+        // One that fails once its keys are in the table, as the database takes no delete over a join
+        // from a table with a trigger, then another over the same connection.
+        project.write_model_on(&mut c, &schema, &whole).unwrap();
+        c.query_drop(refuse).unwrap();
+        let failed = project.write_model_on(&mut c, &schema, &fewer);
+        assert!(failed.as_ref().is_err_and(|e| e.to_string().contains("cannot take rows out")), "{failed:?}");
+        assert_eq!(count(&mut c), Some(1300));
+        c.query_drop("DROP TRIGGER refused").unwrap();
+        project.write_model_on(&mut c, &schema, &fewer).unwrap();
+        assert_eq!(count(&mut c), Some(700));
+        // The same over a connection of each write's own, as the host writes.
+        project.write_model(&schema, &whole).unwrap();
+        c.query_drop(refuse).unwrap();
+        assert!(project.write_model(&schema, &fewer).is_err());
+        c.query_drop("DROP TRIGGER refused").unwrap();
+        project.write_model(&schema, &fewer).unwrap();
+        assert_eq!(count(&mut c), Some(700));
+        drop(c);
+        project.close().unwrap();
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+
     #[test]
     fn cells_survive_the_trip_through_database_values() {
         let id = Uuid::parse("019a2bc3-2280-7000-8000-00000000000d").unwrap_or_else(|| panic!("an id"));
