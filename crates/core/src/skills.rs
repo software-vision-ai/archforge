@@ -280,14 +280,14 @@ pub fn category_of(type_name: &str) -> Option<&'static str> {
     }
 }
 
-/// Whether a type pattern (an exact type name or a category) matches a type name.
+/// Whether a type pattern (an exact type name or a category) matches a type name, whatever the case.
 pub fn type_matches(pattern: &str, type_name: &str) -> bool {
     let p = pattern.trim();
     let lower = p.to_lowercase();
     if CATEGORIES.contains(&lower.as_str()) {
         return category_of(type_name).is_some_and(|c| c == lower);
     }
-    p.eq_ignore_ascii_case(type_name.trim())
+    same_name(p, type_name.trim())
 }
 
 /// Whether a skill aims at `element`: it names no kind (it applies to everything below its
