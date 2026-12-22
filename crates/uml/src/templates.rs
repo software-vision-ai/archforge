@@ -303,12 +303,11 @@ pub fn signature_rows(store: &Store, c: Obj) -> Vec<String> {
 /// their classifiers are of one kind (every classifier is one) and their names differ only in
 /// case. The commands and the shell ask this one rule.
 pub fn name_clash(store: &Store, template: Obj, name: &str, except: Option<Obj>) -> Option<Obj> {
-    let wanted = name.to_lowercase();
     let kind = crate::names::kind(CLASS);
     parameters(store, template).into_iter().find(|p| {
         Some(*p) != except
             && element_of(store, *p).and_then(|e| store.class_of(e).ok()).and_then(crate::names::kind) == kind
-            && parameter_name(store, *p).to_lowercase() == wanted
+            && archforge_mof::same_name(&parameter_name(store, *p), name)
     })
 }
 

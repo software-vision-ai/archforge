@@ -12,19 +12,23 @@
 //! The work is linear in the rows: depths are found once, and a unique list is checked for repeats
 //! once before it is built.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::convert::Infallible;
 use std::sync::Arc;
+
+use archforge_engine::{CommandError, Reason};
 
 use crate::meta::{ClassId, DataKind, PropId, Property, TypeRef};
 use crate::places::{ListRule, Mark, Rank, before};
 use crate::schema::{Junction, Table};
-use crate::store::{Invalid, Marked, Obj, Placing, Store};
+use crate::store::{Delta, Invalid, Marked, Obj, Op, Placing, Store};
 use crate::{Uuid, Value};
 
 /// The deepest an object may be nested in its containers when read back: every containment step
 /// walks the chain above it, so the depth is checked before anything is built.
 pub const MAX_NESTING: usize = 256;
+/// What a change that nests too deep is refused about, the kind of its [`Reason::TooDeep`].
+pub const NESTED: &str = "nested element";
 
 /// One stored value as a database cell.
 #[derive(Debug, Clone, PartialEq)]
@@ -512,6 +516,36 @@ fn ranked<'a>(st: &Store, owner: Obj, list: PropId, given: impl Iterator<Item = 
         return Ok(out);
     }
     Ok(parts.into_iter().enumerate().map(|(at, part)| (part, Rank::at(at))).collect())
+}
+
+/// Refuses the change `delta` made to `store` when it put an object deeper than [`MAX_NESTING`], as
+/// itself or inside what it moved: such a model is written, but [`check_nesting`] refuses its rows,
+/// so the project would not open again (AR-1001). What is moved is walked once, each object in it once.
+pub(crate) fn check_nesting_kept(store: &Store, delta: &Delta) -> Result<(), CommandError> {
+    let composite = |p: &PropId| store.universe().prop(*p).is_some_and(|x| x.is_composite);
+    let placed: BTreeSet<Obj> = delta
+        .0
+        .iter()
+        .filter_map(|op| match op {
+            Op::Set { prop, new: Value::Ref(part), .. } | Op::Insert { prop, value: Value::Ref(part), .. } if composite(prop) => Some(*part),
+            _ => None,
+        })
+        .filter(|part| store.is_alive(*part))
+        .collect();
+    let above = |part: Obj| std::iter::successors(Some(part), |o| store.container(*o).ok().flatten().map(|(up, _)| up)).skip(1).take(MAX_NESTING + 1);
+    let mut seen = HashSet::new();
+    let mut below: Vec<(Obj, usize)> = placed.into_iter().map(|part| (part, above(part).count())).collect();
+    while let Some((o, depth)) = below.pop() {
+        if depth > MAX_NESTING {
+            let said = format!("an element would lie more than {MAX_NESTING} levels deep, and the project would not open again");
+            return Err(CommandError::new(said).because(Reason::TooDeep { kind: NESTED, max: u32::try_from(MAX_NESTING).unwrap_or(u32::MAX) }));
+        }
+        if seen.insert(o) {
+            let parts = store.owned_elements(o).map_err(|e| CommandError::new(e.to_string()))?;
+            below.extend(parts.into_iter().map(|part| (part, depth + 1)));
+        }
+    }
+    Ok(())
 }
 
 /// Refuses rows whose containment nests deeper than [`MAX_NESTING`], or in a loop, or lists an

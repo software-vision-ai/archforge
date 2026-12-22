@@ -430,7 +430,7 @@ fn subsets_problem_in(store: &Store, shape: &Shape, t: Obj, reach: &Reach, named
     if !reach.set.contains(&t) {
         return Some(TargetProblem::OutOfReach);
     }
-    if named && name_of(store, t).to_lowercase() == shape.name.trim().to_lowercase() {
+    if named && archforge_mof::same_name(&name_of(store, t), shape.name.trim()) {
         return Some(TargetProblem::SameName);
     }
     if shape.itself.is_some_and(|me| subsets_reaches(store, t, me)) {

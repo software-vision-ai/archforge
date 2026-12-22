@@ -276,3 +276,16 @@ fn the_type_categories_read_common_sql_types() {
     assert!(type_matches("timestamp", "TIMESTAMP"));
     assert!(!type_matches("TIMESTAMP", "DATE"));
 }
+
+/// A skill's exact type pattern matches a column's type whatever the case of any letter (AR-1005).
+#[test]
+fn a_type_pattern_matches_whatever_the_case_of_any_letter() {
+    let mut s = session();
+    let sm = sample(&mut s);
+    let typed = |s: &mut Session, name: &str, of: &str| id(s, "er.attribute.add", json!({ "entity": sm.order, "name": name, "type": of }));
+    let (size, other) = (typed(&mut s, "size", "GR\u{d6}SSE"), typed(&mut s, "weight", "GEWICHT"));
+    let skill = json!({ "subject": sm.schema, "name": "Sizes", "body": "In centimetres.", "applies_to": "column", "type_pattern": "gr\u{f6}sse" });
+    id(&mut s, "skill.add", skill);
+    let applying = |s: &mut Session, column: &str| run(s, "skill.effective", json!({ "element": column }))["skills"].as_array().unwrap().len();
+    assert_eq!((applying(&mut s, &size), applying(&mut s, &other)), (1, 0));
+}

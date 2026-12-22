@@ -327,7 +327,7 @@ among them, the bindings they own, and the bindings to a template), `names::{kin
 name in one owner, as UML has it: two of one kind never, whatever the case; every classifier is one kind, a package, a
 property, an operation, a parameter, a literal and a generalization set each one of their own, relationships and constraints
 labels that never clash; the check a project gets as it opens and every command that names, adds or moves an element ask this
-one rule), `claims::CLAIMS` (what a UML model may hold once beside those names, as a merge of two branches keeps it,
+one rule, and packages removed together are held to it where what they hand up ends up, against each other too, AR-1000), `claims::CLAIMS` (what a UML model may hold once beside those names, as a merge of two branches keeps it,
 `archforge_mof::claims`: a template parameter's name in its template, an object's slot for a feature, one relationship of a
 kind between the same two, a stereotype on an element), `claims::RESERVED` (the built-in types' names, which make a primitive
 type built in where it stands in the package Types), `lists::{LISTS, LEAVES, INSIDE}` (what two branches may do to each of

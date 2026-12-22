@@ -15,6 +15,7 @@ use std::sync::Arc;
 
 use crate::id::Uuid;
 use crate::meta::{ClassId, DataKind, PropId, Property, TypeRef, Universe};
+use crate::names::name_key;
 use crate::places::{ListRules, Mark, Rank};
 use crate::value::{MAX_STRING, Value};
 
@@ -779,12 +780,12 @@ impl Store {
 
     /// The live objects whose name property `prop` is `name`, ignoring case, in handle order.
     pub fn by_name(&self, prop: PropId, name: &str) -> Vec<Obj> {
-        self.names.get(&(prop, name.to_lowercase())).map(|v| v.iter().copied().collect()).unwrap_or_default()
+        self.names.get(&(prop, name_key(name))).map(|v| v.iter().copied().collect()).unwrap_or_default()
     }
 
     /// The live objects whose name under `prop` starts with `prefix`, ignoring case.
     pub fn by_prefix(&self, prop: PropId, prefix: &str) -> Vec<Obj> {
-        let p = prefix.to_lowercase();
+        let p = name_key(prefix);
         self.names.range((prop, p.clone())..).take_while(|((q, n), _)| *q == prop && n.starts_with(&p)).flat_map(|(_, v)| v.iter().copied()).collect()
     }
 
@@ -1452,7 +1453,7 @@ impl Store {
             if let (Some(np), Ok(Some((c, _)))) = (info.name_prop, self.container(obj))
                 && let Some(Value::Str(name)) = r.get(np)
                 && !name.is_empty()
-                && let Some(other) = names.insert((c, np, k, name.to_lowercase()), obj)
+                && let Some(other) = names.insert((c, np, k, name_key(&name)), obj)
             {
                 return Some(Problem::DuplicateName { obj, other, name: name.to_string() });
             }
@@ -1658,7 +1659,7 @@ impl Store {
                 }
             }
             Value::Str(s) if p.is_name => {
-                let key = (prop, s.to_lowercase());
+                let key = (prop, name_key(s));
                 if add {
                     self.names.entry(key).or_default().insert(obj);
                 } else if let Some(v) = self.names.get_mut(&key) {
@@ -1812,5 +1813,9 @@ impl archforge_engine::Document for Store {
 
     fn weight(delta: &Delta) -> usize {
         delta.0.iter().map(Op::bytes).fold(0usize, usize::saturating_add)
+    }
+
+    fn may_keep(&self, delta: &Delta) -> Result<(), archforge_engine::CommandError> {
+        crate::rows::check_nesting_kept(self, delta)
     }
 }

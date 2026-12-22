@@ -11,7 +11,7 @@ use std::collections::{BTreeSet, HashMap};
 
 use archforge_engine::{CommandError, CommandSpec, Ctx, Facts, Params, Reason, View, cmd};
 use archforge_mof::claims::{Claim, Key};
-use archforge_mof::{ClassId, Invalid, Obj, PropId, Store, TypeRef, Uuid, Value};
+use archforge_mof::{ClassId, Invalid, Obj, PropId, Store, TypeRef, Uuid, Value, name_key, same_name};
 use serde_json::{Value as Json, json};
 
 use crate::{MODEL, SKILL, SkillTrigger, model, named_element, skill};
@@ -216,8 +216,7 @@ pub fn skill_name_free(store: &Store, subject: Option<Obj>, name: &str, except: 
 /// sits on `subject` (None: the model), but for `except`: the English names that skill, and the
 /// reason is typed with its name.
 fn name_taken(store: &Store, subject: Option<Obj>, name: &str, except: Option<Obj>, key: &str) -> Result<(), CommandError> {
-    let wanted = name.to_lowercase();
-    match skills(store).into_iter().find(|s| Some(*s) != except && subject_of(store, *s) == subject && name_of(store, *s).to_lowercase() == wanted) {
+    match skills(store).into_iter().find(|s| Some(*s) != except && subject_of(store, *s) == subject && same_name(&name_of(store, *s), name)) {
         Some(other) => {
             let existing = name_of(store, other);
             Err(refuse(key, format!("a skill named {existing:?} already sits there")).because(Reason::NameTaken { kind: "skill", name: existing }))
@@ -281,14 +280,14 @@ pub fn category_of(type_name: &str) -> Option<&'static str> {
     }
 }
 
-/// Whether a type pattern (an exact type name or a category) matches a type name.
+/// Whether a type pattern (an exact type name or a category) matches a type name, whatever the case.
 pub fn type_matches(pattern: &str, type_name: &str) -> bool {
     let p = pattern.trim();
     let lower = p.to_lowercase();
     if CATEGORIES.contains(&lower.as_str()) {
         return category_of(type_name).is_some_and(|c| c == lower);
     }
-    p.eq_ignore_ascii_case(type_name.trim())
+    same_name(p, type_name.trim())
 }
 
 /// Whether a skill aims at `element`: it names no kind (it applies to everything below its
@@ -390,9 +389,9 @@ pub fn effective_skills<V: SkillHost>(view: &V, store: &Store, element: Obj, tri
             {
                 continue;
             }
-            let name = name_of(store, s).to_lowercase();
+            let name = name_of(store, s);
             for earlier in out.iter_mut().filter(|e| e.overridden_by.is_none()) {
-                if name_of(store, earlier.skill).to_lowercase() == name {
+                if same_name(&name_of(store, earlier.skill), &name) {
                     earlier.overridden_by = Some(s);
                 }
             }
@@ -426,7 +425,7 @@ pub fn problems(store: &Store) -> Vec<SkillProblem> {
             out.push(SkillProblem::Dangling(s));
             continue;
         }
-        let name = name_of(store, s).to_lowercase();
+        let name = name_key(&name_of(store, s));
         match seen.get(&(subject_ref, name.clone())) {
             Some(first) => out.push(SkillProblem::DuplicateName { subject: subject_ref, name, skills: [*first, s] }),
             None => {
@@ -444,7 +443,7 @@ pub fn first_duplicate(store: &Store) -> Option<SkillProblem> {
     let mut seen: HashMap<(Option<Obj>, String), Obj> = HashMap::new();
     for s in skills(store) {
         let subject = store.get(s, skill::SUBJECT).ok().and_then(|v| v.as_ref());
-        let name = name_of(store, s).to_lowercase();
+        let name = name_key(&name_of(store, s));
         if let Some(first) = seen.insert((subject, name.clone()), s) {
             return Some(SkillProblem::DuplicateName { subject, name, skills: [first, s] });
         }

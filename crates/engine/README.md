@@ -60,7 +60,7 @@ is and clears the history it belonged to.
 | `Session::{begin_group, end_group, grouping, undo_in_group, redo_in_group}`, `GroupEnd` | an origin's group (a Chat turn): its changes one undo step while that step is on top, another's change in between starting another; the end gives the span, the steps, the commands and each step's own delta; whether the step undo or redo would take is one of the open group's, so a turn undoes or redoes only its own steps |
 | `Session::{begin_interaction, preview, commit, cancel}` | a gesture: previews on the state before it, one step at the end |
 | `Session::{is_dirty, mark_saved, mark_unsaved, journal, dropped}` | unsaved changes (or none saved yet), the tail log, what the caps dropped |
-| `Document` | what undo covers: `begin`, `end` (the recorded delta), `apply` (all or nothing), `invert`, `compose`, `is_empty`, `weight` |
+| `Document` | what undo covers: `begin`, `end` (the recorded delta), `apply` (all or nothing), `invert`, `compose`, `is_empty`, `weight`, and `may_keep`, a rule of the document's own that every change passes before it is kept, `Ok` unless it is given |
 | `Snapshot`, `Snapshotted<T>`, `Replace<T>` | a clone-and-compare state as a document, its delta both states whole |
 | `View` | view state, kept valid after every change |
 | `Session::poisoned` | why the session refuses edits, once a rollback failed |

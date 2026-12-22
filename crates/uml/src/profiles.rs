@@ -759,7 +759,7 @@ pub fn named(store: &Store, e: Obj) -> Named {
 /// how many in all.
 pub fn uses_named(store: &Store, uses: &Uses) -> Vec<(String, Vec<Named>, usize)> {
     let same = |a: &Named, b: &Named| match (a, b) {
-        (Named::Name(a), Named::Name(b)) => a.eq_ignore_ascii_case(b),
+        (Named::Name(a), Named::Name(b)) => archforge_mof::same_name(a, b),
         (Named::Unnamed { kind: a }, Named::Unnamed { kind: b }) => a == b,
         _ => false,
     };

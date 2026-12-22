@@ -2791,11 +2791,11 @@ fn a_change_to_a_type_or_a_reference_a_merge_reads_changes_its_status() {
 
 /// An edit that leaves an affected merge's rules past their limits is refused, typed as the limit,
 /// with nothing changed and no undo step, since a merge is never kept unchecked (401-16): a package
-/// 258 deep that merges Shared, which merges Base, as a loaded project holds it, refuses a class
-/// added to it, a class of Base renamed, reached through Shared, and the class its Order's item is
-/// typed by renamed in Other, which its C6 reads. An edit no merge reads, a package renamed and a
-/// class added to Other, is made; so is every edit of that package while no merge was there, a
-/// model without merges doing no merge work.
+/// 258 deep that merges Shared, which merges Base, built in the store as no command nests it, refuses
+/// its class Order renamed, a class of Base renamed, reached through Shared, and the class its
+/// Order's item is typed by renamed in Other, which its C6 reads. An edit no merge reads, a package
+/// renamed and a class added to Other, is made; so is an edit of that package while no merge was
+/// there, a model without merges doing no merge work.
 #[test]
 fn an_edit_that_leaves_an_affected_merge_past_its_limits_is_refused_and_one_elsewhere_is_made() {
     let mut s = session();
@@ -2805,8 +2805,7 @@ fn an_edit_that_leaves_an_affected_merge_past_its_limits_is_refused_and_one_else
     let (st, deep) = nested_below(&s, &top);
     let deep = st.uuid(deep).unwrap().to_string();
     let mut alone = over(st);
-    let order = run(&mut alone, "uml.class.add", json!({ "package": deep, "name": "Order" }));
-    run(&mut alone, "uml.attribute.add", json!({ "class": order, "name": "item", "type": t }));
+    run(&mut alone, "uml.package.rename", json!({ "package": deep, "name": "Deepest" }));
     merge(&mut s, &shared, &base);
     let (mut st, r) = nested_below(&s, &top);
     let order = st.create(archforge_uml::CLASS).unwrap();
@@ -2818,11 +2817,11 @@ fn an_edit_that_leaves_an_affected_merge_past_its_limits_is_refused_and_one_else
     st.push(order, archforge_uml::class::OWNED_ATTRIBUTE, Value::Ref(item)).unwrap();
     let merged = st.by_uuid(Uuid::parse(&shared).unwrap()).unwrap();
     merging_stored(&mut st, r, merged);
-    let deep = st.uuid(r).unwrap().to_string();
+    let order = st.uuid(order).unwrap().to_string();
     let mut s = over(st);
     let limit = Some(Reason::ResourceLimit(Box::new(archforge_engine::ResourceLimit { resource: "depth", attempted: 257, cap: 256 })));
     let refused = [
-        ("uml.class.add", json!({ "package": deep, "name": "Invoice" })),
+        ("uml.class.rename", json!({ "class": order, "name": "Invoice" })),
         ("uml.class.rename", json!({ "class": x, "name": "Y" })),
         ("uml.class.rename", json!({ "class": t, "name": "U" })),
     ];

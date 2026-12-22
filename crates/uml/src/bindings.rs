@@ -283,7 +283,7 @@ fn built_in(store: &Store, name: &str) -> Option<Obj> {
 /// the model's own, never a template parameter's classifier.
 pub fn arg_of(store: &Store, key: &str, value: &str) -> Result<Arg, CommandError> {
     let value = value.trim();
-    if let Some(b) = crate::members::BUILT_IN.iter().find(|b| b.eq_ignore_ascii_case(value)) {
+    if let Some(b) = crate::members::BUILT_IN.iter().find(|b| archforge_mof::same_name(b, value)) {
         return Ok(built_in(store, b).map_or(Arg::BuiltIn(b), Arg::Classifier));
     }
     let Some(uuid) = archforge_mof::Uuid::parse(value) else {
@@ -351,7 +351,8 @@ fn misfit(store: &Store, p: Obj, arg: Arg) -> CommandError {
 
 /// The parameters of `template` a call's `arguments` object names, each with the argument it is
 /// given, or none to go back to the default; read and checked against the template before anything
-/// is written. A parameter is named by its id or its name, and named once.
+/// is written. A parameter is named by its id or, where that is no parameter's, by its name, whatever
+/// the case, as a template's parameters are told apart, and named once.
 fn arguments(store: &Store, template: Obj, given: &Map<String, Json>) -> Result<Vec<(Obj, Option<Arg>)>, CommandError> {
     let params = templates::parameters(store, template);
     if given.len() > templates::MAX_PARAMETERS {
@@ -360,16 +361,15 @@ fn arguments(store: &Store, template: Obj, given: &Map<String, Json>) -> Result<
     }
     let mut out: Vec<(Obj, Option<Arg>)> = Vec::new();
     for (key, value) in given {
-        let p =
-            params.iter().copied().find(|p| uuid_of(store, *p).is_ok_and(|u| u == *key) || templates::parameter_name(store, *p) == *key).ok_or_else(
-                || {
-                    let names: Vec<String> = params.iter().map(|p| templates::parameter_name(store, *p)).collect();
-                    refuse(
-                        "arguments",
-                        format!("{} has no template parameter {:?}; its parameters are {}", name_of(store, template), short(key), names.join(", ")),
-                    )
-                },
-            )?;
+        let by_id = params.iter().find(|p| uuid_of(store, **p).is_ok_and(|u| u == *key));
+        let by_name = || params.iter().find(|p| archforge_mof::same_name(&templates::parameter_name(store, **p), key));
+        let p = by_id.or_else(by_name).copied().ok_or_else(|| {
+            let names: Vec<String> = params.iter().map(|p| templates::parameter_name(store, *p)).collect();
+            refuse(
+                "arguments",
+                format!("{} has no template parameter {:?}; its parameters are {}", name_of(store, template), short(key), names.join(", ")),
+            )
+        })?;
         if out.iter().any(|(q, _)| *q == p) {
             return Err(refuse(
                 "arguments",
@@ -384,7 +384,7 @@ fn arguments(store: &Store, template: Obj, given: &Map<String, Json>) -> Result<
         // is said now, before anything is written.
         if let Some(Arg::BuiltIn(b)) = arg
             && let Some(pkg) = crate::members::types_package(store)
-            && let Some(c) = crate::commands::classifiers(store, pkg).into_iter().find(|c| name_of(store, *c).eq_ignore_ascii_case(b))
+            && let Some(c) = crate::commands::classifiers(store, pkg).into_iter().find(|c| archforge_mof::same_name(&name_of(store, *c), b))
         {
             return Err(refuse(
                 "arguments",
@@ -685,7 +685,7 @@ fn has_bindings(f: &Facts<'_, Store, ProjectView>) -> Result<(), &'static str> {
 /// The parameter line both commands share for the arguments.
 macro_rules! argument_line {
     () => {
-        "each template parameter, by its name or id, mapped to its argument: a classifier's id or a built-in type's name, of the parameter's kind and the parameter's constraint or one that specializes it; never a template parameter's own classifier"
+        "each template parameter, by its name, whatever the case, or its id, mapped to its argument: a classifier's id or a built-in type's name, of the parameter's kind and the parameter's constraint or one that specializes it; never a template parameter's own classifier"
     };
 }
 

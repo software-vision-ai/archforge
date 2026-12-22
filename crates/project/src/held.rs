@@ -310,6 +310,11 @@ impl Rules {
         text
     }
 
+    /// The rank each entry of the list at `index` is written with.
+    pub(crate) fn ranks(&self, rows: &Rows, index: usize) -> impl Iterator<Item = Rank> {
+        ranks(self.lists.get(index).map_or(ListRule::Whole, |list| list.rule), rows, index)
+    }
+
     /// What `rows`, of the tables these rules were made for, hold. Of two elements that claim the
     /// same, as a merge by an Archforge without claims or a file may leave them, the one of the lower
     /// id has the claim: the same however the rows are ordered. Refused with the reason where a row
@@ -448,6 +453,18 @@ struct Model<'a> {
     single: HashMap<(usize, Uuid), Option<Uuid>>,
 }
 
+/// The rank each entry of the list at `index`, of the rule `rule`, is written with: the one given
+/// with it, or its position's where not every entry was given one.
+fn ranks(rule: ListRule, rows: &Rows, index: usize) -> impl Iterator<Item = Rank> {
+    let list = rows.junctions.get(index).map_or(&[][..], Vec::as_slice);
+    let given = rows.order.ranks.get(index).filter(|ranks| ranks.len() == list.len());
+    list.iter().enumerate().map(move |(row, (_, at, _))| match given.and_then(|ranks| ranks.get(row)) {
+        _ if rule == ListRule::NoOrder => Rank::none(),
+        Some(rank) => rank.clone(),
+        None => Rank::at(usize::try_from(*at).unwrap_or(usize::MAX)),
+    })
+}
+
 struct Element {
     table: usize,
     row: usize,
@@ -483,13 +500,7 @@ impl<'a> Model<'a> {
             }
         }
         for (index, (read, list)) in rules.lists.iter().zip(&rows.junctions).enumerate().filter(|(_, (read, _))| read.owning) {
-            let given = rows.order.ranks.get(index).filter(|ranks| ranks.len() == list.len());
-            for (row, (owner, at, part)) in list.iter().enumerate() {
-                let rank = match given.and_then(|ranks| ranks.get(row)) {
-                    _ if read.rule == ListRule::NoOrder => Rank::none(),
-                    Some(rank) => rank.clone(),
-                    None => Rank::at(usize::try_from(*at).unwrap_or(usize::MAX)),
-                };
+            for ((owner, _, part), rank) in list.iter().zip(ranks(read.rule, rows, index)) {
                 if let Cell::Id(part) = part {
                     own(*owner, *part, Some((index, rank)));
                 }
@@ -663,7 +674,7 @@ impl Claimed {
     }
 
     fn name(self, name: &str) -> Claimed {
-        Claimed { claim: self.claim.with(name.to_lowercase().as_bytes()), spelled: self.spelled.with(name.as_bytes()) }
+        Claimed { claim: self.claim.with(archforge_mof::name_key(name).as_bytes()), spelled: self.spelled.with(name.as_bytes()) }
     }
 }
 

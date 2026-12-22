@@ -1,7 +1,7 @@
 //! ER's and UML's own models in a project's Dolt database, saved, closed and opened again: the
 //! fingerprint of their tables, a project of ER alone taking UML, and each notation's own elements
-//! (nested classifiers, profiles, stereotype applications, names shared across kinds, schemas and
-//! domain checks named alike, templates and their bindings, default diagrams, a package move) come
+//! (nested classifiers, profiles, stereotype applications, names shared across kinds, schemas,
+//! domain checks, parameters and handed-up classes named alike, note links, templates and their bindings, default diagrams, a package move) come
 //! back as made. The project store's own behaviour is tested on the fake notation in
 //! archforge-project's tests; these check what only the real notations hold, so they live in the
 //! app, the one crate that holds both (ADR 0005). Needs dolt 2.6 or later, as the project tests do.
@@ -1091,6 +1091,183 @@ fn schemas_named_alike_are_refused_and_distinct_ones_are_saved_and_open_again() 
     run(&mut s, "er.attribute.add", json!({ "entity": table, "name": "Billing", "type": "TEXT" }));
     let back = save_and_reopen(&env, &schema, &path, s.doc(), "Distinct schemas").expect("distinct schemas open");
     assert_eq!(rows_of(back.doc(), &schema), rows_of(s.doc(), &schema));
+}
+
+/// A saved project a command is tried on that would make a second of what may exist once (AR-1000).
+struct Once<'a> {
+    env: &'a Env,
+    schema: &'a ModelSchema,
+    path: PathBuf,
+}
+
+impl<'a> Once<'a> {
+    /// A saved project of its own, named `name`.
+    fn new(env: &'a Env, schema: &'a ModelSchema, name: &str) -> Once<'a> {
+        let project = Project::create(&env.dolt, &env.opts(), &env.base.join("Projects"), name, "test", &timestamp(1_761_670_800)).unwrap();
+        let path = project.path().to_path_buf();
+        project.close().unwrap();
+        Once { env, schema, path }
+    }
+
+    /// Runs `cmd` with `p` on `s`, saves whatever it left and opens it again, then holds it to the
+    /// refusal. `s` has a change to save before it.
+    fn refused(&self, s: &mut Session, cmd: &str, p: Json, words: &str) {
+        let done = s.execute(cmd, &p).map(|_| ());
+        save_and_reopen(self.env, self.schema, &self.path, s.doc(), cmd).unwrap_or_else(|e| panic!("the project does not open after {cmd} {p}: {e}"));
+        let Err(e) = done else { panic!("{cmd} {p} is refused") };
+        assert!(e.to_string().contains(words), "{cmd} {p}: {e}");
+    }
+}
+
+/// A UML project with the package Sales and the class Order in it: the session and both ids.
+fn sales() -> (Session, String, String) {
+    let mut s = archforge_notations::NOTATIONS.new_project_session("Shop", ids(0)).unwrap();
+    let sales = run(&mut s, "uml.package.add", json!({ "name": "Sales" }));
+    let order = run(&mut s, "uml.class.add", json!({ "package": sales, "name": "Order" }));
+    (s, sales, order)
+}
+
+/// AR-1000: an operation given the parameters É and é was made and saved, but its project was
+/// refused as it opened, which ignores the case of every letter and not only of A to Z.
+#[test]
+fn parameters_named_alike_in_any_letter_are_refused_and_the_project_opens_again() {
+    let (env, schema) = (Env::new("parameters"), schema());
+    let once = Once::new(&env, &schema, "Parameters");
+    let (mut s, _, order) = sales();
+    let twice = json!([{ "name": "É" }, { "name": "é" }]);
+    once.refused(&mut s, "uml.operation.add", json!({ "class": order, "name": "pay", "parameters": twice }), "two parameters are named é");
+    let pay = run(&mut s, "uml.operation.add", json!({ "class": order, "name": "pay", "parameters": [{ "name": "É" }, { "name": "e" }] }));
+    once.refused(&mut s, "uml.operation.set", json!({ "operation": pay, "name": "pay", "parameters": twice }), "two parameters are named é");
+}
+
+/// AR-1000: the first use of a built-in type made the package Types beside a profile named types,
+/// which is a package too, and the project was refused as it opened. Once the profile is renamed
+/// the type is made.
+#[test]
+fn a_built_in_type_is_refused_beside_a_profile_named_types_and_the_project_opens_again() {
+    let (env, schema) = (Env::new("types-profile"), schema());
+    let once = Once::new(&env, &schema, "Types");
+    let (mut s, _, order) = sales();
+    let profile = run(&mut s, "uml.profile.add", json!({ "name": "types" }));
+    let typed = json!({ "class": order, "name": "total", "type": "Integer" });
+    once.refused(&mut s, "uml.attribute.add", typed.clone(), "the root package holds a profile named types");
+    let pay = run(&mut s, "uml.operation.add", json!({ "class": order, "name": "pay" }));
+    let returns = json!({ "operation": pay, "name": "pay", "returns": "Integer" });
+    once.refused(&mut s, "uml.operation.set", returns, "the root package holds a profile named types");
+    run(&mut s, "uml.profile.rename", json!({ "profile": profile, "name": "Audit" }));
+    run(&mut s, "uml.attribute.add", typed);
+    save_and_reopen(&env, &schema, &once.path, s.doc(), "Typed").expect("the project opens with the type made");
+}
+
+/// AR-1000: `diagram.connect` with no element joined a note a second time to what it is linked to,
+/// from either end, which a diagram holds once and `diagram.link-note` refuses.
+#[test]
+fn a_note_connected_twice_to_one_element_is_refused_and_saved_linked_once() {
+    let (env, schema) = (Env::new("note-links"), schema());
+    let once = Once::new(&env, &schema, "Notes");
+    let (mut s, sales, order) = sales();
+    let d = run(&mut s, "diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": sales, "name": "Sales" }));
+    let node = run(&mut s, "diagram.place", json!({ "diagram": d, "element": order, "x": 0, "y": 0 }));
+    let note = run(&mut s, "diagram.note", json!({ "diagram": d, "text": "paid first", "x": 300, "y": 0 }));
+    run(&mut s, "diagram.connect", json!({ "diagram": d, "source": node, "target": note }));
+    once.refused(&mut s, "diagram.connect", json!({ "diagram": d, "source": note, "target": node }), "the note is linked to it already");
+    run(&mut s, "uml.class.rename", json!({ "class": order, "name": "Purchase" }));
+    once.refused(&mut s, "diagram.connect", json!({ "diagram": d, "source": node, "target": note }), "the note is linked to it already");
+    let back = save_after(&once, &mut s, &order);
+    let links = back.doc().alive().filter(|o| back.doc().class_of(*o).ok() == Some(archforge_diagram::EDGE)).count();
+    assert_eq!(links, 1, "the note is linked once");
+}
+
+/// `s` saved after one more change, a rename of the class `class`, and opened again.
+fn save_after(once: &Once<'_>, s: &mut Session, class: &str) -> Session {
+    run(s, "uml.class.rename", json!({ "class": class, "name": "Last" }));
+    save_and_reopen(once.env, once.schema, &once.path, s.doc(), "Last").unwrap()
+}
+
+/// AR-1000: packages removed together handed up to one package what each held, two classes named
+/// alike among it, as each was held only against what the package above it had; the project was
+/// refused as it opened. So it was of packages beside each other and of one inside the other.
+#[test]
+fn packages_removed_together_never_hand_up_two_of_one_name() {
+    let (env, schema) = (Env::new("handed-up"), schema());
+    let once = Once::new(&env, &schema, "Handed");
+    let (mut s, sales, _) = sales();
+    let billing = run(&mut s, "uml.package.add", json!({ "parent": sales, "name": "Billing" }));
+    let audit = run(&mut s, "uml.package.add", json!({ "parent": sales, "name": "Audit" }));
+    run(&mut s, "uml.class.add", json!({ "package": billing, "name": "Étage" }));
+    let other = run(&mut s, "uml.class.add", json!({ "package": audit, "name": "étage" }));
+    once.refused(
+        &mut s,
+        "element.remove",
+        json!({ "ids": [billing, audit] }),
+        "Sales would take a class named Étage and a class named étage at once",
+    );
+    run(&mut s, "uml.package.move", json!({ "package": audit, "to": billing }));
+    once.refused(
+        &mut s,
+        "element.remove",
+        json!({ "ids": [billing, audit] }),
+        "Sales would take a class named Étage and a class named étage at once",
+    );
+    // What an inner package holds is held against the package it ends up in, not the one that goes.
+    run(&mut s, "uml.class.rename", json!({ "class": other, "name": "ORDER" }));
+    once.refused(&mut s, "element.remove", json!({ "ids": [audit, billing] }), "Sales has a class named Order already");
+    // Named apart, both go and what they held is in Sales.
+    run(&mut s, "uml.class.rename", json!({ "class": other, "name": "Report" }));
+    run(&mut s, "element.remove", json!({ "ids": [audit, billing] }));
+    let back = save_and_reopen(&env, &schema, &once.path, s.doc(), "Removed").expect("the project opens without them");
+    let home = back.doc().by_uuid(Uuid::parse(&sales).unwrap()).unwrap();
+    assert_eq!(archforge_uml::commands::classes(back.doc(), home).len(), 3, "Order, Étage and Report");
+}
+
+/// AR-1001: a model may nest 256 levels deep. Each command that adds an element deeper, or moves one
+/// whose contents would lie deeper, was let through, and the project was refused as it opened.
+#[test]
+fn a_model_nested_too_deep_is_refused_and_the_project_opens_again() {
+    let (env, schema) = (Env::new("nested"), schema());
+    let once = Once::new(&env, &schema, "Nested");
+    let mut s = archforge_notations::NOTATIONS.new_project_session("Nested", ids(0)).unwrap();
+    let chain = |s: &mut Session, name: &str, levels: usize| -> Vec<String> {
+        let mut made: Vec<String> = Vec::new();
+        for n in 1..=levels {
+            let parent = made.last().map(String::as_str).unwrap_or_default();
+            made.push(run(s, "uml.package.add", json!({ "parent": parent, "name": format!("{name}{n}") })));
+        }
+        made
+    };
+    // The project's root and the model in it are above the first.
+    let deep = chain(&mut s, "P", 255);
+    let (last, above) = (&deep[254], &deep[253]);
+    let words = "an element would lie more than 256 levels deep, and the project would not open again";
+    // Nothing goes into the deepest package, whatever it is, on its own or in one batch.
+    once.refused(&mut s, "uml.package.add", json!({ "parent": last, "name": "Deeper" }), words);
+    run(&mut s, "uml.package.rename", json!({ "package": last, "name": "Last" }));
+    once.refused(&mut s, "uml.class.add", json!({ "package": last, "name": "Deeper" }), words);
+    run(&mut s, "uml.package.rename", json!({ "package": last, "name": "Deepest" }));
+    let batch = s.batch("Add two", |b| {
+        b.execute("uml.package.add", &json!({ "name": "Beside" }))?;
+        b.execute("uml.package.add", &json!({ "parent": last, "name": "Deeper" })).map(|_| ())
+    });
+    assert!(batch.is_err_and(|e| e.to_string().contains(words)), "a batch is held to the same");
+    // A class goes in where there is a level left, and takes nothing itself.
+    let order = run(&mut s, "uml.class.add", json!({ "package": above, "name": "Order" }));
+    once.refused(&mut s, "uml.nested.add", json!({ "owner": order, "kind": "class", "name": "Line" }), words);
+    run(&mut s, "uml.class.rename", json!({ "class": order, "name": "Invoice" }));
+    once.refused(&mut s, "uml.attribute.add", json!({ "class": order, "name": "total" }), words);
+    // An attribute on the last level takes no multiplicity, which would lie in it.
+    let invoice = run(&mut s, "uml.class.add", json!({ "package": deep[252], "name": "Order" }));
+    let total = run(&mut s, "uml.attribute.add", json!({ "class": invoice, "name": "total" }));
+    once.refused(&mut s, "uml.attribute.set", json!({ "attribute": total, "multiplicity": "0..5" }), words);
+    // What is moved is held to the limit with all it holds: a package of three levels, and a class
+    // with a member.
+    let moved = chain(&mut s, "M", 3);
+    once.refused(&mut s, "uml.package.move", json!({ "package": moved[0], "to": deep[252] }), words);
+    let line = run(&mut s, "uml.class.add", json!({ "package": moved[0], "name": "Line" }));
+    run(&mut s, "uml.attribute.add", json!({ "class": line, "name": "count" }));
+    once.refused(&mut s, "uml.classifier.set-owner", json!({ "classifier": line, "owner": order }), words);
+    // One level up there is room for all three.
+    run(&mut s, "uml.package.move", json!({ "package": moved[0], "to": deep[251] }));
+    save_and_reopen(&env, &schema, &once.path, s.doc(), "Moved").expect("a model of 256 levels opens");
 }
 
 /// AR-209, found beside it: a domain given two checks whose names differed only in case saved, but

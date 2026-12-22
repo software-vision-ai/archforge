@@ -6703,6 +6703,17 @@ fn a_node_list_refused_is_said_in_the_chosen_language() {
     crate::i18n::set_language("en");
 }
 
+/// A change that would nest elements deeper than a project opens is refused in the chosen language
+/// (AR-1001).
+#[test]
+fn elements_nested_too_deep_are_refused_in_the_chosen_language() {
+    crate::i18n::set_language("de");
+    let deep = archforge_engine::Reason::TooDeep { kind: archforge_mof::rows::NESTED, max: 256 };
+    let said = archforge_shell_api::panels::said(&[], &deep);
+    crate::i18n::set_language("en");
+    assert_eq!(said.as_deref(), Some("Elemente lassen sich höchstens 256 Ebenen tief ineinander verschachteln."));
+}
+
 /// A style's colour not of the form #rrggbb, of each part alone, and a diagram arranged that shows
 /// no box or would put one beyond a diagram's reach, are said in the chosen language. In light and
 /// dark (AR-516).
