@@ -1709,4 +1709,8 @@ impl archforge_engine::Document for Store {
     fn weight(delta: &Delta) -> usize {
         delta.0.iter().map(Op::bytes).fold(0usize, usize::saturating_add)
     }
+
+    fn may_keep(&self, delta: &Delta) -> Result<(), archforge_engine::CommandError> {
+        crate::rows::check_nesting_kept(self, delta)
+    }
 }

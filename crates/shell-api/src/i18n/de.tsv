@@ -63,6 +63,7 @@ str		Give at least one element.	Geben Sie mindestens ein Element an.
 str		Give the boxes as a list of ids.	Geben Sie die Kästen als Liste von IDs an.
 str		Give the diagrams, boxes and lines as a list of ids.	Geben Sie die Diagramme, Kästen und Linien als Liste von IDs an.
 str		Boxes nest at most {max} deep.	Kästen lassen sich höchstens {max} Ebenen tief verschachteln.
+str		Elements nest at most {max} levels deep.	Elemente lassen sich höchstens {max} Ebenen tief ineinander verschachteln.
 str		This box shows an element and draws its text. Only a note takes a text of its own.	Dieser Kasten zeigt ein Element und zeichnet dessen Text. Nur eine Notiz hat einen eigenen Text.
 str		A note's link is a straight line and does not bend.	Die Verbindung einer Notiz ist eine gerade Linie und knickt nicht ab.
 str		A line between two elements shows a relationship. Name the relationship.	Eine Linie zwischen zwei Elementen zeigt eine Beziehung. Geben Sie die Beziehung an.

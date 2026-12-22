@@ -63,6 +63,7 @@ str		Give at least one element.	请至少给出一个元素。
 str		Give the boxes as a list of ids.	请以 ID 列表的形式给出框。
 str		Give the diagrams, boxes and lines as a list of ids.	请以 ID 列表的形式给出图、框和线。
 str		Boxes nest at most {max} deep.	框最多嵌套 {max} 层。
+str		Elements nest at most {max} levels deep.	元素最多嵌套 {max} 层。
 str		This box shows an element and draws its text. Only a note takes a text of its own.	此框显示一个元素并绘制其文本。只有备注才有自己的文本。
 str		A note's link is a straight line and does not bend.	备注的链接是一条直线，不能弯折。
 str		A line between two elements shows a relationship. Name the relationship.	两个元素之间的线表示一个关系。请指定该关系。

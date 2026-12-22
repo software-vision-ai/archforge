@@ -454,19 +454,19 @@ fn a_merge_in_violation_does_not_stop_a_conversion_beside_it() {
 #[test]
 fn a_conversion_whose_merge_check_reaches_a_limit_is_refused() {
     let mut s = session();
-    let [shared, top] = ["Shared", "L0"].map(|n| run(&mut s, "uml.package.add", json!({ "name": n })));
-    // Faster than a command each: the levels below L0 built in the store, as a loaded project holds them.
+    let [shared, deep, top] = ["Shared", "Deep", "L0"].map(|n| run(&mut s, "uml.package.add", json!({ "name": n })));
+    let dependency = run(&mut s, "uml.dependency.add", json!({ "client": deep, "supplier": shared }));
+    // The levels below L0 built in the store, as no command nests packages so deep, Deep the last.
     let mut st = read_back(&s);
-    let mut deep = obj(&st, &top);
-    for level in 1..258 {
+    let (mut last, deep) = (obj(&st, &top), obj(&st, &deep));
+    for level in 1..257 {
         let p = st.create(archforge_uml::PACKAGE).unwrap();
         st.set(p, named_element::NAME, Value::str(&format!("L{level}"))).unwrap();
-        st.push(deep, archforge_uml::package::PACKAGED_ELEMENT, Value::Ref(p)).unwrap();
-        deep = p;
+        st.push(last, archforge_uml::package::PACKAGED_ELEMENT, Value::Ref(p)).unwrap();
+        last = p;
     }
-    let deep = st.uuid(deep).unwrap().to_string();
+    st.push(last, archforge_uml::package::PACKAGED_ELEMENT, Value::Ref(deep)).unwrap();
     let mut s = over(st);
-    let dependency = run(&mut s, "uml.dependency.add", json!({ "client": deep, "supplier": shared }));
     let (key, reason, message) = refused(&mut s, &dependency, to("package_merge"));
     let limit = archforge_engine::ResourceLimit { resource: "depth", attempted: 257, cap: 256 };
     assert_eq!((key.as_deref(), reason), (Some("target_kind"), Some(Reason::ResourceLimit(Box::new(limit)))), "{message}");

@@ -63,6 +63,7 @@ str		Give at least one element.	Indica al menos un elemento.
 str		Give the boxes as a list of ids.	Indica las cajas como una lista de identificadores.
 str		Give the diagrams, boxes and lines as a list of ids.	Indica los diagramas, las cajas y las líneas como una lista de identificadores.
 str		Boxes nest at most {max} deep.	Las cajas se anidan como máximo {max} niveles.
+str		Elements nest at most {max} levels deep.	Los elementos se anidan como máximo {max} niveles.
 str		This box shows an element and draws its text. Only a note takes a text of its own.	Esta caja muestra un elemento y dibuja su texto. Solo una nota tiene un texto propio.
 str		A note's link is a straight line and does not bend.	El enlace de una nota es una línea recta y no se dobla.
 str		A line between two elements shows a relationship. Name the relationship.	Una línea entre dos elementos muestra una relación. Indica la relación.
