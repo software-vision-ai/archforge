@@ -8,6 +8,7 @@
 //! file holds the rules the MOF core cannot know and the helpers that keep them.
 
 mod generated;
+pub mod lists;
 pub mod skills;
 
 use std::collections::{BTreeMap, BTreeSet};

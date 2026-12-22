@@ -358,15 +358,16 @@ impl Touched {
             (BTreeSet::new(), BTreeSet::new(), BTreeSet::new(), BTreeSet::new(), BTreeSet::new(), false);
         let prop = |p: PropId| store.universe().prop(p);
         for op in ops {
-            own.insert(op.obj());
+            let Some(obj) = op.obj() else { continue };
+            own.insert(obj);
             let on = match op {
                 Op::Set { prop, .. } | Op::Insert { prop, .. } | Op::Remove { prop, .. } | Op::Move { prop, .. } | Op::Reorder { prop, .. } => {
                     Some(*prop)
                 }
-                Op::Create { .. } | Op::Destroy { .. } => None,
+                Op::Create { .. } | Op::Destroy { .. } | Op::Placed(_) => None,
             };
             if on.is_some_and(|p| p == instance_specification::CLASSIFIER || prop(p).is_some_and(|p| p.is_name)) {
-                written.insert(op.obj());
+                written.insert(obj);
             }
             let (changed, values): (Option<PropId>, [Option<&Value>; 2]) = match op {
                 Op::Set { prop, old, new, .. } => {
@@ -382,7 +383,7 @@ impl Touched {
                     unties = true;
                     (None, [None, None])
                 }
-                Op::Create { .. } | Op::Move { .. } | Op::Reorder { .. } => (None, [None, None]),
+                Op::Create { .. } | Op::Move { .. } | Op::Reorder { .. } | Op::Placed(_) => (None, [None, None]),
             };
             let values = values.into_iter().flatten().filter_map(Value::as_ref);
             let Some(changed) = changed.and_then(prop) else { continue };
@@ -393,9 +394,9 @@ impl Touched {
                 continue;
             }
             if changed.is_name {
-                placed.insert(op.obj());
-            } else if store.class_of(op.obj()).ok() == Some(archforge_diagram::DIAGRAM) {
-                diagrams.insert(op.obj());
+                placed.insert(obj);
+            } else if store.class_of(obj).ok() == Some(archforge_diagram::DIAGRAM) {
+                diagrams.insert(obj);
             }
             named.extend(values);
         }

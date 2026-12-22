@@ -50,7 +50,9 @@ pub trait Document: Send + 'static {
     fn invert(delta: &Self::Delta) -> Self::Delta;
     /// `first` then `second` as one delta.
     fn compose(first: Self::Delta, second: Self::Delta) -> Self::Delta;
-    /// Whether the delta changes nothing in the end (a drag back to where it started).
+    /// Whether the delta changes nothing in the end (a drag back to where it started). What it did to
+    /// anything the document keeps beside its content does not count: such a delta is taken back, not
+    /// just forgotten.
     fn is_empty(delta: &Self::Delta) -> bool;
     /// An estimate of the delta's size in bytes, for the history's cap.
     fn weight(delta: &Self::Delta) -> usize;

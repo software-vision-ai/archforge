@@ -820,6 +820,12 @@ impl<D: Document, V: View<D>> Session<D, V> {
         self.weight = self.weight.saturating_sub(top_weight);
         let (composed, empty, composed_weight) = composed;
         if empty {
+            // What the document keeps beside its content goes back to where the step began too.
+            let back = match guard(id, || Ok(D::invert(&composed))) {
+                Ok(back) => back,
+                Err(e) => return Err(self.poison(id, e.to_string())),
+            };
+            self.apply_or_poison(id, &back)?;
             self.id = top_id;
             return Ok(false);
         }

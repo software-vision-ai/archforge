@@ -14,6 +14,7 @@ pub mod defaults;
 pub mod figure;
 mod generated;
 pub mod grid;
+pub mod lists;
 pub mod marked;
 pub mod project;
 pub mod route;
