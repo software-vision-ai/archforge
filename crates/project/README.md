@@ -38,9 +38,12 @@ diagram's type, one relationship of a kind between the same two. The rules come 
 own the lists (`archforge_mof::claims`, composed by `Notations::claims`). Two branches that each make
 one conflict in its row. An element's row of `model_part` holds a digest of its owner and its own
 claim, in one cell and also when it claims nothing, as an element without a name. So when one branch
-gives an element another owner and the other a name or yet another owner, that cell conflicts. Both
-tables are made with the first preparation, written with the model's rows, and part of its
-fingerprint. A merge refused on Dolt's command line stays in progress until `dolt merge --abort`:
+gives an element another owner and the other a name or yet another owner, that cell conflicts. The
+digest holds a claimed name as spelled, so a rename that changes only the case meets a move as well
+(UML's package Types is known by its name exactly), while the claim ignores case. A name nothing
+claims, as a dependency's, is in neither: no rule reads it with the owner, so its rename and a move
+merge. Both tables are made with the first preparation, written with the model's rows, and part of
+its fingerprint. A merge refused on Dolt's command line stays in progress until `dolt merge --abort`:
 until then the project does not open, or opens with half-merged rows, and after it both branches are
 as they were.
 
@@ -49,8 +52,16 @@ all of them or none. A table of which more rows go or change than stay, once the
 emptied and filled again. The rows are written with the database's foreign key checks off, because
 with them on a large removal takes seconds. Rows that refer to an element that is not among them are
 refused before anything is written. A table first used since the last version goes again with its
-last row, and its name from `model_tables`, so an edit and its undo leave nothing unsaved, also after
-a Save that failed, which takes back what it staged. One the last version has stays.
+last row, and its name from `model_tables`, so an edit and its undo leave nothing unsaved. One the
+last version has stays. So that this holds after a step that failed, the step takes back what it
+left: a Save that failed in its staging or its commit unstages what it staged, and a write that fails
+before its transaction commits, or whose commit the server refuses, takes away the tables it made
+for its rows, as the database does not take a table's making back with the transaction. Two
+exceptions stay. A Save that cannot tell whether it made a version leaves staged what it staged, as
+its commit may still take it. A table a write made stays when no answer came to its commit, its
+connection was lost or Archforge stopped halfway: empty and recorded nowhere, the next write records
+it or removes it, but a Save before that keeps it. Either way an
+undone first use then shows unsaved until the next Save.
 
 The project's conversations (AR-206; the signed-off schema is `docs/design/chat-storage.md`) live in
 seven tables of its own, `chat` and `chat_*`, outside the model's tables and fingerprint; no model
@@ -77,6 +88,7 @@ model.
 | `timestamp` | `pub fn timestamp(unix_seconds: u64) -> String` (RFC 3339, UTC) |
 | `ModelSchema::{new, tables, junctions, fingerprint, references}` | a model's tables and list tables, with what may exist once in them (a rule the tables cannot hold is refused); `references`: each column that refers to an element, after its table |
 | `Project::{prepare_model, write_model, read_model, has_unsaved, commit}` | the model's tables; Save commits every changed table but the conversations' |
+| `Project::{save_version, save_with, save_with_steps}`, `Saved`, `SaveFailure`, `AfterFailure` | Save, saying the new version or, when it failed, whether a version exists all the same; `save_with` takes the commit step and `save_with_steps` the staging too, so a test can fail them or lose their reply |
 | `Project::check_branch_settings` | what `check_branch` checks first, writing nothing: the branch's database is usable, its settings read cleanly, and it holds no triggers, procedures or events |
 | `Project::{unknown_diagram_kinds, branch_named}`, `MOST_UNKNOWN_KINDS` | the kinds of a branch's diagrams outside the known ones, at most `MOST_UNKNOWN_KINDS`, read raw from `diagram_diagram.kind` on every shape it has had, as UTF-8 text whatever its character set and cut to 256 bytes, before the project is prepared and writing nothing (no table, no diagrams; a generated `kind` is damaged, as the shape check finds it; held while a rename is unclear); the branch a stored name means, only looked up: what a host checks before an opening writes anything |
 | `Project::discard` | `pub fn discard(&self, now: &str) -> Result<(), Error>`: Don't save; the conversations are kept, and this session's change links go back to their state at the last save |

@@ -1406,6 +1406,86 @@ fn work_undone_after_a_save_that_failed_leaves_nothing_unsaved() {
     project.close().unwrap();
 }
 
+/// A Save whose staging fails, refused part of the way or with its reply lost after it staged
+/// everything, takes back what it staged as a failed commit does: the work stays, and undone it
+/// leaves nothing unsaved, a table first used for it included, and nothing to save.
+#[test]
+fn work_undone_after_a_save_whose_staging_failed_leaves_nothing_unsaved() {
+    type Staging = fn(&mut mysql::Conn, &[String]) -> Result<(), mysql::Error>;
+    let env = Env::new("failed-staging");
+    let schema = schema();
+    let project = Project::create(&env.dolt, &env.opts(), &env.base.join("Projects"), "Failed", "test", &timestamp(1_761_670_800)).unwrap();
+    project.prepare_model(&schema).unwrap();
+    let mut s = archforge_notations::fake::NOTATIONS.new_project_session("Failed", ids(1 << 30)).unwrap();
+    run(&mut s, "sketch.package.add", json!({ "name": "shop" }));
+    let base = rows_of(s.doc(), &schema);
+    project.write_model(&schema, &base).unwrap();
+    assert!(project.commit("Saved").unwrap());
+    let before = untouched(&project);
+    let edited = rows_of(model().doc(), &schema);
+    run(&mut s, "sketch.package.add", json!({ "name": "sales" }));
+    let more = rows_of(s.doc(), &schema);
+    let refused: Staging = |c, tables| {
+        c.exec_drop("CALL DOLT_ADD(?)", (tables[0].as_str(),))?;
+        c.query_drop("SELECT nothing FROM nowhere")
+    };
+    let lost: Staging = |c, tables| {
+        tables.iter().try_for_each(|t| c.exec_drop("CALL DOLT_ADD(?)", (t.as_str(),)))?;
+        Err(mysql::Error::IoError(std::io::ErrorKind::TimedOut.into()))
+    };
+    // Work in tables the last version has, and work that is the first of its kind.
+    for (staging, work) in [refused, lost].into_iter().flat_map(|staging| [(staging, &more), (staging, &edited)]) {
+        project.write_model(&schema, work).unwrap();
+        let failed = project.save_with_steps(staging, |_| panic!("a commit after the staging failed")).unwrap_err();
+        assert_eq!(failed.version, archforge_project::AfterFailure::NoVersion);
+        assert!(project.has_unsaved().unwrap(), "the work is still there");
+        assert_eq!(project.read_model(&schema).unwrap(), *work);
+        project.write_model(&schema, &base).unwrap();
+        assert!(!project.has_unsaved().unwrap(), "nothing it staged stays");
+        assert!(!project.commit("Nothing to save").unwrap());
+        assert_eq!(untouched(&project), before);
+    }
+    project.close().unwrap();
+}
+
+/// A write that fails in its transaction takes away the tables it made for its rows, which the
+/// database keeps although nothing went there: the model does not record them, and a Save would
+/// take them for tables the version needs. So the project is not unsaved for it, a Save right after
+/// makes no version, and an edit into such a table and its undo leave nothing unsaved.
+#[test]
+fn a_write_that_fails_takes_back_the_tables_it_made() {
+    let env = Env::new("failed-write");
+    let schema = schema();
+    let project = Project::create(&env.dolt, &env.opts(), &env.base.join("Projects"), "Left", "test", &timestamp(1_761_670_800)).unwrap();
+    project.prepare_model(&schema).unwrap();
+    let base = rows_of(archforge_notations::fake::NOTATIONS.new_project_session("Left", ids(1 << 30)).unwrap().doc(), &schema);
+    project.write_model(&schema, &base).unwrap();
+    assert!(project.commit("Saved").unwrap());
+    let before = untouched(&project);
+    let tables = |project: &Project| -> (Vec<String>, Vec<String>) {
+        let mut c = working(project);
+        (c.query("SHOW TABLES").unwrap(), c.query("SELECT name FROM model_tables ORDER BY name").unwrap())
+    };
+    let saved = tables(&project);
+    let edited = rows_of(model().doc(), &schema);
+    // A row twice in a table the last version lacks: its key refuses it inside the transaction.
+    let first = (0..schema.tables().len()).find(|t| base.tables[*t].is_empty() && !edited.tables[*t].is_empty()).unwrap();
+    let mut twice = edited.clone();
+    let again = twice.tables[first][0].clone();
+    twice.tables[first].push(again);
+    assert!(matches!(project.write_model(&schema, &twice), Err(Error::Sql { .. })));
+    assert_eq!(tables(&project), saved, "no table it made stays");
+    assert!(!project.has_unsaved().unwrap());
+    assert!(!project.commit("Nothing new").unwrap());
+    project.write_model(&schema, &edited).unwrap();
+    assert!(project.has_unsaved().unwrap());
+    project.write_model(&schema, &base).unwrap();
+    assert!(!project.has_unsaved().unwrap(), "the edit into it and its undo");
+    assert_eq!(tables(&project), saved);
+    assert_eq!(untouched(&project), before);
+    project.close().unwrap();
+}
+
 /// Rows that refer to an element that is not among them are refused before anything is written, for
 /// every column that refers to one: the writing asks the database's foreign keys nothing.
 #[test]

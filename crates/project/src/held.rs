@@ -14,6 +14,10 @@
 //!   merges, and this one, changed by both, is the conflict. The owner is in it whether or not the
 //!   element claims anything, as an element without a name claims none until the other branch names
 //!   it; and the two are one cell, as Dolt merges two cells of a row that each branch changed one of.
+//!   The claim is in it with its name as spelled, so a rename that changes only the case meets a
+//!   move as well: UML's package Types is known by its name exactly. What is claimed, in [`CLAIMS`],
+//!   ignores case. A name no claim is made of, as a dependency's, is in neither: no rule reads it
+//!   with the owner, so its rename and a move merge.
 //!
 //! Both are worked out of the rows written, by rules the metamodels give; nothing reads them back
 //! into a model. A claim's own row names its element without a foreign key: an element that goes, or
@@ -226,10 +230,11 @@ impl Rules {
                 let Some(id) = id_at(row, rules.id) else { continue };
                 let own = rules.claims.iter().find_map(|rule| model.claim(rule, id, row));
                 if let Some(own) = own {
-                    claim(own, id);
+                    claim(own.claim.id(), id);
                 }
                 let owner = model.elements.get(&id).and_then(|e| e.owner);
-                let held = [owner, own].iter().fold(Digest::of("part"), |held, one| held.with(one.as_ref().map_or(&[], |id| &id.0)));
+                let spelled = own.map(|own| own.spelled.id());
+                let held = [owner, spelled].iter().fold(Digest::of("part"), |held, one| held.with(one.as_ref().map_or(&[], |id| &id.0)));
                 parts.push([Cell::Id(id), Cell::Id(held.id())]);
             }
         }
@@ -395,16 +400,16 @@ impl<'a> Model<'a> {
     }
 
     /// What the element `id` of `row` claims by `rule`; none when it has not the rule's whole key.
-    fn claim(&self, rule: &Rule, id: Uuid, row: &[Cell]) -> Option<Uuid> {
+    fn claim(&self, rule: &Rule, id: Uuid, row: &[Cell]) -> Option<Claimed> {
         let owner = |id: Uuid| self.elements.get(&id)?.owner;
-        let mut claim = Digest::of(&rule.of);
+        let mut claim = Claimed::of(&rule.of);
         for place in &rule.key {
             claim = match place {
                 Place::Owner => claim.with(&owner(id)?.0),
                 Place::Within(table) => claim.with(&self.within(id, *table)?.0),
                 Place::OwnerOf(table) => claim.with(&owner(self.within(id, *table)?)?.0),
                 Place::Name(column) => match row.get(*column)? {
-                    Cell::Text(name) if !name.is_empty() => claim.with(name.to_lowercase().as_bytes()),
+                    Cell::Text(name) if !name.is_empty() => claim.name(name),
                     _ => return None,
                 },
                 Place::One(named) => claim.with(&self.one(id, row, *named)?.0),
@@ -424,7 +429,7 @@ impl<'a> Model<'a> {
                 }
             };
         }
-        Some(claim.id())
+        Some(claim)
     }
 
     /// The nearest element of the table `table` that `id` is in.
@@ -451,6 +456,27 @@ impl Rules {
             _ => None,
         });
         named.filter_map(|named| if let Named::List(at) = named { Some(at) } else { None }).collect()
+    }
+}
+
+/// A claim, whose name is read whatever the case, and the same with its name as spelled.
+#[derive(Clone, Copy)]
+struct Claimed {
+    claim: Digest,
+    spelled: Digest,
+}
+
+impl Claimed {
+    fn of(word: &str) -> Claimed {
+        Claimed { claim: Digest::of(word), spelled: Digest::of(word) }
+    }
+
+    fn with(self, bytes: &[u8]) -> Claimed {
+        Claimed { claim: self.claim.with(bytes), spelled: self.spelled.with(bytes) }
+    }
+
+    fn name(self, name: &str) -> Claimed {
+        Claimed { claim: self.claim.with(name.to_lowercase().as_bytes()), spelled: self.spelled.with(name.as_bytes()) }
     }
 }
 

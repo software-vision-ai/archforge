@@ -72,10 +72,11 @@ Short file names: `lib.rs` is `crates/ui-egui/src/lib.rs` unless a path says oth
   and `model_claim`, one row for everything that may exist once, such as a name in its owner or a
   diagram's type. A merge that would keep a reference to an element the other branch removed, or two
   of what may exist once, is refused, and so is one of an element to which one branch gave another
-  owner and the other a name or yet another owner. `CALL DOLT_MERGE` over a connection that commits
-  each statement then changes nothing. `dolt merge` on the command line stays in progress until
-  `dolt merge --abort`: until then the project does not open, or opens with half-merged rows, and
-  after it both branches are as they were.
+  owner and the other a name or yet another owner, a name that changes only in case among them: the
+  digest holds a claimed name as spelled, while the claim ignores case. `CALL DOLT_MERGE` over a
+  connection that commits each statement then changes nothing. `dolt merge` on the command line
+  stays in progress until `dolt merge --abort`: until then the project does not open, or opens with
+  half-merged rows, and after it both branches are as they were.
 - The rows are written with the database's foreign key checks off, after a look at the whole model that
   every element a row refers to is there: with them on, the database looks for the rows that refer to
   each row that goes, which took seconds for a large removal.

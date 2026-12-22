@@ -1755,3 +1755,70 @@ fn an_element_two_branches_gave_an_owner_and_a_name_or_another_owner_is_refused(
     }
     project.close().unwrap();
 }
+
+/// A rename that changes only the case of a name meets a move as any rename does: an element's own
+/// row holds its name as spelled, while what it claims ignores case. So a package types holding a
+/// primitive type of the model's own named Integer, taken to the top level on one branch and named
+/// Types on the other, never merges into a package Types whose Integer would be taken for the
+/// built-in one; nor does a class or a primitive type moved and renamed in case. A change of case
+/// beside another change of the element merges, and so does one of a name nothing claims, a
+/// dependency's, beside a move.
+#[test]
+fn a_rename_that_changes_only_the_case_meets_a_move() {
+    let env = Env::new("case");
+    let schema = schema();
+    let mut s = archforge_notations::NOTATIONS.new_project_session("Kinds", ids(0)).unwrap();
+    let mut o = Named::new();
+    for name in ["Q", "R"] {
+        o.insert(name, run(&mut s, "uml.package.add", json!({ "name": name })));
+    }
+    o.insert("types", run(&mut s, "uml.package.add", json!({ "parent": o["Q"], "name": "types" })));
+    o.insert("Integer", run(&mut s, "uml.primitive-type.add", json!({ "package": o["types"], "name": "Integer" })));
+    o.insert("Order", run(&mut s, "uml.class.add", json!({ "package": o["Q"], "name": "Order" })));
+    o.insert("Line", run(&mut s, "uml.class.add", json!({ "package": o["R"], "name": "Line" })));
+    o.insert("needs", run(&mut s, "uml.dependency.add", json!({ "client": o["Order"], "supplier": o["Line"] })));
+    run(&mut s, "uml.relationship.rename", json!({ "relationship": o["needs"], "name": "uses" }));
+    assert_eq!(archforge_uml::members::types_package(s.doc()), None, "no package Types yet");
+    let base = rows_of(s.doc(), &schema);
+    let project = project_of(&env, &schema, "Case", &base);
+    let package = |to: &str| ("uml.package.move", json!({ "package": o["types"], "to": to }));
+    let package_named = |name: &str| ("uml.package.rename", json!({ "package": o["types"], "name": name }));
+    let primitive = |to: &str| ("uml.primitive-type.move", json!({ "primitive_type": o["Integer"], "package": o[to] }));
+    let primitive_named = |name: &str| ("uml.primitive-type.rename", json!({ "primitive_type": o["Integer"], "name": name }));
+    let class = |to: &str| ("uml.class.move", json!({ "class": o["Order"], "package": o[to] }));
+    let class_named = |name: &str| ("uml.class.rename", json!({ "class": o["Order"], "name": name }));
+    let pairs: Vec<(&str, Edit, Edit)> = vec![
+        ("a package types holding Integer: to the top level / named Types", package(""), package_named("Types")),
+        ("a class: to another package / its name in another case", class("R"), class_named("ORDER")),
+        ("a primitive type Integer: to another package / its name in another case", primitive("R"), primitive_named("integer")),
+    ];
+    for ((n, (what, one, other)), from) in pairs.iter().enumerate().zip((40..).map(|n| 1u64 << 40 | n << 20)) {
+        let branches = [format!("one-{n}"), format!("other-{n}")];
+        for ((branch, edit), from) in branches.iter().zip([one, other]).zip([from, from + (1 << 10)]) {
+            edit_on_branch(&project, &schema, branch, &base, from, |s| make(s, std::slice::from_ref(edit)));
+        }
+        for (into, from) in [(&branches[0], &branches[1]), (&branches[1], &branches[0])] {
+            let stopped = stops(&project, into, from);
+            assert_eq!(stopped, (BTreeSet::from(["model_part".to_string()]), BTreeSet::new()), "{what}: {from} into {into}");
+            merged(&project, &schema, into, from).expect_err(what);
+        }
+    }
+    let attribute = ("uml.attribute.add", json!({ "class": o["Order"], "name": "count" }));
+    let label = ("uml.relationship.rename", json!({ "relationship": o["needs"], "name": "Uses" }));
+    let pairs: Vec<(&str, Edit, Edit)> = vec![
+        ("a class: its name in another case / an attribute of it", class_named("ORDER"), attribute),
+        ("a dependency's class to another package / the dependency's name in another case", class("R"), label),
+    ];
+    for ((n, (what, one, other)), from) in pairs.iter().enumerate().zip((40..).map(|n| 1u64 << 41 | n << 20)) {
+        let branches = [format!("case-{n}"), format!("beside-{n}")];
+        for ((branch, edit), from) in branches.iter().zip([one, other]).zip([from, from + (1 << 10)]) {
+            edit_on_branch(&project, &schema, branch, &base, from, |s| make(s, std::slice::from_ref(edit)));
+        }
+        let opened = merged_alike(&project, &schema, &branches[0], &branches[1]);
+        let st = opened.doc();
+        let element = |name: &str| st.by_uuid(Uuid::parse(&o[name]).unwrap()).unwrap();
+        let both = (archforge_core::name_of(st, element("Order")), archforge_core::name_of(st, element("needs")));
+        assert!(matches!((n, both.0.as_str(), both.1.as_str()), (0, "ORDER", "uses") | (1, "Order", "Uses")), "{what}: {both:?}");
+    }
+    project.close().unwrap();
+}
