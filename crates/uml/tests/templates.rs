@@ -733,6 +733,25 @@ fn a_binding_missing_an_argument_or_with_one_that_does_not_fit_is_refused() {
     assert!(alive(&s, &b));
 }
 
+/// An argument names its parameter whatever the case, as a template tells its parameters apart, so
+/// two spellings of one name are one parameter given twice (AR-1003).
+#[test]
+fn an_argument_names_its_parameter_whatever_the_case() {
+    let mut s = session();
+    let shop = shop(&mut s);
+    let parameter = run(&mut s, "uml.template-parameter.add", json!({ "classifier": shop.repository, "name": "\u{c9}" }));
+    let bound = run(&mut s, "uml.class.add", json!({ "package": shop.shop, "name": "OrderRepository" }));
+    let add = |arguments: Json| json!({ "bound": bound, "template": shop.repository, "arguments": arguments });
+    let e = refused(&mut s, "uml.template-binding.add", add(json!({ "\u{c9}": shop.order, "\u{e9}": shop.entity })));
+    assert!(e.contains("\u{c9} is given twice"), "{e}");
+    let b = one_step(&mut s, "uml.template-binding.add", add(json!({ "\u{e9}": shop.order })));
+    assert_eq!(label(&s, &b), "\u{ab}bind\u{bb} <\u{c9} -> Order>");
+    one_step(&mut s, "uml.template-binding.set", json!({ "binding": b, "arguments": { "\u{e9}": shop.entity } }));
+    let read = bindings(&mut s, &bound);
+    let argument = &read["binds"][0]["arguments"][0];
+    assert_eq!((&argument["parameter"]["id"], &argument["argument"]["name"]), (&json!(parameter), &json!("Entity")));
+}
+
 /// A parameter left out uses its default, whatever it is at the time; a parameter without a default
 /// is not added to a bound template, nor a default cleared that a binding relies on.
 #[test]
