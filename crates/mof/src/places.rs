@@ -10,8 +10,10 @@
 //! What two branches must not both do unseen is marked. A list has a [`Mark`] once its order was
 //! changed, an element that was there before joined it or, in a list decided as a whole, anything in
 //! it changed; the tree has one once an element that may close a loop of owners got another. A mark is a
-//! digest of the mark before it and of what was done, so the same step on both branches gives the
-//! same mark and two different steps give two.
+//! digest of the mark before it and of what was done or, for a list decided as a whole, of everything
+//! that is inside it now, so the same step on both branches gives the same mark and two different
+//! steps give two. What an entry brings along from where it was before counts too: its changes there
+//! were marked on a list that may be gone.
 //!
 //! What a list allows is the notation's to say ([`ListRules`]); the store places and marks at the
 //! end of every command, in the same undo step ([`crate::Store`]).
@@ -55,13 +57,15 @@ pub struct ListRules {
     rules: HashMap<PropId, ListRule>,
     leaves: HashSet<ClassId>,
     inside: Vec<Inside>,
+    /// The lists that have no mark of their own, each with the one whose mark they share.
+    shared: Vec<(PropId, PropId)>,
 }
 
 impl ListRules {
     /// `lists`, each with its rule; `leaves`, the classes whose elements never stand, at any depth,
-    /// inside an element of a class they may hold, so that giving one another owner cannot help close
-    /// a loop of owners; and what counts as inside what names it. A list given two rules is decided as
-    /// a whole.
+    /// inside an element of a class they may hold in a list, so that giving one another owner cannot
+    /// help close a loop of owners; and what counts as inside what names it. What a single property
+    /// holds stays with it and closes no loop. A list given two rules is decided as a whole.
     pub fn new(
         lists: impl IntoIterator<Item = (PropId, ListRule)>,
         leaves: impl IntoIterator<Item = ClassId>,
@@ -71,7 +75,19 @@ impl ListRules {
         for (list, rule) in lists {
             rules.entry(list).and_modify(|has| *has = if *has == rule { rule } else { ListRule::Whole }).or_insert(rule);
         }
-        ListRules { rules, leaves: leaves.into_iter().collect(), inside: inside.into_iter().collect() }
+        ListRules { rules, leaves: leaves.into_iter().collect(), inside: inside.into_iter().collect(), shared: Vec::new() }
+    }
+
+    /// Lists of one owner that are one thing only together, each with the list whose mark it shares: a
+    /// change in one of them and another change in another meet. Each is decided as a whole, whatever
+    /// rule it was given.
+    #[must_use]
+    pub fn sharing(mut self, shared: impl IntoIterator<Item = (PropId, PropId)>) -> ListRules {
+        self.shared.extend(shared);
+        for list in self.shared.iter().flat_map(|(list, with)| [list, with]) {
+            self.rules.insert(*list, ListRule::Whole);
+        }
+        self
     }
 
     /// The rule of `list`: decided as a whole unless it was given another.
@@ -82,6 +98,17 @@ impl ListRules {
     /// Whether `list` was given a rule.
     pub fn given(&self, list: PropId) -> bool {
         self.rules.contains_key(&list)
+    }
+
+    /// The list whose mark says what happened to `list`: itself, unless it shares another's.
+    pub fn marked_as(&self, list: PropId) -> PropId {
+        self.shared.iter().find(|(shares, _)| *shares == list).map_or(list, |(_, with)| *with)
+    }
+
+    /// The lists that have the mark of `list`, which shares no other's: itself, then the ones that
+    /// share it.
+    pub(crate) fn marked_with(&self, list: PropId) -> impl Iterator<Item = PropId> + '_ {
+        std::iter::once(list).chain(self.shared.iter().filter(move |(_, with)| *with == list).map(|(shares, _)| *shares))
     }
 
     /// Whether no rule was given at all, as for a store made without a notation: it marks nothing.

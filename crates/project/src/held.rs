@@ -145,6 +145,8 @@ pub(crate) struct Rules {
 struct ListRead {
     name: &'static str,
     rule: ListRule,
+    /// The list of the same owners whose mark it has, by its name; its own unless it shares another's.
+    marked_as: &'static str,
     /// Whether its entries are elements.
     refers: bool,
     /// Whether its owner owns them.
@@ -282,7 +284,11 @@ impl Rules {
                 root: find.entry(&r.root)?,
             });
         }
-        let read = |j: &Junction| ListRead { name: j.name, rule: lists.of(j.prop), refers: refers(universe, j.prop), owning: owns(j.prop) };
+        let read = |j: &Junction| {
+            let with = lists.marked_as(j.prop);
+            let marked_as = junctions.iter().find(|other| (other.class, other.prop) == (j.class, with)).map_or(j.name, |other| other.name);
+            ListRead { name: j.name, rule: lists.of(j.prop), marked_as, refers: refers(universe, j.prop), owning: owns(j.prop) }
+        };
         let lists = junctions.iter().map(read).collect();
         Ok(Rules { tables: out, lists, entries, reserved })
     }
@@ -301,7 +307,7 @@ impl Rules {
             text.push_str(&format!("claim {} {} {} {} {}\n", rule.table, rule.of, rule.mark, rule.value, rule.list));
         }
         for list in &self.lists {
-            text.push_str(&format!("list {} {:?}\n", list.name, list.rule));
+            text.push_str(&format!("list {} {:?} {}\n", list.name, list.rule, list.marked_as));
         }
         for r in &self.reserved {
             let root = format!("{} {} {} {}", r.root.table, r.root.mark, r.root.value, r.root.list);

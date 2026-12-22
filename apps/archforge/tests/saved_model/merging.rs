@@ -6,6 +6,7 @@
 //! The numbers in front of the pairs are those of the table of cases this was built from (AR-995).
 
 use archforge_mof::places::{ListRule, Mark};
+use archforge_mof::schema::Junction;
 use archforge_mof::{ClassId, Obj, PropId};
 use archforge_uml::{class, enumeration, package};
 
@@ -70,10 +71,25 @@ impl<'a> Line<'a> {
         }
     }
 
-    /// Restores the version `n` as the app does: its rows are the work, and the undo steps are gone.
+    /// Restores the version `n` in the steps the app takes: a version in which nothing differs is not
+    /// restored, unsaved work is kept as a version, and the version's rows are written, made a version
+    /// and opened as they read back, without the undo steps. That the app takes them is its own test's
+    /// to show (`a_version_the_app_restores_merges_as_what_it_holds`).
     pub(super) fn restore(&mut self, n: usize) {
+        let (now, version) = (rows_of(self.s.doc(), self.schema), self.versions[n].clone());
+        if archforge_notations::differences::classified(&archforge_notations::NOTATIONS, &now, &version, |_| {}).unwrap().is_empty() {
+            return;
+        }
+        self.save();
+        let read = self.on_branch(|p| {
+            p.write_model(self.schema, &version).unwrap();
+            assert!(p.commit("Restored").unwrap(), "{}: what differs makes a version", self.branch);
+            p.read_model(self.schema).unwrap()
+        });
+        assert!(sorted(&read) == sorted(&version), "{}: the version reads back as it was", self.branch);
+        self.versions.push(version);
         self.ids += 1 << 16;
-        self.s = archforge_notations::NOTATIONS.session_from_rows(&self.versions[n], ids(self.ids)).unwrap();
+        self.s = archforge_notations::NOTATIONS.session_from_rows(&read, ids(self.ids)).unwrap();
     }
 
     fn filled(&self, p: &Json) -> Json {
@@ -88,23 +104,44 @@ impl<'a> Line<'a> {
     fn does(&mut self, (command, p): &Edit) {
         match *command {
             "save" => self.save(),
-            "undo" => _ = self.s.undo().unwrap(),
-            "redo" => _ = self.s.redo().unwrap(),
             "restore" => self.restore(p.as_u64().unwrap() as usize),
             _ => {
-                let p = self.filled(p);
-                let at = json!({ "history": self.s.history(), "revision": self.s.revision() });
-                let mut given = p.clone();
-                if command.starts_with("uml.package-") || *command == "uml.relationship.reconnect" {
-                    given["expected_revision"] = at;
-                }
-                let id = run(&mut self.s, command, given);
-                if let (Some(name), false) = (p.get("name").and_then(Json::as_str), id.is_empty()) {
+                let mut p = self.filled(p);
+                // What has no name of its own is known by `as`.
+                let name = p.as_object_mut().and_then(|p| p.remove("as")).or_else(|| p.get("name").cloned());
+                let (id, changed) = self.watched(|s| match *command {
+                    "undo" => s.undo().map(|_| String::new()).unwrap(),
+                    "redo" => s.redo().map(|_| String::new()).unwrap(),
+                    "convert" => converted(s, p.clone()),
+                    _ => made(s, &(command, p.clone())),
+                });
+                assert!(changed, "{command} {p} changes nothing, so its pair tells nothing");
+                if let (Some(name), false) = (name.as_ref().and_then(Json::as_str), id.is_empty()) {
                     self.made.insert(name.to_string(), id);
                 }
             }
         }
     }
+
+    /// Does `step`, and checks that each list decided as a whole in which it changed anything, at any
+    /// depth, has another mark; what `step` gives, and whether it changed the model.
+    pub(super) fn watched<T>(&mut self, step: impl FnOnce(&mut Session) -> T) -> (T, bool) {
+        let was = rows_of(self.s.doc(), self.schema);
+        let done = step(&mut self.s);
+        let now = rows_of(self.s.doc(), self.schema);
+        let changed = was != now;
+        if changed && let Some(list) = Read::new(self.schema, &was).unmarked(&Read::new(self.schema, &now)) {
+            panic!("{}: what is inside a {} changed and its mark did not", self.branch, self.schema.junctions()[list].name);
+        }
+        (done, changed)
+    }
+}
+
+/// Converts a relationship as its preview says it would.
+fn converted(s: &mut Session, mut p: Json) -> String {
+    let preview = s.execute("uml.relationship.convert.preview", &p).unwrap_or_else(|e| panic!("{p}: {e}")).value;
+    p["token"] = preview["token"].clone();
+    run(s, "uml.relationship.convert.apply", p)
 }
 
 /// The app's commands as edits, each element by its name in `o`, or by `$name` when the line made it.
@@ -288,11 +325,7 @@ impl Do<'_> {
 pub(super) fn crowd() -> (Session, Named) {
     let (mut s, mut o) = workshop();
     let mut make = |o: &mut Named, name: &'static str, edit: Edit| {
-        let mut p = edit.1;
-        if edit.0.starts_with("uml.package-") {
-            p["expected_revision"] = json!({ "history": s.history(), "revision": s.revision() });
-        }
-        let id = run(&mut s, edit.0, p);
+        let id = made(&mut s, &edit);
         if !name.is_empty() {
             o.insert(name, id);
         }
@@ -566,8 +599,11 @@ fn kept(schema: &ModelSchema, base: &rows::Rows, sides: [&rows::Rows; 2], merged
             return Err(format!("{id} is held by {holder:?}, not by {want:?}"));
         }
     }
-    for (list, got) in &merged.lists {
-        let mark = |read: &Read| read.marks.get(list).copied();
+    let nothing = Vec::new();
+    let held: BTreeSet<_> = [&base, &one, &other, &merged].iter().flat_map(|read| read.lists.keys()).collect();
+    for list in held.into_iter().filter(|(_, owner)| merged.cells.contains_key(owner)) {
+        let got = merged.lists.get(list).unwrap_or(&nothing);
+        let mark = |read: &Read| read.mark(*list);
         for (mine, theirs) in [(&one, &other), (&other, &one)] {
             if mark(theirs) != mark(&base) {
                 continue;
@@ -603,6 +639,8 @@ struct Read {
     /// The elements an entry of a list stands for: the part itself.
     parts: BTreeMap<(usize, Uuid), Vec<Uuid>>,
     marks: BTreeMap<(usize, Uuid), Mark>,
+    /// The list whose mark each has.
+    marked_as: Vec<usize>,
     tagged: BTreeSet<(Uuid, Uuid)>,
     /// The lists decided as a whole.
     whole: BTreeSet<usize>,
@@ -622,6 +660,7 @@ impl Read {
             lists: BTreeMap::new(),
             parts: BTreeMap::new(),
             marks: BTreeMap::new(),
+            marked_as: Vec::new(),
             tagged: BTreeSet::new(),
             whole: BTreeSet::new(),
             named: BTreeMap::new(),
@@ -644,6 +683,9 @@ impl Read {
         }
         for (n, (junction, entries)) in schema.junctions().iter().zip(&rows.junctions).enumerate() {
             let rule = rules.of(junction.prop);
+            let with = rules.marked_as(junction.prop);
+            let at = |j: &Junction| (j.class, j.prop) == (junction.class, with);
+            read.marked_as.push(schema.junctions().iter().position(at).unwrap());
             if rule == ListRule::Whole {
                 read.whole.insert(n);
             }
@@ -661,10 +703,29 @@ impl Read {
         read
     }
 
-    /// The list with all inside its entries, a data value a value names among it.
-    fn deep(&self, list: (usize, Uuid)) -> Vec<String> {
-        let mut said = self.lists.get(&list).cloned().unwrap_or_default();
-        let mut open: Vec<Uuid> = self.parts.get(&list).cloned().unwrap_or_default();
+    fn mark(&self, (list, owner): (usize, Uuid)) -> Option<Mark> {
+        self.marks.get(&(self.marked_as[list], owner)).copied()
+    }
+
+    /// A list decided as a whole that holds, at any depth, something else in `now` and has the same
+    /// mark there; `now` is what a step made of this.
+    fn unmarked(&self, now: &Read) -> Option<usize> {
+        let lists: BTreeSet<_> = self.lists.keys().chain(now.lists.keys()).filter(|(list, _)| self.whole.contains(list)).copied().collect();
+        let still = lists.into_iter().filter(|(_, owner)| self.cells.contains_key(owner) && now.cells.contains_key(owner));
+        still.filter(|list| self.mark(*list) == now.mark(*list)).find(|list| self.deep(*list) != now.deep(*list)).map(|(list, _)| list)
+    }
+
+    /// The list, and those that share its mark, with all inside their entries, a data value a value
+    /// names among it.
+    fn deep(&self, (list, owner): (usize, Uuid)) -> Vec<String> {
+        let with = self.marked_as[list];
+        let lists = (0..self.marked_as.len()).filter(|n| self.marked_as[*n] == with).map(|n| (n, owner));
+        let (mut said, mut open) = (Vec::new(), Vec::new());
+        for list in lists {
+            said.push(format!("{}", list.0));
+            said.extend(self.lists.get(&list).into_iter().flatten().cloned());
+            open.extend(self.parts.get(&list).into_iter().flatten().copied());
+        }
         open.reverse();
         while let Some(id) = open.pop() {
             said.push(format!("{id}"));
@@ -845,6 +906,7 @@ fn what_two_branches_take_away_move_and_reorder_stands_or_is_refused() {
     let literal_to = |literal: &str, at: usize| ("uml.literal.move", json!({ "literal": of(literal), "at": at }));
     let column_to = |column: &str, to: usize| ("er.attribute.move", json!({ "attribute": of(column), "to": to }));
     let index_on = |column: &str| ("er.index.add", json!({ "entity": of("wide"), "columns": [of(column)], "name": "more" }));
+    let line_drawn = ("diagram.connect-all", json!({ "diagram": of("Classes") }));
     let pairs: Vec<Pair> = vec![
         pair("2 adds / reorders", vec![e.attribute("List", "X")], vec![e.attribute_to("a5", 0)], attributes("a5 a1 a2 a3 a4 marks prices pockets X")),
         pair(
@@ -937,7 +999,13 @@ fn what_two_branches_take_away_move_and_reorder_stands_or_is_refused() {
             vec![("uml.attribute.set", json!({ "attribute": of("a1"), "type": of("Loose") }))],
             Want::Refused("uml_property"),
         ),
-        pair("22 removes a class / draws a line to it", vec![e.remove("Loose")], vec![e.general("A", "Loose")], Want::Refused("uml_generalization")),
+        pair("22 removes a class / relates one to it", vec![e.remove("Loose")], vec![e.general("A", "Loose")], Want::Refused("uml_generalization")),
+        (
+            "22 removes a class / draws a line to it",
+            vec![e.place("Classes", "A", 0.0), e.place("Classes", "Loose", 400.0), e.general("A", "Loose")],
+            [vec![e.remove("Loose")], vec![line_drawn]],
+            Want::Refused("diagram_edge"),
+        ),
         pair("23 removes a column / adds an index on it", vec![e.remove("c4")], vec![index_on("c4")], Want::Refused("er_index_column")),
         pair("24 removes a package / adds a diagram of it", vec![e.remove("Q")], vec![e.diagram("Q", "X")], Want::Refused("diagram_diagram")),
         pair(
@@ -978,7 +1046,7 @@ fn what_two_branches_take_away_move_and_reorder_stands_or_is_refused() {
             "59 renames a column / reorders it",
             vec![("er.attribute.rename", json!({ "attribute": of("c4"), "name": "new" }))],
             vec![column_to("c4", 0)],
-            clean(),
+            reads(json!(of("wide")), archforge_er::entity::ATTRIBUTE, "new c1 c2 c3 c5"),
         ),
         pair(
             "61 moves and names / names and moves",
@@ -988,6 +1056,12 @@ fn what_two_branches_take_away_move_and_reorder_stands_or_is_refused() {
         ),
         pair("62 moves one without a name / adds there", vec![e.object_to("nobody", "Q")], vec![e.class("Q", "X")], clean()),
         pair("62 moves an object / sets its value", vec![e.object_to("don", "Q")], vec![e.slot("don", "age", json!(["43"]))], packaged("Q", "don")),
+        (
+            "62 moves one without a name / sets its value",
+            vec![("uml.object.set", json!({ "object": of("nobody"), "classifiers": [of("A")] })), e.slot("nobody", "age", json!(["1"]))],
+            [vec![e.object_to("nobody", "Q")], vec![e.slot("nobody", "age", json!(["2"]))]],
+            packaged("Q", ""),
+        ),
         pair("63 moves the package it is in / names it", vec![e.package_to("R", "Q")], vec![e.object_named("nobody", "N")], clean()),
         pair(
             "a list of an owner moved elsewhere / reordered",
@@ -1191,6 +1265,34 @@ fn undone_and_restored_steps_merge_as_what_they_leave() {
         pair("a reorder and back by hand / an addition", vec![], vec![e.attribute_to("a5", 0), e.attribute_to("a5", 4)], vec![x()], clean()),
     ];
     hold("merge-histories", &all, &pairs);
+
+    // Two diagrams of a project in which no diagram has a type, so no type has a tag yet.
+    let bare = kinds();
+    let e = Do(&bare.1);
+    let first_tags = |what: &'static str, one: Vec<Edit>, other: Vec<Edit>, want: Want| -> Pair {
+        (what, vec![e.diagram("Kinds", "d1"), e.diagram("Else", "d2")], [one, other], want)
+    };
+    let untagged: Vec<Pair> = vec![
+        first_tags(
+            "31 the first tag of a type / of another type, then the same",
+            vec![e.retype("$d1", "object")],
+            vec![e.retype("$d1", "package"), save(), e.retype("$d1", "object")],
+            clean(),
+        ),
+        first_tags(
+            "31 the first tag of a type / of another, then the same for another diagram",
+            vec![e.retype("$d1", "object")],
+            vec![e.retype("$d2", "package"), save(), e.retype("$d2", "object")],
+            clean(),
+        ),
+        first_tags(
+            "32 the first tag of a type / of another type",
+            vec![e.retype("$d1", "object")],
+            vec![e.retype("$d1", "package")],
+            Want::Refused("model_claim"),
+        ),
+    ];
+    hold("merge-first-tags", &bare, &untagged);
 }
 
 /// A list decided as a whole is one thing: two different changes of it, of its order or of anything
@@ -1213,6 +1315,7 @@ fn two_different_changes_of_what_is_decided_as_a_whole_are_refused() {
     let argument = |to: &str| ("uml.template-binding.set", json!({ "binding": of("binding"), "arguments": { "T": of(to) } }));
     let argument_of =
         |parameter: &str, to: &str| ("uml.template-binding.set", json!({ "binding": of("binding"), "arguments": { parameter: of(to) } }));
+    let first_argument = |to: &str| ("uml.template-binding.set", json!({ "binding": "$bound", "arguments": { "T": of(to) } }));
     let new_end = |class: &str| ("uml.association.add-end", json!({ "association": of("meet"), "class": of(class), "role": format!("new{class}") }));
     let parameter = |of_: &str, name: &str| ("uml.template-parameter.set", json!({ "parameter": of(of_), "name": name }));
     let new_parameter =
@@ -1226,6 +1329,16 @@ fn two_different_changes_of_what_is_decided_as_a_whole_are_refused() {
         refused("17 template parameters added", new_parameter("X"), new_parameter("Y")),
         refused("67 two template parameters renamed", parameter("T", "X"), parameter("V", "Y")),
         refused("64 an argument for one parameter / another", argument("A"), argument("D")),
+        (
+            "64 a first argument for one parameter / another",
+            vec![
+                e.class("R", "Ready"),
+                ("uml.template-parameter.add", json!({ "classifier": "$Ready", "name": "T", "kind": "class", "default": of("C") })),
+                ("uml.template-binding.add", json!({ "bound": of("A"), "template": "$Ready", "as": "bound" })),
+            ],
+            [vec![first_argument("A")], vec![first_argument("D")]],
+            Want::Refused("model_order"),
+        ),
         refused("17 arguments for two parameters", argument_of("T", "A"), argument_of("V", "A")),
         refused("17 a key's columns", e.key(&["c1", "c2"]), e.key(&["c1", "c3"])),
         refused("49 an index's first column dropped / its last", e.index(&["c2", "c3"]), e.index(&["c1", "c2"])),
@@ -1284,6 +1397,59 @@ fn two_different_changes_of_what_is_decided_as_a_whole_are_refused() {
             clean(),
         ),
     ];
+    // An end that becomes a shared whole must not be one to navigate to, whichever list says so.
+    let end_of = |n: usize, what: &str, value: Json| {
+        let mut p = json!({ "association": "$has", "end": n });
+        p[what] = value;
+        ("uml.association.set-end", p)
+    };
+    pairs.push((
+        "82 one end of an association made navigable / the other a shared whole",
+        vec![
+            ("uml.association.add", json!({ "from": of("A"), "to": of("B"), "name": "has" })),
+            end_of(0, "role", json!("a")),
+            end_of(1, "role", json!("b")),
+        ],
+        [vec![end_of(0, "navigable", json!(true))], vec![end_of(1, "aggregation", json!("shared"))]],
+        Want::Refused("model_order"),
+    ));
+    // What is said of two dependencies goes to the import both are converted into, whose list of
+    // comments was not there when either was changed.
+    let depends = |on: &str, name: &str| ("uml.dependency.add", json!({ "client": of("P"), "supplier": of(on), "name": name }));
+    let convert = |it: &str| {
+        let p = json!({ "relationship": it, "target_kind": "package_import", "visibility": "public", "survivor": "$import" });
+        ("convert", p)
+    };
+    let one_import = || {
+        let p = json!({ "relationship": "$second", "end": "target", "class": of("Q") });
+        vec![convert("$first"), ("uml.relationship.reconnect", p), convert("$second")]
+    };
+    let said = || {
+        let import = json!({ "importing_package": of("P"), "imported_package": of("Q"), "visibility": "public", "as": "import" });
+        vec![
+            ("uml.package-import.add", import),
+            depends("Q", "first"),
+            depends("R", "second"),
+            e.describe("$first", "one"),
+            e.describe("$second", "two"),
+        ]
+    };
+    let after = |edits: Vec<Edit>| [edits, one_import()].concat();
+    pairs.extend([
+        (
+            "83 the description of one dependency / of another, then both made one import",
+            said(),
+            [after(vec![e.describe("$first", "new")]), after(vec![e.describe("$second", "new")])],
+            Want::Refused("model_order"),
+        ),
+        (
+            "83 the description of one dependency / none, then both made one import",
+            said(),
+            [after(vec![e.describe("$first", "new")]), after(vec![])],
+            Want::Refused("model_order"),
+        ),
+        ("83 the same", said(), [after(vec![]), after(vec![])], clean()),
+    ]);
     // A foreign key of two columns, whose key the common version made.
     pairs.push((
         "17 a foreign key's columns",
@@ -1346,7 +1512,9 @@ fn what_a_single_property_holds_merges_with_its_holder() {
     let e = Do(o);
     let of = |name: &str| o[name].clone();
     let set = |what: &str, value: &str| e.attribute_set("$n", what, value);
-    let number = || vec![e.typed("Moves", "n", "Integer"), set("default", "1"), set("multiplicity", "2..5")];
+    let number = || vec![e.attribute("Moves", "m0"), e.typed("Moves", "n", "Integer"), set("default", "1"), set("multiplicity", "2..5")];
+    let attributes = |names: &'static str| reads(json!(of("Moves")), class::OWNED_ATTRIBUTE, names);
+    let in_front = ("uml.attribute.add", json!({ "class": of("Moves"), "name": "front", "at": 0 }));
     let pair = |what: &'static str, one: Edit, other: Edit, want: Want| -> Pair { (what, number(), [vec![one], vec![other]], want) };
     let to = |at: usize| e.attribute_to("$n", at);
     let none = |what: &'static str, one: Edit, other: Edit, want: Want| -> Pair { (what, vec![], [vec![one], vec![other]], want) };
@@ -1357,7 +1525,8 @@ fn what_a_single_property_holds_merges_with_its_holder() {
         pair("a default / another", set("default", "2"), set("default", "3"), Want::Refused("uml_property")),
         pair("a default / the same", set("default", "2"), set("default", "2"), Want::Refused("uml_property")),
         pair("a default taken away / another", set("default", ""), set("default", "3"), Want::Refused("uml_property")),
-        pair("a default taken away / the attribute reordered", set("default", ""), to(0), clean()),
+        pair("a default taken away / the attribute reordered", set("default", ""), to(0), attributes("n m0")),
+        pair("a default / an attribute added before it", set("default", "2"), in_front, attributes("front m0 n")),
         pair("a default / the attribute removed", set("default", "2"), e.remove("$n"), Want::Refused("uml_property")),
         pair("a default / the attribute renamed", set("default", "2"), set("name", "m"), clean()),
         pair("a default / its class to another package", set("default", "2"), e.class_to("Moves", "Q"), clean()),
@@ -1694,7 +1863,7 @@ fn two_last_entries_of_a_limit_merge_to_one_over_it() {
     let last = |name: &str, n: usize| -> Vec<Edit> {
         vec![
             ("uml.literal.add", json!({ "enumeration": o["Full"], "name": name })),
-            ("uml.stereotype.add", json!({ "profile": profile, "name": name, "extends": ["Class"] })),
+            ("uml.stereotype.add", json!({ "profile": profile, "name": format!("s{name}"), "extends": ["Class"] })),
             ("uml.stereotype.apply", json!({ "element": o["Moves"], "stereotype": made[n] })),
         ]
     };
@@ -1713,23 +1882,46 @@ fn two_last_entries_of_a_limit_merge_to_one_over_it() {
     for (command, p) in last("z", 42) {
         s.execute(command, &p).expect_err("one over the limit");
     }
-    let counted = |s: &Session| {
+    // The literals of the enumeration, the profile's stereotypes, each with what it extends, and the
+    // stereotypes applied to one class.
+    let counted = |s: &mut Session| {
+        let applied = s.execute("uml.stereotype.list-applied", &json!({ "element": o["Moves"] })).unwrap().value;
+        let applied = applied.as_object().and_then(|v| v.values().find_map(Json::as_array)).map(Vec::len);
         let st = s.doc();
         let of = |id: &str, list: PropId| st.list_len(st.by_uuid(Uuid::parse(id).unwrap()).unwrap(), list).unwrap();
-        (of(&o["Full"], enumeration::OWNED_LITERAL), of(&profile, package::PACKAGED_ELEMENT))
+        (of(&o["Full"], enumeration::OWNED_LITERAL), of(&profile, package::PACKAGED_ELEMENT), applied)
     };
-    // A stereotype and what it extends each.
-    assert_eq!(counted(s), (257, 2 * 257));
-    let applied = s.execute("uml.stereotype.list-applied", &json!({ "element": o["Moves"] })).unwrap().value;
-    assert_eq!(applied.as_object().and_then(|v| v.values().find_map(Json::as_array)).map(Vec::len), Some(33), "{applied}");
-    run(s, "element.remove", json!({ "ids": [lines[0].made["x"]] }));
+    assert_eq!(counted(s), (257, 2 * 257, Some(33)));
+    for name in ["x", "sx"] {
+        run(s, "element.remove", json!({ "ids": [lines[0].made[name]] }));
+    }
     run(s, "uml.stereotype.unapply", json!({ "element": o["Moves"], "stereotype": made[41] }));
     project.set_current_branch(SafeBranch::typed("one-takes-other").unwrap());
     project.write_model(&schema, &rows_of(s.doc(), &schema)).unwrap();
     assert!(project.commit("One less").unwrap());
-    let again = archforge_notations::NOTATIONS.session_from_rows(&project.read_model(&schema).unwrap(), ids(1 << 57)).unwrap();
-    assert_eq!(counted(&again), counted(s));
+    let mut again = archforge_notations::NOTATIONS.session_from_rows(&project.read_model(&schema).unwrap(), ids(1 << 57)).unwrap();
+    assert_eq!(counted(&mut again), (256, 2 * 256, Some(32)));
     project.close().unwrap();
+}
+
+/// What no command does is done here by hand, on a branch of its own from main, whose rows are
+/// `base`: each of `steps` is one command and is saved as a version.
+fn by_hand(project: &Project, schema: &ModelSchema, branch: &str, base: &rows::Rows, start: u64, steps: &[&dyn Fn(&mut Store)]) -> rows::Rows {
+    working(project).query_drop(format!("CALL DOLT_BRANCH('{branch}')")).unwrap();
+    let empty = archforge_notations::NOTATIONS.store(ids(start)).unwrap();
+    let mut st = rows::restore_into_empty(empty, base, schema.tables(), &schema.junctions()).unwrap();
+    project.set_current_branch(SafeBranch::typed(branch).unwrap());
+    for step in steps {
+        st.transaction(|st| {
+            step(st);
+            Ok(())
+        })
+        .unwrap();
+        project.write_model(schema, &rows_of(&st, schema)).unwrap();
+        assert!(project.commit(branch).unwrap());
+    }
+    project.set_current_branch(SafeBranch::default());
+    rows_of(&st, schema)
 }
 
 /// No command changes any but the first comment of an element, so a file's second one is changed
@@ -1739,42 +1931,72 @@ fn two_comments_of_one_element_are_one_list() {
     let env = Env::new("merge-comments");
     let schema = schema();
     let (s, o) = crowd();
-    let opened = |rows: &rows::Rows, start: u64| {
-        let empty = archforge_notations::NOTATIONS.store(ids(start)).unwrap();
-        rows::restore_into_empty(empty, rows, schema.tables(), &schema.junctions()).unwrap()
-    };
     let list = Uuid::parse(&o["List"]).unwrap();
-    let mut st = opened(&rows_of(s.doc(), &schema), 1 << 30);
-    st.transaction(|st| {
+    let project = project_of(&env, &schema, "Comments", &rows_of(s.doc(), &schema));
+    let comments = |st: &mut Store| {
         let owner = st.by_uuid(list).unwrap();
         for text in ["first", "second"] {
-            let comment = st.create(archforge_uml::COMMENT)?;
-            st.set(comment, archforge_uml::comment::BODY, Value::str(text))?;
-            st.push(owner, archforge_uml::element::OWNED_COMMENT, Value::Ref(comment))?;
+            let comment = st.create(archforge_uml::COMMENT).unwrap();
+            st.set(comment, archforge_uml::comment::BODY, Value::str(text)).unwrap();
+            st.push(owner, archforge_uml::element::OWNED_COMMENT, Value::Ref(comment)).unwrap();
         }
-        Ok(())
-    })
-    .unwrap();
-    let base = rows_of(&st, &schema);
-    let project = project_of(&env, &schema, "Comments", &base);
+    };
+    let base = by_hand(&project, &schema, "both", &rows_of(s.doc(), &schema), 1 << 30, &[&comments]);
+    merge(&project, "both").unwrap();
     for (branch, at, start) in [("one", 0, 1 << 40), ("other", 1, 1 << 41)] {
-        working(&project).query_drop(format!("CALL DOLT_BRANCH('{branch}')")).unwrap();
-        let mut st = opened(&base, start);
-        st.transaction(|st| {
+        let said = |st: &mut Store| {
             let owner = st.by_uuid(list).unwrap();
-            let comment = st.list(owner, archforge_uml::element::OWNED_COMMENT)?[at].as_ref().unwrap();
-            st.set(comment, archforge_uml::comment::BODY, Value::str(branch))
-        })
-        .unwrap();
-        project.set_current_branch(SafeBranch::typed(branch).unwrap());
-        project.write_model(&schema, &rows_of(&st, &schema)).unwrap();
-        assert!(project.commit(branch).unwrap());
-        project.set_current_branch(SafeBranch::default());
+            let comment = st.list(owner, archforge_uml::element::OWNED_COMMENT).unwrap()[at].as_ref().unwrap();
+            st.set(comment, archforge_uml::comment::BODY, Value::str(branch)).unwrap();
+        };
+        by_hand(&project, &schema, branch, &base, start, &[&said]);
     }
     for (into, from) in [("one", "other"), ("other", "one")] {
         assert_eq!(stops(&project, into, from), (BTreeSet::from(["model_order".to_string()]), BTreeSet::new()));
         merged(&project, &schema, into, from).expect_err("two changes of one list");
     }
+    project.close().unwrap();
+}
+
+/// 28: one branch gives a list another order, the other takes an entry out of it, saves, and puts it
+/// back in another place: two orders of one list, and the merge is refused. No command puts an entry
+/// that left a list back where it is to go, so it is done here by hand. Put back beside an addition,
+/// it stands where it was put.
+#[test]
+fn an_entry_taken_out_and_put_back_elsewhere_is_another_order() {
+    let env = Env::new("merge-back");
+    let schema = schema();
+    let (s, o) = crowd();
+    let [list, loose, a1, a5] = ["List", "Loose", "a1", "a5"].map(|name| Uuid::parse(&o[name]).unwrap());
+    let base = rows_of(s.doc(), &schema);
+    let project = project_of(&env, &schema, "Back", &base);
+    let attributes = class::OWNED_ATTRIBUTE;
+    let puts = |st: &mut Store, what: Uuid, into: Uuid, at: u32| {
+        let [what, into] = [what, into].map(|id| st.by_uuid(id).unwrap());
+        st.insert(into, attributes, at, Value::Ref(what)).unwrap();
+    };
+    let reordered = |st: &mut Store| {
+        let (list, a5) = (st.by_uuid(list).unwrap(), st.by_uuid(a5).unwrap());
+        let at = st.list(list, attributes).unwrap().iter().position(|v| v.as_ref() == Some(a5)).unwrap();
+        st.move_item(list, attributes, at as u32, 0).unwrap();
+    };
+    let added = |st: &mut Store| {
+        let new = st.create(archforge_uml::PROPERTY).unwrap();
+        st.set(new, archforge_uml::named_element::NAME, Value::str("X")).unwrap();
+        st.push(st.by_uuid(list).unwrap(), attributes, Value::Ref(new)).unwrap();
+    };
+    by_hand(&project, &schema, "reorders", &base, 1 << 40, &[&reordered]);
+    by_hand(&project, &schema, "adds", &base, 1 << 41, &[&added]);
+    by_hand(&project, &schema, "back", &base, 1 << 42, &[&|st| puts(st, a1, loose, 1), &|st| puts(st, a1, list, 2)]);
+    for (into, from) in [("reorders", "back"), ("back", "reorders")] {
+        assert_eq!(stops(&project, into, from), (BTreeSet::from(["model_order".to_string()]), BTreeSet::new()));
+        merged(&project, &schema, into, from).expect_err("two orders of one list");
+    }
+    let opened = merged_alike(&project, &schema, "adds", "back");
+    let st = opened.doc();
+    let names: Vec<String> =
+        st.list(st.by_uuid(list).unwrap(), attributes).unwrap().iter().filter_map(Value::as_ref).map(|a| archforge_core::name_of(st, a)).collect();
+    assert_eq!(names, ["a2", "a3", "a1", "a4", "a5", "marks", "prices", "pockets", "X"]);
     project.close().unwrap();
 }
 

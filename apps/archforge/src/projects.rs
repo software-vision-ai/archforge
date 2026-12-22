@@ -4079,6 +4079,195 @@ mod tests {
         assert!(unsaved(host), "the unsaved work is as it was");
     }
 
+    /// A version restored here, on one branch, merges with another branch in Dolt as what it holds,
+    /// the places and the marks of its lists among it: whatever was done since it was saved is no
+    /// change for the other branch, and what is done after it is.
+    #[test]
+    fn a_version_the_app_restores_merges_as_what_it_holds() {
+        use archforge_mof::Uuid;
+        use archforge_notations::Session;
+        use serde_json::json;
+        type Step = fn(&mut Session);
+        let from = |start: u64| {
+            let mut ids = counted_ids();
+            (0..start).for_each(|_| _ = ids());
+            ids
+        };
+        fn id_of(s: &Session, name: &str) -> String {
+            let st = s.doc();
+            let named: Vec<_> = st.alive().filter(|o| archforge_core::name_of(st, *o) == name).collect();
+            let [one] = named[..] else { panic!("{} are named {name}", named.len()) };
+            st.uuid(one).unwrap().to_string()
+        }
+        fn run(s: &mut Session, command: &str, mut p: serde_json::Value) {
+            if command.starts_with("uml.package-") {
+                p["expected_revision"] = json!({ "history": s.history(), "revision": s.revision() });
+            }
+            s.execute(command, &p).unwrap_or_else(|e| panic!("{command} {p}: {e}"));
+        }
+        fn attribute(s: &mut Session, name: &str) {
+            let class = id_of(s, "List");
+            run(s, "uml.attribute.add", json!({ "class": class, "name": name }));
+        }
+        fn remove(s: &mut Session, name: &str) {
+            let id = id_of(s, name);
+            run(s, "element.remove", json!({ "ids": [id] }));
+        }
+        fn into(s: &mut Session, name: &str, to: &str) {
+            let (package, to) = (id_of(s, name), id_of(s, to));
+            run(s, "uml.package.move", json!({ "package": package, "to": to }));
+        }
+        fn named(s: &mut Session, was: &str, name: &str) {
+            let package = id_of(s, was);
+            run(s, "uml.package.rename", json!({ "package": package, "name": name }));
+        }
+        fn integer(s: &mut Session, package: &str) {
+            let package = id_of(s, package);
+            run(s, "uml.primitive-type.add", json!({ "package": package, "name": "Integer" }));
+        }
+        fn first(s: &mut Session, attribute: &str) {
+            let attribute = id_of(s, attribute);
+            run(s, "uml.attribute.move", json!({ "attribute": attribute, "at": 0 }));
+        }
+        /// What both branches start from, each step a version; what is done, saved, before the version
+        /// this many before the newest is restored; what is done after it; what the other branch does;
+        /// and the class's attributes as merged, or none where the merge is refused.
+        struct Case {
+            what: &'static str,
+            common: &'static [Step],
+            since: Step,
+            back: usize,
+            after: Step,
+            other: Step,
+            merged: Option<&'static [&'static str]>,
+        }
+        let cases = [
+            Case {
+                what: "27 removes P, saves, restores the version before, moves P into Q / Q into P",
+                common: &[],
+                since: |s| remove(s, "P"),
+                back: 1,
+                after: |s| into(s, "P", "Q"),
+                other: |s| into(s, "Q", "P"),
+                merged: None,
+            },
+            Case {
+                what: "36 restores the first version / adds",
+                common: &[|s| remove(s, "a2"), |s| attribute(s, "c")],
+                since: |s| attribute(s, "d"),
+                back: 3,
+                after: |_| {},
+                other: |s| attribute(s, "x"),
+                merged: Some(&["a1", "a2", "a3", "x"]),
+            },
+            Case {
+                what: "reorders, saves, restores the version before / reorders",
+                common: &[],
+                since: |s| first(s, "a3"),
+                back: 1,
+                after: |_| {},
+                other: |s| first(s, "a2"),
+                merged: Some(&["a2", "a1", "a3"]),
+            },
+            Case {
+                what: "77 the name Types back by restoring / a type added",
+                common: &[|s| named(s, "P", "Types"), |s| named(s, "Types", "X")],
+                since: |s| attribute(s, "d"),
+                back: 2,
+                after: |_| {},
+                other: |s| integer(s, "X"),
+                merged: None,
+            },
+            Case {
+                what: "72 a type back by restoring / its package becomes Types",
+                common: &[|s| integer(s, "P"), |s| remove(s, "Integer")],
+                since: |s| attribute(s, "d"),
+                back: 2,
+                after: |_| {},
+                other: |s| named(s, "P", "Types"),
+                merged: None,
+            },
+        ];
+        let (tables, junctions) = archforge_notations::NOTATIONS.storage();
+        let rows = |s: &Session| archforge_mof::rows::snapshot(s.doc(), &tables, &junctions).unwrap();
+        for case in cases {
+            let what = case.what;
+            let sandbox = Sandbox::new(None);
+            let path = sandbox.project();
+            let host = &sandbox.host;
+            let keep = |s: &Session| {
+                host.write(&path, rows(s));
+                assert_eq!(saved(host, &path), Ok(true), "{what}");
+            };
+            let mut s = archforge_notations::NOTATIONS.new_project_session("Shop", from(0)).unwrap();
+            for name in ["P", "Q", "R"] {
+                run(&mut s, "uml.package.add", json!({ "name": name }));
+            }
+            let package = id_of(&s, "R");
+            run(&mut s, "uml.class.add", json!({ "package": package, "name": "List" }));
+            ["a1", "a2", "a3"].iter().for_each(|name| attribute(&mut s, name));
+            keep(&s);
+            for step in case.common {
+                step(&mut s);
+                keep(&s);
+            }
+            let common = rows(&s);
+            let on = |branch: &str, statement: &str| lock(&host.inner.open)[0].run_on_branch(branch, statement);
+            on("main", "CALL DOLT_BRANCH('other')").unwrap();
+
+            (case.since)(&mut s);
+            keep(&s);
+            let old = version(host, case.back);
+            assert_eq!(restore_of(host, &path, &old).unwrap(), Restored::Version { kept_work: false }, "{what}");
+            let mut s = archforge_notations::NOTATIONS.session_from_rows(&work(host), from(1 << 20)).unwrap();
+            let restored = rows(&s);
+            (case.after)(&mut s);
+            if rows(&s) != restored {
+                keep(&s);
+            }
+
+            let mut theirs = archforge_notations::NOTATIONS.session_from_rows(&common, from(1 << 21)).unwrap();
+            (case.other)(&mut theirs);
+            let tables_of = schema(&host.inner).unwrap();
+            let on_branch = |name: &str, f: &dyn Fn(&Project)| {
+                let open = lock(&host.inner.open);
+                open[0].set_current_branch(branch(name));
+                f(&open[0]);
+                open[0].set_current_branch(SafeBranch::default());
+            };
+            let read = |name: &str| {
+                let rows = std::cell::OnceCell::new();
+                on_branch(name, &|project| _ = rows.set(project.read_model(&tables_of).unwrap()));
+                rows.into_inner().unwrap()
+            };
+            on_branch("other", &|project| {
+                project.write_model(&tables_of, &rows(&theirs)).unwrap();
+                assert!(project.commit("Theirs").unwrap(), "{what}");
+            });
+
+            for (into, from) in [("main", "other"), ("other", "main")] {
+                let copy = format!("{into}-takes-{from}");
+                on(into, &format!("CALL DOLT_BRANCH('{copy}', '{into}')")).unwrap();
+                let merge = format!("CALL DOLT_MERGE('--author', 'A Person <a@person>', '-m', 'Merged', '{from}')");
+                let before = read(&copy);
+                let answer = on(&copy, &merge);
+                let Some(names) = case.merged else {
+                    assert!(answer.unwrap_err().contains("conflict"), "{what}: {from} into {into}");
+                    assert!(read(&copy) == before, "{what}: the refused merge of {from} into {into} changed something");
+                    continue;
+                };
+                answer.unwrap_or_else(|e| panic!("{what}: {from} into {into}: {e}"));
+                let opened = archforge_notations::NOTATIONS.session_from_rows(&read(&copy), counted_ids()).unwrap();
+                let st = opened.doc();
+                let list = st.by_uuid(Uuid::parse(&id_of(&opened, "List")).unwrap()).unwrap();
+                let held = st.list(list, archforge_uml::class::OWNED_ATTRIBUTE).unwrap();
+                let held: Vec<String> = held.iter().filter_map(archforge_mof::Value::as_ref).map(|a| archforge_core::name_of(st, a)).collect();
+                assert_eq!(held, names, "{what}: {from} into {into}");
+            }
+            assert_eq!(close(host, &path), Ok(()));
+        }
+    }
+
     /// A table box too short for its columns, as an earlier version left it, and the same box as
     /// an opening fits it: the two differ only by that repair.
     fn short_and_fitted_box() -> (Rows, Rows) {

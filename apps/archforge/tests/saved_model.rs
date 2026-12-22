@@ -199,7 +199,7 @@ fn a_change_of_the_model_tables_keeps_the_fingerprint_it_had() {
     }
 }
 
-const CURRENT: &str = "6ce16e2569f2649b";
+const CURRENT: &str = "55300008efde832b";
 
 /// The fingerprint of the tables of the Archforge that held ER alone (before UML joined).
 const ER_ALONE: &str = "8c7ee9a29f10f219";
@@ -667,6 +667,16 @@ fn merge(project: &Project, branch: &str) -> Result<(), String> {
     project.run_on_branch("main", &format!("CALL DOLT_MERGE('--author', 'Test <test@example.invalid>', '-m', 'Merge {branch}', '{branch}')"))
 }
 
+/// Merges `branch` into main, which refuses it and is left as it was, its tables as Dolt has them and
+/// the model as it reads back: Dolt's words.
+fn refused(project: &Project, schema: &ModelSchema, branch: &str) -> String {
+    let as_it_is = || (state_of(project, "main"), project.read_model(schema).unwrap());
+    let before = as_it_is();
+    let Err(refused) = merge(project, branch) else { panic!("{branch} merged") };
+    assert!(as_it_is() == before, "the refused merge of {branch} changed something");
+    refused
+}
+
 /// The type tags of `st`, each by its name with the names of the diagrams it lists, sorted.
 fn type_tags(st: &Store) -> Vec<(String, Vec<String>)> {
     let mut out: Vec<(String, Vec<String>)> = st
@@ -715,10 +725,8 @@ fn two_retypes_of_one_diagram_merged_are_reported_and_never_one_kept_unseen() {
     }
     merge(&project, "to-class").unwrap();
     let mut merged = project.read_model(&schema).unwrap();
-    let before = state_of(&project, "main");
     assert_eq!(stops(&project, "main", "to-package"), (BTreeSet::from(["model_claim".to_string()]), BTreeSet::new()));
-    merge(&project, "to-package").expect_err("a diagram has one type");
-    assert_eq!(state_of(&project, "main"), before, "the refused merge changed nothing");
+    refused(&project, &schema, "to-package");
     // The rows such a merge gave before: the diagram in the package tag's list too.
     let listed = schema.junctions().iter().position(|j| j.name == "core_tag_element").unwrap();
     let entry = |id: &str| rows::Cell::Id(Uuid::parse(id).unwrap());
@@ -774,11 +782,9 @@ fn the_type_tag_two_branches_make_first_is_one_tag_once_merged() {
     merge(&project, "orders-a").unwrap();
     merge(&project, "orders-b").expect("the same tag made on two branches merges without a conflict");
     merge(&project, "stock").expect("two diagrams added to one tag merge");
-    let (merged, before) = (project.read_model(&schema).unwrap(), state_of(&project, "main"));
-    let refused = merge(&project, "orders-c").expect_err("a diagram has one type");
-    assert!(refused.contains("conflict"), "{refused}");
-    assert_eq!(project.read_model(&schema).unwrap(), merged, "the refused merge changed nothing");
-    assert_eq!(state_of(&project, "main"), before, "the refused merge changed nothing");
+    let another_type = refused(&project, &schema, "orders-c");
+    assert!(another_type.contains("conflict"), "{another_type}");
+    let merged = project.read_model(&schema).unwrap();
     project.close().unwrap();
     let mut opened = archforge_notations::NOTATIONS.session_from_rows_diagnosed(&merged, ids(1 << 43), |_| {}).expect("the merged project opens");
     let object = format!("{}object", archforge_diagram::types::TAG_PREFIX);
@@ -825,12 +831,9 @@ fn two_branches_values_of_one_attribute_never_merge_unseen() {
     }
     for (first, others) in [("age-31", &["age-32", "age-null"][..]), ("height-180", &["height-190"][..])] {
         merge(&project, first).unwrap();
-        let (merged, before) = (project.read_model(&schema).unwrap(), state_of(&project, "main"));
         for branch in others {
-            let refused = merge(&project, branch).expect_err("two values of one attribute conflict");
-            assert!(refused.contains("conflict"), "{branch}: {refused}");
-            assert_eq!(project.read_model(&schema).unwrap(), merged, "{branch}: the refused merge changed nothing");
-            assert_eq!(state_of(&project, "main"), before, "{branch}: the refused merge changed nothing");
+            let two_values = refused(&project, &schema, branch);
+            assert!(two_values.contains("conflict"), "{branch}: {two_values}");
         }
     }
     let merged = project.read_model(&schema).unwrap();
@@ -896,10 +899,8 @@ fn the_types_a_diagram_shows_are_saved_and_merge_to_one_tag() {
     assert_eq!((tag(back.doc()), rows(&mut back)), (2, shown));
     let project = Project::open(&env.dolt, &env.opts(), &path).unwrap();
     project.prepare_model(&schema).unwrap();
-    let before = state_of(&project, "main");
     assert_eq!(stops(&project, "main", "cleared"), (BTreeSet::new(), BTreeSet::from(["core_tag_element".to_string()])));
-    merge(&project, "cleared").expect_err("a value cleared on one branch, its type shown on main");
-    assert_eq!(state_of(&project, "main"), before, "the refused merge changed nothing");
+    refused(&project, &schema, "cleared");
     project.close().unwrap();
 }
 
@@ -1572,15 +1573,19 @@ fn workshop() -> (Session, Named) {
     (s, o)
 }
 
-/// Makes `edits` on `s`, a package command and a reconnect with the revision it is made at.
+/// Makes `edits` on `s`.
 fn make(s: &mut Session, edits: &[Edit]) {
-    for (command, p) in edits {
-        let mut p = p.clone();
-        if command.starts_with("uml.package-") || *command == "uml.relationship.reconnect" {
-            p["expected_revision"] = json!({ "history": s.history(), "revision": s.revision() });
-        }
-        run(s, command, p);
+    edits.iter().for_each(|edit| _ = made(s, edit));
+}
+
+/// Makes the edit, a package command and a reconnect with the revision it is made at: the id it
+/// answers, empty when it answers none.
+fn made(s: &mut Session, (command, p): &Edit) -> String {
+    let mut p = p.clone();
+    if command.starts_with("uml.package-") || *command == "uml.relationship.reconnect" {
+        p["expected_revision"] = json!({ "history": s.history(), "revision": s.revision() });
     }
+    run(s, command, p)
 }
 
 /// The tables that stop a merge of `from` into `into`: those whose rows conflict, and those the
@@ -1618,10 +1623,11 @@ fn rows_on(project: &Project, schema: &ModelSchema, branch: &str) -> rows::Rows 
 fn merged(project: &Project, schema: &ModelSchema, into: &str, from: &str) -> Result<rows::Rows, String> {
     let copy = format!("{into}-takes-{from}");
     project.run_on_branch(into, &format!("CALL DOLT_BRANCH('{copy}', '{into}')")).unwrap();
-    let before = state_of(project, &copy);
+    let as_it_is = || (state_of(project, &copy), rows_on(project, schema, &copy));
+    let before = as_it_is();
     let merged = project.run_on_branch(&copy, &format!("CALL DOLT_MERGE('--author', 'Test <test@example.invalid>', '-m', 'Merged', '{from}')"));
     if merged.is_err() {
-        assert_eq!(state_of(project, &copy), before, "the refused merge of {from} into {into} changed something");
+        assert!(as_it_is() == before, "the refused merge of {from} into {into} changed something");
     }
     merged.map(|()| rows_on(project, schema, &copy))
 }
@@ -1908,9 +1914,12 @@ fn an_element_two_branches_gave_an_owner_and_a_name_or_another_owner_is_refused(
         ("an object without a name / a name taken there", object("object", "Q"), named("object", "x")),
         ("an object without a name / a name free there", object("object", "Q"), named("object", "Free")),
         ("its package removed / a name taken above", ungroup.clone(), named("inner object", "X")),
+        ("its package removed / a name free above", ungroup.clone(), named("inner object", "Free")),
         ("an association class without a name / a name taken there", joined("joined", "Q"), joined_named("joined", "X")),
+        ("an association class without a name / a name free there", joined("joined", "Q"), joined_named("joined", "Free")),
         ("the same with the Owner selector's command", owner("joined", "Q"), joined_named("joined", "X")),
         ("an association class's package removed / a name taken above", ungroup.clone(), joined_named("inner joined", "X")),
+        ("an association class's package removed / a name free above", ungroup.clone(), joined_named("inner joined", "Free")),
         ("a named class / another name", class("D", "Q"), class_named("D", "New")),
         ("a named class nested / another name", owner("D", "Moves"), class_named("D", "New")),
         ("a class's package removed / another name", ungroup.clone(), class_named("inner class", "New")),
@@ -1919,6 +1928,7 @@ fn an_element_two_branches_gave_an_owner_and_a_name_or_another_owner_is_refused(
         ("an association class without a name / the same to another package", joined("joined", "Q"), joined("joined", "R")),
         ("a dependency's class / the dependency to a class elsewhere", class("Client", "Q"), reconnect("source", "Moves")),
         ("a dependency's class / the dependency to another supplier", class("Client", "Q"), reconnect("target", "B")),
+        ("a dependency to another client / to another supplier", reconnect("source", "Moves"), reconnect("target", "B")),
     ];
     for ((n, (what, one, other)), from) in pairs.iter().enumerate().zip((40..).map(|n| 1u64 << 40 | n << 20)) {
         let branches = [format!("one-{n}"), format!("other-{n}")];
@@ -1940,8 +1950,10 @@ fn an_element_two_branches_gave_an_owner_and_a_name_or_another_owner_is_refused(
     // Anything else the other branch changes of the element merges, and so does the same move.
     let label = ("uml.relationship.rename", json!({ "relationship": o["needs"], "name": "uses" }));
     let classified = ("uml.object.set", json!({ "object": o["object"], "classifiers": [o["B"]] }));
+    let valued = ("uml.slot.set", json!({ "object": o["object"], "feature": "age", "values": ["43"] }));
     let pairs: Vec<(&str, Edit, Edit)> = vec![
         ("an object without a name / its classifier", object("object", "Q"), classified),
+        ("an object without a name / a value of it", object("object", "Q"), valued),
         ("an object without a name / the same move", object("object", "Q"), object("object", "Q")),
         ("a dependency's class / the dependency's label", class("Client", "Q"), label),
         ("a package removed / another object's name", ungroup, named("object", "Free")),

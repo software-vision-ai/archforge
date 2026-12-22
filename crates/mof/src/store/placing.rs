@@ -7,12 +7,13 @@
 //! - A list whose order changed, or that an element from another owner or list joined, is marked;
 //!   an element made in the command joins without a word, and removing one leaves the mark alone.
 //! - A list decided as a whole is marked whenever its entries, their order or anything held inside
-//!   one of them is not what it was before the command.
+//!   one of them is not what it was before the command. The mark takes in all that is inside it by
+//!   then, so that what an entry went through before it came here counts too.
 //! - The tree is marked when an element that may close a loop of owners got another.
 //!
 //! A store given no rules marks nothing: nobody merges what it holds.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::Arc;
 
 use super::{Obj, Op, Store};
@@ -65,8 +66,6 @@ impl Placing {
 struct Touched {
     /// The ops, by their place among the command's.
     ops: Vec<usize>,
-    /// The first place of the list an op reached.
-    from: u32,
     inserted: bool,
     /// Whether an entry was taken out, or changed its place.
     taken: bool,
@@ -128,9 +127,9 @@ impl Store {
                         }
                     }
                 }
-                Op::Insert { obj, prop, index, value } | Op::Remove { obj, prop, index, value } => {
+                Op::Insert { obj, prop, value, .. } | Op::Remove { obj, prop, value, .. } => {
                     let put = matches!(op, Op::Insert { .. });
-                    let touched = step.touch((*obj, *prop), at, *index);
+                    let touched = step.touch((*obj, *prop), at);
                     touched.inserted |= put;
                     touched.taken |= !put;
                     if let (Value::Ref(part), true) = (value, self.holds_parts(*prop)) {
@@ -140,8 +139,8 @@ impl Store {
                         step.was.entry(*part).or_insert(if put { None } else { Some((*obj, *prop)) });
                     }
                 }
-                Op::Move { obj, prop, from, to, value } => {
-                    let touched = step.touch((*obj, *prop), at, *from.min(to));
+                Op::Move { obj, prop, value, .. } => {
+                    let touched = step.touch((*obj, *prop), at);
                     touched.moved = true;
                     if let (Value::Ref(part), true) = (value, self.holds_parts(*prop)) {
                         touched.entries.push(*part);
@@ -149,7 +148,7 @@ impl Store {
                     }
                 }
                 Op::Reorder { obj, prop, .. } => {
-                    let touched = step.touch((*obj, *prop), at, 0);
+                    let touched = step.touch((*obj, *prop), at);
                     touched.moved = true;
                     touched.all = true;
                 }
@@ -194,7 +193,9 @@ impl Store {
             }
         }
         if marks_too {
-            self.changes_inside(step, ops, &mut why);
+            for list in self.changed_as_a_whole(step, ops) {
+                why.entry(Marked::List(list.0, list.1)).or_default().insert(self.all_inside(list).bytes());
+            }
         }
         for (of, what) in why {
             if step.marked.contains(&of) {
@@ -292,44 +293,25 @@ impl Store {
         values.iter().filter_map(Value::as_ref).enumerate().map(|(at, o)| (o, Rank::at(at))).filter(|(o, rank)| self.rank(*o) != Some(rank)).collect()
     }
 
-    /// Adds what the command changed inside each list decided as a whole.
-    fn changes_inside(&self, step: &Step, ops: &[Op], why: &mut BTreeMap<Marked, BTreeSet<[u8; 16]>>) {
-        let mut around: HashMap<Obj, Vec<List>> = HashMap::new();
-        let mut add = |at: List, own: Option<List>, what: &dyn Fn() -> Option<Digest>| {
-            if !self.is_alive(at.0) {
-                return;
-            }
-            let lists = around.entry(at.0).or_insert_with(|| self.whole_lists_around(at.0));
-            if lists.is_empty() && own.is_none() {
-                return;
-            }
-            let Some(what) = what() else { return };
-            for (obj, prop) in lists.iter().copied().chain(own) {
-                why.entry(Marked::List(obj, prop)).or_default().insert(what.bytes());
-            }
-        };
-        let slot = |(obj, prop): List| Digest::of("holds").with(&self.id_of(obj)).with(self.pname(prop).as_bytes());
+    /// The lists decided as a whole in which the command changed something, at any depth, each by the
+    /// list whose mark it has. What a value names as inside it ([`crate::places::Inside`]) is held in
+    /// the value's lists too.
+    fn changed_as_a_whole(&self, step: &Step, ops: &[Op]) -> BTreeSet<List> {
+        let whole = |(owner, prop): List| (self.is_list(prop) && self.rules.of(prop) == ListRule::Whole).then(|| (owner, self.rules.marked_as(prop)));
+        let mut found = BTreeSet::new();
+        let mut open = Vec::new();
         for (at, was) in &step.slots {
-            add(*at, None, &|| {
-                let now = self.single(at.0, at.1).ok()?;
-                (now != *was).then(|| self.with_value(slot(*at), &now))
-            });
+            if self.is_alive(at.0) && self.single(at.0, at.1).is_ok_and(|now| now != *was) {
+                open.push(at.0);
+            }
         }
         for (at, touched) in &step.lists {
-            let own = (self.rules.of(at.1) == ListRule::Whole).then_some(*at);
-            add(*at, own, &|| {
-                let now = self.slice(at.0, at.1).ok()?;
-                let from = first_changed(now, touched, ops)?;
-                let entries = now.get(from..).unwrap_or_default();
-                Some(entries.iter().fold(slot(*at).with(&(from as u64).to_be_bytes()), |d, value| self.with_value(d, value)))
-            });
+            if self.is_alive(at.0) && self.slice(at.0, at.1).is_ok_and(|now| self.list_changed(at.1, now, touched, ops)) {
+                found.extend(whole(*at));
+                open.push(at.0);
+            }
         }
-    }
-
-    /// The lists decided as a whole `obj` is held in, at any depth. What a value names as inside it
-    /// ([`crate::places::Inside`]) is held in the value's lists too.
-    fn whole_lists_around(&self, obj: Obj) -> Vec<List> {
-        let (mut found, mut seen, mut open) = (Vec::new(), HashSet::new(), vec![obj]);
+        let mut seen = HashSet::new();
         while let Some(at) = open.pop() {
             if !seen.insert(at) {
                 continue;
@@ -338,13 +320,93 @@ impl Store {
             for by in self.rules.named_inside(holder.map(|(_, prop)| prop)) {
                 open.extend(self.referring(at).filter(|(_, prop)| *prop == by).map(|(source, _)| source));
             }
-            let Some((owner, prop)) = holder else { continue };
-            if self.is_list(prop) && self.rules.of(prop) == ListRule::Whole {
-                found.push((owner, prop));
+            if let Some(list) = holder {
+                found.extend(whole(list));
+                open.push(list.0);
             }
-            open.push(owner);
         }
         found
+    }
+
+    /// Whether a list, which holds `now`, is not what it was before `ops`.
+    fn list_changed(&self, prop: PropId, now: &[Value], touched: &Touched, ops: &[Op]) -> bool {
+        // Values only put in, or only taken out, leave another list.
+        if !touched.moved && touched.inserted != touched.taken {
+            return true;
+        }
+        let mut was = now.to_vec();
+        for op in touched.ops.iter().rev().filter_map(|at| ops.get(*at)) {
+            match op {
+                Op::Insert { index, .. } if (*index as usize) < was.len() => _ = was.remove(*index as usize),
+                Op::Remove { index, value, .. } if *index as usize <= was.len() => was.insert(*index as usize, value.clone()),
+                Op::Move { from, to, .. } if (*from.max(to) as usize) < was.len() => {
+                    let value = was.remove(*to as usize);
+                    was.insert(*from as usize, value);
+                }
+                Op::Reorder { old, .. } => was.clone_from(old),
+                _ => {}
+            }
+        }
+        self.as_seen(prop, now) != self.as_seen(prop, &was)
+    }
+
+    /// The values of the list `prop` in the order anyone may see: a list without order in the order
+    /// of its entries' ids, whatever order it has in memory.
+    fn as_seen<'v>(&self, prop: PropId, values: &'v [Value]) -> Vec<&'v Value> {
+        let mut values: Vec<&Value> = values.iter().collect();
+        if self.rules.of(prop) == ListRule::NoOrder {
+            values.sort_by_key(|value| value.as_ref().map(|o| self.uuid_of(o)));
+        }
+        values
+    }
+
+    /// All that is inside `list`, and the lists that share its mark, as it is now: at any depth,
+    /// whoever put it there and when. A slot or a list that holds nothing is left out.
+    fn all_inside(&self, (owner, list): List) -> Digest {
+        let mut digest = Digest::of("inside");
+        let (mut seen, mut open) = (HashSet::new(), Vec::new());
+        for list in self.rules.marked_with(list) {
+            digest = self.with_held(digest, (owner, list), &mut seen, &mut open);
+        }
+        while let Some(part) = open.pop() {
+            // An empty word, which no class is called, so what follows is the next element.
+            digest = digest.with(&[]).with(&self.id_of(part));
+            let stored = self.reg.class.get(part.0 as usize).and_then(|class| self.universe.info(*class)).map(|info| &info.stored);
+            for prop in stored.into_iter().flatten() {
+                digest = self.with_held(digest, (part, *prop), &mut seen, &mut open);
+            }
+        }
+        digest
+    }
+
+    /// Adds what one slot or list holds, and to `open` the elements that are inside it and not among
+    /// those `seen`.
+    fn with_held(&self, digest: Digest, (obj, prop): List, seen: &mut HashSet<Obj>, open: &mut Vec<Obj>) -> Digest {
+        let mut add = |digest: Digest, value: &Value| {
+            if let Some(part) = value.as_ref() {
+                let held_in = || self.held_by(part).flatten().map(|(_, prop)| prop);
+                if (self.holds_parts(prop) || self.rules.named_inside(held_in()).any(|by| by == prop)) && seen.insert(part) {
+                    open.push(part);
+                }
+            }
+            self.with_value(digest, value)
+        };
+        let named = |count: usize| {
+            let own = self.universe.prop(prop);
+            let class = own.and_then(|p| self.universe.class(p.owner)).map_or("", |c| &c.name);
+            digest.with(class.as_bytes()).with(own.map_or("", |p| &p.name).as_bytes()).with(&(count as u64).to_be_bytes())
+        };
+        if !self.is_list(prop) {
+            return match self.single(obj, prop) {
+                Ok(Value::Null) | Err(_) => digest,
+                Ok(value) => add(named(1), &value),
+            };
+        }
+        match self.slice(obj, prop).unwrap_or_default() {
+            [] => digest,
+            values if self.rules.of(prop) == ListRule::NoOrder => self.as_seen(prop, values).into_iter().fold(named(values.len()), add),
+            values => values.iter().fold(named(values.len()), add),
+        }
     }
 
     fn with_value(&self, digest: Digest, value: &Value) -> Digest {
@@ -363,7 +425,9 @@ impl Store {
 
     /// What the rules take for granted, checked wherever tests run: every list a command writes was
     /// given a rule, what a single property holds never gets another holder, and what moves without
-    /// a mark of the tree stands inside no element of its own class or of one it holds.
+    /// a mark of the tree stands inside no element of its own class or of one it holds in a list. An
+    /// element a single property holds, such as the class a template parameter stands for, goes
+    /// nowhere, so no loop is closed by its going there.
     #[cfg(feature = "testing")]
     fn check_rules(&self, step: &Step) {
         if self.rules.is_empty() {
@@ -380,7 +444,8 @@ impl Store {
             assert!(self.is_list(was.1) && self.is_list(now.1), "what {} held went to {}", self.pname(was.1), self.pname(now.1));
             if self.is_leaf(*part) {
                 let class = |o: Obj| self.reg.class.get(o.0 as usize).copied();
-                let holds: HashSet<_> = self.subtree(*part).unwrap_or_default().into_iter().filter_map(class).collect();
+                let moves = |o: &Obj| self.held_by(*o).flatten().is_some_and(|(_, prop)| self.is_list(prop));
+                let holds: HashSet<_> = self.subtree(*part).unwrap_or_default().into_iter().filter(moves).filter_map(class).collect();
                 let mut above = Some(now.0);
                 while let Some(o) = above {
                     assert!(class(o).is_none_or(|c| !holds.contains(&c)), "{} may close a loop of owners", self.pname(now.1));
@@ -418,37 +483,11 @@ impl Store {
 }
 
 impl Step {
-    fn touch(&mut self, list: List, op: usize, from: u32) -> &mut Touched {
-        let touched = self.lists.entry(list).or_insert_with(|| Touched { from, ..Touched::default() });
+    fn touch(&mut self, list: List, op: usize) -> &mut Touched {
+        let touched = self.lists.entry(list).or_default();
         touched.ops.push(op);
-        touched.from = touched.from.min(from);
         touched
     }
-}
-
-/// The first place at which a list, which holds `now`, is not what it was before `ops`; none when it
-/// is what it was.
-fn first_changed(now: &[Value], touched: &Touched, ops: &[Op]) -> Option<usize> {
-    let from = touched.from as usize;
-    // Values only put in, or only taken out, leave another list.
-    if !touched.moved && touched.inserted != touched.taken {
-        return Some(from);
-    }
-    let mut was = now.to_vec();
-    for op in touched.ops.iter().rev().filter_map(|at| ops.get(*at)) {
-        match op {
-            Op::Insert { index, .. } if (*index as usize) < was.len() => _ = was.remove(*index as usize),
-            Op::Remove { index, value, .. } if *index as usize <= was.len() => was.insert(*index as usize, value.clone()),
-            Op::Move { from, to, .. } if (*from.max(to) as usize) < was.len() => {
-                let value = was.remove(*to as usize);
-                was.insert(*from as usize, value);
-            }
-            Op::Reorder { old, .. } => was.clone_from(old),
-            _ => {}
-        }
-    }
-    let same = now.iter().zip(&was).take_while(|(a, b)| a == b).count();
-    (same < now.len() || same < was.len()).then_some(same)
 }
 
 #[cfg(test)]

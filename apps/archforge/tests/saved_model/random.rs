@@ -222,8 +222,8 @@ fn step(line: &Line, dice: &Dice, kind: usize, fresh: &str, o: &Named) -> Option
 /// about one in three a step of the history. Says what it did in `log`.
 fn act(line: &mut Line, dice: &Dice, focus: &[usize], names: &mut u64, o: &Named, log: &mut Vec<String>) {
     let history = match dice.roll(16) {
-        0 | 1 => Some(line.s.undo().ok().map(|_| "undo".to_string())),
-        2 => Some(line.s.redo().ok().map(|_| "redo".to_string())),
+        0 | 1 => Some(line.watched(|s| s.undo().ok()).0.map(|_| "undo".to_string())),
+        2 => Some(line.watched(|s| s.redo().ok()).0.map(|_| "redo".to_string())),
         3 => {
             line.save();
             Some(Some("save".to_string()))
@@ -247,7 +247,7 @@ fn act(line: &mut Line, dice: &Dice, focus: &[usize], names: &mut u64, o: &Named
         if command.starts_with("uml.package-") || command == "uml.relationship.reconnect" {
             p["expected_revision"] = json!({ "history": line.s.history(), "revision": line.s.revision() });
         }
-        if line.s.execute(command, &p).is_ok() {
+        if line.watched(|s| s.execute(command, &p).is_ok()).0 {
             log.push(format!("{}: {command} {p}", line.branch));
             return;
         }

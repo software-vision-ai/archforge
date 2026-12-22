@@ -52,6 +52,7 @@ const PARTS: &[Part] = &[Part {
     listed: &[],
     reserved: &[],
     lists: LISTS,
+    shared: &[],
     leaves: LEAVES,
     inside: &[],
     methods: METHODS,
@@ -71,7 +72,7 @@ const LISTS: &[(PropId, ListRule)] = &[
     (ASSOCIATION_OWNED_END, ListRule::Whole),
 ];
 
-/// The classes whose elements never stand inside anything they hold.
+/// The classes whose elements never stand inside anything they hold in a list.
 const LEAVES: &[ClassId] = &[CLASS, PROPERTY, OPERATION, PARAMETER, GENERALIZATION, ASSOCIATION, COMMENT, LITERAL_INTEGER, LITERAL_UNLIMITED_NATURAL];
 
 /// The fake notation's control methods (ADR 0006), which the shell's tests answer with a job of

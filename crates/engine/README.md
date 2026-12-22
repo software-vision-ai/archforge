@@ -14,7 +14,8 @@ command areas.
 **Binding rules.** The forge command-registry standard: dotted area-and-verb ids, parameters
 documented one line per key (`key: type = default, range or choices; meaning`, or `key: type?; meaning` for a key that may be left out, which then reaches the handler as absent, so a set command can keep what it is not given) and refused centrally
 when unknown or out of bounds, enabled predicates with shared reasons, one undo step per command or
-gesture, no step for view-only changes, failures that change nothing. Deviations from the binding:
+gesture, no step for view-only changes or for a gesture that ends where it began, whose next call
+starts a step of its own, failures that change nothing. Deviations from the binding:
 handlers get `Ctx` (document and view), not the session; `enabled` gets `Facts` and returns a shared
 `&'static str`; each notation builds its own `Registry`; parameters have a sixth type, `integer`
 (a float with no fraction counts); never-crash: every call into the notation's code runs guarded, a

@@ -9,16 +9,19 @@ use std::sync::Arc;
 use archforge_engine::{CommandError, Ctx, Document, Options, Params, Registry, Session, View, always, cmd};
 use archforge_mof::places::{Inside, ListRule, ListRules, Mark, Rank, before};
 use archforge_mof::toy::{self, *};
-use archforge_mof::{ClassId, Delta, Invalid, Marked, Obj, PropId, Store, Value, meta::Property};
+use archforge_mof::{ClassId, Delta, Invalid, Marked, Obj, PropId, Store, Uuid, Value, meta::Property};
 use serde_json::{Value as Json, json};
 
 const ADDITIONS: [PropId; 4] = [PACKAGE_PACKAGED_ELEMENT, CLASS_OWNED_ATTRIBUTE, CLASS_OWNED_OPERATION, CLASS_GENERALIZATION];
 const NO_ORDER: [PropId; 2] = [ELEMENT_OWNED_COMMENT, CLASS_FEATURE];
 const WHOLE: [PropId; 5] =
-    [OPERATION_OWNED_PARAMETER, ENUMERATION_OWNED_LITERAL, ASSOCIATION_OWNED_END, ASSOCIATION_MEMBER_END, COMMENT_ANNOTATED_ELEMENT];
+    [OPERATION_OWNED_PARAMETER, ENUMERATION_OWNED_LITERAL, ASSOCIATION_MEMBER_END, ASSOCIATION_OWNED_END, COMMENT_ANNOTATED_ELEMENT];
+/// The lists without a mark of their own, each with the one whose mark says what happened to it.
+const SHARED: [(PropId, PropId); 1] = [(ASSOCIATION_OWNED_END, ASSOCIATION_MEMBER_END)];
 const HOLDERS: [ClassId; 2] = [PACKAGE, CLASS];
 
-/// The toy's rules: a class a package or nothing holds counts as inside what has it as its type.
+/// The toy's rules: a class a package or nothing holds counts as inside what has it as its type, and
+/// an association's two lists of ends share one mark.
 fn rules() -> ListRules {
     let of = |lists: &[PropId], rule| lists.iter().map(move |list| (*list, rule)).collect::<Vec<_>>();
     let leaves = [
@@ -39,6 +42,7 @@ fn rules() -> ListRules {
         leaves,
         [Inside { by: TYPED_ELEMENT_TYPE, held_in: PACKAGE_PACKAGED_ELEMENT }],
     )
+    .sharing(SHARED)
 }
 
 fn store() -> Store {
@@ -69,6 +73,7 @@ fn mark(st: &Store, owner: Obj, list: PropId) -> Option<Mark> {
 /// All a store keeps, gone objects' ranks included.
 #[derive(Debug, PartialEq, Clone)]
 struct State {
+    ids: BTreeMap<Obj, Uuid>,
     objects: BTreeMap<Obj, BTreeMap<PropId, Vec<Value>>>,
     held: BTreeMap<Obj, Option<(Obj, PropId)>>,
     ranks: BTreeMap<Obj, Rank>,
@@ -80,10 +85,11 @@ fn many(st: &Store, prop: PropId) -> bool {
 }
 
 fn state(st: &Store) -> State {
-    let mut out = State { objects: BTreeMap::new(), held: BTreeMap::new(), ranks: BTreeMap::new(), marks: BTreeMap::new() };
+    let mut out = State { ids: BTreeMap::new(), objects: BTreeMap::new(), held: BTreeMap::new(), ranks: BTreeMap::new(), marks: BTreeMap::new() };
     out.marks.extend(st.mark(Marked::Tree).map(|mark| (Marked::Tree, mark)));
     for o in st.alive() {
         let stored = &st.universe().info(st.class_of(o).unwrap()).unwrap().stored;
+        out.ids.insert(o, st.uuid(o).unwrap());
         let values = |p| if many(st, p) { st.list(o, p).unwrap() } else { vec![st.get(o, p).unwrap()] };
         out.objects.insert(o, stored.iter().map(|p| (*p, values(*p))).collect());
         out.held.insert(o, st.container(o).unwrap());
@@ -93,10 +99,16 @@ fn state(st: &Store) -> State {
     out
 }
 
-/// Everything in `values`, held at any depth or counting as held.
+/// Everything in `values`, held at any depth or counting as held, each element by its id and the
+/// entries of a list without order by theirs.
 fn inside(st: &Store, state: &State, prop: PropId, values: &[Value], seen: &mut HashSet<Obj>, out: &mut Vec<String>) {
-    for value in values {
-        out.push(format!("{prop:?} {value}"));
+    let id = |value: &Value| value.as_ref().map(|o| state.ids[&o]);
+    let mut values = values.to_vec();
+    if NO_ORDER.contains(&prop) {
+        values.sort_by_key(id);
+    }
+    for value in &values {
+        out.push(format!("{prop:?} {}", id(value).map_or_else(|| value.to_string(), |id| id.to_string())));
         let Some(part) = value.as_ref() else { continue };
         let counts = prop == TYPED_ELEMENT_TYPE && state.held[&part].is_none_or(|(_, list)| list == PACKAGE_PACKAGED_ELEMENT);
         if (st.universe().prop(prop).unwrap().is_composite || counts) && seen.insert(part) {
@@ -105,6 +117,16 @@ fn inside(st: &Store, state: &State, prop: PropId, values: &[Value], seen: &mut 
             }
         }
     }
+}
+
+/// All that is inside the lists of `o` that have the mark of `list`, itself among them.
+fn marked_with(st: &Store, state: &State, o: Obj, list: PropId) -> Vec<String> {
+    let mut out = Vec::new();
+    for list in [list].into_iter().chain(SHARED.iter().filter(|(_, with)| *with == list).map(|(shares, _)| *shares)) {
+        let values = state.objects.get(&o).and_then(|lists| lists.get(&list)).cloned().unwrap_or_default();
+        inside(st, state, list, &values, &mut HashSet::new(), &mut out);
+    }
+    out
 }
 
 /// Checks what the command that led from `was` to `now` did to ranks and marks, worked out again
@@ -137,7 +159,7 @@ fn check(st: &Store, was: &State, now: &State) {
                     assert_eq!(before((&a.0, a.1), (&b.0, b.1)), Ordering::Less, "{name} of {o}: {values:?}");
                 }
             }
-            let expected = if NO_ORDER.contains(list) {
+            let expected = if NO_ORDER.contains(list) || SHARED.iter().any(|(shares, _)| shares == list) {
                 false
             } else if ADDITIONS.contains(list) {
                 let old: Vec<Obj> = earlier.iter().filter_map(Value::as_ref).filter(|p| parts.contains(p)).collect();
@@ -145,12 +167,7 @@ fn check(st: &Store, was: &State, now: &State) {
                 let joined = parts.iter().any(|p| !old.contains(p) && was.held.get(p).is_some_and(Option::is_some));
                 joined || old != stayed
             } else {
-                let all = |state: &State, values: &[Value]| {
-                    let mut out = Vec::new();
-                    inside(st, state, *list, values, &mut HashSet::new(), &mut out);
-                    out
-                };
-                all(was, &earlier) != all(now, values)
+                marked_with(st, was, *o, *list) != marked_with(st, now, *o, *list)
             };
             let at = Marked::List(*o, *list);
             assert_eq!(was.marks.get(&at) != now.marks.get(&at), expected, "{name} of {o}: {earlier:?} to {values:?}");
@@ -175,6 +192,15 @@ impl Rng {
 
 /// One edit at random; an edit the store refuses changes nothing.
 fn random_edit(rng: &mut Rng, st: &mut Store) -> Result<(), Invalid> {
+    let kind = rng.below(10);
+    edit_of(kind, rng, st)
+}
+
+/// The kinds of edit that make nothing and remove nothing.
+const IN_PLACE: [usize; 4] = [4, 5, 7, 8];
+
+/// One edit of a kind at random.
+fn edit_of(kind: usize, rng: &mut Rng, st: &mut Store) -> Result<(), Invalid> {
     let of = |st: &Store, class| -> Vec<Obj> { st.alive().filter(|o| st.class_of(*o).ok() == Some(class)).collect() };
     let one = |rng: &mut Rng, st: &Store, class| rng.pick(&of(st, class));
     let parts: [(ClassId, PropId, ClassId); 11] = [
@@ -193,7 +219,7 @@ fn random_edit(rng: &mut Rng, st: &mut Store) -> Result<(), Invalid> {
     let (owner, list, class) = parts[rng.below(parts.len())];
     let Some(owner) = one(rng, st, owner) else { return Ok(()) };
     let length = st.list(owner, list)?.len();
-    match rng.below(10) {
+    match kind {
         0..=3 => {
             let part = st.create(class)?;
             st.insert(owner, list, rng.below(length + 1) as u32, Value::Ref(part))?;
@@ -278,8 +304,133 @@ fn random_commands_keep_every_place_and_mark_what_they_must() {
             assert_eq!(state(&st), *was, "seed {seed}");
         }
     }
-    let all: BTreeSet<Option<PropId>> = ADDITIONS.iter().chain(&WHOLE[..4]).map(|p| Some(*p)).chain([None]).collect();
+    let all: BTreeSet<Option<PropId>> = ADDITIONS.iter().chain(&WHOLE[..3]).map(|p| Some(*p)).chain([None]).collect();
     assert_eq!(marked, all, "every kind of list and the tree got a mark");
+}
+
+/// One mark says one content. Two branches that change different things and then take the same steps
+/// have one mark for a list decided as a whole only where all that is inside it is the same, whatever
+/// an entry went through before it came there: a merge would else mix the two.
+#[test]
+fn two_branches_with_one_mark_have_one_content() {
+    let (mut same, mut different) = (0, 0);
+    for seed in 1..200u64 {
+        let mut rng = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
+        let mut st = store();
+        st.create(PACKAGE).unwrap();
+        for _ in 0..60 {
+            command(&mut st, |st| _ = random_edit(&mut rng, st));
+        }
+        let was = state(&st);
+        let together = rng.0;
+        let [one, other] = [1, 2].map(|side| {
+            let mut own = Rng(rng.0.wrapping_mul(side * 2 + 1) | 1);
+            let mut deltas = Vec::new();
+            for _ in 0..1 + own.below(3) {
+                let kind = IN_PLACE[own.below(IN_PLACE.len())];
+                deltas.extend(command(&mut st, |st| _ = edit_of(kind, &mut own, st)));
+            }
+            // From here on both take the same steps, on the same elements while both have them.
+            let mut rng = Rng(together);
+            for _ in 0..12 {
+                deltas.extend(command(&mut st, |st| _ = random_edit(&mut rng, st)));
+            }
+            let now = state(&st);
+            let said: BTreeMap<(Obj, PropId), (Option<Mark>, Vec<String>)> = now
+                .objects
+                .keys()
+                .flat_map(|o| WHOLE.map(|list| (*o, list)))
+                .filter(|(o, list)| now.objects[o].contains_key(list) && SHARED.iter().all(|(shares, _)| shares != list))
+                .map(|(o, list)| ((o, list), (now.marks.get(&Marked::List(o, list)).copied(), marked_with(&st, &now, o, list))))
+                .collect();
+            for delta in deltas.iter().rev() {
+                st.apply(&Store::invert(delta)).unwrap();
+            }
+            assert_eq!(state(&st), was);
+            said
+        });
+        for (list, (mark, content)) in &one {
+            let Some((theirs, their_content)) = other.get(list) else { continue };
+            assert!(mark != theirs || content == their_content, "seed {seed}, {list:?}: {content:?} and {their_content:?}");
+            let changed = was.marks.get(&Marked::List(list.0, list.1)).copied() != *mark;
+            same += usize::from(mark == theirs && changed);
+            different += usize::from(mark != theirs);
+        }
+    }
+    assert!(same > 100 && different > 100, "{same} changed alike and {different} changed differently");
+}
+
+/// What an entry brings along is in the mark of the list it comes to: two branches that each change
+/// another of two parameters and then both move the two to one operation, whose own marks went with
+/// the operations they came from, have two marks for it. So has a value two elements in a list name,
+/// and what two entries hold in lists of their own.
+#[test]
+fn what_an_entry_brings_along_is_in_the_mark() {
+    let mut st = store();
+    let class = st.create(CLASS).unwrap();
+    let operations: Vec<Obj> = (0..3).map(|at| made(&mut st, class, CLASS_OWNED_OPERATION, OPERATION, at)).collect();
+    let parameters = [0, 1].map(|n| made(&mut st, operations[n], OPERATION_OWNED_PARAMETER, PARAMETER, 0));
+    let comments = parameters.map(|p| made(&mut st, p, ELEMENT_OWNED_COMMENT, COMMENT, 0));
+    let types = [st.create(CLASS).unwrap(), st.create(CLASS).unwrap()];
+    let to = operations[2];
+    let changes: [&dyn Fn(&mut Store, usize); 3] = [
+        &|st, n| st.set(parameters[n], NAMED_ELEMENT_NAME, Value::str("new")).unwrap(),
+        &|st, n| st.set(comments[n], COMMENT_BODY, Value::str("new")).unwrap(),
+        &|st, n| st.set(types[n], NAMED_ELEMENT_NAME, Value::str("new")).unwrap(),
+    ];
+    for (what, change) in changes.iter().enumerate() {
+        let marks = [Some(0), Some(1), None, None].map(|n| {
+            let mut deltas = Vec::new();
+            deltas.extend(n.and_then(|n| command(&mut st, |st| change(st, n))));
+            for (n, parameter) in parameters.into_iter().enumerate() {
+                deltas.extend(command(&mut st, |st| {
+                    st.set(parameter, TYPED_ELEMENT_TYPE, Value::Ref(types[n])).unwrap();
+                    st.push(to, OPERATION_OWNED_PARAMETER, Value::Ref(parameter)).unwrap();
+                }));
+            }
+            deltas.extend(command(&mut st, |st| operations[..2].iter().for_each(|o| _ = st.destroy(*o).unwrap())));
+            let mark = mark(&st, to, OPERATION_OWNED_PARAMETER).unwrap();
+            deltas.iter().rev().for_each(|delta| st.apply(&Store::invert(delta)).unwrap());
+            mark
+        });
+        assert_eq!(marks[2], marks[3], "the same steps alone");
+        assert_eq!(marks[..3].iter().map(|m| format!("{m:?}")).collect::<BTreeSet<_>>().len(), 3, "change {what}");
+    }
+}
+
+/// Lists that are one thing only together have one mark: a change of one of an association's lists
+/// of ends, or of what is inside them, marks the member ends, so two branches that each change
+/// another meet. A list without order inside an entry is the same in whatever order it is kept.
+#[test]
+fn lists_that_share_a_mark_are_marked_as_one() {
+    let mut st = store();
+    let association = st.create(ASSOCIATION).unwrap();
+    let ends = [0, 1].map(|at| made(&mut st, association, ASSOCIATION_OWNED_END, PROPERTY, at));
+    let first = mark(&st, association, ASSOCIATION_MEMBER_END);
+    assert!(first.is_some());
+    let steps: [&dyn Fn(&mut Store); 3] = [
+        &|st| st.set(ends[0], NAMED_ELEMENT_NAME, Value::str("whole")).unwrap(),
+        &|st| st.move_item(association, ASSOCIATION_OWNED_END, 0, 1).unwrap(),
+        &|st| st.move_item(association, ASSOCIATION_MEMBER_END, 0, 1).unwrap(),
+    ];
+    let mut seen = BTreeSet::from([format!("{first:?}")]);
+    for step in steps {
+        let delta = command(&mut st, step).unwrap();
+        assert!(seen.insert(format!("{:?}", mark(&st, association, ASSOCIATION_MEMBER_END))));
+        assert_eq!(mark(&st, association, ASSOCIATION_OWNED_END), None, "it has no mark of its own");
+        st.apply(&Store::invert(&delta)).unwrap();
+    }
+    let class = st.create(CLASS).unwrap();
+    let operation = made(&mut st, class, CLASS_OWNED_OPERATION, OPERATION, 0);
+    let parameter = made(&mut st, operation, OPERATION_OWNED_PARAMETER, PARAMETER, 0);
+    for at in 0..2 {
+        made(&mut st, parameter, ELEMENT_OWNED_COMMENT, COMMENT, at);
+    }
+    let before = mark(&st, operation, OPERATION_OWNED_PARAMETER);
+    st.move_item(parameter, ELEMENT_OWNED_COMMENT, 0, 1).unwrap();
+    assert_eq!(mark(&st, operation, OPERATION_OWNED_PARAMETER), before, "nobody sees that order");
+    let rules = ListRules::new([(CLASS_FEATURE, ListRule::Additions)], [], []).sharing([(CLASS_FEATURE, CLASS_OWNED_ATTRIBUTE)]);
+    assert_eq!([CLASS_FEATURE, CLASS_OWNED_ATTRIBUTE].map(|list| rules.of(list)), [ListRule::Whole; 2], "lists that share are decided as a whole");
 }
 
 /// An addition takes a place of its own and touches nothing else; putting it in, or taking it out,
@@ -361,8 +512,16 @@ fn move_attribute(ctx: &mut Ctx<'_, Store, NoView>, p: &Params) -> Result<Json, 
     Ok(Json::Null)
 }
 
+fn name_parameters(ctx: &mut Ctx<'_, Store, NoView>, p: &Params) -> Result<Json, CommandError> {
+    let to = p.str("to").filter(|to| !to.is_empty()).map_or(Value::Null, Value::str);
+    let all: Vec<Obj> = ctx.doc.alive().filter(|o| ctx.doc.class_of(*o).ok() == Some(PARAMETER)).collect();
+    all.into_iter().try_for_each(|o| ctx.doc.set(o, NAMED_ELEMENT_NAME, to.clone())).map_err(|e| CommandError::new(e.to_string()))?;
+    Ok(Json::Null)
+}
+
 /// A gesture that ends where it began is no step, and leaves no rank and no mark behind either: the
-/// project would be saved with them, and another branch's change of that order refused.
+/// project would be saved with them, and another branch's change of that order refused. So is one
+/// that changes several elements and brings each back.
 #[test]
 fn a_gesture_back_to_its_start_leaves_no_place_and_no_mark() {
     let mut st = store();
@@ -370,13 +529,27 @@ fn a_gesture_back_to_its_start_leaves_no_place_and_no_mark() {
     for at in 0..3 {
         made(&mut st, class, CLASS_OWNED_ATTRIBUTE, PROPERTY, at);
     }
-    let specs = [cmd!("attribute.move", "Move", &["Edit"], None, "from: integer; from\nto: integer; to", always, move_attribute)];
+    let operation = made(&mut st, class, CLASS_OWNED_OPERATION, OPERATION, 0);
+    for at in 0..2 {
+        made(&mut st, operation, OPERATION_OWNED_PARAMETER, PARAMETER, at);
+    }
+    let specs = [
+        cmd!("attribute.move", "Move", &["Edit"], None, "from: integer; from\nto: integer; to", always, move_attribute),
+        cmd!("parameters.name", "Name", &["Edit"], None, "to: string; to", always, name_parameters),
+    ];
     let mut session: Session<Store, NoView> = Session::new(Registry::new(specs.into()).unwrap(), st, 1, Options::default());
     let was = state(session.doc());
     session.mark_saved().unwrap();
     session.execute("attribute.move", &json!({ "from": 0, "to": 1, "coalesce": "drag" })).unwrap();
     assert!(session.is_dirty() && state(session.doc()).marks != was.marks);
     session.execute("attribute.move", &json!({ "from": 1, "to": 0, "coalesce": "drag" })).unwrap();
+    assert!(!session.is_dirty() && !session.can_undo());
+    assert_eq!(state(session.doc()), was);
+    for to in ["x", "y"] {
+        session.execute("parameters.name", &json!({ "to": to, "coalesce": "nudge" })).unwrap();
+        assert!(session.is_dirty() && state(session.doc()).marks != was.marks);
+    }
+    session.execute("parameters.name", &json!({ "to": "", "coalesce": "nudge" })).unwrap();
     assert!(!session.is_dirty() && !session.can_undo());
     assert_eq!(state(session.doc()), was);
 }

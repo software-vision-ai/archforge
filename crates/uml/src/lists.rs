@@ -63,8 +63,13 @@ pub const LISTS: &[(PropId, ListRule)] = &[
     (template_signature::PARAMETER, ListRule::Whole),
 ];
 
-/// The classes whose elements never stand inside anything they hold. A package, a class, an
-/// interface and an association class may hold others of their kind; a class not named here counts
+/// An association's three lists of ends say one thing together: which ends it has, which of them it
+/// owns and which of those one can navigate to, where an end that is a whole must not be.
+pub const SHARED: &[(PropId, PropId)] =
+    &[(association::OWNED_END, association::MEMBER_END), (association::NAVIGABLE_OWNED_END, association::MEMBER_END)];
+
+/// The classes whose elements never stand inside anything they hold in a list. A package, a class,
+/// an interface and an association class may hold others of their kind; a class not named here counts
 /// as one that may.
 pub const LEAVES: &[ClassId] = &[
     ABSTRACTION,

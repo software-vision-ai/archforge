@@ -227,6 +227,59 @@ impl Notation for Sketch {
 /// A project of ER and the sketch notation.
 static BOTH: &[&dyn Notation] = &[&archforge_er::ErNotation, &Sketch];
 
+/// Boxes nudged out and back in one gesture leave the model as it was, the route of the line between
+/// them with its mark among it, so no undo step stays and another branch's route of that line would
+/// not meet this one. The step before the gesture is still the one undo takes back.
+#[test]
+fn boxes_nudged_out_and_back_leave_no_step_and_no_mark() {
+    let mut s = NOTATIONS.new_project_session("Commerce", ids(0)).unwrap();
+    let sales = id(&mut s, "uml.package.add", json!({ "name": "Sales" }));
+    let d = id(&mut s, "diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": sales, "name": "Sales" }));
+    let [order, line] = ["Order", "Line"].map(|name| id(&mut s, "uml.class.add", json!({ "package": sales, "name": name })));
+    let boxes = [(&order, 0), (&line, 400)].map(|(class, x)| id(&mut s, "diagram.place", json!({ "diagram": d, "element": class, "x": x, "y": 0 })));
+    let has = id(&mut s, "uml.association.add", json!({ "from": order, "to": line }));
+    let edge = id(&mut s, "diagram.connect", json!({ "diagram": d, "element": has, "source": boxes[0], "target": boxes[1] }));
+    s.execute("diagram.route", &json!({ "edge": edge, "points": [{ "x": 200, "y": 300 }] })).unwrap();
+    s.mark_saved().unwrap();
+    let (tables, junctions) = NOTATIONS.storage();
+    let rows_now = |s: &Session| rows::snapshot(s.doc(), &tables, &junctions).unwrap();
+    let (before, label) = (rows_now(&s), s.undo_label().map(str::to_string));
+    let nudge = |s: &mut Session, dx: i32| s.execute("diagram.move", &json!({ "nodes": boxes, "dx": dx, "dy": 0, "coalesce": "nudge" })).unwrap();
+    nudge(&mut s, 1);
+    assert_ne!(rows_now(&s).order.marks, before.order.marks, "the route went along, and it is marked");
+    nudge(&mut s, -1);
+    assert_eq!(rows_now(&s), before);
+    assert_eq!((s.is_dirty(), s.undo_label().map(str::to_string)), (false, label.clone()));
+    for dx in [1, 1] {
+        nudge(&mut s, dx);
+    }
+    s.undo().unwrap();
+    assert_eq!((rows_now(&s), s.is_dirty(), s.undo_label().map(str::to_string)), (before, false, label), "only the gesture");
+}
+
+/// A data type with a class or an interface for a template parameter goes into a class or an
+/// interface, and that closes no loop of owners, though the parameter's own element is of the
+/// owner's class: a parameter keeps the element that stands for it, and nothing goes into that one.
+#[test]
+fn a_data_type_with_a_classifier_for_a_parameter_nests_in_one() {
+    for kind in ["class", "interface"] {
+        let mut s = NOTATIONS.new_project_session("Commerce", ids(0)).unwrap();
+        let sales = id(&mut s, "uml.package.add", json!({ "name": "Sales" }));
+        let add = |s: &mut Session, kind: &str, name: &str| id(s, &format!("uml.{kind}.add"), json!({ "package": sales, "name": name }));
+        let [owner, other] = ["Order", "Line"].map(|name| add(&mut s, kind, name));
+        let list = add(&mut s, "data-type", "List");
+        let parameter = id(&mut s, "uml.template-parameter.add", json!({ "classifier": list, "name": "T", "kind": kind }));
+        id(&mut s, "uml.classifier.set-owner", json!({ "classifier": list, "owner": owner }));
+        let at = |st: &Store, id: &str| st.by_uuid(Uuid::parse(id).unwrap()).unwrap();
+        let st = s.doc();
+        assert_eq!(st.container(at(st, &list)).unwrap().map(|(o, _)| uuid(st, o)), Some(owner));
+        let element = st.get(at(st, &parameter), archforge_uml::template_parameter::OWNED_PARAMETERED_ELEMENT).unwrap().as_ref().unwrap();
+        let element = uuid(st, element);
+        let refused = s.execute("uml.classifier.set-owner", &json!({ "classifier": other, "owner": element })).unwrap_err();
+        assert!(refused.to_string().contains("is the template parameter T of List"), "{refused}");
+    }
+}
+
 fn id(s: &mut Session, cmd: &str, p: Json) -> String {
     let out = s.execute(cmd, &p).unwrap_or_else(|e| panic!("{cmd} {p}: {e}"));
     out.value["id"].as_str().unwrap_or_default().to_string()

@@ -371,6 +371,12 @@ fn coalescing_merges_only_into_the_step_the_previous_call_made() {
     s.execute("item.move", &json!({ "from": 1, "to": 0, "coalesce": "back" })).unwrap();
     assert!(!s.is_dirty());
     assert_eq!(names(&s), ["B", "C", "A"]);
+    // Going on after that is a step of its own: undone, only the gesture is taken back.
+    s.execute("item.move", &json!({ "from": 0, "to": 2, "coalesce": "back" })).unwrap();
+    s.execute("item.move", &json!({ "from": 1, "to": 0, "coalesce": "back" })).unwrap();
+    s.undo().unwrap();
+    assert!(!s.is_dirty(), "the step before the gesture stayed its own");
+    assert_eq!(names(&s), ["B", "C", "A"]);
     // A save in between breaks the chain too.
     s.execute("item.move", &json!({ "from": 0, "to": 1, "coalesce": "s" })).unwrap();
     s.mark_saved().unwrap();

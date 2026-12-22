@@ -1778,6 +1778,17 @@ fn normalize(ops: &[Op]) -> Vec<Op> {
     out
 }
 
+/// Whether `ops` only set values, in whatever order, and leave each as it was: several elements
+/// dragged out and back.
+fn sets_all_back(ops: &[Op]) -> bool {
+    let mut slots: HashMap<(Obj, PropId), (&Value, &Value)> = HashMap::new();
+    for op in ops.iter().filter(|op| !matches!(op, Op::Placed(_))) {
+        let Op::Set { obj, prop, old, new } = op else { return false };
+        slots.entry((*obj, *prop)).and_modify(|(_, last)| *last = new).or_insert((old, new));
+    }
+    slots.values().all(|(first, last)| first == last)
+}
+
 impl archforge_engine::Document for Store {
     type Delta = Delta;
 
@@ -1808,7 +1819,7 @@ impl archforge_engine::Document for Store {
     }
 
     fn is_empty(delta: &Delta) -> bool {
-        normalize(&delta.0).is_empty()
+        normalize(&delta.0).is_empty() || sets_all_back(&delta.0)
     }
 
     fn weight(delta: &Delta) -> usize {

@@ -146,7 +146,7 @@ back a deleted conversation (`chat.rs:1535-1570`). What Dolt gives us, measured:
 | `DOLT_RESET('--hard')` | Affects only the branch of that connection |
 | `dolt_log` on a branch | That branch's own line. 1,500 commits filtered and paged: about 48 ms including client start-up |
 | `dolt_branches` | Names, heads and a `dirty` column, which counts any uncommitted table, a chat table included |
-| `dolt_diff` on a list table | Inserting at the front reports every later position as modified; a list of parts has no table, and an addition to it is one row of `model_part` |
+| `dolt_diff` on a list table | Inserting at the front reports every later position as modified; a list without order, a tag's, has no positions, and an entry of it is one row; a list of parts has no table, and an addition to it is one row of `model_part` |
 | `dolt_diff` after a column was added | Every row reports modified, changed or not |
 | `DOLT_BRANCH('-m')` and `'-D'` on `main` | Refused: it is the default branch |
 | `DOLT_BRANCH('-d', name)` | Refused while any other session is on the branch, by its database or by a checkout, and only then unless merged. `-D` skips both; no flag skips only the second (measured on 2.7.7, and so in 2.7.5's source) |

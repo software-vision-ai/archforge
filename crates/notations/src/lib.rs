@@ -46,10 +46,11 @@ pub struct Part {
     pub listed: &'static [Listed],
     /// The names that mean more than a name in one place ([`Notations::claims`]).
     pub reserved: &'static [Reserved],
-    /// What two branches may do to each of its lists its commands write, the classes whose elements
-    /// never stand inside anything they hold, and what counts as inside what names it
-    /// ([`Notations::list_rules`]).
+    /// What two branches may do to each of its lists its commands write, the lists that share the
+    /// mark of another, the classes whose elements never stand inside anything they hold in a list,
+    /// and what counts as inside what names it ([`Notations::list_rules`]).
     pub lists: &'static [(PropId, ListRule)],
+    pub shared: &'static [(PropId, PropId)],
     pub leaves: &'static [ClassId],
     pub inside: &'static [Inside],
     /// The control methods its notation answers through the shell's agent hook (ADR 0006), listed
@@ -79,6 +80,7 @@ const SHARED: &[Part] = &[
         listed: &[],
         reserved: &[],
         lists: archforge_core::lists::LISTS,
+        shared: &[],
         leaves: archforge_core::lists::LEAVES,
         inside: &[],
         methods: &[],
@@ -97,6 +99,7 @@ const SHARED: &[Part] = &[
         listed: archforge_diagram::claims::LISTED,
         reserved: &[],
         lists: archforge_diagram::lists::LISTS,
+        shared: &[],
         leaves: archforge_diagram::lists::LEAVES,
         inside: &[],
         methods: &[],
@@ -119,6 +122,7 @@ const ER_AND_UML: &[Part] = &[
         listed: &[],
         reserved: &[],
         lists: archforge_er::lists::LISTS,
+        shared: &[],
         leaves: archforge_er::lists::LEAVES,
         inside: &[],
         // ER answers no control method of its own.
@@ -137,6 +141,7 @@ const ER_AND_UML: &[Part] = &[
         listed: &[],
         reserved: archforge_uml::claims::RESERVED,
         lists: archforge_uml::lists::LISTS,
+        shared: archforge_uml::lists::SHARED,
         leaves: archforge_uml::lists::LEAVES,
         inside: archforge_uml::lists::INSIDE,
         methods: archforge_uml::methods::METHODS,
@@ -500,6 +505,7 @@ impl Notations {
             self.parts().flat_map(|n| n.leaves).copied(),
             self.parts().flat_map(|n| n.inside).copied(),
         )
+        .sharing(self.parts().flat_map(|n| n.shared).copied())
     }
 
     /// Refused when any of `diagrams` is of a kind none of the notations knows, naming them all.
