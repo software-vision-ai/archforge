@@ -485,8 +485,8 @@ fn every_node_list_refusal_carries_its_reason_typed() {
 /// typed beside the unchanged English, under the parameter each is about: a line between elements
 /// with no relationship, one the diagram's kind does not connect, one that lacks an end, a box at
 /// either end that does not show that end, and one shown already; a note's link from a box that
-/// shows an element, to itself, to what no note links to, onto another diagram and twice, the last
-/// through `diagram.connect` too; and a
+/// shows an element, to itself, to what no note links to, onto another diagram and twice, to itself
+/// and twice through `diagram.connect` too; and a
 /// label on a note's link or of a slot a label shows already (AR-515).
 #[test]
 fn every_connect_link_and_label_rule_carries_its_reason_typed() {
@@ -525,15 +525,16 @@ fn every_connect_link_and_label_rule_carries_its_reason_typed() {
     let not_note = Reason::NotA { kind: commands::NOTE, name: "A".into() };
     check(&mut s, "diagram.link-note", link(&sm.a, &sm.b), "note", not_note, "only a note links");
     let itself = Reason::Itself { relationship: commands::NOTE_LINK, kind: commands::NOTE };
-    check(&mut s, "diagram.link-note", link(&sm.note, &sm.note), "target", itself, "does not link to itself");
+    check(&mut s, "diagram.link-note", link(&sm.note, &sm.note), "target", itself.clone(), "does not link to itself");
     for (target, english) in [(&second, "not to another note"), (&sm.anchor, "not to another link"), (&sm.diagram, "to a node or an edge")] {
         check(&mut s, "diagram.link-note", link(&sm.note, target), "target", Reason::NotLinkable, english);
     }
     check(&mut s, "diagram.link-note", link(&sm.note, &c_in_other), "target", Reason::TargetOtherDiagram, "in another diagram");
     let again = Reason::Again { relationship: commands::NOTE_LINK };
     check(&mut s, "diagram.link-note", link(&sm.note, &sm.a), "target", again.clone(), "linked to it already");
-    // A line with no element is a note's link too, from either end (AR-1000).
+    // A line with no element is a note's link too, from either end (AR-1000), and to itself (AR-1004).
     let anchor = |source: &str, target: &str| json!({ "diagram": sm.diagram, "source": source, "target": target });
+    check(&mut s, "diagram.connect", anchor(&sm.note, &sm.note), "target", itself, "does not link to itself");
     check(&mut s, "diagram.connect", anchor(&sm.note, &sm.a), "target", again.clone(), "linked to it already");
     check(&mut s, "diagram.connect", anchor(&sm.a, &sm.note), "target", again, "linked to it already");
     let label = |edge: &str| json!({ "edge": edge, "kind": "general" });
