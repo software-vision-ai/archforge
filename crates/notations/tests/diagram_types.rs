@@ -218,7 +218,7 @@ fn a_type_tag_has_one_id_in_every_project() {
     assert_eq!(tag_id(here.doc(), "object"), Some(object), "made again under the same id");
 }
 
-/// A diagram two type tags list, as a merge of two type changes leaves it, is reported as the
+/// A diagram two type tags list, as rows edited in the database may leave it, is reported as the
 /// project opens, as its kind's notation's problem (AR-956): the diagram, the tags in the order of
 /// its kind's types, and its words. Until its type is set it reads as the first of those types;
 /// setting its type lists it by one tag and mends it.
@@ -230,7 +230,7 @@ fn a_diagram_two_type_tags_list_is_reported_as_the_project_opens() {
     let (tables, junctions) = NOTATIONS.storage();
     let mut st = NOTATIONS.store(ids(1 << 40)).unwrap();
     rows::restore(&mut st, &state(s.doc()), &tables, &junctions).unwrap();
-    // As a merge leaves it: the package tag lists Orders too.
+    // As no command leaves it: the package tag lists Orders too.
     let tag = |st: &Store, key: &str| st.by_uuid(tag_id(st, key).unwrap()).unwrap();
     let (d, package, object) = (st.by_uuid(Uuid::parse(&orders).unwrap()).unwrap(), tag(&st, "package"), tag(&st, "object"));
     st.push(package, archforge_core::tag::ELEMENT, archforge_mof::Value::Ref(d)).unwrap();

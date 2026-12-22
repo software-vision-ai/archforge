@@ -48,6 +48,7 @@ must not hold, though one whose object is gone may be taken again; handles never
 | `Reflect`, `Slabs` | what generated code implements; `Slabs::duplicate` is the copy `freeze` takes |
 | `Op`, `Delta`, `Invalid`, `Problem`, `Value`, `Uuid` | the data; `Op::obj`, the object a change is to |
 | `schema::{Table, Column, Junction}` | the storage schema a metamodel's generated code describes, as data for the project crate |
+| `claims::{Claims, Claim, Key, Listed}` | what may exist once in a model, as data for the project crate, so that a merge of two branches keeps it: names by `NameKind`, an element told apart by a `Key` of several parts, an entry of the lists a mark marks |
 | `rows::built_here` | feature `testing`: how many times rows were built on the calling thread, for tests of which thread builds them |
 | `toy` | feature `testing`: a twenty-metaclass metamodel in the generated shape, for tests; `tests/toy.xmi` is the same metamodel as XMI, and the generator's fidelity test proves they agree |
 

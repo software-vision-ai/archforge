@@ -50,7 +50,8 @@ The project database today holds three kinds of table (`crates/project/src/model
 
 - `settings`: key–value, the project's own (`format`, `name`, `created_by`, `created_at`,
   `model_schema`);
-- `model_tables`: the generated tables rows have gone to;
+- `model_tables`, `model_part` and `model_claim`: the generated tables rows have gone to, the
+  elements those rows are of, and what may exist once among them (`crates/project/src/held.rs`);
 - the generated model tables (`core_*`, `uml_*`, `er_*`, diagram tables) and their list tables,
   described by the metamodels' generated code and fingerprinted (`EARLIER_MODELS`). Each is made
   when rows first go there; one missing table reads as empty.
@@ -59,8 +60,8 @@ The chat tables are a **fourth kind: the project's own, hand-written, not genera
 model fingerprint**. Reasons:
 
 - They are not model elements. They are not undone with the model, not part of a notation, and not
-  written by the "replace every model row" writer (`write_model` deletes and re-inserts every model
-  table on each write; chat rows are only appended or updated in place).
+  written by the model's writer (`write_model` brings every model table to the rows the model has;
+  chat rows are only appended or updated in place).
 - Keeping them out of the fingerprint means a chat-schema change never makes the model look like
   "another model", and a model change never touches chat.
 

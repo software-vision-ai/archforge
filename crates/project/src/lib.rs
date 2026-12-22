@@ -18,11 +18,13 @@ mod chat;
 mod creation;
 mod description;
 mod error;
+mod held;
 mod model;
 mod saving;
 mod sessions;
 mod time;
 mod versions;
+mod writing;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

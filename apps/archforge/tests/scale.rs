@@ -37,7 +37,7 @@ fn a_project_with_er_and_uml_tables() {
     // Every notation's tables: the core's, the diagrams', ER's and all of UML's.
     let universe = archforge_notations::NOTATIONS.universe().unwrap();
     let (tables, junctions) = archforge_notations::NOTATIONS.storage();
-    let schema = ModelSchema::new(&universe, tables, junctions).unwrap();
+    let schema = ModelSchema::new(&universe, tables, junctions, &archforge_notations::NOTATIONS.claims()).unwrap();
     println!("tables {} lists {}", schema.tables().len(), schema.junctions().len());
     let t = Instant::now();
     let project = Project::create(&dolt, &opts, &base.join("Projects"), "Scale", "test", &timestamp(1_761_670_800)).unwrap();

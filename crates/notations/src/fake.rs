@@ -47,6 +47,8 @@ const PARTS: &[Part] = &[Part {
     tables: TABLES,
     junctions: JUNCTIONS,
     name_kind: |_| Some(NameKind::Group("")),
+    claims: &[],
+    listed: &[],
     methods: METHODS,
 }];
 

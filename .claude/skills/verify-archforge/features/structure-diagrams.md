@@ -224,9 +224,10 @@ folder so the steps are part of the proof.
 - A diagram's type is not its kind: the kind stays `uml.structure`, and an ER diagram's `type` is
   null. A diagram made without a type is a class diagram in no tag; one given a type, class
   included, is in the `archforge.diagram-type.<type>` tag of the Model, which stays once made,
-  under an id fixed by its type. Two branches retyping one diagram apart merge into a diagram two
-  tags list, which reads as the first in class, package, object order and is reported as the
-  project opens (AR-956; covered by `saved_model.rs`, not shown in the window).
+  under an id fixed by its type. A merge of two branches that retype one diagram apart is refused.
+  A diagram two tags list in rows edited by hand reads as the first in class, package, object order
+  and is reported as the project opens (AR-956; covered by `saved_model.rs`, not shown in the
+  window).
 - New diagram's kind cards keep their old ids, `workspace.new-diagram.type.<kind>`; the type cards
   are `workspace.new-diagram.diagram-type.<type>`.
 - Properties shows the open diagram only while nothing is selected: press Escape on the canvas

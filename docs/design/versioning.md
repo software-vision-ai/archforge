@@ -63,9 +63,30 @@ Short file names: `lib.rs` is `crates/ui-egui/src/lib.rs` unless a path says oth
   after 300 ms of quiet (`apps/archforge/src/projects.rs`, `write_waiting`). A model that can't be
   turned into rows fails like a write: it stays waiting with the reason, Save and closing say it, and it
   is tried again with the next change or Save.
-- `Project::write_model` replaces every row of every model table in one transaction, with no commit
-  (`crates/project/src/model.rs:247-312`). The same rows written again leave `dolt_status` empty
-  (`crates/project/tests/model.rs`; measured).
+- `Project::write_model` compares the model's rows with those its tables hold and writes the ones that
+  differ in one transaction, with no commit (`crates/project/src/writing.rs`). The same rows written
+  again write nothing and leave `dolt_status` empty (`crates/project/tests/model.rs`).
+- With them it writes two tables that make a merge in Dolt whole or refused
+  (`crates/project/src/held.rs`): `model_part`, one row for every element, which every reference to an
+  element and every list's owner is a foreign key to, with a digest of the element's owner and claim;
+  and `model_claim`, one row for everything that may exist once, such as a name in its owner or a
+  diagram's type. A merge that would keep a reference to an element the other branch removed, or two
+  of what may exist once, is refused, and so is one of an element to which one branch gave another
+  owner and the other a name or yet another owner, a name that changes only in case among them: the
+  digest holds a claimed name as spelled, while the claim ignores case. `CALL DOLT_MERGE` over a
+  connection that commits each statement then changes nothing. `dolt merge` on the command line
+  stays in progress until `dolt merge --abort`: until then the project does not open, or opens with
+  half-merged rows, and after it both branches are as they were.
+- The rows are written with the database's foreign key checks off, after a look at the whole model that
+  every element a row refers to is there: with them on, the database looks for the rows that refer to
+  each row that goes, which took seconds for a large removal.
+- A table first used since the last version is removed again with its last row, and its name from
+  `model_tables`, so an edit and its undo leave nothing unsaved.
+- Whether the project is unsaved is what a Save would commit, the working set against the last
+  version: what a failed Save left staged counts for nothing (`dolt_diff_summary` is read when
+  anything is staged). An empty model table the last version lacks and `model_tables` does not
+  name, which a failed write left, is taken away by that write or, when it could not, by the next
+  preparation of the model.
 - So the Dolt working set is the current work.
 
 ### Save
@@ -88,7 +109,7 @@ One line of commits, four kinds:
 |---|---|---|---|
 | Dolt's root | The server's own identity | `Initialize data repository` (measured) | none |
 | Creation | `Archforge` | `Create the project` | `settings` (`crates/project/src/lib.rs:369-376`) |
-| **Save** | `Archforge` | `Saved <time>` | Every changed table but the chat tables: model and list tables (diagrams and skills included), `model_tables`, `settings` |
+| **Save** | `Archforge` | `Saved <time>` | Every changed table but the chat tables: model and list tables (diagrams and skills included), `model_part`, `model_claim`, `model_tables`, `settings` |
 | Chat | `Archforge chat`, `chat@localhost` | `Chat N: turn n`, `Conversations kept…` | The seven chat tables, and `settings` when the format raise is its only change (`crates/project/src/chat.rs:915-932`) |
 
 `prepare_model` runs after the creation commit (`projects.rs:298`), so no commit holds a model before the
@@ -120,7 +141,7 @@ back a deleted conversation (`chat.rs:1535-1570`). What Dolt gives us, measured:
 | `DOLT_BRANCH('-m')` and `'-D'` on `main` | Refused: it is the default branch |
 | `DOLT_BRANCH('-d', name)` | Refused while any other session is on the branch, by its database or by a checkout, and only then unless merged. `-D` skips both; no flag skips only the second (measured on 2.7.7, and so in 2.7.5's source) |
 | Trigger on a branch | Not visible from `main`'s `information_schema` |
-| A new branch at `HEAD` before the first Save | Holds only what the creation commit holds: no `model_tables`, no fingerprint |
+| A new branch at `HEAD` before the first Save | Holds only what the creation commit holds: no `model_tables`, `model_part` or `model_claim`, no fingerprint |
 
 What `read_model` (`model.rs:318-394`) must change to read history:
 
@@ -685,7 +706,7 @@ Checks against what exists:
 | No changes | Working changes | "No changes since the last version." Save version… disabled, with the reason in its tooltip |
 | Nothing unsaved: the status bar says Saved (an untouched new project, or nothing changed since the last version) | ⌘S, File ▸ Save, an agent's save without a description | No version is made and the host is not asked. Text still being typed, or a failed save or write, is not Saved, so ⌘S keeps the text or tries again. A save with a description is still the host's to decide (AR-383, AR-413) |
 | Text typed and not yet kept (a skill's text before its typing pauses or refused, a description being typed or refused) | Working changes, status bar, chip, the close and quit questions, shown or parked | Unsaved work, never "No changes": Working changes lists what was kept, the status bar says Unsaved changes, and with nothing listed Save version… is off with "What you're typing isn't kept yet" |
-| Unsaved only in `settings` or `model_tables` (an upgrade, a table first used) | Working changes, status bar | Working changes lists nothing; the status bar keeps Unsaved changes, and ⌘S saves them. Save version… stays disabled |
+| Unsaved only in `settings` or `model_tables` (an upgrade) | Working changes, status bar | Working changes lists nothing; the status bar keeps Unsaved changes, and ⌘S saves them. Save version… stays disabled |
 | A branch with no version | Compare | That branch is not offered as a side of a comparison |
 | Identical pair | Compare | "These two versions are the same." |
 | Restoring a version equal to current work | Details, banner | Not offered; found only when it runs: "This version is the same as your current work." No version is made |

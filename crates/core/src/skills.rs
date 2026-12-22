@@ -10,6 +10,7 @@
 use std::collections::{BTreeSet, HashMap};
 
 use archforge_engine::{CommandError, CommandSpec, Ctx, Facts, Params, Reason, View, cmd};
+use archforge_mof::claims::{Claim, Key};
 use archforge_mof::{ClassId, Invalid, Obj, PropId, Store, TypeRef, Uuid, Value};
 use serde_json::{Value as Json, json};
 
@@ -450,6 +451,10 @@ pub fn first_duplicate(store: &Store) -> Option<SkillProblem> {
     }
     None
 }
+
+/// A skill's name is one for its subject, or for the model where it has none: what a merge of two
+/// branches keeps of [`first_duplicate`].
+pub const CLAIMS: &[Claim] = &[Claim { of: "skill name", classes: &[SKILL], key: &[Key::OneOrNone(skill::SUBJECT), Key::Name] }];
 
 // Commands.
 
