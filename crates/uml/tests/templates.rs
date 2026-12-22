@@ -479,6 +479,59 @@ fn a_binding_without_substitutions_keeps_the_last_parameter() {
     assert!(!alive(&s, &binding) && !alive(&s, &shop.repository));
 }
 
+/// A nested package that goes hands its template up, so a parameter of it named beside the package
+/// goes on its own, and is kept while a binding needs it (AR-1002).
+#[test]
+fn a_parameter_removed_with_the_nested_package_around_its_template_goes() {
+    let mut s = session();
+    let shop = shop(&mut s);
+    let inner = run(&mut s, "uml.package.add", json!({ "parent": shop.shop, "name": "inner" }));
+    let class = |s: &mut S, name: &str| run(s, "uml.class.add", json!({ "package": inner, "name": name }));
+    let (stock, outer) = (class(&mut s, "Stock"), class(&mut s, "Outer"));
+    let nested = run(&mut s, "uml.nested.add", json!({ "owner": outer, "kind": "class", "name": "Slot" }));
+    let parameter = |s: &mut S, of: &str, name: &str| run(s, "uml.template-parameter.add", json!({ "classifier": of, "name": name }));
+    let (t, u, v) = (parameter(&mut s, &stock, "T"), parameter(&mut s, &stock, "U"), parameter(&mut s, &nested, "V"));
+    one_step(&mut s, "element.remove", json!({ "ids": [inner, t] }));
+    assert!(!alive(&s, &inner) && !alive(&s, &t), "both named went");
+    assert_eq!(names(&mut s, &stock), ["U"], "the template moved up with the parameter not named");
+    s.undo().unwrap();
+    // A template inside a classifier that goes takes its parameters along.
+    one_step(&mut s, "element.remove", json!({ "ids": [inner, outer, v] }));
+    assert!(!alive(&s, &nested) && !alive(&s, &v) && alive(&s, &stock));
+    s.undo().unwrap();
+    // One a binding substitutes is refused, as it is without the package.
+    let bound = run(&mut s, "uml.class.add", json!({ "package": shop.shop, "name": "OrderStock" }));
+    let arguments = json!({ "T": shop.order, "U": shop.order });
+    run(&mut s, "uml.template-binding.add", json!({ "bound": bound, "template": stock, "arguments": arguments }));
+    let e = refused(&mut s, "element.remove", json!({ "ids": [inner, u] }));
+    assert!(e.contains("OrderStock binds U to Order"), "{e}");
+}
+
+/// A template that goes only because an association class goes with one of its ends takes its
+/// parameters along too: one named beside it is not held to the binding that goes with it, nor to a
+/// constraint its default would no longer meet (AR-1002).
+#[test]
+fn a_parameter_named_beside_a_template_an_association_class_takes_along_goes() {
+    let mut s = session();
+    let shop = shop(&mut s);
+    let inner = run(&mut s, "uml.package.add", json!({ "parent": shop.shop, "name": "inner" }));
+    let class = |s: &mut S, name: &str| run(s, "uml.class.add", json!({ "package": inner, "name": name }));
+    let [x, y, base, part, bound] = ["X", "Y", "Base", "Part", "Bound"].map(|n| class(&mut s, n));
+    let line = run(&mut s, "uml.association-class.add", json!({ "from": x, "to": y, "name": "Line" }));
+    let slot = run(&mut s, "uml.nested.add", json!({ "owner": line, "kind": "class", "name": "Slot" }));
+    let v = run(&mut s, "uml.template-parameter.add", json!({ "classifier": slot, "name": "V" }));
+    // Part is a Base through X alone.
+    run(&mut s, "uml.generalization.add", json!({ "specific": x, "general": base }));
+    run(&mut s, "uml.generalization.add", json!({ "specific": part, "general": x }));
+    let z = run(&mut s, "uml.template-parameter.add", json!({ "classifier": slot, "name": "Z", "constraint": base, "default": part }));
+    one_step(&mut s, "element.remove", json!({ "ids": [x, z] }));
+    assert!(!alive(&s, &line) && !alive(&s, &slot) && !alive(&s, &z) && alive(&s, &part));
+    s.undo().unwrap();
+    let binding = run(&mut s, "uml.template-binding.add", json!({ "bound": bound, "template": slot, "arguments": { "V": shop.order } }));
+    one_step(&mut s, "element.remove", json!({ "ids": [inner, x, v, z] }));
+    assert!(!alive(&s, &slot) && !alive(&s, &v) && !alive(&s, &binding) && alive(&s, &bound));
+}
+
 /// Every diagram that shows the template draws the same box: the content is the model's.
 #[test]
 fn the_signature_box_is_drawn_on_every_diagram_that_shows_the_template() {
