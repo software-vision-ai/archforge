@@ -191,9 +191,9 @@ impl fmt::Display for Error {
             Error::NotYours { path } => write!(f, "the project folder {} belongs to another user", path.display()),
             Error::Foreign { path, entry } => write!(f, "the project {} carries server settings ({entry}) Archforge does not use", path.display()),
             Error::NewerFormat { found, supported } => write!(f, "the project is in format {found}; this Archforge reads up to format {supported}"),
-            // The reason comes first: Home has two lines for it, which the path alone may fill.
+            // The reason comes first, so that Home's card says it before the long path.
             Error::OtherModel { path, found, expected } => {
-                write!(f, "it was made by another version of Archforge: {} holds model tables {found} where this one has {expected}", path.display())
+                write!(f, "it was made by another version of Archforge; {} holds model tables {found} where this one has {expected}", path.display())
             }
             Error::Damaged { path, why } => write!(f, "the project {} is damaged: {why}", path.display()),
             Error::ModelTooLarge { why } => write!(f, "the model is larger than Archforge reads: {why}"),

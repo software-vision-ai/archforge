@@ -10,7 +10,9 @@ Manual: `docs/manual/03-workspace.md`, `docs/manual/09-versions.md`.
 - SR-2: save; the project has no unsaved changes afterwards.
 - SR-3: close the project; Home's recent list shows it.
 - SR-4: reopen it from the recent list; model and layout are unchanged.
-- SR-5: undo the first use of a kind of element; nothing is left unsaved, also after reopening.
+- SR-5: a recent project that cannot be opened says why on a card at the window's foot, without
+  scrolling, in the list and in the gallery.
+- SR-6: undo the first use of a kind of element; nothing is left unsaved, also after reopening.
 
 ## How to get to it (user POV)
 
@@ -38,7 +40,11 @@ structure-diagrams batch; the diagram's id at hand as `D`.
   `document.inspect` until `"open": true`.
 - Compare (SR-4): read the diagram again into `after-reopen.json` and compare the two files'
   `result` objects: equal is PASS. `$V shot after-reopen` for the picture.
-- First use and undo (SR-5): in the saved project, add a kind of element that it does not have yet,
+- Refused opening (SR-5): with the project closed, rename its `project/.dolt` folder in the run's
+  HOME, `app_scroll` Home down and click its row. `$V app ui.inspect '{}'` lists `home.notice`
+  inside the window, and `$V shot` shows the reason on the card. `home.notice.close` takes the card
+  away, and so does Escape. Repeat after `home.recent.grid`, then rename the folder back.
+- First use and undo (SR-6): in the saved project, add a kind of element that it does not have yet,
   such as an enumeration (`$V exec uml.enumeration.add '{"package":"<id>","name":"Size"}'`), wait a
   second for it to be written, then `$V app engine.undo '{}'`: `document.inspect` shows
   `"unsaved": false`. Close and reopen as above: it still shows `"unsaved": false`, so the undone

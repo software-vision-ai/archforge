@@ -308,7 +308,9 @@ impl Shell {
             if ready {
                 // Not asked for just now, so the failure of one before it stays shown.
                 let (shown, idle) = (self.open_error.take(), self.opening.is_none());
+                let picker = self.picker_error.take();
                 self.open_path(&path);
+                self.picker_error = picker;
                 if idle && self.opening.is_some() {
                     self.holding.reopening = Some(path);
                 } else if self.open_error.is_some() {
@@ -337,6 +339,7 @@ impl Shell {
     /// opening's answer replaces what was shown, as before. `None` is a success.
     pub(crate) fn opened(&mut self, why: Option<String>) {
         let reopen = self.holding.reopening.take();
+        self.failures += u64::from(why.is_some());
         self.open_error = match (why, reopen) {
             (Some(why), Some(path)) => {
                 let name = self.state.recent.iter().find(|r| r.path == path).map_or_else(|| path.display().to_string(), |r| r.name.clone());

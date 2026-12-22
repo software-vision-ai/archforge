@@ -445,10 +445,10 @@ fn a_project_made_for_other_tables_is_refused() {
     c.query_drop("USE project").unwrap();
     c.query_drop("INSERT INTO settings (`key`, `value`) VALUES ('model_schema', '0123456789abcdef')").unwrap();
     // A fingerprint no earlier Archforge made: refused as it is, nothing added. The reason comes
-    // before the path, so that it shows where there is room for little of the sentence.
+    // before the path, so that Home's card says it first.
     let refused = project.prepare_model(&schema).expect_err("another Archforge's model");
     assert!(matches!(refused, Error::OtherModel { .. }));
-    assert!(refused.to_string().starts_with("it was made by another version of Archforge: "), "{refused}");
+    assert!(refused.to_string().starts_with("it was made by another version of Archforge; "), "{refused}");
     let tables: i64 = c.query_first("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'project'").unwrap().unwrap();
     assert_eq!(tables, 1, "only the settings");
     // An earlier Archforge's fingerprint over a project that has every table of its own, each case
