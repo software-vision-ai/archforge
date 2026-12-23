@@ -1171,8 +1171,8 @@ fn apart(store: &Store, objs: &[Obj], with: Vec<Obj>, classes: &[Obj]) -> Vec<Ob
 /// a generalization leaves its sets, and a set left with no member goes too, in the same step
 /// (AR-129, [`crate::generalization_sets::emptied_by`]). A template binding goes with its
 /// substitutions, and with its bound element or its template; a classifier a binding that stays
-/// uses as an argument is refused, naming the binding (AR-131,
-/// [`crate::bindings::argument_removal_problem`]). A classifier of an object that stays, and a
+/// uses as an argument, its own or a parameter's default, is refused, naming the binding (AR-131,
+/// AR-1012, [`crate::bindings::argument_removal_problem`]). A classifier of an object that stays, and a
 /// property an object's or a literal's slot holds a value of, stay, refused naming the objects, or
 /// else the literals, once every element named passes its own checks, while an empty slot goes
 /// before its property, in the same step (AR-948, [`crate::objects::removal_refusal`]); so does a

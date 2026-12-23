@@ -2687,7 +2687,9 @@ dependency nor a realization.
   binds the class already, directly or through other bindings: the canvas says why and draws
   nothing. Renaming a parameter or an argument changes the line's text and nothing else: the
   binding follows them. Deleting a class that a binding uses as an argument is refused, naming the
-  binding: change or remove that binding first. Deleting the class that binds deletes its
+  binding: change or remove that binding first. The same goes for a class that is a parameter's
+  default while a binding relies on it: give the parameter another default, or the binding an
+  argument, first. Deleting the class that binds deletes its
   bindings, and deleting a template deletes the bindings to it.
 
 <!-- picture: workspace-template-binding light | OrderRepository binds Repository: the dashed line labelled «bind» <T -> Order, Key -> Integer> selected, Properties showing the Binding with Bound element and Template, and Substitutions · 2 -->
