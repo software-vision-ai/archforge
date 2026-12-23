@@ -75,8 +75,8 @@ Short file names: `lib.rs` is `crates/ui-egui/src/lib.rs` unless a path says oth
   owner and the other a name or yet another owner, a name that changes only in case among them: the
   digest holds a claimed name as spelled, while the claim ignores case. `CALL DOLT_MERGE` over a
   connection that commits each statement then changes nothing. `dolt merge` on the command line
-  stays in progress until `dolt merge --abort`: until then the project does not open, or opens with
-  half-merged rows, and after it both branches are as they were.
+  stays in progress until `dolt merge --abort`: until then the branch is not opened, and after it both
+  branches are as they were.
 - What two branches add to one list merges. A list of parts has no table of its own: each element's row
   of `model_part` holds its owner and, in one cell, its place: the owner, the list and a rank. The
   entries of a list are read in the order of rank and id, so an addition changes no other row and both
@@ -97,6 +97,8 @@ Short file names: `lib.rs` is `crates/ui-egui/src/lib.rs` unless a path says oth
   fixed by the step (`Store::create_once`): the UML library and its metaclasses, a unique constraint
   made by a column's flag, and the relationship and the lines a mapping table is collapsed into. Two
   branches that take the step make one row.
+- A merge is judged before a branch with it is read (`crates/project/src/judge/`): on opening, on
+  switching, and on comparing with or branching from another branch. Section 8 says how.
 - The rows are written with the database's foreign key checks off, after a look at the whole model that
   every element a row refers to is there: with them on, the database looks for the rows that refer to
   each row that goes, which took seconds for a large removal.
@@ -562,6 +564,47 @@ conversations." Each Dolt branch has its own working set, so unsaved work needs 
   (`check_branch_settings`) and reads the target's diagram kinds raw, as an opening does: a branch
   holding kinds no notation knows, or whose kinds cannot be read, is refused with nothing written
   to it (AR-761, after AR-394's first decision).
+
+### Merges made on the command line
+
+Archforge has no merge of its own. A person can bring branches together with `dolt merge`, with the
+project closed. The rows of section 1 make such a merge whole or refused as long as the two branches
+have one newest common version. Branches that merged each other before can have several. Dolt then
+compares with a version it makes up of them, in which a clash is settled without a word, so a change
+can get lost or a removed element come back although Dolt reports nothing (AR-1024).
+
+- **Judging (AR-995).** Before a branch is read, Archforge looks at every merge it comes from that was
+  not looked at before. One with several newest common versions is worked out again from the real
+  versions, in memory (`judge/again.rs`). The common versions are merged one after the other, each
+  time from their own common versions, and then the two sides. An element is *open* when its rows
+  clash among the common versions or a reference to or from it breaks there. The merge is taken when
+  every open element is alike on both sides, nothing else clashes, no reference breaks, and the rows
+  of the model and the settings are the ones Dolt stored. So nothing rests on how Dolt makes its
+  version up. Conversations are not judged.
+- **Not taken.** A bad merge, one that cannot be worked out again (other columns, an unknown table,
+  more than two parents), a merge that is not finished, and a history with a version missing, which is
+  what `dolt clone --depth` leaves. The branch stays as it is and says why, in the lines the app has
+  for a project or a branch that does not open. What Dolt could not read is told apart from a bad
+  merge: it gives no commands and is not remembered.
+- **The way back** (`judge/way_back.rs`). A version is good when neither it nor one it comes from is a
+  bad merge. The message goes back to the first good version on the way from the newest one, always by
+  the first parent. It first makes a branch, `kept-` and eight characters of the version, of every other
+  good version right before one that is not good, so following it leaves no good version on no branch.
+  A branch of that name that holds the version and opens needs no command; one that does not makes
+  the new one take a free name. Then the person goes on with one of the branches and makes there again
+  what only the others have. Merging them once more is not the way out: marks, places and ids differ
+  though the elements look alike.
+- **What is remembered.** The file `judged` in the project folder holds the number of the rule and the
+  newest commits whose whole history is good, 64 at most. It is outside the database, so no merge
+  touches it, and a commit never changes, so an entry never becomes wrong. Without it everything is
+  judged again. A cut copy that carries it opens as long as it names the copy's newest version.
+- **What it costs.** A history that was looked at costs one short query on opening. A merge with
+  several common versions is worked out once, which reads whole versions.
+- **Only `dolt merge`.** A squash merge, a cherry-pick, a rebase, a revert, an amended version and
+  `dolt_squash_history()` drop or rewrite the history the judging looks at. They are not supported and
+  not noticed (decided by the owner on 2026-12-23). A merge Archforge makes itself one day is a normal
+  one and is judged before it is made.
+- **While the project is open** a merge made by hand is written over by the next write (AR-1028).
 
 ### Names
 

@@ -44,9 +44,9 @@ digest holds a claimed name as spelled, so a rename that changes only the case m
 (UML's package Types is known by its name exactly), while the claim ignores case. A name nothing
 claims, as a dependency's, is in neither: no rule reads it with the owner, so its rename and a move
 merge. These tables and the three below are made with the first preparation, written with the model's
-rows, and part of its fingerprint. A merge refused on Dolt's command line stays in progress until `dolt merge --abort`:
-until then the project does not open, or opens with half-merged rows, and after it both branches are
-as they were.
+rows, and part of its fingerprint. A merge refused on Dolt's command line stays in progress until
+`dolt merge --abort`: until then the branch is not opened, and after it both branches are as they
+were.
 
 What two branches add to one list merges (AR-995). A list of parts has no table: an element's row of
 `model_part` names its owner and holds its place in one cell, the owner, the list and a rank among
@@ -71,6 +71,26 @@ add what rests on an element neither changed merge. The notations say what rests
 (`archforge_mof::claims::Rest`). Nothing is read from the two tables into a model, but they are looked
 at as a project opens: a rest that is missing or wrong, or names an anchor that is not there as it is
 now, is damage, since a later merge would take what it must refuse.
+
+All of this holds where two branches have one newest common version. Branches that merged each other
+before can have several, and Dolt then compares with a version it makes up of them, which may lose a
+change without a word. So Archforge judges the merges a branch comes from before it reads the branch
+(`src/judge/`, AR-995): on opening, on switching, on comparing with another branch and on making a
+branch from one. A merge with several newest common versions is worked out again in memory, from the
+versions themselves: the common versions one after the other and then the two sides, row by row and
+cell by cell. An element the common versions clash on has to be alike on both sides, nothing else may
+clash, no reference may break, and the rows have to be the ones Dolt stored. Anything else is not
+taken, a merge that cannot be worked out again among it (`Error::BadMerge`). The branch stays as it
+is, and the error gives the commands that take the merge back: a branch for each good version that
+would be on none, then the reset. A merge with one common version is taken as Dolt made it. A merge
+that is not finished (`Error::MergeUnfinished`) and a history that was cut, as by a shallow clone
+(`Error::HistoryCut`), are refused as well. What could not be read is an error of its own
+(`Error::MergesUnchecked`), told apart by where it failed and never by the words of an error, and says
+nothing of the merge. The database is only read. What is good is remembered in the file `judged` in
+the project folder, outside the database so that no merge touches it: the number of the rule, and the
+newest commits whose whole history is good, 64 at most. Lost or damaged, it costs the time to judge
+again. Only `dolt merge` is covered. A squash merge, a cherry-pick, a rebase, a revert, an amended
+version and `dolt_squash_history()` leave no merge to look at, are not supported, and are not noticed.
 
 A write compares the model's rows with those the tables hold and writes only the ones that differ,
 all of them or none. A table of which more rows go or change than stay, once they are many, is
@@ -114,6 +134,7 @@ model.
 | `ModelSchema::{new, tables, junctions, fingerprint, references}` | a model's tables and list tables, with what may exist once in them and what two branches may do to each list (a rule the tables cannot hold is refused); `references`: each column that refers to an element, after its table |
 | `Project::{prepare_model, write_model, read_model, has_unsaved, commit}` | the model's tables; a model larger than `read_model` reads back is refused as it is written; Save commits every changed table but the conversations' |
 | `Project::{save_version, save_with, save_with_steps}`, `Saved`, `SaveFailure`, `AfterFailure` | Save, saying the new version or, when it failed, whether a version exists all the same; `save_with` takes the commit step and `save_with_steps` the staging too, so a test can fail them or lose their reply |
+| `Project::check_history`, `Looked` | refuses a branch that comes from a merge not to be trusted, an unfinished one or a cut history, reading only; what was looked at: the versions, the merges with several newest common versions, and those of them whose common versions clash. All that reads another branch or a version of one asks it first, and `prepare_model` does for the current one; `read_model` does not |
 | `Project::check_branch_settings` | what `check_branch` checks first, writing nothing: the branch's database is usable, its settings read cleanly, and it holds no triggers, procedures or events |
 | `Project::{unknown_diagram_kinds, branch_named}`, `MOST_UNKNOWN_KINDS` | the kinds of a branch's diagrams outside the known ones, at most `MOST_UNKNOWN_KINDS`, read raw from `diagram_diagram.kind` on every shape it has had, as UTF-8 text whatever its character set and cut to 256 bytes, before the project is prepared and writing nothing (no table, no diagrams; a generated `kind` is damaged, as the shape check finds it; held while a rename is unclear); the branch a stored name means, only looked up: what a host checks before an opening writes anything |
 | `Project::discard` | `pub fn discard(&self, now: &str) -> Result<(), Error>`: Don't save; the conversations are kept, and this session's change links go back to their state at the last save |
@@ -126,8 +147,12 @@ model.
 | `FORMAT`, `EXTENSION`, `DATABASE`, `MARKER` | the format written and read, the folder's extension, the database, the unfinished marker |
 | `Error` | one enum; every variant names the value it is about |
 
+**Features.** `testing`: steps for tests to halt, fail or look, among them `fail_judging` and
+`judging_goes_well`, which make one read of the judging fail (`JudgingFault`).
+
 **Tests.** `tests/project.rs`, `tests/model.rs` and `tests/chat.rs` (the conversations) against a real dolt 2.6 or later. They run on macOS and Linux;
-the Windows run is still to be done.
+the Windows run is still to be done. Merges and the judging of them are tested with real models in
+`apps/archforge/tests/saved_model/`.
 
 **Non-goals.** The Open screen and the recent list; the chat panel and the agent runtimes' private
 folders.

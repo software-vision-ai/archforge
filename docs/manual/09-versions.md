@@ -7,8 +7,8 @@ as it stood at one moment, with a line that says what it is, kept in the project
 This chapter explains what a version is, how to save one, how to
 [look back at one](#look-back-at-a-version) and come back to your work, how to
 [see what changed](#see-what-changed) between two of them, how to
-[restore one](#restore-a-version), and how to try something out on a
-[branch](#work-on-branches) of its own.
+[restore one](#restore-a-version), how to try something out on a [branch](#work-on-branches) of its
+own, and how to [bring two branches together](#bring-branches-together-on-the-command-line).
 
 ## Current work and versions
 
@@ -556,8 +556,10 @@ A *branch* is a separate line of work in the same project. *A branch keeps its o
 unsaved work and conversations.* Use one to try out an idea without touching the work you share,
 and switch back whenever you like. Every project starts with one branch, `main`.
 
-*Branches can't be merged yet*: work on one branch doesn't reach another. To see how two branches
-differ, [compare](#choose-what-to-compare) with the other branch's latest version.
+*Branches can't be merged yet* in Archforge: work on one branch doesn't reach another by itself. To
+see how two branches differ, [compare](#choose-what-to-compare) with the other branch's latest
+version. If you know your way around a command line, Dolt can
+[merge them](#bring-branches-together-on-the-command-line).
 
 ### The Branches section
 
@@ -637,6 +639,8 @@ After a switch:
 The project opens again on the branch you left it on. If that branch is gone, or can't be opened,
 it opens on `main`, and the status bar says *The branch* and its name *is no longer in this project*,
 or why it *could not be opened*.
+When that is more than fits there, a card above the status bar shows all of it: scroll it to read on,
+and close it with its **×**.
 
 ### Rename or delete a branch
 
@@ -668,5 +672,133 @@ deleting a branch.* `main` and the branch you are on can't be deleted.
 | *Archforge could not tell whether the branch was deleted. Delete it again to find out.* | The answer was lost | Delete it again |
 
 A new branch that was made but couldn't be switched to stays in **Branches**: switch to it later.
+
+## Bring branches together on the command line
+
+An Archforge project is a Dolt database, so Dolt's own `dolt merge` can bring one branch into
+another. When it goes through, the branch has the work of both, and the other branch stays as it is.
+
+**Save and close the project in Archforge before you merge.** Archforge doesn't notice a merge that
+is made while the project is open, and writes over it.
+
+1. In Archforge, save a version on both branches. Then close the project.
+2. In a terminal, go to the project's database folder. It is the folder `project` in the project's
+   `.archforge` folder:
+
+   ```sh
+   cd "Commerce platform.archforge/project"
+   ```
+
+3. List the branches with `dolt branch`. A name with capitals, spaces or other signs, such as
+   *Contact details*, shows there in another form, which starts with `af-text-`. If you can't tell
+   which is which, rename the branch in Archforge first, to small letters, digits, `-` and `_`.
+4. Go to the branch that is to have both, and merge the other one into it:
+
+   ```sh
+   dolt checkout main
+   dolt merge -m "Merged contact-details" contact-details
+   ```
+
+   If Dolt asks who you are, give it your name and email address with the two commands it shows,
+   then merge again.
+5. Open the project again. Archforge looks at the merges in a branch before it opens it.
+
+What two branches added to the same list, such as two classes in one package, is there from both.
+Where both changed the same thing in different ways, or one removed what the other uses, Dolt says
+that there are conflicts or constraint violations and stops. Give the merge up with
+`dolt merge --abort`, and both branches are as they were. Then take the
+change back on one of them, save, and merge again. A merge you neither finish nor give up keeps the
+branch from opening:
+*a merge in it is not finished. Finish it, or give it up with `dolt merge --abort`.*
+
+### What Archforge doesn't support
+
+Use a normal `dolt merge`, as above. **A squash merge is not supported for Archforge projects**
+(`dolt merge --squash`), and neither is anything else that drops or rewrites the history:
+
+- `dolt cherry-pick`, `dolt rebase` and `dolt revert`
+- changing a version that is saved already, with `dolt commit --amend`
+- `dolt_squash_history()`
+
+Archforge does not notice them. A later merge can then lose an element without a word, or the
+project no longer opens.
+
+### When a merge is not taken
+
+Two people who merge each other's branches back and forth can get a merge that Dolt makes without
+a word though something in it is lost. Archforge works such a merge out again and compares. If the
+result isn't the same, it doesn't open the branch, changes nothing, and says why and how to take
+the merge back. For example:
+
+> two branches in it were merged after they had merged each other before, and both had changed Order
+> and Customer. The merge may have lost something. To take it back, run these commands in the
+> project's database folder, in this order:
+>
+> ```
+> dolt branch kept-63c0vvdv 63c0vvdvbpk34qq7bu80s7u74t8d5468
+> dolt --branch=main reset --hard g21cja8iapo85h4g84era8njvjuudaon
+> ```
+>
+> Then go on with one of these branches and make there again what only the others have. Do not merge
+> them with each other again.
+
+The first command makes a branch of the version that was merged in, so that nothing of it is lost.
+There is one for each such version that needs it. The last command takes the branch back to where
+it was before the merge.
+
+1. Close the project, if it is open on another branch.
+2. If the message says that versions or unsaved work since then go with it, and you want them, keep
+   them [first](#keep-what-came-after-the-merge).
+3. In the project's database folder, run the commands of your message in their order. If Dolt reports
+   that a branch of that name exists already, stop, open the project again, and follow the message
+   it shows then.
+4. Open the project. Go on with **one** of the branches the message names: compare it with the
+   others, and make there again what only they have. The branches starting with `kept-` are like any
+   other: rename or delete them in Archforge when you no longer need them.
+5. Don't merge the old branches with each other again. Make new branches from the one you went on
+   with. They merge as usual.
+
+If the other person's branch has the same merge, it doesn't open either. Follow the message it shows
+in the same way.
+
+### Keep what came after the merge
+
+Taking a merge back takes everything with it that came after it on that branch: *2 versions and
+unsaved work since then go with it.* To keep that, do this before the commands of the message, with
+your branch in place of `main`:
+
+1. If the message says that there is unsaved work, make a version of it:
+
+   ```sh
+   dolt --branch=main commit -A -m "Kept"
+   ```
+
+2. Make a branch of it all:
+
+   ```sh
+   dolt branch later main
+   ```
+
+3. Now run the commands of the message.
+
+Archforge can't open the branch `later`, because the merge is in it. To see what you did after the
+merge, find the merge in `dolt log later`, where it has a line starting with *Merge:*, and compare:
+
+```sh
+dolt diff <the merge's version> later
+```
+
+Make those changes again on the branch you go on with. Delete `later` when you are done, with
+`dolt branch -D later`.
+
+Don't use `dolt reset --soft` instead. It keeps what the merge made and drops where it came from, so
+Archforge can no longer tell that something is missing.
+
+### When a branch's merges can't be checked
+
+| The message | What happened | What to do |
+|---|---|---|
+| *its history was cut, so its merges cannot be checked. Make a full copy with `dolt clone`.* | The database was copied without its whole history, as `dolt clone --depth` does | Copy it again without `--depth` |
+| *its merges could not be checked:* and a reason | Something in the project's database couldn't be read. This says nothing about the merges | Open the project again. If it stays, the reason says what is wrong |
 
 Back to the [contents](README.md).
