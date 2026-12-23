@@ -199,7 +199,7 @@ fn a_change_of_the_model_tables_keeps_the_fingerprint_it_had() {
     }
 }
 
-const CURRENT: &str = "55300008efde832b";
+const CURRENT: &str = "a90e824a5492ce99";
 
 /// The fingerprint of the tables of the Archforge that held ER alone (before UML joined).
 const ER_ALONE: &str = "8c7ee9a29f10f219";
@@ -1502,7 +1502,7 @@ fn every_reference_to_an_element_is_held() {
         }
     }
     assert!(single > 0 && expected.contains(&("core_tag_element", "value")), "the entries of a tag among them");
-    expected.extend([("model_part", "owner"), ("model_order", "owner")]);
+    expected.extend([("model_part", "owner"), ("model_order", "owner"), ("model_anchor", "id"), ("model_rest", "part")]);
     assert_eq!(schema.references().collect::<BTreeSet<_>>(), expected);
 }
 
@@ -1999,19 +1999,30 @@ fn a_rename_that_changes_only_the_case_meets_a_move() {
     let primitive_named = |name: &str| ("uml.primitive-type.rename", json!({ "primitive_type": o["Integer"], "name": name }));
     let class = |to: &str| ("uml.class.move", json!({ "class": o["Order"], "package": o[to] }));
     let class_named = |name: &str| ("uml.class.rename", json!({ "class": o["Order"], "name": name }));
-    let pairs: Vec<(&str, Edit, Edit)> = vec![
-        ("a package types holding Integer: to the top level / named Types", package(""), package_named("Types")),
-        ("a class: to another package / its name in another case", class("R"), class_named("ORDER")),
-        ("a primitive type Integer: to another package / its name in another case", primitive("R"), primitive_named("integer")),
+    // What rests on the package, and the row it rests by, meet as well.
+    let pairs: Vec<(&str, Edit, Edit, &[&str])> = vec![
+        (
+            "a package types holding Integer: to the top level / named Types",
+            package(""),
+            package_named("Types"),
+            &["model_anchor", "model_part", "model_rest"],
+        ),
+        ("a class: to another package / its name in another case", class("R"), class_named("ORDER"), &["model_part"]),
+        (
+            "a primitive type Integer: to another package / its name in another case",
+            primitive("R"),
+            primitive_named("integer"),
+            &["model_part", "model_rest"],
+        ),
     ];
-    for ((n, (what, one, other)), from) in pairs.iter().enumerate().zip((40..).map(|n| 1u64 << 40 | n << 20)) {
+    for ((n, (what, one, other, by)), from) in pairs.iter().enumerate().zip((40..).map(|n| 1u64 << 40 | n << 20)) {
         let branches = [format!("one-{n}"), format!("other-{n}")];
         for ((branch, edit), from) in branches.iter().zip([one, other]).zip([from, from + (1 << 10)]) {
             edit_on_branch(&project, &schema, branch, &base, from, |s| make(s, std::slice::from_ref(edit)));
         }
         for (into, from) in [(&branches[0], &branches[1]), (&branches[1], &branches[0])] {
-            let stopped = stops(&project, into, from);
-            assert_eq!(stopped, (BTreeSet::from(["model_part".to_string()]), BTreeSet::new()), "{what}: {from} into {into}");
+            let by = by.iter().map(|table| table.to_string()).collect();
+            assert_eq!(stops(&project, into, from), (by, BTreeSet::new()), "{what}: {from} into {into}");
             merged(&project, &schema, into, from).expect_err(what);
         }
     }

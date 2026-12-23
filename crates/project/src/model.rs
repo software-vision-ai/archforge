@@ -69,7 +69,7 @@ pub const EARLIER_MODELS: &[&str] = &[
 /// since the last version leaves it when its last row goes, and is dropped.
 const IN_USE: &str = "model_tables";
 /// The tables a project keeps of its model beside the metamodels' own.
-const OWN: [&str; 4] = [IN_USE, held::PARTS, held::CLAIMS, held::ORDER];
+const OWN: [&str; 6] = [IN_USE, held::PARTS, held::CLAIMS, held::ORDER, held::ANCHORS, held::RESTS];
 /// The most tables a project's database may hold for an upgrade to look at.
 pub(crate) const MAX_TABLES: usize = 4096;
 /// The columns of a list table beside the element whose list it is: the place in it, which one
@@ -232,6 +232,9 @@ impl ModelSchema {
         }
         for (table, column) in &references {
             text.push_str(&format!("{table} {}\n", held::reference(table, column)));
+        }
+        for (table, key) in held::TOGETHER_KEYS {
+            text.push_str(&format!("{table} {key}\n"));
         }
         let rules = held::Rules::new(universe, &tables, &lists.iter().map(|list| list.junction).collect::<Vec<_>>(), claims, rules)?;
         text.push_str(&rules.describe());
@@ -520,11 +523,11 @@ impl Project {
         if rows.tables.len() != schema.tables.len() || rows.junctions.len() != schema.lists.len() {
             return Err(Error::Damaged { path: self.path().to_path_buf(), why: "the rows do not match the model's tables".into() });
         }
-        check_reads_back(schema, rows)?;
         let damaged = |why: String| Error::Damaged { path: self.path().to_path_buf(), why };
         // Looked at here, for all of the model at once, as the rows are written with the foreign key
         // checks off (see `writing`).
         let held = schema.rules.held(rows).map_err(damaged)?;
+        check_reads_back(schema, rows, &held)?;
         let shapes = shapes(c, schema).map_err(damaged)?;
         let recorded = in_use(c, &shapes).map_err(damaged)?;
         check_own(&shapes).map_err(damaged)?;
@@ -628,6 +631,10 @@ impl Project {
         }
         of(held::CLAIMS, held::CLAIM_COLUMNS.to_vec(), RowKey::Id(0)).bring(&mut tx, &held.claims, false)?;
         of(held::ORDER, held::ORDER_COLUMNS.to_vec(), RowKey::Two).bring(&mut tx, &held.order, false)?;
+        let anchors: Vec<_> = held.anchors.iter().map(|row| row.map(Cell::Id)).collect();
+        of(held::ANCHORS, held::ANCHOR_COLUMNS.to_vec(), RowKey::Id(0)).bring(&mut tx, &anchors, false)?;
+        let rests: Vec<_> = held.rests.iter().map(|row| row.map(Cell::Id)).collect();
+        of(held::RESTS, held::REST_COLUMNS.to_vec(), RowKey::Id(0)).bring(&mut tx, &rests, false)?;
         tx.commit().map_err(sql("cannot finish writing the model"))
     }
 
@@ -716,7 +723,7 @@ impl VersionReader {
             let order = std::thread::Builder::new().name("archforge-read".into()).spawn_scoped(scope, || self.read_order(beside, schema));
             let order = order.map_err(|e| Error::io("no thread could read the places of", self.path(), e))?;
             let (mut rows, mut budget) = self.read_elements(c, schema, &shapes, earlier)?;
-            let (placed, marks, taken) = order.join().map_err(|_| damaged("the reading of the places ended early".into()))??;
+            let (placed, marks, (anchors, rests), taken) = order.join().map_err(|_| damaged("the reading of the places ended early".into()))??;
             budget.add(&taken)?;
             for ((list, placed), out) in schema.lists.iter().zip(placed).zip(&mut rows.junctions) {
                 let mut ranks = Vec::new();
@@ -729,6 +736,7 @@ impl VersionReader {
                 rows.order.ranks.push(ranks);
             }
             (rows.order.marks, rows.order.tree) = marks;
+            schema.rules.check_rests(&rows, &anchors, &rests).map_err(damaged)?;
             Ok(rows)
         })
     }
@@ -797,12 +805,42 @@ impl VersionReader {
         Ok((rows, budget))
     }
 
-    /// The places of the parts and the marks, and what they take of the budgets.
-    fn read_order(&self, c: &mut mysql::Conn, schema: &ModelSchema) -> Result<(Vec<Vec<Placed>>, Marks, Budget), Error> {
+    /// The places of the parts, the marks, and the anchors with what rests on them, and what all take of
+    /// the budgets.
+    fn read_order(&self, c: &mut mysql::Conn, schema: &ModelSchema) -> Result<(Vec<Vec<Placed>>, Marks, Rests, Budget), Error> {
         let mut budget = Budget::default();
         let placed = self.read_places(c, schema, &mut budget)?;
         let marks = self.read_marks(c, schema, &mut budget)?;
-        Ok((placed, marks, budget))
+        let anchors = self.read_ids(c, held::ANCHORS, held::ANCHOR_COLUMNS, &mut budget)?;
+        let rests = self.read_ids(c, held::RESTS, held::REST_COLUMNS, &mut budget)?;
+        Ok((placed, marks, (anchors, rests), budget))
+    }
+
+    /// The rows of `table`, whose `columns` all hold ids.
+    fn read_ids<const N: usize>(
+        &self,
+        c: &mut mysql::Conn,
+        table: &str,
+        columns: [(&str, &str); N],
+        budget: &mut Budget,
+    ) -> Result<BTreeSet<[Uuid; N]>, Error> {
+        let damaged = |why: String| Error::Damaged { path: self.path().to_path_buf(), why };
+        let unreadable = |e: mysql::Error| damaged(format!("the table {table} cannot be read: {e}"));
+        let mut out = BTreeSet::new();
+        let query = format!("SELECT {} FROM `{table}` LIMIT {}", columns.map(|(name, _)| format!("`{name}`")).join(", "), MAX_TABLE_ROWS + 1);
+        for (held, row) in c.query_iter(query).map_err(unreadable)?.enumerate() {
+            let row = row.map_err(unreadable)?;
+            within_rows(table, held)?;
+            budget.cells(N)?;
+            let mut ids = [Uuid([0; 16]); N];
+            for (at, id) in ids.iter_mut().enumerate() {
+                let read = from_sql(row.as_ref(at).unwrap_or(&mysql::Value::NULL), "BINARY(16)");
+                let Ok(Cell::Id(read)) = read else { return Err(damaged(format!("a row of {table} does not read"))) };
+                *id = read;
+            }
+            out.insert(ids);
+        }
+        Ok(out)
     }
 
     /// The parts of each list that is kept by their places, by their owners and in their order: the
@@ -903,6 +941,9 @@ type Placed = (Uuid, Rank, Uuid);
 
 /// The marks of each list, by the lists' owners, and the mark of who owns whom.
 type Marks = (Vec<Vec<(Uuid, Mark)>>, Option<Mark>);
+
+/// The anchors and what rests on them, as the project holds them.
+type Rests = (BTreeSet<held::Anchor>, BTreeSet<held::Rested>);
 
 /// The position after the last of `rows`, when that is one of `owner`'s; the first otherwise.
 fn next_in(rows: &[(Uuid, u32, Cell)], owner: Uuid) -> u32 {
@@ -1167,15 +1208,16 @@ fn first_kinds(rows: impl Iterator<Item = KindRow>, most: usize, max_rows: usize
 /// The cells of a mark's row: whose it is, of which list, and the mark.
 const MARK_CELLS: usize = 3;
 
-/// Refuses rows a reading would refuse for their size: past the rows a table may hold, or past the
-/// budgets of the whole model.
-fn check_reads_back(schema: &ModelSchema, rows: &Rows) -> Result<(), Error> {
-    taken(schema, rows).map(|_| ())
+/// Refuses rows, and what they hold, a reading would refuse for their size: past the rows a table may
+/// hold, or past the budgets of the whole model.
+fn check_reads_back(schema: &ModelSchema, rows: &Rows, held: &held::Held) -> Result<(), Error> {
+    taken(schema, rows, held).map(|_| ())
 }
 
-/// What a reading of `rows` takes of the budgets, counted exactly as [`VersionReader::read_rows`]
-/// counts it. A part's place is a row of the one table of all places, whatever list it is in.
-fn taken(schema: &ModelSchema, rows: &Rows) -> Result<Budget, Error> {
+/// What a reading of `rows`, which hold `held`, takes of the budgets, counted exactly as
+/// [`VersionReader::read_rows`] counts it. A part's place is a row of the one table of all places,
+/// whatever list it is in.
+fn taken(schema: &ModelSchema, rows: &Rows, held: &held::Held) -> Result<Budget, Error> {
     let mut budget = Budget::default();
     for (t, table_rows) in schema.tables.iter().zip(&rows.tables) {
         within_rows(t.name, table_rows.len().saturating_sub(1))?;
@@ -1198,6 +1240,12 @@ fn taken(schema: &ModelSchema, rows: &Rows) -> Result<Budget, Error> {
     within_rows(held::PARTS, placed.saturating_sub(1))?;
     let marks = rows.order.marks.iter().map(Vec::len).sum::<usize>() + usize::from(rows.order.tree.is_some());
     budget.cells(marks.saturating_mul(MARK_CELLS))?;
+    for (table, rows, cells) in
+        [(held::ANCHORS, held.anchors.len(), held::ANCHOR_COLUMNS.len()), (held::RESTS, held.rests.len(), held::REST_COLUMNS.len())]
+    {
+        within_rows(table, rows.saturating_sub(1))?;
+        budget.cells(rows.saturating_mul(cells))?;
+    }
     Ok(budget)
 }
 
@@ -1392,21 +1440,22 @@ fn keyed(columns: &[(&str, &str)], key: usize) -> Vec<String> {
 }
 
 /// Makes the tables a project keeps of its model beside the metamodels' own: the list of the tables
-/// in use, the elements, what may exist once and the marks.
+/// in use, and those that hold the model together ([`held::TOGETHER`]).
 fn create_own(c: &mut impl Queryable) -> Result<(), Error> {
     c.query_drop(format!("CREATE TABLE IF NOT EXISTS `{IN_USE}` (`name` VARCHAR(64) NOT NULL PRIMARY KEY)"))
         .map_err(sql("cannot create the table of the model's tables"))?;
     for (table, columns, key) in held::TOGETHER {
         let references = held::TOGETHER_REFER.iter().filter(|(of, _)| *of == table).map(|(of, column)| held::reference(of, column));
-        let definition: Vec<String> = keyed(columns, key).into_iter().chain(references).collect();
+        let keys = held::TOGETHER_KEYS.iter().filter(|(of, _)| *of == table).map(|(_, key)| key.to_string());
+        let definition: Vec<String> = keyed(columns, key).into_iter().chain(keys).chain(references).collect();
         c.query_drop(format!("CREATE TABLE IF NOT EXISTS `{table}` ({})", definition.join(", ")))
             .map_err(sql("cannot create the tables that hold the model together"))?;
     }
     Ok(())
 }
 
-/// Refused unless the project has the tables of its elements, of what may exist once and of the
-/// marks, of the shape [`create_own`] makes.
+/// Refused unless the project has the tables that hold its model together, of the shape
+/// [`create_own`] makes.
 fn check_own(shapes: &BTreeMap<String, Shape>) -> Result<(), String> {
     for (table, columns, _) in held::TOGETHER {
         if !check_shape(shapes, table, columns)? {
@@ -1726,13 +1775,16 @@ mod tests {
             Uuid([n; 16])
         });
         let mut s = NOTATIONS.new_project_session("Large", ids).unwrap();
-        let mut add = |name: &str| {
-            s.execute("sketch.package.add", &serde_json::json!({ "name": name })).unwrap();
-            archforge_mof::rows::snapshot(s.doc(), schema.tables(), &schema.junctions()).unwrap()
+        let mut add = |command: &str, p: serde_json::Value| {
+            let made = s.execute(command, &p).unwrap().value["id"].clone();
+            (made, archforge_mof::rows::snapshot(s.doc(), schema.tables(), &schema.junctions()).unwrap())
         };
-        let (smaller, mut fits) = (add("a"), add("shop"));
+        let (package, smaller) = add("sketch.package.add", serde_json::json!({ "name": "a" }));
+        add("sketch.package.add", serde_json::json!({ "name": "shop" }));
+        let (_, mut fits) = add("sketch.class.add", serde_json::json!({ "package": package, "name": archforge_notations::fake::UNIT }));
         // With each thing a reading counts: a rank longer than most, an entry of a list with
-        // positions and one of a list without, a list's mark and the tree's.
+        // positions and one of a list without, a list's mark and the tree's, the packages' anchors and
+        // the rest of a class on its package.
         let Some(Cell::Id(model)) = fits.tables.iter().flatten().next().and_then(|row| row.first()).cloned() else { panic!("no element") };
         for kept in [Kept::Positions, Kept::Set] {
             let at = schema.lists.iter().position(|l| l.kept == kept && l.value.starts_with("BINARY(16)")).unwrap();
@@ -1746,7 +1798,9 @@ mod tests {
         let named = larger.tables.iter_mut().flatten().flatten().find(|cell| matches!(cell, Cell::Text(name) if **name == *"shop")).unwrap();
         *named = Cell::Text("shops".into());
         // What a reading of `fits` takes to the byte: one byte fewer and it is refused.
-        let taken = taken(&schema, &fits).unwrap();
+        let held = schema.rules.held(&fits).unwrap();
+        assert_eq!((held.anchors.len(), held.rests.len()), (2, 1));
+        let taken = taken(&schema, &fits, &held).unwrap();
         let sorted = |rows: &Rows| -> Vec<Vec<String>> {
             let tables = rows.tables.iter().map(|t| t.iter().map(|row| format!("{row:?}")).collect());
             let lists = rows.junctions.iter().map(|j| j.iter().map(|row| format!("{row:?}")).collect());

@@ -66,7 +66,7 @@ Short file names: `lib.rs` is `crates/ui-egui/src/lib.rs` unless a path says oth
 - `Project::write_model` compares the model's rows with those its tables hold and writes the ones that
   differ in one transaction, with no commit (`crates/project/src/writing.rs`). The same rows written
   again write nothing and leave `dolt_status` empty (`crates/project/tests/model.rs`).
-- With them it writes three tables that make a merge in Dolt whole or refused
+- With them it writes five tables that make a merge in Dolt whole or refused
   (`crates/project/src/held.rs`): `model_part`, one row for every element, which every reference to an
   element and every list's owner is a foreign key to, with a digest of the element's owner and claim;
   and `model_claim`, one row for everything that may exist once, such as a name in its owner or a
@@ -87,6 +87,16 @@ Short file names: `lib.rs` is `crates/ui-egui/src/lib.rs` unless a path says oth
   notation says of each list whether additions merge, whether it has an order, or whether it is decided
   as a whole (`lists.rs` of its model crate). Ranks and marks are taken in the command's own undo step,
   so undo and redo write back the rows that were there.
+- The last two hold what one element says of another. `model_anchor` has the digest of `model_part`
+  once more for each package and each stereotype, and `model_rest` one row for each element that is
+  what it is by one of them: a primitive type called like a built-in one by its package, and an
+  extension by its stereotype. The row refers to the id and the digest together, so where one branch
+  renames or moves a package while the other adds the type Integer to it, Dolt refuses the merge. The
+  notations say what rests on what (`claims.rs` of the model crate).
+- A step that makes a thing only where there is none yet, or in the place of another, gives it an id
+  fixed by the step (`Store::create_once`): the UML library and its metaclasses, a unique constraint
+  made by a column's flag, and the relationship and the lines a mapping table is collapsed into. Two
+  branches that take the step make one row.
 - The rows are written with the database's foreign key checks off, after a look at the whole model that
   every element a row refers to is there: with them on, the database looks for the rows that refer to
   each row that goes, which took seconds for a large removal.
@@ -119,7 +129,7 @@ One line of commits, four kinds:
 |---|---|---|---|
 | Dolt's root | The server's own identity | `Initialize data repository` (measured) | none |
 | Creation | `Archforge` | `Create the project` | `settings` (`crates/project/src/lib.rs:369-376`) |
-| **Save** | `Archforge` | `Saved <time>` | Every changed table but the chat tables: model and list tables (diagrams and skills included), `model_part`, `model_claim`, `model_order`, `model_tables`, `settings` |
+| **Save** | `Archforge` | `Saved <time>` | Every changed table but the chat tables: model and list tables (diagrams and skills included), `model_part`, `model_claim`, `model_order`, `model_anchor`, `model_rest`, `model_tables`, `settings` |
 | Chat | `Archforge chat`, `chat@localhost` | `Chat N: turn n`, `Conversations kept…` | The seven chat tables, and `settings` when the format raise is its only change (`crates/project/src/chat.rs:915-932`) |
 
 `prepare_model` runs after the creation commit (`projects.rs:298`), so no commit holds a model before the
@@ -151,7 +161,7 @@ back a deleted conversation (`chat.rs:1535-1570`). What Dolt gives us, measured:
 | `DOLT_BRANCH('-m')` and `'-D'` on `main` | Refused: it is the default branch |
 | `DOLT_BRANCH('-d', name)` | Refused while any other session is on the branch, by its database or by a checkout, and only then unless merged. `-D` skips both; no flag skips only the second (measured on 2.7.7, and so in 2.7.5's source) |
 | Trigger on a branch | Not visible from `main`'s `information_schema` |
-| A new branch at `HEAD` before the first Save | Holds only what the creation commit holds: no `model_tables`, `model_part`, `model_claim` or `model_order`, no fingerprint |
+| A new branch at `HEAD` before the first Save | Holds only what the creation commit holds: no `model_tables`, none of the five tables that make a merge whole, no fingerprint |
 
 What `read_model` (`model.rs:318-394`) must change to read history:
 

@@ -26,7 +26,9 @@ not enforced per change (a half-built object is legal while editing): `validate`
 duplicate sibling names. Reference lists must be unique (the builder refuses `is_unique = false` on
 a reference), since the referrer index is a set. Ids are UUIDv7 from the host's clock and randomness, or given to
 `create_with_uuid`: a saved object's, or a fixed id of the caller's (a diagram type tag's), which a live object
-must not hold, though one whose object is gone may be taken again; handles never leave the process. Caps: 10 million live objects, 1 million ops per change set, 1 million values per list.
+must not hold, though one whose object is gone may be taken again. `create_once` takes the id of what a step makes from
+the step, for a step that makes a thing only where there is none yet or in the place of another: two branches that take
+it make one object, not two. Handles never leave the process. Caps: 10 million live objects, 1 million ops per change set, 1 million values per list.
 
 **The order of lists.** The store keeps, beside each list, what lets two branches of a project each
 add to it and refuses what they may not both do (AR-995). An element a list holds has a rank, and the
@@ -63,7 +65,8 @@ and `compare` do not count them.
 | `places::{Rank, before, MAX_RANK, Mark}` | `Rank::new(bytes) -> Option<Rank>` (at most `MAX_RANK`, 4,096 bytes), `Rank::bytes`; `before(a, b)`, the order of two entries: rank and id joined, byte by byte; a mark's 16 bytes |
 | `Store::{with_rules, rules, rank, mark}`, `Marked`, `Placing`, `Op::Placed` | the rules a store places and marks by, given while it is empty; the rank of an element in the list that holds it; the mark of a list or of the tree; what a change set did to both |
 | `rows::Order` | the ranks and marks as `Rows::order`, beside the rows they are of |
-| `digest::Digest` | a digest of words one after another, each with its length, for marks and for the host's claims |
+| `digest::Digest` | a digest of words one after another, each with its length, for marks, for the host's claims and, as `Digest::element`, for the id of what a step makes |
+| `Store::create_once` | `pub fn create_once(&mut self, class: ClassId, step: Digest) -> R<Obj>`: a new object under the id the step fixes, a version 8 UUID, so never one of the id source; the next id of a row the step fixes where a live object has it. Made again after it went, it stands in its list where it is put, and no mark says so |
 | `Store::recorded`, `Store::as_before` | `pub fn recorded(&self) -> Option<&[Op]>`: the ops the recording holds so far, whose length before a change marks where its ops start; `pub fn as_before<T>(&mut self, mark: usize, read: impl FnOnce(&Store) -> T) -> R<T>`: what `read` reads of the state before the ops since the mark, taken back unrecorded and applied again, so the store, its recording and its count of changes end as they were, ops that cannot be taken back leaving them as they were too, at a cost of those ops alone (UML sizes a link object's card by what its rows asked before a command) |
 | `Store::freeze`, `Frozen::rows` | `pub fn freeze(&self) -> Frozen`: the objects as they are now, copied in bulk (the registry's arrays and each slab, text shared) into a `Send` copy with no indexes; `Frozen::rows(tables, junctions)` builds on another thread exactly the rows `rows::snapshot` gave at the copy, and later edits never reach it |
 | `Frozen::account`, `rows::account`, `rows::Account` | `pub fn account(&self, tables, junctions, caps: Account) -> R<Account>`: the reference edges and accounted bytes (every row, cell and text) of the rows `Frozen::rows` would build, counted object by object without building a row, the walk stopping after the first object that takes a count past its cap in `caps`; plain counts, which the caller holds against its own limits (an effective-result worker's snapshot, 398-C) |
@@ -75,7 +78,7 @@ and `compare` do not count them.
 | `Op`, `Delta`, `Invalid`, `Problem`, `Value`, `Uuid` | the data; `Op::obj`, the object a change is to, none for `Op::Placed` |
 | `schema::{Table, Column, Junction}` | the storage schema a metamodel's generated code describes, as data for the project crate |
 | `name_key`, `same_name`, `first_twice` | when two names are one, whatever the case of any letter: the one rule the name index, the check of a model as it opens, a project's claims and every command that asks whether a name is taken ask. `pub fn name_key(name: &str) -> String` is what a name is told apart by; `pub fn same_name(a: &str, b: &str) -> bool`; `pub fn first_twice<'a>(names: impl IntoIterator<Item = &'a str>) -> Option<&'a str>`: the first of names given together that an earlier one has already |
-| `claims::{Claims, Claim, Key, Listed}` | what may exist once in a model, as data for the project crate, so that a merge of two branches keeps it: names by `NameKind`, an element told apart by a `Key` of several parts, an entry of the lists a mark marks; `claims::Reserved`: names that mean more in one place, which a holder that is not that place says it has |
+| `claims::{Claims, Claim, Key, Listed}` | what may exist once in a model, as data for the project crate, so that a merge of two branches keeps it: names by `NameKind`, an element told apart by a `Key` of several parts, an entry of the lists a mark marks; `claims::Rest`: what an element rests on, another whose name and owner say what it is or where it must be: its owner where it has one of certain names, or what a reference of a reference names |
 | `rows::built_here` | feature `testing`: how many times rows were built on the calling thread, for tests of which thread builds them |
 | `toy` | feature `testing`: a twenty-metaclass metamodel in the generated shape, for tests; `tests/toy.xmi` is the same metamodel as XMI, and the generator's fidelity test proves they agree |
 

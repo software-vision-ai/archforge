@@ -24,7 +24,7 @@ is looked at in two queries, whatever the number of tables. A project whose mode
 earlier Archforge's is brought up to date when it opens, but only by adding the columns that come
 after the ones a table has, empty or holding what a new object holds. A table
 Archforge does not know, columns it does not write, or a list table of another shape keep the
-project refused, unchanged, and so does the lack of the three tables below or of a column of one: a project
+project refused, unchanged, and so does the lack of one of the five tables below or of a column of one: a project
 saved before they came (0.16.0 and earlier) is made anew. Opening refuses a project whose database holds triggers,
 stored procedures or events, since Archforge's writes would set them off.
 
@@ -42,8 +42,8 @@ gives an element another owner and the other a name or yet another owner, that c
 digest holds a claimed name as spelled, so a rename that changes only the case meets a move as well
 (UML's package Types is known by its name exactly), while the claim ignores case. A name nothing
 claims, as a dependency's, is in neither: no rule reads it with the owner, so its rename and a move
-merge. All three tables are made with the first preparation, written with the model's rows, and part
-of its fingerprint. A merge refused on Dolt's command line stays in progress until `dolt merge --abort`:
+merge. These tables and the three below are made with the first preparation, written with the model's
+rows, and part of its fingerprint. A merge refused on Dolt's command line stays in progress until `dolt merge --abort`:
 until then the project does not open, or opens with half-merged rows, and after it both branches are
 as they were.
 
@@ -57,12 +57,19 @@ where it is decided as a whole, only one branch may change, lists that share a m
 one of them, and of who owns whom, so that two moves never close a loop. The notations say which rule a list has (`Notations::list_rules`). Places and
 marks are read back, as they are the only record of a list of parts: a place whose list, owner or
 rank cannot be is damage, and the project is refused with the row. They are no content of the model.
-A holder in which a name would mean more were it elsewhere says so in its digest: a UML package that
-is not Types names the primitive types in it that are called like a built-in one, so a merge never
-makes one of the person's own types a built-in one. Types itself says nothing, so that each branch
-may use another built-in type for the first time. Where one of them renamed or moved Types meanwhile,
-the type is an ordinary one after the merge, and the package's digest gets its name with the next
-write.
+
+Some elements rest on another: its name and its owner say what they are, or where they must be. A UML
+primitive type called like a built-in one is built in while its package is Types, and an extension is
+in its stereotype's profile. Were one branch to rename or move the other element while another branch
+makes one that rests on it, every row would merge and the model would say what neither branch said. So
+`model_anchor` holds the digest of `model_part` once more for each element others may rest on, a
+package or a stereotype, and `model_rest` has one row for each element that rests on one: the other's
+id and digest, by a foreign key to the pair. A rename or a move changes the digest, so what another
+branch let rest on it refers to a pair that is gone, and the merge is refused. Branches that each
+add what rests on an element neither changed merge. The notations say what rests on what
+(`archforge_mof::claims::Rest`). Nothing is read from the two tables into a model, but they are looked
+at as a project opens: a rest that is missing or wrong, or names an anchor that is not there as it is
+now, is damage, since a later merge would take what it must refuse.
 
 A write compares the model's rows with those the tables hold and writes only the ones that differ,
 all of them or none. A table of which more rows go or change than stay, once they are many, is

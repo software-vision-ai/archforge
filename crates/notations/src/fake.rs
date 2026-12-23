@@ -10,6 +10,7 @@
 use archforge_diagram::figure::{Card, CardTitle, End, EndMark, Line, Row, Text, Tone};
 use archforge_diagram::{Notation, ProjectView, Removed, Standing};
 use archforge_engine::{CommandError, CommandSpec, Ctx, Facts, MethodSpec, Params, Reason, always, cmd};
+use archforge_mof::claims::Rest;
 use archforge_mof::places::ListRule;
 use archforge_mof::schema::{Column, Junction, Table};
 use archforge_mof::toy::{
@@ -50,13 +51,20 @@ const PARTS: &[Part] = &[Part {
     name_kind: |_| Some(NameKind::Group("")),
     claims: &[],
     listed: &[],
-    reserved: &[],
+    rests: RESTS,
     lists: LISTS,
     shared: &[],
     leaves: LEAVES,
     inside: &[],
     methods: METHODS,
 }];
+
+/// A class named [`UNIT`] rests on its package, for the tests of the project store.
+const RESTS: &[Rest] = &[Rest::Owner { class: CLASS, names: &[UNIT], on: &[PACKAGE] }];
+
+/// The name of a class that rests on its package: a merge keeps it only while the package has the name
+/// and the owner it had when the class was named or came to it.
+pub const UNIT: &str = "Unit";
 
 /// What two branches may do to the sketch's lists.
 const LISTS: &[(PropId, ListRule)] = &[

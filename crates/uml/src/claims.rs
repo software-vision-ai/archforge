@@ -2,13 +2,13 @@
 //! branches keeps it: what the commands refuse a second of, or take the first again in place of
 //! ([`crate::matches`]), on one branch.
 
-use archforge_mof::claims::{Claim, Key, Listed, Reserved};
+use archforge_mof::claims::{Claim, Key, Rest};
 
 use crate::{
-    CLASS, CLASSIFIER_TEMPLATE_PARAMETER, DATA_TYPE, DEPENDENCY, ENUMERATION, GENERALIZATION, INSTANCE_SPECIFICATION, INTERFACE,
-    INTERFACE_REALIZATION, PACKAGE, PACKAGE_IMPORT, PACKAGE_MERGE, PRIMITIVE_TYPE, PROFILE_APPLICATION, SLOT, STEREOTYPE, TEMPLATE_BINDING,
-    dependency, generalization, instance_specification, interface_realization, package, package_import, package_merge, profile_application, slot,
-    template_binding,
+    CLASS, CLASSIFIER_TEMPLATE_PARAMETER, DATA_TYPE, DEPENDENCY, ENUMERATION, EXTENSION, EXTENSION_END, GENERALIZATION, INSTANCE_SPECIFICATION,
+    INTERFACE, INTERFACE_REALIZATION, MODEL, PACKAGE, PACKAGE_IMPORT, PACKAGE_MERGE, PRIMITIVE_TYPE, PROFILE, PROFILE_APPLICATION, SLOT, STEREOTYPE,
+    TEMPLATE_BINDING, dependency, extension, extension_end, generalization, instance_specification, interface_realization, package_import,
+    package_merge, profile_application, slot, template_binding,
 };
 
 /// An object has one slot for a feature, and one relationship of each of these kinds joins the same
@@ -46,20 +46,15 @@ pub const CLAIMS: &[Claim] = &[
     },
 ];
 
-/// Which package is Types, and so which primitive types are built in, follows from names and owners
-/// ([`crate::members::is_built_in`]): one branch makes a package Types while another gives it a
-/// primitive type named Integer, and the person's own type would be a built-in one for good.
-pub const RESERVED: &[Reserved] = &[Reserved {
-    class: PACKAGE,
-    list: package::PACKAGED_ELEMENT,
-    named: PRIMITIVE_TYPE,
-    names: &crate::members::BUILT_IN,
-    home: crate::members::TYPES,
-    root: Listed {
-        of: "uml root package",
-        class: archforge_core::TAG,
-        mark: archforge_core::tag::NAME,
-        value: crate::commands::ROOT_TAG,
-        list: archforge_core::tag::ELEMENT,
-    },
-}];
+/// What rests on a package or a stereotype.
+///
+/// - Which package is Types, and so which primitive types are built in, follows from names and owners
+///   ([`crate::members::is_built_in`]): one branch makes a package Types, or no longer Types, while
+///   another gives it a primitive type named Integer, and the person's own type would be a built-in
+///   one for good, or a built-in one theirs. One a template parameter owns is in no package.
+/// - A stereotype and its extensions are in one profile ([`crate::profiles`]): one branch moves the
+///   stereotype while another lets it extend a metaclass.
+pub const RESTS: &[Rest] = &[
+    Rest::Owner { class: PRIMITIVE_TYPE, names: &crate::members::BUILT_IN, on: &[PACKAGE, MODEL, PROFILE] },
+    Rest::Through { class: EXTENSION, through: extension::OWNED_END, at: EXTENSION_END, then: extension_end::TYPE, on: &[STEREOTYPE] },
+];

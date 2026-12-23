@@ -34,6 +34,15 @@ impl Digest {
     pub fn id(self) -> Uuid {
         Uuid(self.bytes())
     }
+
+    /// The digest as the id of an element: a version 8 UUID (RFC 9562, one of its own making), so it
+    /// is never one of an id source.
+    pub fn element(self) -> Uuid {
+        let mut id = self.bytes();
+        id[6] = (id[6] & 0x0f) | 0x80;
+        id[8] = (id[8] & 0x3f) | 0x80;
+        Uuid(id)
+    }
 }
 
 #[cfg(test)]
@@ -51,5 +60,13 @@ mod tests {
             let plain = bytes.fold(before.0, |h, b| (h ^ u128::from(b)).wrapping_mul((1 << 88) + 0x13b));
             assert_eq!(before.with(&word).0, plain, "{length} bytes");
         }
+    }
+
+    /// The id a step gives what it makes never moves: two branches that take the step, one of them in
+    /// another build, have to make one row. It says what kind of UUID it is.
+    #[test]
+    fn a_step_gives_the_id_it_always_gave() {
+        let id = Digest::of("a step").with(&[7; 16]).element();
+        assert_eq!(id.to_string(), "ef8548a2-5be1-8de3-858c-7ef0791f8868");
     }
 }

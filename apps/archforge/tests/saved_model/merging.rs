@@ -12,6 +12,9 @@ use archforge_uml::{class, enumeration, package};
 
 use super::*;
 
+mod resting;
+pub(super) mod same_step;
+
 /// One person's work on a branch of `project`: the open session, and every version saved so far.
 pub(super) struct Line<'a> {
     project: &'a Project,
@@ -34,6 +37,19 @@ fn undo() -> Edit {
 
 fn redo() -> Edit {
     ("redo", Json::Null)
+}
+
+/// Knows what is named `name` in the element `of`, which no step that is asked of the line answers,
+/// by the name `as_`.
+fn find(of: Json, name: &str, as_: &str) -> Edit {
+    ("find", json!({ "in": of, "name": name, "as": as_ }))
+}
+
+/// The id of the element named `name` that the element `of` owns.
+fn named_in(st: &Store, of: &str, name: &str) -> String {
+    let of = st.by_uuid(Uuid::parse(of).unwrap()).unwrap();
+    let there = |x: &Obj| archforge_core::name_of(st, *x) == name && st.container(*x).unwrap().is_some_and(|(owner, _)| owner == of);
+    st.uuid(st.alive().find(there).unwrap_or_else(|| panic!("nothing is named {name} there"))).unwrap().to_string()
 }
 
 /// Restores the version `n`, counted from the project's first, 0.
@@ -74,11 +90,11 @@ impl<'a> Line<'a> {
     /// Restores the version `n` in the steps the app takes: a version in which nothing differs is not
     /// restored, unsaved work is kept as a version, and the version's rows are written, made a version
     /// and opened as they read back, without the undo steps. That the app takes them is its own test's
-    /// to show (`a_version_the_app_restores_merges_as_what_it_holds`).
-    pub(super) fn restore(&mut self, n: usize) {
+    /// to show (`a_version_the_app_restores_merges_as_what_it_holds`). Whether it was restored.
+    pub(super) fn restore(&mut self, n: usize) -> bool {
         let (now, version) = (rows_of(self.s.doc(), self.schema), self.versions[n].clone());
         if archforge_notations::differences::classified(&archforge_notations::NOTATIONS, &now, &version, |_| {}).unwrap().is_empty() {
-            return;
+            return false;
         }
         self.save();
         let read = self.on_branch(|p| {
@@ -90,6 +106,7 @@ impl<'a> Line<'a> {
         self.versions.push(version);
         self.ids += 1 << 16;
         self.s = archforge_notations::NOTATIONS.session_from_rows(&read, ids(self.ids)).unwrap();
+        true
     }
 
     fn filled(&self, p: &Json) -> Json {
@@ -104,7 +121,14 @@ impl<'a> Line<'a> {
     fn does(&mut self, (command, p): &Edit) {
         match *command {
             "save" => self.save(),
-            "restore" => self.restore(p.as_u64().unwrap() as usize),
+            "restore" => _ = self.restore(p.as_u64().unwrap() as usize),
+            "by hand" => self.by_hand(&self.filled(p)),
+            "find" => {
+                let p = self.filled(p);
+                let of = |key: &str| p[key].as_str().unwrap().to_string();
+                let found = named_in(self.s.doc(), &of("in"), &of("name"));
+                self.made.insert(of("as"), found);
+            }
             _ => {
                 let mut p = self.filled(p);
                 // What has no name of its own is known by `as`.
@@ -121,6 +145,28 @@ impl<'a> Line<'a> {
                 }
             }
         }
+    }
+
+    /// Gives an element another `name` or puts it into another package, `to`, which its commands refuse.
+    /// The session goes on without the steps made so far.
+    fn by_hand(&mut self, p: &Json) {
+        self.ids += 1 << 16;
+        let empty = archforge_notations::NOTATIONS.store(ids(self.ids)).unwrap();
+        let (now, schema) = (rows_of(self.s.doc(), self.schema), self.schema);
+        let mut st = rows::restore_into_empty(empty, &now, schema.tables(), &schema.junctions()).unwrap();
+        let of = |st: &Store, key: &str| p[key].as_str().map(|id| st.by_uuid(Uuid::parse(id).unwrap()).unwrap());
+        st.transaction(|st| {
+            let element = of(st, "element").unwrap();
+            if let Some(name) = p["name"].as_str() {
+                st.set(element, archforge_uml::named_element::NAME, Value::str(name))?;
+            }
+            if let Some(to) = of(st, "to") {
+                st.push(to, package::PACKAGED_ELEMENT, Value::Ref(element))?;
+            }
+            Ok(())
+        })
+        .unwrap();
+        self.s = archforge_notations::NOTATIONS.session_from_rows(&rows_of(&st, schema), ids(self.ids + (1 << 15))).unwrap();
     }
 
     /// Does `step`, and checks that each list decided as a whole in which it changed anything, at any
@@ -429,6 +475,8 @@ enum Want {
     Refused(&'static str),
     /// Merged, with these lists read as these names, and these findings.
     Clean(Vec<(Json, PropId, &'static str)>, Vec<&'static str>),
+    /// Merged without a finding, with this many elements of these classes.
+    Count(Vec<(ClassId, usize)>),
 }
 
 /// Merged, with nothing further to say than what every merge must keep.
@@ -459,7 +507,7 @@ fn hold(name: &str, (s, _): &(Session, Named), pairs: &[Pair]) {
 }
 
 /// Makes the two branches of `pair` and merges them; what is not as it says, if anything.
-fn come_to(project: &Project, schema: &ModelSchema, first: &rows::Rows, n: usize, (what, common, edits, want): &Pair) -> Result<(), String> {
+fn come_to(project: &Project, schema: &ModelSchema, first: &rows::Rows, n: usize, (_, common, edits, want): &Pair) -> Result<(), String> {
     let start = (n as u64 + 1) << 32;
     let mut shared = Line::new(project, schema, &format!("shared-{n}"), "main", std::slice::from_ref(first), start);
     common.iter().for_each(|edit| shared.does(edit));
@@ -478,15 +526,26 @@ fn come_to(project: &Project, schema: &ModelSchema, first: &rows::Rows, n: usize
     let branches = [lines[0].branch.as_str(), lines[1].branch.as_str()];
     let sides = [&lines[0].versions, &lines[1].versions].map(|versions| versions.last().unwrap());
     let stopped = || [(0, 1), (1, 0)].map(|(into, from)| stops(project, branches[into], branches[from]));
-    let found = joined(project, schema, what, shared.versions.last().unwrap(), sides, branches)?;
+    let found = joined(project, schema, std::slice::from_ref(shared.versions.last().unwrap()), sides, branches)?;
+    let none = (Vec::new(), Vec::new());
     let (lists, findings, mut found) = match (want, found) {
         (Want::Refused(table), None) => {
             let by_it = stopped().iter().all(|(conflicts, missing)| conflicts.union(missing).any(|t| t == table));
             return if by_it { Ok(()) } else { Err(format!("not refused by {table}: {:?}", stopped())) };
         }
         (Want::Refused(_), Some(_)) => return Err("merged".into()),
-        (Want::Clean(..), None) => return Err(format!("refused: {:?}", stopped())),
+        (Want::Clean(..) | Want::Count(_), None) => return Err(format!("refused: {:?}", stopped())),
         (Want::Clean(lists, findings), Some(found)) => (lists, findings, found),
+        (Want::Count(counts), Some(found)) => {
+            let st = found.session.doc();
+            for (class, n) in counts {
+                let there = st.alive().filter(|o| st.class_of(*o) == Ok(*class)).count();
+                if there != *n {
+                    return Err(format!("{there} of {}, not {n}", st.universe().class(*class).unwrap().name));
+                }
+            }
+            (&none.0, &none.1, found)
+        }
     };
     if found.findings != *findings {
         return Err(format!("found {:?}", found.findings));
@@ -521,15 +580,13 @@ pub(super) struct Joined {
 
 /// Merges the two `branches` in both directions: none when both are refused. Where they are clean,
 /// both give one result, which keeps what every merge must ([`kept`]) and opens as it is stored:
-/// nothing in it is mended, and written again it leaves nothing unsaved, so every element's row says
-/// the owner and the name it has now, and so does what is claimed. The one row that may say more is
-/// that of a package Types which one side made an ordinary one while the other first used a built-in
-/// type in it: it has no names until it is written, and gets them with the next change.
+/// nothing in it is mended, and written again it leaves nothing unsaved. So every digest, claim,
+/// anchor and rest is the one a fresh write of the model gives. A primitive type is a built-in one
+/// only when it was one on either side, and every extension is in its stereotype's profile.
 pub(super) fn joined(
     project: &Project,
     schema: &ModelSchema,
-    what: &str,
-    base: &rows::Rows,
+    bases: &[rows::Rows],
     sides: [&rows::Rows; 2],
     branches: [&str; 2],
 ) -> Result<Option<Joined>, String> {
@@ -541,89 +598,135 @@ pub(super) fn joined(
     };
     let sound = |holds: bool, why: &str| if holds { Ok(()) } else { Err(why.to_string()) };
     sound(rows == mirrored, "the two ways differ")?;
-    kept(schema, base, sides, &rows)?;
+    kept(schema, bases, sides, &rows)?;
     let opened =
         archforge_notations::NOTATIONS.session_from_rows_diagnosed(&rows, ids(1 << 59), |_| {}).map_err(|e| format!("does not open: {e}"))?;
     sound(rows_of(opened.session.doc(), schema) == rows, "something was mended as it opened")?;
-    // The built-in types of a version, and the package they are kept in.
     let builtin = |rows: &rows::Rows| {
         let s = archforge_notations::NOTATIONS.session_from_rows(rows, ids(1 << 58)).unwrap();
         let st = s.doc();
-        let types = archforge_uml::members::types_package(st).map(|p| st.uuid(p).unwrap());
-        (st.alive().filter(|o| archforge_uml::members::is_built_in(st, *o)).map(|o| st.uuid(o).unwrap()).collect::<BTreeSet<_>>(), types)
+        st.alive().filter(|o| archforge_uml::members::is_built_in(st, *o)).map(|o| st.uuid(o).unwrap()).collect::<BTreeSet<_>>()
     };
-    let ([(mut known, types), (more, types_too)], (now, home)) = (sides.map(builtin), builtin(&rows));
+    let ([mut known, more], now) = (sides.map(builtin), builtin(&rows));
     known.extend(more);
     sound(now.is_subset(&known), "a type of the person's own became a built-in one")?;
-    let left = [types, types_too].iter().any(|types| types.is_some() && *types != home);
+    sound(extensions_with_their_stereotypes(opened.session.doc()), "an extension is in another profile than its stereotype")?;
     for (into, from) in [(one, other), (other, one)] {
         project.set_current_branch(SafeBranch::typed(&format!("{into}-takes-{from}")).unwrap());
         project.write_model(schema, &rows).map_err(|e| format!("cannot be written: {e}"))?;
         let stale = project.has_unsaved().unwrap();
         project.set_current_branch(SafeBranch::default());
-        sound(left || !stale, "what is stored of an element is not what it is")?;
-        assert!(stale || !what.starts_with("76 "), "{what}: the package's row says the name it now has");
+        sound(!stale, "what is stored of an element is not what it is")?;
     }
     Ok(Some(Joined { rows, session: opened.session, findings: opened.problems.iter().map(|p| p.code).collect() }))
 }
 
-/// What a clean merge of two versions of `base` must keep, read from the rows alone.
+/// Whether every extension is owned by what owns its stereotype.
+fn extensions_with_their_stereotypes(st: &Store) -> bool {
+    let owner = |x: Obj| st.container(x).unwrap().map(|(owner, _)| owner);
+    let named = |x: Obj, by: PropId| st.get(x, by).unwrap().as_ref();
+    st.alive().filter(|x| st.class_of(*x) == Ok(archforge_uml::EXTENSION)).all(|x| {
+        let stereotype = named(x, archforge_uml::extension::OWNED_END).and_then(|end| named(end, archforge_uml::extension_end::TYPE));
+        stereotype.is_some_and(|stereotype| owner(stereotype) == owner(x))
+    })
+}
+
+/// Whether an entry of a list is an element under a fixed id ([`Store::create_once`]).
+fn made_once(entry: &str) -> bool {
+    entry.strip_prefix("Id(Uuid(").is_some_and(|id| id.as_bytes()[14] == b'8')
+}
+
+/// What becomes of a thing that was `was` where a merge takes `one` and `other`: what the side that
+/// changed it made of it, and none where both did, differently.
+fn together<T: PartialEq>(was: T, one: T, other: T) -> Option<T> {
+    if one == was || one == other {
+        Some(other)
+    } else if other == was {
+        Some(one)
+    } else {
+        None
+    }
+}
+
+/// What a clean merge of two versions that come from `bases` must keep, read from the rows alone.
 ///
 /// * Every element and every entry of a tag that either added is there, and none that either removed.
-/// * An element is where the one who moved it put it.
+/// * An element is where the one who moved it put it, and each of its cells is as the one who changed
+///   it left it; no two changed one differently.
 /// * Where one gave a list no other order, the other's order stands. A list decided as a whole is,
 ///   with all inside its entries, as the one who changed it left it, and no two changed it differently.
-fn kept(schema: &ModelSchema, base: &rows::Rows, sides: [&rows::Rows; 2], merged: &rows::Rows) -> Result<(), String> {
-    let [base, one, other, merged] = [base, sides[0], sides[1], merged].map(|rows| Read::new(schema, rows));
-    let gone_or_new = |of: &dyn Fn(&Read) -> BTreeSet<(Uuid, Uuid)>, what: &str| {
-        let [base, one, other, merged] = [&base, &one, &other, &merged].map(of);
-        for side in [&one, &other] {
-            if let Some(lost) = side.difference(&base).find(|e| !merged.contains(e)) {
-                return Err(format!("{what} {lost:?} was lost"));
-            }
-            if let Some(back) = base.difference(side).find(|e| merged.contains(e)) {
-                return Err(format!("{what} {back:?} came back"));
-            }
-        }
-        match merged.iter().find(|e| !one.contains(e) && !other.contains(e)) {
-            Some(new) => Err(format!("{what} {new:?} came from neither")),
-            None => Ok(()),
-        }
+///   No mark says that an entry went and was made anew under its fixed id, last where it was first, so
+///   the other's order stands for such entries only where they are in the order they were in.
+///
+/// With several `bases`, versions that do not go together, each thing is held to what fits one of
+/// them. Dolt compares a cell with what one of them has there, or, where they clash, takes it only
+/// if both sides have the same by now, which fits any.
+fn kept(schema: &ModelSchema, bases: &[rows::Rows], sides: [&rows::Rows; 2], merged: &rows::Rows) -> Result<(), String> {
+    let bases: Vec<Read> = bases.iter().map(|rows| Read::new(schema, rows)).collect();
+    let [one, other, merged] = [sides[0], sides[1], merged].map(|rows| Read::new(schema, rows));
+    let fits = |check: &dyn Fn(&Read) -> Result<(), String>| {
+        let mut answers = bases.iter().map(check);
+        let first = answers.next().unwrap();
+        if first.is_err() && answers.any(|answer| answer.is_ok()) { Ok(()) } else { first }
     };
-    gone_or_new(&|read| read.cells.keys().map(|id| (*id, *id)).collect(), "the element")?;
-    gone_or_new(&|read| read.tagged.clone(), "the entry of a tag")?;
+    let gone_or_new = |of: &dyn Fn(&Read, &(Uuid, Uuid)) -> bool, all: BTreeSet<(Uuid, Uuid)>, what: &str| {
+        all.iter().try_for_each(|e| {
+            let [one, other, got] = [&one, &other, &merged].map(|read| of(read, e));
+            fits(&|base| match (together(of(base, e), one, other), got) {
+                (Some(want), got) if want == got => Ok(()),
+                (_, false) => Err(format!("{what} {e:?} was lost")),
+                _ if one || other => Err(format!("{what} {e:?} came back")),
+                _ => Err(format!("{what} {e:?} came from neither")),
+            })
+        })
+    };
+    let all = |of: &dyn Fn(&Read) -> Vec<(Uuid, Uuid)>| [&one, &other, &merged].into_iter().flat_map(of).collect::<BTreeSet<_>>();
+    gone_or_new(&|read, (id, _)| read.cells.contains_key(id), all(&|read| read.cells.keys().map(|id| (*id, *id)).collect()), "the element")?;
+    gone_or_new(&|read, entry| read.tagged.contains(entry), all(&|read| read.tagged.iter().copied().collect()), "the entry of a tag")?;
     for (id, holder) in &merged.holders {
-        let [was, one, other] = [&base, &one, &other].map(|read| read.holders.get(id));
-        let want = if one == was { other } else { one };
-        if want != Some(holder) {
-            return Err(format!("{id} is held by {holder:?}, not by {want:?}"));
+        let [one, other] = [&one, &other].map(|read| read.holders.get(id));
+        fits(&|base| match together(base.holders.get(id), one, other) {
+            Some(want) if want == Some(holder) => Ok(()),
+            want => Err(format!("{id} is held by {holder:?}, not by {want:?}")),
+        })?;
+    }
+    for (id, cells) in &merged.cells {
+        for (n, got) in cells.iter().enumerate() {
+            let cell = |read: &Read| read.cells.get(id).map(|cells| cells[n].clone());
+            let [one, other] = [&one, &other].map(cell);
+            fits(&|base| match together(cell(base), one.clone(), other.clone()) {
+                None => Err(format!("two different changes of cell {n} of {id} merged: {one:?} and {other:?}")),
+                Some(want) if want.as_ref() == Some(got) => Ok(()),
+                Some(want) => Err(format!("cell {n} of {id} is {got}, not {want:?}")),
+            })?;
         }
     }
-    let nothing = Vec::new();
-    let held: BTreeSet<_> = [&base, &one, &other, &merged].iter().flat_map(|read| read.lists.keys()).collect();
+    let held: BTreeSet<_> = bases.iter().chain([&one, &other, &merged]).flat_map(|read| read.lists.keys()).collect();
     for list in held.into_iter().filter(|(_, owner)| merged.cells.contains_key(owner)) {
-        let got = merged.lists.get(list).unwrap_or(&nothing);
-        let mark = |read: &Read| read.mark(*list);
-        for (mine, theirs) in [(&one, &other), (&other, &one)] {
-            if mark(theirs) != mark(&base) {
-                continue;
+        let entries = |read: &Read| read.lists.get(list).cloned().unwrap_or_default();
+        let alike = |a: &[String], b: &[String], of: &dyn Fn(&str) -> bool| {
+            let common = |all: &[String], in_: &[String]| all.iter().filter(|e| of(e) && in_.contains(e)).cloned().collect::<Vec<_>>();
+            common(a, b) == common(b, a)
+        };
+        let got = entries(&merged);
+        let whole = merged.whole.contains(&list.0).then(|| [&one, &other, &merged].map(|read| read.deep(*list)));
+        fits(&|base| {
+            for (mine, theirs) in [(&one, &other), (&other, &one)] {
+                if theirs.mark(*list) != base.mark(*list) {
+                    continue;
+                }
+                let (mine, as_it_was) = (entries(mine), alike(&entries(base), &entries(theirs), &|_| true));
+                if !alike(&got, &mine, &|entry| as_it_was || !made_once(entry)) {
+                    return Err(format!("the order of {list:?} changed: {got:?} from {mine:?}"));
+                }
             }
-            let Some(mine) = mine.lists.get(list) else { continue };
-            let common = |all: &[String], in_: &[String]| all.iter().filter(|e| in_.contains(e)).cloned().collect::<Vec<_>>();
-            if common(got, mine) != common(mine, got) {
-                return Err(format!("the order of {list:?} changed: {got:?} from {mine:?}"));
+            let Some([one, other, got]) = &whole else { return Ok(()) };
+            match together(&base.deep(*list), one, other) {
+                None => Err(format!("two different changes of {list:?} merged")),
+                Some(want) if want == got => Ok(()),
+                Some(_) => Err(format!("{list:?} is as neither left it")),
             }
-        }
-        if !merged.whole.contains(&list.0) {
-            continue;
-        }
-        let [was, one, other, got] = [&base, &one, &other, &merged].map(|read| read.deep(*list));
-        if one != was && other != was && one != other {
-            return Err(format!("two different changes of {list:?} merged"));
-        }
-        if got != if one == was { other } else { one } {
-            return Err(format!("{list:?} is as neither left it"));
-        }
+        })?;
     }
     Ok(())
 }
@@ -1589,7 +1692,7 @@ fn a_type_of_the_persons_own_never_becomes_a_built_in_one_through_a_merge() {
         ("what holds a package Types removed", "inner Types", "inner Number", |e| e.remove("Outer")),
     ];
     let builtin = archforge_uml::members::BUILT_IN;
-    let refused = || Want::Refused("model_part");
+    let refused = || Want::Refused("model_rest");
     let mut pairs: Vec<Pair> = Vec::new();
     for (w, (_, package, number, becomes)) in ways.iter().enumerate() {
         let becomes = || vec![becomes(&e)];
@@ -1637,23 +1740,36 @@ fn a_type_of_the_persons_own_never_becomes_a_built_in_one_through_a_merge() {
     pairs.extend([
         ("73 adds Integer / renames the package", vec![], [with("Integer"), vec![e.package_named("Kinds", "Sorts")]], refused()),
         ("73 adds Integer / moves the package", vec![], [with("Integer"), vec![e.package_to("Kinds", "Else")]], refused()),
-        ("73 adds Integer / adds String", vec![], [with("Integer"), with("String")], refused()),
         (
             "73 moves one out / renames the package",
             with("Integer"),
             [vec![e.primitive_to("$Integer", "beside")], vec![e.package_named("Kinds", "Sorts")]],
             refused(),
         ),
+        ("73 removes one / renames the package", with("Integer"), [vec![e.remove("$Integer")], vec![e.package_named("Kinds", "Sorts")]], refused()),
         (
-            "73 moves one out / removes another",
-            [with("Integer"), with("Real")].concat(),
-            [vec![e.primitive_to("$Integer", "beside")], vec![e.remove("$Real")]],
+            "73 gives one another name / renames the package",
+            with("Integer"),
+            [vec![e.primitive_named("$Integer", "Whole")], vec![e.package_named("Kinds", "Sorts")]],
             refused(),
         ),
-        ("73 adds Integer / renames String there", with("String"), [with("Integer"), vec![e.primitive_named("$String", "Text")]], refused()),
-        ("73 adds Integer / moves String out", with("String"), [with("Integer"), vec![e.primitive_to("$String", "beside")]], refused()),
+        (
+            "73 makes another package one's owner / moves the package",
+            with("Integer"),
+            [vec![e.owner("$Integer", "beside")], vec![e.package_to("Kinds", "Else")]],
+            refused(),
+        ),
     ]);
     pairs.extend([
+        ("79 adds Integer / adds String", vec![], [with("Integer"), with("String")], clean()),
+        (
+            "79 moves one out / removes another",
+            [with("Integer"), with("Real")].concat(),
+            [vec![e.primitive_to("$Integer", "beside")], vec![e.remove("$Real")]],
+            clean(),
+        ),
+        ("79 adds Integer / renames String there", with("String"), [with("Integer"), vec![e.primitive_named("$String", "Text")]], clean()),
+        ("79 adds Integer / moves String out", with("String"), [with("Integer"), vec![e.primitive_to("$String", "beside")]], clean()),
         ("adds a type of another name / renames the package", vec![], [with("Whole"), vec![e.package_named("Kinds", "Sorts")]], clean()),
         ("reorders beside / adds Integer", vec![e.class("Kinds", "C")], [with("Integer"), vec![e.class_named("$C", "D")]], clean()),
         (
@@ -1663,18 +1779,6 @@ fn a_type_of_the_persons_own_never_becomes_a_built_in_one_through_a_merge() {
             clean(),
         ),
         ("75 adds a type integer / the package becomes Types", vec![], [with("integer"), vec![e.package_named("Kinds", "Types")]], clean()),
-        (
-            "76 a first use of Integer in an empty Types / Types renamed",
-            vec![e.package("", "Types")],
-            [vec![e.typed("Holder", "n", "Integer")], vec![e.package_named("$Types", "Sorts")]],
-            clean(),
-        ),
-        (
-            "76 a first use of Integer in an empty Types / Types moved",
-            vec![e.package("", "Types")],
-            [vec![e.typed("Holder", "n", "Integer")], vec![e.package_to("$Types", "Else")]],
-            clean(),
-        ),
         (
             "74 a first use of Integer, Types being there / of String",
             vec![e.typed("Holder", "r", "Real")],
@@ -1688,22 +1792,27 @@ fn a_type_of_the_persons_own_never_becomes_a_built_in_one_through_a_merge() {
             clean(),
         ),
     ]);
+    for name in builtin {
+        let first_use = || vec![e.typed("Holder", "n", name)];
+        for (what, away) in [
+            ("76 a first use in an empty Types / Types renamed", e.package_named("$Types", "Sorts")),
+            ("76 a first use in an empty Types / Types moved", e.package_to("$Types", "Else")),
+            ("76 a first use in an empty Types / Types removed", e.remove("$Types")),
+        ] {
+            pairs.push((what, vec![e.package("", "Types")], [first_use(), vec![away]], refused()));
+        }
+    }
     hold("merge-kinds", &all, &pairs);
 }
 
-/// The two ways a clean merge leaves a built-in type out of reach, and the ways back. A first use of
-/// one in Types while the other branch renames Types: the type is an ordinary one, its uses are given
-/// the built-in type again by name, and the old one can go. A class or a type in another case that
-/// stands where the built-in one would: using that is refused, naming what is in the way, until it is
-/// renamed.
+/// The one way a clean merge leaves a built-in type out of reach, and the way back. A class, or a type
+/// in another case, stands where the built-in one would: using that is refused, naming what is in the
+/// way, until it is renamed.
 #[test]
 fn a_built_in_type_a_merge_put_out_of_reach_is_used_again() {
     let schema = schema();
-    let merged = |name: &str, common: Vec<Edit>, edits: [Edit; 2]| {
-        let (mut s, o) = kinds();
-        for (command, p) in &common {
-            run(&mut s, command, p.clone());
-        }
+    let merged = |name: &str, edits: [Edit; 2]| {
+        let (s, o) = kinds();
         let env = Env::new(name);
         let first = rows_of(s.doc(), &schema);
         let project = project_of(&env, &schema, "Again", &first);
@@ -1714,7 +1823,7 @@ fn a_built_in_type_a_merge_put_out_of_reach_is_used_again() {
             line.save();
         }
         let sides = [&lines[0].versions[1], &lines[1].versions[1]];
-        let found = joined(&project, &schema, name, &first, sides, ["one", "other"]).unwrap().unwrap();
+        let found = joined(&project, &schema, std::slice::from_ref(&first), sides, ["one", "other"]).unwrap().unwrap();
         project.close().unwrap();
         (found.session, o)
     };
@@ -1726,25 +1835,8 @@ fn a_built_in_type_a_merge_put_out_of_reach_is_used_again() {
     let built_in = |s: &Session, o: &Obj| archforge_uml::members::is_built_in(s.doc(), *o);
     let id = |s: &Session, o: Obj| s.doc().uuid(o).unwrap().to_string();
 
-    let types_id = {
-        let (mut s, _) = kinds();
-        run(&mut s, "uml.package.add", json!({ "name": "Types" }))
-    };
-    let away = ("uml.package.rename", json!({ "package": types_id, "name": "Sorts" }));
-    let (mut s, _) = merged("merge-again-76", vec![e.package("", "Types")], [e.typed("Holder", "n", "Integer"), away]);
-    let n = named(&s, archforge_uml::PROPERTY, "n")[0];
-    let ty = |s: &Session| s.doc().get(n, archforge_uml::typed_element::TYPE).unwrap().as_ref().unwrap();
-    let old = ty(&s);
-    assert!(!built_in(&s, &old), "Types is another package's name now");
-    let n_id = id(&s, n);
-    run(&mut s, "uml.attribute.set", json!({ "attribute": n_id, "type": "Integer" }));
-    assert!(built_in(&s, &ty(&s)) && ty(&s) != old, "the built-in type, in a new package Types");
-    let old_id = id(&s, old);
-    run(&mut s, "element.remove", json!({ "ids": [old_id] }));
-    assert!(!s.doc().is_alive(old) && built_in(&s, &ty(&s)), "the old one goes, and the attribute keeps its type");
-
     for (way, stands) in [("class", e.class("Kinds", "Integer")), ("case", e.primitive("Kinds", "integer"))] {
-        let (mut s, o) = merged(&format!("merge-again-75-{way}"), vec![], [stands, e.package_named("Kinds", "Types")]);
+        let (mut s, o) = merged(&format!("merge-again-{way}"), [stands, e.package_named("Kinds", "Types")]);
         let (command, p) = e.typed("Holder", "n", "Integer");
         let refused = s.execute(command, &p).unwrap_err().to_string();
         assert!(refused.to_lowercase().contains("integer") && refused.contains("Types"), "{refused}");
@@ -1781,7 +1873,7 @@ fn entries_between_two_of_one_rank_stay_between_them() {
         line.save();
     }
     let sides = [&lines[0].versions[1], &lines[1].versions[1]];
-    let level = joined(&project, &schema, "one rank", &first, sides, ["one", "other"]).unwrap().unwrap().rows;
+    let level = joined(&project, &schema, std::slice::from_ref(&first), sides, ["one", "other"]).unwrap().unwrap().rows;
     let mut lines = [("one-more", 1 << 42), ("other-more", 1 << 43)]
         .map(|(branch, start)| Line::new(&project, &schema, branch, "one-takes-other", std::slice::from_ref(&level), start));
     // X stands at 8, after the class's eight attributes, and Y after it.
@@ -1792,7 +1884,7 @@ fn entries_between_two_of_one_rank_stay_between_them() {
         line.save();
     }
     let sides = [&lines[0].versions[1], &lines[1].versions[1]];
-    let found = joined(&project, &schema, "between", &level, sides, ["one-more", "other-more"]).unwrap().unwrap();
+    let found = joined(&project, &schema, std::slice::from_ref(&level), sides, ["one-more", "other-more"]).unwrap().unwrap();
     let st = found.session.doc();
     let list = st.by_uuid(Uuid::parse(&o["List"]).unwrap()).unwrap();
     let names: Vec<String> =
@@ -1819,7 +1911,7 @@ fn two_first_diagrams_of_one_package_merge_and_one_is_chosen() {
         line.save();
     }
     let sides = [&lines[0].versions[1], &lines[1].versions[1]];
-    let found = joined(&project, &schema, "first diagrams", &first, sides, ["one", "other"]).unwrap().unwrap();
+    let found = joined(&project, &schema, std::slice::from_ref(&first), sides, ["one", "other"]).unwrap().unwrap();
     assert_eq!(found.findings, ["default_diagram_duplicate"]);
     let path = project.path().to_path_buf();
     project.set_current_branch(SafeBranch::typed("one-takes-other").unwrap());
@@ -1877,7 +1969,7 @@ fn two_last_entries_of_a_limit_merge_to_one_over_it() {
         line.save();
     }
     let sides = [&lines[0].versions[1], &lines[1].versions[1]];
-    let mut found = joined(&project, &schema, "limits", &first, sides, ["one", "other"]).unwrap().unwrap();
+    let mut found = joined(&project, &schema, std::slice::from_ref(&first), sides, ["one", "other"]).unwrap().unwrap();
     let s = &mut found.session;
     for (command, p) in last("z", 42) {
         s.execute(command, &p).expect_err("one over the limit");
@@ -2000,21 +2092,27 @@ fn an_entry_taken_out_and_put_back_elsewhere_is_another_order() {
     project.close().unwrap();
 }
 
-/// What is stored beside the model's own cells, places, marks, digests and claims, is what the model
-/// says and nothing of the way there: edits undone leave nothing unsaved, redone they are what was
-/// saved, and a version restored is stored as it was.
+/// Every cell of every table a project has of its model now, by the table: a row as text.
+fn cells(project: &Project) -> BTreeMap<String, BTreeSet<String>> {
+    let mut c = working(project);
+    let tables: Vec<String> = c.query("SHOW TABLES").unwrap();
+    let of = |table: String| {
+        let rows: Vec<mysql::Row> = c.query(format!("SELECT * FROM `{table}`")).unwrap();
+        let text = |row: mysql::Row| row.unwrap().iter().map(|cell| cell.as_sql(true)).collect::<Vec<_>>().join(", ");
+        (table, rows.into_iter().map(text).collect())
+    };
+    tables.into_iter().map(of).collect()
+}
+
+/// What is stored beside the model's own cells, places, marks, digests, claims, anchors and rests, is
+/// what the model says and nothing of the way there: edits undone leave nothing unsaved, redone they
+/// are what was saved, and a version restored is stored as it was, cell by cell. What a step makes
+/// under a fixed id is the same again too, after its undo and after it was taken back.
 #[test]
 fn undo_redo_and_a_restored_version_store_the_same_rows_again() {
-    let env = Env::new("same-again");
-    let schema = schema();
-    let (s, o) = crowd();
+    let (_, o) = crowd();
     let e = Do(&o);
-    let first = rows_of(s.doc(), &schema);
-    let project = project_of(&env, &schema, "Again", &first);
-    let stored = |project: &Project| -> String { working(project).query_first("SELECT DOLT_HASHOF_DB('WORKING')").unwrap().unwrap() };
-    let (before, version) = (stored(&project), head_of(&project));
-    let mut s = archforge_notations::NOTATIONS.session_from_rows(&first, ids(1 << 40)).unwrap();
-    let edits = [
+    let edits = vec![
         e.attribute("List", "X"),
         e.attribute_to("a5", 0),
         e.class_to("A", "Q"),
@@ -2023,71 +2121,92 @@ fn undo_redo_and_a_restored_version_store_the_same_rows_again() {
         e.slot("stock", "marks", json!(["7", "2"])),
         e.sizes(&["s"]),
         e.primitive("R", "Real"),
+        e.primitive("Shown", "Integer"),
+        e.package_named("R", "Rest"),
+        e.package_to("Shown", "R"),
+        e.typed("Loose", "first use", "UnlimitedNatural"),
+        ("uml.stereotype.set", json!({ "stereotype": o["Entity"], "extends": ["Class", "Package"] })),
+        ("uml.stereotype.set", json!({ "stereotype": o["Entity"], "name": "Renamed" })),
+        ("uml.stereotype.set", json!({ "stereotype": o["Entity"], "profile": o["Other"] })),
         e.object_named("nobody", "N"),
         e.drop_diagram("Typed"),
         e.retype("Untyped", "package"),
         e.remove("stock"),
         e.remove("List"),
+        e.remove("R"),
     ];
-    let mut after = Vec::new();
-    for edit in &edits {
-        make(&mut s, std::slice::from_ref(edit));
+    store_the_same_again("same-again", crowd(), &edits);
+    let (_, o) = same_step::unused();
+    let e = Do(&o);
+    let flags =
+        |unique: bool| ("er.attribute.set-flags", json!({ "attribute": o["mail"], "primary_key": false, "nullable": "auto", "unique": unique }));
+    let extends = |metaclasses: &[&str]| ("uml.stereotype.set", json!({ "stereotype": o["First"], "extends": metaclasses }));
+    let edits = vec![
+        extends(&["Class"]),
+        flags(true),
+        ("er.relationship.collapse", json!({ "entity": o["between"] })),
+        extends(&[]),
+        flags(false),
+        extends(&["Class", "Association"]),
+        ("er.unique.add", json!({ "entity": o["left"], "columns": [o["phone"]] })),
+        flags(true),
+        e.remove("First"),
+    ];
+    store_the_same_again("same-step-again", same_step::unused(), &edits);
+}
+
+/// Does `edits` one by one in a project that holds the model of `s`, saves each, undoes all, does all
+/// again and restores the first version: at each step the project has the cells it had there before.
+fn store_the_same_again(name: &str, (s, _): (Session, Named), edits: &[Edit]) {
+    let env = Env::new(name);
+    let schema = schema();
+    let first = rows_of(s.doc(), &schema);
+    let project = project_of(&env, &schema, "Again", &first);
+    // The hash of the whole database says that nothing at all differs, the cells what does.
+    let stored = |s: &Session| {
         project.write_model(&schema, &rows_of(s.doc(), &schema)).unwrap();
-        after.push(stored(&project));
+        let hash: String = working(&project).query_first("SELECT DOLT_HASHOF_DB('WORKING')").unwrap().unwrap();
+        (hash, cells(&project))
+    };
+    let same = |now: &(String, BTreeMap<String, BTreeSet<String>>), then: &(String, BTreeMap<String, BTreeSet<String>>), what: &str| {
+        for (table, rows) in &then.1 {
+            assert_eq!(now.1.get(table), Some(rows), "{what}: {table}");
+        }
+        assert!(now == then, "{what}: a table more");
+    };
+    let mut s = archforge_notations::NOTATIONS.session_from_rows(&first, ids(1 << 40)).unwrap();
+    let (before, version) = (stored(&s), head_of(&project));
+    assert!(before.1["model_anchor"].len() > 2 && before.1.contains_key("model_rest"));
+    let mut after = Vec::new();
+    for edit in edits {
+        make(&mut s, std::slice::from_ref(edit));
+        after.push(stored(&s));
     }
-    assert_eq!(after.iter().collect::<BTreeSet<_>>().len(), edits.len(), "each edit is stored");
+    assert_eq!(after.iter().map(|(hash, _)| hash).collect::<BTreeSet<_>>().len(), edits.len(), "each edit is stored");
+    for table in ["model_part", "model_claim", "model_order", "model_anchor", "model_rest"] {
+        let states: BTreeSet<_> = after.iter().map(|(_, cells)| &cells[table]).collect();
+        assert!(states.len() > 1, "the edits change {table}");
+    }
     for n in (0..edits.len()).rev() {
         s.undo().unwrap();
-        project.write_model(&schema, &rows_of(s.doc(), &schema)).unwrap();
-        assert_eq!(&stored(&project), n.checked_sub(1).map_or(&before, |n| &after[n]), "{} undone", edits[n].0);
+        same(&stored(&s), n.checked_sub(1).map_or(&before, |n| &after[n]), &format!("{} undone", edits[n].0));
     }
     assert!(!project.has_unsaved().unwrap(), "undone, nothing is left unsaved");
     for (edit, after) in edits.iter().zip(&after) {
         s.redo().unwrap();
-        project.write_model(&schema, &rows_of(s.doc(), &schema)).unwrap();
-        assert_eq!(&stored(&project), after, "{} redone", edit.0);
+        same(&stored(&s), after, &format!("{} redone", edit.0));
     }
     assert!(project.commit("All").unwrap());
-    let restored = archforge_notations::NOTATIONS.session_from_rows(&project.read_model_at(&schema, &version).unwrap(), ids(1 << 41)).unwrap();
-    project.write_model(&schema, &rows_of(restored.doc(), &schema)).unwrap();
-    assert_eq!(stored(&project), before, "the first version restored");
-    project.close().unwrap();
-}
-
-/// The row of a package says which built-in types' names its own primitive types carry, exactly as
-/// spelled, except the row of Types: it stays as it is when a built-in type is used for the first
-/// time, so two first uses merge.
-#[test]
-fn a_packages_row_says_the_built_in_names_in_it_and_types_row_does_not() {
-    let env = Env::new("kinds-row");
-    let schema = schema();
-    let mut s = archforge_notations::NOTATIONS.new_project_session("Kinds", ids(0)).unwrap();
-    let mut o = Named::new();
-    o.insert("P", run(&mut s, "uml.package.add", json!({ "name": "P" })));
-    o.insert("C", run(&mut s, "uml.class.add", json!({ "package": o["P"], "name": "C" })));
-    run(&mut s, "uml.attribute.add", json!({ "class": o["C"], "name": "r", "type": "Real" }));
-    let types = archforge_uml::members::types_package(s.doc()).unwrap();
-    o.insert("Types", s.doc().uuid(types).unwrap().to_string());
-    let e = Do(&o);
-    let project = project_of(&env, &schema, "Row", &rows_of(s.doc(), &schema));
-    let row = |s: &mut Session, edit: Option<Edit>, of: &str| -> Vec<u8> {
-        make(s, edit.as_slice());
-        project.write_model(&schema, &rows_of(s.doc(), &schema)).unwrap();
-        let id = Uuid::parse(&o[of]).unwrap().0.to_vec();
-        working(&project).exec_first("SELECT owner_and_claim FROM model_part WHERE id = ?", (id,)).unwrap().unwrap()
-    };
-    let (plain, kinds) = (row(&mut s, None, "P"), row(&mut s, None, "Types"));
-    let mut seen = BTreeSet::from([plain.clone()]);
-    for name in archforge_uml::members::BUILT_IN {
-        assert!(seen.insert(row(&mut s, Some(e.primitive("P", name)), "P")), "{name} is told");
-        s.undo().unwrap();
-        assert_eq!(row(&mut s, None, "P"), plain, "{name} undone");
-        assert_eq!(row(&mut s, Some(e.primitive("P", &name.to_uppercase())), "P"), plain, "in another case it is another name");
-        s.undo().unwrap();
-        assert_eq!(row(&mut s, Some(e.class("P", name)), "P"), plain, "and a class is no primitive type");
-        s.undo().unwrap();
-        assert_eq!(row(&mut s, Some(e.typed("C", "n", name)), "Types"), kinds, "a first use of {name}");
-        s.undo().unwrap();
+    let last = head_of(&project);
+    for (version, was) in [(version, &before), (last, &after[edits.len() - 1])] {
+        let rows = project.read_model_at(&schema, &version).unwrap();
+        let restored = archforge_notations::NOTATIONS.session_from_rows(&rows, ids(1 << 41)).unwrap();
+        // A table a version has stays, empty, and in the list of the tables in use.
+        let held = |(_, mut cells): (_, BTreeMap<String, BTreeSet<String>>)| {
+            cells.retain(|table, rows| table != "model_tables" && !rows.is_empty());
+            (String::new(), cells)
+        };
+        same(&held(stored(&restored)), &held(was.clone()), "a version restored");
     }
     project.close().unwrap();
 }

@@ -1706,6 +1706,38 @@ fn a_many_to_many_relationship_of_an_entity_with_itself_resolves_beside_it() {
     all_rules_hold(s.doc());
 }
 
+/// The constraint the Unique checkbox makes is the same one on every branch that ticks it, whatever
+/// ids the branch gives otherwise, and the same again once unticked and ticked. Where that constraint
+/// was given another column by hand, the checkbox makes a second one, the same on every branch too.
+#[test]
+fn the_unique_checkbox_makes_the_same_constraint_on_every_branch() {
+    let made = |others: usize| {
+        let mut s = session();
+        let sm = sample(&mut s);
+        let email = run(&mut s, "er.attribute.add", json!({ "entity": sm.customer, "name": "email", "type": "TEXT" }));
+        (0..others).for_each(|n| drop(run(&mut s, "er.schema.add", json!({ "name": format!("other {n}") }))));
+        let mut found = Vec::new();
+        let mut tick = |s: &mut Session, on: bool| {
+            let flags = json!({ "attribute": email, "primary_key": false, "nullable": "yes", "unique": on });
+            round_trip(s, "er.attribute.set-flags", &flags);
+            let c = get(s, "er.entity.get", json!({ "entity": sm.customer }));
+            let ids: Vec<String> = c["unique_constraints"].as_array().unwrap().iter().map(|u| u["id"].as_str().unwrap().to_string()).collect();
+            found.push(ids.clone());
+            ids
+        };
+        let first = tick(&mut s, true);
+        assert!(tick(&mut s, false).is_empty());
+        assert_eq!(tick(&mut s, true), first);
+        let wider = json!({ "unique": first[0], "columns": [email, sm.key], "name": "", "nulls_distinct": true });
+        round_trip(&mut s, "er.unique.set", &wider);
+        let both = tick(&mut s, true);
+        assert!(both.len() == 2 && both[0] == first[0] && both[1] != first[0], "{both:?}");
+        all_rules_hold(s.doc());
+        found
+    };
+    assert_eq!(made(0), made(3));
+}
+
 #[test]
 fn keys_are_named_constraints_with_their_own_column_order() {
     let mut s = session();

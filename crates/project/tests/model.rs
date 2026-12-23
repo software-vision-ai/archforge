@@ -178,8 +178,8 @@ fn a_saved_model_opens_again_identical_and_the_unsaved_state_follows() {
         + lists.iter().zip(&written.junctions).filter(|(j, entries)| has_a_table(&schema, j.name) && !entries.is_empty()).count();
     assert_eq!(
         held as usize,
-        used + 5,
-        "the tables used, the settings, the list of the tables used, the elements, what may exist once and the marks"
+        used + 7,
+        "the tables used, the settings, the list of the tables used, the elements, what may exist once, the marks, and what rests on what"
     );
     // The packet limit is the one the server is started with.
     let packet: u64 = c.query_first("SELECT @@max_allowed_packet").unwrap().unwrap();
@@ -1194,7 +1194,8 @@ fn one_of_each(schema: &ModelSchema) -> rows::Rows {
 /// Every element has one row in one table, and every column that holds an element's id is a foreign
 /// key to it, by what the database says of its columns: an element's owner, and a list's owner and its
 /// entries too. One that names no element is refused, and so is an element's removal while something
-/// names it.
+/// names it. What rests on an element refers to it by its anchor, with the digest that has, and to no
+/// other.
 #[test]
 fn every_reference_to_an_element_is_a_foreign_key() {
     let env = Env::new("held");
@@ -1208,7 +1209,8 @@ fn every_reference_to_an_element_is_a_foreign_key() {
     let of_an_element: BTreeSet<(String, String)> = c
         .query(
             "SELECT table_name, column_name FROM information_schema.columns
-             WHERE table_schema = 'project' AND column_type = 'binary(16)' AND column_name NOT IN ('id', 'owner_and_claim', 'mark')
+             WHERE table_schema = 'project' AND column_type = 'binary(16)' AND column_name NOT IN ('owner_and_claim', 'mark')
+             AND (column_name <> 'id' OR table_name = 'model_anchor') AND column_name NOT IN ('on_part', 'on_digest')
              AND table_name NOT LIKE 'chat%' AND table_name <> 'model_claim'",
         )
         .unwrap()
@@ -1217,10 +1219,26 @@ fn every_reference_to_an_element_is_a_foreign_key() {
     let held: BTreeSet<(String, String)> = held_by(&mut c).into_keys().collect();
     assert_eq!(held, of_an_element);
     assert_eq!(held, schema.references().map(|(table, column)| (table.to_string(), column.to_string())).collect(), "every list was made");
+    // Nothing of these rests on anything.
+    c.query_drop("INSERT INTO model_rest SELECT id, id, owner_and_claim FROM model_anchor LIMIT 1").unwrap();
     for (table, column) in &held {
         let refused = c.query_drop(format!("UPDATE `{table}` SET `{column}` = UNHEX('00000000000000000000000000000abc')"));
         assert!(refused.is_err_and(|e| e.to_string().contains("Foreign key violation")), "{table}.{column}");
     }
+    let rests: Vec<(String, String, String, String)> = c
+        .query(
+            "SELECT table_name, column_name, referenced_table_name, referenced_column_name FROM information_schema.key_column_usage
+             WHERE table_schema = 'project' AND constraint_name = 'held_rests' ORDER BY ordinal_position",
+        )
+        .unwrap();
+    let pairs = [("on_part", "id"), ("on_digest", "owner_and_claim")];
+    let expected = pairs.map(|(column, of)| ["model_rest", column, "model_anchor", of].map(String::from).into());
+    assert_eq!(rests, expected);
+    for pair in ["UNHEX('00000000000000000000000000000abc'), owner_and_claim", "id, UNHEX('00000000000000000000000000000abc')"] {
+        let refused = c.query_drop(format!("REPLACE INTO model_rest SELECT id, {pair} FROM model_anchor LIMIT 1"));
+        assert!(refused.is_err_and(|e| e.to_string().contains("Foreign key violation")), "{pair}");
+    }
+    c.query_drop("DELETE FROM model_rest").unwrap();
     let parts: BTreeSet<Vec<u8>> = c.query("SELECT id FROM model_part").unwrap().into_iter().collect();
     assert_eq!(parts.len(), written.tables.iter().map(Vec::len).sum::<usize>(), "one row for every element");
     let refused = c.query_drop("DELETE FROM model_part").expect_err("elements that others name");
@@ -1265,7 +1283,7 @@ fn only_the_rows_that_differ_are_written_and_an_undone_edit_leaves_nothing_unsav
     c.query_drop("CREATE TABLE touched (n INT NOT NULL PRIMARY KEY AUTO_INCREMENT, what VARCHAR(100) NOT NULL)").unwrap();
     let mut tables: Vec<String> = c.query("SELECT name FROM model_tables").unwrap();
     assert!(tables.iter().any(|t| t == "sketch_class_feature"), "{tables:?}");
-    tables.extend(["model_part", "model_claim", "model_order"].map(String::from));
+    tables.extend(["model_part", "model_claim", "model_order", "model_anchor", "model_rest"].map(String::from));
     for table in &tables {
         for (n, change) in ["insert", "update", "delete"].iter().enumerate() {
             c.query_drop(format!(
@@ -1302,6 +1320,23 @@ fn only_the_rows_that_differ_are_written_and_an_undone_edit_leaves_nothing_unsav
     project.write_model(&schema, &renamed).unwrap();
     let of = [("update", "sketch_class"), ("update", "model_part"), ("delete", "model_claim"), ("insert", "model_claim")];
     assert_eq!(touched(&mut c), expected(&of), "another name");
+    // A class that rests on its package has a row more, which follows the package's name.
+    project.write_model(&schema, &base).unwrap();
+    touched(&mut c);
+    run(&mut s, "sketch.class.add", json!({ "package": sales, "name": archforge_notations::fake::UNIT }));
+    let resting = rows_of(s.doc(), &schema);
+    project.write_model(&schema, &resting).unwrap();
+    let of = ["model_part", "model_claim", "sketch_class", "model_rest"];
+    assert_eq!(touched(&mut c), expected(&of.map(|t| ("insert", t))), "a class that rests on its package");
+    let mut renamed = resting.clone();
+    let package = schema.tables().iter().position(|t| t.name == "sketch_package").unwrap();
+    let name = schema.tables()[package].columns.iter().position(|col| col.name == "name").unwrap();
+    let row = renamed.tables[package].iter_mut().find(|row| row[0] == rows::Cell::Id(Uuid::parse(&sales).unwrap())).unwrap();
+    row[name] = rows::Cell::Text("Trade".into());
+    project.write_model(&schema, &renamed).unwrap();
+    let updated = ["sketch_package", "model_part", "model_anchor", "model_rest"].map(|t| ("update", t));
+    assert_eq!(touched(&mut c), expected(&[&updated[..], &[("delete", "model_claim"), ("insert", "model_claim")]].concat()), "its package renamed");
+    s.undo().unwrap();
     drop(c);
     // The same on main, where nothing watches.
     project.set_current_branch(SafeBranch::default());

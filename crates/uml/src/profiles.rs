@@ -36,6 +36,7 @@ use std::collections::BTreeSet;
 
 use archforge_diagram::ProjectView;
 use archforge_engine::{CommandError, CommandSpec, Ctx, Facts, InUse, Named, Params, Reason, Used, always};
+use archforge_mof::digest::Digest;
 use archforge_mof::{ClassId, Obj, Store, Value};
 use serde_json::{Value as Json, json};
 
@@ -127,13 +128,16 @@ pub fn in_library(store: &Store, o: Obj) -> bool {
 }
 
 /// The library, made at the project's top level when there is none: unnamed, so it never clashes
-/// with the root package's name, and known by its URI.
+/// with the root package's name, and known by its URI. Its id is fixed by the project's Model
+/// ([`Store::create_once`]), as a second library's metaclasses would be ordinary classes once two
+/// branches that each make one are merged.
 fn ensure_library(store: &mut Store) -> Result<Obj, CommandError> {
     if let Some(l) = library(store) {
         return Ok(l);
     }
     let m = crate::commands::model(store)?;
-    let l = store.create(crate::MODEL).map_err(fail)?;
+    let step = Digest::of("uml library").with(&store.uuid(m).map_err(fail)?.0);
+    let l = store.create_once(crate::MODEL, step).map_err(fail)?;
     store.set(l, package::URI, Value::str(UML_URI)).map_err(fail)?;
     store.push(m, archforge_core::model::MEMBER, Value::Ref(l)).map_err(fail)?;
     Ok(l)
@@ -155,13 +159,15 @@ pub fn metaclass_kind(name: &str) -> Option<ClassId> {
     METACLASSES.iter().find(|(n, _)| *n == name).map(|(_, c)| *c)
 }
 
-/// The metaclass named `name`, made in the library the first time it is used, and never twice.
+/// The metaclass named `name`, made in the library the first time it is used, and never twice: its id
+/// is fixed by the library and its name.
 fn ensure_metaclass(store: &mut Store, name: &str) -> Result<Obj, CommandError> {
     if let Some(m) = metaclass(store, name) {
         return Ok(m);
     }
     let l = ensure_library(store)?;
-    let c = store.create(CLASS).map_err(fail)?;
+    let step = Digest::of("uml metaclass").with(&store.uuid(l).map_err(fail)?.0).with(name.as_bytes());
+    let c = store.create_once(CLASS, step).map_err(fail)?;
     set_name(store, c, name)?;
     store.push(l, package::PACKAGED_ELEMENT, Value::Ref(c)).map_err(fail)?;
     Ok(c)

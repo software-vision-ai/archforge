@@ -7,6 +7,7 @@ use std::collections::BTreeSet;
 use archforge_core::skills::Problem;
 use archforge_diagram::ProjectView;
 use archforge_engine::{CommandError, CommandSpec, Ctx, Facts, MappingRule, NotOneOf, Params, Reason, TypeInUse, WordPlace, always, cmd};
+use archforge_mof::digest::Digest;
 use archforge_mof::{ClassId, Invalid, Obj, Store, TypeRef, Uuid, Value};
 use serde_json::{Value as Json, json};
 
@@ -1049,6 +1050,11 @@ fn set_key_columns(store: &mut Store, k: Obj, columns: &[Obj]) -> Result<(), Inv
 /// Creates a unique constraint over `columns` without checking the rules (the callers do).
 fn new_unique(store: &mut Store, e: Obj, columns: &[Obj], name: &str, nulls_distinct: bool) -> Result<Obj, Invalid> {
     let u = store.create(UNIQUE_CONSTRAINT)?;
+    fill_unique(store, u, e, columns, name, nulls_distinct)
+}
+
+/// Makes the new unique constraint `u` one of `e` over `columns`.
+fn fill_unique(store: &mut Store, u: Obj, e: Obj, columns: &[Obj], name: &str, nulls_distinct: bool) -> Result<Obj, Invalid> {
     if !name.is_empty() {
         store.set(u, key::NAME, Value::str(name))?;
     }
@@ -1725,7 +1731,10 @@ fn attribute_set_flags(ctx: &mut C<'_>, p: &Params) -> R {
                 clear_link(st, a)?;
             }
             if unique && uniques.is_empty() {
-                new_unique(st, e, &[a], "", true)?;
+                // The same constraint on every branch that sets the flag, so there is one once merged.
+                let step = Digest::of("er unique").with(&st.uuid(a)?.0);
+                let u = st.create_once(UNIQUE_CONSTRAINT, step)?;
+                fill_unique(st, u, e, &[a], "", true)?;
             }
             if !unique {
                 for u in &uniques {
@@ -1946,6 +1955,22 @@ fn new_relationship(
     identifying: bool,
 ) -> Result<Obj, Invalid> {
     let r = store.create(RELATIONSHIP)?;
+    fill_relationship(store, r, s, from, to, ends, roles, name, identifying)
+}
+
+/// Makes the new relationship `r` one of the schema `s`.
+#[allow(clippy::too_many_arguments)]
+fn fill_relationship(
+    store: &mut Store,
+    r: Obj,
+    s: Obj,
+    from: Obj,
+    to: Obj,
+    ends: [Cardinality; 2],
+    roles: [&str; 2],
+    name: &str,
+    identifying: bool,
+) -> Result<Obj, Invalid> {
     store.set(r, relationship::FROM, Value::Ref(from))?;
     store.set(r, relationship::TO, Value::Ref(to))?;
     store.set(r, relationship::FROM_END, Value::Enum(ends[0].index()))?;
@@ -2210,7 +2235,9 @@ fn attribute_unlink(ctx: &mut C<'_>, p: &Params) -> R {
 /// Replaces a pure mapping table by the many-to-many relationship it stood for: one relationship
 /// between the two parents with the roles and the description carried over, drawn on every diagram
 /// between the two parents where the table was; the table, its two relationships and its views go.
-/// One step. A refusal keeps its rule typed ([`Reason::Mapping`]).
+/// One step. The relationship has an id fixed by the table and each of its lines one fixed by both and
+/// the diagram, so two branches that collapse one table make one relationship and one line on each
+/// diagram. A refusal keeps its rule typed ([`Reason::Mapping`]).
 pub fn collapse(store: &mut Store, m: Obj) -> Result<Obj, Invalid> {
     if let Some(problem) = rules::collapse_problem(store, m) {
         return Err(refused(problem.reason(), problem.said()));
@@ -2265,11 +2292,14 @@ pub fn collapse(store: &mut Store, m: Obj) -> Result<Obj, Invalid> {
         }
     }
     let description = rules::text_of(store, m, element::DESCRIPTION);
+    let step = Digest::of("er collapse").with(&store.uuid(m)?.0);
     store.transaction(|st| {
-        let r = new_relationship(st, s, from, to, [Cardinality::ZeroOrMore, Cardinality::ZeroOrMore], [&from_role, &to_role], "", false)?;
+        let r = st.create_once(RELATIONSHIP, step)?;
+        fill_relationship(st, r, s, from, to, [Cardinality::ZeroOrMore, Cardinality::ZeroOrMore], [&from_role, &to_role], "", false)?;
         st.set(r, element::DESCRIPTION, text_or_null(&description))?;
         for (d, a, b) in &shown {
-            let e = st.create(archforge_diagram::EDGE)?;
+            let line = step.with(&st.uuid(*d)?.0);
+            let e = st.create_once(archforge_diagram::EDGE, line)?;
             st.set(e, archforge_diagram::edge::ELEMENT, Value::Ref(r))?;
             st.set(e, archforge_diagram::edge::SOURCE, Value::Ref(*a))?;
             st.set(e, archforge_diagram::edge::TARGET, Value::Ref(*b))?;

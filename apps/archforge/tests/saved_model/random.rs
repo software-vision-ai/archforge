@@ -1,17 +1,21 @@
-//! Two people's branches made at random and merged in Dolt in both directions, and after a clean
-//! merge once more, one of them on an earlier version restored. Whether a merge is refused is not
-//! judged, only that both directions agree, and that a clean one keeps what every merge must
-//! ([`joined`]). The gate runs few rounds; `MERGE_ROUNDS` and `MERGE_SEED` run more of them, others.
+//! Three people's branches made at random and merged in Dolt, two at a time and in both directions,
+//! up to five times in a row: merged branches among themselves and with ones that have gone on since,
+//! with the same step taken on both now and then and earlier versions restored in between. Whether a
+//! merge is refused is not judged, only that both directions agree, and that a clean one keeps what
+//! every merge must ([`joined`]). The gate runs few rounds; `MERGE_ROUNDS` and `MERGE_SEED` run more
+//! of them, others.
 
 use archforge_diagram::DIAGRAM;
+use archforge_er::{ATTRIBUTE, ENTITY, RELATIONSHIP};
 use archforge_mof::ClassId;
 use archforge_uml::members::BUILT_IN;
 use archforge_uml::{
-    ASSOCIATION, ASSOCIATION_CLASS, CLASS, CLASSIFIER_TEMPLATE_PARAMETER, DATA_TYPE, DEPENDENCY, ENUMERATION_LITERAL, INSTANCE_SPECIFICATION,
-    INTERFACE, OPERATION, PACKAGE, PRIMITIVE_TYPE, STRUCTURE_DIAGRAM,
+    ASSOCIATION, ASSOCIATION_CLASS, CLASS, CLASSIFIER_TEMPLATE_PARAMETER, DATA_TYPE, DEPENDENCY, ENUMERATION_LITERAL, GENERALIZATION,
+    INSTANCE_SPECIFICATION, INTERFACE, INTERFACE_REALIZATION, OPERATION, PACKAGE, PRIMITIVE_TYPE, PROFILE, PROPERTY, STEREOTYPE, STRUCTURE_DIAGRAM,
+    TEMPLATE_BINDING,
 };
 
-use super::merging::{Line, crowd, joined, kinds};
+use super::merging::{Line, crowd, joined, kinds, same_step};
 use super::*;
 
 /// Numbers that look random and are the same for one seed.
@@ -46,17 +50,35 @@ impl Dice {
 }
 
 /// How many kinds of step there are, those of the history apart.
-const KINDS: usize = 45;
+const KINDS: usize = 59;
 
-/// Kinds of step that could only do harm together: those of one of these are what a round is about,
-/// one time in three. A package becomes Types and gets primitive types; an object without a name is
-/// moved and named; the attributes of a class are added, moved and removed; what stands inside one
-/// entry of a list decided as a whole is changed.
-const TOGETHER: [[usize; 4]; 4] = [[37, 38, 39, 39], [18, 19, 20, 21], [1, 3, 5, 8], [32, 33, 34, 35]];
+/// The kinds of step that make something once, whoever takes them, or make it anew where another
+/// stands: what two branches would both do.
+const ONCE: [usize; 6] = [40, 53, 54, 55, 56, 24];
+
+/// Kinds of step that could only do harm together, with the world they are for: those of one of these
+/// are what a round is about, one time in two. A package becomes Types or is it no longer while
+/// primitive types come and go and built-in ones are used first; an object without a name is moved and
+/// named; the attributes of a class are added, moved and removed; what stands inside one entry of a
+/// list decided as a whole is changed; stereotypes are moved, renamed and extend other metaclasses;
+/// tables are taken away, collapsed and get keys and constraints; ends and qualifiers change.
+const TOGETHER: [(usize, [usize; 4]); 9] = [
+    (1, [37, 38, 39, 39]),
+    (1, [6, 39, 40, 56]),
+    (0, [18, 19, 20, 21]),
+    (0, [1, 3, 5, 8]),
+    (0, [32, 33, 34, 35]),
+    (2, [55, 55, 55, 15]),
+    (2, [51, 52, 53, 54]),
+    (0, [28, 29, 50, 54]),
+    (0, [46, 47, 49, 57]),
+];
+
+/// The most merges one round makes, of which as many follow each other as are clean.
+const MERGES: usize = 5;
 
 /// A step of the kind `kind`, on what the model has now; none where it has nothing to do it on.
-fn step(line: &Line, dice: &Dice, kind: usize, fresh: &str, o: &Named) -> Option<Edit> {
-    let st = line.s.doc();
+fn step(st: &Store, dice: &Dice, kind: usize, fresh: &str, o: &Named) -> Option<Edit> {
     let of = |class: ClassId| -> Vec<String> {
         let mut all: Vec<_> = st.alive().filter(|x| st.class_of(*x) == Ok(class) && st.container(*x).is_ok_and(|c| c.is_some())).collect();
         all.sort_by_key(|x| st.uuid(*x).unwrap());
@@ -73,12 +95,19 @@ fn step(line: &Line, dice: &Dice, kind: usize, fresh: &str, o: &Named) -> Option
         let held = |id: &String| st.by_uuid(Uuid::parse(id).unwrap()).is_some_and(|x| !archforge_uml::data_values::is_data_value(st, x));
         of(INSTANCE_SPECIFICATION).into_iter().filter(held).collect()
     };
+    let qualifiers = || -> Vec<String> {
+        let held = |id: &String| {
+            let x = st.by_uuid(Uuid::parse(id).unwrap()).unwrap();
+            st.container(x).is_ok_and(|c| c.is_some_and(|(_, list)| list == archforge_uml::property::QUALIFIER))
+        };
+        of(PROPERTY).into_iter().filter(held).collect()
+    };
     let there = |name: &str| o.get(name).filter(|id| st.by_uuid(Uuid::parse(id).unwrap()).is_some_and(|x| st.is_alive(x))).cloned();
     // A name others give too, now and then in another case, or one of its own.
     let few = dice.one(&["Same", "same", "Other", "Third"]).to_string();
     let name = if dice.roll(3) == 0 { few.clone() } else { fresh.to_string() };
     let maybe = if dice.roll(3) == 0 { String::new() } else { few.clone() };
-    let builtin = if dice.roll(4) == 0 { dice.one(&["integer", "Text", "More"]) } else { dice.one(&BUILT_IN[..3]) };
+    let builtin = if dice.roll(4) == 0 { dice.one(&["integer", "Text", "More"]) } else { dice.one(&BUILT_IN) };
     let digit = |dice: &Dice| (1 + dice.roll(4)).to_string();
     let money = |amount: &str| json!({ "fields": { "amount": amount, "currency": "EUR" } });
     let relates = |command: &'static str, from: (&str, String), to: (&str, String)| {
@@ -199,7 +228,7 @@ fn step(line: &Line, dice: &Dice, kind: usize, fresh: &str, o: &Named) -> Option
             }
         }
         39 => ("uml.package.rename", json!({ "package": dice.pick(&packages)?, "name": if dice.roll(2) == 0 { "Types" } else { &name } })),
-        40 => ("uml.attribute.add", json!({ "class": dice.pick(&classes)?, "name": name, "type": dice.one(&BUILT_IN[..3]) })),
+        40 => ("uml.attribute.add", json!({ "class": dice.pick(&classes)?, "name": name, "type": dice.one(&BUILT_IN) })),
         41 => match dice.roll(3) {
             0 => ("uml.literal.add", json!({ "enumeration": there("Colour")?, "name": name })),
             1 => ("uml.literal.move", json!({ "literal": dice.pick(&of(ENUMERATION_LITERAL))?, "at": dice.roll(3) })),
@@ -214,13 +243,105 @@ fn step(line: &Line, dice: &Dice, kind: usize, fresh: &str, o: &Named) -> Option
             ("diagram.place", p)
         }
         43 => ("element.describe", json!({ "element": dice.pick(&classes)?, "text": few })),
-        _ => ("uml.classifier.set-owner", json!({ "classifier": dice.pick(&classes)?, "owner": dice.pick(&classes)? })),
+        44 => ("uml.classifier.set-owner", json!({ "classifier": dice.pick(&classes)?, "owner": dice.pick(&classes)? })),
+        45 => {
+            let parent = if dice.roll(2) == 0 { String::new() } else { dice.pick(&packages)? };
+            ("uml.package.add", json!({ "parent": parent, "name": name }))
+        }
+        46 => {
+            let association = dice.pick(&[of(ASSOCIATION), of(ASSOCIATION_CLASS)].concat());
+            let ty = if dice.roll(2) == 0 { "" } else { dice.one(&BUILT_IN) };
+            match dice.pick(&qualifiers()) {
+                Some(it) if dice.roll(2) == 0 => ("uml.qualifier.set", json!({ "qualifier": it, "name": few, "type": ty })),
+                _ => ("uml.qualifier.add", json!({ "association": association?, "end": dice.roll(2), "name": few, "type": ty })),
+            }
+        }
+        47 => {
+            let (one, two) = (dice.pick(&classes)?, dice.pick(&classes)?);
+            match dice.pick(&of(TEMPLATE_BINDING)) {
+                Some(it) if dice.roll(3) > 0 => ("uml.template-binding.set", json!({ "binding": it, "arguments": { "T": one } })),
+                _ => {
+                    let (template, arguments) =
+                        if dice.roll(2) == 0 { ("Pair", json!({ "T": one, "V": two })) } else { ("Template", json!({ "T": one })) };
+                    ("uml.template-binding.add", json!({ "bound": dice.pick(&classes)?, "template": there(template)?, "arguments": arguments }))
+                }
+            }
+        }
+        48 => {
+            let (diagram, target) = (there("Objects")?, there(dice.one(&["seen don", "seen A", "seen B", "line"]))?);
+            match dice.roll(3) {
+                0 => ("diagram.note", json!({ "diagram": diagram, "text": few })),
+                _ => ("diagram.link-note", json!({ "diagram": diagram, "note": there("note")?, "target": target })),
+            }
+        }
+        49 => {
+            let (association, end) = (dice.pick(&of(ASSOCIATION))?, dice.roll(4));
+            match dice.roll(4) {
+                0 => ("uml.association.add-end", json!({ "association": association, "class": dice.pick(&classes)? })),
+                1 => ("uml.association.remove-end", json!({ "association": association, "end": end, "binary": dice.roll(2) == 0 })),
+                _ => ("uml.association.reconnect-end", json!({ "association": association, "end": end, "class": dice.pick(&classes)? })),
+            }
+        }
+        50 => ("er.entity.remove", json!({ "entity": dice.pick(&of(ENTITY))? })),
+        51 => {
+            let many =
+                json!({ "from": dice.pick(&of(ENTITY))?, "to": dice.pick(&of(ENTITY))?, "from_end": "zero-or-more", "to_end": "zero-or-more" });
+            ("er.relationship.add", many)
+        }
+        52 => ("er.relationship.resolve", json!({ "relationship": dice.pick(&of(RELATIONSHIP))?, "name": maybe })),
+        53 => ("er.relationship.collapse", json!({ "entity": dice.pick(&of(ENTITY))? })),
+        54 => {
+            let (key, unique) = (dice.roll(5) == 0, dice.roll(3) > 0);
+            let p = json!({ "attribute": dice.pick(&of(ATTRIBUTE))?, "primary_key": key, "nullable": "auto", "unique": unique });
+            ("er.attribute.set-flags", p)
+        }
+        55 => {
+            let mut p = json!({ "stereotype": dice.pick(&of(STEREOTYPE))? });
+            match dice.roll(5) {
+                0 => p["name"] = json!(few),
+                1 => p["profile"] = json!(dice.pick(&of(PROFILE))?),
+                _ => p["extends"] = json!(dice.some(dice.roll(3), &["Class", "Package", "Association"])),
+            }
+            ("uml.stereotype.set", p)
+        }
+        56 => {
+            let own = [classes, of(PRIMITIVE_TYPE), vec![String::new()]];
+            let ty = if dice.roll(2) == 0 { dice.one(&BUILT_IN).to_string() } else { dice.pick(&own[dice.roll(3)])? };
+            ("uml.attribute.set", json!({ "attribute": dice.pick(&attributes)?, "type": ty }))
+        }
+        57 => {
+            let all = [ASSOCIATION, GENERALIZATION, INTERFACE_REALIZATION, TEMPLATE_BINDING].map(&of);
+            let p = json!({ "relationship": dice.pick(&all[dice.roll(4)])?, "end": dice.one(&["source", "target"]), "class": dice.pick(&classes)? });
+            ("uml.relationship.reconnect", p)
+        }
+        _ => {
+            let parameter = json!({ "classifier": dice.pick(&classes)?, "name": dice.one(&BUILT_IN), "kind": "primitive-type" });
+            ("uml.template-parameter.add", parameter)
+        }
     })
 }
 
+/// `edit` on `line`; whether the app takes it.
+fn does(line: &mut Line, (command, p): &Edit) -> bool {
+    let mut p = p.clone();
+    if command.starts_with("uml.package-") || *command == "uml.relationship.reconnect" {
+        p["expected_revision"] = json!({ "history": line.s.history(), "revision": line.s.revision() });
+    }
+    line.watched(|s| s.execute(command, &p).is_ok()).0
+}
+
+/// The steps made so far, for a failure to say, and how often each kind was.
+#[derive(Default)]
+struct Log {
+    steps: Vec<String>,
+    kinds: BTreeMap<usize, u32>,
+    names: u64,
+}
+
 /// Does one step at random: of a kind in `focus` more often than not, so that two branches meet, and
-/// about one in three a step of the history. Says what it did in `log`.
-fn act(line: &mut Line, dice: &Dice, focus: &[usize], names: &mut u64, o: &Named, log: &mut Vec<String>) {
+/// about one in three a step of the history. Gives the edit, if it was one, and says what it did in
+/// `log`.
+fn act(line: &mut Line, dice: &Dice, focus: &[usize], o: &Named, log: &mut Log) -> Option<Edit> {
     let history = match dice.roll(16) {
         0 | 1 => Some(line.watched(|s| s.undo().ok()).0.map(|_| "undo".to_string())),
         2 => Some(line.watched(|s| s.redo().ok()).0.map(|_| "redo".to_string())),
@@ -230,39 +351,204 @@ fn act(line: &mut Line, dice: &Dice, focus: &[usize], names: &mut u64, o: &Named
         }
         4 => {
             let n = dice.roll(line.versions.len());
-            line.restore(n);
-            Some(Some(format!("restore {n}")))
+            Some(line.restore(n).then(|| format!("restore {n}")))
         }
         _ => None,
     };
     if let Some(done) = history {
-        log.extend(done.map(|done| format!("{}: {done}", line.branch)));
-        return;
+        log.steps.extend(done.map(|done| format!("{}: {done}", line.branch)));
+        return None;
     }
     // What the app refuses is tried as something else, a few times.
-    for _ in 0..4 {
+    for _ in 0..6 {
         let kind = if dice.roll(3) > 0 { focus[dice.roll(focus.len())] } else { dice.roll(KINDS) };
-        *names += 1;
-        let Some((command, mut p)) = step(line, dice, kind, &format!("N{names}"), o) else { continue };
-        if command.starts_with("uml.package-") || command == "uml.relationship.reconnect" {
-            p["expected_revision"] = json!({ "history": line.s.history(), "revision": line.s.revision() });
+        log.names += 1;
+        let Some(edit) = step(line.s.doc(), dice, kind, &format!("N{}", log.names), o) else { continue };
+        if does(line, &edit) {
+            *log.kinds.entry(kind).or_default() += 1;
+            log.steps.push(format!("{}: {} {}", line.branch, edit.0, edit.1));
+            return Some(edit);
         }
-        if line.watched(|s| s.execute(command, &p).is_ok()).0 {
-            log.push(format!("{}: {command} {p}", line.branch));
-            return;
+    }
+    None
+}
+
+/// The worlds a round starts from.
+fn worlds() -> [(Session, Named); 3] {
+    [crowd(), kinds(), same_step::unused()]
+}
+
+/// Every kind of step can be taken in some world, so no round only seems to try it.
+#[test]
+fn every_kind_of_step_at_random_is_one_the_app_takes() {
+    let mut taken = BTreeSet::new();
+    for (n, (mut s, o)) in (1..).zip(worlds()) {
+        let dice = Dice(std::cell::Cell::new(n));
+        for round in 0..40 {
+            for kind in 0..KINDS {
+                let Some((command, mut p)) = step(s.doc(), &dice, kind, &format!("N{round} {kind}"), &o) else { continue };
+                if command.starts_with("uml.package-") || command == "uml.relationship.reconnect" {
+                    p["expected_revision"] = json!({ "history": s.history(), "revision": s.revision() });
+                }
+                // Undone, so that no kind takes away what another needs.
+                let revision = s.revision();
+                if s.execute(command, &p).is_ok() && s.revision() != revision {
+                    taken.insert((kind, command));
+                    s.undo().unwrap();
+                }
+            }
         }
+    }
+    let kinds: BTreeSet<usize> = taken.iter().map(|(kind, _)| *kind).collect();
+    assert_eq!(kinds, (0..KINDS).collect(), "each kind was taken");
+    let commands: BTreeSet<&str> = taken.iter().map(|(_, command)| *command).collect();
+    for command in [
+        "diagram.link-note",
+        "er.attribute.set-flags",
+        "er.entity.remove",
+        "er.primary-key.set",
+        "er.relationship.add",
+        "er.relationship.collapse",
+        "er.relationship.resolve",
+        "uml.association.add-end",
+        "uml.association.reconnect-end",
+        "uml.association.remove-end",
+        "uml.qualifier.add",
+        "uml.relationship.reconnect",
+        "uml.stereotype.set",
+        "uml.template-binding.add",
+        "uml.template-binding.set",
+    ] {
+        assert!(commands.contains(command), "{command} was taken");
     }
 }
 
+/// What Dolt compares two branches with as it merges them, and how many versions that is made of: the
+/// newest ones both come from. Mostly there is one. Branches that were merged both ways before and
+/// have gone on since have two, neither older than the other, and Dolt compares with what those merge
+/// into. (Its `DOLT_MERGE_BASE` names one of them all the same, and which one is chance: against that
+/// one alone, what a version restored since brought back or took away reads as a fault.) The two may
+/// clash, as each branch may have taken its part of a clash back before it took the other's version.
+/// Then there is no such version, and each of them is given.
+fn bases_of(project: &Project, schema: &ModelSchema, branches: [&str; 2]) -> (Vec<rows::Rows>, usize) {
+    let query = format!("SELECT CAST(merge_base AS CHAR) FROM DOLT_MERGE_BASES('{}', '{}')", branches[0], branches[1]);
+    let from: Vec<String> = working(project).query(query).unwrap();
+    let base = format!("{}-and-{}-from", branches[0], branches[1]);
+    project.run_on_branch(branches[0], &format!("CALL DOLT_BRANCH('{base}', '{}')", from[0])).unwrap();
+    for more in &from[1..] {
+        let merge = format!("CALL DOLT_MERGE('--author', 'Test <test@example.invalid>', '-m', 'Both', '{more}')");
+        if let Err(why) = project.run_on_branch(&base, &merge) {
+            assert!(why.contains("conflict"), "what {branches:?} come from, {from:?}: {why}");
+            let of = SafeBranch::typed(branches[0]).unwrap();
+            let each = from.iter().map(|commit| project.version_reader().read_model_on(schema, &of, commit).unwrap());
+            return (each.collect(), from.len());
+        }
+    }
+    (vec![rows_on(project, schema, &base)], from.len())
+}
+
+/// Two branches merged both ways that go on: one restores the version from before the other's work,
+/// and the other goes on with both. Merged again, what the restored version lacks stays away and what
+/// it has again stays, whichever of the two versions both come from Dolt might have picked, and the
+/// other's new work is there.
+#[test]
+fn a_version_restored_after_a_merge_both_ways_stands_when_merged_again() {
+    let env = Env::new("merge-crossed");
+    let schema = schema();
+    let (s, o) = crowd();
+    let first = rows_of(s.doc(), &schema);
+    let project = project_of(&env, &schema, "Crossed", &first);
+    let mut lines = [("adds", 1 << 40), ("removes", 1 << 41)]
+        .map(|(branch, start)| Line::new(&project, &schema, branch, "main", std::slice::from_ref(&first), start));
+    let added = made(&mut lines[0].s, &("uml.class.add", json!({ "package": o["P"], "name": "Added" })));
+    made(&mut lines[1].s, &("element.remove", json!({ "ids": [o["Loose"]] })));
+    lines.iter_mut().for_each(Line::save);
+    let is_there = |rows: &rows::Rows, id: &str| {
+        let id = rows::Cell::Id(Uuid::parse(id).unwrap());
+        rows.tables.iter().flatten().any(|row| row[0] == id)
+    };
+    let sides = lines.each_ref().map(|line| line.versions.last().unwrap());
+    let both = joined(&project, &schema, std::slice::from_ref(&first), sides, ["adds", "removes"]).unwrap().unwrap().rows;
+    assert_eq!([&added, &o["Loose"]].map(|id| is_there(&both, id)), [true, false]);
+    let versions = [first, both];
+    let mut restores = Line::new(&project, &schema, "restores", "adds-takes-removes", &versions, 1 << 42);
+    let mut goes_on = Line::new(&project, &schema, "goes-on", "removes-takes-adds", &versions, 1 << 43);
+    assert!(restores.restore(0));
+    let later = made(&mut goes_on.s, &("uml.class.add", json!({ "package": o["Q"], "name": "Later" })));
+    goes_on.save();
+    let names = ["restores", "goes-on"];
+    let (bases, from) = bases_of(&project, &schema, names);
+    assert!(from == 2 && bases == versions[1..], "both come from two versions, compared with what those merged into");
+    let sides = [&restores, &goes_on].map(|line| line.versions.last().unwrap());
+    let found = joined(&project, &schema, &bases, sides, names).unwrap().expect("merged").rows;
+    let there = [&added, &o["Loose"], &later].map(|id| is_there(&found, id));
+    assert_eq!(there, [false, true, true], "as the restored version has it, and with what was added since");
+    project.close().unwrap();
+}
+
+/// Two branches may come from two versions that clash: each took its own part of the clash back and
+/// then took the other's version. Merged, they are refused while they differ there, and clean once
+/// one says what the other does; what only one of them did beside it is kept.
+#[test]
+fn branches_that_come_from_two_versions_that_clash_merge_once_they_agree() {
+    let env = Env::new("merge-clashing");
+    let schema = schema();
+    let (s, o) = crowd();
+    let first = rows_of(s.doc(), &schema);
+    let project = project_of(&env, &schema, "Clashing", &first);
+    let called = |name: &str| ("uml.class.rename", json!({ "class": o["Loose"], "name": name }));
+    let was = archforge_core::name_of(s.doc(), s.doc().by_uuid(Uuid::parse(&o["Loose"]).unwrap()).unwrap());
+    let mut lines = [("one", 1 << 40), ("other", 1 << 41)]
+        .map(|(branch, start)| Line::new(&project, &schema, branch, "main", std::slice::from_ref(&first), start));
+    for (line, name) in lines.iter_mut().zip(["Red", "Blue"]) {
+        made(&mut line.s, &called(name));
+        line.save();
+        project.run_on_branch(&line.branch, &format!("CALL DOLT_BRANCH('{}-clashes')", line.branch)).unwrap();
+        made(&mut line.s, &called(&was));
+        line.save();
+    }
+    for (into, from) in [("one", "other-clashes"), ("other", "one-clashes")] {
+        let merge = format!("CALL DOLT_MERGE('--author', 'Test <test@example.invalid>', '-m', 'Taken', '{from}')");
+        project.run_on_branch(into, &merge).unwrap();
+    }
+    let both = ["one", "other"].map(|name| rows_on(&project, &schema, name));
+    let mut goes_on = [("reds", "other", &both[1], 1 << 42), ("blues", "one", &both[0], 1 << 43)]
+        .map(|(branch, from, rows, start)| Line::new(&project, &schema, branch, from, std::slice::from_ref(rows), start));
+    let added = goes_on.each_mut().map(|line| {
+        let added = made(&mut line.s, &("uml.class.add", json!({ "package": o["Q"], "name": format!("Of {}", line.branch) })));
+        line.save();
+        added
+    });
+    let names = ["reds", "blues"];
+    let (bases, from) = bases_of(&project, &schema, names);
+    assert_eq!((bases.len(), from), (2, 2), "both come from two versions, and those clash");
+    let sides = goes_on.each_ref().map(|line| line.versions.last().unwrap());
+    assert!(joined(&project, &schema, &bases, sides, names).unwrap().is_none(), "Red and Blue");
+
+    made(&mut goes_on[1].s, &called("Red"));
+    goes_on[1].save();
+    project.run_on_branch("blues", "CALL DOLT_BRANCH('agrees')").unwrap();
+    let names = ["reds", "agrees"];
+    let (bases, _) = bases_of(&project, &schema, names);
+    let sides = goes_on.each_ref().map(|line| line.versions.last().unwrap());
+    let found = joined(&project, &schema, &bases, sides, names).unwrap().expect("merged");
+    let opened = archforge_notations::NOTATIONS.session_from_rows(&found.rows, ids(1 << 44)).unwrap();
+    let st = opened.doc();
+    let name = |id: &str| archforge_core::name_of(st, st.by_uuid(Uuid::parse(id).unwrap()).unwrap());
+    assert_eq!([&o["Loose"], &added[0], &added[1]].map(|id| name(id)), ["Red", "Of reds", "Of blues"]);
+    project.close().unwrap();
+}
+
 /// Branches of a common version, itself made at random, each with steps of its own, versions saved
-/// between them and versions restored, one of them undoing to before the common version.
+/// between them and versions restored, one of them undoing to before the common version; and what they
+/// were merged into, again and again.
 #[test]
 fn branches_made_at_random_lose_nothing_in_a_clean_merge() {
     let given = |name: &str| std::env::var(name).ok().and_then(|v| v.parse::<u64>().ok());
     let (rounds, seed) = (given("MERGE_ROUNDS").unwrap_or(12), given("MERGE_SEED").unwrap_or(995));
     let env = Env::new("merge-random");
     let schema = schema();
-    let worlds = [crowd(), kinds()].map(|(s, o)| (rows_of(s.doc(), &schema), o));
+    let worlds = worlds().map(|(s, o)| (rows_of(s.doc(), &schema), o));
     let project = project_of(&env, &schema, "Random", &worlds[0].0);
     for (n, (rows, _)) in worlds.iter().enumerate() {
         project.run_on_branch("main", &format!("CALL DOLT_BRANCH('world-{n}')")).unwrap();
@@ -271,59 +557,99 @@ fn branches_made_at_random_lose_nothing_in_a_clean_merge() {
         project.commit("The world").unwrap();
         project.set_current_branch(SafeBranch::default());
     }
-    let (mut clean, mut refused, mut names, mut done) = ([0, 0], [0, 0], 0, BTreeMap::<String, u32>::new());
+    let (mut clean, mut refused, mut in_a_row) = ([0; MERGES], [0; MERGES], [0; MERGES + 1]);
+    let (mut log, mut done, mut crossed, mut clashing) = (Log::default(), BTreeMap::<String, u32>::new(), 0, 0);
     for round in 0..rounds {
         let dice = Dice(std::cell::Cell::new((seed << 20 | round) + 1));
         (0..8).for_each(|_| _ = dice.roll(2));
-        let world = dice.roll(2);
+        let (world, focus) = match dice.roll(2) {
+            0 => TOGETHER[dice.roll(TOGETHER.len())],
+            _ => (dice.roll(3), [(); 4].map(|()| dice.roll(KINDS))),
+        };
         let (start, o) = &worlds[world];
-        let mut focus: Vec<usize> = (0..4).map(|_| dice.roll(KINDS)).collect();
-        if dice.roll(3) == 0 {
-            focus = TOGETHER[dice.roll(TOGETHER.len())].to_vec();
-        }
-        let mut log = Vec::new();
-        let at = |side: u64| (round + 1) << 32 | side << 28;
-        let mut shared = Line::new(&project, &schema, &format!("shared-{round}"), &format!("world-{world}"), std::slice::from_ref(start), at(1));
-        (0..dice.roll(6)).for_each(|_| act(&mut shared, &dice, &focus, &mut names, o, &mut log));
+        log.steps.clear();
+        let mut opened = 0;
+        let mut branch = |from: &str, versions: &[rows::Rows]| {
+            opened += 1;
+            Line::new(&project, &schema, &format!("r{round}-{opened}"), from, versions, (round + 1) << 32 | opened << 26)
+        };
+        let mut shared = branch(&format!("world-{world}"), std::slice::from_ref(start));
+        (0..dice.roll(6)).for_each(|_| _ = act(&mut shared, &dice, &focus, o, &mut log));
         shared.save();
-        let mut lines = [("one", 2), ("other", 3)]
-            .map(|(side, n)| Line::new(&project, &schema, &format!("{side}-{round}"), &shared.branch, &shared.versions, at(n)));
+        let mut lines = [(); 3].map(|()| branch(&shared.branch, &shared.versions));
         std::mem::swap(&mut lines[0].s, &mut shared.s);
-        let mut base = shared.versions.last().unwrap().clone();
-        for again in 0..2 {
-            for line in &mut lines {
-                (0..1 + dice.roll(10)).for_each(|_| act(line, &dice, &focus, &mut names, o, &mut log));
-                line.save();
+        let (mut row, mut longest) = (0, 0);
+        for merge in 0..MERGES {
+            let one = dice.roll(3);
+            let other = (one + 1 + dice.roll(2)) % 3;
+            for n in [one, other] {
+                (0..1 + dice.roll(5)).for_each(|_| _ = act(&mut lines[n], &dice, &focus, o, &mut log));
             }
-            let sides = lines.each_ref().map(|line| rows_on(&project, &schema, &line.branch));
-            let branches = [lines[0].branch.clone(), lines[1].branch.clone()];
-            let found = joined(&project, &schema, "at random", &base, sides.each_ref(), branches.each_ref().map(String::as_str))
-                .unwrap_or_else(|why| panic!("round {round} of seed {seed}: {why}\nfocus {focus:?}\n{}", log.join("\n")));
+            // The same step on both, one of those that make a thing once more often than not.
+            if dice.roll(2) == 0 {
+                let kinds = if dice.roll(3) > 0 { &ONCE[..] } else { &focus };
+                if let Some(edit) = act(&mut lines[one], &dice, kinds, o, &mut log)
+                    && does(&mut lines[other], &edit)
+                {
+                    log.steps.push(format!("{}: the same", lines[other].branch));
+                }
+            }
+            [one, other].iter().for_each(|n| lines[*n].save());
+            let branches = [lines[one].branch.clone(), lines[other].branch.clone()];
+            let names = branches.each_ref().map(String::as_str);
+            let sides = names.map(|name| rows_on(&project, &schema, name));
+            let (bases, from) = bases_of(&project, &schema, names);
+            crossed += u32::from(from > 1);
+            clashing += u32::from(bases.len() > 1);
+            let found = joined(&project, &schema, &bases, sides.each_ref(), names)
+                .unwrap_or_else(|why| panic!("merge {merge} of round {round} of seed {seed}: {why}\nfocus {focus:?}\n{}", log.steps.join("\n")));
             let Some(found) = found else {
-                refused[again] += 1;
-                break;
+                refused[row.min(MERGES - 1)] += 1;
+                row = 0;
+                log.steps.push(format!("{names:?} refused; {} goes on from {}", names[1], names[0]));
+                // The one gives way: it starts anew from what the other has.
+                lines[other] = branch(names[0], &lines[one].versions);
+                continue;
             };
-            clean[again] += 1;
-            if again == 1 {
-                break;
+            clean[row] += 1;
+            row += 1;
+            longest = longest.max(row);
+            let mut versions = lines[one].versions.clone();
+            versions.extend(lines[other].versions.iter().cloned());
+            versions.push(found.rows);
+            let [there, back] = [(0, 1), (1, 0)].map(|(into, from)| format!("{}-takes-{}", names[into], names[from]));
+            log.steps.push(format!("{names:?} merged"));
+            lines[one] = branch(&there, &versions);
+            // The other goes on from the same merge, from its own, or as it is, with its undo steps.
+            match dice.roll(3) {
+                0 => lines[other] = branch(&there, &versions),
+                1 => lines[other] = branch(&back, &versions),
+                _ => {}
             }
-            // The merged version goes on: one edits it, the other also restores any version of either.
-            let mut versions = lines[0].versions.clone();
-            versions.extend(lines[1].versions.iter().cloned());
-            versions.push(found.rows.clone());
-            base = found.rows;
-            let from = format!("{}-takes-{}", branches[0], branches[1]);
-            lines = [("one-more", 4), ("other-more", 5)]
-                .map(|(side, n)| Line::new(&project, &schema, &format!("{side}-{round}"), &from, &versions, at(n)));
-            let n = dice.roll(versions.len());
-            lines[1].restore(n);
-            log.push(format!("merged; other-more restores {n}"));
+            // One of them restores any version of either that is another than it has.
+            if dice.roll(2) == 0 {
+                let line = &mut lines[[one, other][dice.roll(2)]];
+                let last = line.versions.len();
+                if let Some(n) = (0..4).map(|_| dice.roll(last)).find(|n| line.restore(*n)) {
+                    log.steps.push(format!("{}: restore {n}", line.branch));
+                }
+            }
         }
-        for line in &log {
+        in_a_row[longest] += 1;
+        for line in &log.steps {
             *done.entry(line.split(' ').nth(1).unwrap_or_default().to_string()).or_default() += 1;
         }
     }
-    println!("{rounds} rounds of seed {seed}: clean {clean:?}, refused {refused:?} (first and second merges)\n{done:?}");
-    assert!(clean[0] > 0 && refused[0] > 0, "both outcomes were seen");
+    println!(
+        "{rounds} rounds of seed {seed}, by how many clean merges came before: clean {clean:?}, refused {refused:?}\n\
+         rounds by the most clean merges in a row: {in_a_row:?}\nmerges of branches merged both ways before: {crossed}, {clashing} of them from versions that clash\n\
+         steps {done:?}\nkinds {:?}",
+        log.kinds
+    );
+    assert!(clean[2] > 0 && refused.iter().sum::<u32>() > 0, "three in a row were clean, and some were refused");
+    assert!(crossed > 0, "branches merged both ways before were merged again");
+    if rounds >= 100 {
+        assert_eq!(log.kinds.len(), KINDS, "every kind of step was taken: {:?}", log.kinds);
+    }
     project.close().unwrap();
 }

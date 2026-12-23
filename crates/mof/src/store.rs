@@ -13,6 +13,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
 use std::sync::Arc;
 
+use crate::digest::Digest;
 use crate::id::Uuid;
 use crate::meta::{ClassId, DataKind, PropId, Property, TypeRef, Universe};
 use crate::names::name_key;
@@ -897,6 +898,19 @@ impl Store {
             st.perform(Op::Create { obj, class, uuid })?;
             Ok(obj)
         })
+    }
+
+    /// A new object of `class` that `step` makes, under an id fixed by it: the step's word and what it
+    /// acts on. Two branches of a project that take the same step then make the same object, and one
+    /// that takes it again, once what it made is gone, makes it again under its id. Where a live object
+    /// has that id, as what an earlier step made and a later one turned into something else, the id is
+    /// the next one of a row fixed by the step.
+    pub fn create_once(&mut self, class: ClassId, step: Digest) -> R<Obj> {
+        let mut step = step;
+        while self.by_uuid(step.element()).is_some() {
+            step = step.with(b"again");
+        }
+        self.create_with_uuid(class, step.element())
     }
 
     /// Sets a single-valued property, keeping containment and the opposite consistent.

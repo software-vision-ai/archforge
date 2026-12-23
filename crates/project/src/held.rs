@@ -15,8 +15,6 @@
 //!   two places is refused. An element a single property holds has an owner and no place.
 //! - [`ORDER`] has one row for each mark: of a list whose order, or whose content where it is decided
 //!   as a whole, two branches must not both change, and of who owns whom.
-//! - A holder whose elements' names would mean more were it elsewhere ([`archforge_mof::claims::Reserved`])
-//!   has those names in its digest too.
 //! - An element's own row of [`PARTS`] holds one digest of its owner and its claim. Of two branches,
 //!   one may move an element and the other name it, or both may move it, apart: every other row then
 //!   merges, and this one, changed by both, is the conflict. The owner is in it whether or not the
@@ -26,15 +24,22 @@
 //!   move as well: UML's package Types is known by its name exactly. What is claimed, in [`CLAIMS`],
 //!   ignores case. A name no claim is made of, as a dependency's, is in neither: no rule reads it
 //!   with the owner, so its rename and a move merge.
+//! - [`ANCHORS`] has that digest once more for every element of a class others may rest on
+//!   ([`archforge_mof::claims::Rest`]), and [`RESTS`] one row for every element that rests on one: the
+//!   other's id and digest, by a foreign key to the pair. The branch that renames or moves the other
+//!   changes the digest, so what another branch lets rest on it meanwhile refers to a pair that is no
+//!   more, and the merge is refused. Both tables stay small: an anchor is a package or a stereotype.
 //!
-//! The digests and the claims are worked out of the rows written, by rules the metamodels give;
-//! nothing reads them back into a model. The places and the marks are read back: they are the only
-//! record of a list of parts. A claim's own row names its element without a foreign key: an element that goes, or
-//! claims something else, changes its row of [`PARTS`], so there is nothing left for one to refuse.
+//! The digests, the claims and the rests are worked out of the rows written, by rules the metamodels
+//! give; nothing reads them back into a model. The rests are looked at again as a project opens
+//! ([`Rules::check_rests`]), as one that is wrong or missing lets a later merge through that must be
+//! refused. The places and the marks are read back: they are the only record of a list of parts. A
+//! claim's own row names its element without a foreign key: an element that goes, or claims something
+//! else, changes its row of [`PARTS`], so there is nothing left for one to refuse.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use archforge_mof::claims::{Claims, Key, Listed};
+use archforge_mof::claims::{Claims, Key, Listed, Rest};
 use archforge_mof::digest::Digest;
 use archforge_mof::places::{ListRule, ListRules, MAX_RANK, Mark, Rank};
 use archforge_mof::rows::{Cell, MAX_NESTING, Rows};
@@ -64,11 +69,27 @@ pub(crate) const ORDER: &str = "model_order";
 /// whom is under the element nothing owns, with no list's name.
 pub(crate) const ORDER_COLUMNS: [(&str, &str); 3] =
     [(OWNER, "BINARY(16) NOT NULL"), ("list", "VARCHAR(64) NOT NULL"), ("mark", "BINARY(16) NOT NULL")];
+/// The table of the elements others may rest on.
+pub(crate) const ANCHORS: &str = "model_anchor";
+/// Its columns: the element's id, and its digest of [`PARTS`].
+pub(crate) const ANCHOR_COLUMNS: [(&str, &str); 2] = [("id", "BINARY(16) NOT NULL"), ("owner_and_claim", "BINARY(16) NOT NULL")];
+/// The table of what rests on them.
+pub(crate) const RESTS: &str = "model_rest";
+/// Its columns: the element that rests, the one it rests on, and that one's digest.
+pub(crate) const REST_COLUMNS: [(&str, &str); 3] =
+    [("part", "BINARY(16) NOT NULL"), ("on_part", "BINARY(16) NOT NULL"), ("on_digest", "BINARY(16) NOT NULL")];
 /// The tables that hold a model together, each with its columns and how many of the first of them
 /// are its key.
-pub(crate) const TOGETHER: [(&str, &[(&str, &str)], usize); 3] = [(PARTS, &PART_COLUMNS, 1), (CLAIMS, &CLAIM_COLUMNS, 1), (ORDER, &ORDER_COLUMNS, 2)];
+pub(crate) const TOGETHER: [(&str, &[(&str, &str)], usize); 5] =
+    [(PARTS, &PART_COLUMNS, 1), (CLAIMS, &CLAIM_COLUMNS, 1), (ORDER, &ORDER_COLUMNS, 2), (ANCHORS, &ANCHOR_COLUMNS, 1), (RESTS, &REST_COLUMNS, 1)];
 /// The columns of them that refer to an element.
-pub(crate) const TOGETHER_REFER: [(&str, &str); 2] = [(PARTS, OWNER), (ORDER, OWNER)];
+pub(crate) const TOGETHER_REFER: [(&str, &str); 4] = [(PARTS, OWNER), (ORDER, OWNER), (ANCHORS, ANCHOR_COLUMNS[0].0), (RESTS, REST_COLUMNS[0].0)];
+/// What the definitions of the anchors and the rests say beside: a rest refers to an anchor with the
+/// digest it names, so an anchor is found by the two as well.
+pub(crate) const TOGETHER_KEYS: [(&str, &str); 2] = [
+    (ANCHORS, "UNIQUE KEY `anchor_digest` (`id`, `owner_and_claim`)"),
+    (RESTS, "CONSTRAINT `held_rests` FOREIGN KEY (`on_part`, `on_digest`) REFERENCES `model_anchor` (`id`, `owner_and_claim`)"),
+];
 
 /// How a project stores a list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -121,13 +142,20 @@ pub(crate) fn refers(universe: &Universe, prop: PropId) -> bool {
     universe.prop(prop).is_some_and(|p| matches!(p.ty, TypeRef::Class(_) | TypeRef::Any))
 }
 
-/// The rows of [`PARTS`], [`CLAIMS`] and [`ORDER`] for a model.
+/// The rows of the tables of [`TOGETHER`] for a model.
 #[derive(Debug, Default, PartialEq)]
 pub(crate) struct Held {
     pub(crate) parts: Vec<[Cell; 4]>,
     pub(crate) claims: Vec<[Cell; 2]>,
     pub(crate) order: Vec<[Cell; 3]>,
+    pub(crate) anchors: Vec<Anchor>,
+    pub(crate) rests: Vec<Rested>,
 }
+
+/// A row of [`ANCHORS`].
+pub(crate) type Anchor = [Uuid; 2];
+/// A row of [`RESTS`].
+pub(crate) type Rested = [Uuid; 3];
 
 /// The rules of a project's [`Claims`], found in its tables.
 #[derive(Debug)]
@@ -137,7 +165,10 @@ pub(crate) struct Rules {
     /// Beside each list.
     lists: Vec<ListRead>,
     entries: Vec<EntryRule>,
-    reserved: Vec<ReservedRule>,
+    /// Beside each table, what its rows may rest on.
+    rests: Vec<Option<RestRule>>,
+    /// The tables of the elements others may rest on.
+    anchors: BTreeSet<usize>,
 }
 
 /// What is read of a list's rows.
@@ -181,17 +212,20 @@ struct EntryRule {
     list: usize,
 }
 
-/// A [`Reserved`] as it is read: the numbers are a table's, a column's or a list's.
+/// A [`Rest`] as it is read: the numbers are a table's or a column's.
 #[derive(Debug)]
-struct ReservedRule {
-    table: usize,
-    name: usize,
-    list: usize,
-    named: usize,
-    their_name: usize,
-    names: &'static [&'static str],
-    home: &'static str,
-    root: EntryRule,
+enum RestRule {
+    Owner { name: usize, names: &'static [&'static str], on: BTreeSet<usize> },
+    Through { through: usize, at: usize, then: Named },
+}
+
+impl RestRule {
+    fn describe(&self) -> String {
+        match self {
+            RestRule::Owner { name, names, on } => format!("the owner at {on:?} by {name} {names:?}"),
+            RestRule::Through { through, at, then } => format!("through {through} at {at} then {}", then.describe()),
+        }
+    }
 }
 
 /// Where a [`Key`] is read: the numbers are a table's, a column's or a list table's.
@@ -270,19 +304,22 @@ impl Rules {
             find.table(*class)?;
         }
         let entries = claims.entries.iter().map(|c| find.entry(c)).collect::<Result<_, _>>()?;
-        let mut reserved = Vec::with_capacity(claims.reserved.len());
-        for r in &claims.reserved {
-            let (table, named) = (find.table(r.class)?, find.table(r.named)?);
-            reserved.push(ReservedRule {
-                table,
-                name: find.name(table)?,
-                list: find.list(table, r.list)?,
-                named,
-                their_name: find.name(named)?,
-                names: r.names,
-                home: r.home,
-                root: find.entry(&r.root)?,
-            });
+        let mut rests: Vec<Option<RestRule>> = tables.iter().map(|_| None).collect();
+        let mut anchors = BTreeSet::new();
+        for rest in &claims.rests {
+            let table = find.table(rest.class())?;
+            let on = rest.on().iter().map(|class| find.table(*class)).collect::<Result<BTreeSet<_>, _>>()?;
+            anchors.extend(&on);
+            let rule = match *rest {
+                Rest::Owner { names, .. } => RestRule::Owner { name: find.name(table)?, names, on },
+                Rest::Through { through, at, then, .. } => {
+                    let at = find.table(at)?;
+                    RestRule::Through { through: find.column(table, through)?, at, then: find.named(at, then)? }
+                }
+            };
+            if rests.get_mut(table).and_then(|of| of.replace(rule)).is_some() {
+                return Err(format!("two rules say what {} rests on", universe.class_name(rest.class())));
+            }
         }
         let read = |j: &Junction| {
             let with = lists.marked_as(j.prop);
@@ -290,7 +327,7 @@ impl Rules {
             ListRead { name: j.name, rule: lists.of(j.prop), marked_as, refers: refers(universe, j.prop), owning: owns(j.prop) }
         };
         let lists = junctions.iter().map(read).collect();
-        Ok(Rules { tables: out, lists, entries, reserved })
+        Ok(Rules { tables: out, lists, entries, rests, anchors })
     }
 
     /// The rules as text, for the fingerprint of the tables they are written to, whose order the
@@ -309,10 +346,10 @@ impl Rules {
         for list in &self.lists {
             text.push_str(&format!("list {} {:?} {}\n", list.name, list.rule, list.marked_as));
         }
-        for r in &self.reserved {
-            let root = format!("{} {} {} {}", r.root.table, r.root.mark, r.root.value, r.root.list);
-            text.push_str(&format!("reserved {} {} {} {} {} {:?} {} {root}\n", r.table, r.name, r.list, r.named, r.their_name, r.names, r.home));
+        for (at, rule) in self.rests.iter().enumerate().filter_map(|(at, rule)| Some((at, rule.as_ref()?))) {
+            text.push_str(&format!("rest {at} {}\n", rule.describe()));
         }
+        text.push_str(&format!("anchors {:?}\n", self.anchors));
         text
     }
 
@@ -324,8 +361,9 @@ impl Rules {
     /// What `rows`, of the tables these rules were made for, hold. Of two elements that claim the
     /// same, as a merge by an Archforge without claims or a file may leave them, the one of the lower
     /// id has the claim: the same however the rows are ordered. Refused with the reason where a row
-    /// refers to an element, or a list has an owner, that is not among `rows`. The foreign keys would
-    /// refuse it too, but the rows are written without them (see `writing`).
+    /// refers to an element, or a list has an owner, that is not among `rows`, or where an element
+    /// rests on one that is no anchor. The foreign keys would refuse it too, but the rows are written
+    /// without them (see `writing`).
     pub(crate) fn held(&self, rows: &Rows) -> Result<Held, String> {
         let model = Model::new(self, rows);
         model.whole(self)?;
@@ -334,7 +372,6 @@ impl Rules {
         let mut claim = |claim: Uuid, part: Uuid| {
             claims.entry(claim).and_modify(|has| *has = part.min(*has)).or_insert(part);
         };
-        let reserved = self.reserved.iter().flat_map(|rule| model.reserved(self, rule)).collect::<HashMap<_, _>>();
         for (rules, table_rows) in self.tables.iter().zip(&rows.tables) {
             for row in table_rows {
                 let Some(id) = id_at(row, rules.id) else { continue };
@@ -344,14 +381,11 @@ impl Rules {
                 }
                 let element = model.elements.get(&id);
                 let owner = element.and_then(|e| e.owner);
-                let spelled = own.map(|own| own.spelled.id());
-                let held = [owner, spelled].iter().fold(Digest::of("part"), |held, one| held.with(one.as_ref().map_or(&[], |id| &id.0)));
-                let held = reserved.get(&id).into_iter().flatten().fold(held, |held, name| held.with(name.as_bytes()));
                 let place = match (owner, element.and_then(|e| e.place.as_ref())) {
                     (Some(owner), Some((list, rank))) => place(owner, self.lists.get(*list).map_or("", |list| list.name), rank),
                     _ => Cell::Null,
                 };
-                parts.push([Cell::Id(id), Cell::Id(held.id()), owner.map_or(Cell::Null, Cell::Id), place]);
+                parts.push([Cell::Id(id), Cell::Id(digest(owner, own)), owner.map_or(Cell::Null, Cell::Id), place]);
             }
         }
         for rule in &self.entries {
@@ -374,8 +408,60 @@ impl Rules {
         // The one element nothing owns; of several, as a file may leave them, always the same.
         let top = rows.order.tree.and_then(|mark| Some((model.elements.iter().filter(|(_, e)| e.owner.is_none()).map(|(id, _)| *id).min()?, mark)));
         let order = marks.chain(top.map(|(top, mark)| marked(top, "", mark))).collect();
-        Ok(Held { parts, claims: claims.into_iter().map(|(claim, part)| [Cell::Id(claim), Cell::Id(part)]).collect(), order })
+        let (anchors, rests) = self.rests(&model)?;
+        Ok(Held { parts, claims: claims.into_iter().map(|(claim, part)| [Cell::Id(claim), Cell::Id(part)]).collect(), order, anchors, rests })
     }
+
+    /// Refused with the reason unless `rests`, as a project holds them, are what `rows` say, and each
+    /// has its row among `anchors`: an element that rests without its row, a row of one that does not
+    /// rest or rests on something else, and one that names another digest than the anchor has now.
+    /// An anchor nothing rests on is not looked at: nothing would be wrong before the next write, which
+    /// makes it right.
+    pub(crate) fn check_rests(&self, rows: &Rows, anchors: &BTreeSet<Anchor>, rests: &BTreeSet<Rested>) -> Result<(), String> {
+        let now: BTreeSet<Rested> = self.rests(&Model::new(self, rows))?.1.into_iter().collect();
+        if let Some([part, on, _]) = now.difference(rests).next() {
+            return Err(format!("{part} rests on {on}, and {RESTS} does not say so as it is now"));
+        }
+        if let Some([part, on, _]) = rests.difference(&now).next() {
+            return Err(format!("{RESTS} says that {part} rests on {on}, which it does not"));
+        }
+        match rests.iter().find(|[_, on, digest]| !anchors.contains(&[*on, *digest])) {
+            Some([part, on, _]) => Err(format!("{part} rests on {on}, which {ANCHORS} does not hold as it is now")),
+            None => Ok(()),
+        }
+    }
+
+    /// The rows of [`ANCHORS`] and [`RESTS`] of a model; refused where an element rests on one that is
+    /// no anchor.
+    fn rests(&self, model: &Model) -> Result<(Vec<Anchor>, Vec<Rested>), String> {
+        let (mut anchors, mut resting) = (Vec::new(), Vec::new());
+        for (table, (rules, table_rows)) in self.tables.iter().zip(&model.rows.tables).enumerate() {
+            let (anchored, rule) = (self.anchors.contains(&table), self.rests.get(table).and_then(Option::as_ref));
+            if !anchored && rule.is_none() {
+                continue;
+            }
+            for (id, row) in table_rows.iter().filter_map(|row| Some((id_at(row, rules.id)?, row))) {
+                if anchored {
+                    let claimed = rules.claims.iter().find_map(|rule| model.claim(rule, id, row));
+                    anchors.push([id, digest(model.elements.get(&id).and_then(|e| e.owner), claimed)]);
+                }
+                resting.extend(rule.and_then(|rule| model.rests_on(rule, id, row)).map(|on| (id, on)));
+            }
+        }
+        let digests: HashMap<Uuid, Uuid> = anchors.iter().map(|[id, digest]| (*id, *digest)).collect();
+        let row = |(part, on): (Uuid, Uuid)| match digests.get(&on) {
+            Some(digest) => Ok([part, on, *digest]),
+            None => Err(format!("{part} rests on {on}, which is no element that others may rest on")),
+        };
+        let rests = resting.into_iter().map(row).collect::<Result<_, _>>()?;
+        Ok((anchors, rests))
+    }
+}
+
+/// The digest of an element's owner and of what it claims, as spelled.
+fn digest(owner: Option<Uuid>, claimed: Option<Claimed>) -> Uuid {
+    let spelled = claimed.map(|own| own.spelled.id());
+    [owner, spelled].iter().fold(Digest::of("part"), |held, one| held.with(one.as_ref().map_or(&[], |id| &id.0))).id()
 }
 
 /// Finds what a rule names in the tables.
@@ -522,49 +608,22 @@ impl<'a> Model<'a> {
         Model { rows, elements, twice, single }
     }
 
-    /// The reserved names the elements of each holder carry, in one order, by the holder: not of the
-    /// home, where each may come from another branch.
-    fn reserved(&self, rules: &Rules, rule: &ReservedRule) -> BTreeMap<Uuid, BTreeSet<&'a str>> {
-        let text = |row: &'a [Cell], column: usize| if let Some(Cell::Text(text)) = row.get(column) { Some(&**text) } else { None };
-        let rows_of = |table: usize| {
-            let id = rules.tables.get(table).map_or(usize::MAX, |t| t.id);
-            self.rows.tables.get(table).into_iter().flatten().filter_map(move |row| Some((id_at(row, id)?, row.as_slice())))
-        };
-        let mut held: BTreeMap<Uuid, BTreeSet<&str>> = BTreeMap::new();
-        for (part, row) in rows_of(rule.named) {
-            let Some(name) = text(row, rule.their_name).filter(|name| rule.names.contains(name)) else { continue };
-            if let Some(Element { owner: Some(owner), place: Some((list, _)), .. }) = self.elements.get(&part)
-                && *list == rule.list
-            {
-                held.entry(*owner).or_default().insert(name);
+    /// The element that `id`, of `row`, rests on by `rule`; none when it rests on nothing.
+    fn rests_on(&self, rule: &RestRule, id: Uuid, row: &[Cell]) -> Option<Uuid> {
+        match rule {
+            RestRule::Owner { name, names, on } => match row.get(*name)? {
+                Cell::Text(text) if names.contains(&&**text) => {
+                    let owner = self.elements.get(&id)?.owner?;
+                    self.elements.get(&owner).filter(|e| on.contains(&e.table)).map(|_| owner)
+                }
+                _ => None,
+            },
+            RestRule::Through { through, at, then } => {
+                let through = id_at(row, *through)?;
+                let element = self.elements.get(&through).filter(|e| e.table == *at)?;
+                self.one(through, self.rows.tables.get(*at)?.get(element.row)?, *then)
             }
         }
-        if held.is_empty() {
-            return held;
-        }
-        let owner = |id: &Uuid| self.elements.get(id).and_then(|e| e.owner);
-        // The first the root's mark lists, where it is a holder at the top; of several marks the one
-        // the store reads first, which is the one of the lowest id.
-        let marked: BTreeSet<Uuid> =
-            rows_of(rule.root.table).filter(|(_, row)| text(row, rule.root.mark) == Some(rule.root.value)).map(|(id, _)| id).collect();
-        let at_top = |id: &Uuid| {
-            let holder = self.elements.get(id).is_some_and(|e| e.table == rule.table);
-            holder && owner(id).is_some_and(|top| owner(&top).is_none())
-        };
-        let listed = self.rows.junctions.get(rule.root.list).map(Vec::as_slice).unwrap_or_default();
-        let first = |mark: &Uuid| listed.iter().filter(|(of, ..)| of == mark).min_by_key(|(_, at, _)| *at);
-        let root = marked.iter().filter_map(|mark| if let Some((_, _, Cell::Id(id))) = first(mark) { Some(*id) } else { None }).find(at_top);
-        let home = rows_of(rule.table).find(|(id, row)| {
-            let under = match root {
-                Some(root) => owner(id) == Some(root),
-                None => at_top(id),
-            };
-            under && text(row, rule.name) == Some(rule.home)
-        });
-        if let Some((home, _)) = home {
-            held.remove(&home);
-        }
-        held
     }
 
     /// Refused unless every element a row refers to, and the owner of every list, is there, and every
@@ -659,6 +718,8 @@ impl Rules {
             Place::One(named) | Place::OneOrNone(named) | Place::Through { then: named, .. } => Some(*named),
             _ => None,
         });
+        let through = |rule: &RestRule| if let RestRule::Through { then, .. } = rule { Some(*then) } else { None };
+        let named = named.chain(self.rests.iter().flatten().filter_map(through));
         named.filter_map(|named| if let Named::List(at) = named { Some(at) } else { None }).collect()
     }
 }
