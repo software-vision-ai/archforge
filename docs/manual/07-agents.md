@@ -1259,8 +1259,8 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   parameter of the template has, whatever the case, a constraint of another kind and a default that
   does not fit are refused. A parameter's `element` types the template's own attributes,
   operations and parameters, and no other classifier's. A parameter is removed with
-  `element_remove`, refused while a binding uses it; the template's last parameter takes its
-  signature along, and is refused while any binding names the template. `element_remove` also
+  `element_remove`, refused while a binding that stays uses it; the template's last parameter takes
+  its signature along, and is refused while a binding that stays names the template. `element_remove` also
   refuses removing a generalization or a classifier when a parameter's default, or a binding's
   argument, would then no longer specialize the parameter's constraint. A parameter without a
   default is refused on a template a binding names, and so is clearing a default a binding

@@ -29,12 +29,12 @@
 //! case, by the shared name rule ([`name_clash`]); a signature holds at most [`MAX_PARAMETERS`].
 //!
 //! Bindings (`TemplateBinding`, AR-131, [`crate::bindings`]) name a parameter through a
-//! substitution's `formal`. A parameter a binding substitutes is never removed, and its kind and
+//! substitution's `formal`. A parameter a binding substitutes is removed only with that binding, and its kind and
 //! constraint change only while every argument bound to it still fits; its name changes freely,
 //! since bindings follow the parameter, not its name, and so does its default, except that a
 //! binding leaving the parameter out uses the default, so a parameter without one is not added to
 //! a template a binding names, nor is the default cleared while such a binding relies on it. A
-//! template's last parameter is never removed while a binding names the template's signature,
+//! template's last parameter is never removed while a binding that stays names its signature,
 //! substitutions or none, since the signature would go with it. A template removed takes the
 //! bindings to it along.
 
@@ -378,10 +378,11 @@ fn use_text(store: &Store, p: Obj, (binding, bound, actual): (Obj, Option<Obj>, 
     }
 }
 
-/// Why template parameter `p` may not be removed, when a binding substitutes it: the refusal under
-/// `ids` naming the bindings and what to do first, typed with the first binding.
-pub fn removal_problem(store: &Store, p: Obj) -> Option<CommandError> {
-    let users = users(store, p);
+/// Why template parameter `p` may not be removed, when a binding that stays substitutes it, `goes`
+/// saying which go in the same step: the refusal under `ids` naming the bindings and what to do
+/// first, typed with the first binding.
+fn removal_problem(store: &Store, p: Obj, goes: &impl Fn(Obj) -> bool) -> Option<CommandError> {
+    let users: Vec<_> = users(store, p).into_iter().filter(|(b, _, _)| !goes(*b)).collect();
     let first = *users.first()?;
     let more = users.len().saturating_sub(1);
     let others = match more {
@@ -412,12 +413,13 @@ fn in_binding(store: &Store, p: Obj, (_, bound, actual): (Obj, Option<Obj>, Opti
 }
 
 /// Why removing template parameters `params` together may not happen, worked out before anything
-/// changes: a binding substitutes one of them ([`removal_problem`]), or they are all a template's
-/// parameters, whose signature would go with the last, while a binding still names that signature,
-/// substitutions or none ([`last_parameter_problem`]).
-pub fn removals_problem(store: &Store, params: &[Obj]) -> Option<CommandError> {
+/// changes: a binding substitutes one of them, or they are all a template's parameters, whose
+/// signature would go with the last, while a binding still names that signature, substitutions or
+/// none ([`last_parameter_problem`]). A binding that goes in the same step, as `goes` says, stands
+/// in the way of nothing (AR-1007).
+pub fn removals_problem(store: &Store, params: &[Obj], goes: impl Fn(Obj) -> bool) -> Option<CommandError> {
     for p in params {
-        if let Some(why) = removal_problem(store, *p) {
+        if let Some(why) = removal_problem(store, *p, &goes) {
             return Some(why);
         }
     }
@@ -428,7 +430,7 @@ pub fn removals_problem(store: &Store, params: &[Obj]) -> Option<CommandError> {
         let all = parameters(store, t);
         if all.iter().all(|p| params.contains(p))
             && let Some(last) = all.last()
-            && let Some(why) = signature_problem(store, t, *last)
+            && let Some(why) = signature_problem(store, t, *last, &goes)
         {
             return Some(why);
         }
@@ -437,10 +439,10 @@ pub fn removals_problem(store: &Store, params: &[Obj]) -> Option<CommandError> {
 }
 
 /// Why `p`, the last parameter of template `t`, may not be removed: its signature would go with
-/// it, and a binding names that signature; the refusal under `ids`, typed. None while no binding
-/// does.
-fn signature_problem(store: &Store, t: Obj, p: Obj) -> Option<CommandError> {
-    let bindings = bindings_to(store, t);
+/// it, and a binding that stays names that signature; the refusal under `ids`, typed. None while no
+/// binding does.
+fn signature_problem(store: &Store, t: Obj, p: Obj, goes: &impl Fn(Obj) -> bool) -> Option<CommandError> {
+    let bindings: Vec<Obj> = bindings_to(store, t).into_iter().filter(|b| !goes(*b)).collect();
     let first = *bindings.first()?;
     let bound = bound_element(store, first).map(|b| name_of(store, b)).unwrap_or_else(|| uuid_of(store, first).unwrap_or_default());
     let named = Parameter { bound: bound.clone(), ..parameter_named(store, p) };
@@ -462,7 +464,7 @@ fn signature_problem(store: &Store, t: Obj, p: Obj) -> Option<CommandError> {
 /// template's last and a binding names the template's signature. The shell asks this one rule.
 pub fn last_parameter_problem(store: &Store, p: Obj) -> Option<CommandError> {
     let t = template_of(store, p)?;
-    (parameters(store, t).as_slice() == [p]).then(|| signature_problem(store, t, p)).flatten()
+    (parameters(store, t).as_slice() == [p]).then(|| signature_problem(store, t, p, &|_| false)).flatten()
 }
 
 /// Whether `from` is `to` or specializes it through generalizations none of which is in
@@ -488,12 +490,12 @@ fn specializes_after(store: &Store, from: Obj, to: Obj, gone_classes: &BTreeSet<
 }
 
 /// Why removing the classifiers `gone_classes` and the generalizations `gone_generalizations`,
-/// with the template parameters `gone_params`, may not happen: a parameter that stays, of a
-/// template that stays, has a default, or a binding's argument, that specializes its constraining
+/// with the template parameters and bindings `gone` named, may not happen: a parameter that stays,
+/// of a template that stays, has a default, or a binding's argument, that specializes its constraining
 /// classifier now and would not once they have gone, no other path keeping it. A constraint,
 /// default, argument or binding that goes itself asks nothing; one that does not fit already is
 /// left as it is. Worked out before anything changes.
-pub fn constraint_problem(store: &Store, gone_classes: &BTreeSet<Obj>, gone_generalizations: &BTreeSet<Obj>, gone_params: &[Obj]) -> Option<String> {
+pub fn constraint_problem(store: &Store, gone_classes: &BTreeSet<Obj>, gone_generalizations: &BTreeSet<Obj>, gone: &[Obj]) -> Option<String> {
     if gone_classes.is_empty() && gone_generalizations.is_empty() {
         return None;
     }
@@ -503,7 +505,7 @@ pub fn constraint_problem(store: &Store, gone_classes: &BTreeSet<Obj>, gone_gene
             && !specializes_after(store, x, c, gone_classes, gone_generalizations)
     };
     for p in store.alive().filter(|o| store.class_of(*o).ok() == Some(CLASSIFIER_TEMPLATE_PARAMETER)) {
-        if gone_params.contains(&p) {
+        if gone.contains(&p) {
             continue;
         }
         let Some(t) = template_of(store, p).filter(|t| !gone_classes.contains(t)) else { continue };
@@ -516,8 +518,8 @@ pub fn constraint_problem(store: &Store, gone_classes: &BTreeSet<Obj>, gone_gene
             ));
         }
         for (b, bound, actual) in users(store, p) {
-            // A binding goes with the element that binds.
-            if bound.is_none_or(|o| gone_classes.contains(&o)) {
+            // A binding goes with the element that binds, or named itself.
+            if gone.contains(&b) || bound.is_none_or(|o| gone_classes.contains(&o)) {
                 continue;
             }
             if let Some(a) = actual.filter(|a| breaks(*a, c)) {
@@ -920,7 +922,7 @@ fn parameter_list(ctx: &mut C<'_>, p: &Params) -> R {
 /// substitutes one), each signature left with none going with its last: what `element.remove`
 /// does with them.
 pub(crate) fn remove(store: &mut Store, params: &[Obj]) -> Result<usize, CommandError> {
-    if let Some(refused) = removals_problem(store, params) {
+    if let Some(refused) = removals_problem(store, params, |_| false) {
         return Err(refused);
     }
     let mut gone = 0;

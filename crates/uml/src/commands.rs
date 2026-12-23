@@ -1228,13 +1228,6 @@ pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diag
         crate::PACKAGE_MERGE,
         INSTANCE_SPECIFICATION,
     ];
-    // Template parameters a binding stands in the way of stay: one it substitutes, or a template's
-    // last while a binding names its signature (AR-130). A template going too takes its parameters
-    // and the bindings to it along, so its own are not asked.
-    let params = removed_parameters(store, objs);
-    if let Some(refused) = crate::templates::removals_problem(store, &params) {
-        return Err(refused);
-    }
     // The dependencies and imports at the packages that go go too (AR-698, AR-592), as do the relationships of the
     // classifiers that go (AR-806) and everything named here (AR-805), so the uses on any of it
     // strand nothing: what goes along ([`going_along`]), its parts kept for what follows.
@@ -1242,6 +1235,18 @@ pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diag
     let (gone_classes, gone_generalizations) = going_for_constraints(store, objs);
     let classes: Vec<Obj> = gone_classes.iter().copied().collect();
     let with = going_with(store, &classes);
+    // A binding that stays keeps the template parameters it needs: one it substitutes, or a
+    // template's last while it names the signature (AR-130). A template going too takes its
+    // parameters and the bindings to it along, so its own are not asked.
+    let params = removed_parameters(store, objs);
+    if let Some(refused) = crate::templates::removals_problem(store, &params, |b| goes_by(store, objs, &with, b)) {
+        return Err(refused);
+    }
+    // Every classifier that goes, an association class taken along by one of its ends and what it
+    // nests among them, for what a template or a binding asks of a classifier (AR-1007).
+    let taken = with.iter().copied().filter(|r| store.class_of(*r).ok() == Some(ASSOCIATION_CLASS));
+    let taken = taken.flat_map(|r| std::iter::once(r).chain(crate::nesting::nested_within(store, r)));
+    let gone_classifiers: std::collections::BTreeSet<Obj> = gone_classes.iter().copied().chain(taken).collect();
     let named: Vec<Obj> = incident.iter().chain(&with).chain(objs).copied().collect();
     let nested = |o: Obj| store.class_of(o).ok() == Some(PACKAGE) && package_of(store, o).is_some();
     // Everything the removal takes whole, which strands nothing by going together.
@@ -1304,7 +1309,7 @@ pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diag
     empty.extend(crate::objects::inheritance_refusal(store, "ids", &gone_generalizations, &doomed)?);
     // A surviving template parameter's default, or a binding's argument, that would no longer
     // specialize its constraint once what goes has gone is refused before anything goes (AR-130).
-    if let Some(why) = crate::templates::constraint_problem(store, &gone_classes, &gone_generalizations, objs) {
+    if let Some(why) = crate::templates::constraint_problem(store, &gone_classifiers, &gone_generalizations, objs) {
         return Err(refuse("ids", why));
     }
     // A classifier a binding that stays uses as an argument stays too (AR-131): the binding would
@@ -1322,7 +1327,8 @@ pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diag
         return Err(refused);
     }
     let going: Vec<Obj> = with.into_iter().chain(objs.iter().copied()).collect();
-    if let Some(why) = crate::bindings::argument_removal_problem(store, &classes, &going) {
+    let used: Vec<Obj> = gone_classifiers.into_iter().collect();
+    if let Some(why) = crate::bindings::argument_removal_problem(store, &used, &going) {
         return Err(refuse("ids", why));
     }
     // A literal a stereotype's value names stays while the element carrying that value stays
@@ -1357,10 +1363,10 @@ pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diag
     for s in empty {
         gone += crate::data_values::destroy(store, s).map_err(fail)?;
     }
-    // Template parameters go before the rest, each signature left with none going with its last
-    // (AR-130); those of a template that goes too go with it.
+    // Template parameters go after the rest, so the bindings that go with them have gone (AR-1007),
+    // each signature left with none going with its last (AR-130); those of a template that goes too
+    // go with it.
     let params = removed_parameters(store, &objs);
-    gone += crate::templates::remove(store, &params)?;
     objs.retain(|o| !params.contains(o) && !crate::templates::is_parameter(store, *o));
     let objs = objs.as_slice();
     // A constraint left constraining nothing goes with what it constrained (AR-133), worked out
@@ -1410,6 +1416,9 @@ pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diag
     // removing a set keeps its generalizations.
     let emptied = crate::generalization_sets::emptied_by(store, &all);
     all.extend(emptied);
+    // A template binding goes before the classifiers it names, as one nested in an association class
+    // that goes with its end is (AR-1007).
+    all.sort_by_key(|o| store.class_of(*o).ok() != Some(crate::TEMPLATE_BINDING));
     // The links at an object that goes go before it, as their values name it (AR-964).
     let all: Vec<Obj> = links.into_iter().chain(all).collect();
     // A stereotype application goes with the element it applies to (AR-134), before anything else:
@@ -1467,6 +1476,7 @@ pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diag
             })
             .map_err(fail)?;
     }
+    gone += crate::templates::remove(store, &params)?;
     // What was handed up and went again with a package removed in the same call is not counted.
     let standing_now = |set: &std::collections::BTreeSet<Obj>| set.iter().filter(|o| store.is_alive(**o)).count();
     let (moved_elements, moved_diagrams) = (standing_now(&moved), standing_now(&moved_diagrams));
