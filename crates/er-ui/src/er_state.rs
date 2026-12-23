@@ -179,7 +179,7 @@ impl NotationState for ErState {
     }
 
     /// The mapping table offer ends with Escape on the canvas.
-    fn canvas_escape(&mut self) {
-        self.mapping = None;
+    fn canvas_escape(&mut self) -> bool {
+        self.mapping.take().is_some()
     }
 }

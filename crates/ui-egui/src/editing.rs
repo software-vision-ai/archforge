@@ -1676,7 +1676,7 @@ fn element_menu(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, menu: &E
 /// Whether something open on the canvas holds its keys: an editor, a menu, the chooser among the
 /// relationships that join two elements already, which takes Escape itself, the chooser among the
 /// diagrams that show a source (`effective_open::chooser`), something a notation
-/// opened there ([`crate::notation_ui::NotationState::holds_keys`]), or a notation's menu that takes
+/// opened there ([`crate::notation_ui::NotationState::holding_keys`]), or a notation's menu that takes
 /// typing, Backspace, the arrows and Enter, as a picker filtered as it is typed does
 /// ([`crate::notation_ui::NotationState::menu_takes_keys`]).
 pub(crate) fn canvas_busy(shell: &Shell) -> bool {
@@ -1688,6 +1688,31 @@ pub(crate) fn canvas_busy(shell: &Shell) -> bool {
         || c.source_choice.is_some()
         || shell.notation_states.holds_keys()
         || shell.notation_states.menu_takes_keys(shell.panels.menu)
+}
+
+/// How many things are open that close with Escape before an editor in Properties does: on the canvas
+/// ([`canvas_busy`]), over its toolbar and in the explorers. They are all drawn before Properties, so
+/// fewer once they are drawn means that one took the key, and one that is not drawn takes none
+/// ([`archforge_shell_api::panels::escape_gives_up`]). A tool or a drag that [`keyboard`] lets go of
+/// says so itself.
+pub(crate) fn open_before_properties(shell: &Shell) -> usize {
+    let c = &shell.canvas;
+    let e = &shell.explorer;
+    [
+        c.rename.is_some(),
+        c.note_edit.is_some(),
+        c.menu.is_some(),
+        c.reuse.is_some(),
+        c.source_choice.is_some(),
+        c.popover.is_some(),
+        e.menu_open,
+        e.context.is_some(),
+        shell.diagrams.menu.is_some(),
+    ]
+    .into_iter()
+    .filter(|open| *open)
+    .count()
+        + shell.notation_states.holding_keys()
 }
 
 /// The keys while the canvas has them: a drawing under way on the diagram's kind takes its own
@@ -1745,6 +1770,7 @@ pub(crate) fn keyboard(shell: &mut Shell, ui: &egui::Ui, d: Obj) {
     // while a figure is drawn click by click).
     let kind = shell.session.as_ref().and_then(|s| crate::kinds::kind_of(shell, s.doc(), d));
     if kind.is_some_and(|k| shell.cx(|cx| k.keys(cx, ui, d))) {
+        shell.panels.escape_elsewhere |= escape;
         return;
     }
     if shell.looking_only() && !escape {
@@ -1762,10 +1788,12 @@ pub(crate) fn keyboard(shell: &mut Shell, ui: &egui::Ui, d: Obj) {
         return;
     }
     if escape {
+        let armed = shell.canvas.tool != Tool::Select || shell.canvas.gesture.is_some();
         shell.canvas.tool = Tool::Select;
         shell.canvas.gesture = None;
         shell.canvas.popover = None;
-        shell.notation_states.canvas_escape();
+        // What it ended here it does not end in Properties too (AR-1022).
+        shell.panels.escape_elsewhere |= shell.notation_states.canvas_escape() || armed;
         return;
     }
     let selected: Vec<(Uuid, Option<Uuid>)> = match shell.session.as_ref() {

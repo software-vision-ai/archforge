@@ -5548,3 +5548,36 @@ fn a_name_holding_colons_stays_whole_in_each_path() {
     assert!(painted(&h).contains(&path), "the source's path: {:?}", painted(&h));
     h.get_by_label(&format!("Local · {path}"));
 }
+
+/// A note left open on another diagram is not drawn while the tab shows Effective contents, so it
+/// takes no Escape there: the key gives up the attribute begun in Properties (AR-1022).
+#[test]
+fn a_note_open_on_another_diagram_takes_no_escape_from_properties() {
+    let (mut h, _, sales_d, [card, _]) = sales_open(ThemeKind::Light);
+    let (order, _) = shown_by(&h, card);
+    toggle(&mut h);
+    rest(&mut h);
+    let pkg = made(&mut h, "uml.package.add", json!({ "name": "Other" }));
+    let kind = archforge_uml::STRUCTURE_DIAGRAM;
+    let other = made(&mut h, "diagram.add", json!({ "kind": kind, "element": pkg.to_string(), "name": "Other" }));
+    let note = made(&mut h, "diagram.note", json!({ "diagram": other.to_string(), "text": "Sundays", "x": 60, "y": 60 }));
+    archforge_ui_egui::canvas::open(h.state_mut(), other);
+    h.run();
+    rest(&mut h);
+    let at = rect_of(&h, &format!("workspace.canvas.node.{note}")).center();
+    double_click(&mut h, at);
+    key(&mut h, egui::Key::A, egui::Modifiers::COMMAND);
+    key(&mut h, egui::Key::Backspace, egui::Modifiers::NONE);
+    let tab = rect_of(&h, &format!("workspace.tabs.{sales_d}")).center();
+    click(&mut h, tab);
+    rest(&mut h);
+    assert!(effective(&h, sales_d) && h.state().canvas.note_edit.is_some(), "the refused note is still open, elsewhere");
+    h.state_mut().state.show_panel(archforge_shell_api::state::Panel::Properties);
+    select(&mut h, &[order]);
+    let at = reached_in_properties(&mut h, "workspace.properties.attributes.add");
+    click(&mut h, at);
+    let open = |h: &Harness<'static, Shell>| uml_of(h.state()).member.is_some();
+    assert!(open(&h));
+    key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    assert!(!open(&h));
+}

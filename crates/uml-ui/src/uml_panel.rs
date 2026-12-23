@@ -1222,6 +1222,7 @@ pub(crate) fn visibility_word(v: &str) -> String {
 
 /// The attribute or operation editor card; gives the y under it.
 fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) -> f32 {
+    let own = cx.registry.drawn();
     let paint = ui.painter().clone();
     let width = (r.width() - 2.0 * PAD).max(0.0);
     let Some(mut edit) = uml(cx.notation_states).and_then(|uml| uml.member.clone()) else { return y };
@@ -1411,7 +1412,7 @@ fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) -> f32 
     if let Some(uml) = uml_mut(cx.notation_states) {
         uml.member = Some(edit.clone());
     }
-    if cancel || (cx.panels.menu.is_none() && ui.input(|i| i.key_pressed(egui::Key::Escape))) {
+    if cancel || archforge_shell_api::panels::escape_gives_up(cx, ui, own) {
         if let Some(uml) = uml_mut(cx.notation_states) {
             uml.member = None;
         }

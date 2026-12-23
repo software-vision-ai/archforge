@@ -136,6 +136,8 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
         // While a dialog is up, one drawn below or over the whole window, what is behind it takes no
         // keys: its editors, tree and canvas read keys directly, so Escape for New diagram would drop
         // a draft in Properties too (AR-1018). They are given back for the dialogs.
+        shell.panels.begin_frame();
+        let open = crate::editing::open_before_properties(shell);
         let mut held = if crate::actions::free(shell) { Vec::new() } else { crate::hold_keys(ui.ctx()) };
         // Find… (⌘K) opens the search, over the project's diagrams and elements.
         crate::home_search::open_if_asked(shell, ui.ctx());
@@ -165,6 +167,9 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
         centre(shell, ui, &p, cols.centre, &mut held);
         // A deleted conversation's toast with Undo, at the centre's foot (AR-217).
         crate::chat_delete::toast(shell, ui, &p, cols.centre);
+        // What closed as it was drawn took the frame's Escape, if there was one: a draft in Properties
+        // stays (AR-1022).
+        shell.panels.escape_elsewhere |= crate::editing::open_before_properties(shell) < open;
         if let Some(r) = cols.panel {
             panel(shell, ui, &p, r, &name);
             resize(shell, ui, &p, r, body, "workspace.panel.resize", false);

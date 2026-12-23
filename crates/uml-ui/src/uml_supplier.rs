@@ -45,7 +45,7 @@ pub struct Pending {
 }
 
 /// Opens the chooser for `pending`, nothing written; the canvas's keys stay out while it is open
-/// (`UmlState::holds_keys`).
+/// (`UmlState::holding_keys`).
 pub(crate) fn open(cx: &mut Ctx, pending: Pending) {
     if let Some(uml) = uml_mut(cx.notation_states) {
         uml.supplier = Some(pending);
