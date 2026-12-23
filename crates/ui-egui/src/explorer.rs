@@ -379,16 +379,32 @@ pub(crate) fn refusal_at_foot(
     pitch: f32,
 ) -> Rect {
     let Some(words) = words else { return tree };
-    let lines = |n: usize| ux::galley_rows(ui.painter(), words, types::CAPTION, p.amber, Some((tree.width() - 32.0).max(0.0)), n);
+    let lines = |n: usize| refusal_lines(ui, p, words, tree, n);
     let whole = lines(usize::MAX);
-    // The tree starts 12 above its first row and keeps 8 below its last (`tree_view`).
-    let room = tree.height() - (12.0 + pitch + 8.0) - 20.0;
+    let room = refusal_room(tree, pitch);
     let line = whole.size().y / whole.rows.len().max(1) as f32;
     let words_drawn = if whole.size().y > room { lines(((room / line).floor() as usize).max(1)) } else { whole };
     let area = Rect::from_min_size(pos2(tree.left() + 16.0, tree.bottom() - 12.0 - words_drawn.size().y), words_drawn.size());
     ui.painter().galley(area.min, words_drawn, p.amber.into());
     widgets::announce(ui, reg, id, area, words);
     tree.with_max_y(area.top() - 8.0)
+}
+
+/// Whether [`refusal_at_foot`] says `words` whole at the foot of `tree` with `rows` of its rows, each
+/// of `pitch`, left above them.
+pub(crate) fn refusal_fits(ui: &egui::Ui, p: &Palette, words: &str, tree: Rect, pitch: f32, rows: f32) -> bool {
+    refusal_lines(ui, p, words, tree, usize::MAX).size().y <= refusal_room(tree, pitch * rows)
+}
+
+/// A refusal's `words` as [`refusal_at_foot`] wraps them for `tree`, in `n` lines at most.
+fn refusal_lines(ui: &egui::Ui, p: &Palette, words: &str, tree: Rect, n: usize) -> std::sync::Arc<egui::Galley> {
+    ux::galley_rows(ui.painter(), words, types::CAPTION, p.amber, Some((tree.width() - 32.0).max(0.0)), n)
+}
+
+/// How tall a refusal at the foot of `tree` may be with `rows` of height left above it: the tree
+/// starts 12 above its first row and keeps 8 below its last (`tree_view`).
+fn refusal_room(tree: Rect, rows: f32) -> f32 {
+    tree.height() - (12.0 + rows + 8.0) - 20.0
 }
 
 /// Adds what the offer `key` names at the selection with a fresh default name, selects it and

@@ -253,6 +253,18 @@ fn a_refusal_in_diagrams_reads_whole_above_the_footer() {
         let foot = rect_of(&h, "workspace.diagrams.notice");
         let above = ids(&h).iter().any(|id| id.starts_with("workspace.diagrams.row.") && rect_of(&h, id).bottom() <= foot.top());
         assert!(above, "{theme:?}: a diagram's row shows whole above {foot:?}");
+        // So does a long one in a narrow explorer that would hold a short one above the footer.
+        let long = format!("{}{said}", "Billing and settlement of every partner contract ".repeat(8));
+        let footer = "Model behind this diagram".to_uppercase();
+        for (words, shows) in [(long.as_str(), false), ("Billing stays.", true)] {
+            let (mut h, _) = related_sample_in(theme, egui::vec2(1600.0, 620.0));
+            h.state_mut().state.show_explorer(archforge_shell_api::state::Explorer::Diagrams);
+            h.state_mut().state.explorer_width = 240.0;
+            h.state_mut().diagrams.notice = Some(words.into());
+            h.run();
+            assert!(painted_whole(&h, words).is_some(), "{theme:?}: {words} not cut");
+            assert_eq!(painted_whole(&h, &footer).is_some(), shows, "{theme:?}: the footer beside {words}");
+        }
     });
 }
 

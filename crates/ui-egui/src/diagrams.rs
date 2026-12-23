@@ -45,9 +45,9 @@ const MAX_NAME: usize = archforge_diagram::rules::MAX_NAME;
 const FOOTER_LINE: f32 = 128.0;
 const FOOTER_TITLE: f32 = 105.0;
 const FOOTER_TEXT: f32 = 80.0;
-/// How tall the explorer is at least to show a refusal above the footer: in a lower one the refusal
-/// takes the footer's place, so that it reads whole and rows still show.
-const REFUSAL_AND_FOOTER: f32 = 440.0;
+/// How many rows show at least between the filter and a refusal above the footer: with less room the
+/// refusal takes the footer's place, so that it reads whole and rows still show.
+const ROWS_OVER_REFUSAL: f32 = 3.0;
 /// A row menu's width and the height of its row, as the Models explorer's.
 const MENU_WIDTH: f32 = 232.0;
 const MENU_ROW: f32 = 30.0;
@@ -534,8 +534,11 @@ pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) {
     };
     let active = shell.canvas.active;
     let notice = shell.diagrams.notice.clone();
-    let footer = active.is_some() && (notice.is_none() || r.height() >= REFUSAL_AND_FOOTER);
-    let tree = Rect::from_min_max(at(0.0, FIRST_ROW - 12.0), pos2(r.right(), if footer { r.bottom() - FOOTER_LINE } else { r.bottom() }));
+    let tree = Rect::from_min_max(at(0.0, FIRST_ROW - 12.0), r.max);
+    let over = tree.with_max_y(r.bottom() - FOOTER_LINE);
+    let fits = |words: &String| crate::explorer::refusal_fits(ui, p, words, over, ROW, ROWS_OVER_REFUSAL);
+    let footer = active.is_some() && notice.as_ref().is_none_or(fits);
+    let tree = if footer { over } else { tree };
     // Why a diagram stays, under the tree and above the footer, whole (AR-644, AR-1013).
     let tree = crate::explorer::refusal_at_foot(ui, p, &mut shell.registry, "workspace.diagrams.notice", notice.as_deref(), tree, ROW);
     // Under the groups, while no group holds a diagram: no diagram yet, or none matching.
