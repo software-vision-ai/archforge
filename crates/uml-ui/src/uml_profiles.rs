@@ -923,7 +923,7 @@ fn extension_editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, left: f32, y: 
             uml.profile_edit = None;
         }
         set_extends(cx, s, &kept, Some(&target));
-    } else if apply || ui.input(|i| i.key_pressed(egui::Key::Enter)) && cx.panels.menu.is_none() {
+    } else if apply || enter_free(cx, ui) {
         let kept: Vec<String> = extended.iter().map(|m| if *m == target { edit.choice.clone() } else { m.clone() }).collect();
         if let Some(uml) = uml_mut(cx.notation_states) {
             uml.profile_edit = None;
@@ -931,6 +931,18 @@ fn extension_editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, left: f32, y: 
         set_extends(cx, s, &kept, Some(&target));
     }
     card.bottom() + 8.0
+}
+
+/// Whether Enter was pressed for no control, menu or chord, as after a pick with the mouse: it then
+/// applies the editor it follows. A control presses itself with it, a field keeps its own, and a
+/// key held down was pressed for something else.
+fn enter_free(cx: &Ctx, ui: &egui::Ui) -> bool {
+    let pressed = ui.input(|i| {
+        let enter = |e: &egui::Event| matches!(e, egui::Event::Key { key: egui::Key::Enter, pressed: true, repeat: false, modifiers, .. } if modifiers.is_none());
+        i.events.iter().any(enter)
+    });
+    let open = cx.panels.menu.is_some() || cx.panels.menu_at_start || cx.panels.open_elsewhere;
+    pressed && !open && archforge_shell_api::panels::keys_at_start(ui).is_none()
 }
 
 /// Sets what stereotype `s` extends to `names`, or, when dropping `dropped` strands uses, shows why

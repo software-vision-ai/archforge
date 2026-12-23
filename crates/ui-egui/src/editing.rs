@@ -1769,8 +1769,12 @@ pub(crate) fn keyboard(shell: &mut Shell, ui: &egui::Ui, d: Obj) {
     // A drawing under way on the diagram's kind takes its keys first (Enter, Backspace and Escape
     // while a figure is drawn click by click).
     let kind = shell.session.as_ref().and_then(|s| crate::kinds::kind_of(shell, s.doc(), d));
-    if kind.is_some_and(|k| shell.cx(|cx| k.keys(cx, ui, d))) {
+    // An open list of Properties, which leaves the canvas the keys, picks its row with Enter alone.
+    let list = !escape && shell.panels.menu.is_some() && ui.input(|i| crate::actions::chord_press(i, egui::Key::Enter, egui::Modifiers::NONE));
+    if !list && kind.is_some_and(|k| shell.cx(|cx| k.keys(cx, ui, d))) {
         shell.panels.escape_elsewhere |= escape;
+        // Enter that finished it applies no editor in Properties too (AR-1026).
+        ui.input_mut(|i| crate::actions::take_alone(i, egui::Key::Enter));
         return;
     }
     if shell.looking_only() && !escape {
