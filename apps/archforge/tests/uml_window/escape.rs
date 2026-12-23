@@ -542,7 +542,26 @@ fn enter_picks_in_a_list_of_properties_while_a_drawing_is_armed() {
         key(&mut h, press, Modifiers::NONE);
     }
     assert_eq!((h.state().panels.menu, h.state().canvas.notice.as_deref()), (None, None), "picked, and no word of the drawing");
-    assert_ne!(extension_now(&h).0.as_deref(), Some("Class"), "the row reached");
+    assert_eq!(extension_now(&h).0.as_deref(), Some("Enumeration"), "the row reached");
+}
+
+/// With such a tool armed, the chord that opens a new row on a card opens none beside an open list of
+/// Properties: the attribute being typed there stays.
+#[test]
+fn a_new_row_s_chord_beside_an_open_list_keeps_the_attribute_while_a_drawing_is_armed() {
+    let (mut h, made) = modifiers_sample(ThemeKind::Light);
+    shown(&mut h, &made["Order"]);
+    let mut h = opened_by(h, "workspace.properties.attributes.add");
+    uml_of_mut(h.state_mut()).member.as_mut().unwrap().name = "half".into();
+    h.state_mut().canvas.tool = archforge_shell_api::canvas::Tool::Connect("object-link");
+    h.state_mut().canvas.focused = true;
+    h.run();
+    let at = rect_of(&h, "workspace.properties.member.visibility").center();
+    click(&mut h, at);
+    hold(&mut h, None);
+    assert!(h.state().panels.menu.is_some(), "the list is open");
+    key(&mut h, Key::Enter, Modifiers::COMMAND);
+    assert_eq!(uml_of(h.state()).member.as_ref().map(|m| m.name.as_str()), Some("half"));
 }
 
 /// `h` with Class picked again for the extension.
