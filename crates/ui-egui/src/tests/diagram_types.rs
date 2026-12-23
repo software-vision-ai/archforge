@@ -190,3 +190,34 @@ fn a_diagram_made_by_keyboard_can_be_undone_at_once() {
         assert!(crate::actions::available(h.state(), crate::actions::UNDO), "{theme:?}: Undo takes it back");
     }
 }
+
+/// Enter in New diagram's name field makes the diagram under the name typed, as Create does; without
+/// a name it is refused and the field keeps the keyboard. In light and dark (AR-1017).
+#[test]
+fn enter_in_the_name_field_makes_the_diagram() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, _) = with_sales(theme);
+        focus_on(&mut h, "workspace.tabs.add");
+        key(&mut h, egui::Key::Space, egui::Modifiers::NONE);
+        for _ in 0..2 {
+            key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+        }
+        h.run();
+        let name = "workspace.new-diagram.name";
+        assert!(step(&h) == Some(crate::diagrams::Step::Details) && focused_on(&h, name), "{theme:?}: the name has the keyboard");
+        key(&mut h, egui::Key::A, egui::Modifiers::COMMAND);
+        key(&mut h, egui::Key::Backspace, egui::Modifiers::NONE);
+        key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+        h.run();
+        let refused = h.state().diagrams.new.as_ref().and_then(|n| n.refused.clone());
+        assert!(refused.is_some() && focused_on(&h, name), "{theme:?}: without a name it is refused, and can be typed");
+        h.event(egui::Event::Text("Typed".into()));
+        h.run();
+        key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+        h.run();
+        assert_eq!(step(&h), None, "{theme:?}: made");
+        let s = h.state().session.as_ref().unwrap();
+        let shown = h.state().canvas.active.and_then(|d| s.doc().by_uuid(d)).map(|d| archforge_core::name_of(s.doc(), d));
+        assert_eq!(shown.as_deref(), Some("Typed"), "{theme:?}: opened under the name typed");
+    }
+}

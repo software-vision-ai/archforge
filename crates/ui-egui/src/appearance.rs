@@ -648,7 +648,8 @@ fn picker_card(shell: &mut Shell, ui: &egui::Ui, p: &Palette, anchor: Rect, pane
             Some(p.accent_fill),
             "Apply",
         );
-        let enter = out.response.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        // A one-line field gives up the keyboard on Enter in the same frame.
+        let enter = (out.response.has_focus() || out.response.lost_focus()) && ui.input(|i| i.key_pressed(egui::Key::Enter));
         (apply || enter, cancel)
     });
     let outside = ui.input(|i| i.pointer.any_pressed() && !i.pointer.interact_pos().is_some_and(|pos| card.contains(pos) || anchor.contains(pos)));

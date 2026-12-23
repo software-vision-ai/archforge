@@ -1237,7 +1237,8 @@ fn details_step(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, paint: &egui:
     } else if out.response.has_focus() {
         paint.rect_stroke(field, 6.0, Stroke::new(1.0, p.focus), StrokeKind::Inside);
     }
-    let enter = out.response.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+    // A one-line field gives up the keyboard on Enter in the same frame.
+    let enter = (out.response.has_focus() || out.response.lost_focus()) && ui.input(|i| i.key_pressed(egui::Key::Enter));
     // What it is of, the whole width.
     let new_word = shell.session.as_ref().map(|s| kind.new_owner_in(s.doc())).unwrap_or_else(|| kind.new_owner());
     let chosen = match shell.diagrams.new.as_ref().and_then(|e| e.owner) {
@@ -1292,6 +1293,10 @@ fn details_step(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, paint: &egui:
         shell.diagrams.new = None;
     } else if clicked == Some(0) || (enter && open.is_none()) {
         create(shell);
+        // Refused on Enter, the name takes the keyboard back, to be corrected without a click.
+        if enter && let Some(edit) = shell.diagrams.new.as_mut() {
+            edit.opened = true;
+        }
     }
 }
 
