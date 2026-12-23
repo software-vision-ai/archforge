@@ -468,7 +468,8 @@ pub trait NotationUi: Sync {
     /// Its problems in the store, each on the element the user would fix it on, a typed rule's
     /// problem in the words of the notations the shell was given, `uis` ([`crate::panels::said`]).
     /// `at` is the store's revision (its session's `token()`), so what a notation finds can be
-    /// kept for that revision and not looked for again every frame.
+    /// kept for that revision. Asked again only once the store or the language changed, so what it
+    /// finds may depend on nothing else.
     fn problems(&self, uis: &[&'static dyn NotationUi], store: &Store, at: archforge_engine::Revision, out: &mut Vec<Problem>) {
         let _ = (uis, store, at, out);
     }

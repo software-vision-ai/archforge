@@ -514,7 +514,7 @@ fn canvas(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) -> f32 {
             key_status: shell.canvas.key_status,
             looking_only: shell.looking_only(),
             renaming,
-            problems: &shell.problems,
+            problems: shell.problems.by_element(),
             // A line under the pointer, while no gesture runs and the pointer is on the canvas.
             hovered: ui
                 .input(|i| i.pointer.hover_pos())
@@ -565,7 +565,7 @@ fn canvas(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) -> f32 {
         painted = Some(Painted { session: (session.history(), store.changes()), at: drawn.placed });
     }
     for (at, control_id, element, element_obj, many) in pending_badges {
-        let texts = shell.problems.get(&element_obj).cloned().unwrap_or_default();
+        let texts = shell.problems.by_element().get(&element_obj).cloned().unwrap_or_default();
         badge(shell, ui, p, at, control_id, element, &texts, many);
     }
     if let Some(grid) = grid {

@@ -38,7 +38,8 @@ pub struct Ctx<'a> {
     pub notation_uis: &'static [&'static dyn NotationUi],
     /// Each notation's own state: its editors, menus, drawings and tools.
     pub notation_states: &'a mut NotationStates,
-    /// The problems the rules find, by element, read once this frame.
+    /// The problems the rules find, by element, found again only once the model or the language
+    /// changed.
     pub problems: &'a BTreeMap<Obj, Vec<String>>,
     /// Frames run so far.
     pub frames: u64,

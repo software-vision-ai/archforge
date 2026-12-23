@@ -31,6 +31,7 @@ mod effective_reads;
 mod effective_release;
 mod field_keys;
 mod kept_grid;
+mod kept_problems;
 mod model_menu;
 mod read_only;
 mod skill_chords;
@@ -12464,7 +12465,13 @@ const SKETCH_HELD: &str = "Held by the sketch";
 /// ([`NotationUi::invalid_stored`](crate::notation_ui::NotationUi::invalid_stored)).
 const SKETCH_BROKEN: &str = "Broken";
 
+/// The start of the name of an element the sketch finds a problem in
+/// ([`NotationUi::problems`](crate::notation_ui::NotationUi::problems)).
+const SKETCH_FAULTY: &str = "Faulty";
+
 thread_local! {
+    /// How often the sketch was asked for its problems, on this thread.
+    static SKETCH_PROBLEMS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
     /// How often the sketch was asked what its model breaks as stored, on this thread.
     static SKETCH_INVALID_ASKED: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
     /// How many packages the sketch was asked for the Models rows of, on this thread.
@@ -12830,6 +12837,19 @@ impl crate::notation_ui::NotationUi for SketchUi {
     /// A class held over the package it is in already: a drop there is refused.
     fn drop_refused(&self, store: &archforge_mof::Store, dragged: archforge_mof::Obj, target: archforge_mof::Obj) -> bool {
         store.container(dragged).ok().flatten().is_some_and(|(owner, _)| owner == target)
+    }
+    /// Every element whose name starts with [`SKETCH_FAULTY`] has one problem, its name and then
+    /// words of the language shown; counted, so a test sees how often it was asked.
+    fn problems(
+        &self,
+        _: &[&'static dyn crate::notation_ui::NotationUi],
+        store: &archforge_mof::Store,
+        _: archforge_engine::Revision,
+        out: &mut Vec<crate::problems::Problem>,
+    ) {
+        SKETCH_PROBLEMS.set(SKETCH_PROBLEMS.get() + 1);
+        let named = store.alive().map(|o| (o, archforge_core::name_of(store, o))).filter(|(_, name)| name.starts_with(SKETCH_FAULTY));
+        out.extend(named.map(|(element, name)| crate::problems::Problem { element, text: format!("{name}: {}", crate::i18n::tr("No description")) }));
     }
     /// Every class whose name starts with [`SKETCH_BROKEN`] breaks a stored rule, each a finding
     /// on the class itself; counted, so a test sees how often it was asked.
@@ -13996,7 +14016,7 @@ fn the_narrow_context_reaches_the_shells_own_parts() {
     let shell = h.state_mut();
     let held = crate::widgets::egui_id("cx.held");
     shell.frames = 41;
-    let (session, problems, uis): (*const _, *const _, *const _) = (&shell.session, &shell.problems, shell.notation_uis);
+    let (session, problems, uis): (*const _, *const _, *const _) = (&shell.session, shell.problems.by_element(), shell.notation_uis);
     let centre: *const _ = &shell.canvas;
     {
         let twin = shell.cx_ref();
