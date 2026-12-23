@@ -112,6 +112,87 @@ fn a_package_whose_diagrams_cannot_move_up_stays_and_models_says_why() {
     archforge_ui_egui::i18n::set_language("en");
 }
 
+/// Where the last frame painted `words` whole, however many lines they take; none where it cut them.
+fn painted_whole(h: &Harness<'static, Shell>, words: &str) -> Option<egui::Rect> {
+    fn walk(s: &egui::Shape, words: &str) -> Option<egui::Rect> {
+        match s {
+            egui::Shape::Text(t) => (t.galley.text() == words && !t.galley.elided).then(|| t.visual_bounding_rect()),
+            egui::Shape::Vec(v) => v.iter().find_map(|s| walk(s, words)),
+            _ => None,
+        }
+    }
+    h.output().shapes.iter().find_map(|c| walk(&c.shape, words))
+}
+
+/// Why a delete is refused reads whole at the foot of Models, what to do about it too, in a window
+/// too low for all its rows: no row lies under it, and the last one scrolls into view above it. With
+/// Models folded away, the same refusal of the canvas's own delete is said over the canvas. In light
+/// and dark (AR-1013).
+#[test]
+fn a_refusal_in_models_reads_whole_and_covers_no_row() {
+    in_both_appearances(|theme| {
+        let (mut h, _) = related_sample_in(theme, egui::vec2(1600.0, 520.0));
+        let s = h.state_mut().session.as_mut().unwrap();
+        let mut id = |cmd: &str, p: serde_json::Value| s.execute(cmd, &p).unwrap().value["id"].as_str().unwrap().to_string();
+        let parent = id("uml.package.add", serde_json::json!({ "name": "Parent" }));
+        let child = id("uml.package.add", serde_json::json!({ "name": "Child", "parent": parent }));
+        id("diagram.add", serde_json::json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": child, "name": "Child" }));
+        for n in 0..12 {
+            id("uml.package.add", serde_json::json!({ "name": format!("Zone {n:02}") }));
+        }
+        let last = id("uml.package.add", serde_json::json!({ "name": "Zoo" }));
+        h.run();
+        let child = archforge_mof::Uuid::parse(&child).unwrap();
+        delete_in_models(&mut h, child);
+        h.run();
+        let said = "Parent has no diagram yet to take this package's diagrams. Create one for it first. Nothing was changed.";
+        read_out(&h, said, "workspace.explorer.notice");
+        assert!(painted_whole(&h, said).is_some(), "{theme:?}: not cut");
+        let foot = rect_of(&h, "workspace.explorer.notice");
+        assert!(foot.height() > 20.0, "{theme:?}: on more than one line, {foot:?}");
+        let row = format!("workspace.explorer.row.{last}");
+        assert!(!ids(&h).contains(&row), "{theme:?}: the last row is below what shows");
+        h.event(egui::Event::PointerMoved(egui::pos2(foot.center().x, foot.top() - 60.0)));
+        h.event(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, -5000.0),
+            phase: egui::TouchPhase::Move,
+            modifiers: egui::Modifiers::NONE,
+            source: egui::MouseWheelSource::Wheel,
+        });
+        h.run();
+        let foot = rect_of(&h, "workspace.explorer.notice");
+        assert!(rect_of(&h, &row).bottom() <= foot.top(), "{theme:?}: {:?} above {foot:?}", rect_of(&h, &row));
+
+        h.state_mut().explorer.notice = None;
+        h.state_mut().state.explorer_collapsed = true;
+        h.run();
+        archforge_ui_egui::explorer::remove_selection(h.state_mut());
+        h.run();
+        assert_eq!(h.state().explorer.notice, None, "{theme:?}: nobody would read it there");
+        read_out(&h, said, "workspace.canvas.notice");
+    });
+}
+
+/// The Diagrams explorer's refusal reads whole too, above the line on the model behind the open
+/// diagram, and no row lies under it. In light and dark (AR-1013).
+#[test]
+fn a_refusal_in_diagrams_reads_whole_above_the_footer() {
+    in_both_appearances(|theme| {
+        let (mut h, _) = related_sample_in(theme, egui::vec2(1600.0, 1000.0));
+        let said = "Billing has another element's diagram as its default, so that diagram stays. \
+                    Create a UML structure diagram for Billing first, then choose it as its default diagram.";
+        h.state_mut().state.show_explorer(archforge_shell_api::state::Explorer::Diagrams);
+        h.state_mut().diagrams.notice = Some(said.into());
+        h.run();
+        read_out(&h, said, "workspace.diagrams.notice");
+        assert!(painted_whole(&h, said).is_some(), "{theme:?}: not cut");
+        let foot = rect_of(&h, "workspace.diagrams.notice");
+        let title = painted_whole(&h, &"Model behind this diagram".to_uppercase()).expect("the footer shows");
+        assert!(foot.bottom() < title.top(), "{theme:?}: {foot:?} above the footer at {title:?}");
+    });
+}
+
 /// Removing a nested package whose class would clash by name with one in the parent is refused in
 /// Models with the reason read out, and nothing changes: the model, its undo, the tabs and the one
 /// shown (criterion 8, the name refusal).

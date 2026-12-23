@@ -532,6 +532,9 @@ pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) {
     let active = shell.canvas.active;
     let footer = active.is_some();
     let tree = Rect::from_min_max(at(0.0, FIRST_ROW - 12.0), pos2(r.right(), if footer { r.bottom() - FOOTER_LINE } else { r.bottom() }));
+    // Why a diagram stays, under the tree and above the footer, whole (AR-644, AR-1013).
+    let notice = shell.diagrams.notice.clone();
+    let tree = crate::explorer::refusal_at_foot(ui, p, &mut shell.registry, "workspace.diagrams.notice", notice.as_deref(), tree, ROW);
     // Under the groups, while no group holds a diagram: no diagram yet, or none matching.
     if rows.iter().all(|row| row.count == 0) {
         let empty = if Typed::trimmed(&shell.diagrams.filter).is_empty() { tr("No diagrams yet") } else { tr("Nothing matches the filter") };
@@ -577,12 +580,9 @@ pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) {
         footer_lines(shell, &paint, p, r);
     }
     row_menu(shell, ui, p);
-    if let Some(notice) = shell.diagrams.notice.clone() {
-        // Two rows from the foot, so a reason such as why a default stays reads whole (AR-644).
-        let g = ux::galley_rows(&paint, &notice, types::CAPTION, p.amber, Some((r.width() - 32.0).max(0.0)), 2);
-        let area = Rect::from_min_size(pos2(r.left() + 16.0, r.bottom() - 12.0 - g.size().y), g.size());
-        paint.galley(area.min, g, p.amber.into());
-        widgets::announce(ui, &mut shell.registry, "workspace.diagrams.notice", area, &notice);
+    // One said or gone since it was laid out shows in the next frame.
+    if shell.diagrams.notice != notice {
+        ui.ctx().request_repaint();
     }
 }
 
