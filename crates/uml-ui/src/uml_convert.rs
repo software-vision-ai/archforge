@@ -639,7 +639,8 @@ fn action(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, id: &str, icon: &ux
     }
     let ink = if primary { p.on_accent } else { p.text_secondary };
     ux::icon_in(paint, Rect::from_center_size(r.center(), Vec2::splat(14.0)), icon, ink);
-    let resp = control_in(cx.registry, ui, id, "button", r, live).on_hover_text(hint).accessible_name(name);
+    let resp = control_in(cx.registry, ui, id, "button", r, live).on_hover_text(hint);
+    let resp = archforge_shell_api::widgets::name_control(resp, name, (!live).then_some(hint));
     focus_ring(paint, p, r, 6.0, &resp);
     resp.clicked()
 }

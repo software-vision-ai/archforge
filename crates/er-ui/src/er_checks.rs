@@ -83,7 +83,7 @@ pub(crate) fn checks_section(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Re
         }
         let row = Rect::from_min_size(pos2(r.left() + PAD, y), vec2(width, 44.0));
         let id = format!("workspace.properties.check.row.{}", check.id);
-        let resp = control_cx(cx, ui, &id, "row", row, true);
+        let resp = control_cx(cx, ui, &id, "row", row, true).accessible_name(widgets::row_name([check.label.as_str(), &check.expression]));
         if resp.contains_pointer() {
             paint.rect_filled(row, 6.0, p.page);
         }

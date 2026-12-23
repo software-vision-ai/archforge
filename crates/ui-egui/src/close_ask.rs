@@ -157,7 +157,7 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
         ui.set_clip_rect(window);
         let paint = ui.painter().clone();
         paint.rect_filled(window, 0.0, p.scrim);
-        ui.interact(window, widgets::egui_id("close-ask.veil"), Sense::click_and_drag());
+        widgets::unspoken(ui.interact(window, widgets::egui_id("close-ask.veil"), Sense::click_and_drag()));
         answer = body(shell, ui, &p, &paint, window, &title, &lines, &buttons);
         if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
             answer = Some(Answer::Cancel);
@@ -242,7 +242,7 @@ fn body(
         };
         paint.rect_filled(b, 6.0, fill);
         paint.galley(b.min + vec2(12.0, (b.height() - g.size().y) / 2.0), g, ink.into());
-        if control(shell, ui, id, "button", b, true).clicked() {
+        if control(shell, ui, id, "button", b, true).accessible_name(label.as_str()).clicked() {
             picked = Some(*answer);
         }
     }

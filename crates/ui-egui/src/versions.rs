@@ -912,7 +912,8 @@ pub(crate) fn change_row(shell: &mut Shell, ui: &egui::Ui, p: &Palette, area: Re
     let selected = live && shell.versions.element.as_ref().is_some_and(|o| o.row.id == d.id);
     let words = format!("{name}, {path}, {what}");
     let resp = control(shell, ui, id, "row", area, live);
-    let _ = resp.clone().accessible_name(if selected { fmt(&tr("{name}, selected"), &[("name", &words)]) } else { words });
+    let words = if selected { fmt(&tr("{name}, selected"), &[("name", &words)]) } else { words };
+    let resp = if live { resp.accessible_name(words) } else { widgets::name_text(resp, &words) };
     if resp.clicked() && live {
         crate::change_view::open(shell, d.clone());
     }

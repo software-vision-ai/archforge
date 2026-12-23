@@ -124,6 +124,9 @@ str		Skill	Skill
 str		Nothing matches the filter	Nothing matches the filter
 str		Expand all	Expand all
 str		Collapse all	Collapse all
+str		Expand {name}	Expand {name}
+str		Collapse {name}	Collapse {name}
+str		Drag {name}	Drag {name}
 str		Delete {name} from the model?	Delete {name} from the model?
 str		Narrow the filter to see more	Narrow the filter to see more
 str		No free name is left	No free name is left
@@ -875,6 +878,8 @@ str		Route around tables	Route around tables
 str		Diagram · its lines	Diagram · its lines
 str		Diagram default	Diagram default
 str		Your own colour	Your own colour
+str		Saturation and brightness	Saturation and brightness
+str		Hue	Hue
 str		Colour code	Colour code
 str		Use diagram defaults	Use diagram defaults
 str		Show line colours	Show line colours

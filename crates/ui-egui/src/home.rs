@@ -15,13 +15,13 @@
 use egui::{Pos2, Rect, Sense, Stroke, StrokeKind, Vec2, pos2, vec2};
 use ux::Colour;
 
-use crate::Shell;
 use crate::canvas::Refusal;
 use crate::i18n::tr;
 use crate::panels::MenuId;
 use crate::state::{RecentSort, RecentView};
 use crate::theme::ThemeKind;
 use crate::ux::{self, Palette, icons, types};
+use crate::{Shell, widgets};
 
 /// The title strip's height: on macOS the strip is the title bar, and at 32 points the traffic
 /// lights sit on its middle line.
@@ -281,6 +281,11 @@ pub(crate) fn control(shell: &mut Shell, ui: &egui::Ui, id: &str, kind: &'static
     shell.cx(|cx| crate::panels::control_cx(cx, ui, id, kind, rect, live))
 }
 
+/// [`control`] under its accessible name ([`crate::panels::named_control_cx`]).
+pub(crate) fn named_control(shell: &mut Shell, ui: &egui::Ui, id: &str, kind: &'static str, rect: Rect, live: bool, name: &str) -> egui::Response {
+    shell.cx(|cx| crate::panels::named_control_cx(cx, ui, id, kind, rect, live, name))
+}
+
 /// The title strip: the active Home button and Open project at the left, beside the traffic
 /// lights on macOS, then the in-window menu bar where the app asks for it, and the theme switch at the right. On macOS the strip is the window's title
 /// bar, so dragging it moves the window and a double click zooms it.
@@ -289,7 +294,8 @@ pub(crate) fn title_strip(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect
     let paint = ui.painter();
     paint.rect_filled(r, 0.0, p.title_strip);
     if shell.top_inset > 0.0 {
-        let drag = ui.interact(r, ui.scope_id().with("home.title-drag"), Sense::click_and_drag());
+        // Moving the window is the window's own business, which a screen reader does by itself.
+        let drag = widgets::unspoken(ui.interact(r, ui.scope_id().with("home.title-drag"), Sense::click_and_drag()));
         if drag.drag_started() {
             ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
         }
@@ -319,9 +325,10 @@ pub(crate) fn title_strip(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect
     let ghost = home.right() + 6.0;
     let live = shell.can_open_project();
     ux::icon_mid(paint, pos2(ghost + 13.0, mid), &icons::PLUS, if live { p.text_secondary } else { p.text_muted });
-    let label = ux::text_mid(paint, ghost + 24.0, mid, &tr("Open project…"), types::UI, if live { p.text } else { p.text_muted }, None);
+    let words = tr("Open project…");
+    let label = ux::text_mid(paint, ghost + 24.0, mid, &words, types::UI, if live { p.text } else { p.text_muted }, None);
     let ghost_rect = Rect::from_min_max(pos2(ghost, mid - 12.0), pos2(label.right() + 8.0, mid + 12.0));
-    if control(shell, ui, "strip.open-project", "button", ghost_rect, live).clicked() && live {
+    if named_control(shell, ui, "strip.open-project", "button", ghost_rect, live, &words).clicked() && live {
         shell.open_from_picker();
     }
     crate::menu_bar::show(shell, ui, p, r, ghost_rect.right() + 8.0);
@@ -456,7 +463,7 @@ pub(crate) fn bar_tail(
         let room = (key_at.x - 8.0 - (field.left() + 32.0)).max(0.0);
         ux::text_mid(paint, field.left() + 32.0, mid, placeholder, types::UI, p.text_secondary, Some(room));
         paint.galley(key_at, key, p.text_muted.into());
-        control(shell, ui, &format!("{prefix}.search"), search_kind, field, false);
+        named_control(shell, ui, &format!("{prefix}.search"), search_kind, field, false, placeholder);
     }
 }
 
@@ -558,10 +565,11 @@ fn content(shell: &mut Shell, ui: &egui::Ui, p: &Palette, origin: Pos2, width: f
     if shell.state.pinned.len() < crate::state::MAX_PINNED {
         let pin = Rect::from_min_size(at(x, tiles_top), vec2(234.0f32.min(inner), 66.0));
         let live = crate::actions::available(shell, "home.pin-folder");
-        let resp = control(shell, ui, "home.pin-folder", "button", pin, live);
+        let label = tr("Pin a folder");
+        let resp = named_control(shell, ui, "home.pin-folder", "button", pin, live, &label);
         paint.rect_stroke(pin, 10.0, Stroke::new(1.0, if live && resp.hovered() { p.border_hover } else { p.border }), StrokeKind::Inside);
         ux::icon(&paint, pin.min + vec2(20.0, 24.0), &icons::PLUS, 18.0, p.text_secondary);
-        ux::text(&paint, pin.min + vec2(52.0, 23.0), &tr("Pin a folder"), types::BODY, p.text_secondary, Some(pin.width() - 62.0));
+        ux::text(&paint, pin.min + vec2(52.0, 23.0), &label, types::BODY, p.text_secondary, Some(pin.width() - 62.0));
         if live && resp.clicked() {
             shell.pin_from_picker();
         }
@@ -655,11 +663,12 @@ fn content(shell: &mut Shell, ui: &egui::Ui, p: &Palette, origin: Pos2, width: f
     let rule = row_top.max(view_height - 31.0);
     paint.rect_filled(Rect::from_min_size(at(0.0, rule), vec2(inner, 1.0)), 0.0, p.border);
     ux::text(&paint, at(0.0, rule + 10.0), &tr("Your models, your workspace."), types::TINY, p.text_secondary, Some(inner / 2.0));
-    let help = ux::galley(&paint, &tr("Help & shortcuts"), types::TINY, p.text_secondary, None);
+    let words = tr("Help & shortcuts");
+    let help = ux::galley(&paint, &words, types::TINY, p.text_secondary, None);
     let help_at = pos2(right - help.size().x, origin.y + rule + 10.0);
     let help_rect = Rect::from_min_size(help_at, help.size());
     paint.galley(help_at, help, p.text_secondary.into());
-    control(shell, ui, "home.footer.help", "link", help_rect.expand(4.0), false);
+    named_control(shell, ui, "home.footer.help", "link", help_rect.expand(4.0), false, &words);
     rule + 31.0
 }
 
@@ -693,8 +702,8 @@ fn banner(shell: &mut Shell, ui: &egui::Ui, p: &Palette, paint: &egui::Painter, 
             ux::icon(paint, pos2(x, b.top() + 11.0), &icons::CHAT, 18.0, p.text);
             x += 18.0 + BUTTON_GAP;
         }
+        named_control(shell, ui, &format!("home.banner.{id}"), "button", b, false, label.text());
         paint.galley(pos2(x, b.top() + 10.5), label, p.text.into());
-        control(shell, ui, &format!("home.banner.{id}"), "button", b, false);
     }
     let close = Rect::from_min_size(pos2(r.right() - 34.0, r.top() + 20.0), Vec2::splat(14.0));
     let resp = control(shell, ui, "home.banner.close", "button", close.expand(8.0), true).on_hover_text(tr("Close"));
@@ -733,7 +742,7 @@ fn dolt_notice(shell: &mut Shell, ui: &egui::Ui, p: &Palette, paint: &egui::Pain
     );
     let looking = shell.looking_for_dolt();
     for (id, b, label, link, live) in [("install", install, install_label, true, true), ("look-again", again, again_label, false, !looking)] {
-        let resp = control(shell, ui, &format!("home.dolt.{id}"), "button", b, live);
+        let resp = named_control(shell, ui, &format!("home.dolt.{id}"), "button", b, live, label.text());
         paint.rect_filled(b, 8.0, if live && resp.hovered() { p.page } else { p.surface });
         paint.rect_stroke(b, 8.0, Stroke::new(1.0, p.border), StrokeKind::Inside);
         let ink = if live { p.text } else { p.text_muted };
@@ -763,7 +772,8 @@ fn start_card(
     (id, title, line, link, icon, hue): &(&str, &str, &str, &str, &ux::Icon, Hue),
 ) {
     let live = start_live(shell, id);
-    let resp = control(shell, ui, &format!("home.start.{id}"), "card", r, live);
+    let title = tr(title);
+    let resp = named_control(shell, ui, &format!("home.start.{id}"), "card", r, live, &title);
     let border = if live && resp.hovered() { p.border_hover } else { p.border };
     if live && resp.clicked() {
         if *id == "open-project" {
@@ -777,7 +787,7 @@ fn start_card(
     let tile = Rect::from_min_size(r.min + vec2(20.0, 20.0), Vec2::splat(36.0));
     paint.rect_filled(tile, 9.0, hue.tint(p));
     ux::icon_in_tile(paint, tile, icon, hue.ink(p));
-    ux::text(paint, r.min + vec2(70.0, 25.5), &tr(title), types::CARD_TITLE, p.text, Some(r.width() - 90.0));
+    ux::text(paint, r.min + vec2(70.0, 25.5), &title, types::CARD_TITLE, p.text, Some(r.width() - 90.0));
     let g = ux::galley_rows(paint, &tr(line), types::BODY, p.text_secondary, Some(r.width() - 40.0), 2);
     paint.galley(r.min + vec2(20.0, 76.0), g, p.text_secondary.into());
     ux::text(paint, r.min + vec2(20.0, 131.0), &tr(link), types::UI_STRONG, hue.ink(p), Some(r.width() - 76.0));
@@ -789,6 +799,7 @@ fn start_card(
 fn pinned_tile(shell: &mut Shell, ui: &egui::Ui, p: &Palette, paint: &egui::Painter, r: Rect, i: usize, folder: &std::path::Path) {
     let live = shell.can_open_project();
     let resp = control(shell, ui, &format!("home.pinned.{i}"), "card", r, live).on_hover_text(folder.display().to_string());
+    let off = (!live).then(|| off_words(shell));
     paint.rect_filled(r, 10.0, p.surface);
     paint.rect_stroke(r, 10.0, Stroke::new(1.0, if live && resp.hovered() { p.border_hover } else { p.border }), StrokeKind::Inside);
     ux::icon(paint, r.min + vec2(20.0, 21.5), &icons::FOLDER, 23.0, p.text_secondary);
@@ -797,6 +808,8 @@ fn pinned_tile(shell: &mut Shell, ui: &egui::Ui, p: &Palette, paint: &egui::Pain
         Some(parent) => format!("{} / {name}", parent.to_string_lossy()),
         None => folder.display().to_string(),
     };
+    // A disk's root has no name of its own, so it goes by its place.
+    let resp = widgets::name_control(resp, if name.is_empty() { &place } else { &name }, off.as_deref());
     ux::text(paint, r.min + vec2(57.0, 13.0), &name, types::BODY_STRONG, p.text, Some(r.width() - 106.0));
     ux::text(paint, r.min + vec2(57.0, 37.0), &place, types::CAPTION, p.text_secondary, Some(r.width() - 106.0));
     let more = Rect::from_center_size(pos2(r.right() - 24.5, r.center().y), Vec2::splat(28.0));
@@ -870,7 +883,7 @@ fn recent_card(
     now: u64,
 ) -> bool {
     let live = can_open_recent(shell);
-    let mut resp = control(shell, ui, &format!("home.recent.{i}"), "card", r, live);
+    let mut resp = named_control(shell, ui, &format!("home.recent.{i}"), "card", r, live, &project.name);
     if live {
         resp = resp.on_hover_text(project.path.display().to_string());
     }
@@ -950,7 +963,7 @@ fn recent_row(
     now: u64,
 ) -> bool {
     let live = can_open_recent(shell);
-    let mut resp = control(shell, ui, &format!("home.recent.{i}"), "row", r, live);
+    let mut resp = named_control(shell, ui, &format!("home.recent.{i}"), "row", r, live, &project.name);
     if live {
         resp = resp.on_hover_text(project.path.display().to_string());
     }

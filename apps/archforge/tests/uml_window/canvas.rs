@@ -5653,9 +5653,14 @@ fn the_agents_batch_for_a_new_supplier_makes_what_the_chooser_makes() {
 fn a_supplier_chooser_whose_source_is_gone_makes_nothing_and_says_so() {
     use archforge_uml_ui::snapshot::uml_supplier::ID;
     use egui::{Key, Modifiers as M};
-    use egui_kittest::kittest::{Queryable, by};
+    use egui_kittest::kittest::{NodeT, Queryable};
     let gone = "The source element is no longer available. Nothing was created.";
-    let said_off = |h: &Harness<'static, Shell>| h.query_all(by().predicate(|n| n.is_disabled())).count();
+    // How many of the chooser's rows are said off; other controls of the window can be off too.
+    let said_off = |h: &Harness<'static, Shell>| {
+        let row = |key: &str| archforge_shell_api::panels::menu_row_id(ID, (key, ""), 0).accesskit_id();
+        let off = |key: &&str| h.query_by(|n| n.locate().0 == row(key)).expect("the row is drawn").accesskit_node().is_disabled();
+        ["package", "class"].iter().filter(|key| off(key)).count()
+    };
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
         let p = archforge_ui_egui::ux::palette(theme == ThemeKind::Dark);
         let (mut h, made) = package_ends(theme);

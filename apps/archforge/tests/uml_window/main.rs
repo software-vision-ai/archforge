@@ -42,6 +42,7 @@ mod profiles;
 mod properties;
 mod properties_keys;
 mod read_only;
+mod spoken;
 mod toolbars;
 mod unkept;
 mod version_chip;

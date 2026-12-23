@@ -35,6 +35,7 @@ mod kept_problems;
 mod model_menu;
 mod read_only;
 mod skill_chords;
+mod spoken;
 mod switch_ask;
 mod tab_recency;
 mod tool_keys;
@@ -12962,7 +12963,7 @@ impl crate::notation_ui::NotationUi for SketchUi {
         }
         let row = egui::Rect::from_min_size(egui::pos2(r.left() + 16.0, r.top() + y), egui::vec2(r.width() - 32.0, 24.0));
         let text = format!("{} classes", selection.len());
-        crate::panels::control_cx(cx, ui, "workspace.properties.sketch.selection", "row", row, true);
+        let _ = crate::panels::control_cx(cx, ui, "workspace.properties.sketch.selection", "row", row, true).accessible_name(&text);
         crate::ux::text(&ui.painter().clone(), row.min, &text, crate::ux::types::UI, p.text, None);
         true
     }
@@ -12988,7 +12989,7 @@ impl crate::notation_ui::NotationUi for SketchUi {
         let y = crate::panels::section_cx(cx, ui, p, r, y, "Attributes", None).unwrap_or(y + 50.0);
         for (i, a) in attributes.iter().enumerate() {
             let row = egui::Rect::from_min_size(egui::pos2(r.left() + 16.0, y + i as f32 * 28.0), egui::vec2(r.width() - 32.0, 24.0));
-            crate::panels::control_cx(cx, ui, &format!("workspace.properties.sketch.attribute.{i}"), "row", row, true);
+            let _ = crate::panels::control_cx(cx, ui, &format!("workspace.properties.sketch.attribute.{i}"), "row", row, true).accessible_name(a);
             crate::ux::text(&ui.painter().clone(), row.min, a, crate::ux::types::UI, p.text, None);
         }
         // The shared name field, under the attributes.

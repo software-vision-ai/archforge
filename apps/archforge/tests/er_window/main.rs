@@ -69,6 +69,7 @@ mod canvas;
 mod model_menu;
 mod notations;
 mod properties;
+mod spoken;
 mod words;
 
 /// ER's own state in `shell`, whose notations hold ER.

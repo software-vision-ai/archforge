@@ -302,7 +302,7 @@ pub(crate) fn dialog(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette) {
         ui.set_clip_rect(window);
         let paint = ui.painter().clone();
         paint.rect_filled(window, 0.0, p.scrim);
-        let veil = ui.interact(window, widgets::egui_id(&format!("{ID}.veil")), Sense::click_and_drag());
+        let veil = widgets::unspoken(ui.interact(window, widgets::egui_id(&format!("{ID}.veil")), Sense::click_and_drag()));
         body(shell, ui, &p, &paint, window, &facts, chosen, &veil, (seen, changed));
         // The layer covers the window, so the wheel over the card reaches the card's body.
         ui.expand_to_include_rect(window);

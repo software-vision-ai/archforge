@@ -107,6 +107,28 @@ fn a_selected_node_has_no_corners_while_a_version_shows() {
     });
 }
 
+/// The tools that draw are said as off while a version shows, each by its own name and with why, and
+/// as on again over current work (AR-899).
+#[test]
+fn the_tools_that_draw_are_said_as_off_while_a_version_shows() {
+    use archforge_ui_egui::testing::{off_words, said, unnamed};
+    in_both(viewing, |mut h, _rig, _host| {
+        let tools = ["workspace.tools.classifier", "workspace.tools.package", "workspace.tools.relationship"];
+        let why = off_words(h.state());
+        let names = tools.map(|id| {
+            let (name, off, said_why) = said(&h, id).unwrap_or_else(|| panic!("{id}: a screen reader does not find it"));
+            assert_eq!((off, &said_why), (true, &why), "{id}, {name}");
+            name
+        });
+        assert_eq!(unnamed(&h), Vec::<String>::new());
+        h.state_mut().back_to_current_work();
+        h.run_steps(3);
+        for (id, name) in tools.into_iter().zip(names) {
+            assert_eq!(said(&h, id).map(|(name, off, _)| (name, off)), Some((name, false)), "{id}");
+        }
+    });
+}
+
 /// That nothing changed, nothing was refused, and nothing that edits has opened.
 #[track_caller]
 fn still_only_looking(h: &Harness<'static, Shell>, rows: &archforge_mof::rows::Rows, what: &str) {

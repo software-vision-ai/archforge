@@ -150,7 +150,7 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
                 let live = url.is_some();
                 let resp = control(shell, ui, &format!("about.support.{key}"), "button", row, live);
                 let resp = resp.on_hover_text(if live { tr("Opens in your browser") } else { tr("Not set up yet") });
-                let _ = resp.clone().accessible_name(&name);
+                let resp = widgets::name_control(resp, &name, (!live).then(|| tr("Not set up yet")).as_deref());
                 paint.rect_filled(row, 10.0, if live && resp.hovered() { p.accent_tint } else { p.page });
                 if resp.has_focus() {
                     paint.rect_stroke(row, 10.0, Stroke::new(2.0, p.focus), StrokeKind::Inside);
@@ -179,9 +179,10 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
         // Done, at the footer's right.
         paint.rect_filled(Rect::from_min_size(pos2(frame.left(), frame.bottom() - 84.0), vec2(frame.width(), 1.0)), 0.0, p.border);
         let done = Rect::from_min_size(pos2(frame.right() - PAD - 104.0, frame.bottom() - 62.0), vec2(104.0, 40.0));
-        let resp = control(shell, ui, "about.done", "button", done, true);
+        let label = tr("Done");
+        let resp = control(shell, ui, "about.done", "button", done, true).accessible_name(label.as_str());
         paint.rect_filled(done, 8.0, if resp.hovered() { p.accent_fill.gamma_multiply(0.9) } else { p.accent_fill });
-        centred(&paint, done, &tr("Done"), p.on_accent);
+        centred(&paint, done, &label, p.on_accent);
         close |= resp.clicked();
     });
     if let Some(url) = open_url {

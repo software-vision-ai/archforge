@@ -1434,6 +1434,14 @@ pub fn control_cx(cx: &mut Ctx, ui: &egui::Ui, id: &str, kind: &'static str, rec
     if live { resp.on_hover_cursor(egui::CursorIcon::PointingHand) } else { resp.on_hover_text(off_words_cx(&cx.cx_ref())) }
 }
 
+/// [`control_cx`] under the accessible name `name`; one that is off says so to a screen reader, in the
+/// words its hover shows.
+pub fn named_control_cx(cx: &mut Ctx, ui: &egui::Ui, id: &str, kind: &'static str, rect: Rect, live: bool, name: &str) -> egui::Response {
+    let resp = control_cx(cx, ui, id, kind, rect, live);
+    let off = (!live).then(|| off_words_cx(&cx.cx_ref()));
+    widgets::name_control(resp, name, off.as_deref())
+}
+
 /// What a control that is off says.
 pub fn off_words_cx(cx: &CtxRef) -> String {
     if cx.looking_only { tr("Read only while viewing a version") } else { tr("Not available yet") }
@@ -1499,7 +1507,7 @@ pub fn ghost_button_cx(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, at: egui::Pos2,
     let b = Rect::from_min_size(at, vec2(6.0 + 14.0 + 7.0 + g.size().x + 8.0, 24.0));
     ux::icon_in(paint, Rect::from_min_size(b.min + vec2(6.0, 5.0), Vec2::splat(14.0)), icon, p.text);
     paint.galley(b.min + vec2(27.0, 2.5), g, p.text.into());
-    let resp = control_cx(cx, ui, id, "button", b, true);
+    let resp = control_cx(cx, ui, id, "button", b, true).accessible_name(label);
     if resp.hovered() {
         paint.rect_stroke(b, 6.0, Stroke::new(1.0, p.border), StrokeKind::Inside);
     }
@@ -1545,7 +1553,7 @@ pub fn button_in(
     if let Some(h) = hover {
         resp = resp.on_hover_text(h);
     }
-    let _ = resp.clone().accessible_name(label);
+    let resp = widgets::name_control(resp, label, (!live).then(|| hover.unwrap_or_default()));
     let (fill, edge, ink) = match look {
         Look::Primary if live => (if resp.hovered() { p.accent_fill.gamma_multiply(0.9) } else { p.accent_fill }, None, p.on_accent),
         Look::Primary => (p.accent_fill.gamma_multiply(0.45), None, p.on_accent),
@@ -1639,6 +1647,8 @@ pub fn problems_list_cx(
         let row = Rect::from_min_size(pos2(r.left() + PAD, y), vec2(width, (said.size().y + 11.0).max(28.0)));
         let live = element.is_some() && *element != own;
         let resp = control_cx(cx, ui, &format!("{stem}.{i}"), "row", row, live);
+        // A problem of the element itself leads nowhere, so it is read as a text.
+        let resp = if live { resp.accessible_name(text.as_str()) } else { widgets::name_text(resp, text) };
         if resp.hovered() && live {
             paint.rect_filled(row, 6.0, p.page);
         }

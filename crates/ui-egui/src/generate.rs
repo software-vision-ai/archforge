@@ -10,7 +10,7 @@
 use archforge_mof::{Obj, Store, Uuid};
 use egui::{Rect, Sense, Stroke, StrokeKind, pos2, vec2};
 
-use crate::home::control;
+use crate::home::{control, named_control};
 use crate::i18n::{fmt, tr};
 use crate::notation_ui::NotationUi;
 use crate::ux::{self, icons, types};
@@ -142,7 +142,7 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
         ui.set_clip_rect(window);
         let paint = ui.painter().clone();
         paint.rect_filled(window, 0.0, p.scrim);
-        ui.interact(window, widgets::egui_id("generate.veil"), Sense::click_and_drag());
+        widgets::unspoken(ui.interact(window, widgets::egui_id("generate.veil"), Sense::click_and_drag()));
         // The overlay spans the window, so the pointer is over it anywhere: the body's wheel
         // scrolling looks for its layer under the pointer.
         ui.advance_cursor_after_rect(window);
@@ -204,7 +204,7 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
                     paint.rect_filled(b, 8.0, if on { p.accent_tint } else { p.surface });
                     paint.rect_stroke(b, 8.0, Stroke::new(1.0, if on { p.accent } else { p.border }), StrokeKind::Inside);
                     ux::text(&paint, b.min + vec2(16.0, 9.0), &label, types::SMALL, if on { p.accent } else { p.text }, None);
-                    if control(shell, ui, &format!("generate.output.{key}"), "toggle", b, true).clicked() {
+                    if control(shell, ui, &format!("generate.output.{key}"), "toggle", b, true).accessible_name(label).clicked() {
                         g.output = output;
                     }
                     bx = b.right() + 8.0;
@@ -275,22 +275,17 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
         let copy_b = Rect::from_min_size(pos2(dialog.right() - 32.0 - 144.0, foot + 20.0), vec2(144.0, 40.0));
         let close_b = Rect::from_min_size(pos2(copy_b.left() - 12.0 - 104.0, foot + 20.0), vec2(104.0, 40.0));
         let live = text.is_some();
+        let label = tr("Copy request");
         paint.rect_filled(copy_b, 8.0, if live { p.accent_fill } else { p.field });
-        ux::text(
-            &paint,
-            copy_b.min + vec2(16.0, 11.0),
-            &tr("Copy request"),
-            types::UI_STRONG,
-            if live { p.on_accent } else { p.text_muted },
-            Some(112.0),
-        );
-        if control(shell, ui, "generate.copy", "button", copy_b, live).clicked() && live {
+        ux::text(&paint, copy_b.min + vec2(16.0, 11.0), &label, types::UI_STRONG, if live { p.on_accent } else { p.text_muted }, Some(112.0));
+        if named_control(shell, ui, "generate.copy", "button", copy_b, live, &label).clicked() && live {
             copy = true;
         }
         paint.rect_filled(close_b, 8.0, p.surface);
         paint.rect_stroke(close_b, 8.0, Stroke::new(1.0, p.border), StrokeKind::Inside);
-        ux::text(&paint, close_b.min + vec2(24.0, 11.0), &tr("Close"), types::UI_STRONG, p.text, Some(72.0));
-        if control(shell, ui, "generate.close", "button", close_b, true).clicked() {
+        let label = tr("Close");
+        ux::text(&paint, close_b.min + vec2(24.0, 11.0), &label, types::UI_STRONG, p.text, Some(72.0));
+        if control(shell, ui, "generate.close", "button", close_b, true).accessible_name(label).clicked() {
             close = true;
         }
         // Escape closes it pressed alone, not with a modifier.

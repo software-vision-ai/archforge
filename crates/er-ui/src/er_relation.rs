@@ -408,7 +408,9 @@ fn foreign_key(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y: f32
         paint.rect_filled(field, 6.0, p.field);
         ux::text_mid(&paint, field.left() + 8.0, field.center().y, child_col, types::SMALL, p.text, Some((half - 36.0).max(0.0)));
         ux::icon_mid(&paint, pos2(field.right() - 14.0, field.center().y), &icons::CHEVRON_DOWN, p.text_secondary);
-        if control_cx(cx, ui, &format!("workspace.properties.pair.{i}"), "select", field, true).clicked() {
+        // A screen reader names the select by the parent's column beside it, and what it shows.
+        let said = format!("{parent_name}.{parent_col}: {child_col}");
+        if control_cx(cx, ui, &format!("workspace.properties.pair.{i}"), "select", field, true).accessible_name(said).clicked() {
             cx.panels.menu = if cx.panels.menu == Some(menus::PAIR.at(i)) { None } else { Some(menus::PAIR.at(i)) };
         }
         pair_fields.push(field);
@@ -440,8 +442,9 @@ fn foreign_key(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y: f32
         if open { &icons::CHEVRON_DOWN } else { &icons::CHEVRON_RIGHT },
         p.text_secondary,
     );
-    ux::text(&paint, more.min + vec2(22.0, 2.0), &tr("More"), types::UI, p.text, Some((width - 22.0).max(0.0)));
-    if control_cx(cx, ui, "workspace.properties.more", "disclosure", more, true).clicked()
+    let label = tr("More");
+    ux::text(&paint, more.min + vec2(22.0, 2.0), &label, types::UI, p.text, Some((width - 22.0).max(0.0)));
+    if control_cx(cx, ui, "workspace.properties.more", "disclosure", more, true).accessible_name(label).clicked()
         && let Some(er) = er_mut(cx.notation_states)
     {
         er.more_open = !open;
@@ -568,12 +571,13 @@ fn parent_without_key(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, y: f32,
     let mut ry = card.top() + 54.0;
     for (key, icon, label) in [("add-id", &icons::PLUS, "Add id column"), ("choose-keys", &icons::LIST, "Choose key columns")] {
         let row = Rect::from_min_size(pos2(card.left() + 8.0, ry), vec2((width - 16.0).max(0.0), 28.0));
-        let resp = control_cx(cx, ui, &format!("workspace.properties.{key}"), "button", row, true);
+        let label = tr(label);
+        let resp = control_cx(cx, ui, &format!("workspace.properties.{key}"), "button", row, true).accessible_name(&label);
         if resp.hovered() {
             paint.rect_filled(row, 5.0, p.surface);
         }
         ux::icon_in(&paint, Rect::from_min_size(row.min + vec2(6.0, 6.0), Vec2::splat(16.0)), icon, p.text_secondary);
-        ux::text(&paint, row.min + vec2(30.0, 5.0), &tr(label), types::SMALL, p.text, Some((width - 50.0).max(0.0)));
+        ux::text(&paint, row.min + vec2(30.0, 5.0), &label, types::SMALL, p.text, Some((width - 50.0).max(0.0)));
         if resp.clicked() {
             match key {
                 "add-id" => add_id_column(cx, rel, parent_name),
@@ -730,7 +734,8 @@ fn menu_body(
             ry += heading_h;
         }
         let row = Rect::from_min_size(pos2(m.left() + 4.0, ry), vec2((width - 8.0).max(0.0), 30.0));
-        let resp = control_cx(cx, ui, &format!("{id}.{i}"), "menu-item", row, item.enabled);
+        let said = archforge_shell_api::widgets::row_name([item.label.as_str(), item.detail.as_str()]);
+        let resp = archforge_shell_api::panels::named_control_cx(cx, ui, &format!("{id}.{i}"), "menu-item", row, item.enabled, &said);
         if item.on {
             paint.rect_filled(row, 5.0, p.accent_tint);
         } else if resp.hovered() && item.enabled {

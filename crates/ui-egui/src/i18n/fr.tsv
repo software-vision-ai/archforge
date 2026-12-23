@@ -125,6 +125,9 @@ str		Skill	Compétence
 str		Nothing matches the filter	Rien ne correspond au filtre
 str		Expand all	Tout déplier
 str		Collapse all	Tout replier
+str		Expand {name}	Déplier {name}
+str		Collapse {name}	Replier {name}
+str		Drag {name}	Faire glisser {name}
 str		Delete {name} from the model?	Supprimer {name} du modèle ?
 str		Narrow the filter to see more	Affinez le filtre pour en voir plus
 str		No free name is left	Plus aucun nom libre
@@ -876,6 +879,8 @@ str		Route around tables	Contourner les tables
 str		Diagram · its lines	Diagramme · ses lignes
 str		Diagram default	Couleur du diagramme
 str		Your own colour	Votre couleur
+str		Saturation and brightness	Saturation et luminosité
+str		Hue	Teinte
 str		Colour code	Code couleur
 str		Use diagram defaults	Utiliser l’apparence du diagramme
 str		Show line colours	Afficher les couleurs des traits

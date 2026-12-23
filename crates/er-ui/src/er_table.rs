@@ -20,6 +20,7 @@ use archforge_shell_api::panels::{
     FIELD, PAD, ROW, check_cx, control_cx, edit_button_cx, icon_button_cx, menu_cx, name_field_cx, refusal, reveal_cx, run_cx, section_cx,
     select_element_cx, select_field_cx, selected_id_cx, string_of, text_field_cx,
 };
+use archforge_shell_api::widgets;
 
 /// The longest type name a column takes, as ER's rules allow.
 const MAX_TYPE: usize = archforge_er::rules::MAX_TYPE;
@@ -138,7 +139,18 @@ pub(crate) fn entity_body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect,
             continue;
         }
         let row = Rect::from_min_size(pos2(r.left() + PAD, y), vec2(width.max(0.0), ROW));
-        let resp = control_cx(cx, ui, &format!("workspace.properties.column.{}", col.id), "row", row, true);
+        // A screen reader says what the row's badge stands for after the column's name.
+        let word = match (col.primary, col.foreign, col.unique) {
+            (true, _, _) => tr("Primary key"),
+            (_, true, _) => tr("Foreign key"),
+            (_, _, true) => tr("Unique"),
+            _ => String::new(),
+        };
+        let resp = control_cx(cx, ui, &format!("workspace.properties.column.{}", col.id), "row", row, true).accessible_name(widgets::row_name([
+            col.name.as_str(),
+            &word,
+            &col.ty,
+        ]));
         if Some(col.id) == chosen {
             paint.rect_filled(row, 6.0, p.accent_tint);
         } else if resp.contains_pointer() {
@@ -341,7 +353,7 @@ fn collapse_offer(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32,
     let button = Rect::from_min_size(card.min + vec2(12.0, 12.0 + text_h + 12.0), vec2(6.0 + 14.0 + 7.0 + g.size().x + 8.0, 24.0));
     ux::icon_in(&paint, Rect::from_min_size(button.min + vec2(6.0, 5.0), Vec2::splat(14.0)), &icons::MERGE_LINE, p.text);
     paint.galley(button.min + vec2(27.0, 2.5), g, p.text.into());
-    let resp = control_cx(cx, ui, "workspace.properties.collapse", "button", button, true);
+    let resp = control_cx(cx, ui, "workspace.properties.collapse", "button", button, true).accessible_name(label);
     if resp.hovered() {
         paint.rect_stroke(button, 6.0, Stroke::new(1.0, p.border), StrokeKind::Inside);
     }
@@ -578,8 +590,9 @@ fn column_editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) 
             if edit.more { &icons::CHEVRON_DOWN } else { &icons::CHEVRON_RIGHT },
             p.text_secondary,
         );
-        ux::text(&paint, more.min + vec2(22.0, 2.0), &tr("More"), types::UI, p.text, Some((inner - 22.0).max(0.0)));
-        if control_cx(cx, ui, "workspace.properties.column.more", "disclosure", more, true).clicked() {
+        let label = tr("More");
+        ux::text(&paint, more.min + vec2(22.0, 2.0), &label, types::UI, p.text, Some((inner - 22.0).max(0.0)));
+        if control_cx(cx, ui, "workspace.properties.column.more", "disclosure", more, true).accessible_name(label).clicked() {
             edit.more = !edit.more;
         }
         cy += 24.0 + 10.0;

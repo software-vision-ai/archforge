@@ -383,9 +383,10 @@ pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) 
     // Use diagram defaults: the selection's own look goes.
     paint.rect_filled(Rect::from_min_size(pos2(r.left(), at + 4.0), vec2(r.width(), 1.0)), 0.0, p.border);
     let button = Rect::from_min_size(pos2(r.left() + PAD, at + 18.0), vec2(width, 36.0));
-    let resp = control(shell, ui, "workspace.appearance.defaults", "button", button, true);
+    let label = tr("Use diagram defaults");
+    let resp = control(shell, ui, "workspace.appearance.defaults", "button", button, true).accessible_name(label.as_str());
     paint.rect_filled(button, 6.0, if resp.hovered() { p.accent_tint } else { p.page });
-    ux::text_mid(&paint, button.left() + 10.0, button.center().y, &tr("Use diagram defaults"), types::UI, p.accent, Some(width - 20.0));
+    ux::text_mid(&paint, button.left() + 10.0, button.center().y, &label, types::UI, p.accent, Some(width - 20.0));
     let targets: Vec<Obj> = nodes.iter().chain(&edges).copied().collect();
     if resp.clicked() {
         shell.panels.picker = None;
@@ -567,7 +568,9 @@ fn picker_card(shell: &mut Shell, ui: &egui::Ui, p: &Palette, anchor: Rect, pane
         paint.circle_stroke(mark, 6.0, Stroke::new(2.0, ux::MARK));
         paint.circle_stroke(mark, 7.0, Stroke::new(1.0, ux::MARK_EDGE));
         widgets::record_visible(ui, &mut shell.registry, "workspace.appearance.picker.field", "slider", field);
-        let resp = ui.interact(field, widgets::egui_id("workspace.appearance.picker.field"), egui::Sense::click_and_drag());
+        let resp = ui
+            .interact(field, widgets::egui_id("workspace.appearance.picker.field"), egui::Sense::click_and_drag())
+            .accessible_name(tr("Saturation and brightness"));
         if let Some(at) = resp.interact_pointer_pos().filter(|_| resp.is_pointer_button_down_on() || resp.clicked()) {
             picker.hsv[1] = ((at.x - field.left()) / field.width().max(1.0)).clamp(0.0, 1.0);
             picker.hsv[2] = 1.0 - ((at.y - field.top()) / field.height().max(1.0)).clamp(0.0, 1.0);
@@ -593,7 +596,9 @@ fn picker_card(shell: &mut Shell, ui: &egui::Ui, p: &Palette, anchor: Rect, pane
         paint.rect_filled(knob, 3.0, ux::MARK);
         paint.rect_stroke(knob, 3.0, Stroke::new(1.0, ux::MARK_EDGE), StrokeKind::Outside);
         widgets::record_visible(ui, &mut shell.registry, "workspace.appearance.picker.hue", "slider", bar);
-        let resp = ui.interact(bar.expand2(vec2(0.0, 4.0)), widgets::egui_id("workspace.appearance.picker.hue"), egui::Sense::click_and_drag());
+        let resp = ui
+            .interact(bar.expand2(vec2(0.0, 4.0)), widgets::egui_id("workspace.appearance.picker.hue"), egui::Sense::click_and_drag())
+            .accessible_name(tr("Hue"));
         if let Some(at) = resp.interact_pointer_pos().filter(|_| resp.is_pointer_button_down_on() || resp.clicked()) {
             picker.hsv[0] = ((at.x - bar.left()) / bar.width().max(1.0)).clamp(0.0, 1.0);
             picker.code = hex(picker.colour());

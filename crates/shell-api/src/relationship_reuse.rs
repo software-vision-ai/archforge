@@ -181,7 +181,7 @@ pub fn draw(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, view: View, kind:
     let m = Rect::from_min_size(pos2(x, y), size);
     widgets::record_visible(ui, cx.registry, ID, "menu", m);
     // The chooser takes the presses on it, so none reaches the canvas under it.
-    let _ = ui.interact(m, widgets::egui_id(ID), egui::Sense::click());
+    let _ = ui.interact(m, widgets::egui_id(ID), egui::Sense::click()).accessible_name(c.title.as_str());
     ux::shadow(&paint, m, 10.0, p.shadow);
     paint.rect_filled(m, 10.0, p.surface);
     paint.rect_stroke(m, 10.0, Stroke::new(1.0, p.border), StrokeKind::Inside);

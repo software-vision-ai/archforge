@@ -30,7 +30,7 @@ use archforge_shell_api::effective::{Key, ResultCard, ResultLine, Showing};
 pub use archforge_shell_api::kinds::ExtraLabel;
 pub(crate) use archforge_shell_api::kinds::{CardDrawn, LineDrawn, LineEnds};
 
-use crate::home::control;
+use crate::home::{control, off_words};
 use crate::i18n::{fmt, tr, trn};
 use crate::notation_ui::{Layer, Overlaid};
 use crate::ux::{self, Palette, icons, types};
@@ -268,7 +268,8 @@ pub(crate) fn toast(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
     let right = minimap.map_or(r.right() - edge, |m| m.left() - edge);
     let beside = right - (r.left() + edge) >= TOAST_MIN;
     let width = if beside { TOAST.x.min(right - r.left() - edge) } else { TOAST.x.min(r.width() - 2.0 * edge) }.max(0.0);
-    let undo = ux::galley(&paint, &tr("Undo"), types::SMALL, p.accent_tint, None);
+    let label = tr("Undo");
+    let undo = ux::galley(&paint, &label, types::SMALL, p.accent_tint, None);
     let undo_w = undo.size().x + 16.0;
     let text = ux::galley_rows(&paint, &t.text, types::SMALL, p.surface, Some((width - 16.0 - 12.0 - undo_w - 8.0).max(0.0)), TOAST_ROWS);
     let height = (text.size().y + 22.0).max(TOAST.y);
@@ -285,7 +286,7 @@ pub(crate) fn toast(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
     paint.galley(pos2(m.left() + 16.0, m.center().y - text.size().y / 2.0), text, p.surface.into());
     paint.galley(b.min + vec2(8.0, (b.height() - undo.size().y) / 2.0), undo, p.accent_tint.into());
     widgets::record_visible(ui, &mut shell.registry, "workspace.toast", "toast", m);
-    if control(shell, ui, "workspace.toast.undo", "button", b, true).clicked() {
+    if control(shell, ui, "workspace.toast.undo", "button", b, true).accessible_name(label).clicked() {
         shell.canvas.toast = None;
         crate::edit_menu::model_step(shell, true);
     }
@@ -402,6 +403,16 @@ fn figure_centre(state: &State, session: &archforge_notations::Session, o: Obj) 
     grid.line(o).map(archforge_diagram::grid::middle_of)
 }
 
+/// What a screen reader calls the canvas while it shows the diagram `d`, of `kind`: the kind's word,
+/// then the diagram's name.
+fn canvas_name(shell: &Shell, d: Obj, kind: Option<&dyn crate::kinds::DiagramKind>) -> String {
+    let name = shell.session.as_ref().map(|s| crate::diagrams::subject_name(s.doc(), d)).unwrap_or_default();
+    match kind {
+        Some(kind) => fmt(&tr("{kind} · {name}"), &[("kind", &kind.word()), ("name", &name)]),
+        None => name,
+    }
+}
+
 /// The canvas: plain when no diagram is open; else the grid, the diagram, the minimap and the
 /// toolbar, with the pointer panning, zooming and selecting. Gives the room the path bar takes at
 /// its top.
@@ -442,9 +453,14 @@ fn canvas(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) -> f32 {
     // The pointer: the pan tool or the middle button drag the view, the wheel scrolls it, a pinch
     // or the wheel with the command key zoom it about the pointer, a click selects what it hits.
     // While Effective contents show, the canvas is no stop of its own for Tab, which goes from
-    // their toggle to their band and then to the results in the scene (399-L).
+    // their toggle to their band and then to the results in the scene (399-L). A screen reader finds
+    // no canvas then, so it takes no name.
     let sense = if effective { Sense::CLICK | Sense::DRAG } else { Sense::click_and_drag() };
     let resp = ui.interact(r, widgets::egui_id("workspace.canvas"), sense);
+    let kind = shell.session.as_ref().and_then(|s| crate::kinds::kind_of(shell, s.doc(), d));
+    if !effective {
+        let _ = resp.clone().accessible_name(canvas_name(shell, d, kind));
+    }
     match shell.canvas.tool {
         Tool::Pan => {
             resp.clone().on_hover_cursor(if resp.dragged() { egui::CursorIcon::Grabbing } else { egui::CursorIcon::Grab });
@@ -479,7 +495,6 @@ fn canvas(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) -> f32 {
         let below = crate::effective_view::canvas(shell, ui, p, r, &resp, d);
         return below + crate::effective_open::offer(shell, ui, p, r, below);
     }
-    let kind = shell.session.as_ref().and_then(|s| crate::kinds::kind_of(shell, s.doc(), d));
     if let Some(kind) = kind {
         shell.cx(|cx| kind.before_draw(cx, ui, r, d));
     }
@@ -598,7 +613,7 @@ fn canvas(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) -> f32 {
         ux::icon_in(&paint, Rect::from_center_size(b.center(), Vec2::splat(14.0)), &icons::MAP, if folded { p.text_secondary } else { p.text_muted });
         let resp = control(shell, ui, "workspace.minimap.toggle", "button", b, true);
         let hint = if folded { tr("Show minimap") } else { tr("Make the canvas larger to show the minimap") };
-        if resp.on_hover_text(hint).clicked() && folded {
+        if widgets::name_control(resp.on_hover_text(hint.as_str()), &hint, (!folded).then_some("")).clicked() && folded {
             shell.canvas.minimap_open = true;
         }
     }
@@ -1620,7 +1635,8 @@ fn minimap(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, (bounds, grid
     paint.rect_filled(m, 8.0, p.surface);
     paint.rect_stroke(m, 8.0, Stroke::new(1.0, p.border), StrokeKind::Inside);
     widgets::record_visible(ui, &mut shell.registry, "workspace.minimap", "panel", m);
-    ux::text(&paint, m.min + vec2(12.0, 11.0), &tr("Minimap").to_uppercase(), types::EYEBROW, p.text_secondary, Some(120.0));
+    let title = tr("Minimap");
+    ux::text(&paint, m.min + vec2(12.0, 11.0), &title.to_uppercase(), types::EYEBROW, p.text_secondary, Some(120.0));
     let hide = Rect::from_min_size(pos2(m.right() - 12.0 - 28.0, m.top() + 3.0), vec2(28.0, 26.0));
     paint.rect_filled(hide, 7.0, p.page);
     ux::icon_in(&paint, Rect::from_center_size(hide.center(), vec2(6.0, 1.0)), &icons::MINUS, p.text_secondary);
@@ -1656,7 +1672,7 @@ fn minimap(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, (bounds, grid
     // Dragging the viewport moves the view; a press elsewhere in the box centres the view there
     // first and goes on from there. The box keeps its scale while the drag lasts.
     widgets::record_visible(ui, &mut shell.registry, "workspace.minimap.view", "map", bx);
-    let resp = ui.interact(bx, widgets::egui_id("workspace.minimap.view"), Sense::click_and_drag());
+    let resp = ui.interact(bx, widgets::egui_id("workspace.minimap.view"), Sense::click_and_drag()).accessible_name(title);
     let usable = scale > 0.0 && scale.is_finite();
     let press = ui.input(|i| i.pointer.press_origin());
     if usable
@@ -1688,8 +1704,9 @@ fn minimap(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, (bounds, grid
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
     // The footer: Whole diagram, then − 100 % +.
-    let fit_text = ux::text(&paint, m.min + vec2(12.0, 134.0), &tr("Whole diagram"), types::SMALL, p.text_secondary, Some(90.0));
-    if control(shell, ui, "workspace.minimap.fit", "button", fit_text.expand(4.0), true).clicked() {
+    let label = tr("Whole diagram");
+    let fit_text = ux::text(&paint, m.min + vec2(12.0, 134.0), &label, types::SMALL, p.text_secondary, Some(90.0));
+    if control(shell, ui, "workspace.minimap.fit", "button", fit_text.expand(4.0), true).accessible_name(label).clicked() {
         fit_whole(&mut shell.canvas, r.size(), bounds, grid.into_iter().flat_map(grid_cards));
     }
     let plus = Rect::from_center_size(pos2(m.right() - 20.0, m.top() + 142.0), Vec2::splat(20.0));
@@ -1946,11 +1963,8 @@ pub(crate) fn toolbar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
         let hint = kind.and_then(|k| k.tool_hint(&shell.cx_ref(), shown.key)).unwrap_or_else(|| tr(shown.hint));
         // Its name for assistive technology is its tooltip: what it makes now, and which way.
         let live = !read_only;
-        if control(shell, ui, &format!("workspace.tools.{}", tool.key), "button", b, live)
-            .on_hover_text(hint.as_str())
-            .accessible_name(hint)
-            .clicked()
-        {
+        let resp = control(shell, ui, &format!("workspace.tools.{}", tool.key), "button", b, live).on_hover_text(hint.as_str());
+        if widgets::name_control(resp, &hint, read_only.then(|| off_words(shell)).as_deref()).clicked() {
             arm(shell, picked);
         }
         if let Some(chevron) = tool.chevron {
@@ -1981,7 +1995,8 @@ pub(crate) fn toolbar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
         }
         ux::icon_in(&paint, Rect::from_min_size(pos2(b.right() - 14.0, b.top()), vec2(14.0, 32.0)), &icons::CHEVRON_SMALL, ink);
         let hint = tr("More tools");
-        let resp = control(shell, ui, MORE_TOOLS_BUTTON, "button", b, !read_only).on_hover_text(hint.as_str()).accessible_name(hint);
+        let resp = control(shell, ui, MORE_TOOLS_BUTTON, "button", b, !read_only).on_hover_text(hint.as_str());
+        let resp = widgets::name_control(resp, &hint, read_only.then(|| off_words(shell)).as_deref());
         if resp.clicked() {
             shell.canvas.popover = if open { None } else { Some(MORE_TOOLS) };
             // Opening, the button lets the focus go, so the next Enter reaches the menu and does

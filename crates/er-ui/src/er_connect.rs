@@ -378,7 +378,7 @@ pub(crate) fn mapping_offer(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rec
         let b = Rect::from_min_max(pos2(x - g.size().x - 24.0, m.bottom() - 44.0), pos2(x, m.bottom() - 16.0));
         paint.rect_filled(b, 6.0, if primary { p.accent_fill } else { p.field });
         paint.galley(b.min + vec2(12.0, (b.height() - g.size().y) / 2.0), g, ink.into());
-        if control_cx(cx, ui, id, "button", b, true).clicked() {
+        if control_cx(cx, ui, id, "button", b, true).accessible_name(label).clicked() {
             action = Some(primary);
         }
         x = b.left() - 8.0;
