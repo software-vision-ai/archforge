@@ -162,7 +162,9 @@ pub(crate) fn popover(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, anchor:
                 (None, Some(t)) => cardinality_text(t),
                 _ => String::new(),
             };
-            if control_cx(cx, ui, &format!("workspace.cardinality.{key}.{i}"), "button", b, true).on_hover_text(hint).clicked() {
+            let resp = control_cx(cx, ui, &format!("workspace.cardinality.{key}.{i}"), "radio", b, true).on_hover_text(hint);
+            archforge_shell_api::widgets::say_on(&resp, on);
+            if resp.clicked() {
                 match row {
                     0 => {
                         next.from = PRESETS[i].0;
@@ -182,7 +184,9 @@ pub(crate) fn popover(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, anchor:
     paint.rect_filled(sw, 10.0, if kind.identifying { p.accent_fill } else { p.border });
     let knob = if kind.identifying { sw.right_center() - vec2(10.0, 0.0) } else { sw.left_center() + vec2(10.0, 0.0) };
     paint.circle_filled(knob, 8.0, p.surface);
-    if control_cx(cx, ui, "workspace.cardinality.identifying", "toggle", sw, true).on_hover_text(tr("Identifying")).clicked() {
+    let resp = control_cx(cx, ui, "workspace.cardinality.identifying", "toggle", sw, true).on_hover_text(tr("Identifying"));
+    archforge_shell_api::widgets::say_on(&resp, kind.identifying);
+    if resp.clicked() {
         next.identifying = !kind.identifying;
     }
     if let Some(er) = er_mut(cx.notation_states) {

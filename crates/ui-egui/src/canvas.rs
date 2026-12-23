@@ -341,6 +341,7 @@ fn tab_strip(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) {
         let is_active = active == Some(*id);
         let tab_id = format!("workspace.tabs.{id}");
         let resp = control(shell, &clip, &tab_id, "tab", tab, true).accessible_name(name.as_str());
+        crate::widgets::say_shown(&resp, is_active);
         if is_active {
             paint.rect_filled(tab, 6.0, p.surface);
             paint.rect_stroke(tab, 6.0, Stroke::new(1.0, p.border), StrokeKind::Inside);
@@ -1941,7 +1942,9 @@ pub(crate) fn toolbar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
                 p.text_muted
             },
         );
-        if control(shell, ui, &format!("workspace.tools.{key}"), "button", b, looks).on_hover_text(tr(hint)).clicked() {
+        let resp = control(shell, ui, &format!("workspace.tools.{key}"), "button", b, looks).on_hover_text(tr(hint));
+        widgets::say_on(&resp, active);
+        if widgets::name_control(resp, &tr(hint), (!looks).then(|| off_words(shell)).as_deref()).clicked() {
             arm(shell, tool);
             picked |= matches!(tool, Tool::Note | Tool::Link);
         }
@@ -1970,6 +1973,7 @@ pub(crate) fn toolbar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
         // Its name for assistive technology is its tooltip: what it makes now, and which way.
         let live = !read_only;
         let resp = control(shell, ui, &format!("workspace.tools.{}", tool.key), "button", b, live).on_hover_text(hint.as_str());
+        widgets::say_on(&resp, active);
         if widgets::name_control(resp, &hint, read_only.then(|| off_words(shell)).as_deref()).clicked() {
             arm(shell, picked);
         }
@@ -2068,7 +2072,9 @@ pub(crate) fn toolbar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
                 paint.circle_filled(box_.min + vec2(2.5, 2.5), 2.5, p.green);
                 paint.circle_filled(box_.min + vec2(11.5, 9.5), 2.5, p.warning);
             }
-            if control(shell, ui, &format!("workspace.tools.{key}"), "toggle", b, true).on_hover_text(hint.as_str()).clicked() {
+            let resp = control(shell, ui, &format!("workspace.tools.{key}"), "toggle", b, true).on_hover_text(hint.as_str());
+            crate::widgets::say_on(&resp, on);
+            if resp.clicked() {
                 match *key {
                     "grid" => shell.canvas.grid = !shell.canvas.grid,
                     _ => shell.canvas.key_status = !shell.canvas.key_status,

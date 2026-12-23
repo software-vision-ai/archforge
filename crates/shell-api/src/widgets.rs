@@ -26,6 +26,9 @@ pub struct Registry {
     /// it, and whether that stretch is being drawn: the keyboard can sit on any of them.
     laid: Vec<(String, Rect)>,
     measuring: bool,
+    /// Every control of the frame in progress by its toolkit id, in the order they were drawn, one
+    /// scrolled out of view among them.
+    drawn: Vec<egui::Id>,
     /// The kind and what shows of each control of the frame in progress ([`shown`]), by toolkit id, one scrolled
     /// out of view among them, which is not recorded and which a screen reader reads all the same.
     /// Kept only while one may be listening.
@@ -39,6 +42,7 @@ impl Registry {
         self.last = std::mem::take(&mut self.current);
         self.measuring = false;
         self.places.clear();
+        self.drawn.clear();
     }
 
     /// Records the control `id` of `kind` at `rect` in the frame in progress.
@@ -62,6 +66,18 @@ impl Registry {
     /// `reach_end`, in view or scrolled out of it; none for any other control.
     pub fn laid_out(&self, id: egui::Id) -> Option<Rect> {
         self.laid.iter().find(|(name, _)| egui_id(name) == id).map(|(_, at)| *at)
+    }
+
+    /// How many controls the frame in progress has drawn so far: what is drawn next counts from here
+    /// ([`Registry::drew_since`]).
+    pub fn drawn(&self) -> usize {
+        self.drawn.len()
+    }
+
+    /// Whether the control with the toolkit id `id` was drawn in this frame since `from`, in view or
+    /// scrolled out of it.
+    pub fn drew_since(&self, from: usize, id: egui::Id) -> bool {
+        self.drawn.iter().skip(from).any(|drawn| *drawn == id)
     }
 
     /// The lowest edge of the controls laid out since `reach_from`.
@@ -93,6 +109,7 @@ pub fn record_visible(ui: &Ui, reg: &mut Registry, id: &str, kind: &'static str,
     if ui.clip_rect().intersects(rect) {
         reg.record(id, kind, rect);
     }
+    reg.drawn.push(egui_id(id));
     if ui.ctx().has_accesskit_node(egui::accesskit_root_id()) {
         reg.places.push((egui_id(id), kind, shown(ui.clip_rect().intersect(rect))));
     }
@@ -225,6 +242,16 @@ pub fn say(ui: &Ui, id: &str, area: Rect, words: &str, heading: Option<usize>) {
             node.set_value(words);
         }
     });
+}
+
+/// Has a screen reader say whether the tab `resp` is the one shown (AR-1021).
+pub fn say_shown(resp: &Response, on: bool) {
+    resp.ctx.accesskit_node_builder(resp.id, |node| node.set_selected(on));
+}
+
+/// Has a screen reader say whether the switch, the check or the choice `resp` is on (AR-1021).
+pub fn say_on(resp: &Response, on: bool) {
+    resp.ctx.accesskit_node_builder(resp.id, |node| node.set_toggled(on.into()));
 }
 
 /// Has a screen reader say `words`, what a card shows under its name, as the description of `resp`,

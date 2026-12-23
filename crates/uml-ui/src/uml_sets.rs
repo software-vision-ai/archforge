@@ -546,11 +546,8 @@ fn segmented(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, at: Pos2, id: &str, label
         let on = (i == 0) == first;
         let b = Rect::from_min_size(pos2(x, frame.top() + 2.0), vec2(g.size().x + 24.0, FIELD - 4.0));
         let sid = format!("{id}.{key}");
-        let resp = control_cx(cx, ui, &sid, "toggle", b, true).accessible_name(format!("{label}: {word}"));
-        ui.ctx().accesskit_node_builder(archforge_shell_api::widgets::egui_id(&sid), |node| {
-            node.set_role(egui::accesskit::Role::RadioButton);
-            node.set_toggled(if on { egui::accesskit::Toggled::True } else { egui::accesskit::Toggled::False });
-        });
+        let resp = control_cx(cx, ui, &sid, "radio", b, true).accessible_name(format!("{label}: {word}"));
+        archforge_shell_api::widgets::say_on(&resp, on);
         focused |= resp.has_focus();
         if on {
             paint.rect_filled(b, 5.0, p.surface);

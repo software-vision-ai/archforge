@@ -136,6 +136,8 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
         // While a dialog is up, one drawn below or over the whole window, what is behind it takes no
         // keys: its editors, tree and canvas read keys directly, so Escape for New diagram would drop
         // a draft in Properties too (AR-1018). They are given back for the dialogs.
+        shell.panels.begin_frame();
+        let open = crate::editing::open_before_properties(shell);
         let mut held = if crate::actions::free(shell) { Vec::new() } else { crate::hold_keys(ui.ctx()) };
         // Find… (⌘K) opens the search, over the project's diagrams and elements.
         crate::home_search::open_if_asked(shell, ui.ctx());
@@ -165,6 +167,9 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
         centre(shell, ui, &p, cols.centre, &mut held);
         // A deleted conversation's toast with Undo, at the centre's foot (AR-217).
         crate::chat_delete::toast(shell, ui, &p, cols.centre);
+        // What closed as it was drawn took the frame's Escape, if there was one: a draft in Properties
+        // stays (AR-1022).
+        shell.panels.escape_elsewhere |= crate::editing::open_before_properties(shell) < open;
         if let Some(r) = cols.panel {
             panel(shell, ui, &p, r, &name);
             resize(shell, ui, &p, r, body, "workspace.panel.resize", false);
@@ -250,6 +255,7 @@ pub(crate) fn project_tabs(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rec
     // Home, a tab like the projects': tinted while it is shown.
     let home = Rect::from_min_size(pos2(start, mid - 14.0), vec2(home_w, 28.0));
     let home_resp = control(shell, ui, "workspace.header.home", "tab", home, true).on_hover_text(tr("Home"));
+    crate::widgets::say_shown(&home_resp, home_on);
     if home_on {
         paint.rect_filled(home, 7.0, p.accent_tint);
     } else if home_resp.hovered() {
@@ -286,6 +292,7 @@ pub(crate) fn project_tabs(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rec
         };
         let chip = Rect::from_min_size(pos2(x, mid - 14.0), vec2(chip_w, 28.0));
         let resp = control(shell, ui, &format!("workspace.header.project.{i}"), "tab", chip, true).on_hover_text(name.clone());
+        crate::widgets::say_shown(&resp, *on);
         if as_icon {
             if *on {
                 paint.rect_filled(chip, 7.0, p.accent_tint);
@@ -364,6 +371,7 @@ fn activity_rail(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
         let words = if *which == Explorer::SourceControl { crate::versions::rail_words(shell.versions.working) } else { tr(title) };
         let resp = control(shell, ui, &format!("workspace.explorers.{id}"), "tab", button, true).on_hover_text(&words);
         let _ = resp.clone().accessible_name(&words);
+        crate::widgets::say_shown(&resp, on);
         if resp.clicked() {
             shell.state.rail_explorer(*which);
         }
@@ -508,7 +516,9 @@ fn right_rail(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
             (false, _) => p.text_secondary,
         };
         ux::icon_in(paint, Rect::from_center_size(button.center(), Vec2::splat(18.0)), icon, ink);
-        if control(shell, ui, &format!("workspace.panels.{id}"), "tab", button, true).on_hover_text(tr(title)).clicked() {
+        let resp = control(shell, ui, &format!("workspace.panels.{id}"), "tab", button, true).on_hover_text(tr(title));
+        crate::widgets::say_shown(&resp, on);
+        if resp.clicked() {
             shell.state.rail_panel(*which);
         }
     }

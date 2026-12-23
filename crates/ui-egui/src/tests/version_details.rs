@@ -1879,7 +1879,7 @@ fn holds(h: &Harness<'static, Shell>, side: &str) -> String {
     let mut nodes = h.query_all_by_label_contains(&wanted);
     let node = nodes.next().unwrap_or_else(|| panic!("no {side} select"));
     assert!(nodes.next().is_none() && !node.accesskit_node().is_disabled(), "one select, which can be used");
-    assert_eq!(node.accesskit_node().role(), egui::accesskit::Role::ComboBox, "{side}");
+    assert_eq!(node.accesskit_node().role(), egui::accesskit::Role::Button, "{side}");
     node.accesskit_node().label().unwrap_or_default().to_string()
 }
 

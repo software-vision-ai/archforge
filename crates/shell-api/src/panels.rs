@@ -52,6 +52,15 @@ pub struct State {
     pub name: Option<NameEdit>,
     /// The select menu that is open.
     pub menu: Option<MenuId>,
+    /// Whether a menu was open as the frame began, whatever the frame's keys did to it since
+    /// ([`State::begin_frame`]).
+    pub menu_at_start: bool,
+    /// The menu that was still open when an editor asked for an Escape: once the frame is over it is
+    /// closed, or drawn nowhere ([`State::begin_frame`]).
+    pub menu_unanswered: Option<MenuId>,
+    /// Whether something else than an editor of the panels took this frame's Escape, as what took it
+    /// says.
+    pub escape_elsewhere: bool,
     /// How far the open menu's rows are scrolled, by the menu's id: a menu longer than the window
     /// has room for scrolls within it.
     pub menu_scroll: Option<(String, f32)>,
@@ -399,6 +408,46 @@ impl egui::Plugin for KeysAtStart {
 pub fn keys_at_start(ui: &egui::Ui) -> Option<egui::Id> {
     ui.ctx().add_plugin(KeysAtStart);
     ui.data(|d| d.get_temp::<Option<egui::Id>>(widgets::egui_id("archforge.keys-at-start"))).flatten()
+}
+
+impl State {
+    /// Notes, before anything of the frame is drawn, whether a menu is open, which takes Escape before
+    /// an editor of the panels does ([`escape_gives_up`]). A menu that the last frame's Escape did not
+    /// close is drawn nowhere, as its editor went without it, and ends here.
+    pub fn begin_frame(&mut self) {
+        if self.menu_unanswered.take().is_some_and(|menu| self.menu == Some(menu)) {
+            self.menu = None;
+        }
+        self.menu_at_start = self.menu.is_some();
+        self.escape_elsewhere = false;
+    }
+}
+
+/// Whether Escape gives up the editor that drew its controls since `own`, what
+/// [`widgets::Registry::drawn`] said before the first of them, so its draft goes. It does while one of
+/// them holds the keyboard, or nothing does; a menu that is open, or was as the frame began, and
+/// whatever else of the window took the key come first, and another field keeps its own.
+/// The key is taken, so of two editors that are open one press gives up one, and a key held down
+/// gives up nothing after what it was pressed for. Asked once the editor is drawn.
+pub fn escape_gives_up(cx: &mut Ctx, ui: &egui::Ui, own: usize) -> bool {
+    // Asked on every frame, for the recorder to be there when the key comes.
+    let held = keys_at_start(ui);
+    let pressed: Vec<egui::Modifiers> = ui.input(|i| {
+        let escape = |e: &egui::Event| match e {
+            egui::Event::Key { key: egui::Key::Escape, pressed: true, repeat: false, modifiers, .. } => Some(*modifiers),
+            _ => None,
+        };
+        i.events.iter().filter_map(escape).collect()
+    });
+    if pressed.is_empty() {
+        return false;
+    }
+    // A menu acts on the key pressed alone, and stays open on another chord.
+    if pressed.iter().any(|held| held.is_none()) {
+        cx.panels.menu_unanswered = cx.panels.menu;
+    }
+    let free = !cx.panels.escape_elsewhere && cx.panels.menu.is_none() && !cx.panels.menu_at_start;
+    free && held.is_none_or(|id| cx.registry.drew_since(own, id)) && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
 }
 
 /// [`text_field_cx`], saying what it asked for. One that commits on blur is written in place, as in
@@ -1464,7 +1513,12 @@ pub fn check_mixed_cx(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, at: egui::Pos2, 
     }
     let g = ux::text(paint, at + vec2(24.0, -1.0), label, types::SMALL, p.text, None);
     let hit = Rect::from_min_max(b.min, pos2(g.right(), b.bottom()));
-    if control_cx(cx, ui, id, "check", hit, true).accessible_name(label).clicked() {
+    let resp = control_cx(cx, ui, id, "check", hit, true).accessible_name(label);
+    widgets::say_on(&resp, *on);
+    if mixed {
+        ui.ctx().accesskit_node_builder(resp.id, |node| node.set_toggled(egui::accesskit::Toggled::Mixed));
+    }
+    if resp.clicked() {
         *on = mixed || !*on;
     }
     g.right() + 20.0

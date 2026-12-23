@@ -17,8 +17,8 @@ use archforge_shell_api::cx::Ctx;
 use archforge_shell_api::i18n::{fmt, tr};
 use archforge_shell_api::notation_ui::Subject;
 use archforge_shell_api::panels::{
-    FIELD, PAD, ROW, check_cx, control_cx, edit_button_cx, icon_button_cx, menu_cx, name_field_cx, refusal, reveal_cx, run_cx, section_cx,
-    select_element_cx, select_field_cx, selected_id_cx, string_of, text_field_cx,
+    FIELD, PAD, ROW, check_cx, control_cx, edit_button_cx, escape_gives_up, icon_button_cx, menu_cx, name_field_cx, refusal, reveal_cx, run_cx,
+    section_cx, select_element_cx, select_field_cx, selected_id_cx, string_of, text_field_cx,
 };
 use archforge_shell_api::widgets;
 
@@ -370,6 +370,7 @@ fn collapse_offer(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32,
 /// Draws the open column editor's card from `y` and acts on what is done in it; gives the y under
 /// it, or `y` while no column editor is open.
 fn column_editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) -> f32 {
+    let own = cx.registry.drawn();
     let paint = ui.painter().clone();
     let width = r.width() - 2.0 * PAD;
     let Some(mut edit) = er(cx.notation_states).and_then(|er| er.column.clone()) else { return y };
@@ -709,7 +710,7 @@ fn column_editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) 
     if let Some(er) = er_mut(cx.notation_states) {
         er.column = Some(edit.clone());
     }
-    if cancel || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+    if cancel || escape_gives_up(cx, ui, own) {
         if let Some(er) = er_mut(cx.notation_states) {
             er.column = None;
         }

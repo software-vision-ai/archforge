@@ -205,7 +205,9 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
                     paint.rect_filled(b, 8.0, if on { p.accent_tint } else { p.surface });
                     paint.rect_stroke(b, 8.0, Stroke::new(1.0, if on { p.accent } else { p.border }), StrokeKind::Inside);
                     ux::text(&paint, b.min + vec2(16.0, 9.0), &label, types::SMALL, if on { p.accent } else { p.text }, None);
-                    if control(shell, ui, &format!("generate.output.{key}"), "toggle", b, true).accessible_name(label).clicked() {
+                    let resp = control(shell, ui, &format!("generate.output.{key}"), "radio", b, true).accessible_name(label);
+                    widgets::say_on(&resp, on);
+                    if resp.clicked() {
                         g.output = output;
                     }
                     bx = b.right() + 8.0;
