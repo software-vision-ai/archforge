@@ -2,6 +2,7 @@
 //! identifier, its kind and its rectangle, so tests can find controls by id. The identifier is
 //! also the control's toolkit id.
 
+use archforge_engine::Revision;
 use egui::{Rect, Response, Ui};
 use serde::Serialize;
 
@@ -190,6 +191,79 @@ fn bounds(rect: Rect) -> egui::accesskit::Rect {
 pub fn unspoken(resp: Response) -> Response {
     resp.ctx.accesskit_node_builder(resp.id, |node| node.set_hidden());
     resp
+}
+
+/// A surface over `rect` that only keeps clicks and drags from what lies under it, such as a dialog's
+/// frame: a screen reader does not find it ([`unspoken`]), and Tab does not stop on it, as there is
+/// nothing there to use (AR-1014). The first in a dialog's layer, its veil, is the dialog's place.
+pub fn catch(ui: &Ui, rect: Rect, id: egui::Id) -> Response {
+    ui.ctx().accesskit_node_builder(ui.unique_id(), |node| {
+        if node.role() == egui::accesskit::Role::Dialog && node.bounds().is_none() {
+            node.set_bounds(bounds(rect));
+        }
+    });
+    unspoken(ui.interact(rect, id, egui::Sense::CLICK | egui::Sense::DRAG))
+}
+
+/// The veil over `window` behind the dialog drawn in `ui`'s layer: it takes every click outside the
+/// dialog, as [`catch`] does, and the dialog is modal, so Tab goes round what it holds and never to
+/// what the veil covers. What had the keyboard as it opened has it again after ([`unveiled`]).
+pub fn veil(ui: &Ui, window: Rect, id: egui::Id) -> Response {
+    let (pass, focus) = (ui.ctx().cumulative_pass_nr(), ui.memory(|m| m.focused()));
+    ui.data_mut(|d| {
+        let veils = d.get_temp_mut_or_default::<Vec<Veil>>(egui_id("veils"));
+        match veils.iter_mut().find(|v| v.id == id) {
+            Some(v) => v.pass = pass,
+            None => veils.push(Veil { id, focus, opened: pass, pass, over: None }),
+        }
+    });
+    ui.ctx().memory_mut(|m| m.set_modal_layer(ui.layer_id()));
+    catch(ui, window, id)
+}
+
+/// A dialog's [`veil`]: what had the keyboard as the dialog opened, and the first and the last pass
+/// that drew it.
+#[derive(Clone, Copy)]
+struct Veil {
+    id: egui::Id,
+    focus: Option<egui::Id>,
+    opened: u64,
+    pass: u64,
+    /// The revision of the model shown, none for no model, as the frame after the one it opened in
+    /// ended: in that one a field behind has lost the keyboard and saved what was typed in it, which
+    /// is no change of the dialog's.
+    over: Option<Revision>,
+}
+
+/// Gives the keyboard back to what had it before a dialog opened, once its [`veil`] is no longer
+/// drawn: a modal dialog takes it from everything behind. What has it by then keeps it, unless that
+/// went with the dialog, as the button that closed it does; what is no longer drawn gets nothing. Nor
+/// is it given back once `shown`, the revision of the model shown, is another than as the dialog
+/// opened: what the dialog changed can be undone at once, as Undo is the model's while no control has
+/// the keyboard, and in another project the same id is another control. A dialog closed under
+/// another one leaves that one to give it back. Called as a frame ends.
+pub fn unveiled(ctx: &egui::Context, shown: Option<Revision>) {
+    let (slot, pass) = (egui_id("veils"), ctx.cumulative_pass_nr());
+    let mut back = None;
+    ctx.data_mut(|d| {
+        let veils = d.get_temp_mut_or_default::<Vec<Veil>>(slot);
+        for v in veils.iter_mut().filter(|v| v.pass == pass && pass <= v.opened + 1) {
+            v.over = shown;
+        }
+        while let Some(at) = veils.iter().position(|v| v.pass != pass) {
+            let closed = veils.remove(at);
+            match veils.get_mut(at) {
+                Some(above) => (above.focus, above.over, above.opened) = (closed.focus, closed.over, closed.opened),
+                None => back = closed.focus.filter(|_| closed.over == shown),
+            }
+        }
+    });
+    let drawn = |id: egui::Id| ctx.viewport(|v| v.this_pass.widgets.contains(id));
+    let kept = ctx.memory(|m| m.focused()).is_some_and(drawn);
+    if let Some(id) = back.filter(|id| !kept && drawn(*id)) {
+        ctx.memory_mut(|m| m.request_focus(id));
+        ctx.request_repaint();
+    }
 }
 
 /// The toolkit id for an automation identifier.

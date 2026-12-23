@@ -170,13 +170,12 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
             close = true;
         }
     }
-    egui::Area::new(egui::Id::unique("settings")).order(egui::Order::Foreground).fixed_pos(window.min).show(ui.ctx(), |ui| {
+    let area = egui::Area::new(egui::Id::unique("settings")).role(egui::accesskit::Role::Dialog).accessible_name(tr("Settings"));
+    area.order(egui::Order::Foreground).fixed_pos(window.min).show(ui.ctx(), |ui| {
         ui.set_min_size(window.size());
-        // A modal layer: Tab and clicks stay in the dialog, so nothing behind it moves.
-        ui.ctx().memory_mut(|m| m.set_modal_layer(ui.layer_id()));
         // The veil takes every click behind the dialog.
         ui.painter().rect_filled(window, 0.0, p.scrim);
-        let _ = ui.interact(window, ui.scope_id().with("settings.veil"), Sense::CLICK | Sense::DRAG);
+        widgets::veil(ui, window, ui.scope_id().with("settings.veil"));
         let body = dialog.body.max(MIN_BODY);
         let size = vec2(WIDTH.min(window.width() - 2.0 * EDGE).max(0.0), (HEADER + body + FOOTER).min(window.height() - 2.0 * EDGE).max(0.0));
         let frame = Rect::from_center_size(window.center(), size);
@@ -184,7 +183,7 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
         paint.add(egui::epaint::Shadow { offset: [0, 16], blur: 48, spread: 0, color: p.shadow.into() }.as_shape(frame, 16.0));
         paint.rect_filled(frame, 16.0, p.surface);
         paint.rect_stroke(frame, 16.0, Stroke::new(1.0, p.dialog_edge), StrokeKind::Inside);
-        let _ = ui.interact(frame, ui.scope_id().with("settings.frame"), Sense::CLICK);
+        widgets::catch(ui, frame, ui.scope_id().with("settings.frame"));
         let at = |x: f32, y: f32| frame.min + vec2(x, y);
         // The header: the title and the close button.
         ux::text(&paint, at(32.0, 22.0), &tr("Settings"), types::SECTION, p.text, Some((frame.width() - 120.0).max(0.0)));

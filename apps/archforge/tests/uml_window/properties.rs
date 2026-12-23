@@ -2761,6 +2761,11 @@ fn a_dependency_opens_its_conversion_review_and_every_way_out_writes_nothing() {
         select_dependency(&mut h, &d);
         let before = untouched(&h);
         open_review(&mut h);
+        {
+            use egui_kittest::kittest::Queryable as _;
+            let dialog = h.query_by_role_and_label(egui::accesskit::Role::Dialog, "Change relationship kind");
+            assert!(dialog.is_some(), "{theme:?}: said as a dialog by its title (AR-1014)");
+        }
         let shown = painted(&h);
         for said in ["Change relationship kind", "Dependency", "Choose the kind it becomes.", "Client", "Supplier"] {
             assert!(shown.iter().any(|t| t == said), "{theme:?}: {said} in {shown:?}");

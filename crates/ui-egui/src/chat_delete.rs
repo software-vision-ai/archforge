@@ -32,7 +32,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, TryRecvError};
 
 use archforge_mof::Uuid;
-use egui::{Pos2, Rect, Sense, Stroke, StrokeKind, pos2, vec2};
+use egui::{Pos2, Rect, Stroke, StrokeKind, pos2, vec2};
 
 use crate::ai_agents::{Awaited, FolderGoes};
 use crate::chat_panel::{Panel, TurnState, View, clock};
@@ -743,11 +743,9 @@ pub(crate) fn dialog(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette) {
     let area = egui::Area::new(widgets::egui_id("workspace.chat.delete")).role(egui::accesskit::Role::Dialog).accessible_name(title.as_str());
     area.order(egui::Order::Foreground).fixed_pos(window.min).show(ui.ctx(), |ui| {
         ui.set_clip_rect(window);
-        // A modal layer: Tab and clicks stay in the dialog.
-        ui.ctx().memory_mut(|m| m.set_modal_layer(ui.layer_id()));
         let paint = ui.painter().clone();
         paint.rect_filled(window, 0.0, p.scrim);
-        widgets::unspoken(ui.interact(window, widgets::egui_id("workspace.chat.delete.veil"), Sense::click_and_drag()));
+        widgets::veil(ui, window, widgets::egui_id("workspace.chat.delete.veil"));
         let width = DIALOG_WIDTH.min(window.width() - 32.0).max(240.0);
         let inner = width - 40.0;
         let title = ux::galley(&paint, &title, types::DIALOG_TITLE, p.text, Some(inner));
@@ -764,7 +762,7 @@ pub(crate) fn dialog(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette) {
         ux::shadow(&paint, dialog, 10.0, p.shadow);
         paint.rect_filled(dialog, 10.0, p.surface);
         paint.rect_stroke(dialog, 10.0, Stroke::new(1.0, p.dialog_edge), StrokeKind::Inside);
-        let _ = widgets::unspoken(ui.interact(dialog, widgets::egui_id("workspace.chat.delete.frame"), Sense::click()));
+        widgets::catch(ui, dialog, widgets::egui_id("workspace.chat.delete.frame"));
         widgets::record_visible(ui, &mut shell.registry, "workspace.chat.delete", "dialog", dialog);
         let mut y = dialog.top() + 20.0;
         let th = title.size().y;

@@ -226,15 +226,12 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
     // While a creation runs nothing closes the dialog; Escape closes it pressed alone.
     let escape = ui.input_mut(|i| crate::actions::take_alone(i, egui::Key::Escape));
     let mut close = escape && !dialog.creating();
-    egui::Area::new(egui::Id::unique("new-project")).order(egui::Order::Foreground).fixed_pos(window.min).show(ui.ctx(), |ui| {
+    let area = egui::Area::new(egui::Id::unique("new-project")).role(egui::accesskit::Role::Dialog).accessible_name(tr("New project"));
+    area.order(egui::Order::Foreground).fixed_pos(window.min).show(ui.ctx(), |ui| {
         ui.set_min_size(window.size());
         // The veil takes every click behind the dialog; on macOS its title strip still moves the window.
         ui.painter().rect_filled(window, 0.0, p.scrim);
-        let veil = widgets::unspoken(ui.interact(window, ui.scope_id().with("new-project.veil"), Sense::click_and_drag()));
-        let strip = Rect::from_min_size(window.min, vec2(window.width(), crate::home::STRIP));
-        if shell.top_inset > 0.0 && veil.drag_started() && veil.interact_pointer_pos().is_some_and(|at| strip.contains(at)) {
-            ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
-        }
+        let veil = widgets::veil(ui, window, ui.scope_id().with("new-project.veil"));
         let size = vec2(WIDTH.min(window.width() - 2.0 * EDGE).max(0.0), HEIGHT.min(window.height() - 2.0 * EDGE).max(0.0));
         let frame = Rect::from_center_size(window.center(), size);
         let paint = ui.painter();
@@ -242,7 +239,13 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
         paint.rect_filled(frame, 16.0, p.surface);
         paint.rect_stroke(frame, 16.0, Stroke::new(1.0, p.dialog_edge), StrokeKind::Inside);
         // The dialog's own area takes its clicks, so none reaches the veil.
-        let _ = widgets::unspoken(ui.interact(frame, ui.scope_id().with("new-project.frame"), Sense::click()));
+        let card = widgets::catch(ui, frame, ui.scope_id().with("new-project.frame"));
+        // In a low window the dialog reaches into the strip, which moves the window there too.
+        let strip = Rect::from_min_size(window.min, vec2(window.width(), crate::home::STRIP));
+        let dragged = |r: &egui::Response| r.drag_started() && r.interact_pointer_pos().is_some_and(|at| strip.contains(at));
+        if shell.top_inset > 0.0 && (dragged(&veil) || dragged(&card)) {
+            ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
+        }
         if header(shell, ui, &p, frame, !dialog.creating()) {
             close = true;
         }
@@ -272,11 +275,17 @@ fn let_go_of_change(shell: &mut Shell) {
 /// A control's hit area under its accessible name `name`, recorded for automation; one that is not
 /// built yet says so on hover, and that it is off to a screen reader.
 fn control(shell: &mut Shell, ui: &egui::Ui, id: &str, kind: &'static str, rect: Rect, live: bool, name: &str) -> egui::Response {
+    control_off(shell, ui, id, kind, rect, (!live).then(|| tr("Not available yet")), name)
+}
+
+/// [`control`], off while `off` says why, empty for no reason the dialog gives. One that is off takes
+/// no click, and Tab passes it by (AR-1014).
+fn control_off(shell: &mut Shell, ui: &egui::Ui, id: &str, kind: &'static str, rect: Rect, off: Option<String>, name: &str) -> egui::Response {
     widgets::record_visible(ui, &mut shell.registry, id, kind, rect);
-    let resp = ui.interact(rect, widgets::egui_id(id), Sense::click());
-    let off = (!live).then(|| tr("Not available yet"));
-    let resp = match &off {
+    let resp = ui.interact(rect, widgets::egui_id(id), if off.is_some() { Sense::hover() } else { Sense::click() });
+    let resp = match off.as_deref() {
         None => resp.on_hover_cursor(egui::CursorIcon::PointingHand),
+        Some("") => resp,
         Some(why) => resp.on_hover_text(why),
     };
     widgets::name_control(resp, name, off.as_deref())
@@ -487,9 +496,9 @@ fn footer(shell: &mut Shell, ui: &egui::Ui, p: &Palette, frame: Rect, dialog: &m
     // A creation needs a host; without one the button says on hover that it is not available yet.
     let host = shell.services.projects.is_some();
     let label = if waiting { tr("Creating…") } else { tr("Create project") };
-    let resp = control(shell, ui, "new-project.create", "button", create, host, &label);
     // Faded for want of a name or while a creation runs, it is off as well, for no reason it shows.
-    let resp = if live || !host { resp } else { widgets::name_control(resp, &label, Some("")) };
+    let off = if host { (!live).then(String::new) } else { Some(tr("Not available yet")) };
+    let resp = control_off(shell, ui, "new-project.create", "button", create, off, &label);
     if live && resp.clicked() {
         start(shell, dialog);
     }

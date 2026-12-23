@@ -2856,6 +2856,63 @@ fn zooming_out_to_ten_percent_climbs_one_level_per_gesture_each_at_a_hundred_and
     }
 }
 
+/// The canvas's zoom keys and ⌘↑ reach nothing behind New diagram, opened by keyboard from + with the
+/// canvas in use; closed, they work again. In light and dark (AR-1014).
+#[test]
+fn the_canvas_s_keys_wait_while_new_diagram_is_up() {
+    in_both_appearances(|theme| {
+        let (mut h, _) = related_sample_in(theme, egui::vec2(1600.0, 1000.0));
+        h.state_mut().canvas.focused = true;
+        h.ctx.memory_mut(|m| m.request_focus(archforge_ui_egui::widgets::egui_id("workspace.tabs.add")));
+        h.run();
+        key(&mut h, egui::Key::Space, egui::Modifiers::NONE);
+        assert!(h.state().diagrams.new.is_some() && h.state().canvas.focused, "{theme:?}: New diagram is up over the canvas");
+        let at = |h: &Harness<'static, Shell>| (h.state().canvas.zoom, h.state().canvas.pan, h.state().canvas.active);
+        let before = at(&h);
+        for (k, modifiers) in
+            [(egui::Key::Minus, egui::Modifiers::NONE), (egui::Key::Plus, egui::Modifiers::NONE), (egui::Key::ArrowUp, egui::Modifiers::COMMAND)]
+        {
+            key(&mut h, k, modifiers);
+            assert_eq!(at(&h), before, "{theme:?}: {k:?} went behind New diagram");
+        }
+        h.state_mut().diagrams.new = None;
+        h.run();
+        h.ctx.memory_mut(|m| m.focused().into_iter().for_each(|id| m.surrender_focus(id)));
+        key(&mut h, egui::Key::Minus, egui::Modifiers::NONE);
+        assert!(at(&h).0 < before.0, "{theme:?}: − zooms out once it is closed");
+    });
+}
+
+/// Settings opened while a name is being typed in Properties: the name is saved as its field loses
+/// the keyboard to the dialog, which is no change of the dialog's, so the field has it again once
+/// Settings closes. In light and dark (AR-1014).
+#[test]
+fn a_field_that_saves_as_a_dialog_opens_has_the_keyboard_again_after() {
+    in_both_appearances(|theme| {
+        let (mut h, _) = related_sample_in(theme, egui::vec2(1600.0, 1000.0));
+        let run = |h: &mut Harness<'static, Shell>, cmd: &str, p| archforge_ui_egui::testing::run(h.state_mut(), cmd, p).unwrap();
+        let spare = run(&mut h, "uml.package.add", serde_json::json!({ "name": "Spare" }))["id"].clone();
+        run(&mut h, "view.select", serde_json::json!({ "ids": [spare] }));
+        h.state_mut().state.show_panel(archforge_shell_api::state::Panel::Properties);
+        h.run();
+        let (name, field) = ("workspace.properties.name", archforge_ui_egui::widgets::egui_id("workspace.properties.name"));
+        let at = rect_of(&h, name).center();
+        click(&mut h, at);
+        h.event(egui::Event::Text("Typed".into()));
+        h.run();
+        let token = |h: &Harness<'static, Shell>| h.state().session.as_ref().unwrap().token();
+        let before = token(&h);
+        assert_eq!(h.ctx.memory(|m| m.focused()), Some(field), "{theme:?}: being typed in");
+        archforge_ui_egui::settings::open(h.state_mut());
+        h.run();
+        assert_ne!(token(&h), before, "{theme:?}: saved as Settings opened");
+        key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+        h.run();
+        assert!(h.state().settings.is_none(), "{theme:?}: closed");
+        assert_eq!(h.ctx.memory(|m| m.focused()), Some(field), "{theme:?}: typing goes on");
+    });
+}
+
 /// Zooming out at 10 % returns to the diagram a package was entered from though it is in another
 /// branch (AR-664, Decision 4): the Commerce overview shows Archive, owned by Operations; inside
 /// Archive the path bar shows Operations, yet zooming out lands on the overview. The return takes

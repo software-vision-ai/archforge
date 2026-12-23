@@ -765,8 +765,10 @@ pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) {
         );
     }
     let no_widget_has_keys = ui.memory(|m| m.focused().is_none());
-    let tree_keys =
-        shell.explorer.focused && no_widget_has_keys && !typing_at_start && shell.explorer.rename.is_none() && shell.explorer.delete.is_none();
+    // Nor while a dialog is up: a modal one takes the keyboard from the row that had it, and Delete
+    // pressed there must not reach the tree behind (AR-1014).
+    let free = crate::actions::free(shell);
+    let tree_keys = shell.explorer.focused && no_widget_has_keys && !typing_at_start && shell.explorer.rename.is_none() && free;
     // ⇧F10 opens the selected row's menu under it, as a right click does (D1); exactly, so not
     // with Alt or Control more (`consume_key` lets Alt through).
     let menu_keys = crate::actions::Keys { modifiers: egui::Modifiers::SHIFT, key: egui::Key::F10 };
@@ -1433,19 +1435,21 @@ pub(crate) fn delete_dialog(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette) {
     let Some(d) = shell.explorer.delete.clone() else { return };
     let window = ui.ctx().content_rect();
     let p = *p;
-    egui::Area::new(widgets::egui_id("workspace.explorer.delete")).order(egui::Order::Foreground).fixed_pos(window.min).show(ui.ctx(), |ui| {
+    let title = fmt(&tr("Delete {name} from the model?"), &[("name", &d.name)]);
+    let area = egui::Area::new(widgets::egui_id("workspace.explorer.delete")).role(egui::accesskit::Role::Dialog).accessible_name(title.as_str());
+    area.order(egui::Order::Foreground).fixed_pos(window.min).show(ui.ctx(), |ui| {
         ui.set_clip_rect(window);
         let paint = ui.painter().clone();
         paint.rect_filled(window, 0.0, p.scrim);
-        widgets::unspoken(ui.interact(window, widgets::egui_id("workspace.explorer.delete.veil"), Sense::click_and_drag()));
-        delete_dialog_body(shell, ui, &p, &paint, window, &d);
+        widgets::veil(ui, window, widgets::egui_id("workspace.explorer.delete.veil"));
+        delete_dialog_body(shell, ui, &p, &paint, window, (&title, &d));
     });
 }
 
 /// The dialog's card in `window`: the question, the diagrams `d`'s element disappears from, what
 /// goes with it, what happens to what it holds and what it hands up, then its buttons, which carry
 /// the removal out, or take it off the diagram alone, or close the dialog, as Escape does.
-fn delete_dialog_body(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, paint: &egui::Painter, window: Rect, d: &Delete) {
+fn delete_dialog_body(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, paint: &egui::Painter, window: Rect, (title, d): (&str, &Delete)) {
     let mut lines: Vec<String> = Vec::new();
     if d.diagrams > 0 {
         lines.push(trn("It disappears from {n} diagram.", "It disappears from {n} diagrams.", d.diagrams as u64));
@@ -1464,7 +1468,7 @@ fn delete_dialog_body(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, paint: 
     paint.rect_filled(dialog, 10.0, p.surface);
     paint.rect_stroke(dialog, 10.0, Stroke::new(1.0, p.dialog_edge), StrokeKind::Inside);
     let at = |x: f32, y: f32| dialog.min + vec2(x, y);
-    ux::text(paint, at(20.0, 20.0), &fmt(&tr("Delete {name} from the model?"), &[("name", &d.name)]), types::CARD_TITLE, p.text, Some(size.x - 40.0));
+    ux::text(paint, at(20.0, 20.0), title, types::CARD_TITLE, p.text, Some(size.x - 40.0));
     for (i, line) in lines.iter().enumerate() {
         ux::text(paint, at(20.0, 58.0 + i as f32 * 20.0), line, types::UI, p.text_secondary, Some(size.x - 40.0));
     }

@@ -890,13 +890,24 @@ pub(crate) fn new_dialog(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette) {
     }
     let window = ui.ctx().content_rect();
     let p = *p;
-    egui::Area::new(widgets::egui_id("workspace.new-diagram")).order(egui::Order::Foreground).fixed_pos(window.min).show(ui.ctx(), |ui| {
+    let title = step_title(shell);
+    let area = egui::Area::new(widgets::egui_id("workspace.new-diagram")).role(egui::accesskit::Role::Dialog).accessible_name(title.as_str());
+    area.order(egui::Order::Foreground).fixed_pos(window.min).show(ui.ctx(), |ui| {
         ui.set_clip_rect(window);
         let paint = ui.painter().clone();
         paint.rect_filled(window, 0.0, p.scrim);
-        widgets::unspoken(ui.interact(window, widgets::egui_id("workspace.new-diagram.veil"), Sense::click_and_drag()));
+        widgets::veil(ui, window, widgets::egui_id("workspace.new-diagram.veil"));
         new_dialog_body(shell, ui, &p, &paint, window);
     });
+}
+
+/// The title of the New diagram dialog's step: what it makes, as far as it is chosen, which is the
+/// dialog's name to a screen reader too.
+fn step_title(shell: &Shell) -> String {
+    let Some(n) = shell.diagrams.new.as_ref().filter(|n| n.step != Step::Kind) else { return tr("New diagram") };
+    let Some(kind) = kind_named(shell, n.kind) else { return tr("New diagram") };
+    let ty = kind.types().iter().find(|t| n.step == Step::Details && Some(t.key) == n.ty);
+    ty.map_or_else(|| kind.new_word(), |t| (t.new_word)())
 }
 
 fn new_dialog_body(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, paint: &egui::Painter, window: Rect) {
@@ -1094,7 +1105,7 @@ fn kind_step(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, paint: &egui::Pa
     let step =
         if typed(shell, chosen) { tr("Step 1 of 3 · Choose what the diagram shows") } else { tr("Step 1 of 2 · Choose what the diagram shows") };
     let at = kinds.iter().position(|k| k.kind() == chosen).unwrap_or(0);
-    let asked = cards_step(shell, ui, p, paint, window, (&tr("New diagram"), &step), &cards, at, false);
+    let asked = cards_step(shell, ui, p, paint, window, (&step_title(shell), &step), &cards, at, false);
     if let Some(k) = asked.pick.and_then(|i| kinds.get(i)) {
         choose_kind(shell, k.kind());
     }
@@ -1122,7 +1133,7 @@ fn type_step(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, paint: &egui::Pa
         })
         .collect();
     let at = all.iter().position(|t| Some(t.key) == edit.ty).unwrap_or(0);
-    let asked = cards_step(shell, ui, p, paint, window, (&kind.new_word(), &tr("Step 2 of 3 · Choose the type of diagram")), &cards, at, true);
+    let asked = cards_step(shell, ui, p, paint, window, (&step_title(shell), &tr("Step 2 of 3 · Choose the type of diagram")), &cards, at, true);
     let Some(edit) = shell.diagrams.new.as_mut() else { return };
     if let Some(t) = asked.pick.and_then(|i| all.get(i)) {
         edit.ty = Some(t.key);
@@ -1182,11 +1193,9 @@ fn details_step(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, paint: &egui:
     let refused = shell.diagrams.new.as_ref().and_then(|e| e.refused.clone());
     let width = 440.0_f32.min((window.width() - 32.0).max(240.0));
     let size = vec2(width, 242.0 + if refused.is_some() { 36.0 } else { 0.0 });
-    let ty = shell.diagrams.new.as_ref().and_then(|n| kind.types().iter().find(|t| Some(t.key) == n.ty));
-    let (title, step) = match ty {
-        Some(t) => ((t.new_word)(), tr("Step 3 of 3 · Name it and say what it is of")),
-        None => (kind.new_word(), tr("Step 2 of 2 · Name it and say what it is of")),
-    };
+    let typed = shell.diagrams.new.as_ref().is_some_and(|n| kind.types().iter().any(|t| Some(t.key) == n.ty));
+    let step = if typed { tr("Step 3 of 3 · Name it and say what it is of") } else { tr("Step 2 of 2 · Name it and say what it is of") };
+    let title = step_title(shell);
     let dialog = dialog_frame(ui, paint, p, window, size, &title, &step);
     let at = |x: f32, y: f32| dialog.min + vec2(x, y);
     let inner_w = width - 40.0;
@@ -1275,7 +1284,7 @@ fn details_step(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, paint: &egui:
     let escape = open.is_none() && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
     if back_resp.clicked() {
         if let Some(edit) = shell.diagrams.new.as_mut() {
-            edit.step = if ty.is_some() { Step::Type } else { Step::Kind };
+            edit.step = if typed { Step::Type } else { Step::Kind };
             edit.menu = None;
             edit.refused = None;
         }

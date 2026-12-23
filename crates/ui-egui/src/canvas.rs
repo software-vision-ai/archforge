@@ -496,7 +496,10 @@ fn canvas(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) -> f32 {
         return below + crate::effective_open::offer(shell, ui, p, r, below);
     }
     if let Some(kind) = kind {
+        // It reads the canvas's keys, which are nobody's behind a dialog (AR-1014).
+        let held = if crate::actions::free(shell) { Vec::new() } else { crate::hold_keys(ui.ctx()) };
         shell.cx(|cx| kind.before_draw(cx, ui, r, d));
+        ui.input_mut(|i| i.events.extend(held));
     }
     shell.canvas.zoom_intent = 0.0;
     let view = View { origin: r.min, pan: shell.canvas.pan, zoom: shell.canvas.zoom };
