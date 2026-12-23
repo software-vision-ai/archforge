@@ -458,8 +458,9 @@ impl Project {
     }
 
     /// Runs on `branch` what an opening runs (its format, no triggers, procedures or events, its
-    /// model's fingerprint, its history and the upgrade), and builds its model, all over connections of their own.
-    /// The current branch and every connection to it stay as they were, whatever the outcome.
+    /// model's fingerprint, its history and the upgrade), and builds its model, all over connections
+    /// of their own. The current branch and every connection to it stay as they were, whatever the
+    /// outcome.
     pub fn check_branch(&self, branch: &SafeBranch, schema: &ModelSchema) -> Result<Rows, Error> {
         self.check_branch_settings(branch)?;
         let mut c = self.prepare_on(self.connection_to(branch)?, branch, schema)?;
@@ -704,7 +705,8 @@ impl VersionReader {
     /// | Another, or none (the commit that created the project records none) | [`Error::VersionShape`] with its reason |
     ///
     /// Refused with [`Error::NotAVersion`] when `commit` is not a commit on the project's line of
-    /// work, and as [`Project::check_history`] says when a merge it comes from is not to be trusted. Dolt's own first commit holds no settings to read, which is an [`Error::Sql`].
+    /// work, and as [`Project::check_history`] says when a merge it comes from is not to be trusted.
+    /// Dolt's own first commit holds no settings to read, which is an [`Error::Sql`].
     pub fn read_model_at(&self, schema: &ModelSchema, commit: &str) -> Result<Rows, Error> {
         self.read_model_on(schema, &self.current_branch(), commit)
     }

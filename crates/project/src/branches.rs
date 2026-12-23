@@ -695,10 +695,11 @@ impl Project {
 
     /// Makes the branch `name` at the version `start`, with no conversations. On the writer only.
     /// A version holding triggers, procedures or events is refused first, as an opening refuses
-    /// them, so none can run, and so is one that comes from a merge not to be trusted. Then, in this order: the record, the branch, its model tables, the
-    /// inherited conversations removed, the chat commit that marks it finished, and the record
-    /// removed. If anything fails up to that commit the branch is deleted and then the record
-    /// removed; after it the branch is finished and stays, whatever becomes of the record.
+    /// them, so none can run, and so is one that comes from a merge not to be trusted. Then, in this
+    /// order: the record, the branch, its model tables, the inherited conversations removed, the chat
+    /// commit that marks it finished, and the record removed. If anything fails up to that commit the
+    /// branch is deleted and then the record removed; after it the branch is finished and stays,
+    /// whatever becomes of the record.
     ///
     /// Start a branch here… asks for this at the version shown.
     pub fn create_branch(&self, name: &SafeBranch, start: &str, schema: &ModelSchema) -> Result<BranchCreated, BranchCreationError> {
