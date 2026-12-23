@@ -430,15 +430,20 @@ fn every_kind_of_step_at_random_is_one_the_app_takes() {
 /// one alone, what a version restored since brought back or took away reads as a fault.) The two may
 /// clash, as each branch may have taken its part of a clash back before it took the other's version.
 /// Then there is no such version, and each of them is given.
-fn bases_of(project: &Project, schema: &ModelSchema, branches: [&str; 2]) -> (Vec<rows::Rows>, usize) {
+pub(super) fn bases_of(project: &Project, schema: &ModelSchema, branches: [&str; 2]) -> (Vec<rows::Rows>, usize) {
     let query = format!("SELECT CAST(merge_base AS CHAR) FROM DOLT_MERGE_BASES('{}', '{}')", branches[0], branches[1]);
     let from: Vec<String> = working(project).query(query).unwrap();
     let base = format!("{}-and-{}-from", branches[0], branches[1]);
     project.run_on_branch(branches[0], &format!("CALL DOLT_BRANCH('{base}', '{}')", from[0])).unwrap();
     for more in &from[1..] {
         let merge = format!("CALL DOLT_MERGE('--author', 'Test <test@example.invalid>', '-m', 'Both', '{more}')");
-        if let Err(why) = project.run_on_branch(&base, &merge) {
-            assert!(why.contains("conflict"), "what {branches:?} come from, {from:?}: {why}");
+        // The versions may have several common ones themselves, so the judging has a say here as well.
+        let taken = match project.run_on_branch(&base, &merge) {
+            Ok(()) => judged(project, schema, &base).map_err(|e| (matches!(e, archforge_project::Error::BadMerge { .. }), e.to_string())),
+            Err(why) => Err((why.contains("conflict") || why.contains("constraint violation"), why)),
+        };
+        if let Err((clash, why)) = taken {
+            assert!(clash, "what {branches:?} come from, {from:?}: {why}");
             let of = SafeBranch::typed(branches[0]).unwrap();
             let each = from.iter().map(|commit| project.version_reader().read_model_on(schema, &of, commit).unwrap());
             return (each.collect(), from.len());

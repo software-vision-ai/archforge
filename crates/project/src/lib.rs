@@ -19,6 +19,7 @@ mod creation;
 mod description;
 mod error;
 mod held;
+mod judge;
 mod model;
 mod saving;
 mod sessions;
@@ -48,6 +49,9 @@ pub use chat::{
 pub use creation::{CreationRecovery, RecordDamage, RecoveryStep};
 pub use description::{DESCRIPTION_CHARS, DescriptionProblem, check_description};
 pub use error::Error;
+pub use judge::Looked;
+#[cfg(feature = "testing")]
+pub use judge::faults::{JudgingFault, fail_judging, judging_goes_well};
 pub use model::{EARLIER_MODELS, MOST_UNKNOWN_KINDS, ModelSchema};
 pub use saving::{AfterFailure, Author, SaveFailure, Saved, is_version, shown_author};
 pub use time::timestamp;

@@ -32,7 +32,7 @@ use crate::held::{Kept, OWNER};
 use crate::saving::{AfterFailure, Author, SaveFailure, Saved, after_failed_commit, reply_lost};
 use crate::sessions::{Session, Sessions};
 use crate::writing::{BATCH, RowKey, Target};
-use crate::{DATABASE, Error, Project, held};
+use crate::{DATABASE, Error, Project, held, judge};
 
 /// The most rows a table of the model may hold when read back: the store's own limit.
 const MAX_TABLE_ROWS: usize = archforge_mof::store::MAX_OBJECTS;
@@ -41,7 +41,7 @@ const MAX_READ_CELLS: usize = 8_000_000;
 /// The most memory the rows read back may take, counted as they are kept: each cell, each text's
 /// bytes and header, each row's list. However the rows are spread over the tables, a reading stays
 /// within it, and a model past it is not written (AR-1001).
-const MAX_READ_BYTES: usize = 384 << 20;
+pub(crate) const MAX_READ_BYTES: usize = 384 << 20;
 /// The most columns a model table may have when its shape is read.
 const MAX_COLUMNS: usize = 64;
 /// The setting that holds the model tables' fingerprint.
@@ -257,6 +257,28 @@ impl ModelSchema {
         &self.fingerprint
     }
 
+    /// The columns that tell the rows of `table` apart, and the one that names the element a row
+    /// belongs to, none where the rows belong to the whole project; none for a table that is neither
+    /// the model's nor the settings.
+    pub(crate) fn told_apart(&self, table: &str) -> Option<(Vec<&'static str>, Option<&'static str>)> {
+        if let Some((_, columns, key)) = held::TOGETHER.into_iter().find(|(name, ..)| *name == table) {
+            let key: Vec<&str> = columns.iter().take(key).map(|(name, _)| *name).collect();
+            // A claim is told apart by what is claimed.
+            let element = if table == held::CLAIMS { held::CLAIM_COLUMNS[1].0 } else { *key.first()? };
+            return Some((key, Some(element)));
+        }
+        match table {
+            "settings" => return Some((vec!["key"], None)),
+            IN_USE => return Some((vec!["name"], None)),
+            _ => {}
+        }
+        if self.tables.iter().any(|t| t.name == table) {
+            return Some((vec!["id"], Some("id")));
+        }
+        let list = self.lists.iter().find(|list| list.table() == Some(table))?;
+        Some((list.columns().iter().take(2).map(|(name, _)| *name).collect(), Some(OWNER)))
+    }
+
     /// The lists, as `rows` takes them.
     pub fn junctions(&self) -> Vec<Junction> {
         self.lists.iter().map(|list| list.junction).collect()
@@ -361,11 +383,24 @@ impl Project {
     /// there. An empty table of the model that the last version lacks and no list of the tables in
     /// use names, left by a step that failed, is taken away.
     pub fn prepare_model(&self, schema: &ModelSchema) -> Result<(), Error> {
-        self.prepare_on(self.model_connection()?, schema).map(|_| ())
+        let branch = self.current_branch();
+        self.prepare_on(self.connection_to(&branch)?, &branch, schema).map(|_| ())
     }
 
-    /// [`Project::prepare_model`] over `c`, which is given back for the read that follows.
-    pub(crate) fn prepare_on(&self, mut c: Session, schema: &ModelSchema) -> Result<Session, Error> {
+    /// Refuses `branch` unless every merge it comes from is to be trusted and none is unfinished
+    /// ([`Error::BadMerge`], [`Error::MergeUnfinished`], [`Error::HistoryCut`],
+    /// [`Error::MergesUnchecked`]), and gives what was looked at. The database is only read; what is
+    /// good is remembered in the project folder. Everything here that reads a branch, or a version of
+    /// one, asks this first, but for [`Project::read_model`]: that reads again what an opening or a
+    /// switch has taken.
+    pub fn check_history(&self, branch: &SafeBranch, schema: &ModelSchema) -> Result<judge::Looked, Error> {
+        judge::branch(&self.sessions, self.path(), schema, branch)
+    }
+
+    /// [`Project::prepare_model`] over `c`, which is on `branch` and is given back for the read that
+    /// follows. The branch's history is looked at before anything is written, and after the tables:
+    /// a merge in a project of a later Archforge is not one to take back.
+    pub(crate) fn prepare_on(&self, mut c: Session, branch: &SafeBranch, schema: &ModelSchema) -> Result<Session, Error> {
         match self.version_reader().held_fingerprint(&mut c)? {
             Some(f) if f != schema.fingerprint => {
                 // Made by an earlier Archforge, as its fingerprint says: the columns added since come
@@ -383,6 +418,7 @@ impl Project {
                     }
                     Err(Refusal::Read(why)) => return Err(Error::Damaged { path: self.path().to_path_buf(), why }),
                 };
+                self.check_history(branch, schema)?;
                 for statement in &added {
                     c.query_drop(statement).map_err(sql("cannot add a column to a model table"))?;
                 }
@@ -396,7 +432,7 @@ impl Project {
                     .map_err(sql("cannot record the model's fingerprint"))?;
                 log::info!("{} upgraded: {} columns added", self.path().display(), added.len());
             }
-            Some(_) => {}
+            Some(_) => _ = self.check_history(branch, schema)?,
             None => {
                 // Model tables a project already holds without a fingerprint are in use too.
                 let held = tables_held(&mut c, schema).map_err(|why| Error::Damaged { path: self.path().to_path_buf(), why })?;
@@ -406,6 +442,7 @@ impl Project {
                     let found = "without a fingerprint".to_string();
                     return Err(Error::OtherModel { path: self.path().to_path_buf(), found, expected: schema.fingerprint.clone() });
                 }
+                self.check_history(branch, schema)?;
                 create_own(&mut c)?;
                 record_in_use(&mut c, &used)?;
                 c.exec_drop("INSERT INTO settings (`key`, `value`) VALUES (?, ?)", (SCHEMA_KEY, &schema.fingerprint))
@@ -421,11 +458,11 @@ impl Project {
     }
 
     /// Runs on `branch` what an opening runs (its format, no triggers, procedures or events, its
-    /// model's fingerprint and upgrade), and builds its model, all over connections of their own.
+    /// model's fingerprint, its history and the upgrade), and builds its model, all over connections of their own.
     /// The current branch and every connection to it stay as they were, whatever the outcome.
     pub fn check_branch(&self, branch: &SafeBranch, schema: &ModelSchema) -> Result<Rows, Error> {
         self.check_branch_settings(branch)?;
-        let mut c = self.prepare_on(self.connection_to(branch)?, schema)?;
+        let mut c = self.prepare_on(self.connection_to(branch)?, branch, schema)?;
         self.version_reader().read_rows(&mut c, &mut *self.connection_to(branch)?, schema, None)
     }
 
@@ -667,7 +704,7 @@ impl VersionReader {
     /// | Another, or none (the commit that created the project records none) | [`Error::VersionShape`] with its reason |
     ///
     /// Refused with [`Error::NotAVersion`] when `commit` is not a commit on the project's line of
-    /// work. Dolt's own first commit holds no settings to read, which is an [`Error::Sql`].
+    /// work, and as [`Project::check_history`] says when a merge it comes from is not to be trusted. Dolt's own first commit holds no settings to read, which is an [`Error::Sql`].
     pub fn read_model_at(&self, schema: &ModelSchema, commit: &str) -> Result<Rows, Error> {
         self.read_model_on(schema, &self.current_branch(), commit)
     }
@@ -683,6 +720,7 @@ impl VersionReader {
             Some(held) => return Err(refused(format!("its model tables are {held:?} where this Archforge has {:?}", schema.fingerprint))),
             None => return Err(refused("it records no fingerprint of its model tables".into())),
         };
+        judge::version(&self.sessions, self.path(), schema, branch, commit)?;
         self.read_rows(&mut c, &mut *self.revision_connection(branch, commit)?, schema, earlier)
     }
 

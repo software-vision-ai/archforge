@@ -21,6 +21,8 @@ use archforge_project::{EARLIER_MODELS, ModelSchema, Project, SafeBranch, timest
 use mysql::prelude::Queryable;
 use serde_json::{Value as Json, json};
 
+#[path = "saved_model/crossed.rs"]
+mod crossed;
 #[path = "saved_model/merging.rs"]
 mod merging;
 #[path = "saved_model/random.rs"]
@@ -1618,8 +1620,13 @@ fn rows_on(project: &Project, schema: &ModelSchema, branch: &str) -> rows::Rows 
     rows
 }
 
+/// What Archforge says of the merges `branch` comes from, before it reads it.
+fn judged(project: &Project, schema: &ModelSchema, branch: &str) -> Result<archforge_project::Looked, archforge_project::Error> {
+    project.check_history(&SafeBranch::typed(branch).unwrap(), schema)
+}
+
 /// Merges `from` into a copy of `into`, so both branches stay as they are: the merged rows, or
-/// Dolt's refusal, which changed nothing.
+/// Dolt's refusal, which changed nothing, or Archforge's, which changes nothing either.
 fn merged(project: &Project, schema: &ModelSchema, into: &str, from: &str) -> Result<rows::Rows, String> {
     let copy = format!("{into}-takes-{from}");
     project.run_on_branch(into, &format!("CALL DOLT_BRANCH('{copy}', '{into}')")).unwrap();
@@ -1629,7 +1636,17 @@ fn merged(project: &Project, schema: &ModelSchema, into: &str, from: &str) -> Re
     if merged.is_err() {
         assert!(as_it_is() == before, "the refused merge of {from} into {into} changed something");
     }
-    merged.map(|()| rows_on(project, schema, &copy))
+    merged?;
+    let (made, sides) = (state_of(project, &copy), [into, from].map(|side| state_of(project, side)));
+    match judged(project, schema, &copy) {
+        Ok(_) => Ok(rows_on(project, schema, &copy)),
+        Err(refused @ archforge_project::Error::BadMerge { .. }) => {
+            assert!(state_of(project, &copy) == made, "the judging of {from} into {into} changed something");
+            assert!([into, from].map(|side| state_of(project, side)) == sides, "{into} or {from} changed");
+            Err(refused.to_string())
+        }
+        Err(e) => panic!("the merge of {from} into {into} was not judged: {e}"),
+    }
 }
 
 /// Pairs of branches that Dolt merged into a project Archforge did not open, or with something
