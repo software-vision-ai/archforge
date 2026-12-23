@@ -25,6 +25,10 @@ pub struct Registry {
     /// it, and whether that stretch is being drawn: the keyboard can sit on any of them.
     laid: Vec<(String, Rect)>,
     measuring: bool,
+    /// What shows of each control of the frame in progress ([`shown`]), by toolkit id, one scrolled
+    /// out of view among them, which is not recorded and which a screen reader reads all the same.
+    /// Kept only while one may be listening.
+    places: Vec<(egui::Id, Rect)>,
 }
 
 impl Registry {
@@ -33,6 +37,7 @@ impl Registry {
     pub fn begin_frame(&mut self) {
         self.last = std::mem::take(&mut self.current);
         self.measuring = false;
+        self.places.clear();
     }
 
     /// Records the control `id` of `kind` at `rect` in the frame in progress.
@@ -87,6 +92,9 @@ pub fn record_visible(ui: &Ui, reg: &mut Registry, id: &str, kind: &'static str,
     if ui.clip_rect().intersects(rect) {
         reg.record(id, kind, rect);
     }
+    if ui.ctx().has_accesskit_node(egui::accesskit_root_id()) {
+        reg.places.push((egui_id(id), shown(ui.clip_rect().intersect(rect))));
+    }
     if reg.measuring {
         reg.laid.push((id.to_string(), rect));
     }
@@ -98,7 +106,7 @@ pub fn announce(ui: &Ui, reg: &mut Registry, id: &str, area: Rect, words: &str) 
     record_visible(ui, reg, id, "status", area);
     ui.ctx().accesskit_node_builder(egui_id(id), |node| {
         node.set_role(egui::accesskit::Role::Status);
-        node.set_bounds(bounds(area));
+        node.set_bounds(bounds(shown(ui.clip_rect().intersect(area))));
         node.set_live(egui::accesskit::Live::Polite);
         node.set_label(words);
     });
@@ -118,7 +126,7 @@ pub fn name_control(resp: Response, name: &str, off: Option<&str>) -> Response {
     let resp = resp.accessible_name(name);
     if let Some(why) = off {
         resp.ctx.accesskit_node_builder(resp.id, |node| {
-            node.set_bounds(bounds(resp.rect));
+            node.set_bounds(bounds(shown(resp.interact_rect)));
             node.set_disabled();
             if !why.is_empty() && why != name {
                 node.set_description(why);
@@ -133,10 +141,40 @@ pub fn name_control(resp: Response, name: &str, off: Option<&str>) -> Response {
 pub fn name_text(resp: Response, words: &str) -> Response {
     resp.ctx.accesskit_node_builder(resp.id, |node| {
         node.set_role(egui::accesskit::Role::Label);
-        node.set_bounds(bounds(resp.rect));
+        node.set_bounds(bounds(shown(resp.interact_rect)));
         node.set_value(words);
     });
     resp
+}
+
+/// Gives each control recorded in the frame in progress, or laid out scrolled out of view, its place
+/// in the accessibility tree, where it has a node there and no place yet. The toolkit places only what takes a click, so a screen reader
+/// would find no text, row or picture under the pointer (AR-1016). Called as the frame ends, once
+/// everything is drawn and recorded; it makes no node of its own.
+pub fn place_recorded(ctx: &egui::Context, reg: &Registry) {
+    if !ctx.has_accesskit_node(egui::accesskit_root_id()) {
+        return;
+    }
+    let recorded = reg.current.iter().map(|e| {
+        let [x0, y0, x1, y1] = e.rect;
+        (egui_id(&e.id), Rect::from_min_max(egui::pos2(x0, y0), egui::pos2(x1, y1)))
+    });
+    for (id, rect) in reg.places.iter().copied().chain(recorded) {
+        if ctx.has_accesskit_node(id) {
+            ctx.accesskit_node_builder(id, |node| {
+                if node.bounds().is_none() {
+                    node.set_bounds(bounds(rect));
+                }
+            });
+        }
+    }
+}
+
+/// The place a screen reader finds what shows as `cut`, its rectangle cut to its clip: nothing of it is
+/// found where it is scrolled under something else. One wholly out of view has an empty place, which
+/// is found nowhere.
+fn shown(cut: Rect) -> Rect {
+    if cut.is_positive() { cut } else { Rect::from_min_size(cut.min, egui::Vec2::ZERO) }
 }
 
 /// `rect` as assistive technology takes it. The toolkit gives a shape that takes no click no place of
@@ -184,10 +222,20 @@ mod tests {
             let _ = name_control(ui.interact(at(1.0), egui_id("off"), egui::Sense::hover()), "Send", Some("Stop the reply first"));
             let _ = name_text(ui.interact(at(2.0), egui_id("text"), egui::Sense::hover()), "Shop");
             announce(ui, &mut reg, "status", at(3.0), "Saved");
+            // One in view, one half and one wholly scrolled out of it, placed as the frame ends
+            // where they show, so none is found under what covers the rest (AR-1016).
+            ui.set_clip_rect(Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(200.0, 190.0)));
+            for (id, i) in [("row", 4.0), ("half", 4.5), ("below", 6.0)] {
+                record_visible(ui, &mut reg, id, "row", at(i));
+                let _ = ui.interact(at(i), egui_id(id), egui::Sense::hover()).accessible_name(id);
+            }
+            place_recorded(ui.ctx(), &reg);
         });
         out.textures_delta.clear();
+        let half = at(4.5).with_max_y(190.0);
+        let below = Rect::from_min_size(at(6.0).min, egui::Vec2::ZERO);
         let nodes = out.platform_output.accesskit_update.expect("the accessibility tree").nodes;
-        for (id, area) in [("off", at(1.0)), ("text", at(2.0)), ("status", at(3.0))] {
+        for (id, area) in [("off", at(1.0)), ("text", at(2.0)), ("status", at(3.0)), ("row", at(4.0)), ("half", half), ("below", below)] {
             let node = nodes.iter().find(|(n, _)| *n == egui_id(id).accesskit_id()).map(|(_, node)| node);
             assert_eq!(node.and_then(|n| n.bounds()), Some(bounds(area)), "{id}");
         }
