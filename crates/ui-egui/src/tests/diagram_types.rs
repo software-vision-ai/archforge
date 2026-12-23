@@ -190,3 +190,30 @@ fn a_diagram_made_by_keyboard_can_be_undone_at_once() {
         assert!(crate::actions::available(h.state(), crate::actions::UNDO), "{theme:?}: Undo takes it back");
     }
 }
+
+/// Enter on a + opens New diagram and is not read again by the dialog it opens: from the tab strip at
+/// the kinds, from a group of Diagrams whose kind has no types at the details, with nothing made; the
+/// next Enter is the dialog's. In light and dark (AR-1019).
+#[test]
+fn enter_on_a_plus_only_opens_new_diagram() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, _) = with_sales(theme);
+        h.state_mut().state.show_explorer(archforge_shell_api::state::Explorer::Diagrams);
+        h.run();
+        let made = h.state().session.as_ref().unwrap().token();
+        let plain = h.state().kinds.iter().find(|k| k.types().is_empty()).map(|k| format!("workspace.diagrams.group.{}.add", k.kind()));
+        for (plus, at) in [("workspace.tabs.add".to_string(), crate::diagrams::Step::Kind), (plain.unwrap(), crate::diagrams::Step::Details)] {
+            focus_on(&mut h, &plus);
+            key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+            h.run();
+            assert_eq!(step(&h), Some(at), "{theme:?}: {plus}");
+            assert_eq!(h.state().session.as_ref().unwrap().token(), made, "{theme:?}: {plus} made nothing");
+            if at == crate::diagrams::Step::Kind {
+                key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+                assert_ne!(step(&h), Some(at), "{theme:?}: the next Enter goes on");
+            }
+            key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+            h.run();
+        }
+    }
+}

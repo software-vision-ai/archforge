@@ -207,16 +207,25 @@ pub fn catch(ui: &Ui, rect: Rect, id: egui::Id) -> Response {
 
 /// The veil over `window` behind the dialog drawn in `ui`'s layer: it takes every click outside the
 /// dialog, as [`catch`] does, and the dialog is modal, so Tab goes round what it holds and never to
-/// what the veil covers. What had the keyboard as it opened has it again after ([`unveiled`]).
+/// what the veil covers. What had the keyboard as it opened has it again after ([`unveiled`]). Called
+/// before the dialog reads a key: the Enter or Space that opened it, on the control behind that had the
+/// keyboard, is still in that frame's input, and answers nothing in it (AR-1019).
 pub fn veil(ui: &Ui, window: Rect, id: egui::Id) -> Response {
     let (pass, focus) = (ui.ctx().cumulative_pass_nr(), ui.memory(|m| m.focused()));
-    ui.data_mut(|d| {
+    let opens = ui.data_mut(|d| {
         let veils = d.get_temp_mut_or_default::<Vec<Veil>>(egui_id("veils"));
-        match veils.iter_mut().find(|v| v.id == id) {
+        let known = veils.iter_mut().find(|v| v.id == id);
+        let opens = known.is_none();
+        match known {
             Some(v) => v.pass = pass,
             None => veils.push(Veil { id, focus, opened: pass, pass, over: None }),
         }
+        opens
     });
+    if opens {
+        let press = |e: &egui::Event| matches!(e, egui::Event::Key { key: egui::Key::Enter | egui::Key::Space, pressed: true, .. });
+        ui.input_mut(|i| i.events.retain(|e| !press(e)));
+    }
     ui.ctx().memory_mut(|m| m.set_modal_layer(ui.layer_id()));
     catch(ui, window, id)
 }
