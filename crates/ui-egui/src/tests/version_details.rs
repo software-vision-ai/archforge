@@ -346,7 +346,7 @@ fn details_list_what_changed_since_the_version_before() {
         answer(host, "c3", Ok(without));
         settled(h);
         assert!(painted_has(h, "4 changed items"), "the schema, the diagram and its root, the skill: {:?}", painted(h));
-        let gone: Vec<_> = h.query_all_by_label_contains(", Removed").map(|n| n.accesskit_node().label().unwrap_or_default().to_string()).collect();
+        let gone: Vec<_> = h.query_all_by_label_contains(", Removed").map(|n| n.accesskit_node().value().unwrap_or_default().to_string()).collect();
         let at = |n: usize, start: &str| gone.get(n).is_some_and(|g| g.starts_with(start));
         assert!(gone.len() == 4 && at(0, "shop,") && at(1, "Shop schema,") && at(3, "Naming, Skills, Removed"), "drawn in this order: {gone:?}");
         opened(h, "c1");

@@ -14,7 +14,7 @@
 
 use egui::{Rect, Sense, Vec2, pos2, vec2};
 
-use crate::home::{BAR, STRIP, control, title_strip};
+use crate::home::{BAR, STRIP, control, off_words, title_strip};
 use crate::i18n::tr;
 use crate::state::{Explorer, Panel};
 use crate::ux::{self, Palette, icons, types};
@@ -455,7 +455,7 @@ fn branch_in_banner(shell: &mut Shell, ui: &egui::Ui, p: &Palette, back: Rect) -
     let at = Rect::from_min_size(pos2(back.left() - 36.0, back.top()), Vec2::splat(28.0));
     let (live, words) = (crate::version_chip::available(shell), tr("Start a branch here…"));
     let resp = control(shell, ui, "workspace.banner.branch", "button", at, live).on_hover_text(&words);
-    let _ = resp.clone().accessible_name(&words);
+    let resp = widgets::name_control(resp, &words, (!live).then(|| off_words(shell)).as_deref());
     ux::icon_in(ui.painter(), at, &icons::BRANCH, if live { p.text_secondary } else { p.text_muted });
     if resp.clicked() {
         crate::branch_ask::open_at(shell, commit, saved);
@@ -472,7 +472,8 @@ fn restore_in_banner(shell: &mut Shell, ui: &egui::Ui, p: &Palette, back: Rect) 
     let (held, words) = (crate::restore_ask::held_back(shell), tr("Restore this version…"));
     let live = crate::version_chip::available(shell) && held.is_none();
     let resp = control(shell, ui, "workspace.banner.restore", "button", at, live).on_hover_text(held.as_deref().unwrap_or(&words));
-    let _ = resp.clone().accessible_name(&words);
+    let off = (!live).then(|| held.unwrap_or_else(|| off_words(shell)));
+    let resp = widgets::name_control(resp, &words, off.as_deref());
     ux::icon_in(ui.painter(), at, &icons::RESTORE, if live { p.text_secondary } else { p.text_muted });
     if resp.clicked() {
         crate::restore_ask::ask(shell, (commit, saved.clone(), saved));

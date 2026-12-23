@@ -34,7 +34,10 @@ fn deleting_a_nameless_association_class_from_models_names_it_by_its_ends() {
         );
         let row = rows.iter().find(|r| r.id.to_string() == ac).expect("its row in Models");
         assert_eq!(row.label, "", "{theme:?}: a nameless row");
-        let at = rect_of(&h, &format!("workspace.explorer.row.{}", row.id)).center();
+        let id = format!("workspace.explorer.row.{}", row.id);
+        let said = archforge_ui_egui::testing::said(&h, &id).map(|(name, ..)| name);
+        assert_eq!(said.as_deref(), Some("Order → Entity"), "{theme:?}: said as the dialog calls it (AR-899)");
+        let at = rect_of(&h, &id).center();
         click(&mut h, at);
         h.state_mut().explorer.focused = true;
         key(&mut h, egui::Key::Delete, egui::Modifiers::NONE);

@@ -16,6 +16,7 @@ use crate::ux::{self, Palette, icons, types};
 use archforge_shell_api::cx::Ctx;
 use archforge_shell_api::i18n::{fmt, tr};
 use archforge_shell_api::panels::{FIELD, PAD, check_cx, control_cx, icon_button_cx, menu_cx, run_cx, section_cx, text_field_cx};
+use archforge_shell_api::widgets;
 
 /// A key being edited: the key, or none for a unique constraint about to be added.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -114,7 +115,12 @@ pub(crate) fn keys_section(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect
         }
         let row = Rect::from_min_size(pos2(r.left() + PAD, y), vec2(width, 44.0));
         let id = format!("workspace.properties.key.row.{}", key.id);
-        let resp = control_cx(cx, ui, &id, "row", row, true);
+        // A key without a name is called what its badge stands for; a screen reader says it of one
+        // with a name too.
+        let kind = if key.primary { tr("Primary key") } else { tr("Unique") };
+        let (label, word) = if key.name.is_empty() { (kind, String::new()) } else { (key.name.clone(), kind) };
+        let columns = key.columns.iter().map(|(_, n, _)| n.as_str()).collect::<Vec<_>>().join(", ");
+        let resp = control_cx(cx, ui, &id, "row", row, true).accessible_name(widgets::row_name([label.as_str(), &word, &columns]));
         if resp.contains_pointer() {
             paint.rect_filled(row, 6.0, p.page);
         }
@@ -123,8 +129,6 @@ pub(crate) fn keys_section(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect
         paint.rect_filled(br, 4.0, tint);
         let g = ux::galley(&paint, b, types::TINY, ink, None);
         paint.galley(br.center() - g.size() / 2.0, g, ink.into());
-        let label = if key.name.is_empty() { if key.primary { tr("Primary key") } else { tr("Unique") } } else { key.name.clone() };
-        let columns = key.columns.iter().map(|(_, n, _)| n.as_str()).collect::<Vec<_>>().join(", ");
         ux::text(&paint, row.min + vec2(38.0, 4.0), &label, types::UI, p.text, Some((width - 70.0).max(0.0)));
         ux::text(&paint, row.min + vec2(38.0, 23.0), &columns, types::CAPTION, p.text_secondary, Some((width - 70.0).max(0.0)));
         if archforge_shell_api::panels::edit_button_cx(cx, ui, p, row, &id, resp.contains_pointer()) || resp.double_clicked() {
@@ -210,9 +214,10 @@ fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) -> f32 
     // Add a column: the table's columns not in the key yet.
     let add = Rect::from_min_size(at(0.0, cy), vec2(inner, FIELD));
     paint.rect_filled(add, 6.0, p.field);
-    ux::text(&paint, add.min + vec2(8.0, 5.0), &tr("Add a column"), types::SMALL, p.text_secondary, Some((inner - 36.0).max(0.0)));
+    let label = tr("Add a column");
+    ux::text(&paint, add.min + vec2(8.0, 5.0), &label, types::SMALL, p.text_secondary, Some((inner - 36.0).max(0.0)));
     ux::icon_mid(&paint, pos2(add.right() - 14.0, add.center().y), &icons::CHEVRON_DOWN, p.text_secondary);
-    if control_cx(cx, ui, "workspace.properties.key.column.add", "select", add, true).clicked() {
+    if control_cx(cx, ui, "workspace.properties.key.column.add", "select", add, true).accessible_name(label).clicked() {
         cx.panels.menu = if cx.panels.menu == Some(menus::KEY_COLUMN) { None } else { Some(menus::KEY_COLUMN) };
     }
     cy += FIELD + 12.0;

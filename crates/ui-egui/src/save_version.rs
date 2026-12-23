@@ -156,12 +156,13 @@ pub(crate) fn dialog(shell: &mut Shell, ui: &mut egui::Ui) {
     }
     let p = *ux::palette(shell.state.theme.is_dark());
     let window = ui.ctx().content_rect();
-    let shown =
-        egui::Area::new(widgets::egui_id("workspace.versions.dialog")).order(egui::Order::Foreground).fixed_pos(window.min).show(ui.ctx(), |ui| {
-            ui.set_clip_rect(window);
-            ui.ctx().memory_mut(|m| m.set_modal_layer(ui.layer_id()));
-            body(shell, ui, &p, window)
-        });
+    let area = egui::Area::new(widgets::egui_id("workspace.versions.dialog"));
+    let area = area.role(egui::accesskit::Role::Dialog).accessible_name(tr("Save version"));
+    let shown = area.order(egui::Order::Foreground).fixed_pos(window.min).show(ui.ctx(), |ui| {
+        ui.set_clip_rect(window);
+        ui.ctx().memory_mut(|m| m.set_modal_layer(ui.layer_id()));
+        body(shell, ui, &p, window)
+    });
     if shown.inner {
         close(shell);
     }
@@ -174,7 +175,7 @@ fn body(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, window: Rect) -> bool
     let (moved, error, focused, idle, mut text) = (d.moved, d.error.clone(), d.focused, d.ticket.is_none(), d.text.clone());
     let paint = ui.painter().clone();
     paint.rect_filled(window, 0.0, p.scrim);
-    ui.interact(window, widgets::egui_id("workspace.versions.dialog.veil"), Sense::click_and_drag());
+    widgets::unspoken(ui.interact(window, widgets::egui_id("workspace.versions.dialog.veil"), Sense::click_and_drag()));
     let width = WIDTH.min(window.width() - 32.0).max(240.0);
     let inner = width - 40.0;
     let name = shell.project.as_ref().map(|o| o.name.clone()).unwrap_or_default();

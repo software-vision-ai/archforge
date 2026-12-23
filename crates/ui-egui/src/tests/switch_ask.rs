@@ -57,6 +57,20 @@ fn unsaved_work_asks_and_each_answer_does_what_it_says() {
     });
 }
 
+/// A screen reader finds the question as a dialog named by what it asks, and its buttons by their
+/// words (AR-899).
+#[test]
+fn the_question_is_said_as_a_dialog_by_what_it_asks() {
+    in_both(work_and_earlier, |mut h, host, _| {
+        asking(&mut h, &host);
+        assert!(spoken::dialog_called(&h, "Switch to elsewhere?"));
+        assert_eq!(crate::testing::unnamed(&h), Vec::<String>::new());
+        for (id, name) in [(SAVE, "Save version and switch"), (SWITCH, "Switch"), (CANCEL, "Cancel")] {
+            assert_eq!(crate::testing::said(&h, id), Some((name.to_string(), false, String::new())), "{id}");
+        }
+    });
+}
+
 /// No unsaved work: no question, the switch starts at once.
 #[test]
 fn no_unsaved_work_switches_at_once() {

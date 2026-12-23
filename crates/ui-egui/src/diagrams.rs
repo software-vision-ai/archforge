@@ -644,7 +644,8 @@ pub(crate) fn row_id(row: &Row) -> String {
 /// One row: its chevron, icon and name; a click on a diagram opens it, on a folder or a group
 /// folds it. A group also shows how many diagrams it holds and, for a kind the shell knows, a `+`
 /// that opens the New diagram dialog on that kind; a diagram's hover text says where what it is of
-/// sits, and a diagram of a kind with types says its type at the row's right, muted (AR-957).
+/// sits, and a diagram of a kind with types says its type at the row's right, muted (AR-957). A
+/// screen reader names a row by its name, then the count or the type at its right.
 fn tree_row(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, column: Rect, y: f32, row: &Row, is_active: bool) {
     let paint = ui.painter().clone();
     let indent = row.depth as f32 * INDENT;
@@ -653,7 +654,14 @@ fn tree_row(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, column: Rect, y: 
         paint.rect_filled(hit, 6.0, p.accent_tint);
     }
     let id = row_id(row);
-    let mut resp = control(shell, ui, &id, "row", hit, true);
+    let label = if row.label.is_empty() { tr("Unnamed diagram") } else { row.label.clone() };
+    let ty = match (row.kind, shell.session.as_ref()) {
+        (Kind::Diagram, Some(s)) => archforge_shell_api::kinds::diagram_type(shell.kinds, s.doc(), row.obj).map(|t| (t.word)()),
+        _ => None,
+    };
+    let count = if matches!(row.kind, Kind::Group(_)) { row.count.to_string() } else { String::new() };
+    let said = widgets::row_name([label.as_str(), &count, ty.as_deref().unwrap_or_default()]);
+    let mut resp = control(shell, ui, &id, "row", hit, true).accessible_name(said);
     if row.kind == Kind::Diagram
         && let Some(s) = shell.session.as_ref()
         && let Some(of) = owner_of(s.doc(), row.obj)
@@ -677,14 +685,9 @@ fn tree_row(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, column: Rect, y: 
     };
     ux::icon_mid(&paint, pos2(column.left() + 38.5 + indent, mid), icon, icon_ink);
     let name_x = column.left() + 53.0 + indent;
-    let label = if row.label.is_empty() { tr("Unnamed diagram") } else { row.label.clone() };
     // A group keeps room at its right for its count and its +; a diagram's type, room for its words,
     // at most half the row's after the icon, cut at their end past it.
     let mut room = if matches!(row.kind, Kind::Group(_)) { 70.0 } else { 16.0 };
-    let ty = match (row.kind, shell.session.as_ref()) {
-        (Kind::Diagram, Some(s)) => archforge_shell_api::kinds::diagram_type(shell.kinds, s.doc(), row.obj).map(|t| (t.word)()),
-        _ => None,
-    };
     if let Some(word) = ty {
         let g = ux::galley(&paint, &word, types::SMALL, p.text_muted, Some(((column.right() - name_x) / 2.0).max(0.0)));
         let at = pos2(column.right() - room - g.size().x, mid - g.size().y / 2.0);
@@ -694,7 +697,7 @@ fn tree_row(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, column: Rect, y: 
     ux::text_mid(&paint, name_x, mid, &label, types::UI, ink, Some((column.right() - room - name_x).max(0.0)));
     let mut add = None;
     if let Kind::Group(kind) = row.kind {
-        ux::text_mid(&paint, column.right() - 62.0, mid, &row.count.to_string(), types::SMALL, p.text_muted, Some(20.0));
+        ux::text_mid(&paint, column.right() - 62.0, mid, &count, types::SMALL, p.text_muted, Some(20.0));
         if let Some(k) = known(kind) {
             let plus = Rect::from_center_size(pos2(column.right() - 29.0, mid), Vec2::splat(24.0));
             ux::icon_in(&paint, Rect::from_center_size(plus.center(), Vec2::splat(16.0)), &icons::PLUS, p.text_secondary);
@@ -885,7 +888,7 @@ pub(crate) fn new_dialog(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette) {
         ui.set_clip_rect(window);
         let paint = ui.painter().clone();
         paint.rect_filled(window, 0.0, p.scrim);
-        ui.interact(window, widgets::egui_id("workspace.new-diagram.veil"), Sense::click_and_drag());
+        widgets::unspoken(ui.interact(window, widgets::egui_id("workspace.new-diagram.veil"), Sense::click_and_drag()));
         new_dialog_body(shell, ui, &p, &paint, window);
     });
 }
@@ -926,7 +929,7 @@ fn buttons(shell: &mut Shell, ui: &egui::Ui, p: &Palette, paint: &egui::Painter,
         let b = Rect::from_min_max(pos2(x - g.size().x - 24.0, dialog.bottom() - 48.0), pos2(x, dialog.bottom() - 20.0));
         paint.rect_filled(b, 6.0, if *primary { p.accent_fill } else { p.field });
         paint.galley(b.min + vec2(12.0, (b.height() - g.size().y) / 2.0), g, ink.into());
-        let resp = control(shell, ui, id, "button", b, true);
+        let resp = control(shell, ui, id, "button", b, true).accessible_name(label.as_str());
         if resp.has_focus() {
             paint.rect_stroke(b.expand(2.0), 8.0, Stroke::new(2.0, p.focus), StrokeKind::Outside);
         }
@@ -1041,8 +1044,9 @@ fn cards_step(
         let b = Rect::from_min_size(pos2(dialog.left() + 20.0, dialog.bottom() - 48.0), vec2(70.0, 28.0));
         paint.rect_filled(b, 6.0, p.field);
         ux::icon_mid(paint, pos2(b.left() + 16.0, b.center().y), &icons::CHEVRON_LEFT, p.text);
-        ux::text_mid(paint, b.left() + 28.0, b.center().y, &tr("Back"), types::SMALL, p.text, Some(38.0));
-        let resp = control(shell, ui, "workspace.new-diagram.back", "button", b, true);
+        let label = tr("Back");
+        ux::text_mid(paint, b.left() + 28.0, b.center().y, &label, types::SMALL, p.text, Some(38.0));
+        let resp = control(shell, ui, "workspace.new-diagram.back", "button", b, true).accessible_name(label);
         if resp.has_focus() {
             paint.rect_stroke(b.expand(2.0), 8.0, Stroke::new(2.0, p.focus), StrokeKind::Outside);
         }
@@ -1236,8 +1240,9 @@ fn details_step(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, paint: &egui:
     let back = Rect::from_min_size(pos2(dialog.left() + 20.0, dialog.bottom() - 48.0), vec2(70.0, 28.0));
     paint.rect_filled(back, 6.0, p.field);
     ux::icon_mid(paint, pos2(back.left() + 16.0, back.center().y), &icons::CHEVRON_LEFT, p.text);
-    ux::text_mid(paint, back.left() + 28.0, back.center().y, &tr("Back"), types::SMALL, p.text, Some(38.0));
-    let back_resp = control(shell, ui, "workspace.new-diagram.back", "button", back, true);
+    let label = tr("Back");
+    ux::text_mid(paint, back.left() + 28.0, back.center().y, &label, types::SMALL, p.text, Some(38.0));
+    let back_resp = control(shell, ui, "workspace.new-diagram.back", "button", back, true).accessible_name(label);
     if back_resp.has_focus() {
         paint.rect_stroke(back.expand(2.0), 8.0, Stroke::new(2.0, p.focus), StrokeKind::Outside);
     }
@@ -1283,7 +1288,7 @@ fn select(shell: &mut Shell, ui: &egui::Ui, p: &Palette, at: egui::Pos2, width: 
     paint.rect_filled(field, 6.0, p.field);
     ux::text_mid(paint, field.left() + 8.0, field.center().y, value, types::SMALL, p.text, Some((width - 36.0).max(0.0)));
     ux::icon_mid(paint, pos2(field.right() - 14.0, field.center().y), &icons::CHEVRON_DOWN, p.text_secondary);
-    if control(shell, ui, id, "select", field, true).clicked()
+    if control(shell, ui, id, "select", field, true).accessible_name(format!("{label}: {value}")).clicked()
         && let Some(edit) = shell.diagrams.new.as_mut()
     {
         edit.menu = if edit.menu == Some(which) { None } else { Some(which) };
@@ -1307,7 +1312,7 @@ fn menu_body(shell: &mut Shell, ui: &egui::Ui, p: &Palette, anchor: Rect, r: Rec
     let mut picked = None;
     for (i, item) in items.iter().enumerate() {
         let row = Rect::from_min_size(pos2(r.left() + 4.0, r.top() + 4.0 + i as f32 * 30.0), vec2((r.width() - 8.0).max(0.0), 30.0));
-        let resp = control(shell, ui, &format!("{id}.{i}"), "menu-item", row, true);
+        let resp = control(shell, ui, &format!("{id}.{i}"), "menu-item", row, true).accessible_name(item);
         if resp.hovered() {
             paint.rect_filled(row, 5.0, p.page);
         }

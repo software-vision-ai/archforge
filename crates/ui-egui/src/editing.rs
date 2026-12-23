@@ -21,7 +21,7 @@ pub use archforge_shell_api::editing::{Corner, ElementMenu, Gesture, NodeRename,
 pub(crate) use archforge_shell_api::editing::{ask_delete_cx, element_of, hit, nodes_of, select_cx, unit_rect, unplace_cx, uuid};
 
 use crate::canvas::{CARD_FIRST_ROW, CARD_HEADER, CARD_ROW, Tool, View};
-use crate::home::control;
+use crate::home::{control, named_control};
 use crate::i18n::tr;
 use crate::notation_ui::{Layer, Overlaid};
 use crate::ux::{self, Palette, icons, types};
@@ -1622,7 +1622,8 @@ fn element_menu(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, menu: &E
             ry += 1.0;
         }
         let row = Rect::from_min_size(pos2(m.left() + 4.0, ry), vec2(MENU_WIDTH - 8.0, MENU_ROW));
-        let resp = control(shell, ui, &format!("workspace.canvas.menu.{key}"), "menu-item", row, *live);
+        let words = tr(label);
+        let resp = named_control(shell, ui, &format!("workspace.canvas.menu.{key}"), "menu-item", row, *live, &words);
         if resp.hovered() && *live {
             paint.rect_filled(row, 5.0, p.page);
         }
@@ -1633,7 +1634,7 @@ fn element_menu(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, menu: &E
         } else {
             p.text_muted
         };
-        ux::text(&paint, row.min + vec2(10.0, 7.5), &tr(label), types::SMALL, ink, Some(MENU_WIDTH - 70.0));
+        ux::text(&paint, row.min + vec2(10.0, 7.5), &words, types::SMALL, ink, Some(MENU_WIDTH - 70.0));
         if !shortcut.is_empty() {
             let g = ux::galley(&paint, shortcut, types::CAPTION, p.text_muted, None);
             paint.galley(pos2(row.right() - 10.0 - g.size().x, row.top() + 8.0), g, p.text_muted.into());

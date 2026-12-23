@@ -202,7 +202,7 @@ pub(crate) fn section_of(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, 
         }
         let rect = Rect::from_min_size(pos2(r.left() + PAD, y), vec2(width, 44.0));
         let id = format!("{row_id}.{}", row.id);
-        let resp = control_cx(cx, ui, &id, "row", rect, true);
+        let resp = control_cx(cx, ui, &id, "row", rect, true).accessible_name(widgets::row_name([row.name.as_str(), &row.detail]));
         if Some(row.id) == chosen {
             paint.rect_filled(rect, 6.0, p.accent_tint);
         } else if resp.contains_pointer() {

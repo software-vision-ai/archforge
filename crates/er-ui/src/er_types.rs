@@ -166,7 +166,12 @@ pub(crate) fn types_section(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rec
         }
         let rect = Rect::from_min_size(pos2(r.left() + PAD, y), vec2(width, 44.0));
         let id = format!("workspace.properties.type.row.{}", row.id);
-        let resp = control_cx(cx, ui, &id, "row", rect, true);
+        // A screen reader says what the row's badge stands for after the type's name.
+        let word = match row.kind {
+            TypeKind::Domain => tr("Domain"),
+            TypeKind::Enum => tr("Enum type"),
+        };
+        let resp = control_cx(cx, ui, &id, "row", rect, true).accessible_name(widgets::row_name([row.name.as_str(), &word, &row.detail]));
         if Some(row.id) == chosen {
             paint.rect_filled(rect, 6.0, p.accent_tint);
         } else if resp.contains_pointer() {

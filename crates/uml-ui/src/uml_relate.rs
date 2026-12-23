@@ -1472,7 +1472,8 @@ pub(crate) fn body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y:
             let field = Rect::from_min_size(at + vec2(0.0, 17.0), vec2(half, FIELD));
             paint.rect_filled(field, 6.0, p.field);
             ux::text_mid(&paint, field.left() + 8.0, field.center().y, &value, types::SMALL, p.text_secondary, Some((half - 16.0).max(0.0)));
-            control_cx(cx, ui, &format!("workspace.properties.relationship.{}", ["from", "to"][i]), "field", field, false);
+            let id = format!("workspace.properties.relationship.{}", ["from", "to"][i]);
+            archforge_shell_api::panels::named_control_cx(cx, ui, &id, "field", field, false, &format!("{label}: {value}"));
         }
         y += 17.0 + FIELD + 8.0;
     }

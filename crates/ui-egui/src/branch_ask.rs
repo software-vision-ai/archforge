@@ -284,16 +284,18 @@ pub(crate) fn show(shell: &mut Shell, ui: &mut egui::Ui, mut naming: Naming) {
     let before = naming.text.clone();
     let mut asked = None;
     let mut close = false;
-    egui::Area::new(widgets::egui_id("branch-ask")).order(egui::Order::Foreground).fixed_pos(window.min).show(ui.ctx(), |ui| {
+    let title = title(&naming);
+    let area = egui::Area::new(widgets::egui_id("branch-ask")).role(egui::accesskit::Role::Dialog).accessible_name(title.as_str());
+    area.order(egui::Order::Foreground).fixed_pos(window.min).show(ui.ctx(), |ui| {
         ui.set_clip_rect(window);
         ui.ctx().memory_mut(|m| m.set_modal_layer(ui.layer_id()));
         ui.painter().rect_filled(window, 0.0, p.scrim);
-        ui.interact(window, widgets::egui_id("branch-ask.veil"), Sense::click_and_drag());
+        widgets::unspoken(ui.interact(window, widgets::egui_id("branch-ask.veil"), Sense::click_and_drag()));
         let (renaming, unsettled) = (naming.renaming.clone(), naming.unsettled.clone());
         let name = |text: &str| checked(host.as_ref(), &listed, (renaming.as_ref(), unsettled.as_ref()), text);
         (asked, close) = match naming.deleting.clone() {
-            Some(doomed) => doomed_card(shell, ui, &p, window, &naming, &doomed),
-            None => card(shell, ui, &p, (window, &from), &mut naming, name),
+            Some(doomed) => doomed_card(shell, ui, &p, (window, &title), &naming, &doomed),
+            None => card(shell, ui, &p, (window, &title, &from), &mut naming, name),
         };
         close |= !naming.waiting && ui.input_mut(|i| crate::actions::take_alone(i, Key::Escape));
     });
@@ -310,6 +312,18 @@ pub(crate) fn show(shell: &mut Shell, ui: &mut egui::Ui, mut naming: Naming) {
     }
 }
 
+/// What the dialog is headed and a screen reader calls it: what it makes or renames, or the branch
+/// it asks about, or could not delete.
+fn title(n: &Naming) -> String {
+    match (&n.deleting, &n.renaming, &n.start) {
+        (Some(d), ..) if n.refused.is_some() => fmt(&tr("Couldn't delete {branch}"), &[("branch", &d.shown)]),
+        (Some(d), ..) => fmt(&tr("Delete {branch}?"), &[("branch", &d.shown)]),
+        (None, Some(_), _) => tr("Rename branch"),
+        (None, None, Some(_)) => tr("Start a branch here"),
+        (None, None, None) => tr("New branch"),
+    }
+}
+
 /// The dialog's card: what a branch is and where it starts, or for a rename what it leaves alone,
 /// the name field and what is wrong with the name. Gives the name to make or rename to, when the
 /// main button or Enter asks for it, and whether Cancel was clicked.
@@ -317,7 +331,7 @@ fn card(
     shell: &mut Shell,
     ui: &mut egui::Ui,
     p: &Palette,
-    (window, from): (Rect, &str),
+    (window, title, from): (Rect, &str, &str),
     n: &mut Naming,
     name: impl Fn(&str) -> Result<String, String>,
 ) -> (Option<String>, bool) {
@@ -332,12 +346,9 @@ fn card(
         None => fmt(&tr("It starts from current work on {branch}."), &[("branch", from)]),
     };
     let what = tr("A branch keeps its own versions, unsaved work and conversations.");
-    let (title, what, act, act_id) = match (&n.renaming, &n.start) {
-        (Some(_), _) => {
-            (tr("Rename branch"), tr("The conversations and versions on this branch are not affected."), tr("Rename"), "branch-ask.rename")
-        }
-        (None, Some(_)) => (tr("Start a branch here"), what, tr("Create"), "branch-ask.create"),
-        (None, None) => (tr("New branch"), what, tr("Create"), "branch-ask.create"),
+    let (what, act, act_id) = match &n.renaming {
+        Some(_) => (tr("The conversations and versions on this branch are not affected."), tr("Rename"), "branch-ask.rename"),
+        None => (what, tr("Create"), "branch-ask.create"),
     };
     let mut lines = vec![(ux::galley_rows(&paint, &what, types::SMALL, p.text_secondary, Some(inner), 3), p.text_secondary, 14.0)];
     // A rename starts nowhere: only a new branch says where.
@@ -357,7 +368,7 @@ fn card(
     paint.rect_stroke(frame, 10.0, Stroke::new(1.0, p.dialog_edge), StrokeKind::Inside);
     widgets::record_visible(ui, &mut shell.registry, "branch-ask", "dialog", frame);
     let left = frame.left() + 20.0;
-    ux::text(&paint, pos2(left, frame.top() + 20.0), &title, types::DIALOG_TITLE, p.text, Some(inner));
+    ux::text(&paint, pos2(left, frame.top() + 20.0), title, types::DIALOG_TITLE, p.text, Some(inner));
     let mut y = frame.top() + 46.0;
     for (g, ink, gap) in lines {
         let h = g.size().y;
@@ -414,15 +425,11 @@ fn goes_with(d: &Doomed) -> String {
 /// and may remain in the project folder, and that there is no Undo; refused, why it stays, in that
 /// place (V5.9). Gives the branch to delete when Delete branch is clicked, once what goes with it
 /// is read or can't be, and whether Cancel was.
-fn doomed_card(shell: &mut Shell, ui: &egui::Ui, p: &Palette, window: Rect, n: &Naming, d: &Doomed) -> (Option<String>, bool) {
+fn doomed_card(shell: &mut Shell, ui: &egui::Ui, p: &Palette, (window, title): (Rect, &str), n: &Naming, d: &Doomed) -> (Option<String>, bool) {
     let paint = ui.painter().clone();
     let width = 480.0_f32.min(window.width() - 32.0).max(240.0);
     let inner = width - 40.0;
-    let named = [("branch", d.shown.as_str())];
-    let (title, ink) = match n.refused {
-        Some(_) => (fmt(&tr("Couldn't delete {branch}"), &named), p.danger),
-        None => (fmt(&tr("Delete {branch}?"), &named), p.text),
-    };
+    let ink = if n.refused.is_some() { p.danger } else { p.text };
     let counts = goes_with(d);
     let remains = tr("Its contents may remain in the project folder's storage, as a deleted conversation does in the project's saved history.");
     let stays = format!("{} {remains}", tr("It leaves the project's list."));
@@ -442,7 +449,7 @@ fn doomed_card(shell: &mut Shell, ui: &egui::Ui, p: &Palette, window: Rect, n: &
     paint.rect_stroke(frame, 10.0, Stroke::new(1.0, p.dialog_edge), StrokeKind::Inside);
     widgets::record_visible(ui, &mut shell.registry, "branch-ask", "dialog", frame);
     let left = frame.left() + 20.0;
-    ux::text(&paint, pos2(left, frame.top() + 20.0), &title, types::DIALOG_TITLE, ink, Some(inner));
+    ux::text(&paint, pos2(left, frame.top() + 20.0), title, types::DIALOG_TITLE, ink, Some(inner));
     let mut y = frame.top() + 46.0;
     for (i, (g, ink, gap)) in lines.into_iter().enumerate() {
         let at = Rect::from_min_size(pos2(left, y), g.size());

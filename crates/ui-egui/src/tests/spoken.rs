@@ -1,0 +1,168 @@
+//! What a screen reader says of the shell's controls (AR-899), beside the offscreen screens' test,
+//! which asks only that each has a name: the name is the one the interface shows, in states no
+//! screen shows too, and a control that is off says so.
+
+use super::*;
+use crate::testing::{said, unnamed};
+
+/// Nothing a screen reader reaches is without a name.
+fn all_named(h: &Harness<'static, Shell>, what: &str) {
+    let unnamed = unnamed(h);
+    assert!(unnamed.is_empty(), "{what}: a screen reader finds these controls with no name: {unnamed:?}");
+}
+
+/// Whether a dialog called `title` is up.
+pub(super) fn dialog_called(h: &Harness<'static, Shell>, title: &str) -> bool {
+    use egui_kittest::kittest::Queryable as _;
+    h.query_by_role_and_label(egui::accesskit::Role::Dialog, title).is_some()
+}
+
+/// What is said of a control that is on: its name, and nothing of being off.
+fn on(h: &Harness<'static, Shell>, id: &str) -> Option<String> {
+    said(h, id).filter(|(_, off, _)| !off).map(|(name, ..)| name)
+}
+
+/// What is said of a control that is off, with why.
+fn off(name: &str, why: &str) -> Option<(String, bool, String)> {
+    Some((name.to_string(), true, why.to_string()))
+}
+
+/// Home names a recent project by its name, in the list and the gallery, and a pinned folder by the
+/// folder's, never by the path, and what the host cannot do is off and says so. In light and dark.
+#[test]
+fn home_says_its_projects_by_name_and_what_is_off() {
+    in_both_appearances(|theme| {
+        crate::i18n::set_language("en");
+        let mut shell = Shell::new(Services::default(), NOTATIONS, &SCREENS);
+        shell.state.theme = theme;
+        shell.state.pin(std::path::Path::new("/Users/robin/Documents/Models"));
+        shell.state.remember("Library system", std::path::Path::new("/Users/robin/Documents/Archforge/Library.archforge"), 1_761_670_800);
+        let mut h = Harness::builder().with_size(egui::vec2(1600.0, 1400.0)).build_ui_state(
+            |ui, shell: &mut Shell| {
+                shell.logic(ui.ctx());
+                shell.ui(ui);
+            },
+            shell,
+        );
+        h.run();
+        all_named(&h, "Home");
+        let name = |id: &str| said(&h, id).map(|(name, ..)| name);
+        assert_eq!(name("home.recent.0").as_deref(), Some("Library system"), "{theme:?}: by its name, not its path");
+        h.state_mut().state.recent_view = crate::state::RecentView::Gallery;
+        h.run();
+        all_named(&h, "Home's gallery");
+        let name = |id: &str| said(&h, id).map(|(name, ..)| name);
+        assert_eq!(name("home.recent.0").as_deref(), Some("Library system"), "{theme:?}: in the gallery too");
+        assert_eq!(name("home.pinned.0").as_deref(), Some("Models"), "{theme:?}: by its folder's name");
+        let later = "Not available yet";
+        for (id, words) in [
+            ("strip.open-project", "Open project…"),
+            ("home.start.open-project", "Open a project"),
+            ("home.pin-folder", "Pin a folder"),
+            ("home.footer.help", "Help & shortcuts"),
+            ("home.banner.whats-new", "What’s new"),
+            ("home.banner.community", "Community"),
+        ] {
+            assert_eq!(said(&h, id), off(words, later), "{theme:?}: {id}");
+        }
+    });
+}
+
+/// New project's close button is called Close whether or not it can be used; while the project is
+/// created it and the others are off.
+#[test]
+fn new_project_s_buttons_keep_their_names_while_it_is_created() {
+    let (mut h, _host) = creating_harness();
+    let buttons = [("new-project.close", "Close"), ("new-project.cancel", "Cancel"), ("new-project.create", "Create project")];
+    all_named(&h, "New project");
+    for (id, name) in buttons {
+        assert_eq!(on(&h, id).as_deref(), Some(name), "{id}");
+    }
+    let at = centre_of(&h, "new-project.create");
+    press(&mut h, at);
+    assert!(h.state().new_project.as_ref().is_some_and(|d| d.creating()));
+    all_named(&h, "New project, creating");
+    for (id, name) in buttons.into_iter().take(2) {
+        assert_eq!(said(&h, id).map(|(name, off, _)| (name, off)), Some((name.to_string(), true)), "{id}: off, by the same name");
+    }
+}
+
+/// In Models a row's fold arrow and drag handle, a stop of the keyboard each, say what they do and to
+/// which element; the add menu's rows, and the delete dialog's buttons, are named by their words. In
+/// light and dark.
+#[test]
+fn models_says_its_row_parts_its_add_menu_and_its_delete_dialog() {
+    in_both_appearances(|theme| {
+        let (mut h, customer) = table_harness_in(theme);
+        let shop = {
+            let st = h.state().session.as_ref().unwrap().doc();
+            let owner = st.container(st.by_uuid(archforge_mof::Uuid::parse(&customer).unwrap()).unwrap()).unwrap().unwrap().0;
+            st.uuid(owner).unwrap()
+        };
+        let part = |h: &Harness<'static, Shell>, row: &str, part: &str| on(h, &format!("workspace.explorer.row.{row}.{part}"));
+        h.state_mut().explorer.expanded.remove(&shop);
+        h.run();
+        assert_eq!(part(&h, &shop.to_string(), "fold").as_deref(), Some("Expand Shop"), "{theme:?}");
+        h.state_mut().explorer.expanded.insert(shop);
+        h.run();
+        assert_eq!(part(&h, &shop.to_string(), "fold").as_deref(), Some("Collapse Shop"), "{theme:?}");
+        assert_eq!(part(&h, &customer, "drag").as_deref(), Some("Drag Customer"), "{theme:?}");
+        all_named(&h, "Models");
+
+        click_id(&mut h, "workspace.explorer.add");
+        assert!(h.state().explorer.menu_open);
+        all_named(&h, "the add menu");
+        assert_eq!(on(&h, "workspace.explorer.add.package").as_deref(), Some("Package"), "{theme:?}");
+        assert_eq!(said(&h, "workspace.explorer.add.folder"), off("Folder", "Not available yet"), "{theme:?}");
+        h.state_mut().explorer.menu_open = false;
+
+        h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [customer] })).unwrap();
+        crate::explorer::remove_selection(h.state_mut());
+        h.run();
+        assert!(h.state().explorer.delete.is_some(), "{theme:?}: the dialog asks");
+        all_named(&h, "the delete dialog");
+        assert_eq!(on(&h, "workspace.explorer.delete.confirm").as_deref(), Some("Delete"), "{theme:?}");
+        assert_eq!(on(&h, "workspace.explorer.delete.cancel").as_deref(), Some("Cancel"), "{theme:?}");
+    });
+}
+
+/// Copy request, with nothing to copy yet, and what Chat holds back while a reply runs are off and say
+/// so, by their own names. In light and dark.
+#[test]
+fn copy_request_and_chat_s_controls_say_when_they_are_off() {
+    in_both_appearances(|theme| {
+        let mut h = workspace_harness(theme, egui::vec2(1600.0, 1120.0));
+        crate::generate::open(h.state_mut());
+        h.run();
+        assert_eq!(said(&h, "generate.copy"), off("Copy request", "Not available yet"), "{theme:?}");
+        all_named(&h, "Generate");
+
+        let (mut h, _rig) = chat_harness(theme, true);
+        assert_eq!(on(&h, "workspace.chat.new").as_deref(), Some("New conversation"), "{theme:?}");
+        ask_in_chat(&mut h, "Describe Order.");
+        let wait = "Stop the reply first";
+        for (id, name) in [
+            ("workspace.chat.new", "New conversation"),
+            ("workspace.chat.history", "Conversations"),
+            ("workspace.chat.allow-changes", "Allow changes to the model"),
+            ("workspace.chat.badge", "Agent and model: Claude · Sonnet"),
+        ] {
+            assert_eq!(said(&h, id), off(name, wait), "{theme:?}: {id}");
+        }
+        all_named(&h, "Chat while a reply runs");
+    });
+}
+
+/// Save version… is a dialog of that name. In light and dark.
+#[test]
+fn the_save_version_dialog_is_said_as_a_dialog_with_its_name() {
+    in_both_appearances(|theme| {
+        let (mut h, _host) = changes_panel(theme);
+        add_schema(&mut h, "crm");
+        compared(&mut h);
+        key(&mut h, egui::Key::S, egui::Modifiers::COMMAND | egui::Modifiers::SHIFT);
+        assert!(h.state().versions.dialog.is_some(), "{theme:?}: it asks for the description");
+        assert!(dialog_called(&h, "Save version"), "{theme:?}");
+        all_named(&h, "Save version");
+    });
+}

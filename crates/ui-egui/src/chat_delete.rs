@@ -739,16 +739,18 @@ pub(crate) fn dialog(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette) {
     let window = ui.ctx().content_rect();
     let p = *p;
     let mut answer: Option<bool> = None;
-    egui::Area::new(widgets::egui_id("workspace.chat.delete")).order(egui::Order::Foreground).fixed_pos(window.min).show(ui.ctx(), |ui| {
+    let title = tr("Delete this conversation?");
+    let area = egui::Area::new(widgets::egui_id("workspace.chat.delete")).role(egui::accesskit::Role::Dialog).accessible_name(title.as_str());
+    area.order(egui::Order::Foreground).fixed_pos(window.min).show(ui.ctx(), |ui| {
         ui.set_clip_rect(window);
         // A modal layer: Tab and clicks stay in the dialog.
         ui.ctx().memory_mut(|m| m.set_modal_layer(ui.layer_id()));
         let paint = ui.painter().clone();
         paint.rect_filled(window, 0.0, p.scrim);
-        ui.interact(window, widgets::egui_id("workspace.chat.delete.veil"), Sense::click_and_drag());
+        widgets::unspoken(ui.interact(window, widgets::egui_id("workspace.chat.delete.veil"), Sense::click_and_drag()));
         let width = DIALOG_WIDTH.min(window.width() - 32.0).max(240.0);
         let inner = width - 40.0;
-        let title = ux::galley(&paint, &tr("Delete this conversation?"), types::DIALOG_TITLE, p.text, Some(inner));
+        let title = ux::galley(&paint, &title, types::DIALOG_TITLE, p.text, Some(inner));
         let mut lines = vec![ux::galley_rows(&paint, &ask.summary, types::SMALL, p.text, Some(inner), 3)];
         let mut said = vec![tr("It is removed from this project's conversation list.")];
         said.push(tr("It stays in the project's saved history: anyone with a copy of the project can still find it there."));
@@ -762,7 +764,7 @@ pub(crate) fn dialog(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette) {
         ux::shadow(&paint, dialog, 10.0, p.shadow);
         paint.rect_filled(dialog, 10.0, p.surface);
         paint.rect_stroke(dialog, 10.0, Stroke::new(1.0, p.dialog_edge), StrokeKind::Inside);
-        let _ = ui.interact(dialog, widgets::egui_id("workspace.chat.delete.frame"), Sense::click());
+        let _ = widgets::unspoken(ui.interact(dialog, widgets::egui_id("workspace.chat.delete.frame"), Sense::click()));
         widgets::record_visible(ui, &mut shell.registry, "workspace.chat.delete", "dialog", dialog);
         let mut y = dialog.top() + 20.0;
         let th = title.size().y;

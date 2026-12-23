@@ -125,6 +125,9 @@ str		Skill	Competência
 str		Nothing matches the filter	Nada corresponde ao filtro
 str		Expand all	Expandir tudo
 str		Collapse all	Recolher tudo
+str		Expand {name}	Expandir {name}
+str		Collapse {name}	Recolher {name}
+str		Drag {name}	Arrastar {name}
 str		Delete {name} from the model?	Eliminar {name} do modelo?
 str		Narrow the filter to see more	Restrinja o filtro para ver mais
 str		No free name is left	Não resta nenhum nome livre
@@ -876,6 +879,8 @@ str		Route around tables	Contornar as tabelas
 str		Diagram · its lines	Diagrama · as suas linhas
 str		Diagram default	Predefinição do diagrama
 str		Your own colour	A sua cor
+str		Saturation and brightness	Saturação e brilho
+str		Hue	Matiz
 str		Colour code	Código da cor
 str		Use diagram defaults	Usar as predefinições do diagrama
 str		Show line colours	Mostrar cores das linhas

@@ -672,8 +672,8 @@ pub(crate) fn set_body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mu
     let field = Rect::from_min_size(at + vec2(0.0, 17.0), vec2(half, FIELD));
     paint.rect_filled(field, 6.0, p.field);
     ux::text_mid(&paint, field.left() + 8.0, field.center().y, &general_name, types::SMALL, p.text_secondary, Some((half - 16.0).max(0.0)));
-    control_cx(cx, ui, "workspace.properties.generalizationSet.general", "field", field, false)
-        .accessible_name(format!("{}: {general_name}", tr("General class")));
+    let said = format!("{}: {general_name}", tr("General class"));
+    archforge_shell_api::panels::named_control_cx(cx, ui, "workspace.properties.generalizationSet.general", "field", field, false, &said);
     y += 17.0 + FIELD + 14.0;
     let set_flag = |cx: &mut Ctx, key: &str, v: bool| {
         if let Err(e) = run_cx(cx, "uml.generalization-set.set", json!({ "set": id.to_string(), key: v })) {

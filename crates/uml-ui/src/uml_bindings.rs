@@ -252,7 +252,7 @@ fn fixed_field(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, at: Pos2, width: f32, i
     let field = Rect::from_min_size(at + vec2(0.0, 17.0), vec2(width.max(0.0), FIELD));
     paint.rect_filled(field, 6.0, p.field);
     ux::text_mid(paint, field.left() + 8.0, field.center().y, value, types::SMALL, p.text, Some((width - 16.0).max(0.0)));
-    let _ = archforge_shell_api::panels::control_cx(cx, ui, id, "field", field, false).accessible_name(format!("{label}: {value}"));
+    archforge_shell_api::panels::named_control_cx(cx, ui, id, "field", field, false, &format!("{label}: {value}"));
 }
 
 /// The refusal on the danger tint, with its icon; gives its height.

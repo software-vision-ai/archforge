@@ -23,7 +23,7 @@ pub use archforge_shell_api::explorer::{Delete, fresh_name};
 pub use archforge_shell_api::notation_ui::Row;
 pub(crate) use archforge_shell_api::notation_ui::Tree;
 
-use crate::home::control;
+use crate::home::{control, named_control};
 use crate::home_search::Typed;
 use crate::i18n::{fmt, tr, trn};
 use crate::notation_ui::{Added, NotationUi, Offer};
@@ -605,7 +605,7 @@ pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) {
         shell.explorer.focused = false;
     }
     // A click on the tree's empty part takes the keyboard and clears the selection.
-    let tree_resp = ui.interact(tree, widgets::egui_id("workspace.explorer.tree"), Sense::click());
+    let tree_resp = ui.interact(tree, widgets::egui_id("workspace.explorer.tree"), Sense::click()).accessible_name(tr("Models"));
     if tree_resp.clicked() {
         shell.explorer.focused = true;
         shell.explorer.menu_open = false;
@@ -774,7 +774,7 @@ fn filter_field(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, field: Rect) 
 }
 
 /// One row: its chevron, icon, name and type; a click selects, a second click on the name or
-/// Enter renames, the chevron folds.
+/// Enter renames, the chevron folds. A screen reader names it by its words, its note last.
 fn tree_row(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, column: Rect, y: f32, row: &Row, is_selected: bool) {
     let paint = ui.painter().clone();
     let indent = row.depth as f32 * INDENT;
@@ -783,9 +783,20 @@ fn tree_row(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, column: Rect, y: 
         paint.rect_filled(hit, 6.0, p.accent_tint);
     }
     let id = format!("workspace.explorer.row.{}", row.id);
+    // An element without a name shows none, and is said as the delete dialog calls it.
+    let called = match shell.session.as_ref().filter(|_| row.label.is_empty()) {
+        Some(s) => std::borrow::Cow::Owned(crate::notation_ui::label(shell.notation_uis, s.doc(), row.obj)),
+        None => std::borrow::Cow::Borrowed(row.label.as_str()),
+    };
+    // The row's drag handle and its arrow take the keyboard each, so each says what it does and to
+    // which row, in words made only while something reads them.
+    let says = |part: egui::Id, words: &dyn Fn() -> String| {
+        ui.ctx().accesskit_node_builder(part, |node| node.set_label(fmt(&words(), &[("name", &called)])));
+    };
     // A row that drags onto the canvas does so; its click still selects.
     if row.draggable && !shell.looking_only() {
         let drag = ui.interact(hit, widgets::egui_id(&format!("{id}.drag")), Sense::drag());
+        says(drag.id, &|| tr("Drag {name}"));
         if drag.drag_started() {
             shell.explorer.dragging = Some(row.id);
         }
@@ -796,11 +807,19 @@ fn tree_row(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, column: Rect, y: 
             }
         }
     }
-    let resp = control(shell, ui, &id, "row", hit, true);
+    let typed = |name: &str| match &row.detail {
+        Some(ty) => format!("{name} : {ty}"),
+        None => name.to_string(),
+    };
+    let label = typed(&row.label);
+    let said = widgets::row_name([typed(&called).as_str(), row.note.as_deref().unwrap_or_default()]);
+    let resp = control(shell, ui, &id, "row", hit, true).accessible_name(said);
     if row.expandable {
         let chevron = Rect::from_center_size(pos2(column.left() + 21.0 + indent, hit.center().y), Vec2::splat(16.0));
         ux::icon_in(&paint, chevron, if row.expanded { &icons::CHEVRON_DOWN } else { &icons::CHEVRON_RIGHT }, p.text_secondary);
-        if ui.interact(chevron.expand(4.0), widgets::egui_id(&format!("{id}.fold")), Sense::click()).clicked() {
+        let fold = ui.interact(chevron.expand(4.0), widgets::egui_id(&format!("{id}.fold")), Sense::click());
+        says(fold.id, &|| if row.expanded { tr("Collapse {name}") } else { tr("Expand {name}") });
+        if fold.clicked() {
             toggle(&mut shell.explorer, row);
             return;
         }
@@ -816,10 +835,6 @@ fn tree_row(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, column: Rect, y: 
         rename_field(shell, ui, p, Rect::from_min_max(pos2(name_x - 4.0, y - 6.0), pos2(column.right() - 16.0, y + 22.0)));
         return;
     }
-    let label = match &row.detail {
-        Some(ty) => format!("{} : {ty}", row.label),
-        None => row.label.clone(),
-    };
     let drawn = ux::text_mid(&paint, name_x, mid, &label, types::UI, ink, Some((column.right() - 16.0 - name_x).max(0.0)));
     if let Some(note) = &row.note {
         let room = column.right() - 16.0 - drawn.right() - 6.0;
@@ -1327,7 +1342,7 @@ fn add_menu_rows(
     for (i, (kind, label)) in items.iter().enumerate() {
         let row = Rect::from_min_size(pos2(menu.left() + 4.0, menu.top() + 4.0 + i as f32 * 30.0), vec2(width - 8.0, 30.0));
         let id = format!("workspace.explorer.add.{}", kind.unwrap_or("folder"));
-        let resp = control(shell, ui, &id, "menu-item", row, kind.is_some());
+        let resp = named_control(shell, ui, &id, "menu-item", row, kind.is_some(), label);
         if resp.hovered() && kind.is_some() {
             paint.rect_filled(row, 5.0, p.page);
         }
@@ -1349,7 +1364,7 @@ pub(crate) fn delete_dialog(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette) {
         ui.set_clip_rect(window);
         let paint = ui.painter().clone();
         paint.rect_filled(window, 0.0, p.scrim);
-        ui.interact(window, widgets::egui_id("workspace.explorer.delete.veil"), Sense::click_and_drag());
+        widgets::unspoken(ui.interact(window, widgets::egui_id("workspace.explorer.delete.veil"), Sense::click_and_drag()));
         delete_dialog_body(shell, ui, &p, &paint, window, &d);
     });
 }
@@ -1392,7 +1407,7 @@ fn delete_dialog_body(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, paint: 
         let b = Rect::from_min_max(pos2(x - g.size().x - 24.0, dialog.bottom() - 48.0), pos2(x, dialog.bottom() - 20.0));
         paint.rect_filled(b, 6.0, if primary { p.danger } else { p.field });
         paint.galley(b.min + vec2(12.0, (b.height() - g.size().y) / 2.0), g, ink.into());
-        if control(shell, ui, id, "button", b, true).clicked() {
+        if control(shell, ui, id, "button", b, true).accessible_name(label).clicked() {
             shell.explorer.delete = None;
             if primary {
                 let ids: Vec<String> = d.ids.iter().map(|i| i.to_string()).collect();

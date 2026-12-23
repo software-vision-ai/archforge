@@ -125,6 +125,9 @@ str		Skill	Skill
 str		Nothing matches the filter	Nichts passt zum Filter
 str		Expand all	Alle aufklappen
 str		Collapse all	Alle zuklappen
+str		Expand {name}	{name} aufklappen
+str		Collapse {name}	{name} zuklappen
+str		Drag {name}	{name} ziehen
 str		Delete {name} from the model?	{name} aus dem Modell löschen?
 str		Narrow the filter to see more	Filter eingrenzen, um mehr zu sehen
 str		No free name is left	Kein freier Name mehr
@@ -876,6 +879,8 @@ str		Route around tables	Um Tabellen herumführen
 str		Diagram · its lines	Diagramm · seine Linien
 str		Diagram default	Diagramm-Standard
 str		Your own colour	Eigene Farbe
+str		Saturation and brightness	Sättigung und Helligkeit
+str		Hue	Farbton
 str		Colour code	Farbcode
 str		Use diagram defaults	Diagramm-Standard verwenden
 str		Show line colours	Linienfarben zeigen

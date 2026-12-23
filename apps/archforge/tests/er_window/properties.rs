@@ -618,6 +618,10 @@ fn the_key_editor_adds_a_unique_constraint_and_removes_the_primary_key() {
     let problems = archforge_shell_api::problems::of(SCREENS.notation_uis(), st, &problems_by_element(SCREENS.notation_uis(), st), customer_obj);
     assert_eq!(problems.len(), 1);
     assert_eq!(problems[0].text, "Customer has no primary key");
+    // The selected table's own problem leads nowhere: a screen reader reads it as a text (AR-899).
+    use egui_kittest::kittest::Queryable as _;
+    let text = h.query_by_role_and_label(egui::accesskit::Role::Label, "Customer has no primary key");
+    assert!(text.is_some(), "the problem is read as a text");
 }
 
 /// The column editor sets a column's size, default and generation, and the heading takes the table's
