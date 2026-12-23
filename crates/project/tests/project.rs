@@ -1,6 +1,6 @@
 //! Projects against a real dolt: create and open, a name in use, an unusable folder, damaged and
 //! newer settings, foreign folders, failures and crashes during a creation. These tests need dolt
-//! 2.6 or later; without it they fail and say so. Measured on macOS; Linux and Windows are still to
+//! 2.6 or later; without it they fail and say so. They run on macOS and Linux; Windows is still to
 //! be done.
 #![cfg(unix)]
 #![allow(clippy::unwrap_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
@@ -394,6 +394,10 @@ fn a_project_on_another_disk_than_the_temporary_folder_opens_again() {
 
 /// A server killed while Dolt writes a temporary file leaves that file in the project. The names
 /// are this Dolt's own, so the test also tells when a later Dolt uses others.
+///
+/// The server is stopped, looked at, and killed only when a file is there as it stands still, so
+/// how long a signal takes does not matter. Each collection has something to do, since one that has
+/// not makes no file: an empty commit comes before it, which changes nothing the project holds.
 #[test]
 fn a_project_whose_server_was_killed_as_it_wrote_a_temporary_file_opens_again() {
     let Some(env) = on_another_disk("killed") else { return };
@@ -403,25 +407,34 @@ fn a_project_whose_server_was_killed_as_it_wrote_a_temporary_file_opens_again() 
     let files = || std::fs::read_dir(&tmp).unwrap().count();
     assert_eq!(files(), 0, "a save leaves no file");
     let mut open = Some(p);
-    // The kill can come just after the file has gone, so it is tried again until one stays.
-    for _ in 0..50 {
+    let until = Instant::now() + Duration::from_secs(60);
+    // The stop takes hold a moment after it is sent. A file that goes in that moment is tried again.
+    while files() == 0 {
+        assert!(Instant::now() < until, "the server never stood still with a temporary file there");
         let p = open.take().unwrap_or_else(|| env.open(&path).unwrap());
-        let (mut c, pid) = (p.server().connect().unwrap(), p.server().pid());
+        let (mut c, pid) = (p.server().connect().unwrap(), p.server().pid().to_string());
+        let signal = |name: &str| assert!(Command::new("/bin/kill").args([name, &pid]).status().unwrap().success(), "{name}");
         c.query_drop("USE project").unwrap();
-        let collecting = std::thread::spawn(move || while c.query_drop("CALL DOLT_GC('--full')").is_ok() {});
-        let until = Instant::now() + Duration::from_secs(20);
-        while files() == 0 {
-            assert!(Instant::now() < until, "a garbage collection writes a temporary file");
+        let collecting = std::thread::spawn(move || {
+            loop {
+                let collected = c.query_drop("CALL DOLT_COMMIT('--allow-empty', '-m', 'work')").and_then(|()| c.query_drop("CALL DOLT_GC('--full')"));
+                if let Err(e) = collected {
+                    return e;
+                }
+            }
+        });
+        while !collecting.is_finished() && Instant::now() < until {
+            signal("-STOP");
+            if files() > 0 {
+                break;
+            }
+            signal("-CONT");
         }
-        assert!(Command::new("/bin/kill").args(["-KILL", &pid.to_string()]).status().unwrap().success());
-        collecting.join().unwrap();
+        signal("-KILL");
+        let ended = collecting.join().unwrap();
+        assert!(!matches!(ended, mysql::Error::MySqlError(_)), "only the kill ends the collections: {ended}");
         drop(p);
-        assert!(wait_gone(pid), "the killed server is gone");
-        if files() > 0 {
-            break;
-        }
     }
-    assert!(files() > 0, "no kill came while a temporary file was there");
     opens_three_times(&env, &path, &saved);
 }
 
@@ -472,7 +485,6 @@ fn helper(env: &Env, name: &str, mid: bool) -> (std::process::Child, u32) {
         .args(["--exact", "creation_helper", "--ignored", "--nocapture", "--test-threads=1"])
         .env(HELPER, spec)
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
         .spawn()
         .unwrap();
     let stdout = child.stdout.take().unwrap();

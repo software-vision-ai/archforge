@@ -102,8 +102,8 @@ model.
 | `FORMAT`, `EXTENSION`, `DATABASE`, `MARKER` | the format written and read, the folder's extension, the database, the unfinished marker |
 | `Error` | one enum; every variant names the value it is about |
 
-**Tests.** `tests/project.rs`, `tests/model.rs` and `tests/chat.rs` (the conversations) against a real dolt 2.6 or later, measured on macOS; the Linux and
-Windows runs are still to be done.
+**Tests.** `tests/project.rs`, `tests/model.rs` and `tests/chat.rs` (the conversations) against a real dolt 2.6 or later. They run on macOS and Linux;
+the Windows run is still to be done.
 
 **Non-goals.** The Open screen and the recent list; the chat panel and the agent runtimes' private
 folders.
