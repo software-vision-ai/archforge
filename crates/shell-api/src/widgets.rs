@@ -274,27 +274,34 @@ pub fn catch(ui: &Ui, rect: Rect, id: egui::Id) -> Response {
 /// dialog, as [`catch`] does, and the dialog is modal, so Tab goes round what it holds and never to
 /// what the veil covers. What had the keyboard as it opened has it again after ([`unveiled`]). Called
 /// before the dialog reads a key: the Enter or Space that opened it, on the control behind that had the
-/// keyboard, is still in that frame's input, and answers nothing in it, nor while it is held down (AR-1019).
+/// keyboard, is still in that frame's input, and answers nothing in it, nor as it repeats while it is held down;
+/// the next press is the dialog's (AR-1019).
 pub fn veil(ui: &Ui, window: Rect, id: egui::Id) -> Response {
     let (pass, focus) = (ui.ctx().cumulative_pass_nr(), ui.memory(|m| m.focused()));
-    let pressing = |e: &egui::Event| matches!(e, egui::Event::Key { key: egui::Key::Enter | egui::Key::Space, pressed: true, .. });
-    let (pressed, down) = ui.input(|i| (i.events.iter().any(pressing), i.key_down(egui::Key::Enter) || i.key_down(egui::Key::Space)));
-    let held = ui.data_mut(|d| {
+    // Whether `e` presses one of the two keys, and whether that only repeats a key held down.
+    let press = |e: &egui::Event| match e {
+        egui::Event::Key { key: egui::Key::Enter | egui::Key::Space, pressed: true, repeat, .. } => Some(*repeat),
+        _ => None,
+    };
+    let (fresh, down) =
+        ui.input(|i| (i.events.iter().any(|e| press(e) == Some(false)), i.key_down(egui::Key::Enter) || i.key_down(egui::Key::Space)));
+    let (opens, held) = ui.data_mut(|d| {
         let veils = d.get_temp_mut_or_default::<Vec<Veil>>(egui_id("veils"));
         match veils.iter_mut().find(|v| v.id == id) {
             Some(v) => {
                 v.pass = pass;
-                v.held &= down;
-                v.held
+                let held = v.held;
+                v.held &= down && !fresh;
+                (false, held)
             }
             None => {
-                veils.push(Veil { id, focus, opened: pass, pass, over: None, held: pressed && down });
-                pressed
+                veils.push(Veil { id, focus, opened: pass, pass, over: None, held: down });
+                (true, down)
             }
         }
     });
-    if held {
-        ui.input_mut(|i| i.events.retain(|e| !pressing(e)));
+    if opens || held {
+        ui.input_mut(|i| i.events.retain(|e| press(e).is_none_or(|repeats| !opens && !repeats)));
     }
     ui.ctx().memory_mut(|m| m.set_modal_layer(ui.layer_id()));
     catch(ui, window, id)

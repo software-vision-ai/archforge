@@ -211,6 +211,19 @@ fn enter_on_a_plus_only_opens_new_diagram() {
                 h.step();
                 assert_eq!(step(&h), Some(at), "{theme:?}: {plus}, held: {repeat}");
             }
+            if at == crate::diagrams::Step::Kind {
+                // Let go and pressed again within one frame, it is a new press.
+                h.input_mut().events.extend([enter(false, false), enter(true, false)]);
+                h.step();
+                assert_ne!(step(&h), Some(at), "{theme:?}: pressed again");
+                h.event(enter(false, false));
+                h.run();
+                key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+                h.run();
+                focus_on(&mut h, &plus);
+                key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+                assert_eq!(step(&h), Some(at), "{theme:?}: open again");
+            }
             h.event(enter(false, false));
             h.run();
             // The engine refuses the kind without types, so an answered step shows as a refusal.
