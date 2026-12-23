@@ -725,7 +725,7 @@ fn card(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, window: Rect, (review, fac
     let title_h = title.size().y;
     paint.galley(title_at, title, p.text.into());
     let heading = Rect::from_min_size(title_at, vec2(inner, title_h));
-    let _ = ui.interact(heading, widgets::egui_id(&format!("{ID}.title")), Sense::hover()).accessible_name(heading_words);
+    widgets::name_text(ui.interact(heading, widgets::egui_id(&format!("{ID}.title")), Sense::hover()), &heading_words);
     paint.galley(pos2(left, title_at.y + title_h + 12.0), subtitle, p.text.into());
     // The body scrolls between the header and the footer, which stay in place.
     let body = Rect::from_min_max(pos2(dialog.left(), dialog.top() + header), pos2(dialog.right(), dialog.bottom() - footer));

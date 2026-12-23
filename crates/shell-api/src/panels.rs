@@ -1098,7 +1098,7 @@ pub fn menu_headed_cx(
             if let Some(why) = head.refusal {
                 both = fmt(&tr("{name} · {where}"), &[("name", &both), ("where", why)]);
             }
-            let _ = ui.interact(m, widgets::egui_id(head.line_id), Sense::hover()).accessible_name(both);
+            widgets::name_text(ui.interact(m, widgets::egui_id(head.line_id), Sense::hover()), &both);
             return menu_body(cx, ui, p, &[m], m, id, rows);
         }
         let room = (width - 32.0).max(0.0);
@@ -1341,15 +1341,10 @@ fn menu_body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, inside: &[Rect], r: Rect,
         widgets::record_visible(ui, cx.registry, &format!("{id}.{place}"), "menu-item", row.intersect(rows));
         // A row that is off is muted, said off and picked by nothing.
         let resp = ui.interact(row.intersect(rows), menu_row_id(id, key, nth), if off { egui::Sense::hover() } else { egui::Sense::click() });
-        let resp = if off {
-            ui.ctx().accesskit_node_builder(resp.id, |node| node.set_disabled());
-            resp
-        } else {
-            resp.on_hover_cursor(egui::CursorIcon::PointingHand)
-        };
+        let resp = if off { resp } else { resp.on_hover_cursor(egui::CursorIcon::PointingHand) };
         let mark = marks.get(i).and_then(Option::as_ref);
         let said = note.into_iter().chain(mark).fold(item.clone(), |said, more| fmt(&tr("{name} · {where}"), &[("name", &said), ("where", more)]));
-        let resp = resp.accessible_name(said);
+        let resp = widgets::name_control(resp, &said, off.then_some(""));
         let ticked = current == Some(i);
         if !off && (resp.hovered() || reached == Some(i)) {
             paint.rect_filled(row, 5.0, p.page);
