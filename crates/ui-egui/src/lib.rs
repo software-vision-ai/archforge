@@ -651,7 +651,7 @@ pub(crate) struct Parked {
     canvas: canvas::State,
     panels: panels::State,
     notation_states: notation_ui::NotationStates,
-    problems: std::collections::BTreeMap<archforge_mof::Obj, Vec<String>>,
+    problems: problems::Kept,
     /// The project's Chat panel: its conversation, draft and history.
     pub(crate) chat_panel: chat_panel::Panel,
 }
@@ -1009,8 +1009,9 @@ pub struct Shell {
     pub(crate) notation_states: notation_ui::NotationStates,
     /// The rendered Markdown pages' cache, for a skill's Preview.
     pub(crate) markdown: egui_commonmark::CommonMarkCache,
-    /// The problems the rules find, by element, read once per frame while a session is open.
-    pub problems: std::collections::BTreeMap<archforge_mof::Obj, Vec<String>>,
+    /// The problems the rules find in the open session's model, by element, found again only once it
+    /// or the language changed.
+    pub(crate) problems: problems::Kept,
     /// What makes the open model invalid as stored, as the notations found it at a revision of a
     /// session opened on such a model, for its banner (`invalid_model`).
     pub(crate) invalid_model: Option<invalid_model::Kept>,
@@ -1626,7 +1627,7 @@ impl Shell {
         self.canvas = canvas::State::default();
         self.panels = panels::State::default();
         self.notation_states = notation_ui::NotationStates::new(self.notation_uis);
-        self.problems.clear();
+        self.problems = Default::default();
         self.chat_panel = chat_panel::Panel::default();
     }
 
@@ -2186,8 +2187,10 @@ impl Shell {
     }
 
     /// Another session takes the place of the one shown, or none does: a control request accepted
-    /// before this is refused, so it cannot land on a session it was not sent to.
+    /// before this is refused, so it cannot land on a session it was not sent to, and the problems
+    /// found in the one before go, so none is shown on an element of this one.
     pub fn session_replaced(&mut self) {
+        self.problems = Default::default();
         self.generation.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     }
 
@@ -2311,9 +2314,7 @@ impl Shell {
             skill_tab::retain_valid(&mut self.canvas);
             panels::retain_valid(&mut self.panels, session.doc());
             self.notation_states.retain_valid(session.doc(), &self.canvas);
-            self.problems = problems::by_element(self.notation_uis, session.doc(), session.token());
         }
-        invalid_model::refresh(self);
         // Quitting, by the menu or the window's close button, asks about unsaved projects first;
         // once each is answered the window closes through the normal path, so the exit hook runs.
         let closing_window = ctx.input(|i| i.viewport().close_requested());
@@ -2337,6 +2338,12 @@ impl Shell {
         self.run_after_hold(ctx);
         self.reopen_after_closing();
         self.say_skip();
+        // Last: a version, a branch or a restore read above may have taken the session's place, and
+        // the frame drawn next shows what is found in the model it shows.
+        if let Some(session) = &self.session {
+            self.problems.refresh(self.notation_uis, session);
+        }
+        invalid_model::refresh(self);
     }
 
     /// The window title: the open project's name and the application's, or the application's alone.
