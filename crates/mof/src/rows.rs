@@ -504,8 +504,8 @@ fn check_nesting(store: &Store, rows: &Rows, tables: &[Table], junctions: &[Junc
     }
     // A part that names its container in a column (an attribute its class), which no list or column of
     // that container's names: the build puts it there all the same, so its depth counts (AR-1011).
-    // Two containers by two properties would both keep it, and the next save would list it twice; of
-    // two by one property, the list's is kept.
+    // By two properties, of two containers or of one, both would keep it, and the next save would list
+    // it twice; of two containers by one property, the list's is kept.
     for (table, table_rows) in tables.iter().zip(&rows.tables) {
         let Some(id_column) = table.columns.iter().position(|c| c.prop.is_none()) else { continue };
         let whole = |p| store.universe().prop(p).and_then(|x| x.opposite).filter(|q| composite(*q));
@@ -515,8 +515,8 @@ fn check_nesting(store: &Store, rows: &Rows, tables: &[Table], junctions: &[Junc
             for &(i, prop) in &wholes {
                 let Some(Cell::Id(owner)) = row.get(i) else { continue };
                 let (kept, by) = *container.entry(*part).or_insert((*owner, prop));
-                if kept != *owner && by != prop {
-                    return Err(refused(format!("{part} is a part of two others, {kept} and {owner}")));
+                if by != prop {
+                    return Err(refused(format!("{part} is a part twice, of {kept} and of {owner}")));
                 }
             }
         }

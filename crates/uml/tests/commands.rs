@@ -587,38 +587,44 @@ fn an_attribute_only_its_own_row_puts_in_its_class_counts_toward_the_nesting() {
     }
 }
 
-/// Rows that put one attribute in two owners are refused, by its own row or by an owner's list and
-/// its row: both owners would keep it, and the next save could not be opened again (AR-1011).
+/// Rows that put one attribute in two places are refused, by its own row or by an owner's list and
+/// its row, in two owners or twice in one: both places would keep it, and the next save could not be
+/// opened again (AR-1011).
 #[test]
-fn an_attribute_put_in_two_owners_is_refused() {
+fn an_attribute_put_in_two_places_is_refused() {
     use archforge_mof::rows::{Cell, restore_into_empty, snapshot};
+    use archforge_uml::{ASSOCIATION_CLASS, CLASS, INTERFACE, association, class, interface};
     let (tables, junctions) = tables();
-    let mut st = empty_store(ids_from(1));
-    let package = st.create(PACKAGE).unwrap();
-    let (class, interface) = (st.create(archforge_uml::CLASS).unwrap(), st.create(archforge_uml::INTERFACE).unwrap());
-    for owner in [class, interface] {
-        st.push(package, archforge_uml::package::PACKAGED_ELEMENT, Value::Ref(owner)).unwrap();
-    }
-    let attribute = st.create(archforge_uml::PROPERTY).unwrap();
-    st.push(class, archforge_uml::class::OWNED_ATTRIBUTE, Value::Ref(attribute)).unwrap();
-    let its_interface = st.universe().prop(archforge_uml::interface::OWNED_ATTRIBUTE).and_then(|p| p.opposite);
-    let saved = snapshot(&st, &tables, &junctions).unwrap();
-    let opens = |rows: &_| restore_into_empty(empty_store(ids_from(1_000_000)), rows, &tables, &junctions).is_ok();
-    assert!(opens(&saved));
-    for listed in [true, false] {
-        let mut rows = saved.clone();
-        for (table, table_rows) in tables.iter().zip(&mut rows.tables) {
-            if let Some(i) = table.columns.iter().position(|c| c.prop.is_some() && c.prop == its_interface) {
-                table_rows.iter_mut().for_each(|row| row[i] = Cell::Id(st.uuid(interface).unwrap()));
-            }
+    // Its owner lists it as an attribute; its row names the other owner, or the same one as its association.
+    for (kind, other, other_list) in [(CLASS, Some(INTERFACE), interface::OWNED_ATTRIBUTE), (ASSOCIATION_CLASS, None, association::OWNED_END)] {
+        let mut st = empty_store(ids_from(1));
+        let package = st.create(PACKAGE).unwrap();
+        let owner = st.create(kind).unwrap();
+        let other = other.map_or(owner, |k| st.create(k).unwrap());
+        for o in std::collections::BTreeSet::from([owner, other]) {
+            st.push(package, archforge_uml::package::PACKAGED_ELEMENT, Value::Ref(o)).unwrap();
         }
-        for (j, list) in junctions.iter().zip(&mut rows.junctions) {
-            if j.prop == archforge_uml::class::OWNED_ATTRIBUTE && !listed {
-                list.clear();
+        let attribute = st.create(archforge_uml::PROPERTY).unwrap();
+        st.push(owner, class::OWNED_ATTRIBUTE, Value::Ref(attribute)).unwrap();
+        let names_it = st.universe().prop(other_list).and_then(|p| p.opposite);
+        let saved = snapshot(&st, &tables, &junctions).unwrap();
+        let opens = |rows: &_| restore_into_empty(empty_store(ids_from(1_000_000)), rows, &tables, &junctions).is_ok();
+        assert!(opens(&saved));
+        for listed in [true, false] {
+            let mut rows = saved.clone();
+            for (table, table_rows) in tables.iter().zip(&mut rows.tables) {
+                if let Some(i) = table.columns.iter().position(|c| c.prop.is_some() && c.prop == names_it) {
+                    table_rows.iter_mut().for_each(|row| row[i] = Cell::Id(st.uuid(other).unwrap()));
+                }
             }
+            for (j, list) in junctions.iter().zip(&mut rows.junctions) {
+                if j.prop == class::OWNED_ATTRIBUTE && !listed {
+                    list.clear();
+                }
+            }
+            assert_ne!(rows, saved, "the attribute's row names a second place");
+            assert!(!opens(&rows), "one owner: {}, listed: {listed}", owner == other);
         }
-        assert_ne!(rows, saved, "the attribute's row names the interface too");
-        assert!(!opens(&rows), "listed by its class: {listed}");
     }
 }
 
