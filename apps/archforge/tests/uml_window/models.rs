@@ -141,6 +141,7 @@ fn a_refusal_in_models_reads_whole_and_covers_no_row() {
             id("uml.package.add", serde_json::json!({ "name": format!("Zone {n:02}") }));
         }
         let last = id("uml.package.add", serde_json::json!({ "name": "Zoo" }));
+        let spare = id("uml.package.add", serde_json::json!({ "name": "Spare" }));
         h.run();
         let child = archforge_mof::Uuid::parse(&child).unwrap();
         delete_in_models(&mut h, child);
@@ -164,13 +165,66 @@ fn a_refusal_in_models_reads_whole_and_covers_no_row() {
         let foot = rect_of(&h, "workspace.explorer.notice");
         assert!(rect_of(&h, &row).bottom() <= foot.top(), "{theme:?}: {:?} above {foot:?}", rect_of(&h, &row));
 
+        // Models folded away, both packages are deleted from their cards: the one refused is said
+        // over the canvas, whole, until the next delete.
         h.state_mut().explorer.notice = None;
         h.state_mut().state.explorer_collapsed = true;
-        h.run();
-        archforge_ui_egui::explorer::remove_selection(h.state_mut());
-        h.run();
+        let canvas = h.state().canvas.active.unwrap().to_string();
+        for (n, package) in [child.to_string(), spare.clone()].iter().enumerate() {
+            let at = serde_json::json!({ "diagram": canvas, "element": package, "x": 900.0, "y": 100.0 + 200.0 * n as f64 });
+            archforge_ui_egui::testing::run(h.state_mut(), "diagram.place", at).unwrap();
+        }
+        let delete_card = |h: &mut Harness<'static, Shell>, package: &str| {
+            archforge_ui_egui::testing::run(h.state_mut(), "view.select", serde_json::json!({ "ids": [package] })).unwrap();
+            h.state_mut().canvas.focused = true;
+            h.run();
+            key(h, egui::Key::Delete, egui::Modifiers::SHIFT);
+            h.run();
+            let at = rect_of(h, "workspace.explorer.delete.confirm").center();
+            click(h, at);
+            h.run();
+        };
+        delete_card(&mut h, &child.to_string());
         assert_eq!(h.state().explorer.notice, None, "{theme:?}: nobody would read it there");
         read_out(&h, said, "workspace.canvas.notice");
+        assert!(painted_whole(&h, said).is_some(), "{theme:?}: whole over the canvas");
+        delete_card(&mut h, &spare);
+        assert_eq!(h.state().canvas.notice, None, "{theme:?}: gone with the next delete, which went through");
+    });
+}
+
+/// A row at the tree's foot that is selected when its delete is refused stays in view above the
+/// refusal, so F2 on it opens a name that can be seen; and in the lowest window the refusal still
+/// reads whole with a row above it. In light and dark (AR-1013).
+#[test]
+fn the_row_a_delete_is_refused_for_stays_in_view() {
+    in_both_appearances(|theme| {
+        for height in [520.0, 400.0] {
+            let (mut h, _) = related_sample_in(theme, egui::vec2(1600.0, height));
+            let s = h.state_mut().session.as_mut().unwrap();
+            let mut id = |cmd: &str, p: serde_json::Value| s.execute(cmd, &p).unwrap().value["id"].as_str().unwrap().to_string();
+            for n in 0..12 {
+                id("uml.package.add", serde_json::json!({ "name": format!("Area {n:02}") }));
+            }
+            let parent = id("uml.package.add", serde_json::json!({ "name": "Parent" }));
+            let child = id("uml.package.add", serde_json::json!({ "name": "Child", "parent": parent }));
+            id("diagram.add", serde_json::json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": child, "name": "Child" }));
+            let row = format!("workspace.explorer.row.{child}");
+            archforge_ui_egui::testing::run(h.state_mut(), "view.select", serde_json::json!({ "ids": [child] })).unwrap();
+            h.run();
+            // Scrolled back a little, the row still shows, at the very foot.
+            h.state_mut().explorer.scroll.offset -= 16.0;
+            h.run();
+            let before = rect_of(&h, &row);
+            h.state_mut().explorer.focused = true;
+            key(&mut h, egui::Key::Delete, egui::Modifiers::NONE);
+            h.run();
+            let said = "Parent has no diagram yet to take this package's diagrams. Create one for it first. Nothing was changed.";
+            assert!(painted_whole(&h, said).is_some(), "{theme:?} {height}: not cut");
+            let (foot, after) = (rect_of(&h, "workspace.explorer.notice"), rect_of(&h, &row));
+            assert!(before.bottom() > foot.top(), "{theme:?} {height}: the row was where the refusal is now, {before:?}");
+            assert!(after.bottom() <= foot.top(), "{theme:?} {height}: {after:?} above {foot:?}");
+        }
     });
 }
 
@@ -190,6 +244,15 @@ fn a_refusal_in_diagrams_reads_whole_above_the_footer() {
         let foot = rect_of(&h, "workspace.diagrams.notice");
         let title = painted_whole(&h, &"Model behind this diagram".to_uppercase()).expect("the footer shows");
         assert!(foot.bottom() < title.top(), "{theme:?}: {foot:?} above the footer at {title:?}");
+        // In the lowest window it takes the footer's place, whole, and a row still shows above it.
+        let (mut h, _) = related_sample_in(theme, egui::vec2(1600.0, 400.0));
+        h.state_mut().state.show_explorer(archforge_shell_api::state::Explorer::Diagrams);
+        h.state_mut().diagrams.notice = Some(said.into());
+        h.run();
+        assert!(painted_whole(&h, said).is_some(), "{theme:?}: not cut in a low window");
+        let foot = rect_of(&h, "workspace.diagrams.notice");
+        let above = ids(&h).iter().any(|id| id.starts_with("workspace.diagrams.row.") && rect_of(&h, id).bottom() <= foot.top());
+        assert!(above, "{theme:?}: a diagram's row shows whole above {foot:?}");
     });
 }
 
@@ -1370,8 +1433,10 @@ fn nested_classifiers_are_made_from_models_owned_in_properties_and_named_on_the_
         }
         assert!(painted(&h).iter().any(|t| t == "not inside a class"), "Package disabled with its reason");
         let at = rect_of(&h, "workspace.explorer.contextMenu.newInside.enumeration").center();
+        h.state_mut().explorer.notice = Some("Nothing was changed.".into());
         click(&mut h, at);
         assert_eq!(h.state().session.as_ref().unwrap().undo_label(), Some("Add nested classifier"));
+        assert_eq!(h.state().explorer.notice, None, "{theme:?}: an old refusal goes with the add (AR-1013)");
         let made = {
             let st = h.state().session.as_ref().unwrap().doc();
             let o = st.by_uuid(order).unwrap();
