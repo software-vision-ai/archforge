@@ -598,8 +598,9 @@ can get lost or a removed element come back although Dolt reports nothing (AR-10
   newest commits whose whole history is good, 64 at most. It is outside the database, so no merge
   touches it, and a commit never changes, so an entry never becomes wrong. Without it everything is
   judged again. A cut copy that carries it opens as long as it names the copy's newest version.
-- **What it costs.** A history that was looked at costs one short query on opening. A merge with
-  several common versions is worked out once, which reads whole versions.
+- **What it costs.** A history that was looked at costs one short query on opening, about half a
+  millisecond with 1,500 versions. A merge with several common versions is worked out once, which reads
+  whole versions: about a second for a model of 55,000 elements (Linux, release build).
 - **Only `dolt merge`.** A squash merge, a cherry-pick, a rebase, a revert, an amended version and
   `dolt_squash_history()` drop or rewrite the history the judging looks at. They are not supported and
   not noticed (decided by the owner on 2026-12-23). A merge Archforge makes itself one day is a normal
