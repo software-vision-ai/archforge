@@ -7635,6 +7635,18 @@ fn appearance_styles_the_selection_on_this_diagram() {
     click(&mut h, at);
     assert!(h.state().panels.picker.is_none());
     assert_eq!(look(&h, node).text, crate::canvas::colour("#CC0000"));
+    // A code typed is applied by Enter too (AR-1017).
+    let at = rect_of(&h, "workspace.appearance.text.own").center();
+    click(&mut h, at);
+    let at = rect_of(&h, "workspace.appearance.picker.code").center();
+    click(&mut h, at);
+    key(&mut h, egui::Key::A, egui::Modifiers::COMMAND);
+    h.event(egui::Event::Text("#00CC00".into()));
+    h.run();
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    h.run();
+    assert!(h.state().panels.picker.is_none(), "applied");
+    assert_eq!(look(&h, node).text, crate::canvas::colour("#00CC00"));
     // The first swatch takes the row's own colour away and keeps the others.
     let at = rect_of(&h, "workspace.appearance.text.diagram").center();
     click(&mut h, at);

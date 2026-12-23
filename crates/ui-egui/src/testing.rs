@@ -90,6 +90,9 @@ pub fn said(h: &Harness<'static, Shell>, id: &str) -> Option<(String, bool, Stri
 /// and what takes the focus while it is kept from a screen reader, as a dialog's veil, where Tab would
 /// stop on nothing.
 ///
+/// So is what takes the focus or a click, or is recorded, and has no role: a screen reader says its name
+/// and not what it is (AR-1020).
+///
 /// Three things without a name are none of these: a surface the shell keeps from a screen reader, such
 /// as a dialog's veil ([`widgets::unspoken`]), as long as it is no recorded control; the toolkit's own
 /// scroll bar, which is said by its role; and an empty text of no width, which the Markdown preview
@@ -112,6 +115,10 @@ pub fn unnamed(h: &Harness<'static, Shell>) -> Vec<String> {
         if node.is_hidden() && data.supports_action(Action::Focus) {
             let what = id.map_or_else(|| format!("{:?} at {:?}", node.role(), data.bounds()), |id| (*id).to_string());
             found.push(format!("{what}, which takes the focus unseen"));
+        }
+        if !node.is_hidden() && node.role() == Role::Unknown && (id.is_some() || reached) {
+            let what = id.map_or_else(|| format!("{:?} at {:?}", name_of(&node).unwrap_or_default(), data.bounds()), |id| (*id).to_string());
+            found.push(format!("{what}, with no role"));
         }
         if (id.is_none() && !reached) || name_of(&node).is_some() || node.role() == Role::ScrollBar || empty_text {
             continue;

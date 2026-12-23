@@ -314,7 +314,9 @@ fn presentation(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, at: egui::Pos2, width:
         }
         ux::text_mid(&paint, seg.left() + 11.0, seg.center().y, word, types::SMALL, if on { p.text } else { p.text_secondary }, None);
         let resp = control_cx(cx, ui, &format!("workspace.properties.constraint.show.{key}"), "radio", seg, true).accessible_name(word.as_str());
-        ui.ctx().accesskit_node_builder(resp.id, |node| node.set_selected(on));
+        ui.ctx().accesskit_node_builder(resp.id, |node| {
+            node.set_toggled(if on { egui::accesskit::Toggled::True } else { egui::accesskit::Toggled::False });
+        });
         if resp.clicked() {
             edit.form = *form;
             edit.form_chosen = true;

@@ -150,7 +150,11 @@ fn a_row_with_a_tick_is_a_check_box_checked_while_its_thing_shows() {
         let accent = crate::ux::palette(theme.is_dark()).accent;
         // The row alone: a panel's name is its rail icon's and its header's too.
         let said = |h: &Harness<'static, Shell>, name: &str| {
-            let rows: Vec<_> = h.get_all_by_label(name).map(|n| n.accesskit_node().data().clone()).filter(|d| d.role() != Role::Unknown).collect();
+            let rows: Vec<_> = h
+                .get_all_by_label(name)
+                .map(|n| n.accesskit_node().data().clone())
+                .filter(|d| matches!(d.role(), Role::MenuItem | Role::MenuItemCheckBox))
+                .collect();
             assert_eq!(rows.len(), 1, "{name}");
             (rows[0].role(), rows[0].toggled())
         };
