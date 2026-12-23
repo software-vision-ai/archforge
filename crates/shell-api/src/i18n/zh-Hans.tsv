@@ -81,7 +81,7 @@ str		Give the fill colour as #rrggbb, such as #3366cc.	请以 #rrggbb 的形式�
 str		Give the border or line colour as #rrggbb, such as #3366cc.	请以 #rrggbb 的形式给出边框或线条颜色，例如 #3366cc。
 str		Give the text colour as #rrggbb, such as #3366cc.	请以 #rrggbb 的形式给出文字颜色，例如 #3366cc。
 str		This diagram shows no box to arrange.	此图中没有可排列的框。
-str		This diagram is too large to show whole even at {n} %, so its middle is shown.	此图过大，即使在 {n} % 也无法完整显示，因此显示其中部。
+str		This diagram is too large to show whole even at {n} %, so what is nearest its middle is shown.	此图过大，即使在 {n} % 也无法完整显示，因此显示最靠近其中部的内容。
 str		Arranged, a box would land farther than {max} from the origin. Move the boxes nearer to it first.	排列后，某个框会离原点超过 {max}。请先将这些框移近原点。
 str		A line bends at most {max} times.	一条线最多弯折 {max} 次。
 str		{notation} elements cannot be removed yet.	{notation} 元素暂时还不能删除。

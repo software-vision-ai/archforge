@@ -345,7 +345,7 @@ fn restorable(store: &Store, notations: &ProjectView, r: Rect, d: Obj, card: Obj
 }
 
 /// Lands diagram `d` on canvas `r` after a zoom out. When `d` has no card of the package left, its
-/// content fitted, down to the least zoom Whole diagram goes to, its middle shown when it is too
+/// content fitted, down to the least zoom Whole diagram goes to, what is nearest its middle shown when it is too
 /// big for that ([`archforge_shell_api::canvas::fit`]), as an emptied diagram is; else at the view
 /// it was left with when that is [`restorable`]; else at [`LANDING`] with that card centred.
 fn land(cx: &mut Ctx, r: Rect, d: Obj, landing: Landing) {
@@ -361,7 +361,8 @@ fn land(cx: &mut Ctx, r: Rect, d: Obj, landing: Landing) {
         }
         (None, _) => {
             let bounds = archforge_shell_api::canvas::diagram_bounds(store, notations, d);
-            archforge_shell_api::canvas::fit(cx.canvas, r.size(), bounds, archforge_shell_api::canvas::FIT_LEAST);
+            let cards = archforge_shell_api::canvas::diagram_cards(store, notations, d);
+            archforge_shell_api::canvas::fit(cx.canvas, r.size(), bounds, cards, archforge_shell_api::canvas::FIT_LEAST);
         }
     }
 }

@@ -19,8 +19,8 @@ use serde_json::json;
 
 pub(crate) use archforge_shell_api::canvas::{
     CARD_FIRST_ROW, CARD_HEADER, CARD_INSET, CARD_ROW, CARD_TEXT, DETAIL_ZOOM, FIT_LEAST, Look, TOAST_FRAMES, ZOOM_RANGE, ZOOM_STEP, card_height,
-    card_palette, colour, dashed_rect, edge_points, element_of, eyebrow_case, fit, fit_whole, grid, grid_bounds, ink_for, kept_grid, line_mark,
-    look_of, name_from_afar, open_cx, real, refs, row_at, say, title_line, whole_diagram_floor, with_draft, zoom_by,
+    card_palette, colour, dashed_rect, edge_points, element_of, eyebrow_case, fit, fit_whole, grid, grid_bounds, grid_cards, ink_for, kept_grid,
+    line_mark, look_of, name_from_afar, open_cx, real, refs, row_at, say, title_line, whole_diagram_floor, with_draft, zoom_by,
 };
 pub use archforge_shell_api::canvas::{CardLabel, CardPart, EndText, MinimapDrag, State, Toast, Tool, line, self_loop};
 pub(crate) use archforge_shell_api::canvas::{Drawing, END_HANDLE, View, along, end_glyph, end_handles_at, exit_point, nesting_route};
@@ -424,7 +424,7 @@ fn canvas(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) -> f32 {
     let bounds = kept.as_deref().and_then(grid_bounds);
     shell.canvas.whole_floor = if effective { ZOOM_RANGE.0 } else { whole_diagram_floor(r.size(), bounds) };
     if shell.canvas.fit_pending && !effective {
-        fit_whole(&mut shell.canvas, r.size(), bounds);
+        fit_whole(&mut shell.canvas, r.size(), bounds, kept.as_deref().into_iter().flat_map(grid_cards));
         shell.canvas.fit_pending = false;
     }
     // A node or a line the search found comes to the centre, readable, where the authored diagram
@@ -1690,7 +1690,7 @@ fn minimap(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, (bounds, grid
     // The footer: Whole diagram, then − 100 % +.
     let fit_text = ux::text(&paint, m.min + vec2(12.0, 134.0), &tr("Whole diagram"), types::SMALL, p.text_secondary, Some(90.0));
     if control(shell, ui, "workspace.minimap.fit", "button", fit_text.expand(4.0), true).clicked() {
-        fit_whole(&mut shell.canvas, r.size(), bounds);
+        fit_whole(&mut shell.canvas, r.size(), bounds, grid.into_iter().flat_map(grid_cards));
     }
     let plus = Rect::from_center_size(pos2(m.right() - 20.0, m.top() + 142.0), Vec2::splat(20.0));
     let minus = Rect::from_center_size(pos2(m.right() - 76.0, m.top() + 142.0), Vec2::splat(20.0));
