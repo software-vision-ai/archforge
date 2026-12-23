@@ -587,6 +587,41 @@ fn an_attribute_only_its_own_row_puts_in_its_class_counts_toward_the_nesting() {
     }
 }
 
+/// Rows that put one attribute in two owners are refused, by its own row or by an owner's list and
+/// its row: both owners would keep it, and the next save could not be opened again (AR-1011).
+#[test]
+fn an_attribute_put_in_two_owners_is_refused() {
+    use archforge_mof::rows::{Cell, restore_into_empty, snapshot};
+    let (tables, junctions) = tables();
+    let mut st = empty_store(ids_from(1));
+    let package = st.create(PACKAGE).unwrap();
+    let (class, interface) = (st.create(archforge_uml::CLASS).unwrap(), st.create(archforge_uml::INTERFACE).unwrap());
+    for owner in [class, interface] {
+        st.push(package, archforge_uml::package::PACKAGED_ELEMENT, Value::Ref(owner)).unwrap();
+    }
+    let attribute = st.create(archforge_uml::PROPERTY).unwrap();
+    st.push(class, archforge_uml::class::OWNED_ATTRIBUTE, Value::Ref(attribute)).unwrap();
+    let its_interface = st.universe().prop(archforge_uml::interface::OWNED_ATTRIBUTE).and_then(|p| p.opposite);
+    let saved = snapshot(&st, &tables, &junctions).unwrap();
+    let opens = |rows: &_| restore_into_empty(empty_store(ids_from(1_000_000)), rows, &tables, &junctions).is_ok();
+    assert!(opens(&saved));
+    for listed in [true, false] {
+        let mut rows = saved.clone();
+        for (table, table_rows) in tables.iter().zip(&mut rows.tables) {
+            if let Some(i) = table.columns.iter().position(|c| c.prop.is_some() && c.prop == its_interface) {
+                table_rows.iter_mut().for_each(|row| row[i] = Cell::Id(st.uuid(interface).unwrap()));
+            }
+        }
+        for (j, list) in junctions.iter().zip(&mut rows.junctions) {
+            if j.prop == archforge_uml::class::OWNED_ATTRIBUTE && !listed {
+                list.clear();
+            }
+        }
+        assert_ne!(rows, saved, "the attribute's row names the interface too");
+        assert!(!opens(&rows), "listed by its class: {listed}");
+    }
+}
+
 /// Saved as rows and read back, the descriptions are there, identical.
 #[test]
 fn descriptions_are_saved_and_read_back() {

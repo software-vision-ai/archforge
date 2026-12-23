@@ -471,23 +471,24 @@ pub(crate) fn check_nesting_kept(store: &Store, delta: &Delta) -> Result<(), Com
 
 /// Refuses rows whose containment nests deeper than [`MAX_NESTING`], or in a loop, or lists an
 /// object as a part twice, before anything is built: each object's depth is found once, walking
-/// up through its containers, those only the part itself names among them. (The store keeps an object's last container, so a second one would
-/// make a different tree from the one checked.)
+/// up through its containers, those only the part itself names among them. (The store keeps an
+/// object's last container, so a second one would make a different tree from the one checked.)
 fn check_nesting(store: &Store, rows: &Rows, tables: &[Table], junctions: &[Junction]) -> Result<(), Invalid> {
     let composite = |p| store.universe().prop(p).is_some_and(|x| x.is_composite);
     // Each contained object's container, from the composite columns and lists.
-    let mut container: HashMap<Uuid, Uuid> = HashMap::new();
+    let mut container: HashMap<Uuid, (Uuid, PropId)> = HashMap::new();
     for (table, table_rows) in tables.iter().zip(&rows.tables) {
         let Some(id_column) = table.columns.iter().position(|c| c.prop.is_none()) else { continue };
-        let parts: Vec<usize> = table.columns.iter().enumerate().filter(|(_, c)| c.prop.is_some_and(composite)).map(|(i, _)| i).collect();
+        let parts: Vec<(usize, PropId)> =
+            table.columns.iter().enumerate().filter_map(|(i, c)| c.prop.filter(|p| composite(*p)).map(|p| (i, p))).collect();
         if parts.is_empty() {
             continue;
         }
         for row in table_rows {
             let Some(Cell::Id(owner)) = row.get(id_column) else { continue };
-            for &i in &parts {
+            for &(i, prop) in &parts {
                 if let Some(Cell::Id(part)) = row.get(i) {
-                    contain(&mut container, *part, *owner)?;
+                    contain(&mut container, *part, *owner, prop)?;
                 }
             }
         }
@@ -496,22 +497,26 @@ fn check_nesting(store: &Store, rows: &Rows, tables: &[Table], junctions: &[Junc
         if composite(j.prop) {
             for (owner, _, cell) in junction_rows {
                 if let Cell::Id(part) = cell {
-                    contain(&mut container, *part, *owner)?;
+                    contain(&mut container, *part, *owner, j.prop)?;
                 }
             }
         }
     }
     // A part that names its container in a column (an attribute its class), which no list or column of
     // that container's names: the build puts it there all the same, so its depth counts (AR-1011).
+    // Two containers by two properties would both keep it, and the next save would list it twice; of
+    // two by one property, the list's is kept.
     for (table, table_rows) in tables.iter().zip(&rows.tables) {
         let Some(id_column) = table.columns.iter().position(|c| c.prop.is_none()) else { continue };
-        let whole = |p| store.universe().prop(p).and_then(|x| x.opposite).is_some_and(composite);
-        let wholes: Vec<usize> = table.columns.iter().enumerate().filter(|(_, c)| c.prop.is_some_and(whole)).map(|(i, _)| i).collect();
+        let whole = |p| store.universe().prop(p).and_then(|x| x.opposite).filter(|q| composite(*q));
+        let wholes: Vec<(usize, PropId)> = table.columns.iter().enumerate().filter_map(|(i, c)| c.prop.and_then(whole).map(|q| (i, q))).collect();
         for row in table_rows.iter().filter(|_| !wholes.is_empty()) {
             let Some(Cell::Id(part)) = row.get(id_column) else { continue };
-            for &i in &wholes {
-                if let Some(Cell::Id(owner)) = row.get(i) {
-                    container.entry(*part).or_insert(*owner);
+            for &(i, prop) in &wholes {
+                let Some(Cell::Id(owner)) = row.get(i) else { continue };
+                let (kept, by) = *container.entry(*part).or_insert((*owner, prop));
+                if kept != *owner && by != prop {
+                    return Err(refused(format!("{part} is a part of two others, {kept} and {owner}")));
                 }
             }
         }
@@ -530,7 +535,7 @@ fn check_nesting(store: &Store, rows: &Rows, tables: &[Table], junctions: &[Junc
             }
             path.push(at);
             match container.get(&at) {
-                Some(up) => at = *up,
+                Some((up, _)) => at = *up,
                 None => break 0,
             }
         };
@@ -548,11 +553,11 @@ fn check_nesting(store: &Store, rows: &Rows, tables: &[Table], junctions: &[Junc
     Ok(())
 }
 
-/// Records `owner` as `part`'s container. The store gives an object one place in one container,
+/// Records `owner` as `part`'s container, by its property `prop`. The store gives an object one place in one container,
 /// so a part listed a second time, by another container or by the same one in another list, is
 /// refused: building it would move the part, searching the list it leaves.
-fn contain(container: &mut HashMap<Uuid, Uuid>, part: Uuid, owner: Uuid) -> Result<(), Invalid> {
-    match container.insert(part, owner) {
+fn contain(container: &mut HashMap<Uuid, (Uuid, PropId)>, part: Uuid, owner: Uuid, prop: PropId) -> Result<(), Invalid> {
+    match container.insert(part, (owner, prop)) {
         Some(_) => Err(refused(format!("{part} is listed twice as a part"))),
         None => Ok(()),
     }
