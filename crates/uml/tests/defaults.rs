@@ -1170,31 +1170,37 @@ fn a_package_a_profile_holds_hands_its_diagrams_up_past_the_profile() {
     assert_eq!(st.get(handed, archforge_diagram::diagram::ELEMENT).unwrap(), Value::Ref(r), "past Inner and the profile, into R");
 }
 
-/// A and B hold each other, a loop the store and a project's reading refuse, made by a recorded move
-/// of A into B applied again after B moved into A. Removing C, with a UML structure diagram, and P, holding
+/// A store whose packages A and B hold each other, a loop the store and a project's reading refuse,
+/// made by a recorded move of A into B applied again after B moved into A; the model and B with it.
+fn looped() -> (Store, Obj, Obj) {
+    use archforge_engine::Document;
+    use archforge_uml::package::PACKAGED_ELEMENT;
+    let (mut st, model) = store();
+    let a = add(&mut st, model, PACKAGE, 0x10);
+    let b = add(&mut st, model, PACKAGE, 0x20);
+    st.set(b, archforge_uml::named_element::NAME, Value::str("B")).unwrap();
+    st.begin();
+    st.remove_value(model, archforge_core::model::MEMBER, &Value::Ref(a)).unwrap();
+    st.push(b, PACKAGED_ELEMENT, Value::Ref(a)).unwrap();
+    let a_into_b = st.end().unwrap();
+    st.apply(&Store::invert(&a_into_b)).unwrap();
+    st.remove_value(model, archforge_core::model::MEMBER, &Value::Ref(b)).unwrap();
+    st.push(a, PACKAGED_ELEMENT, Value::Ref(b)).unwrap();
+    st.apply(&a_into_b).unwrap();
+    let up = |o| st.container(o).unwrap().map(|(c, _)| c);
+    assert_eq!((up(a), up(b)), (Some(b), Some(a)), "A and B hold each other");
+    (st, model, b)
+}
+
+/// A and B hold each other ([`looped`]). Removing C, with a UML structure diagram, and P, holding
 /// C, ends in the guard's time: B, first to stay, would take the diagram; with none yet it is refused,
 /// named, nothing changed, with A going too as well, the walk going round once more. With B too no
 /// package takes it: a loose template parameter, named after C, is what is refused (AR-673).
 #[test]
 fn a_handoff_up_a_loop_of_packages_ends_and_is_judged_by_the_first_that_stays() {
-    use archforge_engine::Document;
-    use archforge_uml::package::PACKAGED_ELEMENT;
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        let (mut st, model) = store();
-        let a = add(&mut st, model, PACKAGE, 0x10);
-        let b = add(&mut st, model, PACKAGE, 0x20);
-        st.set(b, archforge_uml::named_element::NAME, Value::str("B")).unwrap();
-        st.begin();
-        st.remove_value(model, archforge_core::model::MEMBER, &Value::Ref(a)).unwrap();
-        st.push(b, PACKAGED_ELEMENT, Value::Ref(a)).unwrap();
-        let a_into_b = st.end().unwrap();
-        st.apply(&Store::invert(&a_into_b)).unwrap();
-        st.remove_value(model, archforge_core::model::MEMBER, &Value::Ref(b)).unwrap();
-        st.push(a, PACKAGED_ELEMENT, Value::Ref(b)).unwrap();
-        st.apply(&a_into_b).unwrap();
-        let up = |o| st.container(o).unwrap().map(|(c, _)| c);
-        assert_eq!((up(a), up(b)), (Some(b), Some(a)), "A and B hold each other");
+        let (mut st, model, b) = looped();
         let p = nested(&mut st, b, 0x40, "P");
         let c = nested(&mut st, p, 0x30, "C");
         let handed = diagram(&mut st, model, 0x31, STRUCTURE_DIAGRAM, c);
@@ -1210,6 +1216,30 @@ fn a_handoff_up_a_loop_of_packages_ends_and_is_judged_by_the_first_that_stays() 
     let unsound = Some(Reason::ParentDefaultUnsound { parent: "B".into(), fault: None });
     assert_eq!((below, past_a), (unsound.clone(), unsound), "B takes it, past A too");
     assert!(matches!(all, Some(Reason::ElementNotRemovable { .. })), "with A and B going no package takes it: {all:?}");
+}
+
+/// Removing a package of a loop, A and B holding each other as only a damaged store has it, is refused
+/// with nothing changed: the walk down for the classifiers inside meets each package once. It ran until the stack
+/// overflowed, which ended the app (AR-750).
+#[test]
+fn removing_a_package_of_a_loop_is_refused() {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let (mut st, _, b) = looped();
+        let c = nested(&mut st, b, 0x30, "C");
+        st.create_with_uuid(archforge_uml::CLASS, Uuid([0x40; 16])).unwrap();
+        let class = st.by_uuid(Uuid([0x40; 16])).unwrap();
+        st.push(c, archforge_uml::package::PACKAGED_ELEMENT, Value::Ref(class)).unwrap();
+        let mut s = over(st);
+        for ids in [vec![id(0x10)], vec![id(0x20)], vec![id(0x10), id(0x20)], vec![id(0x30), id(0x10)], vec![id(0x40), id(0x10)]] {
+            let before = rows_of(s.doc());
+            let said = s.execute("element.remove", &json!({ "ids": ids })).unwrap_err().to_string();
+            assert!(said.contains("an element cannot contain itself"), "{said}");
+            assert!(rows_of(s.doc()) == before, "nothing changed");
+        }
+        let _ = tx.send(());
+    });
+    rx.recv_timeout(std::time::Duration::from_secs(30)).expect("each removal ended, refused with nothing changed");
 }
 
 /// Mending a package with three bindings, one the end of a trace link, takes that link along with
