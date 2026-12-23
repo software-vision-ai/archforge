@@ -26,7 +26,7 @@ mod time;
 mod versions;
 mod writing;
 
-use std::fs::FileType;
+use std::fs::Metadata;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -535,14 +535,21 @@ fn private(_path: &Path) -> Result<(), Error> {
     Ok(())
 }
 
-/// The project folder's own `.dolt` may hold only what Dolt's server leaves there: its lock, and
-/// the folder `tmp` with nothing in it but Dolt's own temporary files. Anything else, such as a
-/// `config.json` with server settings, is refused, as is a `.dolt` that is a link or a file.
+/// The project folder's own `.dolt` may hold only what Dolt's server leaves there. Anything else,
+/// such as a `config.json` with server settings, is refused, as is a `.dolt` that is a link or a
+/// file. Each entry must be a plain file, except the folder `tmp`:
 ///
-/// Dolt makes `.dolt/tmp` at its first write, to try whether it can move a file there from the
-/// system's temporary folder. Where it cannot, since that folder is on another disk, it keeps its
-/// temporary files in `.dolt/tmp` and never removes the folder. Where it can, it removes the folder
-/// again, unless it is killed just then.
+/// - `sql-server.info`, the server's lock, and `sql-server.info-<number>`, the lock as Dolt writes
+///   it before giving it its name, which stays when the server is killed in between.
+/// - `tmp`. Dolt makes it at its first write, to try whether it can move a file there from the
+///   system's temporary folder. Where it cannot, since that folder is on another disk, it keeps its
+///   temporary files in `tmp` and never removes the folder. Where it can, it removes the folder
+///   again, unless it is killed just then.
+/// - `tmp/testfile`, the file it tries the move with, always empty.
+/// - `tmp/buffered_file_byte_sink_<number>`, from a garbage collection, and
+///   `tmp/key_file_<number>`, from sorting a large index, when the server is killed inside one.
+///
+/// Measured with dolt 2.9.0; its source gives the same names from 2.6.0 on.
 fn own_dot_dolt(path: &Path) -> Result<(), Error> {
     let dot = path.join(".dolt");
     let foreign = |entry: String| Error::Foreign { path: path.to_path_buf(), entry };
@@ -554,33 +561,34 @@ fn own_dot_dolt(path: &Path) -> Result<(), Error> {
     if !meta.is_dir() || meta.file_type().is_symlink() {
         return Err(foreign(".dolt is not a folder".into()));
     }
-    let left = |name: &str, kind: FileType| match name {
-        "sql-server.info" => kind.is_file(),
-        "tmp" => kind.is_dir(),
-        _ => false,
+    let left = |name: &str, meta: &Metadata| match name {
+        "tmp" => meta.is_dir(),
+        "sql-server.info" => meta.is_file(),
+        _ => meta.is_file() && numbered(name, "sql-server.info-"),
     };
     if let Some(name) = stranger(&dot, left)? {
         return Err(foreign(format!(".dolt/{name}")));
     }
-    if let Some(name) = stranger(&dot.join("tmp"), |name, kind| kind.is_file() && dolts_temporary_file(name))? {
+    let left = |name: &str, meta: &Metadata| match name {
+        "testfile" => meta.is_file() && meta.len() == 0,
+        _ => meta.is_file() && (numbered(name, "buffered_file_byte_sink_") || numbered(name, "key_file_")),
+    };
+    if let Some(name) = stranger(&dot.join("tmp"), left)? {
         return Err(foreign(format!(".dolt/tmp/{name}")));
     }
     Ok(())
 }
 
-/// Whether Dolt's server leaves a file of this name in `.dolt/tmp` when it is killed: `testfile`
-/// while it tries the move, `buffered_file_byte_sink_<number>` inside a garbage collection,
-/// `key_file_<number>` while it sorts a large index. A server that stops politely removes its own,
-/// and none removes another's. Measured with dolt 2.9.0; the source is the same since 2.6.0.
-fn dolts_temporary_file(name: &str) -> bool {
-    let number = name.strip_prefix("buffered_file_byte_sink_").or_else(|| name.strip_prefix("key_file_"));
-    name == "testfile" || number.is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+/// Whether `name` is `prefix` and a number as Dolt puts one behind it (Go's `os.CreateTemp`): any
+/// `u32`, in decimal, with no sign and no leading zero.
+fn numbered(name: &str, prefix: &str) -> bool {
+    name.strip_prefix(prefix).is_some_and(|number| number.parse::<u32>().is_ok_and(|n| n.to_string() == number))
 }
 
 /// The first entry of `folder` that is not `known` by its name and by what it is itself, a link
 /// not followed. What is gone by the time it is read is no stranger, the folder included: a server
 /// left by a crash may be stopping just then.
-fn stranger(folder: &Path, known: impl Fn(&str, FileType) -> bool) -> Result<Option<String>, Error> {
+fn stranger(folder: &Path, known: impl Fn(&str, &Metadata) -> bool) -> Result<Option<String>, Error> {
     let gone = |e: &std::io::Error| e.kind() == std::io::ErrorKind::NotFound;
     let entries = match std::fs::read_dir(folder) {
         Ok(entries) => entries,
@@ -590,8 +598,8 @@ fn stranger(folder: &Path, known: impl Fn(&str, FileType) -> bool) -> Result<Opt
     for entry in entries {
         let entry = entry.map_err(|e| Error::io("cannot read", folder, e))?;
         let name = entry.file_name().to_string_lossy().into_owned();
-        match entry.file_type() {
-            Ok(kind) if known(&name, kind) => {}
+        match entry.metadata() {
+            Ok(meta) if known(&name, &meta) => {}
             Err(e) if gone(&e) => {}
             Ok(_) => return Ok(Some(name)),
             Err(e) => return Err(Error::io("cannot read", entry.path(), e)),
