@@ -651,6 +651,7 @@ fn together<T: PartialEq>(was: T, one: T, other: T) -> Option<T> {
 /// What a clean merge of two versions that come from `bases` must keep, read from the rows alone.
 ///
 /// * Every element and every entry of a tag that either added is there, and none that either removed.
+///   Nothing is removed that the other changed.
 /// * An element is where the one who moved it put it, and each of its cells is as the one who changed
 ///   it left it; no two changed one differently.
 /// * Where one gave a list no other order, the other's order stands. A list decided as a whole is,
@@ -658,9 +659,11 @@ fn together<T: PartialEq>(was: T, one: T, other: T) -> Option<T> {
 ///   No mark says that an entry went and was made anew under its fixed id, last where it was first, so
 ///   the other's order stands for such entries only where they are in the order they were in.
 ///
-/// With several `bases`, versions that do not go together, each thing is held to what fits one of
-/// them. Dolt compares a cell with what one of them has there, or, where they clash, takes it only
-/// if both sides have the same by now, which fits any.
+/// With several `bases`, versions that clash, each thing is held to what fits one of them: Dolt
+/// compares it with what one of them has, or, where they clash in a cell, takes it only if both sides
+/// have the same by now. Where one of them removed an element the other changed, Dolt 2.9.0 compares
+/// with the element as it was before both, so it can merge what fits neither, and this says so
+/// (AR-1024).
 fn kept(schema: &ModelSchema, bases: &[rows::Rows], sides: [&rows::Rows; 2], merged: &rows::Rows) -> Result<(), String> {
     let bases: Vec<Read> = bases.iter().map(|rows| Read::new(schema, rows)).collect();
     let [one, other, merged] = [sides[0], sides[1], merged].map(|rows| Read::new(schema, rows));
@@ -683,11 +686,17 @@ fn kept(schema: &ModelSchema, bases: &[rows::Rows], sides: [&rows::Rows; 2], mer
     let all = |of: &dyn Fn(&Read) -> Vec<(Uuid, Uuid)>| [&one, &other, &merged].into_iter().flat_map(of).collect::<BTreeSet<_>>();
     gone_or_new(&|read, (id, _)| read.cells.contains_key(id), all(&|read| read.cells.keys().map(|id| (*id, *id)).collect()), "the element")?;
     gone_or_new(&|read, entry| read.tagged.contains(entry), all(&|read| read.tagged.iter().copied().collect()), "the entry of a tag")?;
-    for (id, holder) in &merged.holders {
-        let [one, other] = [&one, &other].map(|read| read.holders.get(id));
+    for (id, cells) in one.cells.iter().chain(&other.cells).filter(|(id, _)| !merged.cells.contains_key(id)) {
+        fits(&|base| {
+            if base.cells.get(id) == Some(cells) { Ok(()) } else { Err(format!("{id} was removed and what the other changed of it lost")) }
+        })?;
+    }
+    for id in merged.cells.keys() {
+        let [one, other, got] = [&one, &other, &merged].map(|read| read.holders.get(id));
         fits(&|base| match together(base.holders.get(id), one, other) {
-            Some(want) if want == Some(holder) => Ok(()),
-            want => Err(format!("{id} is held by {holder:?}, not by {want:?}")),
+            Some(want) if want == got => Ok(()),
+            Some(want) => Err(format!("{id} is held by {got:?}, not by {want:?}")),
+            None => Err(format!("{id} is held by {got:?}, where one has it held by {one:?} and the other by {other:?}")),
         })?;
     }
     for (id, cells) in &merged.cells {
@@ -715,9 +724,10 @@ fn kept(schema: &ModelSchema, bases: &[rows::Rows], sides: [&rows::Rows; 2], mer
                 if theirs.mark(*list) != base.mark(*list) {
                     continue;
                 }
-                let (mine, as_it_was) = (entries(mine), alike(&entries(base), &entries(theirs), &|_| true));
+                let [mine, theirs, was] = [mine, theirs, base].map(entries);
+                let as_it_was = alike(&was, &theirs, &|_| true);
                 if !alike(&got, &mine, &|entry| as_it_was || !made_once(entry)) {
-                    return Err(format!("the order of {list:?} changed: {got:?} from {mine:?}"));
+                    return Err(format!("the order of {list:?} changed: {got:?} from {mine:?}, where the other made {theirs:?} of {was:?}"));
                 }
             }
             let Some([one, other, got]) = &whole else { return Ok(()) };

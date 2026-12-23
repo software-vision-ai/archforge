@@ -542,6 +542,17 @@ fn branches_that_come_from_two_versions_that_clash_merge_once_they_agree() {
 /// Branches of a common version, itself made at random, each with steps of its own, versions saved
 /// between them and versions restored, one of them undoing to before the common version; and what they
 /// were merged into, again and again.
+///
+/// `MERGE_SEED` and `MERGE_ROUNDS` run it with others than the gate's. Two faults are known that some
+/// seeds find. Any other failure is a new one.
+///
+/// * AR-1024: of two versions both branches come from, one removed an element and the other changed
+///   it, and since then one branch put it back as it was before both. Dolt merges that cleanly, and
+///   the element is lost, has no owner, or keeps the project from opening. Seed 21 finds it in merge 4
+///   of round 2.
+/// * One branch took away what a step makes under a fixed id and took the step again. The element then
+///   stands where it was made last and no mark says so, so in the merge it can change places with what
+///   the other branch added. Nothing is lost. Seed 7007 finds it in merge 3 of round 17.
 #[test]
 fn branches_made_at_random_lose_nothing_in_a_clean_merge() {
     let given = |name: &str| std::env::var(name).ok().and_then(|v| v.parse::<u64>().ok());
