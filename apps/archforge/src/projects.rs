@@ -4252,7 +4252,9 @@ mod tests {
                 let before = read(&copy);
                 let answer = on(&copy, &merge);
                 let Some(names) = case.merged else {
-                    assert!(answer.unwrap_err().contains("conflict"), "{what}: {from} into {into}");
+                    let why = answer.unwrap_err();
+                    // By a row both changed, or by what rests on a row that is gone.
+                    assert!(why.contains("conflict") || why.contains("constraint violation"), "{what}: {from} into {into}: {why}");
                     assert!(read(&copy) == before, "{what}: the refused merge of {from} into {into} changed something");
                     continue;
                 };
