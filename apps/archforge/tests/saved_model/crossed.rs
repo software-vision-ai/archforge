@@ -9,7 +9,7 @@
 
 use archforge_mof::digest::Digest;
 
-use super::merging::{crowd, joined};
+use super::merging::{crowd, joined, sorted};
 use super::random::bases_of;
 use super::*;
 
@@ -28,7 +28,7 @@ pub(super) fn branch(project: &Project, name: &str, from: &str) {
 
 /// Writes `rows` on `branch` and saves a version, as the app does.
 pub(super) fn save(project: &Project, schema: &ModelSchema, branch: &str, rows: &rows::Rows) {
-    project.set_current_branch(SafeBranch::typed(branch).unwrap());
+    project.set_current_branch(SafeBranch::found(branch).unwrap());
     project.write_model(schema, rows).unwrap();
     project.commit("A version").unwrap();
     project.set_current_branch(SafeBranch::default());
@@ -56,6 +56,80 @@ pub(super) fn cross(project: &Project, schema: &ModelSchema, from: &str, first: 
     taken.iter().all(Result::is_ok)
 }
 
+/// A project with two branches that crossed over the class Loose, which `one` had removed and `other`
+/// had made abstract. By now `one` has it as it was at first, and a class Later, and `other` has it
+/// removed: Dolt merges the two without a word, and Archforge refuses that.
+pub(super) struct Crossed {
+    pub(super) project: Project,
+    pub(super) schema: ModelSchema,
+    /// The elements of [`crowd`] by their names.
+    pub(super) o: Named,
+    /// What `main` has, what `one` has and what `other` has.
+    pub(super) first: rows::Rows,
+    pub(super) later: rows::Rows,
+    pub(super) gone: rows::Rows,
+    // Last, as its folders go when it is dropped and the project's server has to stop first.
+    pub(super) env: Env,
+}
+
+impl Crossed {
+    pub(super) fn new(name: &str) -> Crossed {
+        let env = Env::new("merge-crossed");
+        let schema = schema();
+        let (s, o) = crowd();
+        let first = rows_of(s.doc(), &schema);
+        let project = project_of(&env, &schema, name, &first);
+        let made_abstract = ("uml.class.set", json!({ "class": o["Loose"], "abstract": true }));
+        let [gone, named] = [Of(&o).gone("Loose"), vec![made_abstract]].map(|edits| edited(&schema, &first, &edits, 1 << 40));
+        assert!(cross(&project, &schema, "main", &first, ["one", "other"], [&gone, &named]));
+        // Each has the other's part of the clash since it took it.
+        let later = edited(&schema, &first, &[("uml.class.add", json!({ "package": o["Q"], "name": "Later" }))], 1 << 41);
+        save(&project, &schema, "one", &first);
+        save(&project, &schema, "one", &later);
+        save(&project, &schema, "other", &gone);
+        Crossed { project, schema, o, first, later, gone, env }
+    }
+
+    pub(super) fn on(&self, branch: &str, sql: &str) {
+        self.project.run_on_branch(branch, sql).unwrap_or_else(|e| panic!("{sql} on {branch}: {e}"));
+    }
+
+    pub(super) fn branch(&self, name: &str, from: &str) {
+        branch(&self.project, name, from);
+    }
+
+    pub(super) fn save(&self, branch: &str, rows: &rows::Rows) {
+        save(&self.project, &self.schema, branch, rows);
+    }
+
+    /// Merges `from` into `into`, which Dolt does without a word, always with a version of its own.
+    pub(super) fn takes(&self, into: &str, from: &str) {
+        takes(&self.project, into, from).unwrap_or_else(|e| panic!("Dolt refuses {from} into {into}: {e}"));
+    }
+
+    pub(super) fn head(&self, branch: &str) -> String {
+        self.project.head_of(branch).unwrap()
+    }
+
+    pub(super) fn judged(&self, branch: &str) -> Result<archforge_project::Looked, archforge_project::Error> {
+        judged(&self.project, &self.schema, branch)
+    }
+
+    /// What the person is told of `branch`, which comes from a bad merge.
+    pub(super) fn refused(&self, branch: &str) -> String {
+        match self.judged(branch) {
+            Err(archforge_project::Error::BadMerge { why }) => why,
+            other => panic!("{branch} is not refused for a bad merge: {other:?}"),
+        }
+    }
+
+    /// Asserts that `branch` is taken and has `rows`.
+    pub(super) fn has(&self, branch: &str, rows: &rows::Rows, what: &str) {
+        self.judged(branch).unwrap_or_else(|e| panic!("{what}: {branch} is not taken: {e}"));
+        assert!(sorted(&rows_on(&self.project, &self.schema, branch)) == sorted(rows), "{what}: {branch} has other rows");
+    }
+}
+
 type Edits = Vec<Edit>;
 
 /// What becomes of the last merge of a history, in both directions.
@@ -72,7 +146,7 @@ enum Ends {
 type History = (&'static str, Edits, [Edits; 2], [Edits; 2], Ends);
 
 /// Plays each of `histories` in one project. Each must cross, so that it tries what it says.
-fn play(name: &str, o: &Named, histories: &[History]) {
+fn play(name: &str, histories: &[History]) {
     let env = Env::new("merge-crossed");
     let schema = schema();
     let start = rows_of(crowd().0.doc(), &schema);
@@ -100,8 +174,7 @@ fn play(name: &str, o: &Named, histories: &[History]) {
             Err(why) => wrong.push(format!("{what}: {why}")),
         }
     }
-    let known: Vec<&str> = o.keys().copied().collect();
-    assert!(wrong.is_empty(), "{}\nof {known:?}", wrong.join("\n"));
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     project.close().unwrap();
 }
 
@@ -188,7 +261,6 @@ fn an_element_put_back_on_one_branch_and_removed_on_the_other_is_refused() {
     use Ends::Refused;
     play(
         "Removed",
-        &o,
         &[
             ("90: a class made abstract", none(), [e.gone("Moves"), e.made_abstract()], class(), Refused),
             ("91: a column reordered", none(), [e.gone("t1 more"), e.column_at(0)], column(), Refused),
@@ -208,7 +280,6 @@ fn an_element_put_back_on_one_branch_and_changed_further_on_the_other_is_refused
     let removed_or = |edits: Edits| [e.gone("Moves"), edits];
     play(
         "Further",
-        &o,
         &[
             ("95: abstract, then described", none(), removed_or(e.made_abstract()), further(e.described("Further")), Refused),
             (
@@ -240,7 +311,6 @@ fn what_an_element_holds_and_what_rests_on_it_crosses_as_the_element_does() {
     use Ends::{Refused, RefusedOrRight};
     play(
         "Holds",
-        &o,
         &[
             ("97: values shortened", e.values(&["1", "2", "3"]), [e.gone("stock"), e.values(&["1"])], ends(e.gone("stock")), Refused),
             ("97: values changed", e.values(&["1", "2"]), [e.gone("stock"), e.values(&["7", "2"])], ends(e.gone("stock")), Refused),
@@ -277,7 +347,6 @@ fn a_constraint_under_a_fixed_id_and_a_name_passed_on_cross_as_well() {
     use Ends::{Refused, RefusedOrRight};
     play(
         "Once",
-        &o,
         &[
             ("99: renamed", e.unique(true), [e.unique(false), e.constraint("other", &["c5"])], ends(e.unique(false)), Refused),
             ("99: given a column", e.unique(true), [e.unique(false), e.constraint("", &["c5", "c4"])], ends(e.unique(false)), Refused),
@@ -363,19 +432,10 @@ fn rows_of_a_table_only_one_of_the_common_versions_has_do_not_come_back_unseen()
 /// Archforge says of a merge it refuses what is at stake and how to go back, as the person reads it.
 #[test]
 fn a_merge_archforge_refuses_is_named_by_what_is_at_stake() {
-    let env = Env::new("merge-crossed");
-    let schema = schema();
-    let (s, o) = crowd();
-    let first = rows_of(s.doc(), &schema);
-    let project = project_of(&env, &schema, "Said", &first);
-    let made_abstract = ("uml.class.set", json!({ "class": o["Loose"], "abstract": true }));
-    let [gone, named] = [Of(&o).gone("Loose"), vec![made_abstract]].map(|edits| edited(&schema, &first, &edits, 1 << 40));
-    assert!(cross(&project, &schema, "main", &first, ["one", "other"], [&gone, &named]));
-    save(&project, &schema, "one", &first);
-    save(&project, &schema, "other", &gone);
-    let [one, other] = ["one", "other"].map(|name| project.head_of(name).unwrap());
-    takes(&project, "one", "other").unwrap();
-    let said = judged(&project, &schema, "one").unwrap_err().to_string();
+    let x = Crossed::new("Said");
+    let [one, other] = ["one", "other"].map(|name| x.head(name));
+    x.takes("one", "other");
+    let said = x.judged("one").unwrap_err().to_string();
     let wanted = format!(
         "two branches in it were merged after they had merged each other before, and both had changed Loose. \
          The merge may have lost something. \
@@ -387,5 +447,5 @@ fn a_merge_archforge_refuses_is_named_by_what_is_at_stake() {
         &other[..8]
     );
     assert_eq!(said, wanted);
-    project.close().unwrap();
+    x.project.close().unwrap();
 }

@@ -209,6 +209,15 @@ fn commit(row: &Row, at: usize) -> Result<String, Stop> {
 }
 
 impl Commit {
+    /// The two versions this merge brings together. Of more it cannot be worked out again: Dolt makes
+    /// none, and one made elsewhere is never taken.
+    fn sides(&self) -> Result<[&str; 2], Stop> {
+        match &self.parents[..] {
+            [one, other] => Ok([one, other]),
+            _ => Err(Stop::Wrong(Wrong::Shape("it brings more than two versions together".into()))),
+        }
+    }
+
     /// A row of [`history_of`].
     fn read(row: &Row) -> Result<Commit, Stop> {
         let parents = text(row, 1)?.unwrap_or_default();
@@ -335,11 +344,7 @@ impl<'a> Judge<'a> {
         }
         let mut wrong = Vec::new();
         for commit in commits.iter().rev().filter(|commit| commit.parents.len() > 1) {
-            let found = match &commit.parents[..] {
-                [one, other] => self.check_merge(&commit.hash, one, other),
-                _ => Err(Stop::Wrong(Wrong::Shape("it brings more than two versions together".into()))),
-            };
-            match found {
+            match commit.sides().and_then(|[one, other]| self.check_merge(&commit.hash, one, other)) {
                 Ok(()) => {}
                 Err(Stop::Wrong(why)) => wrong.push((commit.hash.clone(), why)),
                 Err(stop) => return Err(stop),
@@ -364,5 +369,19 @@ impl<'a> Judge<'a> {
             }
         }
         Ok(Some(Suspect { commits, wrong, not_good }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_merge_of_more_than_two_versions_is_never_taken() {
+        let merge = |parents: &[&str]| Commit { hash: "m".into(), parents: parents.iter().map(|p| p.to_string()).collect(), email: String::new() };
+        assert!(matches!(merge(&["a", "b"]).sides(), Ok(["a", "b"])));
+        for parents in [&["a", "b", "c"][..], &["a", "b", "c", "d"]] {
+            assert!(matches!(merge(parents).sides(), Err(Stop::Wrong(Wrong::Shape(why))) if why == "it brings more than two versions together"));
+        }
     }
 }

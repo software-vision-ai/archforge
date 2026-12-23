@@ -23,10 +23,14 @@ use serde_json::{Value as Json, json};
 
 #[path = "saved_model/crossed.rs"]
 mod crossed;
+#[path = "saved_model/judging.rs"]
+mod judging;
 #[path = "saved_model/merging.rs"]
 mod merging;
 #[path = "saved_model/random.rs"]
 mod random;
+#[path = "saved_model/way_back.rs"]
+mod way_back;
 
 /// A folder of its own in the temporary directory, removed when dropped, so on every path. It is
 /// made with `create_dir`, which fails for a name already there: no two runs ever share one.
@@ -92,7 +96,8 @@ impl Env {
 impl Drop for Env {
     /// Stops what still runs from the run root; the folders go once the fields are dropped.
     fn drop(&mut self) {
-        let _ = Command::new("/usr/bin/pkill").args(["-KILL", "-f"]).arg(&self.run_root.0).stderr(Stdio::null()).status();
+        // With the slash, so that the first of ten folders does not stand for the tenth as well.
+        let _ = Command::new("/usr/bin/pkill").args(["-KILL", "-f"]).arg(self.run_root.0.join("")).stderr(Stdio::null()).status();
     }
 }
 
@@ -1614,7 +1619,7 @@ fn claims_on(project: &Project, branch: &str) -> BTreeMap<Vec<u8>, Uuid> {
 
 /// The model's rows on `branch`.
 fn rows_on(project: &Project, schema: &ModelSchema, branch: &str) -> rows::Rows {
-    project.set_current_branch(SafeBranch::typed(branch).unwrap());
+    project.set_current_branch(SafeBranch::found(branch).unwrap());
     let rows = project.read_model(schema).unwrap();
     project.set_current_branch(SafeBranch::default());
     rows
@@ -1622,7 +1627,7 @@ fn rows_on(project: &Project, schema: &ModelSchema, branch: &str) -> rows::Rows 
 
 /// What Archforge says of the merges `branch` comes from, before it reads it.
 fn judged(project: &Project, schema: &ModelSchema, branch: &str) -> Result<archforge_project::Looked, archforge_project::Error> {
-    project.check_history(&SafeBranch::typed(branch).unwrap(), schema)
+    project.check_history(&SafeBranch::found(branch).unwrap(), schema)
 }
 
 /// Merges `from` into a copy of `into`, so both branches stay as they are: the merged rows, or

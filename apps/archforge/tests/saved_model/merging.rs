@@ -2222,7 +2222,7 @@ fn store_the_same_again(name: &str, (s, _): (Session, Named), edits: &[Edit]) {
 }
 
 /// `rows` in the order a project gives them: by element, and each list by its owner.
-fn sorted(rows: &rows::Rows) -> rows::Rows {
+pub(super) fn sorted(rows: &rows::Rows) -> rows::Rows {
     let mut rows = rows.clone();
     let id = |row: &Vec<rows::Cell>| if let rows::Cell::Id(id) = row[0] { id } else { Uuid([0; 16]) };
     rows.tables.iter_mut().for_each(|table| table.sort_by_key(id));
