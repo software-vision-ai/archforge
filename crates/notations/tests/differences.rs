@@ -1087,7 +1087,7 @@ fn one_default_is_kept_across_undo_rename_move_reopen_and_history() {
     let er = add(&mut s, archforge_er::DIAGRAM_KIND, &schema, "Shop");
     let missing = Uuid([0x77; 16]).to_string();
     let structure = archforge_engine::Reason::NotA { kind: "UML structure diagram", name: "Shop".into() };
-    let foreign = archforge_engine::Reason::NotOwnDiagram { diagram: "Invoices".into(), package: "Sales".into() };
+    let foreign = archforge_engine::Reason::NotOwnDiagram { diagram: "Invoices".into(), package: "Sales".into(), own: true };
     for (diagram, reason) in [(&er, structure), (&invoices, foreign), (&missing, archforge_engine::Reason::NoElement { id: missing.clone() })] {
         let (rows, at, undo) = (state(&s), s.token(), s.undo_label().map(str::to_string));
         let p = json!({ "package": sales, "diagram": diagram, "expected_revision": token(&s) });
@@ -1124,7 +1124,7 @@ fn one_default_is_kept_across_undo_rename_move_reopen_and_history() {
         let Err(EngineError::Failed { error, .. }) = lost.execute("uml.package.diagram", &json!({ "package": sales })) else { panic!("{path}") };
         assert_eq!(
             error.reason,
-            Some(archforge_engine::Reason::InvalidBinding(archforge_engine::BindingFault::Missing)),
+            Some(archforge_engine::Reason::InvalidBinding { fault: archforge_engine::BindingFault::Missing, own: true }),
             "case 5: no first-found diagram"
         );
         assert!(state(&lost) == unbound && !lost.is_dirty(), "case 5: reported, not repaired");

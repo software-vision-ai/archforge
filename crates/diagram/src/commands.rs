@@ -370,8 +370,8 @@ fn diagram_remove<V: DiagramView>(ctx: &mut C<'_, V>, p: &Params) -> R {
         }
         None => None,
         Some(mut refused) => match refused.reason.clone() {
-            Some(Reason::DefaultDiagramOf { package, fault: None }) if replacing => Some(package),
-            Some(Reason::DefaultDiagramOf { package, fault: None }) => {
+            Some(Reason::DefaultDiagramOf { package, fault: None, .. }) if replacing => Some(package),
+            Some(Reason::DefaultDiagramOf { package, fault: None, .. }) => {
                 refused.message = format!(
                     "the diagram {id} is the default diagram of {package}; name another of its diagrams as {REPLACEMENT}, or a new one as {CREATE}, with the {EXPECTED_REVISION} the project state gives"
                 );
