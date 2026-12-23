@@ -139,6 +139,27 @@ pub fn name_text(resp: Response, words: &str) -> Response {
     resp
 }
 
+/// Gives each control recorded in the frame in progress its place in the accessibility tree, where it
+/// has a node there and no place yet. The toolkit places only what takes a click, so a screen reader
+/// would find no text, row or picture under the pointer (AR-1016). Called as the frame ends, once
+/// everything is drawn and recorded; it makes no node of its own.
+pub fn place_recorded(ctx: &egui::Context, reg: &Registry) {
+    if !ctx.has_accesskit_node(egui::accesskit_root_id()) {
+        return;
+    }
+    for entry in &reg.current {
+        let id = egui_id(&entry.id);
+        if ctx.has_accesskit_node(id) {
+            let [x0, y0, x1, y1] = entry.rect;
+            ctx.accesskit_node_builder(id, |node| {
+                if node.bounds().is_none() {
+                    node.set_bounds(bounds(Rect::from_min_max(egui::pos2(x0, y0), egui::pos2(x1, y1))));
+                }
+            });
+        }
+    }
+}
+
 /// `rect` as assistive technology takes it. The toolkit gives a shape that takes no click no place of
 /// its own, so a screen reader would find nothing under the pointer there.
 fn bounds(rect: Rect) -> egui::accesskit::Rect {

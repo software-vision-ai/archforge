@@ -85,7 +85,8 @@ pub fn said(h: &Harness<'static, Shell>, id: &str) -> Option<(String, bool, Stri
 
 /// The controls of the last frame that a screen reader finds and cannot say, each by its automation
 /// id, or by its role and place where the shell records none: what takes the focus or a click in the
-/// accessibility tree, or is recorded and in it, and has no name.
+/// accessibility tree, or is recorded and in it, and has no name. A recorded one in the tree without
+/// a place on the screen is among them too: a screen reader finds nothing under the pointer there.
 ///
 /// Three things without a name are none of these: a surface the shell keeps from a screen reader, such
 /// as a dialog's veil ([`widgets::unspoken`]), as long as it is no recorded control; the toolkit's own
@@ -102,6 +103,9 @@ pub fn unnamed(h: &Harness<'static, Shell>) -> Vec<String> {
         let (data, id) = (node.data(), recorded.get(&node.locate().0));
         let reached = !node.is_hidden() && (data.supports_action(Action::Focus) || data.supports_action(Action::Click));
         let empty_text = id.is_none() && node.role() == Role::Label && data.bounds().is_some_and(|b| b.width() <= 0.0);
+        if let Some(id) = id.filter(|_| !node.is_hidden() && data.bounds().is_none()) {
+            found.push(format!("{id}, nowhere on the screen"));
+        }
         if (id.is_none() && !reached) || name_of(&node).is_some() || node.role() == Role::ScrollBar || empty_text {
             continue;
         }
