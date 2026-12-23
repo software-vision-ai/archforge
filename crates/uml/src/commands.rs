@@ -840,15 +840,19 @@ pub fn relationships_going(store: &Store, objs: &[Obj]) -> Vec<Obj> {
 }
 
 /// Every classifier inside a package, at any depth, those nested in its classifiers among them
-/// (AR-132).
+/// (AR-132), each package's before those of the packages it holds. A seen-set ends the walk in a loop
+/// of packages, which only a damaged store holds (AR-750).
 pub(crate) fn classifiers_within(store: &Store, pkg: Obj) -> Vec<Obj> {
-    let mut out = Vec::new();
-    for c in classifiers(store, pkg) {
-        out.push(c);
-        out.extend(crate::nesting::nested_within(store, c));
-    }
-    for sub in subpackages(store, pkg) {
-        out.extend(classifiers_within(store, sub));
+    let (mut out, mut stack, mut seen) = (Vec::new(), vec![pkg], std::collections::BTreeSet::new());
+    while let Some(p) = stack.pop() {
+        if !seen.insert(p) {
+            continue;
+        }
+        for c in classifiers(store, p) {
+            out.push(c);
+            out.extend(crate::nesting::nested_within(store, c));
+        }
+        stack.extend(subpackages(store, p).into_iter().rev());
     }
     out
 }
