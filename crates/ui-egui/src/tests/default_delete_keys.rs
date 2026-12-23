@@ -70,7 +70,7 @@ fn read_as(h: &Harness<'static, Shell>, label: &str) -> (egui::accesskit::Role, 
 /// confirming, also once Confirm is on; Escape closes the menu, the next Escape
 /// the dialog; Enter on Confirm runs it. Until then the canvas and the rows behind get nothing:
 /// the revision, the undo step, the selection and the canvas's keys stay as they were. Each stop
-/// has its accessible name and role: the select its label and value, as a combo box open or shut
+/// has its accessible name and role: the select its label and value, as a button open or shut
 /// with its menu, the name field its label, and the buttons their words (AR-656).
 #[test]
 fn the_default_deletion_dialog_keeps_the_keyboard_key_by_key() {
@@ -83,8 +83,8 @@ fn the_default_deletion_dialog_keeps_the_keyboard_key_by_key() {
         key(&mut h, Key::Delete, Modifiers::NONE);
         assert!(h.state().diagrams.delete.is_some(), "{theme:?}: Delete on the default's row opens the dialog");
         assert_eq!(focused(&h).as_deref(), Some(delete_default("replacement").as_str()), "{theme:?}: the select has it");
-        use egui::accesskit::Role::{Button, ComboBox, TextInput};
-        assert_eq!(read_as(&h, "Replacement: Choose a diagram"), (ComboBox, Some(false)), "{theme:?}");
+        use egui::accesskit::Role::{Button, TextInput};
+        assert_eq!(read_as(&h, "Replacement: Choose a diagram"), (Button, Some(false)), "{theme:?}");
         assert_eq!(read_as(&h, "Cancel deletion"), (Button, None), "{theme:?}");
         assert_eq!(read_as(&h, "Replace default and delete diagram"), (Button, None), "{theme:?}");
         let tab = Modifiers::NONE;
@@ -99,7 +99,7 @@ fn the_default_deletion_dialog_keeps_the_keyboard_key_by_key() {
         // Enter opens the menu, the arrow reaches Sales details and Enter picks it, confirming nothing.
         assert_eq!(press(&mut h, Key::Enter, Modifiers::NONE), None, "{theme:?}: the open menu holds the keys");
         assert!(h.state().panels.menu.is_some(), "{theme:?}: Enter opens the menu");
-        assert_eq!(read_as(&h, "Replacement: Choose a diagram"), (ComboBox, Some(true)), "{theme:?}: read as open");
+        assert_eq!(read_as(&h, "Replacement: Choose a diagram"), (Button, Some(true)), "{theme:?}: read as open");
         key(&mut h, Key::ArrowDown, Modifiers::NONE);
         key(&mut h, Key::Enter, Modifiers::NONE);
         let open = h.state().diagrams.delete.clone().expect("Enter in the menu keeps the dialog");
@@ -132,7 +132,7 @@ fn the_default_deletion_dialog_keeps_the_keyboard_key_by_key() {
         key(&mut h, Key::Enter, Modifiers::NONE);
         assert_eq!(focused(&h).as_deref(), Some(delete_default("newName").as_str()), "{theme:?}: the name field has it");
         assert_eq!(read_as(&h, "New diagram name"), (TextInput, None), "{theme:?}");
-        assert_eq!(read_as(&h, "Replacement: Create empty replacement…"), (ComboBox, Some(false)), "{theme:?}");
+        assert_eq!(read_as(&h, "Replacement: Create empty replacement…"), (Button, Some(false)), "{theme:?}");
         assert_eq!(walked(&mut h, &[tab, tab, tab, back]), on(&["cancel", "replacement", "newName", "replacement"]), "{theme:?}");
         assert_eq!(walked(&mut h, &[tab]), on(&["newName"]), "{theme:?}");
         h.event(egui::Event::Text("Sales 2".into()));
@@ -170,4 +170,32 @@ fn the_default_deletion_dialogs_actions_stay_in_a_narrow_window() {
             assert_eq!(focused(&h).as_deref(), Some(delete_default(part).as_str()), "{theme:?}");
         }
     }
+}
+
+/// A screen reader's request to open a select or a title of the menu bar opens it, and one to close
+/// it closes it: Windows offers these in place of a press for what says whether it is open (AR-1021).
+#[test]
+fn a_request_to_open_or_to_close_presses_what_says_whether_it_is_open() {
+    use egui::accesskit::{Action, ActionRequest, TreeId};
+    let ask = |h: &mut Harness<'static, Shell>, id: &str, action| {
+        let request = ActionRequest { action, target_tree: TreeId::ROOT, target_node: crate::widgets::egui_id(id).accesskit_id(), data: None };
+        h.input_mut().events.push(egui::Event::AccessKitActionRequest(request));
+        h.run();
+    };
+    let (mut h, [sales, ..]) = behind_the_dialog(ThemeKind::Light);
+    h.state_mut().in_window_menu = true;
+    h.run();
+    let title = |h: &Harness<'static, Shell>| h.state().menu_bar.open;
+    ask(&mut h, "strip.menu.file", Action::Expand);
+    assert_eq!(title(&h), Some("file"));
+    ask(&mut h, "strip.menu.file", Action::Collapse);
+    assert_eq!(title(&h), None);
+    focus_on(&mut h, &format!("workspace.diagrams.row.{sales}"));
+    key(&mut h, Key::Delete, Modifiers::NONE);
+    let select = delete_default("replacement");
+    let open = |h: &Harness<'static, Shell>| h.state().panels.menu.is_some();
+    ask(&mut h, &select, Action::Expand);
+    assert!(open(&h), "the select opens");
+    ask(&mut h, &select, Action::Collapse);
+    assert!(!open(&h), "and closes");
 }

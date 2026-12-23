@@ -227,6 +227,16 @@ pub fn say(ui: &Ui, id: &str, area: Rect, words: &str, heading: Option<usize>) {
     });
 }
 
+/// Has a screen reader say whether the tab `resp` is the one shown (AR-1021).
+pub fn say_shown(resp: &Response, on: bool) {
+    resp.ctx.accesskit_node_builder(resp.id, |node| node.set_selected(on));
+}
+
+/// Has a screen reader say whether the switch, the check or the choice `resp` is on (AR-1021).
+pub fn say_on(resp: &Response, on: bool) {
+    resp.ctx.accesskit_node_builder(resp.id, |node| node.set_toggled(on.into()));
+}
+
 /// Has a screen reader say `words`, what a card shows under its name, as the description of `resp`,
 /// before why it is off, if it is.
 pub fn describe(resp: &Response, words: &str) {

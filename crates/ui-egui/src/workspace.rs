@@ -250,6 +250,7 @@ pub(crate) fn project_tabs(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rec
     // Home, a tab like the projects': tinted while it is shown.
     let home = Rect::from_min_size(pos2(start, mid - 14.0), vec2(home_w, 28.0));
     let home_resp = control(shell, ui, "workspace.header.home", "tab", home, true).on_hover_text(tr("Home"));
+    crate::widgets::say_shown(&home_resp, home_on);
     if home_on {
         paint.rect_filled(home, 7.0, p.accent_tint);
     } else if home_resp.hovered() {
@@ -286,6 +287,7 @@ pub(crate) fn project_tabs(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rec
         };
         let chip = Rect::from_min_size(pos2(x, mid - 14.0), vec2(chip_w, 28.0));
         let resp = control(shell, ui, &format!("workspace.header.project.{i}"), "tab", chip, true).on_hover_text(name.clone());
+        crate::widgets::say_shown(&resp, *on);
         if as_icon {
             if *on {
                 paint.rect_filled(chip, 7.0, p.accent_tint);
@@ -364,6 +366,7 @@ fn activity_rail(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
         let words = if *which == Explorer::SourceControl { crate::versions::rail_words(shell.versions.working) } else { tr(title) };
         let resp = control(shell, ui, &format!("workspace.explorers.{id}"), "tab", button, true).on_hover_text(&words);
         let _ = resp.clone().accessible_name(&words);
+        crate::widgets::say_shown(&resp, on);
         if resp.clicked() {
             shell.state.rail_explorer(*which);
         }
@@ -508,7 +511,9 @@ fn right_rail(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
             (false, _) => p.text_secondary,
         };
         ux::icon_in(paint, Rect::from_center_size(button.center(), Vec2::splat(18.0)), icon, ink);
-        if control(shell, ui, &format!("workspace.panels.{id}"), "tab", button, true).on_hover_text(tr(title)).clicked() {
+        let resp = control(shell, ui, &format!("workspace.panels.{id}"), "tab", button, true).on_hover_text(tr(title));
+        crate::widgets::say_shown(&resp, on);
+        if resp.clicked() {
             shell.state.rail_panel(*which);
         }
     }

@@ -36,8 +36,10 @@ fn end(i: usize) -> String {
 
 /// The ends' selects as assistive technology reads them, `father: don : Person`.
 fn read(h: &Panel) -> Vec<String> {
-    let selects = h.get_all_by_role(egui::accesskit::Role::ComboBox);
-    selects.map(|n| n.accesskit_node().label().unwrap_or_default()).collect()
+    let selects =
+        h.state().registry.entries().iter().filter(|e| e.kind == "select").map(|e| archforge_shell_api::widgets::egui_id(&e.id).accesskit_id());
+    let node = |id| h.root().children_recursive().find(|n| n.accesskit_node().locate().0 == id);
+    selects.filter_map(node).map(|n| n.accesskit_node().label().unwrap_or_default()).collect()
 }
 
 /// The rows of the open list of the end `i`, each by its object's name in `made`.
