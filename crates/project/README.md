@@ -10,8 +10,9 @@ never depends on it.
 **Binding rules.** A name follows `archforge-names`. A creation validates first, keeps a marker
 file until it is finished, and undoes itself on failure, removing the new folder only while it is
 still the one it made (same identity, marker or empty). A folder from elsewhere is never trusted:
-others may not write to it, its own `.dolt` may hold nothing but a server lock, and its settings are
-read with a cap on rows, keys and values; anything unexpected is refused, never changed.
+others may not write to it, its own `.dolt` may hold nothing but what Dolt's server leaves there (its
+lock, a lock it was killed while writing, and the folder `tmp` with its own temporary files), and its
+settings are read with a cap on rows, keys and values; anything unexpected is refused, never changed.
 
 
 The model's tables are the notations' generated storage, composed by `archforge-notations`;
@@ -101,8 +102,8 @@ model.
 | `FORMAT`, `EXTENSION`, `DATABASE`, `MARKER` | the format written and read, the folder's extension, the database, the unfinished marker |
 | `Error` | one enum; every variant names the value it is about |
 
-**Tests.** `tests/project.rs`, `tests/model.rs` and `tests/chat.rs` (the conversations) against a real dolt 2.6 or later, measured on macOS; the Linux and
-Windows runs are still to be done.
+**Tests.** `tests/project.rs`, `tests/model.rs` and `tests/chat.rs` (the conversations) against a real dolt 2.6 or later. They run on macOS and Linux;
+the Windows run is still to be done.
 
 **Non-goals.** The Open screen and the recent list; the chat panel and the agent runtimes' private
 folders.
