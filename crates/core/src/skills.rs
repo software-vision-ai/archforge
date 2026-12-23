@@ -35,6 +35,17 @@ pub const CATEGORIES: &[&str] = &["text", "number", "date", "boolean", "binary"]
 pub const NO_MODEL: &str = "The project has no model root yet.";
 pub const NO_SKILLS: &str = "There is no skill yet.";
 
+/// An element's type as a skill's type pattern reads it (AR-1009).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TypeNames {
+    /// The type's own name, which an exact pattern names: a built-in type's, or that of a type the
+    /// model defines.
+    pub name: String,
+    /// The built-in type whose category counts: the same one, the one a type of the model is based
+    /// on, or empty for a type based on none.
+    pub built_in: String,
+}
+
 /// What a notation declares about skills: which of its elements may carry one, which kinds a
 /// skill may aim at, and where a column's type is read from.
 pub trait SkillHost: View<Store> {
@@ -51,8 +62,10 @@ pub trait SkillHost: View<Store> {
     fn aim_only_kinds(&self) -> Vec<ClassId> {
         Vec::new()
     }
-    /// The classes whose elements have a type a pattern can match, each with the property holding it.
-    fn typed_classes(&self) -> Vec<(ClassId, PropId)>;
+    /// The classes whose elements have a type a pattern can match.
+    fn typed_classes(&self) -> Vec<ClassId>;
+    /// The type of `element`, of one of those classes, as a pattern reads it.
+    fn type_of(&self, store: &Store, element: Obj) -> TypeNames;
     /// Why `element`, of a subject or kind class, still carries no skill and is aimed at by none,
     /// when it does not: in UML an association's end is a property but no attribute.
     fn skill_problem(&self, store: &Store, element: Obj) -> Option<&'static str> {
@@ -318,10 +331,12 @@ pub fn aims_at<V: SkillHost>(view: &V, store: &Store, s: Obj, element: Obj) -> b
     if pattern.is_empty() {
         return true;
     }
-    match view.typed_classes().into_iter().find(|(typed, _)| store.universe().conforms(class, TypeRef::Class(*typed))) {
-        Some((_, prop)) => type_matches(&pattern, &string_of(store, element, prop)),
-        None => false,
+    if !view.typed_classes().into_iter().any(|typed| universe.conforms(class, TypeRef::Class(typed))) {
+        return false;
     }
+    let ty = view.type_of(store, element);
+    let category = CATEGORIES.contains(&pattern.trim().to_lowercase().as_str());
+    type_matches(&pattern, if category { &ty.built_in } else { &ty.name })
 }
 
 /// How specific a skill's target is: nothing named, a kind, a kind with a type.
@@ -562,10 +577,10 @@ fn target_params<V: SkillHost>(view: &V, store: &Store, p: &Params, subject: Opt
         return Err(refuse("type_pattern", format!("the type pattern {problem}")).because(problem.reason));
     }
     let typed = view.typed_classes();
-    if typed.iter().any(|(c, _)| c == class) {
+    if typed.contains(class) {
         return Ok((Some(key), Some(pattern)));
     }
-    let words: Vec<&str> = typed.iter().filter_map(|(c, _)| kinds.iter().find(|(k, _)| k == c)).map(|(_, w)| *w).collect();
+    let words: Vec<&str> = typed.iter().filter_map(|c| kinds.iter().find(|(k, _)| k == c)).map(|(_, w)| *w).collect();
     if words.is_empty() {
         return Err(refuse("type_pattern", "no kind a skill here aims at can name a type"));
     }

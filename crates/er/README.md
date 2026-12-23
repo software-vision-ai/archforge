@@ -177,7 +177,7 @@ minimum, maximum, cycle, ownedBy) and `View` (name, query, materialized).
 | Item | Signature |
 |---|---|
 | `registry` | `pub fn registry() -> Result<Arc<Registry<Store, ProjectView>>, String>`: ER alone: the edit area, the shared element commands, the ER commands, the diagram commands and the skill commands |
-| `Session`, `ErNotation`, `ALONE` | `Session<Store, ProjectView>`; ER as a `Notation`: its diagrams, where skills sit (a schema, an entity or an attribute; aimed at every table, relationship or column below; a column skill may name a type, `attribute::TYPE`), and its `remove` and `describe`; the notations of a project of ER alone |
+| `Session`, `ErNotation`, `ALONE` | `Session<Store, ProjectView>`; ER as a `Notation`: its diagrams, where skills sit (a schema, an entity or an attribute; aimed at every table, relationship or column below; a column skill may name a type, which is the column's own type name or the name of the enum type or domain it takes), and its `remove` and `describe`; the notations of a project of ER alone |
 | `DIAGRAM_KIND`, `ENTITY_SIZE` | `"er"`; an entity node's default size |
 | `session_alone` | `pub fn session_alone(name: &str, ids: Box<dyn FnMut() -> Uuid + Send>) -> Result<Session, String>`: a session over ER alone (with the core and the diagrams) and a Model root named `name`, for ER's tests and tools; a project's session is `archforge-notations`'s |
 | `universe_with`, `slabs`, `store`, `storage` | a universe of the shared core, the diagram metamodel, ER and others; the slabs of the three; a store over them; their tables |
