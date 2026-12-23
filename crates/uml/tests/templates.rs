@@ -925,6 +925,38 @@ fn removing_what_a_binding_names_is_refused_or_takes_the_binding_along() {
     assert!(!alive(&s, &b) && alive(&s, &order_repo));
 }
 
+/// A classifier a binding uses only as a parameter's default is refused too, naming the binding, which
+/// would be left without an argument; it goes once the binding has one of its own, or with the
+/// binding, the template or the parameter (AR-1012).
+#[test]
+fn removing_the_default_a_binding_relies_on_is_refused() {
+    let (mut s, shop, t, _key, order_repo) = templated();
+    let class = |s: &mut S, name: &str| run(s, "uml.class.add", json!({ "package": shop.shop, "name": name }));
+    let (fallback, holder) = (class(&mut s, "Fallback"), class(&mut s, "Holder"));
+    let inside = run(&mut s, "uml.nested.add", json!({ "owner": holder, "kind": "class", "name": "Inside" }));
+    let v = run(&mut s, "uml.template-parameter.add", json!({ "classifier": shop.repository, "name": "V", "default": fallback }));
+    // No binding relies on it yet: the default goes, as before.
+    one_step(&mut s, "element.remove", json!({ "ids": [fallback] }));
+    s.undo().unwrap();
+    let b = run(&mut s, "uml.template-binding.add", json!({ "bound": order_repo, "template": shop.repository, "arguments": { "T": shop.order } }));
+    let e = refused(&mut s, "element.remove", json!({ "ids": [fallback] }));
+    assert!(e.contains("OrderRepository binds Repository with V -> Fallback, the default of V; give V another default"), "{e}");
+    assert!(e.contains(&b), "the binding named: {e}");
+    for with in [&order_repo, &b, &shop.repository, &v] {
+        one_step(&mut s, "element.remove", json!({ "ids": [fallback, with] }));
+        assert!(!alive(&s, &fallback) && !alive(&s, with));
+        s.undo().unwrap();
+    }
+    // One nested in a class that goes is held to the same.
+    run(&mut s, "uml.template-parameter.set", json!({ "parameter": v, "default": inside }));
+    let e = refused(&mut s, "element.remove", json!({ "ids": [holder] }));
+    assert!(e.contains("V -> Inside, the default of V"), "{e}");
+    run(&mut s, "uml.template-binding.set", json!({ "binding": b, "arguments": { "V": shop.order } }));
+    one_step(&mut s, "element.remove", json!({ "ids": [holder] }));
+    assert_eq!(label(&s, &b), "\u{ab}bind\u{bb} <T -> Order, Key -> Integer, V -> Order>");
+    assert!(!alive(&s, &inside) && alive(&s, &t));
+}
+
 /// A binding and its substitutions saved as rows read back identical, and the binding reads the
 /// same in the session over them.
 #[test]

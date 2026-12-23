@@ -1278,8 +1278,9 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   a cycle of bindings are refused. Show it on a UML structure diagram with `diagram_connect` and its text
   with `diagram_label` (`kind` name). `uml_relationship_reconnect` moves its source to another
   bound element, or its target to another template whose parameters all have defaults.
-  `element_remove` removes it with its substitutions; a classifier a binding uses as an argument is
-  refused, naming the binding, until that binding changes or goes; removing the bound element or
+  `element_remove` removes it with its substitutions; a classifier a binding uses as an argument,
+  or as the default of a parameter it gives none, is refused, naming the binding, until that changes
+  or the binding goes; removing the bound element or
   the template takes the binding along.
 - **N-ary associations**: `uml_association_add_nary` joins three to 32 classes or interfaces in one
   association (`classes`, in order; a class given twice has two ends), each end named after its
