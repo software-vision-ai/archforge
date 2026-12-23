@@ -7,7 +7,7 @@
 //! key's columns come and go with the switch in one undo step.
 
 use archforge_er::{Cardinality, Deferrability, MatchType, ReferentialAction};
-use archforge_mof::{Obj, Store, Uuid, Value};
+use archforge_mof::{Obj, Store, Uuid, Value, same_name};
 use egui::{Rect, Stroke, StrokeKind, Vec2, pos2, vec2};
 use serde_json::json;
 
@@ -301,7 +301,8 @@ fn fk_view(store: &Store, rel: &Rel, fk: &Fk, open_pair: Option<usize>, child_na
         key_columns.iter().enumerate().map(|(i, kc)| (name(store, *kc), fk.columns.get(i).map(|c| name(store, *c)).unwrap_or_default())).collect();
     let pair_menu = open_pair.and_then(|i| {
         let kc = *key_columns.get(i)?;
-        let wanted = archforge_er::rules::type_display(store, kc);
+        // Compared as `er.foreign-key` compares them: without a length, and a domain by its base type.
+        let wanted = archforge_er::rules::type_of(store, kc);
         let current = fk.columns.get(i).copied();
         let mut items = Vec::new();
         let mut targets = Vec::new();
@@ -314,7 +315,7 @@ fn fk_view(store: &Store, rel: &Rel, fk: &Fk, open_pair: Option<usize>, child_na
                 continue;
             }
             let ty = archforge_er::rules::type_display(store, c);
-            let same = ty.eq_ignore_ascii_case(&wanted);
+            let same = same_name(&archforge_er::rules::type_of(store, c), &wanted);
             items.push(Item {
                 label: name(store, c),
                 detail: if same { ty } else { fmt(&tr("{type} · type differs"), &[("type", &ty)]) },

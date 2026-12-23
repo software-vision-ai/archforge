@@ -15,7 +15,7 @@
 //! a name another literal of the enumeration has, whatever the case, is refused in the user's
 //! words before anything is written.
 
-use archforge_mof::{Obj, PropId, Store, TypeRef, Uuid, Value};
+use archforge_mof::{Obj, PropId, Store, TypeRef, Uuid, Value, same_name};
 use archforge_uml::members::{BUILT_IN, attributes, operations, parameters};
 use egui::{Rect, Stroke, StrokeKind, pos2, vec2};
 use serde_json::json;
@@ -1043,7 +1043,7 @@ pub fn type_notes(store: &Store, choices: &[(String, String)]) -> Vec<Vec<String
         .collect()
 }
 
-/// Every type named `name`, ignoring case, as the commands take it: the built-in type of that
+/// Every type named `name`, whatever the case of any letter, as the commands take it: the built-in type of that
 /// name, and each of the model's own types, whichever package holds it. Typed where several share
 /// the name, it is refused and the menu, which tells them apart, picks one: a built-in type is
 /// never taken for one of the model's own nor one of those for it. Inside a template, `within`, its
@@ -1058,11 +1058,11 @@ pub(crate) fn types_named(store: &Store, name: &str, within: Option<Obj>) -> Vec
             })
         })
         .filter(|t| !built_in(store, *t) && !archforge_uml::templates::is_parameter_element(store, *t))
-        .filter(|t| self::name(store, *t).eq_ignore_ascii_case(name))
+        .filter(|t| same_name(&self::name(store, *t), name))
         .filter(|t| !archforge_uml::profiles::is_stereotype(store, *t) && !archforge_uml::profiles::in_library(store, *t))
         .filter_map(|t| store.uuid(t).ok().map(|u| u.to_string()));
-    let builtin = BUILT_IN.iter().find(|b| b.eq_ignore_ascii_case(name)).map(|b| b.to_string());
-    let params = parameter_types(store, within).into_iter().filter(|(n, _)| n.eq_ignore_ascii_case(name)).map(|(_, id)| id);
+    let builtin = BUILT_IN.iter().find(|b| same_name(b, name)).map(|b| b.to_string());
+    let params = parameter_types(store, within).into_iter().filter(|(n, _)| same_name(n, name)).map(|(_, id)| id);
     params.chain(builtin).chain(own).collect()
 }
 
