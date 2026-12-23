@@ -384,3 +384,49 @@ fn the_stereotype_picker_filter_ignores_capitals_and_accents() {
         }
     }
 }
+
+/// The editor of a row under a stereotype's Extends or a package's Applied profiles ends with its
+/// row, however that goes, and stays while the row does (AR-1027).
+#[test]
+fn an_editor_under_extends_or_applied_profiles_ends_with_its_row() {
+    use serde_json::json;
+    let run = |h: &mut Harness<'static, Shell>, command: &str, params: serde_json::Value| {
+        let done = archforge_ui_egui::testing::run(h.state_mut(), command, params).unwrap();
+        h.run();
+        done["id"].as_str().unwrap_or_default().to_string()
+    };
+    let edit = |h: &mut Harness<'static, Shell>, owner: &str, target: &str| {
+        run(h, "view.select", json!({ "ids": [owner] }));
+        h.state_mut().state.show_panel(archforge_shell_api::state::Panel::Properties);
+        let owner = archforge_mof::Uuid::parse(owner).unwrap();
+        uml_of_mut(h.state_mut()).profile_edit =
+            Some(uml_profiles::ProfileEdit { owner, target: Some(target.into()), choice: target.into(), opened: true });
+        h.run();
+    };
+    let open = |h: &Harness<'static, Shell>| uml_of(h.state()).profile_edit.is_some();
+    let undo = |h: &mut Harness<'static, Shell>| {
+        h.state_mut().session.as_mut().unwrap().undo().unwrap();
+        h.run();
+    };
+    let mut h = workspace_harness(ThemeKind::Light, egui::vec2(1600.0, 1000.0));
+    let web = run(&mut h, "uml.profile.add", json!({ "name": "Web" }));
+    let page = run(&mut h, "uml.stereotype.add", json!({ "profile": web, "name": "page", "extends": ["Class"] }));
+    let shop = run(&mut h, "uml.package.add", json!({ "name": "Shop" }));
+
+    run(&mut h, "uml.stereotype.set", json!({ "stereotype": page, "extends": ["Class", "Interface"] }));
+    edit(&mut h, &page, "Interface");
+    run(&mut h, "uml.stereotype.set", json!({ "stereotype": page, "name": "screen" }));
+    assert!(open(&h), "another change of the stereotype");
+    undo(&mut h);
+    assert!(open(&h), "and its undo");
+    undo(&mut h);
+    assert!(!open(&h), "the extension undone");
+
+    run(&mut h, "uml.profile.apply", json!({ "package": shop, "profile": web }));
+    edit(&mut h, &shop, &web);
+    run(&mut h, "uml.package.rename", json!({ "package": shop, "name": "Store" }));
+    assert!(open(&h), "another change of the package");
+    undo(&mut h);
+    undo(&mut h);
+    assert!(!open(&h), "the application undone");
+}
