@@ -798,13 +798,13 @@ fn a_package_dragged_onto_a_package_or_the_path_bar_only_moves_and_changes_owner
         assert_eq!(h.state().explorer.notice.as_deref(), Some(said), "{theme:?}");
         assert_eq!(history(&h), was, "{theme:?}: history untouched");
         h.state_mut().state.language = "en".into();
-        h.state_mut().explorer.notice = None;
         h.run();
         // Onto Billing's row: moved, its cards kept with their owner lines, none on Billing's diagram.
         let (from, target) =
             (rect_of(&h, &format!("workspace.explorer.row.{sales}")).center(), rect_of(&h, &format!("workspace.explorer.row.{billing}")).center());
         drag(&mut h, from, target);
         assert_eq!(parent(&h, sales).as_deref(), Some("Billing"), "{theme:?}: moved in Models");
+        assert_eq!(h.state().explorer.notice, None, "{theme:?}: the refusal goes with the drop (AR-1013)");
         assert_eq!(h.state().session.as_ref().unwrap().undo_label(), Some("Move package"), "{theme:?}: one step");
         assert_eq!(h.state().canvas.toast.as_ref().map(|t| t.text.as_str()), Some("Sales moved into Billing"), "{theme:?}");
         lines_say(&mut h, "Commerce platform › Billing");

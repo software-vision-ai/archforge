@@ -61,6 +61,8 @@ pub struct State {
     pub focused: bool,
     /// The last refusal of an add or a removal, shown under the tree until the next action.
     pub notice: Option<String>,
+    /// Whether the last frame drew Models, so a refusal is said where it can be read.
+    pub(crate) drawn: bool,
     /// A row being dragged towards the canvas, and where one was let go this frame, for the
     /// canvas to place (slice S7).
     pub dragging: Option<Uuid>,
@@ -107,10 +109,11 @@ fn listed(shell: &mut Shell) -> Option<Arc<Listed>> {
 /// A tree's scroll: how far its rows are moved up, and the row last brought into view, so a row
 /// newly selected (by the keys, on the canvas or in Properties) is shown once, and the wheel is
 /// free again after; and, for a tree whose rows take the keyboard, what had it when the tree last
-/// drew (AR-478).
+/// drew (AR-478); and how much of the tree showed then.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct TreeScroll {
     pub offset: f32,
+    view: f32,
     pub followed: Option<Uuid>,
     pub held: Option<egui::Id>,
 }
@@ -216,6 +219,7 @@ pub(crate) fn scroll_tree(
     state: &mut TreeScroll,
 ) -> f32 {
     let view = tree_view(tree, first, pitch);
+    let was = std::mem::replace(&mut state.view, view);
     let content = rows as f32 * pitch + tail;
     let room = (content - view).max(0.0);
     if wheel && ui.rect_contains_pointer(tree) {
@@ -225,6 +229,10 @@ pub(crate) fn scroll_tree(
     match follow {
         Some((i, id)) if state.followed != Some(id) => {
             state.followed = Some(id);
+            into_view(state, i, pitch, view);
+        }
+        // The tree got shorter, as over a refusal: the selected row, when any of it showed, still does.
+        Some((i, _)) if view < was && i as f32 * pitch < state.offset + was && (i + 1) as f32 * pitch > state.offset => {
             into_view(state, i, pitch, view);
         }
         Some(_) => {}
@@ -341,13 +349,71 @@ fn select(shell: &mut Shell, id: Option<Uuid>) {
     let _ = run(shell, "view.select", json!({ "ids": ids }));
 }
 
+/// Says why something was refused: at the foot of Models, or over the canvas while Models is not
+/// drawn, as when the canvas's own Delete from the model is refused with the explorer folded away.
+fn refuse(shell: &mut Shell, why: String) {
+    if shell.explorer.drawn {
+        shell.explorer.notice = Some(why);
+    } else {
+        shell.canvas.notice = Some(why);
+    }
+}
+
+/// Takes back what [`refuse`] said, wherever it said it, as the next add, removal or drop starts.
+fn hush(shell: &mut Shell) {
+    shell.explorer.notice = None;
+    shell.canvas.notice = None;
+}
+
+/// Draws `words`, why something was refused, at the foot of an explorer's `tree` and has a screen
+/// reader say them as the status `id`: wrapped to as many lines as they need, so what to do about it
+/// can be read, and cut only where the tree would keep no whole row of `pitch`. Gives the tree what
+/// is above them.
+pub(crate) fn refusal_at_foot(
+    ui: &egui::Ui,
+    p: &Palette,
+    reg: &mut widgets::Registry,
+    id: &str,
+    words: Option<&str>,
+    tree: Rect,
+    pitch: f32,
+) -> Rect {
+    let Some(words) = words else { return tree };
+    let lines = |n: usize| refusal_lines(ui, p, words, tree, n);
+    let whole = lines(usize::MAX);
+    let room = refusal_room(tree, pitch);
+    let line = whole.size().y / whole.rows.len().max(1) as f32;
+    let words_drawn = if whole.size().y > room { lines(((room / line).floor() as usize).max(1)) } else { whole };
+    let area = Rect::from_min_size(pos2(tree.left() + 16.0, tree.bottom() - 12.0 - words_drawn.size().y), words_drawn.size());
+    ui.painter().galley(area.min, words_drawn, p.amber.into());
+    widgets::announce(ui, reg, id, area, words);
+    tree.with_max_y(area.top() - 8.0)
+}
+
+/// Whether [`refusal_at_foot`] says `words` whole at the foot of `tree` with `rows` of its rows, each
+/// of `pitch`, left above them.
+pub(crate) fn refusal_fits(ui: &egui::Ui, p: &Palette, words: &str, tree: Rect, pitch: f32, rows: f32) -> bool {
+    refusal_lines(ui, p, words, tree, usize::MAX).size().y <= refusal_room(tree, pitch * rows)
+}
+
+/// A refusal's `words` as [`refusal_at_foot`] wraps them for `tree`, in `n` lines at most.
+fn refusal_lines(ui: &egui::Ui, p: &Palette, words: &str, tree: Rect, n: usize) -> std::sync::Arc<egui::Galley> {
+    ux::galley_rows(ui.painter(), words, types::CAPTION, p.amber, Some((tree.width() - 32.0).max(0.0)), n)
+}
+
+/// How tall a refusal at the foot of `tree` may be with `rows` of height left above it: the tree
+/// starts 12 above its first row and keeps 8 below its last (`tree_view`).
+fn refusal_room(tree: Rect, rows: f32) -> f32 {
+    tree.height() - (12.0 + rows + 8.0) - 20.0
+}
+
 /// Adds what the offer `key` names at the selection with a fresh default name, selects it and
 /// opens its name for typing; the rows it sits under open, and the filter goes, so it is listed.
 pub fn add(shell: &mut Shell, key: &str) {
     if shell.explorer.rename.is_some() {
         commit_rename(shell);
     }
-    shell.explorer.notice = None;
+    hush(shell);
     let Some(session) = shell.session.as_ref() else { return };
     let sel = selected(shell);
     let Some(ui) = offers(shell.notation_uis, session.doc(), sel).into_iter().find(|(_, o)| o.key == key).map(|(ui, _)| ui) else { return };
@@ -360,7 +426,7 @@ pub fn add(shell: &mut Shell, key: &str) {
             shell.explorer.rename = Some(Rename::new(id, name, true));
             shell.explorer.focused = true;
         }
-        Some(Err(e)) => shell.explorer.notice = Some(e),
+        Some(Err(e)) => refuse(shell, e),
     }
 }
 
@@ -419,7 +485,7 @@ pub fn remove_selection(shell: &mut Shell) {
     if shell.looking_only() {
         return;
     }
-    shell.explorer.notice = None;
+    hush(shell);
     let Some(obj) = selected(shell) else { return };
     let Some(session) = shell.session.as_ref() else { return };
     let store = session.doc();
@@ -432,7 +498,7 @@ pub fn remove_selection(shell: &mut Shell) {
     // What its notation keeps (an element that holds what the notation itself needs) is said, not
     // removed.
     if let Some(why) = ui.and_then(|u| u.remove_refusal(shell.notation_uis, store, obj)) {
-        shell.explorer.notice = Some(why);
+        refuse(shell, why);
         return;
     }
     // What goes with it, as its notation says it: removing it is never silent (AR-135).
@@ -448,7 +514,7 @@ pub fn remove_selection(shell: &mut Shell) {
                 handed_up_toast(shell, handed_up_text(&name, &to, held, &answer));
                 crate::notation_ui::say_after(shell, removal.after, &name);
             }
-            Err(e) => shell.explorer.notice = Some(e),
+            Err(e) => refuse(shell, e),
         }
         return;
     }
@@ -460,7 +526,7 @@ pub fn remove_selection(shell: &mut Shell) {
         let removal = crate::notation_ui::before_removal(shell.notation_uis, store, &[obj]);
         match run(shell, "element.remove", json!({ "ids": [id.to_string()] })) {
             Ok(_) => crate::notation_ui::say_after(shell, removal.after, &lead),
-            Err(e) => shell.explorer.notice = Some(e),
+            Err(e) => refuse(shell, e),
         }
         return;
     }
@@ -585,7 +651,10 @@ pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) {
     // The keys act only when no name was open at the frame's start: the Enter that commits a name
     // must not open the next one.
     let typing_at_start = shell.explorer.rename.is_some();
+    // Why something was refused, at the foot; the tree ends above it, so it covers no row.
+    let notice = shell.explorer.notice.clone();
     let tree = Rect::from_min_max(at(0.0, FIRST_ROW - 12.0), r.max);
+    let tree = refusal_at_foot(ui, p, &mut shell.registry, "workspace.explorer.notice", notice.as_deref(), tree, ROW);
     // The filter typed and the rows opened or folded this frame show in it.
     let listed = listed(shell);
     let rows = listed.as_deref().map_or(&[][..], |l| &l.rows);
@@ -674,11 +743,14 @@ pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) {
     {
         shell.explorer.dropped = None;
         let todo = row_at(at).filter(|t| t.id != dragged).and_then(|t| drop_of(shell, dragged, t));
+        if todo.is_some() {
+            hush(shell);
+        }
         // The drop runs as the target's notation runs it (as its own Properties field for the same
         // move does, AR-568).
         let out = todo.map_or(Ok(()), |(notation, cmd, params)| shell.cx(|cx| notation.run_drop(cx, cmd, params)));
         if let Err(e) = out {
-            shell.explorer.notice = Some(e);
+            refuse(shell, e);
         }
     }
     if rows.len() >= MAX_ROWS {
@@ -691,10 +763,6 @@ pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) {
             p.text_muted,
             Some((r.width() - 52.0).max(0.0)),
         );
-    }
-    if let Some(notice) = shell.explorer.notice.clone() {
-        let area = ux::text(&paint, pos2(r.left() + 16.0, r.bottom() - 40.0), &notice, types::CAPTION, p.amber, Some((r.width() - 32.0).max(0.0)));
-        widgets::announce(ui, &mut shell.registry, "workspace.explorer.notice", area, &notice);
     }
     let no_widget_has_keys = ui.memory(|m| m.focused().is_none());
     let tree_keys =
@@ -732,6 +800,10 @@ pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) {
     // A drag whose row was not drawn when the button went up has ended all the same.
     if shell.explorer.dragging.is_some() && !ui.input(|i| i.pointer.primary_down()) {
         shell.explorer.dragging = None;
+    }
+    // One said or gone since it was laid out shows in the next frame.
+    if shell.explorer.notice != notice {
+        ui.ctx().request_repaint();
     }
 }
 
@@ -1277,8 +1349,9 @@ fn context_menu(shell: &mut Shell, ui: &egui::Ui, p: &Palette) {
     shell.explorer.context = (!outside).then_some(state);
     if let Some(k) = sub_clicked.and_then(|i| inside.as_ref()?.kinds.get(i)).map(|(key, _, _)| *key) {
         shell.explorer.context = None;
+        hush(shell);
         if let Some(Err(e)) = ui_of.and_then(|u| shell.cx(|cx| u.add_inside(cx, k, obj))) {
-            shell.explorer.notice = Some(e);
+            refuse(shell, e);
         }
         return;
     }
@@ -1409,6 +1482,9 @@ fn delete_dialog_body(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, paint: 
         paint.galley(b.min + vec2(12.0, (b.height() - g.size().y) / 2.0), g, ink.into());
         if control(shell, ui, id, "button", b, true).accessible_name(label).clicked() {
             shell.explorer.delete = None;
+            if id != "workspace.explorer.delete.cancel" {
+                hush(shell);
+            }
             if primary {
                 let ids: Vec<String> = d.ids.iter().map(|i| i.to_string()).collect();
                 let removal = shell.session.as_ref().map_or_else(crate::notation_ui::Removal::default, |s| {
@@ -1426,7 +1502,7 @@ fn delete_dialog_body(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, paint: 
                         }
                         None => crate::notation_ui::say_after(shell, removal.after, &fmt(&tr("{name} deleted"), &[("name", &d.name)])),
                     },
-                    Err(e) => shell.explorer.notice = Some(e),
+                    Err(e) => refuse(shell, e),
                 }
             } else if id == "workspace.explorer.delete.unplace"
                 && let Some(node) = d.node

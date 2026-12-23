@@ -147,6 +147,7 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
         if cols.explorer.is_none() || shell.state.explorer != Explorer::Models {
             shell.explorer.focused = false;
         }
+        shell.explorer.drawn = cols.explorer.is_some() && shell.state.explorer == Explorer::Models;
         // A diagram row's menu goes with the Diagrams explorer, and its hold on the canvas's keys
         // with it (AR-644).
         if cols.explorer.is_none() || shell.state.explorer != Explorer::Diagrams {
