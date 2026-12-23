@@ -1013,15 +1013,16 @@ fn rename_field(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, field: Rect) 
 /// parent, right unfolds (the arrows plain or with Shift, never as part of a chord), Page Up and
 /// Page Down move it by the `view` that shows and Home and End to the first and the last row, or
 /// with nothing selected select the first or the last (AR-478), Enter and F2 rename, Delete
-/// removes. The tree follows the selection, and reveals the row a page key went to.
+/// removes. The tree follows the selection, and reveals the row a page key went to. Enter alone is
+/// taken, so an editor in Properties, drawn after the tree, does not apply with it too.
 fn keyboard(shell: &mut Shell, ui: &egui::Ui, rows: &[Row], selected_obj: Option<Obj>, view: f32) {
-    let (up, down, left, right, rename, delete) = ui.input(|i| {
+    let (up, down, left, right, rename, delete) = ui.input_mut(|i| {
         (
             crate::actions::plain_press(i, egui::Key::ArrowUp),
             crate::actions::plain_press(i, egui::Key::ArrowDown),
             crate::actions::plain_press(i, egui::Key::ArrowLeft),
             crate::actions::plain_press(i, egui::Key::ArrowRight),
-            i.key_pressed(egui::Key::Enter) || i.key_pressed(egui::Key::F2),
+            crate::actions::take_alone(i, egui::Key::Enter) || i.key_pressed(egui::Key::Enter) || i.key_pressed(egui::Key::F2),
             i.key_pressed(egui::Key::Delete) || i.key_pressed(egui::Key::Backspace),
         )
     });

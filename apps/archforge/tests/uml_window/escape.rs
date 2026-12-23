@@ -97,7 +97,11 @@ fn end_of_three() -> Harness<'static, Shell> {
 
 /// A stereotype's extension of Class in its editor.
 fn extension() -> Harness<'static, Shell> {
-    let mut h = workspace_harness(ThemeKind::Light, egui::vec2(1600.0, 1000.0));
+    extension_in(workspace_harness(ThemeKind::Light, egui::vec2(1600.0, 1000.0)))
+}
+
+/// [`extension`] of a stereotype made in the project of `h`.
+fn extension_in(mut h: Harness<'static, Shell>) -> Harness<'static, Shell> {
     let run = |h: &mut Harness<'static, Shell>, command: &str, params| {
         archforge_ui_egui::testing::run(h.state_mut(), command, params).unwrap()["id"].as_str().unwrap_or_default().to_string()
     };
@@ -448,4 +452,86 @@ fn shift_escape_leaves_an_open_list_as_it_is() {
     key(&mut h, Key::Escape, Modifiers::SHIFT);
     h.run_steps(2);
     assert_eq!(open(&h), (true, true));
+}
+
+/// Another metaclass picked with the mouse in the editor of a stereotype's extension, not applied.
+fn metaclass_picked(mut h: Harness<'static, Shell>) -> Harness<'static, Shell> {
+    let field = "workspace.properties.stereotype.extension.metaclass";
+    for id in [field.to_string(), format!("{field}.3")] {
+        let at = reached(&mut h, &id);
+        click(&mut h, at);
+    }
+    assert_eq!(extension_now(&h), (Some("DataType".into()), Some("Add stereotype".into())), "picked, not applied");
+    h
+}
+
+/// The metaclass picked in the open editor of an extension, and what Undo would take back.
+fn extension_now(h: &Harness<'static, Shell>) -> (Option<String>, Option<String>) {
+    let undo = h.state().session.as_ref().unwrap().undo_label().map(|l| l.to_string());
+    (uml_of(h.state()).profile_edit.as_ref().map(|e| e.choice.clone()), undo)
+}
+
+/// Enter in a field, a tree or a drawing elsewhere leaves the metaclass picked for an extension as it
+/// is, not applied; so does a chord, and a key still held down after it answered a name in Models.
+#[test]
+fn enter_elsewhere_keeps_the_extension_being_edited() {
+    let kept = (Some("DataType".to_string()), Some("Add stereotype".to_string()));
+    let mut h = metaclass_picked(extension());
+    let at = rect_of(&h, FILTER).center();
+    click(&mut h, at);
+    h.event(egui::Event::Text("p".into()));
+    h.run();
+    key(&mut h, Key::Enter, Modifiers::NONE);
+    assert_eq!(extension_now(&h), kept, "Models' filter");
+    // Back in the editor by the mouse, with nothing holding the keyboard, Enter applies.
+    let mut h = metaclass_picked(class_picked(h));
+    key(&mut h, Key::Enter, Modifiers::NONE);
+    assert_eq!(extension_now(&h), (None, Some("Change stereotype".into())), "picked with the mouse, Enter applies it");
+
+    let mut h = metaclass_picked(extension());
+    h.state_mut().explorer.focused = true;
+    h.run();
+    key(&mut h, Key::Enter, Modifiers::NONE);
+    assert!(h.state().explorer.rename.is_some(), "Enter in the tree opens the name");
+    assert_eq!(extension_now(&h), kept, "Models' tree");
+    for repeat in [false, true, true] {
+        h.event(egui::Event::Key { key: Key::Enter, physical_key: None, pressed: true, repeat, modifiers: Modifiers::NONE });
+        h.run_steps(2);
+    }
+    assert!(h.state().explorer.rename.is_none(), "Enter commits the name");
+    assert_eq!(extension_now(&h), kept, "the key still held");
+
+    let mut h = metaclass_picked(extension());
+    key(&mut h, Key::Enter, Modifiers::COMMAND);
+    assert_eq!(extension_now(&h), kept, "a chord");
+
+    let mut h = metaclass_picked(extension_in(modifiers_sample(ThemeKind::Light).0));
+    h.state_mut().canvas.tool = archforge_shell_api::canvas::Tool::Connect("object-link");
+    h.state_mut().canvas.focused = true;
+    h.run();
+    key(&mut h, Key::Enter, Modifiers::NONE);
+    assert!(h.state().canvas.notice.is_some(), "Enter asks the drawing to finish");
+    assert_eq!(extension_now(&h), kept, "a drawing on the canvas");
+}
+
+/// `h` with Class picked again for the extension.
+fn class_picked(mut h: Harness<'static, Shell>) -> Harness<'static, Shell> {
+    uml_of_mut(h.state_mut()).profile_edit.as_mut().unwrap().choice = "Class".into();
+    h.run();
+    h
+}
+
+/// The editor of an extension opens from the keyboard and stays, and Enter on its Apply applies.
+#[test]
+fn the_extension_s_editor_opens_and_applies_with_enter() {
+    let mut h = extension();
+    uml_of_mut(h.state_mut()).profile_edit = None;
+    h.run();
+    hold(&mut h, Some(&format!("{}.Class.edit", uml_profiles::EXTENDS_ROW_ID)));
+    key(&mut h, Key::Enter, Modifiers::NONE);
+    assert_eq!(extension_now(&h).0.as_deref(), Some("Class"), "opened, and still open");
+    let mut h = metaclass_picked(h);
+    hold(&mut h, Some("workspace.properties.stereotype.extension.apply"));
+    key(&mut h, Key::Enter, Modifiers::NONE);
+    assert_eq!(extension_now(&h), (None, Some("Change stereotype".into())));
 }

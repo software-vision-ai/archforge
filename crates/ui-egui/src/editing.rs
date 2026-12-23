@@ -1771,6 +1771,8 @@ pub(crate) fn keyboard(shell: &mut Shell, ui: &egui::Ui, d: Obj) {
     let kind = shell.session.as_ref().and_then(|s| crate::kinds::kind_of(shell, s.doc(), d));
     if kind.is_some_and(|k| shell.cx(|cx| k.keys(cx, ui, d))) {
         shell.panels.escape_elsewhere |= escape;
+        // Enter that finished it applies no editor in Properties too (AR-1026).
+        ui.input_mut(|i| crate::actions::take_alone(i, egui::Key::Enter));
         return;
     }
     if shell.looking_only() && !escape {
