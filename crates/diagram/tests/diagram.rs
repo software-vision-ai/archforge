@@ -532,9 +532,11 @@ fn every_connect_link_and_label_rule_carries_its_reason_typed() {
     check(&mut s, "diagram.link-note", link(&sm.note, &c_in_other), "target", Reason::TargetOtherDiagram, "in another diagram");
     let again = Reason::Again { relationship: commands::NOTE_LINK };
     check(&mut s, "diagram.link-note", link(&sm.note, &sm.a), "target", again.clone(), "linked to it already");
-    // A line with no element is a note's link too, from either end (AR-1000), and to itself (AR-1004).
+    // A line with no element is a note's link too, from either end (AR-1000), to itself (AR-1004) and
+    // to another note (AR-1006).
     let anchor = |source: &str, target: &str| json!({ "diagram": sm.diagram, "source": source, "target": target });
     check(&mut s, "diagram.connect", anchor(&sm.note, &sm.note), "target", itself, "does not link to itself");
+    check(&mut s, "diagram.connect", anchor(&sm.note, &second), "target", Reason::NotLinkable, "not to another note");
     check(&mut s, "diagram.connect", anchor(&sm.note, &sm.a), "target", again.clone(), "linked to it already");
     check(&mut s, "diagram.connect", anchor(&sm.a, &sm.note), "target", again, "linked to it already");
     let label = |edge: &str| json!({ "edge": edge, "kind": "general" });
