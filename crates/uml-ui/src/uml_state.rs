@@ -240,9 +240,7 @@ impl NotationState for UmlState {
         crate::uml_constraints::retain_valid(&mut self.constraint, store);
         crate::uml_qualifiers::retain_valid(&mut self.qualifier, store);
         crate::uml_templates::retain_valid(&mut self.template, &mut self.template_in_use, store);
-        if self.profile_edit.as_ref().is_some_and(|e| store.by_uuid(e.owner).is_none()) {
-            self.profile_edit = None;
-        }
+        crate::uml_profiles::retain_valid(&mut self.profile_edit, store);
         if self.profile_refused.as_ref().is_some_and(|r| store.by_uuid(r.owner).is_none()) {
             self.profile_refused = None;
         }

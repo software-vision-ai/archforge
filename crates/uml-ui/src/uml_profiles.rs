@@ -66,6 +66,20 @@ pub struct ProfileEdit {
     pub opened: bool,
 }
 
+/// Drops the editor once its element is gone, or the row it edits: the metaclass extended no longer,
+/// the profile applied no longer.
+pub(crate) fn retain_valid(edit: &mut Option<ProfileEdit>, store: &Store) {
+    let shown = |e: &ProfileEdit| {
+        let Some(owner) = store.by_uuid(e.owner) else { return false };
+        let Some(target) = &e.target else { return true };
+        profiles::extended(store, owner).contains(target)
+            || Uuid::parse(target).and_then(|id| store.by_uuid(id)).is_some_and(|p| profiles::applied(store, owner).iter().any(|(_, a)| *a == p))
+    };
+    if edit.as_ref().is_some_and(|e| !shown(e)) {
+        *edit = None;
+    }
+}
+
 /// A refusal shown under a section of Profiles' panels (F6): the element whose section it is, the
 /// reason in the user's words, and the elements in use, which a button selects.
 #[derive(Debug, Clone, PartialEq, Eq)]
