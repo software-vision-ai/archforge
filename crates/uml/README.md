@@ -295,7 +295,7 @@ its members with the member commands, renamed and moved with `uml.association-cl
 `templates::{specs, signature, parameters, is_template, is_parameter, template_of, element_of,
 parameter_of, is_parameter_element, parameter_element_problem, parameter_element_why, type_scope_problem, kind_of,
 constraint_of, default_of, parameter_name, parameter_text, signature_rows, name_clash,
-substitutions, binding_of, bound_element, actual_of, users, bindings_to, removal_problem, fits,
+substitutions, binding_of, bound_element, actual_of, users, bindings_to, fits,
 parameter_json, parameters_json, can_be_template, Kind, TEMPLATES, MAX_PARAMETERS, NO_PARAMETERS}` (AR-130:
 `uml.template-parameter.{add, set, move, list}`; a class, an interface or a data type made a
 template by its first ClassifierTemplateParameter, its RedefinableTemplateSignature made with the
@@ -306,9 +306,9 @@ default of its kind that fits the constraint (UML's `isCompatibleWith`), `allowS
 false; names told apart across the signature by the shared rule of `names`; its identity, and
 what it types, kept across rename, reorder and a change of kind; that classifier types only its
 template's own members (`members` refuses it elsewhere) and is never listed, placed or edited as
-one of the model's; a parameter a binding's substitution names (`formal`) never removed, nor
+one of the model's; a parameter a binding's substitution names (`formal`) removed only with that binding, not
 changed to a kind or constraint the binding's argument would not fit, nor a template's last
-parameter removed while any binding names its signature, nor a generalization or a classifier
+parameter removed while a binding that stays names its signature, nor a generalization or a classifier
 removed when a surviving parameter's default or a binding's argument would then no longer specialize
 its constraint (`constraint_problem`), nor a parameter without a default added to a bound template or a default cleared
 that a binding relies on, all checked before anything is written
