@@ -209,22 +209,27 @@ pub fn catch(ui: &Ui, rect: Rect, id: egui::Id) -> Response {
 /// dialog, as [`catch`] does, and the dialog is modal, so Tab goes round what it holds and never to
 /// what the veil covers. What had the keyboard as it opened has it again after ([`unveiled`]). Called
 /// before the dialog reads a key: the Enter or Space that opened it, on the control behind that had the
-/// keyboard, is still in that frame's input, and answers nothing in it (AR-1019).
+/// keyboard, is still in that frame's input, and answers nothing in it, nor while it is held down (AR-1019).
 pub fn veil(ui: &Ui, window: Rect, id: egui::Id) -> Response {
     let (pass, focus) = (ui.ctx().cumulative_pass_nr(), ui.memory(|m| m.focused()));
-    let opens = ui.data_mut(|d| {
+    let pressing = |e: &egui::Event| matches!(e, egui::Event::Key { key: egui::Key::Enter | egui::Key::Space, pressed: true, .. });
+    let (pressed, down) = ui.input(|i| (i.events.iter().any(pressing), i.key_down(egui::Key::Enter) || i.key_down(egui::Key::Space)));
+    let held = ui.data_mut(|d| {
         let veils = d.get_temp_mut_or_default::<Vec<Veil>>(egui_id("veils"));
-        let known = veils.iter_mut().find(|v| v.id == id);
-        let opens = known.is_none();
-        match known {
-            Some(v) => v.pass = pass,
-            None => veils.push(Veil { id, focus, opened: pass, pass, over: None }),
+        match veils.iter_mut().find(|v| v.id == id) {
+            Some(v) => {
+                v.pass = pass;
+                v.held &= down;
+                v.held
+            }
+            None => {
+                veils.push(Veil { id, focus, opened: pass, pass, over: None, held: pressed && down });
+                pressed
+            }
         }
-        opens
     });
-    if opens {
-        let press = |e: &egui::Event| matches!(e, egui::Event::Key { key: egui::Key::Enter | egui::Key::Space, pressed: true, .. });
-        ui.input_mut(|i| i.events.retain(|e| !press(e)));
+    if held {
+        ui.input_mut(|i| i.events.retain(|e| !pressing(e)));
     }
     ui.ctx().memory_mut(|m| m.set_modal_layer(ui.layer_id()));
     catch(ui, window, id)
@@ -242,6 +247,8 @@ struct Veil {
     /// ended: in that one a field behind has lost the keyboard and saved what was typed in it, which
     /// is no change of the dialog's.
     over: Option<Revision>,
+    /// Whether the Enter or Space that opened the dialog is still held down, and repeats.
+    held: bool,
 }
 
 /// Gives the keyboard back to what had it before a dialog opened, once its [`veil`] is no longer

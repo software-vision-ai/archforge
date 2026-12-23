@@ -192,8 +192,8 @@ fn a_diagram_made_by_keyboard_can_be_undone_at_once() {
 }
 
 /// Enter on a + opens New diagram and is not read again by the dialog it opens: from the tab strip at
-/// the kinds, from a group of Diagrams whose kind has no types at the details, with nothing made; the
-/// next Enter is the dialog's. In light and dark (AR-1019).
+/// the kinds, from a group of Diagrams whose kind has no types at the details, with nothing asked of the
+/// model; nor does it while it is held down, and the next Enter is the dialog's. In light and dark (AR-1019).
 #[test]
 fn enter_on_a_plus_only_opens_new_diagram() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -204,9 +204,17 @@ fn enter_on_a_plus_only_opens_new_diagram() {
         let plain = h.state().kinds.iter().find(|k| k.types().is_empty()).map(|k| format!("workspace.diagrams.group.{}.add", k.kind()));
         for (plus, at) in [("workspace.tabs.add".to_string(), crate::diagrams::Step::Kind), (plain.unwrap(), crate::diagrams::Step::Details)] {
             focus_on(&mut h, &plus);
-            key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+            let enter =
+                |pressed, repeat| egui::Event::Key { key: egui::Key::Enter, physical_key: None, pressed, repeat, modifiers: egui::Modifiers::NONE };
+            for repeat in [false, true, true, true] {
+                h.event(enter(true, repeat));
+                h.step();
+                assert_eq!(step(&h), Some(at), "{theme:?}: {plus}, held: {repeat}");
+            }
+            h.event(enter(false, false));
             h.run();
-            assert_eq!(step(&h), Some(at), "{theme:?}: {plus}");
+            // The engine refuses the kind without types, so an answered step shows as a refusal.
+            assert_eq!(h.state().diagrams.new.as_ref().unwrap().refused, None, "{theme:?}: {plus} asked for nothing");
             assert_eq!(h.state().session.as_ref().unwrap().token(), made, "{theme:?}: {plus} made nothing");
             if at == crate::diagrams::Step::Kind {
                 key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
