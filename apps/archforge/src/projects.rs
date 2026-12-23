@@ -4246,18 +4246,25 @@ mod tests {
                 project.write_model(&tables_of, &rows(&theirs)).unwrap();
                 assert!(project.commit("Theirs").unwrap(), "{what}");
             });
+            // Everything Dolt has of a branch: its tables, what is staged, its history and its status.
+            let state = |name: &str| {
+                let query = "SELECT CONCAT_WS(' ', DOLT_HASHOF_DB('WORKING'), DOLT_HASHOF_DB('STAGED'), HASHOF('HEAD'), \
+                     (SELECT COUNT(*) FROM dolt_log), (SELECT COUNT(*) FROM dolt_status), (SELECT is_merging FROM dolt_merge_status), \
+                     (SELECT COUNT(*) FROM dolt_conflicts), (SELECT COUNT(*) FROM dolt_constraint_violations))";
+                lock(&host.inner.open)[0].first_on_branch(name, query).unwrap()
+            };
 
             for (into, from) in [("main", "other"), ("other", "main")] {
                 let copy = format!("{into}-takes-{from}");
                 on(into, &format!("CALL DOLT_BRANCH('{copy}', '{into}')")).unwrap();
                 let merge = format!("CALL DOLT_MERGE('--author', 'A Person <a@person>', '-m', 'Merged', '{from}')");
-                let before = read(&copy);
+                let before = (state(&copy), read(&copy));
                 let answer = on(&copy, &merge);
                 let Some(names) = case.merged else {
                     let why = answer.unwrap_err();
                     // By a row both changed, or by what rests on a row that is gone.
                     assert!(why.contains("conflict") || why.contains("constraint violation"), "{what}: {from} into {into}: {why}");
-                    assert!(read(&copy) == before, "{what}: the refused merge of {from} into {into} changed something");
+                    assert!((state(&copy), read(&copy)) == before, "{what}: the refused merge of {from} into {into} changed something");
                     continue;
                 };
                 answer.unwrap_or_else(|e| panic!("{what}: {from} into {into}: {e}"));
