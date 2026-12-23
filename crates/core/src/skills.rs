@@ -245,10 +245,12 @@ pub fn class_by_key(store: &Store, key: &str) -> Option<ClassId> {
     store.universe().classes().find(|c| class_key(store, *c).as_deref() == Some(key))
 }
 
-/// The category of an SQL-ish type name, when it is one of [`CATEGORIES`].
+/// The category of an SQL-ish type name, when it is one of [`CATEGORIES`]: read from its first word,
+/// which a letter outside A to Z belongs to like any other, so `INTÉRÊT` is no `INT` (AR-1008).
 pub fn category_of(type_name: &str) -> Option<&'static str> {
     let t = type_name.trim().to_uppercase();
-    let base = t.split(|c: char| !c.is_ascii_alphanumeric() && c != '_').next().unwrap_or_default();
+    let ends = |c: char| c.is_whitespace() || (c.is_ascii() && !c.is_ascii_alphanumeric() && c != '_');
+    let base = t.split(ends).next().unwrap_or_default();
     let is = |names: &[&str]| names.contains(&base);
     if is(&["BOOL", "BOOLEAN", "BIT"]) {
         Some("boolean")
