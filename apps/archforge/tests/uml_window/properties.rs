@@ -1553,13 +1553,13 @@ fn a_package_with_no_diagram_of_its_own_to_choose_is_mended_by_new_diagram() {
         (
             ThemeKind::Light,
             "en",
-            "The package's default diagram belongs to another element. Choose one of its own UML structure diagrams as its default diagram. The package has no UML structure diagram of its own yet: select it and choose New diagram in Properties, under Default diagram.",
+            "The package has no valid default diagram. Create a UML structure diagram for it, then choose it as its default diagram. Select the package and choose New diagram in Properties, under Default diagram.",
             "New diagram",
         ),
         (
             ThemeKind::Dark,
             "de",
-            "Das Standarddiagramm des Pakets gehört zu einem anderen Element. Wählen Sie eines seiner eigenen UML-Strukturdiagramme als Standarddiagramm. Das Paket hat noch kein eigenes UML-Strukturdiagramm: Wählen Sie es aus und wählen Sie in den Eigenschaften unter Standarddiagramm Neues Diagramm.",
+            "Das Paket hat kein gültiges Standarddiagramm. Erstellen Sie ein UML-Strukturdiagramm dafür und wählen Sie es dann als Standarddiagramm. Wählen Sie das Paket aus und wählen Sie in den Eigenschaften unter Standarddiagramm Neues Diagramm.",
             "Neues Diagramm",
         ),
     ] {

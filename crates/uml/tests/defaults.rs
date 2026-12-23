@@ -349,6 +349,10 @@ fn the_command_answers_every_state_of_a_default_and_changes_nothing() {
     let gone = diagram(&mut st, model, 0x81, STRUCTURE_DIAGRAM, dead);
     let emptied = bind(&mut st, model, 0x82, dead, gone);
     st.set(emptied, DEFAULT_DIAGRAM, Value::Null).unwrap();
+    let borrower = add(&mut st, model, PACKAGE, 0x90);
+    for n in [0x91, 0x92] {
+        bind(&mut st, model, n, borrower, detail);
+    }
     let mut s = over(st);
     let answer = |state: &str, package: u8, binding: Option<u8>, diagram: Option<u8>| {
         Ok(json!({ "package": id(package), "state": state, "binding": binding.map(id), "diagram": diagram.map(id) }))
@@ -357,6 +361,9 @@ fn the_command_answers_every_state_of_a_default_and_changes_nothing() {
     assert_eq!(get(&mut s, &id(0x20), json!({})), answer("no_diagram_yet", 0x20, None, None));
     assert_eq!(get(&mut s, &id(0x30), json!({})), answer("does_not_apply", 0x30, None, None));
     let own = "choose one of its own structure diagrams as its default with uml.package.default.set";
+    // Nothing of its own to choose, so one is made first and then chosen (AR-1015).
+    let none = "it has no structure diagram of its own to choose; make one for it with diagram.add first, \
+                then choose that one as its default with uml.package.default.set";
     for (package, fault, named, mend) in [
         (0x40, BindingFault::Missing, format!("(package {})", id(0x40)), own),
         (
@@ -365,12 +372,13 @@ fn the_command_answers_every_state_of_a_default_and_changes_nothing() {
             format!("bindings {} and 1 more)", (0x52..=0x56).map(id).collect::<Vec<_>>().join(", ")),
             "choose which of its structure diagrams stays its default with uml.package.default.set, which removes the other bindings",
         ),
-        (0x60, BindingFault::WrongKind, format!("binding {}, diagram {})", id(0x62), id(0x61)), own),
-        (0x70, BindingFault::WrongOwner, format!("binding {}, diagram {})", id(0x72), id(0x12)), own),
+        (0x60, BindingFault::WrongKind, format!("binding {}, diagram {})", id(0x62), id(0x61)), none),
+        (0x70, BindingFault::WrongOwner, format!("binding {}, diagram {})", id(0x72), id(0x12)), none),
         (0x80, BindingFault::DeadTarget, format!("binding {})", id(0x82)), own),
+        (0x90, BindingFault::Duplicate, format!("bindings {}, {})", id(0x91), id(0x92)), none),
     ] {
         let Err((key, reason, said)) = get(&mut s, &id(package), json!({})) else { panic!("{fault:?} answered") };
-        assert_eq!((key.as_deref(), reason.clone()), (Some("package"), Some(Reason::InvalidBinding(fault))), "{said}");
+        assert_eq!((key.as_deref(), reason.clone()), (Some("package"), Some(Reason::InvalidBinding { fault, own: mend != none })), "{said}");
         assert!(said.contains(&named) && said.ends_with(mend), "{fault:?}: {said}");
         assert_eq!(ask(&mut s, ENTRY, &id(package), json!({})), Err((key, reason, said)), "{fault:?}: entry refused alike");
     }
@@ -479,7 +487,7 @@ fn removing_a_default_diagram_is_refused_and_another_leaves_the_binding() {
     let (st, _, sales, first, detail, binding) = bound_sales();
     let mut s = over(st);
     let (key, reason, said) = refused(&mut s, "diagram.remove", json!({ "diagram": id(0x12) }));
-    let default_of = Reason::DefaultDiagramOf { package: "Sales".into(), fault: None };
+    let default_of = Reason::DefaultDiagramOf { package: "Sales".into(), fault: None, own: true };
     assert_eq!((key.as_deref(), reason), (Some("diagram"), Some(default_of)), "{said}");
     let named =
         "name another of its diagrams as replacement_diagram, or a new one as create_replacement, with the expected_revision the project state gives";
@@ -509,7 +517,7 @@ fn a_diagram_another_packages_binding_names_keeps_it_and_its_package() {
     let handed_up = diagram(&mut st, model, 0x31, STRUCTURE_DIAGRAM, archive);
     bind(&mut st, model, 0x32, billing, handed_up);
     let mut s = over(st);
-    let wrong = Some(Reason::DefaultDiagramOf { package: "Billing".into(), fault: Some(BindingFault::WrongOwner) });
+    let wrong = Some(Reason::DefaultDiagramOf { package: "Billing".into(), fault: Some(BindingFault::WrongOwner), own: false });
     let (key, reason, said) = refused(&mut s, "diagram.remove", json!({ "diagram": id(0x12) }));
     assert_eq!((key.as_deref(), &reason), (Some("diagram"), &wrong), "{said}");
     let replaced = json!({ "diagram": id(0x12), "replacement_diagram": id(0x11), "expected_revision": token(&s) });
@@ -536,7 +544,7 @@ fn a_package_and_the_one_whose_diagram_its_binding_names_go_together_in_either_o
         bind(&mut st, model, 0x21, billing, detail);
         let mut s = over(st);
         let before = rows_of(s.doc());
-        let wrong = Some(Reason::DefaultDiagramOf { package: id(0x20).into(), fault: Some(BindingFault::WrongOwner) });
+        let wrong = Some(Reason::DefaultDiagramOf { package: id(0x20).into(), fault: Some(BindingFault::WrongOwner), own: false });
         assert_eq!(refused(&mut s, "element.remove", json!({ "ids": [id(0x10)] })).1, wrong, "{order:x?}");
         s.execute("element.remove", &json!({ "ids": order.map(id) })).unwrap();
         let st = s.doc();
@@ -626,7 +634,7 @@ fn a_replacement_that_cannot_take_the_defaults_place_is_refused_with_nothing_cha
     let stale_given = json!({ "history": stale.history, "revision": stale.revision });
     let (r, e) = ("replacement_diagram", "expected_revision");
     let cases = [
-        (0x12, String::new(), Json::Null, "diagram", Reason::DefaultDiagramOf { package: "Sales".into(), fault: None }),
+        (0x12, String::new(), Json::Null, "diagram", Reason::DefaultDiagramOf { package: "Sales".into(), fault: None, own: true }),
         (0x12, id(0x12), token.clone(), r, Reason::ReplacementIsRemoved),
         (0x12, id(0x7f), token.clone(), r, Reason::NoElement { id: id(0x7f) }),
         (0x12, id(0x21), token.clone(), r, not_own(0x21)),
@@ -691,7 +699,7 @@ fn a_new_replacement_given_twice_misnamed_or_not_needed_is_refused_with_nothing_
     let unknown = Reason::UnknownKey { key: "title".into(), takes: &["name"] };
     let cases = [
         (0x12, id(0x11), named("Sales map"), token.clone(), c, Reason::OneReplacement),
-        (0x12, String::new(), Json::Null, token.clone(), "diagram", Reason::DefaultDiagramOf { package: "Sales".into(), fault: None }),
+        (0x12, String::new(), Json::Null, token.clone(), "diagram", Reason::DefaultDiagramOf { package: "Sales".into(), fault: None, own: true }),
         (0x12, String::new(), named(""), token.clone(), c, Reason::NameEmpty),
         (0x12, String::new(), named("  "), token.clone(), c, Reason::NameEmpty),
         (0x12, String::new(), json!({}), token.clone(), c, Reason::NameEmpty),
@@ -731,7 +739,7 @@ fn a_binding_keeps_the_diagram_of_an_association_class_going_with_its_end() {
     bind(&mut st, model, 0x22, billing, kept);
     let mut s = over(st);
     let (key, reason, said) = refused(&mut s, "element.remove", json!({ "ids": [order] }));
-    let wrong = Reason::DefaultDiagramOf { package: id(0x20).into(), fault: Some(BindingFault::WrongOwner) };
+    let wrong = Reason::DefaultDiagramOf { package: id(0x20).into(), fault: Some(BindingFault::WrongOwner), own: false };
     assert_eq!((key.as_deref(), reason), (Some("ids"), Some(wrong)), "{said}");
 }
 
@@ -812,6 +820,46 @@ fn choosing_a_default_of_a_package_with_several_keeps_one_binding() {
     assert!(rows_of(s.doc()) == before, "one undo step brings all three back");
 }
 
+/// A package without a structure diagram of its own is told to make one first and then to choose it,
+/// where another's diagram is chosen for it and where its binding keeps another's diagram; doing so
+/// mends both (AR-1015).
+#[test]
+fn a_package_with_nothing_to_choose_is_told_to_make_a_diagram_first() {
+    let (mut st, model, _, _, detail, _) = bound_sales();
+    let billing = add(&mut st, model, PACKAGE, 0x20);
+    bind(&mut st, model, 0x21, billing, detail);
+    add(&mut st, model, PACKAGE, 0x30);
+    // This one names Sales's other diagram, and has one of its own to choose.
+    let shipping = add(&mut st, model, PACKAGE, 0x40);
+    diagram(&mut st, model, 0x41, STRUCTURE_DIAGRAM, shipping);
+    let overview = st.by_uuid(Uuid([0x11; 16])).unwrap();
+    bind(&mut st, model, 0x42, shipping, overview);
+    let mut s = over(st);
+    let make_then_choose = |said: &str| {
+        let (make, choose) = (said.find("diagram.add"), said.find("uml.package.default.set"));
+        assert!(make.is_some() && make < choose, "{said}");
+    };
+    let p = json!({ "package": id(0x30), "diagram": id(0x12), "expected_revision": token(&s) });
+    let (_, reason, said) = refused(&mut s, SET, p);
+    assert!(matches!(reason, Some(Reason::NotOwnDiagram { own: false, .. })), "{said}");
+    make_then_choose(&said);
+    let (_, reason, said) = refused(&mut s, "diagram.remove", json!({ "diagram": id(0x12) }));
+    assert!(matches!(reason, Some(Reason::DefaultDiagramOf { own: false, .. })), "{said}");
+    make_then_choose(&said);
+    let (_, reason, said) = refused(&mut s, "diagram.remove", json!({ "diagram": id(0x11) }));
+    assert!(matches!(reason, Some(Reason::DefaultDiagramOf { own: true, .. })) && !said.contains("diagram.add"), "one to choose: {said}");
+
+    let made = s.execute("diagram.add", &json!({ "kind": STRUCTURE_DIAGRAM, "element": id(0x20) })).unwrap().value["id"].clone();
+    let p = json!({ "package": id(0x20), "diagram": made, "expected_revision": token(&s) });
+    s.execute(SET, &p).unwrap();
+    assert_eq!(
+        resolve(s.doc(), billing),
+        Ok(DefaultDiagram::Bound(s.doc().by_uuid(Uuid::parse(made.as_str().unwrap()).unwrap()).unwrap())),
+        "mended"
+    );
+    s.execute("diagram.remove", &json!({ "diagram": id(0x12), "replacement_diagram": id(0x11), "expected_revision": token(&s) })).unwrap();
+}
+
 /// Each choice that is not one of the package's own live UML structure diagrams, of no package, or on a
 /// revision the caller did not read is refused, typed, with the store and its history as they were;
 /// a read-only session, as a version viewed, refuses the command before it runs (AR-580).
@@ -834,7 +882,7 @@ fn a_default_that_is_not_the_packages_own_class_diagram_is_refused() {
     for (package, diagram, revision, key, reason) in [
         (id(0x10), id(0x13), token.clone(), "diagram", structure_diagram("Schema")),
         (id(0x10), id(0x10), token.clone(), "diagram", structure_diagram("Sales")),
-        (id(0x10), id(0x21), token.clone(), "diagram", Reason::NotOwnDiagram { diagram: "Invoices".into(), package: "Sales".into() }),
+        (id(0x10), id(0x21), token.clone(), "diagram", Reason::NotOwnDiagram { diagram: "Invoices".into(), package: "Sales".into(), own: true }),
         (id(0x10), id(0xee), token.clone(), "diagram", Reason::NoElement { id: id(0xee) }),
         (id(0x10), String::new(), token.clone(), "diagram", Reason::IdEmpty { kind: "UML structure diagram" }),
         (id(0x30), id(0x11), token.clone(), "package", Reason::NotA { kind: "package", name: id(0x30) }),
@@ -931,7 +979,7 @@ fn a_second_diagram_a_profiles_or_one_of_a_package_without_a_binding_binds_nothi
     let mut s = over(st);
     made(&mut s, "diagram.add", json!({ "kind": STRUCTURE_DIAGRAM, "element": id(0x30) }));
     let Err(EngineError::Failed { error, .. }) = s.execute(ENTRY, &json!({ "package": id(0x30) })) else { panic!("entry made a diagram") };
-    assert_eq!(error.reason, Some(Reason::InvalidBinding(BindingFault::Missing)), "entry refuses, binding nothing");
+    assert_eq!(error.reason, Some(Reason::InvalidBinding { fault: BindingFault::Missing, own: true }), "entry refuses, binding nothing");
     made(&mut s, "diagram.add", json!({ "kind": STRUCTURE_DIAGRAM, "element": id(0x40) }));
     assert_eq!(archforge_diagram::defaults::bindings(s.doc()), [foreign], "nothing bound silently");
     assert_eq!(resolve(s.doc(), orders), Err(BindingProblem::Missing));

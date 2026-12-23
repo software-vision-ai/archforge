@@ -119,7 +119,7 @@ pub(crate) struct Shown {
 pub(crate) fn owner_of_default(store: &Store, d: Obj) -> Option<String> {
     let refused = archforge_diagram::defaults::diagram_removal_problem(store, d, "diagram", |_| false)?;
     match refused.reason? {
-        Reason::DefaultDiagramOf { package, fault: None } => Some(package.into()),
+        Reason::DefaultDiagramOf { package, fault: None, .. } => Some(package.into()),
         _ => None,
     }
 }

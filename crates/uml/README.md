@@ -627,14 +627,16 @@ The query `uml.package.default.get` (AR-576) answers it for a `package` (a packa
 `{package, state, binding, diagram}`, `state` `bound` with the binding's and the diagram's ids,
 `no_diagram_yet` or `does_not_apply` with both null. A `BindingProblem` is refused about `package`
 as `Reason::InvalidBinding` with its `BindingFault`, the English naming the package's, bindings' and
-diagram's ids and the choice that mends it. Given an `expected_revision`, it answers only on that
+diagram's ids and the choice that mends it, or, with no structure diagram of its own to choose
+(`own` false), that one is made first (AR-1015). Given an `expected_revision`, it answers only on that
 revision of its session, refused as `StaleRevision` on another; it changes nothing and records no
 undo step.
 The command `uml.package.default.set` (AR-580) chooses it: `package`, `diagram` and the required
 `expected_revision`, refused as `StaleRevision` when it is left out or another. The diagram is one of
 the package's own live UML structure diagrams, each refusal typed: no package or no diagram given
 (`IdEmpty`), an id of no element (`NoElement`), something that is no package or no UML structure diagram, an
-ER diagram among them (`NotA`), and another element's diagram (`NotOwnDiagram`). The package's one
+ER diagram among them (`NotA`), and another element's diagram (`NotOwnDiagram`, `own` false where the package has none of its own
+to choose, AR-1015). The package's one
 binding is made as a member of the core's Model, or keeps its id and names the diagram; with
 several (`Duplicate`), the first by id is kept and names it and the others are removed, each with
 the links that have it as an end (AR-733), as the one explicit choice that mends them, which

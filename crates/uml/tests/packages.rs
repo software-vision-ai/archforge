@@ -464,7 +464,7 @@ fn a_binding_that_stays_on_a_diagram_of_a_dependency_at_a_package_keeps_the_pack
     let binding = bind(&mut st, 0x60, sales, diagram);
     let [billing, d, diagram, own] = [billing, d, diagram, own].map(|o| st.uuid(o).unwrap().to_string());
     let mut s = over(st);
-    let kept = Some(Reason::DefaultDiagramOf { package: "Sales".into(), fault: Some(BindingFault::WrongOwner) });
+    let kept = Some(Reason::DefaultDiagramOf { package: "Sales".into(), fault: Some(BindingFault::WrongOwner), own: true });
     for ids in [json!([d]), json!([billing])] {
         assert_eq!(refusal(&mut s, "element.remove", json!({ "ids": ids })).0, kept, "{ids}");
     }

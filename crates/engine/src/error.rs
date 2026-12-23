@@ -532,8 +532,9 @@ pub enum Reason {
     /// readable revision.
     StaleRevision { expected: Option<crate::cmd::Revision>, current: crate::cmd::Revision },
     /// A package's default diagram cannot be read, as its default-diagram binding is unsound in
-    /// the way the fault names; one of the package's own diagrams has to be chosen as its default.
-    InvalidBinding(BindingFault),
+    /// the way `fault` names. `own` says whether the package has a UML structure diagram of its own to
+    /// choose as its default: with none, one has to be made and then chosen (AR-1015).
+    InvalidBinding { fault: BindingFault, own: bool },
     /// A nested package's UML structure diagrams cannot move up to `parent` (its name, or its id when it has
     /// none) as the package is removed: `parent`'s default-diagram binding is unsound in the way the
     /// fault names or, with none, `parent` has no UML structure diagram yet, so a default has to be chosen or
@@ -544,7 +545,9 @@ pub enum Reason {
     /// it has none) names it: with no fault, it is that package's own default, which another has to
     /// replace first; with [`BindingFault::WrongOwner`], it is another element's diagram, which the
     /// binding names unsoundly, so a diagram of the package's own has to be chosen first (AR-578).
-    DefaultDiagramOf { package: Box<str>, fault: Option<BindingFault> },
+    /// `own` says whether it has another diagram of that kind to choose: with none, one has to be
+    /// made and then chosen (AR-1015).
+    DefaultDiagramOf { package: Box<str>, fault: Option<BindingFault>, own: bool },
     /// Another relationship of the same kind joins the same two elements in the same direction
     /// already, as a dependency moved onto the client and supplier of another would, or a package
     /// import changed to the importing and imported package of another (AR-590); the two are never
@@ -636,8 +639,9 @@ pub enum Reason {
     /// applied can no longer be told. Nothing is applied; the caller previews again.
     PreviewUnverifiable,
     /// The UML structure diagram `diagram` is not one of `package`'s own (each its name, or its id when it
-    /// has none), so it cannot be that package's default diagram (AR-580).
-    NotOwnDiagram { diagram: Box<str>, package: Box<str> },
+    /// has none), so it cannot be that package's default diagram (AR-580). `own` says whether the
+    /// package has one of its own to choose: with none, one has to be made and then chosen (AR-1015).
+    NotOwnDiagram { diagram: Box<str>, package: Box<str>, own: bool },
     /// The package `package` (its name, or its id when it has none) has no UML structure diagram yet, so
     /// it has no default diagram to open; one has to be made for it first (AR-582).
     NoDiagramYet { package: Box<str> },

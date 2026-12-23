@@ -199,7 +199,8 @@ fn an_engine_refusal_is_said_in_the_chosen_language() {
         assert_eq!(stale(None), none, "{theme:?}");
         use archforge_engine::BindingFault::{DeadTarget, Duplicate, Missing, WrongKind, WrongOwner};
         let unsound = [Missing, Duplicate, DeadTarget, WrongKind, WrongOwner].map(|fault| {
-            let error = archforge_engine::CommandError::about("package", "unsound").because(archforge_engine::Reason::InvalidBinding(fault));
+            let error =
+                archforge_engine::CommandError::about("package", "unsound").because(archforge_engine::Reason::InvalidBinding { fault, own: true });
             archforge_shell_api::panels::refusal(SCREENS.notation_uis(), &EngineError::Failed { id: "uml.package.default.get".into(), error })
         });
         let missing = "Das Paket hat UML-Strukturdiagramme, aber keines ist sein Standarddiagramm. Wählen Sie eines davon als Standarddiagramm.";
@@ -210,7 +211,7 @@ fn an_engine_refusal_is_said_in_the_chosen_language() {
         assert_eq!(distinct.len(), 5, "{theme:?}: each fault its own sentence {unsound:?}");
         assert!(unsound.iter().all(|s| s.contains("Standarddiagramm")), "{theme:?}: {unsound:?}");
         let kept = |fault| {
-            let reason = archforge_engine::Reason::DefaultDiagramOf { package: "Vertrieb".into(), fault };
+            let reason = archforge_engine::Reason::DefaultDiagramOf { package: "Vertrieb".into(), fault, own: true };
             let error = archforge_engine::CommandError::about("diagram", "kept").because(reason);
             archforge_shell_api::panels::refusal(SCREENS.notation_uis(), &EngineError::Failed { id: "diagram.remove".into(), error })
         };
@@ -258,12 +259,23 @@ fn an_engine_refusal_is_said_in_the_chosen_language() {
         assert_eq!(chosen, [Some(none_left.to_string()), Some(stale.to_string())], "{theme:?}: none left, or some to choose among");
         // A default diagram chosen for no package, for something that is none, or among another's diagrams (AR-580).
         use archforge_engine::Reason::{IdEmpty, NotA, NotOwnDiagram};
-        let other = NotOwnDiagram { diagram: "Rechnungen".into(), package: "Vertrieb".into() };
+        let other = NotOwnDiagram { diagram: "Rechnungen".into(), package: "Vertrieb".into(), own: true };
         let chosen = [IdEmpty { kind: "package" }, NotA { kind: "package", name: "Vertrieb".into() }, other]
             .map(|r| archforge_shell_api::panels::said(SCREENS.notation_uis(), &r));
         let theirs = "Rechnungen ist keines der Diagramme von Vertrieb. Wählen Sie eines seiner eigenen UML-Strukturdiagramme als Standarddiagramm.";
         let chosen_said = ["Es ist kein Paket angegeben. Geben Sie seine ID an.", "Vertrieb ist kein Paket.", theirs].map(|s| Some(s.to_string()));
         assert_eq!(chosen, chosen_said, "{theme:?}");
+        // Without a diagram of its own to choose, one is made first (AR-1015).
+        use archforge_engine::Reason::{DefaultDiagramOf, InvalidBinding};
+        let none_own = [
+            InvalidBinding { fault: DeadTarget, own: false },
+            DefaultDiagramOf { package: "Vertrieb".into(), fault: Some(WrongOwner), own: false },
+            NotOwnDiagram { diagram: "Rechnungen".into(), package: "Vertrieb".into(), own: false },
+        ];
+        for reason in none_own {
+            let said = archforge_shell_api::panels::said(SCREENS.notation_uis(), &reason).unwrap_or_default();
+            assert!(said.contains("Erstellen Sie") && said.contains("und wählen Sie es"), "{theme:?}: {said}");
+        }
         // A replacement that is the diagram removed, or one named for a diagram that is no default (AR-640).
         use archforge_engine::Reason::{NotReplacement, ReplacementIsRemoved, ReplacementNotNeeded};
         let foreign = NotReplacement { diagram: "Rechnungen".into(), package: "Vertrieb".into() };
@@ -2052,7 +2064,7 @@ fn new_diagram_asks_the_kind_first_then_its_details_and_back_keeps_what_was_type
 fn a_kept_default_diagram_is_said_by_the_notations_handed() {
     use archforge_engine::{BindingFault, Reason};
     archforge_ui_egui::i18n::set_language("en");
-    let kept = |fault| Reason::DefaultDiagramOf { package: "Sales".into(), fault };
+    let kept = |fault| Reason::DefaultDiagramOf { package: "Sales".into(), fault, own: true };
     let own = "This diagram is the default diagram of Sales. Choose another UML structure diagram as the default of Sales first.";
     assert_eq!(archforge_shell_api::panels::said(SCREENS.notation_uis(), &kept(None)).as_deref(), Some(own));
     let foreign = "Sales has another element's diagram as its default, so that diagram stays. Choose one of its own UML structure diagrams first.";

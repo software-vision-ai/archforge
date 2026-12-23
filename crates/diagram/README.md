@@ -41,7 +41,8 @@ naming a diagram as its default, and all of them, without judging them; UML's re
 binding may name (AR-575). `remove_views_of` takes the bindings it finds along (AR-577).
 `diagram.remove` of a diagram a binding names is refused before anything changes, typed as
 `Reason::DefaultDiagramOf` with the binding's owner, and with `BindingFault::WrongOwner` when that
-owner is not the diagram's element (`defaults::diagram_removal_problem`), unless it names a
+owner is not the diagram's element (`defaults::diagram_removal_problem`), its `own` false where the
+owner has no other diagram to choose, so one is made first (AR-1015), unless it names a
 `replacement_diagram` on the `expected_revision` read (AR-640): another live diagram of the same
 element and kind, to which one step retargets the binding, keeping its id, before the diagram goes;
 or a `create_replacement`, `{name}`, instead (AR-641): the same step makes a diagram of that element
