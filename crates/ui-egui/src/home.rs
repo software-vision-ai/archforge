@@ -496,9 +496,11 @@ fn content(shell: &mut Shell, ui: &egui::Ui, p: &Palette, origin: Pos2, width: f
     let inner = (right - left).max(0.0);
     let at = |x: f32, y: f32| pos2(left + x, origin.y + y);
     // The welcome. Opening a project is the start card's and the title strip's.
-    ux::text(&paint, at(0.0, 39.0), &tr("Welcome home").to_uppercase(), types::EYEBROW, p.accent, None);
-    ux::text(&paint, at(0.0, 67.0), &tr("Welcome to Archforge"), types::DISPLAY, p.text, Some(inner));
-    ux::text(
+    let shown = ux::text(&paint, at(0.0, 39.0), &tr("Welcome home").to_uppercase(), types::EYEBROW, p.accent, None);
+    widgets::say(ui, "home.eyebrow", shown, &tr("Welcome home"), None);
+    let shown = ux::text(&paint, at(0.0, 67.0), &tr("Welcome to Archforge"), types::DISPLAY, p.text, Some(inner));
+    widgets::say(ui, "home.title", shown, &tr("Welcome to Archforge"), Some(1));
+    let shown = ux::text(
         &paint,
         at(0.0, 124.0),
         &tr("Start with the big picture. Or with one detail. Bring it all together."),
@@ -506,6 +508,7 @@ fn content(shell: &mut Shell, ui: &egui::Ui, p: &Palette, origin: Pos2, width: f
         p.text_secondary,
         Some(inner),
     );
+    widgets::say(ui, "home.lead", shown, &tr("Start with the big picture. Or with one detail. Bring it all together."), None);
     let mut y = 175.0;
     // Without a Dolt there are no projects: that comes first, in the banner's place.
     if shell.dolt_missing.is_some() {
@@ -516,8 +519,9 @@ fn content(shell: &mut Shell, ui: &egui::Ui, p: &Palette, origin: Pos2, width: f
         y += 128.0;
     }
     // Start something.
-    ux::text(&paint, at(0.0, y), &tr("Start something"), types::SECTION, p.text, Some(inner));
-    ux::text(
+    let shown = ux::text(&paint, at(0.0, y), &tr("Start something"), types::SECTION, p.text, Some(inner));
+    widgets::say(ui, "home.start.title", shown, &tr("Start something"), Some(2));
+    let shown = ux::text(
         &paint,
         at(0.0, y + 33.0),
         &tr("Choose a starting point. You can change direction at any time."),
@@ -525,6 +529,7 @@ fn content(shell: &mut Shell, ui: &egui::Ui, p: &Palette, origin: Pos2, width: f
         p.text_secondary,
         Some(inner),
     );
+    widgets::say(ui, "home.start.lead", shown, &tr("Choose a starting point. You can change direction at any time."), None);
     let starts = shown_starts();
     // The page's grid, as many columns as the width takes; the start cards fill a row of it, no
     // more columns than cards, and two cards line up with four columns below.
@@ -546,8 +551,10 @@ fn content(shell: &mut Shell, ui: &egui::Ui, p: &Palette, origin: Pos2, width: f
     let rows = starts.len().div_ceil(per_row);
     y = cards_top + rows as f32 * CARD.y + (rows as f32 - 1.0) * GAP + 38.0;
     // Pinned folders.
-    ux::text(&paint, at(0.0, y), &tr("Pinned folders"), types::SUBSECTION, p.text, Some(inner));
-    ux::text(&paint, at(0.0, y + 30.0), &tr("Keep your project locations close."), types::UI, p.text_secondary, Some(inner));
+    let shown = ux::text(&paint, at(0.0, y), &tr("Pinned folders"), types::SUBSECTION, p.text, Some(inner));
+    widgets::say(ui, "home.pinned.title", shown, &tr("Pinned folders"), Some(2));
+    let shown = ux::text(&paint, at(0.0, y + 30.0), &tr("Keep your project locations close."), types::UI, p.text_secondary, Some(inner));
+    widgets::say(ui, "home.pinned.lead", shown, &tr("Keep your project locations close."), None);
     let mut x = 0.0;
     let mut tiles_top = y + 70.0;
     for (i, folder) in shell.state.pinned.clone().iter().enumerate() {
@@ -576,8 +583,10 @@ fn content(shell: &mut Shell, ui: &egui::Ui, p: &Palette, origin: Pos2, width: f
     }
     y = tiles_top + 106.0;
     // Recent projects: the heading at the left, sorting and the view switch on its line.
-    ux::text(&paint, at(0.0, y), &tr("Recent projects"), types::SECTION, p.text, Some(inner - 280.0));
-    ux::text(&paint, at(0.0, y + 32.0), &tr("Pick up in the exact view you left."), types::UI, p.text_secondary, Some(inner - 280.0));
+    let shown = ux::text(&paint, at(0.0, y), &tr("Recent projects"), types::SECTION, p.text, Some(inner - 280.0));
+    widgets::say(ui, "home.recent.title", shown, &tr("Recent projects"), Some(2));
+    let shown = ux::text(&paint, at(0.0, y + 32.0), &tr("Pick up in the exact view you left."), types::UI, p.text_secondary, Some(inner - 280.0));
+    widgets::say(ui, "home.recent.lead", shown, &tr("Pick up in the exact view you left."), None);
     let line = origin.y + y + 14.5;
     let switch = Rect::from_min_size(pos2(right - 118.0, line - 19.0), vec2(118.0, 38.0));
     let chevron = Rect::from_min_size(pos2(switch.left() - 43.5, line - 8.0), Vec2::splat(16.0));
@@ -589,7 +598,9 @@ fn content(shell: &mut Shell, ui: &egui::Ui, p: &Palette, origin: Pos2, width: f
     let sort_at = pos2(chevron.left() - 20.5 - sort_label.size().x, line - 8.5);
     let sort = Rect::from_min_max(pos2(sort_at.x - 8.0, switch.top()), pos2(chevron.right() + 8.0, switch.bottom()));
     let sort_open = shell.panels.menu == Some(RECENT_SORT);
-    let sort_resp = control(shell, ui, "home.recent.sort", "button", sort, true).on_hover_text(tr("Sort"));
+    let sort_resp = control(shell, ui, "home.recent.sort", "button", sort, true)
+        .on_hover_text(tr("Sort"))
+        .accessible_name(format!("{}: {sort_word}", tr("Sort")));
     if sort_resp.hovered() || sort_open {
         paint.rect_filled(sort, 8.0, p.surface);
     }
@@ -616,8 +627,17 @@ fn content(shell: &mut Shell, ui: &egui::Ui, p: &Palette, origin: Pos2, width: f
     }
     let mut row_top = y + 75.0;
     if shell.state.recent.is_empty() {
-        ux::text(&paint, at(0.0, row_top), &tr("No recent projects yet"), types::UI, p.text_secondary, Some(inner));
-        ux::text(&paint, at(0.0, row_top + 28.0), &tr("Projects you create or open will appear here."), types::SMALL, p.text_secondary, Some(inner));
+        let shown = ux::text(&paint, at(0.0, row_top), &tr("No recent projects yet"), types::UI, p.text_secondary, Some(inner));
+        widgets::say(ui, "home.recent.empty", shown, &tr("No recent projects yet"), None);
+        let shown = ux::text(
+            &paint,
+            at(0.0, row_top + 28.0),
+            &tr("Projects you create or open will appear here."),
+            types::SMALL,
+            p.text_secondary,
+            Some(inner),
+        );
+        widgets::say(ui, "home.recent.empty.lead", shown, &tr("Projects you create or open will appear here."), None);
         row_top += 45.0 + 11.0;
     } else {
         let now = now();
@@ -662,7 +682,8 @@ fn content(shell: &mut Shell, ui: &egui::Ui, p: &Palette, origin: Pos2, width: f
     // lower.
     let rule = row_top.max(view_height - 31.0);
     paint.rect_filled(Rect::from_min_size(at(0.0, rule), vec2(inner, 1.0)), 0.0, p.border);
-    ux::text(&paint, at(0.0, rule + 10.0), &tr("Your models, your workspace."), types::TINY, p.text_secondary, Some(inner / 2.0));
+    let shown = ux::text(&paint, at(0.0, rule + 10.0), &tr("Your models, your workspace."), types::TINY, p.text_secondary, Some(inner / 2.0));
+    widgets::say(ui, "home.footer", shown, &tr("Your models, your workspace."), None);
     let words = tr("Help & shortcuts");
     let help = ux::galley(&paint, &words, types::TINY, p.text_secondary, None);
     let help_at = pos2(right - help.size().x, origin.y + rule + 10.0);
@@ -685,8 +706,9 @@ fn banner(shell: &mut Shell, ui: &egui::Ui, p: &Palette, paint: &egui::Painter, 
     let (community, community_label) = button_rect(paint, Pos2::ZERO, &tr("Community"), true);
     let community = community.translate(vec2(whats_new.left() - 12.0 - community.width(), r.top() + 26.0));
     let room = Some((community.left() - r.left() - 86.0 - 24.0).max(0.0));
-    ux::text(paint, r.min + vec2(86.0, 21.5), &tr("Build better, together."), types::LEAD_STRONG, p.text, room);
-    ux::text(
+    let shown = ux::text(paint, r.min + vec2(86.0, 21.5), &tr("Build better, together."), types::LEAD_STRONG, p.text, room);
+    widgets::say(ui, "home.banner.title", shown, &tr("Build better, together."), Some(2));
+    let shown = ux::text(
         paint,
         r.min + vec2(86.0, 51.5),
         &tr("Get help, share ideas, and help shape the future of Archforge."),
@@ -694,6 +716,7 @@ fn banner(shell: &mut Shell, ui: &egui::Ui, p: &Palette, paint: &egui::Painter, 
         p.text_secondary,
         room,
     );
+    widgets::say(ui, "home.banner.lead", shown, &tr("Get help, share ideas, and help shape the future of Archforge."), None);
     for (id, b, label, chat) in [("community", community, community_label, true), ("whats-new", whats_new, new_label, false)] {
         paint.rect_filled(b, 8.0, p.surface);
         paint.rect_stroke(b, 8.0, Stroke::new(1.0, p.border), StrokeKind::Inside);
@@ -731,14 +754,22 @@ fn dolt_notice(shell: &mut Shell, ui: &egui::Ui, p: &Palette, paint: &egui::Pain
     let (install, install_label) = button_rect(paint, Pos2::ZERO, &tr("Install Dolt"), true);
     let install = install.translate(vec2(again.left() - 12.0 - install.width(), r.top() + 26.0));
     let room = Some((install.left() - r.left() - 86.0 - 24.0).max(0.0));
-    ux::text(paint, r.min + vec2(86.0, 21.5), &tr("Install Dolt to keep your projects"), types::LEAD_STRONG, p.text, room);
-    ux::text(
+    let shown = ux::text(paint, r.min + vec2(86.0, 21.5), &tr("Install Dolt to keep your projects"), types::LEAD_STRONG, p.text, room);
+    widgets::say(ui, "home.dolt.title", shown, &tr("Install Dolt to keep your projects"), Some(2));
+    let shown = ux::text(
         paint,
         r.min + vec2(86.0, 51.5),
         &tr("Archforge keeps every project in a Dolt database, and finds no Dolt 2.6 or later on this computer."),
         types::UI,
         p.text_secondary,
         room,
+    );
+    widgets::say(
+        ui,
+        "home.dolt.lead",
+        shown,
+        &tr("Archforge keeps every project in a Dolt database, and finds no Dolt 2.6 or later on this computer."),
+        None,
     );
     let looking = shell.looking_for_dolt();
     for (id, b, label, link, live) in [("install", install, install_label, true, true), ("look-again", again, again_label, false, !looking)] {
@@ -774,6 +805,7 @@ fn start_card(
     let live = start_live(shell, id);
     let title = tr(title);
     let resp = named_control(shell, ui, &format!("home.start.{id}"), "card", r, live, &title);
+    widgets::describe(&resp, &widgets::row_name([tr(line).as_str(), tr(link).as_str()]));
     let border = if live && resp.hovered() { p.border_hover } else { p.border };
     if live && resp.clicked() {
         if *id == "open-project" {
@@ -810,6 +842,10 @@ fn pinned_tile(shell: &mut Shell, ui: &egui::Ui, p: &Palette, paint: &egui::Pain
     };
     // A disk's root has no name of its own, so it goes by its place.
     let resp = widgets::name_control(resp, if name.is_empty() { &place } else { &name }, off.as_deref());
+    // Its tooltip, the whole path, is said already where it can be opened.
+    if !live && !name.is_empty() {
+        widgets::describe(&resp, &place);
+    }
     ux::text(paint, r.min + vec2(57.0, 13.0), &name, types::BODY_STRONG, p.text, Some(r.width() - 106.0));
     ux::text(paint, r.min + vec2(57.0, 37.0), &place, types::CAPTION, p.text_secondary, Some(r.width() - 106.0));
     let more = Rect::from_center_size(pos2(r.right() - 24.5, r.center().y), Vec2::splat(28.0));
@@ -894,8 +930,11 @@ fn recent_card(
     let w = (r.width() - 32.0).max(0.0);
     ux::text(paint, r.min + vec2(16.0, 132.0), &project.name, types::BODY_STRONG, p.text, Some(w));
     let place = shell.location_of(&project.path).unwrap_or_default();
+    let when = ago(project.opened, now);
+    // Its tooltip, the whole path, is said already where it can be opened.
+    widgets::describe(&resp, &widgets::row_name([if live { "" } else { place.as_str() }, when.as_str()]));
     ux::text(paint, r.min + vec2(16.0, 156.0), &place, types::CAPTION, p.text_secondary, Some(w));
-    ux::text(paint, r.min + vec2(16.0, 176.0), &ago(project.opened, now), types::SMALL, p.text_secondary, Some(w));
+    ux::text(paint, r.min + vec2(16.0, 176.0), &when, types::SMALL, p.text_secondary, Some(w));
     let more = Rect::from_center_size(pos2(r.right() - 26.0, r.bottom() - 26.0), Vec2::splat(28.0));
     let picked = recent_more(shell, ui, p, paint, r, more, i, project);
     picked || (live && resp.clicked() && !more_hit(ui, more))
@@ -976,13 +1015,14 @@ fn recent_row(
     let w = r.width();
     ux::text(paint, r.min + vec2(112.0, 6.0), &project.name, types::BODY_STRONG, p.text, Some(w * 0.674 - 136.0));
     // Where it is, and the diagram it was left showing.
-    let mut place = shell.location_of(&project.path).unwrap_or_default();
-    if let Some(view) = project.view.as_ref().filter(|v| !v.label.is_empty()) {
-        let last = crate::i18n::fmt(&tr("Last view: {name}"), &[("name", &view.label)]);
-        place = if place.is_empty() { last } else { format!("{place} · {last}") };
-    }
+    let view = project.view.as_ref().filter(|v| !v.label.is_empty());
+    let last = view.map(|v| crate::i18n::fmt(&tr("Last view: {name}"), &[("name", &v.label)])).unwrap_or_default();
+    let place = widgets::row_name([shell.location_of(&project.path).unwrap_or_default().as_str(), last.as_str()]);
     ux::text(paint, r.min + vec2(112.0, 30.0), &place, types::CAPTION, p.text_secondary, Some(w * 0.674 - 136.0));
-    ux::text(paint, r.min + vec2(w * 0.801, 17.5), &ago(project.opened, now), types::SMALL, p.text_secondary, Some(w * 0.12));
+    let when = ago(project.opened, now);
+    // Its tooltip, the whole path, is said already where it can be opened.
+    widgets::describe(&resp, &widgets::row_name([if live { last.as_str() } else { place.as_str() }, when.as_str()]));
+    ux::text(paint, r.min + vec2(w * 0.801, 17.5), &when, types::SMALL, p.text_secondary, Some(w * 0.12));
     ux::icon(paint, pos2(r.right() - 32.0, r.top() + 18.0), &icons::ARROW, 16.0, p.accent);
     let more = Rect::from_center_size(pos2(r.right() - 64.0, r.center().y), Vec2::splat(28.0));
     let picked = recent_more(shell, ui, p, paint, r, more, i, project);

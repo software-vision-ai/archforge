@@ -675,6 +675,7 @@ pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) {
     }
     // A click on the tree's empty part takes the keyboard and clears the selection.
     let tree_resp = ui.interact(tree, widgets::egui_id("workspace.explorer.tree"), Sense::click()).accessible_name(tr("Models"));
+    ui.ctx().accesskit_node_builder(tree_resp.id, |node| node.set_role(egui::accesskit::Role::Group));
     if tree_resp.clicked() {
         shell.explorer.focused = true;
         shell.explorer.menu_open = false;
@@ -864,13 +865,16 @@ fn tree_row(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, column: Rect, y: 
     };
     // The row's drag handle and its arrow take the keyboard each, so each says what it does and to
     // which row, in words made only while something reads them.
-    let says = |part: egui::Id, words: &dyn Fn() -> String| {
-        ui.ctx().accesskit_node_builder(part, |node| node.set_label(fmt(&words(), &[("name", &called)])));
+    let says = |part: egui::Id, role: egui::accesskit::Role, words: &dyn Fn() -> String| {
+        ui.ctx().accesskit_node_builder(part, |node| {
+            node.set_role(role);
+            node.set_label(fmt(&words(), &[("name", &called)]));
+        });
     };
     // A row that drags onto the canvas does so; its click still selects.
     if row.draggable && !shell.looking_only() {
         let drag = ui.interact(hit, widgets::egui_id(&format!("{id}.drag")), Sense::drag());
-        says(drag.id, &|| tr("Drag {name}"));
+        says(drag.id, egui::accesskit::Role::Group, &|| tr("Drag {name}"));
         if drag.drag_started() {
             shell.explorer.dragging = Some(row.id);
         }
@@ -892,7 +896,7 @@ fn tree_row(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, column: Rect, y: 
         let chevron = Rect::from_center_size(pos2(column.left() + 21.0 + indent, hit.center().y), Vec2::splat(16.0));
         ux::icon_in(&paint, chevron, if row.expanded { &icons::CHEVRON_DOWN } else { &icons::CHEVRON_RIGHT }, p.text_secondary);
         let fold = ui.interact(chevron.expand(4.0), widgets::egui_id(&format!("{id}.fold")), Sense::click());
-        says(fold.id, &|| if row.expanded { tr("Collapse {name}") } else { tr("Expand {name}") });
+        says(fold.id, egui::accesskit::Role::Button, &|| if row.expanded { tr("Collapse {name}") } else { tr("Expand {name}") });
         if fold.clicked() {
             toggle(&mut shell.explorer, row);
             return;

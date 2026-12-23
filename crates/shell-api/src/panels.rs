@@ -1345,6 +1345,7 @@ fn menu_body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, inside: &[Rect], r: Rect,
         let mark = marks.get(i).and_then(Option::as_ref);
         let said = note.into_iter().chain(mark).fold(item.clone(), |said, more| fmt(&tr("{name} · {where}"), &[("name", &said), ("where", more)]));
         let resp = widgets::name_control(resp, &said, off.then_some(""));
+        ui.ctx().accesskit_node_builder(resp.id, |node| node.set_role(egui::accesskit::Role::MenuItem));
         let ticked = current == Some(i);
         if !off && (resp.hovered() || reached == Some(i)) {
             paint.rect_filled(row, 5.0, p.page);

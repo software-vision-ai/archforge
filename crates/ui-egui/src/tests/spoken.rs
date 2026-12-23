@@ -57,7 +57,6 @@ fn home_says_its_projects_by_name_and_what_is_off() {
         let later = "Not available yet";
         for (id, words) in [
             ("strip.open-project", "Open project…"),
-            ("home.start.open-project", "Open a project"),
             ("home.pin-folder", "Pin a folder"),
             ("home.footer.help", "Help & shortcuts"),
             ("home.banner.whats-new", "What’s new"),
@@ -65,6 +64,58 @@ fn home_says_its_projects_by_name_and_what_is_off() {
         ] {
             assert_eq!(said(&h, id), off(words, later), "{theme:?}: {id}");
         }
+        // A card says the line it shows too, before why it is off.
+        let (name, off, line) = said(&h, "home.start.open-project").unwrap();
+        assert!(name == "Open a project" && off && line.ends_with(&format!(" · {later}")), "{theme:?}: {line}");
+    });
+}
+
+/// Home's greeting, its headings and the lines under them are found by a screen reader, each at the
+/// place it is painted, and its controls by what they are: a button, a card that opens, a row, a link.
+/// In light and dark (AR-1020).
+#[test]
+fn home_says_its_texts_and_what_its_controls_are() {
+    use egui::accesskit::Role;
+    use egui_kittest::kittest::{NodeT as _, Queryable as _};
+    in_both_appearances(|theme| {
+        let mut shell = Shell::new(Services::default(), NOTATIONS, &SCREENS);
+        shell.state.theme = theme;
+        shell.state.remember("Library system", std::path::Path::new("/Users/robin/Documents/Archforge/Library.archforge"), 1_761_670_800);
+        let mut h = Harness::builder().with_size(egui::vec2(1600.0, 1400.0)).build_ui_state(
+            |ui, shell: &mut Shell| {
+                shell.logic(ui.ctx());
+                shell.ui(ui);
+            },
+            shell,
+        );
+        h.run();
+        for heading in ["Welcome to Archforge", "Build better, together.", "Start something", "Pinned folders", "Recent projects"] {
+            assert!(h.query_by_role_and_label(Role::Heading, heading).is_some(), "{theme:?}: {heading}");
+        }
+        let title = h.get_by_role_and_label(Role::Heading, "Welcome to Archforge").accesskit_node().data().level();
+        assert_eq!(title, Some(0), "{theme:?}: the page's heading, counted from 0");
+        assert_eq!(said(&h, "home.recent.sort").map(|(name, ..)| name).as_deref(), Some("Sort: Last opened"), "{theme:?}");
+        let texts: Vec<_> = h.query_all_by_role(Role::Label).filter_map(|n| n.accesskit_node().value()).collect();
+        for text in [
+            "Start with the big picture. Or with one detail. Bring it all together.",
+            "Pick up in the exact view you left.",
+            "Your models, your workspace.",
+        ] {
+            assert!(texts.iter().any(|t| t == text), "{theme:?}: {text} in {texts:?}");
+        }
+        for (id, is) in [
+            ("strip.theme", Role::Button),
+            ("strip.home", Role::Button),
+            ("home.start.new-project", Role::Button),
+            ("home.recent.0", Role::Row),
+            ("home.footer.help", Role::Link),
+        ] {
+            let id_of = crate::widgets::egui_id(id).accesskit_id();
+            let node = h.root().children_recursive().find(|n| n.accesskit_node().locate().0 == id_of).map(|n| n.accesskit_node().role());
+            assert_eq!(node, Some(is), "{theme:?}: {id}");
+        }
+        let (_, _, line) = said(&h, "home.recent.0").unwrap();
+        assert!(line.contains("Archforge") && line.contains("ago"), "{theme:?}: where it is and when it was opened: {line}");
     });
 }
 

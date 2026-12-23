@@ -26,10 +26,10 @@ pub struct Registry {
     /// it, and whether that stretch is being drawn: the keyboard can sit on any of them.
     laid: Vec<(String, Rect)>,
     measuring: bool,
-    /// What shows of each control of the frame in progress ([`shown`]), by toolkit id, one scrolled
+    /// The kind and what shows of each control of the frame in progress ([`shown`]), by toolkit id, one scrolled
     /// out of view among them, which is not recorded and which a screen reader reads all the same.
     /// Kept only while one may be listening.
-    places: Vec<(egui::Id, Rect)>,
+    places: Vec<(egui::Id, &'static str, Rect)>,
 }
 
 impl Registry {
@@ -94,7 +94,7 @@ pub fn record_visible(ui: &Ui, reg: &mut Registry, id: &str, kind: &'static str,
         reg.record(id, kind, rect);
     }
     if ui.ctx().has_accesskit_node(egui::accesskit_root_id()) {
-        reg.places.push((egui_id(id), shown(ui.clip_rect().intersect(rect))));
+        reg.places.push((egui_id(id), kind, shown(ui.clip_rect().intersect(rect))));
     }
     if reg.measuring {
         reg.laid.push((id.to_string(), rect));
@@ -150,25 +150,90 @@ pub fn name_text(resp: Response, words: &str) -> Response {
 
 /// Gives each control recorded in the frame in progress, or laid out scrolled out of view, its place
 /// in the accessibility tree, where it has a node there and no place yet. The toolkit places only what takes a click, so a screen reader
-/// would find no text, row or picture under the pointer (AR-1016). Called as the frame ends, once
-/// everything is drawn and recorded; it makes no node of its own.
+/// would find no text, row or picture under the pointer (AR-1016). One whose role nothing gave yet
+/// gets the role of its kind, so a screen reader says that a button is one (AR-1020). Called as the
+/// frame ends, once everything is drawn and recorded; it makes no node of its own.
 pub fn place_recorded(ctx: &egui::Context, reg: &Registry) {
     if !ctx.has_accesskit_node(egui::accesskit_root_id()) {
         return;
     }
     let recorded = reg.current.iter().map(|e| {
         let [x0, y0, x1, y1] = e.rect;
-        (egui_id(&e.id), Rect::from_min_max(egui::pos2(x0, y0), egui::pos2(x1, y1)))
+        (egui_id(&e.id), e.kind, Rect::from_min_max(egui::pos2(x0, y0), egui::pos2(x1, y1)))
     });
-    for (id, rect) in reg.places.iter().copied().chain(recorded) {
+    for (id, kind, rect) in reg.places.iter().copied().chain(recorded) {
         if ctx.has_accesskit_node(id) {
             ctx.accesskit_node_builder(id, |node| {
                 if node.bounds().is_none() {
                     node.set_bounds(bounds(rect));
                 }
+                if node.role() == egui::accesskit::Role::Unknown {
+                    node.set_role(role(kind, node));
+                    // A text is read by its value.
+                    if node.role() == egui::accesskit::Role::Label
+                        && node.value().is_none()
+                        && let Some(words) = node.label().map(str::to_string)
+                    {
+                        node.set_value(words);
+                    }
+                }
             });
         }
     }
+}
+
+/// The role of a recorded control of `kind`, whose node is `node`. A tab, a switch or a choice is one
+/// only where its node says whether it is on, as its role alone would have a screen reader say that it
+/// is off; it is a button otherwise. So is a select: Windows takes the press from a combo box and gives it
+/// opening and closing instead, which the toolkit answers for none. What only shows words is a text, unless it takes a click.
+fn role(kind: &str, node: &egui::accesskit::Node) -> egui::accesskit::Role {
+    use egui::accesskit::{Action, Role};
+    let (toggled, selected) = (node.toggled().is_some(), node.is_selected().is_some());
+    match kind {
+        "link" => Role::Link,
+        "row" => Role::Row,
+        "menu-item" => Role::MenuItem,
+        "slider" => Role::Slider,
+        "divider" => Role::Splitter,
+        "image" | "map" => Role::Image,
+        "canvas" => Role::Canvas,
+        "toolbar" => Role::Toolbar,
+        "dialog" => Role::Dialog,
+        "panel" | "menu" | "node" | "edge" | "line" => Role::Group,
+        "tab" if selected => Role::Tab,
+        "option" if selected => Role::ListBoxOption,
+        "toggle" if toggled => Role::Switch,
+        "check" if toggled => Role::CheckBox,
+        "radio" if toggled => Role::RadioButton,
+        "text" | "label" | "status" | "toast" | "badge" | "chip" | "mark" | "field" if !node.supports_action(Action::Click) => Role::Label,
+        _ => Role::Button,
+    }
+}
+
+/// Has a screen reader find the words painted at `area`, which are no control, as a text, or as a
+/// heading of the level `heading`, 1 for the page's; `id` is the node's own. Nothing is recorded for automation.
+pub fn say(ui: &Ui, id: &str, area: Rect, words: &str, heading: Option<usize>) {
+    ui.ctx().accesskit_node_builder(egui_id(id), |node| {
+        node.set_bounds(bounds(shown(ui.clip_rect().intersect(area))));
+        if let Some(level) = heading {
+            node.set_role(egui::accesskit::Role::Heading);
+            // The tree counts levels from 0.
+            node.set_level(level.saturating_sub(1));
+            node.set_label(words);
+        } else {
+            node.set_role(egui::accesskit::Role::Label);
+            node.set_value(words);
+        }
+    });
+}
+
+/// Has a screen reader say `words`, what a card shows under its name, as the description of `resp`,
+/// before why it is off, if it is.
+pub fn describe(resp: &Response, words: &str) {
+    resp.ctx.accesskit_node_builder(resp.id, |node| {
+        let why = node.description().unwrap_or_default().to_string();
+        node.set_description(row_name([words, why.as_str()]));
+    });
 }
 
 /// The place a screen reader finds what shows as `cut`, its rectangle cut to its clip: nothing of it is
@@ -274,6 +339,33 @@ pub fn egui_id(id: &str) -> egui::Id {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A control is said to be what its kind is, and a switch, a tab or a choice only where its node
+    /// says whether it is on; one that is off is still a button (AR-1020).
+    #[test]
+    fn a_control_has_the_role_of_its_kind() {
+        use egui::accesskit::{Action, Node, Role, Toggled};
+        let plain = Node::new(Role::Unknown);
+        let mut on = Node::new(Role::Unknown);
+        on.set_toggled(Toggled::True);
+        on.set_selected(true);
+        let mut pressed = Node::new(Role::Unknown);
+        pressed.add_action(Action::Click);
+        for (kind, node, is) in [
+            ("button", &plain, Role::Button),
+            ("link", &plain, Role::Link),
+            ("row", &plain, Role::Row),
+            ("select", &plain, Role::Button),
+            ("tab", &plain, Role::Button),
+            ("tab", &on, Role::Tab),
+            ("toggle", &plain, Role::Button),
+            ("toggle", &on, Role::Switch),
+            ("text", &plain, Role::Label),
+            ("text", &pressed, Role::Button),
+        ] {
+            assert_eq!(super::role(kind, node), is, "{kind}");
+        }
+    }
 
     /// A row is named by the texts it shows, in their order; one it shows nothing for leaves no
     /// separator behind.
