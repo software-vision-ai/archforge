@@ -4708,6 +4708,27 @@ fn an_inline_row_keeps_a_type_by_what_it_is_refuses_a_name_two_types_share_and_k
     let refused = uml_of(h.state()).inline.as_ref().and_then(|i| i.refused.clone()).expect("refused");
     assert!(refused.contains("money"), "{refused}");
     assert_eq!(type_of(&h), money);
+    // So is one they share but for the case of a letter outside A to Z, and one of them alone is found (AR-1010).
+    let size = |h: &mut Harness<'static, Shell>, name: &str, package: &str| {
+        run(h, "uml.class.add", serde_json::json!({ "package": package, "name": name })).unwrap()
+    };
+    let own = {
+        let st = h.state().session.as_ref().unwrap().doc();
+        let c = st.by_uuid(catalog).unwrap();
+        st.uuid(archforge_uml::nesting::home_package(st, c).unwrap()).unwrap().to_string()
+    };
+    let big = size(&mut h, "GR\u{d6}SSE", &own);
+    uml_of_mut(h.state_mut()).inline.as_mut().unwrap().ty = "gr\u{f6}sse".into();
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    assert!(uml_of(h.state()).inline.is_none(), "{:?}", uml_of(h.state()).inline);
+    assert_eq!(type_of(&h), big);
+    size(&mut h, "Gr\u{f6}sse", &billing.to_string());
+    assert!(archforge_ui_egui::testing::cx(h.state_mut(), |cx| uml_inline::open(cx, catalog, uml_panel::MemberKind::Attribute, Some(fee))));
+    h.run();
+    uml_of_mut(h.state_mut()).inline.as_mut().unwrap().ty = "gr\u{f6}sse".into();
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    let refused = uml_of(h.state()).inline.as_ref().and_then(|i| i.refused.clone()).expect("refused");
+    assert_eq!(refused, "Several types are named gr\u{f6}sse; pick one from the menu.");
     // A type no type has stays with the row when ⋯ is pressed, rather than going over as another.
     uml_of_mut(h.state_mut()).inline.as_mut().unwrap().ty = "Currency".into();
     let at = rect_of(&h, "workspace.canvas.member.details").center();
