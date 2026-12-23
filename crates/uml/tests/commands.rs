@@ -551,6 +551,42 @@ fn copy(st: &Store) -> Store {
     back
 }
 
+/// Rows in which an attribute names its class, whose list lacks it, put the attribute in the class as
+/// they are read, so its level counts too: at the deepest a project may have it opens, and one deeper
+/// it is refused, as its next save could not be opened again (AR-1011).
+#[test]
+fn an_attribute_only_its_own_row_puts_in_its_class_counts_toward_the_nesting() {
+    use archforge_uml::class::OWNED_ATTRIBUTE;
+    let (tables, junctions) = tables();
+    let deepest = archforge_mof::rows::MAX_NESTING;
+    for (packages, opens) in [(deepest - 1, true), (deepest, false)] {
+        // The outermost package is at level 0, so the class is at `packages` and its attribute below it.
+        let mut st = empty_store(ids_from(1));
+        let mut inner = st.create(PACKAGE).unwrap();
+        for _ in 1..packages {
+            let next = st.create(PACKAGE).unwrap();
+            st.push(inner, archforge_uml::package::PACKAGED_ELEMENT, Value::Ref(next)).unwrap();
+            inner = next;
+        }
+        let class = st.create(archforge_uml::CLASS).unwrap();
+        st.push(inner, archforge_uml::package::PACKAGED_ELEMENT, Value::Ref(class)).unwrap();
+        let attribute = st.create(archforge_uml::PROPERTY).unwrap();
+        st.push(class, OWNED_ATTRIBUTE, Value::Ref(attribute)).unwrap();
+        let mut rows = archforge_mof::rows::snapshot(&st, &tables, &junctions).unwrap();
+        for (j, listed) in junctions.iter().zip(&mut rows.junctions) {
+            if j.prop == OWNED_ATTRIBUTE {
+                listed.clear();
+            }
+        }
+        let back = archforge_mof::rows::restore_into_empty(empty_store(ids_from(1_000_000)), &rows, &tables, &junctions);
+        assert_eq!(back.is_ok(), opens, "{packages} packages");
+        if let Ok(back) = back {
+            let again = archforge_mof::rows::snapshot(&back, &tables, &junctions).unwrap();
+            assert!(archforge_mof::rows::restore_into_empty(empty_store(ids_from(2_000_000)), &again, &tables, &junctions).is_ok());
+        }
+    }
+}
+
 /// Saved as rows and read back, the descriptions are there, identical.
 #[test]
 fn descriptions_are_saved_and_read_back() {

@@ -471,7 +471,7 @@ pub(crate) fn check_nesting_kept(store: &Store, delta: &Delta) -> Result<(), Com
 
 /// Refuses rows whose containment nests deeper than [`MAX_NESTING`], or in a loop, or lists an
 /// object as a part twice, before anything is built: each object's depth is found once, walking
-/// up through its containers. (The store keeps an object's last container, so a second one would
+/// up through its containers, those only the part itself names among them. (The store keeps an object's last container, so a second one would
 /// make a different tree from the one checked.)
 fn check_nesting(store: &Store, rows: &Rows, tables: &[Table], junctions: &[Junction]) -> Result<(), Invalid> {
     let composite = |p| store.universe().prop(p).is_some_and(|x| x.is_composite);
@@ -497,6 +497,21 @@ fn check_nesting(store: &Store, rows: &Rows, tables: &[Table], junctions: &[Junc
             for (owner, _, cell) in junction_rows {
                 if let Cell::Id(part) = cell {
                     contain(&mut container, *part, *owner)?;
+                }
+            }
+        }
+    }
+    // A part that names its container in a column (an attribute its class), which no list or column of
+    // that container's names: the build puts it there all the same, so its depth counts (AR-1011).
+    for (table, table_rows) in tables.iter().zip(&rows.tables) {
+        let Some(id_column) = table.columns.iter().position(|c| c.prop.is_none()) else { continue };
+        let whole = |p| store.universe().prop(p).and_then(|x| x.opposite).is_some_and(composite);
+        let wholes: Vec<usize> = table.columns.iter().enumerate().filter(|(_, c)| c.prop.is_some_and(whole)).map(|(i, _)| i).collect();
+        for row in table_rows.iter().filter(|_| !wholes.is_empty()) {
+            let Some(Cell::Id(part)) = row.get(id_column) else { continue };
+            for &i in &wholes {
+                if let Some(Cell::Id(owner)) = row.get(i) {
+                    container.entry(*part).or_insert(*owner);
                 }
             }
         }
