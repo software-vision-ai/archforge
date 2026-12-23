@@ -162,3 +162,31 @@ fn properties_changes_a_diagrams_type_in_one_undo_step() {
     click_id(&mut h, &rows[0]);
     assert_eq!(undo_label(&h), undo_before, "no step for the type it has");
 }
+
+/// New diagram opened from + and gone through by keyboard alone: once it is made nothing has the
+/// keyboard, so Undo is the model's at once and takes it back; cancelled, + has the keyboard again.
+/// In light and dark (AR-1014).
+#[test]
+fn a_diagram_made_by_keyboard_can_be_undone_at_once() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, _) = with_sales(theme);
+        let add = "workspace.tabs.add";
+        focus_on(&mut h, add);
+        key(&mut h, egui::Key::Space, egui::Modifiers::NONE);
+        assert_eq!(step(&h), Some(crate::diagrams::Step::Kind), "{theme:?}");
+        key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+        h.run();
+        assert!(step(&h).is_none() && focused_on(&h, add), "{theme:?}: cancelled, + has the keyboard again");
+        key(&mut h, egui::Key::Space, egui::Modifiers::NONE);
+        for _ in 0..2 {
+            key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+        }
+        assert_eq!(step(&h), Some(crate::diagrams::Step::Details), "{theme:?}");
+        focus_on(&mut h, "workspace.new-diagram.create");
+        key(&mut h, egui::Key::Space, egui::Modifiers::NONE);
+        h.run();
+        assert!(step(&h).is_none() && h.state().canvas.active.is_some(), "{theme:?}: made");
+        assert_eq!(h.ctx.memory(|m| m.focused()), None, "{theme:?}: nothing has the keyboard");
+        assert!(crate::actions::available(h.state(), crate::actions::UNDO), "{theme:?}: Undo takes it back");
+    }
+}

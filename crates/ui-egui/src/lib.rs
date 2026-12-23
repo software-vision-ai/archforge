@@ -2402,7 +2402,7 @@ impl Shell {
         generate::show(self, ui);
         close_ask::show(self, ui);
         // Before the Edit menu notes which field has the keyboard, so Undo is that field's at once.
-        widgets::unveiled(ui.ctx());
+        widgets::unveiled(ui.ctx(), self.session.as_ref().map(|s| s.token()));
         edit_menu::note(self, ui.ctx());
         edit_menu::keep_text_selected(self, ui.ctx());
         menu_bar::say_row(self, ui.ctx());

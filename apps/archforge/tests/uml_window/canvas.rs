@@ -2856,6 +2856,33 @@ fn zooming_out_to_ten_percent_climbs_one_level_per_gesture_each_at_a_hundred_and
     }
 }
 
+/// The canvas's zoom keys and ⌘↑ reach nothing behind New diagram, opened by keyboard from + with the
+/// canvas in use; closed, they work again. In light and dark (AR-1014).
+#[test]
+fn the_canvas_s_keys_wait_while_new_diagram_is_up() {
+    in_both_appearances(|theme| {
+        let (mut h, _) = related_sample_in(theme, egui::vec2(1600.0, 1000.0));
+        h.state_mut().canvas.focused = true;
+        h.ctx.memory_mut(|m| m.request_focus(archforge_ui_egui::widgets::egui_id("workspace.tabs.add")));
+        h.run();
+        key(&mut h, egui::Key::Space, egui::Modifiers::NONE);
+        assert!(h.state().diagrams.new.is_some() && h.state().canvas.focused, "{theme:?}: New diagram is up over the canvas");
+        let at = |h: &Harness<'static, Shell>| (h.state().canvas.zoom, h.state().canvas.pan, h.state().canvas.active);
+        let before = at(&h);
+        for (k, modifiers) in
+            [(egui::Key::Minus, egui::Modifiers::NONE), (egui::Key::Plus, egui::Modifiers::NONE), (egui::Key::ArrowUp, egui::Modifiers::COMMAND)]
+        {
+            key(&mut h, k, modifiers);
+            assert_eq!(at(&h), before, "{theme:?}: {k:?} went behind New diagram");
+        }
+        h.state_mut().diagrams.new = None;
+        h.run();
+        h.ctx.memory_mut(|m| m.focused().into_iter().for_each(|id| m.surrender_focus(id)));
+        key(&mut h, egui::Key::Minus, egui::Modifiers::NONE);
+        assert!(at(&h).0 < before.0, "{theme:?}: − zooms out once it is closed");
+    });
+}
+
 /// Zooming out at 10 % returns to the diagram a package was entered from though it is in another
 /// branch (AR-664, Decision 4): the Commerce overview shows Archive, owned by Operations; inside
 /// Archive the path bar shows Operations, yet zooming out lands on the overview. The return takes

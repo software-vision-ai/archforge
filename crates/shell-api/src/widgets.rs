@@ -2,6 +2,7 @@
 //! identifier, its kind and its rectangle, so tests can find controls by id. The identifier is
 //! also the control's toolkit id.
 
+use archforge_engine::Revision;
 use egui::{Rect, Response, Ui};
 use serde::Serialize;
 
@@ -213,7 +214,7 @@ pub fn veil(ui: &Ui, window: Rect, id: egui::Id) -> Response {
         let veils = d.get_temp_mut_or_default::<Vec<Veil>>(egui_id("veils"));
         match veils.iter_mut().find(|v| v.id == id) {
             Some(v) => v.pass = pass,
-            None => veils.push(Veil { id, focus, pass }),
+            None => veils.push(Veil { id, focus, pass, over: None }),
         }
     });
     ui.ctx().memory_mut(|m| m.set_modal_layer(ui.layer_id()));
@@ -226,22 +227,31 @@ struct Veil {
     id: egui::Id,
     focus: Option<egui::Id>,
     pass: u64,
+    /// The revision of the model shown as it opened, none for no model; not yet known until the
+    /// frame it opened in ends.
+    over: Option<Option<Revision>>,
 }
 
 /// Gives the keyboard back to what had it before a dialog opened, once its [`veil`] is no longer
 /// drawn: a modal dialog takes it from everything behind. What has it by then keeps it, unless that
-/// went with the dialog, as the button that closed it does; what is no longer drawn gets nothing. A
-/// dialog closed under another one leaves that one to give it back. Called as a frame ends.
-pub fn unveiled(ctx: &egui::Context) {
+/// went with the dialog, as the button that closed it does; what is no longer drawn gets nothing. Nor
+/// is it given back once `shown`, the revision of the model shown, is another than as the dialog
+/// opened: what the dialog changed can be undone at once, as Undo is the model's while no control has
+/// the keyboard, and in another project the same id is another control. A dialog closed under
+/// another one leaves that one to give it back. Called as a frame ends.
+pub fn unveiled(ctx: &egui::Context, shown: Option<Revision>) {
     let (slot, pass) = (egui_id("veils"), ctx.cumulative_pass_nr());
     let mut back = None;
     ctx.data_mut(|d| {
         let veils = d.get_temp_mut_or_default::<Vec<Veil>>(slot);
+        for v in veils.iter_mut().filter(|v| v.pass == pass) {
+            v.over.get_or_insert(shown);
+        }
         while let Some(at) = veils.iter().position(|v| v.pass != pass) {
             let closed = veils.remove(at);
             match veils.get_mut(at) {
-                Some(over) => over.focus = closed.focus,
-                None => back = closed.focus,
+                Some(above) => (above.focus, above.over) = (closed.focus, closed.over),
+                None => back = closed.focus.filter(|_| closed.over == Some(shown)),
             }
         }
     });
