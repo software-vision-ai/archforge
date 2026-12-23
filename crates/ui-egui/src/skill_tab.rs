@@ -511,7 +511,7 @@ pub(crate) fn link_card(shell: &mut Shell, ui: &egui::Ui, p: &Palette, page: Rec
     let (cancel, open) = area.inner;
     if open {
         Some(true)
-    } else if cancel || ui.input(|inp| inp.key_pressed(egui::Key::Escape)) {
+    } else if cancel || ui.input_mut(|inp| inp.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
         Some(false)
     } else {
         None

@@ -15,7 +15,7 @@ use crate::er_state::{er, er_mut};
 use crate::ux::{self, Palette, icons, types};
 use archforge_shell_api::cx::Ctx;
 use archforge_shell_api::i18n::{fmt, tr};
-use archforge_shell_api::panels::{FIELD, PAD, check_cx, control_cx, icon_button_cx, menu_cx, run_cx, section_cx, text_field_cx};
+use archforge_shell_api::panels::{FIELD, PAD, check_cx, control_cx, escape_gives_up, icon_button_cx, menu_cx, run_cx, section_cx, text_field_cx};
 use archforge_shell_api::widgets;
 
 /// A key being edited: the key, or none for a unique constraint about to be added.
@@ -144,6 +144,7 @@ pub(crate) fn keys_section(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect
 
 /// The key editor card; gives the y under it.
 fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) -> f32 {
+    let own = cx.registry.drawn();
     let paint = ui.painter().clone();
     let width = (r.width() - 2.0 * PAD).max(0.0);
     let Some(mut edit) = er(cx.notation_states).and_then(|er| er.key.clone()) else { return y };
@@ -275,7 +276,7 @@ fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) -> f32 
     if let Some(er) = er_mut(cx.notation_states) {
         er.key = Some(edit.clone());
     }
-    if cancel || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+    if cancel || escape_gives_up(cx, ui, own) {
         if let Some(er) = er_mut(cx.notation_states) {
             er.key = None;
         }

@@ -1119,6 +1119,7 @@ const MAX_MULTIPLICITY: usize = 24;
 /// Navigable, Ordered and Unique, the note on aggregation, then the bin at its foot on the left and
 /// Cancel and Apply on the right. Gives the y under it.
 fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) -> f32 {
+    let own = cx.registry.drawn();
     let paint = ui.painter().clone();
     let width = (r.width() - 2.0 * PAD).max(0.0);
     let Some(mut edit) = uml(cx.notation_states).and_then(|uml| uml.nary_end.clone()) else { return y };
@@ -1223,8 +1224,7 @@ fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) -> f32 
     if let Some(uml) = uml_mut(cx.notation_states) {
         uml.nary_end = Some(edit.clone());
     }
-    let escape = cx.panels.menu.is_none() && ui.input(|i| i.key_pressed(egui::Key::Escape));
-    if cancel || escape {
+    if cancel || archforge_shell_api::panels::escape_gives_up(cx, ui, own) {
         if let Some(uml) = uml_mut(cx.notation_states) {
             uml.nary_end = None;
         }
@@ -1346,6 +1346,7 @@ pub(crate) fn remove_end(cx: &mut Ctx, id: Uuid, i: usize) {
 /// it.
 #[allow(clippy::too_many_arguments, reason = "the question is drawn into the panel for its association")]
 fn ask_remove(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, y: f32, a: Obj, q: RemoveAsk) -> f32 {
+    let own = cx.registry.drawn();
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return y };
     let ends = nary::ends(store, a);
     let Some(end) = ends.get(q.end).copied() else {
@@ -1418,8 +1419,7 @@ fn ask_remove(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, y: f32, a: Obj,
     let g = ux::galley_rows(&paint, &after, types::CAPTION, p.text_secondary, Some(width), 6);
     let h = g.size().y;
     paint.galley(pos2(left, card.bottom() + 12.0), g, p.text_secondary.into());
-    let escape = ui.input(|i| i.key_pressed(egui::Key::Escape));
-    if keep_resp.clicked() || escape {
+    if keep_resp.clicked() || archforge_shell_api::panels::escape_gives_up(cx, ui, own) {
         if let Some(uml) = uml_mut(cx.notation_states) {
             uml.nary_remove = None;
         }
