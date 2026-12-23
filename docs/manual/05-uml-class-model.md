@@ -639,7 +639,7 @@ as soon as nothing lies wholly inside it. A card only partly over the preview le
   left it, provided it has a card of the package you just left. If it has none (the card was removed, or a step was skipped because its
   diagram is gone, so you land further back), the diagram is fitted to the view instead, as
   **Whole diagram** fits it: all of it shows, unless it is too wide or tall to fit even at 1 %;
-  then the middle of it shows at 1 %, which can be empty space between its cards. While it has the card, three
+  then the card nearest its middle shows at 1 %, never the empty space between its cards. While it has the card, three
   cases open the diagram at 100 % with that card at its centre: you went in
   by zooming; or, however you went in (zooming, ⌘↓ or Open), the view you left would now put the
   card out of sight; or it would now show a package filling most of the canvas (60 % or more), the
@@ -2687,7 +2687,9 @@ dependency nor a realization.
   binds the class already, directly or through other bindings: the canvas says why and draws
   nothing. Renaming a parameter or an argument changes the line's text and nothing else: the
   binding follows them. Deleting a class that a binding uses as an argument is refused, naming the
-  binding: change or remove that binding first. Deleting the class that binds deletes its
+  binding: change or remove that binding first. The same goes for a class that is a parameter's
+  default while a binding relies on it: give the parameter another default, or the binding an
+  argument, first. Deleting the class that binds deletes its
   bindings, and deleting a template deletes the bindings to it.
 
 <!-- picture: workspace-template-binding light | OrderRepository binds Repository: the dashed line labelled «bind» <T -> Order, Key -> Integer> selected, Properties showing the Binding with Bound element and Template, and Substitutions · 2 -->

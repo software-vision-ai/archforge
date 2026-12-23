@@ -798,13 +798,13 @@ fn a_package_dragged_onto_a_package_or_the_path_bar_only_moves_and_changes_owner
         assert_eq!(h.state().explorer.notice.as_deref(), Some(said), "{theme:?}");
         assert_eq!(history(&h), was, "{theme:?}: history untouched");
         h.state_mut().state.language = "en".into();
-        h.state_mut().explorer.notice = None;
         h.run();
         // Onto Billing's row: moved, its cards kept with their owner lines, none on Billing's diagram.
         let (from, target) =
             (rect_of(&h, &format!("workspace.explorer.row.{sales}")).center(), rect_of(&h, &format!("workspace.explorer.row.{billing}")).center());
         drag(&mut h, from, target);
         assert_eq!(parent(&h, sales).as_deref(), Some("Billing"), "{theme:?}: moved in Models");
+        assert_eq!(h.state().explorer.notice, None, "{theme:?}: the refusal goes with the drop (AR-1013)");
         assert_eq!(h.state().session.as_ref().unwrap().undo_label(), Some("Move package"), "{theme:?}: one step");
         assert_eq!(h.state().canvas.toast.as_ref().map(|t| t.text.as_str()), Some("Sales moved into Billing"), "{theme:?}");
         lines_say(&mut h, "Commerce platform › Billing");
@@ -2856,6 +2856,63 @@ fn zooming_out_to_ten_percent_climbs_one_level_per_gesture_each_at_a_hundred_and
     }
 }
 
+/// The canvas's zoom keys and ⌘↑ reach nothing behind New diagram, opened by keyboard from + with the
+/// canvas in use; closed, they work again. In light and dark (AR-1014).
+#[test]
+fn the_canvas_s_keys_wait_while_new_diagram_is_up() {
+    in_both_appearances(|theme| {
+        let (mut h, _) = related_sample_in(theme, egui::vec2(1600.0, 1000.0));
+        h.state_mut().canvas.focused = true;
+        h.ctx.memory_mut(|m| m.request_focus(archforge_ui_egui::widgets::egui_id("workspace.tabs.add")));
+        h.run();
+        key(&mut h, egui::Key::Space, egui::Modifiers::NONE);
+        assert!(h.state().diagrams.new.is_some() && h.state().canvas.focused, "{theme:?}: New diagram is up over the canvas");
+        let at = |h: &Harness<'static, Shell>| (h.state().canvas.zoom, h.state().canvas.pan, h.state().canvas.active);
+        let before = at(&h);
+        for (k, modifiers) in
+            [(egui::Key::Minus, egui::Modifiers::NONE), (egui::Key::Plus, egui::Modifiers::NONE), (egui::Key::ArrowUp, egui::Modifiers::COMMAND)]
+        {
+            key(&mut h, k, modifiers);
+            assert_eq!(at(&h), before, "{theme:?}: {k:?} went behind New diagram");
+        }
+        h.state_mut().diagrams.new = None;
+        h.run();
+        h.ctx.memory_mut(|m| m.focused().into_iter().for_each(|id| m.surrender_focus(id)));
+        key(&mut h, egui::Key::Minus, egui::Modifiers::NONE);
+        assert!(at(&h).0 < before.0, "{theme:?}: − zooms out once it is closed");
+    });
+}
+
+/// Settings opened while a name is being typed in Properties: the name is saved as its field loses
+/// the keyboard to the dialog, which is no change of the dialog's, so the field has it again once
+/// Settings closes. In light and dark (AR-1014).
+#[test]
+fn a_field_that_saves_as_a_dialog_opens_has_the_keyboard_again_after() {
+    in_both_appearances(|theme| {
+        let (mut h, _) = related_sample_in(theme, egui::vec2(1600.0, 1000.0));
+        let run = |h: &mut Harness<'static, Shell>, cmd: &str, p| archforge_ui_egui::testing::run(h.state_mut(), cmd, p).unwrap();
+        let spare = run(&mut h, "uml.package.add", serde_json::json!({ "name": "Spare" }))["id"].clone();
+        run(&mut h, "view.select", serde_json::json!({ "ids": [spare] }));
+        h.state_mut().state.show_panel(archforge_shell_api::state::Panel::Properties);
+        h.run();
+        let (name, field) = ("workspace.properties.name", archforge_ui_egui::widgets::egui_id("workspace.properties.name"));
+        let at = rect_of(&h, name).center();
+        click(&mut h, at);
+        h.event(egui::Event::Text("Typed".into()));
+        h.run();
+        let token = |h: &Harness<'static, Shell>| h.state().session.as_ref().unwrap().token();
+        let before = token(&h);
+        assert_eq!(h.ctx.memory(|m| m.focused()), Some(field), "{theme:?}: being typed in");
+        archforge_ui_egui::settings::open(h.state_mut());
+        h.run();
+        assert_ne!(token(&h), before, "{theme:?}: saved as Settings opened");
+        key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+        h.run();
+        assert!(h.state().settings.is_none(), "{theme:?}: closed");
+        assert_eq!(h.ctx.memory(|m| m.focused()), Some(field), "{theme:?}: typing goes on");
+    });
+}
+
 /// Zooming out at 10 % returns to the diagram a package was entered from though it is in another
 /// branch (AR-664, Decision 4): the Commerce overview shows Archive, owned by Operations; inside
 /// Archive the path bar shows Operations, yet zooming out lands on the overview. The return takes
@@ -4668,6 +4725,58 @@ fn a_selected_class_takes_attributes_and_operations_typed_on_its_card_each_one_u
     }
 }
 
+/// A member's row refused for its type stays open behind New diagram without the keyboard: what is
+/// typed there is not the row's, and Escape closes the dialog alone. A draft in Properties stays too
+/// (AR-1018).
+#[test]
+fn a_refused_member_row_takes_nothing_typed_in_a_dialog() {
+    let mut h = workspace_harness(ThemeKind::Light, egui::vec2(1600.0, 1000.0));
+    archforge_ui_egui::testing::cx(h.state_mut(), uml_ui::open_sample).unwrap();
+    let st = h.state().session.as_ref().unwrap().doc();
+    let c = st.alive().find(|o| st.class_of(*o).ok() == Some(archforge_uml::CLASS) && archforge_core::name_of(st, *o) == "Catalog").unwrap();
+    let catalog = st.uuid(c).unwrap();
+    assert!(archforge_ui_egui::testing::cx(h.state_mut(), |cx| uml_inline::open(cx, catalog, uml_panel::MemberKind::Attribute, None)));
+    h.run();
+    let row = uml_of_mut(h.state_mut()).inline.as_mut().unwrap();
+    (row.edit.name, row.ty) = ("rating".into(), "Currency".into());
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    let row = |h: &Harness<'static, Shell>| uml_of(h.state()).inline.as_ref().map(|i| (i.edit.name.clone(), i.ty.clone(), i.refused.is_some()));
+    let refused = Some(("rating".to_string(), "Currency".to_string(), true));
+    assert_eq!(row(&h), refused);
+    let at = rect_of(&h, "workspace.tabs.add").center();
+    click(&mut h, at);
+    assert!(h.state().diagrams.new.is_some());
+    let field = archforge_shell_api::widgets::egui_id("workspace.canvas.member.type");
+    for typed in ["a", "b", "c", "d"] {
+        h.event(egui::Event::Text(typed.into()));
+        h.step();
+        assert_ne!(h.ctx.memory(|m| m.focused()), Some(field), "at {typed}");
+    }
+    assert_eq!(row(&h), refused, "as it was");
+    key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    h.run();
+    assert!(h.state().diagrams.new.is_none());
+    assert_eq!(row(&h), refused, "to be corrected");
+    // Escape in a field elsewhere is that field's.
+    let at = rect_of(&h, "workspace.explorer.filter").center();
+    click(&mut h, at);
+    key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    assert_eq!(row(&h), refused, "Escape in the filter");
+    // A member typed in Properties and not applied yet.
+    uml_of_mut(h.state_mut()).inline = None;
+    h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [catalog.to_string()] })).unwrap();
+    h.run();
+    let at = rect_of(&h, "workspace.properties.attributes.add").center();
+    click(&mut h, at);
+    uml_of_mut(h.state_mut()).member.as_mut().expect("its editor").name = "half".into();
+    h.run();
+    let at = rect_of(&h, "workspace.tabs.add").center();
+    click(&mut h, at);
+    key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    assert!(h.state().diagrams.new.is_none());
+    assert_eq!(uml_of(h.state()).member.as_ref().map(|m| m.name.as_str()), Some("half"), "the draft is as it was");
+}
+
 /// A row typed on a card keeps its type by what it is, refuses a name two types share, and keeps
 /// rows it moves in sight.
 #[test]
@@ -4708,6 +4817,27 @@ fn an_inline_row_keeps_a_type_by_what_it_is_refuses_a_name_two_types_share_and_k
     let refused = uml_of(h.state()).inline.as_ref().and_then(|i| i.refused.clone()).expect("refused");
     assert!(refused.contains("money"), "{refused}");
     assert_eq!(type_of(&h), money);
+    // So is one they share but for the case of a letter outside A to Z, and one of them alone is found (AR-1010).
+    let size = |h: &mut Harness<'static, Shell>, name: &str, package: &str| {
+        run(h, "uml.class.add", serde_json::json!({ "package": package, "name": name })).unwrap()
+    };
+    let own = {
+        let st = h.state().session.as_ref().unwrap().doc();
+        let c = st.by_uuid(catalog).unwrap();
+        st.uuid(archforge_uml::nesting::home_package(st, c).unwrap()).unwrap().to_string()
+    };
+    let big = size(&mut h, "GR\u{d6}SSE", &own);
+    uml_of_mut(h.state_mut()).inline.as_mut().unwrap().ty = "gr\u{f6}sse".into();
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    assert!(uml_of(h.state()).inline.is_none(), "{:?}", uml_of(h.state()).inline);
+    assert_eq!(type_of(&h), big);
+    size(&mut h, "Gr\u{f6}sse", &billing.to_string());
+    assert!(archforge_ui_egui::testing::cx(h.state_mut(), |cx| uml_inline::open(cx, catalog, uml_panel::MemberKind::Attribute, Some(fee))));
+    h.run();
+    uml_of_mut(h.state_mut()).inline.as_mut().unwrap().ty = "gr\u{f6}sse".into();
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    let refused = uml_of(h.state()).inline.as_ref().and_then(|i| i.refused.clone()).expect("refused");
+    assert_eq!(refused, "Several types are named gr\u{f6}sse; pick one from the menu.");
     // A type no type has stays with the row when ⋯ is pressed, rather than going over as another.
     uml_of_mut(h.state_mut()).inline.as_mut().unwrap().ty = "Currency".into();
     let at = rect_of(&h, "workspace.canvas.member.details").center();
@@ -5632,9 +5762,14 @@ fn the_agents_batch_for_a_new_supplier_makes_what_the_chooser_makes() {
 fn a_supplier_chooser_whose_source_is_gone_makes_nothing_and_says_so() {
     use archforge_uml_ui::snapshot::uml_supplier::ID;
     use egui::{Key, Modifiers as M};
-    use egui_kittest::kittest::{Queryable, by};
+    use egui_kittest::kittest::{NodeT, Queryable};
     let gone = "The source element is no longer available. Nothing was created.";
-    let said_off = |h: &Harness<'static, Shell>| h.query_all(by().predicate(|n| n.is_disabled())).count();
+    // How many of the chooser's rows are said off; other controls of the window can be off too.
+    let said_off = |h: &Harness<'static, Shell>| {
+        let row = |key: &str| archforge_shell_api::panels::menu_row_id(ID, (key, ""), 0).accesskit_id();
+        let off = |key: &&str| h.query_by(|n| n.locate().0 == row(key)).expect("the row is drawn").accesskit_node().is_disabled();
+        ["package", "class"].iter().filter(|key| off(key)).count()
+    };
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
         let p = archforge_ui_egui::ux::palette(theme == ThemeKind::Dark);
         let (mut h, made) = package_ends(theme);
@@ -11716,7 +11851,8 @@ fn a_return_by_zoom_does_not_restore_a_view_another_package_covers() {
 /// return shows both classes far apart in view, below 100 %. Emptied entirely, Top shows at 100 %
 /// from its top left, as an empty diagram fits. So does Top as the owning parent's default when
 /// Sales' diagram was opened directly, with no route back. Classes too far apart to show whole
-/// even at the least zoom, 1 %, fit down to it, the middle between them in the canvas's centre.
+/// even at the least zoom, 1 %, fit down to it, one of them in the canvas's centre, never the empty
+/// space between them (AR-762).
 #[test]
 fn a_return_to_a_diagram_without_the_packages_card_fits_its_content() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -11744,9 +11880,9 @@ fn a_return_to_a_diagram_without_the_packages_card_fits_its_content() {
                 assert_eq!((c.pan, c.zoom), (egui::Vec2::ZERO, 1.0), "{theme:?} routed {routed}: the empty diagram from its top left");
             } else if far[1] > 4000 {
                 assert_eq!(c.zoom, archforge_shell_api::canvas::FIT_LEAST, "{theme:?}: too wide to fit, at the least zoom");
-                // The classes span x 0 to 400 200 and y 0 to 120: their middle at the centre.
-                let middle = c.pan + egui::vec2(200_100.0, 60.0) * c.zoom;
-                assert!((middle - c.size / 2.0).length() < 1.0, "{theme:?}: the middle shown, {middle:?} in {:?}", c.size);
+                // The classes are 200 by 120 at x 0 and 400 000, as far from the middle: either will do.
+                let at = [100.0, 400_100.0].map(|x| c.pan + egui::vec2(x, 60.0) * c.zoom);
+                assert!(at.iter().any(|a| (*a - c.size / 2.0).length() < 1.0), "{theme:?}: a class shown, {at:?} in {:?}", c.size);
             } else {
                 let seen = [0.0, 4200.0].iter().all(|x| (0.0..=c.size.x).contains(&(c.pan.x + x * c.zoom)));
                 assert!(seen && c.zoom < 1.0, "{theme:?} routed {routed}: both classes fitted in view, {:?}", (c.pan, c.zoom));

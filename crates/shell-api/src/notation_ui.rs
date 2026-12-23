@@ -468,7 +468,8 @@ pub trait NotationUi: Sync {
     /// Its problems in the store, each on the element the user would fix it on, a typed rule's
     /// problem in the words of the notations the shell was given, `uis` ([`crate::panels::said`]).
     /// `at` is the store's revision (its session's `token()`), so what a notation finds can be
-    /// kept for that revision and not looked for again every frame.
+    /// kept for that revision. Asked again only once the store or the language changed, so what it
+    /// finds may depend on nothing else.
     fn problems(&self, uis: &[&'static dyn NotationUi], store: &Store, at: archforge_engine::Revision, out: &mut Vec<Problem>) {
         let _ = (uis, store, at, out);
     }
@@ -752,10 +753,10 @@ pub trait NotationState: Any {
     fn close_editors(&mut self, menu: &mut Option<MenuId>) {
         let _ = menu;
     }
-    /// Whether something of its own open on the canvas holds the keys: a row typed in place or a
-    /// menu.
-    fn holds_keys(&self) -> bool {
-        false
+    /// How many things of its own open on the canvas hold the keys: a row typed in place, a menu.
+    /// Each is counted, for one that closes to show while another stays; none by default.
+    fn holding_keys(&self) -> usize {
+        0
     }
     /// Whether a dialog of its own is open over the window ([`NotationUi::dialog`]): while it is,
     /// nothing behind it takes a key, the window's shortcuts and its menu bar included, as for the
@@ -794,8 +795,10 @@ pub trait NotationState: Any {
     /// over the canvas); nothing by default.
     fn canvas_pressed(&mut self) {}
     /// Closes what of its own Escape on the canvas ends, whatever diagram it shows (an offer over
-    /// the canvas); nothing by default.
-    fn canvas_escape(&mut self) {}
+    /// the canvas), and says whether there was any; nothing by default.
+    fn canvas_escape(&mut self) -> bool {
+        false
+    }
     /// The row typed in place on a card, as the canvas draws the card with it: the card's element,
     /// its compartment, and the row counted across the compartments (none for a new one); none
     /// while no row of its own is typed, and by default.
@@ -852,7 +855,12 @@ impl NotationStates {
 
     /// Whether something of any notation's open on the canvas holds the keys.
     pub fn holds_keys(&self) -> bool {
-        self.0.iter().any(|s| s.holds_keys())
+        self.holding_keys() > 0
+    }
+
+    /// How many things of the notations' open on the canvas hold the keys.
+    pub fn holding_keys(&self) -> usize {
+        self.0.iter().map(|s| s.holding_keys()).sum()
     }
 
     /// Whether any notation has a dialog of its own open over the window
@@ -894,9 +902,9 @@ impl NotationStates {
         self.0.iter_mut().for_each(|s| s.canvas_pressed());
     }
 
-    /// Closes what of each notation's own Escape on the canvas ends.
-    pub fn canvas_escape(&mut self) {
-        self.0.iter_mut().for_each(|s| s.canvas_escape());
+    /// Closes what of each notation's own Escape on the canvas ends; true when there was any.
+    pub fn canvas_escape(&mut self) -> bool {
+        self.0.iter_mut().map(|s| s.canvas_escape()).filter(|ended| *ended).count() > 0
     }
 
     /// The row typed in place on a card, as the first notation with one answers

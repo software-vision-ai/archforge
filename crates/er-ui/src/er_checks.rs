@@ -12,7 +12,7 @@ use crate::er_state::{er, er_mut};
 use crate::ux::{self, Palette, icons, types};
 use archforge_shell_api::cx::Ctx;
 use archforge_shell_api::i18n::{fmt, tr};
-use archforge_shell_api::panels::{FIELD, PAD, control_cx, icon_button_cx, run_cx, section_cx, text_field_cx};
+use archforge_shell_api::panels::{FIELD, PAD, control_cx, escape_gives_up, icon_button_cx, run_cx, section_cx, text_field_cx};
 use archforge_shell_api::widgets;
 
 /// A check being edited: the check, or none for one about to be added.
@@ -83,7 +83,7 @@ pub(crate) fn checks_section(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Re
         }
         let row = Rect::from_min_size(pos2(r.left() + PAD, y), vec2(width, 44.0));
         let id = format!("workspace.properties.check.row.{}", check.id);
-        let resp = control_cx(cx, ui, &id, "row", row, true);
+        let resp = control_cx(cx, ui, &id, "row", row, true).accessible_name(widgets::row_name([check.label.as_str(), &check.expression]));
         if resp.contains_pointer() {
             paint.rect_filled(row, 6.0, p.page);
         }
@@ -144,6 +144,7 @@ pub(crate) fn text_area(
 
 /// The check editor card; gives the y under it.
 fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) -> f32 {
+    let own = cx.registry.drawn();
     let paint = ui.painter().clone();
     let width = (r.width() - 2.0 * PAD).max(0.0);
     let Some(mut edit) = er(cx.notation_states).and_then(|er| er.check.clone()) else { return y };
@@ -204,7 +205,7 @@ fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) -> f32 
     if let Some(er) = er_mut(cx.notation_states) {
         er.check = Some(edit.clone());
     }
-    if cancel || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+    if cancel || escape_gives_up(cx, ui, own) {
         if let Some(er) = er_mut(cx.notation_states) {
             er.check = None;
         }

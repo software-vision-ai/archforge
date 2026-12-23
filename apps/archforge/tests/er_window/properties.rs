@@ -494,6 +494,54 @@ fn the_foreign_key_switch_removes_and_adds_the_key_with_its_columns_as_one_step(
     assert!(cols.contains(&"buyer_ref".to_string()), "{cols:?} notice {:?}", h.state().panels.notice);
 }
 
+/// A pair's menu offers a child column when the command that takes it would (AR-1010): of the key's
+/// type whatever the case of any letter and whatever the length, a domain read by its base type.
+#[test]
+fn a_pair_offers_the_columns_the_command_takes() {
+    use serde_json::json;
+    let sized = |n: u32| json!({ "type": "VARCHAR", "length": n });
+    let cases = [
+        ("another case", json!({ "type": "GR\u{d6}SSE" }), json!({ "type": "gr\u{f6}sse" }), true),
+        ("another length", sized(20), sized(40), true),
+        ("the name of the key's domain", json!({ "domain": "" }), json!({ "type": "gr\u{f6}sse" }), false),
+        ("the base type of the key's domain", json!({ "domain": "" }), json!({ "type": "integer" }), true),
+    ];
+    for (case, mut key_type, column_type, offered) in cases {
+        let (mut h, rel) = relationship_harness();
+        {
+            let s = h.state_mut().session.as_mut().unwrap();
+            let st = s.doc();
+            let id = |o| st.uuid(o).unwrap().to_string();
+            let named = |name: &str| st.alive().find(|o| archforge_core::name_of(st, *o) == name).unwrap();
+            let (order, customer) = (id(named("Order")), named("Customer"));
+            let schema = id(archforge_er::rules::schema_of(st, customer).unwrap());
+            let key = archforge_er::rules::primary_key_of(st, customer).unwrap();
+            let (key, rel) = (id(archforge_er::rules::key_columns(st, key)[0]), id(rel));
+            if key_type.get("domain").is_some() {
+                let domain = json!({ "schema": schema, "name": "GR\u{d6}SSE", "base_type": "INTEGER" });
+                key_type["domain"] = s.execute("er.domain.add", &domain).unwrap().value["id"].clone();
+            }
+            key_type["attribute"] = key.into();
+            s.execute("er.attribute.set-type", &key_type).unwrap();
+            let mut column = column_type;
+            column["entity"] = order.into();
+            column["name"] = "buyer_ref".into();
+            s.execute("er.attribute.add", &column).unwrap();
+            s.execute("view.select", &json!({ "ids": [rel] })).unwrap();
+        }
+        h.run();
+        let at = rect_of(&h, "workspace.properties.pair.0").center();
+        click(&mut h, at);
+        let items: Vec<String> = ids(&h).into_iter().filter(|i| i.starts_with("workspace.properties.pair.0.")).collect();
+        let at = rect_of(&h, items.last().unwrap()).center();
+        click(&mut h, at);
+        let st = h.state().session.as_ref().unwrap().doc();
+        let column = st.list(fk_of(&h, rel).unwrap(), archforge_er::foreign_key::COLUMN).unwrap()[0].as_ref().unwrap();
+        assert_eq!(archforge_core::name_of(st, column) == "buyer_ref", offered, "{case}: notice {:?}", h.state().panels.notice);
+        assert!(h.state().panels.notice.is_none(), "{case}: nothing was asked for that the command refuses: {:?}", h.state().panels.notice);
+    }
+}
+
 /// A relationship whose parent has no key shows the card for it, and Add id column makes the key.
 #[test]
 fn a_parent_without_a_key_gets_the_card_and_add_id_column_makes_the_key() {
@@ -570,6 +618,10 @@ fn the_key_editor_adds_a_unique_constraint_and_removes_the_primary_key() {
     let problems = archforge_shell_api::problems::of(SCREENS.notation_uis(), st, &problems_by_element(SCREENS.notation_uis(), st), customer_obj);
     assert_eq!(problems.len(), 1);
     assert_eq!(problems[0].text, "Customer has no primary key");
+    // The selected table's own problem leads nowhere: a screen reader reads it as a text (AR-899).
+    use egui_kittest::kittest::Queryable as _;
+    let text = h.query_by_role_and_label(egui::accesskit::Role::Label, "Customer has no primary key");
+    assert!(text.is_some(), "the problem is read as a text");
 }
 
 /// The column editor sets a column's size, default and generation, and the heading takes the table's

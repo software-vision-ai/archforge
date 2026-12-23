@@ -41,8 +41,8 @@ pub struct TestContext {
     pub notation_uis: &'static [&'static dyn NotationUi],
     /// Each notation's own state, made by the notation.
     pub notation_states: NotationStates,
-    /// The problems by element, as the shell reads them from its notations' rules once a frame:
-    /// none until the test sets them.
+    /// The problems by element, as the shell keeps them from its notations' rules: none until the
+    /// test sets them.
     pub problems: BTreeMap<Obj, Vec<String>>,
     /// Frames a harness drew so far.
     pub frames: u64,
@@ -143,7 +143,9 @@ pub fn harness<'a>(
         i18n::set_language(code);
         test.frames = test.frames.wrapping_add(1);
         test.registry.begin_frame();
+        test.panels.begin_frame();
         test.cx(|cx| screen(cx, ui, p));
+        widgets::place_recorded(ui.ctx(), &test.registry);
     };
     Ok(Harness::builder().with_size(size).with_theme(theme).with_context_setup(design_families).build_ui_state(draw, test))
 }

@@ -180,7 +180,7 @@ fn default_of(cx: &mut Ctx, package: Uuid) -> Option<Uuid> {
         Err(e) => {
             let why = archforge_shell_api::panels::refusal(cx.notation_uis, &e);
             let unsound = matches!(&e, archforge_engine::EngineError::Failed { error, .. }
-                if matches!(error.reason, Some(archforge_engine::Reason::InvalidBinding(_))));
+                if matches!(error.reason, Some(archforge_engine::Reason::InvalidBinding { .. })));
             let doc = session.doc();
             let none_own = doc.by_uuid(package).is_some_and(|o| archforge_uml::defaults::eligible(doc, o).is_empty());
             let said = if unsound { unsound_note(&why, none_own) } else { why };
@@ -192,10 +192,10 @@ fn default_of(cx: &mut Ctx, package: Uuid) -> Option<Uuid> {
 
 /// The entry note for an unsound binding, after `why`, the refusal: where the package's default is
 /// chosen, Properties' Default diagram, or, when it has no diagram of its own to choose there
-/// (`none_own`), its New diagram there (AR-584, 396-K).
+/// (`none_own`), as `why` says by then, its New diagram there (AR-584, 396-K, AR-1015).
 fn unsound_note(why: &str, none_own: bool) -> String {
     let then = if none_own {
-        tr("{why} The package has no UML structure diagram of its own yet: select it and choose New diagram in Properties, under Default diagram.")
+        tr("{why} Select the package and choose New diagram in Properties, under Default diagram.")
     } else {
         tr("{why} Select the package and choose the diagram in Properties, under Default diagram.")
     };
@@ -345,7 +345,7 @@ fn restorable(store: &Store, notations: &ProjectView, r: Rect, d: Obj, card: Obj
 }
 
 /// Lands diagram `d` on canvas `r` after a zoom out. When `d` has no card of the package left, its
-/// content fitted, down to the least zoom Whole diagram goes to, its middle shown when it is too
+/// content fitted, down to the least zoom Whole diagram goes to, what is nearest its middle shown when it is too
 /// big for that ([`archforge_shell_api::canvas::fit`]), as an emptied diagram is; else at the view
 /// it was left with when that is [`restorable`]; else at [`LANDING`] with that card centred.
 fn land(cx: &mut Ctx, r: Rect, d: Obj, landing: Landing) {
@@ -361,7 +361,8 @@ fn land(cx: &mut Ctx, r: Rect, d: Obj, landing: Landing) {
         }
         (None, _) => {
             let bounds = archforge_shell_api::canvas::diagram_bounds(store, notations, d);
-            archforge_shell_api::canvas::fit(cx.canvas, r.size(), bounds, archforge_shell_api::canvas::FIT_LEAST);
+            let cards = archforge_shell_api::canvas::diagram_cards(store, notations, d);
+            archforge_shell_api::canvas::fit(cx.canvas, r.size(), bounds, cards, archforge_shell_api::canvas::FIT_LEAST);
         }
     }
 }

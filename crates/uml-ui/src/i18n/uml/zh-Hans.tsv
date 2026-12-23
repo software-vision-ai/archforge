@@ -44,13 +44,15 @@ str		There is no stereotype yet.	还没有构造型。
 str		No stereotype is applied yet.	还没有应用任何构造型。
 str		The package has UML structure diagrams, but none is its default. Choose one of them as its default diagram.	该包有UML结构图，但没有一个是它的默认图。请从中选择一个作为默认图。
 str		{why} Select the package and choose the diagram in Properties, under Default diagram.	{why} 请选择该包，然后在属性的“默认图”中选择图。
-str		{why} The package has no UML structure diagram of its own yet: select it and choose New diagram in Properties, under Default diagram.	{why} 该包还没有自有的UML结构图：请选择它，然后在属性的“默认图”下选择“新建图”。
+str		{why} Select the package and choose New diagram in Properties, under Default diagram.	{why} 请选择该包，然后在属性的“默认图”下选择“新建图”。
 str		The package has more than one default diagram. Choose the one of its UML structure diagrams that stays its default.	该包有多个默认图。请选择保留为其默认图的那个UML结构图。
 str		The package's default diagram no longer exists. Choose one of its UML structure diagrams as its default diagram.	该包的默认图已不存在。请选择它的一个UML结构图作为默认图。
 str		The package's default diagram is not a UML structure diagram. Choose one of its UML structure diagrams as its default diagram.	该包的默认图不是UML结构图。请选择它的一个UML结构图作为默认图。
 str		The package's default diagram belongs to another element. Choose one of its own UML structure diagrams as its default diagram.	该包的默认图属于另一个元素。请选择它自己的一个UML结构图作为默认图。
+str		The package has no valid default diagram. Create a UML structure diagram for it, then choose it as its default diagram.	该包没有有效的默认图。请为它创建一个UML结构图，然后选择该图作为默认图。
 str		This diagram is the default diagram of {package}. Choose another UML structure diagram as the default of {package} first.	此图是 {package} 的默认图。请先选择另一个UML结构图作为 {package} 的默认图。
 str		{package} has another element's diagram as its default, so that diagram stays. Choose one of its own UML structure diagrams first.	{package} 将另一个元素的图作为其默认图，因此该图会保留。请先选择 {package} 自己的一个UML结构图。
+str		{package} has another element's diagram as its default, so that diagram stays. Create one for {package} and choose it first.	{package} 将另一个元素的图作为其默认图，因此该图会保留。请先为 {package} 创建一个图并选择它。
 str		This connection already exists: the dependency {dependency}. Select the existing relationship.	此连接已存在：依赖 {dependency}。请选择现有的关系。
 str		This connection already exists: the package import {import}. Select the existing relationship.	此连接已存在：包导入 {import}。请选择现有的关系。
 str		This connection already exists: the package access {import}. Select the existing relationship.	此连接已存在：包访问 {import}。请选择现有的关系。
@@ -96,9 +98,11 @@ str		The diagram changed while the list was open, so what choosing each does is 
 str		No package is given. Give its id.	未给出包。请给出其 ID。
 str		{name} is not a package.	{name} 不是包。
 str		{diagram} is not one of the diagrams of {package}. Choose one of its own UML structure diagrams as its default diagram.	{diagram} 不是 {package} 的图。请选择它自己的一个UML结构图作为默认图。
+str		{diagram} is not one of the diagrams of {package}. Create a UML structure diagram for {package} first, then choose it.	{diagram} 不是 {package} 的图。请先为 {package} 创建一个UML结构图，然后选择它。
 str		{package} has no UML structure diagram yet, so there is nothing to open. Create a UML structure diagram for it first.	{package} 还没有UML结构图，因此没有可打开的内容。请先为它创建一个UML结构图。
 str		{parent} has no diagram yet to take this package's diagrams. Create one for it first. Nothing was changed.	{parent} 还没有任何图，无法接收此包的图。请先为它创建一个图。未作任何更改。
 str		{parent} has no valid default diagram to take this package's diagrams. Choose its default first. Nothing was changed.	{parent} 没有有效的默认图，无法接收此包的图。请先选择它的默认图。未作任何更改。
+str		{parent} has no valid default diagram to take this package's diagrams. Create one for it, then choose it. Nothing was changed.	{parent} 没有有效的默认图，无法接收此包的图。请为它创建一个图，然后选择该图。未作任何更改。
 str		This element owns {max} comments or more, so its description can't be found. Remove some in the file first.	此元素拥有 {max} 条或更多注释，因此找不到它的描述。请先在文件中删除一些。
 str	refusal	a class	类
 str	refusal	an association class	关联类

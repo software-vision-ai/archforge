@@ -21,11 +21,11 @@ pub(crate) use archforge_shell_api::notation_ui::{Editor, OpenEditor, Subject};
 pub use archforge_shell_api::panels::{DescriptionDraft, NameEdit, State};
 pub(crate) use archforge_shell_api::panels::{
     FIELD, FieldOut, PAD, ROW, control_cx, edit_field_cx, field_inner, ghost_button_cx, icon_button_cx, into_view, menu_cx, name_field_cx,
-    off_words_cx, problems_section_cx, refused_on_cx, section_cx, text_field_cx,
+    named_control_cx, off_words_cx, problems_section_cx, refused_on_cx, section_cx, text_field_cx,
 };
 pub(crate) use archforge_shell_api::panels::{refusal, run_cx, said, string_of};
 
-use crate::home::control;
+use crate::home::{control, named_control};
 use crate::i18n::{fmt, tr};
 use crate::notation_ui::Words;
 use crate::state::Panel;
@@ -228,11 +228,12 @@ fn properties(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y:
     match subject.class {
         None => {
             // The model root: its name, which the project's name is.
-            ux::text(&paint, pos2(r.left() + PAD, y), &tr("Name"), types::CAPTION, p.text_secondary, Some(width.max(0.0)));
+            let label = tr("Name");
+            ux::text(&paint, pos2(r.left() + PAD, y), &label, types::CAPTION, p.text_secondary, Some(width.max(0.0)));
             let field = Rect::from_min_size(pos2(r.left() + PAD, y + 17.0), vec2(width.max(0.0), FIELD));
             paint.rect_filled(field, 6.0, p.field);
             ux::text_mid(&paint, field.left() + 8.0, field.center().y, &subject.name, types::SMALL, p.text, Some((width - 16.0).max(0.0)));
-            control(shell, ui, "workspace.properties.name", "button", field, false);
+            named_control(shell, ui, "workspace.properties.name", "button", field, false, &format!("{label}: {}", subject.name));
         }
         Some(c) if c == archforge_diagram::DIAGRAM => {
             // A diagram: its name, the element it is of, which does not change, and its type.
@@ -245,7 +246,7 @@ fn properties(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y:
             paint.rect_filled(field, 6.0, p.field);
             ux::text_mid(&paint, field.left() + 8.0, field.center().y, &owner, types::SMALL, p.text, Some((half - 36.0).max(0.0)));
             ux::icon_mid(&paint, pos2(field.right() - 14.0, field.center().y), &icons::CHEVRON_DOWN, p.text_muted);
-            control(shell, ui, "workspace.properties.schema", "select", field, false);
+            named_control(shell, ui, "workspace.properties.schema", "select", field, false, &format!("{word}: {owner}"));
             let mut below = y + 17.0 + FIELD + 16.0;
             if let Some(o) = subject.obj {
                 if let Some(field) = diagram_type_field(shell, ui, p, pos2(r.left() + PAD, below), width, o) {
@@ -286,7 +287,7 @@ fn diagram_type_field(shell: &mut Shell, ui: &egui::Ui, p: &Palette, at: egui::P
         paint.rect_filled(field, 6.0, p.field);
         ux::text_mid(paint, field.left() + 8.0, field.center().y, &value, types::SMALL, p.text, Some((width - 36.0).max(0.0)));
         ux::icon_mid(paint, pos2(field.right() - 14.0, field.center().y), &icons::CHEVRON_DOWN, p.text_muted);
-        let _ = control(shell, ui, DIAGRAM_TYPE, "select", field, false).accessible_name(format!("{label}: {value}"));
+        let _ = named_control(shell, ui, DIAGRAM_TYPE, "select", field, false, &format!("{label}: {value}"));
         return Some(field);
     }
     let field = shell.cx(|cx| archforge_shell_api::panels::select_field_cx(cx, ui, p, at, width, DIAGRAM_TYPE, &label, &value, DIAGRAM_TYPE_MENU));

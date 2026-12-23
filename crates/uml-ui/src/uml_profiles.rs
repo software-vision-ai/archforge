@@ -66,6 +66,20 @@ pub struct ProfileEdit {
     pub opened: bool,
 }
 
+/// Drops the editor once its element is gone, or the row it edits: the metaclass extended no longer,
+/// the profile applied no longer.
+pub(crate) fn retain_valid(edit: &mut Option<ProfileEdit>, store: &Store) {
+    let shown = |e: &ProfileEdit| {
+        let Some(owner) = store.by_uuid(e.owner) else { return false };
+        let Some(target) = &e.target else { return true };
+        profiles::extended(store, owner).contains(target)
+            || Uuid::parse(target).and_then(|id| store.by_uuid(id)).is_some_and(|p| profiles::applied(store, owner).iter().any(|(_, a)| *a == p))
+    };
+    if edit.as_ref().is_some_and(|e| !shown(e)) {
+        *edit = None;
+    }
+}
+
 /// A refusal shown under a section of Profiles' panels (F6): the element whose section it is, the
 /// reason in the user's words, and the elements in use, which a button selects.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -596,6 +610,7 @@ pub(crate) fn applied_section(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: R
 /// for uses closes the editor and shows the refusal under the rows (F6). Gives the y under it.
 #[allow(clippy::too_many_arguments, reason = "an editor is drawn for its package and profile")]
 fn unapply_editor(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, left: f32, y: f32, width: f32, package: Uuid, profile: Uuid, label: &str) -> f32 {
+    let own = cx.registry.drawn();
     let paint = ui.painter().clone();
     let card = Rect::from_min_size(pos2(left, y + 4.0), vec2(width, 12.0 + FIELD + 12.0));
     paint.rect_filled(card, 8.0, p.surface);
@@ -618,7 +633,7 @@ fn unapply_editor(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, left: f32, y: f32, w
     if let Some(e) = uml_mut(cx.notation_states).and_then(|uml| uml.profile_edit.as_mut()) {
         e.opened = false;
     }
-    if cancel || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+    if cancel || archforge_shell_api::panels::escape_gives_up(cx, ui, own) {
         if let Some(uml) = uml_mut(cx.notation_states) {
             uml.profile_edit = None;
         }
@@ -849,6 +864,7 @@ pub(crate) fn stereotype_body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: R
 /// it, Cancel and Apply. Gives the y under it.
 #[allow(clippy::too_many_arguments, reason = "an editor is drawn for its stereotype and its row")]
 fn extension_editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, left: f32, y: f32, width: f32, s: Uuid, extended: &[String]) -> f32 {
+    let own = cx.registry.drawn();
     let Some(mut edit) = uml(cx.notation_states).and_then(|uml| uml.profile_edit.clone()) else { return y };
     let paint = ui.painter().clone();
     let background = paint.add(egui::Shape::Noop);
@@ -897,7 +913,7 @@ fn extension_editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, left: f32, y: 
         uml.profile_edit = Some(edit.clone());
     }
     let target = edit.target.clone().unwrap_or_default();
-    if cancel || (cx.panels.menu.is_none() && ui.input(|i| i.key_pressed(egui::Key::Escape))) {
+    if cancel || archforge_shell_api::panels::escape_gives_up(cx, ui, own) {
         if let Some(uml) = uml_mut(cx.notation_states) {
             uml.profile_edit = None;
         }
@@ -907,7 +923,7 @@ fn extension_editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, left: f32, y: 
             uml.profile_edit = None;
         }
         set_extends(cx, s, &kept, Some(&target));
-    } else if apply || ui.input(|i| i.key_pressed(egui::Key::Enter)) && cx.panels.menu.is_none() {
+    } else if apply || enter_free(cx, ui) {
         let kept: Vec<String> = extended.iter().map(|m| if *m == target { edit.choice.clone() } else { m.clone() }).collect();
         if let Some(uml) = uml_mut(cx.notation_states) {
             uml.profile_edit = None;
@@ -915,6 +931,18 @@ fn extension_editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, left: f32, y: 
         set_extends(cx, s, &kept, Some(&target));
     }
     card.bottom() + 8.0
+}
+
+/// Whether Enter was pressed for no control, menu or chord, as after a pick with the mouse: it then
+/// applies the editor it follows. A control presses itself with it, a field keeps its own, and a
+/// key held down was pressed for something else.
+fn enter_free(cx: &Ctx, ui: &egui::Ui) -> bool {
+    let pressed = ui.input(|i| {
+        let enter = |e: &egui::Event| matches!(e, egui::Event::Key { key: egui::Key::Enter, pressed: true, repeat: false, modifiers, .. } if modifiers.is_none());
+        i.events.iter().any(enter)
+    });
+    let open = cx.panels.menu.is_some() || cx.panels.menu_at_start || cx.panels.open_elsewhere;
+    pressed && !open && archforge_shell_api::panels::keys_at_start(ui).is_none()
 }
 
 /// Sets what stereotype `s` extends to `names`, or, when dropping `dropped` strands uses, shows why

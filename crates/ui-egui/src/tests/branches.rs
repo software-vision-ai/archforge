@@ -944,6 +944,27 @@ fn renaming_the_branch_in_use_keeps_the_text_being_typed_first() {
 
 const DELETE: &str = "branch-ask.delete";
 
+/// A screen reader finds each branch dialog as a dialog named by its title, and its buttons by their
+/// words, the one that is off too, which says so (AR-899).
+#[test]
+fn a_branch_dialog_is_said_by_its_title_and_what_is_off_says_so() {
+    use crate::testing::{said, unnamed};
+    let titled = spoken::dialog_called;
+    let button = |h: &Harness<'static, Shell>, id: &str| said(h, id).map(|(name, off, _)| (name, off));
+    in_both_appearances(|theme| {
+        let (h, _host) = naming(theme, "TRY Cancellations");
+        assert!(titled(&h, "New branch") && unnamed(&h).is_empty(), "{theme:?}: {:?}", unnamed(&h));
+        assert_eq!(button(&h, "branch-ask.create"), Some(("Create".into(), true)), "{theme:?}: a name taken");
+        assert_eq!(button(&h, "branch-ask.cancel"), Some(("Cancel".into(), false)), "{theme:?}");
+        let (h, _host) = naming(theme, "Fresh idea");
+        assert_eq!(button(&h, "branch-ask.create"), Some(("Create".into(), false)), "{theme:?}: a name of its own");
+        let (mut h, host) = branches_read(theme, Ok(listed(true)));
+        let _counts = deleting(&mut h, &host, ("try-cancellations", 2));
+        assert!(titled(&h, "Delete Try cancellations?") && unnamed(&h).is_empty(), "{theme:?}: {:?}", unnamed(&h));
+        assert_eq!(button(&h, DELETE), Some(("Delete branch".into(), true)), "{theme:?}: before the count");
+    });
+}
+
 /// Delete… from `branch`'s menu, its `at`th entry; gives the count the host was asked for.
 fn deleting(
     h: &mut Harness<'static, Shell>,

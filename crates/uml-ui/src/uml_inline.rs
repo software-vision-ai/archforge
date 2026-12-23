@@ -322,6 +322,11 @@ pub(crate) fn row(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, view: View) {
     let has_focus = name_resp.has_focus() || type_resp.as_ref().is_some_and(|t| t.has_focus());
     let lost = name_resp.lost_focus() || type_resp.as_ref().is_some_and(|t| t.lost_focus());
     let (enter, escape) = ui.input(|i| (i.key_pressed(egui::Key::Enter), i.key_pressed(egui::Key::Escape)));
+    // Escape in a field elsewhere is that field's: a refused row stays open without the keyboard (AR-1018).
+    let own = archforge_shell_api::panels::keys_at_start(ui).is_none_or(|f| {
+        let row = [NAME_ID, TYPE_ID, "workspace.canvas.member.type.menu", "workspace.canvas.member.details"];
+        row.iter().any(|id| f == archforge_shell_api::widgets::egui_id(id))
+    });
     if let Some(uml) = uml_mut(cx.notation_states) {
         uml.inline = Some(inline);
     }
@@ -332,7 +337,7 @@ pub(crate) fn row(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, view: View) {
     let held = cx.menu_bar.held.is_some_and(|h| h == name_eid || h == type_eid);
     if to_details {
         to_properties(cx);
-    } else if escape && !menu_open && (has_focus || lost || ui.memory(|m| m.focused().is_none())) {
+    } else if escape && !menu_open && own {
         cancel(cx);
     } else if enter && (has_focus || lost) && !menu_open {
         commit(cx, true);
@@ -362,7 +367,8 @@ fn cancel(cx: &mut Ctx) {
 
 /// Writes the row's member. With `next`, a new member's row opens again empty in the same
 /// compartment; a row without a name or a type is only dropped, and a refusal keeps the row with
-/// what was typed.
+/// what was typed, with the keyboard only after Enter (`next`): left another way, it would take what is
+/// typed where the keyboard went, such as in a dialog (AR-1018).
 fn commit(cx: &mut Ctx, next: bool) {
     let Some(mut inline) = uml(cx.notation_states).and_then(|uml| uml.inline.clone()) else { return };
     if inline.edit.target.is_none() && inline.edit.name.trim().is_empty() && inline.ty.trim().is_empty() {
@@ -375,7 +381,7 @@ fn commit(cx: &mut Ctx, next: bool) {
         Err(e) => {
             inline.refused = Some(e);
             inline.field = InlineField::Type;
-            inline.focus = true;
+            inline.focus = next;
             if let Some(uml) = uml_mut(cx.notation_states) {
                 uml.inline = Some(inline);
             }
@@ -398,7 +404,7 @@ fn commit(cx: &mut Ctx, next: bool) {
         Err(e) => {
             inline.refused = Some(e);
             inline.field = InlineField::Name;
-            inline.focus = true;
+            inline.focus = next;
             if let Some(uml) = uml_mut(cx.notation_states) {
                 uml.inline = Some(inline);
             }

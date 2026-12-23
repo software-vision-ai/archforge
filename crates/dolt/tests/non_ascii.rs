@@ -1,11 +1,9 @@
 //! The start-up sweep against a real dolt whose run root holds characters outside ASCII, which
-//! `ps` rewrites on macOS (AR-443). Needs dolt 2.6 or later, like the server tests.
-//! Measured on macOS; the Linux run is still to be done.
-#![cfg(unix)]
+//! `ps` rewrites on macOS (AR-443) and PowerShell writes in the console's code page on Windows
+//! unless told otherwise (AR-468). Needs dolt 2.6 or later, like the server tests.
 #![allow(clippy::unwrap_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use archforge_dolt::{Dolt, Home, Server, ServerOptions};
@@ -28,9 +26,10 @@ fn unique_dir(suffix: &str) -> PathBuf {
 struct Folder(PathBuf);
 
 impl Drop for Folder {
-    /// Kills any server whose command line names the folder, then removes it.
+    /// Kills any server whose command line names the folder (not on Windows), then removes it.
     fn drop(&mut self) {
-        let _ = Command::new("/usr/bin/pkill").args(["-KILL", "-f"]).arg(&self.0).stderr(Stdio::null()).status();
+        #[cfg(unix)]
+        let _ = std::process::Command::new("/usr/bin/pkill").args(["-KILL", "-f"]).arg(&self.0).stderr(std::process::Stdio::null()).status();
         let _ = std::fs::remove_dir_all(&self.0);
     }
 }
@@ -41,8 +40,8 @@ fn count(dir: &Path, keep: &dyn Fn(&str) -> bool) -> usize {
 }
 
 /// A server whose run root holds "é ü", an upper-case umlaut and a sign beyond the basic plane is
-/// recognised as the recorded one once its Archforge is gone, and stopped politely with its
-/// record and run folder.
+/// recognised as the recorded one once its Archforge is gone, and stopped, politely where the
+/// system can, with its record and run folder.
 #[test]
 fn start_up_stops_an_orphan_whose_run_root_holds_characters_outside_ascii() {
     let (base, run_root) = (Folder(unique_dir("")), Folder(unique_dir(" é ü Ä😀")));
@@ -61,12 +60,14 @@ fn start_up_stops_an_orphan_whose_run_root_holds_characters_outside_ascii() {
     let file =
         std::fs::read_dir(&records).unwrap().map(Result::unwrap).map(|e| e.path()).find(|p| p.extension().is_some_and(|x| x == "json")).unwrap();
     let mut record: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
-    assert!(record["command"][3].as_str().unwrap().contains(" é ü Ä😀/af-"), "the recorded command line names the run root");
+    assert!(record["command"][3].as_str().unwrap().contains(" é ü Ä😀"), "the recorded command line names the run root");
     record["owner_started"] = "Thu Jan  1 00:00:00 1970".into();
     std::fs::write(&file, record.to_string()).unwrap();
 
     assert_eq!(archforge_dolt::stop_orphans(&opts).unwrap(), 1, "the sweep recognised its own server");
     assert_eq!(left(), (0, 0), "its record and run folder went with it");
+    // Windows has no polite stop: the lock stays there, for the next server to replace.
+    #[cfg(unix)]
     assert!(!base.join("data/.dolt/sql-server.info").exists(), "it stopped politely, removing its lock");
     // The stopped server was this test's child: stopping it again only collects it.
     server.stop().unwrap();

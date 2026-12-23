@@ -252,7 +252,7 @@ fn fixed_field(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, at: Pos2, width: f32, i
     let field = Rect::from_min_size(at + vec2(0.0, 17.0), vec2(width.max(0.0), FIELD));
     paint.rect_filled(field, 6.0, p.field);
     ux::text_mid(paint, field.left() + 8.0, field.center().y, value, types::SMALL, p.text, Some((width - 16.0).max(0.0)));
-    let _ = archforge_shell_api::panels::control_cx(cx, ui, id, "field", field, false).accessible_name(format!("{label}: {value}"));
+    archforge_shell_api::panels::named_control_cx(cx, ui, id, "field", field, false, &format!("{label}: {value}"));
 }
 
 /// The refusal on the danger tint, with its icon; gives its height.
@@ -472,8 +472,8 @@ fn set_bound(cx: &mut Ctx, b: Obj, c: Obj) {
 }
 
 /// The draft's foot: what it still needs on the danger tint, Cancel and Apply, and the help under
-/// them; gives the y under it.
-fn draft_foot(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y: f32) -> f32 {
+/// them; gives the y under it. The draft drew its controls since `own`, for Escape to know them.
+fn draft_foot(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, own: usize, mut y: f32) -> f32 {
     let width = (r.width() - 2.0 * PAD).max(0.0);
     let left = r.left() + PAD;
     let Some(draft) = uml(cx.notation_states).and_then(|uml| uml.binding.clone()) else { return y };
@@ -522,8 +522,7 @@ fn draft_foot(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y: f32)
     let h = g.size().y;
     paint.galley(pos2(left, y), g, p.text_muted.into());
     y += h;
-    let escape = cx.panels.menu.is_none() && ui.input(|i| i.key_pressed(egui::Key::Escape));
-    if cancel.clicked() || escape {
+    if cancel.clicked() || archforge_shell_api::panels::escape_gives_up(cx, ui, own) {
         if let Some(uml) = uml_mut(cx.notation_states) {
             uml.binding = None;
         }
@@ -602,8 +601,9 @@ pub(crate) fn draft_panel(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect,
     ux::text(&paint, r.min + vec2(PAD, y + 26.0), &tr("Drawing · not in the model until you apply"), types::CAPTION, p.text_secondary, Some(width));
     let mut clip = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_max(pos2(r.left(), r.top() + y + 51.0), r.max)));
     clip.set_clip_rect(Rect::from_min_max(pos2(r.left(), r.top() + y + 51.0), r.max));
+    let own = cx.registry.drawn();
     let below = sections(cx, &mut clip, p, r, r.top() + y + 51.0, None, true, true);
-    draft_foot(cx, &mut clip, p, r, below + 4.0);
+    draft_foot(cx, &mut clip, p, r, own, below + 4.0);
     true
 }
 
@@ -631,9 +631,10 @@ pub(crate) fn body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32
     let Some(o) = subject.obj else { return };
     drop_stale(cx);
     let draft = uml(cx.notation_states).and_then(|uml| uml.binding.as_ref()).is_some_and(|d| d.binding == subject.id && d.binding.is_some());
+    let own = cx.registry.drawn();
     let below = sections(cx, ui, p, r, y, Some(o), draft, false);
     if draft {
-        draft_foot(cx, ui, p, r, below + 4.0);
+        draft_foot(cx, ui, p, r, own, below + 4.0);
         return;
     }
     let width = (r.width() - 2.0 * PAD).max(0.0);

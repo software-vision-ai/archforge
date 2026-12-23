@@ -50,11 +50,13 @@ fn new_diagram_asks_the_type_after_the_kind_and_makes_a_diagram_of_it() {
         for text in ["New sketch", "Step 2 of 3 · Choose the type of diagram", "Rough sketch", "Lines drawn in haste.", "Neat sketch"] {
             assert!(painted_has(&h, text), "{theme:?}: {text} in {:?}", painted(&h));
         }
+        assert!(super::spoken::dialog_called(&h, "New sketch"), "{theme:?}: said by the step's title (AR-1014)");
         assert_eq!(h.state().diagrams.new.as_ref().and_then(|n| n.ty), Some("rough"), "{theme:?}: the default chosen");
         click_id(&mut h, "workspace.new-diagram.diagram-type.neat");
         click_id(&mut h, "workspace.new-diagram.continue");
         assert_eq!(step(&h), Some(crate::diagrams::Step::Details), "{theme:?}");
         assert!(painted_has(&h, "New neat sketch") && painted_has(&h, "Step 3 of 3 · Name it and say what it is of"), "{theme:?}: {:?}", painted(&h));
+        assert!(super::spoken::dialog_called(&h, "New neat sketch"), "{theme:?}: and by this one's");
         click_id(&mut h, "workspace.new-diagram.back");
         assert_eq!(step(&h), Some(crate::diagrams::Step::Type), "{theme:?}: Back goes to the types");
         assert_eq!(h.state().diagrams.new.as_ref().and_then(|n| n.ty), Some("neat"), "{theme:?}: the type kept");
@@ -159,4 +161,111 @@ fn properties_changes_a_diagrams_type_in_one_undo_step() {
     click_id(&mut h, "workspace.properties.type");
     click_id(&mut h, &rows[0]);
     assert_eq!(undo_label(&h), undo_before, "no step for the type it has");
+}
+
+/// New diagram opened from + and gone through by keyboard alone: once it is made nothing has the
+/// keyboard, so Undo is the model's at once and takes it back; cancelled, + has the keyboard again.
+/// In light and dark (AR-1014).
+#[test]
+fn a_diagram_made_by_keyboard_can_be_undone_at_once() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, _) = with_sales(theme);
+        let add = "workspace.tabs.add";
+        focus_on(&mut h, add);
+        key(&mut h, egui::Key::Space, egui::Modifiers::NONE);
+        assert_eq!(step(&h), Some(crate::diagrams::Step::Kind), "{theme:?}");
+        key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+        h.run();
+        assert!(step(&h).is_none() && focused_on(&h, add), "{theme:?}: cancelled, + has the keyboard again");
+        key(&mut h, egui::Key::Space, egui::Modifiers::NONE);
+        for _ in 0..2 {
+            key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+        }
+        assert_eq!(step(&h), Some(crate::diagrams::Step::Details), "{theme:?}");
+        focus_on(&mut h, "workspace.new-diagram.create");
+        key(&mut h, egui::Key::Space, egui::Modifiers::NONE);
+        h.run();
+        assert!(step(&h).is_none() && h.state().canvas.active.is_some(), "{theme:?}: made");
+        assert_eq!(h.ctx.memory(|m| m.focused()), None, "{theme:?}: nothing has the keyboard");
+        assert!(crate::actions::available(h.state(), crate::actions::UNDO), "{theme:?}: Undo takes it back");
+    }
+}
+
+/// Enter on a + opens New diagram and is not read again by the dialog it opens: from the tab strip at
+/// the kinds, from a group of Diagrams whose kind has no types at the details, with nothing asked of the
+/// model; nor does it while it is held down, and the next Enter is the dialog's. In light and dark (AR-1019).
+#[test]
+fn enter_on_a_plus_only_opens_new_diagram() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, _) = with_sales(theme);
+        h.state_mut().state.show_explorer(archforge_shell_api::state::Explorer::Diagrams);
+        h.run();
+        let made = h.state().session.as_ref().unwrap().token();
+        let plain = h.state().kinds.iter().find(|k| k.types().is_empty()).map(|k| format!("workspace.diagrams.group.{}.add", k.kind()));
+        for (plus, at) in [("workspace.tabs.add".to_string(), crate::diagrams::Step::Kind), (plain.unwrap(), crate::diagrams::Step::Details)] {
+            focus_on(&mut h, &plus);
+            let enter =
+                |pressed, repeat| egui::Event::Key { key: egui::Key::Enter, physical_key: None, pressed, repeat, modifiers: egui::Modifiers::NONE };
+            for repeat in [false, true, true, true] {
+                h.event(enter(true, repeat));
+                h.step();
+                assert_eq!(step(&h), Some(at), "{theme:?}: {plus}, held: {repeat}");
+            }
+            if at == crate::diagrams::Step::Kind {
+                // Let go and pressed again within one frame, it is a new press.
+                h.input_mut().events.extend([enter(false, false), enter(true, false)]);
+                h.step();
+                assert_ne!(step(&h), Some(at), "{theme:?}: pressed again");
+                h.event(enter(false, false));
+                h.run();
+                key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+                h.run();
+                focus_on(&mut h, &plus);
+                key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+                assert_eq!(step(&h), Some(at), "{theme:?}: open again");
+            }
+            h.event(enter(false, false));
+            h.run();
+            // The engine refuses the kind without types, so an answered step shows as a refusal.
+            assert_eq!(h.state().diagrams.new.as_ref().unwrap().refused, None, "{theme:?}: {plus} asked for nothing");
+            assert_eq!(h.state().session.as_ref().unwrap().token(), made, "{theme:?}: {plus} made nothing");
+            if at == crate::diagrams::Step::Kind {
+                key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+                assert_ne!(step(&h), Some(at), "{theme:?}: the next Enter goes on");
+            }
+            key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+            h.run();
+        }
+    }
+}
+
+/// Enter in New diagram's name field makes the diagram under the name typed, as Create does; without
+/// a name it is refused and the field keeps the keyboard. In light and dark (AR-1017).
+#[test]
+fn enter_in_the_name_field_makes_the_diagram() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, _) = with_sales(theme);
+        focus_on(&mut h, "workspace.tabs.add");
+        key(&mut h, egui::Key::Space, egui::Modifiers::NONE);
+        for _ in 0..2 {
+            key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+        }
+        h.run();
+        let name = "workspace.new-diagram.name";
+        assert!(step(&h) == Some(crate::diagrams::Step::Details) && focused_on(&h, name), "{theme:?}: the name has the keyboard");
+        key(&mut h, egui::Key::A, egui::Modifiers::COMMAND);
+        key(&mut h, egui::Key::Backspace, egui::Modifiers::NONE);
+        key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+        h.run();
+        let refused = h.state().diagrams.new.as_ref().and_then(|n| n.refused.clone());
+        assert!(refused.is_some() && focused_on(&h, name), "{theme:?}: without a name it is refused, and can be typed");
+        h.event(egui::Event::Text("Typed".into()));
+        h.run();
+        key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+        h.run();
+        assert_eq!(step(&h), None, "{theme:?}: made");
+        let s = h.state().session.as_ref().unwrap();
+        let shown = h.state().canvas.active.and_then(|d| s.doc().by_uuid(d)).map(|d| archforge_core::name_of(s.doc(), d));
+        assert_eq!(shown.as_deref(), Some("Typed"), "{theme:?}: opened under the name typed");
+    }
 }

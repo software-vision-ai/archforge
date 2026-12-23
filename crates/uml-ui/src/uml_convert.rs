@@ -585,14 +585,14 @@ pub(crate) fn draw(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette) {
     let review = uml(cx.notation_states).and_then(|u| u.convert.clone()).unwrap_or(review);
     let window = ui.ctx().content_rect();
     let p = *p;
-    egui::Area::new(widgets::egui_id(ID)).order(egui::Order::Foreground).fixed_pos(window.min).show(ui.ctx(), |ui| {
+    let reuse = cx.session.as_ref().map(|s| reuse(s.doc(), said.as_ref())).unwrap_or_default();
+    let title = if reuse.survivor.is_some() { tr("Review existing relationship") } else { tr("Change relationship kind") };
+    let area = egui::Area::new(widgets::egui_id(ID)).role(egui::accesskit::Role::Dialog).accessible_name(title.as_str());
+    area.order(egui::Order::Foreground).fixed_pos(window.min).show(ui.ctx(), |ui| {
         ui.set_clip_rect(window);
-        // A modal layer: Tab and clicks stay in the review, so nothing behind it takes them.
-        ui.ctx().memory_mut(|m| m.set_modal_layer(ui.layer_id()));
         ui.painter().rect_filled(window, 0.0, p.scrim);
-        // The veil takes every press outside the card, so nothing behind it does; never the keyboard.
-        let _ = ui.interact(window, widgets::egui_id(&format!("{ID}.veil")), Sense::CLICK | Sense::DRAG);
-        card(cx, ui, &p, window, (&review, &facts, said.as_ref()));
+        widgets::veil(ui, window, widgets::egui_id(&format!("{ID}.veil")));
+        card(cx, ui, &p, window, (&review, &facts, said.as_ref()), (&title, reuse));
         ui.expand_to_include_rect(window);
     });
 }
@@ -639,7 +639,8 @@ fn action(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, id: &str, icon: &ux
     }
     let ink = if primary { p.on_accent } else { p.text_secondary };
     ux::icon_in(paint, Rect::from_center_size(r.center(), Vec2::splat(14.0)), icon, ink);
-    let resp = control_in(cx.registry, ui, id, "button", r, live).on_hover_text(hint).accessible_name(name);
+    let resp = control_in(cx.registry, ui, id, "button", r, live).on_hover_text(hint);
+    let resp = archforge_shell_api::widgets::name_control(resp, name, (!live).then_some(hint));
     focus_ring(paint, p, r, 6.0, &resp);
     resp.clicked()
 }
@@ -676,16 +677,21 @@ fn reuse(store: &Store, said: Option<&Said>) -> Reuse {
 
 /// The review's card, centred in `window`: the header, the scrolling body and the footer, then the
 /// open select's menu over them; a pick, Refresh, Apply, Cancel conversion and Escape are read here.
-fn card(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, window: Rect, (review, facts, said): (&Review, &Facts, Option<&Said>)) {
+fn card(
+    cx: &mut Ctx,
+    ui: &mut egui::Ui,
+    p: &Palette,
+    window: Rect,
+    (review, facts, said): (&Review, &Facts, Option<&Said>),
+    (heading_words, reuse): (&str, Reuse),
+) {
     let paint = ui.painter().clone();
     let target = review.target.and_then(|i| KINDS.get(i)).map(|(_, c)| *c);
     let width = WIDTH.min((window.width() - 32.0).max(0.0));
     let inner = (width - 2.0 * INSET).max(0.0);
     let from = kind_word(facts.from);
     let change = target.map_or_else(|| from.clone(), |t| archforge_shell_api::notation_ui::ends_label(&from, &kind_word(t)));
-    let reuse = cx.session.as_ref().map(|s| reuse(s.doc(), said)).unwrap_or_default();
-    let heading_words = if reuse.survivor.is_some() { tr("Review existing relationship") } else { tr("Change relationship kind") };
-    let title = ux::galley_rows(&paint, &heading_words, types::CARD_TITLE, p.text, Some(inner), 2);
+    let title = ux::galley_rows(&paint, heading_words, types::CARD_TITLE, p.text, Some(inner), 2);
     let subtitle = ux::galley_rows(&paint, &change, types::UI, p.text, Some(inner), 2);
     let header = INSET + title.size().y + 12.0 + subtitle.size().y + 20.0;
     let names = [facts.ends[0].2.as_str(), facts.ends[1].2.as_str()];
@@ -724,7 +730,7 @@ fn card(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, window: Rect, (review, fac
     let title_h = title.size().y;
     paint.galley(title_at, title, p.text.into());
     let heading = Rect::from_min_size(title_at, vec2(inner, title_h));
-    let _ = ui.interact(heading, widgets::egui_id(&format!("{ID}.title")), Sense::hover()).accessible_name(heading_words);
+    widgets::name_text(ui.interact(heading, widgets::egui_id(&format!("{ID}.title")), Sense::hover()), heading_words);
     paint.galley(pos2(left, title_at.y + title_h + 12.0), subtitle, p.text.into());
     // The body scrolls between the header and the footer, which stay in place.
     let body = Rect::from_min_max(pos2(dialog.left(), dialog.top() + header), pos2(dialog.right(), dialog.bottom() - footer));

@@ -81,7 +81,7 @@ str		Give the fill colour as #rrggbb, such as #3366cc.	Geben Sie die Füllfarbe 
 str		Give the border or line colour as #rrggbb, such as #3366cc.	Geben Sie die Rahmen- oder Linienfarbe als #rrggbb an, etwa #3366cc.
 str		Give the text colour as #rrggbb, such as #3366cc.	Geben Sie die Textfarbe als #rrggbb an, etwa #3366cc.
 str		This diagram shows no box to arrange.	Dieses Diagramm zeigt keinen Kasten, der sich anordnen ließe.
-str		This diagram is too large to show whole even at {n} %, so its middle is shown.	Dieses Diagramm ist selbst bei {n} % zu groß, um ganz gezeigt zu werden, darum wird seine Mitte gezeigt.
+str		This diagram is too large to show whole even at {n} %, so what is nearest its middle is shown.	Dieses Diagramm ist selbst bei {n} % zu groß, um ganz gezeigt zu werden, darum wird gezeigt, was seiner Mitte am nächsten liegt.
 str		Arranged, a box would land farther than {max} from the origin. Move the boxes nearer to it first.	Angeordnet läge ein Kasten weiter als {max} vom Ursprung entfernt. Rücken Sie die Kästen zuerst näher an ihn heran.
 str		A line bends at most {max} times.	Eine Linie knickt höchstens {max}-mal ab.
 str		{notation} elements cannot be removed yet.	{notation}-Elemente lassen sich noch nicht entfernen.

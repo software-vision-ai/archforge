@@ -15,7 +15,7 @@
 //! a name another literal of the enumeration has, whatever the case, is refused in the user's
 //! words before anything is written.
 
-use archforge_mof::{Obj, PropId, Store, TypeRef, Uuid, Value};
+use archforge_mof::{Obj, PropId, Store, TypeRef, Uuid, Value, same_name};
 use archforge_uml::members::{BUILT_IN, attributes, operations, parameters};
 use egui::{Rect, Stroke, StrokeKind, pos2, vec2};
 use serde_json::json;
@@ -1043,7 +1043,7 @@ pub fn type_notes(store: &Store, choices: &[(String, String)]) -> Vec<Vec<String
         .collect()
 }
 
-/// Every type named `name`, ignoring case, as the commands take it: the built-in type of that
+/// Every type named `name`, whatever the case of any letter, as the commands take it: the built-in type of that
 /// name, and each of the model's own types, whichever package holds it. Typed where several share
 /// the name, it is refused and the menu, which tells them apart, picks one: a built-in type is
 /// never taken for one of the model's own nor one of those for it. Inside a template, `within`, its
@@ -1058,11 +1058,11 @@ pub(crate) fn types_named(store: &Store, name: &str, within: Option<Obj>) -> Vec
             })
         })
         .filter(|t| !built_in(store, *t) && !archforge_uml::templates::is_parameter_element(store, *t))
-        .filter(|t| self::name(store, *t).eq_ignore_ascii_case(name))
+        .filter(|t| same_name(&self::name(store, *t), name))
         .filter(|t| !archforge_uml::profiles::is_stereotype(store, *t) && !archforge_uml::profiles::in_library(store, *t))
         .filter_map(|t| store.uuid(t).ok().map(|u| u.to_string()));
-    let builtin = BUILT_IN.iter().find(|b| b.eq_ignore_ascii_case(name)).map(|b| b.to_string());
-    let params = parameter_types(store, within).into_iter().filter(|(n, _)| n.eq_ignore_ascii_case(name)).map(|(_, id)| id);
+    let builtin = BUILT_IN.iter().find(|b| same_name(b, name)).map(|b| b.to_string());
+    let params = parameter_types(store, within).into_iter().filter(|(n, _)| same_name(n, name)).map(|(_, id)| id);
     params.chain(builtin).chain(own).collect()
 }
 
@@ -1160,10 +1160,19 @@ pub(crate) fn type_menu(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, field: Rect, i
     keep_choices(cx, choices);
 }
 
-/// A filled field without a label, as a parameter's row has, its label the hint while it is empty;
-/// gives whether Enter was pressed.
+/// A filled field without a label, as a parameter's row has, with `hint` in it while it is empty and
+/// the accessible name `name`; gives whether Enter was pressed.
 #[allow(clippy::too_many_arguments, reason = "a field is drawn with its text and limit")]
-fn bare_field(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, field: Rect, id: &str, label: &str, text: &mut String, limit: usize) -> bool {
+fn bare_field(
+    cx: &mut Ctx,
+    ui: &mut egui::Ui,
+    p: &Palette,
+    field: Rect,
+    id: &str,
+    (name, hint): (&str, &str),
+    text: &mut String,
+    limit: usize,
+) -> bool {
     let paint = ui.painter().clone();
     paint.rect_filled(field, 6.0, p.field);
     widgets::record_visible(ui, cx.registry, id, "field", field);
@@ -1175,10 +1184,10 @@ fn bare_field(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, field: Rect, id: &st
         .font(types::SMALL.font())
         .text_color(p.text.into())
         .char_limit(limit)
-        .hint_text(egui::RichText::new(label).color(p.text_muted).font(types::SMALL.font()))
+        .hint_text(egui::RichText::new(hint).color(p.text_muted).font(types::SMALL.font()))
         .desired_width(inner.width());
     let out = edit.show(&mut ui.new_child(egui::UiBuilder::new().max_rect(inner)));
-    let _ = (*out.response).clone().accessible_name(label);
+    let _ = (*out.response).clone().accessible_name(name);
     if out.response.has_focus() {
         paint.rect_stroke(field, 6.0, Stroke::new(1.0, p.focus), StrokeKind::Inside);
     }
@@ -1186,13 +1195,15 @@ fn bare_field(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, field: Rect, id: &st
     (out.response.has_focus() || out.response.lost_focus()) && ui.input(|i| i.key_pressed(egui::Key::Enter))
 }
 
-/// A filled select without a label, showing `value`; a click opens or closes `which`.
-fn bare_select(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, field: Rect, id: &str, value: &str, which: MenuId) {
+/// A filled select showing `value` without its `label`, which a screen reader says before the
+/// value; a click opens or closes `which`.
+#[allow(clippy::too_many_arguments, reason = "the select is drawn at its place, under its id, with its name, its value and its menu")]
+fn bare_select(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, field: Rect, id: &str, label: &str, value: &str, which: MenuId) {
     let paint = ui.painter();
     paint.rect_filled(field, 6.0, p.field);
     ux::text_mid(paint, field.left() + 8.0, field.center().y, value, types::SMALL, p.text, Some((field.width() - 30.0).max(0.0)));
     ux::icon_mid(paint, pos2(field.right() - 12.0, field.center().y), &icons::CHEVRON_DOWN, p.text_secondary);
-    if control_cx(cx, ui, id, "select", field, true).clicked() {
+    if control_cx(cx, ui, id, "select", field, true).accessible_name(format!("{label}: {value}")).clicked() {
         cx.panels.menu = if cx.panels.menu == Some(which) { None } else { Some(which) };
     }
 }
@@ -1211,6 +1222,7 @@ pub(crate) fn visibility_word(v: &str) -> String {
 
 /// The attribute or operation editor card; gives the y under it.
 fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) -> f32 {
+    let own = cx.registry.drawn();
     let paint = ui.painter().clone();
     let width = (r.width() - 2.0 * PAD).max(0.0);
     let Some(mut edit) = uml(cx.notation_states).and_then(|uml| uml.member.clone()) else { return y };
@@ -1290,7 +1302,8 @@ fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) -> f32 
                 let id = format!("workspace.properties.member.parameter.{i}");
                 let mut param = edit.params[i].clone();
                 let n = Rect::from_min_size(at(0.0, cy), vec2(wide, FIELD));
-                enter |= bare_field(cx, ui, p, n, &format!("{id}.name"), &tr("Name"), &mut param.name, archforge_uml::commands::MAX_NAME);
+                let name = tr("Name");
+                enter |= bare_field(cx, ui, p, n, &format!("{id}.name"), (&name, &name), &mut param.name, archforge_uml::commands::MAX_NAME);
                 if icon_button_cx(
                     cx,
                     ui,
@@ -1307,10 +1320,11 @@ fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) -> f32 
                 cy += FIELD + 6.0;
                 let field = Rect::from_min_size(at(0.0, cy), vec2(ty_width, FIELD));
                 let value = cx.session.as_ref().map(|s| type_label(s.doc(), &param.ty)).unwrap_or_default();
-                bare_select(cx, ui, p, field, &format!("{id}.type"), &value, menus::PARAM_TYPE.at(i));
+                bare_select(cx, ui, p, field, &format!("{id}.type"), &tr("Type"), &value, menus::PARAM_TYPE.at(i));
                 type_selects.push((field, format!("{id}.type"), menus::PARAM_TYPE.at(i)));
                 let m = Rect::from_min_size(at(ty_width + 8.0, cy), vec2(narrow, FIELD));
-                enter |= bare_field(cx, ui, p, m, &format!("{id}.multiplicity"), "1", &mut param.multiplicity, MAX_MULTIPLICITY);
+                enter |=
+                    bare_field(cx, ui, p, m, &format!("{id}.multiplicity"), (&tr("Multiplicity"), "1"), &mut param.multiplicity, MAX_MULTIPLICITY);
                 edit.params[i] = param;
                 cy += FIELD + 12.0;
             }
@@ -1398,7 +1412,7 @@ fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) -> f32 
     if let Some(uml) = uml_mut(cx.notation_states) {
         uml.member = Some(edit.clone());
     }
-    if cancel || (cx.panels.menu.is_none() && ui.input(|i| i.key_pressed(egui::Key::Escape))) {
+    if cancel || archforge_shell_api::panels::escape_gives_up(cx, ui, own) {
         if let Some(uml) = uml_mut(cx.notation_states) {
             uml.member = None;
         }

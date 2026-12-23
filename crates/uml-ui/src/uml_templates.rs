@@ -303,6 +303,7 @@ fn label_of(store: &Store, value: &str, empty: &str) -> String {
 /// The parameter editor card for the parameter at place `k` (their count for a new one); gives the
 /// y under it.
 fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32, k: usize) -> f32 {
+    let own = cx.registry.drawn();
     let paint = ui.painter().clone();
     let width = (r.width() - 2.0 * PAD).max(0.0);
     let Some(mut edit) = uml(cx.notation_states).and_then(|uml| uml.template.clone()) else { return y };
@@ -367,8 +368,7 @@ fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32, k: usiz
     paint.set(background, egui::Shape::rect_filled(card, 8.0, p.surface));
     paint.rect_stroke(card, 8.0, Stroke::new(1.0, p.accent), StrokeKind::Inside);
     archforge_shell_api::panels::reveal_cx(cx, ui, crate::uml_state::TEMPLATE, card);
-    // The menus last, over the card; Escape with one open closes the menu alone.
-    let menu_open = cx.panels.menu.is_some();
+    // The menus last, over the card.
     if cx.panels.menu == Some(menus::TEMPLATE_KIND)
         && let Some(kind) = kind_menu(cx, ui, p, kind_field, &kind_id, edit.kind)
     {
@@ -412,7 +412,7 @@ fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32, k: usiz
     if let Some(uml) = uml_mut(cx.notation_states) {
         uml.template = Some(edit.clone());
     }
-    if cancel || (!menu_open && ui.input(|i| i.key_pressed(egui::Key::Escape))) {
+    if cancel || archforge_shell_api::panels::escape_gives_up(cx, ui, own) {
         if let Some(uml) = uml_mut(cx.notation_states) {
             uml.template = None;
         }

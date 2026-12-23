@@ -45,6 +45,9 @@ const MAX_NAME: usize = archforge_diagram::rules::MAX_NAME;
 const FOOTER_LINE: f32 = 128.0;
 const FOOTER_TITLE: f32 = 105.0;
 const FOOTER_TEXT: f32 = 80.0;
+/// How many rows show at least between the filter and a refusal above the footer: with less room the
+/// refusal takes the footer's place, so that it reads whole and rows still show.
+const ROWS_OVER_REFUSAL: f32 = 3.0;
 /// A row menu's width and the height of its row, as the Models explorer's.
 const MENU_WIDTH: f32 = 232.0;
 const MENU_ROW: f32 = 30.0;
@@ -530,8 +533,14 @@ pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) {
         None => Tree::default(),
     };
     let active = shell.canvas.active;
-    let footer = active.is_some();
-    let tree = Rect::from_min_max(at(0.0, FIRST_ROW - 12.0), pos2(r.right(), if footer { r.bottom() - FOOTER_LINE } else { r.bottom() }));
+    let notice = shell.diagrams.notice.clone();
+    let tree = Rect::from_min_max(at(0.0, FIRST_ROW - 12.0), r.max);
+    let over = tree.with_max_y(r.bottom() - FOOTER_LINE);
+    let fits = |words: &String| crate::explorer::refusal_fits(ui, p, words, over, ROW, ROWS_OVER_REFUSAL);
+    let footer = active.is_some() && notice.as_ref().is_none_or(fits);
+    let tree = if footer { over } else { tree };
+    // Why a diagram stays, under the tree and above the footer, whole (AR-644, AR-1013).
+    let tree = crate::explorer::refusal_at_foot(ui, p, &mut shell.registry, "workspace.diagrams.notice", notice.as_deref(), tree, ROW);
     // Under the groups, while no group holds a diagram: no diagram yet, or none matching.
     if rows.iter().all(|row| row.count == 0) {
         let empty = if Typed::trimmed(&shell.diagrams.filter).is_empty() { tr("No diagrams yet") } else { tr("Nothing matches the filter") };
@@ -577,12 +586,9 @@ pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) {
         footer_lines(shell, &paint, p, r);
     }
     row_menu(shell, ui, p);
-    if let Some(notice) = shell.diagrams.notice.clone() {
-        // Two rows from the foot, so a reason such as why a default stays reads whole (AR-644).
-        let g = ux::galley_rows(&paint, &notice, types::CAPTION, p.amber, Some((r.width() - 32.0).max(0.0)), 2);
-        let area = Rect::from_min_size(pos2(r.left() + 16.0, r.bottom() - 12.0 - g.size().y), g.size());
-        paint.galley(area.min, g, p.amber.into());
-        widgets::announce(ui, &mut shell.registry, "workspace.diagrams.notice", area, &notice);
+    // One said or gone since it was laid out shows in the next frame.
+    if shell.diagrams.notice != notice {
+        ui.ctx().request_repaint();
     }
 }
 
@@ -644,7 +650,8 @@ pub(crate) fn row_id(row: &Row) -> String {
 /// One row: its chevron, icon and name; a click on a diagram opens it, on a folder or a group
 /// folds it. A group also shows how many diagrams it holds and, for a kind the shell knows, a `+`
 /// that opens the New diagram dialog on that kind; a diagram's hover text says where what it is of
-/// sits, and a diagram of a kind with types says its type at the row's right, muted (AR-957).
+/// sits, and a diagram of a kind with types says its type at the row's right, muted (AR-957). A
+/// screen reader names a row by its name, then the count or the type at its right.
 fn tree_row(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, column: Rect, y: f32, row: &Row, is_active: bool) {
     let paint = ui.painter().clone();
     let indent = row.depth as f32 * INDENT;
@@ -653,7 +660,14 @@ fn tree_row(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, column: Rect, y: 
         paint.rect_filled(hit, 6.0, p.accent_tint);
     }
     let id = row_id(row);
-    let mut resp = control(shell, ui, &id, "row", hit, true);
+    let label = if row.label.is_empty() { tr("Unnamed diagram") } else { row.label.clone() };
+    let ty = match (row.kind, shell.session.as_ref()) {
+        (Kind::Diagram, Some(s)) => archforge_shell_api::kinds::diagram_type(shell.kinds, s.doc(), row.obj).map(|t| (t.word)()),
+        _ => None,
+    };
+    let count = if matches!(row.kind, Kind::Group(_)) { row.count.to_string() } else { String::new() };
+    let said = widgets::row_name([label.as_str(), &count, ty.as_deref().unwrap_or_default()]);
+    let mut resp = control(shell, ui, &id, "row", hit, true).accessible_name(said);
     if row.kind == Kind::Diagram
         && let Some(s) = shell.session.as_ref()
         && let Some(of) = owner_of(s.doc(), row.obj)
@@ -677,14 +691,9 @@ fn tree_row(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, column: Rect, y: 
     };
     ux::icon_mid(&paint, pos2(column.left() + 38.5 + indent, mid), icon, icon_ink);
     let name_x = column.left() + 53.0 + indent;
-    let label = if row.label.is_empty() { tr("Unnamed diagram") } else { row.label.clone() };
     // A group keeps room at its right for its count and its +; a diagram's type, room for its words,
     // at most half the row's after the icon, cut at their end past it.
     let mut room = if matches!(row.kind, Kind::Group(_)) { 70.0 } else { 16.0 };
-    let ty = match (row.kind, shell.session.as_ref()) {
-        (Kind::Diagram, Some(s)) => archforge_shell_api::kinds::diagram_type(shell.kinds, s.doc(), row.obj).map(|t| (t.word)()),
-        _ => None,
-    };
     if let Some(word) = ty {
         let g = ux::galley(&paint, &word, types::SMALL, p.text_muted, Some(((column.right() - name_x) / 2.0).max(0.0)));
         let at = pos2(column.right() - room - g.size().x, mid - g.size().y / 2.0);
@@ -694,7 +703,7 @@ fn tree_row(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, column: Rect, y: 
     ux::text_mid(&paint, name_x, mid, &label, types::UI, ink, Some((column.right() - room - name_x).max(0.0)));
     let mut add = None;
     if let Kind::Group(kind) = row.kind {
-        ux::text_mid(&paint, column.right() - 62.0, mid, &row.count.to_string(), types::SMALL, p.text_muted, Some(20.0));
+        ux::text_mid(&paint, column.right() - 62.0, mid, &count, types::SMALL, p.text_muted, Some(20.0));
         if let Some(k) = known(kind) {
             let plus = Rect::from_center_size(pos2(column.right() - 29.0, mid), Vec2::splat(24.0));
             ux::icon_in(&paint, Rect::from_center_size(plus.center(), Vec2::splat(16.0)), &icons::PLUS, p.text_secondary);
@@ -881,13 +890,24 @@ pub(crate) fn new_dialog(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette) {
     }
     let window = ui.ctx().content_rect();
     let p = *p;
-    egui::Area::new(widgets::egui_id("workspace.new-diagram")).order(egui::Order::Foreground).fixed_pos(window.min).show(ui.ctx(), |ui| {
+    let title = step_title(shell);
+    let area = egui::Area::new(widgets::egui_id("workspace.new-diagram")).role(egui::accesskit::Role::Dialog).accessible_name(title.as_str());
+    area.order(egui::Order::Foreground).fixed_pos(window.min).show(ui.ctx(), |ui| {
         ui.set_clip_rect(window);
         let paint = ui.painter().clone();
         paint.rect_filled(window, 0.0, p.scrim);
-        ui.interact(window, widgets::egui_id("workspace.new-diagram.veil"), Sense::click_and_drag());
+        widgets::veil(ui, window, widgets::egui_id("workspace.new-diagram.veil"));
         new_dialog_body(shell, ui, &p, &paint, window);
     });
+}
+
+/// The title of the New diagram dialog's step: what it makes, as far as it is chosen, which is the
+/// dialog's name to a screen reader too.
+fn step_title(shell: &Shell) -> String {
+    let Some(n) = shell.diagrams.new.as_ref().filter(|n| n.step != Step::Kind) else { return tr("New diagram") };
+    let Some(kind) = kind_named(shell, n.kind) else { return tr("New diagram") };
+    let ty = kind.types().iter().find(|t| n.step == Step::Details && Some(t.key) == n.ty);
+    ty.map_or_else(|| kind.new_word(), |t| (t.new_word)())
 }
 
 fn new_dialog_body(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, paint: &egui::Painter, window: Rect) {
@@ -926,7 +946,7 @@ fn buttons(shell: &mut Shell, ui: &egui::Ui, p: &Palette, paint: &egui::Painter,
         let b = Rect::from_min_max(pos2(x - g.size().x - 24.0, dialog.bottom() - 48.0), pos2(x, dialog.bottom() - 20.0));
         paint.rect_filled(b, 6.0, if *primary { p.accent_fill } else { p.field });
         paint.galley(b.min + vec2(12.0, (b.height() - g.size().y) / 2.0), g, ink.into());
-        let resp = control(shell, ui, id, "button", b, true);
+        let resp = control(shell, ui, id, "button", b, true).accessible_name(label.as_str());
         if resp.has_focus() {
             paint.rect_stroke(b.expand(2.0), 8.0, Stroke::new(2.0, p.focus), StrokeKind::Outside);
         }
@@ -1041,8 +1061,9 @@ fn cards_step(
         let b = Rect::from_min_size(pos2(dialog.left() + 20.0, dialog.bottom() - 48.0), vec2(70.0, 28.0));
         paint.rect_filled(b, 6.0, p.field);
         ux::icon_mid(paint, pos2(b.left() + 16.0, b.center().y), &icons::CHEVRON_LEFT, p.text);
-        ux::text_mid(paint, b.left() + 28.0, b.center().y, &tr("Back"), types::SMALL, p.text, Some(38.0));
-        let resp = control(shell, ui, "workspace.new-diagram.back", "button", b, true);
+        let label = tr("Back");
+        ux::text_mid(paint, b.left() + 28.0, b.center().y, &label, types::SMALL, p.text, Some(38.0));
+        let resp = control(shell, ui, "workspace.new-diagram.back", "button", b, true).accessible_name(label);
         if resp.has_focus() {
             paint.rect_stroke(b.expand(2.0), 8.0, Stroke::new(2.0, p.focus), StrokeKind::Outside);
         }
@@ -1084,7 +1105,7 @@ fn kind_step(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, paint: &egui::Pa
     let step =
         if typed(shell, chosen) { tr("Step 1 of 3 · Choose what the diagram shows") } else { tr("Step 1 of 2 · Choose what the diagram shows") };
     let at = kinds.iter().position(|k| k.kind() == chosen).unwrap_or(0);
-    let asked = cards_step(shell, ui, p, paint, window, (&tr("New diagram"), &step), &cards, at, false);
+    let asked = cards_step(shell, ui, p, paint, window, (&step_title(shell), &step), &cards, at, false);
     if let Some(k) = asked.pick.and_then(|i| kinds.get(i)) {
         choose_kind(shell, k.kind());
     }
@@ -1112,7 +1133,7 @@ fn type_step(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, paint: &egui::Pa
         })
         .collect();
     let at = all.iter().position(|t| Some(t.key) == edit.ty).unwrap_or(0);
-    let asked = cards_step(shell, ui, p, paint, window, (&kind.new_word(), &tr("Step 2 of 3 · Choose the type of diagram")), &cards, at, true);
+    let asked = cards_step(shell, ui, p, paint, window, (&step_title(shell), &tr("Step 2 of 3 · Choose the type of diagram")), &cards, at, true);
     let Some(edit) = shell.diagrams.new.as_mut() else { return };
     if let Some(t) = asked.pick.and_then(|i| all.get(i)) {
         edit.ty = Some(t.key);
@@ -1172,11 +1193,9 @@ fn details_step(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, paint: &egui:
     let refused = shell.diagrams.new.as_ref().and_then(|e| e.refused.clone());
     let width = 440.0_f32.min((window.width() - 32.0).max(240.0));
     let size = vec2(width, 242.0 + if refused.is_some() { 36.0 } else { 0.0 });
-    let ty = shell.diagrams.new.as_ref().and_then(|n| kind.types().iter().find(|t| Some(t.key) == n.ty));
-    let (title, step) = match ty {
-        Some(t) => ((t.new_word)(), tr("Step 3 of 3 · Name it and say what it is of")),
-        None => (kind.new_word(), tr("Step 2 of 2 · Name it and say what it is of")),
-    };
+    let typed = shell.diagrams.new.as_ref().is_some_and(|n| kind.types().iter().any(|t| Some(t.key) == n.ty));
+    let step = if typed { tr("Step 3 of 3 · Name it and say what it is of") } else { tr("Step 2 of 2 · Name it and say what it is of") };
+    let title = step_title(shell);
     let dialog = dialog_frame(ui, paint, p, window, size, &title, &step);
     let at = |x: f32, y: f32| dialog.min + vec2(x, y);
     let inner_w = width - 40.0;
@@ -1218,7 +1237,8 @@ fn details_step(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, paint: &egui:
     } else if out.response.has_focus() {
         paint.rect_stroke(field, 6.0, Stroke::new(1.0, p.focus), StrokeKind::Inside);
     }
-    let enter = out.response.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+    // A one-line field gives up the keyboard on Enter in the same frame.
+    let enter = (out.response.has_focus() || out.response.lost_focus()) && ui.input(|i| i.key_pressed(egui::Key::Enter));
     // What it is of, the whole width.
     let new_word = shell.session.as_ref().map(|s| kind.new_owner_in(s.doc())).unwrap_or_else(|| kind.new_owner());
     let chosen = match shell.diagrams.new.as_ref().and_then(|e| e.owner) {
@@ -1236,8 +1256,9 @@ fn details_step(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, paint: &egui:
     let back = Rect::from_min_size(pos2(dialog.left() + 20.0, dialog.bottom() - 48.0), vec2(70.0, 28.0));
     paint.rect_filled(back, 6.0, p.field);
     ux::icon_mid(paint, pos2(back.left() + 16.0, back.center().y), &icons::CHEVRON_LEFT, p.text);
-    ux::text_mid(paint, back.left() + 28.0, back.center().y, &tr("Back"), types::SMALL, p.text, Some(38.0));
-    let back_resp = control(shell, ui, "workspace.new-diagram.back", "button", back, true);
+    let label = tr("Back");
+    ux::text_mid(paint, back.left() + 28.0, back.center().y, &label, types::SMALL, p.text, Some(38.0));
+    let back_resp = control(shell, ui, "workspace.new-diagram.back", "button", back, true).accessible_name(label);
     if back_resp.has_focus() {
         paint.rect_stroke(back.expand(2.0), 8.0, Stroke::new(2.0, p.focus), StrokeKind::Outside);
     }
@@ -1264,7 +1285,7 @@ fn details_step(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, paint: &egui:
     let escape = open.is_none() && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
     if back_resp.clicked() {
         if let Some(edit) = shell.diagrams.new.as_mut() {
-            edit.step = if ty.is_some() { Step::Type } else { Step::Kind };
+            edit.step = if typed { Step::Type } else { Step::Kind };
             edit.menu = None;
             edit.refused = None;
         }
@@ -1272,6 +1293,10 @@ fn details_step(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, paint: &egui:
         shell.diagrams.new = None;
     } else if clicked == Some(0) || (enter && open.is_none()) {
         create(shell);
+        // Refused on Enter, the name takes the keyboard back, to be corrected without a click.
+        if enter && let Some(edit) = shell.diagrams.new.as_mut() {
+            edit.opened = true;
+        }
     }
 }
 
@@ -1283,7 +1308,7 @@ fn select(shell: &mut Shell, ui: &egui::Ui, p: &Palette, at: egui::Pos2, width: 
     paint.rect_filled(field, 6.0, p.field);
     ux::text_mid(paint, field.left() + 8.0, field.center().y, value, types::SMALL, p.text, Some((width - 36.0).max(0.0)));
     ux::icon_mid(paint, pos2(field.right() - 14.0, field.center().y), &icons::CHEVRON_DOWN, p.text_secondary);
-    if control(shell, ui, id, "select", field, true).clicked()
+    if control(shell, ui, id, "select", field, true).accessible_name(format!("{label}: {value}")).clicked()
         && let Some(edit) = shell.diagrams.new.as_mut()
     {
         edit.menu = if edit.menu == Some(which) { None } else { Some(which) };
@@ -1307,7 +1332,7 @@ fn menu_body(shell: &mut Shell, ui: &egui::Ui, p: &Palette, anchor: Rect, r: Rec
     let mut picked = None;
     for (i, item) in items.iter().enumerate() {
         let row = Rect::from_min_size(pos2(r.left() + 4.0, r.top() + 4.0 + i as f32 * 30.0), vec2((r.width() - 8.0).max(0.0), 30.0));
-        let resp = control(shell, ui, &format!("{id}.{i}"), "menu-item", row, true);
+        let resp = control(shell, ui, &format!("{id}.{i}"), "menu-item", row, true).accessible_name(item);
         if resp.hovered() {
             paint.rect_filled(row, 5.0, p.page);
         }

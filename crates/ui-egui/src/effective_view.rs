@@ -782,7 +782,7 @@ fn fit_scene(shell: &mut Shell, tab: Uuid, r: Rect, below: f32, scene: &Arc<dyn 
     let bounds = bounds.filter(|b| b.is_finite()).reduce(Rect::union);
     let below = below.clamp(0.0, r.height());
     let room = vec2(r.width(), (r.height() - below - crate::canvas::TOOLBAR_ROOM).max(0.0));
-    crate::canvas::fit(&mut shell.canvas, room, bounds, READABLE);
+    crate::canvas::fit(&mut shell.canvas, room, bounds, [], READABLE);
     if let Some(b) = bounds {
         let (z, pan) = (shell.canvas.zoom, &mut shell.canvas.pan);
         if b.width() * z > room.x {

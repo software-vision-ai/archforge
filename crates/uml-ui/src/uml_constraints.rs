@@ -314,7 +314,9 @@ fn presentation(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, at: egui::Pos2, width:
         }
         ux::text_mid(&paint, seg.left() + 11.0, seg.center().y, word, types::SMALL, if on { p.text } else { p.text_secondary }, None);
         let resp = control_cx(cx, ui, &format!("workspace.properties.constraint.show.{key}"), "radio", seg, true).accessible_name(word.as_str());
-        ui.ctx().accesskit_node_builder(resp.id, |node| node.set_selected(on));
+        ui.ctx().accesskit_node_builder(resp.id, |node| {
+            node.set_toggled(if on { egui::accesskit::Toggled::True } else { egui::accesskit::Toggled::False });
+        });
         if resp.clicked() {
             edit.form = *form;
             edit.form_chosen = true;
@@ -340,6 +342,7 @@ fn refusal_box(paint: &egui::Painter, p: &Palette, at: egui::Pos2, width: f32, w
 
 /// The constraint editor card; gives the y under it.
 fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) -> f32 {
+    let own = cx.registry.drawn();
     let paint = ui.painter().clone();
     let width = (r.width() - 2.0 * PAD).max(0.0);
     let Some(mut edit) = uml(cx.notation_states).and_then(|uml| uml.constraint.clone()) else { return y };
@@ -503,7 +506,7 @@ fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) -> f32 
         uml.constraint = Some(edit.clone());
     }
     // Enter in the name writes; in the expression it is a new line.
-    if cancel || (cx.panels.menu.is_none() && ui.input(|i| i.key_pressed(egui::Key::Escape))) {
+    if cancel || archforge_shell_api::panels::escape_gives_up(cx, ui, own) {
         if let Some(uml) = uml_mut(cx.notation_states) {
             uml.constraint = None;
         }

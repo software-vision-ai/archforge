@@ -50,7 +50,7 @@ pub enum Error {
     NotYours {
         path: PathBuf,
     },
-    /// The project folder's own `.dolt` holds more than Archforge's server leaves there.
+    /// The project folder's own `.dolt` is not as Dolt's server leaves it.
     Foreign {
         path: PathBuf,
         entry: String,
@@ -189,7 +189,9 @@ impl fmt::Display for Error {
                 path.display()
             ),
             Error::NotYours { path } => write!(f, "the project folder {} belongs to another user", path.display()),
-            Error::Foreign { path, entry } => write!(f, "the project {} carries server settings ({entry}) Archforge does not use", path.display()),
+            Error::Foreign { path, entry } => {
+                write!(f, "the project {} is refused, because its .dolt is not as Dolt leaves it ({entry})", path.display())
+            }
             Error::NewerFormat { found, supported } => write!(f, "the project is in format {found}; this Archforge reads up to format {supported}"),
             // The reason comes first, so that Home's card says it before the long path.
             Error::OtherModel { path, found, expected } => {

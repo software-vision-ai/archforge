@@ -21,7 +21,7 @@ pub use archforge_shell_api::editing::{Corner, ElementMenu, Gesture, NodeRename,
 pub(crate) use archforge_shell_api::editing::{ask_delete_cx, element_of, hit, nodes_of, select_cx, unit_rect, unplace_cx, uuid};
 
 use crate::canvas::{CARD_FIRST_ROW, CARD_HEADER, CARD_ROW, Tool, View};
-use crate::home::control;
+use crate::home::{control, named_control};
 use crate::i18n::tr;
 use crate::notation_ui::{Layer, Overlaid};
 use crate::ux::{self, Palette, icons, types};
@@ -1023,8 +1023,9 @@ fn place_note(shell: &mut Shell, d: Obj, x: f64, y: f64) {
     }
 }
 
-/// Commits the note's text; an empty text is refused by the engine and stays open.
-fn commit_note(shell: &mut Shell) {
+/// Commits the note's text; an empty text is refused by the engine and stays open. `entered` as
+/// [`commit_rename`] takes it.
+fn commit_note(shell: &mut Shell, entered: bool) {
     let Some(edit) = shell.canvas.note_edit.clone() else { return };
     let current = shell.session.as_ref().and_then(|s| {
         s.doc().by_uuid(edit.node).map(|n| s.doc().get(n, node::TEXT).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default())
@@ -1038,7 +1039,7 @@ fn commit_note(shell: &mut Shell) {
         Err(e) => {
             if let Some(ne) = shell.canvas.note_edit.as_mut() {
                 ne.refused = Some(e);
-                ne.opened = true;
+                ne.opened = entered;
             }
         }
     }
@@ -1073,11 +1074,12 @@ fn note_field(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, rect: Rect, z: 
     let has_focus = out.response.has_focus();
     let (enter, escape) =
         ui.input(|i| (crate::actions::chord_press(i, egui::Key::Enter, egui::Modifiers::COMMAND), i.key_pressed(egui::Key::Escape)));
-    let nothing_focused = ui.memory(|m| m.focused().is_none());
-    if escape && (has_focus || out.response.lost_focus() || nothing_focused) {
+    // Escape in another field is that field's: a refused text stays open without the keyboard (AR-1018).
+    let own = archforge_shell_api::panels::keys_at_start(ui).is_none_or(|f| f == id);
+    if escape && own {
         shell.canvas.note_edit = None;
     } else if (has_focus && enter) || (!fresh && crate::menu_bar::ends(shell, ui.ctx(), id, out.response.lost_focus(), has_focus)) {
-        commit_note(shell);
+        commit_note(shell, enter);
     }
 }
 
@@ -1090,8 +1092,10 @@ fn open_rename(shell: &mut Shell, node: Uuid, element: Uuid) {
     shell.canvas.rename = Some(NodeRename { node, element, text, opened: true, refused: None });
 }
 
-/// Commits the name typed in place; a refusal keeps it open.
-fn commit_rename(shell: &mut Shell) {
+/// Commits the name typed in place; a refusal keeps it open. Refused on Enter (`entered`) it has the
+/// keyboard again, to be corrected; left another way it leaves the keyboard where it went, as it would
+/// take what is typed there, in a dialog or the search, for the name (AR-1018).
+fn commit_rename(shell: &mut Shell, entered: bool) {
     let Some(r) = shell.canvas.rename.clone() else { return };
     let current = shell.session.as_ref().and_then(|s| s.doc().by_uuid(r.element).map(|e| archforge_core::name_of(s.doc(), e)));
     if current.as_deref() == Some(r.text.trim()) {
@@ -1106,10 +1110,10 @@ fn commit_rename(shell: &mut Shell) {
     match shell.cx(|cx| kind.rename(cx, r.element, r.text.trim())) {
         Ok(()) => shell.canvas.rename = None,
         Err(e) => {
-            // The field takes the keyboard again, the text selected, so the name can be retyped.
+            // The text is selected with it, so the name can be retyped.
             if let Some(rename) = shell.canvas.rename.as_mut() {
                 rename.refused = Some(e);
-                rename.opened = true;
+                rename.opened = entered;
             }
         }
     }
@@ -1574,14 +1578,14 @@ fn rename_field(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, rect: Rect, z
     if let Some(refused) = rn.refused.clone() {
         ux::text(&paint, pos2(field.left(), field.bottom() + 4.0 * z), &refused, types::CAPTION, p.amber, Some(field.width().max(0.0)));
     }
-    // Escape makes the field give up the keyboard before this reads it, so it is read first.
     let has_focus = out.response.has_focus();
     let (enter, escape) = ui.input(|i| (i.key_pressed(egui::Key::Enter), i.key_pressed(egui::Key::Escape)));
-    let nothing_focused = ui.memory(|m| m.focused().is_none());
-    if escape && (has_focus || out.response.lost_focus() || nothing_focused) {
+    // Escape in another field is that field's: a refused text stays open without the keyboard (AR-1018).
+    let own = archforge_shell_api::panels::keys_at_start(ui).is_none_or(|f| f == id);
+    if escape && own {
         shell.canvas.rename = None;
     } else if (has_focus && enter) || (!fresh && crate::menu_bar::ends(shell, ui.ctx(), id, out.response.lost_focus(), has_focus)) {
-        commit_rename(shell);
+        commit_rename(shell, enter);
     }
 }
 
@@ -1622,7 +1626,8 @@ fn element_menu(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, menu: &E
             ry += 1.0;
         }
         let row = Rect::from_min_size(pos2(m.left() + 4.0, ry), vec2(MENU_WIDTH - 8.0, MENU_ROW));
-        let resp = control(shell, ui, &format!("workspace.canvas.menu.{key}"), "menu-item", row, *live);
+        let words = tr(label);
+        let resp = named_control(shell, ui, &format!("workspace.canvas.menu.{key}"), "menu-item", row, *live, &words);
         if resp.hovered() && *live {
             paint.rect_filled(row, 5.0, p.page);
         }
@@ -1633,7 +1638,7 @@ fn element_menu(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, menu: &E
         } else {
             p.text_muted
         };
-        ux::text(&paint, row.min + vec2(10.0, 7.5), &tr(label), types::SMALL, ink, Some(MENU_WIDTH - 70.0));
+        ux::text(&paint, row.min + vec2(10.0, 7.5), &words, types::SMALL, ink, Some(MENU_WIDTH - 70.0));
         if !shortcut.is_empty() {
             let g = ux::galley(&paint, shortcut, types::CAPTION, p.text_muted, None);
             paint.galley(pos2(row.right() - 10.0 - g.size().x, row.top() + 8.0), g, p.text_muted.into());
@@ -1671,7 +1676,7 @@ fn element_menu(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, menu: &E
 /// Whether something open on the canvas holds its keys: an editor, a menu, the chooser among the
 /// relationships that join two elements already, which takes Escape itself, the chooser among the
 /// diagrams that show a source (`effective_open::chooser`), something a notation
-/// opened there ([`crate::notation_ui::NotationState::holds_keys`]), or a notation's menu that takes
+/// opened there ([`crate::notation_ui::NotationState::holding_keys`]), or a notation's menu that takes
 /// typing, Backspace, the arrows and Enter, as a picker filtered as it is typed does
 /// ([`crate::notation_ui::NotationState::menu_takes_keys`]).
 pub(crate) fn canvas_busy(shell: &Shell) -> bool {
@@ -1685,6 +1690,31 @@ pub(crate) fn canvas_busy(shell: &Shell) -> bool {
         || shell.notation_states.menu_takes_keys(shell.panels.menu)
 }
 
+/// How many things are open that close with Escape before an editor in Properties does: on the canvas
+/// ([`canvas_busy`]), over its toolbar and in the explorers. They are all drawn before Properties, so
+/// fewer once they are drawn means that one took the key, and one that is not drawn takes none
+/// ([`archforge_shell_api::panels::escape_gives_up`]). A tool or a drag that [`keyboard`] lets go of
+/// says so itself.
+pub(crate) fn open_before_properties(shell: &Shell) -> usize {
+    let c = &shell.canvas;
+    let e = &shell.explorer;
+    [
+        c.rename.is_some(),
+        c.note_edit.is_some(),
+        c.menu.is_some(),
+        c.reuse.is_some(),
+        c.source_choice.is_some(),
+        c.popover.is_some(),
+        e.menu_open,
+        e.context.is_some(),
+        shell.diagrams.menu.is_some(),
+    ]
+    .into_iter()
+    .filter(|open| *open)
+    .count()
+        + shell.notation_states.holding_keys()
+}
+
 /// The keys while the canvas has them: a drawing under way on the diagram's kind takes its own
 /// first, then a notation's chord on the selection; Escape back to Select, Delete
 /// removes a notation's selected element its own way or the selected nodes from the diagram (with
@@ -1695,14 +1725,10 @@ pub(crate) fn canvas_busy(shell: &Shell) -> bool {
 /// edit included ([`crate::effective_view::editing_keys`], AR-883).
 pub(crate) fn keyboard(shell: &mut Shell, ui: &egui::Ui, d: Obj) {
     if !shell.canvas.focused
-        || shell.generate.is_some()
-        || shell.about.is_some()
+        || !crate::actions::free(shell)
         || canvas_busy(shell)
-        || shell.explorer.delete.is_some()
-        || shell.diagrams.dialog_open()
-        // A Chat history row's menu or the confirmation of a deletion takes the keys (AR-217).
+        // A Chat history row's menu takes the keys (AR-217).
         || shell.chat_panel.row_menu.is_some()
-        || shell.chat_panel.ask.is_some()
         // So does a diagram row's menu (AR-644).
         || shell.diagrams.menu.is_some()
     {
@@ -1743,7 +1769,12 @@ pub(crate) fn keyboard(shell: &mut Shell, ui: &egui::Ui, d: Obj) {
     // A drawing under way on the diagram's kind takes its keys first (Enter, Backspace and Escape
     // while a figure is drawn click by click).
     let kind = shell.session.as_ref().and_then(|s| crate::kinds::kind_of(shell, s.doc(), d));
-    if kind.is_some_and(|k| shell.cx(|cx| k.keys(cx, ui, d))) {
+    // An open list of Properties, which leaves the canvas the keys, picks its row with Enter alone.
+    let list = !escape && shell.panels.menu.is_some() && ui.input(|i| crate::actions::chord_press(i, egui::Key::Enter, egui::Modifiers::NONE));
+    if !list && kind.is_some_and(|k| shell.cx(|cx| k.keys(cx, ui, d))) {
+        shell.panels.escape_elsewhere |= escape;
+        // Enter that finished it applies no editor in Properties too (AR-1026).
+        ui.input_mut(|i| crate::actions::take_alone(i, egui::Key::Enter));
         return;
     }
     if shell.looking_only() && !escape {
@@ -1761,10 +1792,12 @@ pub(crate) fn keyboard(shell: &mut Shell, ui: &egui::Ui, d: Obj) {
         return;
     }
     if escape {
+        let armed = shell.canvas.tool != Tool::Select || shell.canvas.gesture.is_some();
         shell.canvas.tool = Tool::Select;
         shell.canvas.gesture = None;
         shell.canvas.popover = None;
-        shell.notation_states.canvas_escape();
+        // What it ended here it does not end in Properties too (AR-1022).
+        shell.panels.escape_elsewhere |= shell.notation_states.canvas_escape() || armed;
         return;
     }
     let selected: Vec<(Uuid, Option<Uuid>)> = match shell.session.as_ref() {

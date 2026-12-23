@@ -162,7 +162,9 @@ pub(crate) fn popover(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, anchor:
                 (None, Some(t)) => cardinality_text(t),
                 _ => String::new(),
             };
-            if control_cx(cx, ui, &format!("workspace.cardinality.{key}.{i}"), "button", b, true).on_hover_text(hint).clicked() {
+            let resp = control_cx(cx, ui, &format!("workspace.cardinality.{key}.{i}"), "radio", b, true).on_hover_text(hint);
+            archforge_shell_api::widgets::say_on(&resp, on);
+            if resp.clicked() {
                 match row {
                     0 => {
                         next.from = PRESETS[i].0;
@@ -182,7 +184,9 @@ pub(crate) fn popover(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, anchor:
     paint.rect_filled(sw, 10.0, if kind.identifying { p.accent_fill } else { p.border });
     let knob = if kind.identifying { sw.right_center() - vec2(10.0, 0.0) } else { sw.left_center() + vec2(10.0, 0.0) };
     paint.circle_filled(knob, 8.0, p.surface);
-    if control_cx(cx, ui, "workspace.cardinality.identifying", "toggle", sw, true).on_hover_text(tr("Identifying")).clicked() {
+    let resp = control_cx(cx, ui, "workspace.cardinality.identifying", "toggle", sw, true).on_hover_text(tr("Identifying"));
+    archforge_shell_api::widgets::say_on(&resp, kind.identifying);
+    if resp.clicked() {
         next.identifying = !kind.identifying;
     }
     if let Some(er) = er_mut(cx.notation_states) {
@@ -378,7 +382,7 @@ pub(crate) fn mapping_offer(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rec
         let b = Rect::from_min_max(pos2(x - g.size().x - 24.0, m.bottom() - 44.0), pos2(x, m.bottom() - 16.0));
         paint.rect_filled(b, 6.0, if primary { p.accent_fill } else { p.field });
         paint.galley(b.min + vec2(12.0, (b.height() - g.size().y) / 2.0), g, ink.into());
-        if control_cx(cx, ui, id, "button", b, true).clicked() {
+        if control_cx(cx, ui, id, "button", b, true).accessible_name(label).clicked() {
             action = Some(primary);
         }
         x = b.left() - 8.0;

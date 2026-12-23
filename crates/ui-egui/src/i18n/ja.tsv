@@ -125,6 +125,9 @@ str		Skill	スキル
 str		Nothing matches the filter	フィルターに一致するものはありません
 str		Expand all	すべて展開
 str		Collapse all	すべて折りたたむ
+str		Expand {name}	{name} を展開
+str		Collapse {name}	{name} を折りたたむ
+str		Drag {name}	{name} をドラッグ
 str		Delete {name} from the model?	{name} をモデルから削除しますか？
 str		Narrow the filter to see more	もっと見るにはフィルターを絞り込んでください
 str		No free name is left	空いている名前がありません
@@ -876,6 +879,8 @@ str		Route around tables	テーブルを避けて配線
 str		Diagram · its lines	ダイアグラム · その線
 str		Diagram default	図の既定
 str		Your own colour	任意の色
+str		Saturation and brightness	彩度と明度
+str		Hue	色相
 str		Colour code	カラーコード
 str		Use diagram defaults	図の既定に戻す
 str		Show line colours	線の色を表示

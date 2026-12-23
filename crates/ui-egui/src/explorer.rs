@@ -23,7 +23,7 @@ pub use archforge_shell_api::explorer::{Delete, fresh_name};
 pub use archforge_shell_api::notation_ui::Row;
 pub(crate) use archforge_shell_api::notation_ui::Tree;
 
-use crate::home::control;
+use crate::home::{control, named_control};
 use crate::home_search::Typed;
 use crate::i18n::{fmt, tr, trn};
 use crate::notation_ui::{Added, NotationUi, Offer};
@@ -61,6 +61,8 @@ pub struct State {
     pub focused: bool,
     /// The last refusal of an add or a removal, shown under the tree until the next action.
     pub notice: Option<String>,
+    /// Whether the last frame drew Models, so a refusal is said where it can be read.
+    pub(crate) drawn: bool,
     /// A row being dragged towards the canvas, and where one was let go this frame, for the
     /// canvas to place (slice S7).
     pub dragging: Option<Uuid>,
@@ -107,10 +109,11 @@ fn listed(shell: &mut Shell) -> Option<Arc<Listed>> {
 /// A tree's scroll: how far its rows are moved up, and the row last brought into view, so a row
 /// newly selected (by the keys, on the canvas or in Properties) is shown once, and the wheel is
 /// free again after; and, for a tree whose rows take the keyboard, what had it when the tree last
-/// drew (AR-478).
+/// drew (AR-478); and how much of the tree showed then.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct TreeScroll {
     pub offset: f32,
+    view: f32,
     pub followed: Option<Uuid>,
     pub held: Option<egui::Id>,
 }
@@ -216,6 +219,7 @@ pub(crate) fn scroll_tree(
     state: &mut TreeScroll,
 ) -> f32 {
     let view = tree_view(tree, first, pitch);
+    let was = std::mem::replace(&mut state.view, view);
     let content = rows as f32 * pitch + tail;
     let room = (content - view).max(0.0);
     if wheel && ui.rect_contains_pointer(tree) {
@@ -225,6 +229,10 @@ pub(crate) fn scroll_tree(
     match follow {
         Some((i, id)) if state.followed != Some(id) => {
             state.followed = Some(id);
+            into_view(state, i, pitch, view);
+        }
+        // The tree got shorter, as over a refusal: the selected row, when any of it showed, still does.
+        Some((i, _)) if view < was && i as f32 * pitch < state.offset + was && (i + 1) as f32 * pitch > state.offset => {
             into_view(state, i, pitch, view);
         }
         Some(_) => {}
@@ -341,13 +349,71 @@ fn select(shell: &mut Shell, id: Option<Uuid>) {
     let _ = run(shell, "view.select", json!({ "ids": ids }));
 }
 
+/// Says why something was refused: at the foot of Models, or over the canvas while Models is not
+/// drawn, as when the canvas's own Delete from the model is refused with the explorer folded away.
+fn refuse(shell: &mut Shell, why: String) {
+    if shell.explorer.drawn {
+        shell.explorer.notice = Some(why);
+    } else {
+        shell.canvas.notice = Some(why);
+    }
+}
+
+/// Takes back what [`refuse`] said, wherever it said it, as the next add, removal or drop starts.
+fn hush(shell: &mut Shell) {
+    shell.explorer.notice = None;
+    shell.canvas.notice = None;
+}
+
+/// Draws `words`, why something was refused, at the foot of an explorer's `tree` and has a screen
+/// reader say them as the status `id`: wrapped to as many lines as they need, so what to do about it
+/// can be read, and cut only where the tree would keep no whole row of `pitch`. Gives the tree what
+/// is above them.
+pub(crate) fn refusal_at_foot(
+    ui: &egui::Ui,
+    p: &Palette,
+    reg: &mut widgets::Registry,
+    id: &str,
+    words: Option<&str>,
+    tree: Rect,
+    pitch: f32,
+) -> Rect {
+    let Some(words) = words else { return tree };
+    let lines = |n: usize| refusal_lines(ui, p, words, tree, n);
+    let whole = lines(usize::MAX);
+    let room = refusal_room(tree, pitch);
+    let line = whole.size().y / whole.rows.len().max(1) as f32;
+    let words_drawn = if whole.size().y > room { lines(((room / line).floor() as usize).max(1)) } else { whole };
+    let area = Rect::from_min_size(pos2(tree.left() + 16.0, tree.bottom() - 12.0 - words_drawn.size().y), words_drawn.size());
+    ui.painter().galley(area.min, words_drawn, p.amber.into());
+    widgets::announce(ui, reg, id, area, words);
+    tree.with_max_y(area.top() - 8.0)
+}
+
+/// Whether [`refusal_at_foot`] says `words` whole at the foot of `tree` with `rows` of its rows, each
+/// of `pitch`, left above them.
+pub(crate) fn refusal_fits(ui: &egui::Ui, p: &Palette, words: &str, tree: Rect, pitch: f32, rows: f32) -> bool {
+    refusal_lines(ui, p, words, tree, usize::MAX).size().y <= refusal_room(tree, pitch * rows)
+}
+
+/// A refusal's `words` as [`refusal_at_foot`] wraps them for `tree`, in `n` lines at most.
+fn refusal_lines(ui: &egui::Ui, p: &Palette, words: &str, tree: Rect, n: usize) -> std::sync::Arc<egui::Galley> {
+    ux::galley_rows(ui.painter(), words, types::CAPTION, p.amber, Some((tree.width() - 32.0).max(0.0)), n)
+}
+
+/// How tall a refusal at the foot of `tree` may be with `rows` of height left above it: the tree
+/// starts 12 above its first row and keeps 8 below its last (`tree_view`).
+fn refusal_room(tree: Rect, rows: f32) -> f32 {
+    tree.height() - (12.0 + rows + 8.0) - 20.0
+}
+
 /// Adds what the offer `key` names at the selection with a fresh default name, selects it and
 /// opens its name for typing; the rows it sits under open, and the filter goes, so it is listed.
 pub fn add(shell: &mut Shell, key: &str) {
     if shell.explorer.rename.is_some() {
         commit_rename(shell);
     }
-    shell.explorer.notice = None;
+    hush(shell);
     let Some(session) = shell.session.as_ref() else { return };
     let sel = selected(shell);
     let Some(ui) = offers(shell.notation_uis, session.doc(), sel).into_iter().find(|(_, o)| o.key == key).map(|(ui, _)| ui) else { return };
@@ -360,7 +426,7 @@ pub fn add(shell: &mut Shell, key: &str) {
             shell.explorer.rename = Some(Rename::new(id, name, true));
             shell.explorer.focused = true;
         }
-        Some(Err(e)) => shell.explorer.notice = Some(e),
+        Some(Err(e)) => refuse(shell, e),
     }
 }
 
@@ -419,7 +485,7 @@ pub fn remove_selection(shell: &mut Shell) {
     if shell.looking_only() {
         return;
     }
-    shell.explorer.notice = None;
+    hush(shell);
     let Some(obj) = selected(shell) else { return };
     let Some(session) = shell.session.as_ref() else { return };
     let store = session.doc();
@@ -432,7 +498,7 @@ pub fn remove_selection(shell: &mut Shell) {
     // What its notation keeps (an element that holds what the notation itself needs) is said, not
     // removed.
     if let Some(why) = ui.and_then(|u| u.remove_refusal(shell.notation_uis, store, obj)) {
-        shell.explorer.notice = Some(why);
+        refuse(shell, why);
         return;
     }
     // What goes with it, as its notation says it: removing it is never silent (AR-135).
@@ -448,7 +514,7 @@ pub fn remove_selection(shell: &mut Shell) {
                 handed_up_toast(shell, handed_up_text(&name, &to, held, &answer));
                 crate::notation_ui::say_after(shell, removal.after, &name);
             }
-            Err(e) => shell.explorer.notice = Some(e),
+            Err(e) => refuse(shell, e),
         }
         return;
     }
@@ -460,7 +526,7 @@ pub fn remove_selection(shell: &mut Shell) {
         let removal = crate::notation_ui::before_removal(shell.notation_uis, store, &[obj]);
         match run(shell, "element.remove", json!({ "ids": [id.to_string()] })) {
             Ok(_) => crate::notation_ui::say_after(shell, removal.after, &lead),
-            Err(e) => shell.explorer.notice = Some(e),
+            Err(e) => refuse(shell, e),
         }
         return;
     }
@@ -585,7 +651,10 @@ pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) {
     // The keys act only when no name was open at the frame's start: the Enter that commits a name
     // must not open the next one.
     let typing_at_start = shell.explorer.rename.is_some();
+    // Why something was refused, at the foot; the tree ends above it, so it covers no row.
+    let notice = shell.explorer.notice.clone();
     let tree = Rect::from_min_max(at(0.0, FIRST_ROW - 12.0), r.max);
+    let tree = refusal_at_foot(ui, p, &mut shell.registry, "workspace.explorer.notice", notice.as_deref(), tree, ROW);
     // The filter typed and the rows opened or folded this frame show in it.
     let listed = listed(shell);
     let rows = listed.as_deref().map_or(&[][..], |l| &l.rows);
@@ -605,7 +674,8 @@ pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) {
         shell.explorer.focused = false;
     }
     // A click on the tree's empty part takes the keyboard and clears the selection.
-    let tree_resp = ui.interact(tree, widgets::egui_id("workspace.explorer.tree"), Sense::click());
+    let tree_resp = ui.interact(tree, widgets::egui_id("workspace.explorer.tree"), Sense::click()).accessible_name(tr("Models"));
+    ui.ctx().accesskit_node_builder(tree_resp.id, |node| node.set_role(egui::accesskit::Role::Group));
     if tree_resp.clicked() {
         shell.explorer.focused = true;
         shell.explorer.menu_open = false;
@@ -674,11 +744,14 @@ pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) {
     {
         shell.explorer.dropped = None;
         let todo = row_at(at).filter(|t| t.id != dragged).and_then(|t| drop_of(shell, dragged, t));
+        if todo.is_some() {
+            hush(shell);
+        }
         // The drop runs as the target's notation runs it (as its own Properties field for the same
         // move does, AR-568).
         let out = todo.map_or(Ok(()), |(notation, cmd, params)| shell.cx(|cx| notation.run_drop(cx, cmd, params)));
         if let Err(e) = out {
-            shell.explorer.notice = Some(e);
+            refuse(shell, e);
         }
     }
     if rows.len() >= MAX_ROWS {
@@ -692,13 +765,11 @@ pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) {
             Some((r.width() - 52.0).max(0.0)),
         );
     }
-    if let Some(notice) = shell.explorer.notice.clone() {
-        let area = ux::text(&paint, pos2(r.left() + 16.0, r.bottom() - 40.0), &notice, types::CAPTION, p.amber, Some((r.width() - 32.0).max(0.0)));
-        widgets::announce(ui, &mut shell.registry, "workspace.explorer.notice", area, &notice);
-    }
     let no_widget_has_keys = ui.memory(|m| m.focused().is_none());
-    let tree_keys =
-        shell.explorer.focused && no_widget_has_keys && !typing_at_start && shell.explorer.rename.is_none() && shell.explorer.delete.is_none();
+    // Nor while a dialog is up: a modal one takes the keyboard from the row that had it, and Delete
+    // pressed there must not reach the tree behind (AR-1014).
+    let free = crate::actions::free(shell);
+    let tree_keys = shell.explorer.focused && no_widget_has_keys && !typing_at_start && shell.explorer.rename.is_none() && free;
     // ⇧F10 opens the selected row's menu under it, as a right click does (D1); exactly, so not
     // with Alt or Control more (`consume_key` lets Alt through).
     let menu_keys = crate::actions::Keys { modifiers: egui::Modifiers::SHIFT, key: egui::Key::F10 };
@@ -732,6 +803,10 @@ pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) {
     // A drag whose row was not drawn when the button went up has ended all the same.
     if shell.explorer.dragging.is_some() && !ui.input(|i| i.pointer.primary_down()) {
         shell.explorer.dragging = None;
+    }
+    // One said or gone since it was laid out shows in the next frame.
+    if shell.explorer.notice != notice {
+        ui.ctx().request_repaint();
     }
 }
 
@@ -774,7 +849,7 @@ fn filter_field(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, field: Rect) 
 }
 
 /// One row: its chevron, icon, name and type; a click selects, a second click on the name or
-/// Enter renames, the chevron folds.
+/// Enter renames, the chevron folds. A screen reader names it by its words, its note last.
 fn tree_row(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, column: Rect, y: f32, row: &Row, is_selected: bool) {
     let paint = ui.painter().clone();
     let indent = row.depth as f32 * INDENT;
@@ -783,9 +858,23 @@ fn tree_row(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, column: Rect, y: 
         paint.rect_filled(hit, 6.0, p.accent_tint);
     }
     let id = format!("workspace.explorer.row.{}", row.id);
+    // An element without a name shows none, and is said as the delete dialog calls it.
+    let called = match shell.session.as_ref().filter(|_| row.label.is_empty()) {
+        Some(s) => std::borrow::Cow::Owned(crate::notation_ui::label(shell.notation_uis, s.doc(), row.obj)),
+        None => std::borrow::Cow::Borrowed(row.label.as_str()),
+    };
+    // The row's drag handle and its arrow take the keyboard each, so each says what it does and to
+    // which row, in words made only while something reads them.
+    let says = |part: egui::Id, role: egui::accesskit::Role, words: &dyn Fn() -> String| {
+        ui.ctx().accesskit_node_builder(part, |node| {
+            node.set_role(role);
+            node.set_label(fmt(&words(), &[("name", &called)]));
+        });
+    };
     // A row that drags onto the canvas does so; its click still selects.
     if row.draggable && !shell.looking_only() {
         let drag = ui.interact(hit, widgets::egui_id(&format!("{id}.drag")), Sense::drag());
+        says(drag.id, egui::accesskit::Role::Group, &|| tr("Drag {name}"));
         if drag.drag_started() {
             shell.explorer.dragging = Some(row.id);
         }
@@ -796,11 +885,19 @@ fn tree_row(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, column: Rect, y: 
             }
         }
     }
-    let resp = control(shell, ui, &id, "row", hit, true);
+    let typed = |name: &str| match &row.detail {
+        Some(ty) => format!("{name} : {ty}"),
+        None => name.to_string(),
+    };
+    let label = typed(&row.label);
+    let said = widgets::row_name([typed(&called).as_str(), row.note.as_deref().unwrap_or_default()]);
+    let resp = control(shell, ui, &id, "row", hit, true).accessible_name(said);
     if row.expandable {
         let chevron = Rect::from_center_size(pos2(column.left() + 21.0 + indent, hit.center().y), Vec2::splat(16.0));
         ux::icon_in(&paint, chevron, if row.expanded { &icons::CHEVRON_DOWN } else { &icons::CHEVRON_RIGHT }, p.text_secondary);
-        if ui.interact(chevron.expand(4.0), widgets::egui_id(&format!("{id}.fold")), Sense::click()).clicked() {
+        let fold = ui.interact(chevron.expand(4.0), widgets::egui_id(&format!("{id}.fold")), Sense::click());
+        says(fold.id, egui::accesskit::Role::Button, &|| if row.expanded { tr("Collapse {name}") } else { tr("Expand {name}") });
+        if fold.clicked() {
             toggle(&mut shell.explorer, row);
             return;
         }
@@ -816,10 +913,6 @@ fn tree_row(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, column: Rect, y: 
         rename_field(shell, ui, p, Rect::from_min_max(pos2(name_x - 4.0, y - 6.0), pos2(column.right() - 16.0, y + 22.0)));
         return;
     }
-    let label = match &row.detail {
-        Some(ty) => format!("{} : {ty}", row.label),
-        None => row.label.clone(),
-    };
     let drawn = ux::text_mid(&paint, name_x, mid, &label, types::UI, ink, Some((column.right() - 16.0 - name_x).max(0.0)));
     if let Some(note) = &row.note {
         let room = column.right() - 16.0 - drawn.right() - 6.0;
@@ -920,15 +1013,16 @@ fn rename_field(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, field: Rect) 
 /// parent, right unfolds (the arrows plain or with Shift, never as part of a chord), Page Up and
 /// Page Down move it by the `view` that shows and Home and End to the first and the last row, or
 /// with nothing selected select the first or the last (AR-478), Enter and F2 rename, Delete
-/// removes. The tree follows the selection, and reveals the row a page key went to.
+/// removes. The tree follows the selection, and reveals the row a page key went to. Enter alone is
+/// taken, so an editor in Properties, drawn after the tree, does not apply with it too.
 fn keyboard(shell: &mut Shell, ui: &egui::Ui, rows: &[Row], selected_obj: Option<Obj>, view: f32) {
-    let (up, down, left, right, rename, delete) = ui.input(|i| {
+    let (up, down, left, right, rename, delete) = ui.input_mut(|i| {
         (
             crate::actions::plain_press(i, egui::Key::ArrowUp),
             crate::actions::plain_press(i, egui::Key::ArrowDown),
             crate::actions::plain_press(i, egui::Key::ArrowLeft),
             crate::actions::plain_press(i, egui::Key::ArrowRight),
-            i.key_pressed(egui::Key::Enter) || i.key_pressed(egui::Key::F2),
+            crate::actions::take_alone(i, egui::Key::Enter) || i.key_pressed(egui::Key::Enter) || i.key_pressed(egui::Key::F2),
             i.key_pressed(egui::Key::Delete) || i.key_pressed(egui::Key::Backspace),
         )
     });
@@ -1262,8 +1356,9 @@ fn context_menu(shell: &mut Shell, ui: &egui::Ui, p: &Palette) {
     shell.explorer.context = (!outside).then_some(state);
     if let Some(k) = sub_clicked.and_then(|i| inside.as_ref()?.kinds.get(i)).map(|(key, _, _)| *key) {
         shell.explorer.context = None;
+        hush(shell);
         if let Some(Err(e)) = ui_of.and_then(|u| shell.cx(|cx| u.add_inside(cx, k, obj))) {
-            shell.explorer.notice = Some(e);
+            refuse(shell, e);
         }
         return;
     }
@@ -1327,7 +1422,7 @@ fn add_menu_rows(
     for (i, (kind, label)) in items.iter().enumerate() {
         let row = Rect::from_min_size(pos2(menu.left() + 4.0, menu.top() + 4.0 + i as f32 * 30.0), vec2(width - 8.0, 30.0));
         let id = format!("workspace.explorer.add.{}", kind.unwrap_or("folder"));
-        let resp = control(shell, ui, &id, "menu-item", row, kind.is_some());
+        let resp = named_control(shell, ui, &id, "menu-item", row, kind.is_some(), label);
         if resp.hovered() && kind.is_some() {
             paint.rect_filled(row, 5.0, p.page);
         }
@@ -1345,19 +1440,21 @@ pub(crate) fn delete_dialog(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette) {
     let Some(d) = shell.explorer.delete.clone() else { return };
     let window = ui.ctx().content_rect();
     let p = *p;
-    egui::Area::new(widgets::egui_id("workspace.explorer.delete")).order(egui::Order::Foreground).fixed_pos(window.min).show(ui.ctx(), |ui| {
+    let title = fmt(&tr("Delete {name} from the model?"), &[("name", &d.name)]);
+    let area = egui::Area::new(widgets::egui_id("workspace.explorer.delete")).role(egui::accesskit::Role::Dialog).accessible_name(title.as_str());
+    area.order(egui::Order::Foreground).fixed_pos(window.min).show(ui.ctx(), |ui| {
         ui.set_clip_rect(window);
         let paint = ui.painter().clone();
         paint.rect_filled(window, 0.0, p.scrim);
-        ui.interact(window, widgets::egui_id("workspace.explorer.delete.veil"), Sense::click_and_drag());
-        delete_dialog_body(shell, ui, &p, &paint, window, &d);
+        widgets::veil(ui, window, widgets::egui_id("workspace.explorer.delete.veil"));
+        delete_dialog_body(shell, ui, &p, &paint, window, (&title, &d));
     });
 }
 
 /// The dialog's card in `window`: the question, the diagrams `d`'s element disappears from, what
 /// goes with it, what happens to what it holds and what it hands up, then its buttons, which carry
 /// the removal out, or take it off the diagram alone, or close the dialog, as Escape does.
-fn delete_dialog_body(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, paint: &egui::Painter, window: Rect, d: &Delete) {
+fn delete_dialog_body(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, paint: &egui::Painter, window: Rect, (title, d): (&str, &Delete)) {
     let mut lines: Vec<String> = Vec::new();
     if d.diagrams > 0 {
         lines.push(trn("It disappears from {n} diagram.", "It disappears from {n} diagrams.", d.diagrams as u64));
@@ -1376,7 +1473,7 @@ fn delete_dialog_body(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, paint: 
     paint.rect_filled(dialog, 10.0, p.surface);
     paint.rect_stroke(dialog, 10.0, Stroke::new(1.0, p.dialog_edge), StrokeKind::Inside);
     let at = |x: f32, y: f32| dialog.min + vec2(x, y);
-    ux::text(paint, at(20.0, 20.0), &fmt(&tr("Delete {name} from the model?"), &[("name", &d.name)]), types::CARD_TITLE, p.text, Some(size.x - 40.0));
+    ux::text(paint, at(20.0, 20.0), title, types::CARD_TITLE, p.text, Some(size.x - 40.0));
     for (i, line) in lines.iter().enumerate() {
         ux::text(paint, at(20.0, 58.0 + i as f32 * 20.0), line, types::UI, p.text_secondary, Some(size.x - 40.0));
     }
@@ -1392,8 +1489,11 @@ fn delete_dialog_body(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, paint: 
         let b = Rect::from_min_max(pos2(x - g.size().x - 24.0, dialog.bottom() - 48.0), pos2(x, dialog.bottom() - 20.0));
         paint.rect_filled(b, 6.0, if primary { p.danger } else { p.field });
         paint.galley(b.min + vec2(12.0, (b.height() - g.size().y) / 2.0), g, ink.into());
-        if control(shell, ui, id, "button", b, true).clicked() {
+        if control(shell, ui, id, "button", b, true).accessible_name(label).clicked() {
             shell.explorer.delete = None;
+            if id != "workspace.explorer.delete.cancel" {
+                hush(shell);
+            }
             if primary {
                 let ids: Vec<String> = d.ids.iter().map(|i| i.to_string()).collect();
                 let removal = shell.session.as_ref().map_or_else(crate::notation_ui::Removal::default, |s| {
@@ -1411,7 +1511,7 @@ fn delete_dialog_body(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, paint: 
                         }
                         None => crate::notation_ui::say_after(shell, removal.after, &fmt(&tr("{name} deleted"), &[("name", &d.name)])),
                     },
-                    Err(e) => shell.explorer.notice = Some(e),
+                    Err(e) => refuse(shell, e),
                 }
             } else if id == "workspace.explorer.delete.unplace"
                 && let Some(node) = d.node

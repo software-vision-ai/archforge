@@ -18,7 +18,7 @@ use crate::er_state::{er, er_mut};
 use crate::ux::{self, Palette, icons, types};
 use archforge_shell_api::cx::Ctx;
 use archforge_shell_api::i18n::{fmt, tr};
-use archforge_shell_api::panels::{FIELD, PAD, check_cx, control_cx, icon_button_cx, menu_cx, run_cx, section_cx, text_field_cx};
+use archforge_shell_api::panels::{FIELD, PAD, check_cx, control_cx, escape_gives_up, icon_button_cx, menu_cx, run_cx, section_cx, text_field_cx};
 use archforge_shell_api::widgets;
 
 /// One column of an index as edited: a column of the table, or an expression.
@@ -149,7 +149,7 @@ pub(crate) fn indexes_section(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: R
         }
         let row = Rect::from_min_size(pos2(r.left() + PAD, y), vec2(width, 44.0));
         let id = format!("workspace.properties.index.row.{}", index.id);
-        let resp = control_cx(cx, ui, &id, "row", row, true);
+        let resp = control_cx(cx, ui, &id, "row", row, true).accessible_name(widgets::row_name([index.label.as_str(), &index.summary]));
         if resp.contains_pointer() {
             paint.rect_filled(row, 6.0, p.page);
         }
@@ -169,6 +169,7 @@ pub(crate) fn indexes_section(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: R
 
 /// The index editor card; gives the y under it.
 fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) -> f32 {
+    let own = cx.registry.drawn();
     let paint = ui.painter().clone();
     let width = (r.width() - 2.0 * PAD).max(0.0);
     let Some(mut edit) = er(cx.notation_states).and_then(|er| er.index.clone()) else { return y };
@@ -221,7 +222,8 @@ fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) -> f32 
         ux::icon_mid(&paint, pos2(row.left() + 14.0, row.center().y), &icons::GRIP, p.text_muted);
         let spec = &mut edit.columns[i];
         let text_right = row.right() - 24.0 - 24.0 - 8.0;
-        match spec.attribute {
+        // A screen reader names the row by the column, with its type, or by the expression.
+        let said = match spec.attribute {
             Some(id) => {
                 let (n, ty) = all_columns.iter().find(|(c, _, _)| *c == id).map(|(_, n, t)| (n.clone(), t.clone())).unwrap_or_default();
                 let name_rect =
@@ -234,6 +236,7 @@ fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) -> f32 
                     p.text_muted,
                     Some((text_right - name_rect.right() - 8.0).max(0.0)),
                 );
+                widgets::row_name([n.as_str(), &ty])
             }
             None => {
                 // An expression, typed in place.
@@ -254,8 +257,9 @@ fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) -> f32 
                 if out.response.has_focus() {
                     paint.rect_stroke(row, 6.0, Stroke::new(1.0, p.focus), StrokeKind::Inside);
                 }
+                if spec.expression.trim().is_empty() { tr("An expression") } else { spec.expression.clone() }
             }
-        }
+        };
         // The direction, toggled by its button; the nulls order from the row's menu.
         let dir = Rect::from_min_size(pos2(row.right() - 24.0 - 24.0 - 4.0, row.top() + 2.0), Vec2::splat(24.0));
         let (icon, hint) = match spec.direction {
@@ -278,7 +282,7 @@ fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) -> f32 
             remove_at = Some(i);
         }
         let hit = Rect::from_min_max(row.min, pos2(dir.left(), row.bottom()));
-        if control_cx(cx, ui, &format!("workspace.properties.index.column.{i}"), "row", hit, true).secondary_clicked() {
+        if control_cx(cx, ui, &format!("workspace.properties.index.column.{i}"), "row", hit, true).accessible_name(said).secondary_clicked() {
             cx.panels.menu = Some(menus::INDEX_NULLS.at(i));
         }
         if cx.panels.menu == Some(menus::INDEX_NULLS.at(i)) {
@@ -292,9 +296,10 @@ fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) -> f32 
     let add = Rect::from_min_size(at(0.0, cy), vec2(inner, FIELD));
     paint.rect_filled(add, 6.0, p.field);
     let ink = if full { p.text_muted } else { p.text_secondary };
-    ux::text(&paint, add.min + vec2(8.0, 5.0), &tr("Add a column"), types::SMALL, ink, Some((inner - 36.0).max(0.0)));
+    let label = tr("Add a column");
+    ux::text(&paint, add.min + vec2(8.0, 5.0), &label, types::SMALL, ink, Some((inner - 36.0).max(0.0)));
     ux::icon_mid(&paint, pos2(add.right() - 14.0, add.center().y), &icons::CHEVRON_DOWN, ink);
-    if control_cx(cx, ui, "workspace.properties.index.column.add", "select", add, true).clicked() && !full {
+    if control_cx(cx, ui, "workspace.properties.index.column.add", "select", add, true).accessible_name(label).clicked() && !full {
         cx.panels.menu = if cx.panels.menu == Some(menus::INDEX_COLUMN) { None } else { Some(menus::INDEX_COLUMN) };
     }
     cy += FIELD + 12.0;
@@ -306,8 +311,9 @@ fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) -> f32 
         if edit.more { &icons::CHEVRON_DOWN } else { &icons::CHEVRON_RIGHT },
         p.text_secondary,
     );
-    ux::text(&paint, more.min + vec2(22.0, 2.0), &tr("More"), types::UI, p.text, Some((inner - 22.0).max(0.0)));
-    if control_cx(cx, ui, "workspace.properties.index.more", "disclosure", more, true).clicked() {
+    let label = tr("More");
+    ux::text(&paint, more.min + vec2(22.0, 2.0), &label, types::UI, p.text, Some((inner - 22.0).max(0.0)));
+    if control_cx(cx, ui, "workspace.properties.index.more", "disclosure", more, true).accessible_name(label).clicked() {
         edit.more = !edit.more;
     }
     cy += 34.0;
@@ -401,7 +407,7 @@ fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) -> f32 
     if let Some(er) = er_mut(cx.notation_states) {
         er.index = Some(edit.clone());
     }
-    if cancel || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+    if cancel || escape_gives_up(cx, ui, own) {
         if let Some(er) = er_mut(cx.notation_states) {
             er.index = None;
         }

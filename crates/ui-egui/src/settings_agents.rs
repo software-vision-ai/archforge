@@ -1013,7 +1013,7 @@ fn select(
     if !live && let Some(h) = hover {
         resp = resp.on_hover_text(h);
     }
-    let _ = resp.clone().accessible_name(name);
+    let resp = widgets::name_control(resp, name, (!live).then(|| hover.unwrap_or_default()));
     paint.rect_filled(r, 6.0, if live { p.field } else { p.field.gamma_multiply(0.7) });
     let ink = if live { p.text } else { p.text_muted };
     ux::text_mid(&paint, r.left() + 8.0, r.center().y, value, types::UI, ink, Some((r.width() - 36.0).max(0.0)));
@@ -1092,11 +1092,13 @@ pub(crate) fn segmented(
         let r = Rect::from_min_size(pos2(x, at.y + 2.0), vec2(w, 24.0));
         x += w + 2.0;
         let on = live.get(i).copied().unwrap_or(false);
-        let mut resp = control(shell, ui, ids.get(i).copied().unwrap_or_default(), "option", r, on);
-        if let Some(Some(h)) = hovers.get(i) {
-            resp = resp.on_hover_text(*h);
+        let mut resp = control(shell, ui, ids.get(i).copied().unwrap_or_default(), "radio", r, on);
+        let hover = hovers.get(i).copied().flatten();
+        if let Some(h) = hover {
+            resp = resp.on_hover_text(h);
         }
-        let _ = resp.clone().accessible_name(label);
+        let resp = widgets::name_control(resp, label, (!on).then(|| hover.unwrap_or_default()));
+        widgets::say_on(&resp, i == chosen);
         if i == chosen {
             paint.rect_filled(r, 5.0, p.surface);
             paint.rect_stroke(r, 5.0, Stroke::new(1.0, p.border), StrokeKind::Inside);

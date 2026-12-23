@@ -299,7 +299,7 @@ pub(crate) fn field(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, field: Re
     if !open_now {
         paint.galley(key_at, key, p.text_muted.into());
         ux::text_mid(&paint, text.left(), mid, placeholder, types::UI, p.text_secondary, Some(text.width()));
-        if control(shell, ui, &id, "field", field, true).clicked() {
+        if control(shell, ui, &id, "field", field, true).accessible_name(placeholder).clicked() {
             open(shell, ui.ctx());
         }
         return;
@@ -417,6 +417,8 @@ fn list(shell: &mut Shell, ui: &egui::Ui, p: &Palette, field: Rect, groups: &[(S
                 // (AR-749).
                 widgets::record_visible(ui, &mut shell.registry, &format!("{id}.result.{n}"), "menu-item", row);
                 let resp = ui.interact(row, result_id(id, &hit.target), egui::Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+                let resp = resp.accessible_name(widgets::row_name([hit.label.as_str(), hit.detail.as_str()]));
+                ui.ctx().accesskit_node_builder(resp.id, |node| node.set_role(egui::accesskit::Role::MenuItem));
                 if resp.hovered() {
                     shell.home_search.highlight = n;
                 }

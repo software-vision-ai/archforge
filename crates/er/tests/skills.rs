@@ -272,6 +272,11 @@ fn the_type_categories_read_common_sql_types() {
     assert_eq!(category_of("BOOLEAN"), Some("boolean"));
     assert_eq!(category_of("BYTEA"), Some("binary"));
     assert_eq!(category_of("GEOMETRY"), None);
+    // The word is read whole, whatever letters it has, one of A to Z with a mark after it too (AR-1008).
+    for other in ["INT\u{c9}R\u{ca}T", "int\u{e9}r\u{ea}t", "DATE\u{308}I", "TEXT\u{6587}"] {
+        assert_eq!(category_of(other), None, "{other}");
+    }
+    assert_eq!((category_of("INT UNSIGNED"), category_of("INT\u{a0}(10)")), (Some("number"), Some("number")));
     assert!(type_matches("Date", "TIMESTAMP"));
     assert!(type_matches("timestamp", "TIMESTAMP"));
     assert!(!type_matches("TIMESTAMP", "DATE"));
@@ -288,4 +293,34 @@ fn a_type_pattern_matches_whatever_the_case_of_any_letter() {
     id(&mut s, "skill.add", skill);
     let applying = |s: &mut Session, column: &str| run(s, "skill.effective", json!({ "element": column }))["skills"].as_array().unwrap().len();
     assert_eq!((applying(&mut s, &size), applying(&mut s, &other)), (1, 0));
+}
+
+/// A skill for a type reaches the columns whose type is an enum type or a domain by its name, a
+/// domain's by its base type's category too; an enum type's name is no category (AR-1009).
+#[test]
+fn a_type_pattern_reaches_columns_of_an_enum_type_and_a_domain() {
+    let mut s = session();
+    let sm = sample(&mut s);
+    let status = id(&mut s, "er.enum.add", json!({ "schema": sm.schema, "name": "Status", "literals": ["open"] }));
+    let text = id(&mut s, "er.enum.add", json!({ "schema": sm.schema, "name": "Text", "literals": ["long"] }));
+    let amount = id(&mut s, "er.domain.add", json!({ "schema": sm.schema, "name": "Amount", "base_type": "DECIMAL" }));
+    let mut column = |name: &str, key: &str, of: &str| id(&mut s, "er.attribute.add", json!({ "entity": sm.order, "name": name, key: of }));
+    let columns =
+        [column("state", "enum", &status), column("note", "enum", &text), column("total", "domain", &amount), column("rate", "type", "DECIMAL")];
+    for (pattern, reached) in [
+        ("status", [true, false, false, false]),
+        ("AMOUNT", [false, false, true, false]),
+        ("DECIMAL", [false, false, false, true]),
+        ("number", [false, false, true, true]),
+        ("text", [false; 4]),
+    ] {
+        let skill = json!({ "subject": sm.schema, "name": pattern, "body": "x", "applies_to": "column", "type_pattern": pattern });
+        let skill = id(&mut s, "skill.add", skill);
+        let got = columns.each_ref().map(|c| {
+            let effective = run(&mut s, "skill.effective", json!({ "element": c }));
+            effective["skills"].as_array().unwrap().iter().any(|k| k["id"] == skill.as_str())
+        });
+        assert_eq!(got, reached, "{pattern}");
+        run(&mut s, "skill.remove", json!({ "skill": skill }));
+    }
 }

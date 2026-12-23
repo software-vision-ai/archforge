@@ -119,7 +119,7 @@ pub(crate) struct Shown {
 pub(crate) fn owner_of_default(store: &Store, d: Obj) -> Option<String> {
     let refused = archforge_diagram::defaults::diagram_removal_problem(store, d, "diagram", |_| false)?;
     match refused.reason? {
-        Reason::DefaultDiagramOf { package, fault: None } => Some(package.into()),
+        Reason::DefaultDiagramOf { package, fault: None, .. } => Some(package.into()),
         _ => None,
     }
 }
@@ -298,11 +298,15 @@ pub(crate) fn dialog(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette) {
     let chosen = chosen.filter(|_| !open.create);
     let window = ui.ctx().content_rect();
     let p = *p;
-    egui::Area::new(widgets::egui_id(ID)).order(egui::Order::Foreground).fixed_pos(window.min).show(ui.ctx(), |ui| {
+    let title = fmt(&tr("Delete {name}?"), &[("name", facts.name.as_str())]);
+    let area = egui::Area::new(widgets::egui_id(ID)).role(egui::accesskit::Role::Dialog).accessible_name(title.as_str());
+    area.order(egui::Order::Foreground).fixed_pos(window.min).show(ui.ctx(), |ui| {
         ui.set_clip_rect(window);
         let paint = ui.painter().clone();
         paint.rect_filled(window, 0.0, p.scrim);
-        let veil = ui.interact(window, widgets::egui_id(&format!("{ID}.veil")), Sense::click_and_drag());
+        // Not modal: the dialog takes Tab round its own controls and gives the row behind it the
+        // keyboard back itself (AR-656).
+        let veil = widgets::catch(ui, window, widgets::egui_id(&format!("{ID}.veil")));
         body(shell, ui, &p, &paint, window, &facts, chosen, &veil, (seen, changed));
         // The layer covers the window, so the wheel over the card reaches the card's body.
         ui.expand_to_include_rect(window);
@@ -441,13 +445,12 @@ fn body(
             };
             let label = tr("Replacement");
             field = shell.cx(|cx| archforge_shell_api::panels::select_field_cx(cx, ui, p, at(select_at), inner_w, &select, &label, &value, MENU));
-            // Ringed while it holds the keyboard or its menu is open, as the shared select is; a
-            // combo box to a screen reader, open or shut with its menu.
+            // Ringed while it holds the keyboard or its menu is open, as the shared select is; it is
+            // open or shut with its menu to a screen reader.
             if menu_open || ui.memory(|m| m.has_focus(widgets::egui_id(&select))) {
                 paint.rect_stroke(field, 6.0, Stroke::new(1.0, p.focus), StrokeKind::Inside);
             }
             ui.ctx().accesskit_node_builder(widgets::egui_id(&select), |node| {
-                node.set_role(egui::accesskit::Role::ComboBox);
                 node.set_expanded(menu_open);
             });
             let take = shell.diagrams.delete.as_mut().is_some_and(|d| std::mem::take(&mut d.opened));
@@ -553,8 +556,12 @@ fn body(
 /// which would reach the controls behind the dialog, goes nowhere. While the menu is open no
 /// control holds the keyboard, so Enter reaches the menu alone and never Confirm. Once it is shut,
 /// a keyboard left nowhere, as Escape leaves it, or behind the dialog comes back to the select,
-/// unless `pending` says the dialog is about to place it itself.
+/// unless `pending` says the dialog is about to place it itself. Under a modal dialog, such as About
+/// from the native menu, the keyboard is that one's.
 fn keep_keyboard(shell: &mut Shell, ui: &egui::Ui, stops: &[egui::Id], pending: bool) {
+    if !ui.memory(|m| m.allows_interaction(ui.layer_id())) {
+        return;
+    }
     let menu_open = shell.panels.menu == Some(MENU);
     let n = stops.len();
     // Shift+Tab first: Tab alone would match it too, as the toolkit ignores Shift unless asked.

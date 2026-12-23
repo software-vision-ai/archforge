@@ -19,7 +19,9 @@ use crate::er_table::{number, size_value};
 use crate::ux::{self, Palette, icons, types};
 use archforge_shell_api::cx::Ctx;
 use archforge_shell_api::i18n::{fmt, tr};
-use archforge_shell_api::panels::{FIELD, PAD, check_cx, control_cx, ghost_button_cx, icon_button_cx, menu_cx, run_cx, section_cx, text_field_cx};
+use archforge_shell_api::panels::{
+    FIELD, PAD, check_cx, control_cx, escape_gives_up, ghost_button_cx, icon_button_cx, menu_cx, run_cx, section_cx, text_field_cx,
+};
 use archforge_shell_api::widgets;
 
 /// Which kind of type an editor edits.
@@ -166,7 +168,12 @@ pub(crate) fn types_section(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rec
         }
         let rect = Rect::from_min_size(pos2(r.left() + PAD, y), vec2(width, 44.0));
         let id = format!("workspace.properties.type.row.{}", row.id);
-        let resp = control_cx(cx, ui, &id, "row", rect, true);
+        // A screen reader says what the row's badge stands for after the type's name.
+        let word = match row.kind {
+            TypeKind::Domain => tr("Domain"),
+            TypeKind::Enum => tr("Enum type"),
+        };
+        let resp = control_cx(cx, ui, &id, "row", rect, true).accessible_name(widgets::row_name([row.name.as_str(), &word, &row.detail]));
         if Some(row.id) == chosen {
             paint.rect_filled(rect, 6.0, p.accent_tint);
         } else if resp.contains_pointer() {
@@ -202,6 +209,7 @@ pub(crate) fn types_section(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rec
 
 /// The domain or enum editor card; gives the y under it.
 fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) -> f32 {
+    let own = cx.registry.drawn();
     let paint = ui.painter().clone();
     let width = (r.width() - 2.0 * PAD).max(0.0);
     let Some(mut edit) = er(cx.notation_states).and_then(|er| er.type_edit.clone()) else { return y };
@@ -454,7 +462,7 @@ fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) -> f32 
     if let Some(er) = er_mut(cx.notation_states) {
         er.type_edit = Some(edit.clone());
     }
-    if cancel || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+    if cancel || escape_gives_up(cx, ui, own) {
         if let Some(er) = er_mut(cx.notation_states) {
             er.type_edit = None;
         }

@@ -125,6 +125,9 @@ str		Skill	技能
 str		Nothing matches the filter	没有与筛选匹配的内容
 str		Expand all	全部展开
 str		Collapse all	全部折叠
+str		Expand {name}	展开 {name}
+str		Collapse {name}	折叠 {name}
+str		Drag {name}	拖动 {name}
 str		Delete {name} from the model?	从模型中删除 {name}？
 str		Narrow the filter to see more	缩小筛选范围以查看更多
 str		No free name is left	没有可用的名称了
@@ -876,6 +879,8 @@ str		Route around tables	绕开表
 str		Diagram · its lines	图 · 其连线
 str		Diagram default	图表默认
 str		Your own colour	自定义颜色
+str		Saturation and brightness	饱和度和亮度
+str		Hue	色相
 str		Colour code	颜色代码
 str		Use diagram defaults	使用图表默认值
 str		Show line colours	显示线条颜色

@@ -8,7 +8,6 @@
 
 use egui::{Rect, Stroke, StrokeKind, Vec2, pos2, vec2};
 
-use crate::Shell;
 use crate::ai_agents::Provider;
 use crate::chat::FailureKind;
 use crate::chat_panel::{Chat, Chip, Item, Laid, Panel, Turn, TurnState, View};
@@ -16,6 +15,7 @@ use crate::chat_store::{ChangeState, ToolStatus};
 use crate::i18n::{fmt, tr, trn};
 use crate::settings::{Look, button, control};
 use crate::ux::{self, Palette, icons, types};
+use crate::{Shell, widgets};
 
 /// The panel's inner width's margins, the gap between a turn's entries, and between turns.
 const PAD: f32 = 16.0;
@@ -111,7 +111,7 @@ fn quiet_button(
     busy: bool,
 ) -> bool {
     let resp = control(shell, ui, id, "button", r, !busy).on_hover_text(if busy { tr(WAIT) } else { tr(words) });
-    let _ = resp.clone().accessible_name(tr(words));
+    let resp = widgets::name_control(resp, &tr(words), busy.then(|| tr(WAIT)).as_deref());
     if on {
         paint.rect_filled(r, 6.0, p.accent_tint);
     } else if resp.hovered() && !busy {
@@ -318,7 +318,9 @@ fn allow_switch(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, chat: &C
         let paint = ui.painter();
         paint.rect_filled(knob, 8.0, if on { p.accent_fill.gamma_multiply(0.45) } else { p.control_off });
         paint.circle_filled(pos2(if on { knob.right() - 8.0 } else { knob.left() + 8.0 }, knob.center().y), 6.0, p.on_accent);
-        let _ = control(shell, ui, "workspace.chat.allow-changes", "toggle", knob, false).on_hover_text(tr(WAIT));
+        let resp = control(shell, ui, "workspace.chat.allow-changes", "toggle", knob, false).on_hover_text(tr(WAIT));
+        resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Switch, false, on, &label));
+        let _ = widgets::name_control(resp, &label, Some(&tr(WAIT)));
         return;
     }
     let resp = crate::settings_agents::toggle(shell, ui, p, "workspace.chat.allow-changes", knob, on, &label);
@@ -447,7 +449,7 @@ fn composer(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, panel: &
     let label_g = ux::galley(&paint, &label, types::SMALL, p.text_secondary, Some((row.width() - 80.0).max(0.0)));
     let badge = Rect::from_min_size(pos2(row.left(), row.center().y - 12.0), vec2(4.0 + 16.0 + 5.0 + label_g.size().x + 5.0 + 16.0 + 4.0, 24.0));
     let resp = control(shell, ui, "workspace.chat.badge", "select", badge, !busy).on_hover_text(if busy { tr(WAIT) } else { tr("Agent and model") });
-    let _ = resp.clone().accessible_name(format!("{}: {label}", tr("Agent and model")));
+    let resp = widgets::name_control(resp, &format!("{}: {label}", tr("Agent and model")), busy.then(|| tr(WAIT)).as_deref());
     if resp.hovered() && !busy {
         paint.rect_filled(badge, 6.0, p.page);
     }
@@ -467,7 +469,7 @@ fn composer(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, panel: &
     if running {
         let stopping = chat.turns.last().is_some_and(|t| t.stopping);
         let resp = control(shell, ui, "workspace.chat.stop", "button", b, !stopping).on_hover_text(tr("Stop"));
-        let _ = resp.clone().accessible_name(tr("Stop"));
+        let resp = widgets::name_control(resp, &tr("Stop"), stopping.then_some(""));
         paint.rect_filled(b, 6.0, if resp.hovered() { p.page } else { p.surface });
         paint.rect_stroke(b, 6.0, Stroke::new(1.0, p.border), StrokeKind::Inside);
         ux::icon_in(&paint, b, &icons::STOP, p.text_secondary);
@@ -479,7 +481,8 @@ fn composer(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, panel: &
         // Drawn ready, as the design has it; with nothing typed it sends nothing.
         let ready = !busy && !viewing && !panel.draft.trim().is_empty();
         let resp = control(shell, ui, "workspace.chat.send", "button", b, !busy && !viewing).on_hover_text(if busy { tr(WAIT) } else { tr("Send") });
-        let _ = resp.clone().accessible_name(tr("Send"));
+        let off = if busy { Some(tr(WAIT)) } else { viewing.then(|| crate::home::off_words(shell)) };
+        let resp = widgets::name_control(resp, &tr("Send"), off.as_deref());
         let fill = if busy { p.accent_fill.gamma_multiply(0.45) } else { p.accent_fill };
         paint.rect_filled(b, 6.0, if resp.hovered() && ready { fill.gamma_multiply(0.9) } else { fill });
         ux::icon_in(&paint, b, &icons::SEND, p.on_accent);

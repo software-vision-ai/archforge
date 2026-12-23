@@ -234,8 +234,9 @@ fn routing_row(shell: &mut Shell, ui: &egui::Ui, p: &Palette, at: Pos2, width: f
     let mut picked = None;
     for (i, (literal, key, icon, hint)) in options.into_iter().enumerate() {
         let b = Rect::from_min_size(at + vec2(i as f32 * (w + 6.0), 19.0), vec2(w, FIELD));
-        let resp = control(shell, ui, &format!("workspace.appearance.routing.{key}"), "toggle", b, true).on_hover_text(hint);
+        let resp = control(shell, ui, &format!("workspace.appearance.routing.{key}"), "radio", b, true).on_hover_text(hint);
         let on = current.is_some_and(|(r, _)| r == literal);
+        crate::widgets::say_on(&resp, on);
         paint.rect_filled(b, 6.0, if on { p.accent_tint } else { p.field });
         if on {
             paint.rect_stroke(b, 6.0, Stroke::new(1.0, p.accent), StrokeKind::Inside);
@@ -260,7 +261,9 @@ fn routing_row(shell: &mut Shell, ui: &egui::Ui, p: &Palette, at: Pos2, width: f
         paint.rect_filled(sw, 10.0, if avoid { p.accent_fill } else { p.border });
         let knob = if avoid { sw.right_center() - vec2(10.0, 0.0) } else { sw.left_center() + vec2(10.0, 0.0) };
         paint.circle_filled(knob, 8.0, p.surface);
-        if control(shell, ui, "workspace.appearance.routing.avoid", "toggle", sw, true).on_hover_text(tr("Route around tables")).clicked() {
+        let resp = control(shell, ui, "workspace.appearance.routing.avoid", "toggle", sw, true).on_hover_text(tr("Route around tables"));
+        crate::widgets::say_on(&resp, avoid);
+        if resp.clicked() {
             restyle(shell, targets, |params| {
                 params["routing"] = json!(ROUTINGS[2]);
                 params["avoid"] = json!(!avoid);
@@ -383,9 +386,10 @@ pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) 
     // Use diagram defaults: the selection's own look goes.
     paint.rect_filled(Rect::from_min_size(pos2(r.left(), at + 4.0), vec2(r.width(), 1.0)), 0.0, p.border);
     let button = Rect::from_min_size(pos2(r.left() + PAD, at + 18.0), vec2(width, 36.0));
-    let resp = control(shell, ui, "workspace.appearance.defaults", "button", button, true);
+    let label = tr("Use diagram defaults");
+    let resp = control(shell, ui, "workspace.appearance.defaults", "button", button, true).accessible_name(label.as_str());
     paint.rect_filled(button, 6.0, if resp.hovered() { p.accent_tint } else { p.page });
-    ux::text_mid(&paint, button.left() + 10.0, button.center().y, &tr("Use diagram defaults"), types::UI, p.accent, Some(width - 20.0));
+    ux::text_mid(&paint, button.left() + 10.0, button.center().y, &label, types::UI, p.accent, Some(width - 20.0));
     let targets: Vec<Obj> = nodes.iter().chain(&edges).copied().collect();
     if resp.clicked() {
         shell.panels.picker = None;
@@ -439,12 +443,15 @@ fn swatches(
             Swatch::Preset(c) => (format!("workspace.appearance.{}.{}", group.key(), i - 1), (*c).to_string()),
             Swatch::Own => (format!("workspace.appearance.{}.own", group.key()), tr("Your own colour")),
         };
-        let resp = control(shell, ui, &id, "swatch", b, true).on_hover_text(hint);
+        // Your own colour opens the picker, so it stays a button.
+        let kind = if matches!(swatch, Swatch::Own) { "swatch" } else { "radio" };
+        let resp = control(shell, ui, &id, kind, b, true).on_hover_text(hint);
         let on = match swatch {
             Swatch::Diagram => current == Some(None),
             Swatch::Preset(c) => current == Some(colour(c)),
             Swatch::Own => matches!(current, Some(Some(_))) && !preset,
         };
+        crate::widgets::say_on(&resp, on);
         if on {
             paint.circle_stroke(b.center(), 15.0, Stroke::new(2.0, p.accent));
         } else if resp.hovered() {
@@ -507,8 +514,9 @@ fn widths(shell: &mut Shell, ui: &egui::Ui, p: &Palette, at: Pos2, width: f32, k
     let mut picked = None;
     for (i, line) in WIDTHS.iter().enumerate() {
         let b = Rect::from_min_size(at + vec2(i as f32 * (w + 6.0), 19.0), vec2(w, FIELD));
-        let resp = control(shell, ui, &format!("workspace.appearance.{key}-width.{i}"), "toggle", b, true).on_hover_text(format!("{line}"));
+        let resp = control(shell, ui, &format!("workspace.appearance.{key}-width.{i}"), "radio", b, true).on_hover_text(format!("{line}"));
         let on = current == Some(*line);
+        crate::widgets::say_on(&resp, on);
         paint.rect_filled(b, 6.0, if on { p.accent_tint } else { p.field });
         if on {
             paint.rect_stroke(b, 6.0, Stroke::new(1.0, p.accent), StrokeKind::Inside);
@@ -567,7 +575,9 @@ fn picker_card(shell: &mut Shell, ui: &egui::Ui, p: &Palette, anchor: Rect, pane
         paint.circle_stroke(mark, 6.0, Stroke::new(2.0, ux::MARK));
         paint.circle_stroke(mark, 7.0, Stroke::new(1.0, ux::MARK_EDGE));
         widgets::record_visible(ui, &mut shell.registry, "workspace.appearance.picker.field", "slider", field);
-        let resp = ui.interact(field, widgets::egui_id("workspace.appearance.picker.field"), egui::Sense::click_and_drag());
+        let resp = ui
+            .interact(field, widgets::egui_id("workspace.appearance.picker.field"), egui::Sense::click_and_drag())
+            .accessible_name(tr("Saturation and brightness"));
         if let Some(at) = resp.interact_pointer_pos().filter(|_| resp.is_pointer_button_down_on() || resp.clicked()) {
             picker.hsv[1] = ((at.x - field.left()) / field.width().max(1.0)).clamp(0.0, 1.0);
             picker.hsv[2] = 1.0 - ((at.y - field.top()) / field.height().max(1.0)).clamp(0.0, 1.0);
@@ -593,7 +603,9 @@ fn picker_card(shell: &mut Shell, ui: &egui::Ui, p: &Palette, anchor: Rect, pane
         paint.rect_filled(knob, 3.0, ux::MARK);
         paint.rect_stroke(knob, 3.0, Stroke::new(1.0, ux::MARK_EDGE), StrokeKind::Outside);
         widgets::record_visible(ui, &mut shell.registry, "workspace.appearance.picker.hue", "slider", bar);
-        let resp = ui.interact(bar.expand2(vec2(0.0, 4.0)), widgets::egui_id("workspace.appearance.picker.hue"), egui::Sense::click_and_drag());
+        let resp = ui
+            .interact(bar.expand2(vec2(0.0, 4.0)), widgets::egui_id("workspace.appearance.picker.hue"), egui::Sense::click_and_drag())
+            .accessible_name(tr("Hue"));
         if let Some(at) = resp.interact_pointer_pos().filter(|_| resp.is_pointer_button_down_on() || resp.clicked()) {
             picker.hsv[0] = ((at.x - bar.left()) / bar.width().max(1.0)).clamp(0.0, 1.0);
             picker.code = hex(picker.colour());
@@ -643,7 +655,8 @@ fn picker_card(shell: &mut Shell, ui: &egui::Ui, p: &Palette, anchor: Rect, pane
             Some(p.accent_fill),
             "Apply",
         );
-        let enter = out.response.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        // A one-line field gives up the keyboard on Enter in the same frame.
+        let enter = (out.response.has_focus() || out.response.lost_focus()) && ui.input(|i| i.key_pressed(egui::Key::Enter));
         (apply || enter, cancel)
     });
     let outside = ui.input(|i| i.pointer.any_pressed() && !i.pointer.interact_pos().is_some_and(|pos| card.contains(pos) || anchor.contains(pos)));
