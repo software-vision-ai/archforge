@@ -7948,6 +7948,147 @@ fn a_name_refused_on_the_canvas_says_why_in_plain_words() {
     crate::i18n::set_language("en");
 }
 
+/// The sample diagram with the first table's name emptied on its card and refused.
+fn with_a_refused_name(theme: ThemeKind) -> (Harness<'static, Shell>, String) {
+    let (mut h, _customer, diagram) = diagram_harness();
+    h.state_mut().state.theme = theme;
+    let nodes = node_ids(&h);
+    let customer = nodes.iter().min_by(|a, b| rect_of(&h, a).left().total_cmp(&rect_of(&h, b).left())).unwrap().clone();
+    let at = rect_of(&h, &customer).left_top() + egui::vec2(60.0, 30.0);
+    double_click(&mut h, at);
+    h.state_mut().canvas.rename.as_mut().unwrap().text = String::new();
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    (h, diagram)
+}
+
+/// A name refused on its card, and a note's text, stay open behind a dialog without the keyboard: what
+/// is typed there writes nothing, and the text is as it was once Escape closes the dialog. In light and
+/// dark (AR-1018).
+#[test]
+fn a_refused_text_on_the_canvas_takes_nothing_typed_in_a_dialog() {
+    in_both_appearances(|theme| {
+        for (note, dialog) in [false, true].into_iter().flat_map(|note| ["new", "about", "delete"].map(|dialog| (note, dialog))) {
+            let (mut h, diagram) = with_a_refused_name(theme);
+            if note {
+                h.state_mut().canvas.rename = None;
+                let s = h.state_mut().session.as_mut().unwrap();
+                let made = s.execute("diagram.note", &serde_json::json!({ "diagram": diagram, "text": "Why", "x": 100, "y": 320 })).unwrap().value;
+                h.run();
+                let at = rect_of(&h, &format!("workspace.canvas.node.{}", made["id"].as_str().unwrap())).center();
+                (0..2).for_each(|_| click(&mut h, at));
+                h.state_mut().canvas.note_edit.as_mut().unwrap().text = String::new();
+                key(&mut h, egui::Key::Enter, egui::Modifiers::COMMAND);
+            }
+            let id = if note { "workspace.canvas.note" } else { "workspace.canvas.rename" };
+            let field = crate::widgets::egui_id(id);
+            let open = |h: &Harness<'static, Shell>| {
+                let c = &h.state().canvas;
+                c.rename
+                    .as_ref()
+                    .map(|r| (r.text.clone(), r.refused.is_some()))
+                    .or(c.note_edit.as_ref().map(|n| (n.text.clone(), n.refused.is_some())))
+            };
+            let refused = Some((String::new(), true));
+            assert_eq!((open(&h), focused_on(&h, id)), (refused.clone(), true), "{theme:?}: {id}: refused on Enter, to be corrected");
+            let before = h.state().session.as_ref().unwrap().token();
+            match dialog {
+                "new" => click_id(&mut h, "workspace.tabs.add"),
+                "about" => click_id(&mut h, "workspace.header.help"),
+                _ => {
+                    crate::diagram_delete::open(h.state_mut(), archforge_mof::Uuid::parse(&diagram).unwrap());
+                    h.run_steps(4);
+                }
+            }
+            assert!(!crate::actions::free(h.state()), "{theme:?}: {dialog} opens");
+            for typed in ["a", "b", "c", "d"] {
+                h.event(egui::Event::Text(typed.into()));
+                h.step();
+                assert_ne!(h.ctx.memory(|m| m.focused()), Some(field), "{theme:?}: {id} behind {dialog}, at {typed}");
+            }
+            key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+            h.run();
+            assert!(crate::actions::free(h.state()), "{theme:?}: {dialog} closed");
+            assert_eq!(open(&h), refused, "{theme:?}: {id} behind {dialog}: as it was");
+            assert_eq!(h.state().session.as_ref().unwrap().token(), before, "{theme:?}: {id} behind {dialog}: nothing written");
+        }
+    });
+}
+
+/// Escape in another field is that field's, and a key pressed in the very frame + opens New diagram is
+/// the dialog's: the refused name stays, and the canvas does not zoom (AR-1018).
+#[test]
+fn a_refused_name_stays_open_for_keys_that_are_not_its_own() {
+    let press = |key| egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE };
+    let name = |h: &Harness<'static, Shell>| h.state().canvas.rename.as_ref().map(|r| r.text.clone());
+    let (mut h, _) = with_a_refused_name(ThemeKind::Light);
+    click_id(&mut h, "workspace.explorer.filter");
+    h.event(egui::Event::Text("z".into()));
+    h.step();
+    assert!(focused_on(&h, "workspace.explorer.filter"));
+    h.event(press(egui::Key::Escape));
+    h.run();
+    assert_eq!(name(&h).as_deref(), Some(""), "Escape in the filter");
+    // With the keyboard nowhere, Escape is the name's.
+    h.event(press(egui::Key::Escape));
+    h.run();
+    assert_eq!(name(&h), None, "Escape with no field holding the keyboard");
+
+    for key in [egui::Key::Escape, egui::Key::Minus] {
+        let (mut h, _) = with_a_refused_name(ThemeKind::Light);
+        if key == egui::Key::Minus {
+            h.state_mut().canvas.rename = None;
+            h.state_mut().canvas.focused = true;
+            h.run();
+        }
+        let (at, open, zoom) = (rect_of(&h, "workspace.tabs.add").center(), name(&h), h.state().canvas.zoom);
+        let button =
+            |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };
+        h.event(egui::Event::PointerMoved(at));
+        h.step();
+        h.event(button(true));
+        h.step();
+        h.input_mut().events.extend([button(false), press(key)]);
+        h.step();
+        h.run();
+        assert_eq!((name(&h), h.state().canvas.zoom), (open, zoom), "{key:?} as + is let go");
+    }
+}
+
+/// Nor does a refused name take what is typed after New diagram made a diagram, nor what is typed in the
+/// search: only a refused Enter gives it the keyboard again (AR-1018).
+#[test]
+fn a_refused_name_leaves_the_keyboard_where_it_went() {
+    for search in [false, true] {
+        let (mut h, _) = with_a_refused_name(ThemeKind::Light);
+        if search {
+            click_id(&mut h, "workspace.header.search");
+        } else {
+            click_id(&mut h, "workspace.tabs.add");
+            while h.state().diagrams.new.as_ref().unwrap().step != crate::diagrams::Step::Details {
+                click_id(&mut h, "workspace.new-diagram.continue");
+            }
+            click_id(&mut h, "workspace.new-diagram.create");
+            assert!(h.state().diagrams.new.is_none(), "made");
+        }
+        h.run();
+        let before = h.state().session.as_ref().unwrap().token();
+        for typed in ["a", "b", "c", "d"] {
+            h.event(egui::Event::Text(typed.into()));
+            h.step();
+        }
+        if search {
+            assert_eq!(h.state().home_search.query, "abcd", "the search has it");
+        } else {
+            key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+        }
+        if search {
+            let name = h.state().canvas.rename.as_ref().map(|r| r.text.as_str());
+            assert_eq!(name, Some(""), "the name does not, and is still open");
+        }
+        assert_eq!(h.state().session.as_ref().unwrap().token(), before, "search {search}: nothing written");
+    }
+}
+
 /// A secondary click, for context menus.
 fn right_click(h: &mut Harness<'static, Shell>, at: egui::Pos2) {
     h.event(egui::Event::PointerMoved(at));

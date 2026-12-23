@@ -4725,6 +4725,58 @@ fn a_selected_class_takes_attributes_and_operations_typed_on_its_card_each_one_u
     }
 }
 
+/// A member's row refused for its type stays open behind New diagram without the keyboard: what is
+/// typed there is not the row's, and Escape closes the dialog alone. A draft in Properties stays too
+/// (AR-1018).
+#[test]
+fn a_refused_member_row_takes_nothing_typed_in_a_dialog() {
+    let mut h = workspace_harness(ThemeKind::Light, egui::vec2(1600.0, 1000.0));
+    archforge_ui_egui::testing::cx(h.state_mut(), uml_ui::open_sample).unwrap();
+    let st = h.state().session.as_ref().unwrap().doc();
+    let c = st.alive().find(|o| st.class_of(*o).ok() == Some(archforge_uml::CLASS) && archforge_core::name_of(st, *o) == "Catalog").unwrap();
+    let catalog = st.uuid(c).unwrap();
+    assert!(archforge_ui_egui::testing::cx(h.state_mut(), |cx| uml_inline::open(cx, catalog, uml_panel::MemberKind::Attribute, None)));
+    h.run();
+    let row = uml_of_mut(h.state_mut()).inline.as_mut().unwrap();
+    (row.edit.name, row.ty) = ("rating".into(), "Currency".into());
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    let row = |h: &Harness<'static, Shell>| uml_of(h.state()).inline.as_ref().map(|i| (i.edit.name.clone(), i.ty.clone(), i.refused.is_some()));
+    let refused = Some(("rating".to_string(), "Currency".to_string(), true));
+    assert_eq!(row(&h), refused);
+    let at = rect_of(&h, "workspace.tabs.add").center();
+    click(&mut h, at);
+    assert!(h.state().diagrams.new.is_some());
+    let field = archforge_shell_api::widgets::egui_id("workspace.canvas.member.type");
+    for typed in ["a", "b", "c", "d"] {
+        h.event(egui::Event::Text(typed.into()));
+        h.step();
+        assert_ne!(h.ctx.memory(|m| m.focused()), Some(field), "at {typed}");
+    }
+    assert_eq!(row(&h), refused, "as it was");
+    key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    h.run();
+    assert!(h.state().diagrams.new.is_none());
+    assert_eq!(row(&h), refused, "to be corrected");
+    // Escape in a field elsewhere is that field's.
+    let at = rect_of(&h, "workspace.explorer.filter").center();
+    click(&mut h, at);
+    key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    assert_eq!(row(&h), refused, "Escape in the filter");
+    // A member typed in Properties and not applied yet.
+    uml_of_mut(h.state_mut()).inline = None;
+    h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [catalog.to_string()] })).unwrap();
+    h.run();
+    let at = rect_of(&h, "workspace.properties.attributes.add").center();
+    click(&mut h, at);
+    uml_of_mut(h.state_mut()).member.as_mut().expect("its editor").name = "half".into();
+    h.run();
+    let at = rect_of(&h, "workspace.tabs.add").center();
+    click(&mut h, at);
+    key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    assert!(h.state().diagrams.new.is_none());
+    assert_eq!(uml_of(h.state()).member.as_ref().map(|m| m.name.as_str()), Some("half"), "the draft is as it was");
+}
+
 /// A row typed on a card keeps its type by what it is, refuses a name two types share, and keeps
 /// rows it moves in sight.
 #[test]

@@ -1023,8 +1023,9 @@ fn place_note(shell: &mut Shell, d: Obj, x: f64, y: f64) {
     }
 }
 
-/// Commits the note's text; an empty text is refused by the engine and stays open.
-fn commit_note(shell: &mut Shell) {
+/// Commits the note's text; an empty text is refused by the engine and stays open. `entered` as
+/// [`commit_rename`] takes it.
+fn commit_note(shell: &mut Shell, entered: bool) {
     let Some(edit) = shell.canvas.note_edit.clone() else { return };
     let current = shell.session.as_ref().and_then(|s| {
         s.doc().by_uuid(edit.node).map(|n| s.doc().get(n, node::TEXT).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default())
@@ -1038,7 +1039,7 @@ fn commit_note(shell: &mut Shell) {
         Err(e) => {
             if let Some(ne) = shell.canvas.note_edit.as_mut() {
                 ne.refused = Some(e);
-                ne.opened = true;
+                ne.opened = entered;
             }
         }
     }
@@ -1073,11 +1074,12 @@ fn note_field(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, rect: Rect, z: 
     let has_focus = out.response.has_focus();
     let (enter, escape) =
         ui.input(|i| (crate::actions::chord_press(i, egui::Key::Enter, egui::Modifiers::COMMAND), i.key_pressed(egui::Key::Escape)));
-    let nothing_focused = ui.memory(|m| m.focused().is_none());
-    if escape && (has_focus || out.response.lost_focus() || nothing_focused) {
+    // Escape in another field is that field's: a refused text stays open without the keyboard (AR-1018).
+    let own = archforge_shell_api::panels::keys_at_start(ui).is_none_or(|f| f == id);
+    if escape && own {
         shell.canvas.note_edit = None;
     } else if (has_focus && enter) || (!fresh && crate::menu_bar::ends(shell, ui.ctx(), id, out.response.lost_focus(), has_focus)) {
-        commit_note(shell);
+        commit_note(shell, enter);
     }
 }
 
@@ -1090,8 +1092,10 @@ fn open_rename(shell: &mut Shell, node: Uuid, element: Uuid) {
     shell.canvas.rename = Some(NodeRename { node, element, text, opened: true, refused: None });
 }
 
-/// Commits the name typed in place; a refusal keeps it open.
-fn commit_rename(shell: &mut Shell) {
+/// Commits the name typed in place; a refusal keeps it open. Refused on Enter (`entered`) it has the
+/// keyboard again, to be corrected; left another way it leaves the keyboard where it went, as it would
+/// take what is typed there, in a dialog or the search, for the name (AR-1018).
+fn commit_rename(shell: &mut Shell, entered: bool) {
     let Some(r) = shell.canvas.rename.clone() else { return };
     let current = shell.session.as_ref().and_then(|s| s.doc().by_uuid(r.element).map(|e| archforge_core::name_of(s.doc(), e)));
     if current.as_deref() == Some(r.text.trim()) {
@@ -1106,10 +1110,10 @@ fn commit_rename(shell: &mut Shell) {
     match shell.cx(|cx| kind.rename(cx, r.element, r.text.trim())) {
         Ok(()) => shell.canvas.rename = None,
         Err(e) => {
-            // The field takes the keyboard again, the text selected, so the name can be retyped.
+            // The text is selected with it, so the name can be retyped.
             if let Some(rename) = shell.canvas.rename.as_mut() {
                 rename.refused = Some(e);
-                rename.opened = true;
+                rename.opened = entered;
             }
         }
     }
@@ -1574,14 +1578,14 @@ fn rename_field(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, rect: Rect, z
     if let Some(refused) = rn.refused.clone() {
         ux::text(&paint, pos2(field.left(), field.bottom() + 4.0 * z), &refused, types::CAPTION, p.amber, Some(field.width().max(0.0)));
     }
-    // Escape makes the field give up the keyboard before this reads it, so it is read first.
     let has_focus = out.response.has_focus();
     let (enter, escape) = ui.input(|i| (i.key_pressed(egui::Key::Enter), i.key_pressed(egui::Key::Escape)));
-    let nothing_focused = ui.memory(|m| m.focused().is_none());
-    if escape && (has_focus || out.response.lost_focus() || nothing_focused) {
+    // Escape in another field is that field's: a refused text stays open without the keyboard (AR-1018).
+    let own = archforge_shell_api::panels::keys_at_start(ui).is_none_or(|f| f == id);
+    if escape && own {
         shell.canvas.rename = None;
     } else if (has_focus && enter) || (!fresh && crate::menu_bar::ends(shell, ui.ctx(), id, out.response.lost_focus(), has_focus)) {
-        commit_rename(shell);
+        commit_rename(shell, enter);
     }
 }
 

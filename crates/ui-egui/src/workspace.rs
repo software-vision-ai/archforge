@@ -133,11 +133,16 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
         let explorer_w = (!shell.state.explorer_collapsed).then_some(shell.state.explorer_width);
         let panel_w = (!shell.state.panel_collapsed).then_some(shell.state.panel_width);
         let cols = columns(body, explorer_w, panel_w);
+        // While a dialog is up, one drawn below or over the whole window, what is behind it takes no
+        // keys: its editors, tree and canvas read keys directly, so Escape for New diagram would drop
+        // a draft in Properties too (AR-1018). They are given back for the dialogs.
+        let mut held = if crate::actions::free(shell) { Vec::new() } else { crate::hold_keys(ui.ctx()) };
         // Find… (⌘K) opens the search, over the project's diagrams and elements.
         crate::home_search::open_if_asked(shell, ui.ctx());
         // The bar and the strip first: a click on a tab or Home there changes what shows, and the
         // frame ends.
         if !bar_row(shell, ui, &p, bar) || !title_strip(shell, ui, &p, strip, false) {
+            ui.input_mut(|i| i.events.extend(held));
             return;
         }
         activity_rail(shell, ui, &p, Rect::from_min_size(body.min, vec2(ACTIVITY, body.height())));
@@ -157,7 +162,7 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
             explorer(shell, ui, &p, r);
             resize(shell, ui, &p, r, body, "workspace.explorer.resize", true);
         }
-        centre(shell, ui, &p, cols.centre);
+        centre(shell, ui, &p, cols.centre, &mut held);
         // A deleted conversation's toast with Undo, at the centre's foot (AR-217).
         crate::chat_delete::toast(shell, ui, &p, cols.centre);
         if let Some(r) = cols.panel {
@@ -166,6 +171,7 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
         }
         right_rail(shell, ui, &p, cols.rail);
         status_bar(shell, ui, &p, status);
+        ui.input_mut(|i| i.events.extend(held));
         // Over everything: the explorer's dialog, the New diagram dialog and the default-deletion
         // dialog, when they ask.
         crate::explorer::delete_dialog(shell, ui, &p);
@@ -411,11 +417,11 @@ fn resize(shell: &mut Shell, ui: &egui::Ui, p: &Palette, column: Rect, body: Rec
 
 /// The centre: a version's details or a changed element when one is open, otherwise the diagram
 /// tabs over the canvas, drawn by the canvas module.
-fn centre(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) {
+fn centre(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, held: &mut Vec<egui::Event>) {
     let r = if shell.looking_only() { banner(shell, ui, p, r) } else { r };
     let r = crate::invalid_model::banner(shell, ui, p, r);
     if !crate::version_details::draw(shell, ui, p, r) && !crate::change_view::draw(shell, ui, p, r) {
-        crate::canvas::centre(shell, ui, p, r);
+        crate::canvas::centre(shell, ui, p, r, held);
     }
 }
 
