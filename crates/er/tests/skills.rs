@@ -272,6 +272,11 @@ fn the_type_categories_read_common_sql_types() {
     assert_eq!(category_of("BOOLEAN"), Some("boolean"));
     assert_eq!(category_of("BYTEA"), Some("binary"));
     assert_eq!(category_of("GEOMETRY"), None);
+    // The word is read whole, whatever letters it has, one of A to Z with a mark after it too (AR-1008).
+    for other in ["INT\u{c9}R\u{ca}T", "int\u{e9}r\u{ea}t", "DATE\u{308}I", "TEXT\u{6587}"] {
+        assert_eq!(category_of(other), None, "{other}");
+    }
+    assert_eq!((category_of("INT UNSIGNED"), category_of("INT\u{a0}(10)")), (Some("number"), Some("number")));
     assert!(type_matches("Date", "TIMESTAMP"));
     assert!(type_matches("timestamp", "TIMESTAMP"));
     assert!(!type_matches("TIMESTAMP", "DATE"));
