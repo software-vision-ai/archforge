@@ -311,6 +311,7 @@ pub(crate) fn title_strip(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect
     // back to it.
     let home = Rect::from_center_size(pos2(left + 12.0, mid), Vec2::splat(24.0));
     let home_resp = control(shell, ui, "strip.home", "tab", home, true).on_hover_text(tr("Home"));
+    widgets::say_shown(&home_resp, home_active);
     if home_resp.hovered() && !home_active {
         paint.rect_filled(home, 6.0, p.border);
     }
@@ -621,7 +622,9 @@ fn content(shell: &mut Shell, ui: &egui::Ui, p: &Palette, origin: Pos2, width: f
             paint.rect_filled(b, 5.0, p.accent_tint);
         }
         ux::icon_in(&paint, b, icon, if on { p.accent } else { p.text_secondary });
-        if control(shell, ui, &format!("home.recent.{key}"), "toggle", b, true).on_hover_text(hint).clicked() {
+        let resp = control(shell, ui, &format!("home.recent.{key}"), "radio", b, true).on_hover_text(hint);
+        widgets::say_on(&resp, on);
+        if resp.clicked() {
             shell.state.recent_view = view;
         }
     }

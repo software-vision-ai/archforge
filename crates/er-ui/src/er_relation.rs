@@ -200,7 +200,9 @@ pub(crate) fn body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y:
                 if on { p.accent_tint } else { p.field },
             );
             let id = format!("workspace.properties.end.{}.{j}", if i == 0 { "from" } else { "to" });
-            if control_cx(cx, ui, &id, "button", b, true).on_hover_text(cardinality_text(*c)).clicked() {
+            let resp = control_cx(cx, ui, &id, "radio", b, true).on_hover_text(cardinality_text(*c));
+            archforge_shell_api::widgets::say_on(&resp, on);
+            if resp.clicked() {
                 picked = Some(*c);
             }
         }
@@ -364,7 +366,9 @@ fn foreign_key(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y: f32
     paint.rect_filled(sw, 10.0, if on { p.accent_fill } else { p.border });
     let knob = if on { sw.right_center() - vec2(10.0, 0.0) } else { sw.left_center() + vec2(10.0, 0.0) };
     paint.circle_filled(knob, 8.0, p.surface);
-    if control_cx(cx, ui, "workspace.properties.foreign-key", "toggle", sw, true).on_hover_text(tr("Foreign key")).clicked() {
+    let resp = control_cx(cx, ui, "workspace.properties.foreign-key", "toggle", sw, true).on_hover_text(tr("Foreign key"));
+    archforge_shell_api::widgets::say_on(&resp, on);
+    if resp.clicked() {
         if on {
             remove_foreign_key(cx, rel);
         } else {

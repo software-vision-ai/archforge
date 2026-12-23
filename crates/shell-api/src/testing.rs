@@ -144,6 +144,7 @@ pub fn harness<'a>(
         test.frames = test.frames.wrapping_add(1);
         test.registry.begin_frame();
         test.cx(|cx| screen(cx, ui, p));
+        widgets::place_recorded(ui.ctx(), &test.registry);
     };
     Ok(Harness::builder().with_size(size).with_theme(theme).with_context_setup(design_families).build_ui_state(draw, test))
 }

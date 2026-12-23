@@ -1464,7 +1464,12 @@ pub fn check_mixed_cx(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, at: egui::Pos2, 
     }
     let g = ux::text(paint, at + vec2(24.0, -1.0), label, types::SMALL, p.text, None);
     let hit = Rect::from_min_max(b.min, pos2(g.right(), b.bottom()));
-    if control_cx(cx, ui, id, "check", hit, true).accessible_name(label).clicked() {
+    let resp = control_cx(cx, ui, id, "check", hit, true).accessible_name(label);
+    widgets::say_on(&resp, *on);
+    if mixed {
+        ui.ctx().accesskit_node_builder(resp.id, |node| node.set_toggled(egui::accesskit::Toggled::Mixed));
+    }
+    if resp.clicked() {
         *on = mixed || !*on;
     }
     g.right() + 20.0

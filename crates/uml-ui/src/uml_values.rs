@@ -45,9 +45,7 @@ pub(crate) fn select(
         ux::text_mid(paint, left, mid, shown, types::SMALL, ink, Some((right - left).max(0.0)));
     }
     ux::icon_mid(paint, pos2(field.right() - 14.0, mid), &icons::CHEVRON_DOWN, p.text_secondary);
-    let resp = control_cx(cx, ui, id, "select", field, true).accessible_name(said);
-    ui.ctx().accesskit_node_builder(resp.id, |node| node.set_role(egui::accesskit::Role::ComboBox));
-    resp
+    control_cx(cx, ui, id, "select", field, true).accessible_name(said)
 }
 
 /// How the field a value is typed into is drawn.

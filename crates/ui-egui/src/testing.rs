@@ -93,6 +93,9 @@ pub fn said(h: &Harness<'static, Shell>, id: &str) -> Option<(String, bool, Stri
 /// So is what takes the focus or a click, or is recorded, and has no role: a screen reader says its name
 /// and not what it is (AR-1020).
 ///
+/// So is a recorded tab, switch, check or choice that a screen reader says as a button, as it does
+/// not say whether it is on in the way of its kind (AR-1021).
+///
 /// Three things without a name are none of these: a surface the shell keeps from a screen reader, such
 /// as a dialog's veil ([`widgets::unspoken`]), as long as it is no recorded control; the toolkit's own
 /// scroll bar, which is said by its role; and an empty text of no width, which the Markdown preview
@@ -102,6 +105,13 @@ pub fn unnamed(h: &Harness<'static, Shell>) -> Vec<String> {
     use egui_kittest::kittest::NodeT as _;
     let recorded: std::collections::HashMap<_, &str> =
         h.state().widgets().iter().map(|w| (widgets::egui_id(&w.id).accesskit_id(), w.id.as_str())).collect();
+    let stateful: std::collections::HashSet<_> = h
+        .state()
+        .widgets()
+        .iter()
+        .filter(|w| ["tab", "toggle", "check", "radio", "option"].contains(&w.kind))
+        .map(|w| widgets::egui_id(&w.id).accesskit_id())
+        .collect();
     let mut found = Vec::new();
     for node in h.root().children_recursive() {
         let node = node.accesskit_node();
@@ -119,6 +129,10 @@ pub fn unnamed(h: &Harness<'static, Shell>) -> Vec<String> {
         if !node.is_hidden() && node.role() == Role::Unknown && (id.is_some() || reached) {
             let what = id.map_or_else(|| format!("{:?} at {:?}", name_of(&node).unwrap_or_default(), data.bounds()), |id| (*id).to_string());
             found.push(format!("{what}, with no role"));
+        }
+        if stateful.contains(&node.locate().0) && node.role() == Role::Button {
+            let what = id.map_or_else(|| format!("{:?}", node.role()), |id| (*id).to_string());
+            found.push(format!("{what}, which says not whether it is on"));
         }
         if (id.is_none() && !reached) || name_of(&node).is_some() || node.role() == Role::ScrollBar || empty_text {
             continue;

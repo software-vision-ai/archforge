@@ -211,6 +211,7 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
             let resp = control(shell, ui, &format!("settings.nav.{key}"), "tab", r, true);
             let _ = resp.clone().accessible_name(&label);
             let chosen = dialog.section == section;
+            crate::widgets::say_shown(&resp, chosen);
             if chosen {
                 paint.rect_filled(r, 6.0, p.accent_tint);
             } else if resp.hovered() {
