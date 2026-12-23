@@ -72,6 +72,7 @@ mod version_load;
 pub mod versions;
 pub mod view_menu;
 mod viewing;
+mod whole;
 pub mod workspace;
 
 /// The automation registry, from the shell's interfaces, under the path the shell's code names it by.
@@ -458,6 +459,8 @@ pub struct Tab {
     closing: Option<std::sync::mpsc::Receiver<Result<(), String>>>,
     /// Why its project could not be closed, until its next change is handed over.
     pub close_error: Option<CloseError>,
+    /// Whether the card with why it did not open on its branch was closed; the status bar still says it.
+    notice_read: bool,
 }
 
 /// Why a project could not be closed.
@@ -1154,7 +1157,14 @@ impl Shell {
             return;
         }
         self.park();
-        self.tabs.push(Tab { path: opened.path.clone(), name: opened.name.clone(), parked: None, closing: None, close_error: None });
+        self.tabs.push(Tab {
+            path: opened.path.clone(),
+            name: opened.name.clone(),
+            parked: None,
+            closing: None,
+            close_error: None,
+            notice_read: false,
+        });
         self.active = Some(self.tabs.len() - 1);
         self.clear_workspace();
         self.project = Some(opened);

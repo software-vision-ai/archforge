@@ -21,7 +21,7 @@ use crate::panels::MenuId;
 use crate::state::{RecentSort, RecentView};
 use crate::theme::ThemeKind;
 use crate::ux::{self, Palette, icons, types};
-use crate::{Shell, widgets};
+use crate::{Shell, whole, widgets};
 
 /// The title strip's height: on macOS the strip is the title bar, and at 32 points the traffic
 /// lights sit on its middle line.
@@ -35,7 +35,7 @@ pub(crate) const BAR: f32 = 48.0;
 /// The page's side margins.
 const MARGIN: f32 = 72.0;
 /// The gap between start cards.
-const GAP: f32 = 24.0;
+pub(crate) const GAP: f32 = 24.0;
 const CARD: Vec2 = vec2(346.0, 170.0);
 /// The content widths below which the start cards go two, then one, to a row.
 const TWO_UP: f32 = 1100.0;
@@ -175,7 +175,12 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
             ui.allocate_rect(Rect::from_min_size(origin, vec2(body.width(), height)), Sense::hover());
         });
         if let Some(notice) = notice {
-            notice.show(shell, &mut page, &p, !menu);
+            // While a menu of Home has Escape, it is not the card's; Home's search, drawn before the
+            // card, takes the one that closes it.
+            if notice.show(shell, &mut page, &p, ["home.notice", "home.notice.close"], (true, !menu)) {
+                shell.open_error = None;
+                shell.picker_error = None;
+            }
         }
     });
 }
@@ -183,8 +188,9 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
 /// The space at the right of the notice's words, for its close button.
 const NOTICE_CLOSE: f32 = 40.0;
 
-/// Home's card with what [`notice_words`] says, laid out over the page's foot.
-struct Notice {
+/// The card with what [`notice_words`] says, laid out over the foot of Home's page, or of the
+/// workspace's centre when the status bar has no room for it.
+pub(crate) struct Notice {
     card: Refusal,
     at: Pos2,
     /// The space over and under the card.
@@ -196,17 +202,16 @@ impl Notice {
     /// The card for `words` over the foot of `body`: as tall as they are, but no taller than a
     /// refusal's rows nor than the page, which is short in a small or zoomed-in window. Words that
     /// do not fit scroll in it, so none is left out. The space around it gives way before its last row.
-    fn laid_out(paint: &egui::Painter, p: &Palette, words: String, body: Rect) -> Notice {
-        let mut card = Refusal::laid_out(paint, p, &words, body.width() - 2.0 * GAP, usize::MAX, NOTICE_CLOSE);
+    pub(crate) fn laid_out(paint: &egui::Painter, p: &Palette, words: String, body: Rect) -> Notice {
         let gap = ((body.height() - Refusal::height(1)) / 2.0).floor().clamp(0.0, GAP);
-        card.size.y = card.size.y.min(Refusal::height(Refusal::ROWS)).min(body.height() - 2.0 * gap).max(0.0);
+        let card = Refusal::laid_out(paint, p, &words, vec2(body.width() - 2.0 * GAP, body.height() - 2.0 * gap), NOTICE_CLOSE);
         let at = pos2(body.center().x - card.size.x / 2.0, body.bottom() - gap - card.size.y);
         Notice { card, at, gap, words }
     }
 
     /// Whether the words are taller than the card has room for.
     fn scrolls(&self) -> bool {
-        self.card.text.size().y > self.card.size.y - 2.0 * Refusal::PAD + 0.5
+        self.card.scrolls()
     }
 
     /// The card inside its border: where words that scroll are seen, and where the wheel is theirs.
@@ -214,56 +219,37 @@ impl Notice {
         Rect::from_min_size(self.at, self.card.size).shrink(1.0)
     }
 
-    /// Draws the card over `page` and says its words as a status. Its close button and Escape take it
-    /// away, so it never keeps what is under it out of reach, however short the window. Page Up and
-    /// Page Down scroll words that do not fit. `escapes` is false while a menu of Home has Escape;
-    /// Home's search, drawn before the card, takes the one that closes it.
-    fn show(self, shell: &mut Shell, page: &mut egui::Ui, p: &Palette, escapes: bool) {
+    /// Draws the card over `page` and says its words as a status, under `id` and with its button under
+    /// `close`. That button, and Escape while `escapes`, close it, so it never keeps what is under it
+    /// out of reach, however short the window. Page Up and Page Down scroll words that do not fit,
+    /// while `keys`. Gives whether it was closed.
+    pub(crate) fn show(self, shell: &mut Shell, page: &mut egui::Ui, p: &Palette, [id, close_id]: [&str; 2], (keys, escapes): (bool, bool)) -> bool {
         let (card, words) = self.card.frame(page.painter(), p, self.at, p.danger);
         // Home's cards have the same fill, so its border tells it apart from one under it.
         page.painter().rect_stroke(card, 8.0, Stroke::new(1.0, p.border), StrokeKind::Inside);
         // A click on the card is not one on the project under it.
-        let _ = page.interact(card, page.scope_id().with("home.notice.card"), Sense::CLICK);
+        let _ = page.interact(card, page.scope_id().with((id, "card")), Sense::CLICK | Sense::DRAG);
         if self.scrolls() {
-            let inside = self.inside();
-            // The space around the words scrolls with them, so the whole card takes the wheel.
-            let (text_at, height) = (words.min - inside.min, words.height() + 2.0 * (words.top() - inside.top()));
-            let mut part = page.new_child(egui::UiBuilder::new().max_rect(inside).layout(egui::Layout::top_down(egui::Align::Min)));
-            part.set_clip_rect(inside.intersect(page.clip_rect()));
             // Salted with the failure and the words, so each reason starts at its first row, the same
             // one said again too.
-            let scroll = egui::ScrollArea::vertical().id_salt(("home.notice.words", shell.failures, &self.words));
-            let (up, down) =
-                page.input_mut(|i| (crate::actions::take_alone(i, egui::Key::PageUp), crate::actions::take_alone(i, egui::Key::PageDown)));
-            // A page keeps the last row of the one before in sight.
-            let by = (inside.height() - 2.0 * types::SMALL.line).max(types::SMALL.line) * (f32::from(up) - f32::from(down));
-            scroll.min_scrolled_height(0.0).auto_shrink([false, false]).show(&mut part, |ui| {
-                let (r, _) = ui.allocate_exact_size(vec2(inside.width(), height), Sense::hover());
-                ui.painter().galley(r.min + text_at, self.card.text, p.text.into());
-                if by != 0.0 {
-                    ui.scroll_with_delta(vec2(0.0, by));
-                }
-            });
+            whole::scrolled(page, self.inside(), (words.min, self.card.text, p.text), (id, shell.failures, &self.words), keys);
         } else {
             page.painter().galley(words.min, self.card.text, p.text.into());
         }
-        crate::widgets::announce(page, &mut shell.registry, "home.notice", card, &self.words);
+        crate::widgets::announce(page, &mut shell.registry, id, card, &self.words);
         let close = Rect::from_center_size(pos2(card.right() - 22.0, card.top() + 20.0), Vec2::splat(24.0));
-        let resp = control(shell, page, "home.notice.close", "button", close, true).on_hover_text(tr("Close"));
+        let resp = control(shell, page, close_id, "button", close, true).on_hover_text(tr("Close"));
         let _ = resp.clone().accessible_name(tr("Close"));
         ux::icon_in(page.painter(), close, &icons::CLOSE, if resp.hovered() { p.text } else { p.text_muted });
         archforge_shell_api::panels::focus_ring(page.painter(), p, close, 6.0, &resp);
-        if resp.clicked() || escapes && page.input_mut(|i| crate::actions::take_alone(i, egui::Key::Escape)) {
-            shell.open_error = None;
-            shell.picker_error = None;
-        }
+        resp.clicked() || escapes && page.input_mut(|i| crate::actions::take_alone(i, egui::Key::Escape))
     }
 }
 
 /// Why the last opening failed, or why no folder picker appeared, in the host's words. Home says it
 /// on a card at the window's foot, over the page and not in it: the project was often chosen far
 /// down the page. Its close button, Escape, or the next opening or pick takes it away.
-fn notice_words(shell: &Shell) -> Option<String> {
+pub(crate) fn notice_words(shell: &Shell) -> Option<String> {
     match (&shell.open_error, &shell.picker_error) {
         (Some(why), _) => Some(crate::i18n::fmt(&tr("The project could not be opened: {why}"), &[("why", why)])),
         (None, why) => why.clone(),

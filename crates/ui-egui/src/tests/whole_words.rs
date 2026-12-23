@@ -1,0 +1,175 @@
+//! A long reason, such as how to take a merge back with the commands for it, is read whole at each
+//! place that says why a project or a branch did not open (AR-995).
+
+use super::*;
+use crate::BranchNotice;
+use crate::close_ask::Ask;
+
+/// Why a branch with a merge that may have lost something does not open, as the host says it.
+fn why() -> String {
+    let hash = "0123456789abcdefghijklmnopqrstuv";
+    let kept: Vec<String> = ["aaaaaaaa", "bbbbbbbb", "cccccccc"].iter().map(|k| format!("dolt branch kept-{k} {hash}")).collect();
+    format!(
+        "two branches in it were merged after they had merged each other before, and both had changed Order, Customer and others. The merge \
+         may have lost something. If you take it back, 12 versions and unsaved work since then go with it. The manual says how to keep \
+         them. To take it back, run these commands in the project's database folder, in this order:\n{}\ndolt --branch=\"Contact details\" \
+         reset --hard {hash}\nThen go on with one of these branches and make there again what only the others have. Do not merge them with \
+         each other again.",
+        kept.join("\n")
+    )
+}
+
+/// The words that end with `end` as laid out in more than a row, and the part of the window they are
+/// seen through; none when they are not there or a row of them is left out.
+fn laid_out(h: &Harness<'static, Shell>, end: &str) -> Option<(egui::Rect, egui::Rect)> {
+    h.output().shapes.iter().find_map(|c| match &c.shape {
+        egui::Shape::Text(t) if t.galley.text().contains(end) && t.galley.rows.len() > 1 && !t.galley.elided => {
+            Some((egui::Rect::from_min_size(t.pos, t.galley.size()), c.clip_rect))
+        }
+        _ => None,
+    })
+}
+
+/// Asserts that every row of the words that end with `end` can be brought into the window: their first
+/// row shows, and the wheel over the middle of what shows of them brings the last.
+fn read_whole(h: &mut Harness<'static, Shell>, end: &str, case: &str) {
+    let window = h.ctx.content_rect();
+    let seen = |h: &Harness<'static, Shell>| {
+        let (all, through) = laid_out(h, end).unwrap_or_else(|| panic!("{case}: not whole, {:?}", painted(h)));
+        (all, through.intersect(window))
+    };
+    let (all, through) = seen(h);
+    assert!(through.top() <= all.top() + 1.0 && through.bottom() > all.top() + 12.0, "{case}: the first row, {all:?} through {through:?}");
+    let at = all.intersect(through).center();
+    wheel(h, at, -20_000.0);
+    let (all, through) = seen(h);
+    assert!(through.bottom() + 1.0 >= all.bottom(), "{case}: the last row, {all:?} through {through:?}");
+    wheel(h, at, 20_000.0);
+}
+
+const END: &str = "each other again.";
+const SIZES: [egui::Vec2; 3] = [egui::vec2(1600.0, 1120.0), egui::vec2(1024.0, 640.0), egui::vec2(900.0, 420.0)];
+
+/// The toast of a refused step, over a diagram and over the empty centre. The wheel over it leaves the
+/// canvas where it is, and moves the canvas over a toast that shows its words whole, as before.
+#[test]
+fn a_refused_steps_toast_is_read_whole() {
+    in_both_appearances(|theme| {
+        for size in SIZES {
+            for diagram in [false, true] {
+                let case = format!("{theme:?} {size:?} diagram {diagram}");
+                let (mut h, _host) = saving_harness(Some(commerce()), None);
+                h.state_mut().state.theme = theme;
+                h.set_size(size);
+                if diagram {
+                    let id = version_chip::add_diagram(&mut h, "Alpha");
+                    version_chip::show_diagram(&mut h, id);
+                }
+                h.state_mut().canvas.say_refused_step(Some(why()));
+                h.run_steps(3);
+                let pan = h.state().canvas.pan;
+                read_whole(&mut h, END, &case);
+                assert_eq!(h.state().canvas.pan, pan, "{case}: the canvas stays");
+                if diagram {
+                    h.state_mut().canvas.say_refused_step(Some("Finish or cancel your edit first.".into()));
+                    h.run_steps(3);
+                    let at = rect_of(&h, "workspace.canvas.notice").center();
+                    wheel(&mut h, at, -40.0);
+                    assert_ne!(h.state().canvas.pan, pan, "{case}: a short one leaves the wheel to the canvas");
+                }
+            }
+        }
+    });
+}
+
+/// Another project that does not open is said whole over the project shown, until the card is closed
+/// or another opening starts; a reason the status bar has room for needs no card.
+#[test]
+fn a_failed_opening_is_read_whole_in_the_workspace() {
+    in_both_appearances(|theme| {
+        for size in SIZES {
+            let case = format!("{theme:?} {size:?}");
+            let (mut h, _host) = saving_harness(Some(commerce()), None);
+            h.state_mut().state.theme = theme;
+            h.set_size(size);
+            h.state_mut().open_error = Some("no".into());
+            h.run_steps(3);
+            assert!(!has_id(&h, "workspace.notice"), "{case}: a short reason");
+            h.state_mut().open_error = Some(why());
+            h.run_steps(3);
+            read_whole(&mut h, END, &case);
+            assert_eq!(crate::testing::said(&h, "workspace.notice.close").map(|s| s.0).as_deref(), Some("Close"), "{case}");
+            click_id(&mut h, "workspace.notice.close");
+            h.run_steps(2);
+            assert!(!has_id(&h, "workspace.notice") && h.state().open_error.is_none(), "{case}: closed");
+        }
+    });
+}
+
+/// Why a project did not open on its branch is said whole. Closed, it stays closed, on another tab and
+/// back too, and the status bar still says it.
+#[test]
+fn why_a_project_is_not_on_its_branch_is_read_whole() {
+    in_both_appearances(|theme| {
+        for size in SIZES {
+            let case = format!("{theme:?} {size:?}");
+            let notice = BranchNotice::CannotOpen { name: "topic".into(), why: why() };
+            let (mut h, _host) = saving_harness(Some(crate::Opened { notice: Some(notice.clone()), ..commerce() }), None);
+            h.state_mut().state.theme = theme;
+            h.set_size(size);
+            h.run_steps(3);
+            read_whole(&mut h, END, &case);
+            // A step refused meanwhile is said first, at that place.
+            h.state_mut().canvas.say_refused_step(Some("Finish or cancel your edit first.".into()));
+            h.run_steps(2);
+            assert!(!has_id(&h, "workspace.notice"), "{case}: one card at a time");
+            h.state_mut().canvas.say_refused_step(None);
+            h.run_steps(2);
+            click_id(&mut h, "workspace.notice.close");
+            h.run_steps(2);
+            let closed = |h: &Harness<'static, Shell>| !has_id(h, "workspace.notice") && h.state().project.as_ref().unwrap().notice.is_some();
+            assert!(closed(&h), "{case}: closed");
+            let first = h.state().active.unwrap();
+            h.state_mut().open_project(crate::Opened { path: "/tmp/other.archforge".into(), name: "other".into(), ..Default::default() });
+            h.run_steps(2);
+            h.state_mut().activate(first);
+            h.run_steps(2);
+            assert!(closed(&h), "{case}: on coming back too");
+        }
+    });
+}
+
+/// The dialogs: a switch that failed, and a new branch refused.
+#[test]
+fn a_refused_branch_or_switch_is_read_whole_in_its_dialog() {
+    in_both_appearances(|theme| {
+        for size in SIZES {
+            let (mut h, host, _) = work_and_earlier();
+            h.state_mut().state.theme = theme;
+            h.set_size(size);
+            *host.branch_now.lock().unwrap() = Some("main".to_string());
+            h.state_mut().ask_switch_branch("elsewhere".to_string()).unwrap();
+            h.run_steps(2);
+            click_id(&mut h, "switch-ask.switch");
+            h.run_steps(4);
+            host.switches.lock().unwrap().remove(0).check.send(Err(why().into())).unwrap();
+            h.run_steps(4);
+            read_whole(&mut h, "your work is unchanged.", &format!("{theme:?} {size:?} switch"));
+            click_id(&mut h, "switch-ask.close");
+            h.run_steps(2);
+            assert!(h.state().ask.is_none(), "{theme:?} {size:?}: its button is in the window");
+
+            let (mut h, host) = branches::naming(theme, "Fresh");
+            h.set_size(size);
+            h.run_steps(2);
+            branches::create(&mut h, &host);
+            host.branch_makes.lock().unwrap().remove(0).1.send(Err(crate::BranchRefused::Failed(why()))).unwrap();
+            h.run_steps(4);
+            assert!(matches!(h.state().ask, Some(Ask::Branch { .. })), "{theme:?} {size:?}");
+            read_whole(&mut h, END, &format!("{theme:?} {size:?} new branch"));
+            click_id(&mut h, "branch-ask.cancel");
+            h.run_steps(2);
+            assert!(h.state().ask.is_none(), "{theme:?} {size:?}: its button is in the window");
+        }
+    });
+}

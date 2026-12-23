@@ -13,7 +13,7 @@ use crate::close_ask::Ask;
 use crate::i18n::{fmt, tr, trn};
 use crate::settings::{Look, button, control};
 use crate::ux::{self, Palette, icons, types};
-use crate::{BranchCounts, BranchEntry, BranchRefused, ProjectHost, Shell, widgets};
+use crate::{BranchCounts, BranchEntry, BranchRefused, ProjectHost, Shell, whole, widgets};
 
 /// The most characters the field takes: more than a name may hold, so a long paste shows as too
 /// long rather than cut.
@@ -359,8 +359,11 @@ fn card(
     // The host's refusal of the name typed, else what is wrong with it once it has been typed in.
     let problem = n.refused.clone().or_else(|| checked.clone().err().filter(|_| n.edited));
     let (said, ink) = problem.map_or_else(|| (fmt(&tr("At most {n} characters."), &[("n", "60")]), p.text_muted), |why| (why, p.danger));
-    let hint = ux::galley_rows(&paint, &said, types::CAPTION, ink, Some(inner), 3);
-    let height = 46.0 + lines.iter().map(|(g, _, gap)| g.size().y + gap).sum::<f32>() + 49.0 + hint.size().y + 16.0 + 28.0 + 20.0;
+    // All of the words, in as many rows as the window has room for: the rest scrolls into sight.
+    let hint = ux::galley_rows(&paint, &said, types::CAPTION, ink, Some(inner), usize::MAX);
+    let around = 46.0 + lines.iter().map(|(g, _, gap)| g.size().y + gap).sum::<f32>() + 49.0 + 16.0 + 28.0 + 20.0;
+    let hint_height = hint.size().y.min((window.height() - 32.0 - around).max(3.0 * types::CAPTION.line));
+    let height = around + hint_height;
     let frame = Rect::from_center_size(window.center(), vec2(width, height));
     ux::shadow(&paint, frame, 10.0, p.shadow);
     paint.rect_filled(frame, 10.0, p.surface);
@@ -378,9 +381,13 @@ fn card(
     let enter = crate::panels::text_field(shell, ui, p, pos2(left, y), inner, field, &tr("Name"), &mut n.text, MOST, !n.focused, false);
     n.focused = !enter;
     y += 49.0;
-    let at = Rect::from_min_size(pos2(left, y), hint.size());
-    let _ = control(shell, ui, "branch-ask.hint", "status", at, false).accessible_name(said);
-    paint.galley(at.min, hint, ink.into());
+    let at = Rect::from_min_size(pos2(left, y), vec2(inner.min(hint.size().x), hint_height));
+    let _ = control(shell, ui, "branch-ask.hint", "status", at, false).accessible_name(said.as_str());
+    if whole::scrolls(hint.size().y, hint_height) {
+        whole::scrolled(ui, at.with_max_x(left + inner), (at.min, hint, ink), ("branch-ask", &said), true);
+    } else {
+        paint.galley(at.min, hint, ink.into());
+    }
     // Of the text as typed this frame, so Create never makes a name the field no longer shows; a
     // rename to the name the branch has is no rename.
     let live = (!n.waiting).then(|| name(&n.text).ok()).flatten().filter(|to| n.renaming.as_ref() != Some(to));

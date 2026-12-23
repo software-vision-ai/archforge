@@ -12,7 +12,7 @@ use crate::i18n::{fmt, tr};
 use crate::leaving::Leaving;
 use crate::settings::{Look, button};
 use crate::ux::{self, Palette, types};
-use crate::{Shell, version_chip, widgets};
+use crate::{Shell, version_chip, whole, widgets};
 
 /// The switch a question is about and, once tried, how it ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -153,7 +153,7 @@ fn title(c: &Confirm) -> String {
 
 /// The question's card, or the failure's; gives the answer clicked: whether to save first, or none
 /// for Cancel or Close.
-fn card(shell: &mut Shell, ui: &egui::Ui, p: &Palette, window: Rect, title: &str, c: &Confirm) -> Option<Option<bool>> {
+fn card(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, window: Rect, title: &str, c: &Confirm) -> Option<Option<bool>> {
     let paint = ui.painter().clone();
     let width = 480.0_f32.min(window.width() - 32.0).max(240.0);
     let inner = width - 40.0;
@@ -167,8 +167,11 @@ fn card(shell: &mut Shell, ui: &egui::Ui, p: &Palette, window: Rect, title: &str
     let inset = if tint.is_some() { 14.0 } else { 0.0 };
     let wrap = inner - inset * 2.0;
     let head = ux::galley_rows(&paint, title, types::DIALOG_TITLE, ink, Some(wrap), 2);
-    let text = ux::galley_rows(&paint, &body, types::SMALL, body_ink, Some(wrap), 8);
-    let block = head.size().y + 10.0 + text.size().y + inset * 2.0;
+    // All of the words, in as many rows as the window has room for: the rest scrolls into sight.
+    let text = ux::galley_rows(&paint, &body, types::SMALL, body_ink, Some(wrap), usize::MAX);
+    let around = 20.0 + head.size().y + 10.0 + inset * 2.0 + 18.0 + 28.0 + 20.0;
+    let text_height = text.size().y.min((window.height() - 32.0 - around).max(3.0 * types::SMALL.line));
+    let block = head.size().y + 10.0 + text_height + inset * 2.0;
     let frame = Rect::from_center_size(window.center(), vec2(width, 20.0 + block + 18.0 + 28.0 + 20.0));
     ux::shadow(&paint, frame, 10.0, p.shadow);
     paint.rect_filled(frame, 10.0, p.surface);
@@ -180,7 +183,12 @@ fn card(shell: &mut Shell, ui: &egui::Ui, p: &Palette, window: Rect, title: &str
     }
     let text_top = top + inset + head.size().y + 10.0;
     paint.galley(pos2(left + inset, top + inset), head, ink.into());
-    paint.galley(pos2(left + inset, text_top), text, body_ink.into());
+    let place = Rect::from_min_size(pos2(left + inset, text_top), vec2(wrap, text_height));
+    if whole::scrolls(text.size().y, text_height) {
+        whole::scrolled(ui, place, (place.min, text, body_ink), ("switch-ask", &body), true);
+    } else {
+        paint.galley(place.min, text, body_ink.into());
+    }
     let buttons: Vec<(&str, String, Option<bool>, Look)> = if c.failure.is_some() {
         vec![("switch-ask.close", tr("Close"), None, Look::Primary)]
     } else {

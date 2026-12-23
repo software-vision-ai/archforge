@@ -551,7 +551,7 @@ const NEW: &str = "workspace.versions.branches.new";
 const NAME: &str = "branch-ask.name";
 
 /// New branch… from the Branches header over `listed(true)`, with `typed` in its name field.
-fn naming(theme: ThemeKind, typed: &str) -> (Harness<'static, Shell>, std::sync::Arc<SavingHost>) {
+pub(super) fn naming(theme: ThemeKind, typed: &str) -> (Harness<'static, Shell>, std::sync::Arc<SavingHost>) {
     let (mut h, host) = branches_read(theme, Ok(listed(true)));
     click_id(&mut h, NEW);
     h.run_steps(2);
@@ -561,7 +561,7 @@ fn naming(theme: ThemeKind, typed: &str) -> (Harness<'static, Shell>, std::sync:
 }
 
 /// How many branches the host was asked to make once Create is clicked: one more only when it is on.
-fn create(h: &mut Harness<'static, Shell>, host: &SavingHost) -> usize {
+pub(super) fn create(h: &mut Harness<'static, Shell>, host: &SavingHost) -> usize {
     click_id(h, "branch-ask.create");
     h.run_steps(2);
     host.branch_makes.lock().unwrap().len()

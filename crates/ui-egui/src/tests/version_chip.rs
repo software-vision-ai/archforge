@@ -1098,14 +1098,14 @@ fn what_is_said_after_a_refused_step_stays_the_caption() {
 }
 
 /// Adds a diagram named `name` of a schema of its own, and gives its id.
-fn add_diagram(h: &mut Harness<'static, Shell>, name: &str) -> archforge_mof::Uuid {
+pub(super) fn add_diagram(h: &mut Harness<'static, Shell>, name: &str) -> archforge_mof::Uuid {
     let schema = crate::panels::run(h.state_mut(), "sketch.package.add", serde_json::json!({ "name": name })).unwrap()["id"].clone();
     let made = crate::panels::run(h.state_mut(), "diagram.add", serde_json::json!({ "kind": SKETCH, "element": schema, "name": name })).unwrap();
     made["id"].as_str().and_then(archforge_mof::Uuid::parse).unwrap()
 }
 
 /// Opens `id` in the centre and lets it draw.
-fn show_diagram(h: &mut Harness<'static, Shell>, id: archforge_mof::Uuid) {
+pub(super) fn show_diagram(h: &mut Harness<'static, Shell>, id: archforge_mof::Uuid) {
     crate::canvas::open(h.state_mut(), id);
     h.run_steps(3);
 }

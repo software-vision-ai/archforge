@@ -1264,6 +1264,8 @@ fn open_job(inner: &Inner, path: &Path, stored: Option<&str>, reply: &Sender<Res
     let open = lock(&inner.open);
     if let Some(project) = open.iter().find(same) {
         let answer = schema(inner).and_then(|s| {
+            // A merge made by hand since it opened is checked like any other before it is read.
+            project.check_history(&project.current_branch(), &s).map_err(kind)?;
             let rows = project.read_model(&s).map_err(kind)?;
             let unsaved = project.has_unsaved().map_err(kind)?;
             Ok(Opened {

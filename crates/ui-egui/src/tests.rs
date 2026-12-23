@@ -44,6 +44,7 @@ mod version_details;
 mod versions_keys;
 mod versions_menu;
 mod view_menu;
+mod whole_words;
 
 /// The real shell in the harness at the design's frame size, given the app's screens parts.
 fn harness(theme: ThemeKind) -> Harness<'static, Shell> {
