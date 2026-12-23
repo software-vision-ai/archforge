@@ -138,6 +138,7 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
         // a draft in Properties too (AR-1018). They are given back for the dialogs.
         shell.panels.begin_frame();
         let open = crate::editing::open_before_properties(shell);
+        shell.panels.open_elsewhere = open > 0 || shell.explorer.rename.is_some();
         let mut held = if crate::actions::free(shell) { Vec::new() } else { crate::hold_keys(ui.ctx()) };
         // Find… (⌘K) opens the search, over the project's diagrams and elements.
         crate::home_search::open_if_asked(shell, ui.ctx());

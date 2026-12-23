@@ -61,6 +61,9 @@ pub struct State {
     /// Whether something else than an editor of the panels took this frame's Escape, as what took it
     /// says.
     pub escape_elsewhere: bool,
+    /// Whether something else than the panels was open as the frame began that a key is for before
+    /// it is for an editor of theirs: a menu of the canvas or of an explorer, a name being typed there.
+    pub open_elsewhere: bool,
     /// How far the open menu's rows are scrolled, by the menu's id: a menu longer than the window
     /// has room for scrolls within it.
     pub menu_scroll: Option<(String, f32)>,
@@ -420,6 +423,7 @@ impl State {
         }
         self.menu_at_start = self.menu.is_some();
         self.escape_elsewhere = false;
+        self.open_elsewhere = false;
     }
 }
 

@@ -472,7 +472,7 @@ fn extension_now(h: &Harness<'static, Shell>) -> (Option<String>, Option<String>
 }
 
 /// Enter in a field, a tree or a drawing elsewhere leaves the metaclass picked for an extension as it
-/// is, not applied; so does a chord, and a key still held down after it answered a name in Models.
+/// is, not applied, held down or not; so do a chord and Enter while a menu elsewhere is open.
 #[test]
 fn enter_elsewhere_keeps_the_extension_being_edited() {
     let kept = (Some("DataType".to_string()), Some("Add stereotype".to_string()));
@@ -481,7 +481,13 @@ fn enter_elsewhere_keeps_the_extension_being_edited() {
     click(&mut h, at);
     h.event(egui::Event::Text("p".into()));
     h.run();
-    key(&mut h, Key::Enter, Modifiers::NONE);
+    // Held down: the filter lets go of the keyboard with the first press.
+    for _ in 0..3 {
+        h.event(egui::Event::Key { key: Key::Enter, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE });
+        h.run_steps(2);
+    }
+    h.event(egui::Event::Key { key: Key::Enter, physical_key: None, pressed: false, repeat: false, modifiers: Modifiers::NONE });
+    h.run();
     assert_eq!(extension_now(&h), kept, "Models' filter");
     // Back in the editor by the mouse, with nothing holding the keyboard, Enter applies.
     let mut h = metaclass_picked(class_picked(h));
@@ -494,12 +500,9 @@ fn enter_elsewhere_keeps_the_extension_being_edited() {
     key(&mut h, Key::Enter, Modifiers::NONE);
     assert!(h.state().explorer.rename.is_some(), "Enter in the tree opens the name");
     assert_eq!(extension_now(&h), kept, "Models' tree");
-    for repeat in [false, true, true] {
-        h.event(egui::Event::Key { key: Key::Enter, physical_key: None, pressed: true, repeat, modifiers: Modifiers::NONE });
-        h.run_steps(2);
-    }
+    key(&mut h, Key::Enter, Modifiers::NONE);
     assert!(h.state().explorer.rename.is_none(), "Enter commits the name");
-    assert_eq!(extension_now(&h), kept, "the key still held");
+    assert_eq!(extension_now(&h), kept, "a name in Models");
 
     let mut h = metaclass_picked(extension());
     key(&mut h, Key::Enter, Modifiers::COMMAND);
@@ -512,6 +515,34 @@ fn enter_elsewhere_keeps_the_extension_being_edited() {
     key(&mut h, Key::Enter, Modifiers::NONE);
     assert!(h.state().canvas.notice.is_some(), "Enter asks the drawing to finish");
     assert_eq!(extension_now(&h), kept, "a drawing on the canvas");
+
+    for add_menu in ["workspace.explorer.add", "workspace.tools.relationship-kinds"] {
+        let mut h = metaclass_picked(extension_in(modifiers_sample(ThemeKind::Light).0));
+        let at = rect_of(&h, add_menu).center();
+        click(&mut h, at);
+        hold(&mut h, None);
+        assert!(h.state().explorer.menu_open || h.state().canvas.popover.is_some(), "{add_menu}: open");
+        key(&mut h, Key::Enter, Modifiers::NONE);
+        assert_eq!(extension_now(&h), kept, "{add_menu}");
+    }
+}
+
+/// With a tool armed that draws end by end, Enter picks the row reached in an open list of
+/// Properties, and the drawing does not take it.
+#[test]
+fn enter_picks_in_a_list_of_properties_while_a_drawing_is_armed() {
+    let mut h = extension_in(modifiers_sample(ThemeKind::Light).0);
+    h.state_mut().canvas.tool = archforge_shell_api::canvas::Tool::Connect("object-link");
+    h.state_mut().canvas.focused = true;
+    h.run();
+    let at = reached(&mut h, "workspace.properties.stereotype.extension.metaclass");
+    click(&mut h, at);
+    hold(&mut h, None);
+    for press in [Key::ArrowDown, Key::ArrowDown, Key::Enter] {
+        key(&mut h, press, Modifiers::NONE);
+    }
+    assert_eq!((h.state().panels.menu, h.state().canvas.notice.as_deref()), (None, None), "picked, and no word of the drawing");
+    assert_ne!(extension_now(&h).0.as_deref(), Some("Class"), "the row reached");
 }
 
 /// `h` with Class picked again for the extension.
