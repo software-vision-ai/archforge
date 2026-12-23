@@ -214,22 +214,25 @@ pub fn veil(ui: &Ui, window: Rect, id: egui::Id) -> Response {
         let veils = d.get_temp_mut_or_default::<Vec<Veil>>(egui_id("veils"));
         match veils.iter_mut().find(|v| v.id == id) {
             Some(v) => v.pass = pass,
-            None => veils.push(Veil { id, focus, pass, over: None }),
+            None => veils.push(Veil { id, focus, opened: pass, pass, over: None }),
         }
     });
     ui.ctx().memory_mut(|m| m.set_modal_layer(ui.layer_id()));
     catch(ui, window, id)
 }
 
-/// A dialog's [`veil`]: what had the keyboard as the dialog opened, and the last pass that drew it.
+/// A dialog's [`veil`]: what had the keyboard as the dialog opened, and the first and the last pass
+/// that drew it.
 #[derive(Clone, Copy)]
 struct Veil {
     id: egui::Id,
     focus: Option<egui::Id>,
+    opened: u64,
     pass: u64,
-    /// The revision of the model shown as it opened, none for no model; not yet known until the
-    /// frame it opened in ends.
-    over: Option<Option<Revision>>,
+    /// The revision of the model shown, none for no model, as the frame after the one it opened in
+    /// ended: in that one a field behind has lost the keyboard and saved what was typed in it, which
+    /// is no change of the dialog's.
+    over: Option<Revision>,
 }
 
 /// Gives the keyboard back to what had it before a dialog opened, once its [`veil`] is no longer
@@ -244,14 +247,14 @@ pub fn unveiled(ctx: &egui::Context, shown: Option<Revision>) {
     let mut back = None;
     ctx.data_mut(|d| {
         let veils = d.get_temp_mut_or_default::<Vec<Veil>>(slot);
-        for v in veils.iter_mut().filter(|v| v.pass == pass) {
-            v.over.get_or_insert(shown);
+        for v in veils.iter_mut().filter(|v| v.pass == pass && pass <= v.opened + 1) {
+            v.over = shown;
         }
         while let Some(at) = veils.iter().position(|v| v.pass != pass) {
             let closed = veils.remove(at);
             match veils.get_mut(at) {
-                Some(above) => (above.focus, above.over) = (closed.focus, closed.over),
-                None => back = closed.focus.filter(|_| closed.over == Some(shown)),
+                Some(above) => (above.focus, above.over, above.opened) = (closed.focus, closed.over, closed.opened),
+                None => back = closed.focus.filter(|_| closed.over == shown),
             }
         }
     });
