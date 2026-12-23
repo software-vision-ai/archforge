@@ -204,11 +204,15 @@ pub(crate) fn said(uis: &[&'static dyn NotationUi], reason: &Reason) -> Option<S
             &tr("{package} has no UML structure diagram yet, so there is nothing to open. Create a UML structure diagram for it first."),
             &[("package", package)],
         ),
-        Reason::ParentDefaultUnsound { parent, fault: None } => fmt(
+        Reason::ParentDefaultUnsound { parent, fault: None, .. } => fmt(
             &tr("{parent} has no diagram yet to take this package's diagrams. Create one for it first. Nothing was changed."),
             &[("parent", parent)],
         ),
-        Reason::ParentDefaultUnsound { parent, fault: Some(_) } => fmt(
+        Reason::ParentDefaultUnsound { parent, fault: Some(_), own: false } => fmt(
+            &tr("{parent} has no valid default diagram to take this package's diagrams. Create one for it, then choose it. Nothing was changed."),
+            &[("parent", parent)],
+        ),
+        Reason::ParentDefaultUnsound { parent, fault: Some(_), own: true } => fmt(
             &tr("{parent} has no valid default diagram to take this package's diagrams. Choose its default first. Nothing was changed."),
             &[("parent", parent)],
         ),

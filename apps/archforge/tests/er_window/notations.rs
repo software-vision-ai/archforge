@@ -221,14 +221,21 @@ fn an_engine_refusal_is_said_in_the_chosen_language() {
                        Wählen Sie zuerst eines seiner eigenen UML-Strukturdiagramme.";
         assert_eq!(kept(Some(WrongOwner)), foreign, "{theme:?}");
         // A nested package's diagrams that cannot move up: a parent with no diagram yet, or with no valid default (AR-673).
-        let up = |fault| {
-            let error = archforge_engine::CommandError::about("ids", "up")
-                .because(archforge_engine::Reason::ParentDefaultUnsound { parent: "Vertrieb".into(), fault });
+        let up = |fault, own| {
+            let error = archforge_engine::CommandError::about("ids", "up").because(archforge_engine::Reason::ParentDefaultUnsound {
+                parent: "Vertrieb".into(),
+                fault,
+                own,
+            });
             archforge_shell_api::panels::refusal(SCREENS.notation_uis(), &EngineError::Failed { id: "element.remove".into(), error })
         };
         let none_yet = "Vertrieb hat noch kein Diagramm, das die Diagramme dieses Pakets aufnehmen kann. Erstellen Sie zuerst eines dafür. Es wurde nichts geändert.";
         let invalid = "Vertrieb hat kein gültiges Standarddiagramm, das die Diagramme dieses Pakets aufnehmen kann. Wählen Sie zuerst sein Standarddiagramm. Es wurde nichts geändert.";
-        assert_eq!([up(None), up(Some(Missing)), up(Some(WrongOwner))], [none_yet, invalid, invalid], "{theme:?}");
+        let sound = [up(None, false), up(Some(Missing), true), up(Some(WrongOwner), true)];
+        assert_eq!(sound, [none_yet, invalid, invalid], "{theme:?}");
+        // With none of its own to choose, one is made first (AR-755).
+        let nothing_to_choose = "Vertrieb hat kein gültiges Standarddiagramm, das die Diagramme dieses Pakets aufnehmen kann. Erstellen Sie eines dafür und wählen Sie es dann aus. Es wurde nichts geändert.";
+        assert_eq!(up(Some(WrongOwner), false), nothing_to_choose, "{theme:?}");
         // A dependency moved onto the client and supplier another has (AR-697).
         let exists = "Diese Verbindung besteht bereits: die Abhängigkeit zahlt. Wählen Sie die bestehende Beziehung aus.";
         let repeated = archforge_engine::Reason::ConnectionExists { relationship: "dependency", existing: "zahlt".into() };

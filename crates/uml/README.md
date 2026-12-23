@@ -649,7 +649,8 @@ A nested package that hands up a structure diagram is refused before anything mo
 package that takes it (its parent, or, when the parent goes too, the first package above the
 highest of its ancestors that go, even past one a removed package hands up, which keeps its
 contents; owner decision 2026-11-18) has no structure diagram yet or an unsound binding, typed as `Reason::ParentDefaultUnsound`
-with that package's name or id and its `BindingFault`, none for no diagram yet (AR-673,
+with that package's name or id, its `BindingFault`, none for no diagram yet, and whether it has a
+structure diagram of its own to choose, without which one is to be made first (AR-673, AR-755,
 `defaults::handoff_problem`); one that hands up none goes whatever its parent's default, and so
 does one inside a package with no parent removed with it, which takes that package along.
 A package a profile holds directly, which no command makes but a project's rows may hold, has

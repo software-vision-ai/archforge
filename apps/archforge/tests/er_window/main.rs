@@ -1458,7 +1458,7 @@ fn every_reason() -> Vec<archforge_engine::Reason> {
     }
     let faults = [BindingFault::Missing, BindingFault::Duplicate, BindingFault::DeadTarget, BindingFault::WrongKind, BindingFault::WrongOwner];
     for fault in faults.into_iter().map(Some).chain([None]) {
-        out.push(Reason::ParentDefaultUnsound { parent: "Sales".into(), fault });
+        out.extend([true, false].map(|own| Reason::ParentDefaultUnsound { parent: "Sales".into(), fault, own }));
         out.push(Reason::DefaultDiagramOf { package: "Sales".into(), fault });
         out.extend(fault.map(Reason::InvalidBinding));
     }

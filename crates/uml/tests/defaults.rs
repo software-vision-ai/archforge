@@ -982,10 +982,37 @@ fn a_handoff_into_a_parent_with_no_sound_default_is_refused_and_changes_nothing(
         }
         let mut s = over(st);
         let (key, reason, said) = refused(&mut s, "element.remove", json!({ "ids": [id(0x30)] }));
-        let unsound = Reason::ParentDefaultUnsound { parent: "Sales".into(), fault };
+        let own = !matches!(fault, None | Some(WrongKind));
+        let unsound = Reason::ParentDefaultUnsound { parent: "Sales".into(), fault, own };
         assert_eq!((key.as_deref(), reason), (Some("ids"), Some(unsound)), "{said}");
         assert!(said.starts_with("its diagrams cannot move up: ") && said.contains("Sales"), "{fault:?}: {said}");
     }
+}
+
+/// A parent whose binding names another's diagram, with none of its own, is told to make one first
+/// and then to choose it, and the two steps it names let the package go (AR-755).
+#[test]
+fn a_parent_with_no_diagram_of_its_own_to_choose_is_told_to_make_one_first() {
+    let (mut st, model) = store();
+    let sales = add(&mut st, model, PACKAGE, 0x10);
+    st.set(sales, archforge_uml::named_element::NAME, Value::str("Sales")).unwrap();
+    let archive = nested(&mut st, sales, 0x30, "Archive");
+    let handed = diagram(&mut st, model, 0x31, STRUCTURE_DIAGRAM, archive);
+    bind(&mut st, model, 0x32, archive, handed);
+    let billing = add(&mut st, model, PACKAGE, 0x40);
+    let theirs = diagram(&mut st, model, 0x41, STRUCTURE_DIAGRAM, billing);
+    bind(&mut st, model, 0x12, sales, theirs);
+    let mut s = over(st);
+    let (_, reason, said) = refused(&mut s, "element.remove", json!({ "ids": [id(0x30)] }));
+    assert_eq!(reason, Some(Reason::ParentDefaultUnsound { parent: "Sales".into(), fault: Some(BindingFault::WrongOwner), own: false }), "{said}");
+    let (make, choose) = (said.find("diagram.add"), said.find("uml.package.default.set"));
+    assert!(make.is_some() && make < choose, "{said}");
+    let own = s.execute("diagram.add", &json!({ "kind": STRUCTURE_DIAGRAM, "element": id(0x10) })).unwrap().value["id"].clone();
+    let at = s.token();
+    let token = json!({ "history": at.history, "revision": at.revision });
+    s.execute(SET, &json!({ "package": id(0x10), "diagram": own, "expected_revision": token })).unwrap();
+    s.execute("element.remove", &json!({ "ids": [id(0x30)] })).unwrap();
+    assert!(!s.doc().is_alive(archive) && s.doc().is_alive(handed));
 }
 
 /// Every user package sits under the root: one directly under a root whose default is Missing
@@ -1003,7 +1030,7 @@ fn a_package_under_a_root_with_no_default_goes_once_the_root_has_one() {
     bind(&mut st, model, 0x22, sales, handed);
     let mut s = over(st);
     let (_, reason, said) = refused(&mut s, "element.remove", json!({ "ids": [id(0x20)] }));
-    let unsound = Reason::ParentDefaultUnsound { parent: "Model".into(), fault: Some(BindingFault::Missing) };
+    let unsound = Reason::ParentDefaultUnsound { parent: "Model".into(), fault: Some(BindingFault::Missing), own: true };
     assert_eq!(reason, Some(unsound), "{said}");
     assert!(said.ends_with("as its default with uml.package.default.set first"), "{said}");
     set(&mut s, 0x10, 0x11);
@@ -1036,7 +1063,7 @@ fn a_handoff_of_no_class_diagram_goes_and_one_past_a_parent_going_too_is_judged_
     let handed = diagram(&mut st, model, 0x71, STRUCTURE_DIAGRAM, ledger);
     bind(&mut st, model, 0x72, ledger, handed);
     let mut s = over(st);
-    let unsound = Reason::ParentDefaultUnsound { parent: id(0x60).into(), fault: None };
+    let unsound = Reason::ParentDefaultUnsound { parent: id(0x60).into(), fault: None, own: false };
     assert_eq!(refused(&mut s, "element.remove", json!({ "ids": [id(0x70)] })).1, Some(unsound), "Accounts has no diagram yet");
     s.execute("element.remove", &json!({ "ids": [id(0x20)] })).unwrap();
     s.execute("element.remove", &json!({ "ids": [id(0x40)] })).unwrap();
@@ -1105,7 +1132,7 @@ fn a_handoff_past_a_removed_ancestor_goes_to_the_first_package_above_it_that_sta
         bind(&mut st, model, 0x42, c, handed);
         (over(st), [r, t, p, c], own, handed)
     };
-    let unsound = Reason::ParentDefaultUnsound { parent: "R".into(), fault: None };
+    let unsound = Reason::ParentDefaultUnsound { parent: "R".into(), fault: None, own: false };
     assert_eq!(refused(&mut built(false).0, "element.remove", json!({ "ids": [id(0x20), id(0x40)] })).1, Some(unsound), "R takes it");
     for ids in [[id(0x20), id(0x40)], [id(0x40), id(0x20)]] {
         let (mut s, [r, t, p, c], own, handed) = built(true);
@@ -1151,7 +1178,7 @@ fn a_package_a_profile_holds_hands_its_diagrams_up_past_the_profile() {
         assert_eq!(back.container(inner).unwrap().map(|(o, _)| o), Some(profile), "Inner sits in the profile");
         (over(back), r, profile, handed)
     };
-    let unsound = |parent: &str| Some(Reason::ParentDefaultUnsound { parent: parent.into(), fault: None });
+    let unsound = |parent: &str| Some(Reason::ParentDefaultUnsound { parent: parent.into(), fault: None, own: false });
     assert_eq!(refused(&mut built(false, true).0, "element.remove", json!({ "ids": [id(0x50)] })).1, unsound("Inner"), "Inner takes it");
     for (with, profile_stays, r_bound) in [(0x30, false, true), (0x30, false, false), (0x40, true, true), (0x40, true, false)] {
         let (mut s, r, profile, handed) = built(false, r_bound);
@@ -1207,7 +1234,7 @@ fn a_handoff_up_a_loop_of_packages_ends_and_is_judged_by_the_first_that_stays() 
     let got = rx.recv_timeout(std::time::Duration::from_secs(30));
     assert!(!matches!(got, Err(std::sync::mpsc::RecvTimeoutError::Timeout)), "the walk up the loop never ended");
     let [below, past_a, all] = got.expect("element.remove was refused with nothing changed");
-    let unsound = Some(Reason::ParentDefaultUnsound { parent: "B".into(), fault: None });
+    let unsound = Some(Reason::ParentDefaultUnsound { parent: "B".into(), fault: None, own: false });
     assert_eq!((below, past_a), (unsound.clone(), unsound), "B takes it, past A too");
     assert!(matches!(all, Some(Reason::ElementNotRemovable { .. })), "with A and B going no package takes it: {all:?}");
 }
