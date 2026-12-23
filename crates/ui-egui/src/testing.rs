@@ -101,7 +101,7 @@ pub fn unnamed(h: &Harness<'static, Shell>) -> Vec<String> {
         let node = node.accesskit_node();
         let (data, id) = (node.data(), recorded.get(&node.locate().0));
         let reached = !node.is_hidden() && (data.supports_action(Action::Focus) || data.supports_action(Action::Click));
-        let empty_text = node.role() == Role::Label && data.bounds().is_none_or(|b| b.width() <= 0.0);
+        let empty_text = id.is_none() && node.role() == Role::Label && data.bounds().is_some_and(|b| b.width() <= 0.0);
         if (id.is_none() && !reached) || name_of(&node).is_some() || node.role() == Role::ScrollBar || empty_text {
             continue;
         }

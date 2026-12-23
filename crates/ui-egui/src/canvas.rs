@@ -613,7 +613,7 @@ fn canvas(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) -> f32 {
         ux::icon_in(&paint, Rect::from_center_size(b.center(), Vec2::splat(14.0)), &icons::MAP, if folded { p.text_secondary } else { p.text_muted });
         let resp = control(shell, ui, "workspace.minimap.toggle", "button", b, true);
         let hint = if folded { tr("Show minimap") } else { tr("Make the canvas larger to show the minimap") };
-        if resp.on_hover_text(hint).clicked() && folded {
+        if widgets::name_control(resp.on_hover_text(hint.as_str()), &hint, (!folded).then_some("")).clicked() && folded {
             shell.canvas.minimap_open = true;
         }
     }
@@ -1963,11 +1963,8 @@ pub(crate) fn toolbar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
         let hint = kind.and_then(|k| k.tool_hint(&shell.cx_ref(), shown.key)).unwrap_or_else(|| tr(shown.hint));
         // Its name for assistive technology is its tooltip: what it makes now, and which way.
         let live = !read_only;
-        if control(shell, ui, &format!("workspace.tools.{}", tool.key), "button", b, live)
-            .on_hover_text(hint.as_str())
-            .accessible_name(hint)
-            .clicked()
-        {
+        let resp = control(shell, ui, &format!("workspace.tools.{}", tool.key), "button", b, live).on_hover_text(hint.as_str());
+        if widgets::name_control(resp, &hint, read_only.then(|| off_words(shell)).as_deref()).clicked() {
             arm(shell, picked);
         }
         if let Some(chevron) = tool.chevron {
