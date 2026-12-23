@@ -111,9 +111,10 @@ Each rule fails a gate step. Write to it from the start.
    the pictures under `plan/shots/`.
 3. Run the gate until it is green.
 4. For a change to behaviour, run the live check in `.claude/skills/verify-archforge/SKILL.md`.
-   It drives an isolated copy of the app on its own port and folders, on macOS only. On Linux or
-   Windows, report that the live check was not run. When the change adds or alters a feature,
-   update that feature's file under `.claude/skills/verify-archforge/features/`.
+   It drives an isolated copy of the app on its own port and folders, on macOS and Linux. On Linux
+   it needs nobody at the screen. On Windows, report that the live check was not run. When the change
+   adds or alters a feature, update that feature's file under
+   `.claude/skills/verify-archforge/features/`.
 5. Write the commit subject as `type(scope): summary (AR-123)`. The type is a Conventional
    Commits type, the scope is the crate's short name, and the issue key goes in when the work has
    one. Fill in `.github/pull_request_template.md` for the pull request.

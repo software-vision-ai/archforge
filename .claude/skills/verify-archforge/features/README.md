@@ -1,7 +1,8 @@
 # Archforge verification map
 
 The maintained source for verifying Archforge's user-facing behaviour on the running app. Read this
-index, then use the matching feature file as the recipe. `$V` is
+index, then use the matching feature file as the recipe. The steps are written with the macOS click
+tools; SKILL.md, "Clicks", says what each is on Linux. `$V` is
 `.claude/skills/verify-archforge/scripts/verify-archforge`, run from the repository root.
 
 | Feature | File | Last proven |
