@@ -99,6 +99,7 @@ str		{diagram} is not one of the diagrams of {package}. Choose one of its own UM
 str		{package} has no UML structure diagram yet, so there is nothing to open. Create a UML structure diagram for it first.	{package} ainda não tem nenhum diagrama de estrutura UML, por isso não há nada para abrir. Crie primeiro um diagrama de estrutura UML para ele.
 str		{parent} has no diagram yet to take this package's diagrams. Create one for it first. Nothing was changed.	{parent} ainda não tem nenhum diagrama para receber os diagramas deste pacote. Crie primeiro um para ele. Nada foi alterado.
 str		{parent} has no valid default diagram to take this package's diagrams. Choose its default first. Nothing was changed.	{parent} não tem um diagrama predefinido válido para receber os diagramas deste pacote. Escolha primeiro o seu diagrama predefinido. Nada foi alterado.
+str		{parent} has no valid default diagram to take this package's diagrams. Create one for it, then choose it. Nothing was changed.	{parent} não tem um diagrama predefinido válido para receber os diagramas deste pacote. Crie um para ele e escolha-o depois. Nada foi alterado.
 str		This element owns {max} comments or more, so its description can't be found. Remove some in the file first.	Este elemento possui {max} ou mais comentários, pelo que não é possível encontrar a sua descrição. Remova primeiro alguns no ficheiro.
 str	refusal	a class	uma classe
 str	refusal	an association class	uma classe de associação

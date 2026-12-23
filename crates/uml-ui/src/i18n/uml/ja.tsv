@@ -99,6 +99,7 @@ str		{diagram} is not one of the diagrams of {package}. Choose one of its own UM
 str		{package} has no UML structure diagram yet, so there is nothing to open. Create a UML structure diagram for it first.	{package} にはまだUML構造図がないため、開くものがありません。先にUML構造図を作成してください。
 str		{parent} has no diagram yet to take this package's diagrams. Create one for it first. Nothing was changed.	{parent} にはこのパッケージの図を受け入れる図がまだありません。先に {parent} の図を作成してください。何も変更されていません。
 str		{parent} has no valid default diagram to take this package's diagrams. Choose its default first. Nothing was changed.	{parent} にはこのパッケージの図を受け入れる有効な既定の図がありません。先に既定の図を選んでください。何も変更されていません。
+str		{parent} has no valid default diagram to take this package's diagrams. Create one for it, then choose it. Nothing was changed.	{parent} にはこのパッケージの図を受け入れる有効な既定の図がありません。{parent} の図を作成し、次にそれを選んでください。何も変更されていません。
 str		This element owns {max} comments or more, so its description can't be found. Remove some in the file first.	この要素は {max} 個以上のコメントを所有しているため、説明を見つけられません。先にファイルでいくつか削除してください。
 str	refusal	a class	クラス
 str	refusal	an association class	関連クラス

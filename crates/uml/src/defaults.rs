@@ -346,28 +346,32 @@ pub fn fault_of_rule(rule: &str) -> Option<BindingFault> {
 /// Why the nested package `pkg` cannot hand its structure diagrams up to `parent`, the package that
 /// takes them as `pkg` is removed (AR-673): `parent`'s default is unsound, or it has no structure
 /// diagram yet, so they would land in a package whose default no one binding gives. Refused about
-/// `ids`, typed as [`Reason::ParentDefaultUnsound`] with `parent`'s name or id and its fault, none
-/// for no diagram yet. None when `pkg` hands up no structure diagram, or `parent`'s default is
+/// `ids`, typed as [`Reason::ParentDefaultUnsound`] with `parent`'s name or id, its fault, none
+/// for no diagram yet, and whether it has a structure diagram of its own to choose. An unsound one
+/// with none is told to make one first, as there is nothing to choose (AR-755). None when `pkg` hands up no structure diagram, or `parent`'s default is
 /// sound; `parent`'s binding and `pkg`'s are judged, never changed.
 pub(crate) fn handoff_problem(store: &Store, pkg: Obj, parent: Obj) -> Option<CommandError> {
     if !archforge_diagram::views_of(store, pkg).0.into_iter().any(|d| is_structure(store, d)) {
         return None;
     }
     let named = name_or_id(store, parent);
+    let own = has_eligible(store, parent);
     let (fault, said) = match resolve(store, parent) {
         Ok(DefaultDiagram::Bound(_) | DefaultDiagram::DoesNotApply) => return None,
         Ok(DefaultDiagram::NoDiagramYet) => (
             None,
             format!("its diagrams cannot move up: {named} has no structure diagram yet to be its default; make one for it with diagram.add first"),
         ),
-        Err(problem) => (
-            Some(fault_of(&problem)),
-            format!(
-                "its diagrams cannot move up: the default diagram of {named} is unsound ({problem}); choose one of its own structure diagrams as its default with uml.package.default.set first"
-            ),
-        ),
+        Err(problem) => {
+            let repair = if own {
+                "choose one of its own structure diagrams as its default with uml.package.default.set first"
+            } else {
+                "it has no structure diagram of its own to choose; make one for it with diagram.add first, then choose that one as its default with uml.package.default.set"
+            };
+            (Some(fault_of(&problem)), format!("its diagrams cannot move up: the default diagram of {named} is unsound ({problem}); {repair}"))
+        }
     };
-    Some(CommandError::about("ids", said).because(Reason::ParentDefaultUnsound { parent: named.into(), fault }))
+    Some(CommandError::about("ids", said).because(Reason::ParentDefaultUnsound { parent: named.into(), fault, own }))
 }
 
 /// The diagram `binding` names when it is a live structure diagram of `owner`, a package; an
