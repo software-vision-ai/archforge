@@ -146,8 +146,9 @@ pub(crate) fn active_diagram(shell: &Shell) -> Option<Obj> {
 }
 
 /// Draws the centre: the tab strip over the canvas or a skill, and over either the last refusal,
-/// a refused step of versions as the toast and anything else as the caption.
-pub fn centre(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) {
+/// a refused step of versions as the toast and anything else as the caption. `held` is the keys
+/// `workspace::show` holds for a dialog; what a dialog opened since then is to have joins them.
+pub(crate) fn centre(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, held: &mut Vec<egui::Event>) {
     if std::mem::take(&mut shell.canvas.reopen_pending)
         && let Some(id) = shell.canvas.active
     {
@@ -156,6 +157,10 @@ pub fn centre(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) {
     let tabs = Rect::from_min_size(r.min, vec2(r.width(), TABS));
     let canvas_rect = Rect::from_min_max(pos2(r.left(), tabs.bottom()), r.max);
     tab_strip(shell, ui, p, tabs);
+    // The strip's + opens New diagram: a key of this very frame is the canvas's no more.
+    if !crate::actions::free(shell) {
+        held.extend(crate::hold_keys(ui.ctx()));
+    }
     let below_path = match shell.canvas.active.filter(|id| shell.session.as_ref().is_some_and(|s| crate::skill_tab::is_skill(s.doc(), *id))) {
         Some(skill) => {
             ui.scope(|ui| {
@@ -496,10 +501,8 @@ fn canvas(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) -> f32 {
         return below + crate::effective_open::offer(shell, ui, p, r, below);
     }
     if let Some(kind) = kind {
-        // It reads the canvas's keys, which are nobody's behind a dialog (AR-1014).
-        let held = if crate::actions::free(shell) { Vec::new() } else { crate::hold_keys(ui.ctx()) };
+        // It reads the canvas's keys, which are nobody's behind a dialog (`workspace::show`).
         shell.cx(|cx| kind.before_draw(cx, ui, r, d));
-        ui.input_mut(|i| i.events.extend(held));
     }
     shell.canvas.zoom_intent = 0.0;
     let view = View { origin: r.min, pan: shell.canvas.pan, zoom: shell.canvas.zoom };
