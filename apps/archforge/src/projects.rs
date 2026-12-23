@@ -6711,6 +6711,127 @@ mod tests {
         assert_eq!(on_disk(host, &path)[1], unread, "the branch whose kinds were not read is not written");
     }
 
+    /// The project at `path`, closed, gets the branches `one` and `other` from `main`, which crossed
+    /// over the class Loose, and `bad` with the two merged as `dolt merge` does it, which nobody but
+    /// Archforge finds fault with. Gives what `main` has.
+    fn merged_badly(host: &Projects, path: &Path) -> Rows {
+        use serde_json::json;
+        let (tables, junctions) = archforge_notations::NOTATIONS.storage();
+        let mut s = archforge_notations::NOTATIONS.new_project_session("Shop", counted_ids()).unwrap();
+        let package = s.execute("uml.package.add", &json!({ "name": "P" })).unwrap().value["id"].clone();
+        let loose = s.execute("uml.class.add", &json!({ "package": package, "name": "Loose" })).unwrap().value["id"].clone();
+        let mut after = |command: &str, p: serde_json::Value| {
+            s.execute(command, &p).unwrap();
+            archforge_mof::rows::snapshot(s.doc(), &tables, &junctions).unwrap()
+        };
+        let named = after("uml.class.set", json!({ "class": loose, "abstract": true }));
+        let first = after("uml.class.set", json!({ "class": loose, "abstract": false }));
+        let gone = after("element.remove", json!({ "ids": [loose] }));
+        let schema = schema(&host.inner).unwrap();
+        closed(host, path, |p| {
+            let run = |branch: &str, statement: &str| p.run_on_branch(branch, statement).unwrap();
+            let save = |on: &str, rows: &Rows| {
+                p.set_current_branch(branch(on));
+                p.write_model(&schema, rows).unwrap();
+                p.commit("A version").unwrap();
+                p.set_current_branch(branch("main"));
+            };
+            let merge = |into: &str, from: &str| {
+                run(into, &format!("CALL DOLT_MERGE('--author', 'Me <me@example.invalid>', '--no-ff', '-m', 'Merged', '{from}')"));
+            };
+            save("main", &first);
+            for (name, clash) in [("one", &gone), ("other", &named)] {
+                run("main", &format!("CALL DOLT_BRANCH('{name}')"));
+                save(name, clash);
+                run(name, &format!("CALL DOLT_BRANCH('{name}-clashes')"));
+                save(name, &first);
+            }
+            for (into, from, rows) in [("one", "other-clashes", &first), ("other", "one-clashes", &gone)] {
+                merge(into, from);
+                save(into, rows);
+            }
+            run("one", "CALL DOLT_BRANCH('bad')");
+            merge("bad", "other");
+            Ok(())
+        });
+        first
+    }
+
+    /// A branch that comes from a bad merge is not opened, switched to or branched from: each says why
+    /// and how to take it back, and nothing changes, the project's other branch included. The same
+    /// when it is `main`, which then does not open at all. The commands followed, it opens.
+    #[test]
+    fn a_bad_merge_is_not_opened_until_it_is_taken_back() {
+        let sandbox = Sandbox::new(None);
+        let (host, path) = (&sandbox.host, sandbox.project());
+        close(host, &path).unwrap();
+        let first = merged_badly(host, &path);
+        let look = |p: &Project| {
+            let names = p.first_on_branch("main", "SELECT CAST(GROUP_CONCAT(CONCAT(name, ' ', hash) ORDER BY name) AS CHAR) FROM dolt_branches");
+            let of = |branch: &str| p.first_on_branch(branch, "SELECT CAST(DOLT_HASHOF_DB('WORKING') AS CHAR)");
+            [names, of("main"), of("bad"), of("one")].into_iter().collect::<Result<Vec<_>, _>>()
+        };
+        let before = closed(host, &path, look);
+        let (one, other) = closed(host, &path, |p| Ok((p.head_of("one")?, p.head_of("other")?)));
+        let commands = |branch: &str| {
+            let kept = &other[..8];
+            format!(
+                "in this order:\ndolt branch kept-{kept} {other}\ndolt --branch={branch} reset --hard {one}\nThen go on with one of these branches"
+            )
+        };
+        let tells = |why: &str, branch: &str| {
+            assert!(why.contains("both had changed Loose. The merge may have lost something.") && why.contains(&commands(branch)), "{why}");
+        };
+        // Left on it, the project opens on `main` and says why.
+        let opened = wait(&host.open_on(&path, Some("bad"))).unwrap();
+        match &opened.notice {
+            Some(BranchNotice::CannotOpen { name, why }) if name == "bad" => tells(why, "bad"),
+            other => panic!("{other:?}"),
+        }
+        assert_eq!((on(host).as_str(), opened.model.as_deref()), ("main", Some(&first)));
+        match wait_for_switch(host, &path, "bad") {
+            Err(SwitchError::Checks(why)) => tells(&why.to_string(), "bad"),
+            other => panic!("{:?}", other.map(|_| ())),
+        }
+        let bad = lock(&host.inner.open)[0].head_of("bad").unwrap();
+        match host.create_branch(&path, branch("from-it"), bad.clone()).recv_timeout(Duration::from_secs(60)).unwrap() {
+            Err(CreateBranchError::Creation(why)) => tells(&why.to_string(), "bad"),
+            other => panic!("{:?}", other.map(|_| ())),
+        }
+        assert_eq!(on(host), "main");
+        close(host, &path).unwrap();
+        assert_eq!(closed(host, &path, look), before, "something changed");
+
+        // `main` moves forward to it: the project does not open, wherever it was left.
+        closed(host, &path, |p| p.run_on_branch("main", "CALL DOLT_MERGE('bad')"));
+        let before = closed(host, &path, look);
+        assert!(before[0].contains(&format!("main {bad}")), "{before:?}");
+        for stored in [None, Some("main"), Some("bad")] {
+            match wait(&host.open_on(&path, stored)) {
+                Err(CreateError::Failed { detail }) => tells(&detail, "main"),
+                other => panic!("{stored:?}: {:?}", other.map(|_| ())),
+            }
+            assert_eq!(open_paths(host), Vec::<PathBuf>::new(), "{stored:?}");
+        }
+        assert_eq!(closed(host, &path, look), before, "something changed");
+
+        // Taken back, it opens with what was there. A merge made while it is open is found when it is
+        // asked for once more.
+        closed(host, &path, |p| {
+            p.run_on_branch("main", &format!("CALL DOLT_BRANCH('kept-{}', '{other}')", &other[..8]))?;
+            p.run_on_branch("main", &format!("CALL DOLT_RESET('--hard', '{one}')"))
+        });
+        assert_eq!(wait(&host.open(&path)).unwrap().model.as_deref(), Some(&first));
+        lock(&host.inner.open)[0].run_on_branch("main", "CALL DOLT_MERGE('bad')").unwrap();
+        match wait(&host.open(&path)) {
+            Err(CreateError::Failed { detail }) => {
+                assert!(detail.contains("had changed Loose.") && detail.contains(&format!("\ndolt --branch=main reset --hard {one}\n")), "{detail}");
+                assert!(detail.contains(&format!("The version {other} is already on the branch kept-{}.", &other[..8])), "{detail}");
+            }
+            other => panic!("{:?}", other.map(|_| ())),
+        }
+    }
+
     /// A model's rows: a project with a package `Sales` and a UML structure diagram of it.
     fn structure_diagram() -> Rows {
         let mut s = archforge_notations::NOTATIONS.new_project_session("Commerce platform", counted_ids()).unwrap();
