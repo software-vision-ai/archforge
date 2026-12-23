@@ -10,8 +10,9 @@ never depends on it.
 **Binding rules.** A name follows `archforge-names`. A creation validates first, keeps a marker
 file until it is finished, and undoes itself on failure, removing the new folder only while it is
 still the one it made (same identity, marker or empty). A folder from elsewhere is never trusted:
-others may not write to it, its own `.dolt` may hold nothing but a server lock, and its settings are
-read with a cap on rows, keys and values; anything unexpected is refused, never changed.
+others may not write to it, its own `.dolt` may hold nothing but a server lock and Dolt's folder
+`tmp` with Dolt's own temporary files, and its settings are read with a cap on rows, keys and
+values; anything unexpected is refused, never changed.
 
 
 The model's tables are the notations' generated storage, composed by `archforge-notations`;

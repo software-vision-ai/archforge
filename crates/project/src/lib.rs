@@ -26,6 +26,7 @@ mod time;
 mod versions;
 mod writing;
 
+use std::fs::FileType;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -534,8 +535,14 @@ fn private(_path: &Path) -> Result<(), Error> {
     Ok(())
 }
 
-/// The project folder's own `.dolt` may hold only the lock a server leaves; anything else, such as
-/// a `config.json` with server settings, is refused, as is a `.dolt` that is a link or a file.
+/// The project folder's own `.dolt` may hold only what Dolt's server leaves there: its lock, and
+/// the folder `tmp` with nothing in it but Dolt's own temporary files. Anything else, such as a
+/// `config.json` with server settings, is refused, as is a `.dolt` that is a link or a file.
+///
+/// Dolt makes `.dolt/tmp` at its first write, to try whether it can move a file there from the
+/// system's temporary folder. Where it cannot, since that folder is on another disk, it keeps its
+/// temporary files in `.dolt/tmp` and never removes the folder. Where it can, it removes the folder
+/// again, unless it is killed just then.
 fn own_dot_dolt(path: &Path) -> Result<(), Error> {
     let dot = path.join(".dolt");
     let foreign = |entry: String| Error::Foreign { path: path.to_path_buf(), entry };
@@ -547,16 +554,50 @@ fn own_dot_dolt(path: &Path) -> Result<(), Error> {
     if !meta.is_dir() || meta.file_type().is_symlink() {
         return Err(foreign(".dolt is not a folder".into()));
     }
-    let entries = std::fs::read_dir(&dot).map_err(|e| Error::io("cannot read", &dot, e))?;
-    for e in entries {
-        let e = e.map_err(|e| Error::io("cannot read", &dot, e))?;
-        let name = e.file_name().to_string_lossy().into_owned();
-        let plain = std::fs::symlink_metadata(e.path()).is_ok_and(|m| m.is_file());
-        if name != "sql-server.info" || !plain {
-            return Err(foreign(format!(".dolt/{name}")));
-        }
+    let left = |name: &str, kind: FileType| match name {
+        "sql-server.info" => kind.is_file(),
+        "tmp" => kind.is_dir(),
+        _ => false,
+    };
+    if let Some(name) = stranger(&dot, left)? {
+        return Err(foreign(format!(".dolt/{name}")));
+    }
+    if let Some(name) = stranger(&dot.join("tmp"), |name, kind| kind.is_file() && dolts_temporary_file(name))? {
+        return Err(foreign(format!(".dolt/tmp/{name}")));
     }
     Ok(())
+}
+
+/// Whether Dolt's server leaves a file of this name in `.dolt/tmp` when it is killed: `testfile`
+/// while it tries the move, `buffered_file_byte_sink_<number>` inside a garbage collection,
+/// `key_file_<number>` while it sorts a large index. A server that stops politely removes its own,
+/// and none removes another's. Measured with dolt 2.9.0; the source is the same since 2.6.0.
+fn dolts_temporary_file(name: &str) -> bool {
+    let number = name.strip_prefix("buffered_file_byte_sink_").or_else(|| name.strip_prefix("key_file_"));
+    name == "testfile" || number.is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// The first entry of `folder` that is not `known` by its name and by what it is itself, a link
+/// not followed. What is gone by the time it is read is no stranger, the folder included: a server
+/// left by a crash may be stopping just then.
+fn stranger(folder: &Path, known: impl Fn(&str, FileType) -> bool) -> Result<Option<String>, Error> {
+    let gone = |e: &std::io::Error| e.kind() == std::io::ErrorKind::NotFound;
+    let entries = match std::fs::read_dir(folder) {
+        Ok(entries) => entries,
+        Err(e) if gone(&e) => return Ok(None),
+        Err(e) => return Err(Error::io("cannot read", folder, e)),
+    };
+    for entry in entries {
+        let entry = entry.map_err(|e| Error::io("cannot read", folder, e))?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        match entry.file_type() {
+            Ok(kind) if known(&name, kind) => {}
+            Err(e) if gone(&e) => {}
+            Ok(_) => return Ok(Some(name)),
+            Err(e) => return Err(Error::io("cannot read", entry.path(), e)),
+        }
+    }
+    Ok(None)
 }
 
 #[cfg(test)]
