@@ -49,6 +49,7 @@ pub mod model_menu;
 pub mod model_words;
 pub mod new_project;
 mod notation_ui;
+mod open_requests;
 pub mod panels;
 pub mod problems;
 mod project_search;
@@ -2364,6 +2365,7 @@ impl Shell {
     pub fn ui(&mut self, ui: &mut egui::Ui) {
         self.registry.begin_frame();
         field_keys::install(ui.ctx());
+        open_requests::install(ui.ctx());
         // Escape closes About before the window behind it is drawn, so no editor there reads it.
         support::dismiss_key(self, ui.ctx());
         let menu_was_open = self.menu_bar.open.is_some();

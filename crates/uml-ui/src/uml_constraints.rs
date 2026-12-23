@@ -342,6 +342,7 @@ fn refusal_box(paint: &egui::Painter, p: &Palette, at: egui::Pos2, width: f32, w
 
 /// The constraint editor card; gives the y under it.
 fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) -> f32 {
+    let own = cx.registry.drawn();
     let paint = ui.painter().clone();
     let width = (r.width() - 2.0 * PAD).max(0.0);
     let Some(mut edit) = uml(cx.notation_states).and_then(|uml| uml.constraint.clone()) else { return y };
@@ -505,7 +506,7 @@ fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) -> f32 
         uml.constraint = Some(edit.clone());
     }
     // Enter in the name writes; in the expression it is a new line.
-    if cancel || (cx.panels.menu.is_none() && ui.input(|i| i.key_pressed(egui::Key::Escape))) {
+    if cancel || archforge_shell_api::panels::escape_gives_up(cx, ui, own) {
         if let Some(uml) = uml_mut(cx.notation_states) {
             uml.constraint = None;
         }

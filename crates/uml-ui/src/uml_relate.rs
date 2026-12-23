@@ -1858,6 +1858,7 @@ fn end_modifiers(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y: f
     let left = r.left() + PAD;
     let right = left + half + 8.0;
     let key = format!("workspace.properties.end.{i}");
+    let own = cx.registry.drawn();
     let before = edit.modifiers[i].clone();
     let refused = edit.modifier_refused[i].clone();
     let under = |paint: &egui::Painter, y: f32, fields: &[&str]| -> f32 {
@@ -1995,13 +1996,9 @@ fn end_modifiers(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y: f
     }
     let edited = edit.modifiers[i] != edit.written_modifiers[i];
     // Escape goes to these Modifiers when one of their controls held the keyboard as the frame
-    // began (the toolkit has let go of the Default field by now), or with none holding it.
-    let own = ["default", "static", "derived", "read-only", "ordered", "unique", "subsets", "redefines", "cancel", "apply"];
-    let theirs = match archforge_shell_api::panels::keys_at_start(ui) {
-        Some(f) => own.iter().any(|c| f == archforge_shell_api::widgets::egui_id(&format!("{key}.{c}"))),
-        None => edit.escape_target() == Some(i),
-    };
-    let escape = edited && theirs && cx.panels.menu.is_none() && ui.input(|inp| inp.key_pressed(egui::Key::Escape));
+    // began, or, with none holding it, when they are the end's it would give up.
+    let held = archforge_shell_api::panels::keys_at_start(ui).is_some();
+    let escape = edited && (held || edit.escape_target() == Some(i)) && archforge_shell_api::panels::escape_gives_up(cx, ui, own);
     let asked = if cancel || escape {
         Asked::Cancel
     } else if apply || enter {

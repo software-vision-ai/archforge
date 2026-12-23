@@ -389,7 +389,6 @@ fn select(
     let name = format!("{label}, {value}");
     let (egui_id, filter) = (widgets::egui_id(id), egui::EventFilter { escape: open, ..Default::default() });
     ui.ctx().accesskit_node_builder(egui_id, |node| {
-        node.set_role(Role::ComboBox);
         node.set_label(name);
         node.set_expanded(open);
     });

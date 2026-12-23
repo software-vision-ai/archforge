@@ -2386,13 +2386,13 @@ fn a_screen_reader_hears_the_box_and_the_row_reached() {
         let node = node.accesskit_node();
         (node.role(), node.data().is_expanded(), node.data().active_descendant())
     };
-    assert_eq!(state(&h), (egui::accesskit::Role::ComboBox, Some(false), None));
+    assert_eq!(state(&h), (egui::accesskit::Role::Button, Some(false), None));
     press(&mut h, &at(&made, "owner", "value.0"));
     types(&mut h, "ann");
     let ann = h.get_by_label("ann : Employee").accesskit_node().data().is_selected();
     assert_eq!(ann, None, "reached, it is not the value yet");
     let (role, open, reached) = state(&h);
-    assert_eq!((role, open), (egui::accesskit::Role::ComboBox, Some(true)));
+    assert_eq!((role, open), (egui::accesskit::Role::Button, Some(true)));
     let row = archforge_shell_api::panels::menu_row_id(&at(&made, "owner", "value.0"), (&made["ann"].to_string(), ""), 0);
     assert_eq!(reached, Some(row.accesskit_id()));
 }

@@ -16,6 +16,8 @@ Manual: `docs/manual/03-workspace.md`, `docs/manual/09-versions.md`.
 - SR-7: a command that would make a second of what may exist once is refused, so the project saves
   and opens again.
 - SR-8: elements nested deeper than a project opens are refused, so the project saves and opens again.
+- SR-9: a project opens again with what Dolt leaves in the project's own `.dolt`, such as its folder
+  `tmp`, and is refused with anything else in there.
 
 ## How to get to it (user POV)
 
@@ -70,6 +72,13 @@ structure-diagrams batch; the diagram's id at hand as `D`.
   the id of the one before as `parent`. The 256th is refused: "an element would lie more than 256
   levels deep". So is moving a package that holds another into the 254th with
   `$V exec uml.package.move`. Save, close and reopen as above: the 255 packages are there.
+- What Dolt leaves (SR-9): with the project closed, look into its own `.dolt`, the one beside the
+  folder `project` and not the one inside it. Dolt leaves the folder `tmp` there when the project is
+  on another disk than the system's temporary folder. Where it is missing, make it, with
+  `mkdir -p "<project folder>/.dolt/tmp"`. Reopen, compare and close as above, twice: equal is PASS.
+  Then put a file in, with `touch "<project folder>/.dolt/tmp/notes.txt"`, and click the project's
+  row: it stays closed, and the card says "its .dolt is not as Dolt leaves it (.dolt/tmp/notes.txt)".
+  Remove the file: the project opens again.
 
 ## Gotchas
 

@@ -1092,12 +1092,13 @@ pub(crate) fn segmented(
         let r = Rect::from_min_size(pos2(x, at.y + 2.0), vec2(w, 24.0));
         x += w + 2.0;
         let on = live.get(i).copied().unwrap_or(false);
-        let mut resp = control(shell, ui, ids.get(i).copied().unwrap_or_default(), "option", r, on);
+        let mut resp = control(shell, ui, ids.get(i).copied().unwrap_or_default(), "radio", r, on);
         let hover = hovers.get(i).copied().flatten();
         if let Some(h) = hover {
             resp = resp.on_hover_text(h);
         }
         let resp = widgets::name_control(resp, label, (!on).then(|| hover.unwrap_or_default()));
+        widgets::say_on(&resp, i == chosen);
         if i == chosen {
             paint.rect_filled(r, 5.0, p.surface);
             paint.rect_stroke(r, 5.0, Stroke::new(1.0, p.border), StrokeKind::Inside);

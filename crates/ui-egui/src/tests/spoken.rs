@@ -105,7 +105,7 @@ fn home_says_its_texts_and_what_its_controls_are() {
         }
         for (id, is) in [
             ("strip.theme", Role::Button),
-            ("strip.home", Role::Button),
+            ("strip.home", Role::Tab),
             ("home.start.new-project", Role::Button),
             ("home.recent.0", Role::Row),
             ("home.footer.help", Role::Link),
@@ -116,6 +116,60 @@ fn home_says_its_texts_and_what_its_controls_are() {
         }
         let (_, _, line) = said(&h, "home.recent.0").unwrap();
         assert!(line.contains("Archforge") && line.contains("ago"), "{theme:?}: where it is and when it was opened: {line}");
+    });
+}
+
+/// What a screen reader says a recorded control is, and whether it is on.
+fn state_of(h: &Harness<'static, Shell>, id: &str) -> Option<(egui::accesskit::Role, bool)> {
+    use egui_kittest::kittest::NodeT as _;
+    let id = crate::widgets::egui_id(id).accesskit_id();
+    let node = h.root().children_recursive().find(|n| n.accesskit_node().locate().0 == id)?.accesskit_node();
+    let on = node.is_selected().or_else(|| node.toggled().map(|t| t == egui::accesskit::Toggled::True))?;
+    Some((node.role(), on))
+}
+
+/// A tab says whether it is the one shown, a switch whether it is on and a choice whether it is the
+/// one made, and says otherwise once another is picked. In light and dark (AR-1021).
+#[test]
+fn tabs_switches_and_choices_say_whether_they_are_on() {
+    use egui::accesskit::Role::{Button, RadioButton, Switch, Tab};
+    in_both_appearances(|theme| {
+        let (mut h, _customer, diagram) = diagram_harness();
+        h.state_mut().state.theme = theme;
+        h.run();
+        let tab = format!("workspace.tabs.{diagram}");
+        for (id, is) in [
+            ("workspace.header.home", (Tab, false)),
+            ("workspace.header.project.0", (Tab, true)),
+            ("workspace.explorers.models", (Tab, true)),
+            ("workspace.explorers.diagrams", (Tab, false)),
+            (tab.as_str(), (Tab, true)),
+            ("workspace.tools.select", (Button, true)),
+            ("workspace.tools.pan", (Button, false)),
+        ] {
+            assert_eq!(state_of(&h, id), Some(is), "{theme:?}: {id}");
+        }
+        let grid = h.state().canvas.grid;
+        assert_eq!(state_of(&h, "workspace.tools.grid"), Some((Switch, grid)), "{theme:?}");
+        for id in ["workspace.tools.grid", "workspace.tools.pan", "workspace.explorers.diagrams"] {
+            click_id(&mut h, id);
+        }
+        for (id, is) in [
+            ("workspace.tools.grid", (Switch, !grid)),
+            ("workspace.tools.select", (Button, false)),
+            ("workspace.tools.pan", (Button, true)),
+            ("workspace.explorers.models", (Tab, false)),
+            ("workspace.explorers.diagrams", (Tab, true)),
+        ] {
+            assert_eq!(state_of(&h, id), Some(is), "{theme:?}: {id} once clicked");
+        }
+        click_id(&mut h, "workspace.header.home");
+        for (view, list) in [(crate::state::RecentView::List, true), (crate::state::RecentView::Gallery, false)] {
+            h.state_mut().state.recent_view = view;
+            h.run();
+            assert_eq!(state_of(&h, "home.recent.list"), Some((RadioButton, list)), "{theme:?}");
+            assert_eq!(state_of(&h, "home.recent.grid"), Some((RadioButton, !list)), "{theme:?}");
+        }
     });
 }
 

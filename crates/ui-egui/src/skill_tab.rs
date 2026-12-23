@@ -299,7 +299,8 @@ pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, id: Uuid
     {
         let half = Rect::from_min_size(pos2(switch.left() + 2.0 + n as f32 * 36.0, switch.top() + 2.0), vec2(36.0, 26.0));
         let on = preview == (n == 1);
-        let resp = control(shell, ui, &format!("workspace.skill.{key}"), "toggle", half, true).on_hover_text(tr(word));
+        let resp = control(shell, ui, &format!("workspace.skill.{key}"), "radio", half, true).on_hover_text(tr(word));
+        crate::widgets::say_on(&resp, on);
         if on {
             paint.rect_filled(half, 6.0, p.surface);
             paint.rect_stroke(half, 6.0, Stroke::new(1.0, p.border), StrokeKind::Inside);
@@ -511,7 +512,7 @@ pub(crate) fn link_card(shell: &mut Shell, ui: &egui::Ui, p: &Palette, page: Rec
     let (cancel, open) = area.inner;
     if open {
         Some(true)
-    } else if cancel || ui.input(|inp| inp.key_pressed(egui::Key::Escape)) {
+    } else if cancel || ui.input_mut(|inp| inp.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
         Some(false)
     } else {
         None

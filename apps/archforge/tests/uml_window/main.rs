@@ -32,6 +32,7 @@ mod canvas;
 mod chat;
 mod edit_menu;
 mod effective;
+mod escape;
 mod large_snapshot;
 mod links;
 mod model_menu;

@@ -596,6 +596,7 @@ pub(crate) fn applied_section(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: R
 /// for uses closes the editor and shows the refusal under the rows (F6). Gives the y under it.
 #[allow(clippy::too_many_arguments, reason = "an editor is drawn for its package and profile")]
 fn unapply_editor(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, left: f32, y: f32, width: f32, package: Uuid, profile: Uuid, label: &str) -> f32 {
+    let own = cx.registry.drawn();
     let paint = ui.painter().clone();
     let card = Rect::from_min_size(pos2(left, y + 4.0), vec2(width, 12.0 + FIELD + 12.0));
     paint.rect_filled(card, 8.0, p.surface);
@@ -618,7 +619,7 @@ fn unapply_editor(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, left: f32, y: f32, w
     if let Some(e) = uml_mut(cx.notation_states).and_then(|uml| uml.profile_edit.as_mut()) {
         e.opened = false;
     }
-    if cancel || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+    if cancel || archforge_shell_api::panels::escape_gives_up(cx, ui, own) {
         if let Some(uml) = uml_mut(cx.notation_states) {
             uml.profile_edit = None;
         }
@@ -849,6 +850,7 @@ pub(crate) fn stereotype_body(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: R
 /// it, Cancel and Apply. Gives the y under it.
 #[allow(clippy::too_many_arguments, reason = "an editor is drawn for its stereotype and its row")]
 fn extension_editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, left: f32, y: f32, width: f32, s: Uuid, extended: &[String]) -> f32 {
+    let own = cx.registry.drawn();
     let Some(mut edit) = uml(cx.notation_states).and_then(|uml| uml.profile_edit.clone()) else { return y };
     let paint = ui.painter().clone();
     let background = paint.add(egui::Shape::Noop);
@@ -897,7 +899,7 @@ fn extension_editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, left: f32, y: 
         uml.profile_edit = Some(edit.clone());
     }
     let target = edit.target.clone().unwrap_or_default();
-    if cancel || (cx.panels.menu.is_none() && ui.input(|i| i.key_pressed(egui::Key::Escape))) {
+    if cancel || archforge_shell_api::panels::escape_gives_up(cx, ui, own) {
         if let Some(uml) = uml_mut(cx.notation_states) {
             uml.profile_edit = None;
         }

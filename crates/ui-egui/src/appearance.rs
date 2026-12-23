@@ -234,8 +234,9 @@ fn routing_row(shell: &mut Shell, ui: &egui::Ui, p: &Palette, at: Pos2, width: f
     let mut picked = None;
     for (i, (literal, key, icon, hint)) in options.into_iter().enumerate() {
         let b = Rect::from_min_size(at + vec2(i as f32 * (w + 6.0), 19.0), vec2(w, FIELD));
-        let resp = control(shell, ui, &format!("workspace.appearance.routing.{key}"), "toggle", b, true).on_hover_text(hint);
+        let resp = control(shell, ui, &format!("workspace.appearance.routing.{key}"), "radio", b, true).on_hover_text(hint);
         let on = current.is_some_and(|(r, _)| r == literal);
+        crate::widgets::say_on(&resp, on);
         paint.rect_filled(b, 6.0, if on { p.accent_tint } else { p.field });
         if on {
             paint.rect_stroke(b, 6.0, Stroke::new(1.0, p.accent), StrokeKind::Inside);
@@ -260,7 +261,9 @@ fn routing_row(shell: &mut Shell, ui: &egui::Ui, p: &Palette, at: Pos2, width: f
         paint.rect_filled(sw, 10.0, if avoid { p.accent_fill } else { p.border });
         let knob = if avoid { sw.right_center() - vec2(10.0, 0.0) } else { sw.left_center() + vec2(10.0, 0.0) };
         paint.circle_filled(knob, 8.0, p.surface);
-        if control(shell, ui, "workspace.appearance.routing.avoid", "toggle", sw, true).on_hover_text(tr("Route around tables")).clicked() {
+        let resp = control(shell, ui, "workspace.appearance.routing.avoid", "toggle", sw, true).on_hover_text(tr("Route around tables"));
+        crate::widgets::say_on(&resp, avoid);
+        if resp.clicked() {
             restyle(shell, targets, |params| {
                 params["routing"] = json!(ROUTINGS[2]);
                 params["avoid"] = json!(!avoid);
@@ -440,12 +443,15 @@ fn swatches(
             Swatch::Preset(c) => (format!("workspace.appearance.{}.{}", group.key(), i - 1), (*c).to_string()),
             Swatch::Own => (format!("workspace.appearance.{}.own", group.key()), tr("Your own colour")),
         };
-        let resp = control(shell, ui, &id, "swatch", b, true).on_hover_text(hint);
+        // Your own colour opens the picker, so it stays a button.
+        let kind = if matches!(swatch, Swatch::Own) { "swatch" } else { "radio" };
+        let resp = control(shell, ui, &id, kind, b, true).on_hover_text(hint);
         let on = match swatch {
             Swatch::Diagram => current == Some(None),
             Swatch::Preset(c) => current == Some(colour(c)),
             Swatch::Own => matches!(current, Some(Some(_))) && !preset,
         };
+        crate::widgets::say_on(&resp, on);
         if on {
             paint.circle_stroke(b.center(), 15.0, Stroke::new(2.0, p.accent));
         } else if resp.hovered() {
@@ -508,8 +514,9 @@ fn widths(shell: &mut Shell, ui: &egui::Ui, p: &Palette, at: Pos2, width: f32, k
     let mut picked = None;
     for (i, line) in WIDTHS.iter().enumerate() {
         let b = Rect::from_min_size(at + vec2(i as f32 * (w + 6.0), 19.0), vec2(w, FIELD));
-        let resp = control(shell, ui, &format!("workspace.appearance.{key}-width.{i}"), "toggle", b, true).on_hover_text(format!("{line}"));
+        let resp = control(shell, ui, &format!("workspace.appearance.{key}-width.{i}"), "radio", b, true).on_hover_text(format!("{line}"));
         let on = current == Some(*line);
+        crate::widgets::say_on(&resp, on);
         paint.rect_filled(b, 6.0, if on { p.accent_tint } else { p.field });
         if on {
             paint.rect_stroke(b, 6.0, Stroke::new(1.0, p.accent), StrokeKind::Inside);

@@ -355,14 +355,19 @@ impl NotationState for UmlState {
 
     /// A member typed in place on its card, the menu of generalization lines or of an n-ary
     /// association, the menu of the links a drawing may make, the chooser of a new dependency's
-    /// supplier, or the conversion review.
-    fn holds_keys(&self) -> bool {
-        self.inline.is_some()
-            || self.line_menu.is_some()
-            || self.nary_menu.is_some()
-            || matches!(self.link, Some(crate::uml_link_draw::Linking::Choosing { .. }))
-            || self.supplier.is_some()
-            || self.convert.is_some()
+    /// supplier, and the conversion review.
+    fn holding_keys(&self) -> usize {
+        [
+            self.inline.is_some(),
+            self.line_menu.is_some(),
+            self.nary_menu.is_some(),
+            matches!(self.link, Some(crate::uml_link_draw::Linking::Choosing { .. })),
+            self.supplier.is_some(),
+            self.convert.is_some(),
+        ]
+        .into_iter()
+        .filter(|open| *open)
+        .count()
     }
 
     /// The conversion review (402-N4).

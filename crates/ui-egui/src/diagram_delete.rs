@@ -445,13 +445,12 @@ fn body(
             };
             let label = tr("Replacement");
             field = shell.cx(|cx| archforge_shell_api::panels::select_field_cx(cx, ui, p, at(select_at), inner_w, &select, &label, &value, MENU));
-            // Ringed while it holds the keyboard or its menu is open, as the shared select is; a
-            // combo box to a screen reader, open or shut with its menu.
+            // Ringed while it holds the keyboard or its menu is open, as the shared select is; it is
+            // open or shut with its menu to a screen reader.
             if menu_open || ui.memory(|m| m.has_focus(widgets::egui_id(&select))) {
                 paint.rect_stroke(field, 6.0, Stroke::new(1.0, p.focus), StrokeKind::Inside);
             }
             ui.ctx().accesskit_node_builder(widgets::egui_id(&select), |node| {
-                node.set_role(egui::accesskit::Role::ComboBox);
                 node.set_expanded(menu_open);
             });
             let take = shell.diagrams.delete.as_mut().is_some_and(|d| std::mem::take(&mut d.opened));

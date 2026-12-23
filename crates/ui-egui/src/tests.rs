@@ -12715,8 +12715,8 @@ impl archforge_shell_api::notation_ui::NotationState for SketchState {
         self.card || self.drawing
     }
     /// While its menu is open on the canvas.
-    fn holds_keys(&self) -> bool {
-        self.menu
+    fn holding_keys(&self) -> usize {
+        usize::from(self.menu)
     }
 }
 

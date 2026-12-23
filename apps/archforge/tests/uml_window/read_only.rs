@@ -113,9 +113,9 @@ fn a_selected_node_has_no_corners_while_a_version_shows() {
 fn the_tools_that_draw_are_said_as_off_while_a_version_shows() {
     use archforge_ui_egui::testing::{off_words, said, unnamed};
     in_both(viewing, |mut h, _rig, _host| {
-        let tools = ["workspace.tools.classifier", "workspace.tools.package", "workspace.tools.relationship"];
+        let tools = ["classifier", "package", "relationship", "note", "link"].map(|t| format!("workspace.tools.{t}"));
         let why = off_words(h.state());
-        let names = tools.map(|id| {
+        let names = tools.each_ref().map(|id| {
             let (name, off, said_why) = said(&h, id).unwrap_or_else(|| panic!("{id}: a screen reader does not find it"));
             assert_eq!((off, &said_why), (true, &why), "{id}, {name}");
             name
@@ -123,7 +123,7 @@ fn the_tools_that_draw_are_said_as_off_while_a_version_shows() {
         assert_eq!(unnamed(&h), Vec::<String>::new());
         h.state_mut().back_to_current_work();
         h.run_steps(3);
-        for (id, name) in tools.into_iter().zip(names) {
+        for (id, name) in tools.iter().zip(names) {
             assert_eq!(said(&h, id).map(|(name, off, _)| (name, off)), Some((name, false)), "{id}");
         }
     });
