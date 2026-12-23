@@ -2416,6 +2416,7 @@ impl Shell {
         edit_menu::note(self, ui.ctx());
         edit_menu::keep_text_selected(self, ui.ctx());
         menu_bar::say_row(self, ui.ctx());
+        widgets::unveiled(ui.ctx());
         widgets::place_recorded(ui.ctx(), &self.registry);
         // A project shown in this frame (made, opened or recalled from its tab) gets its model on
         // the next: that frame is asked for now, not left to the pointer's next move.

@@ -5,7 +5,7 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use egui::{Key, Rect, Sense, Stroke, StrokeKind, pos2, vec2};
+use egui::{Key, Rect, Stroke, StrokeKind, pos2, vec2};
 
 use crate::chat_words::date_and_time;
 use crate::close_ask::{Ask, Due, due};
@@ -138,7 +138,7 @@ pub(crate) fn show(shell: &mut Shell, ui: &mut egui::Ui, confirm: Confirm) {
     area.order(egui::Order::Foreground).fixed_pos(window.min).show(ui.ctx(), |ui| {
         ui.set_clip_rect(window);
         ui.painter().rect_filled(window, 0.0, p.scrim);
-        widgets::unspoken(ui.interact(window, widgets::egui_id("restore-ask.veil"), Sense::click_and_drag()));
+        widgets::veil(ui, window, widgets::egui_id("restore-ask.veil"));
         (restore, close) = card(shell, ui, &p, window, &title, &confirm);
         close |= ui.input_mut(|i| crate::actions::take_alone(i, Key::Escape));
     });

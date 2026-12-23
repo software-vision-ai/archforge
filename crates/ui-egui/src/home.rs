@@ -295,7 +295,7 @@ pub(crate) fn title_strip(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect
     paint.rect_filled(r, 0.0, p.title_strip);
     if shell.top_inset > 0.0 {
         // Moving the window is the window's own business, which a screen reader does by itself.
-        let drag = widgets::unspoken(ui.interact(r, ui.scope_id().with("home.title-drag"), Sense::click_and_drag()));
+        let drag = widgets::catch(ui, r, ui.scope_id().with("home.title-drag"));
         if drag.drag_started() {
             ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
         }

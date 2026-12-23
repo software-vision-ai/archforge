@@ -86,7 +86,9 @@ pub fn said(h: &Harness<'static, Shell>, id: &str) -> Option<(String, bool, Stri
 /// The controls of the last frame that a screen reader finds and cannot say, each by its automation
 /// id, or by its role and place where the shell records none: what takes the focus or a click in the
 /// accessibility tree, or is recorded and in it, and has no name. What has a name, or is recorded, and
-/// no place on the screen is among them too: a screen reader finds nothing under the pointer there.
+/// no place on the screen is among them too: a screen reader finds nothing under the pointer there;
+/// and what takes the focus while it is kept from a screen reader, as a dialog's veil, where Tab would
+/// stop on nothing.
 ///
 /// Three things without a name are none of these: a surface the shell keeps from a screen reader, such
 /// as a dialog's veil ([`widgets::unspoken`]), as long as it is no recorded control; the toolkit's own
@@ -106,6 +108,10 @@ pub fn unnamed(h: &Harness<'static, Shell>) -> Vec<String> {
         if !node.is_hidden() && data.bounds().is_none() && (id.is_some() || name_of(&node).is_some()) {
             let what = id.map_or_else(|| format!("{:?} {:?}", node.role(), name_of(&node).unwrap_or_default()), |id| (*id).to_string());
             found.push(format!("{what}, nowhere on the screen"));
+        }
+        if node.is_hidden() && data.supports_action(Action::Focus) {
+            let what = id.map_or_else(|| format!("{:?} at {:?}", node.role(), data.bounds()), |id| (*id).to_string());
+            found.push(format!("{what}, which takes the focus unseen"));
         }
         if (id.is_none() && !reached) || name_of(&node).is_some() || node.role() == Role::ScrollBar || empty_text {
             continue;

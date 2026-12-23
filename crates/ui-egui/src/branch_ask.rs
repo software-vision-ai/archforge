@@ -7,7 +7,7 @@
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, TryRecvError};
 
-use egui::{Key, Rect, Sense, Stroke, StrokeKind, pos2, vec2};
+use egui::{Key, Rect, Stroke, StrokeKind, pos2, vec2};
 
 use crate::close_ask::Ask;
 use crate::i18n::{fmt, tr, trn};
@@ -288,9 +288,8 @@ pub(crate) fn show(shell: &mut Shell, ui: &mut egui::Ui, mut naming: Naming) {
     let area = egui::Area::new(widgets::egui_id("branch-ask")).role(egui::accesskit::Role::Dialog).accessible_name(title.as_str());
     area.order(egui::Order::Foreground).fixed_pos(window.min).show(ui.ctx(), |ui| {
         ui.set_clip_rect(window);
-        ui.ctx().memory_mut(|m| m.set_modal_layer(ui.layer_id()));
         ui.painter().rect_filled(window, 0.0, p.scrim);
-        widgets::unspoken(ui.interact(window, widgets::egui_id("branch-ask.veil"), Sense::click_and_drag()));
+        widgets::veil(ui, window, widgets::egui_id("branch-ask.veil"));
         let (renaming, unsettled) = (naming.renaming.clone(), naming.unsettled.clone());
         let name = |text: &str| checked(host.as_ref(), &listed, (renaming.as_ref(), unsettled.as_ref()), text);
         (asked, close) = match naming.deleting.clone() {

@@ -138,11 +138,12 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
     let window = ui.ctx().content_rect();
     let mut close = false;
     let mut copy = false;
-    egui::Area::new(widgets::egui_id("generate")).order(egui::Order::Foreground).fixed_pos(window.min).show(ui.ctx(), |ui| {
+    let area = egui::Area::new(widgets::egui_id("generate")).role(egui::accesskit::Role::Dialog).accessible_name(tr("Generate"));
+    area.order(egui::Order::Foreground).fixed_pos(window.min).show(ui.ctx(), |ui| {
         ui.set_clip_rect(window);
         let paint = ui.painter().clone();
         paint.rect_filled(window, 0.0, p.scrim);
-        widgets::unspoken(ui.interact(window, widgets::egui_id("generate.veil"), Sense::click_and_drag()));
+        widgets::veil(ui, window, widgets::egui_id("generate.veil"));
         // The overlay spans the window, so the pointer is over it anywhere: the body's wheel
         // scrolling looks for its layer under the pointer.
         ui.advance_cursor_after_rect(window);

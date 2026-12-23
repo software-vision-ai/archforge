@@ -166,3 +166,72 @@ fn the_save_version_dialog_is_said_as_a_dialog_with_its_name() {
         all_named(&h, "Save version");
     });
 }
+
+/// One of the shell's dialogs: the title it shows, and how it is opened over a workspace.
+type Opens = (&'static str, &'static dyn Fn(&mut Shell));
+
+/// The shell's dialogs that had no name (AR-1014).
+const DIALOGS: [Opens; 8] = {
+    use crate::diagrams::{NewDiagram, Step};
+    [
+        ("About Archforge", &crate::support::open),
+        ("Settings", &crate::settings::open),
+        ("New project", &crate::new_project::open),
+        ("Generate", &Shell::open_generate),
+        ("Save the changes to Commerce platform?", &|s| {
+            s.ask = Some(crate::close_ask::Ask::Unsaved { path: s.project.as_ref().unwrap().path.clone() });
+        }),
+        ("Delete Customer from the model?", &|s| {
+            s.explorer.delete = Some(crate::explorer::Delete { name: "Customer".into(), ..Default::default() });
+        }),
+        ("New diagram", &|s| {
+            let step = Step::Kind;
+            s.diagrams.new =
+                Some(NewDiagram { step, name: "".into(), kind: SKETCH, ty: None, owner: None, menu: None, refused: None, opened: false });
+        }),
+        ("Delete Sales?", &|s| {
+            let session = s.session.as_mut().unwrap();
+            let mut run = |cmd: &str, p: serde_json::Value| session.execute(cmd, &p).unwrap().value["id"].as_str().unwrap().to_string();
+            let package = run("sketch.package.add", serde_json::json!({ "name": "sales" }));
+            let d = run("diagram.add", serde_json::json!({ "kind": SKETCH, "element": package, "name": "Sales" }));
+            crate::diagram_delete::open(s, archforge_mof::Uuid::parse(&d).unwrap());
+        }),
+    ]
+};
+
+/// Each dialog is said as a dialog with the title it shows, and Tab, all the way round, stops only on
+/// its controls that can be used: never on its veil or frame, on nothing off, and on nothing behind
+/// it. Closed, it gives the keyboard back to what had it. In light and dark (AR-1014).
+#[test]
+fn every_dialog_is_said_by_its_title_and_tab_stays_on_what_can_be_used() {
+    const BEFORE: &str = "workspace.explorer.filter";
+    in_both_appearances(|theme| {
+        for (title, open) in DIALOGS {
+            let mut h = workspace_harness(theme, egui::vec2(1600.0, 1000.0));
+            let behind = ids(&h);
+            h.ctx.memory_mut(|m| m.request_focus(crate::widgets::egui_id(BEFORE)));
+            h.run();
+            open(h.state_mut());
+            h.run();
+            assert!(dialog_called(&h, title), "{theme:?}: a dialog called {title}");
+            all_named(&h, title);
+            let mut stops = std::collections::BTreeSet::new();
+            for _ in 0..30 {
+                key(&mut h, egui::Key::Tab, egui::Modifiers::NONE);
+                let Some(id) = h.ctx.memory(|m| m.focused()) else { continue };
+                let on = h.state().widgets().iter().find(|w| crate::widgets::egui_id(&w.id) == id).map(|w| w.id.clone());
+                let on = on.unwrap_or_else(|| panic!("{theme:?} {title}: Tab stops on something not listed, {id:?}"));
+                assert!(!behind.contains(&on), "{theme:?} {title}: Tab went behind the dialog, to {on}");
+                let off = said(&h, &on).is_some_and(|(_, off, _)| off);
+                assert!(!off, "{theme:?} {title}: Tab stops on {on}, which is off");
+                stops.insert(on);
+            }
+            assert!(!stops.is_empty(), "{theme:?} {title}: Tab reaches its controls");
+            key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+            h.run();
+            assert!(!dialog_called(&h, title), "{theme:?}: Escape closes {title}");
+            // The default-deletion dialog gives it to the row or canvas it was opened from (AR-656).
+            assert!(title == "Delete Sales?" || focused_on(&h, BEFORE), "{theme:?} {title}: the keyboard is back where it was");
+        }
+    });
+}

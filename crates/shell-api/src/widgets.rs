@@ -192,6 +192,47 @@ pub fn unspoken(resp: Response) -> Response {
     resp
 }
 
+/// A surface over `rect` that only keeps clicks and drags from what lies under it, such as a dialog's
+/// frame: a screen reader does not find it ([`unspoken`]), and Tab does not stop on it, as there is
+/// nothing there to use (AR-1014). The first in a dialog's layer, its veil, is the dialog's place.
+pub fn catch(ui: &Ui, rect: Rect, id: egui::Id) -> Response {
+    ui.ctx().accesskit_node_builder(ui.unique_id(), |node| {
+        if node.role() == egui::accesskit::Role::Dialog && node.bounds().is_none() {
+            node.set_bounds(bounds(rect));
+        }
+    });
+    unspoken(ui.interact(rect, id, egui::Sense::CLICK | egui::Sense::DRAG))
+}
+
+/// The veil over `window` behind the dialog drawn in `ui`'s layer: it takes every click outside the
+/// dialog, as [`catch`] does, and the dialog is modal, so Tab goes round what it holds and never to
+/// what the veil covers. What had the keyboard as it opened has it again after ([`unveiled`]).
+pub fn veil(ui: &Ui, window: Rect, id: egui::Id) -> Response {
+    let (pass, focus) = (ui.ctx().cumulative_pass_nr(), ui.memory(|m| m.focused()));
+    ui.data_mut(|d| d.get_temp_mut_or_insert_with(egui_id("veil.behind"), || Behind { focus, pass }).pass = pass);
+    ui.ctx().memory_mut(|m| m.set_modal_layer(ui.layer_id()));
+    catch(ui, window, id)
+}
+
+/// What had the keyboard as a dialog opened, and the last pass that drew a [`veil`].
+#[derive(Clone, Copy)]
+struct Behind {
+    focus: Option<egui::Id>,
+    pass: u64,
+}
+
+/// Gives the keyboard back to what had it before a dialog opened, once no [`veil`] is drawn, unless
+/// something has it by then: a modal dialog takes it from everything behind. Called as a frame ends.
+pub fn unveiled(ctx: &egui::Context) {
+    let (slot, pass) = (egui_id("veil.behind"), ctx.cumulative_pass_nr());
+    let Some(behind) = ctx.data(|d| d.get_temp::<Behind>(slot)).filter(|b| b.pass != pass) else { return };
+    ctx.data_mut(|d| d.remove::<Behind>(slot));
+    if let Some(id) = behind.focus.filter(|_| ctx.memory(|m| m.focused().is_none())) {
+        ctx.memory_mut(|m| m.request_focus(id));
+        ctx.request_repaint();
+    }
+}
+
 /// The toolkit id for an automation identifier.
 pub fn egui_id(id: &str) -> egui::Id {
     egui::Id::unique(("automation", id))

@@ -88,21 +88,20 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
     let mut close = false;
     let mut open_url: Option<String> = None;
     let destinations = shell.services.support.clone();
-    egui::Area::new(egui::Id::unique("about")).order(egui::Order::Foreground).fixed_pos(window.min).show(ui.ctx(), |ui| {
+    let area = egui::Area::new(egui::Id::unique("about")).role(egui::accesskit::Role::Dialog).accessible_name(tr("About Archforge"));
+    area.order(egui::Order::Foreground).fixed_pos(window.min).show(ui.ctx(), |ui| {
         ui.set_min_size(window.size());
-        // A modal layer: Tab and clicks stay in the dialog, so nothing behind it moves.
-        ui.ctx().memory_mut(|m| m.set_modal_layer(ui.layer_id()));
         // The veil takes every click behind the dialog; it and the frame take no keyboard focus,
         // so Tab goes from the close button to the destinations and Done.
         ui.painter().rect_filled(window, 0.0, p.scrim);
-        let _ = ui.interact(window, ui.scope_id().with("about.veil"), Sense::CLICK | Sense::DRAG);
+        widgets::veil(ui, window, ui.scope_id().with("about.veil"));
         let size = vec2(WIDTH.min(window.width() - 2.0 * EDGE).max(0.0), HEIGHT.min(window.height() - 2.0 * EDGE).max(0.0));
         let frame = Rect::from_center_size(window.center(), size);
         let paint = ui.painter().clone();
         paint.add(egui::epaint::Shadow { offset: [0, 16], blur: 48, spread: 0, color: p.shadow.into() }.as_shape(frame, 16.0));
         paint.rect_filled(frame, 16.0, p.surface);
         paint.rect_stroke(frame, 16.0, Stroke::new(1.0, p.dialog_edge), StrokeKind::Inside);
-        let _ = ui.interact(frame, ui.scope_id().with("about.frame"), Sense::CLICK);
+        widgets::catch(ui, frame, ui.scope_id().with("about.frame"));
         let at = |x: f32, y: f32| frame.min + vec2(x, y);
         let inner = (frame.width() - 2.0 * PAD).max(0.0);
         // The header: its icon, the title and its line, and the close button.

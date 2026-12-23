@@ -50,11 +50,13 @@ fn new_diagram_asks_the_type_after_the_kind_and_makes_a_diagram_of_it() {
         for text in ["New sketch", "Step 2 of 3 · Choose the type of diagram", "Rough sketch", "Lines drawn in haste.", "Neat sketch"] {
             assert!(painted_has(&h, text), "{theme:?}: {text} in {:?}", painted(&h));
         }
+        assert!(super::spoken::dialog_called(&h, "New sketch"), "{theme:?}: said by the step's title (AR-1014)");
         assert_eq!(h.state().diagrams.new.as_ref().and_then(|n| n.ty), Some("rough"), "{theme:?}: the default chosen");
         click_id(&mut h, "workspace.new-diagram.diagram-type.neat");
         click_id(&mut h, "workspace.new-diagram.continue");
         assert_eq!(step(&h), Some(crate::diagrams::Step::Details), "{theme:?}");
         assert!(painted_has(&h, "New neat sketch") && painted_has(&h, "Step 3 of 3 · Name it and say what it is of"), "{theme:?}: {:?}", painted(&h));
+        assert!(super::spoken::dialog_called(&h, "New neat sketch"), "{theme:?}: and by this one's");
         click_id(&mut h, "workspace.new-diagram.back");
         assert_eq!(step(&h), Some(crate::diagrams::Step::Type), "{theme:?}: Back goes to the types");
         assert_eq!(h.state().diagrams.new.as_ref().and_then(|n| n.ty), Some("neat"), "{theme:?}: the type kept");

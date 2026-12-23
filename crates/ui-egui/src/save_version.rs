@@ -5,7 +5,7 @@
 use std::path::PathBuf;
 
 use archforge_notations::differences::Area;
-use egui::{Rect, Sense, Stroke, StrokeKind, Vec2, pos2, vec2};
+use egui::{Rect, Stroke, StrokeKind, Vec2, pos2, vec2};
 
 use crate::i18n::{fmt, tr, trn};
 use crate::settings::{Look, button};
@@ -160,7 +160,6 @@ pub(crate) fn dialog(shell: &mut Shell, ui: &mut egui::Ui) {
     let area = area.role(egui::accesskit::Role::Dialog).accessible_name(tr("Save version"));
     let shown = area.order(egui::Order::Foreground).fixed_pos(window.min).show(ui.ctx(), |ui| {
         ui.set_clip_rect(window);
-        ui.ctx().memory_mut(|m| m.set_modal_layer(ui.layer_id()));
         body(shell, ui, &p, window)
     });
     if shown.inner {
@@ -175,7 +174,7 @@ fn body(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, window: Rect) -> bool
     let (moved, error, focused, idle, mut text) = (d.moved, d.error.clone(), d.focused, d.ticket.is_none(), d.text.clone());
     let paint = ui.painter().clone();
     paint.rect_filled(window, 0.0, p.scrim);
-    widgets::unspoken(ui.interact(window, widgets::egui_id("workspace.versions.dialog.veil"), Sense::click_and_drag()));
+    widgets::veil(ui, window, widgets::egui_id("workspace.versions.dialog.veil"));
     let width = WIDTH.min(window.width() - 32.0).max(240.0);
     let inner = width - 40.0;
     let name = shell.project.as_ref().map(|o| o.name.clone()).unwrap_or_default();
