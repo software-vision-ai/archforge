@@ -81,7 +81,7 @@ str		Give the fill colour as #rrggbb, such as #3366cc.	塗りの色を #rrggbb �
 str		Give the border or line colour as #rrggbb, such as #3366cc.	枠線または線の色を #rrggbb の形で指定してください（例: #3366cc）。
 str		Give the text colour as #rrggbb, such as #3366cc.	文字色を #rrggbb の形で指定してください（例: #3366cc）。
 str		This diagram shows no box to arrange.	この図には整列するボックスがありません。
-str		This diagram is too large to show whole even at {n} %, so its middle is shown.	この図は {n} % でも全体を表示できないほど大きいため、中央を表示しています。
+str		This diagram is too large to show whole even at {n} %, so what is nearest its middle is shown.	この図は {n} % でも全体を表示できないほど大きいため、中央に最も近い部分を表示しています。
 str		Arranged, a box would land farther than {max} from the origin. Move the boxes nearer to it first.	整列すると、ボックスが原点から {max} より離れた位置に置かれます。先にボックスを原点に近づけてください。
 str		A line bends at most {max} times.	線が折れ曲がれるのは最大 {max} 回です。
 str		{notation} elements cannot be removed yet.	{notation} の要素はまだ削除できません。

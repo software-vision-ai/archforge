@@ -639,7 +639,7 @@ as soon as nothing lies wholly inside it. A card only partly over the preview le
   left it, provided it has a card of the package you just left. If it has none (the card was removed, or a step was skipped because its
   diagram is gone, so you land further back), the diagram is fitted to the view instead, as
   **Whole diagram** fits it: all of it shows, unless it is too wide or tall to fit even at 1 %;
-  then the middle of it shows at 1 %, which can be empty space between its cards. While it has the card, three
+  then the card nearest its middle shows at 1 %, never the empty space between its cards. While it has the card, three
   cases open the diagram at 100 % with that card at its centre: you went in
   by zooming; or, however you went in (zooming, ⌘↓ or Open), the view you left would now put the
   card out of sight; or it would now show a package filling most of the canvas (60 % or more), the

@@ -81,7 +81,7 @@ str		Give the fill colour as #rrggbb, such as #3366cc.	Indique a cor de preenchi
 str		Give the border or line colour as #rrggbb, such as #3366cc.	Indique a cor do contorno ou da linha como #rrggbb, por exemplo #3366cc.
 str		Give the text colour as #rrggbb, such as #3366cc.	Indique a cor do texto como #rrggbb, por exemplo #3366cc.
 str		This diagram shows no box to arrange.	Este diagrama não mostra nenhuma caixa para organizar.
-str		This diagram is too large to show whole even at {n} %, so its middle is shown.	Este diagrama é demasiado grande para ser mostrado inteiro mesmo a {n} %, por isso mostra-se o seu centro.
+str		This diagram is too large to show whole even at {n} %, so what is nearest its middle is shown.	Este diagrama é demasiado grande para ser mostrado inteiro mesmo a {n} %, por isso mostra-se o que está mais perto do seu centro.
 str		Arranged, a box would land farther than {max} from the origin. Move the boxes nearer to it first.	Ao organizar, uma caixa ficaria a mais de {max} da origem. Aproxime primeiro as caixas dela.
 str		A line bends at most {max} times.	Uma linha dobra no máximo {max} vezes.
 str		{notation} elements cannot be removed yet.	Os elementos {notation} ainda não podem ser removidos.

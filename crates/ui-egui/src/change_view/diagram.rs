@@ -225,7 +225,7 @@ fn framing(sides: &DiagramSides, size: Vec2) -> (f32, Vec2) {
     let mut fitted = State::default();
     // Below the canvas's least zoom too, so both sides start with all of either in view.
     let all = [&sides.before, &sides.after].into_iter().flatten().filter_map(extent).reduce(Rect::union);
-    fit(&mut fitted, size, all, f32::MIN_POSITIVE);
+    fit(&mut fitted, size, all, [], f32::MIN_POSITIVE);
     (fitted.zoom, fitted.pan)
 }
 

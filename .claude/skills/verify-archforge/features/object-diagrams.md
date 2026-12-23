@@ -173,8 +173,8 @@ ran and passed on 2026-12-20, on 68adc5e6, in light.
   objects it links to, no card over another, no taller than three times its width; a class diagram
   showing the same objects stays in layers (AR-959). One undo step, back whole after close and
   reopen. Whole diagram then shows every card, below 10 % when needed, down to 1 %; a diagram too
-  large even there shows its middle and the canvas says *This diagram is too large to show whole
-  even at 1 %, so its middle is shown.* While Whole diagram's zoom is below 10 %, zooming out from
+  large even there shows the card nearest its middle and the canvas says *This diagram is too large to show whole
+  even at 1 %, so what is nearest its middle is shown.* While Whole diagram's zoom is below 10 %, zooming out from
   any zoom steps down to it, no further, never stopping at 10 %; reaching it is the package's least
   zoom, where zooming out leaves the package.
 - OD-30: the golden run (AR-960). An agent builds UML 2.5.1's Figures 9.28 to 9.32, each in one undo
@@ -515,7 +515,7 @@ Then:
   `diagram.place` them, `diagram.connect-all`, and arrange it: one column, as before. Through the MCP bridge,
   `diagram_arrange` on `S` gives `{"arranged": 500}` and the window shows what the toolbar did. For
   the notice, place two notes 400,000 apart on a diagram (`diagram.note` at `x: 0` and
-  `x: 400000`) and press `workspace.minimap.fit`: 1 %, the middle between them shown, and the
+  `x: 400000`) and press `workspace.minimap.fit`: 1 %, one of the two notes in the middle, and the
   notice in amber at the top left of the canvas (`workspace.canvas.notice`).
 - Compare OD-17 to OD-19 with the offscreen screens `workspace-link-figure`, `-adorned`, `-nary`,
   `-choosing` and `-drawing`, and OD-22 with `workspace-link-properties`, `-nary-properties` and `-end`.

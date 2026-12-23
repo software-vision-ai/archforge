@@ -294,8 +294,8 @@ border width, and for lines their colour, width and routing (straight, right-ang
   them, the tools end after the diagram's own in **More** (…), which shows the rest just above it.
 - The **minimap** at the bottom right shows the whole diagram; drag its rectangle to move the
   view, and use its footer to zoom. **Whole diagram** fits everything in the window, zooming out
-  below 10 % when the diagram needs it, down to 1 %. A diagram too large even at 1 % shows its
-  middle, and the canvas says so. While a diagram needs less than 10 % to show whole, zooming
+  below 10 % when the diagram needs it, down to 1 %. A diagram too large even at 1 % shows what
+  is nearest its middle, and the canvas says so. While a diagram needs less than 10 % to show whole, zooming
   out goes down to that zoom, no further, from wherever you zoom out.
 
 ## Search

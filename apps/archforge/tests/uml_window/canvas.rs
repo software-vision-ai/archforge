@@ -11737,7 +11737,8 @@ fn a_return_by_zoom_does_not_restore_a_view_another_package_covers() {
 /// return shows both classes far apart in view, below 100 %. Emptied entirely, Top shows at 100 %
 /// from its top left, as an empty diagram fits. So does Top as the owning parent's default when
 /// Sales' diagram was opened directly, with no route back. Classes too far apart to show whole
-/// even at the least zoom, 1 %, fit down to it, the middle between them in the canvas's centre.
+/// even at the least zoom, 1 %, fit down to it, one of them in the canvas's centre, never the empty
+/// space between them (AR-762).
 #[test]
 fn a_return_to_a_diagram_without_the_packages_card_fits_its_content() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -11765,9 +11766,9 @@ fn a_return_to_a_diagram_without_the_packages_card_fits_its_content() {
                 assert_eq!((c.pan, c.zoom), (egui::Vec2::ZERO, 1.0), "{theme:?} routed {routed}: the empty diagram from its top left");
             } else if far[1] > 4000 {
                 assert_eq!(c.zoom, archforge_shell_api::canvas::FIT_LEAST, "{theme:?}: too wide to fit, at the least zoom");
-                // The classes span x 0 to 400 200 and y 0 to 120: their middle at the centre.
-                let middle = c.pan + egui::vec2(200_100.0, 60.0) * c.zoom;
-                assert!((middle - c.size / 2.0).length() < 1.0, "{theme:?}: the middle shown, {middle:?} in {:?}", c.size);
+                // The classes are 200 by 120 at x 0 and 400 000, as far from the middle: either will do.
+                let at = [100.0, 400_100.0].map(|x| c.pan + egui::vec2(x, 60.0) * c.zoom);
+                assert!(at.iter().any(|a| (*a - c.size / 2.0).length() < 1.0), "{theme:?}: a class shown, {at:?} in {:?}", c.size);
             } else {
                 let seen = [0.0, 4200.0].iter().all(|x| (0.0..=c.size.x).contains(&(c.pan.x + x * c.zoom)));
                 assert!(seen && c.zoom < 1.0, "{theme:?} routed {routed}: both classes fitted in view, {:?}", (c.pan, c.zoom));
