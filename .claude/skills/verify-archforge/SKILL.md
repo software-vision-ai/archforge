@@ -198,11 +198,6 @@ or alters a feature, update its file in the same change.
 
 ## Gotchas
 
-- **Linux: a closed project does not reopen.** With `/tmp` on another disk than the project, as on
-  Arch, where it is in memory, Dolt leaves an empty `.dolt/tmp` in the project folder, and Archforge
-  then refuses the project: "carries server settings (.dolt/tmp) Archforge does not use". That is a
-  bug of the app, seen 2026-12-23 on 830e459d: report it, do not work around it silently. To check
-  what comes after a reopen anyway, launch with `TMPDIR=$HOME/.cache $V launch` and say so.
 - **Linux: no file dialogs, no keyring.** The run has no session bus, so the system's file dialog
   (Open project..., Browse files, Pin a folder) and the secure store are out of reach. Report
   journeys that need them NOT RUN.
