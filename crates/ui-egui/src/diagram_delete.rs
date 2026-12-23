@@ -557,8 +557,12 @@ fn body(
 /// which would reach the controls behind the dialog, goes nowhere. While the menu is open no
 /// control holds the keyboard, so Enter reaches the menu alone and never Confirm. Once it is shut,
 /// a keyboard left nowhere, as Escape leaves it, or behind the dialog comes back to the select,
-/// unless `pending` says the dialog is about to place it itself.
+/// unless `pending` says the dialog is about to place it itself. Under a modal dialog, such as About
+/// from the native menu, the keyboard is that one's.
 fn keep_keyboard(shell: &mut Shell, ui: &egui::Ui, stops: &[egui::Id], pending: bool) {
+    if !ui.memory(|m| m.allows_interaction(ui.layer_id())) {
+        return;
+    }
     let menu_open = shell.panels.menu == Some(MENU);
     let n = stops.len();
     // Shift+Tab first: Tab alone would match it too, as the toolkit ignores Shift unless asked.

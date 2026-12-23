@@ -2378,26 +2378,14 @@ impl Shell {
             ui.ctx().send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
             self.last_title = title;
         }
-        // While About, Settings, New project, Save version, a menu of the bar or Chat's question is over the
-        // window, the one behind takes no keys: its tree, canvas and editors read keys directly, so the
+        // While a dialog or question, or a menu of the bar, is over the window, the one behind takes no
+        // keys: its tree, canvas and editors read keys directly, so the
         // frame's keys are held back while it is drawn and given back for the dialogs. A menu the keys
         // closed this frame counts: Space's typed text arrives beside the key that ran the row. So does
         // one a click on its title opens: the strip reads that click only as it is drawn, after the
         // keys were let through to whatever draws below it (AR-518).
-        let dialog = self.about.is_some()
-            || self.settings.is_some()
-            || self.new_project.is_some()
-            || self.versions.dialog.is_some()
-            || menu_was_open
-            || choosing
-            || self.menu_bar.open.is_some()
-            || menu_bar::clicked(ui.ctx())
-            || matches!(
-                self.ask,
-                Some(
-                    close_ask::Ask::StopChat { .. } | close_ask::Ask::Switch { .. } | close_ask::Ask::Restore { .. } | close_ask::Ask::Branch { .. }
-                )
-            );
+        let menu = menu_was_open || self.menu_bar.open.is_some() || menu_bar::clicked(ui.ctx());
+        let dialog = actions::over_window(self) || menu || choosing;
         let held = if dialog { hold_keys(ui.ctx()) } else { Vec::new() };
         if self.project.is_some() {
             workspace::show(self, ui);
@@ -2413,10 +2401,11 @@ impl Shell {
         support::show(self, ui);
         generate::show(self, ui);
         close_ask::show(self, ui);
+        // Before the Edit menu notes which field has the keyboard, so Undo is that field's at once.
+        widgets::unveiled(ui.ctx());
         edit_menu::note(self, ui.ctx());
         edit_menu::keep_text_selected(self, ui.ctx());
         menu_bar::say_row(self, ui.ctx());
-        widgets::unveiled(ui.ctx());
         widgets::place_recorded(ui.ctx(), &self.registry);
         // A project shown in this frame (made, opened or recalled from its tab) gets its model on
         // the next: that frame is asked for now, not left to the pointer's next move.

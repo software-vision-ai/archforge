@@ -216,8 +216,9 @@ fn every_dialog_is_said_by_its_title_and_tab_stays_on_what_can_be_used() {
             assert!(dialog_called(&h, title), "{theme:?}: a dialog called {title}");
             all_named(&h, title);
             let mut stops = std::collections::BTreeSet::new();
-            for _ in 0..30 {
-                key(&mut h, egui::Key::Tab, egui::Modifiers::NONE);
+            // On round the dialog, then back round it with Shift.
+            for n in 0..60 {
+                key(&mut h, egui::Key::Tab, if n < 30 { egui::Modifiers::NONE } else { egui::Modifiers::SHIFT });
                 let Some(id) = h.ctx.memory(|m| m.focused()) else { continue };
                 let on = h.state().widgets().iter().find(|w| crate::widgets::egui_id(&w.id) == id).map(|w| w.id.clone());
                 let on = on.unwrap_or_else(|| panic!("{theme:?} {title}: Tab stops on something not listed, {id:?}"));
@@ -232,6 +233,123 @@ fn every_dialog_is_said_by_its_title_and_tab_stays_on_what_can_be_used() {
             assert!(!dialog_called(&h, title), "{theme:?}: Escape closes {title}");
             // The default-deletion dialog gives it to the row or canvas it was opened from (AR-656).
             assert!(title == "Delete Sales?" || focused_on(&h, BEFORE), "{theme:?} {title}: the keyboard is back where it was");
+        }
+    });
+}
+
+/// Opened from a row of Models the keyboard is on, no dialog lets a key through to the tree: Delete,
+/// Backspace, the arrows and F2 delete, select and rename nothing behind it. In light and dark
+/// (AR-1014).
+#[test]
+fn no_key_reaches_models_behind_a_dialog() {
+    in_both_appearances(|theme| {
+        for (title, open) in DIALOGS {
+            let mut h = workspace_harness(theme, egui::vec2(1600.0, 1000.0));
+            let session = h.state_mut().session.as_mut().unwrap();
+            // On no diagram and holding nothing, so Delete in the tree asks nothing first.
+            let mut add = |name: &str| {
+                let made = session.execute("sketch.package.add", &serde_json::json!({ "name": name })).unwrap().value["id"].clone();
+                made.as_str().unwrap().to_string()
+            };
+            let (_, row) = (add("Above"), add("Spare"));
+            h.run();
+            focus_on(&mut h, &format!("workspace.explorer.row.{row}"));
+            key(&mut h, egui::Key::Space, egui::Modifiers::NONE);
+            assert!(h.state().explorer.focused && selected_name(&h) == "Spare", "{theme:?} {title}: the row is selected");
+            open(h.state_mut());
+            h.run();
+            let held = |h: &Harness<'static, Shell>| {
+                let s = h.state().session.as_ref().unwrap();
+                (s.token(), s.view().selection.clone(), h.state().explorer.rename.is_some())
+            };
+            let before = held(&h);
+            use egui::Key::{ArrowDown, ArrowUp, Backspace, Delete, F2};
+            for k in [Delete, Backspace, ArrowUp, ArrowDown, F2] {
+                key(&mut h, k, egui::Modifiers::NONE);
+                assert_eq!(held(&h), before, "{theme:?} {title}: {k:?} went behind the dialog");
+            }
+            assert!(dialog_called(&h, title), "{theme:?}: {title} is still up");
+        }
+    });
+}
+
+/// A dialog closed by its own button gives the keyboard back too, though the button had it last; and
+/// a dialog over another gives it to that one's field, which gives it on as it closes. In light and
+/// dark (AR-1014).
+#[test]
+fn a_dialog_closed_by_its_button_or_over_another_gives_the_keyboard_back() {
+    const BEFORE: &str = "workspace.explorer.filter";
+    let buttons = [
+        "about.done",
+        "settings.done",
+        "new-project.cancel",
+        "generate.close",
+        "close-ask.cancel",
+        "workspace.explorer.delete.cancel",
+        "workspace.new-diagram.cancel",
+    ];
+    in_both_appearances(|theme| {
+        for ((title, open), button) in DIALOGS.into_iter().zip(buttons) {
+            let mut h = workspace_harness(theme, egui::vec2(1600.0, 1000.0));
+            focus_on(&mut h, BEFORE);
+            open(h.state_mut());
+            h.run();
+            focus_on(&mut h, button);
+            assert!(focused_on(&h, button), "{theme:?} {title}: {button} takes the keyboard");
+            key(&mut h, egui::Key::Space, egui::Modifiers::NONE);
+            h.run();
+            assert!(!dialog_called(&h, title), "{theme:?}: {button} closes {title}");
+            assert!(focused_on(&h, BEFORE), "{theme:?} {title}: the keyboard is back where it was");
+        }
+        // About over Settings, as the native menu opens it.
+        let mut h = workspace_harness(theme, egui::vec2(1600.0, 1000.0));
+        focus_on(&mut h, BEFORE);
+        crate::settings::open(h.state_mut());
+        h.run();
+        focus_on(&mut h, "settings.name");
+        crate::support::open(h.state_mut());
+        h.run();
+        key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+        h.run();
+        assert!(!dialog_called(&h, "About Archforge") && dialog_called(&h, "Settings"), "{theme:?}: About alone closes");
+        assert!(focused_on(&h, "settings.name"), "{theme:?}: back in Settings' field");
+        focus_on(&mut h, "settings.done");
+        key(&mut h, egui::Key::Space, egui::Modifiers::NONE);
+        h.run();
+        assert!(!dialog_called(&h, "Settings") && focused_on(&h, BEFORE), "{theme:?}: and then where it was before both");
+        // Over the default-deletion dialog, which goes round its own controls, Tab is About's.
+        let mut h = workspace_harness(theme, egui::vec2(1600.0, 1000.0));
+        DIALOGS[7].1(h.state_mut());
+        h.run();
+        crate::support::open(h.state_mut());
+        h.run();
+        key(&mut h, egui::Key::Tab, egui::Modifiers::NONE);
+        let on = focused(&h).unwrap_or_default();
+        assert!(on.starts_with("about."), "{theme:?}: Tab in About, on {on:?}");
+    });
+}
+
+/// New project in a window so low that the dialog reaches into the title strip: a drag there moves
+/// the window, on the dialog as beside it, and one below the strip does not (AR-1014).
+#[test]
+fn new_project_s_strip_moves_the_window_where_the_dialog_reaches_it() {
+    in_both_appearances(|theme| {
+        for (at, moves) in [(egui::pos2(600.0, 24.0), true), (egui::pos2(20.0, 24.0), true), (egui::pos2(20.0, 300.0), false)] {
+            let mut h = workspace_harness(theme, egui::vec2(1200.0, 600.0));
+            h.state_mut().top_inset = 28.0;
+            crate::new_project::open(h.state_mut());
+            h.run();
+            let mut started = false;
+            let mut step = |h: &mut Harness<'static, Shell>, e: egui::Event| {
+                h.event(e);
+                h.step();
+                started |= h.output().viewport_output[&egui::ViewportId::ROOT].commands.contains(&egui::ViewportCommand::StartDrag);
+            };
+            let (button, modifiers) = (egui::PointerButton::Primary, egui::Modifiers::NONE);
+            step(&mut h, egui::Event::PointerMoved(at));
+            step(&mut h, egui::Event::PointerButton { pos: at, button, pressed: true, modifiers });
+            step(&mut h, egui::Event::PointerMoved(at + egui::vec2(30.0, 0.0)));
+            assert_eq!(started, moves, "{theme:?}: a drag from {at:?}");
         }
     });
 }

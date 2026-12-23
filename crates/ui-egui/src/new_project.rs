@@ -232,10 +232,6 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
         // The veil takes every click behind the dialog; on macOS its title strip still moves the window.
         ui.painter().rect_filled(window, 0.0, p.scrim);
         let veil = widgets::veil(ui, window, ui.scope_id().with("new-project.veil"));
-        let strip = Rect::from_min_size(window.min, vec2(window.width(), crate::home::STRIP));
-        if shell.top_inset > 0.0 && veil.drag_started() && veil.interact_pointer_pos().is_some_and(|at| strip.contains(at)) {
-            ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
-        }
         let size = vec2(WIDTH.min(window.width() - 2.0 * EDGE).max(0.0), HEIGHT.min(window.height() - 2.0 * EDGE).max(0.0));
         let frame = Rect::from_center_size(window.center(), size);
         let paint = ui.painter();
@@ -243,7 +239,13 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
         paint.rect_filled(frame, 16.0, p.surface);
         paint.rect_stroke(frame, 16.0, Stroke::new(1.0, p.dialog_edge), StrokeKind::Inside);
         // The dialog's own area takes its clicks, so none reaches the veil.
-        widgets::catch(ui, frame, ui.scope_id().with("new-project.frame"));
+        let card = widgets::catch(ui, frame, ui.scope_id().with("new-project.frame"));
+        // In a low window the dialog reaches into the strip, which moves the window there too.
+        let strip = Rect::from_min_size(window.min, vec2(window.width(), crate::home::STRIP));
+        let dragged = |r: &egui::Response| r.drag_started() && r.interact_pointer_pos().is_some_and(|at| strip.contains(at));
+        if shell.top_inset > 0.0 && (dragged(&veil) || dragged(&card)) {
+            ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
+        }
         if header(shell, ui, &p, frame, !dialog.creating()) {
             close = true;
         }

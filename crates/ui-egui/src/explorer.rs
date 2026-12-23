@@ -765,8 +765,10 @@ pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) {
         );
     }
     let no_widget_has_keys = ui.memory(|m| m.focused().is_none());
-    let tree_keys =
-        shell.explorer.focused && no_widget_has_keys && !typing_at_start && shell.explorer.rename.is_none() && shell.explorer.delete.is_none();
+    // Nor while a dialog is up: a modal one takes the keyboard from the row that had it, and Delete
+    // pressed there must not reach the tree behind (AR-1014).
+    let free = crate::actions::free(shell);
+    let tree_keys = shell.explorer.focused && no_widget_has_keys && !typing_at_start && shell.explorer.rename.is_none() && free;
     // ⇧F10 opens the selected row's menu under it, as a right click does (D1); exactly, so not
     // with Alt or Control more (`consume_key` lets Alt through).
     let menu_keys = crate::actions::Keys { modifiers: egui::Modifiers::SHIFT, key: egui::Key::F10 };

@@ -209,25 +209,45 @@ pub fn catch(ui: &Ui, rect: Rect, id: egui::Id) -> Response {
 /// what the veil covers. What had the keyboard as it opened has it again after ([`unveiled`]).
 pub fn veil(ui: &Ui, window: Rect, id: egui::Id) -> Response {
     let (pass, focus) = (ui.ctx().cumulative_pass_nr(), ui.memory(|m| m.focused()));
-    ui.data_mut(|d| d.get_temp_mut_or_insert_with(egui_id("veil.behind"), || Behind { focus, pass }).pass = pass);
+    ui.data_mut(|d| {
+        let veils = d.get_temp_mut_or_default::<Vec<Veil>>(egui_id("veils"));
+        match veils.iter_mut().find(|v| v.id == id) {
+            Some(v) => v.pass = pass,
+            None => veils.push(Veil { id, focus, pass }),
+        }
+    });
     ui.ctx().memory_mut(|m| m.set_modal_layer(ui.layer_id()));
     catch(ui, window, id)
 }
 
-/// What had the keyboard as a dialog opened, and the last pass that drew a [`veil`].
+/// A dialog's [`veil`]: what had the keyboard as the dialog opened, and the last pass that drew it.
 #[derive(Clone, Copy)]
-struct Behind {
+struct Veil {
+    id: egui::Id,
     focus: Option<egui::Id>,
     pass: u64,
 }
 
-/// Gives the keyboard back to what had it before a dialog opened, once no [`veil`] is drawn, unless
-/// something has it by then: a modal dialog takes it from everything behind. Called as a frame ends.
+/// Gives the keyboard back to what had it before a dialog opened, once its [`veil`] is no longer
+/// drawn: a modal dialog takes it from everything behind. What has it by then keeps it, unless that
+/// went with the dialog, as the button that closed it does; what is no longer drawn gets nothing. A
+/// dialog closed under another one leaves that one to give it back. Called as a frame ends.
 pub fn unveiled(ctx: &egui::Context) {
-    let (slot, pass) = (egui_id("veil.behind"), ctx.cumulative_pass_nr());
-    let Some(behind) = ctx.data(|d| d.get_temp::<Behind>(slot)).filter(|b| b.pass != pass) else { return };
-    ctx.data_mut(|d| d.remove::<Behind>(slot));
-    if let Some(id) = behind.focus.filter(|_| ctx.memory(|m| m.focused().is_none())) {
+    let (slot, pass) = (egui_id("veils"), ctx.cumulative_pass_nr());
+    let mut back = None;
+    ctx.data_mut(|d| {
+        let veils = d.get_temp_mut_or_default::<Vec<Veil>>(slot);
+        while let Some(at) = veils.iter().position(|v| v.pass != pass) {
+            let closed = veils.remove(at);
+            match veils.get_mut(at) {
+                Some(over) => over.focus = closed.focus,
+                None => back = closed.focus,
+            }
+        }
+    });
+    let drawn = |id: egui::Id| ctx.viewport(|v| v.this_pass.widgets.contains(id));
+    let kept = ctx.memory(|m| m.focused()).is_some_and(drawn);
+    if let Some(id) = back.filter(|id| !kept && drawn(*id)) {
         ctx.memory_mut(|m| m.request_focus(id));
         ctx.request_repaint();
     }
