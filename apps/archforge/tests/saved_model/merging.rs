@@ -656,14 +656,11 @@ fn together<T: PartialEq>(was: T, one: T, other: T) -> Option<T> {
 ///   it left it; no two changed one differently.
 /// * Where one gave a list no other order, the other's order stands. A list decided as a whole is,
 ///   with all inside its entries, as the one who changed it left it, and no two changed it differently.
-///   No mark says that an entry went and was made anew under its fixed id, last where it was first, so
-///   the other's order stands for such entries only where they are in the order they were in.
+///   An element that went and was made again under its fixed id is a new one, and no mark says that it
+///   stands elsewhere now: its own place is held to nothing, like that of any other added.
 ///
-/// With several `bases`, versions that clash, each thing is held to what fits one of them: Dolt
-/// compares it with what one of them has, or, where they clash in a cell, takes it only if both sides
-/// have the same by now. Where one of them removed an element the other changed, Dolt 2.9.0 compares
-/// with the element as it was before both, so it can merge what fits neither, and this says so
-/// (AR-1024).
+/// With several `bases`, versions that clash, each thing is held to what fits one of them: where they
+/// clash, a merge is taken only if both sides have the same by now.
 fn kept(schema: &ModelSchema, bases: &[rows::Rows], sides: [&rows::Rows; 2], merged: &rows::Rows) -> Result<(), String> {
     let bases: Vec<Read> = bases.iter().map(|rows| Read::new(schema, rows)).collect();
     let [one, other, merged] = [sides[0], sides[1], merged].map(|rows| Read::new(schema, rows));
@@ -724,9 +721,15 @@ fn kept(schema: &ModelSchema, bases: &[rows::Rows], sides: [&rows::Rows; 2], mer
                 if theirs.mark(*list) != base.mark(*list) {
                     continue;
                 }
+                // Made again where a side has the mark that was there and the entry under another rank.
+                let rank = |read: &Read, entry: &str| read.ranks.get(&(list.0, list.1, entry.to_string())).cloned();
+                let again = |entry: &str| {
+                    let Some(was) = rank(base, entry).filter(|_| made_once(entry)) else { return false };
+                    let made = |side: &Read| side.mark(*list) == base.mark(*list) && rank(side, entry).is_some_and(|now| now != was);
+                    made(mine) || made(theirs)
+                };
                 let [mine, theirs, was] = [mine, theirs, base].map(entries);
-                let as_it_was = alike(&was, &theirs, &|_| true);
-                if !alike(&got, &mine, &|entry| as_it_was || !made_once(entry)) {
+                if !alike(&got, &mine, &|entry| !again(entry)) {
                     return Err(format!("the order of {list:?} changed: {got:?} from {mine:?}, where the other made {theirs:?} of {was:?}"));
                 }
             }
@@ -749,6 +752,8 @@ struct Read {
     /// What each element holds by a single property.
     singles: BTreeMap<Uuid, Vec<Uuid>>,
     lists: BTreeMap<(usize, Uuid), Vec<String>>,
+    /// The rank of each entry that has one.
+    ranks: BTreeMap<(usize, Uuid, String), String>,
     /// The elements an entry of a list stands for: the part itself.
     parts: BTreeMap<(usize, Uuid), Vec<Uuid>>,
     marks: BTreeMap<(usize, Uuid), Mark>,
@@ -771,6 +776,7 @@ impl Read {
             holders: BTreeMap::new(),
             singles: BTreeMap::new(),
             lists: BTreeMap::new(),
+            ranks: BTreeMap::new(),
             parts: BTreeMap::new(),
             marks: BTreeMap::new(),
             marked_as: Vec::new(),
@@ -810,6 +816,9 @@ impl Read {
                     read.tagged.insert((*owner, *value));
                 }
                 read.lists.entry((n, *owner)).or_default().push(format!("{value:?}"));
+            }
+            for ((owner, _, value), rank) in entries.iter().zip(rows.order.ranks.get(n).into_iter().flatten()) {
+                read.ranks.insert((n, *owner, format!("{value:?}")), format!("{rank:?}"));
             }
             read.marks.extend(rows.order.marks[n].iter().map(|(owner, mark)| ((n, *owner), *mark)));
         }
