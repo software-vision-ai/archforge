@@ -58,7 +58,7 @@ pub struct Versions {
 #[derive(Debug, Clone)]
 pub struct VersionReader {
     /// The project's sessions, which this reader's connections are.
-    sessions: Sessions,
+    pub(crate) sessions: Sessions,
     path: std::path::PathBuf,
     /// The project's current branch, followed as it moves.
     branch: CurrentBranch,

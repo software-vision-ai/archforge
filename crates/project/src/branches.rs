@@ -13,7 +13,7 @@ use crate::model::{ModelSchema, database_connection, database_name, sql, unsaved
 #[cfg(feature = "testing")]
 use crate::sessions::Watch;
 use crate::sessions::{Hold, Session};
-use crate::{DATABASE, Error, Project, VersionReader};
+use crate::{DATABASE, Error, Project, VersionReader, judge};
 use archforge_mof::Uuid;
 use archforge_mof::rows::Rows;
 
@@ -695,10 +695,11 @@ impl Project {
 
     /// Makes the branch `name` at the version `start`, with no conversations. On the writer only.
     /// A version holding triggers, procedures or events is refused first, as an opening refuses
-    /// them, so none can run. Then, in this order: the record, the branch, its model tables, the
-    /// inherited conversations removed, the chat commit that marks it finished, and the record
-    /// removed. If anything fails up to that commit the branch is deleted and then the record
-    /// removed; after it the branch is finished and stays, whatever becomes of the record.
+    /// them, so none can run, and so is one that comes from a merge not to be trusted. Then, in this
+    /// order: the record, the branch, its model tables, the inherited conversations removed, the chat
+    /// commit that marks it finished, and the record removed. If anything fails up to that commit the
+    /// branch is deleted and then the record removed; after it the branch is finished and stays,
+    /// whatever becomes of the record.
     ///
     /// Start a branch here… asks for this at the version shown.
     pub fn create_branch(&self, name: &SafeBranch, start: &str, schema: &ModelSchema) -> Result<BranchCreated, BranchCreationError> {
@@ -722,6 +723,7 @@ impl Project {
     ) -> Result<BranchCreated, BranchCreationError> {
         let refused = |why: String| BranchCreationError::Failed { step: CreationStep::ReadWork, why };
         let start = self.model_connection().map_err(|e| e.to_string()).and_then(|mut c| head(&mut c)).map_err(refused)?;
+        self.check_history(&self.current_branch(), schema).map_err(|e| refused(e.to_string()))?;
         let work = self.read_model(schema).map_err(|e| refused(e.to_string()))?;
         self.create_branch_watched(name, &start, Some(&work), schema, watch)
     }
@@ -751,6 +753,8 @@ impl Project {
             Err(Error::Scripted { what, .. }) => return Err(BranchCreationError::Scripted { what }),
             Err(e) => return Err(refused(CreationStep::CheckVersion, e)),
         }
+        judge::version(&self.sessions, self.path(), schema, &self.current_branch(), &record.start)
+            .map_err(|e| refused(CreationStep::CheckVersion, e))?;
         if !creation::write(self.path(), &record).map_err(|e| refused(CreationStep::WriteRecord, e))? {
             return Err(BranchCreationError::RecordRemains);
         }
@@ -779,7 +783,7 @@ impl Project {
             .and_then(|mut c| c.exec_drop("CALL DOLT_BRANCH(?, ?)", (name.stored(), record.start.as_str())).map_err(sql("cannot make the branch")));
         made.map_err(failed(CreationStep::MakeBranch))?;
         watch(CreationStep::PrepareModel)?;
-        let mut c = self.connection_to(name).and_then(|c| self.prepare_on(c, schema)).map_err(failed(CreationStep::PrepareModel))?;
+        let mut c = self.connection_to(name).and_then(|c| self.prepare_on(c, name, schema)).map_err(failed(CreationStep::PrepareModel))?;
         if let Some(work) = work {
             watch(CreationStep::CopyWork)?;
             self.write_model_on(&mut c, schema, work).map_err(failed(CreationStep::CopyWork))?;

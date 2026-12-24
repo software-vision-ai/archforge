@@ -34,7 +34,7 @@ use crate::home::{control, off_words};
 use crate::i18n::{fmt, tr, trn};
 use crate::notation_ui::{Layer, Overlaid};
 use crate::ux::{self, Palette, icons, types};
-use crate::{Shell, widgets};
+use crate::{Shell, whole, widgets};
 
 /// The tab strip's height, a tab's height and the first tab's x.
 pub(crate) const TABS: f32 = 36.0;
@@ -199,22 +199,34 @@ pub(crate) fn notice(shell: &mut Shell, ui: &egui::Ui, p: &Palette, at: Pos2, wi
 
 /// Says the refused step in `canvas.notice` as frame V2.4 draws it: a raised card centred over the
 /// toolbar of the canvas `r`, clear of the minimap and of a toast with Undo, with an amber dot.
-/// Long words wrap to eight rows at most and the card grows upwards. It takes no clicks, as
-/// nothing but the next action ends it, and is read whole as a status.
-fn refused_toast(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
+/// Long words wrap and the card grows upwards to eight rows at most, where the rest scrolls into
+/// sight. It takes no clicks but over words that scroll, as nothing but the next action ends it, and
+/// is read whole as a status.
+fn refused_toast(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) {
     let Some(words) = shell.canvas.notice.clone() else { return };
     let edge = 16.0;
     let minimap = crate::kinds::active_kind(shell).and_then(|_| minimap_box(shell, r));
     let right = minimap.map_or(r.right() - edge, |m| m.left() - edge);
-    let paint = ui.painter();
-    let refusal = Refusal::laid_out(paint, p, &words, right - r.left() - edge, Refusal::ROWS, 8.0);
+    let (top, foot) = (r.top() + 8.0, r.bottom() - refused_foot(shell));
+    let refusal = Refusal::laid_out(ui.painter(), p, &words, vec2(right - r.left() - edge, (foot - top).max(Refusal::height(1))), 8.0);
     let Vec2 { x: width, y: height } = refusal.size;
-    let other_toast = shell.canvas.toast.is_some() || crate::chat_delete::toast_up(shell);
-    let foot = r.bottom() - REFUSED_TOAST_FOOT - if other_toast { OVER_UNDO_TOAST } else { 0.0 };
     let left = (r.center().x - width / 2.0).min(right - width).max(r.left() + edge);
-    let (card, at) = refusal.frame(paint, p, pos2(left, (foot - height).max(r.top() + 8.0)), p.amber);
-    paint.galley(at.min, refusal.text, p.text.into());
+    let (card, at) = refusal.frame(ui.painter(), p, pos2(left, (foot - height).max(top)), p.amber);
+    if refusal.scrolls() {
+        // Page Up and Page Down belong to what has the keyboard, when something has.
+        let keys = ui.memory(|m| m.focused().is_none());
+        whole::scrolled(ui, card.shrink(1.0), (at.min, refusal.text, p.text), ("workspace.canvas.notice", shell.canvas.refused_steps, &words), keys);
+    } else {
+        ui.painter().galley(at.min, refusal.text, p.text.into());
+    }
     widgets::announce(ui, &mut shell.registry, "workspace.canvas.notice", card, &words);
+}
+
+/// How far over the foot of the centre a card that says why something did not happen stands: clear of
+/// the toolbar, and of a toast with Undo.
+pub(crate) fn refused_foot(shell: &Shell) -> f32 {
+    let other_toast = shell.canvas.toast.is_some() || crate::chat_delete::toast_up(shell);
+    REFUSED_TOAST_FOOT + if other_toast { OVER_UNDO_TOAST } else { 0.0 }
 }
 
 /// The raised card that says why something did not happen, laid out and not yet drawn: the canvas's
@@ -230,13 +242,18 @@ impl Refusal {
     /// The least space over and under its words.
     pub(crate) const PAD: f32 = 11.0;
 
-    /// The card for `words`, no wider than `room`, its words wrapped to `rows` rows at most and kept
-    /// `aside` from its right edge.
-    pub(crate) fn laid_out(paint: &egui::Painter, p: &Palette, words: &str, room: f32, rows: usize, aside: f32) -> Refusal {
-        let width = REFUSED_TOAST.x.min(room).max(0.0);
-        let text = ux::galley_rows(paint, words, types::SMALL, p.text, Some((width - REFUSED_TOAST_TEXT - aside).max(0.0)), rows);
+    /// The card for `words`, no larger than `room` and no taller than its rows, its words kept
+    /// `aside` from its right edge. Words that do not fit scroll in it, so none is left out.
+    pub(crate) fn laid_out(paint: &egui::Painter, p: &Palette, words: &str, room: Vec2, aside: f32) -> Refusal {
+        let width = REFUSED_TOAST.x.min(room.x).max(0.0);
+        let text = ux::galley_rows(paint, words, types::SMALL, p.text, Some((width - REFUSED_TOAST_TEXT - aside).max(0.0)), usize::MAX);
         let height = (text.size().y + 2.0 * Refusal::PAD).max(REFUSED_TOAST.y);
-        Refusal { text, size: vec2(width, height) }
+        Refusal { text, size: vec2(width, height.min(Refusal::height(Refusal::ROWS)).min(room.y).max(0.0)) }
+    }
+
+    /// Whether the words are taller than the card has room for.
+    pub(crate) fn scrolls(&self) -> bool {
+        whole::scrolls(self.text.size().y, self.size.y - 2.0 * Refusal::PAD)
     }
 
     /// The height that takes `rows` rows of words.

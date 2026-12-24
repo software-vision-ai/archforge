@@ -18,10 +18,11 @@ use std::sync::Arc;
 
 use archforge_diagram::default_diagram_binding::{DEFAULT_DIAGRAM, OWNER_ELEMENT};
 use archforge_diagram::{DiagramView, Notation, OpenProblem, ProjectView};
-use archforge_mof::claims::{Claim, Claims, Listed};
+use archforge_mof::claims::{Claim, Claims, Listed, Rest};
+use archforge_mof::places::{Inside, ListRule, ListRules};
 use archforge_mof::rows::{Account, Cell, Halted, Rows};
 use archforge_mof::schema::{Junction, Table};
-use archforge_mof::{ClassId, CompositeSlabs, Frozen, MetaError, Metamodel, NameKind, Slabs, Store, Universe, Uuid};
+use archforge_mof::{ClassId, CompositeSlabs, Frozen, MetaError, Metamodel, NameKind, PropId, Slabs, Store, Universe, Uuid};
 use archforge_uml::limits::{Budget, LimitReached, Limits, Resource, Stopped};
 
 /// What a metamodel brings to a project's store.
@@ -43,6 +44,16 @@ pub struct Part {
     /// tables to refuse a merge that brings two ([`Notations::claims`]).
     pub claims: &'static [Claim],
     pub listed: &'static [Listed],
+    /// What its elements rest on, for the tables to refuse a merge that would leave one without it as
+    /// it was ([`Notations::claims`]).
+    pub rests: &'static [Rest],
+    /// What two branches may do to each of its lists its commands write, the lists that share the
+    /// mark of another, the classes whose elements never stand inside anything they hold in a list,
+    /// and what counts as inside what names it ([`Notations::list_rules`]).
+    pub lists: &'static [(PropId, ListRule)],
+    pub shared: &'static [(PropId, PropId)],
+    pub leaves: &'static [ClassId],
+    pub inside: &'static [Inside],
     /// The control methods its notation answers through the shell's agent hook (ADR 0006), listed
     /// beside its command table, so the command-line tool offers them before Archforge runs and
     /// the shell finds the notation of a method by this list; none for a part that answers none.
@@ -68,6 +79,11 @@ const SHARED: &[Part] = &[
         name_kind: |c| if c == archforge_core::SKILL { None } else { ONE_KIND },
         claims: archforge_core::skills::CLAIMS,
         listed: &[],
+        rests: &[],
+        lists: archforge_core::lists::LISTS,
+        shared: &[],
+        leaves: archforge_core::lists::LEAVES,
+        inside: &[],
         methods: &[],
     },
     Part {
@@ -82,6 +98,11 @@ const SHARED: &[Part] = &[
         name_kind: |c| if c == archforge_diagram::DIAGRAM { None } else { ONE_KIND },
         claims: archforge_diagram::claims::CLAIMS,
         listed: archforge_diagram::claims::LISTED,
+        rests: &[],
+        lists: archforge_diagram::lists::LISTS,
+        shared: &[],
+        leaves: archforge_diagram::lists::LEAVES,
+        inside: &[],
         methods: &[],
     },
 ];
@@ -100,6 +121,11 @@ const ER_AND_UML: &[Part] = &[
         name_kind: archforge_er::names::kind,
         claims: archforge_er::claims::CLAIMS,
         listed: &[],
+        rests: &[],
+        lists: archforge_er::lists::LISTS,
+        shared: &[],
+        leaves: archforge_er::lists::LEAVES,
+        inside: &[],
         // ER answers no control method of its own.
         methods: &[],
     },
@@ -114,6 +140,11 @@ const ER_AND_UML: &[Part] = &[
         name_kind: archforge_uml::names::kind,
         claims: archforge_uml::claims::CLAIMS,
         listed: &[],
+        rests: archforge_uml::claims::RESTS,
+        lists: archforge_uml::lists::LISTS,
+        shared: archforge_uml::lists::SHARED,
+        leaves: archforge_uml::lists::LEAVES,
+        inside: archforge_uml::lists::INSIDE,
         methods: archforge_uml::methods::METHODS,
     },
 ];
@@ -444,7 +475,7 @@ impl Notations {
     /// An empty store over every metamodel, with the host's ids.
     pub fn store(&self, ids: Box<dyn FnMut() -> Uuid + Send>) -> Result<Store, String> {
         let universe = self.universe().map_err(|e| e.to_string())?;
-        Ok(Store::new(universe, Box::new(self.slabs()?), ids))
+        Ok(Store::new(universe, Box::new(self.slabs()?), ids).with_rules(Arc::new(self.list_rules())))
     }
 
     /// The tables a project stores its model in, every metamodel's in the order of its parts. The
@@ -463,7 +494,19 @@ impl Notations {
             names: classes.filter_map(|c| Some((c, self.name_kind(c)?))).collect(),
             elements: self.parts().flat_map(|n| n.claims).copied().collect(),
             entries: self.parts().flat_map(|n| n.listed).copied().collect(),
+            rests: self.parts().flat_map(|n| n.rests).copied().collect(),
         }
+    }
+
+    /// What two branches may do to the lists of a project's model, every part's rules: the store keeps
+    /// places and marks by them, and the host stores the lists by them.
+    pub fn list_rules(&self) -> ListRules {
+        ListRules::new(
+            self.parts().flat_map(|n| n.lists).copied(),
+            self.parts().flat_map(|n| n.leaves).copied(),
+            self.parts().flat_map(|n| n.inside).copied(),
+        )
+        .sharing(self.parts().flat_map(|n| n.shared).copied())
     }
 
     /// Refused when any of `diagrams` is of a kind none of the notations knows, naming them all.

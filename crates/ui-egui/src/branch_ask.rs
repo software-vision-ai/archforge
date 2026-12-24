@@ -13,7 +13,7 @@ use crate::close_ask::Ask;
 use crate::i18n::{fmt, tr, trn};
 use crate::settings::{Look, button, control};
 use crate::ux::{self, Palette, icons, types};
-use crate::{BranchCounts, BranchEntry, BranchRefused, ProjectHost, Shell, widgets};
+use crate::{BranchCounts, BranchEntry, BranchRefused, ProjectHost, Shell, whole, widgets};
 
 /// The most characters the field takes: more than a name may hold, so a long paste shows as too
 /// long rather than cut.
@@ -179,7 +179,7 @@ fn counted(shell: &mut Shell, ctx: &egui::Context) {
 /// Once a frame: takes the host's count for a delete, and its answer to a creation, a rename or a
 /// delete, and reads the branches again. Done, the dialog closes and a new branch is gone to;
 /// refused, the dialog says why. Either only while the dialog is up over the session it was asked
-/// over.
+/// over. A rename or a delete that may be done takes the ways back told so far with it.
 pub(crate) fn frame(shell: &mut Shell, ctx: &egui::Context) {
     counted(shell, ctx);
     let Some(making) = shell.versions.making.as_ref() else { return };
@@ -192,6 +192,9 @@ pub(crate) fn frame(shell: &mut Shell, ctx: &egui::Context) {
     let Some(Making { about, name, renaming, deleting, .. }) = shell.versions.making.take() else { return };
     ctx.request_repaint();
     shell.versions.branches_asked = false;
+    if (deleting || renaming.is_some()) && matches!(answer, Ok(()) | Err(BranchRefused::Unclear(_))) {
+        shell.forget_ways_back(&about.0);
+    }
     let shown = shell.project.as_ref().map(|o| (o.path.clone(), shell.session_generation()));
     let up = matches!(&shell.ask, Some(Ask::Branch { path, generation, .. }) if (path, *generation) == (&about.0, about.1));
     if !up || shown.as_ref() != Some(&about) {
@@ -211,6 +214,7 @@ pub(crate) fn frame(shell: &mut Shell, ctx: &egui::Context) {
             }
         }
         Err(refused) => {
+            shell.failures += 1;
             if let Some(Ask::Branch { naming, .. }) = shell.ask.as_mut() {
                 // The field takes the keyboard back, so the name can be changed at once.
                 // The host settles an unclear rename only when the same one is asked for again, so
@@ -359,8 +363,11 @@ fn card(
     // The host's refusal of the name typed, else what is wrong with it once it has been typed in.
     let problem = n.refused.clone().or_else(|| checked.clone().err().filter(|_| n.edited));
     let (said, ink) = problem.map_or_else(|| (fmt(&tr("At most {n} characters."), &[("n", "60")]), p.text_muted), |why| (why, p.danger));
-    let hint = ux::galley_rows(&paint, &said, types::CAPTION, ink, Some(inner), 3);
-    let height = 46.0 + lines.iter().map(|(g, _, gap)| g.size().y + gap).sum::<f32>() + 49.0 + hint.size().y + 16.0 + 28.0 + 20.0;
+    // All of the words, in as many rows as the window has room for: the rest scrolls into sight.
+    let hint = ux::galley_rows(&paint, &said, types::CAPTION, ink, Some(inner), usize::MAX);
+    let around = 46.0 + lines.iter().map(|(g, _, gap)| g.size().y + gap).sum::<f32>() + 49.0 + 16.0 + 28.0 + 20.0;
+    let hint_height = hint.size().y.min((window.height() - 32.0 - around).max(3.0 * types::CAPTION.line));
+    let height = around + hint_height;
     let frame = Rect::from_center_size(window.center(), vec2(width, height));
     ux::shadow(&paint, frame, 10.0, p.shadow);
     paint.rect_filled(frame, 10.0, p.surface);
@@ -378,9 +385,13 @@ fn card(
     let enter = crate::panels::text_field(shell, ui, p, pos2(left, y), inner, field, &tr("Name"), &mut n.text, MOST, !n.focused, false);
     n.focused = !enter;
     y += 49.0;
-    let at = Rect::from_min_size(pos2(left, y), hint.size());
-    let _ = control(shell, ui, "branch-ask.hint", "status", at, false).accessible_name(said);
-    paint.galley(at.min, hint, ink.into());
+    let at = Rect::from_min_size(pos2(left, y), vec2(inner.min(hint.size().x), hint_height));
+    let _ = control(shell, ui, "branch-ask.hint", "status", at, false).accessible_name(said.as_str());
+    if whole::scrolls(hint.size().y, hint_height) {
+        whole::scrolled(ui, at.with_max_x(left + inner), (at.min, hint, ink), ("branch-ask", shell.failures, &said), true);
+    } else {
+        whole::selectable(ui, (at.min, hint, ink), "branch-ask");
+    }
     // Of the text as typed this frame, so Create never makes a name the field no longer shows; a
     // rename to the name the branch has is no rename.
     let live = (!n.waiting).then(|| name(&n.text).ok()).flatten().filter(|to| n.renaming.as_ref() != Some(to));

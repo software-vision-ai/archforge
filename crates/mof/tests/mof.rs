@@ -5,9 +5,11 @@
 #![allow(clippy::unwrap_used, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use archforge_engine::{CommandError, Ctx, Document, EngineError, Facts, Options, Params, Registry, Session, View, always, cmd};
+use archforge_mof::digest::Digest;
 use archforge_mof::toy::{self, *};
 use archforge_mof::{Delta, Invalid, NameKind, Obj, Op, Problem, Store, TypeRef, Uuid, Value};
 use serde_json::{Value as Json, json};
+use std::collections::BTreeSet;
 
 fn s(v: &str) -> Value {
     Value::str(v)
@@ -302,6 +304,40 @@ fn an_id_whose_object_is_gone_may_be_taken_again() {
     assert_eq!(st.by_uuid(id), None);
     st.apply(&Store::invert(&gone)).unwrap();
     assert_eq!(st.by_uuid(id), Some(first), "the first is back under its id");
+}
+
+/// What a step makes has the id the step fixes, whatever the store's own ids are: the same object on
+/// two branches. A step taken again gives a new object the same id once the first is gone, and the
+/// next one, the same on both branches again, while it is alive. Undone and done again, it is the
+/// store there was.
+#[test]
+fn a_step_makes_the_same_object_on_every_branch() {
+    let step = Digest::of("a step").with(&[7; 16]);
+    let (mut one, mut other) = (store(), store());
+    other.create(PACKAGE).unwrap();
+    let mut made = Vec::new();
+    for st in [&mut one, &mut other] {
+        st.begin();
+        let first = st.create_once(PACKAGE, step).unwrap();
+        let second = st.create_once(PACKAGE, step).unwrap();
+        let making = st.end().unwrap();
+        let after = picture(st);
+        st.apply(&Store::invert(&making)).unwrap();
+        assert_eq!((st.by_uuid(step.element()), st.is_alive(second)), (None, false));
+        st.apply(&making).unwrap();
+        assert_eq!(picture(st), after);
+        let ids = [first, second].map(|o| st.uuid(o).unwrap());
+        assert_eq!(ids[0], step.element());
+        // Gone, its id is the one the step takes again, though the next one is alive.
+        st.destroy(first).unwrap();
+        let again = st.create_once(CLASS, step).unwrap();
+        assert_eq!((st.uuid(again), st.by_uuid(ids[0])), (Ok(ids[0]), Some(again)));
+        let third = st.create_once(CLASS, step).unwrap();
+        made.push([ids[0], ids[1], st.uuid(third).unwrap()]);
+        assert_eq!(BTreeSet::from(made[0]).len(), 3, "each its own");
+    }
+    assert_eq!(made[0], made[1]);
+    assert_ne!(step.element(), Digest::of("another step").with(&[7; 16]).element());
 }
 
 /// Applies the delta's inverse and checks the picture is exactly the one before.

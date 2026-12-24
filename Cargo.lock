@@ -452,6 +452,7 @@ dependencies = [
  "archforge-names",
  "archforge-notations",
  "archforge-secrets",
+ "getrandom 0.3.4",
  "log",
  "mysql",
  "serde_json",

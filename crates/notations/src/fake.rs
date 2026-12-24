@@ -10,13 +10,15 @@
 use archforge_diagram::figure::{Card, CardTitle, End, EndMark, Line, Row, Text, Tone};
 use archforge_diagram::{Notation, ProjectView, Removed, Standing};
 use archforge_engine::{CommandError, CommandSpec, Ctx, Facts, MethodSpec, Params, Reason, always, cmd};
+use archforge_mof::claims::Rest;
+use archforge_mof::places::ListRule;
 use archforge_mof::schema::{Column, Junction, Table};
 use archforge_mof::toy::{
     ASSOCIATION, ASSOCIATION_MEMBER_END, ASSOCIATION_OWNED_END, CLASS, CLASS_FEATURE, CLASS_GENERALIZATION, CLASS_IS_ABSTRACT, CLASS_OWNED_ATTRIBUTE,
     CLASS_OWNED_OPERATION, COMMENT, COMMENT_ANNOTATED_ELEMENT, COMMENT_BODY, ELEMENT_OWNED_COMMENT, GENERALIZATION, GENERALIZATION_GENERAL, INDEX,
     LITERAL_INTEGER, LITERAL_INTEGER_VALUE, LITERAL_UNLIMITED_NATURAL, LITERAL_UNLIMITED_VALUE, MULTIPLICITY_IS_ORDERED, MULTIPLICITY_IS_UNIQUE,
     MULTIPLICITY_LOWER_VALUE, MULTIPLICITY_UPPER_VALUE, NAMED_ELEMENT_NAME, OPERATION, OPERATION_OWNED_PARAMETER, PACKAGE, PACKAGE_PACKAGED_ELEMENT,
-    PROPERTY, PROPERTY_AGGREGATION, PROPERTY_ASSOCIATION, PROPERTY_CLASS, TYPED_ELEMENT_TYPE, ToySlabs,
+    PARAMETER, PROPERTY, PROPERTY_AGGREGATION, PROPERTY_ASSOCIATION, PROPERTY_CLASS, TYPED_ELEMENT_TYPE, ToySlabs,
 };
 use archforge_mof::{ClassId, Invalid, NameKind, Obj, PropId, Store, Value};
 use serde_json::{Value as Json, json};
@@ -49,8 +51,37 @@ const PARTS: &[Part] = &[Part {
     name_kind: |_| Some(NameKind::Group("")),
     claims: &[],
     listed: &[],
+    rests: RESTS,
+    lists: LISTS,
+    shared: &[],
+    leaves: LEAVES,
+    inside: &[],
     methods: METHODS,
 }];
+
+/// A class named [`UNIT`] rests on its package, for the tests of the project store.
+const RESTS: &[Rest] = &[Rest::Owner { class: CLASS, names: &[UNIT], on: &[PACKAGE] }];
+
+/// The name of a class that rests on its package: a merge keeps it only while the package has the name
+/// and the owner it had when the class was named or came to it.
+pub const UNIT: &str = "Unit";
+
+/// What two branches may do to the sketch's lists.
+const LISTS: &[(PropId, ListRule)] = &[
+    (PACKAGE_PACKAGED_ELEMENT, ListRule::Additions),
+    (CLASS_OWNED_ATTRIBUTE, ListRule::Additions),
+    (CLASS_OWNED_OPERATION, ListRule::Additions),
+    (CLASS_GENERALIZATION, ListRule::Additions),
+    (CLASS_FEATURE, ListRule::NoOrder),
+    (ELEMENT_OWNED_COMMENT, ListRule::Whole),
+    (COMMENT_ANNOTATED_ELEMENT, ListRule::Whole),
+    (OPERATION_OWNED_PARAMETER, ListRule::Whole),
+    (ASSOCIATION_MEMBER_END, ListRule::Whole),
+    (ASSOCIATION_OWNED_END, ListRule::Whole),
+];
+
+/// The classes whose elements never stand inside anything they hold in a list.
+const LEAVES: &[ClassId] = &[CLASS, PROPERTY, OPERATION, PARAMETER, GENERALIZATION, ASSOCIATION, COMMENT, LITERAL_INTEGER, LITERAL_UNLIMITED_NATURAL];
 
 /// The fake notation's control methods (ADR 0006), which the shell's tests answer with a job of
 /// their own screens: the job started, how it stands, and stopped.

@@ -563,6 +563,9 @@ pub struct State {
     /// work did not go, or what a step passed. Only ever read against `notice`, so whatever
     /// clears or replaces that ends the toast as well.
     pub refused_step: Option<String>,
+    /// Counts the steps said so, so the toast says each anew, from its first row, though its words are
+    /// those of the one before.
+    pub refused_steps: u64,
     /// Editing (slice E1): a name typed in a node, the pointer gesture under way, the element menu,
     /// and whether the canvas has the keyboard. What a notation types, draws and opens on the
     /// canvas is its own (the shell's `notation_ui::NotationState`).
@@ -704,6 +707,7 @@ impl Default for State {
             key_status: true,
             notice: None,
             refused_step: None,
+            refused_steps: 0,
             rename: None,
             gesture: None,
             menu: None,
@@ -741,6 +745,7 @@ impl State {
     /// before.
     pub fn say_refused_step(&mut self, words: Option<String>) {
         self.notice.clone_from(&words);
+        self.refused_steps += u64::from(words.is_some());
         self.refused_step = words;
     }
 

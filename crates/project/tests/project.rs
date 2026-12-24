@@ -1,6 +1,6 @@
 //! Projects against a real dolt: create and open, a name in use, an unusable folder, damaged and
 //! newer settings, foreign folders, failures and crashes during a creation. These tests need dolt
-//! 2.6 or later; without it they fail and say so. They run on macOS and Linux; Windows is still to
+//! 2.9 or later; without it they fail and say so. They run on macOS and Linux; Windows is still to
 //! be done.
 #![cfg(unix)]
 #![allow(clippy::unwrap_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
@@ -49,7 +49,7 @@ impl Env {
     fn at(base: PathBuf, run_root: PathBuf, cleanup: bool) -> Env {
         let home = Home::prepare(&base.join("home")).unwrap();
         let dolt = Dolt::find(&home)
-            .unwrap_or_else(|e| panic!("these tests need dolt 2.6 or later within major version 2 on the PATH or in ARCHFORGE_DOLT: {e}"));
+            .unwrap_or_else(|e| panic!("these tests need dolt 2.9 or later within major version 2 on the PATH or in ARCHFORGE_DOLT: {e}"));
         Env { base, run_root, dolt, cleanup }
     }
 

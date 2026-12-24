@@ -252,7 +252,7 @@ fn card_gestures(shell: &mut Shell, ui: &egui::Ui, resp: &egui::Response, view: 
 
 /// The objects the step on top of the project's history changed.
 pub(crate) fn touched(shell: &Shell) -> Vec<Obj> {
-    shell.session.as_ref().and_then(|s| s.undo_delta()).map_or_else(Vec::new, |delta| delta.0.iter().map(Op::obj).collect())
+    shell.session.as_ref().and_then(|s| s.undo_delta()).map_or_else(Vec::new, |delta| delta.0.iter().filter_map(Op::obj).collect())
 }
 
 /// An Undo (`undo`) or a Redo of the project's history taken on the active tab, which said `done`

@@ -109,6 +109,31 @@ fn a_mixed_structure_diagram_saved_as_rows_opens_again_as_the_same_store() {
     assert_eq!(line(st), line(s.doc()), "the line drawn as it was");
 }
 
+/// What is kept of the order of lists beside them is no content: an order changed and changed back
+/// leaves a mark for another branch to meet, and no difference for anyone to see. Undone, the rows
+/// are those of before.
+#[test]
+fn an_order_changed_and_changed_back_leaves_a_mark_and_no_difference() {
+    let mut s = NOTATIONS.new_project_session("Commerce", ids(0)).unwrap();
+    let sales = id(&mut s, "uml.package.add", json!({ "name": "Sales" }));
+    let order = id(&mut s, "uml.class.add", json!({ "package": sales, "name": "Order" }));
+    let [number, _] = ["number", "date"].map(|name| id(&mut s, "uml.attribute.add", json!({ "class": order, "name": name })));
+    let (tables, junctions) = NOTATIONS.storage();
+    let rows_now = |s: &Session| rows::snapshot(s.doc(), &tables, &junctions).unwrap();
+    let before = rows_now(&s);
+    for at in [1, 0] {
+        s.execute("uml.attribute.move", &json!({ "attribute": number, "at": at })).unwrap();
+    }
+    let after = rows_now(&s);
+    assert_ne!(after.order.marks, before.order.marks, "another branch's order would meet this one");
+    for (one, other) in [(&before, &after), (&after, &before)] {
+        assert!(archforge_mof::compare::compare(one, other, &tables, &junctions, usize::MAX).unwrap().is_empty());
+    }
+    s.undo().unwrap();
+    s.undo().unwrap();
+    assert_eq!(rows_now(&s), before);
+}
+
 /// Dependencies at packages saved as rows and opened again through `session_from_rows` are the
 /// same store row for row, each held where it was: Sales's on Billing by Sales, Order's by its
 /// package. Opened again, drawing Sales on Billing once more reuses the one there is, with no undo
@@ -201,6 +226,59 @@ impl Notation for Sketch {
 
 /// A project of ER and the sketch notation.
 static BOTH: &[&dyn Notation] = &[&archforge_er::ErNotation, &Sketch];
+
+/// Boxes nudged out and back in one gesture leave the model as it was, the route of the line between
+/// them with its mark among it, so no undo step stays and another branch's route of that line would
+/// not meet this one. The step before the gesture is still the one undo takes back.
+#[test]
+fn boxes_nudged_out_and_back_leave_no_step_and_no_mark() {
+    let mut s = NOTATIONS.new_project_session("Commerce", ids(0)).unwrap();
+    let sales = id(&mut s, "uml.package.add", json!({ "name": "Sales" }));
+    let d = id(&mut s, "diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": sales, "name": "Sales" }));
+    let [order, line] = ["Order", "Line"].map(|name| id(&mut s, "uml.class.add", json!({ "package": sales, "name": name })));
+    let boxes = [(&order, 0), (&line, 400)].map(|(class, x)| id(&mut s, "diagram.place", json!({ "diagram": d, "element": class, "x": x, "y": 0 })));
+    let has = id(&mut s, "uml.association.add", json!({ "from": order, "to": line }));
+    let edge = id(&mut s, "diagram.connect", json!({ "diagram": d, "element": has, "source": boxes[0], "target": boxes[1] }));
+    s.execute("diagram.route", &json!({ "edge": edge, "points": [{ "x": 200, "y": 300 }] })).unwrap();
+    s.mark_saved().unwrap();
+    let (tables, junctions) = NOTATIONS.storage();
+    let rows_now = |s: &Session| rows::snapshot(s.doc(), &tables, &junctions).unwrap();
+    let (before, label) = (rows_now(&s), s.undo_label().map(str::to_string));
+    let nudge = |s: &mut Session, dx: i32| s.execute("diagram.move", &json!({ "nodes": boxes, "dx": dx, "dy": 0, "coalesce": "nudge" })).unwrap();
+    nudge(&mut s, 1);
+    assert_ne!(rows_now(&s).order.marks, before.order.marks, "the route went along, and it is marked");
+    nudge(&mut s, -1);
+    assert_eq!(rows_now(&s), before);
+    assert_eq!((s.is_dirty(), s.undo_label().map(str::to_string)), (false, label.clone()));
+    for dx in [1, 1] {
+        nudge(&mut s, dx);
+    }
+    s.undo().unwrap();
+    assert_eq!((rows_now(&s), s.is_dirty(), s.undo_label().map(str::to_string)), (before, false, label), "only the gesture");
+}
+
+/// A data type with a class or an interface for a template parameter goes into a class or an
+/// interface, and that closes no loop of owners, though the parameter's own element is of the
+/// owner's class: a parameter keeps the element that stands for it, and nothing goes into that one.
+#[test]
+fn a_data_type_with_a_classifier_for_a_parameter_nests_in_one() {
+    for kind in ["class", "interface"] {
+        let mut s = NOTATIONS.new_project_session("Commerce", ids(0)).unwrap();
+        let sales = id(&mut s, "uml.package.add", json!({ "name": "Sales" }));
+        let add = |s: &mut Session, kind: &str, name: &str| id(s, &format!("uml.{kind}.add"), json!({ "package": sales, "name": name }));
+        let [owner, other] = ["Order", "Line"].map(|name| add(&mut s, kind, name));
+        let list = add(&mut s, "data-type", "List");
+        let parameter = id(&mut s, "uml.template-parameter.add", json!({ "classifier": list, "name": "T", "kind": kind }));
+        id(&mut s, "uml.classifier.set-owner", json!({ "classifier": list, "owner": owner }));
+        let at = |st: &Store, id: &str| st.by_uuid(Uuid::parse(id).unwrap()).unwrap();
+        let st = s.doc();
+        assert_eq!(st.container(at(st, &list)).unwrap().map(|(o, _)| uuid(st, o)), Some(owner));
+        let element = st.get(at(st, &parameter), archforge_uml::template_parameter::OWNED_PARAMETERED_ELEMENT).unwrap().as_ref().unwrap();
+        let element = uuid(st, element);
+        let refused = s.execute("uml.classifier.set-owner", &json!({ "classifier": other, "owner": element })).unwrap_err();
+        assert!(refused.to_string().contains("is the template parameter T of List"), "{refused}");
+    }
+}
 
 fn id(s: &mut Session, cmd: &str, p: Json) -> String {
     let out = s.execute(cmd, &p).unwrap_or_else(|e| panic!("{cmd} {p}: {e}"));
@@ -775,7 +853,7 @@ fn the_kind_check_reads_a_diagram_table_of_any_shape_by_its_column_names() {
         row(Cell::Text("legacy.kind".into()), legacy),
         row(Cell::Null, kindless),
     ];
-    let rows = rows::Rows { tables: vec![diagrams], junctions: Vec::new() };
+    let rows = rows::Rows { tables: vec![diagrams], ..rows::Rows::default() };
     let refused = NOTATIONS.check_kinds_in_rows(&rows, &earlier).unwrap_err();
     let unknown = |id, kind: &str| UnknownDiagram { id, name: String::new(), kind: kind.into() };
     assert_eq!(refused.diagrams, [unknown(legacy, "legacy.kind"), unknown(kindless, "")], "every one, in the order read");
@@ -786,7 +864,7 @@ fn the_kind_check_reads_a_diagram_table_of_any_shape_by_its_column_names() {
     // A shape without the diagram table holds no diagram.
     assert_eq!(NOTATIONS.check_kinds_in_rows(&rows, &[]), Ok(()));
     // One whose diagram table has no kind column holds diagrams of no kind.
-    let rows = rows::Rows { tables: vec![vec![vec![Cell::Id(known)]]], junctions: Vec::new() };
+    let rows = rows::Rows { tables: vec![vec![vec![Cell::Id(known)]]], ..rows::Rows::default() };
     let refused = NOTATIONS.check_kinds_in_rows(&rows, &diagrams_of(KINDLESS)).unwrap_err();
     assert_eq!((refused.diagrams.len(), refused.diagrams[0].kind.as_str()), (1, ""));
 }
@@ -1384,7 +1462,8 @@ fn the_worker_store_is_the_model_as_frozen_and_the_session_is_untouched() {
 }
 
 /// The cells of `rows` that refer to an object, and the bytes they hold as the snapshot accounts
-/// them: each table row's `Vec` and cells, each list row's tuple, and every text's length.
+/// them: each table row's `Vec` and cells, each list row's tuple, every text's length, and the ranks
+/// and marks of the lists.
 fn held_by(rows: &rows::Rows) -> (u64, u64) {
     let text = |c: &Cell| if let Cell::Text(t) = c { t.len() } else { 0 };
     let mut references = rows.junctions.iter().flatten().filter(|(_, _, c)| matches!(c, Cell::Id(_))).count();
@@ -1394,6 +1473,9 @@ fn held_by(rows: &rows::Rows) -> (u64, u64) {
         references += row.iter().skip(1).filter(|c| matches!(c, Cell::Id(_))).count();
         bytes += size_of::<Vec<Cell>>() + row.iter().map(|c| size_of::<Cell>() + text(c)).sum::<usize>();
     }
+    let order = &rows.order;
+    bytes += order.ranks.iter().flatten().map(|rank| size_of_val(rank) + if rank.bytes().len() > 7 { rank.bytes().len() } else { 0 }).sum::<usize>();
+    bytes += order.marks.iter().flatten().map(size_of_val).sum::<usize>() + order.tree.map_or(0, |tree| size_of_val(&tree));
     (references as u64, bytes as u64)
 }
 
@@ -1405,9 +1487,20 @@ fn the_snapshot_references_and_bytes_are_refused_one_past_their_caps() {
     use archforge_mof::rows::Account;
     use archforge_notations::SnapshotError;
     use archforge_uml::limits::{Budget, LimitReached, Limits, Resource, Stopped};
-    let (s, _) = shop_of(3);
+    let (mut s, sales) = shop_of(3);
     let (tables, junctions) = NOTATIONS.storage();
+    // Who owns whom is marked, and a list; an entry put between two others has a longer rank each time.
+    let again = id(&mut s, "uml.package.add", json!({ "name": "Again" }));
+    s.execute("uml.package.move", &json!({ "package": again, "to": sales })).unwrap();
+    let class = id(&mut s, "uml.class.add", json!({ "package": again, "name": "List" }));
+    let attributes = ["a", "b", "c", "d"].map(|name| id(&mut s, "uml.attribute.add", json!({ "class": class, "name": name })));
+    for turn in 0..200 {
+        s.execute("uml.attribute.move", &json!({ "attribute": attributes[1 + turn % 3], "at": 1 })).unwrap();
+    }
     let frozen = archforge_notations::freeze_within(s.doc(), &Limits::DESIGN).unwrap();
+    let order = frozen.rows(&tables, &junctions).unwrap().order;
+    assert!(order.tree.is_some() && order.marks.iter().flatten().count() > 0);
+    assert!(order.ranks.iter().flatten().any(|rank| rank.bytes().len() > 7), "a long rank");
     let all = frozen.account(&tables, &junctions, Account { references: u64::MAX, bytes: u64::MAX }).unwrap();
     assert_eq!((all.references, all.bytes), held_by(&frozen.rows(&tables, &junctions).unwrap()), "counted as the rows hold them");
     assert!(all.references > 4, "{all:?}");

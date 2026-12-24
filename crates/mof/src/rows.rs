@@ -1,8 +1,9 @@
 //! A store as the rows of its metamodels' generated tables, and back: what a project writes to its
 //! database as the user works and reads when it opens. One row per object in the table of its
 //! class (its id and its single-valued stored properties), one row per value of a multi-valued
-//! stored property in that property's junction (owner, position, value). Nothing here talks to a
-//! database: the project crate moves these rows.
+//! stored property in that property's junction (owner, position, value), and beside them the order of
+//! the lists as two branches may change it ([`Order`]). Nothing here talks to a database: the project
+//! crate moves these rows.
 //!
 //! Reading back trusts nothing: every row is checked against its table's shape, every value goes
 //! through the store's own setters (types, multiplicities, containment, lengths), an id seen twice,
@@ -18,8 +19,9 @@ use std::sync::Arc;
 use archforge_engine::{CommandError, Reason};
 
 use crate::meta::{ClassId, DataKind, PropId, Property, TypeRef};
+use crate::places::{ListRule, Mark, Rank, before};
 use crate::schema::{Junction, Table};
-use crate::store::{Delta, Invalid, Obj, Op, Store};
+use crate::store::{Delta, Invalid, Marked, Obj, Op, Placing, Store};
 use crate::{Uuid, Value};
 
 /// The deepest an object may be nested in its containers when read back: every containment step
@@ -40,14 +42,41 @@ pub enum Cell {
     Text(Arc<str>),
     /// An object's id: a row's own, or a reference.
     Id(Uuid),
+    /// Bytes a host keeps of its own; no property holds any.
+    Bytes(Arc<[u8]>),
 }
 
 /// The rows of a store: per table (in the order the tables were given) its rows, each with its
-/// columns in the table's order; per junction (likewise) its (owner, position, value) rows.
+/// columns in the table's order; per junction (likewise) its (owner, position, value) rows. A list
+/// without order ([`ListRule::NoOrder`]) stands in the order of its values' ids.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Rows {
     pub tables: Vec<Vec<Vec<Cell>>>,
     pub junctions: Vec<Vec<(Uuid, u32, Cell)>>,
+    pub order: Order,
+}
+
+/// What the store keeps of the order of its lists beside the lists ([`crate::places`]). It is no
+/// content: a comparison of two models does not read it.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Order {
+    /// Per junction of a list that holds parts, the rank of each of its rows' values, in the rows'
+    /// order; none for any other. A list whose ranks are missing or do not stand in the order of its
+    /// rows is given new ones when it is built.
+    pub ranks: Vec<Vec<Rank>>,
+    /// Per junction, the mark of each owner's list that has one.
+    pub marks: Vec<Vec<(Uuid, Mark)>>,
+    /// The mark of who owns whom.
+    pub tree: Option<Mark>,
+}
+
+impl Order {
+    /// The bytes it holds: each rank and each mark.
+    pub fn bytes(&self) -> usize {
+        let ranks = self.ranks.iter().flatten().map(|rank| size_of_val(rank).saturating_add(rank.heap_bytes()));
+        let marks = self.marks.iter().flatten().map(size_of_val);
+        ranks.chain(marks).chain(self.tree.as_ref().map(size_of_val)).fold(0, usize::saturating_add)
+    }
 }
 
 impl Rows {
@@ -202,17 +231,37 @@ pub fn snapshot(store: &Store, tables: &[Table], junctions: &[Junction]) -> Resu
             }
         }
     }
+    let mut marks: HashMap<(ClassId, PropId), Vec<(Uuid, Mark)>> = HashMap::new();
+    for (of, mark) in store.marks() {
+        match of {
+            Marked::Tree => rows.order.tree = Some(mark),
+            Marked::List(o, prop) => marks.entry((store.class_of(o)?, prop)).or_default().push((store.uuid(o)?, mark)),
+        }
+    }
     for j in junctions {
-        let mut out = Vec::new();
+        let (mut out, mut ranks) = (Vec::new(), Vec::new());
+        let parts = store.universe().prop(j.prop).is_some_and(|p| p.is_composite);
+        let any_order = store.rules().of(j.prop) == ListRule::NoOrder;
         // A junction is one concrete class's: two classes sharing a property each have their own.
         for &o in by_class.get(&j.class).map(Vec::as_slice).unwrap_or_default() {
             let owner = store.uuid(o)?;
-            for (i, v) in store.list(o, j.prop)?.iter().enumerate() {
+            let mut values = store.list(o, j.prop)?;
+            if any_order {
+                values.sort_by_key(|v| v.as_ref().and_then(|o| store.uuid(o).ok()));
+            }
+            for (i, v) in values.iter().enumerate() {
                 let at = u32::try_from(i).map_err(|_| refused("a list is too long to save"))?;
                 out.push((owner, at, cell_of(store, v)?));
+                if parts {
+                    ranks.push(v.as_ref().and_then(|o| store.rank(o)).cloned().unwrap_or_else(Rank::none));
+                }
             }
         }
+        let mut marks = marks.remove(&(j.class, j.prop)).unwrap_or_default();
+        marks.sort_unstable();
         rows.junctions.push(out);
+        rows.order.ranks.push(ranks);
+        rows.order.marks.push(marks);
     }
     Ok(rows)
 }
@@ -226,7 +275,7 @@ pub fn restore(store: &mut Store, rows: &Rows, tables: &[Table], junctions: &[Ju
         return Err(refused("the rows do not match the project's tables"));
     }
     check_nesting(store, rows, tables, junctions)?;
-    store.transaction(|st| build(st, rows, tables, junctions, &mut go_on).map_err(Halted::refusal))
+    store.unplaced(|st| st.transaction(|st| build(st, rows, tables, junctions, &mut go_on).map_err(Halted::refusal)))
 }
 
 /// Builds the objects of `rows` into `store`, which must hold nothing yet, and gives it back built.
@@ -254,7 +303,7 @@ pub fn restore_into_empty_ticked<E>(
         return Err(refused("the rows do not match the project's tables").into());
     }
     check_nesting(&store, rows, tables, junctions)?;
-    build(&mut store, rows, tables, junctions, &mut tick)?;
+    store.unplaced(|st| build(st, rows, tables, junctions, &mut tick))?;
     Ok(store)
 }
 
@@ -294,7 +343,8 @@ impl Halted<Infallible> {
 pub struct Account {
     /// The cells that refer to an object, single values and list values; a row's own id is none.
     pub references: u64,
-    /// The bytes the rows would hold: every row, every cell and the length of every text.
+    /// The bytes the rows would hold: every row, every cell and the length of every text, and what
+    /// goes with them of the order of the lists ([`Order::bytes`]).
     pub bytes: u64,
 }
 
@@ -315,17 +365,20 @@ fn count(n: usize) -> u64 {
 
 /// The reference edges and accounted bytes of the rows [`snapshot`] builds of `store` for `tables`
 /// and `junctions`, counted object by object without building a row: a table row is its `Vec` and
-/// its cells, a list's row its (owner, position, value) tuple, and a text adds its length. The walk
+/// its cells, a list's row its (owner, position, value) tuple with the rank of the part it holds, and
+/// a text adds its length. The marks of the lists count before the objects do. The walk
 /// stops after the first object that takes a count past its cap in `caps`, so the account it gives
 /// back holds a count past its cap exactly when the rows would. An object whose class has no table
 /// is left for [`snapshot`] to refuse.
 pub fn account(store: &Store, tables: &[Table], junctions: &[Junction], caps: Account) -> Result<Account, Invalid> {
     let table: HashMap<ClassId, &Table> = tables.iter().map(|t| (t.class, t)).collect();
-    let mut lists: HashMap<ClassId, Vec<PropId>> = HashMap::new();
+    // Each list of a class, and whether its values are parts, which have a rank.
+    let mut lists: HashMap<ClassId, Vec<(PropId, bool)>> = HashMap::new();
     for j in junctions {
-        lists.entry(j.class).or_default().push(j.prop);
+        lists.entry(j.class).or_default().push((j.prop, store.universe().prop(j.prop).is_some_and(|p| p.is_composite)));
     }
-    let mut total = Account::default();
+    let marks: usize = store.marks().map(|(of, mark)| if of == Marked::Tree { size_of_val(&mark) } else { size_of::<(Uuid, Mark)>() }).sum();
+    let mut total = Account { bytes: count(marks), ..Account::default() };
     for o in store.alive() {
         let class = store.class_of(o)?;
         let Some(t) = table.get(&class) else { continue };
@@ -337,9 +390,13 @@ pub fn account(store: &Store, tables: &[Table], junctions: &[Junction], caps: Ac
             };
             total.add(&value, size_of::<Cell>());
         }
-        for p in lists.get(&class).map(Vec::as_slice).unwrap_or_default() {
+        for (p, parts) in lists.get(&class).map(Vec::as_slice).unwrap_or_default() {
             for v in store.slice(o, *p)? {
                 total.add(v, size_of::<(Uuid, u32, Cell)>());
+                if *parts {
+                    let long = v.as_ref().and_then(|part| store.rank(part)).map_or(0, Rank::heap_bytes);
+                    total.bytes = total.bytes.saturating_add(count(size_of::<Rank>())).saturating_add(count(long));
+                }
             }
         }
         if total.references > caps.references || total.bytes > caps.bytes {
@@ -350,7 +407,8 @@ pub fn account(store: &Store, tables: &[Table], junctions: &[Junction], caps: Ac
 }
 
 /// The objects of `rows`, their single values, then their lists, built into `st`, asking `tick`
-/// before each object is made and before its values are set: an error it gives stops the build.
+/// before each object is made and before its values are set: an error it gives stops the build. The
+/// store places and marks nothing of its own meanwhile ([`Store::unplaced`]): `rows` say it all.
 fn build<E>(st: &mut Store, rows: &Rows, tables: &[Table], junctions: &[Junction], tick: &mut dyn FnMut() -> Result<(), E>) -> Result<(), Halted<E>> {
     {
         let mut ids: HashMap<Uuid, Obj> = HashMap::new();
@@ -385,11 +443,13 @@ fn build<E>(st: &mut Store, rows: &Rows, tables: &[Table], junctions: &[Junction
                 }
             }
         }
-        for (j, junction_rows) in junctions.iter().zip(&rows.junctions) {
+        let mut placing = Placing::default();
+        for (index, (j, junction_rows)) in junctions.iter().zip(&rows.junctions).enumerate() {
             let prop = st.universe().prop(j.prop).cloned().ok_or_else(|| Invalid::Internal(format!("there is no property {}", j.prop.0)))?;
-            let mut lists: HashMap<Uuid, Vec<(u32, &Cell)>> = HashMap::new();
-            for (owner, at, cell) in junction_rows {
-                lists.entry(*owner).or_default().push((*at, cell));
+            let given = rows.order.ranks.get(index).filter(|ranks| ranks.len() == junction_rows.len());
+            let mut lists: HashMap<Uuid, Vec<(u32, &Cell, Option<&Rank>)>> = HashMap::new();
+            for (row, (owner, at, cell)) in junction_rows.iter().enumerate() {
+                lists.entry(*owner).or_default().push((*at, cell, given.and_then(|ranks| ranks.get(row))));
             }
             let mut owners: Vec<&Uuid> = lists.keys().collect();
             owners.sort();
@@ -397,7 +457,7 @@ fn build<E>(st: &mut Store, rows: &Rows, tables: &[Table], junctions: &[Junction
                 let o =
                     ids.get(owner).copied().ok_or_else(|| refused(format!("{} lists values for {owner}, which is not in the project", j.name)))?;
                 let mut items = lists.get(owner).cloned().unwrap_or_default();
-                items.sort_by_key(|(at, _)| *at);
+                items.sort_by_key(|(at, ..)| *at);
                 // A unique list is checked for repeats once, so each value is added without a
                 // search of the list built so far. A unique list with an opposite may hold values
                 // already, put there as their opposites were set from a column or another list,
@@ -409,7 +469,7 @@ fn build<E>(st: &mut Store, rows: &Rows, tables: &[Table], junctions: &[Junction
                 let paired = prop.is_unique && (prop.opposite.is_some() || !held.is_empty());
                 let present: HashSet<Key> = if paired { held.iter().map(key).collect() } else { HashSet::new() };
                 let mut order: Vec<Value> = if paired { Vec::with_capacity(items.len()) } else { Vec::new() };
-                for (k, (at, cell)) in items.iter().enumerate() {
+                for (k, (at, cell, _)) in items.iter().enumerate() {
                     if *at as usize != k {
                         return Err(refused(format!("{} misses position {k} of a list", j.name)).into());
                     }
@@ -433,10 +493,46 @@ fn build<E>(st: &mut Store, rows: &Rows, tables: &[Table], junctions: &[Junction
                 if paired {
                     st.reorder(o, j.prop, order).map_err(|_| refused(format!("{} does not list every value its opposites give it", j.name)))?;
                 }
+                if prop.is_composite {
+                    let ranks = items.iter().map(|(_, _, rank)| *rank);
+                    placing.ranks.extend(ranked(st, o, j.prop, ranks)?.into_iter().map(|(part, rank)| (part, None, Some(rank))));
+                }
+            }
+            for (owner, mark) in rows.order.marks.get(index).into_iter().flatten() {
+                let o = ids.get(owner).copied().filter(|o| st.class_of(*o) == Ok(j.class));
+                let o = o.ok_or_else(|| refused(format!("{} marks a list of {owner}, which is not in the project", j.name)))?;
+                placing.marks.push((Marked::List(o, j.prop), None, Some(*mark)));
             }
         }
+        if let Some(mark) = rows.order.tree {
+            placing.marks.push((Marked::Tree, st.mark(Marked::Tree), Some(mark)));
+        }
+        st.placed(placing)?;
         Ok(())
     }
+}
+
+/// The parts `list` of `owner` holds, each with its rank: those `given`, or new ones for all of them
+/// where one is missing or two do not stand in the list's order.
+fn ranked<'a>(st: &Store, owner: Obj, list: PropId, given: impl Iterator<Item = Option<&'a Rank>>) -> Result<Vec<(Obj, Rank)>, Invalid> {
+    let parts: Vec<Obj> = st.slice(owner, list)?.iter().filter_map(Value::as_ref).collect();
+    if st.rules().of(list) == ListRule::NoOrder {
+        return Ok(parts.into_iter().map(|part| (part, Rank::none())).collect());
+    }
+    let mut out: Vec<(Obj, Rank)> = Vec::with_capacity(parts.len());
+    let mut last: Option<(&Rank, Uuid)> = None;
+    for (part, rank) in parts.iter().zip(given) {
+        let (Some(rank), id) = (rank, st.uuid(*part)?) else { break };
+        if last.is_some_and(|last| before(last, (rank, id)).is_ge()) {
+            break;
+        }
+        last = Some((rank, id));
+        out.push((*part, rank.clone()));
+    }
+    if out.len() == parts.len() {
+        return Ok(out);
+    }
+    Ok(parts.into_iter().enumerate().map(|(at, part)| (part, Rank::at(at))).collect())
 }
 
 /// Refuses the change `delta` made to `store` when it put an object deeper than [`MAX_NESTING`], as

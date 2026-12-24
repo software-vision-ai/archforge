@@ -551,7 +551,7 @@ const NEW: &str = "workspace.versions.branches.new";
 const NAME: &str = "branch-ask.name";
 
 /// New branch… from the Branches header over `listed(true)`, with `typed` in its name field.
-fn naming(theme: ThemeKind, typed: &str) -> (Harness<'static, Shell>, std::sync::Arc<SavingHost>) {
+pub(super) fn naming(theme: ThemeKind, typed: &str) -> (Harness<'static, Shell>, std::sync::Arc<SavingHost>) {
     let (mut h, host) = branches_read(theme, Ok(listed(true)));
     click_id(&mut h, NEW);
     h.run_steps(2);
@@ -561,7 +561,7 @@ fn naming(theme: ThemeKind, typed: &str) -> (Harness<'static, Shell>, std::sync:
 }
 
 /// How many branches the host was asked to make once Create is clicked: one more only when it is on.
-fn create(h: &mut Harness<'static, Shell>, host: &SavingHost) -> usize {
+pub(super) fn create(h: &mut Harness<'static, Shell>, host: &SavingHost) -> usize {
     click_id(h, "branch-ask.create");
     h.run_steps(2);
     host.branch_makes.lock().unwrap().len()
@@ -801,7 +801,7 @@ fn up_from_new_branch_goes_to_the_last_row_read() {
 const RENAME: &str = "branch-ask.rename";
 
 /// Rename… from `branch`'s menu, its `at`th entry, with the field's name replaced by `typed`.
-fn renaming(h: &mut Harness<'static, Shell>, (branch, at): (&str, usize), typed: &str) {
+pub(super) fn renaming(h: &mut Harness<'static, Shell>, (branch, at): (&str, usize), typed: &str) {
     click_id(h, &format!("workspace.versions.branch.more.{branch}"));
     h.run_steps(1);
     click_id(h, &format!("workspace.versions.branch.menu.{branch}.{at}"));
@@ -819,7 +819,7 @@ fn retype(h: &mut Harness<'static, Shell>, typed: &str) {
 }
 
 /// The renames the host was asked for once Rename is clicked, from and to as stored.
-fn renamed(h: &mut Harness<'static, Shell>, host: &SavingHost) -> Vec<(String, String)> {
+pub(super) fn renamed(h: &mut Harness<'static, Shell>, host: &SavingHost) -> Vec<(String, String)> {
     click_id(h, RENAME);
     h.run_steps(2);
     host.branch_renames.lock().unwrap().iter().map(|r| (r.0.clone(), r.1.clone())).collect()
@@ -966,7 +966,7 @@ fn a_branch_dialog_is_said_by_its_title_and_what_is_off_says_so() {
 }
 
 /// Delete… from `branch`'s menu, its `at`th entry; gives the count the host was asked for.
-fn deleting(
+pub(super) fn deleting(
     h: &mut Harness<'static, Shell>,
     host: &SavingHost,
     (branch, at): (&str, usize),
@@ -981,7 +981,7 @@ fn deleting(
 }
 
 /// How many deletes the host was asked for once Delete branch is clicked.
-fn deleted(h: &mut Harness<'static, Shell>, host: &SavingHost) -> usize {
+pub(super) fn deleted(h: &mut Harness<'static, Shell>, host: &SavingHost) -> usize {
     click_id(h, DELETE);
     h.run_steps(2);
     host.branch_deletes.lock().unwrap().len()
@@ -1052,6 +1052,58 @@ fn a_refused_delete_says_why_the_branch_stays() {
             assert!(matches!(h.state().ask, Some(Ask::Branch { .. })), "{theme:?}: {words}");
             assert!(painted_has(&h, "Couldn't delete Try cancellations") && h.query_by_label(words).is_some(), "{theme:?}: {words}");
             assert_eq!(deleted(&mut h, &host), 1, "{theme:?}: {words}: Delete branch is on again");
+        }
+    });
+}
+
+/// Why the project did not open on a branch gives commands that name branches as they were. Once a rename
+/// or a delete is done, or may be, the card and its line in the status bar go, on the project's tab too when
+/// another shows by then; one that did not happen leaves them.
+#[test]
+fn a_branch_renamed_or_deleted_takes_the_commands_that_named_it_away() {
+    let unclear = || crate::BranchRefused::Unclear("lost".into());
+    in_both_appearances(|theme| {
+        for (delete, elsewhere, answer) in [
+            (false, false, Ok(())),
+            (true, false, Ok(())),
+            (false, true, Ok(())),
+            (false, false, Err(unclear())),
+            (false, false, Err(crate::BranchRefused::Moved)),
+        ] {
+            let case = format!("{theme:?} {delete} {elsewhere} {answer:?}");
+            let (mut h, host) = branches_read(theme, Ok(listed(true)));
+            let why = "a bad merge.\ndolt --branch=try-cancellations reset --hard abc\n".repeat(20);
+            let notice = crate::BranchNotice::CannotOpen { name: "try-cancellations".into(), why };
+            h.state_mut().project.as_mut().unwrap().notice = Some(notice);
+            h.run_steps(2);
+            assert!(has_id(&h, "workspace.notice"), "{case}");
+            if delete {
+                drop(deleting(&mut h, &host, ("try-cancellations", 2)));
+                h.run_steps(2);
+                assert_eq!(deleted(&mut h, &host), 1, "{case}");
+            } else {
+                renaming(&mut h, ("try-cancellations", 1), "Later");
+                assert_eq!(renamed(&mut h, &host).len(), 1, "{case}");
+            }
+            let first = h.state().active.unwrap();
+            if elsewhere {
+                h.state_mut().open_project(crate::Opened { path: "/tmp/other.archforge".into(), name: "other".into(), ..Default::default() });
+                h.run_steps(2);
+            }
+            let stays = matches!(answer, Err(crate::BranchRefused::Moved));
+            if delete {
+                host.branch_deletes.lock().unwrap().remove(0).send(Ok(Vec::new())).unwrap();
+            } else {
+                host.branch_renames.lock().unwrap().remove(0).2.send(answer).unwrap();
+            }
+            h.run_steps(4);
+            if elsewhere {
+                h.state_mut().activate(first);
+            }
+            h.state_mut().ask = None;
+            h.run_steps(2);
+            let said = [has_id(&h, "workspace.notice"), h.state().project.as_ref().unwrap().notice.is_some()];
+            assert_eq!(said, [stays; 2], "{case}");
         }
     });
 }

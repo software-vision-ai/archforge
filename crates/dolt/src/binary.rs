@@ -7,8 +7,8 @@ use crate::{Error, Home, paths, runner};
 
 /// The variable that names the dolt binary, overriding the PATH.
 pub const DOLT_VAR: &str = "ARCHFORGE_DOLT";
-/// The versions accepted: 2.6.0 and later within major version 2 (tested with 2.6.1).
-const ACCEPTED: &str = "2.6.0 or later within major version 2";
+/// The versions accepted: 2.9.0 and later within major version 2 (tested with 2.9.0).
+const ACCEPTED: &str = "2.9.0 or later within major version 2";
 /// Where dolt's installers put it, looked at after the PATH. macOS starts an application from
 /// Finder, the Dock or Launchpad with a PATH of the system folders alone, without the folders
 /// Homebrew (`/opt/homebrew/bin`) and dolt's own installer (`/usr/local/bin`) install into.
@@ -104,9 +104,9 @@ fn locate(path_var: &OsStr, name: &str, installed: &[&str]) -> Result<PathBuf, S
     Err(looked)
 }
 
-/// Refuses a version outside major 2 or below 2.6.0.
+/// Refuses a version outside major 2 or below 2.9.0.
 pub(crate) fn accept(v: (u32, u32, u32)) -> Result<(), Error> {
-    if v.0 == 2 && v.1 >= 6 { Ok(()) } else { Err(Error::VersionRefused { found: format!("{}.{}.{}", v.0, v.1, v.2), accepted: ACCEPTED }) }
+    if v.0 == 2 && v.1 >= 9 { Ok(()) } else { Err(Error::VersionRefused { found: format!("{}.{}.{}", v.0, v.1, v.2), accepted: ACCEPTED }) }
 }
 
 #[cfg(test)]
@@ -114,14 +114,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn versions_are_read_strictly_and_only_major_two_from_two_six_is_accepted() {
+    fn versions_are_read_strictly_and_only_major_two_from_two_nine_is_accepted() {
         assert_eq!(parse_version("dolt version 2.6.1\n").unwrap(), (2, 6, 1));
         assert_eq!(parse_version("dolt version 2.10.0\nWarning: a newer version exists\n").unwrap(), (2, 10, 0));
         for bad in ["", "dolt 2.6.1", "dolt version 2.6", "dolt version 2.6.1.4", "dolt version two"] {
             assert!(matches!(parse_version(bad), Err(Error::VersionUnreadable { .. })), "{bad}");
         }
-        assert!(accept((2, 6, 0)).is_ok() && accept((2, 11, 3)).is_ok());
-        for refused in [(2, 5, 9), (1, 99, 0), (3, 0, 0)] {
+        assert!(accept((2, 9, 0)).is_ok() && accept((2, 11, 3)).is_ok());
+        for refused in [(2, 8, 9), (2, 6, 1), (1, 99, 0), (3, 0, 0)] {
             assert!(matches!(accept(refused), Err(Error::VersionRefused { .. })), "{refused:?}");
         }
     }

@@ -96,6 +96,7 @@ enum Key<'a> {
     Real(u64),
     Text(&'a str),
     Id(Uuid),
+    Bytes(&'a [u8]),
 }
 
 /// The key of `cell`.
@@ -107,6 +108,7 @@ fn key(cell: &Cell) -> Key<'_> {
         Cell::Real(r) => Key::Real((*r + 0.0).to_bits()),
         Cell::Text(t) => Key::Text(t),
         Cell::Id(id) => Key::Id(*id),
+        Cell::Bytes(bytes) => Key::Bytes(bytes),
     }
 }
 
@@ -287,7 +289,7 @@ mod tests {
     }
     /// A state whose first table holds `rows`.
     fn table(rows: Vec<Vec<Cell>>) -> Rows {
-        Rows { tables: vec![rows, vec![]], junctions: vec![vec![], vec![]] }
+        Rows { tables: vec![rows, vec![]], junctions: vec![vec![], vec![]], ..Rows::default() }
     }
     /// An owner's list, its values at the positions given.
     fn entries(owner: u8, at: &[(u32, u8)]) -> Vec<(Uuid, u32, Cell)> {
@@ -295,7 +297,7 @@ mod tests {
     }
     /// A state whose ordered list holds [`OWNER`]'s values.
     fn list(at: &[(u32, u8)]) -> Rows {
-        Rows { tables: vec![vec![], vec![]], junctions: vec![entries(OWNER, at), vec![]] }
+        Rows { tables: vec![vec![], vec![]], junctions: vec![entries(OWNER, at), vec![]], ..Rows::default() }
     }
     /// The ids spelled by `values`, as cells.
     fn cells(values: &[u8]) -> Vec<Cell> {
@@ -328,7 +330,7 @@ mod tests {
         let before = table(vec![row("A", 1), row("B", 2)]);
         let after = table(vec![row("C", 3), row("B", 2)]);
         assert_eq!(diff(&before, &after).unwrap().tables[0], [RowChange::Removed(id(1)), RowChange::Added(id(3))]);
-        let moved = Rows { tables: vec![vec![], vec![row("A", 1)]], junctions: vec![vec![], vec![]] };
+        let moved = Rows { tables: vec![vec![], vec![row("A", 1)]], junctions: vec![vec![], vec![]], ..Rows::default() };
         let found = diff(&table(vec![row("A", 1)]), &moved).unwrap();
         assert_eq!(found.tables, [vec![RowChange::Removed(id(1))], vec![RowChange::Added(id(1))]]);
     }
@@ -353,7 +355,7 @@ mod tests {
         // Positions with gaps, given out of order, are still the same list.
         assert!(diff(&list(&[(0, 1), (1, 2)]), &list(&[(9, 2), (4, 1)])).unwrap().is_empty());
         // An unordered list has no order to change, and its values still count.
-        let bag = |at: &[(u32, u8)]| Rows { tables: vec![vec![], vec![]], junctions: vec![vec![], entries(OWNER, at)] };
+        let bag = |at: &[(u32, u8)]| Rows { tables: vec![vec![], vec![]], junctions: vec![vec![], entries(OWNER, at)], ..Rows::default() };
         assert!(diff(&bag(&[(0, 1), (1, 2)]), &bag(&[(0, 2), (1, 1)])).unwrap().is_empty());
         let grown = diff(&bag(&[(0, 1)]), &bag(&[(0, 2), (1, 1)])).unwrap();
         assert_eq!(grown.lists[1], [ListChange { owner: id(OWNER), added: cells(&[2]), removed: vec![], reordered: false }]);
@@ -372,8 +374,8 @@ mod tests {
     #[test]
     fn an_empty_list_and_a_missing_owner_are_the_same() {
         let values = list(&[(0, 1), (1, 2)]);
-        let other_owner = Rows { tables: vec![vec![], vec![]], junctions: vec![entries(7, &[(0, 1)]), vec![]] };
-        assert!(diff(&list(&[]), &Rows { tables: vec![vec![], vec![]], junctions: vec![vec![], vec![]] }).unwrap().is_empty());
+        let other_owner = Rows { tables: vec![vec![], vec![]], junctions: vec![entries(7, &[(0, 1)]), vec![]], ..Rows::default() };
+        assert!(diff(&list(&[]), &Rows { tables: vec![vec![], vec![]], junctions: vec![vec![], vec![]], ..Rows::default() }).unwrap().is_empty());
         let gone = diff(&values, &list(&[])).unwrap();
         assert_eq!(gone.lists[0], [ListChange { owner: id(OWNER), added: vec![], removed: cells(&[1, 2]), reordered: false }]);
         let came = diff(&list(&[]), &values).unwrap();
@@ -395,7 +397,7 @@ mod tests {
             (table(vec![vec![Cell::Null]]), "one has 1 parts where 2 are expected"),
             (table(vec![vec![Cell::Null, Cell::Null]]), "a row of one has no id"),
             (table(vec![row("A", 1), row("B", 1)]), "two rows of one have the id 01010101-0101-0101-0101-010101010101"),
-            (Rows { tables: vec![vec![], vec![]], junctions: vec![vec![]] }, "the lists has 1 parts where 2 are expected"),
+            (Rows { tables: vec![vec![], vec![]], junctions: vec![vec![]], ..Rows::default() }, "the lists has 1 parts where 2 are expected"),
             (list(&[(3, 1), (3, 2)]), "two values of ordered stand at 3 in the list of 5a5a5a5a-5a5a-5a5a-5a5a-5a5a5a5a5a5a"),
         ];
         for (state, words) in cases {

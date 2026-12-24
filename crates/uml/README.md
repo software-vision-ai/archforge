@@ -329,7 +329,11 @@ property, an operation, a parameter, a literal and a generalization set each one
 labels that never clash; the check a project gets as it opens and every command that names, adds or moves an element ask this
 one rule, and packages removed together are held to it where what they hand up ends up, against each other too, AR-1000), `claims::CLAIMS` (what a UML model may hold once beside those names, as a merge of two branches keeps it,
 `archforge_mof::claims`: a template parameter's name in its template, an object's slot for a feature, one relationship of a
-kind between the same two, a stereotype on an element), `qualifiers::{specs, qualifiers, qualified_end, is_qualifier, association_of, name_clash,
+kind between the same two, a stereotype on an element), `claims::RESTS` (a primitive type
+called like a built-in one rests on its package, and an extension on its stereotype), `lists::{LISTS, SHARED, LEAVES, INSIDE}` (what two branches may do to each of
+UML's lists, `archforge_mof::places`: both add elements, features, literals and slots; a signature, a binding's arguments, an
+association's ends, their three lists as one, and a slot's values are one branch's, a data value counting as inside the value that names it),
+`qualifiers::{specs, qualifiers, qualified_end, is_qualifier, association_of, name_clash,
 qualifier_text, qualifiers_json, MAX_QUALIFIERS}` (AR-127: `uml.qualifier.{add, set, move}`; UML's
 `Property::qualifier`, an ordered list of properties an association's or an association class's end
 owns, each with a name, a type and a multiplicity; the qualified end's box drawn at its class

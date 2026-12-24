@@ -10,6 +10,7 @@
 
 use std::collections::HashMap;
 use std::path::Path;
+use std::sync::Arc;
 
 use archforge_mof::Uuid;
 use archforge_mof::rows::Cell;
@@ -41,12 +42,32 @@ pub(crate) struct Target<'a> {
 pub(crate) enum RowKey {
     /// The column of an id.
     Id(usize),
-    /// The first two: an owner and a position in its list.
-    Place,
+    /// The first two: an owner, and what tells its rows apart.
+    Two,
 }
 
-/// A row's key: an id, and a position where the key has one.
-type KeyOf = (Uuid, i64);
+/// A row's key: an id, and what the key has beside it.
+type KeyOf = (Uuid, Beside);
+
+/// What a key of two columns has beside the owner.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+enum Beside {
+    Nothing,
+    Position(i64),
+    Element(Uuid),
+    List(Arc<str>),
+}
+
+impl Beside {
+    fn to_sql(&self) -> Option<mysql::Value> {
+        match self {
+            Beside::Nothing => None,
+            Beside::Position(at) => Some(mysql::Value::Int(*at)),
+            Beside::Element(id) => Some(mysql::Value::Bytes(id.0.to_vec())),
+            Beside::List(name) => Some(mysql::Value::Bytes(name.as_bytes().to_vec())),
+        }
+    }
+}
 
 /// What sets a table apart from the rows it is to hold.
 struct Difference<'a, R> {
@@ -71,11 +92,13 @@ impl RowKey {
     fn of(self, cells: &[Cell]) -> Option<KeyOf> {
         match (self, cells) {
             (RowKey::Id(at), _) => match cells.get(at) {
-                Some(Cell::Id(id)) => Some((*id, 0)),
+                Some(Cell::Id(id)) => Some((*id, Beside::Nothing)),
                 _ => None,
             },
-            (RowKey::Place, [Cell::Id(owner), Cell::Int(at), ..]) => Some((*owner, *at)),
-            (RowKey::Place, _) => None,
+            (RowKey::Two, [Cell::Id(owner), Cell::Int(at), ..]) => Some((*owner, Beside::Position(*at))),
+            (RowKey::Two, [Cell::Id(owner), Cell::Id(element), ..]) => Some((*owner, Beside::Element(*element))),
+            (RowKey::Two, [Cell::Id(owner), Cell::Text(list), ..]) => Some((*owner, Beside::List(list.clone()))),
+            (RowKey::Two, _) => None,
         }
     }
 }
@@ -156,10 +179,10 @@ impl Target<'_> {
         let read = |i: usize| from_sql(at(i)?, self.columns.get(i)?.1).ok();
         match self.key {
             RowKey::Id(at) => match read(at)? {
-                Cell::Id(id) => Some((id, 0)),
+                Cell::Id(id) => Some((id, Beside::Nothing)),
                 _ => None,
             },
-            RowKey::Place => self.key.of(&[read(0)?, read(1)?]),
+            RowKey::Two => self.key.of(&[read(0)?, read(1)?]),
         }
     }
 
@@ -201,41 +224,44 @@ impl Target<'_> {
 
     /// Takes out the rows of the keys `gone`.
     fn delete(&self, c: &mut impl Queryable, gone: &[KeyOf]) -> Result<(), Error> {
-        let name = |i: usize| self.columns.get(i).map_or("", |(name, _)| name);
-        let (id, place) = match self.key {
-            RowKey::Id(at) => (name(at), None),
-            RowKey::Place => (name(0), Some(name(1))),
+        let key: Vec<(&str, &str)> = match self.key {
+            RowKey::Id(at) => self.columns.iter().skip(at).take(1).copied().collect(),
+            RowKey::Two => self.columns.iter().take(2).copied().collect(),
         };
         match gone.len() {
             0 => Ok(()),
-            1..=BATCH => self.delete_by_key(c, gone, id, place),
-            _ => self.delete_listed(c, gone, id, place),
+            1..=BATCH => self.delete_by_key(c, gone, &key),
+            _ => self.delete_listed(c, gone, &key),
         }
         .map_err(sql("cannot take rows out of a model table"))
     }
 
-    fn delete_by_key(&self, c: &mut impl Queryable, gone: &[KeyOf], id: &str, place: Option<&str>) -> Result<(), mysql::Error> {
-        let one = format!("(`{id}` = ?{})", place.map(|place| format!(" AND `{place}` = ?")).unwrap_or_default());
-        let params: Vec<mysql::Value> = gone
-            .iter()
-            .flat_map(|(id, at)| [Some(mysql::Value::Bytes(id.0.to_vec())), place.map(|_| mysql::Value::Int(*at))].into_iter().flatten())
-            .collect();
-        c.exec_drop(format!("DELETE FROM `{}` WHERE {}", self.table, vec![one.as_str(); gone.len()].join(" OR ")), params)
+    /// The keys `gone` as the parameters of a statement.
+    fn params(gone: &[KeyOf]) -> Vec<mysql::Value> {
+        gone.iter().flat_map(|(id, beside)| [Some(mysql::Value::Bytes(id.0.to_vec())), beside.to_sql()].into_iter().flatten()).collect()
+    }
+
+    fn delete_by_key(&self, c: &mut impl Queryable, gone: &[KeyOf], key: &[(&str, &str)]) -> Result<(), mysql::Error> {
+        let one: Vec<String> = key.iter().map(|(name, _)| format!("`{name}` = ?")).collect();
+        let one = format!("({})", one.join(" AND "));
+        c.exec_drop(format!("DELETE FROM `{}` WHERE {}", self.table, vec![one.as_str(); gone.len()].join(" OR ")), Self::params(gone))
     }
 
     /// Dolt looks up the keys a condition names one by one, but reads two joined tables side by
     /// side, which takes a quarter of the time or less: so many keys go to a table first.
-    fn delete_listed(&self, c: &mut impl Queryable, gone: &[KeyOf], id: &str, place: Option<&str>) -> Result<(), mysql::Error> {
+    fn delete_listed(&self, c: &mut impl Queryable, gone: &[KeyOf], key: &[(&str, &str)]) -> Result<(), mysql::Error> {
         let table = self.table;
-        c.query_drop(format!("CREATE TEMPORARY TABLE `{GONE}` (`id` BINARY(16) NOT NULL, `place` INT NOT NULL, PRIMARY KEY (`id`, `place`))"))?;
+        let listed = |of: &dyn Fn(&(&str, &str)) -> String, between: &str| key.iter().map(of).collect::<Vec<_>>().join(between);
+        let names = listed(&|(name, _)| format!("`{name}`"), ", ");
+        let columns = listed(&|(name, ty)| format!("`{name}` {ty}"), ", ");
+        let same = listed(&|(name, _)| format!("`{table}`.`{name}` = `{GONE}`.`{name}`"), " AND ");
+        let one = format!("({})", vec!["?"; key.len()].join(", "));
+        c.query_drop(format!("CREATE TEMPORARY TABLE `{GONE}` ({columns}, PRIMARY KEY ({names}))"))?;
         let mut deleted = || -> Result<(), mysql::Error> {
             for chunk in gone.chunks(BATCH) {
-                let params: Vec<mysql::Value> =
-                    chunk.iter().flat_map(|(id, at)| [mysql::Value::Bytes(id.0.to_vec()), mysql::Value::Int(*at)]).collect();
-                c.exec_drop(format!("INSERT INTO `{GONE}` (`id`, `place`) VALUES {}", vec!["(?, ?)"; chunk.len()].join(", ")), params)?;
+                c.exec_drop(format!("INSERT INTO `{GONE}` ({names}) VALUES {}", vec![one.as_str(); chunk.len()].join(", ")), Self::params(chunk))?;
             }
-            let same_place = place.map(|place| format!(" AND `{table}`.`{place}` = `{GONE}`.`place`")).unwrap_or_default();
-            c.query_drop(format!("DELETE `{table}` FROM `{table}` JOIN `{GONE}` ON `{table}`.`{id}` = `{GONE}`.`id`{same_place}"))
+            c.query_drop(format!("DELETE `{table}` FROM `{table}` JOIN `{GONE}` ON {same}"))
         };
         let deleted = deleted();
         // Whatever became of the delete: a temporary table outlives the transaction's rollback, and
@@ -250,6 +276,7 @@ fn holds(value: Option<&mysql::Value>, ty: &str, cell: &Cell) -> bool {
     match (value, cell) {
         (Some(mysql::Value::Bytes(stored)), Cell::Text(text)) => stored == text.as_bytes(),
         (Some(mysql::Value::Bytes(stored)), Cell::Id(id)) => stored == &id.0,
+        (Some(mysql::Value::Bytes(stored)), Cell::Bytes(bytes)) => **stored == **bytes,
         (Some(stored), _) => from_sql(stored, ty).as_ref() == Ok(cell),
         (None, _) => false,
     }
@@ -284,6 +311,7 @@ fn cell_bytes(cell: &Cell) -> usize {
     match cell {
         Cell::Text(t) => t.len() + 4,
         Cell::Id(_) => 20,
+        Cell::Bytes(bytes) => bytes.len() + 4,
         _ => 8,
     }
 }

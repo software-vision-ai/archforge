@@ -9,6 +9,7 @@ pub mod claims;
 pub mod commands;
 pub mod figures;
 mod generated;
+pub mod lists;
 pub mod names;
 pub mod rules;
 

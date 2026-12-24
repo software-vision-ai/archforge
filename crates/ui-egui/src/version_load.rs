@@ -74,7 +74,7 @@ pub(crate) fn bytes_of(rows: &Rows) -> usize {
     let text = |c: &Cell| if let Cell::Text(t) = c { t.len() + 16 } else { 0 };
     let tables = rows.tables.iter().flatten().map(|row| size_of::<Vec<Cell>>() + row.iter().map(|c| size_of::<Cell>() + text(c)).sum::<usize>());
     let junctions = rows.junctions.iter().flatten().map(|entry| size_of_val(entry) + text(&entry.2));
-    tables.chain(junctions).fold(0, usize::saturating_add)
+    tables.chain(junctions).fold(rows.order.bytes(), usize::saturating_add)
 }
 
 impl Loads {
@@ -330,13 +330,19 @@ mod tests {
         assert!(!hit(&mut loads, P, "h") && loads.bytes == 0 && loads.reading.as_ref().is_some_and(|r| !r.keep));
     }
 
-    /// A read's text counts in a table and in a junction, as what it comes to depends on it.
+    /// A read's text counts in a table and in a junction, as what it comes to depends on it, and so do
+    /// the ranks and the marks beside them.
     #[test]
-    fn the_size_of_rows_counts_their_text() {
+    fn the_size_of_rows_counts_their_text_and_their_order() {
         let long = || Cell::Text(Arc::from("x".repeat(1000)));
-        let table = Rows { tables: vec![vec![vec![long()]]], junctions: vec![] };
-        let junction = Rows { tables: vec![], junctions: vec![vec![(archforge_mof::Uuid([0; 16]), 0, long())]] };
+        let table = Rows { tables: vec![vec![vec![long()]]], ..Rows::default() };
+        let junction = Rows { junctions: vec![vec![(archforge_mof::Uuid([0; 16]), 0, long())]], ..Rows::default() };
         assert!(bytes_of(&table) > 1000 && bytes_of(&junction) > 1000);
+        let ranks = vec![vec![archforge_mof::places::Rank::new(&[1; 1000]).unwrap()]];
+        let marks = vec![vec![(archforge_mof::Uuid([0; 16]), archforge_mof::places::Mark([0; 16])); 40]];
+        let ranked = Rows { order: archforge_mof::rows::Order { ranks, ..Default::default() }, ..Rows::default() };
+        let marked = Rows { order: archforge_mof::rows::Order { marks, ..Default::default() }, ..Rows::default() };
+        assert!(bytes_of(&ranked) > 1000 && bytes_of(&marked) > 1000);
         assert_eq!(bytes_of(&Rows::default()), 0);
     }
 }

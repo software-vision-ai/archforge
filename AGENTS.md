@@ -18,7 +18,7 @@ The gate runs format, lint, docs, test, assets, layers, portable, generated, kin
 that order, and stops at the first failure. `.github/workflows/gate.yml` runs the same command on
 every pull request. `cargo xtask help` lists every verb.
 
-- The gate needs `dolt` 2.6 or a later 2.x on the PATH or its absolute path in `ARCHFORGE_DOLT`,
+- The gate needs `dolt` 2.9 or a later 2.x on the PATH or its absolute path in `ARCHFORGE_DOLT`,
   `cargo-deny` 0.20.2, and the network.
 - For a short loop, run one crate's tests with `cargo test --locked -p archforge-<crate> <test>`,
   or one check with `cargo xtask layers`, `cargo xtask kinds`, or `cargo xtask generated`.
