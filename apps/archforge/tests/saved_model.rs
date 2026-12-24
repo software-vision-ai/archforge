@@ -21,6 +21,8 @@ use archforge_project::{EARLIER_MODELS, ModelSchema, Project, SafeBranch, timest
 use mysql::prelude::Queryable;
 use serde_json::{Value as Json, json};
 
+#[path = "saved_model/beside.rs"]
+mod beside;
 #[path = "saved_model/crossed.rs"]
 mod crossed;
 #[path = "saved_model/judging.rs"]
@@ -206,7 +208,7 @@ fn a_change_of_the_model_tables_keeps_the_fingerprint_it_had() {
     }
 }
 
-const CURRENT: &str = "a90e824a5492ce99";
+const CURRENT: &str = "ec10a90c07449e4e";
 
 /// The fingerprint of the tables of the Archforge that held ER alone (before UML joined).
 const ER_ALONE: &str = "8c7ee9a29f10f219";
@@ -1790,12 +1792,16 @@ fn a_merge_that_would_leave_two_of_what_may_exist_once_is_refused() {
         for (into, from) in [(&branches[0], &branches[1]), (&branches[1], &branches[0])] {
             let (conflicts, _) = stops(&project, into, from);
             assert!(conflicts.contains("model_claim"), "{what}: {from} into {into}: {conflicts:?}");
-            let alone = conflicts.iter().all(|table| table == "model_claim");
-            assert_eq!(
-                alone,
-                !what.starts_with("a template parameter") && *what != "a table's supertype",
-                "{what}: {from} into {into}: {conflicts:?}"
-            );
+            // A template's parameters and a primary key's columns are decided as a whole: the mark of the
+            // list conflicts beside the claim, and what the two have at one position of it.
+            let beside: &[&str] = match *what {
+                "a template parameter's name added" => &["model_order", "uml_redefinable_template_signature_parameter"],
+                "a table's supertype" => &["er_primary_key_column", "model_order"],
+                _ if what.starts_with("a template parameter") => &["model_order"],
+                _ => &[],
+            };
+            let expected: BTreeSet<String> = beside.iter().chain(&["model_claim"]).map(|table| table.to_string()).collect();
+            assert_eq!(conflicts, expected, "{what}: {from} into {into}");
             merged(&project, &schema, into, from).expect_err(what);
         }
     }

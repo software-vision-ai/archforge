@@ -178,8 +178,8 @@ fn a_saved_model_opens_again_identical_and_the_unsaved_state_follows() {
         + lists.iter().zip(&written.junctions).filter(|(j, entries)| has_a_table(&schema, j.name) && !entries.is_empty()).count();
     assert_eq!(
         held as usize,
-        used + 7,
-        "the tables used, the settings, the list of the tables used, the elements, what may exist once, the marks, and what rests on what"
+        used + 8,
+        "the tables used, the settings, the list of the tables used, the elements, what may exist once, the marks, what rests on what, and the mark of the work"
     );
     // The packet limit is the one the server is started with.
     let packet: u64 = c.query_first("SELECT @@max_allowed_packet").unwrap().unwrap();
@@ -1631,14 +1631,14 @@ fn work_staged_after_its_save_gave_up_and_undone_leaves_nothing_unsaved() {
     project.close().unwrap();
 }
 
-/// What a step that failed left of the model and could not take back, as when the database stopped
-/// while a failed write took its tables away, goes when the project is prepared, as each opening
-/// does: an empty table of the model that the last version lacks and `model_tables` does not name,
-/// staged or not. So the project opens saved, and a Save makes no version. Preparing a project that
-/// holds no such table writes nothing; a table of the model that holds rows, one the last version
-/// has and one that is not the model's stay.
+/// A table of the model that the last version lacks and `model_tables` does not name goes when the
+/// project is prepared, as each opening does, staged or not: an empty one that a write that failed
+/// left, as when the database stopped while it took its tables away, and one with its rows that
+/// `dolt reset --hard` or `dolt stash` left. So the project opens saved, and a Save makes no version.
+/// Preparing a project that holds no such table writes nothing; one the last version has and one that
+/// is not the model's stay.
 #[test]
-fn an_opening_takes_away_the_empty_tables_a_step_that_failed_left() {
+fn an_opening_takes_away_the_tables_no_version_has_and_nothing_uses() {
     let env = Env::new("left-tables");
     let schema = schema();
     let project = Project::create(&env.dolt, &env.opts(), &env.base.join("Projects"), "Left", "test", &timestamp(1_761_670_800)).unwrap();
@@ -1681,17 +1681,205 @@ fn an_opening_takes_away_the_empty_tables_a_step_that_failed_left() {
     assert!(!project.has_unsaved().unwrap());
     assert!(!project.commit("Nothing new").unwrap());
     assert_eq!(untouched(&project), before);
-    // A table of the model that holds rows the list does not name, and one that is not the model's.
+    project.close().unwrap();
+    // With its rows, as a reset and a stash on the command line leave it, beside a table that is not
+    // the model's.
+    for left in ["CALL DOLT_RESET('--hard')", "CALL DOLT_STASH('push', 'aside')"] {
+        let project = Project::open(&env.dolt, &env.opts(), &path).unwrap();
+        project.prepare_model(&schema).unwrap();
+        project.write_model(&schema, &edited).unwrap();
+        let mut c = working(&project);
+        c.query_drop("CREATE TABLE sketch_extra (id INT PRIMARY KEY)").unwrap();
+        c.query_drop(left).unwrap();
+        let rows: Option<u8> = c.query_first(format!("SELECT 1 FROM `{}` LIMIT 1", first[0])).unwrap();
+        assert_eq!(rows, Some(1), "{left}: Dolt leaves a table no version has");
+        drop(c);
+        project.close().unwrap();
+        let project = Project::open(&env.dolt, &env.opts(), &path).unwrap();
+        project.prepare_model(&schema).unwrap();
+        let there = tables(&project);
+        assert_eq!(there.iter().filter(|table| !saved.contains(table)).collect::<Vec<_>>(), ["sketch_extra"], "{left}");
+        working(&project).query_drop("DROP TABLE sketch_extra").unwrap();
+        assert!(!project.has_unsaved().unwrap(), "{left}");
+        assert_eq!(project.read_model(&schema).unwrap(), base, "{left}");
+        project.close().unwrap();
+    }
+    // In a project never saved a reset leaves every table, and so the work.
+    let project = Project::create(&env.dolt, &env.opts(), &env.base.join("Projects"), "New", "test", &timestamp(1_761_670_800)).unwrap();
+    let path = project.path().to_path_buf();
+    project.prepare_model(&schema).unwrap();
     project.write_model(&schema, &edited).unwrap();
-    let mut c = working(&project);
-    c.exec_drop("DELETE FROM model_tables WHERE name = ?", (first[0],)).unwrap();
-    c.query_drop("CREATE TABLE sketch_extra (id INT PRIMARY KEY)").unwrap();
-    drop(c);
+    working(&project).query_drop("CALL DOLT_RESET('--hard')").unwrap();
     project.close().unwrap();
     let project = Project::open(&env.dolt, &env.opts(), &path).unwrap();
     project.prepare_model(&schema).unwrap();
-    let kept = tables(&project);
-    assert!([first[0], first[2], "sketch_extra"].iter().all(|table| kept.iter().any(|t| t == table)), "{kept:?}");
+    assert_eq!(project.read_model(&schema).unwrap(), edited);
+    assert!(project.commit("Saved").unwrap());
+    project.close().unwrap();
+}
+
+/// The marks of the work the project holds, on its current branch.
+fn marks(project: &Project) -> Vec<Vec<u8>> {
+    let mut c = project.server().connect().unwrap();
+    c.query_drop(format!("USE `project/{}`", project.current_branch().stored())).unwrap();
+    c.query("SELECT mark FROM model_work ORDER BY mark").unwrap()
+}
+
+/// Every write that leaves the model with unsaved work gives it another mark, also one more write of
+/// the same work and a redo. Once the model is as the last version has it, the marks are that
+/// version's, two where it is a merge, whatever was staged. A setting and a conversation are no work.
+#[test]
+fn unsaved_work_has_a_mark_of_its_own_and_the_model_as_saved_has_the_versions() {
+    let env = Env::new("marked");
+    let schema = schema();
+    let project = Project::create(&env.dolt, &env.opts(), &env.base.join("Projects"), "Marked", "test", &timestamp(1_761_670_800)).unwrap();
+    project.prepare_model(&schema).unwrap();
+    let mut s = archforge_notations::fake::NOTATIONS.new_project_session("Marked", ids(1 << 30)).unwrap();
+    let mut with = |name: &str| {
+        run(&mut s, "sketch.package.add", json!({ "name": name }));
+        rows_of(s.doc(), &schema)
+    };
+    let (base, more, most) = (with("shop"), with("sales"), with("stock"));
+    // The first of its kind too, whose tables go with it.
+    let first = rows_of(model().doc(), &schema);
+    let write = |rows: &rows::Rows| {
+        project.write_model(&schema, rows).unwrap();
+        (marks(&project), project.has_unsaved().unwrap())
+    };
+    let mut seen = BTreeSet::new();
+    let mut anew = |rows: &rows::Rows, what: &str| {
+        let (marks, unsaved) = write(rows);
+        assert!(unsaved && marks.len() == 1 && marks[0].len() == 16, "{what}: {marks:?}");
+        assert!(seen.insert(marks[0].clone()), "{what}: a mark that was there before");
+    };
+    anew(&base, "never saved");
+    anew(&base, "never saved, written again");
+    assert!(project.commit("Saved").unwrap());
+    let saved = write(&base);
+    assert!(!saved.1 && saved.0.len() == 1);
+    for (rows, what) in [(&more, "an edit"), (&more, "the same once more"), (&most, "one more"), (&first, "the first of its kind")] {
+        anew(rows, what);
+        assert_eq!(write(&base), saved, "{what}, undone");
+        anew(rows, "redone");
+        let mut c = working(&project);
+        c.query_drop("CALL DOLT_ADD('-A')").unwrap();
+        assert_eq!(write(&base), saved, "{what}, staged and undone");
+        c.query_drop("CALL DOLT_RESET()").unwrap();
+        assert!(!project.has_unsaved().unwrap());
+    }
+    anew(&more, "before it is discarded");
+    project.discard("2026-01-01T00:00:00.000Z").unwrap();
+    assert_eq!(write(&base), saved, "discarded");
+
+    // Neither a setting nor a conversation is work on the model.
+    let mut c = working(&project);
+    c.query_drop("INSERT INTO settings VALUES ('own', 'x')").unwrap();
+    assert_eq!(write(&base).0, saved.0, "a setting");
+    c.query_drop("DELETE FROM settings WHERE `key` = 'own'").unwrap();
+    c.query_drop("CREATE TABLE chat (id INT PRIMARY KEY)").unwrap();
+    assert_eq!(write(&base), saved, "a conversation");
+    c.query_drop("DROP TABLE chat").unwrap();
+
+    // A merge of two versions, on a branch of its own, has the marks of both.
+    for (branch, package) in [("theirs", "sales"), ("both", "stock")] {
+        c.exec_drop("CALL DOLT_BRANCH(?)", (branch,)).unwrap();
+        project.set_current_branch(SafeBranch::typed(branch).unwrap());
+        let mut s = archforge_notations::fake::NOTATIONS.session_from_rows(&base, ids(if package == "sales" { 1 << 31 } else { 1 << 32 })).unwrap();
+        run(&mut s, "sketch.package.add", json!({ "name": package }));
+        anew(&rows_of(s.doc(), &schema), branch);
+        assert!(project.commit("A version").unwrap());
+    }
+    let mut both = on_branch(&project, "both");
+    both.query_drop("CALL DOLT_MERGE('theirs', '--author', 'T <t@t>')").unwrap();
+    project.prepare_model(&schema).unwrap();
+    let merged = project.read_model(&schema).unwrap();
+    let saved = write(&merged);
+    assert!(!saved.1 && saved.0.len() == 2, "{saved:?}");
+    for rows in [&base, &more] {
+        anew(rows, "an edit after the merge");
+        assert_eq!(write(&merged), saved, "undone after the merge");
+    }
+    project.set_current_branch(SafeBranch::default());
+    project.close().unwrap();
+}
+
+/// The foreign keys of the project, each with its table.
+fn keys(c: &mut mysql::Conn) -> BTreeSet<(String, String)> {
+    let query = "SELECT table_name, constraint_name FROM information_schema.table_constraints
+                 WHERE constraint_schema = 'project' AND constraint_type = 'FOREIGN KEY'";
+    c.query(query).unwrap().into_iter().collect()
+}
+
+/// Dolt drops the foreign keys of the tables no version has yet when it merges beside them. Opening puts
+/// each back as it was, which is unsaved work, and changes no row. When what one of them holds is gone
+/// the project is refused, says what refers to it, and stays as it is.
+#[test]
+fn an_opening_puts_back_the_foreign_keys_a_merge_dropped() {
+    let env = Env::new("keys");
+    let schema = schema();
+    let project = Project::create(&env.dolt, &env.opts(), &env.base.join("Projects"), "Keys", "test", &timestamp(1_761_670_800)).unwrap();
+    project.prepare_model(&schema).unwrap();
+    let written = one_of_each(&schema);
+    project.write_model(&schema, &written).unwrap();
+    let mut c = working(&project);
+    let all = keys(&mut c);
+    assert_eq!(all.len(), schema.references().count() + 1, "one for each reference, and that of the rests");
+    let made = |c: &mut mysql::Conn| -> Vec<(String, String)> {
+        let tables: BTreeSet<&String> = all.iter().map(|(table, _)| table).collect();
+        tables.into_iter().map(|table| c.query_first(format!("SHOW CREATE TABLE `{table}`")).unwrap().unwrap()).collect()
+    };
+    let (as_made, before) = (made(&mut c), untouched(&project));
+    project.prepare_model(&schema).unwrap();
+    assert_eq!(untouched(&project), before, "nothing is missing, nothing is written");
+    let drop_keys = |c: &mut mysql::Conn, wanted: &dyn Fn(&str) -> bool| {
+        for (table, key) in all.iter().filter(|(table, _)| wanted(table)) {
+            c.query_drop(format!("ALTER TABLE `{table}` DROP FOREIGN KEY `{key}`")).unwrap();
+        }
+    };
+    let mark = marks(&project);
+    drop_keys(&mut c, &|_| true);
+    assert_eq!(keys(&mut c), BTreeSet::new());
+    project.prepare_model(&schema).unwrap();
+    assert_eq!(made(&mut c), as_made, "each table as it was made");
+    assert_eq!(project.read_model(&schema).unwrap(), written);
+    assert_ne!(marks(&project), mark, "what is put back is work of its own");
+    // Saved without them, as `dolt commit` does, the project has unsaved work once they are back.
+    drop_keys(&mut c, &|table| table == "sketch_property");
+    c.query_drop("CALL DOLT_COMMIT('-A', '-m', 'By hand', '--author', 'T <t@t>')").unwrap();
+    project.prepare_model(&schema).unwrap();
+    assert_eq!((keys(&mut c), project.has_unsaved().unwrap()), (all.clone(), true));
+    assert!(project.commit("Saved").unwrap());
+
+    // What a row refers to goes, as in a merge the keys no longer stop. Others are missing as well.
+    c.query_drop("INSERT INTO model_rest SELECT id, id, owner_and_claim FROM model_anchor LIMIT 1").unwrap();
+    for (table, column, kind) in [
+        ("sketch_property", "type", "a property"),
+        ("sketch_association_member_end", "value", "an association"),
+        ("core_skill_trigger", "owner", "a skill"),
+        ("model_rest", "on_digest", "an element"),
+    ] {
+        let was: Vec<u8> = c.query_first(format!("SELECT `{column}` FROM `{table}` WHERE `{column}` IS NOT NULL LIMIT 1")).unwrap().unwrap();
+        drop_keys(&mut c, &|of| of == table || of == "core_tag_element");
+        c.exec_drop(format!("UPDATE `{table}` SET `{column}` = ? WHERE `{column}` = ?"), (vec![0xab_u8; 16], &was)).unwrap();
+        let before = (untouched(&project), keys(&mut c));
+        let refused = project.prepare_model(&schema).unwrap_err();
+        assert!(matches!(refused, Error::Dangling { .. }), "{table}: {refused}");
+        assert_eq!(
+            refused.to_string(),
+            format!("{kind} refers to something that is gone. A merge has removed it. Go back to before the last merge. The manual says how.")
+        );
+        assert_eq!((untouched(&project), keys(&mut c)), before, "{table}: nothing is put back");
+        c.exec_drop(format!("UPDATE `{table}` SET `{column}` = ? WHERE `{column}` = ?"), (&was, vec![0xab_u8; 16])).unwrap();
+        project.prepare_model(&schema).unwrap();
+        assert_eq!(keys(&mut c), all, "{table}");
+    }
+    // A table of another shape is refused for that, as with its keys.
+    drop_keys(&mut c, &|table| table == "sketch_property");
+    c.query_drop("ALTER TABLE sketch_property ADD COLUMN more INT").unwrap();
+    project.prepare_model(&schema).unwrap();
+    let refused = project.read_model(&schema).unwrap_err().to_string();
+    assert!(refused.contains("the table sketch_property does not have the shape Archforge writes"), "{refused}");
+    drop(c);
     project.close().unwrap();
 }
 

@@ -96,7 +96,16 @@ Short file names: `lib.rs` is `crates/ui-egui/src/lib.rs` unless a path says oth
 - A step that makes a thing only where there is none yet, or in the place of another, gives it an id
   fixed by the step (`Store::create_once`): the UML library and its metaclasses, a unique constraint
   made by a column's flag, and the relationship and the lines a mapping table is collapsed into. Two
-  branches that take the step make one row.
+  branches that take the step make one row. The id stands for exactly what the step acts on: a flag's
+  constraint that gets other columns goes on under a new id (`er.unique.set`).
+- A sixth table, `model_work`, keeps unsaved work whole beside a merge (`crates/project/src/work.rs`).
+  Dolt refuses a merge beside unsaved changes only where the two change the same table, so a merge could
+  remove a class that an unsaved attribute has as its type. Every write that leaves the model with
+  unsaved work puts a new random mark in the table, in the transaction of its rows. A merge that changes
+  the model then changes that table too, and Dolt refuses it beside work. A write that leaves nothing
+  unsaved, as an undo, puts back the marks of the last version. The mark is new each time because a
+  project's folder can be copied with its work: with one mark kept, both copies could save different
+  versions under it. Settings and conversations are no work.
 - A merge is judged before a branch with it is read (`crates/project/src/judge/`): on opening, on
   switching, and on comparing with or branching from another branch. Section 8 says how.
 - The rows are written with the database's foreign key checks off, after a look at the whole model that
@@ -106,9 +115,15 @@ Short file names: `lib.rs` is `crates/ui-egui/src/lib.rs` unless a path says oth
   `model_tables`, so an edit and its undo leave nothing unsaved.
 - Whether the project is unsaved is what a Save would commit, the working set against the last
   version: what a failed Save left staged counts for nothing (`dolt_diff_summary` is read when
-  anything is staged). An empty model table the last version lacks and `model_tables` does not
-  name, which a failed write left, is taken away by that write or, when it could not, by the next
-  preparation of the model.
+  anything is staged). A model table the last version lacks and `model_tables` does not name is
+  needed by nothing. A failed write leaves one empty and takes it away again; `dolt reset --hard` and
+  `dolt stash` leave one with its rows. The next preparation of the model takes away what is left, once it
+  has seen that no merge is unfinished.
+- A merge that leaves the model as it is, as one that brings a conversation, goes through beside
+  unsaved work. Dolt then drops the foreign keys of every table no version has. Preparing the model looks
+  for each key by its name and puts back the missing ones. When a row refers to something that is gone,
+  the project isn't opened, and the message says what kind of element it is and that the way back is
+  before the last merge.
 - So the Dolt working set is the current work.
 
 ### Save
@@ -163,7 +178,7 @@ back a deleted conversation (`chat.rs:1535-1570`). What Dolt gives us, measured:
 | `DOLT_BRANCH('-m')` and `'-D'` on `main` | Refused: it is the default branch |
 | `DOLT_BRANCH('-d', name)` | Refused while any other session is on the branch, by its database or by a checkout, and only then unless merged. `-D` skips both; no flag skips only the second (measured on 2.7.7, and so in 2.7.5's source) |
 | Trigger on a branch | Not visible from `main`'s `information_schema` |
-| A new branch at `HEAD` before the first Save | Holds only what the creation commit holds: no `model_tables`, none of the five tables that make a merge whole, no fingerprint |
+| A new branch at `HEAD` before the first Save | Holds only what the creation commit holds: no `model_tables`, none of the tables that make a merge whole, no fingerprint |
 
 What `read_model` (`model.rs:318-394`) must change to read history:
 
@@ -580,7 +595,8 @@ can get lost or a removed element come back although Dolt reports nothing (AR-10
   clash among the common versions or a reference to or from it breaks there. The merge is taken when
   every open element is alike on both sides, nothing else clashes, no reference breaks, and the rows
   of the model and the settings are the ones Dolt stored. So nothing rests on how Dolt makes its
-  version up. Conversations are not judged.
+  version up. Conversations are not judged, nor are the marks of unsaved work and the views a person
+  made in the database: Dolt lists those with every version, whether it had them or not.
 - **Not taken.** A bad merge, one that cannot be worked out again (other columns, an unknown table,
   more than two parents), a merge that is not finished, and a history with a version missing, which is
   what `dolt clone --depth` leaves. The branch stays as it is and says why, in the lines the app has
@@ -596,7 +612,12 @@ can get lost or a removed element come back although Dolt reports nothing (AR-10
   though the elements look alike. The message also names the merge that is taken back, which the
   person needs to see what was done after it. Every command that changes a branch names it, as the
   command line may be on another one: without `--branch` it would act there, and `dolt checkout`
-  carries unsaved work from one branch to another. The words can be selected and copied.
+  carries unsaved work from one branch to another. The words can be selected and copied, but for
+  Compare, which shows them while the pointer is on its line (AR-1029).
+- **What goes with it.** What came after the bad merge goes too. The message says so before the commands
+  and names those versions, newest first and 20 at most, also one that a second merge brought in.
+  Whatever is not committed counts as unsaved work, a conversation included. The manual says how to
+  keep all of it on a branch and how to look at it there.
 - **What is remembered.** The file `judged` in the project folder holds the number of the rule and the
   newest commits whose whole history is good, 64 at most. It is outside the database, so no merge
   touches it, and a commit never changes, so an entry never becomes wrong. Without it everything is
@@ -608,7 +629,12 @@ can get lost or a removed element come back although Dolt reports nothing (AR-10
   `dolt_squash_history()` drop or rewrite the history the judging looks at. They are not supported and
   not noticed (decided by the owner on 2026-12-23). A merge Archforge makes itself one day is a normal
   one and is judged before it is made.
+- **Unsaved work is saved only in Archforge.** `dolt commit -A` after a merge that dropped foreign keys
+  saves a version without them, and the next merge can remove what the work refers to. The project then
+  stays closed with the message of section 1, and the manual has the way back.
 - **While the project is open** a merge made by hand is written over by the next write (AR-1028).
+- **Conversations** (AR-1030): a new branch removes those it inherited, so merging it back removes them
+  from the target, or conflicts when one of them went on.
 
 ### Names
 

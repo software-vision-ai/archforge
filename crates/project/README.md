@@ -25,7 +25,7 @@ is looked at in two queries, whatever the number of tables. A project whose mode
 earlier Archforge's is brought up to date when it opens, but only by adding the columns that come
 after the ones a table has, empty or holding what a new object holds. A table
 Archforge does not know, columns it does not write, or a list table of another shape keep the
-project refused, unchanged, and so does the lack of one of the five tables below or of a column of one: a project
+project refused, unchanged, and so does the lack of one of the six tables below or of a column of one: a project
 saved before they came (0.16.0 and earlier) is made anew. Opening refuses a project whose database holds triggers,
 stored procedures or events, since Archforge's writes would set them off.
 
@@ -92,6 +92,18 @@ newest commits whose whole history is good, 64 at most. Lost or damaged, it cost
 again. Only `dolt merge` is covered. A squash merge, a cherry-pick, a rebase, a revert, an amended
 version and `dolt_squash_history()` leave no merge to look at, are not supported, and are not noticed.
 
+The sixth of these tables, `model_work`, keeps work that is not saved whole beside a merge
+(`src/work.rs`). Dolt refuses a merge beside changes that are not committed only where both change the
+same table, so one could remove a class that an unsaved attribute has as its type. So every write that
+leaves the model with unsaved work puts a new random mark in the table, in the same transaction, and
+one that leaves none puts back the marks of the last version, two after a merge. Each version that
+changes the model has a mark of its own then, a merge that brings it changes the table, and Dolt
+refuses that beside other work. It is a new mark at each write because a project's folder can be copied
+with its work, and the copies must not save two versions under one mark. Settings and conversations are
+no work. A merge that leaves the model alone still goes through, and Dolt then drops the foreign keys of
+the tables no version has. Preparing the model puts back each that is missing. When a row refers to what
+is gone the branch is refused (`Error::Dangling`), nothing is written, and the manual has the way back.
+
 A write compares the model's rows with those the tables hold and writes only the ones that differ,
 all of them or none. A table of which more rows go or change than stay, once they are many, is
 emptied and filled again. The rows are written with the database's foreign key checks off, because
@@ -101,12 +113,13 @@ last row, and its name from `model_tables`, so an edit and its undo leave nothin
 last version has stays. This holds after a step that failed, too, whatever it left. What is staged
 counts for nothing outside a Save: a Save unstages first and commits what the working set changed
 since the last version, and that is what tells whether the project is unsaved, so a table first used
-that a failed Save left staged goes with the undo as any other. An empty table of the model that the
-last version lacks and `model_tables` does not name, staged or not, is what a failed write left, as
-the database keeps a table's making whatever becomes of the transaction, and no version needs it.
-The write takes such tables away after it fails; when it cannot, as when Archforge or the database
-stopped halfway, preparing the model at the next opening does, and writes nothing when there is
-none. A table that holds rows, one the last version has and one that is not the model's stay.
+that a failed Save left staged goes with the undo as any other. A table of the model that the last
+version lacks and `model_tables` does not name, staged or not, is needed by no version and by no work,
+as rows and their table's name are written together. A failed write leaves one empty, as the database
+keeps a table's making whatever becomes of the transaction, and takes it away again; `dolt reset --hard`
+and `dolt stash` leave one with its rows. Preparing the model takes away what is left, after it has
+looked for a merge that is not finished, and writes nothing when there is none. A table the last version
+has and one that is not the model's stay.
 
 The project's conversations (AR-206; the signed-off schema is `docs/design/chat-storage.md`) live in
 seven tables of its own, `chat` and `chat_*`, outside the model's tables and fingerprint; no model

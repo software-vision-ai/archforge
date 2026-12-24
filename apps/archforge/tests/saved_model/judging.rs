@@ -111,12 +111,50 @@ fn a_bad_merge_is_refused_by_whatever_way_it_comes_in_and_whoever_reads_it() {
     assert!(matches!(x.judged("open"), Err(Error::MergeUnfinished { .. })), "{:?}", x.judged("open"));
     for (way, said) in &ways(&x, "open")[..4] {
         let said = said.as_ref().expect_err(way);
-        let expected = "a merge in it is not finished. Finish it, or give it up with `dolt --branch=open merge --abort`.";
+        let expected = "a merge in it is not finished. Finish it, or give it up with this command in the project's database folder:\n\
+                        dolt --branch=open merge --abort";
         assert!(said.contains(expected), "{way} says {said}");
     }
     assert_eq!(state_of(&x.project, "open"), before, "the unfinished merge changed");
     x.on("open", "CALL DOLT_MERGE('--abort')");
     taken("given up", "open", &x.later);
+    x.project.close().unwrap();
+}
+
+/// The project's settings are judged as the model is. Two branches crossed over the project's name, which
+/// one had taken out and the other changed, and one has the old name by now. Only by hand, as Archforge
+/// never takes a setting out; where both change one, Dolt refuses the merge itself.
+#[test]
+fn a_clash_over_the_projects_settings_is_refused_and_named() {
+    let x = Crossed::new("Settings");
+    let first = x.head("main");
+    let save = |branch: &str, edit: &str| {
+        x.on(branch, edit);
+        x.on(branch, &format!("CALL DOLT_COMMIT({BY}, '-A', '-m', 'By hand')"));
+    };
+    let old = format!("REPLACE INTO settings SELECT * FROM settings AS OF '{first}' WHERE `key` = 'name'");
+    let edits = ["DELETE FROM settings WHERE `key` = 'name'", "UPDATE settings SET `value` = 'Two' WHERE `key` = 'name'"];
+    for (branch, edit) in ["first", "second"].into_iter().zip(edits) {
+        x.branch(branch, "main");
+        save(branch, edit);
+        x.branch(&format!("{branch}-named"), branch);
+        save(branch, &old);
+    }
+    x.takes("first", "second-named");
+    x.takes("second", "first-named");
+    save("first", &old);
+    let mut by_archforge = 0;
+    for (into, from) in [("first", "second"), ("second", "first")] {
+        let copy = format!("{into}-takes");
+        x.branch(&copy, into);
+        if super::crossed::takes(&x.project, &copy, from).is_ok() {
+            by_archforge += 1;
+            let said = x.refused(&copy);
+            assert!(said.contains("both had changed the project's settings."), "{said}");
+            assert_eq!(back(&said), x.head(into));
+        }
+    }
+    assert!(by_archforge > 0, "Dolt refused both, so nothing was judged");
     x.project.close().unwrap();
 }
 
@@ -241,6 +279,57 @@ fn a_merge_that_cannot_be_worked_out_is_refused() {
     }
 }
 
+/// A table that only one of the two sides has is compared with no other, and is refused all the same
+/// when it has a column too many: Archforge could not read it either.
+#[test]
+fn a_table_only_one_side_has_is_refused_with_a_column_too_many() {
+    let x = Crossed::new("One side");
+    let class = |name: &str, n: u64| edited(&x.schema, &x.first, &[("uml.class.add", json!({ "package": x.o["P"], "name": name }))], n << 42);
+    crossed_by_all(&x, "calm", &[class("C0", 1), class("C1", 2)], 0);
+    let has = rows_on(&x.project, &x.schema, "calm-0");
+    x.save("calm-0", &edited(&x.schema, &has, &[("er.sequence.add", json!({ "schema": x.o["shop"], "name": "seq" }))], 1 << 45));
+    x.branch("as-made", "calm-0");
+    x.takes("as-made", "calm-1");
+    assert_eq!(x.judged("as-made").unwrap().several, 1);
+    x.on("calm-0", "ALTER TABLE er_sequence ADD COLUMN extra INT");
+    x.on("calm-0", &format!("CALL DOLT_COMMIT({BY}, '-A', '-m', 'By hand')"));
+    let before = x.head("calm-0");
+    x.takes("calm-0", "calm-1");
+    let said = x.refused("calm-0");
+    assert!(said.contains("cannot be worked out again, as the table er_sequence has other columns"), "{said}");
+    assert_eq!(back(&said), before, "{said}");
+    x.project.close().unwrap();
+}
+
+/// A view the person made in the project's database is no table of the model: Dolt lists it with every
+/// version, also with those that never had it. A good merge stays good, with the view committed or not,
+/// and a bad one stays bad.
+#[test]
+fn a_view_of_the_persons_own_changes_nothing_in_the_judging() {
+    let x = Crossed::new("View");
+    let class = |name: &str, n: u64| edited(&x.schema, &x.first, &[("uml.class.add", json!({ "package": x.o["P"], "name": name }))], n << 42);
+    crossed_by_all(&x, "calm", &[class("C0", 1), class("C1", 2)], 0);
+    x.takes("calm-0", "calm-1");
+    x.takes("one", "other");
+    let memory = x.project.path().join("judged");
+    let looked = x.judged("calm-0").unwrap();
+    assert_eq!(looked.several, 1);
+    for (how, sql) in [
+        ("there", "CREATE VIEW v_report AS SELECT name FROM uml_class".to_string()),
+        ("committed", format!("CALL DOLT_COMMIT({BY}, '-A', '-m', 'A view')")),
+    ] {
+        for branch in ["calm-0", "one"] {
+            x.on(branch, &sql);
+        }
+        std::fs::remove_file(&memory).unwrap();
+        let now = x.judged("calm-0").unwrap_or_else(|e| panic!("{how}: {e}"));
+        assert_eq!(now.several, 1, "{how}");
+        assert!(x.refused("one").contains("had changed Loose."), "{how}: {}", x.refused("one"));
+        x.project.check_branch(&SafeBranch::found("calm-0").unwrap(), &x.schema).unwrap_or_else(|e| panic!("{how}: {e}"));
+    }
+    x.project.close().unwrap();
+}
+
 /// The read to fail after the one that came after `well` good ones: each of the first, which look at the
 /// history, and then some of those of the tables, which are many and alike. With `EVERY_READ` set, each.
 fn next_read(well: usize) -> usize {
@@ -263,7 +352,7 @@ pub(super) fn dolt(env: &Env, dir: &Path, args: &[&str]) {
 }
 
 /// The folder `from` with all it holds, copied to `to`, but for `but` at its top.
-fn copied(from: &Path, to: &Path, but: &str) {
+pub(super) fn copied(from: &Path, to: &Path, but: &str) {
     std::fs::create_dir(to).unwrap();
     std::fs::set_permissions(to, std::fs::metadata(from).unwrap().permissions()).unwrap();
     for entry in std::fs::read_dir(from).unwrap().map(Result::unwrap).filter(|entry| entry.file_name() != but) {

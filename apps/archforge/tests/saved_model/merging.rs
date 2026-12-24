@@ -475,7 +475,8 @@ enum Want {
     Refused(&'static str),
     /// Merged, with these lists read as these names, and these findings.
     Clean(Vec<(Json, PropId, &'static str)>, Vec<&'static str>),
-    /// Merged without a finding, with this many elements of these classes.
+    /// Merged without a finding, with this many elements of these classes, and no diagram shows an
+    /// element by two lines.
     Count(Vec<(ClassId, usize)>),
 }
 
@@ -542,6 +543,14 @@ fn come_to(project: &Project, schema: &ModelSchema, first: &rows::Rows, n: usize
                 let there = st.alive().filter(|o| st.class_of(*o) == Ok(*class)).count();
                 if there != *n {
                     return Err(format!("{there} of {}, not {n}", st.universe().class(*class).unwrap().name));
+                }
+            }
+            let mut lines = BTreeSet::new();
+            for line in st.alive().filter(|o| st.class_of(*o) == Ok(archforge_diagram::EDGE)) {
+                let shows = st.get(line, archforge_diagram::edge::ELEMENT).unwrap().as_ref();
+                let on = st.container(line).unwrap().map(|(diagram, _)| diagram);
+                if shows.is_some() && !lines.insert((on, shows)) {
+                    return Err("a diagram shows one element by two lines".into());
                 }
             }
             (&none.0, &none.1, found)
@@ -654,8 +663,9 @@ fn together<T: PartialEq>(was: T, one: T, other: T) -> Option<T> {
 ///   Nothing is removed that the other changed.
 /// * An element is where the one who moved it put it, and each of its cells is as the one who changed
 ///   it left it; no two changed one differently.
-/// * Where one gave a list no other order, the other's order stands. A list decided as a whole is,
-///   with all inside its entries, as the one who changed it left it, and no two changed it differently.
+/// * Where one gave a list no other order, the other's order stands, and where both gave it the same
+///   one, that does. A list decided as a whole is, with all inside its entries, as the one who changed
+///   it left it, and no two changed it differently.
 ///   An element that went and was made again under its fixed id is a new one, and no mark says that it
 ///   stands elsewhere now: its own place is held to nothing, like that of any other added.
 ///
@@ -717,16 +727,19 @@ fn kept(schema: &ModelSchema, bases: &[rows::Rows], sides: [&rows::Rows; 2], mer
         let got = entries(&merged);
         let whole = merged.whole.contains(&list.0).then(|| [&one, &other, &merged].map(|read| read.deep(*list)));
         fits(&|base| {
+            let alike_by_now = one.mark(*list) == other.mark(*list);
             for (mine, theirs) in [(&one, &other), (&other, &one)] {
-                if theirs.mark(*list) != base.mark(*list) {
+                if theirs.mark(*list) != base.mark(*list) && !alike_by_now {
                     continue;
                 }
-                // Made again where a side has the mark that was there and the entry under another rank.
+                // Made again where a side has the mark that was there and the entry under another rank, or
+                // both have a new one and the entry two ranks.
                 let rank = |read: &Read, entry: &str| read.ranks.get(&(list.0, list.1, entry.to_string())).cloned();
                 let again = |entry: &str| {
                     let Some(was) = rank(base, entry).filter(|_| made_once(entry)) else { return false };
                     let made = |side: &Read| side.mark(*list) == base.mark(*list) && rank(side, entry).is_some_and(|now| now != was);
-                    made(mine) || made(theirs)
+                    let since = alike_by_now && mine.mark(*list) != base.mark(*list) && rank(mine, entry) != rank(theirs, entry);
+                    made(mine) || made(theirs) || since
                 };
                 let [mine, theirs, was] = [mine, theirs, base].map(entries);
                 if !alike(&got, &mine, &|entry| !again(entry)) {
@@ -742,6 +755,21 @@ fn kept(schema: &ModelSchema, bases: &[rows::Rows], sides: [&rows::Rows; 2], mer
         })?;
     }
     Ok(())
+}
+
+/// The check above sees a merge that loses the order both branches gave a list, with one version they
+/// both come from and with two that clash.
+#[test]
+fn a_merge_that_loses_an_order_both_have_is_found() {
+    let schema = schema();
+    let (s, o) = crowd();
+    let first = rows_of(s.doc(), &schema);
+    let moved = super::crossed::edited(&schema, &first, &[("er.attribute.move", json!({ "attribute": o["c3"], "to": 0 }))], 1 << 40);
+    for bases in [vec![first.clone()], vec![moved.clone(), first.clone()], vec![first.clone(), moved.clone()]] {
+        assert_eq!(kept(&schema, &bases, [&moved, &moved], &moved), Ok(()));
+        let why = kept(&schema, &bases, [&moved, &moved], &first).unwrap_err();
+        assert!(why.starts_with("the order of"), "{why}");
+    }
 }
 
 /// Rows read for comparing: each element's own cells, what holds it, each list's entries in order,
@@ -2111,16 +2139,19 @@ fn an_entry_taken_out_and_put_back_elsewhere_is_another_order() {
     project.close().unwrap();
 }
 
-/// Every cell of every table a project has of its model now, by the table: a row as text.
-fn cells(project: &Project) -> BTreeMap<String, BTreeSet<String>> {
+/// Every table a project has of its model now, but for the marks of unsaved work, which are new with
+/// each write: its hash, which says that nothing at all differs, and its cells, a row as text, which
+/// say what does.
+fn stored(project: &Project) -> BTreeMap<String, (String, BTreeSet<String>)> {
     let mut c = working(project);
     let tables: Vec<String> = c.query("SHOW TABLES").unwrap();
     let of = |table: String| {
+        let hash: String = c.query_first(format!("SELECT DOLT_HASHOF_TABLE('{table}')")).unwrap().unwrap();
         let rows: Vec<mysql::Row> = c.query(format!("SELECT * FROM `{table}`")).unwrap();
         let text = |row: mysql::Row| row.unwrap().iter().map(|cell| cell.as_sql(true)).collect::<Vec<_>>().join(", ");
-        (table, rows.into_iter().map(text).collect())
+        (table, (hash, rows.into_iter().map(text).collect()))
     };
-    tables.into_iter().map(of).collect()
+    tables.into_iter().filter(|table| table != "model_work").map(of).collect()
 }
 
 /// What is stored beside the model's own cells, places, marks, digests, claims, anchors and rests, is
@@ -2181,29 +2212,28 @@ fn store_the_same_again(name: &str, (s, _): (Session, Named), edits: &[Edit]) {
     let schema = schema();
     let first = rows_of(s.doc(), &schema);
     let project = project_of(&env, &schema, "Again", &first);
-    // The hash of the whole database says that nothing at all differs, the cells what does.
+    type Stored = BTreeMap<String, (String, BTreeSet<String>)>;
     let stored = |s: &Session| {
         project.write_model(&schema, &rows_of(s.doc(), &schema)).unwrap();
-        let hash: String = working(&project).query_first("SELECT DOLT_HASHOF_DB('WORKING')").unwrap().unwrap();
-        (hash, cells(&project))
+        stored(&project)
     };
-    let same = |now: &(String, BTreeMap<String, BTreeSet<String>>), then: &(String, BTreeMap<String, BTreeSet<String>>), what: &str| {
-        for (table, rows) in &then.1 {
-            assert_eq!(now.1.get(table), Some(rows), "{what}: {table}");
+    let same = |now: &Stored, then: &Stored, what: &str| {
+        for (table, (_, rows)) in then {
+            assert_eq!(now.get(table).map(|(_, rows)| rows), Some(rows), "{what}: {table}");
         }
-        assert!(now == then, "{what}: a table more");
+        assert!(now == then, "{what}: a table more, or one made in another way");
     };
     let mut s = archforge_notations::NOTATIONS.session_from_rows(&first, ids(1 << 40)).unwrap();
     let (before, version) = (stored(&s), head_of(&project));
-    assert!(before.1["model_anchor"].len() > 2 && before.1.contains_key("model_rest"));
+    assert!(before["model_anchor"].1.len() > 2 && before.contains_key("model_rest"));
     let mut after = Vec::new();
     for edit in edits {
         make(&mut s, std::slice::from_ref(edit));
         after.push(stored(&s));
     }
-    assert_eq!(after.iter().map(|(hash, _)| hash).collect::<BTreeSet<_>>().len(), edits.len(), "each edit is stored");
+    assert_eq!(after.iter().collect::<BTreeSet<_>>().len(), edits.len(), "each edit is stored");
     for table in ["model_part", "model_claim", "model_order", "model_anchor", "model_rest"] {
-        let states: BTreeSet<_> = after.iter().map(|(_, cells)| &cells[table]).collect();
+        let states: BTreeSet<_> = after.iter().map(|tables| &tables[table]).collect();
         assert!(states.len() > 1, "the edits change {table}");
     }
     for n in (0..edits.len()).rev() {
@@ -2221,9 +2251,9 @@ fn store_the_same_again(name: &str, (s, _): (Session, Named), edits: &[Edit]) {
         let rows = project.read_model_at(&schema, &version).unwrap();
         let restored = archforge_notations::NOTATIONS.session_from_rows(&rows, ids(1 << 41)).unwrap();
         // A table a version has stays, empty, and in the list of the tables in use.
-        let held = |(_, mut cells): (_, BTreeMap<String, BTreeSet<String>>)| {
-            cells.retain(|table, rows| table != "model_tables" && !rows.is_empty());
-            (String::new(), cells)
+        let held = |mut tables: Stored| {
+            tables.retain(|table, (_, rows)| table != "model_tables" && !rows.is_empty());
+            tables
         };
         same(&held(stored(&restored)), &held(was.clone()), "a version restored");
     }

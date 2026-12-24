@@ -297,6 +297,13 @@ fn an_element_put_back_on_one_branch_and_changed_further_on_the_other_is_refused
                 Refused,
             ),
             ("95: renamed, then again", none(), removed_or(e.class_named("Renamed")), further(e.class_named("Further")), Refused),
+            (
+                "95: a column renamed, then again",
+                none(),
+                [e.gone("t1 more"), e.column_named("t1 more", "other")],
+                further(e.column_named("t1 more", "further")),
+                Refused,
+            ),
             ("95: moved, then again", none(), removed_or(e.class_to("P")), further(e.class_to("Q")), Refused),
             (
                 "95: a column reordered, then renamed",
@@ -356,7 +363,6 @@ fn a_constraint_under_a_fixed_id_and_a_name_passed_on_cross_as_well() {
         "Once",
         &[
             ("99: renamed", e.unique(true), [e.unique(false), e.constraint("other", &["c5"])], ends(e.unique(false)), Refused),
-            ("99: given a column", e.unique(true), [e.unique(false), e.constraint("", &["c5", "c4"])], ends(e.unique(false)), Refused),
             (
                 "99: made on both, and one goes",
                 none(),
@@ -381,6 +387,35 @@ fn a_constraint_under_a_fixed_id_and_a_name_passed_on_cross_as_well() {
             ),
         ],
     );
+}
+
+/// The constraint a column's flag makes under a fixed id, given another column on one branch, is
+/// another constraint from then on and has an id of its own (case 109). So two branches that crossed
+/// over it do not clash: the two versions they come from have one merge, and what the one put back and
+/// what the other took away both stand.
+#[test]
+fn a_flags_constraint_given_a_column_does_not_clash_when_the_branches_cross() {
+    let env = Env::new("merge-crossed");
+    let schema = schema();
+    let (s, o) = crowd();
+    let e = Of(&o);
+    let of = |rows: &rows::Rows, edits: Edits| edited(&schema, rows, &edits, 1 << 41);
+    let flagged = of(&rows_of(s.doc(), &schema), e.unique(true));
+    let project = project_of(&env, &schema, "Given", &flagged);
+    let off = of(&flagged, e.unique(false));
+    let wider = of(&flagged, e.constraint("", &["c5", "c4"]));
+    let names = ["one", "other"];
+    assert!(cross(&project, &schema, "main", &flagged, names, [&off, &wider]));
+    let has = names.map(|name| sorted(&rows_on(&project, &schema, name)));
+    assert!(has == [&wider, &off].map(sorted), "each took back what it had made and has what the other made");
+    // As the histories over an element that clashes end: one has it as it was, the other has not.
+    save(&project, &schema, "one", &flagged);
+    save(&project, &schema, "other", &off);
+    let (bases, from) = bases_of(&project, &schema, names);
+    assert_eq!((bases.len(), from), (1, 2), "they come from two versions, which do not clash");
+    let taken = joined(&project, &schema, &bases, [&flagged, &off], names).unwrap().expect("nothing clashes");
+    assert!(sorted(&taken.rows) == sorted(&flagged), "the flag is back, and the wider constraint stays away");
+    project.close().unwrap();
 }
 
 /// The first generalizations of a project stand in a table that the older version both come from has
@@ -447,7 +482,8 @@ fn a_merge_archforge_refuses_is_named_by_what_is_at_stake() {
     let wanted = format!(
         "two branches in it were merged after they had merged each other before, and both had changed Loose. \
          The merge may have lost something. \
-         To take it back, run these commands in the project's database folder, in this order:\n\
+         To take it back, run these commands in the project's database folder, in this order. \
+         Run them one at a time, and stop when one reports an error.\n\
          dolt branch kept-{} {other}\n\
          dolt --branch=one reset --hard {one}\n\
          That takes the branch back to before the merge {merge}.\n\

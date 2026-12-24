@@ -17,6 +17,7 @@ archforge-dolt.workspace = true
 archforge-mof.workspace = true
 archforge-names.workspace = true
 archforge-secrets.workspace = true
+getrandom.workspace = true
 log.workspace = true
 mysql.workspace = true
 

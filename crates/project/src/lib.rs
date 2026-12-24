@@ -25,6 +25,7 @@ mod saving;
 mod sessions;
 mod time;
 mod versions;
+mod work;
 mod writing;
 
 use std::fs::Metadata;
@@ -71,6 +72,8 @@ pub const MARKER: &str = ".creating";
 const MAX_ROWS: usize = 1000;
 const MAX_KEY: usize = 64;
 const MAX_VALUE: usize = 1024;
+/// The columns of the settings, the first the key. [`MAX_KEY`] and [`MAX_VALUE`] are their lengths.
+pub(crate) const SETTINGS_COLUMNS: [(&str, &str); 2] = [("key", "VARCHAR(64) NOT NULL"), ("value", "VARCHAR(1024) NOT NULL")];
 /// The author of the creation commit.
 pub(crate) const AUTHOR: &str = "Archforge <archforge@localhost>";
 
@@ -421,7 +424,7 @@ fn build(
     let sql = |what: &'static str| move |e| Error::Sql { what, source: e };
     c.query_drop(format!("CREATE DATABASE `{DATABASE}`")).map_err(sql("cannot create the project database"))?;
     c.query_drop(format!("USE `{DATABASE}`")).map_err(sql("cannot use the project database"))?;
-    c.query_drop(format!("CREATE TABLE settings (`key` VARCHAR({MAX_KEY}) PRIMARY KEY, `value` VARCHAR({MAX_VALUE}) NOT NULL)"))
+    c.query_drop(format!("CREATE TABLE settings ({})", model::keyed(&SETTINGS_COLUMNS, 1).join(", ")))
         .map_err(sql("cannot create the settings table"))?;
     let format = FORMAT.to_string();
     let rows = [("format", format.as_str()), ("name", name), ("created_by", created_by), ("created_at", now)];

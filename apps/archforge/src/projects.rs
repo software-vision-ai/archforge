@@ -4189,6 +4189,25 @@ mod tests {
                 other: |s| named(s, "P", "Types"),
                 merged: None,
             },
+            Case {
+                what: "80 Types and its Integer back by restoring / an Integer of the person's own",
+                common: &[
+                    |s| named(s, "P", "Types"),
+                    |s| {
+                        let class = id_of(s, "List");
+                        run(s, "uml.attribute.add", json!({ "class": class, "name": "n", "type": "Integer" }));
+                    },
+                    |s| {
+                        s.undo().unwrap();
+                        named(s, "Types", "X");
+                    },
+                ],
+                since: |s| attribute(s, "d"),
+                back: 2,
+                after: |s| assert!(s.doc().alive().any(|o| archforge_core::name_of(s.doc(), o) == "Integer"), "the type is back"),
+                other: |s| integer(s, "X"),
+                merged: None,
+            },
         ];
         let (tables, junctions) = archforge_notations::NOTATIONS.storage();
         let rows = |s: &Session| archforge_mof::rows::snapshot(s.doc(), &tables, &junctions).unwrap();
@@ -6783,7 +6802,7 @@ mod tests {
         let commands = |branch: &str| {
             let kept = &other[..8];
             format!(
-                "in this order:\ndolt branch kept-{kept} {other}\ndolt --branch={branch} reset --hard {one}\n\
+                "in this order. Run them one at a time, and stop when one reports an error.\ndolt branch kept-{kept} {other}\ndolt --branch={branch} reset --hard {one}\n\
                  That takes the branch back to before the merge {bad}.\nThen go on with one of these branches"
             )
         };

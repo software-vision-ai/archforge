@@ -10,7 +10,6 @@ use std::fmt::Write as _;
 
 use super::{Judge, Stop, Suspect, Wrong, text};
 use crate::branch_name::SafeBranch;
-use crate::chat::is_chat_table;
 use crate::model::database_name;
 use crate::saving::is_version;
 
@@ -18,6 +17,8 @@ use crate::saving::is_version;
 pub(super) const NAMED: usize = 3;
 /// How many characters of its version a kept branch is named after.
 const SHORT: usize = 8;
+/// The most versions a message names of those that go.
+const GOING: usize = 20;
 
 /// A good version the branch no longer comes from once it is back.
 #[derive(Debug, PartialEq, Eq)]
@@ -31,8 +32,11 @@ struct Kept {
 /// What goes when the branch goes back, beside the bad merges.
 #[derive(Debug, Default, PartialEq, Eq)]
 struct OnTop {
-    versions: usize,
+    /// Newest first.
+    versions: Vec<String>,
+    /// Whether conversations that are committed go.
     conversations: bool,
+    /// Whether anything is not committed, a conversation as well.
     unsaved: bool,
 }
 
@@ -69,9 +73,9 @@ fn listed(names: &[&str]) -> String {
 }
 
 impl OnTop {
-    /// What it is, in a sentence of its own that ends with a space; empty when it is nothing.
+    /// What it is, in two sentences that end with a space; empty when it is nothing.
     fn sentence(&self) -> String {
-        let versions = match self.versions {
+        let versions = match self.versions.len() {
             0 => None,
             1 => Some("1 version".to_string()),
             n => Some(format!("{n} versions")),
@@ -79,16 +83,27 @@ impl OnTop {
         let conversations = self.conversations.then(|| "conversations".to_string());
         let unsaved = self.unsaved.then(|| "unsaved work".to_string());
         let what: Vec<String> = [versions, conversations, unsaved].into_iter().flatten().collect();
-        let goes = if matches!(self, OnTop { versions: 1, conversations: false, unsaved: false } | OnTop { versions: 0, conversations: false, .. }) {
-            "goes"
-        } else {
-            "go"
-        };
         if what.is_empty() {
             return String::new();
         }
+        let one = !self.conversations && self.versions.len() + usize::from(self.unsaved) == 1;
+        let (goes, it) = if one { ("goes", "it") } else { ("go", "them") };
         let what = listed(&what.iter().map(String::as_str).collect::<Vec<_>>());
-        format!("If you take it back, {what} since then {goes} with it. The manual says how to keep them. ")
+        format!("If you take it back, {what} since then {goes} with it. The manual says how to keep {it}. ")
+    }
+
+    /// The versions that go, in a line of its own; empty when none does.
+    fn named(&self) -> String {
+        if self.versions.is_empty() {
+            return String::new();
+        }
+        let named = self.versions.iter().take(GOING).map(String::as_str).collect::<Vec<_>>().join(", ");
+        let older = match self.versions.len().saturating_sub(GOING) {
+            0 => String::new(),
+            1 => " and 1 older one".to_string(),
+            n => format!(" and {n} older ones"),
+        };
+        format!("What goes with it: {named}{older}.\n")
     }
 }
 
@@ -98,8 +113,12 @@ fn message(branch: &str, wrong: &[Wrong], [back, merge]: [&str; 2], kept: &[Kept
     let mut commands: Vec<String> =
         kept.iter().filter(|kept| !kept.there).map(|kept| format!("dolt branch {} {}", kept.branch, kept.version)).collect();
     commands.push(format!("dolt --branch={branch} reset --hard {back}"));
-    let (these, order) = if commands.len() > 1 { ("these commands", ", in this order") } else { ("this command", "") };
-    let mut out = format!("{} {}To take it back, run {these} in the project's database folder{order}:\n", found(wrong), on_top.sentence());
+    let (these, how) = if commands.len() > 1 {
+        ("these commands", ", in this order. Run them one at a time, and stop when one reports an error.")
+    } else {
+        ("this command", ":")
+    };
+    let mut out = format!("{} {}To take it back, run {these} in the project's database folder{how}\n", found(wrong), on_top.sentence());
     for command in commands {
         out.push_str(&command);
         out.push('\n');
@@ -109,6 +128,7 @@ fn message(branch: &str, wrong: &[Wrong], [back, merge]: [&str; 2], kept: &[Kept
     for Kept { version, branch, .. } in kept.iter().filter(|kept| kept.there) {
         let _ = writeln!(out, "The version {version} is already on the branch {branch}.");
     }
+    out.push_str(&on_top.named());
     if kept.is_empty() {
         out.push_str("Then go on with this branch.");
     } else {
@@ -141,17 +161,17 @@ impl Judge<'_> {
             }
             if !suspect.wrong.iter().any(|(merge, _)| *merge == commit.hash) {
                 if is_version(&commit.email) {
-                    on_top.versions += 1;
+                    on_top.versions.push(commit.hash.clone());
                 } else {
                     on_top.conversations = true;
                 }
             }
         }
         self.c.use_database(&database_name(branch)).map_err(|e| Stop::Unread(e.to_string()))?;
-        for row in &self.read("SELECT table_name FROM dolt_status")?.rows {
-            let table = text(row, 0)?.unwrap_or_default();
-            *(if is_chat_table(&table) { &mut on_top.conversations } else { &mut on_top.unsaved }) = true;
-        }
+        // Counted, so that an answer without a row is not taken for nothing to lose.
+        let changed = self.read("SELECT COUNT(*) FROM dolt_status")?;
+        let changed = changed.rows.first().map(|row| text(row, 0)).transpose()?.flatten();
+        on_top.unsaved = changed.ok_or_else(|| Stop::Unread("what is not saved cannot be counted".into()))? != "0";
         let there: Vec<(String, String)> = self.branches()?.into_iter().map(|(name, head)| (name.to_ascii_lowercase(), head)).collect();
         let mut kept: Vec<Kept> = Vec::new();
         for version in versions {
@@ -192,5 +212,68 @@ impl Judge<'_> {
             Err(Stop::Cut) => Ok(false),
             Err(stop) => Err(stop),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The versions `v0`, the newest, to `v{n - 1}`.
+    fn versions(n: usize) -> Vec<String> {
+        (0..n).map(|n| format!("v{n}")).collect()
+    }
+
+    #[test]
+    fn a_message_names_three_elements_at_most() {
+        let clash = |names: &[&str]| found(&[Wrong::Clash(names.iter().map(|name| name.to_string()).collect())]);
+        for (names, said) in [
+            (&["A"][..], "changed A."),
+            (&["A", "B"], "changed A and B."),
+            (&["A", "B", "C"], "changed A, B and C."),
+            (&["A", "B", "C", "D"], "changed A, B, C and others."),
+        ] {
+            assert!(clash(names).contains(said), "{}", clash(names));
+        }
+        // Of several merges each element once.
+        let wrong = [&["A", "B"], &["B", "C"]].map(|names| Wrong::Clash(names.iter().map(|name| name.to_string()).collect()));
+        assert!(found(&wrong).contains("changed A, B and C."), "{}", found(&wrong));
+    }
+
+    #[test]
+    fn a_message_says_what_goes_and_names_twenty_versions_at_most() {
+        let on_top = |n, conversations, unsaved| OnTop { versions: versions(n), conversations, unsaved };
+        for (on_top, said) in [
+            (on_top(0, false, false), ""),
+            (on_top(1, false, false), "1 version since then goes with it. The manual says how to keep it. "),
+            (on_top(0, false, true), "unsaved work since then goes with it. The manual says how to keep it. "),
+            (on_top(2, false, false), "2 versions since then go with it. The manual says how to keep them. "),
+            (on_top(1, false, true), "1 version and unsaved work since then go with it. The manual says how to keep them. "),
+            (on_top(0, true, false), "conversations since then go with it. The manual says how to keep them. "),
+            (on_top(2, true, true), "2 versions, conversations and unsaved work since then go with it. The manual says how to keep them. "),
+        ] {
+            let whole = if said.is_empty() { String::new() } else { format!("If you take it back, {said}") };
+            assert_eq!(on_top.sentence(), whole);
+        }
+        for (n, older) in [(1, ""), (20, ""), (21, " and 1 older one"), (23, " and 3 older ones")] {
+            let named = versions(n.min(20)).join(", ");
+            assert_eq!(on_top(n, false, false).named(), format!("What goes with it: {named}{older}.\n"));
+        }
+        assert_eq!(on_top(0, true, true).named(), "");
+    }
+
+    /// One command alone needs no order, and what goes is named after the commands.
+    #[test]
+    fn a_message_with_one_command_says_nothing_of_an_order() {
+        let wrong = [Wrong::Clash(vec!["A".into()])];
+        let kept = Kept { version: "v9".into(), branch: "kept-v9".into(), there: true };
+        let said = message("main", &wrong, ["v8", "v7"], &[kept], &OnTop { versions: versions(2), ..OnTop::default() });
+        let wanted = "To take it back, run this command in the project's database folder:\n\
+                      dolt --branch=main reset --hard v8\n\
+                      That takes the branch back to before the merge v7.\n\
+                      The version v9 is already on the branch kept-v9.\n\
+                      What goes with it: v0, v1.\n\
+                      Then go on with one of these branches";
+        assert!(said.contains(wanted), "{said}");
     }
 }

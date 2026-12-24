@@ -29,6 +29,8 @@
 //!   other's id and digest, by a foreign key to the pair. The branch that renames or moves the other
 //!   changes the digest, so what another branch lets rest on it meanwhile refers to a pair that is no
 //!   more, and the merge is refused. Both tables stay small: an anchor is a package or a stereotype.
+//! - [`WORK`] has a random mark that every write of unsaved work changes ([`crate::work`]), so a merge
+//!   that changes the model meets work that is not saved, whichever tables the two are in.
 //!
 //! The digests, the claims and the rests are worked out of the rows written, by rules the metamodels
 //! give; nothing reads them back into a model. The rests are looked at again as a project opens
@@ -38,6 +40,7 @@
 //! else, changes its row of [`PARTS`], so there is nothing left for one to refuse.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::fmt;
 
 use archforge_mof::claims::{Claims, Key, Listed, Rest};
 use archforge_mof::digest::Digest;
@@ -78,18 +81,26 @@ pub(crate) const RESTS: &str = "model_rest";
 /// Its columns: the element that rests, the one it rests on, and that one's digest.
 pub(crate) const REST_COLUMNS: [(&str, &str); 3] =
     [("part", "BINARY(16) NOT NULL"), ("on_part", "BINARY(16) NOT NULL"), ("on_digest", "BINARY(16) NOT NULL")];
+/// The table that says which work the model holds. It says nothing of the model, so a merge that is
+/// judged and two versions that are compared leave it out.
+pub(crate) const WORK: &str = "model_work";
+/// Its column: a mark no other work has. A merge of two versions can leave two.
+pub(crate) const WORK_COLUMNS: [(&str, &str); 1] = [("mark", "BINARY(16) NOT NULL")];
 /// The tables that hold a model together, each with its columns and how many of the first of them
 /// are its key.
-pub(crate) const TOGETHER: [(&str, &[(&str, &str)], usize); 5] =
-    [(PARTS, &PART_COLUMNS, 1), (CLAIMS, &CLAIM_COLUMNS, 1), (ORDER, &ORDER_COLUMNS, 2), (ANCHORS, &ANCHOR_COLUMNS, 1), (RESTS, &REST_COLUMNS, 1)];
+pub(crate) const TOGETHER: [(&str, &[(&str, &str)], usize); 6] = [
+    (PARTS, &PART_COLUMNS, 1),
+    (CLAIMS, &CLAIM_COLUMNS, 1),
+    (ORDER, &ORDER_COLUMNS, 2),
+    (ANCHORS, &ANCHOR_COLUMNS, 1),
+    (RESTS, &REST_COLUMNS, 1),
+    (WORK, &WORK_COLUMNS, 1),
+];
 /// The columns of them that refer to an element.
 pub(crate) const TOGETHER_REFER: [(&str, &str); 4] = [(PARTS, OWNER), (ORDER, OWNER), (ANCHORS, ANCHOR_COLUMNS[0].0), (RESTS, REST_COLUMNS[0].0)];
-/// What the definitions of the anchors and the rests say beside: a rest refers to an anchor with the
-/// digest it names, so an anchor is found by the two as well.
-pub(crate) const TOGETHER_KEYS: [(&str, &str); 2] = [
-    (ANCHORS, "UNIQUE KEY `anchor_digest` (`id`, `owner_and_claim`)"),
-    (RESTS, "CONSTRAINT `held_rests` FOREIGN KEY (`on_part`, `on_digest`) REFERENCES `model_anchor` (`id`, `owner_and_claim`)"),
-];
+/// What the definition of the anchors says beside: a rest refers to an anchor with the digest it names
+/// ([`rests`]), so an anchor is found by the two as well.
+pub(crate) const ANCHOR_KEY: &str = "UNIQUE KEY `anchor_digest` (`id`, `owner_and_claim`)";
 
 /// How a project stores a list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -130,11 +141,38 @@ pub(crate) fn read_place(bytes: &[u8]) -> Option<(Uuid, &[u8], Rank)> {
     Some((Uuid(*owner), rest.get(..end)?, Rank::new(rest.get(end + 1..)?)?))
 }
 
-/// The foreign key that holds the elements `column` of `table` refers to, as a table's definition
-/// says it. Its name is made of the two alone, so two branches that each make the table make one.
-pub(crate) fn reference(table: &str, column: &str) -> String {
-    let name: String = Digest::of("reference").with(table.as_bytes()).with(column.as_bytes()).id().0.iter().map(|b| format!("{b:02x}")).collect();
-    format!("CONSTRAINT `held_{name}` FOREIGN KEY (`{column}`) REFERENCES `{PARTS}` (`{}`)", PART_COLUMNS[0].0)
+/// A foreign key of the tables that hold a model, shown as a table's definition says it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ForeignKey {
+    pub(crate) name: String,
+    /// The table it is of.
+    pub(crate) table: &'static str,
+    /// The table it refers to.
+    pub(crate) to: &'static str,
+    /// Its columns, each with the one of the other table it refers to.
+    pub(crate) columns: Vec<(&'static str, &'static str)>,
+}
+
+impl fmt::Display for ForeignKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let named = |names: Vec<&str>| names.into_iter().map(|name| format!("`{name}`")).collect::<Vec<_>>().join(", ");
+        let (own, other) = self.columns.iter().copied().unzip();
+        write!(f, "CONSTRAINT `{}` FOREIGN KEY ({}) REFERENCES `{}` ({})", self.name, named(own), self.to, named(other))
+    }
+}
+
+/// The foreign key that holds the elements `column` of `table` refers to. Its name is made of the
+/// two alone, so two branches that each make the table make one.
+pub(crate) fn reference(table: &'static str, column: &'static str) -> ForeignKey {
+    let digest = Digest::of("reference").with(table.as_bytes()).with(column.as_bytes()).id();
+    let name = format!("held_{}", digest.0.iter().map(|b| format!("{b:02x}")).collect::<String>());
+    ForeignKey { name, table, to: PARTS, columns: vec![(column, PART_COLUMNS[0].0)] }
+}
+
+/// The foreign key that holds the anchor a rest names, with the digest it names.
+pub(crate) fn rests() -> ForeignKey {
+    let columns = [REST_COLUMNS[1].0, REST_COLUMNS[2].0].into_iter().zip(ANCHOR_COLUMNS.map(|(name, _)| name)).collect();
+    ForeignKey { name: "held_rests".into(), table: RESTS, to: ANCHORS, columns }
 }
 
 /// Whether the values of `prop` are elements.

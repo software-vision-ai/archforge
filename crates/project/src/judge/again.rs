@@ -14,7 +14,7 @@ use std::rc::Rc;
 use super::way_back::NAMED;
 use super::{Judge, MOST_BYTES, Row, Stop, Wrong, taken, text};
 use crate::chat::is_chat_table;
-use crate::held::{ANCHORS, OWNER, PARTS, REST_COLUMNS, RESTS};
+use crate::held::{ANCHORS, OWNER, PARTS, REST_COLUMNS, RESTS, WORK};
 use crate::model::ModelSchema;
 
 /// The most characters of an element's name in a message.
@@ -69,10 +69,15 @@ fn key_of(row: &Row, key: &[usize]) -> Box<[u8]> {
 }
 
 impl Columns {
-    /// The columns `names` of `table`, when it is one of the model's or the settings.
-    fn of(schema: &ModelSchema, table: &str, names: Vec<String>) -> Result<Columns, String> {
-        let at = |name: &str| names.iter().position(|n| n == name).ok_or_else(|| format!("the table {table} has no column {name}"));
-        let (key, element) = schema.told_apart(table).ok_or_else(|| format!("the table {table} is not one of this Archforge's"))?;
+    /// The columns `names` of `table`, when it is one of the model's or the settings and they are
+    /// those Archforge gives it: a table that only one of the versions has is compared with no other.
+    fn of(schema: &ModelSchema, table: &str, names: Vec<String>) -> Result<Columns, Stop> {
+        let foreign = || Stop::Wrong(Wrong::Shape(format!("the table {table} is not one of this Archforge's")));
+        let at = |name: &str| names.iter().position(|n| n == name).ok_or_else(|| Stop::other_columns(table));
+        let (key, element) = schema.told_apart(table).ok_or_else(foreign)?;
+        if !schema.columns(table).ok_or_else(foreign)?.iter().map(|(name, _)| *name).eq(names.iter().map(String::as_str)) {
+            return Err(Stop::other_columns(table));
+        }
         let key = key.into_iter().map(at).collect::<Result<_, _>>()?;
         let element = element.map(at).transpose()?;
         let refers = schema.references().filter(|(of, _)| *of == table).map(|(_, column)| at(column)).collect::<Result<_, _>>()?;
@@ -330,7 +335,7 @@ impl Judge<'_> {
                     return Err(Stop::Unread(format!("the table {name} of the version {commit} reads as empty and is not")));
                 }
             }
-            let columns = Columns::of(self.schema, &name, answer.columns).map_err(|why| Stop::Wrong(Wrong::Shape(why)))?;
+            let columns = Columns::of(self.schema, &name, answer.columns)?;
             let alike: Vec<&Rc<Table>> = self.states.values().filter_map(|(other, _)| other.get(&name)).filter(|t| t.columns == columns).collect();
             let mut rows = HashMap::with_capacity(answer.rows.len());
             for row in answer.rows {
@@ -352,11 +357,16 @@ impl Judge<'_> {
         Ok(state)
     }
 
-    /// The tables of the version `commit` that are judged: all but the conversations' and Dolt's own.
+    /// The tables of the version `commit` that are judged: all but the conversations', Dolt's own and
+    /// the marks of unsaved work, which say nothing of the model. A view is none: Dolt lists the views
+    /// there are now with every version.
     fn tables(&mut self, commit: &str) -> Result<Vec<String>, Stop> {
         let mut names = Vec::new();
-        for row in &self.read(&format!("SHOW TABLES AS OF '{commit}'"))?.rows {
-            names.extend(text(row, 0)?.filter(|name| !is_chat_table(name) && !name.starts_with("dolt_")));
+        for row in &self.read(&format!("SHOW FULL TABLES AS OF '{commit}'"))?.rows {
+            if text(row, 1)?.as_deref() == Some("VIEW") {
+                continue;
+            }
+            names.extend(text(row, 0)?.filter(|name| !is_chat_table(name) && !name.starts_with("dolt_") && name != WORK));
         }
         // Every version since the project was made holds its settings.
         if !names.iter().any(|name| name == "settings") {

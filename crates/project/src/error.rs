@@ -98,6 +98,12 @@ pub enum Error {
     /// A version the branch comes from is not in the project, as in a copy made without the whole
     /// history, so its merges cannot be looked at.
     HistoryCut,
+    /// An element refers to one that is not there, and no foreign key holds the two any more: a merge
+    /// was let through that removed the other.
+    Dangling {
+        /// What refers to it, such as "an attribute".
+        kind: String,
+    },
     /// Something could not be read while the branch's merges were looked at. It says nothing of them.
     MergesUnchecked {
         why: String,
@@ -222,9 +228,15 @@ impl fmt::Display for Error {
             Error::BadMerge { why } => f.write_str(why),
             // Without the branch it gives up the merge of the one the command line is on, or finds none.
             Error::MergeUnfinished { branch } => {
-                write!(f, "a merge in it is not finished. Finish it, or give it up with `dolt --branch={branch} merge --abort`.")
+                write!(
+                    f,
+                    "a merge in it is not finished. Finish it, or give it up with this command in the project's database folder:\ndolt --branch={branch} merge --abort"
+                )
             }
             Error::HistoryCut => f.write_str("its history was cut, so its merges cannot be checked. Make a full copy with `dolt clone`."),
+            Error::Dangling { kind } => {
+                write!(f, "{kind} refers to something that is gone. A merge has removed it. Go back to before the last merge. The manual says how.")
+            }
             Error::MergesUnchecked { why } => write!(f, "its merges could not be checked: {why}"),
             Error::Scripted { path, what } => write!(f, "the project {} holds {what}, which Archforge does not run", path.display()),
             Error::TooLarge { what, size, max, unit } => write!(f, "{what} of {size} {unit} is longer than the {max} {unit} allowed"),
