@@ -658,7 +658,7 @@ impl Terminal<'_> {
     /// Makes `edit` on `branch` in Archforge and leaves it unsaved.
     fn works(&self, p: &Project, branch: &str, edit: Edit, from: u64) {
         let rows = edited(self.schema, &rows_on(p, self.schema, branch), &[edit], from);
-        p.set_current_branch(SafeBranch::found(branch).unwrap());
+        goes_to(p, SafeBranch::found(branch).unwrap());
         p.write_model(self.schema, &rows).unwrap();
         assert!(p.has_unsaved().unwrap());
         p.set_current_branch(SafeBranch::default());

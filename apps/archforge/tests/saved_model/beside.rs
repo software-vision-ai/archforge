@@ -212,7 +212,7 @@ fn a_merge_of_the_model_beside_unsaved_work_is_refused_and_changes_nothing() {
     let work = x.edited(&x.first, &[typed_lone()], 1 << 43);
     let on = |name: &str, does: &dyn Fn(&Project)| {
         branch(&x.project, name, "main");
-        x.project.set_current_branch(SafeBranch::found(name).unwrap());
+        goes_to(&x.project, SafeBranch::found(name).unwrap());
         does(&x.project);
         x.project.set_current_branch(SafeBranch::default());
     };
@@ -265,7 +265,7 @@ fn a_merge_of_the_model_beside_unsaved_work_is_refused_and_changes_nothing() {
     });
     as_it_was(&x, "typed");
     // Discarded without new work, the merge goes through.
-    x.project.set_current_branch(SafeBranch::found("discarded").unwrap());
+    goes_to(&x.project, SafeBranch::found("discarded").unwrap());
     x.project.discard(&timestamp(1_761_671_000)).unwrap();
     x.project.set_current_branch(SafeBranch::default());
     x.project.run_on_branch("discarded", &format!("CALL DOLT_MERGE({BY}, '--no-ff', '-m', 'Merged', 'theirs-0')")).unwrap();
@@ -327,7 +327,7 @@ fn a_merge_that_leaves_the_model_goes_through_beside_work_and_opening_puts_the_f
             x.opens(into, Some(&work), &what);
             assert_eq!(keys(&x.project, into), all_keys, "{what}: every foreign key is back");
             assert_ne!(marks(&x, into), mark, "{what}: what opening writes is new work");
-            x.project.set_current_branch(SafeBranch::found(into).unwrap());
+            goes_to(&x.project, SafeBranch::found(into).unwrap());
             assert!(x.project.has_unsaved().unwrap() && x.project.commit("Saved").unwrap() && !x.project.has_unsaved().unwrap(), "{what}");
             assert_eq!(x.project.list_chats().unwrap().len(), usize::from(*from == "talk"), "{what}: the conversation came along");
             x.project.set_current_branch(SafeBranch::default());
@@ -494,6 +494,7 @@ fn what_a_reset_or_a_stash_leaves_of_unsaved_work_goes_on_the_next_opening() {
         x.opens("main", Some(&x.first), &format!("{command:?}"));
         assert!(!of_sequences(&x) && !x.project.has_unsaved().unwrap(), "{command:?}: the table is gone, and nothing is unsaved");
         x.opens("main", Some(&x.first), &format!("{command:?}, opened once more"));
+        x.project.prepare_model(&x.schema).unwrap();
         x.project.write_model(&x.schema, &work).unwrap();
         assert!(x.project.commit("Saved").unwrap());
         x.opens("main", Some(&work), &format!("{command:?}, done again and saved"));
@@ -565,6 +566,7 @@ fn the_copies_of_a_project_with_unsaved_work_do_not_merge_beside_it() {
         let goes_on = |path: &Path, saves: Edit, unsaved: Option<Edit>, from: u64| {
             let project = Project::open(&env.dolt, &env.opts(), path).unwrap();
             opens(&project, &schema, "main", Some(&begun), "copied");
+            project.prepare_model(&schema).unwrap();
             let mut rows = edited(&schema, &begun, &[saves], from);
             project.write_model(&schema, &rows).unwrap();
             assert!(project.commit("A version").unwrap());

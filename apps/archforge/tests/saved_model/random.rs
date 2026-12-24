@@ -650,7 +650,7 @@ fn branches_made_at_random_lose_nothing_in_a_clean_merge() {
     let project = project_of(&env, &schema, "Random", &worlds[0].0);
     for (n, (rows, _)) in worlds.iter().enumerate() {
         project.run_on_branch("main", &format!("CALL DOLT_BRANCH('world-{n}')")).unwrap();
-        project.set_current_branch(SafeBranch::typed(&format!("world-{n}")).unwrap());
+        goes_to(&project, SafeBranch::typed(&format!("world-{n}")).unwrap());
         project.write_model(&schema, rows).unwrap();
         project.commit("The world").unwrap();
         project.set_current_branch(SafeBranch::default());

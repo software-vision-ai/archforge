@@ -159,6 +159,12 @@ fn rows_of(st: &Store, schema: &ModelSchema) -> rows::Rows {
     rows::snapshot(st, schema.tables(), &schema.junctions()).unwrap()
 }
 
+/// Goes to `branch` to write over what it holds now, whatever that is.
+fn goes_to(project: &Project, branch: SafeBranch) {
+    project.set_current_branch(branch);
+    project.go_by_what_is_there().unwrap();
+}
+
 /// A connection to the project's working set.
 fn working(project: &Project) -> mysql::Conn {
     let mut c = project.server().connect().unwrap();
@@ -667,7 +673,7 @@ fn edit_on_branch(project: &Project, schema: &ModelSchema, branch: &str, base: &
     working(project).query_drop(format!("CALL DOLT_BRANCH('{branch}')")).unwrap();
     let mut s = archforge_notations::NOTATIONS.session_from_rows(base, ids(from)).unwrap();
     edit(&mut s);
-    project.set_current_branch(SafeBranch::typed(branch).unwrap());
+    goes_to(project, SafeBranch::typed(branch).unwrap());
     project.write_model(schema, &rows_of(s.doc(), schema)).unwrap();
     assert!(project.commit(branch).unwrap());
     project.set_current_branch(SafeBranch::default());
@@ -735,6 +741,7 @@ fn two_retypes_of_one_diagram_merged_are_reported_and_never_one_kept_unseen() {
         });
     }
     merge(&project, "to-class").unwrap();
+    project.prepare_model(&schema).unwrap();
     let mut merged = project.read_model(&schema).unwrap();
     assert_eq!(stops(&project, "main", "to-package"), (BTreeSet::from(["model_claim".to_string()]), BTreeSet::new()));
     refused(&project, &schema, "to-package");
@@ -986,6 +993,7 @@ fn a_type_tag_two_branches_changed_needs_no_mending_as_the_project_opens() {
         edit_on_branch(&project, &schema, "other", &base, 1 << 41, |s| retype(s, &last, "object"));
         merge(&project, "one").unwrap();
         merge(&project, "other").unwrap();
+        project.prepare_model(&schema).unwrap();
         let merged = project.read_model(&schema).unwrap();
         let opened = archforge_notations::NOTATIONS.session_from_rows(&merged, ids(1 << 44)).unwrap_or_else(|e| panic!("{at}: {e}"));
         assert_eq!(rows_of(opened.doc(), &schema), merged, "{at}: nothing to mend");
@@ -1909,7 +1917,7 @@ fn a_diagram_whose_removal_was_undone_merges_with_the_type_another_branch_gave_i
         let [undone, typed] = ["undone", "typed"].map(|branch| format!("{branch}-{}", diagram.to_lowercase()));
         edit_on_branch(&project, &schema, &undone, &base, from, |s| {
             make(s, &[("diagram.remove", json!({ "diagram": o[diagram] }))]);
-            project.set_current_branch(SafeBranch::typed(&undone).unwrap());
+            goes_to(&project, SafeBranch::typed(&undone).unwrap());
             project.write_model(&schema, &rows_of(s.doc(), &schema)).unwrap();
             assert!(project.commit("Removed").unwrap());
             s.undo().unwrap();

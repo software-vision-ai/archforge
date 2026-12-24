@@ -4272,6 +4272,7 @@ mod tests {
             let on_branch = |name: &str, f: &dyn Fn(&Project)| {
                 let open = lock(&host.inner.open);
                 open[0].set_current_branch(branch(name));
+                open[0].go_by_what_is_there().unwrap();
                 f(&open[0]);
                 open[0].set_current_branch(SafeBranch::default());
             };
@@ -6811,6 +6812,7 @@ mod tests {
             let run = |branch: &str, statement: &str| p.run_on_branch(branch, statement).unwrap();
             let save = |on: &str, rows: &Rows| {
                 p.set_current_branch(branch(on));
+                p.go_by_what_is_there().unwrap();
                 p.write_model(&schema, rows).unwrap();
                 p.commit("A version").unwrap();
                 p.set_current_branch(branch("main"));

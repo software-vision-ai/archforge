@@ -30,7 +30,7 @@ use crate::VersionReader;
 use crate::branch_name::SafeBranch;
 use crate::chat::{head, is_chat_table, is_commit};
 use crate::held::{ForeignKey, Kept, OWNER};
-use crate::outside::Taken;
+use crate::outside::{Moment, Taken, at, in_transaction, prints};
 use crate::saving::{AfterFailure, Author, SaveFailure, Saved, after_failed_commit, reply_lost};
 use crate::sessions::{Session, Sessions};
 use crate::writing::{BATCH, RowKey, Target};
@@ -105,6 +105,14 @@ impl List {
     fn table(&self) -> Option<&'static str> {
         (self.kept != Kept::Places).then_some(self.junction.name)
     }
+}
+
+/// What one go at writing the model did.
+enum Wrote {
+    All,
+    /// Nothing: these tables have to be made first, each with what its definition says between its
+    /// brackets, but for its foreign keys.
+    Lacks(Vec<(&'static str, Vec<String>)>),
 }
 
 /// The table that holds the diagrams, under this name in every shape the model's tables have had.
@@ -629,65 +637,132 @@ impl Project {
     /// [`Project::read_model`] reads back are [`Error::ModelTooLarge`], as the project would not open
     /// again. So are all while the project holds a table under one of the model's names that is not as
     /// Archforge makes it: its rows are not the model's to change.
+    ///
+    /// Nothing is written over what something else changed since the project last read or wrote it: that is
+    /// [`Error::ChangedOutside`].
     pub fn write_model(&self, schema: &ModelSchema, rows: &Rows) -> Result<(), Error> {
-        self.write_model_on(&mut *self.model_connection()?, schema, rows)
+        self.write_over(&mut *self.model_connection()?, schema, rows, true)
     }
 
-    /// [`Project::write_model`] over `c`, so to the branch `c` is on.
+    /// [`Project::write_model`] over `c`, so to the branch `c` is on, which was only just made: nothing is
+    /// known of it, and there is nothing in it to write over.
     pub(crate) fn write_model_on(&self, c: &mut mysql::Conn, schema: &ModelSchema, rows: &Rows) -> Result<(), Error> {
+        self.write_over(c, schema, rows, false)
+    }
+
+    /// Writes `rows` over `c`, and `looks` first whether the branch holds what the project goes by.
+    fn write_over(&self, c: &mut mysql::Conn, schema: &ModelSchema, rows: &Rows, looks: bool) -> Result<(), Error> {
         if rows.tables.len() != schema.tables.len() || rows.junctions.len() != schema.lists.len() {
             return Err(Error::Damaged { path: self.path().to_path_buf(), why: "the rows do not match the model's tables".into() });
         }
-        let damaged = |why: String| Error::Damaged { path: self.path().to_path_buf(), why };
         // Looked at here, for all of the model at once, as the rows are written with the foreign key
         // checks off (see `writing`).
-        let held = schema.rules.held(rows).map_err(damaged)?;
+        let held = schema.rules.held(rows).map_err(|why| Error::Damaged { path: self.path().to_path_buf(), why })?;
         check_reads_back(schema, rows, &held)?;
-        let shapes = shapes(c, schema).map_err(damaged)?;
-        let recorded = in_use(c, &shapes).map_err(damaged)?;
-        check_own(&shapes).map_err(damaged)?;
-        check_tables(&shapes, schema).map_err(damaged)?;
-        check_unrecorded(c, schema, &shapes, Some(&recorded)).map_err(damaged)?;
-        let used = schema.used(rows);
-        // A table first used since the last version, and used no more, goes again, so that an edit and
-        // its undo leave no change. One the last version has stays, so the list of the tables in use
-        // only grows from version to version.
-        let unused: Vec<&str> = shapes.keys().map(String::as_str).filter(|t| schema.is_model_table(t) && !used.contains(t)).collect();
-        let made = if unused.is_empty() { BTreeSet::new() } else { made_since_the_last_version(c, self.path())? };
-        let unused: Vec<&str> = unused.into_iter().filter(|table| made.contains(*table)).collect();
-        // The tables rows go to for the first time are made first. The database keeps a table's
-        // making whatever becomes of the transaction, so after a write that fails they go again
-        // (`take_away_left`).
-        let mut made_now = false;
-        let mut written = Ok(());
-        for (table, mut definition) in schema.definitions(|table| used.contains(table) && !shapes.contains_key(table)) {
-            made_now = true;
-            definition.extend(schema.keys_of(table).map(|key| key.to_string()));
-            let definition = definition.join(", ");
-            written = c.query_drop(format!("CREATE TABLE IF NOT EXISTS `{table}` ({definition})")).map_err(sql("cannot create a model table"));
-            if written.is_err() {
-                break;
-            }
+        // The tables rows go to for the first time are made once a look has found nothing changed, and
+        // then the write starts again, as making one ends its transaction. The database keeps a table's
+        // making whatever becomes of the write, so after one that fails they go again.
+        let mut made = Vec::new();
+        let mut written = self.write_once(c, schema, rows, &held, looks);
+        if let Ok(Wrote::Lacks(tables)) = written {
+            let making = tables.into_iter().try_for_each(|(table, mut definition)| {
+                definition.extend(schema.keys_of(table).map(|key| key.to_string()));
+                let definition = definition.join(", ");
+                c.query_drop(format!("CREATE TABLE `{table}` ({definition})")).map_err(sql("cannot create a model table"))?;
+                made.push(table);
+                Ok(())
+            });
+            written = making.and_then(|()| {
+                at(self.path(), Moment::TablesMade);
+                self.write_once(c, schema, rows, &held, looks)
+            });
         }
-        let new: Vec<&str> = used.iter().copied().filter(|table| !recorded.contains(*table)).collect();
-        let written = written
-            .and_then(|()| c.query_drop("SET foreign_key_checks = 0").map_err(sql("cannot start writing the model")))
-            .and_then(|()| self.write_rows(c, schema, rows, &held, &shapes, (&new, &unused)));
         let checked = c.query_drop("SET foreign_key_checks = 1").map_err(sql("cannot finish writing the model"));
-        if written.is_err()
-            && made_now
-            && let Err(e) = self.take_away_left(c, schema)
-        {
+        let written = match written {
+            Ok(Wrote::All) => return checked,
+            // One made just now is gone again.
+            Ok(Wrote::Lacks(_)) => Err(Error::ChangedOutside),
+            // The database refuses the whole write when it does not go with what came in meanwhile, in words
+            // of its own. A look says whether that was why.
+            Err(e @ Error::Sql { source: mysql::Error::MySqlError(_), .. }) if looks => in_transaction(c, |c| self.look(c)).and(Err(e)),
+            Err(e) => Err(e),
+        };
+        if let Err(e) = self.take_away_made(c, &made) {
             log::warn!("{} keeps the tables a failed write made: {e}", self.path().display());
         }
-        written.and(checked)?;
-        // Empty by now and in use no more: one that stays holds what a table the project lacks holds.
-        for table in unused {
-            if let Err(e) = c.query_drop(format!("DROP TABLE IF EXISTS `{table}`")) {
-                log::warn!("{} keeps the unused table {table}: {e}", self.path().display());
+        written
+    }
+
+    /// Writes `rows` and what they hold, `held`, in one transaction, or finds the tables that have to be
+    /// made first and writes nothing. A table first used since the last version, and used no more, goes
+    /// with it, so that an edit and its undo leave no change. One the last version has stays, so the list of
+    /// the tables in use only grows from version to version.
+    fn write_once(&self, c: &mut mysql::Conn, schema: &ModelSchema, rows: &Rows, held: &held::Held, looks: bool) -> Result<Wrote, Error> {
+        in_transaction(c, |c| {
+            if looks {
+                self.look(c)?;
             }
+            let damaged = |why: String| Error::Damaged { path: self.path().to_path_buf(), why };
+            let shapes = shapes(c, schema).map_err(damaged)?;
+            let recorded = in_use(c, &shapes).map_err(damaged)?;
+            check_own(&shapes).map_err(damaged)?;
+            check_tables(&shapes, schema).map_err(damaged)?;
+            check_unrecorded(c, schema, &shapes, Some(&recorded)).map_err(damaged)?;
+            let used = schema.used(rows);
+            let lacks = schema.definitions(|table| used.contains(table) && !shapes.contains_key(table));
+            if !lacks.is_empty() {
+                return Ok(Wrote::Lacks(lacks));
+            }
+            let new: Vec<&str> = used.iter().copied().filter(|table| !recorded.contains(*table)).collect();
+            for table in &new {
+                // Its rows are nobody's work here: Archforge names a table with the first row it writes there.
+                if holds_rows(c, table)? {
+                    return Err(Error::ChangedOutside);
+                }
+            }
+            let unused: Vec<&str> = shapes.keys().map(String::as_str).filter(|t| schema.is_model_table(t) && !used.contains(t)).collect();
+            let since = if unused.is_empty() { BTreeSet::new() } else { made_since_the_last_version(c, self.path())? };
+            let mut going = Vec::new();
+            for table in unused.into_iter().filter(|table| since.contains(*table)) {
+                // One the list does not name was left by a write that failed, and is empty then.
+                if recorded.contains(table) || !holds_rows(c, table)? {
+                    going.push(table);
+                }
+            }
+            c.query_drop("SET foreign_key_checks = 0").map_err(sql("cannot start writing the model"))?;
+            let filled = recorded.iter().map(String::as_str).filter(|table| shapes.contains_key(*table)).collect();
+            self.write_rows(c, schema, rows, held, &filled, (&new, &going))?;
+            let now = prints(c)?;
+            at(self.path(), Moment::RowsWritten);
+            // Taking tables away ends the transaction, with all that is in it. So it comes last and is one
+            // statement, which is refused as a whole when somebody put a row into one of them.
+            let last = if going.is_empty() { "COMMIT".to_string() } else { format!("DROP TABLE `{}`", going.join("`, `")) };
+            c.query_drop(last).map_err(sql("cannot finish writing the model"))?;
+            if looks {
+                self.wrote(now);
+            }
+            Ok(Wrote::All)
+        })
+    }
+
+    /// Takes away the tables `made` for a write that failed. One that holds a row by now stays: somebody
+    /// else has put it there.
+    fn take_away_made(&self, c: &mut mysql::Conn, made: &[&str]) -> Result<(), Error> {
+        if made.is_empty() {
+            return Ok(());
         }
-        Ok(())
+        in_transaction(c, |c| {
+            let mut empty = Vec::new();
+            for table in made {
+                if !holds_rows(c, table)? {
+                    empty.push(*table);
+                }
+            }
+            if empty.is_empty() {
+                return Ok(());
+            }
+            c.query_drop(format!("DROP TABLE `{}`", empty.join("`, `"))).map_err(sql("cannot take away an unused model table"))
+        })
     }
 
     /// Takes away each table of the model that the last version lacks, staged or not, and that the list
@@ -715,48 +790,46 @@ impl Project {
         Ok(())
     }
 
-    /// Writes `rows` and what they hold, `held`, in one transaction. Every table they go to is there,
-    /// and those of `shapes` may hold rows already. The tables `new` are recorded as in use, and
-    /// `unused` so no more.
+    /// Writes `rows` and what they hold, `held`, in the transaction `tx` has begun. Every table they go to
+    /// is there, and of the model's only those of `filled` hold rows of the project's: what stands in another
+    /// is not Archforge's to change. The tables `new` are recorded as in use, and `going` so no more.
     fn write_rows(
         &self,
-        c: &mut mysql::Conn,
+        tx: &mut mysql::Conn,
         schema: &ModelSchema,
         rows: &Rows,
         held: &held::Held,
-        shapes: &BTreeMap<String, Shape>,
-        (new, unused): (&[&str], &[&str]),
+        filled: &BTreeSet<&str>,
+        (new, going): (&[&str], &[&str]),
     ) -> Result<(), Error> {
         let of = |table, columns, key| Target { path: self.path(), table, columns, key };
-        let mut tx = c.start_transaction(mysql::TxOpts::default()).map_err(sql("cannot start writing the model"))?;
         // The tables rows go to are recorded as in use with the rows, never apart from them.
-        record_in_use(&mut tx, new)?;
-        forget_in_use(&mut tx, unused)?;
-        of(held::PARTS, held::PART_COLUMNS.to_vec(), RowKey::Id(0)).bring(&mut tx, &held.parts, false)?;
+        record_in_use(tx, new)?;
+        forget_in_use(tx, going)?;
+        of(held::PARTS, held::PART_COLUMNS.to_vec(), RowKey::Id(0)).bring(tx, &held.parts, false)?;
         for (t, table_rows) in schema.tables.iter().zip(&rows.tables) {
             let id = t.columns.iter().position(|col| col.prop.is_none()).unwrap_or_default();
             let table = of(t.name, t.columns.iter().map(|col| (col.name, col.sql)).collect(), RowKey::Id(id));
-            table.bring(&mut tx, table_rows, !shapes.contains_key(t.name))?;
+            table.bring(tx, table_rows, !filled.contains(t.name))?;
         }
         for (list, list_rows) in schema.lists.iter().zip(&rows.junctions) {
             let Some(name) = list.table() else { continue };
-            let (table, empty) = (of(name, list.columns(), RowKey::Two), !shapes.contains_key(name));
+            let (table, empty) = (of(name, list.columns(), RowKey::Two), !filled.contains(name));
             if list.kept == Kept::Set {
                 let list_rows: Vec<[Cell; 2]> = list_rows.iter().map(|(owner, _, value)| [Cell::Id(*owner), value.clone()]).collect();
-                table.bring(&mut tx, &list_rows, empty)?;
+                table.bring(tx, &list_rows, empty)?;
             } else {
                 let row = |(owner, at, value): &(Uuid, u32, Cell)| [Cell::Id(*owner), Cell::Int(i64::from(*at)), value.clone()];
-                table.bring(&mut tx, &list_rows.iter().map(row).collect::<Vec<_>>(), empty)?;
+                table.bring(tx, &list_rows.iter().map(row).collect::<Vec<_>>(), empty)?;
             }
         }
-        of(held::CLAIMS, held::CLAIM_COLUMNS.to_vec(), RowKey::Id(0)).bring(&mut tx, &held.claims, false)?;
-        of(held::ORDER, held::ORDER_COLUMNS.to_vec(), RowKey::Two).bring(&mut tx, &held.order, false)?;
+        of(held::CLAIMS, held::CLAIM_COLUMNS.to_vec(), RowKey::Id(0)).bring(tx, &held.claims, false)?;
+        of(held::ORDER, held::ORDER_COLUMNS.to_vec(), RowKey::Two).bring(tx, &held.order, false)?;
         let anchors: Vec<_> = held.anchors.iter().map(|row| row.map(Cell::Id)).collect();
-        of(held::ANCHORS, held::ANCHOR_COLUMNS.to_vec(), RowKey::Id(0)).bring(&mut tx, &anchors, false)?;
+        of(held::ANCHORS, held::ANCHOR_COLUMNS.to_vec(), RowKey::Id(0)).bring(tx, &anchors, false)?;
         let rests: Vec<_> = held.rests.iter().map(|row| row.map(Cell::Id)).collect();
-        of(held::RESTS, held::REST_COLUMNS.to_vec(), RowKey::Id(0)).bring(&mut tx, &rests, false)?;
-        work::mark(&mut tx, self.path(), unused)?;
-        tx.commit().map_err(sql("cannot finish writing the model"))
+        of(held::RESTS, held::REST_COLUMNS.to_vec(), RowKey::Id(0)).bring(tx, &rests, false)?;
+        work::mark(tx, self.path(), going)
     }
 
     /// The model's rows as the project holds them. Every table it holds must have exactly its
@@ -1187,6 +1260,8 @@ impl Project {
         self.keep_chats(&mut c)?;
         c.query_drop("CALL DOLT_RESET('--hard')").map_err(sql("cannot put the project back to its last save"))?;
         c.query_drop("CALL DOLT_CLEAN()").map_err(sql("cannot remove the tables made since the last save"))?;
+        // A project never saved has no table of the model any more: opening it makes them.
+        self.go_by(in_transaction(&mut c, prints).ok().map(Taken::of));
         self.chats_after_discard(&mut c, now);
         Ok(())
     }
@@ -1634,6 +1709,12 @@ fn made_of(c: &mut mysql::Conn, schema: &ModelSchema, table: &'static str, calle
     let said = said.map(|(_, said)| said).unwrap_or_default();
     let lines = said.lines().skip(1).map(|line| line.trim().trim_end_matches(','));
     Ok(lines.filter(|line| !keys.iter().any(|key| key == line)).map(str::to_string).collect())
+}
+
+/// Whether `table` holds a row.
+fn holds_rows(c: &mut mysql::Conn, table: &str) -> Result<bool, Error> {
+    let found: Option<u8> = c.query_first(format!("SELECT 1 FROM `{table}` LIMIT 1")).map_err(sql("cannot look into a model table"))?;
+    Ok(found.is_some())
 }
 
 /// What is said of a table under one of Archforge's names that is not as Archforge makes it.
@@ -2141,6 +2222,7 @@ mod tests {
         project.write_model_on(&mut c, &schema, &fewer).unwrap();
         assert_eq!(count(&mut c), Some(700));
         // The same over a connection of each write's own, as the host writes.
+        project.prepare_model(&schema).unwrap();
         project.write_model(&schema, &whole).unwrap();
         c.query_drop(refuse).unwrap();
         assert!(project.write_model(&schema, &fewer).is_err());

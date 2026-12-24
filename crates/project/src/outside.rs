@@ -46,6 +46,12 @@ pub struct Taken {
     prints: Prints,
 }
 
+impl Taken {
+    pub(crate) fn of(prints: Prints) -> Taken {
+        Taken { prints }
+    }
+}
+
 /// What the project goes by on its branch.
 #[derive(Debug, Default)]
 pub(crate) struct Known {
@@ -60,6 +66,10 @@ pub enum Moment {
     ToTake,
     /// Its state is known, and its rows are read next.
     ToRead,
+    /// A write has made the tables it lacked, and starts again.
+    TablesMade,
+    /// A write has written its rows, and is about to commit them.
+    RowsWritten,
 }
 
 /// Lets a test act at `moment` in the project at `path`. Nothing happens here otherwise.
@@ -147,11 +157,26 @@ impl Project {
         Ok(Some(Taken { prints: seen.prints }))
     }
 
+    /// Goes by what the current branch holds now, whatever merges it comes from, for a test to write over it.
+    #[cfg(feature = "testing")]
+    pub fn go_by_what_is_there(&self) -> Result<(), Error> {
+        let seen = in_transaction(&mut *self.model_connection()?, see)?;
+        self.go_by(Some(Taken { prints: seen.prints }));
+        Ok(())
+    }
+
     /// Looks whether the branch `c` is on holds what this project goes by, in the transaction `c` has begun.
     pub(crate) fn look(&self, c: &mut impl Queryable) -> Result<Seen, Error> {
         let Some(Taken { prints }) = self.known().taken.clone() else { return Err(Error::NotTaken) };
         let seen = see(c)?;
         if seen.merging || seen.prints != prints { Err(Error::ChangedOutside) } else { Ok(seen) }
+    }
+
+    /// Goes by `prints`, which a write of this project has left.
+    pub(crate) fn wrote(&self, prints: Prints) {
+        if let Some(taken) = &mut self.known().taken {
+            taken.prints = prints;
+        }
     }
 
     /// Whether something else has changed the project since this project last read or wrote it
