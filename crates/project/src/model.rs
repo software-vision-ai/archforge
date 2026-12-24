@@ -715,10 +715,8 @@ impl Project {
             check_unrecorded(c, schema, &shapes, Some(&recorded)).map_err(damaged)?;
             // Archforge names a table with the first row it writes there, so a row in one that is not named is
             // somebody else's.
-            for table in shapes.keys().filter(|table| schema.is_model_table(table) && !recorded.contains(*table)) {
-                if holds_rows(c, table)? {
-                    return Err(Error::ChangedOutside);
-                }
+            if rows_unnamed(c, schema, shapes.keys(), &recorded)? {
+                return Err(Error::ChangedOutside);
             }
             let used = schema.used(rows);
             let lacks = schema.definitions(|table| used.contains(table) && !shapes.contains_key(table));
@@ -1255,7 +1253,7 @@ impl Project {
         let hash = self.connection_to(branch).and_then(newest).map_err(unread)?;
         match self.prints_of(&hash) {
             Ok(held) if held == work => {
-                self.saved_as(&hash, &work);
+                self.changes_saved();
                 Ok(Saved::Version { hash })
             }
             Ok(_) | Err(Error::ChangedOutside) => Err(SaveFailure { error: Error::ChangedOutside, version: AfterFailure::Version(hash) }),
@@ -1282,16 +1280,10 @@ impl Project {
             Err(_) => (None, error),
         };
         let version = after_failed_commit(&before.head, found, lost);
-        if let AfterFailure::Version(hash) = &version {
-            self.saved_as(hash, &before.prints);
+        if matches!(version, AfterFailure::Version(_)) {
+            self.changes_saved();
         }
         SaveFailure { error, version }
-    }
-
-    /// The version `hash` holds the work of the project, which is `work`.
-    fn saved_as(&self, hash: &str, work: &Prints) {
-        self.changes_saved();
-        self.rests_on(hash, work);
     }
 
     /// The messages of the newest `limit` commits of the project, newest first.
@@ -1333,7 +1325,7 @@ impl Project {
         self.keep_chats(&mut c)?;
         at(self.path(), Moment::ChatsKept);
         let (made, saved) = self.transaction(&mut c, |c| {
-            let version = self.look(c)?.head;
+            let newest = self.look(c)?.head;
             let made: Vec<String> = made_since_the_last_version(c, self.path())?.into_iter().collect();
             let unread = |why: String| Error::Damaged { path: self.path().to_path_buf(), why };
             let recorded = tables_held_by(c, &|_| false).map_err(unread)?.contains_key(IN_USE);
@@ -1343,7 +1335,7 @@ impl Project {
             for table in made.iter().filter(|table| named.contains(*table) || OWN.contains(&table.as_str())) {
                 c.query_drop(format!("DELETE FROM {}", quoted(table))).map_err(sql("cannot put the project back to its last save"))?;
             }
-            let saved = Taken { prints: self.prints_of(&version)?, version };
+            let saved = Taken { prints: self.prints_of(&newest)?, newest };
             // A version from before the first save has none of the model's tables. The project's own are there
             // after going back to it, empty, until they are gone too.
             let then = if saved.prints.is_none() { Taken { prints: prints(c)?, ..saved.clone() } } else { saved.clone() };
@@ -1814,6 +1806,31 @@ fn made_of(c: &mut mysql::Conn, schema: &ModelSchema, table: &'static str, calle
 fn holds_rows(c: &mut mysql::Conn, table: &str) -> Result<bool, Error> {
     let found: Option<u8> = c.query_first(format!("SELECT 1 FROM {} LIMIT 1", quoted(table))).map_err(sql("cannot look into a model table"))?;
     Ok(found.is_some())
+}
+
+/// Whether one of the tables `there` holds a row and is a table of the model that `named`, the list of the
+/// tables in use, does not name.
+fn rows_unnamed<'a>(
+    c: &mut mysql::Conn,
+    schema: &ModelSchema,
+    there: impl Iterator<Item = &'a String>,
+    named: &BTreeSet<String>,
+) -> Result<bool, Error> {
+    for table in there.filter(|table| schema.is_model_table(table) && !named.contains(*table)) {
+        if holds_rows(c, table)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// [`rows_unnamed`] of the version the database `c` is using shows. Tables that do not read are none of
+/// Archforge's, so then too.
+pub(crate) fn holds_rows_unnamed(c: &mut mysql::Conn, schema: &ModelSchema) -> Result<bool, Error> {
+    let Ok(there) = tables_held(c, schema) else { return Ok(true) };
+    let named = if there.contains_key(IN_USE) { named_in_use(c) } else { Ok(BTreeSet::new()) };
+    let Ok(named) = named else { return Ok(true) };
+    rows_unnamed(c, schema, there.keys(), &named)
 }
 
 /// `table` as a statement names it, whoever made it.

@@ -726,14 +726,14 @@ impl Project {
         self.create_branch_watched(name, start, None, schema, &mut |_| Ok(()))
     }
 
-    /// Makes the branch `name` at the version the work rests on, with the work's rows and no conversations,
-    /// as [`Project::create_branch`] does, and the rows copied once its model tables are prepared.
+    /// Makes the branch `name` at the newest version, with the work's rows and no conversations, as
+    /// [`Project::create_branch`] does, and the rows copied once its model tables are prepared.
     /// On the writer only, once what waits is written. The source keeps its own unsaved work and
     /// its conversations, committed or not: only the model's rows are read from it.
     ///
     /// Work that could not be written is given as `work`, and the source is not read. After a change from
-    /// outside that is the work on screen beside that change: the version it rests on is from before it, so a
-    /// merge of the two branches has both. It need not be on the source any more.
+    /// outside that is the work on screen beside that change, and the branch starts at the last version before
+    /// it, so that a merge of the two branches has both. That version need not be on the source any more.
     pub fn create_branch_from_work(
         &self,
         name: &SafeBranch,
@@ -755,7 +755,6 @@ impl Project {
             Error::ChangedOutside => BranchCreationError::ChangedOutside,
             e => BranchCreationError::Failed { step: CreationStep::ReadWork, why: e.to_string() },
         };
-        let start = self.taken().map_err(refused)?.version;
         let read = match work {
             Some(_) => None,
             None => {
@@ -765,6 +764,7 @@ impl Project {
                 Some(read.map_err(refused)?)
             }
         };
+        let start = self.last_before_outside(schema).map_err(refused)?;
         self.create_branch_watched(name, &start, work.or(read.as_ref()), schema, watch)
     }
 

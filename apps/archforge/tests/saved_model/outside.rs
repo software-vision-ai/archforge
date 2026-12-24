@@ -118,6 +118,35 @@ impl Open {
         self.project.first_on_branch("main", &format!("SELECT CAST(COUNT(*) AS CHAR) FROM {of}")).unwrap().parse().unwrap()
     }
 
+    /// Uses New branch… for `work`, which is refused on `main`, and saves it on the new branch `name`. Gives the
+    /// version that starts at.
+    fn kept_on(&self, name: &str, work: &rows::Rows) -> String {
+        assert!(self.refuses(work), "{name}");
+        let before = state_of(&self.project, "main");
+        let branch = SafeBranch::typed(name).unwrap();
+        assert_eq!(self.project.create_branch_from_work(&branch, Some(work), &self.schema), Ok(BranchCreated::Listed), "{name}");
+        assert_eq!(state_of(&self.project, "main"), before, "{name}: the branch it leaves stays as it is");
+        let start = self.started_at(name);
+        let (read, taken) = self.project.take_branch(&branch, &self.schema).unwrap();
+        assert!(sorted(&read) == sorted(work), "{name}: the branch has the work");
+        self.project.move_to_branch(branch, taken);
+        assert!(!self.noticed() && matches!(self.is_saved(self.saves()), Ok(Saved::Version { .. })), "{name}: and saves it");
+        start
+    }
+
+    /// The version the branch `name`, just made, starts at.
+    fn started_at(&self, name: &str) -> String {
+        self.project.first_on_branch(name, "SELECT parents FROM dolt_log('--parents', '-n', '1')").unwrap()
+    }
+
+    /// Merges the branch `name` into `main` by hand, and opens the project there.
+    fn brought_back(&self, name: &str) {
+        self.other().run(&format!("CALL DOLT_MERGE({BY}, '-m', 'Both', '{name}')")).unwrap_or_else(|e| panic!("{name}: {e}"));
+        self.project.set_current_branch(SafeBranch::default());
+        self.project.prepare_model(&self.schema).unwrap();
+        self.holds();
+    }
+
     /// The first rows with a sequence and a view, of which the project has none yet: a table for each.
     fn with_new_kinds(&self) -> rows::Rows {
         let of = |more: serde_json::Value| {
@@ -739,11 +768,9 @@ fn dont_save_takes_no_row_away_that_somebody_put_into_a_new_table() {
     }
 }
 
-/// New branch… starts at the version the work rests on, whatever the branch it leaves holds by now, so a
-/// merge of the two has what came in and the work: a merge beside an edit, a version by hand that a save of
-/// Archforge's took in, a branch from which that version was taken away, and a row changed by hand beside work
-/// not saved yet, once that is opened again and saved. The branch it leaves stays as it is, and work that is
-/// not handed over is not read from it.
+/// New branch… keeps work that is refused beside what came in: it starts at the last version before that, so a
+/// merge of the two has both, whichever came first and however it came. The branch it leaves stays as it is, also
+/// with a merge on it that is not finished, and work that is not handed over is not read from it.
 #[test]
 fn a_new_branch_keeps_the_work_and_a_merge_of_the_two_has_both() {
     let x = Open::new("Both");
@@ -752,24 +779,39 @@ fn a_new_branch_keeps_the_work_and_a_merge_of_the_two_has_both() {
     let mine = x.with(&x.first, "Mine", 1 << 30);
     let more = x.with(&mine, "More", 1 << 31);
     let theirs = || vec![BY_HAND.to_string(), VERSION.to_string()];
-    let list = "uml_class WHERE name = 'List' AND is_abstract = 1";
+    let (list, side) = ("uml_class WHERE name = 'List' AND is_abstract = 1", "uml_class WHERE name = 'Side'");
+    let taken_back = "UPDATE uml_class SET is_abstract = 0 WHERE name = 'List'".to_string();
+    let and_back = [theirs(), vec![taken_back, VERSION.to_string(), merge()]].concat();
+    let taken_away = [vec![format!("CALL DOLT_RESET('--hard', '{first}')")], theirs()].concat();
     // What comes in, in which moment of a save when it is one, the work, and what the merge then has of theirs.
     let cases = [
-        ("a merge", vec![merge()], None, &mine, "uml_class WHERE name = 'Side'"),
+        ("a merge", vec![merge()], None, &mine, side),
+        ("a merge not finished", vec![merge_begun().to_string()], None, &mine, side),
+        ("a merge after a save", vec![merge()], None, &more, side),
+        ("a merge after a write without an answer", vec![merge()], None, &more, side),
+        ("a merge after a change that was taken back", and_back, None, &mine, side),
         ("a version in a save", theirs(), Some(Moment::SaveLooked), &mine, list),
         ("a version in the middle of a save", theirs(), Some(Moment::SaveStaged), &mine, list),
-        ("the version taken away", [vec![format!("CALL DOLT_RESET('--hard', '{first}')")], theirs()].concat(), None, &more, list),
+        ("the version taken away", taken_away, None, &more, list),
         ("a row by hand", vec![BY_HAND.to_string()], None, &more, list),
     ];
     for (n, (what, statements, during, work, there)) in cases.into_iter().enumerate() {
         x.back_to(&first);
-        if ["the version taken away", "a row by hand"].contains(&what) {
+        if ["the version taken away", "a row by hand", "a merge after a save"].contains(&what) {
             assert!(!x.refuses(&mine));
         }
-        if what == "the version taken away" {
+        if ["the version taken away", "a merge after a save"].contains(&what) {
             assert!(matches!(x.is_saved(x.saves()), Ok(Saved::Version { .. })));
         }
-        let rests = x.project.version_rested_on().unwrap();
+        if what == "the version taken away" {
+            assert!(!x.noticed());
+        }
+        if what == "a merge after a write without an answer" {
+            lose_the_answer(&path, Unheard::Arrives);
+            assert!(matches!(x.project.write_model(&x.schema, &mine), Err(Error::Sql { .. })));
+            x.other().run(VERSION).unwrap();
+        }
+        let start = head_of(&x.project);
         let mut other = x.other();
         let mut come = move || statements.iter().for_each(|one| other.run(one).unwrap());
         match during {
@@ -780,30 +822,155 @@ fn a_new_branch_keeps_the_work_and_a_merge_of_the_two_has_both() {
                 x.is_saved(x.saves()).unwrap_err();
             }
         }
-        assert!(x.refuses(work), "{what}");
-        let before = state_of(&x.project, "main");
-        let name = SafeBranch::typed(&format!("kept-{n}")).unwrap();
-        let made = x.project.create_branch_from_work(&name, None, &x.schema);
-        assert!(matches!(made, Err(BranchCreationError::ChangedOutside)), "{what}: {made:?}");
-        assert_eq!(x.count(&format!("dolt_branches WHERE name = '{}'", name.stored())), 0, "{what}: none is made");
-        assert_eq!(x.project.create_branch_from_work(&name, Some(work), &x.schema), Ok(BranchCreated::Listed), "{what}");
-        assert_eq!(state_of(&x.project, "main"), before, "{what}: the branch it leaves stays as it is");
-        assert_eq!(x.project.first_on_branch(name.stored(), "SELECT parents FROM dolt_log('--parents', '-n', '1')").unwrap(), rests, "{what}");
-
-        let (read, taken) = x.project.take_branch(&name, &x.schema).unwrap();
-        assert!(sorted(&read) == sorted(work), "{what}: the branch has the work");
-        x.project.move_to_branch(name.clone(), taken);
-        assert!(!x.noticed() && matches!(x.is_saved(x.saves()), Ok(Saved::Version { .. })), "{what}: and saves it");
+        let name = format!("kept-{n}");
+        let made = x.project.create_branch_from_work(&SafeBranch::typed(&name).unwrap(), None, &x.schema);
+        assert!(made.is_err() && x.count(&format!("dolt_branches WHERE name = '{name}'")) == 0, "{what}: {made:?}");
+        assert_eq!(x.kept_on(&name, work), start, "{what}");
         if what == "a row by hand" {
-            let main = SafeBranch::default();
-            x.project.move_to_branch(main.clone(), x.project.take_branch(&main, &x.schema).unwrap().1);
+            x.project.move_to_branch(SafeBranch::default(), x.project.take_branch(&SafeBranch::default(), &x.schema).unwrap().1);
             assert!(matches!(x.is_saved(x.saves()), Ok(Saved::Version { .. })), "{what}: what is there now is saved");
         }
-        x.other().run(&format!("CALL DOLT_MERGE({BY}, '-m', 'Both', '{}')", name.stored())).unwrap_or_else(|e| panic!("{what}: {e}"));
-        x.project.set_current_branch(SafeBranch::default());
-        x.project.prepare_model(&x.schema).unwrap();
+        if what == "a merge not finished" {
+            x.other().run("CALL DOLT_COMMIT('-m', 'Merged')").unwrap();
+        }
+        x.brought_back(&name);
         assert_eq!((x.count(there), x.count("uml_class WHERE name = 'Mine'")), (1, 1), "{what}: both are there");
-        x.holds();
+    }
+}
+
+/// The conversations take part in where it starts: one that goes on after a save, or after somebody changed a
+/// row, is on both sides then, so the merge back has no conflict over it. In normal use the start is the newest
+/// version. One that goes on above what came in is not on the new branch.
+#[test]
+fn a_new_branch_starts_with_the_conversations_kept_before_the_change() {
+    for (n, what) in ["normal use", "a merge after it", "a row before it", "a merge before it"].into_iter().enumerate() {
+        let x = Open::new(&format!("Conversations {n}"));
+        let mine = x.with(&x.first, "Mine", 1 << 30);
+        talk_on(&x.project, "Goes on");
+        x.project.commit_chats().unwrap();
+        assert!(!x.refuses(&mine));
+        assert!(matches!(x.is_saved(x.saves()), Ok(Saved::Version { .. })));
+        let goes_on = || {
+            let before = head_of(&x.project);
+            let secrets = archforge_secrets::MemoryStore::new();
+            x.project.rename_chat(id_in("Goes on", 0), &format!("Later {n}"), &timestamp(1_761_670_900), &secrets).unwrap();
+            assert_ne!(head_of(&x.project), before, "{what}: it is kept as a version");
+        };
+        let mut work = x.with(&mine, "More", 1 << 31);
+        let mut start = None;
+        match what {
+            "normal use" => goes_on(),
+            "a merge after it" => {
+                goes_on();
+                start = Some(head_of(&x.project));
+                x.other().run(&merge()).unwrap();
+            }
+            "a row before it" => {
+                // With an edit stored and not saved, which no version has.
+                assert!(!x.refuses(&work));
+                work = x.with(&work, "Most", 1 << 32);
+                x.other().run(BY_HAND).unwrap();
+                goes_on();
+            }
+            _ => {
+                start = Some(head_of(&x.project));
+                x.other().run(&merge()).unwrap();
+                goes_on();
+            }
+        }
+        let start = start.unwrap_or_else(|| head_of(&x.project));
+        if what == "normal use" {
+            assert!(!x.refuses(&work));
+            let name = SafeBranch::typed("kept").unwrap();
+            assert_eq!(x.project.create_branch_from_work(&name, None, &x.schema), Ok(BranchCreated::Listed));
+            assert_eq!(x.started_at("kept"), start, "{what}");
+            x.project.move_to_branch(name.clone(), x.project.take_branch(&name, &x.schema).unwrap().1);
+            assert!(matches!(x.is_saved(x.saves()), Ok(Saved::Version { .. })));
+            x.other().run("CALL DOLT_RESET('--hard')").unwrap();
+        } else {
+            assert_eq!(x.kept_on("kept", &work), start, "{what}");
+        }
+        if what == "a row before it" {
+            x.other().run(VERSION).unwrap();
+        }
+        if what == "a merge before it" {
+            // Left open (AR-1030): what went on above the merge is not on the new branch, which has no conversations.
+            continue;
+        }
+        x.brought_back("kept");
+        assert_eq!(x.count("uml_class WHERE name IN ('Mine', 'More')"), 2, "{what}");
+    }
+}
+
+/// It is looked for in the newest 200 versions. With more since the last look the new branch starts where that was.
+#[test]
+fn a_new_branch_starts_at_the_last_look_when_that_is_long_ago() {
+    let x = Open::new("Long ago");
+    let mine = x.with(&x.first, "Mine", 1 << 30);
+    for (n, more) in [200, 201].into_iter().enumerate() {
+        assert!(!x.noticed());
+        let looked = head_of(&x.project);
+        let mut other = x.other();
+        (0..more).for_each(|_| other.run("CALL DOLT_COMMIT('--allow-empty', '-m', 'Again')").unwrap());
+        let newest = head_of(&x.project);
+        x.other().run(BY_HAND).unwrap();
+        let start = x.kept_on(&format!("kept-{n}"), &mine);
+        assert_eq!(start, if more == 200 { newest.clone() } else { looked }, "{more}");
+        x.project.set_current_branch(SafeBranch::default());
+        x.back_to(&newest);
+    }
+}
+
+/// Merging back brings nothing back that was undone, when the stored work was made a version of its own by hand
+/// before something else came in. When it was committed together with that, no version holds the one without the
+/// other, and the undone edit is there again, without a conflict, as the manual says.
+#[test]
+fn merging_back_brings_an_undone_edit_back_only_when_it_was_committed_with_the_change() {
+    for alone in [true, false] {
+        let x = Open::new(if alone { "Alone" } else { "Together" });
+        let first = head_of(&x.project);
+        let renamed = |name: &str| ("uml.class.rename", json!({ "class": x.o["List"], "name": name }));
+        let edit = edited(&x.schema, &x.first, &[renamed("Renamed")], 1 << 33);
+        let undone = x.with(&edited(&x.schema, &edit, &[renamed("List")], 1 << 33), "Mine", 1 << 30);
+        assert!(!x.refuses(&edit));
+        let start = if alone {
+            x.other().run(VERSION).unwrap();
+            let start = head_of(&x.project);
+            x.other().run(&merge()).unwrap();
+            start
+        } else {
+            x.other().run("UPDATE uml_class SET is_abstract = 1 WHERE name = 'Renamed'").unwrap();
+            first
+        };
+        assert_eq!(x.kept_on("kept", &undone), start, "alone {alone}");
+        if !alone {
+            x.other().run(VERSION).unwrap();
+        }
+        x.brought_back("kept");
+        let there = ["Renamed", "List", "Mine"].map(|name| x.count(&format!("uml_class WHERE name = '{name}'")));
+        assert_eq!(there, if alone { [0, 1, 1] } else { [1, 0, 1] }, "alone {alone}");
+    }
+}
+
+/// A row somebody put into an empty table that Don't save has left, and committed, does not show in what is
+/// compared. No write goes in beside it, so New branch… starts before that version, also when a look has passed
+/// over it, and the row is there after merging back.
+#[test]
+fn a_new_branch_starts_before_a_row_in_a_table_nobody_named() {
+    for looked in [false, true] {
+        let x = Open::new(if looked { "Looked" } else { "Not looked" });
+        let start = head_of(&x.project);
+        assert!(!x.refuses(&x.with_new_kinds()));
+        lose_the_answer(x.project.path(), Unheard::Arrives);
+        x.project.discard(&timestamp(1_761_670_900)).unwrap_err();
+        assert!(!x.noticed());
+        assert_eq!(x.has_new_tables(), [true; 2], "they are empty");
+        row_by_hand(&mut working(&x.project), NEW_TABLES[0]);
+        x.other().run("CALL DOLT_COMMIT('-Am', 'By hand')").unwrap();
+        assert!(!looked || !x.noticed(), "it does not show in what is compared");
+        assert_eq!(x.kept_on("kept", &x.with(&x.first, "Mine", 1 << 30)), start, "looked {looked}");
+        x.other().run(&format!("CALL DOLT_MERGE({BY}, '-m', 'Both', 'kept')")).unwrap();
+        assert_eq!((x.count(NEW_TABLES[0]), x.count("uml_class WHERE name = 'Mine'")), (1, 1), "looked {looked}");
     }
 }
 

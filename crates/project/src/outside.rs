@@ -2,7 +2,7 @@
 //! nothing is written over it (AR-1028).
 //!
 //! The project goes by one state of its branch ([`Known`]): what the model's tables held when it last
-//! read them for the screen or wrote them, and the version that work rests on. Dolt keeps a hash of
+//! read them for the screen or wrote them, and which version was the newest then. Dolt keeps a hash of
 //! what each table holds, so a state is compared by those alone ([`Prints`]). They are the same again
 //! after an edit and its undo, and neither a conversation nor a new version of the same work changes
 //! them. The settings, the conversations and the newest version are not compared.
@@ -10,6 +10,9 @@
 //! Every write looks first, in its own transaction, which sees the database as it was when it began.
 //! What changes after that Dolt compares itself, row by row, when the transaction is committed, and the
 //! next look notices it. A new state is taken over only with the rows that go on screen.
+//!
+//! Work that cannot be written goes to a new branch, which starts at the last version before the change
+//! from outside ([`Project::last_before_outside`]), so that a merge of the two branches has both.
 //!
 //! A write whose answer was lost may have arrived, or may still. So its connection has to be gone before the
 //! next look ([`Project::settled`]), and that look takes what is there for this project's own whether the
@@ -26,7 +29,7 @@ use mysql::prelude::Queryable;
 
 use crate::branch_name::SafeBranch;
 use crate::chat::is_commit;
-use crate::model::{IN_USE, MAX_TABLES, ModelSchema, OWN, sql};
+use crate::model::{IN_USE, MAX_TABLES, ModelSchema, OWN, holds_rows_unnamed, sql};
 use crate::saving::reply_lost;
 use crate::sessions::Session;
 use crate::{DATABASE, Error, Project};
@@ -58,9 +61,8 @@ pub(crate) struct Seen {
 #[derive(Debug, Clone)]
 pub struct Taken {
     pub(crate) prints: Prints,
-    /// The version the work rests on, which is the one a branch for it starts at: the newest as the rows
-    /// were read, and then each one Archforge saves.
-    pub(crate) version: String,
+    /// The newest version when the branch was last seen to hold them.
+    pub(crate) newest: String,
 }
 
 /// What the project goes by on its branch.
@@ -194,6 +196,28 @@ pub(crate) fn unheard(e: &Error) -> bool {
     matches!(e, Error::Sql { source, .. } if reply_lost(source))
 }
 
+/// The most versions gone over for the one a new branch starts at, in either direction.
+const MOST_WALKED: usize = 200;
+
+/// The first parent of the version `hash`; the first version of a project has none.
+fn first_parent(c: &mut impl Queryable, hash: &str) -> Result<Option<String>, Error> {
+    let parent: Option<mysql::Row> = c
+        .exec_first("SELECT LEFT(CAST(parent_hash AS CHAR), 64) FROM dolt_commit_ancestors WHERE commit_hash = ? AND parent_index = 0", (hash,))
+        .map_err(sql("cannot read the project's history"))?;
+    Ok(parent.and_then(|row| row.get_opt::<String, usize>(0)).and_then(Result::ok).filter(|hash| is_commit(hash)))
+}
+
+/// What the version `hash` holds of the model, when a new branch can start with it. It cannot where a table is
+/// missing or one that nobody named holds a row, beside which nothing is written.
+fn start_with(c: &mut Session, hash: &str, schema: &ModelSchema) -> Result<Option<Prints>, Error> {
+    c.use_database(&format!("{DATABASE}/{hash}")).map_err(sql("cannot open the version"))?;
+    match prints(&mut **c) {
+        Ok(prints) => Ok((!holds_rows_unnamed(c, schema)?).then_some(prints)),
+        Err(Error::ChangedOutside) => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
 impl Project {
     fn known(&self) -> MutexGuard<'_, Known> {
         self.known.lock().unwrap_or_else(PoisonError::into_inner)
@@ -259,39 +283,26 @@ impl Project {
         }
         self.check_history(branch, schema)?;
         at(self.path(), Moment::ToRead);
-        Ok(Some(Taken { prints: seen.prints, version: seen.head }))
+        Ok(Some(Taken { prints: seen.prints, newest: seen.head }))
     }
 
     /// Goes by what the current branch holds now, whatever merges it comes from, for a test to write over it.
     #[cfg(feature = "testing")]
     pub fn go_by_what_is_there(&self) -> Result<(), Error> {
         let seen = self.transaction(&mut self.settled(&self.current_branch())?, see)?;
-        self.go_by(Some(Taken { prints: seen.prints, version: seen.head }));
+        self.go_by(Some(Taken { prints: seen.prints, newest: seen.head }));
         Ok(())
     }
 
-    /// The version the work of this project rests on, for a test.
-    #[cfg(feature = "testing")]
-    pub fn version_rested_on(&self) -> Option<String> {
-        self.known().taken.as_ref().map(|taken| taken.version.clone())
-    }
-
-    /// Looks whether the branch `c` is on holds what this project goes by, in the transaction `c` has begun.
-    /// `c` is [`Project::settled`].
+    /// Looks whether the branch `c` is on holds what this project goes by, in the transaction `c` has begun,
+    /// and keeps which version is the newest there. `c` is [`Project::settled`].
     pub(crate) fn look(&self, c: &mut impl Queryable) -> Result<Seen, Error> {
         let taken = self.taken()?;
         let or = self.known().or.clone();
         let seen = see(c)?;
         let found = std::iter::once(taken).chain(or).find(|own| !seen.merging && own.prints == seen.prints);
-        self.go_by(Some(found.ok_or(Error::ChangedOutside)?));
+        self.go_by(Some(Taken { newest: seen.head.clone(), ..found.ok_or(Error::ChangedOutside)? }));
         Ok(seen)
-    }
-
-    /// The work, which is `work`, rests on the version `hash` from now on.
-    pub(crate) fn rests_on(&self, hash: &str, work: &Prints) {
-        if let Some(taken) = self.known().taken.as_mut().filter(|taken| taken.prints == *work) {
-            taken.version = hash.to_string();
-        }
     }
 
     /// Sends `last`, with which the transaction of `c` ends and the branch it is on holds `then`. That is
@@ -313,6 +324,50 @@ impl Project {
     /// ([`Error::ChangedOutside`]). Only looks.
     pub fn check_outside(&self) -> Result<(), Error> {
         self.transaction(&mut self.settled(&self.current_branch())?, |c| self.look(c)).map(|_| ())
+    }
+
+    /// The version of the current branch that a new one for the work starts at: the last before the change
+    /// from outside, or the newest when there was none.
+    ///
+    /// From the newest at the last look that passed it goes along the first parents towards the newest there is
+    /// now, over the versions that hold the same of the model as the one before or what this project has stored:
+    /// those of conversations, the project's own, and one somebody made of its work. When that branch does not
+    /// come from the version it begins with any more, it stays there.
+    pub(crate) fn last_before_outside(&self, schema: &ModelSchema) -> Result<String, Error> {
+        let taken = self.taken()?;
+        let or = self.known().or.as_ref().map(|or| or.prints.clone());
+        let c = &mut self.connection_to(&self.current_branch())?;
+        let mut version = stands(&mut **c)?.head;
+        // Newest first.
+        let mut later = Vec::new();
+        while version != taken.newest {
+            let before = if later.len() < MOST_WALKED { first_parent(&mut **c, &version)? } else { None };
+            let Some(before) = before else {
+                later.clear();
+                break;
+            };
+            later.push(std::mem::replace(&mut version, before));
+        }
+        let mut start = taken.newest;
+        let mut held = start_with(c, &start, schema)?;
+        // A look does not see a row in a table nobody named, so the last one may have passed over it.
+        for _ in 0..MOST_WALKED {
+            if held.is_some() {
+                break;
+            }
+            let Some(before) = first_parent(&mut **c, &start)? else { break };
+            later.clear();
+            held = start_with(c, &before, schema)?;
+            start = before;
+        }
+        while let (Some(before), Some(version)) = (&held, later.pop()) {
+            let there = start_with(c, &version, schema)?;
+            if !there.as_ref().is_some_and(|there| there == before || *there == taken.prints || or.as_ref() == Some(there)) {
+                break;
+            }
+            (start, held) = (version, there);
+        }
+        Ok(start)
     }
 
     /// What the version `hash` holds.

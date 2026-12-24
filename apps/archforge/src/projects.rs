@@ -5383,8 +5383,7 @@ mod tests {
         assert_eq!(there(host), before, "what was changed is there, and nothing of the last edit");
     }
 
-    /// Nothing Archforge does itself is a change from outside to it, and a conversation kept does not move
-    /// the version its work rests on.
+    /// Nothing Archforge does itself is a change from outside to it, so a new branch starts at the newest version.
     #[test]
     fn nothing_archforge_does_is_a_change_from_outside() {
         let (sandbox, path) = branched();
@@ -5399,7 +5398,6 @@ mod tests {
             fine(what);
         };
         let chat = |n: u8, what: &str| {
-            let rests = lock(&host.inner.open)[0].version_rested_on();
             let id = |of: u8| archforge_mof::Uuid::v7(1_762_400_000_000, [n * 8 + of; 10]);
             let new = archforge_project::NewChat {
                 id: id(1),
@@ -5419,7 +5417,6 @@ mod tests {
             });
             assert_eq!(kept.recv_timeout(Duration::from_secs(60)).unwrap(), Ok(true), "{what}");
             fine(what);
-            assert_eq!(lock(&host.inner.open)[0].version_rested_on(), rests, "{what}");
         };
         writes(model("c"), "an edit");
         writes(model("b"), "its undo");
@@ -5439,7 +5436,10 @@ mod tests {
         assert!(matches!(switch_to(host, &path, "main"), Ok(Switched::Moved(_))));
         fine("the switch back");
         writes(model("e"), "an edit after it");
+        chat(3, "a conversation beside that");
         assert_eq!(host.create_branch_from_work(&path, branch("more")).recv_timeout(Duration::from_secs(60)).unwrap(), Ok(BranchCreated::Listed));
+        let first = |on: &str, query: &str| lock(&host.inner.open)[0].first_on_branch(on, query).unwrap();
+        assert_eq!(first("more", "SELECT parents FROM dolt_log('--parents', '-n', '1')"), first("main", "SELECT HASHOF('HEAD')"));
         fine("a new branch");
         let undone = on_writer(&host.inner, &path, |p| p.discard(&now()).map_err(|e| e.to_string()));
         assert_eq!(undone.recv_timeout(Duration::from_secs(60)).unwrap(), Ok(()));
