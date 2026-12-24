@@ -223,6 +223,19 @@ impl Shell {
         }
     }
 
+    /// Takes away what is still said of the branches of the project at `path` that did not open, in its
+    /// tab too: the commands that lead back name each branch as it was, and once one is renamed or
+    /// deleted such a reset could reach another. Going to the branch again says it anew.
+    pub(crate) fn forget_ways_back(&mut self, path: &Path) {
+        let parked = self.tabs.iter_mut().filter_map(|t| t.parked.as_mut()).map(|p| &mut p.project);
+        for project in parked.chain(self.project.as_mut()).filter(|o| o.path == path) {
+            project.notice = None;
+        }
+        if self.project.as_ref().is_some_and(|o| o.path == path) {
+            crate::version_details::compare::results::forget_reads(self);
+        }
+    }
+
     /// Holds the project and starts replacing its session with the model `read` answers, running
     /// `job` once it is built. What happens is driven frame by frame; a Chat turn running is settled
     /// by the hold without a question, as its receiver and job can't be replayed after one.

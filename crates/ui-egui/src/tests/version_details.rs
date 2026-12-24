@@ -2178,6 +2178,33 @@ fn branches_sharing_a_version_stay_apart() {
     });
 }
 
+/// Why another branch's version could not be read gives commands that name the branch as it was: once a
+/// branch is renamed or deleted that is said no more, nor by a read still under way then. Retry asks again.
+#[test]
+fn a_branch_renamed_meanwhile_takes_why_a_read_failed_away() {
+    in_both(|h, host| {
+        let why = "a bad merge: dolt --branch=try-cancellations reset --hard abc";
+        let failed = || Err(crate::VersionReadError::Failed(why.into()));
+        let _ = page_reading(h, host);
+        let path = h.state().project.as_ref().unwrap().path.clone();
+        let said = |h: &Harness<'static, Shell>| matches!(found(h), Some(Err(said)) if said.contains(why));
+        for under_way in [false, true] {
+            if !under_way {
+                answer(host, "c3", failed());
+                frames_until(h, said);
+            }
+            h.state_mut().forget_ways_back(&path);
+            if under_way {
+                answer(host, "c3", failed());
+            }
+            h.run_steps(4);
+            assert!(!said(h) && found(h).is_some() && asked(host).is_empty(), "{under_way}: {:?}", found(h));
+            tap(h, "workspace.version-compare.retry");
+            frames_until(h, |_| asked(host) == ["c3"]);
+        }
+    });
+}
+
 /// A page of versions read while a branch is highlighted moves its row, not the highlight: Enter
 /// still picks the branch.
 #[test]

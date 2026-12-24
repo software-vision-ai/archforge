@@ -92,7 +92,8 @@ D config --global --add user.name Me ; D config --global --add user.email me@exa
   which leaves the attribute unsaved, and close. `D --branch=main merge -m x theirs` says "local changes
   would be stomped by merge". Make a version without a change on a new branch, `D branch nothing main`
   and `D --branch=nothing commit --allow-empty -m x`: `D --branch=main merge --no-ff -m x nothing` goes
-  through. Open and switch to `main`: the attribute has its type, and `"unsaved": true`.
+  through. Open and switch to `main`: the attribute has its type, and `"unsaved": true`. Switch back to
+  `theirs` before closing, as closing on `main` would ask to save it or not.
 - The same after a version of its own (MB-7): close, `D branch own main`, `D branch later main`,
   `D --branch=later commit --allow-empty -m x`. Open, switch to `own`, leaving the work on `main` as it
   is, add an attribute to Order and save, and add another. Switch to `theirs`, which leaves that one

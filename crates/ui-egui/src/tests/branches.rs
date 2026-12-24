@@ -1056,6 +1056,58 @@ fn a_refused_delete_says_why_the_branch_stays() {
     });
 }
 
+/// Why the project did not open on a branch gives commands that name branches as they were. Once a rename
+/// or a delete is done, or may be, the card and its line in the status bar go, on the project's tab too when
+/// another shows by then; one that did not happen leaves them.
+#[test]
+fn a_branch_renamed_or_deleted_takes_the_commands_that_named_it_away() {
+    let unclear = || crate::BranchRefused::Unclear("lost".into());
+    in_both_appearances(|theme| {
+        for (delete, elsewhere, answer) in [
+            (false, false, Ok(())),
+            (true, false, Ok(())),
+            (false, true, Ok(())),
+            (false, false, Err(unclear())),
+            (false, false, Err(crate::BranchRefused::Moved)),
+        ] {
+            let case = format!("{theme:?} {delete} {elsewhere} {answer:?}");
+            let (mut h, host) = branches_read(theme, Ok(listed(true)));
+            let why = "a bad merge.\ndolt --branch=try-cancellations reset --hard abc\n".repeat(20);
+            let notice = crate::BranchNotice::CannotOpen { name: "try-cancellations".into(), why };
+            h.state_mut().project.as_mut().unwrap().notice = Some(notice);
+            h.run_steps(2);
+            assert!(has_id(&h, "workspace.notice"), "{case}");
+            if delete {
+                drop(deleting(&mut h, &host, ("try-cancellations", 2)));
+                h.run_steps(2);
+                assert_eq!(deleted(&mut h, &host), 1, "{case}");
+            } else {
+                renaming(&mut h, ("try-cancellations", 1), "Later");
+                assert_eq!(renamed(&mut h, &host).len(), 1, "{case}");
+            }
+            let first = h.state().active.unwrap();
+            if elsewhere {
+                h.state_mut().open_project(crate::Opened { path: "/tmp/other.archforge".into(), name: "other".into(), ..Default::default() });
+                h.run_steps(2);
+            }
+            let stays = matches!(answer, Err(crate::BranchRefused::Moved));
+            if delete {
+                host.branch_deletes.lock().unwrap().remove(0).send(Ok(Vec::new())).unwrap();
+            } else {
+                host.branch_renames.lock().unwrap().remove(0).2.send(answer).unwrap();
+            }
+            h.run_steps(4);
+            if elsewhere {
+                h.state_mut().activate(first);
+            }
+            h.state_mut().ask = None;
+            h.run_steps(2);
+            let said = [has_id(&h, "workspace.notice"), h.state().project.as_ref().unwrap().notice.is_some()];
+            assert_eq!(said, [stays; 2], "{case}");
+        }
+    });
+}
+
 /// With the delete dialog up and the keyboard off it, Delete doesn't reach the explorer's selected
 /// row; with no dialog the same key removes it.
 #[test]

@@ -54,10 +54,11 @@ the entries, so an addition is a row of its own, and an element two branches put
 refused. A list that refers to elements held elsewhere, or holds values, keeps its table, keyed by
 owner and position; one without order, a tag's elements, by owner and value. `model_order` has one
 row for each mark the store keeps (`archforge_mof::places`): of a list whose order, or whose content
-where it is decided as a whole, only one branch may change, lists that share a mark having the row of
-one of them, and of who owns whom, so that two moves never close a loop. The notations say which rule a list has (`Notations::list_rules`). Places and
-marks are read back, as they are the only record of a list of parts: a place whose list, owner or
-rank cannot be is damage, and the project is refused with the row. They are no content of the model.
+where it is decided as a whole, only one branch may change unless both change it alike, lists that
+share a mark having the row of one of them, and of who owns whom, so that two moves never close a loop.
+The notations say which rule a list has (`Notations::list_rules`). Places and marks are read back, as
+they are the only record of a list of parts: a place whose list, owner or rank cannot be is damage, and
+the project is refused with the row. They are no content of the model.
 
 Some elements rest on another: its name and its owner say what they are, or where they must be. A UML
 primitive type called like a built-in one is built in while its package is Types, and an extension is

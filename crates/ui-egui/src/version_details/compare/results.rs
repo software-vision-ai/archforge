@@ -402,6 +402,17 @@ fn stop(shell: &mut Shell, sides: Sides) {
     shell.versions.compare_results.found = Some((Key { sides, revision }, Err(String::new()), Origin::Stopped));
 }
 
+/// Stops the pair whose read failed or is still under way, as why another branch could not be read
+/// names the branches as they were. Retry reads by the names of now.
+pub(crate) fn forget_reads(shell: &mut Shell) {
+    let r = &shell.versions.compare_results;
+    if (r.reading.is_some() || matches!(r.found, Some((.., Origin::Read))))
+        && let Some(sides) = sides(shell)
+    {
+        stop(shell, sides);
+    }
+}
+
 /// That the pair was not compared, in `words`, why on hover when there is a why, and Retry.
 fn failed(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, (words, why): (&str, &str)) {
     let (left, width) = column(r);

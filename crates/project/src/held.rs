@@ -10,11 +10,11 @@
 //!   what that is, with the element that has it. Two branches that each make one put two elements
 //!   in one row, which Dolt refuses.
 //! - An element's own row of [`PARTS`] also holds its place in the list that owns it: the owner, the
-//!   list and the rank among its entries, as one cell ([`archforge_mof::places`]). Each addition to a
-//!   list is a row of its own, so what two branches add merges, and an element two branches put in
-//!   two places is refused. An element a single property holds has an owner and no place.
+//!   list and the rank among its entries, as one cell ([`archforge_mof::places`]). An addition to a
+//!   list that takes additions is a row of its own, so what two branches add merges, and an element two
+//!   branches put in two places is refused. An element a single property holds has an owner and no place.
 //! - [`ORDER`] has one row for each mark: of a list whose order, or whose content where it is decided
-//!   as a whole, two branches must not both change, and of who owns whom.
+//!   as a whole, two branches must not change differently, and of who owns whom.
 //! - An element's own row of [`PARTS`] holds one digest of its owner and its claim. Of two branches,
 //!   one may move an element and the other name it, or both may move it, apart: every other row then
 //!   merges, and this one, changed by both, is the conflict. The owner is in it whether or not the

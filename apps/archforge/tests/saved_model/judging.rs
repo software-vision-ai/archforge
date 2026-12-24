@@ -360,12 +360,20 @@ fn in_every_order(x: &Crossed, branches: [&str; 3]) -> Vec<[String; 3]> {
 }
 
 /// Merges `from` into a copy of `into`; what Archforge says to it when Dolt takes it, and none when Dolt
-/// refuses it.
+/// refuses it. Neither refusal changes anything.
 fn copy_takes(x: &Crossed, into: &str, from: &str) -> Option<Result<rows::Rows, String>> {
     let copy = format!("{into}-takes-{from}");
     x.branch(&copy, into);
-    super::crossed::takes(&x.project, &copy, from).ok()?;
-    Some(match x.judged(&copy) {
+    let as_it_is = || [&copy, into, from].map(|branch| state_of(&x.project, branch));
+    let before = as_it_is();
+    if super::crossed::takes(&x.project, &copy, from).is_err() {
+        assert!(as_it_is() == before, "the refused merge of {from} into {into} changed something");
+        return None;
+    }
+    let made = as_it_is();
+    let judged = x.judged(&copy);
+    assert!(as_it_is() == made && made[1..] == before[1..], "the judging of {from} into {into} changed something");
+    Some(match judged {
         Ok(looked) => {
             assert_eq!(looked.several, 1, "{copy}: {looked:?}");
             Ok(rows_on(&x.project, &x.schema, &copy))

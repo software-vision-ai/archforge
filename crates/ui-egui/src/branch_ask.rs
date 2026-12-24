@@ -179,7 +179,7 @@ fn counted(shell: &mut Shell, ctx: &egui::Context) {
 /// Once a frame: takes the host's count for a delete, and its answer to a creation, a rename or a
 /// delete, and reads the branches again. Done, the dialog closes and a new branch is gone to;
 /// refused, the dialog says why. Either only while the dialog is up over the session it was asked
-/// over.
+/// over. A rename or a delete that may be done takes the ways back told so far with it.
 pub(crate) fn frame(shell: &mut Shell, ctx: &egui::Context) {
     counted(shell, ctx);
     let Some(making) = shell.versions.making.as_ref() else { return };
@@ -192,6 +192,9 @@ pub(crate) fn frame(shell: &mut Shell, ctx: &egui::Context) {
     let Some(Making { about, name, renaming, deleting, .. }) = shell.versions.making.take() else { return };
     ctx.request_repaint();
     shell.versions.branches_asked = false;
+    if (deleting || renaming.is_some()) && matches!(answer, Ok(()) | Err(BranchRefused::Unclear(_))) {
+        shell.forget_ways_back(&about.0);
+    }
     let shown = shell.project.as_ref().map(|o| (o.path.clone(), shell.session_generation()));
     let up = matches!(&shell.ask, Some(Ask::Branch { path, generation, .. }) if (path, *generation) == (&about.0, about.1));
     if !up || shown.as_ref() != Some(&about) {

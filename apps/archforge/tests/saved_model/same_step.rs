@@ -239,6 +239,69 @@ fn a_flags_constraint_given_other_columns_is_another_one_on_every_branch() {
     );
 }
 
+/// 124 to 127: the relationship a mapping table is collapsed into stands for the table and its two ends,
+/// and so do its lines. Both people go back to before the table was collapsed, give it ends and collapse it
+/// again: with other ends it makes another relationship, so nothing said of the first passes to it and no
+/// two are mixed, and with the same ends it makes the first again. The ends the other way round are other
+/// ends, also where both are one table and only their roles tell them apart.
+#[test]
+fn a_mapping_table_given_other_ends_is_collapsed_into_another_relationship() {
+    let mut all = unused();
+    let (s, o) = &mut all;
+    o.insert("third", run(s, "er.entity.add", json!({ "schema": o["shop"], "name": "third" })));
+    run(s, "er.attribute.add", json!({ "entity": o["third"], "name": "id", "type": "BIGINT", "primary_key": true }));
+    o.insert("table", run(s, "er.entity.add", json!({ "schema": o["shop"], "name": "table" })));
+    for (x, table) in [(800, "third"), (600, "table")] {
+        run(s, "diagram.place", json!({ "diagram": o["drawn"], "element": o[table], "x": x, "y": 0 }));
+    }
+    let e = Do(&all.1);
+    let joins = |(end, role): (&str, &str)| {
+        let p = json!({
+            "from": e.id(end), "to": e.id("table"), "from_end": "exactly-one", "to_end": "zero-or-more", "from_role": role,
+            "create_foreign_key": true, "identifying": true,
+        });
+        ("er.relationship.add", p)
+    };
+    let collapsed = |[from, to]: [(&str, &str); 2]| {
+        let drawn = ("diagram.connect-all", json!({ "diagram": e.id("drawn") }));
+        vec![joins(from), joins(to), drawn, ("er.relationship.collapse", json!({ "entity": e.id("table"), "as": "it" }))]
+    };
+    let ends = |from: &'static str, to: &'static str| collapsed([(from, ""), (to, "")]);
+    let itself = |from: &'static str, to: &'static str| collapsed([("left", from), ("left", to)]);
+    let again = |edits: Vec<Edit>| [vec![restore(0)], edits].concat();
+    let named = || vec![("er.relationship.rename", json!({ "relationship": "$it", "name": "knows" }))];
+    // Beside the others there are, `n` of what the table is collapsed into, each drawn by one line.
+    let made = |n: usize| Want::Count(vec![(ENTITY, 4), (RELATIONSHIP, 3 + n), (EDGE, 2 * 3 + n)]);
+    let first = || ends("left", "right");
+    let round = || ends("right", "left");
+    hold(
+        "other-ends",
+        &all,
+        &[
+            ("124 other ends / yet others", first(), [again(ends("third", "right")), again(ends("left", "third"))], made(2)),
+            ("125 other ends / a new name", first(), [again(ends("third", "right")), named()], Want::Refused("er_relationship")),
+            (
+                "126 the ends the other way round / a role",
+                first(),
+                [again(round()), vec![("er.relationship.set-roles", json!({ "relationship": "$it", "from_role": "boss", "to_role": "" }))]],
+                Want::Refused("er_relationship"),
+            ),
+            ("126 the ends the other way round on both", first(), [again(round()), again(round())], made(1)),
+            (
+                "126 one table at both ends, the other way round / one at an end",
+                itself("boss", "worker"),
+                [
+                    again(itself("worker", "boss")),
+                    vec![("er.relationship.set-ends", json!({ "relationship": "$it", "from_end": "zero-or-one", "to_end": "zero-or-more" }))],
+                ],
+                Want::Refused("er_relationship"),
+            ),
+            ("127 the same ends again / a new name", first(), [again(first()), named()], made(1)),
+            ("127 the same ends again on both", first(), [again(first()), again(first())], made(1)),
+        ],
+    );
+}
+
 /// 89: an end added to an association of three on one branch while the other places its diamond on one
 /// diagram and the class of the new end on another: the merge is clean, the lines are those the diagrams had,
 /// and the new end has none until all are drawn.

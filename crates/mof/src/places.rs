@@ -31,14 +31,14 @@ use crate::meta::{ClassId, PropId};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ListRule {
     /// Each may add to it, and both additions stay. Changing its order, or bringing in an element
-    /// that was there before, is one branch's alone. For a list that owns its entries, as the rank is
-    /// the entry's own.
+    /// that was there before, is one branch's alone, unless both did the same. For a list that owns its
+    /// entries, as the rank is the entry's own.
     Additions,
     /// Its order is nobody's to see: none is stored, and it reads back in the order of its entries'
     /// ids.
     NoOrder,
-    /// Only one of them may change it, or anything held inside one of its entries. The rank of an
-    /// entry is its position. The rule of a list no rule is given for.
+    /// Only one of them may change it, or anything held inside one of its entries, unless both made the
+    /// same changes. The rank of an entry is its position. The rule of a list no rule is given for.
     Whole,
 }
 

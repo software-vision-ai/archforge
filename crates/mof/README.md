@@ -32,10 +32,11 @@ it make one object, not two. Handles never leave the process. Caps: 10 million l
 
 **The order of lists.** The store keeps, beside each list, what lets two branches of a project each
 add to it and refuses what they may not both do (AR-995). An element a list holds has a rank, and the
-list's entries stand in the order of rank and id, so an addition touches no other entry; what a single
-property holds has none, as it comes and goes with its holder's value. In a list decided as a whole a
-rank is the entry's position, so one content has one set of ranks, whichever entries were moved to reach
-it, and a command that adds, moves or removes an entry gives another rank to each whose position changed.
+list's entries stand in the order of rank and id; what a single property holds has none, as it comes and
+goes with its holder's value. An addition to a list that takes additions touches no other entry. In a
+list decided as a whole a rank is the entry's position, so one content has one set of ranks, whichever
+entries were moved to reach it, and a command that adds, moves or removes an entry gives another rank to
+each whose position changed.
 A list has a mark once its order was changed, an element that was there before the command joined it or,
 where it is decided as a whole, anything inside one of its entries changed; the tree has one once an element
 that can hold holders got another owner. A mark is a digest of the mark before it and of what was
@@ -62,7 +63,7 @@ and `compare` do not count them.
 | `Store::{get, list, owned_elements, container, contains, referrers, by_name, by_prefix, by_uuid, uuid, class_of, reflect}` | reading, including derived unions and the indexes |
 | `Store::{validate, validate_all}` | lower bounds and sibling names |
 | `Store::apply_delta` | a delta outside a recording, all or nothing |
-| `places::{ListRules, ListRule, Inside}` | what two branches may do to each list, as data of the crates that own them: `Additions` (each may add, an order is one branch's alone), `NoOrder` (no order is stored, it reads in the order of its values' ids), `Whole` (one branch alone changes it or anything inside its entries); the lists that share the mark of another (`ListRules::{sharing, marked_as}`); the classes that are in no loop of owners; what counts as inside what names it, as a data value in its slot |
+| `places::{ListRules, ListRule, Inside}` | what two branches may do to each list, as data of the crates that own them: `Additions` (each may add, an order is one branch's alone), `NoOrder` (no order is stored, it reads in the order of its values' ids), `Whole` (one branch alone changes it or anything inside its entries), where the same changes on both are no clash; the lists that share the mark of another (`ListRules::{sharing, marked_as}`); the classes that are in no loop of owners; what counts as inside what names it, as a data value in its slot |
 | `places::{Rank, before, MAX_RANK, Mark}` | `Rank::new(bytes) -> Option<Rank>` (at most `MAX_RANK`, 4,096 bytes), `Rank::bytes`; `before(a, b)`, the order of two entries: rank and id joined, byte by byte; a mark's 16 bytes |
 | `Store::{with_rules, rules, rank, mark}`, `Marked`, `Placing`, `Op::Placed` | the rules a store places and marks by, given while it is empty; the rank of an element in the list that holds it; the mark of a list or of the tree; what a change set did to both |
 | `rows::Order` | the ranks and marks as `Rows::order`, beside the rows they are of |

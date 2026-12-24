@@ -714,9 +714,9 @@ impl Base<Read> {
         }
     }
 
-    /// Adds every list one of the versions has, or one they come from.
+    /// Adds every list one of the versions has or has a mark of, or one they come from.
     fn lists(&self, all: &mut BTreeSet<(usize, Uuid)>) {
-        all.extend(self.versions().iter().flat_map(|read| read.lists.keys()).copied());
+        all.extend(self.versions().iter().flat_map(Read::known));
         if let Base::Several(_, from) = self {
             from.iter().for_each(|base| base.lists(all));
         }
@@ -760,7 +760,8 @@ impl Base<Read> {
 /// * Every element and every entry of a tag that either added is there, and none that either removed.
 ///   Nothing is removed that the other changed.
 /// * An element is where the one who moved it put it, at the place it has there, and each of its cells is as
-///   the one who changed it left it; no two changed one differently. So is every mark.
+///   the one who changed it left it; no two changed one differently. So is every mark, that of an empty
+///   list too. What is stored by its owner and its name is not moved by one and renamed by the other.
 /// * Where one gave a list no other order, the other's order stands, and where both gave it the same
 ///   one, that does. A list decided as a whole is, with all inside its entries, as the one who changed
 ///   it left it, and no two changed it differently.
@@ -818,6 +819,7 @@ fn kept(schema: &ModelSchema, base: &Base, sides: [&rows::Rows; 2], merged: &row
         }
     };
     merged.cells.keys().try_for_each(|id| same(id, "held by", &|read| read.holders.get(id).map(|holder| format!("{holder:?}"))))?;
+    merged.cells.keys().try_for_each(|id| same(id, "by its owner and name", &|read| read.owner_and_name(id)))?;
     for (id, cells) in &merged.cells {
         for (n, got) in cells.iter().enumerate() {
             let cell = |read: &Read| read.cells.get(id).map(|cells| cells[n].clone());
@@ -832,7 +834,7 @@ fn kept(schema: &ModelSchema, base: &Base, sides: [&rows::Rows; 2], merged: &row
     if together(base.says(&|read| read.tree), one.tree, other.tree) != Some(merged.tree) {
         return Err(format!("the mark of who owns whom is {:?}, where one has {:?} and the other {:?}", merged.tree, one.tree, other.tree));
     }
-    let mut held: BTreeSet<_> = [&one, &other, &merged].into_iter().flat_map(|read| read.lists.keys()).copied().collect();
+    let mut held: BTreeSet<_> = [&one, &other, &merged].into_iter().flat_map(Read::known).collect();
     base.lists(&mut held);
     for list in held.iter().filter(|(_, owner)| merged.cells.contains_key(owner)) {
         let entries = |read: &Read| read.lists.get(list).cloned().unwrap_or_default();
@@ -1071,6 +1073,36 @@ fn a_merge_that_keeps_an_old_mark_or_moves_what_was_added_is_found() {
     found([&other_ranks, &other_ranks], &other_ranks, "not that of its position");
 }
 
+/// The check above sees a merge that loses the mark of a list that is empty again, as after a description
+/// one side gave and took back, and one that has a class moved by one side and renamed by the other, which
+/// Dolt refuses.
+#[test]
+fn a_merge_that_loses_an_empty_list_s_mark_or_mixes_a_move_and_a_name_is_found() {
+    let schema = schema();
+    let (s, o) = crowd();
+    let first = rows_of(s.doc(), &schema);
+    let of = |edits: &[Edit]| super::crossed::edited(&schema, &first, edits, 1 << 40);
+    let found = |sides: [&rows::Rows; 2], merged: &rows::Rows, says: &str| {
+        for sides in [sides, [sides[1], sides[0]]] {
+            let why = kept(&schema, &Base::One(first.clone()), sides, merged).unwrap_err();
+            assert!(why.contains(says), "{why}");
+        }
+    };
+    let says = |text: &str| ("element.describe", json!({ "element": o["Loose"], "text": text }));
+    let other = || ("uml.class.rename", json!({ "class": o["A"], "name": "Else" }));
+    let (emptied, named) = (of(&[says("First"), says("")]), of(&[other()]));
+    let both = of(&[says("First"), says(""), other()]);
+    assert!(both.junctions == first.junctions && both.order.marks != first.order.marks, "the list is empty again and has a mark");
+    assert_eq!(kept(&schema, &Base::One(first.clone()), [&emptied, &named], &both), Ok(()));
+    let mut lost = both;
+    lost.order.marks.clone_from(&first.order.marks);
+    found([&emptied, &named], &lost, "the mark of (");
+
+    let held = || ("uml.class.move", json!({ "class": o["Loose"], "package": o["Q"] }));
+    let red = || ("uml.class.rename", json!({ "class": o["Loose"], "name": "Red" }));
+    found([&of(&[held()]), &of(&[red()])], &of(&[held(), red()]), "by its owner and name");
+}
+
 /// The check above looks at the whole of an element. Where one of the two versions both sides come from had
 /// moved a class and the other named it, the two clash on what a class is by its owner and its name, so it
 /// has no one state: a merge that takes it away from the side that has both is found, whichever of the two
@@ -1274,7 +1306,7 @@ impl Read {
         let holder = self.holders.get(id);
         out.extend(holder.map(|by| (thing("holder", 0), format!("{by:?}"))));
         out.extend(self.placed.get(id).map(|place| (thing("place", 0), place.clone())));
-        out.extend(self.claimed.get(id).map(|name| (thing("owner and name", 0), format!("{:?} {name}", holder.map(|(owner, _)| owner)))));
+        out.extend(self.owner_and_name(id).map(|claim| (thing("owner and name", 0), claim)));
         out.extend(self.tree.filter(|_| holder.is_none()).map(|mark| (thing("tree", 0), format!("{mark:?}"))));
         for n in 0..self.marked_as.len() {
             out.extend(self.marks.get(&(n, *id)).map(|mark| (thing("lists", n), format!("{mark:?}"))));
@@ -1285,6 +1317,16 @@ impl Read {
             }
         }
         out
+    }
+
+    /// What the element claims by its owner and its name; none where the two are not stored together.
+    fn owner_and_name(&self, id: &Uuid) -> Option<String> {
+        self.claimed.get(id).map(|name| format!("{:?} {name}", self.holders.get(id).map(|(owner, _)| owner)))
+    }
+
+    /// Each list that has an entry or a mark.
+    fn known(&self) -> impl Iterator<Item = (usize, Uuid)> {
+        self.lists.keys().chain(self.marks.keys()).copied()
     }
 
     fn mark(&self, (list, owner): (usize, Uuid)) -> Option<Mark> {

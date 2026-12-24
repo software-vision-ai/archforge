@@ -414,10 +414,15 @@ fn once_everyone_followed_the_message_every_good_version_is_on_a_branch() {
                 all.extend(x.branches().iter().flat_map(|b| x.log(b)));
             }
             // Every merge is judged as the branch it is made on is: a version is good when a branch
-            // that is at it would open.
+            // that is at it would open. One whose merges cannot be checked is neither.
+            let opens = |branch: &str| match x.judged(branch) {
+                Ok(_) => Ok(()),
+                Err(archforge_project::Error::BadMerge { why }) => Err(why),
+                Err(e) => panic!("seed {seed}: {branch}: {e}"),
+            };
             let good = |version: &String| {
                 x.on("main", &format!("CALL DOLT_BRANCH('-f', 'asks', '{version}')"));
-                x.judged("asks").is_ok()
+                opens("asks").is_ok()
             };
             let good: BTreeSet<String> = all.keys().filter(|version| good(version)).cloned().collect();
             x.on("main", "CALL DOLT_BRANCH('-D', 'asks')");
@@ -425,7 +430,7 @@ fn once_everyone_followed_the_message_every_good_version_is_on_a_branch() {
             while !left.is_empty() {
                 let branch = left.remove(turn % left.len());
                 turn += 1;
-                let Err(archforge_project::Error::BadMerge { why }) = x.judged(&branch) else { continue };
+                let Err(why) = opens(&branch) else { continue };
                 let told = told(&why);
                 let log = x.log(&branch);
                 let bad = log.iter().filter(|(v, before)| !good.contains(*v) && before.len() > 1 && before.iter().all(|b| good.contains(b))).count();

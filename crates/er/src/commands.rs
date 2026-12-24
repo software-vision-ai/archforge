@@ -2270,9 +2270,11 @@ fn attribute_unlink(ctx: &mut C<'_>, p: &Params) -> R {
 /// Replaces a pure mapping table by the many-to-many relationship it stood for: one relationship
 /// between the two parents with the roles and the description carried over, drawn on every diagram
 /// between the two parents where the table was; the table, its two relationships and its views go.
-/// One step. The relationship has an id fixed by the table and each of its lines one fixed by both and
-/// the diagram, so two branches that collapse one table make one relationship and one line on each
-/// diagram. A refusal keeps its rule typed ([`Reason::Mapping`]).
+/// One step. The relationship has an id fixed by the table and its two ends, in their order and by
+/// their roles where both are one table, and each of its lines one fixed by the relationship and the
+/// diagram. So two branches that collapse one table make one relationship and one line on each diagram,
+/// and a table restored and given other ends makes another relationship. A refusal keeps its rule typed
+/// ([`Reason::Mapping`]).
 pub fn collapse(store: &mut Store, m: Obj) -> Result<Obj, Invalid> {
     if let Some(problem) = rules::collapse_problem(store, m) {
         return Err(refused(problem.reason(), problem.said()));
@@ -2327,13 +2329,16 @@ pub fn collapse(store: &mut Store, m: Obj) -> Result<Obj, Invalid> {
         }
     }
     let description = rules::text_of(store, m, element::DESCRIPTION);
-    let step = Digest::of("er collapse").with(&store.uuid(m)?.0);
+    let mut step = Digest::of("er collapse").with(&store.uuid(m)?.0).with(&store.uuid(from)?.0).with(&store.uuid(to)?.0);
+    if from == to {
+        step = step.with(from_role.as_bytes()).with(to_role.as_bytes());
+    }
     store.transaction(|st| {
         let r = st.create_once(RELATIONSHIP, step)?;
         fill_relationship(st, r, s, from, to, [Cardinality::ZeroOrMore, Cardinality::ZeroOrMore], [&from_role, &to_role], "", false)?;
         st.set(r, element::DESCRIPTION, text_or_null(&description))?;
         for (d, a, b) in &shown {
-            let line = step.with(&st.uuid(*d)?.0);
+            let line = Digest::of("er collapse").with(&st.uuid(r)?.0).with(&st.uuid(*d)?.0);
             let e = st.create_once(archforge_diagram::EDGE, line)?;
             st.set(e, archforge_diagram::edge::ELEMENT, Value::Ref(r))?;
             st.set(e, archforge_diagram::edge::SOURCE, Value::Ref(*a))?;

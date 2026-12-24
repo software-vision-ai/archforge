@@ -79,17 +79,19 @@ Short file names: `lib.rs` is `crates/ui-egui/src/lib.rs` unless a path says oth
   after it both branches are as they were.
 - What two branches add to one list merges. A list of parts has no table of its own: each element's row
   of `model_part` holds its owner and, in one cell, its place: the owner, the list and a rank. The
-  entries of a list are read in the order of rank and id, so an addition changes no other row and both
-  directions of a merge give one order. In a list decided as a whole a rank is the entry's position,
-  and a command that adds, moves or removes an entry writes each whose position changed: two branches
-  that end with one such list have the same rows of it, whichever entries each of them moved. The third
-  table, `model_order`, has one row for each mark (`crates/mof/src/places.rs`): of a list whose order
-  was changed, or, where the list is decided as a whole, anything in it, and one of who owns whom. A
-  mark is a digest of the one before it and of the step, so two branches that did the same agree and
-  two that did different things conflict. Each notation says of each list whether additions merge,
-  whether it has an order, or whether it is decided as a whole (`lists.rs` of its model crate). Ranks
-  and marks are taken in the command's own undo step, so undo and redo write back the rows that were
-  there.
+  entries of a list are read in the order of rank and id, so both directions of a merge give one order,
+  and an addition to a list that takes additions changes no other row. In a list decided as a whole a
+  rank is the entry's position, and a command that adds, moves or removes an entry writes each whose
+  position changed: two branches that end with one such list have the same rows of it, whichever entries
+  each of them moved. The third table, `model_order`, has one row for each mark
+  (`crates/mof/src/places.rs`): of a list whose order was changed, or, where the list is decided as a
+  whole, anything in it, and one of who owns whom. A mark is a digest of the one before it and of the
+  step, so two branches that did the same agree and two that did different things conflict. So do two
+  that both move the same entry to the end of a list that takes additions, when one of them had added
+  another entry before: they give it different ranks. Each notation says of each list whether additions
+  merge, whether it has an order, or whether it is decided as a whole (`lists.rs` of its model
+  crate). Ranks and marks are taken in the command's own undo step, so undo and redo write back the rows
+  that were there.
 - The last two hold what one element says of another. `model_anchor` has the digest of `model_part`
   once more for each package and each stereotype, and `model_rest` one row for each element that is
   what it is by one of them: a primitive type called like a built-in one by its package, and an
@@ -100,7 +102,8 @@ Short file names: `lib.rs` is `crates/ui-egui/src/lib.rs` unless a path says oth
   fixed by the step (`Store::create_once`): the UML library and its metaclasses, a unique constraint
   made by a column's flag, and the relationship and the lines a mapping table is collapsed into. Two
   branches that take the step make one row. The id stands for exactly what the step acts on: a flag's
-  constraint that gets other columns goes on under a new id (`er.unique.set`).
+  constraint that gets other columns goes on under a new id (`er.unique.set`), and a mapping table that
+  was restored and given other ends collapses into another relationship.
 - A sixth table, `model_work`, keeps unsaved work whole beside a merge (`crates/project/src/work.rs`).
   Dolt refuses a merge beside unsaved changes only when a table they are in differs between the last
   versions of the two branches, so a merge could remove a class that an unsaved attribute has as its
@@ -162,7 +165,7 @@ One line of commits, four kinds:
 |---|---|---|---|
 | Dolt's root | The server's own identity | `Initialize data repository` (measured) | none |
 | Creation | `Archforge` | `Create the project` | `settings` (`crates/project/src/lib.rs:369-376`) |
-| **Save** | `Archforge` | `Saved <time>` | Every changed table but the chat tables: model and list tables (diagrams and skills included), `model_part`, `model_claim`, `model_order`, `model_anchor`, `model_rest`, `model_tables`, `settings` |
+| **Save** | `Archforge` | `Saved <time>` | Every changed table but the chat tables: model and list tables (diagrams and skills included), `model_part`, `model_claim`, `model_order`, `model_anchor`, `model_rest`, `model_work`, `model_tables`, `settings` |
 | Chat | `Archforge chat`, `chat@localhost` | `Chat N: turn n`, `Conversations kept…` | The seven chat tables, and `settings` when the format raise is its only change (`crates/project/src/chat.rs:915-932`) |
 
 `prepare_model` runs after the creation commit (`projects.rs:298`), so no commit holds a model before the
@@ -189,7 +192,7 @@ back a deleted conversation (`chat.rs:1535-1570`). What Dolt gives us, measured:
 | `DOLT_RESET('--hard')` | Affects only the branch of that connection |
 | `dolt_log` on a branch | That branch's own line. 1,500 commits filtered and paged: about 48 ms including client start-up |
 | `dolt_branches` | Names, heads and a `dirty` column, which counts any uncommitted table, a chat table included |
-| `dolt_diff` on a list table | Inserting at the front reports every later position as modified; a list without order, a tag's, has no positions, and an entry of it is one row; a list of parts has no table, and an addition to it is one row of `model_part` |
+| `dolt_diff` on a list table | Inserting at the front reports every later position as modified; a list without order, a tag's, has no positions, and an entry of it is one row; a list of parts has no table, and an addition to one that takes additions is one row of `model_part` |
 | `dolt_diff` after a column was added | Every row reports modified, changed or not |
 | `DOLT_BRANCH('-m')` and `'-D'` on `main` | Refused: it is the default branch |
 | `DOLT_BRANCH('-d', name)` | Refused while any other session is on the branch, by its database or by a checkout, and only then unless merged. `-D` skips both; no flag skips only the second (measured on 2.7.7, and so in 2.7.5's source) |
