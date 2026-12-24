@@ -90,6 +90,10 @@ pub enum Moment {
     SaveStaged,
     /// It has made its version, and looks at what that holds next.
     VersionMade,
+    /// Don't save has kept the conversations, and looks and goes back next.
+    ChatsKept,
+    /// It has gone back, and removes the tables made since the last save next.
+    WentBack,
 }
 
 /// Lets a test act at `moment` in the project at `path`. Nothing happens here otherwise.
@@ -106,8 +110,9 @@ fn no_such_table(e: &mysql::Error) -> bool {
 }
 
 /// What the tables of the database `c` is using hold: as its transaction sees them, or as a version
-/// does. An answer that a table named is not there is [`Error::ChangedOutside`]: Archforge names a table
-/// and makes or drops it in one step.
+/// does. A project that was never saved has none of them in its newest version. An answer that one of them
+/// alone is not there is [`Error::ChangedOutside`]: Archforge names a table and makes or drops it in one
+/// step.
 pub(crate) fn prints(c: &mut impl Queryable) -> Result<Prints, Error> {
     let own: Vec<String> = OWN.iter().map(|table| format!("UNION ALL SELECT '{table}'")).collect();
     let query = format!(
@@ -116,8 +121,17 @@ pub(crate) fn prints(c: &mut impl Queryable) -> Result<Prints, Error> {
         own.join(" "),
         MAX_TABLES + 1
     );
-    let rows: Vec<mysql::Row> =
-        c.query(query).map_err(|e| if no_such_table(&e) { Error::ChangedOutside } else { sql("cannot look at the model's tables")(e) })?;
+    let unread = sql("cannot look at the model's tables");
+    let rows: Vec<mysql::Row> = match c.query(query) {
+        Err(e) if no_such_table(&e) => {
+            let own: Vec<String> = OWN.iter().map(|table| format!("'{table}'")).collect();
+            let any =
+                format!("SELECT 1 FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name IN ({}) LIMIT 1", own.join(", "));
+            let any: Option<u8> = c.query_first(any).map_err(unread)?;
+            return if any.is_some() { Err(Error::ChangedOutside) } else { Ok(Prints(BTreeMap::new())) };
+        }
+        answer => answer.map_err(unread)?,
+    };
     if rows.len() > MAX_TABLES {
         return Err(Error::ChangedOutside);
     }
@@ -128,7 +142,7 @@ pub(crate) fn prints(c: &mut impl Queryable) -> Result<Prints, Error> {
 }
 
 /// Sends `last`, with which the transaction of `c` ends.
-pub(crate) fn finish(path: &Path, c: &mut mysql::Conn, last: &str) -> Result<(), mysql::Error> {
+fn answer(path: &Path, c: &mut mysql::Conn, last: &str) -> Result<(), mysql::Error> {
     #[cfg(feature = "testing")]
     if let Some(lost) = faults::answer(path, c, last) {
         return Err(lost);
@@ -245,6 +259,12 @@ impl Project {
         Ok(())
     }
 
+    /// The version the work of this project rests on, for a test.
+    #[cfg(feature = "testing")]
+    pub fn version_rested_on(&self) -> Option<String> {
+        self.known().taken.as_ref().map(|taken| taken.version.clone())
+    }
+
     /// Looks whether the branch `c` is on holds what this project goes by, in the transaction `c` has begun.
     /// `c` is [`Project::settled`].
     pub(crate) fn look(&self, c: &mut impl Queryable) -> Result<Seen, Error> {
@@ -263,14 +283,19 @@ impl Project {
         }
     }
 
-    /// Goes by `taken`, which this project has written.
-    pub(crate) fn wrote(&self, taken: Taken) {
-        self.go_by(Some(taken));
-    }
-
-    /// The branch may hold `taken` by now: this project has written it, and had no answer.
-    pub(crate) fn may_have_written(&self, taken: Taken) {
-        self.known().or = Some(taken);
+    /// Sends `last`, with which the transaction of `c` ends and the branch it is on holds `then`. That is
+    /// what the project goes by from then on, or none where it goes by nothing there. When the answer is
+    /// lost, the branch may hold either.
+    pub(crate) fn finish(&self, c: &mut mysql::Conn, last: &str, then: Option<Taken>) -> Result<(), mysql::Error> {
+        let done = answer(self.path(), c, last);
+        if let Some(then) = then {
+            match &done {
+                Ok(()) => self.go_by(Some(then)),
+                Err(e) if reply_lost(e) => self.known().or = Some(then),
+                Err(_) => {}
+            }
+        }
+        done
     }
 
     /// Whether something else has changed the project since this project last read or wrote it

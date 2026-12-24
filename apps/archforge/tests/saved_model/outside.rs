@@ -536,3 +536,70 @@ fn a_conversation_waits_for_a_merge_that_is_not_finished() {
     x.project.commit_chats().unwrap();
     assert!(!waits() && !x.noticed());
 }
+
+/// Don't save throws nothing away beside a change from outside, whenever it came in before the project goes
+/// back: neither what came in nor the work, and the tables made since the last save stay too. Without one it
+/// goes back to that save, and that is no change from outside, also when its answer is lost.
+#[test]
+fn dont_save_throws_nothing_away_beside_a_change_from_outside() {
+    let x = Open::new("Not saved");
+    let path = x.project.path().to_path_buf();
+    let work = x.with_new_kinds();
+    let discard = || x.project.discard(&timestamp(1_761_670_900));
+    let back = "UPDATE uml_class SET is_abstract = 0 WHERE name = 'List'";
+    for moment in [None, Some(Moment::ChatsKept)] {
+        assert!(!x.refuses(&work));
+        talk_on(&x.project, &format!("{moment:?}"));
+        let mut other = x.other();
+        let changed = state_of(&x.project, "main");
+        match moment {
+            None => other.run(BY_HAND).unwrap(),
+            Some(moment) => meanwhile(&path, moment, move || other.run(BY_HAND).unwrap()),
+        }
+        assert!(is_outside(discard()), "{moment:?}");
+        assert_eq!(x.has_new_tables(), [true; 2], "{moment:?}: the work is there");
+        assert_eq!(x.count("uml_class WHERE name = 'List' AND is_abstract = 1"), 1, "{moment:?}: and what came in");
+        x.other().run(back).unwrap();
+        if moment.is_none() {
+            assert_eq!(state_of(&x.project, "main"), changed, "nothing else had changed, not even the conversations");
+        }
+        assert!(sorted(&x.holds()) == sorted(&work));
+        discard().unwrap();
+        assert_eq!(x.has_new_tables(), [false; 2], "{moment:?}: taken back, it goes through");
+        assert!(!x.noticed() && !x.project.has_unsaved().unwrap() && sorted(&x.holds()) == sorted(&x.first));
+    }
+    // A table that comes in once it looked is somebody else's.
+    assert!(!x.refuses(&work));
+    let mut other = x.other();
+    meanwhile(&path, Moment::WentBack, move || other.run("CREATE TABLE theirs (id INT PRIMARY KEY)").unwrap());
+    discard().unwrap();
+    assert_eq!((x.has_new_tables(), x.count("theirs")), ([false; 2], 0));
+    x.other().run("DROP TABLE theirs").unwrap();
+    for (arrives, how) in [(true, Unheard::Arrives), (false, Unheard::Goes)] {
+        assert!(!x.refuses(&work));
+        lose_the_answer(&path, how);
+        assert!(matches!(discard(), Err(Error::Sql { .. })));
+        assert!(!x.noticed(), "arrived: {arrives}");
+        discard().unwrap();
+        assert!(!x.noticed() && !x.project.has_unsaved().unwrap() && sorted(&x.holds()) == sorted(&x.first), "arrived: {arrives}");
+        assert_eq!(x.has_new_tables(), [false; 2], "arrived: {arrives}");
+    }
+}
+
+/// So it is in a project that was never saved, whose newest version has no table of the model.
+#[test]
+fn dont_save_of_a_project_never_saved_is_no_change_from_outside() {
+    let env = Env::new("never");
+    let (schema, (s, _)) = (schema(), crowd());
+    let project = Project::create(&env.dolt, &env.opts(), &env.base.join("Projects"), "Never", "test", &timestamp(1_761_670_800)).unwrap();
+    project.prepare_model(&schema).unwrap();
+    project.write_model(&schema, &rows_of(s.doc(), &schema)).unwrap();
+    lose_the_answer(project.path(), Unheard::Arrives);
+    assert!(matches!(project.discard(&timestamp(1_761_670_900)), Err(Error::Sql { .. })));
+    assert!(!is_outside(project.check_outside()));
+    project.discard(&timestamp(1_761_670_900)).unwrap();
+    assert!(!is_outside(project.check_outside()));
+    project.prepare_model(&schema).unwrap();
+    assert!(project.read_model(&schema).unwrap().is_empty());
+    project.close().unwrap();
+}

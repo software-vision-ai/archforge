@@ -188,6 +188,9 @@ pub enum RestoreError {
     },
     /// An earlier restore of this project ended in [`RestoreError::CannotTell`].
     OutcomeUnknown,
+    /// Something else changed the project, so nothing was written over it. When some of the version was
+    /// written before that, the work's rows wait to be written.
+    ChangedOutside,
     /// The version holds diagrams of these kinds, which no notation knows, as an opening names
     /// them, where the notations know the `accepted` ones: refused once what waited was written, as
     /// every restore first writes it, and before any of the version was written or any version
@@ -213,6 +216,7 @@ impl std::fmt::Display for RestoreError {
             }
             RestoreError::CannotTell { why, kept_work } => write!(f, "{why}{}", kept_note(*kept_work)),
             RestoreError::OutcomeUnknown => f.write_str("whether an earlier restore finished could not be told"),
+            RestoreError::ChangedOutside => archforge_project::Error::ChangedOutside.fmt(f),
             RestoreError::Version(e) => e.fmt(f),
             RestoreError::UnsupportedKinds { kinds, accepted } => unknown_kinds_reason(f, "the version", kinds, accepted),
         }
@@ -1935,7 +1939,7 @@ fn differs(found: Result<Vec<Difference>, ClassifyError>) -> Result<bool, Restor
 /// Restores a version of `path` as a new version, on the writer. In this order: what waits is
 /// written; a version holding diagrams of kinds no notation knows is refused, as an opening refuses
 /// it, with nothing more written or made; the version is compared with what is stored, and when
-/// nothing differs nothing more is written or made; unsaved work is kept as a version; the version's rows are written in today's
+/// nothing differs nothing more is written or made, each step only while nothing else has changed the project; unsaved work is kept as a version; the version's rows are written in today's
 /// table shape, which leaves `settings` and the conversations as they are; and they are committed.
 ///
 /// The comparison is here, not in the window as step 6 of the design's order has it: this spares
@@ -1949,8 +1953,10 @@ fn differs(found: Result<Vec<Difference>, ClassifyError>) -> Result<bool, Restor
 /// | Writing the rows, however it failed | Any of the work | The work's rows are written back | [`RestoreError::NotRestored`] |
 /// | The commit: no version | Any of the work | The work's rows are written back | [`RestoreError::NotRestored`] |
 /// | The commit: cannot tell | Any of the work, perhaps the restore | Left alone: nothing is written over it | [`RestoreError::CannotTell`] |
+/// | A change from outside, before the rows | Perhaps the work with that change | Unchanged | [`RestoreError::ChangedOutside`] |
+/// | A change from outside, later | Any of the work, perhaps the restore with that change | Left alone: the work's rows wait | [`RestoreError::ChangedOutside`] |
 ///
-/// A commit that reported a failure but moved `HEAD` has finished. Rows written back are written as
+/// A commit that reported a failure but moved `HEAD` has finished, unless its version took in a change from outside. Rows written back are written as
 /// autosave writes them, and wait for the next change if that fails too.
 fn restore(
     inner: &Inner,
@@ -1987,7 +1993,10 @@ fn restore(
     // Before the comparison, the work's version and the version's rows: one an opening would refuse
     // is never written in (AR-551).
     known_kinds_in(&version)?;
-    let current = project.read_model(&schema).map_err(|e| RestoreError::Failed(e.to_string()))?;
+    // Looked at after the reading, so what is compared is the work and nothing else.
+    let current = project.read_model(&schema);
+    project.check_outside().map_err(stopped_by)?;
+    let current = current.map_err(stopped_by)?;
     if !differs(archforge_notations::differences::classified(&archforge_notations::NOTATIONS, &current, &version, &request.repair))? {
         return Ok(Restored::Same { kept_work: false });
     }
@@ -2009,7 +2018,22 @@ fn restore(
             *failed = !waiting.is_empty();
             Err(RestoreError::NotRestored { why, kept_work, written_back: !waiting.contains_key(path) })
         }
+        // They wait, as nothing is written over what came in: the work on screen is written when that goes.
+        Err(Stop::ChangedOutside) => {
+            waiting.insert(path.to_path_buf(), Handed::Rows(current));
+            write_waiting(inner, waiting);
+            *failed = !waiting.is_empty();
+            Err(RestoreError::ChangedOutside)
+        }
         Err(Stop::CannotTell { why, kept_work }) => Err(RestoreError::CannotTell { why, kept_work }),
+    }
+}
+
+/// Why a restore could not look at the work, before it wrote anything.
+fn stopped_by(error: archforge_project::Error) -> RestoreError {
+    match error {
+        archforge_project::Error::ChangedOutside => RestoreError::ChangedOutside,
+        error => RestoreError::Failed(error.to_string()),
     }
 }
 
@@ -2203,6 +2227,7 @@ fn job_answer(answer: Result<Restored, RestoreError>) -> Result<(), JobFailure> 
             JobFailure::Failed(tr("Archforge could not tell whether your unsaved work was kept as a version, so nothing was restored."))
         }
         RestoreError::OutcomeUnknown => JobFailure::Failed(earlier_unknown()),
+        RestoreError::ChangedOutside => JobFailure::Failed(not_restored(&error.to_string())),
         RestoreError::Version(e) => JobFailure::Failed(not_restored(&e.to_string())),
         RestoreError::Failed(why) => JobFailure::Failed(not_restored(&why)),
         RestoreError::UnsupportedKinds { kinds, .. } => JobFailure::Failed(unsupported_kinds_words(&kinds)),
@@ -2254,6 +2279,9 @@ enum Stop {
     Unchanged(RestoreError),
     /// The version's rows may be in the working set and are not committed: the work's go back.
     WriteBack { why: String, kept_work: bool },
+    /// Something else changed the project once this had begun to write. The work's rows go back when that
+    /// goes.
+    ChangedOutside,
     /// The commit's outcome cannot be told.
     CannotTell { why: String, kept_work: bool },
 }
@@ -2268,22 +2296,28 @@ fn replace(
     watch: &JobWatch,
 ) -> Result<Restored, Stop> {
     use archforge_project::AfterFailure::{CannotTell, NoVersion, Version};
+    use archforge_project::Error::ChangedOutside;
     let author = author_of(&request.by);
     let kept_work = match save_step(inner, project, &before_message(&request.before_at), &author) {
         Ok(saved) => matches!(saved, archforge_project::Saved::Version { .. }),
+        // Even when there is a version: it holds more than the work.
+        Err(f) if matches!(f.error, ChangedOutside) => return Err(Stop::Unchanged(RestoreError::ChangedOutside)),
         Err(f) => match f.version {
             Version(_) => true,
             NoVersion => return Err(Stop::Unchanged(RestoreError::WorkNotKept(f.error.to_string()))),
             CannotTell => return Err(Stop::Unchanged(RestoreError::WorkUnknown(f.error.to_string()))),
         },
     };
-    if let Err(e) = write_step(inner, project, schema, version) {
-        return Err(Stop::WriteBack { why: e.to_string(), kept_work });
+    match write_step(inner, project, schema, version) {
+        Ok(()) => {}
+        Err(ChangedOutside) => return Err(Stop::ChangedOutside),
+        Err(e) => return Err(Stop::WriteBack { why: e.to_string(), kept_work }),
     }
     *lock(&watch.before_commit) =
         project.versions(None, 1).ok().and_then(|page| page.versions.first().map(|v| (v.hash.clone(), project.current_branch())));
     match save_step(inner, project, &restored_message(&request.saved_at), &author) {
         Ok(saved) => Ok(restored(saved, kept_work)),
+        Err(f) if matches!(f.error, ChangedOutside) => Err(Stop::ChangedOutside),
         Err(f) => match f.version {
             Version(_) => Ok(Restored::Version { kept_work }),
             NoVersion => Err(Stop::WriteBack { why: f.error.to_string(), kept_work }),
@@ -4474,6 +4508,59 @@ mod tests {
         assert_eq!(work(&sandbox.host), model("a"));
     }
 
+    /// A restore writes nothing over a change from outside, whenever it comes in: before the version's
+    /// rows the work stays stored, and later its rows wait until that change is taken back.
+    #[test]
+    fn a_restore_writes_nothing_over_a_change_from_outside() {
+        use archforge_project::Moment::{self, RowsWritten, SaveLooked, SaveStaged};
+        const ROW: &str = "INSERT INTO model_work VALUES (UNHEX(REPEAT('1', 32)))";
+        const GONE: &str = "DELETE FROM model_work WHERE mark = UNHEX(REPEAT('1', 32))";
+        // When it comes in, whether as a version, whether the work is unsaved, and whether the work's rows
+        // then wait: with nothing unsaved the first save of a restore ends before it stages anything.
+        let cases: [(Option<Moment>, bool, bool, bool); 6] = [
+            (None, false, true, false),
+            (Some(SaveLooked), false, true, false),
+            (Some(SaveStaged), true, true, false),
+            (Some(RowsWritten), false, false, true),
+            (Some(RowsWritten), true, true, true),
+            (Some(SaveStaged), true, false, true),
+        ];
+        for (moment, committed, unsaved_work, waits) in cases {
+            let what = format!("{moment:?}, {committed}, {unsaved_work}");
+            let (sandbox, path) = branched();
+            let host = &sandbox.host;
+            let kept = if unsaved_work { model("c") } else { model("b") };
+            host.write(&path, kept.clone());
+            assert_eq!(host.flush_for_test(&path), Ok(()));
+            let old = version(host, 1);
+            let mut other = lock(&host.inner.open)[0].outside_session_on("main").unwrap();
+            let mut come = move || {
+                other.run(ROW).unwrap();
+                if committed {
+                    other.run("CALL DOLT_COMMIT('-am', 'By hand')").unwrap();
+                }
+            };
+            match moment {
+                None => come(),
+                Some(moment) => archforge_project::meanwhile(&path, moment, come),
+            }
+            let answer = restore_of(host, &path, &old);
+            assert!(matches!(answer, Err(RestoreError::ChangedOutside)), "{what}: {answer:?}");
+            assert_eq!(host.writing(&path).pending, waits, "{what}");
+            let run = |statement: &str| lock(&host.inner.open)[0].run_on_branch("main", statement).unwrap();
+            let there = lock(&host.inner.open)[0].first_on_branch("main", "SELECT COUNT(*) FROM model_work WHERE mark = UNHEX(REPEAT('1', 32))");
+            assert_eq!(there.unwrap(), "1", "{what}: it is still there");
+            run(GONE);
+            assert_eq!(host.flush_for_test(&path), Ok(()), "{what}");
+            assert_eq!(work(host), kept, "{what}: the work on screen is what the project holds");
+        }
+        // It looks before it compares: nothing is said of a version that is the same as the work.
+        let (sandbox, path) = branched();
+        lock(&sandbox.host.inner.open)[0].run_on_branch("main", ROW).unwrap();
+        let answer = restore_of(&sandbox.host, &path, &version(&sandbox.host, 0));
+        assert!(matches!(answer, Err(RestoreError::ChangedOutside)), "{answer:?}");
+    }
+
     /// Writing the rows fails, whether or not they landed: the work's go back and its version stays.
     #[test]
     fn when_the_rows_cannot_be_written_the_work_goes_back() {
@@ -4617,6 +4704,7 @@ mod tests {
             RestoreError::WorkNotKept("x".into()),
             RestoreError::WorkUnknown("x".into()),
             RestoreError::OutcomeUnknown,
+            RestoreError::ChangedOutside,
             RestoreError::Failed("x".into()),
         ];
         for error in plain {
@@ -5053,6 +5141,96 @@ mod tests {
             let said = lock(&host.inner.open)[0].check_outside();
             assert_eq!(matches!(said, Err(archforge_project::Error::ChangedOutside)), changed, "{to}: {said:?}");
         }
+    }
+
+    /// A switch writes nothing to the model of the branch it leaves, so a change from outside there stops it
+    /// only while work waits to be written. Coming back takes over what is there.
+    #[test]
+    fn a_switch_leaves_a_change_from_outside_where_it_is() {
+        let (sandbox, path) = branched();
+        let host = &sandbox.host;
+        let outside = || matches!(lock(&host.inner.open)[0].check_outside(), Err(archforge_project::Error::ChangedOutside));
+        let stored = || lock(&host.inner.open)[0].first_on_branch("main", "SELECT DOLT_HASHOF_DB('WORKING')").unwrap();
+        lock(&host.inner.open)[0].run_on_branch("main", "UPDATE er_schema SET name = 'By hand' WHERE name = 'b'").unwrap();
+        let there = stored();
+        host.write(&path, model("c"));
+        assert!(matches!(switch_to(host, &path, "elsewhere"), Err(SwitchError::Unwritten(_))));
+        assert!(host.writing(&path).pending && on(host) == "main", "the work waits");
+        let (done, dropped) = channel();
+        writer(&host.inner).send(Job::Drop(path.clone(), done)).unwrap();
+        dropped.recv_timeout(Duration::from_secs(60)).unwrap();
+        assert!(matches!(switch_to(host, &path, "elsewhere"), Ok(Switched::Moved(_))));
+        assert!(stored() == there && !outside(), "nothing was written to it, and this branch is as it was read");
+        assert!(matches!(switch_to(host, &path, "main"), Ok(Switched::Moved(_))));
+        assert!(!outside(), "it goes by what it shows now");
+        host.write(&path, model("c"));
+        assert_eq!(host.flush_for_test(&path), Ok(()));
+    }
+
+    /// Nothing Archforge does itself is a change from outside to it, and a conversation kept does not move
+    /// the version its work rests on.
+    #[test]
+    fn nothing_archforge_does_is_a_change_from_outside() {
+        let (sandbox, path) = branched();
+        let host = &sandbox.host;
+        let fine = |what: &str| {
+            let looked = lock(&host.inner.open)[0].check_outside();
+            assert!(looked.is_ok(), "{what}: {looked:?}");
+        };
+        let writes = |rows: Rows, what: &str| {
+            host.write(&path, rows);
+            assert_eq!(host.flush_for_test(&path), Ok(()), "{what}");
+            fine(what);
+        };
+        let chat = |n: u8, what: &str| {
+            let rests = lock(&host.inner.open)[0].version_rested_on();
+            let id = |of: u8| archforge_mof::Uuid::v7(1_762_400_000_000, [n * 8 + of; 10]);
+            let new = archforge_project::NewChat {
+                id: id(1),
+                origin: format!("Chat {n}"),
+                title: "T".into(),
+                provider: archforge_project::Provider::Codex,
+                model: "m".into(),
+                created_by: "t".into(),
+                now: now(),
+            };
+            let turn = archforge_project::NewTurn { id: id(2), chat: id(1), model: "m".into(), allow_changes: true, now: now() };
+            let asked = archforge_project::NewQuestion { id: id(3), body: "Q".into(), anchors: Vec::new() };
+            let kept = on_writer(&host.inner, &path, move |p| {
+                let keys = archforge_secrets::MemoryStore::new();
+                let steps = p.create_chat(&new, &keys).and_then(|_| p.start_turn(&turn, &asked, &keys)).and_then(|_| p.commit_chats());
+                steps.map_err(|e| e.to_string())
+            });
+            assert_eq!(kept.recv_timeout(Duration::from_secs(60)).unwrap(), Ok(true), "{what}");
+            fine(what);
+            assert_eq!(lock(&host.inner.open)[0].version_rested_on(), rests, "{what}");
+        };
+        writes(model("c"), "an edit");
+        writes(model("b"), "its undo");
+        writes(structure_diagram(), "an edit with new tables");
+        chat(1, "a conversation beside unsaved work");
+        assert_eq!(saved(host, &path), Ok(true));
+        fine("a save");
+        assert_eq!(saved(host, &path), Ok(false));
+        fine("a save of nothing");
+        chat(2, "a conversation beside a save");
+        writes(model("c"), "tables that go");
+        assert!(matches!(restore_of(host, &path, &version(host, 0)), Ok(Restored::Version { kept_work: true })));
+        fine("a restore");
+        assert!(matches!(switch_to(host, &path, "elsewhere"), Ok(Switched::Moved(_))));
+        fine("a switch");
+        writes(model("d"), "an edit on another branch");
+        assert!(matches!(switch_to(host, &path, "main"), Ok(Switched::Moved(_))));
+        fine("the switch back");
+        writes(model("e"), "an edit after it");
+        assert_eq!(host.create_branch_from_work(&path, branch("more")).recv_timeout(Duration::from_secs(60)).unwrap(), Ok(BranchCreated::Listed));
+        fine("a new branch");
+        let undone = on_writer(&host.inner, &path, |p| p.discard(&now()).map_err(|e| e.to_string()));
+        assert_eq!(undone.recv_timeout(Duration::from_secs(60)).unwrap(), Ok(()));
+        fine("Don't save");
+        writes(model("f"), "an edit after that");
+        assert_eq!(saved(host, &path), Ok(true));
+        fine("a save after that");
     }
 
     /// The branch the project is on, in any case, is refused before anything is written: what

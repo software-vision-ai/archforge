@@ -451,6 +451,7 @@ fn a_failed_save_is_judged_on_the_branch_it_started_on() {
         .unwrap_err();
     assert_eq!(failed.version, AfterFailure::NoVersion, "{}", failed.error);
     p.set_current_branch(edited);
+    p.prepare_model(&schema()).unwrap();
     p.discard(&at(4)).unwrap();
     let state = p.load_chat(id(1)).unwrap().turns[0].change.clone().map(|c| c.state);
     assert_eq!(state, Some(ChangeState::Applied), "the failed save moved nothing Don't save goes back to");

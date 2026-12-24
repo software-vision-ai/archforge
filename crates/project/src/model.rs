@@ -30,8 +30,8 @@ use crate::VersionReader;
 use crate::branch_name::SafeBranch;
 use crate::chat::{head, is_chat_table, is_commit};
 use crate::held::{ForeignKey, Kept, OWNER};
-use crate::outside::{Moment, Prints, Seen, Taken, at, finish, prints, see, unheard};
-use crate::saving::{After, AfterFailure, Author, SaveFailure, Saved, after_failed_commit, reply_lost};
+use crate::outside::{Moment, Prints, Seen, Taken, at, prints, see, unheard};
+use crate::saving::{After, AfterFailure, Author, SaveFailure, Saved, after_failed_commit};
 use crate::sessions::{Session, Sessions};
 use crate::writing::{BATCH, RowKey, Target};
 use crate::{DATABASE, Error, Project, held, judge, work};
@@ -736,22 +736,12 @@ impl Project {
             c.query_drop("SET foreign_key_checks = 0").map_err(sql("cannot start writing the model"))?;
             let filled = recorded.iter().map(String::as_str).filter(|table| shapes.contains_key(*table)).collect();
             self.write_rows(c, schema, rows, held, &filled, (&new, &going))?;
-            let written = prints(c)?;
-            let now = |before: Taken| Taken { prints: written, ..before };
+            let then = if looks { Some(Taken { prints: prints(c)?, ..self.taken()? }) } else { None };
             at(self.path(), Moment::RowsWritten);
             // Taking tables away ends the transaction, with all that is in it. So it comes last and is one
             // statement, which is refused as a whole when somebody put a row into one of them.
             let last = if going.is_empty() { "COMMIT".to_string() } else { format!("DROP TABLE `{}`", going.join("`, `")) };
-            match finish(self.path(), c, &last) {
-                Ok(()) if looks => self.wrote(now(self.taken()?)),
-                Ok(()) => {}
-                Err(e) => {
-                    if looks && reply_lost(&e) {
-                        self.may_have_written(now(self.taken()?));
-                    }
-                    return Err(sql("cannot finish writing the model")(e));
-                }
-            }
+            self.finish(c, &last, then).map_err(sql("cannot finish writing the model"))?;
             Ok(Wrote::All)
         })
     }
@@ -1321,13 +1311,29 @@ impl Project {
     /// refused when that fails or leaves any of them uncommitted. Then each turn of this session
     /// that changed the model goes back to the state its changes had at the last save, or becomes
     /// discarded when it ran since, stamped `now`, in a chat commit of its own.
+    ///
+    /// Nothing is thrown away beside a change from outside ([`Error::ChangedOutside`]).
     pub fn discard(&self, now: &str) -> Result<(), Error> {
-        let mut c = self.model_connection()?;
+        let mut c = self.settled(&self.current_branch())?;
+        // Here too, as keeping the conversations makes a version.
+        self.transaction(&mut c, |c| self.look(c))?;
         self.keep_chats(&mut c)?;
-        c.query_drop("CALL DOLT_RESET('--hard')").map_err(sql("cannot put the project back to its last save"))?;
-        c.query_drop("CALL DOLT_CLEAN()").map_err(sql("cannot remove the tables made since the last save"))?;
-        // A project never saved has no table of the model any more: opening it makes them.
-        self.go_by(self.transaction(&mut c, see).ok().map(|seen| Taken { prints: seen.prints, version: seen.head }));
+        at(self.path(), Moment::ChatsKept);
+        let made = self.transaction(&mut c, |c| {
+            let version = self.look(c)?.head;
+            let made = made_since_the_last_version(c, self.path())?;
+            let then = Taken { prints: self.prints_of(&version)?, version };
+            self.finish(c, "CALL DOLT_RESET('--hard')", Some(then)).map_err(sql("cannot put the project back to its last save"))?;
+            Ok(made)
+        })?;
+        at(self.path(), Moment::WentBack);
+        // Only those that were there: one made meanwhile is somebody else's.
+        if !made.is_empty() {
+            let clean = format!("CALL DOLT_CLEAN({})", vec!["?"; made.len()].join(", "));
+            let made: Vec<String> = made.into_iter().collect();
+            let cleaned = c.exec_drop(clean, made).map_err(sql("cannot remove the tables made since the last save"));
+            self.heard(&mut c, cleaned)?;
+        }
         self.chats_after_discard(&mut c, now);
         Ok(())
     }
