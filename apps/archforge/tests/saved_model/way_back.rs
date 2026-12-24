@@ -553,6 +553,8 @@ fn the_commands_typed_as_they_stand_take_the_merge_back() {
 pub(super) struct Manual {
     pub(super) merge: Vec<String>,
     pub(super) abort: Vec<String>,
+    /// What brings the work kept in the branch `my-work` to `main`, which was changed while it was open.
+    pub(super) both: Vec<String>,
     /// What gives a person's own table another name.
     rename: Vec<String>,
     /// What keeps all that stands on a branch: a version of the unsaved work, and a branch.
@@ -579,9 +581,10 @@ pub(super) fn of_the_manual() -> Manual {
         parts.flat_map(|(n, part)| if n % 2 == 1 { vec![part.to_string()] } else { part.split_whitespace().map(String::from).collect() }).collect()
     };
     let all: Vec<Vec<String>> = commands.map(words).collect();
-    let [merge, abort, rename, commit, later, version, older, work, commit_first, later_first, last_merge, reset]: [Vec<String>; 12] =
+    let [merge, abort, both, rename, commit, later, version, older, work, commit_first, later_first, last_merge, reset]: [Vec<String>; 13] =
         all.try_into().unwrap();
-    Manual { merge, abort, rename, keep: [commit, later], diffs: [version, work], older, keep_first: [commit_first, later_first], last_merge, reset }
+    let (keep, keep_first) = ([commit, later], [commit_first, later_first]);
+    Manual { merge, abort, both, rename, keep, diffs: [version, work], older, keep_first, last_merge, reset }
 }
 
 /// The command `words` with `version` in place of the one the manual has as an example.

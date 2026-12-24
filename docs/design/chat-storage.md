@@ -506,6 +506,8 @@ Proposed:
 - **Each write is one SQL transaction**, so a turn's end lands whole or not at all. A failed chat
   write is shown in the chat panel ("This conversation could not be saved: …") and retried with the
   next write. It never blocks the model writer and never changes the model.
+- **A chat commit waits while a merge made by hand is not finished**, as a commit would finish it. The
+  rows are stored meanwhile, and the next chat commit after the merge takes them in.
 - **Is a chat message an unsaved change? Recommended: no.**
   - The title-bar state, the close prompt and "All changes saved" are about the model only.
   - `has_unsaved()` filters the chat tables out of `dolt_status`. Otherwise a reopened project

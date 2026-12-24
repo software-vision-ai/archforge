@@ -113,6 +113,21 @@ that is missing. When a row refers to what is gone the branch is refused (`Error
 is written, and the manual has the way back. Dolt does not check the foreign keys of unsaved work
 beside a merge, so reading the model looks at every reference itself, whether its key is there or not.
 
+While a project is open, something else can change its database: a merge over the server, a version made
+by hand, a changed row. Archforge writes nothing over it (AR-1028, `src/outside.rs`). The project goes by
+one state of its branch: Dolt's hash of what each table of the model holds, those `model_tables` names and
+the seven of Archforge's own, and the version the work rests on. It takes a state over only with the rows
+that go on screen, in `prepare_model` and `move_to_branch`, and after its own writes. Every write, every
+save and Don't save looks first, in its own transaction, and answers `Error::ChangedOutside` when the
+branch holds anything else or a merge is not finished. Conversations, the settings and the newest version
+are not compared. So the rows for the screen are read after `prepare_model`, never before, and a project
+that was not prepared is not written (`Error::NotTaken`). A save counts only when its new version holds
+exactly the work, and only then does the work rest on that version. After a write whose answer was lost
+either state counts, and the next look waits until the server has dropped that connection
+(`Error::Unanswered`), so the write cannot arrive later. A chat commit waits while a merge is not
+finished, as it would finish it. What comes in after the look Dolt compares itself as the transaction is
+committed: another place stays beside the write, the same place refuses it.
+
 A write compares the model's rows with those the tables hold and writes only the ones that differ,
 all of them or none. A table of which more rows go or change than stay, once they are many, is
 emptied and filled again. The rows are written with the database's foreign key checks off, because
@@ -162,11 +177,14 @@ model.
 | `timestamp` | `pub fn timestamp(unix_seconds: u64) -> String` (RFC 3339, UTC) |
 | `ModelSchema::{new, tables, junctions, fingerprint, references}` | a model's tables and list tables, with what may exist once in them and what two branches may do to each list (a rule the tables cannot hold is refused); `references`: each column that refers to an element, after its table |
 | `Project::{prepare_model, write_model, read_model, has_unsaved, commit}` | the model's tables; a model larger than `read_model` reads back is refused as it is written; Save commits every changed table but the conversations' |
-| `Project::{save_version, save_with, save_with_steps}`, `Saved`, `SaveFailure`, `AfterFailure` | Save, saying the new version or, when it failed, whether a version exists all the same; `save_with` takes the commit step and `save_with_steps` the staging too, so a test can fail them or lose their reply |
+| `Project::{save_version, save_with, save_with_steps}`, `Saved`, `SaveFailure`, `AfterFailure` | Save, saying the new version, which holds exactly the work, or, when it failed or took in a change from outside, whether a version exists all the same; `save_with` takes the commit step and `save_with_steps` the staging too, so a test can fail them or lose their reply |
 | `Project::check_history`, `Looked` | refuses a branch that comes from a merge not to be trusted, an unfinished one or a cut history, reading only; what was looked at: the versions, the merges with several newest common versions, those of them whose common versions clash, and how often several common versions were worked out as one state, each two of three or more counted as well. All that reads another branch or a version of one asks it first, and `prepare_model` does for the current one; `read_model` does not |
 | `Project::check_branch_settings` | what `check_branch` checks first, writing nothing: the branch's database is usable, its settings read cleanly, and it holds no triggers, procedures or events |
 | `Project::{unknown_diagram_kinds, branch_named}`, `MOST_UNKNOWN_KINDS` | the kinds of a branch's diagrams outside the known ones, at most `MOST_UNKNOWN_KINDS`, read raw from `diagram_diagram.kind` on every shape it has had, as UTF-8 text whatever its character set and cut to 256 bytes, before the project is prepared and writing nothing (no table, no diagrams; a generated `kind` is damaged, as the shape check finds it; held while a rename is unclear); the branch a stored name means, only looked up: what a host checks before an opening writes anything |
-| `Project::discard` | `pub fn discard(&self, now: &str) -> Result<(), Error>`: Don't save; the conversations are kept, and this session's change links go back to their state at the last save |
+| `Project::discard` | `pub fn discard(&self, now: &str) -> Result<(), Error>`: Don't save; the conversations are kept, and this session's change links go back to their state at the last save; refused beside a change from outside |
+| `Project::check_outside`, `Error::ChangedOutside` | whether something else has changed the model since this project last read or wrote it, or a merge is not finished; only looks. `write_model`, `save_version` and `discard` look themselves |
+| `Project::{take_branch, move_to_branch}`, `Taken` | what `check_branch` does, with the state its rows are of; the move that puts exactly those rows on screen and goes by that state from then on. `set_current_branch` alone knows no state, so nothing is written until `prepare_model` |
+| `Project::create_branch_from_work` | a branch at the version the work rests on, with the work's rows: those given, which could not be written, or those stored, refused when something else changed them (`BranchCreationError::ChangedOutside`) |
 | `Project::{create_chat, start_turn, append_reply, append_tool_call, end_turn}` | make a conversation (its title refused when it holds a kept key); start a turn with its question (refused over 64 KiB or holding a kept key); append replies and tool calls; end it with what it changed, then a chat commit |
 | `Project::{set_change_states, rename_chat, set_chat_model, commit_chats, open_chats}` | change links after undo or redo; rename; the next turn's model; commit what waits; on opening, interrupt turns left running |
 | `Project::{delete_chat, restore_chat}`, `Deleted` | delete a conversation in one chat-only commit, what waited committed first, giving its label and the commit before (it stays in that commit); bring it back from that commit, every row in one chat-only commit, refused when listed, the commit is not the project's or lacks it, its label is taken, or the project is full |
@@ -177,7 +195,9 @@ model.
 | `Error` | one enum; every variant names the value it is about |
 
 **Features.** `testing`: steps for tests to halt, fail or look, among them `fail_judging` and
-`judging_goes_well`, which make one read of the judging fail (`JudgingFault`).
+`judging_goes_well`, which make one read of the judging fail (`JudgingFault`), `meanwhile`, which acts
+between two steps of a write, a save, Don't save or an opening (`Moment`), and `lose_the_answer`, which
+loses the answer of a write that arrives, does not, or is still on its way (`Unheard`, `on_its_way`).
 
 **Tests.** `tests/project.rs`, `tests/model.rs` and `tests/chat.rs` (the conversations) against a real dolt 2.9 or later within major version 2. They run on macOS and Linux;
 the Windows run is still to be done. Merges and the judging of them are tested with real models in

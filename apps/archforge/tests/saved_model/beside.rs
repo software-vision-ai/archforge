@@ -91,7 +91,7 @@ impl Beside {
 }
 
 /// Whoever types is known to Dolt from here on.
-fn known(env: &Env, folder: &Path) {
+pub(super) fn known(env: &Env, folder: &Path) {
     dolt(env, folder, &["config", "--global", "--add", "user.name", "Me"]);
     dolt(env, folder, &["config", "--global", "--add", "user.email", "me@example.invalid"]);
 }

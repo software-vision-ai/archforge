@@ -11,6 +11,7 @@ tools; SKILL.md, "Clicks", says what each is on Linux. `$V` is
 | UML object diagrams: an object's card, its header and its values, the Object tool, dragging an object from Models, renaming and comparing it | [object-diagrams.md](object-diagrams.md) | 2026-12-16, in the window, the tool, the drag, reopen and comparison (2026-12-15 the rest), except zoomed out, the rename, Shift+Delete, the search and the Model menu; OD-13 2026-12-16, in the window, except the delete dialog; OD-15 2026-12-16, in the window; OD-27 2026-12-20, in the window; OD-29 and OD-30, the golden run of UML 2.5.1's Figures 9.28 to 9.32, 2026-12-20, in the window |
 | Undo, redo, save, close and reopen | [save-and-reopen.md](save-and-reopen.md) | 2026-12-10, end to end |
 | Branches merged on the command line: a merge that is not taken, the way back | [merged-branches.md](merged-branches.md) | 2026-12-23, in the window on Linux |
+| A project changed outside Archforge while it is open: nothing written over it, the work kept in a new branch | [changed-outside.md](changed-outside.md) | 2026-12-24, in the window on Linux |
 | Agent access over MCP | [agent-access.md](agent-access.md) | 2026-12-13, initialize, tools/list (with AA-6), inspect_document; AA-7 objects and links 2026-12-14, on main ed150900 |
 | Package import, merge and Effective contents | [package-relationships.md](package-relationships.md) | not yet driven |
 | ER diagrams: schemas, tables, columns, keys, relationships | [er-diagrams.md](er-diagrams.md) | not yet driven |

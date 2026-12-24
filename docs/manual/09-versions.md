@@ -53,7 +53,8 @@ are there when you open the project again, and the status bar says *Unsaved chan
 just before the stop, and not yet written, is lost. If a write fails, the status bar says *Changes
 could not be written to the project*, and Archforge tries again with your next change or save. If
 you close the project then and choose **Save**, Archforge says why it could not write your changes
-and asks whether to keep the project open or close it without writing them.
+and asks whether to keep the project open or close it without writing them. It also stops writing when
+[something else changed the project](#when-the-project-is-changed-while-it-is-open).
 
 What autosave writes is not a version. When you close a project with unsaved changes, Archforge asks
 what to do with them, and **Don't save** throws away what you changed since your last version. A
@@ -541,6 +542,7 @@ one is answered.
 | *Archforge could not tell whether your unsaved work was kept as a version, so nothing was restored.* | The answer was lost | Choose **Close** and look in **History** before trying again |
 | *The version could not be restored:* and a reason | Nothing was restored. The message adds whether your unsaved work was kept as a version and whether it is written with your next change | Choose **Retry**, or **Close** |
 | *Archforge could not tell whether an earlier restore finished. Close the project and open it again before restoring.* | An earlier restore's outcome is unknown | Choose **Close**, then close the project and open it again |
+| *Archforge stopped saving, because the project was changed outside it.* | Something else changed the project, so nothing was restored over it | Choose **Close**, and [keep your work or go on with the changed project](#when-the-project-is-changed-while-it-is-open) |
 
 When Archforge can't tell whether the restore itself finished, the status bar says *Archforge could
 not tell whether the last change finished. Nothing more was written. Close the project and reopen
@@ -665,6 +667,7 @@ deleting a branch.* `main` and the branch you are on can't be deleted.
 | *The last new branch is not cleaned up yet. Opening the project again removes it.* | A branch that wasn't finished is still in the project's storage | Choose **Cancel**, then close the project and open it again |
 | **Couldn't switch to** and the branch's name, with the reason and *You are still on* your branch | The switch didn't happen. The message says whether your work is unchanged, or saved | Choose **Close**, then try again |
 | **Switching is refused**, with *Your work could not be kept, so the switch was not made.* | Your work couldn't be written to the project, so it stayed on screen | Choose **Close**, and switch again once the status bar no longer says your changes could not be written |
+| **Couldn't switch to** and the branch's name, with *Archforge stopped saving, because the project was changed outside it.* | Something else changed the project, and your work isn't written over that, so it stayed on screen | Choose **Close**, and [keep your work or go on with the changed project](#when-the-project-is-changed-while-it-is-open) |
 | *Couldn't rename the branch:* and a reason | The name stays | Try again |
 | *Another program is using this branch. Close that program, then try again.* | A program other than Archforge is connected to the project's database on that branch, so the branch keeps its name, or isn't deleted | Close that program, or move it off the branch, then try again |
 | *Archforge could not tell whether the branch was renamed to* a name | The answer was lost | Rename it to that name again to find out |
@@ -678,8 +681,9 @@ A new branch that was made but couldn't be switched to stays in **Branches**: sw
 An Archforge project is a Dolt database, so Dolt's own `dolt merge` can bring one branch into
 another. When it goes through, the branch has the work of both, and the other branch stays as it is.
 
-**Save and close the project in Archforge before you merge.** Archforge doesn't notice a merge that
-is made while the project is open, and writes over it.
+**Save and close the project in Archforge before you merge.** Dolt asks for it: `dolt merge` stops
+with an error while the project is open. If the project is changed in another way while it is open,
+Archforge [writes nothing over that](#when-the-project-is-changed-while-it-is-open).
 
 1. In Archforge, save a version on both branches. Then close the project.
 2. In a terminal, go to the project's database folder. It is the folder `project` in the project's
@@ -732,8 +736,9 @@ up keeps the branch from opening:
 > ```
 
 **Merging a branch back takes conversations away.** The Chat conversations that were in the target when
-the branch was made are gone from it after the merge. If one of them went on since then, Dolt reports a
-conflict, and the merge has to be given up.
+the branch was made are gone from it after the merge. A branch made with **New branch…** leaves those
+that began after the project was last opened or saved. If one that goes went on since then, Dolt reports
+a conflict, and the merge has to be given up.
 
 ### What happens to unsaved work
 
@@ -763,6 +768,50 @@ with its unsaved work.
 **Don't use `dolt checkout` in a project.** It can take the unsaved work of the branch the command line
 is on along to the branch you go to. There a `reset --hard` deletes it, and the branch it came from no
 longer has it.
+
+### When the project is changed while it is open
+
+Another program can change the project's database while you have the project open: by a merge, a
+version made by hand, or a changed row. Each time before Archforge writes or saves, it looks whether
+the model is still as it left it. If not, it writes nothing over the change. Your work stays on
+screen, and the status bar says:
+
+> Archforge stopped saving, because the project was changed outside it. New branch… keeps your work.
+> To go on with the changed project, close it and open it again.
+
+Your changes are not written from then on, and **Save**, **Restore this version…**, **Don't save** and
+a switch with changes still to be written are refused with the same words. A merge that somebody began
+and has not finished counts as a change too. Conversations don't, but they wait for such a merge to be
+finished before they are kept in a version. If the change is taken back, Archforge goes on by itself
+with your next change or save.
+
+**To keep your work,** choose **New branch…** and give it a name. The new branch starts with your work
+as it is on screen, and Archforge goes there. *It starts from your work here in Archforge.* The branch
+you leave stays as it was changed outside Archforge.
+
+**To go on with the changed project,** close it, choose **Close without writing**, and open it again.
+What you changed and Archforge had not written yet is lost.
+
+**To have both,** merge the two branches. Here the change is on `main`, and your work goes to a new
+branch `my-work`:
+
+1. Choose **New branch…**, call it `my-work`, and save a version there.
+2. Switch to `main`. It shows what was changed there. If the status bar says *Unsaved changes*, save a
+   version there too. If the branch doesn't open, because a merge in it is not finished, close the
+   project and finish that merge, or give it up with the command of the message. Then open it again.
+3. Close the project, and merge in the project's database folder, as
+   [above](#bring-branches-together-on-the-command-line):
+
+   ```sh
+   dolt --branch=main merge -m "Merged my-work" my-work
+   ```
+
+4. Open the project again. `main` has both.
+
+Where the change and your work changed the same thing in different ways, Dolt reports a conflict, as
+for any merge. The save of a version can also meet a version somebody makes by hand in the same
+moment. Archforge then doesn't say that your work is saved, but the same words as above. The version
+stays in **History**, with the other change in it, and the steps above bring both together.
 
 ### What Archforge doesn't support
 

@@ -10,9 +10,11 @@ use archforge_project::{
     lose_the_answer, meanwhile, on_its_way,
 };
 
-use super::beside::{id_in, talk_on};
+use super::beside::{id_in, known, talk_on};
 use super::crossed::{BY, branch, edited, save};
+use super::judging::{dolt, typed};
 use super::merging::{crowd, sorted};
+use super::way_back::of_the_manual;
 use super::*;
 
 /// An open project on `main`, which holds [`crowd`] as its first version, and a branch `side` whose
@@ -24,7 +26,7 @@ struct Open {
     first: rows::Rows,
     side: rows::Rows,
     // Last, as its folders go when it is dropped and the project's server has to stop first.
-    _env: Env,
+    env: Env,
 }
 
 /// The merge of `side` into the branch a session is on, as `dolt merge` makes it.
@@ -55,7 +57,7 @@ impl Open {
         let side = edited(&schema, &first, &[class("Side")], 1 << 20);
         save(&project, &schema, "side", &side);
         project.prepare_model(&schema).unwrap();
-        Open { project, schema, o, first, side, _env: env }
+        Open { project, schema, o, first, side, env }
     }
 
     /// `rows` with the class `name` beside, as the person draws it.
@@ -673,4 +675,37 @@ fn a_new_branch_keeps_the_work_and_a_merge_of_the_two_has_both() {
         assert_eq!((x.count(there), x.count("uml_class WHERE name = 'Mine'")), (1, 1), "{what}: both are there");
         x.holds();
     }
+}
+
+/// The manual's way to have both, with its command as it stands: the work goes to a new branch `my-work`
+/// and is saved there, the project is closed, and `dolt merge` brings the two together. While the project
+/// is open Dolt refuses that command, as the manual says, and nothing has changed then.
+#[test]
+fn the_manuals_way_has_both() {
+    let (x, both) = (Open::new("By the manual"), of_the_manual().both);
+    let command: Vec<&str> = both.iter().map(String::as_str).collect();
+    let (path, folder) = (x.project.path().to_path_buf(), x.project.path().join("project"));
+    let mine = x.with(&x.first, "Mine", 1 << 30);
+    x.other().run(&merge()).unwrap();
+    assert!(x.refuses(&mine));
+
+    let work = SafeBranch::typed("my-work").unwrap();
+    assert_eq!(x.project.create_branch_from_work(&work, Some(&mine), &x.schema), Ok(BranchCreated::Listed));
+    let taken = x.project.take_branch(&work, &x.schema).unwrap().1;
+    x.project.move_to_branch(work, taken);
+    assert!(matches!(x.is_saved(x.saves()), Ok(Saved::Version { .. })));
+    let (well, said) = typed(&x.env, &folder, &command);
+    assert!(!well && said.contains("can not currently be used when there is a local server running"), "{said}");
+    assert!(!x.noticed(), "nothing is merged while the project is open");
+
+    let Open { project, schema, env, .. } = x;
+    project.close().unwrap();
+    known(&env, &folder);
+    dolt(&env, &folder, &command);
+    let project = Project::open(&env.dolt, &env.opts(), &path).unwrap();
+    project.set_current_branch(SafeBranch::default());
+    project.prepare_model(&schema).unwrap();
+    let count = "SELECT CAST(COUNT(*) AS CHAR) FROM uml_class WHERE name IN ('Mine', 'Side')";
+    assert_eq!(project.first_on_branch("main", count).unwrap(), "2", "both are there");
+    project.read_model(&schema).unwrap();
 }
