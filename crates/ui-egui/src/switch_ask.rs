@@ -105,12 +105,21 @@ pub(crate) fn keep(shell: &mut Shell) {
             tr("{why} You are still on {branch} and your work is unchanged.")
         };
         shell.failures += 1;
-        s.confirm.failure = Some((refused, fmt(&template, &[("why", &why), ("branch", &s.confirm.from)])));
+        s.confirm.failure = Some((refused, fmt(&apart(template, &why), &[("why", &why), ("branch", &s.confirm.from)])));
     }
     match due(shell, &s.path, s.ended_on) {
         Due::Now => shell.ask = Some(Ask::Switch { path: s.path, generation: shell.session_generation(), confirm: s.confirm }),
         Due::Later => shell.versions.switching = Some(s),
         Due::Never => {}
+    }
+}
+
+/// `template` with what follows `{why}` on a line of its own when `why` has several: its last can be a
+/// command, and three clicks copy a whole line.
+pub(crate) fn apart(template: String, why: &str) -> String {
+    match template.split_once("{why}") {
+        Some((before, after)) if why.contains('\n') => format!("{before}{{why}}\n{}", after.trim_start()),
+        _ => template,
     }
 }
 

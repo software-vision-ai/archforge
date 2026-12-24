@@ -93,31 +93,38 @@ fn copied(h: &mut Harness<'static, Shell>) -> Vec<String> {
 /// copying puts that on the clipboard and nothing else.
 fn commands_are_copied(h: &mut Harness<'static, Shell>, end: &str, case: &str) {
     for on in ["kept-aaaaaaaa", "reset"] {
-        let (at, through, line) = found(h, end, on, 2, case);
+        let line = copied_by_three_clicks(h, end, on, case);
         assert!(line.starts_with("dolt "), "{case}: {line}");
-        h.event(egui::Event::PointerMoved(at));
-        h.step();
-        // A press and its release in one frame: the harness gives an event of its own a frame, and
-        // two of its frames are longer than a double click may take.
-        for _ in 0..3 {
-            h.input_mut().events.extend([true, false].map(|pressed| egui::Event::PointerButton {
-                pos: at,
-                button: egui::PointerButton::Primary,
-                pressed,
-                modifiers: egui::Modifiers::NONE,
-            }));
-            h.step();
-        }
-        assert_eq!(copied(h), [line], "{case}: {on}");
-        wheel(h, through.center(), 20_000.0);
     }
+}
+
+/// What three clicks on `on` and copying put on the clipboard, which is the whole line `on` is in.
+fn copied_by_three_clicks(h: &mut Harness<'static, Shell>, end: &str, on: &str, case: &str) -> String {
+    let (at, through, line) = found(h, end, on, 2, case);
+    h.event(egui::Event::PointerMoved(at));
+    h.step();
+    // A press and its release in one frame: the harness gives an event of its own a frame, and
+    // two of its frames are longer than a double click may take.
+    for _ in 0..3 {
+        h.input_mut().events.extend([true, false].map(|pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        }));
+        h.step();
+    }
+    assert_eq!(copied(h), [line.as_str()], "{case}: {on}");
+    wheel(h, through.center(), 20_000.0);
+    line
 }
 
 const END: &str = "each other again.";
 const SIZES: [egui::Vec2; 3] = [egui::vec2(1600.0, 1120.0), egui::vec2(1024.0, 640.0), egui::vec2(900.0, 420.0)];
 
-/// The toast of a refused step, over a diagram and over the empty centre. The wheel over it leaves the
-/// canvas where it is, and moves the canvas over a toast that shows its words whole, as before.
+/// The toast of a refused step, over a diagram and over the empty centre, and its commands can be
+/// copied. The wheel over it leaves the canvas where it is, and moves the canvas over a toast that shows
+/// its words whole, as before.
 #[test]
 fn a_refused_steps_toast_is_read_whole() {
     in_both_appearances(|theme| {
@@ -135,6 +142,7 @@ fn a_refused_steps_toast_is_read_whole() {
                 h.run_steps(3);
                 let pan = h.state().canvas.pan;
                 read_whole(&mut h, END, &case);
+                commands_are_copied(&mut h, END, &case);
                 assert_eq!(h.state().canvas.pan, pan, "{case}: the canvas stays");
                 if diagram {
                     h.state_mut().canvas.say_refused_step(Some("Finish or cancel your edit first.".into()));
@@ -242,6 +250,80 @@ fn a_refused_branch_or_switch_is_read_whole_in_its_dialog() {
             assert!(h.state().ask.is_none(), "{theme:?} {size:?}: its button is in the window");
         }
     });
+}
+
+/// The command that gives an unfinished merge up is the last line of its message. In the dialogs and on
+/// the cards three clicks copy it alone: what the switch dialog adds, in each of its three endings,
+/// starts a line of its own, in every language (AR-995).
+#[test]
+fn a_command_at_the_end_of_a_message_is_copied_alone() {
+    const COMMAND: &str = "dolt --branch=main merge --abort";
+    let why = || {
+        format!(
+            "The project stayed on its branch: a merge in it is not finished. Finish it, or give it up with this command in the project's \
+             database folder:\n{COMMAND}"
+        )
+    };
+    let alone =
+        |h: &mut Harness<'static, Shell>, case: &str| assert_eq!(copied_by_three_clicks(h, "--abort", "merge --abort", case), COMMAND, "{case}");
+
+    // No face here draws Japanese or Chinese, so their words are looked at below.
+    for language in crate::i18n::LANGUAGES.iter().filter(|l| !["ja", "zh-Hans"].contains(&l.code)) {
+        for (answer, saved, refused) in [("switch-ask.switch", false, false), ("switch-ask.save", true, false), ("switch-ask.switch", false, true)] {
+            let case = format!("{}, saved {saved}, refused {refused}", language.code);
+            let (mut h, host, _) = work_and_earlier();
+            h.state_mut().state.language = language.code.into();
+            *host.branch_now.lock().unwrap() = Some("feature".to_string());
+            h.state_mut().ask_switch_branch("main".to_string()).unwrap();
+            h.run_steps(2);
+            if refused {
+                *host.write_error.lock().unwrap() = Some("No rows.".into());
+            }
+            click_id(&mut h, answer);
+            h.run_steps(4);
+            if saved {
+                host.saves.lock().unwrap().pop().unwrap().send(Ok(true)).unwrap();
+                h.run_steps(6);
+            }
+            host.switches.lock().unwrap().remove(0).check.send(Err(why().into())).unwrap();
+            h.run_steps(4);
+            assert!(matches!(&h.state().ask, Some(Ask::Switch { .. })) && painted_has(&h, "feature"), "{case}: {:?}", painted(&h));
+            alone(&mut h, &case);
+        }
+    }
+    for code in ["ja", "zh-Hans"] {
+        crate::i18n::set_language(code);
+        for template in [
+            crate::i18n::tr("{why} You are still on {branch} and your work is unchanged."),
+            crate::i18n::tr("{why} You are still on {branch}. Your work is saved."),
+            crate::i18n::tr("{why} Your work could not be kept, so the switch was not made. You are still on {branch}."),
+        ] {
+            let said = crate::i18n::fmt(&crate::switch_ask::apart(template.clone(), &why()), &[("why", &why())]);
+            assert!(!template.is_ascii() && said.lines().count() == 3 && said.lines().nth(1) == Some(COMMAND), "{code}: {said}");
+        }
+    }
+    crate::i18n::set_language("en");
+
+    let (mut h, host) = branches::naming(ThemeKind::Light, "Fresh");
+    branches::create(&mut h, &host);
+    host.branch_makes.lock().unwrap().remove(0).1.send(Err(crate::BranchRefused::Failed(why()))).unwrap();
+    h.run_steps(4);
+    alone(&mut h, "a new branch");
+
+    let (mut h, _host) = saving_harness(Some(commerce()), None);
+    h.state_mut().open_error = Some(why());
+    h.run_steps(3);
+    alone(&mut h, "another project");
+
+    let notice = BranchNotice::CannotOpen { name: "topic".into(), why: why() };
+    let (mut h, _host) = saving_harness(Some(crate::Opened { notice: Some(notice), ..commerce() }), None);
+    h.run_steps(3);
+    alone(&mut h, "the branch it was on");
+
+    let (mut h, _) = home_at_its_foot(ThemeKind::Light, crate::state::RecentView::List, SIZES[0]);
+    h.state_mut().open_error = Some(why());
+    h.run_steps(2);
+    alone(&mut h, "Home");
 }
 
 /// A switch, a new branch and a step that fail once more with the same words are said from the first
