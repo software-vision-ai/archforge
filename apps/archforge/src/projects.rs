@@ -1969,12 +1969,13 @@ fn check_switch(
 
 /// What both steps of a switch do, in this order, on the writer: a job from before a close or
 /// another switch is refused, and so is the branch the project is on, before anything is written;
-/// what waits is written, and may go on waiting; the target's checks that write nothing run and its
-/// diagram kinds are read raw, and a target holding kinds no notation knows is refused, naming them
-/// as an opening does, with nothing more written (AR-394's first decision: a refused branch is not
-/// written at all); the target is checked, which may upgrade its tables, and its model built; work
-/// that still waits is why it stops here, unless the target holds it already; the waiting conversations are
-/// committed, which does not stop the switch when it fails, as their rows stay uncommitted on the
+/// what waits is written, and may go on waiting; work that waits is why it stops here, unless a change from
+/// outside was known before that, as only then was the person told what becomes of the work; the target's
+/// checks that write nothing run and its diagram kinds are read raw, and a target holding kinds no notation
+/// knows is refused, naming them as an opening does, with nothing more written (AR-394's first decision: a
+/// refused branch is not written at all); the target is checked, which may upgrade its tables, and its model
+/// built; work that waits is why it stops here, unless the target holds it already; the waiting conversations
+/// are committed, which does not stop the switch when it fails, as their rows stay uncommitted on the
 /// branch left; and `then` runs on the result. `failed` changes only once the write has been tried.
 fn checked_target<T>(
     inner: &Inner,
@@ -1995,15 +1996,19 @@ fn checked_target<T>(
         return Err(SwitchError::AlreadyOnIt);
     }
     let schema = schema(inner).map_err(|e| SwitchError::Failed(format!("{e:?}")))?;
+    let known = lock(&inner.writing).get(path).is_some_and(|state| state.error == Some(WriteError::ChangedOutside));
     write_waiting(inner, waiting);
     *failed = !waiting.is_empty();
-    let (open, at) = open_as_asked(inner, path, (generation, instance), (SwitchError::Reopened, SwitchError::BranchChanged, SwitchError::NotOpen))?;
-    let project = &open[at];
-    let read = known_kinds_on(project, target).and_then(|()| project.take_branch(target, &schema).map_err(SwitchError::Checks));
-    if waiting.get(path).is_some_and(|waits| !read.as_ref().is_ok_and(|read| is_there(waits, &read.0))) {
+    if waiting.contains_key(path) && !known {
         return Err(SwitchError::Unwritten(unwritten(inner, path)));
     }
-    let read = read?;
+    let (open, at) = open_as_asked(inner, path, (generation, instance), (SwitchError::Reopened, SwitchError::BranchChanged, SwitchError::NotOpen))?;
+    let project = &open[at];
+    known_kinds_on(project, target)?;
+    let read = project.take_branch(target, &schema).map_err(SwitchError::Checks)?;
+    if waiting.get(path).is_some_and(|waits| !is_there(waits, &read.0)) {
+        return Err(SwitchError::Unwritten(unwritten(inner, path)));
+    }
     if let Err(e) = keep_conversations(inner, project) {
         log::warn!("the conversations of {} wait in their branch: {e}", path.display());
     }
@@ -2017,10 +2022,20 @@ fn checked_target<T>(
 /// Whether a branch holds the work that `waits`, `there` being the rows read from it: going to one that does
 /// leaves nothing behind. Work that cannot be compared is taken for other work.
 fn is_there(waits: &Handed, there: &Rows) -> bool {
-    let Handed::Rows(rows) = waits else { return false };
-    let (tables, junctions) = archforge_notations::NOTATIONS.storage();
+    matches!(waits, Handed::Rows(rows) if same_model(rows, there))
+}
+
+/// Whether the rows `one` and `other` are the same model: the same elements, and in each list the same entries in
+/// the same order. Rows that cannot be compared are taken for two models.
+pub fn same_model(one: &Rows, other: &Rows) -> bool {
+    let (tables, mut lists) = archforge_notations::NOTATIONS.storage();
+    for list in &mut lists {
+        // Also where the metamodel gives the order no meaning, as a person sees it all the same. Where nobody
+        // does, rows stand in the order of their ids.
+        list.ordered = true;
+    }
     // As long as it takes: this runs on the writer.
-    compare(rows, there, &tables, &junctions, usize::MAX).is_ok_and(|differences| differences.is_empty())
+    compare(one, other, &tables, &lists, usize::MAX).is_ok_and(|differences| differences.is_empty())
 }
 
 /// Refuses a switch to `target` when it holds diagrams of kinds no notation knows, naming them as an
@@ -5477,6 +5492,83 @@ mod tests {
         run("UPDATE er_schema SET name = 'c' WHERE name = 'By hand'");
         assert!(matches!(switch_to(host, &path, "elsewhere"), Ok(Switched::Moved(_))));
         assert!(matches!(switch_to(host, &path, "main"), Ok(Switched::Moved(rows)) if *rows == model("c")), "the work is there");
+    }
+
+    /// Work that could not be written is let go of for a branch that holds it only when a change from outside was
+    /// known before the switch: the person was told then what becomes of the work. Otherwise the switch stops with
+    /// what the write says, before it reads the target. Where nothing is let go of, a target that cannot be read
+    /// says why itself.
+    #[test]
+    fn a_switch_lets_work_go_only_when_the_change_was_known_before() {
+        let (sandbox, path) = branched();
+        let host = &sandbox.host;
+        let run = |branch: &str, statement: &str| lock(&host.inner.open)[0].run_on_branch(branch, statement).unwrap();
+        run("main", "CALL DOLT_BRANCH('same')");
+        run("elsewhere", "CALL DOLT_MERGE('--no-commit', '--no-ff', 'main')");
+        host.write(&path, model("c"));
+        assert_eq!(host.flush_for_test(&path), Ok(()));
+        // Taking the edit back leaves what `same` holds; the switch comes before the timer writes it.
+        let undone = |name: &str| {
+            let release = hold_the_writer(host, &path);
+            host.write(&path, model("b"));
+            let asked = host.switch_branch(&path, branch(name));
+            drop(release);
+            asked.recv_timeout(Duration::from_secs(60)).expect("the switch answers")
+        };
+        let stays = || assert_eq!((on(host), host.writing(&path).pending), ("main".to_string(), true));
+        for name in ["same", "elsewhere"] {
+            lock(&host.inner.restore_faults).push(Fault::WriteBack);
+            let refused = undone(name);
+            assert!(matches!(&refused, Err(SwitchError::Unwritten(WriteError::Failed(why))) if why == "a test refused"), "{name}: {refused:?}");
+            stays();
+        }
+        run("main", "UPDATE er_schema SET description = 'By hand' WHERE name = 'c'");
+        // The work before it failed for another reason, so this is still the first word of the change.
+        for name in ["elsewhere", "same"] {
+            let refused = undone(name);
+            assert!(matches!(refused, Err(SwitchError::Unwritten(WriteError::ChangedOutside))), "{name}: {refused:?}");
+            stays();
+            // As on a project that nothing has found it in yet.
+            lock(&host.inner.writing).get_mut(&path).unwrap().error = None;
+        }
+        assert!(matches!(undone("elsewhere"), Err(SwitchError::Unwritten(WriteError::ChangedOutside))));
+        let refused = undone("elsewhere");
+        assert!(matches!(refused, Err(SwitchError::Checks(archforge_project::Error::MergeUnfinished { .. }))), "{refused:?}");
+        stays();
+        assert!(matches!(undone("same"), Ok(Switched::Moved(rows)) if *rows == model("b")));
+        assert_eq!((on(host), host.writing(&path)), ("same".to_string(), Writing::default()));
+    }
+
+    /// The order of a list is work as well, also where UML gives it no meaning: an object's classifiers are shown in
+    /// it. So a branch that has them in the old order does not hold them turned round, and a new branch does.
+    #[test]
+    fn a_branch_with_another_order_does_not_hold_the_work() {
+        let mut s = archforge_notations::NOTATIONS.new_project_session("Commerce platform", counted_ids()).unwrap();
+        let mut run = |name: &str, params| s.execute(name, &params).unwrap().value["id"].as_str().unwrap_or_default().to_string();
+        let package = run("uml.package.add", serde_json::json!({ "name": "p" }));
+        let [a, b] = ["A", "B"].map(|name| run("uml.class.add", serde_json::json!({ "package": package, "name": name })));
+        let object = run("uml.object.add", serde_json::json!({ "package": package, "name": "o", "classifiers": [a, b] }));
+        let (tables, junctions) = archforge_notations::NOTATIONS.storage();
+        let rows = |s: &archforge_notations::Session| archforge_mof::rows::snapshot(s.doc(), &tables, &junctions).unwrap();
+        let first = rows(&s);
+        s.execute("uml.object.set", &serde_json::json!({ "object": object, "classifiers": [b, a] })).unwrap();
+        let turned = rows(&s);
+        assert!(!same_model(&first, &turned) && same_model(&turned, &turned));
+
+        let (sandbox, path) = branched();
+        let host = &sandbox.host;
+        host.write(&path, first);
+        assert_eq!(saved(host, &path), Ok(true));
+        let run = |statement: &str| lock(&host.inner.open)[0].run_on_branch("main", statement).unwrap();
+        run("CALL DOLT_BRANCH('same')");
+        run("UPDATE uml_class SET is_abstract = 1 WHERE name = 'A'");
+        host.write(&path, turned.clone());
+        assert!(host.flush_for_test(&path).is_err());
+        assert!(matches!(switch_to(host, &path, "same"), Err(SwitchError::Unwritten(WriteError::ChangedOutside))));
+        assert_eq!((on(host), host.writing(&path).pending), ("main".to_string(), true));
+        let made = host.create_branch_from_work(&path, branch("turned")).recv_timeout(Duration::from_secs(60)).unwrap();
+        assert_eq!(made, Ok(BranchCreated::Listed));
+        assert!(matches!(switch_to(host, &path, "turned"), Ok(Switched::Moved(rows)) if *rows == turned));
     }
 
     /// New branch… beside a change from outside takes the work that could not be written: the switch there goes

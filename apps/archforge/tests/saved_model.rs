@@ -1580,9 +1580,15 @@ fn values_of(kind: &DataKind) -> Vec<Value> {
 /// An object of every class, and in it a value of every single property and two in every list, each another
 /// object where it is one. Whether it means anything together is not asked: this is what a project can keep. It
 /// keeps an element in one list of parts, so what would stand in a second one is left out. A list that no command
-/// writes has no rule, which a test must not write; here it is given the one it has all the same.
+/// writes has no rule, which a test must not write; here it is given the one it has all the same. The ids count
+/// down, so that no list has its entries in the order of their ids, in which one without an order is read back.
 fn full() -> Store {
-    let st = archforge_notations::NOTATIONS.store(ids(0)).unwrap();
+    let mut left = 1 << 40;
+    let down = move || {
+        left -= 1;
+        ids(left)()
+    };
+    let st = archforge_notations::NOTATIONS.store(Box::new(down)).unwrap();
     let (tables, junctions) = archforge_notations::NOTATIONS.storage();
     let universe = st.universe().clone();
     let given = st.rules().clone();
@@ -1625,8 +1631,8 @@ fn full() -> Store {
     st
 }
 
-/// A model is the same once it was written and read back, whatever it holds: values of every kind, and lists. So
-/// a comparison of the two tells whether a branch has the work that waits.
+/// A model is the same once it was written and read back, whatever it holds: values of every kind, and lists in
+/// their order. So the comparison that tells whether a branch has the work that waits takes no work for other work.
 #[test]
 fn a_model_with_every_value_and_list_is_the_same_once_it_is_read_back() {
     let env = Env::new("same");
@@ -1637,7 +1643,7 @@ fn a_model_with_every_value_and_list_is_the_same_once_it_is_read_back() {
     project.write_model(&schema, &rows).unwrap();
     let read = project.read_model(&schema).unwrap();
     let compared = |one, other| archforge_mof::compare::compare(one, other, schema.tables(), &schema.junctions(), usize::MAX).unwrap();
-    assert!(compared(&rows, &read).is_empty(), "{:?}", compared(&rows, &read));
+    assert!(archforge::same_model(&rows, &read), "{:?}", compared(&rows, &read));
     project.close().unwrap();
 }
 

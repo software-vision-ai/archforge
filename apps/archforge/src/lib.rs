@@ -32,6 +32,8 @@ mod test_host;
 #[cfg(test)]
 mod winres;
 
+pub use projects::same_model;
+
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
