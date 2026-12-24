@@ -1078,7 +1078,7 @@ str		If you don't save, the changes since the last save are lost.	Se não guarda
 str		It stays open until its changes are written, or you close it without them.	Fica aberto até as alterações serem escritas ou até o fechar sem elas.
 str		Keep open	Manter aberto
 str		Save the changes to {name}?	Guardar as alterações a {name}?
-str		The changes since the last write are lost.	As alterações desde a última escrita perdem-se.
+str		Changes that are not in the project are lost.	As alterações que não estão no projeto perdem-se.
 str		The changes to {name} cannot be written	Não é possível escrever as alterações a {name}
 # Seletor de pastas no Linux
 str		No folder picker could open: install xdg-desktop-portal and a backend for your desktop.	Não foi possível abrir nenhum seletor de pastas: instale o xdg-desktop-portal e um backend para o seu ambiente.

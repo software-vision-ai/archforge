@@ -168,20 +168,106 @@ fn new_branch_hands_the_work_over_once_more() {
             let written = host.written.lock().unwrap();
             assert_eq!(written.len(), handed + 1, "{theme:?}, viewing {viewing}");
             assert!(written.last().unwrap().1 == *work, "{theme:?}, viewing {viewing}: the work");
+            drop(written);
+            // Once more on the way to the new branch it would count as work done since.
+            host.branch_makes.lock().unwrap().pop().unwrap().1.send(Ok(())).unwrap();
+            h.run_steps(6);
+            assert_eq!(host.switches.lock().unwrap().len(), 1, "{theme:?}, viewing {viewing}: it goes there");
+            assert_eq!(host.written.lock().unwrap().len(), handed + 1, "{theme:?}, viewing {viewing}");
+        }
+    });
+}
+
+/// Whatever a closing that did not go through has done with the work, the host has it again after it, and an
+/// ordinary save is asked for it. The reason the project stays open for is said until the next change.
+#[test]
+fn a_closing_that_does_not_go_through_hands_the_work_over_again() {
+    in_both_appearances(|theme| {
+        for buttons in [["close-ask.discard"].as_slice(), &["close-ask.close-anyway", "close-ask.confirm"], &[]] {
+            let (mut h, host, _) = work_and_earlier();
+            h.state_mut().state.theme = theme;
+            h.run_steps(2);
+            let (work, handed) = (rows_now(&h), host.written.lock().unwrap().len());
+            match buttons {
+                ["close-ask.discard"] => click_id(&mut h, CLOSE),
+                [] => h.state_mut().close_tab_now(0),
+                _ => h.state_mut().ask = Some(Ask::CannotWrite { path: "/tmp/Commerce platform.archforge".into(), why: "The disk is full".into() }),
+            }
+            h.run_steps(2);
+            for button in buttons {
+                if *button == "close-ask.confirm" {
+                    assert!(says(&h, "Changes that are not in the project are lost."), "{theme:?}: {:?}", painted(&h));
+                }
+                click_id(&mut h, button);
+                h.run_steps(2);
+            }
+            assert_eq!(host.written.lock().unwrap().len(), handed, "{theme:?}, {buttons:?}: it closes");
+            host.closings.lock().unwrap().pop().unwrap().send(Err("why, in the host's words".into())).unwrap();
+            h.run_steps(4);
+            let written = host.written.lock().unwrap();
+            assert_eq!(written.len(), handed + 1, "{theme:?}, {buttons:?}: once more, and no more than that");
+            assert!(written.last().unwrap().1 == *work, "{theme:?}, {buttons:?}: the work");
+            drop(written);
+            assert!(painted_has(&h, "The project could not be closed: why, in the host's words"), "{theme:?}, {buttons:?}: {:?}", painted(&h));
+            h.state_mut().save();
+            assert_eq!(host.saves.lock().unwrap().len(), 1, "{theme:?}, {buttons:?}: a save is asked of the host");
+            host.saves.lock().unwrap().pop().unwrap().send(Ok(true)).unwrap();
+            add_schema(&mut h, "later");
+            assert!(h.state().close_error().is_none(), "{theme:?}, {buttons:?}: a change replaces it");
+        }
+    });
+}
+
+/// Unsaved work stays on the branch it is left on, so the host has it once more before a branch row or a branch
+/// started at a version leaves it: a save that was refused may have found the project without it.
+#[test]
+fn leaving_a_branch_hands_unsaved_work_over_once_more() {
+    in_both_appearances(|theme| {
+        for (what, unsaved) in [("switch-ask.switch", true), ("switch-ask.save", true), ("a branch at a version", true), ("nothing unsaved", false)] {
+            let (mut h, host, _) = work_and_earlier();
+            h.state_mut().state.theme = theme;
+            *host.branch_now.lock().unwrap() = Some("main".into());
+            if !unsaved {
+                h.state_mut().save();
+                host.saves.lock().unwrap().pop().unwrap().send(Ok(true)).unwrap();
+            }
+            h.run_steps(2);
+            let (work, handed) = (rows_now(&h), host.written.lock().unwrap().len());
+            if what == "a branch at a version" {
+                crate::branch_ask::open_at(h.state_mut(), "c1".into(), "First".into());
+                h.run_steps(2);
+                assert!(painted_has(&h, "Your unsaved changes stay on main."), "{theme:?}: {:?}", painted(&h));
+                h.event(egui::Event::Text("Mine".into()));
+                h.run_steps(2);
+                assert_eq!(branches::create(&mut h, &host), 1, "{theme:?}");
+            } else {
+                h.state_mut().ask_switch_branch("elsewhere".into()).unwrap();
+                h.run_steps(2);
+                if unsaved {
+                    click_id(&mut h, what);
+                }
+                h.run_steps(4);
+            }
+            let written = host.written.lock().unwrap();
+            assert_eq!(written.len(), handed + usize::from(unsaved), "{theme:?}, {what}");
+            assert!(written.last().unwrap().1 == *work, "{theme:?}, {what}: the work");
         }
     });
 }
 
 /// A switch or a restore that ends as the project was changed outside says so with what can be done, not that the
-/// work could not be kept, and leaves nothing of it in the status bar.
+/// work could not be kept, and leaves nothing of it in the status bar. While nothing is saved no question says that
+/// the work stays on the branch: the switch is tried at once.
 #[test]
 fn a_switch_and_a_restore_stopped_by_it_say_so() {
     in_both_appearances(|theme| {
         let (mut h, host) = changed(theme);
+        host.outside.store(false, SeqCst);
         h.state_mut().ask_switch_branch("elsewhere".into()).unwrap();
         h.run_steps(2);
         click_id(&mut h, "switch-ask.save");
         h.run_steps(3);
+        host.outside.store(true, SeqCst);
         host.saves.lock().unwrap().pop().unwrap().send(Err(crate::SaveError::ChangedOutside)).unwrap();
         h.run_steps(4);
         let said = format!("{STOPPED} {NEXT} You are still on main and your work is unchanged.");
@@ -191,19 +277,20 @@ fn a_switch_and_a_restore_stopped_by_it_say_so() {
         let (mut h, host) = changed(theme);
         *host.switch_refused.lock().unwrap() = Some(format!("{STOPPED} {NEXT}"));
         h.state_mut().ask_switch_branch("elsewhere".into()).unwrap();
-        h.run_steps(2);
-        click_id(&mut h, "switch-ask.switch");
+        assert!(h.state().ask.is_none(), "{theme:?}: it asks nothing");
         h.run_steps(4);
         assert!(says(&h, &said) && h.state().save_error.is_none(), "{theme:?}: {:?}", painted(&h));
         // Another reason is told as ever, also while the host says that the project was changed.
         let (mut h, host) = changed(theme);
         *host.switch_refused.lock().unwrap() = Some("The branch is gone.".into());
         h.state_mut().ask_switch_branch("elsewhere".into()).unwrap();
-        h.run_steps(2);
-        click_id(&mut h, "switch-ask.switch");
         h.run_steps(4);
         assert!(says(&h, "The branch is gone. You are still on main and your work is unchanged."), "{theme:?}: {:?}", painted(&h));
         assert!(says(&h, STOPPED), "{theme:?}: and the bar goes on saying it");
+        h.state_mut().ask = None;
+        crate::branch_ask::open_at(h.state_mut(), "c1".into(), "First".into());
+        h.run_steps(2);
+        assert!(painted_has(&h, "It starts from the version of First.") && !painted_has(&h, "stay on"), "{theme:?}: {:?}", painted(&h));
 
         let (mut h, host, earlier) = work_and_earlier();
         h.state_mut().state.theme = theme;

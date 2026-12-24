@@ -256,7 +256,8 @@ fn create(shell: &mut Shell, host: &dyn ProjectHost, name: String) {
         }
         shell.write_changes();
     }
-    if renaming.is_none() && start.is_none() {
+    // Current work goes along, or stays on the branch left for the new one.
+    if renaming.is_none() && (start.is_none() || shell.shown_unsaved()) {
         shell.hand_over_again();
     }
     let Some(Ask::Branch { path, .. }) = shell.ask.as_ref() else { return };
@@ -416,7 +417,7 @@ fn starts_at(shell: &Shell) -> String {
     let at = tr("It starts from the version of {version}.");
     if shell.viewing.is_some() {
         format!("{at} {}", tr("Viewing ends on the new branch."))
-    } else if shell.shown_unsaved() {
+    } else if shell.shown_unsaved() && !shell.changed_outside() {
         format!("{at} {}", tr("Your unsaved changes stay on {branch}."))
     } else {
         at

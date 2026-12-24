@@ -1838,14 +1838,13 @@ impl Shell {
             return;
         }
         host.write_model(&project.path, session.doc().freeze(), self.notations);
-        // A failed opening is old news once the open project changes; the first hand-over, of the
-        // model it was shown with, is no change, and keeps a reopen's failure said (AR-748).
+        // A failed opening or closing is old news once the open project changes. The first hand-over, of the
+        // model it was shown with, or again after a refused closing, is no change and keeps it said (AR-748).
         if self.written.replace(revision).is_some() {
             self.open_error = None;
-        }
-        // A change handed over replaces the word on a refused closing.
-        if let Some(tab) = self.active.and_then(|i| self.tabs.get_mut(i)) {
-            tab.close_error = None;
+            if let Some(tab) = self.active.and_then(|i| self.tabs.get_mut(i)) {
+                tab.close_error = None;
+            }
         }
     }
 
@@ -1898,8 +1897,9 @@ impl Shell {
         self.save_error.clone().or_else(|| self.write_error().filter(|e| *e == WriteError::ChangedOutside).map(|e| e.words()))
     }
 
-    /// Hands current work to the host once more, changed or not: what a new branch starts from is this, whatever
-    /// became of what was handed over before. Not beside a save, which takes what had been handed over.
+    /// Hands current work to the host once more, changed or not: what a new branch starts from, and what stays on
+    /// a branch that is left, is this, whatever became of what was handed over before. Not beside a save, which
+    /// takes what had been handed over.
     pub(crate) fn hand_over_again(&self) {
         let (Some(work), Some(host), Some(project)) = (self.current_work(), &self.services.projects, &self.project) else { return };
         if !self.is_saving() && !self.holding.writes_stopped() && !work.interacting() {
@@ -2194,6 +2194,9 @@ impl Shell {
         let said = self.services.projects.as_ref().is_some_and(|h| h.writing(&self.tabs[i].path).error == Some(WriteError::ChangedOutside));
         self.tabs[i].close_error = (!said).then_some(CloseError::Said(why));
         self.activate(i);
+        // What became of the work handed over before is not known: the closing may have dropped it, or have put
+        // the project back to its last save. So it is handed over again, behind whatever the closing left to do.
+        self.written = None;
         // Still not known what happened: read-only and held, as before the closing was asked for.
         self.holding.hold_again(&self.tabs[i].path.clone());
     }

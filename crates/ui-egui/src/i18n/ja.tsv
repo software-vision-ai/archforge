@@ -1078,7 +1078,7 @@ str		If you don't save, the changes since the last save are lost.	保存しな�
 str		It stays open until its changes are written, or you close it without them.	変更が書き込まれるか、変更なしで閉じるまで開いたままです。
 str		Keep open	開いたままにする
 str		Save the changes to {name}?	{name} への変更を保存しますか？
-str		The changes since the last write are lost.	前回の書き込み以降の変更は失われます。
+str		Changes that are not in the project are lost.	プロジェクトに入っていない変更は失われます。
 str		The changes to {name} cannot be written	{name} への変更を書き込めません
 # Linux のフォルダーピッカー
 str		No folder picker could open: install xdg-desktop-portal and a backend for your desktop.	フォルダーピッカーを開けませんでした: お使いのデスクトップ用に xdg-desktop-portal とバックエンドをインストールしてください。

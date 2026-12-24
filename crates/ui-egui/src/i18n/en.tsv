@@ -1077,7 +1077,7 @@ str		If you don't save, the changes since the last save are lost.	If you don't s
 str		It stays open until its changes are written, or you close it without them.	It stays open until its changes are written, or you close it without them.
 str		Keep open	Keep open
 str		Save the changes to {name}?	Save the changes to {name}?
-str		The changes since the last write are lost.	The changes since the last write are lost.
+str		Changes that are not in the project are lost.	Changes that are not in the project are lost.
 str		The changes to {name} cannot be written	The changes to {name} cannot be written
 # Linux folder picker
 str		No folder picker could open: install xdg-desktop-portal and a backend for your desktop.	No folder picker could open: install xdg-desktop-portal and a backend for your desktop.

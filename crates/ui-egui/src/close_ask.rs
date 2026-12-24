@@ -131,7 +131,7 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
         ),
         Ask::ConfirmLoss { .. } => (
             fmt(&tr("Close {name} without writing?"), &[("name", &name)]),
-            vec![tr("The changes since the last write are lost.")],
+            vec![tr("Changes that are not in the project are lost.")],
             vec![
                 ("close-ask.confirm", tr("Close and lose changes"), Answer::LoseChanges, true),
                 ("close-ask.cancel", tr("Cancel"), Answer::Cancel, false),
