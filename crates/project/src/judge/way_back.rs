@@ -92,8 +92,9 @@ impl OnTop {
     }
 }
 
-/// The whole message for `branch`, by its stored name, which goes back to the version `back`.
-fn message(branch: &str, wrong: &[Wrong], back: &str, kept: &[Kept], on_top: &OnTop) -> String {
+/// The whole message for `branch`, by its stored name, which goes back to the version `back`, the one
+/// right before the merge `merge`.
+fn message(branch: &str, wrong: &[Wrong], [back, merge]: [&str; 2], kept: &[Kept], on_top: &OnTop) -> String {
     let mut commands: Vec<String> =
         kept.iter().filter(|kept| !kept.there).map(|kept| format!("dolt branch {} {}", kept.branch, kept.version)).collect();
     commands.push(format!("dolt --branch={branch} reset --hard {back}"));
@@ -103,8 +104,9 @@ fn message(branch: &str, wrong: &[Wrong], back: &str, kept: &[Kept], on_top: &On
         out.push_str(&command);
         out.push('\n');
     }
+    // Writing to a text does not fail.
+    let _ = writeln!(out, "That takes the branch back to before the merge {merge}.");
     for Kept { version, branch, .. } in kept.iter().filter(|kept| kept.there) {
-        // Writing to a text does not fail.
         let _ = writeln!(out, "The version {version} is already on the branch {branch}.");
     }
     if kept.is_empty() {
@@ -122,8 +124,11 @@ impl Judge<'_> {
     /// session is on it.
     pub(super) fn way_back(&mut self, branch: &SafeBranch, head: &str, suspect: &Suspect) -> Result<String, Stop> {
         let of = |hash: &str| suspect.commits.iter().find(|commit| commit.hash == hash);
-        let mut back = head;
+        // The oldest version of the branch's own line that is not good is a merge: the bad one, or the
+        // one that brought it in.
+        let (mut back, mut merge) = (head, head);
         while suspect.not_good.contains(back) {
+            merge = back;
             back = of(back).and_then(|commit| commit.parents.first()).ok_or_else(|| Stop::Unread("no version is before the merge".into()))?;
         }
         let mut versions: Vec<&String> = Vec::new();
@@ -153,7 +158,7 @@ impl Judge<'_> {
             kept.push(self.kept(version, branch, &there, &kept)?);
         }
         let wrong: Vec<Wrong> = suspect.wrong.iter().map(|(_, wrong)| wrong.clone()).collect();
-        Ok(message(branch.stored(), &wrong, back, &kept, &on_top))
+        Ok(message(branch.stored(), &wrong, [back, merge], &kept, &on_top))
     }
 
     /// The branch for `version`, of those named `kept-` and the version's first characters: the

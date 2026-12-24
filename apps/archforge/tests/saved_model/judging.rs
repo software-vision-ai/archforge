@@ -13,6 +13,12 @@ fn back(said: &str) -> &str {
     after.lines().next().unwrap()
 }
 
+/// The merge the message `said` names.
+pub(super) fn merge(said: &str) -> &str {
+    let named = said.lines().find_map(|line| line.strip_prefix("That takes the branch back to before the merge ")?.strip_suffix('.'));
+    named.unwrap_or_else(|| panic!("no merge is named: {said}"))
+}
+
 /// Goes every way Archforge has to what `branch` holds, and gives what each said; what `head`, its
 /// newest version, holds is asked for in the last two.
 fn ways(x: &Crossed, branch: &str) -> [(&'static str, Result<(), String>); 6] {
@@ -52,6 +58,7 @@ fn a_bad_merge_is_refused_by_whatever_way_it_comes_in_and_whoever_reads_it() {
     let refused = |what: &str, branch: &str, to: &str| {
         let (before, there) = (state_of(&x.project, branch), branches(&x.project));
         assert_eq!(back(&x.refused(branch)), to, "{what}: the version to go back to");
+        assert_eq!(x.before(merge(&x.refused(branch)))[0], to, "{what}: the merge taken back");
         for (way, said) in ways(&x, branch) {
             let said = said.expect_err(&format!("{what}: {way} reads it"));
             // A version is of every branch that comes from it, so its way back is the one of any of them.
@@ -73,8 +80,10 @@ fn a_bad_merge_is_refused_by_whatever_way_it_comes_in_and_whoever_reads_it() {
     x.branch("bad", "one");
     x.takes("bad", "other");
     refused("the merge itself", "bad", &one);
+    let bad = x.head("bad");
     x.save("bad", &x.first);
     refused("a save on top", "bad", &one);
+    assert_eq!(merge(&x.refused("bad")), bad);
     x.branch("forward", "main");
     x.on("forward", "CALL DOLT_MERGE('bad')");
     assert_eq!(x.head("forward"), x.head("bad"), "it only moved forward");
@@ -99,10 +108,11 @@ fn a_bad_merge_is_refused_by_whatever_way_it_comes_in_and_whoever_reads_it() {
     x.branch("open", "one");
     x.on("open", "CALL DOLT_MERGE('--no-commit', '--no-ff', 'other')");
     let before = state_of(&x.project, "open");
-    assert!(matches!(x.judged("open"), Err(Error::MergeUnfinished)), "{:?}", x.judged("open"));
+    assert!(matches!(x.judged("open"), Err(Error::MergeUnfinished { .. })), "{:?}", x.judged("open"));
     for (way, said) in &ways(&x, "open")[..4] {
         let said = said.as_ref().expect_err(way);
-        assert!(said.contains("a merge in it is not finished. Finish it, or give it up with `dolt merge --abort`."), "{way} says {said}");
+        let expected = "a merge in it is not finished. Finish it, or give it up with `dolt --branch=open merge --abort`.";
+        assert!(said.contains(expected), "{way} says {said}");
     }
     assert_eq!(state_of(&x.project, "open"), before, "the unfinished merge changed");
     x.on("open", "CALL DOLT_MERGE('--abort')");

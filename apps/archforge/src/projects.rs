@@ -6779,11 +6779,12 @@ mod tests {
             [names, of("main"), of("bad"), of("one")].into_iter().collect::<Result<Vec<_>, _>>()
         };
         let before = closed(host, &path, look);
-        let (one, other) = closed(host, &path, |p| Ok((p.head_of("one")?, p.head_of("other")?)));
+        let (one, other, bad) = closed(host, &path, |p| Ok((p.head_of("one")?, p.head_of("other")?, p.head_of("bad")?)));
         let commands = |branch: &str| {
             let kept = &other[..8];
             format!(
-                "in this order:\ndolt branch kept-{kept} {other}\ndolt --branch={branch} reset --hard {one}\nThen go on with one of these branches"
+                "in this order:\ndolt branch kept-{kept} {other}\ndolt --branch={branch} reset --hard {one}\n\
+                 That takes the branch back to before the merge {bad}.\nThen go on with one of these branches"
             )
         };
         let tells = |why: &str, branch: &str| {
@@ -6800,7 +6801,6 @@ mod tests {
             Err(SwitchError::Checks(why)) => tells(&why.to_string(), "bad"),
             other => panic!("{:?}", other.map(|_| ())),
         }
-        let bad = lock(&host.inner.open)[0].head_of("bad").unwrap();
         match host.create_branch(&path, branch("from-it"), bad.clone()).recv_timeout(Duration::from_secs(60)).unwrap() {
             Err(CreateBranchError::Creation(why)) => tells(&why.to_string(), "bad"),
             other => panic!("{:?}", other.map(|_| ())),

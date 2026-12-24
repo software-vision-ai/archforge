@@ -3,7 +3,7 @@
 //! follows them, in whatever order. And going on from there ends in a model with the work of both.
 
 use super::crossed::{BY, Crossed, cross, edited, save, takes};
-use super::judging::{dolt, typed};
+use super::judging::{dolt, merge, typed};
 use super::merging::{crowd, sorted};
 use super::*;
 
@@ -15,6 +15,8 @@ struct Told {
     there: Vec<(String, String)>,
     branch: String,
     back: String,
+    /// The merge that is taken back.
+    merge: String,
     /// The commands as they stand.
     lines: Vec<String>,
 }
@@ -27,7 +29,7 @@ fn told(said: &str) -> Told {
     let (branch, back) = of(reset.strip_prefix("dolt --branch=").unwrap(), " reset --hard ").unwrap();
     let kept = branches.iter().map(|line| of(line.strip_prefix("dolt branch ").unwrap(), " ").unwrap()).map(|(name, version)| (version, name));
     let there = said.lines().filter_map(|line| of(line.strip_prefix("The version ")?.strip_suffix('.')?, " is already on the branch "));
-    Told { kept: kept.collect(), there: there.collect(), branch, back, lines: lines.clone() }
+    Told { kept: kept.collect(), there: there.collect(), branch, back, merge: merge(said).to_string(), lines: lines.clone() }
 }
 
 impl Crossed {
@@ -430,6 +432,8 @@ fn once_everyone_followed_the_message_every_good_version_is_on_a_branch() {
                 let before: BTreeSet<&String> = not_good.flat_map(|(_, before)| before).filter(|b| good.contains(*b)).collect();
                 let named: BTreeSet<&String> = told.kept.iter().chain(&told.there).map(|(v, _)| v).chain([&told.back]).collect();
                 assert_eq!(named, before, "seed {seed}: {branch}: {why}");
+                // The merge named is one, and the first on the branch's line that is not good.
+                assert!(log[&told.merge].len() > 1 && log[&told.merge][0] == told.back && !good.contains(&told.merge), "seed {seed}: {why}");
                 x.follow(&told, whole);
                 assert_eq!(x.head(&branch), told.back, "seed {seed}");
                 x.opens(&branch, &format!("seed {seed}"));
@@ -521,7 +525,8 @@ fn the_commands_typed_as_they_stand_take_the_merge_back() {
     }
     let (_, on) = typed(&env, &folder, &["branch", "--show-current"]);
     assert_eq!(on.trim(), "aside");
-    let (_, shows) = typed(&env, &folder, &["diff", "--stat", &bad_merge, "later"]);
+    assert_eq!(told.merge, bad_merge);
+    let (_, shows) = typed(&env, &folder, &["diff", "--stat", &told.merge, "later"]);
     assert!(shows.contains("uml_class"), "{shows}");
     let project = Project::open(&env.dolt, &opts, &path).unwrap();
     let x = Crossed { project, schema, o, first, later, gone, env };
@@ -533,4 +538,189 @@ fn the_commands_typed_as_they_stand_take_the_merge_back() {
     assert!(x.has_class("later", "OnTop") && x.has_class("later", "Unsaved"), "what stood on top is on `later`");
     x.refused("later");
     x.project.close().unwrap();
+}
+
+/// The commands of the manual's section on the command line, as they stand in it and in its order.
+fn of_the_manual() -> Vec<Vec<String>> {
+    let manual = include_str!("../../../../docs/manual/09-versions.md");
+    let section = manual.split_once("\n## Bring branches together on the command line\n").unwrap().1;
+    let blocks = section.split("```sh\n").skip(1).map(|block| block.split_once("```").unwrap().0);
+    let commands = blocks.flat_map(str::lines).filter_map(|line| line.trim().strip_prefix("dolt "));
+    // Every second part between quotation marks is one word, whatever is in it.
+    let words = |command: &str| {
+        let parts = command.split('"').enumerate();
+        parts.flat_map(|(n, part)| if n % 2 == 1 { vec![part.to_string()] } else { part.split_whitespace().map(String::from).collect() }).collect()
+    };
+    commands.map(words).collect()
+}
+
+/// A person in a terminal in the folder of a closed project, which has the branches `main`,
+/// `contact-details` and `aside`, each with unsaved work.
+struct Terminal<'a> {
+    env: &'a Env,
+    folder: PathBuf,
+}
+
+const ALL: [&str; 3] = ["main", "contact-details", "aside"];
+
+impl Terminal<'_> {
+    fn types(&self, words: &[impl AsRef<str>]) -> (bool, String) {
+        typed(self.env, &self.folder, &words.iter().map(AsRef::as_ref).collect::<Vec<_>>())
+    }
+
+    fn goes(&self, words: &[impl AsRef<str>]) -> String {
+        let (well, said) = self.types(words);
+        assert!(well, "dolt {}: {said}", words.iter().map(AsRef::as_ref).collect::<Vec<_>>().join(" "));
+        said
+    }
+
+    fn asks(&self, branch: &str, query: &str) -> String {
+        self.goes(&[&format!("--branch={branch}"), "sql", "-r", "csv", "-q", query]).lines().skip(1).collect::<Vec<_>>().join("\n")
+    }
+
+    /// All of what `branch` holds, saved, staged and not saved, and whether a merge on it is open.
+    fn state(&self, branch: &str) -> String {
+        let one = "SELECT DOLT_HASHOF_DB('WORKING'), DOLT_HASHOF_DB('STAGED'), HASHOF('HEAD'), is_merging FROM dolt_merge_status";
+        [one, "SELECT * FROM dolt_status ORDER BY table_name"].map(|query| self.asks(branch, query)).join("\n")
+    }
+
+    /// The unsaved work [`Terminal::starts`] made that is in what `branch` holds.
+    fn unsaved(&self, branch: &str) -> String {
+        self.asks(branch, "SELECT name FROM er_entity WHERE name LIKE 'Unsaved%'")
+    }
+
+    /// Puts the branches back to `heads`, the command line on `on`, and other unsaved work on each.
+    fn starts(&self, heads: &[String; 3], on: &str) {
+        for (branch, head) in ALL.iter().zip(heads) {
+            self.goes(&[&format!("--branch={branch}"), "reset", "--hard", head]);
+        }
+        self.goes(&["checkout", on]);
+        for branch in ALL {
+            self.asks(branch, &format!("UPDATE er_entity SET name = 'Unsaved {branch}' WHERE name = 'wide'"));
+            assert_eq!(self.unsaved(branch), format!("Unsaved {branch}"));
+        }
+    }
+
+    fn is_on(&self) -> String {
+        self.goes(&["branch", "--show-current"]).trim().to_string()
+    }
+}
+
+/// Does `then` in a terminal on each of the three branches, over a project whose `main` and
+/// `contact-details` have what `made` leaves. Gives `then` the terminal, the branch it is on, and what
+/// Archforge says of `main` when it opens the project, which is nothing when it is taken.
+fn in_a_terminal(name: &str, made: impl Fn(&Crossed), then: impl Fn(&Terminal, &str, &mut dyn FnMut() -> String)) {
+    let x = Crossed::new(name);
+    made(&x);
+    x.branch("aside", "main");
+    let heads = ALL.map(|branch| x.head(branch));
+    let (path, opts) = (x.project.path().to_path_buf(), x.env.opts());
+    let Crossed { project, schema, env, .. } = x;
+    project.close().unwrap();
+    let terminal = Terminal { env: &env, folder: path.join("project") };
+    // Whoever types is known to Dolt.
+    terminal.goes(&["config", "--global", "--add", "user.name", "Me"]);
+    terminal.goes(&["config", "--global", "--add", "user.email", "me@example.invalid"]);
+    for on in ALL {
+        terminal.starts(&heads, on);
+        let mut opening = || {
+            let project = Project::open(&env.dolt, &opts, &path).unwrap();
+            let said = project.check_history(&SafeBranch::default(), &schema).map_or_else(|e| e.to_string(), |_| String::new());
+            project.close().unwrap();
+            said
+        };
+        then(&terminal, on, &mut opening);
+        assert_eq!(terminal.is_on(), on, "the command line stays on its branch");
+    }
+}
+
+/// The manual's `dolt merge` as it stands, with unsaved work on every branch and the command line on
+/// each of them: what is unsaved stays on its branch and stays unsaved. Over unsaved work in the same
+/// table it merges nothing.
+#[test]
+fn a_merge_as_the_manual_has_it_leaves_unsaved_work_where_it_is() {
+    let commands = of_the_manual();
+    let made = |x: &Crossed| {
+        x.branch("contact-details", "main");
+        x.adds("contact-details", "Theirs", 1 << 44);
+        x.adds("main", "Ours", 1 << 45);
+    };
+    in_a_terminal("Clean", made, |t, on, opening| {
+        let before = ALL.map(|branch| t.state(branch));
+        t.goes(&commands[0]);
+        assert_eq!([t.state(ALL[1]), t.state(ALL[2])], before[1..], "on {on}: the other branches");
+        let classes = t.asks("main", "SELECT name FROM uml_class AS OF 'HEAD' WHERE name IN ('Ours', 'Theirs') ORDER BY name");
+        assert_eq!(classes, "Ours\nTheirs", "on {on}: the work of both");
+        assert_eq!(t.asks("main", "SELECT table_name, staged, status FROM dolt_status"), "er_entity,0,modified", "on {on}: still unsaved");
+        assert_eq!(t.unsaved("main"), "Unsaved main", "on {on}");
+        assert_eq!(opening(), "", "on {on}");
+
+        t.goes(&["--branch=main", "reset", "--hard", "HEAD~1"]);
+        t.asks("main", "UPDATE uml_class SET name = 'Unsaved' WHERE name = 'List'");
+        let before = ALL.map(|branch| t.state(branch));
+        let (well, said) = t.types(&commands[0]);
+        assert!(!well && said.contains("local changes would be stomped by merge"), "on {on}: {said}");
+        assert_eq!(ALL.map(|branch| t.state(branch)), before, "on {on}: nothing is merged");
+    });
+}
+
+/// The manual's `dolt merge` where both changed the same, and then its `dolt merge --abort`: every
+/// branch is as it was, its unsaved work included. Until then the message has that command.
+#[test]
+fn a_merge_given_up_as_the_manual_has_it_leaves_every_branch_as_it_was() {
+    let commands = of_the_manual();
+    let made = |x: &Crossed| {
+        x.branch("contact-details", "main");
+        for (branch, name) in [("contact-details", "Theirs"), ("main", "Ours")] {
+            x.save(branch, &edited(&x.schema, &x.first, &[("uml.class.rename", json!({ "class": x.o["List"], "name": name }))], 1 << 44));
+        }
+    };
+    in_a_terminal("Conflict", made, |t, on, opening| {
+        let before = ALL.map(|branch| t.state(branch));
+        let (well, said) = t.types(&commands[0]);
+        assert!(!well && said.contains("CONFLICT"), "on {on}: {said}");
+        assert_eq!([t.state(ALL[1]), t.state(ALL[2])], before[1..], "on {on}: the other branches");
+        let said = opening();
+        assert!(said.contains(&format!("`dolt {}`", commands[1].join(" "))), "on {on}: {said}");
+        t.goes(&commands[1]);
+        assert_eq!(ALL.map(|branch| t.state(branch)), before, "on {on}");
+        assert_eq!(opening(), "", "on {on}");
+    });
+}
+
+/// The manual's `dolt merge` that Archforge does not take, then what the manual says to keep, and the
+/// commands of the message: the unsaved work of the other branches stays, that of `main` is on the
+/// branch `later`, and the manual's `dolt diff` shows it, with the merge the message names.
+#[test]
+fn the_way_back_as_the_manual_has_it_leaves_unsaved_work_on_the_other_branches() {
+    let commands = of_the_manual();
+    let made = |x: &Crossed| {
+        x.branch("contact-details", "other");
+        x.on("main", "CALL DOLT_MERGE('one')");
+    };
+    in_a_terminal("Refused", made, |t, on, opening| {
+        let (before, head) = (ALL.map(|branch| t.state(branch)), t.asks("main", "SELECT HASHOF('HEAD')"));
+        t.goes(&commands[0]);
+        let said = opening();
+        assert!(said.contains("unsaved work since then goes with it"), "on {on}: {said}");
+        let told = told(&said);
+        assert_eq!((told.branch.as_str(), &told.back), ("main", &head), "on {on}");
+        assert_eq!(told.merge, t.asks("main", "SELECT HASHOF('HEAD')"), "on {on}");
+        let [commit, later, diff] = &commands[2..] else { panic!("{commands:?}") };
+        t.goes(commit);
+        t.goes(later);
+        for line in &told.lines {
+            t.goes(&line.split(' ').skip(1).collect::<Vec<_>>());
+        }
+        assert_eq!([t.state(ALL[1]), t.state(ALL[2])], before[1..], "on {on}: the other branches");
+        assert_eq!((t.asks("main", "SELECT HASHOF('HEAD')"), t.unsaved("main")), (head, String::new()), "on {on}: as it was saved");
+        assert_eq!(t.unsaved("later"), "Unsaved main", "on {on}");
+        let [_, merge, _] = &diff[..] else { panic!("{diff:?}") };
+        let shows = t.goes(&diff.iter().map(|word| if word == merge { &told.merge } else { word }).collect::<Vec<_>>());
+        assert!(shows.contains("Unsaved main") && !shows.contains("uml_class"), "on {on}: {shows}");
+        assert_eq!(opening(), "", "on {on}");
+        for branch in ["later", &told.kept[0].1] {
+            t.goes(&["branch", "-D", branch]);
+        }
+    });
 }

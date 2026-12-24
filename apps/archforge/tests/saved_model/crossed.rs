@@ -111,6 +111,13 @@ impl Crossed {
         self.project.head_of(branch).unwrap()
     }
 
+    /// The versions right before `version`, that of its own branch first.
+    pub(super) fn before(&self, version: &str) -> Vec<String> {
+        let query = format!("SELECT parents FROM DOLT_LOG('{version}', '--parents', '-n', '1')");
+        let parents: Option<Option<String>> = working(&self.project).query_first(query).unwrap();
+        parents.flatten().unwrap_or_default().split(',').map(|p| p.trim().to_string()).filter(|p| !p.is_empty()).collect()
+    }
+
     pub(super) fn judged(&self, branch: &str) -> Result<archforge_project::Looked, archforge_project::Error> {
         judged(&self.project, &self.schema, branch)
     }
@@ -435,6 +442,7 @@ fn a_merge_archforge_refuses_is_named_by_what_is_at_stake() {
     let x = Crossed::new("Said");
     let [one, other] = ["one", "other"].map(|name| x.head(name));
     x.takes("one", "other");
+    let merge = x.head("one");
     let said = x.judged("one").unwrap_err().to_string();
     let wanted = format!(
         "two branches in it were merged after they had merged each other before, and both had changed Loose. \
@@ -442,6 +450,7 @@ fn a_merge_archforge_refuses_is_named_by_what_is_at_stake() {
          To take it back, run these commands in the project's database folder, in this order:\n\
          dolt branch kept-{} {other}\n\
          dolt --branch=one reset --hard {one}\n\
+         That takes the branch back to before the merge {merge}.\n\
          Then go on with one of these branches and make there again what only the others have. \
          Do not merge them with each other again.",
         &other[..8]

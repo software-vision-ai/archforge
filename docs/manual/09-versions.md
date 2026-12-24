@@ -692,24 +692,50 @@ is made while the project is open, and writes over it.
 3. List the branches with `dolt branch`. A name with capitals, spaces or other signs, such as
    *Contact details*, shows there in another form, which starts with `af-text-`. If you can't tell
    which is which, rename the branch in Archforge first, to small letters, digits, `-` and `_`.
-4. Go to the branch that is to have both, and merge the other one into it:
+4. Merge one branch into the one that is to have both. This brings `contact-details` into `main`:
 
    ```sh
-   dolt checkout main
-   dolt merge -m "Merged contact-details" contact-details
+   dolt --branch=main merge -m "Merged contact-details" contact-details
    ```
 
-   If Dolt asks who you are, give it your name and email address with the two commands it shows,
-   then merge again.
+   `--branch=` names the branch to change. Don't go to it with `dolt checkout`, which can move
+   [unsaved work](#what-happens-to-unsaved-work) to another branch. If Dolt asks who you are, give it
+   your name and email address with the two commands it shows, then merge again.
 5. Open the project again. Archforge looks at the merges in a branch before it opens it.
 
 What two branches added to the same list, such as two classes in one package, is there from both.
 Where both changed the same thing in different ways, or one removed what the other uses, Dolt says
-that there are conflicts or constraint violations and stops. Give the merge up with
-`dolt merge --abort`, and both branches are as they were. Then take the
-change back on one of them, save, and merge again. A merge you neither finish nor give up keeps the
-branch from opening:
-*a merge in it is not finished. Finish it, or give it up with `dolt merge --abort`.*
+that there are conflicts or constraint violations and stops. Give the merge up, and both branches are
+as they were:
+
+```sh
+dolt --branch=main merge --abort
+```
+
+Then take the change back on one of them, save, and merge again. A merge you neither finish nor give
+up keeps the branch from opening:
+*a merge in it is not finished. Finish it, or give it up with `dolt --branch=main merge --abort`.*
+
+### What happens to unsaved work
+
+Every branch keeps unsaved work of its own, also while the project is closed. The commands shown here
+name the branch they change. The unsaved work of every other branch stays as it is, whichever branch
+the command line is on. On the branch they name, they do this:
+
+| The command | Unsaved work on `main` |
+|---|---|
+| `dolt --branch=main merge` | Stays, and stays unsaved. If the merge changes the same tables, Dolt says *local changes would be stomped by merge* and merges nothing. Then save a version first |
+| `dolt --branch=main merge --abort` | Stays |
+| `dolt --branch=main commit -A` | Becomes a version |
+| `dolt branch later main` | Stays on `main`. The new branch doesn't have it |
+| `dolt --branch=main reset --hard` | **Is deleted**, with every version since the merge. [Keep it first](#keep-what-came-after-the-merge) |
+
+A merge brings in only what is saved on the other branch. `dolt branch -D later` deletes that branch
+with its unsaved work.
+
+**Don't use `dolt checkout` in a project.** It can take the unsaved work of the branch the command line
+is on along to the branch you go to. There a `reset --hard` deletes it, and the branch it came from no
+longer has it.
 
 ### What Archforge doesn't support
 
@@ -739,23 +765,28 @@ the merge back. For example:
 > dolt --branch=main reset --hard g21cja8iapo85h4g84era8njvjuudaon
 > ```
 >
+> That takes the branch back to before the merge b8qpl2d03f7t5mdjva9uhoqfbm6nk1s4.
+>
 > Then go on with one of these branches and make there again what only the others have. Do not merge
 > them with each other again.
 
 The first command makes a branch of the version that was merged in, so that nothing of it is lost.
 There is one for each such version that needs it. The last command takes the branch back to where
-it was before the merge.
+it was before the merge, which the message names.
 
-1. Close the project, if it is open on another branch.
-2. If the message says that versions or unsaved work since then go with it, and you want them, keep
+1. Select the message with the mouse and copy it: once the branch opens, the message is gone. A triple
+   click selects a whole command. Don't type the commands by hand: `reset --hard` without its version
+   takes nothing back, and still deletes the unsaved work on that branch.
+2. Close the project, if it is open on another branch.
+3. If the message says that versions or unsaved work since then go with it, and you want them, keep
    them [first](#keep-what-came-after-the-merge).
-3. In the project's database folder, run the commands of your message in their order. If Dolt reports
+4. In the project's database folder, run the commands of your message in their order. If Dolt reports
    that a branch of that name exists already, stop, open the project again, and follow the message
    it shows then.
-4. Open the project. Go on with **one** of the branches the message names: compare it with the
+5. Open the project. Go on with **one** of the branches the message names: compare it with the
    others, and make there again what only they have. The branches starting with `kept-` are like any
    other: rename or delete them in Archforge when you no longer need them.
-5. Don't merge the old branches with each other again. Make new branches from the one you went on
+6. Don't merge the old branches with each other again. Make new branches from the one you went on
    with. They merge as usual.
 
 If the other person's branch has the same merge, it doesn't open either. Follow the message it shows
@@ -782,10 +813,10 @@ your branch in place of `main`:
 3. Now run the commands of the message.
 
 Archforge can't open the branch `later`, because the merge is in it. To see what you did after the
-merge, find the merge in `dolt log later`, where it has a line starting with *Merge:*, and compare:
+merge, compare it with the merge, by the version your message names:
 
 ```sh
-dolt diff <the merge's version> later
+dolt diff b8qpl2d03f7t5mdjva9uhoqfbm6nk1s4 later
 ```
 
 Make those changes again on the branch you go on with. Delete `later` when you are done, with
@@ -798,7 +829,7 @@ Archforge can no longer tell that something is missing.
 
 | The message | What happened | What to do |
 |---|---|---|
-| *its history was cut, so its merges cannot be checked. Make a full copy with `dolt clone`.* | The database was copied without its whole history, as `dolt clone --depth` does | Copy it again without `--depth` |
+| *its history was cut, so its merges cannot be checked. Make a full copy with `dolt clone`.* | The database was copied without its whole history, as `dolt clone --depth` does | Copy it again without `--depth`. The new copy has what was saved, and nothing unsaved |
 | *its merges could not be checked:* and a reason | Something in the project's database couldn't be read. This says nothing about the merges | Open the project again. If it stays, the reason says what is wrong |
 
 Back to the [contents](README.md).

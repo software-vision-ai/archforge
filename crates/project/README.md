@@ -45,8 +45,8 @@ digest holds a claimed name as spelled, so a rename that changes only the case m
 claims, as a dependency's, is in neither: no rule reads it with the owner, so its rename and a move
 merge. These tables and the three below are made with the first preparation, written with the model's
 rows, and part of its fingerprint. A merge refused on Dolt's command line stays in progress until
-`dolt merge --abort`: until then the branch is not opened, and after it both branches are as they
-were.
+`dolt merge --abort` on that branch: until then the branch is not opened, and after it both branches
+are as they were.
 
 What two branches add to one list merges (AR-995). A list of parts has no table: an element's row of
 `model_part` names its owner and holds its place in one cell, the owner, the list and a rank among

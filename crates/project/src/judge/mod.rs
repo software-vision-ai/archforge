@@ -147,7 +147,7 @@ fn refusal(sessions: &Sessions, branch: &SafeBranch, tip: &str, stop: Stop) -> E
         }
         Stop::Unread(why) => Error::MergesUnchecked { why },
         Stop::Cut => Error::HistoryCut,
-        Stop::Unfinished => Error::MergeUnfinished,
+        Stop::Unfinished => Error::MergeUnfinished { branch: branch.stored().to_string() },
         Stop::Wrong(wrong) => Error::BadMerge { why: way_back::found(&[wrong]) },
         Stop::Bad(why) => Error::BadMerge { why },
     }

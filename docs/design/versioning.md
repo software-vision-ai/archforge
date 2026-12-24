@@ -75,8 +75,8 @@ Short file names: `lib.rs` is `crates/ui-egui/src/lib.rs` unless a path says oth
   owner and the other a name or yet another owner, a name that changes only in case among them: the
   digest holds a claimed name as spelled, while the claim ignores case. `CALL DOLT_MERGE` over a
   connection that commits each statement then changes nothing. `dolt merge` on the command line
-  stays in progress until `dolt merge --abort`: until then the branch is not opened, and after it both
-  branches are as they were.
+  stays in progress until `dolt merge --abort` on that branch: until then the branch is not opened, and
+  after it both branches are as they were.
 - What two branches add to one list merges. A list of parts has no table of its own: each element's row
   of `model_part` holds its owner and, in one cell, its place: the owner, the list and a rank. The
   entries of a list are read in the order of rank and id, so an addition changes no other row and both
@@ -593,7 +593,10 @@ can get lost or a removed element come back although Dolt reports nothing (AR-10
   A branch of that name that holds the version and opens needs no command; one that does not makes
   the new one take a free name. Then the person goes on with one of the branches and makes there again
   what only the others have. Merging them once more is not the way out: marks, places and ids differ
-  though the elements look alike.
+  though the elements look alike. The message also names the merge that is taken back, which the
+  person needs to see what was done after it. Every command that changes a branch names it, as the
+  command line may be on another one: without `--branch` it would act there, and `dolt checkout`
+  carries unsaved work from one branch to another. The words can be selected and copied.
 - **What is remembered.** The file `judged` in the project folder holds the number of the rule and the
   newest commits whose whole history is good, 64 at most. It is outside the database, so no merge
   touches it, and a commit never changes, so an entry never becomes wrong. Without it everything is

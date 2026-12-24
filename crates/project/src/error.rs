@@ -91,7 +91,10 @@ pub enum Error {
         why: String,
     },
     /// A merge on the branch is not finished.
-    MergeUnfinished,
+    MergeUnfinished {
+        /// The branch, as Dolt stores its name.
+        branch: String,
+    },
     /// A version the branch comes from is not in the project, as in a copy made without the whole
     /// history, so its merges cannot be looked at.
     HistoryCut,
@@ -217,7 +220,10 @@ impl fmt::Display for Error {
             Error::VersionShape { commit, why } => write!(f, "the version {commit} cannot be read by this Archforge: {why}"),
             Error::BranchUnclear { path } => write!(f, "whether a branch of {} was renamed cannot be told", path.display()),
             Error::BadMerge { why } => f.write_str(why),
-            Error::MergeUnfinished => f.write_str("a merge in it is not finished. Finish it, or give it up with `dolt merge --abort`."),
+            // Without the branch it gives up the merge of the one the command line is on, or finds none.
+            Error::MergeUnfinished { branch } => {
+                write!(f, "a merge in it is not finished. Finish it, or give it up with `dolt --branch={branch} merge --abort`.")
+            }
             Error::HistoryCut => f.write_str("its history was cut, so its merges cannot be checked. Make a full copy with `dolt clone`."),
             Error::MergesUnchecked { why } => write!(f, "its merges could not be checked: {why}"),
             Error::Scripted { path, what } => write!(f, "the project {} holds {what}, which Archforge does not run", path.display()),
