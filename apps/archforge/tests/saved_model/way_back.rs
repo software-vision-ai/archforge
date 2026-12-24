@@ -2,7 +2,7 @@
 //! leave the branch as it was before the merge and every good version on some branch, whoever
 //! follows them, in whatever order. And going on from there ends in a model with the work of both.
 
-use super::beside::talk_on;
+use super::beside::{ask, talk, talk_on};
 use super::crossed::{BY, Crossed, cross, edited, save, takes};
 use super::judging::{dolt, merge, typed};
 use super::merging::{crowd, sorted};
@@ -706,19 +706,20 @@ fn a_merge_as_the_manual_has_it_leaves_unsaved_work_where_it_is() {
 }
 
 /// The manual's `dolt merge` where both changed the same, and then its `dolt merge --abort`: every
-/// branch is as it was, its unsaved work and a conversation that is not committed included. Until then
-/// the message has that command, on a line of its own.
+/// branch is as it was, its unsaved work and a question that is not committed included, in a conversation
+/// both branches have. Until then the message has that command, on a line of its own.
 #[test]
 fn a_merge_given_up_as_the_manual_has_it_leaves_every_branch_as_it_was() {
     let manual = of_the_manual();
     let made = |x: &Crossed| {
+        talk(&x.project, "A question");
         x.branch("contact-details", "main");
         for (branch, name) in [("contact-details", "Theirs"), ("main", "Ours")] {
             x.save(branch, &edited(&x.schema, &x.first, &[("uml.class.rename", json!({ "class": x.o["List"], "name": name }))], 1 << 44));
         }
     };
     in_a_terminal("Conflict", made, &ALL[1..], |t, on, _| {
-        t.in_archforge(|p| talk_on(p, &format!("{on} asks")));
+        t.in_archforge(|p| ask(p, "A question"));
         let before = ALL.map(|branch| t.state(branch));
         assert!(before[0].contains("chat"), "{}", before[0]);
         let (well, said) = t.types(&manual.merge);
@@ -733,10 +734,11 @@ fn a_merge_given_up_as_the_manual_has_it_leaves_every_branch_as_it_was() {
 }
 
 /// A bad merge with a save on top is merged into `main`, as the manual's `dolt merge` does, and more is
-/// saved there; a conversation is not committed yet (case 112). The message names each of the versions
-/// that go, newest first, and says that there is unsaved work. The manual's steps are followed with its
-/// own commands: all of it can be read on `later` afterwards, and `main` opens as it was before. A
-/// comparison with the merge the message names would show none of what the second merge brought.
+/// saved there; a conversation was started, and its question is not committed yet (case 112). The message
+/// names each of the versions that go, newest first, and says that conversations and unsaved work do.
+/// The manual's steps are followed with its own commands: all of it can be read on `later` afterwards,
+/// and `main` opens as it was before. A comparison with the merge the message names would show none of
+/// what the second merge brought.
 #[test]
 fn what_the_message_names_can_be_read_on_later_as_the_manual_says() {
     let manual = of_the_manual();
@@ -755,14 +757,16 @@ fn what_the_message_names_can_be_read_on_later_as_the_manual_says() {
         t.in_archforge(|p| {
             t.works(p, "main", ("uml.class.add", json!({ "package": o["Q"], "name": "After" })), 1 << 46);
             assert!(p.commit("Saved after it").unwrap());
-            talk_on(p, "My question");
         });
         let after = t.asks("main", "SELECT HASHOF('HEAD')");
+        t.in_archforge(|p| talk_on(p, "My question"));
         let on_top = t.asks("contact-details", "SELECT HASHOF('HEAD')");
 
         let said = t.opening();
         assert!(
-            said.contains("If you take it back, 3 versions and unsaved work since then go with it. The manual says how to keep them. "),
+            said.contains(
+                "If you take it back, 3 versions, conversations and unsaved work since then go with it. The manual says how to keep them. "
+            ),
             "{said}"
         );
         assert!(said.contains(&format!("\nWhat goes with it: {after}, {second}, {on_top}.\n")), "on {on}: {said}");

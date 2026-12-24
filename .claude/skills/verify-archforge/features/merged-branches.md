@@ -14,12 +14,15 @@ it back. Manual: `docs/manual/09-versions.md`, "Bring branches together on the c
   kept branch. For another branch with the same merge the message names the kept branch that is there.
 - MB-4: work goes on: a new branch merges with the one gone on with, and both have their work.
 - MB-5: a merge that is not finished is not opened, and is after the command its message gives.
-- MB-6: a command on a card or in a dialog can be selected and copied, and the wheel over a card scrolls
-  its words alone.
-- MB-7: beside unsaved work Dolt refuses a merge that changes the model, and takes one that brings only
-  a conversation. The project then opens with the work.
+- MB-6: a command on a card or in a dialog can be selected and copied, a triple click takes the command
+  alone, and the wheel over a card scrolls its words alone.
+- MB-7: beside unsaved work Dolt refuses a merge that changes the model. It takes one that leaves the
+  model alone while the branch has no version of its own since the two parted, and refuses it after one.
+  The project then opens with the work.
 - MB-8: a branch whose work refers to something a merge removed is not opened and says so. After the
   manual's way back it opens with the work.
+- MB-9: a question whose answer was not finished when Archforge was killed can stop a merge, also with
+  nothing to save. Opening and closing the project lets it through, and the conversation is still there.
 
 ## How to get to it (user POV)
 
@@ -69,7 +72,8 @@ D config --global --add user.name Me ; D config --global --add user.email me@exa
   "a merge in it is not finished", with `dolt --branch=open-merge merge --abort`. Close, run it, open:
   it switches.
 - Copying (MB-6): `$V drag` from the start of a command to its end, then `$V key ctrl+c` (Cmd+C on
-  macOS). On Linux `wl-paste` reads it with the run's own `XDG_RUNTIME_DIR=$TMPD/rt` and
+  macOS). In the switch dialog of MB-5 a triple click copies the command and not the words after it. On
+  Linux `wl-paste` reads it with the run's own `XDG_RUNTIME_DIR=$TMPD/rt` and
   `WAYLAND_DISPLAY=wayland-1` (`TMPD` is in `run.env`), never with the person's.
 - Beside unsaved work (MB-7): make the branch `theirs` from `main`, remove Customer there and save. On
   `main` add an attribute of the type Customer to Order, switch to `theirs` with `switch-ask.switch`,
@@ -83,6 +87,10 @@ D config --global --add user.name Me ; D config --global --add user.email me@exa
   says "a property refers to something that is gone" and "The manual says how." Follow the manual's
   steps in "When something is gone that the work refers to" with `D`. Then `main` opens with the
   attribute, and once it is saved in the app the same merge ends in a constraint violation.
+- A question left (MB-9), only with a signed-in agent: on `main` ask in Chat and kill Archforge while the
+  answer is written. A merge of a branch made before the conversation says "local changes would be
+  stomped by merge" with a table `chat`. Open and close the project: the same merge goes through, and
+  Chat has the conversation.
 
 ## Gotchas
 

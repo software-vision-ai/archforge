@@ -1,7 +1,8 @@
 //! Work that is not saved beside a merge made on the command line: a merge that changes the model is
 //! refused and changes nothing, so the work never refers to what is gone; one that leaves the model as
-//! it is goes through, and the next opening puts back what Dolt took from the tables no version has.
-//! And what other commands leave: a reset, a stash, a copy of the folder, a merge that is not finished.
+//! it is can go through, and the next opening puts back what Dolt took from the tables no version has.
+//! So it is with a conversation that is not committed yet, which can stop a merge as well. And what
+//! other commands leave: a reset, a stash, a copy of the folder, a merge that is not finished.
 //!
 //! The numbers are those of the table of cases (AR-995).
 
@@ -95,19 +96,25 @@ fn known(env: &Env, folder: &Path) {
     dolt(env, folder, &["config", "--global", "--add", "user.email", "me@example.invalid"]);
 }
 
-/// Starts a conversation called `title` on the current branch, which is not committed yet, as while an
-/// answer is written.
+/// Starts a conversation called `title` on the current branch and asks in it, as [`talk`] and [`ask`] do.
 pub(super) fn talk_on(project: &Project, title: &str) {
     talk(project, title);
-    project.run_on_branch(project.current_branch().stored(), "CALL DOLT_RESET('HEAD~1')").unwrap();
+    ask(project, title);
+}
+
+/// The id of the conversation called `title`, or with another `n` of something in it.
+fn id_in(title: &str, n: u8) -> Uuid {
+    let mut id = [0; 16];
+    let own = title.len().min(15);
+    id[..own].copy_from_slice(&title.as_bytes()[..own]);
+    id[15] = n;
+    Uuid(id)
 }
 
 /// Starts a conversation called `title` on the current branch, which Archforge commits.
-fn talk(project: &Project, title: &str) {
-    let mut id = [0; 16];
-    id[..title.len().min(16)].copy_from_slice(&title.as_bytes()[..title.len().min(16)]);
+pub(super) fn talk(project: &Project, title: &str) {
     let chat = archforge_project::NewChat {
-        id: Uuid(id),
+        id: id_in(title, 0),
         origin: title.into(),
         title: title.into(),
         provider: archforge_project::Provider::Claude,
@@ -116,6 +123,15 @@ fn talk(project: &Project, title: &str) {
         now: timestamp(1_761_670_800),
     };
     project.create_chat(&chat, &archforge_secrets::MemoryStore::new()).unwrap();
+}
+
+/// Asks the conversation called `title` its title. Archforge commits a question with its answer, so this
+/// is what it leaves when it ends while the answer is written.
+pub(super) fn ask(project: &Project, title: &str) {
+    let now = timestamp(1_761_670_860);
+    let turn = archforge_project::NewTurn { id: id_in(title, 1), chat: id_in(title, 0), model: "a model".into(), allow_changes: false, now };
+    let question = archforge_project::NewQuestion { id: id_in(title, 2), body: title.into(), anchors: Vec::new() };
+    project.start_turn(&turn, &question, &archforge_secrets::MemoryStore::new()).unwrap();
 }
 
 /// The foreign keys on `branch`, each with its table.
@@ -271,8 +287,9 @@ fn a_merge_of_the_model_beside_unsaved_work_is_refused_and_changes_nothing() {
 }
 
 /// Unsaved work with the first element of a kind, beside a merge that brings only a conversation or an
-/// empty version (case 106): it goes through and the work stays, unsaved. Dolt drops the foreign keys
-/// of the tables no version has, and opening the branch puts each back. Then it is saved as ever.
+/// empty version (case 106): it goes through while the branch has no version of its own since the two
+/// parted, and the work stays, unsaved. Dolt drops the foreign keys of the tables no version has, and
+/// opening the branch puts each back. Then it is saved as ever.
 #[test]
 fn a_merge_that_leaves_the_model_goes_through_beside_work_and_opening_puts_the_foreign_keys_back() {
     for saved in [true, false] {
@@ -318,9 +335,144 @@ fn a_merge_that_leaves_the_model_goes_through_beside_work_and_opening_puts_the_f
     }
 }
 
+/// The same merges into a branch that has saved a version since the two parted: Dolt compares the last
+/// versions of both, in which the tables of the model differ then, and refuses a merge beside unsaved
+/// work though it brings nothing for the model. The branch is as it was. Once the work is saved in
+/// Archforge the merge goes through.
+#[test]
+fn a_merge_that_leaves_the_model_waits_for_the_work_to_be_saved_when_the_branch_has_a_version_of_its_own() {
+    for saved in [true, false] {
+        let x = Beside::new(if saved { "Own" } else { "New own" }, saved);
+        for from in ["talk", "empty"] {
+            branch(&x.project, from, "main");
+        }
+        x.talks("talk", "A question");
+        x.project.run_on_branch("empty", &format!("CALL DOLT_COMMIT({BY}, '--allow-empty', '-m', 'Nothing')")).unwrap();
+        let own = x.edited(&x.first, &[class(&x.o, "Own")], 1 << 42);
+        let work = x.edited(&own, &[sequence(&x.o), class(&x.o, "Begun")], 1 << 43);
+        let all = ["talk", "empty"].map(|from| (format!("beside-{from}"), from));
+        for (into, _) in &all {
+            branch(&x.project, into, "main");
+            // A branch of a project never saved has no table yet.
+            x.work(into, &own);
+            save(&x.project, &x.schema, into, &own);
+            x.work(into, &work);
+        }
+        let before = all.each_ref().map(|(into, _)| state_of(&x.project, into));
+        let (x, ()) = x.closed(|types| {
+            for (into, from) in &all {
+                let (well, said) = types(&[&format!("--branch={into}"), "merge", "-m", "Merged", from]);
+                assert!(!well && said.contains(REFUSED), "saved before: {saved}, {into}: {said}");
+            }
+        });
+        for ((into, _), before) in all.iter().zip(&before) {
+            let what = format!("saved before: {saved}, {into}");
+            assert_eq!(&state_of(&x.project, into), before, "{what}");
+            x.opens(into, Some(&work), &what);
+            save(&x.project, &x.schema, into, &work);
+        }
+        let (x, ()) = x.closed(|types| {
+            for (into, from) in &all {
+                let (well, said) = types(&[&format!("--branch={into}"), "merge", "-m", "Merged", from]);
+                assert!(well, "saved before: {saved}, {into}, saved: {said}");
+            }
+        });
+        for (into, from) in &all {
+            x.opens(into, Some(&work), &format!("saved before: {saved}, {into}, merged"));
+            assert_eq!(x.talk_of(into).len(), usize::from(*from == "talk"), "{into}: the conversation came along");
+        }
+        x.project.close().unwrap();
+    }
+}
+
+/// Archforge ended while an answer was written: the conversation is committed and its question is not
+/// yet. Nothing of the model is unsaved, so there is no version to save. Dolt refuses a merge of every
+/// branch whose conversations are others, whether it brings a class, a conversation or nothing at all,
+/// and the branch is as it was. A branch with the same conversations goes through, and the question
+/// stays. Opening or closing the project commits the question, and then none is refused for it any more:
+/// the others go through and the question is there. Only the branch made in Archforge, which took the
+/// conversation away, conflicts with it then, as the manual says (AR-1030).
+#[test]
+fn a_question_that_is_not_committed_can_stop_a_merge_until_the_project_is_opened_and_closed() {
+    let x = Beside::new("Asked", true);
+    let theirs = x.edited(&x.first, &[class(&x.o, "Theirs")], 1 << 41);
+    for from in ["class", "talk", "empty"] {
+        branch(&x.project, from, "main");
+    }
+    save(&x.project, &x.schema, "class", &theirs);
+    x.talks("talk", "Another");
+    x.project.run_on_branch("empty", &format!("CALL DOLT_COMMIT({BY}, '--allow-empty', '-m', 'Nothing')")).unwrap();
+    talk(&x.project, "A question");
+    branch(&x.project, "same", "main");
+    save(&x.project, &x.schema, "same", &theirs);
+    x.project.create_branch_from_work(&SafeBranch::typed("made").unwrap(), &x.schema).unwrap();
+    save(&x.project, &x.schema, "made", &theirs);
+
+    // Each merged into a branch of its own, on which the question waits.
+    let into = |from: &str| format!("asked-{from}");
+    let stopped = ["class", "talk", "empty", "made"];
+    let on = |x: &Beside, from: &str, does: &dyn Fn(&Project)| {
+        x.project.set_current_branch(SafeBranch::found(&into(from)).unwrap());
+        does(&x.project);
+        x.project.set_current_branch(SafeBranch::default());
+    };
+    for from in stopped.iter().chain(&["same"]) {
+        branch(&x.project, &into(from), "main");
+        on(&x, from, &|p| {
+            ask(p, "A question");
+            assert!(!p.has_unsaved().unwrap() && !p.commit("Nothing to save").unwrap(), "{from}");
+        });
+    }
+    let waits = |x: &Beside, from: &str| state_of(&x.project, &into(from)).iter().any(|line| line.starts_with("chat_turn"));
+    let before = stopped.map(|from| state_of(&x.project, &into(from)));
+    assert!(stopped.iter().all(|from| waits(&x, from)), "{before:?}");
+    let merge = |types: &dyn Fn(&[&str]) -> (bool, String), from: &str| types(&[&format!("--branch={}", into(from)), "merge", "-m", "Merged", from]);
+    let (x, ()) = x.closed(|types| {
+        for from in stopped {
+            let (well, said) = merge(types, from);
+            assert!(!well && said.contains(REFUSED) && said.contains("\tchat"), "{from}: {said}");
+        }
+        let (well, said) = merge(types, "same");
+        assert!(well, "same: {said}");
+    });
+    assert_eq!(stopped.map(|from| state_of(&x.project, &into(from))), before, "nothing is merged");
+    assert!(waits(&x, "same"));
+    x.opens(&into("same"), Some(&theirs), "the same conversations");
+
+    for (n, from) in stopped.into_iter().enumerate() {
+        x.opens(&into(from), Some(&x.first), from);
+        // Opening commits it on the branch the project opens on, and closing on the one it is on.
+        on(&x, from, &|p| {
+            if n % 2 == 0 { p.open_chats(&timestamp(1_761_670_900)).unwrap() } else { assert!(p.commit_chats().unwrap()) }
+        });
+        assert!(!waits(&x, from), "{from}: still not committed");
+    }
+    let (x, ()) = x.closed(|types| {
+        for from in stopped {
+            let (well, said) = merge(types, from);
+            assert!(!said.contains(REFUSED) && well == (from != "made"), "{from}, opened before: {said}");
+            assert_eq!(said.contains("CONFLICT"), from == "made", "{from}: {said}");
+        }
+    });
+    for (from, rows, talks) in [("class", &theirs, 1), ("talk", &x.first, 2), ("empty", &x.first, 1)] {
+        x.opens(&into(from), Some(rows), &format!("{from}, merged"));
+        let has = x.talk_of(&into(from));
+        assert!(has.len() == talks && has.contains(&("A question".into(), 1)), "{from}: {has:?}");
+    }
+    x.project.close().unwrap();
+}
+
 impl Beside {
     fn head(&self, branch: &str) -> String {
         self.project.head_of(branch).unwrap()
+    }
+
+    /// The conversations on `branch`, by their titles, each with how many questions and replies it has.
+    fn talk_of(&self, branch: &str) -> Vec<(String, u32)> {
+        self.project.set_current_branch(SafeBranch::found(branch).unwrap());
+        let listed = self.project.list_chats().unwrap();
+        self.project.set_current_branch(SafeBranch::default());
+        listed.into_iter().map(|listed| listed.entry.unwrap()).map(|entry| (entry.chat.title, entry.messages)).collect()
     }
 }
 

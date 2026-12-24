@@ -1,14 +1,15 @@
 //! What keeps work that is not saved whole beside a merge made on the command line.
 //!
-//! Dolt refuses a merge beside changes that are not committed only where the two are in the same
-//! table. A merge could so remove a class that an unsaved attribute has as its type, and the project
-//! would no longer open. So every write that leaves unsaved work puts a new random mark in one table
-//! ([`mark`]). A version that changes the model has a mark of its own then, and a merge that brings it
-//! changes that table too, which Dolt refuses beside other work.
+//! Dolt refuses a merge beside changes that are not committed only when a table they are in differs
+//! between the last versions of the two branches. A merge could so remove a class that an unsaved
+//! attribute has as its type, and the project would no longer open. So every write that leaves unsaved
+//! work puts a new random mark in one table ([`mark`]). A version that changes the model has a mark of
+//! its own then, and a merge that brings it changes that table too, which Dolt refuses beside other
+//! work.
 //!
-//! A merge that leaves the model as it is still goes through, as one that brings conversations. Dolt
-//! then drops the foreign keys of every table no version has yet, and opening puts them back
-//! ([`put_keys_back`]).
+//! A merge that leaves the model as it is, as one that brings conversations, still goes through while
+//! the branch has no version of the model of its own since the two parted. Dolt then drops the foreign
+//! keys of every table no version has yet, and opening puts them back ([`put_keys_back`]).
 
 use std::collections::BTreeSet;
 use std::path::Path;

@@ -739,14 +739,19 @@ the command line is on. On the branch they name, they do this:
 
 | The command | Unsaved work on `main` |
 |---|---|
-| `dolt --branch=main merge` | Stays, and stays unsaved. If there are unsaved changes to the model and the merge changes the model too, Dolt merges nothing: *local changes would be stomped by merge*. Conversations alone don't stop a merge |
+| `dolt --branch=main merge` | Stays, and stays unsaved. If there are unsaved changes to the model, Dolt refuses every merge that changes the model, and it can refuse others too: *local changes would be stomped by merge*. Nothing is merged then |
 | `dolt --branch=main merge --abort` | Stays |
 | `dolt --branch=main commit -A` | Becomes a version. Don't save that way: [save in Archforge](#what-archforge-doesnt-support) |
 | `dolt branch later main` | Stays on `main`. The new branch doesn't have it |
 | `dolt --branch=main reset --hard` | **Is deleted**, with every version since the merge. [Keep it first](#keep-what-came-after-the-merge) |
 
-**When Dolt says *Please commit your changes before you merge*, open the project and save a version
-there,** never with `dolt commit`. Then close the project and merge again.
+**When Dolt says *Please commit your changes before you merge*, nothing has changed.** Open the
+project, and switch to the branch you merge into if it opens on another. Save a version there, never
+with `dolt commit`. Then close the project and merge again.
+
+**If there is nothing to save there, a conversation is in the way.** That happens when Archforge ended
+while an answer was being written. Opening that branch and closing the project is enough. Then merge
+again.
 
 A merge brings in only what is saved on the other branch. `dolt branch -D later` deletes that branch
 with its unsaved work.

@@ -99,13 +99,14 @@ Short file names: `lib.rs` is `crates/ui-egui/src/lib.rs` unless a path says oth
   branches that take the step make one row. The id stands for exactly what the step acts on: a flag's
   constraint that gets other columns goes on under a new id (`er.unique.set`).
 - A sixth table, `model_work`, keeps unsaved work whole beside a merge (`crates/project/src/work.rs`).
-  Dolt refuses a merge beside unsaved changes only where the two change the same table, so a merge could
-  remove a class that an unsaved attribute has as its type. Every write that leaves the model with
-  unsaved work puts a new random mark in the table, in the transaction of its rows. A merge that changes
-  the model then changes that table too, and Dolt refuses it beside work. A write that leaves nothing
-  unsaved, as an undo, puts back the marks of the last version. The mark is new each time because a
-  project's folder can be copied with its work: with one mark kept, both copies could save different
-  versions under it. Settings and conversations are no work.
+  Dolt refuses a merge beside unsaved changes only when a table they are in differs between the last
+  versions of the two branches, so a merge could remove a class that an unsaved attribute has as its
+  type. Every write that leaves the model with unsaved work puts a new random mark in the table, in the
+  transaction of its rows. A merge that changes the model then changes that table too, and Dolt refuses
+  it beside work. A write that leaves nothing unsaved, as an undo, puts back the marks of the last
+  version. The mark is new each time because a project's folder can be copied with its work: with one
+  mark kept, both copies could save different versions under it. Settings and conversations are no
+  work.
 - A merge is judged before a branch with it is read (`crates/project/src/judge/`): on opening, on
   switching, and on comparing with or branching from another branch. Section 8 says how.
 - The rows are written with the database's foreign key checks off, after a look at the whole model that
@@ -120,10 +121,17 @@ Short file names: `lib.rs` is `crates/ui-egui/src/lib.rs` unless a path says oth
   `dolt stash` leave one with its rows. The next preparation of the model takes away what is left, once it
   has seen that no merge is unfinished.
 - A merge that leaves the model as it is, as one that brings a conversation, goes through beside
-  unsaved work. Dolt then drops the foreign keys of every table no version has. Preparing the model looks
-  for each key by its name and puts back the missing ones. When a row refers to something that is gone,
-  the project isn't opened, and the message says what kind of element it is and that the way back is
-  before the last merge.
+  unsaved work only while the branch has no version of the model of its own since the two parted. With
+  one, `model_work` differs between the two, and Dolt refuses that merge too. Nothing changes, and it
+  goes through once the work is saved.
+- A conversation can stop a merge in the same way. A question is committed with its answer, so when
+  Archforge ends in between, it is in the chat tables and in no version. Saving does not take those
+  tables. Opening the project commits it on the branch it opens on, and closing the project or
+  switching commits it on the branch that is left.
+- Where a merge goes through beside unsaved work, Dolt drops the foreign keys of every table no version
+  has. Preparing the model looks for each key by its name and puts back the missing ones. When a row
+  refers to something that is gone, the project isn't opened, and the message says what kind of element
+  it is and that the way back is before the last merge.
 - So the Dolt working set is the current work.
 
 ### Save

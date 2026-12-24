@@ -93,16 +93,19 @@ again. Only `dolt merge` is covered. A squash merge, a cherry-pick, a rebase, a 
 version and `dolt_squash_history()` leave no merge to look at, are not supported, and are not noticed.
 
 The sixth of these tables, `model_work`, keeps work that is not saved whole beside a merge
-(`src/work.rs`). Dolt refuses a merge beside changes that are not committed only where both change the
-same table, so one could remove a class that an unsaved attribute has as its type. So every write that
-leaves the model with unsaved work puts a new random mark in the table, in the same transaction, and
-one that leaves none puts back the marks of the last version, two after a merge. Each version that
-changes the model has a mark of its own then, a merge that brings it changes the table, and Dolt
-refuses that beside other work. It is a new mark at each write because a project's folder can be copied
-with its work, and the copies must not save two versions under one mark. Settings and conversations are
-no work. A merge that leaves the model alone still goes through, and Dolt then drops the foreign keys of
-the tables no version has. Preparing the model puts back each that is missing. When a row refers to what
-is gone the branch is refused (`Error::Dangling`), nothing is written, and the manual has the way back.
+(`src/work.rs`). Dolt refuses a merge beside changes that are not committed only when a table they are
+in differs between the last versions of the two branches, so one could remove a class that an unsaved
+attribute has as its type. So every write that leaves the model with unsaved work puts a new random
+mark in the table, in the same transaction, and one that leaves none puts back the marks of the last
+version, two after a merge. Each version that changes the model has a mark of its own then, a merge
+that brings it changes the table, and Dolt refuses that beside other work. It is a new mark at each
+write because a project's folder can be copied with its work, and the copies must not save two versions
+under one mark. Settings and conversations are no work, but a question that is not committed yet can
+stop a merge by the same rule, until the project is opened and closed. A merge that leaves the model
+alone still goes through while the branch has no version of the model of its own since the two parted,
+and Dolt then drops the foreign keys of the tables no version has. Preparing the model puts back each
+that is missing. When a row refers to what is gone the branch is refused (`Error::Dangling`), nothing
+is written, and the manual has the way back.
 
 A write compares the model's rows with those the tables hold and writes only the ones that differ,
 all of them or none. A table of which more rows go or change than stay, once they are many, is
