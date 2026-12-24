@@ -272,7 +272,7 @@ impl Shell {
                 Waiting::Home => self.go_home(),
                 Waiting::Open(path) => self.open_path(&path),
                 Waiting::Opened(opened) => self.open_project(*opened),
-                Waiting::Quit if failed && !(0..self.tabs.len()).any(|i| self.tab_unsaved(i)) => {
+                Waiting::Quit if failed && !(0..self.tabs.len()).any(|i| self.leaves_work(i)) => {
                     // The held project, not the one shown: what waited before may have moved on.
                     let Some((path, held)) = self.holding.held.clone().filter(|(path, _)| self.tab_of(path).is_some()) else {
                         return self.start_quit(ctx);
@@ -353,7 +353,7 @@ impl Shell {
     /// After a failed hold: the question a closing asks, or, with nothing unsaved, whether to close.
     fn ask_before_closing(&mut self, path: &std::path::Path) {
         let Some(i) = self.tab_of(path) else { return };
-        if self.tab_unsaved(i) || self.tabs[i].close_error.is_some() {
+        if self.leaves_work(i) || self.tabs[i].close_error.is_some() {
             self.close_tab(i);
         } else {
             let held = self.holding.held.as_ref().map_or_else(|| self.tabs[i].name.clone(), |(_, name)| name.clone());

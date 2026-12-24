@@ -1294,6 +1294,12 @@ impl Shell {
         Some(close_ask::Ask::CannotWrite { path: path.clone(), why })
     }
 
+    /// Whether tab `i` is not left without a question: its project holds changes not yet saved, or work of it
+    /// waits as something else changed the project, which an undo back to the last save does too.
+    pub(crate) fn leaves_work(&self, i: usize) -> bool {
+        self.tab_unsaved(i) || self.stopped_outside(i).is_some()
+    }
+
     /// Whether tab `i`'s project holds changes not yet saved, text typed that it doesn't have yet
     /// among them (`crate::typing_unkept`; AR-186, AR-381), whether it is shown or parked.
     pub fn tab_unsaved(&self, i: usize) -> bool {
@@ -1404,7 +1410,7 @@ impl Shell {
         }
     }
 
-    /// Quitting: asks about each project with unsaved changes in turn, then lets the window close.
+    /// Quitting: asks about each project left with work ([`Shell::leaves_work`]) in turn, then lets the window close.
     /// The description being typed is written first; one refused counts as unsaved.
     fn start_quit(&mut self, ctx: &egui::Context) {
         if self.remember(hold::Waiting::Quit) {
@@ -1418,7 +1424,7 @@ impl Shell {
         if self.active.is_some() {
             panels::commit_description(self);
         }
-        let unsaved: Vec<std::path::PathBuf> = (0..self.tabs.len()).filter(|i| self.tab_unsaved(*i)).map(|i| self.tabs[i].path.clone()).collect();
+        let unsaved: Vec<std::path::PathBuf> = (0..self.tabs.len()).filter(|i| self.leaves_work(*i)).map(|i| self.tabs[i].path.clone()).collect();
         if unsaved.is_empty() {
             self.confirm_quit(ctx);
         } else {
@@ -1433,7 +1439,7 @@ impl Shell {
             return;
         }
         let Some(mut queue) = self.quitting.take() else { return };
-        queue.retain(|p| self.tab_of(p).is_some_and(|i| self.tab_unsaved(i)));
+        queue.retain(|p| self.tab_of(p).is_some_and(|i| self.leaves_work(i)));
         match queue.first().cloned() {
             Some(path) => {
                 let tab = self.tab_of(&path);

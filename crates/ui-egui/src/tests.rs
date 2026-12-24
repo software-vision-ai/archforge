@@ -498,6 +498,8 @@ struct SavingHost {
     write_error: std::sync::Mutex<Option<String>>,
     /// Whether it writes nothing, as the project was changed outside Archforge.
     outside: std::sync::atomic::AtomicBool,
+    /// Whether work handed over waits to be written.
+    waits: std::sync::atomic::AtomicBool,
     descriptions: std::sync::Mutex<Vec<Option<String>>>,
     saved_by: std::sync::Mutex<Vec<crate::SavedBy>>,
     opens: std::sync::Mutex<Vec<(std::path::PathBuf, std::sync::mpsc::Sender<Result<crate::Opened, crate::CreateError>>)>>,
@@ -699,10 +701,11 @@ impl crate::ProjectHost for SavingHost {
         self.write(project, rows);
     }
 
-    /// Nothing waits; the write failed when the test says so.
+    /// Something waits, and the write failed, when the test says so.
     fn writing(&self, _project: &std::path::Path) -> crate::Writing {
         let outside = self.outside.load(std::sync::atomic::Ordering::SeqCst).then_some(crate::WriteError::ChangedOutside);
-        crate::Writing { pending: false, error: outside.or_else(|| self.write_error.lock().unwrap().clone().map(crate::WriteError::Failed)) }
+        let pending = self.waits.load(std::sync::atomic::Ordering::SeqCst);
+        crate::Writing { pending, error: outside.or_else(|| self.write_error.lock().unwrap().clone().map(crate::WriteError::Failed)) }
     }
 
     fn close(&self, project: &std::path::Path) -> std::sync::mpsc::Receiver<Result<(), String>> {

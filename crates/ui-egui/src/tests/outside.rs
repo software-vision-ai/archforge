@@ -120,6 +120,38 @@ fn a_closing_offers_to_close_without_writing() {
         h.run_steps(3);
         assert!(h.state().quit_confirmed(), "{theme:?}: it was the last one");
 
+        // An undo back to the last save leaves nothing unsaved, but the project is without it for as long as it
+        // waits, so a quit asks about it as a closing does.
+        let (mut h, host) = changed(theme);
+        h.state_mut().session.as_mut().unwrap().undo().unwrap();
+        host.waits.store(true, SeqCst);
+        h.run_steps(2);
+        assert!(!h.state().tab_unsaved(0), "{theme:?}");
+        click_id(&mut h, CLOSE);
+        h.run_steps(2);
+        asked(&h, "a closing after an undo");
+        click_id(&mut h, "close-ask.keep");
+        h.run_steps(2);
+        h.state_mut().request_quit();
+        h.run_steps(3);
+        asked(&h, "a quit after an undo");
+        assert!(!h.state().quit_confirmed(), "{theme:?}");
+        click_id(&mut h, "close-ask.keep");
+        host.waits.store(false, SeqCst);
+        h.run_steps(2);
+        h.state_mut().request_quit();
+        h.run_steps(3);
+        assert!(h.state().ask.is_none() && h.state().quit_confirmed(), "{theme:?}: with nothing waiting it asks nothing");
+        // So do both after a hold that failed, in place of only saying that.
+        for leave in [Shell::request_quit, |s: &mut Shell| s.close_tab(0)] {
+            let (mut h, host) = changed(theme);
+            h.state_mut().session.as_mut().unwrap().undo().unwrap();
+            host.waits.store(true, SeqCst);
+            h.run_steps(2);
+            through_hold(&mut h, &host, leave, Shell::fail_hold);
+            asked(&h, "after a failed hold");
+        }
+
         for (answer, what) in [("close-ask.save", "its save"), ("close-ask.discard", "Don't save")] {
             let (mut h, host) = changed(theme);
             host.outside.store(false, SeqCst);
