@@ -109,7 +109,8 @@ impl List {
 
 /// What one go at writing the model did.
 enum Wrote {
-    All,
+    /// All of it, after which the tables of the model hold this.
+    All(Prints),
     /// Nothing: these tables have to be made first, each with what its definition says between its
     /// brackets, but for its foreign keys.
     Lacks(Vec<(&'static str, Vec<String>)>),
@@ -641,17 +642,17 @@ impl Project {
     /// Nothing is written over what something else changed since the project last read or wrote it: that is
     /// [`Error::ChangedOutside`].
     pub fn write_model(&self, schema: &ModelSchema, rows: &Rows) -> Result<(), Error> {
-        self.write_over(&mut self.settled(&self.current_branch())?, schema, rows, true)
+        self.write_over(&mut self.settled(&self.current_branch())?, schema, rows, true).map(|_| ())
     }
 
     /// [`Project::write_model`] over `c`, so to the branch `c` is on, which was only just made: nothing is
-    /// known of it, and there is nothing in it to write over.
-    pub(crate) fn write_model_on(&self, c: &mut Session, schema: &ModelSchema, rows: &Rows) -> Result<(), Error> {
+    /// known of it, and there is nothing in it to write over. Gives what it holds with the rows.
+    pub(crate) fn write_model_on(&self, c: &mut Session, schema: &ModelSchema, rows: &Rows) -> Result<Prints, Error> {
         self.write_over(c, schema, rows, false)
     }
 
     /// Writes `rows` over `c`, and `looks` first whether the branch holds what the project goes by.
-    fn write_over(&self, c: &mut Session, schema: &ModelSchema, rows: &Rows, looks: bool) -> Result<(), Error> {
+    fn write_over(&self, c: &mut Session, schema: &ModelSchema, rows: &Rows, looks: bool) -> Result<Prints, Error> {
         if rows.tables.len() != schema.tables.len() || rows.junctions.len() != schema.lists.len() {
             return Err(Error::Damaged { path: self.path().to_path_buf(), why: "the rows do not match the model's tables".into() });
         }
@@ -677,13 +678,14 @@ impl Project {
                 self.write_once(c, schema, rows, &held, looks)
             });
         }
-        // Without an answer nothing is asked: what is left is for the next write to see.
-        if written.as_ref().is_err_and(unheard) {
-            return written.map(|_| ());
-        }
+        let written = match written {
+            // Without an answer nothing is asked: what is left is for the next write to see.
+            Err(e) if unheard(&e) => return Err(e),
+            written => written,
+        };
         let checked = c.query_drop("SET foreign_key_checks = 1").map_err(sql("cannot finish writing the model"));
         let written = match written {
-            Ok(Wrote::All) => return checked,
+            Ok(Wrote::All(holds)) => return checked.map(|()| holds),
             // One made just now is gone again.
             Ok(Wrote::Lacks(_)) => Err(Error::ChangedOutside),
             // The database refuses the whole write when it does not go with what came in meanwhile, in words
@@ -740,13 +742,14 @@ impl Project {
             }
             let filled = recorded.iter().map(String::as_str).filter(|table| shapes.contains_key(*table)).collect();
             self.write_rows(c, schema, rows, held, &filled, (&new, &going))?;
-            let then = if looks { Some(Taken { prints: prints(c)?, ..self.taken()? }) } else { None };
+            let holds = prints(c)?;
+            let then = if looks { Some(Taken { prints: holds.clone(), ..self.taken()? }) } else { None };
             at(self.path(), Moment::RowsWritten);
             // Taking tables away ends the transaction, with all that is in it. So it comes last and is one
             // statement, which is refused as a whole when somebody put a row into one of them.
             let last = if going.is_empty() { "COMMIT".to_string() } else { format!("DROP TABLE `{}`", going.join("`, `")) };
             self.finish(c, &last, then).map_err(sql("cannot finish writing the model"))?;
-            Ok(Wrote::All)
+            Ok(Wrote::All(holds))
         })
     }
 

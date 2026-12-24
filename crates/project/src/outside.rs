@@ -35,9 +35,9 @@ use crate::sessions::Session;
 use crate::{DATABASE, Error, Project};
 
 /// What the tables of the model hold, as the hash Dolt has of each: those the list of the tables in use
-/// names, and [`OWN`].
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Prints(BTreeMap<String, String>);
+/// names, and Archforge's own.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Prints(BTreeMap<String, String>);
 
 impl Prints {
     /// Whether there are none of those tables.
@@ -63,6 +63,14 @@ pub struct Taken {
     pub(crate) prints: Prints,
     /// The newest version when the branch was last seen to hold them.
     pub(crate) newest: String,
+}
+
+impl Taken {
+    /// Whether the branch held exactly `prints`, as its copy of the work left them
+    /// ([`Project::create_branch_from_work`]).
+    pub fn holds(&self, prints: &Prints) -> bool {
+        self.prints == *prints
+    }
 }
 
 /// What the project goes by on its branch.

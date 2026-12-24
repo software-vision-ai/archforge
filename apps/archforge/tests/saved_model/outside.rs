@@ -124,7 +124,7 @@ impl Open {
         assert!(self.refuses(work), "{name}");
         let before = state_of(&self.project, "main");
         let branch = SafeBranch::typed(name).unwrap();
-        assert_eq!(self.project.create_branch_from_work(&branch, Some(work), &self.schema), Ok(BranchCreated::Listed), "{name}");
+        assert_eq!(self.made(name, Some(work)), Ok(BranchCreated::Listed), "{name}");
         assert_eq!(state_of(&self.project, "main"), before, "{name}: the branch it leaves stays as it is");
         let start = self.started_at(name);
         let (read, taken) = self.project.take_branch(&branch, &self.schema).unwrap();
@@ -132,6 +132,11 @@ impl Open {
         self.project.move_to_branch(branch, taken);
         assert!(!self.noticed() && matches!(self.is_saved(self.saves()), Ok(Saved::Version { .. })), "{name}: and saves it");
         start
+    }
+
+    /// Makes the branch `name` from `work`, or from what is stored.
+    fn made(&self, name: &str, work: Option<&rows::Rows>) -> Result<BranchCreated, archforge_project::BranchCreationError> {
+        self.project.create_branch_from_work(&SafeBranch::typed(name).unwrap(), work, &self.schema).map(|(made, _)| made)
     }
 
     /// The version the branch `name`, just made, starts at.
@@ -538,7 +543,7 @@ fn a_write_that_is_still_on_its_way_never_arrives_after_the_next_look() {
     assert!(matches!(x.project.write_model(&x.schema, &mine), Err(Error::Sql { .. })));
     let mut late = on_its_way(&path).unwrap();
     lose_the_answer(&path, Unheard::Goes);
-    let made = x.project.create_branch_from_work(&SafeBranch::typed("no-answer").unwrap(), Some(&mine), &x.schema);
+    let made = x.made("no-answer", Some(&mine));
     assert!(matches!(made, Err(BranchCreationError::Failed { .. })), "{made:?}");
     assert!(!x.refuses(&later));
     assert!(late.query_drop("COMMIT").is_err(), "its connection is gone");
@@ -823,7 +828,7 @@ fn a_new_branch_keeps_the_work_and_a_merge_of_the_two_has_both() {
             }
         }
         let name = format!("kept-{n}");
-        let made = x.project.create_branch_from_work(&SafeBranch::typed(&name).unwrap(), None, &x.schema);
+        let made = x.made(&name, None);
         assert!(made.is_err() && x.count(&format!("dolt_branches WHERE name = '{name}'")) == 0, "{what}: {made:?}");
         assert_eq!(x.kept_on(&name, work), start, "{what}");
         if what == "a row by hand" {
@@ -882,7 +887,7 @@ fn a_new_branch_starts_with_the_conversations_kept_before_the_change() {
         if what == "normal use" {
             assert!(!x.refuses(&work));
             let name = SafeBranch::typed("kept").unwrap();
-            assert_eq!(x.project.create_branch_from_work(&name, None, &x.schema), Ok(BranchCreated::Listed));
+            assert_eq!(x.made("kept", None), Ok(BranchCreated::Listed));
             assert_eq!(x.started_at("kept"), start, "{what}");
             x.project.move_to_branch(name.clone(), x.project.take_branch(&name, &x.schema).unwrap().1);
             assert!(matches!(x.is_saved(x.saves()), Ok(Saved::Version { .. })));
@@ -987,7 +992,7 @@ fn the_manuals_way_has_both() {
     assert!(x.refuses(&mine));
 
     let work = SafeBranch::typed("my-work").unwrap();
-    assert_eq!(x.project.create_branch_from_work(&work, Some(&mine), &x.schema), Ok(BranchCreated::Listed));
+    assert_eq!(x.made(work.stored(), Some(&mine)), Ok(BranchCreated::Listed));
     let taken = x.project.take_branch(&work, &x.schema).unwrap().1;
     x.project.move_to_branch(work, taken);
     assert!(matches!(x.is_saved(x.saves()), Ok(Saved::Version { .. })));
