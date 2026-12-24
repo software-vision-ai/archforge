@@ -1675,6 +1675,8 @@ fn write_loop(inner: &Inner, rx: &Receiver<Job>) {
                     (state.pending, state.error) = (pending, Some(WriteError::Failed(stale)));
                     continue;
                 }
+                // The write that ran as this came in has said since that nothing waits.
+                lock(&inner.writing).entry(project.clone()).or_default().pending = true;
                 waiting.insert(project, handed);
                 failed = false;
             }
@@ -4605,6 +4607,33 @@ mod tests {
         assert!(matches!(restore_of(host, &path, &old), Err(RestoreError::Unwritten(_))));
         assert!(host.writing(&path).pending, "the rows are still waiting");
         assert_eq!(sandbox.messages(), messages);
+    }
+
+    /// Work handed over while the work before it is being written still counts as on its way after that, so
+    /// quitting waits for it, as for an undo that follows its edit at once.
+    #[test]
+    fn work_handed_over_during_a_write_goes_on_waiting() {
+        let (sandbox, path) = branched();
+        let host = &sandbox.host;
+        let stop_at = |moment| {
+            let ((reached, there), (go, on)) = (channel(), channel::<()>());
+            archforge_project::meanwhile(&path, moment, move || {
+                reached.send(()).unwrap();
+                let _ = on.recv();
+            });
+            (there, go)
+        };
+        let (written, go) = stop_at(archforge_project::Moment::RowsWritten);
+        host.write(&path, model("c"));
+        written.recv_timeout(Duration::from_secs(60)).unwrap();
+        host.write(&path, model("d"));
+        let (looked, go_again) = stop_at(archforge_project::Moment::WriteLooked);
+        drop(go);
+        looked.recv_timeout(Duration::from_secs(60)).unwrap();
+        assert!(host.writing(&path).pending, "the second is not written yet");
+        drop(go_again);
+        assert_eq!(host.flush_for_test(&path), Ok(()));
+        assert_eq!((host.writing(&path), work(host)), (Writing::default(), model("d")));
     }
 
     /// A restore that stops before it tried to write leaves the writer's timer running.
