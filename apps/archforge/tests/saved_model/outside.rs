@@ -5,7 +5,10 @@
 //! Where a change comes in between two steps, the test acts at that very point ([`Moment`]) and does not
 //! wait for a while.
 
-use archforge_project::{Error, JudgingFault, Moment, OutsideSession, fail_judging, meanwhile};
+use archforge_project::{
+    AfterFailure, Author, Error, JudgingFault, Moment, OutsideSession, SaveFailure, Saved, Unheard, fail_judging, lose_the_answer, meanwhile,
+    on_its_way,
+};
 
 use super::crossed::{BY, branch, edited, save};
 use super::merging::{crowd, sorted};
@@ -32,6 +35,9 @@ fn merge() -> String {
 fn merge_begun() -> &'static str {
     "CALL DOLT_MERGE('--no-ff', '--no-commit', 'side')"
 }
+
+/// What a person does by hand to have a version of their own.
+const VERSION: &str = "CALL DOLT_COMMIT('-am', 'By hand')";
 
 /// What a person does to a row of the model by hand.
 const BY_HAND: &str = "UPDATE uml_class SET is_abstract = 1 WHERE name = 'List'";
@@ -69,6 +75,31 @@ impl Open {
     /// Writes `rows` as an edit; true when nothing was written, as the project was changed from outside.
     fn refuses(&self, rows: &rows::Rows) -> bool {
         is_outside(self.project.write_model(&self.schema, rows))
+    }
+
+    /// A save, as the person asks for one.
+    fn saves(&self) -> Result<Saved, SaveFailure> {
+        self.project.save_version("Saved", &Author::person(""))
+    }
+
+    /// Whether that answer is that the work is saved. When it is not, it has to be as the project was
+    /// changed from outside, and then what is known of the version is given.
+    fn is_saved(&self, said: Result<Saved, SaveFailure>) -> Result<Saved, AfterFailure> {
+        said.map_err(|failure| {
+            assert!(is_outside(Err::<(), _>(failure.error)));
+            failure.version
+        })
+    }
+
+    /// Takes `main` back to `version` with nothing unsaved, and opens it there.
+    fn back_to(&self, version: &str) {
+        self.other().run(&format!("CALL DOLT_RESET('--hard', '{version}')")).unwrap();
+        self.project.prepare_model(&self.schema).unwrap();
+    }
+
+    /// What a query of `main` for one number gives.
+    fn count(&self, of: &str) -> u32 {
+        self.project.first_on_branch("main", &format!("SELECT CAST(COUNT(*) AS CHAR) FROM {of}")).unwrap().parse().unwrap()
     }
 
     /// The first rows with a sequence and a view, of which the project has none yet: a table for each.
@@ -287,5 +318,185 @@ fn a_row_put_into_a_table_that_goes_refuses_the_whole_write() {
         assert!(!x.refuses(&x.first), "{table}: and it goes through once the row is gone");
         assert_eq!(x.has_new_tables(), [false; 2]);
         assert!(!x.noticed() && !x.project.has_unsaved().unwrap(), "{table}: as saved");
+    }
+}
+
+/// A save makes no version beside what came in before it, whether or not there is anything to save: nothing
+/// changes, and nothing counts as saved.
+#[test]
+fn nothing_is_saved_over_what_came_in_before_it() {
+    let x = Open::new("Before a save");
+    let first = head_of(&x.project);
+    let edit = x.with(&x.first, "Mine", 1 << 30);
+    let version = format!("{BY_HAND}; {VERSION}");
+    for (what, change) in [("a merge", merge()), ("a merge begun", merge_begun().into()), ("a row", BY_HAND.into()), ("a version", version)] {
+        for work in [&x.first, &edit] {
+            assert!(!x.refuses(work));
+            // Dolt itself takes no merge beside work that is not saved.
+            let went = change.split("; ").try_for_each(|one| x.other().run(one));
+            assert_eq!(went.is_err(), what.contains("merge") && std::ptr::eq(work, &edit), "{what}: {went:?}");
+            if went.is_ok() {
+                let before = state_of(&x.project, "main");
+                assert_eq!(x.is_saved(x.saves()), Err(AfterFailure::NoVersion), "{what}");
+                assert_eq!(state_of(&x.project, "main"), before, "{what}: nothing changes");
+            }
+            x.back_to(&first);
+        }
+    }
+}
+
+/// What comes in between any two steps of a save: a merge, a row by hand, and a version made by hand, which
+/// changed another place than the work did and the same one. The work is saved only when the new version
+/// holds exactly that, and what came in is there in any case. Dolt itself takes no merge beside work that
+/// is not saved, so one comes in only once the version is made.
+#[test]
+fn what_comes_in_during_a_save_is_neither_saved_unseen_nor_lost() {
+    let x = Open::new("During a save");
+    let path = x.project.path().to_path_buf();
+    let first = head_of(&x.project);
+    let edit = x.with(&x.first, "Mine", 1 << 30);
+    let steps = [Moment::SaveLooked, Moment::SaveUnstaged, Moment::SaveListed, Moment::SaveStaged, Moment::VersionMade];
+    let list = "uml_class WHERE name = 'List' AND is_abstract = 1";
+    let changes: [(&str, Vec<String>, &str); 5] = [
+        ("a merge", vec![merge()], "uml_class WHERE name = 'Side'"),
+        ("a merge begun", vec![merge_begun().into()], "uml_class WHERE name = 'Side'"),
+        ("a row", vec![BY_HAND.into()], list),
+        ("a version of another place", vec![BY_HAND.into(), VERSION.into()], list),
+        (
+            "a version of the same place",
+            vec!["UPDATE uml_class SET name = 'Theirs' WHERE name = 'Mine'".into(), VERSION.into()],
+            "uml_class WHERE name = 'Theirs'",
+        ),
+    ];
+    for (what, statements, there) in changes {
+        for step in steps {
+            let at = format!("{what} at {step:?}");
+            x.back_to(&first);
+            assert!(!x.refuses(&edit));
+            let (went, gone) = std::sync::mpsc::channel();
+            let (mut other, statements) = (x.other(), statements.clone());
+            meanwhile(&path, step, move || went.send(statements.iter().try_for_each(|one| other.run(one)).is_ok()).unwrap());
+            let said = x.is_saved(x.saves());
+            let went = gone.recv().unwrap();
+            assert_eq!(went, !what.contains("merge") || step == Moment::VersionMade, "{at}");
+            if let Ok(saved) = &said {
+                let Saved::Version { hash } = saved else { panic!("{at}: there was something to save") };
+                let held = x.project.read_model_at(&x.schema, hash).unwrap();
+                assert!(sorted(&held) == sorted(&edit), "{at}: the version holds exactly the work");
+            }
+            assert_eq!(x.count(there), u32::from(went), "{at}: what came in is there");
+            assert_eq!(x.noticed(), went, "{at}: and the next look finds it");
+            // A version by hand has the work in it or under it, and never alone in the newest one.
+            let by_hand = what.contains("a version");
+            assert_eq!(said.is_err(), by_hand || (went && (step == Moment::SaveLooked || what == "a merge")), "{at}: {said:?}");
+            if by_hand && step == Moment::SaveLooked {
+                assert_eq!(said, Err(AfterFailure::NoVersion), "{at}: there was nothing left to save");
+            }
+        }
+    }
+}
+
+/// A commit the server refuses proves no version of the work, though somebody else has moved the head.
+#[test]
+fn a_head_somebody_else_moved_is_no_version_of_a_save_that_failed() {
+    let x = Open::new("Refused");
+    let edit = x.with(&x.first, "Mine", 1 << 30);
+    assert!(!x.refuses(&edit));
+    let mut other = x.other();
+    let failed = x.project.save_with(|c| {
+        other.run("CALL DOLT_COMMIT('--allow-empty', '-m', 'By hand')").unwrap();
+        c.query_drop("SELECT nothing FROM nowhere")
+    });
+    let failed = failed.unwrap_err();
+    assert!(matches!(failed.error, Error::Sql { .. }), "{}", failed.error);
+    assert_eq!(failed.version, AfterFailure::NoVersion);
+    assert!(x.project.has_unsaved().unwrap());
+    assert!(matches!(x.is_saved(x.saves()), Ok(Saved::Version { .. })), "and it is saved the next time");
+}
+
+/// A write of Archforge's own whose answer was lost is no change from outside, whether it arrived or not,
+/// and also when it takes tables away. What somebody changes after it is one.
+#[test]
+fn a_write_whose_answer_was_lost_is_no_change_from_outside() {
+    let x = Open::new("Lost answers");
+    let (path, newer) = (x.project.path().to_path_buf(), x.with_new_kinds());
+    let lost = |how: Unheard, rows: &rows::Rows| {
+        lose_the_answer(&path, how);
+        let said = x.project.write_model(&x.schema, rows);
+        assert!(matches!(&said, Err(Error::Sql { source: mysql::Error::IoError(_), .. })), "{said:?}");
+    };
+    for (n, before) in [&x.first, &newer].into_iter().enumerate() {
+        let after = x.with(&x.first, "Mine", 1 << (30 + n));
+        let later = x.with(&after, "Later", 1 << (32 + n));
+        for (arrives, how) in [(true, Unheard::Arrives), (false, Unheard::Goes)] {
+            assert!(!x.refuses(before));
+            lost(how, &after);
+            assert!(sorted(&x.holds()) == sorted(if arrives { &after } else { before }));
+            assert!(!x.noticed(), "arrived: {arrives}");
+            assert!(!x.refuses(&later) && sorted(&x.holds()) == sorted(&later), "arrived: {arrives}: the next goes in");
+        }
+        for how in [Unheard::Arrives, Unheard::Goes] {
+            assert!(!x.refuses(before));
+            lost(how, &after);
+            x.other().run(BY_HAND).unwrap();
+            let there = state_of(&x.project, "main");
+            assert!(x.noticed() && x.refuses(&later));
+            assert_eq!(state_of(&x.project, "main"), there);
+            x.other().run("UPDATE uml_class SET is_abstract = 0 WHERE name = 'List'").unwrap();
+            assert!(!x.noticed(), "taken back, it is again what the lost write left or found");
+        }
+    }
+}
+
+/// A write whose answer was lost can still be on its way. It never arrives once the next one has looked,
+/// nor does the version of a save.
+#[test]
+fn a_write_that_is_still_on_its_way_never_arrives_after_the_next_look() {
+    let x = Open::new("On its way");
+    let path = x.project.path().to_path_buf();
+    let (mine, later) = (x.with(&x.first, "Mine", 1 << 30), x.with(&x.first, "Later", 1 << 31));
+    lose_the_answer(&path, Unheard::OnItsWay(Box::new(working(&x.project))));
+    assert!(matches!(x.project.write_model(&x.schema, &mine), Err(Error::Sql { .. })));
+    let mut late = on_its_way(&path).unwrap();
+    assert!(!x.refuses(&later));
+    assert!(late.query_drop("COMMIT").is_err(), "its connection is gone");
+    assert!(sorted(&x.holds()) == sorted(&later) && !x.noticed());
+
+    let commit = "CALL DOLT_COMMIT('-m', 'Late', '--author', 'T <t@t>')";
+    let mut late = None;
+    let failed = x.project.save_with(|c| {
+        late = Some(std::mem::replace(c, working(&x.project)));
+        Err(mysql::Error::IoError(std::io::ErrorKind::TimedOut.into()))
+    });
+    assert_eq!(failed.unwrap_err().version, AfterFailure::CannotTell);
+    assert!(late.unwrap().query_drop(commit).is_err(), "its connection is gone as well");
+    assert!(matches!(x.is_saved(x.saves()), Ok(Saved::Version { .. })));
+    assert_eq!(x.project.newest_commit_messages(2).unwrap(), ["Saved", "Base"], "one version of it");
+}
+
+/// A save whose answer was lost is one when its version arrived, unless something from outside came in too.
+#[test]
+fn a_save_whose_answer_was_lost_counts_only_with_the_work_alone_in_it() {
+    let x = Open::new("Lost saves");
+    let first = head_of(&x.project);
+    let edit = x.with(&x.first, "Mine", 1 << 30);
+    let lost = || Err(mysql::Error::IoError(std::io::ErrorKind::TimedOut.into()));
+    let commit = "CALL DOLT_COMMIT('-m', 'Saved', '--author', 'T <t@t>')";
+    assert!(!x.refuses(&edit));
+    let made = x.project.save_with(|c| c.query_drop(commit).and_then(|()| lost())).unwrap_err();
+    assert!(matches!(made.error, Error::Sql { .. }));
+    assert_eq!(made.version, AfterFailure::Version(head_of(&x.project)));
+    assert_eq!(x.is_saved(x.saves()), Ok(Saved::NothingNew));
+    for change in [merge(), BY_HAND.to_string()] {
+        x.back_to(&first);
+        assert!(!x.refuses(&edit));
+        let mut other = x.other();
+        let made = x.project.save_with(|c| {
+            c.query_drop(commit)?;
+            other.run(&change).unwrap();
+            lost()
+        });
+        assert_eq!(x.is_saved(made), Err(AfterFailure::CannotTell), "{change}");
+        assert!(x.noticed());
     }
 }

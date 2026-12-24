@@ -10,6 +10,9 @@
 //! still on the branch and waits until the server's process list no longer holds them, within
 //! [`LET_GO_BUDGET`] of wall-clock time; a session that still holds the branch after that is another
 //! program's, unless one of the project's own entered during the hold, and Dolt's refusal stands.
+//!
+//! The same way [`Sessions::end`] makes sure that nothing arrives any more of what a session was asked
+//! to write and had no answer to.
 
 use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
@@ -27,6 +30,8 @@ const LET_GO_BUDGET: Duration = Duration::from_secs(10);
 const LOOK_AGAIN: Duration = Duration::from_millis(5);
 /// The database a session moves to before it closes: it is on no branch there.
 const NO_BRANCH: &str = "information_schema";
+/// The server's refusal to end a session it does not have.
+const NO_SUCH_SESSION: u16 = 1094;
 /// Why a release stopped when its budget was spent.
 const LATE: &str = "the server did not let go of this Archforge's own sessions on the branch in time";
 
@@ -137,7 +142,11 @@ impl Release {
                 }
                 started();
                 let rows = match conn.as_mut() {
-                    Ok(c) => c.query::<mysql::Row, _>(query).map_err(|e| e.to_string()),
+                    Ok(c) => match c.query::<mysql::Row, _>(query) {
+                        // The session to end is gone already (measured on 2.9.0; 2.7.5 says nothing of it).
+                        Err(mysql::Error::MySqlError(e)) if e.code == NO_SUCH_SESSION => Ok(Vec::new()),
+                        answer => answer.map_err(|e| e.to_string()),
+                    },
                     Err(e) => Err(e.clone()),
                 };
                 if answer.send(rows).is_err() {
@@ -205,12 +214,22 @@ impl Sessions {
             known.sessions.iter().filter(|(_, dbs)| dbs.contains(&database)).map(|(id, _)| *id).collect()
         };
         let held = Hold { register: self.register.clone() };
-        if ended.is_empty() {
-            return Ok(held);
+        if !ended.is_empty() {
+            self.end_all(&ended, until, watch)?;
         }
+        Ok(held)
+    }
+
+    /// Ends the session `id` and waits until the server has dropped it, within [`LET_GO_BUDGET`]: what it
+    /// was asked to do has arrived by then, or never does.
+    pub(crate) fn end(&self, id: u32) -> Result<(), String> {
+        self.end_all(&[id], Instant::now() + LET_GO_BUDGET, Watch::none())
+    }
+
+    /// Ends the sessions `ended` and waits until the server's process list holds none of them.
+    fn end_all(&self, ended: &[u32], until: Instant, watch: Watch) -> Result<(), String> {
         let release = Release::start(self.connector.clone(), until, watch)?;
-        for id in &ended {
-            // An id the server no longer has is no error (measured on 2.7.5).
+        for id in ended {
             release.ask(format!("KILL {id}")).map_err(|e| format!("this Archforge's own session on the branch could not be ended: {e}"))?;
         }
         loop {
@@ -224,7 +243,7 @@ impl Sessions {
             let gone = |id: &u32| ended.contains(id) && !listed.contains(&u64::from(*id));
             self.register.lock().sessions.retain(|id, _| !gone(id));
             if ended.iter().all(gone) {
-                return Ok(held);
+                return Ok(());
             }
             let left = until.saturating_duration_since(Instant::now());
             if left.is_zero() {
@@ -247,6 +266,17 @@ impl Session {
         if !std::mem::replace(&mut self.closing, true) && self.conn.query_drop(format!("USE `{NO_BRANCH}`")).is_ok() {
             self.register.lock().sessions.remove(&self.id);
         }
+    }
+
+    /// Its id on the server.
+    pub(crate) fn id(&self) -> u32 {
+        self.id
+    }
+
+    /// Nothing more is asked of it, as an answer of its did not come: the next would be taken for that one.
+    /// It stays known, for a rename or a delete to end.
+    pub(crate) fn give_up(&mut self) {
+        self.closing = true;
     }
 
     /// This session as it is once closed but before the server has dropped it, for a test to hold.

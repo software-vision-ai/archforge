@@ -10,6 +10,10 @@
 //! Every write looks first, in its own transaction, which sees the database as it was when it began.
 //! What changes after that Dolt compares itself, row by row, when the transaction is committed, and the
 //! next look notices it. A new state is taken over only with the rows that go on screen.
+//!
+//! A write whose answer was lost may have arrived, or may still. So its connection has to be gone before the
+//! next look ([`Project::settled`]), and that look takes what is there for this project's own whether the
+//! write arrived or not.
 
 #[cfg(feature = "testing")]
 pub(crate) mod faults;
@@ -23,8 +27,9 @@ use mysql::prelude::Queryable;
 use crate::branch_name::SafeBranch;
 use crate::chat::is_commit;
 use crate::model::{IN_USE, MAX_TABLES, ModelSchema, OWN, sql};
+use crate::saving::reply_lost;
 use crate::sessions::Session;
-use crate::{Error, Project};
+use crate::{DATABASE, Error, Project};
 
 /// What the tables of the model hold, as the hash Dolt has of each: those the list of the tables in use
 /// names, and [`OWN`].
@@ -37,19 +42,18 @@ pub(crate) struct Seen {
     pub(crate) prints: Prints,
     /// Whether a merge on the branch is not finished.
     pub(crate) merging: bool,
+    /// The newest version.
+    pub(crate) head: String,
 }
 
 /// The state of a branch whose rows go on screen, to go by from then on
 /// ([`Project::move_to_branch`]).
 #[derive(Debug, Clone)]
 pub struct Taken {
-    prints: Prints,
-}
-
-impl Taken {
-    pub(crate) fn of(prints: Prints) -> Taken {
-        Taken { prints }
-    }
+    pub(crate) prints: Prints,
+    /// The version the work rests on, which is the one a branch for it starts at: the newest as the rows
+    /// were read, and then each one Archforge saves.
+    pub(crate) version: String,
 }
 
 /// What the project goes by on its branch.
@@ -57,6 +61,12 @@ impl Taken {
 pub(crate) struct Known {
     /// None until something was read for the screen.
     taken: Option<Taken>,
+    /// What the branch holds instead if a write whose answer was lost has arrived all the same. The next
+    /// look that finds either keeps that one.
+    or: Option<Taken>,
+    /// The connection such a write went over, on whichever branch. It has to be gone before the next look,
+    /// or the write could arrive after it.
+    unanswered: Option<u32>,
 }
 
 /// Where a test acts in the middle of what the project does.
@@ -70,6 +80,16 @@ pub enum Moment {
     TablesMade,
     /// A write has written its rows, and is about to commit them.
     RowsWritten,
+    /// A save has looked, and unstages next.
+    SaveLooked,
+    /// It has unstaged what an earlier one left, and finds the changed tables next.
+    SaveUnstaged,
+    /// It has found them, and stages them next.
+    SaveListed,
+    /// It has staged them, and commits next.
+    SaveStaged,
+    /// It has made its version, and looks at what that holds next.
+    VersionMade,
 }
 
 /// Lets a test act at `moment` in the project at `path`. Nothing happens here otherwise.
@@ -107,26 +127,32 @@ pub(crate) fn prints(c: &mut impl Queryable) -> Result<Prints, Error> {
     read.collect::<Option<BTreeMap<_, _>>>().map(Prints).ok_or(Error::ChangedOutside)
 }
 
-/// Looks at the branch `c` is on, in the transaction `c` has begun.
-pub(crate) fn see(c: &mut impl Queryable) -> Result<Seen, Error> {
-    let at: Option<mysql::Row> =
-        c.query_first("SELECT CAST(is_merging AS SIGNED) FROM dolt_merge_status").map_err(sql("cannot look at the branch"))?;
-    let Some(merging) = at.and_then(|row| row.get_opt::<i64, usize>(0)).and_then(Result::ok) else {
-        return Err(Error::MergesUnchecked { why: "whether a merge is unfinished cannot be read".into() });
-    };
-    Ok(Seen { prints: prints(c)?, merging: merging != 0 })
+/// Sends `last`, with which the transaction of `c` ends.
+pub(crate) fn finish(path: &Path, c: &mut mysql::Conn, last: &str) -> Result<(), mysql::Error> {
+    #[cfg(feature = "testing")]
+    if let Some(lost) = faults::answer(path, c, last) {
+        return Err(lost);
+    }
+    let _ = path;
+    c.query_drop(last)
 }
 
-/// Runs `work` in a transaction of `c`. What `work` has not committed is rolled back, whether it fails
-/// or not.
-pub(crate) fn in_transaction<T>(c: &mut mysql::Conn, work: impl FnOnce(&mut mysql::Conn) -> Result<T, Error>) -> Result<T, Error> {
-    c.query_drop("START TRANSACTION").map_err(sql("cannot start a transaction"))?;
-    let done = work(c);
-    // On a connection that is gone there is nothing to roll back: the server drops what it began.
-    if let Err(e) = c.query_drop("ROLLBACK") {
-        log::debug!("a transaction was not rolled back: {e}");
-    }
-    done
+/// Looks at the branch `c` is on, in the transaction `c` has begun.
+pub(crate) fn see(c: &mut impl Queryable) -> Result<Seen, Error> {
+    let at: Option<mysql::Row> = c
+        .query_first("SELECT CAST(is_merging AS SIGNED), LEFT(CAST(HASHOF('HEAD') AS CHAR), 64) FROM dolt_merge_status")
+        .map_err(sql("cannot look at the branch"))?;
+    let at = at.and_then(|row| Some((row.get_opt::<i64, usize>(0)?.ok()?, row.get_opt::<String, usize>(1)?.ok()?)));
+    let Some((merging, head)) = at.filter(|(_, head)| is_commit(head)) else {
+        return Err(Error::MergesUnchecked { why: "whether a merge is unfinished cannot be read".into() });
+    };
+    Ok(Seen { prints: prints(c)?, merging: merging != 0, head })
+}
+
+/// Whether `e` says that an answer of the server did not come, so that what was asked may have happened,
+/// or may still.
+pub(crate) fn unheard(e: &Error) -> bool {
+    matches!(e, Error::Sql { source, .. } if reply_lost(source))
 }
 
 impl Project {
@@ -136,7 +162,47 @@ impl Project {
 
     /// Goes by `taken` from now on.
     pub(crate) fn go_by(&self, taken: Option<Taken>) {
-        *self.known() = Known { taken };
+        let mut known = self.known();
+        (known.taken, known.or) = (taken, None);
+    }
+
+    /// The state the project goes by.
+    pub(crate) fn taken(&self) -> Result<Taken, Error> {
+        self.known().taken.clone().ok_or(Error::NotTaken)
+    }
+
+    /// A connection to `branch` to look over, once nothing that had no answer can arrive there any more.
+    pub(crate) fn settled(&self, branch: &SafeBranch) -> Result<Session, Error> {
+        let unanswered = self.known().unanswered;
+        if let Some(id) = unanswered {
+            self.sessions.end(id).map_err(|why| Error::Unanswered { why })?;
+            self.known().unanswered = None;
+        }
+        self.connection_to(branch)
+    }
+
+    /// `done` over `c`. When an answer was lost, nothing more goes over `c`, and the next look waits until
+    /// the server has dropped it.
+    pub(crate) fn heard<T>(&self, c: &mut Session, done: Result<T, Error>) -> Result<T, Error> {
+        if done.as_ref().is_err_and(unheard) {
+            c.give_up();
+            self.known().unanswered = Some(c.id());
+        }
+        done
+    }
+
+    /// Runs `work` in a transaction of `c`. What `work` has not committed is rolled back, whether it fails
+    /// or not.
+    pub(crate) fn transaction<T>(&self, c: &mut Session, work: impl FnOnce(&mut mysql::Conn) -> Result<T, Error>) -> Result<T, Error> {
+        let done = c.query_drop("START TRANSACTION").map_err(sql("cannot start a transaction")).and_then(|()| work(c));
+        let done = self.heard(c, done);
+        // Over a connection that lost an answer nothing is asked: the server rolls back what it drops.
+        if !done.as_ref().is_err_and(unheard)
+            && let Err(e) = c.query_drop("ROLLBACK")
+        {
+            log::debug!("a transaction was not rolled back: {e}");
+        }
+        done
     }
 
     /// Looks at `branch` before its rows are read for the screen, and looks at its history after that, so
@@ -144,7 +210,7 @@ impl Project {
     /// reading that follows says which.
     pub(crate) fn taken_on(&self, c: &mut Session, branch: &SafeBranch, schema: &ModelSchema) -> Result<Option<Taken>, Error> {
         at(self.path(), Moment::ToTake);
-        let seen = match in_transaction(c, see) {
+        let seen = match self.transaction(c, see) {
             Ok(seen) => seen,
             Err(Error::ChangedOutside) => return Ok(None),
             Err(e) => return Err(e),
@@ -154,34 +220,55 @@ impl Project {
         }
         self.check_history(branch, schema)?;
         at(self.path(), Moment::ToRead);
-        Ok(Some(Taken { prints: seen.prints }))
+        Ok(Some(Taken { prints: seen.prints, version: seen.head }))
     }
 
     /// Goes by what the current branch holds now, whatever merges it comes from, for a test to write over it.
     #[cfg(feature = "testing")]
     pub fn go_by_what_is_there(&self) -> Result<(), Error> {
-        let seen = in_transaction(&mut *self.model_connection()?, see)?;
-        self.go_by(Some(Taken { prints: seen.prints }));
+        let seen = self.transaction(&mut self.settled(&self.current_branch())?, see)?;
+        self.go_by(Some(Taken { prints: seen.prints, version: seen.head }));
         Ok(())
     }
 
     /// Looks whether the branch `c` is on holds what this project goes by, in the transaction `c` has begun.
+    /// `c` is [`Project::settled`].
     pub(crate) fn look(&self, c: &mut impl Queryable) -> Result<Seen, Error> {
-        let Some(Taken { prints }) = self.known().taken.clone() else { return Err(Error::NotTaken) };
+        let taken = self.taken()?;
+        let or = self.known().or.clone();
         let seen = see(c)?;
-        if seen.merging || seen.prints != prints { Err(Error::ChangedOutside) } else { Ok(seen) }
+        let found = std::iter::once(taken).chain(or).find(|own| !seen.merging && own.prints == seen.prints);
+        self.go_by(Some(found.ok_or(Error::ChangedOutside)?));
+        Ok(seen)
     }
 
-    /// Goes by `prints`, which a write of this project has left.
-    pub(crate) fn wrote(&self, prints: Prints) {
-        if let Some(taken) = &mut self.known().taken {
-            taken.prints = prints;
+    /// The work, which is `work`, rests on the version `hash` from now on.
+    pub(crate) fn rests_on(&self, hash: &str, work: &Prints) {
+        if let Some(taken) = self.known().taken.as_mut().filter(|taken| taken.prints == *work) {
+            taken.version = hash.to_string();
         }
+    }
+
+    /// Goes by `taken`, which this project has written.
+    pub(crate) fn wrote(&self, taken: Taken) {
+        self.go_by(Some(taken));
+    }
+
+    /// The branch may hold `taken` by now: this project has written it, and had no answer.
+    pub(crate) fn may_have_written(&self, taken: Taken) {
+        self.known().or = Some(taken);
     }
 
     /// Whether something else has changed the project since this project last read or wrote it
     /// ([`Error::ChangedOutside`]). Only looks.
     pub fn check_outside(&self) -> Result<(), Error> {
-        in_transaction(&mut *self.model_connection()?, |c| self.look(c)).map(|_| ())
+        self.transaction(&mut self.settled(&self.current_branch())?, |c| self.look(c)).map(|_| ())
+    }
+
+    /// What the version `hash` holds.
+    pub(crate) fn prints_of(&self, hash: &str) -> Result<Prints, Error> {
+        let mut c = self.sessions.open()?;
+        c.use_database(&format!("{DATABASE}/{hash}")).map_err(sql("cannot open the version"))?;
+        prints(&mut c)
     }
 }

@@ -109,6 +109,11 @@ pub enum Error {
     ChangedOutside,
     /// The branch was not read for the screen, so what a write would go over is not known.
     NotTaken,
+    /// An earlier write had no answer, and the server has not dropped its connection yet: it may still
+    /// arrive.
+    Unanswered {
+        why: String,
+    },
     /// Something could not be read while the branch's merges were looked at. It says nothing of them.
     MergesUnchecked {
         why: String,
@@ -244,6 +249,7 @@ impl fmt::Display for Error {
             }
             Error::ChangedOutside => f.write_str("the project was changed outside Archforge, so nothing was written over it"),
             Error::NotTaken => f.write_str("the branch was not read before it was written"),
+            Error::Unanswered { why } => write!(f, "whether an earlier write arrived cannot be told yet: {why}"),
             Error::MergesUnchecked { why } => write!(f, "its merges could not be checked: {why}"),
             Error::Scripted { path, what } => write!(f, "the project {} holds {what}, which Archforge does not run", path.display()),
             Error::TooLarge { what, size, max, unit } => write!(f, "{what} of {size} {unit} is longer than the {max} {unit} allowed"),

@@ -103,7 +103,7 @@ pub(super) fn talk_on(project: &Project, title: &str) {
 }
 
 /// The id of the conversation called `title`, or with another `n` of something in it.
-fn id_in(title: &str, n: u8) -> Uuid {
+pub(super) fn id_in(title: &str, n: u8) -> Uuid {
     let mut id = [0; 16];
     let own = title.len().min(15);
     id[..own].copy_from_slice(&title.as_bytes()[..own]);
@@ -154,7 +154,12 @@ fn wanted_keys(project: &Project, schema: &ModelSchema, branch: &str) -> usize {
 
 /// Asserts that `branch` opens, with `rows` where they are given and with every foreign key.
 fn opens(project: &Project, schema: &ModelSchema, branch: &str, rows: Option<&rows::Rows>, what: &str) {
-    let read = project.check_branch(&SafeBranch::found(branch).unwrap(), schema).unwrap_or_else(|e| panic!("{what}: {branch} does not open: {e}"));
+    let branch = SafeBranch::found(branch).unwrap();
+    let (read, taken) = project.take_branch(&branch, schema).unwrap_or_else(|e| panic!("{what}: {branch:?} does not open: {e}"));
+    if project.current_branch() == branch {
+        project.move_to_branch(branch.clone(), taken);
+    }
+    let branch = branch.stored();
     archforge_notations::NOTATIONS.session_from_rows(&read, ids(1 << 50)).unwrap_or_else(|e| panic!("{what}: {branch} does not open: {e}"));
     assert!(rows.is_none_or(|rows| sorted(&read) == sorted(rows)), "{what}: {branch} has other rows");
     assert_eq!(keys(project, branch).len(), wanted_keys(project, schema, branch), "{what}: {branch}");
@@ -414,7 +419,7 @@ fn a_question_that_is_not_committed_can_stop_a_merge_until_the_project_is_opened
     let into = |from: &str| format!("asked-{from}");
     let stopped = ["class", "talk", "empty", "made"];
     let on = |x: &Beside, from: &str, does: &dyn Fn(&Project)| {
-        x.project.set_current_branch(SafeBranch::found(&into(from)).unwrap());
+        goes_to(&x.project, SafeBranch::found(&into(from)).unwrap());
         does(&x.project);
         x.project.set_current_branch(SafeBranch::default());
     };
@@ -494,7 +499,6 @@ fn what_a_reset_or_a_stash_leaves_of_unsaved_work_goes_on_the_next_opening() {
         x.opens("main", Some(&x.first), &format!("{command:?}"));
         assert!(!of_sequences(&x) && !x.project.has_unsaved().unwrap(), "{command:?}: the table is gone, and nothing is unsaved");
         x.opens("main", Some(&x.first), &format!("{command:?}, opened once more"));
-        x.project.prepare_model(&x.schema).unwrap();
         x.project.write_model(&x.schema, &work).unwrap();
         assert!(x.project.commit("Saved").unwrap());
         x.opens("main", Some(&work), &format!("{command:?}, done again and saved"));
@@ -566,7 +570,6 @@ fn the_copies_of_a_project_with_unsaved_work_do_not_merge_beside_it() {
         let goes_on = |path: &Path, saves: Edit, unsaved: Option<Edit>, from: u64| {
             let project = Project::open(&env.dolt, &env.opts(), path).unwrap();
             opens(&project, &schema, "main", Some(&begun), "copied");
-            project.prepare_model(&schema).unwrap();
             let mut rows = edited(&schema, &begun, &[saves], from);
             project.write_model(&schema, &rows).unwrap();
             assert!(project.commit("A version").unwrap());
@@ -679,6 +682,7 @@ fn work_saved_on_the_command_line_after_a_merge_has_a_way_back() {
             let talks: BTreeMap<String, u32> = x.talk_of("later").into_iter().collect();
             let on_top = more.then(|| ("On top".to_string(), 1));
             assert_eq!(talks, [("A question".to_string(), 0)].into_iter().chain(on_top).collect(), "{what}");
+            goes_to(&x.project, SafeBranch::default());
             assert!(x.project.commit("Saved in Archforge").unwrap(), "{what}: the foreign keys are saved");
         }
         let before = state_of(&x.project, "main");

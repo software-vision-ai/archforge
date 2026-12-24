@@ -4,6 +4,8 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
+use mysql::prelude::Queryable;
+
 use super::Moment;
 
 type Act = Box<dyn FnOnce() + Send>;
@@ -35,4 +37,42 @@ pub(super) fn reached(path: &Path, moment: Moment) {
     if let Some(act) = act {
         act();
     }
+}
+
+/// What becomes of a write whose answer is lost.
+pub enum Unheard {
+    /// It arrives.
+    Arrives,
+    /// It never does.
+    Goes,
+    /// It is still on its way: [`on_its_way`] gives the connection it goes over, with its transaction open.
+    /// The write that sent it has this one instead.
+    OnItsWay(Box<mysql::Conn>),
+}
+
+static UNHEARD: Mutex<BTreeMap<PathBuf, Unheard>> = Mutex::new(BTreeMap::new());
+static ON_ITS_WAY: Mutex<BTreeMap<PathBuf, mysql::Conn>> = Mutex::new(BTreeMap::new());
+
+/// Loses the answer to the next statement that finishes a write in the project at `path`.
+pub fn lose_the_answer(path: &Path, how: Unheard) {
+    UNHEARD.lock().unwrap_or_else(PoisonError::into_inner).insert(named(path), how);
+}
+
+/// The connection of the write that is [`Unheard::OnItsWay`] in the project at `path`.
+pub fn on_its_way(path: &Path) -> Option<mysql::Conn> {
+    ON_ITS_WAY.lock().unwrap_or_else(PoisonError::into_inner).remove(&named(path))
+}
+
+pub(super) fn answer(path: &Path, c: &mut mysql::Conn, last: &str) -> Option<mysql::Error> {
+    let path = named(path);
+    let how = UNHEARD.lock().unwrap_or_else(PoisonError::into_inner).remove(&path)?;
+    match how {
+        Unheard::Arrives => _ = c.query_drop(last).map_err(|e| log::warn!("it was refused: {e}")),
+        Unheard::Goes => {}
+        Unheard::OnItsWay(other) => {
+            let own = std::mem::replace(c, *other);
+            ON_ITS_WAY.lock().unwrap_or_else(PoisonError::into_inner).insert(path, own);
+        }
+    }
+    Some(mysql::Error::IoError(std::io::ErrorKind::TimedOut.into()))
 }

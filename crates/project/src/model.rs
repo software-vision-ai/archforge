@@ -30,8 +30,8 @@ use crate::VersionReader;
 use crate::branch_name::SafeBranch;
 use crate::chat::{head, is_chat_table, is_commit};
 use crate::held::{ForeignKey, Kept, OWNER};
-use crate::outside::{Moment, Taken, at, in_transaction, prints};
-use crate::saving::{AfterFailure, Author, SaveFailure, Saved, after_failed_commit, reply_lost};
+use crate::outside::{Moment, Prints, Seen, Taken, at, finish, prints, see, unheard};
+use crate::saving::{After, AfterFailure, Author, SaveFailure, Saved, after_failed_commit, reply_lost};
 use crate::sessions::{Session, Sessions};
 use crate::writing::{BATCH, RowKey, Target};
 use crate::{DATABASE, Error, Project, held, judge, work};
@@ -451,7 +451,7 @@ impl Project {
     /// rows for the screen are read after this, never before.
     pub fn prepare_model(&self, schema: &ModelSchema) -> Result<(), Error> {
         let branch = self.current_branch();
-        let mut c = self.prepare_on(self.connection_to(&branch)?, &branch, schema)?;
+        let mut c = self.prepare_on(self.settled(&branch)?, &branch, schema)?;
         let taken = self.taken_on(&mut c, &branch, schema)?;
         self.go_by(taken);
         Ok(())
@@ -544,7 +544,7 @@ impl Project {
     /// exactly these rows on screen ([`Project::move_to_branch`]).
     pub fn take_branch(&self, branch: &SafeBranch, schema: &ModelSchema) -> Result<(Rows, Taken), Error> {
         self.check_branch_settings(branch)?;
-        let mut c = self.prepare_on(self.connection_to(branch)?, branch, schema)?;
+        let mut c = self.prepare_on(self.settled(branch)?, branch, schema)?;
         let taken = self.taken_on(&mut c, branch, schema)?;
         let rows = self.version_reader().read_rows(&mut c, &mut *self.connection_to(branch)?, schema, None)?;
         // A table was missing and is there now.
@@ -641,17 +641,17 @@ impl Project {
     /// Nothing is written over what something else changed since the project last read or wrote it: that is
     /// [`Error::ChangedOutside`].
     pub fn write_model(&self, schema: &ModelSchema, rows: &Rows) -> Result<(), Error> {
-        self.write_over(&mut *self.model_connection()?, schema, rows, true)
+        self.write_over(&mut self.settled(&self.current_branch())?, schema, rows, true)
     }
 
     /// [`Project::write_model`] over `c`, so to the branch `c` is on, which was only just made: nothing is
     /// known of it, and there is nothing in it to write over.
-    pub(crate) fn write_model_on(&self, c: &mut mysql::Conn, schema: &ModelSchema, rows: &Rows) -> Result<(), Error> {
+    pub(crate) fn write_model_on(&self, c: &mut Session, schema: &ModelSchema, rows: &Rows) -> Result<(), Error> {
         self.write_over(c, schema, rows, false)
     }
 
     /// Writes `rows` over `c`, and `looks` first whether the branch holds what the project goes by.
-    fn write_over(&self, c: &mut mysql::Conn, schema: &ModelSchema, rows: &Rows, looks: bool) -> Result<(), Error> {
+    fn write_over(&self, c: &mut Session, schema: &ModelSchema, rows: &Rows, looks: bool) -> Result<(), Error> {
         if rows.tables.len() != schema.tables.len() || rows.junctions.len() != schema.lists.len() {
             return Err(Error::Damaged { path: self.path().to_path_buf(), why: "the rows do not match the model's tables".into() });
         }
@@ -672,10 +672,14 @@ impl Project {
                 made.push(table);
                 Ok(())
             });
-            written = making.and_then(|()| {
+            written = self.heard(c, making).and_then(|()| {
                 at(self.path(), Moment::TablesMade);
                 self.write_once(c, schema, rows, &held, looks)
             });
+        }
+        // Without an answer nothing is asked: what is left is for the next write to see.
+        if written.as_ref().is_err_and(unheard) {
+            return written.map(|_| ());
         }
         let checked = c.query_drop("SET foreign_key_checks = 1").map_err(sql("cannot finish writing the model"));
         let written = match written {
@@ -684,7 +688,7 @@ impl Project {
             Ok(Wrote::Lacks(_)) => Err(Error::ChangedOutside),
             // The database refuses the whole write when it does not go with what came in meanwhile, in words
             // of its own. A look says whether that was why.
-            Err(e @ Error::Sql { source: mysql::Error::MySqlError(_), .. }) if looks => in_transaction(c, |c| self.look(c)).and(Err(e)),
+            Err(e @ Error::Sql { .. }) if looks => self.transaction(c, |c| self.look(c)).and(Err(e)),
             Err(e) => Err(e),
         };
         if let Err(e) = self.take_away_made(c, &made) {
@@ -697,8 +701,8 @@ impl Project {
     /// made first and writes nothing. A table first used since the last version, and used no more, goes
     /// with it, so that an edit and its undo leave no change. One the last version has stays, so the list of
     /// the tables in use only grows from version to version.
-    fn write_once(&self, c: &mut mysql::Conn, schema: &ModelSchema, rows: &Rows, held: &held::Held, looks: bool) -> Result<Wrote, Error> {
-        in_transaction(c, |c| {
+    fn write_once(&self, c: &mut Session, schema: &ModelSchema, rows: &Rows, held: &held::Held, looks: bool) -> Result<Wrote, Error> {
+        self.transaction(c, |c| {
             if looks {
                 self.look(c)?;
             }
@@ -732,14 +736,21 @@ impl Project {
             c.query_drop("SET foreign_key_checks = 0").map_err(sql("cannot start writing the model"))?;
             let filled = recorded.iter().map(String::as_str).filter(|table| shapes.contains_key(*table)).collect();
             self.write_rows(c, schema, rows, held, &filled, (&new, &going))?;
-            let now = prints(c)?;
+            let written = prints(c)?;
+            let now = |before: Taken| Taken { prints: written, ..before };
             at(self.path(), Moment::RowsWritten);
             // Taking tables away ends the transaction, with all that is in it. So it comes last and is one
             // statement, which is refused as a whole when somebody put a row into one of them.
             let last = if going.is_empty() { "COMMIT".to_string() } else { format!("DROP TABLE `{}`", going.join("`, `")) };
-            c.query_drop(last).map_err(sql("cannot finish writing the model"))?;
-            if looks {
-                self.wrote(now);
+            match finish(self.path(), c, &last) {
+                Ok(()) if looks => self.wrote(now(self.taken()?)),
+                Ok(()) => {}
+                Err(e) => {
+                    if looks && reply_lost(&e) {
+                        self.may_have_written(now(self.taken()?));
+                    }
+                    return Err(sql("cannot finish writing the model")(e));
+                }
             }
             Ok(Wrote::All)
         })
@@ -747,11 +758,11 @@ impl Project {
 
     /// Takes away the tables `made` for a write that failed. One that holds a row by now stays: somebody
     /// else has put it there.
-    fn take_away_made(&self, c: &mut mysql::Conn, made: &[&str]) -> Result<(), Error> {
+    fn take_away_made(&self, c: &mut Session, made: &[&str]) -> Result<(), Error> {
         if made.is_empty() {
             return Ok(());
         }
-        in_transaction(c, |c| {
+        self.transaction(c, |c| {
             let mut empty = Vec::new();
             for table in made {
                 if !holds_rows(c, table)? {
@@ -1193,39 +1204,94 @@ impl Project {
         staging: impl FnOnce(&mut mysql::Conn, &[String]) -> Result<(), mysql::Error>,
         commit: impl FnOnce(&mut mysql::Conn) -> Result<(), mysql::Error>,
     ) -> Result<Saved, SaveFailure> {
-        // Everything before the commit fails with the history untouched.
-        let untouched = |error| SaveFailure { error, version: AfterFailure::NoVersion };
         // Taken once: what a failure is judged by is the branch this save was on, wherever the
         // current branch has moved to since.
         let branch = self.current_branch();
-        let mut c = self.connection_to(&branch).map_err(untouched)?;
-        // Whatever an interrupted step left staged is unstaged first, so only the tables changed since
-        // the last version go in, and what is staged and changed no more is not taken for one.
-        unstage(&mut c).map_err(sql("cannot prepare the save")).map_err(untouched)?;
-        let tables = unsaved_tables(&mut c, self.path()).map_err(untouched)?;
-        if tables.is_empty() {
-            self.changes_saved();
-            return Ok(Saved::NothingNew);
-        }
-        // What a save that fails leaves staged is no change of its own (`unsaved_tables`), and the
-        // next one unstages it first.
-        staging(&mut c, &tables).map_err(sql("cannot prepare the save")).map_err(untouched)?;
-        let before = head(&mut c).ok();
-        match commit(&mut c) {
-            Ok(()) => {
-                self.changes_saved();
-                Ok(Saved::Version { hash: head(&mut c).ok() })
-            }
-            Err(source) => {
-                // On a connection of its own: the failure may have been this one's.
-                let after = self.connection_to(&branch).ok().and_then(|mut fresh| head(&mut fresh).ok());
-                let version = after_failed_commit(before.as_deref(), after.as_deref(), reply_lost(&source));
-                if matches!(version, AfterFailure::Version(_)) {
-                    self.changes_saved();
+        // What the save looked at, once there is a commit to make.
+        let mut before = None;
+        let made = self.settled(&branch).and_then(|mut c| {
+            self.transaction(&mut c, |c| {
+                self.look(c)?;
+                at(self.path(), Moment::SaveLooked);
+                // Whatever an interrupted step left staged is unstaged first, so only the tables changed
+                // since the last version go in, and what is staged and changed no more is not taken for one.
+                unstage(c).map_err(sql("cannot prepare the save"))?;
+                // That ends the transaction, with what came in by then (measured on 2.9.0).
+                c.query_drop("START TRANSACTION").map_err(sql("cannot prepare the save"))?;
+                let seen = self.look(c)?;
+                at(self.path(), Moment::SaveUnstaged);
+                let tables = unsaved_tables(c, self.path())?;
+                at(self.path(), Moment::SaveListed);
+                if tables.is_empty() {
+                    // Nothing stays staged either.
+                    c.query_drop("COMMIT").map_err(sql("cannot prepare the save"))?;
+                    return Ok(());
                 }
-                Err(SaveFailure { error: sql("cannot save the project")(source), version })
+                staging(c, &tables).map_err(sql("cannot prepare the save"))?;
+                at(self.path(), Moment::SaveStaged);
+                before = Some(seen);
+                commit(c).map_err(sql("cannot save the project"))?;
+                at(self.path(), Moment::VersionMade);
+                Ok(())
+            })
+        });
+        match (made, before) {
+            (Ok(()), Some(before)) => self.version_made(&branch, before.prints),
+            (Ok(()), None) => {
+                self.changes_saved();
+                Ok(Saved::NothingNew)
             }
+            (Err(error), Some(before)) => Err(self.version_not_made(&branch, before, error)),
+            // Everything before the commit fails with the history untouched.
+            (Err(error), None) => Err(SaveFailure { error, version: AfterFailure::NoVersion }),
         }
+    }
+
+    /// After a save of `work` made a version on `branch`: it is saved only when that version holds exactly
+    /// the work, as Dolt puts what came in since the save looked into it too.
+    fn version_made(&self, branch: &SafeBranch, work: Prints) -> Result<Saved, SaveFailure> {
+        let unread = |error| SaveFailure { error, version: AfterFailure::CannotTell };
+        let newest = |mut c: Session| head(&mut *c).map_err(|why| Error::Damaged { path: self.path().to_path_buf(), why });
+        let hash = self.connection_to(branch).and_then(newest).map_err(unread)?;
+        match self.prints_of(&hash) {
+            Ok(held) if held == work => {
+                self.saved_as(&hash, &work);
+                Ok(Saved::Version { hash })
+            }
+            Ok(_) | Err(Error::ChangedOutside) => Err(SaveFailure { error: Error::ChangedOutside, version: AfterFailure::Version(hash) }),
+            Err(error) => Err(unread(error)),
+        }
+    }
+
+    /// After the commit of a save on `branch` failed with `error`: what is there now, over a connection of
+    /// its own, says whether it made a version, and whether something came in from outside `before` it.
+    fn version_not_made(&self, branch: &SafeBranch, before: Seen, error: Error) -> SaveFailure {
+        let lost = unheard(&error);
+        let looked = self.settled(branch).and_then(|mut c| {
+            self.transaction(&mut c, |c| {
+                let seen = see(c)?;
+                Ok((seen, !unsaved_tables(c, self.path())?.is_empty()))
+            })
+        });
+        let (found, error) = match looked {
+            Ok((seen, unsaved)) => {
+                let own = !seen.merging && seen.prints == before.prints;
+                (Some(After { head: seen.head, own, unsaved }), if own { error } else { Error::ChangedOutside })
+            }
+            Err(Error::ChangedOutside) => (None, Error::ChangedOutside),
+            Err(_) => (None, error),
+        };
+        let version = after_failed_commit(&before.head, found, lost);
+        if let AfterFailure::Version(hash) = &version {
+            self.saved_as(hash, &before.prints);
+        }
+        SaveFailure { error, version }
+    }
+
+    /// The version `hash` holds the work of the project, which is `work`.
+    fn saved_as(&self, hash: &str, work: &Prints) {
+        self.changes_saved();
+        self.rests_on(hash, work);
     }
 
     /// The messages of the newest `limit` commits of the project, newest first.
@@ -1261,7 +1327,7 @@ impl Project {
         c.query_drop("CALL DOLT_RESET('--hard')").map_err(sql("cannot put the project back to its last save"))?;
         c.query_drop("CALL DOLT_CLEAN()").map_err(sql("cannot remove the tables made since the last save"))?;
         // A project never saved has no table of the model any more: opening it makes them.
-        self.go_by(in_transaction(&mut c, prints).ok().map(Taken::of));
+        self.go_by(self.transaction(&mut c, see).ok().map(|seen| Taken { prints: seen.prints, version: seen.head }));
         self.chats_after_discard(&mut c, now);
         Ok(())
     }

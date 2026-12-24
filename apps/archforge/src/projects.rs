@@ -2658,7 +2658,7 @@ fn commit(inner: &Inner, target: &Path, description: Option<String>, by: &SavedB
     let message = description.unwrap_or_else(|| format!("Saved {}", now()));
     match lock(&inner.open).iter().find(|p| p.path() == target) {
         Some(project) => match project.save_version(&message, &author) {
-            Ok(archforge_project::Saved::Version { hash }) => Ok(Saved::Version { hash }),
+            Ok(archforge_project::Saved::Version { hash }) => Ok(Saved::Version { hash: Some(hash) }),
             Ok(archforge_project::Saved::NothingNew) => Ok(Saved::NothingNew),
             Err(failure) => Err(commit_error(failure)),
         },

@@ -334,11 +334,13 @@ impl Project {
     }
 
     /// Points every later connection at `branch`, and nothing more: the caller has already done
-    /// what leaving one branch for another takes. Nothing is known of the branch until
+    /// what leaving one branch for another takes. Nothing is known of another branch until
     /// [`Project::prepare_model`], so until then nothing is written to it.
     pub fn set_current_branch(&self, branch: SafeBranch) {
-        self.point_at(branch);
-        self.go_by(None);
+        if self.current_branch() != branch {
+            self.point_at(branch);
+            self.go_by(None);
+        }
     }
 
     /// Points every later connection at `branch`.

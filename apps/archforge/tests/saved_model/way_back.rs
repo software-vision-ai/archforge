@@ -727,7 +727,10 @@ fn a_merge_as_the_manual_has_it_leaves_unsaved_work_where_it_is() {
         assert_eq!(ALL.map(|branch| t.state(branch)), before, "on {on}: nothing is merged");
         assert_eq!(t.opening(), "", "on {on}");
 
-        t.in_archforge(|p| assert!(p.commit("Saved in Archforge").unwrap()));
+        t.in_archforge(|p| {
+            p.prepare_model(t.schema).unwrap();
+            assert!(p.commit("Saved in Archforge").unwrap());
+        });
         t.goes(&manual.merge);
         assert_eq!([t.state(ALL[1]), t.state(ALL[2])], before[1..], "on {on}: the other branches");
         let classes = t.asks("main", "SELECT name FROM uml_class AS OF 'HEAD' WHERE name IN ('Ours', 'Theirs') ORDER BY name");

@@ -1025,9 +1025,11 @@ fn a_lost_reply_is_read_back_from_the_branch_the_save_started_on() {
         main.exec_drop("CALL DOLT_BRANCH(?)", (branch,)).unwrap();
         on_branch(&project, branch).query_drop("CREATE TABLE sketch_extra (id INT PRIMARY KEY)").unwrap();
     }
+    let schema = schema();
     let lost = || mysql::Error::IoError(std::io::ErrorKind::TimedOut.into());
     let found = |name: &str| SafeBranch::found(name).unwrap();
     project.set_current_branch(found("landed"));
+    project.prepare_model(&schema).unwrap();
     let landed = project
         .save_with(|c| {
             let done = c.query_drop("CALL DOLT_COMMIT('-m', 'Kept', '--author', 'T <t@t>')");
@@ -1039,6 +1041,7 @@ fn a_lost_reply_is_read_back_from_the_branch_the_save_started_on() {
     assert_eq!(landed.version, AfterFailure::Version(newest));
 
     project.set_current_branch(found("gone"));
+    project.prepare_model(&schema).unwrap();
     let unknown = project
         .save_with(|_| {
             project.set_current_branch(found("main"));
