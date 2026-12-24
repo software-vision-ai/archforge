@@ -104,6 +104,7 @@ pub(crate) fn keep(shell: &mut Shell) {
         } else {
             tr("{why} You are still on {branch} and your work is unchanged.")
         };
+        shell.failures += 1;
         s.confirm.failure = Some((refused, fmt(&template, &[("why", &why), ("branch", &s.confirm.from)])));
     }
     match due(shell, &s.path, s.ended_on) {
@@ -185,7 +186,7 @@ fn card(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, window: Rect, title: 
     paint.galley(pos2(left + inset, top + inset), head, ink.into());
     let place = Rect::from_min_size(pos2(left + inset, text_top), vec2(wrap, text_height));
     if whole::scrolls(text.size().y, text_height) {
-        whole::scrolled(ui, place, (place.min, text, body_ink), ("switch-ask", &body), true);
+        whole::scrolled(ui, place, (place.min, text, body_ink), ("switch-ask", shell.failures, &body), true);
     } else {
         whole::selectable(ui, (place.min, text, body_ink), "switch-ask");
     }

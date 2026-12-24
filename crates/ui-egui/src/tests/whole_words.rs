@@ -9,11 +9,13 @@ use crate::close_ask::Ask;
 fn why() -> String {
     let hash = "0123456789abcdefghijklmnopqrstuv";
     let kept: Vec<String> = ["aaaaaaaa", "bbbbbbbb", "cccccccc"].iter().map(|k| format!("dolt branch kept-{k} {hash}")).collect();
+    let goes = [hash; 12].join(", ");
     format!(
         "two branches in it were merged after they had merged each other before, and both had changed Order, Customer and others. The merge \
          may have lost something. If you take it back, 12 versions and unsaved work since then go with it. The manual says how to keep \
-         them. To take it back, run these commands in the project's database folder, in this order:\n{}\ndolt --branch=\"Contact details\" \
-         reset --hard {hash}\nThat takes the branch back to before the merge {hash}.\nThen go on with one of these branches and make there \
+         them. To take it back, run these commands in the project's database folder, in this order. Run them one at a time, and stop when one \
+         reports an error.\n{}\ndolt --branch=\"Contact details\" reset --hard {hash}\nThat takes the branch back to before the merge \
+         {hash}.\nWhat goes with it: {goes}.\nThen go on with one of these branches and make there \
          again what only the others have. Do not merge them with each other again.",
         kept.join("\n")
     )
@@ -240,6 +242,55 @@ fn a_refused_branch_or_switch_is_read_whole_in_its_dialog() {
             assert!(h.state().ask.is_none(), "{theme:?} {size:?}: its button is in the window");
         }
     });
+}
+
+/// A switch, a new branch and a step that fail once more with the same words are said from the first
+/// row again, wherever the words were scrolled to before.
+#[test]
+fn what_fails_once_more_is_said_from_its_first_row() {
+    let starts = |h: &Harness<'static, Shell>, end: &str, case: &str| {
+        let (all, through) = laid_out(h, end).unwrap_or_else(|| panic!("{case}: {:?}", painted(h)));
+        (all.top() - through.top()).abs() < 24.0 && all.bottom() > through.bottom()
+    };
+    let to_the_end = |h: &mut Harness<'static, Shell>, end: &str, case: &str| {
+        assert!(starts(h, end, case), "{case}: the first time");
+        let (all, through) = laid_out(h, end).unwrap();
+        wheel(h, all.intersect(through).center(), -20_000.0);
+        assert!(!starts(h, end, case), "{case}: scrolled");
+    };
+    let size = egui::vec2(900.0, 420.0);
+    let (mut h, host, _) = work_and_earlier();
+    h.set_size(size);
+    *host.branch_now.lock().unwrap() = Some("main".to_string());
+    for again in [false, true] {
+        h.state_mut().ask_switch_branch("elsewhere".to_string()).unwrap();
+        h.run_steps(2);
+        click_id(&mut h, "switch-ask.switch");
+        h.run_steps(4);
+        host.switches.lock().unwrap().remove(0).check.send(Err(why().into())).unwrap();
+        h.run_steps(4);
+        to_the_end(&mut h, "your work is unchanged.", &format!("a switch, again {again}"));
+        click_id(&mut h, "switch-ask.close");
+        h.run_steps(2);
+    }
+
+    let (mut h, host) = branches::naming(ThemeKind::Light, "Fresh");
+    h.set_size(size);
+    h.run_steps(2);
+    for again in [false, true] {
+        branches::create(&mut h, &host);
+        host.branch_makes.lock().unwrap().remove(0).1.send(Err(crate::BranchRefused::Failed(why()))).unwrap();
+        h.run_steps(4);
+        to_the_end(&mut h, END, &format!("a new branch, again {again}"));
+    }
+
+    let (mut h, _host) = saving_harness(Some(commerce()), None);
+    h.set_size(size);
+    for again in [false, true] {
+        h.state_mut().canvas.say_refused_step(Some(why()));
+        h.run_steps(3);
+        to_the_end(&mut h, END, &format!("a step, again {again}"));
+    }
 }
 
 /// Home's card: a command is copied with three clicks, and a part of the words with a drag over them.

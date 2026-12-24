@@ -986,9 +986,11 @@ pub struct Shell {
     /// Why the last folder pick showed no picker, for Home and the status bar; gone with
     /// the next pick that shows one and with the next opening the person asks for.
     pub picker_error: Option<String>,
-    /// Counts the openings and folder picks that failed, so Home says each anew, from its first
-    /// row, though its words are those of the one before.
+    /// Counts the openings, folder picks, switches and changes of a branch that failed, so each is said
+    /// anew, from its first row, though its words are those of the one before.
     failures: u64,
+    /// In the last frame, where the card over the centre's foot had words that scroll (`workspace`).
+    card_scrolls: Option<egui::Rect>,
     /// The folder pick asked of the host and not yet answered, with what it is for: one at a time.
     picking: Option<(Pick, std::sync::mpsc::Receiver<Picked>)>,
     /// The Models explorer's own state: folds, filter, a name being typed, the dialogs.
@@ -1115,6 +1117,7 @@ impl Shell {
             open_error: None,
             picker_error: None,
             failures: 0,
+            card_scrolls: None,
             picking: None,
             explorer: explorer::State::default(),
             diagrams: diagrams::State::default(),

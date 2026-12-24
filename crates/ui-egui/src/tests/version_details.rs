@@ -435,6 +435,40 @@ fn the_keys_scroll_the_changed_items() {
     });
 }
 
+/// The wheel over the card that says why another project did not open scrolls its words, and not the
+/// changed items under it as well; beside the card it scrolls the items.
+#[test]
+fn the_wheel_over_a_card_leaves_the_changed_items_under_it() {
+    in_both(|h, host| {
+        let without = rows_now(h);
+        (0..40).for_each(|i| add_schema(h, &format!("s{i}")));
+        let with = rows_now(h);
+        list_still(h);
+        host.reads.lock().unwrap().clear();
+        opened(h, "c3");
+        answer(host, "c2", Ok(with));
+        answer(host, "c3", Ok(without));
+        settled(h);
+        let words = (0..40).map(|n| format!("line {n}")).collect::<Vec<_>>().join("\n");
+        h.state_mut().open_error = Some(words);
+        h.run_steps(3);
+        let offset = |h: &Harness<'static, Shell>| h.state().versions.details.as_ref().unwrap().scroll.offset;
+        let card = rect_of(h, "workspace.notice");
+        // Every card of the list is as wide as it, and the card lies over the last of those in sight.
+        let under = |h: &Harness<'static, Shell>| {
+            let ids = ids(h).into_iter().filter(|i| i.starts_with("workspace.version-details.change."));
+            ids.map(|id| rect_of(h, &id)).any(|row| row.contains(card.center()))
+        };
+        assert!(under(h), "an item is under the card");
+        for by in [-200.0, -20_000.0, 20_000.0] {
+            super::wheel(h, card.center(), by);
+            assert_eq!(offset(h), 0.0, "the items stay, the wheel by {by}");
+        }
+        super::wheel(h, egui::pos2(card.center().x, card.top() - 30.0), -200.0);
+        assert!(offset(h) > 0.0, "beside the card they scroll");
+    });
+}
+
 /// The Models tree's keys go with it: once the versions show instead, a version's changed items
 /// scroll with the arrows and Page Down, whether the rail was tapped with its press and release in
 /// one frame, clicked by a screen reader or View ▸ Versions chosen; none presses on the tree's

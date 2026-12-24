@@ -211,6 +211,7 @@ pub(crate) fn frame(shell: &mut Shell, ctx: &egui::Context) {
             }
         }
         Err(refused) => {
+            shell.failures += 1;
             if let Some(Ask::Branch { naming, .. }) = shell.ask.as_mut() {
                 // The field takes the keyboard back, so the name can be changed at once.
                 // The host settles an unclear rename only when the same one is asked for again, so
@@ -384,7 +385,7 @@ fn card(
     let at = Rect::from_min_size(pos2(left, y), vec2(inner.min(hint.size().x), hint_height));
     let _ = control(shell, ui, "branch-ask.hint", "status", at, false).accessible_name(said.as_str());
     if whole::scrolls(hint.size().y, hint_height) {
-        whole::scrolled(ui, at.with_max_x(left + inner), (at.min, hint, ink), ("branch-ask", &said), true);
+        whole::scrolled(ui, at.with_max_x(left + inner), (at.min, hint, ink), ("branch-ask", shell.failures, &said), true);
     } else {
         whole::selectable(ui, (at.min, hint, ink), "branch-ask");
     }

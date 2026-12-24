@@ -210,12 +210,12 @@ impl Notice {
     }
 
     /// Whether the words are taller than the card has room for.
-    fn scrolls(&self) -> bool {
+    pub(crate) fn scrolls(&self) -> bool {
         self.card.scrolls()
     }
 
     /// The card inside its border: where words that scroll are seen, and where the wheel is theirs.
-    fn inside(&self) -> Rect {
+    pub(crate) fn inside(&self) -> Rect {
         Rect::from_min_size(self.at, self.card.size).shrink(1.0)
     }
 

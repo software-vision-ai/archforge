@@ -165,7 +165,14 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
             explorer(shell, ui, &p, r);
             resize(shell, ui, &p, r, body, "workspace.explorer.resize", true);
         }
+        // Over a card whose words scroll the wheel is theirs: a list under it, which is drawn first and
+        // reads the wheel by the pointer's place, gets none.
+        let over_card = shell.card_scrolls.take().is_some_and(|card| ui.rect_contains_pointer(card));
+        let wheel = over_card.then(|| ui.input_mut(|i| std::mem::take(&mut i.smooth_scroll_delta)));
         centre(shell, ui, &p, cols.centre, &mut held);
+        if let Some(wheel) = wheel {
+            ui.input_mut(|i| i.smooth_scroll_delta = wheel);
+        }
         // A deleted conversation's toast with Undo, at the centre's foot (AR-217).
         crate::chat_delete::toast(shell, ui, &p, cols.centre);
         // What closed as it was drawn took the frame's Escape, if there was one: a draft in Properties
@@ -598,6 +605,7 @@ fn cut_short(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, words: 
     }
     let over = Rect::from_min_max(r.min, pos2(r.right(), (r.bottom() - crate::canvas::refused_foot(shell) + crate::home::GAP).max(r.top())));
     let notice = crate::home::Notice::laid_out(ui.painter(), p, words, over);
+    shell.card_scrolls = notice.scrolls().then(|| notice.inside());
     // Page Up and Page Down belong to what has the keyboard, when something has, and Escape to the canvas.
     let keys = ui.memory(|m| m.focused().is_none());
     if notice.show(shell, ui, p, ["workspace.notice", "workspace.notice.close"], (keys, false)) {

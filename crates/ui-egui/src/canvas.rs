@@ -215,7 +215,7 @@ fn refused_toast(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) {
     if refusal.scrolls() {
         // Page Up and Page Down belong to what has the keyboard, when something has.
         let keys = ui.memory(|m| m.focused().is_none());
-        whole::scrolled(ui, card.shrink(1.0), (at.min, refusal.text, p.text), ("workspace.canvas.notice", &words), keys);
+        whole::scrolled(ui, card.shrink(1.0), (at.min, refusal.text, p.text), ("workspace.canvas.notice", shell.canvas.refused_steps, &words), keys);
     } else {
         ui.painter().galley(at.min, refusal.text, p.text.into());
     }
