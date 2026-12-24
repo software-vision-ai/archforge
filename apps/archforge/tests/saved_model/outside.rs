@@ -10,7 +10,7 @@ use archforge_project::{
     lose_the_answer, meanwhile, on_its_way,
 };
 
-use super::beside::{id_in, known, talk_on};
+use super::beside::{asked, id_in, known, talk_on, talked};
 use super::crossed::{BY, branch, edited, save};
 use super::judging::{dolt, typed};
 use super::merging::{crowd, sorted};
@@ -67,6 +67,7 @@ impl Open {
     fn with_only_a_conversation(&self) {
         branch(&self.project, "asked", "main");
         self.project.set_current_branch(SafeBranch::typed("asked").unwrap());
+        self.project.prepare_model(&self.schema).unwrap();
         talk_on(&self.project, "Asked there");
         self.project.commit_chats().unwrap();
         self.project.set_current_branch(SafeBranch::default());
@@ -588,39 +589,75 @@ fn a_save_whose_answer_was_lost_counts_only_with_the_work_alone_in_it() {
     }
 }
 
-/// A conversation is kept without a word of the merge somebody has begun: while it is not finished the
-/// conversation waits, and once it is, the next chat commit takes it. Neither that nor any other chat
-/// commit is a change from outside.
+/// While a merge somebody began is not finished, no conversation starts or goes on: it would be gone when that
+/// merge is given up. What a running answer still writes goes on. It is not kept as a version, which would finish
+/// the merge, but waits: once the merge is finished the next chat commit takes it, and with a merge that is given
+/// up it goes, as the manual says. Neither chat commit is a change from outside.
 #[test]
 fn a_conversation_waits_for_a_merge_that_is_not_finished() {
-    let x = Open::new("Conversations");
-    let begun = "SELECT CONCAT_WS(' ', is_merging, HASHOF('HEAD')) FROM dolt_merge_status";
-    let stands = || x.project.first_on_branch("main", begun).unwrap();
-    let waits = || state_of(&x.project, "main").iter().any(|line| line.starts_with("chat"));
-    talk_on(&x.project, "Before");
-    x.project.commit_chats().unwrap();
-    assert!(!waits() && !x.noticed(), "a conversation kept is no change from outside");
-    let first = head_of(&x.project);
-    x.other().run(merge_begun()).unwrap();
-    let before = stands();
-    assert_eq!(before, format!("1 {first}"));
+    let keys = archforge_secrets::MemoryStore::new();
+    let now = || timestamp(1_761_670_900);
+    for finished in [true, false] {
+        let x = Open::new(if finished { "Finished" } else { "Given up" });
+        let begun = "SELECT CONCAT_WS(' ', is_merging, HASHOF('HEAD')) FROM dolt_merge_status";
+        let stands = || x.project.first_on_branch("main", begun).unwrap();
+        let waits = || state_of(&x.project, "main").iter().any(|line| line.starts_with("chat"));
+        let rerun =
+            || archforge_project::Rerun { turn: id_in("Before", 1), model: "a model".into(), allow_changes: false, question: None, now: now() };
+        talk_on(&x.project, "Before");
+        x.project.commit_chats().unwrap();
+        assert!(!waits() && !x.noticed(), "a conversation kept is no change from outside");
+        let first = head_of(&x.project);
+        x.other().run(merge_begun()).unwrap();
+        let before = stands();
+        assert_eq!(before, format!("1 {first}"));
 
-    talk_on(&x.project, "Beside");
-    assert!(matches!(x.project.commit_chats(), Err(Error::MergeUnfinished { .. })));
-    x.project.rename_chat(id_in("Beside", 0), "Renamed", &timestamp(1_761_670_900), &archforge_secrets::MemoryStore::new()).unwrap();
-    assert!(x.project.delete_chat(id_in("Before", 0)).is_err());
-    assert_eq!(stands(), before, "the merge is as it was");
-    assert!(waits(), "and the conversation waits");
-    assert_eq!(x.project.list_chats().unwrap().len(), 2, "nothing of it is lost");
+        let refused = |answer: Result<(), Error>, what: &str| assert!(matches!(answer, Err(Error::ChangedOutside)), "{what}: {answer:?}");
+        refused(talked(&x.project, "Beside"), "a new conversation");
+        refused(asked(&x.project, "Before", 3).map(|_| ()), "a new question");
+        let reply = archforge_project::NewReply {
+            id: id_in("Before", 5),
+            turn: id_in("Before", 1),
+            body: "An answer".into(),
+            complete: false,
+            shortened: false,
+            now: now(),
+        };
+        x.project.append_reply(&reply).unwrap();
+        let error = archforge_project::TurnError::Network;
+        let end = archforge_project::TurnEnd {
+            turn: id_in("Before", 1),
+            outcome: archforge_project::TurnOutcome::Failed,
+            error: Some(error),
+            now: now(),
+            changes: None,
+        };
+        x.project.end_turn(&end).unwrap();
+        refused(x.project.rerun_turn(&rerun(), &keys), "a repeated question");
+        assert!(matches!(x.project.commit_chats(), Err(Error::MergeUnfinished { .. })));
+        x.project.rename_chat(id_in("Before", 0), "Renamed", &now(), &keys).unwrap();
+        assert!(x.project.delete_chat(id_in("Before", 0)).is_err());
+        assert_eq!(stands(), before, "the merge is as it was");
+        assert!(waits(), "and the conversation waits");
+        let written = || (x.project.list_chats().unwrap().len(), x.project.load_chat(id_in("Before", 0)).unwrap().messages.len());
+        assert_eq!(written(), (1, 2), "the question and its answer");
 
-    x.other().run("CALL DOLT_COMMIT('-m', 'Merged')").unwrap();
-    assert!(x.project.commit_chats().unwrap() || !waits());
-    assert!(!waits());
-    x.project.prepare_model(&x.schema).unwrap();
-    assert!(sorted(&x.holds()) == sorted(&x.side), "the person's merge has all of theirs");
-    talk_on(&x.project, "After");
-    x.project.commit_chats().unwrap();
-    assert!(!waits() && !x.noticed());
+        x.other().run(if finished { "CALL DOLT_COMMIT('-m', 'Merged')" } else { "CALL DOLT_MERGE('--abort')" }).unwrap();
+        if finished {
+            refused(talked(&x.project, "Beside"), "a new conversation above the merge");
+            assert!(x.project.commit_chats().unwrap() || !waits());
+            x.project.prepare_model(&x.schema).unwrap();
+            assert!(sorted(&x.holds()) == sorted(&x.side), "the person's merge has all of theirs");
+            assert_eq!(written(), (1, 2), "nothing of it is lost");
+            x.project.rerun_turn(&rerun(), &keys).unwrap();
+        } else {
+            assert_eq!(written(), (1, 1), "what came in after the merge began is gone with it");
+        }
+        assert!(!waits() || finished);
+        talk_on(&x.project, "After");
+        x.project.commit_chats().unwrap();
+        assert!(!waits() && !x.noticed());
+    }
 }
 
 /// A merge somebody begins on the new branch while it is made refuses it. The refusal names that branch, not

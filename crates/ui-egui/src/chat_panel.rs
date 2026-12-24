@@ -606,6 +606,7 @@ pub fn refusal_text(r: &Refusal) -> String {
         Refusal::BranchChanged => {
             fmt(&tr("This conversation could not be saved: {why}"), &[("why", &tr("the branch changed while it was on its way"))])
         }
+        Refusal::ChangedOutside => fmt(&tr("This conversation could not be saved: {why}"), &[("why", &crate::WriteError::ChangedOutside.words())]),
     }
 }
 

@@ -48,6 +48,42 @@ fn whole_in_rows(h: &Harness<'static, Shell>, words: &str) -> bool {
         .any(|c| matches!(&c.shape, egui::Shape::Text(t) if t.galley.text() == words && !t.galley.elided && t.galley.rows.len() > 1))
 }
 
+/// Chat asks nothing beside a change from outside, neither first nor later nor again. The question stays in its
+/// field, or its bubble, and the panel says why with the reason a save has. It goes once the change is taken back.
+#[test]
+fn a_question_beside_a_change_from_outside_stays_in_its_field() {
+    use crate::chat::{ChatEvent, FailureKind, TurnEnd};
+    let why = format!("This conversation could not be saved: {STOPPED} {NEXT}");
+    in_both_appearances(|theme| {
+        let (mut h, rig) = chat_harness(theme, true);
+        let changed = |yes: bool| rig.store.outside.store(yes, SeqCst);
+        for (sent, question) in ["Which classes have no description yet?", "How many are there?"].into_iter().enumerate() {
+            changed(true);
+            ask_in_chat(&mut h, question);
+            assert_eq!(h.state().chat_panel.draft, question, "{theme:?}: it stays");
+            assert!(painted_has(&h, &why), "{theme:?}: {:?}", painted(&h));
+            assert_eq!(chat_calls(&rig).1, sent, "{theme:?}: nothing reached the agent");
+            changed(false);
+            h.state_mut().chat_panel.draft.clear();
+            ask_in_chat(&mut h, question);
+            assert!(h.state().chat_panel.draft.is_empty() && !painted_has(&h, &why), "{theme:?}: {:?}", painted(&h));
+            let last = question.starts_with("How");
+            let end = if last { failed_turn(FailureKind::Other) } else { ChatEvent::TurnEnded(TurnEnd::Completed) };
+            chat_event(&mut h, &rig, end);
+        }
+        changed(true);
+        let calls = chat_calls(&rig);
+        click_id(&mut h, "workspace.chat.turn.2.retry");
+        h.run();
+        assert!(painted_has(&h, &why), "{theme:?}: {:?}", painted(&h));
+        assert_eq!((chat_calls(&rig), painted_times(&h, "How many are there?")), (calls, 1), "{theme:?}: it stays in its bubble");
+        changed(false);
+        click_id(&mut h, "workspace.chat.turn.2.retry");
+        h.run();
+        assert!(!painted_has(&h, &why) && chat_calls(&rig).1 == calls.1 + 1, "{theme:?}: {:?}", painted(&h));
+    });
+}
+
 /// Both lines stand in the status bar for as long as the host says so, whatever else is said there, and no
 /// longer. A save that finds the change leaves the work unsaved, and an agent that asked for it is told why.
 #[test]

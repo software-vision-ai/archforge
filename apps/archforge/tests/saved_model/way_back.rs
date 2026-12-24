@@ -750,6 +750,7 @@ fn a_merge_as_the_manual_has_it_leaves_unsaved_work_where_it_is() {
 fn a_merge_given_up_as_the_manual_has_it_leaves_every_branch_as_it_was() {
     let manual = of_the_manual();
     let made = |x: &Crossed| {
+        goes_to(&x.project, SafeBranch::default());
         talk(&x.project, "A question");
         x.branch("contact-details", "main");
         for (branch, name) in [("contact-details", "Theirs"), ("main", "Ours")] {
@@ -757,7 +758,10 @@ fn a_merge_given_up_as_the_manual_has_it_leaves_every_branch_as_it_was() {
         }
     };
     in_a_terminal("Conflict", made, &ALL[1..], |t, on, _| {
-        t.in_archforge(|p| ask(p, "A question"));
+        t.in_archforge(|p| {
+            goes_to(p, SafeBranch::default());
+            ask(p, "A question");
+        });
         let before = ALL.map(|branch| t.state(branch));
         assert!(before[0].contains("chat"), "{}", before[0]);
         let (well, said) = t.types(&manual.merge);
@@ -822,7 +826,10 @@ fn what_the_message_names_can_be_read_on_later_as_the_manual_says() {
             assert!(p.commit("Saved after it").unwrap());
         });
         let after = t.asks("main", "SELECT HASHOF('HEAD')");
-        t.in_archforge(|p| talk_on(p, "My question"));
+        t.in_archforge(|p| {
+            goes_to(p, SafeBranch::default());
+            talk_on(p, "My question");
+        });
         let on_top = t.asks("contact-details", "SELECT HASHOF('HEAD')");
 
         let said = t.opening();

@@ -773,6 +773,19 @@ impl Projects {
         generation_of(&self.inner, path)
     }
 
+    /// Tells the window, as [`looked`] does, whether a job on the conversations of `path` that looks first found
+    /// the project as Archforge left it. While work waits to be written, only a write says that it is again.
+    pub fn looker(&self, path: &Path) -> impl Fn(bool) + Send + use<> {
+        let (inner, path) = (self.inner.clone(), path.to_path_buf());
+        move |as_left| {
+            if !as_left {
+                looked::<()>(&inner, &path, Err(&archforge_project::Error::ChangedOutside));
+            } else if !lock(&inner.writing).get(&path).is_some_and(|state| state.pending) {
+                looked(&inner, &path, Ok(()));
+            }
+        }
+    }
+
     /// Runs `job` on the writer against the open project at `path`, or says why there is none, after
     /// every job sent before it, and answers with what it gives; nothing when the writer stopped.
     /// `generation` is the project's when the job was asked for.
@@ -3966,6 +3979,64 @@ mod tests {
         assert_eq!(made(3), "Chat 1", "and starts its numbering again");
         assert!(matches!(switch_to(host, &path, "main"), Ok(Switched::Moved(_))));
         assert_eq!((listed(), made(4)), (2, "Chat 3".to_string()), "main keeps its own");
+    }
+
+    /// A conversation neither starts nor goes on beside a change from outside, and the window is told of it as when a
+    /// write finds it. What a running answer writes goes on. Once the change is taken back a question goes through
+    /// and the window hears that too, but not while work still waits: only its write tells.
+    #[test]
+    fn a_question_beside_a_change_from_outside_is_refused_and_told() {
+        use archforge_ui_egui::ai_agents::Provider;
+        use archforge_ui_egui::chat::FailureKind;
+        use archforge_ui_egui::chat_store::{Answer, ChatStore, Outcome, Refusal, Write};
+        let sandbox = Sandbox::new(Some(Box::new(archforge_secrets::MemoryStore::new())));
+        let (host, path) = (&sandbox.host, sandbox.project());
+        let chats = crate::chats::Chats::new(host.clone(), sandbox.agents.clone().unwrap());
+        let does = |write: Write| chats.write(&path, write).recv_timeout(Duration::from_secs(60)).unwrap();
+        let run = |statement: &str| lock(&host.inner.open)[0].run_on_branch("main", statement).unwrap();
+        let id = |n: u8| archforge_mof::Uuid::v7(1_762_400_000_000, [n; 10]);
+        let now = 1_762_437_731;
+        let create = |n: u8| Write::Create { chat: id(n), title: "T".into(), provider: Provider::Claude, model: "m".into(), skip: Vec::new(), now };
+        let ask = |n: u8| Write::Ask {
+            chat: id(1),
+            turn: id(n),
+            question: id(n + 1),
+            text: "Q".into(),
+            chips: Vec::new(),
+            model: "m".into(),
+            allow_changes: false,
+            now,
+        };
+        let rerun = || Write::Rerun { turn: id(10), model: "m".into(), allow_changes: false, question: None, now };
+        host.write(&path, model("a"));
+        assert_eq!(saved(host, &path), Ok(true));
+        assert!(matches!(does(create(1)), Ok(Answer::Created { .. })));
+        assert_eq!(does(ask(10)), Ok(Answer::Asked { number: 1 }));
+        let outside = |pending: bool| Writing { pending, error: Some(WriteError::ChangedOutside) };
+
+        run("UPDATE er_schema SET name = 'By hand' WHERE name = 'a'");
+        assert_eq!(does(Write::Reply { id: id(20), turn: id(10), text: "So far".into(), complete: false, shortened: false, now }), Ok(Answer::Done));
+        let error = Some(FailureKind::Network);
+        assert_eq!(does(Write::End { turn: id(10), outcome: Outcome::Failed, error, changes: None, now }), Ok(Answer::Done));
+        assert_eq!(host.writing(&path), Writing::default(), "nothing has looked yet");
+        for (what, write) in [("a conversation", create(2)), ("a question", ask(30)), ("a repeated question", rerun())] {
+            assert_eq!(does(write), Err(Refusal::ChangedOutside), "{what}");
+            assert_eq!(host.writing(&path), outside(false), "{what}");
+        }
+        assert_eq!(does(Write::Model { chat: id(1), model: "n".into(), now }), Ok(Answer::Done));
+        assert_eq!(host.writing(&path), outside(false), "what does not look says nothing of it");
+        run("UPDATE er_schema SET name = 'a' WHERE name = 'By hand'");
+        assert_eq!(does(rerun()), Ok(Answer::Done));
+        assert_eq!(host.writing(&path), Writing::default(), "it is taken back");
+
+        run("UPDATE er_schema SET name = 'By hand' WHERE name = 'a'");
+        host.write(&path, model("b"));
+        assert!(host.flush_for_test(&path).is_err());
+        run("UPDATE er_schema SET name = 'a' WHERE name = 'By hand'");
+        assert!(matches!(does(create(3)), Ok(Answer::Created { .. })));
+        assert_eq!(host.writing(&path), outside(true), "the work waits for a write");
+        assert_eq!(saved(host, &path), Ok(true));
+        assert_eq!((host.writing(&path), work(host)), (Writing::default(), model("b")));
     }
 
     /// An answer read across a switch is dropped; the same read with no switch answers.

@@ -1042,8 +1042,8 @@ impl Project {
 
     /// Makes a conversation, with the chat tables when it is the project's first, and commits it.
     /// Refused when its title holds one of the API keys in `keys` (it is made from the first
-    /// question), the project holds [`limits::CHATS_PER_PROJECT`] already or another conversation
-    /// has the same origin.
+    /// question), something else changed the project ([`Error::ChangedOutside`]), it holds
+    /// [`limits::CHATS_PER_PROJECT`] already or another conversation has the same origin.
     pub fn create_chat(&self, new: &NewChat, keys: &dyn SecretStore) -> Result<(), Error> {
         no_key(keys, &new.title)?;
         line("the conversation's origin", &new.origin, ORIGIN_CHARS)?;
@@ -1053,6 +1053,7 @@ impl Project {
             return Err(value("who started the conversation", format!("it is not 0 to {CREATED_BY_CHARS} printable characters")));
         }
         time(&new.now)?;
+        self.check_outside()?;
         let mut c = self.model_connection()?;
         self.chat_shapes(&mut c)?;
         for def in &TABLES {
@@ -1091,8 +1092,13 @@ impl Project {
     /// Starts a turn with its question and context chips, before the runtime gets the text, so a
     /// crash cannot lose a question that was sent; gives the turn's number. Refused, with nothing
     /// written, when the question is longer than [`limits::QUESTION_BYTES`], holds one of the API
-    /// keys in `keys` (compared exactly), the conversation is full, or a turn of it still runs.
+    /// keys in `keys` (compared exactly), something else changed the project
+    /// ([`Error::ChangedOutside`]), the conversation is full, or a turn of it still runs.
     /// Committed with the turn's end.
+    ///
+    /// A question beside a change from outside would be gone with an unfinished merge that is given up, and
+    /// would be in the way when a new branch with the work is merged back. What a running turn writes is not
+    /// refused.
     pub fn start_turn(&self, turn: &NewTurn, question: &NewQuestion, keys: &dyn SecretStore) -> Result<u32, Error> {
         if question.body.len() > QUESTION_BYTES {
             return Err(Error::TooLarge { what: "a question", size: question.body.len(), max: QUESTION_BYTES, unit: "bytes" });
@@ -1101,6 +1107,7 @@ impl Project {
         line("the model", &turn.model, MODEL_CHARS)?;
         time(&turn.now)?;
         let (chips, cut) = anchors(&question.anchors, true)?;
+        self.check_outside()?;
         let missing = || Error::ChatMissing { what: "conversation", id: turn.chat.to_string() };
         let mut c = self.chat_connection(missing)?;
         let mut tx = c.start_transaction(mysql::TxOpts::default()).map_err(sql("cannot start writing the conversations"))?;
@@ -1147,7 +1154,8 @@ impl Project {
     /// question replaces the stored one and its context chips, so the question is stored once
     /// however often it is sent. What the failed attempt left in the timeline stays as it was.
     /// Refused, with nothing written, when the question is longer than [`limits::QUESTION_BYTES`]
-    /// or holds one of the API keys in `keys`, when the turn did not fail, is not its
+    /// or holds one of the API keys in `keys`, when something else changed the project
+    /// ([`Error::ChangedOutside`]), when the turn did not fail, is not its
     /// conversation's last, or changed the model (running it again could make those changes a
     /// second time). Committed with the turn's end.
     pub fn rerun_turn(&self, rerun: &Rerun, keys: &dyn SecretStore) -> Result<(), Error> {
@@ -1163,6 +1171,7 @@ impl Project {
         };
         line("the model", &rerun.model, MODEL_CHARS)?;
         time(&rerun.now)?;
+        self.check_outside()?;
         let missing = || Error::ChatMissing { what: "turn", id: rerun.turn.to_string() };
         let mut c = self.chat_connection(missing)?;
         let mut tx = c.start_transaction(mysql::TxOpts::default()).map_err(sql("cannot start writing the conversations"))?;

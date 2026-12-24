@@ -414,6 +414,7 @@ fn the_format_is_raised_on_the_branch_in_use() {
     other.query_drop("UPDATE settings SET `value` = '2' WHERE `key` = 'format'").unwrap();
     other.query_drop("CALL DOLT_COMMIT('-am', 'format 2')").unwrap();
     p.set_current_branch(archforge_project::SafeBranch::found("other").unwrap());
+    p.prepare_model(&schema()).unwrap();
     one_turn(&p, 1, "Chat 1", 0);
     let raised: String = other.query_first("SELECT `value` FROM settings WHERE `key` = 'format'").unwrap().unwrap();
     assert_eq!(raised, "3");
@@ -442,6 +443,7 @@ fn a_failed_save_is_judged_on_the_branch_it_started_on() {
     c.query_drop("CREATE TABLE sketch_extra (id INT PRIMARY KEY)").unwrap();
     let edited = SafeBranch::found("edited").unwrap();
     p.set_current_branch(edited.clone());
+    p.prepare_model(&schema()).unwrap();
     p.set_change_states(&[(id(2), ChangeState::Undone)], &at(3)).unwrap();
     let failed = p
         .save_with(|_| {
@@ -450,6 +452,7 @@ fn a_failed_save_is_judged_on_the_branch_it_started_on() {
         })
         .unwrap_err();
     assert_eq!(failed.version, AfterFailure::NoVersion, "{}", failed.error);
+    assert!(failed.error.to_string().contains("refused"), "it got as far as the commit: {}", failed.error);
     p.set_current_branch(edited);
     p.prepare_model(&schema()).unwrap();
     p.discard(&at(4)).unwrap();

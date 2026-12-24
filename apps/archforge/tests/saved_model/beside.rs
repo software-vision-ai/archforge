@@ -66,7 +66,7 @@ impl Beside {
 
     /// Starts a conversation called `title` on `branch`, which Archforge commits.
     fn talks(&self, branch: &str, title: &str) {
-        self.project.set_current_branch(SafeBranch::found(branch).unwrap());
+        goes_to(&self.project, SafeBranch::found(branch).unwrap());
         talk(&self.project, title);
         self.project.set_current_branch(SafeBranch::default());
     }
@@ -113,6 +113,11 @@ pub(super) fn id_in(title: &str, n: u8) -> Uuid {
 
 /// Starts a conversation called `title` on the current branch, which Archforge commits.
 pub(super) fn talk(project: &Project, title: &str) {
+    talked(project, title).unwrap();
+}
+
+/// What the project answers to [`talk`].
+pub(super) fn talked(project: &Project, title: &str) -> Result<(), archforge_project::Error> {
     let chat = archforge_project::NewChat {
         id: id_in(title, 0),
         origin: title.into(),
@@ -122,16 +127,21 @@ pub(super) fn talk(project: &Project, title: &str) {
         created_by: "test".into(),
         now: timestamp(1_761_670_800),
     };
-    project.create_chat(&chat, &archforge_secrets::MemoryStore::new()).unwrap();
+    project.create_chat(&chat, &archforge_secrets::MemoryStore::new())
 }
 
 /// Asks the conversation called `title` its title. Archforge commits a question with its answer, so this
 /// is what it leaves when it ends while the answer is written.
 pub(super) fn ask(project: &Project, title: &str) {
+    asked(project, title, 1).unwrap();
+}
+
+/// What the project answers to [`ask`], for the question `n`, which is odd.
+pub(super) fn asked(project: &Project, title: &str, n: u8) -> Result<u32, archforge_project::Error> {
     let now = timestamp(1_761_670_860);
-    let turn = archforge_project::NewTurn { id: id_in(title, 1), chat: id_in(title, 0), model: "a model".into(), allow_changes: false, now };
-    let question = archforge_project::NewQuestion { id: id_in(title, 2), body: title.into(), anchors: Vec::new() };
-    project.start_turn(&turn, &question, &archforge_secrets::MemoryStore::new()).unwrap();
+    let turn = archforge_project::NewTurn { id: id_in(title, n), chat: id_in(title, 0), model: "a model".into(), allow_changes: false, now };
+    let question = archforge_project::NewQuestion { id: id_in(title, n + 1), body: title.into(), anchors: Vec::new() };
+    project.start_turn(&turn, &question, &archforge_secrets::MemoryStore::new())
 }
 
 /// The foreign keys on `branch`, each with its table.
@@ -409,6 +419,7 @@ fn a_question_that_is_not_committed_can_stop_a_merge_until_the_project_is_opened
     save(&x.project, &x.schema, "class", &theirs);
     x.talks("talk", "Another");
     x.project.run_on_branch("empty", &format!("CALL DOLT_COMMIT({BY}, '--allow-empty', '-m', 'Nothing')")).unwrap();
+    goes_to(&x.project, SafeBranch::default());
     talk(&x.project, "A question");
     branch(&x.project, "same", "main");
     save(&x.project, &x.schema, "same", &theirs);
@@ -648,6 +659,7 @@ fn work_saved_on_the_command_line_after_a_merge_has_a_way_back() {
                 }
             });
             if more {
+                goes_to(&x.project, SafeBranch::default());
                 talk_on(&x.project, "On top");
             }
             // As many times as the message comes: once for each merge since.
