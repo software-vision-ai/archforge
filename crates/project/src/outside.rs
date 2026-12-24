@@ -115,6 +115,8 @@ pub enum Moment {
     BackLooked,
     /// It has gone back, and removes the tables made since the last save next.
     WentBack,
+    /// A new branch is made, with the work in it, and gets its first version next.
+    BranchFilled,
 }
 
 /// Lets a test act at `moment` in the project at `path`. Nothing happens here otherwise.
@@ -178,23 +180,25 @@ pub(crate) struct Stands {
     pub(crate) merging: bool,
     /// Its newest version.
     pub(crate) head: String,
+    /// Its name.
+    pub(crate) branch: String,
 }
 
 /// Where the branch `c` is on stands.
 pub(crate) fn stands(c: &mut impl Queryable) -> Result<Stands, Error> {
     let at: Option<mysql::Row> = c
-        .query_first("SELECT CAST(is_merging AS SIGNED), LEFT(CAST(HASHOF('HEAD') AS CHAR), 64) FROM dolt_merge_status")
+        .query_first(
+            "SELECT CAST(is_merging AS SIGNED), LEFT(CAST(HASHOF('HEAD') AS CHAR), 64), CAST(ACTIVE_BRANCH() AS CHAR) FROM dolt_merge_status",
+        )
         .map_err(sql("cannot look at the branch"))?;
-    let at = at.and_then(|row| Some((row.get_opt::<i64, usize>(0)?.ok()?, row.get_opt::<String, usize>(1)?.ok()?)));
-    let Some((merging, head)) = at.filter(|(_, head)| is_commit(head)) else {
-        return Err(Error::MergesUnchecked { why: "whether a merge is unfinished cannot be read".into() });
-    };
-    Ok(Stands { merging: merging != 0, head })
+    let text = |row: &mysql::Row, n: usize| row.get_opt::<String, usize>(n)?.ok();
+    let at = at.and_then(|row| Some(Stands { merging: row.get_opt::<i64, usize>(0)?.ok()? != 0, head: text(&row, 1)?, branch: text(&row, 2)? }));
+    at.filter(|at| is_commit(&at.head)).ok_or_else(|| Error::MergesUnchecked { why: "whether a merge is unfinished cannot be read".into() })
 }
 
 /// Looks at the branch `c` is on, in the transaction `c` has begun.
 pub(crate) fn see(c: &mut impl Queryable) -> Result<Seen, Error> {
-    let Stands { merging, head } = stands(c)?;
+    let Stands { merging, head, .. } = stands(c)?;
     Ok(Seen { prints: prints(c)?, merging, head })
 }
 

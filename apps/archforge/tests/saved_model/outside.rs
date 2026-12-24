@@ -623,6 +623,23 @@ fn a_conversation_waits_for_a_merge_that_is_not_finished() {
     assert!(!waits() && !x.noticed());
 }
 
+/// A merge somebody begins on the new branch while it is made refuses it. The refusal names that branch, not
+/// the one the project is on, and the new one goes again.
+#[test]
+fn a_merge_begun_on_a_branch_that_is_made_is_named_there() {
+    let x = Open::new("Begun there");
+    let named = |name: &str| format!("dolt_branches WHERE name = '{name}'");
+    let mut there = x.other();
+    meanwhile(x.project.path(), Moment::BranchFilled, move || {
+        there.run("CALL DOLT_CHECKOUT('made')").unwrap();
+        there.run(merge_begun()).unwrap();
+    });
+    let refused = x.made("made", None).unwrap_err().to_string();
+    let said = Error::MergeUnfinished { branch: "made".into() }.to_string();
+    assert!(refused.contains(&said) && !refused.contains("main"), "{refused}");
+    assert_eq!((x.count(&named("made")), x.count(&named("main"))), (0, 1));
+}
+
 /// Don't save throws nothing away beside a change from outside, whenever it came in before the project goes
 /// back: neither what came in nor the work, and the tables made since the last save stay too. Without one it
 /// goes back to that save, and that is no change from outside, also when its answer is lost.

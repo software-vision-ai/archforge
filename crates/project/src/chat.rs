@@ -949,8 +949,9 @@ impl Project {
     /// commit that fails leaves the transaction to be rolled back: the rows and the commit land together or
     /// not at all.
     fn chat_commit_in(&self, c: &mut impl Queryable, message: &str) -> Result<bool, Error> {
-        if stands(c)?.merging {
-            return Err(Error::MergeUnfinished { branch: self.current_branch().stored().to_string() });
+        let at = stands(c)?;
+        if at.merging {
+            return Err(Error::MergeUnfinished { branch: at.branch });
         }
         let changed = changed_tables(c, self.path())?;
         let mut tables: Vec<String> = changed.iter().filter(|name| is_chat_table(name)).cloned().collect();

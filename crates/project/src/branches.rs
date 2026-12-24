@@ -10,7 +10,7 @@ use crate::branch_name::{SafeBranch, UnsafeBranch};
 use crate::chat::is_commit;
 use crate::creation::{self, BranchStore, CreationRecord, CreationRecovery, Found};
 use crate::model::{ModelSchema, database_connection, database_name, sql, unsaved_tables};
-use crate::outside::{Prints, Taken};
+use crate::outside::{Moment, Prints, Taken, at};
 #[cfg(feature = "testing")]
 use crate::sessions::Watch;
 use crate::sessions::{Hold, Session};
@@ -844,6 +844,7 @@ impl Project {
         watch(CreationStep::RemoveConversations)?;
         self.empty_chats(&mut c).map_err(failed(CreationStep::RemoveConversations))?;
         watch(CreationStep::ChatCommit)?;
+        at(self.path(), Moment::BranchFilled);
         self.commit_new_branch(&mut c).map_err(failed(CreationStep::ChatCommit))?;
         watch(CreationStep::RemoveRecord)?;
         creation::remove_seen_gone(self.path()).map_err(failed(CreationStep::RemoveRecord))
