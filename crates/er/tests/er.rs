@@ -1707,8 +1707,8 @@ fn a_many_to_many_relationship_of_an_entity_with_itself_resolves_beside_it() {
 }
 
 /// The constraint the Unique checkbox makes is the same one on every branch that ticks it, whatever
-/// ids the branch gives otherwise, and the same again once unticked and ticked. Where that constraint
-/// was given another column by hand, the checkbox makes a second one, the same on every branch too.
+/// ids the branch gives otherwise, and the same again once unticked and ticked. Given another column
+/// by hand that constraint goes on under a new id, and the checkbox makes the first one again.
 #[test]
 fn the_unique_checkbox_makes_the_same_constraint_on_every_branch() {
     let made = |others: usize| {
@@ -1731,8 +1731,10 @@ fn the_unique_checkbox_makes_the_same_constraint_on_every_branch() {
         let wider = json!({ "unique": first[0], "columns": [email, sm.key], "name": "", "nulls_distinct": true });
         round_trip(&mut s, "er.unique.set", &wider);
         let both = tick(&mut s, true);
-        assert!(both.len() == 2 && both[0] == first[0] && both[1] != first[0], "{both:?}");
+        assert!(both.len() == 2 && both[0] != first[0] && both[1] == first[0], "{both:?}");
         all_rules_hold(s.doc());
+        // The constraint with the other column is a new one of the branch's own.
+        found.last_mut().unwrap().remove(0);
         found
     };
     assert_eq!(made(0), made(3));

@@ -142,6 +142,106 @@ fn a_model_with_every_element_kind_comes_back_from_its_rows_identical() {
     assert!(rules::problems(reopened.doc()).is_empty(), "{:?}", rules::problems(reopened.doc()));
 }
 
+/// The constraint a column's flag made stands for that column alone. Given other columns it goes on
+/// under a new id, which the command gives: with its description, in its place among the table's
+/// constraints, and with everything that referred to it. Undo gives the rows it had, redo the new
+/// ones. Another name, another setting and the same column keep the id, and the flag gives the first
+/// id again.
+#[test]
+fn a_flags_constraint_given_other_columns_goes_on_under_a_new_id() {
+    let mut s = session_alone("Shop", ids()).unwrap();
+    let shop = run(&mut s, "er.schema.add", json!({ "name": "shop" }));
+    let customer = run(&mut s, "er.entity.add", json!({ "schema": shop, "name": "Customer" }));
+    let order = run(&mut s, "er.entity.add", json!({ "schema": shop, "name": "Order" }));
+    let column = |s: &mut Session, name: &str| run(s, "er.attribute.add", json!({ "entity": customer, "name": name, "type": "TEXT" }));
+    let [email, region, number] = ["email", "region", "number"].map(|name| column(&mut s, name));
+    let flag = |s: &mut Session, on: bool| {
+        run(s, "er.attribute.set-flags", json!({ "attribute": email, "primary_key": false, "nullable": "yes", "unique": on }));
+        let e = s.doc().by_uuid(Uuid::parse(&email).unwrap()).unwrap();
+        rules::unique_on(s.doc(), e).into_iter().map(|u| s.doc().uuid(u).unwrap().to_string()).collect::<Vec<_>>()
+    };
+    run(&mut s, "er.unique.add", json!({ "entity": customer, "columns": [region], "name": "uq_first" }));
+    let first = flag(&mut s, true).pop().unwrap();
+    run(&mut s, "er.unique.add", json!({ "entity": customer, "columns": [number], "name": "uq_last" }));
+    run(&mut s, "er.foreign-key.add", json!({ "entity": order, "key": first }));
+    run(&mut s, "element.describe", json!({ "element": first, "text": "One account for each address." }));
+    // What the shared core puts around it, where another element comes before and after it.
+    let (tables, junctions) = (tables(), junctions());
+    let mut st =
+        rows::restore_into_empty(store(other_ids()).unwrap(), &rows::snapshot(s.doc(), &tables, &junctions).unwrap(), &tables, &junctions).unwrap();
+    let obj = |st: &Store, id: &str| st.by_uuid(Uuid::parse(id).unwrap()).unwrap();
+    let (u, [before, after]) = (obj(&st, &first), [&region, &number].map(|id| obj(&st, id)));
+    let model = st.alive().find(|o| st.class_of(*o).unwrap() == archforge_core::MODEL).unwrap();
+    let comment = st.create(archforge_core::COMMENT).unwrap();
+    st.push(model, archforge_core::model::COMMENT, Value::Ref(comment)).unwrap();
+    let tag = st.create(archforge_core::TAG).unwrap();
+    st.push(model, archforge_core::model::TAG, Value::Ref(tag)).unwrap();
+    for o in [before, u, after] {
+        st.push(comment, archforge_core::comment::ANNOTATED_ELEMENT, Value::Ref(o)).unwrap();
+        st.push(tag, archforge_core::tag::ELEMENT, Value::Ref(o)).unwrap();
+    }
+    archforge_core::link(&mut st, model, archforge_core::LinkKind::Persistence, u, before, None).unwrap();
+    archforge_core::link(&mut st, model, archforge_core::LinkKind::Persistence, after, u, None).unwrap();
+    let skill = st.create(archforge_core::SKILL).unwrap();
+    st.set(skill, archforge_core::skill::SUBJECT, Value::Ref(u)).unwrap();
+    st.push(model, archforge_core::model::SKILL, Value::Ref(skill)).unwrap();
+    let mut s = Session::with_view(registry().unwrap(), st, 1, Options::default(), archforge_diagram::ProjectView::new(ALONE));
+
+    let rows_of = |s: &Session| rows::snapshot(s.doc(), &tables, &junctions).unwrap();
+    let set = |s: &mut Session, u: &str, columns: Json, name: &str, distinct: bool| {
+        run(s, "er.unique.set", json!({ "unique": u, "columns": columns, "name": name, "nulls_distinct": distinct }))
+    };
+    for (name, distinct) in [("uq_email", true), ("", false), ("", true)] {
+        assert_eq!(set(&mut s, &first, json!([email]), name, distinct), first, "{name:?} and {distinct} keep the id");
+    }
+    let (was, shown) = (rows_of(&s), picture(s.doc()));
+    s.execute("view.select", &json!({ "ids": [first] })).unwrap();
+    let own = set(&mut s, &first, json!([email, number]), "uq_email", true);
+    assert_ne!(own, first);
+    let now = picture(s.doc());
+    let (first_id, own_id) = (Uuid::parse(&first).unwrap(), Uuid::parse(&own).unwrap());
+    assert!(!now.contains_key(&first_id), "the constraint is there once");
+    // Beside the constraint itself and the foreign key, which has another column, all is as before with
+    // the new id in place of the old one.
+    let renamed = |values: &Vec<(String, Vec<String>)>| -> Vec<(String, Vec<String>)> {
+        values.iter().map(|(p, vs)| (p.clone(), vs.iter().map(|v| v.replace(&first, &own)).collect())).collect()
+    };
+    let mut referring = 0;
+    for (id, (class, container, values)) in &shown {
+        if *id == first_id || class == "ForeignKey" || *id == Uuid::parse(&order).unwrap() {
+            continue;
+        }
+        referring += usize::from(renamed(values) != *values);
+        assert_eq!(now.get(id), Some(&(class.clone(), container.clone(), renamed(values))), "{class}");
+    }
+    assert_eq!(referring, 6, "the table, the comment, the tag, both links and the skill");
+    let value = |of: &Uuid, prop: &str| now[of].2.iter().find(|(p, _)| p == prop).unwrap().1.clone();
+    assert_eq!(value(&own_id, "description"), [r#"Str("One account for each address.")"#]);
+    assert_eq!(value(&own_id, "column"), [&email, &number].map(|id| format!("ref {id}")));
+    let key = now.iter().find(|(_, (class, ..))| class == "ForeignKey").unwrap().0;
+    assert_eq!(value(key, "references"), [format!("ref {own}")]);
+    assert_eq!(s.view().selection, [obj(s.doc(), &own)], "it stays selected");
+    assert!(rules::problems(s.doc()).is_empty(), "{:?}", rules::problems(s.doc()));
+    let changed = rows_of(&s);
+    s.undo().unwrap();
+    assert_eq!(rows_of(&s), was, "undo gives the rows it had");
+    s.redo().unwrap();
+    assert_eq!(rows_of(&s), changed);
+
+    // It is a constraint of its own now, whatever its columns, and the flag gives the first one again.
+    assert_eq!(set(&mut s, &own, json!([number, email]), "uq_email", true), own);
+    let flag = |s: &mut Session, on: bool| {
+        run(s, "er.attribute.set-flags", json!({ "attribute": email, "primary_key": false, "nullable": "yes", "unique": on }));
+        let e = obj(s.doc(), &email);
+        rules::unique_on(s.doc(), e).into_iter().map(|u| s.doc().uuid(u).unwrap().to_string()).collect::<Vec<_>>()
+    };
+    assert_eq!(flag(&mut s, true).as_slice(), std::slice::from_ref(&first));
+    let again = set(&mut s, &first, json!([region, email]), "", true);
+    assert!(again != first && again != own, "each such constraint has an id of its own");
+    assert_eq!(flag(&mut s, true), [first]);
+    assert!(rules::problems(s.doc()).is_empty(), "{:?}", rules::problems(s.doc()));
+}
+
 /// Rows built on another thread from a copy are the rows of the moment of the copy: edits after it,
 /// one of them taken back, never reach them.
 #[test]

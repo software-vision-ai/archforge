@@ -4,6 +4,7 @@
 
 use archforge_diagram::{DIAGRAM, EDGE};
 use archforge_er::{ENTITY, RELATIONSHIP, UNIQUE_CONSTRAINT};
+use archforge_mof::digest::Digest;
 use archforge_uml::{CLASS, EXTENSION, MODEL};
 
 use super::*;
@@ -55,6 +56,17 @@ fn extends(e: &Do, stereotype: &str, metaclasses: &[&str]) -> Edit {
 
 fn unique(e: &Do, column: &str, unique: bool) -> Edit {
     ("er.attribute.set-flags", json!({ "attribute": e.id(column), "primary_key": false, "nullable": "auto", "unique": unique }))
+}
+
+/// The id the flag of `column` gives its constraint, which the step fixes.
+fn flagged(e: &Do, column: &str) -> Json {
+    let column = Uuid::parse(e.id(column).as_str().unwrap()).unwrap();
+    json!(Digest::of("er unique").with(&column.0).element().to_string())
+}
+
+/// Gives the constraint `of` the `columns` and the `name`; it is `$given` from then on.
+fn constraint(e: &Do, of: Json, columns: &[&str], name: &str) -> Edit {
+    ("er.unique.set", json!({ "unique": of, "columns": e.ids(columns), "name": name, "nulls_distinct": true, "as": "given" }))
 }
 
 fn collapse(e: &Do, table: &str) -> Edit {
@@ -174,6 +186,57 @@ fn the_same_step_on_two_branches_makes_one_thing() {
         ("88 a relationship resolved under no name on both", vec![], [resolved(""), resolved("")], Want::Refused("model_claim")),
     ]);
     hold("same-step", &all, &pairs);
+}
+
+/// 108 to 110 and 113: an id fixed by a step stands for what the step acts on. The constraint a
+/// column's flag made goes on under a new id once it is given other columns, so what one branch made
+/// anew by the flag never meets the other's constraint over several columns under one id.
+#[test]
+fn a_flags_constraint_given_other_columns_is_another_one_on_every_branch() {
+    let all = unused();
+    let e = Do(&all.1);
+    let on = |yes: bool| unique(&e, "mail", yes);
+    let removed = |what: Json| ("element.remove", json!({ "ids": [what] }));
+    let set = |of: Json, columns: &[&str], name: &str| constraint(&e, of, columns, name);
+    let flags = || flagged(&e, "mail");
+    let widened = || set(flags(), &["mail", "phone"], "");
+    let given = || json!("$given");
+    let there = |n: usize| Want::Count(vec![(UNIQUE_CONSTRAINT, n), (RELATIONSHIP, 3), (EDGE, 2 * 3)]);
+    let was_widened = || vec![on(true), widened()];
+    hold(
+        "flag-columns",
+        &all,
+        &[
+            (
+                "108 removed and set by the flag again / renamed",
+                was_widened(),
+                [vec![removed(given()), save(), on(true)], vec![set(given(), &["mail", "phone"], "other")]],
+                Want::Refused("er_unique_constraint"),
+            ),
+            (
+                "108 removed and set by the flag again / set by the flag",
+                was_widened(),
+                [vec![removed(given()), save(), on(true)], vec![on(true)]],
+                Want::Refused("model_part"),
+            ),
+            ("109 given a column / the flag turned off", vec![on(true)], [vec![widened()], vec![on(false)]], there(1)),
+            ("109 given a column / removed", vec![on(true)], [vec![widened()], vec![removed(flags())]], there(1)),
+            ("110 given a column / given the same", vec![on(true)], [vec![widened()], vec![widened()]], there(2)),
+            ("110 given a column / given another", vec![on(true)], [vec![widened()], vec![set(flags(), &["left key", "mail"], "")]], there(2)),
+            (
+                "113 renamed / the flag set again",
+                vec![on(true)],
+                [vec![set(flags(), &["mail"], "other")], vec![on(false), save(), on(true)]],
+                there(1),
+            ),
+            (
+                "113 renamed / the flag set again, so it stands last",
+                vec![on(true), unique(&e, "phone", true)],
+                [vec![set(flags(), &["mail"], "other")], vec![on(false), save(), on(true)]],
+                there(2),
+            ),
+        ],
+    );
 }
 
 /// 89: an end added to an association of three on one branch while the other places its diamond on one
