@@ -56,8 +56,10 @@ pub use judge::Looked;
 pub use judge::faults::{JudgingFault, fail_judging, judging_goes_well};
 pub use model::{EARLIER_MODELS, MOST_UNKNOWN_KINDS, ModelSchema};
 #[cfg(feature = "testing")]
-pub use outside::faults::{Unheard, lose_the_answer, meanwhile, nothing_meanwhile, on_its_way};
-pub use outside::{Moment, Taken};
+pub use outside::Moment;
+pub use outside::Taken;
+#[cfg(feature = "testing")]
+pub use outside::faults::{Unheard, lose_the_answer, meanwhile, on_its_way};
 pub use saving::{AfterFailure, Author, SaveFailure, Saved, is_version, shown_author};
 pub use time::timestamp;
 pub use versions::{BranchCounts, Version, VersionReader, Versions};

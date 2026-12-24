@@ -18,7 +18,7 @@
 #[cfg(feature = "testing")]
 pub(crate) mod faults;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::{MutexGuard, PoisonError};
 
@@ -64,9 +64,9 @@ pub(crate) struct Known {
     /// What the branch holds instead if a write whose answer was lost has arrived all the same. The next
     /// look that finds either keeps that one.
     or: Option<Taken>,
-    /// The connection such a write went over, on whichever branch. It has to be gone before the next look,
-    /// or the write could arrive after it.
-    unanswered: Option<u32>,
+    /// The connections such writes went over, on whichever branch. All of them have to be gone before the
+    /// next look, or a write could arrive after it.
+    unanswered: BTreeSet<u32>,
 }
 
 /// Where a test acts in the middle of what the project does.
@@ -201,10 +201,10 @@ impl Project {
 
     /// A connection to `branch` to look over, once nothing that had no answer can arrive there any more.
     pub(crate) fn settled(&self, branch: &SafeBranch) -> Result<Session, Error> {
-        let unanswered = self.known().unanswered;
-        if let Some(id) = unanswered {
+        let unanswered = self.known().unanswered.clone();
+        for id in unanswered {
             self.sessions.end(id).map_err(|why| Error::Unanswered { why })?;
-            self.known().unanswered = None;
+            self.known().unanswered.remove(&id);
         }
         self.connection_to(branch)
     }
@@ -214,7 +214,7 @@ impl Project {
     pub(crate) fn heard<T>(&self, c: &mut Session, done: Result<T, Error>) -> Result<T, Error> {
         if done.as_ref().is_err_and(unheard) {
             c.give_up();
-            self.known().unanswered = Some(c.id());
+            self.known().unanswered.insert(c.id());
         }
         done
     }

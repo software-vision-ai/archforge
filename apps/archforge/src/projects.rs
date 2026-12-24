@@ -2002,8 +2002,9 @@ fn differs(found: Result<Vec<Difference>, ClassifyError>) -> Result<bool, Restor
 /// Restores a version of `path` as a new version, on the writer. In this order: what waits is
 /// written; a version holding diagrams of kinds no notation knows is refused, as an opening refuses
 /// it, with nothing more written or made; the version is compared with what is stored, and when
-/// nothing differs nothing more is written or made, each step only while nothing else has changed the project; unsaved work is kept as a version; the version's rows are written in today's
-/// table shape, which leaves `settings` and the conversations as they are; and they are committed.
+/// nothing differs nothing more is written or made; unsaved work is kept as a version; the version's
+/// rows are written in today's table shape, which leaves `settings` and the conversations as they are;
+/// and they are committed. Each of these steps is taken only while nothing else has changed the project.
 ///
 /// The comparison is here, not in the window as step 6 of the design's order has it: this spares
 /// the frame and compares what is really stored, and nothing has been written at this point.
@@ -2019,8 +2020,9 @@ fn differs(found: Result<Vec<Difference>, ClassifyError>) -> Result<bool, Restor
 /// | A change from outside, before the rows | Perhaps the work with that change | Unchanged | [`RestoreError::ChangedOutside`] |
 /// | A change from outside, later | Any of the work, perhaps the restore with that change | Left alone: the work's rows wait | [`RestoreError::ChangedOutside`] |
 ///
-/// A commit that reported a failure but moved `HEAD` has finished, unless its version took in a change from outside. Rows written back are written as
-/// autosave writes them, and wait for the next change if that fails too.
+/// A commit that reported a failure but moved `HEAD` has finished, unless its version took in a change
+/// from outside. Rows written back are written as autosave writes them, and wait for the next change if
+/// that fails too.
 fn restore(
     inner: &Inner,
     path: &Path,

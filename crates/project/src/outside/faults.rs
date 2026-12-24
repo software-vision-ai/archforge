@@ -27,11 +27,6 @@ pub fn meanwhile(path: &Path, moment: Moment, act: impl FnOnce() + Send + 'stati
     to_come().insert((named(path), moment), Box::new(act));
 }
 
-/// Takes back what has not been done; true when there was something.
-pub fn nothing_meanwhile(path: &Path, moment: Moment) -> bool {
-    to_come().remove(&(named(path), moment)).is_some()
-}
-
 pub(super) fn reached(path: &Path, moment: Moment) {
     let act = to_come().remove(&(named(path), moment));
     if let Some(act) = act {

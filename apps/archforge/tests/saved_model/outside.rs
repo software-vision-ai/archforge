@@ -449,8 +449,8 @@ fn a_write_whose_answer_was_lost_is_no_change_from_outside() {
     }
 }
 
-/// A write whose answer was lost can still be on its way. It never arrives once the next one has looked,
-/// nor does the version of a save.
+/// A write whose answer was lost can still be on its way. It never arrives once the next one has looked, also
+/// when another one had no answer since, as one to a new branch. Nor does the version of a save.
 #[test]
 fn a_write_that_is_still_on_its_way_never_arrives_after_the_next_look() {
     let x = Open::new("On its way");
@@ -459,6 +459,9 @@ fn a_write_that_is_still_on_its_way_never_arrives_after_the_next_look() {
     lose_the_answer(&path, Unheard::OnItsWay(Box::new(working(&x.project))));
     assert!(matches!(x.project.write_model(&x.schema, &mine), Err(Error::Sql { .. })));
     let mut late = on_its_way(&path).unwrap();
+    lose_the_answer(&path, Unheard::Goes);
+    let made = x.project.create_branch_from_work(&SafeBranch::typed("no-answer").unwrap(), Some(&mine), &x.schema);
+    assert!(matches!(made, Err(BranchCreationError::Failed { .. })), "{made:?}");
     assert!(!x.refuses(&later));
     assert!(late.query_drop("COMMIT").is_err(), "its connection is gone");
     assert!(sorted(&x.holds()) == sorted(&later) && !x.noticed());
