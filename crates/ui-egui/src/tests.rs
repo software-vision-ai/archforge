@@ -500,6 +500,8 @@ struct SavingHost {
     outside: std::sync::atomic::AtomicBool,
     /// Whether work handed over waits to be written.
     waits: std::sync::atomic::AtomicBool,
+    /// Whether the next work handed over makes it so.
+    slow: std::sync::atomic::AtomicBool,
     /// The one project these three are said of; every one without it.
     written_to: std::sync::Mutex<Option<std::path::PathBuf>>,
     descriptions: std::sync::Mutex<Vec<Option<String>>>,
@@ -693,6 +695,7 @@ impl crate::ProjectHost for SavingHost {
     }
 
     fn write(&self, project: &std::path::Path, rows: archforge_mof::rows::Rows) {
+        self.waits.fetch_or(self.slow.load(std::sync::atomic::Ordering::SeqCst), std::sync::atomic::Ordering::SeqCst);
         self.written.lock().unwrap().push((project.to_path_buf(), rows));
     }
 

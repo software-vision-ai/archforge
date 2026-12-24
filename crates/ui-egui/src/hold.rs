@@ -204,7 +204,7 @@ impl Shell {
     ///
     /// Whatever takes the place of current work comes by here first, once a save under way has answered. So this
     /// is where unsaved work goes over whole, though the host had it before: a save or a closing that was refused
-    /// may have left the project without it. The host finds nothing to write where it is there.
+    /// may have left the project without it. Where it is there, the host writes the mark of unsaved work and no more.
     pub fn hand_over_held(&mut self) -> bool {
         let Some(hold) = &self.holding.hold else { return false };
         if !hold.handed_over && self.viewing.is_none() && self.shown_unsaved() {

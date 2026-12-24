@@ -1471,6 +1471,10 @@ impl Shell {
         let left: Vec<usize> = (0..self.tabs.len()).filter(|i| self.leaves_work(*i)).collect();
         let Some(first) = left.first().copied() else {
             self.quitting = false;
+            // As at the start: what was typed meanwhile is work too, once its field lets go.
+            if edit_menu::on_field(self) {
+                return actions::let_go(self, ctx, actions::Then::Quit);
+            }
             return self.confirm_quit(ctx);
         };
         let (i, ask) = match left.into_iter().find_map(|i| self.quit_question(i).map(|ask| (i, ask))) {
@@ -2244,9 +2248,8 @@ impl Shell {
         // What became of the work handed over before is not known: the closing may have dropped it, or have put
         // the project back to its last save. So it is handed over again, behind whatever the closing left to do,
         // as soon as the project shows.
-        match self.tabs[i].parked.as_mut() {
-            Some(parked) => parked.written = None,
-            None => self.written = None,
+        if let Some(parked) = self.tabs[i].parked.as_mut() {
+            parked.written = None;
         }
         self.activate(i);
         // Still not known what happened: read-only and held, as before the closing was asked for.

@@ -586,6 +586,27 @@ fn a_switch_and_a_restore_stopped_by_it_say_so() {
     });
 }
 
+/// The question before a switch says that unsaved work stays on its branch. Once the project was changed outside it
+/// cannot, so the question closes: nothing is switched, and the status bar says why. How a switch failed stays.
+#[test]
+fn the_question_before_a_switch_closes_once_the_change_is_known() {
+    in_both_appearances(|theme| {
+        let (mut h, host) = changed(theme);
+        host.outside.store(false, SeqCst);
+        h.state_mut().ask_switch_branch("elsewhere".into()).unwrap();
+        h.run_steps(3);
+        assert!(has_id(&h, "switch-ask.switch") && !says(&h, STOPPED), "{theme:?}: {:?}", painted(&h));
+        host.outside.store(true, SeqCst);
+        h.run_steps(2);
+        assert!(h.state().ask.is_none() && !has_id(&h, "switch-ask") && says(&h, STOPPED), "{theme:?}: {:?}", painted(&h));
+        assert!(!h.state().is_held() && host.switches.lock().unwrap().is_empty() && dirty(&h), "{theme:?}");
+        *host.switch_refused.lock().unwrap() = Some("The branch is gone.".into());
+        h.state_mut().ask_switch_branch("elsewhere".into()).unwrap();
+        h.run_steps(6);
+        assert!(has_id(&h, "switch-ask.close"), "{theme:?}: {:?}", painted(&h));
+    });
+}
+
 /// How a quit begins; the last is asked for while a hold runs, and waits for it.
 type Quit = (&'static str, fn(&mut Harness<'static, Shell>, &SavingHost));
 const QUITS: [Quit; 4] = [
@@ -681,6 +702,43 @@ fn quitting_waits_for_an_undo_on_its_way_and_asks_when_it_does_not_arrive() {
     });
 }
 
+/// Quitting that waits holds nobody up, so a name may be typed meanwhile. It is kept, and asked about, as one that
+/// was being typed when quitting began. A field with nothing new in it only lets go.
+#[test]
+fn a_name_typed_while_quitting_waits_is_kept() {
+    in_both_appearances(|theme| {
+        for typed in [true, false] {
+            let what = format!("{theme:?}, typed: {typed}");
+            let (mut h, host, _) = undone(theme, false);
+            let session = h.state_mut().session.as_mut().unwrap();
+            let added = session.execute("sketch.package.add", &serde_json::json!({ "name": "kept" })).unwrap().value["id"].clone();
+            h.run_steps(2);
+            h.state_mut().save();
+            host.saves.lock().unwrap().pop().unwrap().send(Ok(true)).unwrap();
+            h.run_steps(3);
+            h.state_mut().request_quit();
+            h.run_steps(3);
+            waits(&h, &what);
+            h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [added] })).unwrap();
+            h.state_mut().explorer.focused = true;
+            key(&mut h, egui::Key::F2, egui::Modifiers::NONE);
+            h.run_steps(2);
+            if typed {
+                h.event(egui::Event::Text(" too".into()));
+                h.run_steps(2);
+            }
+            assert_eq!(h.state().explorer.rename.as_ref().map(|r| r.text.as_str()), Some(if typed { "kept too" } else { "kept" }), "{what}");
+            host.waits.store(false, SeqCst);
+            h.run_steps(4);
+            assert_eq!(h.state().quit_confirmed(), !typed, "{what}");
+            if typed {
+                assert_eq!(h.state().ask, asked_unsaved(COMMERCE), "{what}");
+                assert!(schema_names(&h).contains(&"kept too".to_string()), "{what}: {:?}", schema_names(&h));
+            }
+        }
+    });
+}
+
 /// Every project is looked at anew after each answer: one that cannot be written, or gets work, while quitting asks
 /// about another one is asked about next.
 #[test]
@@ -756,8 +814,8 @@ fn quitting_hands_over_what_a_refused_closing_may_have_dropped() {
                 quit(&mut h);
             }
             assert_eq!((of(), h.state().quit_confirmed()), (before, false), "{what}");
-            // The host tells of it from the moment it has it.
-            host.waits.store(true, SeqCst);
+            // The host tells of it from the moment it has it, and not before: quitting must not look first.
+            host.slow.store(true, SeqCst);
             h.state_mut().end_hold();
             h.run_steps(4);
             assert_eq!(of(), before + 1, "{what}");

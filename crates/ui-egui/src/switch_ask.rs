@@ -128,8 +128,13 @@ pub(crate) fn apart(template: String, why: &str) -> String {
 
 /// Draws the question or the failure over the window and acts on the answer. Enter does nothing
 /// here: an answer is chosen with the pointer or by moving to its button. Escape pressed alone
-/// cancels; with a modifier it does nothing.
+/// cancels; with a modifier it does nothing. The question closes unanswered once something else has changed
+/// the project, as the work cannot stay on its branch then: the status bar says why nothing was switched.
 pub(crate) fn show(shell: &mut Shell, ui: &mut egui::Ui, confirm: Confirm) {
+    if confirm.failure.is_none() && shell.changed_outside() {
+        shell.ask = None;
+        return;
+    }
     let p = *ux::palette(ui.visuals().dark_mode);
     let window = ui.ctx().content_rect();
     let mut answer = None;
