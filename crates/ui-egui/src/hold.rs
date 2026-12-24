@@ -201,9 +201,14 @@ impl Shell {
     /// Hands the latest model to the host and stops handing any over for the rest of the hold. False,
     /// with handing over left on, without a hold or when nothing could be handed over (a drag still
     /// runs, or a version is in view); the host's writer says when what it was handed is not written.
+    ///
+    /// Whatever takes the place of current work comes by here first, once a save under way has answered. So this
+    /// is where unsaved work goes over whole, though the host had it before: a save or a closing that was refused
+    /// may have left the project without it. The host finds nothing to write where it is there.
     pub fn hand_over_held(&mut self) -> bool {
-        if !self.is_held() {
-            return false;
+        let Some(hold) = &self.holding.hold else { return false };
+        if !hold.handed_over && self.viewing.is_none() && self.shown_unsaved() {
+            self.written = None;
         }
         self.write_changes();
         let revision = self.session.as_ref().map(|s| s.revision());

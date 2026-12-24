@@ -29,6 +29,8 @@ pub struct Naming {
     refused: Option<String>,
     /// A creation is on its way.
     waiting: bool,
+    /// The branch to make from current work, as stored, once the save under way has ended.
+    after_save: Option<String>,
     /// The field has been given the keyboard; Enter gives it up, so it is given back.
     focused: bool,
     /// The branch being renamed, as stored; none while a new branch is named.
@@ -182,6 +184,7 @@ fn counted(shell: &mut Shell, ctx: &egui::Context) {
 /// over. A rename or a delete that may be done takes the ways back told so far with it.
 pub(crate) fn frame(shell: &mut Shell, ctx: &egui::Context) {
     counted(shell, ctx);
+    create_after_save(shell);
     let Some(making) = shell.versions.making.as_ref() else { return };
     let answer = match making.answer.try_recv() {
         Ok(answer) => answer,
@@ -231,6 +234,17 @@ pub(crate) fn frame(shell: &mut Shell, ctx: &egui::Context) {
     }
 }
 
+/// Goes on with the branch that waited for a save to end, if the dialog still is about the work shown.
+fn create_after_save(shell: &mut Shell) {
+    let (saving, session) = (shell.is_saving(), shell.session_generation());
+    let Some(Ask::Branch { generation, naming, .. }) = shell.ask.as_mut().filter(|_| !saving) else { return };
+    let Some(name) = naming.after_save.take().filter(|_| *generation == session) else { return };
+    naming.waiting = false;
+    if let Some(host) = shell.services.projects.clone() {
+        create(shell, host.as_ref(), name);
+    }
+}
+
 /// Asks the host to make the branch stored as `name` from current work or the version the dialog
 /// starts at, to rename the branch the dialog renames to it, or to delete the branch `name`. Before a creation or a rename of the
 /// branch in use, as before a switch and a save, the skill text and description being typed are
@@ -256,8 +270,15 @@ fn create(shell: &mut Shell, host: &dyn ProjectHost, name: String) {
         }
         shell.write_changes();
     }
-    // Current work goes along, or stays on the branch left for the new one.
-    if renaming.is_none() && (start.is_none() || shell.shown_unsaved()) {
+    if renaming.is_none() && start.is_none() {
+        // A save takes the work handed over before it, and one refused may leave the project without it. So the
+        // work goes over again only behind it, and the branch is made from that.
+        if shell.is_saving() {
+            if let Some(Ask::Branch { naming, .. }) = shell.ask.as_mut() {
+                (naming.waiting, naming.after_save) = (true, Some(name));
+            }
+            return;
+        }
         shell.hand_over_again();
     }
     let Some(Ask::Branch { path, .. }) = shell.ask.as_ref() else { return };

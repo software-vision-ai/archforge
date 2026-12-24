@@ -515,6 +515,63 @@ fn a_user_compares_a_version_with_another_branchs_latest() {
     wait(&mut h, "the deleted branch said", said);
 }
 
+/// Something else changes a row while a save runs that the user goes to another branch behind. The save is refused,
+/// and so is the switch, as `main` can't take the work. In a new branch it is kept: one that was made while the
+/// project didn't get there is chosen again. What came from outside stays on `main`.
+#[test]
+fn a_user_keeps_work_that_was_refused_and_goes_to_the_branch_made_of_it() {
+    use archforge_ui_egui::{ProjectHost, WriteError, close_ask::Ask};
+    let schemas = |h: &H| {
+        let st = h.state().session.as_ref().unwrap().doc();
+        let schemas = st.alive().filter(|o| st.class_of(*o).ok() == Some(archforge_er::SCHEMA));
+        let mut names: Vec<_> = schemas.map(|o| archforge_core::name_of(st, o)).collect();
+        names.sort();
+        names
+    };
+    let (mut h, sandbox) = start("outside");
+    let host = &sandbox.host;
+    new_project(&mut h, "Shop");
+    saved_schema(&mut h, "sales");
+    let path = h.state().project.as_ref().unwrap().path.clone();
+    let make = |name: &str| ProjectHost::create_branch(&**host, &path, name, None).recv_timeout(Duration::from_secs(60)).unwrap().unwrap();
+    make("side");
+    click_on(&mut h, "workspace.explorers.source-control");
+    settle(&mut h, "the versions and branches read");
+
+    h.state_mut().session.as_mut().unwrap().execute("er.schema.add", &serde_json::json!({ "name": "mine" })).unwrap();
+    h.run();
+    assert_eq!(host.flush_for_test(&path), Ok(()));
+    host.run_outside(&path, "main", "UPDATE er_schema SET name = 'By hand' WHERE name = 'mine'");
+    h.state_mut().save();
+    h.state_mut().ask_switch_branch("side".into()).unwrap();
+    h.step();
+    let at = rect_of(&h, "switch-ask.switch").center();
+    h.event(egui::Event::PointerMoved(at));
+    for pressed in [true, false] {
+        h.event(egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE });
+    }
+    h.step();
+    wait(&mut h, "the switch's end", |h| !h.state().is_held() && matches!(h.state().ask, Some(Ask::Switch { .. })));
+    settle(&mut h, "the refused switch's reads");
+    assert!(h.query_by_label_contains("You are still on main and your work is unchanged.").is_some());
+    assert_eq!(host.writing(&path).error, Some(WriteError::ChangedOutside));
+    assert_eq!((schemas(&h), h.state().session.as_ref().unwrap().is_dirty()), (vec!["mine".to_string(), "sales".into()], true));
+    click_on(&mut h, "switch-ask.close");
+
+    make("kept");
+    h.state_mut().ask_switch_branch("kept".into()).unwrap();
+    h.step();
+    wait(&mut h, "on the new branch", |h| !h.state().is_held() && host.current_branch(&path).as_deref() == Some("kept"));
+    settle(&mut h, "the switch's reads");
+    assert!(h.state().ask.is_none() && host.writing(&path).error.is_none(), "{:?}", h.state().ask);
+    assert_eq!((schemas(&h), h.state().session.as_ref().unwrap().is_dirty()), (vec!["mine".to_string(), "sales".into()], true));
+    saved_schema(&mut h, "more");
+    click_on(&mut h, "workspace.versions.branch.row.main");
+    wait(&mut h, "back on main", |h| !h.state().is_held() && host.current_branch(&path).as_deref() == Some("main"));
+    settle(&mut h, "main's reads");
+    assert_eq!(schemas(&h), ["By hand", "sales"]);
+}
+
 /// The place of a built-in type in the type menu of a project with no types of its own: None
 /// first, then the built-in types in their order.
 fn archforge_ui_egui_type_index(_h: &H, label: &str) -> usize {

@@ -28,7 +28,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use archforge_dolt::{Dolt, Home, ServerOptions};
 use archforge_mof::Uuid;
-use archforge_mof::compare::CompareError;
+use archforge_mof::compare::{CompareError, compare};
 use archforge_mof::rows::Rows;
 use archforge_notations::differences::{ClassifyError, Difference};
 use archforge_project::{
@@ -61,9 +61,6 @@ enum Handed {
     Rows(Rows),
     /// A model as frozen, with the notations it was made of, whose tables its rows are built in.
     Model(Box<archforge_mof::Frozen>, &'static archforge_notations::Notations),
-    /// Rows that could not be written as something else changed the project, and that a branch made from them
-    /// has too. That branch held this then: going to one that does leaves nothing behind.
-    Kept(Rows, archforge_project::Prints),
 }
 
 /// The writer's work: a project's rows to write; a save (write what waits, then commit the
@@ -1591,8 +1588,15 @@ impl Projects {
 #[cfg(test)]
 impl Projects {
     /// Waits until what waits for `project` is written, as a closing does first.
-    fn flush_for_test(&self, project: &Path) -> Result<(), String> {
+    pub(crate) fn flush_for_test(&self, project: &Path) -> Result<(), String> {
         flush_one(&self.inner, project)
+    }
+
+    /// Runs `statement` on `branch` of the open `project`, as another program would.
+    pub(crate) fn run_outside(&self, project: &Path, branch: &str, statement: &str) {
+        let open = lock(&self.inner.open);
+        let open = open.iter().find(|p| p.path() == project).expect("it is open");
+        open.outside_session_on(branch).unwrap().run(statement).unwrap();
     }
 }
 
@@ -1856,7 +1860,7 @@ fn write_waiting(inner: &Inner, waiting: &mut BTreeMap<PathBuf, Handed>) {
                 }
             }
         }
-        let (Handed::Rows(rows) | Handed::Kept(rows, _)) = &*handed else { continue };
+        let Handed::Rows(rows) = &*handed else { continue };
         #[cfg(test)]
         let refused = take_fault(inner, |f| matches!(f, Fault::WriteBack)).is_some();
         #[cfg(not(test))]
@@ -1911,7 +1915,7 @@ fn switch(
     match moved {
         Err(SwitchError::AlreadyOnIt) => Ok(Switched::AlreadyThere),
         Ok(there) => {
-            // What came in from outside stays on the branch left, and this one has what was not written there.
+            // What still waited is in this branch. What came in from outside stays on the branch left.
             if waiting.remove(path).is_some() {
                 *failed = !waiting.is_empty();
                 lock(&inner.writing).remove(path);
@@ -1945,15 +1949,13 @@ fn check_switch(
 
 /// What both steps of a switch do, in this order, on the writer: a job from before a close or
 /// another switch is refused, and so is the branch the project is on, before anything is written;
-/// what waits is written, and work that cannot be stops here unless a branch has been made from it; the
-/// target's checks that write nothing run and its diagram kinds are read
-/// raw, and a target holding kinds no notation knows is refused, naming them as an opening does,
-/// with nothing more written (AR-394's
-/// first decision: a refused branch is not written at all); the waiting conversations are
+/// what waits is written, and may go on waiting; the target's checks that write nothing run and its
+/// diagram kinds are read raw, and a target holding kinds no notation knows is refused, naming them
+/// as an opening does, with nothing more written (AR-394's first decision: a refused branch is not
+/// written at all); the target is checked, which may upgrade its tables, and its model built; work
+/// that still waits is why it stops here, unless the target holds it already; the waiting conversations are
 /// committed, which does not stop the switch when it fails, as their rows stay uncommitted on the
-/// branch left; the target is checked, which may upgrade its tables, and its model built; work that
-/// still waits is refused unless the target holds just what that branch held with it, whatever its name;
-/// and `then` runs on the result. `failed` changes only once the write has been tried.
+/// branch left; and `then` runs on the result. `failed` changes only once the write has been tried.
 fn checked_target<T>(
     inner: &Inner,
     path: &Path,
@@ -1975,26 +1977,30 @@ fn checked_target<T>(
     let schema = schema(inner).map_err(|e| SwitchError::Failed(format!("{e:?}")))?;
     write_waiting(inner, waiting);
     *failed = !waiting.is_empty();
-    if waiting.get(path).is_some_and(|handed| !matches!(handed, Handed::Kept(..))) {
-        return Err(SwitchError::Unwritten(unwritten(inner, path)));
-    }
     let (open, at) = open_as_asked(inner, path, (generation, instance), (SwitchError::Reopened, SwitchError::BranchChanged, SwitchError::NotOpen))?;
     let project = &open[at];
-    known_kinds_on(project, target)?;
+    let read = known_kinds_on(project, target).and_then(|()| project.take_branch(target, &schema).map_err(SwitchError::Checks));
+    if waiting.get(path).is_some_and(|waits| !read.as_ref().is_ok_and(|read| is_there(waits, &read.0))) {
+        return Err(SwitchError::Unwritten(unwritten(inner, path)));
+    }
+    let read = read?;
     if let Err(e) = keep_conversations(inner, project) {
         log::warn!("the conversations of {} wait in their branch: {e}", path.display());
-    }
-    let read = project.take_branch(target, &schema).map_err(SwitchError::Checks)?;
-    if let Some(Handed::Kept(_, holds)) = waiting.get(path)
-        && !read.1.holds(holds)
-    {
-        return Err(SwitchError::Unwritten(unwritten(inner, path)));
     }
     #[cfg(test)]
     if let Some(step) = lock(&inner.before_move).take() {
         step();
     }
     then(project, read)
+}
+
+/// Whether a branch holds the work that `waits`, `there` being the rows read from it: going to one that does
+/// leaves nothing behind. Work that cannot be compared is taken for other work.
+fn is_there(waits: &Handed, there: &Rows) -> bool {
+    let Handed::Rows(rows) = waits else { return false };
+    let (tables, junctions) = archforge_notations::NOTATIONS.storage();
+    // As long as it takes: this runs on the writer.
+    compare(rows, there, &tables, &junctions, usize::MAX).is_ok_and(|differences| differences.is_empty())
 }
 
 /// Refuses a switch to `target` when it holds diagrams of kinds no notation knows, naming them as an
@@ -2570,23 +2576,17 @@ fn create_branch(
     let project = &open[at];
     let Some(start) = start else {
         let work = match waiting.get(path) {
-            Some(Handed::Rows(rows) | Handed::Kept(rows, _)) => Some(rows),
+            Some(Handed::Rows(rows)) => Some(rows),
             Some(Handed::Model(..)) | None => None,
         };
-        let made = project.create_branch_from_work(name, work, &schema);
-        drop(open);
-        let (made, holds) = made.map_err(|e| {
+        // They go on waiting until the project is on that branch: it may not get there, and then they are
+        // written here once what came in from outside is taken back.
+        return project.create_branch_from_work(name, work, &schema).map_err(|e| {
             if e == BranchCreationError::ChangedOutside {
                 looked::<()>(inner, path, Err(&archforge_project::Error::ChangedOutside));
             }
             CreateBranchError::Creation(e)
-        })?;
-        // They go on waiting until the project is on that branch: it may not get there, and then they are
-        // written here once what came in from outside is taken back.
-        if let Some(Handed::Rows(rows) | Handed::Kept(rows, _)) = waiting.remove(path) {
-            waiting.insert(path.to_path_buf(), Handed::Kept(rows, holds));
-        }
-        return Ok(made);
+        });
     };
     project.create_branch(name, start, &schema).map_err(CreateBranchError::Creation)
 }
@@ -5428,10 +5428,13 @@ mod tests {
         assert_eq!(host.writing(&path), Writing { pending: true, error: outside.clone() });
         assert_eq!(make("kept"), Ok(BranchCreated::Listed));
         assert_eq!(host.writing(&path), Writing { pending: true, error: outside });
+        // At the first step already, before the window has gone anywhere, and at the move.
         let refused = |name: &str| {
-            let refused = switch_to(host, &path, name).unwrap_err();
-            assert!(matches!(refused, SwitchError::Unwritten(WriteError::ChangedOutside)), "{name}: {refused:?}");
-            assert_eq!(refused.words(), WriteError::ChangedOutside.words());
+            let check = checked(host, &path, name).0.unwrap_err();
+            for refused in [check, switch_to(host, &path, name).unwrap_err()] {
+                assert!(matches!(refused, SwitchError::Unwritten(WriteError::ChangedOutside)), "{name}: {refused:?}");
+                assert_eq!(refused.words(), WriteError::ChangedOutside.words());
+            }
         };
         refused("elsewhere");
         // What counts is what a branch holds. Once the new one is gone, another one may get its name without
@@ -5444,6 +5447,8 @@ mod tests {
         host.rename_branch(&path, branch("renamed"), branch("away")).recv_timeout(Duration::from_secs(60)).unwrap().unwrap();
         host.rename_branch(&path, branch("elsewhere"), branch("renamed")).recv_timeout(Duration::from_secs(60)).unwrap().unwrap();
         refused("renamed");
+        // The window hands the work over once more as it leaves.
+        host.write(&path, model("c"));
         let (check, moving) = checked(host, &path, "away");
         assert_eq!(check.unwrap(), CheckedBranch { rows: Arc::new(model("c")), unsaved: true });
         // Somebody takes the work back there, before the move and before the next check.
@@ -7749,7 +7754,7 @@ mod tests {
 
     /// Makes the branch `name` from the work `project` holds.
     fn made_of(project: &Project, name: &str, schema: &ModelSchema) -> Result<BranchCreated, BranchCreationError> {
-        project.create_branch_from_work(&branch(name), None, schema).map(|(made, _)| made)
+        project.create_branch_from_work(&branch(name), None, schema)
     }
 
     /// The unsaved rows reach the new branch, those that were removed and the diagrams too, in

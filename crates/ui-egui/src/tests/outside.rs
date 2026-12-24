@@ -277,11 +277,11 @@ fn new_branch_hands_the_work_over_once_more() {
             assert_eq!(written.len(), handed + 1, "{theme:?}, viewing {viewing}");
             assert!(written.last().unwrap().1 == *work, "{theme:?}, viewing {viewing}: the work");
             drop(written);
-            // Once more on the way to the new branch it would count as work done since.
             host.branch_makes.lock().unwrap().pop().unwrap().1.send(Ok(())).unwrap();
             h.run_steps(6);
             assert_eq!(host.switches.lock().unwrap().len(), 1, "{theme:?}, viewing {viewing}: it goes there");
-            assert_eq!(host.written.lock().unwrap().len(), handed + 1, "{theme:?}, viewing {viewing}");
+            // As every way out does; the host finds it on the new branch.
+            assert_eq!(host.written.lock().unwrap().len(), handed + 2, "{theme:?}, viewing {viewing}");
         }
     });
 }
@@ -326,39 +326,179 @@ fn a_closing_that_does_not_go_through_hands_the_work_over_again() {
     });
 }
 
-/// Unsaved work stays on the branch it is left on, so the host has it once more before a branch row or a branch
-/// started at a version leaves it: a save that was refused may have found the project without it.
+/// A way to leave current work, up to where only the host's answers are missing.
+type Leave = (&'static str, fn(&mut Harness<'static, Shell>, &SavingHost));
+
+/// Every way out of current work that goes through the window; the list of the chip is taken from the keyboard.
+const LEAVES: [Leave; 8] = [
+    ("a branch row", |h, _| {
+        click_id(h, "workspace.versions.branch.row.try-cancellations");
+        h.run_steps(2);
+        click_id(h, "switch-ask.switch");
+    }),
+    ("the chip's list", |h, host| {
+        branches::chip_list(h, host, true);
+        key(h, egui::Key::ArrowDown, egui::Modifiers::NONE);
+        key(h, egui::Key::Enter, egui::Modifiers::NONE);
+        h.run_steps(2);
+        click_id(h, "switch-ask.switch");
+    }),
+    (SAVE_FIRST, |h, _| {
+        h.state_mut().ask_switch_branch("try-cancellations".into()).unwrap();
+        h.run_steps(2);
+        click_id(h, "switch-ask.save");
+    }),
+    (NEW_BRANCH, |h, host| {
+        click_id(h, "workspace.versions.branches.new");
+        h.run_steps(2);
+        h.event(egui::Event::Text("Mine".into()));
+        h.run_steps(2);
+        branches::create(h, host);
+    }),
+    ("Start a branch here…", |h, host| {
+        crate::branch_ask::open_at(h.state_mut(), "c1".into(), "First".into());
+        h.run_steps(2);
+        assert!(painted_has(h, "Your unsaved changes stay on main."), "{:?}", painted(h));
+        h.event(egui::Event::Text("Mine".into()));
+        h.run_steps(2);
+        assert_eq!(branches::create(h, host), 1, "it takes nothing of current work, so it waits for no save");
+        host.branch_makes.lock().unwrap().pop().unwrap().1.send(Ok(())).unwrap();
+    }),
+    ("Restore this version…", |h, _| {
+        crate::restore_ask::ask(h.state_mut(), ("c2".into(), "d".into(), "d".into()));
+        h.run_steps(2);
+        click_id(h, "restore-ask.restore");
+    }),
+    ("a version viewed", |h, _| h.state_mut().view_version("c1").unwrap()),
+    ("a replacement", |h, _| h.state_mut().begin_replacement(std::sync::mpsc::channel().1, None).unwrap()),
+];
+const SAVE_FIRST: &str = "Save version and switch";
+const NEW_BRANCH: &str = "New branch…";
+
+/// What the host was handed of the project shown: how often, and the last of it.
+fn handed(host: &SavingHost) -> (usize, Option<archforge_mof::rows::Rows>) {
+    let written = host.written.lock().unwrap();
+    (written.len(), written.last().map(|w| w.1.clone()))
+}
+
+/// Unsaved work goes over whole once more when it is really left, whichever way that is, though the host had it
+/// before: a save that was refused may have left the project without it. One still under way is waited for first,
+/// so that its refusal is known. Work that is saved does not go over again.
 #[test]
-fn leaving_a_branch_hands_unsaved_work_over_once_more() {
+fn leaving_hands_unsaved_work_over_once_more_behind_a_refused_save() {
     in_both_appearances(|theme| {
-        for (what, unsaved) in [("switch-ask.switch", true), ("switch-ask.save", true), ("a branch at a version", true), ("nothing unsaved", false)] {
-            let (mut h, host, _) = work_and_earlier();
-            h.state_mut().state.theme = theme;
-            *host.branch_now.lock().unwrap() = Some("main".into());
-            if !unsaved {
+        for ((way, leave), saving) in LEAVES.into_iter().flat_map(|l| [(l, false), (l, true)]) {
+            let what = format!("{theme:?}, {way}, a save under way: {saving}");
+            let (mut h, host) = branches::branches_read(theme, Ok(branches::listed(true)));
+            add_schema(&mut h, "shop");
+            let work = rows_now(&h);
+            if saving {
                 h.state_mut().save();
-                host.saves.lock().unwrap().pop().unwrap().send(Ok(true)).unwrap();
             }
-            h.run_steps(2);
-            let (work, handed) = (rows_now(&h), host.written.lock().unwrap().len());
-            if what == "a branch at a version" {
-                crate::branch_ask::open_at(h.state_mut(), "c1".into(), "First".into());
-                h.run_steps(2);
-                assert!(painted_has(&h, "Your unsaved changes stay on main."), "{theme:?}: {:?}", painted(&h));
-                h.event(egui::Event::Text("Mine".into()));
-                h.run_steps(2);
-                assert_eq!(branches::create(&mut h, &host), 1, "{theme:?}");
-            } else {
-                h.state_mut().ask_switch_branch("elsewhere".into()).unwrap();
-                h.run_steps(2);
-                if unsaved {
-                    click_id(&mut h, what);
-                }
+            let before = handed(&host).0;
+            leave(&mut h, &host);
+            h.run_steps(4);
+            if saving {
+                assert_eq!(handed(&host).0, before, "{what}: not beside the save");
+                assert!(host.switches.lock().unwrap().is_empty() && (way != NEW_BRANCH || host.branch_makes.lock().unwrap().is_empty()), "{what}");
+                assert!(h.state().is_held() || way == NEW_BRANCH, "{what}: it waits");
+                host.outside.store(true, SeqCst);
+                host.saves.lock().unwrap().remove(0).send(Err(crate::SaveError::ChangedOutside)).unwrap();
                 h.run_steps(4);
             }
-            let written = host.written.lock().unwrap();
-            assert_eq!(written.len(), handed + usize::from(unsaved), "{theme:?}, {what}");
-            assert!(written.last().unwrap().1 == *work, "{theme:?}, {what}: the work");
+            assert_eq!(handed(&host), (before + 1, Some((*work).clone())), "{what}: the work, once");
+            if way == SAVE_FIRST {
+                assert_eq!(host.saves.lock().unwrap().len(), 1, "{what}: and then it is saved");
+                host.saves.lock().unwrap().remove(0).send(Ok(true)).unwrap();
+                h.run_steps(4);
+            }
+            if way == NEW_BRANCH {
+                host.branch_makes.lock().unwrap().pop().unwrap().1.send(Ok(())).unwrap();
+                h.run_steps(6);
+                assert_eq!(handed(&host), (before + 2, Some((*work).clone())), "{what}: on the way to the new branch as well");
+            }
+            let goes = way.contains("branch") || way == SAVE_FIRST || way.contains("chip");
+            assert_eq!(host.switches.lock().unwrap().len(), usize::from(goes), "{what}");
+        }
+        let (mut h, host) = branches::branches_read(theme, Ok(branches::listed(true)));
+        add_schema(&mut h, "shop");
+        h.state_mut().save();
+        host.saves.lock().unwrap().pop().unwrap().send(Ok(true)).unwrap();
+        h.run_steps(2);
+        let before = handed(&host).0;
+        h.state_mut().ask_switch_branch("try-cancellations".into()).unwrap();
+        h.run_steps(4);
+        assert_eq!((handed(&host).0, host.switches.lock().unwrap().len()), (before, 1), "{theme:?}: saved work");
+    });
+}
+
+/// So does Stop and go on in Chat's question before each of them.
+#[test]
+fn stop_and_go_on_hands_the_work_over_behind_a_refused_save() {
+    use crate::chat::{ChatEvent, TurnEnd};
+    let ways: [(&str, fn(&mut Shell) -> Result<(), crate::hold::HoldRefused>); 3] = [
+        ("a branch row", |s| s.ask_switch_branch("elsewhere".into())),
+        ("a restore", |s| s.restore_version("c1", "d")),
+        ("a version viewed", |s| s.view_version("c1")),
+    ];
+    in_both_appearances(|theme| {
+        for (way, leave) in ways {
+            let (mut h, rig, host, _) = chat_and_a_version(theme);
+            *host.branch_now.lock().unwrap() = Some("main".into());
+            add_schema(&mut h, "shop");
+            ask_in_chat(&mut h, "A long question");
+            h.state_mut().save();
+            let (work, before) = (rows_now(&h), handed(&host).0);
+            assert_eq!(leave(h.state_mut()), Err(crate::hold::HoldRefused::ChatRunning), "{theme:?}, {way}");
+            h.run();
+            click_id(&mut h, "close-ask.stop-chat");
+            h.run_steps(2);
+            if matches!(h.state().ask, Some(Ask::Switch { .. })) {
+                click_id(&mut h, "switch-ask.switch");
+                h.run_steps(2);
+            }
+            host.outside.store(true, SeqCst);
+            host.saves.lock().unwrap().remove(0).send(Err(crate::SaveError::ChangedOutside)).unwrap();
+            h.run_steps(3);
+            assert!(handed(&host).0 == before && h.state().is_held(), "{theme:?}, {way}: the reply ends first");
+            chat_event(&mut h, &rig, ChatEvent::TurnEnded(TurnEnd::Stopped));
+            h.run_steps(4);
+            assert_eq!(handed(&host), (before + 1, Some((*work).clone())), "{theme:?}, {way}");
+        }
+    });
+}
+
+/// A closing refused while its project stands behind another one: its work goes over again once it shows, also when
+/// the other one is held then. The other one's is left alone.
+#[test]
+fn a_refused_closing_behind_another_project_hands_its_own_work_over_again() {
+    in_both_appearances(|theme| {
+        for held in [false, true] {
+            let what = format!("{theme:?}, the other one held: {held}");
+            let (mut h, host, _) = work_and_earlier();
+            h.state_mut().state.theme = theme;
+            let work = rows_now(&h);
+            h.state_mut().open_project(crate::Opened { name: "Library".into(), path: "/tmp/Library.archforge".into(), ..Default::default() });
+            h.run_steps(3);
+            let of = |name: &str| host.written.lock().unwrap().iter().filter(|w| w.0.ends_with(name)).map(|w| w.1.clone()).collect::<Vec<_>>();
+            let (mine, other) = ("Commerce platform.archforge", "Library.archforge");
+            let behind = h.state().tabs.iter().position(|t| t.path.ends_with(mine)).unwrap();
+            h.state_mut().discard_tab(behind, false);
+            h.run_steps(2);
+            let before = (of(mine).len(), of(other).len());
+            if held {
+                h.state_mut().begin_hold().unwrap();
+            }
+            host.closings.lock().unwrap().pop().unwrap().send(Err("why".into())).unwrap();
+            h.run_steps(3);
+            if held {
+                assert_eq!((of(mine).len(), of(other).len()), before, "{what}: not while it stands behind");
+                h.state_mut().end_hold();
+                h.run_steps(5);
+            }
+            assert!(h.state().project.as_ref().unwrap().path.ends_with(mine) && h.state().shown_unsaved(), "{what}");
+            assert_eq!((of(mine).len(), of(other).len()), (before.0 + 1, before.1), "{what}");
+            assert!(of(mine).last() == Some(&*work), "{what}: the work");
         }
     });
 }

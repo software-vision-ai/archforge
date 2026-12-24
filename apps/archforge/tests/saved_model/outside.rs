@@ -137,7 +137,7 @@ impl Open {
 
     /// Makes the branch `name` from `work`, or from what is stored.
     fn made(&self, name: &str, work: Option<&rows::Rows>) -> Result<BranchCreated, archforge_project::BranchCreationError> {
-        self.project.create_branch_from_work(&SafeBranch::typed(name).unwrap(), work, &self.schema).map(|(made, _)| made)
+        self.project.create_branch_from_work(&SafeBranch::typed(name).unwrap(), work, &self.schema)
     }
 
     /// The version the branch `name`, just made, starts at.

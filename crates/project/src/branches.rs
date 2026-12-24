@@ -10,7 +10,7 @@ use crate::branch_name::{SafeBranch, UnsafeBranch};
 use crate::chat::is_commit;
 use crate::creation::{self, BranchStore, CreationRecord, CreationRecovery, Found};
 use crate::model::{ModelSchema, database_connection, database_name, sql, unsaved_tables};
-use crate::outside::{Moment, Prints, Taken, at};
+use crate::outside::{Moment, Taken, at};
 #[cfg(feature = "testing")]
 use crate::sessions::Watch;
 use crate::sessions::{Hold, Session};
@@ -396,11 +396,10 @@ impl Project {
     ) -> Result<BranchCreated, BranchCreationError> {
         let (step, clean) = halt;
         let mut watch = |s: CreationStep| if s == step { Err(Halted { step, why: "halted".into(), clean }) } else { Ok(()) };
-        let made = match start {
+        match start {
             Some(start) => self.create_branch_watched(name, start, None, schema, &mut watch),
             None => self.create_branch_from_work_watched(name, None, schema, &mut watch),
-        };
-        made.map(|(made, _)| made)
+        }
     }
 
     /// [`Project::rename_branch`] with its answer and its read-back shaped by a test: whether the
@@ -724,7 +723,7 @@ impl Project {
     ///
     /// Start a branch here… asks for this at the version shown.
     pub fn create_branch(&self, name: &SafeBranch, start: &str, schema: &ModelSchema) -> Result<BranchCreated, BranchCreationError> {
-        self.create_branch_watched(name, start, None, schema, &mut |_| Ok(())).map(|(made, _)| made)
+        self.create_branch_watched(name, start, None, schema, &mut |_| Ok(()))
     }
 
     /// Makes the branch `name` at the newest version, with the work's rows and no conversations, as
@@ -735,15 +734,12 @@ impl Project {
     /// Work that could not be written is given as `work`, and the source is not read. After a change from
     /// outside that is the work on screen beside that change, and the branch starts at the last version before
     /// it, so that a merge of the two branches has both. That version need not be on the source any more.
-    ///
-    /// Gives what the new branch holds with the work, which says later whether it still does
-    /// ([`Taken::holds`]): its name does not.
     pub fn create_branch_from_work(
         &self,
         name: &SafeBranch,
         work: Option<&Rows>,
         schema: &ModelSchema,
-    ) -> Result<(BranchCreated, Prints), BranchCreationError> {
+    ) -> Result<BranchCreated, BranchCreationError> {
         self.create_branch_from_work_watched(name, work, schema, &mut |_| Ok(()))
     }
 
@@ -754,7 +750,7 @@ impl Project {
         work: Option<&Rows>,
         schema: &ModelSchema,
         watch: StepWatch,
-    ) -> Result<(BranchCreated, Prints), BranchCreationError> {
+    ) -> Result<BranchCreated, BranchCreationError> {
         let refused = |e: Error| match e {
             Error::ChangedOutside => BranchCreationError::ChangedOutside,
             e => BranchCreationError::Failed { step: CreationStep::ReadWork, why: e.to_string() },
@@ -773,8 +769,7 @@ impl Project {
     }
 
     /// [`Project::create_branch`], telling `watch` of each step. A record that remains goes first,
-    /// so that a branch it hides is reported as that and not as a name taken. Gives what the branch holds
-    /// with `work`, and nothing without.
+    /// so that a branch it hides is reported as that and not as a name taken.
     fn create_branch_watched(
         &self,
         name: &SafeBranch,
@@ -782,7 +777,7 @@ impl Project {
         work: Option<&Rows>,
         schema: &ModelSchema,
         watch: StepWatch,
-    ) -> Result<(BranchCreated, Prints), BranchCreationError> {
+    ) -> Result<BranchCreated, BranchCreationError> {
         let refused = |step: CreationStep, e: Error| BranchCreationError::Failed { step, why: e.to_string() };
         if creation::read(self.path()) != Found::None {
             return Err(BranchCreationError::RecordRemains);
@@ -803,11 +798,10 @@ impl Project {
         if !creation::write(self.path(), &record).map_err(|e| refused(CreationStep::WriteRecord, e))? {
             return Err(BranchCreationError::RecordRemains);
         }
-        let mut held = Prints::default();
-        match self.build_branch(&record, work, schema, watch, &mut held) {
-            Ok(()) => Ok((BranchCreated::Listed, held)),
+        match self.build_branch(&record, work, schema, watch) {
+            Ok(()) => Ok(BranchCreated::Listed),
             Err(Halted { step, why, clean: false }) => Err(BranchCreationError::Failed { step, why }),
-            Err(Halted { step: CreationStep::RemoveRecord, why, .. }) => Ok((BranchCreated::RecordStays { why }, held)),
+            Err(Halted { step: CreationStep::RemoveRecord, why, .. }) => Ok(BranchCreated::RecordStays { why }),
             Err(Halted { step, why, .. }) => Err(self.undo_creation(name, step, why)),
         }
     }
@@ -820,15 +814,8 @@ impl Project {
         Ok(!rows.is_empty())
     }
 
-    /// The steps after the record is written. `held` is then what the branch holds with `work`.
-    fn build_branch(
-        &self,
-        record: &CreationRecord,
-        work: Option<&Rows>,
-        schema: &ModelSchema,
-        watch: StepWatch,
-        held: &mut Prints,
-    ) -> Result<(), Halted> {
+    /// The steps after the record is written.
+    fn build_branch(&self, record: &CreationRecord, work: Option<&Rows>, schema: &ModelSchema, watch: StepWatch) -> Result<(), Halted> {
         let name = &record.branch;
         watch(CreationStep::MakeBranch)?;
         let made = self
@@ -839,7 +826,7 @@ impl Project {
         let mut c = self.connection_to(name).and_then(|c| self.prepare_on(c, name, schema)).map_err(failed(CreationStep::PrepareModel))?;
         if let Some(work) = work {
             watch(CreationStep::CopyWork)?;
-            *held = self.write_model_on(&mut c, schema, work).map_err(failed(CreationStep::CopyWork))?;
+            self.write_model_on(&mut c, schema, work).map_err(failed(CreationStep::CopyWork))?;
         }
         watch(CreationStep::RemoveConversations)?;
         self.empty_chats(&mut c).map_err(failed(CreationStep::RemoveConversations))?;

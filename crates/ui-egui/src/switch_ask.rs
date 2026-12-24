@@ -56,17 +56,8 @@ impl Shell {
             self.ask = Some(Ask::Switch { path, generation: self.session_generation(), confirm });
             return Ok(());
         }
-        leave(self, confirm, false)
+        go(self, confirm, false)
     }
-}
-
-/// [`go`] from a branch row. Unsaved work stays on the branch it leaves, so it is handed over once more: a save
-/// that something from outside stopped has left the project without it.
-fn leave(shell: &mut Shell, confirm: Confirm, save_first: bool) -> Result<(), HoldRefused> {
-    if shell.shown_unsaved() {
-        shell.hand_over_again();
-    }
-    go(shell, confirm, save_first)
 }
 
 /// Goes to the branch stored as `branch`, just made from current work: the work came along, so
@@ -156,7 +147,7 @@ pub(crate) fn show(shell: &mut Shell, ui: &mut egui::Ui, confirm: Confirm) {
     let Some(answer) = answer else { return };
     shell.ask = None;
     if let Some(save_first) = answer
-        && let Err(why) = leave(shell, confirm, save_first)
+        && let Err(why) = go(shell, confirm, save_first)
     {
         let words = version_chip::refused_words(shell, why);
         shell.canvas.say_refused_step(words);

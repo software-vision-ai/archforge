@@ -1903,12 +1903,11 @@ impl Shell {
         self.save_error.clone().or_else(|| self.write_error().filter(|e| *e == WriteError::ChangedOutside).map(|e| e.words()))
     }
 
-    /// Hands current work to the host once more, changed or not: what a new branch starts from, and what stays on
-    /// a branch that is left, is this, whatever became of what was handed over before. Not beside a save, which
-    /// takes what had been handed over.
+    /// Hands current work to the host once more, changed or not: a new branch starts from this, whatever became of
+    /// what was handed over before. Its caller waits for a save under way, which takes what had been handed over.
     pub(crate) fn hand_over_again(&self) {
         let (Some(work), Some(host), Some(project)) = (self.current_work(), &self.services.projects, &self.project) else { return };
-        if !self.is_saving() && !self.holding.writes_stopped() && !work.interacting() {
+        if !self.holding.writes_stopped() && !work.interacting() {
             host.write_model(&project.path, work.doc().freeze(), self.notations);
         }
     }
@@ -2199,10 +2198,14 @@ impl Shell {
         // The host says a change from outside itself, for as long as it holds.
         let said = self.services.projects.as_ref().is_some_and(|h| h.writing(&self.tabs[i].path).error == Some(WriteError::ChangedOutside));
         self.tabs[i].close_error = (!said).then_some(CloseError::Said(why));
-        self.activate(i);
         // What became of the work handed over before is not known: the closing may have dropped it, or have put
-        // the project back to its last save. So it is handed over again, behind whatever the closing left to do.
-        self.written = None;
+        // the project back to its last save. So it is handed over again, behind whatever the closing left to do,
+        // as soon as the project shows.
+        match self.tabs[i].parked.as_mut() {
+            Some(parked) => parked.written = None,
+            None => self.written = None,
+        }
+        self.activate(i);
         // Still not known what happened: read-only and held, as before the closing was asked for.
         self.holding.hold_again(&self.tabs[i].path.clone());
     }

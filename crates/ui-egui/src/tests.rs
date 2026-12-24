@@ -1666,8 +1666,9 @@ fn nothing_is_written_saved_or_kept_while_a_version_shows() {
     let path = std::path::PathBuf::from(COMMERCE);
     let view = h.state().state.view_of(&path).cloned().unwrap();
     assert_eq!(view.zoom, 2.0);
-    let written = host.written.lock().unwrap().len();
     start_viewing(&mut h, "c1");
+    // It went over on the way to the version.
+    let written = host.written.lock().unwrap().len();
     answer_read(&mut h, &host, Ok(earlier));
     assert!(!h.state().session.as_ref().unwrap().is_dirty());
     h.run_steps(4);
