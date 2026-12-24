@@ -14,7 +14,12 @@ it back. Manual: `docs/manual/09-versions.md`, "Bring branches together on the c
   kept branch. For another branch with the same merge the message names the kept branch that is there.
 - MB-4: work goes on: a new branch merges with the one gone on with, and both have their work.
 - MB-5: a merge that is not finished is not opened, and is after the command its message gives.
-- MB-6: a command on a card or in a dialog can be selected and copied.
+- MB-6: a command on a card or in a dialog can be selected and copied, and the wheel over a card scrolls
+  its words alone.
+- MB-7: beside unsaved work Dolt refuses a merge that changes the model, and takes one that brings only
+  a conversation. The project then opens with the work.
+- MB-8: a branch whose work refers to something a merge removed is not opened and says so. After the
+  manual's way back it opens with the work.
 
 ## How to get to it (user POV)
 
@@ -45,9 +50,11 @@ D config --global --add user.name Me ; D config --global --add user.email me@exa
 - The bad merge: `D --branch=one merge -m "Merged other" other`. Dolt reports no conflict.
 - Refused branch (MB-1): open the project from Home. `document.inspect` shows `"branch": "main"`, and
   `$V app ui.inspect '{}'` lists `workspace.notice`. `$V shot` shows "both had changed Order" and the
-  commands `dolt branch kept-…` and `dolt --branch=one reset --hard …`; `$V scroll` over the card
-  shows the version of the bad merge and its end, "Do not merge them with each other again." Switch to
-  `one`: `switch-ask` says the same, and the project stays on `main`.
+  commands `dolt branch kept-…` and `dolt --branch=one reset --hard …`, to run "one at a time"; `$V
+  scroll` over the card shows the version of the bad merge and its end, "Do not merge them with each
+  other again." With a version on top, by `D --branch=one commit --allow-empty -m x`, it also says "1
+  version since then goes with it", and names that version after "What goes with it:". Switch to `one`:
+  `switch-ask` says the same, and the project stays on `main`.
 - Refused project (MB-2): close it, `D --branch=main merge one`, which only moves forward, and click
   the project on Home: `"open": false`, and `home.notice` says it with `--branch=main`.
 - The way back (MB-3): run the message's commands with `D` as they stand. The project opens, and
@@ -64,6 +71,18 @@ D config --global --add user.name Me ; D config --global --add user.email me@exa
 - Copying (MB-6): `$V drag` from the start of a command to its end, then `$V key ctrl+c` (Cmd+C on
   macOS). On Linux `wl-paste` reads it with the run's own `XDG_RUNTIME_DIR=$TMPD/rt` and
   `WAYLAND_DISPLAY=wayland-1` (`TMPD` is in `run.env`), never with the person's.
+- Beside unsaved work (MB-7): make the branch `theirs` from `main`, remove Customer there and save. On
+  `main` add an attribute of the type Customer to Order, switch to `theirs` with `switch-ask.switch`,
+  which leaves the attribute unsaved, and close. `D --branch=main merge -m x theirs` says "local changes
+  would be stomped by merge". Make a version without a change on a new branch, `D branch nothing main`
+  and `D --branch=nothing commit --allow-empty -m x`: `D --branch=main merge --no-ff -m x nothing` goes
+  through. Open and switch to `main`: the attribute has its type, and `"unsaved": true`.
+- Something gone (MB-8), only by hand: make another version on `nothing` and merge it into `main` as
+  above. Then do what the manual forbids, `D --branch=main commit -A -m x`, before the project is opened
+  again: `D --branch=main merge -m x theirs` goes through now. Open and switch to `main`: `switch-ask`
+  says "a property refers to something that is gone" and "The manual says how." Follow the manual's
+  steps in "When something is gone that the work refers to" with `D`. Then `main` opens with the
+  attribute, and once it is saved in the app the same merge ends in a constraint violation.
 
 ## Gotchas
 
