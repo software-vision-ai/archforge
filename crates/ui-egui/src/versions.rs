@@ -362,6 +362,11 @@ fn take_branches(v: &mut State) -> bool {
     moved
 }
 
+/// Whether the branches listed are as last known here: a read of them is neither due nor on its way.
+pub(crate) fn branches_known(v: &State) -> bool {
+    v.branches_asked && v.branches_reading.is_none()
+}
+
 /// Asks for the page after the versions listed; its button is off while a read is on its way.
 pub(crate) fn read_more(shell: &mut Shell) {
     let v = &shell.versions;

@@ -105,6 +105,19 @@ pub(super) fn open(shell: &mut Shell) {
     }
 }
 
+/// The branch `from` of the project shown is now `to`: a side that is on it says and reads that name.
+pub(crate) fn branch_renamed(shell: &mut Shell, from: &str, to: &str) {
+    let shown = shell.services.projects.as_ref().map_or_else(|| to.to_string(), |host| host.branch_shown(to));
+    let pair = shell.versions.details.as_mut().and_then(|d| d.compare.as_mut());
+    for side in pair.into_iter().flat_map(|p| [&mut p.before, &mut p.after]) {
+        if let Side::Branch(b) = side
+            && b.name.eq_ignore_ascii_case(from)
+        {
+            (b.name, b.shown) = (to.to_string(), shown.clone());
+        }
+    }
+}
+
 /// Draws the page in the centre `r`: the way back, the band and what was said since it opened, as
 /// this covers the canvas that says it. The details go with the page, so whatever ends them ends it.
 pub(super) fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) {

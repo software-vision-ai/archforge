@@ -97,6 +97,15 @@ impl From<String> for Failure {
 /// What a comparison's thread answers.
 pub(crate) type Answer = Result<Arc<Vec<Difference>>, Failure>;
 
+/// The page's read under way: of `version`, in the project and session `of`.
+pub(crate) struct Reading {
+    pub(crate) of: (PathBuf, u64),
+    pub(crate) version: String,
+    pub(crate) answer: Receiver<VersionRead>,
+    /// A branch was renamed or deleted since it was asked for, so why it fails may name one as it was.
+    pub(crate) outdated: bool,
+}
+
 /// The page's one read and one comparison, and what the last of them found, with which one it was.
 /// The read, of a version in a project and session, is never let go before it answers: a host read
 /// cannot be called back and counts against the host's limit until it ends, so Compare never has
@@ -105,7 +114,7 @@ pub(crate) type Answer = Result<Arc<Vec<Difference>>, Failure>;
 pub(crate) struct Results {
     about: Option<(PathBuf, u64)>,
     pub(crate) held: Vec<Held>,
-    pub(crate) reading: Option<((PathBuf, u64), String, Receiver<VersionRead>)>,
+    pub(crate) reading: Option<Reading>,
     pub(crate) comparing: Option<(Key, Receiver<Answer>)>,
     pub(crate) found: Option<(Key, Found, Origin)>,
     /// How far the list has scrolled; a list of other sides starts at its top.
@@ -178,8 +187,8 @@ fn answered<T, E: From<String>>(rx: &Receiver<Result<T, E>>) -> Option<Result<T,
 fn take_answers(shell: &mut Shell) {
     let (now, work) = (sides(shell), shell.current_work().map(|s| s.revision()));
     let r = &mut shell.versions.compare_results;
-    if let Some(answer) = r.reading.as_ref().and_then(|(.., rx)| answered(rx))
-        && let Some((of, version, _)) = r.reading.take()
+    if let Some(answer) = r.reading.as_ref().and_then(|read| answered(&read.answer))
+        && let Some(Reading { of, version, outdated, .. }) = r.reading.take()
         && let Some(sides) = now.clone().filter(|s| s.0.as_ref() == Some(&version) || s.1.as_ref() == Some(&version))
         && r.about.as_ref() == Some(&of)
     {
@@ -191,7 +200,8 @@ fn take_answers(shell: &mut Shell) {
                 r.held.push(Held { version, keep: kept <= MOST_KEPT_BYTES, rows });
             }
             // The person stopped these sides: a failure says nothing until Retry, which reads again.
-            Err(_) if stopped(r, &sides) => {}
+            // One of an outdated read is never said: the version is read again by the names of now.
+            Err(_) if outdated || stopped(r, &sides) => {}
             Err(why) => {
                 // Asking again cannot make a version of another branch, a newer Archforge or past the read budget readable.
                 let origin = match why {
@@ -262,8 +272,8 @@ fn next(shell: &mut Shell, sides: Sides) {
 /// or project it is of, is waited for: one of this version lands as it answers, and the details'
 /// two and this one leave the host room for the list's read or a view. Another branch's version is
 /// read on that branch's line, as the current line does not hold it: by its own name while the
-/// branches last read still list it, else by a listed branch's that has that version, as one
-/// renamed meanwhile does.
+/// branches last read list it with that version, else by a listed branch's that has it, as one
+/// renamed meanwhile does. It waits for a read of the branches that is due, as after a rename here.
 fn read_side(shell: &mut Shell, version: String) {
     let v = &shell.versions;
     if v.compare_results.reading.is_some() || v.details_comparing.is_some() || v.details_reading.is_some() {
@@ -275,15 +285,16 @@ fn read_side(shell: &mut Shell, version: String) {
         Side::Branch(b) if b.latest_version.as_ref() == Some(&version) => Some(b.name.clone()),
         _ => None,
     });
-    let listed = v.branches.iter().flatten();
-    let gone = |held: &String| !listed.clone().any(|b| b.name == *held);
-    let renamed = listed.clone().find(|b| !b.current && b.latest_version.as_ref() == Some(&version));
-    let branch = branch.map(|held| if gone(&held) { renamed.map_or(held, |b| b.name.clone()) } else { held });
+    if branch.is_some() && !crate::versions::branches_known(v) {
+        return;
+    }
+    let mut with_it = v.branches.iter().flatten().filter(|b| !b.current && b.latest_version.as_ref() == Some(&version));
+    let branch = branch.map(|held| if with_it.clone().any(|b| b.name == held) { held } else { with_it.next().map_or(held, |b| b.name.clone()) });
     let answer = match branch {
         Some(branch) => host.read_branch_version(&of.0, &branch, version.clone()),
         None => host.read_version(&of.0, version.clone()),
     };
-    shell.versions.compare_results.reading = Some((of, version, answer));
+    shell.versions.compare_results.reading = Some(Reading { of, version, answer, outdated: false });
 }
 
 /// One side's rows for a comparison: a version's as read, or current work's objects, whose rows are
@@ -402,14 +413,16 @@ fn stop(shell: &mut Shell, sides: Sides) {
     shell.versions.compare_results.found = Some((Key { sides, revision }, Err(String::new()), Origin::Stopped));
 }
 
-/// Stops the pair whose read failed or is still under way, as why another branch could not be read
-/// names the branches as they were. Retry reads by the names of now.
+/// Once a branch is renamed or deleted: takes away why a version could not be read, as that names the
+/// branches as they were, and has the read under way say nothing if it fails. The page reads again by
+/// the names of now. A version's rows do not depend on them, so those read stay and those on their way land.
 pub(crate) fn forget_reads(shell: &mut Shell) {
-    let r = &shell.versions.compare_results;
-    if (r.reading.is_some() || matches!(r.found, Some((.., Origin::Read))))
-        && let Some(sides) = sides(shell)
-    {
-        stop(shell, sides);
+    let r = &mut shell.versions.compare_results;
+    if let Some(read) = r.reading.as_mut() {
+        read.outdated = true;
+    }
+    if matches!(r.found, Some((.., Origin::Read | Origin::Unavailable))) {
+        r.found = None;
     }
 }
 

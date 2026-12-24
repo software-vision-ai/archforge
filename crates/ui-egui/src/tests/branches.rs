@@ -801,7 +801,7 @@ fn up_from_new_branch_goes_to_the_last_row_read() {
 const RENAME: &str = "branch-ask.rename";
 
 /// Rename… from `branch`'s menu, its `at`th entry, with the field's name replaced by `typed`.
-fn renaming(h: &mut Harness<'static, Shell>, (branch, at): (&str, usize), typed: &str) {
+pub(super) fn renaming(h: &mut Harness<'static, Shell>, (branch, at): (&str, usize), typed: &str) {
     click_id(h, &format!("workspace.versions.branch.more.{branch}"));
     h.run_steps(1);
     click_id(h, &format!("workspace.versions.branch.menu.{branch}.{at}"));
@@ -819,7 +819,7 @@ fn retype(h: &mut Harness<'static, Shell>, typed: &str) {
 }
 
 /// The renames the host was asked for once Rename is clicked, from and to as stored.
-fn renamed(h: &mut Harness<'static, Shell>, host: &SavingHost) -> Vec<(String, String)> {
+pub(super) fn renamed(h: &mut Harness<'static, Shell>, host: &SavingHost) -> Vec<(String, String)> {
     click_id(h, RENAME);
     h.run_steps(2);
     host.branch_renames.lock().unwrap().iter().map(|r| (r.0.clone(), r.1.clone())).collect()
@@ -966,7 +966,7 @@ fn a_branch_dialog_is_said_by_its_title_and_what_is_off_says_so() {
 }
 
 /// Delete… from `branch`'s menu, its `at`th entry; gives the count the host was asked for.
-fn deleting(
+pub(super) fn deleting(
     h: &mut Harness<'static, Shell>,
     host: &SavingHost,
     (branch, at): (&str, usize),
@@ -981,7 +981,7 @@ fn deleting(
 }
 
 /// How many deletes the host was asked for once Delete branch is clicked.
-fn deleted(h: &mut Harness<'static, Shell>, host: &SavingHost) -> usize {
+pub(super) fn deleted(h: &mut Harness<'static, Shell>, host: &SavingHost) -> usize {
     click_id(h, DELETE);
     h.run_steps(2);
     host.branch_deletes.lock().unwrap().len()

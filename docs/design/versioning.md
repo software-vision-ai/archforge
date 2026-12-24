@@ -8,8 +8,9 @@ version records the name from Settings when one is set; every other recommendati
 
 **Nothing in this document is built yet.** It is the workflow the stories under AR-143 build. Line
 references are to `main` at `48e9679`. Dolt behaviour marked *measured* was run on a throwaway database
-on a real `dolt sql-server`, version 2.7.2. (Archforge accepted 2.6.0 and later then. Since 2026-12-24
-it accepts 2.9.0 and later: `crates/dolt/src/binary.rs:10`.) Jira: AR-143 to AR-154 and AR-20. Design:
+on a real `dolt sql-server`, version 2.7.2. (Archforge accepted 2.6.0 or later within major version 2
+then. Since 2026-12-24 it accepts Dolt 2.9.0 or later within major version 2:
+`crates/dolt/src/binary.rs:10`.) Jira: AR-143 to AR-154 and AR-20. Design:
 `ArchforgeUx.figcraft`, page 01, frame 813, as a reference for the review layout; section 11 lists
 the journeys still to draw.
 
@@ -639,7 +640,9 @@ can get lost or a removed element come back although Dolt reports nothing (AR-10
   up, also where only a version of the branch is read, as in Compare. Every command that changes a
   branch names it, as the command line may be on another one: without `--branch` it would act there,
   and `dolt checkout` carries unsaved work from one branch to another. The words can be selected and
-  copied, but for Compare, which shows them while the pointer is on its line (AR-1029).
+  copied, but for Compare, which shows them while the pointer is on its line (AR-1029). Once a branch is
+  renamed or deleted in Archforge, Compare no longer shows them, nor does a read still under way then
+  bring them: it reads the version again, by the names of now.
 - **What goes with it.** What came after the bad merge goes too. The message says so before the commands
   and names those versions, newest first and 20 at most, also one that a second merge brought in.
   Whatever is not committed counts as unsaved work, a conversation included. The manual says how to
