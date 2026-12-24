@@ -6,8 +6,8 @@
 //! wait for a while.
 
 use archforge_project::{
-    AfterFailure, Author, BranchCreated, BranchCreationError, Error, JudgingFault, Moment, OutsideSession, SaveFailure, Saved, Unheard, fail_judging,
-    lose_the_answer, meanwhile, on_its_way,
+    AfterFailure, Author, BranchCreated, BranchCreationError, CreationStep, Error, JudgingFault, Moment, OutsideSession, SaveFailure, Saved, Unheard,
+    fail_judging, lose_the_answer, meanwhile, on_its_way,
 };
 
 use super::beside::{asked, id_in, known, talk_on, talked};
@@ -741,6 +741,25 @@ fn a_merge_begun_on_a_branch_that_is_made_is_named_there() {
     assert_eq!((x.count(&named("made")), x.count(&named("main"))), (0, 1));
 }
 
+/// No work goes in beside a row that somebody puts into a table Archforge has just made in a new branch, as it goes
+/// in nowhere beside one. The branch goes again, the one it was made from stays as it is, and the next try has it.
+#[test]
+fn a_row_by_hand_in_a_branch_that_is_made_refuses_the_work_there() {
+    let x = Open::new("Copied beside");
+    let newer = x.with_new_kinds();
+    let before = state_of(&x.project, "main");
+    let mut there = working(&x.project);
+    meanwhile(x.project.path(), Moment::TablesMade, move || {
+        there.query_drop("CALL DOLT_CHECKOUT('made')").unwrap();
+        row_by_hand(&mut there, NEW_TABLES[0]);
+    });
+    let refused = BranchCreationError::Failed { step: CreationStep::CopyWork, why: Error::ChangedOutside.to_string() };
+    assert_eq!(x.made("made", Some(&newer)), Err(refused));
+    assert_eq!(x.count("dolt_branches WHERE name = 'made'"), 0);
+    assert_eq!(state_of(&x.project, "main"), before);
+    assert_eq!(x.made("made", Some(&newer)), Ok(BranchCreated::Listed));
+}
+
 /// Don't save throws nothing away beside a change from outside, whenever it came in before the project goes
 /// back: neither what came in nor the work, and the tables made since the last save stay too. Without one it
 /// goes back to that save, and that is no change from outside, also when its answer is lost.
@@ -946,8 +965,9 @@ fn a_new_branch_keeps_the_work_and_a_merge_of_the_two_has_both() {
             }
         }
         let name = format!("kept-{n}");
-        let made = x.made(&name, None);
-        assert!(made.is_err() && x.count(&format!("dolt_branches WHERE name = '{name}'")) == 0, "{what}: {made:?}");
+        assert!(x.noticed(), "{what}");
+        assert_eq!(x.made(&name, None), Err(BranchCreationError::ChangedOutside), "{what}");
+        assert_eq!(x.count(&format!("dolt_branches WHERE name = '{name}'")), 0, "{what}");
         assert_eq!(x.kept_on(&name, work), start, "{what}");
         if what == "a row by hand" {
             x.project.move_to_branch(SafeBranch::default(), x.project.take_branch(&SafeBranch::default(), &x.schema).unwrap().1);
