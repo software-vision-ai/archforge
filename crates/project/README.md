@@ -171,7 +171,7 @@ model.
 **Features.** `testing`: steps for tests to halt, fail or look, among them `fail_judging` and
 `judging_goes_well`, which make one read of the judging fail (`JudgingFault`).
 
-**Tests.** `tests/project.rs`, `tests/model.rs` and `tests/chat.rs` (the conversations) against a real dolt 2.6 or later. They run on macOS and Linux;
+**Tests.** `tests/project.rs`, `tests/model.rs` and `tests/chat.rs` (the conversations) against a real dolt 2.9 or later. They run on macOS and Linux;
 the Windows run is still to be done. Merges and the judging of them are tested with real models in
 `apps/archforge/tests/saved_model/`.
 

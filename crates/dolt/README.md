@@ -132,7 +132,7 @@ removed. The password never shows in a log, an error or a debug print.
 | Item | Signature |
 |---|---|
 | `Home::prepare` | `pub fn prepare(path: &Path) -> Result<Home, Error>` (creates and checks the private dolt home) |
-| `Dolt::find` | `pub fn find(home: &Home) -> Result<Dolt, Error>` (`ARCHFORGE_DOLT`, else `dolt` on the PATH; 2.6 or later within 2) |
+| `Dolt::find` | `pub fn find(home: &Home) -> Result<Dolt, Error>` (`ARCHFORGE_DOLT`, else `dolt` on the PATH; 2.9 or later within 2) |
 | `Dolt::at` | `pub fn at(path: &Path, home: &Home) -> Result<Dolt, Error>` (an absolute path) |
 | `ServerOptions::new` | `pub fn new(records: impl Into<PathBuf>) -> ServerOptions` (records folder; run root, budgets) |
 | `Server::start` | `pub fn start(dolt: &Dolt, data_dir: &Path, opts: &ServerOptions) -> Result<Server, Error>` |
@@ -144,7 +144,7 @@ removed. The password never shows in a log, an error or a debug print.
 
 **Tests.** Unit tests for the pure parts (parsers, the recovery rules, path and folder checks) and
 for the watchdog against a stand-in process, and integration tests in `tests/server.rs` against a
-real dolt 2.6 or later, measured on macOS; the Linux and Windows runs are still to be done. The
+real dolt 2.9 or later, measured on macOS; the Linux and Windows runs are still to be done. The
 unit tests in `src/server.rs` start real servers too. One of them runs its own test binary again
 as an Archforge and kills it in the middle of a start, once its server runs and before its record
 names the server, and once before the server starts: the next start-up stops the server in the

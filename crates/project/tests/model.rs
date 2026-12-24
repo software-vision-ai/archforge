@@ -1,6 +1,6 @@
 //! A project's model in its Dolt database: written, saved, closed and opened
 //! again, it comes back identical; the unsaved state follows the writes and the saves; a project
-//! made for other tables is refused. Needs dolt 2.6 or later, as the project tests do.
+//! made for other tables is refused. Needs dolt 2.9 or later, as the project tests do.
 #![cfg(unix)]
 #![allow(clippy::unwrap_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
@@ -66,7 +66,7 @@ impl Env {
         let base = Folder::new(&format!("af-pm-{name}"));
         let run_root = Folder::new(&format!("afm-{name}"));
         let home = Home::prepare(&base.join("home")).unwrap();
-        let dolt = Dolt::find(&home).unwrap_or_else(|e| panic!("these tests need dolt 2.6 or later on the PATH or in ARCHFORGE_DOLT: {e}"));
+        let dolt = Dolt::find(&home).unwrap_or_else(|e| panic!("these tests need dolt 2.9 or later on the PATH or in ARCHFORGE_DOLT: {e}"));
         Env { base, run_root, dolt }
     }
 

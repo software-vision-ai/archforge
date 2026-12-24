@@ -8,8 +8,8 @@ version records the name from Settings when one is set; every other recommendati
 
 **Nothing in this document is built yet.** It is the workflow the stories under AR-143 build. Line
 references are to `main` at `48e9679`. Dolt behaviour marked *measured* was run on a throwaway database
-on a real `dolt sql-server`, version 2.7.2 (Archforge accepts 2.6.0 and later,
-`crates/dolt/src/binary.rs:10`; 2.6 itself was not tried). Jira: AR-143 to AR-154 and AR-20. Design:
+on a real `dolt sql-server`, version 2.7.2. (Archforge accepted 2.6.0 and later then. Since 2026-12-24
+it accepts 2.9.0 and later: `crates/dolt/src/binary.rs:10`.) Jira: AR-143 to AR-154 and AR-20. Design:
 `ArchforgeUx.figcraft`, page 01, frame 813, as a reference for the review layout; section 11 lists
 the journeys still to draw.
 

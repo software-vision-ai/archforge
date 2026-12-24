@@ -2,7 +2,7 @@
 
 ## What you need
 
-- **Dolt** 2.6 or a later 2.x: Archforge keeps every project in a Dolt database. Install it from
+- **Dolt** 2.9 or a later 2.x: Archforge keeps every project in a Dolt database. Install it from
   [Dolt's installation page](https://docs.dolthub.com/introduction/installation) (on macOS also
   with Homebrew, `brew install dolt`) before you start Archforge. Archforge looks for it first where
   the `ARCHFORGE_DOLT` environment variable says (its full path), then on your `PATH`, then on

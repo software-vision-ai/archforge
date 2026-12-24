@@ -1,6 +1,6 @@
 //! The start-up sweep against a real dolt whose run root holds characters outside ASCII, which
 //! `ps` rewrites on macOS (AR-443) and PowerShell writes in the console's code page on Windows
-//! unless told otherwise (AR-468). Needs dolt 2.6 or later, like the server tests.
+//! unless told otherwise (AR-468). Needs dolt 2.9 or later, like the server tests.
 #![allow(clippy::unwrap_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use std::path::{Path, PathBuf};
@@ -48,7 +48,7 @@ fn start_up_stops_an_orphan_whose_run_root_holds_characters_outside_ascii() {
     let (base, run_root) = (base.0.as_path(), run_root.0.as_path());
     std::fs::create_dir(base.join("data")).unwrap();
     let home = Home::prepare(&base.join("home")).unwrap();
-    let dolt = Dolt::find(&home).unwrap_or_else(|e| panic!("this test needs dolt 2.6 or later on the PATH or in ARCHFORGE_DOLT: {e}"));
+    let dolt = Dolt::find(&home).unwrap_or_else(|e| panic!("this test needs dolt 2.9 or later on the PATH or in ARCHFORGE_DOLT: {e}"));
     let records = base.join("records");
     let opts = ServerOptions { run_root: Some(run_root.to_path_buf()), ready_budget: Duration::from_secs(20), ..ServerOptions::new(&records) };
     let server = Server::start(&dolt, &base.join("data"), &opts).unwrap();

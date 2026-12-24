@@ -748,7 +748,7 @@ fn dolt_notice(shell: &mut Shell, ui: &egui::Ui, p: &Palette, paint: &egui::Pain
     let shown = ux::text(
         paint,
         r.min + vec2(86.0, 51.5),
-        &tr("Archforge keeps every project in a Dolt database, and finds no Dolt 2.6 or later on this computer."),
+        &tr("Archforge keeps every project in a Dolt database, and finds no Dolt 2.9 or later on this computer."),
         types::UI,
         p.text_secondary,
         room,
@@ -757,7 +757,7 @@ fn dolt_notice(shell: &mut Shell, ui: &egui::Ui, p: &Palette, paint: &egui::Pain
         ui,
         "home.dolt.lead",
         shown,
-        &tr("Archforge keeps every project in a Dolt database, and finds no Dolt 2.6 or later on this computer."),
+        &tr("Archforge keeps every project in a Dolt database, and finds no Dolt 2.9 or later on this computer."),
         None,
     );
     let looking = shell.looking_for_dolt();

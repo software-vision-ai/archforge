@@ -2,7 +2,7 @@
 //! answered, listed and loaded; kept through closing, Save and Don't save; the format raised with
 //! the first conversation and only then; deleted; their change links moved by undo, redo and Don't
 //! save; their limits; a kept key refused; a deleted element's anchor kept; damaged chat tables
-//! refused without blocking the model. Needs dolt 2.6 or later.
+//! refused without blocking the model. Needs dolt 2.9 or later.
 #![cfg(unix)]
 #![allow(clippy::unwrap_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
@@ -37,7 +37,7 @@ impl Env {
             std::fs::create_dir_all(d).unwrap();
         }
         let home = Home::prepare(&base.join("home")).unwrap();
-        let dolt = Dolt::find(&home).unwrap_or_else(|e| panic!("these tests need dolt 2.6 or later on the PATH or in ARCHFORGE_DOLT: {e}"));
+        let dolt = Dolt::find(&home).unwrap_or_else(|e| panic!("these tests need dolt 2.9 or later on the PATH or in ARCHFORGE_DOLT: {e}"));
         Env { base, run_root, dolt }
     }
 

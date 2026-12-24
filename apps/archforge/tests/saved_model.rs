@@ -4,7 +4,7 @@
 //! domain checks, parameters and handed-up classes named alike, note links, templates and their bindings, default diagrams, a package move) come
 //! back as made. The project store's own behaviour is tested on the fake notation in
 //! archforge-project's tests; these check what only the real notations hold, so they live in the
-//! app, the one crate that holds both (ADR 0005). Needs dolt 2.6 or later, as the project tests do.
+//! app, the one crate that holds both (ADR 0005). Needs dolt 2.9 or later, as the project tests do.
 #![cfg(unix)]
 #![allow(clippy::unwrap_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
@@ -81,7 +81,7 @@ impl Env {
         let base = Folder::new(&format!("af-pm-{name}"));
         let run_root = Folder::new(&format!("afm-{name}"));
         let home = Home::prepare(&base.join("home")).unwrap();
-        let dolt = Dolt::find(&home).unwrap_or_else(|e| panic!("these tests need dolt 2.6 or later on the PATH or in ARCHFORGE_DOLT: {e}"));
+        let dolt = Dolt::find(&home).unwrap_or_else(|e| panic!("these tests need dolt 2.9 or later on the PATH or in ARCHFORGE_DOLT: {e}"));
         Env { base, run_root, dolt }
     }
 

@@ -1,6 +1,6 @@
 //! The server against a real dolt: start, the password, no usage records, a second start, a killed
 //! owner, crash recovery, leftovers, the socket limit, an odd folder name, a lock that names another
-//! program, and a port another program took. These tests need dolt 2.6 or later; without it they
+//! program, and a port another program took. These tests need dolt 2.9 or later; without it they
 //! fail and say how to install it.
 //! Measured on macOS; the Linux and Windows runs are still to be done.
 #![cfg(unix)]
@@ -39,7 +39,7 @@ impl Env {
     fn at(base: PathBuf, run_root: PathBuf, folders: Option<Folders>) -> Env {
         let home = Home::prepare(&base.join("home")).unwrap();
         let dolt = Dolt::find(&home)
-            .unwrap_or_else(|e| panic!("these tests need dolt 2.6 or later within major version 2 on the PATH or in ARCHFORGE_DOLT: {e}"));
+            .unwrap_or_else(|e| panic!("these tests need dolt 2.9 or later within major version 2 on the PATH or in ARCHFORGE_DOLT: {e}"));
         Env { base, run_root, home, dolt, _folders: folders }
     }
 

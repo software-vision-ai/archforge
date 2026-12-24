@@ -48,7 +48,7 @@ walks through each screen.
 ## Get started
 
 1. [Install Dolt](https://docs.dolthub.com/introduction/installation), which Archforge uses to
-   save your projects. Use version 2.6 or a later 2.x.
+   save your projects. Use version 2.9 or a later 2.x.
 2. [Download Archforge](https://github.com/software-vision-ai/archforge/releases) for macOS,
    Windows or Linux.
 3. Open Archforge and follow [Getting started](docs/manual/02-getting-started.md) to create your
@@ -123,7 +123,7 @@ tests, the asset attribution, the crate layering, a build for `wasm32-unknown-un
 cargo-deny. It needs that target, which `rust-toolchain.toml` lists so rustup installs it with the
 version, and cargo-deny 0.20.2
 (`cargo install --locked cargo-deny@0.20.2`), which fetches the RustSec advisory database, so the
-gate needs the network. The project database's tests need dolt 2.6 or later within major version 2 on
+gate needs the network. The project database's tests need dolt 2.9 or later within major version 2 on
 the PATH, or its absolute path in `ARCHFORGE_DOLT`. `cargo xtask shot` renders the window offscreen to
 `plan/shots/`; `cargo xtask screens` renders every screen in both appearances to `plan/screens/`,
 with a contact sheet for each (`light.html`, `dark.html`), the evidence to look over before a
