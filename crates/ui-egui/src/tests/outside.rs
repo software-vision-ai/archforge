@@ -70,14 +70,20 @@ fn the_status_bar_says_that_the_project_was_changed_outside() {
         h.run_steps(2);
         assert!(!says(&h, "Not saved"), "{theme:?}: nothing of it is left behind");
         assert!(told(&mut h).is_null(), "{theme:?}");
+        // An older reason stands behind it for an agent too, and comes back after it.
+        h.state_mut().save_error = Some("the disk is full".into());
+        assert_eq!(told(&mut h), "the disk is full", "{theme:?}");
+        host.outside.store(true, SeqCst);
+        assert_eq!(told(&mut h), format!("{STOPPED} {NEXT}"), "{theme:?}");
     });
 }
 
 /// Without room for both lines they show whole on a card. Closed, it stays away, and the bar goes on saying it.
+/// A later change from outside is news again.
 #[test]
 fn a_narrow_window_says_it_whole_on_a_card() {
     in_both_appearances(|theme| {
-        let (mut h, _host) = changed(theme);
+        let (mut h, host) = changed(theme);
         h.set_size(egui::vec2(900.0, 700.0));
         h.run_steps(3);
         let whole = format!("{STOPPED} {NEXT}");
@@ -85,6 +91,40 @@ fn a_narrow_window_says_it_whole_on_a_card() {
         click_id(&mut h, "workspace.notice.close");
         h.run_steps(2);
         assert!(!says(&h, &whole) && says(&h, STOPPED), "{theme:?}: {:?}", painted(&h));
+        host.outside.store(false, SeqCst);
+        h.run_steps(2);
+        assert!(!says(&h, &whole) && !says(&h, STOPPED), "{theme:?}: {:?}", painted(&h));
+        host.outside.store(true, SeqCst);
+        h.run_steps(3);
+        assert!(says(&h, &whole), "{theme:?}: {:?}", painted(&h));
+    });
+}
+
+/// The heading of a closing's question has a second row for a project's name that needs it, and what stands below
+/// moves down by it.
+#[test]
+fn a_long_name_shows_whole_in_the_heading_of_a_closing() {
+    let place = |h: &Harness<'static, Shell>, starts: &str| {
+        let mut texts = h.output().shapes.iter().filter_map(|c| match &c.shape {
+            egui::Shape::Text(t) if t.galley.text().starts_with(starts) => Some((egui::Rect::from_min_size(t.pos, t.galley.size()), t.galley.elided)),
+            _ => None,
+        });
+        texts.next_back().unwrap_or_else(|| panic!("{starts:?} is not there"))
+    };
+    in_both_appearances(|theme| {
+        let (mut h, _host) = changed(theme);
+        let below = |h: &Harness<'static, Shell>| place(h, STOPPED).0.top() - place(h, "The changes to").0.bottom();
+        h.state_mut().tabs[0].name = "Shop".into();
+        h.run_steps(2);
+        click_id(&mut h, CLOSE);
+        h.run_steps(2);
+        let (one_row, apart) = (place(&h, "The changes to").0, below(&h));
+        h.state_mut().tabs[0].name = "Commerce platform".into();
+        h.run_steps(2);
+        let (heading, cut) = place(&h, "The changes to");
+        assert!(!cut && heading.height() > one_row.height() * 1.5, "{theme:?}: {heading:?}, one row {one_row:?}");
+        assert!((below(&h) - apart).abs() < 2.0, "{theme:?}: {} below it, {apart} with one row", below(&h));
+        assert!(place(&h, NEXT).0.bottom() < rect_of(&h, "close-ask.keep").top(), "{theme:?}: the buttons stand below the text");
     });
 }
 

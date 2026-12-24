@@ -362,6 +362,8 @@ fn inspect(shell: &Shell) -> Value {
         return json!({ "open": false, "branch": null, "projects": shell.tabs.iter().map(|t| t.name.clone()).collect::<Vec<_>>() });
     };
     let store = session.doc();
+    // What stops every save now goes before why one failed earlier, as in the status bar.
+    let outside = shell.changed_outside().then(|| crate::WriteError::ChangedOutside.words());
     let ids = |objs: &[archforge_mof::Obj]| objs.iter().filter_map(|o| store.uuid(*o).ok()).map(|u| u.to_string()).collect::<Vec<_>>();
     json!({
         "open": true,
@@ -376,7 +378,7 @@ fn inspect(shell: &Shell) -> Value {
         "revision": session.token().revision,
         "unsaved": session.is_dirty() || shell.typing_unkept(),
         "saving": shell.is_saving(),
-        "save_error": shell.failure_words(),
+        "save_error": outside.or_else(|| shell.save_error.clone()),
         "undo": session.undo_label(),
         "redo": session.redo_label(),
         "undo_origin": session.undo_origin(),

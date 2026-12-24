@@ -631,6 +631,12 @@ fn status_bar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) -> Option<
         (Some(h), Some(project)) => h.writing(&project.path),
         _ => Default::default(),
     };
+    // Once that is over, a card closed for it is forgotten: the next change from outside is news again.
+    if writing.error != Some(crate::WriteError::ChangedOutside)
+        && let Some(tab) = shell.active.and_then(|i| shell.tabs.get_mut(i))
+    {
+        tab.notice_read.take_if(|read| *read == crate::WriteError::ChangedOutside.words());
+    }
     let chord = if ui.ctx().os() == egui::os::OperatingSystem::Mac { "⌘S" } else { "Ctrl S" };
     let mut detail: Option<String> = None;
     let mut opening = false;

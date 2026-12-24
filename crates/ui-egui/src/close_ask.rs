@@ -208,13 +208,16 @@ fn body(
     let width = 460.0_f32.min(window.width() - 32.0).max(240.0);
     let wrapped: Vec<_> = lines.iter().map(|l| ux::galley_rows(paint, l, types::UI, p.text_secondary, Some(width - 40.0), 6)).collect();
     let text_height: f32 = wrapped.iter().map(|g| g.size().y + 6.0).sum();
-    let size = vec2(width, 120.0 + text_height);
+    // The heading holds a name of any length, so it has a second row when it needs one.
+    let heading = ux::galley_rows(paint, title, types::CARD_TITLE, p.text, Some(width - 40.0), 2);
+    let second_row = heading.size().y - ux::galley_rows(paint, title, types::CARD_TITLE, p.text, Some(width - 40.0), 1).size().y;
+    let size = vec2(width, 120.0 + second_row + text_height);
     let dialog = Rect::from_center_size(window.center(), size);
     ux::shadow(paint, dialog, 10.0, p.shadow);
     paint.rect_filled(dialog, 10.0, p.surface);
     paint.rect_stroke(dialog, 10.0, Stroke::new(1.0, p.dialog_edge), StrokeKind::Inside);
-    ux::text(paint, dialog.min + vec2(20.0, 20.0), title, types::CARD_TITLE, p.text, Some(width - 40.0));
-    let mut y = dialog.top() + 58.0;
+    paint.galley(dialog.min + vec2(20.0, 20.0), heading, p.text.into());
+    let mut y = dialog.top() + 58.0 + second_row;
     for g in wrapped {
         let h = g.size().y;
         paint.galley(pos2(dialog.left() + 20.0, y), g, p.text_secondary.into());
