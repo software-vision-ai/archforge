@@ -273,7 +273,8 @@ fn next(shell: &mut Shell, sides: Sides) {
 /// two and this one leave the host room for the list's read or a view. Another branch's version is
 /// read on that branch's line, as the current line does not hold it: by its own name while the
 /// branches last read list it with that version, else by a listed branch's that has it, as one
-/// renamed meanwhile does. It waits for a read of the branches that is due, as after a rename here.
+/// renamed meanwhile does. It waits for a read of the branches that is due, as after a rename here. Once
+/// that read failed, the list held may still have the name given up, so only the branch's own is used.
 fn read_side(shell: &mut Shell, version: String) {
     let v = &shell.versions;
     if v.compare_results.reading.is_some() || v.details_comparing.is_some() || v.details_reading.is_some() {
@@ -288,7 +289,8 @@ fn read_side(shell: &mut Shell, version: String) {
     if branch.is_some() && !crate::versions::branches_known(v) {
         return;
     }
-    let mut with_it = v.branches.iter().flatten().filter(|b| !b.current && b.latest_version.as_ref() == Some(&version));
+    let listed = v.branches.iter().filter(|_| v.branches_failed.is_none()).flatten();
+    let mut with_it = listed.filter(|b| !b.current && b.latest_version.as_ref() == Some(&version));
     let branch = branch.map(|held| if with_it.clone().any(|b| b.name == held) { held } else { with_it.next().map_or(held, |b| b.name.clone()) });
     let answer = match branch {
         Some(branch) => host.read_branch_version(&of.0, &branch, version.clone()),

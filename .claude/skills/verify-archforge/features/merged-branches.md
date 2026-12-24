@@ -83,6 +83,8 @@ D config --global --add user.name Me ; D config --global --add user.email me@exa
   `$V shot`: "a merge in it is not finished", with
   `dolt --branch=open-bad merge --abort` and no `reset`. Close, run that command, open and compare the
   same two: the reason now says "both had changed Order" and has `dolt --branch=open-bad reset --hard …`.
+  Rename `open-bad` under Branches while the page shows this: without another click After says "Latest
+  on" and the new name, and the reason comes back with the new name in its command.
 - Copying (MB-6): `$V drag` from the start of a command to its end, then `$V key ctrl+c` (Cmd+C on
   macOS). In the switch dialog of MB-5 a triple click copies the command and not the words after it. On
   Linux `wl-paste` reads it with the run's own `XDG_RUNTIME_DIR=$TMPD/rt` and

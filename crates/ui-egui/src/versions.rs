@@ -69,7 +69,7 @@ pub struct State {
     /// More branches exist than were listed.
     pub(crate) branches_cut: bool,
     branches_reading: Option<Receiver<Result<(Vec<BranchEntry>, bool), String>>>,
-    branches_failed: Option<String>,
+    pub(crate) branches_failed: Option<String>,
     pub(crate) branches_asked: bool,
     /// Whether Branches was opened or folded by hand; until then it is open with two or more.
     branches_open: Option<bool>,

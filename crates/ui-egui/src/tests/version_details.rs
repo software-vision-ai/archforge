@@ -2287,6 +2287,36 @@ fn a_branch_renamed_or_deleted_meanwhile_is_read_again_by_the_names_of_now() {
     });
 }
 
+/// The branches may not be read again after a rename or a delete, and the list held then still has the old
+/// name. The branch renamed is read by the name the page holds, never by the old one. The one deleted has no
+/// other name, so it is asked for by its own once more, and the page says that it can't be shown.
+#[test]
+fn a_branch_renamed_or_deleted_is_read_though_the_branches_cannot_be() {
+    for delete in [false, true] {
+        in_both(|h, host| {
+            branch_reading(h, host);
+            answer(host, "t1", Err(crate::VersionReadError::Unavailable));
+            frames_until(h, |h| has_id(h, "workspace.version-compare.said"));
+            // The read of the branches ends without an answer.
+            drop(branch_gone(h, host, delete));
+            h.run_steps(3);
+            assert!(painted_has(h, "The branches couldn't be read."), "{delete}: {:?}", painted(h));
+            let on: Vec<String> = host.branch_version_reads.lock().unwrap().iter().map(|(branch, _)| branch.clone()).collect();
+            assert_eq!(on, ["try-cancellations", if delete { "try-cancellations" } else { "later" }], "{delete}");
+            assert_eq!(asked(host), ["t1"], "{delete}");
+            if delete {
+                answer(host, "t1", Err(crate::VersionReadError::Unavailable));
+                frames_until(h, |h| has_id(h, "workspace.version-compare.said"));
+            } else {
+                answer(host, "t1", Ok(rows_now(h)));
+                found_many(h, 1);
+            }
+            h.run_steps(3);
+            assert!(!has_id(h, "workspace.version-compare.loading") && asked(host).is_empty(), "{delete}: {:?}", ids(h));
+        });
+    }
+}
+
 /// Rows do not depend on what a branch is called: those of a read under way as the branch is renamed are
 /// compared, and nothing is read again. What is compared already stays, whatever else is being read.
 #[test]
