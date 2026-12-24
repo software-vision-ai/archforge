@@ -10,6 +10,7 @@ use archforge_project::{
     on_its_way,
 };
 
+use super::beside::{id_in, talk_on};
 use super::crossed::{BY, branch, edited, save};
 use super::merging::{crowd, sorted};
 use super::*;
@@ -499,4 +500,39 @@ fn a_save_whose_answer_was_lost_counts_only_with_the_work_alone_in_it() {
         assert_eq!(x.is_saved(made), Err(AfterFailure::CannotTell), "{change}");
         assert!(x.noticed());
     }
+}
+
+/// A conversation is kept without a word of the merge somebody has begun: while it is not finished the
+/// conversation waits, and once it is, the next chat commit takes it. Neither that nor any other chat
+/// commit is a change from outside.
+#[test]
+fn a_conversation_waits_for_a_merge_that_is_not_finished() {
+    let x = Open::new("Conversations");
+    let begun = "SELECT CONCAT_WS(' ', is_merging, HASHOF('HEAD')) FROM dolt_merge_status";
+    let stands = || x.project.first_on_branch("main", begun).unwrap();
+    let waits = || state_of(&x.project, "main").iter().any(|line| line.starts_with("chat"));
+    talk_on(&x.project, "Before");
+    x.project.commit_chats().unwrap();
+    assert!(!waits() && !x.noticed(), "a conversation kept is no change from outside");
+    let first = head_of(&x.project);
+    x.other().run(merge_begun()).unwrap();
+    let before = stands();
+    assert_eq!(before, format!("1 {first}"));
+
+    talk_on(&x.project, "Beside");
+    assert!(matches!(x.project.commit_chats(), Err(Error::MergeUnfinished { .. })));
+    x.project.rename_chat(id_in("Beside", 0), "Renamed", &timestamp(1_761_670_900), &archforge_secrets::MemoryStore::new()).unwrap();
+    assert!(x.project.delete_chat(id_in("Before", 0)).is_err());
+    assert_eq!(stands(), before, "the merge is as it was");
+    assert!(waits(), "and the conversation waits");
+    assert_eq!(x.project.list_chats().unwrap().len(), 2, "nothing of it is lost");
+
+    x.other().run("CALL DOLT_COMMIT('-m', 'Merged')").unwrap();
+    assert!(x.project.commit_chats().unwrap() || !waits());
+    assert!(!waits());
+    x.project.prepare_model(&x.schema).unwrap();
+    assert!(sorted(&x.holds()) == sorted(&x.side), "the person's merge has all of theirs");
+    talk_on(&x.project, "After");
+    x.project.commit_chats().unwrap();
+    assert!(!waits() && !x.noticed());
 }

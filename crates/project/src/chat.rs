@@ -31,6 +31,8 @@ use archforge_secrets::SecretStore;
 use mysql::prelude::Queryable;
 
 use crate::model::{changed_tables, columns_of, same_column, sql, stage, tables_held_by, unstage};
+use crate::outside::stands;
+use crate::sessions::Session;
 use crate::{Error, FORMAT, Project};
 
 /// The conversations' tables, all made together with the first conversation.
@@ -862,7 +864,7 @@ impl Project {
 
     /// The chat commit that finishes a new branch, made even when no conversation was inherited:
     /// recovery goes by it, as only a branch still at its start commit is unfinished.
-    pub(crate) fn commit_new_branch(&self, c: &mut mysql::Conn) -> Result<(), Error> {
+    pub(crate) fn commit_new_branch(&self, c: &mut Session) -> Result<(), Error> {
         const MESSAGE: &str = "A new branch starts with no conversations";
         if !self.chat_commit(c, MESSAGE)? {
             c.exec_drop("CALL DOLT_COMMIT('--allow-empty', '-m', ?, '--author', ?)", (MESSAGE, CHAT_AUTHOR))
@@ -937,10 +939,19 @@ impl Project {
 
     /// A chat commit: whatever of the chat tables changed, and the settings when they hold only the
     /// raised format, staged by name and committed with `message`, by [`CHAT_AUTHOR`]. The model's
-    /// changes stay unsaved in the working set. False when nothing waited. Run inside a transaction,
-    /// the commit takes the transaction's rows with it, and a commit that fails leaves the
-    /// transaction to be rolled back: the rows and the commit land together or not at all.
-    fn chat_commit(&self, c: &mut impl Queryable, message: &str) -> Result<bool, Error> {
+    /// changes stay unsaved in the working set. False when nothing waited. Refused while a merge on the
+    /// branch is not finished, which the commit would finish: the conversations wait then.
+    fn chat_commit(&self, c: &mut Session, message: &str) -> Result<bool, Error> {
+        self.transaction(c, |c| self.chat_commit_in(c, message))
+    }
+
+    /// [`Project::chat_commit`] inside a transaction. The commit takes the transaction's rows with it, and a
+    /// commit that fails leaves the transaction to be rolled back: the rows and the commit land together or
+    /// not at all.
+    fn chat_commit_in(&self, c: &mut impl Queryable, message: &str) -> Result<bool, Error> {
+        if stands(c)?.merging {
+            return Err(Error::MergeUnfinished { branch: self.current_branch().stored().to_string() });
+        }
         let changed = changed_tables(c, self.path())?;
         let mut tables: Vec<String> = changed.iter().filter(|name| is_chat_table(name)).cloned().collect();
         if self.raise_format(c, &changed)? {
@@ -960,7 +971,7 @@ impl Project {
     /// A chat commit after rows were written: a failure is said in the log, and the rows wait in
     /// the working set for the next chat commit (the next turn's end, closing, Don't save or the
     /// next opening). The write itself has succeeded.
-    fn chat_commit_after(&self, c: &mut mysql::Conn, message: &str) {
+    fn chat_commit_after(&self, c: &mut Session, message: &str) {
         if let Err(e) = self.chat_commit(c, message) {
             log::warn!("the conversations of {} wait for the next chat commit: {e}", self.path().display());
         }
@@ -968,7 +979,7 @@ impl Project {
 
     /// Before Don't save resets: commits what of the conversations waits, and refuses when that
     /// fails or leaves any chat table uncommitted, since the reset would put it back.
-    pub(crate) fn keep_chats(&self, c: &mut mysql::Conn) -> Result<(), Error> {
+    pub(crate) fn keep_chats(&self, c: &mut Session) -> Result<(), Error> {
         let not_kept = |why: String| Error::ChatsNotKept { path: self.path().to_path_buf(), why };
         self.chat_commit(c, "Conversations kept before Don't save").map_err(|e| not_kept(e.to_string()))?;
         let left: Vec<String> =
@@ -983,7 +994,7 @@ impl Project {
     /// changes had at the last save, or becomes discarded when it ran since, and the format is
     /// raised again if the reset put it back; all in a chat commit. A failure only goes to the log:
     /// the model is back at its save either way, and what was written waits for the next opening.
-    pub(crate) fn chats_after_discard(&self, c: &mut mysql::Conn, now: &str) {
+    pub(crate) fn chats_after_discard(&self, c: &mut Session, now: &str) {
         let moves = self.changes().discarded();
         if !moves.is_empty() {
             match self.write_states(c, &moves, now, false) {
@@ -1501,7 +1512,7 @@ impl Project {
             tx.exec_drop(statement, (id_value(chat),)).map_err(sql("cannot delete the conversation"))?;
         }
         // A failed commit drops the transaction, which rolls the deletion back.
-        if !self.chat_commit(&mut tx, &format!("{origin}: deleted")).map_err(|e| not_deleted(e.to_string()))? {
+        if !self.chat_commit_in(&mut tx, &format!("{origin}: deleted")).map_err(|e| not_deleted(e.to_string()))? {
             return Err(not_deleted("the deletion changed no table".into()));
         }
         // Dolt's commit has ended the transaction with the rows in it: it is done, and what the
@@ -1604,7 +1615,7 @@ impl Project {
         )
         .map_err(sql("cannot mark the turns left running"))?;
         // A failed commit drops the transaction, which rolls every row back.
-        if !self.chat_commit(&mut tx, &format!("{origin}: restored")).map_err(|e| refuse(e.to_string()))? {
+        if !self.chat_commit_in(&mut tx, &format!("{origin}: restored")).map_err(|e| refuse(e.to_string()))? {
             return Err(refuse("no row was written back".into()));
         }
         // Dolt's commit has ended the transaction with the rows in it: it is done.

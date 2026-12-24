@@ -137,8 +137,16 @@ pub(crate) fn finish(path: &Path, c: &mut mysql::Conn, last: &str) -> Result<(),
     c.query_drop(last)
 }
 
-/// Looks at the branch `c` is on, in the transaction `c` has begun.
-pub(crate) fn see(c: &mut impl Queryable) -> Result<Seen, Error> {
+/// Where a branch stands.
+pub(crate) struct Stands {
+    /// Whether a merge on it is not finished.
+    pub(crate) merging: bool,
+    /// Its newest version.
+    pub(crate) head: String,
+}
+
+/// Where the branch `c` is on stands.
+pub(crate) fn stands(c: &mut impl Queryable) -> Result<Stands, Error> {
     let at: Option<mysql::Row> = c
         .query_first("SELECT CAST(is_merging AS SIGNED), LEFT(CAST(HASHOF('HEAD') AS CHAR), 64) FROM dolt_merge_status")
         .map_err(sql("cannot look at the branch"))?;
@@ -146,7 +154,13 @@ pub(crate) fn see(c: &mut impl Queryable) -> Result<Seen, Error> {
     let Some((merging, head)) = at.filter(|(_, head)| is_commit(head)) else {
         return Err(Error::MergesUnchecked { why: "whether a merge is unfinished cannot be read".into() });
     };
-    Ok(Seen { prints: prints(c)?, merging: merging != 0, head })
+    Ok(Stands { merging: merging != 0, head })
+}
+
+/// Looks at the branch `c` is on, in the transaction `c` has begun.
+pub(crate) fn see(c: &mut impl Queryable) -> Result<Seen, Error> {
+    let Stands { merging, head } = stands(c)?;
+    Ok(Seen { prints: prints(c)?, merging, head })
 }
 
 /// Whether `e` says that an answer of the server did not come, so that what was asked may have happened,
