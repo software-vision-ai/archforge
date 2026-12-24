@@ -691,7 +691,7 @@ impl Project {
             Err(e @ Error::Sql { .. }) if looks => self.transaction(c, |c| self.look(c)).and(Err(e)),
             Err(e) => Err(e),
         };
-        if let Err(e) = self.take_away_made(c, &made) {
+        if let Err(e) = self.take_away_empty(c, &made, None) {
             log::warn!("{} keeps the tables a failed write made: {e}", self.path().display());
         }
         written
@@ -713,27 +713,23 @@ impl Project {
             check_own(&shapes).map_err(damaged)?;
             check_tables(&shapes, schema).map_err(damaged)?;
             check_unrecorded(c, schema, &shapes, Some(&recorded)).map_err(damaged)?;
+            // Archforge names a table with the first row it writes there, so a row in one that is not named is
+            // somebody else's.
+            for table in shapes.keys().filter(|table| schema.is_model_table(table) && !recorded.contains(*table)) {
+                if holds_rows(c, table)? {
+                    return Err(Error::ChangedOutside);
+                }
+            }
             let used = schema.used(rows);
             let lacks = schema.definitions(|table| used.contains(table) && !shapes.contains_key(table));
             if !lacks.is_empty() {
                 return Ok(Wrote::Lacks(lacks));
             }
             let new: Vec<&str> = used.iter().copied().filter(|table| !recorded.contains(*table)).collect();
-            for table in &new {
-                // Its rows are nobody's work here: Archforge names a table with the first row it writes there.
-                if holds_rows(c, table)? {
-                    return Err(Error::ChangedOutside);
-                }
-            }
             let unused: Vec<&str> = shapes.keys().map(String::as_str).filter(|t| schema.is_model_table(t) && !used.contains(t)).collect();
             let since = if unused.is_empty() { BTreeSet::new() } else { made_since_the_last_version(c, self.path())? };
-            let mut going = Vec::new();
-            for table in unused.into_iter().filter(|table| since.contains(*table)) {
-                // One the list does not name was left by a write that failed, and is empty then.
-                if recorded.contains(table) || !holds_rows(c, table)? {
-                    going.push(table);
-                }
-            }
+            // One the list does not name was left by a write that failed.
+            let going: Vec<&str> = unused.into_iter().filter(|table| since.contains(*table)).collect();
             c.query_drop("SET foreign_key_checks = 0").map_err(sql("cannot start writing the model"))?;
             let filled = recorded.iter().map(String::as_str).filter(|table| shapes.contains_key(*table)).collect();
             self.write_rows(c, schema, rows, held, &filled, (&new, &going))?;
@@ -747,15 +743,19 @@ impl Project {
         })
     }
 
-    /// Takes away the tables `made` for a write that failed. One that holds a row by now stays: somebody
-    /// else has put it there.
-    fn take_away_made(&self, c: &mut Session, made: &[&str]) -> Result<(), Error> {
-        if made.is_empty() {
+    /// Takes away those of `tables` that nothing needs, in one step with which the branch holds `then`
+    /// ([`Project::finish`]). One that holds a row, or that the list of the tables in use names by now, stays:
+    /// that is somebody else's work. One that is not there any more is gone already.
+    fn take_away_empty(&self, c: &mut Session, tables: &[&str], then: Option<Taken>) -> Result<(), Error> {
+        if tables.is_empty() {
             return Ok(());
         }
         self.transaction(c, |c| {
+            let unread = |why: String| Error::Damaged { path: self.path().to_path_buf(), why };
+            let there = tables_held_by(c, &|_| false).map_err(unread)?;
+            let named = if there.contains_key(IN_USE) { named_in_use(c).map_err(unread)? } else { BTreeSet::new() };
             let mut empty = Vec::new();
-            for table in made {
+            for table in tables.iter().filter(|table| there.contains_key(**table) && !named.contains(**table)) {
                 if !holds_rows(c, table)? {
                     empty.push(*table);
                 }
@@ -763,7 +763,7 @@ impl Project {
             if empty.is_empty() {
                 return Ok(());
             }
-            c.query_drop(format!("DROP TABLE `{}`", empty.join("`, `"))).map_err(sql("cannot take away an unused model table"))
+            self.finish(c, &format!("DROP TABLE `{}`", empty.join("`, `")), then).map_err(sql("cannot take away an unused model table"))
         })
     }
 
@@ -1818,10 +1818,15 @@ fn forget_in_use(c: &mut impl Queryable, names: &[&str]) -> Result<(), Error> {
 
 /// The model tables rows have gone to, as the project records them in a table of exactly the shape
 /// Archforge made.
-fn in_use(c: &mut mysql::Conn, shapes: &BTreeMap<String, Shape>) -> Result<std::collections::BTreeSet<String>, String> {
+fn in_use(c: &mut mysql::Conn, shapes: &BTreeMap<String, Shape>) -> Result<BTreeSet<String>, String> {
     if !check_shape(shapes, IN_USE, &IN_USE_COLUMNS)? {
         return Err("the list of the model's tables in use is missing".into());
     }
+    named_in_use(c)
+}
+
+/// The names in the list of the model's tables in use.
+fn named_in_use(c: &mut mysql::Conn) -> Result<BTreeSet<String>, String> {
     let rows: Vec<mysql::Row> = c
         .query(format!("SELECT LEFT(CAST(`name` AS CHAR), 64) FROM `{IN_USE}` LIMIT {}", MAX_TABLES + 1))
         .map_err(|e| format!("the model's tables in use cannot be read: {e}"))?;

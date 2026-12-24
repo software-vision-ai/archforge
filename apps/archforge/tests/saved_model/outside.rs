@@ -294,8 +294,9 @@ fn what_comes_in_during_an_edit_is_not_written_over() {
     }
 }
 
-/// A write that needs tables makes them, and is stopped by whatever comes in after that: its own go
-/// again, but for one somebody put a row into, and that row is written over by no later write.
+/// A write that needs tables makes them, and is stopped by whatever comes in after that. Its own go again,
+/// but for one somebody has put a row into or a name for: that one stays, and no write goes in beside the
+/// row, whether or not it has to do with it.
 #[test]
 fn what_comes_in_while_a_write_makes_tables_is_not_written_over() {
     let x = Open::new("Tables made");
@@ -308,14 +309,36 @@ fn what_comes_in_while_a_write_makes_tables_is_not_written_over() {
     x.other().run("UPDATE uml_class SET is_abstract = 0 WHERE name = 'List'").unwrap();
     assert!(!x.noticed() && !x.project.has_unsaved().unwrap(), "nothing else is left");
 
+    let edit = x.with(&x.first, "Mine", 1 << 30);
+    assert!(!x.refuses(&edit));
     let mut other = working(&x.project);
     meanwhile(&path, Moment::TablesMade, move || row_by_hand(&mut other, NEW_TABLES[0]));
     assert!(x.refuses(&newer), "a table is first used, and is not empty");
     assert_eq!(x.has_new_tables(), [true, false], "only the one with the row stays");
-    let row = || x.project.first_on_branch("main", "SELECT CAST(COUNT(*) AS CHAR) FROM er_sequence WHERE id = UNHEX(REPEAT('7', 32))").unwrap();
-    assert!(x.refuses(&newer), "nor is it written over the next time");
-    assert!(!x.refuses(&x.with(&x.first, "Mine", 1 << 30)), "an edit that has nothing to do with it goes in");
-    assert_eq!(row(), "1", "the row is there all the while");
+    let before = state_of(&x.project, "main");
+    for (what, rows) in [("the same", &newer), ("one that has nothing to do with it", &x.with(&edit, "More", 1 << 31)), ("an undo", &x.first)] {
+        assert!(x.refuses(rows), "{what}");
+        assert_eq!(state_of(&x.project, "main"), before, "{what}: nothing is written, and the row is there");
+    }
+    x.other().run("DELETE FROM er_sequence").unwrap();
+    assert!(!x.refuses(&newer), "it goes in once the row is gone");
+    assert!(!x.refuses(&x.first) && !x.project.has_unsaved().unwrap());
+
+    let mut other = x.other();
+    meanwhile(&path, Moment::TablesMade, move || other.run("INSERT INTO model_tables VALUES ('er_view')").unwrap());
+    assert!(x.refuses(&newer));
+    assert_eq!(x.has_new_tables(), [false, true], "the one somebody named stays");
+    x.other().run("DELETE FROM model_tables WHERE name = 'er_view'").unwrap();
+    let mut other = x.other();
+    meanwhile(&path, Moment::TablesMade, move || other.run("DROP TABLE er_sequence").unwrap());
+    assert!(x.refuses(&newer));
+    assert_eq!(x.has_new_tables(), [false, true], "one that was there before stays for the next write to see");
+    assert!(!x.refuses(&x.first));
+    let mut other = x.other();
+    meanwhile(&path, Moment::TablesMade, move || other.run("DROP TABLE er_sequence").unwrap());
+    assert!(x.refuses(&newer));
+    assert_eq!(x.has_new_tables(), [false; 2], "one that somebody took away keeps no other from going");
+    assert!(!x.refuses(&newer), "nothing is left in the way");
 }
 
 /// Two tables that go in one write go together or not at all: a row put into one of them by hand while the
