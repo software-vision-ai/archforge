@@ -85,6 +85,8 @@ pub struct Looked {
     pub several: usize,
     /// Of these, those whose common versions clash.
     pub clashing: usize,
+    /// How often several common versions were merged into one, for these merges and for each other.
+    pub folded: usize,
 }
 
 /// One version of a history.
@@ -111,7 +113,9 @@ struct Judge<'a> {
     schema: &'a ModelSchema,
     /// The versions held, each with the memory it added to those held before.
     states: HashMap<String, (again::State, usize)>,
-    /// Those the merge being looked at needed.
+    /// What several versions come to, by their names in a row; see [`Judge::folded`].
+    folds: HashMap<String, (again::State, again::Elements)>,
+    /// Those of both that the merge being looked at needed.
     used: HashSet<String>,
     looked: Looked,
 }
@@ -233,7 +237,7 @@ impl Commit {
 impl<'a> Judge<'a> {
     fn on(sessions: &Sessions, path: &'a Path, schema: &'a ModelSchema, branch: &SafeBranch) -> Result<Judge<'a>, Error> {
         let c = database_connection(sessions, branch)?;
-        Ok(Judge { c, path, schema, states: HashMap::new(), used: HashSet::new(), looked: Looked::default() })
+        Ok(Judge { c, path, schema, states: HashMap::new(), folds: HashMap::new(), used: HashSet::new(), looked: Looked::default() })
     }
 
     /// Asks Dolt; see [`read_over`].
@@ -357,8 +361,10 @@ impl<'a> Judge<'a> {
             }
             let used = std::mem::take(&mut self.used);
             self.states.retain(|commit, _| used.contains(commit));
+            self.folds.retain(|versions, _| used.contains(versions));
         }
         self.states.clear();
+        self.folds.clear();
         if wrong.is_empty() {
             let older: Vec<String> = known.into_iter().filter(|commit| named.contains(commit)).collect();
             memory::remember(self.path, tip, &older);

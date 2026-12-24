@@ -73,6 +73,15 @@ D config --global --add user.name Me ; D config --global --add user.email me@exa
   `D --branch=open-merge merge --no-commit -m x next`, open, and switch to `open-merge`: refused with
   "a merge in it is not finished", with `dolt --branch=open-merge merge --abort`. Close, run it, open:
   it switches.
+- Not finished on top of a bad merge (MB-5): close and make both at once. The version of the bad merge
+  is the one the message of MB-1 names. `D branch open-bad <the bad merge>`, `D branch aside open-bad~1`,
+  `D --branch=aside commit --allow-empty -m x`, `D --branch=open-bad merge --no-commit -m x aside`. Open
+  the project on `main`, go to Versions (`workspace.explorers.source-control`), click a version under
+  History, then `workspace.version-details.compare`. Click `workspace.version-compare.after` and choose
+  `open-bad` under "Another branch". The page lists nothing. `$V move` to `workspace.version-compare.failed`
+  shows the reason, for `$V shot`: "a merge in it is not finished", with
+  `dolt --branch=open-bad merge --abort` and no `reset`. Close, run that command, open and compare the
+  same two: the reason now says "both had changed Order" and has `dolt --branch=open-bad reset --hard …`.
 - Copying (MB-6): `$V drag` from the start of a command to its end, then `$V key ctrl+c` (Cmd+C on
   macOS). In the switch dialog of MB-5 a triple click copies the command and not the words after it. On
   Linux `wl-paste` reads it with the run's own `XDG_RUNTIME_DIR=$TMPD/rt` and
@@ -83,6 +92,12 @@ D config --global --add user.name Me ; D config --global --add user.email me@exa
   would be stomped by merge". Make a version without a change on a new branch, `D branch nothing main`
   and `D --branch=nothing commit --allow-empty -m x`: `D --branch=main merge --no-ff -m x nothing` goes
   through. Open and switch to `main`: the attribute has its type, and `"unsaved": true`.
+- The same after a version of its own (MB-7): close, `D branch own main`, `D branch later main`,
+  `D --branch=later commit --allow-empty -m x`. Open, switch to `own`, leaving the work on `main` as it
+  is, add an attribute to Order and save, add another, and close. `D --branch=own merge --no-ff -m x
+  later` says "local changes would be stomped by merge", though `later` leaves the model alone, and
+  `D --branch=own log --oneline -n 1` still gives the version saved in the app. Open and switch to `own`:
+  it has both attributes, and `"unsaved": true`. Save and close: the same merge goes through.
 - Something gone (MB-8), only by hand: make another version on `nothing` and merge it into `main` as
   above. Then do what the manual forbids, `D --branch=main commit -A -m x`, before the project is opened
   again: `D --branch=main merge -m x theirs` goes through now. Open and switch to `main`: `switch-ask`

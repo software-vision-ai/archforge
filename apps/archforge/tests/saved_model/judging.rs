@@ -287,6 +287,44 @@ fn a_merge_with_many_common_versions_is_worked_out_from_all_of_them() {
     x.project.close().unwrap();
 }
 
+/// Three branches take one another round after round, so any two come from the three of the round before,
+/// and each two of those from the three before them, by twice as many ways every round. What three come to
+/// is worked out once. A bad merge on top is still refused, and a good one taken.
+#[test]
+fn versions_that_branches_come_from_by_many_ways_are_worked_out_once() {
+    let x = Crossed::new("Rounds");
+    for (n, from) in (0..3).zip(42..) {
+        x.branch(&format!("0-{n}"), "main");
+        x.adds(&format!("0-{n}"), &format!("Of {n}"), 1 << from);
+    }
+    const ROUNDS: usize = 5;
+    for round in 1..=ROUNDS {
+        for n in 0..3 {
+            let [own, next, last] = [0, 1, 2].map(|k| format!("{}-{}", round - 1, (n + k) % 3));
+            let into = format!("{round}-{n}");
+            x.branch(&into, &own);
+            x.takes(&into, &next);
+            x.takes(&into, &last);
+        }
+    }
+    let [one, other] = [0, 1].map(|n| format!("{ROUNDS}-{n}"));
+    assert_eq!(common(&x, &one, &other), 3);
+    let looked = x.judged(&one).unwrap();
+    // Its own two of the last round, and all six of each before that but the first, where two come from one.
+    assert_eq!((looked.several, looked.clashing), (2 + 6 * (ROUNDS - 2), 0), "{looked:?}");
+    assert_eq!(looked.folded, ROUNDS - 1, "the three of each round but the last, once: {looked:?}");
+
+    x.branch("good", &one);
+    x.takes("good", &other);
+    x.judged("good").unwrap();
+    x.branch("bad", &one);
+    x.on("bad", &format!("CALL DOLT_MERGE({BY}, '--no-ff', '--no-commit', '{other}')"));
+    x.on("bad", "UPDATE uml_class SET name = 'Lost' WHERE name = 'Loose'");
+    x.on("bad", &format!("CALL DOLT_COMMIT({BY}, '-a', '-m', 'Merged')"));
+    assert!(x.refused("bad").contains("had changed Loose."), "{}", x.refused("bad"));
+    x.project.close().unwrap();
+}
+
 /// A merge whose versions hold other columns than this Archforge's, or a table of the person's own,
 /// cannot be worked out again and is refused, though the branch has the right tables by now.
 #[test]

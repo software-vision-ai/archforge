@@ -70,6 +70,8 @@ pub const EARLIER_MODELS: &[&str] = &[
 const IN_USE: &str = "model_tables";
 /// Its column.
 const IN_USE_COLUMNS: [(&str, &str); 1] = [("name", "VARCHAR(64) NOT NULL")];
+/// The temporary table, seen by its session alone, that shows what the database makes of a definition.
+const BESIDE: &str = "model_beside";
 /// The tables a project keeps of its model beside the metamodels' own.
 const OWN: [&str; 7] = [IN_USE, held::PARTS, held::CLAIMS, held::ORDER, held::ANCHORS, held::RESTS, held::WORK];
 /// The most tables a project's database may hold for an upgrade to look at.
@@ -495,6 +497,7 @@ impl Project {
                     return Err(Error::OtherModel { path: self.path().to_path_buf(), found, expected: schema.fingerprint.clone() });
                 }
                 check_tables(&held, schema).map_err(damaged)?;
+                check_unrecorded(&mut c, schema, &held, &BTreeSet::new()).map_err(damaged)?;
                 self.check_history(branch, schema)?;
                 create_own(&mut c)?;
                 record_in_use(&mut c, &used)?;
@@ -627,6 +630,7 @@ impl Project {
         let recorded = in_use(c, &shapes).map_err(damaged)?;
         check_own(&shapes).map_err(damaged)?;
         check_tables(&shapes, schema).map_err(damaged)?;
+        check_unrecorded(c, schema, &shapes, &recorded).map_err(damaged)?;
         let used = schema.used(rows);
         // A table first used since the last version, and used no more, goes again, so that an edit and
         // its undo leave no change. One the last version has stays, so the list of the tables in use
@@ -639,8 +643,10 @@ impl Project {
         // (`take_away_left`).
         let mut made_now = false;
         let mut written = Ok(());
-        for (table, definition) in schema.definitions(|table| used.contains(table) && !shapes.contains_key(table)) {
+        for (table, mut definition) in schema.definitions(|table| used.contains(table) && !shapes.contains_key(table)) {
             made_now = true;
+            definition.extend(schema.keys_of(table).map(|key| key.to_string()));
+            let definition = definition.join(", ");
             written = c.query_drop(format!("CREATE TABLE IF NOT EXISTS `{table}` ({definition})")).map_err(sql("cannot create a model table"));
             if written.is_err() {
                 break;
@@ -684,6 +690,7 @@ impl Project {
         let shapes = shapes(c, schema).map_err(damaged)?;
         check_tables(&shapes, schema).map_err(damaged)?;
         let recorded = in_use(c, &shapes).map_err(damaged)?;
+        check_unrecorded(c, schema, &shapes, &recorded).map_err(damaged)?;
         for table in made.into_iter().filter(|table| shapes.contains_key(*table) && !recorded.contains(*table)) {
             c.query_drop(format!("DROP TABLE IF EXISTS `{table}`")).map_err(sql("cannot take away an unused model table"))?;
             log::info!("{} no longer holds the table {table}, which no version has and nothing uses", self.path().display());
@@ -1511,8 +1518,8 @@ impl ModelSchema {
     }
 
     /// The model's tables and list tables that are `wanted`, each with what its definition says
-    /// between its brackets.
-    fn definitions(&self, wanted: impl Fn(&str) -> bool) -> Vec<(&'static str, String)> {
+    /// between its brackets, but for its foreign keys ([`ModelSchema::keys_of`]).
+    fn definitions(&self, wanted: impl Fn(&str) -> bool) -> Vec<(&'static str, Vec<String>)> {
         let mut out: Vec<(&'static str, Vec<String>)> = Vec::new();
         for t in self.tables.iter().filter(|t| wanted(t.name)) {
             out.push((t.name, t.columns.iter().map(|col| format!("`{}` {}", col.name, col.sql)).collect()));
@@ -1520,11 +1527,13 @@ impl ModelSchema {
         for (name, list) in self.lists.iter().filter_map(|list| Some((list.table()?, list))).filter(|(name, _)| wanted(name)) {
             out.push((name, keyed(&list.columns(), 2)));
         }
-        for (table, parts) in &mut out {
-            let references = self.references.range((*table, "")..).take_while(|(t, _)| t == table);
-            parts.extend(references.map(|(t, column)| held::reference(t, column).to_string()));
-        }
-        out.into_iter().map(|(table, parts)| (table, parts.join(", "))).collect()
+        out
+    }
+
+    /// The foreign keys of the model's table or list table `table`.
+    fn keys_of(&self, table: &'static str) -> impl Iterator<Item = ForeignKey> {
+        let references = self.references.range((table, "")..).take_while(move |(of, _)| *of == table);
+        references.map(|(of, column)| held::reference(of, column))
     }
 
     /// Whether `name` is one of the model's tables or list tables.
@@ -1574,10 +1583,48 @@ fn check_own(shapes: &BTreeMap<String, Shape>) -> Result<(), String> {
 
 /// Refused unless each table the project holds under a name of the model's is as Archforge makes it.
 /// The name alone says nothing of who made it. So this is asked before anything is written to those
-/// tables or one of them is taken away, and a project that is refused stays as it was.
+/// tables or one of them is taken away, and a project that is refused stays as it was. It looks at the
+/// columns, which is enough for a table the list of the tables in use names; [`check_unrecorded`] looks
+/// closer at the others.
 fn check_tables(shapes: &BTreeMap<String, Shape>, schema: &ModelSchema) -> Result<(), String> {
     let named = shapes.iter().filter(|(_, shape)| matches!(shape, Shape::Columns(_) | Shape::NotATable));
     named.filter_map(|(name, _)| Some((name, schema.columns(name)?))).try_for_each(|(name, columns)| check_shape(shapes, name, &columns).map(|_| ()))
+}
+
+/// Refused unless each table of the model that the project holds and its list of the tables in use,
+/// `recorded`, does not name is, but for its foreign keys, word for word what the database makes of
+/// Archforge's definition. Nothing says that Archforge made such a table, and its rows would be written
+/// over or go with it. So more is asked of it than of the others ([`check_tables`]): its key, the exact
+/// type and default of each column, and that nothing is beside them. A merge may have dropped its
+/// foreign keys ([`work::put_keys_back`]). A project nobody touched has no such table.
+fn check_unrecorded(c: &mut mysql::Conn, schema: &ModelSchema, shapes: &BTreeMap<String, Shape>, recorded: &BTreeSet<String>) -> Result<(), String> {
+    for (table, definition) in schema.definitions(|table| shapes.contains_key(table) && !recorded.contains(table)) {
+        let unread = |e: mysql::Error| format!("the table {table} cannot be looked at: {e}");
+        let found = made_of(c, schema, table, table).map_err(unread)?;
+        c.query_drop(format!("CREATE TEMPORARY TABLE `{BESIDE}` ({})", definition.join(", "))).map_err(unread)?;
+        let made = made_of(c, schema, table, BESIDE);
+        c.query_drop(format!("DROP TEMPORARY TABLE `{BESIDE}`")).map_err(unread)?;
+        if found != made.map_err(unread)? {
+            return Err(other_shape(table));
+        }
+    }
+    Ok(())
+}
+
+/// What the database says `called` is made of, line by line, but for its name, the foreign keys that the
+/// model's `table` has, and the index of the same name that the database makes for one.
+fn made_of(c: &mut mysql::Conn, schema: &ModelSchema, table: &'static str, called: &str) -> Result<Vec<String>, mysql::Error> {
+    let said: Option<(String, String)> = c.query_first(format!("SHOW CREATE TABLE `{called}`"))?;
+    let keys: Vec<String> =
+        schema.keys_of(table).flat_map(|key| [format!("CONSTRAINT `{}` FOREIGN KEY ", key.name), format!("KEY `{}` (", key.name)]).collect();
+    let said = said.map(|(_, said)| said).unwrap_or_default();
+    let lines = said.lines().skip(1).map(|line| line.trim().trim_end_matches(','));
+    Ok(lines.filter(|line| !keys.iter().any(|key| line.starts_with(key))).map(str::to_string).collect())
+}
+
+/// What is said of a table under one of Archforge's names that is not as Archforge makes it.
+fn other_shape(table: &str) -> String {
+    format!("the table {table} does not have the shape Archforge writes")
 }
 
 /// Records `names` as model tables in use; a name recorded already stays as it is.
@@ -1652,7 +1699,9 @@ pub(crate) fn tables_held_by(c: &mut mysql::Conn, knows: &dyn Fn(&str) -> bool) 
 pub(crate) fn check_made(c: &mut mysql::Conn, schema: &ModelSchema) -> Result<(), String> {
     let shapes = shapes(c, schema)?;
     check_own(&shapes)?;
-    check_tables(&shapes, schema)
+    check_tables(&shapes, schema)?;
+    let recorded = in_use(c, &shapes)?;
+    check_unrecorded(c, schema, &shapes, &recorded)
 }
 
 /// What the project holds under a table's name.
@@ -1753,7 +1802,7 @@ fn check_shape(shapes: &BTreeMap<String, Shape>, table: &str, expected: &[(&str,
     match shapes.get(table) {
         None => Ok(false),
         Some(Shape::Columns(found)) if found.len() == expected.len() && found.iter().zip(expected).all(|(f, e)| same_column(f, e)) => Ok(true),
-        Some(Shape::Columns(_)) => Err(format!("the table {table} does not have the shape Archforge writes")),
+        Some(Shape::Columns(_)) => Err(other_shape(table)),
         Some(_) => Err(format!("{table} is not a table")),
     }
 }

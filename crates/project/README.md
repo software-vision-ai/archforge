@@ -127,7 +127,10 @@ and `dolt stash` leave one with its rows. Preparing the model takes away what is
 looked for a merge that is not finished, and writes nothing when there is none. A table the last version
 has and one that is not the model's stay. A name alone does not say that a table is the model's: when
 one under such a name is not as Archforge makes it, somebody else's rows may be in it, so opening and
-writing refuse the project (`Error::Damaged`) before anything is taken away, put back or written.
+writing refuse the project (`Error::Damaged`) before anything is taken away, put back or written. Of a
+table `model_tables` names the columns are looked at. One it does not name has to be what the database
+makes of Archforge's own definition, with its key, types and defaults and nothing beside them, but for
+the foreign keys, which a merge may have dropped.
 
 The project's conversations (AR-206; the signed-off schema is `docs/design/chat-storage.md`) live in
 seven tables of its own, `chat` and `chat_*`, outside the model's tables and fingerprint; no model
@@ -155,7 +158,7 @@ model.
 | `ModelSchema::{new, tables, junctions, fingerprint, references}` | a model's tables and list tables, with what may exist once in them and what two branches may do to each list (a rule the tables cannot hold is refused); `references`: each column that refers to an element, after its table |
 | `Project::{prepare_model, write_model, read_model, has_unsaved, commit}` | the model's tables; a model larger than `read_model` reads back is refused as it is written; Save commits every changed table but the conversations' |
 | `Project::{save_version, save_with, save_with_steps}`, `Saved`, `SaveFailure`, `AfterFailure` | Save, saying the new version or, when it failed, whether a version exists all the same; `save_with` takes the commit step and `save_with_steps` the staging too, so a test can fail them or lose their reply |
-| `Project::check_history`, `Looked` | refuses a branch that comes from a merge not to be trusted, an unfinished one or a cut history, reading only; what was looked at: the versions, the merges with several newest common versions, and those of them whose common versions clash. All that reads another branch or a version of one asks it first, and `prepare_model` does for the current one; `read_model` does not |
+| `Project::check_history`, `Looked` | refuses a branch that comes from a merge not to be trusted, an unfinished one or a cut history, reading only; what was looked at: the versions, the merges with several newest common versions, those of them whose common versions clash, and how often several common versions were merged into one. All that reads another branch or a version of one asks it first, and `prepare_model` does for the current one; `read_model` does not |
 | `Project::check_branch_settings` | what `check_branch` checks first, writing nothing: the branch's database is usable, its settings read cleanly, and it holds no triggers, procedures or events |
 | `Project::{unknown_diagram_kinds, branch_named}`, `MOST_UNKNOWN_KINDS` | the kinds of a branch's diagrams outside the known ones, at most `MOST_UNKNOWN_KINDS`, read raw from `diagram_diagram.kind` on every shape it has had, as UTF-8 text whatever its character set and cut to 256 bytes, before the project is prepared and writing nothing (no table, no diagrams; a generated `kind` is damaged, as the shape check finds it; held while a rename is unclear); the branch a stored name means, only looked up: what a host checks before an opening writes anything |
 | `Project::discard` | `pub fn discard(&self, now: &str) -> Result<(), Error>`: Don't save; the conversations are kept, and this session's change links go back to their state at the last save |

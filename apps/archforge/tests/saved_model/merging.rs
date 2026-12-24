@@ -527,7 +527,7 @@ fn come_to(project: &Project, schema: &ModelSchema, first: &rows::Rows, n: usize
     let branches = [lines[0].branch.as_str(), lines[1].branch.as_str()];
     let sides = [&lines[0].versions, &lines[1].versions].map(|versions| versions.last().unwrap());
     let stopped = || [(0, 1), (1, 0)].map(|(into, from)| stops(project, branches[into], branches[from]));
-    let found = joined(project, schema, std::slice::from_ref(shared.versions.last().unwrap()), sides, branches)?;
+    let found = joined(project, schema, &Base::One(shared.versions.last().unwrap().clone()), sides, branches)?;
     let none = (Vec::new(), Vec::new());
     let (lists, findings, mut found) = match (want, found) {
         (Want::Refused(table), None) => {
@@ -595,7 +595,7 @@ pub(super) struct Joined {
 pub(super) fn joined(
     project: &Project,
     schema: &ModelSchema,
-    bases: &[rows::Rows],
+    base: &Base,
     sides: [&rows::Rows; 2],
     branches: [&str; 2],
 ) -> Result<Option<Joined>, String> {
@@ -607,7 +607,7 @@ pub(super) fn joined(
     };
     let sound = |holds: bool, why: &str| if holds { Ok(()) } else { Err(why.to_string()) };
     sound(rows == mirrored, "the two ways differ")?;
-    kept(schema, bases, sides, &rows)?;
+    kept(schema, base, sides, &rows)?;
     let opened =
         archforge_notations::NOTATIONS.session_from_rows_diagnosed(&rows, ids(1 << 59), |_| {}).map_err(|e| format!("does not open: {e}"))?;
     sound(rows_of(opened.session.doc(), schema) == rows, "something was mended as it opened")?;
@@ -646,18 +646,69 @@ fn made_once(entry: &str) -> bool {
 }
 
 /// What becomes of a thing that was `was` where a merge takes `one` and `other`: what the side that
-/// changed it made of it, and none where both did, differently.
-fn together<T: PartialEq>(was: T, one: T, other: T) -> Option<T> {
-    if one == was || one == other {
+/// changed it made of it, and none where both did, differently. Where what both come from has no one
+/// state of the thing, `was` is none, and both sides must have it alike.
+fn together<T: PartialEq>(was: Option<T>, one: T, other: T) -> Option<T> {
+    if one == other || was.as_ref() == Some(&one) {
         Some(other)
-    } else if other == was {
+    } else if was.as_ref() == Some(&other) {
         Some(one)
     } else {
         None
     }
 }
 
-/// What a clean merge of two versions that come from `bases` must keep, read from the rows alone.
+/// What the two sides of a merge come from.
+#[derive(Debug, PartialEq)]
+pub(super) enum Base<T = rows::Rows> {
+    /// One version, or what several come to without a clash.
+    One(T),
+    /// Versions that clash: those before the last, the last, and what the last and those come from.
+    Clash(Box<Base<T>>, T, Box<Base<T>>),
+}
+
+impl Base {
+    fn read(&self, schema: &ModelSchema) -> Base<Read> {
+        match self {
+            Base::One(rows) => Base::One(Read::new(schema, rows)),
+            Base::Clash(before, last, from) => Base::Clash(Box::new(before.read(schema)), Read::new(schema, last), Box::new(from.read(schema))),
+        }
+    }
+}
+
+impl Base<Read> {
+    /// Adds every list one of the versions has.
+    fn lists(&self, all: &mut BTreeSet<(usize, Uuid)>) {
+        let (read, rest) = match self {
+            Base::One(read) => (read, None),
+            Base::Clash(before, last, from) => (last, Some([before, from])),
+        };
+        all.extend(read.lists.keys().copied());
+        rest.into_iter().flatten().for_each(|base| base.lists(all));
+    }
+
+    /// The version whose state of a thing both sides come from, where `say` is what a version says of the
+    /// thing: of versions that clash elsewhere the one that changed it. None where they clash on it.
+    fn of<T: PartialEq>(&self, say: &dyn Fn(&Read) -> T) -> Option<&Read> {
+        let (before, last, from) = match self {
+            Base::One(read) => return Some(read),
+            Base::Clash(before, last, from) => (before.of(say)?, last, from),
+        };
+        let [one, other] = [before, last].map(say);
+        if one == other {
+            return Some(before);
+        }
+        let was = say(from.of(say)?);
+        if one == was { Some(last) } else { (other == was).then_some(before) }
+    }
+
+    /// What `say` says in the version both sides come from; none where that is none.
+    fn says<T: PartialEq>(&self, say: &dyn Fn(&Read) -> T) -> Option<T> {
+        self.of(say).map(say)
+    }
+}
+
+/// What a clean merge of two versions that come from `base` must keep, read from the rows alone.
 ///
 /// * Every element and every entry of a tag that either added is there, and none that either removed.
 ///   Nothing is removed that the other changed.
@@ -669,108 +720,125 @@ fn together<T: PartialEq>(was: T, one: T, other: T) -> Option<T> {
 ///   An element that went and was made again under its fixed id is a new one, and no mark says that it
 ///   stands elsewhere now: its own place is held to nothing, like that of any other added.
 ///
-/// With several `bases`, versions that clash, each thing is held to what fits one of them: where they
-/// clash, a merge is taken only if both sides have the same by now.
-fn kept(schema: &ModelSchema, bases: &[rows::Rows], sides: [&rows::Rows; 2], merged: &rows::Rows) -> Result<(), String> {
-    let bases: Vec<Read> = bases.iter().map(|rows| Read::new(schema, rows)).collect();
+/// Where the versions both come from clash on a thing, neither says what it was. Then a merge is taken
+/// only if both sides have it alike by now.
+fn kept(schema: &ModelSchema, base: &Base, sides: [&rows::Rows; 2], merged: &rows::Rows) -> Result<(), String> {
+    let base = base.read(schema);
     let [one, other, merged] = [sides[0], sides[1], merged].map(|rows| Read::new(schema, rows));
-    let fits = |check: &dyn Fn(&Read) -> Result<(), String>| {
-        let mut answers = bases.iter().map(check);
-        let first = answers.next().unwrap();
-        if first.is_err() && answers.any(|answer| answer.is_ok()) { Ok(()) } else { first }
-    };
     let gone_or_new = |of: &dyn Fn(&Read, &(Uuid, Uuid)) -> bool, all: BTreeSet<(Uuid, Uuid)>, what: &str| {
         all.iter().try_for_each(|e| {
             let [one, other, got] = [&one, &other, &merged].map(|read| of(read, e));
-            fits(&|base| match (together(of(base, e), one, other), got) {
+            match (together(base.says(&|read| of(read, e)), one, other), got) {
                 (Some(want), got) if want == got => Ok(()),
                 (_, false) => Err(format!("{what} {e:?} was lost")),
                 _ if one || other => Err(format!("{what} {e:?} came back")),
                 _ => Err(format!("{what} {e:?} came from neither")),
-            })
+            }
         })
     };
     let all = |of: &dyn Fn(&Read) -> Vec<(Uuid, Uuid)>| [&one, &other, &merged].into_iter().flat_map(of).collect::<BTreeSet<_>>();
     gone_or_new(&|read, (id, _)| read.cells.contains_key(id), all(&|read| read.cells.keys().map(|id| (*id, *id)).collect()), "the element")?;
     gone_or_new(&|read, entry| read.tagged.contains(entry), all(&|read| read.tagged.iter().copied().collect()), "the entry of a tag")?;
     for (id, side) in [&one, &other].into_iter().flat_map(|side| side.cells.keys().map(move |id| (id, side))) {
-        for said in side.said_of(id).keys().filter(|_| !merged.cells.contains_key(id)) {
-            fits(&|base| {
-                let as_it_was = base.cells.contains_key(id) && base.said_of(id).get(said) == side.said_of(id).get(said);
-                if as_it_was { Ok(()) } else { Err(format!("{id} was removed and what the other changed of it lost: its {said}")) }
-            })?;
+        if merged.cells.contains_key(id) {
+            continue;
+        }
+        let theirs = side.said_of(id);
+        // A list the side has no mark of may have had one.
+        let had = base.of(&|read| read.cells.contains_key(id)).map(|read| read.said_of(id)).unwrap_or_default();
+        for said in theirs.keys().chain(had.keys()) {
+            if base.says(&|read| read.said_of(id).remove(said)).as_ref() != Some(&theirs.get(said).cloned()) {
+                return Err(format!("{id} was removed and what the other changed of it lost: its {}", said.0));
+            }
         }
     }
     for id in merged.cells.keys() {
-        let [one, other, got] = [&one, &other, &merged].map(|read| read.holders.get(id));
-        fits(&|base| match together(base.holders.get(id), one, other) {
-            Some(want) if want == got => Ok(()),
-            Some(want) => Err(format!("{id} is held by {got:?}, not by {want:?}")),
-            None => Err(format!("{id} is held by {got:?}, where one has it held by {one:?} and the other by {other:?}")),
-        })?;
+        let holder = |read: &Read| read.holders.get(id).copied();
+        let [one, other, got] = [&one, &other, &merged].map(holder);
+        match together(base.says(&holder), one, other) {
+            Some(want) if want == got => {}
+            Some(want) => return Err(format!("{id} is held by {got:?}, not by {want:?}")),
+            None => return Err(format!("{id} is held by {got:?}, where one has it held by {one:?} and the other by {other:?}")),
+        }
     }
     for (id, cells) in &merged.cells {
         for (n, got) in cells.iter().enumerate() {
             let cell = |read: &Read| read.cells.get(id).map(|cells| cells[n].clone());
             let [one, other] = [&one, &other].map(cell);
-            fits(&|base| match together(cell(base), one.clone(), other.clone()) {
-                None => Err(format!("two different changes of cell {n} of {id} merged: {one:?} and {other:?}")),
-                Some(want) if want.as_ref() == Some(got) => Ok(()),
-                Some(want) => Err(format!("cell {n} of {id} is {got}, not {want:?}")),
-            })?;
+            match together(base.says(&cell), one.clone(), other.clone()) {
+                None => return Err(format!("two different changes of cell {n} of {id} merged: {one:?} and {other:?}")),
+                Some(want) if want.as_ref() == Some(got) => {}
+                Some(want) => return Err(format!("cell {n} of {id} is {got}, not {want:?}")),
+            }
         }
     }
-    let held: BTreeSet<_> = bases.iter().chain([&one, &other, &merged]).flat_map(|read| read.lists.keys()).collect();
-    for list in held.into_iter().filter(|(_, owner)| merged.cells.contains_key(owner)) {
+    let mut held: BTreeSet<_> = [&one, &other, &merged].into_iter().flat_map(|read| read.lists.keys()).copied().collect();
+    base.lists(&mut held);
+    for list in held.iter().filter(|(_, owner)| merged.cells.contains_key(owner)) {
         let entries = |read: &Read| read.lists.get(list).cloned().unwrap_or_default();
         let alike = |a: &[String], b: &[String], of: &dyn Fn(&str) -> bool| {
             let common = |all: &[String], in_: &[String]| all.iter().filter(|e| of(e) && in_.contains(e)).cloned().collect::<Vec<_>>();
             common(a, b) == common(b, a)
         };
         let got = entries(&merged);
-        let whole = merged.whole.contains(&list.0).then(|| [&one, &other, &merged].map(|read| read.deep(*list)));
-        fits(&|base| {
-            let alike_by_now = one.mark(*list) == other.mark(*list);
-            for (mine, theirs) in [(&one, &other), (&other, &one)] {
-                if theirs.mark(*list) != base.mark(*list) && !alike_by_now {
-                    continue;
-                }
-                // Made again where a side has the mark that was there and the entry under another rank, or
-                // both have a new one and the entry two ranks.
-                let rank = |read: &Read, entry: &str| read.ranks.get(&(list.0, list.1, entry.to_string())).cloned();
-                let again = |entry: &str| {
-                    let Some(was) = rank(base, entry).filter(|_| made_once(entry)) else { return false };
-                    let made = |side: &Read| side.mark(*list) == base.mark(*list) && rank(side, entry).is_some_and(|now| now != was);
-                    let since = alike_by_now && mine.mark(*list) != base.mark(*list) && rank(mine, entry) != rank(theirs, entry);
-                    made(mine) || made(theirs) || since
-                };
-                let [mine, theirs, was] = [mine, theirs, base].map(entries);
-                if !alike(&got, &mine, &|entry| !again(entry)) {
-                    return Err(format!("the order of {list:?} changed: {got:?} from {mine:?}, where the other made {theirs:?} of {was:?}"));
-                }
+        let marked = base.says(&|read| read.mark(*list));
+        let alike_by_now = one.mark(*list) == other.mark(*list);
+        if together(marked, one.mark(*list), other.mark(*list)).is_none() {
+            return Err(format!("two different orders of {list:?} merged"));
+        }
+        for (mine, theirs) in [(&one, &other), (&other, &one)] {
+            if Some(theirs.mark(*list)) != marked && !alike_by_now {
+                continue;
             }
-            let Some([one, other, got]) = &whole else { return Ok(()) };
-            match together(&base.deep(*list), one, other) {
-                None => Err(format!("two different changes of {list:?} merged")),
-                Some(want) if want == got => Ok(()),
-                Some(_) => Err(format!("{list:?} is as neither left it")),
+            // Made again where a side has the mark that was there and the entry under another rank, or
+            // both have a new one and the entry two ranks.
+            let rank = |read: &Read, entry: &str| read.ranks.get(&(list.0, list.1, entry.to_string())).cloned();
+            let again = |entry: &str| {
+                let was = base.says(&|read| rank(read, entry)).flatten();
+                let Some(was) = was.filter(|_| made_once(entry)) else { return false };
+                let made = |side: &Read| Some(side.mark(*list)) == marked && rank(side, entry).is_some_and(|now| now != was);
+                let since = alike_by_now && Some(mine.mark(*list)) != marked && rank(mine, entry) != rank(theirs, entry);
+                made(mine) || made(theirs) || since
+            };
+            let [mine, theirs] = [mine, theirs].map(entries);
+            if !alike(&got, &mine, &|entry| !again(entry)) {
+                return Err(format!("the order of {list:?} changed: {got:?} from {mine:?}, where the other made {theirs:?}"));
             }
-        })?;
+        }
+        if merged.whole.contains(&list.0) {
+            let deep = |read: &Read| read.deep(*list);
+            match together(base.says(&deep), deep(&one), deep(&other)) {
+                None => return Err(format!("two different changes of {list:?} merged")),
+                Some(want) if want == deep(&merged) => {}
+                Some(_) => return Err(format!("{list:?} is as neither left it")),
+            }
+        }
     }
     Ok(())
 }
 
+/// Two versions that clash and come from `from`.
+fn clash(one: &rows::Rows, other: &rows::Rows, from: &rows::Rows) -> Base {
+    Base::Clash(Box::new(Base::One(one.clone())), other.clone(), Box::new(Base::One(from.clone())))
+}
+
 /// The check above sees a merge that loses the order both branches gave a list, with one version they
-/// both come from and with two that clash.
+/// both come from and with two that clash, whichever of the two has the order as it was before them, or
+/// neither.
 #[test]
 fn a_merge_that_loses_an_order_both_have_is_found() {
     let schema = schema();
     let (s, o) = crowd();
     let first = rows_of(s.doc(), &schema);
-    let moved = super::crossed::edited(&schema, &first, &[("er.attribute.move", json!({ "attribute": o["c3"], "to": 0 }))], 1 << 40);
-    for bases in [vec![first.clone()], vec![moved.clone(), first.clone()], vec![first.clone(), moved.clone()]] {
-        assert_eq!(kept(&schema, &bases, [&moved, &moved], &moved), Ok(()));
-        let why = kept(&schema, &bases, [&moved, &moved], &first).unwrap_err();
+    let to = |at: usize| super::crossed::edited(&schema, &first, &[("er.attribute.move", json!({ "attribute": o["c3"], "to": at }))], 1 << 40);
+    let (moved, elsewhere) = (to(0), to(1));
+    let mut bases = vec![Base::One(first.clone())];
+    for from in [&first, &moved, &elsewhere] {
+        bases.extend([clash(&moved, &first, from), clash(&first, &moved, from)]);
+    }
+    for base in bases {
+        assert_eq!(kept(&schema, &base, [&moved, &moved], &moved), Ok(()));
+        let why = kept(&schema, &base, [&moved, &moved], &first).unwrap_err();
         assert!(why.starts_with("the order of"), "{why}");
     }
 }
@@ -778,27 +846,82 @@ fn a_merge_that_loses_an_order_both_have_is_found() {
 /// The check above sees a merge that takes away what the other side changed: its name, its place among the
 /// others, what holds it, or the order of a list it has. So it does where one of two versions that clash
 /// had it away already and the other had changed it, and the side that has it still has it as it was before
-/// both.
+/// both; and where both versions had changed it, each in its way, and the side has it as one of them.
 #[test]
 fn a_merge_that_takes_away_what_the_other_changed_is_found() {
     let schema = schema();
     let (s, o) = crowd();
     let first = rows_of(s.doc(), &schema);
-    let made = |command: &'static str, p: Json| super::crossed::edited(&schema, &first, &[(command, p)], 1 << 40);
-    for (what, id, changed) in [
-        ("cells", "t1 more", made("er.attribute.rename", json!({ "attribute": o["t1 more"], "name": "Else" }))),
-        ("place", "t1 more", made("er.attribute.move", json!({ "attribute": o["t1 more"], "to": 0 }))),
-        ("holder", "Loose", made("uml.class.move", json!({ "class": o["Loose"], "package": o["Q"] }))),
-        ("lists", "wide", made("er.attribute.move", json!({ "attribute": o["c3"], "to": 0 }))),
+    let of = |edit: Edit| super::crossed::edited(&schema, &first, &[edit], 1 << 40);
+    let renamed = |to: &str| ("er.attribute.rename", json!({ "attribute": o["t1 more"], "name": to }));
+    let moved = |what: &str, to: usize| ("er.attribute.move", json!({ "attribute": o[what], "to": to }));
+    let held = |by: &str| ("uml.class.move", json!({ "class": o["Loose"], "package": o[by] }));
+    for (what, id, changed, otherwise) in [
+        ("cells", "t1 more", renamed("Else"), renamed("Other")),
+        ("place", "c3", moved("c3", 0), moved("c3", 1)),
+        ("holder", "Loose", held("Q"), held("P")),
+        ("lists", "wide", moved("c3", 0), moved("c3", 1)),
     ] {
-        let gone = made("element.remove", json!({ "ids": [o[id]] }));
-        assert_eq!(kept(&schema, std::slice::from_ref(&first), [&first, &gone], &gone), Ok(()), "{what}");
-        for (bases, side) in
-            [(vec![first.clone()], &changed), (vec![changed.clone(), gone.clone()], &first), (vec![gone.clone(), changed.clone()], &first)]
-        {
+        let gone = of(("element.remove", json!({ "ids": [o[id]] })));
+        let [changed, otherwise] = [changed, otherwise].map(of);
+        assert!(changed != first && otherwise != first, "{what}");
+        assert_eq!(kept(&schema, &Base::One(first.clone()), [&first, &gone], &gone), Ok(()), "{what}");
+        let lost = format!("what the other changed of it lost: its {what}");
+        for (base, side, says) in [
+            (Base::One(first.clone()), &changed, &lost[..]),
+            (clash(&changed, &gone, &first), &first, "was lost"),
+            (clash(&gone, &changed, &first), &first, "was lost"),
+            (clash(&changed, &otherwise, &first), &changed, &lost),
+            (clash(&otherwise, &changed, &first), &changed, &lost),
+        ] {
             for sides in [[side, &gone], [&gone, side]] {
-                let why = kept(&schema, &bases, sides, &gone).unwrap_err();
-                assert!(why.ends_with(&format!("what the other changed of it lost: its {what}")), "{what}: {why}");
+                let why = kept(&schema, &base, sides, &gone).unwrap_err();
+                assert!(why.ends_with(says), "{what}: {why}");
+            }
+        }
+    }
+}
+
+/// The check above holds a merge to what the versions both sides come from say together, where those clash
+/// on something. What one of them had changed is changed, so a side that has the old name again has
+/// renamed the class, and a merge that takes the other's is found. What both had changed has no one state:
+/// the sides must have it alike, and a merge that takes either one's is found. So it is with the names of
+/// a class, its place, what holds it and the order of its owner's list, whichever of the two comes first.
+#[test]
+fn a_merge_that_picks_one_of_two_versions_that_clash_is_found() {
+    let schema = schema();
+    let (mut s, mut o) = crowd();
+    o.insert("S", made(&mut s, &("uml.package.add", json!({ "name": "S" }))));
+    let old = rows_of(s.doc(), &schema);
+    let of = |edit: Edit| super::crossed::edited(&schema, &old, &[edit], 1 << 40);
+    let renamed = |to: &str| ("uml.class.rename", json!({ "class": o["Loose"], "name": to }));
+    let moved = |to: usize| ("er.attribute.move", json!({ "attribute": o["c4"], "to": to }));
+    let held = |by: &str| ("uml.class.move", json!({ "class": o["Loose"], "package": o[by] }));
+    for (what, [red, blue, green]) in [
+        ("name", [renamed("Red"), renamed("Blue"), renamed("Green")]),
+        ("order", [moved(0), moved(1), moved(2)]),
+        ("holder", [held("Q"), held("P"), held("S")]),
+    ] {
+        let [red, blue, green] = [red, blue, green].map(of);
+        assert!([&red, &blue, &green].iter().all(|rows| **rows != old), "{what}");
+        for base in [clash(&red, &blue, &old), clash(&blue, &red, &old)] {
+            for sides in [[&red, &blue], [&blue, &red], [&old, &red], [&green, &blue]] {
+                for picked in sides {
+                    assert!(kept(&schema, &base, sides, picked).is_err(), "{what}: neither says what it was");
+                }
+            }
+            for both in [&red, &green, &old] {
+                assert_eq!(kept(&schema, &base, [both, both], both), Ok(()), "{what}: alike on both sides");
+            }
+        }
+        for base in [clash(&red, &old, &old), clash(&old, &red, &old)] {
+            for (one, other, wanted) in [(&red, &green, &green), (&old, &red, &old), (&red, &red, &red)] {
+                for sides in [[one, other], [other, one]] {
+                    assert_eq!(kept(&schema, &base, sides, wanted), Ok(()), "{what}: the one that changed it since");
+                    for picked in sides.into_iter().filter(|side| *side != wanted) {
+                        assert!(kept(&schema, &base, sides, picked).is_err(), "{what}: the change since is lost");
+                    }
+                }
             }
         }
     }
@@ -891,15 +1014,13 @@ impl Read {
         read
     }
 
-    /// Each thing a person can change of the element, by what it is.
-    fn said_of(&self, id: &Uuid) -> BTreeMap<&'static str, String> {
-        let marks: Vec<_> = self.marks.iter().filter(|((_, owner), _)| owner == id).collect();
-        BTreeMap::from([
-            ("cells", format!("{:?}", self.cells.get(id))),
-            ("holder", format!("{:?}", self.holders.get(id))),
-            ("place", format!("{:?}", self.placed.get(id))),
-            ("lists", format!("{marks:?}")),
-        ])
+    /// Each thing a person can change of the element, by what it is: every cell and every list apart, as
+    /// two may change one each.
+    fn said_of(&self, id: &Uuid) -> BTreeMap<(&'static str, usize), String> {
+        let cells = self.cells.get(id).into_iter().flatten().enumerate().map(|(n, cell)| (("cells", n), cell.clone()));
+        let marks = self.marks.iter().filter(|((_, owner), _)| owner == id).map(|((list, _), mark)| (("lists", *list), format!("{mark:?}")));
+        let held = [("holder", format!("{:?}", self.holders.get(id))), ("place", format!("{:?}", self.placed.get(id)))];
+        cells.chain(marks).chain(held.map(|(what, said)| ((what, 0), said))).collect()
     }
 
     fn mark(&self, (list, owner): (usize, Uuid)) -> Option<Mark> {
@@ -1927,7 +2048,7 @@ fn a_built_in_type_a_merge_put_out_of_reach_is_used_again() {
             line.save();
         }
         let sides = [&lines[0].versions[1], &lines[1].versions[1]];
-        let found = joined(&project, &schema, std::slice::from_ref(&first), sides, ["one", "other"]).unwrap().unwrap();
+        let found = joined(&project, &schema, &Base::One(first.clone()), sides, ["one", "other"]).unwrap().unwrap();
         project.close().unwrap();
         (found.session, o)
     };
@@ -1977,7 +2098,7 @@ fn entries_between_two_of_one_rank_stay_between_them() {
         line.save();
     }
     let sides = [&lines[0].versions[1], &lines[1].versions[1]];
-    let level = joined(&project, &schema, std::slice::from_ref(&first), sides, ["one", "other"]).unwrap().unwrap().rows;
+    let level = joined(&project, &schema, &Base::One(first.clone()), sides, ["one", "other"]).unwrap().unwrap().rows;
     let mut lines = [("one-more", 1 << 42), ("other-more", 1 << 43)]
         .map(|(branch, start)| Line::new(&project, &schema, branch, "one-takes-other", std::slice::from_ref(&level), start));
     // X stands at 8, after the class's eight attributes, and Y after it.
@@ -1988,7 +2109,7 @@ fn entries_between_two_of_one_rank_stay_between_them() {
         line.save();
     }
     let sides = [&lines[0].versions[1], &lines[1].versions[1]];
-    let found = joined(&project, &schema, std::slice::from_ref(&level), sides, ["one-more", "other-more"]).unwrap().unwrap();
+    let found = joined(&project, &schema, &Base::One(level.clone()), sides, ["one-more", "other-more"]).unwrap().unwrap();
     let st = found.session.doc();
     let list = st.by_uuid(Uuid::parse(&o["List"]).unwrap()).unwrap();
     let names: Vec<String> =
@@ -2015,7 +2136,7 @@ fn two_first_diagrams_of_one_package_merge_and_one_is_chosen() {
         line.save();
     }
     let sides = [&lines[0].versions[1], &lines[1].versions[1]];
-    let found = joined(&project, &schema, std::slice::from_ref(&first), sides, ["one", "other"]).unwrap().unwrap();
+    let found = joined(&project, &schema, &Base::One(first.clone()), sides, ["one", "other"]).unwrap().unwrap();
     assert_eq!(found.findings, ["default_diagram_duplicate"]);
     let path = project.path().to_path_buf();
     project.set_current_branch(SafeBranch::typed("one-takes-other").unwrap());
@@ -2073,7 +2194,7 @@ fn two_last_entries_of_a_limit_merge_to_one_over_it() {
         line.save();
     }
     let sides = [&lines[0].versions[1], &lines[1].versions[1]];
-    let mut found = joined(&project, &schema, std::slice::from_ref(&first), sides, ["one", "other"]).unwrap().unwrap();
+    let mut found = joined(&project, &schema, &Base::One(first.clone()), sides, ["one", "other"]).unwrap().unwrap();
     let s = &mut found.session;
     for (command, p) in last("z", 42) {
         s.execute(command, &p).expect_err("one over the limit");

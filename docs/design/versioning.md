@@ -120,7 +120,9 @@ Short file names: `lib.rs` is `crates/ui-egui/src/lib.rs` unless a path says oth
   needed by nothing. A failed write leaves one empty and takes it away again; `dolt reset --hard` and
   `dolt stash` leave one with its rows. The next preparation of the model takes away what is left, once it
   has seen that no merge is unfinished and that every table under a name of the model's has the columns
-  Archforge gives it. One with other columns is somebody else's, and the project is refused as it is.
+  Archforge gives it. One `model_tables` does not name has to have Archforge's whole definition, key,
+  types and defaults too, but for the foreign keys. Any other is somebody else's, and the project is
+  refused as it is.
 - A merge that leaves the model as it is, as one that brings a conversation, goes through beside
   unsaved work only while the branch has no version of the model of its own since the two parted. With
   one, `model_work` differs between the two, and Dolt refuses that merge too. Nothing changes, and it
@@ -636,7 +638,9 @@ can get lost or a removed element come back although Dolt reports nothing (AR-10
   judged again. A cut copy that carries it opens as long as it names the copy's newest version.
 - **What it costs.** A history that was looked at costs one short query on opening, about half a
   millisecond with 1,500 versions. A merge with several common versions is worked out once, which reads
-  whole versions: about a second for a model of 55,000 elements (Linux, release build).
+  whole versions: about a second for a model of 55,000 elements (Linux, release build). What several
+  common versions come to is kept while a history is judged, as branches that keep taking one another
+  come from the same ones by twice as many ways every time.
 - **Only `dolt merge`.** A squash merge, a cherry-pick, a rebase, a revert, an amended version and
   `dolt_squash_history()` drop or rewrite the history the judging looks at. They are not supported and
   not noticed (decided by the owner on 2026-12-23). A merge Archforge makes itself one day is a normal

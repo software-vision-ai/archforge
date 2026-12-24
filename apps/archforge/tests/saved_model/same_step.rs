@@ -240,8 +240,8 @@ fn a_flags_constraint_given_other_columns_is_another_one_on_every_branch() {
 }
 
 /// 89: an end added to an association of three on one branch while the other places its diamond on one
-/// diagram and the class of the new end on another: the merge is clean, and the new end has no line there until
-/// all are drawn.
+/// diagram and the class of the new end on another: the merge is clean, the lines are those the diagrams had,
+/// and the new end has none until all are drawn.
 #[test]
 fn an_end_added_while_the_other_places_the_diamond_has_no_leg_until_all_are_drawn() {
     let env = Env::new("same-legs");
@@ -258,8 +258,8 @@ fn an_end_added_while_the_other_places_the_diamond_has_no_leg_until_all_are_draw
     });
     let first = rows_of(s.doc(), &schema);
     let project = project_of(&env, &schema, "Legs", &first);
-    // The lines of the diagram `d` at the diamond.
-    let legs = |s: &Session, d: &str| {
+    // The lines of the diagram `d` at the diamond, each with the class it goes to.
+    let legs = |s: &Session, d: &str| -> BTreeSet<(String, Uuid)> {
         let st = s.doc();
         let [meet, d] = [&o["meet"], d].map(|id| st.by_uuid(Uuid::parse(id).unwrap()).unwrap());
         let shown = |line: Obj, end: PropId| {
@@ -267,9 +267,14 @@ fn an_end_added_while_the_other_places_the_diamond_has_no_leg_until_all_are_draw
             st.get(node, archforge_diagram::node::ELEMENT).unwrap().as_ref()
         };
         let lines = st.list(d, archforge_diagram::diagram::EDGE).unwrap();
-        let ends = [archforge_diagram::edge::SOURCE, archforge_diagram::edge::TARGET];
-        lines.iter().filter_map(Value::as_ref).filter(|line| ends.into_iter().any(|end| shown(*line, end) == Some(meet))).count()
+        let to = |line: Obj| match [archforge_diagram::edge::SOURCE, archforge_diagram::edge::TARGET].map(|end| shown(line, end)) {
+            [Some(one), Some(other)] if one == meet => Some(other),
+            [Some(one), Some(other)] if other == meet => Some(one),
+            _ => None,
+        };
+        lines.iter().filter_map(Value::as_ref).filter_map(|line| Some((archforge_core::name_of(st, to(line)?), st.uuid(line).unwrap()))).collect()
     };
+    let classes = |legs: &BTreeSet<(String, Uuid)>| legs.iter().map(|(class, _)| class.clone()).collect::<Vec<_>>();
     let mut lines = [("ends", 1 << 40), ("places", 1 << 41)]
         .map(|(branch, start)| Line::new(&project, &schema, branch, "main", std::slice::from_ref(&first), start));
     lines[0].does(&("uml.association.add-end", json!({ "association": o["meet"], "class": o["D"] })));
@@ -278,13 +283,18 @@ fn an_end_added_while_the_other_places_the_diamond_has_no_leg_until_all_are_draw
     }
     lines.iter_mut().for_each(Line::save);
     let sides = [&lines[0].versions[1], &lines[1].versions[1]];
-    let mut found = joined(&project, &schema, std::slice::from_ref(&first), sides, ["ends", "places"]).unwrap().unwrap();
+    let mut found = joined(&project, &schema, &Base::One(first.clone()), sides, ["ends", "places"]).unwrap().unwrap();
     assert_eq!(found.findings, Vec::<&str>::new());
     for (d, missing) in &diagrams {
         let drawn = legs(&found.session, d);
-        assert!(drawn < 4, "{missing} placed: the new end has no line yet, and {drawn} have");
+        assert_eq!(drawn, legs(&lines[1].s, d), "{missing} placed: the lines are those the branch that placed it has");
+        // A diamond just placed has no line yet; the diagram that had it has one for each end but the new.
+        let had: &[&str] = if *missing == "D" { &["A", "B", "C"] } else { &[] };
+        assert_eq!(classes(&drawn), had, "{missing} placed: the new end has no line yet");
         run(&mut found.session, "diagram.connect-all", json!({ "diagram": d }));
-        assert_eq!(legs(&found.session, d), 4, "{missing} placed: every end has its line");
+        let all = legs(&found.session, d);
+        assert!(all.is_superset(&drawn), "{missing} placed: the lines that were there stay");
+        assert_eq!(classes(&all), ["A", "B", "C", "D"], "{missing} placed: every end has its line");
     }
     project.close().unwrap();
 }

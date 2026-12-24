@@ -15,7 +15,7 @@ use archforge_uml::{
     TEMPLATE_BINDING,
 };
 
-use super::merging::{Line, crowd, joined, kinds, same_step};
+use super::merging::{Base, Line, crowd, joined, kinds, same_step};
 use super::*;
 
 /// Numbers that look random and are the same for one seed.
@@ -429,27 +429,48 @@ fn every_kind_of_step_at_random_is_one_the_app_takes() {
 /// into. (Its `DOLT_MERGE_BASE` names one of them all the same, and which one is chance: against that
 /// one alone, what a version restored since brought back or took away reads as a fault.) The two may
 /// clash, as each branch may have taken its part of a clash back before it took the other's version.
-/// Then there is no such version, and each of them is given.
-pub(super) fn bases_of(project: &Project, schema: &ModelSchema, branches: [&str; 2]) -> (Vec<rows::Rows>, usize) {
-    let query = format!("SELECT CAST(merge_base AS CHAR) FROM DOLT_MERGE_BASES('{}', '{}')", branches[0], branches[1]);
-    let from: Vec<String> = working(project).query(query).unwrap();
-    let base = format!("{}-and-{}-from", branches[0], branches[1]);
-    project.run_on_branch(branches[0], &format!("CALL DOLT_BRANCH('{base}', '{}')", from[0])).unwrap();
-    for more in &from[1..] {
-        let merge = format!("CALL DOLT_MERGE('--author', 'Test <test@example.invalid>', '-m', 'Both', '{more}')");
-        // The versions may have several common ones themselves, so the judging has a say here as well.
-        let taken = match project.run_on_branch(&base, &merge) {
-            Ok(()) => judged(project, schema, &base).map_err(|e| (matches!(e, archforge_project::Error::BadMerge { .. }), e.to_string())),
-            Err(why) => Err((refuses(&why), why)),
-        };
-        if let Err((clash, why)) = taken {
-            assert!(clash, "what {branches:?} come from, {from:?}: {why}");
-            let of = SafeBranch::typed(branches[0]).unwrap();
-            let each = from.iter().map(|commit| project.version_reader().read_model_on(schema, &of, commit).unwrap());
-            return (each.collect(), from.len());
+/// Then there is no such version, and each of them is given, with what they come from in turn.
+pub(super) fn bases_of(project: &Project, schema: &ModelSchema, branches: [&str; 2]) -> (Base, usize) {
+    let from = common(project, branches);
+    (made_of(project, schema, branches[0], &from), from.len())
+}
+
+/// The newest versions both of `two` come from, each named by a branch or as a version.
+fn common(project: &Project, two: [&str; 2]) -> Vec<String> {
+    working(project).query(format!("SELECT CAST(merge_base AS CHAR) FROM DOLT_MERGE_BASES('{}', '{}')", two[0], two[1])).unwrap()
+}
+
+/// What the versions `all` come to, merged one after the other on a branch made from `on`.
+fn made_of(project: &Project, schema: &ModelSchema, on: &str, all: &[String]) -> Base {
+    static MADE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let branch = format!("made-of-{}", MADE.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+    project.run_on_branch(on, &format!("CALL DOLT_BRANCH('{branch}', '{}')", all[0])).unwrap();
+    let mut made = Base::One(rows_on(project, schema, &branch));
+    for (n, next) in all.iter().enumerate().skip(1) {
+        if let Base::One(_) = made {
+            let merge = format!("CALL DOLT_MERGE('--author', 'Test <test@example.invalid>', '-m', 'Both', '{next}')");
+            // The versions may have several common ones themselves, so the judging has a say here as well.
+            let taken = match project.run_on_branch(&branch, &merge) {
+                Ok(()) => judged(project, schema, &branch).map_err(|e| (matches!(e, archforge_project::Error::BadMerge { .. }), e.to_string())),
+                Err(why) => Err((refuses(&why), why)),
+            };
+            match taken {
+                Ok(_) => {
+                    made = Base::One(rows_on(project, schema, &branch));
+                    continue;
+                }
+                Err((clash, why)) => assert!(clash, "what {all:?} come to: {why}"),
+            }
         }
+        let mut from: BTreeSet<String> = all[..n].iter().flat_map(|one| common(project, [one, next])).collect();
+        let older: Vec<String> =
+            from.iter().filter(|one| from.iter().any(|other| other != *one && common(project, [one, other]) == [(*one).clone()])).cloned().collect();
+        older.iter().for_each(|one| _ = from.remove(one));
+        let from = made_of(project, schema, on, &from.into_iter().collect::<Vec<_>>());
+        let next = project.version_reader().read_model_on(schema, &SafeBranch::typed(on).unwrap(), next).unwrap();
+        made = Base::Clash(Box::new(made), next, Box::new(from));
     }
-    (vec![rows_on(project, schema, &base)], from.len())
+    made
 }
 
 /// Two branches merged both ways that go on: one restores the version from before the other's work,
@@ -473,7 +494,7 @@ fn a_version_restored_after_a_merge_both_ways_stands_when_merged_again() {
         rows.tables.iter().flatten().any(|row| row[0] == id)
     };
     let sides = lines.each_ref().map(|line| line.versions.last().unwrap());
-    let both = joined(&project, &schema, std::slice::from_ref(&first), sides, ["adds", "removes"]).unwrap().unwrap().rows;
+    let both = joined(&project, &schema, &Base::One(first.clone()), sides, ["adds", "removes"]).unwrap().unwrap().rows;
     assert_eq!([&added, &o["Loose"]].map(|id| is_there(&both, id)), [true, false]);
     let versions = [first, both];
     let mut restores = Line::new(&project, &schema, "restores", "adds-takes-removes", &versions, 1 << 42);
@@ -482,10 +503,10 @@ fn a_version_restored_after_a_merge_both_ways_stands_when_merged_again() {
     let later = made(&mut goes_on.s, &("uml.class.add", json!({ "package": o["Q"], "name": "Later" })));
     goes_on.save();
     let names = ["restores", "goes-on"];
-    let (bases, from) = bases_of(&project, &schema, names);
-    assert!(from == 2 && bases == versions[1..], "both come from two versions, compared with what those merged into");
+    let (base, from) = bases_of(&project, &schema, names);
+    assert!(from == 2 && base == Base::One(versions[1].clone()), "both come from two versions, compared with what those merged into");
     let sides = [&restores, &goes_on].map(|line| line.versions.last().unwrap());
-    let found = joined(&project, &schema, &bases, sides, names).unwrap().expect("merged").rows;
+    let found = joined(&project, &schema, &base, sides, names).unwrap().expect("merged").rows;
     let there = [&added, &o["Loose"], &later].map(|id| is_there(&found, id));
     assert_eq!(there, [false, true, true], "as the restored version has it, and with what was added since");
     project.close().unwrap();
@@ -525,18 +546,18 @@ fn branches_that_come_from_two_versions_that_clash_merge_once_they_agree() {
         added
     });
     let names = ["reds", "blues"];
-    let (bases, from) = bases_of(&project, &schema, names);
-    assert_eq!((bases.len(), from), (2, 2), "both come from two versions, and those clash");
+    let (base, from) = bases_of(&project, &schema, names);
+    assert!(matches!(base, Base::Clash(..)) && from == 2, "both come from two versions, and those clash");
     let sides = goes_on.each_ref().map(|line| line.versions.last().unwrap());
-    assert!(joined(&project, &schema, &bases, sides, names).unwrap().is_none(), "Red and Blue");
+    assert!(joined(&project, &schema, &base, sides, names).unwrap().is_none(), "Red and Blue");
 
     made(&mut goes_on[1].s, &called("Red"));
     goes_on[1].save();
     project.run_on_branch("blues", "CALL DOLT_BRANCH('agrees')").unwrap();
     let names = ["reds", "agrees"];
-    let (bases, _) = bases_of(&project, &schema, names);
+    let (base, _) = bases_of(&project, &schema, names);
     let sides = goes_on.each_ref().map(|line| line.versions.last().unwrap());
-    let found = joined(&project, &schema, &bases, sides, names).unwrap().expect("merged");
+    let found = joined(&project, &schema, &base, sides, names).unwrap().expect("merged");
     let opened = archforge_notations::NOTATIONS.session_from_rows(&found.rows, ids(1 << 44)).unwrap();
     let st = opened.doc();
     let name = |id: &str| archforge_core::name_of(st, st.by_uuid(Uuid::parse(id).unwrap()).unwrap());
@@ -570,9 +591,9 @@ fn cross_again(
     let mut taken = Vec::new();
     for (line, (mark, saved)) in lines.iter().zip([&marks[1], &marks[0]]) {
         let names = [line.branch.as_str(), mark.as_str()];
-        let (bases, _) = bases_of(project, schema, names);
+        let (base, _) = bases_of(project, schema, names);
         let sides = [&rows_on(project, schema, names[0]), saved];
-        let found = joined(project, schema, &bases, sides, names).unwrap_or_else(|why| panic!("{names:?} cross: {why}\n{}", steps.join("\n")));
+        let found = joined(project, schema, &base, sides, names).unwrap_or_else(|why| panic!("{names:?} cross: {why}\n{}", steps.join("\n")));
         taken.push((format!("{}-takes-{mark}", line.branch), found?.rows));
     }
     steps.push(format!("{}: crossed with {}", lines[0].branch, lines[1].branch));
@@ -663,10 +684,10 @@ fn branches_made_at_random_lose_nothing_in_a_clean_merge() {
             let branches = [lines[one].branch.clone(), lines[other].branch.clone()];
             let names = branches.each_ref().map(String::as_str);
             let sides = names.map(|name| rows_on(&project, &schema, name));
-            let (bases, from) = bases_of(&project, &schema, names);
+            let (base, from) = bases_of(&project, &schema, names);
             crossed += u32::from(from > 1);
-            clashing += u32::from(bases.len() > 1);
-            let found = joined(&project, &schema, &bases, sides.each_ref(), names)
+            clashing += u32::from(matches!(base, Base::Clash(..)));
+            let found = joined(&project, &schema, &base, sides.each_ref(), names)
                 .unwrap_or_else(|why| panic!("merge {merge} of round {round} of seed {seed}: {why}\nfocus {focus:?}\n{}", log.steps.join("\n")));
             let Some(found) = found else {
                 refused[row.min(MERGES - 1)] += 1;
@@ -677,7 +698,7 @@ fn branches_made_at_random_lose_nothing_in_a_clean_merge() {
                 continue;
             };
             clean[row] += 1;
-            agreed += u32::from(bases.len() > 1);
+            agreed += u32::from(matches!(base, Base::Clash(..)));
             row += 1;
             longest = longest.max(row);
             let mut versions = lines[one].versions.clone();

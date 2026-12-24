@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::Arc;
 
 use archforge_engine::{CommandError, Ctx, Document, Options, Params, Registry, Session, View, always, cmd};
+use archforge_mof::digest::Digest;
 use archforge_mof::places::{Inside, ListRule, ListRules, Mark, Rank, before};
 use archforge_mof::toy::{self, *};
 use archforge_mof::{ClassId, Delta, Invalid, Marked, Obj, PropId, Store, Uuid, Value, meta::Property};
@@ -456,6 +457,53 @@ fn adding_marks_nothing_and_reordering_and_joining_do() {
     assert_eq!(mark(&st, one, CLASS_OWNED_ATTRIBUTE), moved, "the list it left");
     assert!(mark(&st, two, CLASS_OWNED_ATTRIBUTE).is_some(), "the list it joined");
     assert_eq!(st.mark(Marked::Tree), None, "an attribute holds nothing that holds others");
+}
+
+/// An element taken away and made again under its fixed id is a new one, wherever in the list it comes to
+/// stand, and so an addition: the others keep their places and their order, and nothing is marked. The
+/// same element put there without being taken away is a reordering.
+#[test]
+fn an_element_made_again_under_its_id_is_an_addition() {
+    let mut st = store();
+    let class = st.create(CLASS).unwrap();
+    let step = Digest::of("the first");
+    let a = st.create_once(PROPERTY, step).unwrap();
+    st.push(class, CLASS_OWNED_ATTRIBUTE, Value::Ref(a)).unwrap();
+    let (b, c) = (made(&mut st, class, CLASS_OWNED_ATTRIBUTE, PROPERTY, 1), made(&mut st, class, CLASS_OWNED_ATTRIBUTE, PROPERTY, 2));
+    let was = state(&st);
+    for (at, order) in [(0, ["a", "b", "c"]), (1, ["b", "a", "c"]), (2, ["b", "c", "a"])] {
+        let again = command(&mut st, |st| {
+            st.destroy(a).unwrap();
+            let again = st.create_once(PROPERTY, step).unwrap();
+            st.insert(class, CLASS_OWNED_ATTRIBUTE, at, Value::Ref(again)).unwrap();
+        })
+        .unwrap();
+        let now = state(&st);
+        let name = |o: &Obj| {
+            if *o == b {
+                "b"
+            } else if *o == c {
+                "c"
+            } else {
+                "a"
+            }
+        };
+        let entries = listed(&st, class, CLASS_OWNED_ATTRIBUTE);
+        assert_eq!(entries.iter().map(name).collect::<Vec<_>>(), order);
+        assert_eq!(
+            entries.iter().map(|o| now.ids[o]).collect::<BTreeSet<_>>(),
+            was.ids.iter().filter(|(o, _)| **o != class).map(|(_, id)| *id).collect()
+        );
+        assert_eq!([now.ranks[&b].clone(), now.ranks[&c].clone()], [was.ranks[&b].clone(), was.ranks[&c].clone()], "{at}: the others stay");
+        assert_eq!(now.marks, was.marks, "{at}: nothing is marked");
+        st.apply(&Store::invert(&again)).unwrap();
+        assert_eq!(state(&st), was, "{at}: undone");
+        if at > 0 {
+            let moved = command(&mut st, |st| st.move_item(class, CLASS_OWNED_ATTRIBUTE, 0, at).unwrap()).unwrap();
+            assert!(mark(&st, class, CLASS_OWNED_ATTRIBUTE).is_some(), "{at}: the one that was there is moved");
+            st.apply(&Store::invert(&moved)).unwrap();
+        }
+    }
 }
 
 /// The same single step on two copies of one model gives one mark, and two different ones give two.

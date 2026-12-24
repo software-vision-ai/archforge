@@ -88,7 +88,7 @@ fn a_first_use_merges_with_another_order_in_types() {
     let mut line = Line::new(&project, &schema, "uses", "main", std::slice::from_ref(&first), 1 << 41);
     line.does(&e.typed("Holder", "n", "Integer"));
     line.save();
-    let found = joined(&project, &schema, std::slice::from_ref(&first), [&turned, &line.versions[1]], ["turned", "uses"]).unwrap().unwrap();
+    let found = joined(&project, &schema, &Base::One(first.clone()), [&turned, &line.versions[1]], ["turned", "uses"]).unwrap().unwrap();
     let st = found.session.doc();
     let names: Vec<String> = st
         .list(st.by_uuid(types).unwrap(), package::PACKAGED_ELEMENT)

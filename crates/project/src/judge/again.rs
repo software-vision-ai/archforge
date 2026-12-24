@@ -24,13 +24,13 @@ const OWNERS_UP: usize = 32;
 
 /// What a clash is about: an element, or a row that belongs to the whole project, as a setting.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
-enum Element {
+pub(super) enum Element {
     Part(Box<[u8]>),
     /// Such a row, by its table and its key.
     Project(String, Box<[u8]>),
 }
 
-type Elements = BTreeSet<Element>;
+pub(super) type Elements = BTreeSet<Element>;
 
 /// Where in its columns a table says which row is which, whose it is and what it refers to.
 #[derive(Debug, PartialEq)]
@@ -282,10 +282,26 @@ impl Judge<'_> {
         Ok(all)
     }
 
-    /// One state for the versions `all`, and the elements that have none.
+    /// One state for the versions `all`, and the elements that have none. It is worked out once for a
+    /// merge and those after it: branches that keep taking one another come from the same versions time
+    /// after time, and each of those from the ones before by several ways, twice as many at every step.
     fn folded(&mut self, all: &[String]) -> Result<(State, Elements), Stop> {
+        let versions = all.join(",");
+        // The versions stay held with it, so that others share their rows.
+        self.used.extend(all.iter().chain([&versions]).cloned());
+        if let Some(folded) = self.folds.get(&versions) {
+            return Ok(folded.clone());
+        }
+        let folded = self.fold(all)?;
+        self.folds.insert(versions, folded.clone());
+        Ok(folded)
+    }
+
+    /// Works out [`Judge::folded`].
+    fn fold(&mut self, all: &[String]) -> Result<(State, Elements), Stop> {
         let [first, more @ ..] = all else { return Err(Stop::Unread("no common version is given".into())) };
         let (mut state, mut open) = (self.state(first)?, Elements::new());
+        self.looked.folded += usize::from(!more.is_empty());
         let mut done = vec![first.clone()];
         for next in more {
             let mut from = BTreeSet::new();

@@ -9,7 +9,7 @@
 
 use archforge_mof::digest::Digest;
 
-use super::merging::{crowd, joined, sorted};
+use super::merging::{Base, crowd, joined, sorted};
 use super::random::bases_of;
 use super::*;
 
@@ -174,9 +174,9 @@ fn play(name: &str, histories: &[History]) {
         assert!(cross(&project, &schema, &world, &first, names, clash.each_ref()), "{what}: the branches do not cross");
         let sides = [of(&ends[0], 3), of(&ends[1], 4)];
         names.iter().zip(&sides).for_each(|(name, side)| save(&project, &schema, name, side));
-        let (bases, from) = bases_of(&project, &schema, names);
-        assert_eq!((bases.len(), from), (2, 2), "{what}: both come from two versions, and those clash");
-        match joined(&project, &schema, &bases, sides.each_ref(), names) {
+        let (base, from) = bases_of(&project, &schema, names);
+        assert!(matches!(base, Base::Clash(..)) && from == 2, "{what}: both come from two versions, and those clash");
+        match joined(&project, &schema, &base, sides.each_ref(), names) {
             Ok(None) => {}
             Ok(Some(_)) if *wanted == Ends::RefusedOrRight => {}
             Ok(Some(_)) => wrong.push(format!("{what}: taken")),
@@ -413,9 +413,9 @@ fn a_flags_constraint_given_a_column_does_not_clash_when_the_branches_cross() {
     // As the histories over an element that clashes end: one has it as it was, the other has not.
     save(&project, &schema, "one", &flagged);
     save(&project, &schema, "other", &off);
-    let (bases, from) = bases_of(&project, &schema, names);
-    assert_eq!((bases.len(), from), (1, 2), "they come from two versions, which do not clash");
-    let taken = joined(&project, &schema, &bases, [&flagged, &off], names).unwrap().expect("nothing clashes");
+    let (base, from) = bases_of(&project, &schema, names);
+    assert!(matches!(base, Base::One(_)) && from == 2, "they come from two versions, which do not clash");
+    let taken = joined(&project, &schema, &base, [&flagged, &off], names).unwrap().expect("nothing clashes");
     assert!(sorted(&taken.rows) == sorted(&flagged), "the flag is back, and the wider constraint stays away");
     project.close().unwrap();
 }

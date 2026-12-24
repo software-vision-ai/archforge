@@ -1718,11 +1718,13 @@ fn an_opening_takes_away_the_tables_no_version_has_and_nothing_uses() {
     project.close().unwrap();
 }
 
-/// Under a name of the model's somebody may have made a table of their own. It is told by its columns:
+/// Under a name of the model's somebody may have made a table of their own. It is told by its definition:
 /// the project is refused with the table's name and stays as it was, whatever the table lacks or has
-/// beside, staged or not, empty or not, and with it a table that would be taken away. So it is when the
-/// table is made while the project is open: no write goes through, and none takes it away. Once the
-/// person has given it another name the project opens.
+/// beside, staged or not, empty or not, and with it a table that would be taken away. Its columns alone
+/// do not tell it: one with the model's columns and no key or another, or with a type, a default, a rule
+/// or an index of its own, stays with its rows as well. So it is when the table is made while the project
+/// is open: no write goes through, and none takes it away. Once the person has given it another name the
+/// project opens. One that Archforge left goes all the same where a merge dropped its foreign keys.
 #[test]
 fn a_table_somebody_else_made_under_a_name_of_the_models_stays_and_the_project_is_refused() {
     let env = Env::new("own-table");
@@ -1744,11 +1746,33 @@ fn a_table_somebody_else_made_under_a_name_of_the_models_stays_and_the_project_i
     let (left, own) = (first.iter().min().unwrap(), first.iter().max().unwrap());
     let [as_left, as_own] = [left, own].map(|table| &made[first.iter().position(|t| t == table).unwrap()]);
     let theirs = format!("CREATE TABLE `{own}` (id INT PRIMARY KEY, note TEXT)");
-    let ways: [(&str, Vec<String>); 4] = [
+    assert_eq!(*own, "sketch_property", "the columns below are this one's");
+    // As Archforge makes it, but for the foreign keys and what `from` becomes, with a row.
+    let bare = |made: &str| {
+        let lines: Vec<&str> = made.lines().filter(|line| !line.contains("FOREIGN KEY")).collect();
+        assert!(lines.len() < made.lines().count(), "{made}");
+        let (last, lines) = lines.split_last().unwrap();
+        format!("{}\n{last}", lines.join("\n").trim_end_matches(','))
+    };
+    let alike = |from: &str, to: &str| {
+        let made = bare(as_own);
+        assert_eq!(made.matches(from).count(), 1, "{from} in {made}");
+        let row = "(id, is_ordered, is_unique, aggregation) VALUES (UNHEX(REPEAT('AB', 16)), 1, 1, 3)";
+        vec![made.replace(from, to), format!("INSERT INTO `{own}` {row}")]
+    };
+    let (key, number) = ("PRIMARY KEY (`id`)", "`aggregation` int NOT NULL");
+    let ways: [(&str, Vec<String>); 11] = [
         ("other columns", vec![theirs.clone(), format!("INSERT INTO `{own}` VALUES (1, 'keep')")]),
         ("other columns, staged", vec![theirs.clone(), format!("INSERT INTO `{own}` VALUES (1, 'keep')"), format!("CALL DOLT_ADD('{own}')")]),
         ("other columns, empty", vec![theirs]),
         ("one column more", vec![as_own.clone(), format!("ALTER TABLE `{own}` ADD COLUMN note TEXT")]),
+        ("no key", alike(&format!(",\n  {key}"), "")),
+        ("another key", alike(key, "PRIMARY KEY (`id`,`is_ordered`)")),
+        ("another type of number", alike(number, "`aggregation` int unsigned NOT NULL")),
+        ("a default", alike(number, "`aggregation` int NOT NULL DEFAULT '7'")),
+        ("a rule", alike(key, &format!("{key}, CONSTRAINT mine CHECK (`aggregation` > 0)"))),
+        ("an index", alike(key, &format!("{key}, KEY mine (`aggregation`)"))),
+        ("a foreign key", alike(key, &format!("{key}, CONSTRAINT mine FOREIGN KEY (`type`) REFERENCES model_part (`id`)"))),
     ];
     let held = |c: &mut mysql::Conn| c.query_first::<i64, _>(format!("SELECT COUNT(*) FROM `{own}`")).unwrap().unwrap();
     let refused = |said: Result<(), Error>, what: &str| match said {
@@ -1786,6 +1810,9 @@ fn a_table_somebody_else_made_under_a_name_of_the_models_stays_and_the_project_i
         c.query_drop("DROP TABLE own_table").unwrap();
         assert!(!project.has_unsaved().unwrap(), "{what}");
     }
+    c.query_drop(bare(as_left)).unwrap();
+    project.prepare_model(&schema).unwrap();
+    assert!(!project.has_unsaved().unwrap(), "one of Archforge's without its foreign keys goes");
     drop(c);
     project.close().unwrap();
 }
