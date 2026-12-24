@@ -348,6 +348,8 @@ plural		{n} diagram	{n} 個の図
 plural		{n} skill	{n} 個のスキル
 str		Not saved	保存されていません
 str		Changes could not be written to the project	変更をプロジェクトに書き込めませんでした
+str		Archforge stopped saving, because the project was changed outside it.	プロジェクトが Archforge の外で変更されたため、Archforge は保存を停止しました。
+str		New branch… keeps your work. To go on with the changed project, close it and open it again.	「新しいブランチ…」で作業内容を残せます。変更されたプロジェクトで続けるには、プロジェクトを閉じて、開き直してください。
 str		No version was made: {why}	バージョンは作成されませんでした: {why}
 str		A version was made, even though saving reported an error: {why}	保存でエラーが報告されましたが、バージョンは作成されました: {why}
 str		Archforge can't tell whether a version was made: {why}. It is safe to save again.	Archforge はバージョンが作成されたかどうかを判断できません: {why}。もう一度保存しても問題ありません。
@@ -438,6 +440,7 @@ str		New branch	新しいブランチ
 str		A branch keeps its own versions, unsaved work and conversations.	ブランチは独自のバージョン、未保存の作業、会話を持ちます。
 str		It starts from current work on {branch}.	{branch} の現在の作業から始まります。
 str		It starts from current work on {branch}. Your unsaved changes come along, and {branch} keeps them too.	{branch} の現在の作業から始まります。未保存の変更も引き継がれ、{branch} にもそのまま残ります。
+str		It starts from your work here in Archforge. {branch} stays as it was changed outside Archforge.	この Archforge での作業内容から始まります。{branch} は Archforge の外で変更されたままになります。
 str		Start a branch here	ここからブランチを開始
 str		Start a branch here…	ここからブランチを開始…
 str		It starts from the version of {version}.	{version} のバージョンから始まります。

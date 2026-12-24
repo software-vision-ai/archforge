@@ -33,6 +33,7 @@ mod field_keys;
 mod kept_grid;
 mod kept_problems;
 mod model_menu;
+mod outside;
 mod read_only;
 mod skill_chords;
 mod spoken;
@@ -495,6 +496,8 @@ struct SavingHost {
     saves: std::sync::Mutex<Vec<SaveAnswer>>,
     /// Why the last write failed, as the test sets it; none by default.
     write_error: std::sync::Mutex<Option<String>>,
+    /// Whether it writes nothing, as the project was changed outside Archforge.
+    outside: std::sync::atomic::AtomicBool,
     descriptions: std::sync::Mutex<Vec<Option<String>>>,
     saved_by: std::sync::Mutex<Vec<crate::SavedBy>>,
     opens: std::sync::Mutex<Vec<(std::path::PathBuf, std::sync::mpsc::Sender<Result<crate::Opened, crate::CreateError>>)>>,
@@ -698,7 +701,8 @@ impl crate::ProjectHost for SavingHost {
 
     /// Nothing waits; the write failed when the test says so.
     fn writing(&self, _project: &std::path::Path) -> crate::Writing {
-        crate::Writing { pending: false, error: self.write_error.lock().unwrap().clone() }
+        let outside = self.outside.load(std::sync::atomic::Ordering::SeqCst).then_some(crate::WriteError::ChangedOutside);
+        crate::Writing { pending: false, error: outside.or_else(|| self.write_error.lock().unwrap().clone().map(crate::WriteError::Failed)) }
     }
 
     fn close(&self, project: &std::path::Path) -> std::sync::mpsc::Receiver<Result<(), String>> {

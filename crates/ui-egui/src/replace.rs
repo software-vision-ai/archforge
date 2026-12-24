@@ -476,7 +476,8 @@ impl Shell {
     /// [`Self::give_up`], saying whether trying again could change the outcome (`retry`).
     fn end_failed(&mut self, why: Option<String>, retry: bool) -> Option<Replacing> {
         if why.is_some() {
-            self.save_error = why;
+            // The host says a change from outside itself, for as long as it holds.
+            self.save_error = why.filter(|why| *why != crate::WriteError::ChangedOutside.words());
         }
         self.versions.stale = true;
         self.fail_hold();

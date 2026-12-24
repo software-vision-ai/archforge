@@ -232,7 +232,7 @@ fn a_merge_of_the_model_beside_unsaved_work_is_refused_and_changes_nothing() {
     });
     on("made", &|p| {
         p.write_model(&x.schema, &work).unwrap();
-        _ = p.create_branch_from_work(&SafeBranch::typed("from-work").unwrap(), &x.schema).unwrap();
+        _ = p.create_branch_from_work(&SafeBranch::typed("from-work").unwrap(), None, &x.schema).unwrap();
     });
     on("discarded", &|p| {
         p.write_model(&x.schema, &x.edited(&x.first, &[class(o, "Discarded")], 1 << 44)).unwrap();
@@ -279,7 +279,7 @@ fn a_merge_of_the_model_beside_unsaved_work_is_refused_and_changes_nothing() {
 
     // Never saved: the other branch has the same work and saved it, without the class.
     let x = Beside::new("New", false);
-    x.project.create_branch_from_work(&SafeBranch::typed("side").unwrap(), &x.schema).unwrap();
+    x.project.create_branch_from_work(&SafeBranch::typed("side").unwrap(), None, &x.schema).unwrap();
     save(&x.project, &x.schema, "side", &x.edited(&x.first, &[("element.remove", json!({ "ids": [x.o["Lone"]] }))], 1 << 41));
     let before = state_of(&x.project, "main");
     let (x, ()) = x.closed(|types| {
@@ -412,7 +412,9 @@ fn a_question_that_is_not_committed_can_stop_a_merge_until_the_project_is_opened
     talk(&x.project, "A question");
     branch(&x.project, "same", "main");
     save(&x.project, &x.schema, "same", &theirs);
-    x.project.create_branch_from_work(&SafeBranch::typed("made").unwrap(), &x.schema).unwrap();
+    // Opened with the conversation there, so the branch starts with it and takes it away.
+    goes_to(&x.project, SafeBranch::default());
+    x.project.create_branch_from_work(&SafeBranch::typed("made").unwrap(), None, &x.schema).unwrap();
     save(&x.project, &x.schema, "made", &theirs);
 
     // Each merged into a branch of its own, on which the question waits.

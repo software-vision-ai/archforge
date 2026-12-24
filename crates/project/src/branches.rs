@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use mysql::prelude::Queryable;
 
 use crate::branch_name::{SafeBranch, UnsafeBranch};
-use crate::chat::{head, is_commit};
+use crate::chat::is_commit;
 use crate::creation::{self, BranchStore, CreationRecord, CreationRecovery, Found};
 use crate::model::{ModelSchema, database_connection, database_name, sql, unsaved_tables};
 use crate::outside::Taken;
@@ -168,6 +168,8 @@ pub enum BranchCreationError {
     NameTaken,
     /// The start is not a commit hash.
     NotACommit,
+    /// Something other than Archforge changed the branch in use, so its rows are not the work on screen.
+    ChangedOutside,
     /// The version holds these scripts, which Archforge does not run.
     Scripted { what: &'static str },
     /// `step`, before the chat commit, failed, and the project is as it was: no branch, no record.
@@ -184,6 +186,7 @@ impl fmt::Display for BranchCreationError {
             BranchCreationError::RecordRemains => f.write_str("the last new branch is not cleaned up yet"),
             BranchCreationError::NameTaken => f.write_str("a branch of that name exists"),
             BranchCreationError::NotACommit => f.write_str("the start is not a commit hash"),
+            BranchCreationError::ChangedOutside => Error::ChangedOutside.fmt(f),
             BranchCreationError::Scripted { what } => write!(f, "the version holds {what}, which Archforge does not run"),
             BranchCreationError::Failed { step, why } => write!(f, "{step:?} failed: {why}"),
             BranchCreationError::NotCleanedUp { step, why, cleaning } => write!(f, "{step:?} failed: {why}; cleaning up failed: {cleaning}"),
@@ -395,7 +398,7 @@ impl Project {
         let mut watch = |s: CreationStep| if s == step { Err(Halted { step, why: "halted".into(), clean }) } else { Ok(()) };
         match start {
             Some(start) => self.create_branch_watched(name, start, None, schema, &mut watch),
-            None => self.create_branch_from_work_watched(name, schema, &mut watch),
+            None => self.create_branch_from_work_watched(name, None, schema, &mut watch),
         }
     }
 
@@ -723,26 +726,46 @@ impl Project {
         self.create_branch_watched(name, start, None, schema, &mut |_| Ok(()))
     }
 
-    /// Makes the branch `name` at the head, with the source's unsaved rows and no conversations,
+    /// Makes the branch `name` at the version the work rests on, with the work's rows and no conversations,
     /// as [`Project::create_branch`] does, and the rows copied once its model tables are prepared.
     /// On the writer only, once what waits is written. The source keeps its own unsaved work and
     /// its conversations, committed or not: only the model's rows are read from it.
-    pub fn create_branch_from_work(&self, name: &SafeBranch, schema: &ModelSchema) -> Result<BranchCreated, BranchCreationError> {
-        self.create_branch_from_work_watched(name, schema, &mut |_| Ok(()))
+    ///
+    /// Work that could not be written is given as `work`, and the source is not read. After a change from
+    /// outside that is the work on screen beside that change: the version it rests on is from before it, so a
+    /// merge of the two branches has both. It need not be on the source any more.
+    pub fn create_branch_from_work(
+        &self,
+        name: &SafeBranch,
+        work: Option<&Rows>,
+        schema: &ModelSchema,
+    ) -> Result<BranchCreated, BranchCreationError> {
+        self.create_branch_from_work_watched(name, work, schema, &mut |_| Ok(()))
     }
 
     /// [`Project::create_branch_from_work`], telling `watch` of each step.
     fn create_branch_from_work_watched(
         &self,
         name: &SafeBranch,
+        work: Option<&Rows>,
         schema: &ModelSchema,
         watch: StepWatch,
     ) -> Result<BranchCreated, BranchCreationError> {
-        let refused = |why: String| BranchCreationError::Failed { step: CreationStep::ReadWork, why };
-        let start = self.model_connection().map_err(|e| e.to_string()).and_then(|mut c| head(&mut c)).map_err(refused)?;
-        self.check_history(&self.current_branch(), schema).map_err(|e| refused(e.to_string()))?;
-        let work = self.read_model(schema).map_err(|e| refused(e.to_string()))?;
-        self.create_branch_watched(name, &start, Some(&work), schema, watch)
+        let refused = |e: Error| match e {
+            Error::ChangedOutside => BranchCreationError::ChangedOutside,
+            e => BranchCreationError::Failed { step: CreationStep::ReadWork, why: e.to_string() },
+        };
+        let start = self.taken().map_err(refused)?.version;
+        let read = match work {
+            Some(_) => None,
+            None => {
+                // Looked at after the reading, so what is read is the work and nothing else.
+                let read = self.read_model(schema);
+                self.check_outside().map_err(refused)?;
+                Some(read.map_err(refused)?)
+            }
+        };
+        self.create_branch_watched(name, &start, work.or(read.as_ref()), schema, watch)
     }
 
     /// [`Project::create_branch`], telling `watch` of each step. A record that remains goes first,

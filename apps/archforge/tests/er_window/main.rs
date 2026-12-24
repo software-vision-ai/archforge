@@ -357,7 +357,7 @@ impl archforge_ui_egui::ProjectHost for SavingHost {
 
     /// Nothing waits; the write failed when the test says so.
     fn writing(&self, _project: &std::path::Path) -> archforge_ui_egui::Writing {
-        archforge_ui_egui::Writing { pending: false, error: self.write_error.lock().unwrap().clone() }
+        archforge_ui_egui::Writing { pending: false, error: self.write_error.lock().unwrap().clone().map(archforge_ui_egui::WriteError::Failed) }
     }
 
     /// Records the project closed and keeps the closing's sender for the test to answer.

@@ -25,14 +25,16 @@ pub(super) fn merge(said: &str) -> &str {
 
 /// Goes every way Archforge has to what `branch` holds, and gives what each said; what `head`, its
 /// newest version, holds is asked for in the last two.
-fn ways(x: &Crossed, branch: &str) -> [(&'static str, Result<(), String>); 6] {
+fn ways(x: &Crossed, branch: &str) -> [(&'static str, Result<(), String>); 5] {
     static MADE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let name = |of: &str| SafeBranch::typed(&format!("{of} {}", MADE.fetch_add(1, std::sync::atomic::Ordering::Relaxed))).unwrap();
     let (p, schema) = (&x.project, &x.schema);
     let (at, head) = (SafeBranch::typed(branch).unwrap(), x.head(branch));
     p.set_current_branch(at.clone());
     let opened = p.prepare_model(schema).map_err(|e| e.to_string());
-    let from_work = p.create_branch_from_work(&name("work"), schema).map(|_| ()).map_err(|e| e.to_string());
+    // From work only on a branch that opened: that one was judged then.
+    let from_work = p.create_branch_from_work(&name("work"), None, schema);
+    assert_eq!(from_work.is_ok(), opened.is_ok(), "{from_work:?}");
     p.set_current_branch(SafeBranch::default());
     let left_on = p.open_on_stored(branch, schema).map_err(|e| e.to_string());
     assert_eq!(p.current_branch().stored(), if left_on.is_ok() { branch } else { "main" });
@@ -41,7 +43,6 @@ fn ways(x: &Crossed, branch: &str) -> [(&'static str, Result<(), String>); 6] {
         ("opening on it", opened),
         ("opening where it was left", left_on),
         ("switching to it", p.check_branch(&at, schema).map(|_| ()).map_err(|e| e.to_string())),
-        ("a branch from the work on it", from_work),
         ("comparing with it", p.version_reader().read_model_on(schema, &at, &head).map(|_| ()).map_err(|e| e.to_string())),
         ("a branch from its version", p.create_branch(&name("version"), &head, schema).map(|_| ()).map_err(|e| e.to_string())),
     ]
@@ -113,7 +114,7 @@ fn a_bad_merge_is_refused_by_whatever_way_it_comes_in_and_whoever_reads_it() {
     x.on("open", "CALL DOLT_MERGE('--no-commit', '--no-ff', 'other')");
     let before = state_of(&x.project, "open");
     assert!(matches!(x.judged("open"), Err(Error::MergeUnfinished { .. })), "{:?}", x.judged("open"));
-    for (way, said) in &ways(&x, "open")[..4] {
+    for (way, said) in &ways(&x, "open")[..3] {
         let said = said.as_ref().expect_err(way);
         let expected = "a merge in it is not finished. Finish it, or give it up with this command in the project's database folder:\n\
                         dolt --branch=open merge --abort";

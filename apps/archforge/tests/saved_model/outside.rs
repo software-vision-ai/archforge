@@ -6,8 +6,8 @@
 //! wait for a while.
 
 use archforge_project::{
-    AfterFailure, Author, Error, JudgingFault, Moment, OutsideSession, SaveFailure, Saved, Unheard, fail_judging, lose_the_answer, meanwhile,
-    on_its_way,
+    AfterFailure, Author, BranchCreated, BranchCreationError, Error, JudgingFault, Moment, OutsideSession, SaveFailure, Saved, Unheard, fail_judging,
+    lose_the_answer, meanwhile, on_its_way,
 };
 
 use super::beside::{id_in, talk_on};
@@ -602,4 +602,72 @@ fn dont_save_of_a_project_never_saved_is_no_change_from_outside() {
     project.prepare_model(&schema).unwrap();
     assert!(project.read_model(&schema).unwrap().is_empty());
     project.close().unwrap();
+}
+
+/// New branch… starts at the version the work rests on, whatever the branch it leaves holds by now, so a
+/// merge of the two has what came in and the work: a merge beside an edit, a version by hand that a save of
+/// Archforge's took in, a branch from which that version was taken away, and a row changed by hand beside work
+/// not saved yet, once that is opened again and saved. The branch it leaves stays as it is, and work that is
+/// not handed over is not read from it.
+#[test]
+fn a_new_branch_keeps_the_work_and_a_merge_of_the_two_has_both() {
+    let x = Open::new("Both");
+    let path = x.project.path().to_path_buf();
+    let first = head_of(&x.project);
+    let mine = x.with(&x.first, "Mine", 1 << 30);
+    let more = x.with(&mine, "More", 1 << 31);
+    let theirs = || vec![BY_HAND.to_string(), VERSION.to_string()];
+    let list = "uml_class WHERE name = 'List' AND is_abstract = 1";
+    // What comes in, in which moment of a save when it is one, the work, and what the merge then has of theirs.
+    let cases = [
+        ("a merge", vec![merge()], None, &mine, "uml_class WHERE name = 'Side'"),
+        ("a version in a save", theirs(), Some(Moment::SaveLooked), &mine, list),
+        ("a version in the middle of a save", theirs(), Some(Moment::SaveStaged), &mine, list),
+        ("the version taken away", [vec![format!("CALL DOLT_RESET('--hard', '{first}')")], theirs()].concat(), None, &more, list),
+        ("a row by hand", vec![BY_HAND.to_string()], None, &more, list),
+    ];
+    for (n, (what, statements, during, work, there)) in cases.into_iter().enumerate() {
+        x.back_to(&first);
+        if ["the version taken away", "a row by hand"].contains(&what) {
+            assert!(!x.refuses(&mine));
+        }
+        if what == "the version taken away" {
+            assert!(matches!(x.is_saved(x.saves()), Ok(Saved::Version { .. })));
+        }
+        let rests = x.project.version_rested_on().unwrap();
+        let mut other = x.other();
+        let mut come = move || statements.iter().for_each(|one| other.run(one).unwrap());
+        match during {
+            None => come(),
+            Some(moment) => {
+                assert!(!x.refuses(work));
+                meanwhile(&path, moment, come);
+                x.is_saved(x.saves()).unwrap_err();
+            }
+        }
+        assert!(x.refuses(work), "{what}");
+        let before = state_of(&x.project, "main");
+        let name = SafeBranch::typed(&format!("kept-{n}")).unwrap();
+        let made = x.project.create_branch_from_work(&name, None, &x.schema);
+        assert!(matches!(made, Err(BranchCreationError::ChangedOutside)), "{what}: {made:?}");
+        assert_eq!(x.count(&format!("dolt_branches WHERE name = '{}'", name.stored())), 0, "{what}: none is made");
+        assert_eq!(x.project.create_branch_from_work(&name, Some(work), &x.schema), Ok(BranchCreated::Listed), "{what}");
+        assert_eq!(state_of(&x.project, "main"), before, "{what}: the branch it leaves stays as it is");
+        assert_eq!(x.project.first_on_branch(name.stored(), "SELECT parents FROM dolt_log('--parents', '-n', '1')").unwrap(), rests, "{what}");
+
+        let (read, taken) = x.project.take_branch(&name, &x.schema).unwrap();
+        assert!(sorted(&read) == sorted(work), "{what}: the branch has the work");
+        x.project.move_to_branch(name.clone(), taken);
+        assert!(!x.noticed() && matches!(x.is_saved(x.saves()), Ok(Saved::Version { .. })), "{what}: and saves it");
+        if what == "a row by hand" {
+            let main = SafeBranch::default();
+            x.project.move_to_branch(main.clone(), x.project.take_branch(&main, &x.schema).unwrap().1);
+            assert!(matches!(x.is_saved(x.saves()), Ok(Saved::Version { .. })), "{what}: what is there now is saved");
+        }
+        x.other().run(&format!("CALL DOLT_MERGE({BY}, '-m', 'Both', '{}')", name.stored())).unwrap_or_else(|e| panic!("{what}: {e}"));
+        x.project.set_current_branch(SafeBranch::default());
+        x.project.prepare_model(&x.schema).unwrap();
+        assert_eq!((x.count(there), x.count("uml_class WHERE name = 'Mine'")), (1, 1), "{what}: both are there");
+        x.holds();
+    }
 }

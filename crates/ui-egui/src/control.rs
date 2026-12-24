@@ -376,7 +376,7 @@ fn inspect(shell: &Shell) -> Value {
         "revision": session.token().revision,
         "unsaved": session.is_dirty() || shell.typing_unkept(),
         "saving": shell.is_saving(),
-        "save_error": shell.save_error,
+        "save_error": shell.failure_words(),
         "undo": session.undo_label(),
         "redo": session.redo_label(),
         "undo_origin": session.undo_origin(),

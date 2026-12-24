@@ -348,6 +348,8 @@ plural		{n} diagram	{n} diagrama|{n} diagramas
 plural		{n} skill	{n} competência|{n} competências
 str		Not saved	Não guardado
 str		Changes could not be written to the project	Não foi possível escrever as alterações no projeto
+str		Archforge stopped saving, because the project was changed outside it.	O Archforge deixou de guardar, porque o projeto foi alterado fora do Archforge.
+str		New branch… keeps your work. To go on with the changed project, close it and open it again.	«Novo ramo…» mantém o seu trabalho. Para continuar com o projeto alterado, feche-o e abra-o novamente.
 str		No version was made: {why}	Não foi criada nenhuma versão: {why}
 str		A version was made, even though saving reported an error: {why}	Foi criada uma versão, embora a gravação tenha comunicado um erro: {why}
 str		Archforge can't tell whether a version was made: {why}. It is safe to save again.	O Archforge não consegue determinar se foi criada uma versão: {why}. Pode guardar novamente em segurança.
@@ -438,6 +440,7 @@ str		New branch	Novo ramo
 str		A branch keeps its own versions, unsaved work and conversations.	Um ramo tem as suas próprias versões, trabalho por guardar e conversas.
 str		It starts from current work on {branch}.	Começa no trabalho atual em {branch}.
 str		It starts from current work on {branch}. Your unsaved changes come along, and {branch} keeps them too.	Começa no trabalho atual em {branch}. As suas alterações por guardar vêm consigo, e {branch} também as mantém.
+str		It starts from your work here in Archforge. {branch} stays as it was changed outside Archforge.	Começa no seu trabalho aqui no Archforge. {branch} fica como foi alterado fora do Archforge.
 str		Start a branch here	Iniciar um ramo aqui
 str		Start a branch here…	Iniciar um ramo aqui…
 str		It starts from the version of {version}.	Começa na versão de {version}.

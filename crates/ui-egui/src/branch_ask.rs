@@ -256,6 +256,9 @@ fn create(shell: &mut Shell, host: &dyn ProjectHost, name: String) {
         }
         shell.write_changes();
     }
+    if renaming.is_none() && start.is_none() {
+        shell.hand_over_again();
+    }
     let Some(Ask::Branch { path, .. }) = shell.ask.as_ref() else { return };
     let answer = match &renaming {
         Some(from) => host.rename_branch(path, from, &name),
@@ -343,6 +346,9 @@ fn card(
     let inner = width - 40.0;
     let start = match &n.start {
         Some((_, named)) => fmt(&starts_at(shell), &[("version", named), ("branch", from)]),
+        None if shell.changed_outside() => {
+            fmt(&tr("It starts from your work here in Archforge. {branch} stays as it was changed outside Archforge."), &[("branch", from)])
+        }
         None if shell.shown_unsaved() => {
             fmt(&tr("It starts from current work on {branch}. Your unsaved changes come along, and {branch} keeps them too."), &[("branch", from)])
         }

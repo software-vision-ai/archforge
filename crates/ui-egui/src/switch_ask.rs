@@ -93,9 +93,10 @@ pub(crate) fn keep(shell: &mut Shell) {
             return;
         }
         s.ended_on = shell.session.as_ref().map(|x| x.history());
-        // The writer could not build or write the work's rows, so it could not be kept.
-        let refused = shell.write_failed();
-        let why = shell.save_error.clone().unwrap_or_else(|| tr("The switch did not finish, so the project stayed on its branch."));
+        // The writer could not build or write the work's rows, so it could not be kept. Beside a change from
+        // outside it can: in a new branch, as the reason says.
+        let refused = shell.write_failed() && !shell.changed_outside();
+        let why = shell.failure_words().unwrap_or_else(|| tr("The switch did not finish, so the project stayed on its branch."));
         // A Save that answered marked the session saved; one that failed left it unsaved.
         let template = if refused {
             tr("{why} Your work could not be kept, so the switch was not made. You are still on {branch}.")

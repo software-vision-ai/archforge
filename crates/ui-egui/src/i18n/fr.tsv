@@ -348,6 +348,8 @@ plural		{n} diagram	{n} diagramme|{n} diagrammes
 plural		{n} skill	{n} compétence|{n} compétences
 str		Not saved	Non enregistré
 str		Changes could not be written to the project	Les modifications n’ont pas pu être écrites dans le projet
+str		Archforge stopped saving, because the project was changed outside it.	Archforge a cessé d'enregistrer, car le projet a été modifié en dehors d'Archforge.
+str		New branch… keeps your work. To go on with the changed project, close it and open it again.	« Nouvelle branche… » conserve votre travail. Pour continuer avec le projet modifié, fermez-le et rouvrez-le.
 str		No version was made: {why}	Aucune version n’a été créée : {why}
 str		A version was made, even though saving reported an error: {why}	Une version a été créée, bien que l’enregistrement ait signalé une erreur : {why}
 str		Archforge can't tell whether a version was made: {why}. It is safe to save again.	Archforge ne peut pas déterminer si une version a été créée : {why}. Vous pouvez enregistrer à nouveau sans risque.
@@ -438,6 +440,7 @@ str		New branch	Nouvelle branche
 str		A branch keeps its own versions, unsaved work and conversations.	Une branche a ses propres versions, son travail non enregistré et ses conversations.
 str		It starts from current work on {branch}.	Elle part du travail actuel sur {branch}.
 str		It starts from current work on {branch}. Your unsaved changes come along, and {branch} keeps them too.	Elle part du travail actuel sur {branch}. Vos modifications non enregistrées la suivent, et {branch} les garde aussi.
+str		It starts from your work here in Archforge. {branch} stays as it was changed outside Archforge.	Elle part de votre travail ici dans Archforge. {branch} reste telle qu'elle a été modifiée en dehors d'Archforge.
 str		Start a branch here	Commencer une branche ici
 str		Start a branch here…	Commencer une branche ici…
 str		It starts from the version of {version}.	Elle part de la version du {version}.

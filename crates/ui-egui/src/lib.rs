@@ -181,7 +181,46 @@ pub struct FoundProject {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Writing {
     pub pending: bool,
-    pub error: Option<String>,
+    pub error: Option<WriteError>,
+}
+
+/// Why the host does not write or save a project.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WriteError {
+    /// Something other than Archforge changed the project while it is open, so nothing is written over it.
+    /// The window words it ([`WriteError::changed_outside`]).
+    ChangedOutside,
+    /// Anything else, in the host's words.
+    Failed(String),
+}
+
+impl WriteError {
+    /// What a person is told of [`WriteError::ChangedOutside`], and what they can do about it, in the
+    /// language shown now.
+    pub fn changed_outside() -> [String; 2] {
+        [
+            i18n::tr("Archforge stopped saving, because the project was changed outside it."),
+            i18n::tr("New branch… keeps your work. To go on with the changed project, close it and open it again."),
+        ]
+    }
+
+    /// The reason in the user's words, in the language shown now.
+    pub fn words(&self) -> String {
+        match self {
+            WriteError::ChangedOutside => Self::changed_outside().join(" "),
+            WriteError::Failed(why) => why.clone(),
+        }
+    }
+}
+
+impl std::fmt::Display for WriteError {
+    /// The reason for the log.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            WriteError::ChangedOutside => f.write_str("the project was changed outside Archforge"),
+            WriteError::Failed(why) => f.write_str(why),
+        }
+    }
 }
 
 /// The host's part in making projects. The shell never touches a project's files or its database:
@@ -459,8 +498,8 @@ pub struct Tab {
     closing: Option<std::sync::mpsc::Receiver<Result<(), String>>>,
     /// Why its project could not be closed, until its next change is handed over.
     pub close_error: Option<CloseError>,
-    /// Whether the card with why it did not open on its branch was closed; the status bar still says it.
-    notice_read: bool,
+    /// What the card for words the status bar has no room for said when it was closed; the bar still says it.
+    notice_read: Option<String>,
 }
 
 /// Why a project could not be closed.
@@ -552,6 +591,9 @@ pub enum SaveError {
     Changed,
     /// The project's branch changed after the save was asked for: nothing was saved.
     BranchChanged,
+    /// Something other than Archforge changed the project, so the work is not saved. When that came in during
+    /// the save there may be a version, which then holds more than the work.
+    ChangedOutside,
     /// A failure before any commit was tried, in words: no version was made.
     Failed(String),
     /// The commit failed, and whether a version exists all the same.
@@ -564,6 +606,7 @@ impl std::fmt::Display for SaveError {
         match self {
             SaveError::Changed => f.write_str("the model changed after it was reviewed"),
             SaveError::BranchChanged => f.write_str("the branch changed before the save ran"),
+            SaveError::ChangedOutside => WriteError::ChangedOutside.fmt(f),
             SaveError::Failed(why) | SaveError::Commit { why, .. } => f.write_str(why),
         }
     }
@@ -594,6 +637,7 @@ fn save_error_words(e: SaveError) -> String {
     match e {
         SaveError::Changed => tr("The project changed after you reviewed it, so nothing was saved. Review the changes and save again."),
         SaveError::BranchChanged => tr("The branch changed before this save could run, so nothing was saved."),
+        SaveError::ChangedOutside => WriteError::ChangedOutside.words(),
         SaveError::Failed(why) => why,
         SaveError::Commit { why, version: VersionAfter::None } => fmt(&tr("No version was made: {why}"), &[("why", &why)]),
         SaveError::Commit { why, version: VersionAfter::Made(_) } => {
@@ -625,8 +669,10 @@ fn poll_save(
             SaveState::Saved(revision)
         }
         Ok(Err(e)) => {
+            // The host says that itself for as long as it holds ([`ProjectHost::writing`]).
+            let told = e != SaveError::ChangedOutside;
             let e = save_error_words(e);
-            *save_error = Some(e.clone());
+            *save_error = told.then(|| e.clone());
             SaveState::Failed(e)
         }
         Err(std::sync::mpsc::TryRecvError::Empty) => return None,
@@ -1166,7 +1212,7 @@ impl Shell {
             parked: None,
             closing: None,
             close_error: None,
-            notice_read: false,
+            notice_read: None,
         });
         self.active = Some(self.tabs.len() - 1);
         self.clear_workspace();
@@ -1230,11 +1276,22 @@ impl Shell {
         // A value refused in its field is unsaved work, and nothing that could not be written.
         if let Some(CloseError::Said(why)) = self.tabs[i].close_error.clone() {
             self.ask = Some(close_ask::Ask::CannotWrite { path, why });
+        } else if let Some(ask) = self.stopped_outside(i) {
+            self.ask = Some(ask);
         } else if self.tab_unsaved(i) {
             self.ask = Some(close_ask::Ask::Unsaved { path });
         } else {
             self.close_tab_now(i);
         }
+    }
+
+    /// The question for a tab whose work is not in its project, as something else changed that: saving and
+    /// not saving are both refused then, so neither is offered.
+    fn stopped_outside(&self, i: usize) -> Option<close_ask::Ask> {
+        let path = &self.tabs.get(i)?.path;
+        let Writing { pending, error } = self.services.projects.as_ref()?.writing(path);
+        let why = error.filter(|e| *e == WriteError::ChangedOutside && (pending || self.tab_unsaved(i)))?.words();
+        Some(close_ask::Ask::CannotWrite { path: path.clone(), why })
     }
 
     /// Whether tab `i`'s project holds changes not yet saved, text typed that it doesn't have yet
@@ -1379,12 +1436,13 @@ impl Shell {
         queue.retain(|p| self.tab_of(p).is_some_and(|i| self.tab_unsaved(i)));
         match queue.first().cloned() {
             Some(path) => {
-                if let Some(i) = self.tab_of(&path)
+                let tab = self.tab_of(&path);
+                if let Some(i) = tab
                     && self.active != Some(i)
                 {
                     self.activate(i);
                 }
-                self.ask = Some(close_ask::Ask::Unsaved { path });
+                self.ask = Some(tab.and_then(|i| self.stopped_outside(i)).unwrap_or(close_ask::Ask::Unsaved { path }));
                 self.quitting = Some(queue);
             }
             None => self.confirm_quit(ctx),
@@ -1820,9 +1878,32 @@ impl Shell {
 
     /// Whether the host's last write of the open project failed, its rows not built or not written.
     pub(crate) fn write_failed(&self) -> bool {
-        match (&self.services.projects, &self.project) {
-            (Some(host), Some(project)) => host.writing(&project.path).error.is_some(),
-            _ => false,
+        self.write_error().is_some()
+    }
+
+    /// Why the host's last write or save of the open project failed, as it says.
+    fn write_error(&self) -> Option<WriteError> {
+        let (host, project) = self.services.projects.as_ref().zip(self.project.as_ref())?;
+        host.writing(&project.path).error
+    }
+
+    /// Whether the host writes nothing to the open project, as something else changed it.
+    pub(crate) fn changed_outside(&self) -> bool {
+        self.write_error() == Some(WriteError::ChangedOutside)
+    }
+
+    /// Why the last operation on the open project failed: what it said itself, else that something else has
+    /// changed the project, for as long as the host says so.
+    pub(crate) fn failure_words(&self) -> Option<String> {
+        self.save_error.clone().or_else(|| self.write_error().filter(|e| *e == WriteError::ChangedOutside).map(|e| e.words()))
+    }
+
+    /// Hands current work to the host once more, changed or not: what a new branch starts from is this, whatever
+    /// became of what was handed over before. Not beside a save, which takes what had been handed over.
+    pub(crate) fn hand_over_again(&self) {
+        let (Some(work), Some(host), Some(project)) = (self.current_work(), &self.services.projects, &self.project) else { return };
+        if !self.is_saving() && !self.holding.writes_stopped() && !work.interacting() {
+            host.write_model(&project.path, work.doc().freeze(), self.notations);
         }
     }
 
@@ -2109,7 +2190,9 @@ impl Shell {
     /// Tab `i`'s project stays open: it shows again, its status bar saying why.
     fn refused_close(&mut self, i: usize, why: String) {
         self.tabs[i].closing = None;
-        self.tabs[i].close_error = Some(CloseError::Said(why));
+        // The host says a change from outside itself, for as long as it holds.
+        let said = self.services.projects.as_ref().is_some_and(|h| h.writing(&self.tabs[i].path).error == Some(WriteError::ChangedOutside));
+        self.tabs[i].close_error = (!said).then_some(CloseError::Said(why));
         self.activate(i);
         // Still not known what happened: read-only and held, as before the closing was asked for.
         self.holding.hold_again(&self.tabs[i].path.clone());

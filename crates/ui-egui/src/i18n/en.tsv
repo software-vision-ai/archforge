@@ -347,6 +347,8 @@ plural		{n} diagram	{n} diagram|{n} diagrams
 plural		{n} skill	{n} skill|{n} skills
 str		Not saved	Not saved
 str		Changes could not be written to the project	Changes could not be written to the project
+str		Archforge stopped saving, because the project was changed outside it.	Archforge stopped saving, because the project was changed outside it.
+str		New branch… keeps your work. To go on with the changed project, close it and open it again.	New branch… keeps your work. To go on with the changed project, close it and open it again.
 str		No version was made: {why}	No version was made: {why}
 str		A version was made, even though saving reported an error: {why}	A version was made, even though saving reported an error: {why}
 str		Archforge can't tell whether a version was made: {why}. It is safe to save again.	Archforge can't tell whether a version was made: {why}. It is safe to save again.
@@ -437,6 +439,7 @@ str		New branch	New branch
 str		A branch keeps its own versions, unsaved work and conversations.	A branch keeps its own versions, unsaved work and conversations.
 str		It starts from current work on {branch}.	It starts from current work on {branch}.
 str		It starts from current work on {branch}. Your unsaved changes come along, and {branch} keeps them too.	It starts from current work on {branch}. Your unsaved changes come along, and {branch} keeps them too.
+str		It starts from your work here in Archforge. {branch} stays as it was changed outside Archforge.	It starts from your work here in Archforge. {branch} stays as it was changed outside Archforge.
 str		Start a branch here	Start a branch here
 str		Start a branch here…	Start a branch here…
 str		It starts from the version of {version}.	It starts from the version of {version}.

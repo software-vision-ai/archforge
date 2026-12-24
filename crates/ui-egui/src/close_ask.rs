@@ -11,7 +11,7 @@ use egui::{Rect, Stroke, StrokeKind, pos2, vec2};
 use crate::home::control;
 use crate::i18n::{fmt, tr};
 use crate::ux::{self, Palette, types};
-use crate::{Shell, widgets};
+use crate::{Shell, WriteError, widgets};
 
 /// The question open over the window.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -119,7 +119,11 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
         ),
         Ask::CannotWrite { why, .. } => (
             fmt(&tr("The changes to {name} cannot be written"), &[("name", &name)]),
-            vec![why.clone(), tr("It stays open until its changes are written, or you close it without them.")],
+            if shell.services.projects.as_ref().is_some_and(|h| h.writing(ask.path()).error == Some(WriteError::ChangedOutside)) {
+                WriteError::changed_outside().to_vec()
+            } else {
+                vec![why.clone(), tr("It stays open until its changes are written, or you close it without them.")]
+            },
             vec![
                 ("close-ask.keep", tr("Keep open"), Answer::Cancel, false),
                 ("close-ask.close-anyway", tr("Close without writing"), Answer::CloseWithoutWriting, false),
@@ -202,7 +206,7 @@ fn body(
     buttons: &[(&str, String, Answer, bool)],
 ) -> Option<Answer> {
     let width = 460.0_f32.min(window.width() - 32.0).max(240.0);
-    let wrapped: Vec<_> = lines.iter().map(|l| ux::galley(paint, l, types::UI, p.text_secondary, Some(width - 40.0))).collect();
+    let wrapped: Vec<_> = lines.iter().map(|l| ux::galley_rows(paint, l, types::UI, p.text_secondary, Some(width - 40.0), 6)).collect();
     let text_height: f32 = wrapped.iter().map(|g| g.size().y + 6.0).sum();
     let size = vec2(width, 120.0 + text_height);
     let dialog = Rect::from_center_size(window.center(), size);
