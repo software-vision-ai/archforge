@@ -70,6 +70,15 @@ pub struct Order {
     pub tree: Option<Mark>,
 }
 
+impl Order {
+    /// The bytes it holds: each rank and each mark.
+    pub fn bytes(&self) -> usize {
+        let ranks = self.ranks.iter().flatten().map(|rank| size_of_val(rank).saturating_add(rank.heap_bytes()));
+        let marks = self.marks.iter().flatten().map(size_of_val);
+        ranks.chain(marks).chain(self.tree.as_ref().map(size_of_val)).fold(0, usize::saturating_add)
+    }
+}
+
 impl Rows {
     /// How many rows there are in all.
     pub fn len(&self) -> usize {
@@ -334,7 +343,8 @@ impl Halted<Infallible> {
 pub struct Account {
     /// The cells that refer to an object, single values and list values; a row's own id is none.
     pub references: u64,
-    /// The bytes the rows would hold: every row, every cell and the length of every text.
+    /// The bytes the rows would hold: every row, every cell and the length of every text, and what
+    /// goes with them of the order of the lists ([`Order::bytes`]).
     pub bytes: u64,
 }
 
@@ -355,17 +365,20 @@ fn count(n: usize) -> u64 {
 
 /// The reference edges and accounted bytes of the rows [`snapshot`] builds of `store` for `tables`
 /// and `junctions`, counted object by object without building a row: a table row is its `Vec` and
-/// its cells, a list's row its (owner, position, value) tuple, and a text adds its length. The walk
+/// its cells, a list's row its (owner, position, value) tuple with the rank of the part it holds, and
+/// a text adds its length. The marks of the lists count before the objects do. The walk
 /// stops after the first object that takes a count past its cap in `caps`, so the account it gives
 /// back holds a count past its cap exactly when the rows would. An object whose class has no table
 /// is left for [`snapshot`] to refuse.
 pub fn account(store: &Store, tables: &[Table], junctions: &[Junction], caps: Account) -> Result<Account, Invalid> {
     let table: HashMap<ClassId, &Table> = tables.iter().map(|t| (t.class, t)).collect();
-    let mut lists: HashMap<ClassId, Vec<PropId>> = HashMap::new();
+    // Each list of a class, and whether its values are parts, which have a rank.
+    let mut lists: HashMap<ClassId, Vec<(PropId, bool)>> = HashMap::new();
     for j in junctions {
-        lists.entry(j.class).or_default().push(j.prop);
+        lists.entry(j.class).or_default().push((j.prop, store.universe().prop(j.prop).is_some_and(|p| p.is_composite)));
     }
-    let mut total = Account::default();
+    let marks: usize = store.marks().map(|(of, mark)| if of == Marked::Tree { size_of_val(&mark) } else { size_of::<(Uuid, Mark)>() }).sum();
+    let mut total = Account { bytes: count(marks), ..Account::default() };
     for o in store.alive() {
         let class = store.class_of(o)?;
         let Some(t) = table.get(&class) else { continue };
@@ -377,9 +390,13 @@ pub fn account(store: &Store, tables: &[Table], junctions: &[Junction], caps: Ac
             };
             total.add(&value, size_of::<Cell>());
         }
-        for p in lists.get(&class).map(Vec::as_slice).unwrap_or_default() {
+        for (p, parts) in lists.get(&class).map(Vec::as_slice).unwrap_or_default() {
             for v in store.slice(o, *p)? {
                 total.add(v, size_of::<(Uuid, u32, Cell)>());
+                if *parts {
+                    let long = v.as_ref().and_then(|part| store.rank(part)).map_or(0, Rank::heap_bytes);
+                    total.bytes = total.bytes.saturating_add(count(size_of::<Rank>())).saturating_add(count(long));
+                }
             }
         }
         if total.references > caps.references || total.bytes > caps.bytes {

@@ -74,9 +74,7 @@ pub(crate) fn bytes_of(rows: &Rows) -> usize {
     let text = |c: &Cell| if let Cell::Text(t) = c { t.len() + 16 } else { 0 };
     let tables = rows.tables.iter().flatten().map(|row| size_of::<Vec<Cell>>() + row.iter().map(|c| size_of::<Cell>() + text(c)).sum::<usize>());
     let junctions = rows.junctions.iter().flatten().map(|entry| size_of_val(entry) + text(&entry.2));
-    let ranks = rows.order.ranks.iter().flatten().map(|rank| size_of_val(rank) + rank.bytes().len());
-    let marks = rows.order.marks.iter().flatten().map(size_of_val);
-    tables.chain(junctions).chain(ranks).chain(marks).fold(0, usize::saturating_add)
+    tables.chain(junctions).fold(rows.order.bytes(), usize::saturating_add)
 }
 
 impl Loads {

@@ -1462,7 +1462,8 @@ fn the_worker_store_is_the_model_as_frozen_and_the_session_is_untouched() {
 }
 
 /// The cells of `rows` that refer to an object, and the bytes they hold as the snapshot accounts
-/// them: each table row's `Vec` and cells, each list row's tuple, and every text's length.
+/// them: each table row's `Vec` and cells, each list row's tuple, every text's length, and the ranks
+/// and marks of the lists.
 fn held_by(rows: &rows::Rows) -> (u64, u64) {
     let text = |c: &Cell| if let Cell::Text(t) = c { t.len() } else { 0 };
     let mut references = rows.junctions.iter().flatten().filter(|(_, _, c)| matches!(c, Cell::Id(_))).count();
@@ -1472,6 +1473,9 @@ fn held_by(rows: &rows::Rows) -> (u64, u64) {
         references += row.iter().skip(1).filter(|c| matches!(c, Cell::Id(_))).count();
         bytes += size_of::<Vec<Cell>>() + row.iter().map(|c| size_of::<Cell>() + text(c)).sum::<usize>();
     }
+    let order = &rows.order;
+    bytes += order.ranks.iter().flatten().map(|rank| size_of_val(rank) + if rank.bytes().len() > 7 { rank.bytes().len() } else { 0 }).sum::<usize>();
+    bytes += order.marks.iter().flatten().map(size_of_val).sum::<usize>() + order.tree.map_or(0, |tree| size_of_val(&tree));
     (references as u64, bytes as u64)
 }
 
@@ -1483,9 +1487,20 @@ fn the_snapshot_references_and_bytes_are_refused_one_past_their_caps() {
     use archforge_mof::rows::Account;
     use archforge_notations::SnapshotError;
     use archforge_uml::limits::{Budget, LimitReached, Limits, Resource, Stopped};
-    let (s, _) = shop_of(3);
+    let (mut s, sales) = shop_of(3);
     let (tables, junctions) = NOTATIONS.storage();
+    // Who owns whom is marked, and a list; an entry put between two others has a longer rank each time.
+    let again = id(&mut s, "uml.package.add", json!({ "name": "Again" }));
+    s.execute("uml.package.move", &json!({ "package": again, "to": sales })).unwrap();
+    let class = id(&mut s, "uml.class.add", json!({ "package": again, "name": "List" }));
+    let attributes = ["a", "b", "c", "d"].map(|name| id(&mut s, "uml.attribute.add", json!({ "class": class, "name": name })));
+    for turn in 0..200 {
+        s.execute("uml.attribute.move", &json!({ "attribute": attributes[1 + turn % 3], "at": 1 })).unwrap();
+    }
     let frozen = archforge_notations::freeze_within(s.doc(), &Limits::DESIGN).unwrap();
+    let order = frozen.rows(&tables, &junctions).unwrap().order;
+    assert!(order.tree.is_some() && order.marks.iter().flatten().count() > 0);
+    assert!(order.ranks.iter().flatten().any(|rank| rank.bytes().len() > 7), "a long rank");
     let all = frozen.account(&tables, &junctions, Account { references: u64::MAX, bytes: u64::MAX }).unwrap();
     assert_eq!((all.references, all.bytes), held_by(&frozen.rows(&tables, &junctions).unwrap()), "counted as the rows hold them");
     assert!(all.references > 4, "{all:?}");
