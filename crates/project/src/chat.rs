@@ -785,6 +785,12 @@ fn next(what: &'static str, highest: i64) -> Result<u32, Error> {
     highest.checked_add(1).and_then(|n| u32::try_from(n).ok()).filter(|n| *n <= INT_MAX).ok_or_else(|| value(what, "the numbering is full"))
 }
 
+/// Commits what is staged on `c` with `message`, by [`CHAT_AUTHOR`].
+fn commit_as_chat(c: &mut impl Queryable, message: &str) -> Result<(), mysql::Error> {
+    // Its reply is not read: converting a row that is not one string would panic.
+    c.exec_drop("CALL DOLT_COMMIT('-m', ?, '--author', ?)", (message, CHAT_AUTHOR))
+}
+
 impl Project {
     fn changes(&self) -> MutexGuard<'_, Ledger> {
         self.changes.lock().unwrap_or_else(PoisonError::into_inner)
@@ -942,13 +948,18 @@ impl Project {
     /// changes stay unsaved in the working set. False when nothing waited. Refused while a merge on the
     /// branch is not finished, which the commit would finish: the conversations wait then.
     fn chat_commit(&self, c: &mut Session, message: &str) -> Result<bool, Error> {
-        self.transaction(c, |c| self.chat_commit_in(c, message))
+        self.chat_commit_with(c, |c| commit_as_chat(c, message))
+    }
+
+    /// [`Project::chat_commit`] with `commit` to commit what is staged.
+    fn chat_commit_with(&self, c: &mut Session, commit: impl FnOnce(&mut mysql::Conn) -> Result<(), mysql::Error>) -> Result<bool, Error> {
+        self.transaction(c, |c| self.chat_commit_in(c, commit))
     }
 
     /// [`Project::chat_commit`] inside a transaction. The commit takes the transaction's rows with it, and a
     /// commit that fails leaves the transaction to be rolled back: the rows and the commit land together or
     /// not at all.
-    fn chat_commit_in(&self, c: &mut impl Queryable, message: &str) -> Result<bool, Error> {
+    fn chat_commit_in<C: Queryable>(&self, c: &mut C, commit: impl FnOnce(&mut C) -> Result<(), mysql::Error>) -> Result<bool, Error> {
         let at = stands(c)?;
         if at.merging {
             return Err(Error::MergeUnfinished { branch: at.branch });
@@ -964,8 +975,7 @@ impl Project {
         // Whatever an interrupted step left staged is unstaged first, so only these tables go in.
         unstage(c).map_err(sql("cannot prepare the chat commit"))?;
         stage(c, &tables).map_err(sql("cannot prepare the chat commit"))?;
-        // The commit's reply is not read: converting a row that is not one string would panic.
-        c.exec_drop("CALL DOLT_COMMIT('-m', ?, '--author', ?)", (message, CHAT_AUTHOR)).map_err(sql("cannot commit the conversations"))?;
+        commit(c).map_err(sql("cannot commit the conversations"))?;
         Ok(true)
     }
 
@@ -1522,7 +1532,7 @@ impl Project {
             tx.exec_drop(statement, (id_value(chat),)).map_err(sql("cannot delete the conversation"))?;
         }
         // A failed commit drops the transaction, which rolls the deletion back.
-        if !self.chat_commit_in(&mut tx, &format!("{origin}: deleted")).map_err(|e| not_deleted(e.to_string()))? {
+        if !self.chat_commit_in(&mut tx, |c| commit_as_chat(c, &format!("{origin}: deleted"))).map_err(|e| not_deleted(e.to_string()))? {
             return Err(not_deleted("the deletion changed no table".into()));
         }
         // Dolt's commit has ended the transaction with the rows in it: it is done, and what the
@@ -1625,7 +1635,7 @@ impl Project {
         )
         .map_err(sql("cannot mark the turns left running"))?;
         // A failed commit drops the transaction, which rolls every row back.
-        if !self.chat_commit_in(&mut tx, &format!("{origin}: restored")).map_err(|e| refuse(e.to_string()))? {
+        if !self.chat_commit_in(&mut tx, |c| commit_as_chat(c, &format!("{origin}: restored"))).map_err(|e| refuse(e.to_string()))? {
             return Err(refuse("no row was written back".into()));
         }
         // Dolt's commit has ended the transaction with the rows in it: it is done.
@@ -1640,6 +1650,12 @@ impl Project {
     pub fn commit_chats(&self) -> Result<bool, Error> {
         let mut c = self.model_connection()?;
         self.chat_commit(&mut c, "Conversations kept")
+    }
+
+    /// [`Project::commit_chats`] with its commit given, so a test can lose the answer.
+    #[cfg(feature = "testing")]
+    pub fn commit_chats_with(&self, commit: impl FnOnce(&mut mysql::Conn) -> Result<(), mysql::Error>) -> Result<bool, Error> {
+        self.chat_commit_with(&mut self.model_connection()?, commit)
     }
 
     /// On opening: a turn left running (Archforge quit or crashed during it) becomes interrupted at

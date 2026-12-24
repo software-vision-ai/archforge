@@ -482,7 +482,7 @@ fn what_comes_in_during_a_save_is_neither_saved_unseen_nor_lost() {
             let (mut other, statements) = (x.other(), statements.clone());
             meanwhile(&path, step, move || went.send(statements.iter().try_for_each(|one| other.run(one)).is_ok()).unwrap());
             let said = x.is_saved(x.saves());
-            let went = gone.recv().unwrap();
+            let went = gone.recv_timeout(Duration::from_secs(60)).unwrap_or_else(|e| panic!("{at}: the save never came there: {e}"));
             assert_eq!(went, !what.contains("merge") || step == Moment::VersionMade, "{at}");
             if let Ok(saved) = &said {
                 let Saved::Version { hash } = saved else { panic!("{at}: there was something to save") };
@@ -553,6 +553,21 @@ fn a_write_whose_answer_was_lost_is_no_change_from_outside() {
     }
 }
 
+/// The first look after a write whose answer was lost sees whether it arrived. The other of the two states is a
+/// change from outside from then on.
+#[test]
+fn a_look_after_a_lost_answer_leaves_one_state_to_go_by() {
+    let x = Open::new("Seen since");
+    let path = x.project.path().to_path_buf();
+    let edit = x.with(&x.first, "Mine", 1 << 30);
+    lose_the_answer(&path, Unheard::Arrives);
+    assert!(matches!(x.project.write_model(&x.schema, &edit), Err(Error::Sql { .. })));
+    assert!(!x.noticed(), "it arrived");
+    x.other().run("CALL DOLT_RESET('--hard')").unwrap();
+    assert!(sorted(&x.holds()) == sorted(&x.first));
+    assert!(x.noticed() && x.refuses(&edit), "what was there before the write is not Archforge's doing any more");
+}
+
 /// A write whose answer was lost can still be on its way. It never arrives once the next one has looked, also
 /// when another one had no answer since, as one to a new branch. Nor does the version of a save.
 #[test]
@@ -580,6 +595,18 @@ fn a_write_that_is_still_on_its_way_never_arrives_after_the_next_look() {
     assert!(late.unwrap().query_drop(commit).is_err(), "its connection is gone as well");
     assert!(matches!(x.is_saved(x.saves()), Ok(Saved::Version { .. })));
     assert_eq!(x.project.newest_commit_messages(2).unwrap(), ["Saved", "Base"], "one version of it");
+
+    // Nor does the version of a conversation.
+    talk_on(&x.project, "Asked");
+    let mut late = None;
+    let failed = x.project.commit_chats_with(|c| {
+        late = Some(std::mem::replace(c, working(&x.project)));
+        Err(mysql::Error::IoError(std::io::ErrorKind::TimedOut.into()))
+    });
+    assert!(matches!(failed, Err(Error::Sql { .. })), "{failed:?}");
+    assert!(!x.noticed());
+    assert!(late.unwrap().query_drop(commit).is_err(), "its connection is gone as well");
+    assert!(x.project.commit_chats().unwrap() && !x.noticed(), "it is kept the next time");
 }
 
 /// A save whose answer was lost is one when its version arrived, unless something from outside came in too.
