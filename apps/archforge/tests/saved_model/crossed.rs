@@ -175,7 +175,7 @@ fn play(name: &str, histories: &[History]) {
         let sides = [of(&ends[0], 3), of(&ends[1], 4)];
         names.iter().zip(&sides).for_each(|(name, side)| save(&project, &schema, name, side));
         let (base, from) = bases_of(&project, &schema, names);
-        assert!(matches!(base, Base::Clash(..)) && from == 2, "{what}: both come from two versions, and those clash");
+        assert!(base.clashes() && from == 2, "{what}: both come from two versions, and those clash");
         match joined(&project, &schema, &base, sides.each_ref(), names) {
             Ok(None) => {}
             Ok(Some(_)) if *wanted == Ends::RefusedOrRight => {}

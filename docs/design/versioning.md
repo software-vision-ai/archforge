@@ -80,13 +80,16 @@ Short file names: `lib.rs` is `crates/ui-egui/src/lib.rs` unless a path says oth
 - What two branches add to one list merges. A list of parts has no table of its own: each element's row
   of `model_part` holds its owner and, in one cell, its place: the owner, the list and a rank. The
   entries of a list are read in the order of rank and id, so an addition changes no other row and both
-  directions of a merge give one order. The third table, `model_order`, has one row for each mark
-  (`crates/mof/src/places.rs`): of a list whose order was changed, or, where the list is decided as a
-  whole, anything in it, and one of who owns whom. A mark is a digest of the one before it and of the
-  step, so two branches that did the same agree and two that did different things conflict. Each
-  notation says of each list whether additions merge, whether it has an order, or whether it is decided
-  as a whole (`lists.rs` of its model crate). Ranks and marks are taken in the command's own undo step,
-  so undo and redo write back the rows that were there.
+  directions of a merge give one order. In a list decided as a whole a rank is the entry's position,
+  and a command that adds, moves or removes an entry writes each whose position changed: two branches
+  that end with one such list have the same rows of it, whichever entries each of them moved. The third
+  table, `model_order`, has one row for each mark (`crates/mof/src/places.rs`): of a list whose order
+  was changed, or, where the list is decided as a whole, anything in it, and one of who owns whom. A
+  mark is a digest of the one before it and of the step, so two branches that did the same agree and
+  two that did different things conflict. Each notation says of each list whether additions merge,
+  whether it has an order, or whether it is decided as a whole (`lists.rs` of its model crate). Ranks
+  and marks are taken in the command's own undo step, so undo and redo write back the rows that were
+  there.
 - The last two hold what one element says of another. `model_anchor` has the digest of `model_part`
   once more for each package and each stereotype, and `model_rest` one row for each element that is
   what it is by one of them: a primitive type called like a built-in one by its package, and an
@@ -121,8 +124,9 @@ Short file names: `lib.rs` is `crates/ui-egui/src/lib.rs` unless a path says oth
   `dolt stash` leave one with its rows. The next preparation of the model takes away what is left, once it
   has seen that no merge is unfinished and that every table under a name of the model's has the columns
   Archforge gives it. One `model_tables` does not name has to have Archforge's whole definition, key,
-  types and defaults too, but for the foreign keys. Any other is somebody else's, and the project is
-  refused as it is.
+  types and defaults too, but for the foreign keys. So has one that is there under the name of
+  `model_tables` or of a table that holds the model together before the model is prepared for the first
+  time. Any other is somebody else's, and the project is refused as it is.
 - A merge that leaves the model as it is, as one that brings a conversation, goes through beside
   unsaved work only while the branch has no version of the model of its own since the two parted. With
   one, `model_work` differs between the two, and Dolt refuses that merge too. Nothing changes, and it
@@ -602,9 +606,14 @@ can get lost or a removed element come back although Dolt reports nothing (AR-10
 
 - **Judging (AR-995).** Before a branch is read, Archforge looks at every merge it comes from that was
   not looked at before. One with several newest common versions is worked out again from the real
-  versions, in memory (`judge/again.rs`). The common versions are merged one after the other, each
-  time from their own common versions, and then the two sides. An element is *open* when its rows
-  clash among the common versions or a reference to or from it breaks there. The merge is taken when
+  versions, in memory (`judge/again.rs`). The common versions become one state first, and then the two
+  sides are merged from it. Two of them are merged from their own common versions. Of three or more,
+  each two are merged like that, and of every row the state has the one that wins against each of the
+  others: merged with any other version, the version that has it gives that row. So the state does not
+  depend on the names of the versions, as it would were they merged one after the other. An element is
+  *open* when any two of the common versions clash on it, when no version wins one of its rows, or when
+  a reference to or from it breaks in that state. That refuses a few harmless merges, where two of three
+  or more common versions changed different parts of one element. The merge is taken when
   every open element is alike on both sides, nothing else clashes, no reference breaks, and the rows
   of the model and the settings are the ones Dolt stored. So nothing rests on how Dolt makes its
   version up. Conversations are not judged, nor are the marks of unsaved work and the views a person

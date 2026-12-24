@@ -1722,7 +1722,8 @@ fn an_opening_takes_away_the_tables_no_version_has_and_nothing_uses() {
 /// the project is refused with the table's name and stays as it was, whatever the table lacks or has
 /// beside, staged or not, empty or not, and with it a table that would be taken away. Its columns alone
 /// do not tell it: one with the model's columns and no key or another, or with a type, a default, a rule
-/// or an index of its own, stays with its rows as well. So it is when the table is made while the project
+/// or an index of its own, stays with its rows as well, also where that index or a foreign key has the name
+/// Archforge gives one of its own. So it is when the table is made while the project
 /// is open: no write goes through, and none takes it away. Once the person has given it another name the
 /// project opens. One that Archforge left goes all the same where a merge dropped its foreign keys.
 #[test]
@@ -1761,7 +1762,10 @@ fn a_table_somebody_else_made_under_a_name_of_the_models_stays_and_the_project_i
         vec![made.replace(from, to), format!("INSERT INTO `{own}` {row}")]
     };
     let (key, number) = ("PRIMARY KEY (`id`)", "`aggregation` int NOT NULL");
-    let ways: [(&str, Vec<String>); 11] = [
+    let index = as_own.lines().find(|line| line.trim().starts_with("KEY `held_") && line.contains("(`type`)")).unwrap();
+    let index = index.trim().trim_end_matches(',');
+    let held_by = index.split('`').nth(1).unwrap();
+    let ways: [(&str, Vec<String>); 14] = [
         ("other columns", vec![theirs.clone(), format!("INSERT INTO `{own}` VALUES (1, 'keep')")]),
         ("other columns, staged", vec![theirs.clone(), format!("INSERT INTO `{own}` VALUES (1, 'keep')"), format!("CALL DOLT_ADD('{own}')")]),
         ("other columns, empty", vec![theirs]),
@@ -1773,6 +1777,12 @@ fn a_table_somebody_else_made_under_a_name_of_the_models_stays_and_the_project_i
         ("a rule", alike(key, &format!("{key}, CONSTRAINT mine CHECK (`aggregation` > 0)"))),
         ("an index", alike(key, &format!("{key}, KEY mine (`aggregation`)"))),
         ("a foreign key", alike(key, &format!("{key}, CONSTRAINT mine FOREIGN KEY (`type`) REFERENCES model_part (`id`)"))),
+        ("an index of Archforge's name on another column", alike(index, &format!("KEY `{held_by}` (`aggregation`)"))),
+        ("one on a column more", alike(index, &index.replace(')', ",`aggregation`)"))),
+        (
+            "a foreign key of Archforge's name that takes rows along",
+            alike(index, &format!("CONSTRAINT `{held_by}` FOREIGN KEY (`type`) REFERENCES model_part (`id`) ON DELETE CASCADE")),
+        ),
     ];
     let held = |c: &mut mysql::Conn| c.query_first::<i64, _>(format!("SELECT COUNT(*) FROM `{own}`")).unwrap().unwrap();
     let refused = |said: Result<(), Error>, what: &str| match said {
@@ -1810,10 +1820,90 @@ fn a_table_somebody_else_made_under_a_name_of_the_models_stays_and_the_project_i
         c.query_drop("DROP TABLE own_table").unwrap();
         assert!(!project.has_unsaved().unwrap(), "{what}");
     }
+    // One that somebody committed is as little the model's, and another name is the way out as well.
+    c.query_drop(format!("CREATE TABLE `{own}` (id INT PRIMARY KEY, note TEXT)")).unwrap();
+    c.query_drop(format!("INSERT INTO `{own}` VALUES (1, 'keep')")).unwrap();
+    c.query_drop("CALL DOLT_COMMIT('-A', '-m', 'Theirs')").unwrap();
+    refused(project.prepare_model(&schema), "committed");
+    c.query_drop(format!("RENAME TABLE `{own}` TO my_table")).unwrap();
+    project.prepare_model(&schema).unwrap();
+    project.write_model(&schema, &edited).unwrap();
+    assert_eq!(project.read_model(&schema).unwrap(), edited);
+    project.write_model(&schema, &base).unwrap();
+    assert_eq!(c.query_first::<String, _>("SELECT note FROM my_table").unwrap().unwrap(), "keep");
+    assert!(project.commit("Another name").unwrap() && !project.has_unsaved().unwrap());
     c.query_drop(bare(as_left)).unwrap();
     project.prepare_model(&schema).unwrap();
     assert!(!project.has_unsaved().unwrap(), "one of Archforge's without its foreign keys goes");
     drop(c);
+    project.close().unwrap();
+}
+
+/// Before a project's model is prepared for the first time, somebody may have made a table under the name
+/// of one the project keeps beside the metamodels' own, which would be written over later. Each is told by
+/// its definition as the model's are, so a table with Archforge's columns and no key, or an index more, has
+/// the project refused and stays with its rows. Those an earlier preparation left halfway are taken as they
+/// are, with or without their foreign keys.
+#[test]
+fn a_table_under_the_name_of_one_that_holds_the_model_together_is_told_before_the_first_preparation() {
+    let env = Env::new("own-together");
+    let schema = schema();
+    let create = |name: &str| Project::create(&env.dolt, &env.opts(), &env.base.join("Projects"), name, "test", &timestamp(1_761_670_800)).unwrap();
+    let project = create("Made");
+    project.prepare_model(&schema).unwrap();
+    let own = ["model_tables", "model_part", "model_claim", "model_order", "model_anchor", "model_rest", "model_work"];
+    let mut c = working(&project);
+    let made = own.map(|table| c.query_first::<(String, String), _>(format!("SHOW CREATE TABLE `{table}`")).unwrap().unwrap().1);
+    drop(c);
+    project.close().unwrap();
+    let lines = |made: &str, wanted: &dyn Fn(&str) -> bool| {
+        let lines: Vec<&str> = made.lines().filter(|line| wanted(line)).collect();
+        let (last, lines) = lines.split_last().unwrap();
+        format!("{}\n{last}", lines.join("\n").trim_end_matches(','))
+    };
+    let bare = made.each_ref().map(|made| lines(made, &|line| !line.contains("FOREIGN KEY")));
+
+    let project = create("Theirs");
+    let mut c = working(&project);
+    c.query_drop("SET foreign_key_checks = 0").unwrap();
+    let row = |table: &str| match table {
+        "model_tables" => "VALUES ('keep')",
+        "model_part" => "(id, owner_and_claim) VALUES (UNHEX(REPEAT('AB', 16)), UNHEX(REPEAT('AB', 16)))",
+        "model_order" => "VALUES (UNHEX(REPEAT('AB', 16)), 'keep', UNHEX(REPEAT('AB', 16)))",
+        "model_rest" => "VALUES (UNHEX(REPEAT('AB', 16)), UNHEX(REPEAT('AB', 16)), UNHEX(REPEAT('AB', 16)))",
+        "model_work" => "VALUES (UNHEX(REPEAT('AB', 16)))",
+        _ => "VALUES (UNHEX(REPEAT('AB', 16)), UNHEX(REPEAT('AB', 16)))",
+    };
+    for (table, bare) in own.iter().zip(&bare) {
+        let column = if *table == "model_tables" { "name" } else { bare.split('`').nth(3).unwrap() };
+        let ways = [
+            ("no key", lines(bare, &|line| !line.contains(" KEY ") && !line.trim().starts_with("KEY "))),
+            ("an index more", bare.replacen("PRIMARY KEY", &format!("KEY mine (`{column}`), PRIMARY KEY"), 1)),
+        ];
+        for (what, statement) in ways {
+            assert!(statement != *bare, "{table}: {what}");
+            c.query_drop(&statement).unwrap();
+            c.query_drop(format!("INSERT INTO `{table}` {}", row(table))).unwrap();
+            let before = untouched(&project);
+            match project.prepare_model(&schema) {
+                Err(Error::Damaged { why, .. }) => {
+                    assert_eq!(why, format!("the table {table} does not have the shape Archforge writes"), "{what}");
+                }
+                other => panic!("{table}, {what}: {other:?}"),
+            }
+            assert_eq!(untouched(&project), before, "{table}, {what}: nothing is written");
+            c.query_drop(format!("DROP TABLE `{table}`")).unwrap();
+        }
+    }
+    // Three of them there already, as after a preparation that stopped, one without its foreign key.
+    for statement in [&made[0], &made[1], &bare[3]] {
+        c.query_drop(statement).unwrap();
+    }
+    drop(c);
+    project.prepare_model(&schema).unwrap();
+    let edited = rows_of(model().doc(), &schema);
+    project.write_model(&schema, &edited).unwrap();
+    assert_eq!(project.read_model(&schema).unwrap(), edited);
     project.close().unwrap();
 }
 

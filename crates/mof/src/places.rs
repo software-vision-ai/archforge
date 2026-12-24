@@ -3,9 +3,10 @@
 //!
 //! A contained element keeps its [`Rank`] in the list that holds it. The entries of a list stand in
 //! the order of their ranks, two of one rank in the order of their ids: each rank and id joined and
-//! compared byte by byte ([`before`]). An addition takes a rank between its neighbours and touches
-//! no other entry, so the additions of two branches lie side by side, in one order whichever branch
-//! is merged into the other.
+//! compared byte by byte ([`before`]). In a list both may add to, an addition takes a rank between its
+//! neighbours and touches no other entry, so the additions of two branches lie side by side, in one
+//! order whichever branch is merged into the other. In a list decided as a whole an entry's rank is
+//! its position ([`Rank::at`]), so two branches that have one order of it have one set of ranks.
 //!
 //! What two branches must not both do unseen is marked. A list has a [`Mark`] once its order was
 //! changed, an element that was there before joined it or, in a list decided as a whole, anything in
@@ -36,8 +37,8 @@ pub enum ListRule {
     /// Its order is nobody's to see: none is stored, and it reads back in the order of its entries'
     /// ids.
     NoOrder,
-    /// Only one of them may change it, or anything held inside one of its entries. The rule of a
-    /// list no rule is given for.
+    /// Only one of them may change it, or anything held inside one of its entries. The rank of an
+    /// entry is its position. The rule of a list no rule is given for.
     Whole,
 }
 
@@ -164,7 +165,8 @@ impl Rank {
         Rank(Held::Short(0, [0; SHORT]))
     }
 
-    /// The rank of the entry at `index` of a list whose entries all get one afresh.
+    /// The rank of the entry at `index` of a list decided as a whole, or of one whose entries all get
+    /// one afresh.
     pub fn at(index: usize) -> Rank {
         let index = u32::try_from(index).unwrap_or(u32::MAX);
         Rank::from_first(FIRST.saturating_add(index))

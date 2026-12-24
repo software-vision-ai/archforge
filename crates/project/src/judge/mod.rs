@@ -85,7 +85,8 @@ pub struct Looked {
     pub several: usize,
     /// Of these, those whose common versions clash.
     pub clashing: usize,
-    /// How often several common versions were merged into one, for these merges and for each other.
+    /// How often several common versions were brought to one state, for these merges and for each other:
+    /// of three or more, each two of them as well.
     pub folded: usize,
 }
 

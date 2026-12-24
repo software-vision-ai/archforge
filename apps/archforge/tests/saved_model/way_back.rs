@@ -548,6 +548,8 @@ fn the_commands_typed_as_they_stand_take_the_merge_back() {
 pub(super) struct Manual {
     pub(super) merge: Vec<String>,
     pub(super) abort: Vec<String>,
+    /// What gives a person's own table another name.
+    rename: Vec<String>,
     /// What keeps all that stands on a branch: a version of the unsaved work, and a branch.
     keep: [Vec<String>; 2],
     /// What shows one version, and what shows the work that was unsaved.
@@ -572,9 +574,9 @@ pub(super) fn of_the_manual() -> Manual {
         parts.flat_map(|(n, part)| if n % 2 == 1 { vec![part.to_string()] } else { part.split_whitespace().map(String::from).collect() }).collect()
     };
     let all: Vec<Vec<String>> = commands.map(words).collect();
-    let [merge, abort, commit, later, version, older, work, commit_first, later_first, last_merge, reset]: [Vec<String>; 11] =
+    let [merge, abort, rename, commit, later, version, older, work, commit_first, later_first, last_merge, reset]: [Vec<String>; 12] =
         all.try_into().unwrap();
-    Manual { merge, abort, keep: [commit, later], diffs: [version, work], older, keep_first: [commit_first, later_first], last_merge, reset }
+    Manual { merge, abort, rename, keep: [commit, later], diffs: [version, work], older, keep_first: [commit_first, later_first], last_merge, reset }
 }
 
 /// The command `words` with `version` in place of the one the manual has as an example.
@@ -755,6 +757,31 @@ fn a_merge_given_up_as_the_manual_has_it_leaves_every_branch_as_it_was() {
         t.goes(&manual.abort);
         assert_eq!(ALL.map(|branch| t.state(branch)), before, "on {on}");
         assert_eq!(t.opening(), "", "on {on}");
+    });
+}
+
+/// Where somebody committed a table of their own under a name Archforge uses, the branch stays closed with
+/// the words the manual has. The manual's command as it stands opens it again, from whichever branch it is
+/// typed: the table has its rows, and the unsaved work is there, on every branch.
+#[test]
+fn a_persons_own_table_gets_another_name_as_the_manual_has_it() {
+    let manual = of_the_manual();
+    let made = |x: &Crossed| x.branch("contact-details", "main");
+    in_a_terminal("Own table", made, &ALL, |t, on, _| {
+        let own = "CREATE TABLE er_sequence (id INT PRIMARY KEY, note TEXT); INSERT INTO er_sequence VALUES (1, 'keep')";
+        for words in [&["sql", "-q", own][..], &["add", "er_sequence"], &["commit", "-m", "Mine"]] {
+            t.goes(&[&["--branch=main"], words].concat());
+        }
+        let others = [ALL[1], ALL[2]].map(|branch| t.state(branch));
+        let said = t.opening();
+        assert!(said.contains("the table er_sequence does not have the shape Archforge writes"), "on {on}: {said}");
+        t.goes(&manual.rename);
+        assert_eq!(t.opening(), "", "on {on}");
+        assert_eq!(t.asks("main", "SELECT note FROM my_table"), "keep", "on {on}");
+        assert_eq!(ALL.map(|branch| t.unsaved(branch)), ALL.map(|branch| format!("Unsaved {branch}")), "on {on}");
+        assert_eq!([ALL[1], ALL[2]].map(|branch| t.state(branch)), others, "on {on}: the other branches");
+        // The next branch starts anew, and a reset leaves a table no version has.
+        t.goes(&["--branch=main", "sql", "-q", "DROP TABLE my_table"]);
     });
 }
 

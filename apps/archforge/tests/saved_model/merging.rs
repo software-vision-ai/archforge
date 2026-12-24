@@ -5,7 +5,8 @@
 //!
 //! The numbers in front of the pairs are those of the table of cases this was built from (AR-995).
 
-use archforge_mof::places::{ListRule, Mark};
+use archforge_mof::claims::Key;
+use archforge_mof::places::{ListRule, Mark, Rank};
 use archforge_mof::schema::Junction;
 use archforge_mof::{ClassId, Obj, PropId};
 use archforge_uml::{class, enumeration, package};
@@ -469,6 +470,22 @@ pub(super) fn crowd() -> (Session, Named) {
     (s, o)
 }
 
+/// The crowd with what has four parts in an order: `has`, an association of A and B whose first end has
+/// the qualifiers p, r, s and t, and the class Many with as many template parameters. The qualifiers are
+/// known as `p` and so on, the parameters as `P` and so on.
+pub(super) fn ordered() -> (Session, Named) {
+    let (mut s, mut o) = crowd();
+    let has = made(&mut s, &("uml.association.add", json!({ "from": o["A"], "to": o["B"], "name": "has" })));
+    let many = made(&mut s, &Do(&o).class("R", "Many"));
+    for (name, parameter) in [("p", "P"), ("r", "R of Many"), ("s", "S"), ("t", "T")] {
+        o.insert(name, made(&mut s, &("uml.qualifier.add", json!({ "association": has, "end": 0, "name": name }))));
+        let p = json!({ "classifier": many, "name": parameter, "kind": "class" });
+        o.insert(parameter, made(&mut s, &("uml.template-parameter.add", p)));
+    }
+    o.extend([("has", has), ("Many", many)]);
+    (s, o)
+}
+
 /// What a pair of branches comes to.
 enum Want {
     /// Refused in both directions; this table is among those that stop it.
@@ -562,7 +579,11 @@ fn come_to(project: &Project, schema: &ModelSchema, first: &rows::Rows, n: usize
     for (owner, list, names) in lists {
         let owner = owner.as_str().unwrap();
         let st = found.session.doc();
-        let said = |v: &Value| v.as_ref().map_or_else(|| v.as_str().unwrap_or_default().to_string(), |o| archforge_core::name_of(st, o));
+        let name = |o: Obj| match st.class_of(o) {
+            Ok(archforge_uml::CLASSIFIER_TEMPLATE_PARAMETER) => archforge_uml::templates::parameter_name(st, o),
+            _ => archforge_core::name_of(st, o),
+        };
+        let said = |v: &Value| v.as_ref().map_or_else(|| v.as_str().unwrap_or_default().to_string(), name);
         let listed = st.list(st.by_uuid(Uuid::parse(owner).unwrap()).unwrap(), *list).unwrap();
         let read = listed.iter().map(said).collect::<Vec<_>>().join(" ");
         if read != *names {
@@ -661,50 +682,76 @@ fn together<T: PartialEq>(was: Option<T>, one: T, other: T) -> Option<T> {
 /// What the two sides of a merge come from.
 #[derive(Debug, PartialEq)]
 pub(super) enum Base<T = rows::Rows> {
-    /// One version, or what several come to without a clash.
+    /// One version, or what two come to without a clash.
     One(T),
-    /// Versions that clash: those before the last, the last, and what the last and those come from.
-    Clash(Box<Base<T>>, T, Box<Base<T>>),
+    /// Two versions that clash, or three and more, and what each two of them come from: the first and the
+    /// second, the first and the third, and so on.
+    Several(Vec<T>, Vec<Base<T>>),
 }
 
 impl Base {
+    /// Whether it is two versions that clash.
+    pub(super) fn clashes(&self) -> bool {
+        matches!(self, Base::Several(all, _) if all.len() == 2)
+    }
+
     fn read(&self, schema: &ModelSchema) -> Base<Read> {
         match self {
             Base::One(rows) => Base::One(Read::new(schema, rows)),
-            Base::Clash(before, last, from) => Base::Clash(Box::new(before.read(schema)), Read::new(schema, last), Box::new(from.read(schema))),
+            Base::Several(all, from) => {
+                Base::Several(all.iter().map(|rows| Read::new(schema, rows)).collect(), from.iter().map(|base| base.read(schema)).collect())
+            }
         }
     }
 }
 
 impl Base<Read> {
-    /// Adds every list one of the versions has.
-    fn lists(&self, all: &mut BTreeSet<(usize, Uuid)>) {
-        let (read, rest) = match self {
-            Base::One(read) => (read, None),
-            Base::Clash(before, last, from) => (last, Some([before, from])),
-        };
-        all.extend(read.lists.keys().copied());
-        rest.into_iter().flatten().for_each(|base| base.lists(all));
-    }
-
-    /// The version whose state of a thing both sides come from, where `say` is what a version says of the
-    /// thing: of versions that clash elsewhere the one that changed it. None where they clash on it.
-    fn of<T: PartialEq>(&self, say: &dyn Fn(&Read) -> T) -> Option<&Read> {
-        let (before, last, from) = match self {
-            Base::One(read) => return Some(read),
-            Base::Clash(before, last, from) => (before.of(say)?, last, from),
-        };
-        let [one, other] = [before, last].map(say);
-        if one == other {
-            return Some(before);
+    /// The versions themselves, without what they come from.
+    fn versions(&self) -> &[Read] {
+        match self {
+            Base::One(read) => std::slice::from_ref(read),
+            Base::Several(all, _) => all,
         }
-        let was = say(from.of(say)?);
-        if one == was { Some(last) } else { (other == was).then_some(before) }
     }
 
-    /// What `say` says in the version both sides come from; none where that is none.
+    /// Adds every list one of the versions has, or one they come from.
+    fn lists(&self, all: &mut BTreeSet<(usize, Uuid)>) {
+        all.extend(self.versions().iter().flat_map(|read| read.lists.keys()).copied());
+        if let Base::Several(_, from) = self {
+            from.iter().for_each(|base| base.lists(all));
+        }
+    }
+
+    /// What `say` says of a thing in the version whose state of it both sides come from: of several, the
+    /// one that wins against each of the others, merged with it. None where two of them clash on the thing,
+    /// or where none wins.
     fn says<T: PartialEq>(&self, say: &dyn Fn(&Read) -> T) -> Option<T> {
-        self.of(say).map(say)
+        let (all, from) = match self {
+            Base::One(read) => return Some(say(read)),
+            Base::Several(all, from) => (all, from),
+        };
+        let said: Vec<T> = all.iter().map(say).collect();
+        let pairs = (0..said.len()).flat_map(|one| (one + 1..said.len()).map(move |other| [one, other]));
+        let mut loses = BTreeSet::new();
+        for (two, from) in pairs.zip(from) {
+            let was = from.says(say);
+            let merge = together(was.as_ref(), &said[two[0]], &said[two[1]])?;
+            loses.extend(two.into_iter().filter(|n| said[*n] != *merge));
+        }
+        said.into_iter().enumerate().find(|(n, _)| !loses.contains(n)).map(|(_, said)| said)
+    }
+
+    /// What there is to say of the element `id` in what both sides come from; none where that has no one
+    /// state of it, as something of it has none.
+    fn said_of(&self, id: &Uuid) -> Option<BTreeMap<Thing, String>> {
+        let things: BTreeSet<Thing> = self.versions().iter().flat_map(|read| read.said_of(id).into_keys()).collect();
+        let mut out = BTreeMap::new();
+        for thing in things {
+            if let Some(said) = self.says(&|read| read.said_of(id).remove(&thing))? {
+                out.insert(thing, said);
+            }
+        }
+        Some(out)
     }
 }
 
@@ -712,17 +759,22 @@ impl Base<Read> {
 ///
 /// * Every element and every entry of a tag that either added is there, and none that either removed.
 ///   Nothing is removed that the other changed.
-/// * An element is where the one who moved it put it, and each of its cells is as the one who changed
-///   it left it; no two changed one differently.
+/// * An element is where the one who moved it put it, at the place it has there, and each of its cells is as
+///   the one who changed it left it; no two changed one differently. So is every mark.
 /// * Where one gave a list no other order, the other's order stands, and where both gave it the same
 ///   one, that does. A list decided as a whole is, with all inside its entries, as the one who changed
 ///   it left it, and no two changed it differently.
 ///   An element that went and was made again under its fixed id is a new one, and no mark says that it
-///   stands elsewhere now: its own place is held to nothing, like that of any other added.
+///   stands elsewhere now: where it stands among the others is held to nothing.
+/// * The entries of every list stand in the order of their ranks, and in one decided as a whole the ranks
+///   are the positions ([`in_place`]).
 ///
-/// Where the versions both come from clash on a thing, neither says what it was. Then a merge is taken
-/// only if both sides have it alike by now.
+/// Where the versions both come from clash on something of an element, or none of three has the last word,
+/// nothing says what the element was. Then a merge is taken only if both sides have all of it alike by now.
 fn kept(schema: &ModelSchema, base: &Base, sides: [&rows::Rows; 2], merged: &rows::Rows) -> Result<(), String> {
+    for (rows, whose) in [(sides[0], "the one side"), (sides[1], "the other side"), (merged, "the merge")] {
+        in_place(schema, rows).map_err(|why| format!("{whose}: {why}"))?;
+    }
     let base = base.read(schema);
     let [one, other, merged] = [sides[0], sides[1], merged].map(|rows| Read::new(schema, rows));
     let gone_or_new = |of: &dyn Fn(&Read, &(Uuid, Uuid)) -> bool, all: BTreeSet<(Uuid, Uuid)>, what: &str| {
@@ -739,28 +791,33 @@ fn kept(schema: &ModelSchema, base: &Base, sides: [&rows::Rows; 2], merged: &row
     let all = |of: &dyn Fn(&Read) -> Vec<(Uuid, Uuid)>| [&one, &other, &merged].into_iter().flat_map(of).collect::<BTreeSet<_>>();
     gone_or_new(&|read, (id, _)| read.cells.contains_key(id), all(&|read| read.cells.keys().map(|id| (*id, *id)).collect()), "the element")?;
     gone_or_new(&|read, entry| read.tagged.contains(entry), all(&|read| read.tagged.iter().copied().collect()), "the entry of a tag")?;
-    for (id, side) in [&one, &other].into_iter().flat_map(|side| side.cells.keys().map(move |id| (id, side))) {
+    for id in one.cells.keys().chain(other.cells.keys()).collect::<BTreeSet<_>>() {
+        let sides = [&one, &other].map(|side| side.said_of(id));
+        if sides[0] == sides[1] {
+            continue;
+        }
+        let Some(was) = base.said_of(id) else {
+            return Err(format!("{id} has no one state both sides come from, and they do not have it alike"));
+        };
         if merged.cells.contains_key(id) {
             continue;
         }
-        let theirs = side.said_of(id);
-        // A list the side has no mark of may have had one.
-        let had = base.of(&|read| read.cells.contains_key(id)).map(|read| read.said_of(id)).unwrap_or_default();
-        for said in theirs.keys().chain(had.keys()) {
-            if base.says(&|read| read.said_of(id).remove(said)).as_ref() != Some(&theirs.get(said).cloned()) {
-                return Err(format!("{id} was removed and what the other changed of it lost: its {}", said.0));
+        // One of them removed it. What the other has no more went with it all the same.
+        for (thing, said) in [&one, &other].iter().zip(&sides).filter(|(side, _)| side.cells.contains_key(id)).flat_map(|(_, said)| said) {
+            if was.get(thing) != Some(said) {
+                return Err(format!("{id} was removed and what the other changed of it lost: its {}", thing.0));
             }
         }
     }
-    for id in merged.cells.keys() {
-        let holder = |read: &Read| read.holders.get(id).copied();
-        let [one, other, got] = [&one, &other, &merged].map(holder);
-        match together(base.says(&holder), one, other) {
-            Some(want) if want == got => {}
-            Some(want) => return Err(format!("{id} is held by {got:?}, not by {want:?}")),
-            None => return Err(format!("{id} is held by {got:?}, where one has it held by {one:?} and the other by {other:?}")),
+    let same = |id: &Uuid, what: &str, say: &dyn Fn(&Read) -> Option<String>| {
+        let [one, other, got] = [&one, &other, &merged].map(say);
+        match together(base.says(say), one.clone(), other.clone()) {
+            Some(want) if want == got => Ok(()),
+            Some(want) => Err(format!("{id} is {what} {got:?}, not {want:?}")),
+            None => Err(format!("{id} is {what} {got:?}, where one has {one:?} and the other {other:?}")),
         }
-    }
+    };
+    merged.cells.keys().try_for_each(|id| same(id, "held by", &|read| read.holders.get(id).map(|holder| format!("{holder:?}"))))?;
     for (id, cells) in &merged.cells {
         for (n, got) in cells.iter().enumerate() {
             let cell = |read: &Read| read.cells.get(id).map(|cells| cells[n].clone());
@@ -771,6 +828,9 @@ fn kept(schema: &ModelSchema, base: &Base, sides: [&rows::Rows; 2], merged: &row
                 Some(want) => return Err(format!("cell {n} of {id} is {got}, not {want:?}")),
             }
         }
+    }
+    if together(base.says(&|read| read.tree), one.tree, other.tree) != Some(merged.tree) {
+        return Err(format!("the mark of who owns whom is {:?}, where one has {:?} and the other {:?}", merged.tree, one.tree, other.tree));
     }
     let mut held: BTreeSet<_> = [&one, &other, &merged].into_iter().flat_map(|read| read.lists.keys()).copied().collect();
     base.lists(&mut held);
@@ -783,8 +843,10 @@ fn kept(schema: &ModelSchema, base: &Base, sides: [&rows::Rows; 2], merged: &row
         let got = entries(&merged);
         let marked = base.says(&|read| read.mark(*list));
         let alike_by_now = one.mark(*list) == other.mark(*list);
-        if together(marked, one.mark(*list), other.mark(*list)).is_none() {
-            return Err(format!("two different orders of {list:?} merged"));
+        match together(marked, one.mark(*list), other.mark(*list)) {
+            None => return Err(format!("two different orders of {list:?} merged")),
+            Some(want) if want == merged.mark(*list) => {}
+            Some(want) => return Err(format!("the mark of {list:?} is {:?}, not {want:?}", merged.mark(*list))),
         }
         for (mine, theirs) in [(&one, &other), (&other, &one)] {
             if Some(theirs.mark(*list)) != marked && !alike_by_now {
@@ -814,12 +876,33 @@ fn kept(schema: &ModelSchema, base: &Base, sides: [&rows::Rows; 2], merged: &row
             }
         }
     }
+    merged.cells.keys().try_for_each(|id| same(id, "at the place", &|read| read.placed.get(id).cloned()))
+}
+
+/// Whether the entries of every list of `rows` that owns them stand in the order of their ranks, and in a
+/// list decided as a whole each has the rank of its position: then one order has one set of ranks, and two
+/// that say the same of a list have the same rows of it.
+fn in_place(schema: &ModelSchema, rows: &rows::Rows) -> Result<(), String> {
+    let rules = archforge_notations::NOTATIONS.list_rules();
+    for ((junction, entries), ranks) in schema.junctions().iter().zip(&rows.junctions).zip(&rows.order.ranks) {
+        let mut last: Option<(Uuid, &Rank, Uuid)> = None;
+        for ((owner, at, entry), rank) in entries.iter().zip(ranks) {
+            let rows::Cell::Id(entry) = entry else { return Err(format!("a rank in {} is of no element", junction.name)) };
+            if rules.of(junction.prop) == ListRule::Whole && *rank != Rank::at(*at as usize) {
+                return Err(format!("the entry {at} of {} of {owner} has the rank {rank:?}, not that of its position", junction.name));
+            }
+            if last.is_some_and(|(of, before, id)| of == *owner && archforge_mof::places::before((before, id), (rank, *entry)).is_ge()) {
+                return Err(format!("the entry {at} of {} of {owner} does not stand where its rank says", junction.name));
+            }
+            last = Some((*owner, rank, *entry));
+        }
+    }
     Ok(())
 }
 
 /// Two versions that clash and come from `from`.
 fn clash(one: &rows::Rows, other: &rows::Rows, from: &rows::Rows) -> Base {
-    Base::Clash(Box::new(Base::One(one.clone())), other.clone(), Box::new(Base::One(from.clone())))
+    Base::Several(vec![one.clone(), other.clone()], vec![Base::One(from.clone())])
 }
 
 /// The check above sees a merge that loses the order both branches gave a list, with one version they
@@ -836,9 +919,12 @@ fn a_merge_that_loses_an_order_both_have_is_found() {
     for from in [&first, &moved, &elsewhere] {
         bases.extend([clash(&moved, &first, from), clash(&first, &moved, from)]);
     }
+    // Its marks are right, or they would be what is found.
+    let mut lost = first.clone();
+    lost.order.marks.clone_from(&moved.order.marks);
     for base in bases {
         assert_eq!(kept(&schema, &base, [&moved, &moved], &moved), Ok(()));
-        let why = kept(&schema, &base, [&moved, &moved], &first).unwrap_err();
+        let why = kept(&schema, &base, [&moved, &moved], &lost).unwrap_err();
         assert!(why.starts_with("the order of"), "{why}");
     }
 }
@@ -846,7 +932,8 @@ fn a_merge_that_loses_an_order_both_have_is_found() {
 /// The check above sees a merge that takes away what the other side changed: its name, its place among the
 /// others, what holds it, or the order of a list it has. So it does where one of two versions that clash
 /// had it away already and the other had changed it, and the side that has it still has it as it was before
-/// both; and where both versions had changed it, each in its way, and the side has it as one of them.
+/// both. Where both versions had changed it, each in its way, the element has no one state, so a merge that
+/// takes it away from a side that has it as one of them is found as well.
 #[test]
 fn a_merge_that_takes_away_what_the_other_changed_is_found() {
     let schema = schema();
@@ -867,12 +954,13 @@ fn a_merge_that_takes_away_what_the_other_changed_is_found() {
         assert!(changed != first && otherwise != first, "{what}");
         assert_eq!(kept(&schema, &Base::One(first.clone()), [&first, &gone], &gone), Ok(()), "{what}");
         let lost = format!("what the other changed of it lost: its {what}");
+        let unsettled = "and they do not have it alike";
         for (base, side, says) in [
             (Base::One(first.clone()), &changed, &lost[..]),
             (clash(&changed, &gone, &first), &first, "was lost"),
             (clash(&gone, &changed, &first), &first, "was lost"),
-            (clash(&changed, &otherwise, &first), &changed, &lost),
-            (clash(&otherwise, &changed, &first), &changed, &lost),
+            (clash(&changed, &otherwise, &first), &changed, unsettled),
+            (clash(&otherwise, &changed, &first), &changed, unsettled),
         ] {
             for sides in [[side, &gone], [&gone, side]] {
                 let why = kept(&schema, &base, sides, &gone).unwrap_err();
@@ -927,6 +1015,147 @@ fn a_merge_that_picks_one_of_two_versions_that_clash_is_found() {
     }
 }
 
+/// The check above sees a merge that has the lists right and says less of them than it must: the old mark of
+/// a list one side gave another order, or of who owns whom after one side moved a class, so that a third
+/// branch's other order would be taken; what one side added at another place than it gave it, beside the
+/// other's order; and ranks in a list decided as a whole that are not the positions.
+#[test]
+fn a_merge_that_keeps_an_old_mark_or_moves_what_was_added_is_found() {
+    let schema = schema();
+    let (s, o) = ordered();
+    let first = rows_of(s.doc(), &schema);
+    let of = |edits: &[Edit]| super::crossed::edited(&schema, &first, edits, 1 << 40);
+    let base = Base::One(first.clone());
+    let renamed = || ("er.attribute.rename", json!({ "attribute": o["c4"], "name": "new" }));
+    let to_front = || ("er.attribute.move", json!({ "attribute": o["c4"], "to": 0 }));
+    let held = || ("uml.class.move", json!({ "class": o["Loose"], "package": o["Q"] }));
+    let taken = |sides: [&rows::Rows; 2], merged: &rows::Rows| {
+        let [one, other] = [sides, [sides[1], sides[0]]].map(|sides| kept(&schema, &base, sides, merged));
+        assert_eq!(one.is_ok(), other.is_ok(), "whichever side is which: {one:?} and {other:?}");
+        one
+    };
+    let found = |sides: [&rows::Rows; 2], merged: &rows::Rows, says: &str| {
+        let why = taken(sides, merged).unwrap_err();
+        assert!(why.contains(says), "{why}");
+    };
+    let (name, order, class) = (of(&[renamed()]), of(&[to_front()]), of(&[held()]));
+    let ordered = of(&[renamed(), to_front()]);
+    assert_eq!(taken([&name, &order], &ordered), Ok(()));
+    let mut old = ordered.clone();
+    old.order.marks.clone_from(&first.order.marks);
+    assert!(old != ordered);
+    found([&name, &order], &old, "the mark of (");
+    let moved = of(&[renamed(), held()]);
+    assert_eq!(taken([&name, &class], &moved), Ok(()));
+    let mut old = moved.clone();
+    old.order.tree = first.order.tree;
+    assert!(old != moved);
+    found([&name, &class], &old, "the mark of who owns whom");
+
+    let add = || ("er.attribute.add", json!({ "entity": o["wide"], "name": "x", "type": "BIGINT" }));
+    let added = of(&[add()]);
+    let both = of(&[add(), to_front()]);
+    assert_eq!(taken([&added, &order], &both), Ok(()));
+    let mut s = archforge_notations::NOTATIONS.session_from_rows(&both, ids(1 << 41)).unwrap();
+    let x = named_in(s.doc(), &o["wide"], "x");
+    make(&mut s, &[("er.attribute.move", json!({ "attribute": x, "to": 0 }))]);
+    let mut elsewhere = rows_of(s.doc(), &schema);
+    elsewhere.order.marks.clone_from(&both.order.marks);
+    found([&added, &order], &elsewhere, "at the place");
+
+    let of_qualifiers = schema.junctions().iter().position(|j| j.prop == archforge_uml::property::QUALIFIER).unwrap();
+    let mut other_ranks = first.clone();
+    for (at, rank) in other_ranks.order.ranks[of_qualifiers].iter_mut().enumerate() {
+        *rank = Rank::at(at + 1);
+    }
+    found([&other_ranks, &other_ranks], &other_ranks, "not that of its position");
+}
+
+/// The check above looks at the whole of an element. Where one of the two versions both sides come from had
+/// moved a class and the other named it, the two clash on what a class is by its owner and its name, so it
+/// has no one state: a merge that takes it away from the side that has both is found, whichever of the two
+/// comes first, and one of two sides that have it alike is taken.
+#[test]
+fn a_merge_that_takes_away_what_two_versions_changed_apart_is_found() {
+    let schema = schema();
+    let (s, o) = crowd();
+    let first = rows_of(s.doc(), &schema);
+    let of = |edits: &[Edit]| super::crossed::edited(&schema, &first, edits, 1 << 40);
+    let renamed = || ("uml.class.rename", json!({ "class": o["Loose"], "name": "Red" }));
+    let held = || ("uml.class.move", json!({ "class": o["Loose"], "package": o["Q"] }));
+    let gone = of(&[("element.remove", json!({ "ids": [o["Loose"]] }))]);
+    let (moved, named, both) = (of(&[held()]), of(&[renamed()]), of(&[held(), renamed()]));
+    for base in [clash(&moved, &named, &first), clash(&named, &moved, &first)] {
+        for sides in [[&both, &gone], [&gone, &both]] {
+            let why = kept(&schema, &base, sides, &gone).unwrap_err();
+            assert!(why.ends_with("and they do not have it alike"), "{why}");
+        }
+        for side in [&both, &gone] {
+            assert_eq!(kept(&schema, &base, [side, side], side), Ok(()));
+        }
+    }
+}
+
+/// The check above takes a merge that takes away what the side that has the element had taken away itself:
+/// one side undid the first description of a class and the other removed the class. So it does where only one
+/// of two versions that clash on something else had the description.
+#[test]
+fn what_one_side_undid_goes_with_the_class_the_other_removed() {
+    let schema = schema();
+    let (s, o) = crowd();
+    let first = rows_of(s.doc(), &schema);
+    let of = |rows: &rows::Rows, edits: &[Edit]| super::crossed::edited(&schema, rows, edits, 1 << 40);
+    let describe = || ("element.describe", json!({ "element": o["Loose"], "text": "First" }));
+    let remove = || ("element.remove", json!({ "ids": [o["Loose"]] }));
+    let named = |name: &str| ("uml.class.rename", json!({ "class": o["Moves"], "name": name }));
+    let gone = of(&first, &[remove()]);
+    let described = of(&first, &[describe()]);
+    assert!(described.order.marks != first.order.marks, "the description has a mark");
+    let (undone, removed) = (of(&first, &[named("Three")]), of(&gone, &[named("Three")]));
+    let clashing = [of(&described, &[named("One")]), of(&first, &[named("Two")])];
+    for (base, undone, removed) in [
+        (Base::One(described), &first, &gone),
+        (clash(&clashing[0], &clashing[1], &first), &undone, &removed),
+        (clash(&clashing[1], &clashing[0], &first), &undone, &removed),
+    ] {
+        for sides in [[undone, removed], [removed, undone]] {
+            assert_eq!(kept(&schema, &base, sides, removed), Ok(()));
+        }
+    }
+}
+
+/// Of three versions both sides come from, the check above takes what the one that wins against each of the
+/// others says of a thing, whatever their order, and holds a merge to both sides having it alike where two of
+/// them clash, though the third had the last word.
+#[test]
+fn three_versions_say_what_a_thing_was_where_one_wins_against_the_others() {
+    let schema = schema();
+    let (s, o) = crowd();
+    let first = rows_of(s.doc(), &schema);
+    let of = |name: &str| super::crossed::edited(&schema, &first, &[("uml.class.rename", json!({ "class": o["Loose"], "name": name }))], 1 << 40);
+    let [red, blue, green] = ["Red", "Blue", "Green"].map(of);
+    let named = |all: [&rows::Rows; 3], from: [&rows::Rows; 3]| {
+        let from = from.map(|rows| Base::One(rows.clone()));
+        Base::Several(all.map(Clone::clone).into(), from.into())
+    };
+    // One was renamed; what each two come from is the first version.
+    for all in [[&red, &first, &first], [&first, &red, &first], [&first, &first, &red]] {
+        let base = named(all, [&first; 3]);
+        assert_eq!(kept(&schema, &base, [&red, &green], &green), Ok(()));
+        assert!(kept(&schema, &base, [&red, &green], &red).is_err());
+        assert_eq!(kept(&schema, &base, [&red, &first], &first), Ok(()), "the old name is a change by now");
+    }
+    // Red and Blue clash. Green comes from both names, so it wins against each.
+    let base = named([&red, &blue, &green], [&first, &red, &blue]);
+    assert_eq!(kept(&schema, &base, [&green, &green], &green), Ok(()));
+    let why = kept(&schema, &base, [&green, &first], &first).unwrap_err();
+    assert!(why.ends_with("and they do not have it alike"), "{why}");
+}
+
+/// Something of an element two people may each change alone, by what it is, which cell or list, and which
+/// row of the list.
+type Thing = (&'static str, usize, String);
+
 /// Rows read for comparing: each element's own cells, what holds it, each list's entries in order,
 /// the marks, and the entries of the tags.
 struct Read {
@@ -937,13 +1166,19 @@ struct Read {
     lists: BTreeMap<(usize, Uuid), Vec<String>>,
     /// The rank of each entry that has one.
     ranks: BTreeMap<(usize, Uuid, String), String>,
-    /// The rank of each element in the list that holds it.
+    /// The place of each element in the list that holds it: its owner, the list and its rank.
     placed: BTreeMap<Uuid, String>,
+    /// The name of each element whose name is stored with its owner, as what it may be only once.
+    claimed: BTreeMap<Uuid, String>,
     /// The elements an entry of a list stands for: the part itself.
     parts: BTreeMap<(usize, Uuid), Vec<Uuid>>,
     marks: BTreeMap<(usize, Uuid), Mark>,
+    /// The mark of who owns whom.
+    tree: Option<Mark>,
     /// The list whose mark each has.
     marked_as: Vec<usize>,
+    /// The lists of what they do not own, each with whether it has an order.
+    named_in: BTreeMap<usize, bool>,
     tagged: BTreeSet<(Uuid, Uuid)>,
     /// The lists decided as a whole.
     whole: BTreeSet<usize>,
@@ -955,6 +1190,7 @@ impl Read {
     fn new(schema: &ModelSchema, rows: &rows::Rows) -> Read {
         let universe = archforge_notations::NOTATIONS.universe().unwrap();
         let rules = archforge_notations::NOTATIONS.list_rules();
+        let claims = archforge_notations::NOTATIONS.claims();
         let holds = |p: PropId| universe.prop(p).unwrap().is_composite;
         let mut read = Read {
             cells: BTreeMap::new(),
@@ -963,16 +1199,26 @@ impl Read {
             lists: BTreeMap::new(),
             ranks: BTreeMap::new(),
             placed: BTreeMap::new(),
+            claimed: BTreeMap::new(),
             parts: BTreeMap::new(),
             marks: BTreeMap::new(),
+            tree: rows.order.tree,
             marked_as: Vec::new(),
+            named_in: BTreeMap::new(),
             tagged: BTreeSet::new(),
             whole: BTreeSet::new(),
             named: BTreeMap::new(),
         };
         for (table, rows) in schema.tables().iter().zip(&rows.tables) {
+            // What an element claims by something else than its name is stored without the name.
+            let by_name = claims.names.iter().any(|(class, _)| *class == table.class)
+                && claims.elements.iter().filter(|c| c.classes.contains(&table.class)).all(|c| c.key.contains(&Key::Name));
+            let name = universe.info(table.class).unwrap().name_prop.filter(|_| by_name);
             for row in rows {
                 let rows::Cell::Id(id) = row[0] else { panic!("a row without an id") };
+                if let Some(at) = table.columns.iter().position(|c| name.is_some() && c.prop == name) {
+                    read.claimed.insert(id, format!("{:?}", row[at]));
+                }
                 for (column, cell) in table.columns.iter().zip(row) {
                     let (Some(prop), rows::Cell::Id(value)) = (column.prop, cell) else { continue };
                     if holds(prop) {
@@ -994,6 +1240,9 @@ impl Read {
             if rule == ListRule::Whole {
                 read.whole.insert(n);
             }
+            if !holds(junction.prop) {
+                read.named_in.insert(n, rule != ListRule::NoOrder);
+            }
             for (owner, _, value) in entries {
                 if let (true, rows::Cell::Id(part)) = (holds(junction.prop), value) {
                     read.holders.insert(*part, (*owner, junction.prop));
@@ -1006,7 +1255,7 @@ impl Read {
             for ((owner, _, value), rank) in entries.iter().zip(rows.order.ranks.get(n).into_iter().flatten()) {
                 read.ranks.insert((n, *owner, format!("{value:?}")), format!("{rank:?}"));
                 if let (true, rows::Cell::Id(part)) = (holds(junction.prop), value) {
-                    read.placed.insert(*part, format!("{rank:?}"));
+                    read.placed.insert(*part, format!("{owner} {} {rank:?}", junction.name));
                 }
             }
             read.marks.extend(rows.order.marks[n].iter().map(|(owner, mark)| ((n, *owner), *mark)));
@@ -1014,13 +1263,28 @@ impl Read {
         read
     }
 
-    /// Each thing a person can change of the element, by what it is: every cell and every list apart, as
-    /// two may change one each.
-    fn said_of(&self, id: &Uuid) -> BTreeMap<(&'static str, usize), String> {
-        let cells = self.cells.get(id).into_iter().flatten().enumerate().map(|(n, cell)| (("cells", n), cell.clone()));
-        let marks = self.marks.iter().filter(|((_, owner), _)| owner == id).map(|((list, _), mark)| (("lists", *list), format!("{mark:?}")));
-        let held = [("holder", format!("{:?}", self.holders.get(id))), ("place", format!("{:?}", self.placed.get(id)))];
-        cells.chain(marks).chain(held.map(|(what, said)| ((what, 0), said))).collect()
+    /// Each thing of the element that a merge takes from one side alone: every cell, what holds it and its
+    /// place there, its name as it is stored with its owner, the marks of its lists and every row of those
+    /// that name what they do not own. The tree's mark is the topmost element's.
+    fn said_of(&self, id: &Uuid) -> BTreeMap<Thing, String> {
+        let thing = |what, n| (what, n, String::new());
+        let mut out = BTreeMap::new();
+        let Some(cells) = self.cells.get(id) else { return out };
+        out.extend(cells.iter().enumerate().map(|(n, cell)| (thing("cells", n), cell.clone())));
+        let holder = self.holders.get(id);
+        out.extend(holder.map(|by| (thing("holder", 0), format!("{by:?}"))));
+        out.extend(self.placed.get(id).map(|place| (thing("place", 0), place.clone())));
+        out.extend(self.claimed.get(id).map(|name| (thing("owner and name", 0), format!("{:?} {name}", holder.map(|(owner, _)| owner)))));
+        out.extend(self.tree.filter(|_| holder.is_none()).map(|mark| (thing("tree", 0), format!("{mark:?}"))));
+        for n in 0..self.marked_as.len() {
+            out.extend(self.marks.get(&(n, *id)).map(|mark| (thing("lists", n), format!("{mark:?}"))));
+            let Some(ordered) = self.named_in.get(&n) else { continue };
+            for (at, entry) in self.lists.get(&(n, *id)).into_iter().flatten().enumerate() {
+                let key = if *ordered { at.to_string() } else { entry.clone() };
+                out.insert(("rows", n, key), entry.clone());
+            }
+        }
+        out
     }
 
     fn mark(&self, (list, owner): (usize, Uuid)) -> Option<Mark> {
@@ -1060,6 +1324,104 @@ impl Read {
         }
         said
     }
+}
+
+/// Two people who give a list decided as a whole the same order through the same orders have the same rows
+/// of it, whichever entries each of them moved, and what the two merge into has that order (cases 116 to
+/// 118). Where the orders differ, at the end or on the way there, the merge is refused (119), and where only
+/// one of them changed the list its order stands, with what the other did elsewhere (120). So it is with an
+/// end's qualifiers and with a class's template parameters.
+#[test]
+fn one_order_reached_by_moving_other_entries_stands() {
+    let all = ordered();
+    let (st, o) = (all.0.doc(), &all.1);
+    let e = Do(o);
+    for (name, list, command, key, [p, r, s, t], [turned, left, front]) in [
+        (
+            "merge-qualifiers",
+            archforge_uml::property::QUALIFIER,
+            "uml.qualifier.move",
+            "qualifier",
+            ["p", "r", "s", "t"],
+            ["r p t s", "p t", "t p r s"],
+        ),
+        (
+            "merge-parameters",
+            archforge_uml::template_signature::OWNED_PARAMETER,
+            "uml.template-parameter.move",
+            "parameter",
+            ["P", "R of Many", "S", "T"],
+            ["R of Many P T S", "P T", "T P R of Many S"],
+        ),
+    ] {
+        let owner = st.container(st.by_uuid(Uuid::parse(&o[p]).unwrap()).unwrap()).unwrap().unwrap();
+        assert_eq!(owner.1, list);
+        let owner = json!(st.uuid(owner.0).unwrap().to_string());
+        let to = |entry: &str, at: usize| {
+            let mut p = json!({ "at": at });
+            p[key] = e.id(entry);
+            (command, p)
+        };
+        let fewer = |moves: [Edit; 2]| [vec![e.remove(r), e.remove(s)], moves.into()].concat();
+        let stands = |names| reads(owner.clone(), list, names);
+        let refused = || Want::Refused("model_order");
+        let elsewhere = || vec![e.class_named("Loose", "Tight"), e.attribute("List", "x")];
+        let pairs: Vec<Pair> = vec![
+            ("116 two swaps, each by the other entry", vec![], [vec![to(p, 1), to(s, 3)], vec![to(r, 0), to(t, 2)]], stands(turned)),
+            ("116 the later swap first", vec![], [vec![to(s, 3), to(p, 1)], vec![to(t, 2), to(r, 0)]], stands(turned)),
+            ("116 one of each", vec![], [vec![to(p, 1), to(t, 2)], vec![to(r, 0), to(s, 3)]], stands(turned)),
+            ("117 two removed, then there and back", vec![], [fewer([to(p, 1), to(p, 0)]), fewer([to(t, 0), to(t, 1)])], stands(left)),
+            ("117 two removed on both", vec![], [vec![e.remove(r), e.remove(s)], vec![e.remove(r), e.remove(s)]], stands(left)),
+            ("119 two orders", vec![], [vec![to(p, 1)], vec![to(t, 0)]], refused()),
+            ("119 one order by way of others", vec![], [vec![to(p, 1), to(s, 3)], vec![to(t, 2), to(r, 0)]], refused()),
+            ("119 one entry removed on one", vec![], [vec![e.remove(r)], vec![to(t, 0)]], refused()),
+            (
+                "120 one order, and work elsewhere",
+                vec![],
+                [vec![to(t, 0)], elsewhere()],
+                Want::Clean(
+                    vec![(owner.clone(), list, front), (e.id("List"), class::OWNED_ATTRIBUTE, "a1 a2 a3 a4 a5 marks prices pockets x")],
+                    vec![],
+                ),
+            ),
+        ];
+        hold(name, &all, &pairs);
+    }
+}
+
+/// Undo, redo and a version restored bring back every place and mark of a list decided as a whole, from
+/// which entries went and in which one was moved there and back (case 117), as they were.
+#[test]
+fn the_steps_of_a_list_decided_as_a_whole_are_undone_cell_by_cell() {
+    let env = Env::new("merge-undone");
+    let schema = schema();
+    let (s, o) = ordered();
+    let e = Do(&o);
+    let first = rows_of(s.doc(), &schema);
+    let project = project_of(&env, &schema, "Undone", &first);
+    let mut line = Line::new(&project, &schema, "line", "main", std::slice::from_ref(&first), 1 << 40);
+    let to = |at: usize| ("uml.qualifier.move", json!({ "qualifier": o["p"], "at": at }));
+    let mut had = vec![first];
+    for edit in [e.remove("r"), e.remove("s"), to(1), to(0)] {
+        line.does(&edit);
+        had.push(rows_of(line.s.doc(), &schema));
+    }
+    assert!((1..had.len()).all(|n| had[n - 1] != had[n]) && had[2] != had[4], "the way there and back leaves its mark");
+    for was in had.iter().rev().skip(1) {
+        line.does(&undo());
+        assert!(rows_of(line.s.doc(), &schema) == *was, "undone: {}", apart(&schema, was, &rows_of(line.s.doc(), &schema)));
+    }
+    for now in &had[1..] {
+        line.does(&redo());
+        assert!(rows_of(line.s.doc(), &schema) == *now, "redone: {}", apart(&schema, now, &rows_of(line.s.doc(), &schema)));
+    }
+    line.save();
+    for n in [0, 1] {
+        assert!(line.restore(n));
+        let has = rows_of(line.s.doc(), &schema);
+        assert!(sorted(&has) == sorted(&had[n * 4]), "restored: {}", apart(&schema, &had[n * 4], &has));
+    }
+    project.close().unwrap();
 }
 
 /// What two people add to one list is all there, whatever the list: each side's additions in its

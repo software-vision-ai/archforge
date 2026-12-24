@@ -2,11 +2,14 @@
 //! common versions.
 //!
 //! Dolt compares such a merge with a version it makes up from the common ones, and that may hold what
-//! no version held. Here the common versions are merged one after the other, each time from the
-//! versions they come from, and then the two sides, row by row and in a row cell by cell. An element
-//! on which the common versions clash, or that a reference to nothing begins or ends at, has no one
-//! state both sides come from: it is *open*. The merge is right when each open element is alike on
-//! both sides, nothing else clashes, no reference breaks, and the rows are the ones Dolt stored.
+//! no version held. Here two common versions are merged from the versions they come from, row by row
+//! and in a row cell by cell. Of three or more, each two are merged like that, and a row is the one of
+//! the version that wins against each of the others: merged one after the other, a clash of two could go
+//! unseen, or a row come out that none of them has. Then the two sides are merged from that. An element
+//! on which two common versions clash, of which none of three wins a row, or that a reference to nothing
+//! begins or ends at, has no one state both sides come from: it is *open*. The merge is right when each
+//! open element is alike on both sides, nothing else clashes, no reference breaks, and the rows are the
+//! ones Dolt stored.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
@@ -33,7 +36,7 @@ pub(super) enum Element {
 pub(super) type Elements = BTreeSet<Element>;
 
 /// Where in its columns a table says which row is which, whose it is and what it refers to.
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 struct Columns {
     names: Vec<String>,
     key: Vec<usize>,
@@ -146,13 +149,56 @@ fn meet(x: &State, y: &State, base: &State, unknown: &Elements) -> Result<(State
                 rows.insert(key.clone(), kept);
             }
         }
-        let columns = Columns { names: any.columns.names.clone(), key: any.columns.key.clone(), refers: any.columns.refers.clone(), ..any.columns };
-        merged.insert(name.clone(), Rc::new(Table { columns, rows }));
+        merged.insert(name.clone(), Rc::new(Table { columns: any.columns.clone(), rows }));
     }
+    Ok(with_broken(merged, open))
+}
+
+/// The one state of three or more versions that hold `states`. `pairs` has what each two of them, by
+/// their places, merge into. A row is the one of the version that wins against each of the others:
+/// merged with any of them, its own row comes out. So every row is one a version has, and a row a side
+/// has and no version had counts as changed. Beside the rows it gives the elements left open: those two
+/// of the versions clash on, those no version wins a row of, and those a reference to nothing begins or
+/// ends at.
+fn winning(states: &[State], pairs: &[([usize; 2], (State, Elements))]) -> (State, Elements) {
+    let mut merged = State::new();
+    let mut open: Elements = pairs.iter().flat_map(|(_, (_, open))| open).cloned().collect();
+    let names: BTreeSet<&String> = states.iter().flat_map(State::keys).collect();
+    for name in names {
+        let tables: Vec<Option<&Rc<Table>>> = states.iter().map(|state| state.get(name)).collect();
+        let Some(any) = tables.iter().copied().flatten().next() else { continue };
+        if tables.iter().all(|table| table.is_some_and(|table| Rc::ptr_eq(table, any))) {
+            merged.insert(name.clone(), any.clone());
+            continue;
+        }
+        let merges: Vec<([usize; 2], Option<&Rc<Table>>)> = pairs.iter().map(|(two, (state, _))| (*two, state.get(name))).collect();
+        let keys: HashSet<&Box<[u8]>> = tables.iter().copied().flatten().flat_map(|t| t.rows.keys()).collect();
+        let mut rows = HashMap::with_capacity(keys.len());
+        for key in keys {
+            let own: Vec<Option<&Row>> = tables.iter().map(|table| table.and_then(|t| t.rows.get(key))).collect();
+            let wins = |at: usize, row: Option<&Row>| {
+                merges.iter().filter(|(two, _)| two.contains(&at)).all(|(_, merge)| merge.and_then(|t| t.rows.get(key)) == row)
+            };
+            let kept = own.iter().enumerate().find(|(at, row)| wins(*at, **row)).map(|(_, row)| *row);
+            let kept = kept.unwrap_or_else(|| {
+                open.extend(own.iter().flatten().map(|row| any.whose(name, key, row)));
+                own.iter().copied().flatten().next()
+            });
+            if let Some(kept) = kept {
+                rows.insert(key.clone(), kept.clone());
+            }
+        }
+        merged.insert(name.clone(), Rc::new(Table { columns: any.columns.clone(), rows }));
+    }
+    with_broken(merged, open)
+}
+
+/// `state` with the elements `open` in it, and with them those a reference to nothing begins or ends at.
+fn with_broken(state: State, mut open: Elements) -> (State, Elements) {
     loop {
-        let broken = broken_references(&merged, &open);
+        let broken = broken_references(&state, &open);
         if broken.is_empty() {
-            return Ok((merged, open));
+            return (state, open);
         }
         open.extend(broken);
     }
@@ -297,40 +343,29 @@ impl Judge<'_> {
         Ok(folded)
     }
 
-    /// Works out [`Judge::folded`].
+    /// Works out [`Judge::folded`]: two versions are merged from the common ones of their own, and of more
+    /// each two are, and one of them has to win ([`winning`]).
     fn fold(&mut self, all: &[String]) -> Result<(State, Elements), Stop> {
-        let [first, more @ ..] = all else { return Err(Stop::Unread("no common version is given".into())) };
-        let (mut state, mut open) = (self.state(first)?, Elements::new());
-        self.looked.folded += usize::from(!more.is_empty());
-        let mut done = vec![first.clone()];
-        for next in more {
-            let mut from = BTreeSet::new();
-            for one in &done {
-                from.extend(self.common(one, next)?);
+        let states = all.iter().map(|version| self.state(version)).collect::<Result<Vec<_>, _>>()?;
+        self.looked.folded += usize::from(all.len() > 1);
+        match (all, &states[..]) {
+            ([], _) => Err(Stop::Unread("no common version is given".into())),
+            ([_], [state]) => Ok((state.clone(), Elements::new())),
+            ([one, other], [x, y]) => {
+                let from = self.common(one, other)?;
+                let (base, unknown) = self.folded(&from)?;
+                meet(x, y, &base, &unknown)
             }
-            let from = self.newest(from.into_iter().collect())?;
-            let (base, unknown) = self.folded(&from)?;
-            let (merged, now) = meet(&state, &self.state(next)?, &base, &unknown)?;
-            state = merged;
-            open.extend(now);
-            done.push(next.clone());
-        }
-        Ok((state, open))
-    }
-
-    /// `all` without those another of them comes from.
-    fn newest(&mut self, all: Vec<String>) -> Result<Vec<String>, Stop> {
-        let mut out = Vec::new();
-        for one in &all {
-            let mut older = false;
-            for other in all.iter().filter(|other| *other != one) {
-                older |= self.common(one, other)? == [one.clone()];
-            }
-            if !older {
-                out.push(one.clone());
+            _ => {
+                let mut pairs = Vec::new();
+                for (at, one) in all.iter().enumerate() {
+                    for (beside, other) in all.iter().enumerate().skip(at + 1) {
+                        pairs.push(([at, beside], self.folded(&[one.clone(), other.clone()])?));
+                    }
+                }
+                Ok(winning(&states, &pairs))
             }
         }
-        Ok(out)
     }
 
     /// The model and the settings as the version `commit` holds them.

@@ -15,7 +15,7 @@ const FILE: &str = "judged";
 const TEMPORARY: &str = ".judged.new";
 /// The number of the rule the merges are judged by, the file's first line. A rule that would refuse
 /// what this one takes has another number.
-const RULE: &str = "1";
+const RULE: &str = "2";
 /// The most commits remembered.
 pub(super) const MOST: usize = 64;
 /// The most bytes read of the file: more than the rule and as many commits take.
@@ -128,7 +128,7 @@ mod tests {
         for damaged in [
             String::new(),
             "\n".into(),
-            format!("2\n{one}\n"),
+            format!("1\n{one}\n"),
             format!("{one}\n"),
             format!("{RULE}\n{one}"),
             format!("{RULE}\n{one}\n{}\n", &two[..20]),

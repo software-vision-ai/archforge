@@ -712,10 +712,10 @@ is made while the project is open, and writes over it.
 What two branches added to the same list, such as two classes in one package, is there from both.
 Some lists mean something only as a whole: the parameters of an operation, the values of an ER enum
 type, or the columns of a key. The two branches may not change such a list in different ways. If both
-add the same value to an ER enum type, that merges. If both add the same parameter to an operation, it
-doesn't, because Dolt takes it for two. Where they changed such a list, or anything else, in different
-ways, or where one removed what the other uses, Dolt says that there are conflicts or constraint
-violations and stops. Give the merge up, and both branches are as they were:
+add the same value to an ER enum type at the same place in its list, that merges. If both add the same
+parameter to an operation, it doesn't, because Dolt takes it for two. Where they changed such a list, or
+anything else, in different ways, or where one removed what the other uses, Dolt says that there are
+conflicts or constraint violations and stops. Give the merge up, and both branches are as they were:
 
 ```sh
 dolt --branch=main merge --abort
@@ -747,7 +747,7 @@ the command line is on. On the branch they name, they do this:
 | `dolt --branch=main merge --abort` | Stays |
 | `dolt --branch=main commit -A` | Becomes a version. Don't save that way: [save in Archforge](#what-archforge-doesnt-support) |
 | `dolt branch later main` | Stays on `main`. The new branch doesn't have it |
-| `dolt --branch=main reset --hard` | **Is deleted**. With a version behind it, as Archforge's messages have it, every version after that one goes too. [Keep it first](#keep-what-came-after-the-merge) |
+| `dolt --branch=main reset --hard` | **Is deleted**. Only in a project that was never saved does the model stay. With a version behind it, as Archforge's messages have it, every version after that one goes too. [Keep it first](#keep-what-came-after-the-merge) |
 
 **When Dolt says *Please commit your changes before you merge*, nothing has changed.** Open the
 project, and switch to the branch you merge into if it opens on another. Save a version there, never
@@ -775,6 +775,14 @@ Use a normal `dolt merge`, as above. **A squash merge is not supported for Archf
 
 Archforge does not notice them. A later merge can then lose an element without a word, or the
 project no longer opens.
+
+**A table of your own must not have a name Archforge uses.** The branch stays closed then, also when you
+have committed the table: *the table er_sequence does not have the shape Archforge writes*. Close the
+project and give the table another name on that branch. Its rows and your unsaved work stay:
+
+```sh
+dolt --branch=main sql -q "rename table er_sequence to my_table"
+```
 
 **Unsaved work is saved only in Archforge: no `dolt commit` and no `dolt stash` beside it.** The one
 exception is a project that doesn't open, where this manual says to do so. A version made with
@@ -866,8 +874,8 @@ them. To keep all that, do this before the commands of the message, with your br
    dolt log main..later
    ```
 
-   The message doesn't name conversations. In this list they are the versions by *Archforge chat*, with
-   their titles. Look at them in the same way.
+   The message doesn't name conversations. In this list they are the versions by *Archforge chat*. They
+   have a number and not the conversation's title, as in *Chat 1: started*. Look at them in the same way.
 
    Look at the work that was unsaved like this:
 

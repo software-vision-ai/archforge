@@ -161,6 +161,15 @@ impl fmt::Display for ForeignKey {
     }
 }
 
+impl ForeignKey {
+    /// The index of its name that the database makes for it, as a table's definition says it. There is
+    /// none where the table has another that begins with the same columns.
+    pub(crate) fn index(&self) -> String {
+        let columns: Vec<String> = self.columns.iter().map(|(own, _)| format!("`{own}`")).collect();
+        format!("KEY `{}` ({})", self.name, columns.join(", "))
+    }
+}
+
 /// The foreign key that holds the elements `column` of `table` refers to. Its name is made of the
 /// two alone, so two branches that each make the table make one.
 pub(crate) fn reference(table: &'static str, column: &'static str) -> ForeignKey {

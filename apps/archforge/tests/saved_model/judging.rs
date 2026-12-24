@@ -5,7 +5,11 @@
 use archforge_project::{Error, JudgingFault, fail_judging, judging_goes_well};
 
 use super::crossed::{BY, Crossed, edited};
+use super::merging::sorted;
 use super::*;
+
+/// The number of the rule the merges are judged by, as the file of what is remembered begins.
+const RULE: &str = "2";
 
 /// The commit `dolt --branch=… reset --hard` in the message `said` goes back to.
 fn back(said: &str) -> &str {
@@ -215,9 +219,9 @@ fn common(x: &Crossed, one: &str, other: &str) -> usize {
     working(&x.project).query_first(query).unwrap().unwrap()
 }
 
-/// More than two common versions, and common versions that come from several themselves, are merged
-/// one after the other. Where nothing clashes among them the merge is taken; where something does, it
-/// is taken when both sides have that alike and refused when they do not.
+/// Of more than two common versions each two are merged, and so are common versions that come from
+/// several themselves. Where nothing clashes among them the merge is taken; where something does, it is
+/// taken when both sides have that alike and refused when they do not.
 #[test]
 fn a_merge_with_many_common_versions_is_worked_out_from_all_of_them() {
     let x = Crossed::new("Many");
@@ -312,7 +316,7 @@ fn versions_that_branches_come_from_by_many_ways_are_worked_out_once() {
     let looked = x.judged(&one).unwrap();
     // Its own two of the last round, and all six of each before that but the first, where two come from one.
     assert_eq!((looked.several, looked.clashing), (2 + 6 * (ROUNDS - 2), 0), "{looked:?}");
-    assert_eq!(looked.folded, ROUNDS - 1, "the three of each round but the last, once: {looked:?}");
+    assert_eq!(looked.folded, 4 * (ROUNDS - 1), "the three of each round but the last, and each two of them, once: {looked:?}");
 
     x.branch("good", &one);
     x.takes("good", &other);
@@ -322,6 +326,164 @@ fn versions_that_branches_come_from_by_many_ways_are_worked_out_once() {
     x.on("bad", "UPDATE uml_class SET name = 'Lost' WHERE name = 'Loose'");
     x.on("bad", &format!("CALL DOLT_COMMIT({BY}, '-a', '-m', 'Merged')"));
     assert!(x.refused("bad").contains("had changed Loose."), "{}", x.refused("bad"));
+    x.project.close().unwrap();
+}
+
+/// Commits what the three `branches` hold again and again, each time by another message, until the names
+/// of three of these versions, one of each branch, have stood in every one of the six orders. Gives a
+/// branch at each of the three for every order. The first branch's versions are the oldest and the last
+/// one's the newest, whatever their names, as Dolt goes by that.
+fn in_every_order(x: &Crossed, branches: [&str; 3]) -> Vec<[String; 3]> {
+    let mut made: [Vec<(String, String)>; 3] = Default::default();
+    let mut orders = BTreeMap::new();
+    for n in 0.. {
+        for (at, (branch, made)) in branches.iter().zip(&mut made).enumerate() {
+            let date = format!("2040-01-0{}T00:00:00", at + 1);
+            x.on(branch, &format!("CALL DOLT_COMMIT({BY}, '--amend', '--date', '{date}', '-m', 'Version {n}')"));
+            let name = format!("{branch}-{n}");
+            x.branch(&name, branch);
+            made.push((x.head(&name), name));
+        }
+        for a in &made[0] {
+            for b in &made[1] {
+                for c in &made[2] {
+                    let order = [a.0 < b.0, a.0 < c.0, b.0 < c.0];
+                    orders.entry(order).or_insert_with(|| [a, b, c].map(|(_, name)| name.clone()));
+                }
+            }
+        }
+        if orders.len() == 6 {
+            break;
+        }
+    }
+    orders.into_values().collect()
+}
+
+/// Merges `from` into a copy of `into`; what Archforge says to it when Dolt takes it, and none when Dolt
+/// refuses it.
+fn copy_takes(x: &Crossed, into: &str, from: &str) -> Option<Result<rows::Rows, String>> {
+    let copy = format!("{into}-takes-{from}");
+    x.branch(&copy, into);
+    super::crossed::takes(&x.project, &copy, from).ok()?;
+    Some(match x.judged(&copy) {
+        Ok(looked) => {
+            assert_eq!(looked.several, 1, "{copy}: {looked:?}");
+            Ok(rows_on(&x.project, &x.schema, &copy))
+        }
+        Err(Error::BadMerge { why }) => Err(why),
+        Err(e) => panic!("{copy}: {e}"),
+    })
+}
+
+/// Case 121: a clash of two of three common versions is not hidden by the third, whatever their names.
+/// One changed a view's text and what it is kept as, the two others came from one that changed the text
+/// alone and changed it back and once more. Merged one after the other the first two make what the third
+/// then changes without a clash, and the outcome is what one side has by now: so its work on the view
+/// would count as none, and the other side's removal be taken.
+#[test]
+fn a_clash_of_two_of_three_common_versions_is_seen_whatever_their_names() {
+    let mut x = Crossed::new("Three");
+    let mut s = archforge_notations::NOTATIONS.session_from_rows(&x.first, ids(1 << 42)).unwrap();
+    let view = made(&mut s, &("er.view.add", json!({ "schema": x.o["shop"], "name": "seen", "query": "SELECT 0" })));
+    x.first = rows_of(s.doc(), &x.schema);
+    x.save("main", &x.first);
+    let set = |rows: &rows::Rows, query: &str, kept: bool| {
+        edited(&x.schema, rows, &[("er.view.set", json!({ "view": view, "name": "seen", "query": query, "materialized": kept }))], 1 << 43)
+    };
+    let then = set(&x.first, "SELECT 1", false);
+    x.branch("then", "main");
+    x.save("then", &then);
+    let further = set(&then, "SELECT 2", false);
+    for (name, from, rows) in
+        [("a", "main", set(&x.first, "SELECT 1", true)), ("b", "then", set(&then, "SELECT 0", false)), ("c", "then", further.clone())]
+    {
+        x.branch(name, from);
+        x.save(name, &rows);
+    }
+    let mut by_archforge = 0;
+    for (n, [a, b, c]) in in_every_order(&x, ["a", "b", "c"]).iter().enumerate() {
+        let [changes, removes] = ["changes", "removes"].map(|name| format!("{name}-{n}"));
+        for name in [&changes, &removes] {
+            x.branch(name, c);
+            x.save(name, &set(&further, "SELECT 0", false));
+            x.takes(name, a);
+            x.takes(name, b);
+        }
+        let has = rows_on(&x.project, &x.schema, &changes);
+        x.save(&changes, &set(&has, "SELECT 2", true));
+        x.save(&removes, &edited(&x.schema, &has, &[("er.view.remove", json!({ "view": view }))], 1 << 44));
+        assert_eq!(common(&x, &changes, &removes), 3);
+        for (into, from) in [(&changes, &removes), (&removes, &changes)] {
+            if let Some(said) = copy_takes(&x, into, from) {
+                by_archforge += 1;
+                let said = said.map(|_| ()).expect_err("the view was changed on one side and is gone without a word");
+                assert!(said.contains("had changed seen."), "{said}");
+            }
+        }
+    }
+    assert!(by_archforge > 0, "Dolt refused all of them, so nothing was judged");
+    x.project.close().unwrap();
+}
+
+/// Cases 122 and 123: three common versions that each changed another element have one state, and what
+/// either side does since is taken, with all three changes there. Where two of them changed different
+/// parts of one element it has none: the merge is taken while both sides have that element alike and
+/// refused once one has changed it further. So it is whatever the names of the versions.
+#[test]
+fn three_common_versions_have_one_state_where_one_of_them_has_the_last_word() {
+    let x = Crossed::new("Last word");
+    let of = |rows: &rows::Rows, edit: Edit, n: u64| edited(&x.schema, rows, &[edit], n << 42);
+    let set = |class: &str, what: &str, to: Json| {
+        let mut p = json!({ "class": x.o[class] });
+        p[what] = to;
+        ("uml.class.set", p)
+    };
+    let renamed = |class: &str, to: &str| ("uml.class.rename", json!({ "class": x.o[class], "name": to }));
+    let class = |name: &str| ("uml.class.add", json!({ "package": x.o[if name == "Theirs" { "Q" } else { "P" }], "name": name }));
+    for (what, second, apart) in [("apart", renamed("Moves", "Moved"), true), ("one", renamed("Loose", "Tight"), false)] {
+        let names = ["a", "b", "c"].map(|name| format!("{what}-{name}"));
+        for (name, edit) in names.iter().zip([set("Loose", "abstract", json!(true)), second.clone(), class("Third")]) {
+            x.branch(name, "main");
+            x.save(name, &of(&x.first, edit, 1));
+        }
+        let wanted = [set("Loose", "abstract", json!(true)), second.clone(), class("Third")];
+        for (n, versions) in in_every_order(&x, names.each_ref().map(String::as_str)).iter().enumerate() {
+            let [one, other] = ["one", "other"].map(|name| format!("{what}-{name}-{n}"));
+            for name in [&one, &other] {
+                x.branch(name, "main");
+                versions.iter().for_each(|version| x.takes(name, version));
+            }
+            let has = rows_on(&x.project, &x.schema, &one);
+            assert!(
+                sorted(&has) == sorted(&wanted.iter().fold(x.first.clone(), |rows, edit| of(&rows, edit.clone(), 1))),
+                "{what}: each has all three"
+            );
+            x.save(&one, &of(&has, class("Mine"), 2));
+            x.save(&other, &of(&has, class("Theirs"), 3));
+            assert_eq!(common(&x, &one, &other), 3);
+            let both = |mine: Edit| sorted(&of(&of(&has, mine, 2), class("Theirs"), 3));
+            for (into, from) in [(&one, &other), (&other, &one)] {
+                let taken = copy_takes(&x, into, from).expect("Dolt takes it").unwrap_or_else(|e| panic!("{what} {n}: {e}"));
+                assert!(sorted(&taken) == both(class("Mine")), "{what} {n}: another result");
+            }
+            // Now the element at stake.
+            let further = format!("{what}-further-{n}");
+            x.branch(&further, &one);
+            let mine = rows_on(&x.project, &x.schema, &one);
+            x.save(&further, &of(&mine, set("Loose", "abstract", json!(false)), 4));
+            for (into, from) in [(&further, &other), (&other, &further)] {
+                match copy_takes(&x, into, from).expect("Dolt takes it") {
+                    Ok(taken) if apart => {
+                        let wanted = of(&of(&of(&has, class("Mine"), 2), set("Loose", "abstract", json!(false)), 4), class("Theirs"), 3);
+                        assert!(sorted(&taken) == sorted(&wanted), "{what} {n}: another result");
+                    }
+                    Err(said) if !apart => assert!(said.contains("had changed Tight."), "{said}"),
+                    Ok(_) => panic!("{what} {n}: taken, though no version says what the class was"),
+                    Err(said) => panic!("{what} {n}: {said}"),
+                }
+            }
+        }
+    }
     x.project.close().unwrap();
 }
 
@@ -532,7 +694,7 @@ fn a_copy_whose_history_was_cut_says_so() {
             let is_whole = depth.is_none_or(|depth| depth >= deepest);
             let right = if branch == "good" { Says::Taken } else { Says::Bad };
             let remembered = |commits: &[String]| {
-                let text = format!("1\n{}\n", commits.join("\n"));
+                let text = format!("{RULE}\n{}\n", commits.join("\n"));
                 std::fs::write(copy.join("judged"), if commits.is_empty() { "" } else { &text }).unwrap();
             };
             let mut sets: Vec<Vec<String>> =
@@ -658,7 +820,7 @@ fn what_is_remembered_changes_no_answer() {
     assert!(looked.versions > 10 && looked.several == 1, "{looked:?}");
     assert_eq!(x.judged("good").unwrap().versions, 0, "remembered");
     let whole = std::fs::read_to_string(&memory).unwrap();
-    assert!(whole.contains(&x.head("good")), "{whole}");
+    assert!(whole.starts_with(&format!("{RULE}\n")) && whole.contains(&x.head("good")), "{whole}");
     let gone = {
         x.branch("passing", "main");
         x.save("passing", &x.later);
@@ -672,10 +834,10 @@ fn what_is_remembered_changes_no_answer() {
         ("cut short", whole[..whole.len() - 5].to_string()),
         ("empty", String::new()),
         ("no text", "\u{0}\u{1}\u{2}".repeat(3000)),
-        ("of another rule", whole.replacen('1', "2", 1)),
-        ("a version that was never there", format!("1\n{}\n", "0".repeat(32))),
-        ("a version that is gone", format!("1\n{gone}\n")),
-        ("something that ends the query", "1\n') OR ('a'='a\n".to_string()),
+        ("of the rule before", whole.replacen(RULE, "1", 1)),
+        ("a version that was never there", format!("{RULE}\n{}\n", "0".repeat(32))),
+        ("a version that is gone", format!("{RULE}\n{gone}\n")),
+        ("something that ends the query", format!("{RULE}\n') OR ('a'='a\n")),
     ];
     let right = |what: &str| {
         x.has("good", &x.later, what);

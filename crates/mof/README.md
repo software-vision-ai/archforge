@@ -33,16 +33,17 @@ it make one object, not two. Handles never leave the process. Caps: 10 million l
 **The order of lists.** The store keeps, beside each list, what lets two branches of a project each
 add to it and refuses what they may not both do (AR-995). An element a list holds has a rank, and the
 list's entries stand in the order of rank and id, so an addition touches no other entry; what a single
-property holds has none, as it comes and goes with its holder's value. A list has a
-mark once its order was changed, an element that was there before the command joined it or, where it
-is decided as a whole, anything inside one of its entries changed; the tree has one once an element
+property holds has none, as it comes and goes with its holder's value. In a list decided as a whole a
+rank is the entry's position, so one content has one set of ranks, whichever entries were moved to reach
+it, and a command that adds, moves or removes an entry gives another rank to each whose position changed.
+A list has a mark once its order was changed, an element that was there before the command joined it or,
+where it is decided as a whole, anything inside one of its entries changed; the tree has one once an element
 that can hold holders got another owner. A mark is a digest of the mark before it and of what was
 done, so the same step on two branches gives one mark and two different steps give two. For a list
 decided as a whole it is a digest of all that is inside the list by then, at any depth, so what an
 entry went through before it came there counts too; lists that say one thing together share the mark
-of one of them. Which of the
-three rules a list has, which lists share a mark, and which classes cannot help close a loop of
-owners, is given with `Store::with_rules`; a list without a rule is decided as a whole, and with the
+of one of them. Which of the three rules a list has, which lists share a mark, and which classes cannot
+help close a loop of owners, is given with `Store::with_rules`; a list without a rule is decided as a whole, and with the
 feature `testing` a command that writes one in a store that was given rules panics, so a notation's
 tests name the missing rule where they run on such a store. Ranks and marks are
 worked out once, at the end of a command, and recorded as `Op::Placed` in the same change set, so
@@ -95,8 +96,9 @@ and cycles, opposites both ways, subsets and derived unions, destroy with requir
 referrers, indexes exact against a rebuild after random sequences with undo back to empty, and the
 store as the engine's document (rollback on panic and on failure, batch, gesture, sweep), and the state before a recording's ops read and left as it was.
 `tests/places.rs`: what each kind of change does to ranks and marks, the same step twice, undo and
-redo to the identical store, one mark only ever for one content, and what a store without rules
-leaves alone; the unit tests of `places` hold ranks between any two others. Rows with their order,
+redo to the identical store, one mark only ever for one content, one set of ranks for one order of a
+list decided as a whole, and what a store without rules leaves alone; the unit tests of `places` hold
+ranks between any two others. Rows with their order,
 written and read back, are the app's to test (`saved_model`), with real notations.
 
 **Known lacks.** A destroyed object keeps its slot until the store is dropped: the engine does not

@@ -2,8 +2,10 @@
 //! the ops it recorded: every way a command, a repair or an import changes a list is seen alike,
 //! and the ops that carry it ([`Op::Placed`]) are part of the same step, with an exact inverse.
 //!
-//! - An element that joined a list, or was moved in it, gets a rank between its neighbours; every
-//!   other entry keeps its own. One that is where it was keeps its rank too.
+//! - An element that joined a list with additions, or was moved in it, gets a rank between its
+//!   neighbours; every other entry keeps its own. One that is where it was keeps its rank too.
+//! - An entry of a list decided as a whole has the rank of its position, counted from the start: its
+//!   mark says the order and no ranks, so one order has one set of ranks, whichever moves led to it.
 //! - A list whose order changed, or that an element from another owner or list joined, is marked;
 //!   an element made in the command joins without a word, and removing one leaves the mark alone.
 //! - A list decided as a whole is marked whenever its entries, their order or anything held inside
@@ -11,7 +13,8 @@
 //!   then, so that what an entry went through before it came here counts too.
 //! - The tree is marked when an element that may close a loop of owners got another.
 //!
-//! A store given no rules marks nothing: nobody merges what it holds.
+//! A store given no rules marks nothing, and places every list as one with additions: nobody merges
+//! what it holds.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::Arc;
@@ -168,7 +171,8 @@ impl Store {
         // command took.
         let mut why: BTreeMap<Marked, BTreeSet<[u8; 16]>> = BTreeMap::new();
         for (list, touched) in &step.lists {
-            if touched.inserted || touched.moved {
+            // Where a rank is a position, taking an entry out moves those behind it.
+            if touched.inserted || touched.moved || (touched.taken && self.by_position(list.1)) {
                 for (part, rank) in self.ranks_in(*list, touched, step) {
                     // One that something held before, this list or another, is no addition.
                     let was_held = step.was.get(&part).is_none_or(Option::is_some);
@@ -215,6 +219,9 @@ impl Store {
             return Vec::new();
         }
         let Ok(values) = self.slice(list.0, list.1) else { return Vec::new() };
+        if self.by_position(list.1) {
+            return self.afresh(values);
+        }
         let entry = |at: usize| values.get(at).and_then(Value::as_ref);
         if self.rules.of(list.1) == ListRule::NoOrder {
             let joined: BTreeSet<Obj> = touched.entries.iter().copied().filter(|o| self.held_by(*o) == Some(Some(list))).collect();
@@ -288,7 +295,13 @@ impl Store {
         out
     }
 
-    /// Ranks for a list that has room for no more between two of its entries: every entry's, anew.
+    /// Whether the rank of an entry of `list` is its position.
+    fn by_position(&self, list: PropId) -> bool {
+        !self.rules.is_empty() && self.rules.of(list) == ListRule::Whole
+    }
+
+    /// The rank of its position for every entry that has another: in a list decided as a whole, and in
+    /// one that has room for no more between two of its entries.
     fn afresh(&self, values: &[Value]) -> Vec<(Obj, Rank)> {
         values.iter().filter_map(Value::as_ref).enumerate().map(|(at, o)| (o, Rank::at(at))).filter(|(o, rank)| self.rank(*o) != Some(rank)).collect()
     }
@@ -492,9 +505,40 @@ impl Step {
 
 #[cfg(test)]
 mod tests {
+    use archforge_engine::Document;
+
     use super::*;
     use crate::places::{ListRules, MAX_RANK};
     use crate::toy::{self, CLASS, CLASS_FEATURE, CLASS_OWNED_ATTRIBUTE, PROPERTY};
+
+    /// In a list decided as a whole a command writes the ranks of the entries whose position changed,
+    /// and of no other. A store without rules writes the entry it moved alone.
+    #[test]
+    fn the_entries_whose_position_changed_get_another_rank_and_no_other() {
+        let rules = ListRules::new([(CLASS_OWNED_ATTRIBUTE, ListRule::Whole), (CLASS_FEATURE, ListRule::NoOrder)], [PROPERTY], []);
+        for whole in [true, false] {
+            let mut st = toy::store().unwrap();
+            if whole {
+                st = st.with_rules(Arc::new(rules.clone()));
+            }
+            let class = st.create(CLASS).unwrap();
+            let entries: Vec<Obj> = (0..5).map(|_| st.create(PROPERTY).unwrap()).collect();
+            for entry in &entries {
+                st.push(class, CLASS_OWNED_ATTRIBUTE, Value::Ref(*entry)).unwrap();
+            }
+            let mut written = |f: &dyn Fn(&mut Store)| {
+                st.begin();
+                f(&mut st);
+                let ops = st.end().unwrap().0;
+                let placed = ops.iter().filter_map(|op| if let Op::Placed(placing) = op { Some(placing) } else { None });
+                placed.flat_map(|p| &p.ranks).filter_map(|(o, _, new)| new.as_ref().and(entries.iter().position(|e| e == o))).collect::<BTreeSet<_>>()
+            };
+            let moved = written(&|st| st.move_item(class, CLASS_OWNED_ATTRIBUTE, 1, 2).unwrap());
+            assert_eq!(moved, if whole { BTreeSet::from([1, 2]) } else { BTreeSet::from([1]) });
+            let removed = written(&|st| _ = st.destroy(entries[2]).unwrap());
+            assert_eq!(removed, if whole { BTreeSet::from([1, 3, 4]) } else { BTreeSet::new() });
+        }
+    }
 
     /// Where no rank is left between two entries, or an entry has none, the whole list gets fresh
     /// ranks and a mark: an addition then changes its order as another branch sees it.

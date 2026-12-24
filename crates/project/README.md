@@ -77,11 +77,13 @@ before can have several, and Dolt then compares with a version it makes up of th
 change without a word. So Archforge judges the merges a branch comes from before it reads the branch
 (`src/judge/`, AR-995): on opening, on switching, on comparing with another branch and on making a
 branch from one. A merge with several newest common versions is worked out again in memory, from the
-versions themselves: the common versions one after the other and then the two sides, row by row and
-cell by cell. An element the common versions clash on has to be alike on both sides, nothing else may
-clash, no reference may break, and the rows have to be the ones Dolt stored. Anything else is not
-taken, a merge that cannot be worked out again among it (`Error::BadMerge`). The branch stays as it
-is, and the error gives the commands that take the merge back: a branch for each good version that
+versions themselves: the common versions become one state, and the two sides are merged from it, row by
+row and cell by cell. Of three or more common versions a row of that state is the one that comes out
+wherever the version that has it is merged with one of the others, so their order plays no part. An
+element two of the common versions clash on, or with a row none of them wins like that, has to be alike
+on both sides, nothing else may clash, no reference may break, and the rows have to be the ones Dolt
+stored. Anything else is not taken, a merge that cannot be worked out again among it
+(`Error::BadMerge`). The branch stays as it is, and the error gives the commands that take the merge back: a branch for each good version that
 would be on none, then the reset. A merge with one common version is taken as Dolt made it. A merge
 that is not finished (`Error::MergeUnfinished`) and a history that was cut, as by a shallow clone
 (`Error::HistoryCut`), are refused as well. A version that is read, as to compare with it, is refused
@@ -130,7 +132,9 @@ one under such a name is not as Archforge makes it, somebody else's rows may be 
 writing refuse the project (`Error::Damaged`) before anything is taken away, put back or written. Of a
 table `model_tables` names the columns are looked at. One it does not name has to be what the database
 makes of Archforge's own definition, with its key, types and defaults and nothing beside them, but for
-the foreign keys, which a merge may have dropped.
+the foreign keys, which a merge may have dropped. The same is asked of a table that is there under the
+name of `model_tables`, or of one that holds the model together, before the model is prepared for the
+first time.
 
 The project's conversations (AR-206; the signed-off schema is `docs/design/chat-storage.md`) live in
 seven tables of its own, `chat` and `chat_*`, outside the model's tables and fingerprint; no model
@@ -158,7 +162,7 @@ model.
 | `ModelSchema::{new, tables, junctions, fingerprint, references}` | a model's tables and list tables, with what may exist once in them and what two branches may do to each list (a rule the tables cannot hold is refused); `references`: each column that refers to an element, after its table |
 | `Project::{prepare_model, write_model, read_model, has_unsaved, commit}` | the model's tables; a model larger than `read_model` reads back is refused as it is written; Save commits every changed table but the conversations' |
 | `Project::{save_version, save_with, save_with_steps}`, `Saved`, `SaveFailure`, `AfterFailure` | Save, saying the new version or, when it failed, whether a version exists all the same; `save_with` takes the commit step and `save_with_steps` the staging too, so a test can fail them or lose their reply |
-| `Project::check_history`, `Looked` | refuses a branch that comes from a merge not to be trusted, an unfinished one or a cut history, reading only; what was looked at: the versions, the merges with several newest common versions, those of them whose common versions clash, and how often several common versions were merged into one. All that reads another branch or a version of one asks it first, and `prepare_model` does for the current one; `read_model` does not |
+| `Project::check_history`, `Looked` | refuses a branch that comes from a merge not to be trusted, an unfinished one or a cut history, reading only; what was looked at: the versions, the merges with several newest common versions, those of them whose common versions clash, and how often several common versions were worked out as one state, each two of three or more counted as well. All that reads another branch or a version of one asks it first, and `prepare_model` does for the current one; `read_model` does not |
 | `Project::check_branch_settings` | what `check_branch` checks first, writing nothing: the branch's database is usable, its settings read cleanly, and it holds no triggers, procedures or events |
 | `Project::{unknown_diagram_kinds, branch_named}`, `MOST_UNKNOWN_KINDS` | the kinds of a branch's diagrams outside the known ones, at most `MOST_UNKNOWN_KINDS`, read raw from `diagram_diagram.kind` on every shape it has had, as UTF-8 text whatever its character set and cut to 256 bytes, before the project is prepared and writing nothing (no table, no diagrams; a generated `kind` is damaged, as the shape check finds it; held while a rename is unclear); the branch a stored name means, only looked up: what a host checks before an opening writes anything |
 | `Project::discard` | `pub fn discard(&self, now: &str) -> Result<(), Error>`: Don't save; the conversations are kept, and this session's change links go back to their state at the last save |

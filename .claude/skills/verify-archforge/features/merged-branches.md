@@ -78,8 +78,9 @@ D config --global --add user.name Me ; D config --global --add user.email me@exa
   `D --branch=aside commit --allow-empty -m x`, `D --branch=open-bad merge --no-commit -m x aside`. Open
   the project on `main`, go to Versions (`workspace.explorers.source-control`), click a version under
   History, then `workspace.version-details.compare`. Click `workspace.version-compare.after` and choose
-  `open-bad` under "Another branch". The page lists nothing. `$V move` to `workspace.version-compare.failed`
-  shows the reason, for `$V shot`: "a merge in it is not finished", with
+  `open-bad` under "Another branch". The page lists nothing. `$V move` takes X and Y, not a name: with the
+  middle of the rect `ui.inspect` gives for `workspace.version-compare.failed` it shows the reason, for
+  `$V shot`: "a merge in it is not finished", with
   `dolt --branch=open-bad merge --abort` and no `reset`. Close, run that command, open and compare the
   same two: the reason now says "both had changed Order" and has `dolt --branch=open-bad reset --hard …`.
 - Copying (MB-6): `$V drag` from the start of a command to its end, then `$V key ctrl+c` (Cmd+C on
@@ -94,7 +95,8 @@ D config --global --add user.name Me ; D config --global --add user.email me@exa
   through. Open and switch to `main`: the attribute has its type, and `"unsaved": true`.
 - The same after a version of its own (MB-7): close, `D branch own main`, `D branch later main`,
   `D --branch=later commit --allow-empty -m x`. Open, switch to `own`, leaving the work on `main` as it
-  is, add an attribute to Order and save, add another, and close. `D --branch=own merge --no-ff -m x
+  is, add an attribute to Order and save, and add another. Switch to `theirs`, which leaves that one
+  unsaved, and close: closing on `own` would ask to save it or not. `D --branch=own merge --no-ff -m x
   later` says "local changes would be stomped by merge", though `later` leaves the model alone, and
   `D --branch=own log --oneline -n 1` still gives the version saved in the app. Open and switch to `own`:
   it has both attributes, and `"unsaved": true`. Save and close: the same merge goes through.

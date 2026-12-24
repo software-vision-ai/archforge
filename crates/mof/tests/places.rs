@@ -160,6 +160,10 @@ fn check(st: &Store, was: &State, now: &State) {
                     assert_eq!(before((&a.0, a.1), (&b.0, b.1)), Ordering::Less, "{name} of {o}: {values:?}");
                 }
             }
+            if st.universe().prop(*list).unwrap().is_composite && WHOLE.contains(list) {
+                let ranks: Vec<Rank> = parts.iter().map(|p| now.ranks[p].clone()).collect();
+                assert_eq!(ranks, (0..parts.len()).map(Rank::at).collect::<Vec<_>>(), "{name} of {o}: {values:?}");
+            }
             let expected = if NO_ORDER.contains(list) || SHARED.iter().any(|(shares, _)| shares == list) {
                 false
             } else if ADDITIONS.contains(list) {
@@ -266,8 +270,9 @@ fn edit_of(kind: usize, rng: &mut Rng, st: &mut Store) -> Result<(), Invalid> {
     Ok(())
 }
 
-/// Whatever commands do, every entry stands where its rank says, a mark changed exactly where the
-/// rules ask for it, and undo and redo bring back every rank and mark as it was.
+/// Whatever commands do, every entry stands where its rank says, which in a list decided as a whole is
+/// its position, a mark changed exactly where the rules ask for it, and undo and redo bring back every
+/// rank and mark as it was.
 #[test]
 fn random_commands_keep_every_place_and_mark_what_they_must() {
     let mut marked = BTreeSet::new();
@@ -432,6 +437,58 @@ fn lists_that_share_a_mark_are_marked_as_one() {
     assert_eq!(mark(&st, operation, OPERATION_OWNED_PARAMETER), before, "nobody sees that order");
     let rules = ListRules::new([(CLASS_FEATURE, ListRule::Additions)], [], []).sharing([(CLASS_FEATURE, CLASS_OWNED_ATTRIBUTE)]);
     assert_eq!([CLASS_FEATURE, CLASS_OWNED_ATTRIBUTE].map(|list| rules.of(list)), [ListRule::Whole; 2], "lists that share are decided as a whole");
+}
+
+/// Two branches that bring a list decided as a whole to one order through the same orders have one mark
+/// for it, whichever entries each of them moved, and so one set of ranks: a merge would else take some
+/// from one and some from the other. Undo and redo bring each rank back.
+#[test]
+fn one_order_of_a_list_decided_as_a_whole_has_one_set_of_ranks() {
+    let ends = (ASSOCIATION, ASSOCIATION_OWNED_END, PROPERTY, ASSOCIATION_MEMBER_END);
+    for (holder, list, class, marked) in [(OPERATION, OPERATION_OWNED_PARAMETER, PARAMETER, OPERATION_OWNED_PARAMETER), ends] {
+        let mut st = store();
+        let owner = st.create(holder).unwrap();
+        let [p, r, s, t] = [0, 1, 2, 3].map(|at| made(&mut st, owner, list, class, at));
+        let first = state(&st);
+        // Each way as its moves, from where to where, and the entry it removes before them.
+        type Way<'a> = (&'a [Obj], &'a [(u32, u32)]);
+        let cases: [([Way<'_>; 2], &[Obj]); 3] = [
+            // One moves p and s down, the other r and t up.
+            ([(&[], &[(0, 1), (2, 3)]), (&[], &[(1, 0), (3, 2)])], &[r, p, t, s]),
+            ([(&[], &[(2, 3), (0, 1)]), (&[], &[(3, 2), (1, 0)])], &[r, p, t, s]),
+            // Both remove the two in the middle; one moves p there and back, the other t.
+            ([(&[r, s], &[(0, 1), (1, 0)]), (&[r, s], &[(1, 0), (0, 1)])], &[p, t]),
+        ];
+        for (ways, order) in cases {
+            let [one, other] = ways.map(|(gone, moves)| {
+                let mut steps = vec![(None, first.clone())];
+                for part in gone {
+                    steps.push((command(&mut st, |st| _ = st.destroy(*part).unwrap()), state(&st)));
+                }
+                for (from, to) in moves {
+                    steps.push((command(&mut st, |st| st.move_item(owner, list, *from, *to).unwrap()), state(&st)));
+                }
+                assert_eq!(listed(&st, owner, list), order);
+                let end = state(&st);
+                for at in (1..steps.len()).rev() {
+                    st.apply(&Store::invert(steps[at].0.as_ref().unwrap())).unwrap();
+                    assert_eq!(state(&st), steps[at - 1].1, "undone");
+                }
+                for (delta, after) in &steps[1..] {
+                    st.apply(delta.as_ref().unwrap()).unwrap();
+                    assert_eq!(state(&st), *after, "redone");
+                }
+                for (delta, _) in steps[1..].iter().rev() {
+                    st.apply(&Store::invert(delta.as_ref().unwrap())).unwrap();
+                }
+                end
+            });
+            let at = Marked::List(owner, marked);
+            assert!(one.marks[&at] == other.marks[&at] && one.marks[&at] != first.marks[&at]);
+            assert_eq!(one, other);
+            assert_eq!(order.iter().map(|o| one.ranks[o].clone()).collect::<Vec<_>>(), (0..order.len()).map(Rank::at).collect::<Vec<_>>());
+        }
+    }
 }
 
 /// An addition takes a place of its own and touches nothing else; putting it in, or taking it out,

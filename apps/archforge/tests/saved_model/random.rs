@@ -15,7 +15,7 @@ use archforge_uml::{
     TEMPLATE_BINDING,
 };
 
-use super::merging::{Base, Line, crowd, joined, kinds, same_step};
+use super::merging::{Base, Line, crowd, joined, kinds, ordered, same_step};
 use super::*;
 
 /// Numbers that look random and are the same for one seed.
@@ -50,7 +50,7 @@ impl Dice {
 }
 
 /// How many kinds of step there are, those of the history apart.
-const KINDS: usize = 59;
+const KINDS: usize = 62;
 
 /// The kinds of step that make something once, whoever takes them, or make it anew where another
 /// stands: what two branches would both do.
@@ -61,8 +61,9 @@ const ONCE: [usize; 6] = [40, 53, 54, 55, 56, 24];
 /// primitive types come and go and built-in ones are used first; an object without a name is moved and
 /// named; the attributes of a class are added, moved and removed; what stands inside one entry of a
 /// list decided as a whole is changed; stereotypes are moved, renamed and extend other metaclasses;
-/// tables are taken away, collapsed and get keys and constraints; ends and qualifiers change.
-const TOGETHER: [(usize, [usize; 4]); 9] = [
+/// tables are taken away, collapsed and get keys and constraints; ends and qualifiers change; the entries
+/// of lists decided as a whole are moved, some added and some removed.
+const TOGETHER: [(usize, [usize; 4]); 10] = [
     (1, [37, 38, 39, 39]),
     (1, [6, 39, 40, 56]),
     (0, [18, 19, 20, 21]),
@@ -72,6 +73,7 @@ const TOGETHER: [(usize, [usize; 4]); 9] = [
     (2, [51, 52, 53, 54]),
     (0, [28, 29, 50, 54]),
     (0, [46, 47, 49, 57]),
+    (3, [59, 60, 61, 24]),
 ];
 
 /// The most merges one round makes, of which as many follow each other as are clean.
@@ -314,11 +316,35 @@ fn step(st: &Store, dice: &Dice, kind: usize, fresh: &str, o: &Named) -> Option<
             let p = json!({ "relationship": dice.pick(&all[dice.roll(4)])?, "end": dice.one(&["source", "target"]), "class": dice.pick(&classes)? });
             ("uml.relationship.reconnect", p)
         }
-        _ => {
+        58 => {
             let parameter = json!({ "classifier": dice.pick(&classes)?, "name": dice.one(&BUILT_IN), "kind": "primitive-type" });
             ("uml.template-parameter.add", parameter)
         }
+        59 => ("uml.qualifier.move", json!({ "qualifier": dice.pick(&qualifiers())?, "at": dice.roll(4) })),
+        60 => {
+            let parameter = dice.pick(&of(CLASSIFIER_TEMPLATE_PARAMETER))?;
+            ("uml.template-parameter.move", json!({ "parameter": parameter, "at": dice.roll(4) }))
+        }
+        _ => ("element.remove", json!({ "ids": [dice.pick(&qualifiers())?] })),
     })
+}
+
+/// For the move of an entry of a list decided as a whole by one place, the move of the entry whose place it
+/// takes, which gives the list of `st` the same order; none for any other edit.
+fn by_the_other(st: &Store, (command, p): &Edit) -> Option<Edit> {
+    let key = match *command {
+        "uml.qualifier.move" => "qualifier",
+        "uml.template-parameter.move" => "parameter",
+        _ => return None,
+    };
+    let entry = st.by_uuid(Uuid::parse(p[key].as_str()?)?)?;
+    let (owner, list) = st.container(entry).ok()??;
+    let all = st.list(owner, list).ok()?;
+    let (from, to) = (all.iter().position(|e| e.as_ref() == Some(entry))?, usize::try_from(p["at"].as_u64()?).ok()?);
+    let other = all.get(to).filter(|_| from.abs_diff(to) == 1)?.as_ref()?;
+    let mut p = json!({ "at": from });
+    p[key] = json!(st.uuid(other).ok()?.to_string());
+    Some((command, p))
 }
 
 /// `edit` on `line`; whether the app takes it.
@@ -374,8 +400,8 @@ fn act(line: &mut Line, dice: &Dice, focus: &[usize], o: &Named, log: &mut Log) 
 }
 
 /// The worlds a round starts from.
-fn worlds() -> [(Session, Named); 3] {
-    [crowd(), kinds(), same_step::unused()]
+fn worlds() -> [(Session, Named); 4] {
+    [crowd(), kinds(), same_step::unused(), ordered()]
 }
 
 /// Every kind of step can be taken in some world, so no round only seems to try it.
@@ -414,10 +440,12 @@ fn every_kind_of_step_at_random_is_one_the_app_takes() {
         "uml.association.reconnect-end",
         "uml.association.remove-end",
         "uml.qualifier.add",
+        "uml.qualifier.move",
         "uml.relationship.reconnect",
         "uml.stereotype.set",
         "uml.template-binding.add",
         "uml.template-binding.set",
+        "uml.template-parameter.move",
     ] {
         assert!(commands.contains(command), "{command} was taken");
     }
@@ -429,7 +457,8 @@ fn every_kind_of_step_at_random_is_one_the_app_takes() {
 /// into. (Its `DOLT_MERGE_BASE` names one of them all the same, and which one is chance: against that
 /// one alone, what a version restored since brought back or took away reads as a fault.) The two may
 /// clash, as each branch may have taken its part of a clash back before it took the other's version.
-/// Then there is no such version, and each of them is given, with what they come from in turn.
+/// Then there is no such version, and each of them is given, with what they come from in turn. So it is
+/// with three versions and more, which Dolt merges one after the other.
 pub(super) fn bases_of(project: &Project, schema: &ModelSchema, branches: [&str; 2]) -> (Base, usize) {
     let from = common(project, branches);
     (made_of(project, schema, branches[0], &from), from.len())
@@ -440,37 +469,32 @@ fn common(project: &Project, two: [&str; 2]) -> Vec<String> {
     working(project).query(format!("SELECT CAST(merge_base AS CHAR) FROM DOLT_MERGE_BASES('{}', '{}')", two[0], two[1])).unwrap()
 }
 
-/// What the versions `all` come to, merged one after the other on a branch made from `on`.
+/// What the versions `all`, which the branch `on` comes from, come to: one as it is, and two that go
+/// together as they are merged. Two that clash, and three or more, are given each with what each two of them
+/// come from, as nothing Dolt makes says what those come to.
 fn made_of(project: &Project, schema: &ModelSchema, on: &str, all: &[String]) -> Base {
     static MADE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let branch = format!("made-of-{}", MADE.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
-    project.run_on_branch(on, &format!("CALL DOLT_BRANCH('{branch}', '{}')", all[0])).unwrap();
-    let mut made = Base::One(rows_on(project, schema, &branch));
-    for (n, next) in all.iter().enumerate().skip(1) {
-        if let Base::One(_) = made {
-            let merge = format!("CALL DOLT_MERGE('--author', 'Test <test@example.invalid>', '-m', 'Both', '{next}')");
-            // The versions may have several common ones themselves, so the judging has a say here as well.
-            let taken = match project.run_on_branch(&branch, &merge) {
-                Ok(()) => judged(project, schema, &branch).map_err(|e| (matches!(e, archforge_project::Error::BadMerge { .. }), e.to_string())),
-                Err(why) => Err((refuses(&why), why)),
-            };
-            match taken {
-                Ok(_) => {
-                    made = Base::One(rows_on(project, schema, &branch));
-                    continue;
-                }
-                Err((clash, why)) => assert!(clash, "what {all:?} come to: {why}"),
-            }
-        }
-        let mut from: BTreeSet<String> = all[..n].iter().flat_map(|one| common(project, [one, next])).collect();
-        let older: Vec<String> =
-            from.iter().filter(|one| from.iter().any(|other| other != *one && common(project, [one, other]) == [(*one).clone()])).cloned().collect();
-        older.iter().for_each(|one| _ = from.remove(one));
-        let from = made_of(project, schema, on, &from.into_iter().collect::<Vec<_>>());
-        let next = project.version_reader().read_model_on(schema, &SafeBranch::typed(on).unwrap(), next).unwrap();
-        made = Base::Clash(Box::new(made), next, Box::new(from));
+    let read = |version: &String| project.version_reader().read_model_on(schema, &SafeBranch::typed(on).unwrap(), version).unwrap();
+    if let [only] = all {
+        return Base::One(read(only));
     }
-    made
+    if let [one, other] = all {
+        let branch = format!("made-of-{}", MADE.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+        project.run_on_branch(on, &format!("CALL DOLT_BRANCH('{branch}', '{one}')")).unwrap();
+        let merge = format!("CALL DOLT_MERGE('--author', 'Test <test@example.invalid>', '-m', 'Both', '{other}')");
+        // The two may have several common versions themselves, so the judging has a say here as well.
+        let taken = match project.run_on_branch(&branch, &merge) {
+            Ok(()) => judged(project, schema, &branch).map_err(|e| (matches!(e, archforge_project::Error::BadMerge { .. }), e.to_string())),
+            Err(why) => Err((refuses(&why), why)),
+        };
+        match taken {
+            Ok(_) => return Base::One(rows_on(project, schema, &branch)),
+            Err((clash, why)) => assert!(clash, "what {all:?} come to: {why}"),
+        }
+    }
+    let pairs = all.iter().enumerate().flat_map(|(n, one)| all[n + 1..].iter().map(move |other| [one, other]));
+    let from = pairs.map(|[one, other]| made_of(project, schema, on, &common(project, [one, other]))).collect();
+    Base::Several(all.iter().map(read).collect(), from)
 }
 
 /// Two branches merged both ways that go on: one restores the version from before the other's work,
@@ -547,7 +571,7 @@ fn branches_that_come_from_two_versions_that_clash_merge_once_they_agree() {
     });
     let names = ["reds", "blues"];
     let (base, from) = bases_of(&project, &schema, names);
-    assert!(matches!(base, Base::Clash(..)) && from == 2, "both come from two versions, and those clash");
+    assert!(base.clashes() && from == 2, "both come from two versions, and those clash");
     let sides = goes_on.each_ref().map(|line| line.versions.last().unwrap());
     assert!(joined(&project, &schema, &base, sides, names).unwrap().is_none(), "Red and Blue");
 
@@ -566,13 +590,15 @@ fn branches_that_come_from_two_versions_that_clash_merge_once_they_agree() {
 }
 
 /// Crosses two branches, each with a version saved since the one it had `before`: each goes back, most
-/// often to that one, and takes what the other had saved. Gives the two merged branches with their
-/// rows, if both merges are taken.
+/// often to that one, and takes what the other had saved. Where a `third` is given, by its branch and what
+/// it has, both take that as well, so that they come from three versions. Gives the two merged branches with
+/// their rows, if all these merges are taken.
 fn cross_again(
     project: &Project,
     schema: &ModelSchema,
     mut lines: [&mut Line; 2],
     before: [usize; 2],
+    third: Option<(String, rows::Rows)>,
     dice: &Dice,
     steps: &mut Vec<String>,
 ) -> Option<[(String, rows::Rows); 2]> {
@@ -589,27 +615,31 @@ fn cross_again(
         (mark, saved)
     });
     let mut taken = Vec::new();
-    for (line, (mark, saved)) in lines.iter().zip([&marks[1], &marks[0]]) {
-        let names = [line.branch.as_str(), mark.as_str()];
-        let (base, _) = bases_of(project, schema, names);
-        let sides = [&rows_on(project, schema, names[0]), saved];
-        let found = joined(project, schema, &base, sides, names).unwrap_or_else(|why| panic!("{names:?} cross: {why}\n{}", steps.join("\n")));
-        taken.push((format!("{}-takes-{mark}", line.branch), found?.rows));
+    for (line, others) in lines.iter().zip([&marks[1], &marks[0]]) {
+        let mut into = line.branch.clone();
+        for (from, has) in [others].into_iter().chain(&third) {
+            let names = [into.as_str(), from.as_str()];
+            let (base, _) = bases_of(project, schema, names);
+            let sides = [&rows_on(project, schema, names[0]), has];
+            let found = joined(project, schema, &base, sides, names).unwrap_or_else(|why| panic!("{names:?} cross: {why}\n{}", steps.join("\n")));
+            found?;
+            into = format!("{into}-takes-{from}");
+        }
+        let rows = rows_on(project, schema, &into);
+        taken.push((into, rows));
     }
-    steps.push(format!("{}: crossed with {}", lines[0].branch, lines[1].branch));
+    let with = third.map(|(third, _)| format!(", and both took {third}")).unwrap_or_default();
+    steps.push(format!("{}: crossed with {}{with}", lines[0].branch, lines[1].branch));
     taken.try_into().ok()
 }
 
 /// Branches of a common version, itself made at random, each with steps of its own, versions saved
 /// between them and versions restored, one of them undoing to before the common version; and what they
 /// were merged into, again and again. In every third round the two that are merged have crossed before
-/// ([`cross_again`]), so that some come from versions that clash. A merge Archforge refuses counts as
-/// refused, and one it takes keeps every promise, whatever its branches come from.
+/// ([`cross_again`]), so that some come from versions that clash and some from three. A merge Archforge
+/// refuses counts as refused, and one it takes keeps every promise, whatever its branches come from.
 ///
-/// `MERGE_SEED` and `MERGE_ROUNDS` run it with others than the gate's. No fault is known. Seed 21, in
-/// merge 4 of round 2, has a merge Dolt makes cleanly though an element of it is lost, which Archforge
-/// refuses. Seed 7007, in merge 3 of round 17, has an element made again under its fixed id, which
-/// stands where a new one does.
+/// `MERGE_SEED` and `MERGE_ROUNDS` run it with others than the gate's. No fault is known.
 #[test]
 fn branches_made_at_random_lose_nothing_in_a_clean_merge() {
     let given = |name: &str| std::env::var(name).ok().and_then(|v| v.parse::<u64>().ok());
@@ -627,6 +657,10 @@ fn branches_made_at_random_lose_nothing_in_a_clean_merge() {
     }
     let (mut clean, mut refused, mut in_a_row) = ([0; MERGES], [0; MERGES], [0; MERGES + 1]);
     let (mut log, mut done, mut crossed, mut clashing, mut agreed) = (Log::default(), BTreeMap::<String, u32>::new(), 0, 0, 0);
+    // Of the merges that come from three versions or more, how many there were and how many were clean.
+    let mut many = [0; 2];
+    // The clean merges of two branches that gave a list one order by moving different entries.
+    let mut turned = 0;
     for round in 0..rounds {
         let dice = Dice(std::cell::Cell::new((seed << 20 | round) + 1));
         (0..8).for_each(|_| _ = dice.roll(2));
@@ -634,7 +668,7 @@ fn branches_made_at_random_lose_nothing_in_a_clean_merge() {
             0 => TOGETHER[dice.roll(TOGETHER.len())],
             // Two that cross are to meet.
             _ if round % 3 == 0 => TOGETHER[dice.roll(TOGETHER.len())],
-            _ => (dice.roll(3), [(); 4].map(|()| dice.roll(KINDS))),
+            _ => (dice.roll(worlds.len()), [(); 4].map(|()| dice.roll(KINDS))),
         };
         let (start, o) = &worlds[world];
         log.steps.clear();
@@ -653,22 +687,35 @@ fn branches_made_at_random_lose_nothing_in_a_clean_merge() {
             let one = dice.roll(3);
             let other = (one + 1 + dice.roll(2)) % 3;
             let before = [one, other].map(|n| lines[n].versions.len() - 1);
+            // Where the entries of lists are moved, now and then only by both alike, or the lists never agree.
+            let apart = if world == 3 && dice.roll(2) == 0 { [(); 4].map(|()| dice.roll(KINDS)) } else { focus };
             for n in [one, other] {
-                (0..1 + dice.roll(5)).for_each(|_| _ = act(&mut lines[n], &dice, &focus, o, &mut log));
+                (0..1 + dice.roll(5)).for_each(|_| _ = act(&mut lines[n], &dice, &apart, o, &mut log));
             }
-            // The same step on both, one of those that make a thing once more often than not.
-            if dice.roll(2) == 0 {
-                let kinds = if dice.roll(3) > 0 { &ONCE[..] } else { &focus };
-                if let Some(edit) = act(&mut lines[one], &dice, kinds, o, &mut log)
-                    && does(&mut lines[other], &edit)
-                {
-                    log.steps.push(format!("{}: the same", lines[other].branch));
+            // The same step on both, one of those that make a thing once more often than not. An order both
+            // give a list, one may give it by moving another entry.
+            let mut by_another = false;
+            for _ in 0..[0, 1, 1, 3][dice.roll(4)] {
+                let kinds = if dice.roll(3) > 0 && world != 3 { &ONCE[..] } else { &focus };
+                if let Some(edit) = act(&mut lines[one], &dice, kinds, o, &mut log) {
+                    let otherwise = by_the_other(lines[other].s.doc(), &edit).filter(|_| dice.roll(2) == 0);
+                    let (swapped, how) = (otherwise.is_some(), if otherwise.is_some() { "the same by the other entry" } else { "the same" });
+                    if does(&mut lines[other], &otherwise.unwrap_or(edit)) {
+                        by_another |= swapped;
+                        log.steps.push(format!("{}: {how}", lines[other].branch));
+                    }
                 }
             }
             [one, other].iter().for_each(|n| lines[*n].save());
             if round % 3 == 0 {
+                let third = &mut lines[3 - one - other];
+                let third = (dice.roll(2) == 0).then(|| {
+                    (0..1 + dice.roll(2)).for_each(|_| _ = act(third, &dice, &focus, o, &mut log));
+                    third.save();
+                    (third.branch.clone(), third.versions.last().unwrap().clone())
+                });
                 let pair = lines.get_disjoint_mut([one, other]).unwrap();
-                let taken = cross_again(&project, &schema, pair, before, &dice, &mut log.steps);
+                let taken = cross_again(&project, &schema, pair, before, third, &dice, &mut log.steps);
                 for ((n, before), (from, rows)) in [one, other].into_iter().zip(before).zip(taken.into_iter().flatten()) {
                     let versions = lines[n].versions.iter().cloned().chain([rows]).collect::<Vec<_>>();
                     lines[n] = branch(&from, &versions);
@@ -686,7 +733,8 @@ fn branches_made_at_random_lose_nothing_in_a_clean_merge() {
             let sides = names.map(|name| rows_on(&project, &schema, name));
             let (base, from) = bases_of(&project, &schema, names);
             crossed += u32::from(from > 1);
-            clashing += u32::from(matches!(base, Base::Clash(..)));
+            clashing += u32::from(base.clashes());
+            many[0] += u32::from(from > 2);
             let found = joined(&project, &schema, &base, sides.each_ref(), names)
                 .unwrap_or_else(|why| panic!("merge {merge} of round {round} of seed {seed}: {why}\nfocus {focus:?}\n{}", log.steps.join("\n")));
             let Some(found) = found else {
@@ -698,7 +746,9 @@ fn branches_made_at_random_lose_nothing_in_a_clean_merge() {
                 continue;
             };
             clean[row] += 1;
-            agreed += u32::from(matches!(base, Base::Clash(..)));
+            agreed += u32::from(base.clashes());
+            many[1] += u32::from(from > 2);
+            turned += u32::from(by_another);
             row += 1;
             longest = longest.max(row);
             let mut versions = lines[one].versions.clone();
@@ -729,13 +779,15 @@ fn branches_made_at_random_lose_nothing_in_a_clean_merge() {
     }
     println!(
         "{rounds} rounds of seed {seed}, by how many clean merges came before: clean {clean:?}, refused {refused:?}\n\
-         rounds by the most clean merges in a row: {in_a_row:?}\nmerges of branches merged both ways before: {crossed}, {clashing} of them from versions that clash, of which {agreed} were clean\n\
+         rounds by the most clean merges in a row: {in_a_row:?}\nmerges of branches merged both ways before: {crossed}, {clashing} of them from two versions that clash, of which {agreed} were clean, and {} from three or more, of which {} were clean\n\
+         clean merges of one order given by moving different entries: {turned}\n\
          steps {done:?}\nkinds {:?}",
-        log.kinds
+        many[0], many[1], log.kinds
     );
     assert!(clean[2] > 0 && refused.iter().sum::<u32>() > 0, "three in a row were clean, and some were refused");
     assert!(crossed > 0, "branches merged both ways before were merged again");
-    assert!(clashing > 0, "some of them came from versions that clash");
+    assert!(clashing > 0, "some of them came from two versions that clash");
+    assert!(many[0] > 0, "some of them came from three versions or more");
     if rounds >= 100 {
         assert_eq!(log.kinds.len(), KINDS, "every kind of step was taken: {:?}", log.kinds);
     }
