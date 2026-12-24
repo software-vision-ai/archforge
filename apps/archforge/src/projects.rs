@@ -192,8 +192,11 @@ pub enum RestoreError {
     /// An earlier restore of this project ended in [`RestoreError::CannotTell`].
     OutcomeUnknown,
     /// Something else changed the project, so nothing was written over it. When some of the version was
-    /// written before that, the work's rows wait to be written.
-    ChangedOutside,
+    /// written before that, the work's rows wait to be written. `kept_work` says whether the unsaved work was
+    /// kept as a version first.
+    ChangedOutside {
+        kept_work: bool,
+    },
     /// The version holds diagrams of these kinds, which no notation knows, as an opening names
     /// them, where the notations know the `accepted` ones: refused once what waited was written, as
     /// every restore first writes it, and before any of the version was written or any version
@@ -219,7 +222,7 @@ impl std::fmt::Display for RestoreError {
             }
             RestoreError::CannotTell { why, kept_work } => write!(f, "{why}{}", kept_note(*kept_work)),
             RestoreError::OutcomeUnknown => f.write_str("whether an earlier restore finished could not be told"),
-            RestoreError::ChangedOutside => archforge_project::Error::ChangedOutside.fmt(f),
+            RestoreError::ChangedOutside { kept_work } => write!(f, "{}{}", archforge_project::Error::ChangedOutside, kept_note(*kept_work)),
             RestoreError::Version(e) => e.fmt(f),
             RestoreError::UnsupportedKinds { kinds, accepted } => unknown_kinds_reason(f, "the version", kinds, accepted),
         }
@@ -1773,7 +1776,7 @@ fn write_loop(inner: &Inner, rx: &Receiver<Job>) {
                 let answer = restore(inner, &project, request, (generation, instance), &watch, &mut waiting, &mut failed);
                 match &answer {
                     Ok(_) => looked(inner, &project, Ok(&())),
-                    Err(RestoreError::ChangedOutside) => looked::<()>(inner, &project, Err(&archforge_project::Error::ChangedOutside)),
+                    Err(RestoreError::ChangedOutside { .. }) => looked::<()>(inner, &project, Err(&archforge_project::Error::ChangedOutside)),
                     Err(_) => {}
                 }
                 let _ = reply.send(answer);
@@ -2068,7 +2071,7 @@ fn restore(
     *failed = !waiting.is_empty();
     if waiting.contains_key(path) {
         return Err(match unwritten(inner, path) {
-            WriteError::ChangedOutside => RestoreError::ChangedOutside,
+            WriteError::ChangedOutside => RestoreError::ChangedOutside { kept_work: false },
             WriteError::Failed(why) => RestoreError::Unwritten(why),
         });
     }
@@ -2105,11 +2108,11 @@ fn restore(
             Err(RestoreError::NotRestored { why, kept_work, written_back: !waiting.contains_key(path) })
         }
         // They wait, as nothing is written over what came in: the work on screen is written when that goes.
-        Err(Stop::ChangedOutside) => {
+        Err(Stop::ChangedOutside { kept_work }) => {
             waiting.insert(path.to_path_buf(), Handed::Rows(current));
             write_waiting(inner, waiting);
             *failed = !waiting.is_empty();
-            Err(RestoreError::ChangedOutside)
+            Err(RestoreError::ChangedOutside { kept_work })
         }
         Err(Stop::CannotTell { why, kept_work }) => Err(RestoreError::CannotTell { why, kept_work }),
     }
@@ -2118,7 +2121,7 @@ fn restore(
 /// Why a restore could not look at the work, before it wrote anything.
 fn stopped_by(error: archforge_project::Error) -> RestoreError {
     match error {
-        archforge_project::Error::ChangedOutside => RestoreError::ChangedOutside,
+        archforge_project::Error::ChangedOutside => RestoreError::ChangedOutside { kept_work: false },
         error => RestoreError::Failed(error.to_string()),
     }
 }
@@ -2313,7 +2316,12 @@ fn job_answer(answer: Result<Restored, RestoreError>) -> Result<(), JobFailure> 
             JobFailure::Failed(tr("Archforge could not tell whether your unsaved work was kept as a version, so nothing was restored."))
         }
         RestoreError::OutcomeUnknown => JobFailure::Failed(earlier_unknown()),
-        RestoreError::ChangedOutside => JobFailure::Failed(WriteError::ChangedOutside.words()),
+        RestoreError::ChangedOutside { kept_work: false } => JobFailure::Failed(WriteError::ChangedOutside.words()),
+        // What to do now stands in the status bar; that the work is safe stands only here.
+        RestoreError::ChangedOutside { kept_work: true } => {
+            let why = archforge_project::Error::ChangedOutside.to_string();
+            JobFailure::WorkSaved(fmt(&not_restored_template(true, true), &[("why", &why)]))
+        }
         RestoreError::Version(e) => JobFailure::Failed(not_restored(&e.to_string())),
         RestoreError::Failed(why) => JobFailure::Failed(not_restored(&why)),
         RestoreError::UnsupportedKinds { kinds, .. } => JobFailure::Failed(unsupported_kinds_words(&kinds)),
@@ -2367,7 +2375,7 @@ enum Stop {
     WriteBack { why: String, kept_work: bool },
     /// Something else changed the project once this had begun to write. The work's rows go back when that
     /// goes.
-    ChangedOutside,
+    ChangedOutside { kept_work: bool },
     /// The commit's outcome cannot be told.
     CannotTell { why: String, kept_work: bool },
 }
@@ -2387,7 +2395,7 @@ fn replace(
     let kept_work = match save_step(inner, project, &before_message(&request.before_at), &author) {
         Ok(saved) => matches!(saved, archforge_project::Saved::Version { .. }),
         // Even when there is a version: it holds more than the work.
-        Err(f) if matches!(f.error, ChangedOutside) => return Err(Stop::Unchanged(RestoreError::ChangedOutside)),
+        Err(f) if matches!(f.error, ChangedOutside) => return Err(Stop::Unchanged(RestoreError::ChangedOutside { kept_work: false })),
         Err(f) => match f.version {
             Version(_) => true,
             NoVersion => return Err(Stop::Unchanged(RestoreError::WorkNotKept(f.error.to_string()))),
@@ -2396,14 +2404,14 @@ fn replace(
     };
     match write_step(inner, project, schema, version) {
         Ok(()) => {}
-        Err(ChangedOutside) => return Err(Stop::ChangedOutside),
+        Err(ChangedOutside) => return Err(Stop::ChangedOutside { kept_work }),
         Err(e) => return Err(Stop::WriteBack { why: e.to_string(), kept_work }),
     }
     *lock(&watch.before_commit) =
         project.versions(None, 1).ok().and_then(|page| page.versions.first().map(|v| (v.hash.clone(), project.current_branch())));
     match save_step(inner, project, &restored_message(&request.saved_at), &author) {
         Ok(saved) => Ok(restored(saved, kept_work)),
-        Err(f) if matches!(f.error, ChangedOutside) => Err(Stop::ChangedOutside),
+        Err(f) if matches!(f.error, ChangedOutside) => Err(Stop::ChangedOutside { kept_work }),
         Err(f) => match f.version {
             Version(_) => Ok(Restored::Version { kept_work }),
             NoVersion => Err(Stop::WriteBack { why: f.error.to_string(), kept_work }),
@@ -4685,7 +4693,8 @@ mod tests {
         const ROW: &str = "INSERT INTO model_work VALUES (UNHEX(REPEAT('1', 32)))";
         const GONE: &str = "DELETE FROM model_work WHERE mark = UNHEX(REPEAT('1', 32))";
         // When it comes in, whether as a version, whether the work is unsaved, and whether the work's rows
-        // then wait: with nothing unsaved the first save of a restore ends before it stages anything.
+        // then wait: with nothing unsaved the first save of a restore ends before it stages anything. Work that
+        // was unsaved is a version of its own by the time they wait, and the restore says so.
         let cases: [(Option<Moment>, bool, bool, bool); 6] = [
             (None, false, true, false),
             (Some(SaveLooked), false, true, false),
@@ -4714,8 +4723,15 @@ mod tests {
                 Some(moment) => archforge_project::meanwhile(&path, moment, come),
             }
             let answer = restore_of(host, &path, &old);
-            assert!(matches!(answer, Err(RestoreError::ChangedOutside)), "{what}: {answer:?}");
+            let kept_work = waits && unsaved_work;
+            assert!(matches!(answer, Err(RestoreError::ChangedOutside { kept_work: said }) if said == kept_work), "{what}: {answer:?}");
             assert_eq!(host.writing(&path).pending, waits, "{what}");
+            if kept_work {
+                let read = lock(&host.inner.open)[0].versions(None, 50).unwrap().versions;
+                let own =
+                    read.iter().find(|v| v.description.as_ref().is_some_and(|d| d.starts_with("Before restoring"))).expect("the version of the work");
+                assert_eq!(lock(&host.inner.open)[0].read_model_at(&schema(&host.inner).unwrap(), &own.hash).unwrap(), kept, "{what}");
+            }
             let run = |statement: &str| lock(&host.inner.open)[0].run_on_branch("main", statement).unwrap();
             let there = lock(&host.inner.open)[0].first_on_branch("main", "SELECT COUNT(*) FROM model_work WHERE mark = UNHEX(REPEAT('1', 32))");
             assert_eq!(there.unwrap(), "1", "{what}: it is still there");
@@ -4723,11 +4739,26 @@ mod tests {
             assert_eq!(host.flush_for_test(&path), Ok(()), "{what}");
             assert_eq!(work(host), kept, "{what}: the work on screen is what the project holds");
         }
+        // The version's rows are refused, as they do not go with what came in. The work was kept by then.
+        let (sandbox, path) = branched();
+        let host = &sandbox.host;
+        host.write(&path, model("c"));
+        assert_eq!(host.flush_for_test(&path), Ok(()));
+        let old = version(host, 1);
+        let named = |from: &str, to: &str| format!("UPDATE er_schema SET name = '{to}' WHERE name = '{from}'");
+        let (mut other, theirs) = (lock(&host.inner.open)[0].outside_session_on("main").unwrap(), named("c", "theirs"));
+        archforge_project::meanwhile(&path, RowsWritten, move || other.run(&theirs).unwrap());
+        let answer = restore_of(host, &path, &old);
+        assert!(matches!(answer, Err(RestoreError::ChangedOutside { kept_work: true })), "{answer:?}");
+        assert!(host.writing(&path).pending);
+        lock(&host.inner.open)[0].run_on_branch("main", &named("theirs", "c")).unwrap();
+        assert_eq!(host.flush_for_test(&path), Ok(()));
+        assert_eq!(work(host), model("c"));
         // It looks before it compares: nothing is said of a version that is the same as the work.
         let (sandbox, path) = branched();
         lock(&sandbox.host.inner.open)[0].run_on_branch("main", ROW).unwrap();
         let answer = restore_of(&sandbox.host, &path, &version(&sandbox.host, 0));
-        assert!(matches!(answer, Err(RestoreError::ChangedOutside)), "{answer:?}");
+        assert!(matches!(answer, Err(RestoreError::ChangedOutside { kept_work: false })), "{answer:?}");
     }
 
     /// Writing the rows fails, whether or not they landed: the work's go back and its version stays.
@@ -4865,6 +4896,10 @@ mod tests {
         assert!(matches!(job_answer(Err(RestoreError::CannotTell { why: "x".into(), kept_work: true })), Err(JobFailure::Unclear)));
         assert!(matches!(job_answer(Err(not_restored(true, true))), Err(JobFailure::WorkSaved(_))));
         assert!(matches!(job_answer(Err(not_restored(false, true))), Err(JobFailure::Failed(_))));
+        let said = job_answer(Err(RestoreError::ChangedOutside { kept_work: true }));
+        let why = "the project was changed outside Archforge, so nothing was written over it";
+        let kept = format!("The version could not be restored: {why}. Your unsaved work was kept as a version.");
+        assert!(matches!(said, Err(JobFailure::WorkSaved(text)) if text == kept));
         let plain = [
             RestoreError::BranchChanged,
             RestoreError::Reopened,
@@ -4873,7 +4908,7 @@ mod tests {
             RestoreError::WorkNotKept("x".into()),
             RestoreError::WorkUnknown("x".into()),
             RestoreError::OutcomeUnknown,
-            RestoreError::ChangedOutside,
+            RestoreError::ChangedOutside { kept_work: false },
             RestoreError::Failed("x".into()),
         ];
         for error in plain {
