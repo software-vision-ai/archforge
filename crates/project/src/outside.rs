@@ -36,6 +36,13 @@ use crate::{DATABASE, Error, Project};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Prints(BTreeMap<String, String>);
 
+impl Prints {
+    /// Whether there are none of those tables.
+    pub(crate) fn is_none(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
 /// A state of a branch as one look saw it.
 #[derive(Debug, Clone)]
 pub(crate) struct Seen {

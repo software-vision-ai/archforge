@@ -731,6 +731,15 @@ impl Project {
             // One the list does not name was left by a write that failed.
             let going: Vec<&str> = unused.into_iter().filter(|table| since.contains(*table)).collect();
             c.query_drop("SET foreign_key_checks = 0").map_err(sql("cannot start writing the model"))?;
+            if recorded.is_empty() {
+                // It is there already, but after a Don't save of a project never saved whose answer was lost: that
+                // takes it back too, and a version without it cannot be read.
+                c.exec_drop(
+                    "INSERT INTO settings (`key`, `value`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `value` = `value`",
+                    (SCHEMA_KEY, &schema.fingerprint),
+                )
+                .map_err(sql("cannot record the model's fingerprint"))?;
+            }
             let filled = recorded.iter().map(String::as_str).filter(|table| shapes.contains_key(*table)).collect();
             self.write_rows(c, schema, rows, held, &filled, (&new, &going))?;
             let then = if looks { Some(Taken { prints: prints(c)?, ..self.taken()? }) } else { None };
@@ -746,7 +755,7 @@ impl Project {
     /// Takes away those of `tables` that nothing needs, in one step with which the branch holds `then`
     /// ([`Project::finish`]). One that holds a row, or that the list of the tables in use names by now, stays:
     /// that is somebody else's work. One that is not there any more is gone already.
-    fn take_away_empty(&self, c: &mut Session, tables: &[&str], then: Option<Taken>) -> Result<(), Error> {
+    fn take_away_empty(&self, c: &mut Session, tables: &[impl AsRef<str>], then: Option<Taken>) -> Result<(), Error> {
         if tables.is_empty() {
             return Ok(());
         }
@@ -755,15 +764,15 @@ impl Project {
             let there = tables_held_by(c, &|_| false).map_err(unread)?;
             let named = if there.contains_key(IN_USE) { named_in_use(c).map_err(unread)? } else { BTreeSet::new() };
             let mut empty = Vec::new();
-            for table in tables.iter().filter(|table| there.contains_key(**table) && !named.contains(**table)) {
+            for table in tables.iter().map(AsRef::as_ref).filter(|table| there.contains_key(*table) && !named.contains(*table)) {
                 if !holds_rows(c, table)? {
-                    empty.push(*table);
+                    empty.push(quoted(table));
                 }
             }
             if empty.is_empty() {
                 return Ok(());
             }
-            self.finish(c, &format!("DROP TABLE `{}`", empty.join("`, `")), then).map_err(sql("cannot take away an unused model table"))
+            self.finish(c, &format!("DROP TABLE {}", empty.join(", ")), then).map_err(sql("cannot take away an unused model table"))
         })
     }
 
@@ -1304,8 +1313,10 @@ impl Project {
 
     /// Don't save: puts the model back to its last save, throwing away every change written since
     /// (owner decision): the tables it had are reset, and those made since (a notation's table first
-    /// used after the save) are removed. A project never saved goes back to how it was created; its
-    /// model's tables are made again when rows next go there.
+    /// used after the save) are emptied in the same step and then removed. Going back leaves them where
+    /// they are, so what fails or is lost after it leaves nothing but empty ones, which the next opening or the
+    /// first write after it takes away. A project never saved goes back to how it was created; its model's tables
+    /// are made again when rows next go there.
     ///
     /// The conversations are kept (owner decision, AR-206): whatever of them waits is committed in a
     /// chat commit first, so the reset goes back to a commit that holds them, and Don't save is
@@ -1315,28 +1326,42 @@ impl Project {
     ///
     /// Nothing is thrown away beside a change from outside ([`Error::ChangedOutside`]).
     pub fn discard(&self, now: &str) -> Result<(), Error> {
-        let mut c = self.settled(&self.current_branch())?;
+        let branch = self.current_branch();
+        let mut c = self.settled(&branch)?;
         // Here too, as keeping the conversations makes a version.
         self.transaction(&mut c, |c| self.look(c))?;
         self.keep_chats(&mut c)?;
         at(self.path(), Moment::ChatsKept);
-        let made = self.transaction(&mut c, |c| {
+        let (made, saved) = self.transaction(&mut c, |c| {
             let version = self.look(c)?.head;
-            let made = made_since_the_last_version(c, self.path())?;
-            let then = Taken { prints: self.prints_of(&version)?, version };
+            let made: Vec<String> = made_since_the_last_version(c, self.path())?.into_iter().collect();
+            let unread = |why: String| Error::Damaged { path: self.path().to_path_buf(), why };
+            let recorded = tables_held_by(c, &|_| false).map_err(unread)?.contains_key(IN_USE);
+            let named = if recorded { named_in_use(c).map_err(unread)? } else { BTreeSet::new() };
+            // For this connection alone, which is not used after it.
+            c.query_drop("SET foreign_key_checks = 0").map_err(sql("cannot put the project back to its last save"))?;
+            for table in made.iter().filter(|table| named.contains(*table) || OWN.contains(&table.as_str())) {
+                c.query_drop(format!("DELETE FROM {}", quoted(table))).map_err(sql("cannot put the project back to its last save"))?;
+            }
+            let saved = Taken { prints: self.prints_of(&version)?, version };
+            // A version from before the first save has none of the model's tables. The project's own are there
+            // after going back to it, empty, until they are gone too.
+            let then = if saved.prints.is_none() { Taken { prints: prints(c)?, ..saved.clone() } } else { saved.clone() };
             at(self.path(), Moment::BackLooked);
             self.finish(c, "CALL DOLT_RESET('--hard')", Some(then)).map_err(sql("cannot put the project back to its last save"))?;
-            Ok(made)
+            Ok((made, saved))
         })?;
+        drop(c);
         at(self.path(), Moment::WentBack);
-        // Only those that were there: one made meanwhile is somebody else's.
-        if !made.is_empty() {
-            let clean = format!("CALL DOLT_CLEAN({})", vec!["?"; made.len()].join(", "));
-            let made: Vec<String> = made.into_iter().collect();
-            let cleaned = c.exec_drop(clean, made).map_err(sql("cannot remove the tables made since the last save"));
-            self.heard(&mut c, cleaned)?;
+        // The model is back at its last save, whatever becomes of the empty tables. Only those that were there
+        // go: one made meanwhile is somebody else's.
+        if let Err(e) = self.settled(&branch).and_then(|mut c| self.take_away_empty(&mut c, &made, Some(saved))) {
+            log::warn!("{} keeps the empty tables made since its last save: {e}", self.path().display());
         }
-        self.chats_after_discard(&mut c, now);
+        match self.settled(&branch) {
+            Ok(mut c) => self.chats_after_discard(&mut c, now),
+            Err(e) => log::warn!("the conversations of {} are not put back with the model: {e}", self.path().display()),
+        }
         Ok(())
     }
 }
@@ -1787,8 +1812,13 @@ fn made_of(c: &mut mysql::Conn, schema: &ModelSchema, table: &'static str, calle
 
 /// Whether `table` holds a row.
 fn holds_rows(c: &mut mysql::Conn, table: &str) -> Result<bool, Error> {
-    let found: Option<u8> = c.query_first(format!("SELECT 1 FROM `{table}` LIMIT 1")).map_err(sql("cannot look into a model table"))?;
+    let found: Option<u8> = c.query_first(format!("SELECT 1 FROM {} LIMIT 1", quoted(table))).map_err(sql("cannot look into a model table"))?;
     Ok(found.is_some())
+}
+
+/// `table` as a statement names it, whoever made it.
+fn quoted(table: &str) -> String {
+    format!("`{}`", table.replace('`', "``"))
 }
 
 /// What is said of a table under one of Archforge's names that is not as Archforge makes it.

@@ -638,22 +638,105 @@ fn dont_save_throws_nothing_away_beside_a_change_from_outside() {
     }
 }
 
-/// So it is in a project that was never saved, whose newest version has no table of the model.
+/// Whatever becomes of the answer to one of its two steps, Don't save leaves nothing that the next step takes for
+/// a change from outside: the work goes in again, with the tables made for it, and so does a save of it. Once it
+/// has gone back it has worked, and what it could not take away goes later. So it is also in a project that was
+/// never saved, whose newest version has no table of the model.
 #[test]
-fn dont_save_of_a_project_never_saved_is_no_change_from_outside() {
-    let env = Env::new("never");
-    let (schema, (s, _)) = (schema(), crowd());
-    let project = Project::create(&env.dolt, &env.opts(), &env.base.join("Projects"), "Never", "test", &timestamp(1_761_670_800)).unwrap();
-    project.prepare_model(&schema).unwrap();
-    project.write_model(&schema, &rows_of(s.doc(), &schema)).unwrap();
-    lose_the_answer(project.path(), Unheard::Arrives);
-    assert!(matches!(project.discard(&timestamp(1_761_670_900)), Err(Error::Sql { .. })));
-    assert!(!is_outside(project.check_outside()));
-    project.discard(&timestamp(1_761_670_900)).unwrap();
-    assert!(!is_outside(project.check_outside()));
-    project.prepare_model(&schema).unwrap();
-    assert!(project.read_model(&schema).unwrap().is_empty());
-    project.close().unwrap();
+fn whatever_dont_save_leaves_is_no_change_from_outside() {
+    let now = timestamp(1_761_670_900);
+    let left = |project: &Project| -> Vec<String> {
+        let there: Vec<String> = working(project).query("SHOW TABLES").unwrap();
+        there.into_iter().filter(|table| table != "settings").collect()
+    };
+    for saved in [true, false] {
+        let env = Env::new("left");
+        let (schema, (s, o)) = (schema(), crowd());
+        let first = rows_of(s.doc(), &schema);
+        let project = Project::create(&env.dolt, &env.opts(), &env.base.join("Projects"), "Left", "test", &timestamp(1_761_670_800)).unwrap();
+        project.prepare_model(&schema).unwrap();
+        if saved {
+            project.write_model(&schema, &first).unwrap();
+            project.commit("First").unwrap();
+        }
+        let before = if saved { left(&project) } else { Vec::new() };
+        let sequence = ("er.sequence.add", json!({ "schema": o["shop"], "name": "seq" }));
+        let work = edited(&schema, &first, &[sequence], 1 << 22);
+        for (step, how, arrives) in
+            [(None, Unheard::Goes, false), (None, Unheard::Arrives, true), (Some(()), Unheard::Goes, false), (Some(()), Unheard::Arrives, true)]
+        {
+            let what = format!("saved {saved}, second step {}, arrives {arrives}", step.is_some());
+            project.write_model(&schema, &work).unwrap_or_else(|e| panic!("{what}: {e}"));
+            let path = project.path().to_path_buf();
+            match step {
+                None => lose_the_answer(&path, how),
+                Some(()) => meanwhile(&path.clone(), Moment::WentBack, move || lose_the_answer(&path, how)),
+            }
+            assert_eq!(project.discard(&now).is_ok(), step.is_some(), "{what}");
+            project.check_outside().unwrap_or_else(|e| panic!("{what}: {e}"));
+            if step.is_some() && arrives {
+                // All of it went through, and the project closes after that.
+                assert_eq!(left(&project), before, "{what}");
+                project.prepare_model(&schema).unwrap();
+            }
+            project.write_model(&schema, &work).unwrap_or_else(|e| panic!("{what}: {e}"));
+            assert!(sorted(&project.read_model(&schema).unwrap()) == sorted(&work), "{what}");
+            project.discard(&now).unwrap();
+            assert_eq!(left(&project), before, "{what}: and without a fault nothing is left");
+            project.prepare_model(&schema).unwrap();
+            let back = project.read_model(&schema).unwrap();
+            assert!(if saved { sorted(&back) == sorted(&first) } else { back.is_empty() }, "{what}");
+        }
+        // What the second step could not take away is empty. The next opening takes it away, and in a project
+        // never saved the first write after that.
+        project.write_model(&schema, &work).unwrap();
+        let path = project.path().to_path_buf();
+        meanwhile(&path.clone(), Moment::WentBack, move || lose_the_answer(&path, Unheard::Goes));
+        project.discard(&now).unwrap();
+        assert!(left(&project).iter().any(|table| table == NEW_TABLES[0]));
+        project.prepare_model(&schema).unwrap();
+        if !saved {
+            project.write_model(&schema, &first).unwrap();
+        }
+        assert!(!left(&project).iter().any(|table| table == NEW_TABLES[0]), "saved {saved}");
+        // After one that did not go through, the work handed over again is what the next save has.
+        project.write_model(&schema, &work).unwrap();
+        lose_the_answer(project.path(), Unheard::Arrives);
+        project.discard(&now).unwrap_err();
+        project.write_model(&schema, &work).unwrap();
+        assert!(matches!(project.save_version("Saved", &Author::person("")), Ok(Saved::Version { .. })), "saved {saved}");
+        let hash = head_of(&project);
+        assert!(sorted(&project.read_model_at(&schema, &hash).unwrap()) == sorted(&work), "saved {saved}");
+        project.close().unwrap();
+    }
+}
+
+/// A row somebody put into a table made since the last save stays, and its table with it, whenever it came in:
+/// before Don't save looked, before it went back, and before the tables go. The other tables go.
+#[test]
+fn dont_save_takes_no_row_away_that_somebody_put_into_a_new_table() {
+    let x = Open::new("Rows stay");
+    let (path, first) = (x.project.path().to_path_buf(), head_of(&x.project));
+    let table = NEW_TABLES[0];
+    for moment in [None, Some(Moment::BackLooked), Some(Moment::WentBack)] {
+        let mut other = working(&x.project);
+        match moment {
+            None => {
+                // Named by nothing: what a write that made the table and failed has left.
+                meanwhile(&path, Moment::TablesMade, move || row_by_hand(&mut other, table));
+                assert!(x.refuses(&x.with_new_kinds()));
+            }
+            Some(moment) => {
+                assert!(!x.refuses(&x.with_new_kinds()));
+                meanwhile(&path, moment, move || row_by_hand(&mut other, table));
+            }
+        }
+        x.project.discard(&timestamp(1_761_670_900)).unwrap();
+        assert_eq!((x.count(table), x.has_new_tables()), (1, [true, false]), "{moment:?}");
+        assert!(x.refuses(&x.with(&x.first, "Mine", 1 << 30)), "{moment:?}: and nothing is written beside it");
+        x.other().run(&format!("DROP TABLE {table}")).unwrap();
+        x.back_to(&first);
+    }
 }
 
 /// New branch… starts at the version the work rests on, whatever the branch it leaves holds by now, so a
