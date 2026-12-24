@@ -519,9 +519,19 @@ fn name_parameters(ctx: &mut Ctx<'_, Store, NoView>, p: &Params) -> Result<Json,
     Ok(Json::Null)
 }
 
+/// Puts the first class into the package `to`, counted as they were made, at the place it has there.
+fn move_class(ctx: &mut Ctx<'_, Store, NoView>, p: &Params) -> Result<Json, CommandError> {
+    let of = |st: &Store, class| st.alive().filter(move |o| st.class_of(*o).ok() == Some(class)).collect::<Vec<_>>();
+    let (class, packages) = (of(ctx.doc, CLASS)[0], of(ctx.doc, PACKAGE));
+    let to = packages[usize::try_from(p.integer("to").unwrap()).unwrap()];
+    ctx.doc.insert(to, PACKAGE_PACKAGED_ELEMENT, 0, Value::Ref(class)).map_err(|e| CommandError::new(e.to_string()))?;
+    Ok(Json::Null)
+}
+
 /// A gesture that ends where it began is no step, and leaves no rank and no mark behind either: the
 /// project would be saved with them, and another branch's change of that order refused. So is one
-/// that changes several elements and brings each back.
+/// that changes several elements and brings each back, and one that goes back by way of other places,
+/// other entries or other owners.
 #[test]
 fn a_gesture_back_to_its_start_leaves_no_place_and_no_mark() {
     let mut st = store();
@@ -533,9 +543,12 @@ fn a_gesture_back_to_its_start_leaves_no_place_and_no_mark() {
     for at in 0..2 {
         made(&mut st, operation, OPERATION_OWNED_PARAMETER, PARAMETER, at);
     }
+    let packages = [(); 3].map(|()| st.create(PACKAGE).unwrap());
+    st.push(packages[0], PACKAGE_PACKAGED_ELEMENT, Value::Ref(class)).unwrap();
     let specs = [
         cmd!("attribute.move", "Move", &["Edit"], None, "from: integer; from\nto: integer; to", always, move_attribute),
         cmd!("parameters.name", "Name", &["Edit"], None, "to: string; to", always, name_parameters),
+        cmd!("class.move", "Move", &["Edit"], None, "to: integer; to", always, move_class),
     ];
     let mut session: Session<Store, NoView> = Session::new(Registry::new(specs.into()).unwrap(), st, 1, Options::default());
     let was = state(session.doc());
@@ -552,6 +565,44 @@ fn a_gesture_back_to_its_start_leaves_no_place_and_no_mark() {
     session.execute("parameters.name", &json!({ "to": "", "coalesce": "nudge" })).unwrap();
     assert!(!session.is_dirty() && !session.can_undo());
     assert_eq!(state(session.doc()), was);
+    let (mut gone_back, mut moved) = (0, 0);
+    let ways: [&[(u32, u32)]; 6] = [
+        // One entry by way of others' places, to its own and to another.
+        &[(0, 1), (1, 2), (2, 0)],
+        &[(0, 2), (2, 1), (1, 2), (2, 0)],
+        &[(0, 1), (1, 2), (2, 1)],
+        // The same place emptied each time: three entries in turn, and two of the three.
+        &[(0, 2), (0, 2), (0, 2)],
+        &[(0, 1), (0, 1)],
+        &[(0, 2), (0, 2)],
+    ];
+    for (n, way) in ways.iter().enumerate() {
+        let before = listed(session.doc(), class, CLASS_OWNED_ATTRIBUTE);
+        for (from, to) in *way {
+            session.execute("attribute.move", &json!({ "from": from, "to": to, "coalesce": format!("way {n}") })).unwrap();
+        }
+        if listed(session.doc(), class, CLASS_OWNED_ATTRIBUTE) == before {
+            assert!(!session.is_dirty() && !session.can_undo(), "{way:?}");
+            gone_back += 1;
+        } else {
+            assert!(session.is_dirty() && state(session.doc()).marks != was.marks, "{way:?}");
+            session.undo().unwrap();
+            moved += 1;
+        }
+        assert_eq!(state(session.doc()), was, "{way:?}");
+    }
+    assert_eq!((gone_back, moved), (4, 2));
+    for (n, way) in [&[1, 0][..], &[1, 2, 0], &[2, 1, 2]].into_iter().enumerate() {
+        for to in way {
+            session.execute("class.move", &json!({ "to": to, "coalesce": format!("owner {n}") })).unwrap();
+        }
+        let back = way.ends_with(&[0]);
+        assert_eq!((session.is_dirty(), session.can_undo()), (!back, !back), "{way:?}");
+        if !back {
+            session.undo().unwrap();
+        }
+        assert_eq!(state(session.doc()), was, "{way:?}");
+    }
 }
 
 /// A store without rules keeps the order of its lists and marks nothing; one with rules decides a

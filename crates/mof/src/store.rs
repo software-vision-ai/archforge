@@ -1759,14 +1759,16 @@ impl Store {
 }
 
 /// The ops with pairs that cancel removed: a Set back to its old value, a Create then Destroy,
-/// an Insert then its Remove, a Move and back. What became of ranks and marks is left out.
+/// an Insert then its Remove or the other way round, a Move and back. What became of ranks and marks is
+/// left out.
 fn normalize(ops: &[Op]) -> Vec<Op> {
     let mut out: Vec<Op> = Vec::with_capacity(ops.len());
     for op in ops.iter().filter(|op| !matches!(op, Op::Placed(_))) {
         let cancels = match (out.last(), op) {
             (Some(Op::Set { obj: a, prop: p, old, .. }), Op::Set { obj: b, prop: q, new, .. }) => a == b && p == q && old == new,
             (Some(Op::Create { obj: a, .. }), Op::Destroy { obj: b, .. }) => a == b,
-            (Some(Op::Insert { obj: a, prop: p, index: i, value: v }), Op::Remove { obj: b, prop: q, index: j, value: w }) => {
+            (Some(Op::Insert { obj: a, prop: p, index: i, value: v }), Op::Remove { obj: b, prop: q, index: j, value: w })
+            | (Some(Op::Remove { obj: a, prop: p, index: i, value: v }), Op::Insert { obj: b, prop: q, index: j, value: w }) => {
                 a == b && p == q && i == j && v == w
             }
             (Some(Op::Move { obj: a, prop: p, from, to, .. }), Op::Move { obj: b, prop: q, from: f2, to: t2, .. }) => {
@@ -1792,15 +1794,30 @@ fn normalize(ops: &[Op]) -> Vec<Op> {
     out
 }
 
-/// Whether `ops` only set values, in whatever order, and leave each as it was: several elements
-/// dragged out and back.
-fn sets_all_back(ops: &[Op]) -> bool {
+/// Whether `ops` only set values and move entries within their lists, in whatever order, and leave each
+/// value and each list as it was: several elements dragged out and back, an entry moved by way of
+/// other places to its first.
+fn all_back(ops: &[Op]) -> bool {
     let mut slots: HashMap<(Obj, PropId), (&Value, &Value)> = HashMap::new();
-    for op in ops.iter().filter(|op| !matches!(op, Op::Placed(_))) {
-        let Op::Set { obj, prop, old, new } = op else { return false };
-        slots.entry((*obj, *prop)).and_modify(|(_, last)| *last = new).or_insert((old, new));
+    // Of each list the places the moves reach, each with the one its entry began at.
+    let mut lists: HashMap<(Obj, PropId), Vec<usize>> = HashMap::new();
+    for op in ops {
+        match op {
+            Op::Placed(_) => {}
+            Op::Set { obj, prop, old, new } => {
+                slots.entry((*obj, *prop)).and_modify(|(_, last)| *last = new).or_insert((old, new));
+            }
+            Op::Move { obj, prop, from, to, .. } => {
+                let places = lists.entry((*obj, *prop)).or_default();
+                let (from, to) = (*from as usize, *to as usize);
+                places.extend(places.len()..=from.max(to));
+                let entry = places.remove(from);
+                places.insert(to, entry);
+            }
+            _ => return false,
+        }
     }
-    slots.values().all(|(first, last)| first == last)
+    slots.values().all(|(first, last)| first == last) && lists.values().all(|places| places.iter().enumerate().all(|(at, first)| at == *first))
 }
 
 impl archforge_engine::Document for Store {
@@ -1833,7 +1850,7 @@ impl archforge_engine::Document for Store {
     }
 
     fn is_empty(delta: &Delta) -> bool {
-        normalize(&delta.0).is_empty() || sets_all_back(&delta.0)
+        normalize(&delta.0).is_empty() || all_back(&delta.0)
     }
 
     fn weight(delta: &Delta) -> usize {
