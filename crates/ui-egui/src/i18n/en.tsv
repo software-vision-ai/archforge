@@ -241,6 +241,7 @@ str		A question is at most 64 KiB; this one is {n} KiB.	A question is at most 64
 str		This project keeps no conversations	This project keeps no conversations
 str		This question holds your saved {agent} API key, so it was neither sent nor saved.	This question holds your saved {agent} API key, so it was neither sent nor saved.
 str		This conversation could not be saved: {why}	This conversation could not be saved: {why}
+str		Not sent, because the project was changed outside Archforge. Copy your question before you close the project.	Not sent, because the project was changed outside Archforge. Copy your question before you close the project.
 str		the project did not answer	the project did not answer
 str		the project gave no label for the conversation	the project gave no label for the conversation
 str		Turn {n}	Turn {n}

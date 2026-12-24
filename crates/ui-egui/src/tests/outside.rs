@@ -7,6 +7,7 @@ use crate::close_ask::Ask;
 
 const STOPPED: &str = "Archforge stopped saving, because the project was changed outside it.";
 const NEXT: &str = "New branch… keeps your work. To go on with the changed project, close it and open it again.";
+const NOT_SENT: &str = "Not sent, because the project was changed outside Archforge. Copy your question before you close the project.";
 const CLOSE: &str = "workspace.header.project.0.close";
 
 /// A project with unsaved work on screen, which the host cannot write as the project was changed outside.
@@ -49,11 +50,11 @@ fn whole_in_rows(h: &Harness<'static, Shell>, words: &str) -> bool {
 }
 
 /// Chat asks nothing beside a change from outside, neither first nor later nor again. The question stays in its
-/// field, or its bubble, and the panel says why with the reason a save has. It goes once the change is taken back.
+/// field, or its bubble, and the panel says why and to copy it. It goes once the change is taken back.
 #[test]
 fn a_question_beside_a_change_from_outside_stays_in_its_field() {
     use crate::chat::{ChatEvent, FailureKind, TurnEnd};
-    let why = format!("This conversation could not be saved: {STOPPED} {NEXT}");
+    let why = NOT_SENT;
     in_both_appearances(|theme| {
         let (mut h, rig) = chat_harness(theme, true);
         let changed = |yes: bool| rig.store.outside.store(yes, SeqCst);
@@ -61,12 +62,12 @@ fn a_question_beside_a_change_from_outside_stays_in_its_field() {
             changed(true);
             ask_in_chat(&mut h, question);
             assert_eq!(h.state().chat_panel.draft, question, "{theme:?}: it stays");
-            assert!(painted_has(&h, &why), "{theme:?}: {:?}", painted(&h));
+            assert!(painted_has(&h, why), "{theme:?}: {:?}", painted(&h));
             assert_eq!(chat_calls(&rig).1, sent, "{theme:?}: nothing reached the agent");
             changed(false);
             h.state_mut().chat_panel.draft.clear();
             ask_in_chat(&mut h, question);
-            assert!(h.state().chat_panel.draft.is_empty() && !painted_has(&h, &why), "{theme:?}: {:?}", painted(&h));
+            assert!(h.state().chat_panel.draft.is_empty() && !painted_has(&h, why), "{theme:?}: {:?}", painted(&h));
             let last = question.starts_with("How");
             let end = if last { failed_turn(FailureKind::Other) } else { ChatEvent::TurnEnded(TurnEnd::Completed) };
             chat_event(&mut h, &rig, end);
@@ -75,13 +76,46 @@ fn a_question_beside_a_change_from_outside_stays_in_its_field() {
         let calls = chat_calls(&rig);
         click_id(&mut h, "workspace.chat.turn.2.retry");
         h.run();
-        assert!(painted_has(&h, &why), "{theme:?}: {:?}", painted(&h));
+        assert!(painted_has(&h, why), "{theme:?}: {:?}", painted(&h));
         assert_eq!((chat_calls(&rig), painted_times(&h, "How many are there?")), (calls, 1), "{theme:?}: it stays in its bubble");
         changed(false);
         click_id(&mut h, "workspace.chat.turn.2.retry");
         h.run();
-        assert!(!painted_has(&h, &why) && chat_calls(&rig).1 == calls.1 + 1, "{theme:?}: {:?}", painted(&h));
+        assert!(!painted_has(&h, why) && chat_calls(&rig).1 == calls.1 + 1, "{theme:?}: {:?}", painted(&h));
     });
+}
+
+/// Why a question was not sent stands whole in the panel at its narrowest, in every language.
+#[test]
+fn why_a_question_was_not_sent_stands_whole_in_the_narrowest_panel() {
+    const ROOM: f32 = 208.0;
+    for language in crate::i18n::LANGUAGES {
+        crate::i18n::set_language(language.code);
+        let why = crate::i18n::tr(NOT_SENT);
+        assert!(language.code == "en" || why != NOT_SENT, "{}", language.code);
+        if ["ja", "zh-Hans"].contains(&language.code) {
+            // No face here draws them: each of their signs is as wide as the type is high.
+            let wide: f32 = why.chars().map(|c| if c.is_ascii() { 0.6 } else { 1.0 }).sum();
+            let rows = wide * crate::ux::types::SMALL.size / ROOM;
+            assert!(rows <= 3.7, "{}: {rows} rows", language.code);
+            continue;
+        }
+        let (mut h, rig) = chat_harness(ThemeKind::Light, true);
+        h.state_mut().state.language = language.code.into();
+        h.state_mut().state.panel_width = 0.0;
+        rig.store.outside.store(true, SeqCst);
+        h.run();
+        ask_in_chat(&mut h, "How many are there?");
+        let shown = h.output().shapes.iter().find_map(|c| match &c.shape {
+            egui::Shape::Text(t) if t.galley.text() == why => Some((t.galley.clone(), t.pos)),
+            _ => None,
+        });
+        let (galley, at) = shown.unwrap_or_else(|| panic!("{}: {:?}", language.code, painted(&h)));
+        assert!(!galley.elided && (2..=4).contains(&galley.rows.len()), "{}: {} rows", language.code, galley.rows.len());
+        // The switch below ends where the panel's column does.
+        let width = rect_of(&h, "workspace.chat.allow-changes").right() - at.x;
+        assert!(galley.size().x <= width && width <= ROOM, "{}: {:?} in {width}", language.code, galley.size());
+    }
 }
 
 /// Both lines stand in the status bar for as long as the host says so, whatever else is said there, and no
@@ -728,6 +762,44 @@ fn quitting_hands_over_what_a_refused_closing_may_have_dropped() {
             h.run_steps(4);
             assert_eq!(of(), before + 1, "{what}");
             waits(&h, &what);
+        }
+    });
+}
+
+/// Why a closing failed is old news once a save has worked, also one that ends while another project shows: the
+/// status bar says that the project is saved, and closing it asks nothing.
+#[test]
+fn a_save_that_works_takes_back_why_a_closing_failed() {
+    in_both_appearances(|theme| {
+        for behind in [false, true] {
+            let what = format!("{theme:?}, behind another project: {behind}");
+            let (mut h, host, _) = work_and_earlier();
+            h.state_mut().state.theme = theme;
+            h.run_steps(2);
+            let said = |h: &Harness<'static, Shell>| painted_has(h, "The project could not be closed: why, in the host's words");
+            click_id(&mut h, CLOSE);
+            h.run_steps(2);
+            click_id(&mut h, "close-ask.discard");
+            h.run_steps(2);
+            host.closings.lock().unwrap().pop().unwrap().send(Err("why, in the host's words".into())).unwrap();
+            h.run_steps(3);
+            assert!(said(&h), "{what}: {:?}", painted(&h));
+            h.state_mut().save();
+            h.run_steps(2);
+            if behind {
+                h.state_mut().open_project(crate::Opened { name: "Library".into(), path: LIBRARY.into(), ..Default::default() });
+                h.run_steps(2);
+            }
+            host.saves.lock().unwrap().pop().unwrap().send(Ok(true)).unwrap();
+            h.run_steps(3);
+            if behind {
+                h.state_mut().activate(0);
+                h.run_steps(3);
+            }
+            assert!(!said(&h) && painted_has(&h, "Saved"), "{what}: {:?}", painted(&h));
+            click_id(&mut h, CLOSE);
+            h.run_steps(2);
+            assert!(h.state().ask.is_none() && host.closed.lock().unwrap().len() == 1, "{what}: {:?}", h.state().ask);
         }
     });
 }

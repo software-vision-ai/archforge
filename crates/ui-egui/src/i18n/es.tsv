@@ -242,6 +242,7 @@ str		A question is at most 64 KiB; this one is {n} KiB.	Una pregunta tiene como 
 str		This project keeps no conversations	Este proyecto no guarda conversaciones
 str		This question holds your saved {agent} API key, so it was neither sent nor saved.	Esta pregunta contiene tu clave de API de {agent} guardada, así que no se ha enviado ni guardado.
 str		This conversation could not be saved: {why}	No se ha podido guardar esta conversación: {why}
+str		Not sent, because the project was changed outside Archforge. Copy your question before you close the project.	No se ha enviado, porque el proyecto se modificó fuera de Archforge. Copia tu pregunta antes de cerrar el proyecto.
 str		the project did not answer	el proyecto no ha respondido
 str		the project gave no label for the conversation	el proyecto no ha dado una etiqueta a la conversación
 str		Turn {n}	Turno {n}

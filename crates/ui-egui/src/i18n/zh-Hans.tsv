@@ -242,6 +242,7 @@ str		A question is at most 64 KiB; this one is {n} KiB.	一个问题最多 64 Ki
 str		This project keeps no conversations	此项目不保存对话
 str		This question holds your saved {agent} API key, so it was neither sent nor saved.	此问题包含你已保存的 {agent} API 密钥，因此既未发送也未保存。
 str		This conversation could not be saved: {why}	无法保存此对话：{why}
+str		Not sent, because the project was changed outside Archforge. Copy your question before you close the project.	未发送，因为项目在 Archforge 之外被更改。请在关闭项目前复制你的问题。
 str		the project did not answer	项目没有响应
 str		the project gave no label for the conversation	项目没有为对话提供标签
 str		Turn {n}	第 {n} 轮

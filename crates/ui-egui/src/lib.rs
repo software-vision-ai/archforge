@@ -2114,12 +2114,21 @@ impl Shell {
                 }
             }
         }
-        // Saves, the shown project's and those of projects parked in their tabs.
-        let mut done: Vec<(u64, SaveState)> = poll_save(&mut self.saving, self.session.as_mut(), &mut self.save_error).into_iter().collect();
-        for p in self.tabs.iter_mut().filter_map(|t| t.parked.as_deref_mut()) {
-            done.extend(poll_save(&mut p.saving, p.session.as_mut(), &mut p.save_error));
+        // Saves, the shown project's and those of projects parked in their tabs. Once one has worked, why an
+        // earlier closing failed is old news.
+        let mut shown = poll_save(&mut self.saving, self.session.as_mut(), &mut self.save_error);
+        let mut done = Vec::new();
+        for (i, tab) in self.tabs.iter_mut().enumerate() {
+            let ended = match tab.parked.as_deref_mut() {
+                Some(p) => poll_save(&mut p.saving, p.session.as_mut(), &mut p.save_error),
+                None => shown.take_if(|_| self.active == Some(i)),
+            };
+            if matches!(ended, Some((_, SaveState::Saved(_)))) {
+                tab.close_error.take_if(|why| matches!(why, CloseError::Said(_)));
+            }
+            done.extend(ended);
         }
-        for (ticket, outcome) in done {
+        for (ticket, outcome) in done.into_iter().chain(shown) {
             version_chip::saved(self);
             self.finished_save(ticket, outcome);
         }
