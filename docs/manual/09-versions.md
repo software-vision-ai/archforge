@@ -786,13 +786,16 @@ the change. Your work stays on screen, and the status bar says:
 > To go on with the changed project, close it and open it again.
 
 Your changes are not written from then on. **Save**, **Restore this version…** and **Don't save** are
-refused with the same words, and so is **Switch** while you have unsaved changes. **Start a branch here…**
-still makes the branch, but while you have unsaved changes you stay where you are. With nothing to save,
-**Save** does nothing. If the change is taken back, Archforge goes on by itself with your next change or
-save.
+refused with the same words, and so is **Switch** while you have unsaved changes. Only a branch that already
+holds exactly your work lets you go there, such as the one you made with **New branch…**. An undo that could
+not be written is not kept on the branch you leave: there the edit is still. **Start a branch here…** still
+makes the branch, but while you have unsaved changes you stay where you are, unless the version you start it
+from is exactly your work. With nothing to save, **Save** does nothing. If the change is taken back, Archforge
+goes on by itself with your next change or save.
 
-Chat doesn't send a question then. It stays in its field, and Chat says *Not sent, because the project was
-changed outside Archforge. Copy your question before you close the project.*
+Chat doesn't send a question then. A new one stays in its field, and one you send again stays in its place in
+the conversation. Chat says *Not sent, because the project was changed outside Archforge. Copy your question
+before you close the project.*
 
 A merge that somebody began and has not finished counts as a change too. An answer in Chat that was
 already being written goes on, but it is kept in a version only once that merge is finished. **If the

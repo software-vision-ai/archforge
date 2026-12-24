@@ -113,23 +113,25 @@ that is missing. When a row refers to what is gone the branch is refused (`Error
 is written, and the manual has the way back. Dolt does not check the foreign keys of unsaved work
 beside a merge, so reading the model looks at every reference itself, whether its key is there or not.
 
-While a project is open, something else can change its database: a merge over the server, a version made
-by hand, a changed row. Archforge writes nothing over it (AR-1028, `src/outside.rs`). The project goes by
-one state of its branch: Dolt's hash of what each table of the model holds, those `model_tables` names and
-the seven of Archforge's own, and the last version proven to hold the work, by a save that made it or a
-look that found nothing unsaved. It takes a state over only with the rows that go on screen, in
-`open_model` and `move_to_branch`, and after its own writes. Every write, every save and Don't save looks first, in its own transaction, and answers
-`Error::ChangedOutside` when the branch holds anything else or a merge is not finished. So do a new
-conversation, a question and a repeated question. Conversations, the settings and the newest version are
-not compared. So the rows for the screen are read after `prepare_model`, never before, as `open_model`
-does, and a project that was not prepared is not written (`Error::NotTaken`). A table of the model with a
-row that `model_tables` does not name stops every write too, as the hashes do not show it. A save counts
-only when its new version holds exactly the work. After a write whose answer was lost either state counts, and the next look waits until the server has dropped that connection
-(`Error::Unanswered`), so the write cannot arrive later. A chat commit waits while a merge is not
-finished, as it would finish it. What comes in after the look Dolt compares itself as the transaction is
-committed: another place stays beside the write, the same place refuses it. Work that cannot be written goes
-to a branch that starts at the last version before the change (`create_branch_from_work`), so that a merge
-of the two has both.
+While a project is open, something else can change its database: a merge over the server, a version made by
+hand, a changed row. Archforge writes nothing over it (AR-1028, `src/outside.rs`). The project goes by one
+state of its branch: Dolt's hash of what each table of the model holds, those `model_tables` names and the
+seven of Archforge's own, and the version a branch for that work starts from. Opening, a change of branch
+and Don't save remember the newest version there, the first two also beside unsaved work. After that only a
+version proven to hold the work takes its place, by a save that made it or a look that found nothing
+unsaved. The project takes a state over only with the rows that go on screen, in `open_model` and
+`move_to_branch`, and after its own writes. Every write, every save and Don't save looks first, in its own
+transaction, and answers `Error::ChangedOutside` when the branch holds anything else or a merge is not
+finished. So do a new conversation, a question and a repeated question. Conversations, the settings and the
+newest version are not compared. So the rows for the screen are read after `prepare_model`, never before,
+as `open_model` does, and a project that was not prepared is not written (`Error::NotTaken`). A table of
+the model with a row that `model_tables` does not name stops every write too, as the hashes do not show it.
+A save counts only when its new version holds exactly the work. After a write whose answer was lost either
+state counts, and the next look waits until the server has dropped that connection (`Error::Unanswered`),
+so the write cannot arrive later. A chat commit waits while a merge is not finished, as it would finish it.
+What comes in after the look Dolt compares itself as the transaction is committed: another place stays
+beside the write, the same place refuses it. Work that cannot be written goes to a branch that starts at
+the last version before the change (`create_branch_from_work`), so that a merge of the two has both.
 
 A write compares the model's rows with those the tables hold and writes only the ones that differ,
 all of them or none. A table of which more rows go or change than stay, once they are many, is

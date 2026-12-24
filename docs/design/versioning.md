@@ -24,9 +24,10 @@ Short file names: `lib.rs` is `crates/ui-egui/src/lib.rs` unless a path says oth
 - **Save and Save version… are one operation.** ⌘S makes a version at once with an automatic
   description, as today. Save version… reviews the changes and takes a description you type.
 - **Autosave never makes a version; undo never moves between versions.** Both keep today's meaning.
-- **Viewing an earlier version is a read-only preview.** Nothing is written, and Dolt's checkout is not
-  used at all: it refuses a commit (measured). Back to current work returns to the same selection,
-  tabs and undo history.
+- **Viewing an earlier version is a read-only preview.** Unsaved work is written to the project first, as on
+  every way out of it (section 1). The preview itself writes nothing, and Dolt's checkout is not used at
+  all: it refuses a commit (measured). Back to current work returns to the same selection, tabs and undo
+  history.
 - **Restore is forward-only.** It makes a new version equal to an old one and first keeps any unsaved
   work as a version. It rewinds nothing.
 - **Branches are separate lines of work.** Each keeps its own versions, its own unsaved work and its own
@@ -195,9 +196,14 @@ Archforge writes nothing over such a change (`crates/project/src/outside.rs`).
   running save have ended. A switch, a new branch, a restore and a version shown all go through it. **New
   branch…** from the current work hands it over earlier too, as the copy is made then, and waits for a
   running save before that. A project whose closing was refused hands over all of its work again, whether it
-  shows or not. What waits is written first, and the change is refused when it cannot be. Refused work is let
-  go only when the rows read from the branch it goes to are the same (`checked_target`,
-  `apps/archforge/src/projects.rs`), told by comparing the models and not by the branch's name.
+  shows or not. What waits is written first, and a switch or a restore is refused when it cannot be, while a
+  version is shown all the same.
+- **When refused work is let go** (`checked_target`, `apps/archforge/src/projects.rs`). Only by a switch, and
+  only when both hold: the change from outside was known before the switch wrote what waits, so that the
+  window has said what becomes of the work, and the rows read from the target are the same. That is told by
+  comparing the models, the order of their lists included, and not by the branch's name. Where the switch
+  itself finds the change, or the write failed for another reason, it stops before the target is touched. A
+  target that cannot be read gives its own reason.
 - **Quitting** asks about each project whose work it would leave behind (`Shell::continue_quit`): one with
   unsaved work, or with something of it that the host has not written, as an undo back to the last save. All
   projects are looked at anew after each answer. One with nothing unsaved is waited for, ten seconds at most,
@@ -205,9 +211,9 @@ Archforge writes nothing over such a change (`crates/project/src/outside.rs`).
 - **What the person has.** The host says that the project was changed from outside
   (`WriteError::ChangedOutside`), and the window puts it in words, in the status bar, the closing question
   and the one on quitting. Nothing of it is stored: every write looks again. While it holds, no dialog says
-  that unsaved changes stay on the branch. Chat words it for itself under a question it did not send, as its
-  panel is narrow. **New branch…** has the work on screen, and a merge of the two branches has both. The
-  refused work does not stay on the branch left.
+  that unsaved changes stay on the branch, and one that is open closes. Chat words it for itself under a
+  question it did not send, as its panel is narrow. **New branch…** has the work on screen, and a merge of
+  the two branches has both. The refused work does not stay on the branch left.
 - **Where New branch… starts** (`Project::last_before_outside`): at the last version before the change from
   outside, conversations included. From the version remembered it goes along the first parents for as long as
   a version holds the same of the model as the one before it, or the state Archforge has stored. So it passes
@@ -492,7 +498,7 @@ what is set aside is whatever exists and nothing is transformed.
 | Situation on leaving | Behaviour |
 |---|---|
 | Unsaved edits | Stay in the working set. Viewing keeps them in the set-aside session too |
-| Autosave waiting | Viewing: it finishes on its own. Switching: written first; if that fails the switch is refused |
+| Autosave waiting | Written first. If that fails, viewing goes on and the switch is refused |
 | A save under way | Waits for its answer: `poll_save` marks the session shown as saved (`lib.rs:255-289`) |
 | Autosave failing | Viewing allowed, status keeps saying so. Switching refused, as the work could not be kept |
 | Description or skill text being typed | Committed to the document first (`lib.rs:849-850`). A refused description blocks leaving and shows the refusal |
@@ -786,7 +792,7 @@ All run on the writer, in order with every model and conversation write.
 |---|---|---|---|
 | **Create from current work** | Versions panel `+`, chip list, Versions menu | Writes what waits; checks the name is free and writes the creation record (below); `DOLT_BRANCH` at the newest version, or at the last before a change from outside (section 1); prepares its model tables (`prepare_model`, since that version may be the creation commit, which has none); copies the current working rows to it, or the rows that could not be written; removes inherited conversations and commits that; removes the record; switches. The source branch keeps its unsaved work as well, but not work that was refused there | The new branch is deleted, then the record is removed; you stay where you were. If the deletion fails too, the record stays: the branch stays out of the list, and the next opening removes it |
 | **Create from a version** | **Start a branch here…** in details and the viewing banner | The creation record; `DOLT_BRANCH` at that hash; removes inherited conversations; removes the record; switches. Viewing ends | The same. Not offered on a version that cannot be read |
-| **Switch** | Branch row, chip list | Section 6's rules, then: writes what waits, commits waiting conversations, runs the opening checks on the target and builds its model, moves the connection, reloads. A conversation commit that fails does not stop it: those rows wait in that branch's working set for the next chat commit | Connection and session stay on the current branch |
+| **Switch** | Branch row, chip list | Section 6's rules, then: writes what waits, runs the opening checks on the target and builds its model, commits waiting conversations, moves the connection, reloads. Work that could not be written stops it, unless the target holds that work (section 1). A conversation commit that fails does not stop it: those rows wait in that branch's working set for the next chat commit | Connection and session stay on the current branch |
 | **Rename** | Branch row menu | `DOLT_BRANCH('-m')`. Allowed on the current branch; the connection and the stored current branch follow. Dolt refuses while any other session has the branch as its database, idle or not, so the project lets go of it first (below) | Name stays. Another program's session on the branch: refused by its own reason (`RenameBranchError::InUse`, *Another program is using this branch*), not Dolt's words |
 | **Delete** | Branch row menu, not on `main` or the current branch | Confirmation names the versions only on this branch, its conversations and whether it holds unsaved work (found as the branch row's dot is); the project lets go of its own sessions on the branch (below); then `DOLT_BRANCH('-d')`, and `'-D'` only once that refuses the branch as not merged; once the branch is seen gone, conversation folders are let go through `chat_delete::settle`'s host path | Branch stays. Another program's session on the branch: refused by its own reason (`DeleteBranchError::InUse`, *Another program is using this branch*), as for a rename |
 
@@ -847,7 +853,7 @@ is dropped.
 | Situation | What you see |
 |---|---|
 | No unsaved changes | Switches at once |
-| Unsaved changes while the project is changed outside (section 1) | Nothing is asked, as they cannot stay on the branch: the switch is refused with that reason |
+| Unsaved changes while the project is changed outside (section 1) | Nothing is asked, as they cannot stay on the branch: the switch is refused with that reason, unless the branch holds them already. A question that is open closes |
 | Other unsaved changes (the model's, as `has_unsaved` counts them) | "{branch} has unsaved changes. They stay on {branch} and are there when you come back. You won't be able to undo earlier steps." **Save version and switch** (an ordinary Save with the automatic description, inside the hold) / **Switch** / **Cancel** |
 | Editor open, turn running, description refused | Section 6 |
 | Viewing a version | Back to current work first, then the above |
