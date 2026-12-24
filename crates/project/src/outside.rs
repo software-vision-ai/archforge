@@ -7,6 +7,9 @@
 //! after an edit and its undo, and neither a conversation nor a new version of the same work changes
 //! them. The settings, the conversations and the newest version are not compared.
 //!
+//! The version it remembers with that is one proven to hold the work of then, or an earlier one
+//! ([`Project::proven`]): what is not saved may have undone what a newer version has.
+//!
 //! Every write looks first, in its own transaction, which sees the database as it was when it began.
 //! What changes after that Dolt compares itself, row by row, when the transaction is committed, and the
 //! next look notices it. A new state is taken over only with the rows that go on screen.
@@ -29,7 +32,7 @@ use mysql::prelude::Queryable;
 
 use crate::branch_name::SafeBranch;
 use crate::chat::is_commit;
-use crate::model::{IN_USE, MAX_TABLES, ModelSchema, OWN, holds_rows_unnamed, sql};
+use crate::model::{IN_USE, MAX_TABLES, ModelSchema, OWN, holds_rows_unnamed, sql, unsaved_tables};
 use crate::saving::reply_lost;
 use crate::sessions::Session;
 use crate::{DATABASE, Error, Project};
@@ -61,7 +64,7 @@ pub(crate) struct Seen {
 #[derive(Debug, Clone)]
 pub struct Taken {
     pub(crate) prints: Prints,
-    /// The newest version when the branch was last seen to hold them.
+    /// The newest version when they were read for the screen, or a later one that is [`Project::proven`].
     pub(crate) newest: String,
 }
 
@@ -301,14 +304,28 @@ impl Project {
         Ok(())
     }
 
-    /// Looks whether the branch `c` is on holds what this project goes by, in the transaction `c` has begun,
-    /// and keeps which version is the newest there. `c` is [`Project::settled`].
+    /// Remembers `version` as the one a new branch for the work can start at. It holds what the project has stored
+    /// of the model, so nothing in it is from outside, nor undone. Nothing else moves that version, but what is
+    /// read for the screen anew. Two things prove one: a save that made it, and a look that finds nothing unsaved.
+    pub(crate) fn proven(&self, version: &str) {
+        if let Some(taken) = &mut self.known().taken {
+            taken.newest = version.to_string();
+        }
+    }
+
+    /// Looks whether the branch `c` is on holds what this project goes by, in the transaction `c` has begun.
+    /// `c` is [`Project::settled`].
     pub(crate) fn look(&self, c: &mut impl Queryable) -> Result<Seen, Error> {
         let taken = self.taken()?;
         let or = self.known().or.clone();
         let seen = see(c)?;
         let found = std::iter::once(taken).chain(or).find(|own| !seen.merging && own.prints == seen.prints);
-        self.go_by(Some(Taken { newest: seen.head.clone(), ..found.ok_or(Error::ChangedOutside)? }));
+        let found = found.ok_or(Error::ChangedOutside)?;
+        let moved = found.newest != seen.head;
+        self.go_by(Some(found));
+        if moved && unsaved_tables(c, self.path())?.is_empty() {
+            self.proven(&seen.head);
+        }
         Ok(seen)
     }
 
@@ -336,7 +353,7 @@ impl Project {
     /// The version of the current branch that a new one for the work starts at: the last before the change
     /// from outside, or the newest when there was none.
     ///
-    /// From the newest at the last look that passed it goes along the first parents towards the newest there is
+    /// From the one remembered ([`Project::proven`]) it goes along the first parents towards the newest there is
     /// now, over the versions that hold the same of the model as the one before or what this project has stored:
     /// those of conversations, the project's own, and one somebody made of its work. When that branch does not
     /// come from the version it begins with any more, it stays there.

@@ -45,6 +45,18 @@ const ASKED_BEGUN: &str = "CALL DOLT_MERGE('--no-ff', '--no-commit', 'asked')";
 /// What a person does by hand to have a version of their own.
 const VERSION: &str = "CALL DOLT_COMMIT('-am', 'By hand')";
 
+/// What a person does by hand to the class of [`renamed_and_back`].
+const ABSTRACT: &str = "UPDATE uml_class SET is_abstract = 1 WHERE name = 'Renamed'";
+
+/// A project, its rows with a class renamed, and those with that undone and a class added.
+fn renamed_and_back(name: &str) -> (Open, rows::Rows, rows::Rows) {
+    let x = Open::new(name);
+    let renamed = |name: &str| ("uml.class.rename", json!({ "class": x.o["List"], "name": name }));
+    let edit = edited(&x.schema, &x.first, &[renamed("Renamed")], 1 << 33);
+    let undone = x.with(&edited(&x.schema, &edit, &[renamed("List")], 1 << 33), "Mine", 1 << 30);
+    (x, edit, undone)
+}
+
 /// What a person does to a row of the model by hand.
 const BY_HAND: &str = "UPDATE uml_class SET is_abstract = 1 WHERE name = 'List'";
 
@@ -112,6 +124,11 @@ impl Open {
     fn back_to(&self, version: &str) {
         self.other().run(&format!("CALL DOLT_RESET('--hard', '{version}')")).unwrap();
         self.project.prepare_model(&self.schema).unwrap();
+    }
+
+    /// How many classes `main` has of each name in [`renamed_and_back`], and of the one added.
+    fn names_there(&self) -> [u32; 3] {
+        ["Renamed", "List", "Mine"].map(|name| self.count(&format!("uml_class WHERE name = '{name}'")))
     }
 
     /// What a query of `main` for one number gives.
@@ -1008,23 +1025,95 @@ fn a_new_branch_starts_with_the_conversations_kept_before_the_change() {
     }
 }
 
-/// It is looked for in the newest 200 versions. With more since the last look the new branch starts where that was.
+/// It is looked for in the newest 200 versions. With more by hand since then it starts at the last one that a save
+/// made or a look found the work in, so merging back does not bring back an edit undone since.
 #[test]
-fn a_new_branch_starts_at_the_last_look_when_that_is_long_ago() {
-    let x = Open::new("Long ago");
-    let mine = x.with(&x.first, "Mine", 1 << 30);
-    for (n, more) in [200, 201].into_iter().enumerate() {
-        assert!(!x.noticed());
-        let looked = head_of(&x.project);
+fn a_new_branch_starts_at_the_last_version_proven_when_that_is_long_ago() {
+    for (saved, more) in [(true, 200), (true, 201), (false, 201)] {
+        let what = format!("saved {saved}, {more} by hand");
+        let (x, edit, undone) = renamed_and_back(&format!("Long ago {saved} {more}"));
+        assert!(!x.refuses(&edit));
+        if saved {
+            assert!(matches!(x.is_saved(x.saves()), Ok(Saved::Version { .. })));
+        } else {
+            x.other().run(VERSION).unwrap();
+            assert!(!x.noticed());
+        }
+        let proven = head_of(&x.project);
         let mut other = x.other();
         (0..more).for_each(|_| other.run("CALL DOLT_COMMIT('--allow-empty', '-m', 'Again')").unwrap());
         let newest = head_of(&x.project);
-        x.other().run(BY_HAND).unwrap();
-        let start = x.kept_on(&format!("kept-{n}"), &mine);
-        assert_eq!(start, if more == 200 { newest.clone() } else { looked }, "{more}");
-        x.project.set_current_branch(SafeBranch::default());
-        x.back_to(&newest);
+        x.other().run(ABSTRACT).unwrap();
+        assert_eq!(x.kept_on("kept", &undone), if more == 200 { newest } else { proven }, "{what}");
+        x.other().run(VERSION).unwrap();
+        x.brought_back("kept");
+        assert_eq!(x.names_there(), [0, 1, 1], "{what}");
     }
+}
+
+/// A save proves the version it made, also when its answer was lost: a branch that goes on from the side of
+/// another one, which had taken that version in, is not followed back to it. The new branch starts at the save, so
+/// merging back does not bring back an edit undone since.
+#[test]
+fn a_new_branch_starts_at_the_save_when_the_branch_goes_on_from_another() {
+    for lost in [false, true] {
+        let (x, edit, undone) = renamed_and_back(&format!("Side line {lost}"));
+        assert!(!x.refuses(&edit));
+        if lost {
+            let answer = |c: &mut mysql::Conn| {
+                c.query_drop("CALL DOLT_COMMIT('-m', 'Saved')")?;
+                Err(mysql::Error::IoError(std::io::ErrorKind::UnexpectedEof.into()))
+            };
+            let failure = x.project.save_with(answer).unwrap_err();
+            assert_eq!(failure.version, AfterFailure::Version(head_of(&x.project)));
+        } else {
+            assert!(matches!(x.is_saved(x.saves()), Ok(Saved::Version { .. })));
+        }
+        let saved = head_of(&x.project);
+        let mut side = x.project.outside_session_on("side").unwrap();
+        side.run(&format!("CALL DOLT_MERGE({BY}, '-m', 'Up to date', 'main')")).unwrap();
+        x.other().run("CALL DOLT_MERGE('side')").unwrap();
+        assert_eq!(x.kept_on("kept", &undone), saved, "lost {lost}");
+        x.brought_back("kept");
+        assert_eq!((x.names_there(), x.count("uml_class WHERE name = 'Side'")), ([0, 1, 1], 1), "lost {lost}");
+    }
+}
+
+/// A save that ends after the project moved to another branch proves nothing there: a new branch for the work starts
+/// at a version of the branch the project is on.
+#[test]
+fn a_save_on_the_branch_left_does_not_say_where_a_new_one_starts() {
+    let x = Open::new("Left");
+    assert!(!x.refuses(&x.with(&x.first, "Mine", 1 << 30)));
+    let side = SafeBranch::typed("side").unwrap();
+    let (read, taken) = x.project.take_branch(&side, &x.schema).unwrap();
+    let start = x.project.first_on_branch("side", "SELECT HASHOF('HEAD')").unwrap();
+    let saved = x.project.save_with(|c| {
+        x.project.move_to_branch(side, taken);
+        c.query_drop("CALL DOLT_COMMIT('-m', 'Saved')")
+    });
+    assert_eq!(saved.unwrap(), Saved::Version { hash: head_of(&x.project) });
+    x.project.outside_session_on("side").unwrap().run(BY_HAND).unwrap();
+    let more = x.with(&read, "More", 1 << 31);
+    assert!(x.refuses(&more));
+    assert_eq!(x.made("kept", Some(&more)), Ok(BranchCreated::Listed));
+    assert_eq!(x.started_at("kept"), start);
+}
+
+/// A look does not remember a version from outside when only the stored rows were taken back from it, not the
+/// version. The new branch starts before it, so its change is there after merging back.
+#[test]
+fn a_new_branch_starts_before_a_version_taken_back_in_the_work_only() {
+    let x = Open::new("Taken back");
+    let start = head_of(&x.project);
+    x.other().run(BY_HAND).unwrap();
+    x.other().run(VERSION).unwrap();
+    x.other().run("UPDATE uml_class SET is_abstract = 0 WHERE name = 'List'").unwrap();
+    assert!(!x.noticed(), "what is stored is the work again");
+    x.other().run("CALL DOLT_RESET('--hard')").unwrap();
+    assert_eq!(x.kept_on("kept", &x.with(&x.first, "Mine", 1 << 30)), start);
+    x.brought_back("kept");
+    assert_eq!((x.count("uml_class WHERE name = 'List' AND is_abstract = 1"), x.count("uml_class WHERE name = 'Mine'")), (1, 1));
 }
 
 /// Merging back brings nothing back that was undone, when the stored work was made a version of its own by hand
@@ -1033,11 +1122,8 @@ fn a_new_branch_starts_at_the_last_look_when_that_is_long_ago() {
 #[test]
 fn merging_back_brings_an_undone_edit_back_only_when_it_was_committed_with_the_change() {
     for alone in [true, false] {
-        let x = Open::new(if alone { "Alone" } else { "Together" });
+        let (x, edit, undone) = renamed_and_back(if alone { "Alone" } else { "Together" });
         let first = head_of(&x.project);
-        let renamed = |name: &str| ("uml.class.rename", json!({ "class": x.o["List"], "name": name }));
-        let edit = edited(&x.schema, &x.first, &[renamed("Renamed")], 1 << 33);
-        let undone = x.with(&edited(&x.schema, &edit, &[renamed("List")], 1 << 33), "Mine", 1 << 30);
         assert!(!x.refuses(&edit));
         let start = if alone {
             x.other().run(VERSION).unwrap();
@@ -1045,7 +1131,7 @@ fn merging_back_brings_an_undone_edit_back_only_when_it_was_committed_with_the_c
             x.other().run(&merge()).unwrap();
             start
         } else {
-            x.other().run("UPDATE uml_class SET is_abstract = 1 WHERE name = 'Renamed'").unwrap();
+            x.other().run(ABSTRACT).unwrap();
             first
         };
         assert_eq!(x.kept_on("kept", &undone), start, "alone {alone}");
@@ -1053,8 +1139,7 @@ fn merging_back_brings_an_undone_edit_back_only_when_it_was_committed_with_the_c
             x.other().run(VERSION).unwrap();
         }
         x.brought_back("kept");
-        let there = ["Renamed", "List", "Mine"].map(|name| x.count(&format!("uml_class WHERE name = '{name}'")));
-        assert_eq!(there, if alone { [0, 1, 1] } else { [1, 0, 1] }, "alone {alone}");
+        assert_eq!(x.names_there(), if alone { [0, 1, 1] } else { [1, 0, 1] }, "alone {alone}");
     }
 }
 

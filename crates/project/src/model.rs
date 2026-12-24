@@ -1263,7 +1263,7 @@ impl Project {
         let hash = self.connection_to(branch).and_then(newest).map_err(unread)?;
         match self.prints_of(&hash) {
             Ok(held) if held == work => {
-                self.changes_saved();
+                self.saved_as(branch, &hash);
                 Ok(Saved::Version { hash })
             }
             Ok(_) | Err(Error::ChangedOutside) => Err(SaveFailure { error: Error::ChangedOutside, version: AfterFailure::Version(hash) }),
@@ -1290,10 +1290,19 @@ impl Project {
             Err(_) => (None, error),
         };
         let version = after_failed_commit(&before.head, found, lost);
-        if matches!(version, AfterFailure::Version(_)) {
-            self.changes_saved();
+        if let AfterFailure::Version(hash) = &version {
+            self.saved_as(branch, hash);
         }
         SaveFailure { error, version }
+    }
+
+    /// The version `hash` of `branch` was seen to hold the work a save was for.
+    fn saved_as(&self, branch: &SafeBranch, hash: &str) {
+        self.changes_saved();
+        // Of another branch the project may have moved to since, that version says nothing.
+        if self.current_branch() == *branch {
+            self.proven(hash);
+        }
     }
 
     /// The messages of the newest `limit` commits of the project, newest first.
