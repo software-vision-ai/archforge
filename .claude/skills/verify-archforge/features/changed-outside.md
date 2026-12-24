@@ -16,12 +16,16 @@ screen, **New branch…** keeps it, and a merge of the two branches has both. Ma
 - CO-5: **Close without writing** and opening again shows what is stored, the change among it, and not
   the last edit.
 - CO-6: a merge that is begun and not finished counts as well. The branch opens again once it is given up.
+- CO-7: while saving is stopped, a switch and **Start a branch here…** with unsaved work are refused with
+  the same words, without the question that says the work stays there. So is a question in Chat, which
+  stays in its field. Quitting asks as closing does, also after an undo back to the last save.
 
 ## How to get to it (user POV)
 
 - Leave the project open, and change its database with `dolt sql` in its folder `project`. `dolt merge`
   itself refuses to run while the project is open.
-- Edit or save in Archforge: nothing looks before that.
+- Edit or save in Archforge, or ask something in Chat: nothing looks before that. A save with nothing to
+  save does not look either.
 
 ## Driving it with verify-archforge
 
@@ -38,8 +42,11 @@ Preconditions: a run with a new project, no other. The package `P` in it holds t
   the same words. `$V shot` shows both lines in the status bar. `D sql -q "SELECT name FROM uml_class"`
   still has Theirs, and not Mine.
 - Closing (CO-2): click `workspace.header.project.0.close`. `ui.inspect` lists `close-ask.keep` and
-  `close-ask.close-anyway` and no `close-ask.save`, and `$V shot` shows both lines whole. Click
-  `close-ask.keep`.
+  `close-ask.close-anyway` and no `close-ask.save`, and `$V shot` shows both lines whole, under a heading
+  that has two rows for a long name. Click `close-ask.keep`.
+- Leaving the branch (CO-7): choose `other` in `workspace.header.version`. `$V shot` shows "Couldn't switch
+  to other" with the same words, and `document.inspect` still shows `"branch": "main"` and Mine in
+  `uml.class.list`. Close the dialog.
 - New branch (CO-3): open **New branch…** as above. `$V shot` shows "main stays as it was changed outside
   Archforge." Create `mine`: `document.inspect` shows `"branch": "mine"`, `"save_error": null`, and
   `uml.class.list` has Order and Mine. Save. Switch to `main`: it has Order and Theirs. Close,

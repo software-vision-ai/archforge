@@ -540,7 +540,7 @@ one is answered.
 | *The restore could not go ahead because the project changed or was busy, so nothing was restored.* | Something else changed the project first | Choose **Retry** |
 | *Your unsaved work could not be kept, so nothing was restored.* | Your unsaved work couldn't be written or saved first | Choose **Retry**, or save your work yourself first |
 | *Archforge could not tell whether your unsaved work was kept as a version, so nothing was restored.* | The answer was lost | Choose **Close** and look in **History** before trying again |
-| *The version could not be restored:* and a reason | Nothing was restored. The message adds whether your unsaved work was kept as a version and whether it is written with your next change | Choose **Retry**, or **Close** |
+| *The version could not be restored:* and a reason | Nothing was restored. The message adds whether your unsaved work was kept as a version and whether it is written with your next change | Choose **Retry**, or **Close**. When the reason is that *the project was changed outside Archforge*, choose **Close**, and [keep your work or go on with the changed project](#when-the-project-is-changed-while-it-is-open) |
 | *Archforge could not tell whether an earlier restore finished. Close the project and open it again before restoring.* | An earlier restore's outcome is unknown | Choose **Close**, then close the project and open it again |
 | *Archforge stopped saving, because the project was changed outside it.* | Something else changed the project, so nothing was restored over it | Choose **Close**, and [keep your work or go on with the changed project](#when-the-project-is-changed-while-it-is-open) |
 
@@ -736,9 +736,10 @@ up keeps the branch from opening:
 > ```
 
 **Merging a branch back takes conversations away.** The Chat conversations that were in the target when
-the branch was made are gone from it after the merge. A branch made with **New branch…** leaves those
-that began after the project was last opened or saved. If one that goes went on since then, Dolt reports
-a conflict, and the merge has to be given up.
+the branch was made are gone from it after the merge. Those that began later stay. If one that goes
+went on after the branch was made, or after
+[a change from outside](#when-the-project-is-changed-while-it-is-open), Dolt reports a conflict, and
+the merge has to be given up.
 
 ### What happens to unsaved work
 
@@ -749,7 +750,7 @@ the command line is on. On the branch they name, they do this:
 | The command | Unsaved work on `main` |
 |---|---|
 | `dolt --branch=main merge` | Stays, and stays unsaved. If there are unsaved changes to the model, Dolt refuses every merge that changes the model, and it can refuse others too: *local changes would be stomped by merge*. Nothing is merged then |
-| `dolt --branch=main merge --abort` | Stays |
+| `dolt --branch=main merge --abort` | What was there when the merge began stays. What came in after that **is deleted**, conversations too |
 | `dolt --branch=main commit -A` | Becomes a version. Don't save that way: [save in Archforge](#what-archforge-doesnt-support) |
 | `dolt branch later main` | Stays on `main`. The new branch doesn't have it |
 | `dolt --branch=main reset --hard` | **Is deleted**. Only in a project that was never saved does the model stay. With a version behind it, as Archforge's messages have it, every version after that one goes too. [Keep it first](#keep-what-came-after-the-merge) |
@@ -772,18 +773,22 @@ longer has it.
 ### When the project is changed while it is open
 
 Another program can change the project's database while you have the project open: by a merge, a
-version made by hand, or a changed row. Each time before Archforge writes or saves, it looks whether
-the model is still as it left it. If not, it writes nothing over the change. Your work stays on
-screen, and the status bar says:
+version made by hand, or a changed row. Each time before Archforge writes or saves, and before it sends
+a question in Chat, it looks whether the model is still as it left it. If not, it writes nothing over
+the change. Your work stays on screen, and the status bar says:
 
 > Archforge stopped saving, because the project was changed outside it. New branch… keeps your work.
 > To go on with the changed project, close it and open it again.
 
-Your changes are not written from then on, and **Save**, **Restore this version…**, **Don't save** and
-a switch with changes still to be written are refused with the same words. A merge that somebody began
-and has not finished counts as a change too. Conversations don't, but they wait for such a merge to be
-finished before they are kept in a version. If the change is taken back, Archforge goes on by itself
-with your next change or save.
+Your changes are not written from then on. **Save**, **Restore this version…**, **Don't save** and a
+question in Chat are refused with the same words, and so are **Switch** and **Start a branch here…**
+while you have unsaved changes. The question stays in its field. With nothing to save, **Save** does
+nothing and doesn't look. If the change is taken back, Archforge goes on by itself with your next change
+or save.
+
+A merge that somebody began and has not finished counts as a change too. An answer in Chat that was
+already being written goes on, but it is kept in a version only once that merge is finished. **If the
+merge is given up instead, what came into the conversation since it began is lost.**
 
 **To keep your work,** choose **New branch…** and give it a name. The new branch starts with your work
 as it is on screen, and Archforge goes there. *It starts from your work here in Archforge.* The branch
@@ -809,9 +814,13 @@ branch `my-work`:
 4. Open the project again. `main` has both.
 
 Where the change and your work changed the same thing in different ways, Dolt reports a conflict, as
-for any merge. The save of a version can also meet a version somebody makes by hand in the same
-moment. Archforge then doesn't say that your work is saved, but the same words as above. The version
-stays in **History**, with the other change in it, and the steps above bring both together.
+for any merge. The same happens with an element that was in no version yet, if it was changed on both
+sides. An edit that you undid only after Archforge had stopped saving can come back: if no version had
+that edit yet, the one you saved on `main` in step 2 has it. Change it back there once more.
+
+The save of a version can also meet a version somebody makes by hand in the same moment. Archforge then
+doesn't say that your work is saved, but the same words as above. The version stays in **History**, with
+the other change in it, and the steps above bring both together.
 
 ### What Archforge doesn't support
 
