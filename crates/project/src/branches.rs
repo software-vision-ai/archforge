@@ -10,6 +10,7 @@ use crate::branch_name::{SafeBranch, UnsafeBranch};
 use crate::chat::{head, is_commit};
 use crate::creation::{self, BranchStore, CreationRecord, CreationRecovery, Found};
 use crate::model::{ModelSchema, database_connection, database_name, sql, unsaved_tables};
+use crate::outside::Taken;
 #[cfg(feature = "testing")]
 use crate::sessions::Watch;
 use crate::sessions::{Hold, Session};
@@ -92,6 +93,11 @@ impl OutsideSession {
     pub fn active_branch(&mut self) -> Result<Option<String>, String> {
         let on: Option<Option<String>> = self.0.query_first("SELECT active_branch()").map_err(|e| e.to_string())?;
         Ok(on.flatten())
+    }
+
+    /// Runs `statement` on what this session is on.
+    pub fn run(&mut self, statement: &str) -> Result<(), String> {
+        self.0.query_drop(statement).map_err(|e| e.to_string())
     }
 
     /// Puts this session on `branch` as a `dolt sql` shell can: on the project's database, with the
@@ -328,15 +334,24 @@ impl Project {
     }
 
     /// Points every later connection at `branch`, and nothing more: the caller has already done
-    /// what leaving one branch for another takes.
+    /// what leaving one branch for another takes. Nothing is known of the branch until
+    /// [`Project::prepare_model`], so until then nothing is written to it.
     pub fn set_current_branch(&self, branch: SafeBranch) {
+        self.point_at(branch);
+        self.go_by(None);
+    }
+
+    /// Points every later connection at `branch`.
+    fn point_at(&self, branch: SafeBranch) {
         *self.branch.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = branch;
     }
 
-    /// Moves this project to `branch`, which has passed [`Project::check_branch`]: connections
-    /// follow it, and the change ledger starts again, as on opening.
-    pub fn move_to_branch(&self, branch: SafeBranch) {
-        self.set_current_branch(branch);
+    /// Moves this project to `branch`, whose rows as `taken` has them go on screen
+    /// ([`Project::take_branch`]): connections follow it, and the change ledger starts again, as on
+    /// opening.
+    pub fn move_to_branch(&self, branch: SafeBranch, taken: Taken) {
+        self.point_at(branch);
+        self.go_by(Some(taken));
         self.forget_changes();
     }
 
@@ -502,7 +517,7 @@ impl Project {
     /// The rename has happened: a branch in use stays current under its new name.
     fn renamed(&self, from: &SafeBranch, to: &SafeBranch) {
         if from.same_branch(&self.current_branch()) {
-            self.set_current_branch(to.clone());
+            self.point_at(to.clone());
         }
     }
 

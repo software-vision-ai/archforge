@@ -21,6 +21,7 @@ mod error;
 mod held;
 mod judge;
 mod model;
+mod outside;
 mod saving;
 mod sessions;
 mod time;
@@ -54,6 +55,9 @@ pub use judge::Looked;
 #[cfg(feature = "testing")]
 pub use judge::faults::{JudgingFault, fail_judging, judging_goes_well};
 pub use model::{EARLIER_MODELS, MOST_UNKNOWN_KINDS, ModelSchema};
+#[cfg(feature = "testing")]
+pub use outside::faults::{meanwhile, nothing_meanwhile};
+pub use outside::{Moment, Taken};
 pub use saving::{AfterFailure, Author, SaveFailure, Saved, is_version, shown_author};
 pub use time::timestamp;
 pub use versions::{BranchCounts, Version, VersionReader, Versions};
@@ -119,6 +123,8 @@ pub struct Project {
     unclear_rename: std::sync::Mutex<Option<(SafeBranch, SafeBranch)>>,
     /// A delete whose outcome could not be told, with the conversations only that branch held.
     unclear_delete: std::sync::Mutex<Option<(SafeBranch, Vec<archforge_mof::Uuid>)>>,
+    /// The state of the branch this project goes by, to notice a change from outside.
+    known: std::sync::Mutex<outside::Known>,
 }
 
 impl Project {
@@ -134,6 +140,7 @@ impl Project {
             branch: Default::default(),
             unclear_rename: Default::default(),
             unclear_delete: Default::default(),
+            known: Default::default(),
         }
     }
 

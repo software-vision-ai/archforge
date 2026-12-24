@@ -87,11 +87,12 @@ enum Job {
     /// is not or its generation has passed), in order with every other job; it answers through its
     /// own channel.
     Chat(PathBuf, u64, ChatJob),
-    /// Move a project to another branch; the generation is the project's when it was asked for.
-    Switch(PathBuf, SafeBranch, (u64, u64), Arc<JobWatch>, Sender<Result<Switched, SwitchError>>),
+    /// Move a project to another branch; the generation is the project's when it was asked for. The
+    /// state its first step read, whose rows go on screen, comes with it.
+    Switch(PathBuf, SafeBranch, (u64, u64), Arc<JobWatch>, Shown, Sender<Result<Switched, SwitchError>>),
     /// The first step of a switch: everything but the move. Generation and open instance as for
     /// [`Job::Switch`], whose watch keeps the switch under way until the writer is done with it.
-    CheckSwitch(PathBuf, SafeBranch, (u64, u64), Sender<Result<CheckedBranch, SwitchError>>),
+    CheckSwitch(PathBuf, SafeBranch, (u64, u64), Shown, Sender<Result<CheckedBranch, SwitchError>>),
     /// Make a branch at a version, or from current work when none is named; the generation and the
     /// open instance are the project's when it was asked for.
     CreateBranch(PathBuf, SafeBranch, Option<String>, u64, u64, Sender<Result<BranchCreated, CreateBranchError>>),
@@ -107,6 +108,10 @@ enum Job {
     /// see [`JobWatch`] for what it shares with those waiting.
     Restore(PathBuf, RestoreRequest, u64, u64, Arc<JobWatch>, Sender<Result<Restored, RestoreError>>),
 }
+
+/// The state of a branch as the first step of a switch read it, for the move to go by: the window shows
+/// the rows of that step, so what changes the branch between the two is a change from outside.
+type Shown = Arc<Mutex<Option<archforge_project::Taken>>>;
 
 /// What a job on the writer shares with the wait for it and with its read-back; held in the mark
 /// of a restore whose outcome is unknown, it also says which restore set that mark.
@@ -265,6 +270,7 @@ pub struct SwitchMove {
     target: SafeBranch,
     asked: (u64, u64),
     under_way: Arc<JobWatch>,
+    shown: Shown,
     limit: Duration,
 }
 
@@ -272,10 +278,10 @@ impl SwitchMove {
     /// The move as the window runs it: it hands the move to the writer within the limit and reads
     /// back an answer that did not come.
     pub fn into_job(self) -> ReplacementJob {
-        let SwitchMove { inner, path, target, asked, under_way, limit } = self;
+        let SwitchMove { inner, path, target, asked, under_way, shown, limit } = self;
         let run = {
             let (inner, path, target, under_way) = (inner.clone(), path.clone(), target.clone(), under_way.clone());
-            move || start_move(inner, path, target, asked, under_way, limit)
+            move || start_move(inner, path, target, asked, (under_way, shown), limit)
         };
         let read_back = move || Projects { inner }.read_back_switch(&path, target, under_way);
         ReplacementJob { run: Box::new(run), read_back: Box::new(read_back) }
@@ -285,7 +291,7 @@ impl SwitchMove {
     #[cfg(test)]
     pub fn run(self) -> Receiver<Result<Switched, SwitchError>> {
         let (tx, rx) = channel();
-        if let Err(e) = writer(&self.inner).send(Job::Switch(self.path, self.target, self.asked, self.under_way, tx.clone())) {
+        if let Err(e) = writer(&self.inner).send(Job::Switch(self.path, self.target, self.asked, self.under_way, self.shown, tx.clone())) {
             let _ = tx.send(Err(SwitchError::Failed(format!("the writer stopped: {e}"))));
         }
         rx
@@ -626,7 +632,7 @@ impl Projects {
     pub fn switch_branch(&self, project: &Path, target: SafeBranch) -> Receiver<Result<Switched, SwitchError>> {
         let (tx, rx) = channel();
         let asked = (generation_of(&self.inner, project), instance_of(&self.inner, project));
-        if let Err(e) = writer(&self.inner).send(Job::Switch(project.to_path_buf(), target, asked, Arc::new(JobWatch::default()), tx.clone())) {
+        if let Err(e) = writer(&self.inner).send(Job::Switch(project.to_path_buf(), target, asked, Arc::default(), Arc::default(), tx.clone())) {
             let _ = tx.send(Err(SwitchError::Failed(format!("the writer stopped: {e}"))));
         }
         rx
@@ -706,8 +712,9 @@ impl Projects {
             switches.insert(project.to_path_buf(), Arc::downgrade(&under_way));
         }
         let asked = (generation_of(&self.inner, project), instance_of(&self.inner, project));
-        let check = ask_for_check(self.inner.clone(), project.to_path_buf(), target.clone(), asked, limit);
-        let moving = SwitchMove { inner: self.inner.clone(), path: project.to_path_buf(), target, asked, under_way, limit };
+        let shown = Shown::default();
+        let check = ask_for_check(self.inner.clone(), project.to_path_buf(), target.clone(), asked, shown.clone(), limit);
+        let moving = SwitchMove { inner: self.inner.clone(), path: project.to_path_buf(), target, asked, under_way, shown, limit };
         Ok(SwitchSteps { check, moving })
     }
 
@@ -1709,15 +1716,15 @@ fn write_loop(inner: &Inner, rx: &Receiver<Job>) {
                     log::error!("a job on the conversations of {} failed", project.display());
                 }
             }
-            Some(Job::CheckSwitch(project, target, asked, reply)) => {
-                let _ = reply.send(check_switch(inner, &project, &target, asked, &mut waiting, &mut failed));
+            Some(Job::CheckSwitch(project, target, asked, shown, reply)) => {
+                let _ = reply.send(check_switch(inner, &project, &target, asked, &shown, &mut waiting, &mut failed));
             }
-            Some(Job::Switch(project, target, asked, under_way, reply)) => {
+            Some(Job::Switch(project, target, asked, under_way, shown, reply)) => {
                 if under_way.claim.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).is_err() {
                     // The wait gave up on it before it started: it must not run late.
                     continue;
                 }
-                let answer = switch(inner, &project, target, asked, &mut waiting, &mut failed);
+                let answer = switch(inner, &project, target, asked, &shown, &mut waiting, &mut failed);
                 under_way.finished.store(true, Ordering::SeqCst);
                 // Released before the answer, so whoever has the answer can ask again at once.
                 drop(under_way);
@@ -1817,17 +1824,19 @@ fn failed_write(inner: &Inner, target: &Path, e: String) {
 /// Moves `path` to `target`, on the writer, after everything [`checked_target`] does. Only then do
 /// the connections move, the change ledger start again and, last, the generation move: a job
 /// asked for before that last step has the old generation and is refused when the writer reaches
-/// it. A branch the project is on already, in any case, moves nothing.
+/// it. A branch the project is on already, in any case, moves nothing. The project goes by the state
+/// `shown`, as the first step left it.
 fn switch(
     inner: &Inner,
     path: &Path,
     target: SafeBranch,
     asked: (u64, u64),
+    shown: &Shown,
     waiting: &mut BTreeMap<PathBuf, Handed>,
     failed: &mut bool,
 ) -> Result<Switched, SwitchError> {
-    let moved = checked_target(inner, path, &target.clone(), asked, waiting, failed, |project, rows| {
-        project.move_to_branch(target);
+    let moved = checked_target(inner, path, &target.clone(), asked, waiting, failed, |project, (rows, taken)| {
+        project.move_to_branch(target, lock(shown).take().unwrap_or(taken));
         *lock(&inner.generations).entry(path.to_path_buf()).or_default() += 1;
         Ok(Switched::Moved(Arc::new(rows)))
     });
@@ -1837,17 +1846,19 @@ fn switch(
 /// The first step of a switch, on the writer: what [`checked_target`] does, and no move. The
 /// target's checks may upgrade its tables, which stays: the project stays on the branch it was on.
 /// A target holding diagrams of kinds no notation knows is refused before those checks, so it is
-/// not written.
+/// not written. What it read is left in `shown` for the move.
 fn check_switch(
     inner: &Inner,
     path: &Path,
     target: &SafeBranch,
     asked: (u64, u64),
+    shown: &Shown,
     waiting: &mut BTreeMap<PathBuf, Handed>,
     failed: &mut bool,
 ) -> Result<CheckedBranch, SwitchError> {
-    checked_target(inner, path, target, asked, waiting, failed, |project, rows| {
+    checked_target(inner, path, target, asked, waiting, failed, |project, (rows, taken)| {
         let unsaved = project.branch_has_unsaved(target).map_err(SwitchError::Checks)?;
+        *lock(shown) = Some(taken);
         Ok(CheckedBranch { rows: Arc::new(rows), unsaved })
     })
 }
@@ -1868,7 +1879,7 @@ fn checked_target<T>(
     (generation, instance): (u64, u64),
     waiting: &mut BTreeMap<PathBuf, Handed>,
     failed: &mut bool,
-    then: impl FnOnce(&Project, Rows) -> Result<T, SwitchError>,
+    then: impl FnOnce(&Project, (Rows, archforge_project::Taken)) -> Result<T, SwitchError>,
 ) -> Result<T, SwitchError> {
     if instance != instance_of(inner, path) {
         return Err(SwitchError::Reopened);
@@ -1891,12 +1902,12 @@ fn checked_target<T>(
     if let Err(e) = keep_conversations(inner, project) {
         log::warn!("the conversations of {} wait in their branch: {e}", path.display());
     }
-    let rows = project.check_branch(target, &schema).map_err(SwitchError::Checks)?;
+    let read = project.take_branch(target, &schema).map_err(SwitchError::Checks)?;
     #[cfg(test)]
     if let Some(step) = lock(&inner.before_move).take() {
         step();
     }
-    then(project, rows)
+    then(project, read)
 }
 
 /// Refuses a switch to `target` when it holds diagrams of kinds no notation knows, naming them as an
@@ -2105,6 +2116,7 @@ fn ask_for_check(
     path: PathBuf,
     target: SafeBranch,
     asked: (u64, u64),
+    shown: Shown,
     limit: Duration,
 ) -> Receiver<Result<CheckedBranch, SwitchError>> {
     let deadline = Instant::now() + limit;
@@ -2119,13 +2131,20 @@ fn ask_for_check(
         return check;
     }
     // Should the writer have stopped, the reply's sender goes with the job, and the wait ends.
-    let _ = writer(&inner).send(Job::CheckSwitch(path, target, asked, reply));
+    let _ = writer(&inner).send(Job::CheckSwitch(path, target, asked, shown, reply));
     check
 }
 
 /// Hands the move of a switch to the writer and returns its answer's channel at once, as a
 /// [`ReplacementJob`]'s callback must. The limit's clock starts first.
-fn start_move(inner: Arc<Inner>, path: PathBuf, target: SafeBranch, asked: (u64, u64), under_way: Arc<JobWatch>, limit: Duration) -> JobAnswer {
+fn start_move(
+    inner: Arc<Inner>,
+    path: PathBuf,
+    target: SafeBranch,
+    asked: (u64, u64),
+    (under_way, shown): (Arc<JobWatch>, Shown),
+    limit: Duration,
+) -> JobAnswer {
     let deadline = Instant::now() + limit;
     let language = archforge_ui_egui::i18n::language();
     let (answer, gives) = channel();
@@ -2145,7 +2164,7 @@ fn start_move(inner: Arc<Inner>, path: PathBuf, target: SafeBranch, asked: (u64,
         let _ = answer.send(Err(JobFailure::Failed(SwitchError::Failed(format!("the switch could not start: {e}")).words())));
         return gives;
     }
-    let _ = writer(&inner).send(Job::Switch(path, target, asked, under_way, reply));
+    let _ = writer(&inner).send(Job::Switch(path, target, asked, under_way, shown, reply));
     gives
 }
 
@@ -4829,10 +4848,10 @@ mod tests {
             lock(&host.inner.restore_faults).push(Fault::Reading(at, Box::new(step)));
             let read = read_back();
             reading.recv_timeout(Duration::from_secs(60)).expect("the read-back is under way");
-            lock(&host.inner.open)[0].move_to_branch(branch("elsewhere"));
+            lock(&host.inner.open)[0].set_current_branch(branch("elsewhere"));
             drop(go_on);
             assert!(read.recv_timeout(Duration::from_secs(60)).unwrap().is_err(), "at {at:?}");
-            lock(&host.inner.open)[0].move_to_branch(branch("main"));
+            lock(&host.inner.open)[0].set_current_branch(branch("main"));
             assert!(matches!(restore_of(host, &path, &version(host, 0)), Err(RestoreError::OutcomeUnknown)), "the mark stays");
         }
     }
@@ -5016,6 +5035,25 @@ mod tests {
         assert_eq!(there.unwrap(), CheckedBranch { rows: Arc::new(model("d")), unsaved: true });
     }
 
+    /// The window shows the rows of the check, so what changes the target between the check and the move is
+    /// a change from outside, though the move reads the target again.
+    #[test]
+    fn what_changes_the_target_between_the_two_steps_of_a_switch_is_noticed() {
+        let (sandbox, path) = branched();
+        let host = &sandbox.host;
+        for (to, changed) in [("elsewhere", false), ("main", true)] {
+            let (check, moving) = checked(host, &path, to);
+            check.unwrap();
+            if changed {
+                let by_hand = "INSERT INTO model_work VALUES (UNHEX(REPEAT('1', 32)))";
+                lock(&host.inner.open)[0].run_on_branch(to, by_hand).unwrap();
+            }
+            assert!(matches!(moved(moving), Ok(Switched::Moved(_))));
+            let said = lock(&host.inner.open)[0].check_outside();
+            assert_eq!(matches!(said, Err(archforge_project::Error::ChangedOutside)), changed, "{to}: {said:?}");
+        }
+    }
+
     /// The branch the project is on, in any case, is refused before anything is written: what
     /// waits is still unwritten by the job right behind the check, ahead of any timer.
     #[test]
@@ -5113,10 +5151,25 @@ mod tests {
         assert!(matches!(check.recv_timeout(Duration::from_secs(60)).unwrap(), Err(SwitchError::BranchChanged)));
         let (generation, instance) = (host.generation_of(&path), instance_of(&host.inner, &path));
         let (mut waiting, mut failed) = (BTreeMap::new(), false);
-        let stale = check_switch(&host.inner, &path, &branch("elsewhere"), (generation, instance.wrapping_sub(1)), &mut waiting, &mut failed);
+        let stale = check_switch(
+            &host.inner,
+            &path,
+            &branch("elsewhere"),
+            (generation, instance.wrapping_sub(1)),
+            &Shown::default(),
+            &mut waiting,
+            &mut failed,
+        );
         assert!(matches!(stale, Err(SwitchError::Reopened)), "{stale:?}");
-        let both =
-            check_switch(&host.inner, &path, &branch("elsewhere"), (generation.wrapping_sub(1), instance.wrapping_sub(1)), &mut waiting, &mut failed);
+        let both = check_switch(
+            &host.inner,
+            &path,
+            &branch("elsewhere"),
+            (generation.wrapping_sub(1), instance.wrapping_sub(1)),
+            &Shown::default(),
+            &mut waiting,
+            &mut failed,
+        );
         assert!(matches!(both, Err(SwitchError::Reopened)), "a close is the reason that outlasts the rest: {both:?}");
     }
 

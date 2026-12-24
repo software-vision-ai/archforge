@@ -29,6 +29,8 @@ mod crossed;
 mod judging;
 #[path = "saved_model/merging.rs"]
 mod merging;
+#[path = "saved_model/outside.rs"]
+mod outside;
 #[path = "saved_model/random.rs"]
 mod random;
 #[path = "saved_model/way_back.rs"]

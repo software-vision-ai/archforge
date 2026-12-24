@@ -30,6 +30,7 @@ use crate::VersionReader;
 use crate::branch_name::SafeBranch;
 use crate::chat::{head, is_chat_table, is_commit};
 use crate::held::{ForeignKey, Kept, OWNER};
+use crate::outside::Taken;
 use crate::saving::{AfterFailure, Author, SaveFailure, Saved, after_failed_commit, reply_lost};
 use crate::sessions::{Session, Sessions};
 use crate::writing::{BATCH, RowKey, Target};
@@ -68,13 +69,13 @@ pub const EARLIER_MODELS: &[&str] = &[
 /// The table that names every model table rows have gone to: one the project lacks is then lost,
 /// not unused, and the project is refused rather than read short (owner decision). A table first used
 /// since the last version leaves it when its last row goes, and is dropped.
-const IN_USE: &str = "model_tables";
+pub(crate) const IN_USE: &str = "model_tables";
 /// Its column.
 const IN_USE_COLUMNS: [(&str, &str); 1] = [("name", "VARCHAR(64) NOT NULL")];
 /// The temporary table, seen by its session alone, that shows what the database makes of a definition.
 const BESIDE: &str = "model_beside";
 /// The tables a project keeps of its model beside the metamodels' own.
-const OWN: [&str; 7] = [IN_USE, held::PARTS, held::CLAIMS, held::ORDER, held::ANCHORS, held::RESTS, held::WORK];
+pub(crate) const OWN: [&str; 7] = [IN_USE, held::PARTS, held::CLAIMS, held::ORDER, held::ANCHORS, held::RESTS, held::WORK];
 /// The most tables a project's database may hold for an upgrade to look at.
 pub(crate) const MAX_TABLES: usize = 4096;
 /// The columns of a list table beside the element whose list it is: the place in it, which one
@@ -437,9 +438,15 @@ impl Project {
     /// not name is taken away, and a foreign key that a merge dropped is put back, or the project is
     /// refused ([`Error::Dangling`]). A table under one of the model's names that is not as Archforge
     /// makes it is somebody else's: the project is refused as it is ([`Error::Damaged`]).
+    ///
+    /// From then on the project goes by what its branch holds now, to notice a change from outside: so the
+    /// rows for the screen are read after this, never before.
     pub fn prepare_model(&self, schema: &ModelSchema) -> Result<(), Error> {
         let branch = self.current_branch();
-        self.prepare_on(self.connection_to(&branch)?, &branch, schema).map(|_| ())
+        let mut c = self.prepare_on(self.connection_to(&branch)?, &branch, schema)?;
+        let taken = self.taken_on(&mut c, &branch, schema)?;
+        self.go_by(taken);
+        Ok(())
     }
 
     /// Refuses `branch` unless every merge it comes from is to be trusted and none is unfinished
@@ -522,9 +529,18 @@ impl Project {
     /// of their own. The current branch and every connection to it stay as they were, whatever the
     /// outcome.
     pub fn check_branch(&self, branch: &SafeBranch, schema: &ModelSchema) -> Result<Rows, Error> {
+        self.take_branch(branch, schema).map(|(rows, _)| rows)
+    }
+
+    /// [`Project::check_branch`], with the state its rows are of, for a move to `branch` that puts
+    /// exactly these rows on screen ([`Project::move_to_branch`]).
+    pub fn take_branch(&self, branch: &SafeBranch, schema: &ModelSchema) -> Result<(Rows, Taken), Error> {
         self.check_branch_settings(branch)?;
         let mut c = self.prepare_on(self.connection_to(branch)?, branch, schema)?;
-        self.version_reader().read_rows(&mut c, &mut *self.connection_to(branch)?, schema, None)
+        let taken = self.taken_on(&mut c, branch, schema)?;
+        let rows = self.version_reader().read_rows(&mut c, &mut *self.connection_to(branch)?, schema, None)?;
+        // A table was missing and is there now.
+        Ok((rows, taken.ok_or(Error::ChangedOutside)?))
     }
 
     /// What [`Project::check_branch`] checks first on `branch`, writing nothing: that it is there and
