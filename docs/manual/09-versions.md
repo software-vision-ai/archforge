@@ -691,7 +691,9 @@ is made while the project is open, and writes over it.
 
    The quotation marks keep spaces, and signs such as `$`, as they are, and `./` lets the name begin
    with a `-`. If the name has an apostrophe, type `'\''` in its place. In the Windows Command Prompt,
-   use double quotation marks: `cd "Commerce platform.archforge\project"`.
+   use double quotation marks: `cd "Commerce platform.archforge\project"`. It can still replace a part
+   between two `%`, as in `%NAME%`. For such a name, open the folder `project` in the File Explorer and
+   type `cmd` in the address bar.
 3. List the branches with `dolt branch`. A name with capitals, spaces or other signs, such as
    *Contact details*, shows there in another form, which starts with `af-text-`. If you can't tell
    which is which, rename the branch in Archforge first, to small letters, digits, `-` and `_`.
@@ -709,11 +711,11 @@ is made while the project is open, and writes over it.
 
 What two branches added to the same list, such as two classes in one package, is there from both.
 Some lists mean something only as a whole: the parameters of an operation, the values of an ER enum
-type, or the columns of a key. The two branches may not change such a list in different ways. The very
-same change on both, such as the same new value of an ER enum type, merges. Where they changed such a
-list, or anything else, in different ways, or where one removed what the other uses, Dolt says that
-there are conflicts or constraint violations and stops. Give the merge up, and both branches are as
-they were:
+type, or the columns of a key. The two branches may not change such a list in different ways. If both
+add the same value to an ER enum type, that merges. If both add the same parameter to an operation, it
+doesn't, because Dolt takes it for two. Where they changed such a list, or anything else, in different
+ways, or where one removed what the other uses, Dolt says that there are conflicts or constraint
+violations and stops. Give the merge up, and both branches are as they were:
 
 ```sh
 dolt --branch=main merge --abort
@@ -848,7 +850,8 @@ them. To keep all that, do this before the commands of the message, with your br
    dolt branch later main
    ```
 
-   Now run the commands of the message.
+   **Stop when Dolt reports an error:** without the new branch, going on would lose it all. Otherwise run
+   the commands of the message now.
 3. Archforge can't open the branch `later`, because the bad merge is in it. Look at each version the
    message names, by its own name in both places:
 
@@ -862,6 +865,9 @@ them. To keep all that, do this before the commands of the message, with your br
    ```sh
    dolt log main..later
    ```
+
+   The message doesn't name conversations. In this list they are the versions by *Archforge chat*, with
+   their titles. Look at them in the same way.
 
    Look at the work that was unsaved like this:
 
@@ -888,7 +894,8 @@ It comes after a merge beside work that was saved with `dolt commit`. In rare ca
 a merge beside unsaved work, where branches had been merged back and forth before.
 
 Nothing is lost yet, but the message doesn't say whether there is unsaved work, and going back deletes
-it. So keep everything first, whatever you think is there. Do this with your branch in place of `main`:
+it. So keep everything first, whatever you think is there. Close the project, if it is open on another
+branch. Then do this with your branch in place of `main`:
 
 1. Make a version of everything that isn't committed, conversations included:
 
@@ -899,12 +906,14 @@ it. So keep everything first, whatever you think is there. Do this with your bra
    **Go on only when Dolt shows the new version, or says *no changes added to commit*.** After any other
    answer, for example because Dolt has no user name yet, step 4 would delete the unsaved work. Put
    right what it says, and run the command again.
-2. Make a branch of it all. If there is a branch `later` already, take another name:
+2. Make a branch of it all. If there is a branch `later` already, take another name, here and in the
+   steps after this one:
 
    ```sh
    dolt branch later main
    ```
 
+   **Stop when Dolt reports an error:** without the new branch, step 4 would delete everything.
 3. Look up the last merge. The first version after *Merge:* is the one before it:
 
    ```sh
@@ -917,12 +926,20 @@ it. So keep everything first, whatever you think is there. Do this with your bra
    dolt --branch=main reset --hard g21cja8iapo85h4g84era8njvjuudaon
    ```
 
-5. Open the project. If it shows the same message, do steps 3 and 4 again, for the merge before.
+5. Open the project. If it opens on another branch, such as `main`, switch to yours: only then do you
+   see whether the message is gone. If it isn't, close the project and do steps 3 and 4 again, for the
+   merge before.
+
+   If your own last version is missing there, the merge had only moved your branch forward, and step 4
+   went back to the other person's version. Yours is in the list of step 6. Do step 7 before step 6 then,
+   with the name of that version in place of the other branch. Don't merge `later` itself, because the
+   merge you took back is in it.
 6. Everything your branch had is on the branch `later`, and `dolt log main..later` lists the versions
    that are only there. Make again what is missing now, as steps 3 to 5 of
    [Keep what came after the merge](#keep-what-came-after-the-merge) say, and save a version in
    Archforge.
-7. Merge again. Dolt now says what stands in the way.
+7. Close the project and merge again. Dolt now says what stands in the way. Your own last version can
+   go through without a word.
 
 ### When a branch's merges can't be checked
 
