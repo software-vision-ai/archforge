@@ -2,13 +2,14 @@
 //! nothing is written over it (AR-1028).
 //!
 //! The project goes by one state of its branch ([`Known`]): what the model's tables held when it last
-//! read them for the screen or wrote them, and which version was the newest then. Dolt keeps a hash of
-//! what each table holds, so a state is compared by those alone ([`Prints`]). They are the same again
-//! after an edit and its undo, and neither a conversation nor a new version of the same work changes
-//! them. The settings, the conversations and the newest version are not compared.
+//! read them for the screen or wrote them. Dolt keeps a hash of what each table holds, so a state is
+//! compared by those alone ([`Prints`]). They are the same again after an edit and its undo, when nothing
+//! was unsaved before, and neither a conversation nor a new version of the same work changes them. The
+//! settings, the conversations and the newest version are not compared.
 //!
-//! The version it remembers with that is one proven to hold the work of then, or an earlier one
-//! ([`Project::proven`]): what is not saved may have undone what a newer version has.
+//! Beside it the project remembers a version proven to hold the work of then or an earlier state of it
+//! ([`Project::proven`]). The newest one is not always that: what is not saved may have taken back what
+//! somebody put into it.
 //!
 //! Every write looks first, in its own transaction, which sees the database as it was when it began.
 //! What changes after that Dolt compares itself, row by row, when the transaction is committed, and the

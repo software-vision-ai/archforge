@@ -116,9 +116,9 @@ beside a merge, so reading the model looks at every reference itself, whether it
 While a project is open, something else can change its database: a merge over the server, a version made
 by hand, a changed row. Archforge writes nothing over it (AR-1028, `src/outside.rs`). The project goes by
 one state of its branch: Dolt's hash of what each table of the model holds, those `model_tables` names and
-the seven of Archforge's own, and which version was the newest at the last look that passed. It takes a
-state over only with the rows that go on screen, in `open_model` and `move_to_branch`, and after its own
-writes. Every write, every save and Don't save looks first, in its own transaction, and answers
+the seven of Archforge's own, and the last version proven to hold the work, by a save that made it or a
+look that found nothing unsaved. It takes a state over only with the rows that go on screen, in
+`open_model` and `move_to_branch`, and after its own writes. Every write, every save and Don't save looks first, in its own transaction, and answers
 `Error::ChangedOutside` when the branch holds anything else or a merge is not finished. So do a new
 conversation, a question and a repeated question. Conversations, the settings and the newest version are
 not compared. So the rows for the screen are read after `prepare_model`, never before, as `open_model`

@@ -16,9 +16,10 @@ screen, **New branch…** keeps it, and a merge of the two branches has both. Ma
 - CO-5: **Close without writing** and opening again shows what is stored, the change among it, and not
   the last edit.
 - CO-6: a merge that is begun and not finished counts as well. The branch opens again once it is given up.
-- CO-7: while saving is stopped, a switch and **Start a branch here…** with unsaved work are refused with
-  the same words, without the question that says the work stays there. So is a question in Chat, which
-  stays in its field. Quitting asks as closing does, also after an undo back to the last save.
+- CO-7: while saving is stopped, a switch with unsaved work is refused with the same words, without the
+  question that says the work stays there. **Start a branch here…** makes the branch and stays here with
+  those words. A question in Chat stays in its field, with "Not sent, because the project was changed outside
+  Archforge." Quitting asks as closing does, also after an undo back to the last save.
 
 ## How to get to it (user POV)
 

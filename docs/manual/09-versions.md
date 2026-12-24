@@ -53,7 +53,9 @@ are there when you open the project again, and the status bar says *Unsaved chan
 just before the stop, and not yet written, is lost. If a write fails, the status bar says *Changes
 could not be written to the project*, and Archforge tries again with your next change or save. If
 you close the project then and choose **Save**, Archforge says why it could not write your changes
-and asks whether to keep the project open or close it without writing them. It also stops writing when
+and asks whether to keep the project open or close it without writing them. When you quit with nothing
+unsaved, Archforge waits up to ten seconds for what is still being written, such as an undo, and asks the
+same if it isn't written by then. It also stops writing when
 [something else changed the project](#when-the-project-is-changed-while-it-is-open).
 
 What autosave writes is not a version. When you close a project with unsaved changes, Archforge asks
@@ -589,7 +591,9 @@ with `main`.
 header, there even while the section is folded, with **Versions ▸ New branch…**, or with **New
 branch…** at the foot of the version chip's list (↓ past the last row reaches it). The new branch
 starts with everything you have now, unsaved changes included, and the branch you are on keeps them
-too.
+too. Only what Archforge could not write there, as
+[something else changed the project](#when-the-project-is-changed-while-it-is-open), is on the new
+branch alone.
 
 **Start a branch here…** makes a branch from an earlier version instead. It is in a version's
 details, and it is the branch button beside **Back to current work** in the banner while a version
@@ -735,11 +739,12 @@ up keeps the branch from opening:
 > dolt --branch=main merge --abort
 > ```
 
-**Merging a branch back takes conversations away.** The Chat conversations that were in the target when
-the branch was made are gone from it after the merge. Those that began later stay. If one that goes
-went on after the branch was made, or after
-[a change from outside](#when-the-project-is-changed-while-it-is-open), Dolt reports a conflict, and
-the merge has to be given up.
+**Merging a branch back takes conversations away.** The Chat conversations in the version the branch
+started from are gone from the target after the merge. **New branch…** starts from the newest version, or
+from the last one before
+[a change from outside](#when-the-project-is-changed-while-it-is-open), and **Start a branch here…** from
+the version you chose. Conversations that began later stay. If one that goes went on after that version,
+Dolt can report a conflict, and then the merge has to be given up.
 
 ### What happens to unsaved work
 
@@ -780,11 +785,14 @@ the change. Your work stays on screen, and the status bar says:
 > Archforge stopped saving, because the project was changed outside it. New branch… keeps your work.
 > To go on with the changed project, close it and open it again.
 
-Your changes are not written from then on. **Save**, **Restore this version…**, **Don't save** and a
-question in Chat are refused with the same words, and so are **Switch** and **Start a branch here…**
-while you have unsaved changes. The question stays in its field. With nothing to save, **Save** does
-nothing and doesn't look. If the change is taken back, Archforge goes on by itself with your next change
-or save.
+Your changes are not written from then on. **Save**, **Restore this version…** and **Don't save** are
+refused with the same words, and so is **Switch** while you have unsaved changes. **Start a branch here…**
+still makes the branch, but while you have unsaved changes you stay where you are. With nothing to save,
+**Save** does nothing. If the change is taken back, Archforge goes on by itself with your next change or
+save.
+
+Chat doesn't send a question then. It stays in its field, and Chat says *Not sent, because the project was
+changed outside Archforge. Copy your question before you close the project.*
 
 A merge that somebody began and has not finished counts as a change too. An answer in Chat that was
 already being written goes on, but it is kept in a version only once that merge is finished. **If the
@@ -795,7 +803,9 @@ as it is on screen, and Archforge goes there. *It starts from your work here in 
 you leave stays as it was changed outside Archforge.
 
 **To go on with the changed project,** close it, choose **Close without writing**, and open it again.
-What you changed and Archforge had not written yet is lost.
+Everything that Archforge had not written yet is lost, also a question still in its field. Archforge
+offers **Close without writing** only when something in the model is unsaved or could not be written.
+Otherwise the project closes without asking.
 
 **To have both,** merge the two branches. Here the change is on `main`, and your work goes to a new
 branch `my-work`:
@@ -811,7 +821,7 @@ branch `my-work`:
    dolt --branch=main merge -m "Merged my-work" my-work
    ```
 
-4. Open the project again. `main` has both.
+4. Open the project again, and switch to `main` if it opens on `my-work`. `main` has both.
 
 Where the change and your work changed the same thing in different ways, Dolt reports a conflict, as
 for any merge. The same happens with an element that was in no version yet, if it was changed on both
