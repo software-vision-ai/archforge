@@ -500,6 +500,8 @@ struct SavingHost {
     outside: std::sync::atomic::AtomicBool,
     /// Whether work handed over waits to be written.
     waits: std::sync::atomic::AtomicBool,
+    /// The one project these three are said of; every one without it.
+    written_to: std::sync::Mutex<Option<std::path::PathBuf>>,
     descriptions: std::sync::Mutex<Vec<Option<String>>>,
     saved_by: std::sync::Mutex<Vec<crate::SavedBy>>,
     opens: std::sync::Mutex<Vec<(std::path::PathBuf, std::sync::mpsc::Sender<Result<crate::Opened, crate::CreateError>>)>>,
@@ -702,7 +704,10 @@ impl crate::ProjectHost for SavingHost {
     }
 
     /// Something waits, and the write failed, when the test says so.
-    fn writing(&self, _project: &std::path::Path) -> crate::Writing {
+    fn writing(&self, project: &std::path::Path) -> crate::Writing {
+        if self.written_to.lock().unwrap().as_ref().is_some_and(|one| one != project) {
+            return crate::Writing::default();
+        }
         let outside = self.outside.load(std::sync::atomic::Ordering::SeqCst).then_some(crate::WriteError::ChangedOutside);
         let pending = self.waits.load(std::sync::atomic::Ordering::SeqCst);
         crate::Writing { pending, error: outside.or_else(|| self.write_error.lock().unwrap().clone().map(crate::WriteError::Failed)) }

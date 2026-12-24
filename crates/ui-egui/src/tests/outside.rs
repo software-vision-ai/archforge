@@ -551,3 +551,183 @@ fn a_switch_and_a_restore_stopped_by_it_say_so() {
         assert!(h.state().save_error.is_none() && told(&mut h) == format!("{STOPPED} {NEXT}"), "{theme:?}");
     });
 }
+
+/// How a quit begins; the last is asked for while a hold runs, and waits for it.
+type Quit = (&'static str, fn(&mut Harness<'static, Shell>, &SavingHost));
+const QUITS: [Quit; 4] = [
+    ("the menu", |h, _| crate::actions::run(h.state_mut(), crate::actions::QUIT)),
+    ("its key", |h, _| key(h, egui::Key::Q, egui::Modifiers::MAC_CMD.plus(egui::Modifiers::COMMAND))),
+    ("the close button", |h, _| h.input_mut().viewports.entry(egui::ViewportId::ROOT).or_default().events.push(egui::ViewportEvent::Close)),
+    ("a quit that waited for a hold", |h, host| through_hold(h, host, Shell::request_quit, Shell::end_hold)),
+];
+
+/// A project whose work was undone, which leaves nothing unsaved, and the undo still on its way to it: shown, or
+/// behind another one that has everything. The clock stands at the number given back until the test moves it.
+fn undone(theme: ThemeKind, behind: bool) -> (Harness<'static, Shell>, std::sync::Arc<SavingHost>, std::sync::Arc<std::sync::atomic::AtomicU64>) {
+    let (mut h, host, _) = work_and_earlier();
+    h.state_mut().state.theme = theme;
+    let now = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(1_000));
+    let clock = now.clone();
+    h.state_mut().services.clock = Some(std::sync::Arc::new(move || crate::chat_words::Clock { now: clock.load(SeqCst), offset: None }));
+    h.state_mut().session.as_mut().unwrap().undo().unwrap();
+    *host.written_to.lock().unwrap() = Some(COMMERCE.into());
+    host.waits.store(true, SeqCst);
+    h.run_steps(2);
+    if behind {
+        h.state_mut().open_project(crate::Opened { name: "Library".into(), path: LIBRARY.into(), ..Default::default() });
+        h.run_steps(3);
+    }
+    assert!(!h.state().tab_unsaved(0));
+    (h, host, now)
+}
+const LIBRARY: &str = "/tmp/Library.archforge";
+
+/// Neither has quitting gone ahead, nor is there a question: it waits, and looks again soon.
+#[track_caller]
+fn waits(h: &Harness<'static, Shell>, what: &str) {
+    assert!(h.state().quitting() && !h.state().quit_confirmed() && h.state().ask.is_none(), "{what}: {:?}", h.state().ask);
+    let again = h.output().viewport_output[&egui::ViewportId::ROOT].repaint_delay;
+    assert!(again <= std::time::Duration::from_millis(100), "{what}: the next look is in {again:?}");
+}
+
+/// The question that quitting has about the project at `path`, which shows with it, for `why`.
+#[track_caller]
+fn cannot_write(h: &Harness<'static, Shell>, why: &str, what: &str) {
+    assert_eq!(h.state().ask, Some(Ask::CannotWrite { path: COMMERCE.into(), why: why.into() }), "{what}");
+    assert!(h.state().project.as_ref().unwrap().path.ends_with(COMMERCE) && !h.state().quit_confirmed(), "{what}");
+}
+
+/// Quitting waits for what is on its way to a project, though nothing in it is unsaved, and asks nothing once it is
+/// there. When it cannot be written, or takes too long, quitting asks, for whatever reason that is.
+#[test]
+fn quitting_waits_for_an_undo_on_its_way_and_asks_when_it_does_not_arrive() {
+    in_both_appearances(|theme| {
+        for ((way, quit), behind) in QUITS.into_iter().flat_map(|q| [(q, false), (q, true)]) {
+            let what = format!("{theme:?}, {way}, behind another project: {behind}");
+            let quitting = || {
+                let (mut h, host, now) = undone(theme, behind);
+                quit(&mut h, &host);
+                h.run_steps(3);
+                waits(&h, &what);
+                (h, host, now)
+            };
+            let (mut h, host, _) = quitting();
+            host.waits.store(false, SeqCst);
+            h.run_steps(2);
+            assert!(h.state().quit_confirmed() && !h.state().quitting() && h.state().ask.is_none(), "{what}: written");
+
+            for outside in [true, false] {
+                let (mut h, host, _) = quitting();
+                host.outside.store(outside, SeqCst);
+                *host.write_error.lock().unwrap() = Some("The server is gone.".into());
+                h.run_steps(3);
+                let why = if outside { format!("{STOPPED} {NEXT}") } else { "The server is gone.".into() };
+                cannot_write(&h, &why, &what);
+                assert!(outside || painted_has(&h, &why), "{what}: {:?}", painted(&h));
+                click_id(&mut h, "close-ask.keep");
+                h.run_steps(3);
+                assert!(!h.state().quitting() && !h.state().quit_confirmed() && h.state().ask.is_none(), "{what}: it stays open");
+            }
+
+            let (mut h, host, now) = quitting();
+            now.fetch_add(9, SeqCst);
+            h.run_steps(2);
+            waits(&h, &what);
+            now.fetch_add(1, SeqCst);
+            h.run_steps(2);
+            cannot_write(&h, "Writing them takes longer than 10 seconds.", &what);
+            for button in ["close-ask.close-anyway", "close-ask.confirm"] {
+                click_id(&mut h, button);
+                h.run_steps(2);
+            }
+            host.closings.lock().unwrap().pop().unwrap().send(Ok(())).unwrap();
+            h.run_steps(4);
+            assert!(h.state().quit_confirmed() && h.state().ask.is_none(), "{what}: a writer that never answers does not stop it for good");
+        }
+    });
+}
+
+/// Every project is looked at anew after each answer: one that cannot be written, or gets work, while quitting asks
+/// about another one is asked about next.
+#[test]
+fn quitting_asks_about_a_project_that_changes_during_another_question() {
+    in_both_appearances(|theme| {
+        for refused in [true, false] {
+            let what = format!("{theme:?}, refused: {refused}");
+            let (mut h, host, _) = undone(theme, true);
+            host.waits.store(refused, SeqCst);
+            add_schema(&mut h, "books");
+            h.state_mut().request_quit();
+            h.run_steps(3);
+            assert_eq!(h.state().ask, asked_unsaved(LIBRARY), "{what}");
+            if refused {
+                host.outside.store(true, SeqCst);
+            } else {
+                let work = h.state_mut().tabs[0].parked.as_mut().unwrap().session.as_mut().unwrap();
+                work.execute("sketch.package.add", &serde_json::json!({ "name": "later" })).unwrap();
+            }
+            click_id(&mut h, "close-ask.discard");
+            h.run_steps(2);
+            host.closings.lock().unwrap().pop().unwrap().send(Ok(())).unwrap();
+            h.run_steps(4);
+            if refused {
+                cannot_write(&h, &format!("{STOPPED} {NEXT}"), &what);
+            } else {
+                assert_eq!(h.state().ask, asked_unsaved(COMMERCE), "{what}");
+            }
+        }
+    });
+}
+
+/// A quit that waited for a hold that failed says that first. What is on its way is waited for after that.
+#[test]
+fn quitting_after_a_failed_hold_still_says_so_first() {
+    in_both_appearances(|theme| {
+        let (mut h, host, _) = undone(theme, false);
+        through_hold(&mut h, &host, Shell::request_quit, Shell::fail_hold);
+        assert!(matches!(h.state().ask, Some(Ask::HoldFailed { .. })), "{theme:?}: {:?}", h.state().ask);
+        click_id(&mut h, "close-ask.go-on");
+        h.run_steps(3);
+        waits(&h, &format!("{theme:?}"));
+        host.waits.store(false, SeqCst);
+        h.run_steps(2);
+        assert!(h.state().quit_confirmed(), "{theme:?}");
+    });
+}
+
+/// A closing that is refused while another project is held, with a quit waiting for the same hold: quitting hands
+/// over what that project may be without first, whichever of the two came first.
+#[test]
+fn quitting_hands_over_what_a_refused_closing_may_have_dropped() {
+    in_both_appearances(|theme| {
+        for quit_first in [true, false] {
+            let what = format!("{theme:?}, the quit first: {quit_first}");
+            let (mut h, host, _) = undone(theme, true);
+            host.waits.store(false, SeqCst);
+            h.state_mut().close_tab(0);
+            h.run_steps(2);
+            let of = || host.written.lock().unwrap().iter().filter(|w| w.0.ends_with(COMMERCE)).count();
+            let before = of();
+            h.state_mut().begin_hold().unwrap();
+            let quit = |h: &mut Harness<'static, Shell>| {
+                h.state_mut().request_quit();
+                h.run_steps(2);
+            };
+            if quit_first {
+                quit(&mut h);
+            }
+            host.closings.lock().unwrap().pop().unwrap().send(Err("why".into())).unwrap();
+            h.run_steps(2);
+            if !quit_first {
+                quit(&mut h);
+            }
+            assert_eq!((of(), h.state().quit_confirmed()), (before, false), "{what}");
+            // The host tells of it from the moment it has it.
+            host.waits.store(true, SeqCst);
+            h.state_mut().end_hold();
+            h.run_steps(4);
+            assert_eq!(of(), before + 1, "{what}");
+            waits(&h, &what);
+        }
+    });
+}

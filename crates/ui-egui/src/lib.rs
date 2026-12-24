@@ -618,6 +618,10 @@ type Saving = (std::sync::mpsc::Receiver<Result<Saved, SaveError>>, u64, u64);
 /// How many finished saves the shell remembers for the agent asking how its save went.
 const SAVES_KEPT: usize = 16;
 
+/// The most seconds that quitting waits for the host to write what is on its way to a project. The host's own
+/// closing waits as long.
+const WRITER_WAIT: u64 = 10;
+
 /// How a save asked for by its ticket stands.
 #[derive(Clone, Debug, PartialEq)]
 pub enum SaveState {
@@ -1016,14 +1020,15 @@ pub struct Shell {
     /// Why there is no Dolt Archforge can use, in the host's words, while there is none: Home
     /// says so, with the way to install it.
     pub dolt_missing: Option<String>,
-    /// Closing and quitting with unsaved changes: the question open, the projects quitting
-    /// still asks about, the save a closing waits for (its project and ticket), and whether
-    /// quitting was answered for every project, so the window may close.
+    /// Closing and quitting with unsaved changes: the question open, whether quitting is under way
+    /// and since when it waits for the host's writer, the save a closing waits for (its project and
+    /// ticket), and whether quitting was answered for every project, so the window may close.
     pub ask: Option<close_ask::Ask>,
     /// File → Generate…'s handoff to an agent, while it is open.
     pub generate: Option<generate::Generate>,
     pub version_list: version_chip::List,
-    quitting: Option<Vec<std::path::PathBuf>>,
+    quitting: bool,
+    quit_waits: Option<u64>,
     close_after_save: Vec<(std::path::PathBuf, u64)>,
     quit_confirmed: bool,
     /// Why the last save or the last opening failed, for the status bar and Home.
@@ -1156,7 +1161,8 @@ impl Shell {
             dolt_missing: None,
             ask: None,
             generate: None,
-            quitting: None,
+            quitting: false,
+            quit_waits: None,
             close_after_save: Vec::new(),
             quit_confirmed: false,
             save_error: None,
@@ -1289,15 +1295,34 @@ impl Shell {
     /// not saving are both refused then, so neither is offered.
     fn stopped_outside(&self, i: usize) -> Option<close_ask::Ask> {
         let path = &self.tabs.get(i)?.path;
-        let Writing { pending, error } = self.services.projects.as_ref()?.writing(path);
+        let Writing { pending, error } = self.writing(i);
         let why = error.filter(|e| *e == WriteError::ChangedOutside && (pending || self.tab_unsaved(i)))?.words();
         Some(close_ask::Ask::CannotWrite { path: path.clone(), why })
     }
 
-    /// Whether tab `i` is not left without a question: its project holds changes not yet saved, or work of it
-    /// waits as something else changed the project, which an undo back to the last save does too.
-    pub(crate) fn leaves_work(&self, i: usize) -> bool {
-        self.tab_unsaved(i) || self.stopped_outside(i).is_some()
+    /// Whether quitting now would leave work of tab `i` behind: its project holds changes not yet saved, or the
+    /// host has something of it that it has not written, as after an undo back to the last save.
+    fn leaves_work(&self, i: usize) -> bool {
+        self.tab_unsaved(i) || self.writing(i).pending
+    }
+
+    /// The question that quitting has about the work of tab `i`. None while there is no such work, or all of it
+    /// is on its way to the project.
+    fn quit_question(&self, i: usize) -> Option<close_ask::Ask> {
+        let path = self.tabs.get(i)?.path.clone();
+        if let Some(ask) = self.stopped_outside(i) {
+            return Some(ask);
+        }
+        if self.tab_unsaved(i) {
+            return Some(close_ask::Ask::Unsaved { path });
+        }
+        let Writing { pending, error } = self.writing(i);
+        error.filter(|_| pending).map(|e| close_ask::Ask::CannotWrite { path, why: e.words() })
+    }
+
+    /// What the host says of its writing to tab `i`'s project.
+    fn writing(&self, i: usize) -> Writing {
+        self.services.projects.as_ref().zip(self.tabs.get(i)).map(|(host, tab)| host.writing(&tab.path)).unwrap_or_default()
     }
 
     /// Whether tab `i`'s project holds changes not yet saved, text typed that it doesn't have yet
@@ -1372,7 +1397,7 @@ impl Shell {
             self.close_after_save.push((path, self.save_ticket));
         } else if let Some(why) = self.save_error.clone() {
             // The save could not start: quitting stops, and the question says why.
-            self.quitting = None;
+            self.quitting = false;
             self.ask = Some(close_ask::Ask::CannotWrite { path, why });
         } else {
             self.close_tab_now(i);
@@ -1410,8 +1435,8 @@ impl Shell {
         }
     }
 
-    /// Quitting: asks about each project left with work ([`Shell::leaves_work`]) in turn, then lets the window close.
-    /// The description being typed is written first; one refused counts as unsaved.
+    /// Quitting: asks about each project whose work it would leave behind in turn, then lets the window close
+    /// ([`Shell::continue_quit`]). The description being typed is written first; one refused counts as unsaved.
     fn start_quit(&mut self, ctx: &egui::Context) {
         if self.remember(hold::Waiting::Quit) {
             // Held until closed: the closing's question comes first, and the quit follows it.
@@ -1424,35 +1449,46 @@ impl Shell {
         if self.active.is_some() {
             panels::commit_description(self);
         }
-        let unsaved: Vec<std::path::PathBuf> = (0..self.tabs.len()).filter(|i| self.leaves_work(*i)).map(|i| self.tabs[i].path.clone()).collect();
-        if unsaved.is_empty() {
-            self.confirm_quit(ctx);
-        } else {
-            self.quitting = Some(unsaved);
-        }
+        (self.quitting, self.quit_waits) = (true, None);
+        self.continue_quit(ctx);
     }
 
-    /// The next step of quitting, once the last question is answered and its closing or save is
-    /// done: the next project to ask about, or the window closing.
+    /// The next step of quitting, once the last question is answered and its closing or save is done: the next
+    /// project to ask about, or the window closing. Every project is looked at anew each time, as one may get
+    /// work, or fail to be written, while another is asked about. Work on its way to a project that is saved
+    /// needs no question: it is waited for, [`WRITER_WAIT`] at most.
     fn continue_quit(&mut self, ctx: &egui::Context) {
-        if self.is_held() || self.ask.is_some() || !self.close_after_save.is_empty() || self.tabs.iter().any(|t| t.closing.is_some()) {
+        let busy = self.is_held() || self.ask.is_some() || !self.close_after_save.is_empty() || self.tabs.iter().any(|t| t.closing.is_some());
+        if !self.quitting || busy {
             return;
         }
-        let Some(mut queue) = self.quitting.take() else { return };
-        queue.retain(|p| self.tab_of(p).is_some_and(|i| self.leaves_work(i)));
-        match queue.first().cloned() {
-            Some(path) => {
-                let tab = self.tab_of(&path);
-                if let Some(i) = tab
-                    && self.active != Some(i)
-                {
-                    self.activate(i);
-                }
-                self.ask = Some(tab.and_then(|i| self.stopped_outside(i)).unwrap_or(close_ask::Ask::Unsaved { path }));
-                self.quitting = Some(queue);
-            }
-            None => self.confirm_quit(ctx),
+        // What the host has not been handed yet it cannot tell of.
+        self.write_changes();
+        for i in 0..self.tabs.len() {
+            // A text that keeps it from going counts as unsaved.
+            let _ = self.hand_over_parked(i);
         }
+        let left: Vec<usize> = (0..self.tabs.len()).filter(|i| self.leaves_work(*i)).collect();
+        let Some(first) = left.first().copied() else {
+            self.quitting = false;
+            return self.confirm_quit(ctx);
+        };
+        let (i, ask) = match left.into_iter().find_map(|i| self.quit_question(i).map(|ask| (i, ask))) {
+            Some(question) => question,
+            None => {
+                let now = chat_panel::clock(self).now;
+                if now.saturating_sub(*self.quit_waits.get_or_insert(now)) < WRITER_WAIT {
+                    return ctx.request_repaint_after(std::time::Duration::from_millis(100));
+                }
+                let why = i18n::fmt(&i18n::tr("Writing them takes longer than {n} seconds."), &[("n", &WRITER_WAIT.to_string())]);
+                (first, close_ask::Ask::CannotWrite { path: self.tabs[first].path.clone(), why })
+            }
+        };
+        self.quit_waits = None;
+        if self.active != Some(i) {
+            self.activate(i);
+        }
+        self.ask = Some(ask);
     }
 
     /// Quitting goes ahead: the window closes, and a folder pick still waiting is let go, so an
@@ -1468,9 +1504,7 @@ impl Shell {
     /// projects. A folder pick's answer waits meanwhile, for what the quit comes to (AR-759).
     fn quit_asked(&self) -> bool {
         use actions::{Closing, Then};
-        matches!(self.edit.closing, Some(Closing::Asked(Then::Quit) | Closing::LetGo(Then::Quit)))
-            || self.holding.quit_waits()
-            || self.quitting.is_some()
+        matches!(self.edit.closing, Some(Closing::Asked(Then::Quit) | Closing::LetGo(Then::Quit))) || self.holding.quit_waits() || self.quitting
     }
 
     /// Whether quitting was answered for every unsaved project, so the window closes.
@@ -1478,14 +1512,14 @@ impl Shell {
         self.quit_confirmed
     }
 
-    /// Whether quitting is under way, asking about unsaved projects.
+    /// Whether quitting is under way, asking about projects or waiting for what is on its way to them.
     pub fn quitting(&self) -> bool {
-        self.quitting.is_some()
+        self.quitting
     }
 
     /// Stops quitting: Cancel on its question, or a save that failed.
     pub(crate) fn cancel_quit(&mut self) {
-        self.quitting = None;
+        self.quitting = false;
     }
 
     /// Closes tab `i`'s project without asking: its last changes are handed over and written, then
@@ -1514,13 +1548,13 @@ impl Shell {
             // refusal shown in Properties and on the tab.
             if panels::commit_description(self) {
                 self.tabs[i].close_error = self.panels.notice.clone().map(CloseError::Said);
-                self.quitting = None;
+                self.quitting = false;
                 return;
             }
             // A value still in a notation's field keeps it open too, its reason under the field.
             if self.session.as_ref().is_some_and(|s| self.notation_states.unkept(s.doc())) {
                 self.tabs[i].close_error = Some(CloseError::ValueUnkept);
-                self.quitting = None;
+                self.quitting = false;
                 return;
             }
             self.write_changes();
@@ -2239,16 +2273,16 @@ impl Shell {
             match (&outcome, self.tab_of(&path)) {
                 // Asking again would only save again: the tab stays, saying what keeps it open.
                 (SaveState::Saved(_), Some(i)) if self.only_value_unkept(i) => {
-                    self.quitting = None;
+                    self.quitting = false;
                     self.close_tab_now(i);
                 }
                 (SaveState::Saved(_), Some(i)) if self.tab_unsaved(i) => self.ask = Some(close_ask::Ask::Unsaved { path }),
                 (SaveState::Saved(_), Some(i)) => self.close_tab_now(i),
                 (SaveState::Failed(why), Some(_)) if unwritten => {
-                    self.quitting = None;
+                    self.quitting = false;
                     self.ask = Some(close_ask::Ask::CannotWrite { path, why: why.clone() });
                 }
-                _ => self.quitting = None,
+                _ => self.quitting = false,
             }
         }
         if self.saves.len() == SAVES_KEPT {
@@ -2430,7 +2464,7 @@ impl Shell {
         if closing_window && !self.quit_confirmed {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
         }
-        if (std::mem::take(&mut self.quit_requested) || closing_window) && !self.quit_confirmed && self.quitting.is_none() && self.ask.is_none() {
+        if (std::mem::take(&mut self.quit_requested) || closing_window) && !self.quit_confirmed && !self.quitting && self.ask.is_none() {
             // A field with the keyboard lets go first, so a name typed in place is committed and
             // asked about; the quit is asked again in the next frame (`actions::follow_close`).
             if edit_menu::on_field(self) {
