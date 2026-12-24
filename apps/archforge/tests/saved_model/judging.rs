@@ -539,7 +539,10 @@ fn a_read_that_fails_says_nothing_of_the_merge() {
                     Err(Error::MergesUnchecked { why }) => {
                         let said = Error::MergesUnchecked { why: why.clone() }.to_string();
                         assert!(!why.is_empty() && said.contains(&why) && said.contains("could not be checked"), "{case}: {said}");
-                        assert!(!["dolt ", "reset", "lost something", "cut"].iter().any(|word| said.contains(word)), "{case}: {said}");
+                        // Of several words each: a version's name can hold "cut", and a lost connection may
+                        // have been "reset by peer".
+                        let of_the_merge = ["dolt ", "reset --hard", "lost something", "history was cut"];
+                        assert!(!of_the_merge.iter().any(|words| said.contains(words)), "{case}: {said}");
                         assert!(!memory.exists(), "{case}: something is remembered");
                         *failed.entry((branch, format!("{fault:?}"))).or_insert(0) += 1;
                     }
