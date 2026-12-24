@@ -76,6 +76,8 @@ pub enum Moment {
     ToTake,
     /// Its state is known, and its rows are read next.
     ToRead,
+    /// A write has looked, and compares its rows with the stored ones next.
+    WriteLooked,
     /// A write has made the tables it lacked, and starts again.
     TablesMade,
     /// A write has written its rows, and is about to commit them.
@@ -92,6 +94,8 @@ pub enum Moment {
     VersionMade,
     /// Don't save has kept the conversations, and looks and goes back next.
     ChatsKept,
+    /// It has looked, and goes back next.
+    BackLooked,
     /// It has gone back, and removes the tables made since the last save next.
     WentBack,
 }

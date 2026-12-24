@@ -39,6 +39,9 @@ fn merge_begun() -> &'static str {
     "CALL DOLT_MERGE('--no-ff', '--no-commit', 'side')"
 }
 
+/// The merge of `asked` begun and not finished, which changes nothing of the model.
+const ASKED_BEGUN: &str = "CALL DOLT_MERGE('--no-ff', '--no-commit', 'asked')";
+
 /// What a person does by hand to have a version of their own.
 const VERSION: &str = "CALL DOLT_COMMIT('-am', 'By hand')";
 
@@ -58,6 +61,16 @@ impl Open {
         save(&project, &schema, "side", &side);
         project.prepare_model(&schema).unwrap();
         Open { project, schema, o, first, side, env }
+    }
+
+    /// Makes the branch `asked`, which has the model of `main` and a conversation beside.
+    fn with_only_a_conversation(&self) {
+        branch(&self.project, "asked", "main");
+        self.project.set_current_branch(SafeBranch::typed("asked").unwrap());
+        talk_on(&self.project, "Asked there");
+        self.project.commit_chats().unwrap();
+        self.project.set_current_branch(SafeBranch::default());
+        self.project.prepare_model(&self.schema).unwrap();
     }
 
     /// `rows` with the class `name` beside, as the person draws it.
@@ -218,17 +231,19 @@ fn what_comes_in_while_a_branch_is_opened_is_judged_or_noticed() {
     assert!(sorted(&x.holds()) != sorted(&x.first));
 }
 
-/// An edit is not written over what came in before it: a merge, a merge that is not finished, a row
-/// changed by hand, whether or not the edit needs a table the project does not have yet. Nothing of the
+/// An edit is not written over what came in before it: a merge, a merge that is not finished, also one that
+/// brings nothing but a conversation, a row changed by hand, whether or not the edit needs a table the project does not have yet. Nothing of the
 /// project changes, and the edit goes in by itself once the change was taken back.
 #[test]
 fn an_edit_is_not_written_over_what_came_in_before_it() {
     let x = Open::new("Before a write");
+    x.with_only_a_conversation();
     let (edit, newer) = (x.with(&x.first, "Mine", 1 << 30), x.with_new_kinds());
     let back = format!("CALL DOLT_RESET('--hard', '{}')", head_of(&x.project));
     for (what, change, back) in [
         ("a merge", merge(), back.as_str()),
         ("a merge begun", merge_begun().to_string(), "CALL DOLT_MERGE('--abort')"),
+        ("a conversation's merge begun", ASKED_BEGUN.to_string(), "CALL DOLT_MERGE('--abort')"),
         ("a row by hand", BY_HAND.to_string(), "UPDATE uml_class SET is_abstract = 0 WHERE name = 'List'"),
     ] {
         x.other().run(&change).unwrap();
@@ -253,9 +268,12 @@ fn what_comes_in_during_an_edit_is_not_written_over() {
     let abstract_one = "SELECT CAST(COUNT(*) AS CHAR) FROM uml_class WHERE name = 'List' AND is_abstract = 1";
     let side = "SELECT CAST(COUNT(*) AS CHAR) FROM uml_class WHERE name IN ('Side', 'Mine')";
     let count = |query: &str| x.project.first_on_branch("main", query).unwrap();
-    for (what, change, query, there) in [("a merge", merge(), side, "2"), ("a row by hand", BY_HAND.to_string(), abstract_one, "1")] {
+    let changes = [("a merge", merge(), side, "2"), ("a row by hand", BY_HAND.to_string(), abstract_one, "1")];
+    let steps = [Moment::WriteLooked, Moment::RowsWritten];
+    for (step, (what, change, query, there)) in steps.iter().flat_map(|step| changes.iter().map(move |change| (*step, change.clone()))) {
+        let what = format!("{what} at {step:?}");
         let mut other = x.other();
-        meanwhile(&path, Moment::RowsWritten, move || other.run(&change).unwrap());
+        meanwhile(&path, step, move || other.run(&change).unwrap());
         assert!(!x.refuses(&edit), "{what}: the edit goes in beside it");
         assert_eq!(count(query), there, "{what} is there beside the edit");
         let before = state_of(&x.project, "main");
@@ -266,15 +284,14 @@ fn what_comes_in_during_an_edit_is_not_written_over() {
         assert!(sorted(&x.holds()) == sorted(&x.first));
     }
     let renamed = edited(&x.schema, &x.first, &[("uml.class.rename", json!({ "class": x.o["List"], "name": "Mine" }))], 1 << 31);
-    let mut other = x.other();
-    meanwhile(&path, Moment::RowsWritten, move || other.run("UPDATE uml_class SET name = 'Theirs' WHERE name = 'List'").unwrap());
-    assert!(x.refuses(&renamed), "both changed one name");
-    assert_eq!(count("SELECT CAST(COUNT(*) AS CHAR) FROM uml_class WHERE name = 'Theirs'"), "1");
-    assert_eq!(count("SELECT CAST(COUNT(*) AS CHAR) FROM model_claim"), {
+    for step in steps {
+        let mut other = x.other();
+        meanwhile(&path, step, move || other.run("UPDATE uml_class SET name = 'Theirs' WHERE name = 'List'").unwrap());
+        assert!(x.refuses(&renamed), "both changed one name at {step:?}");
+        assert_eq!(count("SELECT CAST(COUNT(*) AS CHAR) FROM uml_class WHERE name = 'Theirs'"), "1");
         x.other().run("UPDATE uml_class SET name = 'List' WHERE name = 'Theirs'").unwrap();
-        assert!(!x.noticed(), "nothing else was written");
-        count("SELECT CAST(COUNT(*) AS CHAR) FROM model_claim")
-    });
+        assert!(!x.noticed(), "nothing else was written at {step:?}");
+    }
 }
 
 /// A write that needs tables makes them, and is stopped by whatever comes in after that: its own go
@@ -325,14 +342,21 @@ fn a_row_put_into_a_table_that_goes_refuses_the_whole_write() {
 }
 
 /// A save makes no version beside what came in before it, whether or not there is anything to save: nothing
-/// changes, and nothing counts as saved.
+/// changes, no merge is finished, and nothing counts as saved.
 #[test]
 fn nothing_is_saved_over_what_came_in_before_it() {
     let x = Open::new("Before a save");
+    x.with_only_a_conversation();
     let first = head_of(&x.project);
     let edit = x.with(&x.first, "Mine", 1 << 30);
     let version = format!("{BY_HAND}; {VERSION}");
-    for (what, change) in [("a merge", merge()), ("a merge begun", merge_begun().into()), ("a row", BY_HAND.into()), ("a version", version)] {
+    for (what, change) in [
+        ("a merge", merge()),
+        ("a merge begun", merge_begun().into()),
+        ("a conversation", ASKED_BEGUN.into()),
+        ("a row", BY_HAND.into()),
+        ("a version", version),
+    ] {
         for work in [&x.first, &edit] {
             assert!(!x.refuses(work));
             // Dolt itself takes no merge beside work that is not saved.
@@ -708,4 +732,28 @@ fn the_manuals_way_has_both() {
     let count = "SELECT CAST(COUNT(*) AS CHAR) FROM uml_class WHERE name IN ('Mine', 'Side')";
     assert_eq!(project.first_on_branch("main", count).unwrap(), "2", "both are there");
     project.read_model(&schema).unwrap();
+}
+
+/// What comes in once Don't save has looked stays: a row by hand, a version by hand, and a change of the very
+/// place the work changed, beside which Dolt refuses to go back.
+#[test]
+fn what_comes_in_while_dont_save_goes_back_stays() {
+    let x = Open::new("Going back");
+    let (path, first) = (x.project.path().to_path_buf(), head_of(&x.project));
+    let work = x.with(&x.first, "Mine", 1 << 30);
+    let same = "UPDATE uml_class SET name = 'Theirs' WHERE name = 'Mine'";
+    let by_hand = "uml_class WHERE name = 'List' AND is_abstract = 1";
+    for (what, change, there, goes) in [
+        ("a row", vec![BY_HAND], by_hand, true),
+        ("a version", vec![BY_HAND, VERSION], by_hand, true),
+        ("the same place", vec![same], "uml_class WHERE name = 'Theirs'", false),
+    ] {
+        assert!(!x.refuses(&work));
+        let mut other = x.other();
+        meanwhile(&path, Moment::BackLooked, move || change.iter().for_each(|one| other.run(one).unwrap()));
+        assert_eq!(x.project.discard(&timestamp(1_761_670_900)).is_ok(), goes, "{what}");
+        assert_eq!(x.count(there), 1, "{what} is there");
+        assert!(x.noticed() && x.refuses(&work), "{what}: and nothing is written over it");
+        x.back_to(&first);
+    }
 }

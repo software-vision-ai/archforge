@@ -705,6 +705,7 @@ impl Project {
         self.transaction(c, |c| {
             if looks {
                 self.look(c)?;
+                at(self.path(), Moment::WriteLooked);
             }
             let damaged = |why: String| Error::Damaged { path: self.path().to_path_buf(), why };
             let shapes = shapes(c, schema).map_err(damaged)?;
@@ -1323,6 +1324,7 @@ impl Project {
             let version = self.look(c)?.head;
             let made = made_since_the_last_version(c, self.path())?;
             let then = Taken { prints: self.prints_of(&version)?, version };
+            at(self.path(), Moment::BackLooked);
             self.finish(c, "CALL DOLT_RESET('--hard')", Some(then)).map_err(sql("cannot put the project back to its last save"))?;
             Ok(made)
         })?;
