@@ -1352,8 +1352,7 @@ fn open_job(inner: &Inner, path: &Path, stored: Option<&str>, reply: &Sender<Res
             if let Some(e) = unread.main.filter(|_| project.current_branch().same_branch(&SafeBranch::default())) {
                 return Err(e);
             }
-            project.prepare_model(&s).map_err(kind)?;
-            let rows = project.read_model(&s).map_err(kind)?;
+            let rows = project.open_model(&s).map_err(kind)?;
             // Damaged conversations never keep the model from opening: the chat panel says why.
             if let Err(e) = project.open_chats(&now()) {
                 log::warn!("the conversations of {} were not prepared: {e}", project.path().display());

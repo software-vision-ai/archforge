@@ -91,7 +91,7 @@ pub(crate) struct Known {
 pub enum Moment {
     /// A branch is about to be looked at, to take its state over.
     ToTake,
-    /// Its state is known, and its rows are read next.
+    /// It was looked at, and its rows are read next.
     ToRead,
     /// A write has looked, and compares its rows with the stored ones next.
     WriteLooked,
@@ -287,7 +287,10 @@ impl Project {
         at(self.path(), Moment::ToTake);
         let seen = match self.transaction(c, see) {
             Ok(seen) => seen,
-            Err(Error::ChangedOutside) => return Ok(None),
+            Err(Error::ChangedOutside) => {
+                at(self.path(), Moment::ToRead);
+                return Ok(None);
+            }
             Err(e) => return Err(e),
         };
         if seen.merging {

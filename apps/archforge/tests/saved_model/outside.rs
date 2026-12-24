@@ -266,6 +266,26 @@ fn what_comes_in_while_a_branch_is_opened_is_judged_or_noticed() {
     assert!(sorted(&x.holds()) != sorted(&x.first));
 }
 
+/// A table that is missing for the moment a branch is looked at leaves nothing to go by. Its rows are there when
+/// they are read, but the branch is not opened with them, as no edit could be written then.
+#[test]
+fn a_branch_that_could_not_be_looked_at_is_not_opened() {
+    let x = Open::new("Not looked at");
+    let path = x.project.path().to_path_buf();
+    let missing_for_a_moment = || {
+        for (moment, renamed) in [(Moment::ToTake, "uml_class TO kept"), (Moment::ToRead, "kept TO uml_class")] {
+            let mut other = x.other();
+            meanwhile(&path, moment, move || other.run(&format!("RENAME TABLE {renamed}")).unwrap());
+        }
+    };
+    missing_for_a_moment();
+    assert!(matches!(x.project.open_model(&x.schema), Err(Error::ChangedOutside)));
+    missing_for_a_moment();
+    assert!(matches!(x.project.take_branch(&SafeBranch::default(), &x.schema), Err(Error::ChangedOutside)));
+    assert!(sorted(&x.project.open_model(&x.schema).unwrap()) == sorted(&x.first), "it opens again");
+    assert!(!x.refuses(&x.with(&x.first, "Mine", 1 << 30)));
+}
+
 /// An edit is not written over what came in before it: a merge, a merge that is not finished, also one that
 /// brings nothing but a conversation, a row changed by hand, whether or not the edit needs a table the project does not have yet. Nothing of the
 /// project changes, and the edit goes in by itself once the change was taken back.

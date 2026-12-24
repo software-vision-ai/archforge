@@ -449,13 +449,21 @@ impl Project {
     /// makes it is somebody else's: the project is refused as it is ([`Error::Damaged`]).
     ///
     /// From then on the project goes by what its branch holds now, to notice a change from outside: so the
-    /// rows for the screen are read after this, never before.
+    /// rows for the screen are read after this, never before ([`Project::open_model`]).
     pub fn prepare_model(&self, schema: &ModelSchema) -> Result<(), Error> {
         let branch = self.current_branch();
         let mut c = self.prepare_on(self.settled(&branch)?, &branch, schema)?;
         let taken = self.taken_on(&mut c, &branch, schema)?;
         self.go_by(taken);
         Ok(())
+    }
+
+    /// The model's rows for the screen, once the project is prepared ([`Project::prepare_model`]). A table
+    /// that was missing then and is there now is [`Error::ChangedOutside`]: nothing could be written after it.
+    pub fn open_model(&self, schema: &ModelSchema) -> Result<Rows, Error> {
+        self.prepare_model(schema)?;
+        let rows = self.read_model(schema)?;
+        self.taken().map(|_| rows).map_err(|_| Error::ChangedOutside)
     }
 
     /// Refuses `branch` unless every merge it comes from is to be trusted and none is unfinished
