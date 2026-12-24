@@ -13,14 +13,16 @@ it back. Manual: `docs/manual/09-versions.md`, "Bring branches together on the c
 - MB-3: after the commands of the message the branch opens as it was before the merge, and so does the
   kept branch. For another branch with the same merge the message names the kept branch that is there.
 - MB-4: work goes on: a new branch merges with the one gone on with, and both have their work.
-- MB-5: a merge that is not finished is not opened, and is after the command its message gives.
+- MB-5: a merge that is not finished is not opened, and is after the command its message gives. On a
+  branch that comes from a bad merge too, Compare names that command and no reset.
 - MB-6: a command on a card or in a dialog can be selected and copied, a triple click takes the command
   alone, and the wheel over a card scrolls its words alone.
 - MB-7: beside unsaved work Dolt refuses a merge that changes the model. It takes one that leaves the
   model alone while the branch has no version of its own since the two parted, and refuses it after one.
   The project then opens with the work.
 - MB-8: a branch whose work refers to something a merge removed is not opened and says so. After the
-  manual's way back it opens with the work.
+  manual's way back it opens, and everything it had, unsaved work and questions too, is on the kept
+  branch.
 - MB-9: a question whose answer was not finished when Archforge was killed can stop a merge, also with
   nothing to save. Opening and closing the project lets it through, and the conversation is still there.
 

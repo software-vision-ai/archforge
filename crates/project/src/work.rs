@@ -18,7 +18,7 @@ use mysql::prelude::Queryable;
 
 use crate::Error;
 use crate::held::{ForeignKey, WORK};
-use crate::model::{ModelSchema, as_made, sql, unsaved_tables};
+use crate::model::{ModelSchema, check_made, sql, unsaved_tables};
 
 /// Marks what `tx` has written as work of its own, or, where it holds what the last version holds, as
 /// that version: its marks are put back then, of which a merge can have left two. `going` are the
@@ -58,30 +58,26 @@ fn clear(tx: &mut impl Queryable) -> Result<(), Error> {
 }
 
 /// Puts back each foreign key the tables of the model must have and do not. [`Error::Dangling`] when
-/// what one of them holds is gone: that is looked at for all of them first, so the project stays as
-/// it was. A key put back is unsaved work as any other.
+/// what a foreign key holds is gone, and [`Error::Damaged`] when a table is not as Archforge makes it:
+/// that is looked at for all of the model first, so the project stays as it was. A key put back is unsaved
+/// work as any other.
 pub(crate) fn put_keys_back(c: &mut mysql::Conn, path: &Path, schema: &ModelSchema) -> Result<(), Error> {
     let there = names(
         c,
         "SELECT constraint_name FROM information_schema.table_constraints WHERE constraint_schema = DATABASE() AND constraint_type = 'FOREIGN KEY'",
     )?;
     let tables = names(c, "SHOW FULL TABLES WHERE table_type = 'BASE TABLE'")?;
-    let mut missing = schema.foreign_keys(|table| tables.contains(table));
-    missing.retain(|key| !there.contains(&key.name));
+    let all = schema.foreign_keys(|table| tables.contains(table));
+    let missing: Vec<&ForeignKey> = all.iter().filter(|key| !there.contains(&key.name)).collect();
     if missing.is_empty() {
         return Ok(());
     }
-    // A table of another shape is refused with its reason where the model is read.
-    let both = |key: &ForeignKey| [key.table, key.to];
-    let made = as_made(c, schema, missing.iter().flat_map(both)).map_err(|why| Error::Damaged { path: path.to_path_buf(), why })?;
-    missing.retain(|key| both(key).iter().all(|table| made.contains(table)));
-    for key in &missing {
+    check_made(c, schema).map_err(|why| Error::Damaged { path: path.to_path_buf(), why })?;
+    // Those that are there as well: a merge beside unsaved work can break one without dropping it.
+    for key in &all {
         if holds_nothing(c, key)? {
             return Err(Error::Dangling { kind: schema.kind_in(key.table).to_string() });
         }
-    }
-    if missing.is_empty() {
-        return Ok(());
     }
     // The mark first: were this to end halfway, the keys are work with a mark all the same.
     let mut tx = c.start_transaction(mysql::TxOpts::default()).map_err(sql("cannot mark the work"))?;

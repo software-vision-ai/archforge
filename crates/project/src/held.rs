@@ -450,13 +450,13 @@ impl Rules {
         Ok(Held { parts, claims: claims.into_iter().map(|(claim, part)| [Cell::Id(claim), Cell::Id(part)]).collect(), order, anchors, rests })
     }
 
-    /// Refused with the reason unless `rests`, as a project holds them, are what `rows` say, and each
+    /// Refused with the reason unless `rests`, as a project holds them, are what `model` says, and each
     /// has its row among `anchors`: an element that rests without its row, a row of one that does not
     /// rest or rests on something else, and one that names another digest than the anchor has now.
     /// An anchor nothing rests on is not looked at: nothing would be wrong before the next write, which
     /// makes it right.
-    pub(crate) fn check_rests(&self, rows: &Rows, anchors: &BTreeSet<Anchor>, rests: &BTreeSet<Rested>) -> Result<(), String> {
-        let now: BTreeSet<Rested> = self.rests(&Model::new(self, rows))?.1.into_iter().collect();
+    pub(crate) fn check_rests(&self, model: &Model, anchors: &BTreeSet<Anchor>, rests: &BTreeSet<Rested>) -> Result<(), String> {
+        let now: BTreeSet<Rested> = self.rests(model)?.1.into_iter().collect();
         if let Some([part, on, _]) = now.difference(rests).next() {
             return Err(format!("{part} rests on {on}, and {RESTS} does not say so as it is now"));
         }
@@ -573,7 +573,7 @@ impl Find<'_> {
 }
 
 /// The rows of a model as its claims are read from them.
-struct Model<'a> {
+pub(crate) struct Model<'a> {
     rows: &'a Rows,
     elements: HashMap<Uuid, Element>,
     /// An element two rows say they own, if there is one: only one of them could be stored.
@@ -603,8 +603,23 @@ struct Element {
     place: Option<(usize, Rank)>,
 }
 
+/// A reference to an element that is not there.
+#[derive(Debug)]
+pub(crate) struct Gone {
+    /// The table that refers to it, or the list, by its name, where that has none.
+    pub(crate) table: &'static str,
+    column: &'static str,
+    id: Uuid,
+}
+
+impl fmt::Display for Gone {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}.{} refers to {}, which is no element of the model", self.table, self.column, self.id)
+    }
+}
+
 impl<'a> Model<'a> {
-    fn new(rules: &Rules, rows: &'a Rows) -> Model<'a> {
+    pub(crate) fn new(rules: &Rules, rows: &'a Rows) -> Model<'a> {
         let mut elements = HashMap::with_capacity(rows.tables.iter().map(Vec::len).sum());
         for (table, (read, table_rows)) in rules.tables.iter().zip(&rows.tables).enumerate() {
             for (row, cells) in table_rows.iter().enumerate() {
@@ -670,34 +685,39 @@ impl<'a> Model<'a> {
         if let Some(twice) = self.twice {
             return Err(format!("{twice} is owned in two places"));
         }
+        self.gone(rules).map_or(Ok(()), |gone| Err(gone.to_string()))
+    }
+
+    /// The first element that a row refers to, or that owns a list or has a mark, and that is not there.
+    pub(crate) fn gone(&self, rules: &Rules) -> Option<Gone> {
         let there = |id: &Uuid| self.elements.contains_key(id);
-        let refused = |table: &str, column: &str, id: Uuid| Err(format!("{table}.{column} refers to {id}, which is no element of the model"));
+        let gone = |table, column, id| Some(Gone { table, column, id });
         for (read, table_rows) in rules.tables.iter().zip(&self.rows.tables) {
             for (row, (at, column)) in table_rows.iter().flat_map(|row| read.refers.iter().map(move |at| (row, *at))) {
                 if let Some(id) = id_at(row, at).filter(|id| !there(id)) {
-                    return refused(read.name, column, id);
+                    return gone(read.name, column, id);
                 }
             }
         }
         for (read, list) in rules.lists.iter().zip(&self.rows.junctions) {
             for (owner, _, entry) in list {
                 if !there(owner) {
-                    return refused(read.name, "owner", *owner);
+                    return gone(read.name, "owner", *owner);
                 }
                 if let Cell::Id(entry) = entry
                     && read.refers
                     && !there(entry)
                 {
-                    return refused(read.name, "value", *entry);
+                    return gone(read.name, "value", *entry);
                 }
             }
         }
         for (read, marks) in rules.lists.iter().zip(&self.rows.order.marks) {
             if let Some((owner, _)) = marks.iter().find(|(owner, _)| !there(owner)) {
-                return refused(ORDER, read.name, *owner);
+                return gone(ORDER, read.name, *owner);
             }
         }
-        Ok(())
+        None
     }
 
     /// What the element `id` of `row` claims by `rule`; none when it has not the rule's whole key.

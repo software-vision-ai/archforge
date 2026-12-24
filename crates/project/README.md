@@ -84,13 +84,15 @@ taken, a merge that cannot be worked out again among it (`Error::BadMerge`). The
 is, and the error gives the commands that take the merge back: a branch for each good version that
 would be on none, then the reset. A merge with one common version is taken as Dolt made it. A merge
 that is not finished (`Error::MergeUnfinished`) and a history that was cut, as by a shallow clone
-(`Error::HistoryCut`), are refused as well. What could not be read is an error of its own
-(`Error::MergesUnchecked`), told apart by where it failed and never by the words of an error, and says
-nothing of the merge. The database is only read. What is good is remembered in the file `judged` in
-the project folder, outside the database so that no merge touches it: the number of the rule, and the
-newest commits whose whole history is good, 64 at most. Lost or damaged, it costs the time to judge
-again. Only `dolt merge` is covered. A squash merge, a cherry-pick, a rebase, a revert, an amended
-version and `dolt_squash_history()` leave no merge to look at, are not supported, and are not noticed.
+(`Error::HistoryCut`), are refused as well. A version that is read, as to compare with it, is refused
+like the branch the way back is for, so a merge not finished there is named before any reset. What
+could not be read is an error of its own (`Error::MergesUnchecked`), told apart by where it failed
+and never by the words of an error, and says nothing of the merge. The database is only read. What is
+good is remembered in the file `judged` in the project folder, outside the database so that no merge
+touches it: the number of the rule, and the newest commits whose whole history is good, 64 at most.
+Lost or damaged, it costs the time to judge again. Only `dolt merge` is covered. A squash merge, a
+cherry-pick, a rebase, a revert, an amended version and `dolt_squash_history()` leave no merge to
+look at, are not supported, and are not noticed.
 
 The sixth of these tables, `model_work`, keeps work that is not saved whole beside a merge
 (`src/work.rs`). Dolt refuses a merge beside changes that are not committed only when a table they are
@@ -105,7 +107,8 @@ stop a merge by the same rule, until the project is opened and closed. A merge t
 alone still goes through while the branch has no version of the model of its own since the two parted,
 and Dolt then drops the foreign keys of the tables no version has. Preparing the model puts back each
 that is missing. When a row refers to what is gone the branch is refused (`Error::Dangling`), nothing
-is written, and the manual has the way back.
+is written, and the manual has the way back. Dolt does not check the foreign keys of unsaved work
+beside a merge, so reading the model looks at every reference itself, whether its key is there or not.
 
 A write compares the model's rows with those the tables hold and writes only the ones that differ,
 all of them or none. A table of which more rows go or change than stay, once they are many, is
@@ -122,7 +125,9 @@ as rows and their table's name are written together. A failed write leaves one e
 keeps a table's making whatever becomes of the transaction, and takes it away again; `dolt reset --hard`
 and `dolt stash` leave one with its rows. Preparing the model takes away what is left, after it has
 looked for a merge that is not finished, and writes nothing when there is none. A table the last version
-has and one that is not the model's stay.
+has and one that is not the model's stay. A name alone does not say that a table is the model's: when
+one under such a name is not as Archforge makes it, somebody else's rows may be in it, so opening and
+writing refuse the project (`Error::Damaged`) before anything is taken away, put back or written.
 
 The project's conversations (AR-206; the signed-off schema is `docs/design/chat-storage.md`) live in
 seven tables of its own, `chat` and `chat_*`, outside the model's tables and fingerprint; no model

@@ -119,7 +119,8 @@ Short file names: `lib.rs` is `crates/ui-egui/src/lib.rs` unless a path says oth
   anything is staged). A model table the last version lacks and `model_tables` does not name is
   needed by nothing. A failed write leaves one empty and takes it away again; `dolt reset --hard` and
   `dolt stash` leave one with its rows. The next preparation of the model takes away what is left, once it
-  has seen that no merge is unfinished.
+  has seen that no merge is unfinished and that every table under a name of the model's has the columns
+  Archforge gives it. One with other columns is somebody else's, and the project is refused as it is.
 - A merge that leaves the model as it is, as one that brings a conversation, goes through beside
   unsaved work only while the branch has no version of the model of its own since the two parted. With
   one, `model_work` differs between the two, and Dolt refuses that merge too. Nothing changes, and it
@@ -131,7 +132,8 @@ Short file names: `lib.rs` is `crates/ui-egui/src/lib.rs` unless a path says oth
 - Where a merge goes through beside unsaved work, Dolt drops the foreign keys of every table no version
   has. Preparing the model looks for each key by its name and puts back the missing ones. When a row
   refers to something that is gone, the project isn't opened, and the message says what kind of element
-  it is and that the way back is before the last merge.
+  it is and that the way back is before the last merge. Dolt checks no foreign key of unsaved work beside
+  a merge, so this is looked at in the rows too, where the key is still there.
 - So the Dolt working set is the current work.
 
 ### Save
@@ -618,10 +620,12 @@ can get lost or a removed element come back although Dolt reports nothing (AR-10
   the new one take a free name. Then the person goes on with one of the branches and makes there again
   what only the others have. Merging them once more is not the way out: marks, places and ids differ
   though the elements look alike. The message also names the merge that is taken back, which the
-  person needs to see what was done after it. Every command that changes a branch names it, as the
-  command line may be on another one: without `--branch` it would act there, and `dolt checkout`
-  carries unsaved work from one branch to another. The words can be selected and copied, but for
-  Compare, which shows them while the pointer is on its line (AR-1029).
+  person needs to see what was done after it. While another merge is not finished on the branch, no way
+  back is given, as its reset would throw that merge away: the message says to finish it or give it
+  up, also where only a version of the branch is read, as in Compare. Every command that changes a
+  branch names it, as the command line may be on another one: without `--branch` it would act there,
+  and `dolt checkout` carries unsaved work from one branch to another. The words can be selected and
+  copied, but for Compare, which shows them while the pointer is on its line (AR-1029).
 - **What goes with it.** What came after the bad merge goes too. The message says so before the commands
   and names those versions, newest first and 20 at most, also one that a second merge brought in.
   Whatever is not committed counts as unsaved work, a conversation included. The manual says how to

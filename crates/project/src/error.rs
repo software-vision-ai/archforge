@@ -98,8 +98,8 @@ pub enum Error {
     /// A version the branch comes from is not in the project, as in a copy made without the whole
     /// history, so its merges cannot be looked at.
     HistoryCut,
-    /// An element refers to one that is not there, and no foreign key holds the two any more: a merge
-    /// was let through that removed the other.
+    /// An element refers to one that is not there: a merge was let through that removed the other, where
+    /// no foreign key held the two any more or beside unsaved work.
     Dangling {
         /// What refers to it, such as "an attribute".
         kind: String,

@@ -240,7 +240,8 @@ impl ModelSchema {
         text.push_str(&format!("{} {}\n{} {}\n", held::ANCHORS, held::ANCHOR_KEY, held::RESTS, held::rests()));
         let rules = held::Rules::new(universe, &tables, &lists.iter().map(|list| list.junction).collect::<Vec<_>>(), claims, rules)?;
         text.push_str(&rules.describe());
-        let classes = tables.iter().map(|t| (t.name, t.class)).chain(lists.iter().map(|list| (list.junction.name, list.junction.class)));
+        let listed = lists.iter().filter_map(|list| Some((list.table()?, list.junction.class)));
+        let classes = tables.iter().map(|t| (t.name, t.class)).chain(listed);
         let kinds = classes.map(|(table, class)| (table, one_of(&universe.class_name(class)))).collect();
         Ok(ModelSchema { tables, lists, fingerprint: fingerprint(&text), fills, rules, references, kinds })
     }
@@ -431,7 +432,8 @@ impl Project {
     /// date; a project made for other tables is refused. The tables themselves are made as rows go
     /// there. A table of the model that the last version lacks and the list of the tables in use does
     /// not name is taken away, and a foreign key that a merge dropped is put back, or the project is
-    /// refused ([`Error::Dangling`]).
+    /// refused ([`Error::Dangling`]). A table under one of the model's names that is not as Archforge
+    /// makes it is somebody else's: the project is refused as it is ([`Error::Damaged`]).
     pub fn prepare_model(&self, schema: &ModelSchema) -> Result<(), Error> {
         let branch = self.current_branch();
         self.prepare_on(self.connection_to(&branch)?, &branch, schema).map(|_| ())
@@ -485,13 +487,14 @@ impl Project {
             Some(_) => _ = self.check_history(branch, schema)?,
             None => {
                 // Model tables a project already holds without a fingerprint are in use too.
-                let held = tables_held(&mut c, schema).map_err(|why| Error::Damaged { path: self.path().to_path_buf(), why })?;
-                let used: Vec<&str> =
-                    held.iter().filter(|(name, base)| **base && schema.is_model_table(name)).map(|(name, _)| name.as_str()).collect();
+                let damaged = |why: String| Error::Damaged { path: self.path().to_path_buf(), why };
+                let held = shapes(&mut c, schema).map_err(damaged)?;
+                let used: Vec<&str> = held.keys().map(String::as_str).filter(|name| schema.is_model_table(name)).collect();
                 if !used.is_empty() && !held.contains_key(held::PARTS) {
                     let found = "without a fingerprint".to_string();
                     return Err(Error::OtherModel { path: self.path().to_path_buf(), found, expected: schema.fingerprint.clone() });
                 }
+                check_tables(&held, schema).map_err(damaged)?;
                 self.check_history(branch, schema)?;
                 create_own(&mut c)?;
                 record_in_use(&mut c, &used)?;
@@ -500,9 +503,11 @@ impl Project {
             }
         }
         // What no version has and nothing uses goes here, before anything reads the model; the project
-        // opens all the same when it cannot.
-        if let Err(e) = self.take_away_left(&mut c, schema) {
-            log::warn!("{} keeps the tables nothing uses: {e}", self.path().display());
+        // opens all the same when the database does not let it go.
+        match self.take_away_left(&mut c, schema) {
+            Err(e @ Error::Damaged { .. }) => return Err(e),
+            Err(e) => log::warn!("{} keeps the tables nothing uses: {e}", self.path().display()),
+            Ok(()) => {}
         }
         work::put_keys_back(&mut c, self.path(), schema)?;
         Ok(c)
@@ -602,7 +607,8 @@ impl Project {
     /// Makes the model's rows `rows`, all of them or none: only those that differ are written. Rows
     /// that refer to an element that is not among them are refused, and rows past what
     /// [`Project::read_model`] reads back are [`Error::ModelTooLarge`], as the project would not open
-    /// again.
+    /// again. So are all while the project holds a table under one of the model's names that is not as
+    /// Archforge makes it: its rows are not the model's to change.
     pub fn write_model(&self, schema: &ModelSchema, rows: &Rows) -> Result<(), Error> {
         self.write_model_on(&mut *self.model_connection()?, schema, rows)
     }
@@ -620,6 +626,7 @@ impl Project {
         let shapes = shapes(c, schema).map_err(damaged)?;
         let recorded = in_use(c, &shapes).map_err(damaged)?;
         check_own(&shapes).map_err(damaged)?;
+        check_tables(&shapes, schema).map_err(damaged)?;
         let used = schema.used(rows);
         // A table first used since the last version, and used no more, goes again, so that an edit and
         // its undo leave no change. One the last version has stays, so the list of the tables in use
@@ -665,7 +672,8 @@ impl Project {
     /// or the database stopped halfway. `dolt reset --hard` and `dolt stash` leave one with its rows:
     /// they put back the list and the elements those rows refer to, and leave a table no version has.
     /// No version and no work needs one, as rows and their table's name are written together. Writes
-    /// nothing when there is none.
+    /// nothing when there is none, nor when a table is not as Archforge makes it: one that somebody
+    /// else made under such a name may hold what is nowhere else ([`Error::Damaged`]).
     fn take_away_left(&self, c: &mut mysql::Conn, schema: &ModelSchema) -> Result<(), Error> {
         let made = made_since_the_last_version(c, self.path())?;
         let made: Vec<&str> = made.iter().map(String::as_str).filter(|table| schema.is_model_table(table)).collect();
@@ -674,8 +682,9 @@ impl Project {
         }
         let damaged = |why: String| Error::Damaged { path: self.path().to_path_buf(), why };
         let shapes = shapes(c, schema).map_err(damaged)?;
+        check_tables(&shapes, schema).map_err(damaged)?;
         let recorded = in_use(c, &shapes).map_err(damaged)?;
-        for table in made.into_iter().filter(|table| matches!(shapes.get(*table), Some(Shape::Columns(_))) && !recorded.contains(*table)) {
+        for table in made.into_iter().filter(|table| shapes.contains_key(*table) && !recorded.contains(*table)) {
             c.query_drop(format!("DROP TABLE IF EXISTS `{table}`")).map_err(sql("cannot take away an unused model table"))?;
             log::info!("{} no longer holds the table {table}, which no version has and nothing uses", self.path().display());
         }
@@ -730,7 +739,8 @@ impl Project {
     /// generated shape (a base table with the generated columns and types, so no cell is longer
     /// than its type allows), and a table it lacks holds nothing; the rows are read one at a time
     /// within the budgets of rows per table and of cells and bytes for the whole model, past which it
-    /// is [`Error::ModelTooLarge`].
+    /// is [`Error::ModelTooLarge`]. Rows that refer to an element that is not there are
+    /// [`Error::Dangling`].
     pub fn read_model(&self, schema: &ModelSchema) -> Result<Rows, Error> {
         let branch = self.current_branch();
         self.version_reader().read_rows(&mut *self.connection_to(&branch)?, &mut *self.connection_to(&branch)?, schema, None)
@@ -826,7 +836,13 @@ impl VersionReader {
                 rows.order.ranks.push(ranks);
             }
             (rows.order.marks, rows.order.tree) = marks;
-            schema.rules.check_rests(&rows, &anchors, &rests).map_err(damaged)?;
+            // The foreign keys do not hold for unsaved work beside every merge, so it is looked at here.
+            let model = held::Model::new(&schema.rules, &rows);
+            if let Some(gone) = model.gone(&schema.rules) {
+                log::warn!("{} is refused: {gone}", self.path().display());
+                return Err(Error::Dangling { kind: schema.kind_in(gone.table).to_string() });
+            }
+            schema.rules.check_rests(&model, &anchors, &rests).map_err(damaged)?;
             Ok(rows)
         })
     }
@@ -1556,6 +1572,14 @@ fn check_own(shapes: &BTreeMap<String, Shape>) -> Result<(), String> {
     Ok(())
 }
 
+/// Refused unless each table the project holds under a name of the model's is as Archforge makes it.
+/// The name alone says nothing of who made it. So this is asked before anything is written to those
+/// tables or one of them is taken away, and a project that is refused stays as it was.
+fn check_tables(shapes: &BTreeMap<String, Shape>, schema: &ModelSchema) -> Result<(), String> {
+    let named = shapes.iter().filter(|(_, shape)| matches!(shape, Shape::Columns(_) | Shape::NotATable));
+    named.filter_map(|(name, _)| Some((name, schema.columns(name)?))).try_for_each(|(name, columns)| check_shape(shapes, name, &columns).map(|_| ()))
+}
+
 /// Records `names` as model tables in use; a name recorded already stays as it is.
 fn record_in_use(c: &mut impl Queryable, names: &[&str]) -> Result<(), Error> {
     for chunk in names.chunks(BATCH) {
@@ -1623,11 +1647,12 @@ pub(crate) fn tables_held_by(c: &mut mysql::Conn, knows: &dyn Fn(&str) -> bool) 
     Ok(held)
 }
 
-/// Those of `tables` the project holds with exactly the columns Archforge gives them.
-pub(crate) fn as_made<'a>(c: &mut mysql::Conn, schema: &ModelSchema, tables: impl Iterator<Item = &'a str>) -> Result<BTreeSet<&'a str>, String> {
+/// Refused unless the project has the tables that hold its model together, and every table of the
+/// model is as Archforge makes it.
+pub(crate) fn check_made(c: &mut mysql::Conn, schema: &ModelSchema) -> Result<(), String> {
     let shapes = shapes(c, schema)?;
-    let is = |table: &str| schema.columns(table).is_some_and(|columns| matches!(check_shape(&shapes, table, &columns), Ok(true)));
-    Ok(tables.filter(|table| is(table)).collect())
+    check_own(&shapes)?;
+    check_tables(&shapes, schema)
 }
 
 /// What the project holds under a table's name.

@@ -29,7 +29,7 @@ use mysql::prelude::Queryable;
 use crate::Error;
 use crate::branch_name::SafeBranch;
 use crate::chat::is_commit;
-use crate::model::{MAX_READ_BYTES, ModelSchema, database_connection};
+use crate::model::{MAX_READ_BYTES, ModelSchema, database_connection, database_name};
 use crate::sessions::{Session, Sessions};
 
 /// The most memory one answer, and all the versions held at once, may take. A merge takes five
@@ -53,8 +53,8 @@ enum Stop {
     Unread(String),
     /// A version named as a parent is not in the project.
     Cut,
-    /// A merge is not finished.
-    Unfinished,
+    /// A merge is not finished on this branch, by its stored name.
+    Unfinished(String),
     /// The merge being looked at is not to be trusted.
     Wrong(Wrong),
     /// The branch comes from a merge that is not; what the person is told.
@@ -127,7 +127,8 @@ pub(crate) fn branch(sessions: &Sessions, path: &Path, schema: &ModelSchema, bra
 }
 
 /// Refuses the version `commit` as [`branch()`] does a branch. The reason names the way back of a
-/// branch that comes from it, `on` before any other; without one it only says what is wrong.
+/// branch that comes from it, `on` before any other; without one it only says what is wrong. While a
+/// merge is not finished on that branch it says so, as opening the branch does.
 pub(crate) fn version(sessions: &Sessions, path: &Path, schema: &ModelSchema, on: &SafeBranch, commit: &str) -> Result<Looked, Error> {
     let mut judge = Judge::on(sessions, path, schema, on)?;
     match judge.version(on, commit) {
@@ -147,7 +148,7 @@ fn refusal(sessions: &Sessions, branch: &SafeBranch, tip: &str, stop: Stop) -> E
         }
         Stop::Unread(why) => Error::MergesUnchecked { why },
         Stop::Cut => Error::HistoryCut,
-        Stop::Unfinished => Error::MergeUnfinished { branch: branch.stored().to_string() },
+        Stop::Unfinished(branch) => Error::MergeUnfinished { branch },
         Stop::Wrong(wrong) => Error::BadMerge { why: way_back::found(&[wrong]) },
         Stop::Bad(why) => Error::BadMerge { why },
     }
@@ -251,7 +252,7 @@ impl<'a> Judge<'a> {
 
     /// Looks at the branch the session is on, which is `branch`.
     fn branch(&mut self, branch: &SafeBranch) -> Result<(), Stop> {
-        let head = self.head()?.ok_or(Stop::Unfinished)?;
+        let head = self.head()?.ok_or_else(|| Stop::Unfinished(branch.stored().to_string()))?;
         match self.suspect(&head)? {
             None => Ok(()),
             Some(suspect) => Err(Stop::Bad(self.way_back(branch, &head, &suspect)?)),
@@ -269,6 +270,11 @@ impl<'a> Judge<'a> {
                 && let Ok(branch) = SafeBranch::found(&branch)
                 && let Some(suspect) = self.suspect(&head)?
             {
+                // The way back ends in a reset, which would throw away the merge being made there.
+                self.c.use_database(&database_name(&branch)).map_err(|e| Stop::Unread(e.to_string()))?;
+                if self.head()?.is_none() {
+                    return Err(Stop::Unfinished(branch.stored().to_string()));
+                }
                 return Err(Stop::Bad(self.way_back(&branch, &head, &suspect)?));
             }
         }

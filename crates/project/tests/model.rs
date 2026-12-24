@@ -1718,6 +1718,78 @@ fn an_opening_takes_away_the_tables_no_version_has_and_nothing_uses() {
     project.close().unwrap();
 }
 
+/// Under a name of the model's somebody may have made a table of their own. It is told by its columns:
+/// the project is refused with the table's name and stays as it was, whatever the table lacks or has
+/// beside, staged or not, empty or not, and with it a table that would be taken away. So it is when the
+/// table is made while the project is open: no write goes through, and none takes it away. Once the
+/// person has given it another name the project opens.
+#[test]
+fn a_table_somebody_else_made_under_a_name_of_the_models_stays_and_the_project_is_refused() {
+    let env = Env::new("own-table");
+    let schema = schema();
+    let project = Project::create(&env.dolt, &env.opts(), &env.base.join("Projects"), "Own", "test", &timestamp(1_761_670_800)).unwrap();
+    project.prepare_model(&schema).unwrap();
+    let base = rows_of(archforge_notations::fake::NOTATIONS.new_project_session("Own", ids(1 << 30)).unwrap().doc(), &schema);
+    project.write_model(&schema, &base).unwrap();
+    assert!(project.commit("Saved").unwrap());
+    let edited = rows_of(model().doc(), &schema);
+    let first = (0..schema.tables().len()).filter(|t| base.tables[*t].is_empty() && !edited.tables[*t].is_empty());
+    let first: Vec<&str> = first.map(|t| schema.tables()[t].name).collect();
+    project.write_model(&schema, &edited).unwrap();
+    let mut c = working(&project);
+    let made = first.iter().map(|table| c.query_first::<(String, String), _>(format!("SHOW CREATE TABLE `{table}`")).unwrap().unwrap().1);
+    let made: Vec<String> = made.collect();
+    project.write_model(&schema, &base).unwrap();
+    // The first in the order of their names, which would go before the other is come to.
+    let (left, own) = (first.iter().min().unwrap(), first.iter().max().unwrap());
+    let [as_left, as_own] = [left, own].map(|table| &made[first.iter().position(|t| t == table).unwrap()]);
+    let theirs = format!("CREATE TABLE `{own}` (id INT PRIMARY KEY, note TEXT)");
+    let ways: [(&str, Vec<String>); 4] = [
+        ("other columns", vec![theirs.clone(), format!("INSERT INTO `{own}` VALUES (1, 'keep')")]),
+        ("other columns, staged", vec![theirs.clone(), format!("INSERT INTO `{own}` VALUES (1, 'keep')"), format!("CALL DOLT_ADD('{own}')")]),
+        ("other columns, empty", vec![theirs]),
+        ("one column more", vec![as_own.clone(), format!("ALTER TABLE `{own}` ADD COLUMN note TEXT")]),
+    ];
+    let held = |c: &mut mysql::Conn| c.query_first::<i64, _>(format!("SELECT COUNT(*) FROM `{own}`")).unwrap().unwrap();
+    let refused = |said: Result<(), Error>, what: &str| match said {
+        Err(Error::Damaged { why, .. }) => assert_eq!(why, format!("the table {own} does not have the shape Archforge writes"), "{what}"),
+        other => panic!("{what}: {other:?}"),
+    };
+    for (what, statements) in ways {
+        // While the project is open.
+        for statement in &statements {
+            c.query_drop(statement).unwrap();
+        }
+        let before = (untouched(&project), held(&mut c));
+        for rows in [&edited, &base] {
+            refused(project.write_model(&schema, rows), what);
+            assert_eq!((untouched(&project), held(&mut c)), before, "{what}: nothing is written");
+        }
+        // As it opens, beside a table that would go.
+        c.query_drop(as_left).unwrap();
+        let before = (untouched(&project), held(&mut c));
+        refused(project.prepare_model(&schema), what);
+        refused(project.check_branch(&SafeBranch::default(), &schema).map(|_| ()), what);
+        assert_eq!((untouched(&project), held(&mut c)), before, "{what}: nothing is taken away");
+        // In a project whose first preparation stopped halfway.
+        c.query_drop("DELETE FROM settings WHERE `key` = 'model_schema'").unwrap();
+        let halfway = untouched(&project);
+        refused(project.prepare_model(&schema), what);
+        assert_eq!(untouched(&project), halfway, "{what}: nothing is recorded");
+        c.exec_drop("INSERT INTO settings VALUES ('model_schema', ?)", (schema.fingerprint(),)).unwrap();
+
+        c.query_drop(format!("ALTER TABLE `{own}` RENAME TO own_table")).unwrap();
+        project.prepare_model(&schema).unwrap();
+        assert_eq!(project.read_model(&schema).unwrap(), base, "{what}");
+        let there: Vec<String> = c.query("SHOW TABLES").unwrap();
+        assert!(there.iter().any(|table| table == "own_table") && !there.iter().any(|table| table == left), "{what}: {there:?}");
+        c.query_drop("DROP TABLE own_table").unwrap();
+        assert!(!project.has_unsaved().unwrap(), "{what}");
+    }
+    drop(c);
+    project.close().unwrap();
+}
+
 /// The marks of the work the project holds, on its current branch.
 fn marks(project: &Project) -> Vec<Vec<u8>> {
     let mut c = project.server().connect().unwrap();
@@ -1873,12 +1945,70 @@ fn an_opening_puts_back_the_foreign_keys_a_merge_dropped() {
         project.prepare_model(&schema).unwrap();
         assert_eq!(keys(&mut c), all, "{table}");
     }
-    // A table of another shape is refused for that, as with its keys.
-    drop_keys(&mut c, &|table| table == "sketch_property");
+    // A table of another shape is refused for that, as with its keys, and no other gets its keys back.
+    drop_keys(&mut c, &|table| table == "sketch_property" || table == "core_tag_element");
     c.query_drop("ALTER TABLE sketch_property ADD COLUMN more INT").unwrap();
-    project.prepare_model(&schema).unwrap();
-    let refused = project.read_model(&schema).unwrap_err().to_string();
+    let before = (untouched(&project), keys(&mut c));
+    let refused = project.prepare_model(&schema).unwrap_err().to_string();
     assert!(refused.contains("the table sketch_property does not have the shape Archforge writes"), "{refused}");
+    assert_eq!((untouched(&project), keys(&mut c)), before, "nothing is put back");
+    drop(c);
+    project.close().unwrap();
+}
+
+/// A merge beside unsaved work can remove what the work refers to and leave the foreign key that says
+/// so. The project is refused as when the key is gone too, for every column that refers to an element,
+/// and stays as it is, also when a foreign key of another table is to be put back.
+#[test]
+fn a_reference_to_what_is_gone_is_refused_also_where_its_foreign_key_is_there() {
+    let env = Env::new("broken");
+    let schema = schema();
+    let project = Project::create(&env.dolt, &env.opts(), &env.base.join("Projects"), "Broken", "test", &timestamp(1_761_670_800)).unwrap();
+    project.prepare_model(&schema).unwrap();
+    let written = one_of_each(&schema);
+    project.write_model(&schema, &written).unwrap();
+    let mut c = working(&project);
+    let all = keys(&mut c);
+    let gone = vec![0xab_u8; 16];
+    let put = |c: &mut mysql::Conn, (table, column): (&str, &str), was: &[u8], now: &[u8]| {
+        c.query_drop("SET foreign_key_checks = 0").unwrap();
+        c.exec_drop(format!("UPDATE `{table}` SET `{column}` = ? WHERE `{column}` = ?"), (now, was)).unwrap();
+        c.query_drop("SET foreign_key_checks = 1").unwrap();
+    };
+    let mut said = BTreeSet::new();
+    for of in schema.references().filter(|(table, _)| !table.starts_with("model_")) {
+        let (table, column) = of;
+        let was: Vec<u8> = c.query_first(format!("SELECT `{column}` FROM `{table}` WHERE `{column}` IS NOT NULL LIMIT 1")).unwrap().unwrap();
+        put(&mut c, of, &was, &gone);
+        let before = (untouched(&project), keys(&mut c));
+        assert_eq!(before.1, all, "every foreign key is there");
+        for refused in [
+            project.prepare_model(&schema).and_then(|()| project.read_model(&schema)).unwrap_err(),
+            project.check_branch(&SafeBranch::default(), &schema).unwrap_err(),
+        ] {
+            assert!(matches!(refused, Error::Dangling { .. }), "{table}.{column}: {refused}");
+            said.insert(refused.to_string());
+        }
+        assert_eq!((untouched(&project), keys(&mut c)), before, "{table}.{column}");
+        put(&mut c, of, &gone, &was);
+    }
+    assert_eq!(project.read_model(&schema).unwrap(), written);
+    let way = "refers to something that is gone. A merge has removed it. Go back to before the last merge. The manual says how.";
+    assert!(said.contains(&format!("a property {way}")) && said.iter().all(|said| said.ends_with(way)), "{said:?}");
+
+    let of = ("sketch_property", "type");
+    let was: Vec<u8> = c.query_first("SELECT `type` FROM sketch_property WHERE `type` IS NOT NULL LIMIT 1").unwrap().unwrap();
+    put(&mut c, of, &was, &gone);
+    for (table, key) in all.iter().filter(|(table, _)| table == "core_tag_element") {
+        c.query_drop(format!("ALTER TABLE `{table}` DROP FOREIGN KEY `{key}`")).unwrap();
+    }
+    let before = (untouched(&project), keys(&mut c));
+    let refused = project.prepare_model(&schema).unwrap_err();
+    assert_eq!(refused.to_string(), format!("a property {way}"));
+    assert_eq!((untouched(&project), keys(&mut c)), before, "nothing is put back");
+    put(&mut c, of, &gone, &was);
+    project.prepare_model(&schema).unwrap();
+    assert_eq!((project.read_model(&schema).unwrap(), keys(&mut c)), (written, all));
     drop(c);
     project.close().unwrap();
 }
