@@ -440,7 +440,7 @@ pub(super) fn bases_of(project: &Project, schema: &ModelSchema, branches: [&str;
         // The versions may have several common ones themselves, so the judging has a say here as well.
         let taken = match project.run_on_branch(&base, &merge) {
             Ok(()) => judged(project, schema, &base).map_err(|e| (matches!(e, archforge_project::Error::BadMerge { .. }), e.to_string())),
-            Err(why) => Err((why.contains("conflict") || why.contains("constraint violation"), why)),
+            Err(why) => Err((refuses(&why), why)),
         };
         if let Err((clash, why)) = taken {
             assert!(clash, "what {branches:?} come from, {from:?}: {why}");

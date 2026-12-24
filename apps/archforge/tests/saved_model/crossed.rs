@@ -16,9 +16,11 @@ use super::*;
 /// Who a merge made on the command line is by.
 pub(super) const BY: &str = "'--author', 'Me <me@example.invalid>'";
 
-/// Merges `from` into `into` as `dolt merge` does, always with a version of its own.
+/// Merges `from` into `into` as `dolt merge` does, always with a version of its own, or gives Dolt's
+/// refusal.
 pub(super) fn takes(project: &Project, into: &str, from: &str) -> Result<(), String> {
-    project.run_on_branch(into, &format!("CALL DOLT_MERGE({BY}, '--no-ff', '-m', 'Merged', '{from}')"))
+    let taken = project.run_on_branch(into, &format!("CALL DOLT_MERGE({BY}, '--no-ff', '-m', 'Merged', '{from}')"));
+    taken.inspect_err(|why| assert!(refuses(why), "the merge of {from} into {into} failed: {why}"))
 }
 
 /// Makes the branch `name` where `from` is.
@@ -463,8 +465,13 @@ fn rows_of_a_table_only_one_of_the_common_versions_has_do_not_come_back_unseen()
         removed(&mut a, &to_v);
         saved(&ana, &a);
         for (into, from) in [(&ana, &ben), (&ben, &ana)] {
-            if merged(&project, &schema, into, from).is_ok() {
-                assert_eq!(count(&format!("{into}-takes-{from}")), "0", "{undone}: {from} into {into} brings it back");
+            match merged(&project, &schema, into, from) {
+                Ok(_) => assert_eq!(count(&format!("{into}-takes-{from}")), "0", "{undone}: {from} into {into} brings it back"),
+                // Dolt says that they do not go together, or Archforge names what is at stake.
+                Err(why) => {
+                    let named = if undone { "both had changed U." } else { "both had changed X and U." };
+                    assert!(refuses(&why) || why.contains(named), "{undone}: {from} into {into}: {why}");
+                }
             }
         }
     }

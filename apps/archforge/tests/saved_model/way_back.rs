@@ -61,7 +61,7 @@ impl Crossed {
     }
 
     /// Adds a class called `name` on `branch` and saves.
-    fn adds(&self, branch: &str, name: &str, from: u64) {
+    pub(super) fn adds(&self, branch: &str, name: &str, from: u64) {
         let rows = rows_on(&self.project, &self.schema, branch);
         self.save(branch, &edited(&self.schema, &rows, &[("uml.class.add", json!({ "package": self.o["Q"], "name": name }))], from));
     }
@@ -547,11 +547,16 @@ fn the_commands_typed_as_they_stand_take_the_merge_back() {
 /// The commands of the manual's section on the command line, as they stand in it.
 pub(super) struct Manual {
     pub(super) merge: Vec<String>,
-    abort: Vec<String>,
+    pub(super) abort: Vec<String>,
     /// What keeps all that stands on a branch: a version of the unsaved work, and a branch.
-    pub(super) keep: [Vec<String>; 2],
+    keep: [Vec<String>; 2],
     /// What shows one version, and what shows the work that was unsaved.
-    diffs: [Vec<String>; 2],
+    pub(super) diffs: [Vec<String>; 2],
+    /// What lists the versions that only the kept branch has.
+    older: Vec<String>,
+    /// The same as `keep`, for a branch whose work refers to something that is gone.
+    pub(super) keep_first: [Vec<String>; 2],
+    /// What finds the last merge there, and what goes back to before it.
     pub(super) last_merge: Vec<String>,
     pub(super) reset: Vec<String>,
 }
@@ -567,8 +572,9 @@ pub(super) fn of_the_manual() -> Manual {
         parts.flat_map(|(n, part)| if n % 2 == 1 { vec![part.to_string()] } else { part.split_whitespace().map(String::from).collect() }).collect()
     };
     let all: Vec<Vec<String>> = commands.map(words).collect();
-    let [merge, abort, commit, later, version, work, last_merge, reset]: [Vec<String>; 8] = all.try_into().unwrap();
-    Manual { merge, abort, keep: [commit, later], diffs: [version, work], last_merge, reset }
+    let [merge, abort, commit, later, version, older, work, commit_first, later_first, last_merge, reset]: [Vec<String>; 11] =
+        all.try_into().unwrap();
+    Manual { merge, abort, keep: [commit, later], diffs: [version, work], older, keep_first: [commit_first, later_first], last_merge, reset }
 }
 
 /// The command `words` with `version` in place of the one the manual has as an example.
@@ -576,6 +582,25 @@ pub(super) fn with_version(words: &[String], version: &str) -> Vec<String> {
     let example = words.last().unwrap();
     assert_eq!(example.len(), version.len(), "a whole version: {words:?}");
     words.iter().map(|word| word.replace(example.as_str(), version)).collect()
+}
+
+/// The manual's way to a project's folder in a terminal goes there whatever the project is called, with an
+/// apostrophe typed as the manual says.
+#[cfg(unix)]
+#[test]
+fn the_manuals_way_to_a_projects_folder_takes_every_name() {
+    let manual = include_str!("../../../../docs/manual/09-versions.md");
+    let command = manual.lines().find_map(|line| line.trim().strip_prefix("cd ")).unwrap();
+    assert!(manual.contains(r"If the name has an apostrophe, type `'\''` in its place."));
+    let env = Env::new("way-there");
+    for name in ["Commerce platform", "-L", "--help me", "It's $HOME `now` \"and\" *", "~", "#1"] {
+        let folder = env.base.join(format!("{name}.archforge")).join("project");
+        std::fs::create_dir_all(&folder).unwrap();
+        let typed = command.replace("Commerce platform", &name.replace('\'', r"'\''"));
+        let out = std::process::Command::new("sh").args(["-c", &format!("cd {typed} && pwd -P")]).current_dir(&*env.base).output().unwrap();
+        let there = String::from_utf8(out.stdout).unwrap();
+        assert_eq!(there.trim_end(), folder.canonicalize().unwrap().to_str().unwrap(), "cd {typed}: {}", String::from_utf8_lossy(&out.stderr));
+    }
 }
 
 /// A person in a terminal in the folder of a closed project, which has the branches `main`,
@@ -788,6 +813,10 @@ fn what_the_message_names_can_be_read_on_later_as_the_manual_says() {
         assert!(shows(&after).contains("After") && shows(&second).contains("OnTop") && shows(&on_top).contains("OnTop"), "on {on}");
         assert!(t.goes(&manual.diffs[1]).contains("My question"), "on {on}: {}", t.goes(&manual.diffs[1]));
         assert!(!t.goes(&["diff", &told.merge, "later"]).contains("OnTop"), "on {on}: it is in the merge already");
+        // A message names only so many. The list has them all, those it names in its order.
+        let listed = t.goes(&manual.older);
+        let at = [&after, &second, &on_top].map(|version| listed.find(&format!("commit {version}")).unwrap_or_else(|| panic!("on {on}: {listed}")));
+        assert!(at.is_sorted() && !listed.contains(&format!("commit {head}")), "on {on}: {listed}");
         for branch in ["later"].into_iter().chain(told.kept.iter().map(|(_, name)| name.as_str())) {
             t.goes(&["branch", "-D", branch]);
         }

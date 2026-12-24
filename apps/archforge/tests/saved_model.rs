@@ -1632,6 +1632,12 @@ fn judged(project: &Project, schema: &ModelSchema, branch: &str) -> Result<archf
     project.check_history(&SafeBranch::found(branch).unwrap(), schema)
 }
 
+/// Whether what Dolt said of a merge, `why`, is that the two do not go together. Any other error says
+/// nothing of them.
+fn refuses(why: &str) -> bool {
+    why.contains("conflict") || why.contains("constraint violation")
+}
+
 /// Merges `from` into a copy of `into`, so both branches stay as they are: the merged rows, or
 /// Dolt's refusal, which changed nothing, or Archforge's, which changes nothing either.
 fn merged(project: &Project, schema: &ModelSchema, into: &str, from: &str) -> Result<rows::Rows, String> {
@@ -1640,7 +1646,8 @@ fn merged(project: &Project, schema: &ModelSchema, into: &str, from: &str) -> Re
     let as_it_is = || (state_of(project, &copy), rows_on(project, schema, &copy));
     let before = as_it_is();
     let merged = project.run_on_branch(&copy, &format!("CALL DOLT_MERGE('--author', 'Test <test@example.invalid>', '-m', 'Merged', '{from}')"));
-    if merged.is_err() {
+    if let Err(why) = &merged {
+        assert!(refuses(why), "the merge of {from} into {into} failed: {why}");
         assert!(as_it_is() == before, "the refused merge of {from} into {into} changed something");
     }
     merged?;

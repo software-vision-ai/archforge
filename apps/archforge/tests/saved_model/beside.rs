@@ -143,10 +143,13 @@ fn keys(project: &Project, branch: &str) -> BTreeSet<(String, String)> {
     c.query(query).unwrap().into_iter().collect()
 }
 
-/// The foreign keys the tables on `branch` must have, by what a table made there names.
-fn wanted_keys(schema: &ModelSchema, there: &BTreeSet<(String, String)>) -> usize {
-    let tables: BTreeSet<&str> = there.iter().map(|(table, _)| table.as_str()).collect();
-    schema.references().filter(|(table, _)| tables.contains(table)).count() + usize::from(tables.contains("model_rest"))
+/// How many foreign keys the tables on `branch` must have, by what a table made there names. A table that
+/// has lost all of its own is there all the same.
+fn wanted_keys(project: &Project, schema: &ModelSchema, branch: &str) -> usize {
+    let mut c = project.server().connect().unwrap();
+    c.query_drop(format!("USE `project/{branch}`")).unwrap();
+    let tables: BTreeSet<String> = c.query("SHOW TABLES").unwrap().into_iter().collect();
+    schema.references().filter(|(table, _)| tables.contains(*table)).count() + usize::from(tables.contains("model_rest"))
 }
 
 /// Asserts that `branch` opens, with `rows` where they are given and with every foreign key.
@@ -154,8 +157,7 @@ fn opens(project: &Project, schema: &ModelSchema, branch: &str, rows: Option<&ro
     let read = project.check_branch(&SafeBranch::found(branch).unwrap(), schema).unwrap_or_else(|e| panic!("{what}: {branch} does not open: {e}"));
     archforge_notations::NOTATIONS.session_from_rows(&read, ids(1 << 50)).unwrap_or_else(|e| panic!("{what}: {branch} does not open: {e}"));
     assert!(rows.is_none_or(|rows| sorted(&read) == sorted(rows)), "{what}: {branch} has other rows");
-    let there = keys(project, branch);
-    assert_eq!(there.len(), wanted_keys(schema, &there), "{what}: {branch}");
+    assert_eq!(keys(project, branch).len(), wanted_keys(project, schema, branch), "{what}: {branch}");
 }
 
 /// The ways one branch comes to have what another saved.
@@ -655,9 +657,9 @@ fn work_saved_on_the_command_line_after_a_merge_has_a_way_back() {
                 );
                 (x, ()) = x.closed(|types| {
                     if told == 0 {
-                        let (well, said) = types(&words(&manual.keep[0]));
+                        let (well, said) = types(&words(&manual.keep_first[0]));
                         assert!(well == more && (more || said.contains("no changes added to commit")), "{what}: {said}");
-                        assert!(types(&words(&manual.keep[1])).0, "{what}");
+                        assert!(types(&words(&manual.keep_first[1])).0, "{what}");
                     }
                     let (_, log) = types(&words(&manual.last_merge));
                     let merge = log.lines().find_map(|line| line.strip_prefix("Merge:")).unwrap_or_else(|| panic!("{what}: {log}"));
@@ -671,6 +673,10 @@ fn work_saved_on_the_command_line_after_a_merge_has_a_way_back() {
             let has = |query: &str| x.project.first_on_branch("later", query).unwrap();
             assert_eq!(has("SELECT GROUP_CONCAT(title ORDER BY title) FROM chat"), if more { "A question,On top" } else { "A question" }, "{what}");
             assert_eq!(has("SELECT CAST(COUNT(*) AS CHAR) FROM uml_class WHERE name = 'Third'"), if more { "1" } else { "0" }, "{what}");
+            // What was not committed as well: the question of the conversation on top.
+            let talks: BTreeMap<String, u32> = x.talk_of("later").into_iter().collect();
+            let on_top = more.then(|| ("On top".to_string(), 1));
+            assert_eq!(talks, [("A question".to_string(), 0)].into_iter().chain(on_top).collect(), "{what}");
             assert!(x.project.commit("Saved in Archforge").unwrap(), "{what}: the foreign keys are saved");
         }
         let before = state_of(&x.project, "main");
@@ -681,6 +687,104 @@ fn work_saved_on_the_command_line_after_a_merge_has_a_way_back() {
         });
         assert_eq!(state_of(&x.project, "main"), before, "{what}");
         x.opens("main", Some(&work), &what);
+        x.project.close().unwrap();
+    }
+}
+
+/// Branches that were merged back and forth in another order can have the marks of the same versions, though
+/// a class is there in the one and gone in the other. Dolt lets the two merge beside unsaved work then, also
+/// when that has the class as a type. The foreign key that says so stays, and what it holds is gone: the
+/// project is refused with the message there is for this, each time, and stays as it is. The manual's way
+/// back, with its own commands, keeps every version and all of the work, the question that is not committed
+/// among it. The branch opens again as it was before the merge, or as the other one where it had only moved
+/// forward to a merge made there. The work made again and saved in Archforge, the merge is refused.
+///
+/// What such a history comes to hangs on the hashes of its versions, so here the one mark is copied.
+#[test]
+fn a_merge_that_removes_what_unsaved_work_refers_to_has_the_same_way_back() {
+    let manual = of_the_manual();
+    fn words(command: &[String]) -> Vec<&str> {
+        command.iter().map(String::as_str).collect()
+    }
+    for (what, from) in [("a merge of its own", "theirs"), ("forward to its own line", "ours"), ("forward to the other's line", "back")] {
+        let mut x = Beside::new("Same marks", true);
+        talk(&x.project, "A question");
+        branch(&x.project, "theirs", "main");
+        let own = x.edited(&x.first, &[class(&x.o, "Own")], 1 << 41);
+        save(&x.project, &x.schema, "main", &own);
+        let gone = x.edited(&x.first, &[("element.remove", json!({ "ids": [x.o["Lone"]] }))], 1 << 42);
+        x.work("theirs", &gone);
+        let commit = format!("CALL DOLT_COMMIT({BY}, '-A', '-m', 'A version')");
+        for sql in ["DELETE FROM model_work", "INSERT INTO model_work SELECT * FROM model_work AS OF 'main'", &commit] {
+            x.project.run_on_branch("theirs", sql).unwrap();
+        }
+        for (name, of, other) in [("ours", "main", "theirs"), ("back", "theirs", "main")] {
+            branch(&x.project, name, of);
+            super::crossed::takes(&x.project, name, other).unwrap();
+        }
+        x.opens(from, None, what);
+
+        let work = x.edited(&own, &[("uml.attribute.set", json!({ "attribute": x.o["a1"], "type": x.o["Lone"] }))], 1 << 43);
+        x.work("main", &work);
+        ask(&x.project, "A question");
+        let (mine, theirs) = (x.head("main"), x.head("theirs"));
+        (x, ()) = x.closed(|types| {
+            let (well, said) = types(&["--branch=main", "merge", "-m", "Merged", from]);
+            assert!(well, "{what}: {said}");
+        });
+        let before = (state_of(&x.project, "main"), keys(&x.project, "main"));
+        for _ in 0..2 {
+            let main = SafeBranch::default();
+            for refused in [
+                x.project.check_branch(&main, &x.schema).unwrap_err(),
+                x.project.prepare_model(&x.schema).and_then(|()| x.project.read_model(&x.schema)).unwrap_err(),
+            ] {
+                assert!(matches!(refused, archforge_project::Error::Dangling { .. }), "{what}: {refused}");
+                assert_eq!(
+                    refused.to_string(),
+                    "a property refers to something that is gone. A merge has removed it. Go back to before the last merge. The manual says how.",
+                    "{what}"
+                );
+            }
+            assert_eq!((state_of(&x.project, "main"), keys(&x.project, "main")), before, "{what}: it stays as it is");
+        }
+
+        let diff;
+        (x, diff) = x.closed(|types| {
+            let goes = |command: &[String]| {
+                let (well, said) = types(&words(command));
+                assert!(well, "{what}: {command:?}: {said}");
+                said
+            };
+            manual.keep_first.iter().for_each(|command| _ = goes(command));
+            let log = goes(&manual.last_merge);
+            let merge = log.lines().find_map(|line| line.strip_prefix("Merge:")).unwrap_or_else(|| panic!("{what}: {log}"));
+            goes(&with_version(&manual.reset, merge.split_whitespace().next().unwrap()));
+            goes(&manual.diffs[1])
+        });
+        let (back, rows) = if from == "back" { (&theirs, &gone) } else { (&mine, &own) };
+        assert_eq!(&x.head("main"), back, "{what}");
+        x.opens("main", Some(rows), what);
+        assert!(!x.project.has_unsaved().unwrap(), "{what}");
+        for version in [&mine, &theirs] {
+            let has = format!("SELECT CAST(COUNT(*) AS CHAR) FROM DOLT_LOG('later') WHERE commit_hash = '{version}'");
+            assert_eq!(x.project.first_on_branch("main", &has).unwrap(), "1", "{what}: a version is lost");
+        }
+        let typed = "SELECT CAST(COUNT(*) AS CHAR) FROM uml_property AS OF 'HEAD' WHERE type IS NOT NULL AND name = 'a1'";
+        assert_eq!(["later", "main"].map(|branch| x.project.first_on_branch(branch, typed).unwrap()), ["1", "0"], "{what}: the work");
+        assert_eq!(x.talk_of("later"), [("A question".to_string(), 1)], "{what}: the question");
+        assert!(diff.contains("uml_property") && diff.contains("A question"), "{what}: {diff}");
+
+        if back == &mine {
+            x.work("main", &work);
+            assert!(x.project.commit("Saved in Archforge").unwrap(), "{what}");
+            (x, ()) = x.closed(|types| {
+                let (well, said) = types(&["--branch=main", "merge", "-m", "Merged", from]);
+                assert!(!well && said.contains("constraint violation"), "{what}: {said}");
+                assert!(types(&words(&manual.abort)).0, "{what}");
+            });
+            x.opens("main", Some(&work), what);
+        }
         x.project.close().unwrap();
     }
 }

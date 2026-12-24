@@ -121,6 +121,41 @@ fn a_bad_merge_is_refused_by_whatever_way_it_comes_in_and_whoever_reads_it() {
     x.project.close().unwrap();
 }
 
+/// A branch that comes from a bad merge has another one on it that is not finished. The way back ends in a
+/// reset, which would throw that one away. So whatever reads the branch or a version of it says to finish
+/// or give up that one first, by the branch's name, and gives no way back. Another branch at the same
+/// version has its own way back all the while, and once the merge is given up so has the first.
+#[test]
+fn no_way_back_is_given_while_a_merge_on_the_branch_is_not_finished() {
+    let x = Crossed::new("Not finished");
+    let one = x.head("one");
+    x.branch("bad", "one");
+    x.takes("bad", "other");
+    let bad = x.head("bad");
+    x.adds("main", "Aside", 1 << 42);
+    x.on("bad", "CALL DOLT_MERGE('--no-commit', '--no-ff', 'main')");
+    let before = state_of(&x.project, "bad");
+    for (way, said) in ways(&x, "bad") {
+        let said = said.expect_err(way);
+        assert!(said.contains("a merge in it is not finished.") && said.contains("\ndolt --branch=bad merge --abort"), "{way} says {said}");
+        assert!(!said.contains("reset"), "{way} says {said}");
+    }
+    x.branch("also", "bad");
+    let version = |on: &str| {
+        let read = x.project.version_reader().read_model_on(&x.schema, &SafeBranch::typed(on).unwrap(), &bad);
+        read.expect_err("a version of a bad merge").to_string()
+    };
+    let said = version("also");
+    assert!(said.contains(&format!("\ndolt --branch=also reset --hard {one}\n")), "{said}");
+    assert!(version("bad").contains("\ndolt --branch=bad merge --abort"), "{}", version("bad"));
+    assert_eq!(state_of(&x.project, "bad"), before, "the unfinished merge changed");
+    x.on("bad", "CALL DOLT_MERGE('--abort')");
+    for said in [x.refused("bad"), version("bad")] {
+        assert_eq!(back(&said), one, "{said}");
+    }
+    x.project.close().unwrap();
+}
+
 /// The project's settings are judged as the model is. Two branches crossed over the project's name, which
 /// one had taken out and the other changed, and one has the old name by now. Only by hand, as Archforge
 /// never takes a setting out; where both change one, Dolt refuses the merge itself.

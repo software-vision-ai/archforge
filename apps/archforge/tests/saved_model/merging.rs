@@ -693,10 +693,13 @@ fn kept(schema: &ModelSchema, bases: &[rows::Rows], sides: [&rows::Rows; 2], mer
     let all = |of: &dyn Fn(&Read) -> Vec<(Uuid, Uuid)>| [&one, &other, &merged].into_iter().flat_map(of).collect::<BTreeSet<_>>();
     gone_or_new(&|read, (id, _)| read.cells.contains_key(id), all(&|read| read.cells.keys().map(|id| (*id, *id)).collect()), "the element")?;
     gone_or_new(&|read, entry| read.tagged.contains(entry), all(&|read| read.tagged.iter().copied().collect()), "the entry of a tag")?;
-    for (id, cells) in one.cells.iter().chain(&other.cells).filter(|(id, _)| !merged.cells.contains_key(id)) {
-        fits(&|base| {
-            if base.cells.get(id) == Some(cells) { Ok(()) } else { Err(format!("{id} was removed and what the other changed of it lost")) }
-        })?;
+    for (id, side) in [&one, &other].into_iter().flat_map(|side| side.cells.keys().map(move |id| (id, side))) {
+        for said in side.said_of(id).keys().filter(|_| !merged.cells.contains_key(id)) {
+            fits(&|base| {
+                let as_it_was = base.cells.contains_key(id) && base.said_of(id).get(said) == side.said_of(id).get(said);
+                if as_it_was { Ok(()) } else { Err(format!("{id} was removed and what the other changed of it lost: its {said}")) }
+            })?;
+        }
     }
     for id in merged.cells.keys() {
         let [one, other, got] = [&one, &other, &merged].map(|read| read.holders.get(id));
@@ -772,6 +775,35 @@ fn a_merge_that_loses_an_order_both_have_is_found() {
     }
 }
 
+/// The check above sees a merge that takes away what the other side changed: its name, its place among the
+/// others, what holds it, or the order of a list it has. So it does where one of two versions that clash
+/// had it away already and the other had changed it, and the side that has it still has it as it was before
+/// both.
+#[test]
+fn a_merge_that_takes_away_what_the_other_changed_is_found() {
+    let schema = schema();
+    let (s, o) = crowd();
+    let first = rows_of(s.doc(), &schema);
+    let made = |command: &'static str, p: Json| super::crossed::edited(&schema, &first, &[(command, p)], 1 << 40);
+    for (what, id, changed) in [
+        ("cells", "t1 more", made("er.attribute.rename", json!({ "attribute": o["t1 more"], "name": "Else" }))),
+        ("place", "t1 more", made("er.attribute.move", json!({ "attribute": o["t1 more"], "to": 0 }))),
+        ("holder", "Loose", made("uml.class.move", json!({ "class": o["Loose"], "package": o["Q"] }))),
+        ("lists", "wide", made("er.attribute.move", json!({ "attribute": o["c3"], "to": 0 }))),
+    ] {
+        let gone = made("element.remove", json!({ "ids": [o[id]] }));
+        assert_eq!(kept(&schema, std::slice::from_ref(&first), [&first, &gone], &gone), Ok(()), "{what}");
+        for (bases, side) in
+            [(vec![first.clone()], &changed), (vec![changed.clone(), gone.clone()], &first), (vec![gone.clone(), changed.clone()], &first)]
+        {
+            for sides in [[side, &gone], [&gone, side]] {
+                let why = kept(&schema, &bases, sides, &gone).unwrap_err();
+                assert!(why.ends_with(&format!("what the other changed of it lost: its {what}")), "{what}: {why}");
+            }
+        }
+    }
+}
+
 /// Rows read for comparing: each element's own cells, what holds it, each list's entries in order,
 /// the marks, and the entries of the tags.
 struct Read {
@@ -782,6 +814,8 @@ struct Read {
     lists: BTreeMap<(usize, Uuid), Vec<String>>,
     /// The rank of each entry that has one.
     ranks: BTreeMap<(usize, Uuid, String), String>,
+    /// The rank of each element in the list that holds it.
+    placed: BTreeMap<Uuid, String>,
     /// The elements an entry of a list stands for: the part itself.
     parts: BTreeMap<(usize, Uuid), Vec<Uuid>>,
     marks: BTreeMap<(usize, Uuid), Mark>,
@@ -805,6 +839,7 @@ impl Read {
             singles: BTreeMap::new(),
             lists: BTreeMap::new(),
             ranks: BTreeMap::new(),
+            placed: BTreeMap::new(),
             parts: BTreeMap::new(),
             marks: BTreeMap::new(),
             marked_as: Vec::new(),
@@ -847,10 +882,24 @@ impl Read {
             }
             for ((owner, _, value), rank) in entries.iter().zip(rows.order.ranks.get(n).into_iter().flatten()) {
                 read.ranks.insert((n, *owner, format!("{value:?}")), format!("{rank:?}"));
+                if let (true, rows::Cell::Id(part)) = (holds(junction.prop), value) {
+                    read.placed.insert(*part, format!("{rank:?}"));
+                }
             }
             read.marks.extend(rows.order.marks[n].iter().map(|(owner, mark)| ((n, *owner), *mark)));
         }
         read
+    }
+
+    /// Each thing a person can change of the element, by what it is.
+    fn said_of(&self, id: &Uuid) -> BTreeMap<&'static str, String> {
+        let marks: Vec<_> = self.marks.iter().filter(|((_, owner), _)| owner == id).collect();
+        BTreeMap::from([
+            ("cells", format!("{:?}", self.cells.get(id))),
+            ("holder", format!("{:?}", self.holders.get(id))),
+            ("place", format!("{:?}", self.placed.get(id))),
+            ("lists", format!("{marks:?}")),
+        ])
     }
 
     fn mark(&self, (list, owner): (usize, Uuid)) -> Option<Mark> {
@@ -1799,6 +1848,14 @@ fn a_type_of_the_persons_own_never_becomes_a_built_in_one_through_a_merge() {
             with("Integer"),
             [vec![e.primitive_named("$Integer", "Whole")], vec![e.package_named("Kinds", "Sorts")]],
             refused(),
+        ),
+        // One built-in type's name for another's changes nothing of what the type is: it was the person's own
+        // and is, as the package is Types on neither.
+        (
+            "73 gives Integer the name String / renames the package",
+            with("Integer"),
+            [vec![e.primitive_named("$Integer", "String")], vec![e.package_named("Kinds", "Sorts")]],
+            clean(),
         ),
         (
             "73 makes another package one's owner / moves the package",
