@@ -1006,6 +1006,41 @@ fn a_type_tag_two_branches_changed_needs_no_mending_as_the_project_opens() {
     }
 }
 
+/// A list without order holds its entries as they were added, and the project has them by their ids. So a
+/// tag whose entries were added in another order than their ids reads back as it was written, and nothing
+/// is unsaved once it is saved, opened again and written as it was opened.
+#[test]
+fn entries_added_in_another_order_than_their_ids_leave_nothing_unsaved() {
+    let env = Env::new("set-order");
+    let schema = schema();
+    let mut s = archforge_notations::NOTATIONS.new_project_session("Shop", ids(0)).unwrap();
+    let shop = run(&mut s, "uml.package.add", json!({ "name": "Shop" }));
+    let [first, second, third] = ["First", "Second", "Third"]
+        .map(|name| run(&mut s, "diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": shop, "name": name, "type": "object" })));
+    for d in [&third, &first, &second] {
+        run(&mut s, "diagram.set-type", json!({ "diagram": d, "type": "package" }));
+    }
+    let st = s.doc();
+    let tag = st.alive().find(|t| archforge_diagram::types::tag_key(st, *t).as_deref() == Some("package")).unwrap();
+    let listed: Vec<_> =
+        st.list(tag, archforge_core::tag::ELEMENT).unwrap().iter().map(|d| archforge_core::name_of(st, d.as_ref().unwrap())).collect();
+    assert!(listed == ["Third", "First", "Second"] && first < second && second < third, "{listed:?}");
+    let written = rows_of(st, &schema);
+    let project = project_of(&env, &schema, "Shop", &written);
+    let path = project.path().to_path_buf();
+    project.close().unwrap();
+    let project = Project::open(&env.dolt, &env.opts(), &path).unwrap();
+    project.prepare_model(&schema).unwrap();
+    let read = project.read_model(&schema).unwrap();
+    assert!(merging::sorted(&read) == merging::sorted(&written));
+    let opened = archforge_notations::NOTATIONS.session_from_rows(&read, ids(1 << 40)).unwrap();
+    for rows in [&rows_of(opened.doc(), &schema), &written] {
+        project.write_model(&schema, rows).unwrap();
+        assert!(!project.has_unsaved().unwrap());
+    }
+    project.close().unwrap();
+}
+
 /// Saved, closed and opened again through the project, the rows come back and a session is made
 /// of them, or the reason it is not.
 fn save_and_reopen(env: &Env, schema: &ModelSchema, path: &std::path::Path, st: &Store, message: &str) -> Result<Session, String> {

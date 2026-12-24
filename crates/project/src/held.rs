@@ -107,7 +107,9 @@ pub(crate) const ANCHOR_KEY: &str = "UNIQUE KEY `anchor_digest` (`id`, `owner_an
 pub(crate) enum Kept {
     /// By the places of the elements it owns: it has no table.
     Places,
-    /// In a table of its own keyed by the owner and the element, as nobody sees an order.
+    /// In a table of its own keyed by the owner and the element, as nobody sees an order. No position is
+    /// stored: the one an entry has in [`Rows`] is its number in the order of the elements' ids, as a
+    /// snapshot of the store gives it too.
     Set,
     /// In a table of its own keyed by the owner and the position.
     Positions,

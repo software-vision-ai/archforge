@@ -22,6 +22,7 @@ use archforge_mof::rows::{Cell, Rows};
 use archforge_mof::schema::{Junction, Table};
 use archforge_mof::{DataKind, MAX_STRING, TypeRef, Universe, Uuid, Value};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use mysql::prelude::Queryable;
 
@@ -799,7 +800,7 @@ impl VersionReader {
     /// it only exactly the generated shape is.
     ///
     /// The elements and their places are as many rows again, so they are read at once, the places
-    /// over the connection `beside`, which uses the same database.
+    /// over the connection `beside`, which uses the same database. Both take from one budget.
     fn read_rows(&self, c: &mut mysql::Conn, beside: &mut mysql::Conn, schema: &ModelSchema, earlier: Option<&str>) -> Result<Rows, Error> {
         let damaged = |why: String| Error::Damaged { path: self.path().to_path_buf(), why };
         // A shape refused is another Archforge's work in a commit read as earlier, damage otherwise.
@@ -826,12 +827,13 @@ impl VersionReader {
                 return Err(damaged(format!("the table {name:?}, which the model uses, is missing")));
             }
         }
+        let budget = Budget::new();
         std::thread::scope(|scope| {
-            let order = std::thread::Builder::new().name("archforge-read".into()).spawn_scoped(scope, || self.read_order(beside, schema));
+            let order = std::thread::Builder::new().name("archforge-read".into());
+            let order = order.spawn_scoped(scope, || self.read_order(beside, schema, &budget));
             let order = order.map_err(|e| Error::io("no thread could read the places of", self.path(), e))?;
-            let (mut rows, mut budget) = self.read_elements(c, schema, &shapes, earlier)?;
-            let (placed, marks, (anchors, rests), taken) = order.join().map_err(|_| damaged("the reading of the places ended early".into()))??;
-            budget.add(&taken)?;
+            let mut rows = self.read_elements(c, schema, &shapes, earlier, &budget)?;
+            let (placed, marks, (anchors, rests)) = order.join().map_err(|_| damaged("the reading of the places ended early".into()))??;
             for ((list, placed), out) in schema.lists.iter().zip(placed).zip(&mut rows.junctions) {
                 let mut ranks = Vec::new();
                 if list.kept == Kept::Places {
@@ -854,21 +856,21 @@ impl VersionReader {
         })
     }
 
-    /// The rows of the elements' own tables and of the lists that have one, and what they take of
-    /// the budgets. A list kept by its places is left empty.
+    /// The rows of the elements' own tables and of the lists that have one, taken from `budget`. A
+    /// list kept by its places is left empty.
     fn read_elements(
         &self,
         c: &mut mysql::Conn,
         schema: &ModelSchema,
         shapes: &BTreeMap<String, Shape>,
         earlier: Option<&str>,
-    ) -> Result<(Rows, Budget), Error> {
+        budget: &Budget,
+    ) -> Result<Rows, Error> {
         let damaged = |why: String| Error::Damaged { path: self.path().to_path_buf(), why };
         let refused = |why: String| match earlier {
             Some(commit) => Error::VersionShape { commit: commit.to_string(), why },
             None => damaged(why),
         };
-        let mut budget = Budget::default();
         let mut rows = Rows::default();
         for t in &schema.tables {
             let held = if earlier.is_some() {
@@ -895,38 +897,31 @@ impl VersionReader {
             for row in read {
                 let row = row.map_err(|e| damaged(format!("the table {} cannot be read: {e}", t.name)))?;
                 within_rows(t.name, out.len())?;
-                budget.row()?;
                 let mut cells = Vec::with_capacity(t.columns.len());
                 for (i, col) in t.columns.iter().take(held).enumerate() {
                     let v = row.as_ref(i).cloned().unwrap_or(mysql::Value::NULL);
-                    let cell = from_sql(&v, col.sql).map_err(|why| damaged(format!("{}.{}: {why}", t.name, col.name)))?;
-                    budget.take(&cell)?;
-                    cells.push(cell);
+                    cells.push(from_sql(&v, col.sql).map_err(|why| damaged(format!("{}.{}: {why}", t.name, col.name)))?);
                 }
-                for cell in &filled {
-                    budget.take(cell)?;
-                    cells.push(cell.clone());
-                }
+                cells.extend_from_slice(&filled);
+                budget.row(&cells)?;
                 out.push(cells);
             }
             rows.tables.push(out);
         }
         for list in &schema.lists {
             let there = list.kept != Kept::Places && check_shape(shapes, list.junction.name, &list.columns()).map_err(refused)?;
-            rows.junctions.push(if there { self.read_list(c, list, &mut budget)? } else { Vec::new() });
+            rows.junctions.push(if there { self.read_list(c, list, budget)? } else { Vec::new() });
         }
-        Ok((rows, budget))
+        Ok(rows)
     }
 
-    /// The places of the parts, the marks, and the anchors with what rests on them, and what all take of
-    /// the budgets.
-    fn read_order(&self, c: &mut mysql::Conn, schema: &ModelSchema) -> Result<(Vec<Vec<Placed>>, Marks, Rests, Budget), Error> {
-        let mut budget = Budget::default();
-        let placed = self.read_places(c, schema, &mut budget)?;
-        let marks = self.read_marks(c, schema, &mut budget)?;
-        let anchors = self.read_ids(c, held::ANCHORS, held::ANCHOR_COLUMNS, &mut budget)?;
-        let rests = self.read_ids(c, held::RESTS, held::REST_COLUMNS, &mut budget)?;
-        Ok((placed, marks, (anchors, rests), budget))
+    /// The places of the parts, the marks, and the anchors with what rests on them, taken from `budget`.
+    fn read_order(&self, c: &mut mysql::Conn, schema: &ModelSchema, budget: &Budget) -> Result<(Vec<Vec<Placed>>, Marks, Rests), Error> {
+        let placed = self.read_places(c, schema, budget)?;
+        let marks = self.read_marks(c, schema, budget)?;
+        let anchors = self.read_ids(c, held::ANCHORS, held::ANCHOR_COLUMNS, budget)?;
+        let rests = self.read_ids(c, held::RESTS, held::REST_COLUMNS, budget)?;
+        Ok((placed, marks, (anchors, rests)))
     }
 
     /// The rows of `table`, whose `columns` all hold ids.
@@ -935,7 +930,7 @@ impl VersionReader {
         c: &mut mysql::Conn,
         table: &str,
         columns: [(&str, &str); N],
-        budget: &mut Budget,
+        budget: &Budget,
     ) -> Result<BTreeSet<[Uuid; N]>, Error> {
         let damaged = |why: String| Error::Damaged { path: self.path().to_path_buf(), why };
         let unreadable = |e: mysql::Error| damaged(format!("the table {table} cannot be read: {e}"));
@@ -958,7 +953,7 @@ impl VersionReader {
 
     /// The parts of each list that is kept by their places, by their owners and in their order: the
     /// one of their places, whichever row comes first.
-    fn read_places(&self, c: &mut mysql::Conn, schema: &ModelSchema, budget: &mut Budget) -> Result<Vec<Vec<Placed>>, Error> {
+    fn read_places(&self, c: &mut mysql::Conn, schema: &ModelSchema, budget: &Budget) -> Result<Vec<Vec<Placed>>, Error> {
         let damaged = |why: String| Error::Damaged { path: self.path().to_path_buf(), why };
         let unreadable = |e: mysql::Error| damaged(format!("the table {} cannot be read: {e}", held::PARTS));
         let mut out: Vec<Vec<Placed>> = schema.lists.iter().map(|_| Vec::new()).collect();
@@ -984,7 +979,7 @@ impl VersionReader {
     }
 
     /// The rows of the table of `list`, which has the shape Archforge makes.
-    fn read_list(&self, c: &mut mysql::Conn, list: &List, budget: &mut Budget) -> Result<Vec<(Uuid, u32, Cell)>, Error> {
+    fn read_list(&self, c: &mut mysql::Conn, list: &List, budget: &Budget) -> Result<Vec<(Uuid, u32, Cell)>, Error> {
         let name = list.junction.name;
         let damaged = |why: String| Error::Damaged { path: self.path().to_path_buf(), why };
         let unreadable = |e: mysql::Error| damaged(format!("the table {name} cannot be read: {e}"));
@@ -1005,6 +1000,7 @@ impl VersionReader {
             out.push((owner, at.ok_or_else(|| damaged(format!("{name} has a position that is not a number in range")))?, value));
         }
         if list.kept == Kept::Set {
+            // Nothing stored is lost: the table has no position, and a snapshot counts them the same way.
             let id = |cell: &Cell| if let Cell::Id(id) = cell { Some(*id) } else { None };
             out.sort_unstable_by_key(|(owner, _, value)| (*owner, id(value)));
             let mut last = None;
@@ -1017,7 +1013,7 @@ impl VersionReader {
     }
 
     /// The marks of the lists, and the one of who owns whom.
-    fn read_marks(&self, c: &mut mysql::Conn, schema: &ModelSchema, budget: &mut Budget) -> Result<Marks, Error> {
+    fn read_marks(&self, c: &mut mysql::Conn, schema: &ModelSchema, budget: &Budget) -> Result<Marks, Error> {
         let damaged = |why: String| Error::Damaged { path: self.path().to_path_buf(), why };
         let unreadable = |e: mysql::Error| damaged(format!("the table {} cannot be read: {e}", held::ORDER));
         let lists: HashMap<&[u8], usize> = schema.lists.iter().enumerate().map(|(at, list)| (list.junction.name.as_bytes(), at)).collect();
@@ -1331,13 +1327,10 @@ fn check_reads_back(schema: &ModelSchema, rows: &Rows, held: &held::Held) -> Res
 /// [`VersionReader::read_rows`] counts it. A part's place is a row of the one table of all places,
 /// whatever list it is in.
 fn taken(schema: &ModelSchema, rows: &Rows, held: &held::Held) -> Result<Budget, Error> {
-    let mut budget = Budget::default();
+    let budget = Budget::new();
     for (t, table_rows) in schema.tables.iter().zip(&rows.tables) {
         within_rows(t.name, table_rows.len().saturating_sub(1))?;
-        for row in table_rows {
-            budget.row()?;
-            row.iter().try_for_each(|cell| budget.take(cell))?;
-        }
+        table_rows.iter().try_for_each(|row| budget.row(row))?;
     }
     let mut placed = 0;
     for (at, (list, list_rows)) in schema.lists.iter().zip(&rows.junctions).enumerate() {
@@ -1362,65 +1355,55 @@ fn taken(schema: &ModelSchema, rows: &Rows, held: &held::Held) -> Result<Budget,
     Ok(budget)
 }
 
-/// What a reading or a writing has taken so far of the whole model's budgets.
-#[derive(Default)]
+/// What a reading or a writing has taken so far of the whole model's budgets. The threads of one reading
+/// take from one, each a whole row before it keeps it, so the budgets hold for what they keep together.
 struct Budget {
-    cells: usize,
-    bytes: usize,
+    cells: AtomicUsize,
+    bytes: AtomicUsize,
+    /// The [`most_bytes`] of the thread that began.
+    most: usize,
 }
 
 impl Budget {
-    /// A row's list of cells.
-    fn row(&mut self) -> Result<(), Error> {
-        self.bytes += std::mem::size_of::<Vec<Cell>>();
-        self.check()
+    fn new() -> Budget {
+        Budget { cells: AtomicUsize::new(0), bytes: AtomicUsize::new(0), most: most_bytes() }
     }
 
-    /// A cell as it is kept: the cell, and a text's bytes and shared header.
-    fn take(&mut self, cell: &Cell) -> Result<(), Error> {
-        self.cells += 1;
-        self.bytes += std::mem::size_of::<Cell>()
-            + match cell {
-                Cell::Text(text) => text.len() + 16,
-                _ => 0,
-            };
-        self.check()
-    }
-
-    /// What another reading of the same model took.
-    fn add(&mut self, other: &Budget) -> Result<(), Error> {
-        self.cells += other.cells;
-        self.bytes += other.bytes;
-        self.check()
+    /// An element's row as it is kept: its list of cells, and the cells.
+    fn row(&self, cells: &[Cell]) -> Result<(), Error> {
+        self.take(cells.len(), std::mem::size_of::<Vec<Cell>>() + cells.iter().map(bytes_of).sum::<usize>())
     }
 
     /// A list's row as it is kept: the `beside` cells next to its value, such as its owner and position,
     /// and the value.
-    fn entry(&mut self, beside: usize, value: &Cell) -> Result<(), Error> {
-        self.cells(beside)?;
-        self.take(value)
+    fn entry(&self, beside: usize, value: &Cell) -> Result<(), Error> {
+        self.take(beside + 1, beside * std::mem::size_of::<Cell>() + bytes_of(value))
     }
 
     /// A part's place as it is kept: the part and its owner, each counted as a cell, and the rank.
-    fn place(&mut self, rank: &Rank) -> Result<(), Error> {
-        self.bytes += rank.bytes().len();
-        self.cells(2)
+    fn place(&self, rank: &Rank) -> Result<(), Error> {
+        self.take(2, 2 * std::mem::size_of::<Cell>() + rank.bytes().len())
     }
 
     /// `n` cells that hold no text.
-    fn cells(&mut self, n: usize) -> Result<(), Error> {
-        self.cells += n;
-        self.bytes += n * std::mem::size_of::<Cell>();
-        self.check()
+    fn cells(&self, n: usize) -> Result<(), Error> {
+        self.take(n, n * std::mem::size_of::<Cell>())
     }
 
-    /// Whether what is taken is still within the budgets of cells and bytes.
-    fn check(&self) -> Result<(), Error> {
-        if self.cells > MAX_READ_CELLS || self.bytes > most_bytes() {
+    /// Takes `cells` cells of `bytes` bytes, and says whether all that is taken is still within the budgets.
+    fn take(&self, cells: usize, bytes: usize) -> Result<(), Error> {
+        let cells = self.cells.fetch_add(cells, Ordering::Relaxed) + cells;
+        let bytes = self.bytes.fetch_add(bytes, Ordering::Relaxed) + bytes;
+        if cells > MAX_READ_CELLS || bytes > self.most {
             return Err(Error::ModelTooLarge { why: format!("more than {MAX_READ_CELLS} values or {} MB", MAX_READ_BYTES >> 20) });
         }
         Ok(())
     }
+}
+
+/// The bytes of a cell as it is kept: the cell, and a text's bytes and shared header.
+fn bytes_of(cell: &Cell) -> usize {
+    std::mem::size_of::<Cell>() + if let Cell::Text(text) = cell { text.len() + 16 } else { 0 }
 }
 
 /// The statements that bring a project made by an earlier Archforge up to `schema`: a column the
@@ -1945,11 +1928,11 @@ mod tests {
     fn a_model_past_a_read_budget_is_too_large() {
         assert!(within_rows("t", MAX_TABLE_ROWS - 1).is_ok());
         assert!(matches!(within_rows("t", MAX_TABLE_ROWS), Err(Error::ModelTooLarge { why }) if why.contains("the table t")));
-        let mut full = Budget { cells: MAX_READ_CELLS - 1, bytes: 0 };
-        assert!(full.take(&Cell::Int(1)).is_ok());
-        assert!(matches!(full.take(&Cell::Int(1)), Err(Error::ModelTooLarge { .. })));
-        let mut heavy = Budget { cells: 0, bytes: MAX_READ_BYTES };
-        assert!(matches!(heavy.row(), Err(Error::ModelTooLarge { .. })));
+        let full = Budget { cells: (MAX_READ_CELLS - 1).into(), ..Budget::new() };
+        assert!(full.cells(1).is_ok());
+        assert!(matches!(full.cells(1), Err(Error::ModelTooLarge { .. })));
+        let heavy = Budget { bytes: MAX_READ_BYTES.into(), ..Budget::new() };
+        assert!(matches!(heavy.row(&[]), Err(Error::ModelTooLarge { .. })));
     }
 
     /// A model a reading would refuse for its size is refused as it is written, so the project keeps
@@ -1999,7 +1982,7 @@ mod tests {
         // What a reading of `fits` takes to the byte: one byte fewer and it is refused.
         let held = schema.rules.held(&fits).unwrap();
         assert_eq!((held.anchors.len(), held.rests.len()), (2, 1));
-        let taken = taken(&schema, &fits, &held).unwrap();
+        let taken = taken(&schema, &fits, &held).unwrap().bytes.into_inner();
         let sorted = |rows: &Rows| -> Vec<Vec<String>> {
             let tables = rows.tables.iter().map(|t| t.iter().map(|row| format!("{row:?}")).collect());
             let lists = rows.junctions.iter().map(|j| j.iter().map(|row| format!("{row:?}")).collect());
@@ -2007,7 +1990,7 @@ mod tests {
             all.iter_mut().for_each(|t| t.sort());
             all
         };
-        MOST_BYTES.set(Some(taken.bytes));
+        MOST_BYTES.set(Some(taken));
         project.write_model(&schema, &fits).unwrap();
         assert!(project.commit("Fits").unwrap());
         assert!(matches!(project.write_model(&schema, &larger), Err(Error::ModelTooLarge { .. })));
@@ -2017,8 +2000,31 @@ mod tests {
         let project = Project::open(&dolt, &opts, &path).unwrap();
         project.prepare_model(&schema).unwrap();
         assert_eq!(sorted(&project.read_model(&schema).unwrap()), sorted(&fits), "the project opens with what it held");
-        MOST_BYTES.set(Some(taken.bytes - 1));
+        MOST_BYTES.set(Some(taken - 1));
         assert!(matches!(project.read_model(&schema), Err(Error::ModelTooLarge { .. })), "a reading counts the same");
+        // The elements and their places each fit alone and are too large together: whichever is read last is
+        // refused before all of it is read, not once both are.
+        let (reader, mut c) = (project.version_reader(), project.model_connection().unwrap());
+        let shapes = shapes(&mut c, &schema).unwrap();
+        let mut read = |elements: bool, budget: &Budget| match elements {
+            true => reader.read_elements(&mut c, &schema, &shapes, None, budget).map(drop),
+            false => reader.read_order(&mut c, &schema, budget).map(drop),
+        };
+        let alone = [true, false].map(|elements| {
+            let budget = Budget::new();
+            read(elements, &budget).unwrap();
+            budget.bytes.into_inner()
+        });
+        assert_eq!(alone[0] + alone[1], taken);
+        MOST_BYTES.set(alone.into_iter().max());
+        for first in [true, false] {
+            let budget = Budget::new();
+            read(first, &budget).unwrap();
+            assert!(matches!(read(!first, &budget), Err(Error::ModelTooLarge { .. })));
+            assert!(budget.bytes.into_inner() < taken, "all was read before it was refused");
+        }
+        MOST_BYTES.set(Some(taken - 1));
+        drop(c);
         project.write_model(&schema, &smaller).unwrap();
         assert_eq!(sorted(&project.read_model(&schema).unwrap()), sorted(&smaller), "a smaller model is written again");
         MOST_BYTES.set(None);
