@@ -516,8 +516,8 @@ fn a_user_compares_a_version_with_another_branchs_latest() {
 }
 
 /// Something else changes a row while a save runs that the user goes to another branch behind. The save is refused,
-/// and so is the switch, as `main` can't take the work. In a new branch it is kept: one that was made while the
-/// project didn't get there is chosen again. What came from outside stays on `main`.
+/// and so is the switch, as `main` can't take the work. In a new branch it is kept, and where going there at once
+/// fails, the branch is chosen again from its row. What came from outside stays on `main`.
 #[test]
 fn a_user_keeps_work_that_was_refused_and_goes_to_the_branch_made_of_it() {
     use archforge_ui_egui::{ProjectHost, WriteError, close_ask::Ask};
@@ -528,39 +528,58 @@ fn a_user_keeps_work_that_was_refused_and_goes_to_the_branch_made_of_it() {
         names.sort();
         names
     };
+    // One frame after a click, so that what the click asked of the host is still to come.
+    let press = |h: &mut H, id: &str| {
+        let at = rect_of(h, id).center();
+        h.event(egui::Event::PointerMoved(at));
+        for pressed in [true, false] {
+            h.event(egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE });
+        }
+        h.step();
+    };
     let (mut h, sandbox) = start("outside");
     let host = &sandbox.host;
     new_project(&mut h, "Shop");
     saved_schema(&mut h, "sales");
     let path = h.state().project.as_ref().unwrap().path.clone();
-    let make = |name: &str| ProjectHost::create_branch(&**host, &path, name, None).recv_timeout(Duration::from_secs(60)).unwrap().unwrap();
-    make("side");
+    ProjectHost::create_branch(&**host, &path, "side", None).recv_timeout(Duration::from_secs(60)).unwrap().unwrap();
     click_on(&mut h, "workspace.explorers.source-control");
     settle(&mut h, "the versions and branches read");
 
     h.state_mut().session.as_mut().unwrap().execute("er.schema.add", &serde_json::json!({ "name": "mine" })).unwrap();
     h.run();
     assert_eq!(host.flush_for_test(&path), Ok(()));
-    host.run_outside(&path, "main", "UPDATE er_schema SET name = 'By hand' WHERE name = 'mine'");
+    let by_hand = "UPDATE er_schema SET name = 'By hand' WHERE name = 'mine'";
+    host.run_outside(&path, "main", by_hand);
+    // The save looks only once the switch is asked for: before that the question would close.
+    let (go, wait_for_it) = std::sync::mpsc::channel::<()>();
+    let _held = host.on_writer(&path, move |_| wait_for_it.recv_timeout(Duration::from_secs(60)).map_err(|e| e.to_string()));
     h.state_mut().save();
     h.state_mut().ask_switch_branch("side".into()).unwrap();
     h.step();
-    let at = rect_of(&h, "switch-ask.switch").center();
-    h.event(egui::Event::PointerMoved(at));
-    for pressed in [true, false] {
-        h.event(egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE });
-    }
-    h.step();
-    wait(&mut h, "the switch's end", |h| !h.state().is_held() && matches!(h.state().ask, Some(Ask::Switch { .. })));
+    press(&mut h, "switch-ask.switch");
+    assert!(h.state().is_held() && h.state().ask.is_none(), "it is on its way there");
+    go.send(()).unwrap();
+    let refused = |h: &H| !h.state().is_held() && matches!(h.state().ask, Some(Ask::Switch { .. }));
+    wait(&mut h, "the switch's end", refused);
     settle(&mut h, "the refused switch's reads");
     assert!(h.query_by_label_contains("You are still on main and your work is unchanged.").is_some());
     assert_eq!(host.writing(&path).error, Some(WriteError::ChangedOutside));
     assert_eq!((schemas(&h), h.state().session.as_ref().unwrap().is_dirty()), (vec!["mine".to_string(), "sales".into()], true));
     click_on(&mut h, "switch-ask.close");
 
-    make("kept");
-    h.state_mut().ask_switch_branch("kept".into()).unwrap();
-    h.step();
+    click_on(&mut h, "workspace.versions.branches.new");
+    type_text(&mut h, "kept");
+    press(&mut h, "branch-ask.create");
+    // The branch is there before the window hears of it, and somebody else is faster.
+    assert!(host.flush_for_test(&path).is_err());
+    host.run_outside(&path, "kept", by_hand);
+    wait(&mut h, "the end of going there", refused);
+    settle(&mut h, "the reads after that");
+    assert!(h.query_by_label_contains("You are still on main and your work is unchanged.").is_some());
+    click_on(&mut h, "switch-ask.close");
+    host.run_outside(&path, "kept", "UPDATE er_schema SET name = 'mine' WHERE name = 'By hand'");
+    click_on(&mut h, "workspace.versions.branch.row.kept");
     wait(&mut h, "on the new branch", |h| !h.state().is_held() && host.current_branch(&path).as_deref() == Some("kept"));
     settle(&mut h, "the switch's reads");
     assert!(h.state().ask.is_none() && host.writing(&path).error.is_none(), "{:?}", h.state().ask);

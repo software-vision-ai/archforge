@@ -33,12 +33,17 @@ fn ways(x: &Crossed, branch: &str) -> [(&'static str, Result<(), String>); 5] {
     p.set_current_branch(at.clone());
     let opened = p.prepare_model(schema).map_err(|e| e.to_string());
     // With work of its own, as when that came in while the project was open: the version the new branch starts at
-    // is judged. Beside a merge that is not finished that is the one before it.
+    // is judged. Beside a merge that is not finished that is the one before it, which may be good when the merge
+    // is what keeps the branch from being read.
     p.go_by_what_is_there().unwrap();
-    let from_work = p.create_branch_from_work(&name("work"), Some(&x.first), schema).map(|_| ()).map_err(|e| e.to_string());
+    let made = name("work");
+    let from_work = p.create_branch_from_work(&made, Some(&x.first), schema).map(|_| ()).map_err(|e| e.to_string());
     match (&from_work, &opened) {
         (Ok(()), Ok(())) => {}
-        (Ok(()), Err(why)) if why.contains("is not finished") => {}
+        (Ok(()), Err(why)) if why.contains("is not finished") => {
+            let start = p.version_reader().read_model_on(schema, &made, &x.head(made.stored()));
+            assert!(start.is_ok(), "a branch from the work starts at a bad version: {:?}", start.err());
+        }
         (Err(said), Err(why)) => assert_eq!(said, &format!("CheckVersion failed: {why}")),
         _ => panic!("from work {from_work:?}, opened {opened:?}"),
     }
