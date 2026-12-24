@@ -64,8 +64,8 @@ Short file names: `lib.rs` is `crates/ui-egui/src/lib.rs` unless a path says oth
   turned into rows fails like a write: it stays waiting with the reason, Save and closing say it, and it
   is tried again with the next change or Save.
 - `Project::write_model` compares the model's rows with those its tables hold and writes the ones that
-  differ in one transaction, with no commit (`crates/project/src/writing.rs`). The same rows written
-  again write nothing and leave `dolt_status` empty (`crates/project/tests/model.rs`).
+  differ in one transaction, with no commit (`crates/project/src/writing.rs`). The rows of the last
+  version written again write nothing and leave `dolt_status` empty (`crates/project/tests/model.rs`).
 - With them it writes five tables that make a merge in Dolt whole or refused
   (`crates/project/src/held.rs`): `model_part`, one row for every element, which every reference to an
   element and every list's owner is a foreign key to, with a digest of the element's owner and claim;
