@@ -1,5 +1,5 @@
 //! A long reason, such as how to take a merge back with the commands for it, is read whole at each
-//! place that says why a project or a branch did not open (AR-995).
+//! place that says why a project or a branch did not open, and its commands can be copied (AR-995).
 
 use super::*;
 use crate::BranchNotice;
@@ -13,8 +13,8 @@ fn why() -> String {
         "two branches in it were merged after they had merged each other before, and both had changed Order, Customer and others. The merge \
          may have lost something. If you take it back, 12 versions and unsaved work since then go with it. The manual says how to keep \
          them. To take it back, run these commands in the project's database folder, in this order:\n{}\ndolt --branch=\"Contact details\" \
-         reset --hard {hash}\nThen go on with one of these branches and make there again what only the others have. Do not merge them with \
-         each other again.",
+         reset --hard {hash}\nThat takes the branch back to before the merge {hash}.\nThen go on with one of these branches and make there \
+         again what only the others have. Do not merge them with each other again.",
         kept.join("\n")
     )
 }
@@ -45,6 +45,70 @@ fn read_whole(h: &mut Harness<'static, Shell>, end: &str, case: &str) {
     let (all, through) = seen(h);
     assert!(through.bottom() + 1.0 >= all.bottom(), "{case}: the last row, {all:?} through {through:?}");
     wheel(h, at, 20_000.0);
+}
+
+/// In the words that end with `end`: where character `more` of `on` is drawn, brought into sight, the
+/// part of the window they are seen through, and the whole line `on` is in.
+fn found(h: &mut Harness<'static, Shell>, end: &str, on: &str, more: usize, case: &str) -> (egui::Pos2, egui::Rect, String) {
+    let find = |h: &Harness<'static, Shell>| {
+        let drawn = h.output().shapes.iter().find_map(|c| match &c.shape {
+            egui::Shape::Text(t) if t.galley.text().contains(end) && t.galley.rows.len() > 1 => {
+                let words = t.galley.text();
+                let from = words.find(on)?;
+                let start = words[..from].rfind('\n').map_or(0, |n| n + 1);
+                let cursor = egui::text::CCursor::new(egui::text::CharIndex(words[..from].chars().count() + more));
+                let at = t.pos + t.galley.pos_from_cursor(cursor).center().to_vec2();
+                Some((at, c.clip_rect.intersect(h.ctx.content_rect()), words[start..].lines().next()?.to_string()))
+            }
+            _ => None,
+        });
+        drawn.unwrap_or_else(|| panic!("{case}: no {on}"))
+    };
+    let (at, through, _) = find(h);
+    if !through.shrink(4.0).contains(at) {
+        wheel(h, through.center(), through.center().y - at.y);
+    }
+    let (at, through, line) = find(h);
+    assert!(through.contains(at), "{case}: {on} at {at:?} is not in {through:?}");
+    (at, through, line)
+}
+
+/// Copies what is selected, and gives what was put on the clipboard.
+fn copied(h: &mut Harness<'static, Shell>) -> Vec<String> {
+    h.event(egui::Event::Copy);
+    let mut put = Vec::new();
+    for _ in 0..3 {
+        h.step();
+        put.extend(h.output().platform_output.commands.iter().filter_map(|c| match c {
+            egui::OutputCommand::CopyText(text) => Some(text.clone()),
+            _ => None,
+        }));
+    }
+    put
+}
+
+/// Three clicks on a word of a command, in the words that end with `end`, select the whole command, and
+/// copying puts that on the clipboard and nothing else.
+fn commands_are_copied(h: &mut Harness<'static, Shell>, end: &str, case: &str) {
+    for on in ["kept-aaaaaaaa", "reset"] {
+        let (at, through, line) = found(h, end, on, 2, case);
+        assert!(line.starts_with("dolt "), "{case}: {line}");
+        h.event(egui::Event::PointerMoved(at));
+        h.step();
+        // A press and its release in one frame: the harness gives an event of its own a frame, and
+        // two of its frames are longer than a double click may take.
+        for _ in 0..3 {
+            h.input_mut().events.extend([true, false].map(|pressed| egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            }));
+            h.step();
+        }
+        assert_eq!(copied(h), [line], "{case}: {on}");
+        wheel(h, through.center(), 20_000.0);
+    }
 }
 
 const END: &str = "each other again.";
@@ -98,6 +162,8 @@ fn a_failed_opening_is_read_whole_in_the_workspace() {
             h.state_mut().open_error = Some(why());
             h.run_steps(3);
             read_whole(&mut h, END, &case);
+            commands_are_copied(&mut h, END, &case);
+            assert!(has_id(&h, "workspace.notice"), "{case}: a press on its words leaves the card");
             assert_eq!(crate::testing::said(&h, "workspace.notice.close").map(|s| s.0).as_deref(), Some("Close"), "{case}");
             click_id(&mut h, "workspace.notice.close");
             h.run_steps(2);
@@ -155,6 +221,7 @@ fn a_refused_branch_or_switch_is_read_whole_in_its_dialog() {
             host.switches.lock().unwrap().remove(0).check.send(Err(why().into())).unwrap();
             h.run_steps(4);
             read_whole(&mut h, "your work is unchanged.", &format!("{theme:?} {size:?} switch"));
+            commands_are_copied(&mut h, "your work is unchanged.", &format!("{theme:?} {size:?} switch"));
             click_id(&mut h, "switch-ask.close");
             h.run_steps(2);
             assert!(h.state().ask.is_none(), "{theme:?} {size:?}: its button is in the window");
@@ -167,9 +234,36 @@ fn a_refused_branch_or_switch_is_read_whole_in_its_dialog() {
             h.run_steps(4);
             assert!(matches!(h.state().ask, Some(Ask::Branch { .. })), "{theme:?} {size:?}");
             read_whole(&mut h, END, &format!("{theme:?} {size:?} new branch"));
+            commands_are_copied(&mut h, END, &format!("{theme:?} {size:?} new branch"));
             click_id(&mut h, "branch-ask.cancel");
             h.run_steps(2);
             assert!(h.state().ask.is_none(), "{theme:?} {size:?}: its button is in the window");
+        }
+    });
+}
+
+/// Home's card: a command is copied with three clicks, and a part of the words with a drag over them.
+/// Neither moves the card or opens a project under it.
+#[test]
+fn the_commands_on_homes_card_are_copied() {
+    in_both_appearances(|theme| {
+        for size in SIZES {
+            let case = format!("{theme:?} {size:?}");
+            let (mut h, _) = home_at_its_foot(theme, crate::state::RecentView::List, size);
+            h.state_mut().open_error = Some(why());
+            h.run_steps(2);
+            commands_are_copied(&mut h, END, &case);
+            let card = rect_of(&h, "home.notice");
+            let start = found(&mut h, END, "reset", 0, &case).0;
+            let end = found(&mut h, END, "--hard", "--hard".len(), &case).0;
+            assert!((end.y - start.y).abs() < 1.0, "{case}: both on one row, which was in sight");
+            for (at, pressed) in [(start, true), (end, false)] {
+                h.event(egui::Event::PointerMoved(at));
+                h.event(egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE });
+                h.step();
+            }
+            assert_eq!(copied(&mut h), ["reset --hard"], "{case}: by a drag");
+            assert!(rect_of(&h, "home.notice") == card && h.state().project.is_none(), "{case}: the card stays");
         }
     });
 }

@@ -187,7 +187,7 @@ fn card(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, window: Rect, title: 
     if whole::scrolls(text.size().y, text_height) {
         whole::scrolled(ui, place, (place.min, text, body_ink), ("switch-ask", &body), true);
     } else {
-        paint.galley(place.min, text, body_ink.into());
+        whole::selectable(ui, (place.min, text, body_ink), "switch-ask");
     }
     let buttons: Vec<(&str, String, Option<bool>, Look)> = if c.failure.is_some() {
         vec![("switch-ask.close", tr("Close"), None, Look::Primary)]

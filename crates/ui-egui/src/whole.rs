@@ -1,7 +1,8 @@
 //! Words that may be taller than their place, such as why a branch does not open with the commands
-//! that mend it: none is left out, as they scroll in it.
+//! that mend it: none is left out, as they scroll in it, and a command in them can be copied.
 
-use egui::{Pos2, Rect, Sense, vec2};
+use egui::text_selection::LabelSelectionState;
+use egui::{Pos2, Rect, Sense, Stroke, vec2};
 
 use crate::ux::{Colour, types};
 
@@ -10,9 +11,17 @@ pub(crate) fn scrolls(height: f32, room: f32) -> bool {
     height > room + 0.5
 }
 
-/// Draws `text` with its top left corner at `at` in `place`, where it scrolls: with the wheel over
-/// any of it, as the space around the words scrolls with them, and with Page Up and Page Down while
-/// `keys`. It starts at its first row for each `salt`.
+/// Draws `text` with its top left corner at `at`, to be selected with the pointer and copied as the
+/// words of any label are. It takes no keyboard focus.
+pub(crate) fn selectable(ui: &egui::Ui, (at, text, ink): (Pos2, std::sync::Arc<egui::Galley>, Colour), salt: impl std::hash::Hash + std::fmt::Debug) {
+    let words = ui.interact(Rect::from_min_size(at, text.size()), ui.scope_id().with(("whole.text", salt)), Sense::CLICK | Sense::DRAG);
+    words.widget_info(|| egui::WidgetInfo::labeled(egui::accesskit::Role::Label, true, text.text()));
+    LabelSelectionState::label_text_selection(ui, &words, at, text, ink.into(), Stroke::NONE);
+}
+
+/// Draws `text` as [`selectable`] does in `place`, where it scrolls: with the wheel over any of it, as
+/// the space around the words scrolls with them, and with Page Up and Page Down while `keys`. It
+/// starts at its first row for each `salt`.
 pub(crate) fn scrolled(
     ui: &mut egui::Ui,
     place: Rect,
@@ -37,7 +46,7 @@ pub(crate) fn scrolled(
     let scroll = egui::ScrollArea::vertical().id_salt(("whole", &salt)).min_scrolled_height(0.0).auto_shrink([false, false]);
     scroll.show(&mut part, |ui| {
         let (r, _) = ui.allocate_exact_size(vec2(place.width(), height), Sense::hover());
-        ui.painter().galley(r.min + text_at, text, ink.into());
+        selectable(ui, (r.min + text_at, text, ink), &salt);
         if by != 0.0 {
             ui.scroll_with_delta(vec2(0.0, by));
         }

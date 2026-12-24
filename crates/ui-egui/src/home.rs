@@ -234,7 +234,7 @@ impl Notice {
             // one said again too.
             whole::scrolled(page, self.inside(), (words.min, self.card.text, p.text), (id, shell.failures, &self.words), keys);
         } else {
-            page.painter().galley(words.min, self.card.text, p.text.into());
+            whole::selectable(page, (words.min, self.card.text, p.text), id);
         }
         crate::widgets::announce(page, &mut shell.registry, id, card, &self.words);
         let close = Rect::from_center_size(pos2(card.right() - 22.0, card.top() + 20.0), Vec2::splat(24.0));

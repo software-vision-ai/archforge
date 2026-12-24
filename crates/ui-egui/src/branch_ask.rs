@@ -386,7 +386,7 @@ fn card(
     if whole::scrolls(hint.size().y, hint_height) {
         whole::scrolled(ui, at.with_max_x(left + inner), (at.min, hint, ink), ("branch-ask", &said), true);
     } else {
-        paint.galley(at.min, hint, ink.into());
+        whole::selectable(ui, (at.min, hint, ink), "branch-ask");
     }
     // Of the text as typed this frame, so Create never makes a name the field no longer shows; a
     // rename to the name the branch has is no rename.

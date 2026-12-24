@@ -13,7 +13,8 @@ it back. Manual: `docs/manual/09-versions.md`, "Bring branches together on the c
 - MB-3: after the commands of the message the branch opens as it was before the merge, and so does the
   kept branch. For another branch with the same merge the message names the kept branch that is there.
 - MB-4: work goes on: a new branch merges with the one gone on with, and both have their work.
-- MB-5: a merge that is not finished is not opened, and is after `dolt merge --abort`.
+- MB-5: a merge that is not finished is not opened, and is after the command its message gives.
+- MB-6: a command on a card or in a dialog can be selected and copied.
 
 ## How to get to it (user POV)
 
@@ -45,8 +46,8 @@ D config --global --add user.name Me ; D config --global --add user.email me@exa
 - Refused branch (MB-1): open the project from Home. `document.inspect` shows `"branch": "main"`, and
   `$V app ui.inspect '{}'` lists `workspace.notice`. `$V shot` shows "both had changed Order" and the
   commands `dolt branch kept-…` and `dolt --branch=one reset --hard …`; `$V scroll` over the card
-  shows its end, "Do not merge them with each other again." Switch to `one`: `switch-ask` says the
-  same, and the project stays on `main`.
+  shows the version of the bad merge and its end, "Do not merge them with each other again." Switch to
+  `one`: `switch-ask` says the same, and the project stays on `main`.
 - Refused project (MB-2): close it, `D --branch=main merge one`, which only moves forward, and click
   the project on Home: `"open": false`, and `home.notice` says it with `--branch=main`.
 - The way back (MB-3): run the message's commands with `D` as they stand. The project opens, and
@@ -58,12 +59,14 @@ D config --global --add user.name Me ; D config --global --add user.email me@exa
   shows the new class and the new name.
 - Not finished (MB-5): close, `D branch open-merge one~1`,
   `D --branch=open-merge merge --no-commit -m x next`, open, and switch to `open-merge`: refused with
-  "a merge in it is not finished". Close, `D --branch=open-merge merge --abort`, open: it switches.
+  "a merge in it is not finished", with `dolt --branch=open-merge merge --abort`. Close, run it, open:
+  it switches.
+- Copying (MB-6): `$V drag` from the start of a command to its end, then `$V key ctrl+c` (Cmd+C on
+  macOS). On Linux `wl-paste` reads it with the run's own `XDG_RUNTIME_DIR=$TMPD/rt` and
+  `WAYLAND_DISPLAY=wayland-1` (`TMPD` is in `run.env`), never with the person's.
 
 ## Gotchas
 
 - Merge only while the project is closed: Archforge writes over a merge made while it is open.
 - Undo is empty after a switch or a reopening, so take the clashing change back before either.
 - A branch whose name has capitals or spaces has another name in Dolt. Use small letters here.
-- The commands on a card can't be copied from it. Read them off the `shot`, or take the versions from
-  `D log`.
