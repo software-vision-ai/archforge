@@ -471,6 +471,14 @@ pub enum NoProject {
     OtherBranch,
 }
 
+/// How many sets of rows a project has been handed, and how many of those the writer has taken from its queue.
+/// What waits at the writer is always the last one it took.
+#[derive(Default)]
+struct HandedOver {
+    given: u64,
+    taken: u64,
+}
+
 /// A save's description, and how many sets of rows its project had been handed when the save was
 /// asked: its key check runs off the writer, so rows handed over meanwhile can reach the writer
 /// first, and they are not the state being saved.
@@ -531,8 +539,9 @@ struct Inner {
     /// Makes the next description of the model's tables fail, once.
     #[cfg(test)]
     fail_schema: AtomicBool,
-    /// How many sets of rows each project has been handed, counted as each goes to the writer.
-    handed: Mutex<BTreeMap<PathBuf, u64>>,
+    /// What each project has been handed. Whether something waits ([`Writing::pending`]) goes by it, so that is
+    /// said and taken back under this lock.
+    handed: Mutex<BTreeMap<PathBuf, HandedOver>>,
     /// Who checks a description against the kept API keys; while nobody does, a description is refused.
     keys: OnceLock<Arc<crate::agents::Agents>>,
 }
@@ -919,10 +928,11 @@ impl Projects {
 
     /// Hands the writer `project`'s newest model, counted for any described save still being checked.
     fn hand(&self, project: &Path, model: Handed) {
-        lock(&self.inner.writing).entry(project.to_path_buf()).or_default().pending = true;
-        // Counted and sent under one lock, so the count always agrees with the writer's queue.
+        // Counted, said and sent under one lock, so the count always agrees with the writer's queue, and what
+        // becomes of older work takes back nothing of this.
         let mut handed = lock(&self.inner.handed);
-        *handed.entry(project.to_path_buf()).or_default() += 1;
+        handed.entry(project.to_path_buf()).or_default().given += 1;
+        lock(&self.inner.writing).entry(project.to_path_buf()).or_default().pending = true;
         let stale = tr("A change arrived after the branch changed, so it was not written.");
         let sent = writer(&self.inner).send(Job::Write(project.to_path_buf(), model, generation_of(&self.inner, project), stale));
         drop(handed);
@@ -1492,7 +1502,7 @@ fn close_job(inner: &Arc<Inner>, path: &Path, reply: &Sender<Result<(), String>>
         open.iter().position(|p| p.path() == path).map(|i| open.remove(i))
     };
     settle_reads(inner, path, FLUSH_BUDGET);
-    lock(&inner.writing).remove(path);
+    waits_no_more(inner, path);
     lock(&inner.restores_unknown).remove(path);
     *lock(&inner.instances).entry(path.to_path_buf()).or_default() += 1;
     if let Some(project) = project {
@@ -1552,7 +1562,7 @@ fn discard_job(inner: &Arc<Inner>, path: &Path, reset: bool, reply: &Sender<Resu
         open.iter().position(|p| p.path() == path).map(|i| open.remove(i))
     };
     settle_reads(inner, path, FLUSH_BUDGET);
-    lock(&inner.writing).remove(path);
+    waits_no_more(inner, path);
     lock(&inner.restores_unknown).remove(path);
     *lock(&inner.instances).entry(path.to_path_buf()).or_default() += 1;
     if let Some(project) = project
@@ -1641,8 +1651,6 @@ fn writer(inner: &Arc<Inner>) -> Sender<Job> {
 /// timer. What waits is one set of rows per open project at most.
 fn write_loop(inner: &Inner, rx: &Receiver<Job>) {
     let mut waiting: BTreeMap<PathBuf, Handed> = BTreeMap::new();
-    // How many sets of rows each project's queue has delivered, to hold against `Described::handed`.
-    let mut seen: BTreeMap<PathBuf, u64> = BTreeMap::new();
     // Whether the last write left rows behind, which then wait for the next change or Save. It
     // changes only when a write was tried, or new rows come in, which any write needs first: so
     // forgetting one project's rows says nothing of another's, and a value left over with nothing
@@ -1666,17 +1674,15 @@ fn write_loop(inner: &Inner, rx: &Receiver<Job>) {
         };
         match job {
             Some(Job::Write(project, handed, generation, stale)) => {
-                *seen.entry(project.clone()).or_default() += 1;
+                lock(&inner.handed).entry(project.clone()).or_default().taken += 1;
                 if generation != generation_of(inner, &project) {
                     log::warn!("changes for {} made before its branch changed are dropped", project.display());
-                    let pending = waiting.contains_key(&project);
-                    let mut states = lock(&inner.writing);
-                    let state = states.entry(project).or_default();
-                    (state.pending, state.error) = (pending, Some(WriteError::Failed(stale)));
+                    if !waiting.contains_key(&project) {
+                        waits_no_more(inner, &project);
+                    }
+                    lock(&inner.writing).entry(project).or_default().error = Some(WriteError::Failed(stale));
                     continue;
                 }
-                // The write that ran as this came in has said since that nothing waits.
-                lock(&inner.writing).entry(project.clone()).or_default().pending = true;
                 waiting.insert(project, handed);
                 failed = false;
             }
@@ -1693,7 +1699,7 @@ fn write_loop(inner: &Inner, rx: &Receiver<Job>) {
                 }
                 // Before anything is written: the rows that came in stay waiting, as any others do.
                 if let (Some((p, ..)), Some(d)) = (&project, &described)
-                    && seen.get(p).copied().unwrap_or(0) != d.handed
+                    && lock(&inner.handed).get(p).map_or(0, |handed| handed.taken) != d.handed
                 {
                     let _ = reply.send(Err(SaveError::Changed));
                     continue;
@@ -1835,6 +1841,18 @@ fn looked<T>(inner: &Inner, project: &Path, answer: Result<T, &archforge_project
     }
 }
 
+/// Says that the writer has nothing of `project` left to write, and that nothing is wrong with writing to it. Work
+/// handed over since, which the writer has not taken from its queue yet, goes on waiting.
+fn waits_no_more(inner: &Inner, project: &Path) {
+    let handed = lock(&inner.handed);
+    let mut states = lock(&inner.writing);
+    if handed.get(project).is_some_and(|handed| handed.taken < handed.given) {
+        states.insert(project.to_path_buf(), Writing { pending: true, error: None });
+    } else {
+        states.remove(project);
+    }
+}
+
 /// Writes the waiting rows to their projects; those that fail stay waiting, and each project's
 /// state says how its own writing stands. Rows for a project that is no longer open are dropped.
 fn write_waiting(inner: &Inner, waiting: &mut BTreeMap<PathBuf, Handed>) {
@@ -1845,7 +1863,7 @@ fn write_waiting(inner: &Inner, waiting: &mut BTreeMap<PathBuf, Handed>) {
             log::warn!("changes for {} arrived after it closed and are dropped", target.display());
             waiting.remove(&target);
             drop(open);
-            lock(&inner.writing).remove(&target);
+            waits_no_more(inner, &target);
             continue;
         };
         let Some(handed) = waiting.get_mut(&target) else { continue };
@@ -1876,7 +1894,7 @@ fn write_waiting(inner: &Inner, waiting: &mut BTreeMap<PathBuf, Handed>) {
         match result {
             Ok(()) => {
                 waiting.remove(&target);
-                lock(&inner.writing).remove(&target);
+                waits_no_more(inner, &target);
             }
             Err(e) => failed_write(inner, &target, e),
         }
@@ -1920,7 +1938,7 @@ fn switch(
             // What still waited is in this branch. What came in from outside stays on the branch left.
             if waiting.remove(path).is_some() {
                 *failed = !waiting.is_empty();
-                lock(&inner.writing).remove(path);
+                waits_no_more(inner, path);
             }
             looked(inner, path, Ok(&()));
             Ok(there)
@@ -2773,7 +2791,7 @@ fn refusal(problem: DescriptionProblem) -> String {
 /// Text that cannot be checked is not saved: it would stay in the project's history. Both refusals
 /// are put in words here, since `tr` reads the language of the thread that calls it.
 fn save_described(inner: &Arc<Inner>, project: &Path, by: SavedBy, generation: u64, text: String, reply: Sender<Result<Saved, SaveError>>) {
-    let handed = lock(&inner.handed).get(project).copied().unwrap_or(0);
+    let handed = lock(&inner.handed).get(project).map_or(0, |handed| handed.given);
     let held = tr("This description holds one of your saved API keys, so nothing was saved.");
     let unchecked = tr("This description could not be checked against your saved API keys, so nothing was saved.");
     let Some(agents) = inner.keys.get() else {
@@ -3902,6 +3920,40 @@ mod tests {
         assert_eq!(host.writing(&path), Writing::default());
     }
 
+    /// A write that is dropped takes nothing back of other work: neither of what the writer could not write before
+    /// it, nor of what is still in the queue behind it.
+    #[test]
+    fn work_beside_a_dropped_write_goes_on_waiting() {
+        for before in [true, false] {
+            let sandbox = Sandbox::new(None);
+            let (host, path) = (&sandbox.host, sandbox.project());
+            if before {
+                lock(&host.inner.restore_faults).push(Fault::WriteBack);
+                host.write(&path, model("b"));
+                assert!(host.flush_for_test(&path).is_err());
+            }
+            let release = hold_the_writer(host, &path);
+            host.write(&path, model("a"));
+            switched(&host.inner, &path);
+            let ((reached, there), (go, wait)) = (channel(), channel::<()>());
+            let _between = host.on_writer(&path, move |_| {
+                let _ = reached.send(());
+                let _ = wait.recv_timeout(Duration::from_secs(30));
+                Ok(())
+            });
+            if !before {
+                host.write(&path, model("b"));
+            }
+            drop(release);
+            there.recv_timeout(Duration::from_secs(30)).unwrap();
+            let now = host.writing(&path);
+            assert!(now.pending && matches!(now.error, Some(WriteError::Failed(_))), "before it: {before}, {now:?}");
+            drop(go);
+            assert_eq!(host.flush_for_test(&path), Ok(()));
+            assert_eq!((host.writing(&path), work(host)), (Writing::default(), model("b")), "before it: {before}");
+        }
+    }
+
     /// A save is refused by its reason, its generation taken before the key check it waits on.
     #[test]
     fn a_save_from_before_the_switch_is_refused_even_across_its_key_check() {
@@ -4610,7 +4662,8 @@ mod tests {
     }
 
     /// Work handed over while the work before it is being written still counts as on its way after that, so
-    /// quitting waits for it, as for an undo that follows its edit at once.
+    /// quitting waits for it, as for an undo that follows its edit at once. It does until it is written itself, also
+    /// while the save that wrote the work before goes on, which takes nothing more from the queue until it is done.
     #[test]
     fn work_handed_over_during_a_write_goes_on_waiting() {
         let (sandbox, path) = branched();
@@ -4623,17 +4676,22 @@ mod tests {
             });
             (there, go)
         };
-        let (written, go) = stop_at(archforge_project::Moment::RowsWritten);
+        let waits = Writing { pending: true, error: None };
+        let (written, mut go) = stop_at(archforge_project::Moment::RowsWritten);
         host.write(&path, model("c"));
+        let saving = host.save(&path, None, nobody());
         written.recv_timeout(Duration::from_secs(60)).unwrap();
-        host.write(&path, model("d"));
-        let (looked, go_again) = stop_at(archforge_project::Moment::WriteLooked);
+        host.write(&path, model("b"));
+        for moment in [archforge_project::Moment::SaveLooked, archforge_project::Moment::WriteLooked] {
+            let (looked, go_on) = stop_at(moment);
+            drop(std::mem::replace(&mut go, go_on));
+            looked.recv_timeout(Duration::from_secs(60)).unwrap();
+            assert_eq!(host.writing(&path), waits, "the undo is not written yet");
+        }
         drop(go);
-        looked.recv_timeout(Duration::from_secs(60)).unwrap();
-        assert!(host.writing(&path).pending, "the second is not written yet");
-        drop(go_again);
+        assert_eq!(made(saving.recv_timeout(Duration::from_secs(60)).unwrap()), Ok(true));
         assert_eq!(host.flush_for_test(&path), Ok(()));
-        assert_eq!((host.writing(&path), work(host)), (Writing::default(), model("d")));
+        assert_eq!((host.writing(&path), work(host), unsaved(host)), (Writing::default(), model("b"), true));
     }
 
     /// A restore that stops before it tried to write leaves the writer's timer running.
