@@ -32,9 +32,18 @@ fn ways(x: &Crossed, branch: &str) -> [(&'static str, Result<(), String>); 5] {
     let (at, head) = (SafeBranch::typed(branch).unwrap(), x.head(branch));
     p.set_current_branch(at.clone());
     let opened = p.prepare_model(schema).map_err(|e| e.to_string());
-    // From work only on a branch that opened: that one was judged then.
-    let from_work = p.create_branch_from_work(&name("work"), None, schema);
-    assert_eq!(from_work.is_ok(), opened.is_ok(), "{from_work:?}");
+    // From work as when it came in while the project was open: the version the new branch starts at is judged.
+    p.go_by_what_is_there().unwrap();
+    let from_work = p.create_branch_from_work(&name("work"), None, schema).map(|_| ()).map_err(|e| e.to_string());
+    match (&from_work, &opened) {
+        (Ok(()), Ok(())) => {}
+        (Err(said), Err(why)) => {
+            // Work is not read beside a merge that is not finished, and not where a merge left something out.
+            let not_read = if why.contains("is not finished") { Error::ChangedOutside.to_string() } else { "ReadWork failed: a property".into() };
+            assert!(said.contains(why) || said.starts_with(&not_read), "{said}, not {why}");
+        }
+        _ => panic!("from work {from_work:?}, opened {opened:?}"),
+    }
     p.set_current_branch(SafeBranch::default());
     let left_on = p.open_on_stored(branch, schema).map_err(|e| e.to_string());
     assert_eq!(p.current_branch().stored(), if left_on.is_ok() { branch } else { "main" });
