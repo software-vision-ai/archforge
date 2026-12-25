@@ -30,7 +30,7 @@ use crate::VersionReader;
 use crate::branch_name::SafeBranch;
 use crate::chat::{is_chat_table, is_commit};
 use crate::held::{ForeignKey, Kept, OWNER};
-use crate::outside::{Moment, Prints, Seen, Taken, at, prints, see, unheard};
+use crate::outside::{Moment, Prints, Seen, Taken, Work, at, prints, see, unheard};
 use crate::saving::{After, AfterFailure, Author, SaveFailure, Saved, after_failed_commit, version_answered};
 use crate::sessions::{Session, Sessions};
 use crate::writing::{BATCH, RowKey, Target};
@@ -467,12 +467,12 @@ impl Project {
     /// The model's rows for the screen, once the project is prepared as [`Project::prepare_model`] says, which
     /// goes from then on by the state they are of. A table that was missing and is there by the time it is
     /// named is [`Error::ChangedOutside`]: nothing could be written after it.
-    pub fn open_model(&self, schema: &ModelSchema) -> Result<Rows, Error> {
+    pub fn open_model(&self, schema: &ModelSchema) -> Result<Work, Error> {
         let branch = self.current_branch();
         let (mut c, _) = self.prepare_on(self.settled(&branch)?, &branch, schema)?;
-        let (rows, taken) = self.take_rows(&mut c, &branch, schema)?;
+        let (work, taken) = self.take_rows(&mut c, &branch, schema)?;
         self.go_by(Some(taken));
-        Ok(rows)
+        Ok(work)
     }
 
     /// Refuses `branch` unless every merge it comes from is to be trusted and none is unfinished
@@ -558,12 +558,12 @@ impl Project {
     /// of their own. The current branch and every connection to it stay as they were, whatever the
     /// outcome.
     pub fn check_branch(&self, branch: &SafeBranch, schema: &ModelSchema) -> Result<Rows, Error> {
-        self.take_branch(branch, schema).map(|(rows, _)| rows)
+        self.take_branch(branch, schema).map(|(work, _)| work.rows)
     }
 
     /// [`Project::check_branch`], with the state its rows are of, for a move to `branch` that puts
     /// exactly these rows on screen ([`Project::move_to_branch`]).
-    pub fn take_branch(&self, branch: &SafeBranch, schema: &ModelSchema) -> Result<(Rows, Taken), Error> {
+    pub fn take_branch(&self, branch: &SafeBranch, schema: &ModelSchema) -> Result<(Work, Taken), Error> {
         self.check_branch_settings(branch)?;
         let (mut c, _) = self.prepare_on(self.settled(branch)?, branch, schema)?;
         self.take_rows(&mut c, branch, schema)

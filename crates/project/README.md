@@ -123,19 +123,20 @@ unsaved. The project takes a state over only with the rows that go on screen, in
 `move_to_branch`, and after its own writes. Every write, every save and Don't save looks first, in its own
 transaction, and answers `Error::ChangedOutside` when the branch holds anything else or a merge is not
 finished. So do a new conversation, a question and a repeated question. Conversations, the settings and the
-newest version are not compared. The rows are read in the transaction that looks, and the places, which
-come over a second connection, only when that one sees the same hashes, so nothing that comes in meanwhile
-is in them. A project that was not prepared is not written (`Error::NotTaken`). A table of
-the model with a row that `model_tables` does not name stops every write too, as the hashes do not show it.
-A save counts only when the version it made, which the answer to the commit names, holds exactly the work,
-whatever is on top of it by then. After a write whose answer was lost either
-state counts, and the next look waits until the server has dropped that connection (`Error::Unanswered`),
-so the write cannot arrive later. A chat commit waits while a merge is not finished, as it would finish it.
-What comes in after the look Dolt compares itself as the transaction is committed: another place stays
-beside the write, the same place refuses it. Work that cannot be written goes to a branch that starts at
-the last version before the change (`create_branch_from_work`), so that a merge of the two has both. A new
-branch is looked at as well before anything is written to it. One whose creation failed or stopped goes
-only while it is exactly its start, with nothing uncommitted and nobody on it (`src/creation.rs`).
+newest version are not compared. The rows, and whether they are saved, are read in the transaction that
+looks, and the places, which come over a second connection, only when that one sees the same hashes, so
+nothing that comes in meanwhile is in them. A project that was not prepared is not written
+(`Error::NotTaken`). A table of the model with a row that `model_tables` does not name stops every write
+too, as the hashes do not show it. A save counts only when the version it made, which the answer to the
+commit names, holds exactly the work, whatever is on top of it by then. After a write whose answer was lost
+either state counts, and the next look waits until the server has dropped that connection
+(`Error::Unanswered`), so the write cannot arrive later. A chat commit waits while a merge is not finished,
+as it would finish it. What comes in after the look Dolt compares itself as the transaction is committed:
+another place stays beside the write, the same place refuses it. Work that cannot be written goes to a
+branch that starts at the last version before the change (`create_branch_from_work`), so that a merge of
+the two has both. A new branch is looked at as well before anything is written to it. One whose creation
+failed or stopped goes only while it is exactly its start, with nothing uncommitted and nobody on it
+(`src/creation.rs`).
 
 A write compares the model's rows with those the tables hold and writes only the ones that differ,
 all of them or none. A table of which more rows go or change than stay, once they are many, is
@@ -192,9 +193,10 @@ model.
 | `Project::{unknown_diagram_kinds, branch_named}`, `MOST_UNKNOWN_KINDS` | the kinds of a branch's diagrams outside the known ones, at most `MOST_UNKNOWN_KINDS`, read raw from `diagram_diagram.kind` on every shape it has had, as UTF-8 text whatever its character set and cut to 256 bytes, before the project is prepared and writing nothing (no table, no diagrams; a generated `kind` is damaged, as the shape check finds it; held while a rename is unclear); the branch a stored name means, only looked up: what a host checks before an opening writes anything |
 | `Project::discard` | `pub fn discard(&self, now: &str) -> Result<(), Error>`: Don't save; the conversations are kept, and this session's change links go back to their state at the last save; refused beside a change from outside |
 | `Project::check_outside`, `Error::ChangedOutside` | whether something else has changed the model since this project last read or wrote it, or a merge is not finished; only looks. `write_model`, `save_version`, `discard`, `create_chat`, `start_turn` and `rerun_turn` look themselves |
-| `Project::open_model` | `prepare_model` and the rows for the screen; refused as changed from outside when a table was missing as the project was looked at, or it went on changing meanwhile |
-| `Project::read_work` | the rows of the work the project goes by, for a comparison or a copy: refused beside a change from outside, and nothing is taken over |
-| `Project::{take_branch, move_to_branch}`, `Taken` | what `check_branch` does, with the state its rows are of; the move that puts exactly those rows on screen and goes by that state from then on. `set_current_branch` alone knows no state, so nothing is written until `prepare_model` |
+| `Work` | what an opening, a move to a branch and a comparison read: the model's rows and whether they are saved, of one state |
+| `Project::open_model` | `prepare_model` and the work for the screen; refused as changed from outside when a table was missing as the project was looked at, or it went on changing meanwhile |
+| `Project::read_work` | the work the project goes by, for a comparison or a copy: refused beside a change from outside, and nothing is taken over |
+| `Project::{take_branch, move_to_branch}`, `Taken` | what `check_branch` does, as `Work` and with the state it is of; the move that puts exactly those rows on screen and goes by that state from then on. `set_current_branch` alone knows no state, so nothing is written until `prepare_model` |
 | `Project::create_branch_from_work` | a branch at the newest version, or at the last before a change from outside, with the work's rows: those given, which the project does not hold, or those stored, refused when something else changed them (`BranchCreationError::ChangedOutside`). When a step fails, the answer says so if the branch stays |
 | `Project::{create_chat, start_turn, append_reply, append_tool_call, end_turn}` | make a conversation (its title refused when it holds a kept key); start a turn with its question (refused over 64 KiB or holding a kept key); both refused beside a change from outside; append replies and tool calls; end it with what it changed, then a chat commit |
 | `Project::{set_change_states, rename_chat, set_chat_model, commit_chats, open_chats}` | change links after undo or redo; rename; the next turn's model; commit what waits; on opening, interrupt turns left running |

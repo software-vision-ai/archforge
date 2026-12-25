@@ -157,15 +157,17 @@ Archforge writes nothing over such a change (`crates/project/src/outside.rs`).
   Archforge's own, and whether a merge is unfinished. A version by hand of the very work that is there gives
   the same hashes. So do an edit and its undo, when nothing was unsaved before the edit. Conversations,
   `settings` and the newest version are not compared, as Archforge changes them beside the model.
-- **What it goes by.** One state per project: those hashes, and a version proven to hold the work of then or
-  an earlier state of it (below). It is taken over only with rows that go on screen, on opening and on a change of
-  branch. The look and the rows are of one state: both are read in one transaction, and the merges are judged
-  for the version it was at. The places come over a second connection, whose transaction must see the same
-  hashes, or both start again, five times at most. What comes in after that is not in the rows, and the next
-  look finds it. When a table was missing for a moment, both are refused. Afterwards it follows Archforge's
-  own writes. A reading for a restore or a new branch takes nothing over, and looks for a change in the
-  transaction it reads in. So does opening a project that is open already: the window goes on showing the
-  tab it has, so with the state taken over, the next edit there would be written over the change.
+- **What it goes by.** One state per project: those hashes, and a version proven to hold the work of then
+  or an earlier state of it (below). It is taken over only with rows that go on screen, on opening and on a
+  change of branch. The look, the rows and whether they are saved are of one state: all are read in one
+  transaction, and the merges are judged for the version it was at. The places come over a second
+  connection, whose transaction must see the same hashes, or both start again, five times at most. What
+  comes in after that is not in the rows, and the next look finds it. When a table was missing for a
+  moment, both are refused. Afterwards it follows Archforge's own writes. A reading for a restore or a new
+  branch takes nothing over, and looks for a change in the transaction it reads in. So does opening a
+  project that is open already: the window goes on showing the tab it has, so with the state taken over,
+  the next edit there would be written over the change. The window hears of the change all the same, as
+  when an edit finds it.
 - **An edit** looks, writes its rows, reads the new hashes and commits, in one transaction. A transaction
   sees the database as it was at `START TRANSACTION`, the tables' hashes and `dolt_merge_status` too. When
   a table is missing, the look comes first, then the table is made, and the write starts again. Tables that
@@ -196,8 +198,10 @@ Archforge writes nothing over such a change (`crates/project/src/outside.rs`).
   if the version has none, as `DOLT_RESET('--hard')` leaves new tables in place. A second step drops the
   empty ones. Whatever becomes of that step, the model is back at its last save, and what is left is empty.
 - **A new branch** is looked at in the transaction that copies the work to it, and again in the one that
-  takes the conversations out. It has to be at its start, with nothing changed there but by Archforge.
-  Otherwise nothing is written over the change, and the branch stays (section 8).
+  takes the conversations out. It has to be at its start, with nothing changed there but by Archforge: its
+  first tables are empty, and where foreign keys were put back, every table has the hash it has at the
+  start, but for the mark of the work. A foreign key is no part of that hash (measured on 2.9.0). Otherwise
+  nothing is written over the change, and the branch stays (section 8).
 - **Restore** looks as it reads what it compares, and its save and its write each look. Stopped by a
   change from outside, it says so when it had kept the unsaved work as a version by then.
 - **Leaving the current work.** What was handed over before may be gone from the project. So unsaved work is

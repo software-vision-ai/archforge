@@ -7,10 +7,10 @@
 
 use archforge_project::{
     AfterFailure, Author, BranchCreated, BranchCreationError, CreationStep, Error, JudgingFault, Moment, OutsideSession, SaveFailure, Saved, Unheard,
-    fail_judging, lose_the_answer, meanwhile, on_its_way,
+    Work, fail_judging, lose_the_answer, meanwhile, on_its_way,
 };
 
-use super::beside::{asked, id_in, known, talk_on, talked};
+use super::beside::{asked, id_in, keys, known, opens, talk_on, talked};
 use super::crossed::{BY, branch, edited, save};
 use super::judging::{dolt, typed};
 use super::merging::{crowd, sorted};
@@ -160,7 +160,7 @@ impl Open {
         assert_eq!(state_of(&self.project, "main"), before, "{name}: the branch it leaves stays as it is");
         let start = self.started_at(name);
         let (read, taken) = self.project.take_branch(&branch, &self.schema).unwrap();
-        assert!(sorted(&read) == sorted(work), "{name}: the branch has the work");
+        assert!(sorted(&read.rows) == sorted(work), "{name}: the branch has the work");
         self.project.move_to_branch(branch, taken);
         assert!(!self.noticed() && matches!(self.is_saved(self.saves()), Ok(Saved::Version { .. })), "{name}: and saves it");
         start
@@ -297,12 +297,12 @@ fn what_comes_in_while_a_branch_is_opened_is_judged_or_noticed() {
     let mut other = x.other();
     meanwhile(&path, Moment::ToRead, move || other.run(&merge()).unwrap());
     let (read, taken) = x.project.take_branch(&main, &x.schema).unwrap();
-    assert!(sorted(&read) == sorted(&x.first), "the merge was not there when the branch was looked at");
+    assert!(sorted(&read.rows) == sorted(&x.first), "the merge was not there when the branch was looked at");
     x.project.move_to_branch(main.clone(), taken);
     assert!(x.noticed(), "but it is there now");
     let (read, taken) = x.project.take_branch(&main, &x.schema).unwrap();
     x.project.move_to_branch(main, taken);
-    assert!(sorted(&read) == sorted(&x.side) && !x.noticed(), "it is there from the start now");
+    assert!(sorted(&read.rows) == sorted(&x.side) && !x.noticed(), "it is there from the start now");
     assert!(sorted(&x.holds()) != sorted(&x.first));
 }
 
@@ -314,7 +314,7 @@ fn what_changes_while_the_rows_are_read_is_not_in_them_and_does_not_come_back() 
     let x = Open::new("While reading");
     let (main, path) = (SafeBranch::default(), x.project.path().to_path_buf());
     let work = x.with(&x.first, "Mine", 1 << 30);
-    let reads: [(&str, &dyn Fn() -> rows::Rows); 4] = [
+    let reads: [(&str, &dyn Fn() -> Work); 4] = [
         ("an opening", &|| x.project.open_model(&x.schema).unwrap()),
         ("a branch gone to", &|| {
             let (read, taken) = x.project.take_branch(&main, &x.schema).unwrap();
@@ -324,6 +324,7 @@ fn what_changes_while_the_rows_are_read_is_not_in_them_and_does_not_come_back() 
         ("a restore", &|| x.project.read_work(&x.schema).unwrap()),
         ("a new branch", &|| {
             assert_eq!(x.made("copied", None), Ok(BranchCreated::Listed));
+            assert_eq!(x.count(THERE), 1, "it came in while the work was read, not later");
             x.project.take_branch(&SafeBranch::typed("copied").unwrap(), &x.schema).unwrap().0
         }),
     ];
@@ -331,13 +332,41 @@ fn what_changes_while_the_rows_are_read_is_not_in_them_and_does_not_come_back() 
         assert!(!x.refuses(&work));
         let mut other = x.other();
         meanwhile(&path, Moment::ToRead, move || other.run(BY_HAND).unwrap());
-        let shown = read();
+        let shown = read().rows;
         assert!(sorted(&shown) == sorted(&work), "{what}: what is read is as it was looked at");
         assert!(x.count(THERE) == 1 && x.noticed(), "{what}: and the next look finds the change");
         assert!(is_outside(x.project.read_work(&x.schema)), "{what}");
         x.other().run(TAKEN_BACK).unwrap();
         assert!(!x.refuses(&x.with(&shown, "Later", 1 << 31)), "{what}");
         assert_eq!((x.count(THERE), x.count("uml_class WHERE name IN ('Mine', 'Later')")), (0, 2), "{what}: it stays taken back");
+    }
+}
+
+/// Whether what is read is saved is of the state its rows are of. A save by somebody else right then, or the last
+/// one put back, does not make work that no version has count as saved, nor a change what is read as unsaved.
+#[test]
+fn whether_what_is_read_is_saved_is_of_the_same_state_as_its_rows() {
+    let x = Open::new("Saved or not");
+    let (main, path, first) = (SafeBranch::default(), x.project.path().to_path_buf(), head_of(&x.project));
+    let work = x.with(&x.first, "Mine", 1 << 30);
+    let reads: [(&str, &dyn Fn() -> Work); 3] = [
+        ("an opening", &|| x.project.open_model(&x.schema).unwrap()),
+        ("a branch gone to", &|| x.project.take_branch(&main, &x.schema).unwrap().0),
+        ("an opening once more", &|| x.project.read_work(&x.schema).unwrap()),
+    ];
+    for (what, read) in reads {
+        for (rows, unsaved, change) in
+            [(&work, true, vec!["CALL DOLT_RESET('--hard')"]), (&work, true, vec![BY_HAND, VERSION]), (&x.first, false, vec![BY_HAND])]
+        {
+            x.back_to(&first);
+            assert!(!x.refuses(rows));
+            let mut other = x.other();
+            let changed = change.clone();
+            meanwhile(&path, Moment::ToRead, move || changed.iter().for_each(|one| other.run(one).unwrap()));
+            let read = read();
+            assert!(sorted(&read.rows) == sorted(rows), "{what}: {change:?}");
+            assert_eq!((read.unsaved, x.project.has_unsaved().unwrap()), (unsaved, !unsaved), "{what}: {change:?}");
+        }
     }
 }
 
@@ -357,7 +386,7 @@ fn the_rows_and_their_places_are_read_of_one_state() {
     let x = Open::new("One state");
     let path = x.project.path().to_path_buf();
     changes(path.clone(), x.other(), 3);
-    assert!(sorted(&x.project.open_model(&x.schema).unwrap()) == sorted(&x.holds()) && !x.noticed());
+    assert!(sorted(&x.project.open_model(&x.schema).unwrap().rows) == sorted(&x.holds()) && !x.noticed());
     assert_eq!(x.count(THERE), 1);
     changes(path.clone(), x.other(), 5);
     assert!(is_outside(x.project.open_model(&x.schema)));
@@ -366,7 +395,7 @@ fn the_rows_and_their_places_are_read_of_one_state() {
     other.run(TAKEN_BACK).unwrap();
     x.project.open_model(&x.schema).unwrap();
     meanwhile(&path, Moment::LookedOnce, move || other.run(&merge()).unwrap());
-    let read = x.project.open_model(&x.schema).unwrap();
+    let read = x.project.open_model(&x.schema).unwrap().rows;
     assert!(sorted(&read) == sorted(&x.side) && !x.noticed(), "the merge is there as a whole, its places too");
 }
 
@@ -386,7 +415,7 @@ fn a_branch_that_could_not_be_looked_at_is_not_opened() {
     assert!(matches!(x.project.open_model(&x.schema), Err(Error::ChangedOutside)));
     missing_for_a_moment();
     assert!(matches!(x.project.take_branch(&SafeBranch::default(), &x.schema), Err(Error::ChangedOutside)));
-    assert!(sorted(&x.project.open_model(&x.schema).unwrap()) == sorted(&x.first), "it opens again");
+    assert!(sorted(&x.project.open_model(&x.schema).unwrap().rows) == sorted(&x.first), "it opens again");
     assert!(!x.refuses(&x.with(&x.first, "Mine", 1 << 30)));
 }
 
@@ -882,7 +911,8 @@ fn what_is_asked_in_chat_stays_when_a_merge_begun_beside_it_is_given_up() {
     for (what, ask, there) in asks {
         begun(Moment::WriteLooked);
         ask().unwrap_or_else(|e| panic!("{what}: {e}"));
-        given_up();
+        assert_eq!(x.count("uml_class WHERE name = 'Side'"), 1, "{what}: the merge came in meanwhile");
+        assert!(!given_up(), "{what}: the write that was on its way has ended it for Dolt");
         assert_eq!(x.count(there), 1, "{what} is there");
         // As it was before the merge, with what was asked.
         x.project.commit_chats().unwrap();
@@ -940,6 +970,45 @@ fn a_row_by_hand_in_a_branch_that_is_made_refuses_the_work_there() {
     assert_eq!(state_of(&x.project, "main"), before);
     assert_eq!(x.made("made", Some(&newer)), Err(BranchCreationError::NameTaken));
     assert_eq!(x.made("next", Some(&newer)), Ok(BranchCreated::Listed));
+}
+
+/// A version can lack foreign keys: somebody drops them, or commits what a merge beside unsaved work has left. They
+/// are put back on a new branch before the work goes there. That is no change from outside, and hides none: a row
+/// changed by hand there meanwhile refuses the work, as on any other new branch.
+#[test]
+fn a_row_by_hand_in_a_new_branch_whose_keys_are_put_back_refuses_the_work_there() {
+    for by_a_merge in [false, true] {
+        let x = Open::new("Keys put back");
+        x.with_only_a_conversation();
+        let had = if by_a_merge { x.with_new_kinds() } else { x.first.clone() };
+        assert!(!x.refuses(&had));
+        let whole = keys(&x.project, "main");
+        if by_a_merge {
+            x.other().run("CALL DOLT_MERGE('--no-ff', '-m', 'Merged', 'asked')").unwrap();
+        } else {
+            whole.iter().for_each(|(table, key)| x.other().run(&format!("ALTER TABLE `{table}` DROP FOREIGN KEY `{key}`")).unwrap());
+        }
+        x.other().run("CALL DOLT_COMMIT('-A', '-m', 'By hand')").unwrap();
+        assert!(keys(&x.project, "main").len() < whole.len(), "the version lacks some");
+        x.project.open_model(&x.schema).unwrap();
+        assert_eq!(keys(&x.project, "main"), whole);
+        let work = x.with(&had, "Mine", 1 << 30);
+        assert!(!x.refuses(&work));
+        let made = |name: &str, changes: &[&str]| {
+            x.project.create_branch_meanwhile(&SafeBranch::typed(name).unwrap(), None, &x.schema, |step| {
+                if step == CreationStep::CopyWork {
+                    let mut other = x.project.outside_session_on(name).unwrap();
+                    changes.iter().for_each(|one| other.run(one).unwrap());
+                }
+                Ok(())
+            })
+        };
+        let refused = BranchCreationError::Failed { step: CreationStep::CopyWork, why: format!("{}{STAYS}", Error::ChangedOutside) };
+        assert_eq!(made("a-row", &[BY_HAND]), Err(refused));
+        assert_eq!((x.count_on("a-row", THERE), x.count_on("a-row", "uml_class WHERE name = 'Mine'")), (1, 0));
+        assert_eq!(made("alone", &[]), Ok(BranchCreated::Listed));
+        opens(&x.project, &x.schema, "alone", Some(&work), "alone");
+    }
 }
 
 /// Whatever somebody changes on a new branch while it is made stays there: before the work is copied, which is then
@@ -1411,7 +1480,7 @@ fn a_save_on_the_branch_left_does_not_say_where_a_new_one_starts() {
     });
     assert_eq!(saved.unwrap(), Saved::Version { hash: head_of(&x.project) });
     x.project.outside_session_on("side").unwrap().run(BY_HAND).unwrap();
-    let more = x.with(&read, "More", 1 << 31);
+    let more = x.with(&read.rows, "More", 1 << 31);
     assert!(x.refuses(&more));
     assert_eq!(x.made("kept", Some(&more)), Ok(BranchCreated::Listed));
     assert_eq!(x.started_at("kept"), start);

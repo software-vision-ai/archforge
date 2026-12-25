@@ -1325,11 +1325,12 @@ fn open_job(inner: &Inner, path: &Path, stored: Option<&str>, reply: &Sender<Res
     let open = lock(&inner.open);
     if let Some(project) = open.iter().find(same) {
         let answer = schema(inner).and_then(|s| {
-            // A merge made by hand since it opened is checked like any other before it is read. Nothing of it is
-            // taken over: a tab the project has goes on showing the model it has, and these rows go nowhere.
+            // Nothing that came in is taken over: a tab the project has goes on showing the model it has, and
+            // these rows go nowhere. The window hears of it, as after any other look.
+            let read = project.read_work(&s).inspect_err(|e| looked::<()>(inner, project.path(), Err(e)));
+            // A merge made by hand since it opened is checked like any other, and its refusal says more.
             project.check_history(&project.current_branch(), &s).map_err(kind)?;
-            let rows = project.read_work(&s).map_err(kind)?;
-            let unsaved = project.has_unsaved().map_err(kind)?;
+            let archforge_project::Work { rows, unsaved } = read.map_err(kind)?;
             Ok(Opened {
                 name: project.settings().name.clone(),
                 path: project.path().to_path_buf(),
@@ -1382,12 +1383,11 @@ fn open_job(inner: &Inner, path: &Path, stored: Option<&str>, reply: &Sender<Res
             if let Some(e) = unread.main.filter(|_| project.current_branch().same_branch(&SafeBranch::default())) {
                 return Err(e);
             }
-            let rows = project.open_model(&s).map_err(kind)?;
+            let archforge_project::Work { rows, unsaved } = project.open_model(&s).map_err(kind)?;
             // Damaged conversations never keep the model from opening: the chat panel says why.
             if let Err(e) = project.open_chats(&now()) {
                 log::warn!("the conversations of {} were not prepared: {e}", project.path().display());
             }
-            let unsaved = project.has_unsaved().map_err(kind)?;
             Ok((rows, unsaved, notice))
         });
         match read {
@@ -1955,10 +1955,10 @@ fn switch(
     waiting: &mut BTreeMap<PathBuf, Handed>,
     failed: &mut bool,
 ) -> Result<Switched, SwitchError> {
-    let moved = checked_target(inner, path, &target.clone(), asked, waiting, failed, |project, (rows, taken)| {
+    let moved = checked_target(inner, path, &target.clone(), asked, waiting, failed, |project, (work, taken)| {
         project.move_to_branch(target, lock(shown).take().unwrap_or(taken));
         *lock(&inner.generations).entry(path.to_path_buf()).or_default() += 1;
-        Ok(Switched::Moved(Arc::new(rows)))
+        Ok(Switched::Moved(Arc::new(work.rows)))
     });
     match moved {
         Err(SwitchError::AlreadyOnIt) => Ok(Switched::AlreadyThere),
@@ -1988,10 +1988,9 @@ fn check_switch(
     waiting: &mut BTreeMap<PathBuf, Handed>,
     failed: &mut bool,
 ) -> Result<CheckedBranch, SwitchError> {
-    checked_target(inner, path, target, asked, waiting, failed, |project, (rows, taken)| {
-        let unsaved = project.branch_has_unsaved(target).map_err(SwitchError::Checks)?;
+    checked_target(inner, path, target, asked, waiting, failed, |_, (work, taken)| {
         *lock(shown) = Some(taken);
-        Ok(CheckedBranch { rows: Arc::new(rows), unsaved })
+        Ok(CheckedBranch { rows: Arc::new(work.rows), unsaved: work.unsaved })
     })
 }
 
@@ -2012,7 +2011,7 @@ fn checked_target<T>(
     (generation, instance): (u64, u64),
     waiting: &mut BTreeMap<PathBuf, Handed>,
     failed: &mut bool,
-    then: impl FnOnce(&Project, (Rows, archforge_project::Taken)) -> Result<T, SwitchError>,
+    then: impl FnOnce(&Project, (archforge_project::Work, archforge_project::Taken)) -> Result<T, SwitchError>,
 ) -> Result<T, SwitchError> {
     if instance != instance_of(inner, path) {
         return Err(SwitchError::Reopened);
@@ -2034,7 +2033,7 @@ fn checked_target<T>(
     let project = &open[at];
     known_kinds_on(project, target)?;
     let read = project.take_branch(target, &schema).map_err(SwitchError::Checks)?;
-    if waiting.get(path).is_some_and(|waits| !is_there(waits, &read.0)) {
+    if waiting.get(path).is_some_and(|waits| !is_there(waits, &read.0.rows)) {
         return Err(SwitchError::Unwritten(unwritten(inner, path)));
     }
     if let Err(e) = keep_conversations(inner, project) {
@@ -2150,7 +2149,7 @@ fn restore(
     // Before the comparison, the work's version and the version's rows: one an opening would refuse
     // is never written in (AR-551).
     known_kinds_in(&version)?;
-    let current = project.read_work(&schema).map_err(stopped_by)?;
+    let current = project.read_work(&schema).map_err(stopped_by)?.rows;
     if !differs(archforge_notations::differences::classified(&archforge_notations::NOTATIONS, &current, &version, &request.repair))? {
         return Ok(Restored::Same { kept_work: false });
     }
@@ -4845,11 +4844,48 @@ mod tests {
             Err(CreateError::Failed { detail }) => assert_eq!(detail, archforge_project::Error::ChangedOutside.to_string()),
             other => panic!("{:?}", other.map(|_| ())),
         }
+        assert_eq!(host.writing(&path), Writing { pending: false, error: Some(WriteError::ChangedOutside) }, "the window hears of it");
         host.write(&path, model("c"));
         assert!(host.flush_for_test(&path).is_err());
         assert!(host.writing(&path).error == Some(WriteError::ChangedOutside) && named("theirs"), "the edit waits");
         run(back);
         assert_eq!((host.flush_for_test(&path), work(host)), (Ok(()), model("c")));
+    }
+
+    /// Work that somebody takes back just while it is read is shown, and as unsaved, as no version has it: by an
+    /// opening, by one once more and by a switch.
+    #[test]
+    fn work_taken_back_while_it_is_read_is_shown_as_unsaved() {
+        const BACK: &str = "CALL DOLT_RESET('--hard')";
+        let (sandbox, path) = branched();
+        let host = &sandbox.host;
+        let taken_back = |branch: &str| {
+            let mut other = lock(&host.inner.open)[0].outside_session_on(branch).unwrap();
+            archforge_project::meanwhile(&path, archforge_project::Moment::ToRead, move || other.run(BACK).unwrap());
+        };
+        host.write(&path, model("c"));
+        assert!(matches!(switch_to(host, &path, "elsewhere"), Ok(Switched::Moved(_))));
+        taken_back("main");
+        assert_eq!(checked(host, &path, "main").0.unwrap(), CheckedBranch { rows: Arc::new(model("c")), unsaved: true }, "a switch");
+        host.write(&path, model("d"));
+        host.flush_for_test(&path).unwrap();
+        taken_back("elsewhere");
+        let once_more = wait(&host.open(&path)).unwrap();
+        assert_eq!((once_more.model.as_deref(), once_more.unsaved), (Some(&model("d")), true), "an opening once more");
+        lock(&host.inner.open)[0].run_on_branch("main", "UPDATE er_schema SET name = 'e'").unwrap();
+        close(host, &path).unwrap();
+        // Its server only runs while it is open, so this one comes over the command line.
+        let dolt = dolt(&host.inner).unwrap();
+        let (folder, home) = (path.join(archforge_project::DATABASE), sandbox.base.join("theirs"));
+        archforge_project::meanwhile(&path, archforge_project::Moment::ToRead, move || {
+            let home = Home::prepare(&home).unwrap();
+            let mut command = std::process::Command::new(dolt.path());
+            command.current_dir(folder).args(["sql", "-q", BACK]).env("DOLT_ROOT_PATH", home.path()).env("DOLT_DISABLE_EVENT_FLUSH", "true");
+            assert!(command.stdin(std::process::Stdio::null()).output().unwrap().status.success());
+        });
+        let opened = wait(&host.open(&path)).unwrap();
+        assert_eq!((opened.model.as_deref(), opened.unsaved), (Some(&model("e")), true), "an opening");
+        assert!(!unsaved(host), "it is gone there");
     }
 
     /// What a restore compares, and writes back should it fail, is the work as it was looked at. What comes in
@@ -7724,6 +7760,7 @@ mod tests {
             }
             other => panic!("{:?}", other.map(|_| ())),
         }
+        assert_eq!(host.writing(&path).error, Some(WriteError::ChangedOutside), "the window hears that something came in");
     }
 
     /// A model's rows: a project with a package `Sales` and a UML structure diagram of it.

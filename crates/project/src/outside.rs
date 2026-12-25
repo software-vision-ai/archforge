@@ -35,6 +35,7 @@ use mysql::prelude::Queryable;
 
 use crate::branch_name::SafeBranch;
 use crate::chat::is_commit;
+use crate::held::WORK;
 use crate::model::{IN_USE, MAX_TABLES, ModelSchema, OWN, holds_rows, holds_rows_unnamed, sql, unsaved_tables};
 use crate::saving::reply_lost;
 use crate::sessions::Session;
@@ -49,6 +50,12 @@ impl Prints {
     /// Whether there are none of those tables.
     pub(crate) fn is_none(&self) -> bool {
         self.0.is_empty()
+    }
+
+    /// Whether `other` differs at most in the mark of the work.
+    fn same_but_for_the_mark(&self, other: &Prints) -> bool {
+        let but_that = |(table, _): &(&String, &String)| *table != WORK;
+        self.0.iter().filter(but_that).eq(other.0.iter().filter(but_that))
     }
 }
 
@@ -69,6 +76,15 @@ pub struct Taken {
     pub(crate) prints: Prints,
     /// The newest version when they were read for the screen, or a later one that is [`Project::proven`].
     pub(crate) newest: String,
+}
+
+/// What a branch holds of the model, as one look saw it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Work {
+    /// Its rows.
+    pub rows: Rows,
+    /// Whether they differ from the last version, as [`Project::has_unsaved`] says it.
+    pub unsaved: bool,
 }
 
 /// What the project goes by on its branch.
@@ -294,8 +310,8 @@ impl Project {
         Ok(seen)
     }
 
-    /// Reads the rows of `branch` over `c`, which is on it, in the transaction in which `look` looks at it first:
-    /// both are of one state, whatever changes meanwhile. The places are read over a connection of their own, which
+    /// Reads the work on `branch` over `c`, which is on it, in the transaction in which `look` looks at it first:
+    /// all of it is of one state, whatever changes meanwhile. The places are read over a connection of their own, which
     /// looks too, and both start again until they see the same. When that does not come about, it is
     /// [`Error::ChangedOutside`].
     pub(crate) fn rows_seen(
@@ -304,7 +320,7 @@ impl Project {
         branch: &SafeBranch,
         schema: &ModelSchema,
         look: impl Fn(&mut mysql::Conn) -> Result<Seen, Error>,
-    ) -> Result<(Rows, Seen), Error> {
+    ) -> Result<(Work, Seen), Error> {
         let beside = &mut self.connection_to(branch)?;
         for _ in 0..MOST_LOOKS {
             let read = self.transaction(c, |c| {
@@ -317,7 +333,8 @@ impl Project {
                         Err(e) => return Err(e),
                     }
                     at(self.path(), Moment::ToRead);
-                    Ok(Some((self.version_reader().read_rows(c, beside, schema, None)?, seen)))
+                    let rows = self.version_reader().read_rows(c, beside, schema, None)?;
+                    Ok(Some((Work { rows, unsaved: !unsaved_tables(c, self.path())?.is_empty() }, seen)))
                 })
             })?;
             if let Some(read) = read {
@@ -327,11 +344,11 @@ impl Project {
         Err(Error::ChangedOutside)
     }
 
-    /// The rows of `branch`, which `c` is on, for the screen, and the state they are of.
-    pub(crate) fn take_rows(&self, c: &mut Session, branch: &SafeBranch, schema: &ModelSchema) -> Result<(Rows, Taken), Error> {
+    /// The work on `branch`, which `c` is on, for the screen, and the state it is of.
+    pub(crate) fn take_rows(&self, c: &mut Session, branch: &SafeBranch, schema: &ModelSchema) -> Result<(Work, Taken), Error> {
         at(self.path(), Moment::ToTake);
         match self.rows_seen(c, branch, schema, |c| self.see_judged(c, branch, schema)) {
-            Ok((rows, seen)) => Ok((rows, Taken { prints: seen.prints, newest: seen.head })),
+            Ok((work, seen)) => Ok((work, Taken { prints: seen.prints, newest: seen.head })),
             Err(Error::ChangedOutside) => {
                 // Where a table is missing, this says which. Otherwise it is there again, which is a change too.
                 at(self.path(), Moment::ToRead);
@@ -344,25 +361,29 @@ impl Project {
 
     /// The model's rows as [`Project::read_model`] reads them, when they are the work this project last read or
     /// wrote, and [`Error::ChangedOutside`] otherwise. Nothing is taken over.
-    pub fn read_work(&self, schema: &ModelSchema) -> Result<Rows, Error> {
+    pub fn read_work(&self, schema: &ModelSchema) -> Result<Work, Error> {
         let branch = self.current_branch();
-        self.rows_seen(&mut self.settled(&branch)?, &branch, schema, |c| self.look(c)).map(|(rows, _)| rows)
+        self.rows_seen(&mut self.settled(&branch)?, &branch, schema, |c| self.look(c)).map(|(work, _)| work)
     }
 
     /// How a new branch, which `c` is on, is before the work is copied to it: as the version `start` it was made
-    /// at. Where preparing it `changed` something, it is as right after that, and the tables that `start` does
-    /// not have are empty.
+    /// at. Where preparing it `changed` something, that made the first tables, which are empty, or put foreign keys
+    /// back, which leaves every table as it was but the one with the mark.
     pub(crate) fn fresh(&self, c: &mut Session, start: &str, changed: bool) -> Result<Seen, Error> {
         let mut prints = self.prints_of(start)?;
         if changed {
             let new = prints.is_none();
             prints = self.transaction(c, |c| {
+                let there = self::prints(c)?;
+                if !new && !there.same_but_for_the_mark(&prints) {
+                    return Err(Error::ChangedOutside);
+                }
                 for table in OWN.iter().filter(|_| new) {
                     if holds_rows(c, table)? {
                         return Err(Error::ChangedOutside);
                     }
                 }
-                self::prints(c)
+                Ok(there)
             })?;
         }
         Ok(Seen { prints, merging: false, head: start.to_string() })

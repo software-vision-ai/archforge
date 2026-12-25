@@ -801,7 +801,7 @@ impl Project {
         };
         let read = match work {
             Some(_) => None,
-            None => Some(self.read_work(schema).map_err(refused)?),
+            None => Some(self.read_work(schema).map_err(refused)?.rows),
         };
         let start = self.last_before_outside(schema).map_err(refused)?;
         self.create_branch_watched(name, &start, work.or(read.as_ref()), schema, watch)
@@ -935,12 +935,6 @@ impl Project {
             log::warn!("the unfinished branch creation of {}: {outcome:?}", self.path().display());
         }
         outcome
-    }
-
-    /// Whether `branch` holds model changes not saved as a version.
-    pub fn branch_has_unsaved(&self, branch: &SafeBranch) -> Result<bool, Error> {
-        let mut c = self.connection_to(branch)?;
-        Ok(!unsaved_tables(&mut c, self.path())?.is_empty())
     }
 }
 

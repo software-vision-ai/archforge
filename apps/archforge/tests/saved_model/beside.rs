@@ -145,7 +145,7 @@ pub(super) fn asked(project: &Project, title: &str, n: u8) -> Result<u32, archfo
 }
 
 /// The foreign keys on `branch`, each with its table.
-fn keys(project: &Project, branch: &str) -> BTreeSet<(String, String)> {
+pub(super) fn keys(project: &Project, branch: &str) -> BTreeSet<(String, String)> {
     let mut c = project.server().connect().unwrap();
     c.query_drop(format!("USE `project/{branch}`")).unwrap();
     let query = "SELECT table_name, constraint_name FROM information_schema.table_constraints
@@ -163,15 +163,15 @@ fn wanted_keys(project: &Project, schema: &ModelSchema, branch: &str) -> usize {
 }
 
 /// Asserts that `branch` opens, with `rows` where they are given and with every foreign key.
-fn opens(project: &Project, schema: &ModelSchema, branch: &str, rows: Option<&rows::Rows>, what: &str) {
+pub(super) fn opens(project: &Project, schema: &ModelSchema, branch: &str, rows: Option<&rows::Rows>, what: &str) {
     let branch = SafeBranch::found(branch).unwrap();
     let (read, taken) = project.take_branch(&branch, schema).unwrap_or_else(|e| panic!("{what}: {branch:?} does not open: {e}"));
     if project.current_branch() == branch {
         project.move_to_branch(branch.clone(), taken);
     }
     let branch = branch.stored();
-    archforge_notations::NOTATIONS.session_from_rows(&read, ids(1 << 50)).unwrap_or_else(|e| panic!("{what}: {branch} does not open: {e}"));
-    assert!(rows.is_none_or(|rows| sorted(&read) == sorted(rows)), "{what}: {branch} has other rows");
+    archforge_notations::NOTATIONS.session_from_rows(&read.rows, ids(1 << 50)).unwrap_or_else(|e| panic!("{what}: {branch} does not open: {e}"));
+    assert!(rows.is_none_or(|rows| sorted(&read.rows) == sorted(rows)), "{what}: {branch} has other rows");
     assert_eq!(keys(project, branch).len(), wanted_keys(project, schema, branch), "{what}: {branch}");
 }
 
