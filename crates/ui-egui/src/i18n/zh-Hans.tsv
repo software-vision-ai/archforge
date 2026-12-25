@@ -448,7 +448,7 @@ str		It starts from the version of {version}.	它从 {version} 的版本开始�
 str		Viewing ends on the new branch.	查看将在新分支上结束。
 str		Your unsaved changes stay on {branch}.	您未保存的更改会留在 {branch} 上。
 str		That name is already in use.	该名称已被使用。
-str		The last new branch is not cleaned up yet. Opening the project again removes it.	上一个新分支尚未清理。重新打开项目即可将其移除。
+str		The last new branch is not cleaned up yet. Opening the project again does that.	上一个新分支尚未清理。重新打开项目即可完成清理。
 str		The project changed before the branch was made, so none was made.	在创建分支之前项目已更改，因此未创建分支。
 str		Couldn't make the branch: {why}	无法创建分支：{why}
 str		Archforge could not tell whether the branch was made. Look at Branches before trying again.	Archforge 无法确定分支是否已创建。请先查看分支，再重试。

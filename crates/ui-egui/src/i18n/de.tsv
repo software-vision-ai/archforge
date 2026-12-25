@@ -448,7 +448,7 @@ str		It starts from the version of {version}.	Er beginnt mit der Version vom {ve
 str		Viewing ends on the new branch.	Die Ansicht endet auf dem neuen Zweig.
 str		Your unsaved changes stay on {branch}.	Ihre nicht gespeicherten Änderungen bleiben auf {branch}.
 str		That name is already in use.	Dieser Name wird bereits verwendet.
-str		The last new branch is not cleaned up yet. Opening the project again removes it.	Der letzte neue Zweig ist noch nicht bereinigt. Erneutes Öffnen des Projekts entfernt ihn.
+str		The last new branch is not cleaned up yet. Opening the project again does that.	Der letzte neue Zweig ist noch nicht bereinigt. Das geschieht beim erneuten Öffnen des Projekts.
 str		The project changed before the branch was made, so none was made.	Das Projekt hat sich geändert, bevor der Zweig erstellt wurde, daher wurde keiner erstellt.
 str		Couldn't make the branch: {why}	Der Zweig konnte nicht erstellt werden: {why}
 str		Archforge could not tell whether the branch was made. Look at Branches before trying again.	Archforge konnte nicht feststellen, ob der Zweig erstellt wurde. Sehen Sie unter „Zweige“ nach, bevor Sie es erneut versuchen.

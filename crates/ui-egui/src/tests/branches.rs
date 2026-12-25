@@ -616,7 +616,7 @@ fn new_branch_names_makes_and_switches_to_the_branch() {
 fn a_refused_branch_says_why_and_the_dialog_stays() {
     let cases = [
         (Some(crate::BranchRefused::Taken), "That name is already in use."),
-        (Some(crate::BranchRefused::NotCleanedUp), "The last new branch is not cleaned up yet. Opening the project again removes it."),
+        (Some(crate::BranchRefused::NotCleanedUp), "The last new branch is not cleaned up yet. Opening the project again does that."),
         (Some(crate::BranchRefused::Moved), "The project changed before the branch was made, so none was made."),
         (Some(crate::BranchRefused::Failed("disk full".into())), "Couldn't make the branch: disk full"),
         (None, "Archforge could not tell whether the branch was made. Look at Branches before trying again."),

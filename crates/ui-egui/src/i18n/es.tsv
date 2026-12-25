@@ -448,7 +448,7 @@ str		It starts from the version of {version}.	Parte de la versión del {version}
 str		Viewing ends on the new branch.	La vista termina en la nueva rama.
 str		Your unsaved changes stay on {branch}.	Tus cambios sin guardar se quedan en {branch}.
 str		That name is already in use.	Ese nombre ya está en uso.
-str		The last new branch is not cleaned up yet. Opening the project again removes it.	La última rama nueva aún no se ha limpiado. Al abrir el proyecto de nuevo se elimina.
+str		The last new branch is not cleaned up yet. Opening the project again does that.	La última rama nueva aún no se ha limpiado. Al abrir el proyecto de nuevo se limpia.
 str		The project changed before the branch was made, so none was made.	El proyecto cambió antes de crear la rama, así que no se creó ninguna.
 str		Couldn't make the branch: {why}	No se pudo crear la rama: {why}
 str		Archforge could not tell whether the branch was made. Look at Branches before trying again.	Archforge no pudo saber si se creó la rama. Mira en Ramas antes de volver a intentarlo.

@@ -447,7 +447,7 @@ str		It starts from the version of {version}.	It starts from the version of {ver
 str		Viewing ends on the new branch.	Viewing ends on the new branch.
 str		Your unsaved changes stay on {branch}.	Your unsaved changes stay on {branch}.
 str		That name is already in use.	That name is already in use.
-str		The last new branch is not cleaned up yet. Opening the project again removes it.	The last new branch is not cleaned up yet. Opening the project again removes it.
+str		The last new branch is not cleaned up yet. Opening the project again does that.	The last new branch is not cleaned up yet. Opening the project again does that.
 str		The project changed before the branch was made, so none was made.	The project changed before the branch was made, so none was made.
 str		Couldn't make the branch: {why}	Couldn't make the branch: {why}
 str		Archforge could not tell whether the branch was made. Look at Branches before trying again.	Archforge could not tell whether the branch was made. Look at Branches before trying again.

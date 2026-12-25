@@ -812,7 +812,7 @@ pub struct BranchCounts {
 pub enum BranchRefused {
     /// A branch has that name, in any case.
     Taken,
-    /// The last new branch is not cleaned up yet; the next opening removes it.
+    /// The last new branch is not cleaned up yet; the next opening does that.
     NotCleanedUp,
     /// The project moved, closed or reopened after this was asked for: nothing was tried.
     Moved,
