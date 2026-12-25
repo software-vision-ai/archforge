@@ -1103,8 +1103,20 @@ impl<D: Document, V: View<D>> Session<D, V> {
     /// as [`Session::execute`] runs it, refused where that is refused, `read` looks at the document it
     /// leaves and at the change it made, none when it made none, and everything is taken back. So what
     /// `read` gives is what the command does, not what something beside it works out. Nothing of it
-    /// stays: no undo step, no journal entry, no new revision, the steps undone still there to redo.
+    /// stays: no undo step, no journal entry, no new revision, the steps undone still there to redo, and
+    /// what a reader keeps by the document's own number ([`Document::stamp`]) still good.
     pub fn trial<T>(&mut self, id: &str, params: &Value, read: impl FnOnce(&D, Option<&D::Delta>) -> T) -> Result<T, EngineError> {
+        let at = self.doc.stamp();
+        let read = self.run_and_take_back(id, params, read);
+        // However it ended, the document is as it was, unless the session is past repair.
+        if self.poisoned.is_none() {
+            self.doc.back_at(at);
+        }
+        read
+    }
+
+    /// [`Session::trial`], the document's number left at what the change and its rollback raised it to.
+    fn run_and_take_back<T>(&mut self, id: &str, params: &Value, read: impl FnOnce(&D, Option<&D::Delta>) -> T) -> Result<T, EngineError> {
         self.no_interaction()?;
         self.healthy()?;
         self.writable()?;

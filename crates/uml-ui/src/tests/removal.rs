@@ -50,9 +50,11 @@ fn everything() -> (TestContext, BTreeMap<&'static str, Uuid>) {
     let now = json!({ "history": now.history, "revision": now.revision });
     let import = json!({ "importing_package": cellar, "imported_package": attic, "visibility": "public", "expected_revision": now });
     add(&mut tc, "import", "uml.package-import.add", import);
-    // A set of one, one of two, and one in the nested package.
+    let desk_board = add(&mut tc, "desk-board", "uml.generalization.add", json!({ "specific": desk, "general": board }));
+    // A set of one, one of two, and one in the nested package, which hands it up.
     add(&mut tc, "Lone", "uml.generalization-set.add", json!({ "generalizations": [till_top], "name": "Lone" }));
     add(&mut tc, "Both", "uml.generalization-set.add", json!({ "generalizations": [till_top, board_top], "name": "Both" }));
+    add(&mut tc, "High", "uml.generalization-set.add", json!({ "generalizations": [desk_board], "name": "High" }));
     // Constraints: on one thing, on two, and a nested package's own on what it hands up.
     for (key, context, on) in [
         ("on one", &shop, vec![&near]),
@@ -164,10 +166,12 @@ fn told(tc: &mut TestContext, what: &str, ids: &[Uuid]) -> Option<BTreeSet<&'sta
     let session = tc.session.as_mut().unwrap();
     let before = standing(session.doc());
     let at = (session.revision(), session.undo_label().map(str::to_string));
+    let count = session.doc().changes();
     let objs: Vec<Obj> = ids.iter().map(|i| session.doc().by_uuid(*i).unwrap()).collect();
     let asked = Delete::of(UIS, session, &objs, Vec::new());
     assert_eq!(standing(session.doc()), before, "{what}: asking changes nothing");
     assert_eq!((session.revision(), session.undo_label().map(str::to_string)), at, "{what}: and leaves no step behind");
+    assert_eq!(session.doc().changes(), count, "{what}: and what a reader keeps by the count of changes still holds");
     let texts: Vec<String> = ids.iter().map(Uuid::to_string).collect();
     let removed = run(tc, "element.remove", json!({ "ids": texts }));
     let asked = match (asked, removed) {

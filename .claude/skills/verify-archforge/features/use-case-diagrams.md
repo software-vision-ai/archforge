@@ -62,12 +62,15 @@ the Diagrams explorer. The diagram holds notes; it shows no element of the model
   from the removal itself: a generalization set that goes with its last line is named, in the question or,
   where nothing else is a reason to ask, in the message after; what a package holds is said to move only
   where it moves; what is refused for one of them goes when what keeps it goes too, and what stays refused
-  is said at once, not after a question. When the model changes while the question stands, Delete says
-  what it would do now and removes nothing yet.
+  is said at once, not after a question. When the model changes while the question stands, so that the
+  removal does something else by now, Delete says that and removes nothing yet; any other change is no
+  matter. Asking changes nothing: a list an agent reads page by page goes on after it.
 - UC-15: a key or a menu of a diagram acts on what is selected on that diagram. What an agent selected
-  that only another diagram shows stays.
+  that only another diagram shows stays, and so does a generalization set whose label the diagram no longer
+  draws. A note's link selected with a line keeps nothing from being deleted, and stays.
 - UC-16: a question longer than the window scrolls, by the wheel and by Page Up and Page Down, with its
-  title and its buttons in sight.
+  title and its buttons in sight. Every question starts at its first line, wherever the last one was left,
+  and so does one that is asked again because it says something else by now.
 
 ## How to get to it (user POV)
 
@@ -161,10 +164,17 @@ package.
   "1 generalization set goes with it: method.", and the message after it names the set too.
 - Two diagrams (UC-15): draw another generalization on a second class diagram alone, open the first one,
   select both generalizations with `$V exec view.select '{"ids":[<first>,<second>]}'` and press Delete: the
-  first goes, `$V exec document.inspect '{}'` still has the second.
+  first goes, `$V exec document.inspect '{}'` still has the second. Add a note with a link to a card
+  (`diagram.note`, `diagram.link-note`), select the other generalization on its diagram and the link with
+  Shift, right-click the line and take Delete: the line goes, the link stays.
 - A long question (UC-16): in a small window (on Linux `launch --size 900x420`), with two dozen use case
   diagrams with long names of one class, select the class in Models and press Delete: Page Down and the
-  wheel bring the last line up, and `workspace.explorer.delete.confirm` stays where it is.
+  wheel bring the last line up, and `workspace.explorer.delete.confirm` stays where it is. Cancel there
+  and press Delete again: the question starts at its first line. Scroll down, give the class one more
+  diagram with `$V exec diagram.add` and take Delete: the question is there again, from its first line.
+- A list read across a question (UC-14): `$V exec uml.object.findings '{"page_size":1}'` on a model with two
+  findings or more gives a `next_cursor`. Ask before a deletion and cancel: the cursor still gives the next
+  page.
 - Kinds Archforge does not make yet (UC-9): a project "Library" with the UML model Branches, the
   component Kiosk, a use case, an activity, an interaction and a state machine is written into an empty
   folder of the run by `ARCHFORGE_PREPARED=<folder> cargo test --locked -p archforge --test saved_model

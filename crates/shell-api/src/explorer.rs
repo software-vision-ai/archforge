@@ -7,7 +7,7 @@
 //! from the removal itself, run and taken back ([`Taken`]): whether it is refused, what goes, what moves
 //! and where. Nothing beside the removal works any of that out, so nothing goes unsaid (AR-992).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use archforge_diagram::diagram;
 use archforge_engine::EngineError;
@@ -29,6 +29,9 @@ pub struct Taken {
     /// What stays in another holder than before, with the holder that takes it: what an element among
     /// `objs` hands up as it goes.
     pub moved: Vec<(Obj, Obj)>,
+    /// What was handed up first and goes all the same, with the holder that took it last: a set in a
+    /// package that hands it up, whose last member goes too.
+    pub passed: BTreeMap<Obj, Obj>,
     /// The diagrams that stay and belong to another element than before, with that element.
     pub diagrams: Vec<(Obj, Obj)>,
 }
@@ -44,12 +47,14 @@ impl Taken {
             let ops = delta.map(|d| d.0.as_slice()).unwrap_or_default();
             let destroyed = ops.iter().filter_map(|op| if let Op::Destroy { obj, .. } = op { Some(*obj) } else { None });
             let gone: BTreeSet<Obj> = destroyed.filter(|o| !after.is_alive(*o)).collect();
-            // Whatever was put somewhere, with what holds it now; what was only named again keeps its holder.
+            // Whatever was put into a holder, with the last one that took it, which only the change still
+            // tells of what went after that. A value that merely names something holds nothing.
+            let holds = |p| after.universe().prop(p).is_some_and(|p| p.is_composite);
             let put = ops.iter().filter_map(|op| match op {
-                Op::Insert { value, .. } | Op::Set { new: value, .. } => value.as_ref(),
+                Op::Insert { obj, prop, value, .. } | Op::Set { obj, prop, new: value, .. } if holds(*prop) => Some((value.as_ref()?, *obj)),
                 _ => None,
             });
-            let held: Vec<(Obj, Obj)> = put.filter_map(|o| Some((o, holder(after, o)?))).collect();
+            let held: BTreeMap<Obj, Obj> = put.collect();
             let set = ops.iter().filter_map(|op| match op {
                 Op::Set { obj, prop, .. } if *prop == diagram::ELEMENT => Some(*obj),
                 _ => None,
@@ -58,11 +63,12 @@ impl Taken {
             (gone, held, belong)
         })?;
         let store = session.doc();
-        let mut seen = BTreeSet::new();
-        let moved = held.into_iter().filter(|(o, to)| holder(store, *o).is_some_and(|was| was != *to) && seen.insert(*o)).collect();
+        let handed = held.into_iter().filter(|(o, to)| holder(store, *o).is_some_and(|was| was != *to));
+        let (passed, moved): (Vec<_>, Vec<_>) = handed.partition(|(o, _)| gone.contains(o));
+        let passed = passed.into_iter().collect();
         let mut seen = BTreeSet::new();
         let diagrams = belong.into_iter().filter(|(d, to)| belongs_to(store, *d) != Some(*to) && seen.insert(*d)).collect();
-        Ok(Taken { objs, gone, moved, diagrams })
+        Ok(Taken { objs, gone, moved, passed, diagrams })
     }
 
     /// What goes besides the elements removed, in the order it was made.
@@ -72,9 +78,11 @@ impl Taken {
     }
 
     /// What goes besides the elements removed though what holds it stays: what no element removed, and
-    /// nothing that goes with one, takes along as its own.
+    /// nothing that goes with one, takes along as its own. What holds it is what did as it went: no longer
+    /// the package that handed it up.
     pub fn beside<'a>(&'a self, store: &'a Store) -> impl Iterator<Item = Obj> + 'a {
-        self.along().filter(|o| holder(store, *o).is_none_or(|h| !self.gone.contains(&h)))
+        let last = |o: Obj| self.passed.get(&o).copied().or_else(|| holder(store, o));
+        self.along().filter(move |o| last(*o).is_none_or(|h| !self.gone.contains(&h)))
     }
 
     /// Whether one element is removed, which "it" then means.
@@ -116,6 +124,8 @@ pub struct Delete {
     pub takes: bool,
     /// What else their notation says of the removal, no reason to ask on its own.
     pub removal: Removal,
+    /// The state of the model all of it is of ([`Delete::state`]).
+    pub at: (u64, u64),
 }
 
 /// An element that hands what it holds up as it goes (one nested in another): the dialog and the
@@ -160,7 +170,14 @@ impl Delete {
             hands_to: hands_to(uis, store, &taken),
             takes: objs.iter().any(|o| !of(uis, store, *o).is_some_and(|ui| ui.hands_up(store, *o))),
             removal: before_removal(uis, store, &taken),
+            at: Delete::state(session),
         })
+    }
+
+    /// Which state the model of `session` is in: its undo history and its count of changes
+    /// ([`Store::changes`]), as an undo brings an earlier revision back.
+    pub fn state(session: &Session) -> (u64, u64) {
+        (session.history(), session.doc().changes())
     }
 }
 

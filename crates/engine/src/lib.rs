@@ -48,6 +48,14 @@ pub trait Document: Send + 'static {
     fn apply(&mut self, delta: &Self::Delta) -> Result<(), String>;
     /// The delta that takes the document back.
     fn invert(delta: &Self::Delta) -> Self::Delta;
+    /// The number of the state the document is in, by which its readers keep what they worked out from
+    /// it: no two states ever have the same. A document nobody reads so gives none.
+    fn stamp(&self) -> u64 {
+        0
+    }
+    /// Told once every change made since [`Document::stamp`] gave `stamp` was taken back: the document
+    /// is what it was, so it has that number again, and a state in between leaves its own to no other.
+    fn back_at(&mut self, _stamp: u64) {}
     /// `first` then `second` as one delta.
     fn compose(first: Self::Delta, second: Self::Delta) -> Self::Delta;
     /// Whether the delta changes nothing in the end (a drag back to where it started). What it did to

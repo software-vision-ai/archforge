@@ -441,7 +441,9 @@ fn the_store_counts_the_changes_it_applies() {
 /// A reader of the state before a change, inside the recording that holds it, sees that state: the
 /// change's ops since the mark are taken back, read past and applied again, so the store, its
 /// recording and its count of changes end exactly as they were, an object the change made or
-/// destroyed included. Outside a recording, or with no op since the mark, it reads the store as it is.
+/// destroyed included; and the count that state was read at is no later state's, so what a reader kept
+/// by it is never taken for one. Outside a recording, or with no op since the mark, it reads the store
+/// as it is.
 #[test]
 fn the_state_before_the_ops_since_a_mark_is_read_and_left_as_it_was() {
     let mut st = store();
@@ -458,8 +460,11 @@ fn the_state_before_the_ops_since_a_mark_is_read_and_left_as_it_was() {
     st.push(x.pkg, PACKAGE_PACKAGED_ELEMENT, Value::Ref(made)).unwrap();
     let (after, ops, count) = (picture(&st), st.recorded().unwrap().to_vec(), st.changes());
     let seen = st
-        .as_before(mark, |st| (st.get(x.class, NAMED_ELEMENT_NAME).unwrap(), st.is_alive(x.comment), st.is_alive(made), st.referrers(x.class)))
+        .as_before(mark, |st| {
+            ((st.get(x.class, NAMED_ELEMENT_NAME).unwrap(), st.is_alive(x.comment), st.is_alive(made), st.referrers(x.class)), st.changes())
+        })
         .unwrap();
+    let (seen, at) = seen;
     assert_eq!((seen.0, seen.1, seen.2), (s("Client"), true, false), "the name, the comment and the class as before the mark");
     assert!(seen.3.contains(&(x.comment, COMMENT_ANNOTATED_ELEMENT)), "the indexes as before too");
     assert_eq!(
@@ -467,6 +472,10 @@ fn the_state_before_the_ops_since_a_mark_is_read_and_left_as_it_was() {
         (after, ops.as_slice(), count),
         "the store, its recording and its count as they were"
     );
+    for name in ["Client", "Guest", "Client", "Guest", "Client", "Guest", "Client", "Guest", "Buyer"] {
+        st.set(x.class, NAMED_ELEMENT_NAME, s(name)).unwrap();
+        assert!(st.changes() > at.max(count), "a later state has a count of its own");
+    }
     let delta = st.end().unwrap();
     st.apply(&Store::invert(&delta)).unwrap();
     assert_eq!(st.get(x.class, NAMED_ELEMENT_NAME).unwrap(), s("Customer"), "the recording undoes whole");

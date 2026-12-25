@@ -38,6 +38,15 @@ const INDENT: f32 = 13.0;
 /// The most rows the tree draws: a model past this size gets the filter, not a longer list.
 const MAX_ROWS: usize = 2000;
 
+/// The question on the screen, by the frames that drew it.
+#[derive(Debug, Clone, PartialEq)]
+struct Asked {
+    question: Delete,
+    /// The first of them, by which its words have a scroll of their own: they start at their top.
+    since: u64,
+    last: u64,
+}
+
 /// What the explorer keeps between frames: nothing the model holds.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct State {
@@ -57,6 +66,8 @@ pub struct State {
     pub context: Option<ContextMenu>,
     /// The removal waiting for the dialog's answer.
     pub delete: Option<Delete>,
+    /// The question on the screen.
+    asked: Option<Asked>,
     /// Whether the tree has the keyboard.
     pub focused: bool,
     /// The last refusal of an add or a removal, shown under the tree until the next action.
@@ -507,17 +518,20 @@ pub fn remove_selection(shell: &mut Shell) {
     }
 }
 
-/// Carries out the removal `d` the person said yes to. The model may have changed since it was asked,
-/// by an agent say, so it is asked anew: where the removal does something else by now, the dialog says
-/// that and nothing is removed.
+/// Carries out the removal `d` the person said yes to. Where the model has changed since it was asked, by
+/// an agent say, it is worked out anew: where it does something else by now, the dialog says that and
+/// nothing is removed.
 fn confirm(shell: &mut Shell, d: &Delete) {
     let uis = shell.notation_uis;
     let Some(session) = shell.session.as_mut() else { return };
+    if d.at == Delete::state(session) {
+        return carry_out(shell, d);
+    }
     let store = session.doc();
     let objs: Vec<Obj> = d.ids.iter().filter_map(|i| store.by_uuid(*i)).collect();
     let nodes = d.nodes.iter().copied().filter(|n| store.by_uuid(*n).is_some()).collect();
     match Delete::of(uis, session, &objs, nodes) {
-        Ok(now) if now == *d => carry_out(shell, d),
+        Ok(now) if *d == (Delete { at: d.at, ..now.clone() }) => carry_out(shell, d),
         Ok(now) => shell.explorer.delete = Some(now),
         Err(why) => refuse(shell, why),
     }
@@ -1449,7 +1463,11 @@ fn add_menu_rows(
 /// The dialog before a removal that takes other things with it, as the design's "Delete from the
 /// model": drawn over the whole window on its own layer, with a veil that takes every click.
 pub(crate) fn delete_dialog(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette) {
+    let asked = shell.explorer.asked.take();
     let Some(d) = shell.explorer.delete.clone() else { return };
+    let now = shell.frames;
+    let same = asked.filter(|a| a.question == d && now <= a.last.saturating_add(1));
+    let since = same.map_or(now, |a| a.since);
     let window = ui.ctx().content_rect();
     let p = *p;
     let title = fmt(&tr("Delete {name} from the model?"), &[("name", &d.name)]);
@@ -1462,8 +1480,11 @@ pub(crate) fn delete_dialog(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette) {
         widgets::veil(ui, window, widgets::egui_id("workspace.explorer.delete.veil"));
         // Said with the question as the dialog opens, so nobody has to go looking for what goes.
         ui.ctx().accesskit_node_builder(widgets::egui_id("workspace.explorer.delete"), |node| node.set_description(lines.join(" ")));
-        delete_dialog_body(shell, ui, &p, &paint, window, (&title, &lines, &d));
+        delete_dialog_body(shell, ui, &p, &paint, window, (&title, &lines, &d), since);
     });
+    if shell.explorer.delete.is_some() {
+        shell.explorer.asked = Some(Asked { question: d, since, last: now });
+    }
 }
 
 /// What the dialog says of the removal `d`, a sentence each: the diagrams the elements disappear from,
@@ -1512,8 +1533,9 @@ fn delete_lines(d: &Delete) -> Vec<String> {
 
 /// The dialog's card in `window`: the question and its `lines` ([`delete_lines`]), each wrapped and whole,
 /// and each read by a screen reader as the text it is. They scroll where the window is too short for them
-/// all, so its buttons are always in sight: these carry the removal out, or take `d`'s elements off the
-/// diagram alone, or close the dialog, as Escape does.
+/// all, by a scroll of the question's own that came up in the frame `since`, so its buttons are always in
+/// sight: these carry the removal out, or take `d`'s elements off the diagram alone, or close the dialog,
+/// as Escape does.
 fn delete_dialog_body(
     shell: &mut Shell,
     ui: &mut egui::Ui,
@@ -1521,6 +1543,7 @@ fn delete_dialog_body(
     paint: &egui::Painter,
     window: Rect,
     (title, lines, d): (&str, &[String], &Delete),
+    since: u64,
 ) {
     /// From the card's top to its first sentence, and from the last one to its bottom.
     const ABOVE: f32 = 58.0;
@@ -1542,7 +1565,7 @@ fn delete_dialog_body(
     // A letter's side bearing may reach past its row, and a scroll bar stands beside the words.
     body.set_clip_rect(place.expand2(vec2(16.0, 0.0)).intersect(ui.clip_rect()));
     body.spacing_mut().scroll = egui::style::ScrollStyle::floating();
-    let scroll = egui::ScrollArea::vertical().id_salt(widgets::egui_id("workspace.explorer.delete.body"));
+    let scroll = egui::ScrollArea::vertical().id_salt(("workspace.explorer.delete.body", since));
     let scroll = scroll.min_scrolled_height(0.0).max_height(room).auto_shrink([false, false]);
     // The keys that walk a page walk these words, as nothing else in the dialog takes them.
     let page = |i: &mut egui::InputState| {

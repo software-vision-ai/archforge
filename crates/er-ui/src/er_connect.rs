@@ -422,7 +422,7 @@ pub(crate) fn remove_selected_relationships(cx: &mut Ctx) -> bool {
     let Some(session) = cx.session.as_ref() else { return false };
     let store = session.doc();
     let Some(d) = cx.canvas.active.and_then(|d| store.by_uuid(d)) else { return false };
-    let mut rels = archforge_shell_api::editing::selected_here(store, session.view(), d, &session.view().selection, |_| Vec::new());
+    let mut rels = archforge_shell_api::editing::selected_here(store, session.view(), d, &session.view().selection, |_| Vec::new()).elements;
     rels.retain(|o| store.class_of(*o).ok() == Some(archforge_er::RELATIONSHIP));
     let what = match rels.as_slice() {
         [] => return false,

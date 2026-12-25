@@ -14383,11 +14383,11 @@ fn the_narrow_context_opens_the_delete_dialog_asked_last() {
     let shell = h.state_mut();
     let asked = |name: &str, id: u8| crate::explorer::Delete { ids: vec![archforge_mof::Uuid([id; 16])], name: name.into(), ..Default::default() };
     shell.explorer.delete = None;
-    shell.cx(|cx| cx.requests.push(Request::AskDelete(asked("Order", 1))));
+    shell.cx(|cx| cx.requests.push(Request::AskDelete(Box::new(asked("Order", 1)))));
     assert_eq!(shell.explorer.delete, Some(asked("Order", 1)), "the dialog asks about Order");
     shell.cx(|cx| {
-        cx.requests.push(Request::AskDelete(asked("Customer", 2)));
-        cx.requests.push(Request::AskDelete(asked("Payment", 3)));
+        cx.requests.push(Request::AskDelete(Box::new(asked("Customer", 2))));
+        cx.requests.push(Request::AskDelete(Box::new(asked("Payment", 3))));
     });
     assert_eq!(shell.explorer.delete, Some(asked("Payment", 3)), "the removal asked last is asked");
     shell.explorer.delete = None;

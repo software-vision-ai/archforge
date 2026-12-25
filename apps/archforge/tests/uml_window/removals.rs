@@ -283,3 +283,124 @@ fn a_question_the_model_changed_under_is_asked_again() {
     run(&mut h, "element.remove", json!({ "ids": [made["Top"]] }));
     assert!(h.state().explorer.delete.is_none());
 }
+
+/// A change that is no matter to the removal does not have it asked again; and with no change since it was
+/// asked, it is not even worked out again, which the count of what the model went through would tell.
+#[test]
+fn a_question_nothing_changed_in_is_asked_once() {
+    let [once, again, _] = ["nothing", "the state it was asked in", "the model"].map(|changed| {
+        let (mut h, made, cards) = drawn_library();
+        let before = doc(&h).changes();
+        click_each(&mut h, &cards, &["Top"]);
+        key(&mut h, Key::Delete, Modifiers::SHIFT);
+        assert_eq!((question(&h).len(), doc(&h).changes()), (3, before), "asking changes nothing");
+        match changed {
+            "the model" => _ = run(&mut h, "uml.class.add", json!({ "package": made["Shop"], "name": "Till" })),
+            "the state it was asked in" => h.state_mut().explorer.delete.as_mut().unwrap().at = (0, 0),
+            _ => (),
+        }
+        press(&mut h, CONFIRM);
+        assert!(!there(&h, &made["Top"]) && h.state().explorer.delete.is_none(), "{changed} changed");
+        doc(&h).changes()
+    });
+    assert!(once < again, "{once} and {again}");
+}
+
+/// What is a diagram's alone, as a note's link, is no element of the model: Delete in the line's menu takes
+/// the line it is for, as the key does, and leaves it.
+#[test]
+fn a_notes_link_selected_with_a_line_does_not_keep_the_line() {
+    for by_menu in [true, false] {
+        let (mut h, made, cards) = drawn_library();
+        let d = doc(&h).uuid(archforge_diagram::diagram_of(doc(&h), at(doc(&h), &cards["Top"])).unwrap()).unwrap().to_string();
+        let note = run(&mut h, "diagram.note", json!({ "diagram": d, "text": "why", "x": 700, "y": 50 }));
+        let link = run(&mut h, "diagram.link-note", json!({ "diagram": d, "note": note, "target": cards["Top"] }));
+        h.run();
+        select(&mut h, &[&made["line"], &link]);
+        h.state_mut().canvas.focused = true;
+        if by_menu {
+            by_the_lines_menu(&mut h, &cards)
+        } else {
+            key(&mut h, Key::Delete, Modifiers::NONE)
+        }
+        assert_eq!([&made["line"], &link].map(|id| there(&h, id)), [false, true], "by the menu: {by_menu}, {:?}", h.state().canvas.notice);
+    }
+}
+
+/// A set whose label a diagram keeps a place for, but draws no more, as its last line was taken off, is not
+/// selected there: Delete leaves it, whether it is selected itself or by that place.
+#[test]
+fn a_set_whose_label_is_not_drawn_is_not_deleted() {
+    for (by_place, drawn) in [(false, true), (true, true), (false, false), (true, false)] {
+        let (mut h, made, cards) = drawn_library();
+        let set = run(&mut h, "uml.generalization-set.add", json!({ "generalizations": [made["line"]], "name": "method" }));
+        select(&mut h, &[]);
+        let label = rect_of(&h, &format!("workspace.canvas.generalizationSet.{set}"));
+        drag(&mut h, label.center(), label.center() + egui::vec2(40.0, -20.0));
+        let st = doc(&h);
+        let d = archforge_diagram::diagram_of(st, at(st, &cards["Top"])).unwrap();
+        let place = st.uuid(u::generalization_sets::label_node(st, d, at(st, &set)).unwrap()).unwrap().to_string();
+        let line = st.uuid(archforge_diagram::views_of(st, at(st, &made["line"])).1[0]).unwrap().to_string();
+        if !drawn {
+            run(&mut h, "diagram.disconnect", json!({ "edge": line }));
+        }
+        select(&mut h, &[if by_place { &place } else { &set }]);
+        h.state_mut().canvas.focused = true;
+        key(&mut h, Key::Delete, Modifiers::NONE);
+        assert_eq!([&set, &made["line"]].map(|id| there(&h, id)), [!drawn, true], "by its place: {by_place}, drawn: {drawn}");
+    }
+}
+
+/// A question starts with its first line in sight, wherever the last one was scrolled to or still scrolled:
+/// another one, the same one asked again, one that says something else by now, and one that was out of sight
+/// for a while.
+#[test]
+fn a_long_question_starts_at_its_top() {
+    let (mut h, made) = library(ThemeKind::Light, egui::vec2(640.0, 400.0));
+    for name in ["Desk", "Loan"] {
+        for n in 0..30 {
+            let long = format!("What happens at the {name} number {n} while somebody waits for a book");
+            run(&mut h, "diagram.add", json!({ "kind": u::USE_CASE_DIAGRAM, "element": made[name], "name": long }));
+            run(&mut h, "uml.nested.add", json!({ "owner": made[name], "kind": "class", "name": format!("Drawer {n} for returns") }));
+        }
+    }
+    let top = |h: &Harness<'static, Shell>| {
+        h.ctx.read_response(archforge_ui_egui::widgets::egui_id("workspace.explorer.delete.line.0")).unwrap().rect.top()
+    };
+    let ask = |h: &mut Harness<'static, Shell>, name: &str| {
+        let id = Uuid::parse(&made[name]).unwrap();
+        archforge_ui_egui::testing::cx(h.state_mut(), |cx| archforge_shell_api::editing::ask_delete_of(cx, Vec::new(), &[id]));
+        h.run();
+    };
+    ask(&mut h, "Desk");
+    let first = top(&h);
+    // The second page still scrolls by as this returns.
+    let down = |h: &mut Harness<'static, Shell>| {
+        key(h, Key::PageDown, Modifiers::NONE);
+        assert!(top(h) < first);
+        h.key_down(Key::PageDown);
+        h.step();
+    };
+    for name in ["Desk", "Loan"] {
+        down(&mut h);
+        h.state_mut().explorer.delete = None;
+        h.step();
+        ask(&mut h, name);
+        assert_eq!(top(&h), first, "{name}");
+    }
+    down(&mut h);
+    run(&mut h, "diagram.add", json!({ "kind": u::USE_CASE_DIAGRAM, "element": made["Loan"], "name": "A new one" }));
+    press(&mut h, CONFIRM);
+    assert!(there(&h, &made["Loan"]));
+    assert_eq!(top(&h), first, "asked again, as it says more now");
+    down(&mut h);
+    h.state_mut().go_home();
+    h.run();
+    h.state_mut().activate(0);
+    h.run();
+    assert!(h.state().explorer.delete.is_some());
+    assert_eq!(top(&h), first, "back on the screen");
+    down(&mut h);
+    h.run();
+    assert!(top(&h) < first, "one that stays on the screen stays where it is");
+}

@@ -118,7 +118,7 @@ pub(crate) fn selected(cx: &CtxRef) -> Option<Vec<Obj>> {
 /// What of `selection` diagram `d` shows ([`archforge_shell_api::editing::selected_here`]), the sets of
 /// its lines among it.
 fn shown_on(store: &Store, notations: &archforge_diagram::ProjectView, d: Obj, selection: &[Obj]) -> Vec<Obj> {
-    archforge_shell_api::editing::selected_here(store, notations, d, selection, |lines| sets_of_lines(store, lines))
+    archforge_shell_api::editing::selected_here(store, notations, d, selection, |lines| sets_of_lines(store, lines)).elements
 }
 
 /// The elements selected on the open diagram: what its keys and its lines' menu act on.
