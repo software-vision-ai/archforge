@@ -30,7 +30,7 @@ pub(super) fn branch(project: &Project, name: &str, from: &str) {
 
 /// Writes `rows` on `branch` and saves a version, as the app does.
 pub(super) fn save(project: &Project, schema: &ModelSchema, branch: &str, rows: &rows::Rows) {
-    project.set_current_branch(SafeBranch::found(branch).unwrap());
+    goes_to(project, SafeBranch::found(branch).unwrap());
     project.write_model(schema, rows).unwrap();
     project.commit("A version").unwrap();
     project.set_current_branch(SafeBranch::default());

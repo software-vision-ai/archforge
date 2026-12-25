@@ -29,6 +29,8 @@ pub struct Naming {
     refused: Option<String>,
     /// A creation is on its way.
     waiting: bool,
+    /// The branch to make from current work, as stored, once the save under way has ended.
+    after_save: Option<String>,
     /// The field has been given the keyboard; Enter gives it up, so it is given back.
     focused: bool,
     /// The branch being renamed, as stored; none while a new branch is named.
@@ -140,7 +142,7 @@ fn pending(shown: &str) -> String {
 fn words(refused: &BranchRefused, renaming: Option<&str>) -> String {
     match (refused, renaming.is_some()) {
         (BranchRefused::Taken, _) => tr("That name is already in use."),
-        (BranchRefused::NotCleanedUp, _) => tr("The last new branch is not cleaned up yet. Opening the project again removes it."),
+        (BranchRefused::NotCleanedUp, _) => tr("The last new branch is not cleaned up yet. Opening the project again does that."),
         (BranchRefused::InUse, _) => tr("Another program is using this branch. Close that program, then try again."),
         (BranchRefused::Moved, false) => tr("The project changed before the branch was made, so none was made."),
         (BranchRefused::Moved, true) => tr("The project changed before the branch was renamed, so its name stayed."),
@@ -231,6 +233,17 @@ pub(crate) fn frame(shell: &mut Shell, ctx: &egui::Context) {
     }
 }
 
+/// A save has ended: goes on with the branch that waited for it, if the dialog still is about the work shown.
+pub(crate) fn create_after_save(shell: &mut Shell) {
+    let (saving, session) = (shell.is_saving(), shell.session_generation());
+    let Some(Ask::Branch { generation, naming, .. }) = shell.ask.as_mut().filter(|_| !saving) else { return };
+    let Some(name) = naming.after_save.take().filter(|_| *generation == session) else { return };
+    naming.waiting = false;
+    if let Some(host) = shell.services.projects.clone() {
+        create(shell, host.as_ref(), name);
+    }
+}
+
 /// Asks the host to make the branch stored as `name` from current work or the version the dialog
 /// starts at, to rename the branch the dialog renames to it, or to delete the branch `name`. Before a creation or a rename of the
 /// branch in use, as before a switch and a save, the skill text and description being typed are
@@ -256,10 +269,23 @@ fn create(shell: &mut Shell, host: &dyn ProjectHost, name: String) {
         }
         shell.write_changes();
     }
+    let mut saved = None;
+    if renaming.is_none() && start.is_none() {
+        // A save takes the work handed over before it, and one refused may leave the project without it. So the
+        // work goes over again only behind it, and the branch is made from that.
+        if shell.is_saving() {
+            if let Some(Ask::Branch { naming, .. }) = shell.ask.as_mut() {
+                (naming.waiting, naming.after_save) = (true, Some(name));
+            }
+            return;
+        }
+        saved = shell.hand_over_again();
+    }
     let Some(Ask::Branch { path, .. }) = shell.ask.as_ref() else { return };
-    let answer = match &renaming {
-        Some(from) => host.rename_branch(path, from, &name),
-        None => host.create_branch(path, &name, start.as_ref().map(|s| s.0.as_str())),
+    let answer = match (&renaming, saved) {
+        (Some(from), _) => host.rename_branch(path, from, &name),
+        (None, Some(model)) => host.create_branch_from_saved(path, &name, model, shell.notations),
+        (None, None) => host.create_branch(path, &name, start.as_ref().map(|s| s.0.as_str())),
     };
     made(shell, name, renaming, answer);
 }
@@ -343,6 +369,9 @@ fn card(
     let inner = width - 40.0;
     let start = match &n.start {
         Some((_, named)) => fmt(&starts_at(shell), &[("version", named), ("branch", from)]),
+        None if shell.changed_outside() => {
+            fmt(&tr("It starts from your work here in Archforge. {branch} stays as it was changed outside Archforge."), &[("branch", from)])
+        }
         None if shell.shown_unsaved() => {
             fmt(&tr("It starts from current work on {branch}. Your unsaved changes come along, and {branch} keeps them too."), &[("branch", from)])
         }
@@ -410,7 +439,7 @@ fn starts_at(shell: &Shell) -> String {
     let at = tr("It starts from the version of {version}.");
     if shell.viewing.is_some() {
         format!("{at} {}", tr("Viewing ends on the new branch."))
-    } else if shell.shown_unsaved() {
+    } else if shell.shown_unsaved() && !shell.changed_outside() {
         format!("{at} {}", tr("Your unsaved changes stay on {branch}."))
     } else {
         at

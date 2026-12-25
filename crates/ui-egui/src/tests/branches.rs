@@ -12,7 +12,7 @@ const MENU: &str = "workspace.versions.branch.menu.try-cancellations.0";
 
 /// `main`, in use and with a version, and when `other`, a branch with unsaved work and a version
 /// of its own; `main` is marked unsaved, which only its session may decide.
-fn listed(other: bool) -> Vec<crate::BranchEntry> {
+pub(super) fn listed(other: bool) -> Vec<crate::BranchEntry> {
     let (latest, latest_version) = (Some("2026-11-08T14:02:00Z".into()), Some("m1".into()));
     let main = crate::BranchEntry { name: "main".into(), shown: "main".into(), current: true, unsaved: true, latest, latest_version };
     let try_it = crate::BranchEntry {
@@ -42,7 +42,10 @@ fn with(names: impl IntoIterator<Item = String>) -> Vec<crate::BranchEntry> {
 }
 
 /// The panel on `main` with its versions read, then the branches answered with `answer`.
-fn branches_read(theme: ThemeKind, answer: Result<Vec<crate::BranchEntry>, String>) -> (Harness<'static, Shell>, std::sync::Arc<SavingHost>) {
+pub(super) fn branches_read(
+    theme: ThemeKind,
+    answer: Result<Vec<crate::BranchEntry>, String>,
+) -> (Harness<'static, Shell>, std::sync::Arc<SavingHost>) {
     let (mut h, host) = versions_panel(theme);
     *host.branch_now.lock().unwrap() = Some("main".to_string());
     *host.branch_list.lock().unwrap() = Some(answer);
@@ -341,7 +344,7 @@ fn drawn_in(h: &Harness<'static, Shell>, area: egui::Rect, text: &str) -> Option
 }
 
 /// Opens the chip's list with ⇧⌘H, or ⇧⌘B for the branches, and answers its read: more to come.
-fn chip_list(h: &mut Harness<'static, Shell>, host: &SavingHost, branches: bool) {
+pub(super) fn chip_list(h: &mut Harness<'static, Shell>, host: &SavingHost, branches: bool) {
     key(h, if branches { egui::Key::B } else { egui::Key::H }, egui::Modifiers::COMMAND.plus(egui::Modifiers::SHIFT));
     let page = crate::VersionsPage { more: true, ..two_versions() };
     host.version_reads.lock().unwrap().drain(..).for_each(|read| drop(read.send(Ok(page.clone()))));
@@ -613,7 +616,7 @@ fn new_branch_names_makes_and_switches_to_the_branch() {
 fn a_refused_branch_says_why_and_the_dialog_stays() {
     let cases = [
         (Some(crate::BranchRefused::Taken), "That name is already in use."),
-        (Some(crate::BranchRefused::NotCleanedUp), "The last new branch is not cleaned up yet. Opening the project again removes it."),
+        (Some(crate::BranchRefused::NotCleanedUp), "The last new branch is not cleaned up yet. Opening the project again does that."),
         (Some(crate::BranchRefused::Moved), "The project changed before the branch was made, so none was made."),
         (Some(crate::BranchRefused::Failed("disk full".into())), "Couldn't make the branch: disk full"),
         (None, "Archforge could not tell whether the branch was made. Look at Branches before trying again."),

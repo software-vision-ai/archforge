@@ -10,6 +10,9 @@
 //! still on the branch and waits until the server's process list no longer holds them, within
 //! [`LET_GO_BUDGET`] of wall-clock time; a session that still holds the branch after that is another
 //! program's, unless one of the project's own entered during the hold, and Dolt's refusal stands.
+//!
+//! The same way [`Sessions::end`] makes sure that nothing arrives any more of what a session was asked
+//! to write and had no answer to.
 
 use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
@@ -27,6 +30,8 @@ const LET_GO_BUDGET: Duration = Duration::from_secs(10);
 const LOOK_AGAIN: Duration = Duration::from_millis(5);
 /// The database a session moves to before it closes: it is on no branch there.
 const NO_BRANCH: &str = "information_schema";
+/// The server's refusal to end a session it does not have.
+const NO_SUCH_SESSION: u16 = 1094;
 /// Why a release stopped when its budget was spent.
 const LATE: &str = "the server did not let go of this Archforge's own sessions on the branch in time";
 
@@ -90,8 +95,9 @@ impl Hold {
     }
 }
 
-/// What a release asks over its own connection, and the answer, as rows or why there are none.
-type Answer = Result<Vec<mysql::Row>, String>;
+/// The answer to what a release asks over its own connection: the number each row starts with, None for a row
+/// that starts with none, or why there are no rows.
+type Answer = Result<Vec<Option<u64>>, String>;
 
 /// The connection a release's requests run over, on a thread of its own: see
 /// [`Sessions::let_go_within`]. Dropping this lets the thread end.
@@ -137,7 +143,14 @@ impl Release {
                 }
                 started();
                 let rows = match conn.as_mut() {
-                    Ok(c) => c.query::<mysql::Row, _>(query).map_err(|e| e.to_string()),
+                    Ok(c) => match c.query::<mysql::Row, _>(query) {
+                        // The session to end is gone already (measured on 2.9.0; 2.7.5 says nothing of it).
+                        Err(mysql::Error::MySqlError(e)) if e.code == NO_SUCH_SESSION => Ok(Vec::new()),
+                        // Read as rows, not numbers: an id that is not one fails the listing, never a panic.
+                        answer => answer
+                            .map(|rows| rows.iter().map(|r| r.get_opt::<u64, usize>(0).and_then(Result::ok)).collect())
+                            .map_err(|e| e.to_string()),
+                    },
                     Err(e) => Err(e.clone()),
                 };
                 if answer.send(rows).is_err() {
@@ -205,33 +218,21 @@ impl Sessions {
             known.sessions.iter().filter(|(_, dbs)| dbs.contains(&database)).map(|(id, _)| *id).collect()
         };
         let held = Hold { register: self.register.clone() };
-        if ended.is_empty() {
-            return Ok(held);
+        if !ended.is_empty() {
+            self.end_all(&ended, until, watch)?;
         }
-        let release = Release::start(self.connector.clone(), until, watch)?;
-        for id in &ended {
-            // An id the server no longer has is no error (measured on 2.7.5).
-            release.ask(format!("KILL {id}")).map_err(|e| format!("this Archforge's own session on the branch could not be ended: {e}"))?;
-        }
-        loop {
-            // Read as rows, not numbers: an id that is not one fails the listing, never a panic.
-            let unlisted = |why: String| format!("the server's sessions cannot be listed: {why}");
-            let rows = release.ask("SELECT ID FROM information_schema.processlist".into()).map_err(unlisted)?;
-            let listed = rows
-                .iter()
-                .map(|r| r.get_opt::<u64, usize>(0).and_then(Result::ok).ok_or_else(|| unlisted("an id is not a number".into())))
-                .collect::<Result<BTreeSet<u64>, String>>()?;
-            let gone = |id: &u32| ended.contains(id) && !listed.contains(&u64::from(*id));
-            self.register.lock().sessions.retain(|id, _| !gone(id));
-            if ended.iter().all(gone) {
-                return Ok(held);
-            }
-            let left = until.saturating_duration_since(Instant::now());
-            if left.is_zero() {
-                return Err(LATE.into());
-            }
-            std::thread::sleep(LOOK_AGAIN.min(left));
-        }
+        Ok(held)
+    }
+
+    /// Ends the session `id` and waits until the server has dropped it, within [`LET_GO_BUDGET`]: what it
+    /// was asked to do has arrived by then, or never does.
+    pub(crate) fn end(&self, id: u32) -> Result<(), String> {
+        self.end_all(&[id], Instant::now() + LET_GO_BUDGET, Watch::none())
+    }
+
+    /// Ends the sessions `ended` and waits until the server's process list holds none of them.
+    fn end_all(&self, ended: &[u32], until: Instant, watch: Watch) -> Result<(), String> {
+        self.register.end_over(&Release::start(self.connector.clone(), until, watch)?, ended)
     }
 
     /// The ids of the sessions known now, for a test to count.
@@ -241,12 +242,48 @@ impl Sessions {
     }
 }
 
+impl Register {
+    /// [`Sessions::end_all`] over `release`, within its budget.
+    fn end_over(&self, release: &Release, ended: &[u32]) -> Result<(), String> {
+        for id in ended {
+            release.ask(format!("KILL {id}")).map_err(|e| format!("this Archforge's own session on the branch could not be ended: {e}"))?;
+        }
+        loop {
+            let unlisted = |why: String| format!("the server's sessions cannot be listed: {why}");
+            let rows = release.ask("SELECT ID FROM information_schema.processlist".into()).map_err(unlisted)?;
+            let listed =
+                rows.into_iter().map(|id| id.ok_or_else(|| unlisted("an id is not a number".into()))).collect::<Result<BTreeSet<u64>, String>>()?;
+            let gone = |id: &u32| ended.contains(id) && !listed.contains(&u64::from(*id));
+            self.lock().sessions.retain(|id, _| !gone(id));
+            if ended.iter().all(gone) {
+                return Ok(());
+            }
+            let left = release.until.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Err(LATE.into());
+            }
+            std::thread::sleep(LOOK_AGAIN.min(left));
+        }
+    }
+}
+
 impl Session {
     /// Leaves the database to close, once: see the drop.
     fn leave(&mut self) {
         if !std::mem::replace(&mut self.closing, true) && self.conn.query_drop(format!("USE `{NO_BRANCH}`")).is_ok() {
             self.register.lock().sessions.remove(&self.id);
         }
+    }
+
+    /// Its id on the server.
+    pub(crate) fn id(&self) -> u32 {
+        self.id
+    }
+
+    /// Nothing more is asked of it, as an answer of its did not come: the next would be taken for that one.
+    /// It stays known, for a rename or a delete to end.
+    pub(crate) fn give_up(&mut self) {
+        self.closing = true;
     }
 
     /// This session as it is once closed but before the server has dropped it, for a test to hold.
@@ -352,5 +389,37 @@ impl Drop for Hold {
     fn drop(&mut self) {
         self.register.lock().holding = None;
         self.register.done.notify_all();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A server that was told to end a session lists it for a while still, and what the session was asked can
+    /// arrive until it no longer does. So that is waited for, for every one of them.
+    #[test]
+    fn a_session_counts_as_ended_only_once_the_server_no_longer_lists_it() {
+        let (asks, asked) = std::sync::mpsc::channel::<String>();
+        let (answer, answers) = std::sync::mpsc::channel::<Answer>();
+        let server = std::thread::spawn(move || {
+            let mut listed = [vec![7, 8, 9], vec![8, 9], vec![9]].into_iter();
+            let mut told = Vec::new();
+            for query in asked {
+                let ids = if query.starts_with("KILL") { Vec::new() } else { listed.next().expect("asked once too often") };
+                told.push(query);
+                answer.send(Ok(ids.into_iter().map(Some).collect())).unwrap();
+            }
+            told
+        });
+        let register = Register::default();
+        register.lock().sessions.extend([7, 8, 9].map(|id| (id, BTreeSet::new())));
+        let release = Release { asks, answers, until: Instant::now() + LET_GO_BUDGET, answered: Box::new(|| {}) };
+        register.end_over(&release, &[7, 8]).unwrap();
+        drop(release);
+        let told = server.join().unwrap();
+        assert_eq!(told[..2], ["KILL 7", "KILL 8"]);
+        assert_eq!(told.len(), 2 + 3, "it is asked until neither is listed");
+        assert!(register.lock().sessions.keys().eq(&[9]), "the others stay known");
     }
 }

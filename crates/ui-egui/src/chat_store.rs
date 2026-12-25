@@ -277,6 +277,8 @@ pub enum Refusal {
     Listed,
     /// The project's branch changed after the write was asked for, so it was not applied.
     BranchChanged,
+    /// Something else changed the project, so no conversation starts or goes on in it.
+    ChangedOutside,
     /// Anything else, in the host's words.
     Failed(String),
 }
@@ -329,6 +331,8 @@ pub mod fake {
         pub keys: Vec<(Provider, String)>,
         /// While set, every write is refused with it, as a project that cannot be written.
         pub refuse: Mutex<Option<String>>,
+        /// While set, no conversation starts or goes on, as in a project changed outside Archforge.
+        pub outside: std::sync::atomic::AtomicBool,
         /// The kinds of the writes asked for, in order, refused ones included.
         pub log: Mutex<Vec<&'static str>>,
         /// The project each write named.
@@ -558,6 +562,10 @@ pub mod fake {
             lock(&self.projects).push(project.to_path_buf());
             if let Some(why) = lock(&self.refuse).clone() {
                 return answered(Err(Refusal::Failed(why)));
+            }
+            let asks = matches!(write, Write::Create { .. } | Write::Ask { .. } | Write::Rerun { .. });
+            if asks && self.outside.load(std::sync::atomic::Ordering::SeqCst) {
+                return answered(Err(Refusal::ChangedOutside));
             }
             if self.hold.load(std::sync::atomic::Ordering::SeqCst) {
                 let (tx, rx) = std::sync::mpsc::channel();

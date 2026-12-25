@@ -594,17 +594,17 @@ fn agent_status(shell: &mut Shell, ui: &egui::Ui, p: &Palette, bar: Rect, right:
 }
 
 /// Says over the foot of the centre `r`, on Home's card, the `words` the status bar had no room for:
-/// why another project did not open when `opening`, else why this one did not open on its branch. The
-/// close button takes it away: the first reason ends with it, as on Home, and the second stays in the
-/// status bar. A refused step said at that place goes first.
+/// why another project did not open when `opening`, else why this one did not open on its branch, or that
+/// something else changed it. The close button takes it away: the first reason ends with it, as on Home, and
+/// the others stay in the status bar. A refused step said at that place goes first.
 fn cut_short(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, words: String, opening: bool) {
     let tab = shell.active;
-    let read = !opening && tab.and_then(|i| shell.tabs.get(i)).is_some_and(|t| t.notice_read);
+    let read = !opening && tab.and_then(|i| shell.tabs.get(i)).is_some_and(|t| t.notice_read.as_ref() == Some(&words));
     if read || r.width() <= 0.0 || shell.canvas.notice_is_refused_step() {
         return;
     }
     let over = Rect::from_min_max(r.min, pos2(r.right(), (r.bottom() - crate::canvas::refused_foot(shell) + crate::home::GAP).max(r.top())));
-    let notice = crate::home::Notice::laid_out(ui.painter(), p, words, over);
+    let notice = crate::home::Notice::laid_out(ui.painter(), p, words.clone(), over);
     shell.card_scrolls = notice.scrolls().then(|| notice.inside());
     // Page Up and Page Down belong to what has the keyboard, when something has, and Escape to the canvas.
     let keys = ui.memory(|m| m.focused().is_none());
@@ -613,14 +613,14 @@ fn cut_short(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, words: 
             shell.open_error = None;
             shell.picker_error = None;
         } else if let Some(tab) = tab.and_then(|i| shell.tabs.get_mut(i)) {
-            tab.notice_read = true;
+            tab.notice_read = Some(words);
         }
     }
 }
 
 /// The status bar: what is true about the project at the left, where it lives at the right. Gives why
-/// a project or its branch did not open when there was no room for all of it, and whether it is about
-/// another project's opening.
+/// a project or its branch did not open, or that something else changed it, when there was no room for all
+/// of it, and whether it is about another project's opening.
 fn status_bar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) -> Option<(String, bool)> {
     let paint = ui.painter();
     paint.rect_filled(r, 0.0, p.surface);
@@ -631,9 +631,16 @@ fn status_bar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) -> Option<
         (Some(h), Some(project)) => h.writing(&project.path),
         _ => Default::default(),
     };
+    // Once that is over, a card closed for it is forgotten: the next change from outside is news again.
+    if writing.error != Some(crate::WriteError::ChangedOutside)
+        && let Some(tab) = shell.active.and_then(|i| shell.tabs.get_mut(i))
+    {
+        tab.notice_read.take_if(|read| *read == crate::WriteError::ChangedOutside.words());
+    }
     let chord = if ui.ctx().os() == egui::os::OperatingSystem::Mac { "⌘S" } else { "Ctrl S" };
     let mut detail: Option<String> = None;
     let mut opening = false;
+    let mut outside = None;
     let (dot, text) = match &shell.session {
         None => (p.text_muted, tr("The model could not be opened")),
         Some(_) if shell.looking_only() => (p.accent, crate::version_chip::read_only_words(shell)),
@@ -648,12 +655,17 @@ fn status_bar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) -> Option<
             (p.danger, crate::i18n::fmt(&tr("The project could not be opened: {why}"), &[("why", &why)]))
         }
         Some(_) if shell.picker_error.is_some() => (p.danger, shell.picker_error.clone().unwrap_or_default()),
+        Some(_) if writing.error == Some(crate::WriteError::ChangedOutside) => {
+            let [what, then] = crate::WriteError::changed_outside();
+            (detail, outside) = (Some(then), Some(crate::WriteError::ChangedOutside.words()));
+            (p.danger, what)
+        }
         Some(_) if shell.save_error.is_some() => {
             detail = shell.save_error.clone();
             (p.danger, tr("Not saved"))
         }
         Some(_) if writing.error.is_some() => {
-            detail = writing.error.clone();
+            detail = writing.error.as_ref().map(crate::WriteError::words);
             (p.danger, tr("Changes could not be written to the project"))
         }
         Some(_) if shell.close_error().is_some() => {
@@ -691,13 +703,14 @@ fn status_bar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) -> Option<
     }
     let start = r.left() + 36.0;
     let said = ux::galley(paint, &text, types::CAPTION, p.text_secondary, room(right - start));
-    let mut cut = opening.filter(|_| said.elided).map(|why| (why, true));
+    let short = said.elided;
+    let mut cut = opening.filter(|_| short).map(|why| (why, true));
     let status = Rect::from_min_size(pos2(start, y), said.size());
     paint.galley(status.min, said, p.text_secondary.into());
     if let Some(why) = detail.as_ref().or(branch.as_ref()) {
         // The host's own words, small and untranslated.
         let said = ux::galley(paint, why, types::CAPTION, p.text_muted, room(right - status.right() - 12.0));
-        cut = cut.or_else(|| branch.filter(|_| said.elided).map(|why| (why, false)));
+        cut = cut.or_else(|| outside.filter(|_| short || said.elided).or(branch.filter(|_| said.elided)).map(|why| (why, false)));
         paint.galley(pos2(status.right() + 12.0, y), said, p.text_muted.into());
     }
     if shell.session.is_none()

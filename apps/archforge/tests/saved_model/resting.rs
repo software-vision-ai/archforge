@@ -229,6 +229,7 @@ fn a_project_whose_rests_are_not_as_its_elements_are_is_refused() {
         let mut c = working(&project);
         c.query_drop("SET foreign_key_checks = 0").unwrap();
         by_hand.split("; ").for_each(|one| c.query_drop(one).unwrap());
+        project.go_by_what_is_there().unwrap();
         assert!(count("dolt_status") > 0, "{what}: something changed");
         let read = project.read_model(&schema);
         assert!(matches!(&read, Err(archforge_project::Error::Damaged { why, .. }) if why.contains(says)), "{what}: {:?}", read.map(|_| "opened"));
@@ -245,6 +246,7 @@ fn a_project_whose_rests_are_not_as_its_elements_are_is_refused() {
     // An anchor nothing rests on may say what it will: the next write makes it right.
     let lonely = hex(&o["P"]);
     working(&project).query_drop(format!("UPDATE model_anchor SET owner_and_claim = {wrong} WHERE id = {lonely}")).unwrap();
+    project.go_by_what_is_there().unwrap();
     project.read_model(&schema).unwrap();
     project.write_model(&schema, &base).unwrap();
     assert!(!project.has_unsaved().unwrap());

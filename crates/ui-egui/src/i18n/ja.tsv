@@ -242,6 +242,7 @@ str		A question is at most 64 KiB; this one is {n} KiB.	質問は最大 64 KiB �
 str		This project keeps no conversations	このプロジェクトは会話を保存しません
 str		This question holds your saved {agent} API key, so it was neither sent nor saved.	この質問には保存済みの {agent} API キーが含まれているため、送信も保存もされませんでした。
 str		This conversation could not be saved: {why}	この会話を保存できませんでした: {why}
+str		Not sent, because the project was changed outside Archforge. Copy your question before you close the project.	プロジェクトが Archforge の外で変更されたため、送信されませんでした。プロジェクトを閉じる前に質問をコピーしてください。
 str		the project did not answer	プロジェクトが応答しませんでした
 str		the project gave no label for the conversation	プロジェクトが会話のラベルを返しませんでした
 str		Turn {n}	ターン {n}
@@ -348,6 +349,8 @@ plural		{n} diagram	{n} 個の図
 plural		{n} skill	{n} 個のスキル
 str		Not saved	保存されていません
 str		Changes could not be written to the project	変更をプロジェクトに書き込めませんでした
+str		Archforge stopped saving, because the project was changed outside it.	プロジェクトが Archforge の外で変更されたため、Archforge は保存を停止しました。
+str		New branch… keeps your work. To go on with the changed project, close it and open it again.	「新しいブランチ…」で作業内容を残せます。変更されたプロジェクトで続けるには、プロジェクトを閉じて、開き直してください。
 str		No version was made: {why}	バージョンは作成されませんでした: {why}
 str		A version was made, even though saving reported an error: {why}	保存でエラーが報告されましたが、バージョンは作成されました: {why}
 str		Archforge can't tell whether a version was made: {why}. It is safe to save again.	Archforge はバージョンが作成されたかどうかを判断できません: {why}。もう一度保存しても問題ありません。
@@ -438,13 +441,14 @@ str		New branch	新しいブランチ
 str		A branch keeps its own versions, unsaved work and conversations.	ブランチは独自のバージョン、未保存の作業、会話を持ちます。
 str		It starts from current work on {branch}.	{branch} の現在の作業から始まります。
 str		It starts from current work on {branch}. Your unsaved changes come along, and {branch} keeps them too.	{branch} の現在の作業から始まります。未保存の変更も引き継がれ、{branch} にもそのまま残ります。
+str		It starts from your work here in Archforge. {branch} stays as it was changed outside Archforge.	この Archforge での作業内容から始まります。{branch} は Archforge の外で変更されたままになります。
 str		Start a branch here	ここからブランチを開始
 str		Start a branch here…	ここからブランチを開始…
 str		It starts from the version of {version}.	{version} のバージョンから始まります。
 str		Viewing ends on the new branch.	表示は新しいブランチで終わります。
 str		Your unsaved changes stay on {branch}.	未保存の変更は {branch} に残ります。
 str		That name is already in use.	その名前はすでに使われています。
-str		The last new branch is not cleaned up yet. Opening the project again removes it.	前回の新しいブランチがまだ片付いていません。プロジェクトを開き直すと削除されます。
+str		The last new branch is not cleaned up yet. Opening the project again does that.	前回の新しいブランチがまだ片付いていません。プロジェクトを開き直すと片付きます。
 str		The project changed before the branch was made, so none was made.	ブランチを作る前にプロジェクトが変わったため、作成されませんでした。
 str		Couldn't make the branch: {why}	ブランチを作成できませんでした: {why}
 str		Archforge could not tell whether the branch was made. Look at Branches before trying again.	ブランチが作成されたかどうか Archforge では判断できませんでした。もう一度試す前にブランチを確認してください。
@@ -1077,7 +1081,7 @@ str		If you don't save, the changes since the last save are lost.	保存しな�
 str		It stays open until its changes are written, or you close it without them.	変更が書き込まれるか、変更なしで閉じるまで開いたままです。
 str		Keep open	開いたままにする
 str		Save the changes to {name}?	{name} への変更を保存しますか？
-str		The changes since the last write are lost.	前回の書き込み以降の変更は失われます。
+str		Changes that are not in the project are lost.	プロジェクトに入っていない変更は失われます。
 str		The changes to {name} cannot be written	{name} への変更を書き込めません
 # Linux のフォルダーピッカー
 str		No folder picker could open: install xdg-desktop-portal and a backend for your desktop.	フォルダーピッカーを開けませんでした: お使いのデスクトップ用に xdg-desktop-portal とバックエンドをインストールしてください。

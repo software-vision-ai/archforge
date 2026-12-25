@@ -241,6 +241,7 @@ str		A question is at most 64 KiB; this one is {n} KiB.	A question is at most 64
 str		This project keeps no conversations	This project keeps no conversations
 str		This question holds your saved {agent} API key, so it was neither sent nor saved.	This question holds your saved {agent} API key, so it was neither sent nor saved.
 str		This conversation could not be saved: {why}	This conversation could not be saved: {why}
+str		Not sent, because the project was changed outside Archforge. Copy your question before you close the project.	Not sent, because the project was changed outside Archforge. Copy your question before you close the project.
 str		the project did not answer	the project did not answer
 str		the project gave no label for the conversation	the project gave no label for the conversation
 str		Turn {n}	Turn {n}
@@ -347,6 +348,8 @@ plural		{n} diagram	{n} diagram|{n} diagrams
 plural		{n} skill	{n} skill|{n} skills
 str		Not saved	Not saved
 str		Changes could not be written to the project	Changes could not be written to the project
+str		Archforge stopped saving, because the project was changed outside it.	Archforge stopped saving, because the project was changed outside it.
+str		New branch… keeps your work. To go on with the changed project, close it and open it again.	New branch… keeps your work. To go on with the changed project, close it and open it again.
 str		No version was made: {why}	No version was made: {why}
 str		A version was made, even though saving reported an error: {why}	A version was made, even though saving reported an error: {why}
 str		Archforge can't tell whether a version was made: {why}. It is safe to save again.	Archforge can't tell whether a version was made: {why}. It is safe to save again.
@@ -437,13 +440,14 @@ str		New branch	New branch
 str		A branch keeps its own versions, unsaved work and conversations.	A branch keeps its own versions, unsaved work and conversations.
 str		It starts from current work on {branch}.	It starts from current work on {branch}.
 str		It starts from current work on {branch}. Your unsaved changes come along, and {branch} keeps them too.	It starts from current work on {branch}. Your unsaved changes come along, and {branch} keeps them too.
+str		It starts from your work here in Archforge. {branch} stays as it was changed outside Archforge.	It starts from your work here in Archforge. {branch} stays as it was changed outside Archforge.
 str		Start a branch here	Start a branch here
 str		Start a branch here…	Start a branch here…
 str		It starts from the version of {version}.	It starts from the version of {version}.
 str		Viewing ends on the new branch.	Viewing ends on the new branch.
 str		Your unsaved changes stay on {branch}.	Your unsaved changes stay on {branch}.
 str		That name is already in use.	That name is already in use.
-str		The last new branch is not cleaned up yet. Opening the project again removes it.	The last new branch is not cleaned up yet. Opening the project again removes it.
+str		The last new branch is not cleaned up yet. Opening the project again does that.	The last new branch is not cleaned up yet. Opening the project again does that.
 str		The project changed before the branch was made, so none was made.	The project changed before the branch was made, so none was made.
 str		Couldn't make the branch: {why}	Couldn't make the branch: {why}
 str		Archforge could not tell whether the branch was made. Look at Branches before trying again.	Archforge could not tell whether the branch was made. Look at Branches before trying again.
@@ -1076,7 +1080,7 @@ str		If you don't save, the changes since the last save are lost.	If you don't s
 str		It stays open until its changes are written, or you close it without them.	It stays open until its changes are written, or you close it without them.
 str		Keep open	Keep open
 str		Save the changes to {name}?	Save the changes to {name}?
-str		The changes since the last write are lost.	The changes since the last write are lost.
+str		Changes that are not in the project are lost.	Changes that are not in the project are lost.
 str		The changes to {name} cannot be written	The changes to {name} cannot be written
 # Linux folder picker
 str		No folder picker could open: install xdg-desktop-portal and a backend for your desktop.	No folder picker could open: install xdg-desktop-portal and a backend for your desktop.

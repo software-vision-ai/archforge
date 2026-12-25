@@ -242,6 +242,7 @@ str		A question is at most 64 KiB; this one is {n} KiB.	一个问题最多 64 Ki
 str		This project keeps no conversations	此项目不保存对话
 str		This question holds your saved {agent} API key, so it was neither sent nor saved.	此问题包含你已保存的 {agent} API 密钥，因此既未发送也未保存。
 str		This conversation could not be saved: {why}	无法保存此对话：{why}
+str		Not sent, because the project was changed outside Archforge. Copy your question before you close the project.	未发送，因为项目在 Archforge 之外被更改。请在关闭项目前复制你的问题。
 str		the project did not answer	项目没有响应
 str		the project gave no label for the conversation	项目没有为对话提供标签
 str		Turn {n}	第 {n} 轮
@@ -348,6 +349,8 @@ plural		{n} diagram	{n} 个图
 plural		{n} skill	{n} 个技能
 str		Not saved	未保存
 str		Changes could not be written to the project	无法将更改写入项目
+str		Archforge stopped saving, because the project was changed outside it.	项目在 Archforge 之外被更改，因此 Archforge 已停止保存。
+str		New branch… keeps your work. To go on with the changed project, close it and open it again.	“新建分支…”会保留您的工作。要继续使用更改后的项目，请将其关闭并重新打开。
 str		No version was made: {why}	未创建版本：{why}
 str		A version was made, even though saving reported an error: {why}	虽然保存时报告了错误，但版本已创建：{why}
 str		Archforge can't tell whether a version was made: {why}. It is safe to save again.	Archforge 无法判断是否已创建版本：{why}。可以放心再次保存。
@@ -438,13 +441,14 @@ str		New branch	新建分支
 str		A branch keeps its own versions, unsaved work and conversations.	分支拥有自己的版本、未保存的工作和对话。
 str		It starts from current work on {branch}.	它从 {branch} 上的当前工作开始。
 str		It starts from current work on {branch}. Your unsaved changes come along, and {branch} keeps them too.	它从 {branch} 上的当前工作开始。您未保存的更改会一并带过去，{branch} 也会保留它们。
+str		It starts from your work here in Archforge. {branch} stays as it was changed outside Archforge.	它从您在此 Archforge 中的工作开始。{branch} 会保持在 Archforge 之外被更改后的样子。
 str		Start a branch here	从此处开始分支
 str		Start a branch here…	从此处开始分支…
 str		It starts from the version of {version}.	它从 {version} 的版本开始。
 str		Viewing ends on the new branch.	查看将在新分支上结束。
 str		Your unsaved changes stay on {branch}.	您未保存的更改会留在 {branch} 上。
 str		That name is already in use.	该名称已被使用。
-str		The last new branch is not cleaned up yet. Opening the project again removes it.	上一个新分支尚未清理。重新打开项目即可将其移除。
+str		The last new branch is not cleaned up yet. Opening the project again does that.	上一个新分支尚未清理。重新打开项目即可完成清理。
 str		The project changed before the branch was made, so none was made.	在创建分支之前项目已更改，因此未创建分支。
 str		Couldn't make the branch: {why}	无法创建分支：{why}
 str		Archforge could not tell whether the branch was made. Look at Branches before trying again.	Archforge 无法确定分支是否已创建。请先查看分支，再重试。
@@ -1077,7 +1081,7 @@ str		If you don't save, the changes since the last save are lost.	如果不保�
 str		It stays open until its changes are written, or you close it without them.	在其更改写入或你不带更改关闭之前，它会保持打开。
 str		Keep open	保持打开
 str		Save the changes to {name}?	保存对 {name} 的更改？
-str		The changes since the last write are lost.	上次写入以来的更改将丢失。
+str		Changes that are not in the project are lost.	不在项目中的更改将丢失。
 str		The changes to {name} cannot be written	无法写入对 {name} 的更改
 # Linux 文件夹选择器
 str		No folder picker could open: install xdg-desktop-portal and a backend for your desktop.	无法打开文件夹选择器：请为你的桌面安装 xdg-desktop-portal 和一个后端。

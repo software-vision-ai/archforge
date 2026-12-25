@@ -115,11 +115,11 @@ pub(crate) fn keep(shell: &mut Shell) {
     }
 }
 
-/// A restore started here ended without restoring: why, in the words `save_error` holds now,
+/// A restore started here ended without restoring: why, in the words of [`Shell::failure_words`] now,
 /// whether trying again could change it (`retry`), and the session it ended on are kept for
 /// [`keep`] to tell. A failure already kept stays as it was.
 pub(crate) fn failed(shell: &mut Shell, retry: bool) {
-    let why = shell.save_error.clone().unwrap_or_else(|| tr("The change did not finish, so the project is as it was."));
+    let why = shell.failure_words().unwrap_or_else(|| tr("The change did not finish, so the project is as it was."));
     let ended_on = shell.session.as_ref().map(|s| s.history());
     if let Some(r) = shell.versions.restoring.as_mut().filter(|r| r.confirm.failure.is_none()) {
         (r.confirm.failure, r.confirm.retry, r.ended_on) = (Some(why), retry, ended_on);

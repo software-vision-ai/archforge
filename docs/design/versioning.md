@@ -24,9 +24,10 @@ Short file names: `lib.rs` is `crates/ui-egui/src/lib.rs` unless a path says oth
 - **Save and Save version… are one operation.** ⌘S makes a version at once with an automatic
   description, as today. Save version… reviews the changes and takes a description you type.
 - **Autosave never makes a version; undo never moves between versions.** Both keep today's meaning.
-- **Viewing an earlier version is a read-only preview.** Nothing is written, and Dolt's checkout is not
-  used at all: it refuses a commit (measured). Back to current work returns to the same selection,
-  tabs and undo history.
+- **Viewing an earlier version is a read-only preview.** Unsaved work is handed over to be written first, as
+  on every way out of it (section 1). The preview does not wait for that, and work that could not be written
+  is told of back at current work. The preview itself writes nothing, and Dolt's checkout is not used at all:
+  it refuses a commit (measured). Back to current work returns to the same selection, tabs and undo history.
 - **Restore is forward-only.** It makes a new version equal to an old one and first keeps any unsaved
   work as a version. It rewinds nothing.
 - **Branches are separate lines of work.** Each keeps its own versions, its own unsaved work and its own
@@ -146,6 +147,126 @@ Short file names: `lib.rs` is `crates/ui-egui/src/lib.rs` unless a path says oth
   a merge, so this is looked at in the rows too, where the key is still there.
 - So the Dolt working set is the current work.
 
+### Changes from outside
+
+Something else can change the database while the project is open (AR-1028): `dolt merge` refuses to run
+beside the project's server, but `dolt sql -q "CALL DOLT_MERGE(…)"` and any database program get in.
+Archforge writes nothing over such a change (`crates/project/src/outside.rs`).
+
+- **What is compared.** `DOLT_HASHOF_TABLE` of each table `model_tables` names and of the seven tables of
+  Archforge's own, and whether a merge is unfinished. A version by hand of the very work that is there gives
+  the same hashes. So do an edit and its undo, when nothing was unsaved before the edit. Conversations,
+  `settings` and the newest version are not compared, as Archforge changes them beside the model.
+- **What it goes by.** One state per project: those hashes, and a version proven to hold the work of then
+  or an earlier state of it (below). It is taken over only with rows that go on screen, on opening and on a
+  change of branch. The look, the rows and whether they are saved are of one state: all are read in one
+  transaction, and the merges are judged for the version it was at. The places come over a second
+  connection, whose transaction must see the same hashes, or both start again, five times at most. What
+  comes in after that is not in the rows, and the next look finds it. When a table was missing for a
+  moment, both are refused. Afterwards it follows Archforge's own writes. A reading for a restore or a new
+  branch takes nothing over, and looks for a change in the transaction it reads in. So does opening a
+  project that is open already: the window goes on showing the tab it has, so with the state taken over,
+  the next edit there would be written over the change. The window hears of the change all the same, as
+  when an edit finds it.
+- **An edit** looks, writes its rows, reads the new hashes and commits, in one transaction. A transaction
+  sees the database as it was at `START TRANSACTION`, the tables' hashes and `dolt_merge_status` too. When
+  a table is missing, the look comes first, then the table is made, and the write starts again. Tables that
+  go are named in one `DROP TABLE` at the end, which commits the transaction or is refused as a whole.
+- **A row in a table of the model that `model_tables` does not name** is nobody's work here, as Archforge
+  names a table with the first row it writes there. The hashes do not show it, so every write looks for one
+  and is refused beside it. What a refused write or Don't save leaves is taken away by one rule: only tables
+  that are there, hold no row and are not named, looked at and dropped in one transaction. Preparing the
+  model on opening is the exception (AR-1039).
+- **A save** looks, unstages, finds the changed tables, stages them by name and commits. Unstaging
+  (`CALL DOLT_RESET()`) ends a transaction (measured on 2.9.0), so the save starts another one after it and
+  looks again. Then it reads the hashes of the version it made, which the answer of `DOLT_COMMIT` names, over
+  `project/<version>`. Only when they are the ones it looked at is the work saved, whatever came on top of
+  that version since. After a commit that failed or whose answer was lost, a newest version that moved
+  proves a save only with all of the work in it and none unsaved. With nothing unsaved on screen, Save does
+  nothing and does not look: the work is in a version, and the next edit notices a change.
+- **An answer that was lost.** Both states count until the next look, which keeps the one it finds. Before
+  that look the connection is ended, and the server no longer lists it, so nothing arrives late.
+- **Conversations** are written row by row over nothing. Their commit waits while a merge is unfinished,
+  which it would finish. Until then they are only in the working set, and `merge --abort` puts that back to
+  where it was when the merge began. A conversation that goes on above a merge from outside also makes the
+  merge of a new branch conflict. So a new conversation, a question and a repeated question look in the
+  transaction that writes them, and are refused as a save is. A merge begun after that look no longer takes
+  them along when it is given up: Dolt forgets it as that transaction is committed (measured on 2.9.0). What
+  a running answer writes goes on, and so do small changes such as a title.
+- **Don't save** looks before it keeps the conversations and again in the transaction that goes back. In
+  that one it empties the tables made since the last version that `model_tables` names, and Archforge's own
+  if the version has none, as `DOLT_RESET('--hard')` leaves new tables in place. A second step drops the
+  empty ones. Whatever becomes of that step, the model is back at its last save, and what is left is empty.
+- **A new branch** is not looked at before Archforge writes to it, as nothing is on screen from it yet. The
+  project goes by its state once the window goes there, as after any change of branch (section 8).
+- **Restore** looks as it reads what it compares, and its save and its write each look. Stopped by a
+  change from outside, it says so when it had kept the unsaved work as a version by then.
+- **Leaving the current work.** What was handed over before may be gone from the project. So unsaved work is
+  handed over whole once more at the moment something else takes its place, in one place
+  (`Shell::hand_over_held`, `crates/ui-egui/src/hold.rs`): once per change, after a running answer and a
+  running save have ended. A switch, a new branch, a restore and a version shown all go through it. **New
+  branch…** from the current work hands it over earlier too, as the copy is made then, and waits for a
+  running save before that. Of work with nothing unsaved it hands nothing over: the model goes along with the
+  creation, for the new branch alone (`ProjectHost::create_branch_from_saved`), so nothing is left waiting
+  where that branch is not reached. A project whose closing was refused shows again and hands over
+  all of its work again, except one that was held until it is closed: that one is held again and hands over
+  nothing. A switch and a restore write what waits first and are refused when they cannot. A version is
+  shown without waiting for it.
+- **When refused work is let go** (`checked_target`, `apps/archforge/src/projects.rs`). Only by a switch, and
+  only when both hold: the change from outside was known before the switch wrote what waits, so that the
+  window has said what becomes of the work, and the rows read from the target are the same. That is told by
+  comparing the models, the order of their lists included, and not by the branch's name. Where the switch
+  itself finds the change, or the write failed for another reason, it stops before the target is touched. A
+  target that cannot be read gives its own reason.
+- **The window** behaves as it does without a change from outside, unless the host says that there is one. It
+  asks the host each time and keeps no note of its own about what is in the project. Three things it does all
+  the same: unsaved work is handed over once more when it is left and after a closing that was refused,
+  **New branch…** hands the work over or takes the saved model along (both above), and the reason a closing
+  failed goes once a save has worked.
+- **Quitting** goes by that too (`Shell::quit_asks`). It asks about a project with unsaved work, and about one
+  that was changed from outside while something still waits to be written to it, as an undo back to the last
+  save. All projects are looked at anew after each answer. It waits for nothing else: what is on its way to a
+  project is written while Archforge ends. If that fails, the project opens with the edit still in it.
+- **What the person has.** The host says that the project was changed from outside
+  (`WriteError::ChangedOutside`), and the window puts it in words, in the status bar, the closing question
+  and the one on quitting. Nothing of it is stored: every write looks again. While it holds, no dialog says
+  that unsaved changes stay on the branch, and one that is open closes. Chat words it for itself under a
+  question it did not send, as its panel is narrow. **New branch…** has the work on screen, and a merge of
+  the two branches has both. The refused work does not stay on the branch left.
+- **Where New branch… starts** (`Project::last_before_outside`): at the last version before the change from
+  outside, conversations included. From the version remembered it goes along the first parents for as long as
+  a version holds the same of the model as the one before it, or the state Archforge has stored. So it passes
+  versions of conversations and one somebody made of the stored work. It stops before any other, and before
+  one with a row in a table nobody named, beside which the work could not be written. It goes over 200
+  versions at most. When the remembered version is not among them, the new branch starts right there, without
+  the conversations kept since. In normal use the start is the newest version.
+- **The version remembered** moves in one place (`Project::proven`), and only to a version that holds what is
+  stored of the model. A save proves the version it made, once that is seen to hold the work. A look that
+  passes proves the newest version when nothing of the model is unsaved. With unsaved work it proves none: a
+  version by hand may hold a change that only the stored rows took back, and a branch that started there would
+  lose it. Opening, a change of branch and Don't save take over the version they read.
+
+What a look cannot rule out is a change that comes in after it, within milliseconds. Dolt compares again
+at the commit, row by row and cell by cell. Changes to different places are both stored, and the next look
+notices it. The same place, or a reference to what is gone, refuses the write. A version made by hand
+during a save goes into Archforge's version, which then doesn't count as saved. A row put into a new table
+while Don't save goes back stays, with its table. These cases are left open:
+
+- a merge begun with `--no-commit` while an edit is written or a conversation is committed: its rows
+  stay, and Dolt forgets the merge. When a conversation is committed they go into that version. Nothing is
+  lost, and the next look notices it;
+- a version by hand between the two steps of Don't save, which can be lost;
+- `dolt reset --hard` by hand during a save;
+- a table somebody made for themselves, which no look covers and the next save takes into its version;
+- an answer still being written while somebody merges: it is kept above that merge, so merging a new branch
+  back conflicts when its conversation is older than the branch (AR-1030);
+- an edit that was stored and in no version, and is undone while Archforge has stopped. Once the changed
+  project is committed, merging the new branch back brings the edit back without a conflict. No version
+  holds that edit without the change from outside, so there is no better start. The manual says it;
+- a version by hand that leaves the model alone and changes something else, such as a stored procedure or
+  the settings. New branch… starts there and is refused with that reason, as any start is that cannot be
+  opened. The work stays on screen, and it is written once the change is taken back.
+
 ### Save
 
 - Entry points: ⌘S (`lib.rs:1411`), File ▸ Save on macOS (`apps/archforge/src/macos_menu.rs:40`), the
@@ -154,7 +275,8 @@ Short file names: `lib.rs` is `crates/ui-egui/src/lib.rs` unless a path says oth
 - The writer writes what waits and commits on one thread (`projects.rs:584-597`). `Project::commit`
   stages
   the changed tables by name, leaving out the chat tables (`model.rs:408-422`). With nothing changed it
-  makes no commit and returns `false`.
+  makes no commit and returns `false`. It looks for a change from outside first, also with nothing to
+  save (above).
 - The message is always `Saved <RFC 3339 UTC time>` (`projects.rs:679`); the author is always
   `Archforge <archforge@localhost>` (`crates/project/src/lib.rs:52`). The hash is not kept.
 
@@ -395,9 +517,9 @@ what is set aside is whatever exists and nothing is transformed.
 | Situation on leaving | Behaviour |
 |---|---|
 | Unsaved edits | Stay in the working set. Viewing keeps them in the set-aside session too |
-| Autosave waiting | Viewing: it finishes on its own. Switching: written first; if that fails the switch is refused |
+| Autosave waiting | Handed over first. Viewing does not wait for the write. The switch does, and is refused if it fails, but for a branch that has the work (section 1) |
 | A save under way | Waits for its answer: `poll_save` marks the session shown as saved (`lib.rs:255-289`) |
-| Autosave failing | Viewing allowed, status keeps saying so. Switching refused, as the work could not be kept |
+| Autosave failing | Viewing allowed. The status bar says that the version is read only, and the failure again back at current work. Switching refused, as the work could not be kept, but for a branch that has it (section 1) |
 | Description or skill text being typed | Committed to the document first (`lib.rs:849-850`). A refused description blocks leaving and shows the refusal |
 | Inline editor, a drawing under way, an open dialog, a drag | Refused: "Finish or cancel your edit first." The reason is the toast over the toolbar (frame V2.4); on the details, Compare and a change it stays under their way back |
 | Chat requests on their way | Settled first (below): a question answered later would start a turn on what replaced the session |
@@ -602,8 +724,8 @@ conversations." Each Dolt branch has its own working set, so unsaved work needs 
 
 ### Merges made on the command line
 
-Archforge has no merge of its own. A person can bring branches together with `dolt merge`, with the
-project closed. The rows of section 1 make such a merge whole or refused as long as the two branches
+Archforge has no merge of its own. A person can bring branches together with `dolt merge`, which Dolt
+runs only with the project closed. The rows of section 1 make such a merge whole or refused as long as the two branches
 have one newest common version. Branches that merged each other before can have several. Dolt then
 compares with a version it makes up of them, in which a clash is settled without a word, so a change
 can get lost or a removed element come back although Dolt reports nothing (AR-1024).
@@ -663,9 +785,11 @@ can get lost or a removed element come back although Dolt reports nothing (AR-10
 - **Unsaved work is saved only in Archforge.** `dolt commit -A` after a merge that dropped foreign keys
   saves a version without them, and the next merge can remove what the work refers to. The project then
   stays closed with the message of section 1, and the manual has the way back.
-- **While the project is open** a merge made by hand is written over by the next write (AR-1028).
+- **While the project is open** a merge made by hand, over the project's server, is a change from outside:
+  nothing is written over it (section 1, "Changes from outside").
 - **Conversations** (AR-1030): a new branch removes those it inherited, so merging it back removes them
-  from the target, or conflicts when one of them went on.
+  from the target, or conflicts when one of them went on after the version the branch starts at. Those that
+  began after that version stay.
 
 ### Names
 
@@ -685,9 +809,9 @@ All run on the writer, in order with every model and conversation write.
 
 | Operation | Where | What happens | On failure |
 |---|---|---|---|
-| **Create from current work** | Versions panel `+`, chip list, Versions menu | Writes what waits; checks the name is free and writes the creation record (below); `DOLT_BRANCH` at `HEAD`; removes inherited conversations on the new branch; prepares its model tables (`prepare_model`, since `HEAD` may be the creation commit, which has none); copies the current working rows to it; removes the record; switches. The source branch keeps its unsaved work as well | The new branch is deleted, then the record is removed; you stay where you were. If the deletion fails too, the record stays: the branch stays out of the list, and the next opening removes it |
+| **Create from current work** | Versions panel `+`, chip list, Versions menu | Writes what waits; checks the name is free and writes the creation record (below); `DOLT_BRANCH` at the newest version, or at the last before a change from outside (section 1); prepares its model tables (`prepare_model`, since that version may be the creation commit, which has none); copies the current working rows to it, or the rows that could not be written; removes inherited conversations and commits that; removes the record; switches. The source branch keeps its unsaved work as well, but not work that was refused there | You stay where you were. The new branch is deleted, then the record is removed. If the deletion fails too, the record stays: the branch stays out of the list, and the next new branch or opening removes it. A branch that has its last commit is finished and stays, also when only the answer to that commit was lost. When Dolt refuses to make the branch, as something else made one of the name first, only the record goes |
 | **Create from a version** | **Start a branch here…** in details and the viewing banner | The creation record; `DOLT_BRANCH` at that hash; removes inherited conversations; removes the record; switches. Viewing ends | The same. Not offered on a version that cannot be read |
-| **Switch** | Branch row, chip list | Section 6's rules, then: writes what waits, commits waiting conversations, runs the opening checks on the target and builds its model, moves the connection, reloads. A conversation commit that fails does not stop it: those rows wait in that branch's working set for the next chat commit | Connection and session stay on the current branch |
+| **Switch** | Branch row, chip list | Section 6's rules, then: writes what waits, runs the opening checks on the target and builds its model, commits waiting conversations, moves the connection, reloads. Work that could not be written stops it, unless the target holds that work (section 1). A conversation commit that fails does not stop it: those rows wait in that branch's working set for the next chat commit | Connection and session stay on the current branch |
 | **Rename** | Branch row menu | `DOLT_BRANCH('-m')`. Allowed on the current branch; the connection and the stored current branch follow. Dolt refuses while any other session has the branch as its database, idle or not, so the project lets go of it first (below) | Name stays. Another program's session on the branch: refused by its own reason (`RenameBranchError::InUse`, *Another program is using this branch*), not Dolt's words |
 | **Delete** | Branch row menu, not on `main` or the current branch | Confirmation names the versions only on this branch, its conversations and whether it holds unsaved work (found as the branch row's dot is); the project lets go of its own sessions on the branch (below); then `DOLT_BRANCH('-d')`, and `'-D'` only once that refuses the branch as not merged; once the branch is seen gone, conversation folders are let go through `chat_delete::settle`'s host path | Branch stays. Another program's session on the branch: refused by its own reason (`DeleteBranchError::InUse`, *Another program is using this branch*), as for a rename |
 
@@ -711,22 +835,26 @@ merged, so a delete asks `-d` first, which looks at the sessions before the merg
 once `-d` has refused the branch as not merged. That leaves one race: a session of another program
 that moves to the branch between the two is passed over, and its branch goes. A refusal that
 remains is another program's, unless a session of the project's own went on to the branch during
-the hold, whether it is still there or not: that fails the rename or delete with Dolt's words.
+the hold, whether it is still there or not: that fails the rename or delete with Dolt's words. Cleaning up
+after a creation uses `-D` alone, once the project's own sessions have let go of the branch: it goes with
+all that is in it, also while another program is on it (measured on 2.9.0).
 
 Creating a branch keeps a record in the project folder, beside the `.creating` marker: the branch being
 made and the branch it was made from. The record is written atomically and flushed to disk, its folder included, once
 the name is checked as free, before `DOLT_BRANCH`. It is removed last, and that removal is flushed too,
-folder included, before the hold ends: a record that came back would delete a finished branch. A removal
-that fails counts as a failed creation. An older Archforge ignores the file. While a record names a branch,
-the branch list leaves it out. While a record remains, another creation is refused until cleanup has succeeded. A rename to the name it records is refused too. Opening a project deals with the record before
-anything lists or reads branches:
+folder included, before the hold ends: a record that came back would hide a finished branch from the list
+until it is cleaned up. When that removal fails, the branch is made all the same and its record stays. An
+older Archforge ignores the file. While a record names a branch,
+the branch list leaves it out. While a record remains, the next creation cleans up first, and is refused only when
+that fails too. So does a rename of the branch it names, or to that name. Opening a project deals with the record in
+the same way, before anything lists or reads branches:
 
-| On opening | Result |
+| Cleaning up | Result |
 |---|---|
-| A record names a branch that exists | That branch is deleted, then the record is removed. Never `main`, the record's source branch, or the branch the project opens on: for those only the record goes, and the status bar says so |
+| A record names a branch that exists | That branch is deleted while its newest version is the one recorded as its start, then the record is removed. With a newer version it is finished, and only the record goes. Never `main`, the record's source branch, or the branch the project opens on: for those only the record goes, and the status bar says so |
 | A record names a branch that does not exist (stopped before `DOLT_BRANCH`) | The record is removed |
 | A record cannot be read, or names something outside the safe set of names | Nothing is deleted. It is set aside under a new name, as a damaged preferences file is, and the status bar says so. Archforge cannot tell which branch it meant, so that branch stays listed |
-| Archforge stops during this cleanup | The next opening repeats it; a branch already gone is the second row |
+| Archforge stops during this cleanup, or it fails | The next one repeats it; a branch already gone is the second row |
 | No record | No cleanup, so a branch made outside Archforge is never touched |
 
 A delete cannot be undone in 0.14.0. The confirmation says the branch leaves the project's list and
@@ -748,7 +876,8 @@ is dropped.
 | Situation | What you see |
 |---|---|
 | No unsaved changes | Switches at once |
-| Unsaved changes (the model's, as `has_unsaved` counts them) | "{branch} has unsaved changes. They stay on {branch} and are there when you come back. You won't be able to undo earlier steps." **Save version and switch** (an ordinary Save with the automatic description, inside the hold) / **Switch** / **Cancel** |
+| Unsaved changes while the project is changed outside (section 1) | Nothing is asked, as they cannot stay on the branch: the switch is refused with that reason, unless the branch holds them already. A question that is open closes |
+| Other unsaved changes (the model's, as `has_unsaved` counts them) | "{branch} has unsaved changes. They stay on {branch} and are there when you come back. You won't be able to undo earlier steps." **Save version and switch** (an ordinary Save with the automatic description, inside the hold) / **Switch** / **Cancel** |
 | Editor open, turn running, description refused | Section 6 |
 | Viewing a version | Back to current work first, then the above |
 
@@ -840,6 +969,7 @@ Checks against what exists:
 | Read failed | Banner in History | The previous state stays, Retry offered; never half a model. It ends when any version is asked for, on going back from a version, and with a restore or a change of branch or project |
 | Step's read of the versions failed | Toast over the canvas | "The next versions couldn't be read.", or "The versions couldn't be read." before any were. The version in view stays. A later read ends it, as does the next action |
 | Save failed | Status bar, dialog | Says whether a version was made, then Retry |
+| The project was changed outside Archforge | Status bar for as long as a look finds it, where a failed opening is shown first, the closing question, also when quitting, and the dialogs of Restore and Switch. Chat has words of its own under a question it refuses | "Archforge stopped saving, because the project was changed outside it." and "New branch… keeps your work. To go on with the changed project, close it and open it again." Closing with unsaved work offers **Close without writing** and **Keep open**, as Save and Don't save would both be refused. New branch says that the branch left stays as it was changed. Without room for both lines in the status bar, a card shows them whole |
 | Long history | List | Pages of 50, selection held by hash, Show more, filter All / With a description |
 | Metadata missing | Details | The row is left out; no invented author |
 | Very large model | Compare | The read budgets hold (`MAX_TABLE_ROWS`, `MAX_READ_CELLS` and `MAX_READ_BYTES` in `crates/project/src/model.rs`), and so does the comparison's (`MAX_COMPARED`). Over them: "Too large to compare", no partial list and no Retry; it stays for that pair, edits or not. Viewing or stepping to a version over them marks its row unavailable, with "Its model is larger than Archforge reads." as the reason |
@@ -847,7 +977,7 @@ Checks against what exists:
 | Comparison under way | Compare | Bars, and **Stop** under them; when an earlier answer stays on screen, as after an edit, **Stop** is above it. Stop says "The comparison was stopped." with Retry, and nothing starts again until Retry; a read that fails meanwhile does not take its place. The comparison runs on to the end of its budget with its answer dropped, and none other starts before it ends; a read under way finishes and its rows are kept for Retry |
 | Only `main` | Branches | Folded; New branch… offered |
 | Name empty, too long, or taken | New branch dialog | Under the field, Create disabled |
-| A creation record remains | New branch, or a rename to the recorded name | Refused, saying the last new branch is not cleaned up yet; the next opening removes it |
+| A creation record remains | New branch, or a rename to the recorded name | Cleaned up first. When that fails, refused, saying the last new branch is not cleaned up yet; the next opening does that |
 | Branch can't be opened | Row | Damaged, newer format, or holds scripts: the reason, and you stay on the current branch |
 | Name can't be used | Row | Listed, disabled, with the reason |
 | Stored branch is gone on reopening | Status bar | Opens `main` and says "The branch {name} is no longer in this project" |

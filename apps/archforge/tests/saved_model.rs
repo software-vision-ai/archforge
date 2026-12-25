@@ -16,7 +16,8 @@ use std::time::Duration;
 
 use archforge_dolt::{Dolt, Home, ServerOptions};
 use archforge_mof::rows;
-use archforge_mof::{Store, Uuid, Value};
+use archforge_mof::schema::Table;
+use archforge_mof::{DataKind, Store, TypeRef, Uuid, Value};
 use archforge_notations::Session;
 use archforge_project::{EARLIER_MODELS, ModelSchema, Project, SafeBranch, timestamp};
 use mysql::prelude::Queryable;
@@ -30,6 +31,8 @@ mod crossed;
 mod judging;
 #[path = "saved_model/merging.rs"]
 mod merging;
+#[path = "saved_model/outside.rs"]
+mod outside;
 #[path = "saved_model/random.rs"]
 mod random;
 #[path = "saved_model/way_back.rs"]
@@ -104,6 +107,11 @@ impl Drop for Env {
     }
 }
 
+/// The number a random test is given in the environment, as its first seed or its rounds.
+fn given(name: &str) -> Option<u64> {
+    std::env::var(name).ok().and_then(|v| v.parse().ok())
+}
+
 /// Ids in creation order after `start`, each a version 7 id of one fixed time.
 fn ids(start: u64) -> Box<dyn FnMut() -> Uuid + Send> {
     let mut n = start;
@@ -156,6 +164,12 @@ fn model() -> Session {
 /// The rows `st` writes to the tables of `schema`.
 fn rows_of(st: &Store, schema: &ModelSchema) -> rows::Rows {
     rows::snapshot(st, schema.tables(), &schema.junctions()).unwrap()
+}
+
+/// Goes to `branch` to write over what it holds now, whatever that is.
+fn goes_to(project: &Project, branch: SafeBranch) {
+    project.set_current_branch(branch);
+    project.go_by_what_is_there().unwrap();
 }
 
 /// A connection to the project's working set.
@@ -666,7 +680,7 @@ fn edit_on_branch(project: &Project, schema: &ModelSchema, branch: &str, base: &
     working(project).query_drop(format!("CALL DOLT_BRANCH('{branch}')")).unwrap();
     let mut s = archforge_notations::NOTATIONS.session_from_rows(base, ids(from)).unwrap();
     edit(&mut s);
-    project.set_current_branch(SafeBranch::typed(branch).unwrap());
+    goes_to(project, SafeBranch::typed(branch).unwrap());
     project.write_model(schema, &rows_of(s.doc(), schema)).unwrap();
     assert!(project.commit(branch).unwrap());
     project.set_current_branch(SafeBranch::default());
@@ -819,6 +833,7 @@ fn two_retypes_of_one_diagram_merged_are_reported_and_never_one_kept_unseen() {
         });
     }
     merge(&project, "to-class").unwrap();
+    project.prepare_model(&schema).unwrap();
     let mut merged = project.read_model(&schema).unwrap();
     assert_eq!(stops(&project, "main", "to-package"), (BTreeSet::from(["model_claim".to_string()]), BTreeSet::new()));
     refused(&project, &schema, "to-package");
@@ -1070,6 +1085,7 @@ fn a_type_tag_two_branches_changed_needs_no_mending_as_the_project_opens() {
         edit_on_branch(&project, &schema, "other", &base, 1 << 41, |s| retype(s, &last, "object"));
         merge(&project, "one").unwrap();
         merge(&project, "other").unwrap();
+        project.prepare_model(&schema).unwrap();
         let merged = project.read_model(&schema).unwrap();
         let opened = archforge_notations::NOTATIONS.session_from_rows(&merged, ids(1 << 44)).unwrap_or_else(|e| panic!("{at}: {e}"));
         assert_eq!(rows_of(opened.doc(), &schema), merged, "{at}: nothing to mend");
@@ -1636,6 +1652,92 @@ fn every_reference_to_an_element_is_held() {
     assert_eq!(schema.references().collect::<BTreeSet<_>>(), expected);
 }
 
+/// The values of `kind` a project keeps, the hard ones first.
+fn values_of(kind: &DataKind) -> Vec<Value> {
+    let text = |t: &str| Value::Str(t.into());
+    match kind {
+        DataKind::Boolean => vec![Value::Bool(true), Value::Bool(false)],
+        DataKind::Integer => vec![Value::Int(i64::MIN), Value::Int(i64::MAX), Value::Int(-1), Value::Int(7)],
+        DataKind::Real => [0.1 + 0.2, f64::MAX, 5e-324, -0.0, 1e23, -123_456_789.123_456_78].map(Value::Real).into(),
+        DataKind::String => {
+            let long = "顧".repeat(20_000);
+            [" Ünï 'q' \"d\" `b` \\ \\n %_ ", "", "a\r\n\tb\u{1}\u{7f}", "e\u{301} é 👩‍💻 \u{feff}", "NULL", "0x41", &long].map(text).into()
+        }
+        DataKind::UnlimitedNatural => vec![Value::Unlimited(None), Value::Unlimited(Some(0)), Value::Unlimited(Some(i64::MAX as u64))],
+        DataKind::Enumeration(all) => (0..all.len() as u32).rev().map(Value::Enum).collect(),
+    }
+}
+
+/// An object of every class, and in it a value of every single property and two in every list, each another
+/// object where it is one. Whether it means anything together is not asked: this is what a project can keep. It
+/// keeps an element in one list of parts, so what would stand in a second one is left out. A list that no command
+/// writes has no rule, which a test must not write; here it is given the one it has all the same. The ids count
+/// down, so that no list has its entries in the order of their ids, in which one without an order is read back.
+fn full() -> Store {
+    let mut left = 1 << 40;
+    let down = move || {
+        left -= 1;
+        ids(left)()
+    };
+    let st = archforge_notations::NOTATIONS.store(Box::new(down)).unwrap();
+    let (tables, junctions) = archforge_notations::NOTATIONS.storage();
+    let universe = st.universe().clone();
+    let given = st.rules().clone();
+    let bare = junctions.iter().map(|j| j.prop).filter(|list| !given.given(*list)).map(|list| (list, list));
+    let mut st = st.with_rules(std::sync::Arc::new((*given).clone().sharing(bare)));
+    let all: Vec<_> = tables.iter().map(|t| st.create(t.class).unwrap()).collect();
+    let mut turn = 0;
+    for (t, &o) in tables.iter().zip(&all) {
+        let info = universe.info(t.class).unwrap();
+        for &at in &info.stored {
+            let prop = universe.prop(at).unwrap();
+            let of_parts = |p: archforge_mof::PropId| universe.prop(p).unwrap().is_composite;
+            let twice = prop.is_composite && info.subsetted.get(&at).is_some_and(|others| others.iter().any(|p| of_parts(*p)));
+            if twice || prop.opposite.is_some_and(of_parts) && st.container(o).unwrap().is_some() {
+                continue;
+            }
+            // One that has a value to begin with gets another.
+            let mut given = 0;
+            for Table { class, .. } in tables.iter().chain(&tables) {
+                let value = match prop.ty {
+                    TypeRef::Data(d) => {
+                        let values = values_of(&universe.data_type(d).unwrap().kind);
+                        turn += 1;
+                        values[turn % values.len()].clone()
+                    }
+                    _ if !universe.conforms(*class, prop.ty) => continue,
+                    _ => Value::Ref(st.create(*class).unwrap()),
+                };
+                // One that does not go there leaves everything as it was.
+                given += usize::from(if prop.is_many() { st.push(o, at, value).is_ok() } else { st.set(o, at, value).is_ok() });
+                if given == if prop.is_many() { 2 } else { 1 } {
+                    break;
+                }
+            }
+            // An extension has its one own end in a column, so none goes to the list of those.
+            let none = t.class == archforge_uml::EXTENSION && at == archforge_uml::association::NAVIGABLE_OWNED_END;
+            assert!(none || given > 0, "{} {}", t.name, universe.prop_name(at));
+        }
+    }
+    st
+}
+
+/// A model is the same once it was written and read back, whatever it holds: values of every kind, and lists in
+/// their order. So the comparison that tells whether a branch has the work that waits takes no work for other work.
+#[test]
+fn a_model_with_every_value_and_list_is_the_same_once_it_is_read_back() {
+    let env = Env::new("same");
+    let schema = schema();
+    let rows = rows_of(&full(), &schema);
+    let project = Project::create(&env.dolt, &env.opts(), &env.base.join("Projects"), "Same", "test", &timestamp(1_761_670_800)).unwrap();
+    project.prepare_model(&schema).unwrap();
+    project.write_model(&schema, &rows).unwrap();
+    let read = project.read_model(&schema).unwrap();
+    let compared = |one, other| archforge_mof::compare::compare(one, other, schema.tables(), &schema.junctions(), usize::MAX).unwrap();
+    assert!(archforge::same_model(&rows, &read), "{:?}", compared(&rows, &read));
+    project.close().unwrap();
+}
+
 /// A project of its own named `name`, `base` saved in it as its first version.
 fn project_of(env: &Env, schema: &ModelSchema, name: &str, base: &rows::Rows) -> Project {
     let project = Project::create(&env.dolt, &env.opts(), &env.base.join("Projects"), name, "test", &timestamp(1_761_670_800)).unwrap();
@@ -1993,7 +2095,7 @@ fn a_diagram_whose_removal_was_undone_merges_with_the_type_another_branch_gave_i
         let [undone, typed] = ["undone", "typed"].map(|branch| format!("{branch}-{}", diagram.to_lowercase()));
         edit_on_branch(&project, &schema, &undone, &base, from, |s| {
             make(s, &[("diagram.remove", json!({ "diagram": o[diagram] }))]);
-            project.set_current_branch(SafeBranch::typed(&undone).unwrap());
+            goes_to(&project, SafeBranch::typed(&undone).unwrap());
             project.write_model(&schema, &rows_of(s.doc(), &schema)).unwrap();
             assert!(project.commit("Removed").unwrap());
             s.undo().unwrap();

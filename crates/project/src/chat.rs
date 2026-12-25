@@ -31,6 +31,8 @@ use archforge_secrets::SecretStore;
 use mysql::prelude::Queryable;
 
 use crate::model::{changed_tables, columns_of, same_column, sql, stage, tables_held_by, unstage};
+use crate::outside::{Moment, at, stands};
+use crate::sessions::Session;
 use crate::{Error, FORMAT, Project};
 
 /// The conversations' tables, all made together with the first conversation.
@@ -783,6 +785,12 @@ fn next(what: &'static str, highest: i64) -> Result<u32, Error> {
     highest.checked_add(1).and_then(|n| u32::try_from(n).ok()).filter(|n| *n <= INT_MAX).ok_or_else(|| value(what, "the numbering is full"))
 }
 
+/// Commits what is staged on `c` with `message`, by [`CHAT_AUTHOR`].
+fn commit_as_chat(c: &mut impl Queryable, message: &str) -> Result<(), mysql::Error> {
+    // Its reply is not read: converting a row that is not one string would panic.
+    c.exec_drop("CALL DOLT_COMMIT('-m', ?, '--author', ?)", (message, CHAT_AUTHOR))
+}
+
 impl Project {
     fn changes(&self) -> MutexGuard<'_, Ledger> {
         self.changes.lock().unwrap_or_else(PoisonError::into_inner)
@@ -862,7 +870,7 @@ impl Project {
 
     /// The chat commit that finishes a new branch, made even when no conversation was inherited:
     /// recovery goes by it, as only a branch still at its start commit is unfinished.
-    pub(crate) fn commit_new_branch(&self, c: &mut mysql::Conn) -> Result<(), Error> {
+    pub(crate) fn commit_new_branch(&self, c: &mut Session) -> Result<(), Error> {
         const MESSAGE: &str = "A new branch starts with no conversations";
         if !self.chat_commit(c, MESSAGE)? {
             c.exec_drop("CALL DOLT_COMMIT('--allow-empty', '-m', ?, '--author', ?)", (MESSAGE, CHAT_AUTHOR))
@@ -894,6 +902,19 @@ impl Project {
             return Err(missing());
         }
         Ok(c)
+    }
+
+    /// Runs `work` over `c`, which is [`Project::settled`], in the transaction that has just looked whether
+    /// something else changed the project, and commits it. So nothing the person asks for in Chat is put beside
+    /// a change from outside, with which it could go.
+    fn write_looked<T>(&self, c: &mut Session, work: impl FnOnce(&mut mysql::Conn) -> Result<T, Error>) -> Result<T, Error> {
+        self.transaction(c, |c| {
+            self.look(c)?;
+            at(self.path(), Moment::WriteLooked);
+            let done = work(c)?;
+            c.query_drop("COMMIT").map_err(sql("cannot finish writing the conversations"))?;
+            Ok(done)
+        })
     }
 
     /// The format the project's settings hold now, written or not.
@@ -937,10 +958,25 @@ impl Project {
 
     /// A chat commit: whatever of the chat tables changed, and the settings when they hold only the
     /// raised format, staged by name and committed with `message`, by [`CHAT_AUTHOR`]. The model's
-    /// changes stay unsaved in the working set. False when nothing waited. Run inside a transaction,
-    /// the commit takes the transaction's rows with it, and a commit that fails leaves the
-    /// transaction to be rolled back: the rows and the commit land together or not at all.
-    fn chat_commit(&self, c: &mut impl Queryable, message: &str) -> Result<bool, Error> {
+    /// changes stay unsaved in the working set. False when nothing waited. Refused while a merge on the
+    /// branch is not finished, which the commit would finish: the conversations wait then.
+    fn chat_commit(&self, c: &mut Session, message: &str) -> Result<bool, Error> {
+        self.chat_commit_with(c, |c| commit_as_chat(c, message))
+    }
+
+    /// [`Project::chat_commit`] with `commit` to commit what is staged.
+    fn chat_commit_with(&self, c: &mut Session, commit: impl FnOnce(&mut mysql::Conn) -> Result<(), mysql::Error>) -> Result<bool, Error> {
+        self.transaction(c, |c| self.chat_commit_in(c, commit))
+    }
+
+    /// [`Project::chat_commit`] inside a transaction. The commit takes the transaction's rows with it, and a
+    /// commit that fails leaves the transaction to be rolled back: the rows and the commit land together or
+    /// not at all.
+    fn chat_commit_in<C: Queryable>(&self, c: &mut C, commit: impl FnOnce(&mut C) -> Result<(), mysql::Error>) -> Result<bool, Error> {
+        let at = stands(c)?;
+        if at.merging {
+            return Err(Error::MergeUnfinished { branch: at.branch });
+        }
         let changed = changed_tables(c, self.path())?;
         let mut tables: Vec<String> = changed.iter().filter(|name| is_chat_table(name)).cloned().collect();
         if self.raise_format(c, &changed)? {
@@ -952,15 +988,14 @@ impl Project {
         // Whatever an interrupted step left staged is unstaged first, so only these tables go in.
         unstage(c).map_err(sql("cannot prepare the chat commit"))?;
         stage(c, &tables).map_err(sql("cannot prepare the chat commit"))?;
-        // The commit's reply is not read: converting a row that is not one string would panic.
-        c.exec_drop("CALL DOLT_COMMIT('-m', ?, '--author', ?)", (message, CHAT_AUTHOR)).map_err(sql("cannot commit the conversations"))?;
+        commit(c).map_err(sql("cannot commit the conversations"))?;
         Ok(true)
     }
 
     /// A chat commit after rows were written: a failure is said in the log, and the rows wait in
     /// the working set for the next chat commit (the next turn's end, closing, Don't save or the
     /// next opening). The write itself has succeeded.
-    fn chat_commit_after(&self, c: &mut mysql::Conn, message: &str) {
+    fn chat_commit_after(&self, c: &mut Session, message: &str) {
         if let Err(e) = self.chat_commit(c, message) {
             log::warn!("the conversations of {} wait for the next chat commit: {e}", self.path().display());
         }
@@ -968,7 +1003,7 @@ impl Project {
 
     /// Before Don't save resets: commits what of the conversations waits, and refuses when that
     /// fails or leaves any chat table uncommitted, since the reset would put it back.
-    pub(crate) fn keep_chats(&self, c: &mut mysql::Conn) -> Result<(), Error> {
+    pub(crate) fn keep_chats(&self, c: &mut Session) -> Result<(), Error> {
         let not_kept = |why: String| Error::ChatsNotKept { path: self.path().to_path_buf(), why };
         self.chat_commit(c, "Conversations kept before Don't save").map_err(|e| not_kept(e.to_string()))?;
         let left: Vec<String> =
@@ -983,7 +1018,7 @@ impl Project {
     /// changes had at the last save, or becomes discarded when it ran since, and the format is
     /// raised again if the reset put it back; all in a chat commit. A failure only goes to the log:
     /// the model is back at its save either way, and what was written waits for the next opening.
-    pub(crate) fn chats_after_discard(&self, c: &mut mysql::Conn, now: &str) {
+    pub(crate) fn chats_after_discard(&self, c: &mut Session, now: &str) {
         let moves = self.changes().discarded();
         if !moves.is_empty() {
             match self.write_states(c, &moves, now, false) {
@@ -1030,8 +1065,8 @@ impl Project {
 
     /// Makes a conversation, with the chat tables when it is the project's first, and commits it.
     /// Refused when its title holds one of the API keys in `keys` (it is made from the first
-    /// question), the project holds [`limits::CHATS_PER_PROJECT`] already or another conversation
-    /// has the same origin.
+    /// question), something else changed the project ([`Error::ChangedOutside`]), it holds
+    /// [`limits::CHATS_PER_PROJECT`] already or another conversation has the same origin.
     pub fn create_chat(&self, new: &NewChat, keys: &dyn SecretStore) -> Result<(), Error> {
         no_key(keys, &new.title)?;
         line("the conversation's origin", &new.origin, ORIGIN_CHARS)?;
@@ -1041,37 +1076,42 @@ impl Project {
             return Err(value("who started the conversation", format!("it is not 0 to {CREATED_BY_CHARS} printable characters")));
         }
         time(&new.now)?;
-        let mut c = self.model_connection()?;
+        let mut c = self.settled(&self.current_branch())?;
+        // A refused one leaves no tables. Making them ends a transaction, also where they are there already, so
+        // the writing looks again.
+        self.transaction(&mut c, |c| self.look(c))?;
         self.chat_shapes(&mut c)?;
         for def in &TABLES {
             c.query_drop(def.create()).map_err(sql("cannot create the conversations' tables"))?;
         }
-        let mut tx = c.start_transaction(mysql::TxOpts::default()).map_err(sql("cannot start writing the conversations"))?;
-        let held = first_int(tx.query_first("SELECT COUNT(*) FROM `chat`").map_err(sql("cannot count the conversations"))?)
-            .map_err(|why| self.unreadable(why))?;
-        if usize::try_from(held).unwrap_or(usize::MAX) >= CHATS_PER_PROJECT {
-            return Err(Error::Full { what: "the project's list of conversations", max: CHATS_PER_PROJECT });
-        }
-        let taken: Option<mysql::Row> =
-            tx.exec_first("SELECT 1 FROM `chat` WHERE `origin` = ?", (new.origin.as_str(),)).map_err(sql("cannot read the conversations"))?;
-        if taken.is_some() {
-            return Err(value("the conversation's origin", format!("another conversation is labelled {:?}", new.origin)));
-        }
-        tx.exec_drop(
-            "INSERT INTO `chat` (`id`, `origin`, `title`, `provider`, `model`, `created_by`, `created_at`, `updated_at`) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            vec![
-                id_value(new.id),
-                text_value(&new.origin),
-                text_value(&title),
-                text_value(new.provider.code()),
-                text_value(&new.model),
-                text_value(&new.created_by),
-                text_value(&new.now),
-                text_value(&new.now),
-            ],
-        )
-        .map_err(sql("cannot write the conversation"))?;
-        tx.commit().map_err(sql("cannot finish writing the conversations"))?;
+        at(self.path(), Moment::TablesMade);
+        self.write_looked(&mut c, |tx| {
+            let held = first_int(tx.query_first("SELECT COUNT(*) FROM `chat`").map_err(sql("cannot count the conversations"))?)
+                .map_err(|why| self.unreadable(why))?;
+            if usize::try_from(held).unwrap_or(usize::MAX) >= CHATS_PER_PROJECT {
+                return Err(Error::Full { what: "the project's list of conversations", max: CHATS_PER_PROJECT });
+            }
+            let taken: Option<mysql::Row> =
+                tx.exec_first("SELECT 1 FROM `chat` WHERE `origin` = ?", (new.origin.as_str(),)).map_err(sql("cannot read the conversations"))?;
+            if taken.is_some() {
+                return Err(value("the conversation's origin", format!("another conversation is labelled {:?}", new.origin)));
+            }
+            tx.exec_drop(
+                "INSERT INTO `chat` (`id`, `origin`, `title`, `provider`, `model`, `created_by`, `created_at`, `updated_at`) \
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                vec![
+                    id_value(new.id),
+                    text_value(&new.origin),
+                    text_value(&title),
+                    text_value(new.provider.code()),
+                    text_value(&new.model),
+                    text_value(&new.created_by),
+                    text_value(&new.now),
+                    text_value(&new.now),
+                ],
+            )
+            .map_err(sql("cannot write the conversation"))
+        })?;
         self.chat_commit_after(&mut c, &format!("{}: started", new.origin));
         Ok(())
     }
@@ -1079,8 +1119,13 @@ impl Project {
     /// Starts a turn with its question and context chips, before the runtime gets the text, so a
     /// crash cannot lose a question that was sent; gives the turn's number. Refused, with nothing
     /// written, when the question is longer than [`limits::QUESTION_BYTES`], holds one of the API
-    /// keys in `keys` (compared exactly), the conversation is full, or a turn of it still runs.
+    /// keys in `keys` (compared exactly), something else changed the project
+    /// ([`Error::ChangedOutside`]), the conversation is full, or a turn of it still runs.
     /// Committed with the turn's end.
+    ///
+    /// A question beside a change from outside would be gone with an unfinished merge that is given up, and
+    /// would be in the way when a new branch with the work is merged back. What a running turn writes is not
+    /// refused.
     pub fn start_turn(&self, turn: &NewTurn, question: &NewQuestion, keys: &dyn SecretStore) -> Result<u32, Error> {
         if question.body.len() > QUESTION_BYTES {
             return Err(Error::TooLarge { what: "a question", size: question.body.len(), max: QUESTION_BYTES, unit: "bytes" });
@@ -1090,44 +1135,46 @@ impl Project {
         time(&turn.now)?;
         let (chips, cut) = anchors(&question.anchors, true)?;
         let missing = || Error::ChatMissing { what: "conversation", id: turn.chat.to_string() };
-        let mut c = self.chat_connection(missing)?;
-        let mut tx = c.start_transaction(mysql::TxOpts::default()).map_err(sql("cannot start writing the conversations"))?;
-        let there: Option<mysql::Row> =
-            tx.exec_first("SELECT 1 FROM `chat` WHERE `id` = ?", (id_value(turn.chat),)).map_err(sql("cannot read the conversation"))?;
-        if there.is_none() {
-            return Err(missing());
-        }
-        let running: Option<mysql::Row> = tx
-            .exec_first("SELECT 1 FROM `chat_turn` WHERE `chat` = ? AND `outcome` = 'running'", (id_value(turn.chat),))
-            .map_err(sql("cannot read the conversation's turns"))?;
-        if running.is_some() {
-            return Err(value("a turn", "another turn of this conversation is still running"));
-        }
-        let position = self.next_position(&mut tx, turn.chat)?;
-        let highest = first_int(
-            tx.exec_first("SELECT COALESCE(MAX(`number`), 0) FROM `chat_turn` WHERE `chat` = ?", (id_value(turn.chat),))
-                .map_err(sql("cannot read the conversation's turns"))?,
-        )
-        .map_err(|why| self.unreadable(why))?;
-        let number = next("the turn's number", highest)?;
-        tx.exec_drop(
-            "INSERT INTO `chat_turn` (`id`, `chat`, `number`, `model`, `allow_changes`, `outcome`, `error`, `started_at`, `ended_at`) \
-             VALUES (?, ?, ?, ?, ?, 'running', NULL, ?, NULL)",
-            vec![
-                id_value(turn.id),
-                id_value(turn.chat),
-                int_value("the turn's number", number)?,
-                text_value(&turn.model),
-                flag_value(turn.allow_changes),
-                text_value(&turn.now),
-            ],
-        )
-        .map_err(sql("cannot write the turn"))?;
-        insert_message(&mut tx, question.id, turn.chat, turn.id, position, Role::User, Some(&question.body), true, false, cut, &turn.now)?;
-        insert_anchors(&mut tx, question.id, &chips)?;
-        touch(&mut tx, turn.chat, &turn.now)?;
-        tx.commit().map_err(sql("cannot finish writing the conversations"))?;
-        Ok(number)
+        self.write_looked(&mut self.settled(&self.current_branch())?, |tx| {
+            if !self.chats_held(tx)? {
+                return Err(missing());
+            }
+            let there: Option<mysql::Row> =
+                tx.exec_first("SELECT 1 FROM `chat` WHERE `id` = ?", (id_value(turn.chat),)).map_err(sql("cannot read the conversation"))?;
+            if there.is_none() {
+                return Err(missing());
+            }
+            let running: Option<mysql::Row> = tx
+                .exec_first("SELECT 1 FROM `chat_turn` WHERE `chat` = ? AND `outcome` = 'running'", (id_value(turn.chat),))
+                .map_err(sql("cannot read the conversation's turns"))?;
+            if running.is_some() {
+                return Err(value("a turn", "another turn of this conversation is still running"));
+            }
+            let position = self.next_position(tx, turn.chat)?;
+            let highest = first_int(
+                tx.exec_first("SELECT COALESCE(MAX(`number`), 0) FROM `chat_turn` WHERE `chat` = ?", (id_value(turn.chat),))
+                    .map_err(sql("cannot read the conversation's turns"))?,
+            )
+            .map_err(|why| self.unreadable(why))?;
+            let number = next("the turn's number", highest)?;
+            tx.exec_drop(
+                "INSERT INTO `chat_turn` (`id`, `chat`, `number`, `model`, `allow_changes`, `outcome`, `error`, `started_at`, `ended_at`) \
+                 VALUES (?, ?, ?, ?, ?, 'running', NULL, ?, NULL)",
+                vec![
+                    id_value(turn.id),
+                    id_value(turn.chat),
+                    int_value("the turn's number", number)?,
+                    text_value(&turn.model),
+                    flag_value(turn.allow_changes),
+                    text_value(&turn.now),
+                ],
+            )
+            .map_err(sql("cannot write the turn"))?;
+            insert_message(tx, question.id, turn.chat, turn.id, position, Role::User, Some(&question.body), true, false, cut, &turn.now)?;
+            insert_anchors(tx, question.id, &chips)?;
+            touch(tx, turn.chat, &turn.now)?;
+            Ok(number)
+        })
     }
 
     /// Runs a failed turn again in place (owner decision, AR-205): the same row goes back to
@@ -1135,7 +1182,8 @@ impl Project {
     /// question replaces the stored one and its context chips, so the question is stored once
     /// however often it is sent. What the failed attempt left in the timeline stays as it was.
     /// Refused, with nothing written, when the question is longer than [`limits::QUESTION_BYTES`]
-    /// or holds one of the API keys in `keys`, when the turn did not fail, is not its
+    /// or holds one of the API keys in `keys`, when something else changed the project
+    /// ([`Error::ChangedOutside`]), when the turn did not fail, is not its
     /// conversation's last, or changed the model (running it again could make those changes a
     /// second time). Committed with the turn's end.
     pub fn rerun_turn(&self, rerun: &Rerun, keys: &dyn SecretStore) -> Result<(), Error> {
@@ -1152,55 +1200,63 @@ impl Project {
         line("the model", &rerun.model, MODEL_CHARS)?;
         time(&rerun.now)?;
         let missing = || Error::ChatMissing { what: "turn", id: rerun.turn.to_string() };
-        let mut c = self.chat_connection(missing)?;
-        let mut tx = c.start_transaction(mysql::TxOpts::default()).map_err(sql("cannot start writing the conversations"))?;
-        let row: Option<mysql::Row> = tx
-            .exec_first("SELECT `chat`, `outcome`, `number` FROM `chat_turn` WHERE `id` = ?", (id_value(rerun.turn),))
-            .map_err(sql("cannot read the turn"))?;
-        let row = row.ok_or_else(missing)?;
-        let chat = id_at(&row, 0).map_err(|why| self.unreadable(why))?;
-        let outcome = text_at(&row, 1, 16).and_then(|t| TurnOutcome::from_code(&t)).map_err(|why| self.unreadable(why))?;
-        let number = int_at(&row, 2).map_err(|why| self.unreadable(why))?;
-        if outcome != TurnOutcome::Failed {
-            return Err(value("the turn", format!("only a failed turn runs again, and it {}", outcome.code())));
-        }
-        let highest = first_int(
-            tx.exec_first("SELECT COALESCE(MAX(`number`), 0) FROM `chat_turn` WHERE `chat` = ?", (id_value(chat),))
-                .map_err(sql("cannot read the conversation's turns"))?,
-        )
-        .map_err(|why| self.unreadable(why))?;
-        if highest != number {
-            return Err(value("the turn", "only the conversation's last turn runs again"));
-        }
-        let changed: Option<mysql::Row> =
-            tx.exec_first("SELECT 1 FROM `chat_change` WHERE `turn` = ?", (id_value(rerun.turn),)).map_err(sql("cannot read the turn's changes"))?;
-        if changed.is_some() {
-            return Err(value("the turn", "it changed the model, so running it again could make those changes twice"));
-        }
-        let question: Option<mysql::Row> = tx
-            .exec_first("SELECT `id` FROM `chat_message` WHERE `turn` = ? AND `role` = 'user' ORDER BY `position` LIMIT 1", (id_value(rerun.turn),))
-            .map_err(sql("cannot read the turn's question"))?;
-        let question = id_at(&question.ok_or_else(|| self.unreadable("a turn has no question"))?, 0).map_err(|why| self.unreadable(why))?;
-        tx.exec_drop(
-            "UPDATE `chat_turn` SET `outcome` = 'running', `error` = NULL, `ended_at` = NULL, `started_at` = ?, `model` = ?, `allow_changes` = ? WHERE `id` = ?",
-            vec![text_value(&rerun.now), text_value(&rerun.model), flag_value(rerun.allow_changes), id_value(rerun.turn)],
-        )
-        .map_err(sql("cannot write the turn"))?;
-        if let (Some((body, _)), Some((chips, cut))) = (&rerun.question, &chips) {
-            tx.exec_drop(
-                "UPDATE `chat_message` SET `body` = ?, `anchors_cut` = ?, `created_at` = ? WHERE `id` = ?",
-                vec![text_value(body), flag_value(*cut), text_value(&rerun.now), id_value(question)],
+        self.write_looked(&mut self.settled(&self.current_branch())?, |tx| {
+            if !self.chats_held(tx)? {
+                return Err(missing());
+            }
+            let row: Option<mysql::Row> = tx
+                .exec_first("SELECT `chat`, `outcome`, `number` FROM `chat_turn` WHERE `id` = ?", (id_value(rerun.turn),))
+                .map_err(sql("cannot read the turn"))?;
+            let row = row.ok_or_else(missing)?;
+            let chat = id_at(&row, 0).map_err(|why| self.unreadable(why))?;
+            let outcome = text_at(&row, 1, 16).and_then(|t| TurnOutcome::from_code(&t)).map_err(|why| self.unreadable(why))?;
+            let number = int_at(&row, 2).map_err(|why| self.unreadable(why))?;
+            if outcome != TurnOutcome::Failed {
+                return Err(value("the turn", format!("only a failed turn runs again, and it {}", outcome.code())));
+            }
+            let highest = first_int(
+                tx.exec_first("SELECT COALESCE(MAX(`number`), 0) FROM `chat_turn` WHERE `chat` = ?", (id_value(chat),))
+                    .map_err(sql("cannot read the conversation's turns"))?,
             )
-            .map_err(sql("cannot write the question"))?;
-            tx.exec_drop("DELETE FROM `chat_anchor` WHERE `message` = ?", (id_value(question),)).map_err(sql("cannot write the question's chips"))?;
-            insert_anchors(&mut tx, question, chips)?;
-        }
-        touch(&mut tx, chat, &rerun.now)?;
-        tx.commit().map_err(sql("cannot finish writing the conversations"))
+            .map_err(|why| self.unreadable(why))?;
+            if highest != number {
+                return Err(value("the turn", "only the conversation's last turn runs again"));
+            }
+            let changed: Option<mysql::Row> = tx
+                .exec_first("SELECT 1 FROM `chat_change` WHERE `turn` = ?", (id_value(rerun.turn),))
+                .map_err(sql("cannot read the turn's changes"))?;
+            if changed.is_some() {
+                return Err(value("the turn", "it changed the model, so running it again could make those changes twice"));
+            }
+            let question: Option<mysql::Row> = tx
+                .exec_first(
+                    "SELECT `id` FROM `chat_message` WHERE `turn` = ? AND `role` = 'user' ORDER BY `position` LIMIT 1",
+                    (id_value(rerun.turn),),
+                )
+                .map_err(sql("cannot read the turn's question"))?;
+            let question = id_at(&question.ok_or_else(|| self.unreadable("a turn has no question"))?, 0).map_err(|why| self.unreadable(why))?;
+            tx.exec_drop(
+                "UPDATE `chat_turn` SET `outcome` = 'running', `error` = NULL, `ended_at` = NULL, `started_at` = ?, `model` = ?, \
+                 `allow_changes` = ? WHERE `id` = ?",
+                vec![text_value(&rerun.now), text_value(&rerun.model), flag_value(rerun.allow_changes), id_value(rerun.turn)],
+            )
+            .map_err(sql("cannot write the turn"))?;
+            if let (Some((body, _)), Some((chips, cut))) = (&rerun.question, &chips) {
+                tx.exec_drop(
+                    "UPDATE `chat_message` SET `body` = ?, `anchors_cut` = ?, `created_at` = ? WHERE `id` = ?",
+                    vec![text_value(body), flag_value(*cut), text_value(&rerun.now), id_value(question)],
+                )
+                .map_err(sql("cannot write the question"))?;
+                tx.exec_drop("DELETE FROM `chat_anchor` WHERE `message` = ?", (id_value(question),))
+                    .map_err(sql("cannot write the question's chips"))?;
+                insert_anchors(tx, question, chips)?;
+            }
+            touch(tx, chat, &rerun.now)
+        })
     }
 
     /// The next position in a conversation's timeline; refused when it is full.
-    fn next_position(&self, tx: &mut mysql::Transaction<'_>, chat: Uuid) -> Result<u32, Error> {
+    fn next_position(&self, tx: &mut impl Queryable, chat: Uuid) -> Result<u32, Error> {
         let row: Option<mysql::Row> = tx
             .exec_first("SELECT COUNT(*), COALESCE(MAX(`position`), 0) FROM `chat_message` WHERE `chat` = ?", (id_value(chat),))
             .map_err(sql("cannot read the conversation's messages"))?;
@@ -1501,7 +1557,7 @@ impl Project {
             tx.exec_drop(statement, (id_value(chat),)).map_err(sql("cannot delete the conversation"))?;
         }
         // A failed commit drops the transaction, which rolls the deletion back.
-        if !self.chat_commit(&mut tx, &format!("{origin}: deleted")).map_err(|e| not_deleted(e.to_string()))? {
+        if !self.chat_commit_in(&mut tx, |c| commit_as_chat(c, &format!("{origin}: deleted"))).map_err(|e| not_deleted(e.to_string()))? {
             return Err(not_deleted("the deletion changed no table".into()));
         }
         // Dolt's commit has ended the transaction with the rows in it: it is done, and what the
@@ -1604,7 +1660,7 @@ impl Project {
         )
         .map_err(sql("cannot mark the turns left running"))?;
         // A failed commit drops the transaction, which rolls every row back.
-        if !self.chat_commit(&mut tx, &format!("{origin}: restored")).map_err(|e| refuse(e.to_string()))? {
+        if !self.chat_commit_in(&mut tx, |c| commit_as_chat(c, &format!("{origin}: restored"))).map_err(|e| refuse(e.to_string()))? {
             return Err(refuse("no row was written back".into()));
         }
         // Dolt's commit has ended the transaction with the rows in it: it is done.
@@ -1619,6 +1675,12 @@ impl Project {
     pub fn commit_chats(&self) -> Result<bool, Error> {
         let mut c = self.model_connection()?;
         self.chat_commit(&mut c, "Conversations kept")
+    }
+
+    /// [`Project::commit_chats`] with its commit given, so a test can lose the answer.
+    #[cfg(feature = "testing")]
+    pub fn commit_chats_with(&self, commit: impl FnOnce(&mut mysql::Conn) -> Result<(), mysql::Error>) -> Result<bool, Error> {
+        self.chat_commit_with(&mut self.model_connection()?, commit)
     }
 
     /// On opening: a turn left running (Archforge quit or crashed during it) becomes interrupted at
@@ -1826,7 +1888,7 @@ impl Project {
 /// Writes one timeline row.
 #[allow(clippy::too_many_arguments)]
 fn insert_message(
-    tx: &mut mysql::Transaction<'_>,
+    tx: &mut impl Queryable,
     id: Uuid,
     chat: Uuid,
     turn: Uuid,
@@ -1858,7 +1920,7 @@ fn insert_message(
 }
 
 /// Writes a message's anchors, already checked and capped.
-fn insert_anchors(tx: &mut mysql::Transaction<'_>, message: Uuid, anchors: &[NewAnchor]) -> Result<(), Error> {
+fn insert_anchors(tx: &mut impl Queryable, message: Uuid, anchors: &[NewAnchor]) -> Result<(), Error> {
     for chunk in anchors.chunks(100) {
         let mut params = Vec::with_capacity(chunk.len() * 5);
         for a in chunk {
@@ -1883,7 +1945,7 @@ fn insert_anchors(tx: &mut mysql::Transaction<'_>, message: Uuid, anchors: &[New
 }
 
 /// Moves a conversation's last activity to `now`.
-fn touch(tx: &mut mysql::Transaction<'_>, chat: Uuid, now: &str) -> Result<(), Error> {
+fn touch(tx: &mut impl Queryable, chat: Uuid, now: &str) -> Result<(), Error> {
     tx.exec_drop("UPDATE `chat` SET `updated_at` = ? WHERE `id` = ?", (now, id_value(chat))).map_err(sql("cannot write the conversation"))
 }
 

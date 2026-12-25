@@ -242,6 +242,7 @@ str		A question is at most 64 KiB; this one is {n} KiB.	Une question fait au plu
 str		This project keeps no conversations	Ce projet ne conserve aucune conversation
 str		This question holds your saved {agent} API key, so it was neither sent nor saved.	Cette question contient votre clé d’API {agent} enregistrée ; elle n’a donc été ni envoyée ni enregistrée.
 str		This conversation could not be saved: {why}	Cette conversation n’a pas pu être enregistrée : {why}
+str		Not sent, because the project was changed outside Archforge. Copy your question before you close the project.	Non envoyée, car le projet a été modifié en dehors d'Archforge. Copiez votre question avant de fermer le projet.
 str		the project did not answer	le projet n’a pas répondu
 str		the project gave no label for the conversation	le projet n’a donné aucun libellé à la conversation
 str		Turn {n}	Tour {n}
@@ -348,6 +349,8 @@ plural		{n} diagram	{n} diagramme|{n} diagrammes
 plural		{n} skill	{n} compétence|{n} compétences
 str		Not saved	Non enregistré
 str		Changes could not be written to the project	Les modifications n’ont pas pu être écrites dans le projet
+str		Archforge stopped saving, because the project was changed outside it.	Archforge a cessé d'enregistrer, car le projet a été modifié en dehors d'Archforge.
+str		New branch… keeps your work. To go on with the changed project, close it and open it again.	« Nouvelle branche… » conserve votre travail. Pour continuer avec le projet modifié, fermez-le et rouvrez-le.
 str		No version was made: {why}	Aucune version n’a été créée : {why}
 str		A version was made, even though saving reported an error: {why}	Une version a été créée, bien que l’enregistrement ait signalé une erreur : {why}
 str		Archforge can't tell whether a version was made: {why}. It is safe to save again.	Archforge ne peut pas déterminer si une version a été créée : {why}. Vous pouvez enregistrer à nouveau sans risque.
@@ -438,13 +441,14 @@ str		New branch	Nouvelle branche
 str		A branch keeps its own versions, unsaved work and conversations.	Une branche a ses propres versions, son travail non enregistré et ses conversations.
 str		It starts from current work on {branch}.	Elle part du travail actuel sur {branch}.
 str		It starts from current work on {branch}. Your unsaved changes come along, and {branch} keeps them too.	Elle part du travail actuel sur {branch}. Vos modifications non enregistrées la suivent, et {branch} les garde aussi.
+str		It starts from your work here in Archforge. {branch} stays as it was changed outside Archforge.	Elle part de votre travail ici dans Archforge. {branch} reste telle qu'elle a été modifiée en dehors d'Archforge.
 str		Start a branch here	Commencer une branche ici
 str		Start a branch here…	Commencer une branche ici…
 str		It starts from the version of {version}.	Elle part de la version du {version}.
 str		Viewing ends on the new branch.	L’affichage se termine sur la nouvelle branche.
 str		Your unsaved changes stay on {branch}.	Vos modifications non enregistrées restent sur {branch}.
 str		That name is already in use.	Ce nom est déjà utilisé.
-str		The last new branch is not cleaned up yet. Opening the project again removes it.	La dernière nouvelle branche n'est pas encore nettoyée. Rouvrir le projet la supprime.
+str		The last new branch is not cleaned up yet. Opening the project again does that.	La dernière nouvelle branche n'est pas encore nettoyée. Rouvrir le projet s'en charge.
 str		The project changed before the branch was made, so none was made.	Le projet a changé avant la création de la branche, donc aucune n'a été créée.
 str		Couldn't make the branch: {why}	Impossible de créer la branche : {why}
 str		Archforge could not tell whether the branch was made. Look at Branches before trying again.	Archforge n'a pas pu savoir si la branche a été créée. Regardez dans Branches avant de réessayer.
@@ -1077,7 +1081,7 @@ str		If you don't save, the changes since the last save are lost.	Si vous n'enre
 str		It stays open until its changes are written, or you close it without them.	Il reste ouvert jusqu'à ce que ses modifications soient écrites ou que vous le fermiez sans elles.
 str		Keep open	Garder ouvert
 str		Save the changes to {name}?	Enregistrer les modifications de {name} ?
-str		The changes since the last write are lost.	Les modifications depuis la dernière écriture sont perdues.
+str		Changes that are not in the project are lost.	Les modifications qui ne sont pas dans le projet sont perdues.
 str		The changes to {name} cannot be written	Les modifications de {name} ne peuvent pas être écrites
 # Sélecteur de dossier sous Linux
 str		No folder picker could open: install xdg-desktop-portal and a backend for your desktop.	Aucun sélecteur de dossier n'a pu s'ouvrir : installez xdg-desktop-portal et un backend pour votre bureau.

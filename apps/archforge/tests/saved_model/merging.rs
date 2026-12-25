@@ -67,7 +67,7 @@ impl<'a> Line<'a> {
     }
 
     fn on_branch<T>(&self, f: impl FnOnce(&Project) -> T) -> T {
-        self.project.set_current_branch(SafeBranch::typed(&self.branch).unwrap());
+        goes_to(self.project, SafeBranch::typed(&self.branch).unwrap());
         let out = f(self.project);
         self.project.set_current_branch(SafeBranch::default());
         out
@@ -592,7 +592,7 @@ fn come_to(project: &Project, schema: &ModelSchema, first: &rows::Rows, n: usize
     }
     // The merged project goes on.
     run(&mut found.session, "uml.package.add", json!({ "name": "Afterwards" }));
-    project.set_current_branch(SafeBranch::typed(&format!("{}-takes-{}", branches[0], branches[1])).unwrap());
+    goes_to(project, SafeBranch::typed(&format!("{}-takes-{}", branches[0], branches[1])).unwrap());
     let rows = rows_of(found.session.doc(), schema);
     project.write_model(schema, &rows).unwrap();
     assert!(project.commit("Afterwards").unwrap());
@@ -642,7 +642,7 @@ pub(super) fn joined(
     sound(now.is_subset(&known), "a type of the person's own became a built-in one")?;
     sound(extensions_with_their_stereotypes(opened.session.doc()), "an extension is in another profile than its stereotype")?;
     for (into, from) in [(one, other), (other, one)] {
-        project.set_current_branch(SafeBranch::typed(&format!("{into}-takes-{from}")).unwrap());
+        goes_to(project, SafeBranch::typed(&format!("{into}-takes-{from}")).unwrap());
         project.write_model(schema, &rows).map_err(|e| format!("cannot be written: {e}"))?;
         let stale = project.has_unsaved().unwrap();
         project.set_current_branch(SafeBranch::default());
@@ -2543,7 +2543,7 @@ fn two_first_diagrams_of_one_package_merge_and_one_is_chosen() {
     let found = joined(&project, &schema, &Base::One(first.clone()), sides, ["one", "other"]).unwrap().unwrap();
     assert_eq!(found.findings, ["default_diagram_duplicate"]);
     let path = project.path().to_path_buf();
-    project.set_current_branch(SafeBranch::typed("one-takes-other").unwrap());
+    goes_to(&project, SafeBranch::typed("one-takes-other").unwrap());
     for chosen in [&lines[0].made["X"], &lines[1].made["Y"]] {
         let mut s = archforge_notations::NOTATIONS.session_from_rows(&found.rows, ids(1 << 57)).unwrap();
         let at = json!({ "history": s.history(), "revision": s.revision() });
@@ -2617,7 +2617,7 @@ fn two_last_entries_of_a_limit_merge_to_one_over_it() {
         run(s, "element.remove", json!({ "ids": [lines[0].made[name]] }));
     }
     run(s, "uml.stereotype.unapply", json!({ "element": o["Moves"], "stereotype": made[41] }));
-    project.set_current_branch(SafeBranch::typed("one-takes-other").unwrap());
+    goes_to(&project, SafeBranch::typed("one-takes-other").unwrap());
     project.write_model(&schema, &rows_of(s.doc(), &schema)).unwrap();
     assert!(project.commit("One less").unwrap());
     let mut again = archforge_notations::NOTATIONS.session_from_rows(&project.read_model(&schema).unwrap(), ids(1 << 57)).unwrap();
@@ -2631,7 +2631,7 @@ fn by_hand(project: &Project, schema: &ModelSchema, branch: &str, base: &rows::R
     working(project).query_drop(format!("CALL DOLT_BRANCH('{branch}')")).unwrap();
     let empty = archforge_notations::NOTATIONS.store(ids(start)).unwrap();
     let mut st = rows::restore_into_empty(empty, base, schema.tables(), &schema.junctions()).unwrap();
-    project.set_current_branch(SafeBranch::typed(branch).unwrap());
+    goes_to(project, SafeBranch::typed(branch).unwrap());
     for step in steps {
         st.transaction(|st| {
             step(st);

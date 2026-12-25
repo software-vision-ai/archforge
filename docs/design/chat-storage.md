@@ -436,7 +436,9 @@ throw away every chat message written since the last Save.
   Without `-a`/`-A` Dolt commits only what is staged, so the user's unsaved model changes stay
   unsaved in the working set, exactly as before.
 - **Don't save keeps its code.** The writer first writes and commits whatever chat rows wait, then
-  runs the same reset and clean. The chats are in the commit it resets to, so they stay. Then it
+  runs the same reset and clean. (Since AR-1028 it empties the tables made since the last commit before
+  the reset and drops the empty ones after it; see [versioning.md](versioning.md), "Changes from
+  outside".) The chats are in the commit it resets to, so they stay. Then it
   updates `chat_change.state` (section 4.3) and commits that as a chat commit.
 - **Save is unchanged.** `-Am` also takes along chat rows of a turn still running, which does no
   harm.
@@ -506,6 +508,10 @@ Proposed:
 - **Each write is one SQL transaction**, so a turn's end lands whole or not at all. A failed chat
   write is shown in the chat panel ("This conversation could not be saved: …") and retried with the
   next write. It never blocks the model writer and never changes the model.
+- **A chat commit waits while a merge made by hand is not finished**, as a commit would finish it. The
+  rows are stored meanwhile, and the next chat commit after the merge takes them in. Giving the merge up
+  deletes them. So no conversation starts and no question is sent while the project is changed from
+  outside, such a merge included: `Error::ChangedOutside`, and the text stays in its field.
 - **Is a chat message an unsaved change? Recommended: no.**
   - The title-bar state, the close prompt and "All changes saved" are about the model only.
   - `has_unsaved()` filters the chat tables out of `dolt_status`. Otherwise a reopened project

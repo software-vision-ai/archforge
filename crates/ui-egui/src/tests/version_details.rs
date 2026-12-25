@@ -4073,7 +4073,28 @@ fn a_failure_comes_back_and_says_what_happened() {
         h.run_steps(3);
         answer(host, "c2", Err("gone".to_string().into()));
         h.run_steps(4);
-        assert!(painted_has(h, "gone Nothing was changed.") && has_id(h, GO), "{:?}", painted(h));
+        assert!(painted_has(h, "gone. Nothing was changed.") && has_id(h, GO), "{:?}", painted(h));
+    });
+}
+
+/// A restore stopped as the project was changed outside says in its question why, and that the work was kept as
+/// a version when it was. The host itself says the change, so nothing of it is left as a failure of its own.
+#[test]
+fn a_restore_stopped_by_a_change_from_outside_says_so_in_its_question() {
+    use crate::replace::JobFailure::{Failed, WorkSaved};
+    let outside = crate::WriteError::ChangedOutside.words();
+    let kept = "The version could not be restored. Your unsaved work was kept as a version.";
+    in_both(|h, host| {
+        asking(h, "c2");
+        for (failure, says) in [(Failed(outside.clone()), outside.as_str()), (WorkSaved(kept.into()), kept)] {
+            let (ended, _reading) = restoring(h, host, "c2");
+            host.outside.store(true, std::sync::atomic::Ordering::SeqCst);
+            ended.send(Err(failure)).unwrap();
+            h.run_steps(4);
+            assert!(painted_has(h, "The restore did not finish") && painted_has(h, says), "{:?}", painted(h));
+            assert_eq!(h.state().save_error.as_deref(), (says == kept).then_some(kept));
+            host.outside.store(false, std::sync::atomic::Ordering::SeqCst);
+        }
     });
 }
 

@@ -34,6 +34,7 @@ mod kept_grid;
 mod kept_problems;
 mod model_menu;
 mod new_diagram;
+mod outside;
 mod read_only;
 mod skill_chords;
 mod spoken;
@@ -496,6 +497,10 @@ struct SavingHost {
     saves: std::sync::Mutex<Vec<SaveAnswer>>,
     /// Why the last write failed, as the test sets it; none by default.
     write_error: std::sync::Mutex<Option<String>>,
+    /// Whether it writes nothing, as the project was changed outside Archforge.
+    outside: std::sync::atomic::AtomicBool,
+    /// Whether work handed over waits to be written.
+    waits: std::sync::atomic::AtomicBool,
     descriptions: std::sync::Mutex<Vec<Option<String>>>,
     saved_by: std::sync::Mutex<Vec<crate::SavedBy>>,
     opens: std::sync::Mutex<Vec<(std::path::PathBuf, std::sync::mpsc::Sender<Result<crate::Opened, crate::CreateError>>)>>,
@@ -514,6 +519,8 @@ struct SavingHost {
     branch_makes: std::sync::Mutex<Vec<(String, std::sync::mpsc::Sender<Result<(), crate::BranchRefused>>)>>,
     /// The version each branch made starts at, in the same order; none for current work.
     branch_starts: std::sync::Mutex<Vec<Option<String>>>,
+    /// The saved work that came along for each branch made of it, in order.
+    branch_saved: std::sync::Mutex<Vec<archforge_mof::rows::Rows>>,
     /// Each branch rename, from and to as stored, and where the test answers it.
     branch_renames: std::sync::Mutex<Vec<(String, String, std::sync::mpsc::Sender<Result<(), crate::BranchRefused>>)>>,
     /// Each count of what goes with a branch, by its stored name, and where the test answers it.
@@ -660,6 +667,19 @@ impl crate::ProjectHost for SavingHost {
         rx
     }
 
+    /// Keeps what came along, and the answer for the test to send.
+    fn create_branch_from_saved(
+        &self,
+        path: &std::path::Path,
+        name: &str,
+        model: archforge_mof::Frozen,
+        notations: &'static archforge_notations::Notations,
+    ) -> std::sync::mpsc::Receiver<Result<(), crate::BranchRefused>> {
+        let (tables, junctions) = notations.storage();
+        self.branch_saved.lock().unwrap().push(model.rows(&tables, &junctions).unwrap());
+        self.create_branch(path, name, None)
+    }
+
     /// Keeps the answer for the test to send.
     fn branch_counts(&self, _path: &std::path::Path, branch: &str) -> std::sync::mpsc::Receiver<Result<crate::BranchCounts, String>> {
         let (tx, rx) = std::sync::mpsc::channel();
@@ -697,9 +717,11 @@ impl crate::ProjectHost for SavingHost {
         self.write(project, rows);
     }
 
-    /// Nothing waits; the write failed when the test says so.
+    /// Something waits, and the write failed, when the test says so.
     fn writing(&self, _project: &std::path::Path) -> crate::Writing {
-        crate::Writing { pending: false, error: self.write_error.lock().unwrap().clone() }
+        let outside = self.outside.load(std::sync::atomic::Ordering::SeqCst).then_some(crate::WriteError::ChangedOutside);
+        let pending = self.waits.load(std::sync::atomic::Ordering::SeqCst);
+        crate::Writing { pending, error: outside.or_else(|| self.write_error.lock().unwrap().clone().map(crate::WriteError::Failed)) }
     }
 
     fn close(&self, project: &std::path::Path) -> std::sync::mpsc::Receiver<Result<(), String>> {
@@ -1660,8 +1682,9 @@ fn nothing_is_written_saved_or_kept_while_a_version_shows() {
     let path = std::path::PathBuf::from(COMMERCE);
     let view = h.state().state.view_of(&path).cloned().unwrap();
     assert_eq!(view.zoom, 2.0);
-    let written = host.written.lock().unwrap().len();
     start_viewing(&mut h, "c1");
+    // It went over on the way to the version.
+    let written = host.written.lock().unwrap().len();
     answer_read(&mut h, &host, Ok(earlier));
     assert!(!h.state().session.as_ref().unwrap().is_dirty());
     h.run_steps(4);
