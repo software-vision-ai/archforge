@@ -796,7 +796,7 @@ str		Show the binding	Bindung zeigen
 str		Show the binding selects it, on the canvas and in Properties.	Bindung zeigen wählt sie aus, auf der Arbeitsfläche und in den Eigenschaften.
 str		Renaming {name} or changing its default is allowed: bindings follow the parameter, not its name.	{name} umzubenennen oder seinen Standardwert zu ändern ist erlaubt: Bindungen folgen dem Parameter, nicht seinem Namen.
 str		{bound} binds {name} -> {actual}. Change or remove that binding first, then remove {name}.	{bound} bindet {name} -> {actual}. Ändern oder entfernen Sie zuerst diese Bindung und entfernen Sie dann {name}.
-str		{bound} binds {name} -> {actual}. Change or remove that binding first, then remove {actual}.	{bound} bindet {name} -> {actual}. Ändern oder entfernen Sie zuerst diese Bindung und entfernen Sie dann {actual}.
+str		{bound} binds {template} with {name} -> {actual}. Change or remove that binding first, then remove {actual}.	{bound} bindet {template} mit {name} -> {actual}. Ändern oder entfernen Sie zuerst diese Bindung und entfernen Sie dann {actual}.
 str		{bound} binds {template} and takes {actual}, the default of {name}. Give {name} another default first, then remove {actual}.	{bound} bindet {template} und nimmt {actual}, den Standardwert von {name}. Geben Sie {name} zuerst einen anderen Standardwert und entfernen Sie dann {actual}.
 str		{bound} binds {template}, and {name} is its last parameter. Remove that binding first, then remove {name}.	{bound} bindet {template}, und {name} ist sein letzter Parameter. Entfernen Sie zuerst diese Bindung und entfernen Sie dann {name}.
 plural		{n} more binding uses it too.	{n} weitere Bindung verwendet ihn ebenfalls.|{n} weitere Bindungen verwenden ihn ebenfalls.

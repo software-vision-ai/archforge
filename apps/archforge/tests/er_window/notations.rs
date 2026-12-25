@@ -2054,12 +2054,12 @@ fn new_diagram_asks_the_kind_first_then_its_details_and_back_keeps_what_was_type
         h.state_mut().diagrams.new.as_mut().unwrap().name = "  ".into();
         let at = rect_of(&h, "workspace.new-diagram.create").center();
         click(&mut h, at);
-        let refused = h.state().diagrams.new.as_ref().and_then(|n| n.refused.clone()).expect("the empty name is refused");
+        let refused = h.state().diagrams.new.as_ref().and_then(|n| n.refusal().map(str::to_string)).expect("the empty name is refused");
         read_out(&h, &refused, "workspace.new-diagram.notice");
         assert_eq!(elements(&h), before, "{theme:?}: a refusal makes nothing, no schema either");
         let at = rect_of(&h, "workspace.new-diagram.back").center();
         click(&mut h, at);
-        assert!(h.state().diagrams.new.as_ref().is_some_and(|n| n.refused.is_none()));
+        assert!(h.state().diagrams.new.as_ref().is_some_and(|n| n.refusal().is_none()));
         assert!(egui_kittest::kittest::Queryable::query_by_label(&h, &refused).is_none(), "{theme:?}: no longer read out");
         // A double click on a card goes straight on, to the types, then on a type's to the details;
         // Create opens the diagram in its group.

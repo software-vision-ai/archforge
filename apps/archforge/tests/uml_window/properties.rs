@@ -1105,6 +1105,74 @@ fn the_attribute_editor_writes_its_modifiers_in_one_apply_and_cancel_or_escape_l
     }
 }
 
+/// What a form refuses under none of its fields shows whole at its foot, under its buttons, in every
+/// language and with Properties at its least width: the attribute's form and the constraint's.
+#[test]
+fn a_form_says_a_long_refusal_whole_at_its_foot() {
+    use archforge_ui_egui::i18n::{LANGUAGES, fmt, set_language, tr};
+    for lang in LANGUAGES {
+        set_language(lang.code);
+        let long = tr("There is {what} named {name} where Archforge would make a package of its own. Rename {name} first.");
+        let why = fmt(&long, &[("what", &tr("a class")), ("name", "PrimitiveTypes")]);
+        for constraint in [false, true] {
+            let (mut h, made) = modifiers_sample(ThemeKind::Light);
+            h.ctx.set_missing_glyph_policy(egui::MissingGlyphPolicy::Tofu);
+            h.state_mut().state.language = lang.code.into();
+            h.state_mut().state.panel_width = 240.0;
+            if constraint {
+                h.run();
+                let at = reached_in_properties(&mut h, "workspace.properties.constraints.add");
+                click(&mut h, at);
+                uml_of_mut(h.state_mut()).constraint.as_mut().expect("the form").refused = Some(why.clone());
+            } else {
+                edit_attribute(&mut h, &made["lines"]);
+                uml_of_mut(h.state_mut()).member.as_mut().expect("the form").refused = Some(why.clone());
+            }
+            h.run();
+            let apply = if constraint { CONSTRAINT_APPLY } else { "workspace.properties.member.apply" };
+            reached_in_properties(&mut h, apply);
+            let (at, buttons) = (format!("{}, constraint: {constraint}", lang.code), rect_of(&h, apply));
+            assert!(!super::effective::cut_short(&h).contains(&why), "{at}: cut short: {why}");
+            let said = text_boxes(&h).into_iter().find(|(t, _)| *t == why).map(|(_, r)| r).unwrap_or_else(|| panic!("{at}: {why} is not shown"));
+            assert!(said.top() >= buttons.bottom() && said.right() <= buttons.right() + 1.0, "{at}: {said:?} under {buttons:?}");
+        }
+    }
+    set_language("en");
+}
+
+/// A property's flags stand in two columns where each label fits its half, else one below the other,
+/// so that no label runs into the box beside it: an attribute's and an association end's, in every
+/// language and at Properties' least and usual width.
+#[test]
+fn a_property_s_flags_never_run_into_one_another() {
+    use archforge_ui_egui::i18n::{LANGUAGES, set_language};
+    let (mut attribute, made) = modifiers_sample(ThemeKind::Light);
+    edit_attribute(&mut attribute, &made["lines"]);
+    let mut stacked = Vec::new();
+    for (mut h, form) in [(attribute, "member"), (both_modifiers_open(ThemeKind::Light, &[]), "end.0")] {
+        h.ctx.set_missing_glyph_policy(egui::MissingGlyphPolicy::Tofu);
+        for (lang, width) in LANGUAGES.iter().flat_map(|l| [(l.code, 240.0), (l.code, 280.0)]) {
+            h.state_mut().state.language = lang.into();
+            h.state_mut().state.panel_width = width;
+            h.run();
+            let field = rect_of(&h, &format!("workspace.properties.{form}.default"));
+            let flags = ["static", "derived", "read-only", "ordered", "unique"].map(|f| rect_of(&h, &format!("workspace.properties.{form}.{f}")));
+            for (i, flag) in flags.iter().enumerate() {
+                assert!(field.left() <= flag.left() && flag.right() <= field.right(), "{form}, {lang}, {width}: {flag:?} under {field:?}");
+                assert!(flags[i + 1..].iter().all(|f| !f.expand(2.0).intersects(*flag)), "{form}, {lang}, {width}: {flags:?}");
+            }
+            let one_column = flags.iter().all(|f| f.left() == flags[0].left());
+            assert_eq!(flags[0].top() != flags[1].top(), one_column, "{form}, {lang}, {width}: {flags:?}");
+            if one_column {
+                stacked.push((form, lang, width as i32));
+            }
+        }
+    }
+    assert!(stacked.contains(&("member", "de", 280)), "German's Schreibgeschützt needs more than its half: {stacked:?}");
+    assert!(!stacked.iter().any(|(_, lang, width)| *lang == "en" && *width == 280), "English's labels fit their halves: {stacked:?}");
+    set_language("en");
+}
+
 /// An enumeration-typed attribute picks its default among its literals; a default its type does
 /// not read is refused under the field in the user's words, the editor kept open and nothing
 /// written; a type the kept default does not fit is refused under the type, naming it; a property

@@ -68,7 +68,7 @@ fn name(h: &Harness<'static, Shell>) -> String {
 
 /// The refusal the open dialog shows.
 fn refused(h: &Harness<'static, Shell>) -> Option<String> {
-    h.state().diagrams.new.as_ref().and_then(|n| n.refused.clone())
+    h.state().diagrams.new.as_ref().and_then(|n| n.refusal().map(str::to_string))
 }
 
 /// How many diagrams the model holds.
@@ -467,6 +467,47 @@ fn a_refusal_shows_whole_in_every_language() {
         }
     }
     set_language("en");
+}
+
+/// A refusal longer than the window has room for, in a small window drawn large, leaves the buttons in
+/// it: it is cut, and a screen reader and its tooltip say it whole.
+#[test]
+fn a_refusal_leaves_the_buttons_in_a_small_window() {
+    // The longest name an element takes.
+    let long: String = "Order management and fulfilment of every branch ".chars().cycle().take(127).chain(['s']).collect();
+    // The smallest window at a zoom of 100, 150 and 200 percent.
+    for size in [egui::vec2(640.0, 400.0), egui::vec2(427.0, 267.0), egui::vec2(320.0, 200.0)] {
+        for kind in kinds() {
+            let mut h = workspace(egui::vec2(1440.0, 900.0));
+            for cmd in ["uml.package.add", "er.schema.add"] {
+                archforge_ui_egui::testing::run(h.state_mut(), cmd, serde_json::json!({ "name": long })).unwrap();
+            }
+            open_details(&mut h, kind);
+            press(&mut h, OF);
+            let new = ids(&h).into_iter().rfind(|id| id.starts_with(&format!("{OF}."))).unwrap();
+            press(&mut h, &new);
+            h.state_mut().diagrams.new.as_mut().unwrap().name = long.clone();
+            h.run();
+            press(&mut h, CREATE);
+            h.set_size(size);
+            h.run();
+            h.run();
+            let why = refused(&h).unwrap_or_else(|| panic!("{size:?}, {kind}: refused"));
+            let notice = rect_of(&h, "workspace.new-diagram.notice");
+            let window = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
+            for id in [BACK, CANCEL, CREATE] {
+                let b = rect_of(&h, id);
+                assert!(window.contains_rect(b) && b.top() > notice.bottom(), "{size:?}, {kind}: {id} at {b:?}, under {notice:?}");
+            }
+            assert_eq!(cut_short(&h).contains(&why), size.y < 400.0, "{size:?}, {kind}: whole where there is room");
+            let said = heard(&h, "workspace.new-diagram.notice").map(|(role, words, _)| (role, words));
+            assert_eq!(said, Some((egui::accesskit::Role::Status, why.clone())), "{size:?}, {kind}: said whole");
+            h.hover_at(notice.center());
+            h.run_steps(60);
+            let shown = text_boxes(&h).iter().filter(|(t, _)| *t == why).count();
+            assert_eq!(shown, if size.y < 400.0 { 2 } else { 1 }, "{size:?}, {kind}: the tooltip says one that is cut");
+        }
+    }
 }
 
 /// No card of New diagram cuts a word of its name, its sentence or its sketch short, in any language.

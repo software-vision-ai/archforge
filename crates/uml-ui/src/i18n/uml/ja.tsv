@@ -796,7 +796,7 @@ str		Show the binding	バインディングを表示
 str		Show the binding selects it, on the canvas and in Properties.	「バインディングを表示」はバインディングそのものをキャンバスとプロパティで選択します。
 str		Renaming {name} or changing its default is allowed: bindings follow the parameter, not its name.	{name} の名前の変更や既定値の変更はできます。バインディングは名前ではなくパラメーターに従います。
 str		{bound} binds {name} -> {actual}. Change or remove that binding first, then remove {name}.	{bound} は {name} -> {actual} とバインドしています。先にそのバインディングを変更または削除してから {name} を削除してください。
-str		{bound} binds {name} -> {actual}. Change or remove that binding first, then remove {actual}.	{bound} は {name} -> {actual} とバインドしています。先にそのバインディングを変更または削除してから {actual} を削除してください。
+str		{bound} binds {template} with {name} -> {actual}. Change or remove that binding first, then remove {actual}.	{bound} は {template} を {name} -> {actual} でバインドしています。先にそのバインディングを変更または削除してから {actual} を削除してください。
 str		{bound} binds {template} and takes {actual}, the default of {name}. Give {name} another default first, then remove {actual}.	{bound} は {template} をバインドし、{name} の既定値 {actual} を使っています。先に {name} に別の既定値を設定してから {actual} を削除してください。
 str		{bound} binds {template}, and {name} is its last parameter. Remove that binding first, then remove {name}.	{bound} は {template} をバインドしており、{name} はその最後のパラメーターです。先にそのバインディングを削除してから {name} を削除してください。
 plural		{n} more binding uses it too.	ほかに {n} 件のバインディングもこれを使っています。

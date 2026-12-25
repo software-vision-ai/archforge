@@ -822,7 +822,7 @@ fn a_delete_refused_in_models_is_said_in_every_language() {
             }
             fmt(&words, args)
         };
-        let argument = "{bound} binds {name} -> {actual}. Change or remove that binding first, then remove {actual}.";
+        let argument = "{bound} binds {template} with {name} -> {actual}. Change or remove that binding first, then remove {actual}.";
         let default = "{bound} binds {template} and takes {actual}, the default of {name}. Give {name} another default first, then remove {actual}.";
         let unfit = "{bound} binds {name} -> {actual}, which would no longer fit. Change or remove that binding first.";
         let default_unfit = "{actual} is the default of {name} in {template} and would no longer fit it. Change that default first.";
@@ -837,7 +837,7 @@ fn a_delete_refused_in_models_is_said_in_every_language() {
                 &own,
                 said("The package {owner} keeps the name {name} for a built-in type.", &[("owner", "Types"), ("name", "integer")]),
             ),
-            ("an argument", &c["Order"], said(argument, &[("bound", "Orders"), ("name", "T"), ("actual", "Order")])),
+            ("an argument", &c["Order"], said(argument, &[("bound", "Orders"), ("template", "Repository"), ("name", "T"), ("actual", "Order")])),
             ("a default taken", &c["Item"], said(default, &[("bound", "Shelf"), ("template", "Store"), ("name", "E"), ("actual", "Item")])),
             ("an argument's general", &c["Dog"], said(unfit, &[("bound", "Shelter"), ("name", "A"), ("actual", "Puppy")])),
             ("a default's general", &c["Car"], said(default_unfit, &[("actual", "Taxi"), ("name", "V"), ("template", "Garage")])),

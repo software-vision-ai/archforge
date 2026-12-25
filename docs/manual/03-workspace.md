@@ -130,7 +130,8 @@ counts them.
 
 **Back** returns a step with what you typed and chose kept; choosing another kind there gives it
 that kind's schema or package, and its first type; a name you typed stays. Where a name cannot be
-used, the dialog says why, and the words go as soon as you change the name. In the open list of
+used, the dialog says why, and the words go as soon as you change the name or what the diagram is
+of. Enter, Space and Escape do the same however long you hold them down. In the open list of
 schemas or packages, Tab and the up and down arrows go through the rows and Escape closes it.
 **Cancel**, or Escape, closes the dialog and makes nothing: nothing is made until **Create**. A
 group's **+** in **Diagrams** has chosen the kind already, so it opens on the type for a UML

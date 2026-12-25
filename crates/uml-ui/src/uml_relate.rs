@@ -1894,14 +1894,14 @@ fn end_modifiers(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y: f
     };
     y += 17.0 + FIELD + 10.0;
     y = under(&paint, y, &["default"]);
-    check_cx(cx, ui, p, pos2(left, y), &format!("{key}.static"), &tr("Static"), &mut m.is_static);
-    check_cx(cx, ui, p, pos2(right, y), &format!("{key}.derived"), &tr("Derived"), &mut m.derived);
-    y += 26.0;
-    check_cx(cx, ui, p, pos2(left, y), &format!("{key}.read-only"), &tr("Read only"), &mut m.read_only);
-    check_cx(cx, ui, p, pos2(right, y), &format!("{key}.ordered"), &tr("Ordered"), &mut m.ordered);
-    y += 26.0;
-    check_cx(cx, ui, p, pos2(left, y), &format!("{key}.unique"), &tr("Unique"), &mut m.unique);
-    y += 16.0 + 16.0;
+    let flags = [
+        ("static", tr("Static"), &mut m.is_static),
+        ("derived", tr("Derived"), &mut m.derived),
+        ("read-only", tr("Read only"), &mut m.read_only),
+        ("ordered", tr("Ordered"), &mut m.ordered),
+        ("unique", tr("Unique"), &mut m.unique),
+    ];
+    y = crate::uml_panel::property_flags(cx, ui, p, pos2(left, y), width, &key, flags) + 6.0;
     let shown = |ids: &[Uuid]| match cx.session.as_ref() {
         Some(s) if !ids.is_empty() => {
             ids.iter().filter_map(|u| s.doc().by_uuid(*u)).map(|o| archforge_core::name_of(s.doc(), o)).collect::<Vec<_>>().join(", ")

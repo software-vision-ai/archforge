@@ -149,7 +149,7 @@ fn a_new_diagram_refused_by_its_schema_says_why_in_plain_words() {
         h.run();
         let at = rect_of(&h, "workspace.new-diagram.create").center();
         click(&mut h, at);
-        let refused = h.state().diagrams.new.as_ref().and_then(|n| n.refused.clone()).expect("a second schema named Shop is refused");
+        let refused = h.state().diagrams.new.as_ref().and_then(|n| n.refusal().map(str::to_string)).expect("a second schema named Shop is refused");
         assert!(refused.starts_with("There is a schema named Shop") && !refused.contains("er."), "{theme:?}: {refused}");
         read_out(&h, &refused, "workspace.new-diagram.notice");
     }

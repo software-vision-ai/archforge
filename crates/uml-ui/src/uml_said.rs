@@ -696,8 +696,8 @@ fn template_said(uis: &[&'static dyn NotationUi], reason: &Reason) -> Option<Str
             &[("actual", &p.argument), ("name", &p.name), ("template", &p.template)],
         ),
         Reason::ArgumentInUse(p) => fmt(
-            &tr("{bound} binds {name} -> {actual}. Change or remove that binding first, then remove {actual}."),
-            &[("bound", &p.bound), ("name", &p.name), ("actual", &p.argument)],
+            &tr("{bound} binds {template} with {name} -> {actual}. Change or remove that binding first, then remove {actual}."),
+            &[("bound", &p.bound), ("template", &p.template), ("name", &p.name), ("actual", &p.argument)],
         ),
         Reason::DefaultInUse(p) => {
             #[rustfmt::skip]
@@ -814,13 +814,17 @@ fn conflicting_stereotype() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use archforge_shell_api::i18n::{LANGUAGES, set_language};
+    use archforge_shell_api::i18n::{LANGUAGES, register, set_language};
+    use archforge_shell_api::notation_ui::NotationUi;
 
     /// Only a UML structure diagram can be a package's default (AR-991), so where one is missing,
     /// or has to be made first, every text says that kind of diagram by its name in every language:
-    /// a package may have a use case diagram already, and another one would not help.
+    /// a package may have a use case diagram already, and another one would not help. A language
+    /// that has no words of its own for one gives the English text, which fails here too.
     #[test]
     fn a_missing_default_names_the_kind_of_diagram_that_can_be_one() {
+        assert_eq!(register(crate::uml_ui::UmlUi.catalogues()), Ok(()));
+        let mut english: Vec<String> = Vec::new();
         let (package, parent, diagram): (Box<str>, Box<str>, Box<str>) = ("Sales".into(), "Shop".into(), "Orders".into());
         for lang in LANGUAGES {
             set_language(lang.code);
@@ -840,6 +844,14 @@ mod tests {
             texts.push(tr("{package} has no UML structure diagram of its own to choose. Create one for it first."));
             for text in &texts {
                 assert!(text.to_lowercase().contains(&kind), "{}: {text:?} does not say {kind:?}", lang.code);
+            }
+            if lang.code == "en" {
+                english = texts;
+            } else {
+                assert_eq!(texts.len(), english.len(), "English is the first of the languages");
+                for (text, english) in texts.iter().zip(&english) {
+                    assert_ne!(text, english, "{}: said in English", lang.code);
+                }
             }
         }
         set_language("en");

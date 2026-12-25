@@ -796,7 +796,7 @@ str		Show the binding	Afficher la liaison
 str		Show the binding selects it, on the canvas and in Properties.	Afficher la liaison la sélectionne, sur le canevas et dans les Propriétés.
 str		Renaming {name} or changing its default is allowed: bindings follow the parameter, not its name.	Renommer {name} ou changer sa valeur par défaut est permis : les liaisons suivent le paramètre, pas son nom.
 str		{bound} binds {name} -> {actual}. Change or remove that binding first, then remove {name}.	{bound} lie {name} -> {actual}. Modifiez ou supprimez d’abord cette liaison, puis supprimez {name}.
-str		{bound} binds {name} -> {actual}. Change or remove that binding first, then remove {actual}.	{bound} lie {name} -> {actual}. Modifiez ou supprimez d’abord cette liaison, puis supprimez {actual}.
+str		{bound} binds {template} with {name} -> {actual}. Change or remove that binding first, then remove {actual}.	{bound} lie {template} avec {name} -> {actual}. Modifiez ou supprimez d’abord cette liaison, puis supprimez {actual}.
 str		{bound} binds {template} and takes {actual}, the default of {name}. Give {name} another default first, then remove {actual}.	{bound} lie {template} et prend {actual}, la valeur par défaut de {name}. Donnez d’abord une autre valeur par défaut à {name}, puis supprimez {actual}.
 str		{bound} binds {template}, and {name} is its last parameter. Remove that binding first, then remove {name}.	{bound} lie {template}, et {name} est son dernier paramètre. Supprimez d’abord cette liaison, puis supprimez {name}.
 plural		{n} more binding uses it too.	{n} autre liaison l’utilise aussi.|{n} autres liaisons l’utilisent aussi.

@@ -358,12 +358,7 @@ fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32, k: usiz
         icon_button_cx(cx, ui, p, at(inner - 2.0 * FIELD - 8.0, cy), &format!("{key}.cancel"), &icons::CLOSE, p.text_secondary, None, "Cancel");
     let apply = icon_button_cx(cx, ui, p, at(inner - FIELD, cy), &format!("{key}.apply"), &icons::TICK, p.on_accent, Some(p.accent_fill), "Apply");
     cy += FIELD + 12.0;
-    if let Some(why) = edit.refused.as_ref().filter(|_| edit.refused_at.is_none()) {
-        let g = ux::galley_rows(&paint, why, types::CAPTION, p.amber, Some(inner), 4);
-        let h = g.size().y;
-        paint.galley(at(0.0, cy - 4.0), g, p.amber.into());
-        cy += h + 8.0;
-    }
+    cy += crate::uml_panel::refusal_at_foot(&paint, p, at(0.0, cy), inner, edit.refused.as_deref().filter(|_| edit.refused_at.is_none()));
     let card = Rect::from_min_size(pos2(left, y), vec2(width, cy));
     paint.set(background, egui::Shape::rect_filled(card, 8.0, p.surface));
     paint.rect_stroke(card, 8.0, Stroke::new(1.0, p.accent), StrokeKind::Inside);

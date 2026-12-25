@@ -62,7 +62,10 @@ package.
   held down on a card stops at the details with nothing made. Tab, then Enter, from the name opens
   the Context list (`workspace.new-diagram.schema.0` is drawn) and makes nothing; Tab and Enter there
   pick a row, however often Tab is pressed, and never reach Create. A refusal goes with the next
-  letter typed into the name (`workspace.new-diagram.notice` is drawn no longer).
+  letter typed into the name, however it is typed, and with another Context
+  (`workspace.new-diagram.notice` is drawn no longer). Enter, Space and Escape held down do what one
+  press does: Enter on a row of the list picks it and leaves the list closed, Escape in the list
+  closes only the list, Space on a group's `+` types nothing into the name.
 - The group (UC-4): click `workspace.explorers.diagrams`; `ui.inspect` lists
   `workspace.diagrams.group.uml.use-case`, its `.add` and a row for each diagram. Close the
   diagram's tab (`workspace.tabs.<id>.close`) and click its row (`workspace.diagrams.row.<id>`): it

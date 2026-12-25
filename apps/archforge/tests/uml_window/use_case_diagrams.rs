@@ -267,7 +267,7 @@ fn a_new_package_is_made_with_its_use_case_diagram_in_one_undo_step() {
     type_name(&mut h, "Sales");
     let before = (held(&h), h.state().session.as_ref().unwrap().revision());
     press(&mut h, "workspace.new-diagram.create");
-    assert!(h.state().diagrams.new.as_ref().is_some_and(|n| n.refused.is_some()), "a package named Sales is there already");
+    assert!(h.state().diagrams.new.as_ref().is_some_and(|n| n.refusal().is_some()), "a package named Sales is there already");
     assert_eq!((held(&h), h.state().session.as_ref().unwrap().revision()), before, "nothing left behind");
     type_name(&mut h, "Support");
     press(&mut h, "workspace.new-diagram.create");
@@ -541,7 +541,7 @@ fn a_name_refused_by_enter_is_typed_and_created_without_the_mouse() {
         key(&mut h, egui::Key::A, egui::Modifiers::COMMAND);
         key(&mut h, egui::Key::Backspace, egui::Modifiers::NONE);
         key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
-        assert_eq!(h.state().diagrams.new.as_ref().and_then(|n| n.refused.as_deref()), Some("Name the diagram"), "{kind}");
+        assert_eq!(h.state().diagrams.new.as_ref().and_then(|n| n.refusal()), Some("Name the diagram"), "{kind}");
         h.event(egui::Event::Text("Goals".into()));
         h.run();
         key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);

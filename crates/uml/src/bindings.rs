@@ -377,15 +377,14 @@ fn arguments(store: &Store, template: Obj, given: &Map<String, Json>) -> Result<
         let by_id = params.iter().find(|p| uuid_of(store, **p).is_ok_and(|u| u == *key));
         let by_name = || params.iter().find(|p| archforge_mof::same_name(&templates::parameter_name(store, **p), key));
         let p = by_id.or_else(by_name).copied().ok_or_else(|| {
-            // A parameter that went while a screen's binding was open is said as gone.
-            if archforge_mof::Uuid::parse(key).is_some_and(|id| store.by_uuid(id).is_none_or(|o| !store.is_alive(o))) {
-                return no_element("arguments", key);
-            }
             let names: Vec<String> = params.iter().map(|p| templates::parameter_name(store, *p)).collect();
-            refuse_unseen(
+            let refused = refuse_unseen(
                 "arguments",
                 format!("{} has no template parameter {:?}; its parameters are {}", name_of(store, template), short(key), names.join(", ")),
-            )
+            );
+            // A parameter that went while a screen's binding was open is said there as gone.
+            let gone = archforge_mof::Uuid::parse(key).is_some_and(|id| store.by_uuid(id).is_none_or(|o| !store.is_alive(o)));
+            if gone { refused.because(Reason::NoElement { id: short(key) }) } else { refused }
         })?;
         if out.iter().any(|(q, _)| *q == p) {
             return Err(refuse_unseen(

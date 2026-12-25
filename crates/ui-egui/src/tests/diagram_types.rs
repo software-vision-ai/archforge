@@ -227,7 +227,7 @@ fn enter_on_a_plus_only_opens_new_diagram() {
             h.event(enter(false, false));
             h.run();
             // The engine refuses the kind without types, so an answered step shows as a refusal.
-            assert_eq!(h.state().diagrams.new.as_ref().unwrap().refused, None, "{theme:?}: {plus} asked for nothing");
+            assert_eq!(h.state().diagrams.new.as_ref().unwrap().refusal(), None, "{theme:?}: {plus} asked for nothing");
             assert_eq!(h.state().session.as_ref().unwrap().token(), made, "{theme:?}: {plus} made nothing");
             if at == crate::diagrams::Step::Kind {
                 key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
@@ -257,7 +257,7 @@ fn enter_in_the_name_field_makes_the_diagram() {
         key(&mut h, egui::Key::Backspace, egui::Modifiers::NONE);
         key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
         h.run();
-        let refused = h.state().diagrams.new.as_ref().and_then(|n| n.refused.clone());
+        let refused = h.state().diagrams.new.as_ref().and_then(|n| n.refusal().map(str::to_string));
         assert!(refused.is_some() && focused_on(&h, name), "{theme:?}: without a name it is refused, and can be typed");
         h.event(egui::Event::Text("Typed".into()));
         h.run();

@@ -1382,10 +1382,7 @@ fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) -> f32 
         "Apply",
     );
     cy += FIELD + 12.0;
-    if let Some(why) = edit.refused.as_ref().filter(|_| edit.refused_at.is_none()) {
-        let g = ux::text(&paint, at(0.0, cy - 4.0), why, types::CAPTION, p.amber, Some(inner));
-        cy += g.height() + 8.0;
-    }
+    cy += refusal_at_foot(&paint, p, at(0.0, cy), inner, edit.refused.as_deref().filter(|_| edit.refused_at.is_none()));
     let card = Rect::from_min_size(pos2(left, y), vec2(width, cy));
     paint.set(background, egui::Shape::rect_filled(card, 8.0, p.surface));
     paint.rect_stroke(card, 8.0, Stroke::new(1.0, p.accent), StrokeKind::Inside);
@@ -1507,6 +1504,16 @@ pub fn member_leaf_refusal(store: &Store, edit: &MemberEdit, leaf: bool) -> Opti
     (!by.is_empty()).then(|| leaf_refusal(&by))
 }
 
+/// The refusal of a form that sits under none of its fields, whole, at the form's foot: under its
+/// buttons at `at`, `width` wide. Gives its height, nothing when there is none.
+pub(crate) fn refusal_at_foot(paint: &egui::Painter, p: &Palette, at: egui::Pos2, width: f32, refused: Option<&str>) -> f32 {
+    let Some(why) = refused else { return 0.0 };
+    let said = ux::galley_rows(paint, why, types::CAPTION, p.amber, Some(width), usize::MAX);
+    let height = said.size().y + 8.0;
+    paint.galley(at - vec2(0.0, 4.0), said, p.amber.into());
+    height
+}
+
 /// The refusal of `edit` when it sits under one of `fields`, wrapped under the field at `at`;
 /// gives the y under it.
 fn refusal_under(paint: &egui::Painter, p: &Palette, at: egui::Pos2, width: f32, edit: &MemberEdit, fields: &[&str]) -> f32 {
@@ -1578,16 +1585,15 @@ fn modifiers(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, at: egui::Pos2, width
     };
     y += row;
     y = refusal_under(&paint, p, pos2(at.x, y), width, edit, &["default"]);
-    // The flags in two columns, Static first as before.
     let right = at.x + half + 8.0;
-    check_cx(cx, ui, p, pos2(at.x, y), "workspace.properties.member.static", &tr("Static"), &mut edit.is_static);
-    check_cx(cx, ui, p, pos2(right, y), "workspace.properties.member.derived", &tr("Derived"), &mut edit.derived);
-    y += 26.0;
-    check_cx(cx, ui, p, pos2(at.x, y), "workspace.properties.member.read-only", &tr("Read only"), &mut edit.read_only);
-    check_cx(cx, ui, p, pos2(right, y), "workspace.properties.member.ordered", &tr("Ordered"), &mut edit.ordered);
-    y += 26.0;
-    check_cx(cx, ui, p, pos2(at.x, y), "workspace.properties.member.unique", &tr("Unique"), &mut edit.unique);
-    y += 26.0;
+    let flags = [
+        ("static", tr("Static"), &mut edit.is_static),
+        ("derived", tr("Derived"), &mut edit.derived),
+        ("read-only", tr("Read only"), &mut edit.read_only),
+        ("ordered", tr("Ordered"), &mut edit.ordered),
+        ("unique", tr("Unique"), &mut edit.unique),
+    ];
+    y = property_flags(cx, ui, p, pos2(at.x, y), width, "workspace.properties.member", flags);
     y = member_leaf(cx, ui, p, pos2(at.x, y), width, edit) + 4.0;
     // Subsets and Redefines.
     let (subsets_shown, redefines_shown) = match cx.session.as_ref() {
@@ -1627,6 +1633,33 @@ fn modifiers(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, at: egui::Pos2, width
     let name = edit.name.clone();
     Drawn { height: y - at.y + 4.0, enter, menus: ModifierMenus { default, subsets: (subsets, targets), redefines, name } }
 }
+
+/// A property's flags from `at`, `width` wide, each with the end of its id after `key`, its label and
+/// whether it is on: in two columns, read across, or one below the other where the language has a label
+/// too long for its half, which would else run into the box beside it. Gives the y under them.
+pub(crate) fn property_flags(
+    cx: &mut Ctx,
+    ui: &egui::Ui,
+    p: &Palette,
+    at: egui::Pos2,
+    width: f32,
+    key: &str,
+    flags: [(&str, String, &mut bool); 5],
+) -> f32 {
+    let half = ((width - 8.0) / 2.0).max(0.0);
+    let fits = |label: &String| CHECK_LABEL + ux::galley(ui.painter(), label, types::SMALL, p.text, None).size().x <= half;
+    let columns = if flags.iter().all(|(_, label, _)| fits(label)) { 2 } else { 1 };
+    let rows = flags.len().div_ceil(columns);
+    for (i, (id, label, on)) in flags.into_iter().enumerate() {
+        let place = vec2((i % columns) as f32 * (half + 8.0), (i / columns) as f32 * CHECK_ROW);
+        check_cx(cx, ui, p, at + place, &format!("{key}.{id}"), &label, on);
+    }
+    at.y + rows as f32 * CHECK_ROW
+}
+
+/// How far from a check box its label begins, and from one row of boxes the next.
+const CHECK_LABEL: f32 = 24.0;
+const CHECK_ROW: f32 = 26.0;
 
 /// The names of the properties `ids` names, joined, or None when it names none.
 fn chosen_names(store: &Store, ids: &[Uuid]) -> String {

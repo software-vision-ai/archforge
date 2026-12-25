@@ -6,6 +6,8 @@
 
 use super::*;
 
+mod keys;
+
 /// An outline of a package in the shell, of the diagram kind given: the fake notation's, or one its
 /// model does not know, whose diagrams are refused.
 struct OutlineKind(&'static str);
@@ -186,7 +188,7 @@ fn a_refused_create_leaves_nothing_behind() {
         pick_owner(&mut h, 1);
         type_name(&mut h, typed);
         click_id(&mut h, "workspace.new-diagram.create");
-        let refused = h.state().diagrams.new.as_ref().and_then(|n| n.refused.clone()).expect("refused, and the dialog stays");
+        let refused = h.state().diagrams.new.as_ref().and_then(|n| n.refusal().map(str::to_string)).expect("refused, and the dialog stays");
         assert!(refused.contains(why), "{refused}");
         assert_eq!(state(&h), before, "{typed}: nothing made");
         assert_eq!(name(&h), typed, "the name kept");
@@ -310,7 +312,7 @@ fn a_kind_without_the_hooks_keeps_its_dialog() {
     pick_owner(&mut h, 2);
     assert_eq!(name(&h), "Sales", "for a new package too");
     click_id(&mut h, "workspace.new-diagram.create");
-    let refused = h.state().diagrams.new.as_ref().and_then(|n| n.refused.clone());
+    let refused = h.state().diagrams.new.as_ref().and_then(|n| n.refusal().map(str::to_string));
     assert_eq!(refused.as_deref(), Some("the sketch makes no package"), "asked through add_owner");
     pick_owner(&mut h, 1);
     click_id(&mut h, "workspace.new-diagram.create");
@@ -384,7 +386,7 @@ fn after_a_refused_create_the_name_has_the_keyboard() {
             type_name(&mut h, typed);
             ask(&mut h);
             let edit = h.state().diagrams.new.clone().unwrap_or_else(|| panic!("{how}, {typed:?}: the dialog stays"));
-            assert!(edit.refused.as_ref().is_some_and(|r| r.contains(why)), "{how}, {typed:?}: {:?}", edit.refused);
+            assert!(edit.refusal().is_some_and(|r| r.contains(why)), "{how}, {typed:?}: {:?}", edit.refused);
             assert_eq!(edit.menu, None, "{how}, {typed:?}: no menu over the refusal");
             assert!(has_keyboard(&h, "workspace.new-diagram.name"), "{how}, {typed:?}");
             h.event(egui::Event::Text("!".into()));
@@ -434,7 +436,7 @@ fn enter_held_or_repeated_makes_one_diagram() {
     let mut h = with_packages(ThemeKind::Light, OUTLINE_THEN_SKETCH, &["Sales"]);
     click_id(&mut h, "workspace.tabs.add");
     hold(&mut h);
-    assert_eq!(h.state().diagrams.new.as_ref().map(|n| (n.step, n.refused.clone())), Some((crate::diagrams::Step::Details, None)));
+    assert_eq!(h.state().diagrams.new.as_ref().map(|n| (n.step, n.refusal())), Some((crate::diagrams::Step::Details, None)));
     assert!(has_keyboard(&h, "workspace.new-diagram.name"));
     assert_eq!(made(&h), names(&["Sales"], &[]), "nothing made unread");
     h.key_up(egui::Key::Enter);
@@ -457,7 +459,7 @@ fn enter_held_or_repeated_makes_one_diagram() {
     to_details(&mut h);
     type_name(&mut h, "");
     hold(&mut h);
-    assert_eq!(h.state().diagrams.new.as_ref().and_then(|n| n.refused.clone()).as_deref(), Some("Name the diagram"));
+    assert_eq!(h.state().diagrams.new.as_ref().and_then(|n| n.refusal().map(str::to_string)).as_deref(), Some("Name the diagram"));
     assert!(has_keyboard(&h, "workspace.new-diagram.name"));
     assert_eq!(made(&h), names(&["Sales"], &[]));
 }
