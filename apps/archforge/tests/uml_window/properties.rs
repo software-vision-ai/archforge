@@ -1220,7 +1220,7 @@ fn the_panel_scrolls_to_the_end_of_its_words_for_every_element_and_form() {
     fn out_of_reach(h: &mut Harness<'static, Shell>) -> Vec<String> {
         h.state_mut().panels.scroll = f32::MAX;
         h.run();
-        let Some(body) = h.state().panels.body else { return Vec::new() };
+        let body = h.state().panels.body.expect("Properties shows");
         let cut = |drawn: &egui::epaint::ClippedShape| {
             let egui::Shape::Text(text) = &drawn.shape else { return None };
             let foot = text.pos.y + text.galley.size().y;
@@ -1243,6 +1243,13 @@ fn the_panel_scrolls_to_the_end_of_its_words_for_every_element_and_form() {
             }
             at += 100.0;
         }
+    }
+    /// Whether a + of the element `id` has done its work: a form or a menu is open, the page of what it
+    /// made at once shows, or an association's new end waits for its class on the canvas.
+    fn opened_something(h: &Harness<'static, Shell>, id: &str) -> bool {
+        let (panels, session) = (&h.state().panels, h.state().session.as_ref().unwrap());
+        let made = session.view().selection.first().is_some_and(|o| session.doc().uuid(*o).is_ok_and(|shown| shown.to_string() != id));
+        panels.open_editors.iter().any(|(_, open)| open.is_some()) || panels.menu.is_some() || made || uml_of(h.state()).nary.is_some()
     }
     let samples: [fn() -> Harness<'static, Shell>; 9] = [
         || {
@@ -1299,7 +1306,11 @@ fn the_panel_scrolls_to_the_end_of_its_words_for_every_element_and_form() {
                 select(&mut h, &[]);
                 select(&mut h, &[&id]);
                 let at = reached_in_properties(&mut h, &add);
+                let before = opened_something(&h, &id);
                 click(&mut h, at);
+                if before || !opened_something(&h, &id) {
+                    wrong.push(format!("{lang}, {kind:?}, {add}: opens nothing, or something was open before: {before}"));
+                }
                 wrong.extend(out_of_reach(&mut h).into_iter().map(|cut| format!("{lang}, {kind:?}, {add}: {cut}")));
                 key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
             }

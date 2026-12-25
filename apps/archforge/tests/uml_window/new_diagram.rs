@@ -56,6 +56,13 @@ fn details(kind: &str) -> Harness<'static, Shell> {
     h
 }
 
+/// The id of the package `name`.
+fn package_named(h: &Harness<'static, Shell>, name: &str) -> String {
+    let st = h.state().session.as_ref().unwrap().doc();
+    let package = |o: &archforge_mof::Obj| st.class_of(*o).ok() == Some(archforge_uml::PACKAGE) && archforge_core::name_of(st, *o) == name;
+    st.uuid(st.alive().find(package).unwrap()).unwrap().to_string()
+}
+
 /// The step the dialog is at; none when it is closed.
 fn step(h: &Harness<'static, Shell>) -> Option<Step> {
     h.state().diagrams.new.as_ref().map(|n| n.step)
@@ -435,6 +442,94 @@ fn the_name_has_the_keyboard_whichever_way_the_details_open() {
                 }
             }
         }
+    }
+}
+
+/// What is typed goes on at the end of the name, whatever put that name there: another package, a new
+/// one, longer or shorter, chosen by the mouse or by keys, with the name emptied or refused before;
+/// Back and Continue; another kind; and another opening of the dialog.
+#[test]
+fn what_is_typed_goes_on_at_the_end_of_a_name_the_dialog_changed() {
+    let start = |kind: &str| {
+        let mut h = workspace(egui::vec2(1440.0, 900.0));
+        archforge_ui_egui::testing::run(h.state_mut(), "uml.package.add", serde_json::json!({ "name": "HR" })).unwrap();
+        let sales = package_named(&h, "Sales");
+        archforge_ui_egui::testing::run(h.state_mut(), "view.select", serde_json::json!({ "ids": [sales] })).unwrap();
+        h.run();
+        open_details(&mut h, kind);
+        h
+    };
+    let goes_on = |h: &mut Harness<'static, Shell>, at: &str| {
+        assert_eq!((step(h), keyboard(h).as_deref()), (Some(Step::Details), Some(NAME)), "{at}");
+        let given = name(h);
+        for typed in [" ", "2"] {
+            h.event(Event::Text(typed.into()));
+            h.step();
+        }
+        assert_eq!(name(h), format!("{given} 2"), "{at}");
+    };
+    let to_details = |h: &mut Harness<'static, Shell>| {
+        while step(h) != Some(Step::Details) {
+            press(h, CONTINUE);
+        }
+    };
+    for kind in kinds() {
+        let mut h = start(kind);
+        press(&mut h, OF);
+        let rows = ids(&h).iter().filter(|id| id.starts_with(&format!("{OF}."))).count();
+        let mut given = std::collections::BTreeSet::new();
+        for (row, before) in (0..rows).flat_map(|row| ["nothing", "the name emptied", "a refusal"].map(|before| (row, before))) {
+            for by_key in [true, false] {
+                let mut h = start(kind);
+                let at = format!("{kind}, row {row}, after {before}, by key: {by_key}");
+                if before != "nothing" {
+                    key(&mut h, Key::A, Modifiers::COMMAND);
+                    key(&mut h, Key::Backspace, Modifiers::NONE);
+                }
+                if before == "a refusal" {
+                    key(&mut h, Key::Enter, Modifiers::NONE);
+                    assert!(refused(&h).is_some(), "{at}");
+                    goes_on(&mut h, &at);
+                    key(&mut h, Key::A, Modifiers::COMMAND);
+                    key(&mut h, Key::Backspace, Modifiers::NONE);
+                }
+                if by_key {
+                    key(&mut h, Key::Tab, Modifiers::NONE);
+                    key(&mut h, Key::Enter, Modifiers::NONE);
+                    for _ in 0..=row {
+                        key(&mut h, Key::ArrowDown, Modifiers::NONE);
+                    }
+                    key(&mut h, Key::Enter, Modifiers::NONE);
+                    key(&mut h, Key::Tab, SHIFT);
+                } else {
+                    press(&mut h, OF);
+                    press(&mut h, &format!("{OF}.{row}"));
+                    press(&mut h, BACK);
+                    to_details(&mut h);
+                }
+                given.insert(name(&h));
+                goes_on(&mut h, &at);
+            }
+        }
+        if kind == archforge_uml::USE_CASE_DIAGRAM {
+            assert!(["Billing", "HR", "Sales"].iter().all(|n| given.contains(*n)) && given.len() == rows, "{given:?}");
+        }
+        for other in kinds() {
+            let mut h = start(kind);
+            while step(&h) != Some(Step::Kind) {
+                press(&mut h, BACK);
+            }
+            press(&mut h, &format!("workspace.new-diagram.type.{other}"));
+            to_details(&mut h);
+            goes_on(&mut h, &format!("{kind}, then {other}"));
+        }
+        let mut h = start(kind);
+        key(&mut h, Key::Home, Modifiers::NONE);
+        key(&mut h, Key::Escape, Modifiers::NONE);
+        let billing = package_named(&h, "Billing");
+        archforge_ui_egui::testing::run(h.state_mut(), "view.select", serde_json::json!({ "ids": [billing] })).unwrap();
+        open_details(&mut h, kind);
+        goes_on(&mut h, &format!("{kind}, opened again"));
     }
 }
 

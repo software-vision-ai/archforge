@@ -154,12 +154,22 @@ impl NewDiagram {
         !self.name.trim().is_empty() && self.given.as_ref() != Some(&self.name)
     }
 
-    /// Names the diagram `name`, asked for only while the user has typed none.
-    fn give_name(&mut self, name: impl FnOnce() -> String) {
-        if !self.name_typed() {
-            self.name = name();
-            self.given = Some(self.name.clone());
+    /// Names the diagram `name`, asked for only while the user has typed none. The field forgets where
+    /// its cursor was in the name before, and so has it at the end of this one, as when the dialog opens.
+    fn give_name(&mut self, ctx: &egui::Context, name: impl FnOnce() -> String) {
+        if self.name_typed() {
+            return;
         }
+        let name = name();
+        let field = widgets::egui_id(NAME);
+        if name != self.name
+            && let Some(mut state) = egui::text_edit::TextEditState::load(ctx, field)
+        {
+            state.cursor.set_char_range(None);
+            state.store(ctx, field);
+        }
+        self.given = Some(name.clone());
+        self.name = name;
     }
 }
 
@@ -1003,9 +1013,9 @@ fn row_menu(shell: &mut Shell, ui: &egui::Ui, p: &Palette) {
 // - The name. It is the dialog's to give until the user types one, and again once the field is
 //   emptied ([`NewDiagram::give_name`]): a name typed is never replaced, whatever it says and
 //   whichever kind is chosen, and one given always is, by the kind chosen next and, for a kind whose
-//   name follows it, by what the diagram is of. A key that changes nothing types nothing, nor does a
-//   composition called off ([`typed_in`]). Its undo goes back to what the dialog opened with, and
-//   goes with the dialog.
+//   name follows it, by what the diagram is of. What is typed next goes on at the end of the name
+//   given. A key that changes nothing types nothing, nor does a composition called off ([`typed_in`]).
+//   Its undo goes back to what the dialog opened with, and goes with the dialog.
 // - A refusal. It belongs to what was refused and is shown while the dialog wants just that
 //   ([`NewDiagram::refusal`]), until Back leaves the details.
 // - The menu of what the diagram is of. A pick, Escape, a press elsewhere and a second press of its
@@ -1400,7 +1410,7 @@ fn kind_step(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, paint: &egui::Pa
     let at = kinds.iter().position(|k| k.kind() == chosen).unwrap_or(0);
     let asked = cards_step(shell, ui, p, paint, window, (&step_title(shell), &step), &cards, at, false);
     if let Some(k) = asked.pick.and_then(|i| kinds.get(i)) {
-        choose_kind(shell, k.kind());
+        choose_kind(shell, ui.ctx(), k.kind());
     }
     if asked.cancel {
         shell.diagrams.new = None;
@@ -1445,7 +1455,7 @@ fn type_step(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, paint: &egui::Pa
 /// first element, or, for a kind whose name follows what the diagram is of, of the one the
 /// selection says, as when the dialog opens; and the dialog names it anew, unless the user typed a
 /// name.
-fn choose_kind(shell: &mut Shell, kind: &'static str) {
+fn choose_kind(shell: &mut Shell, ctx: &egui::Context, kind: &'static str) {
     let Some(picked) = kind_named(shell, kind) else { return };
     let Some(store) = shell.session.as_ref().map(|s| s.doc()) else { return };
     let Some(edit) = shell.diagrams.new.as_mut() else { return };
@@ -1458,7 +1468,7 @@ fn choose_kind(shell: &mut Shell, kind: &'static str) {
     edit.kind = kind;
     edit.ty = default_type(picked);
     edit.owner = owner.and_then(|o| store.uuid(o).ok());
-    edit.give_name(|| given_name(store, picked, owner));
+    edit.give_name(ctx, || given_name(store, picked, owner));
 }
 
 /// Goes on from the kinds: to the kind's types where it has them, else to its details.
@@ -1584,7 +1594,7 @@ fn details_step(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, paint: &egui:
                 edit.owner = owner;
                 if kind.name_follows_owner() {
                     let store = session.doc();
-                    edit.give_name(|| given_name(store, kind, owner.and_then(|id| store.by_uuid(id))));
+                    edit.give_name(ui.ctx(), || given_name(store, kind, owner.and_then(|id| store.by_uuid(id))));
                 }
             }
         }

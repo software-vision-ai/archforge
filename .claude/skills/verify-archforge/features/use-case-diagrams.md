@@ -50,7 +50,8 @@ package.
     `$V app engine.redo '{}'` once: both are back.
 - The suggested name (UC-2), with packages `Sales` and `Billing` added through `uml.package.add`:
   open the details as above; click `workspace.new-diagram.schema`, then `.schema.1` and, opened
-  again, `.schema.2`: Name reads `Sales`, then `Billing`. Click `workspace.new-diagram.name`,
+  again, `.schema.2`: Name reads `Sales`, then `Billing`. Press Shift+Tab and type ` 2`: Name reads
+  `Billing 2`. Click `workspace.new-diagram.name`,
   `app_type` `Goals` (mode replace) and pick `.schema.1`: Name still reads `Goals`. Click
   `workspace.new-diagram.back`, then Continue: both are as they were.
 - A new package (UC-3): pick the last row of Context, "New package", type `Support` and click
@@ -59,8 +60,9 @@ package.
   `document.inspect` gives the revision it had before.
 - A refused Enter (UC-3), the same for the other two kinds: empty Name, press Enter ("Name the
   diagram"), then `app_type` `Goals` without a click: Name reads `Goals`, and Enter creates. Name has
-  the keyboard whichever way the details open: click a group's `+` with the mouse and type at once, and
-  after a fresh launch press Enter on it as the first thing that opens the dialog. Enter
+  the keyboard whichever way the details open: click the `+` of the use case or ER diagrams with the
+  mouse and type at once, and after a fresh launch press Enter on it as the first thing that opens the
+  dialog. The `+` of the structure diagrams asks for the type first: go on with Continue, then type. Enter
   held down on a card stops at the details with nothing made. Tab, then Enter, from the name opens
   the Context list (`workspace.new-diagram.schema.0` is drawn) and makes nothing; Tab and Enter there
   pick a row, however often Tab is pressed, and never reach Create. A refusal goes with the next
