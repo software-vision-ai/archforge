@@ -295,6 +295,149 @@ fn a_press_right_after_tab_or_shift_tab_is_the_control_reached_ones() {
     }
 }
 
+/// Presses Tab until the control `id` of the open dialog has the keyboard.
+fn tab_to(h: &mut Harness<'static, Shell>, id: &str) {
+    for _ in 0..20 {
+        if keyboard(h).as_deref() == Some(id) {
+            return;
+        }
+        key(h, Key::Tab, Modifiers::NONE);
+    }
+    panic!("Tab never comes to {id}");
+}
+
+/// A way to the details of a kind of diagram: how it is said, and the way.
+type WayIn = (&'static str, fn(&mut Harness<'static, Shell>, &str));
+
+/// The + of the group of `kind`, with the Diagrams explorer that has it shown.
+fn group_add(h: &mut Harness<'static, Shell>, kind: &str) -> String {
+    h.state_mut().state.show_explorer(archforge_shell_api::state::Explorer::Diagrams);
+    h.run();
+    format!("workspace.diagrams.group.{kind}.add")
+}
+
+/// Presses `pressed` on the control `id` of the window behind, which Tab comes to in time.
+fn press_by_key(h: &mut Harness<'static, Shell>, id: &str, pressed: Key) {
+    focus(h, id);
+    h.run();
+    key(h, pressed, Modifiers::NONE);
+}
+
+/// The card marked on the step the dialog is at.
+fn chosen_card(h: &Harness<'static, Shell>) -> String {
+    let n = h.state().diagrams.new.as_ref().expect("the dialog is open");
+    if n.step == Step::Kind {
+        format!("workspace.new-diagram.type.{}", n.kind)
+    } else {
+        format!("workspace.new-diagram.diagram-type.{}", n.ty.expect("a kind with types"))
+    }
+}
+
+/// A double click on the card `id`, later than one that would count with the click before.
+fn double_click_card(h: &mut Harness<'static, Shell>, id: &str) {
+    for _ in 0..60 {
+        h.step();
+    }
+    let at = rect_of(h, id).center();
+    double_click(h, at);
+}
+
+/// Every way to the details, each by the mouse or the keyboard alone.
+const WAYS_IN: [WayIn; 8] = [
+    ("a click on the group's +, and Continue", |h, kind| {
+        let add = group_add(h, kind);
+        press(h, &add);
+        if step(h) == Some(Step::Type) {
+            press(h, CONTINUE);
+        }
+    }),
+    ("a click on the group's +, and a double click on a type's card", |h, kind| {
+        let add = group_add(h, kind);
+        press(h, &add);
+        if step(h) == Some(Step::Type) {
+            double_click_card(h, &chosen_card(h));
+        }
+    }),
+    ("Enter on the group's +", |h, kind| {
+        let add = group_add(h, kind);
+        press_by_key(h, &add, Key::Enter);
+        if step(h) == Some(Step::Type) {
+            key(h, Key::Enter, Modifiers::NONE);
+        }
+    }),
+    ("Space on the group's +, and on Continue", |h, kind| {
+        let add = group_add(h, kind);
+        press_by_key(h, &add, Key::Space);
+        if step(h) == Some(Step::Type) {
+            tab_to(h, CONTINUE);
+            key(h, Key::Space, Modifiers::NONE);
+        }
+    }),
+    ("clicks on the cards and Continue", |h, kind| open_details(h, kind)),
+    ("double clicks on the cards", |h, kind| {
+        press(h, "workspace.tabs.add");
+        double_click_card(h, &format!("workspace.new-diagram.type.{kind}"));
+        if step(h) == Some(Step::Type) {
+            double_click_card(h, &chosen_card(h));
+        }
+    }),
+    ("the arrows and Enter on the cards", |h, kind| {
+        press_by_key(h, "workspace.tabs.add", Key::Enter);
+        for _ in kinds() {
+            key(h, Key::ArrowLeft, Modifiers::NONE);
+        }
+        for _ in kinds().take_while(|k| *k != kind) {
+            key(h, Key::ArrowRight, Modifiers::NONE);
+        }
+        key(h, Key::Enter, Modifiers::NONE);
+        if step(h) == Some(Step::Type) {
+            key(h, Key::Enter, Modifiers::NONE);
+        }
+    }),
+    ("Tab and Space on the cards and Continue", |h, kind| {
+        press_by_key(h, "workspace.tabs.add", Key::Space);
+        tab_to(h, &format!("workspace.new-diagram.type.{kind}"));
+        key(h, Key::Space, Modifiers::NONE);
+        for _ in 0..2 {
+            if step(h) != Some(Step::Details) {
+                tab_to(h, CONTINUE);
+                key(h, Key::Space, Modifiers::NONE);
+            }
+        }
+    }),
+];
+
+/// The name has the keyboard as soon as the details show, by whichever way somebody comes to them,
+/// the first time the dialog opens after the start and every time after: what is typed then is the
+/// name's, letter by letter, and Enter makes the diagram.
+#[test]
+fn the_name_has_the_keyboard_whichever_way_the_details_open() {
+    for kind in kinds() {
+        for (how, way) in WAYS_IN {
+            let mut h = workspace(egui::vec2(1440.0, 900.0));
+            for time in ["first", "second"] {
+                let at = format!("{kind}: {how}, the {time} time");
+                way(&mut h, kind);
+                assert_eq!((step(&h), keyboard(&h).as_deref()), (Some(Step::Details), Some(NAME)), "{at}");
+                let given = name(&h);
+                for typed in [" ", "B", "2"] {
+                    h.event(Event::Text(typed.into()));
+                    h.step();
+                }
+                assert_eq!(name(&h), format!("{given} B2"), "{at}");
+                let before = made(&h);
+                if time == "first" {
+                    key(&mut h, Key::Escape, Modifiers::NONE);
+                    assert_eq!((step(&h), made(&h)), (None, before), "{at}: Escape");
+                } else {
+                    key(&mut h, Key::Enter, Modifiers::NONE);
+                    assert_eq!((step(&h), made(&h)), (None, before + 1), "{at}: Enter");
+                }
+            }
+        }
+    }
+}
+
 /// Undo in the name of a dialog brings back only what was typed in that dialog: not a name of one
 /// cancelled before it, by Cancel or by Escape, nor of one that made its diagram. Back and Continue
 /// keep the name's undo.

@@ -198,3 +198,24 @@ fn a_use_case_diagram_keeps_its_name_when_its_package_is_renamed() {
     s.undo().unwrap();
     assert_eq!(names(&s), pair("Sales", "Sales"));
 }
+
+/// Removing a package hands its use case diagrams up to the package around it, or to the first above
+/// that stays, one step that Undo takes back. The structure diagram's rule on defaults is not theirs:
+/// a package without a structure diagram takes them, and has no default after.
+#[test]
+fn a_use_case_diagram_moves_up_when_its_package_is_removed() {
+    let mut s = session();
+    let sales = run(&mut s, "uml.package.add", json!({ "name": "Sales" }));
+    let orders = run(&mut s, "uml.package.add", json!({ "name": "Orders", "parent": sales }));
+    let returns = run(&mut s, "uml.package.add", json!({ "name": "Returns", "parent": orders }));
+    let goals = diagram(&mut s, USE_CASE_DIAGRAM, &returns, "Goals");
+    let of = |s: &S| s.doc().get(at(s, &goals), archforge_diagram::diagram::ELEMENT).unwrap().as_ref();
+    for gone in [vec![&returns], vec![&orders, &returns]] {
+        let to = if gone.len() == 1 { &orders } else { &sales };
+        s.execute("element.remove", &json!({ "ids": gone })).unwrap();
+        assert_eq!(of(&s), Some(at(&s, to)), "{gone:?}");
+        assert_eq!(resolve(s.doc(), at(&s, to)), Ok(DefaultDiagram::NoDiagramYet), "{gone:?}");
+        s.undo().unwrap();
+        assert_eq!(of(&s), Some(at(&s, &returns)), "{gone:?}: undone");
+    }
+}

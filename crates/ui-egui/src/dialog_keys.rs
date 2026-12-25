@@ -18,6 +18,9 @@ const ONCE: [Key; 3] = [Key::Enter, Key::Space, Key::Escape];
 enum Dialog {
     #[default]
     None,
+    /// The dialog, for the first time. The window behind has a frame to finish in, as a field there
+    /// saves what was typed in it once it has lost the keyboard, before a key changes anything here.
+    Opened,
     /// The dialog, with its text field.
     Open(egui::Id),
     /// The dialog has closed, and the window behind takes its keys again only so many frames later.
@@ -28,6 +31,8 @@ enum Dialog {
 #[derive(Default)]
 struct OneByOne {
     dialog: Dialog,
+    /// Whether the frame before drew the dialog too.
+    there: bool,
     /// What came with a key or after it, in order, for the frames to come.
     waiting: Vec<Event>,
     /// Those of [`ONCE`] held down since the dialog was there.
@@ -44,6 +49,7 @@ impl egui::Plugin for OneByOne {
     /// behind the key it came after, the pointer too, so that nothing overtakes it.
     fn input_hook(&mut self, ctx: &egui::Context, input: &mut RawInput) {
         let dialog = std::mem::take(&mut self.dialog);
+        self.there = matches!(dialog, Dialog::Opened | Dialog::Open(_));
         if dialog == Dialog::None && self.waiting.is_empty() && self.held.is_empty() {
             return;
         }
@@ -65,6 +71,7 @@ impl egui::Plugin for OneByOne {
                 }
                 0
             }
+            Dialog::Opened => 0,
             Dialog::Open(field) => this_frames(&events, ctx.memory(|m| m.has_focus(field))),
             Dialog::None if waited => this_frames(&events, false),
             Dialog::None => events.len(),
@@ -78,8 +85,13 @@ impl egui::Plugin for OneByOne {
 }
 
 /// How many of `events` are this frame's: those before the first key that has a frame of its own, or
-/// that key, with the space it types, once nothing but keys let go comes before it.
+/// that key, with the space it types, once nothing but keys let go comes before it. Nor is a click, by the
+/// mouse or a screen reader, in one frame with what is typed: it may lead on, and what is typed after it
+/// is for what it leads to; and it takes the keyboard from a field, which has what was typed before it.
 fn this_frames(events: &[Event], typing: bool) -> usize {
+    let click = events.iter().position(|e| matches!(e, Event::PointerButton { .. } | Event::AccessKitActionRequest(_)));
+    let typed = events.iter().position(|e| matches!(e, Event::Key { pressed: true, .. } | Event::Text(_) | Event::Paste(_) | Event::Ime(_)));
+    let events = &events[..click.zip(typed).map_or(events.len(), |(click, typed)| click.max(typed))];
     let Some(at) = events.iter().position(|e| has_its_own_frame(e, typing)) else { return events.len() };
     if events[..at].iter().any(|e| !matches!(e, Event::Key { pressed: false, .. })) {
         return at;
@@ -128,8 +140,13 @@ pub(crate) fn install(ctx: &egui::Context) {
 /// with the keyboard its own, once it is drawn: with its text field, or none as it has just closed.
 pub(crate) fn one_at_a_time(ctx: &egui::Context, field: Option<egui::Id>) {
     if let Some(keys) = ctx.plugin_opt::<OneByOne>() {
-        // In the first frame after it the toolkit still keeps the keyboard from what the dialog covered,
-        // and in the second it learns of the control Shift+Tab goes to, the last one there.
-        keys.lock().dialog = field.map_or(Dialog::Closed(2), Dialog::Open);
+        let mut keys = keys.lock();
+        keys.dialog = match field {
+            Some(field) if keys.there => Dialog::Open(field),
+            Some(_) => Dialog::Opened,
+            // In the first frame after it the toolkit still keeps the keyboard from what the dialog
+            // covered, and in the second it learns of the control Shift+Tab goes to, the last one there.
+            None => Dialog::Closed(2),
+        };
     }
 }

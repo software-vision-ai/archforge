@@ -193,8 +193,8 @@ order, Add a column, Nulls distinct; a table's check constraints (name, expressi
 (name, Unique, the columns in index order with a direction button and a nulls order from the row's
 menu, an expression typed in place, Where and Method under More) with their editors; `problems`: those problems by element, badged on the canvas, each notation asked for its own (`NotationUi::problems`) once a change of the model or the language and never once a frame (AR-912); `invalid_model`: the banner over the centre while the session was opened on a model invalid as stored and the model still breaks what made it so, what each notation finds (`NotationUi::invalid_stored`) asked once a revision, the first three findings each going to the element it comes from, keyboard reachable, in the band the version shown's banner draws too (`workspace::band`), AR-632), the right rail between the
 canvas and its panel with Properties (`panels`: the body the selection's notation draws, a scroll kept
-while the selection moves within what its notation calls one page (a column and its table), a
-diagram's name and schema,
+while the selection moves within what its notation calls one page (a column and its table) and that
+goes down to the last control or text drawn there, a diagram's name and schema,
 the Problems section that lists what the rules find on the selection, and a description under
 the heading of every model element (a diagram's heading has none): an ER element's is the text DDL
 writes as its comment, a UML element's a Comment it owns) and Skills (the skills on the

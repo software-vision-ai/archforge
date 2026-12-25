@@ -771,17 +771,17 @@ several packages removed together, nothing is removed and the message names the 
 Removed from **Models**, it goes at once unless something goes with the package itself, such as a
 dependency on it or a stereotype applied to it; then Archforge asks first. It counts only the
 relationships that go with the package itself; the relationships of what it hands up stay.
-Its UML structure diagrams go up too, as more diagrams of the package around it, whose default
-diagram stays. The message after the removal counts the diagrams that moved up and the
-relationships that went, and its **Undo** brings all of it back; when Archforge asks first, it
-counts the diagrams that will move up as well. When packages around it are removed at the same time, its UML structure diagrams go
-to the first package above all of them that stays, even past a package that is only moved up. When
-the package that would take them has no UML structure diagram yet, or no valid default diagram, the
-package is kept and the message names that package: create a UML structure diagram for it, which becomes its
-default when it has none at all, or choose one of its UML structure diagrams as its default
-(its **Default diagram** in Properties). When its default names a diagram that is gone or
-another package's and it has no UML structure diagram of its own, do both: create the UML structure
-diagram first, then choose it as the default.
+Its diagrams go up too, UML structure diagrams and use case diagrams, as more diagrams of the
+package around it, whose default diagram stays. The message after the removal counts the diagrams
+that moved up and the relationships that went, and its **Undo** brings all of it back; when Archforge
+asks first, it counts the diagrams that will move up as well. When packages around it are removed at
+the same time, its diagrams go to the first package above all of them that stays, even past a package
+that is only moved up. A package with a UML structure diagram is kept when the package that would take
+it has no UML structure diagram yet, or no valid default diagram, and the message names that package:
+create a UML structure diagram for it, which becomes its default when it has none at all, or choose
+one of its UML structure diagrams as its default (its **Default diagram** in Properties). When its
+default names a diagram that is gone or another package's and it has no UML structure diagram of its
+own, do both: create the UML structure diagram first, then choose it as the default.
 
 ### Move a package
 
@@ -1007,8 +1007,8 @@ will be deleted.*
 *Sales*'s card shows it. *Order* and *Payments* stay in the model, as deleting a diagram deletes
 none of the elements it shows. *Payments*'s diagram stays open, since it was the one shown. The
 replacement and the deletion are one step. The message at the bottom of the canvas offers
-**Undo**, which brings *Sales overview* back as the default. For a package with no other diagram,
-the dialog asks for the name of a new, empty one instead (see [Diagrams and
+**Undo**, which brings *Sales overview* back as the default. For a package with no other UML structure
+diagram, the dialog asks for the name of a new, empty one instead (see [Diagrams and
 Models](03-workspace.md#diagrams-and-models)).
 
 Now go back the way you came:

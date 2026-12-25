@@ -108,7 +108,7 @@ pub struct NewDiagram {
     pub menu: Option<Field>,
     /// What Create was refused last. It is shown only while it stands ([`refusal`](Self::refusal)).
     pub refused: Option<Refused>,
-    /// True until the details step is drawn, whose name then takes the keyboard.
+    /// True until the details step has been drawn with the keyboard in it, which its name is given.
     pub opened: bool,
     /// The card last brought into view where a step's cards scroll, by its step and its place, and
     /// how the cards stood then.
@@ -998,7 +998,8 @@ fn row_menu(shell: &mut Shell, ui: &egui::Ui, p: &Palette) {
 //   own press. In the name it is Create; on a step of cards, with no button reached, it goes on
 //   ([`cards_step`]). An arrow key on such a step moves the choice, and the keyboard with it, so Enter
 //   never goes on with another card than the one marked. The details give it to the name as they
-//   open, and again after a Create that leaves them, where every refusal can be answered.
+//   open, whichever way that is, and again after a Create that leaves them, where every refusal can be
+//   answered.
 // - The name. It is the dialog's to give until the user types one, and again once the field is
 //   emptied ([`NewDiagram::give_name`]): a name typed is never replaced, whatever it says and
 //   whichever kind is chosen, and one given always is, by the kind chosen next and, for a kind whose
@@ -1143,7 +1144,7 @@ fn walk(ui: &egui::Ui, stops: &[egui::Id], list: bool) {
     ui.input_mut(|i| {
         i.events.retain(|e| {
             let step = step(e, list);
-            by = step.map(|step| step + by.unwrap_or(0)).or(by);
+            by = by.or(step);
             step.is_none()
         });
     });
@@ -1506,9 +1507,11 @@ fn details_step(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, paint: &egui:
     let owners: Vec<(Uuid, String)> =
         kind.owners(store).into_iter().filter_map(|o| Some((store.uuid(o).ok()?, archforge_core::name_of(store, o)))).collect();
     // The keyboard: the name's as the step opens, before it is drawn, so that what is typed next is its
-    // too; then in the open list round its field and its rows, else round the step's controls.
+    // too; then in the open list round its field and its rows, else round the step's controls. Under a
+    // dialog over this one it is that one's.
     let name_id = widgets::egui_id(NAME);
-    if shell.diagrams.new.as_mut().is_some_and(|n| std::mem::take(&mut n.opened)) {
+    let opened = shell.diagrams.new.as_ref().is_some_and(|n| n.opened) && ui.memory(|m| m.allows_interaction(ui.layer_id()));
+    if opened {
         ui.memory_mut(|m| m.request_focus(name_id));
     }
     let list = open == Some(Field::Owner);
@@ -1589,7 +1592,7 @@ fn details_step(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, paint: &egui:
     let escape = shown.is_none() && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
     // Enter in the name creates, and with a modifier only ends the field's input.
     let ended = in_name && ui.input(|i| i.key_pressed(egui::Key::Enter));
-    let enter = ended && crate::menu_bar::press(ui.ctx(), egui::Key::Enter, false);
+    let enter = ended && crate::menu_bar::press(ui.ctx(), egui::Key::Enter, true);
     if back {
         if let Some(edit) = shell.diagrams.new.as_mut() {
             edit.step = if typed { Step::Type } else { Step::Kind };
@@ -1605,6 +1608,15 @@ fn details_step(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, paint: &egui:
         }
         if (asked || ended) && shell.diagrams.new.is_some() {
             ui.memory_mut(|m| m.request_focus(name_id));
+        }
+    }
+    if opened && let Some(edit) = shell.diagrams.new.as_mut() {
+        // As it is drawn the name gives the keyboard up again to the click that opened the dialog, which
+        // was not on it, and in the dialog's first frame ever, which the toolkit only measures. So it is
+        // asked for anew in the next frame, until one ends with the keyboard in the dialog.
+        edit.opened = ui.memory(|m| m.focused()).is_none();
+        if edit.opened {
+            ui.ctx().request_repaint();
         }
     }
 }

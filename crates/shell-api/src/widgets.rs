@@ -86,7 +86,8 @@ impl Registry {
     }
 
     /// Counts `bottom`, the foot of something a body draws that is no control, such as a section's
-    /// last line of text, in how far the body reaches, so the body scrolls down to it.
+    /// last line of text, in how far the body reaches, so the body scrolls down to it. The right panels
+    /// count the text drawn straight in their body themselves.
     pub fn reach_past(&mut self, bottom: f32) {
         if bottom.is_finite() {
             self.reach = self.reach.max(bottom);

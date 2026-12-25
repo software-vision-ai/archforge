@@ -6,11 +6,13 @@ use super::*;
 use crate::diagrams::{Field, Step};
 use egui::{Event, ImeEvent, Key, Modifiers};
 
-/// A press of `key` as the window sends it: the key and, for Space, what it types.
+/// A press of `key` as the window sends it: the key and, for Space and a letter, what it types.
 fn down(key: Key, modifiers: Modifiers) -> Vec<Event> {
     let mut events = vec![Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers }];
-    if key == Key::Space {
-        events.push(Event::Text(" ".into()));
+    match key {
+        Key::Space => events.push(Event::Text(" ".into())),
+        Key::X => events.push(Event::Text("x".into())),
+        _ => {}
     }
     events
 }
@@ -205,11 +207,79 @@ impl Numbers {
     }
 }
 
-/// Where a run of keys starts: the kinds, and whether the dialog is at its cards or its details.
+/// How the dialog is opened, or gone on in, right before a run of keys: at its cards by the + of the
+/// tabs, and at the details of the outline by the + of its group, Continue or a double click on its
+/// card; each by the mouse, or by a key, which is Enter on the cards.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Way {
+    Add,
+    AddByKey,
+    Group,
+    GroupByKey,
+    Continue,
+    EnterOnCards,
+    DoubleClick,
+}
+
+/// The ways to the cards, and those to the details.
+const TO_CARDS: [Way; 2] = [Way::Add, Way::AddByKey];
+const TO_DETAILS: [Way; 5] = [Way::Group, Way::GroupByKey, Way::Continue, Way::EnterOnCards, Way::DoubleClick];
+
+/// Where a run of keys starts: the kinds, and the way to it.
 #[derive(Debug, Clone, Copy)]
 struct Start {
     typed_kind_first: bool,
-    details: bool,
+    way: Way,
+}
+
+impl Start {
+    /// The window right before the last press of the way, what that press sends, and whether the
+    /// dialog is there by then: only then are keys that come with the press the dialog's too.
+    fn ready(self) -> (Harness<'static, Shell>, Vec<Event>, bool) {
+        let kinds = if self.typed_kind_first { SKETCH_THEN_OUTLINE } else { OUTLINE_THEN_SKETCH };
+        let mut h = with_packages(ThemeKind::Light, kinds, &["Sales", "Billing"]);
+        let add = "workspace.tabs.add".to_string();
+        let group = crate::diagrams::add_id(archforge_notations::fake::OUTLINE);
+        let card = format!("workspace.new-diagram.type.{}", archforge_notations::fake::OUTLINE);
+        let by_key = |key: Key| [down(key, Modifiers::NONE), vec![up(key, Modifiers::NONE)]].concat();
+        if matches!(self.way, Way::Group | Way::GroupByKey) {
+            h.state_mut().state.show_explorer(crate::state::Explorer::Diagrams);
+            h.run();
+        }
+        let last = match self.way {
+            Way::Add => a_click(&h, &add),
+            Way::Group => a_click(&h, &group),
+            Way::AddByKey => {
+                focus(&mut h, &add);
+                by_key(Key::Enter)
+            }
+            Way::GroupByKey => {
+                focus(&mut h, &group);
+                by_key(Key::Space)
+            }
+            Way::Continue | Way::EnterOnCards | Way::DoubleClick => {
+                focus(&mut h, &add);
+                enter(&mut h);
+                let click = a_click(&h, &card);
+                h.input_mut().events.extend(click.clone());
+                h.step();
+                match self.way {
+                    Way::Continue => a_click(&h, "workspace.new-diagram.continue"),
+                    Way::EnterOnCards => by_key(Key::Enter),
+                    _ => click,
+                }
+            }
+        };
+        let there = h.state().diagrams.new.is_some();
+        (h, last, there)
+    }
+}
+
+/// A click on the control `id`, as the window sends it.
+fn a_click(h: &Harness<'static, Shell>, id: &str) -> Vec<Event> {
+    let at = rect_of(h, id).center();
+    let button = |pressed| Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+    vec![Event::PointerMoved(at), button(true), button(false)]
 }
 
 /// What a run of keys leaves: the dialog, what is made and what has the keyboard.
@@ -229,16 +299,21 @@ fn presses(keys: &[Pressed]) -> Vec<Vec<Event>> {
     keys.iter().flat_map(one).collect()
 }
 
-/// `sent` from `start`: `frames` says how many presses come in each frame, over and over; with none of
-/// it the window settles after each, up to the first press after the dialog closed, since from there on
-/// the window behind has the keys, with its own ways. What it leaves, and how many presses it took.
+/// `sent` from `start`: `frames` says how many presses come in each frame, over and over, the first of
+/// them with the press that leads to the start, or in the frame after one that opens the dialog; with
+/// none of it the window settles after each, up to the first press after the dialog closed, since from
+/// there on the window behind has the keys, with its own ways. What it leaves, and how many presses it
+/// took.
 fn left_by(start: Start, sent: &[Vec<Event>], frames: Option<&[usize]>) -> (Left, usize) {
-    let kinds = if start.typed_kind_first { SKETCH_THEN_OUTLINE } else { OUTLINE_THEN_SKETCH };
-    let mut h = with_packages(ThemeKind::Light, kinds, &["Sales", "Billing"]);
-    if start.details {
-        on_to_details(&mut h);
-    } else {
-        click_id(&mut h, "workspace.tabs.add");
+    let (mut h, last, there) = start.ready();
+    h.input_mut().events.extend(last);
+    if frames.is_none() {
+        h.run();
+        let details = TO_DETAILS.contains(&start.way);
+        assert_eq!(at(&h).map(|a| a.0), Some(if details { Step::Details } else { Step::Kind }), "{start:?}");
+        assert_eq!(has_keyboard(&h, "workspace.new-diagram.name"), details, "{start:?}: whose the keyboard is");
+    } else if !there {
+        h.step();
     }
     let mut took = 0;
     let mut sizes = frames.unwrap_or(&[1]).iter().cycle();
@@ -275,16 +350,18 @@ fn differs(start: Start, keys: &[Pressed], frames: &[usize]) -> Option<String> {
 }
 
 /// Tries `rounds` runs of keys at random, from the seed `first` on, a seed for each: from the cards or
-/// the details, the keys of the dialog, some of them held, all in one frame or spread over frames that
-/// never let the window settle. Each must end as the same keys pressed one by one, with the window
-/// settled after each. One that does not is made as short as it still differs, and said with its seed.
+/// the details, by any way there, the keys of the dialog and a letter, some of them held, all in one
+/// frame or spread over frames that never let the window settle. Each must end as the same keys pressed
+/// one by one, with the window settled after each. One that does not is made as short as it still
+/// differs, and said with its seed.
 fn keys_at_random(first: u64, rounds: u64) {
     for seed in first..first + rounds {
         let mut n = Numbers(seed);
-        let start = Start { typed_kind_first: n.under(2) == 0, details: n.under(2) == 0 };
+        let ways: &[Way] = if n.under(2) == 0 { &TO_DETAILS } else { &TO_CARDS };
+        let start = Start { typed_kind_first: n.under(2) == 0, way: ways[n.under(ways.len() as u64) as usize] };
         let mut keys: Vec<Pressed> = (0..2 + n.under(7))
             .map(|_| {
-                let key = match n.under(16) {
+                let key = match n.under(18) {
                     0..=3 => (Key::Tab, Modifiers::NONE),
                     4 | 5 => (Key::Tab, Modifiers::SHIFT),
                     6..=8 => (Key::Enter, Modifiers::NONE),
@@ -293,6 +370,7 @@ fn keys_at_random(first: u64, rounds: u64) {
                     12 => (Key::ArrowUp, Modifiers::NONE),
                     13 => (Key::ArrowRight, Modifiers::NONE),
                     14 => (Key::ArrowLeft, Modifiers::NONE),
+                    15 | 16 => (Key::X, Modifiers::NONE),
                     _ => (Key::Escape, Modifiers::NONE),
                 };
                 (key.0, key.1, if n.under(5) == 0 { 3 } else { 1 })
@@ -316,8 +394,10 @@ fn keys_at_random(first: u64, rounds: u64) {
 /// by one: runs that once ended otherwise, and some at random.
 #[test]
 fn keys_in_one_frame_end_as_one_by_one() {
-    use Key::{ArrowDown, ArrowLeft, ArrowRight, Enter, Escape, Space, Tab};
-    let runs: [(bool, &[Key]); 10] = [
+    use Key::{ArrowDown, ArrowLeft, ArrowRight, Enter, Escape, Space, Tab, X};
+    let runs: [(bool, &[Key]); 11] = [
+        // A name typed and the diagram made, without waiting for the details to show.
+        (true, &[Space, X, X, Enter]),
         // The list opened, walked and a row picked.
         (true, &[Tab, Space, ArrowDown, ArrowDown, Enter]),
         (true, &[Tab, Enter, Tab, Escape, Enter]),
@@ -334,18 +414,40 @@ fn keys_in_one_frame_end_as_one_by_one() {
         (false, &[Escape, Enter]),
     ];
     for (details, run) in runs {
-        for typed_kind_first in [false, true] {
-            let keys: Vec<Pressed> = run.iter().map(|key| (*key, Modifiers::NONE, 1)).collect();
-            for frames in [&[usize::MAX][..], &[1], &[2, 1]] {
-                let how = differs(Start { typed_kind_first, details }, &keys, frames);
-                assert_eq!(how, None, "{run:?} from the details: {details}, a kind with types first: {typed_kind_first}, {frames:?}");
+        let keys: Vec<Pressed> = run.iter().map(|key| (*key, Modifiers::NONE, 1)).collect();
+        for way in if details { &TO_DETAILS[..] } else { &TO_CARDS } {
+            for typed_kind_first in [false, true] {
+                let start = Start { typed_kind_first, way: *way };
+                for frames in [&[usize::MAX][..], &[1], &[2, 1]] {
+                    assert_eq!(differs(start, &keys, frames), None, "{run:?} from {start:?}, {frames:?}");
+                }
             }
         }
     }
     keys_at_random(991, 60);
 }
 
-/// The same with many more runs, and others every day.
+/// A click in one frame with what is typed is a click after or before it all the same: a name typed
+/// right before the click on Create is the diagram's whole, and one typed right after the click on
+/// Continue is the name's.
+#[test]
+fn a_click_and_what_is_typed_keep_their_order_in_one_frame() {
+    let typed = |text: &str| text.chars().map(|c| Event::Text(c.into())).collect::<Vec<_>>();
+    for typed_kind_first in [false, true] {
+        let (mut h, click, _) = Start { typed_kind_first, way: Way::Continue }.ready();
+        h.input_mut().events.extend([click, typed(" of")].concat());
+        h.step();
+        h.input_mut().events.extend(typed(" 2"));
+        h.run();
+        assert_eq!((at(&h).map(|a| a.0), name(&h)), (Some(Step::Details), "Sales of 2".into()));
+        let click = a_click(&h, "workspace.new-diagram.create");
+        h.input_mut().events.extend([typed("7"), click].concat());
+        h.run();
+        assert_eq!((at(&h), made(&h)), (None, names(&["Sales", "Billing"], &["Sales of 27"])));
+    }
+}
+
+/// The random runs of `keys_in_one_frame_end_as_one_by_one`, many more of them and others every day.
 #[test]
 #[ignore = "a long run"]
 fn long_run_new_diagram_keys() {
