@@ -277,12 +277,12 @@ impl Shell {
                 Waiting::Home => self.go_home(),
                 Waiting::Open(path) => self.open_path(&path),
                 Waiting::Opened(opened) => self.open_project(*opened),
-                Waiting::Quit if failed && !(0..self.tabs.len()).any(|i| self.quit_question(i).is_some()) => {
+                Waiting::Quit if failed && !(0..self.tabs.len()).any(|i| self.quit_asks(i)) => {
                     // The held project, not the one shown: what waited before may have moved on.
                     let Some((path, held)) = self.holding.held.clone().filter(|(path, _)| self.tab_of(path).is_some()) else {
                         return self.start_quit(ctx);
                     };
-                    (self.quitting, self.quit_waits) = (true, None);
+                    self.quitting = true;
                     self.ask = Some(Ask::HoldFailed { path, held });
                 }
                 Waiting::Quit => self.start_quit(ctx),

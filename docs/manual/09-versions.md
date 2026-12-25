@@ -53,9 +53,7 @@ are there when you open the project again, and the status bar says *Unsaved chan
 just before the stop, and not yet written, is lost. If a write fails, the status bar says *Changes
 could not be written to the project*, and Archforge tries again with your next change or save. If
 you close the project then and choose **Save**, Archforge says why it could not write your changes
-and asks whether to keep the project open or close it without writing them. When you quit with nothing
-unsaved, Archforge waits up to ten seconds for what is still being written, such as an undo, and asks the
-same if it isn't written by then. It also stops writing when
+and asks whether to keep the project open or close it without writing them. It also stops writing when
 [something else changed the project](#when-the-project-is-changed-while-it-is-open).
 
 What autosave writes is not a version. When you close a project with unsaved changes, Archforge asks

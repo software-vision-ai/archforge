@@ -87,11 +87,10 @@ fn no_unsaved_work_switches_at_once() {
     });
 }
 
-/// A switch that fails takes nothing back of what is saved: the status bar goes on saying Saved, with the reason beside
-/// it, and Save has nothing to do but to take that away. The reason ends as a sentence before the next one, whether it
-/// came with a full stop or not; one that ends with a command, on a line of its own, stays as it is.
+/// The reason a switch failed ends as a sentence before the next one, whether it came with a full stop or not; one that
+/// ends with a command, on a line of its own, stays as it is.
 #[test]
-fn a_failed_switch_leaves_what_is_saved_saved() {
+fn why_a_switch_failed_ends_as_a_sentence() {
     let next = "You are still on main and your work is unchanged.";
     for why in
         ["The project stayed on its branch: the disk is full", "The branch can't be opened.", "Finish it with this command:\ndolt merge --abort"]
@@ -107,21 +106,52 @@ fn a_failed_switch_leaves_what_is_saved_saved() {
             let stop = if why.contains("the disk") { "." } else { "" };
             let said = if why.contains('\n') { format!("{why}\n{next}") } else { format!("{why}{stop} {next}") };
             assert!(painted_has(&h, &said), "{:?}", painted(&h));
-            let bar = |h: &Harness<'static, Shell>| ["Saved", "Not saved"].map(|status| painted(h).iter().any(|t| t == status));
-            assert_eq!((bar(&h), h.state().save_error.as_deref()), ([true, false], Some(why)), "{:?}", painted(&h));
-            click_id(&mut h, CLOSE);
-            h.state_mut().save();
-            h.run_steps(2);
-            assert_eq!((bar(&h), h.state().save_error.as_deref()), ([true, false], None), "{:?}", painted(&h));
-            assert!(host.saves.lock().unwrap().is_empty(), "no version of nothing");
-            // A save that fails is told as before.
-            add_schema(&mut h, "more");
-            h.state_mut().save();
-            host.saves.lock().unwrap().pop().unwrap().send(Err(SaveError::Failed("disk full".into()))).unwrap();
-            h.run_steps(3);
-            assert_eq!(bar(&h), [false, true], "{:?}", painted(&h));
         });
     }
+}
+
+/// The status bar says Not saved, and Save reaches the project though nothing in it is unsaved.
+#[track_caller]
+fn save_tries_again(h: &mut Harness<'static, Shell>, host: &SavingHost) {
+    assert!(!h.state().shown_unsaved() && painted(h).iter().any(|t| t == "Not saved"), "{:?}", painted(h));
+    h.state_mut().save();
+    assert_eq!(host.saves.lock().unwrap().len(), 1);
+}
+
+/// A save that said an error may have made a version all the same, so once its edit is undone the project may hold more
+/// than the window shows. A switch that fails after that changes nothing about it: Save tries again.
+#[test]
+fn a_failed_switch_does_not_make_a_failed_save_look_saved() {
+    in_both(work_and_earlier, |mut h, host, _| {
+        h.state_mut().save();
+        let made = crate::VersionAfter::Made("abc".into());
+        host.saves.lock().unwrap().pop().unwrap().send(Err(SaveError::Commit { why: "the connection was lost".into(), version: made })).unwrap();
+        h.run_steps(3);
+        h.state_mut().session.as_mut().unwrap().undo().unwrap();
+        h.run_steps(3);
+        asking(&mut h, &host);
+        h.run_steps(4);
+        host.switches.lock().unwrap().remove(0).check.send(Err("Gone.".to_string().into())).unwrap();
+        h.run_steps(4);
+        h.state_mut().ask = None;
+        h.run_steps(2);
+        save_tries_again(&mut h, &host);
+    });
+}
+
+/// So it is after a restore that could not tell whether it had kept the unsaved work as a version.
+#[test]
+fn a_restore_that_cannot_tell_whether_the_work_was_kept_does_not_look_saved() {
+    in_both(work_and_earlier, |mut h, host, earlier| {
+        let (answer, _reading) = restore_under_way(&mut h, &host, earlier);
+        let why = "Archforge could not tell whether your unsaved work was kept as a version, so nothing was restored.";
+        answer.send(Err(crate::replace::JobFailure::Failed(why.into()))).unwrap();
+        h.run_steps(4);
+        the_work_shows(&h);
+        h.state_mut().session.as_mut().unwrap().undo().unwrap();
+        h.run_steps(3);
+        save_tries_again(&mut h, &host);
+    });
 }
 
 /// A failed save stops the switch and says whether a version was made and that nothing moved; a

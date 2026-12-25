@@ -485,10 +485,9 @@ impl Project {
         judge::branch(&self.sessions, self.path(), schema, branch)
     }
 
-    /// What [`Project::prepare_model`] does to a branch, over `c`, which is on `branch` and is given back for
-    /// the read that follows, with whether the model's tables are not as they were. The branch's history is
-    /// looked at before anything is written, and after the tables: a merge in a project of a later Archforge
-    /// is not one to take back.
+    /// [`Project::prepare_model`] over `c`, which is on `branch` and is given back for the read that
+    /// follows. The branch's history is looked at before anything is written, and after the tables:
+    /// a merge in a project of a later Archforge is not one to take back.
     pub(crate) fn prepare_on(&self, mut c: Session, branch: &SafeBranch, schema: &ModelSchema) -> Result<Session, Error> {
         let held = self.version_reader().held_fingerprint(&mut c)?;
         match held {

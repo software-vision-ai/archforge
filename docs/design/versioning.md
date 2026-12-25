@@ -217,14 +217,15 @@ Archforge writes nothing over such a change (`crates/project/src/outside.rs`).
   comparing the models, the order of their lists included, and not by the branch's name. Where the switch
   itself finds the change, or the write failed for another reason, it stops before the target is touched. A
   target that cannot be read gives its own reason.
-- **Quitting** asks about each project whose work it would leave behind (`Shell::continue_quit`): one with
-  unsaved work, or with something of it that the host has not written, as an undo back to the last save. All
-  projects are looked at anew after each answer. One with nothing unsaved is waited for, ten seconds at most,
-  and asked about when an error of any kind or that time keeps its work from the project. **Close without
-  writing** gives up the work as it is then: until quitting is called off it is asked about only once it has
-  changed, also when the closing fails, and a closing that goes on for more than those ten seconds is not
-  waited for. Before a question or another project takes the place of a field that is typed in, the field lets
-  go, as its text is work too.
+- **The window** behaves as it does without a change from outside, unless the host says that there is one. It
+  asks the host each time and keeps no note of its own about what is in the project. Three things it does all
+  the same: unsaved work is handed over once more when it is left and after a closing that was refused,
+  **New branch…** hands the work over or takes the saved model along (both above), and the reason a closing
+  failed goes once a save has worked.
+- **Quitting** goes by that too (`Shell::quit_asks`). It asks about a project with unsaved work, and about one
+  that was changed from outside while something still waits to be written to it, as an undo back to the last
+  save. All projects are looked at anew after each answer. It waits for nothing else: what is on its way to a
+  project is written while Archforge ends. If that fails, the project opens with the edit still in it.
 - **What the person has.** The host says that the project was changed from outside
   (`WriteError::ChangedOutside`), and the window puts it in words, in the status bar, the closing question
   and the one on quitting. Nothing of it is stored: every write looks again. While it holds, no dialog says
@@ -841,8 +842,8 @@ Creating a branch keeps a record in the project folder, beside the `.creating` m
 made and the branch it was made from. The record is written atomically and flushed to disk, its folder included, once
 the name is checked as free, before `DOLT_BRANCH`. It is removed last, and that removal is flushed too,
 folder included, before the hold ends: a record that came back would hide a finished branch from the list
-until the next opening. A removal
-that fails counts as a failed creation. An older Archforge ignores the file. While a record names a branch,
+until it is cleaned up. When that removal fails, the branch is made all the same and its record stays. An
+older Archforge ignores the file. While a record names a branch,
 the branch list leaves it out. While a record remains, the next creation cleans up first, and is refused only when
 that fails too. So does a rename of the branch it names, or to that name. Opening a project deals with the record in
 the same way, before anything lists or reads branches:
@@ -981,7 +982,7 @@ Checks against what exists:
 | Stored branch is gone on reopening | Status bar | Opens `main` and says "The branch {name} is no longer in this project" |
 | Stored branch can't be opened on reopening | Status bar | Opens `main` and gives the reason |
 | Restore failed | Dialog over the window | The question again, saying why, with Retry unless the version is the same as current work. Its words are fixed when the restore ends. Behind another question it waits until that one closes and its project shows again with the session it ended on; it is dropped once another session shows for that project. While it waits, Restore in another open project is off with the reason, so no new failure takes its place |
-| Switch failed | Dialog over the window (frame V5.9's words) | The reason, then that the project stayed on its branch and what became of the work: unchanged, or saved by **Save version and switch** before the switch failed. The status bar has the reason too, beside *Saved* when all of the work is |
+| Switch failed | Dialog over the window (frame V5.9's words) | The reason, then that the project stayed on its branch and what became of the work: unchanged, or saved by **Save version and switch** before the switch failed |
 | Delete refused | Dialog | The reason; the branch stays |
 
 ---

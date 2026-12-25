@@ -492,9 +492,6 @@ impl Shell {
     fn stayed(&mut self, why: String) {
         // The host says a change from outside itself, for as long as it holds.
         self.save_error = Some(why).filter(|why| *why != crate::WriteError::ChangedOutside.words());
-        if let Some(tab) = self.active.and_then(|i| self.tabs.get_mut(i)) {
-            tab.stayed = self.save_error.clone();
-        }
     }
 
     /// Says that what happened cannot be told. Nothing is written back; the project stays held and

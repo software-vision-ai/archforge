@@ -22,7 +22,7 @@ screen, **New branch…** keeps it, and a merge of the two branches has both. Ma
   one of CO-3. **Start a branch here…** makes the branch and stays here with those words, unless its
   version is exactly this work. A new question in Chat stays in its field, one sent again in its bubble,
   with "Not sent, because the project was changed outside Archforge." Quitting asks as closing does, also
-  after an undo back to the last save, and once only about a project closed without writing.
+  after an undo back to the last save that was refused.
 
 ## How to get to it (user POV)
 

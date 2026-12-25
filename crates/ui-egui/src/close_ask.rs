@@ -2,9 +2,9 @@
 //! Unsaved changes ask Save, Don't save or Cancel (owner decision); Don't save puts the project
 //! back to its last save. A project whose changes could not be written offers Close without
 //! writing, which asks once more before the changes not yet written are lost (owner decision);
-//! what was written stays, unsaved, for the next opening. Quitting asks about each project whose
-//! work it would leave behind in turn, and waits a while for what is only on its way to one; Cancel
-//! stops quitting.
+//! what was written stays, unsaved, for the next opening. Quitting asks about each unsaved
+//! project in turn, and about one that something else changed while an undo waits to be written;
+//! Cancel stops quitting.
 //! It also asks before current work is left while a Chat turn runs (`crate::leaving`).
 
 use egui::{Rect, Stroke, StrokeKind, pos2, vec2};

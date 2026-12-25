@@ -1081,7 +1081,6 @@ str		Keep open	Garder ouvert
 str		Save the changes to {name}?	Enregistrer les modifications de {name} ?
 str		Changes that are not in the project are lost.	Les modifications qui ne sont pas dans le projet sont perdues.
 str		The changes to {name} cannot be written	Les modifications de {name} ne peuvent pas être écrites
-str		Writing them takes longer than {n} seconds.	Leur écriture prend plus de {n} secondes.
 # Sélecteur de dossier sous Linux
 str		No folder picker could open: install xdg-desktop-portal and a backend for your desktop.	Aucun sélecteur de dossier n'a pu s'ouvrir : installez xdg-desktop-portal et un backend pour votre bureau.
 str		No folder picker could open; Archforge's log says why.	Aucun sélecteur de dossier n'a pu s'ouvrir ; le journal d'Archforge en indique la raison.

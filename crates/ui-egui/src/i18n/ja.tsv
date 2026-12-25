@@ -1081,7 +1081,6 @@ str		Keep open	開いたままにする
 str		Save the changes to {name}?	{name} への変更を保存しますか？
 str		Changes that are not in the project are lost.	プロジェクトに入っていない変更は失われます。
 str		The changes to {name} cannot be written	{name} への変更を書き込めません
-str		Writing them takes longer than {n} seconds.	書き込みに {n} 秒より長くかかっています。
 # Linux のフォルダーピッカー
 str		No folder picker could open: install xdg-desktop-portal and a backend for your desktop.	フォルダーピッカーを開けませんでした: お使いのデスクトップ用に xdg-desktop-portal とバックエンドをインストールしてください。
 str		No folder picker could open; Archforge's log says why.	フォルダーピッカーを開けませんでした。理由は Archforge のログに記録されています。
