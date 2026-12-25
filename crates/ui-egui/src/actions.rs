@@ -567,7 +567,16 @@ pub(crate) mod tests {
 
     /// A tab, to take up one of the places.
     pub(crate) fn tab() -> Tab {
-        Tab { path: "/shop.archforge".into(), name: "Shop".to_string(), parked: None, closing: None, close_error: None, notice_read: None }
+        Tab {
+            path: "/shop.archforge".into(),
+            name: "Shop".to_string(),
+            parked: None,
+            closing: None,
+            close_error: None,
+            notice_read: None,
+            stayed: None,
+            given_up: None,
+        }
     }
 
     /// `all` less what is `off`.

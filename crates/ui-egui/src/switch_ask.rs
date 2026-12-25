@@ -108,13 +108,20 @@ pub(crate) fn keep(shell: &mut Shell) {
             tr("{why} You are still on {branch} and your work is unchanged.")
         };
         shell.failures += 1;
-        s.confirm.failure = Some((refused, fmt(&apart(template, &why), &[("why", &why), ("branch", &s.confirm.from)])));
+        s.confirm.failure = Some((refused, fmt(&apart(template, &why), &[("why", &sentence(&why)), ("branch", &s.confirm.from)])));
     }
     match due(shell, &s.path, s.ended_on) {
         Due::Now => shell.ask = Some(Ask::Switch { path: s.path, generation: shell.session_generation(), confirm: s.confirm }),
         Due::Later => shell.versions.switching = Some(s),
         Due::Never => {}
     }
+}
+
+/// `why` as a sentence, for another one to follow: what the project says ends without a full stop. A reason of several
+/// lines stays as it is, as its last can be a command.
+pub(crate) fn sentence(why: &str) -> String {
+    let ended = why.trim_end_matches([')', '"', '\'', '”', '»', '」']).ends_with(['.', '!', '?', '…', '。', '！', '？']);
+    if ended || why.contains('\n') { why.to_string() } else { format!("{why}.") }
 }
 
 /// `template` with what follows `{why}` on a line of its own when `why` has several: its last can be a

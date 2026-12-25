@@ -165,7 +165,11 @@ impl Replacing {
     /// `why` the version a restore wanted could not be read or built, which is before its job has
     /// written anything, said so; other replacements keep their own words.
     fn before_writing(&self, why: String) -> String {
-        if self.job.is_some() && self.arrives_unsaved.is_none() { fmt(&tr("{why} Nothing was changed."), &[("why", &why)]) } else { why }
+        if self.job.is_some() && self.arrives_unsaved.is_none() {
+            fmt(&tr("{why} Nothing was changed."), &[("why", &crate::switch_ask::sentence(&why))])
+        } else {
+            why
+        }
     }
 }
 
@@ -298,7 +302,7 @@ impl Shell {
                 ChatSettling::Waiting => Stage::Chat,
                 ChatSettling::Settled => Stage::Save,
                 ChatSettling::Refused => {
-                    self.save_error = Some(tr("Chat did not finish in time, so nothing was changed."));
+                    self.stayed(tr("Chat did not finish in time, so nothing was changed."));
                     crate::restore_ask::failed(self, true);
                     return None;
                 }
@@ -475,14 +479,22 @@ impl Shell {
 
     /// [`Self::give_up`], saying whether trying again could change the outcome (`retry`).
     fn end_failed(&mut self, why: Option<String>, retry: bool) -> Option<Replacing> {
-        if why.is_some() {
-            // The host says a change from outside itself, for as long as it holds.
-            self.save_error = why.filter(|why| *why != crate::WriteError::ChangedOutside.words());
+        if let Some(why) = why {
+            self.stayed(why);
         }
         self.versions.stale = true;
         self.fail_hold();
         crate::restore_ask::failed(self, retry);
         None
+    }
+
+    /// Keeps `why` a switch or a restore left the project where it was, for the status bar.
+    fn stayed(&mut self, why: String) {
+        // The host says a change from outside itself, for as long as it holds.
+        self.save_error = Some(why).filter(|why| *why != crate::WriteError::ChangedOutside.words());
+        if let Some(tab) = self.active.and_then(|i| self.tabs.get_mut(i)) {
+            tab.stayed = self.save_error.clone();
+        }
     }
 
     /// Says that what happened cannot be told. Nothing is written back; the project stays held and

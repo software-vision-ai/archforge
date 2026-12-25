@@ -87,6 +87,43 @@ fn no_unsaved_work_switches_at_once() {
     });
 }
 
+/// A switch that fails takes nothing back of what is saved: the status bar goes on saying Saved, with the reason beside
+/// it, and Save has nothing to do but to take that away. The reason ends as a sentence before the next one, whether it
+/// came with a full stop or not; one that ends with a command, on a line of its own, stays as it is.
+#[test]
+fn a_failed_switch_leaves_what_is_saved_saved() {
+    let next = "You are still on main and your work is unchanged.";
+    for why in
+        ["The project stayed on its branch: the disk is full", "The branch can't be opened.", "Finish it with this command:\ndolt merge --abort"]
+    {
+        in_both(work_and_earlier, |mut h, host, _| {
+            h.state_mut().save();
+            host.saves.lock().unwrap().pop().unwrap().send(Ok(true)).unwrap();
+            h.run_steps(3);
+            asking(&mut h, &host);
+            h.run_steps(4);
+            host.switches.lock().unwrap().remove(0).check.send(Err(why.to_string().into())).unwrap();
+            h.run_steps(4);
+            let stop = if why.contains("the disk") { "." } else { "" };
+            let said = if why.contains('\n') { format!("{why}\n{next}") } else { format!("{why}{stop} {next}") };
+            assert!(painted_has(&h, &said), "{:?}", painted(&h));
+            let bar = |h: &Harness<'static, Shell>| ["Saved", "Not saved"].map(|status| painted(h).iter().any(|t| t == status));
+            assert_eq!((bar(&h), h.state().save_error.as_deref()), ([true, false], Some(why)), "{:?}", painted(&h));
+            click_id(&mut h, CLOSE);
+            h.state_mut().save();
+            h.run_steps(2);
+            assert_eq!((bar(&h), h.state().save_error.as_deref()), ([true, false], None), "{:?}", painted(&h));
+            assert!(host.saves.lock().unwrap().is_empty(), "no version of nothing");
+            // A save that fails is told as before.
+            add_schema(&mut h, "more");
+            h.state_mut().save();
+            host.saves.lock().unwrap().pop().unwrap().send(Err(SaveError::Failed("disk full".into()))).unwrap();
+            h.run_steps(3);
+            assert_eq!(bar(&h), [false, true], "{:?}", painted(&h));
+        });
+    }
+}
+
 /// A failed save stops the switch and says whether a version was made and that nothing moved; a
 /// switch failing after the save says the work is saved; one that can't write its rows is refused.
 #[test]

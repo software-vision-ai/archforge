@@ -662,7 +662,7 @@ fn status_bar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) -> Option<
         }
         Some(_) if shell.save_error.is_some() => {
             detail = shell.save_error.clone();
-            (p.danger, tr("Not saved"))
+            if shell.nothing_to_save() { (p.green, tr("Saved")) } else { (p.danger, tr("Not saved")) }
         }
         Some(_) if writing.error.is_some() => {
             detail = writing.error.as_ref().map(crate::WriteError::words);

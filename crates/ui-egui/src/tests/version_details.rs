@@ -4073,7 +4073,7 @@ fn a_failure_comes_back_and_says_what_happened() {
         h.run_steps(3);
         answer(host, "c2", Err("gone".to_string().into()));
         h.run_steps(4);
-        assert!(painted_has(h, "gone Nothing was changed.") && has_id(h, GO), "{:?}", painted(h));
+        assert!(painted_has(h, "gone. Nothing was changed.") && has_id(h, GO), "{:?}", painted(h));
     });
 }
 

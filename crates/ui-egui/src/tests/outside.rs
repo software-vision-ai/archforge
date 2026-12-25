@@ -731,10 +731,7 @@ fn quitting_waits_for_an_undo_on_its_way_and_asks_when_it_does_not_arrive() {
             now.fetch_add(1, SeqCst);
             h.run_steps(2);
             cannot_write(&h, "Writing them takes longer than 10 seconds.", &what);
-            for button in ["close-ask.close-anyway", "close-ask.confirm"] {
-                click_id(&mut h, button);
-                h.run_steps(2);
-            }
+            close_without_writing(&mut h);
             host.closings.lock().unwrap().pop().unwrap().send(Ok(())).unwrap();
             h.run_steps(4);
             assert!(h.state().quit_confirmed() && h.state().ask.is_none(), "{what}: a writer that never answers does not stop it for good");
@@ -774,6 +771,167 @@ fn a_name_typed_while_quitting_waits_is_kept() {
             if typed {
                 assert_eq!(h.state().ask, asked_unsaved(COMMERCE), "{what}");
                 assert!(schema_names(&h).contains(&"kept too".to_string()), "{what}: {:?}", schema_names(&h));
+            }
+        }
+    });
+}
+
+/// Closes the project asked about without writing, and loses its changes.
+fn close_without_writing(h: &mut Harness<'static, Shell>) {
+    for button in ["close-ask.close-anyway", "close-ask.confirm"] {
+        click_id(h, button);
+        h.run_steps(2);
+    }
+}
+
+/// Close without writing is an answer for good. A closing that fails, or has no answer, as when the database does not
+/// answer, does not bring the question back: quitting goes on, whatever kept the work from being written.
+#[test]
+fn quitting_does_not_ask_again_about_what_was_given_up() {
+    in_both_appearances(|theme| {
+        let whys: [(&str, fn(&SavingHost)); 3] = [
+            ("it takes too long", |_| {}),
+            ("the write failed", |host| *host.write_error.lock().unwrap() = Some("The server is gone.".into())),
+            ("changed outside", |host| host.outside.store(true, SeqCst)),
+        ];
+        for ((why, happens), behind, answers) in
+            whys.into_iter().flat_map(|w| [(w, false, true), (w, true, true), (w, false, false), (w, true, false)])
+        {
+            let what = format!("{theme:?}, {why}, behind another project: {behind}, the host answers: {answers}");
+            let (mut h, host, now) = undone(theme, behind);
+            h.state_mut().request_quit();
+            h.run_steps(3);
+            happens(&host);
+            now.fetch_add(10, SeqCst);
+            h.run_steps(3);
+            assert!(matches!(h.state().ask, Some(Ask::CannotWrite { .. })), "{what}: {:?}", h.state().ask);
+            close_without_writing(&mut h);
+            waits(&h, &what);
+            let closing = host.closings.lock().unwrap().pop().unwrap();
+            if answers {
+                closing.send(Err("the changes are still being written; try again in a moment".into())).unwrap();
+            } else {
+                now.fetch_add(9, SeqCst);
+                h.run_steps(3);
+                waits(&h, &what);
+                now.fetch_add(1, SeqCst);
+            }
+            h.run_steps(4);
+            assert!(h.state().quit_confirmed() && !h.state().quitting() && h.state().ask.is_none(), "{what}: {:?}", h.state().ask);
+            assert_eq!(host.unwritten.lock().unwrap().len(), 1, "{what}: it was asked for once");
+        }
+    });
+}
+
+/// What was given up is that work and no other, and for that quit alone: a change to it since, or a quit called off,
+/// brings the question back. While another project is asked about, a closing that fails late leaves that one on screen.
+#[test]
+fn quitting_asks_again_about_new_work_and_after_it_was_called_off() {
+    in_both_appearances(|theme| {
+        for (changes, late) in [(true, false), (false, true)] {
+            let what = format!("{theme:?}, new work: {changes}, the closing fails late: {late}");
+            let (mut h, host, now) = undone(theme, true);
+            *host.write_error.lock().unwrap() = Some("The server is gone.".into());
+            add_schema(&mut h, "books");
+            h.state_mut().request_quit();
+            h.run_steps(3);
+            cannot_write(&h, "The server is gone.", &what);
+            close_without_writing(&mut h);
+            let closing = host.closings.lock().unwrap().pop().unwrap();
+            if late {
+                now.fetch_add(10, SeqCst);
+                h.run_steps(3);
+                assert_eq!(h.state().ask, asked_unsaved(LIBRARY), "{what}: not waited for any longer");
+            }
+            closing.send(Err("why".into())).unwrap();
+            h.run_steps(4);
+            assert_eq!(h.state().ask, asked_unsaved(LIBRARY), "{what}: the next one");
+            assert!(h.state().project.as_ref().unwrap().path.ends_with(LIBRARY), "{what}: which shows");
+            if changes {
+                let work = h.state_mut().tabs[0].parked.as_mut().unwrap().session.as_mut().unwrap();
+                work.execute("sketch.package.add", &serde_json::json!({ "name": "later" })).unwrap();
+                click_id(&mut h, "close-ask.discard");
+                h.run_steps(2);
+                host.closings.lock().unwrap().pop().unwrap().send(Ok(())).unwrap();
+                h.run_steps(4);
+                assert_eq!(h.state().ask, asked_unsaved(COMMERCE), "{what}");
+            } else {
+                click_id(&mut h, "close-ask.cancel");
+                h.run_steps(3);
+                assert!(!h.state().quitting() && h.state().ask.is_none() && h.state().tabs.len() == 2, "{what}: called off");
+                h.state_mut().request_quit();
+                h.run_steps(3);
+                cannot_write(&h, "The server is gone.", &what);
+            }
+        }
+    });
+}
+
+/// A name typed in one project while quitting waits for another is kept when the question comes, before which it lets
+/// go of its field: it is in its project, which is asked about too.
+#[test]
+fn a_name_typed_while_quitting_waits_for_another_project_is_kept() {
+    in_both_appearances(|theme| {
+        for fails in [true, false] {
+            let what = format!("{theme:?}, the write fails: {fails}");
+            let (mut h, host, now) = undone(theme, false);
+            add_schema(&mut h, "kept");
+            let model = Some(rows_now(&h));
+            h.state_mut().session.as_mut().unwrap().undo().unwrap();
+            h.state_mut().open_project(crate::Opened { name: "Library".into(), path: LIBRARY.into(), model, ..Default::default() });
+            h.run_steps(3);
+            h.state_mut().request_quit();
+            h.run_steps(3);
+            waits(&h, &what);
+            let session = h.state_mut().session.as_mut().unwrap();
+            let kept = session.doc().alive().find(|o| archforge_core::name_of(session.doc(), *o) == "kept").unwrap();
+            let id = session.doc().uuid(kept).unwrap().to_string();
+            session.execute("view.select", &serde_json::json!({ "ids": [id] })).unwrap();
+            h.state_mut().explorer.focused = true;
+            key(&mut h, egui::Key::F2, egui::Modifiers::NONE);
+            h.run_steps(2);
+            h.event(egui::Event::Text(" too".into()));
+            h.run_steps(2);
+            waits(&h, &what);
+            assert_eq!(h.state().explorer.rename.as_ref().map(|r| r.text.as_str()), Some("kept too"), "{what}");
+            if fails {
+                *host.write_error.lock().unwrap() = Some("The server is gone.".into());
+                h.run_steps(4);
+                cannot_write(&h, "The server is gone.", &what);
+                close_without_writing(&mut h);
+                host.closings.lock().unwrap().pop().unwrap().send(Ok(())).unwrap();
+            } else {
+                now.fetch_add(10, SeqCst);
+            }
+            h.run_steps(4);
+            assert_eq!(h.state().ask, asked_unsaved(LIBRARY), "{what}");
+            assert!(schema_names(&h).contains(&"kept too".to_string()), "{what}: {:?}", schema_names(&h));
+        }
+    });
+}
+
+/// The list of versions and branches, opened while quitting waits, takes the keyboard back in each frame. It holds
+/// quitting up no longer than what is waited for, and no question either.
+#[test]
+fn quitting_goes_on_while_the_version_list_is_open() {
+    in_both_appearances(|theme| {
+        for arrives in [true, false] {
+            let what = format!("{theme:?}, the work arrives: {arrives}");
+            let (mut h, host, now) = undone(theme, false);
+            h.state_mut().request_quit();
+            h.run_steps(3);
+            click_id(&mut h, "workspace.header.version");
+            h.run_steps(3);
+            assert!(crate::edit_menu::on_field(h.state()), "{what}");
+            waits(&h, &what);
+            if arrives {
+                host.waits.store(false, SeqCst);
+                h.run_steps(4);
+                assert!(h.state().quit_confirmed() && h.state().ask.is_none(), "{what}: {:?}", h.state().ask);
+            } else {
+                now.fetch_add(10, SeqCst);
+                h.run_steps(4);
+                cannot_write(&h, "Writing them takes longer than 10 seconds.", &what);
             }
         }
     });
