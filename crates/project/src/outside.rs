@@ -13,7 +13,8 @@
 //!
 //! Every write looks first, in its own transaction, which sees the database as it was when it began.
 //! What changes after that Dolt compares itself, row by row, when the transaction is committed, and the
-//! next look notices it. A new state is taken over only with the rows that go on screen.
+//! next look notices it. A new state is taken over only with the rows that go on screen, and those are read in
+//! the transaction that looked, so both are of one state ([`Project::rows_seen`]).
 //!
 //! Work that cannot be written goes to a new branch, which starts at the last version before the change
 //! from outside ([`Project::last_before_outside`]), so that a merge of the two branches has both.
@@ -29,14 +30,15 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::{MutexGuard, PoisonError};
 
+use archforge_mof::rows::Rows;
 use mysql::prelude::Queryable;
 
 use crate::branch_name::SafeBranch;
 use crate::chat::is_commit;
-use crate::model::{IN_USE, MAX_TABLES, ModelSchema, OWN, holds_rows_unnamed, sql, unsaved_tables};
+use crate::model::{IN_USE, MAX_TABLES, ModelSchema, OWN, holds_rows, holds_rows_unnamed, sql, unsaved_tables};
 use crate::saving::reply_lost;
 use crate::sessions::Session;
-use crate::{DATABASE, Error, Project};
+use crate::{DATABASE, Error, Project, judge};
 
 /// What the tables of the model hold, as the hash Dolt has of each: those the list of the tables in use
 /// names, and Archforge's own.
@@ -51,7 +53,7 @@ impl Prints {
 }
 
 /// A state of a branch as one look saw it.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Seen {
     pub(crate) prints: Prints,
     /// Whether a merge on the branch is not finished.
@@ -87,11 +89,13 @@ pub(crate) struct Known {
 pub enum Moment {
     /// A branch is about to be looked at, to take its state over.
     ToTake,
-    /// It was looked at, and its rows are read next.
+    /// The first of the two connections that read a branch has looked, and the second looks next.
+    LookedOnce,
+    /// Both have looked, and the rows are read next.
     ToRead,
-    /// A write has looked, and compares its rows with the stored ones next.
+    /// A write has looked, and does what it is to do next.
     WriteLooked,
-    /// A write has made the tables it lacked, and starts again.
+    /// A write has made the tables it lacked, and looks next.
     TablesMade,
     /// A write has written its rows, and is about to commit them.
     RowsWritten,
@@ -207,6 +211,9 @@ pub(crate) fn unheard(e: &Error) -> bool {
 /// The most versions gone over for the one a new branch starts at, in either direction.
 const MOST_WALKED: usize = 200;
 
+/// How often the two connections that read a branch look at most, until both see the same.
+const MOST_LOOKS: usize = 5;
+
 /// The first parent of the version `hash`; the first version of a project has none.
 fn first_parent(c: &mut impl Queryable, hash: &str) -> Result<Option<String>, Error> {
     let parent: Option<mysql::Row> = c
@@ -276,25 +283,89 @@ impl Project {
         done
     }
 
-    /// Looks at `branch` before its rows are read for the screen, and looks at its history after that, so
-    /// that a merge that comes in between is not taken for one looked at. None when a table is missing: the
-    /// reading that follows says which.
-    pub(crate) fn taken_on(&self, c: &mut Session, branch: &SafeBranch, schema: &ModelSchema) -> Result<Option<Taken>, Error> {
-        at(self.path(), Moment::ToTake);
-        let seen = match self.transaction(c, see) {
-            Ok(seen) => seen,
-            Err(Error::ChangedOutside) => {
-                at(self.path(), Moment::ToRead);
-                return Ok(None);
-            }
-            Err(e) => return Err(e),
-        };
+    /// Looks at `branch`, which `c` is on, in the transaction `c` has begun, and at the history of the version
+    /// it sees there, so that a merge that comes in meanwhile is not taken for one looked at.
+    pub(crate) fn see_judged(&self, c: &mut mysql::Conn, branch: &SafeBranch, schema: &ModelSchema) -> Result<Seen, Error> {
+        let seen = see(c)?;
         if seen.merging {
             return Err(Error::MergeUnfinished { branch: branch.stored().to_string() });
         }
-        self.check_history(branch, schema)?;
-        at(self.path(), Moment::ToRead);
-        Ok(Some(Taken { prints: seen.prints, newest: seen.head }))
+        judge::version(&self.sessions, self.path(), schema, branch, &seen.head)?;
+        Ok(seen)
+    }
+
+    /// Reads the rows of `branch` over `c`, which is on it, in the transaction in which `look` looks at it first:
+    /// both are of one state, whatever changes meanwhile. The places are read over a connection of their own, which
+    /// looks too, and both start again until they see the same. When that does not come about, it is
+    /// [`Error::ChangedOutside`].
+    pub(crate) fn rows_seen(
+        &self,
+        c: &mut Session,
+        branch: &SafeBranch,
+        schema: &ModelSchema,
+        look: impl Fn(&mut mysql::Conn) -> Result<Seen, Error>,
+    ) -> Result<(Rows, Seen), Error> {
+        let beside = &mut self.connection_to(branch)?;
+        for _ in 0..MOST_LOOKS {
+            let read = self.transaction(c, |c| {
+                let seen = look(c)?;
+                at(self.path(), Moment::LookedOnce);
+                self.transaction(beside, |beside| {
+                    match prints(beside) {
+                        Ok(prints) if prints == seen.prints => {}
+                        Ok(_) | Err(Error::ChangedOutside) => return Ok(None),
+                        Err(e) => return Err(e),
+                    }
+                    at(self.path(), Moment::ToRead);
+                    Ok(Some((self.version_reader().read_rows(c, beside, schema, None)?, seen)))
+                })
+            })?;
+            if let Some(read) = read {
+                return Ok(read);
+            }
+        }
+        Err(Error::ChangedOutside)
+    }
+
+    /// The rows of `branch`, which `c` is on, for the screen, and the state they are of.
+    pub(crate) fn take_rows(&self, c: &mut Session, branch: &SafeBranch, schema: &ModelSchema) -> Result<(Rows, Taken), Error> {
+        at(self.path(), Moment::ToTake);
+        match self.rows_seen(c, branch, schema, |c| self.see_judged(c, branch, schema)) {
+            Ok((rows, seen)) => Ok((rows, Taken { prints: seen.prints, newest: seen.head })),
+            Err(Error::ChangedOutside) => {
+                // Where a table is missing, this says which. Otherwise it is there again, which is a change too.
+                at(self.path(), Moment::ToRead);
+                self.version_reader().read_rows(c, &mut *self.connection_to(branch)?, schema, None)?;
+                Err(Error::ChangedOutside)
+            }
+            Err(e) => Err(e),
+        }
+    }
+
+    /// The model's rows as [`Project::read_model`] reads them, when they are the work this project last read or
+    /// wrote, and [`Error::ChangedOutside`] otherwise. Nothing is taken over.
+    pub fn read_work(&self, schema: &ModelSchema) -> Result<Rows, Error> {
+        let branch = self.current_branch();
+        self.rows_seen(&mut self.settled(&branch)?, &branch, schema, |c| self.look(c)).map(|(rows, _)| rows)
+    }
+
+    /// How a new branch, which `c` is on, is before the work is copied to it: as the version `start` it was made
+    /// at. Where preparing it `changed` something, it is as right after that, and the tables that `start` does
+    /// not have are empty.
+    pub(crate) fn fresh(&self, c: &mut Session, start: &str, changed: bool) -> Result<Seen, Error> {
+        let mut prints = self.prints_of(start)?;
+        if changed {
+            let new = prints.is_none();
+            prints = self.transaction(c, |c| {
+                for table in OWN.iter().filter(|_| new) {
+                    if holds_rows(c, table)? {
+                        return Err(Error::ChangedOutside);
+                    }
+                }
+                self::prints(c)
+            })?;
+        }
+        Ok(Seen { prints, merging: false, head: start.to_string() })
     }
 
     /// Goes by what the current branch holds now, whatever merges it comes from, for a test to write over it.

@@ -28,10 +28,10 @@ use mysql::prelude::Queryable;
 
 use crate::VersionReader;
 use crate::branch_name::SafeBranch;
-use crate::chat::{head, is_chat_table, is_commit};
+use crate::chat::{is_chat_table, is_commit};
 use crate::held::{ForeignKey, Kept, OWNER};
 use crate::outside::{Moment, Prints, Seen, Taken, at, prints, see, unheard};
-use crate::saving::{After, AfterFailure, Author, SaveFailure, Saved, after_failed_commit};
+use crate::saving::{After, AfterFailure, Author, SaveFailure, Saved, after_failed_commit, version_answered};
 use crate::sessions::{Session, Sessions};
 use crate::writing::{BATCH, RowKey, Target};
 use crate::{DATABASE, Error, Project, held, judge, work};
@@ -448,22 +448,31 @@ impl Project {
     /// refused ([`Error::Dangling`]). A table under one of the model's names that is not as Archforge
     /// makes it is somebody else's: the project is refused as it is ([`Error::Damaged`]).
     ///
-    /// From then on the project goes by what its branch holds now, to notice a change from outside: so the
-    /// rows for the screen are read after this, never before ([`Project::open_model`]).
+    /// From then on the project goes by what its branch holds now, to notice a change from outside. That is for
+    /// a new project, whose model is empty: rows for the screen come from [`Project::open_model`], which reads
+    /// them with that state. Nothing is gone by when a table is missing, which reading the model then says.
     pub fn prepare_model(&self, schema: &ModelSchema) -> Result<(), Error> {
         let branch = self.current_branch();
-        let mut c = self.prepare_on(self.settled(&branch)?, &branch, schema)?;
-        let taken = self.taken_on(&mut c, &branch, schema)?;
+        let (mut c, _) = self.prepare_on(self.settled(&branch)?, &branch, schema)?;
+        at(self.path(), Moment::ToTake);
+        let taken = match self.transaction(&mut c, |c| self.see_judged(c, &branch, schema)) {
+            Ok(seen) => Some(Taken { prints: seen.prints, newest: seen.head }),
+            Err(Error::ChangedOutside) => None,
+            Err(e) => return Err(e),
+        };
         self.go_by(taken);
         Ok(())
     }
 
-    /// The model's rows for the screen, once the project is prepared ([`Project::prepare_model`]). A table
-    /// that was missing then and is there now is [`Error::ChangedOutside`]: nothing could be written after it.
+    /// The model's rows for the screen, once the project is prepared as [`Project::prepare_model`] says, which
+    /// goes from then on by the state they are of. A table that was missing and is there by the time it is
+    /// named is [`Error::ChangedOutside`]: nothing could be written after it.
     pub fn open_model(&self, schema: &ModelSchema) -> Result<Rows, Error> {
-        self.prepare_model(schema)?;
-        let rows = self.read_model(schema)?;
-        self.taken().map(|_| rows).map_err(|_| Error::ChangedOutside)
+        let branch = self.current_branch();
+        let (mut c, _) = self.prepare_on(self.settled(&branch)?, &branch, schema)?;
+        let (rows, taken) = self.take_rows(&mut c, &branch, schema)?;
+        self.go_by(Some(taken));
+        Ok(rows)
     }
 
     /// Refuses `branch` unless every merge it comes from is to be trusted and none is unfinished
@@ -476,11 +485,14 @@ impl Project {
         judge::branch(&self.sessions, self.path(), schema, branch)
     }
 
-    /// [`Project::prepare_model`] over `c`, which is on `branch` and is given back for the read that
-    /// follows. The branch's history is looked at before anything is written, and after the tables:
-    /// a merge in a project of a later Archforge is not one to take back.
-    pub(crate) fn prepare_on(&self, mut c: Session, branch: &SafeBranch, schema: &ModelSchema) -> Result<Session, Error> {
-        match self.version_reader().held_fingerprint(&mut c)? {
+    /// What [`Project::prepare_model`] does to a branch, over `c`, which is on `branch` and is given back for
+    /// the read that follows, with whether the model's tables are not as they were. The branch's history is
+    /// looked at before anything is written, and after the tables: a merge in a project of a later Archforge
+    /// is not one to take back.
+    pub(crate) fn prepare_on(&self, mut c: Session, branch: &SafeBranch, schema: &ModelSchema) -> Result<(Session, bool), Error> {
+        let held = self.version_reader().held_fingerprint(&mut c)?;
+        let recorded = held.as_deref() == Some(&schema.fingerprint);
+        match held {
             Some(f) if f != schema.fingerprint => {
                 // Made by an earlier Archforge, as its fingerprint says: the columns added since come
                 // last and are empty or hold what a new object holds, so adding them keeps every row
@@ -537,8 +549,8 @@ impl Project {
             Err(e) => log::warn!("{} keeps the tables nothing uses: {e}", self.path().display()),
             Ok(()) => {}
         }
-        work::put_keys_back(&mut c, self.path(), schema)?;
-        Ok(c)
+        let keys = work::put_keys_back(&mut c, self.path(), schema)?;
+        Ok((c, keys || !recorded))
     }
 
     /// Runs on `branch` what an opening runs (its format, no triggers, procedures or events, its
@@ -553,11 +565,8 @@ impl Project {
     /// exactly these rows on screen ([`Project::move_to_branch`]).
     pub fn take_branch(&self, branch: &SafeBranch, schema: &ModelSchema) -> Result<(Rows, Taken), Error> {
         self.check_branch_settings(branch)?;
-        let mut c = self.prepare_on(self.settled(branch)?, branch, schema)?;
-        let taken = self.taken_on(&mut c, branch, schema)?;
-        let rows = self.version_reader().read_rows(&mut c, &mut *self.connection_to(branch)?, schema, None)?;
-        // A table was missing and is there now.
-        Ok((rows, taken.ok_or(Error::ChangedOutside)?))
+        let (mut c, _) = self.prepare_on(self.settled(branch)?, branch, schema)?;
+        self.take_rows(&mut c, branch, schema)
     }
 
     /// What [`Project::check_branch`] checks first on `branch`, writing nothing: that it is there and
@@ -650,17 +659,27 @@ impl Project {
     /// Nothing is written over what something else changed since the project last read or wrote it: that is
     /// [`Error::ChangedOutside`].
     pub fn write_model(&self, schema: &ModelSchema, rows: &Rows) -> Result<(), Error> {
-        self.write_over(&mut self.settled(&self.current_branch())?, schema, rows, true)
+        self.write_over(&mut self.settled(&self.current_branch())?, schema, rows, None)
     }
 
-    /// [`Project::write_model`] over `c`, so to the branch `c` is on, which was only just made: nothing is
-    /// known of it, and there is nothing in it to write over.
-    pub(crate) fn write_model_on(&self, c: &mut Session, schema: &ModelSchema, rows: &Rows) -> Result<(), Error> {
-        self.write_over(c, schema, rows, false)
+    /// [`Project::write_model`] over `c`, so to the branch `c` is on, which was only just made and is `fresh`:
+    /// nothing is written once it is not. The project does not go by it.
+    pub(crate) fn write_model_on(&self, c: &mut Session, schema: &ModelSchema, rows: &Rows, fresh: &Seen) -> Result<(), Error> {
+        self.write_over(c, schema, rows, Some(fresh))
     }
 
-    /// Writes `rows` over `c`, and `looks` first whether the branch holds what the project goes by.
-    fn write_over(&self, c: &mut Session, schema: &ModelSchema, rows: &Rows, looks: bool) -> Result<(), Error> {
+    /// Looks, in the transaction `c` has begun, whether the branch `c` is on holds what the project goes by, or
+    /// is still `fresh`.
+    fn look_at(&self, c: &mut mysql::Conn, fresh: Option<&Seen>) -> Result<(), Error> {
+        match fresh {
+            None => self.look(c).map(|_| ()),
+            Some(fresh) if see(c)? == *fresh => Ok(()),
+            Some(_) => Err(Error::ChangedOutside),
+        }
+    }
+
+    /// Writes `rows` over `c`, and looks first ([`Project::look_at`]).
+    fn write_over(&self, c: &mut Session, schema: &ModelSchema, rows: &Rows, fresh: Option<&Seen>) -> Result<(), Error> {
         if rows.tables.len() != schema.tables.len() || rows.junctions.len() != schema.lists.len() {
             return Err(Error::Damaged { path: self.path().to_path_buf(), why: "the rows do not match the model's tables".into() });
         }
@@ -672,7 +691,7 @@ impl Project {
         // then the write starts again, as making one ends its transaction. The database keeps a table's
         // making whatever becomes of the write, so after one that fails they go again.
         let mut made = Vec::new();
-        let mut written = self.write_once(c, schema, rows, &held, looks);
+        let mut written = self.write_once(c, schema, rows, &held, fresh);
         if let Ok(Wrote::Lacks(tables)) = written {
             let making = tables.into_iter().try_for_each(|(table, mut definition)| {
                 definition.extend(schema.keys_of(table).map(|key| key.to_string()));
@@ -683,7 +702,7 @@ impl Project {
             });
             written = self.heard(c, making).and_then(|()| {
                 at(self.path(), Moment::TablesMade);
-                self.write_once(c, schema, rows, &held, looks)
+                self.write_once(c, schema, rows, &held, fresh)
             });
         }
         let written = match written {
@@ -698,7 +717,7 @@ impl Project {
             Ok(Wrote::Lacks(_)) => Err(Error::ChangedOutside),
             // The database refuses the whole write when it does not go with what came in meanwhile, in words
             // of its own. A look says whether that was why.
-            Err(e @ Error::Sql { .. }) if looks => self.transaction(c, |c| self.look(c)).and(Err(e)),
+            Err(e @ Error::Sql { .. }) => self.transaction(c, |c| self.look_at(c, fresh)).and(Err(e)),
             Err(e) => Err(e),
         };
         if let Err(e) = self.take_away_empty(c, &made, None) {
@@ -711,12 +730,10 @@ impl Project {
     /// made first and writes nothing. A table first used since the last version, and used no more, goes
     /// with it, so that an edit and its undo leave no change. One the last version has stays, so the list of
     /// the tables in use only grows from version to version.
-    fn write_once(&self, c: &mut Session, schema: &ModelSchema, rows: &Rows, held: &held::Held, looks: bool) -> Result<Wrote, Error> {
+    fn write_once(&self, c: &mut Session, schema: &ModelSchema, rows: &Rows, held: &held::Held, fresh: Option<&Seen>) -> Result<Wrote, Error> {
         self.transaction(c, |c| {
-            if looks {
-                self.look(c)?;
-                at(self.path(), Moment::WriteLooked);
-            }
+            self.look_at(c, fresh)?;
+            at(self.path(), Moment::WriteLooked);
             let damaged = |why: String| Error::Damaged { path: self.path().to_path_buf(), why };
             let shapes = shapes(c, schema).map_err(damaged)?;
             let recorded = in_use(c, &shapes).map_err(damaged)?;
@@ -750,7 +767,7 @@ impl Project {
             }
             let filled = recorded.iter().map(String::as_str).filter(|table| shapes.contains_key(*table)).collect();
             self.write_rows(c, schema, rows, held, &filled, (&new, &going))?;
-            let then = if looks { Some(Taken { prints: prints(c)?, ..self.taken()? }) } else { None };
+            let then = if fresh.is_none() { Some(Taken { prints: prints(c)?, ..self.taken()? }) } else { None };
             at(self.path(), Moment::RowsWritten);
             // Taking tables away ends the transaction, with all that is in it. So it comes last and is one
             // statement, which is refused as a whole when somebody put a row into one of them.
@@ -909,7 +926,13 @@ impl VersionReader {
     ///
     /// The elements and their places are as many rows again, so they are read at once, the places
     /// over the connection `beside`, which uses the same database. Both take from one budget.
-    fn read_rows(&self, c: &mut mysql::Conn, beside: &mut mysql::Conn, schema: &ModelSchema, earlier: Option<&str>) -> Result<Rows, Error> {
+    pub(crate) fn read_rows(
+        &self,
+        c: &mut mysql::Conn,
+        beside: &mut mysql::Conn,
+        schema: &ModelSchema,
+        earlier: Option<&str>,
+    ) -> Result<Rows, Error> {
         let damaged = |why: String| Error::Damaged { path: self.path().to_path_buf(), why };
         // A shape refused is another Archforge's work in a commit read as earlier, damage otherwise.
         let refused = |why: String| match earlier {
@@ -1187,8 +1210,7 @@ impl Project {
     /// [`Project::commit`], saying what it did: the new version's hash, or, when it failed, whether
     /// a version exists all the same, told by the head before and after the commit.
     pub fn save_version(&self, message: &str, author: &Author) -> Result<Saved, SaveFailure> {
-        // The commit's reply is not read: converting a row that is not one string would panic.
-        self.save_with(|c| author.commit_as(|line| c.exec_drop("CALL DOLT_COMMIT('-m', ?, '--author', ?)", (message, line))))
+        self.save_with(|c| author.commit_as(|line| version_answered(c.exec_first("CALL DOLT_COMMIT('-m', ?, '--author', ?)", (message, line))?)))
     }
 
     /// The name and email the newest commit is recorded under.
@@ -1200,8 +1222,9 @@ impl Project {
         text(0).zip(text(1)).ok_or_else(|| Error::Damaged { path: self.path().to_path_buf(), why: "its newest commit has no author".into() })
     }
 
-    /// [`Project::save_version`] with its commit step given, so a test can lose the reply.
-    pub fn save_with(&self, commit: impl FnOnce(&mut mysql::Conn) -> Result<(), mysql::Error>) -> Result<Saved, SaveFailure> {
+    /// [`Project::save_version`] with its commit step given, which gives the hash of the version it made, so a test
+    /// can lose the reply.
+    pub fn save_with(&self, commit: impl FnOnce(&mut mysql::Conn) -> Result<String, mysql::Error>) -> Result<Saved, SaveFailure> {
         self.save_with_steps(stage, commit)
     }
 
@@ -1210,7 +1233,7 @@ impl Project {
     pub fn save_with_steps(
         &self,
         staging: impl FnOnce(&mut mysql::Conn, &[String]) -> Result<(), mysql::Error>,
-        commit: impl FnOnce(&mut mysql::Conn) -> Result<(), mysql::Error>,
+        commit: impl FnOnce(&mut mysql::Conn) -> Result<String, mysql::Error>,
     ) -> Result<Saved, SaveFailure> {
         // Taken once: what a failure is judged by is the branch this save was on, wherever the
         // current branch has moved to since.
@@ -1233,19 +1256,20 @@ impl Project {
                 if tables.is_empty() {
                     // Nothing stays staged either.
                     c.query_drop("COMMIT").map_err(sql("cannot prepare the save"))?;
-                    return Ok(());
+                    return Ok(None);
                 }
                 staging(c, &tables).map_err(sql("cannot prepare the save"))?;
                 at(self.path(), Moment::SaveStaged);
+                let work = seen.prints.clone();
                 before = Some(seen);
-                commit(c).map_err(sql("cannot save the project"))?;
+                let hash = commit(c).map_err(sql("cannot save the project"))?;
                 at(self.path(), Moment::VersionMade);
-                Ok(())
+                Ok(Some((hash, work)))
             })
         });
         match (made, before) {
-            (Ok(()), Some(before)) => self.version_made(&branch, before.prints),
-            (Ok(()), None) => {
+            (Ok(Some((hash, work))), _) => self.version_made(&branch, hash, &work),
+            (Ok(None), _) => {
                 self.changes_saved();
                 Ok(Saved::NothingNew)
             }
@@ -1255,19 +1279,17 @@ impl Project {
         }
     }
 
-    /// After a save of `work` made a version on `branch`: it is saved only when that version holds exactly
-    /// the work, as Dolt puts what came in since the save looked into it too.
-    fn version_made(&self, branch: &SafeBranch, work: Prints) -> Result<Saved, SaveFailure> {
-        let unread = |error| SaveFailure { error, version: AfterFailure::CannotTell };
-        let newest = |mut c: Session| head(&mut *c).map_err(|why| Error::Damaged { path: self.path().to_path_buf(), why });
-        let hash = self.connection_to(branch).and_then(newest).map_err(unread)?;
+    /// After a save of `work` made the version `hash` on `branch`: it is saved only when that version holds
+    /// exactly the work, as Dolt puts what came in since the save looked into it too. What came after it, on top
+    /// or by its side, is for the next look.
+    fn version_made(&self, branch: &SafeBranch, hash: String, work: &Prints) -> Result<Saved, SaveFailure> {
         match self.prints_of(&hash) {
-            Ok(held) if held == work => {
+            Ok(held) if held == *work => {
                 self.saved_as(branch, &hash);
                 Ok(Saved::Version { hash })
             }
             Ok(_) | Err(Error::ChangedOutside) => Err(SaveFailure { error: Error::ChangedOutside, version: AfterFailure::Version(hash) }),
-            Err(error) => Err(unread(error)),
+            Err(error) => Err(SaveFailure { error, version: AfterFailure::CannotTell }),
         }
     }
 
@@ -1822,7 +1844,7 @@ fn made_of(c: &mut mysql::Conn, schema: &ModelSchema, table: &'static str, calle
 }
 
 /// Whether `table` holds a row.
-fn holds_rows(c: &mut mysql::Conn, table: &str) -> Result<bool, Error> {
+pub(crate) fn holds_rows(c: &mut mysql::Conn, table: &str) -> Result<bool, Error> {
     let found: Option<u8> = c.query_first(format!("SELECT 1 FROM {} LIMIT 1", quoted(table))).map_err(sql("cannot look into a model table"))?;
     Ok(found.is_some())
 }
@@ -2306,7 +2328,7 @@ mod tests {
         twice.tables[of_packages].extend([another.clone(), another]);
         let mut c = project.model_connection().unwrap();
         for (what, written, refused) in [("written", &rows, false), ("failed", &twice, true), ("written again", &rows, false)] {
-            let result = project.write_model_on(&mut c, &schema, written);
+            let result = project.write_over(&mut c, &schema, written, None);
             assert_eq!(matches!(result, Err(Error::Sql { .. })), refused, "{what}: {result:?}");
             let missing = "INSERT INTO `model_order` VALUES (UNHEX(REPEAT('ab', 16)), 'core_model_member', UNHEX(REPEAT('ab', 16)))";
             let held = c.query_drop(missing);
@@ -2352,19 +2374,19 @@ mod tests {
         let mut c = project.model_connection().unwrap();
         // Nothing wrong: two large deletes in a row over one connection.
         for _ in 0..2 {
-            project.write_model_on(&mut c, &schema, &whole).unwrap();
-            project.write_model_on(&mut c, &schema, &fewer).unwrap();
+            project.write_over(&mut c, &schema, &whole, None).unwrap();
+            project.write_over(&mut c, &schema, &fewer, None).unwrap();
             assert_eq!(count(&mut c), Some(700));
         }
         // One that fails once its keys are in the table, as the database takes no delete over a join
         // from a table with a trigger, then another over the same connection.
-        project.write_model_on(&mut c, &schema, &whole).unwrap();
+        project.write_over(&mut c, &schema, &whole, None).unwrap();
         c.query_drop(refuse).unwrap();
-        let failed = project.write_model_on(&mut c, &schema, &fewer);
+        let failed = project.write_over(&mut c, &schema, &fewer, None);
         assert!(failed.as_ref().is_err_and(|e| e.to_string().contains("cannot take rows out")), "{failed:?}");
         assert_eq!(count(&mut c), Some(1300));
         c.query_drop("DROP TRIGGER refused").unwrap();
-        project.write_model_on(&mut c, &schema, &fewer).unwrap();
+        project.write_over(&mut c, &schema, &fewer, None).unwrap();
         assert_eq!(count(&mut c), Some(700));
         // The same over a connection of each write's own, as the host writes.
         project.prepare_model(&schema).unwrap();

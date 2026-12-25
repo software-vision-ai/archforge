@@ -60,8 +60,8 @@ fn clear(tx: &mut impl Queryable) -> Result<(), Error> {
 /// Puts back each foreign key the tables of the model must have and do not. [`Error::Dangling`] when
 /// what a foreign key holds is gone, and [`Error::Damaged`] when a table is not as Archforge makes it:
 /// that is looked at for all of the model first, so the project stays as it was. A key put back is unsaved
-/// work as any other.
-pub(crate) fn put_keys_back(c: &mut mysql::Conn, path: &Path, schema: &ModelSchema) -> Result<(), Error> {
+/// work as any other. Gives whether there was one.
+pub(crate) fn put_keys_back(c: &mut mysql::Conn, path: &Path, schema: &ModelSchema) -> Result<bool, Error> {
     let there = names(
         c,
         "SELECT constraint_name FROM information_schema.table_constraints WHERE constraint_schema = DATABASE() AND constraint_type = 'FOREIGN KEY'",
@@ -70,7 +70,7 @@ pub(crate) fn put_keys_back(c: &mut mysql::Conn, path: &Path, schema: &ModelSche
     let all = schema.foreign_keys(|table| tables.contains(table));
     let missing: Vec<&ForeignKey> = all.iter().filter(|key| !there.contains(&key.name)).collect();
     if missing.is_empty() {
-        return Ok(());
+        return Ok(false);
     }
     check_made(c, schema).map_err(|why| Error::Damaged { path: path.to_path_buf(), why })?;
     // Those that are there as well: a merge beside unsaved work can break one without dropping it.
@@ -87,7 +87,7 @@ pub(crate) fn put_keys_back(c: &mut mysql::Conn, path: &Path, schema: &ModelSche
         c.query_drop(format!("ALTER TABLE `{}` ADD {key}", key.table)).map_err(sql("cannot put a foreign key back"))?;
     }
     log::info!("{} has {} foreign keys again that a merge had dropped", path.display(), missing.len());
-    Ok(())
+    Ok(true)
 }
 
 /// The first column of the answer to `query`.

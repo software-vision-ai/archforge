@@ -17,16 +17,17 @@
 //! made and in which order; no test can show that a flush reached the disk, or that the disk kept
 //! it through a power cut. For that this rests on the operating system and the disk.
 //!
-//! Recovery deletes a branch only while its head is the recorded start commit. That is safe because
-//! a creation ends with a chat commit, always made, and only then removes the record:
-//! a finished branch is never at its start. So a record that comes back cannot cost a finished
-//! branch, which is why it does not matter that a folder flush does nothing outside Unix and a
-//! removed record can return after a power cut there; only the record goes. What remains: a branch
-//! at exactly the recorded start under that name is deleted, which only a stop or someone editing
-//! the folder can produce, and this relies on Dolt keeping its commit (if the same power cut loses
-//! that, the branch really is unfinished). `DOLT_BRANCH('-D')` gives no warning about uncommitted
-//! changes (measured, Dolt 2.7.2): a dirty branch at its start is an unfinished creation, and what
-//! it holds goes with it.
+//! Cleaning up, right after a creation that failed or on opening, deletes a branch only while it is
+//! exactly its recorded start: its newest commit is that one, and nothing on it is uncommitted. Another
+//! branch stays, with what is in it, also when that is only Archforge's own copy of the work, and the
+//! record goes, so the branch is listed. That is safe because a creation ends with a chat commit, always
+//! made, and only then removes the record: a finished branch is never at its start. So a record that
+//! comes back cannot cost a finished branch, which is why it does not matter that a folder flush does
+//! nothing outside Unix and a removed record can return after a power cut there.
+//!
+//! The delete is Dolt's `-d`, from the branch it was made from. That refuses while another program is on
+//! the branch, and does not look at what is uncommitted (measured, Dolt 2.9.0); Dolt has no delete that
+//! does. What remains: another program that writes to the branch between the look and the delete loses that.
 //!
 //! Records are used one at a time. Opening runs under the host's job lock, before the project joins
 //! the open ones, so no writer job can reach it, and with the server's lock on the folder held
@@ -106,7 +107,7 @@ pub(crate) enum Found {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CreationRecovery {
     NoRecord,
-    /// The unfinished branch was deleted and the record removed.
+    /// The unfinished branch was still its start: it was deleted and the record removed.
     Deleted(SafeBranch),
     /// No branch has exactly the recorded name; only the record went.
     NoBranch(SafeBranch),
@@ -114,6 +115,11 @@ pub enum CreationRecovery {
     Protected(SafeBranch),
     /// The branch has moved past its start, so it is no unfinished creation; only the record went.
     Finished(SafeBranch),
+    /// The branch is at its start, and stays for `why`; only the record went.
+    Kept {
+        branch: SafeBranch,
+        why: String,
+    },
     /// The record was damaged and was set aside at `to`; nothing was deleted.
     SetAside {
         damage: RecordDamage,
@@ -131,53 +137,73 @@ pub enum CreationRecovery {
 pub enum RecoveryStep {
     SetAside,
     ReadBranch,
-    Delete,
     RemoveRecord,
 }
 
-/// The branches of the project, as recovery asks of them.
+/// Where a branch is, both of one look.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Tip {
+    /// Its newest commit.
+    pub(crate) head: String,
+    /// Whether anything on it is uncommitted.
+    pub(crate) dirty: bool,
+}
+
+/// The branches of the project, as cleaning up asks of them.
 pub(crate) trait BranchStore {
-    /// The head of the branch of byte for byte this name; `None` if there is no such branch.
-    fn head(&mut self, branch: &SafeBranch) -> Result<Option<String>, String>;
-    /// Deletes the branch.
-    fn delete(&mut self, branch: &SafeBranch) -> Result<(), String>;
+    /// Where the branch of byte for byte this name is; `None` if there is no such branch.
+    fn tip(&mut self, branch: &SafeBranch) -> Result<Option<Tip>, String>;
+    /// Ends the project's own sessions on the branch, and keeps others of its off it from then on.
+    fn let_go(&mut self, branch: &SafeBranch) -> Result<(), String>;
+    /// Deletes the branch from `source`, unless another program is on it.
+    fn delete(&mut self, branch: &SafeBranch, source: &SafeBranch) -> Result<(), String>;
 }
 
-/// What `record` leaves to do when only the record goes; `None` when the branch is to be deleted.
-/// `head` is that of the branch of exactly its name. Protection ignores case, as Dolt treats names
-/// that differ only in case as one.
-fn only_the_record(record: &CreationRecord, head: Option<&str>, opening: &SafeBranch) -> Option<CreationRecovery> {
-    let name = record.branch.clone();
-    if [&SafeBranch::default(), &record.source, opening].iter().any(|kept| record.branch.same_branch(kept)) {
-        return Some(CreationRecovery::Protected(name));
+/// Why a branch stays that is not its start any more.
+const CHANGED: &str = "there are changes in it";
+
+/// Deletes the branch of `record` if it is still exactly its start, and says what became of it. The delete is
+/// no more than asked for: the branch is looked for again, as the reply can be lost either way, and one that
+/// is still there stays. An error means that it could not be looked at.
+fn clean_up(store: &mut dyn BranchStore, record: &CreationRecord) -> Result<CreationRecovery, String> {
+    let branch = record.branch.clone();
+    // The project's own sessions first, so that the look is the last thing before the delete.
+    let let_go = store.let_go(&branch);
+    match store.tip(&branch)? {
+        None => return Ok(CreationRecovery::NoBranch(branch)),
+        Some(tip) if tip.head != record.start => return Ok(CreationRecovery::Finished(branch)),
+        Some(tip) if tip.dirty => return Ok(CreationRecovery::Kept { branch, why: CHANGED.into() }),
+        Some(_) => {}
     }
-    match head {
-        None => Some(CreationRecovery::NoBranch(name)),
-        Some(head) if head == record.start => None,
-        Some(_) => Some(CreationRecovery::Finished(name)),
-    }
+    let deleted = let_go.and_then(|()| store.delete(&branch, &record.source));
+    Ok(match store.tip(&branch)? {
+        None => CreationRecovery::Deleted(branch),
+        Some(_) => {
+            let why = deleted.err().unwrap_or_else(|| "it is still there".into());
+            CreationRecovery::Kept { branch, why: format!("it could not be deleted ({why})") }
+        }
+    })
 }
 
-/// Deletes `branch` and looks for it again, as the reply can be lost either way: only a branch
-/// seen gone counts.
-pub(crate) fn delete_seen_gone(store: &mut dyn BranchStore, branch: &SafeBranch) -> Result<(), String> {
-    let deleted = store.delete(branch);
-    match store.head(branch)? {
-        None => Ok(()),
-        Some(_) => Err(deleted.err().unwrap_or_else(|| "the branch is still there".into())),
-    }
+/// Undoes the creation of `record`, which failed: its branch goes if it is still its start, and then the
+/// record. Gives why the branch stays, if it does. A branch that could not be looked at keeps its record for
+/// the next opening, which is the error.
+pub(crate) fn undo(folder: &Path, store: &mut dyn BranchStore, record: &CreationRecord) -> Result<Option<String>, String> {
+    let stays = match clean_up(store, record)? {
+        CreationRecovery::Kept { why, .. } => Some(why),
+        CreationRecovery::Finished(_) => Some(CHANGED.to_string()),
+        _ => None,
+    };
+    remove_seen_gone(folder)?;
+    Ok(stays)
 }
 
-/// Undoes a creation that failed: the branch goes, seen gone, and only then the record, so a
-/// branch that could not be deleted keeps its record for the next opening.
-pub(crate) fn undo(folder: &Path, store: &mut dyn BranchStore, branch: &SafeBranch) -> Result<(), String> {
-    delete_seen_gone(store, branch)?;
-    remove_seen_gone(folder)
-}
-
-/// Deals with the record in `folder`, if any. After a delete the branch is looked for again, as
-/// the reply can be lost either way, and only a branch seen gone lets the record go. A stop at any
-/// point repeats safely: a branch already gone only removes the record.
+/// Deals with the record in `folder`, if any: the branch it names is cleaned up ([`clean_up`]) and the
+/// record goes, but for a branch that could not be looked at. A stop at any point repeats safely: a branch
+/// already gone only removes the record.
+///
+/// `main`, the branch it was made from and the one the project is `opening` on stay, whatever the record
+/// says. Protection ignores case, as Dolt treats names that differ only in case as one.
 pub(crate) fn recover(folder: &Path, opening: &SafeBranch, store: &mut dyn BranchStore) -> CreationRecovery {
     let unsettled = |step: RecoveryStep, why: String| CreationRecovery::Unsettled { step, why };
     let record = match read(folder) {
@@ -190,17 +216,13 @@ pub(crate) fn recover(folder: &Path, opening: &SafeBranch, store: &mut dyn Branc
             };
         }
     };
-    let head = match store.head(&record.branch) {
-        Ok(head) => head,
-        Err(why) => return unsettled(RecoveryStep::ReadBranch, why),
-    };
-    let outcome = match only_the_record(&record, head.as_deref(), opening) {
-        Some(outcome) => outcome,
-        None => {
-            if let Err(why) = delete_seen_gone(store, &record.branch) {
-                return unsettled(RecoveryStep::Delete, why);
-            }
-            CreationRecovery::Deleted(record.branch.clone())
+    let protected = [&SafeBranch::default(), &record.source, opening].iter().any(|kept| record.branch.same_branch(kept));
+    let outcome = if protected {
+        CreationRecovery::Protected(record.branch)
+    } else {
+        match clean_up(store, &record) {
+            Ok(outcome) => outcome,
+            Err(why) => return unsettled(RecoveryStep::ReadBranch, why),
         }
     };
     match remove_seen_gone(folder) {
@@ -638,27 +660,36 @@ mod tests {
     /// A store of byte-exact branches, each answer settable, that remembers what it was asked.
     #[derive(Default)]
     struct Fake {
-        branches: Vec<(String, String)>,
+        branches: Vec<(String, Tip)>,
         read_fails: bool,
         read_back_fails: bool,
+        session_stays: bool,
         delete_refused: bool,
         delete_does_nothing: bool,
+        let_go: bool,
         deletes: usize,
         reads: usize,
     }
 
     impl BranchStore for Fake {
-        /// The head of the branch of exactly this name.
-        fn head(&mut self, branch: &SafeBranch) -> Result<Option<String>, String> {
+        /// Where the branch of exactly this name is.
+        fn tip(&mut self, branch: &SafeBranch) -> Result<Option<Tip>, String> {
             self.reads += 1;
+            assert!(self.let_go, "the project's own sessions first, so that nothing comes between the look and the delete");
             if self.read_fails || (self.read_back_fails && self.deletes > 0) {
                 return Err("cannot read".into());
             }
-            Ok(self.branches.iter().find(|(n, _)| n == branch.stored()).map(|(_, h)| h.clone()))
+            Ok(self.branches.iter().find(|(n, _)| n == branch.stored()).map(|(_, tip)| tip.clone()))
+        }
+
+        fn let_go(&mut self, _: &SafeBranch) -> Result<(), String> {
+            self.let_go = true;
+            if self.session_stays { Err("a session stays".into()) } else { Ok(()) }
         }
 
         /// Deletes the branch, as told to.
-        fn delete(&mut self, branch: &SafeBranch) -> Result<(), String> {
+        fn delete(&mut self, branch: &SafeBranch, source: &SafeBranch) -> Result<(), String> {
+            assert_eq!(source.stored(), "from");
             self.deletes += 1;
             if !self.delete_does_nothing {
                 self.branches.retain(|(n, _)| n != branch.stored());
@@ -667,9 +698,9 @@ mod tests {
         }
     }
 
-    /// A fake holding `name` at `head`.
+    /// A fake holding `name` at `head`, with nothing uncommitted.
     fn at(name: &str, head: &str) -> Fake {
-        Fake { branches: vec![(name.to_string(), head.to_string())], ..Fake::default() }
+        Fake { branches: vec![(name.to_string(), Tip { head: head.to_string(), dirty: false })], ..Fake::default() }
     }
 
     const LATER: &str = "vutsrqponmlkjihgfedcba9876543210";
@@ -725,43 +756,51 @@ mod tests {
         assert_eq!((store.reads, store.deletes), (0, 0), "nothing was asked of the branches");
     }
 
-    /// The record goes only once the branch is seen gone, however the delete answered.
+    /// On opening and right after a creation that failed, the same becomes of the branch: it is deleted only
+    /// while it is its start and nothing is uncommitted there, and stays for a reason otherwise, also when the
+    /// delete is refused. What counts is not the delete's answer, but whether the branch is there. The record
+    /// goes in any case, but for a branch that could not be looked at.
     #[test]
-    fn the_record_goes_only_once_the_branch_is_seen_gone() {
-        use RecoveryStep::{Delete, ReadBranch};
-        let rows: [(fn(&mut Fake), Option<RecoveryStep>); 5] = [
-            (|f| f.read_fails = true, Some(ReadBranch)),
-            (|f| (f.delete_refused, f.delete_does_nothing) = (true, true), Some(Delete)),
-            (|f| f.delete_does_nothing = true, Some(Delete)),
-            (|f| f.read_back_fails = true, Some(Delete)),
-            (|f| f.delete_refused = true, None),
+    fn a_branch_that_is_not_its_start_any_more_or_that_cannot_be_deleted_stays() {
+        type Shape = fn(&mut Fake);
+        let changed: Shape = |f| f.branches[0].1.dirty = true;
+        let refused: Shape = |f| (f.delete_refused, f.delete_does_nothing) = (true, true);
+        // Whether it is told, the delete is asked for, and why the branch stays.
+        let rows: [(Shape, bool, usize, Option<&str>); 9] = [
+            (|_| {}, true, 1, None),
+            (|f| f.delete_refused = true, true, 1, None),
+            (|f| f.branches[0].1.head = LATER.into(), true, 0, Some("there are changes in it")),
+            (changed, true, 0, Some("there are changes in it")),
+            (refused, true, 1, Some("it could not be deleted (refused)")),
+            (|f| f.delete_does_nothing = true, true, 1, Some("it could not be deleted (it is still there)")),
+            (|f| f.session_stays = true, true, 0, Some("it could not be deleted (a session stays)")),
+            (|f| f.read_fails = true, false, 0, None),
+            (|f| f.read_back_fails = true, false, 1, None),
         ];
-        for (n, (shape, failed)) in rows.into_iter().enumerate() {
-            let folder = Folder::new();
-            fs::write(folder.record(), text("made", "from", HASH)).unwrap();
-            let mut store = at("made", HASH);
-            shape(&mut store);
-            match (recover(&folder.0, &branch("main"), &mut store), failed) {
-                (CreationRecovery::Deleted(_), None) => {}
-                (CreationRecovery::Unsettled { step, .. }, Some(failed)) => assert_eq!(step, failed, "{n}"),
-                (other, _) => panic!("{n}: {other:?}"),
+        for (n, (shape, told, deletes, stays)) in rows.into_iter().enumerate() {
+            let (opened, undone) = (Folder::new(), Folder::new());
+            for (folder, opening) in [(&opened, true), (&undone, false)] {
+                fs::write(folder.record(), text("made", "from", HASH)).unwrap();
+                let mut store = at("made", HASH);
+                shape(&mut store);
+                if opening {
+                    let kept = |branch: &SafeBranch| branch.stored() == "made" && stays.is_some();
+                    match recover(&folder.0, &branch("main"), &mut store) {
+                        CreationRecovery::Deleted(_) => assert!(told && stays.is_none(), "{n}"),
+                        CreationRecovery::Finished(branch) => assert!(kept(&branch), "{n}"),
+                        CreationRecovery::Kept { branch, why } => assert!(kept(&branch) && stays == Some(&*why), "{n}: {why}"),
+                        CreationRecovery::Unsettled { step: RecoveryStep::ReadBranch, .. } => assert!(!told, "{n}"),
+                        other => panic!("{n}: {other:?}"),
+                    }
+                } else {
+                    let answer = undo(&folder.0, &mut store, &record("made"));
+                    assert_eq!(answer.ok(), told.then(|| stays.map(str::to_string)), "{n}");
+                }
+                assert_eq!(store.deletes, deletes, "{n}");
+                assert_eq!(folder.record().exists(), !told, "{n}");
+                assert_eq!(store.branches.is_empty(), told && stays.is_none() || deletes == 1 && !told, "{n}");
             }
-            assert_eq!(folder.record().exists(), failed.is_some(), "{n}");
         }
-    }
-
-    /// A creation is undone branch first, and a branch that stays keeps its record.
-    #[test]
-    fn undoing_a_creation_removes_the_record_only_once_the_branch_is_gone() {
-        let folder = Folder::new();
-        fs::write(folder.record(), text("made", "from", HASH)).unwrap();
-        let mut store = at("made", HASH);
-        store.delete_does_nothing = true;
-        assert!(undo(&folder.0, &mut store, &branch("made")).is_err());
-        assert!(folder.record().exists());
-        store.delete_does_nothing = false;
-        undo(&folder.0, &mut store, &branch("made")).unwrap();
-        assert_eq!((read(&folder.0), store.branches.len()), (Found::None, 0));
     }
 
     /// What counts is whether the record is gone, in either order of what can fail.

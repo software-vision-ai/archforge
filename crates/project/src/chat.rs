@@ -31,7 +31,7 @@ use archforge_secrets::SecretStore;
 use mysql::prelude::Queryable;
 
 use crate::model::{changed_tables, columns_of, same_column, sql, stage, tables_held_by, unstage};
-use crate::outside::stands;
+use crate::outside::{Moment, at, stands};
 use crate::sessions::Session;
 use crate::{Error, FORMAT, Project};
 
@@ -856,16 +856,23 @@ impl Project {
         Ok(self.chat_tables(c)?.is_some())
     }
 
-    /// Empties every chat table of the branch `c` is on, if it holds them: a version from before
-    /// the first conversation does not.
-    pub(crate) fn empty_chats(&self, c: &mut mysql::Conn) -> Result<(), Error> {
-        if !self.chats_held(c)? {
-            return Ok(());
-        }
-        for def in &TABLES {
-            c.query_drop(format!("DELETE FROM `{}`", def.name)).map_err(sql("cannot remove the inherited conversations"))?;
-        }
-        Ok(())
+    /// Empties every chat table of the branch `c` is on, which was only just made at the version `start`, if it
+    /// holds them: a version from before the first conversation does not. [`Error::ChangedOutside`] when they
+    /// are not as that version has them any more.
+    pub(crate) fn empty_chats(&self, c: &mut Session, start: &str) -> Result<(), Error> {
+        self.transaction(c, |c| {
+            if !self.chats_held(c)? {
+                return Ok(());
+            }
+            if stands(c)?.head != start || changed_tables(c, self.path())?.iter().any(|name| is_chat_table(name)) {
+                return Err(Error::ChangedOutside);
+            }
+            let cannot = "cannot remove the inherited conversations";
+            for def in &TABLES {
+                c.query_drop(format!("DELETE FROM `{}`", def.name)).map_err(sql(cannot))?;
+            }
+            c.query_drop("COMMIT").map_err(sql(cannot))
+        })
     }
 
     /// The chat commit that finishes a new branch, made even when no conversation was inherited:
@@ -902,6 +909,19 @@ impl Project {
             return Err(missing());
         }
         Ok(c)
+    }
+
+    /// Runs `work` over `c`, which is [`Project::settled`], in the transaction that has just looked whether
+    /// something else changed the project, and commits it. So nothing the person asks for in Chat is put beside
+    /// a change from outside, with which it could go.
+    fn write_looked<T>(&self, c: &mut Session, work: impl FnOnce(&mut mysql::Conn) -> Result<T, Error>) -> Result<T, Error> {
+        self.transaction(c, |c| {
+            self.look(c)?;
+            at(self.path(), Moment::WriteLooked);
+            let done = work(c)?;
+            c.query_drop("COMMIT").map_err(sql("cannot finish writing the conversations"))?;
+            Ok(done)
+        })
     }
 
     /// The format the project's settings hold now, written or not.
@@ -1063,38 +1083,42 @@ impl Project {
             return Err(value("who started the conversation", format!("it is not 0 to {CREATED_BY_CHARS} printable characters")));
         }
         time(&new.now)?;
-        self.check_outside()?;
-        let mut c = self.model_connection()?;
+        let mut c = self.settled(&self.current_branch())?;
+        // A refused one leaves no tables. Making them ends a transaction, also where they are there already, so
+        // the writing looks again.
+        self.transaction(&mut c, |c| self.look(c))?;
         self.chat_shapes(&mut c)?;
         for def in &TABLES {
             c.query_drop(def.create()).map_err(sql("cannot create the conversations' tables"))?;
         }
-        let mut tx = c.start_transaction(mysql::TxOpts::default()).map_err(sql("cannot start writing the conversations"))?;
-        let held = first_int(tx.query_first("SELECT COUNT(*) FROM `chat`").map_err(sql("cannot count the conversations"))?)
-            .map_err(|why| self.unreadable(why))?;
-        if usize::try_from(held).unwrap_or(usize::MAX) >= CHATS_PER_PROJECT {
-            return Err(Error::Full { what: "the project's list of conversations", max: CHATS_PER_PROJECT });
-        }
-        let taken: Option<mysql::Row> =
-            tx.exec_first("SELECT 1 FROM `chat` WHERE `origin` = ?", (new.origin.as_str(),)).map_err(sql("cannot read the conversations"))?;
-        if taken.is_some() {
-            return Err(value("the conversation's origin", format!("another conversation is labelled {:?}", new.origin)));
-        }
-        tx.exec_drop(
-            "INSERT INTO `chat` (`id`, `origin`, `title`, `provider`, `model`, `created_by`, `created_at`, `updated_at`) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            vec![
-                id_value(new.id),
-                text_value(&new.origin),
-                text_value(&title),
-                text_value(new.provider.code()),
-                text_value(&new.model),
-                text_value(&new.created_by),
-                text_value(&new.now),
-                text_value(&new.now),
-            ],
-        )
-        .map_err(sql("cannot write the conversation"))?;
-        tx.commit().map_err(sql("cannot finish writing the conversations"))?;
+        at(self.path(), Moment::TablesMade);
+        self.write_looked(&mut c, |tx| {
+            let held = first_int(tx.query_first("SELECT COUNT(*) FROM `chat`").map_err(sql("cannot count the conversations"))?)
+                .map_err(|why| self.unreadable(why))?;
+            if usize::try_from(held).unwrap_or(usize::MAX) >= CHATS_PER_PROJECT {
+                return Err(Error::Full { what: "the project's list of conversations", max: CHATS_PER_PROJECT });
+            }
+            let taken: Option<mysql::Row> =
+                tx.exec_first("SELECT 1 FROM `chat` WHERE `origin` = ?", (new.origin.as_str(),)).map_err(sql("cannot read the conversations"))?;
+            if taken.is_some() {
+                return Err(value("the conversation's origin", format!("another conversation is labelled {:?}", new.origin)));
+            }
+            tx.exec_drop(
+                "INSERT INTO `chat` (`id`, `origin`, `title`, `provider`, `model`, `created_by`, `created_at`, `updated_at`) \
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                vec![
+                    id_value(new.id),
+                    text_value(&new.origin),
+                    text_value(&title),
+                    text_value(new.provider.code()),
+                    text_value(&new.model),
+                    text_value(&new.created_by),
+                    text_value(&new.now),
+                    text_value(&new.now),
+                ],
+            )
+            .map_err(sql("cannot write the conversation"))
+        })?;
         self.chat_commit_after(&mut c, &format!("{}: started", new.origin));
         Ok(())
     }
@@ -1117,46 +1141,47 @@ impl Project {
         line("the model", &turn.model, MODEL_CHARS)?;
         time(&turn.now)?;
         let (chips, cut) = anchors(&question.anchors, true)?;
-        self.check_outside()?;
         let missing = || Error::ChatMissing { what: "conversation", id: turn.chat.to_string() };
-        let mut c = self.chat_connection(missing)?;
-        let mut tx = c.start_transaction(mysql::TxOpts::default()).map_err(sql("cannot start writing the conversations"))?;
-        let there: Option<mysql::Row> =
-            tx.exec_first("SELECT 1 FROM `chat` WHERE `id` = ?", (id_value(turn.chat),)).map_err(sql("cannot read the conversation"))?;
-        if there.is_none() {
-            return Err(missing());
-        }
-        let running: Option<mysql::Row> = tx
-            .exec_first("SELECT 1 FROM `chat_turn` WHERE `chat` = ? AND `outcome` = 'running'", (id_value(turn.chat),))
-            .map_err(sql("cannot read the conversation's turns"))?;
-        if running.is_some() {
-            return Err(value("a turn", "another turn of this conversation is still running"));
-        }
-        let position = self.next_position(&mut tx, turn.chat)?;
-        let highest = first_int(
-            tx.exec_first("SELECT COALESCE(MAX(`number`), 0) FROM `chat_turn` WHERE `chat` = ?", (id_value(turn.chat),))
-                .map_err(sql("cannot read the conversation's turns"))?,
-        )
-        .map_err(|why| self.unreadable(why))?;
-        let number = next("the turn's number", highest)?;
-        tx.exec_drop(
-            "INSERT INTO `chat_turn` (`id`, `chat`, `number`, `model`, `allow_changes`, `outcome`, `error`, `started_at`, `ended_at`) \
-             VALUES (?, ?, ?, ?, ?, 'running', NULL, ?, NULL)",
-            vec![
-                id_value(turn.id),
-                id_value(turn.chat),
-                int_value("the turn's number", number)?,
-                text_value(&turn.model),
-                flag_value(turn.allow_changes),
-                text_value(&turn.now),
-            ],
-        )
-        .map_err(sql("cannot write the turn"))?;
-        insert_message(&mut tx, question.id, turn.chat, turn.id, position, Role::User, Some(&question.body), true, false, cut, &turn.now)?;
-        insert_anchors(&mut tx, question.id, &chips)?;
-        touch(&mut tx, turn.chat, &turn.now)?;
-        tx.commit().map_err(sql("cannot finish writing the conversations"))?;
-        Ok(number)
+        self.write_looked(&mut self.settled(&self.current_branch())?, |tx| {
+            if !self.chats_held(tx)? {
+                return Err(missing());
+            }
+            let there: Option<mysql::Row> =
+                tx.exec_first("SELECT 1 FROM `chat` WHERE `id` = ?", (id_value(turn.chat),)).map_err(sql("cannot read the conversation"))?;
+            if there.is_none() {
+                return Err(missing());
+            }
+            let running: Option<mysql::Row> = tx
+                .exec_first("SELECT 1 FROM `chat_turn` WHERE `chat` = ? AND `outcome` = 'running'", (id_value(turn.chat),))
+                .map_err(sql("cannot read the conversation's turns"))?;
+            if running.is_some() {
+                return Err(value("a turn", "another turn of this conversation is still running"));
+            }
+            let position = self.next_position(tx, turn.chat)?;
+            let highest = first_int(
+                tx.exec_first("SELECT COALESCE(MAX(`number`), 0) FROM `chat_turn` WHERE `chat` = ?", (id_value(turn.chat),))
+                    .map_err(sql("cannot read the conversation's turns"))?,
+            )
+            .map_err(|why| self.unreadable(why))?;
+            let number = next("the turn's number", highest)?;
+            tx.exec_drop(
+                "INSERT INTO `chat_turn` (`id`, `chat`, `number`, `model`, `allow_changes`, `outcome`, `error`, `started_at`, `ended_at`) \
+                 VALUES (?, ?, ?, ?, ?, 'running', NULL, ?, NULL)",
+                vec![
+                    id_value(turn.id),
+                    id_value(turn.chat),
+                    int_value("the turn's number", number)?,
+                    text_value(&turn.model),
+                    flag_value(turn.allow_changes),
+                    text_value(&turn.now),
+                ],
+            )
+            .map_err(sql("cannot write the turn"))?;
+            insert_message(tx, question.id, turn.chat, turn.id, position, Role::User, Some(&question.body), true, false, cut, &turn.now)?;
+            insert_anchors(tx, question.id, &chips)?;
+            touch(tx, turn.chat, &turn.now)?;
+            Ok(number)
+        })
     }
 
     /// Runs a failed turn again in place (owner decision, AR-205): the same row goes back to
@@ -1181,57 +1206,64 @@ impl Project {
         };
         line("the model", &rerun.model, MODEL_CHARS)?;
         time(&rerun.now)?;
-        self.check_outside()?;
         let missing = || Error::ChatMissing { what: "turn", id: rerun.turn.to_string() };
-        let mut c = self.chat_connection(missing)?;
-        let mut tx = c.start_transaction(mysql::TxOpts::default()).map_err(sql("cannot start writing the conversations"))?;
-        let row: Option<mysql::Row> = tx
-            .exec_first("SELECT `chat`, `outcome`, `number` FROM `chat_turn` WHERE `id` = ?", (id_value(rerun.turn),))
-            .map_err(sql("cannot read the turn"))?;
-        let row = row.ok_or_else(missing)?;
-        let chat = id_at(&row, 0).map_err(|why| self.unreadable(why))?;
-        let outcome = text_at(&row, 1, 16).and_then(|t| TurnOutcome::from_code(&t)).map_err(|why| self.unreadable(why))?;
-        let number = int_at(&row, 2).map_err(|why| self.unreadable(why))?;
-        if outcome != TurnOutcome::Failed {
-            return Err(value("the turn", format!("only a failed turn runs again, and it {}", outcome.code())));
-        }
-        let highest = first_int(
-            tx.exec_first("SELECT COALESCE(MAX(`number`), 0) FROM `chat_turn` WHERE `chat` = ?", (id_value(chat),))
-                .map_err(sql("cannot read the conversation's turns"))?,
-        )
-        .map_err(|why| self.unreadable(why))?;
-        if highest != number {
-            return Err(value("the turn", "only the conversation's last turn runs again"));
-        }
-        let changed: Option<mysql::Row> =
-            tx.exec_first("SELECT 1 FROM `chat_change` WHERE `turn` = ?", (id_value(rerun.turn),)).map_err(sql("cannot read the turn's changes"))?;
-        if changed.is_some() {
-            return Err(value("the turn", "it changed the model, so running it again could make those changes twice"));
-        }
-        let question: Option<mysql::Row> = tx
-            .exec_first("SELECT `id` FROM `chat_message` WHERE `turn` = ? AND `role` = 'user' ORDER BY `position` LIMIT 1", (id_value(rerun.turn),))
-            .map_err(sql("cannot read the turn's question"))?;
-        let question = id_at(&question.ok_or_else(|| self.unreadable("a turn has no question"))?, 0).map_err(|why| self.unreadable(why))?;
-        tx.exec_drop(
-            "UPDATE `chat_turn` SET `outcome` = 'running', `error` = NULL, `ended_at` = NULL, `started_at` = ?, `model` = ?, `allow_changes` = ? WHERE `id` = ?",
-            vec![text_value(&rerun.now), text_value(&rerun.model), flag_value(rerun.allow_changes), id_value(rerun.turn)],
-        )
-        .map_err(sql("cannot write the turn"))?;
-        if let (Some((body, _)), Some((chips, cut))) = (&rerun.question, &chips) {
-            tx.exec_drop(
-                "UPDATE `chat_message` SET `body` = ?, `anchors_cut` = ?, `created_at` = ? WHERE `id` = ?",
-                vec![text_value(body), flag_value(*cut), text_value(&rerun.now), id_value(question)],
+        self.write_looked(&mut self.settled(&self.current_branch())?, |tx| {
+            if !self.chats_held(tx)? {
+                return Err(missing());
+            }
+            let row: Option<mysql::Row> = tx
+                .exec_first("SELECT `chat`, `outcome`, `number` FROM `chat_turn` WHERE `id` = ?", (id_value(rerun.turn),))
+                .map_err(sql("cannot read the turn"))?;
+            let row = row.ok_or_else(missing)?;
+            let chat = id_at(&row, 0).map_err(|why| self.unreadable(why))?;
+            let outcome = text_at(&row, 1, 16).and_then(|t| TurnOutcome::from_code(&t)).map_err(|why| self.unreadable(why))?;
+            let number = int_at(&row, 2).map_err(|why| self.unreadable(why))?;
+            if outcome != TurnOutcome::Failed {
+                return Err(value("the turn", format!("only a failed turn runs again, and it {}", outcome.code())));
+            }
+            let highest = first_int(
+                tx.exec_first("SELECT COALESCE(MAX(`number`), 0) FROM `chat_turn` WHERE `chat` = ?", (id_value(chat),))
+                    .map_err(sql("cannot read the conversation's turns"))?,
             )
-            .map_err(sql("cannot write the question"))?;
-            tx.exec_drop("DELETE FROM `chat_anchor` WHERE `message` = ?", (id_value(question),)).map_err(sql("cannot write the question's chips"))?;
-            insert_anchors(&mut tx, question, chips)?;
-        }
-        touch(&mut tx, chat, &rerun.now)?;
-        tx.commit().map_err(sql("cannot finish writing the conversations"))
+            .map_err(|why| self.unreadable(why))?;
+            if highest != number {
+                return Err(value("the turn", "only the conversation's last turn runs again"));
+            }
+            let changed: Option<mysql::Row> = tx
+                .exec_first("SELECT 1 FROM `chat_change` WHERE `turn` = ?", (id_value(rerun.turn),))
+                .map_err(sql("cannot read the turn's changes"))?;
+            if changed.is_some() {
+                return Err(value("the turn", "it changed the model, so running it again could make those changes twice"));
+            }
+            let question: Option<mysql::Row> = tx
+                .exec_first(
+                    "SELECT `id` FROM `chat_message` WHERE `turn` = ? AND `role` = 'user' ORDER BY `position` LIMIT 1",
+                    (id_value(rerun.turn),),
+                )
+                .map_err(sql("cannot read the turn's question"))?;
+            let question = id_at(&question.ok_or_else(|| self.unreadable("a turn has no question"))?, 0).map_err(|why| self.unreadable(why))?;
+            tx.exec_drop(
+                "UPDATE `chat_turn` SET `outcome` = 'running', `error` = NULL, `ended_at` = NULL, `started_at` = ?, `model` = ?, \
+                 `allow_changes` = ? WHERE `id` = ?",
+                vec![text_value(&rerun.now), text_value(&rerun.model), flag_value(rerun.allow_changes), id_value(rerun.turn)],
+            )
+            .map_err(sql("cannot write the turn"))?;
+            if let (Some((body, _)), Some((chips, cut))) = (&rerun.question, &chips) {
+                tx.exec_drop(
+                    "UPDATE `chat_message` SET `body` = ?, `anchors_cut` = ?, `created_at` = ? WHERE `id` = ?",
+                    vec![text_value(body), flag_value(*cut), text_value(&rerun.now), id_value(question)],
+                )
+                .map_err(sql("cannot write the question"))?;
+                tx.exec_drop("DELETE FROM `chat_anchor` WHERE `message` = ?", (id_value(question),))
+                    .map_err(sql("cannot write the question's chips"))?;
+                insert_anchors(tx, question, chips)?;
+            }
+            touch(tx, chat, &rerun.now)
+        })
     }
 
     /// The next position in a conversation's timeline; refused when it is full.
-    fn next_position(&self, tx: &mut mysql::Transaction<'_>, chat: Uuid) -> Result<u32, Error> {
+    fn next_position(&self, tx: &mut impl Queryable, chat: Uuid) -> Result<u32, Error> {
         let row: Option<mysql::Row> = tx
             .exec_first("SELECT COUNT(*), COALESCE(MAX(`position`), 0) FROM `chat_message` WHERE `chat` = ?", (id_value(chat),))
             .map_err(sql("cannot read the conversation's messages"))?;
@@ -1863,7 +1895,7 @@ impl Project {
 /// Writes one timeline row.
 #[allow(clippy::too_many_arguments)]
 fn insert_message(
-    tx: &mut mysql::Transaction<'_>,
+    tx: &mut impl Queryable,
     id: Uuid,
     chat: Uuid,
     turn: Uuid,
@@ -1895,7 +1927,7 @@ fn insert_message(
 }
 
 /// Writes a message's anchors, already checked and capped.
-fn insert_anchors(tx: &mut mysql::Transaction<'_>, message: Uuid, anchors: &[NewAnchor]) -> Result<(), Error> {
+fn insert_anchors(tx: &mut impl Queryable, message: Uuid, anchors: &[NewAnchor]) -> Result<(), Error> {
     for chunk in anchors.chunks(100) {
         let mut params = Vec::with_capacity(chunk.len() * 5);
         for a in chunk {
@@ -1920,7 +1952,7 @@ fn insert_anchors(tx: &mut mysql::Transaction<'_>, message: Uuid, anchors: &[New
 }
 
 /// Moves a conversation's last activity to `now`.
-fn touch(tx: &mut mysql::Transaction<'_>, chat: Uuid, now: &str) -> Result<(), Error> {
+fn touch(tx: &mut impl Queryable, chat: Uuid, now: &str) -> Result<(), Error> {
     tx.exec_drop("UPDATE `chat` SET `updated_at` = ? WHERE `id` = ?", (now, id_value(chat))).map_err(sql("cannot write the conversation"))
 }
 

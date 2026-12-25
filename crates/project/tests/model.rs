@@ -1496,7 +1496,7 @@ fn work_undone_after_a_save_that_failed_leaves_nothing_unsaved() {
     let edited = rows_of(model().doc(), &schema);
     run(&mut s, "sketch.package.add", json!({ "name": "sales" }));
     let more = rows_of(s.doc(), &schema);
-    let refused = |c: &mut mysql::Conn| c.query_drop("SELECT nothing FROM nowhere");
+    let refused = |c: &mut mysql::Conn| c.query_drop("SELECT nothing FROM nowhere").map(|()| String::new());
     let lost = |_: &mut mysql::Conn| Err(mysql::Error::IoError(std::io::ErrorKind::TimedOut.into()));
     // Work in tables the last version has, and work that is the first of its kind.
     for work in [&more, &edited] {

@@ -1,7 +1,7 @@
 //! What a save did to the history, told by the branch before and after it.
 
 use crate::Error;
-use crate::chat::CHAT_AUTHOR;
+use crate::chat::{CHAT_AUTHOR, is_commit};
 
 /// The email of a save a person made, or of one from before names were recorded.
 const PERSON_EMAIL: &str = "archforge@localhost";
@@ -34,7 +34,7 @@ impl Author {
 
     /// Runs `commit` with this author's `Name <email>`. Should Dolt still refuse the name, as a
     /// version not tried might, it runs again under the plain name: a name never stops a save.
-    pub(crate) fn commit_as(&self, mut commit: impl FnMut(&str) -> Result<(), mysql::Error>) -> Result<(), mysql::Error> {
+    pub(crate) fn commit_as<T>(&self, mut commit: impl FnMut(&str) -> Result<T, mysql::Error>) -> Result<T, mysql::Error> {
         match commit(&format!("{} <{}>", self.name, self.email)) {
             Err(mysql::Error::MySqlError(e)) if e.message.to_lowercase().contains("author") => {
                 let plain = if self.email == AGENT_EMAIL { NO_LABEL } else { NO_NAME };
@@ -119,6 +119,13 @@ pub(crate) fn after_failed_commit(before: &str, found: Option<After>, reply_lost
     }
 }
 
+/// The version a commit made, by its `answer`: one row with its hash. Anything else tells nothing of the commit,
+/// as if no answer had come.
+pub(crate) fn version_answered(answer: Option<mysql::Row>) -> Result<String, mysql::Error> {
+    let hash = answer.and_then(|row| row.get_opt::<String, usize>(0)).and_then(Result::ok).filter(|hash| is_commit(hash));
+    hash.ok_or_else(|| mysql::Error::IoError(std::io::Error::other("the answer names no version")))
+}
+
 /// Whether `e` means the server's answer never arrived, rather than the server refusing.
 pub(crate) fn reply_lost(e: &mysql::Error) -> bool {
     !matches!(e, mysql::Error::MySqlError(_))
@@ -156,7 +163,7 @@ mod tests {
             Author::person("Ada")
                 .commit_as(|_| {
                     tries += 1;
-                    Err(refusal("nothing to commit"))
+                    Err::<(), _>(refusal("nothing to commit"))
                 })
                 .is_err()
         );
@@ -189,5 +196,27 @@ mod tests {
         }
         assert!(!reply_lost(&mysql::Error::MySqlError(mysql::MySqlError { state: "HY000".into(), code: 1105, message: "no".into() })));
         assert!(reply_lost(&mysql::Error::IoError(std::io::Error::from(std::io::ErrorKind::TimedOut))));
+    }
+
+    /// Only an answer of one hash names the version made. Any other is no answer, and nothing panics over it.
+    #[cfg(unix)]
+    #[test]
+    fn an_answer_that_names_no_version_counts_as_lost() {
+        use archforge_dolt::{Dolt, Home, ServerOptions};
+        use mysql::prelude::Queryable;
+        let base = std::env::temp_dir().join(format!("af-answer-{}", std::process::id()));
+        std::fs::create_dir_all(base.join("run")).unwrap();
+        let dolt = Dolt::find(&Home::prepare(&base.join("home")).unwrap()).unwrap();
+        let opts = ServerOptions { run_root: Some(base.join("run")), ..ServerOptions::new(base.join("records")) };
+        let project = crate::Project::create(&dolt, &opts, &base.join("Projects"), "Answers", "test", "2026-01-01T00:00:00.000Z").unwrap();
+        let mut c = project.model_connection().unwrap();
+        let mut answered = |answer: &str| version_answered(c.exec_first(answer, ()).unwrap());
+        assert!(answered("CALL DOLT_COMMIT('--allow-empty', '-m', 'one')").is_ok());
+        for odd in ["SELECT 1", "SELECT NULL", "SELECT ''", "SELECT 'done'", "SELECT 1.5, HASHOF('HEAD')", "SELECT HASHOF('HEAD') LIMIT 0"] {
+            assert!(answered(odd).is_err_and(|e| reply_lost(&e)), "{odd}");
+        }
+        drop(c);
+        project.close().unwrap();
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

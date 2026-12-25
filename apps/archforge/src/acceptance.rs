@@ -599,6 +599,9 @@ fn a_user_keeps_work_that_was_refused_and_goes_to_the_branch_made_of_it() {
 enum Tried {
     /// Somebody made a branch of that name, and the dialog is cancelled.
     Taken,
+    /// Somebody begins a merge on the branch while it is made. So it is not finished, and stays with that merge,
+    /// and the dialog is cancelled.
+    Stays,
     /// The branch is made, and the user keeps working where the answer running in Chat is asked about.
     KeepWorking,
     /// The branch is made, and somebody takes it away before the user gets there.
@@ -644,6 +647,15 @@ fn new_branch_tried(tried: Tried, unsaved: Unsaved) -> (H, Sandbox, std::path::P
     match tried {
         Tried::Taken => host.run_outside(&path, "main", "CALL DOLT_BRANCH('draft')"),
         Tried::KeepWorking => chat_fixture::ask(h.state_mut(), "A long question"),
+        Tried::Stays => {
+            let mut other = host.outside_session(&path, "side");
+            archforge_project::meanwhile(&path, archforge_project::Moment::BranchFilled, move || {
+                other.run("CALL DOLT_COMMIT('--allow-empty', '-m', 'By hand')").unwrap();
+                other.run("USE `project/draft`").unwrap();
+                other.run("CALL DOLT_COMMIT('-A', '--allow-empty', '-m', 'By hand')").unwrap();
+                other.run("CALL DOLT_MERGE('--no-ff', '--no-commit', 'side')").unwrap();
+            });
+        }
         Tried::Gone => {}
     }
     click_on(&mut h, "workspace.versions.branches.new");
@@ -652,6 +664,18 @@ fn new_branch_tried(tried: Tried, unsaved: Unsaved) -> (H, Sandbox, std::path::P
     match tried {
         Tried::Taken => {
             wait(&mut h, "the refusal", |h| h.query_all_by_label("That name is already in use.").next().is_some());
+            click_on(&mut h, "branch-ask.cancel");
+        }
+        Tried::Stays => {
+            // The list has it by then, and the reason is still what the dialog says.
+            let said = "Couldn't make the branch: a merge in it is not finished. Finish it, or give it up with this command in the \
+                        project's database folder:\ndolt --branch=draft merge --abort\nThe new branch stays in the list, because there are \
+                        changes in it.";
+            wait(&mut h, "the refusal and the branch", |h| {
+                let row = "workspace.versions.branch.row.draft";
+                h.query_all_by_label(said).next().is_some() && h.state().widgets().iter().any(|w| w.id == row)
+            });
+            assert!(!path.join(".creating-branch").exists());
             click_on(&mut h, "branch-ask.cancel");
         }
         Tried::KeepWorking => {
@@ -701,6 +725,11 @@ fn a_new_branch_whose_name_is_taken_leaves_nothing_behind() {
 }
 
 #[test]
+fn a_new_branch_that_stays_unfinished_leaves_nothing_behind() {
+    leaves_nothing_behind(Tried::Stays);
+}
+
+#[test]
 fn a_new_branch_not_gone_to_because_of_chat_leaves_nothing_behind() {
     leaves_nothing_behind(Tried::KeepWorking);
 }
@@ -713,7 +742,7 @@ fn a_new_branch_that_cannot_be_gone_to_leaves_nothing_behind() {
 /// Work that is not in the project stops the switch and the closing after the same steps.
 fn stays_protected(unsaved: Unsaved) {
     use archforge_ui_egui::{ProjectHost, WriteError, Writing, close_ask::Ask};
-    for tried in [Tried::Taken, Tried::KeepWorking, Tried::Gone] {
+    for tried in [Tried::Taken, Tried::Stays, Tried::KeepWorking, Tried::Gone] {
         let (mut h, sandbox, path) = new_branch_tried(tried, unsaved);
         let (host, before) = (&sandbox.host, rows(&h));
         let waits = Writing { pending: true, error: Some(WriteError::ChangedOutside) };
@@ -745,8 +774,18 @@ fn an_undo_stays_protected_after_a_new_branch_not_reached() {
 /// With nothing unsaved, the branch made beside a change from outside has what is on screen, and `main` the change.
 #[test]
 fn a_new_branch_beside_a_change_from_outside_has_what_was_saved() {
+    has_what_was_saved(Tried::Taken);
+}
+
+/// So has the next one under another name, when the first was left unfinished.
+#[test]
+fn a_new_branch_after_one_that_stays_unfinished_has_what_was_saved() {
+    has_what_was_saved(Tried::Stays);
+}
+
+fn has_what_was_saved(tried: Tried) {
     use archforge_ui_egui::{ProjectHost, Writing};
-    let (mut h, sandbox, path) = new_branch_tried(Tried::Taken, Unsaved::Nothing);
+    let (mut h, sandbox, path) = new_branch_tried(tried, Unsaved::Nothing);
     let (host, before) = (&sandbox.host, rows(&h));
     click_on(&mut h, "workspace.versions.branches.new");
     type_text(&mut h, "kept");
