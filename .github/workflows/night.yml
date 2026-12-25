@@ -1,0 +1,158 @@
+# Night run: all the tests of this repository, once a night on main, however long they take. The gate
+# (gate.yml) keeps a pull request's wait short; what it leaves out runs here:
+#
+#   gate      the whole gate once more
+#   random    the random tests with many more rounds than the gate's, and new seeds every night
+#   speed     every test marked `#[ignore]`, in release, against the newest release on the same
+#             machine (.github/night/speed.py): a time in milliseconds holds only on the machine it
+#             was measured on
+#
+# The seeds come from the run's number, so no night repeats another's, and running a failed job
+# again takes the same ones. A failing test names its seed.
+#
+# Nothing waits for this run. What it finds becomes a bug of its own. GitHub starts it some time
+# after the minute below, later when it is busy, and tells whoever last changed the schedule when
+# it fails. A pull request that touches the run tries it, without the gate, which has a run of its
+# own there.
+name: Night run
+
+on:
+  schedule:
+    # In UTC: 2:23 at night in central Europe, 3:23 in summer. Not on the hour, when GitHub is busiest.
+    - cron: "23 1 * * *"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/night.yml"
+      - ".github/night/**"
+      - ".github/actions/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: night-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    # With pipefail, so a build that fails in a pipe fails its step.
+    shell: bash
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  gate:
+    name: The gate
+    if: github.event_name != 'pull_request'
+    uses: ./.github/workflows/gate.yml
+
+  build:
+    name: Build the random tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/test-machine
+      - name: Build
+        run: |
+          mkdir -p "$RUNNER_TEMP/tests"
+          for test in "archforge saved_model" "archforge-uml effective_generated"; do
+            read -r package target <<<"$test"
+            program=$(cargo test --locked -p "$package" --test "$target" --no-run --message-format=json |
+              jq -r --arg t "$target" 'select(.reason == "compiler-artifact" and .target.name == $t and .executable) | .executable')
+            strip --strip-debug -o "$RUNNER_TEMP/tests/$target" "$program"
+          done
+          ls -l "$RUNNER_TEMP/tests"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: random-tests
+          path: ${{ runner.temp }}/tests
+          retention-days: 14
+
+  random:
+    name: Random ${{ matrix.name }}
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    strategy:
+      # A fault that one seed finds does not stop the others.
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+        name: [merges]
+        include:
+          - name: ways back
+            part: 0
+          - name: generated models
+            part: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/test-machine
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: random-tests
+          path: ${{ runner.temp }}/tests
+      - name: Run
+        env:
+          NAME: ${{ matrix.name }}
+          PART: ${{ matrix.part }}
+        run: |
+          chmod +x "$RUNNER_TEMP"/tests/*
+          # One test by its whole name. A name that is gone runs nothing and would pass, so that fails.
+          run() {
+            "$RUNNER_TEMP/tests/$1" --exact "$2" --nocapture 2>&1 | tee "$RUNNER_TEMP/out.txt"
+            grep -q '^test result: ok. 1 passed' "$RUNNER_TEMP/out.txt"
+          }
+          case "$NAME" in
+            merges)
+              export MERGE_ROUNDS=100 MERGE_SEED=$((GITHUB_RUN_NUMBER * 100 + PART))
+              echo "MERGE_ROUNDS=$MERGE_ROUNDS MERGE_SEED=$MERGE_SEED"
+              cd apps/archforge
+              run saved_model random::branches_made_at_random_lose_nothing_in_a_clean_merge
+              ;;
+            "ways back")
+              export BACK_ROUNDS=100 BACK_SEED=$((GITHUB_RUN_NUMBER * 1000))
+              echo "BACK_ROUNDS=$BACK_ROUNDS BACK_SEED=$BACK_SEED"
+              cd apps/archforge
+              run saved_model way_back::once_everyone_followed_the_message_every_good_version_is_on_a_branch
+              ;;
+            "generated models")
+              export SEEDS=1000000 SEEDS_FROM=$((GITHUB_RUN_NUMBER * 1000000))
+              echo "SEEDS=$SEEDS SEEDS_FROM=$SEEDS_FROM"
+              cd crates/uml
+              run effective_generated generated_models_keep_the_invariants
+              ;;
+            *) echo "::error::no random test is called $NAME"; exit 1 ;;
+          esac
+
+  speed:
+    name: Speed, against the newest release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/test-machine
+      - name: The newest release, beside the checkout
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" -q .tag_name)
+          git clone --depth 1 --branch "$tag" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" ../older
+          echo "OLDER=$tag" >>"$GITHUB_ENV"
+      - name: Measure
+        env:
+          # Both versions are built alike, without the release's slow linking of the whole program:
+          # only the difference between them counts.
+          CARGO_PROFILE_RELEASE_LTO: "off"
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+          ARCHFORGE_PICTURES: ${{ runner.temp }}/pictures
+        run: python3 .github/night/speed.py . ../older

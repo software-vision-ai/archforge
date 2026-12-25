@@ -14,7 +14,8 @@
 //!
 //! A model that breaks one is shrunk, an item at a time, to a smallest model that still breaks it,
 //! and the failure prints that model. The gate runs 4000 seeds in about two seconds; `SEEDS=n`
-//! runs n. Before each record knew its merge contexts, seed 2160 broke invariant 2:
+//! runs n, and `SEEDS_FROM=m` begins with seed m in place of 0. Before each record knew its merge
+//! contexts, seed 2160 broke invariant 2:
 //! `an_alias_of_another_merges_result_beside_its_own_copy_is_unresolved` in `effective_merge.rs` is
 //! its shrunk model.
 
@@ -458,8 +459,9 @@ fn shrink(spec: Spec, broke: &Broken) -> (Spec, Broken) {
 /// The models of the seeds the gate runs, each resolved at every package, keep every invariant.
 #[test]
 fn generated_models_keep_the_invariants() {
-    let seeds: u64 = std::env::var("SEEDS").map_or(4000, |s| s.parse().unwrap());
-    for seed in 0..seeds {
+    let given = |name: &str, or: u64| std::env::var(name).map_or(or, |s| s.parse().unwrap());
+    let from = given("SEEDS_FROM", 0);
+    for seed in from..from + given("SEEDS", 4000) {
         let spec = generate(seed);
         if let Some(broke) = broken(&spec) {
             let (spec, broke) = shrink(spec, &broke);

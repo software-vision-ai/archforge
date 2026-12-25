@@ -21,6 +21,21 @@ come one at a time. Small, focused changes are the easiest to review.
    screenshots for interface changes. The Gate workflow (`.github/workflows/gate.yml`) runs the
    same `cargo xtask ci` on the pull request, and a pull request merges only when that run is green.
 
+## The night run
+
+The Night run (`.github/workflows/night.yml`) tests `main` once a night with everything the gate
+leaves out because it takes too long: the random tests with many more rounds and new seeds, and
+every test marked `#[ignore]`, measured in release against the newest release on the same machine.
+It runs the gate once more as well. No pull request waits for it. What it finds becomes a bug of its
+own.
+
+- A new random test that should run longer at night reads its rounds and its first seed from the
+  environment, as `MERGE_ROUNDS` and `MERGE_SEED` do, and gets its line in the workflow.
+- A new measurement needs only `#[ignore = "a measurement"]`.
+- To repeat what a night found, take the seed from the failed job's log.
+- It does not run the test that needs a real Claude key, the one that needs the system's credential
+  store, or anything on macOS and Windows.
+
 ## Code review
 
 Pull requests get AI review in two tiers:
