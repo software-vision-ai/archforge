@@ -868,11 +868,16 @@ impl Ordinary {
         self.newest_save
     }
 
-    /// Does `act`. When a save began by it, that save takes the work as it is now. None begins while another one runs.
-    fn may_save(&mut self, act: impl FnOnce(&mut Self)) {
+    /// Does `act`, which asks for a save. The save that begins takes the work as it is now. With unsaved work one must
+    /// begin, unless another one runs.
+    fn ask_to_save(&mut self, act: impl FnOnce(&mut Self)) {
         let before = self.newest_save();
+        let state = self.h.state();
+        let must = !state.is_saving() && state.session.as_ref().unwrap().is_dirty();
         act(self);
-        if self.newest_save() > before {
+        let began = self.newest_save() > before;
+        assert!(began || !must, "Save did nothing");
+        if began {
             self.saved();
         }
     }
@@ -931,7 +936,7 @@ impl Ordinary {
     }
 
     fn save(&mut self) {
-        self.may_save(|user| user.keys(egui::Key::S, egui::Modifiers::COMMAND));
+        self.ask_to_save(|user| user.keys(egui::Key::S, egui::Modifiers::COMMAND));
     }
 
     /// Goes to `branch`, which was just clicked or made. The question about unsaved work is also answered by staying.
@@ -1008,12 +1013,15 @@ impl Ordinary {
                 break;
             }
             let answer = ["close-ask.save", "close-ask.discard", "close-ask.cancel"][self.roll(3)];
-            self.may_save(|user| user.press(answer));
-            match answer {
-                "close-ask.discard" => self.here().work = self.here().versions.last().unwrap().clone(),
-                "close-ask.cancel" => return false,
-                _ => {}
+            if answer == "close-ask.save" {
+                self.ask_to_save(|user| user.press(answer));
+                continue;
             }
+            self.press(answer);
+            if answer == "close-ask.cancel" {
+                return false;
+            }
+            self.here().work = self.here().versions.last().unwrap().clone();
         }
         self.press("home.recent.0");
         self.wait("the opening", |h| !h.state().is_opening() && h.state().session.is_some());

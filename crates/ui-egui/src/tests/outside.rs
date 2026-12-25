@@ -375,7 +375,8 @@ fn new_branch_takes_saved_work_along_and_hands_none_over() {
 }
 
 /// A branch that waits for a save is made also when the project closes after that save, which it asks for before the
-/// closing, and when the closing asks a question instead, as the save took not all of the work or failed.
+/// closing. It is made as well when the project stays open: the closing asks again, as the save took not all of the
+/// work, or it goes no further, as the save failed.
 #[test]
 fn new_branch_is_made_in_a_project_that_closes_once_it_is_saved() {
     in_both_appearances(|theme| {
