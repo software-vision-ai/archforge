@@ -88,21 +88,20 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
     let mut close = false;
     let mut open_url: Option<String> = None;
     let destinations = shell.services.support.clone();
-    egui::Area::new(egui::Id::unique("about")).order(egui::Order::Foreground).fixed_pos(window.min).show(ui.ctx(), |ui| {
+    let area = egui::Area::new(egui::Id::unique("about")).role(egui::accesskit::Role::Dialog).accessible_name(tr("About Archforge"));
+    area.order(egui::Order::Foreground).fixed_pos(window.min).show(ui.ctx(), |ui| {
         ui.set_min_size(window.size());
-        // A modal layer: Tab and clicks stay in the dialog, so nothing behind it moves.
-        ui.ctx().memory_mut(|m| m.set_modal_layer(ui.layer_id()));
         // The veil takes every click behind the dialog; it and the frame take no keyboard focus,
         // so Tab goes from the close button to the destinations and Done.
         ui.painter().rect_filled(window, 0.0, p.scrim);
-        let _ = ui.interact(window, ui.scope_id().with("about.veil"), Sense::CLICK | Sense::DRAG);
+        widgets::veil(ui, window, ui.scope_id().with("about.veil"));
         let size = vec2(WIDTH.min(window.width() - 2.0 * EDGE).max(0.0), HEIGHT.min(window.height() - 2.0 * EDGE).max(0.0));
         let frame = Rect::from_center_size(window.center(), size);
         let paint = ui.painter().clone();
         paint.add(egui::epaint::Shadow { offset: [0, 16], blur: 48, spread: 0, color: p.shadow.into() }.as_shape(frame, 16.0));
         paint.rect_filled(frame, 16.0, p.surface);
         paint.rect_stroke(frame, 16.0, Stroke::new(1.0, p.dialog_edge), StrokeKind::Inside);
-        let _ = ui.interact(frame, ui.scope_id().with("about.frame"), Sense::CLICK);
+        widgets::catch(ui, frame, ui.scope_id().with("about.frame"));
         let at = |x: f32, y: f32| frame.min + vec2(x, y);
         let inner = (frame.width() - 2.0 * PAD).max(0.0);
         // The header: its icon, the title and its line, and the close button.
@@ -150,7 +149,7 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
                 let live = url.is_some();
                 let resp = control(shell, ui, &format!("about.support.{key}"), "button", row, live);
                 let resp = resp.on_hover_text(if live { tr("Opens in your browser") } else { tr("Not set up yet") });
-                let _ = resp.clone().accessible_name(&name);
+                let resp = widgets::name_control(resp, &name, (!live).then(|| tr("Not set up yet")).as_deref());
                 paint.rect_filled(row, 10.0, if live && resp.hovered() { p.accent_tint } else { p.page });
                 if resp.has_focus() {
                     paint.rect_stroke(row, 10.0, Stroke::new(2.0, p.focus), StrokeKind::Inside);
@@ -179,9 +178,10 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
         // Done, at the footer's right.
         paint.rect_filled(Rect::from_min_size(pos2(frame.left(), frame.bottom() - 84.0), vec2(frame.width(), 1.0)), 0.0, p.border);
         let done = Rect::from_min_size(pos2(frame.right() - PAD - 104.0, frame.bottom() - 62.0), vec2(104.0, 40.0));
-        let resp = control(shell, ui, "about.done", "button", done, true);
+        let label = tr("Done");
+        let resp = control(shell, ui, "about.done", "button", done, true).accessible_name(label.as_str());
         paint.rect_filled(done, 8.0, if resp.hovered() { p.accent_fill.gamma_multiply(0.9) } else { p.accent_fill });
-        centred(&paint, done, &tr("Done"), p.on_accent);
+        centred(&paint, done, &label, p.on_accent);
         close |= resp.clicked();
     });
     if let Some(url) = open_url {

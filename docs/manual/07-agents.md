@@ -1259,8 +1259,8 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   parameter of the template has, whatever the case, a constraint of another kind and a default that
   does not fit are refused. A parameter's `element` types the template's own attributes,
   operations and parameters, and no other classifier's. A parameter is removed with
-  `element_remove`, refused while a binding uses it; the template's last parameter takes its
-  signature along, and is refused while any binding names the template. `element_remove` also
+  `element_remove`, refused while a binding that stays uses it; the template's last parameter takes
+  its signature along, and is refused while a binding that stays names the template. `element_remove` also
   refuses removing a generalization or a classifier when a parameter's default, or a binding's
   argument, would then no longer specialize the parameter's constraint. A parameter without a
   default is refused on a template a binding names, and so is clearing a default a binding
@@ -1278,8 +1278,9 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   a cycle of bindings are refused. Show it on a UML structure diagram with `diagram_connect` and its text
   with `diagram_label` (`kind` name). `uml_relationship_reconnect` moves its source to another
   bound element, or its target to another template whose parameters all have defaults.
-  `element_remove` removes it with its substitutions; a classifier a binding uses as an argument is
-  refused, naming the binding, until that binding changes or goes; removing the bound element or
+  `element_remove` removes it with its substitutions; a classifier a binding uses as an argument,
+  or as the default of a parameter it gives none, is refused, naming the binding, until that changes
+  or the binding goes; removing the bound element or
   the template takes the binding along.
 - **N-ary associations**: `uml_association_add_nary` joins three to 32 classes or interfaces in one
   association (`classes`, in order; a class given twice has two ends), each end named after its

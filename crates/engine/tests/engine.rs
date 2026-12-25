@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use archforge_engine::testing::round_trip;
 use archforge_engine::{
-    CommandError, CommandSpec, Ctx, EngineError, Facts, JournalEntry, Options, Params, Reason, Registry, Replace, Revision, Session, Snapshot,
-    Snapshotted, View, always, cmd, expected_revision, expected_revision_if_given, history_start, seed_histories,
+    CommandError, CommandSpec, Ctx, Document, EngineError, Facts, JournalEntry, Options, Params, Reason, Registry, Replace, Revision, Session,
+    Snapshot, Snapshotted, View, always, cmd, expected_revision, expected_revision_if_given, history_start, seed_histories,
 };
 use serde_json::{Value, json};
 
@@ -370,6 +370,12 @@ fn coalescing_merges_only_into_the_step_the_previous_call_made() {
     s.execute("item.move", &json!({ "from": 0, "to": 1, "coalesce": "back" })).unwrap();
     s.execute("item.move", &json!({ "from": 1, "to": 0, "coalesce": "back" })).unwrap();
     assert!(!s.is_dirty());
+    assert_eq!(names(&s), ["B", "C", "A"]);
+    // Going on after that is a step of its own: undone, only the gesture is taken back.
+    s.execute("item.move", &json!({ "from": 0, "to": 2, "coalesce": "back" })).unwrap();
+    s.execute("item.move", &json!({ "from": 1, "to": 0, "coalesce": "back" })).unwrap();
+    s.undo().unwrap();
+    assert!(!s.is_dirty(), "the step before the gesture stayed its own");
     assert_eq!(names(&s), ["B", "C", "A"]);
     // A save in between breaks the chain too.
     s.execute("item.move", &json!({ "from": 0, "to": 1, "coalesce": "s" })).unwrap();
@@ -1386,6 +1392,72 @@ fn a_commit_check_keeps_a_command_it_accepts_and_takes_back_one_it_refuses() {
     s.undo().unwrap();
     s.redo().unwrap();
     assert_eq!(checks(), 0, "only a change about to be kept is checked");
+}
+
+/// A document that keeps at most two items by its own rule, whatever the registry checks.
+#[derive(Debug, Default)]
+struct Pair(Snapshotted<Items>);
+
+impl Document for Pair {
+    type Delta = Replace<Items>;
+    fn begin(&mut self) {
+        self.0.begin();
+    }
+    fn end(&mut self) -> Option<Self::Delta> {
+        self.0.end()
+    }
+    fn apply(&mut self, delta: &Self::Delta) -> Result<(), String> {
+        self.0.apply(delta)
+    }
+    fn invert(delta: &Self::Delta) -> Self::Delta {
+        Doc::invert(delta)
+    }
+    fn compose(first: Self::Delta, then: Self::Delta) -> Self::Delta {
+        Doc::compose(first, then)
+    }
+    fn is_empty(delta: &Self::Delta) -> bool {
+        Doc::is_empty(delta)
+    }
+    fn weight(delta: &Self::Delta) -> usize {
+        Doc::weight(delta)
+    }
+    fn may_keep(&self, _: &Self::Delta) -> Result<(), CommandError> {
+        if self.0.0.len() > 2 { Err(too_many()) } else { Ok(()) }
+    }
+}
+
+impl View<Pair> for () {
+    fn retain_valid(&mut self, _: &Pair) {}
+}
+
+/// A document's own rule takes back a command and a batch that break it, in a registry that checks
+/// nothing itself; a batch may pass through what the rule refuses (AR-1001).
+#[test]
+fn a_documents_own_rule_takes_back_what_breaks_it() {
+    fn add(ctx: &mut Ctx<'_, Pair, ()>, _: &Params) -> Result<Value, CommandError> {
+        ctx.doc.0.0.push("x".into());
+        Ok(json!({}))
+    }
+    fn remove(ctx: &mut Ctx<'_, Pair, ()>, _: &Params) -> Result<Value, CommandError> {
+        ctx.doc.0.0.pop();
+        Ok(json!({}))
+    }
+    let specs = vec![cmd!("pair.add", "Add", &["Pair"], None, "", always, add), cmd!("pair.remove", "Remove", &["Pair"], None, "", always, remove)];
+    let mut s = Session::new(Registry::new(specs).unwrap(), Pair::default(), 1, Options::default());
+    s.execute("pair.add", &json!({})).unwrap();
+    s.batch("Three, then two", |b| {
+        b.execute("pair.add", &json!({}))?;
+        b.execute("pair.add", &json!({}))?;
+        b.execute("pair.remove", &json!({})).map(|_| ())
+    })
+    .unwrap();
+    let revision = s.revision();
+    let alone = s.execute("pair.add", &json!({})).map(|_| ());
+    let batch = s.batch("One more", |b| b.execute("pair.add", &json!({})).map(|_| ()));
+    for refused in [alone, batch.map(|_| ())] {
+        assert!(matches!(&refused, Err(EngineError::Failed { error, .. }) if *error == too_many()), "{refused:?}");
+    }
+    assert_eq!((s.doc().0.0.len(), s.revision(), s.undo_label()), (2, revision, Some("Three, then two")));
 }
 
 /// A batch is checked once, as a whole: it may pass through a state the check refuses when it

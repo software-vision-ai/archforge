@@ -563,6 +563,9 @@ pub struct State {
     /// work did not go, or what a step passed. Only ever read against `notice`, so whatever
     /// clears or replaces that ends the toast as well.
     pub refused_step: Option<String>,
+    /// Counts the steps said so, so the toast says each anew, from its first row, though its words are
+    /// those of the one before.
+    pub refused_steps: u64,
     /// Editing (slice E1): a name typed in a node, the pointer gesture under way, the element menu,
     /// and whether the canvas has the keyboard. What a notation types, draws and opens on the
     /// canvas is its own (the shell's `notation_ui::NotationState`).
@@ -704,6 +707,7 @@ impl Default for State {
             key_status: true,
             notice: None,
             refused_step: None,
+            refused_steps: 0,
             rename: None,
             gesture: None,
             menu: None,
@@ -741,6 +745,7 @@ impl State {
     /// before.
     pub fn say_refused_step(&mut self, words: Option<String>) {
         self.notice.clone_from(&words);
+        self.refused_steps += u64::from(words.is_some());
         self.refused_step = words;
     }
 
@@ -1042,19 +1047,28 @@ pub fn element_of(store: &Store, o: Obj, prop: archforge_mof::PropId) -> Option<
 /// drawn taller may reach past its parent ([`archforge_diagram::grid::drawn_nodes`]), in diagram
 /// units, or none when it has none.
 pub fn diagram_bounds(store: &Store, notations: &archforge_diagram::ProjectView, d: Obj) -> Option<Rect> {
-    around(archforge_diagram::grid::drawn_nodes(store, notations, d).map(|(_, b)| b))
+    diagram_cards(store, notations, d).reduce(Rect::union)
 }
 
 /// [`diagram_bounds`] read from `grid`, the index of the diagram a frame draws from ([`kept_grid`]),
 /// which holds each node where it is drawn: what a frame reads, measuring no node again (AR-946).
 pub fn grid_bounds(grid: &Grid) -> Option<Rect> {
-    around(grid.nodes().map(|(_, b)| b))
+    grid_cards(grid).reduce(Rect::union)
 }
 
-/// The rectangle around `boxes`, those not finite left out; none when none is left.
-fn around(boxes: impl Iterator<Item = archforge_diagram::Rect>) -> Option<Rect> {
-    let boxes = boxes.map(|b| Rect::from_min_size(pos2(b.x as f32, b.y as f32), vec2(b.width as f32, b.height as f32)));
-    boxes.filter(Rect::is_finite).reduce(Rect::union)
+/// The nodes of `grid` where they are drawn, in diagram units, for [`fit`] and [`fit_whole`]; those
+/// not finite left out.
+pub fn grid_cards(grid: &Grid) -> impl Iterator<Item = Rect> + '_ {
+    finite(grid.nodes().map(|(_, b)| b))
+}
+
+/// [`grid_cards`] read from the store, for a diagram no index is kept of.
+pub fn diagram_cards<'a>(store: &'a Store, notations: &'a archforge_diagram::ProjectView, d: Obj) -> impl Iterator<Item = Rect> + 'a {
+    finite(archforge_diagram::grid::drawn_nodes(store, notations, d).map(|(_, b)| b))
+}
+
+fn finite(boxes: impl Iterator<Item = archforge_diagram::Rect>) -> impl Iterator<Item = Rect> {
+    boxes.map(|b| Rect::from_min_size(pos2(b.x as f32, b.y as f32), vec2(b.width as f32, b.height as f32))).filter(Rect::is_finite)
 }
 
 /// The least zoom a zoom out reaches from the view of `state`: the zoom's range's least, or Whole
@@ -1087,13 +1101,15 @@ fn whole_zoom(size: Vec2, bounds: Option<Rect>) -> Option<f32> {
 }
 
 /// Fits the whole diagram into the canvas, zoomed out no further than `least`, its middle in the
-/// middle, or shows an empty one at 100 % from its top left.
-pub fn fit(state: &mut State, size: Vec2, bounds: Option<Rect>, least: f32) {
+/// middle, or shows an empty one at 100 % from its top left. Wider or taller than the canvas even at
+/// `least`, it shows that way from the one of its `cards` nearest its middle, never the empty space
+/// that may lie between them (AR-762).
+pub fn fit(state: &mut State, size: Vec2, bounds: Option<Rect>, cards: impl IntoIterator<Item = Rect>, least: f32) {
     match (bounds, whole_zoom(size, bounds)) {
         (Some(b), Some(z)) => {
             let z = z.max(least);
             state.zoom = z;
-            state.pan = (size - b.size() * z) / 2.0 - b.min.to_vec2() * z;
+            state.pan = size / 2.0 - shown_at_centre(size / z, b, cards).to_vec2() * z;
         }
         _ => {
             state.zoom = 1.0;
@@ -1105,6 +1121,24 @@ pub fn fit(state: &mut State, size: Vec2, bounds: Option<Rect>, least: f32) {
     }
 }
 
+/// The point of a diagram of bounds `b` a fit puts at the centre of a canvas that shows `room` of it:
+/// its middle, or, along a side longer than `room`, the centre of the one of `cards` nearest the
+/// middle along such sides. A card longer than `room` itself, such as a package around the others, is
+/// passed over, as its centre may be as empty.
+fn shown_at_centre(room: Vec2, b: Rect, cards: impl IntoIterator<Item = Rect>) -> Pos2 {
+    let (middle, wide, tall) = (b.center(), b.width() > room.x, b.height() > room.y);
+    if !wide && !tall {
+        return middle;
+    }
+    let away = |c: &Rect| {
+        let d = c.center() - middle;
+        vec2(if wide { d.x } else { 0.0 }, if tall { d.y } else { 0.0 }).length_sq()
+    };
+    let fits = |c: &Rect| c.width() <= room.x && c.height() <= room.y;
+    let nearest = cards.into_iter().filter(fits).min_by(|a, b| away(a).total_cmp(&away(b))).map_or(middle, |c| c.center());
+    pos2(if wide { nearest.x } else { middle.x }, if tall { nearest.y } else { middle.y })
+}
+
 /// The zoom Whole diagram shows a diagram of `bounds` at in a canvas of `size`, where that is
 /// below the zoom's range, at least [`FIT_LEAST`]; else the range's least.
 pub fn whole_diagram_floor(size: Vec2, bounds: Option<Rect>) -> f32 {
@@ -1112,14 +1146,15 @@ pub fn whole_diagram_floor(size: Vec2, bounds: Option<Rect>) -> f32 {
 }
 
 /// Whole diagram on the authored canvas: [`fit`] down to [`FIT_LEAST`], below the zoom's range
-/// when the diagram needs it. A diagram too large to show whole even there shows its middle,
-/// and the canvas's notice says why.
-pub fn fit_whole(state: &mut State, size: Vec2, bounds: Option<Rect>) {
+/// when the diagram needs it. A diagram too large to show whole even there shows what is nearest its
+/// middle, and the canvas's notice says why.
+pub fn fit_whole(state: &mut State, size: Vec2, bounds: Option<Rect>, cards: impl IntoIterator<Item = Rect>) {
     state.whole_floor = whole_diagram_floor(size, bounds);
-    fit(state, size, bounds, FIT_LEAST);
+    fit(state, size, bounds, cards, FIT_LEAST);
     if whole_zoom(size, bounds).is_some_and(|z| z < FIT_LEAST) {
         let least = format!("{}", (FIT_LEAST * 100.0).round());
-        state.notice = Some(fmt(&tr("This diagram is too large to show whole even at {n} %, so its middle is shown."), &[("n", &least)]));
+        state.notice =
+            Some(fmt(&tr("This diagram is too large to show whole even at {n} %, so what is nearest its middle is shown."), &[("n", &least)]));
     }
 }
 
@@ -1981,7 +2016,7 @@ fn whole_diagram_reaches_a_diagram_larger_than_ten_percent_shows() {
     let size = vec2(1200.0, 800.0);
     let mut state = State::default();
     let tall = Rect::from_min_size(pos2(-260.0, 40.0), vec2(6720.0, 52_000.0));
-    fit_whole(&mut state, size, Some(tall));
+    fit_whole(&mut state, size, Some(tall), []);
     assert!(state.zoom < ZOOM_RANGE.0 && state.zoom >= FIT_LEAST, "{}", state.zoom);
     for corner in [tall.left_top(), tall.right_bottom()] {
         let on = corner.to_vec2() * state.zoom + state.pan;
@@ -1993,21 +2028,35 @@ fn whole_diagram_reaches_a_diagram_larger_than_ten_percent_shows() {
     assert_eq!(state.zoom, fitted, "no further out");
     zoom_by(&mut state, ZOOM_STEP, size / 2.0);
     assert!((state.zoom - fitted * ZOOM_STEP).abs() < 1e-6, "in a step: {}", state.zoom);
-    fit_whole(&mut state, size, Some(Rect::from_min_size(Pos2::ZERO, vec2(300.0, 200.0))));
+    fit_whole(&mut state, size, Some(Rect::from_min_size(Pos2::ZERO, vec2(300.0, 200.0))), []);
     assert_eq!(state.zoom, 1.0);
 }
 
 #[cfg(test)]
 #[test]
-fn a_diagram_too_large_for_the_least_zoom_shows_its_middle_and_says_why() {
+fn a_diagram_too_large_for_the_least_zoom_shows_the_card_nearest_its_middle_and_says_why() {
     let size = vec2(1200.0, 800.0);
     let mut state = State::default();
     let wide = Rect::from_min_size(pos2(0.0, 0.0), vec2(400_000.0, 600.0));
-    fit_whole(&mut state, size, Some(wide));
+    let card = |x: f32, y: f32| Rect::from_min_size(pos2(x, y), vec2(200.0, 120.0));
+    let centred = |state: &State, on: Pos2| {
+        let at = on.to_vec2() * state.zoom + state.pan;
+        assert!((at - size / 2.0).length() < 1e-1, "{on:?} at the centre: {at:?}");
+    };
+    // Its cards lie at both ends and a quarter of the way in: the middle is empty (AR-762). The way it
+    // fits, it stays in the middle.
+    let cards = [card(0.0, 0.0), card(100_000.0, 480.0), card(399_800.0, 0.0)];
+    fit_whole(&mut state, size, Some(wide), cards);
     assert_eq!(state.zoom, FIT_LEAST);
-    let middle = wide.center().to_vec2() * state.zoom + state.pan;
-    assert!((middle - size / 2.0).length() < 1e-3, "its middle in the middle: {middle:?}");
-    assert_eq!(state.notice.as_deref(), Some("This diagram is too large to show whole even at 1 %, so its middle is shown."));
+    centred(&state, pos2(100_100.0, 300.0));
+    assert_eq!(state.notice.as_deref(), Some("This diagram is too large to show whole even at 1 %, so what is nearest its middle is shown."));
+    // Too tall as well, both ways count; a package around them all is no card to show.
+    let vast = Rect::from_min_size(Pos2::ZERO, vec2(400_000.0, 400_000.0));
+    fit_whole(&mut state, size, Some(vast), [vast, card(0.0, 0.0), card(210_000.0, 0.0), card(300_000.0, 180_000.0)]);
+    centred(&state, card(300_000.0, 180_000.0).center());
+    // Nothing smaller to show: the middle.
+    fit_whole(&mut state, size, Some(vast), [vast]);
+    centred(&state, vast.center());
 }
 
 #[cfg(test)]
@@ -2015,7 +2064,7 @@ fn a_diagram_too_large_for_the_least_zoom_shows_its_middle_and_says_why() {
 fn zooming_out_after_whole_diagram_steps_back_to_the_fitted_zoom_and_no_further() {
     let size = vec2(1200.0, 800.0);
     let mut state = State::default();
-    fit_whole(&mut state, size, Some(Rect::from_min_size(Pos2::ZERO, vec2(6720.0, 14_000.0))));
+    fit_whole(&mut state, size, Some(Rect::from_min_size(Pos2::ZERO, vec2(6720.0, 14_000.0))), []);
     let fitted = state.zoom;
     assert!(fitted < ZOOM_RANGE.0 / 1.25 / 1.25, "{fitted}");
     zoom_by(&mut state, ZOOM_STEP, size / 2.0);
@@ -2032,7 +2081,7 @@ fn zooming_out_after_whole_diagram_steps_back_to_the_fitted_zoom_and_no_further(
 fn a_step_in_from_a_fit_just_under_ten_percent_steps_back_out_to_it() {
     let size = vec2(1200.0, 800.0);
     let mut state = State::default();
-    fit_whole(&mut state, size, Some(Rect::from_min_size(Pos2::ZERO, vec2(6720.0, 7_800.0))));
+    fit_whole(&mut state, size, Some(Rect::from_min_size(Pos2::ZERO, vec2(6720.0, 7_800.0))), []);
     let fitted = state.zoom;
     assert!(fitted < ZOOM_RANGE.0 && fitted * ZOOM_STEP > ZOOM_RANGE.0, "{fitted}");
     zoom_by(&mut state, ZOOM_STEP, size / 2.0);

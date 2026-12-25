@@ -148,6 +148,15 @@ struct Interaction<X, V> {
     shown: Option<u64>,
 }
 
+/// What became of the step a gesture went on in.
+enum Merged {
+    Grown,
+    /// The gesture ended where it began, and its step is gone.
+    Gone,
+    /// The step was over the history's cap, and the history was cleared.
+    Cleared,
+}
+
 /// What a recorded run produced.
 struct Ran<X> {
     value: Value,
@@ -411,7 +420,7 @@ impl<D: Document, V: View<D>> Session<D, V> {
         // The state before the step the change lands in: the group's step's own when merging.
         let base = if on_top { self.undo.last().map(|s| s.id) } else { Some(before) };
         let cleared = if on_top {
-            self.merge_into_top(id, delta, weight)?
+            matches!(self.merge_into_top(id, delta, weight)?, Merged::Cleared)
         } else {
             self.id = self.fresh_id();
             self.push_undo(Step { delta, id: before, label, origin: Some(origin.clone()), weight })
@@ -688,13 +697,14 @@ impl<D: Document, V: View<D>> Session<D, V> {
         Ok(())
     }
 
-    /// Runs the registry's commit check on the change `delta` made, inside the guard, and gives
-    /// the change back when it passes; a refusal or a panic takes the change back to `view0` and
-    /// `next0` and is given as the error. Without a check, nothing runs and nothing is copied.
+    /// Asks the document whether it keeps the change `delta` made ([`Document::may_keep`]), then runs
+    /// the registry's commit check on it, inside the guard, and gives the change back when both
+    /// pass; a refusal or a panic takes the change back to `view0` and `next0` and is given as the
+    /// error. Nothing is copied.
     fn check_commit(&mut self, id: &str, delta: D::Delta, view0: &V, next0: u64) -> Result<D::Delta, EngineError> {
-        let Some(check) = self.registry.commit_check() else { return Ok(delta) };
-        let doc = &self.doc;
-        match guard(id, || check(doc, &delta).map_err(|error| EngineError::Failed { id: id.to_string(), error })) {
+        let (doc, check) = (&self.doc, self.registry.commit_check());
+        let checked = || doc.may_keep(&delta).and_then(|()| check.map_or(Ok(()), |check| check(doc, &delta)));
+        match guard(id, || checked().map_err(|error| EngineError::Failed { id: id.to_string(), error })) {
             Ok(()) => Ok(delta),
             Err(e) => {
                 self.roll_back(id, Some(delta), view0.clone(), next0)?;
@@ -774,9 +784,11 @@ impl<D: Document, V: View<D>> Session<D, V> {
                 cleared = self.add_to_group(at, spec.id, delta, weight, 1)?;
                 self.chain = None;
             } else if same_chain && same_origin {
-                cleared = self.merge_into_top(spec.id, delta, weight)?;
-                if !cleared {
-                    self.chain = chain;
+                match self.merge_into_top(spec.id, delta, weight)? {
+                    Merged::Grown => self.chain = chain,
+                    // The step below is another's: what the gesture does next is a step of its own.
+                    Merged::Gone => {}
+                    Merged::Cleared => cleared = true,
                 }
             } else {
                 let before_id = self.id;
@@ -797,9 +809,9 @@ impl<D: Document, V: View<D>> Session<D, V> {
     }
 
     /// Merges `delta` into the step on top of the undo stack (the same gesture continuing). A merge
-    /// that ends where the step began removes the step. Gives whether the history was cleared.
-    fn merge_into_top(&mut self, id: &str, delta: D::Delta, weight: usize) -> Result<bool, EngineError> {
-        let Some(top) = self.undo.pop() else { return Ok(false) };
+    /// that ends where the step began removes the step.
+    fn merge_into_top(&mut self, id: &str, delta: D::Delta, weight: usize) -> Result<Merged, EngineError> {
+        let Some(top) = self.undo.pop() else { return Ok(Merged::Gone) };
         let (top_delta, top_id, top_label, top_origin, top_weight) = (top.delta.clone(), top.id, top.label.clone(), top.origin.clone(), top.weight);
         let composed = match guard(id, || {
             let composed = D::compose(top.delta, delta.clone());
@@ -820,12 +832,19 @@ impl<D: Document, V: View<D>> Session<D, V> {
         self.weight = self.weight.saturating_sub(top_weight);
         let (composed, empty, composed_weight) = composed;
         if empty {
+            // What the document keeps beside its content goes back to where the step began too.
+            let back = match guard(id, || Ok(D::invert(&composed))) {
+                Ok(back) => back,
+                Err(e) => return Err(self.poison(id, e.to_string())),
+            };
+            self.apply_or_poison(id, &back)?;
             self.id = top_id;
-            return Ok(false);
+            return Ok(Merged::Gone);
         }
         let _ = weight;
         self.id = self.fresh_id();
-        Ok(self.push_undo(Step { delta: composed, id: top_id, label: top_label, origin: top_origin, weight: composed_weight }))
+        let cleared = self.push_undo(Step { delta: composed, id: top_id, label: top_label, origin: top_origin, weight: composed_weight });
+        Ok(if cleared { Merged::Cleared } else { Merged::Grown })
     }
 
     /// Restores the state before the last step and journals it; gives that step's label.

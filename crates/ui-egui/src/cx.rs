@@ -20,7 +20,7 @@ impl Shell {
             registry: &mut self.registry,
             notation_uis: self.notation_uis,
             notation_states: &mut self.notation_states,
-            problems: &self.problems,
+            problems: self.problems.by_element(),
             frames: self.frames,
             menu_bar: self.menu_bar.hold(),
             looking_only,

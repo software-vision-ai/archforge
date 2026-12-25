@@ -197,7 +197,8 @@ pub fn root_package(store: &Store) -> Option<Obj> {
 }
 
 /// The root package, made when there is none: named after the project's model (a top-level
-/// package of that name becomes it), marked with the root tag, and holding every other top-level
+/// package of that name becomes it, and a profile of that name, which a package never stands beside, is
+/// refused), marked with the root tag, and holding every other top-level
 /// package whose name is free in it. Gives the root.
 pub fn ensure_root(store: &mut Store) -> Result<Obj, CommandError> {
     if let Some(root) = root_package(store) {
@@ -207,8 +208,16 @@ pub fn ensure_root(store: &mut Store) -> Result<Obj, CommandError> {
     let wanted = archforge_core::name_of(store, m);
     let wanted = if wanted.trim().is_empty() { "Model".to_string() } else { wanted };
     let top = packages(store);
-    let root = match top.iter().copied().find(|p| name_of(store, *p).eq_ignore_ascii_case(&wanted)) {
-        Some(existing) => existing,
+    let root = match crate::names::clash(store, m, PACKAGE, &wanted, None) {
+        Some(existing) if top.contains(&existing) => existing,
+        Some(other) => {
+            return Err(CommandError::new(format!(
+                "the model holds {} named {}, {}, where its root package would be made; rename it first",
+                a_what(store, other),
+                name_of(store, other),
+                uuid_of(store, other)?
+            )));
+        }
         None => {
             let pkg = store.create(PACKAGE).map_err(fail)?;
             set_name(store, pkg, &wanted)?;
@@ -833,48 +842,109 @@ pub fn relationships_going(store: &Store, objs: &[Obj]) -> Vec<Obj> {
 }
 
 /// Every classifier inside a package, at any depth, those nested in its classifiers among them
-/// (AR-132).
+/// (AR-132), each package's before those of the packages it holds. A seen-set ends the walk in a loop
+/// of packages, which only a damaged store holds (AR-750).
 pub(crate) fn classifiers_within(store: &Store, pkg: Obj) -> Vec<Obj> {
-    let mut out = Vec::new();
-    for c in classifiers(store, pkg) {
-        out.push(c);
-        out.extend(crate::nesting::nested_within(store, c));
-    }
-    for sub in subpackages(store, pkg) {
-        out.extend(classifiers_within(store, sub));
+    let (mut out, mut stack, mut seen) = (Vec::new(), vec![pkg], std::collections::BTreeSet::new());
+    while let Some(p) = stack.pop() {
+        if !seen.insert(p) {
+            continue;
+        }
+        for c in classifiers(store, p) {
+            out.push(c);
+            out.extend(crate::nesting::nested_within(store, c));
+        }
+        stack.extend(subpackages(store, p).into_iter().rev());
     }
     out
 }
 
-/// Why `parent` cannot take what `pkg` holds, when a name would clash there with one of its kind
-/// ([`crate::names`]), a built-in type's name would land in the package Types, or a package handed
-/// up would become a second Types or a Types holding such a name. A clash is typed, naming the
-/// element of `parent` that has the name, as is a package handed up that would break the package
-/// Types' rules (AR-563).
-fn hand_up_problem(store: &Store, pkg: Obj, parent: Obj) -> Result<(), CommandError> {
-    let up = |why: String| refuse("ids", format!("its contents cannot move up: {why}"));
-    for o in held(store, pkg) {
-        let n = name_of(store, o);
-        let Ok(class) = store.class_of(o) else { continue };
-        // The package Types keeps the built-in types' names, and one package is Types.
-        if crate::is_classifier(class)
-            && let Some(why) = crate::members::reserved_problem(store, parent, &n)
-        {
-            return Err(up(why));
+/// The package what `pkg` holds ends up in once `going` has gone: the first above it that stays,
+/// since each package above that goes too hands it on. None when the topmost package above goes,
+/// which takes everything below it along; a loop of packages, which only a damaged store holds,
+/// ends the walk with none too.
+fn home_of_held(store: &Store, pkg: Obj, going: &std::collections::BTreeSet<Obj>) -> Option<Obj> {
+    let mut seen = std::collections::BTreeSet::from([pkg]);
+    let mut at = package_of(store, pkg)?;
+    while going.contains(&at) {
+        if !seen.insert(at) {
+            return None;
         }
-        if class == PACKAGE
-            && let Some(refused) = crate::members::types_problem(store, o, &n, Some(parent), "ids")
-        {
-            return Err(CommandError { message: format!("its contents cannot move up: {}", refused.message), ..refused });
-        }
-        // The package itself goes, so its own name is free for what it hands up.
-        if let Some(s) = crate::names::clash(store, parent, class, &n, Some(pkg)) {
-            let existing = name_of(store, s);
-            let why = format!("{} has {} named {existing} already", name_of(store, parent), a_what(store, s));
-            return Err(up(why).because(Reason::NameTaken { kind: what(store, s), name: existing }));
-        }
+        at = package_of(store, at)?;
     }
-    Ok(())
+    Some(at)
+}
+
+/// What packages removed together hand up, checked package by package against the model as it is
+/// once everything has gone (AR-1000).
+struct HandUp {
+    /// Every element that goes, named or along with one named: it takes no name.
+    going: std::collections::BTreeSet<Obj>,
+    /// The package that is Types ([`crate::members::types_package`]) once they have gone: the one
+    /// there is, or the one handed up to the root.
+    types: Option<Obj>,
+    /// What the packages checked so far hand up: by the package it ends up in and its name's key
+    /// ([`archforge_mof::name_key`]), each element with its kind.
+    handed: std::collections::BTreeMap<(Obj, String), Vec<(archforge_mof::NameKind, Obj)>>,
+}
+
+impl HandUp {
+    /// The removal of `objs`, which takes `doomed` whole ([`whole`]) and, with the relationships
+    /// `with` of the classifiers `classes` it takes apart, the generalization sets that lose their
+    /// last member (AR-129), as [`remove_elements`] works them out.
+    fn new(store: &Store, objs: &[Obj], doomed: &std::collections::BTreeSet<Obj>, with: Vec<Obj>, classes: &[Obj]) -> HandUp {
+        let top = |o: &Obj| store.class_of(*o).ok() == Some(PACKAGE) && package_of(store, *o).is_none();
+        let mut each = apart(store, &objs.iter().copied().filter(top).collect::<Vec<Obj>>(), with, classes);
+        each.extend(objs);
+        let emptied = crate::generalization_sets::emptied_by(store, &each);
+        let going: std::collections::BTreeSet<Obj> = doomed.iter().chain(objs).copied().chain(emptied).collect();
+        let root = root_package(store);
+        let becomes = || {
+            let to_root = objs.iter().copied().filter(|o| store.class_of(*o).ok() == Some(PACKAGE) && home_of_held(store, *o, &going) == root);
+            let mut packages = to_root.flat_map(|o| subpackages(store, o)).filter(|p| !going.contains(p));
+            packages.find(|p| name_of(store, *p) == crate::members::TYPES)
+        };
+        let types = crate::members::types_package(store).filter(|t| !going.contains(t)).or_else(|| root.and_then(|_| becomes()));
+        HandUp { going, types, handed: std::collections::BTreeMap::new() }
+    }
+
+    /// Why what `pkg` holds cannot move up, when a name would clash where it ends up
+    /// ([`home_of_held`]) with one of its kind ([`crate::names`]), held there already or handed up
+    /// to it by a package checked before this one; when a built-in type's name would land in the
+    /// package Types; or when a package handed up would become a second Types or a Types holding
+    /// such a name. A clash is typed, naming the element that has the name, as is a package handed
+    /// up that would break the package Types' rules (AR-563).
+    fn problem(&mut self, store: &Store, pkg: Obj) -> Result<(), CommandError> {
+        let Some(home) = home_of_held(store, pkg, &self.going) else { return Ok(()) };
+        let up = |why: String| refuse("ids", format!("its contents cannot move up: {why}"));
+        for o in held(store, pkg).into_iter().filter(|o| !self.going.contains(o)) {
+            let n = name_of(store, o);
+            let Ok(class) = store.class_of(o) else { continue };
+            // The package Types keeps the built-in types' names, and one package is Types.
+            if crate::is_classifier(class)
+                && let Some(why) = crate::members::reserved_in(self.types, home, &n)
+            {
+                return Err(up(why));
+            }
+            if class == PACKAGE
+                && let Some(refused) = crate::members::types_problem_without(store, &self.going, o, &n, Some(home), "ids")
+            {
+                return Err(CommandError { message: format!("its contents cannot move up: {}", refused.message), ..refused });
+            }
+            let taken = |s: Obj, why: String| up(why).because(Reason::NameTaken { kind: what(store, s), name: name_of(store, s) });
+            if let Some(s) = crate::names::clash(store, home, class, &n, None).filter(|s| !self.going.contains(s)) {
+                return Err(taken(s, format!("{} has {} named {} already", name_of(store, home), a_what(store, s), name_of(store, s))));
+            }
+            let Some(kind) = crate::names::kind(class).filter(|_| !n.is_empty()) else { continue };
+            let alike = self.handed.entry((home, archforge_mof::name_key(&n))).or_default();
+            if let Some((_, s)) = alike.iter().find(|(k, _)| *k == kind) {
+                let both = format!("{} named {} and {} named {n}", a_what(store, *s), name_of(store, *s), a_what(store, o));
+                return Err(taken(*s, format!("{} would take {both} at once", name_of(store, home))));
+            }
+            alike.push((kind, o));
+        }
+        Ok(())
+    }
 }
 
 /// The package that takes the diagrams a nested package of `parent` hands up as `objs` go: the first
@@ -1107,8 +1177,8 @@ fn apart(store: &Store, objs: &[Obj], with: Vec<Obj>, classes: &[Obj]) -> Vec<Ob
 /// a generalization leaves its sets, and a set left with no member goes too, in the same step
 /// (AR-129, [`crate::generalization_sets::emptied_by`]). A template binding goes with its
 /// substitutions, and with its bound element or its template; a classifier a binding that stays
-/// uses as an argument is refused, naming the binding (AR-131,
-/// [`crate::bindings::argument_removal_problem`]). A classifier of an object that stays, and a
+/// uses as an argument, its own or a parameter's default, is refused, naming the binding (AR-131,
+/// AR-1012, [`crate::bindings::argument_removal_problem`]). A classifier of an object that stays, and a
 /// property an object's or a literal's slot holds a value of, stay, refused naming the objects, or
 /// else the literals, once every element named passes its own checks, while an empty slot goes
 /// before its property, in the same step (AR-948, [`crate::objects::removal_refusal`]); so does a
@@ -1160,13 +1230,6 @@ pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diag
         crate::PACKAGE_MERGE,
         INSTANCE_SPECIFICATION,
     ];
-    // Template parameters a binding stands in the way of stay: one it substitutes, or a template's
-    // last while a binding names its signature (AR-130). A template going too takes its parameters
-    // and the bindings to it along, so its own are not asked.
-    let params = removed_parameters(store, objs);
-    if let Some(refused) = crate::templates::removals_problem(store, &params) {
-        return Err(refused);
-    }
     // The dependencies and imports at the packages that go go too (AR-698, AR-592), as do the relationships of the
     // classifiers that go (AR-806) and everything named here (AR-805), so the uses on any of it
     // strand nothing: what goes along ([`going_along`]), its parts kept for what follows.
@@ -1174,8 +1237,23 @@ pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diag
     let (gone_classes, gone_generalizations) = going_for_constraints(store, objs);
     let classes: Vec<Obj> = gone_classes.iter().copied().collect();
     let with = going_with(store, &classes);
+    // A binding that stays keeps the template parameters it needs: one it substitutes, or a
+    // template's last while it names the signature (AR-130). A template going too takes its
+    // parameters and the bindings to it along, so its own are not asked.
+    let params = removed_parameters(store, objs);
+    if let Some(refused) = crate::templates::removals_problem(store, &params, |b| goes_by(store, objs, &with, b)) {
+        return Err(refused);
+    }
+    // Every classifier that goes, an association class taken along by one of its ends and what it
+    // nests among them, for what a template or a binding asks of a classifier (AR-1007).
+    let taken = with.iter().copied().filter(|r| store.class_of(*r).ok() == Some(ASSOCIATION_CLASS));
+    let taken = taken.flat_map(|r| std::iter::once(r).chain(crate::nesting::nested_within(store, r)));
+    let gone_classifiers: std::collections::BTreeSet<Obj> = gone_classes.iter().copied().chain(taken).collect();
     let named: Vec<Obj> = incident.iter().chain(&with).chain(objs).copied().collect();
     let nested = |o: Obj| store.class_of(o).ok() == Some(PACKAGE) && package_of(store, o).is_some();
+    // Everything the removal takes whole, which strands nothing by going together.
+    let Whole { roots, links, all: mut doomed } = whole(store, objs, with.clone(), &classes);
+    let mut hand_up = HandUp::new(store, objs, &doomed, with.clone(), &classes);
     for o in objs.iter().filter(|o| store.is_alive(**o)) {
         // A template parameter's classifier is its parameter's: the parameter is what goes (AR-130).
         if let Some(why) = crate::templates::parameter_element_problem(store, *o) {
@@ -1215,7 +1293,7 @@ pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diag
         if class == PACKAGE
             && let Some(parent) = package_of(store, *o)
         {
-            hand_up_problem(store, *o, parent)?;
+            hand_up.problem(store, *o)?;
             // Its diagrams land in the first package above all that go, which needs a sound default.
             if let Some(to) = receiver(store, objs, parent) {
                 if let Some(refused) = crate::defaults::handoff_problem(store, *o, to) {
@@ -1225,7 +1303,6 @@ pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diag
             }
         }
     }
-    let Whole { roots, links, all: mut doomed } = whole(store, objs, with.clone(), &classes);
     doomed.extend(crate::data_values::taken_along(store, &doomed));
     let mut empty = std::collections::BTreeSet::new();
     for r in &roots {
@@ -1234,7 +1311,7 @@ pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diag
     empty.extend(crate::objects::inheritance_refusal(store, "ids", &gone_generalizations, &doomed)?);
     // A surviving template parameter's default, or a binding's argument, that would no longer
     // specialize its constraint once what goes has gone is refused before anything goes (AR-130).
-    if let Some(why) = crate::templates::constraint_problem(store, &gone_classes, &gone_generalizations, &params) {
+    if let Some(why) = crate::templates::constraint_problem(store, &gone_classifiers, &gone_generalizations, objs) {
         return Err(refuse("ids", why));
     }
     // A classifier a binding that stays uses as an argument stays too (AR-131): the binding would
@@ -1252,7 +1329,8 @@ pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diag
         return Err(refused);
     }
     let going: Vec<Obj> = with.into_iter().chain(objs.iter().copied()).collect();
-    if let Some(why) = crate::bindings::argument_removal_problem(store, &classes, &going) {
+    let used: Vec<Obj> = gone_classifiers.into_iter().collect();
+    if let Some(why) = crate::bindings::argument_removal_problem(store, &used, &going) {
         return Err(refuse("ids", why));
     }
     // A literal a stereotype's value names stays while the element carrying that value stays
@@ -1287,10 +1365,10 @@ pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diag
     for s in empty {
         gone += crate::data_values::destroy(store, s).map_err(fail)?;
     }
-    // Template parameters go before the rest, each signature left with none going with its last
-    // (AR-130); those of a template that goes too go with it.
+    // Template parameters go after the rest, so the bindings that go with them have gone (AR-1007),
+    // each signature left with none going with its last (AR-130); those of a template that goes too
+    // go with it.
     let params = removed_parameters(store, &objs);
-    gone += crate::templates::remove(store, &params)?;
     objs.retain(|o| !params.contains(o) && !crate::templates::is_parameter(store, *o));
     let objs = objs.as_slice();
     // A constraint left constraining nothing goes with what it constrained (AR-133), worked out
@@ -1340,6 +1418,9 @@ pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diag
     // removing a set keeps its generalizations.
     let emptied = crate::generalization_sets::emptied_by(store, &all);
     all.extend(emptied);
+    // A template binding goes before the classifiers it names, as one nested in an association class
+    // that goes with its end is (AR-1007).
+    all.sort_by_key(|o| store.class_of(*o).ok() != Some(crate::TEMPLATE_BINDING));
     // The links at an object that goes go before it, as their values name it (AR-964).
     let all: Vec<Obj> = links.into_iter().chain(all).collect();
     // A stereotype application goes with the element it applies to (AR-134), before anything else:
@@ -1397,6 +1478,7 @@ pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diag
             })
             .map_err(fail)?;
     }
+    gone += crate::templates::remove(store, &params)?;
     // What was handed up and went again with a package removed in the same call is not counted.
     let standing_now = |set: &std::collections::BTreeSet<Obj>| set.iter().filter(|o| store.is_alive(**o)).count();
     let (moved_elements, moved_diagrams) = (standing_now(&moved), standing_now(&moved_diagrams));
@@ -1492,12 +1574,12 @@ fn goes_by(store: &Store, objs: &[Obj], going: &[Obj], o: Obj) -> bool {
 }
 
 /// The template parameters among `objs` whose template does not go with them: a template that
-/// goes, named among `objs` or inside one of them, takes its parameters along (AR-130).
+/// goes, named among `objs`, inside one of them or taken along by an association class, takes its
+/// parameters along (AR-130), while one a nested package holds is handed up and stays (AR-1002).
 fn removed_parameters(store: &Store, objs: &[Obj]) -> Vec<Obj> {
-    objs.iter()
-        .copied()
-        .filter(|o| crate::templates::template_of(store, *o).is_some_and(|t| !objs.iter().any(|x| *x == t || store.contains(*x, t))))
-        .collect()
+    let classes: Vec<Obj> = going_for_constraints(store, objs).0.into_iter().collect();
+    let going = going_with(store, &classes);
+    objs.iter().copied().filter(|o| crate::templates::template_of(store, *o).is_some_and(|t| !goes_by(store, objs, &going, t))).collect()
 }
 
 /// The relationships that go when `classes` go: those that touch any of them or a classifier

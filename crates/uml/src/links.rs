@@ -442,8 +442,7 @@ pub fn end_name(store: &Store, end: Obj) -> String {
     if word.is_empty() {
         return place.to_string();
     }
-    let reads = word.to_lowercase();
-    let alike: Vec<Obj> = ends.into_iter().filter(|e| end_word(store, *e).to_lowercase() == reads).collect();
+    let alike: Vec<Obj> = ends.into_iter().filter(|e| archforge_mof::same_name(&end_word(store, *e), &word)).collect();
     match alike.iter().position(|e| *e == end) {
         Some(n) if alike.len() > 1 => format!("{word} {}", n + 1),
         _ => word,

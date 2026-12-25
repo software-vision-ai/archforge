@@ -10,7 +10,8 @@
 use std::collections::{BTreeSet, HashMap};
 
 use archforge_engine::{CommandError, CommandSpec, Ctx, Facts, Params, Reason, View, cmd};
-use archforge_mof::{ClassId, Invalid, Obj, PropId, Store, TypeRef, Uuid, Value};
+use archforge_mof::claims::{Claim, Key};
+use archforge_mof::{ClassId, Invalid, Obj, PropId, Store, TypeRef, Uuid, Value, name_key, same_name};
 use serde_json::{Value as Json, json};
 
 use crate::{MODEL, SKILL, SkillTrigger, model, named_element, skill};
@@ -34,6 +35,17 @@ pub const CATEGORIES: &[&str] = &["text", "number", "date", "boolean", "binary"]
 pub const NO_MODEL: &str = "The project has no model root yet.";
 pub const NO_SKILLS: &str = "There is no skill yet.";
 
+/// An element's type as a skill's type pattern reads it (AR-1009).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TypeNames {
+    /// The type's own name, which an exact pattern names: a built-in type's, or that of a type the
+    /// model defines.
+    pub name: String,
+    /// The built-in type whose category counts: the same one, the one a type of the model is based
+    /// on, or empty for a type based on none.
+    pub built_in: String,
+}
+
 /// What a notation declares about skills: which of its elements may carry one, which kinds a
 /// skill may aim at, and where a column's type is read from.
 pub trait SkillHost: View<Store> {
@@ -50,8 +62,10 @@ pub trait SkillHost: View<Store> {
     fn aim_only_kinds(&self) -> Vec<ClassId> {
         Vec::new()
     }
-    /// The classes whose elements have a type a pattern can match, each with the property holding it.
-    fn typed_classes(&self) -> Vec<(ClassId, PropId)>;
+    /// The classes whose elements have a type a pattern can match.
+    fn typed_classes(&self) -> Vec<ClassId>;
+    /// The type of `element`, of one of those classes, as a pattern reads it.
+    fn type_of(&self, store: &Store, element: Obj) -> TypeNames;
     /// Why `element`, of a subject or kind class, still carries no skill and is aimed at by none,
     /// when it does not: in UML an association's end is a property but no attribute.
     fn skill_problem(&self, store: &Store, element: Obj) -> Option<&'static str> {
@@ -215,8 +229,7 @@ pub fn skill_name_free(store: &Store, subject: Option<Obj>, name: &str, except: 
 /// sits on `subject` (None: the model), but for `except`: the English names that skill, and the
 /// reason is typed with its name.
 fn name_taken(store: &Store, subject: Option<Obj>, name: &str, except: Option<Obj>, key: &str) -> Result<(), CommandError> {
-    let wanted = name.to_lowercase();
-    match skills(store).into_iter().find(|s| Some(*s) != except && subject_of(store, *s) == subject && name_of(store, *s).to_lowercase() == wanted) {
+    match skills(store).into_iter().find(|s| Some(*s) != except && subject_of(store, *s) == subject && same_name(&name_of(store, *s), name)) {
         Some(other) => {
             let existing = name_of(store, other);
             Err(refuse(key, format!("a skill named {existing:?} already sits there")).because(Reason::NameTaken { kind: "skill", name: existing }))
@@ -245,10 +258,12 @@ pub fn class_by_key(store: &Store, key: &str) -> Option<ClassId> {
     store.universe().classes().find(|c| class_key(store, *c).as_deref() == Some(key))
 }
 
-/// The category of an SQL-ish type name, when it is one of [`CATEGORIES`].
+/// The category of an SQL-ish type name, when it is one of [`CATEGORIES`]: read from its first word,
+/// which a letter outside A to Z belongs to like any other, so `INTÉRÊT` is no `INT` (AR-1008).
 pub fn category_of(type_name: &str) -> Option<&'static str> {
     let t = type_name.trim().to_uppercase();
-    let base = t.split(|c: char| !c.is_ascii_alphanumeric() && c != '_').next().unwrap_or_default();
+    let ends = |c: char| c.is_whitespace() || (c.is_ascii() && !c.is_ascii_alphanumeric() && c != '_');
+    let base = t.split(ends).next().unwrap_or_default();
     let is = |names: &[&str]| names.contains(&base);
     if is(&["BOOL", "BOOLEAN", "BIT"]) {
         Some("boolean")
@@ -280,14 +295,14 @@ pub fn category_of(type_name: &str) -> Option<&'static str> {
     }
 }
 
-/// Whether a type pattern (an exact type name or a category) matches a type name.
+/// Whether a type pattern (an exact type name or a category) matches a type name, whatever the case.
 pub fn type_matches(pattern: &str, type_name: &str) -> bool {
     let p = pattern.trim();
     let lower = p.to_lowercase();
     if CATEGORIES.contains(&lower.as_str()) {
         return category_of(type_name).is_some_and(|c| c == lower);
     }
-    p.eq_ignore_ascii_case(type_name.trim())
+    same_name(p, type_name.trim())
 }
 
 /// Whether a skill aims at `element`: it names no kind (it applies to everything below its
@@ -318,10 +333,12 @@ pub fn aims_at<V: SkillHost>(view: &V, store: &Store, s: Obj, element: Obj) -> b
     if pattern.is_empty() {
         return true;
     }
-    match view.typed_classes().into_iter().find(|(typed, _)| store.universe().conforms(class, TypeRef::Class(*typed))) {
-        Some((_, prop)) => type_matches(&pattern, &string_of(store, element, prop)),
-        None => false,
+    if !view.typed_classes().into_iter().any(|typed| universe.conforms(class, TypeRef::Class(typed))) {
+        return false;
     }
+    let ty = view.type_of(store, element);
+    let category = CATEGORIES.contains(&pattern.trim().to_lowercase().as_str());
+    type_matches(&pattern, if category { &ty.built_in } else { &ty.name })
 }
 
 /// How specific a skill's target is: nothing named, a kind, a kind with a type.
@@ -389,9 +406,9 @@ pub fn effective_skills<V: SkillHost>(view: &V, store: &Store, element: Obj, tri
             {
                 continue;
             }
-            let name = name_of(store, s).to_lowercase();
+            let name = name_of(store, s);
             for earlier in out.iter_mut().filter(|e| e.overridden_by.is_none()) {
-                if name_of(store, earlier.skill).to_lowercase() == name {
+                if same_name(&name_of(store, earlier.skill), &name) {
                     earlier.overridden_by = Some(s);
                 }
             }
@@ -425,7 +442,7 @@ pub fn problems(store: &Store) -> Vec<SkillProblem> {
             out.push(SkillProblem::Dangling(s));
             continue;
         }
-        let name = name_of(store, s).to_lowercase();
+        let name = name_key(&name_of(store, s));
         match seen.get(&(subject_ref, name.clone())) {
             Some(first) => out.push(SkillProblem::DuplicateName { subject: subject_ref, name, skills: [*first, s] }),
             None => {
@@ -443,13 +460,17 @@ pub fn first_duplicate(store: &Store) -> Option<SkillProblem> {
     let mut seen: HashMap<(Option<Obj>, String), Obj> = HashMap::new();
     for s in skills(store) {
         let subject = store.get(s, skill::SUBJECT).ok().and_then(|v| v.as_ref());
-        let name = name_of(store, s).to_lowercase();
+        let name = name_key(&name_of(store, s));
         if let Some(first) = seen.insert((subject, name.clone()), s) {
             return Some(SkillProblem::DuplicateName { subject, name, skills: [first, s] });
         }
     }
     None
 }
+
+/// A skill's name is one for its subject, or for the model where it has none: what a merge of two
+/// branches keeps of [`first_duplicate`].
+pub const CLAIMS: &[Claim] = &[Claim { of: "skill name", classes: &[SKILL], key: &[Key::OneOrNone(skill::SUBJECT), Key::Name] }];
 
 // Commands.
 
@@ -558,10 +579,10 @@ fn target_params<V: SkillHost>(view: &V, store: &Store, p: &Params, subject: Opt
         return Err(refuse("type_pattern", format!("the type pattern {problem}")).because(problem.reason));
     }
     let typed = view.typed_classes();
-    if typed.iter().any(|(c, _)| c == class) {
+    if typed.contains(class) {
         return Ok((Some(key), Some(pattern)));
     }
-    let words: Vec<&str> = typed.iter().filter_map(|(c, _)| kinds.iter().find(|(k, _)| k == c)).map(|(_, w)| *w).collect();
+    let words: Vec<&str> = typed.iter().filter_map(|c| kinds.iter().find(|(k, _)| k == c)).map(|(_, w)| *w).collect();
     if words.is_empty() {
         return Err(refuse("type_pattern", "no kind a skill here aims at can name a type"));
     }

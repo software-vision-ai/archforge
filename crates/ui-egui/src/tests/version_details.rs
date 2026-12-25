@@ -5,7 +5,7 @@ use archforge_mof::{Uuid, Value};
 use egui_kittest::kittest::{NodeT, Queryable};
 
 use super::*;
-use crate::version_details::compare::results::{Failure, Held, Key, Origin, failure};
+use crate::version_details::compare::results::{Failure, Held, Key, Origin, Reading, failure};
 use crate::versions::Compared;
 use archforge_notations::differences::{
     Area, CardField, CardList, CardLists, ChangeKind, Converted, Difference, ElementCard, ElementSides, ListKind, ListRow, Named, Retyped, ValueTypes,
@@ -346,7 +346,7 @@ fn details_list_what_changed_since_the_version_before() {
         answer(host, "c3", Ok(without));
         settled(h);
         assert!(painted_has(h, "4 changed items"), "the schema, the diagram and its root, the skill: {:?}", painted(h));
-        let gone: Vec<_> = h.query_all_by_label_contains(", Removed").map(|n| n.accesskit_node().label().unwrap_or_default().to_string()).collect();
+        let gone: Vec<_> = h.query_all_by_label_contains(", Removed").map(|n| n.accesskit_node().value().unwrap_or_default().to_string()).collect();
         let at = |n: usize, start: &str| gone.get(n).is_some_and(|g| g.starts_with(start));
         assert!(gone.len() == 4 && at(0, "shop,") && at(1, "Shop schema,") && at(3, "Naming, Skills, Removed"), "drawn in this order: {gone:?}");
         opened(h, "c1");
@@ -435,6 +435,40 @@ fn the_keys_scroll_the_changed_items() {
     });
 }
 
+/// The wheel over the card that says why another project did not open scrolls its words, and not the
+/// changed items under it as well; beside the card it scrolls the items.
+#[test]
+fn the_wheel_over_a_card_leaves_the_changed_items_under_it() {
+    in_both(|h, host| {
+        let without = rows_now(h);
+        (0..40).for_each(|i| add_schema(h, &format!("s{i}")));
+        let with = rows_now(h);
+        list_still(h);
+        host.reads.lock().unwrap().clear();
+        opened(h, "c3");
+        answer(host, "c2", Ok(with));
+        answer(host, "c3", Ok(without));
+        settled(h);
+        let words = (0..40).map(|n| format!("line {n}")).collect::<Vec<_>>().join("\n");
+        h.state_mut().open_error = Some(words);
+        h.run_steps(3);
+        let offset = |h: &Harness<'static, Shell>| h.state().versions.details.as_ref().unwrap().scroll.offset;
+        let card = rect_of(h, "workspace.notice");
+        // Every card of the list is as wide as it, and the card lies over the last of those in sight.
+        let under = |h: &Harness<'static, Shell>| {
+            let ids = ids(h).into_iter().filter(|i| i.starts_with("workspace.version-details.change."));
+            ids.map(|id| rect_of(h, &id)).any(|row| row.contains(card.center()))
+        };
+        assert!(under(h), "an item is under the card");
+        for by in [-200.0, -20_000.0, 20_000.0] {
+            super::wheel(h, card.center(), by);
+            assert_eq!(offset(h), 0.0, "the items stay, the wheel by {by}");
+        }
+        super::wheel(h, egui::pos2(card.center().x, card.top() - 30.0), -200.0);
+        assert!(offset(h) > 0.0, "beside the card they scroll");
+    });
+}
+
 /// The Models tree's keys go with it: once the versions show instead, a version's changed items
 /// scroll with the arrows and Page Down, whether the rail was tapped with its press and release in
 /// one frame, clicked by a screen reader or View ▸ Versions chosen; none presses on the tree's
@@ -503,6 +537,7 @@ fn a_comparison_on_its_way_wakes_the_window_and_the_root_is_no_change() {
         let nothing = std::sync::Arc::new(archforge_mof::rows::Rows {
             tables: vec![Vec::new(); rows.tables.len()],
             junctions: vec![Vec::new(); rows.junctions.len()],
+            ..Rows::default()
         });
         opened(h, "c3");
         h.run_steps(4);
@@ -1879,7 +1914,7 @@ fn holds(h: &Harness<'static, Shell>, side: &str) -> String {
     let mut nodes = h.query_all_by_label_contains(&wanted);
     let node = nodes.next().unwrap_or_else(|| panic!("no {side} select"));
     assert!(nodes.next().is_none() && !node.accesskit_node().is_disabled(), "one select, which can be used");
-    assert_eq!(node.accesskit_node().role(), egui::accesskit::Role::ComboBox, "{side}");
+    assert_eq!(node.accesskit_node().role(), egui::accesskit::Role::Button, "{side}");
     node.accesskit_node().label().unwrap_or_default().to_string()
 }
 
@@ -2143,6 +2178,188 @@ fn branches_sharing_a_version_stay_apart() {
     });
 }
 
+/// Opens Compare on `c3` and the latest version of `try-cancellations`, once `c3` is read, with that
+/// branch's read under way.
+fn branch_reading(h: &mut Harness<'static, Shell>, host: &SavingHost) {
+    let before = page_reading(h, host);
+    let other = branched(h, host);
+    tap(h, SELECT_AFTER);
+    tap(h, &other);
+    answer(host, "c3", Ok(before));
+    frames_until(h, |_| asked(host) == ["t1"]);
+}
+
+/// Has `try-cancellations` renamed to `later`, or deleted, in the dialog. The branches are asked for again,
+/// and what is given answers that.
+fn branch_gone(h: &mut Harness<'static, Shell>, host: &SavingHost, delete: bool) -> impl FnOnce(&mut Harness<'static, Shell>) + use<> {
+    *host.branch_now.lock().unwrap() = Some("main".to_string());
+    h.run_steps(2);
+    if delete {
+        drop(super::branches::deleting(h, host, ("try-cancellations", 2)));
+        h.run_steps(2);
+        assert_eq!(super::branches::deleted(h, host), 1);
+    } else {
+        super::branches::renaming(h, ("try-cancellations", 1), "Later");
+        assert_eq!(super::branches::renamed(h, host), [("try-cancellations".to_string(), "later".to_string())]);
+    }
+    let mut listed = h.state().versions.branches.clone().unwrap();
+    listed.retain(|b| !delete || b.name != "try-cancellations");
+    for b in listed.iter_mut().filter(|b| b.name == "try-cancellations") {
+        (b.name, b.shown) = ("later".into(), "later".into());
+    }
+    *host.branch_held.lock().unwrap() = Some(Vec::new());
+    if delete {
+        host.branch_deletes.lock().unwrap().remove(0).send(Ok(Vec::new())).unwrap();
+    } else {
+        host.branch_renames.lock().unwrap().remove(0).2.send(Ok(())).unwrap();
+    }
+    h.run_steps(3);
+    let read = host.branch_held.lock().unwrap().as_mut().unwrap().pop().expect("the branches are read again");
+    move |h| {
+        read.send(Ok((listed, false))).unwrap();
+        h.run_steps(3);
+    }
+}
+
+/// Why a version could not be read gives commands that name branches as they were. Once one is renamed or
+/// deleted that is said no more: not what is said already, nor what the read under way then says when it
+/// fails, whether or not the person stopped the comparison and chose Retry before it did. The version is
+/// read again without being asked for, by the names of now, once they are known.
+#[test]
+fn a_branch_renamed_or_deleted_meanwhile_is_read_again_by_the_names_of_now() {
+    in_both_appearances(|theme| {
+        for (delete, when) in [false, true].into_iter().flat_map(|delete| ["said", "not there", "under way", "retried"].map(|when| (delete, when))) {
+            let case = format!("{theme:?} {delete} {when}");
+            let (mut h, host) = versions_listed(theme, history());
+            host.version_reads.lock().unwrap().clear();
+            host.reads.lock().unwrap().clear();
+            let (h, host) = (&mut h, &*host);
+            // The branch renamed is the one read; the one deleted is named by a version of the branch in use.
+            let version = if delete { "c3" } else { "t1" };
+            if delete {
+                let _ = page_reading(h, host);
+                let _ = branched(h, host);
+            } else {
+                branch_reading(h, host);
+            }
+            let why = "a bad merge: dolt --branch=try-cancellations reset --hard abc";
+            let fail = || answer(host, version, Err(crate::VersionReadError::Failed(why.into())));
+            let said = |h: &Harness<'static, Shell>| matches!(found(h), Some(Err(said)) if said.contains(why));
+            match when {
+                "said" => {
+                    fail();
+                    frames_until(h, said);
+                }
+                // Asked for as the name was given away.
+                "not there" => {
+                    answer(host, version, Err(crate::VersionReadError::Unavailable));
+                    frames_until(h, |h| has_id(h, "workspace.version-compare.said"));
+                }
+                _ => {}
+            }
+            let under_way = matches!(when, "under way" | "retried");
+            let list_comes = branch_gone(h, host, delete);
+            if when == "retried" {
+                tap(h, "workspace.version-compare.stop");
+                tap(h, "workspace.version-compare.retry");
+            }
+            if under_way {
+                assert!(asked(host) == [version] && has_id(h, "workspace.version-compare.loading"), "{case}: the read goes on");
+                fail();
+            }
+            for _ in 0..4 {
+                h.run_steps(1);
+                assert!(!said(h) && has_id(h, "workspace.version-compare.loading"), "{case}: {:?}", found(h));
+            }
+            assert_eq!(asked(host), if delete { vec![version] } else { Vec::new() }, "{case}: by a name only once the names are known");
+            list_comes(h);
+            assert_eq!(asked(host), [version], "{case}");
+            if !delete {
+                let on: Vec<String> = host.branch_version_reads.lock().unwrap().iter().map(|(branch, _)| branch.clone()).collect();
+                assert_eq!(on, ["try-cancellations", "later"], "{case}");
+                assert_eq!(holds(h, "After"), "After, Latest on later", "{case}");
+            }
+            assert!(!painted(h).iter().any(|t| t.to_lowercase().contains("try") && t.contains("cancellations")), "{case}: {:?}", painted(h));
+            // Why that one fails is said, as it is of the names of now.
+            answer(host, version, Err(crate::VersionReadError::Failed("lost".into())));
+            frames_until(h, |h| found(h) == Some(Err("lost".into())));
+        }
+    });
+}
+
+/// The branches may not be read again after a rename or a delete, and the list held then still has the old
+/// name. The branch renamed is read by the name the page holds, never by the old one. The one deleted has no
+/// other name, so it is asked for by its own once more, and the page says that it can't be shown.
+#[test]
+fn a_branch_renamed_or_deleted_is_read_though_the_branches_cannot_be() {
+    for delete in [false, true] {
+        in_both(|h, host| {
+            branch_reading(h, host);
+            answer(host, "t1", Err(crate::VersionReadError::Unavailable));
+            frames_until(h, |h| has_id(h, "workspace.version-compare.said"));
+            // The read of the branches ends without an answer.
+            drop(branch_gone(h, host, delete));
+            h.run_steps(3);
+            assert!(painted_has(h, "The branches couldn't be read."), "{delete}: {:?}", painted(h));
+            let on: Vec<String> = host.branch_version_reads.lock().unwrap().iter().map(|(branch, _)| branch.clone()).collect();
+            assert_eq!(on, ["try-cancellations", if delete { "try-cancellations" } else { "later" }], "{delete}");
+            assert_eq!(asked(host), ["t1"], "{delete}");
+            if delete {
+                answer(host, "t1", Err(crate::VersionReadError::Unavailable));
+                frames_until(h, |h| has_id(h, "workspace.version-compare.said"));
+            } else {
+                answer(host, "t1", Ok(rows_now(h)));
+                found_many(h, 1);
+            }
+            h.run_steps(3);
+            assert!(!has_id(h, "workspace.version-compare.loading") && asked(host).is_empty(), "{delete}: {:?}", ids(h));
+        });
+    }
+}
+
+/// Rows do not depend on what a branch is called: those of a read under way as the branch is renamed are
+/// compared, and nothing is read again. What is compared already stays, whatever else is being read.
+#[test]
+fn rows_read_across_a_rename_are_compared() {
+    in_both(|h, host| {
+        branch_reading(h, host);
+        let list_comes = branch_gone(h, host, false);
+        answer(host, "t1", Ok(rows_now(h)));
+        found_many(h, 1);
+        list_comes(h);
+        // Another pair's read may still be under way as the next branch is renamed.
+        let of = (h.state().project.as_ref().unwrap().path.clone(), h.state().session_generation());
+        let (_other, read) = std::sync::mpsc::channel();
+        h.state_mut().versions.compare_results.reading = Some(Reading { of: of.clone(), version: "c2".into(), answer: read, outdated: false });
+        h.state_mut().forget_ways_back(&of.0);
+        h.run_steps(3);
+        assert!(asked(host).is_empty() && matches!(found(h), Some(Ok(_))), "{:?} {:?}", asked(host), found(h));
+    });
+}
+
+/// A name that is another branch's by now is not read: the branch listed with the version is, or the one
+/// held where none is listed with it, as one that has gone on since.
+#[test]
+fn a_branchs_name_given_to_another_is_not_read_for_it() {
+    for (latest_of_other, on) in [(Some("t1"), "moved"), (None, "try-cancellations")] {
+        in_both(|h, host| {
+            let before = page_reading(h, host);
+            let other = branched(h, host);
+            tap(h, SELECT_AFTER);
+            tap(h, &other);
+            let listed = h.state_mut().versions.branches.as_mut().unwrap();
+            let held = listed.iter_mut().find(|b| b.name == "try-cancellations").unwrap();
+            held.latest_version = Some("t2".into());
+            let latest_version = latest_of_other.map(Into::into);
+            let moved = crate::BranchEntry { name: "moved".into(), shown: "moved".into(), latest_version, ..held.clone() };
+            listed.push(moved);
+            answer(host, "c3", Ok(before));
+            frames_until(h, |_| asked(host) == ["t1"]);
+            assert_eq!(*host.branch_version_reads.lock().unwrap(), [(on.to_string(), "t1".to_string())]);
+        });
+    }
+}
+
 /// A page of versions read while a branch is highlighted moves its row, not the highlight: Enter
 /// still picks the branch.
 #[test]
@@ -2356,7 +2573,8 @@ fn landing(h: &mut Harness<'static, Shell>, sides: (&str, bool), revision: u64, 
     let key = Key { sides: if sides.1 { (None, Some(sides.0.to_string())) } else { (Some(sides.0.to_string()), None) }, revision };
     let project = (h.state().project.as_ref().unwrap().path.clone(), h.state().session_generation());
     let r = &mut h.state_mut().versions.compare_results;
-    (r.held, r.found, r.reading, r.comparing) = (Vec::new(), None, Some((project, "c3".to_string(), read)), Some((key, comparison)));
+    (r.held, r.found, r.comparing) = (Vec::new(), None, Some((key, comparison)));
+    r.reading = Some(Reading { of: project, version: "c3".to_string(), answer: read, outdated: false });
     h.run_steps(1);
     drop(waiting);
 }
@@ -2491,7 +2709,7 @@ fn another_version_is_read_and_a_late_answer_dropped() {
         tap(h, SELECT_BEFORE);
         tap(h, &row_id(3));
         frames_until(h, |_| asked(host) == ["c1"]);
-        let nothing = Rows { tables: vec![Vec::new(); before.tables.len()], junctions: vec![Vec::new(); before.junctions.len()] };
+        let nothing = Rows { tables: vec![Vec::new(); before.tables.len()], junctions: vec![Vec::new(); before.junctions.len()], ..Rows::default() };
         answer(host, "c1", Ok(Arc::new(nothing)));
         let of_c1 =
             |h: &Harness<'static, Shell>| h.state().versions.compare_results.found.clone().filter(|(key, ..)| key.sides.0.as_deref() == Some("c1"));
@@ -2561,7 +2779,8 @@ fn a_read_of_another_project_lands_nowhere() {
         let (tx, read) = std::sync::mpsc::channel();
         tx.send(Ok(before)).unwrap();
         let generation = h.state().session_generation();
-        h.state_mut().versions.compare_results.reading = Some((("/other".into(), generation), "c3".to_string(), read));
+        h.state_mut().versions.compare_results.reading =
+            Some(Reading { of: ("/other".into(), generation), version: "c3".to_string(), answer: read, outdated: false });
         h.run_steps(1);
         assert!(h.state().versions.compare_results.held.is_empty());
     });
@@ -2681,8 +2900,8 @@ fn leaving_the_project_lets_the_page_go() {
             answer(host, "c3", Ok(before.clone()));
             found_many(h, 1);
             let (tx, read) = std::sync::mpsc::channel();
-            let project = (h.state().project.as_ref().unwrap().path.clone(), h.state().session_generation());
-            h.state_mut().versions.compare_results.reading = Some((project, "c3".to_string(), read));
+            let of = (h.state().project.as_ref().unwrap().path.clone(), h.state().session_generation());
+            h.state_mut().versions.compare_results.reading = Some(Reading { of, version: "c3".to_string(), answer: read, outdated: false });
             route(h.state_mut());
             h.run_steps(1);
             host.closings.lock().unwrap().drain(..).for_each(|c| drop(c.send(Ok(()))));

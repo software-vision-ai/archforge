@@ -125,6 +125,9 @@ str		Skill	技能
 str		Nothing matches the filter	没有与筛选匹配的内容
 str		Expand all	全部展开
 str		Collapse all	全部折叠
+str		Expand {name}	展开 {name}
+str		Collapse {name}	折叠 {name}
+str		Drag {name}	拖动 {name}
 str		Delete {name} from the model?	从模型中删除 {name}？
 str		Narrow the filter to see more	缩小筛选范围以查看更多
 str		No free name is left	没有可用的名称了
@@ -876,6 +879,8 @@ str		Route around tables	绕开表
 str		Diagram · its lines	图 · 其连线
 str		Diagram default	图表默认
 str		Your own colour	自定义颜色
+str		Saturation and brightness	饱和度和亮度
+str		Hue	色相
 str		Colour code	颜色代码
 str		Use diagram defaults	使用图表默认值
 str		Show line colours	显示线条颜色
@@ -938,7 +943,7 @@ str		The folder cannot hold projects.	此文件夹不能存放项目。
 str		The folder picker could not open.	无法打开文件夹选择器。
 str		Archforge cannot find Dolt, which keeps its projects.	Archforge 找不到用于保存项目的 Dolt。
 str		Install Dolt to keep your projects	安装 Dolt 以保存您的项目
-str		Archforge keeps every project in a Dolt database, and finds no Dolt 2.6 or later on this computer.	Archforge 将每个项目保存在 Dolt 数据库中，但在这台电脑上找不到 Dolt 2.6 或更高版本。
+str		Archforge keeps every project in a Dolt database, and finds no Dolt 2.9 or later on this computer.	Archforge 将每个项目保存在 Dolt 数据库中，但在这台电脑上找不到 Dolt 2.9 或更高版本。
 str		Install Dolt	安装 Dolt
 str		Look again	重新查找
 str		The project could not be created.	无法创建项目。

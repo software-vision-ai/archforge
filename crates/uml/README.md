@@ -297,7 +297,7 @@ its members with the member commands, renamed and moved with `uml.association-cl
 `templates::{specs, signature, parameters, is_template, is_parameter, template_of, element_of,
 parameter_of, is_parameter_element, parameter_element_problem, parameter_element_why, type_scope_problem, kind_of,
 constraint_of, default_of, parameter_name, parameter_text, signature_rows, name_clash,
-substitutions, binding_of, bound_element, actual_of, users, bindings_to, removal_problem, fits,
+substitutions, binding_of, bound_element, actual_of, users, bindings_to, fits,
 parameter_json, parameters_json, can_be_template, Kind, TEMPLATES, MAX_PARAMETERS, NO_PARAMETERS}` (AR-130:
 `uml.template-parameter.{add, set, move, list}`; a class, an interface or a data type made a
 template by its first ClassifierTemplateParameter, its RedefinableTemplateSignature made with the
@@ -308,9 +308,9 @@ default of its kind that fits the constraint (UML's `isCompatibleWith`), `allowS
 false; names told apart across the signature by the shared rule of `names`; its identity, and
 what it types, kept across rename, reorder and a change of kind; that classifier types only its
 template's own members (`members` refuses it elsewhere) and is never listed, placed or edited as
-one of the model's; a parameter a binding's substitution names (`formal`) never removed, nor
+one of the model's; a parameter a binding's substitution names (`formal`) removed only with that binding, not
 changed to a kind or constraint the binding's argument would not fit, nor a template's last
-parameter removed while any binding names its signature, nor a generalization or a classifier
+parameter removed while a binding that stays names its signature, nor a generalization or a classifier
 removed when a surviving parameter's default or a binding's argument would then no longer specialize
 its constraint (`constraint_problem`), nor a parameter without a default added to a bound template or a default cleared
 that a binding relies on, all checked before anything is written
@@ -329,7 +329,13 @@ among them, the bindings they own, and the bindings to a template), `names::{kin
 name in one owner, as UML has it: two of one kind never, whatever the case; every classifier is one kind, a package, a
 property, an operation, a parameter, a literal and a generalization set each one of their own, relationships and constraints
 labels that never clash; the check a project gets as it opens and every command that names, adds or moves an element ask this
-one rule), `qualifiers::{specs, qualifiers, qualified_end, is_qualifier, association_of, name_clash,
+one rule, and packages removed together are held to it where what they hand up ends up, against each other too, AR-1000), `claims::CLAIMS` (what a UML model may hold once beside those names, as a merge of two branches keeps it,
+`archforge_mof::claims`: a template parameter's name in its template, an object's slot for a feature, one relationship of a
+kind between the same two, a stereotype on an element), `claims::RESTS` (a primitive type
+called like a built-in one rests on its package, and an extension on its stereotype), `lists::{LISTS, SHARED, LEAVES, INSIDE}` (what two branches may do to each of
+UML's lists, `archforge_mof::places`: both add elements, features, literals and slots; a signature, a binding's arguments, an
+association's ends, their three lists as one, and a slot's values are one branch's, a data value counting as inside the value that names it),
+`qualifiers::{specs, qualifiers, qualified_end, is_qualifier, association_of, name_clash,
 qualifier_text, qualifiers_json, MAX_QUALIFIERS}` (AR-127: `uml.qualifier.{add, set, move}`; UML's
 `Property::qualifier`, an ordered list of properties an association's or an association class's end
 owns, each with a name, a type and a multiplicity; the qualified end's box drawn at its class
@@ -627,14 +633,16 @@ The query `uml.package.default.get` (AR-576) answers it for a `package` (a packa
 `{package, state, binding, diagram}`, `state` `bound` with the binding's and the diagram's ids,
 `no_diagram_yet` or `does_not_apply` with both null. A `BindingProblem` is refused about `package`
 as `Reason::InvalidBinding` with its `BindingFault`, the English naming the package's, bindings' and
-diagram's ids and the choice that mends it. Given an `expected_revision`, it answers only on that
+diagram's ids and the choice that mends it, or, with no structure diagram of its own to choose
+(`own` false), that one is made first (AR-1015). Given an `expected_revision`, it answers only on that
 revision of its session, refused as `StaleRevision` on another; it changes nothing and records no
 undo step.
 The command `uml.package.default.set` (AR-580) chooses it: `package`, `diagram` and the required
 `expected_revision`, refused as `StaleRevision` when it is left out or another. The diagram is one of
 the package's own live UML structure diagrams, each refusal typed: no package or no diagram given
 (`IdEmpty`), an id of no element (`NoElement`), something that is no package or no UML structure diagram, an
-ER diagram among them (`NotA`), and another element's diagram (`NotOwnDiagram`). The package's one
+ER diagram among them (`NotA`), and another element's diagram (`NotOwnDiagram`, `own` false where the package has none of its own
+to choose, AR-1015). The package's one
 binding is made as a member of the core's Model, or keeps its id and names the diagram; with
 several (`Duplicate`), the first by id is kept and names it and the others are removed, each with
 the links that have it as an end (AR-733), as the one explicit choice that mends them, which
@@ -649,7 +657,8 @@ A nested package that hands up a structure diagram is refused before anything mo
 package that takes it (its parent, or, when the parent goes too, the first package above the
 highest of its ancestors that go, even past one a removed package hands up, which keeps its
 contents; owner decision 2026-11-18) has no structure diagram yet or an unsound binding, typed as `Reason::ParentDefaultUnsound`
-with that package's name or id and its `BindingFault`, none for no diagram yet (AR-673,
+with that package's name or id, its `BindingFault`, none for no diagram yet, and whether it has a
+structure diagram of its own to choose, without which one is to be made first (AR-673, AR-755,
 `defaults::handoff_problem`); one that hands up none goes whatever its parent's default, and so
 does one inside a package with no parent removed with it, which takes that package along.
 A package a profile holds directly, which no command makes but a project's rows may hold, has

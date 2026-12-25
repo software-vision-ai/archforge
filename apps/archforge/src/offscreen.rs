@@ -75,6 +75,8 @@ screens! {
     "settings-ai-agents-not-available" => SettingsAgentsNotAvailable,
     /// Home when no Dolt Archforge can use is found: the notice with Install Dolt and Look again.
     "home-dolt-missing" => HomeDoltMissing,
+    /// Home after a recent project could not be opened: why, on the card at the window's foot.
+    "home-cannot-open" => HomeCannotOpen,
     /// The New project dialog over Home, a name typed and the usual folder.
     "new-project" => NewProject,
     /// The same after a creation failed for want of Dolt.
@@ -1112,13 +1114,19 @@ fn prepared(theme: ThemeKind, screen: Screen) -> Result<(Shell, Option<String>),
     });
     let mut shell = Shell::new(Services { ids: Some(ids), ..Services::default() }, &archforge_notations::NOTATIONS, &crate::SCREENS);
     shell.state.theme = theme;
-    if matches!(screen, Screen::HomeGallery | Screen::HomeSearch) {
+    if matches!(screen, Screen::HomeGallery | Screen::HomeSearch | Screen::HomeCannotOpen) {
         shell.services.projects_folder = Some(Folder { path: "/Users/robin/Documents/Archforge".into(), label: "Documents / Archforge".into() });
         let now = testing::now();
         for (name, ago) in [("Billing", 9 * 86_400), ("Warehouse", 2 * 86_400), ("Customer care", 3 * 3_600), ("Commerce platform", 600)] {
             shell.state.remember(name, std::path::Path::new(&format!("/Users/robin/Documents/Archforge/{name}.archforge")), now - ago);
         }
-        shell.state.recent_view = archforge_ui_egui::state::RecentView::Gallery;
+        if screen == Screen::HomeCannotOpen {
+            // The banner closed, so the recent projects are in the window.
+            shell.state.home_banner_closed = true;
+            shell.open_error = Some("the folder holds no Archforge project, or its files are damaged".into());
+        } else {
+            shell.state.recent_view = archforge_ui_egui::state::RecentView::Gallery;
+        }
         shell.state.pin(std::path::Path::new("/Users/robin/Projects/Architecture"));
         shell.home_search.open = screen == Screen::HomeSearch;
     }
@@ -1158,6 +1166,7 @@ fn prepared(theme: ThemeKind, screen: Screen) -> Result<(Shell, Option<String>),
             | Screen::SettingsAgentsNoStore
             | Screen::SettingsAgentsNotAvailable
             | Screen::HomeDoltMissing
+            | Screen::HomeCannotOpen
             | Screen::NewProject
             | Screen::NewProjectFailed
             | Screen::NewProjectFolder
@@ -4856,15 +4865,10 @@ mod tests {
     /// lists under its name, with the same kinds and in the same order, and each id's toolkit id is
     /// the id salted with "automation": moving the registry, or a screen's code, keeps every id
     /// agents and tests find controls by. The list holds every screen of [`SCREENS`] by its name, and
-    /// nothing else. Every control a screen reader finds has a name, a label or a field's
-    /// placeholder, but those `offscreen/unnamed-controls.txt` lists from before the rule.
+    /// nothing else. Every control a screen reader finds has a name, whether it is recorded or not
+    /// ([`testing::unnamed`], AR-899).
     #[test]
     fn every_screen_records_the_automation_ids_listed() {
-        use egui_kittest::kittest::{AccessKitNode, NodeT as _};
-        let unnamed_before: std::collections::BTreeSet<&str> =
-            include_str!("offscreen/unnamed-controls.txt").lines().filter(|l| !l.starts_with('#')).collect();
-        let says =
-            |n: &AccessKitNode<'_>| n.label().is_some_and(|l| !l.trim().is_empty()) || n.data().placeholder().is_some_and(|p| !p.trim().is_empty());
         let mut listed: std::collections::BTreeMap<&str, Vec<(&str, &str)>> = std::collections::BTreeMap::new();
         for line in include_str!("offscreen/automation-ids.tsv").lines().filter(|l| !l.starts_with('#')) {
             let cells: Vec<&str> = line.split('\t').collect();
@@ -4884,14 +4888,7 @@ mod tests {
                     let rows: Vec<String> = recorded.iter().map(|(kind, id)| format!("{name}\t{kind}\t{id}")).collect();
                     panic!("{name} in {theme:?} records other automation ids than the fixture lists; it records:\n{}", rows.join("\n"));
                 }
-                let named: std::collections::HashMap<egui::accesskit::NodeId, bool> =
-                    h.root().children_recursive().map(|n| (n.accesskit_node().locate().0, says(&n.accesskit_node()))).collect();
-                let unnamed: Vec<&str> = recorded
-                    .iter()
-                    .map(|(_, id)| *id)
-                    .filter(|id| named.get(&archforge_ui_egui::widgets::egui_id(id).accesskit_id()) == Some(&false))
-                    .filter(|id| !unnamed_before.contains(shape(id).as_str()))
-                    .collect();
+                let unnamed = testing::unnamed(&h);
                 assert!(unnamed.is_empty(), "{name} in {theme:?}: a screen reader finds these controls with no name: {unnamed:?}");
                 for (_, id) in recorded {
                     assert_eq!(
@@ -4935,13 +4932,6 @@ mod tests {
         }
         assert!(checked > 0, "a screen shows a UML structure diagram");
         assert!(closed.is_empty(), "screens without the minimap or its zoom: {closed:#?}");
-    }
-
-    /// An automation id with each segment that is an element's id or a number written `*`, the
-    /// shape `offscreen/unnamed-controls.txt` lists.
-    fn shape(id: &str) -> String {
-        let any = |s: &str| archforge_mof::Uuid::parse(s).is_some() || s.bytes().all(|b| b.is_ascii_digit());
-        id.split('.').map(|s| if any(s) { "*" } else { s }).collect::<Vec<_>>().join(".")
     }
 
     /// Each Effective contents screen that draws a result records every card and line of its scene

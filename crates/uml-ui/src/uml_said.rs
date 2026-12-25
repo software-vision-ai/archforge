@@ -44,11 +44,13 @@ pub(crate) fn a_kind(kind: &str) -> Option<String> {
     })
 }
 
-/// What is wrong with a package's default-diagram binding, `fault`, and the choice that mends it,
-/// in the user's words: as a refusal says it, and as a package's Diagram preview says it in place
+/// What is wrong with a package's default-diagram binding, `fault`, and the choice that mends it, or
+/// that a diagram has to be made first when it has none of its own to choose (`own`, AR-1015), in the
+/// user's words: as a refusal says it, and as a package's Diagram preview says it in place
 /// of its thumbnail (AR-583).
-pub(crate) fn binding_fault(fault: BindingFault) -> String {
+pub(crate) fn binding_fault(fault: BindingFault, own: bool) -> String {
     match fault {
+        _ if !own => tr("The package has no valid default diagram. Create a UML structure diagram for it, then choose it as its default diagram."),
         BindingFault::Missing => tr("The package has UML structure diagrams, but none is its default. Choose one of them as its default diagram."),
         BindingFault::Duplicate => {
             tr("The package has more than one default diagram. Choose the one of its UML structure diagrams that stays its default.")
@@ -101,13 +103,17 @@ pub(crate) fn said(uis: &[&'static dyn NotationUi], reason: &Reason) -> Option<S
             &tr("The package holds {what} named {name}, a built-in type's name, which in {types} would mean that type. Rename {name} first."),
             &[("what", &archforge_shell_api::panels::a_kind(uis, kind)?), ("name", name), ("types", types)],
         ),
-        Reason::InvalidBinding(fault) => binding_fault(*fault),
+        Reason::InvalidBinding { fault, own } => binding_fault(*fault, *own),
         // The diagram commands give these, of the UML structure diagrams UML's packages take as defaults.
-        Reason::DefaultDiagramOf { package, fault: None } => fmt(
+        Reason::DefaultDiagramOf { package, fault: None, .. } => fmt(
             &tr("This diagram is the default diagram of {package}. Choose another UML structure diagram as the default of {package} first."),
             &[("package", package)],
         ),
-        Reason::DefaultDiagramOf { package, fault: Some(BindingFault::WrongOwner) } => fmt(
+        Reason::DefaultDiagramOf { package, fault: Some(BindingFault::WrongOwner), own: false } => fmt(
+            &tr("{package} has another element's diagram as its default, so that diagram stays. Create one for {package} and choose it first."),
+            &[("package", package)],
+        ),
+        Reason::DefaultDiagramOf { package, fault: Some(BindingFault::WrongOwner), own: true } => fmt(
             &tr("{package} has another element's diagram as its default, so that diagram stays. Choose one of its own UML structure diagrams first."),
             &[("package", package)],
         ),
@@ -196,7 +202,11 @@ pub(crate) fn said(uis: &[&'static dyn NotationUi], reason: &Reason) -> Option<S
         Reason::ResourceLimit(limit) => limit_said(limit)?,
         Reason::IdEmpty { kind: "package" } => tr("No package is given. Give its id."),
         Reason::NotA { kind: "package", name } => fmt(&tr("{name} is not a package."), &[("name", name)]),
-        Reason::NotOwnDiagram { diagram, package } => fmt(
+        Reason::NotOwnDiagram { diagram, package, own: false } => fmt(
+            &tr("{diagram} is not one of the diagrams of {package}. Create a UML structure diagram for {package} first, then choose it."),
+            &[("diagram", diagram), ("package", package)],
+        ),
+        Reason::NotOwnDiagram { diagram, package, own: true } => fmt(
             &tr("{diagram} is not one of the diagrams of {package}. Choose one of its own UML structure diagrams as its default diagram."),
             &[("diagram", diagram), ("package", package)],
         ),
@@ -204,11 +214,15 @@ pub(crate) fn said(uis: &[&'static dyn NotationUi], reason: &Reason) -> Option<S
             &tr("{package} has no UML structure diagram yet, so there is nothing to open. Create a UML structure diagram for it first."),
             &[("package", package)],
         ),
-        Reason::ParentDefaultUnsound { parent, fault: None } => fmt(
+        Reason::ParentDefaultUnsound { parent, fault: None, .. } => fmt(
             &tr("{parent} has no diagram yet to take this package's diagrams. Create one for it first. Nothing was changed."),
             &[("parent", parent)],
         ),
-        Reason::ParentDefaultUnsound { parent, fault: Some(_) } => fmt(
+        Reason::ParentDefaultUnsound { parent, fault: Some(_), own: false } => fmt(
+            &tr("{parent} has no valid default diagram to take this package's diagrams. Create one for it, then choose it. Nothing was changed."),
+            &[("parent", parent)],
+        ),
+        Reason::ParentDefaultUnsound { parent, fault: Some(_), own: true } => fmt(
             &tr("{parent} has no valid default diagram to take this package's diagrams. Choose its default first. Nothing was changed."),
             &[("parent", parent)],
         ),

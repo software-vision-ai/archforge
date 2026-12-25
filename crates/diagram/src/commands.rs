@@ -370,8 +370,8 @@ fn diagram_remove<V: DiagramView>(ctx: &mut C<'_, V>, p: &Params) -> R {
         }
         None => None,
         Some(mut refused) => match refused.reason.clone() {
-            Some(Reason::DefaultDiagramOf { package, fault: None }) if replacing => Some(package),
-            Some(Reason::DefaultDiagramOf { package, fault: None }) => {
+            Some(Reason::DefaultDiagramOf { package, fault: None, .. }) if replacing => Some(package),
+            Some(Reason::DefaultDiagramOf { package, fault: None, .. }) => {
                 refused.message = format!(
                     "the diagram {id} is the default diagram of {package}; name another of its diagrams as {REPLACEMENT}, or a new one as {CREATE}, with the {EXPECTED_REVISION} the project state gives"
                 );
@@ -693,14 +693,49 @@ fn check_edge<V: DiagramView>(
     target: Obj,
 ) -> Result<(), CommandError> {
     let Some(e) = element else {
-        if element_of(store, source, node::ELEMENT).is_some() && element_of(store, target, node::ELEMENT).is_some() {
+        let shows = |n: Obj| element_of(store, n, node::ELEMENT).is_some();
+        if shows(source) && shows(target) {
             return Err(refuse("element", "an edge between two elements shows a relationship; name it").because(Reason::NoRelationship));
         }
-        return Ok(());
+        if source == target {
+            return Err(note_to_itself());
+        }
+        if !shows(source) && !shows(target) {
+            return Err(note_to_note());
+        }
+        return check_unlinked(store, source, target);
     };
     check_ends(view, store, kind, e, source, target)?;
     if !edges_showing(store, d, e).is_empty() {
         return Err(refuse("element", "the diagram shows this relationship already").because(Reason::ShownAlready { name: name_or_id(store, e) }));
+    }
+    Ok(())
+}
+
+/// The refusal of a note's link to the note itself, its reason typed.
+fn note_to_itself() -> CommandError {
+    refuse("target", "a note does not link to itself").because(Reason::Itself { relationship: NOTE_LINK, kind: NOTE })
+}
+
+/// The refusal of a note's link to another note, its reason typed.
+fn note_to_note() -> CommandError {
+    refuse("target", "a note links to a table or a relationship, not to another note").because(Reason::NotLinkable)
+}
+
+/// Checks that no edge with no element joins `one` and `target` yet, whichever of them it starts at
+/// (an older anchor may run from the table to the note): a diagram links a note to one thing once
+/// (`crate::claims`). Refused with the reason typed.
+fn check_unlinked(store: &Store, one: Obj, target: Obj) -> Result<(), CommandError> {
+    let linked = store.referrers(one).into_iter().any(|(e, prop)| {
+        let other = match prop {
+            p if p == edge::SOURCE => element_of(store, e, edge::TARGET),
+            p if p == edge::TARGET => element_of(store, e, edge::SOURCE),
+            _ => None,
+        };
+        store.class_of(e).ok() == Some(EDGE) && element_of(store, e, edge::ELEMENT).is_none() && other == Some(target)
+    });
+    if linked {
+        return Err(refuse("target", "the note is linked to it already").because(Reason::Again { relationship: NOTE_LINK }));
     }
     Ok(())
 }
@@ -994,13 +1029,13 @@ fn diagram_link_note<V: DiagramView>(ctx: &mut C<'_, V>, p: &Params) -> R {
     }
     let target = any_of(ctx.doc, p, "target")?;
     if target == note {
-        return Err(refuse("target", "a note does not link to itself").because(Reason::Itself { relationship: NOTE_LINK, kind: NOTE }));
+        return Err(note_to_itself());
     }
     let unlinkable = |said: &str| Err(refuse("target", said).because(Reason::NotLinkable));
     match ctx.doc.class_of(target).ok() {
         Some(c) if c == NODE => {
             if element_of(ctx.doc, target, node::ELEMENT).is_none() {
-                return unlinkable("a note links to a table or a relationship, not to another note");
+                return Err(note_to_note());
             }
         }
         Some(c) if c == EDGE => {
@@ -1013,18 +1048,7 @@ fn diagram_link_note<V: DiagramView>(ctx: &mut C<'_, V>, p: &Params) -> R {
     if diagram_of(ctx.doc, target) != Some(d) {
         return Err(refuse("target", "the target is in another diagram").because(Reason::TargetOtherDiagram));
     }
-    // Already linked, either way round (an older anchor may run from the table to the note).
-    let linked = ctx.doc.referrers(note).into_iter().any(|(e, prop)| {
-        let other = match prop {
-            p if p == edge::SOURCE => element_of(ctx.doc, e, edge::TARGET),
-            p if p == edge::TARGET => element_of(ctx.doc, e, edge::SOURCE),
-            _ => None,
-        };
-        ctx.doc.class_of(e).ok() == Some(EDGE) && element_of(ctx.doc, e, edge::ELEMENT).is_none() && other == Some(target)
-    });
-    if linked {
-        return Err(refuse("target", "the note is linked to it already").because(Reason::Again { relationship: NOTE_LINK }));
-    }
+    check_unlinked(ctx.doc, note, target)?;
     let e = new_edge(ctx.doc, d, None, note, target).map_err(fail)?;
     select(ctx, vec![e]);
     Ok(json!({ "id": uuid_of(ctx.doc, e)? }))
@@ -1501,7 +1525,7 @@ pub fn specs<V: DiagramView>() -> Vec<CommandSpec<Store, V>> {
             "Connect",
             &["Diagram"],
             None,
-            "diagram: string; the diagram's id\nsource: string; the first node's id\ntarget: string; the second node's id\nelement: string = \"\"; the id of the relationship shown, or nothing for an anchor to a note",
+            "diagram: string; the diagram's id\nsource: string; the first node's id\ntarget: string; the second node's id\nelement: string = \"\"; the id of the relationship shown, or nothing for an anchor to a note, which joins the two once, never the note to itself or to another note",
             has_diagrams::<V>,
             diagram_connect::<V>
         ),

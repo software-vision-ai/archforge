@@ -1,12 +1,12 @@
 //! Projects against a real dolt: create and open, a name in use, an unusable folder, damaged and
 //! newer settings, foreign folders, failures and crashes during a creation. These tests need dolt
-//! 2.6 or later; without it they fail and say so. Measured on macOS; Linux and Windows are still to
+//! 2.9 or later; without it they fail and say so. They run on macOS and Linux; Windows is still to
 //! be done.
 #![cfg(unix)]
 #![allow(clippy::unwrap_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
-use std::io::BufRead;
-use std::os::unix::fs::PermissionsExt;
+use std::io::{BufRead, Write};
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
@@ -18,6 +18,8 @@ use archforge_project::{Error, FORMAT, Hooks, MARKER, Project, timestamp};
 use mysql::prelude::Queryable;
 
 const HELPER: &str = "ARCHFORGE_PROJECT_TEST_HELPER";
+/// The file in a test's folder where the helper puts the hash of what its project holds.
+const SAVED: &str = "saved";
 
 struct Env {
     base: PathBuf,
@@ -28,8 +30,14 @@ struct Env {
 
 impl Env {
     fn new(name: &str) -> Env {
+        Env::on(&std::env::temp_dir(), name)
+    }
+
+    /// As [`Env::new`], with the projects under `disk`. The run folder stays in the temporary
+    /// folder: a socket's path must be short.
+    fn on(disk: &Path, name: &str) -> Env {
         let tag = std::process::id();
-        let base = std::env::temp_dir().join(format!("af-pt-{name}-{tag}"));
+        let base = disk.join(format!("af-pt-{name}-{tag}"));
         let run_root = std::env::temp_dir().join(format!("afp-{name}-{tag}"));
         for d in [&base, &run_root] {
             let _ = std::fs::remove_dir_all(d);
@@ -41,7 +49,7 @@ impl Env {
     fn at(base: PathBuf, run_root: PathBuf, cleanup: bool) -> Env {
         let home = Home::prepare(&base.join("home")).unwrap();
         let dolt = Dolt::find(&home)
-            .unwrap_or_else(|e| panic!("these tests need dolt 2.6 or later within major version 2 on the PATH or in ARCHFORGE_DOLT: {e}"));
+            .unwrap_or_else(|e| panic!("these tests need dolt 2.9 or later within major version 2 on the PATH or in ARCHFORGE_DOLT: {e}"));
         Env { base, run_root, dolt, cleanup }
     }
 
@@ -219,6 +227,217 @@ fn foreign_folders_are_refused_without_being_changed() {
     assert!(path.join(".dolt/config.json").exists(), "a refused folder is not changed");
 }
 
+/// Saves a value in the project; gives the hash of all it then holds.
+fn save_a_value(p: &Project) -> String {
+    let mut c = p.server().connect().unwrap();
+    c.query_drop("USE project").unwrap();
+    c.query_drop("INSERT INTO settings VALUES ('notes', 'kept')").unwrap();
+    c.query_drop("CALL DOLT_COMMIT('-Am', 'a value')").unwrap();
+    drop(c);
+    content(p)
+}
+
+/// The hash of all the project holds.
+fn content(p: &Project) -> String {
+    let mut c = p.server().connect().unwrap();
+    c.query_drop("USE project").unwrap();
+    c.query_first("SELECT DOLT_HASHOF_DB()").unwrap().unwrap()
+}
+
+/// Opens and closes the project three times; it holds `saved` each time.
+fn opens_three_times(env: &Env, path: &Path, saved: &str) {
+    for time in 1..=3 {
+        let p = env.open(path).unwrap_or_else(|e| panic!("time {time}: {e}"));
+        assert_eq!(content(&p), saved, "time {time}");
+        p.close().unwrap();
+    }
+}
+
+/// What Dolt leaves in the project's own `.dolt` does not keep the project from opening: its empty
+/// temporary folder after a close, and the files a hard stop leaves. Archforge removes none of it.
+#[test]
+fn a_project_with_what_dolt_leaves_in_its_folder_opens_again() {
+    let env = Env::new("leftovers");
+    let p = env.create("Kept").unwrap();
+    let (path, saved) = (p.path().to_path_buf(), save_a_value(&p));
+    p.close().unwrap();
+    let dot = path.join(".dolt");
+    std::fs::create_dir_all(dot.join("tmp")).unwrap();
+    opens_three_times(&env, &path, &saved);
+    let left = ["sql-server.info-787269479", "tmp/buffered_file_byte_sink_1095606042", "tmp/buffered_file_byte_sink_0", "tmp/key_file_4294967295"];
+    for name in left {
+        std::fs::write(dot.join(name), "half").unwrap();
+    }
+    // Dolt replaces and removes this one itself.
+    std::fs::write(dot.join("tmp/testfile"), "").unwrap();
+    opens_three_times(&env, &path, &saved);
+    assert!(left.iter().all(|name| std::fs::read_to_string(dot.join(name)).unwrap() == "half"), "what was left stays");
+}
+
+/// What a test plants in a project's own `.dolt`.
+#[derive(Debug, Clone, Copy)]
+enum Plant {
+    File,
+    Folder,
+    LinkToFile,
+    LinkToFolder,
+}
+
+#[test]
+fn anything_dolt_does_not_leave_in_its_folder_is_refused_without_being_changed() {
+    use Plant::*;
+    let env = Env::new("strict");
+    let p = env.create("Strict").unwrap();
+    let path = p.path().to_path_buf();
+    p.close().unwrap();
+    let (file, folder) = (env.base.join("elsewhere.txt"), env.base.join("elsewhere"));
+    std::fs::write(&file, "mine").unwrap();
+    std::fs::create_dir(&folder).unwrap();
+    let cases = [
+        ("config.json", File),
+        ("notes.txt", File),
+        ("temptf", Folder),
+        ("sql-server.info", Folder),
+        ("sql-server.info", LinkToFile),
+        ("sql-server.info-42", Folder),
+        ("sql-server.info-42", LinkToFile),
+        ("sql-server.info-", File),
+        ("sql-server.info-042", File),
+        ("sql-server.info-4294967296", File),
+        ("sql-server.info-42.json", File),
+        ("sql-server.info.42", File),
+        ("config.json-42", File),
+        ("tmp", File),
+        ("tmp", LinkToFile),
+        ("tmp", LinkToFolder),
+        ("tmp/config.json", File),
+        ("tmp/.hidden", File),
+        ("tmp/42", File),
+        ("tmp/nbs_table_42", File),
+        ("tmp/sql-server.info-42", File),
+        ("tmp/testfile", File),
+        ("tmp/testfile2", File),
+        ("tmp/key_file_", File),
+        ("tmp/key_file_+42", File),
+        ("tmp/key_file_042", File),
+        ("tmp/key_file_4294967296", File),
+        ("tmp/key_file_42.json", File),
+        ("tmp/buffered_file_byte_sink_x", File),
+        ("tmp/noms", Folder),
+        ("tmp/testfile", Folder),
+        ("tmp/key_file_42", Folder),
+        ("tmp/key_file_42", LinkToFile),
+        ("tmp/buffered_file_byte_sink_42", LinkToFolder),
+    ];
+    for (entry, plant) in cases {
+        let dot = path.join(".dolt");
+        let _ = std::fs::remove_dir_all(&dot);
+        let at = dot.join(entry);
+        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+        match plant {
+            File => std::fs::write(&at, "{}").unwrap(),
+            Folder => std::fs::create_dir(&at).unwrap(),
+            LinkToFile => std::os::unix::fs::symlink(&file, &at).unwrap(),
+            LinkToFolder => std::os::unix::fs::symlink(&folder, &at).unwrap(),
+        }
+        let r = env.open(&path);
+        assert!(matches!(&r, Err(Error::Foreign { entry: named, .. }) if *named == format!(".dolt/{entry}")), "{entry} {plant:?}: {r:?}");
+        assert!(std::fs::symlink_metadata(&at).is_ok(), "{entry} {plant:?}: a refused folder is not changed");
+    }
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "mine");
+    std::fs::remove_dir_all(path.join(".dolt")).unwrap();
+    assert!(env.open(&path).is_ok_and(|p| p.close().is_ok()), "without them it opens");
+}
+
+/// Test folders for `name` on another disk than the temporary folder, where the build's own folder
+/// or Linux's memory disk is one a file can be written to. Without one, the output says that `name`
+/// did not run, written past the capture that hides what a passing test prints.
+fn on_another_disk(name: &str) -> Option<Env> {
+    let disk = |p: &Path| std::fs::metadata(p).map(|m| m.dev()).ok();
+    let temporary = disk(&std::env::temp_dir()).unwrap();
+    let usable = |p: &Path| {
+        let probe = p.join(format!("af-pt-probe-{name}-{}", std::process::id()));
+        let written = std::fs::create_dir(&probe).and_then(|()| std::fs::write(probe.join("file"), "x"));
+        let _ = std::fs::remove_dir_all(&probe);
+        written.is_ok()
+    };
+    let tried = [env!("CARGO_TARGET_TMPDIR"), "/dev/shm"];
+    let found = tried.iter().map(Path::new).find(|p| disk(p).is_some_and(|d| d != temporary) && usable(p));
+    if found.is_none() {
+        let _ = writeln!(
+            std::io::stderr(),
+            "SKIPPED the two-disk project test {name:?}: none of {tried:?} is on another disk than the temporary folder and can be written to"
+        );
+    }
+    found.map(|disk| Env::on(disk, name))
+}
+
+/// The real case: Dolt cannot move files from the temporary folder to the project, so it makes a
+/// temporary folder in the project and leaves it there.
+#[test]
+fn a_project_on_another_disk_than_the_temporary_folder_opens_again() {
+    let Some(env) = on_another_disk("otherdisk") else { return };
+    let p = env.create("Elsewhere").unwrap();
+    let (path, saved) = (p.path().to_path_buf(), save_a_value(&p));
+    p.close().unwrap();
+    assert!(path.join(".dolt/tmp").is_dir(), "Dolt left its temporary folder");
+    opens_three_times(&env, &path, &saved);
+    // Archforge crashes with the project open, its server left running.
+    let (mut owner, server) = helper(&env, "Survivor", false);
+    let saved = std::fs::read_to_string(env.base.join(SAVED)).unwrap();
+    orphan(&mut owner, server);
+    let path = env.folder().join("Survivor.archforge");
+    assert!(path.join(".dolt/tmp").is_dir(), "Dolt left its temporary folder");
+    opens_three_times(&env, &path, &saved);
+    assert!(wait_gone(server), "the orphaned server was stopped");
+}
+
+/// A server killed while Dolt writes a temporary file leaves that file in the project. The names
+/// are this Dolt's own, so the test also tells when a later Dolt uses others.
+///
+/// The server is stopped, looked at, and killed only when a file is there as it stands still, so
+/// how long a signal takes does not matter. Each collection has something to do, since one that has
+/// not makes no file: an empty commit comes before it, which changes nothing the project holds.
+#[test]
+fn a_project_whose_server_was_killed_as_it_wrote_a_temporary_file_opens_again() {
+    let Some(env) = on_another_disk("killed") else { return };
+    let p = env.create("Killed").unwrap();
+    let (path, saved) = (p.path().to_path_buf(), save_a_value(&p));
+    let tmp = path.join(".dolt/tmp");
+    let files = || std::fs::read_dir(&tmp).unwrap().count();
+    assert_eq!(files(), 0, "a save leaves no file");
+    let mut open = Some(p);
+    let until = Instant::now() + Duration::from_secs(60);
+    // The stop takes hold a moment after it is sent. A file that goes in that moment is tried again.
+    while files() == 0 {
+        assert!(Instant::now() < until, "the server never stood still with a temporary file there");
+        let p = open.take().unwrap_or_else(|| env.open(&path).unwrap());
+        let (mut c, pid) = (p.server().connect().unwrap(), p.server().pid().to_string());
+        let signal = |name: &str| assert!(Command::new("/bin/kill").args([name, &pid]).status().unwrap().success(), "{name}");
+        c.query_drop("USE project").unwrap();
+        let collecting = std::thread::spawn(move || {
+            loop {
+                let collected = c.query_drop("CALL DOLT_COMMIT('--allow-empty', '-m', 'work')").and_then(|()| c.query_drop("CALL DOLT_GC('--full')"));
+                if let Err(e) = collected {
+                    return e;
+                }
+            }
+        });
+        while !collecting.is_finished() && Instant::now() < until {
+            signal("-STOP");
+            if files() > 0 {
+                break;
+            }
+            signal("-CONT");
+        }
+        signal("-KILL");
+        let ended = collecting.join().unwrap();
+        assert!(!matches!(ended, mysql::Error::MySqlError(_)), "only the kill ends the collections: {ended}");
+        drop(p);
+    }
+    opens_three_times(&env, &path, &saved);
+}
+
 #[test]
 fn a_failing_step_undoes_the_creation_and_never_removes_a_folder_put_in_its_place() {
     let env = Env::new("undo");
@@ -257,7 +476,8 @@ fn a_failing_step_undoes_the_creation_and_never_removes_a_folder_put_in_its_plac
 }
 
 /// Runs this test binary as a helper that creates `name` in `env`, waiting either inside the
-/// creation (`mid`) or after it; gives it with the server's process id once it is there.
+/// creation (`mid`) or after it, with a value saved and the hash of it all in [`SAVED`]; gives it
+/// with the server's process id once it is there.
 fn helper(env: &Env, name: &str, mid: bool) -> (std::process::Child, u32) {
     let exe = std::env::current_exe().unwrap();
     let spec = format!("{}\n{}\n{name}\n{}", env.base.display(), env.run_root.display(), if mid { "mid" } else { "after" });
@@ -265,7 +485,6 @@ fn helper(env: &Env, name: &str, mid: bool) -> (std::process::Child, u32) {
         .args(["--exact", "creation_helper", "--ignored", "--nocapture", "--test-threads=1"])
         .env(HELPER, spec)
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
         .spawn()
         .unwrap();
     let stdout = child.stdout.take().unwrap();
@@ -303,6 +522,7 @@ fn creation_helper() {
         let _ = Project::create_with(&env.dolt, &env.opts(), &env.folder(), parts[2], "t", "now", &hooks);
     } else {
         let p = env.create(parts[2]).unwrap();
+        std::fs::write(env.base.join(SAVED), save_a_value(&p)).unwrap();
         println!("READY {}", p.server().pid());
         std::thread::sleep(Duration::from_secs(120));
     }

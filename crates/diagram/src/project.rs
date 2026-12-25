@@ -9,7 +9,7 @@ use std::any::Any;
 use std::collections::{BTreeSet, VecDeque};
 use std::sync::Arc;
 
-use archforge_core::skills::SkillHost;
+use archforge_core::skills::{SkillHost, TypeNames};
 use archforge_engine::{CommandError, CommandSpec, Ctx, Facts, Params, Reason, always, cmd};
 use archforge_mof::{ClassId, Invalid, Obj, PropId, Store, Uuid};
 use serde_json::{Value as Json, json};
@@ -217,9 +217,14 @@ pub trait Notation: Send + Sync + 'static {
     fn aim_only_kinds(&self) -> &'static [ClassId] {
         &[]
     }
-    /// The class whose elements have a type a skill's pattern can match, and the property holding it.
-    fn typed_class(&self) -> Option<(ClassId, PropId)> {
+    /// The class whose elements have a type a skill's pattern can match.
+    fn typed_class(&self) -> Option<ClassId> {
         None
+    }
+    /// The type of `element`, of that class, as a skill's pattern reads it.
+    fn type_of(&self, store: &Store, element: Obj) -> TypeNames {
+        let _ = (store, element);
+        TypeNames::default()
     }
     /// Why `element`, of a skill subject or kind class, still carries no skill and is aimed at by
     /// none, when it does not.
@@ -711,8 +716,12 @@ impl SkillHost for ProjectView {
         self.notations.iter().flat_map(|n| n.aim_only_kinds().iter().copied()).collect()
     }
 
-    fn typed_classes(&self) -> Vec<(ClassId, PropId)> {
+    fn typed_classes(&self) -> Vec<ClassId> {
         self.notations.iter().filter_map(|n| n.typed_class()).collect()
+    }
+
+    fn type_of(&self, store: &Store, element: Obj) -> TypeNames {
+        self.of_element(store, element).map(|n| n.type_of(store, element)).unwrap_or_default()
     }
 
     fn skill_problem(&self, store: &Store, element: Obj) -> Option<&'static str> {

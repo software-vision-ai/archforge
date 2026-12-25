@@ -1001,6 +1001,7 @@ pub fn changed_elements(
             Op::Set { obj, .. } | Op::Insert { obj, .. } | Op::Remove { obj, .. } | Op::Move { obj, .. } | Op::Reorder { obj, .. } => {
                 (*obj, false, false)
             }
+            Op::Placed(_) => continue,
         };
         let Ok(id) = store.uuid(obj) else { continue };
         let entry = seen.entry(id).or_insert((false, false, obj));

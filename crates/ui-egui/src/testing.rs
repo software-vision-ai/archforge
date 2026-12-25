@@ -66,6 +66,82 @@ pub fn ids(h: &Harness<'static, Shell>) -> Vec<String> {
     h.state().widgets().iter().map(|w| w.id.clone()).collect()
 }
 
+/// The name a screen reader says for `node`, as AccessKit gives it the system's: a text's is its
+/// words, any other's its label or a field's placeholder.
+fn name_of(node: &egui_kittest::kittest::AccessKitNode<'_>) -> Option<String> {
+    let name = if node.label_comes_from_value() { node.value() } else { node.label().or_else(|| node.data().placeholder().map(str::to_string)) };
+    name.filter(|name| !name.trim().is_empty())
+}
+
+/// What a screen reader says of the control `id` in the last frame: its name, whether it is off, and
+/// its description, which says why; none when it finds no such control.
+pub fn said(h: &Harness<'static, Shell>, id: &str) -> Option<(String, bool, String)> {
+    use egui_kittest::kittest::NodeT as _;
+    let id = widgets::egui_id(id).accesskit_id();
+    let node = h.root().children_recursive().find(|n| n.accesskit_node().locate().0 == id)?;
+    let node = node.accesskit_node();
+    Some((name_of(&node).unwrap_or_default(), node.is_disabled(), node.data().description().unwrap_or_default().to_string()))
+}
+
+/// The controls of the last frame that a screen reader finds and cannot say, each by its automation
+/// id, or by its role and place where the shell records none: what takes the focus or a click in the
+/// accessibility tree, or is recorded and in it, and has no name. What has a name, or is recorded, and
+/// no place on the screen is among them too: a screen reader finds nothing under the pointer there;
+/// and what takes the focus while it is kept from a screen reader, as a dialog's veil, where Tab would
+/// stop on nothing.
+///
+/// So is what takes the focus or a click, or is recorded, and has no role: a screen reader says its name
+/// and not what it is (AR-1020).
+///
+/// So is a recorded tab, switch, check or choice that a screen reader says as a button, as it does
+/// not say whether it is on in the way of its kind (AR-1021).
+///
+/// Three things without a name are none of these: a surface the shell keeps from a screen reader, such
+/// as a dialog's veil ([`widgets::unspoken`]), as long as it is no recorded control; the toolkit's own
+/// scroll bar, which is said by its role; and an empty text of no width, which the Markdown preview
+/// ends some paragraphs with and nobody can point at.
+pub fn unnamed(h: &Harness<'static, Shell>) -> Vec<String> {
+    use egui::accesskit::{Action, Role};
+    use egui_kittest::kittest::NodeT as _;
+    let recorded: std::collections::HashMap<_, &str> =
+        h.state().widgets().iter().map(|w| (widgets::egui_id(&w.id).accesskit_id(), w.id.as_str())).collect();
+    let stateful: std::collections::HashSet<_> = h
+        .state()
+        .widgets()
+        .iter()
+        .filter(|w| ["tab", "toggle", "check", "radio", "option"].contains(&w.kind))
+        .map(|w| widgets::egui_id(&w.id).accesskit_id())
+        .collect();
+    let mut found = Vec::new();
+    for node in h.root().children_recursive() {
+        let node = node.accesskit_node();
+        let (data, id) = (node.data(), recorded.get(&node.locate().0));
+        let reached = !node.is_hidden() && (data.supports_action(Action::Focus) || data.supports_action(Action::Click));
+        let empty_text = id.is_none() && node.role() == Role::Label && data.bounds().is_some_and(|b| b.width() <= 0.0);
+        if !node.is_hidden() && data.bounds().is_none() && (id.is_some() || name_of(&node).is_some()) {
+            let what = id.map_or_else(|| format!("{:?} {:?}", node.role(), name_of(&node).unwrap_or_default()), |id| (*id).to_string());
+            found.push(format!("{what}, nowhere on the screen"));
+        }
+        if node.is_hidden() && data.supports_action(Action::Focus) {
+            let what = id.map_or_else(|| format!("{:?} at {:?}", node.role(), data.bounds()), |id| (*id).to_string());
+            found.push(format!("{what}, which takes the focus unseen"));
+        }
+        if !node.is_hidden() && node.role() == Role::Unknown && (id.is_some() || reached) {
+            let what = id.map_or_else(|| format!("{:?} at {:?}", name_of(&node).unwrap_or_default(), data.bounds()), |id| (*id).to_string());
+            found.push(format!("{what}, with no role"));
+        }
+        if stateful.contains(&node.locate().0) && node.role() == Role::Button {
+            let what = id.map_or_else(|| format!("{:?}", node.role()), |id| (*id).to_string());
+            found.push(format!("{what}, which says not whether it is on"));
+        }
+        if (id.is_none() && !reached) || name_of(&node).is_some() || node.role() == Role::ScrollBar || empty_text {
+            continue;
+        }
+        found.push(id.map_or_else(|| format!("{:?} at {:?}", node.role(), data.bounds()), |id| (*id).to_string()));
+    }
+    found
+}
+
 /// Runs `f` with the narrow context over `shell`'s parts, then carries out the requests `f` made,
 /// and gives what `f` gave: how a notation's screens are opened from outside the shell.
 pub fn cx<R>(shell: &mut Shell, f: impl FnOnce(&mut Ctx<'_>) -> R) -> R {

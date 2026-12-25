@@ -17,7 +17,7 @@
 //! [`kind`] is the one rule. The project's check as it opens (`archforge_notations`) asks it for
 //! every ER element, and every command that names or adds a schema, a table, a type, a sequence, a
 //! view, a column or a relationship asks [`clash`], which asks the same rule of one name; a
-//! domain's checks, all given at once, are compared among themselves (`rules::first_twice`), and a
+//! domain's checks, all given at once, are compared among themselves ([`archforge_mof::first_twice`]), and a
 //! constraint by the wider rule of its schema. So an edit the commands let through leaves a project
 //! that opens again.
 

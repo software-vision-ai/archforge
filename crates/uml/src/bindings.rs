@@ -18,8 +18,8 @@
 //! Nothing a binding names is left dangling. Renaming a parameter or an argument changes nothing
 //! stored: the substitution names them by identity. A parameter a binding substitutes, or a
 //! template's last while any binding names its signature, is not removed (AR-130,
-//! [`crate::templates::removals_problem`]); a classifier a binding uses as an argument is not removed
-//! either ([`argument_removal_problem`]), nor a generalization or a classifier an argument fits its
+//! [`crate::templates::removals_problem`]); a classifier a binding uses as an argument, its own or
+//! a parameter's default, is not removed either ([`argument_removal_problem`]), nor a generalization or a classifier an argument fits its
 //! constraint only through ([`crate::templates::constraint_problem`]); the refusal names the
 //! binding, which is changed or removed first. A template removed takes the bindings to it along, and a bound element
 //! removed takes its own. A parameter without a default is not added to a template a binding names,
@@ -33,7 +33,8 @@ use serde_json::{Map, Value as Json, json};
 use crate::commands::{a_what, fail, name_of, refuse, short, uuid_of};
 use crate::templates::{self, Kind};
 use crate::{
-    PRIMITIVE_TYPE, TEMPLATE_BINDING, TEMPLATE_PARAMETER_SUBSTITUTION, template_binding, template_parameter_substitution, templateable_element,
+    PRIMITIVE_TYPE, TEMPLATE_BINDING, TEMPLATE_PARAMETER_SUBSTITUTION, template_binding, template_parameter, template_parameter_substitution,
+    templateable_element,
 };
 
 type C<'a> = Ctx<'a, Store, ProjectView>;
@@ -130,6 +131,18 @@ pub fn argument_uses(store: &Store, c: Obj) -> Vec<(Obj, Obj)> {
         .collect();
     out.sort();
     out.dedup();
+    out
+}
+
+/// The uses of `c` as the default a binding falls back to: each binding that gives a parameter whose
+/// default `c` is no argument of its own, with that parameter.
+fn default_uses(store: &Store, c: Obj) -> Vec<(Obj, Obj)> {
+    let defaults = store.referrers(c).into_iter().filter(|(p, prop)| *prop == template_parameter::DEFAULT && store.is_alive(*p));
+    let mut out = Vec::new();
+    for (p, _) in defaults {
+        let bindings = templates::template_of(store, p).map(|t| templates::bindings_to(store, t)).unwrap_or_default();
+        out.extend(bindings.into_iter().filter(|b| argument(store, *b, p) == Some((c, true))).map(|b| (b, p)));
+    }
     out
 }
 
@@ -283,7 +296,7 @@ fn built_in(store: &Store, name: &str) -> Option<Obj> {
 /// the model's own, never a template parameter's classifier.
 pub fn arg_of(store: &Store, key: &str, value: &str) -> Result<Arg, CommandError> {
     let value = value.trim();
-    if let Some(b) = crate::members::BUILT_IN.iter().find(|b| b.eq_ignore_ascii_case(value)) {
+    if let Some(b) = crate::members::BUILT_IN.iter().find(|b| archforge_mof::same_name(b, value)) {
         return Ok(built_in(store, b).map_or(Arg::BuiltIn(b), Arg::Classifier));
     }
     let Some(uuid) = archforge_mof::Uuid::parse(value) else {
@@ -351,7 +364,8 @@ fn misfit(store: &Store, p: Obj, arg: Arg) -> CommandError {
 
 /// The parameters of `template` a call's `arguments` object names, each with the argument it is
 /// given, or none to go back to the default; read and checked against the template before anything
-/// is written. A parameter is named by its id or its name, and named once.
+/// is written. A parameter is named by its id or, where that is no parameter's, by its name, whatever
+/// the case, as a template's parameters are told apart, and named once.
 fn arguments(store: &Store, template: Obj, given: &Map<String, Json>) -> Result<Vec<(Obj, Option<Arg>)>, CommandError> {
     let params = templates::parameters(store, template);
     if given.len() > templates::MAX_PARAMETERS {
@@ -360,16 +374,15 @@ fn arguments(store: &Store, template: Obj, given: &Map<String, Json>) -> Result<
     }
     let mut out: Vec<(Obj, Option<Arg>)> = Vec::new();
     for (key, value) in given {
-        let p =
-            params.iter().copied().find(|p| uuid_of(store, *p).is_ok_and(|u| u == *key) || templates::parameter_name(store, *p) == *key).ok_or_else(
-                || {
-                    let names: Vec<String> = params.iter().map(|p| templates::parameter_name(store, *p)).collect();
-                    refuse(
-                        "arguments",
-                        format!("{} has no template parameter {:?}; its parameters are {}", name_of(store, template), short(key), names.join(", ")),
-                    )
-                },
-            )?;
+        let by_id = params.iter().find(|p| uuid_of(store, **p).is_ok_and(|u| u == *key));
+        let by_name = || params.iter().find(|p| archforge_mof::same_name(&templates::parameter_name(store, **p), key));
+        let p = by_id.or_else(by_name).copied().ok_or_else(|| {
+            let names: Vec<String> = params.iter().map(|p| templates::parameter_name(store, *p)).collect();
+            refuse(
+                "arguments",
+                format!("{} has no template parameter {:?}; its parameters are {}", name_of(store, template), short(key), names.join(", ")),
+            )
+        })?;
         if out.iter().any(|(q, _)| *q == p) {
             return Err(refuse(
                 "arguments",
@@ -384,7 +397,7 @@ fn arguments(store: &Store, template: Obj, given: &Map<String, Json>) -> Result<
         // is said now, before anything is written.
         if let Some(Arg::BuiltIn(b)) = arg
             && let Some(pkg) = crate::members::types_package(store)
-            && let Some(c) = crate::commands::classifiers(store, pkg).into_iter().find(|c| name_of(store, *c).eq_ignore_ascii_case(b))
+            && let Some(c) = crate::commands::classifiers(store, pkg).into_iter().find(|c| archforge_mof::same_name(&name_of(store, *c), b))
         {
             return Err(refuse(
                 "arguments",
@@ -586,8 +599,9 @@ pub(crate) fn reconnect(store: &mut Store, b: Obj, source: bool, c: Obj) -> Resu
     move_binding(store, b, old_bound, bound, (template != old_template).then_some(template))
 }
 
-/// Why removing the classifiers `classes` would leave a binding's argument dangling, when a binding
-/// that does not go with them (`going`) uses one: the binding named, and what to do first.
+/// Why removing the classifiers `classes` would leave a binding without an argument, when a binding
+/// that does not go with them (`going`) uses one, given as its argument or, left out, as the default
+/// of a parameter that stays (AR-1012): the binding named, and what to do first.
 pub fn argument_removal_problem(store: &Store, classes: &[Obj], going: &[Obj]) -> Option<String> {
     for c in classes {
         for (b, s) in argument_uses(store, *c) {
@@ -604,6 +618,18 @@ pub fn argument_removal_problem(store: &Store, classes: &[Obj], going: &[Obj]) -
                 name_of(store, *c),
                 uuid_of(store, b).unwrap_or_default(),
                 name_of(store, *c)
+            ));
+        }
+        for (b, p) in default_uses(store, *c) {
+            if going.contains(&b) || going.contains(&p) {
+                continue;
+            }
+            let bound = templates::bound_element(store, b).map(|x| name_of(store, x)).unwrap_or_default();
+            let template = template_of(store, b).map(|x| name_of(store, x)).unwrap_or_default();
+            let (parameter, name) = (templates::parameter_name(store, p), name_of(store, *c));
+            return Some(format!(
+                "{bound} binds {template} with {parameter} -> {name}, the default of {parameter}; give {parameter} another default, or that binding ({}) an argument for it, first, then remove {name}",
+                uuid_of(store, b).unwrap_or_default()
             ));
         }
     }
@@ -685,7 +711,7 @@ fn has_bindings(f: &Facts<'_, Store, ProjectView>) -> Result<(), &'static str> {
 /// The parameter line both commands share for the arguments.
 macro_rules! argument_line {
     () => {
-        "each template parameter, by its name or id, mapped to its argument: a classifier's id or a built-in type's name, of the parameter's kind and the parameter's constraint or one that specializes it; never a template parameter's own classifier"
+        "each template parameter, by its name, whatever the case, or its id, mapped to its argument: a classifier's id or a built-in type's name, of the parameter's kind and the parameter's constraint or one that specializes it; never a template parameter's own classifier"
     };
 }
 

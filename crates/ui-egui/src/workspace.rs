@@ -14,7 +14,7 @@
 
 use egui::{Rect, Sense, Vec2, pos2, vec2};
 
-use crate::home::{BAR, STRIP, control, title_strip};
+use crate::home::{BAR, STRIP, control, off_words, title_strip};
 use crate::i18n::tr;
 use crate::state::{Explorer, Panel};
 use crate::ux::{self, Palette, icons, types};
@@ -133,11 +133,19 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
         let explorer_w = (!shell.state.explorer_collapsed).then_some(shell.state.explorer_width);
         let panel_w = (!shell.state.panel_collapsed).then_some(shell.state.panel_width);
         let cols = columns(body, explorer_w, panel_w);
+        // While a dialog is up, one drawn below or over the whole window, what is behind it takes no
+        // keys: its editors, tree and canvas read keys directly, so Escape for New diagram would drop
+        // a draft in Properties too (AR-1018). They are given back for the dialogs.
+        shell.panels.begin_frame();
+        let open = crate::editing::open_before_properties(shell);
+        shell.panels.open_elsewhere = open > 0 || shell.explorer.rename.is_some();
+        let mut held = if crate::actions::free(shell) { Vec::new() } else { crate::hold_keys(ui.ctx()) };
         // Find… (⌘K) opens the search, over the project's diagrams and elements.
         crate::home_search::open_if_asked(shell, ui.ctx());
         // The bar and the strip first: a click on a tab or Home there changes what shows, and the
         // frame ends.
         if !bar_row(shell, ui, &p, bar) || !title_strip(shell, ui, &p, strip, false) {
+            ui.input_mut(|i| i.events.extend(held));
             return;
         }
         activity_rail(shell, ui, &p, Rect::from_min_size(body.min, vec2(ACTIVITY, body.height())));
@@ -147,6 +155,7 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
         if cols.explorer.is_none() || shell.state.explorer != Explorer::Models {
             shell.explorer.focused = false;
         }
+        shell.explorer.drawn = cols.explorer.is_some() && shell.state.explorer == Explorer::Models;
         // A diagram row's menu goes with the Diagrams explorer, and its hold on the canvas's keys
         // with it (AR-644).
         if cols.explorer.is_none() || shell.state.explorer != Explorer::Diagrams {
@@ -156,15 +165,28 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
             explorer(shell, ui, &p, r);
             resize(shell, ui, &p, r, body, "workspace.explorer.resize", true);
         }
-        centre(shell, ui, &p, cols.centre);
+        // Over a card whose words scroll the wheel is theirs: a list under it, which is drawn first and
+        // reads the wheel by the pointer's place, gets none.
+        let over_card = shell.card_scrolls.take().is_some_and(|card| ui.rect_contains_pointer(card));
+        let wheel = over_card.then(|| ui.input_mut(|i| std::mem::take(&mut i.smooth_scroll_delta)));
+        centre(shell, ui, &p, cols.centre, &mut held);
+        if let Some(wheel) = wheel {
+            ui.input_mut(|i| i.smooth_scroll_delta = wheel);
+        }
         // A deleted conversation's toast with Undo, at the centre's foot (AR-217).
         crate::chat_delete::toast(shell, ui, &p, cols.centre);
+        // What closed as it was drawn took the frame's Escape, if there was one: a draft in Properties
+        // stays (AR-1022).
+        shell.panels.escape_elsewhere |= crate::editing::open_before_properties(shell) < open;
         if let Some(r) = cols.panel {
             panel(shell, ui, &p, r, &name);
             resize(shell, ui, &p, r, body, "workspace.panel.resize", false);
         }
         right_rail(shell, ui, &p, cols.rail);
-        status_bar(shell, ui, &p, status);
+        if let Some((words, opening)) = status_bar(shell, ui, &p, status) {
+            cut_short(shell, ui, &p, cols.centre, words, opening);
+        }
+        ui.input_mut(|i| i.events.extend(held));
         // Over everything: the explorer's dialog, the New diagram dialog and the default-deletion
         // dialog, when they ask.
         crate::explorer::delete_dialog(shell, ui, &p);
@@ -243,6 +265,7 @@ pub(crate) fn project_tabs(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rec
     // Home, a tab like the projects': tinted while it is shown.
     let home = Rect::from_min_size(pos2(start, mid - 14.0), vec2(home_w, 28.0));
     let home_resp = control(shell, ui, "workspace.header.home", "tab", home, true).on_hover_text(tr("Home"));
+    crate::widgets::say_shown(&home_resp, home_on);
     if home_on {
         paint.rect_filled(home, 7.0, p.accent_tint);
     } else if home_resp.hovered() {
@@ -279,6 +302,7 @@ pub(crate) fn project_tabs(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rec
         };
         let chip = Rect::from_min_size(pos2(x, mid - 14.0), vec2(chip_w, 28.0));
         let resp = control(shell, ui, &format!("workspace.header.project.{i}"), "tab", chip, true).on_hover_text(name.clone());
+        crate::widgets::say_shown(&resp, *on);
         if as_icon {
             if *on {
                 paint.rect_filled(chip, 7.0, p.accent_tint);
@@ -357,6 +381,7 @@ fn activity_rail(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
         let words = if *which == Explorer::SourceControl { crate::versions::rail_words(shell.versions.working) } else { tr(title) };
         let resp = control(shell, ui, &format!("workspace.explorers.{id}"), "tab", button, true).on_hover_text(&words);
         let _ = resp.clone().accessible_name(&words);
+        crate::widgets::say_shown(&resp, on);
         if resp.clicked() {
             shell.state.rail_explorer(*which);
         }
@@ -410,11 +435,11 @@ fn resize(shell: &mut Shell, ui: &egui::Ui, p: &Palette, column: Rect, body: Rec
 
 /// The centre: a version's details or a changed element when one is open, otherwise the diagram
 /// tabs over the canvas, drawn by the canvas module.
-fn centre(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) {
+fn centre(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, held: &mut Vec<egui::Event>) {
     let r = if shell.looking_only() { banner(shell, ui, p, r) } else { r };
     let r = crate::invalid_model::banner(shell, ui, p, r);
     if !crate::version_details::draw(shell, ui, p, r) && !crate::change_view::draw(shell, ui, p, r) {
-        crate::canvas::centre(shell, ui, p, r);
+        crate::canvas::centre(shell, ui, p, r, held);
     }
 }
 
@@ -455,7 +480,7 @@ fn branch_in_banner(shell: &mut Shell, ui: &egui::Ui, p: &Palette, back: Rect) -
     let at = Rect::from_min_size(pos2(back.left() - 36.0, back.top()), Vec2::splat(28.0));
     let (live, words) = (crate::version_chip::available(shell), tr("Start a branch here…"));
     let resp = control(shell, ui, "workspace.banner.branch", "button", at, live).on_hover_text(&words);
-    let _ = resp.clone().accessible_name(&words);
+    let resp = widgets::name_control(resp, &words, (!live).then(|| off_words(shell)).as_deref());
     ux::icon_in(ui.painter(), at, &icons::BRANCH, if live { p.text_secondary } else { p.text_muted });
     if resp.clicked() {
         crate::branch_ask::open_at(shell, commit, saved);
@@ -472,7 +497,8 @@ fn restore_in_banner(shell: &mut Shell, ui: &egui::Ui, p: &Palette, back: Rect) 
     let (held, words) = (crate::restore_ask::held_back(shell), tr("Restore this version…"));
     let live = crate::version_chip::available(shell) && held.is_none();
     let resp = control(shell, ui, "workspace.banner.restore", "button", at, live).on_hover_text(held.as_deref().unwrap_or(&words));
-    let _ = resp.clone().accessible_name(&words);
+    let off = (!live).then(|| held.unwrap_or_else(|| off_words(shell)));
+    let resp = widgets::name_control(resp, &words, off.as_deref());
     ux::icon_in(ui.painter(), at, &icons::RESTORE, if live { p.text_secondary } else { p.text_muted });
     if resp.clicked() {
         crate::restore_ask::ask(shell, (commit, saved.clone(), saved));
@@ -500,7 +526,9 @@ fn right_rail(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
             (false, _) => p.text_secondary,
         };
         ux::icon_in(paint, Rect::from_center_size(button.center(), Vec2::splat(18.0)), icon, ink);
-        if control(shell, ui, &format!("workspace.panels.{id}"), "tab", button, true).on_hover_text(tr(title)).clicked() {
+        let resp = control(shell, ui, &format!("workspace.panels.{id}"), "tab", button, true).on_hover_text(tr(title));
+        crate::widgets::say_shown(&resp, on);
+        if resp.clicked() {
             shell.state.rail_panel(*which);
         }
     }
@@ -565,8 +593,35 @@ fn agent_status(shell: &mut Shell, ui: &egui::Ui, p: &Palette, bar: Rect, right:
     r.left()
 }
 
-/// The status bar: what is true about the project at the left, where it lives at the right.
-fn status_bar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
+/// Says over the foot of the centre `r`, on Home's card, the `words` the status bar had no room for:
+/// why another project did not open when `opening`, else why this one did not open on its branch. The
+/// close button takes it away: the first reason ends with it, as on Home, and the second stays in the
+/// status bar. A refused step said at that place goes first.
+fn cut_short(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, words: String, opening: bool) {
+    let tab = shell.active;
+    let read = !opening && tab.and_then(|i| shell.tabs.get(i)).is_some_and(|t| t.notice_read);
+    if read || r.width() <= 0.0 || shell.canvas.notice_is_refused_step() {
+        return;
+    }
+    let over = Rect::from_min_max(r.min, pos2(r.right(), (r.bottom() - crate::canvas::refused_foot(shell) + crate::home::GAP).max(r.top())));
+    let notice = crate::home::Notice::laid_out(ui.painter(), p, words, over);
+    shell.card_scrolls = notice.scrolls().then(|| notice.inside());
+    // Page Up and Page Down belong to what has the keyboard, when something has, and Escape to the canvas.
+    let keys = ui.memory(|m| m.focused().is_none());
+    if notice.show(shell, ui, p, ["workspace.notice", "workspace.notice.close"], (keys, false)) {
+        if opening {
+            shell.open_error = None;
+            shell.picker_error = None;
+        } else if let Some(tab) = tab.and_then(|i| shell.tabs.get_mut(i)) {
+            tab.notice_read = true;
+        }
+    }
+}
+
+/// The status bar: what is true about the project at the left, where it lives at the right. Gives why
+/// a project or its branch did not open when there was no room for all of it, and whether it is about
+/// another project's opening.
+fn status_bar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) -> Option<(String, bool)> {
     let paint = ui.painter();
     paint.rect_filled(r, 0.0, p.surface);
     paint.rect_filled(Rect::from_min_size(r.min, vec2(r.width(), 1.0)), 0.0, p.border);
@@ -578,6 +633,7 @@ fn status_bar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
     };
     let chord = if ui.ctx().os() == egui::os::OperatingSystem::Mac { "⌘S" } else { "Ctrl S" };
     let mut detail: Option<String> = None;
+    let mut opening = false;
     let (dot, text) = match &shell.session {
         None => (p.text_muted, tr("The model could not be opened")),
         Some(_) if shell.looking_only() => (p.accent, crate::version_chip::read_only_words(shell)),
@@ -587,6 +643,7 @@ fn status_bar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
         Some(_) if shell.is_opening() => (p.accent, tr("Opening…")),
 
         Some(_) if shell.open_error.is_some() => {
+            opening = true;
             let why = shell.open_error.clone().unwrap_or_default();
             (p.danger, crate::i18n::fmt(&tr("The project could not be opened: {why}"), &[("why", &why)]))
         }
@@ -614,7 +671,8 @@ fn status_bar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
         None => text,
     };
     // Beside the status, not in its place: it stays true however the status changes.
-    let detail = detail.or_else(|| shell.project.as_ref().and_then(|o| o.notice.as_ref()).map(crate::BranchNotice::words));
+    let branch = shell.project.as_ref().and_then(|o| o.notice.as_ref()).filter(|_| detail.is_none()).map(crate::BranchNotice::words);
+    let opening = opening.then(|| crate::home::notice_words(shell)).flatten();
     paint.circle_filled(pos2(r.left() + 24.0, r.center().y), 3.0, dot);
     let y = r.center().y - 8.0;
     // The location first, right-aligned, then Chat's agent access beside it; the status and its
@@ -632,10 +690,15 @@ fn status_bar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
         right -= 16.0;
     }
     let start = r.left() + 36.0;
-    let status = ux::text(paint, pos2(start, y), &text, types::CAPTION, p.text_secondary, room(right - start));
-    if let Some(why) = detail {
+    let said = ux::galley(paint, &text, types::CAPTION, p.text_secondary, room(right - start));
+    let mut cut = opening.filter(|_| said.elided).map(|why| (why, true));
+    let status = Rect::from_min_size(pos2(start, y), said.size());
+    paint.galley(status.min, said, p.text_secondary.into());
+    if let Some(why) = detail.as_ref().or(branch.as_ref()) {
         // The host's own words, small and untranslated.
-        ux::text(paint, pos2(status.right() + 12.0, y), &why, types::CAPTION, p.text_muted, room(right - status.right() - 12.0));
+        let said = ux::galley(paint, why, types::CAPTION, p.text_muted, room(right - status.right() - 12.0));
+        cut = cut.or_else(|| branch.filter(|_| said.elided).map(|why| (why, false)));
+        paint.galley(pos2(status.right() + 12.0, y), said, p.text_muted.into());
     }
     if shell.session.is_none()
         && let Some(why) = &shell.session_error
@@ -648,6 +711,7 @@ fn status_bar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
         };
         ux::text(paint, pos2(status.right() + 12.0, y), &why, types::CAPTION, ink, room(right - status.right() - 12.0));
     }
+    cut
 }
 
 #[cfg(test)]

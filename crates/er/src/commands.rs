@@ -7,6 +7,7 @@ use std::collections::BTreeSet;
 use archforge_core::skills::Problem;
 use archforge_diagram::ProjectView;
 use archforge_engine::{CommandError, CommandSpec, Ctx, Facts, MappingRule, NotOneOf, Params, Reason, TypeInUse, WordPlace, always, cmd};
+use archforge_mof::digest::Digest;
 use archforge_mof::{ClassId, Invalid, Obj, Store, TypeRef, Uuid, Value};
 use serde_json::{Value as Json, json};
 
@@ -1046,9 +1047,50 @@ fn set_key_columns(store: &mut Store, k: Obj, columns: &[Obj]) -> Result<(), Inv
     Ok(())
 }
 
+/// The step that makes the column `a` unique by its flag, which fixes the id of the constraint.
+fn unique_step(store: &Store, a: Obj) -> Result<Digest, Invalid> {
+    Ok(Digest::of("er unique").with(&store.uuid(a)?.0))
+}
+
+/// The unique constraint `u` of `e` as one that may be over any columns. Under the id its column's
+/// flag gave it, it stands for that column alone, as the flag gives that id again: such a one goes on
+/// under a new id, in the same place, with its description and with all that refers to it.
+fn on_its_own(store: &mut Store, e: Obj, u: Obj) -> Result<Obj, Invalid> {
+    let columns = rules::key_columns(store, u);
+    let [a] = columns[..] else { return Ok(u) };
+    if store.uuid(u)? != unique_step(store, a)?.element() {
+        return Ok(u);
+    }
+    let place = |list: &[Value]| {
+        let at = list.iter().position(|v| *v == Value::Ref(u)).and_then(|at| u32::try_from(at).ok());
+        at.ok_or_else(|| Invalid::Internal("a constraint is not where it is said to be".into()))
+    };
+    let at = place(&store.list(e, entity::UNIQUE_CONSTRAINT)?)?;
+    let own = store.create(UNIQUE_CONSTRAINT)?;
+    store.insert(e, entity::UNIQUE_CONSTRAINT, at, Value::Ref(own))?;
+    store.set(own, element::DESCRIPTION, store.get(u, element::DESCRIPTION)?)?;
+    set_key_columns(store, own, &columns)?;
+    for (from, prop) in store.referrers(u) {
+        if store.universe().prop(prop).is_some_and(|p| p.is_many()) {
+            let at = place(&store.list(from, prop)?)?;
+            store.remove_at(from, prop, at)?;
+            store.insert(from, prop, at, Value::Ref(own))?;
+        } else {
+            store.set(from, prop, Value::Ref(own))?;
+        }
+    }
+    store.destroy(u)?;
+    Ok(own)
+}
+
 /// Creates a unique constraint over `columns` without checking the rules (the callers do).
 fn new_unique(store: &mut Store, e: Obj, columns: &[Obj], name: &str, nulls_distinct: bool) -> Result<Obj, Invalid> {
     let u = store.create(UNIQUE_CONSTRAINT)?;
+    fill_unique(store, u, e, columns, name, nulls_distinct)
+}
+
+/// Makes the new unique constraint `u` one of `e` over `columns`.
+fn fill_unique(store: &mut Store, u: Obj, e: Obj, columns: &[Obj], name: &str, nulls_distinct: bool) -> Result<Obj, Invalid> {
     if !name.is_empty() {
         store.set(u, key::NAME, Value::str(name))?;
     }
@@ -1283,7 +1325,7 @@ fn domain_fields(p: &Params) -> Result<DomainFields, CommandError> {
     }
     // A domain names each of its checks once, whatever the case, as the project's check as it
     // opens asks (AR-209).
-    if let Some(name) = rules::first_twice(checks.iter().map(|(_, n)| n.as_str())) {
+    if let Some(name) = archforge_mof::first_twice(checks.iter().map(|(_, n)| n.as_str())) {
         let twice = Reason::NamedTwice { kind: CHECK, name: name.to_string() };
         return Err(refuse("checks", format!("two checks are named {name}")).because(twice));
     }
@@ -1725,7 +1767,9 @@ fn attribute_set_flags(ctx: &mut C<'_>, p: &Params) -> R {
                 clear_link(st, a)?;
             }
             if unique && uniques.is_empty() {
-                new_unique(st, e, &[a], "", true)?;
+                // The same constraint on every branch that sets the flag, so there is one once merged.
+                let u = st.create_once(UNIQUE_CONSTRAINT, unique_step(st, a)?)?;
+                fill_unique(st, u, e, &[a], "", true)?;
             }
             if !unique {
                 for u in &uniques {
@@ -1946,6 +1990,22 @@ fn new_relationship(
     identifying: bool,
 ) -> Result<Obj, Invalid> {
     let r = store.create(RELATIONSHIP)?;
+    fill_relationship(store, r, s, from, to, ends, roles, name, identifying)
+}
+
+/// Makes the new relationship `r` one of the schema `s`.
+#[allow(clippy::too_many_arguments)]
+fn fill_relationship(
+    store: &mut Store,
+    r: Obj,
+    s: Obj,
+    from: Obj,
+    to: Obj,
+    ends: [Cardinality; 2],
+    roles: [&str; 2],
+    name: &str,
+    identifying: bool,
+) -> Result<Obj, Invalid> {
     store.set(r, relationship::FROM, Value::Ref(from))?;
     store.set(r, relationship::TO, Value::Ref(to))?;
     store.set(r, relationship::FROM_END, Value::Enum(ends[0].index()))?;
@@ -2210,7 +2270,11 @@ fn attribute_unlink(ctx: &mut C<'_>, p: &Params) -> R {
 /// Replaces a pure mapping table by the many-to-many relationship it stood for: one relationship
 /// between the two parents with the roles and the description carried over, drawn on every diagram
 /// between the two parents where the table was; the table, its two relationships and its views go.
-/// One step. A refusal keeps its rule typed ([`Reason::Mapping`]).
+/// One step. The relationship has an id fixed by the table and its two ends, in their order and by
+/// their roles where both are one table, and each of its lines one fixed by the relationship and the
+/// diagram. So two branches that collapse one table make one relationship and one line on each diagram,
+/// and a table restored and given other ends makes another relationship. A refusal keeps its rule typed
+/// ([`Reason::Mapping`]).
 pub fn collapse(store: &mut Store, m: Obj) -> Result<Obj, Invalid> {
     if let Some(problem) = rules::collapse_problem(store, m) {
         return Err(refused(problem.reason(), problem.said()));
@@ -2265,11 +2329,17 @@ pub fn collapse(store: &mut Store, m: Obj) -> Result<Obj, Invalid> {
         }
     }
     let description = rules::text_of(store, m, element::DESCRIPTION);
+    let mut step = Digest::of("er collapse").with(&store.uuid(m)?.0).with(&store.uuid(from)?.0).with(&store.uuid(to)?.0);
+    if from == to {
+        step = step.with(from_role.as_bytes()).with(to_role.as_bytes());
+    }
     store.transaction(|st| {
-        let r = new_relationship(st, s, from, to, [Cardinality::ZeroOrMore, Cardinality::ZeroOrMore], [&from_role, &to_role], "", false)?;
+        let r = st.create_once(RELATIONSHIP, step)?;
+        fill_relationship(st, r, s, from, to, [Cardinality::ZeroOrMore, Cardinality::ZeroOrMore], [&from_role, &to_role], "", false)?;
         st.set(r, element::DESCRIPTION, text_or_null(&description))?;
         for (d, a, b) in &shown {
-            let e = st.create(archforge_diagram::EDGE)?;
+            let line = Digest::of("er collapse").with(&st.uuid(r)?.0).with(&st.uuid(*d)?.0);
+            let e = st.create_once(archforge_diagram::EDGE, line)?;
             st.set(e, archforge_diagram::edge::ELEMENT, Value::Ref(r))?;
             st.set(e, archforge_diagram::edge::SOURCE, Value::Ref(*a))?;
             st.set(e, archforge_diagram::edge::TARGET, Value::Ref(*b))?;
@@ -2912,7 +2982,8 @@ fn unique_add(ctx: &mut C<'_>, p: &Params) -> R {
 
 /// Sets a unique constraint's columns, name and whether nulls are distinct; the foreign keys that
 /// point at it grow with its columns, and the step is refused when a key or a foreign key near it
-/// would break.
+/// would break. The constraint a column's flag made has a new id once it is over other columns
+/// ([`on_its_own`]), which the answer gives.
 fn unique_set(ctx: &mut C<'_>, p: &Params) -> R {
     let u = id_of(ctx, p, "unique", UNIQUE_CONSTRAINT)?;
     let e = rules::entity_of(ctx.doc, u).ok_or_else(|| refuse("unique", "the constraint belongs to no entity"))?;
@@ -2921,17 +2992,19 @@ fn unique_set(ctx: &mut C<'_>, p: &Params) -> R {
     key_columns_fit(ctx.doc, e, &columns)?;
     let distinct = nulls_distinct(p);
     let (fks, entities) = keys_near(ctx.doc, e).map_err(fail)?;
-    ctx.doc
-        .transaction(|st| {
-            let old = rules::key_columns(st, u);
-            set_key_columns(st, u, &columns)?;
-            grow_foreign_keys(st, u, &old, &columns)?;
-            keys_still_hold(st, &fks, &entities)?;
-            st.set(u, key::NAME, if name.is_empty() { Value::Null } else { Value::str(&name) })?;
-            st.set(u, unique_constraint::NULLS_DISTINCT, Value::Bool(distinct))
-        })
-        .map_err(fail)?;
-    Ok(json!({ "id": uuid_of(ctx.doc, u)? }))
+    let set = ctx.doc.transaction(|st| {
+        let old = rules::key_columns(st, u);
+        let u = if columns == old { u } else { on_its_own(st, e, u)? };
+        set_key_columns(st, u, &columns)?;
+        grow_foreign_keys(st, u, &old, &columns)?;
+        keys_still_hold(st, &fks, &entities)?;
+        st.set(u, key::NAME, if name.is_empty() { Value::Null } else { Value::str(&name) })?;
+        st.set(u, unique_constraint::NULLS_DISTINCT, Value::Bool(distinct))?;
+        Ok(u)
+    });
+    let set = set.map_err(fail)?;
+    ctx.view.selection.iter_mut().filter(|selected| **selected == u).for_each(|selected| *selected = set);
+    Ok(json!({ "id": uuid_of(ctx.doc, set)? }))
 }
 
 fn unique_remove(ctx: &mut C<'_>, p: &Params) -> R {

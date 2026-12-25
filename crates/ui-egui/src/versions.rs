@@ -69,7 +69,7 @@ pub struct State {
     /// More branches exist than were listed.
     pub(crate) branches_cut: bool,
     branches_reading: Option<Receiver<Result<(Vec<BranchEntry>, bool), String>>>,
-    branches_failed: Option<String>,
+    pub(crate) branches_failed: Option<String>,
     pub(crate) branches_asked: bool,
     /// Whether Branches was opened or folded by hand; until then it is open with two or more.
     branches_open: Option<bool>,
@@ -271,7 +271,7 @@ pub(crate) fn base_held(notations: &archforge_notations::Notations, v: &State, l
         (_, Some(_)) => None,
         (_, None) => {
             let (tables, junctions) = notations.storage();
-            Some(Arc::new(Rows { tables: vec![Vec::new(); tables.len()], junctions: vec![Vec::new(); junctions.len()] }))
+            Some(Arc::new(Rows { tables: vec![Vec::new(); tables.len()], junctions: vec![Vec::new(); junctions.len()], ..Rows::default() }))
         }
     }
 }
@@ -360,6 +360,11 @@ fn take_branches(v: &mut State) -> bool {
     let moved = v.branches.as_ref().is_none_or(|old| old.iter().map(|b| &b.name).ne(listed.iter().map(|b| &b.name)));
     (v.branches, v.branches_cut, v.branches_failed) = (Some(listed), cut, None);
     moved
+}
+
+/// Whether the branches listed are as last known here: a read of them is neither due nor on its way.
+pub(crate) fn branches_known(v: &State) -> bool {
+    v.branches_asked && v.branches_reading.is_none()
 }
 
 /// Asks for the page after the versions listed; its button is off while a read is on its way.
@@ -912,7 +917,8 @@ pub(crate) fn change_row(shell: &mut Shell, ui: &egui::Ui, p: &Palette, area: Re
     let selected = live && shell.versions.element.as_ref().is_some_and(|o| o.row.id == d.id);
     let words = format!("{name}, {path}, {what}");
     let resp = control(shell, ui, id, "row", area, live);
-    let _ = resp.clone().accessible_name(if selected { fmt(&tr("{name}, selected"), &[("name", &words)]) } else { words });
+    let words = if selected { fmt(&tr("{name}, selected"), &[("name", &words)]) } else { words };
+    let resp = if live { resp.accessible_name(words) } else { widgets::name_text(resp, &words) };
     if resp.clicked() && live {
         crate::change_view::open(shell, d.clone());
     }

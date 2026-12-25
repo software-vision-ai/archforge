@@ -66,9 +66,11 @@ fn canvas_words() -> impl Iterator<Item = &'static str> {
 }
 
 mod canvas;
+mod escape;
 mod model_menu;
 mod notations;
 mod properties;
+mod spoken;
 mod words;
 
 /// ER's own state in `shell`, whose notations hold ER.
@@ -1458,9 +1460,9 @@ fn every_reason() -> Vec<archforge_engine::Reason> {
     }
     let faults = [BindingFault::Missing, BindingFault::Duplicate, BindingFault::DeadTarget, BindingFault::WrongKind, BindingFault::WrongOwner];
     for fault in faults.into_iter().map(Some).chain([None]) {
-        out.push(Reason::ParentDefaultUnsound { parent: "Sales".into(), fault });
-        out.push(Reason::DefaultDiagramOf { package: "Sales".into(), fault });
-        out.extend(fault.map(Reason::InvalidBinding));
+        out.extend([true, false].map(|own| Reason::ParentDefaultUnsound { parent: "Sales".into(), fault, own }));
+        out.extend([true, false].map(|own| Reason::DefaultDiagramOf { package: "Sales".into(), fault, own }));
+        out.extend(fault.into_iter().flat_map(|fault| [true, false].map(|own| Reason::InvalidBinding { fault, own })));
     }
     for kind in [
         DefaultKind::Integer,
@@ -1696,7 +1698,8 @@ fn every_reason() -> Vec<archforge_engine::Reason> {
         merge_violation("merge.general.C3", &["Sales", "Sales::Orders"], 0),
         Reason::ResourceLimit(Box::new(archforge_engine::ResourceLimit { resource: "depth", attempted: 257, cap: 256 })),
         Reason::ResourceLimit(Box::new(archforge_engine::ResourceLimit { resource: "work", attempted: 2_000_001, cap: 2_000_000 })),
-        Reason::NotOwnDiagram { diagram: "Main".into(), package: "Sales".into() },
+        Reason::NotOwnDiagram { diagram: "Main".into(), package: "Sales".into(), own: true },
+        Reason::NotOwnDiagram { diagram: "Main".into(), package: "Sales".into(), own: false },
         Reason::NoDiagramYet { package: "Sales".into() },
         Reason::ReplacementIsRemoved,
         Reason::ReplacementNotNeeded { diagram: "Main".into() },

@@ -63,6 +63,7 @@ str		Give at least one element.	Indique pelo menos um elemento.
 str		Give the boxes as a list of ids.	Indique as caixas como uma lista de identificadores.
 str		Give the diagrams, boxes and lines as a list of ids.	Indique os diagramas, as caixas e as linhas como uma lista de identificadores.
 str		Boxes nest at most {max} deep.	As caixas aninham-se no máximo {max} níveis.
+str		Elements nest at most {max} levels deep.	Os elementos aninham-se no máximo {max} níveis.
 str		This box shows an element and draws its text. Only a note takes a text of its own.	Esta caixa mostra um elemento e desenha o texto dele. Só uma nota tem um texto próprio.
 str		A note's link is a straight line and does not bend.	A ligação de uma nota é uma linha reta e não dobra.
 str		A line between two elements shows a relationship. Name the relationship.	Uma linha entre dois elementos mostra uma relação. Indique a relação.
@@ -80,7 +81,7 @@ str		Give the fill colour as #rrggbb, such as #3366cc.	Indique a cor de preenchi
 str		Give the border or line colour as #rrggbb, such as #3366cc.	Indique a cor do contorno ou da linha como #rrggbb, por exemplo #3366cc.
 str		Give the text colour as #rrggbb, such as #3366cc.	Indique a cor do texto como #rrggbb, por exemplo #3366cc.
 str		This diagram shows no box to arrange.	Este diagrama não mostra nenhuma caixa para organizar.
-str		This diagram is too large to show whole even at {n} %, so its middle is shown.	Este diagrama é demasiado grande para ser mostrado inteiro mesmo a {n} %, por isso mostra-se o seu centro.
+str		This diagram is too large to show whole even at {n} %, so what is nearest its middle is shown.	Este diagrama é demasiado grande para ser mostrado inteiro mesmo a {n} %, por isso mostra-se o que está mais perto do seu centro.
 str		Arranged, a box would land farther than {max} from the origin. Move the boxes nearer to it first.	Ao organizar, uma caixa ficaria a mais de {max} da origem. Aproxime primeiro as caixas dela.
 str		A line bends at most {max} times.	Uma linha dobra no máximo {max} vezes.
 str		{notation} elements cannot be removed yet.	Os elementos {notation} ainda não podem ser removidos.

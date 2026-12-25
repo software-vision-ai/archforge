@@ -8,8 +8,10 @@
 //! as one made without a type or by a release that knows no types, is of its kind's default type.
 //!
 //! Setting a type lists the diagram in that type's tag alone, the default's included, so a change
-//! from a listed type is one listing gone and one added. Two branches changing one diagram's type
-//! apart merge into a diagram two tags list, which [`open_problems`] reports as the project opens.
+//! from a listed type is one listing gone and one added. A merge of two branches that give one
+//! diagram different types is refused ([`crate::claims::LISTED`]). A diagram two tags list all the
+//! same, as rows edited by hand in the database may have it, [`open_problems`] reports as the project
+//! opens.
 
 use archforge_mof::{Invalid, Obj, Store, Uuid};
 
@@ -32,9 +34,9 @@ pub fn tag_key(store: &Store, t: Obj) -> Option<String> {
 }
 
 /// The type of `diagram` among `types`, its kind's types with the default first: the one a type
-/// tag lists it under, else the default. Listed under two or more, as a merge of two type changes
-/// leaves it, the first of them in the order of `types`, which [`open_problems`] reports. None when
-/// its kind has no types.
+/// tag lists it under, else the default. Listed under two or more, which no command and no merge
+/// leaves, the first of them in the order of `types`, which [`open_problems`] reports. None when its
+/// kind has no types.
 pub fn type_of(store: &Store, diagram: Obj, types: &[&'static str]) -> Option<&'static str> {
     let keys = TYPES.listing(store, diagram);
     types.iter().copied().find(|ty| keys.iter().any(|(_, key)| key == ty)).or_else(|| types.first().copied())
@@ -53,10 +55,10 @@ pub fn set(store: &mut Store, diagram: Obj, key: Option<&str>) -> Result<(), Inv
     })
 }
 
-/// Each diagram two or more type tags list, as a merge of two type changes leaves it, as a problem
-/// of its kind's notation when a project opens, `diagram_type_conflict`: the diagram, the tags
-/// that list it in the order of its kind's types, and its words naming those types. In the order of
-/// the diagrams' ids. It reads as [`type_of`] gives until its type is set, which mends it.
+/// Each diagram two or more type tags list, as rows edited by hand in the database may have it, as a
+/// problem of its kind's notation when a project opens, `diagram_type_conflict`: the diagram, the
+/// tags that list it in the order of its kind's types, and its words naming those types. In the
+/// order of the diagrams' ids. It reads as [`type_of`] gives until its type is set, which mends it.
 pub fn open_problems(store: &Store, view: &ProjectView) -> Vec<OpenProblem> {
     let mut found: Vec<(Uuid, OpenProblem)> = Vec::new();
     for d in store.alive().filter(|o| store.class_of(*o).ok() == Some(DIAGRAM)) {

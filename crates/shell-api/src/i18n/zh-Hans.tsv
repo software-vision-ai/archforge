@@ -63,6 +63,7 @@ str		Give at least one element.	请至少给出一个元素。
 str		Give the boxes as a list of ids.	请以 ID 列表的形式给出框。
 str		Give the diagrams, boxes and lines as a list of ids.	请以 ID 列表的形式给出图、框和线。
 str		Boxes nest at most {max} deep.	框最多嵌套 {max} 层。
+str		Elements nest at most {max} levels deep.	元素最多嵌套 {max} 层。
 str		This box shows an element and draws its text. Only a note takes a text of its own.	此框显示一个元素并绘制其文本。只有备注才有自己的文本。
 str		A note's link is a straight line and does not bend.	备注的链接是一条直线，不能弯折。
 str		A line between two elements shows a relationship. Name the relationship.	两个元素之间的线表示一个关系。请指定该关系。
@@ -80,7 +81,7 @@ str		Give the fill colour as #rrggbb, such as #3366cc.	请以 #rrggbb 的形式�
 str		Give the border or line colour as #rrggbb, such as #3366cc.	请以 #rrggbb 的形式给出边框或线条颜色，例如 #3366cc。
 str		Give the text colour as #rrggbb, such as #3366cc.	请以 #rrggbb 的形式给出文字颜色，例如 #3366cc。
 str		This diagram shows no box to arrange.	此图中没有可排列的框。
-str		This diagram is too large to show whole even at {n} %, so its middle is shown.	此图过大，即使在 {n} % 也无法完整显示，因此显示其中部。
+str		This diagram is too large to show whole even at {n} %, so what is nearest its middle is shown.	此图过大，即使在 {n} % 也无法完整显示，因此显示最靠近其中部的内容。
 str		Arranged, a box would land farther than {max} from the origin. Move the boxes nearer to it first.	排列后，某个框会离原点超过 {max}。请先将这些框移近原点。
 str		A line bends at most {max} times.	一条线最多弯折 {max} 次。
 str		{notation} elements cannot be removed yet.	{notation} 元素暂时还不能删除。

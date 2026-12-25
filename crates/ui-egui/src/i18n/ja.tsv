@@ -125,6 +125,9 @@ str		Skill	スキル
 str		Nothing matches the filter	フィルターに一致するものはありません
 str		Expand all	すべて展開
 str		Collapse all	すべて折りたたむ
+str		Expand {name}	{name} を展開
+str		Collapse {name}	{name} を折りたたむ
+str		Drag {name}	{name} をドラッグ
 str		Delete {name} from the model?	{name} をモデルから削除しますか？
 str		Narrow the filter to see more	もっと見るにはフィルターを絞り込んでください
 str		No free name is left	空いている名前がありません
@@ -876,6 +879,8 @@ str		Route around tables	テーブルを避けて配線
 str		Diagram · its lines	ダイアグラム · その線
 str		Diagram default	図の既定
 str		Your own colour	任意の色
+str		Saturation and brightness	彩度と明度
+str		Hue	色相
 str		Colour code	カラーコード
 str		Use diagram defaults	図の既定に戻す
 str		Show line colours	線の色を表示
@@ -938,7 +943,7 @@ str		The folder cannot hold projects.	このフォルダーにはプロジェク
 str		The folder picker could not open.	フォルダーの選択画面を開けませんでした。
 str		Archforge cannot find Dolt, which keeps its projects.	プロジェクトを保存する Dolt が見つかりません。
 str		Install Dolt to keep your projects	プロジェクトを保存するには Dolt をインストールしてください
-str		Archforge keeps every project in a Dolt database, and finds no Dolt 2.6 or later on this computer.	Archforge はすべてのプロジェクトを Dolt データベースに保存しますが、このコンピュータに Dolt 2.6 以降が見つかりません。
+str		Archforge keeps every project in a Dolt database, and finds no Dolt 2.9 or later on this computer.	Archforge はすべてのプロジェクトを Dolt データベースに保存しますが、このコンピュータに Dolt 2.9 以降が見つかりません。
 str		Install Dolt	Dolt をインストール
 str		Look again	もう一度探す
 str		The project could not be created.	プロジェクトを作成できませんでした。

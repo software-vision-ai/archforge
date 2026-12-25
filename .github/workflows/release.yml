@@ -395,7 +395,7 @@ jobs:
           cat >notes.md <<NOTES
           Archforge $VERSION, for macOS (universal), Windows (x64, ARM64) and Linux (x86_64, aarch64).
 
-          **Before you start:** Archforge keeps projects in [Dolt](https://docs.dolthub.com/introduction/installation) 2.6 or a later 2.x. Install it first; Archforge finds it on the PATH, where Homebrew and Dolt's installer put it on macOS, or where \`ARCHFORGE_DOLT\` says.
+          **Before you start:** Archforge keeps projects in [Dolt](https://docs.dolthub.com/introduction/installation) 2.9 or a later 2.x. Install it first; Archforge finds it on the PATH, where Homebrew and Dolt's installer put it on macOS, or where \`ARCHFORGE_DOLT\` says.
 
           $signing Agent access is not available on Windows yet. \`SHA256SUMS\` holds every file's checksum.
 

@@ -5,16 +5,18 @@
 //! its diagrams are the diagram metamodel's, with the ER policy in [`ErNotation`]. Pure: builds for
 //! the portable target.
 
+pub mod claims;
 pub mod commands;
 pub mod figures;
 mod generated;
+pub mod lists;
 pub mod names;
 pub mod rules;
 
 use std::sync::Arc;
 
 use archforge_diagram::{Notation, ProjectView};
-use archforge_mof::{ClassId, CompositeSlabs, MetaError, Metamodel, Obj, PropId, Store, Universe, Uuid};
+use archforge_mof::{ClassId, CompositeSlabs, MetaError, Metamodel, Obj, Store, Universe, Uuid};
 
 pub use commands::{NO_ENTITIES, NO_SCHEMAS};
 pub use generated::classes::*;
@@ -113,8 +115,20 @@ impl Notation for ErNotation {
         &[(ENTITY, "table"), (RELATIONSHIP, "relationship"), (ATTRIBUTE, "column")]
     }
 
-    fn typed_class(&self) -> Option<(ClassId, PropId)> {
-        Some((ATTRIBUTE, attribute::TYPE))
+    fn typed_class(&self) -> Option<ClassId> {
+        Some(ATTRIBUTE)
+    }
+
+    /// A column on a domain is of the domain, and of its base type's category; one of an enum type
+    /// is of that type, and of no category.
+    fn type_of(&self, store: &Store, a: Obj) -> archforge_core::skills::TypeNames {
+        let own = rules::own_type_of(store, a);
+        let (name, built_in) = match (rules::domain_of(store, a), rules::enum_of(store, a)) {
+            (Some(d), _) => (rules::name_of(store, d), rules::type_of(store, a)),
+            (None, Some(e)) => (rules::name_of(store, e), String::new()),
+            (None, None) => (own.clone(), own),
+        };
+        archforge_core::skills::TypeNames { name, built_in }
     }
 
     /// Removes ER elements with what goes with them, and counts the relationships among what went,

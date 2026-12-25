@@ -1,51 +1,62 @@
 //! The model in the project database: the generated tables of the metamodels a
 //! project holds, each made when rows first go there, so a project holds the tables of the
-//! notations it uses and a table it lacks holds nothing; the model's rows written as one transaction that replaces
-//! what the tables held, as the user works (owner decision); read back only from
+//! notations it uses and a table it lacks holds nothing; the model's rows written in one transaction, as
+//! the user works (owner decision), only those that differ from what the tables hold; read back only from
 //! tables of exactly the generated shape, or, for a version saved before an upgrade, of an earlier
 //! shape of it, row by row within budgets of rows, cells and bytes, never
 //! sizing an allocation from what is read; and Save, a Dolt commit of everything written.
+//!
+//! Dolt merges two branches row by row. The tables of the elements, of what may exist once and of
+//! the marks (`held`) make it bring together what two branches each add to a list, and refuse a merge
+//! that would leave a reference to no element, two of what may exist once, or an order neither
+//! branch gave a list, in place of a project that does not open.
 //!
 //! The tables are described by the metamodels' generated code (`Table`, `Junction`); a project
 //! records a fingerprint of that description. A project made by an earlier Archforge, whose tables
 //! lack only tables and optional columns that come last, is brought up to date by adding them; any
 //! other project made for other tables is refused rather than read wrongly.
 
+use archforge_mof::claims::Claims;
+use archforge_mof::places::{ListRules, Mark, Rank, before};
 use archforge_mof::rows::{Cell, Rows};
 use archforge_mof::schema::{Junction, Table};
 use archforge_mof::{DataKind, MAX_STRING, TypeRef, Universe, Uuid, Value};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use mysql::prelude::Queryable;
 
 use crate::VersionReader;
 use crate::branch_name::SafeBranch;
 use crate::chat::{head, is_chat_table, is_commit};
+use crate::held::{ForeignKey, Kept, OWNER};
 use crate::saving::{AfterFailure, Author, SaveFailure, Saved, after_failed_commit, reply_lost};
 use crate::sessions::{Session, Sessions};
-use crate::{DATABASE, Error, Project};
+use crate::writing::{BATCH, RowKey, Target};
+use crate::{DATABASE, Error, Project, held, judge, work};
 
 /// The most rows a table of the model may hold when read back: the store's own limit.
 const MAX_TABLE_ROWS: usize = archforge_mof::store::MAX_OBJECTS;
-/// The most cells a whole model may hold when read back.
+/// The most cells a whole model may hold when read back, and so when written.
 const MAX_READ_CELLS: usize = 8_000_000;
 /// The most memory the rows read back may take, counted as they are kept: each cell, each text's
 /// bytes and header, each row's list. However the rows are spread over the tables, a reading stays
-/// within it.
-const MAX_READ_BYTES: usize = 384 << 20;
+/// within it, and a model past it is not written (AR-1001).
+pub(crate) const MAX_READ_BYTES: usize = 384 << 20;
 /// The most columns a model table may have when its shape is read.
 const MAX_COLUMNS: usize = 64;
-/// Rows inserted per statement at most.
-const BATCH: usize = 500;
-/// Bytes of values sent per statement at most: a quarter of the packet limit, so a statement of
-/// long texts never exceeds it.
-const BATCH_BYTES: usize = archforge_dolt::MAX_PACKET / 4;
 /// The setting that holds the model tables' fingerprint.
 const SCHEMA_KEY: &str = "model_schema";
 /// The fingerprints of the model tables earlier Archforges made, oldest first: a project holding
 /// one of them is brought up to date by adding what came since. Append-only: when the tables
 /// change, the fingerprint they had goes here. A fingerprint not listed is another model's, or a
 /// later Archforge's, and is refused.
+///
+/// No project from before the table of the elements, `model_part`, with their places in it is
+/// brought up to date (owner decision: until Archforge is in production, a project is made anew
+/// instead). So the fingerprints of 0.16.0, 3afa5109a47ff478, and of that table without places,
+/// d2f460821439eac9, are left out, and a project under one of those listed is refused when it lacks
+/// that table or its places.
 pub const EARLIER_MODELS: &[&str] = &[
     // Before line routing: no Diagram.style, no Style.routing or Style.avoid.
     "7666551b88d9af5b",
@@ -55,10 +66,46 @@ pub const EARLIER_MODELS: &[&str] = &[
     "bb92f9913c8937ef",
 ];
 /// The table that names every model table rows have gone to: one the project lacks is then lost,
-/// not unused, and the project is refused rather than read short (owner decision).
+/// not unused, and the project is refused rather than read short (owner decision). A table first used
+/// since the last version leaves it when its last row goes, and is dropped.
 const IN_USE: &str = "model_tables";
+/// Its column.
+const IN_USE_COLUMNS: [(&str, &str); 1] = [("name", "VARCHAR(64) NOT NULL")];
+/// The temporary table, seen by its session alone, that shows what the database makes of a definition.
+const BESIDE: &str = "model_beside";
+/// The tables a project keeps of its model beside the metamodels' own.
+const OWN: [&str; 7] = [IN_USE, held::PARTS, held::CLAIMS, held::ORDER, held::ANCHORS, held::RESTS, held::WORK];
 /// The most tables a project's database may hold for an upgrade to look at.
 pub(crate) const MAX_TABLES: usize = 4096;
+/// The columns of a list table beside the element whose list it is: the place in it, which one
+/// without order has not, and what is there.
+const POSITION: &str = "position";
+const VALUE: &str = "value";
+
+/// A list of the model as the project stores it.
+struct List {
+    junction: Junction,
+    /// The SQL type of its values.
+    value: &'static str,
+    kept: Kept,
+}
+
+impl List {
+    /// The columns of its table, each with its type, the first two its key; none for a list without one.
+    fn columns(&self) -> Vec<(&'static str, &'static str)> {
+        match self.kept {
+            Kept::Places => Vec::new(),
+            Kept::Set => vec![(OWNER, "BINARY(16) NOT NULL"), (VALUE, self.value)],
+            Kept::Positions => vec![(OWNER, "BINARY(16) NOT NULL"), (POSITION, "INT NOT NULL"), (VALUE, self.value)],
+        }
+    }
+
+    /// Its table's name; none for a list without one.
+    fn table(&self) -> Option<&'static str> {
+        (self.kept != Kept::Places).then_some(self.junction.name)
+    }
+}
+
 /// The table that holds the diagrams, under this name in every shape the model's tables have had.
 const DIAGRAMS: &str = "diagram_diagram";
 /// The most kinds outside the known ones [`Project::unknown_diagram_kinds`] gives.
@@ -74,29 +121,39 @@ const KIND_BYTES: usize = 256;
 /// model's reading refuses too, so it is refused before any of it is converted.
 const KIND_LONGEST: u64 = (MAX_STRING * 4) as u64;
 
-/// The model's tables as the project stores them: the generated tables and junctions with the SQL
-/// type of each junction's value, and their fingerprint.
+/// The model's tables as the project stores them: the generated tables, the lists, and their
+/// fingerprint.
 pub struct ModelSchema {
     tables: Vec<Table>,
-    junctions: Vec<(Junction, &'static str)>,
+    lists: Vec<List>,
     fingerprint: String,
     /// For each column that may not be empty, the value a new object holds there, as SQL: what a
     /// column added to an earlier project's table gives the rows already in it.
     fills: Vec<(&'static str, &'static str, String)>,
+    /// What may exist once in the model, found in its tables.
+    rules: held::Rules,
+    /// The columns that refer to an element, each with its table: a list table's owner and, where
+    /// the list is of elements, its value among them.
+    references: BTreeSet<(&'static str, &'static str)>,
+    /// What a person calls the elements whose rows a table of the model holds, or whose list it is.
+    kinds: BTreeMap<&'static str, String>,
 }
 
 impl ModelSchema {
-    /// The schema of `tables` and `junctions` of the metamodels in `universe`.
-    pub fn new(universe: &Universe, tables: Vec<Table>, junctions: Vec<Junction>) -> Result<ModelSchema, String> {
+    /// The schema of `tables` and `junctions` of the metamodels in `universe`, which hold once what
+    /// `claims` says may exist once, and whose lists two branches may change as `rules` says.
+    pub fn new(universe: &Universe, tables: Vec<Table>, junctions: Vec<Junction>, claims: &Claims, rules: &ListRules) -> Result<ModelSchema, String> {
         // A name SQL takes: plain, and no longer than its 64 characters.
-        let plain = |s: &str| !s.is_empty() && s.len() <= 64 && s.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
-        // Every table, the settings and the tables in use, within what an upgrade looks at.
-        if tables.len() + junctions.len() > MAX_TABLES - 2 {
-            return Err(format!("the model has more than {} tables", MAX_TABLES - 2));
+        let plain =
+            |s: &str| !s.is_empty() && s.len() <= held::MAX_NAME && s.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
+        // Every table, the settings and the model's own, within what an upgrade looks at.
+        let most = MAX_TABLES - 1 - OWN.len();
+        if tables.len() + junctions.len() > most {
+            return Err(format!("the model has more than {most} tables"));
         }
         let mut seen = std::collections::BTreeSet::new();
         for name in tables.iter().map(|t| t.name).chain(junctions.iter().map(|j| j.name)) {
-            if name == "settings" || name == IN_USE || is_chat_table(name) || name.starts_with("chat_") {
+            if name == "settings" || OWN.contains(&name) || is_chat_table(name) || name.starts_with("chat_") {
                 return Err(format!("a model table is named {name}, as the project's own"));
             }
             if !seen.insert(name) {
@@ -138,7 +195,7 @@ impl ModelSchema {
             }
             text.push('\n');
         }
-        let mut with_types = Vec::with_capacity(junctions.len());
+        let mut lists = Vec::with_capacity(junctions.len());
         for j in junctions {
             if !plain(j.name) {
                 return Err(format!("the junction {:?} has a name that is not a plain identifier", j.name));
@@ -159,10 +216,44 @@ impl ModelSchema {
                     _ => "BINARY(16) NOT NULL",
                 }
             };
-            text.push_str(&format!("{} {}\n", j.name, sql));
-            with_types.push((j, sql));
+            let kept = held::kept(universe, rules, &j)?;
+            text.push_str(&format!("{} {sql} {kept:?}\n", j.name));
+            lists.push(List { junction: j, value: sql, kept });
         }
-        Ok(ModelSchema { tables, junctions: with_types, fingerprint: fingerprint(&text), fills })
+        let mut references = BTreeSet::new();
+        for t in &tables {
+            references.extend(t.columns.iter().filter(|c| c.prop.is_some_and(|p| held::refers(universe, p))).map(|c| (t.name, c.name)));
+        }
+        for list in lists.iter().filter(|list| list.table().is_some()) {
+            references.insert((list.junction.name, OWNER));
+            if held::refers(universe, list.junction.prop) {
+                references.insert((list.junction.name, VALUE));
+            }
+        }
+        references.extend(held::TOGETHER_REFER);
+        // What the tables hold a merge to is of their description as much as their columns are.
+        for (table, columns, _) in held::TOGETHER {
+            for (name, ty) in columns {
+                text.push_str(&format!("{table}.{name} {ty}\n"));
+            }
+        }
+        for (table, column) in &references {
+            text.push_str(&format!("{table} {}\n", held::reference(table, column)));
+        }
+        text.push_str(&format!("{} {}\n{} {}\n", held::ANCHORS, held::ANCHOR_KEY, held::RESTS, held::rests()));
+        let rules = held::Rules::new(universe, &tables, &lists.iter().map(|list| list.junction).collect::<Vec<_>>(), claims, rules)?;
+        text.push_str(&rules.describe());
+        let listed = lists.iter().filter_map(|list| Some((list.table()?, list.junction.class)));
+        let classes = tables.iter().map(|t| (t.name, t.class)).chain(listed);
+        let kinds = classes.map(|(table, class)| (table, one_of(&universe.class_name(class)))).collect();
+        Ok(ModelSchema { tables, lists, fingerprint: fingerprint(&text), fills, rules, references, kinds })
+    }
+
+    /// The columns that refer to an element, each after its table: every single reference, every
+    /// list's owner and the values of every list of references, and the owners the tables that hold
+    /// the model together name. Each is a foreign key to the table of the elements.
+    pub fn references(&self) -> impl Iterator<Item = (&'static str, &'static str)> {
+        self.references.iter().copied()
     }
 
     pub fn tables(&self) -> &[Table] {
@@ -174,10 +265,77 @@ impl ModelSchema {
         &self.fingerprint
     }
 
-    /// The junctions without their value types, as `rows` takes them.
-    pub fn junctions(&self) -> Vec<Junction> {
-        self.junctions.iter().map(|(j, _)| *j).collect()
+    /// The foreign keys the tables that are `there` must have.
+    pub(crate) fn foreign_keys(&self, there: impl Fn(&str) -> bool) -> Vec<ForeignKey> {
+        let references = self.references().map(|(table, column)| held::reference(table, column));
+        references.chain([held::rests()]).filter(|key| there(key.table)).collect()
     }
+
+    /// What a person calls an element that `table` has rows of, such as "an attribute".
+    pub(crate) fn kind_in(&self, table: &str) -> &str {
+        self.kinds.get(table).map_or("an element", String::as_str)
+    }
+
+    /// The columns Archforge gives `table`, each with its type; none for one that is neither the
+    /// model's nor the settings.
+    pub(crate) fn columns(&self, table: &str) -> Option<Vec<(&'static str, &'static str)>> {
+        if let Some((_, columns, _)) = held::TOGETHER.into_iter().find(|(name, ..)| *name == table) {
+            return Some(columns.to_vec());
+        }
+        if table == IN_USE {
+            return Some(IN_USE_COLUMNS.to_vec());
+        }
+        if table == "settings" {
+            return Some(crate::SETTINGS_COLUMNS.to_vec());
+        }
+        if let Some(t) = self.tables.iter().find(|t| t.name == table) {
+            return Some(t.columns.iter().map(|col| (col.name, col.sql)).collect());
+        }
+        self.lists.iter().find(|list| list.table() == Some(table)).map(List::columns)
+    }
+
+    /// The columns that tell the rows of `table` apart, and the one that names the element a row
+    /// belongs to, none where the rows belong to the whole project; none for a table that is neither
+    /// the model's nor the settings.
+    pub(crate) fn told_apart(&self, table: &str) -> Option<(Vec<&'static str>, Option<&'static str>)> {
+        if let Some((_, columns, key)) = held::TOGETHER.into_iter().find(|(name, ..)| *name == table) {
+            let key: Vec<&str> = columns.iter().take(key).map(|(name, _)| *name).collect();
+            let element = match table {
+                // A claim is told apart by what is claimed.
+                held::CLAIMS => Some(held::CLAIM_COLUMNS[1].0),
+                held::WORK => None,
+                _ => Some(*key.first()?),
+            };
+            return Some((key, element));
+        }
+        match table {
+            "settings" => return Some((vec!["key"], None)),
+            IN_USE => return Some((vec!["name"], None)),
+            _ => {}
+        }
+        if self.tables.iter().any(|t| t.name == table) {
+            return Some((vec!["id"], Some("id")));
+        }
+        let list = self.lists.iter().find(|list| list.table() == Some(table))?;
+        Some((list.columns().iter().take(2).map(|(name, _)| *name).collect(), Some(OWNER)))
+    }
+
+    /// The lists, as `rows` takes them.
+    pub fn junctions(&self) -> Vec<Junction> {
+        self.lists.iter().map(|list| list.junction).collect()
+    }
+}
+
+/// `class`, a metaclass's name, as a person says one of it: "UniqueConstraint" is "a unique constraint".
+fn one_of(class: &str) -> String {
+    let mut words = String::new();
+    for c in class.chars() {
+        if c.is_uppercase() && words.ends_with(char::is_lowercase) {
+            words.push(' ');
+        }
+        words.extend(c.to_lowercase());
+    }
+    format!("{} {words}", if words.starts_with(['a', 'e', 'i', 'o']) { "an" } else { "a" })
 }
 
 /// A short stable fingerprint of a text (FNV-1a, 64 bits, in hex): enough to tell one table
@@ -275,13 +433,29 @@ impl VersionReader {
 impl Project {
     /// Records the model tables' fingerprint, bringing a project made by an earlier Archforge up to
     /// date; a project made for other tables is refused. The tables themselves are made as rows go
-    /// there.
+    /// there. A table of the model that the last version lacks and the list of the tables in use does
+    /// not name is taken away, and a foreign key that a merge dropped is put back, or the project is
+    /// refused ([`Error::Dangling`]). A table under one of the model's names that is not as Archforge
+    /// makes it is somebody else's: the project is refused as it is ([`Error::Damaged`]).
     pub fn prepare_model(&self, schema: &ModelSchema) -> Result<(), Error> {
-        self.prepare_on(self.model_connection()?, schema).map(|_| ())
+        let branch = self.current_branch();
+        self.prepare_on(self.connection_to(&branch)?, &branch, schema).map(|_| ())
     }
 
-    /// [`Project::prepare_model`] over `c`, which is given back for the read that follows.
-    pub(crate) fn prepare_on(&self, mut c: Session, schema: &ModelSchema) -> Result<Session, Error> {
+    /// Refuses `branch` unless every merge it comes from is to be trusted and none is unfinished
+    /// ([`Error::BadMerge`], [`Error::MergeUnfinished`], [`Error::HistoryCut`],
+    /// [`Error::MergesUnchecked`]), and gives what was looked at. The database is only read; what is
+    /// good is remembered in the project folder. Everything here that reads a branch, or a version of
+    /// one, asks this first, but for [`Project::read_model`]: that reads again what an opening or a
+    /// switch has taken.
+    pub fn check_history(&self, branch: &SafeBranch, schema: &ModelSchema) -> Result<judge::Looked, Error> {
+        judge::branch(&self.sessions, self.path(), schema, branch)
+    }
+
+    /// [`Project::prepare_model`] over `c`, which is on `branch` and is given back for the read that
+    /// follows. The branch's history is looked at before anything is written, and after the tables:
+    /// a merge in a project of a later Archforge is not one to take back.
+    pub(crate) fn prepare_on(&self, mut c: Session, branch: &SafeBranch, schema: &ModelSchema) -> Result<Session, Error> {
         match self.version_reader().held_fingerprint(&mut c)? {
             Some(f) if f != schema.fingerprint => {
                 // Made by an earlier Archforge, as its fingerprint says: the columns added since come
@@ -299,12 +473,13 @@ impl Project {
                     }
                     Err(Refusal::Read(why)) => return Err(Error::Damaged { path: self.path().to_path_buf(), why }),
                 };
+                self.check_history(branch, schema)?;
                 for statement in &added {
                     c.query_drop(statement).map_err(sql("cannot add a column to a model table"))?;
                 }
                 // An earlier Archforge made every table it had: those it left are the ones in use.
                 let held = tables_held(&mut c, schema).map_err(|why| Error::Damaged { path: self.path().to_path_buf(), why })?;
-                create_in_use(&mut c)?;
+                create_own(&mut c, schema)?;
                 let used: Vec<&str> =
                     held.iter().filter(|(name, base)| **base && schema.is_model_table(name)).map(|(name, _)| name.as_str()).collect();
                 record_in_use(&mut c, &used)?;
@@ -312,28 +487,44 @@ impl Project {
                     .map_err(sql("cannot record the model's fingerprint"))?;
                 log::info!("{} upgraded: {} columns added", self.path().display(), added.len());
             }
-            Some(_) => {}
+            Some(_) => _ = self.check_history(branch, schema)?,
             None => {
                 // Model tables a project already holds without a fingerprint are in use too.
-                let held = tables_held(&mut c, schema).map_err(|why| Error::Damaged { path: self.path().to_path_buf(), why })?;
-                create_in_use(&mut c)?;
-                let used: Vec<&str> =
-                    held.iter().filter(|(name, base)| **base && schema.is_model_table(name)).map(|(name, _)| name.as_str()).collect();
+                let damaged = |why: String| Error::Damaged { path: self.path().to_path_buf(), why };
+                let held = shapes(&mut c, schema).map_err(damaged)?;
+                let used: Vec<&str> = held.keys().map(String::as_str).filter(|name| schema.is_model_table(name)).collect();
+                if !used.is_empty() && !held.contains_key(held::PARTS) {
+                    let found = "without a fingerprint".to_string();
+                    return Err(Error::OtherModel { path: self.path().to_path_buf(), found, expected: schema.fingerprint.clone() });
+                }
+                check_tables(&held, schema).map_err(damaged)?;
+                check_unrecorded(&mut c, schema, &held, None).map_err(damaged)?;
+                self.check_history(branch, schema)?;
+                create_own(&mut c, schema)?;
                 record_in_use(&mut c, &used)?;
                 c.exec_drop("INSERT INTO settings (`key`, `value`) VALUES (?, ?)", (SCHEMA_KEY, &schema.fingerprint))
                     .map_err(sql("cannot record the model's fingerprint"))?;
             }
         }
+        // What no version has and nothing uses goes here, before anything reads the model; the project
+        // opens all the same when the database does not let it go.
+        match self.take_away_left(&mut c, schema) {
+            Err(e @ Error::Damaged { .. }) => return Err(e),
+            Err(e) => log::warn!("{} keeps the tables nothing uses: {e}", self.path().display()),
+            Ok(()) => {}
+        }
+        work::put_keys_back(&mut c, self.path(), schema)?;
         Ok(c)
     }
 
     /// Runs on `branch` what an opening runs (its format, no triggers, procedures or events, its
-    /// model's fingerprint and upgrade), and builds its model, all over connections of their own.
-    /// The current branch and every connection to it stay as they were, whatever the outcome.
+    /// model's fingerprint, its history and the upgrade), and builds its model, all over connections
+    /// of their own. The current branch and every connection to it stay as they were, whatever the
+    /// outcome.
     pub fn check_branch(&self, branch: &SafeBranch, schema: &ModelSchema) -> Result<Rows, Error> {
         self.check_branch_settings(branch)?;
-        let mut c = self.prepare_on(self.connection_to(branch)?, schema)?;
-        self.version_reader().read_rows(&mut c, schema, None)
+        let mut c = self.prepare_on(self.connection_to(branch)?, branch, schema)?;
+        self.version_reader().read_rows(&mut c, &mut *self.connection_to(branch)?, schema, None)
     }
 
     /// What [`Project::check_branch`] checks first on `branch`, writing nothing: that it is there and
@@ -417,75 +608,138 @@ impl Project {
         Ok(unknown)
     }
 
-    /// Replaces the model's rows with `rows`, all of them or none.
+    /// Makes the model's rows `rows`, all of them or none: only those that differ are written. Rows
+    /// that refer to an element that is not among them are refused, and rows past what
+    /// [`Project::read_model`] reads back are [`Error::ModelTooLarge`], as the project would not open
+    /// again. So are all while the project holds a table under one of the model's names that is not as
+    /// Archforge makes it: its rows are not the model's to change.
     pub fn write_model(&self, schema: &ModelSchema, rows: &Rows) -> Result<(), Error> {
         self.write_model_on(&mut *self.model_connection()?, schema, rows)
     }
 
     /// [`Project::write_model`] over `c`, so to the branch `c` is on.
     pub(crate) fn write_model_on(&self, c: &mut mysql::Conn, schema: &ModelSchema, rows: &Rows) -> Result<(), Error> {
-        if rows.tables.len() != schema.tables.len() || rows.junctions.len() != schema.junctions.len() {
+        if rows.tables.len() != schema.tables.len() || rows.junctions.len() != schema.lists.len() {
             return Err(Error::Damaged { path: self.path().to_path_buf(), why: "the rows do not match the model's tables".into() });
         }
         let damaged = |why: String| Error::Damaged { path: self.path().to_path_buf(), why };
-        let mut held = shapes(c, schema).map_err(damaged)?;
-        let recorded = in_use(c, &held).map_err(damaged)?;
-        // The tables rows go to for the first time are made first: made and left empty, should the
-        // writing fail, they hold what a table the project lacks holds.
-        for (t, table_rows) in schema.tables.iter().zip(&rows.tables) {
-            if !table_rows.is_empty() && !held.contains_key(t.name) {
-                let columns: Vec<String> = t.columns.iter().map(|col| format!("`{}` {}", col.name, col.sql)).collect();
-                c.query_drop(format!("CREATE TABLE IF NOT EXISTS `{}` ({})", t.name, columns.join(", ")))
-                    .map_err(sql("cannot create a model table"))?;
-                held.insert(t.name.to_string(), Shape::Columns(Vec::new()));
+        // Looked at here, for all of the model at once, as the rows are written with the foreign key
+        // checks off (see `writing`).
+        let held = schema.rules.held(rows).map_err(damaged)?;
+        check_reads_back(schema, rows, &held)?;
+        let shapes = shapes(c, schema).map_err(damaged)?;
+        let recorded = in_use(c, &shapes).map_err(damaged)?;
+        check_own(&shapes).map_err(damaged)?;
+        check_tables(&shapes, schema).map_err(damaged)?;
+        check_unrecorded(c, schema, &shapes, Some(&recorded)).map_err(damaged)?;
+        let used = schema.used(rows);
+        // A table first used since the last version, and used no more, goes again, so that an edit and
+        // its undo leave no change. One the last version has stays, so the list of the tables in use
+        // only grows from version to version.
+        let unused: Vec<&str> = shapes.keys().map(String::as_str).filter(|t| schema.is_model_table(t) && !used.contains(t)).collect();
+        let made = if unused.is_empty() { BTreeSet::new() } else { made_since_the_last_version(c, self.path())? };
+        let unused: Vec<&str> = unused.into_iter().filter(|table| made.contains(*table)).collect();
+        // The tables rows go to for the first time are made first. The database keeps a table's
+        // making whatever becomes of the transaction, so after a write that fails they go again
+        // (`take_away_left`).
+        let mut made_now = false;
+        let mut written = Ok(());
+        for (table, mut definition) in schema.definitions(|table| used.contains(table) && !shapes.contains_key(table)) {
+            made_now = true;
+            definition.extend(schema.keys_of(table).map(|key| key.to_string()));
+            let definition = definition.join(", ");
+            written = c.query_drop(format!("CREATE TABLE IF NOT EXISTS `{table}` ({definition})")).map_err(sql("cannot create a model table"));
+            if written.is_err() {
+                break;
             }
         }
-        for ((j, value), list_rows) in schema.junctions.iter().zip(&rows.junctions) {
-            if !list_rows.is_empty() && !held.contains_key(j.name) {
-                c.query_drop(format!(
-                    "CREATE TABLE IF NOT EXISTS `{}` (`owner` BINARY(16) NOT NULL, `position` INT NOT NULL, `value` {value}, PRIMARY KEY (`owner`, `position`))",
-                    j.name
-                ))
-                .map_err(sql("cannot create a model list table"))?;
-                held.insert(j.name.to_string(), Shape::Columns(Vec::new()));
+        let new: Vec<&str> = used.iter().copied().filter(|table| !recorded.contains(*table)).collect();
+        let written = written
+            .and_then(|()| c.query_drop("SET foreign_key_checks = 0").map_err(sql("cannot start writing the model")))
+            .and_then(|()| self.write_rows(c, schema, rows, &held, &shapes, (&new, &unused)));
+        let checked = c.query_drop("SET foreign_key_checks = 1").map_err(sql("cannot finish writing the model"));
+        if written.is_err()
+            && made_now
+            && let Err(e) = self.take_away_left(c, schema)
+        {
+            log::warn!("{} keeps the tables a failed write made: {e}", self.path().display());
+        }
+        written.and(checked)?;
+        // Empty by now and in use no more: one that stays holds what a table the project lacks holds.
+        for table in unused {
+            if let Err(e) = c.query_drop(format!("DROP TABLE IF EXISTS `{table}`")) {
+                log::warn!("{} keeps the unused table {table}: {e}", self.path().display());
             }
         }
+        Ok(())
+    }
+
+    /// Takes away each table of the model that the last version lacks, staged or not, and that the list
+    /// of the tables in use does not name. A write that failed leaves an empty one, also when Archforge
+    /// or the database stopped halfway. `dolt reset --hard` and `dolt stash` leave one with its rows:
+    /// they put back the list and the elements those rows refer to, and leave a table no version has.
+    /// No version and no work needs one, as rows and their table's name are written together. Writes
+    /// nothing when there is none, nor when a table is not as Archforge makes it: one that somebody
+    /// else made under such a name may hold what is nowhere else ([`Error::Damaged`]).
+    fn take_away_left(&self, c: &mut mysql::Conn, schema: &ModelSchema) -> Result<(), Error> {
+        let made = made_since_the_last_version(c, self.path())?;
+        let made: Vec<&str> = made.iter().map(String::as_str).filter(|table| schema.is_model_table(table)).collect();
+        if made.is_empty() {
+            return Ok(());
+        }
+        let damaged = |why: String| Error::Damaged { path: self.path().to_path_buf(), why };
+        let shapes = shapes(c, schema).map_err(damaged)?;
+        check_tables(&shapes, schema).map_err(damaged)?;
+        let recorded = in_use(c, &shapes).map_err(damaged)?;
+        check_unrecorded(c, schema, &shapes, Some(&recorded)).map_err(damaged)?;
+        for table in made.into_iter().filter(|table| shapes.contains_key(*table) && !recorded.contains(*table)) {
+            c.query_drop(format!("DROP TABLE IF EXISTS `{table}`")).map_err(sql("cannot take away an unused model table"))?;
+            log::info!("{} no longer holds the table {table}, which no version has and nothing uses", self.path().display());
+        }
+        Ok(())
+    }
+
+    /// Writes `rows` and what they hold, `held`, in one transaction. Every table they go to is there,
+    /// and those of `shapes` may hold rows already. The tables `new` are recorded as in use, and
+    /// `unused` so no more.
+    fn write_rows(
+        &self,
+        c: &mut mysql::Conn,
+        schema: &ModelSchema,
+        rows: &Rows,
+        held: &held::Held,
+        shapes: &BTreeMap<String, Shape>,
+        (new, unused): (&[&str], &[&str]),
+    ) -> Result<(), Error> {
+        let of = |table, columns, key| Target { path: self.path(), table, columns, key };
         let mut tx = c.start_transaction(mysql::TxOpts::default()).map_err(sql("cannot start writing the model"))?;
         // The tables rows go to are recorded as in use with the rows, never apart from them.
-        let names = schema.tables.iter().map(|t| t.name).zip(rows.tables.iter().map(Vec::is_empty));
-        let names = names.chain(schema.junctions.iter().map(|(j, _)| j.name).zip(rows.junctions.iter().map(Vec::is_empty)));
-        let new: Vec<&str> = names.filter(|(name, empty)| !empty && !recorded.contains(*name)).map(|(name, _)| name).collect();
-        record_in_use(&mut tx, &new)?;
+        record_in_use(&mut tx, new)?;
+        forget_in_use(&mut tx, unused)?;
+        of(held::PARTS, held::PART_COLUMNS.to_vec(), RowKey::Id(0)).bring(&mut tx, &held.parts, false)?;
         for (t, table_rows) in schema.tables.iter().zip(&rows.tables) {
-            if !held.contains_key(t.name) {
-                continue;
-            }
-            tx.query_drop(format!("DELETE FROM `{}`", t.name)).map_err(sql("cannot clear a model table"))?;
-            let names: Vec<String> = t.columns.iter().map(|col| format!("`{}`", col.name)).collect();
-            let one = format!("({})", vec!["?"; t.columns.len()].join(", "));
-            for chunk in batches(table_rows, |row| row.iter().map(cell_bytes).sum()) {
-                let statement = format!("INSERT INTO `{}` ({}) VALUES {}", t.name, names.join(", "), vec![one.as_str(); chunk.len()].join(", "));
-                let params: Vec<mysql::Value> = chunk.iter().flatten().map(to_sql).collect();
-                tx.exec_drop(statement, params).map_err(sql("cannot write a model table"))?;
+            let id = t.columns.iter().position(|col| col.prop.is_none()).unwrap_or_default();
+            let table = of(t.name, t.columns.iter().map(|col| (col.name, col.sql)).collect(), RowKey::Id(id));
+            table.bring(&mut tx, table_rows, !shapes.contains_key(t.name))?;
+        }
+        for (list, list_rows) in schema.lists.iter().zip(&rows.junctions) {
+            let Some(name) = list.table() else { continue };
+            let (table, empty) = (of(name, list.columns(), RowKey::Two), !shapes.contains_key(name));
+            if list.kept == Kept::Set {
+                let list_rows: Vec<[Cell; 2]> = list_rows.iter().map(|(owner, _, value)| [Cell::Id(*owner), value.clone()]).collect();
+                table.bring(&mut tx, &list_rows, empty)?;
+            } else {
+                let row = |(owner, at, value): &(Uuid, u32, Cell)| [Cell::Id(*owner), Cell::Int(i64::from(*at)), value.clone()];
+                table.bring(&mut tx, &list_rows.iter().map(row).collect::<Vec<_>>(), empty)?;
             }
         }
-        for ((j, _), list_rows) in schema.junctions.iter().zip(&rows.junctions) {
-            if !held.contains_key(j.name) {
-                continue;
-            }
-            tx.query_drop(format!("DELETE FROM `{}`", j.name)).map_err(sql("cannot clear a model list table"))?;
-            for chunk in batches(list_rows, |(_, _, value)| 20 + cell_bytes(value)) {
-                let statement =
-                    format!("INSERT INTO `{}` (`owner`, `position`, `value`) VALUES {}", j.name, vec!["(?, ?, ?)"; chunk.len()].join(", "));
-                let mut params: Vec<mysql::Value> = Vec::with_capacity(chunk.len() * 3);
-                for (owner, at, value) in chunk {
-                    params.push(mysql::Value::Bytes(owner.0.to_vec()));
-                    params.push(mysql::Value::Int(i64::from(*at)));
-                    params.push(to_sql(value));
-                }
-                tx.exec_drop(statement, params).map_err(sql("cannot write a model list table"))?;
-            }
-        }
+        of(held::CLAIMS, held::CLAIM_COLUMNS.to_vec(), RowKey::Id(0)).bring(&mut tx, &held.claims, false)?;
+        of(held::ORDER, held::ORDER_COLUMNS.to_vec(), RowKey::Two).bring(&mut tx, &held.order, false)?;
+        let anchors: Vec<_> = held.anchors.iter().map(|row| row.map(Cell::Id)).collect();
+        of(held::ANCHORS, held::ANCHOR_COLUMNS.to_vec(), RowKey::Id(0)).bring(&mut tx, &anchors, false)?;
+        let rests: Vec<_> = held.rests.iter().map(|row| row.map(Cell::Id)).collect();
+        of(held::RESTS, held::REST_COLUMNS.to_vec(), RowKey::Id(0)).bring(&mut tx, &rests, false)?;
+        work::mark(&mut tx, self.path(), unused)?;
         tx.commit().map_err(sql("cannot finish writing the model"))
     }
 
@@ -493,9 +747,11 @@ impl Project {
     /// generated shape (a base table with the generated columns and types, so no cell is longer
     /// than its type allows), and a table it lacks holds nothing; the rows are read one at a time
     /// within the budgets of rows per table and of cells and bytes for the whole model, past which it
-    /// is [`Error::ModelTooLarge`].
+    /// is [`Error::ModelTooLarge`]. Rows that refer to an element that is not there are
+    /// [`Error::Dangling`].
     pub fn read_model(&self, schema: &ModelSchema) -> Result<Rows, Error> {
-        self.version_reader().read_rows(&mut *self.model_connection()?, schema, None)
+        let branch = self.current_branch();
+        self.version_reader().read_rows(&mut *self.connection_to(&branch)?, &mut *self.connection_to(&branch)?, schema, None)
     }
 
     /// [`VersionReader::read_model_at`], on this project.
@@ -517,7 +773,8 @@ impl VersionReader {
     /// | Another, or none (the commit that created the project records none) | [`Error::VersionShape`] with its reason |
     ///
     /// Refused with [`Error::NotAVersion`] when `commit` is not a commit on the project's line of
-    /// work. Dolt's own first commit holds no settings to read, which is an [`Error::Sql`].
+    /// work, and as [`Project::check_history`] says when a merge it comes from is not to be trusted.
+    /// Dolt's own first commit holds no settings to read, which is an [`Error::Sql`].
     pub fn read_model_at(&self, schema: &ModelSchema, commit: &str) -> Result<Rows, Error> {
         self.read_model_on(schema, &self.current_branch(), commit)
     }
@@ -533,14 +790,18 @@ impl VersionReader {
             Some(held) => return Err(refused(format!("its model tables are {held:?} where this Archforge has {:?}", schema.fingerprint))),
             None => return Err(refused("it records no fingerprint of its model tables".into())),
         };
-        self.read_rows(&mut c, schema, earlier)
+        judge::version(&self.sessions, self.path(), schema, branch, commit)?;
+        self.read_rows(&mut c, &mut *self.revision_connection(branch, commit)?, schema, earlier)
     }
 
     /// The model's rows as the database `c` is using holds them: the reading behind
     /// [`Project::read_model`] and [`Project::read_model_at`]. `earlier` names the commit when its
     /// tables are of an earlier shape, which is then accepted as [`earlier_columns`] says; without
     /// it only exactly the generated shape is.
-    fn read_rows(&self, c: &mut mysql::Conn, schema: &ModelSchema, earlier: Option<&str>) -> Result<Rows, Error> {
+    ///
+    /// The elements and their places are as many rows again, so they are read at once, the places
+    /// over the connection `beside`, which uses the same database. Both take from one budget.
+    fn read_rows(&self, c: &mut mysql::Conn, beside: &mut mysql::Conn, schema: &ModelSchema, earlier: Option<&str>) -> Result<Rows, Error> {
         let damaged = |why: String| Error::Damaged { path: self.path().to_path_buf(), why };
         // A shape refused is another Archforge's work in a commit read as earlier, damage otherwise.
         let refused = |why: String| match earlier {
@@ -551,6 +812,7 @@ impl VersionReader {
         if earlier.is_some() {
             foreign_table(&shapes).map_err(refused)?;
         }
+        check_own(&shapes).map_err(refused)?;
         // An earlier Archforge may have kept no list: the tables it left are the ones in use.
         let recorded = if earlier.is_some() && !shapes.contains_key(IN_USE) {
             std::collections::BTreeSet::new()
@@ -565,14 +827,57 @@ impl VersionReader {
                 return Err(damaged(format!("the table {name:?}, which the model uses, is missing")));
             }
         }
-        let mut budget = Budget::default();
+        let budget = Budget::new();
+        std::thread::scope(|scope| {
+            let order = std::thread::Builder::new().name("archforge-read".into());
+            let order = order.spawn_scoped(scope, || self.read_order(beside, schema, &budget));
+            let order = order.map_err(|e| Error::io("no thread could read the places of", self.path(), e))?;
+            let mut rows = self.read_elements(c, schema, &shapes, earlier, &budget)?;
+            let (placed, marks, (anchors, rests)) = order.join().map_err(|_| damaged("the reading of the places ended early".into()))??;
+            for ((list, placed), out) in schema.lists.iter().zip(placed).zip(&mut rows.junctions) {
+                let mut ranks = Vec::new();
+                if list.kept == Kept::Places {
+                    for (owner, rank, part) in placed {
+                        out.push((owner, next_in(out, owner), Cell::Id(part)));
+                        ranks.push(rank);
+                    }
+                }
+                rows.order.ranks.push(ranks);
+            }
+            (rows.order.marks, rows.order.tree) = marks;
+            // The foreign keys do not hold for unsaved work beside every merge, so it is looked at here.
+            let model = held::Model::new(&schema.rules, &rows);
+            if let Some(gone) = model.gone(&schema.rules) {
+                log::warn!("{} is refused: {gone}", self.path().display());
+                return Err(Error::Dangling { kind: schema.kind_in(gone.table).to_string() });
+            }
+            schema.rules.check_rests(&model, &anchors, &rests).map_err(damaged)?;
+            Ok(rows)
+        })
+    }
+
+    /// The rows of the elements' own tables and of the lists that have one, taken from `budget`. A
+    /// list kept by its places is left empty.
+    fn read_elements(
+        &self,
+        c: &mut mysql::Conn,
+        schema: &ModelSchema,
+        shapes: &BTreeMap<String, Shape>,
+        earlier: Option<&str>,
+        budget: &Budget,
+    ) -> Result<Rows, Error> {
+        let damaged = |why: String| Error::Damaged { path: self.path().to_path_buf(), why };
+        let refused = |why: String| match earlier {
+            Some(commit) => Error::VersionShape { commit: commit.to_string(), why },
+            None => damaged(why),
+        };
         let mut rows = Rows::default();
         for t in &schema.tables {
             let held = if earlier.is_some() {
-                earlier_columns(schema, &shapes, t).map_err(refused)?
+                earlier_columns(schema, shapes, t).map_err(refused)?
             } else {
                 let expected: Vec<(&str, &str)> = t.columns.iter().map(|col| (col.name, col.sql)).collect();
-                check_shape(&shapes, t.name, &expected).map_err(damaged)?.then_some(t.columns.len())
+                check_shape(shapes, t.name, &expected).map_err(damaged)?.then_some(t.columns.len())
             };
             let Some(held) = held else {
                 rows.tables.push(Vec::new());
@@ -583,8 +888,7 @@ impl VersionReader {
             let mut filled = Vec::new();
             for col in t.columns.iter().skip(held) {
                 let v = schema.fill(t.name, col.name).map_or(mysql::Value::NULL, |fill| mysql::Value::Bytes(fill.as_bytes().to_vec()));
-                let cell = from_sql(&v, col.sql).map_err(|why| damaged(format!("{}.{}: {why}", t.name, col.name)))?;
-                filled.push((v, cell));
+                filled.push(from_sql(&v, col.sql).map_err(|why| damaged(format!("{}.{}: {why}", t.name, col.name)))?);
             }
             let mut out = Vec::new();
             let read = c
@@ -593,61 +897,172 @@ impl VersionReader {
             for row in read {
                 let row = row.map_err(|e| damaged(format!("the table {} cannot be read: {e}", t.name)))?;
                 within_rows(t.name, out.len())?;
-                budget.row()?;
                 let mut cells = Vec::with_capacity(t.columns.len());
                 for (i, col) in t.columns.iter().take(held).enumerate() {
                     let v = row.as_ref(i).cloned().unwrap_or(mysql::Value::NULL);
-                    budget.take(&v)?;
                     cells.push(from_sql(&v, col.sql).map_err(|why| damaged(format!("{}.{}: {why}", t.name, col.name)))?);
                 }
-                for (v, cell) in &filled {
-                    budget.take(v)?;
-                    cells.push(cell.clone());
-                }
+                cells.extend_from_slice(&filled);
+                budget.row(&cells)?;
                 out.push(cells);
             }
             rows.tables.push(out);
         }
-        for (j, value_sql) in &schema.junctions {
-            if !check_shape(&shapes, j.name, &[("owner", "BINARY(16) NOT NULL"), ("position", "INT NOT NULL"), ("value", value_sql)])
-                .map_err(refused)?
-            {
-                rows.junctions.push(Vec::new());
-                continue;
-            }
-            let mut out = Vec::new();
-            let read = c
-                .query_iter(format!("SELECT `owner`, `position`, `value` FROM `{}` LIMIT {}", j.name, MAX_TABLE_ROWS + 1))
-                .map_err(|e| damaged(format!("the table {} cannot be read: {e}", j.name)))?;
-            for row in read {
-                let row = row.map_err(|e| damaged(format!("the table {} cannot be read: {e}", j.name)))?;
-                within_rows(j.name, out.len())?;
-                let get = |i: usize| row.as_ref(i).cloned().unwrap_or(mysql::Value::NULL);
-                let (owner, at, value) = (get(0), get(1), get(2));
-                for v in [&owner, &at, &value] {
-                    budget.take(v)?;
-                }
-                let Cell::Id(owner) = from_sql(&owner, "BINARY(16)").map_err(|why| damaged(format!("{}: {why}", j.name)))? else {
-                    return Err(damaged(format!("{} has a row without its owner", j.name)));
-                };
-                let at = match from_sql(&at, "INT NOT NULL") {
-                    Ok(Cell::Int(i)) => u32::try_from(i).ok(),
-                    _ => None,
-                }
-                .ok_or_else(|| damaged(format!("{} has a position that is not a number in range", j.name)))?;
-                let value = from_sql(&value, value_sql).map_err(|why| damaged(format!("{}: {why}", j.name)))?;
-                out.push((owner, at, value));
-            }
-            rows.junctions.push(out);
+        for list in &schema.lists {
+            let there = list.kept != Kept::Places && check_shape(shapes, list.junction.name, &list.columns()).map_err(refused)?;
+            rows.junctions.push(if there { self.read_list(c, list, budget)? } else { Vec::new() });
         }
         Ok(rows)
     }
+
+    /// The places of the parts, the marks, and the anchors with what rests on them, taken from `budget`.
+    fn read_order(&self, c: &mut mysql::Conn, schema: &ModelSchema, budget: &Budget) -> Result<(Vec<Vec<Placed>>, Marks, Rests), Error> {
+        let placed = self.read_places(c, schema, budget)?;
+        let marks = self.read_marks(c, schema, budget)?;
+        let anchors = self.read_ids(c, held::ANCHORS, held::ANCHOR_COLUMNS, budget)?;
+        let rests = self.read_ids(c, held::RESTS, held::REST_COLUMNS, budget)?;
+        Ok((placed, marks, (anchors, rests)))
+    }
+
+    /// The rows of `table`, whose `columns` all hold ids.
+    fn read_ids<const N: usize>(
+        &self,
+        c: &mut mysql::Conn,
+        table: &str,
+        columns: [(&str, &str); N],
+        budget: &Budget,
+    ) -> Result<BTreeSet<[Uuid; N]>, Error> {
+        let damaged = |why: String| Error::Damaged { path: self.path().to_path_buf(), why };
+        let unreadable = |e: mysql::Error| damaged(format!("the table {table} cannot be read: {e}"));
+        let mut out = BTreeSet::new();
+        let query = format!("SELECT {} FROM `{table}` LIMIT {}", columns.map(|(name, _)| format!("`{name}`")).join(", "), MAX_TABLE_ROWS + 1);
+        for (held, row) in c.query_iter(query).map_err(unreadable)?.enumerate() {
+            let row = row.map_err(unreadable)?;
+            within_rows(table, held)?;
+            budget.cells(N)?;
+            let mut ids = [Uuid([0; 16]); N];
+            for (at, id) in ids.iter_mut().enumerate() {
+                let read = from_sql(row.as_ref(at).unwrap_or(&mysql::Value::NULL), "BINARY(16)");
+                let Ok(Cell::Id(read)) = read else { return Err(damaged(format!("a row of {table} does not read"))) };
+                *id = read;
+            }
+            out.insert(ids);
+        }
+        Ok(out)
+    }
+
+    /// The parts of each list that is kept by their places, by their owners and in their order: the
+    /// one of their places, whichever row comes first.
+    fn read_places(&self, c: &mut mysql::Conn, schema: &ModelSchema, budget: &Budget) -> Result<Vec<Vec<Placed>>, Error> {
+        let damaged = |why: String| Error::Damaged { path: self.path().to_path_buf(), why };
+        let unreadable = |e: mysql::Error| damaged(format!("the table {} cannot be read: {e}", held::PARTS));
+        let mut out: Vec<Vec<Placed>> = schema.lists.iter().map(|_| Vec::new()).collect();
+        let lists = schema.lists.iter().enumerate().filter(|(_, list)| list.kept == Kept::Places);
+        let lists: HashMap<&[u8], usize> = lists.map(|(at, list)| (list.junction.name.as_bytes(), at)).collect();
+        let query = format!("SELECT `id`, `place` FROM `{}` WHERE `place` IS NOT NULL LIMIT {}", held::PARTS, MAX_TABLE_ROWS + 1);
+        for (held, row) in c.query_iter(query).map_err(unreadable)?.enumerate() {
+            let row = row.map_err(unreadable)?;
+            within_rows(held::PARTS, held)?;
+            let (Some(id), Some(place)) = (row.as_ref(0), row.as_ref(1)) else { continue };
+            let Ok(Cell::Id(part)) = from_sql(id, "BINARY(16)") else { return Err(damaged(format!("{} has a row without its id", held::PARTS))) };
+            let read = if let mysql::Value::Bytes(bytes) = place { held::read_place(bytes) } else { None };
+            let (owner, list, rank) = read.ok_or_else(|| damaged(format!("the place of {part} does not read")))?;
+            budget.place(&rank)?;
+            let list = lists.get(list).and_then(|at| out.get_mut(*at));
+            let list = list.ok_or_else(|| damaged(format!("{part} is in a list this Archforge does not know")))?;
+            list.push((owner, rank, part));
+        }
+        for placed in &mut out {
+            placed.sort_unstable_by(|a, b| a.0.cmp(&b.0).then_with(|| before((&a.1, a.2), (&b.1, b.2))));
+        }
+        Ok(out)
+    }
+
+    /// The rows of the table of `list`, which has the shape Archforge makes.
+    fn read_list(&self, c: &mut mysql::Conn, list: &List, budget: &Budget) -> Result<Vec<(Uuid, u32, Cell)>, Error> {
+        let name = list.junction.name;
+        let damaged = |why: String| Error::Damaged { path: self.path().to_path_buf(), why };
+        let unreadable = |e: mysql::Error| damaged(format!("the table {name} cannot be read: {e}"));
+        let names: Vec<String> = list.columns().iter().map(|(name, _)| format!("`{name}`")).collect();
+        let mut out = Vec::new();
+        for row in c.query_iter(format!("SELECT {} FROM `{name}` LIMIT {}", names.join(", "), MAX_TABLE_ROWS + 1)).map_err(unreadable)? {
+            let row = row.map_err(unreadable)?;
+            within_rows(name, out.len())?;
+            let get = |i: usize| row.as_ref(i).unwrap_or(&mysql::Value::NULL);
+            let Ok(Cell::Id(owner)) = from_sql(get(0), "BINARY(16)") else { return Err(damaged(format!("{name} has a row without its owner"))) };
+            let value = from_sql(get(names.len() - 1), list.value).map_err(|why| damaged(format!("{name}: {why}")))?;
+            budget.entry(names.len() - 1, &value)?;
+            let at = match from_sql(get(1), "INT NOT NULL") {
+                _ if list.kept == Kept::Set => Some(0),
+                Ok(Cell::Int(i)) => u32::try_from(i).ok(),
+                _ => None,
+            };
+            out.push((owner, at.ok_or_else(|| damaged(format!("{name} has a position that is not a number in range")))?, value));
+        }
+        if list.kept == Kept::Set {
+            // Nothing stored is lost: the table has no position, and a snapshot counts them the same way.
+            let id = |cell: &Cell| if let Cell::Id(id) = cell { Some(*id) } else { None };
+            out.sort_unstable_by_key(|(owner, _, value)| (*owner, id(value)));
+            let mut last = None;
+            for (owner, at, _) in &mut out {
+                *at = last.filter(|(of, _)| of == owner).map_or(0, |(_, at)| at + 1);
+                last = Some((*owner, *at));
+            }
+        }
+        Ok(out)
+    }
+
+    /// The marks of the lists, and the one of who owns whom.
+    fn read_marks(&self, c: &mut mysql::Conn, schema: &ModelSchema, budget: &Budget) -> Result<Marks, Error> {
+        let damaged = |why: String| Error::Damaged { path: self.path().to_path_buf(), why };
+        let unreadable = |e: mysql::Error| damaged(format!("the table {} cannot be read: {e}", held::ORDER));
+        let lists: HashMap<&[u8], usize> = schema.lists.iter().enumerate().map(|(at, list)| (list.junction.name.as_bytes(), at)).collect();
+        let (mut marked, mut tree) = (schema.lists.iter().map(|_| Vec::new()).collect::<Vec<_>>(), None);
+        // An element may have several marks, so not the count of the elements bounds them but the
+        // budget of values.
+        let query = format!("SELECT `owner`, `list`, `mark` FROM `{}` LIMIT {}", held::ORDER, MAX_READ_CELLS / 3 + 1);
+        for row in c.query_iter(query).map_err(unreadable)? {
+            let row = row.map_err(unreadable)?;
+            let get = |i: usize| row.as_ref(i).unwrap_or(&mysql::Value::NULL);
+            budget.cells(MARK_CELLS)?;
+            let (Ok(Cell::Id(owner)), mysql::Value::Bytes(list), Ok(Cell::Id(mark))) =
+                (from_sql(get(0), "BINARY(16)"), get(1), from_sql(get(2), "BINARY(16)"))
+            else {
+                return Err(damaged(format!("a row of {} does not read", held::ORDER)));
+            };
+            let mark = Mark(mark.0);
+            if list.is_empty() {
+                if tree.replace(mark).is_some() {
+                    return Err(damaged("who owns whom is marked twice".into()));
+                }
+                continue;
+            }
+            let marks = lists.get(list.as_slice()).and_then(|at| marked.get_mut(*at));
+            marks.ok_or_else(|| damaged(format!("{} names a list this Archforge does not know", held::ORDER)))?.push((owner, mark));
+        }
+        marked.iter_mut().for_each(|marks| marks.sort_unstable());
+        Ok((marked, tree))
+    }
+}
+
+/// A part as its place says: its owner, its rank in the list, and the part.
+type Placed = (Uuid, Rank, Uuid);
+
+/// The marks of each list, by the lists' owners, and the mark of who owns whom.
+type Marks = (Vec<Vec<(Uuid, Mark)>>, Option<Mark>);
+
+/// The anchors and what rests on them, as the project holds them.
+type Rests = (BTreeSet<held::Anchor>, BTreeSet<held::Rested>);
+
+/// The position after the last of `rows`, when that is one of `owner`'s; the first otherwise.
+fn next_in(rows: &[(Uuid, u32, Cell)], owner: Uuid) -> u32 {
+    rows.last().filter(|(of, ..)| *of == owner).map_or(0, |(_, at, _)| at.saturating_add(1))
 }
 
 impl Project {
-    /// Whether the project holds changes not yet committed. The conversations are left out: they
-    /// are committed in chat commits of their own, and a chat message never makes the project
-    /// unsaved (owner decision, AR-206).
+    /// Whether the project holds changes not yet committed: what a Save would commit, whatever a step
+    /// that failed left staged. The conversations are left out: they are committed in chat commits
+    /// of their own, and a chat message never makes the project unsaved (owner decision, AR-206).
     pub fn has_unsaved(&self) -> Result<bool, Error> {
         let mut c = self.model_connection()?;
         Ok(!unsaved_tables(&mut c, self.path())?.is_empty())
@@ -679,20 +1094,33 @@ impl Project {
 
     /// [`Project::save_version`] with its commit step given, so a test can lose the reply.
     pub fn save_with(&self, commit: impl FnOnce(&mut mysql::Conn) -> Result<(), mysql::Error>) -> Result<Saved, SaveFailure> {
+        self.save_with_steps(stage, commit)
+    }
+
+    /// [`Project::save_with`] with its staging of the changed tables given too, so a test can fail
+    /// it or lose its reply.
+    pub fn save_with_steps(
+        &self,
+        staging: impl FnOnce(&mut mysql::Conn, &[String]) -> Result<(), mysql::Error>,
+        commit: impl FnOnce(&mut mysql::Conn) -> Result<(), mysql::Error>,
+    ) -> Result<Saved, SaveFailure> {
         // Everything before the commit fails with the history untouched.
         let untouched = |error| SaveFailure { error, version: AfterFailure::NoVersion };
         // Taken once: what a failure is judged by is the branch this save was on, wherever the
         // current branch has moved to since.
         let branch = self.current_branch();
         let mut c = self.connection_to(&branch).map_err(untouched)?;
+        // Whatever an interrupted step left staged is unstaged first, so only the tables changed since
+        // the last version go in, and what is staged and changed no more is not taken for one.
+        unstage(&mut c).map_err(sql("cannot prepare the save")).map_err(untouched)?;
         let tables = unsaved_tables(&mut c, self.path()).map_err(untouched)?;
         if tables.is_empty() {
             self.changes_saved();
             return Ok(Saved::NothingNew);
         }
-        // Whatever an interrupted step left staged is unstaged first, so only these tables go in.
-        c.query_drop("CALL DOLT_RESET()").map_err(sql("cannot prepare the save")).map_err(untouched)?;
-        stage(&mut c, &tables).map_err(sql("cannot prepare the save")).map_err(untouched)?;
+        // What a save that fails leaves staged is no change of its own (`unsaved_tables`), and the
+        // next one unstages it first.
+        staging(&mut c, &tables).map_err(sql("cannot prepare the save")).map_err(untouched)?;
         let before = head(&mut c).ok();
         match commit(&mut c) {
             Ok(()) => {
@@ -752,18 +1180,32 @@ impl Project {
 const MAX_STATUS: usize = 2 * MAX_TABLES + 2;
 
 /// The tables `dolt_status` lists as changed, by name: a renamed table under both its names.
-pub(crate) fn changed_tables(c: &mut impl Queryable, path: &std::path::Path) -> Result<std::collections::BTreeSet<String>, Error> {
+pub(crate) fn changed_tables(c: &mut impl Queryable, path: &std::path::Path) -> Result<BTreeSet<String>, Error> {
+    listed_tables(c, path, "").map(|(names, _)| names)
+}
+
+/// The tables the last version lacks, staged or not.
+fn made_since_the_last_version(c: &mut impl Queryable, path: &std::path::Path) -> Result<BTreeSet<String>, Error> {
+    listed_tables(c, path, "WHERE status = 'new table'").map(|(names, _)| names)
+}
+
+/// The tables of the rows of `dolt_status` that are as `wanted` says, by name, and whether any of
+/// those rows is of the stage.
+fn listed_tables(c: &mut impl Queryable, path: &std::path::Path, wanted: &str) -> Result<(BTreeSet<String>, bool), Error> {
     let rows: Vec<mysql::Row> = c
-        .query(format!("SELECT LEFT(CAST(table_name AS CHAR), 160) FROM dolt_status LIMIT {}", MAX_STATUS + 1))
+        .query(format!("SELECT LEFT(CAST(table_name AS CHAR), 160), staged FROM dolt_status {wanted} LIMIT {}", MAX_STATUS + 1))
         .map_err(sql("cannot read the project's status"))?;
     if rows.len() > MAX_STATUS {
         return Err(Error::Damaged { path: path.to_path_buf(), why: format!("its status lists more than {MAX_STATUS} tables") });
     }
-    let mut names = std::collections::BTreeSet::new();
+    let mut names = BTreeSet::new();
+    let mut staged = false;
     for row in &rows {
         let Some(name) = row.get_opt::<String, usize>(0).and_then(Result::ok) else {
             return Err(Error::Damaged { path: path.to_path_buf(), why: "its status names a table that does not read".into() });
         };
+        // One that does not read as not staged is taken for staged, which only reads the changes.
+        staged |= !matches!(row.get_opt::<i64, usize>(1), Some(Ok(0)));
         match name.split_once(" -> ") {
             Some((from, to)) => {
                 names.insert(from.to_string());
@@ -774,12 +1216,45 @@ pub(crate) fn changed_tables(c: &mut impl Queryable, path: &std::path::Path) -> 
             }
         }
     }
+    Ok((names, staged))
+}
+
+/// The changed tables a Save commits: every one but the conversations'. A Save unstages first and
+/// commits what the working set changed since the last version, so what a step that failed left
+/// staged is no change of its own: with anything staged, those are read instead.
+pub(crate) fn unsaved_tables(c: &mut impl Queryable, path: &std::path::Path) -> Result<Vec<String>, Error> {
+    let (listed, staged) = listed_tables(c, path, "")?;
+    let changed = if staged { changed_since_the_last_version(c, path)? } else { listed };
+    Ok(changed.into_iter().filter(|name| !is_chat_table(name)).collect())
+}
+
+/// The tables the working set changed since the last version, whatever is staged, by name: a
+/// renamed table under both its names.
+fn changed_since_the_last_version(c: &mut impl Queryable, path: &std::path::Path) -> Result<BTreeSet<String>, Error> {
+    let rows: Vec<mysql::Row> = c
+        .query(format!(
+            "SELECT LEFT(CAST(from_table_name AS CHAR), 64), LEFT(CAST(to_table_name AS CHAR), 64) FROM dolt_diff_summary('HEAD', 'WORKING') LIMIT {}",
+            MAX_STATUS + 1
+        ))
+        .map_err(sql("cannot read the project's changes"))?;
+    if rows.len() > MAX_STATUS {
+        return Err(Error::Damaged { path: path.to_path_buf(), why: format!("its changes name more than {MAX_STATUS} tables") });
+    }
+    let mut names = BTreeSet::new();
+    for row in &rows {
+        for at in 0..2 {
+            let Some(name) = row.get_opt::<Option<String>, usize>(at).and_then(Result::ok) else {
+                return Err(Error::Damaged { path: path.to_path_buf(), why: "its changes name a table that does not read".into() });
+            };
+            names.extend(name.filter(|name| !name.is_empty()));
+        }
+    }
     Ok(names)
 }
 
-/// The changed tables a Save commits: every one but the conversations'.
-pub(crate) fn unsaved_tables(c: &mut impl Queryable, path: &std::path::Path) -> Result<Vec<String>, Error> {
-    Ok(changed_tables(c, path)?.into_iter().filter(|name| !is_chat_table(name)).collect())
+/// Takes back whatever is staged; the work stays as it is.
+pub(crate) fn unstage(c: &mut impl Queryable) -> Result<(), mysql::Error> {
+    c.query_drop("CALL DOLT_RESET()")
 }
 
 /// Stages exactly `tables`, by name.
@@ -790,32 +1265,14 @@ pub(crate) fn stage(c: &mut impl Queryable, tables: &[String]) -> Result<(), mys
     Ok(())
 }
 
-/// Splits `rows` into runs of at most [`BATCH`] rows and [`BATCH_BYTES`] bytes (a run holds at
-/// least one row, which the packet limit still fits: a row is at most a few megabytes).
-fn batches<T>(rows: &[T], bytes: impl Fn(&T) -> usize) -> Vec<&[T]> {
-    let mut out = Vec::new();
-    let (mut start, mut size) = (0, 0);
-    for (i, row) in rows.iter().enumerate() {
-        let b = bytes(row);
-        if i > start && (i - start == BATCH || size + b > BATCH_BYTES) {
-            out.push(&rows[start..i]);
-            (start, size) = (i, 0);
-        }
-        size += b;
+/// The most bytes a model may take: [`MAX_READ_BYTES`], or fewer where a test says so, which so needs
+/// no model of that size.
+fn most_bytes() -> usize {
+    #[cfg(test)]
+    if let Some(fewer) = tests::MOST_BYTES.get() {
+        return fewer;
     }
-    if start < rows.len() {
-        out.push(&rows[start..]);
-    }
-    out
-}
-
-/// The bytes a cell takes in a statement.
-fn cell_bytes(cell: &Cell) -> usize {
-    match cell {
-        Cell::Text(t) => t.len() + 4,
-        Cell::Id(_) => 20,
-        _ => 8,
-    }
+    MAX_READ_BYTES
 }
 
 /// Whether `table`, holding `held` rows read so far, may take one more.
@@ -857,38 +1314,96 @@ fn first_kinds(rows: impl Iterator<Item = KindRow>, most: usize, max_rows: usize
     (kinds, read)
 }
 
-/// What a reading has taken so far of the whole model's budgets.
-#[derive(Default)]
+/// The cells of a mark's row: whose it is, of which list, and the mark.
+const MARK_CELLS: usize = 3;
+
+/// Refuses rows, and what they hold, a reading would refuse for their size: past the rows a table may
+/// hold, or past the budgets of the whole model.
+fn check_reads_back(schema: &ModelSchema, rows: &Rows, held: &held::Held) -> Result<(), Error> {
+    taken(schema, rows, held).map(|_| ())
+}
+
+/// What a reading of `rows`, which hold `held`, takes of the budgets, counted exactly as
+/// [`VersionReader::read_rows`] counts it. A part's place is a row of the one table of all places,
+/// whatever list it is in.
+fn taken(schema: &ModelSchema, rows: &Rows, held: &held::Held) -> Result<Budget, Error> {
+    let budget = Budget::new();
+    for (t, table_rows) in schema.tables.iter().zip(&rows.tables) {
+        within_rows(t.name, table_rows.len().saturating_sub(1))?;
+        table_rows.iter().try_for_each(|row| budget.row(row))?;
+    }
+    let mut placed = 0;
+    for (at, (list, list_rows)) in schema.lists.iter().zip(&rows.junctions).enumerate() {
+        if list.kept == Kept::Places {
+            placed += list_rows.len();
+            schema.rules.ranks(rows, at).try_for_each(|rank| budget.place(&rank))?;
+            continue;
+        }
+        within_rows(list.junction.name, list_rows.len().saturating_sub(1))?;
+        let beside = list.columns().len().saturating_sub(1);
+        list_rows.iter().try_for_each(|(_, _, value)| budget.entry(beside, value))?;
+    }
+    within_rows(held::PARTS, placed.saturating_sub(1))?;
+    let marks = rows.order.marks.iter().map(Vec::len).sum::<usize>() + usize::from(rows.order.tree.is_some());
+    budget.cells(marks.saturating_mul(MARK_CELLS))?;
+    for (table, rows, cells) in
+        [(held::ANCHORS, held.anchors.len(), held::ANCHOR_COLUMNS.len()), (held::RESTS, held.rests.len(), held::REST_COLUMNS.len())]
+    {
+        within_rows(table, rows.saturating_sub(1))?;
+        budget.cells(rows.saturating_mul(cells))?;
+    }
+    Ok(budget)
+}
+
+/// What a reading or a writing has taken so far of the whole model's budgets. The threads of one reading
+/// take from one, each a whole row before it keeps it, so the budgets hold for what they keep together.
 struct Budget {
-    cells: usize,
-    bytes: usize,
+    cells: AtomicUsize,
+    bytes: AtomicUsize,
+    /// The [`most_bytes`] of the thread that began.
+    most: usize,
 }
 
 impl Budget {
-    /// A row's list of cells.
-    fn row(&mut self) -> Result<(), Error> {
-        self.bytes += std::mem::size_of::<Vec<Cell>>();
-        self.check()
+    fn new() -> Budget {
+        Budget { cells: AtomicUsize::new(0), bytes: AtomicUsize::new(0), most: most_bytes() }
     }
 
-    /// A cell as it is kept: the cell, and a text's bytes and shared header.
-    fn take(&mut self, v: &mysql::Value) -> Result<(), Error> {
-        self.cells += 1;
-        self.bytes += std::mem::size_of::<Cell>()
-            + match v {
-                mysql::Value::Bytes(b) => b.len() + 16,
-                _ => 0,
-            };
-        self.check()
+    /// An element's row as it is kept: its list of cells, and the cells.
+    fn row(&self, cells: &[Cell]) -> Result<(), Error> {
+        self.take(cells.len(), std::mem::size_of::<Vec<Cell>>() + cells.iter().map(bytes_of).sum::<usize>())
     }
 
-    /// Whether what is taken is still within the budgets of cells and bytes.
-    fn check(&self) -> Result<(), Error> {
-        if self.cells > MAX_READ_CELLS || self.bytes > MAX_READ_BYTES {
+    /// A list's row as it is kept: the `beside` cells next to its value, such as its owner and position,
+    /// and the value.
+    fn entry(&self, beside: usize, value: &Cell) -> Result<(), Error> {
+        self.take(beside + 1, beside * std::mem::size_of::<Cell>() + bytes_of(value))
+    }
+
+    /// A part's place as it is kept: the part and its owner, each counted as a cell, and the rank.
+    fn place(&self, rank: &Rank) -> Result<(), Error> {
+        self.take(2, 2 * std::mem::size_of::<Cell>() + rank.bytes().len())
+    }
+
+    /// `n` cells that hold no text.
+    fn cells(&self, n: usize) -> Result<(), Error> {
+        self.take(n, n * std::mem::size_of::<Cell>())
+    }
+
+    /// Takes `cells` cells of `bytes` bytes, and says whether all that is taken is still within the budgets.
+    fn take(&self, cells: usize, bytes: usize) -> Result<(), Error> {
+        let cells = self.cells.fetch_add(cells, Ordering::Relaxed) + cells;
+        let bytes = self.bytes.fetch_add(bytes, Ordering::Relaxed) + bytes;
+        if cells > MAX_READ_CELLS || bytes > self.most {
             return Err(Error::ModelTooLarge { why: format!("more than {MAX_READ_CELLS} values or {} MB", MAX_READ_BYTES >> 20) });
         }
         Ok(())
     }
+}
+
+/// The bytes of a cell as it is kept: the cell, and a text's bytes and shared header.
+fn bytes_of(cell: &Cell) -> usize {
+    std::mem::size_of::<Cell>() + if let Cell::Text(text) = cell { text.len() + 16 } else { 0 }
 }
 
 /// The statements that bring a project made by an earlier Archforge up to `schema`: a column the
@@ -905,15 +1420,16 @@ fn upgrade(c: &mut mysql::Conn, schema: &ModelSchema) -> Result<Vec<String>, Ref
         let Some(held) = earlier_columns(schema, &shapes, t).map_err(Refusal::Shape)? else { continue };
         for col in t.columns.iter().skip(held) {
             // The rows already there take what a new object holds.
-            added.push(match schema.fill(t.name, col.name) {
-                Some(fill) => format!("ALTER TABLE `{}` ADD COLUMN `{}` {} DEFAULT {fill}", t.name, col.name, col.sql),
-                None => format!("ALTER TABLE `{}` ADD COLUMN `{}` {}", t.name, col.name, col.sql),
-            });
+            let fill = schema.fill(t.name, col.name).map(|fill| format!(" DEFAULT {fill}")).unwrap_or_default();
+            // In the one statement, so that no column is left without what holds it.
+            let reference = schema.references.contains(&(t.name, col.name)).then(|| format!(", ADD {}", held::reference(t.name, col.name)));
+            added.push(format!("ALTER TABLE `{}` ADD COLUMN `{}` {}{fill}{}", t.name, col.name, col.sql, reference.unwrap_or_default()));
         }
     }
-    for (j, value) in &schema.junctions {
-        check_shape(&shapes, j.name, &[("owner", "BINARY(16) NOT NULL"), ("position", "INT NOT NULL"), ("value", value)]).map_err(Refusal::Shape)?;
+    for (name, list) in schema.lists.iter().filter_map(|list| Some((list.table()?, list))) {
+        check_shape(&shapes, name, &list.columns()).map_err(Refusal::Shape)?;
     }
+    check_own(&shapes).map_err(Refusal::Shape)?;
     Ok(added)
 }
 
@@ -977,22 +1493,136 @@ impl ModelSchema {
         self.fills.iter().find(|(t, c, _)| *t == table && *c == column).map(|(_, _, fill)| fill.as_str())
     }
 
+    /// The model's tables and list tables that `rows` go to.
+    fn used(&self, rows: &Rows) -> BTreeSet<&'static str> {
+        let tables = self.tables.iter().map(|t| t.name).zip(rows.tables.iter().map(Vec::is_empty));
+        let lists = self.lists.iter().zip(&rows.junctions).filter_map(|(list, rows)| Some((list.table()?, rows.is_empty())));
+        tables.chain(lists).filter(|(_, empty)| !empty).map(|(name, _)| name).collect()
+    }
+
+    /// The model's tables and list tables that are `wanted`, each with what its definition says
+    /// between its brackets, but for its foreign keys ([`ModelSchema::keys_of`]).
+    fn definitions(&self, wanted: impl Fn(&str) -> bool) -> Vec<(&'static str, Vec<String>)> {
+        let mut out: Vec<(&'static str, Vec<String>)> = Vec::new();
+        for t in self.tables.iter().filter(|t| wanted(t.name)) {
+            out.push((t.name, t.columns.iter().map(|col| format!("`{}` {}", col.name, col.sql)).collect()));
+        }
+        for (name, list) in self.lists.iter().filter_map(|list| Some((list.table()?, list))).filter(|(name, _)| wanted(name)) {
+            out.push((name, keyed(&list.columns(), 2)));
+        }
+        out
+    }
+
+    /// The foreign keys of `table`, one of the model's or of those that hold it together.
+    fn keys_of(&self, table: &'static str) -> impl Iterator<Item = ForeignKey> {
+        let references = self.references.range((table, "")..).take_while(move |(of, _)| *of == table);
+        let rests = [held::rests()].into_iter().filter(move |key| key.table == table);
+        rests.chain(references.map(|(of, column)| held::reference(of, column)))
+    }
+
     /// Whether `name` is one of the model's tables or list tables.
     fn is_model_table(&self, name: &str) -> bool {
-        self.tables.iter().any(|t| t.name == name) || self.junctions.iter().any(|(j, _)| j.name == name)
+        self.tables.iter().any(|t| t.name == name) || self.lists.iter().any(|list| list.table() == Some(name))
     }
 
     /// Whether `name` is a table the project holds: the model's, the settings, the tables in use or
     /// the conversations'.
     fn knows(&self, name: &str) -> bool {
-        name == "settings" || name == IN_USE || is_chat_table(name) || self.is_model_table(name)
+        name == "settings" || OWN.contains(&name) || is_chat_table(name) || self.is_model_table(name)
     }
 }
 
-/// Makes the table of the model's tables in use.
-fn create_in_use(c: &mut impl Queryable) -> Result<(), Error> {
-    c.query_drop(format!("CREATE TABLE IF NOT EXISTS `{IN_USE}` (`name` VARCHAR(64) NOT NULL PRIMARY KEY)"))
-        .map_err(sql("cannot create the table of the model's tables"))
+/// What the definition of a table of `columns` says, whose key is the first `key` of them.
+pub(crate) fn keyed(columns: &[(&str, &str)], key: usize) -> Vec<String> {
+    let names: Vec<String> = columns.iter().take(key).map(|(name, _)| format!("`{name}`")).collect();
+    columns.iter().map(|(name, ty)| format!("`{name}` {ty}")).chain([format!("PRIMARY KEY ({})", names.join(", "))]).collect()
+}
+
+/// The tables a project keeps of its model beside the metamodels' own, each with what its definition
+/// says between its brackets, but for its foreign keys: the list of the tables in use, and those that
+/// hold the model together ([`held::TOGETHER`]).
+fn own_definitions() -> impl Iterator<Item = (&'static str, Vec<String>)> {
+    let together = held::TOGETHER.into_iter().map(|(table, columns, key)| {
+        let beside = (table == held::ANCHORS).then(|| held::ANCHOR_KEY.to_string());
+        (table, keyed(columns, key).into_iter().chain(beside).collect())
+    });
+    [(IN_USE, keyed(&IN_USE_COLUMNS, 1))].into_iter().chain(together)
+}
+
+/// Makes those of [`own_definitions`] the project does not hold.
+fn create_own(c: &mut impl Queryable, schema: &ModelSchema) -> Result<(), Error> {
+    for (table, mut definition) in own_definitions() {
+        definition.extend(schema.keys_of(table).map(|key| key.to_string()));
+        c.query_drop(format!("CREATE TABLE IF NOT EXISTS `{table}` ({})", definition.join(", ")))
+            .map_err(sql("cannot create the tables that hold the model together"))?;
+    }
+    Ok(())
+}
+
+/// Refused unless the project has the tables that hold its model together, of the shape
+/// [`create_own`] makes.
+fn check_own(shapes: &BTreeMap<String, Shape>) -> Result<(), String> {
+    for (table, columns, _) in held::TOGETHER {
+        if !check_shape(shapes, table, columns)? {
+            return Err(format!("the table {table:?}, which holds the model together, is missing"));
+        }
+    }
+    Ok(())
+}
+
+/// Refused unless each table the project holds under a name of the model's is as Archforge makes it.
+/// The name alone says nothing of who made it. So this is asked before anything is written to those
+/// tables or one of them is taken away, and a project that is refused stays as it was. It looks at the
+/// columns, which is enough for a table the list of the tables in use names; [`check_unrecorded`] looks
+/// closer at the others.
+fn check_tables(shapes: &BTreeMap<String, Shape>, schema: &ModelSchema) -> Result<(), String> {
+    let named = shapes.iter().filter(|(_, shape)| matches!(shape, Shape::Columns(_) | Shape::NotATable));
+    named.filter_map(|(name, _)| Some((name, schema.columns(name)?))).try_for_each(|(name, columns)| check_shape(shapes, name, &columns).map(|_| ()))
+}
+
+/// Refused unless each table of the model that the project holds and its list of the tables in use,
+/// `recorded`, does not name is, but for its foreign keys, word for word what the database makes of
+/// Archforge's definition. Before the model is prepared for the first time there is no such list, and a
+/// table under the name of one of [`own_definitions`] is looked at too. Nothing says that Archforge made
+/// such a table, and its rows would be written over or go with it. So more is asked of it than of the
+/// others ([`check_tables`]): its key, the exact type and default of each column, and that nothing is
+/// beside them. A merge may have dropped its foreign keys ([`work::put_keys_back`]). A project nobody
+/// touched has no such table.
+fn check_unrecorded(
+    c: &mut mysql::Conn,
+    schema: &ModelSchema,
+    shapes: &BTreeMap<String, Shape>,
+    recorded: Option<&BTreeSet<String>>,
+) -> Result<(), String> {
+    let own = own_definitions().filter(|(table, _)| recorded.is_none() && shapes.contains_key(*table));
+    let models = schema.definitions(|table| shapes.contains_key(table) && !recorded.is_some_and(|recorded| recorded.contains(table)));
+    for (table, definition) in own.chain(models) {
+        let unread = |e: mysql::Error| format!("the table {table} cannot be looked at: {e}");
+        let found = made_of(c, schema, table, table).map_err(unread)?;
+        c.query_drop(format!("CREATE TEMPORARY TABLE `{BESIDE}` ({})", definition.join(", "))).map_err(unread)?;
+        let made = made_of(c, schema, table, BESIDE);
+        c.query_drop(format!("DROP TEMPORARY TABLE `{BESIDE}`")).map_err(unread)?;
+        if found != made.map_err(unread)? {
+            return Err(other_shape(table));
+        }
+    }
+    Ok(())
+}
+
+/// What the database says `called` is made of, line by line, but for its name, the foreign keys that
+/// Archforge's `table` has, and the index that the database makes for one ([`ForeignKey::index`]).
+fn made_of(c: &mut mysql::Conn, schema: &ModelSchema, table: &'static str, called: &str) -> Result<Vec<String>, mysql::Error> {
+    let said: Option<(String, String)> = c.query_first(format!("SHOW CREATE TABLE `{called}`"))?;
+    // The database writes no space between two columns.
+    let keys: Vec<String> = schema.keys_of(table).flat_map(|key| [key.to_string(), key.index()]).map(|line| line.replace(", ", ",")).collect();
+    let said = said.map(|(_, said)| said).unwrap_or_default();
+    let lines = said.lines().skip(1).map(|line| line.trim().trim_end_matches(','));
+    Ok(lines.filter(|line| !keys.iter().any(|key| key == line)).map(str::to_string).collect())
+}
+
+/// What is said of a table under one of Archforge's names that is not as Archforge makes it.
+fn other_shape(table: &str) -> String {
+    format!("the table {table} does not have the shape Archforge writes")
 }
 
 /// Records `names` as model tables in use; a name recorded already stays as it is.
@@ -1007,10 +1637,18 @@ fn record_in_use(c: &mut impl Queryable, names: &[&str]) -> Result<(), Error> {
     Ok(())
 }
 
+/// Records `names` as model tables in use no more.
+fn forget_in_use(c: &mut impl Queryable, names: &[&str]) -> Result<(), Error> {
+    names.chunks(BATCH).try_for_each(|chunk| {
+        c.exec_drop(format!("DELETE FROM `{IN_USE}` WHERE `name` IN ({})", vec!["?"; chunk.len()].join(", ")), chunk.to_vec())
+            .map_err(sql("cannot record the model's tables"))
+    })
+}
+
 /// The model tables rows have gone to, as the project records them in a table of exactly the shape
 /// Archforge made.
 fn in_use(c: &mut mysql::Conn, shapes: &BTreeMap<String, Shape>) -> Result<std::collections::BTreeSet<String>, String> {
-    if !check_shape(shapes, IN_USE, &[("name", "VARCHAR(64) NOT NULL")])? {
+    if !check_shape(shapes, IN_USE, &IN_USE_COLUMNS)? {
         return Err("the list of the model's tables in use is missing".into());
     }
     let rows: Vec<mysql::Row> = c
@@ -1052,6 +1690,16 @@ pub(crate) fn tables_held_by(c: &mut mysql::Conn, knows: &dyn Fn(&str) -> bool) 
         held.insert(name, text(1).as_deref() == Some("BASE TABLE"));
     }
     Ok(held)
+}
+
+/// Refused unless the project has the tables that hold its model together, and every table of the
+/// model is as Archforge makes it.
+pub(crate) fn check_made(c: &mut mysql::Conn, schema: &ModelSchema) -> Result<(), String> {
+    let shapes = shapes(c, schema)?;
+    check_own(&shapes)?;
+    check_tables(&shapes, schema)?;
+    let recorded = in_use(c, &shapes)?;
+    check_unrecorded(c, schema, &shapes, Some(&recorded))
 }
 
 /// What the project holds under a table's name.
@@ -1152,12 +1800,12 @@ fn check_shape(shapes: &BTreeMap<String, Shape>, table: &str, expected: &[(&str,
     match shapes.get(table) {
         None => Ok(false),
         Some(Shape::Columns(found)) if found.len() == expected.len() && found.iter().zip(expected).all(|(f, e)| same_column(f, e)) => Ok(true),
-        Some(Shape::Columns(_)) => Err(format!("the table {table} does not have the shape Archforge writes")),
+        Some(Shape::Columns(_)) => Err(other_shape(table)),
         Some(_) => Err(format!("{table} is not a table")),
     }
 }
 
-fn to_sql(cell: &Cell) -> mysql::Value {
+pub(crate) fn to_sql(cell: &Cell) -> mysql::Value {
     match cell {
         Cell::Null => mysql::Value::NULL,
         Cell::Bool(b) => mysql::Value::Int(i64::from(*b)),
@@ -1165,11 +1813,12 @@ fn to_sql(cell: &Cell) -> mysql::Value {
         Cell::Real(r) => mysql::Value::Double(*r),
         Cell::Text(t) => mysql::Value::Bytes(t.as_bytes().to_vec()),
         Cell::Id(u) => mysql::Value::Bytes(u.0.to_vec()),
+        Cell::Bytes(b) => mysql::Value::Bytes(b.to_vec()),
     }
 }
 
 /// A database value read back as a cell of a column of `sql` type; anything else is refused.
-fn from_sql(v: &mysql::Value, sql: &str) -> Result<Cell, String> {
+pub(crate) fn from_sql(v: &mysql::Value, sql: &str) -> Result<Cell, String> {
     if *v == mysql::Value::NULL {
         return Ok(Cell::Null);
     }
@@ -1202,6 +1851,15 @@ fn from_sql(v: &mysql::Value, sql: &str) -> Result<Cell, String> {
             _ => Err("a text is too long or not text".into()),
         };
     }
+    if sql.starts_with("VARCHAR") || sql.starts_with("VARBINARY") {
+        let mysql::Value::Bytes(b) = v else { return Err("a name or a place is not one".into()) };
+        return match std::str::from_utf8(b) {
+            _ if b.len() > held::MAX_PLACE => Err("a name or a place is too long".into()),
+            _ if sql.starts_with("VARBINARY") => Ok(Cell::Bytes(b.as_slice().into())),
+            Ok(name) => Ok(Cell::Text(name.into())),
+            Err(_) => Err("a name is not UTF-8".into()),
+        };
+    }
     if sql.starts_with("TINYINT") {
         return match int() {
             Some(0) => Ok(Cell::Bool(false)),
@@ -1224,6 +1882,23 @@ fn from_sql(v: &mysql::Value, sql: &str) -> Result<Cell, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    thread_local! {
+        /// The most bytes a model may take on this thread, where a test lowers it ([`most_bytes`]).
+        pub(super) static MOST_BYTES: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+    }
+
+    #[test]
+    fn a_metaclass_is_said_as_one_of_its_elements() {
+        for (class, said) in [
+            ("Class", "a class"),
+            ("Attribute", "an attribute"),
+            ("UniqueConstraint", "a unique constraint"),
+            ("InstanceSpecification", "an instance specification"),
+        ] {
+            assert_eq!(one_of(class), said);
+        }
+    }
 
     /// The first kinds are the smallest distinct ones, at most `most`, NULL as none; past the rows,
     /// or with a kind longer than any text, read on past, the reading is refused beside the kinds read;
@@ -1253,11 +1928,212 @@ mod tests {
     fn a_model_past_a_read_budget_is_too_large() {
         assert!(within_rows("t", MAX_TABLE_ROWS - 1).is_ok());
         assert!(matches!(within_rows("t", MAX_TABLE_ROWS), Err(Error::ModelTooLarge { why }) if why.contains("the table t")));
-        let mut full = Budget { cells: MAX_READ_CELLS - 1, bytes: 0 };
-        assert!(full.take(&mysql::Value::Int(1)).is_ok());
-        assert!(matches!(full.take(&mysql::Value::Int(1)), Err(Error::ModelTooLarge { .. })));
-        let mut heavy = Budget { cells: 0, bytes: MAX_READ_BYTES };
-        assert!(matches!(heavy.row(), Err(Error::ModelTooLarge { .. })));
+        let full = Budget { cells: (MAX_READ_CELLS - 1).into(), ..Budget::new() };
+        assert!(full.cells(1).is_ok());
+        assert!(matches!(full.cells(1), Err(Error::ModelTooLarge { .. })));
+        let heavy = Budget { bytes: MAX_READ_BYTES.into(), ..Budget::new() };
+        assert!(matches!(heavy.row(&[]), Err(Error::ModelTooLarge { .. })));
+    }
+
+    /// A model a reading would refuse for its size is refused as it is written, so the project keeps
+    /// the model it held and opens again; one exactly as large as a reading takes is written and read
+    /// back (AR-1001).
+    #[cfg(unix)]
+    #[test]
+    fn a_model_too_large_to_read_back_is_not_written() {
+        use archforge_dolt::{Dolt, Home, ServerOptions};
+        use archforge_notations::fake::NOTATIONS;
+        let base = std::env::temp_dir().join(format!("af-large-{}", std::process::id()));
+        std::fs::create_dir_all(base.join("run")).unwrap();
+        let dolt = Dolt::find(&Home::prepare(&base.join("home")).unwrap()).unwrap();
+        let opts = ServerOptions { run_root: Some(base.join("run")), ..ServerOptions::new(base.join("records")) };
+        let project = Project::create(&dolt, &opts, &base.join("Projects"), "Large", "test", "2026-01-01T00:00:00.000Z").unwrap();
+        let (tables, junctions) = NOTATIONS.storage();
+        let schema = ModelSchema::new(&NOTATIONS.universe().unwrap(), tables, junctions, &NOTATIONS.claims(), &NOTATIONS.list_rules()).unwrap();
+        project.prepare_model(&schema).unwrap();
+        let mut n = 0;
+        let ids = Box::new(move || {
+            n += 1;
+            Uuid([n; 16])
+        });
+        let mut s = NOTATIONS.new_project_session("Large", ids).unwrap();
+        let mut add = |command: &str, p: serde_json::Value| {
+            let made = s.execute(command, &p).unwrap().value["id"].clone();
+            (made, archforge_mof::rows::snapshot(s.doc(), schema.tables(), &schema.junctions()).unwrap())
+        };
+        let (package, smaller) = add("sketch.package.add", serde_json::json!({ "name": "a" }));
+        add("sketch.package.add", serde_json::json!({ "name": "shop" }));
+        let (_, mut fits) = add("sketch.class.add", serde_json::json!({ "package": package, "name": archforge_notations::fake::UNIT }));
+        // With each thing a reading counts: a rank longer than most, an entry of a list with
+        // positions and one of a list without, a list's mark and the tree's, the packages' anchors and
+        // the rest of a class on its package.
+        let Some(Cell::Id(model)) = fits.tables.iter().flatten().next().and_then(|row| row.first()).cloned() else { panic!("no element") };
+        for kept in [Kept::Positions, Kept::Set] {
+            let at = schema.lists.iter().position(|l| l.kept == kept && l.value.starts_with("BINARY(16)")).unwrap();
+            fits.junctions[at].push((model, 0, Cell::Id(model)));
+            fits.order.marks[at].push((model, Mark([1; 16])));
+        }
+        fits.order.tree = Some(Mark([2; 16]));
+        let rank = fits.order.ranks.iter_mut().filter_map(|ranks| ranks.last_mut()).next().unwrap();
+        *rank = Rank::new(&[rank.bytes(), &[1; 300]].concat()).unwrap();
+        let mut larger = fits.clone();
+        let named = larger.tables.iter_mut().flatten().flatten().find(|cell| matches!(cell, Cell::Text(name) if **name == *"shop")).unwrap();
+        *named = Cell::Text("shops".into());
+        // What a reading of `fits` takes to the byte: one byte fewer and it is refused.
+        let held = schema.rules.held(&fits).unwrap();
+        assert_eq!((held.anchors.len(), held.rests.len()), (2, 1));
+        let taken = taken(&schema, &fits, &held).unwrap().bytes.into_inner();
+        let sorted = |rows: &Rows| -> Vec<Vec<String>> {
+            let tables = rows.tables.iter().map(|t| t.iter().map(|row| format!("{row:?}")).collect());
+            let lists = rows.junctions.iter().map(|j| j.iter().map(|row| format!("{row:?}")).collect());
+            let mut all: Vec<Vec<String>> = tables.chain(lists).collect();
+            all.iter_mut().for_each(|t| t.sort());
+            all
+        };
+        MOST_BYTES.set(Some(taken));
+        project.write_model(&schema, &fits).unwrap();
+        assert!(project.commit("Fits").unwrap());
+        assert!(matches!(project.write_model(&schema, &larger), Err(Error::ModelTooLarge { .. })));
+        assert!(!project.has_unsaved().unwrap(), "the refused write left nothing behind");
+        let path = project.path().to_path_buf();
+        project.close().unwrap();
+        let project = Project::open(&dolt, &opts, &path).unwrap();
+        project.prepare_model(&schema).unwrap();
+        assert_eq!(sorted(&project.read_model(&schema).unwrap()), sorted(&fits), "the project opens with what it held");
+        MOST_BYTES.set(Some(taken - 1));
+        assert!(matches!(project.read_model(&schema), Err(Error::ModelTooLarge { .. })), "a reading counts the same");
+        // The elements and their places each fit alone and are too large together: whichever is read last is
+        // refused before all of it is read, not once both are.
+        let (reader, mut c) = (project.version_reader(), project.model_connection().unwrap());
+        let shapes = shapes(&mut c, &schema).unwrap();
+        let mut read = |elements: bool, budget: &Budget| match elements {
+            true => reader.read_elements(&mut c, &schema, &shapes, None, budget).map(drop),
+            false => reader.read_order(&mut c, &schema, budget).map(drop),
+        };
+        let alone = [true, false].map(|elements| {
+            let budget = Budget::new();
+            read(elements, &budget).unwrap();
+            budget.bytes.into_inner()
+        });
+        assert_eq!(alone[0] + alone[1], taken);
+        MOST_BYTES.set(alone.into_iter().max());
+        for first in [true, false] {
+            let budget = Budget::new();
+            read(first, &budget).unwrap();
+            assert!(matches!(read(!first, &budget), Err(Error::ModelTooLarge { .. })));
+            assert!(budget.bytes.into_inner() < taken, "all was read before it was refused");
+        }
+        MOST_BYTES.set(Some(taken - 1));
+        drop(c);
+        project.write_model(&schema, &smaller).unwrap();
+        assert_eq!(sorted(&project.read_model(&schema).unwrap()), sorted(&smaller), "a smaller model is written again");
+        MOST_BYTES.set(None);
+        project.close().unwrap();
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    /// The model is written with the foreign key checks of its connection off, and the connection
+    /// checks them again after it, whether the writing went through or failed: what else is written
+    /// over it, as where a branch is made, is held to the elements there are.
+    #[cfg(unix)]
+    #[test]
+    fn a_connection_checks_foreign_keys_again_once_the_model_is_written() {
+        use archforge_dolt::{Dolt, Home, ServerOptions};
+        use archforge_notations::fake::NOTATIONS;
+        let base = std::env::temp_dir().join(format!("af-fk-{}", std::process::id()));
+        std::fs::create_dir_all(base.join("run")).unwrap();
+        let dolt = Dolt::find(&Home::prepare(&base.join("home")).unwrap()).unwrap();
+        let opts = ServerOptions { run_root: Some(base.join("run")), ..ServerOptions::new(base.join("records")) };
+        let project = Project::create(&dolt, &opts, &base.join("Projects"), "Checks", "test", "2026-01-01T00:00:00.000Z").unwrap();
+        let (tables, junctions) = NOTATIONS.storage();
+        let schema = ModelSchema::new(&NOTATIONS.universe().unwrap(), tables, junctions, &NOTATIONS.claims(), &NOTATIONS.list_rules()).unwrap();
+        project.prepare_model(&schema).unwrap();
+        let mut n = 0;
+        let ids = Box::new(move || {
+            n += 1;
+            Uuid([n; 16])
+        });
+        let mut s = NOTATIONS.new_project_session("Checks", ids).unwrap();
+        s.execute("sketch.package.add", &serde_json::json!({ "name": "shop" })).unwrap();
+        let rows = archforge_mof::rows::snapshot(s.doc(), schema.tables(), &schema.junctions()).unwrap();
+        // One element twice, which the database refuses.
+        let mut twice = rows.clone();
+        let of_packages = schema.tables().iter().position(|t| t.name == "sketch_package").unwrap();
+        let mut another = twice.tables[of_packages][0].clone();
+        another[0] = Cell::Id(Uuid([0xee; 16]));
+        twice.tables[of_packages].extend([another.clone(), another]);
+        let mut c = project.model_connection().unwrap();
+        for (what, written, refused) in [("written", &rows, false), ("failed", &twice, true), ("written again", &rows, false)] {
+            let result = project.write_model_on(&mut c, &schema, written);
+            assert_eq!(matches!(result, Err(Error::Sql { .. })), refused, "{what}: {result:?}");
+            let missing = "INSERT INTO `model_order` VALUES (UNHEX(REPEAT('ab', 16)), 'core_model_member', UNHEX(REPEAT('ab', 16)))";
+            let held = c.query_drop(missing);
+            assert!(held.as_ref().is_err_and(|e| e.to_string().contains("Foreign key violation")), "{what}: {held:?}");
+        }
+        drop(c);
+        project.close().unwrap();
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    /// A large delete puts the keys of the rows it takes out in a temporary table of its session,
+    /// which a rollback keeps. So one that fails after making it takes it away all the same: the
+    /// next large delete over the same connection, as where a branch is made, goes through, as it
+    /// does after one that did not fail, and as it does over a connection of its own.
+    #[cfg(unix)]
+    #[test]
+    fn a_large_delete_after_one_that_failed_on_its_connection_goes_through() {
+        use archforge_dolt::{Dolt, Home, ServerOptions};
+        use archforge_notations::fake::NOTATIONS;
+        let base = std::env::temp_dir().join(format!("af-gone-{}", std::process::id()));
+        std::fs::create_dir_all(base.join("run")).unwrap();
+        let dolt = Dolt::find(&Home::prepare(&base.join("home")).unwrap()).unwrap();
+        let opts = ServerOptions { run_root: Some(base.join("run")), ..ServerOptions::new(base.join("records")) };
+        let project = Project::create(&dolt, &opts, &base.join("Projects"), "Gone", "test", "2026-01-01T00:00:00.000Z").unwrap();
+        let (tables, junctions) = NOTATIONS.storage();
+        let schema = ModelSchema::new(&NOTATIONS.universe().unwrap(), tables, junctions, &NOTATIONS.claims(), &NOTATIONS.list_rules()).unwrap();
+        project.prepare_model(&schema).unwrap();
+        let mut n = 0u64;
+        let ids = Box::new(move || {
+            n += 1;
+            Uuid(u128::from(n).to_be_bytes())
+        });
+        let mut s = NOTATIONS.new_project_session("Gone", ids).unwrap();
+        let packages: Vec<serde_json::Value> = (0..1300)
+            .map(|i| s.execute("sketch.package.add", &serde_json::json!({ "name": format!("p{i}") })).unwrap().value["id"].clone())
+            .collect();
+        let whole = archforge_mof::rows::snapshot(s.doc(), schema.tables(), &schema.junctions()).unwrap();
+        s.execute("element.remove", &serde_json::json!({ "ids": packages[..600] })).unwrap();
+        let fewer = archforge_mof::rows::snapshot(s.doc(), schema.tables(), &schema.junctions()).unwrap();
+        let count = |c: &mut mysql::Conn| -> Option<i64> { c.query_first("SELECT COUNT(*) FROM sketch_package").unwrap() };
+        let refuse =
+            "CREATE TRIGGER refused BEFORE DELETE ON model_part FOR EACH ROW BEGIN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'refused'; END";
+        let mut c = project.model_connection().unwrap();
+        // Nothing wrong: two large deletes in a row over one connection.
+        for _ in 0..2 {
+            project.write_model_on(&mut c, &schema, &whole).unwrap();
+            project.write_model_on(&mut c, &schema, &fewer).unwrap();
+            assert_eq!(count(&mut c), Some(700));
+        }
+        // One that fails once its keys are in the table, as the database takes no delete over a join
+        // from a table with a trigger, then another over the same connection.
+        project.write_model_on(&mut c, &schema, &whole).unwrap();
+        c.query_drop(refuse).unwrap();
+        let failed = project.write_model_on(&mut c, &schema, &fewer);
+        assert!(failed.as_ref().is_err_and(|e| e.to_string().contains("cannot take rows out")), "{failed:?}");
+        assert_eq!(count(&mut c), Some(1300));
+        c.query_drop("DROP TRIGGER refused").unwrap();
+        project.write_model_on(&mut c, &schema, &fewer).unwrap();
+        assert_eq!(count(&mut c), Some(700));
+        // The same over a connection of each write's own, as the host writes.
+        project.write_model(&schema, &whole).unwrap();
+        c.query_drop(refuse).unwrap();
+        assert!(project.write_model(&schema, &fewer).is_err());
+        c.query_drop("DROP TRIGGER refused").unwrap();
+        project.write_model(&schema, &fewer).unwrap();
+        assert_eq!(count(&mut c), Some(700));
+        drop(c);
+        project.close().unwrap();
+        std::fs::remove_dir_all(&base).unwrap();
     }
 
     #[test]

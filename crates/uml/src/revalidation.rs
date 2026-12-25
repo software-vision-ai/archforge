@@ -38,7 +38,7 @@ impl Edit {
                 Op::Create { obj, .. } | Op::Remove { obj, .. } | Op::Move { obj, .. } | Op::Reorder { obj, .. } => (*obj, None, None),
                 Op::Set { obj, prop, new, .. } => (*obj, Some(*prop), Some(new)),
                 Op::Insert { obj, prop, value, .. } => (*obj, Some(*prop), Some(value)),
-                Op::Destroy { .. } => continue,
+                Op::Destroy { .. } | Op::Placed(_) => continue,
             };
             edit.changed.insert(obj);
             let (Some(prop), Some(target)) = (prop, value.and_then(Value::as_ref)) else { continue };

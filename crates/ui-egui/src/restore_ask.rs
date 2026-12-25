@@ -5,7 +5,7 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use egui::{Key, Rect, Sense, Stroke, StrokeKind, pos2, vec2};
+use egui::{Key, Rect, Stroke, StrokeKind, pos2, vec2};
 
 use crate::chat_words::date_and_time;
 use crate::close_ask::{Ask, Due, due};
@@ -133,11 +133,13 @@ pub(crate) fn show(shell: &mut Shell, ui: &mut egui::Ui, confirm: Confirm) {
     let p = *ux::palette(ui.visuals().dark_mode);
     let window = ui.ctx().content_rect();
     let (mut restore, mut close) = (false, false);
-    egui::Area::new(widgets::egui_id("restore-ask")).order(egui::Order::Foreground).fixed_pos(window.min).show(ui.ctx(), |ui| {
+    let title = tr("Restore this version?");
+    let area = egui::Area::new(widgets::egui_id("restore-ask")).role(egui::accesskit::Role::Dialog).accessible_name(title.as_str());
+    area.order(egui::Order::Foreground).fixed_pos(window.min).show(ui.ctx(), |ui| {
         ui.set_clip_rect(window);
         ui.painter().rect_filled(window, 0.0, p.scrim);
-        ui.interact(window, widgets::egui_id("restore-ask.veil"), Sense::click_and_drag());
-        (restore, close) = card(shell, ui, &p, window, &confirm);
+        widgets::veil(ui, window, widgets::egui_id("restore-ask.veil"));
+        (restore, close) = card(shell, ui, &p, window, &title, &confirm);
         close |= ui.input_mut(|i| crate::actions::take_alone(i, Key::Escape));
     });
     if restore {
@@ -150,7 +152,7 @@ pub(crate) fn show(shell: &mut Shell, ui: &mut egui::Ui, confirm: Confirm) {
 
 /// The question's card, or its failure in place of what it would do; gives whether Restore or Retry
 /// was clicked, and whether Cancel or Close was.
-fn card(shell: &mut Shell, ui: &egui::Ui, p: &Palette, window: Rect, c: &Confirm) -> (bool, bool) {
+fn card(shell: &mut Shell, ui: &egui::Ui, p: &Palette, window: Rect, title: &str, c: &Confirm) -> (bool, bool) {
     let paint = ui.painter().clone();
     let width = WIDTH.min(window.width() - 32.0).max(240.0);
     let inner = width - 40.0;
@@ -182,7 +184,7 @@ fn card(shell: &mut Shell, ui: &egui::Ui, p: &Palette, window: Rect, c: &Confirm
     paint.rect_stroke(frame, 10.0, Stroke::new(1.0, p.dialog_edge), StrokeKind::Inside);
     widgets::record_visible(ui, &mut shell.registry, "restore-ask", "dialog", frame);
     let left = frame.left() + 20.0;
-    ux::text(&paint, pos2(left, frame.top() + 20.0), &tr("Restore this version?"), types::DIALOG_TITLE, p.text, Some(inner));
+    ux::text(&paint, pos2(left, frame.top() + 20.0), title, types::DIALOG_TITLE, p.text, Some(inner));
     let mut y = frame.top() + 50.0;
     let h = line.size().y;
     paint.galley(pos2(left, y), line, p.text.into());

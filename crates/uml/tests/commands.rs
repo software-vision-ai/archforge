@@ -295,6 +295,14 @@ fn an_older_model_s_top_level_packages_go_into_the_root_and_one_named_after_the_
     st.set(shop, archforge_uml::named_element::NAME, Value::str("Shop")).unwrap();
     st.push(model, archforge_core::model::MEMBER, Value::Ref(shop)).unwrap();
     assert_eq!(archforge_uml::commands::ensure_root(&mut st).unwrap(), shop);
+    // A profile is a package too: a root is never made beside one named after the project (AR-1000).
+    let mut st = store();
+    let model = st.alive().find(|o| st.class_of(*o).ok() == Some(archforge_core::MODEL)).unwrap();
+    let profile = st.create(archforge_uml::PROFILE).unwrap();
+    st.set(profile, archforge_uml::named_element::NAME, Value::str("shop")).unwrap();
+    st.push(model, archforge_core::model::MEMBER, Value::Ref(profile)).unwrap();
+    let e = archforge_uml::commands::ensure_root(&mut st).unwrap_err();
+    assert!(e.message.contains("the model holds a profile named shop"), "{}", e.message);
 }
 
 /// The description of the element `id`, as Properties and the reads give it.
@@ -541,6 +549,83 @@ fn copy(st: &Store) -> Store {
     archforge_mof::rows::restore(&mut back, &saved, &tables, &junctions).unwrap();
     assert_eq!(archforge_mof::rows::snapshot(&back, &tables, &junctions).unwrap(), saved, "the rows read back are the rows written");
     back
+}
+
+/// Rows in which an attribute names its class, whose list lacks it, put the attribute in the class as
+/// they are read, so its level counts too: at the deepest a project may have it opens, and one deeper
+/// it is refused, as its next save could not be opened again (AR-1011).
+#[test]
+fn an_attribute_only_its_own_row_puts_in_its_class_counts_toward_the_nesting() {
+    use archforge_uml::class::OWNED_ATTRIBUTE;
+    let (tables, junctions) = tables();
+    let deepest = archforge_mof::rows::MAX_NESTING;
+    for (packages, opens) in [(deepest - 1, true), (deepest, false)] {
+        // The outermost package is at level 0, so the class is at `packages` and its attribute below it.
+        let mut st = empty_store(ids_from(1));
+        let mut inner = st.create(PACKAGE).unwrap();
+        for _ in 1..packages {
+            let next = st.create(PACKAGE).unwrap();
+            st.push(inner, archforge_uml::package::PACKAGED_ELEMENT, Value::Ref(next)).unwrap();
+            inner = next;
+        }
+        let class = st.create(archforge_uml::CLASS).unwrap();
+        st.push(inner, archforge_uml::package::PACKAGED_ELEMENT, Value::Ref(class)).unwrap();
+        let attribute = st.create(archforge_uml::PROPERTY).unwrap();
+        st.push(class, OWNED_ATTRIBUTE, Value::Ref(attribute)).unwrap();
+        let mut rows = archforge_mof::rows::snapshot(&st, &tables, &junctions).unwrap();
+        for (j, listed) in junctions.iter().zip(&mut rows.junctions) {
+            if j.prop == OWNED_ATTRIBUTE {
+                listed.clear();
+            }
+        }
+        let back = archforge_mof::rows::restore_into_empty(empty_store(ids_from(1_000_000)), &rows, &tables, &junctions);
+        assert_eq!(back.is_ok(), opens, "{packages} packages");
+        if let Ok(back) = back {
+            let again = archforge_mof::rows::snapshot(&back, &tables, &junctions).unwrap();
+            assert!(archforge_mof::rows::restore_into_empty(empty_store(ids_from(2_000_000)), &again, &tables, &junctions).is_ok());
+        }
+    }
+}
+
+/// Rows that put one attribute in two places are refused, by its own row or by an owner's list and
+/// its row, in two owners or twice in one: both places would keep it, and the next save could not be
+/// opened again (AR-1011).
+#[test]
+fn an_attribute_put_in_two_places_is_refused() {
+    use archforge_mof::rows::{Cell, restore_into_empty, snapshot};
+    use archforge_uml::{ASSOCIATION_CLASS, CLASS, INTERFACE, association, class, interface};
+    let (tables, junctions) = tables();
+    // Its owner lists it as an attribute; its row names the other owner, or the same one as its association.
+    for (kind, other, other_list) in [(CLASS, Some(INTERFACE), interface::OWNED_ATTRIBUTE), (ASSOCIATION_CLASS, None, association::OWNED_END)] {
+        let mut st = empty_store(ids_from(1));
+        let package = st.create(PACKAGE).unwrap();
+        let owner = st.create(kind).unwrap();
+        let other = other.map_or(owner, |k| st.create(k).unwrap());
+        for o in std::collections::BTreeSet::from([owner, other]) {
+            st.push(package, archforge_uml::package::PACKAGED_ELEMENT, Value::Ref(o)).unwrap();
+        }
+        let attribute = st.create(archforge_uml::PROPERTY).unwrap();
+        st.push(owner, class::OWNED_ATTRIBUTE, Value::Ref(attribute)).unwrap();
+        let names_it = st.universe().prop(other_list).and_then(|p| p.opposite);
+        let saved = snapshot(&st, &tables, &junctions).unwrap();
+        let opens = |rows: &_| restore_into_empty(empty_store(ids_from(1_000_000)), rows, &tables, &junctions).is_ok();
+        assert!(opens(&saved));
+        for listed in [true, false] {
+            let mut rows = saved.clone();
+            for (table, table_rows) in tables.iter().zip(&mut rows.tables) {
+                if let Some(i) = table.columns.iter().position(|c| c.prop.is_some() && c.prop == names_it) {
+                    table_rows.iter_mut().for_each(|row| row[i] = Cell::Id(st.uuid(other).unwrap()));
+                }
+            }
+            for (j, list) in junctions.iter().zip(&mut rows.junctions) {
+                if j.prop == class::OWNED_ATTRIBUTE && !listed {
+                    list.clear();
+                }
+            }
+            assert_ne!(rows, saved, "the attribute's row names a second place");
+            assert!(!opens(&rows), "one owner: {}, listed: {listed}", owner == other);
+        }
+    }
 }
 
 /// Saved as rows and read back, the descriptions are there, identical.

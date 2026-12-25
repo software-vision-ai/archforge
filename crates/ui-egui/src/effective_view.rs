@@ -252,7 +252,7 @@ fn card_gestures(shell: &mut Shell, ui: &egui::Ui, resp: &egui::Response, view: 
 
 /// The objects the step on top of the project's history changed.
 pub(crate) fn touched(shell: &Shell) -> Vec<Obj> {
-    shell.session.as_ref().and_then(|s| s.undo_delta()).map_or_else(Vec::new, |delta| delta.0.iter().map(Op::obj).collect())
+    shell.session.as_ref().and_then(|s| s.undo_delta()).map_or_else(Vec::new, |delta| delta.0.iter().filter_map(Op::obj).collect())
 }
 
 /// An Undo (`undo`) or a Redo of the project's history taken on the active tab, which said `done`
@@ -782,7 +782,7 @@ fn fit_scene(shell: &mut Shell, tab: Uuid, r: Rect, below: f32, scene: &Arc<dyn 
     let bounds = bounds.filter(|b| b.is_finite()).reduce(Rect::union);
     let below = below.clamp(0.0, r.height());
     let room = vec2(r.width(), (r.height() - below - crate::canvas::TOOLBAR_ROOM).max(0.0));
-    crate::canvas::fit(&mut shell.canvas, room, bounds, READABLE);
+    crate::canvas::fit(&mut shell.canvas, room, bounds, [], READABLE);
     if let Some(b) = bounds {
         let (z, pan) = (shell.canvas.zoom, &mut shell.canvas.pan);
         if b.width() * z > room.x {

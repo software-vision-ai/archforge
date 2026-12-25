@@ -49,6 +49,7 @@ pub mod model_menu;
 pub mod model_words;
 pub mod new_project;
 mod notation_ui;
+mod open_requests;
 pub mod panels;
 pub mod problems;
 mod project_search;
@@ -71,6 +72,7 @@ mod version_load;
 pub mod versions;
 pub mod view_menu;
 mod viewing;
+mod whole;
 pub mod workspace;
 
 /// The automation registry, from the shell's interfaces, under the path the shell's code names it by.
@@ -457,6 +459,8 @@ pub struct Tab {
     closing: Option<std::sync::mpsc::Receiver<Result<(), String>>>,
     /// Why its project could not be closed, until its next change is handed over.
     pub close_error: Option<CloseError>,
+    /// Whether the card with why it did not open on its branch was closed; the status bar still says it.
+    notice_read: bool,
 }
 
 /// Why a project could not be closed.
@@ -651,7 +655,7 @@ pub(crate) struct Parked {
     canvas: canvas::State,
     panels: panels::State,
     notation_states: notation_ui::NotationStates,
-    problems: std::collections::BTreeMap<archforge_mof::Obj, Vec<String>>,
+    problems: problems::Kept,
     /// The project's Chat panel: its conversation, draft and history.
     pub(crate) chat_panel: chat_panel::Panel,
 }
@@ -980,8 +984,13 @@ pub struct Shell {
     pub save_error: Option<String>,
     pub open_error: Option<String>,
     /// Why the last folder pick showed no picker, for Home and the status bar; gone with
-    /// the next pick that shows one.
+    /// the next pick that shows one and with the next opening the person asks for.
     pub picker_error: Option<String>,
+    /// Counts the openings, folder picks, switches and changes of a branch that failed, so each is said
+    /// anew, from its first row, though its words are those of the one before.
+    failures: u64,
+    /// In the last frame, where the card over the centre's foot had words that scroll (`workspace`).
+    card_scrolls: Option<egui::Rect>,
     /// The folder pick asked of the host and not yet answered, with what it is for: one at a time.
     picking: Option<(Pick, std::sync::mpsc::Receiver<Picked>)>,
     /// The Models explorer's own state: folds, filter, a name being typed, the dialogs.
@@ -1006,8 +1015,9 @@ pub struct Shell {
     pub(crate) notation_states: notation_ui::NotationStates,
     /// The rendered Markdown pages' cache, for a skill's Preview.
     pub(crate) markdown: egui_commonmark::CommonMarkCache,
-    /// The problems the rules find, by element, read once per frame while a session is open.
-    pub problems: std::collections::BTreeMap<archforge_mof::Obj, Vec<String>>,
+    /// The problems the rules find in the open session's model, by element, found again only once it
+    /// or the language changed.
+    pub(crate) problems: problems::Kept,
     /// What makes the open model invalid as stored, as the notations found it at a revision of a
     /// session opened on such a model, for its banner (`invalid_model`).
     pub(crate) invalid_model: Option<invalid_model::Kept>,
@@ -1106,6 +1116,8 @@ impl Shell {
             save_error: None,
             open_error: None,
             picker_error: None,
+            failures: 0,
+            card_scrolls: None,
             picking: None,
             explorer: explorer::State::default(),
             diagrams: diagrams::State::default(),
@@ -1148,7 +1160,14 @@ impl Shell {
             return;
         }
         self.park();
-        self.tabs.push(Tab { path: opened.path.clone(), name: opened.name.clone(), parked: None, closing: None, close_error: None });
+        self.tabs.push(Tab {
+            path: opened.path.clone(),
+            name: opened.name.clone(),
+            parked: None,
+            closing: None,
+            close_error: None,
+            notice_read: false,
+        });
         self.active = Some(self.tabs.len() - 1);
         self.clear_workspace();
         self.project = Some(opened);
@@ -1622,7 +1641,7 @@ impl Shell {
         self.canvas = canvas::State::default();
         self.panels = panels::State::default();
         self.notation_states = notation_ui::NotationStates::new(self.notation_uis);
-        self.problems.clear();
+        self.problems = Default::default();
         self.chat_panel = chat_panel::Panel::default();
     }
 
@@ -1905,7 +1924,14 @@ impl Shell {
         let Some((pick, _)) = self.picking.take() else { return };
         match (pick, chosen) {
             (Pick::Location, chosen) => new_project::take_location(self, chosen),
-            (_, Err(why)) => self.picker_error = why,
+            (_, Err(why)) => {
+                if why.is_some() {
+                    self.failures += 1;
+                    // The newest failure is the one said.
+                    self.open_error = None;
+                }
+                self.picker_error = why;
+            }
             (Pick::Open, Ok(path)) => {
                 self.picker_error = None;
                 self.open_path(&path);
@@ -1940,6 +1966,7 @@ impl Shell {
             return;
         }
         if self.tabs.len() >= MAX_TABS {
+            self.failures += 1;
             self.open_error = Some(crate::i18n::tr("Close a project to open another"));
             return;
         }
@@ -1948,6 +1975,7 @@ impl Shell {
         let Some(host) = &self.services.projects else { return };
         self.opening = Some(host.open_on(path, self.state.branch_of(path)));
         self.open_error = None;
+        self.picker_error = None;
     }
 
     /// The answers of a save, of an opening and of closings the host was working on.
@@ -2173,8 +2201,10 @@ impl Shell {
     }
 
     /// Another session takes the place of the one shown, or none does: a control request accepted
-    /// before this is refused, so it cannot land on a session it was not sent to.
+    /// before this is refused, so it cannot land on a session it was not sent to, and the problems
+    /// found in the one before go, so none is shown on an element of this one.
     pub fn session_replaced(&mut self) {
+        self.problems = Default::default();
         self.generation.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     }
 
@@ -2298,9 +2328,7 @@ impl Shell {
             skill_tab::retain_valid(&mut self.canvas);
             panels::retain_valid(&mut self.panels, session.doc());
             self.notation_states.retain_valid(session.doc(), &self.canvas);
-            self.problems = problems::by_element(self.notation_uis, session.doc(), session.token());
         }
-        invalid_model::refresh(self);
         // Quitting, by the menu or the window's close button, asks about unsaved projects first;
         // once each is answered the window closes through the normal path, so the exit hook runs.
         let closing_window = ctx.input(|i| i.viewport().close_requested());
@@ -2324,6 +2352,12 @@ impl Shell {
         self.run_after_hold(ctx);
         self.reopen_after_closing();
         self.say_skip();
+        // Last: a version, a branch or a restore read above may have taken the session's place, and
+        // the frame drawn next shows what is found in the model it shows.
+        if let Some(session) = &self.session {
+            self.problems.refresh(self.notation_uis, session);
+        }
+        invalid_model::refresh(self);
     }
 
     /// The window title: the open project's name and the application's, or the application's alone.
@@ -2344,6 +2378,7 @@ impl Shell {
     pub fn ui(&mut self, ui: &mut egui::Ui) {
         self.registry.begin_frame();
         field_keys::install(ui.ctx());
+        open_requests::install(ui.ctx());
         // Escape closes About before the window behind it is drawn, so no editor there reads it.
         support::dismiss_key(self, ui.ctx());
         let menu_was_open = self.menu_bar.open.is_some();
@@ -2358,26 +2393,14 @@ impl Shell {
             ui.ctx().send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
             self.last_title = title;
         }
-        // While About, Settings, New project, Save version, a menu of the bar or Chat's question is over the
-        // window, the one behind takes no keys: its tree, canvas and editors read keys directly, so the
+        // While a dialog or question, or a menu of the bar, is over the window, the one behind takes no
+        // keys: its tree, canvas and editors read keys directly, so the
         // frame's keys are held back while it is drawn and given back for the dialogs. A menu the keys
         // closed this frame counts: Space's typed text arrives beside the key that ran the row. So does
         // one a click on its title opens: the strip reads that click only as it is drawn, after the
         // keys were let through to whatever draws below it (AR-518).
-        let dialog = self.about.is_some()
-            || self.settings.is_some()
-            || self.new_project.is_some()
-            || self.versions.dialog.is_some()
-            || menu_was_open
-            || choosing
-            || self.menu_bar.open.is_some()
-            || menu_bar::clicked(ui.ctx())
-            || matches!(
-                self.ask,
-                Some(
-                    close_ask::Ask::StopChat { .. } | close_ask::Ask::Switch { .. } | close_ask::Ask::Restore { .. } | close_ask::Ask::Branch { .. }
-                )
-            );
+        let menu = menu_was_open || self.menu_bar.open.is_some() || menu_bar::clicked(ui.ctx());
+        let dialog = actions::over_window(self) || menu || choosing;
         let held = if dialog { hold_keys(ui.ctx()) } else { Vec::new() };
         if self.project.is_some() {
             workspace::show(self, ui);
@@ -2393,9 +2416,12 @@ impl Shell {
         support::show(self, ui);
         generate::show(self, ui);
         close_ask::show(self, ui);
+        // Before the Edit menu notes which field has the keyboard, so Undo is that field's at once.
+        widgets::unveiled(ui.ctx(), self.session.as_ref().map(|s| s.token()));
         edit_menu::note(self, ui.ctx());
         edit_menu::keep_text_selected(self, ui.ctx());
         menu_bar::say_row(self, ui.ctx());
+        widgets::place_recorded(ui.ctx(), &self.registry);
         // A project shown in this frame (made, opened or recalled from its tab) gets its model on
         // the next: that frame is asked for now, not left to the pointer's next move.
         if self.project.as_ref().is_some_and(|p| self.adopted.as_ref() != Some(&p.path)) {

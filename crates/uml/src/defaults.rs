@@ -249,8 +249,10 @@ pub(crate) fn default_set(ctx: &mut Ctx<'_, Store, ProjectView>, p: &Params) -> 
     let chosen = kind_param(store, p, "diagram", "UML structure diagram", |d| store.class_of(d).ok() == Some(DIAGRAM) && is_structure(store, d))?;
     if store.get(chosen, diagram::ELEMENT).ok().and_then(|v| v.as_ref()) != Some(package) {
         let (d, pkg) = (name_or_id(store, chosen), name_or_id(store, package));
-        let said = format!("the diagram {d} is not one of {pkg}'s own; choose one of its own structure diagrams as its default");
-        return Err(CommandError::about("diagram", said).because(Reason::NotOwnDiagram { diagram: d.into(), package: pkg.into() }));
+        let own = has_eligible(store, package);
+        let mend = if own { "choose one of its own structure diagrams as its default" } else { MAKE_ONE };
+        let said = format!("the diagram {d} is not one of {pkg}'s own; {mend}");
+        return Err(CommandError::about("diagram", said).because(Reason::NotOwnDiagram { diagram: d.into(), package: pkg.into(), own }));
     }
     let mut extra = by_id(store, defaults::bindings_of(store, package));
     let kept = (!extra.is_empty()).then(|| extra.remove(0));
@@ -284,9 +286,13 @@ pub(crate) fn default_set(ctx: &mut Ctx<'_, Store, ProjectView>, p: &Params) -> 
     Ok(json!({ "package": package, "binding": binding, "diagram": chosen, "removed": removed, "links_removed": links }))
 }
 
+/// What mends a default when the package has nothing to choose as one.
+const MAKE_ONE: &str = "it has no structure diagram of its own to choose; make one for it with diagram.add first, then choose that one as its default with uml.package.default.set";
+
 /// `problem` with `package`'s binding as a refusal about `package`, typed by its fault: the problem,
 /// the ids of the package, its bindings and the diagram concerned, and the choice that mends it,
-/// made with `uml.package.default.set`.
+/// made with `uml.package.default.set`, of a diagram that has to be made first when the package has
+/// none of its own (AR-1015).
 fn invalid(store: &Store, package: Obj, problem: &BindingProblem) -> CommandError {
     let id = |o: &Obj| store.uuid(*o).map(|u| u.to_string()).unwrap_or_default();
     let mut named = format!("package {}", id(&package));
@@ -304,14 +310,15 @@ fn invalid(store: &Store, package: Obj, problem: &BindingProblem) -> CommandErro
             named.push_str(&format!(", binding {}, diagram {}", id(binding), id(diagram)));
         }
     }
-    let fault = fault_of(problem);
+    let (fault, own) = (fault_of(problem), has_eligible(store, package));
     let mend = match fault {
+        _ if !own => MAKE_ONE,
         BindingFault::Duplicate => {
             "choose which of its structure diagrams stays its default with uml.package.default.set, which removes the other bindings"
         }
         _ => "choose one of its own structure diagrams as its default with uml.package.default.set",
     };
-    CommandError::about("package", format!("{problem} ({named}); {mend}")).because(Reason::InvalidBinding(fault))
+    CommandError::about("package", format!("{problem} ({named}); {mend}")).because(Reason::InvalidBinding { fault, own })
 }
 
 /// The engine's [`BindingFault`] for `problem`, which an interface says in its own words.
@@ -346,28 +353,28 @@ pub fn fault_of_rule(rule: &str) -> Option<BindingFault> {
 /// Why the nested package `pkg` cannot hand its structure diagrams up to `parent`, the package that
 /// takes them as `pkg` is removed (AR-673): `parent`'s default is unsound, or it has no structure
 /// diagram yet, so they would land in a package whose default no one binding gives. Refused about
-/// `ids`, typed as [`Reason::ParentDefaultUnsound`] with `parent`'s name or id and its fault, none
-/// for no diagram yet. None when `pkg` hands up no structure diagram, or `parent`'s default is
+/// `ids`, typed as [`Reason::ParentDefaultUnsound`] with `parent`'s name or id, its fault, none
+/// for no diagram yet, and whether it has a structure diagram of its own to choose. An unsound one
+/// with none is told to make one first, as there is nothing to choose (AR-755). None when `pkg` hands up no structure diagram, or `parent`'s default is
 /// sound; `parent`'s binding and `pkg`'s are judged, never changed.
 pub(crate) fn handoff_problem(store: &Store, pkg: Obj, parent: Obj) -> Option<CommandError> {
     if !archforge_diagram::views_of(store, pkg).0.into_iter().any(|d| is_structure(store, d)) {
         return None;
     }
     let named = name_or_id(store, parent);
+    let own = has_eligible(store, parent);
     let (fault, said) = match resolve(store, parent) {
         Ok(DefaultDiagram::Bound(_) | DefaultDiagram::DoesNotApply) => return None,
         Ok(DefaultDiagram::NoDiagramYet) => (
             None,
             format!("its diagrams cannot move up: {named} has no structure diagram yet to be its default; make one for it with diagram.add first"),
         ),
-        Err(problem) => (
-            Some(fault_of(&problem)),
-            format!(
-                "its diagrams cannot move up: the default diagram of {named} is unsound ({problem}); choose one of its own structure diagrams as its default with uml.package.default.set first"
-            ),
-        ),
+        Err(problem) => {
+            let repair = if own { "choose one of its own structure diagrams as its default with uml.package.default.set first" } else { MAKE_ONE };
+            (Some(fault_of(&problem)), format!("its diagrams cannot move up: the default diagram of {named} is unsound ({problem}); {repair}"))
+        }
     };
-    Some(CommandError::about("ids", said).because(Reason::ParentDefaultUnsound { parent: named.into(), fault }))
+    Some(CommandError::about("ids", said).because(Reason::ParentDefaultUnsound { parent: named.into(), fault, own }))
 }
 
 /// The diagram `binding` names when it is a live structure diagram of `owner`, a package; an

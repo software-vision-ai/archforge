@@ -336,8 +336,8 @@ fn the_cards_keep_their_names_and_the_buttons_in_a_small_window() {
     archforge_ui_egui::i18n::set_language("en");
 }
 
-/// A screen reader says each diagram of Diagrams by its name, with its kind or its type, never by
-/// the package it is of alone, and each group's `+` with its group.
+/// A screen reader says each diagram of Diagrams by its name, then its type or, without one, its
+/// kind, never by the package it is of, and each `+` by its group too.
 #[test]
 fn diagrams_reads_out_each_diagram_by_its_name() {
     let mut h = with_packages(ThemeKind::Light, &["Sales"]);
@@ -347,10 +347,10 @@ fn diagrams_reads_out_each_diagram_by_its_name() {
         run(h, "diagram.add", serde_json::json!({ "kind": kind, "element": of, "name": name }))
     };
     let made = [
-        (add(&mut h, USE_CASE_DIAGRAM, &sales, "Buying"), "UML use case diagram · Buying"),
-        (add(&mut h, USE_CASE_DIAGRAM, &sales, "Selling"), "UML use case diagram · Selling"),
-        (add(&mut h, STRUCTURE_DIAGRAM, &sales, "Orders"), "Class diagram · Orders"),
-        (add(&mut h, archforge_er::DIAGRAM_KIND, &schema, "Tables"), "ER diagram · Tables"),
+        (add(&mut h, USE_CASE_DIAGRAM, &sales, "Buying"), "Buying · UML use case diagram"),
+        (add(&mut h, USE_CASE_DIAGRAM, &sales, "Selling"), "Selling · UML use case diagram"),
+        (add(&mut h, STRUCTURE_DIAGRAM, &sales, "Orders"), "Orders · Class diagram"),
+        (add(&mut h, archforge_er::DIAGRAM_KIND, &schema, "Tables"), "Tables · ER diagram"),
     ];
     press(&mut h, "workspace.explorers.diagrams");
     for (id, said) in &made {
@@ -359,7 +359,7 @@ fn diagrams_reads_out_each_diagram_by_its_name() {
     let plus = |kind: &str| label_of(&h, &format!("workspace.diagrams.group.{kind}.add"));
     assert_eq!(
         [archforge_er::DIAGRAM_KIND, STRUCTURE_DIAGRAM, USE_CASE_DIAGRAM].map(plus),
-        ["ER diagrams · New diagram", "UML structure diagrams · New diagram", "UML use case diagrams · New diagram"]
+        ["New diagram · ER diagrams", "New diagram · UML structure diagrams", "New diagram · UML use case diagrams"]
     );
 }
 
@@ -434,7 +434,7 @@ fn a_use_case_diagram_stands_in_its_own_group_and_opens_again_from_it() {
         let row = |depth: u8, label: &str, count: usize| (depth, label.to_string(), count);
         let want = [row(0, "ER diagrams", 0), row(0, "UML structure diagrams", 0), row(0, "UML use case diagrams", 1), row(1, "Sales", 0)];
         assert_eq!(rows, want, "{theme:?}");
-        assert_eq!(label_of(&h, &format!("workspace.diagrams.group.{USE_CASE_DIAGRAM}")), "UML use case diagrams", "{theme:?}");
+        assert_eq!(label_of(&h, &format!("workspace.diagrams.group.{USE_CASE_DIAGRAM}")), "UML use case diagrams · 1", "{theme:?}");
         let d = h.state().canvas.active.expect("it opens at once");
         press(&mut h, &format!("workspace.tabs.{d}.close"));
         assert_eq!(h.state().canvas.active, None, "{theme:?}: closed");
@@ -583,7 +583,7 @@ fn new_diagram_says_the_use_case_diagram_in_every_language() {
         h.state_mut().state.language = lang.code.into();
         h.run();
         press(&mut h, "workspace.explorers.diagrams");
-        assert_eq!(label_of(&h, &format!("workspace.diagrams.group.{USE_CASE_DIAGRAM}")), said[1], "{}", lang.code);
+        assert_eq!(label_of(&h, &format!("workspace.diagrams.group.{USE_CASE_DIAGRAM}")), format!("{} · 0", said[1]), "{}", lang.code);
         press(&mut h, "workspace.tabs.add");
         press(&mut h, &card());
         assert_eq!(label_of(&h, &card()), said[0], "{}", lang.code);

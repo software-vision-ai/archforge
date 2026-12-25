@@ -62,6 +62,7 @@ str		Give at least one element.	Give at least one element.
 str		Give the boxes as a list of ids.	Give the boxes as a list of ids.
 str		Give the diagrams, boxes and lines as a list of ids.	Give the diagrams, boxes and lines as a list of ids.
 str		Boxes nest at most {max} deep.	Boxes nest at most {max} deep.
+str		Elements nest at most {max} levels deep.	Elements nest at most {max} levels deep.
 str		This box shows an element and draws its text. Only a note takes a text of its own.	This box shows an element and draws its text. Only a note takes a text of its own.
 str		A note's link is a straight line and does not bend.	A note's link is a straight line and does not bend.
 str		A line between two elements shows a relationship. Name the relationship.	A line between two elements shows a relationship. Name the relationship.
@@ -79,7 +80,7 @@ str		Give the fill colour as #rrggbb, such as #3366cc.	Give the fill colour as #
 str		Give the border or line colour as #rrggbb, such as #3366cc.	Give the border or line colour as #rrggbb, such as #3366cc.
 str		Give the text colour as #rrggbb, such as #3366cc.	Give the text colour as #rrggbb, such as #3366cc.
 str		This diagram shows no box to arrange.	This diagram shows no box to arrange.
-str		This diagram is too large to show whole even at {n} %, so its middle is shown.	This diagram is too large to show whole even at {n} %, so its middle is shown.
+str		This diagram is too large to show whole even at {n} %, so what is nearest its middle is shown.	This diagram is too large to show whole even at {n} %, so what is nearest its middle is shown.
 str		Arranged, a box would land farther than {max} from the origin. Move the boxes nearer to it first.	Arranged, a box would land farther than {max} from the origin. Move the boxes nearer to it first.
 str		A line bends at most {max} times.	A line bends at most {max} times.
 str		{notation} elements cannot be removed yet.	{notation} elements cannot be removed yet.

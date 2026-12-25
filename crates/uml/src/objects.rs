@@ -176,7 +176,7 @@ fn refusal(
         Instance::Literal => name_of(store, o),
     };
     let names: Vec<String> = named.iter().take(MAX_NAMED.saturating_add(1)).map(|o| said_as(*o)).collect();
-    let alike = matches!(names.as_slice(), [a, b] if a.eq_ignore_ascii_case(b));
+    let alike = matches!(names.as_slice(), [a, b] if archforge_mof::same_name(a, b));
     let told = names.len() <= MAX_NAMED && !alike && names.iter().all(|n| !n.is_empty());
     let names = if told { names } else { Vec::new() };
     let count = named.len();

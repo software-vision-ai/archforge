@@ -6,7 +6,7 @@
 //! project in turn; Cancel stops quitting.
 //! It also asks before current work is left while a Chat turn runs (`crate::leaving`).
 
-use egui::{Rect, Sense, Stroke, StrokeKind, pos2, vec2};
+use egui::{Rect, Stroke, StrokeKind, pos2, vec2};
 
 use crate::home::control;
 use crate::i18n::{fmt, tr};
@@ -153,11 +153,12 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
     let p = *crate::ux::palette(ui.visuals().dark_mode);
     let window = ui.ctx().content_rect();
     let mut answer = None;
-    egui::Area::new(widgets::egui_id("close-ask")).order(egui::Order::Foreground).fixed_pos(window.min).show(ui.ctx(), |ui| {
+    let area = egui::Area::new(widgets::egui_id("close-ask")).role(egui::accesskit::Role::Dialog).accessible_name(title.as_str());
+    area.order(egui::Order::Foreground).fixed_pos(window.min).show(ui.ctx(), |ui| {
         ui.set_clip_rect(window);
         let paint = ui.painter().clone();
         paint.rect_filled(window, 0.0, p.scrim);
-        ui.interact(window, widgets::egui_id("close-ask.veil"), Sense::click_and_drag());
+        widgets::veil(ui, window, widgets::egui_id("close-ask.veil"));
         answer = body(shell, ui, &p, &paint, window, &title, &lines, &buttons);
         if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
             answer = Some(Answer::Cancel);
@@ -242,7 +243,7 @@ fn body(
         };
         paint.rect_filled(b, 6.0, fill);
         paint.galley(b.min + vec2(12.0, (b.height() - g.size().y) / 2.0), g, ink.into());
-        if control(shell, ui, id, "button", b, true).clicked() {
+        if control(shell, ui, id, "button", b, true).accessible_name(label.as_str()).clicked() {
             picked = Some(*answer);
         }
     }

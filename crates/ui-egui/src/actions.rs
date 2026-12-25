@@ -342,14 +342,19 @@ pub fn run(shell: &mut Shell, id: &str) {
 /// a dialog, in the window or in a panel, a notation's included. One rule, since a native menu is
 /// outside every veil.
 pub(crate) fn free(shell: &Shell) -> bool {
-    let window = shell.ask.is_none()
-        && shell.about.is_none()
-        && shell.settings.is_none()
-        && shell.generate.is_none()
-        && shell.new_project.is_none()
-        && shell.versions.dialog.is_none();
     let panels = shell.explorer.delete.is_none() && shell.chat_panel.ask.is_none() && !shell.diagrams.dialog_open();
-    window && panels && !shell.notation_states.dialog_open()
+    !over_window(shell) && panels && !shell.notation_states.dialog_open()
+}
+
+/// Whether a dialog or question drawn after the window, over all of it, is up: while one is, the
+/// window behind it gets none of the frame's keys (`Shell::ui`).
+pub(crate) fn over_window(shell: &Shell) -> bool {
+    shell.ask.is_some()
+        || shell.about.is_some()
+        || shell.settings.is_some()
+        || shell.generate.is_some()
+        || shell.new_project.is_some()
+        || shell.versions.dialog.is_some()
 }
 
 /// Redo's second key, ⌘Y (Ctrl Y), which no menu shows.
@@ -562,7 +567,7 @@ pub(crate) mod tests {
 
     /// A tab, to take up one of the places.
     pub(crate) fn tab() -> Tab {
-        Tab { path: "/shop.archforge".into(), name: "Shop".to_string(), parked: None, closing: None, close_error: None }
+        Tab { path: "/shop.archforge".into(), name: "Shop".to_string(), parked: None, closing: None, close_error: None, notice_read: false }
     }
 
     /// `all` less what is `off`.

@@ -31,10 +31,12 @@ mod effective_reads;
 mod effective_release;
 mod field_keys;
 mod kept_grid;
+mod kept_problems;
 mod model_menu;
 mod new_diagram;
 mod read_only;
 mod skill_chords;
+mod spoken;
 mod switch_ask;
 mod tab_recency;
 mod tool_keys;
@@ -43,6 +45,7 @@ mod version_details;
 mod versions_keys;
 mod versions_menu;
 mod view_menu;
+mod whole_words;
 
 /// The real shell in the harness at the design's frame size, given the app's screens parts.
 fn harness(theme: ThemeKind) -> Harness<'static, Shell> {
@@ -3519,6 +3522,423 @@ fn a_failed_opening_says_why_on_home_and_a_cancelled_picker_opens_nothing() {
     assert_eq!(h.state().open_error.as_deref(), Some("The opening stopped without an answer"));
 }
 
+/// Home with twelve recent projects in `view`, in a window of `size`, scrolled to its foot.
+fn home_at_its_foot(theme: ThemeKind, view: crate::state::RecentView, size: egui::Vec2) -> (Harness<'static, Shell>, std::sync::Arc<SavingHost>) {
+    let (mut h, host) = saving_harness(None, None);
+    h.state_mut().state.theme = theme;
+    h.state_mut().state.recent_view = view;
+    for n in 0..12 {
+        h.state_mut().state.remember(&format!("Shop {n}"), &std::path::PathBuf::from(format!("/tmp/Shop {n}.archforge")), n);
+    }
+    h.set_size(size);
+    h.run_steps(2);
+    scroll_home_down(&mut h);
+    (h, host)
+}
+
+/// Turns the wheel over Home's page until it is at its foot.
+fn scroll_home_down(h: &mut Harness<'static, Shell>) {
+    let page = h.ctx.content_rect().with_min_y(crate::home::STRIP + crate::home::BAR);
+    wheel(h, page.center(), -20_000.0);
+}
+
+/// Turns the wheel by `dy` points with the pointer at `at`, and lets the scrolling settle.
+fn wheel(h: &mut Harness<'static, Shell>, at: egui::Pos2, dy: f32) {
+    h.event(egui::Event::PointerMoved(at));
+    h.event(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0.0, dy),
+        phase: egui::TouchPhase::Move,
+        modifiers: egui::Modifiers::NONE,
+        source: egui::MouseWheelSource::Wheel,
+    });
+    h.run_steps(60);
+}
+
+/// Where the last frame painted `text` whole: inside the window and its clip, no line of it cut.
+fn seen_whole(h: &Harness<'static, Shell>, text: &str) -> Option<egui::Rect> {
+    let window = h.ctx.content_rect();
+    h.output().shapes.iter().find_map(|c| match &c.shape {
+        egui::Shape::Text(t) if t.galley.text() == text && !t.galley.elided => {
+            let r = egui::Rect::from_min_size(t.pos, t.galley.size());
+            (window.contains_rect(r) && c.clip_rect.contains_rect(r)).then_some(r)
+        }
+        _ => None,
+    })
+}
+
+/// The recent project whose row or card is wholly in the window and lowest in it.
+fn lowest_recent(h: &Harness<'static, Shell>) -> String {
+    let page = h.ctx.content_rect().with_min_y(crate::home::STRIP + crate::home::BAR);
+    let shown = |w: &&crate::widgets::Entry| {
+        (w.kind == "row" || w.kind == "card") && w.id.starts_with("home.recent.") && page.contains(rect_of(h, &w.id).center())
+    };
+    let entry = h.state().widgets().iter().filter(shown).max_by(|a, b| a.rect[1].total_cmp(&b.rect[1]));
+    entry.map(|w| w.id.clone()).expect("a recent project is in the window")
+}
+
+/// A recent project that cannot be opened says why where the person is looking, however far down
+/// Home is scrolled: on a card at the window's foot, whole, in the list and in the gallery.
+#[test]
+fn a_recent_project_that_cannot_be_opened_says_why_without_scrolling() {
+    use crate::state::RecentView;
+    let why = "its model tables were written by another version of Archforge, so this one cannot read them; create a new project to carry on";
+    let line = format!("The project could not be opened: {why}");
+    in_both_appearances(|theme| {
+        for view in [RecentView::List, RecentView::Gallery] {
+            for size in [egui::vec2(640.0, 400.0), egui::vec2(1280.0, 800.0), egui::vec2(1920.0, 1200.0)] {
+                let case = format!("{theme:?} {view:?} {size:?}");
+                let (mut h, host) = home_at_its_foot(theme, view, size);
+                let project = lowest_recent(&h);
+                click_id(&mut h, &project);
+                h.run_steps(2);
+                let (_, tx) = host.opens.lock().unwrap().pop().unwrap_or_else(|| panic!("{case}: {project} opens"));
+                tx.send(Err(crate::CreateError::Failed { detail: why.into() })).unwrap();
+                h.run_steps(4);
+                assert!(seen_whole(&h, &line).is_some(), "{case}: {:?}", painted(&h));
+                // The next opening takes it away.
+                h.state_mut().open_path(std::path::Path::new("/tmp/Shop 1.archforge"));
+                h.run_steps(2);
+                assert!(!painted(&h).contains(&line), "{case}: said until the next opening");
+            }
+        }
+    });
+}
+
+/// A reason longer than its card stays readable: the card keeps inside a window short or zoomed in
+/// (a zoom leaves the page fewer points) and starts at the reason's first row, and the wheel over it
+/// brings its last row into sight without moving the page.
+#[test]
+fn a_reason_longer_than_its_card_scrolls_in_it() {
+    let why = "a folder on the way to the project could not be read ".repeat(16);
+    let line = format!("The project could not be opened: {}", why.trim());
+    in_both_appearances(|theme| {
+        for size in [egui::vec2(214.0, 150.0), egui::vec2(320.0, 200.0), egui::vec2(640.0, 400.0), egui::vec2(1280.0, 800.0)] {
+            let case = format!("{theme:?} {size:?}");
+            let (mut h, _) = home_at_its_foot(theme, crate::state::RecentView::List, size);
+            h.state_mut().open_error = Some(why.trim().into());
+            h.run_steps(2);
+            // The words as laid out, and the part of the window they are seen through.
+            let words = |h: &Harness<'static, Shell>| {
+                let seen = h.output().shapes.iter().find_map(|c| match &c.shape {
+                    egui::Shape::Text(t) if t.galley.text() == line => {
+                        Some((t.galley.elided, egui::Rect::from_min_size(t.pos, t.galley.size()), c.clip_rect))
+                    }
+                    _ => None,
+                });
+                let (cut, all, through) = seen.unwrap_or_else(|| panic!("{case}: {:?}", painted(h)));
+                assert!(!cut, "{case}: no row is left out");
+                (all, through)
+            };
+            let page = h.ctx.content_rect().with_min_y(crate::home::STRIP + crate::home::BAR);
+            let card = rect_of(&h, "home.notice");
+            assert!(page.contains_rect(card), "{case}: {card:?} is inside the page {page:?}");
+            let (all, through) = words(&h);
+            let row = crate::ux::types::SMALL.line;
+            assert!(through.top() <= all.top() && through.bottom() >= all.top() + row, "{case}: the first row shows, {all:?} through {through:?}");
+            assert!(card.contains_rect(through.shrink(4.0)), "{case}: seen in the card {card:?} alone, {all:?} through {through:?}");
+            // The wheel anywhere on the card moves its words, and not the page: on them, on the dot, and
+            // in the space around them.
+            let footer = |h: &Harness<'static, Shell>| h.state().widgets().iter().find(|w| w.id == "home.footer.help").map(|w| w.rect);
+            let still = footer(&h);
+            let inside = card.shrink(3.0);
+            let dot = egui::pos2(card.left() + 17.0, card.top() + 19.0);
+            for at in [card.center(), dot, inside.left_top(), inside.right_top(), inside.left_bottom(), inside.right_bottom()] {
+                wheel(&mut h, at, -20_000.0);
+                let (all, through) = words(&h);
+                assert!(through.bottom() + 1.0 >= all.bottom(), "{case} at {at:?}: the last row shows, {all:?} through {through:?}");
+                wheel(&mut h, at, 20_000.0);
+                let (all, through) = words(&h);
+                assert!(through.top() <= all.top(), "{case} at {at:?}: and the first again, {all:?} through {through:?}");
+                assert_eq!(footer(&h), still, "{case} at {at:?}: the page stays");
+            }
+        }
+        // Over a card that shows its reason whole, the wheel moves the page as anywhere on it.
+        let (mut h, _) = home_at_its_foot(theme, crate::state::RecentView::List, egui::vec2(1280.0, 800.0));
+        h.state_mut().open_error = Some("the folder is gone".into());
+        h.run_steps(2);
+        let (at, before) = (rect_of(&h, "home.notice").center(), rect_of(&h, "home.recent.11"));
+        wheel(&mut h, at, -20_000.0);
+        assert!(rect_of(&h, "home.recent.11").top() < before.top(), "{theme:?}: the page moves");
+    });
+}
+
+/// The smallest window the card is tested in: the narrowest and shortest one zoomed in to 300%.
+const TINY: egui::Vec2 = egui::vec2(214.0, 150.0);
+
+/// Home's own controls in view and where each stands, but for the card with the reason.
+fn home_controls(h: &Harness<'static, Shell>) -> Vec<(String, [f32; 4])> {
+    let own = |w: &&crate::widgets::Entry| w.id.starts_with("home.") && !w.id.starts_with("home.notice");
+    h.state().widgets().iter().filter(own).map(|w| (w.id.clone(), w.rect)).collect()
+}
+
+/// The card's close button and Escape take it away in a window of any size, short ones where the
+/// card leaves less than a row of the page clear among them. Then the page is what it was before:
+/// each control where it stood, and a project the card stood over opens again.
+#[test]
+fn the_reason_on_home_closes_and_gives_the_page_back() {
+    use crate::state::RecentView;
+    let why = "a folder on the way to the project could not be read ".repeat(16);
+    in_both_appearances(|theme| {
+        for view in [RecentView::List, RecentView::Gallery] {
+            for size in [TINY, egui::vec2(320.0, 200.0), egui::vec2(640.0, 400.0), egui::vec2(1280.0, 800.0)] {
+                for by_key in [false, true] {
+                    let case = format!("{theme:?} {view:?} {size:?} by key {by_key}");
+                    let (mut h, host) = home_at_its_foot(theme, view, size);
+                    // Off the foot, where the page is longer while the card is up.
+                    let page = egui::Rect::from_min_max(egui::pos2(0.0, crate::home::STRIP + crate::home::BAR), size.to_pos2());
+                    // The part in view of a recent project, once one shows enough of itself to click.
+                    let project = |h: &Harness<'static, Shell>| {
+                        let of = |w: &&crate::widgets::Entry| w.id.starts_with("home.recent.") && (w.kind == "row" || w.kind == "card");
+                        let shown = h.state().widgets().iter().filter(of).map(|w| rect_of(h, &w.id).intersect(page));
+                        shown.filter(|r| r.height() > 20.0).max_by(|a, b| a.top().total_cmp(&b.top()))
+                    };
+                    wheel(&mut h, page.center(), 150.0);
+                    for _ in 0..20 {
+                        if project(&h).is_some() {
+                            break;
+                        }
+                        wheel(&mut h, page.center(), 20.0);
+                    }
+                    let under = project(&h).unwrap_or_else(|| panic!("{case}: a project is in view, {:?}", home_controls(&h)));
+                    let before = home_controls(&h);
+                    h.state_mut().open_error = Some(why.trim().into());
+                    h.state_mut().picker_error = Some("no folder picker here".into());
+                    h.run_steps(2);
+                    let card = rect_of(&h, "home.notice");
+                    assert!(card.contains_rect(rect_of(&h, "home.notice.close")), "{case}: the button is on the card");
+                    if by_key {
+                        key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+                    } else {
+                        click_id(&mut h, "home.notice.close");
+                    }
+                    h.run_steps(2);
+                    assert!(!has_id(&h, "home.notice"), "{case}: closed, with nothing older said in its place");
+                    assert_eq!((&h.state().open_error, &h.state().picker_error), (&None, &None), "{case}");
+                    assert!(host.opens.lock().unwrap().is_empty(), "{case}: closing opens nothing");
+                    assert_eq!(home_controls(&h), before, "{case}: the page as it was");
+                    click(&mut h, under.center());
+                    h.run_steps(2);
+                    assert_eq!(host.opens.lock().unwrap().len(), 1, "{case}: the project at {under:?} opens");
+                }
+            }
+        }
+    });
+}
+
+/// By the keyboard alone, in the smallest window: Page Down and Page Up read a long reason to its
+/// end and back without moving the page, Tab still reaches what it reaches without the card, and
+/// the card's button with it, and an Escape for a menu or the search leaves the card.
+#[test]
+fn the_reason_on_home_is_read_and_closed_by_the_keyboard() {
+    let why = "a folder on the way to the project could not be read ".repeat(16);
+    let line = format!("The project could not be opened: {}", why.trim());
+    let words = |h: &Harness<'static, Shell>| {
+        let drawn = h.output().shapes.iter().find_map(|c| match &c.shape {
+            egui::Shape::Text(t) if t.galley.text() == line => Some((egui::Rect::from_min_size(t.pos, t.galley.size()), c.clip_rect)),
+            _ => None,
+        });
+        drawn.expect("the reason is drawn")
+    };
+    // Every control Tab stops at, in order, until it comes round.
+    let stops = |h: &mut Harness<'static, Shell>| -> Vec<egui::Id> {
+        let mut out = Vec::new();
+        for _ in 0..200 {
+            key(h, egui::Key::Tab, egui::Modifiers::NONE);
+            let Some(id) = h.ctx.memory(|m| m.focused()) else { continue };
+            if out.contains(&id) {
+                return out;
+            }
+            out.push(id);
+        }
+        panic!("Tab does not come round: {}", out.len());
+    };
+    in_both_appearances(|theme| {
+        for size in [TINY, egui::vec2(640.0, 400.0)] {
+            let case = format!("{theme:?} {size:?}");
+            let (mut h, _host) = home_at_its_foot(theme, crate::state::RecentView::List, size);
+            let bare = stops(&mut h);
+            h.state_mut().open_error = Some(why.trim().into());
+            h.run_steps(2);
+            let with_card = stops(&mut h);
+            let lost: Vec<_> = bare.iter().filter(|id| !with_card.contains(id)).collect();
+            assert!(lost.is_empty(), "{case}: Tab still reaches them all, but for {lost:?}");
+            let close = h.ctx.memory(|m| m.focused());
+            assert!(close.is_some() && with_card.len() > bare.len(), "{case}: and the card's button");
+            let still = home_controls(&h);
+            let mut pages = 0;
+            loop {
+                let (all, through) = words(&h);
+                if through.bottom() + 1.0 >= all.bottom() {
+                    break;
+                }
+                key(&mut h, egui::Key::PageDown, egui::Modifiers::NONE);
+                h.run_steps(60);
+                let (now, _) = words(&h);
+                assert!(now.top() < all.top() && all.top() - now.top() < through.height(), "{case}: on by less than what shows");
+                pages += 1;
+                assert!(pages < 100, "{case}: the end is reached");
+            }
+            assert!(pages > 0, "{case}: the reason did not fit");
+            for _ in 0..pages {
+                key(&mut h, egui::Key::PageUp, egui::Modifiers::NONE);
+                h.run_steps(60);
+            }
+            let (all, through) = words(&h);
+            assert!(through.top() <= all.top(), "{case}: back at the first row");
+            assert_eq!(home_controls(&h), still, "{case}: the page stays");
+            // An Escape that closes something over Home is that thing's.
+            h.state_mut().panels.menu = Some(crate::home::RECENT_SORT);
+            h.run_steps(2);
+            key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+            assert!(h.state().panels.menu.is_none() && has_id(&h, "home.notice"), "{case}: the menu's Escape");
+            h.state_mut().about = Some(Default::default());
+            h.run_steps(2);
+            key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+            assert!(h.state().about.is_none() && has_id(&h, "home.notice"), "{case}: About's Escape");
+            if has_id(&h, "home.header.search") {
+                click_id(&mut h, "home.header.search");
+                h.run_steps(2);
+                key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+                assert!(has_id(&h, "home.notice"), "{case}: the search's Escape");
+            }
+            for held in NOT_ALONE {
+                key(&mut h, egui::Key::Escape, held);
+                assert!(has_id(&h, "home.notice"), "{case}: Escape with {held:?}");
+            }
+            key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+            h.run_steps(2);
+            assert!(!has_id(&h, "home.notice"), "{case}: Escape alone closes it");
+        }
+    });
+}
+
+/// Each failure is said afresh, from its first row, though the one before it had the same words and
+/// was read to its end: after the card was closed, and when it never left the window between the
+/// two; a failed opening's and a failed folder pick's alike. A new opening takes away what either
+/// said.
+#[test]
+fn a_reason_said_again_starts_at_its_first_row() {
+    let why = "a folder on the way to the project could not be read ".repeat(16);
+    let why = why.trim();
+    // The top of the reason as drawn, and the part of the window it is seen through.
+    let top = |h: &Harness<'static, Shell>| {
+        let drawn = h.output().shapes.iter().find_map(|c| match &c.shape {
+            egui::Shape::Text(t) if t.galley.text().ends_with(why) => Some((t.pos.y, c.clip_rect)),
+            _ => None,
+        });
+        drawn.expect("the reason is drawn")
+    };
+    in_both_appearances(|theme| {
+        for size in [TINY, egui::vec2(1280.0, 800.0)] {
+            for picker in [false, true] {
+                let (mut h, host) = home_at_its_foot(theme, crate::state::RecentView::List, size);
+                let fail = |h: &mut Harness<'static, Shell>| {
+                    if picker {
+                        let (tx, rx) = std::sync::mpsc::channel();
+                        tx.send(crate::Picked::Unavailable(why.into())).unwrap();
+                        h.state_mut().picking = Some((crate::Pick::Open, rx));
+                    } else {
+                        h.state_mut().open_path(std::path::Path::new("/tmp/Shop 1.archforge"));
+                        let (_, tx) = host.opens.lock().unwrap().pop().expect("it opens");
+                        tx.send(Err(crate::CreateError::Failed { detail: why.into() })).unwrap();
+                    }
+                    h.run_steps(2);
+                };
+                fail(&mut h);
+                let first = top(&h);
+                for between in ["the close button", "Escape", "nothing"] {
+                    let case = format!("{theme:?} {size:?} picker {picker} after {between}");
+                    let card = rect_of(&h, "home.notice");
+                    wheel(&mut h, card.center(), -20_000.0);
+                    assert!(top(&h).0 < first.0, "{case}: read to its end");
+                    match between {
+                        "the close button" => click_id(&mut h, "home.notice.close"),
+                        "Escape" => key(&mut h, egui::Key::Escape, egui::Modifiers::NONE),
+                        _ => {}
+                    }
+                    fail(&mut h);
+                    assert_eq!(top(&h), first, "{case}: from the first row");
+                }
+                h.state_mut().open_path(std::path::Path::new("/tmp/Shop 2.archforge"));
+                h.run_steps(2);
+                assert!(!has_id(&h, "home.notice"), "{theme:?} {size:?} picker {picker}: an opening takes it away");
+            }
+        }
+    });
+}
+
+/// The card says the newest failure: a folder pick that fails takes the place of a failed opening,
+/// as an opening takes that of a failed pick. A pick called off says nothing, and leaves the reason
+/// shown where the person had read to.
+#[test]
+fn the_newest_failure_is_the_one_home_says() {
+    let (opening, picker) = ("the project could not be read ".repeat(24), "no folder picker could be shown ".repeat(24));
+    let (opening, picker) = (opening.trim(), picker.trim());
+    // The top of the reason that ends with `why` as drawn, if it is.
+    let top = |h: &Harness<'static, Shell>, why: &str| {
+        h.output().shapes.iter().find_map(|c| match &c.shape {
+            egui::Shape::Text(t) if t.galley.text().ends_with(why) => Some(t.pos.y),
+            _ => None,
+        })
+    };
+    in_both_appearances(|theme| {
+        for size in [TINY, egui::vec2(1280.0, 800.0)] {
+            let case = format!("{theme:?} {size:?}");
+            let (mut h, host) = home_at_its_foot(theme, crate::state::RecentView::List, size);
+            let open = |h: &mut Harness<'static, Shell>| {
+                h.state_mut().open_path(std::path::Path::new("/tmp/Shop 1.archforge"));
+                let (_, tx) = host.opens.lock().unwrap().pop().expect("it opens");
+                tx.send(Err(crate::CreateError::Failed { detail: opening.into() })).unwrap();
+                h.run_steps(2);
+            };
+            let pick = |h: &mut Harness<'static, Shell>, answer: crate::Picked| {
+                let (tx, rx) = std::sync::mpsc::channel();
+                tx.send(answer).unwrap();
+                h.state_mut().picking = Some((crate::Pick::Open, rx));
+                h.run_steps(2);
+            };
+            open(&mut h);
+            let first = top(&h, opening).expect("the opening's reason");
+            let card = rect_of(&h, "home.notice");
+            wheel(&mut h, card.center(), -20_000.0);
+            let read_to = top(&h, opening);
+            assert!(read_to < Some(first), "{case}: read on");
+            pick(&mut h, crate::Picked::Nothing);
+            assert_eq!(top(&h, opening), read_to, "{case}: a pick called off leaves it");
+            pick(&mut h, crate::Picked::Unavailable(picker.into()));
+            assert_eq!((top(&h, opening), top(&h, picker)), (None, Some(first)), "{case}: the pick's reason, from its first row");
+            open(&mut h);
+            assert_eq!((top(&h, opening), top(&h, picker)), (Some(first), None), "{case}: the opening's again");
+        }
+    });
+}
+
+/// The card with the reason hides nothing for good and passes no click on: Home scrolls until its
+/// last recent project and its footer are clear of the card, and a click on the card opens no
+/// project under it.
+#[test]
+fn the_reason_on_home_leaves_the_page_in_reach_and_takes_its_own_clicks() {
+    use crate::state::RecentView;
+    in_both_appearances(|theme| {
+        for view in [RecentView::List, RecentView::Gallery] {
+            let (mut h, host) = home_at_its_foot(theme, view, egui::vec2(1280.0, 800.0));
+            h.state_mut().open_error = Some("the folder is gone".into());
+            h.run_steps(2);
+            // Before the page is scrolled on, the card stands over the recent projects.
+            let card = rect_of(&h, "home.notice");
+            click(&mut h, card.center());
+            h.run_steps(2);
+            assert!(host.opens.lock().unwrap().is_empty(), "{theme:?} {view:?}: a click on the card opens nothing");
+            scroll_home_down(&mut h);
+            let card = rect_of(&h, "home.notice");
+            for id in ["home.recent.11", "home.footer.help"] {
+                assert!(rect_of(&h, id).bottom() <= card.top(), "{theme:?} {view:?}: {id} is clear of the card");
+            }
+        }
+    });
+}
+
 #[test]
 fn opening_from_the_workspace_says_it_waits_and_why_it_failed_and_keeps_the_project() {
     let (mut h, host) = saving_harness(Some(commerce()), Some("/tmp/Broken.archforge"));
@@ -6287,6 +6707,17 @@ fn a_node_list_refused_is_said_in_the_chosen_language() {
     crate::i18n::set_language("en");
 }
 
+/// A change that would nest elements deeper than a project opens is refused in the chosen language
+/// (AR-1001).
+#[test]
+fn elements_nested_too_deep_are_refused_in_the_chosen_language() {
+    crate::i18n::set_language("de");
+    let deep = archforge_engine::Reason::TooDeep { kind: archforge_mof::rows::NESTED, max: 256 };
+    let said = archforge_shell_api::panels::said(&[], &deep);
+    crate::i18n::set_language("en");
+    assert_eq!(said.as_deref(), Some("Elemente lassen sich höchstens 256 Ebenen tief ineinander verschachteln."));
+}
+
 /// A style's colour not of the form #rrggbb, of each part alone, and a diagram arranged that shows
 /// no box or would put one beyond a diagram's reach, are said in the chosen language. In light and
 /// dark (AR-516).
@@ -7206,6 +7637,18 @@ fn appearance_styles_the_selection_on_this_diagram() {
     click(&mut h, at);
     assert!(h.state().panels.picker.is_none());
     assert_eq!(look(&h, node).text, crate::canvas::colour("#CC0000"));
+    // A code typed is applied by Enter too (AR-1017).
+    let at = rect_of(&h, "workspace.appearance.text.own").center();
+    click(&mut h, at);
+    let at = rect_of(&h, "workspace.appearance.picker.code").center();
+    click(&mut h, at);
+    key(&mut h, egui::Key::A, egui::Modifiers::COMMAND);
+    h.event(egui::Event::Text("#00CC00".into()));
+    h.run();
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    h.run();
+    assert!(h.state().panels.picker.is_none(), "applied");
+    assert_eq!(look(&h, node).text, crate::canvas::colour("#00CC00"));
     // The first swatch takes the row's own colour away and keeps the others.
     let at = rect_of(&h, "workspace.appearance.text.diagram").center();
     click(&mut h, at);
@@ -7505,6 +7948,147 @@ fn a_name_refused_on_the_canvas_says_why_in_plain_words() {
         assert_eq!(refused.as_deref(), Some(said.as_str()), "{theme:?}");
     }
     crate::i18n::set_language("en");
+}
+
+/// The sample diagram with the first table's name emptied on its card and refused.
+fn with_a_refused_name(theme: ThemeKind) -> (Harness<'static, Shell>, String) {
+    let (mut h, _customer, diagram) = diagram_harness();
+    h.state_mut().state.theme = theme;
+    let nodes = node_ids(&h);
+    let customer = nodes.iter().min_by(|a, b| rect_of(&h, a).left().total_cmp(&rect_of(&h, b).left())).unwrap().clone();
+    let at = rect_of(&h, &customer).left_top() + egui::vec2(60.0, 30.0);
+    double_click(&mut h, at);
+    h.state_mut().canvas.rename.as_mut().unwrap().text = String::new();
+    key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    (h, diagram)
+}
+
+/// A name refused on its card, and a note's text, stay open behind a dialog without the keyboard: what
+/// is typed there writes nothing, and the text is as it was once Escape closes the dialog. In light and
+/// dark (AR-1018).
+#[test]
+fn a_refused_text_on_the_canvas_takes_nothing_typed_in_a_dialog() {
+    in_both_appearances(|theme| {
+        for (note, dialog) in [false, true].into_iter().flat_map(|note| ["new", "about", "delete"].map(|dialog| (note, dialog))) {
+            let (mut h, diagram) = with_a_refused_name(theme);
+            if note {
+                h.state_mut().canvas.rename = None;
+                let s = h.state_mut().session.as_mut().unwrap();
+                let made = s.execute("diagram.note", &serde_json::json!({ "diagram": diagram, "text": "Why", "x": 100, "y": 320 })).unwrap().value;
+                h.run();
+                let at = rect_of(&h, &format!("workspace.canvas.node.{}", made["id"].as_str().unwrap())).center();
+                (0..2).for_each(|_| click(&mut h, at));
+                h.state_mut().canvas.note_edit.as_mut().unwrap().text = String::new();
+                key(&mut h, egui::Key::Enter, egui::Modifiers::COMMAND);
+            }
+            let id = if note { "workspace.canvas.note" } else { "workspace.canvas.rename" };
+            let field = crate::widgets::egui_id(id);
+            let open = |h: &Harness<'static, Shell>| {
+                let c = &h.state().canvas;
+                c.rename
+                    .as_ref()
+                    .map(|r| (r.text.clone(), r.refused.is_some()))
+                    .or(c.note_edit.as_ref().map(|n| (n.text.clone(), n.refused.is_some())))
+            };
+            let refused = Some((String::new(), true));
+            assert_eq!((open(&h), focused_on(&h, id)), (refused.clone(), true), "{theme:?}: {id}: refused on Enter, to be corrected");
+            let before = h.state().session.as_ref().unwrap().token();
+            match dialog {
+                "new" => click_id(&mut h, "workspace.tabs.add"),
+                "about" => click_id(&mut h, "workspace.header.help"),
+                _ => {
+                    crate::diagram_delete::open(h.state_mut(), archforge_mof::Uuid::parse(&diagram).unwrap());
+                    h.run_steps(4);
+                }
+            }
+            assert!(!crate::actions::free(h.state()), "{theme:?}: {dialog} opens");
+            for typed in ["a", "b", "c", "d"] {
+                h.event(egui::Event::Text(typed.into()));
+                h.step();
+                assert_ne!(h.ctx.memory(|m| m.focused()), Some(field), "{theme:?}: {id} behind {dialog}, at {typed}");
+            }
+            key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+            h.run();
+            assert!(crate::actions::free(h.state()), "{theme:?}: {dialog} closed");
+            assert_eq!(open(&h), refused, "{theme:?}: {id} behind {dialog}: as it was");
+            assert_eq!(h.state().session.as_ref().unwrap().token(), before, "{theme:?}: {id} behind {dialog}: nothing written");
+        }
+    });
+}
+
+/// Escape in another field is that field's, and a key pressed in the very frame + opens New diagram is
+/// the dialog's: the refused name stays, and the canvas does not zoom (AR-1018).
+#[test]
+fn a_refused_name_stays_open_for_keys_that_are_not_its_own() {
+    let press = |key| egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE };
+    let name = |h: &Harness<'static, Shell>| h.state().canvas.rename.as_ref().map(|r| r.text.clone());
+    let (mut h, _) = with_a_refused_name(ThemeKind::Light);
+    click_id(&mut h, "workspace.explorer.filter");
+    h.event(egui::Event::Text("z".into()));
+    h.step();
+    assert!(focused_on(&h, "workspace.explorer.filter"));
+    h.event(press(egui::Key::Escape));
+    h.run();
+    assert_eq!(name(&h).as_deref(), Some(""), "Escape in the filter");
+    // With the keyboard nowhere, Escape is the name's.
+    h.event(press(egui::Key::Escape));
+    h.run();
+    assert_eq!(name(&h), None, "Escape with no field holding the keyboard");
+
+    for key in [egui::Key::Escape, egui::Key::Minus] {
+        let (mut h, _) = with_a_refused_name(ThemeKind::Light);
+        if key == egui::Key::Minus {
+            h.state_mut().canvas.rename = None;
+            h.state_mut().canvas.focused = true;
+            h.run();
+        }
+        let (at, open, zoom) = (rect_of(&h, "workspace.tabs.add").center(), name(&h), h.state().canvas.zoom);
+        let button =
+            |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };
+        h.event(egui::Event::PointerMoved(at));
+        h.step();
+        h.event(button(true));
+        h.step();
+        h.input_mut().events.extend([button(false), press(key)]);
+        h.step();
+        h.run();
+        assert_eq!((name(&h), h.state().canvas.zoom), (open, zoom), "{key:?} as + is let go");
+    }
+}
+
+/// Nor does a refused name take what is typed after New diagram made a diagram, nor what is typed in the
+/// search: only a refused Enter gives it the keyboard again (AR-1018).
+#[test]
+fn a_refused_name_leaves_the_keyboard_where_it_went() {
+    for search in [false, true] {
+        let (mut h, _) = with_a_refused_name(ThemeKind::Light);
+        if search {
+            click_id(&mut h, "workspace.header.search");
+        } else {
+            click_id(&mut h, "workspace.tabs.add");
+            while h.state().diagrams.new.as_ref().unwrap().step != crate::diagrams::Step::Details {
+                click_id(&mut h, "workspace.new-diagram.continue");
+            }
+            click_id(&mut h, "workspace.new-diagram.create");
+            assert!(h.state().diagrams.new.is_none(), "made");
+        }
+        h.run();
+        let before = h.state().session.as_ref().unwrap().token();
+        for typed in ["a", "b", "c", "d"] {
+            h.event(egui::Event::Text(typed.into()));
+            h.step();
+        }
+        if search {
+            assert_eq!(h.state().home_search.query, "abcd", "the search has it");
+        } else {
+            key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+        }
+        if search {
+            let name = h.state().canvas.rename.as_ref().map(|r| r.text.as_str());
+            assert_eq!(name, Some(""), "the name does not, and is still open");
+        }
+        assert_eq!(h.state().session.as_ref().unwrap().token(), before, "search {search}: nothing written");
+    }
 }
 
 /// A secondary click, for context menus.
@@ -12037,7 +12621,13 @@ const SKETCH_HELD: &str = "Held by the sketch";
 /// ([`NotationUi::invalid_stored`](crate::notation_ui::NotationUi::invalid_stored)).
 const SKETCH_BROKEN: &str = "Broken";
 
+/// The start of the name of an element the sketch finds a problem in
+/// ([`NotationUi::problems`](crate::notation_ui::NotationUi::problems)).
+const SKETCH_FAULTY: &str = "Faulty";
+
 thread_local! {
+    /// How often the sketch was asked for its problems, on this thread.
+    static SKETCH_PROBLEMS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
     /// How often the sketch was asked what its model breaks as stored, on this thread.
     static SKETCH_INVALID_ASKED: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
     /// How many packages the sketch was asked for the Models rows of, on this thread.
@@ -12127,8 +12717,8 @@ impl archforge_shell_api::notation_ui::NotationState for SketchState {
         self.card || self.drawing
     }
     /// While its menu is open on the canvas.
-    fn holds_keys(&self) -> bool {
-        self.menu
+    fn holding_keys(&self) -> usize {
+        usize::from(self.menu)
     }
 }
 
@@ -12404,6 +12994,19 @@ impl crate::notation_ui::NotationUi for SketchUi {
     fn drop_refused(&self, store: &archforge_mof::Store, dragged: archforge_mof::Obj, target: archforge_mof::Obj) -> bool {
         store.container(dragged).ok().flatten().is_some_and(|(owner, _)| owner == target)
     }
+    /// Every element whose name starts with [`SKETCH_FAULTY`] has one problem, its name and then
+    /// words of the language shown; counted, so a test sees how often it was asked.
+    fn problems(
+        &self,
+        _: &[&'static dyn crate::notation_ui::NotationUi],
+        store: &archforge_mof::Store,
+        _: archforge_engine::Revision,
+        out: &mut Vec<crate::problems::Problem>,
+    ) {
+        SKETCH_PROBLEMS.set(SKETCH_PROBLEMS.get() + 1);
+        let named = store.alive().map(|o| (o, archforge_core::name_of(store, o))).filter(|(_, name)| name.starts_with(SKETCH_FAULTY));
+        out.extend(named.map(|(element, name)| crate::problems::Problem { element, text: format!("{name}: {}", crate::i18n::tr("No description")) }));
+    }
     /// Every class whose name starts with [`SKETCH_BROKEN`] breaks a stored rule, each a finding
     /// on the class itself; counted, so a test sees how often it was asked.
     fn invalid_stored(&self, store: &archforge_mof::Store) -> Option<archforge_shell_api::notation_ui::Invalid> {
@@ -12515,7 +13118,7 @@ impl crate::notation_ui::NotationUi for SketchUi {
         }
         let row = egui::Rect::from_min_size(egui::pos2(r.left() + 16.0, r.top() + y), egui::vec2(r.width() - 32.0, 24.0));
         let text = format!("{} classes", selection.len());
-        crate::panels::control_cx(cx, ui, "workspace.properties.sketch.selection", "row", row, true);
+        let _ = crate::panels::control_cx(cx, ui, "workspace.properties.sketch.selection", "row", row, true).accessible_name(&text);
         crate::ux::text(&ui.painter().clone(), row.min, &text, crate::ux::types::UI, p.text, None);
         true
     }
@@ -12541,7 +13144,7 @@ impl crate::notation_ui::NotationUi for SketchUi {
         let y = crate::panels::section_cx(cx, ui, p, r, y, "Attributes", None).unwrap_or(y + 50.0);
         for (i, a) in attributes.iter().enumerate() {
             let row = egui::Rect::from_min_size(egui::pos2(r.left() + 16.0, y + i as f32 * 28.0), egui::vec2(r.width() - 32.0, 24.0));
-            crate::panels::control_cx(cx, ui, &format!("workspace.properties.sketch.attribute.{i}"), "row", row, true);
+            let _ = crate::panels::control_cx(cx, ui, &format!("workspace.properties.sketch.attribute.{i}"), "row", row, true).accessible_name(a);
             crate::ux::text(&ui.painter().clone(), row.min, a, crate::ux::types::UI, p.text, None);
         }
         // The shared name field, under the attributes.
@@ -13569,7 +14172,7 @@ fn the_narrow_context_reaches_the_shells_own_parts() {
     let shell = h.state_mut();
     let held = crate::widgets::egui_id("cx.held");
     shell.frames = 41;
-    let (session, problems, uis): (*const _, *const _, *const _) = (&shell.session, &shell.problems, shell.notation_uis);
+    let (session, problems, uis): (*const _, *const _, *const _) = (&shell.session, shell.problems.by_element(), shell.notation_uis);
     let centre: *const _ = &shell.canvas;
     {
         let twin = shell.cx_ref();

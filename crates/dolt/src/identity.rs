@@ -391,10 +391,17 @@ mod platform {
     use crate::Error;
     use crate::runner;
 
+    /// What a query starts with: it answers in UTF-8, for a command line outside ASCII, which
+    /// PowerShell would write in the console's code page (AR-468); without progress records, which
+    /// would read as a failure; and with Windows' own modules alone, as looking through every
+    /// module installed for `Get-CimInstance` can take longer than [`runner::POWERSHELL_BUDGET`].
+    /// A PowerShell an administrator restricted may not set the encoding: it answers in its own.
+    const PLAIN: &str = "$ProgressPreference='SilentlyContinue'; try { [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false) } catch {}; $env:PSModulePath = \"$PSHOME\\Modules\";";
+
     pub fn identity(pid: u32) -> Result<Option<Identity>, Error> {
         let ps = runner::system32(r"WindowsPowerShell\v1.0\powershell.exe");
         let script = format!(
-            "Get-CimInstance Win32_Process -Filter 'ProcessId={pid}' | Select-Object ParentProcessId,CreationDate,CommandLine | ConvertTo-Json -Compress"
+            "{PLAIN} Get-CimInstance Win32_Process -Filter 'ProcessId={pid}' | Select-Object ParentProcessId,CreationDate,CommandLine | ConvertTo-Json -Compress"
         );
         let args = [OsStr::new("-NoProfile"), OsStr::new("-NonInteractive"), OsStr::new("-Command"), OsStr::new(&script)];
         let out = runner::run(&ps, &args, &runner::base_env(), runner::POWERSHELL_BUDGET)?;
@@ -402,13 +409,11 @@ mod platform {
     }
 
     /// One query for every process the query shows; the command line looked for is no part of it,
-    /// so the query's own process is never an answer. It answers in UTF-8, for a command line
-    /// outside ASCII, and without progress records, which would read as a failure.
+    /// so the query's own process is never an answer.
     pub fn running(command: &[String]) -> Result<Vec<u32>, Error> {
         let ps = runner::system32(r"WindowsPowerShell\v1.0\powershell.exe");
-        let script = "$ProgressPreference='SilentlyContinue'; [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); \
-                      Get-CimInstance Win32_Process | Select-Object ProcessId,CommandLine | ConvertTo-Json -Compress";
-        let args = [OsStr::new("-NoProfile"), OsStr::new("-NonInteractive"), OsStr::new("-Command"), OsStr::new(script)];
+        let script = format!("{PLAIN} Get-CimInstance Win32_Process | Select-Object ProcessId,CommandLine | ConvertTo-Json -Compress");
+        let args = [OsStr::new("-NoProfile"), OsStr::new("-NonInteractive"), OsStr::new("-Command"), OsStr::new(&script)];
         let out =
             super::whole(&ps, runner::run_capped(&ps, &args, &runner::base_env(), runner::POWERSHELL_BUDGET, super::LIST_CAP)?, super::LIST_CAP)?;
         Some(&out)

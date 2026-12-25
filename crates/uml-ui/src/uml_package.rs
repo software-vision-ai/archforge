@@ -109,7 +109,7 @@ pub(crate) fn draw_card(paint: &egui::Painter, d: &Drawing<'_>, c: &CardDrawn<'_
         if let Some(id) = id {
             let preview = format!("workspace.canvas.node.{id}.preview");
             widgets::record_visible(ui, registry, &preview, "image", area);
-            let whole = preview_said(d.store, &default, &card.owner_path, &title);
+            let whole = preview_said(d.store, &default, &card.owner_path, &title, || archforge_uml::defaults::has_eligible(d.store, c.element));
             d.labels.borrow_mut().push(CardLabel { rect: area, node: id, id: preview, shown: tr("Diagram preview"), whole });
         }
     }
@@ -155,8 +155,9 @@ const PREVIEW_LABEL_IN: f32 = 6.0;
 
 /// What a package's preview says to a screen reader and the pointer (AR-558): the path of the
 /// package, `owners` down to `package` itself, and its `default` diagram it shows; that it has no
-/// diagram yet; or what is wrong with its binding and the choice that mends it (AR-583).
-fn preview_said(store: &Store, default: &Result<DefaultDiagram, BindingProblem>, owners: &[String], package: &str) -> String {
+/// diagram yet; or what is wrong with its binding and the choice that mends it (AR-583), of a diagram
+/// to make first when `own` finds none of its own.
+fn preview_said(store: &Store, default: &Result<DefaultDiagram, BindingProblem>, owners: &[String], package: &str, own: impl Fn() -> bool) -> String {
     let path: Vec<&str> = owners.iter().map(String::as_str).chain([package]).collect();
     let path = path.join(PATH_SEP);
     match default {
@@ -168,7 +169,7 @@ fn preview_said(store: &Store, default: &Result<DefaultDiagram, BindingProblem>,
             fmt(&tr("Diagram preview, owned by {path}: no diagram yet"), &[("path", &path)])
         }
         Err(problem) => {
-            let problem = crate::uml_said::binding_fault(archforge_uml::defaults::fault_of(problem));
+            let problem = crate::uml_said::binding_fault(archforge_uml::defaults::fault_of(problem), own());
             fmt(&tr("Diagram preview, owned by {path}: {problem}"), &[("path", &path), ("problem", &problem)])
         }
     }

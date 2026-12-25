@@ -271,6 +271,119 @@ fn a_removed_package_hands_up_an_element_of_its_own_name() {
     reopens(st).unwrap();
 }
 
+/// Packages removed together hand up what they hold to the package that stays, so it is held
+/// against that package and against what the others hand up (AR-1000), by kind: elements of two
+/// kinds share a name there, and what goes itself takes none.
+#[test]
+fn packages_removed_together_hand_up_no_two_of_one_kind_and_name() {
+    use archforge_engine::{EngineError, Reason};
+    let (mut s, sales) = project();
+    let billing = run(&mut s, "uml.package.add", json!({ "parent": sales, "name": "Billing" }));
+    let audit = run(&mut s, "uml.package.add", json!({ "parent": billing, "name": "Audit" }));
+    let both = json!({ "ids": [billing, audit] });
+    run(&mut s, "uml.class.add", json!({ "package": billing, "name": "Order" }));
+    let order = run(&mut s, "uml.interface.add", json!({ "package": audit, "name": "order" }));
+    refused(&mut s, "element.remove", both.clone(), "Sales would take a class named Order and an interface named order at once");
+    let Err(EngineError::Failed { error, .. }) = s.execute("element.remove", &both) else { panic!("two of one name are refused") };
+    assert_eq!((error.key.as_deref(), error.reason), (Some("ids"), Some(Reason::NameTaken { kind: "class", name: "Order".into() })));
+    // One of the two goes itself, or is of another kind: nothing clashes.
+    run(&mut s, "element.remove", json!({ "ids": [billing, audit, order] }));
+    reopens(s.doc()).unwrap();
+    s.undo().unwrap();
+    run(&mut s, "element.remove", json!({ "ids": [order] }));
+    run(&mut s, "uml.object.add", json!({ "package": audit, "name": "order" }));
+    run(&mut s, "uml.package.add", json!({ "parent": audit, "name": "order" }));
+    run(&mut s, "element.remove", both);
+    reopens(s.doc()).unwrap();
+}
+
+/// What goes along with something named in the removal takes no name either, though the call does
+/// not name it: an association class with one of its ends, a generalization set with its last
+/// generalization (AR-1000).
+#[test]
+fn what_goes_along_with_removed_packages_takes_no_name() {
+    let (mut s, sales) = project();
+    let packages = ["Billing", "Audit"].map(|n| run(&mut s, "uml.package.add", json!({ "parent": sales, "name": n })));
+    let [billing, audit] = &packages;
+    let [x, y, v, w] =
+        [(billing, "X"), (billing, "Y"), (audit, "V"), (audit, "W")].map(|(p, n)| run(&mut s, "uml.class.add", json!({ "package": p, "name": n })));
+    run(&mut s, "uml.association-class.add", json!({ "from": x, "to": y, "name": "Review" }));
+    let review = run(&mut s, "uml.class.add", json!({ "package": audit, "name": "review" }));
+    let g = run(&mut s, "uml.generalization.add", json!({ "specific": y, "general": x }));
+    let h = run(&mut s, "uml.generalization.add", json!({ "specific": v, "general": w }));
+    run(&mut s, "uml.generalization-set.add", json!({ "generalizations": [g], "name": "Kinds" }));
+    run(&mut s, "uml.generalization-set.add", json!({ "generalizations": [h], "name": "kinds" }));
+    refused(&mut s, "element.remove", json!({ "ids": [billing, audit, g] }), "an association class named Review and a class named review at once");
+    run(&mut s, "uml.class.rename", json!({ "class": review, "name": "Report" }));
+    refused(&mut s, "element.remove", json!({ "ids": packages }), "a generalization set named Kinds and a generalization set named kinds at once");
+    run(&mut s, "uml.class.rename", json!({ "class": review, "name": "review" }));
+    run(&mut s, "element.remove", json!({ "ids": [billing, audit, x] }));
+    let left = s.doc().alive().filter(|o| archforge_core::name_of(s.doc(), *o).eq_ignore_ascii_case("review")).count();
+    assert_eq!(left, 1, "the class review alone is left");
+    reopens(s.doc()).unwrap();
+}
+
+/// A link object goes with an object at its end, so its name is free for what is handed up beside
+/// it, and for what the package it is handed to holds (AR-1000).
+#[test]
+fn a_named_link_object_that_goes_with_its_end_takes_no_name() {
+    for in_sales in [false, true] {
+        let (mut s, sales) = project();
+        let [billing, audit] = ["Billing", "Audit"].map(|n| run(&mut s, "uml.package.add", json!({ "parent": sales, "name": n })));
+        let [x, y] = ["X", "Y"].map(|n| run(&mut s, "uml.class.add", json!({ "package": sales, "name": n })));
+        let job = run(&mut s, "uml.association-class.add", json!({ "from": x, "to": y, "name": "Job" }));
+        let [a, b] = [("a", x), ("b", y)].map(|(n, c)| run(&mut s, "uml.object.add", json!({ "package": billing, "name": n, "classifiers": [c] })));
+        let link = run(&mut s, "uml.link.add", json!({ "association": job, "ends": [a, b], "package": billing }));
+        run(&mut s, "uml.object.rename", json!({ "object": link, "name": "deal" }));
+        run(&mut s, "uml.object.add", json!({ "package": if in_sales { &sales } else { &audit }, "name": "Deal" }));
+        refused(&mut s, "element.remove", json!({ "ids": [billing, audit] }), "an object named");
+        run(&mut s, "element.remove", json!({ "ids": [billing, audit, a] }));
+        let named = |n: &str| s.doc().alive().filter(|o| archforge_core::name_of(s.doc(), *o) == n).count();
+        assert_eq!((named("deal"), named("Deal")), (0, 1), "the link object went with its end");
+        reopens(s.doc()).unwrap();
+    }
+}
+
+/// The package Types is judged as it is once everything has gone (AR-1000): a package handed up
+/// becomes it when the one there goes too, and never with a type of the model's own under a
+/// built-in type's name, whichever package that one comes from.
+#[test]
+fn packages_removed_together_leave_one_types_with_no_type_of_the_models_own_as_a_built_in() {
+    let (mut s, sales) = project();
+    let root = archforge_uml::commands::root_package(s.doc()).unwrap();
+    let root = s.doc().uuid(root).unwrap().to_string();
+    let types = run(&mut s, "uml.package.add", json!({ "parent": sales, "name": "Types" }));
+    let inner = run(&mut s, "uml.package.add", json!({ "parent": types, "name": "Inner" }));
+    let integer = run(&mut s, "uml.primitive-type.add", json!({ "package": inner, "name": "Integer" }));
+    refused(&mut s, "element.remove", json!({ "ids": [sales, inner] }), "Integer is the name of the built-in type Integer");
+    // The type goes as well: nothing is in the way.
+    run(&mut s, "element.remove", json!({ "ids": [sales, inner, integer] }));
+    reopens(s.doc()).unwrap();
+    s.undo().unwrap();
+    let first = run(&mut s, "uml.package.add", json!({ "parent": root, "name": "Types" }));
+    refused(&mut s, "element.remove", json!({ "ids": [sales] }), "is the package Types already");
+    refused(&mut s, "element.remove", json!({ "ids": [first, sales, inner] }), "Integer is the name of the built-in type Integer");
+    run(&mut s, "element.remove", json!({ "ids": [first, sales] }));
+    let left = archforge_uml::members::types_package(s.doc()).and_then(|t| s.doc().uuid(t).ok()).unwrap().to_string();
+    assert_eq!(left, types, "the package handed up is Types");
+    reopens(s.doc()).unwrap();
+}
+
+/// A built-in type's name handed up through a package that goes too is kept out of the package
+/// Types as one handed up directly is (AR-1000).
+#[test]
+fn a_built_in_types_name_never_reaches_types_through_a_package_that_goes_too() {
+    let (mut s, sales) = project();
+    let order = run(&mut s, "uml.class.add", json!({ "package": sales, "name": "Order" }));
+    run(&mut s, "uml.attribute.add", json!({ "class": order, "name": "total", "type": "Integer" }));
+    let types = archforge_uml::members::types_package(s.doc()).unwrap();
+    let types = s.doc().uuid(types).unwrap().to_string();
+    let outer = run(&mut s, "uml.package.add", json!({ "parent": types, "name": "Outer" }));
+    let inner = run(&mut s, "uml.package.add", json!({ "parent": outer, "name": "Inner" }));
+    run(&mut s, "uml.class.add", json!({ "package": inner, "name": "integer" }));
+    refused(&mut s, "element.remove", json!({ "ids": [inner, outer] }), "integer is the name of the built-in type Integer");
+}
+
 /// Objects are told apart by name within their package, whatever the case (AR-962): two named
 /// alike are refused by every command that names, adds, moves or hands one up, while an object
 /// shares its name with a class and anonymous objects never clash. The project opens again

@@ -14,6 +14,8 @@
 //! types (AR-124). A multiplicity is typed (`1`, `0..1`, `*`, `1..*`, `2..5`) and refused with a
 //! reason when it does not read (owner decision).
 
+use std::collections::BTreeSet;
+
 use archforge_diagram::ProjectView;
 use archforge_engine::{CommandError, CommandSpec, Ctx, Facts, Params, Reason, always};
 use archforge_mof::{Obj, Store, TypeRef, Uuid, Value};
@@ -71,9 +73,13 @@ fn holds_built_ins(store: &Store, package: Obj) -> bool {
     crate::commands::primitive_types(store, package).into_iter().any(|t| is_built_in(store, t))
 }
 
-/// The first classifier `package` holds whose name is a built-in type's, whatever the case.
-fn reserved_held(store: &Store, package: Obj) -> Option<Obj> {
-    crate::commands::classifiers(store, package).into_iter().find(|c| BUILT_IN.iter().any(|b| b.eq_ignore_ascii_case(name_of(store, *c).trim())))
+/// The first classifier `package` holds, but for those `going`, whose name is a built-in type's,
+/// whatever the case.
+fn reserved_held(store: &Store, package: Obj, going: &BTreeSet<Obj>) -> Option<Obj> {
+    crate::commands::classifiers(store, package)
+        .into_iter()
+        .filter(|c| !going.contains(c))
+        .find(|c| BUILT_IN.iter().any(|b| archforge_mof::same_name(b, name_of(store, *c).trim())))
 }
 
 /// Why a classifier named `name` may not sit in `package`, when it may not: in the package Types
@@ -81,10 +87,19 @@ fn reserved_held(store: &Store, package: Obj) -> Option<Obj> {
 /// the first time one is used, so a type of the model's own never stands in for one. The refusal
 /// names the name and what may be done instead.
 pub(crate) fn reserved_problem(store: &Store, package: Obj, name: &str) -> Option<String> {
-    if name_of(store, package) != TYPES || types_package(store) != Some(package) {
+    if name_of(store, package) != TYPES {
         return None;
     }
-    let builtin = BUILT_IN.iter().find(|b| b.eq_ignore_ascii_case(name.trim()))?;
+    reserved_in(types_package(store), package, name)
+}
+
+/// [`reserved_problem`] with `types` as the package Types, which a removal under way may make
+/// another package than it is now.
+pub(crate) fn reserved_in(types: Option<Obj>, package: Obj, name: &str) -> Option<String> {
+    if types != Some(package) {
+        return None;
+    }
+    let builtin = BUILT_IN.iter().find(|b| archforge_mof::same_name(b, name.trim()))?;
     Some(format!(
         "{name} is the name of the built-in type {builtin}, kept for it in the package {TYPES}; name it otherwise or put it in another package"
     ))
@@ -99,7 +114,20 @@ pub(crate) fn reserved_problem(store: &Store, package: Obj, name: &str) -> Optio
 /// its reason typed ([`Reason::TypesPackageKept`], [`Reason::TypesPackageExists`],
 /// [`Reason::HoldsBuiltInName`]).
 pub(crate) fn types_problem(store: &Store, package: Obj, name: &str, parent: Option<Obj>, key: &str) -> Option<CommandError> {
-    let types = types_package(store);
+    types_problem_without(store, &BTreeSet::new(), package, name, parent, key)
+}
+
+/// [`types_problem`] of the model once `going` has gone: a package Types among it no longer is the
+/// package Types, and a classifier among it has no name.
+pub(crate) fn types_problem_without(
+    store: &Store,
+    going: &BTreeSet<Obj>,
+    package: Obj,
+    name: &str,
+    parent: Option<Obj>,
+    key: &str,
+) -> Option<CommandError> {
+    let types = types_package(store).filter(|t| !going.contains(t));
     let root_level = match crate::commands::root_package(store) {
         Some(root) => parent == Some(root),
         None => parent.is_none(),
@@ -124,7 +152,7 @@ pub(crate) fn types_problem(store: &Store, package: Obj, name: &str, parent: Opt
         );
         return Some(refuse(key, why).because(Reason::TypesPackageExists));
     }
-    reserved_held(store, package).map(|c| {
+    reserved_held(store, package, going).map(|c| {
         let held = name_of(store, c);
         let why = format!(
             "{} holds {} named {held}, {}, a built-in type's name; as the package {TYPES} it would be taken for the built-in type, so rename that first",
@@ -310,8 +338,9 @@ pub(crate) fn set_multiplicity(store: &mut Store, o: Obj, typed: &str, key: &str
 }
 
 /// The package Types ([`types_package`]), made directly under the root package when there is
-/// none. A package of the root named like it in another case would clash, so it is refused, naming
-/// it, rather than made beside it.
+/// none. What the root holds that a package named so would clash with ([`crate::names::clash`]: a
+/// package named like it in another case, or a profile, which is a package) is refused, naming it,
+/// rather than Types made beside it.
 fn ensure_types_package(store: &mut Store) -> Result<Obj, CommandError> {
     // Making the root takes in a Types an older project kept at the top level, so its types are
     // used again.
@@ -319,9 +348,10 @@ fn ensure_types_package(store: &mut Store) -> Result<Obj, CommandError> {
     if let Some(p) = types_package(store) {
         return Ok(p);
     }
-    if let Some(other) = crate::commands::subpackages(store, root).into_iter().find(|p| name_of(store, *p).eq_ignore_ascii_case(TYPES)) {
+    if let Some(other) = crate::names::clash(store, root, PACKAGE, TYPES, None) {
         return Err(CommandError::new(format!(
-            "the root package holds a package named {}, {}, where the package {TYPES} would be made for the built-in types; rename it first",
+            "the root package holds {} named {}, {}, where the package {TYPES} would be made for the built-in types; rename it first",
+            crate::commands::a_what(store, other),
             name_of(store, other),
             uuid_of(store, other)?
         )));
@@ -342,7 +372,7 @@ pub(crate) fn resolve_type(store: &mut Store, key: &str, value: &str, within: Op
     if value.is_empty() {
         return Ok(None);
     }
-    if let Some(builtin) = BUILT_IN.iter().find(|b| b.eq_ignore_ascii_case(value)) {
+    if let Some(builtin) = BUILT_IN.iter().find(|b| archforge_mof::same_name(b, value)) {
         let pkg = ensure_types_package(store).map_err(|e| refuse(key, e.message))?;
         let held = list(store, pkg, package::PACKAGED_ELEMENT)
             .into_iter()
@@ -350,7 +380,7 @@ pub(crate) fn resolve_type(store: &mut Store, key: &str, value: &str, within: Op
         if let Some(t) = held {
             return Ok(Some(t));
         }
-        if let Some(c) = crate::commands::classifiers(store, pkg).into_iter().find(|c| name_of(store, *c).eq_ignore_ascii_case(builtin)) {
+        if let Some(c) = crate::commands::classifiers(store, pkg).into_iter().find(|c| archforge_mof::same_name(&name_of(store, *c), builtin)) {
             return Err(refuse(
                 key,
                 format!(
@@ -452,7 +482,7 @@ pub fn end_role_clash(store: &Store, owner: Obj, name: &str) -> Option<Obj> {
     if name.is_empty() || store.class_of(owner).ok() != Some(crate::ASSOCIATION_CLASS) {
         return None;
     }
-    crate::figures::member_ends(store, owner)?.into_iter().find(|e| name_of(store, *e).to_lowercase() == name.to_lowercase())
+    crate::figures::member_ends(store, owner)?.into_iter().find(|e| archforge_mof::same_name(&name_of(store, *e), name))
 }
 
 /// The attribute of association class `owner` named `role`, whatever the case: an end of it may not
@@ -681,7 +711,7 @@ fn set_signature(store: &mut Store, owner: Obj, op: Obj, p: &Params) -> Result<(
         if let Some(problem) = archforge_core::skills::name_problem(&name, crate::commands::MAX_NAME) {
             return Err(refuse("parameters", format!("a parameter's name {problem}")).because(problem.reason));
         }
-        if names.iter().any(|n: &String| n.eq_ignore_ascii_case(&name)) {
+        if names.iter().any(|n: &String| archforge_mof::same_name(n, &name)) {
             return Err(refuse("parameters", format!("two parameters are named {name}")));
         }
         names.push(name.clone());

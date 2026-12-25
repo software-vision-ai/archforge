@@ -60,8 +60,13 @@ pub fn new_diagram_bound(
 /// element and kind other than `d`, in handle order, exactly those `diagram.remove` takes as its
 /// `replacement_diagram`; none for a diagram of no element.
 pub fn replacements(store: &Store, d: Obj) -> Vec<Obj> {
-    let of = |o: Obj| store.get(o, crate::diagram::KIND).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default();
     let Some(element) = store.get(d, crate::diagram::ELEMENT).ok().and_then(|v| v.as_ref()) else { return Vec::new() };
+    others_of(store, element, d)
+}
+
+/// The live diagrams of `element` that are of `d`'s kind and not `d`, in handle order.
+fn others_of(store: &Store, element: Obj, d: Obj) -> Vec<Obj> {
+    let of = |o: Obj| store.get(o, crate::diagram::KIND).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default();
     let kind = of(d);
     let mut found = crate::views_of(store, element).0;
     found.retain(|r| *r != d && store.is_alive(*r) && store.class_of(*r).ok() == Some(crate::DIAGRAM) && of(*r) == kind);
@@ -83,7 +88,8 @@ fn referring(store: &Store, target: Obj, prop: PropId) -> Vec<Obj> {
 /// Why the diagram `d` stays, as a refusal about `key`, while a binding of an element for which
 /// `going` is false names it as a default (AR-578): the diagram's own element's binding, whose
 /// default another diagram has to replace first, or another element's, which names it unsoundly
-/// ([`BindingFault::WrongOwner`]), which is named first; none when no such binding names it.
+/// ([`BindingFault::WrongOwner`]), which is named first; none when no such binding names it. An
+/// element without a diagram of that kind to choose is told to make one first (AR-1015).
 pub fn diagram_removal_problem(store: &Store, d: Obj, key: &str, going: impl Fn(Obj) -> bool) -> Option<CommandError> {
     let of = |o: Obj, prop: PropId| store.get(o, prop).ok().and_then(|v| v.as_ref());
     let element = of(d, crate::diagram::ELEMENT);
@@ -93,15 +99,21 @@ pub fn diagram_removal_problem(store: &Store, d: Obj, key: &str, going: impl Fn(
     let (binding, owner) = named.iter().find(|(_, o)| Some(*o) != element).or(named.first()).copied()?;
     let id = |o: Obj| store.uuid(o).map(|u| u.to_string()).unwrap_or_default();
     let (package, fault) = (name_or_id(store, owner), (element != Some(owner)).then_some(BindingFault::WrongOwner));
+    let own = !others_of(store, owner, d).is_empty();
     let message = match fault {
         None => format!("the diagram {} is the default diagram of {package}; choose another default diagram for it first", id(d)),
         Some(_) => format!(
-            "the default-diagram binding {} of {package} names the diagram {}, which is another element's; choose a diagram of its own as its default first",
+            "the default-diagram binding {} of {package} names the diagram {}, which is another element's; {}",
             id(binding),
-            id(d)
+            id(d),
+            if own {
+                "choose a diagram of its own as its default first"
+            } else {
+                "it has no diagram of its own to choose; make one for it with diagram.add first, then choose that one as its default with uml.package.default.set"
+            }
         ),
     };
-    Some(CommandError::about(key, message).because(Reason::DefaultDiagramOf { package: package.into(), fault }))
+    Some(CommandError::about(key, message).because(Reason::DefaultDiagramOf { package: package.into(), fault, own }))
 }
 
 /// Why removing the diagrams of `elements` (of each one itself; a caller lists what they hold

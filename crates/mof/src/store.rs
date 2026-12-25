@@ -6,15 +6,23 @@
 //! `remove_at`, `move_item`, `destroy`) checks what MOF demands, makes the raw ops that keep
 //! containment, opposites and subsets consistent, and is atomic: a refusal half way is taken back
 //! by the inverse ops, so a refused change changes nothing. While a recording is on, every raw op
-//! is kept; the engine takes them as the edit's delta.
+//! is kept; the engine takes them as the edit's delta, with what the edit did to the order of lists
+//! ([`crate::places`]), worked out at its end.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
 use std::sync::Arc;
 
+use crate::digest::Digest;
 use crate::id::Uuid;
 use crate::meta::{ClassId, DataKind, PropId, Property, TypeRef, Universe};
+use crate::names::name_key;
+use crate::places::{ListRules, Mark, Rank};
 use crate::value::{MAX_STRING, Value};
+
+mod placing;
+
+pub use placing::{Marked, Placing};
 
 /// The most live objects a store holds.
 pub const MAX_OBJECTS: usize = 10_000_000;
@@ -148,6 +156,7 @@ pub enum Op {
         prop: PropId,
         from: u32,
         to: u32,
+        value: Value,
     },
     /// A list put in another order of the same values, in one step.
     Reorder {
@@ -156,6 +165,9 @@ pub enum Op {
         old: Vec<Value>,
         new: Vec<Value>,
     },
+    /// What the ops before it did to ranks and marks, at the end of an edit that did anything to
+    /// them. It is no change of the model's content.
+    Placed(Arc<Placing>),
 }
 
 impl Op {
@@ -166,13 +178,14 @@ impl Op {
             Op::Set { obj, prop, old, new } => Op::Set { obj, prop, old: new, new: old },
             Op::Insert { obj, prop, index, value } => Op::Remove { obj, prop, index, value },
             Op::Remove { obj, prop, index, value } => Op::Insert { obj, prop, index, value },
-            Op::Move { obj, prop, from, to } => Op::Move { obj, prop, from: to, to: from },
+            Op::Move { obj, prop, from, to, value } => Op::Move { obj, prop, from: to, to: from, value },
             Op::Reorder { obj, prop, old, new } => Op::Reorder { obj, prop, old: new, new: old },
+            Op::Placed(placing) => Op::Placed(Arc::new(placing.inverse())),
         }
     }
 
-    /// The object the change is to.
-    pub fn obj(&self) -> Obj {
+    /// The object the change is to; none for what became of ranks and marks.
+    pub fn obj(&self) -> Option<Obj> {
         match self {
             Op::Create { obj, .. }
             | Op::Destroy { obj, .. }
@@ -180,7 +193,8 @@ impl Op {
             | Op::Insert { obj, .. }
             | Op::Remove { obj, .. }
             | Op::Move { obj, .. }
-            | Op::Reorder { obj, .. } => *obj,
+            | Op::Reorder { obj, .. } => Some(*obj),
+            Op::Placed(_) => None,
         }
     }
 
@@ -188,6 +202,7 @@ impl Op {
         let payload = match self {
             Op::Set { old, new, .. } => old.heap_bytes().saturating_add(new.heap_bytes()),
             Op::Insert { value, .. } | Op::Remove { value, .. } => value.heap_bytes(),
+            Op::Placed(placing) => placing.bytes(),
             _ => 0,
         };
         payload.saturating_add(48)
@@ -322,6 +337,9 @@ struct Registry {
     container: Vec<Option<(Obj, PropId)>>,
     uuid: Vec<Uuid>,
     alive: Vec<bool>,
+    /// Its rank in the list that holds it; none for one no list holds. One that is gone keeps the
+    /// rank it had, so that bringing it back brings back its place.
+    rank: Vec<Option<Rank>>,
 }
 
 pub struct Store {
@@ -336,7 +354,16 @@ pub struct Store {
     recording: Option<Vec<Op>>,
     ids: Box<dyn FnMut() -> Uuid + Send>,
     live: usize,
-    /// How many ops have been applied, rollbacks, undo and redo included.
+    /// What each list allows two branches to do ([`Store::with_rules`]).
+    rules: Arc<ListRules>,
+    /// The mark of every list that has one, and the tree's. One of an object that is gone stays, as
+    /// its rank does.
+    marks: HashMap<Marked, Mark>,
+    /// Whether changes are placed and marked: not while a model is built from its rows, which say
+    /// each place and mark themselves.
+    placing: bool,
+    /// How many ops have been applied, rollbacks, undo and redo included; ranks and marks are no
+    /// change here.
     changes: u64,
     /// Why the state is unknown, once a rollback failed.
     corrupt: Option<String>,
@@ -408,9 +435,19 @@ impl Store {
             recording: None,
             ids,
             live: 0,
+            rules: Arc::default(),
+            marks: HashMap::new(),
+            placing: true,
             changes: 0,
             corrupt: None,
         }
+    }
+
+    /// The store with `rules` for its lists, given before anything is in it. Without them it keeps the
+    /// order of its lists and marks nothing.
+    #[must_use]
+    pub fn with_rules(self, rules: Arc<ListRules>) -> Store {
+        Store { rules, ..self }
     }
 
     /// Every object as it is now, copied for building rows off this thread. The copy walks no
@@ -430,6 +467,9 @@ impl Store {
             // A frozen store makes no object, so it never asks for an id.
             ids: Box::new(|| Uuid([0; 16])),
             live: self.live,
+            rules: self.rules.clone(),
+            marks: self.marks.clone(),
+            placing: self.placing,
             changes: self.changes,
             corrupt: self.corrupt.clone(),
         })
@@ -497,6 +537,41 @@ impl Store {
     pub fn container(&self, obj: Obj) -> R<Option<(Obj, PropId)>> {
         self.check_alive(obj)?;
         Ok(self.reg.container.get(obj.0 as usize).copied().flatten())
+    }
+
+    /// The rules of the store's lists.
+    pub fn rules(&self) -> &Arc<ListRules> {
+        &self.rules
+    }
+
+    /// The rank of `obj` in the list that holds it ([`crate::places`]); none for an element no list
+    /// holds.
+    pub fn rank(&self, obj: Obj) -> Option<&Rank> {
+        self.reg.rank.get(obj.0 as usize)?.as_ref()
+    }
+
+    /// The mark of `of`; none for what never changed in a way that is marked.
+    pub fn mark(&self, of: Marked) -> Option<Mark> {
+        self.marks.get(&of).copied()
+    }
+
+    /// Every mark of a live object's list, and the tree's.
+    pub(crate) fn marks(&self) -> impl Iterator<Item = (Marked, Mark)> + '_ {
+        let there = |of: &Marked| if let Marked::List(obj, _) = of { self.is_alive(*obj) } else { true };
+        self.marks.iter().filter(move |(of, _)| there(of)).map(|(of, mark)| (*of, *mark))
+    }
+
+    /// Runs `f`, which says itself what becomes of ranks and marks ([`Store::placed`]).
+    pub(crate) fn unplaced<T>(&mut self, f: impl FnOnce(&mut Store) -> T) -> T {
+        let was = std::mem::replace(&mut self.placing, false);
+        let out = f(self);
+        self.placing = was;
+        out
+    }
+
+    /// Gives ranks and marks as `placing` says.
+    pub(crate) fn placed(&mut self, placing: Placing) -> R<()> {
+        self.perform(Op::Placed(Arc::new(placing)))
     }
 
     /// The object as the generated code sees it.
@@ -706,12 +781,12 @@ impl Store {
 
     /// The live objects whose name property `prop` is `name`, ignoring case, in handle order.
     pub fn by_name(&self, prop: PropId, name: &str) -> Vec<Obj> {
-        self.names.get(&(prop, name.to_lowercase())).map(|v| v.iter().copied().collect()).unwrap_or_default()
+        self.names.get(&(prop, name_key(name))).map(|v| v.iter().copied().collect()).unwrap_or_default()
     }
 
     /// The live objects whose name under `prop` starts with `prefix`, ignoring case.
     pub fn by_prefix(&self, prop: PropId, prefix: &str) -> Vec<Obj> {
-        let p = prefix.to_lowercase();
+        let p = name_key(prefix);
         self.names.range((prop, p.clone())..).take_while(|((q, n), _)| *q == prop && n.starts_with(&p)).flat_map(|(_, v)| v.iter().copied()).collect()
     }
 
@@ -737,7 +812,9 @@ impl Store {
             .fold(0usize, usize::saturating_add);
         self.slabs
             .bytes()
-            .saturating_add(self.reg.class.len().saturating_mul(41))
+            .saturating_add(self.reg.class.len().saturating_mul(41 + size_of::<Option<Rank>>()))
+            .saturating_add(self.reg.rank.iter().flatten().map(Rank::heap_bytes).fold(0usize, usize::saturating_add))
+            .saturating_add(self.marks.len().saturating_mul(size_of::<(Marked, Mark)>()))
             .saturating_add(self.by_uuid.len().saturating_mul(40))
             .saturating_add(self.refs.len().saturating_mul(16))
             .saturating_add(names)
@@ -775,8 +852,9 @@ impl Store {
                 }
             }
         }
-        if temporary {
-            self.recording = None;
+        if temporary && let Some(mut ops) = self.recording.take() {
+            // A change outside a recording is an edit of its own.
+            self.place_all(&mut ops);
         }
         result
     }
@@ -820,6 +898,19 @@ impl Store {
             st.perform(Op::Create { obj, class, uuid })?;
             Ok(obj)
         })
+    }
+
+    /// A new object of `class` that `step` makes, under an id fixed by it: the step's word and what it
+    /// acts on. Two branches of a project that take the same step then make the same object, and one
+    /// that takes it again, once what it made is gone, makes it again under its id. Where a live object
+    /// has that id, as what an earlier step made and a later one turned into something else, the id is
+    /// the next one of a row fixed by the step.
+    pub fn create_once(&mut self, class: ClassId, step: Digest) -> R<Obj> {
+        let mut step = step;
+        while self.by_uuid(step.element()).is_some() {
+            step = step.with(b"again");
+        }
+        self.create_with_uuid(class, step.element())
     }
 
     /// Sets a single-valued property, keeping containment and the opposite consistent.
@@ -1083,7 +1174,9 @@ impl Store {
         if from == to {
             return Ok(());
         }
-        self.atomic(|st| st.perform(Op::Move { obj, prop, from, to }))
+        let value =
+            self.slice(obj, prop)?.get(from as usize).cloned().ok_or(Invalid::IndexOutOfRange { prop: self.pname(prop), index: from, len })?;
+        self.atomic(|st| st.perform(Op::Move { obj, prop, from, to, value }))
     }
 
     /// Puts the list in the order of `order`, which holds the same values, each as often, in one
@@ -1374,7 +1467,7 @@ impl Store {
             if let (Some(np), Ok(Some((c, _)))) = (info.name_prop, self.container(obj))
                 && let Some(Value::Str(name)) = r.get(np)
                 && !name.is_empty()
-                && let Some(other) = names.insert((c, np, k, name.to_lowercase()), obj)
+                && let Some(other) = names.insert((c, np, k, name_key(&name)), obj)
             {
                 return Some(Problem::DuplicateName { obj, other, name: name.to_string() });
             }
@@ -1427,10 +1520,13 @@ impl Store {
         }
     }
 
-    /// Applies one op if it fits the state ([`Store::apply_op`]), counting it among the changes.
+    /// Applies one op if it fits the state ([`Store::apply_op`]), counting it among the changes when
+    /// it is one of the content.
     fn apply_raw(&mut self, op: &Op) -> R<()> {
         self.apply_op(op)?;
-        self.changes = self.changes.wrapping_add(1);
+        if !matches!(op, Op::Placed(_)) {
+            self.changes = self.changes.wrapping_add(1);
+        }
         Ok(())
     }
 
@@ -1447,6 +1543,7 @@ impl Store {
                     self.reg.container.push(None);
                     self.reg.uuid.push(*uuid);
                     self.reg.alive.push(true);
+                    self.reg.rank.push(None);
                     self.by_uuid.insert(*uuid, *obj);
                 } else {
                     let fits = i < n && !self.reg.alive[i] && self.reg.class[i] == *class && self.reg.uuid[i] == *uuid;
@@ -1510,12 +1607,12 @@ impl Store {
                 self.index_value(*obj, &p, *prop, value, false);
                 Ok(())
             }
-            Op::Move { obj, prop, from, to } => {
+            Op::Move { obj, prop, from, to, value } => {
                 self.check_alive(*obj)?;
                 let name = self.pname(*prop);
                 let l = self.reflect_mut(*obj)?.list_mut(*prop).ok_or_else(|| Invalid::NoFit(format!("{name} is not a list")))?;
-                if *from as usize >= l.len() || *to as usize >= l.len() {
-                    return Err(Invalid::NoFit(format!("{name} has no places {from} and {to}")));
+                if l.get(*from as usize) != Some(value) || *to as usize >= l.len() {
+                    return Err(Invalid::NoFit(format!("{name} does not hold {value} at {from}, or has no place {to}")));
                 }
                 let v = l.remove(*from as usize);
                 l.insert(*to as usize, v);
@@ -1529,6 +1626,28 @@ impl Store {
                     return Err(Invalid::NoFit(format!("{name} does not hold the values it is reordered from")));
                 }
                 l.clone_from(new);
+                Ok(())
+            }
+            Op::Placed(placing) => {
+                for (obj, old, _) in &placing.ranks {
+                    if self.reg.rank.get(obj.0 as usize).ok_or(Invalid::NoSuchObject(*obj))? != old {
+                        return Err(Invalid::NoFit(format!("{obj} is not ranked {old:?}")));
+                    }
+                }
+                if let Some((of, ..)) = placing.marks.iter().find(|(of, old, _)| self.mark(*of) != *old) {
+                    return Err(Invalid::NoFit(format!("{of:?} has another mark")));
+                }
+                for (obj, _, new) in &placing.ranks {
+                    if let Some(rank) = self.reg.rank.get_mut(obj.0 as usize) {
+                        rank.clone_from(new);
+                    }
+                }
+                for (of, _, new) in &placing.marks {
+                    match new {
+                        Some(mark) => _ = self.marks.insert(*of, *mark),
+                        None => _ = self.marks.remove(of),
+                    }
+                }
                 Ok(())
             }
         }
@@ -1554,7 +1673,7 @@ impl Store {
                 }
             }
             Value::Str(s) if p.is_name => {
-                let key = (prop, s.to_lowercase());
+                let key = (prop, name_key(s));
                 if add {
                     self.names.entry(key).or_default().insert(obj);
                 } else if let Some(v) = self.names.get_mut(&key) {
@@ -1640,17 +1759,19 @@ impl Store {
 }
 
 /// The ops with pairs that cancel removed: a Set back to its old value, a Create then Destroy,
-/// an Insert then its Remove, a Move and back.
+/// an Insert then its Remove or the other way round, a Move and back. What became of ranks and marks is
+/// left out.
 fn normalize(ops: &[Op]) -> Vec<Op> {
     let mut out: Vec<Op> = Vec::with_capacity(ops.len());
-    for op in ops {
+    for op in ops.iter().filter(|op| !matches!(op, Op::Placed(_))) {
         let cancels = match (out.last(), op) {
             (Some(Op::Set { obj: a, prop: p, old, .. }), Op::Set { obj: b, prop: q, new, .. }) => a == b && p == q && old == new,
             (Some(Op::Create { obj: a, .. }), Op::Destroy { obj: b, .. }) => a == b,
-            (Some(Op::Insert { obj: a, prop: p, index: i, value: v }), Op::Remove { obj: b, prop: q, index: j, value: w }) => {
+            (Some(Op::Insert { obj: a, prop: p, index: i, value: v }), Op::Remove { obj: b, prop: q, index: j, value: w })
+            | (Some(Op::Remove { obj: a, prop: p, index: i, value: v }), Op::Insert { obj: b, prop: q, index: j, value: w }) => {
                 a == b && p == q && i == j && v == w
             }
-            (Some(Op::Move { obj: a, prop: p, from, to }), Op::Move { obj: b, prop: q, from: f2, to: t2 }) => {
+            (Some(Op::Move { obj: a, prop: p, from, to, .. }), Op::Move { obj: b, prop: q, from: f2, to: t2, .. }) => {
                 a == b && p == q && from == t2 && to == f2
             }
             _ => false,
@@ -1673,6 +1794,32 @@ fn normalize(ops: &[Op]) -> Vec<Op> {
     out
 }
 
+/// Whether `ops` only set values and move entries within their lists, in whatever order, and leave each
+/// value and each list as it was: several elements dragged out and back, an entry moved by way of
+/// other places to its first.
+fn all_back(ops: &[Op]) -> bool {
+    let mut slots: HashMap<(Obj, PropId), (&Value, &Value)> = HashMap::new();
+    // Of each list the places the moves reach, each with the one its entry began at.
+    let mut lists: HashMap<(Obj, PropId), Vec<usize>> = HashMap::new();
+    for op in ops {
+        match op {
+            Op::Placed(_) => {}
+            Op::Set { obj, prop, old, new } => {
+                slots.entry((*obj, *prop)).and_modify(|(_, last)| *last = new).or_insert((old, new));
+            }
+            Op::Move { obj, prop, from, to, .. } => {
+                let places = lists.entry((*obj, *prop)).or_default();
+                let (from, to) = (*from as usize, *to as usize);
+                places.extend(places.len()..=from.max(to));
+                let entry = places.remove(from);
+                places.insert(to, entry);
+            }
+            _ => return false,
+        }
+    }
+    slots.values().all(|(first, last)| first == last) && lists.values().all(|places| places.iter().enumerate().all(|(at, first)| at == *first))
+}
+
 impl archforge_engine::Document for Store {
     type Delta = Delta;
 
@@ -1681,7 +1828,8 @@ impl archforge_engine::Document for Store {
     }
 
     fn end(&mut self) -> Option<Delta> {
-        let ops = self.recording.take()?;
+        let mut ops = self.recording.take()?;
+        self.place_all(&mut ops);
         if ops.is_empty() { None } else { Some(Delta(ops)) }
     }
 
@@ -1702,10 +1850,14 @@ impl archforge_engine::Document for Store {
     }
 
     fn is_empty(delta: &Delta) -> bool {
-        normalize(&delta.0).is_empty()
+        normalize(&delta.0).is_empty() || all_back(&delta.0)
     }
 
     fn weight(delta: &Delta) -> usize {
         delta.0.iter().map(Op::bytes).fold(0usize, usize::saturating_add)
+    }
+
+    fn may_keep(&self, delta: &Delta) -> Result<(), archforge_engine::CommandError> {
+        crate::rows::check_nesting_kept(self, delta)
     }
 }

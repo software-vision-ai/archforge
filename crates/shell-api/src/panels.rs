@@ -52,6 +52,18 @@ pub struct State {
     pub name: Option<NameEdit>,
     /// The select menu that is open.
     pub menu: Option<MenuId>,
+    /// Whether a menu was open as the frame began, whatever the frame's keys did to it since
+    /// ([`State::begin_frame`]).
+    pub menu_at_start: bool,
+    /// The menu that was still open when an editor asked for an Escape: once the frame is over it is
+    /// closed, or drawn nowhere ([`State::begin_frame`]).
+    pub menu_unanswered: Option<MenuId>,
+    /// Whether something else than an editor of the panels took this frame's Escape, as what took it
+    /// says.
+    pub escape_elsewhere: bool,
+    /// Whether something else than the panels was open as the frame began that a key is for before
+    /// it is for an editor of theirs: a menu of the canvas or of an explorer, a name being typed there.
+    pub open_elsewhere: bool,
     /// How far the open menu's rows are scrolled, by the menu's id: a menu longer than the window
     /// has room for scrolls within it.
     pub menu_scroll: Option<(String, f32)>,
@@ -155,7 +167,7 @@ pub fn refusal(uis: &[&'static dyn NotationUi], e: &archforge_engine::EngineErro
 }
 
 /// A typed refusal in the user's words: the shell's own, which the engine, the diagrams or both
-/// notations give (a name or a text refused, an id of no element or none given, an item's key no
+/// notations give (a name or a text refused, elements nested too deep, an id of no element or none given, an item's key no
 /// list takes, an expression or a description refused, a coordinate, a default that is none of an
 /// enumeration's literals), then the one notation of `uis` whose commands give it
 /// ([`NotationUi::said`]); none for a reason or a kind of
@@ -169,6 +181,9 @@ pub fn said(uis: &[&'static dyn NotationUi], reason: &archforge_engine::Reason) 
         Reason::TooLong { max } => fmt(&tr("It can't be longer than {max} characters."), &[("max", &max.to_string())]),
         Reason::ControlCharacter => tr("It can't hold a control or hidden character."),
         Reason::EdgeSpace => tr("It can't start or end with a space."),
+        Reason::TooDeep { kind: archforge_mof::rows::NESTED, max } => {
+            fmt(&tr("Elements nest at most {max} levels deep."), &[("max", &max.to_string())])
+        }
         Reason::IdEmpty { kind: archforge_diagram::project::ELEMENT } => tr("No element is given. Give its id."),
         Reason::NoElement { id } => fmt(&tr("There is no element with the id {id}."), &[("id", id)]),
         Reason::UnknownKey { key, takes } => {
@@ -396,6 +411,47 @@ impl egui::Plugin for KeysAtStart {
 pub fn keys_at_start(ui: &egui::Ui) -> Option<egui::Id> {
     ui.ctx().add_plugin(KeysAtStart);
     ui.data(|d| d.get_temp::<Option<egui::Id>>(widgets::egui_id("archforge.keys-at-start"))).flatten()
+}
+
+impl State {
+    /// Notes, before anything of the frame is drawn, whether a menu is open, which takes Escape before
+    /// an editor of the panels does ([`escape_gives_up`]). A menu that the last frame's Escape did not
+    /// close is drawn nowhere, as its editor went without it, and ends here.
+    pub fn begin_frame(&mut self) {
+        if self.menu_unanswered.take().is_some_and(|menu| self.menu == Some(menu)) {
+            self.menu = None;
+        }
+        self.menu_at_start = self.menu.is_some();
+        self.escape_elsewhere = false;
+        self.open_elsewhere = false;
+    }
+}
+
+/// Whether Escape gives up the editor that drew its controls since `own`, what
+/// [`widgets::Registry::drawn`] said before the first of them, so its draft goes. It does while one of
+/// them holds the keyboard, or nothing does; a menu that is open, or was as the frame began, and
+/// whatever else of the window took the key come first, and another field keeps its own.
+/// The key is taken, so of two editors that are open one press gives up one, and a key held down
+/// gives up nothing after what it was pressed for. Asked once the editor is drawn.
+pub fn escape_gives_up(cx: &mut Ctx, ui: &egui::Ui, own: usize) -> bool {
+    // Asked on every frame, for the recorder to be there when the key comes.
+    let held = keys_at_start(ui);
+    let pressed: Vec<egui::Modifiers> = ui.input(|i| {
+        let escape = |e: &egui::Event| match e {
+            egui::Event::Key { key: egui::Key::Escape, pressed: true, repeat: false, modifiers, .. } => Some(*modifiers),
+            _ => None,
+        };
+        i.events.iter().filter_map(escape).collect()
+    });
+    if pressed.is_empty() {
+        return false;
+    }
+    // A menu acts on the key pressed alone, and stays open on another chord.
+    if pressed.iter().any(|held| held.is_none()) {
+        cx.panels.menu_unanswered = cx.panels.menu;
+    }
+    let free = !cx.panels.escape_elsewhere && cx.panels.menu.is_none() && !cx.panels.menu_at_start;
+    free && held.is_none_or(|id| cx.registry.drew_since(own, id)) && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
 }
 
 /// [`text_field_cx`], saying what it asked for. One that commits on blur is written in place, as in
@@ -1095,7 +1151,7 @@ pub fn menu_headed_cx(
             if let Some(why) = head.refusal {
                 both = fmt(&tr("{name} · {where}"), &[("name", &both), ("where", why)]);
             }
-            let _ = ui.interact(m, widgets::egui_id(head.line_id), Sense::hover()).accessible_name(both);
+            widgets::name_text(ui.interact(m, widgets::egui_id(head.line_id), Sense::hover()), &both);
             return menu_body(cx, ui, p, &[m], m, id, rows);
         }
         let room = (width - 32.0).max(0.0);
@@ -1338,15 +1394,11 @@ fn menu_body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, inside: &[Rect], r: Rect,
         widgets::record_visible(ui, cx.registry, &format!("{id}.{place}"), "menu-item", row.intersect(rows));
         // A row that is off is muted, said off and picked by nothing.
         let resp = ui.interact(row.intersect(rows), menu_row_id(id, key, nth), if off { egui::Sense::hover() } else { egui::Sense::click() });
-        let resp = if off {
-            ui.ctx().accesskit_node_builder(resp.id, |node| node.set_disabled());
-            resp
-        } else {
-            resp.on_hover_cursor(egui::CursorIcon::PointingHand)
-        };
+        let resp = if off { resp } else { resp.on_hover_cursor(egui::CursorIcon::PointingHand) };
         let mark = marks.get(i).and_then(Option::as_ref);
         let said = note.into_iter().chain(mark).fold(item.clone(), |said, more| fmt(&tr("{name} · {where}"), &[("name", &said), ("where", more)]));
-        let resp = resp.accessible_name(said);
+        let resp = widgets::name_control(resp, &said, off.then_some(""));
+        ui.ctx().accesskit_node_builder(resp.id, |node| node.set_role(egui::accesskit::Role::MenuItem));
         let ticked = current == Some(i);
         if !off && (resp.hovered() || reached == Some(i)) {
             paint.rect_filled(row, 5.0, p.page);
@@ -1431,6 +1483,14 @@ pub fn control_cx(cx: &mut Ctx, ui: &egui::Ui, id: &str, kind: &'static str, rec
     if live { resp.on_hover_cursor(egui::CursorIcon::PointingHand) } else { resp.on_hover_text(off_words_cx(&cx.cx_ref())) }
 }
 
+/// [`control_cx`] under the accessible name `name`; one that is off says so to a screen reader, in the
+/// words its hover shows.
+pub fn named_control_cx(cx: &mut Ctx, ui: &egui::Ui, id: &str, kind: &'static str, rect: Rect, live: bool, name: &str) -> egui::Response {
+    let resp = control_cx(cx, ui, id, kind, rect, live);
+    let off = (!live).then(|| off_words_cx(&cx.cx_ref()));
+    widgets::name_control(resp, name, off.as_deref())
+}
+
 /// What a control that is off says.
 pub fn off_words_cx(cx: &CtxRef) -> String {
     if cx.looking_only { tr("Read only while viewing a version") } else { tr("Not available yet") }
@@ -1457,7 +1517,12 @@ pub fn check_mixed_cx(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, at: egui::Pos2, 
     }
     let g = ux::text(paint, at + vec2(24.0, -1.0), label, types::SMALL, p.text, None);
     let hit = Rect::from_min_max(b.min, pos2(g.right(), b.bottom()));
-    if control_cx(cx, ui, id, "check", hit, true).accessible_name(label).clicked() {
+    let resp = control_cx(cx, ui, id, "check", hit, true).accessible_name(label);
+    widgets::say_on(&resp, *on);
+    if mixed {
+        ui.ctx().accesskit_node_builder(resp.id, |node| node.set_toggled(egui::accesskit::Toggled::Mixed));
+    }
+    if resp.clicked() {
         *on = mixed || !*on;
     }
     g.right() + 20.0
@@ -1496,7 +1561,7 @@ pub fn ghost_button_cx(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, at: egui::Pos2,
     let b = Rect::from_min_size(at, vec2(6.0 + 14.0 + 7.0 + g.size().x + 8.0, 24.0));
     ux::icon_in(paint, Rect::from_min_size(b.min + vec2(6.0, 5.0), Vec2::splat(14.0)), icon, p.text);
     paint.galley(b.min + vec2(27.0, 2.5), g, p.text.into());
-    let resp = control_cx(cx, ui, id, "button", b, true);
+    let resp = control_cx(cx, ui, id, "button", b, true).accessible_name(label);
     if resp.hovered() {
         paint.rect_stroke(b, 6.0, Stroke::new(1.0, p.border), StrokeKind::Inside);
     }
@@ -1542,7 +1607,7 @@ pub fn button_in(
     if let Some(h) = hover {
         resp = resp.on_hover_text(h);
     }
-    let _ = resp.clone().accessible_name(label);
+    let resp = widgets::name_control(resp, label, (!live).then(|| hover.unwrap_or_default()));
     let (fill, edge, ink) = match look {
         Look::Primary if live => (if resp.hovered() { p.accent_fill.gamma_multiply(0.9) } else { p.accent_fill }, None, p.on_accent),
         Look::Primary => (p.accent_fill.gamma_multiply(0.45), None, p.on_accent),
@@ -1636,6 +1701,8 @@ pub fn problems_list_cx(
         let row = Rect::from_min_size(pos2(r.left() + PAD, y), vec2(width, (said.size().y + 11.0).max(28.0)));
         let live = element.is_some() && *element != own;
         let resp = control_cx(cx, ui, &format!("{stem}.{i}"), "row", row, live);
+        // A problem of the element itself leads nowhere, so it is read as a text.
+        let resp = if live { resp.accessible_name(text.as_str()) } else { widgets::name_text(resp, text) };
         if resp.hovered() && live {
             paint.rect_filled(row, 6.0, p.page);
         }

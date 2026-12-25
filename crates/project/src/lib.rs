@@ -18,12 +18,17 @@ mod chat;
 mod creation;
 mod description;
 mod error;
+mod held;
+mod judge;
 mod model;
 mod saving;
 mod sessions;
 mod time;
 mod versions;
+mod work;
+mod writing;
 
+use std::fs::Metadata;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -45,6 +50,9 @@ pub use chat::{
 pub use creation::{CreationRecovery, RecordDamage, RecoveryStep};
 pub use description::{DESCRIPTION_CHARS, DescriptionProblem, check_description};
 pub use error::Error;
+pub use judge::Looked;
+#[cfg(feature = "testing")]
+pub use judge::faults::{JudgingFault, fail_judging, judging_goes_well};
 pub use model::{EARLIER_MODELS, MOST_UNKNOWN_KINDS, ModelSchema};
 pub use saving::{AfterFailure, Author, SaveFailure, Saved, is_version, shown_author};
 pub use time::timestamp;
@@ -64,6 +72,8 @@ pub const MARKER: &str = ".creating";
 const MAX_ROWS: usize = 1000;
 const MAX_KEY: usize = 64;
 const MAX_VALUE: usize = 1024;
+/// The columns of the settings, the first the key. [`MAX_KEY`] and [`MAX_VALUE`] are their lengths.
+pub(crate) const SETTINGS_COLUMNS: [(&str, &str); 2] = [("key", "VARCHAR(64) NOT NULL"), ("value", "VARCHAR(1024) NOT NULL")];
 /// The author of the creation commit.
 pub(crate) const AUTHOR: &str = "Archforge <archforge@localhost>";
 
@@ -414,7 +424,7 @@ fn build(
     let sql = |what: &'static str| move |e| Error::Sql { what, source: e };
     c.query_drop(format!("CREATE DATABASE `{DATABASE}`")).map_err(sql("cannot create the project database"))?;
     c.query_drop(format!("USE `{DATABASE}`")).map_err(sql("cannot use the project database"))?;
-    c.query_drop(format!("CREATE TABLE settings (`key` VARCHAR({MAX_KEY}) PRIMARY KEY, `value` VARCHAR({MAX_VALUE}) NOT NULL)"))
+    c.query_drop(format!("CREATE TABLE settings ({})", model::keyed(&SETTINGS_COLUMNS, 1).join(", ")))
         .map_err(sql("cannot create the settings table"))?;
     let format = FORMAT.to_string();
     let rows = [("format", format.as_str()), ("name", name), ("created_by", created_by), ("created_at", now)];
@@ -532,8 +542,21 @@ fn private(_path: &Path) -> Result<(), Error> {
     Ok(())
 }
 
-/// The project folder's own `.dolt` may hold only the lock a server leaves; anything else, such as
-/// a `config.json` with server settings, is refused, as is a `.dolt` that is a link or a file.
+/// The project folder's own `.dolt` may hold only what Dolt's server leaves there. Anything else,
+/// such as a `config.json` with server settings, is refused, as is a `.dolt` that is a link or a
+/// file. Each entry must be a plain file, except the folder `tmp`:
+///
+/// - `sql-server.info`, the server's lock, and `sql-server.info-<number>`, the lock as Dolt writes
+///   it before giving it its name, which stays when the server is killed in between.
+/// - `tmp`. Dolt makes it at its first write, to try whether it can move a file there from the
+///   system's temporary folder. Where it cannot, since that folder is on another disk, it keeps its
+///   temporary files in `tmp` and never removes the folder. Where it can, it removes the folder
+///   again, unless it is killed just then.
+/// - `tmp/testfile`, the file it tries the move with, always empty.
+/// - `tmp/buffered_file_byte_sink_<number>`, from a garbage collection, and
+///   `tmp/key_file_<number>`, from sorting a large index, when the server is killed inside one.
+///
+/// Measured with dolt 2.9.0; its source gives the same names from 2.6.0 on.
 fn own_dot_dolt(path: &Path) -> Result<(), Error> {
     let dot = path.join(".dolt");
     let foreign = |entry: String| Error::Foreign { path: path.to_path_buf(), entry };
@@ -545,16 +568,51 @@ fn own_dot_dolt(path: &Path) -> Result<(), Error> {
     if !meta.is_dir() || meta.file_type().is_symlink() {
         return Err(foreign(".dolt is not a folder".into()));
     }
-    let entries = std::fs::read_dir(&dot).map_err(|e| Error::io("cannot read", &dot, e))?;
-    for e in entries {
-        let e = e.map_err(|e| Error::io("cannot read", &dot, e))?;
-        let name = e.file_name().to_string_lossy().into_owned();
-        let plain = std::fs::symlink_metadata(e.path()).is_ok_and(|m| m.is_file());
-        if name != "sql-server.info" || !plain {
-            return Err(foreign(format!(".dolt/{name}")));
-        }
+    let left = |name: &str, meta: &Metadata| match name {
+        "tmp" => meta.is_dir(),
+        "sql-server.info" => meta.is_file(),
+        _ => meta.is_file() && numbered(name, "sql-server.info-"),
+    };
+    if let Some(name) = stranger(&dot, left)? {
+        return Err(foreign(format!(".dolt/{name}")));
+    }
+    let left = |name: &str, meta: &Metadata| match name {
+        "testfile" => meta.is_file() && meta.len() == 0,
+        _ => meta.is_file() && (numbered(name, "buffered_file_byte_sink_") || numbered(name, "key_file_")),
+    };
+    if let Some(name) = stranger(&dot.join("tmp"), left)? {
+        return Err(foreign(format!(".dolt/tmp/{name}")));
     }
     Ok(())
+}
+
+/// Whether `name` is `prefix` and a number as Dolt puts one behind it (Go's `os.CreateTemp`): any
+/// `u32`, in decimal, with no sign and no leading zero.
+fn numbered(name: &str, prefix: &str) -> bool {
+    name.strip_prefix(prefix).is_some_and(|number| number.parse::<u32>().is_ok_and(|n| n.to_string() == number))
+}
+
+/// The first entry of `folder` that is not `known` by its name and by what it is itself, a link
+/// not followed. What is gone by the time it is read is no stranger, the folder included: a server
+/// left by a crash may be stopping just then.
+fn stranger(folder: &Path, known: impl Fn(&str, &Metadata) -> bool) -> Result<Option<String>, Error> {
+    let gone = |e: &std::io::Error| e.kind() == std::io::ErrorKind::NotFound;
+    let entries = match std::fs::read_dir(folder) {
+        Ok(entries) => entries,
+        Err(e) if gone(&e) => return Ok(None),
+        Err(e) => return Err(Error::io("cannot read", folder, e)),
+    };
+    for entry in entries {
+        let entry = entry.map_err(|e| Error::io("cannot read", folder, e))?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        match entry.metadata() {
+            Ok(meta) if known(&name, &meta) => {}
+            Err(e) if gone(&e) => {}
+            Ok(_) => return Ok(Some(name)),
+            Err(e) => return Err(Error::io("cannot read", entry.path(), e)),
+        }
+    }
+    Ok(None)
 }
 
 #[cfg(test)]

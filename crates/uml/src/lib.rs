@@ -63,6 +63,7 @@ macro_rules! cmd {
 
 pub mod applications;
 pub mod bindings;
+pub mod claims;
 pub mod commands;
 pub mod constraints;
 pub mod convert;
@@ -78,6 +79,7 @@ pub mod import_findings;
 pub mod imports;
 pub mod limits;
 pub mod links;
+pub mod lists;
 pub mod matches;
 pub mod members;
 pub mod merge;

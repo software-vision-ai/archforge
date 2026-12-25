@@ -16,6 +16,7 @@ use crate::ux::{self, Palette, icons, types};
 use archforge_shell_api::cx::Ctx;
 use archforge_shell_api::i18n::{fmt, tr};
 use archforge_shell_api::panels::{FIELD, PAD, check_cx, control_cx, menu_cx, run_cx, section_cx, select_field_cx};
+use archforge_shell_api::widgets;
 
 /// The mappings as the select offers them: the engine's word and the label.
 pub(crate) const MAPPINGS: [(archforge_er::SubtypeMapping, &str); 3] = [
@@ -137,7 +138,8 @@ pub(crate) fn subtypes_section(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: 
     let mut open: Option<Uuid> = None;
     for row in &list {
         let rect = Rect::from_min_size(pos2(r.left() + PAD, y), vec2(width, 44.0));
-        let resp = control_cx(cx, ui, &format!("workspace.properties.subtype.row.{}", row.generalization), "row", rect, true);
+        let resp = control_cx(cx, ui, &format!("workspace.properties.subtype.row.{}", row.generalization), "row", rect, true)
+            .accessible_name(widgets::row_name([row.name.as_str(), &row.detail]));
         if resp.hovered() {
             paint.rect_filled(rect, 6.0, p.page);
         }

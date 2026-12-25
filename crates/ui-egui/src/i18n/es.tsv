@@ -125,6 +125,9 @@ str		Skill	Habilidad
 str		Nothing matches the filter	Nada coincide con el filtro
 str		Expand all	Expandir todo
 str		Collapse all	Contraer todo
+str		Expand {name}	Expandir {name}
+str		Collapse {name}	Contraer {name}
+str		Drag {name}	Arrastrar {name}
 str		Delete {name} from the model?	¿Eliminar {name} del modelo?
 str		Narrow the filter to see more	Acote el filtro para ver más
 str		No free name is left	No queda ningún nombre libre
@@ -876,6 +879,8 @@ str		Route around tables	Rodear las tablas
 str		Diagram · its lines	Diagrama · sus líneas
 str		Diagram default	Predeterminado del diagrama
 str		Your own colour	Tu propio color
+str		Saturation and brightness	Saturación y brillo
+str		Hue	Tono
 str		Colour code	Código de color
 str		Use diagram defaults	Usar los valores del diagrama
 str		Show line colours	Mostrar colores de línea
@@ -938,7 +943,7 @@ str		The folder cannot hold projects.	La carpeta no puede contener proyectos.
 str		The folder picker could not open.	No se pudo abrir el selector de carpetas.
 str		Archforge cannot find Dolt, which keeps its projects.	Archforge no encuentra Dolt, que guarda sus proyectos.
 str		Install Dolt to keep your projects	Instale Dolt para guardar sus proyectos
-str		Archforge keeps every project in a Dolt database, and finds no Dolt 2.6 or later on this computer.	Archforge guarda cada proyecto en una base de datos Dolt y no encuentra Dolt 2.6 o posterior en este ordenador.
+str		Archforge keeps every project in a Dolt database, and finds no Dolt 2.9 or later on this computer.	Archforge guarda cada proyecto en una base de datos Dolt y no encuentra Dolt 2.9 o posterior en este ordenador.
 str		Install Dolt	Instalar Dolt
 str		Look again	Buscar de nuevo
 str		The project could not be created.	No se pudo crear el proyecto.

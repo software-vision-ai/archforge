@@ -2,7 +2,7 @@
 //! answered, listed and loaded; kept through closing, Save and Don't save; the format raised with
 //! the first conversation and only then; deleted; their change links moved by undo, redo and Don't
 //! save; their limits; a kept key refused; a deleted element's anchor kept; damaged chat tables
-//! refused without blocking the model. Needs dolt 2.6 or later.
+//! refused without blocking the model. Needs dolt 2.9 or later.
 #![cfg(unix)]
 #![allow(clippy::unwrap_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
@@ -37,7 +37,7 @@ impl Env {
             std::fs::create_dir_all(d).unwrap();
         }
         let home = Home::prepare(&base.join("home")).unwrap();
-        let dolt = Dolt::find(&home).unwrap_or_else(|e| panic!("these tests need dolt 2.6 or later on the PATH or in ARCHFORGE_DOLT: {e}"));
+        let dolt = Dolt::find(&home).unwrap_or_else(|e| panic!("these tests need dolt 2.9 or later on the PATH or in ARCHFORGE_DOLT: {e}"));
         Env { base, run_root, dolt }
     }
 
@@ -99,7 +99,8 @@ fn at(n: u64) -> String {
 fn schema() -> ModelSchema {
     let universe = archforge_notations::fake::NOTATIONS.store(ids(0)).unwrap().universe().clone();
     let (tables, junctions) = archforge_notations::fake::NOTATIONS.storage();
-    ModelSchema::new(&universe, tables, junctions).unwrap()
+    ModelSchema::new(&universe, tables, junctions, &archforge_notations::fake::NOTATIONS.claims(), &archforge_notations::fake::NOTATIONS.list_rules())
+        .unwrap()
 }
 
 /// A new project's session on the fake notation.
@@ -1208,7 +1209,16 @@ fn a_model_table_may_not_take_a_conversations_name() {
     let universe = archforge_notations::fake::NOTATIONS.store(ids(0)).unwrap().universe().clone();
     let (mut tables, junctions) = archforge_notations::fake::NOTATIONS.storage();
     tables[0].name = "chat_note";
-    assert!(ModelSchema::new(&universe, tables, junctions).is_err_and(|e| e.contains("chat_note")));
+    assert!(
+        ModelSchema::new(
+            &universe,
+            tables,
+            junctions,
+            &archforge_notations::fake::NOTATIONS.claims(),
+            &archforge_notations::fake::NOTATIONS.list_rules()
+        )
+        .is_err_and(|e| e.contains("chat_note"))
+    );
 }
 
 #[test]

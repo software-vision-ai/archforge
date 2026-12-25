@@ -199,7 +199,8 @@ fn an_engine_refusal_is_said_in_the_chosen_language() {
         assert_eq!(stale(None), none, "{theme:?}");
         use archforge_engine::BindingFault::{DeadTarget, Duplicate, Missing, WrongKind, WrongOwner};
         let unsound = [Missing, Duplicate, DeadTarget, WrongKind, WrongOwner].map(|fault| {
-            let error = archforge_engine::CommandError::about("package", "unsound").because(archforge_engine::Reason::InvalidBinding(fault));
+            let error =
+                archforge_engine::CommandError::about("package", "unsound").because(archforge_engine::Reason::InvalidBinding { fault, own: true });
             archforge_shell_api::panels::refusal(SCREENS.notation_uis(), &EngineError::Failed { id: "uml.package.default.get".into(), error })
         });
         let missing = "Das Paket hat UML-Strukturdiagramme, aber keines ist sein Standarddiagramm. Wählen Sie eines davon als Standarddiagramm.";
@@ -210,7 +211,7 @@ fn an_engine_refusal_is_said_in_the_chosen_language() {
         assert_eq!(distinct.len(), 5, "{theme:?}: each fault its own sentence {unsound:?}");
         assert!(unsound.iter().all(|s| s.contains("Standarddiagramm")), "{theme:?}: {unsound:?}");
         let kept = |fault| {
-            let reason = archforge_engine::Reason::DefaultDiagramOf { package: "Vertrieb".into(), fault };
+            let reason = archforge_engine::Reason::DefaultDiagramOf { package: "Vertrieb".into(), fault, own: true };
             let error = archforge_engine::CommandError::about("diagram", "kept").because(reason);
             archforge_shell_api::panels::refusal(SCREENS.notation_uis(), &EngineError::Failed { id: "diagram.remove".into(), error })
         };
@@ -221,14 +222,21 @@ fn an_engine_refusal_is_said_in_the_chosen_language() {
                        Wählen Sie zuerst eines seiner eigenen UML-Strukturdiagramme.";
         assert_eq!(kept(Some(WrongOwner)), foreign, "{theme:?}");
         // A nested package's diagrams that cannot move up: a parent with no diagram yet, or with no valid default (AR-673).
-        let up = |fault| {
-            let error = archforge_engine::CommandError::about("ids", "up")
-                .because(archforge_engine::Reason::ParentDefaultUnsound { parent: "Vertrieb".into(), fault });
+        let up = |fault, own| {
+            let error = archforge_engine::CommandError::about("ids", "up").because(archforge_engine::Reason::ParentDefaultUnsound {
+                parent: "Vertrieb".into(),
+                fault,
+                own,
+            });
             archforge_shell_api::panels::refusal(SCREENS.notation_uis(), &EngineError::Failed { id: "element.remove".into(), error })
         };
         let none_yet = "Vertrieb hat noch kein Diagramm, das die Diagramme dieses Pakets aufnehmen kann. Erstellen Sie zuerst eines dafür. Es wurde nichts geändert.";
         let invalid = "Vertrieb hat kein gültiges Standarddiagramm, das die Diagramme dieses Pakets aufnehmen kann. Wählen Sie zuerst sein Standarddiagramm. Es wurde nichts geändert.";
-        assert_eq!([up(None), up(Some(Missing)), up(Some(WrongOwner))], [none_yet, invalid, invalid], "{theme:?}");
+        let sound = [up(None, false), up(Some(Missing), true), up(Some(WrongOwner), true)];
+        assert_eq!(sound, [none_yet, invalid, invalid], "{theme:?}");
+        // With none of its own to choose, one is made first (AR-755).
+        let nothing_to_choose = "Vertrieb hat kein gültiges Standarddiagramm, das die Diagramme dieses Pakets aufnehmen kann. Erstellen Sie eines dafür und wählen Sie es dann aus. Es wurde nichts geändert.";
+        assert_eq!(up(Some(WrongOwner), false), nothing_to_choose, "{theme:?}");
         // A dependency moved onto the client and supplier another has (AR-697).
         let exists = "Diese Verbindung besteht bereits: die Abhängigkeit zahlt. Wählen Sie die bestehende Beziehung aus.";
         let repeated = archforge_engine::Reason::ConnectionExists { relationship: "dependency", existing: "zahlt".into() };
@@ -251,12 +259,23 @@ fn an_engine_refusal_is_said_in_the_chosen_language() {
         assert_eq!(chosen, [Some(none_left.to_string()), Some(stale.to_string())], "{theme:?}: none left, or some to choose among");
         // A default diagram chosen for no package, for something that is none, or among another's diagrams (AR-580).
         use archforge_engine::Reason::{IdEmpty, NotA, NotOwnDiagram};
-        let other = NotOwnDiagram { diagram: "Rechnungen".into(), package: "Vertrieb".into() };
+        let other = NotOwnDiagram { diagram: "Rechnungen".into(), package: "Vertrieb".into(), own: true };
         let chosen = [IdEmpty { kind: "package" }, NotA { kind: "package", name: "Vertrieb".into() }, other]
             .map(|r| archforge_shell_api::panels::said(SCREENS.notation_uis(), &r));
         let theirs = "Rechnungen ist keines der Diagramme von Vertrieb. Wählen Sie eines seiner eigenen UML-Strukturdiagramme als Standarddiagramm.";
         let chosen_said = ["Es ist kein Paket angegeben. Geben Sie seine ID an.", "Vertrieb ist kein Paket.", theirs].map(|s| Some(s.to_string()));
         assert_eq!(chosen, chosen_said, "{theme:?}");
+        // Without a diagram of its own to choose, one is made first (AR-1015).
+        use archforge_engine::Reason::{DefaultDiagramOf, InvalidBinding};
+        let none_own = [
+            InvalidBinding { fault: DeadTarget, own: false },
+            DefaultDiagramOf { package: "Vertrieb".into(), fault: Some(WrongOwner), own: false },
+            NotOwnDiagram { diagram: "Rechnungen".into(), package: "Vertrieb".into(), own: false },
+        ];
+        for reason in none_own {
+            let said = archforge_shell_api::panels::said(SCREENS.notation_uis(), &reason).unwrap_or_default();
+            assert!(said.contains("Erstellen Sie") && said.contains("und wählen Sie es"), "{theme:?}: {said}");
+        }
         // A replacement that is the diagram removed, or one named for a diagram that is no default (AR-640).
         use archforge_engine::Reason::{NotReplacement, ReplacementIsRemoved, ReplacementNotNeeded};
         let foreign = NotReplacement { diagram: "Rechnungen".into(), package: "Vertrieb".into() };
@@ -2047,7 +2066,7 @@ fn new_diagram_asks_the_kind_first_then_its_details_and_back_keeps_what_was_type
 fn a_kept_default_diagram_is_said_by_the_notations_handed() {
     use archforge_engine::{BindingFault, Reason};
     archforge_ui_egui::i18n::set_language("en");
-    let kept = |fault| Reason::DefaultDiagramOf { package: "Sales".into(), fault };
+    let kept = |fault| Reason::DefaultDiagramOf { package: "Sales".into(), fault, own: true };
     let own = "This diagram is the default diagram of Sales. Choose another UML structure diagram as the default of Sales first.";
     assert_eq!(archforge_shell_api::panels::said(SCREENS.notation_uis(), &kept(None)).as_deref(), Some(own));
     let foreign = "Sales has another element's diagram as its default, so that diagram stays. Choose one of its own UML structure diagrams first.";
@@ -2279,6 +2298,7 @@ fn the_diagrams_explorer_groups_the_diagrams_by_kind_and_opens_each_with_its_pac
 /// in.
 #[test]
 fn typing_a_groups_name_opens_the_folded_folders_its_diagrams_sit_in() {
+    use egui_kittest::kittest::Queryable as _;
     // A model with a folder holding a class diagram, as a project may keep one.
     let minted = |at: u64| -> Box<dyn FnMut() -> archforge_mof::Uuid + Send> {
         let mut n: u64 = 0;
@@ -2348,8 +2368,11 @@ fn typing_a_groups_name_opens_the_folded_folders_its_diagrams_sit_in() {
     let at = rect_of(&h, "workspace.explorers.diagrams").center();
     click(&mut h, at);
     let found = ids(&h);
-    for id in [format!("workspace.diagrams.group.uml.structure.folder.{folder}"), format!("workspace.diagrams.group.er.folder.{folder}")] {
+    for (kind, group) in [(archforge_uml::STRUCTURE_DIAGRAM, "UML structure diagrams"), (archforge_er::DIAGRAM_KIND, "ER diagrams")] {
+        let id = format!("workspace.diagrams.group.{kind}.folder.{folder}");
         assert_eq!(found.iter().filter(|i| **i == id).count(), 1, "{id} once in {found:?}");
+        // A screen reader tells the two apart by their groups.
+        assert_eq!(h.get_by_label(&format!("Views · {group}")).rect(), rect_of(&h, &id), "{id}");
     }
     // Folded shut, the folder hides its diagrams; typing a group's name opens it again.
     h.state_mut().diagrams.collapsed.insert(folder);

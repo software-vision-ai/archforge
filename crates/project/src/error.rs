@@ -50,7 +50,7 @@ pub enum Error {
     NotYours {
         path: PathBuf,
     },
-    /// The project folder's own `.dolt` holds more than Archforge's server leaves there.
+    /// The project folder's own `.dolt` is not as Dolt's server leaves it.
     Foreign {
         path: PathBuf,
         entry: String,
@@ -70,7 +70,7 @@ pub enum Error {
         why: String,
     },
     /// The model is past a read budget (the rows of a table, or the cells or bytes of all of it), so
-    /// it is not read at all: asking again cannot help.
+    /// it is not read at all, nor written: asking again cannot help.
     ModelTooLarge {
         why: String,
     },
@@ -83,6 +83,29 @@ pub enum Error {
     /// read: another model's or a later Archforge's, or none it can recognise; `why` says which.
     VersionShape {
         commit: String,
+        why: String,
+    },
+    /// The branch comes from a merge that is not to be trusted, as it may have lost a change; `why`
+    /// is the whole message, with the commands that take the merge back.
+    BadMerge {
+        why: String,
+    },
+    /// A merge on the branch is not finished.
+    MergeUnfinished {
+        /// The branch, as Dolt stores its name.
+        branch: String,
+    },
+    /// A version the branch comes from is not in the project, as in a copy made without the whole
+    /// history, so its merges cannot be looked at.
+    HistoryCut,
+    /// An element refers to one that is not there: a merge was let through that removed the other, where
+    /// no foreign key held the two any more or beside unsaved work.
+    Dangling {
+        /// What refers to it, such as "an attribute".
+        kind: String,
+    },
+    /// Something could not be read while the branch's merges were looked at. It says nothing of them.
+    MergesUnchecked {
         why: String,
     },
     /// The project's database holds triggers, stored procedures or events.
@@ -189,18 +212,32 @@ impl fmt::Display for Error {
                 path.display()
             ),
             Error::NotYours { path } => write!(f, "the project folder {} belongs to another user", path.display()),
-            Error::Foreign { path, entry } => write!(f, "the project {} carries server settings ({entry}) Archforge does not use", path.display()),
+            Error::Foreign { path, entry } => {
+                write!(f, "the project {} is refused, because its .dolt is not as Dolt leaves it ({entry})", path.display())
+            }
             Error::NewerFormat { found, supported } => write!(f, "the project is in format {found}; this Archforge reads up to format {supported}"),
-            Error::OtherModel { path, found, expected } => write!(
-                f,
-                "the project {} holds model tables {found} where this Archforge has {expected}: it was made by another version",
-                path.display()
-            ),
+            // The reason comes first, so that Home's card says it before the long path.
+            Error::OtherModel { path, found, expected } => {
+                write!(f, "it was made by another version of Archforge; {} holds model tables {found} where this one has {expected}", path.display())
+            }
             Error::Damaged { path, why } => write!(f, "the project {} is damaged: {why}", path.display()),
             Error::ModelTooLarge { why } => write!(f, "the model is larger than Archforge reads: {why}"),
             Error::NotAVersion { commit } => write!(f, "{commit:?} is not a version of this project"),
             Error::VersionShape { commit, why } => write!(f, "the version {commit} cannot be read by this Archforge: {why}"),
             Error::BranchUnclear { path } => write!(f, "whether a branch of {} was renamed cannot be told", path.display()),
+            Error::BadMerge { why } => f.write_str(why),
+            // Without the branch it gives up the merge of the one the command line is on, or finds none.
+            Error::MergeUnfinished { branch } => {
+                write!(
+                    f,
+                    "a merge in it is not finished. Finish it, or give it up with this command in the project's database folder:\ndolt --branch={branch} merge --abort"
+                )
+            }
+            Error::HistoryCut => f.write_str("its history was cut, so its merges cannot be checked. Make a full copy with `dolt clone`."),
+            Error::Dangling { kind } => {
+                write!(f, "{kind} refers to something that is gone. A merge has removed it. Go back to before the last merge. The manual says how.")
+            }
+            Error::MergesUnchecked { why } => write!(f, "its merges could not be checked: {why}"),
             Error::Scripted { path, what } => write!(f, "the project {} holds {what}, which Archforge does not run", path.display()),
             Error::TooLarge { what, size, max, unit } => write!(f, "{what} of {size} {unit} is longer than the {max} {unit} allowed"),
             Error::Full { what, max } => write!(f, "{what} already holds {max}, the most it may"),

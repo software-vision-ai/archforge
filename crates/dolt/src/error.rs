@@ -122,7 +122,7 @@ impl fmt::Display for Error {
             Error::BadPath { what, path } => write!(f, "the {what} {path:?} is not plain text: it must be UTF-8 without control characters"),
             Error::HomeUnsafe { path, why } => write!(f, "the dolt home {} is not private: {why}", path.display()),
             Error::BinaryMissing { looked } => {
-                write!(f, "no dolt found ({looked}); install dolt 2.6 or later within major version 2, or set ARCHFORGE_DOLT to its absolute path")
+                write!(f, "no dolt found ({looked}); install dolt 2.9 or later within major version 2, or set ARCHFORGE_DOLT to its absolute path")
             }
             Error::BinaryNotAbsolute { path } => write!(f, "the dolt path {} is not absolute", path.display()),
             Error::VersionUnreadable { output } => write!(f, "dolt did not say its version as `dolt version X.Y.Z`: {output:?}"),

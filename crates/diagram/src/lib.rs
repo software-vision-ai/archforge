@@ -8,11 +8,13 @@
 
 mod advances;
 pub mod arrange;
+pub mod claims;
 pub mod commands;
 pub mod defaults;
 pub mod figure;
 mod generated;
 pub mod grid;
+pub mod lists;
 pub mod marked;
 pub mod project;
 pub mod route;

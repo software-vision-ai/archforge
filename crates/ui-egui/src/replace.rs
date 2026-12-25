@@ -216,10 +216,27 @@ impl Shell {
     }
 
     /// The branch `from` of the project at `path` is now `to`: the project reopens on it when it was
-    /// the one in use, and only then. For the screen that asks for a rename, once it is seen done.
+    /// the one in use, and only then, and Compare holds it by its new name. For the screen that asks for
+    /// a rename, once it is seen done.
     pub fn branch_renamed(&mut self, path: &Path, from: &str, to: &str) {
         if self.state.branch_of(path).is_some_and(|b| b.eq_ignore_ascii_case(from)) {
             self.state.keep_branch(path, Some(to.to_string()));
+        }
+        if self.project.as_ref().is_some_and(|o| o.path == path) {
+            crate::version_details::compare::branch_renamed(self, from, to);
+        }
+    }
+
+    /// Takes away what is still said of the branches of the project at `path` that did not open, in its
+    /// tab too: the commands that lead back name each branch as it was, and once one is renamed or
+    /// deleted such a reset could reach another. Going to the branch again says it anew.
+    pub(crate) fn forget_ways_back(&mut self, path: &Path) {
+        let parked = self.tabs.iter_mut().filter_map(|t| t.parked.as_mut()).map(|p| &mut p.project);
+        for project in parked.chain(self.project.as_mut()).filter(|o| o.path == path) {
+            project.notice = None;
+        }
+        if self.project.as_ref().is_some_and(|o| o.path == path) {
+            crate::version_details::compare::results::forget_reads(self);
         }
     }
 
