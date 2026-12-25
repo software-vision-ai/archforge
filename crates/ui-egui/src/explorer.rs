@@ -479,7 +479,7 @@ fn renames(shell: &Shell, obj: Obj) -> bool {
 /// Removes the selection: at once when nothing else goes with it and no diagram shows it, else
 /// after the dialog, which asks what the canvas's Delete from the model asks ([`Delete::of`]). An
 /// element that hands what it holds up goes at once when nothing goes with it, its toast saying where
-/// and counting what moved and went ([`carry_out`]).
+/// and counting what moved and went.
 pub fn remove_selection(shell: &mut Shell) {
     if shell.looking_only() {
         return;

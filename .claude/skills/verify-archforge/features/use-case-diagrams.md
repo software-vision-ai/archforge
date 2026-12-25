@@ -35,7 +35,8 @@ the Diagrams explorer. The diagram holds notes; it shows no element of the model
   too long for the row loses its front and is whole on hover and to a screen reader. Enumerations, data
   types, primitive types, associations, objects, profiles, stereotypes, template parameters, actors and
   the UML library are not listed, and `diagram.add` refuses each, saying what a diagram may be of. An
-  association class without a name reads as in Models, by its ends, "Desk → Loan". Where two whole
+  association class without a name reads by its ends, "Desk → Loan", as the question before a deletion
+  calls it; its row in Models shows only the icon. Where two whole
   paths of one kind read the same, the holders that are of different kinds say theirs: "Rooms (Class)"
   beside "Rooms (Package)".
 - UC-10: typing in the open list narrows it, each word looked for in the path and the kind as the row
@@ -117,16 +118,17 @@ package.
 - Agents (UC-7): `$V exec diagram.add '{"kind":"uml.use-case","element":"<package id>","name":"Goals"}'`,
   then `$V exec diagram.list '{}'` has it with `"kind": "uml.use-case"`.
 - The Context list (UC-9 to UC-12), with packages `Services` and `Shop` under the root, a class `Desk`
-  in each, a class `Drawer` nested in the first one (`uml.nested.add`), an association class, an
+  in each, a class `Drawer` nested in the first one (`uml.nested.add`), a class `Loan` in `Services`, an
+  association class without a name from the first `Desk` to `Loan` (`uml.association-class.add`), an
   interface and an enumeration:
   - Click the first `Desk` in Models (`workspace.explorer.row.<id>`), then `workspace.tabs.add`, the
     use case card, Continue: Context reads "Desk · Class · <project> › Services", Name `Desk`. Select
     an attribute of it, or `Drawer`, and open the dialog again: Context has the class, or `Drawer`.
   - Click `workspace.new-diagram.schema`: `$V shot context-list` shows icon, path and kind on each row,
     no enumeration, and New package last. Scroll it with the wheel over the rows.
-  - Type `desk`: two rows of that name, and `Drawer`, whose path has it, between them. Press Down
-    twice, then Enter: Context has the other `Desk`, and Name follows. Create, then `$V exec diagram.list '{}'`: the diagram's
-    `element` is that `Desk`.
+  - Type `desk`: four rows, the first `Desk`, `Drawer`, whose path has it, "Desk → Loan" and the other
+    `Desk`. Press Down three times, then Enter: Context has the other `Desk`, and Name follows. Create, then
+    `$V exec diagram.list '{}'`: the diagram's `element` is that `Desk`.
   - Open the list again and type the project's name and `shop`: the package `Shop` and its `Desk` are
     left. Take `shop` back with Backspace: the project's row alone is left.
   - Open the list again and press Escape: the list closes and the dialog stays. Escape again closes the
@@ -141,8 +143,8 @@ package.
   Delete from the model: the same question. Empty the name of a diagram in Properties: the question
   calls it "Unnamed diagram".
 - Kinds Archforge does not make yet (UC-9): a project "Library" with the UML model Branches, the
-  component Kiosk, a use case, an activity, an interaction and a state machine is written into an empty folder of the run
-  by `ARCHFORGE_PREPARED=<folder> cargo test --locked -p archforge --test saved_model
+  component Kiosk, a use case, an activity, an interaction and a state machine is written into an empty
+  folder of the run by `ARCHFORGE_PREPARED=<folder> cargo test --locked -p archforge --test saved_model
   writes_the_prepared_project -- --ignored`. Open it from Home: Context lists each with its word.
   Create a diagram of Kiosk and of each other one, save, close and reopen: `diagram.list` gives the
   same. On Linux, where the run has no file dialog, make a project "Library" by clicks and close it, put
