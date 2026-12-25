@@ -5,8 +5,8 @@ brings what it adds to the store as a `Part`: its metamodel, its index and slabs
 list tables its objects are stored in (the shared core and the diagrams first, then the notations').
 Each notation brings what it answers in the project's view as a `Notation`, and its own commands.
 So one universe, one store, one database, one view and one command table hold the notations side
-by side. The product's composition is `NOTATIONS`: ER, and UML's class diagrams. The app and the
-command-line tool hand it to what makes projects (`forge-ux/adr/0003`, "Two registries"), and none
+by side. The product's composition is `NOTATIONS`: ER, and UML's structure and use case diagrams.
+The app and the command-line tool hand it to what makes projects (`forge-ux/adr/0003`, "Two registries"), and none
 of those names a notation: the shell takes it as a value, `Shell::new(services, notations,
 screens)`, from the app (`apps/archforge/src/lib.rs`), with the screens registry; the app's
 projects host (`apps/archforge/src/projects.rs`) and the agent's tools in the command-line tool

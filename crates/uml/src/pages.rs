@@ -16,7 +16,7 @@ use archforge_engine::{CommandError, Params, Reason};
 use archforge_mof::{Store, Uuid};
 use serde_json::{Map, Value as Json};
 
-use crate::commands::refuse;
+use crate::commands::{refuse, refuse_unseen};
 use crate::findings::Finding;
 
 /// The most entries one page holds, and the page size a caller who names none gets.
@@ -89,7 +89,7 @@ pub(crate) fn current_cursor(store: &Store, history: u64, p: &Params, of: &str) 
     let key = "cursor";
     let Some(word) = p.str(key) else { return Ok(None) };
     let none = || format!("this is no cursor a {of}'s findings gave; pass one back as it was given, or leave it out for the first page");
-    let cursor = Cursor::read(word).ok_or_else(|| refuse(key, none()))?;
+    let cursor = Cursor::read(word).ok_or_else(|| refuse_unseen(key, none()))?;
     if !cursor.current(store, history) {
         let said = "expiredResult: the model has changed since this cursor was given, so the pages it continued are gone; list the findings again without a cursor";
         return Err(refuse(key, said).because(Reason::ExpiredResult));
@@ -103,7 +103,7 @@ pub(crate) fn offset_in(cursor: Option<Cursor>, subject: Uuid, of: &str) -> Resu
     match cursor {
         Some(cursor) if cursor.subject != subject => {
             let said = format!("this cursor pages the findings of another {of}; pass it with that {of}, or leave it out for this {of}'s first page");
-            Err(refuse("cursor", said))
+            Err(refuse_unseen("cursor", said))
         }
         Some(cursor) => Ok(cursor.offset),
         None => Ok(0),
@@ -122,11 +122,11 @@ pub(crate) fn findings_page<'a>(
     of: &str,
 ) -> Result<Map<String, Json>, CommandError> {
     let size = p.integer("page_size").and_then(|n| usize::try_from(n).ok());
-    let size = size.ok_or_else(|| refuse("page_size", format!("a page holds 1 to {PAGE_MAX} findings")))?;
+    let size = size.ok_or_else(|| refuse_unseen("page_size", format!("a page holds 1 to {PAGE_MAX} findings")))?;
     let total = found.len();
     if offset > 0 && offset >= total {
         let said = format!("this cursor points past the {of}'s findings, which no page gave; leave it out for the first page");
-        return Err(refuse("cursor", said));
+        return Err(refuse_unseen("cursor", said));
     }
     let mut page = Map::new();
     page.insert("total".into(), total.into());

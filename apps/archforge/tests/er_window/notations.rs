@@ -142,7 +142,7 @@ fn a_shared_commands_element_refused_is_said_in_the_chosen_language() {
 /// none, is said in its sentence too (AR-574), as is each way a package's default diagram binding
 /// can be unsound, with the choice that mends it (AR-576), and a diagram a package's binding keeps,
 /// its own default or another element's diagram, with the package named (AR-578), as are a nested
-/// package's diagrams that cannot move up to a parent with no diagram yet or no valid default
+/// package's diagrams that cannot move up to a parent with no UML structure diagram yet or no valid default
 /// (AR-673). Each package move
 /// or rename the root package or the package Types refuses is said in its own sentence (AR-563), as
 /// is a default diagram chosen for no package, for something that is none or among another
@@ -221,7 +221,7 @@ fn an_engine_refusal_is_said_in_the_chosen_language() {
         let foreign = "Vertrieb hat das Diagramm eines anderen Elements als Standarddiagramm, daher bleibt dieses Diagramm. \
                        Wählen Sie zuerst eines seiner eigenen UML-Strukturdiagramme.";
         assert_eq!(kept(Some(WrongOwner)), foreign, "{theme:?}");
-        // A nested package's diagrams that cannot move up: a parent with no diagram yet, or with no valid default (AR-673).
+        // A nested package's diagrams that cannot move up: a parent with no UML structure diagram yet, or with no valid default (AR-673).
         let up = |fault, own| {
             let error = archforge_engine::CommandError::about("ids", "up").because(archforge_engine::Reason::ParentDefaultUnsound {
                 parent: "Vertrieb".into(),
@@ -230,12 +230,12 @@ fn an_engine_refusal_is_said_in_the_chosen_language() {
             });
             archforge_shell_api::panels::refusal(SCREENS.notation_uis(), &EngineError::Failed { id: "element.remove".into(), error })
         };
-        let none_yet = "Vertrieb hat noch kein Diagramm, das die Diagramme dieses Pakets aufnehmen kann. Erstellen Sie zuerst eines dafür. Es wurde nichts geändert.";
+        let none_yet = "Vertrieb hat noch kein UML-Strukturdiagramm, das die Diagramme dieses Pakets aufnehmen kann. Erstellen Sie zuerst ein UML-Strukturdiagramm dafür. Es wurde nichts geändert.";
         let invalid = "Vertrieb hat kein gültiges Standarddiagramm, das die Diagramme dieses Pakets aufnehmen kann. Wählen Sie zuerst sein Standarddiagramm. Es wurde nichts geändert.";
         let sound = [up(None, false), up(Some(Missing), true), up(Some(WrongOwner), true)];
         assert_eq!(sound, [none_yet, invalid, invalid], "{theme:?}");
         // With none of its own to choose, one is made first (AR-755).
-        let nothing_to_choose = "Vertrieb hat kein gültiges Standarddiagramm, das die Diagramme dieses Pakets aufnehmen kann. Erstellen Sie eines dafür und wählen Sie es dann aus. Es wurde nichts geändert.";
+        let nothing_to_choose = "Vertrieb hat kein gültiges Standarddiagramm, das die Diagramme dieses Pakets aufnehmen kann. Erstellen Sie ein UML-Strukturdiagramm dafür und wählen Sie es dann aus. Es wurde nichts geändert.";
         assert_eq!(up(Some(WrongOwner), false), nothing_to_choose, "{theme:?}");
         // A dependency moved onto the client and supplier another has (AR-697).
         let exists = "Diese Verbindung besteht bereits: die Abhängigkeit zahlt. Wählen Sie die bestehende Beziehung aus.";
@@ -1907,6 +1907,47 @@ fn no_two_notations_claim_the_same_refusal() {
     assert!(claimed.iter().all(|n| *n > 0), "claims of typed reasons, reasons not available and renames: {claimed:?}");
 }
 
+/// Every reason a UML command types has its words (AR-1052): each `Reason` the sources of
+/// `archforge_uml` name is among [`every_reason`]'s samples and said by the shell with the app's
+/// notations, one with a kind written beside it as said of that kind. A new reason without words, which
+/// a screen would show in the engine's English in every language, fails here. Only what a command given
+/// by hand can meet needs none: a cursor into a listing that is gone, and an object's classifiers given
+/// as no ids or one of them twice.
+#[test]
+fn every_reason_a_uml_command_types_has_its_words() {
+    archforge_ui_egui::i18n::set_language("en");
+    let samples: Vec<(String, bool)> =
+        every_reason().iter().map(|r| (format!("{r:?}"), archforge_shell_api::panels::said(SCREENS.notation_uis(), r).is_some())).collect();
+    let mut dirs = vec![std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/uml/src")];
+    let mut named = std::collections::BTreeSet::new();
+    while let Some(dir) = dirs.pop() {
+        for path in std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()) {
+            if path.is_dir() {
+                dirs.push(path);
+                continue;
+            }
+            let code = std::fs::read_to_string(path).unwrap();
+            let code = code.lines().filter(|l| !l.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n");
+            for (at, reason) in code.match_indices("Reason::") {
+                let rest = &code[at + reason.len()..];
+                let name: String = rest.chars().take_while(|c| c.is_alphanumeric()).collect();
+                let kind = rest[name.len()..].trim_start_matches([' ', '{', '\n']).strip_prefix("kind: \"").map(|k| k.split('"').next().unwrap());
+                named.insert((name, kind.map(str::to_string)));
+            }
+        }
+    }
+    assert!(named.len() > 80, "the scan reads the reasons: {}", named.len());
+    let said = |(name, kind): &(String, Option<String>)| {
+        samples.iter().any(|(sample, said)| {
+            let rest = sample.strip_prefix(name.as_str()).filter(|rest| !rest.starts_with(char::is_alphanumeric));
+            *said && rest.is_some_and(|rest| kind.as_ref().is_none_or(|k| rest.starts_with(&format!(" {{ kind: {k:?}"))))
+        })
+    };
+    let by_hand = [("ExpiredResult", None), ("IdEmpty", Some("classifier")), ("IdsExpected", Some("classifier")), ("NamedTwice", Some("classifier"))];
+    let unsaid: Vec<_> = named.iter().filter(|reason| !said(reason)).map(|(name, kind)| (name.as_str(), kind.as_deref())).collect();
+    assert_eq!(unsaid, by_hand, "no sample, or no words");
+}
+
 /// In a narrow window, New diagram's kind cards stand one above the other.
 #[test]
 fn in_a_narrow_window_the_kinds_cards_stand_one_above_the_other() {
@@ -2649,6 +2690,8 @@ fn a_notations_refusals_say_their_parts_by_the_notations_the_shell_registered() 
             Reason::DependsOnItself { kind: "association" },
             Reason::HoldsBuiltInName { kind: "association", name: "String".into() },
             Reason::BuiltInTaken { kind: "association", name: "String".into() },
+            Reason::OwnPackageTaken { kind: "association", name: "Shop".into() },
+            Reason::TypesNoStereotypeProperty { name: "Trace".into(), kind: "association" },
             Reason::InUse(Box::new(InUse { what: Used::Element("Trace".into()), uses: vec![("Trace".into(), vec![unnamed()], 1)] })),
             Reason::LiteralValued(Box::new(LiteralValued {
                 literal: "lazy".into(),
@@ -2669,6 +2712,8 @@ fn a_notations_refusals_say_their_parts_by_the_notations_the_shell_registered() 
             format!("{}{} cannot depend on itself.", what[..1].to_uppercase(), &what[1..]),
             format!("The package holds {what} named String, a built-in type's name, which in {types} would mean that type. Rename String first."),
             format!("The package {types} holds {what} named String, where that built-in type is kept: rename it to use the built-in type."),
+            format!("There is {what} named Shop where Archforge would make a package of its own. Rename Shop first."),
+            format!("Trace is {what}. A stereotype's property is typed by a primitive type, an enumeration or a data type."),
             format!("Trace is in use: «Trace» on {what}. Remove those first."),
             format!("The literal lazy is the value of fetch in «Entity» on {what}. Set another value there first."),
         ]

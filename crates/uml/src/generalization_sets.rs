@@ -27,7 +27,7 @@ use archforge_engine::{CommandError, CommandSpec, Ctx, Facts, Params, Reason};
 use archforge_mof::{Obj, Store, Uuid, Value};
 use serde_json::{Value as Json, json};
 
-use crate::commands::{fail, name_of, refuse, set_name, short, text, uuid_of};
+use crate::commands::{fail, name_of, refuse, refuse_unseen, set_name, short, text, uuid_of};
 use crate::{GENERALIZATION, GENERALIZATION_SET, generalization, generalization_set, package};
 
 type C<'a> = Ctx<'a, Store, ProjectView>;
@@ -226,7 +226,8 @@ pub fn label_node(store: &Store, d: Obj, s: Obj) -> Option<Obj> {
 pub fn place(store: &mut Store, d: Obj, s: Obj, x: f64, y: f64) -> Result<Obj, CommandError> {
     for (key, v) in [("x", x), ("y", y)] {
         if let Some(why) = archforge_diagram::rules::coord_problem(v) {
-            return Err(refuse(key, format!("the {key} {why}")));
+            let reason = if v.is_finite() { Reason::CoordinateTooFar { axis: key } } else { Reason::CoordinateNotANumber { axis: key } };
+            return Err(refuse(key, format!("the {key} {why}")).because(reason));
         }
     }
     let width = label_width(store, s);
@@ -242,7 +243,7 @@ pub fn place(store: &mut Store, d: Obj, s: Obj, x: f64, y: f64) -> Result<Obj, C
     }
     let anchors = general_of(store, s).into_iter().chain(members(store, s).into_iter().filter_map(|g| specific(store, g)));
     let anchor = anchors.into_iter().find_map(|c| card_node(store, d, c)).ok_or_else(|| {
-        refuse("diagram", format!("this diagram shows none of {}'s classifiers, so its label has nothing to sit by", name_of(store, s)))
+        refuse_unseen("diagram", format!("this diagram shows none of {}'s classifiers, so its label has nothing to sit by", name_of(store, s)))
     })?;
     store
         .transaction(|st| {
@@ -280,15 +281,18 @@ fn has_sets(f: &Facts<'_, Store, ProjectView>) -> Result<(), &'static str> {
 }
 
 fn object(store: &Store, key: &str, id: &str) -> Result<Obj, CommandError> {
-    let Some(uuid) = Uuid::parse(id) else { return Err(refuse(key, format!("{:?} is not an id", short(id)))) };
-    store.by_uuid(uuid).filter(|o| store.is_alive(*o)).ok_or_else(|| refuse(key, format!("there is no element {} in this model", short(id))))
+    let Some(uuid) = Uuid::parse(id) else { return Err(refuse_unseen(key, format!("{:?} is not an id", short(id)))) };
+    store
+        .by_uuid(uuid)
+        .filter(|o| store.is_alive(*o))
+        .ok_or_else(|| refuse(key, format!("there is no element {} in this model", short(id))).because(Reason::NoElement { id: short(id) }))
 }
 
 /// The set under `key`.
 fn set_param(store: &Store, p: &Params, key: &str) -> Result<Obj, CommandError> {
     let o = object(store, key, text(p, key))?;
     if !is_set(store, o) {
-        return Err(refuse(key, format!("{} is not a generalization set", short(text(p, key)))));
+        return Err(refuse_unseen(key, format!("{} is not a generalization set", short(text(p, key)))));
     }
     Ok(o)
 }
@@ -297,20 +301,20 @@ fn set_param(store: &Store, p: &Params, key: &str) -> Result<Obj, CommandError> 
 /// [`MAX_MEMBERS`]; none when the key is left out.
 fn generalizations_param(store: &Store, p: &Params, key: &str) -> Result<Vec<Obj>, CommandError> {
     let Some(items) = p.get(key) else { return Ok(Vec::new()) };
-    let items = items.as_array().ok_or_else(|| refuse(key, "give the generalizations as an array of ids"))?;
+    let items = items.as_array().ok_or_else(|| refuse_unseen(key, "give the generalizations as an array of ids"))?;
     if items.len() > MAX_MEMBERS {
         let message = format!("a set groups at most {MAX_MEMBERS} generalizations; {} were given", items.len());
         return Err(refuse(key, message).because(Reason::TooMany { kind: "generalization", max: MAX_MEMBERS }));
     }
     let mut out: Vec<Obj> = Vec::with_capacity(items.len());
     for item in items {
-        let id = item.as_str().ok_or_else(|| refuse(key, "every generalization is an id, as a string"))?;
+        let id = item.as_str().ok_or_else(|| refuse_unseen(key, "every generalization is an id, as a string"))?;
         let o = object(store, key, id)?;
         if !is_generalization(store, o) {
-            return Err(refuse(key, format!("{} is not a generalization; a set groups generalizations", short(id))));
+            return Err(refuse_unseen(key, format!("{} is not a generalization; a set groups generalizations", short(id))));
         }
         if out.contains(&o) {
-            return Err(refuse(key, format!("{} is named twice; name each generalization once", short(id))));
+            return Err(refuse_unseen(key, format!("{} is named twice; name each generalization once", short(id))));
         }
         out.push(o);
     }
@@ -322,7 +326,7 @@ fn grouping_refusal(store: &Store, key: &str, problem: Grouping) -> CommandError
     match problem {
         Grouping::Empty => refuse(key, "a set groups at least one generalization").because(Reason::TooFew { kind: "generalization", min: 1 }),
         Grouping::NotAGeneralization(o) => {
-            refuse(key, format!("{} is not a generalization of two classifiers", uuid_of(store, o).unwrap_or_default()))
+            refuse_unseen(key, format!("{} is not a generalization of two classifiers", uuid_of(store, o).unwrap_or_default()))
         }
         Grouping::ParentsDiffer(gens) => {
             let said: Vec<String> = gens.iter().map(|g| generalization_name(store, *g)).collect();
@@ -335,7 +339,7 @@ fn grouping_refusal(store: &Store, key: &str, problem: Grouping) -> CommandError
 /// The set's name, checked: not empty, a plain name, free among `package`'s other sets.
 fn check_set_name(store: &Store, name: &str, package: Obj, except: Option<Obj>) -> Result<(), CommandError> {
     if name.trim().is_empty() {
-        return Err(refuse("name", "a generalization set needs a name"));
+        return Err(refuse("name", "a generalization set needs a name").because(Reason::NameEmpty));
     }
     if let Some(why) = archforge_core::skills::name_problem(name, crate::commands::MAX_NAME) {
         return Err(refuse("name", format!("the name {why}")).because(why.reason));
@@ -355,7 +359,7 @@ fn set_add(ctx: &mut C<'_>, p: &Params) -> R {
     let gens = generalizations_param(ctx.doc, p, "generalizations")?;
     let general = shared_general(ctx.doc, &gens).map_err(|e| grouping_refusal(ctx.doc, "generalizations", e))?;
     let pkg = crate::nesting::home_package(ctx.doc, general)
-        .ok_or_else(|| refuse("generalizations", format!("{} is in no package", name_of(ctx.doc, general))))?;
+        .ok_or_else(|| refuse_unseen("generalizations", format!("{} is in no package", name_of(ctx.doc, general))))?;
     let name = text(p, "name").trim();
     check_set_name(ctx.doc, name, pkg, None)?;
     let complete = p.bool("complete").unwrap_or(false);
@@ -387,10 +391,10 @@ fn set_set(ctx: &mut C<'_>, p: &Params) -> R {
     let remove = generalizations_param(ctx.doc, p, "remove")?;
     let now = members(ctx.doc, s);
     if let Some(g) = remove.iter().find(|g| !now.contains(g)) {
-        return Err(refuse("remove", format!("{} is not in the set", generalization_name(ctx.doc, *g))));
+        return Err(refuse_unseen("remove", format!("{} is not in the set", generalization_name(ctx.doc, *g))));
     }
     if let Some(g) = add.iter().find(|g| remove.contains(g)) {
-        return Err(refuse("add", format!("{} is both added and removed; name it once", generalization_name(ctx.doc, *g))));
+        return Err(refuse_unseen("add", format!("{} is both added and removed; name it once", generalization_name(ctx.doc, *g))));
     }
     let adding: Vec<Obj> = add.into_iter().filter(|g| !now.contains(g)).collect();
     let after: Vec<Obj> = now.iter().copied().filter(|g| !remove.contains(g)).chain(adding.iter().copied()).collect();
@@ -463,10 +467,10 @@ fn set_place(ctx: &mut C<'_>, p: &Params) -> R {
     let d = object(ctx.doc, "diagram", text(p, "diagram"))?;
     let kind = ctx.doc.get(d, diagram::KIND).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default();
     if ctx.doc.class_of(d).ok() != Some(archforge_diagram::DIAGRAM) || kind != crate::STRUCTURE_DIAGRAM {
-        return Err(refuse("diagram", format!("{} is not a UML structure diagram", short(text(p, "diagram")))));
+        return Err(refuse_unseen("diagram", format!("{} is not a UML structure diagram", short(text(p, "diagram")))));
     }
     let s = set_param(ctx.doc, p, "set")?;
-    let (Some(x), Some(y)) = (p.number("x"), p.number("y")) else { return Err(refuse("x", "give both x and y")) };
+    let (Some(x), Some(y)) = (p.number("x"), p.number("y")) else { return Err(refuse_unseen("x", "give both x and y")) };
     let n = place(ctx.doc, d, s, x, y)?;
     Ok(json!({ "id": uuid_of(ctx.doc, n)? }))
 }
@@ -512,7 +516,7 @@ fn set_list(ctx: &mut C<'_>, p: &Params) -> R {
         match store.class_of(o).ok() {
             Some(c) if c == GENERALIZATION => sets_of(store, o),
             Some(c) if crate::is_classifier(c) => sets_for(store, o),
-            _ => return Err(refuse("of", format!("{} is neither a classifier nor a generalization", short(of)))),
+            _ => return Err(refuse_unseen("of", format!("{} is neither a classifier nor a generalization", short(of)))),
         }
     };
     Ok(json!({ "sets": sets.into_iter().map(|s| set_json(store, s)).collect::<Vec<_>>() }))

@@ -187,7 +187,7 @@ fn every_wrong_end_a_self_import_and_another_visibility_are_refused_with_nothing
         (library.as_str(), shared.as_str(), "importing_package", Some(Reason::UmlOwn { metaclass: None }), ""),
         (sales.as_str(), metaclass.as_str(), "imported_package", Some(Reason::UmlOwn { metaclass: Some("Class".into()) }), ""),
         (sales.as_str(), sales.as_str(), "imported_package", Some(Reason::Itself { relationship: "package import", kind: "package" }), "itself"),
-        (gone.as_str(), shared.as_str(), "importing_package", None, "there is no element"),
+        (gone.as_str(), shared.as_str(), "importing_package", Some(Reason::NoElement { id: gone.clone() }), "there is no element"),
         (sales.as_str(), "nope", "imported_package", None, "is not an id"),
     ];
     for (importing, imported, key, want, said) in cases {
@@ -2227,7 +2227,8 @@ fn a_cursor_read_before_a_change_or_in_another_session_is_expired() {
     let nothing = "00000000-0000-0000-0000-000000000001";
     let p = json!({ "relationship": nothing, "cursor": cursor });
     let Err(EngineError::Failed { error, .. }) = s.execute("uml.package-merge.findings", &p) else { panic!("{p} is refused") };
-    assert_eq!((error.key.as_deref(), error.reason), (Some("relationship"), None), "unchanged, a merge of nothing: {}", error.message);
+    let none = Some(Reason::NoElement { id: nothing.into() });
+    assert_eq!((error.key.as_deref(), error.reason), (Some("relationship"), none), "unchanged, a merge of nothing: {}", error.message);
     s.undo().unwrap();
     let gone = s.doc().by_uuid(Uuid::parse(&m).unwrap()).is_none_or(|o| !s.doc().is_alive(o));
     assert!(gone, "the merge is gone");

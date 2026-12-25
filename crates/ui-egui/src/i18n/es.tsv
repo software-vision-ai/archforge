@@ -885,6 +885,7 @@ str		Colour code	Código de color
 str		Use diagram defaults	Usar los valores del diagrama
 str		Show line colours	Mostrar colores de línea
 str		Change appearance	Cambiar el aspecto
+str		Select a note on the diagram	Selecciona una nota del diagrama
 str		Select a table or a line on the diagram	Selecciona una tabla o una línea del diagrama
 str		Selection · this diagram	Selección · este diagrama
 str		{kind} · this diagram	{kind} · este diagrama

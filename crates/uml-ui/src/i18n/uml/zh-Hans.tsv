@@ -21,9 +21,11 @@ str		total	总计
 str		{what} cannot depend on itself.	{what}不能依赖自身。
 str		A package cannot go into itself or a package it holds.	包不能移入自身或其包含的包中。
 str		The model's root package holds all the other packages, so it stays where it is.	模型的根包包含所有其他包，因此它会留在原处。
+str		The model's root package holds the whole model, so it can't be deleted.	模型的根包包含整个模型，因此无法删除。
 str		The package {types} keeps the built-in types: while it holds them, it keeps its name and stays under the root package.	{types} 包存放内置类型：在存放它们期间，它保留名称并留在根包之下。
 str		There is a package {types} already, which keeps the built-in types; a second one can't sit beside it.	已有存放内置类型的 {types} 包；不能在它旁边再放第二个。
 str		The package holds {what} named {name}, a built-in type's name, which in {types} would mean that type. Rename {name} first.	该包中有名为 {name} 的{what}，这是内置类型的名称，在 {types} 中会表示该类型。请先重命名 {name}。
+str		There is {what} named {name} where Archforge would make a package of its own. Rename {name} first.	Archforge 要创建自有包的位置已有名为 {name} 的{what}。请先重命名 {name}。
 str		There is no package yet.	还没有包。
 str		There is no class, interface, enumeration, data type or primitive type yet.	还没有类、接口、枚举、数据类型或基本类型。
 str		There is no class yet.	还没有类。
@@ -54,7 +56,7 @@ str		The package's default diagram belongs to another element. Choose one of its
 str		The package has no valid default diagram. Create a UML structure diagram for it, then choose it as its default diagram.	该包没有有效的默认图。请为它创建一个UML结构图，然后选择该图作为默认图。
 str		This diagram is the default diagram of {package}. Choose another UML structure diagram as the default of {package} first.	此图是 {package} 的默认图。请先选择另一个UML结构图作为 {package} 的默认图。
 str		{package} has another element's diagram as its default, so that diagram stays. Choose one of its own UML structure diagrams first.	{package} 将另一个元素的图作为其默认图，因此该图会保留。请先选择 {package} 自己的一个UML结构图。
-str		{package} has another element's diagram as its default, so that diagram stays. Create one for {package} and choose it first.	{package} 将另一个元素的图作为其默认图，因此该图会保留。请先为 {package} 创建一个图并选择它。
+str		{package} has another element's diagram as its default, so that diagram stays. Create a UML structure diagram for {package} and choose it first.	{package} 将另一个元素的图作为其默认图，因此该图会保留。请先为 {package} 创建一个UML结构图并选择它。
 str		This connection already exists: the dependency {dependency}. Select the existing relationship.	此连接已存在：依赖 {dependency}。请选择现有的关系。
 str		This connection already exists: the package import {import}. Select the existing relationship.	此连接已存在：包导入 {import}。请选择现有的关系。
 str		This connection already exists: the package access {import}. Select the existing relationship.	此连接已存在：包访问 {import}。请选择现有的关系。
@@ -102,9 +104,9 @@ str		{name} is not a package.	{name} 不是包。
 str		{diagram} is not one of the diagrams of {package}. Choose one of its own UML structure diagrams as its default diagram.	{diagram} 不是 {package} 的图。请选择它自己的一个UML结构图作为默认图。
 str		{diagram} is not one of the diagrams of {package}. Create a UML structure diagram for {package} first, then choose it.	{diagram} 不是 {package} 的图。请先为 {package} 创建一个UML结构图，然后选择它。
 str		{package} has no UML structure diagram yet, so there is nothing to open. Create a UML structure diagram for it first.	{package} 还没有UML结构图，因此没有可打开的内容。请先为它创建一个UML结构图。
-str		{parent} has no diagram yet to take this package's diagrams. Create one for it first. Nothing was changed.	{parent} 还没有任何图，无法接收此包的图。请先为它创建一个图。未作任何更改。
+str		{parent} has no UML structure diagram yet to take this package's diagrams. Create a UML structure diagram for it first. Nothing was changed.	{parent} 还没有UML结构图，无法接收此包的图。请先为它创建一个UML结构图。未作任何更改。
 str		{parent} has no valid default diagram to take this package's diagrams. Choose its default first. Nothing was changed.	{parent} 没有有效的默认图，无法接收此包的图。请先选择它的默认图。未作任何更改。
-str		{parent} has no valid default diagram to take this package's diagrams. Create one for it, then choose it. Nothing was changed.	{parent} 没有有效的默认图，无法接收此包的图。请为它创建一个图，然后选择该图。未作任何更改。
+str		{parent} has no valid default diagram to take this package's diagrams. Create a UML structure diagram for it, then choose it. Nothing was changed.	{parent} 没有有效的默认图，无法接收此包的图。请为它创建一个UML结构图，然后选择该图。未作任何更改。
 str		This element owns {max} comments or more, so its description can't be found. Remove some in the file first.	此元素拥有 {max} 条或更多注释，因此找不到它的描述。请先在文件中删除一些。
 str	refusal	a class	类
 str	refusal	an association class	关联类
@@ -242,9 +244,8 @@ str		Owner	所有者
 str		Owner: {path}	所有者：{path}
 str		Diagram preview	图预览
 str		Diagram preview of {diagram}, owned by {path}	{diagram} 的图预览，所有者：{path}
-str		Diagram preview, owned by {path}: no diagram yet	图预览，所有者：{path}：还没有图
 str		Diagram preview, owned by {path}: {problem}	图预览，所有者：{path}：{problem}
-str		No diagram yet	还没有图
+str		No UML structure diagram yet	还没有UML结构图
 str		No default diagram	没有默认图
 str		No valid default diagram	没有有效的默认图
 str		Owner is a package or a classifier. Changing it keeps {name}'s identity, members, relationships and every type that uses it.	所有者是包或分类器。更改它会保留 {name} 的标识、成员、关系以及使用它的每个类型。
@@ -286,10 +287,13 @@ str		{name} is named twice. Name each metaclass once.	{name} 被指定了两次�
 str		Give the metaclasses as a list of names.	请以名称列表的形式给出元类。
 str		This stereotype is in no profile.	此构造型不在任何配置文件中。
 str		{name} is a stereotype's extension end. Drop the metaclass from what the stereotype extends instead.	{name} 是构造型的扩展端。请改为从该构造型扩展的内容中去掉这个元类。
+str		A stereotype keeps names that start with {prefix} for its extensions. Give {name} another name.	构造型将以 {prefix} 开头的名称保留给其扩展。请为 {name} 另取名称。
+str		{name} is {what}. A stereotype's property is typed by a primitive type, an enumeration or a data type.	{name} 是{what}。构造型属性的类型只能是基本类型、枚举或数据类型。
 plural		{name} has values on {n} element. Remove those first.	{name} 在 {n} 个元素上设有值。请先移除这些值。
 str		{name} is not an object. No package holds it.	{name} 不是对象。它不属于任何包。
 str		{name} is a stereotype. It is applied to an element and classifies no object.	{name} 是构造型。它应用于元素，不对任何对象分类。
 str		{name} is an association. Its instances are links between objects, never objects.	{name} 是关联。它的实例是对象之间的链接，而不是对象。
+str		An object has at most {max} classifiers.	一个对象最多有 {max} 个分类器。
 str		{name} is not an association.	{name} 不是关联。
 str		{name} is not a link.	{name} 不是链接。
 str		{name} is not one of the association's ends.	{name} 不是该关联的端。
@@ -465,6 +469,7 @@ str		{name} stays in a package: a primitive type or an association class is neve
 str		{owner} already owns a member named {name}.	{owner} 已拥有名为 {name} 的成员。
 str		The package {owner} keeps the name {name} for a built-in type.	包 {owner} 将名称 {name} 保留给内置类型。
 str		{name} is a built-in type and stays in Types.	{name} 是内置类型，留在 Types 中。
+str		{name} is a built-in type. It never changes and stays in {types}.	{name} 是内置类型。它永远不会更改，并留在 {types} 中。
 str		{name} is a built-in type, which is never made leaf.	{name} 是内置类型，永远不会设为 leaf。
 str		Constraints · {n}	约束 · {n}
 str		Constraint	约束
@@ -514,6 +519,7 @@ str		On this operation · {n}	在此操作上 · {n}
 str		Operation · model	操作 · 模型
 str		Operations · {n}	操作 · {n}
 str		Parameters	参数
+str		Two parameters are named {name}. Give one of them another name.	有两个参数名为 {name}。请为其中一个另取名称。
 str		Remove parameter	移除参数
 str		Return type	返回类型
 str		Static	静态
@@ -769,6 +775,7 @@ str		Counted per qualifier value of the other end; shown next to {class}.	按另
 str		One {owner} and one {qualifiers} pick {multiplicity} {target}.	一个 {owner} 和一个 {qualifiers} 选出 {multiplicity} 个 {target}。
 str		Type a name: a qualifier without one picks nothing.	请输入名称：没有名称的限定符什么也选不出。
 str		This end already has a qualifier named {name}. Pick another name.	此端已有名为 {name} 的限定符。请另选一个名称。
+str		An end holds at most {max} qualifiers.	一个端最多有 {max} 个限定符。
 str		Template parameters · {n}	模板参数 · {n}
 str		Add template parameter	添加模板参数
 str		Constrained to	约束为
@@ -788,13 +795,16 @@ str		Renaming or reordering keeps every binding.	重命名或重新排序会保�
 str		Show the binding	显示绑定
 str		Show the binding selects it, on the canvas and in Properties.	“显示绑定”会选中绑定本身，在画布和属性中均可见。
 str		Renaming {name} or changing its default is allowed: bindings follow the parameter, not its name.	可以重命名 {name} 或更改其默认值：绑定跟随参数，而不是其名称。
-str		{bound} binds {name} -> {actual}. Change or remove that binding first, then remove {name}.	{bound} 将 {name} 绑定为 -> {actual}。请先更改或删除该绑定，再删除 {name}。
+str		{bound} binds {name} -> {actual}. Change or remove that binding first, then remove {name}.	{bound} 绑定了 {name} -> {actual}。请先更改或删除该绑定，再删除 {name}。
+str		{bound} binds {name} -> {actual}. Change or remove that binding first, then remove {actual}.	{bound} 绑定了 {name} -> {actual}。请先更改或删除该绑定，再删除 {actual}。
+str		{bound} binds {template} and takes {actual}, the default of {name}. Give {name} another default first, then remove {actual}.	{bound} 绑定了 {template}，并使用 {name} 的默认值 {actual}。请先为 {name} 设置另一个默认值，再删除 {actual}。
 str		{bound} binds {template}, and {name} is its last parameter. Remove that binding first, then remove {name}.	{bound} 绑定了 {template}，而 {name} 是它的最后一个参数。请先删除该绑定，再删除 {name}。
 plural		{n} more binding uses it too.	另有 {n} 个绑定也在使用它。
 str		Type a name: a template parameter without one stands for nothing.	请输入名称：没有名称的模板参数不代表任何内容。
 str		{template} already has a template parameter named {name}. Pick another name.	{template} 已有名为 {name} 的模板参数。请换一个名称。
 str		{default} does not fit {name}: pick a default its arguments could be.	{default} 不适合 {name}：请选择可以作为其实参的默认值。
-str		{bound} binds {name} -> {actual}, which would no longer fit. Change or remove that binding first.	{bound} 将 {name} 绑定为 -> {actual}，修改后将不再适合。请先更改或删除该绑定。
+str		{bound} binds {name} -> {actual}, which would no longer fit. Change or remove that binding first.	{bound} 绑定了 {name} -> {actual}，修改后将不再适合。请先更改或删除该绑定。
+str		{actual} is the default of {name} in {template} and would no longer fit it. Change that default first.	{actual} 是 {template} 中 {name} 的默认值，之后将不再适合。请先更改该默认值。
 str		A template has at most {max} parameters.	一个模板最多有 {max} 个参数。
 str		{bound} binds {template} and gives {name} no argument, so {name} needs a default.	{bound} 绑定了 {template}，但没有为 {name} 提供实参，因此 {name} 需要一个默认值。
 str		The package {types} holds {what} named {name}, where that built-in type is kept: rename it to use the built-in type.	存放该内置类型的 {types} 包中已有名为 {name} 的{what}：请重命名 {name} 以使用内置类型。

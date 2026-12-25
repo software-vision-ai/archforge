@@ -1567,7 +1567,6 @@ workspace-new-diagram-use-case	button	workspace.zoom.out
 workspace-new-diagram-use-case	button	workspace.tools.select
 workspace-new-diagram-use-case	button	workspace.tools.pan
 workspace-new-diagram-use-case	button	workspace.tools.note
-workspace-new-diagram-use-case	button	workspace.tools.link
 workspace-new-diagram-use-case	toggle	workspace.tools.grid
 workspace-new-diagram-use-case	button	workspace.tools.arrange
 workspace-new-diagram-use-case	button	workspace.panel.collapse
@@ -1622,7 +1621,6 @@ workspace-new-diagram-use-case-details	button	workspace.zoom.out
 workspace-new-diagram-use-case-details	button	workspace.tools.select
 workspace-new-diagram-use-case-details	button	workspace.tools.pan
 workspace-new-diagram-use-case-details	button	workspace.tools.note
-workspace-new-diagram-use-case-details	button	workspace.tools.link
 workspace-new-diagram-use-case-details	toggle	workspace.tools.grid
 workspace-new-diagram-use-case-details	button	workspace.tools.arrange
 workspace-new-diagram-use-case-details	button	workspace.panel.collapse
@@ -1677,7 +1675,6 @@ workspace-use-case-diagram	button	workspace.zoom.out
 workspace-use-case-diagram	button	workspace.tools.select
 workspace-use-case-diagram	button	workspace.tools.pan
 workspace-use-case-diagram	button	workspace.tools.note
-workspace-use-case-diagram	button	workspace.tools.link
 workspace-use-case-diagram	toggle	workspace.tools.grid
 workspace-use-case-diagram	button	workspace.tools.arrange
 workspace-use-case-diagram	button	workspace.panel.collapse

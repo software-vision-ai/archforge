@@ -885,6 +885,7 @@ str		Colour code	カラーコード
 str		Use diagram defaults	図の既定に戻す
 str		Show line colours	線の色を表示
 str		Change appearance	外観を変更
+str		Select a note on the diagram	図のノートを選択してください
 str		Select a table or a line on the diagram	図のテーブルか線を選択してください
 str		Selection · this diagram	選択 · この図
 str		{kind} · this diagram	{kind} · この図

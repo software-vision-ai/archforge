@@ -54,7 +54,8 @@ use archforge_mof::{Obj, Store, Value};
 use serde_json::{Value as Json, json};
 
 use crate::commands::{
-    a_what, classifier_of, fail, id_of, name_of, packaged_visibility, refuse, set_name, set_packaged_visibility, text, uuid_of, what,
+    a_what, classifier_of, fail, id_of, name_of, packaged_visibility, refuse, refuse_for, refuse_unseen, set_name, set_packaged_visibility, text,
+    uuid_of, what,
 };
 use crate::matches::{Kind, Reuse, existing_matches};
 use crate::package_relationships::Checks;
@@ -241,13 +242,13 @@ fn classifier_set(ctx: &mut C<'_>, p: &Params) -> R {
         && packaged_visibility(ctx.doc, c) != Some(to)
         && let Some(why) = crate::members::built_in_problem(ctx.doc, c, &format!("made {}", to.literal()))
     {
-        return Err(refuse("visibility", why));
+        return Err(refuse_for("visibility", why));
     }
     if final_on == Some(true)
         && !is_final(ctx.doc, c)
         && let Some(why) = final_problem(ctx.doc, c)
     {
-        return Err(refuse("final", why));
+        return Err(refuse_unseen("final", why));
     }
     if leaf_on == Some(true)
         && !is_leaf(ctx.doc, c)
@@ -329,7 +330,7 @@ pub fn relationships_of(store: &Store, c: Obj) -> Vec<Obj> {
 /// (AR-132).
 fn class_in_package(store: &Store, p: &Params, key: &str) -> Result<(Obj, Obj), CommandError> {
     let c = classifier_of(store, p, key)?;
-    let pkg = crate::nesting::home_package(store, c).ok_or_else(|| refuse(key, format!("the {} is in no package", what(store, c))))?;
+    let pkg = crate::nesting::home_package(store, c).ok_or_else(|| refuse_unseen(key, format!("the {} is in no package", what(store, c))))?;
     Ok((c, pkg))
 }
 
@@ -399,7 +400,7 @@ fn association_add(ctx: &mut C<'_>, p: &Params) -> R {
     let kind = match text(p, "kind") {
         "" => "association",
         k if ASSOCIATION_KINDS.contains(&k) => k,
-        k => return Err(refuse("kind", format!("{k:?} is not one of {}", ASSOCIATION_KINDS.join(", ")))),
+        k => return Err(refuse_unseen("kind", format!("{k:?} is not one of {}", ASSOCIATION_KINDS.join(", ")))),
     };
     let name = text(p, "name");
     check_name(name)?;
@@ -474,7 +475,7 @@ fn association_class_add(ctx: &mut C<'_>, p: &Params) -> R {
     let name = text(p, "name");
     if !name.is_empty() {
         if let Some(why) = crate::members::reserved_problem(ctx.doc, pkg, name) {
-            return Err(refuse("name", why));
+            return Err(refuse_for("name", why));
         }
         crate::commands::check_name(ctx.doc, Some(pkg), ASSOCIATION_CLASS, name, None)?;
     }
@@ -750,7 +751,10 @@ pub(crate) fn model_end(
         return Err(refuse(key, message).because(why));
     }
     if !crate::constraints::in_model(store, o) {
-        return Err(refuse(key, format!("{} is outside this project's model; a {relationship} here joins elements of one model", text(p, key))));
+        return Err(refuse_unseen(
+            key,
+            format!("{} is outside this project's model; a {relationship} here joins elements of one model", text(p, key)),
+        ));
     }
     Ok(o)
 }
@@ -761,7 +765,7 @@ pub(crate) fn dependency_owner(store: &Store, client: Obj, key: &str) -> Result<
     if store.class_of(client).ok() == Some(PACKAGE) {
         return Ok(client);
     }
-    crate::nesting::home_package(store, client).ok_or_else(|| refuse(key, format!("the {} is in no package", what(store, client))))
+    crate::nesting::home_package(store, client).ok_or_else(|| refuse_unseen(key, format!("the {} is in no package", what(store, client))))
 }
 
 /// Puts the dependency `d` among `owner`'s elements, taken out of what held it; one held nowhere,
@@ -990,13 +994,13 @@ fn realization_add(ctx: &mut C<'_>, p: &Params) -> R {
 /// is, and the refusal says so.
 fn named_relationship(store: &Store, p: &Params, key: &str) -> Result<Obj, CommandError> {
     if let Ok(ac) = id_of(store, p, key, ASSOCIATION_CLASS, "") {
-        return Err(refuse(
+        return Err(refuse_unseen(
             key,
             format!("{} is an association class; rename it with uml.association-class.rename, as the classifier it is", uuid_of(store, ac)?),
         ));
     }
     let r = id_of(store, p, key, ASSOCIATION, "an association").or_else(|_| id_of(store, p, key, DEPENDENCY, "a dependency"));
-    r.map_err(|_| refuse(key, format!("{} is no association or dependency", crate::commands::short(text(p, key)))))
+    r.map_err(|_| refuse_unseen(key, format!("{} is no association or dependency", crate::commands::short(text(p, key)))))
 }
 
 fn relationship_rename(ctx: &mut C<'_>, p: &Params) -> R {
@@ -1009,7 +1013,7 @@ fn relationship_rename(ctx: &mut C<'_>, p: &Params) -> R {
 
 /// An association's two ends, in its member order.
 fn ends_of(store: &Store, a: Obj, key: &str) -> Result<[Obj; 2], CommandError> {
-    crate::figures::member_ends(store, a).ok_or_else(|| refuse(key, "the association has not two ends"))
+    crate::figures::member_ends(store, a).ok_or_else(|| refuse_unseen(key, "the association has not two ends"))
 }
 
 /// The end an end owned by a class becomes: the association's own, as every end drawn here is.
@@ -1029,7 +1033,7 @@ fn own_end(store: &mut Store, a: Obj, end: Obj) -> Result<(), CommandError> {
 fn association_of(store: &Store, p: &Params, key: &str) -> Result<Obj, CommandError> {
     id_of(store, p, key, ASSOCIATION, "")
         .or_else(|_| id_of(store, p, key, ASSOCIATION_CLASS, ""))
-        .map_err(|_| refuse(key, format!("{} is no association or association class", crate::commands::short(text(p, key)))))
+        .map_err(|_| refuse_unseen(key, format!("{} is no association or association class", crate::commands::short(text(p, key)))))
 }
 
 /// `uml.association.set-end`: one end of an association or an association class set: its role,
@@ -1046,7 +1050,7 @@ fn association_set_end(ctx: &mut C<'_>, p: &Params) -> R {
     let ends = ends_of(ctx.doc, a, "association")?;
     let i = match p.integer("end") {
         Some(i @ 0..=1) => i as usize,
-        _ => return Err(refuse("end", "the end is 0 or 1")),
+        _ => return Err(refuse_unseen("end", "the end is 0 or 1")),
     };
     let (end, other) = (ends[i], ends[1 - i]);
     // A field left out keeps what the end has.
@@ -1079,14 +1083,14 @@ fn association_set_end(ctx: &mut C<'_>, p: &Params) -> R {
         Some(k) => AGGREGATIONS
             .iter()
             .position(|w| *w == k)
-            .ok_or_else(|| refuse("aggregation", format!("{k:?} is not one of {}", AGGREGATIONS.join(", "))))?,
+            .ok_or_else(|| refuse_unseen("aggregation", format!("{k:?} is not one of {}", AGGREGATIONS.join(", "))))?,
     };
     if kind != 0 && aggregation(ctx.doc, other) != 0 {
         return Err(refuse("aggregation", "the other end aggregates already: only the part's end can").because(Reason::OtherEndAggregates));
     }
     // Left out, the multiplicity is the stored one as it is, never read again.
     let bounds = match p.str("multiplicity") {
-        Some(typed) => crate::members::parse_multiplicity(typed).map_err(|why| refuse("multiplicity", format!("the multiplicity {why}")))?,
+        Some(typed) => crate::members::parse_multiplicity(typed).map_err(|why| crate::members::unread_multiplicity("multiplicity", &why))?,
         None => Some(crate::modifiers::bounds(ctx.doc, end)),
     };
     // A part belongs to at most one whole: the whole's end allows one at most.
@@ -1143,7 +1147,7 @@ fn nary_set_end(ctx: &mut C<'_>, p: &Params, a: Obj) -> R {
     let ends = crate::nary::ends(ctx.doc, a);
     let last = ends.len().saturating_sub(1);
     let end = p.integer("end").and_then(|i| usize::try_from(i).ok()).and_then(|i| ends.get(i).copied());
-    let end = end.ok_or_else(|| refuse("end", format!("the end is one of 0 to {last}")))?;
+    let end = end.ok_or_else(|| refuse_unseen("end", format!("the end is one of 0 to {last}")))?;
     let kept_role = name_of(ctx.doc, end);
     let role = p.str("role").unwrap_or(&kept_role).to_string();
     if let Some(refused) = crate::nary::role_problem(ctx.doc, a, &role, Some(end)) {
@@ -1151,13 +1155,13 @@ fn nary_set_end(ctx: &mut C<'_>, p: &Params, a: Obj) -> R {
     }
     if let Some(k) = p.str("aggregation").filter(|k| *k != "none") {
         if !AGGREGATIONS.contains(&k) {
-            return Err(refuse("aggregation", format!("{k:?} is not one of {}", AGGREGATIONS.join(", "))));
+            return Err(refuse_unseen("aggregation", format!("{k:?} is not one of {}", AGGREGATIONS.join(", "))));
         }
         let why = "an n-ary association's ends are not aggregations: only a binary association has a whole and a part";
         return Err(refuse("aggregation", why).because(Reason::NaryAggregates));
     }
     let bounds = match p.str("multiplicity") {
-        Some(typed) => crate::members::parse_multiplicity(typed).map_err(|why| refuse("multiplicity", format!("the multiplicity {why}")))?,
+        Some(typed) => crate::members::parse_multiplicity(typed).map_err(|why| crate::members::unread_multiplicity("multiplicity", &why))?,
         None => Some(crate::modifiers::bounds(ctx.doc, end)),
     };
     let navigable = p.bool("navigable").unwrap_or_else(|| crate::figures::navigable(ctx.doc, a, end));
@@ -1237,7 +1241,7 @@ fn relationship_reconnect(ctx: &mut C<'_>, p: &Params) -> R {
     let key = "relationship";
     let id = text(p, key);
     let r = crate::RELATIONSHIPS.into_iter().find_map(|k| id_of(ctx.doc, p, key, k, "").ok()).ok_or_else(|| {
-        refuse(
+        refuse_unseen(
             key,
             format!(
                 "{} is no association, generalization, dependency, interface realization, association class or template binding",
@@ -1248,7 +1252,7 @@ fn relationship_reconnect(ctx: &mut C<'_>, p: &Params) -> R {
     let source = match text(p, "end") {
         "source" => true,
         "target" => false,
-        e => return Err(refuse("end", format!("{e:?} is not source or target"))),
+        e => return Err(refuse_unseen("end", format!("{e:?} is not source or target"))),
     };
     let class = ctx.doc.class_of(r).map_err(fail)?;
     // A dependency is reconnected only on the revision its caller read, as the contract for it says;
@@ -1289,14 +1293,15 @@ fn relationship_reconnect(ctx: &mut C<'_>, p: &Params) -> R {
             }
         }
     } else if class == GENERALIZATION {
-        let (specific, general) = crate::figures::ends(ctx.doc, r).ok_or_else(|| refuse(key, "the generalization joins no two classifiers"))?;
+        let (specific, general) =
+            crate::figures::ends(ctx.doc, r).ok_or_else(|| refuse_unseen(key, "the generalization joins no two classifiers"))?;
         let (s, g) = if source { (c, general) } else { (specific, c) };
         // A member of a generalization set keeps its ends, so every set stays one of a single
         // general classifier (AR-129).
         if (s, g) != (specific, general)
             && let Some(why) = crate::generalization_sets::reconnect_problem(ctx.doc, r)
         {
-            return Err(refuse(key, why));
+            return Err(refuse_unseen(key, why));
         }
         if let Some(problem) = generalization_problem(ctx.doc, s, g, Some(r)) {
             return Err(problem.refusal(ctx.doc, "class", s, g));
@@ -1308,7 +1313,7 @@ fn relationship_reconnect(ctx: &mut C<'_>, p: &Params) -> R {
         ctx.doc.set(r, generalization::GENERAL, Value::Ref(g)).map_err(fail)?;
     } else if class == INTERFACE_REALIZATION {
         let (implementing, contract) =
-            crate::figures::ends(ctx.doc, r).ok_or_else(|| refuse(key, "the interface realization joins no class and interface"))?;
+            crate::figures::ends(ctx.doc, r).ok_or_else(|| refuse_unseen(key, "the interface realization joins no class and interface"))?;
         let (i, c) = if source { (c, contract) } else { (implementing, c) };
         // The end that stays may be wrong already (a project edited by hand): that is the
         // realization's fault, not the classifier the moved end was dropped on.
@@ -1339,9 +1344,9 @@ fn relationship_reconnect(ctx: &mut C<'_>, p: &Params) -> R {
     } else {
         // Only one client to one supplier is reconnected, and only within the model (AR-696).
         if list(ctx.doc, r, dependency::CLIENT).len() != 1 || list(ctx.doc, r, dependency::SUPPLIER).len() != 1 {
-            return Err(refuse(key, "the dependency does not join one client to one supplier; remove it and draw it again"));
+            return Err(refuse_unseen(key, "the dependency does not join one client to one supplier; remove it and draw it again"));
         }
-        let (client, supplier) = crate::figures::ends(ctx.doc, r).ok_or_else(|| refuse(key, "the dependency joins no two elements"))?;
+        let (client, supplier) = crate::figures::ends(ctx.doc, r).ok_or_else(|| refuse_unseen(key, "the dependency joins no two elements"))?;
         let (cl, su) = if source { (c, supplier) } else { (client, c) };
         // The pair it leaves is checked, the end that stays among it: a loaded document may hold a
         // wrong one, which is the dependency's fault, said under `relationship` with its role; only
@@ -1354,13 +1359,13 @@ fn relationship_reconnect(ctx: &mut C<'_>, p: &Params) -> R {
         }
         let outside = |o| format!("{} is outside this project's model, which a dependency stays within", uuid_of(ctx.doc, o).unwrap_or_default());
         if !crate::constraints::in_model(ctx.doc, kept) {
-            return Err(refuse(key, format!("the dependency's {role} {}", outside(kept))));
+            return Err(refuse_unseen(key, format!("the dependency's {role} {}", outside(kept))));
         }
-        if let Some(why) = crate::templates::parameter_element_problem(ctx.doc, kept) {
-            return Err(refuse(key, format!("the dependency's {role}: {why}")));
+        if let Some((why, reason)) = crate::templates::parameter_element_why(ctx.doc, kept) {
+            return Err(refuse(key, format!("the dependency's {role}: {why}")).because(reason));
         }
         if !crate::constraints::in_model(ctx.doc, c) {
-            return Err(refuse("class", outside(c)));
+            return Err(refuse_unseen("class", outside(c)));
         }
         if cl == su {
             let why = Reason::DependsOnItself { kind: crate::commands::what(ctx.doc, cl) };
@@ -1494,8 +1499,8 @@ fn relationship_list(ctx: &mut C<'_>, p: &Params) -> R {
     let listed = match (p.str("class"), p.str("package")) {
         (Some(_), None) => relationships_of(store, classifier_of(store, p, "class")?),
         (None, Some(_)) => crate::package_relationships::relationships_of(store, id_of(store, p, "package", PACKAGE, "a package")?),
-        (Some(_), Some(_)) => return Err(refuse("package", "give a class or a package, not both")),
-        (None, None) => return Err(refuse("class", "give a class or a package whose relationships to list")),
+        (Some(_), Some(_)) => return Err(refuse_unseen("package", "give a class or a package, not both")),
+        (None, None) => return Err(refuse_unseen("class", "give a class or a package whose relationships to list")),
     };
     let found = crate::findings::shared(store, at);
     // A merge's status is its receiving package's check, kept in the view for the model as it is.

@@ -34,12 +34,44 @@ pub const MAX_NAME: usize = 128;
 /// Why a command is not available.
 pub const NO_PACKAGES: &str = "There is no package yet.";
 
+/// A refusal a person can meet in a screen: its sentence in the engine's English about the parameter
+/// `key`, whose reason every caller types with [`CommandError::because`], so that a screen says it in
+/// the language chosen (AR-1052). The test `every_refusal_a_screen_can_meet_has_its_reason_typed` holds
+/// every caller to it.
 pub(crate) fn refuse(key: &str, why: impl Into<String>) -> CommandError {
     CommandError::about(key, why)
 }
 
+/// [`refuse`] with a rule's sentence and its reason typed, as the rules that give both do.
+pub(crate) fn refuse_for(key: &str, (why, reason): (String, Reason)) -> CommandError {
+    refuse(key, why).because(reason)
+}
+
+/// A refusal no screen meets, so it is said in the engine's English alone: what only a command given by
+/// hand asks for, as an agent gives one (an id that is none, an element of another class than the
+/// parameter takes, a word that is none of its choices, a place past the last); what a screen checks by
+/// the same rule before it runs the command, and says itself; or an element damaged as no command
+/// leaves one. One a person can meet in a screen is [`refuse`]'s.
+pub(crate) fn refuse_unseen(key: &str, why: impl Into<String>) -> CommandError {
+    CommandError::about(key, why)
+}
+
+/// The refusal, under `key`, of an id that names nothing live, typed as [`Reason::NoElement`]: a screen
+/// meets it when what it shows has gone meanwhile.
+pub(crate) fn no_element(key: &str, id: &str) -> CommandError {
+    refuse(key, format!("there is no element {}", short(id))).because(Reason::NoElement { id: short(id) })
+}
+
+/// The refusal of what the store did not take: the checks before it let none through a person can
+/// give, so it is said in the engine's English alone, as [`refuse_unseen`]'s is.
 pub(crate) fn fail(e: Invalid) -> CommandError {
     CommandError::new(e.to_string())
+}
+
+/// A fault of the model or of the code's own, that no parameter gives and no person can mend, said in
+/// the engine's English alone, as [`refuse_unseen`]'s is.
+pub(crate) fn fault(why: impl Into<String>) -> CommandError {
+    CommandError::new(why)
 }
 
 pub(crate) fn text<'a>(p: &'a Params, key: &str) -> &'a str {
@@ -66,8 +98,8 @@ pub(crate) fn has_packages(f: &Facts<'_, Store, ProjectView>) -> Result<(), &'st
 /// classifier, which is its template's own (AR-130).
 pub(crate) fn element_of(store: &Store, p: &Params, key: &str) -> Result<Obj, CommandError> {
     let obj = live_element_of(store, p, key)?;
-    match crate::templates::parameter_element_problem(store, obj) {
-        Some(why) => Err(refuse(key, why)),
+    match crate::templates::parameter_element_why(store, obj) {
+        Some(why) => Err(refuse_for(key, why)),
         None => Ok(obj),
     }
 }
@@ -77,8 +109,8 @@ pub(crate) fn element_of(store: &Store, p: &Params, key: &str) -> Result<Obj, Co
 /// does ([`crate::relations::model_end`]). An id that is none, or names nothing live, is refused.
 pub(crate) fn live_element_of(store: &Store, p: &Params, key: &str) -> Result<Obj, CommandError> {
     let id = text(p, key);
-    let Some(uuid) = Uuid::parse(id) else { return Err(refuse(key, format!("{:?} is not an id", short(id)))) };
-    store.by_uuid(uuid).filter(|o| store.is_alive(*o)).ok_or_else(|| refuse(key, format!("there is no element {}", short(id))))
+    let Some(uuid) = Uuid::parse(id) else { return Err(refuse_unseen(key, format!("{:?} is not an id", short(id)))) };
+    store.by_uuid(uuid).filter(|o| store.is_alive(*o)).ok_or_else(|| no_element(key, id))
 }
 
 /// The element the id under `key` names, of `class` (`what` names it in a refusal). An
@@ -90,7 +122,7 @@ pub(crate) fn live_element_of(store: &Store, p: &Params, key: &str) -> Result<Ob
 pub(crate) fn id_of(store: &Store, p: &Params, key: &str, class: ClassId, what: &str) -> Result<Obj, CommandError> {
     let obj = element_of(store, p, key)?;
     if store.class_of(obj).ok() != Some(class) {
-        let refused = refuse(key, format!("{} is not {what}", text(p, key)));
+        let refused = refuse_unseen(key, format!("{} is not {what}", text(p, key)));
         let name = || crate::applications::name_or_id(store, obj);
         return Err(match class {
             INSTANCE_SPECIFICATION => refused.because(Reason::NotAnObject { name: name().into(), kind: self::what(store, obj) }),
@@ -133,7 +165,7 @@ pub(crate) fn with_article(what: &str) -> String {
 pub(crate) fn classifier_of(store: &Store, p: &Params, key: &str) -> Result<Obj, CommandError> {
     let obj = element_of(store, p, key)?;
     if !store.class_of(obj).is_ok_and(crate::is_classifier) {
-        return Err(refuse(
+        return Err(refuse_unseen(
             key,
             format!("{} is not a class, an interface, an enumeration, a data type, a primitive type or an association class", text(p, key)),
         ));
@@ -146,7 +178,7 @@ pub(crate) fn classifier_of(store: &Store, p: &Params, key: &str) -> Result<Obj,
 
 /// The project's Model, the root that holds the packages.
 pub fn model(store: &Store) -> Result<Obj, CommandError> {
-    store.alive().find(|o| store.class_of(*o).ok() == Some(archforge_core::MODEL)).ok_or_else(|| CommandError::new("the project has no model root"))
+    store.alive().find(|o| store.class_of(*o).ok() == Some(archforge_core::MODEL)).ok_or_else(|| fault("the project has no model root"))
 }
 
 /// The members of `owner`'s list `prop` of `class`.
@@ -216,7 +248,8 @@ pub fn ensure_root(store: &mut Store) -> Result<Obj, CommandError> {
                 a_what(store, other),
                 name_of(store, other),
                 uuid_of(store, other)?
-            )));
+            ))
+            .because(Reason::OwnPackageTaken { kind: what(store, other), name: name_of(store, other) }));
         }
         None => {
             let pkg = store.create(PACKAGE).map_err(fail)?;
@@ -505,11 +538,11 @@ fn classifier_move(ctx: &mut C<'_>, p: &Params, kind: ClassId, key: &str, what: 
         return Ok(json!({ "id": uuid_of(ctx.doc, c)? }));
     }
     if let Some(why) = crate::members::built_in_problem(ctx.doc, c, "moved") {
-        return Err(refuse(key, why));
+        return Err(refuse_for(key, why));
     }
     let name = name_of(ctx.doc, c);
-    if let Some(why) = crate::members::reserved_problem(ctx.doc, to, &name) {
-        return Err(refuse("package", format!("{}: {why}", uuid_of(ctx.doc, c)?)));
+    if let Some((why, reason)) = crate::members::reserved_problem(ctx.doc, to, &name) {
+        return Err(refuse("package", format!("{}: {why}", uuid_of(ctx.doc, c)?)).because(reason));
     }
     if !(name.is_empty() && kind == ASSOCIATION_CLASS) {
         check_name(ctx.doc, Some(to), kind, &name, Some(c))?;
@@ -533,7 +566,7 @@ fn classifier_add(ctx: &mut C<'_>, p: &Params, kind: ClassId) -> R {
     let pkg = id_of(ctx.doc, p, "package", PACKAGE, "a package")?;
     let name = text(p, "name");
     if let Some(why) = crate::members::reserved_problem(ctx.doc, pkg, name) {
-        return Err(refuse("name", why));
+        return Err(refuse_for("name", why));
     }
     check_name(ctx.doc, Some(pkg), kind, name, None)?;
     let c = ctx.doc.create(kind).map_err(fail)?;
@@ -549,7 +582,7 @@ fn classifier_add(ctx: &mut C<'_>, p: &Params, kind: ClassId) -> R {
 fn classifier_rename(ctx: &mut C<'_>, p: &Params, kind: ClassId, key: &str, what: &str) -> R {
     let c = id_of(ctx.doc, p, key, kind, what)?;
     if let Some(why) = crate::members::built_in_problem(ctx.doc, c, "renamed") {
-        return Err(refuse(key, why));
+        return Err(refuse_for(key, why));
     }
     let name = text(p, "name");
     if name.is_empty() && kind == ASSOCIATION_CLASS {
@@ -557,7 +590,7 @@ fn classifier_rename(ctx: &mut C<'_>, p: &Params, kind: ClassId, key: &str, what
         return Ok(json!({ "id": uuid_of(ctx.doc, c)? }));
     }
     if let Some(why) = package_of(ctx.doc, c).and_then(|pkg| crate::members::reserved_problem(ctx.doc, pkg, name)) {
-        return Err(refuse("name", why));
+        return Err(refuse_for("name", why));
     }
     // A nested classifier's name is told apart from its owner's other classifiers (AR-132).
     check_name(ctx.doc, crate::nesting::owner_of(ctx.doc, c), kind, name, Some(c))?;
@@ -916,22 +949,22 @@ impl HandUp {
     /// up that would break the package Types' rules (AR-563).
     fn problem(&mut self, store: &Store, pkg: Obj) -> Result<(), CommandError> {
         let Some(home) = home_of_held(store, pkg, &self.going) else { return Ok(()) };
-        let up = |why: String| refuse("ids", format!("its contents cannot move up: {why}"));
+        let up = |why: String, reason: Reason| refuse("ids", format!("its contents cannot move up: {why}")).because(reason);
         for o in held(store, pkg).into_iter().filter(|o| !self.going.contains(o)) {
             let n = name_of(store, o);
             let Ok(class) = store.class_of(o) else { continue };
             // The package Types keeps the built-in types' names, and one package is Types.
             if crate::is_classifier(class)
-                && let Some(why) = crate::members::reserved_in(self.types, home, &n)
+                && let Some((why, reason)) = crate::members::reserved_in(self.types, home, &n)
             {
-                return Err(up(why));
+                return Err(up(why, reason));
             }
             if class == PACKAGE
                 && let Some(refused) = crate::members::types_problem_without(store, &self.going, o, &n, Some(home), "ids")
             {
                 return Err(CommandError { message: format!("its contents cannot move up: {}", refused.message), ..refused });
             }
-            let taken = |s: Obj, why: String| up(why).because(Reason::NameTaken { kind: what(store, s), name: name_of(store, s) });
+            let taken = |s: Obj, why: String| up(why, Reason::NameTaken { kind: what(store, s), name: name_of(store, s) });
             if let Some(s) = crate::names::clash(store, home, class, &n, None).filter(|s| !self.going.contains(s)) {
                 return Err(taken(s, format!("{} has {} named {} already", name_of(store, home), a_what(store, s), name_of(store, s))));
             }
@@ -1256,14 +1289,14 @@ pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diag
     let mut hand_up = HandUp::new(store, objs, &doomed, with.clone(), &classes);
     for o in objs.iter().filter(|o| store.is_alive(**o)) {
         // A template parameter's classifier is its parameter's: the parameter is what goes (AR-130).
-        if let Some(why) = crate::templates::parameter_element_problem(store, *o) {
-            return Err(refuse("ids", why));
+        if let Some(why) = crate::templates::parameter_element_why(store, *o) {
+            return Err(refuse_for("ids", why));
         }
         let class = store.class_of(*o).map_err(fail)?;
         // An association's end goes with its association.
         let end = class == crate::PROPERTY && store.get(*o, crate::property::ASSOCIATION).ok().and_then(|v| v.as_ref()).is_some();
         if end && crate::nary::association_of_end(store, *o).is_some() {
-            return Err(refuse(
+            return Err(refuse_unseen(
                 "ids",
                 format!("{} is an end of an n-ary association; remove it with uml.association.remove-end", uuid_of(store, *o)?),
             ));
@@ -1280,11 +1313,11 @@ pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diag
             return Err(not_removable(store, *o));
         }
         if Some(*o) == root_package(store) {
-            return Err(refuse("ids", "the model's root package holds the whole model and stays"));
+            return Err(refuse("ids", "the model's root package holds the whole model and stays").because(Reason::RootPackageKept));
         }
         // A built-in type, and a package holding one, stay.
         if let Some(why) = crate::members::removal_problem(store, *o) {
-            return Err(refuse("ids", why));
+            return Err(refuse_for("ids", why));
         }
         // Only a classifier's template parameter is removed (AR-130).
         if class == crate::CLASSIFIER_TEMPLATE_PARAMETER && !crate::templates::is_parameter(store, *o) {
@@ -1312,7 +1345,7 @@ pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diag
     // A surviving template parameter's default, or a binding's argument, that would no longer
     // specialize its constraint once what goes has gone is refused before anything goes (AR-130).
     if let Some(why) = crate::templates::constraint_problem(store, &gone_classifiers, &gone_generalizations, objs) {
-        return Err(refuse("ids", why));
+        return Err(refuse_for("ids", why));
     }
     // A classifier a binding that stays uses as an argument stays too (AR-131): the binding would
     // be left naming nothing for its parameter.
@@ -1331,7 +1364,7 @@ pub fn remove_elements(store: &mut Store, objs: &[Obj]) -> Result<archforge_diag
     let going: Vec<Obj> = with.into_iter().chain(objs.iter().copied()).collect();
     let used: Vec<Obj> = gone_classifiers.into_iter().collect();
     if let Some(why) = crate::bindings::argument_removal_problem(store, &used, &going) {
-        return Err(refuse("ids", why));
+        return Err(refuse_for("ids", why));
     }
     // A literal a stereotype's value names stays while the element carrying that value stays
     // (AR-135): the value would go with it unseen.

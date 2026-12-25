@@ -105,8 +105,9 @@ fn a_use_case_diagram_is_of_a_package() {
 }
 
 /// A use case diagram shows no element and draws no line: a class, a package and an object placed
-/// on it and a relationship drawn are each refused, saying the diagram does not show them, with
-/// nothing changed. A note is added, moved and taken back.
+/// on it and a relationship drawn between two of its notes, of every kind of line UML has, are each
+/// refused, saying the diagram does not show them, with nothing changed. A note is added, moved and
+/// taken back.
 #[test]
 fn a_use_case_diagram_holds_notes_alone() {
     let mut s = session();
@@ -115,14 +116,26 @@ fn a_use_case_diagram_holds_notes_alone() {
     let order = run(&mut s, "uml.class.add", json!({ "package": sales, "name": "Order" }));
     let line = run(&mut s, "uml.class.add", json!({ "package": sales, "name": "Line" }));
     let first = run(&mut s, "uml.object.add", json!({ "package": sales, "name": "first", "classifiers": [order] }));
-    run(&mut s, "uml.association.add", json!({ "from": order, "to": line }));
+    let mut lines = vec![run(&mut s, "uml.association.add", json!({ "from": order, "to": line, "name": "lines" }))];
+    lines.push(run(&mut s, "uml.generalization.add", json!({ "specific": line, "general": order })));
+    lines.push(run(&mut s, "uml.dependency.add", json!({ "client": order, "supplier": line })));
+    let second = run(&mut s, "uml.object.add", json!({ "package": sales, "name": "second", "classifiers": [line] }));
+    lines.push(run(&mut s, "uml.link.add", json!({ "association": lines[0], "ends": [first, second] })));
     let d = diagram(&mut s, USE_CASE_DIAGRAM, &sales, "Goals");
     for (element, name) in [(&order, "Order"), (&orders, "Orders"), (&first, "first"), (&sales, "Sales")] {
         let reason = refused(&mut s, "diagram.place", json!({ "diagram": d, "element": element, "x": 0, "y": 0 }));
         assert_eq!(reason, Some(Reason::NotShown { name: name.into() }));
         assert!(!UmlNotation.may_show(s.doc(), at(&s, &d), at(&s, element)), "{name}");
     }
-    let note = run(&mut s, "diagram.note", json!({ "diagram": d, "text": "Ask sales", "x": 20, "y": 20 }));
+    let [note, other] = ["Ask sales", "Ask support"].map(|text| run(&mut s, "diagram.note", json!({ "diagram": d, "text": text, "x": 20, "y": 20 })));
+    for line in &lines {
+        let reason = refused(&mut s, "diagram.connect", json!({ "diagram": d, "element": line, "source": note, "target": other }));
+        assert!(matches!(reason, Some(Reason::NotShown { .. })), "{line}: {reason:?}");
+    }
+    for class in s.doc().universe().classes() {
+        assert!(!UmlNotation.connects(USE_CASE_DIAGRAM, class) && !UmlNotation.shows(USE_CASE_DIAGRAM, class), "{class:?}");
+    }
+    s.undo().unwrap();
     run(&mut s, "diagram.move", json!({ "nodes": [note], "dx": 40, "dy": 0 }));
     let nodes = |s: &mut S| s.execute("diagram.get", &json!({ "diagram": d })).unwrap().value["nodes"].as_array().map_or(0, Vec::len);
     assert_eq!(nodes(&mut s), 1);

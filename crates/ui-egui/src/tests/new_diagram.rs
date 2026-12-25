@@ -220,6 +220,49 @@ fn the_name_follows_the_package_until_one_is_typed() {
     assert_eq!(name(&h), "Sales");
 }
 
+/// A key that changes nothing in the name types nothing, nor does a composition called off, on a Mac
+/// or Linux and in a browser: the name goes on following what the diagram is of. What a key or a
+/// composition does put there is typed and stays, the name suggested among it.
+#[test]
+fn a_key_that_changes_nothing_types_nothing() {
+    use egui::{Event, ImeEvent, Key, Modifiers};
+    let compose = |text: &str| Event::Ime(ImeEvent::Preedit { text: text.into(), active_range_chars: None });
+    let commit = |text: &str| Event::Ime(ImeEvent::Commit(text.into()));
+    let press = |key| Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE };
+    let all = Event::Key { key: Key::A, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::COMMAND };
+    let cases: [(&str, Vec<Event>, &str); 9] = [
+        ("Backspace at its start", vec![press(Key::Home), press(Key::Backspace)], "Billing"),
+        ("Delete at its end", vec![press(Key::End), press(Key::Delete)], "Billing"),
+        ("called off by an empty composition", vec![press(Key::End), compose("´"), compose("é"), compose("")], "Billing"),
+        ("called off by an empty commit", vec![press(Key::End), compose("´"), compose("é"), commit("")], "Billing"),
+        ("a letter", vec![press(Key::End), Event::Text("!".into())], "Sales!"),
+        ("a letter taken out", vec![press(Key::End), press(Key::Backspace)], "Sale"),
+        ("composed", vec![press(Key::End), compose("´"), compose("é"), commit("é")], "Salesé"),
+        ("composed over it, the same", vec![all.clone(), compose("Sales"), commit("Sales")], "Sales"),
+        ("typed over it, the same", vec![all, Event::Text("Sales".into())], "Sales"),
+    ];
+    for (what, events, wanted) in cases {
+        let mut h = with_packages(ThemeKind::Light, OUTLINE_THEN_SKETCH, &["Sales", "Billing"]);
+        to_details(&mut h);
+        assert_eq!(name(&h), "Sales");
+        for event in events {
+            h.event(event);
+            h.run();
+        }
+        pick_owner(&mut h, 1);
+        assert_eq!(name(&h), wanted, "{what}");
+    }
+    // A name as long as one may be has no room for a letter.
+    let long = "n".repeat(archforge_diagram::rules::MAX_NAME);
+    let mut h = with_packages(ThemeKind::Light, OUTLINE_THEN_SKETCH, &[&long, "Billing"]);
+    to_details(&mut h);
+    h.event(Event::Text("!".into()));
+    h.run();
+    assert_eq!(name(&h), long);
+    pick_owner(&mut h, 1);
+    assert_eq!(name(&h), "Billing", "a letter without room");
+}
+
 /// The id of the package named `name`.
 fn owner_named(h: &Harness<'static, Shell>, name: &str) -> Option<archforge_mof::Uuid> {
     let store = h.state().session.as_ref().unwrap().doc();
@@ -299,12 +342,13 @@ fn on_to_details(h: &mut Harness<'static, Shell>) {
 }
 
 /// Whatever a Create is refused for (no name, the new package, the diagram, a kind's own making of
-/// what it is of) and however it is asked for, with the menu of what the diagram is of open or not,
-/// the dialog says why, that menu is closed, and the next letter typed goes into the name.
+/// what it is of) and however it is asked for, by a key, by the mouse or by a screen reader, which
+/// may press Create behind the open menu of what the diagram is of, as no key can, the dialog says
+/// why, that menu is closed, and the next letter typed goes into the name.
 #[test]
 fn after_a_refused_create_the_name_has_the_keyboard() {
     type Ask = fn(&mut Harness<'static, Shell>);
-    let asks: [(&str, Ask); 5] = [
+    let asks: [(&str, Ask); 4] = [
         ("Enter in the name", |h| {
             focus(h, "workspace.new-diagram.name");
             enter(h);
@@ -314,15 +358,15 @@ fn after_a_refused_create_the_name_has_the_keyboard() {
             focus(h, "workspace.new-diagram.create");
             enter(h);
         }),
-        ("Enter in the name, the menu open", |h| {
+        ("a screen reader's press of Create, the menu open", |h| {
             click_id(h, "workspace.new-diagram.schema");
-            focus(h, "workspace.new-diagram.name");
-            enter(h);
-        }),
-        ("Enter on Create, the menu open", |h| {
-            click_id(h, "workspace.new-diagram.schema");
-            focus(h, "workspace.new-diagram.create");
-            enter(h);
+            h.event(egui::Event::AccessKitActionRequest(egui::accesskit::ActionRequest {
+                action: egui::accesskit::Action::Click,
+                target_tree: egui::accesskit::TreeId::ROOT,
+                target_node: crate::widgets::egui_id("workspace.new-diagram.create").accesskit_id(),
+                data: None,
+            }));
+            h.run();
         }),
     ];
     let refusals = [
@@ -545,26 +589,31 @@ fn a_free_name_is_looked_for_only_when_it_is_given() {
 /// window is high enough.
 #[test]
 fn the_cards_leave_the_window_room_for_the_buttons_and_never_cut_a_name() {
-    use crate::diagrams::{CARD, CARD_GAP, CARD_LEAST, CARDS_FOOT, CARDS_TOP, lay_cards};
+    use crate::diagrams::{CARD, CARD_BELOW, CARD_GAP, CARD_LEAST, CARD_WORDS, CARDS_FOOT, CARDS_TOP, lay_cards};
     for width in (300..1700).step_by(7) {
         for height in [200, 400, 583, 600, 768, 800, 1000] {
             let window = egui::vec2(width as f32, height as f32);
             for count in 1..=5usize {
                 for name in [0.0, 80.0, 142.3, 189.6, 215.0] {
                     let at = format!("{window:?}, {count} cards, a name {name} wide");
-                    let laid = lay_cards(window, count, name);
+                    // A sentence 700 px long, in as many rows as the width of a card's words makes of it.
+                    let words = |width: f32| (700.0 / width).ceil() * 16.0;
+                    let laid = lay_cards(window, count, name, words);
+                    let tall = laid.card.y;
+                    assert!(tall >= CARD && tall - CARD_WORDS - words(laid.card.x - 32.0) >= CARD_BELOW, "{at}: the sentence whole, {laid:?}");
+                    assert!(tall == CARD || tall <= CARD_WORDS + words(laid.card.x - 32.0) + CARD_BELOW + 1.0, "{at}: no higher, {laid:?}");
                     assert!(laid.width <= window.x - 32.0, "{at}: {laid:?}");
                     assert!(CARDS_TOP + laid.shown + CARDS_FOOT <= window.y - 32.0, "{at}: {laid:?}");
                     let n = count as f32;
-                    let beside = laid.card * n + CARD_GAP * (n - 1.0) + 40.0;
+                    let beside = laid.card.x * n + CARD_GAP * (n - 1.0) + 40.0;
                     if laid.stacked {
-                        assert_eq!(laid.height, CARD * n + CARD_GAP * (n - 1.0), "{at}");
+                        assert_eq!(laid.height, tall * n + CARD_GAP * (n - 1.0), "{at}");
                         let need = (name.ceil() + 32.0).max(CARD_LEAST);
                         assert!(need * n + CARD_GAP * (n - 1.0) + 40.0 > window.x - 32.0, "{at}: they fit side by side, {laid:?}");
                     } else {
                         assert!((beside - laid.width).abs() < 0.01, "{at}: {laid:?}");
-                        assert!(count == 1 || laid.card >= (name.ceil() + 32.0).max(CARD_LEAST), "{at}: {laid:?}");
-                        assert_eq!(laid.height, CARD, "{at}");
+                        assert!(count == 1 || laid.card.x >= (name.ceil() + 32.0).max(CARD_LEAST), "{at}: {laid:?}");
+                        assert_eq!(laid.height, tall, "{at}");
                     }
                     assert!(laid.shown == laid.height || laid.height + CARDS_TOP + CARDS_FOOT > window.y - 32.0, "{at}: {laid:?}");
                 }
@@ -609,6 +658,93 @@ fn a_double_click_on_a_card_half_in_view_goes_on_with_it() {
         assert_eq!(h.state().diagrams.new.as_ref().map(|n| n.kind), Some(kind));
         let (card, buttons) = (card(&h, kind), rect_of(&h, "workspace.new-diagram.continue").top());
         assert!(card.top() >= 0.0 && card.bottom() <= buttons, "{kind}: {card:?}, the buttons at {buttons}");
+    }
+}
+
+/// A window made smaller, in one step or little by little, keeps the chosen card whole over the
+/// buttons, on the kinds and on the types, whether the mouse chose it or the dialog did.
+#[test]
+fn the_chosen_card_stays_in_view_in_a_smaller_window() {
+    let sizes = [egui::vec2(1600.0, 420.0), egui::vec2(560.0, 420.0), egui::vec2(360.0, 420.0), egui::vec2(360.0, 380.0)];
+    let types = crate::kinds::DiagramKind::types(&SketchKind(SKETCH));
+    for steps in [&sizes[..], &sizes[2..3]] {
+        for by_mouse in [true, false] {
+            for on_types in [false, true] {
+                let mut h = with_packages(ThemeKind::Light, OUTLINE_THEN_SKETCH, &["Sales"]);
+                h.run();
+                crate::diagrams::open_new(h.state_mut());
+                h.run();
+                let mut last = format!("workspace.new-diagram.type.{SKETCH}");
+                click_id(&mut h, &last);
+                if on_types {
+                    click_id(&mut h, "workspace.new-diagram.continue");
+                    last = format!("workspace.new-diagram.diagram-type.{}", types.last().unwrap().key);
+                    click_id(&mut h, &last);
+                }
+                if !by_mouse {
+                    h.state_mut().diagrams.new.as_mut().unwrap().in_view = None;
+                }
+                for size in steps {
+                    h.set_size(*size);
+                    h.run();
+                    let (card, buttons) = (rect_of(&h, &last), rect_of(&h, "workspace.new-diagram.continue"));
+                    let at = format!("{last} at {size:?}, by the mouse: {by_mouse}, {card:?}, the buttons at {buttons:?}");
+                    assert!(card.top() >= 0.0 && card.bottom() <= buttons.top() && card.height() >= crate::diagrams::CARD, "{at}");
+                }
+            }
+        }
+    }
+}
+
+/// An arrow key on a step of cards takes the keyboard to the card it chooses, from any control Tab
+/// reached, so that Enter then goes on with the card marked: on the kinds and on the types, with the
+/// cards side by side and one above the other. With the keyboard nowhere it moves the choice alone.
+#[test]
+fn an_arrow_key_takes_the_keyboard_with_the_choice() {
+    use crate::diagrams::Step;
+    use egui::{Key, Modifiers};
+    let marked = |h: &Harness<'static, Shell>| {
+        let edit = h.state().diagrams.new.as_ref().expect("the dialog stays");
+        match (edit.step, edit.ty) {
+            (Step::Type, Some(ty)) => format!("workspace.new-diagram.diagram-type.{ty}"),
+            _ => format!("workspace.new-diagram.type.{}", edit.kind),
+        }
+    };
+    for size in [egui::vec2(1600.0, 1000.0), egui::vec2(360.0, 420.0)] {
+        for on_types in [false, true] {
+            for tabs in 0..6 {
+                for arrows in
+                    [&[Key::ArrowRight][..], &[Key::ArrowDown], &[Key::ArrowLeft], &[Key::ArrowUp], &[Key::ArrowDown, Key::ArrowDown, Key::ArrowUp]]
+                {
+                    let at = format!("{size:?}, on the types: {on_types}, {tabs} tabs, {arrows:?}");
+                    let mut h = with_packages(ThemeKind::Light, SKETCH_THEN_OUTLINE, &["Sales"]);
+                    h.set_size(size);
+                    h.run();
+                    crate::diagrams::open_new(h.state_mut());
+                    h.run();
+                    if on_types {
+                        enter(&mut h);
+                        assert_eq!(h.state().diagrams.new.as_ref().map(|n| n.step), Some(Step::Type), "{at}");
+                    }
+                    h.ctx.memory_mut(|m| m.stop_text_input());
+                    for _ in 0..tabs {
+                        key(&mut h, Key::Tab, Modifiers::NONE);
+                    }
+                    let held = h.ctx.memory(|m| m.focused()).is_some();
+                    assert_eq!(held, tabs > 0, "{at}");
+                    for arrow in arrows {
+                        key(&mut h, *arrow, Modifiers::NONE);
+                        let on = h.ctx.memory(|m| m.focused());
+                        assert_eq!(on, held.then(|| crate::widgets::egui_id(&marked(&h))), "{at}: on {}", marked(&h));
+                    }
+                    let (kind, ty) = h.state().diagrams.new.as_ref().map(|n| (n.kind, n.ty)).unwrap();
+                    enter(&mut h);
+                    let next = if !on_types && kind == SKETCH { Step::Type } else { Step::Details };
+                    let left = h.state().diagrams.new.as_ref().map(|n| (n.step, n.kind, n.ty));
+                    assert_eq!(left, Some((next, kind, ty)), "{at}: Enter goes on with the card marked");
+                }
+            }
+        }
     }
 }
 
@@ -679,6 +815,111 @@ fn the_keys_open_walk_and_leave_the_dialog_without_the_window_behind() {
             key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
             assert_eq!((made(&h), at(&h)), (before, None), "{by:?}: left without a trace");
             assert!(has_keyboard(&h, "workspace.tabs.add"), "{by:?}: the keyboard is back at the button");
+        }
+    }
+}
+
+/// The + of a group in Diagrams says what it adds to and nothing twice, and while a version shows
+/// that it is off, with why, as every other control does. The dialog's select says itself as a
+/// button that is open or shut, as every select does (AR-1021). In light and dark.
+#[test]
+fn a_groups_plus_and_the_dialogs_select_are_said_as_the_others_are() {
+    use crate::testing::{off_words, said, unnamed};
+    use egui_kittest::kittest::NodeT as _;
+    in_both_appearances(|theme| {
+        crate::i18n::set_language("en");
+        let mut h = with_packages(theme, OUTLINE_THEN_SKETCH, &["Sales"]);
+        h.state_mut().state.show_explorer(crate::state::Explorer::Diagrams);
+        h.run();
+        let plus = crate::diagrams::add_id(archforge_notations::fake::OUTLINE);
+        assert_eq!(said(&h, &plus), Some(("New diagram · Outlines".into(), false, String::new())), "{theme:?}");
+        click_id(&mut h, &plus);
+        let select = |h: &Harness<'static, Shell>| {
+            let id = crate::widgets::egui_id("workspace.new-diagram.schema").accesskit_id();
+            let node = h.root().children_recursive().find(|n| n.accesskit_node().locate().0 == id).expect("the select is said");
+            (node.accesskit_node().role(), node.accesskit_node().data().is_expanded())
+        };
+        assert_eq!(select(&h), (egui::accesskit::Role::Button, Some(false)), "{theme:?}");
+        click_id(&mut h, "workspace.new-diagram.schema");
+        assert_eq!(select(&h), (egui::accesskit::Role::Button, Some(true)), "{theme:?}");
+        assert_eq!(unnamed(&h), Vec::<String>::new(), "{theme:?}");
+
+        let (mut h, host, earlier) = work_and_earlier();
+        h.state_mut().state.theme = theme;
+        h.state_mut().kinds = OUTLINE_THEN_SKETCH;
+        h.state_mut().state.show_explorer(crate::state::Explorer::Diagrams);
+        start_viewing(&mut h, "c1");
+        answer_read(&mut h, &host, Ok(earlier));
+        assert_eq!(h.state().viewing(), Some("c1"));
+        assert_eq!(said(&h, &plus), Some(("New diagram · Outlines".into(), true, off_words(h.state()))), "{theme:?}");
+        click_id(&mut h, &plus);
+        assert_eq!(h.state().diagrams.new, None, "{theme:?}: and it is");
+    });
+}
+
+/// The automation ids that begin with `prefix`, without it, in the order drawn.
+fn under(h: &Harness<'static, Shell>, prefix: &str) -> Vec<String> {
+    ids(h).iter().filter_map(|i| i.strip_prefix(prefix)).map(String::from).collect()
+}
+
+/// A diagram of a kind that shows nothing of the model holds notes alone, so the shell offers there
+/// nothing that needs a card or a line: no Link note on the toolbar or in the Model menu, no link
+/// handle on a note, and no routing in Appearance, which says to select a note and styles the one
+/// selected. Its bar has no gap for the tool, and one armed on another diagram is put down. On a
+/// diagram of a kind that shows classes all of it is there. In light and dark.
+#[test]
+fn a_kind_that_shows_nothing_of_the_model_offers_no_link_and_no_routing() {
+    use crate::actions::{available, run};
+    use crate::canvas::Tool;
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let mut h = with_packages(theme, SKETCH_THEN_OUTLINE, &["Sales"]);
+        let store = h.state().session.as_ref().unwrap().doc();
+        let sales = store.uuid(sketch_packages(store)[0]).unwrap().to_string();
+        let mut diagram = |kind: &str| {
+            let s = h.state_mut().session.as_mut().unwrap();
+            let mut id = |c: &str, p: serde_json::Value| s.execute(c, &p).unwrap().value["id"].as_str().unwrap().to_string();
+            let d = id("diagram.add", serde_json::json!({ "kind": kind, "element": sales, "name": kind }));
+            let note = id("diagram.note", serde_json::json!({ "diagram": d, "text": "Why", "x": 100, "y": 100 }));
+            [d, note].map(|id| archforge_mof::Uuid::parse(&id).unwrap())
+        };
+        let (sketch, outline) = (diagram(SKETCH), diagram(archforge_notations::fake::OUTLINE));
+        h.state_mut().state.show_panel(crate::state::Panel::Appearance);
+        for ([d, note], shows) in [(sketch, true), (outline, false), (sketch, true)] {
+            let at = format!("{theme:?}, shows elements: {shows}");
+            // Armed on the diagram before.
+            h.state_mut().canvas.tool = Tool::Link;
+            crate::canvas::open(h.state_mut(), d);
+            h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [] })).unwrap();
+            h.run();
+            let left_armed = if shows { Tool::Link } else { Tool::Select };
+            assert_eq!(h.state().canvas.tool, left_armed, "{at}");
+            h.state_mut().canvas.tool = Tool::Select;
+            let tools: Vec<String> =
+                under(&h, "workspace.tools.").into_iter().filter(|t| ["note", "link", "grid", "arrange"].contains(&&**t)).collect();
+            let wanted: &[&str] = if shows { &["note", "link", "grid", "arrange"] } else { &["note", "grid", "arrange"] };
+            assert_eq!(tools, wanted, "{at}");
+            let left = |key: &str| rect_of(&h, &format!("workspace.tools.{key}")).left();
+            let marks = if ids(&h).iter().any(|i| i == "workspace.tools.key-status") { 34.0 } else { 0.0 };
+            assert_eq!(left("grid") - left("note"), if shows { 81.0 } else { 47.0 } + marks, "{at}: no gap on the bar");
+            assert_eq!(
+                crate::model_menu::sections(h.state()).last().unwrap().as_slice(),
+                if shows { ["model.note", "model.link"].as_slice() } else { &["model.note"] },
+                "{at}"
+            );
+            assert_eq!((available(h.state(), "model.note"), available(h.state(), "model.link")), (true, shows), "{at}");
+            run(h.state_mut(), "model.link");
+            assert_eq!(h.state().canvas.tool, left_armed, "{at}: by the menu's row");
+            h.state_mut().canvas.tool = Tool::Select;
+            // Appearance, with nothing selected and with the note.
+            let texts = painted(&h);
+            assert_eq!(!under(&h, "workspace.appearance.routing.").is_empty(), shows, "{at}");
+            assert_eq!(texts.iter().any(|t| t == "Line routing"), shows, "{at}: {texts:?}");
+            assert_eq!(texts.iter().any(|t| t == "Select a table or a line on the diagram"), shows, "{at}: {texts:?}");
+            assert_eq!(texts.iter().any(|t| t == "Select a note on the diagram"), !shows, "{at}: {texts:?}");
+            h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [note.to_string()] })).unwrap();
+            h.run();
+            assert_eq!(ids(&h).iter().any(|i| i == "workspace.canvas.adorn.link"), shows, "{at}: the note's link handle");
+            assert!(!under(&h, "workspace.appearance.").is_empty(), "{at}: the note's own look");
         }
     }
 }

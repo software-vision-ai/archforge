@@ -201,9 +201,9 @@ pub trait DiagramKind: Sync {
     }
     /// Its rows of the Model menu while one of its diagrams shows, by section, in the menu's order:
     /// one for each thing its tools make, as data ([`ModelRow`]): the shell makes each entry, which
-    /// arms the tool as its toolbar button and popover do. The menu adds Note and Link note after
-    /// them. Every kind answers, as it answers its tools: a kind with tools and no rows would leave
-    /// the menu without them.
+    /// arms the tool as its toolbar button and popover do. The menu adds Note after them, and Link
+    /// note where a diagram of the kind can show something to link a note to. Every kind answers, as
+    /// it answers its tools: a kind with tools and no rows would leave the menu without them.
     fn menu_rows(&self) -> &'static [&'static [ModelRow]];
     /// Its name in the New diagram dialog.
     fn word(&self) -> String;

@@ -77,8 +77,8 @@ pub(crate) fn index(
         let place = |kind: String, at: String| if at.is_empty() { kind } else { format!("{kind} · {at}") };
         match class {
             c if c == DIAGRAM => {
-                let label = store.get(o, diagram::NAME).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default();
-                push(Found::Diagram(id), crate::kinds::diagram_icon(kinds, store, o), 0, label, tr("Diagram"));
+                let word = crate::kinds::diagram_word(kinds, store, o).unwrap_or_else(|| tr("Diagram"));
+                push(Found::Diagram(id), crate::kinds::diagram_icon(kinds, store, o), 0, crate::diagrams::subject_name(store, o), word);
             }
             c if c == archforge_core::SKILL => push(Found::Element(id), &icons::SKILL, 6, archforge_core::skills::name_of(store, o), tr("Skill")),
             // A note: a node that shows no element, found by its text's first line.

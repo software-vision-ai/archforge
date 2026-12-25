@@ -80,10 +80,10 @@ text field, where ⌘K stays the field's own, and while the window is too narrow
 
 **Model** holds what the diagram tools make. Choosing a row picks that tool on the canvas's toolbar,
 as a click on the tool does: click the canvas to place the element, or drag between two elements to
-draw the relationship. **Note** and **Link note** are always listed; the rest follow the open
-diagram: **Entity** and **Relationship** on an ER diagram; on a UML structure diagram the kinds of
-the classifier tool, **Package**, **Object**, **Link**, and every kind of the Relationship tool; a
-UML use case diagram adds none.
+draw the relationship. **Note** is always listed; the rest follow the open diagram: **Link note**
+and **Entity** and **Relationship** on an ER diagram; on a UML structure diagram **Link note**, the
+kinds of the classifier tool, **Package**, **Object**, **Link**, and every kind of the Relationship
+tool; a UML use case diagram, which shows notes alone, adds none.
 While no diagram shows, or the diagram can't be changed, the rows are greyed out.
 
 **Versions** holds **Save version…** (⇧⌘S, `Ctrl+Shift+S`), **History…** (⇧⌘H), which opens the list
@@ -129,9 +129,12 @@ counts them.
    <!-- picture: workspace-new-diagram-details light | New diagram's last step for a class diagram: its name and the Package it is of -->
 
 **Back** returns a step with what you typed and chose kept; choosing another kind there gives it
-that kind's schema or package, and its first type; a name you typed stays. **Cancel**, or Escape,
-closes the dialog and makes nothing: nothing is made until **Create**. A group's **+** in **Diagrams** has chosen the kind
-already, so it opens on the type for a UML structure diagram and on the name for the other two.
+that kind's schema or package, and its first type; a name you typed stays. Where a name cannot be
+used, the dialog says why, and the words go as soon as you change the name. In the open list of
+schemas or packages, Tab and the up and down arrows go through the rows and Escape closes it.
+**Cancel**, or Escape, closes the dialog and makes nothing: nothing is made until **Create**. A
+group's **+** in **Diagrams** has chosen the kind already, so it opens on the type for a UML
+structure diagram and on the name for the other two.
 
 ## Diagrams and Models
 
@@ -143,9 +146,10 @@ folds it, and its **+** makes a new diagram of that kind. A UML structure diagra
 package sits in UML structure diagrams like any other: hold the pointer over it to see where its
 package is, and the foot of the explorer says the same for the open diagram (for example *Commerce
 platform / Sales / Orders*). The filter field narrows the list to the diagrams whose name holds what
-you type, or to a whole group when you type its name. Grouping only arranges the list: each diagram
-stays where it is in the model. Other kinds of diagram get their own group once Archforge supports
-them.
+you type, or to a whole group when you type its name; while you filter, every group is open and none
+folds. A diagram without a name reads *Unnamed diagram*, and these words find it. Grouping only
+arranges the list: each diagram stays where it is in the model. Other kinds of diagram get their own
+group once Archforge supports them.
 
 <!-- picture: workspace-diagrams light | The Diagrams explorer: the groups of ER diagrams, UML structure diagrams and UML use case diagrams, each UML structure diagram with its type, a nested package's class diagram open -->
 
@@ -279,7 +283,8 @@ diagram keeps every element it shows, and the model is not changed. While you lo
 version the field is read only.
 
 **Appearance** styles the selection on the open diagram only: fill, border and text colours, the
-border width, and for lines their colour, width and routing (straight, right-angled or curved).
+border width, and for lines their colour, width and routing (straight, right-angled or curved). A UML
+use case diagram has no lines, so Appearance offers no routing there.
 
 ## Selecting and the canvas
 
@@ -292,7 +297,8 @@ border width, and for lines their colour, width and routing (straight, right-ang
   with ⌘, Ctrl or Alt is a shortcut's and nudges nothing.
 - Double-click a box's name to rename it in place.
 - The tools float at the bottom of the diagram: **Select**, **Pan**, the diagram's own tools,
-  **Note** and **Link note**, view toggles, and **Arrange diagram**, which lays the whole diagram
+  **Note** and **Link note** (Note alone on a UML use case diagram, where there is nothing to link a
+  note to), view toggles, and **Arrange diagram**, which lays the whole diagram
   out tidily in one step: a class or package diagram in layers along its lines, and an object
   diagram in a grid, each object near the objects it links to. Picking a tool, here or in the
   **Model** menu, gives the diagram the keyboard, so Esc puts the tool down and goes back to
@@ -307,8 +313,9 @@ border width, and for lines their colour, width and routing (straight, right-ang
 ## Search
 
 The search field in the bar (⌘K, Ctrl K) finds the project's diagrams and elements by name or by
-where they live. It finds an object by its header and a link by its ends, as their rows in Models
-read: *don : Person*, or *: Person* for an object without a name, and *don —father/son— jim*.
+where they live. A diagram says beside its name what it is, such as *Class diagram* or *ER diagram*.
+It finds an object by its header and a link by its ends, as their rows in Models read:
+*don : Person*, or *: Person* for an object without a name, and *don —father/son— jim*.
 Every word you type must match, whatever its capitals and accents: *strasse* finds *Straße* and
 *prufen* finds *prüfen*. The search on Home, the filter fields in **Diagrams**, **Models** and
 **Versions**, the version chip's list and the list of stereotypes to apply ignore capitals and

@@ -271,8 +271,8 @@ impl DiagramKind for UmlKind {
     fn sketch(&self, paint: &egui::Painter, p: &crate::ux::Palette, r: egui::Rect) {
         use egui::{Stroke, StrokeKind, pos2, vec2};
         let at = |x: f32, y: f32| r.center() + vec2(x - 74.0, y - 50.0);
-        let order = egui::Rect::from_min_size(at(0.0, 14.0), vec2(62.0, 70.0));
-        let customer = egui::Rect::from_min_size(at(88.0, 26.0), vec2(60.0, 46.0));
+        let order = egui::Rect::from_min_size(at(0.0, 14.0), vec2(64.0, 70.0));
+        let customer = egui::Rect::from_min_size(at(84.0, 26.0), vec2(64.0, 46.0));
         // The sample classes' names, in the user's language, as the rest of the card is.
         for (card, name, rule) in [(order, tr("Order"), 22.0), (customer, tr("Customer"), 20.0)] {
             paint.rect_filled(card, 5.0, p.surface);
@@ -1080,8 +1080,8 @@ impl NotationUi for UmlUi {
         crate::uml_panel::literal_refusal(store, &edit)
     }
 
-    /// The package Types stays while it keeps the built-in types, which Models does not show, and a
-    /// slot stays with its object: said under the tree before anything is asked.
+    /// The model's root package stays, the package Types while it keeps the built-in types, which
+    /// Models does not show, and a slot with its object: said under the tree before anything is asked.
     fn remove_refusal(&self, uis: &[&'static dyn NotationUi], store: &Store, obj: Obj) -> Option<String> {
         // A profile, a stereotype or a package whose profiles its elements use stays (AR-134).
         if let Some(why) = crate::uml_profiles::removal_refusal(uis, store, obj) {
@@ -1090,6 +1090,10 @@ impl NotationUi for UmlUi {
         // A slot goes with its object alone (AR-969).
         if let Some(why) = crate::uml_objects::slot_refusal(store, obj) {
             return Some(why);
+        }
+        // The root holds Types too, so that it is the root is said first (AR-1052).
+        if archforge_uml::commands::root_package(store) == Some(obj) {
+            return crate::uml_said::said(uis, &archforge_engine::Reason::RootPackageKept);
         }
         let package = class(store, obj) == Some(archforge_uml::PACKAGE);
         archforge_uml::members::removal_problem(store, obj)

@@ -23,6 +23,9 @@ repository, until the owner decides where the files may live; the generated code
 repository builds without them, and the gate's `generated` step fails when the committed code is not
 what the XMI gives (it says when it skipped because the folder is not there). The spec's comments
 are not emitted (`--docs`, off until that decision). The content hash of the XMI is `CONTENT_HASH`.
+A refusal a screen can meet has its reason typed for that screen to say in the language chosen; one that
+only a command given by hand meets is made as such (`commands::refuse_unseen`), in English alone;
+`tests/refusals.rs` fails on one that is neither (AR-1052).
 
 **What the generated code is.** `meta.rs`: `metamodel()` built with the core's `Builder`, the
 class and data type constants (`CLASS`, `AGGREGATION_KIND`) and one module per declaring class with
@@ -63,7 +66,7 @@ through `element.remove`; `uml.type.list`; a type is an
 element's id or a built-in type's name, Integer, String, Boolean, Real or UnlimitedNatural, made in
 the package Types the first time it is used and never twice, a built-in name always meaning the one
 in Types; a multiplicity is typed, `0`, `1`, `0..1`, `*`, `1..*`,
-`2..5`, and one that does not read is a `MultiplicityError` naming why; members are removed through `element.remove`), `figures::{card, line, ends, text_slots, slot_text, attribute_text, member_text,
+`2..5`, and one that does not read is a `MultiplicityError` naming why, its `fault` typed as `Reason::MultiplicityUnread` for an interface to say; members are removed through `element.remove`), `figures::{card, line, ends, text_slots, slot_text, attribute_text, member_text,
 operation_text, multiplicity, visibility, is_static, is_abstract, member_ends, navigable, grow_cards, grow_node, object_size, fitted_size, link_title, link_object_reach, MAX_CARD_ROWS}` and
 its value formatter `figures::{visibility_mark, bounds, multiplicity_text, modifier_text, stereotypes, stereotype_keywords, row_text,
 kind_keywords, Bounds, PropertyValues, OperationValues, MAX_PARAMETERS}` (AR-669: a member's row, an end's role and text, a
@@ -312,7 +315,7 @@ one of the model's; a parameter a binding's substitution names (`formal`) remove
 changed to a kind or constraint the binding's argument would not fit, nor a template's last
 parameter removed while a binding that stays names its signature, nor a generalization or a classifier
 removed when a surviving parameter's default or a binding's argument would then no longer specialize
-its constraint (`constraint_problem`), nor a parameter without a default added to a bound template or a default cleared
+its constraint (`constraint_problem`, which gives the refusal and its reason typed), nor a parameter without a default added to a bound template or a default cleared
 that a binding relies on, all checked before anything is written
 (`removals_problem`, `last_parameter_problem`); removed through `element.remove`; the card's `template` rows drawn as the signature box),
 `bindings::{specs, is_binding, bindings_of, template_of, substitutions, substitution_for, argument, missing,
@@ -324,7 +327,7 @@ one without a default needs an argument, each argument of its parameter's kind a
 specializes it, never a template parameter's classifier; never the template itself, a second binding of one template, or a
 cycle of bindings; one of `RELATIONSHIPS`, drawn dashed with an open arrow at the template and labelled `«bind» <T -> Order>`
 in its `name` slot, its ends moved by `uml.relationship.reconnect`; a classifier a binding uses as an argument not removed
-while the binding stays; gone with its bound element or its template), `commands::going_with` (the relationships that go with classifiers, an association class's own
+while the binding stays (`argument_removal_problem`, which gives the refusal and its reason typed); gone with its bound element or its template), `commands::going_with` (the relationships that go with classifiers, an association class's own
 among them, the bindings they own, and the bindings to a template), `names::{kind, clash, CLASSIFIER}` (AR-208: which elements may share a
 name in one owner, as UML has it: two of one kind never, whatever the case; every classifier is one kind, a package, a
 property, an operation, a parameter, a literal and a generalization set each one of their own, relationships and constraints

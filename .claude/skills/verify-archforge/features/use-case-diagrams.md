@@ -8,7 +8,9 @@ notes; it shows no element of the model yet.
 
 - UC-1: New diagram offers a third card, "UML use case diagram", with an actor joined to a goal
   inside a boundary; it leads straight to "Step 2 of 2", the name and the Context. In a window too
-  small for three cards side by side they stand one above the other and scroll.
+  small for three cards side by side they stand one above the other and scroll. Every card holds its
+  whole sentence with room under it, in every language, and the card chosen stays in view when the
+  window gets smaller.
 - UC-2: the name suggested is the context's, and follows the context chosen until a name is typed.
 - UC-3: Create, by the button or Enter in the name, makes the diagram and opens it. A new package,
   or the project's root in an empty project, is made with it in one undo step; a refused Create
@@ -16,13 +18,16 @@ notes; it shows no element of the model yet.
   the name and the context.
 - UC-4: use case diagrams stand in the group "UML use case diagrams" of the Diagrams explorer, with
   its own `+`, and open from their rows.
-- UC-5: the canvas has Select, Pan, Note, Link note and the view tools, and no UML tool. Notes are
-  added, moved, undone and redone. Anything dragged in from Models is refused in a sentence on the
-  canvas, and `diagram.place` refuses it too.
+- UC-5: the canvas has Select, Pan, Note and the view tools: no UML tool, no Link note, no handle to
+  link a note by, and no line routing in Appearance, as it shows nothing a note could link to. Notes
+  are added, moved, undone and redone. Anything dragged in from Models is refused in a sentence on
+  the canvas, which names it as Models does, and `diagram.place` refuses it too.
 - UC-6: a use case diagram is never a package's default diagram, and keeps its name when its package
   is renamed.
 - UC-7: agents add and list use case diagrams through `diagram.add` and `diagram.list` with the kind
   `uml.use-case`.
+- UC-8: a package with use case diagrams alone "has no UML structure diagram yet": its card,
+  Properties and the refusal to delete a package inside it say so.
 
 ## How to get to it (user POV)
 
@@ -55,16 +60,20 @@ package.
 - A refused Enter (UC-3), the same for the other two kinds: empty Name, press Enter ("Name the
   diagram"), then `app_type` `Goals` without a click: Name reads `Goals`, and Enter creates. Enter
   held down on a card stops at the details with nothing made. Tab, then Enter, from the name opens
-  the Context list (`workspace.new-diagram.schema.0` is drawn) and makes nothing.
+  the Context list (`workspace.new-diagram.schema.0` is drawn) and makes nothing; Tab and Enter there
+  pick a row, however often Tab is pressed, and never reach Create. A refusal goes with the next
+  letter typed into the name (`workspace.new-diagram.notice` is drawn no longer).
 - The group (UC-4): click `workspace.explorers.diagrams`; `ui.inspect` lists
   `workspace.diagrams.group.uml.use-case`, its `.add` and a row for each diagram. Close the
   diagram's tab (`workspace.tabs.<id>.close`) and click its row (`workspace.diagrams.row.<id>`): it
   is open again. Save, close and reopen (save-and-reopen.md): the row opens it again.
-- The canvas (UC-5): `ui.inspect` lists `workspace.tools.select`, `.pan`, `.note` and `.link`, and no
-  `.classifier`, `.package`, `.relationship` or `.object`. Click `workspace.tools.note`, then the
+- The canvas (UC-5): `ui.inspect` lists `workspace.tools.select`, `.pan`, `.note`, `.grid` and
+  `.arrange`, and no `.link`, `.classifier`, `.package`, `.relationship` or `.object`; with Appearance
+  open it lists no `workspace.appearance.routing.*`. Click `workspace.tools.note`, then the
   empty canvas, and type a text: `diagram.get` has one node. Drag the note, undo and redo: its `x`
-  and `y` follow. Drag a class, a package and an object from Models onto the canvas: each says "A
-  diagram of this kind does not show <name>." on the canvas, and `document.inspect` gives the same
+  and `y` follow. Drag a class, a package, an object and an object without a name from Models onto the
+  canvas: each says "A diagram of this kind does not show <name>." on the canvas, the last one by
+  what its row says, such as `: Order`, and `document.inspect` gives the same
   revision. `$V exec diagram.place '{"diagram":"<id>","element":"<class id>","x":0,"y":0}'` is
   refused with nothing changed.
 - Default and name (UC-6), on a package without a structure diagram: after a use case diagram is
@@ -80,8 +89,8 @@ package.
 ## Gotchas
 
 - The Context field keeps the dialog's older control id, `workspace.new-diagram.schema`.
-- Context is listed by `uml.package.list`'s packages, the root first, and "New package" is always
-  its last row.
+- Context is listed by `uml.package.list`'s packages, the root first, with "New package" last. In an
+  empty project its one row is the root still to be made, named after the project.
 - A redo brings the diagram back into the model and its group, not into a tab: open it from its row.
 - Escape while a new note's text is being typed drops the text and keeps the note.
 - In an empty project the root takes the project's name, whatever name the diagram is given.

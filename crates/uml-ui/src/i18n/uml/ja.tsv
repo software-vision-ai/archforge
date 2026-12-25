@@ -21,9 +21,11 @@ str		total	合計
 str		{what} cannot depend on itself.	{what}は自分自身に依存できません。
 str		A package cannot go into itself or a package it holds.	パッケージは、それ自身やそれが含むパッケージの中には移動できません。
 str		The model's root package holds all the other packages, so it stays where it is.	モデルのルートパッケージは他のすべてのパッケージを含むため、今の場所から移動しません。
+str		The model's root package holds the whole model, so it can't be deleted.	モデルのルートパッケージはモデル全体を含むため、削除できません。
 str		The package {types} keeps the built-in types: while it holds them, it keeps its name and stays under the root package.	{types} パッケージは組み込み型を保持しています。保持している間は名前を変えず、ルートパッケージの下に残ります。
 str		There is a package {types} already, which keeps the built-in types; a second one can't sit beside it.	組み込み型を保持する {types} パッケージがすでにあります。その隣に 2 つ目を置くことはできません。
 str		The package holds {what} named {name}, a built-in type's name, which in {types} would mean that type. Rename {name} first.	このパッケージには {name} という名前の{what}があります。これは組み込み型の名前で、{types} ではその型を意味することになります。先に {name} の名前を変更してください。
+str		There is {what} named {name} where Archforge would make a package of its own. Rename {name} first.	Archforge が独自のパッケージを作成する場所に、{name} という名前の{what}があります。先に {name} の名前を変更してください。
 str		There is no package yet.	パッケージはまだありません。
 str		There is no class, interface, enumeration, data type or primitive type yet.	クラス、インターフェース、列挙、データ型、プリミティブ型はまだありません。
 str		There is no class yet.	クラスはまだありません。
@@ -54,7 +56,7 @@ str		The package's default diagram belongs to another element. Choose one of its
 str		The package has no valid default diagram. Create a UML structure diagram for it, then choose it as its default diagram.	このパッケージには有効な既定の図がありません。このパッケージのUML構造図を作成し、次にそれを既定の図として選んでください。
 str		This diagram is the default diagram of {package}. Choose another UML structure diagram as the default of {package} first.	この図は {package} の既定の図です。先に別のUML構造図を {package} の既定の図として選んでください。
 str		{package} has another element's diagram as its default, so that diagram stays. Choose one of its own UML structure diagrams first.	{package} は別の要素の図を既定の図にしているため、その図は残ります。先に {package} 自身のUML構造図のいずれかを選んでください。
-str		{package} has another element's diagram as its default, so that diagram stays. Create one for {package} and choose it first.	{package} は別の要素の図を既定の図にしているため、その図は残ります。先に {package} の図を作成し、それを選んでください。
+str		{package} has another element's diagram as its default, so that diagram stays. Create a UML structure diagram for {package} and choose it first.	{package} は別の要素の図を既定の図にしているため、その図は残ります。先に {package} のUML構造図を作成し、それを選んでください。
 str		This connection already exists: the dependency {dependency}. Select the existing relationship.	この接続はすでに存在します（依存 {dependency}）。既存のリレーションシップを選択してください。
 str		This connection already exists: the package import {import}. Select the existing relationship.	この接続はすでに存在します（パッケージインポート {import}）。既存のリレーションシップを選択してください。
 str		This connection already exists: the package access {import}. Select the existing relationship.	この接続はすでに存在します（パッケージアクセス {import}）。既存のリレーションシップを選択してください。
@@ -102,9 +104,9 @@ str		{name} is not a package.	{name} はパッケージではありません。
 str		{diagram} is not one of the diagrams of {package}. Choose one of its own UML structure diagrams as its default diagram.	{diagram} は {package} の図ではありません。このパッケージ自身のUML構造図のいずれかを既定の図として選んでください。
 str		{diagram} is not one of the diagrams of {package}. Create a UML structure diagram for {package} first, then choose it.	{diagram} は {package} の図ではありません。先に {package} のUML構造図を作成し、次にそれを選んでください。
 str		{package} has no UML structure diagram yet, so there is nothing to open. Create a UML structure diagram for it first.	{package} にはまだUML構造図がないため、開くものがありません。先にUML構造図を作成してください。
-str		{parent} has no diagram yet to take this package's diagrams. Create one for it first. Nothing was changed.	{parent} にはこのパッケージの図を受け入れる図がまだありません。先に {parent} の図を作成してください。何も変更されていません。
+str		{parent} has no UML structure diagram yet to take this package's diagrams. Create a UML structure diagram for it first. Nothing was changed.	{parent} にはこのパッケージの図を受け入れるUML構造図がまだありません。先に {parent} のUML構造図を作成してください。何も変更されていません。
 str		{parent} has no valid default diagram to take this package's diagrams. Choose its default first. Nothing was changed.	{parent} にはこのパッケージの図を受け入れる有効な既定の図がありません。先に既定の図を選んでください。何も変更されていません。
-str		{parent} has no valid default diagram to take this package's diagrams. Create one for it, then choose it. Nothing was changed.	{parent} にはこのパッケージの図を受け入れる有効な既定の図がありません。{parent} の図を作成し、次にそれを選んでください。何も変更されていません。
+str		{parent} has no valid default diagram to take this package's diagrams. Create a UML structure diagram for it, then choose it. Nothing was changed.	{parent} にはこのパッケージの図を受け入れる有効な既定の図がありません。{parent} のUML構造図を作成し、次にそれを選んでください。何も変更されていません。
 str		This element owns {max} comments or more, so its description can't be found. Remove some in the file first.	この要素は {max} 個以上のコメントを所有しているため、説明を見つけられません。先にファイルでいくつか削除してください。
 str	refusal	a class	クラス
 str	refusal	an association class	関連クラス
@@ -242,9 +244,8 @@ str		Owner	所有者
 str		Owner: {path}	所有者: {path}
 str		Diagram preview	図のプレビュー
 str		Diagram preview of {diagram}, owned by {path}	{diagram} の図のプレビュー（所有者: {path}）
-str		Diagram preview, owned by {path}: no diagram yet	図のプレビュー（所有者: {path}）: 図はまだありません
 str		Diagram preview, owned by {path}: {problem}	図のプレビュー（所有者: {path}）: {problem}
-str		No diagram yet	図はまだありません
+str		No UML structure diagram yet	UML構造図はまだありません
 str		No default diagram	既定の図がありません
 str		No valid default diagram	有効な既定の図がありません
 str		Owner is a package or a classifier. Changing it keeps {name}'s identity, members, relationships and every type that uses it.	所有者はパッケージまたは分類子です。変更しても {name} の同一性、メンバー、リレーションシップ、それを使うすべての型は保たれます。
@@ -286,10 +287,13 @@ str		{name} is named twice. Name each metaclass once.	{name} が 2 回指定さ�
 str		Give the metaclasses as a list of names.	メタクラスは名前のリストで指定してください。
 str		This stereotype is in no profile.	このステレオタイプはどのプロファイルにも入っていません。
 str		{name} is a stereotype's extension end. Drop the metaclass from what the stereotype extends instead.	{name} はステレオタイプの拡張端です。代わりに、ステレオタイプが拡張するものからそのメタクラスを外してください。
+str		A stereotype keeps names that start with {prefix} for its extensions. Give {name} another name.	ステレオタイプは {prefix} で始まる名前を拡張用に予約しています。{name} を別の名前にしてください。
+str		{name} is {what}. A stereotype's property is typed by a primitive type, an enumeration or a data type.	{name} は{what}です。ステレオタイプのプロパティの型は、プリミティブ型、列挙、データ型のいずれかです。
 plural		{name} has values on {n} element. Remove those first.	{name} には {n} 個の要素で値が設定されています。先にそれらを外してください。
 str		{name} is not an object. No package holds it.	{name} はオブジェクトではありません。どのパッケージにも属していません。
 str		{name} is a stereotype. It is applied to an element and classifies no object.	{name} はステレオタイプです。要素に適用するもので、オブジェクトを分類しません。
 str		{name} is an association. Its instances are links between objects, never objects.	{name} は関連です。そのインスタンスはオブジェクト間のリンクであり、オブジェクトではありません。
+str		An object has at most {max} classifiers.	オブジェクトが持てる分類子は最大 {max} 個です。
 str		{name} is not an association.	{name} は関連ではありません。
 str		{name} is not a link.	{name} はリンクではありません。
 str		{name} is not one of the association's ends.	{name} は関連の端ではありません。
@@ -465,6 +469,7 @@ str		{name} stays in a package: a primitive type or an association class is neve
 str		{owner} already owns a member named {name}.	{owner} にはすでに {name} という名前のメンバーがあります。
 str		The package {owner} keeps the name {name} for a built-in type.	パッケージ {owner} は名前 {name} を組み込み型用に予約しています。
 str		{name} is a built-in type and stays in Types.	{name} は組み込み型で、Types に留まります。
+str		{name} is a built-in type. It never changes and stays in {types}.	{name} は組み込み型です。変更されることはなく、{types} に留まります。
 str		{name} is a built-in type, which is never made leaf.	{name} は組み込み型のため、leaf にはできません。
 str		Constraints · {n}	制約 · {n}
 str		Constraint	制約
@@ -514,6 +519,7 @@ str		On this operation · {n}	この操作に · {n}
 str		Operation · model	操作 · モデル
 str		Operations · {n}	操作 · {n}
 str		Parameters	パラメーター
+str		Two parameters are named {name}. Give one of them another name.	{name} という名前のパラメーターが 2 つあります。一方を別の名前にしてください。
 str		Remove parameter	パラメーターを削除
 str		Return type	戻り値の型
 str		Static	静的
@@ -769,6 +775,7 @@ str		Counted per qualifier value of the other end; shown next to {class}.	もう
 str		One {owner} and one {qualifiers} pick {multiplicity} {target}.	1 つの {owner} と 1 つの {qualifiers} で {target} を {multiplicity} 選びます。
 str		Type a name: a qualifier without one picks nothing.	名前を入力してください。名前のない限定子は何も選びません。
 str		This end already has a qualifier named {name}. Pick another name.	この端には {name} という名前の限定子がすでにあります。別の名前を選んでください。
+str		An end holds at most {max} qualifiers.	端が持てる限定子は最大 {max} 個です。
 str		Template parameters · {n}	テンプレートパラメーター · {n}
 str		Add template parameter	テンプレートパラメーターを追加
 str		Constrained to	制約
@@ -789,12 +796,15 @@ str		Show the binding	バインディングを表示
 str		Show the binding selects it, on the canvas and in Properties.	「バインディングを表示」はバインディングそのものをキャンバスとプロパティで選択します。
 str		Renaming {name} or changing its default is allowed: bindings follow the parameter, not its name.	{name} の名前の変更や既定値の変更はできます。バインディングは名前ではなくパラメーターに従います。
 str		{bound} binds {name} -> {actual}. Change or remove that binding first, then remove {name}.	{bound} は {name} -> {actual} とバインドしています。先にそのバインディングを変更または削除してから {name} を削除してください。
+str		{bound} binds {name} -> {actual}. Change or remove that binding first, then remove {actual}.	{bound} は {name} -> {actual} とバインドしています。先にそのバインディングを変更または削除してから {actual} を削除してください。
+str		{bound} binds {template} and takes {actual}, the default of {name}. Give {name} another default first, then remove {actual}.	{bound} は {template} をバインドし、{name} の既定値 {actual} を使っています。先に {name} に別の既定値を設定してから {actual} を削除してください。
 str		{bound} binds {template}, and {name} is its last parameter. Remove that binding first, then remove {name}.	{bound} は {template} をバインドしており、{name} はその最後のパラメーターです。先にそのバインディングを削除してから {name} を削除してください。
 plural		{n} more binding uses it too.	ほかに {n} 件のバインディングもこれを使っています。
 str		Type a name: a template parameter without one stands for nothing.	名前を入力してください。名前のないテンプレートパラメーターは何も表しません。
 str		{template} already has a template parameter named {name}. Pick another name.	{template} には {name} という名前のテンプレートパラメーターがすでにあります。別の名前を選んでください。
 str		{default} does not fit {name}: pick a default its arguments could be.	{default} は {name} に合いません。その引数になりうる既定値を選んでください。
 str		{bound} binds {name} -> {actual}, which would no longer fit. Change or remove that binding first.	{bound} は {name} -> {actual} とバインドしており、合わなくなります。先にそのバインディングを変更または削除してください。
+str		{actual} is the default of {name} in {template} and would no longer fit it. Change that default first.	{actual} は {template} の {name} の既定値で、合わなくなります。先にその既定値を変更してください。
 str		A template has at most {max} parameters.	テンプレートが持てるパラメーターは最大 {max} 個です。
 str		{bound} binds {template} and gives {name} no argument, so {name} needs a default.	{bound} は {template} をバインドしていますが {name} に引数を与えていないため、{name} には既定値が必要です。
 str		The package {types} holds {what} named {name}, where that built-in type is kept: rename it to use the built-in type.	その組み込み型が置かれる {types} パッケージに、{name} という名前の{what}があります。組み込み型を使うには {name} の名前を変更してください。

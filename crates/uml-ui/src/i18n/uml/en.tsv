@@ -20,9 +20,11 @@ str		total	total
 str		{what} cannot depend on itself.	{what} cannot depend on itself.
 str		A package cannot go into itself or a package it holds.	A package cannot go into itself or a package it holds.
 str		The model's root package holds all the other packages, so it stays where it is.	The model's root package holds all the other packages, so it stays where it is.
+str		The model's root package holds the whole model, so it can't be deleted.	The model's root package holds the whole model, so it can't be deleted.
 str		The package {types} keeps the built-in types: while it holds them, it keeps its name and stays under the root package.	The package {types} keeps the built-in types: while it holds them, it keeps its name and stays under the root package.
 str		There is a package {types} already, which keeps the built-in types; a second one can't sit beside it.	There is a package {types} already, which keeps the built-in types; a second one can't sit beside it.
 str		The package holds {what} named {name}, a built-in type's name, which in {types} would mean that type. Rename {name} first.	The package holds {what} named {name}, a built-in type's name, which in {types} would mean that type. Rename {name} first.
+str		There is {what} named {name} where Archforge would make a package of its own. Rename {name} first.	There is {what} named {name} where Archforge would make a package of its own. Rename {name} first.
 str		There is no package yet.	There is no package yet.
 str		There is no class, interface, enumeration, data type or primitive type yet.	There is no class, interface, enumeration, data type or primitive type yet.
 str		There is no class yet.	There is no class yet.
@@ -53,7 +55,7 @@ str		The package's default diagram belongs to another element. Choose one of its
 str		The package has no valid default diagram. Create a UML structure diagram for it, then choose it as its default diagram.	The package has no valid default diagram. Create a UML structure diagram for it, then choose it as its default diagram.
 str		This diagram is the default diagram of {package}. Choose another UML structure diagram as the default of {package} first.	This diagram is the default diagram of {package}. Choose another UML structure diagram as the default of {package} first.
 str		{package} has another element's diagram as its default, so that diagram stays. Choose one of its own UML structure diagrams first.	{package} has another element's diagram as its default, so that diagram stays. Choose one of its own UML structure diagrams first.
-str		{package} has another element's diagram as its default, so that diagram stays. Create one for {package} and choose it first.	{package} has another element's diagram as its default, so that diagram stays. Create one for {package} and choose it first.
+str		{package} has another element's diagram as its default, so that diagram stays. Create a UML structure diagram for {package} and choose it first.	{package} has another element's diagram as its default, so that diagram stays. Create a UML structure diagram for {package} and choose it first.
 str		This connection already exists: the dependency {dependency}. Select the existing relationship.	This connection already exists: the dependency {dependency}. Select the existing relationship.
 str		This connection already exists: the package import {import}. Select the existing relationship.	This connection already exists: the package import {import}. Select the existing relationship.
 str		This connection already exists: the package access {import}. Select the existing relationship.	This connection already exists: the package access {import}. Select the existing relationship.
@@ -101,9 +103,9 @@ str		{name} is not a package.	{name} is not a package.
 str		{diagram} is not one of the diagrams of {package}. Choose one of its own UML structure diagrams as its default diagram.	{diagram} is not one of the diagrams of {package}. Choose one of its own UML structure diagrams as its default diagram.
 str		{diagram} is not one of the diagrams of {package}. Create a UML structure diagram for {package} first, then choose it.	{diagram} is not one of the diagrams of {package}. Create a UML structure diagram for {package} first, then choose it.
 str		{package} has no UML structure diagram yet, so there is nothing to open. Create a UML structure diagram for it first.	{package} has no UML structure diagram yet, so there is nothing to open. Create a UML structure diagram for it first.
-str		{parent} has no diagram yet to take this package's diagrams. Create one for it first. Nothing was changed.	{parent} has no diagram yet to take this package's diagrams. Create one for it first. Nothing was changed.
+str		{parent} has no UML structure diagram yet to take this package's diagrams. Create a UML structure diagram for it first. Nothing was changed.	{parent} has no UML structure diagram yet to take this package's diagrams. Create a UML structure diagram for it first. Nothing was changed.
 str		{parent} has no valid default diagram to take this package's diagrams. Choose its default first. Nothing was changed.	{parent} has no valid default diagram to take this package's diagrams. Choose its default first. Nothing was changed.
-str		{parent} has no valid default diagram to take this package's diagrams. Create one for it, then choose it. Nothing was changed.	{parent} has no valid default diagram to take this package's diagrams. Create one for it, then choose it. Nothing was changed.
+str		{parent} has no valid default diagram to take this package's diagrams. Create a UML structure diagram for it, then choose it. Nothing was changed.	{parent} has no valid default diagram to take this package's diagrams. Create a UML structure diagram for it, then choose it. Nothing was changed.
 str		This element owns {max} comments or more, so its description can't be found. Remove some in the file first.	This element owns {max} comments or more, so its description can't be found. Remove some in the file first.
 str	refusal	a class	a class
 str	refusal	an association class	an association class
@@ -241,9 +243,8 @@ str		Owner	Owner
 str		Owner: {path}	Owner: {path}
 str		Diagram preview	Diagram preview
 str		Diagram preview of {diagram}, owned by {path}	Diagram preview of {diagram}, owned by {path}
-str		Diagram preview, owned by {path}: no diagram yet	Diagram preview, owned by {path}: no diagram yet
 str		Diagram preview, owned by {path}: {problem}	Diagram preview, owned by {path}: {problem}
-str		No diagram yet	No diagram yet
+str		No UML structure diagram yet	No UML structure diagram yet
 str		No default diagram	No default diagram
 str		No valid default diagram	No valid default diagram
 str		Owner is a package or a classifier. Changing it keeps {name}'s identity, members, relationships and every type that uses it.	Owner is a package or a classifier. Changing it keeps {name}'s identity, members, relationships and every type that uses it.
@@ -285,10 +286,13 @@ str		{name} is named twice. Name each metaclass once.	{name} is named twice. Nam
 str		Give the metaclasses as a list of names.	Give the metaclasses as a list of names.
 str		This stereotype is in no profile.	This stereotype is in no profile.
 str		{name} is a stereotype's extension end. Drop the metaclass from what the stereotype extends instead.	{name} is a stereotype's extension end. Drop the metaclass from what the stereotype extends instead.
+str		A stereotype keeps names that start with {prefix} for its extensions. Give {name} another name.	A stereotype keeps names that start with {prefix} for its extensions. Give {name} another name.
+str		{name} is {what}. A stereotype's property is typed by a primitive type, an enumeration or a data type.	{name} is {what}. A stereotype's property is typed by a primitive type, an enumeration or a data type.
 plural		{name} has values on {n} element. Remove those first.	{name} has values on {n} element. Remove those first.|{name} has values on {n} elements. Remove those first.
 str		{name} is not an object. No package holds it.	{name} is not an object. No package holds it.
 str		{name} is a stereotype. It is applied to an element and classifies no object.	{name} is a stereotype. It is applied to an element and classifies no object.
 str		{name} is an association. Its instances are links between objects, never objects.	{name} is an association. Its instances are links between objects, never objects.
+str		An object has at most {max} classifiers.	An object has at most {max} classifiers.
 str		{name} is not an association.	{name} is not an association.
 str		{name} is not a link.	{name} is not a link.
 str		{name} is not one of the association's ends.	{name} is not one of the association's ends.
@@ -464,6 +468,7 @@ str		{name} stays in a package: a primitive type or an association class is neve
 str		{owner} already owns a member named {name}.	{owner} already owns a member named {name}.
 str		The package {owner} keeps the name {name} for a built-in type.	The package {owner} keeps the name {name} for a built-in type.
 str		{name} is a built-in type and stays in Types.	{name} is a built-in type and stays in Types.
+str		{name} is a built-in type. It never changes and stays in {types}.	{name} is a built-in type. It never changes and stays in {types}.
 str		{name} is a built-in type, which is never made leaf.	{name} is a built-in type, which is never made leaf.
 str		Constraints · {n}	Constraints · {n}
 str		Constraint	Constraint
@@ -513,6 +518,7 @@ str		On this operation · {n}	On this operation · {n}
 str		Operation · model	Operation · model
 str		Operations · {n}	Operations · {n}
 str		Parameters	Parameters
+str		Two parameters are named {name}. Give one of them another name.	Two parameters are named {name}. Give one of them another name.
 str		Remove parameter	Remove parameter
 str		Return type	Return type
 str		Static	Static
@@ -768,6 +774,7 @@ str		Counted per qualifier value of the other end; shown next to {class}.	Counte
 str		One {owner} and one {qualifiers} pick {multiplicity} {target}.	One {owner} and one {qualifiers} pick {multiplicity} {target}.
 str		Type a name: a qualifier without one picks nothing.	Type a name: a qualifier without one picks nothing.
 str		This end already has a qualifier named {name}. Pick another name.	This end already has a qualifier named {name}. Pick another name.
+str		An end holds at most {max} qualifiers.	An end holds at most {max} qualifiers.
 str		Template parameters · {n}	Template parameters · {n}
 str		Add template parameter	Add template parameter
 str		Constrained to	Constrained to
@@ -788,12 +795,15 @@ str		Show the binding	Show the binding
 str		Show the binding selects it, on the canvas and in Properties.	Show the binding selects it, on the canvas and in Properties.
 str		Renaming {name} or changing its default is allowed: bindings follow the parameter, not its name.	Renaming {name} or changing its default is allowed: bindings follow the parameter, not its name.
 str		{bound} binds {name} -> {actual}. Change or remove that binding first, then remove {name}.	{bound} binds {name} -> {actual}. Change or remove that binding first, then remove {name}.
+str		{bound} binds {name} -> {actual}. Change or remove that binding first, then remove {actual}.	{bound} binds {name} -> {actual}. Change or remove that binding first, then remove {actual}.
+str		{bound} binds {template} and takes {actual}, the default of {name}. Give {name} another default first, then remove {actual}.	{bound} binds {template} and takes {actual}, the default of {name}. Give {name} another default first, then remove {actual}.
 str		{bound} binds {template}, and {name} is its last parameter. Remove that binding first, then remove {name}.	{bound} binds {template}, and {name} is its last parameter. Remove that binding first, then remove {name}.
 plural		{n} more binding uses it too.	{n} more binding uses it too.|{n} more bindings use it too.
 str		Type a name: a template parameter without one stands for nothing.	Type a name: a template parameter without one stands for nothing.
 str		{template} already has a template parameter named {name}. Pick another name.	{template} already has a template parameter named {name}. Pick another name.
 str		{default} does not fit {name}: pick a default its arguments could be.	{default} does not fit {name}: pick a default its arguments could be.
 str		{bound} binds {name} -> {actual}, which would no longer fit. Change or remove that binding first.	{bound} binds {name} -> {actual}, which would no longer fit. Change or remove that binding first.
+str		{actual} is the default of {name} in {template} and would no longer fit it. Change that default first.	{actual} is the default of {name} in {template} and would no longer fit it. Change that default first.
 str		A template has at most {max} parameters.	A template has at most {max} parameters.
 str		{bound} binds {template} and gives {name} no argument, so {name} needs a default.	{bound} binds {template} and gives {name} no argument, so {name} needs a default.
 str		The package {types} holds {what} named {name}, where that built-in type is kept: rename it to use the built-in type.	The package {types} holds {what} named {name}, where that built-in type is kept: rename it to use the built-in type.

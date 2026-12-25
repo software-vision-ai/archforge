@@ -749,3 +749,106 @@ fn what_a_line_joins_at_a_package_is_said_in_the_chosen_language() {
     }
     archforge_ui_egui::i18n::set_language("en");
 }
+
+/// A delete in Models that UML's rules refuse is said under the tree in the chosen language, in every
+/// language and never with an internal id: of the root package, with the package Types in it and
+/// before it has one, of a package in Types whose contents would take a built-in type's name there,
+/// and of a class a template or a binding needs: as an argument, as the default a binding takes, and
+/// as what an argument or a default specializes its parameter's constraint by. The model stays as it
+/// was (AR-1052).
+#[test]
+fn a_delete_refused_in_models_is_said_in_every_language() {
+    use archforge_ui_egui::i18n::{LANGUAGES, fmt, set_language, tr};
+    use serde_json::json;
+    let (mut wrong, missing) = (Vec::new(), std::cell::RefCell::new(Vec::new()));
+    // Removes `removed` as Models does, saying yes where it asks: what is said under the tree then.
+    let refused = |h: &mut Harness<'static, Shell>, removed: &str| {
+        archforge_ui_egui::testing::run(h.state_mut(), "view.select", json!({ "ids": [removed] })).unwrap();
+        let before = h.state().session.as_ref().unwrap().revision();
+        archforge_ui_egui::explorer::remove_selection(h.state_mut());
+        h.run();
+        if h.state().explorer.delete.is_some() {
+            let at = rect_of(h, "workspace.explorer.delete.confirm").center();
+            click(h, at);
+        }
+        assert_eq!(h.state().session.as_ref().unwrap().revision(), before, "{removed}: nothing changed");
+        h.state().explorer.notice.clone().filter(|_| ids(h).iter().any(|id| id == "workspace.explorer.notice"))
+    };
+    for lang in LANGUAGES {
+        let mut h = workspace_harness(ThemeKind::Light, egui::vec2(1600.0, 1120.0));
+        h.ctx.set_missing_glyph_policy(egui::MissingGlyphPolicy::Tofu);
+        h.state_mut().state.language = lang.code.into();
+        h.run();
+        let mut id = |cmd: &str, p: serde_json::Value| {
+            archforge_ui_egui::testing::run(h.state_mut(), cmd, p).unwrap()["id"].as_str().map(str::to_string).unwrap_or_default()
+        };
+        let sales = id("uml.package.add", json!({ "name": "Sales" }));
+        let mut class = |name: &str| (name.to_string(), id("uml.class.add", json!({ "package": sales, "name": name })));
+        let names = ["Repository", "Orders", "Order", "Store", "Shelf", "Item", "Kennel", "Shelter", "Animal", "Dog", "Puppy", "Garage", "Vehicle"];
+        let names = names.into_iter().chain(["Car", "Taxi"]);
+        let c: std::collections::BTreeMap<String, String> = names.map(&mut class).collect();
+        for (specific, general) in [("Dog", "Animal"), ("Puppy", "Dog"), ("Car", "Vehicle"), ("Taxi", "Car")] {
+            id("uml.generalization.add", json!({ "specific": c[specific], "general": c[general] }));
+        }
+        let mut parameter = |template: &str, name: &str, rest: serde_json::Value| {
+            let mut p = json!({ "classifier": c[template], "name": name });
+            p.as_object_mut().unwrap().extend(rest.as_object().unwrap().clone());
+            id("uml.template-parameter.add", p);
+        };
+        parameter("Repository", "T", json!({}));
+        parameter("Store", "E", json!({ "default": c["Item"] }));
+        parameter("Kennel", "A", json!({ "constraint": c["Animal"] }));
+        parameter("Garage", "V", json!({ "constraint": c["Vehicle"], "default": c["Taxi"] }));
+        for (bound, template, arguments) in
+            [("Orders", "Repository", json!({ "T": c["Order"] })), ("Shelf", "Store", json!({})), ("Shelter", "Kennel", json!({ "A": c["Puppy"] }))]
+        {
+            id("uml.template-binding.add", json!({ "bound": c[bound], "template": c[template], "arguments": arguments }));
+        }
+        let st = h.state().session.as_ref().unwrap().doc();
+        let root = st.uuid(archforge_uml::commands::root_package(st).unwrap()).unwrap().to_string();
+        let without_types = refused(&mut h, &root);
+        let mut id =
+            |cmd: &str, p: serde_json::Value| archforge_ui_egui::testing::run(h.state_mut(), cmd, p).unwrap()["id"].as_str().unwrap().to_string();
+        id("uml.attribute.add", json!({ "class": c["Order"], "name": "count", "type": "Integer" }));
+        let types = named(&h, archforge_uml::PACKAGE, "Types").to_string();
+        let mut id =
+            |cmd: &str, p: serde_json::Value| archforge_ui_egui::testing::run(h.state_mut(), cmd, p).unwrap()["id"].as_str().unwrap().to_string();
+        let own = id("uml.package.add", json!({ "name": "Own", "parent": types }));
+        id("uml.class.add", json!({ "package": own, "name": "integer" }));
+        let said = |text: &str, args: &[(&str, &str)]| {
+            let words = tr(text);
+            if lang.code != "en" && words == text {
+                missing.borrow_mut().push(format!("{}: no row for {text:?}", lang.code));
+            }
+            fmt(&words, args)
+        };
+        let argument = "{bound} binds {name} -> {actual}. Change or remove that binding first, then remove {actual}.";
+        let default = "{bound} binds {template} and takes {actual}, the default of {name}. Give {name} another default first, then remove {actual}.";
+        let unfit = "{bound} binds {name} -> {actual}, which would no longer fit. Change or remove that binding first.";
+        let default_unfit = "{actual} is the default of {name} in {template} and would no longer fit it. Change that default first.";
+        let kept = said("The model's root package holds the whole model, so it can't be deleted.", &[]);
+        if without_types.as_ref() != Some(&kept) {
+            wrong.push(format!("{}, the root package without Types: {without_types:?} for {kept:?}", lang.code));
+        }
+        for (what, removed, words) in [
+            ("the root package", &root, kept),
+            (
+                "a built-in type's name",
+                &own,
+                said("The package {owner} keeps the name {name} for a built-in type.", &[("owner", "Types"), ("name", "integer")]),
+            ),
+            ("an argument", &c["Order"], said(argument, &[("bound", "Orders"), ("name", "T"), ("actual", "Order")])),
+            ("a default taken", &c["Item"], said(default, &[("bound", "Shelf"), ("template", "Store"), ("name", "E"), ("actual", "Item")])),
+            ("an argument's general", &c["Dog"], said(unfit, &[("bound", "Shelter"), ("name", "A"), ("actual", "Puppy")])),
+            ("a default's general", &c["Car"], said(default_unfit, &[("actual", "Taxi"), ("name", "V"), ("template", "Garage")])),
+        ] {
+            let shown = refused(&mut h, removed);
+            if shown.as_ref() != Some(&words) {
+                wrong.push(format!("{}, {what}: {shown:?} for {words:?}", lang.code));
+            }
+        }
+    }
+    set_language("en");
+    wrong.extend(missing.into_inner());
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}

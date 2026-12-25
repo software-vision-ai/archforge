@@ -23,7 +23,7 @@ use archforge_engine::{CommandError, CommandSpec, Ctx, End, Facts, Params, Reaso
 use archforge_mof::{Obj, Store, Value, name_key};
 use serde_json::{Value as Json, json};
 
-use crate::commands::{a_what, classifier_of, fail, id_of, name_of, refuse, set_name, short, text, uuid_of};
+use crate::commands::{a_what, classifier_of, fail, id_of, name_of, no_element, refuse, refuse_unseen, set_name, short, text, uuid_of};
 use crate::{ASSOCIATION, PROPERTY, association, package, property, typed_element};
 
 type C<'a> = Ctx<'a, Store, ProjectView>;
@@ -224,13 +224,10 @@ fn classifiers_of(store: &Store, p: &Params, key: &str) -> Result<Vec<Obj>, Comm
     }
     let mut out = Vec::with_capacity(items.len());
     for v in items {
-        let id = v.as_str().ok_or_else(|| refuse(key, "every id must be a string"))?;
-        let c = archforge_mof::Uuid::parse(id)
-            .and_then(|u| store.by_uuid(u))
-            .filter(|o| store.is_alive(*o))
-            .ok_or_else(|| refuse(key, format!("there is no element {}", short(id))))?;
+        let id = v.as_str().ok_or_else(|| refuse_unseen(key, "every id must be a string"))?;
+        let c = archforge_mof::Uuid::parse(id).and_then(|u| store.by_uuid(u)).filter(|o| store.is_alive(*o)).ok_or_else(|| no_element(key, id))?;
         if !store.class_of(c).is_ok_and(crate::is_classifier) {
-            return Err(refuse(key, format!("{} is {}; an association's ends are classes and interfaces", short(id), a_what(store, c))));
+            return Err(refuse_unseen(key, format!("{} is {}; an association's ends are classes and interfaces", short(id), a_what(store, c))));
         }
         // A metaclass of the hidden UML library is UML's own, never the model's (AR-134).
         if let Some(refused) = crate::profiles::library_refusal(store, key, c) {
@@ -246,7 +243,7 @@ fn nary_of(store: &Store, p: &Params, key: &str) -> Result<Obj, CommandError> {
     let a = id_of(store, p, key, ASSOCIATION, "an association")?;
     let n = ends(store, a).len();
     if n < MIN_ENDS {
-        return Err(refuse(
+        return Err(refuse_unseen(
             key,
             format!("{} has {n} ends; ends are added and removed only on an n-ary association, of {MIN_ENDS} ends or more", uuid_of(store, a)?),
         ));
@@ -259,8 +256,8 @@ fn end_at(store: &Store, a: Obj, p: &Params, key: &str) -> Result<(usize, Obj), 
     let all = ends(store, a);
     let last = all.len().saturating_sub(1);
     let i = p.integer(key).and_then(|i| usize::try_from(i).ok()).filter(|i| *i <= last);
-    let i = i.ok_or_else(|| refuse(key, format!("the end is one of 0 to {last}")))?;
-    all.get(i).map(|e| (i, *e)).ok_or_else(|| refuse(key, format!("the end is one of 0 to {last}")))
+    let i = i.ok_or_else(|| refuse_unseen(key, format!("the end is one of 0 to {last}")))?;
+    all.get(i).map(|e| (i, *e)).ok_or_else(|| refuse_unseen(key, format!("the end is one of 0 to {last}")))
 }
 
 fn has_classes(f: &Facts<'_, Store, ProjectView>) -> Result<(), &'static str> {
@@ -284,9 +281,9 @@ fn add_nary(ctx: &mut C<'_>, p: &Params) -> R {
             return Err(refused);
         }
     }
-    let first = classes.first().copied().ok_or_else(|| refuse("classes", "no classifier is given"))?;
+    let first = classes.first().copied().ok_or_else(|| refuse_unseen("classes", "no classifier is given"))?;
     let pkg = crate::nesting::home_package(ctx.doc, first)
-        .ok_or_else(|| refuse("classes", format!("{} is in no package", uuid_of(ctx.doc, first).unwrap_or_default())))?;
+        .ok_or_else(|| refuse_unseen("classes", format!("{} is in no package", uuid_of(ctx.doc, first).unwrap_or_default())))?;
     let name = text(p, "name");
     if !name.is_empty()
         && let Some(problem) = archforge_core::skills::name_problem(name, crate::commands::MAX_NAME)
@@ -370,7 +367,7 @@ fn remove_end(ctx: &mut C<'_>, p: &Params) -> R {
         .because(Reason::TooFew { kind: "association end", min: MIN_ENDS }));
     }
     if count > MIN_ENDS && binary {
-        return Err(refuse(
+        return Err(refuse_unseen(
             "binary",
             format!("{id} keeps {} ends without this one, so it stays n-ary; binary is said only when two would remain", count - 1),
         ));

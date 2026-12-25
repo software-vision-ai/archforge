@@ -106,10 +106,10 @@ fn history(h: &mut Harness<'static, Shell>, redo: bool) {
 }
 
 /// The first step offers the use case diagram on a third card beside the others, wide enough to
-/// read, its name read out as a choice and its sketch drawn inside the card; it leads to a second
-/// step of two with the name and the Context. In an empty project the context is the project's
-/// root, whose name the diagram is given; Create, by the button or by Enter, makes both in one undo
-/// step and opens the diagram. In light and dark.
+/// read, its name read out as a choice; it leads to a second step of two with the name and the
+/// Context. In an empty project the context is the project's root, whose name the diagram is given;
+/// Create, by the button or by Enter, makes both in one undo step and opens the diagram. In light and
+/// dark.
 #[test]
 fn an_empty_project_makes_a_use_case_diagram_of_its_root_in_one_undo_step() {
     use egui_kittest::kittest::{NodeT, Queryable};
@@ -123,10 +123,6 @@ fn an_empty_project_makes_a_use_case_diagram_of_its_root_in_one_undo_step() {
         assert!(cards.iter().all(|c| c.width() >= 240.0), "{theme:?}: {cards:?}");
         assert_eq!(h.get_by_label("UML use case diagram").accesskit_node().role(), egui::accesskit::Role::RadioButton, "{theme:?}");
         press(&mut h, &card());
-        let picture = rect_of(&h, &card());
-        let goal = drawn_ellipses(&h);
-        assert_eq!(goal.len(), 2, "{theme:?}: the sketch's goal, filled and ringed, {goal:?}");
-        assert!(goal.iter().all(|g| picture.contains_rect(*g)), "{theme:?}: {goal:?} outside the card {picture:?}");
         for text in ["Step 1 of 2 · Choose what the diagram shows", "UML use case diagram", "Actors, goals and system boundaries."] {
             assert!(painted(&h).iter().any(|t| t == text), "{theme:?}: {text} in {:?}", painted(&h));
         }
@@ -135,7 +131,7 @@ fn an_empty_project_makes_a_use_case_diagram_of_its_root_in_one_undo_step() {
             assert!(painted(&h).iter().any(|t| t == text), "{theme:?}: {text} in {:?}", painted(&h));
         }
         assert_eq!(edit(&h), ("Commerce platform".into(), None), "{theme:?}: the project's root, still to be made");
-        assert_eq!(h.get_by_label("Context: Commerce platform").accesskit_node().role(), egui::accesskit::Role::ComboBox, "{theme:?}");
+        assert_eq!(h.get_by_label("Context: Commerce platform").accesskit_node().role(), egui::accesskit::Role::Button, "{theme:?}");
         if by_enter {
             key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
         } else {
@@ -155,19 +151,104 @@ fn an_empty_project_makes_a_use_case_diagram_of_its_root_in_one_undo_step() {
     }
 }
 
-/// The ellipses the last frame painted, each as the rectangle it fills.
-fn drawn_ellipses(h: &Harness<'static, Shell>) -> Vec<egui::Rect> {
-    /// Collects the ellipses of `s` and of the shapes it holds into `out`.
-    fn walk(s: &egui::Shape, out: &mut Vec<egui::Rect>) {
+/// The use case diagram's card shows an actor joined to a goal inside a system's boundary, all of it
+/// inside the card: the actor's head, body, arms and legs, the line from it to the goal, and the
+/// goal, filled and ringed. In light and dark.
+#[test]
+fn the_use_case_cards_sketch_joins_an_actor_to_a_goal() {
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let mut h = workspace_harness(theme, SIZE);
+        press(&mut h, "workspace.tabs.add");
+        let card = rect_of(&h, &card());
+        let (mut goal, mut heads, mut lines, mut boxes) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+        for shape in drawn(&h) {
+            match shape {
+                egui::Shape::Ellipse(e) => goal.push(egui::Rect::from_center_size(e.center, e.radius * 2.0)),
+                egui::Shape::Circle(c) if card.contains(c.center) => {
+                    heads.push(egui::Rect::from_center_size(c.center, egui::Vec2::splat(c.radius * 2.0)))
+                }
+                egui::Shape::LineSegment { points, .. } if card.contains(points[0]) => lines.push(points),
+                egui::Shape::Rect(r) if card.contains_rect(r.rect) => boxes.push(r.rect),
+                _ => {}
+            }
+        }
+        let at = format!("{theme:?}: goal {goal:?}, head {heads:?}, lines {lines:?}");
+        assert!(goal.len() == 2 && goal[0] == goal[1] && card.contains_rect(goal[0]), "{at}, the card {card:?}");
+        assert!(boxes.iter().any(|b| b.contains_rect(goal[0]) && b.width() < card.width() / 2.0), "{at}: inside a boundary, {boxes:?}");
+        let [head] = heads[..] else { panic!("{at}: one head") };
+        assert!(head.right() < goal[0].left() && lines.iter().flatten().all(|p| card.contains(*p)), "{at}");
+        // Of the lines, one stands under the head and one lies across it; two legs part from its foot,
+        // to the left and to the right; the last leads from the arm to the goal's edge.
+        let middle = head.center().x;
+        let upright = |l: &[egui::Pos2; 2]| l[0].x == middle && l[1].x == middle;
+        let level = |l: &[egui::Pos2; 2]| l[0].y == l[1].y && l[0].x < middle && l[1].x > middle;
+        let (body, arms) = (lines.iter().find(|l| upright(l)).expect(&at), lines.iter().find(|l| level(l)).expect(&at));
+        assert!(body[0].y > head.center().y && (body[0].y..body[1].y).contains(&arms[0].y), "{at}");
+        let leg = |to: fn(f32, f32) -> bool| lines.iter().any(|l| l.contains(&body[1]) && l.iter().any(|p| p.y > body[1].y && to(p.x, middle)));
+        assert!(leg(|x, mid| x < mid) && leg(|x, mid| x > mid), "{at}: two legs");
+        let edge = goal[0].left();
+        assert!(lines.iter().any(|l| l[0] == arms[1] && (l[1].x - edge).abs() < 2.0 && goal[0].y_range().contains(l[1].y)), "{at}: joined");
+        assert_eq!(lines.len(), 5, "{at}");
+    }
+}
+
+/// The shapes the last frame painted, those another holds one by one.
+fn drawn(h: &Harness<'static, Shell>) -> Vec<egui::Shape> {
+    /// Collects `s`, or the shapes it holds, into `out`.
+    fn walk(s: &egui::Shape, out: &mut Vec<egui::Shape>) {
         match s {
-            egui::Shape::Ellipse(e) => out.push(egui::Rect::from_center_size(e.center, e.radius * 2.0)),
             egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, out)),
-            _ => {}
+            _ => out.push(s.clone()),
         }
     }
     let mut out = Vec::new();
     h.output().shapes.iter().for_each(|c| walk(&c.shape, &mut out));
     out
+}
+
+/// A diagram of each kind is of the package or the schema chosen, not of the first one, and of the
+/// new one where a new one is asked for. A use case diagram and its new package are one undo step; a
+/// structure diagram's package and an ER diagram's schema stay a step of their own, as they were.
+#[test]
+fn a_diagram_is_of_what_was_chosen_and_undone_as_it_was_made() {
+    for (kind, one_step) in [(USE_CASE_DIAGRAM, true), (STRUCTURE_DIAGRAM, false), (archforge_er::DIAGRAM_KIND, false)] {
+        for new in [false, true] {
+            let at = format!("{kind}, of a new one: {new}");
+            let mut h = with_packages(ThemeKind::Light, &["Billing", "Sales"]);
+            for schema in ["billing", "Sales"] {
+                run(&mut h, "er.schema.add", serde_json::json!({ "name": schema }));
+            }
+            run(&mut h, "view.select", serde_json::json!({ "ids": [] }));
+            let before = h.state().session.as_ref().unwrap().undo_label().map(str::to_string);
+            press(&mut h, "workspace.tabs.add");
+            press(&mut h, &format!("workspace.new-diagram.type.{kind}"));
+            while step(&h) != Some(Step::Details) {
+                press(&mut h, "workspace.new-diagram.continue");
+            }
+            press(&mut h, "workspace.new-diagram.schema");
+            let rows = ids(&h).iter().filter(|i| i.starts_with("workspace.new-diagram.schema.")).count();
+            press(&mut h, &format!("workspace.new-diagram.schema.{}", if new { rows - 1 } else { rows - 2 }));
+            type_name(&mut h, if new { "Support" } else { "Goals" });
+            press(&mut h, "workspace.new-diagram.create");
+            assert_eq!(step(&h), None, "{at}: {:?}", h.state().diagrams.new);
+            // What each diagram is of, by name, and whether something named Support is there.
+            let made = |h: &Harness<'static, Shell>| {
+                let st = h.state().session.as_ref().unwrap().doc();
+                let is = |o: &archforge_mof::Obj, class| st.class_of(*o).ok() == Some(class);
+                let of = |d| st.get(d, archforge_diagram::diagram::ELEMENT).unwrap().as_ref().map(|o| archforge_core::name_of(st, o));
+                let diagrams: Vec<_> = st.alive().filter(|o| is(o, archforge_diagram::DIAGRAM)).filter_map(of).collect();
+                (diagrams, st.alive().any(|o| !is(&o, archforge_diagram::DIAGRAM) && archforge_core::name_of(st, o) == "Support"))
+            };
+            assert_eq!(made(&h), (vec![if new { "Support" } else { "Sales" }.to_string()], new), "{at}");
+            history(&mut h, false);
+            assert_eq!(made(&h), (Vec::new(), new && !one_step), "{at}: one undo");
+            if new && !one_step {
+                history(&mut h, false);
+                assert_eq!(made(&h), (Vec::new(), false), "{at}: a second undo");
+            }
+            assert_eq!(h.state().session.as_ref().unwrap().undo_label().map(str::to_string), before, "{at}: and nothing before");
+        }
+    }
 }
 
 /// In a project with packages Context lists them, New package last. A new package is made with its
@@ -281,8 +362,8 @@ fn a_typed_name_is_kept_over_every_change_of_kind() {
 }
 
 /// In a small window, in English and the languages with the longest names, no card of New diagram
-/// cuts its name or its sentence short, Continue and Cancel stay in the window, and the use case diagram's card is
-/// reached by the keys and by the mouse wheel.
+/// cuts its name or its sentence short, Continue and Cancel stay in the window, and the use case
+/// diagram's card is reached by the keys and by the mouse wheel.
 #[test]
 fn the_cards_keep_their_names_and_the_buttons_in_a_small_window() {
     for (w, high) in [(640.0, 400.0), (760.0, 600.0), (823.0, 600.0), (583.0, 600.0), (583.0, 750.0)] {
@@ -333,6 +414,54 @@ fn the_cards_keep_their_names_and_the_buttons_in_a_small_window() {
             press(&mut h, &card());
             assert_eq!(h.state().diagrams.new.as_ref().map(|n| n.kind), Some(USE_CASE_DIAGRAM), "{at}: picked by the mouse");
             whole(&h);
+        }
+    }
+    archforge_ui_egui::i18n::set_language("en");
+}
+
+/// Every card of New diagram holds its name and the whole sentence of what its diagrams show, with
+/// room under it: the cards of the kinds and those of the UML structure diagram's types, in all seven
+/// languages, side by side and one above the other. Cards beside each other are equally high.
+#[test]
+fn every_card_holds_its_sentence_in_every_language_and_size() {
+    let structure = SCREENS.kinds().iter().find(|k| k.kind() == STRUCTURE_DIAGRAM).unwrap();
+    for lang in archforge_ui_egui::i18n::LANGUAGES {
+        for (w, high) in [(1600.0, 1000.0), (1024.0, 700.0), (823.0, 600.0), (760.0, 600.0), (640.0, 400.0), (583.0, 750.0), (480.0, 420.0)] {
+            archforge_ui_egui::i18n::set_language(lang.code);
+            let mut h = workspace_harness(ThemeKind::Light, egui::vec2(w, high));
+            // The test fonts hold no Japanese or Chinese glyph: a box stands for each.
+            h.ctx.set_missing_glyph_policy(egui::MissingGlyphPolicy::Tofu);
+            h.state_mut().state.language = lang.code.into();
+            archforge_ui_egui::diagrams::open_new(h.state_mut());
+            h.run();
+            let hold = |h: &Harness<'static, Shell>, cards: Vec<(String, String)>| {
+                let (texts, boxes) = (text_boxes(h), rect_shapes(h));
+                let mut heights = Vec::new();
+                for (word, sentence) in &cards {
+                    let at = format!("{} {w}x{high}: {word}", lang.code);
+                    let of =
+                        |text: &String| texts.iter().find(|(t, _)| t == text).map(|(_, r)| *r).unwrap_or_else(|| panic!("{at}: {text} in {texts:?}"));
+                    assert!(!cut_short(h).contains(sentence), "{at}: {sentence} is cut short");
+                    let (word, sentence) = (of(word), of(sentence));
+                    let inside = |r: &egui::Rect| r.contains(sentence.left_top()) && r.contains_rect(word);
+                    let card = boxes.iter().map(|b| b.0).filter(inside).min_by(|a, b| a.area().total_cmp(&b.area())).expect(&at);
+                    let left = [
+                        sentence.left() - card.left(),
+                        card.right() - sentence.right(),
+                        sentence.top() - word.bottom(),
+                        card.bottom() - sentence.bottom(),
+                    ];
+                    assert!(left.iter().zip([15.0, 15.0, 0.0, 15.9]).all(|(have, need)| *have >= need), "{at}: {sentence:?} in {card:?}, {left:?}");
+                    heights.push(card.height());
+                }
+                assert!(heights.iter().all(|h| *h == heights[0]), "{} {w}x{high}: {heights:?}", lang.code);
+            };
+            hold(&h, SCREENS.kinds().iter().map(|k| (k.word(), k.description())).collect());
+            h.state_mut().diagrams.new.as_mut().unwrap().kind = STRUCTURE_DIAGRAM;
+            h.run();
+            press(&mut h, "workspace.new-diagram.continue");
+            assert_eq!(step(&h), Some(Step::Type));
+            hold(&h, structure.types().iter().map(|t| ((t.word)(), (t.description)())).collect());
         }
     }
     archforge_ui_egui::i18n::set_language("en");
@@ -445,9 +574,11 @@ fn a_use_case_diagram_stands_in_its_own_group_and_opens_again_from_it() {
     }
 }
 
-/// The canvas of a use case diagram offers the tools every diagram has and none of UML's; a note is
+/// The canvas of a use case diagram offers what works there: Select, Pan, Note and the view tools,
+/// none of UML's tools, and no way to link a note or to route a line, as it shows neither. A note is
 /// added, moved, undone and redone. A class, a package and an object dragged in from Models are
-/// each refused in a short sentence on the canvas, and so is `diagram.place`, nothing being added.
+/// each refused in a short sentence on the canvas, and so is `diagram.place`, nothing being added. An
+/// object without a name is called what its row in Models says, and by its id to the command alone.
 #[test]
 fn a_use_case_diagrams_canvas_takes_notes_and_refuses_what_is_dragged_in() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -455,6 +586,7 @@ fn a_use_case_diagrams_canvas_takes_notes_and_refuses_what_is_dragged_in() {
         let sales = package(&h, "Sales").to_string();
         let order = run(&mut h, "uml.class.add", serde_json::json!({ "package": sales, "name": "Order" }));
         let first = run(&mut h, "uml.object.add", serde_json::json!({ "package": sales, "name": "first", "classifiers": [order] }));
+        let unnamed = run(&mut h, "uml.object.add", serde_json::json!({ "package": sales, "classifiers": [order] }));
         let d = run(&mut h, "diagram.add", serde_json::json!({ "kind": USE_CASE_DIAGRAM, "element": sales, "name": "Goals" }));
         archforge_ui_egui::canvas::open(h.state_mut(), Uuid::parse(&d).unwrap());
         h.state_mut().state.show_explorer(archforge_shell_api::state::Explorer::Models);
@@ -468,9 +600,20 @@ fn a_use_case_diagrams_canvas_takes_notes_and_refuses_what_is_dragged_in() {
         };
         let (offered, own) = (tools(&h), uml_tools());
         assert_eq!(offered.iter().filter(|t| own.contains(t)).count(), 0, "{theme:?}: {offered:?}");
-        for shared in ["select", "pan", "note", "link"] {
-            assert!(offered.iter().any(|t| t == shared), "{theme:?}: {shared} in {offered:?}");
+        assert_eq!(offered, ["select", "pan", "note", "grid", "arrange"], "{theme:?}: nothing to link a note to");
+        assert_eq!(archforge_ui_egui::model_menu::sections(h.state()), [["model.note"]], "{theme:?}");
+        // Appearance has no line to route, and says what can be selected here.
+        let texts = |h: &mut Harness<'static, Shell>, panel| {
+            h.state_mut().state.show_panel(panel);
+            h.run();
+            painted(h)
+        };
+        let shown = texts(&mut h, archforge_shell_api::state::Panel::Appearance);
+        assert!(!ids(&h).iter().any(|i| i.starts_with("workspace.appearance.routing.")), "{theme:?}");
+        for (text, there) in [("Select a note on the diagram", true), ("Line routing", false), ("Route around tables", false)] {
+            assert_eq!(shown.iter().any(|t| t == text), there, "{theme:?}: {text} in {shown:?}");
         }
+        texts(&mut h, archforge_shell_api::state::Panel::Properties);
         let nodes = |h: &Harness<'static, Shell>| node_ids(h).len();
         // A note, by its tool.
         press(&mut h, "workspace.tools.note");
@@ -487,6 +630,8 @@ fn a_use_case_diagrams_canvas_takes_notes_and_refuses_what_is_dragged_in() {
             assert_eq!(nodes(&h), usize::from(redo), "{theme:?}: the note undone and redone");
         }
         let note = node_ids(&h)[0].trim_start_matches("workspace.canvas.node.").to_string();
+        run(&mut h, "view.select", serde_json::json!({ "ids": [note] }));
+        assert!(!ids(&h).contains(&"workspace.canvas.adorn.link".to_string()), "{theme:?}: no handle to link it by");
         let at = node_bounds(&h, &note);
         let grip = rect_of(&h, &format!("workspace.canvas.node.{note}")).center();
         drag(&mut h, grip, grip + egui::vec2(80.0, 40.0));
@@ -497,7 +642,7 @@ fn a_use_case_diagrams_canvas_takes_notes_and_refuses_what_is_dragged_in() {
         history(&mut h, true);
         assert_eq!(node_bounds(&h, &note), moved, "{theme:?}: and redone");
         // Nothing of the model goes on it.
-        for (id, name) in [(&order, "Order"), (&sales, "Sales"), (&first, "first")] {
+        for (id, name) in [(&order, "Order"), (&sales, "Sales"), (&first, "first"), (&unnamed, ": Order")] {
             let revision = h.state().session.as_ref().unwrap().revision();
             let empty = canvas.left_top() + egui::vec2(700.0, 500.0);
             h.state_mut().canvas.notice = None;
@@ -508,7 +653,9 @@ fn a_use_case_diagrams_canvas_takes_notes_and_refuses_what_is_dragged_in() {
             assert!(painted(&h).contains(&why), "{theme:?}: said on the canvas");
             assert_eq!((nodes(&h), h.state().session.as_ref().unwrap().revision()), (1, revision), "{theme:?}: {name} added nothing");
             let params = serde_json::json!({ "diagram": d, "element": id, "x": 0, "y": 0 });
-            assert_eq!(archforge_ui_egui::testing::run(h.state_mut(), "diagram.place", params), Err(why), "{theme:?}: the command refuses too");
+            let refused = archforge_ui_egui::testing::run(h.state_mut(), "diagram.place", params);
+            let said = if *id == unnamed { why.replace(name, id) } else { why };
+            assert_eq!(refused, Err(said), "{theme:?}: the command refuses too");
         }
     }
 }
@@ -559,6 +706,71 @@ fn a_use_case_diagram_is_no_default_and_keeps_its_name() {
     run(&mut h, "uml.package.rename", serde_json::json!({ "package": sales.to_string(), "name": "Orders" }));
     let named = |kind: &str, name: &str| (kind.to_string(), name.to_string());
     assert_eq!(held(&h).1, [named(STRUCTURE_DIAGRAM, "Orders"), named(USE_CASE_DIAGRAM, "Sales"), named(USE_CASE_DIAGRAM, "Sales")]);
+}
+
+/// A package with a use case diagram alone has no UML structure diagram yet, and each place its
+/// default would show says so, not that it has no diagram: its card, Properties, and the refusal to
+/// delete a package inside it whose diagrams would move up to it. That refusal says what helps: a
+/// second use case diagram does not, a UML structure diagram does. The words stand whole on the card
+/// and in Properties in every language the window's test fonts can draw.
+#[test]
+fn a_package_with_a_use_case_diagram_alone_says_it_has_no_structure_diagram() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = with_packages(ThemeKind::Light, &["Sales"]);
+    let sales = package(&h, "Sales").to_string();
+    let st = h.state().session.as_ref().unwrap().doc();
+    let root = st.uuid(archforge_uml::commands::root_package(st).unwrap()).unwrap().to_string();
+    let add = |h: &mut Harness<'static, Shell>, kind: &str, of: &str, name: &str| {
+        run(h, "diagram.add", serde_json::json!({ "kind": kind, "element": of, "name": name }))
+    };
+    add(&mut h, USE_CASE_DIAGRAM, &sales, "Goals");
+    let orders = run(&mut h, "uml.package.add", serde_json::json!({ "name": "Orders", "parent": sales }));
+    add(&mut h, STRUCTURE_DIAGRAM, &orders, "Orders");
+    let top = add(&mut h, STRUCTURE_DIAGRAM, &root, "Top");
+    // Narrower than a card is made, so the words take two lines there.
+    let at = serde_json::json!({ "diagram": top, "element": sales, "x": 60, "y": 60, "width": 188, "height": 148 });
+    let card = run(&mut h, "diagram.place", at);
+    archforge_ui_egui::canvas::open(h.state_mut(), Uuid::parse(&top).unwrap());
+    run(&mut h, "view.select", serde_json::json!({ "ids": [sales] }));
+    h.state_mut().state.show_panel(archforge_shell_api::state::Panel::Properties);
+    for lang in archforge_ui_egui::i18n::LANGUAGES.iter().filter(|l| !["ja", "zh-Hans"].contains(&l.code)) {
+        h.state_mut().state.language = lang.code.into();
+        h.run();
+        h.run();
+        let none = archforge_ui_egui::i18n::tr("No UML structure diagram yet");
+        if lang.code == "en" {
+            assert_eq!(none, "No UML structure diagram yet");
+        }
+        let (cut, texts) = (cut_short(&h), text_boxes(&h));
+        assert!(!cut.contains(&none), "{}: cut short", lang.code);
+        for place in [format!("workspace.canvas.node.{card}.preview"), "workspace.properties.package.defaultDiagram".into()] {
+            let area = rect_of(&h, &place);
+            assert!(texts.iter().any(|(t, r)| *t == none && area.contains_rect(*r)), "{}: whole in {place}, {area:?} {texts:?}", lang.code);
+        }
+    }
+    h.state_mut().state.language = "en".into();
+    h.run();
+    let said = "Diagram preview, owned by Commerce platform › Sales: No UML structure diagram yet";
+    assert_eq!(h.query_all_by_label(said).count(), 1, "the card is read out so");
+    // The advice of the refusal, tried.
+    h.state_mut().state.show_explorer(archforge_shell_api::state::Explorer::Models);
+    h.run();
+    let gone = |h: &Harness<'static, Shell>| !held(h).0.contains(&"Orders".to_string());
+    let why =
+        "Sales has no UML structure diagram yet to take this package's diagrams. Create a UML structure diagram for it first. Nothing was changed.";
+    for (kind, name) in [(USE_CASE_DIAGRAM, "More goals"), (STRUCTURE_DIAGRAM, "Sales")] {
+        delete_in_models(&mut h, Uuid::parse(&orders).unwrap());
+        h.run();
+        assert_eq!(h.state().explorer.notice.as_deref(), Some(why), "before the {kind}");
+        assert!(!gone(&h), "before the {kind}: kept");
+        add(&mut h, kind, &sales, name);
+    }
+    delete_in_models(&mut h, Uuid::parse(&orders).unwrap());
+    if ids(&h).iter().any(|i| i == "workspace.explorer.delete.confirm") {
+        press(&mut h, "workspace.explorer.delete.confirm");
+    }
+    assert_eq!(h.state().explorer.notice, None, "what it said helped");
+    assert!(gone(&h), "Orders is deleted");
 }
 
 /// The use case diagram's words are each language's own. In every language the window's test fonts

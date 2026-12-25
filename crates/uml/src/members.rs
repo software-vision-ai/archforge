@@ -17,11 +17,11 @@
 use std::collections::BTreeSet;
 
 use archforge_diagram::ProjectView;
-use archforge_engine::{CommandError, CommandSpec, Ctx, Facts, Params, Reason, always};
+use archforge_engine::{CommandError, CommandSpec, Ctx, Facts, MultiplicityFault, Params, Reason, always};
 use archforge_mof::{Obj, Store, TypeRef, Uuid, Value};
 use serde_json::{Value as Json, json};
 
-use crate::commands::{classifier_of, fail, id_of, name_of, packages, refuse, set_name, short, text, uuid_of};
+use crate::commands::{classifier_of, fail, id_of, name_of, no_element, packages, refuse, refuse_for, refuse_unseen, set_name, short, text, uuid_of};
 use crate::descriptions::description_of;
 use crate::{
     CLASS, DATA_TYPE, ENUMERATION, ENUMERATION_LITERAL, INTERFACE, OPERATION, PACKAGE, PARAMETER, PRIMITIVE_TYPE, PROPERTY, TYPE, VisibilityKind,
@@ -85,8 +85,8 @@ fn reserved_held(store: &Store, package: Obj, going: &BTreeSet<Obj>) -> Option<O
 /// Why a classifier named `name` may not sit in `package`, when it may not: in the package Types
 /// ([`types_package`]) the built-in types' names, whatever the case, are kept for them, made there
 /// the first time one is used, so a type of the model's own never stands in for one. The refusal
-/// names the name and what may be done instead.
-pub(crate) fn reserved_problem(store: &Store, package: Obj, name: &str) -> Option<String> {
+/// names the name and what may be done instead, its reason typed ([`Reason::NameReserved`]).
+pub(crate) fn reserved_problem(store: &Store, package: Obj, name: &str) -> Option<(String, Reason)> {
     if name_of(store, package) != TYPES {
         return None;
     }
@@ -95,14 +95,15 @@ pub(crate) fn reserved_problem(store: &Store, package: Obj, name: &str) -> Optio
 
 /// [`reserved_problem`] with `types` as the package Types, which a removal under way may make
 /// another package than it is now.
-pub(crate) fn reserved_in(types: Option<Obj>, package: Obj, name: &str) -> Option<String> {
+pub(crate) fn reserved_in(types: Option<Obj>, package: Obj, name: &str) -> Option<(String, Reason)> {
     if types != Some(package) {
         return None;
     }
     let builtin = BUILT_IN.iter().find(|b| archforge_mof::same_name(b, name.trim()))?;
-    Some(format!(
+    let said = format!(
         "{name} is the name of the built-in type {builtin}, kept for it in the package {TYPES}; name it otherwise or put it in another package"
-    ))
+    );
+    Some((said, Reason::NameReserved { name: name.trim().into() }))
 }
 
 /// Why the package `package`, named `name`, may not sit in `parent` (none: the model's top level),
@@ -168,30 +169,34 @@ pub(crate) fn types_problem_without(
 /// its name would make it again under a new id; and a package holding one at any depth (the
 /// package Types) stays, since its removal would take the built-in types along or hand them to
 /// another package as types of the model's own. An empty Types, or one holding only the model's
-/// own types, goes as any package. The refusal names the id and what it keeps.
-pub fn removal_problem(store: &Store, element: Obj) -> Option<String> {
+/// own types, goes as any package. The refusal names the id and what it keeps, its reason typed
+/// ([`Reason::BuiltInKept`], [`Reason::TypesPackageKept`]).
+pub fn removal_problem(store: &Store, element: Obj) -> Option<(String, Reason)> {
     let id = uuid_of(store, element).unwrap_or_default();
     if is_built_in(store, element) {
-        return Some(format!(
-            "{id} is the built-in type {}, kept in the package {TYPES}; it stays, since its next use would make it again under a new id",
-            name_of(store, element)
-        ));
+        let name = name_of(store, element);
+        let said =
+            format!("{id} is the built-in type {name}, kept in the package {TYPES}; it stays, since its next use would make it again under a new id");
+        return Some((said, Reason::BuiltInKept { name }));
     }
     let package = store.class_of(element).ok() == Some(PACKAGE);
     let held = crate::commands::classifiers_within(store, element);
-    (package && held.into_iter().any(|t| is_built_in(store, t)))
-        .then(|| format!("{id} holds the built-in types ({}), kept in the package {TYPES}; it stays while it holds them", BUILT_IN.join(", ")))
+    (package && held.into_iter().any(|t| is_built_in(store, t))).then(|| {
+        let said = format!("{id} holds the built-in types ({}), kept in the package {TYPES}; it stays while it holds them", BUILT_IN.join(", "));
+        (said, Reason::TypesPackageKept)
+    })
 }
 
 /// Why the built-in type `t` may not be `changed` (renamed, moved), when it is one: it keeps its
-/// name and its package. The refusal names its id and name and what may be changed instead.
-pub(crate) fn built_in_problem(store: &Store, t: Obj, changed: &str) -> Option<String> {
+/// name and its package. The refusal names its id and name and what may be changed instead, its
+/// reason typed ([`Reason::BuiltInKept`]).
+pub(crate) fn built_in_problem(store: &Store, t: Obj, changed: &str) -> Option<(String, Reason)> {
     is_built_in(store, t).then(|| {
-        let id = uuid_of(store, t).unwrap_or_default();
-        format!(
-            "{id} is the built-in type {}, which is never {changed}: it keeps its name and its package {TYPES}; a primitive type of the model's own is",
-            name_of(store, t)
-        )
+        let (id, name) = (uuid_of(store, t).unwrap_or_default(), name_of(store, t));
+        let said = format!(
+            "{id} is the built-in type {name}, which is never {changed}: it keeps its name and its package {TYPES}; a primitive type of the model's own is"
+        );
+        (said, Reason::BuiltInKept { name })
     })
 }
 
@@ -277,6 +282,18 @@ pub enum MultiplicityError {
     Reversed(u64),
 }
 
+impl MultiplicityError {
+    /// The fault as the engine types it, for an interface to say.
+    pub fn fault(&self) -> MultiplicityFault {
+        match self {
+            MultiplicityError::Malformed(_) => MultiplicityFault::Malformed,
+            MultiplicityError::TooLarge => MultiplicityFault::TooLarge { max: MAX_BOUND },
+            MultiplicityError::LowerMany => MultiplicityFault::LowerMany,
+            MultiplicityError::Reversed(lower) => MultiplicityFault::Reversed { lower: *lower },
+        }
+    }
+}
+
 impl std::fmt::Display for MultiplicityError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -320,9 +337,15 @@ pub fn parse_multiplicity(s: &str) -> Result<Option<(u64, Option<u64>)>, Multipl
     Ok(Some((lower, upper)))
 }
 
+/// The refusal, under `key`, of a multiplicity that does not read, typed as
+/// [`Reason::MultiplicityUnread`].
+pub(crate) fn unread_multiplicity(key: &str, why: &MultiplicityError) -> CommandError {
+    refuse(key, format!("the multiplicity {why}")).because(Reason::MultiplicityUnread(why.fault()))
+}
+
 /// Gives `o` the multiplicity typed as `typed` (refused as `key`), replacing the bounds it had.
 pub(crate) fn set_multiplicity(store: &mut Store, o: Obj, typed: &str, key: &str) -> Result<(), CommandError> {
-    let bounds = parse_multiplicity(typed).map_err(|why| refuse(key, format!("the multiplicity {why}")))?;
+    let bounds = parse_multiplicity(typed).map_err(|why| unread_multiplicity(key, &why))?;
     for prop in [multiplicity_element::LOWER_VALUE, multiplicity_element::UPPER_VALUE] {
         if let Some(old) = one(store, o, prop) {
             store.destroy(old).map_err(fail)?;
@@ -354,7 +377,8 @@ fn ensure_types_package(store: &mut Store) -> Result<Obj, CommandError> {
             crate::commands::a_what(store, other),
             name_of(store, other),
             uuid_of(store, other)?
-        )));
+        ))
+        .because(Reason::OwnPackageTaken { kind: crate::commands::what(store, other), name: name_of(store, other) }));
     }
     let p = store.create(PACKAGE).map_err(fail)?;
     set_name(store, p, TYPES)?;
@@ -373,7 +397,7 @@ pub(crate) fn resolve_type(store: &mut Store, key: &str, value: &str, within: Op
         return Ok(None);
     }
     if let Some(builtin) = BUILT_IN.iter().find(|b| archforge_mof::same_name(b, value)) {
-        let pkg = ensure_types_package(store).map_err(|e| refuse(key, e.message))?;
+        let pkg = ensure_types_package(store).map_err(|e| CommandError { key: Some(key.into()), ..e })?;
         let held = list(store, pkg, package::PACKAGED_ELEMENT)
             .into_iter()
             .find(|t| store.class_of(*t).ok() == Some(PRIMITIVE_TYPE) && name_of(store, *t) == *builtin);
@@ -389,7 +413,8 @@ pub(crate) fn resolve_type(store: &mut Store, key: &str, value: &str, within: Op
                     name_of(store, c),
                     uuid_of(store, c)?
                 ),
-            ));
+            )
+            .because(Reason::BuiltInTaken { kind: crate::commands::what(store, c), name: name_of(store, c) }));
         }
         let t = store.create(PRIMITIVE_TYPE).map_err(fail)?;
         set_name(store, t, builtin)?;
@@ -397,22 +422,22 @@ pub(crate) fn resolve_type(store: &mut Store, key: &str, value: &str, within: Op
         return Ok(Some(t));
     }
     let Some(uuid) = Uuid::parse(value) else {
-        return Err(refuse(key, format!("{:?} is neither a type's id nor one of {}", short(value), BUILT_IN.join(", "))));
+        return Err(refuse_unseen(key, format!("{:?} is neither a type's id nor one of {}", short(value), BUILT_IN.join(", "))));
     };
-    let t = store.by_uuid(uuid).filter(|o| store.is_alive(*o)).ok_or_else(|| refuse(key, format!("there is no element {}", short(value))))?;
+    let t = store.by_uuid(uuid).filter(|o| store.is_alive(*o)).ok_or_else(|| no_element(key, value))?;
     let class = store.class_of(t).map_err(fail)?;
     if !store.universe().conforms(class, TypeRef::Class(TYPE)) {
-        return Err(refuse(key, format!("{value} is not a type")));
+        return Err(refuse_unseen(key, format!("{value} is not a type")));
     }
     if let Some(why) = crate::templates::type_scope_problem(store, t, within) {
-        return Err(refuse(key, why));
+        return Err(refuse_for(key, why));
     }
     // UML's own metaclasses and the stereotypes type nothing of the model (AR-134).
     if let Some(refused) = crate::profiles::library_refusal(store, key, t) {
         return Err(refused);
     }
     if class == crate::STEREOTYPE || class == crate::EXTENSION {
-        return Err(refuse(key, format!("{value} is {}, which types nothing; it is applied to elements", crate::commands::a_what(store, t))));
+        return Err(refuse_unseen(key, format!("{value} is {}, which types nothing; it is applied to elements", crate::commands::a_what(store, t))));
     }
     Ok(Some(t))
 }
@@ -430,10 +455,10 @@ fn visibility(store: &Store, owner: Obj, p: &Params, key: &str) -> Result<Value,
             .iter()
             .position(|w| *w == v)
             .map(|i| Value::Enum(i as u32))
-            .ok_or_else(|| refuse(key, format!("{v:?} is not one of {}", VISIBILITIES.join(", "))))?,
+            .ok_or_else(|| refuse_unseen(key, format!("{v:?} is not one of {}", VISIBILITIES.join(", "))))?,
     };
     if v != Value::Enum(0) && store.class_of(owner).ok() == Some(INTERFACE) {
-        return Err(refuse(key, "an interface's members are public"));
+        return Err(refuse_unseen(key, "an interface's members are public"));
     }
     Ok(v)
 }
@@ -452,7 +477,8 @@ fn check_name(store: &Store, owner: Obj, name: &str, except: Option<Obj>) -> Res
         return Err(refuse(
             "name",
             format!("a stereotype keeps the names starting {} for its extensions; name {name} otherwise", crate::profiles::BASE),
-        ));
+        )
+        .because(Reason::ExtensionName { name: name.into() }));
     }
     let Some(other) = crate::names::clash(store, owner, PROPERTY, name, except).or_else(|| end_role_clash(store, owner, name)) else {
         return Ok(());
@@ -471,7 +497,8 @@ fn check_name(store: &Store, owner: Obj, name: &str, except: Option<Obj>) -> Res
             uuid_of(store, other)?,
             name_of(store, other)
         ),
-    ))
+    )
+    .because(Reason::NameTaken { kind: "association end", name: name_of(store, other) }))
 }
 
 /// The end of association class `owner` whose role is `name`, whatever the case: an attribute of
@@ -540,7 +567,7 @@ fn attribute_owner(store: &Store, p: &Params, key: &str) -> Result<Obj, CommandE
 
 /// Why a stereotype's property may not have the type `ty`: it is typed by a primitive type, an
 /// enumeration or a data type of the model (AR-134, F1); none is allowed too.
-fn stereotype_type_problem(store: &Store, owner: Obj, ty: Option<Obj>) -> Option<String> {
+fn stereotype_type_problem(store: &Store, owner: Obj, ty: Option<Obj>) -> Option<(String, Reason)> {
     if store.class_of(owner).ok() != Some(crate::STEREOTYPE) {
         return None;
     }
@@ -549,11 +576,12 @@ fn stereotype_type_problem(store: &Store, owner: Obj, ty: Option<Obj>) -> Option
     if [PRIMITIVE_TYPE, ENUMERATION, DATA_TYPE].contains(&class) {
         return None;
     }
-    Some(format!(
-        "{} is {}; a stereotype's property is typed by a primitive type, an enumeration or a data type",
-        name_of(store, t),
+    let name = name_of(store, t);
+    let said = format!(
+        "{name} is {}; a stereotype's property is typed by a primitive type, an enumeration or a data type",
         crate::commands::a_what(store, t)
-    ))
+    );
+    Some((said, Reason::TypesNoStereotypeProperty { name, kind: crate::commands::what(store, t) }))
 }
 
 /// Where in the list `at` puts a member: -1 or past the end for the end.
@@ -587,7 +615,7 @@ fn attribute_modifiers(
 
 /// The bounds typed under `multiplicity`, refused when they do not read.
 fn typed_bounds(p: &Params) -> Result<Option<(u64, Option<u64>)>, CommandError> {
-    parse_multiplicity(text(p, "multiplicity")).map_err(|why| refuse("multiplicity", format!("the multiplicity {why}")))
+    parse_multiplicity(text(p, "multiplicity")).map_err(|why| unread_multiplicity("multiplicity", &why))
 }
 
 /// `uml.attribute.add`: an attribute of a class, an interface, a data type or an association class,
@@ -595,13 +623,13 @@ fn typed_bounds(p: &Params) -> Result<Option<(u64, Option<u64>)>, CommandError> 
 /// show it ([`crate::figures::grow_cards`]).
 fn attribute_add(ctx: &mut C<'_>, p: &Params) -> R {
     let c = attribute_owner(ctx.doc, p, "class")?;
-    let Some((owned, _)) = member_lists(ctx.doc, c) else { return Err(refuse("class", no_members(ctx.doc, c, "attributes"))) };
+    let Some((owned, _)) = member_lists(ctx.doc, c) else { return Err(refuse_unseen("class", no_members(ctx.doc, c, "attributes"))) };
     let name = text(p, "name");
     check_name(ctx.doc, c, name, None)?;
     let vis = visibility(ctx.doc, c, p, "visibility")?;
     let ty = resolve_type(ctx.doc, "type", text(p, "type"), Some(c))?;
     if let Some(why) = stereotype_type_problem(ctx.doc, c, ty) {
-        return Err(refuse("type", why));
+        return Err(refuse_for("type", why));
     }
     let modifiers = attribute_modifiers(ctx.doc, p, c, None, name, ty, typed_bounds(p)?)?;
     let a = ctx.doc.create(PROPERTY).map_err(fail)?;
@@ -627,7 +655,10 @@ fn attribute_add(ctx: &mut C<'_>, p: &Params) -> R {
 fn attribute_set(ctx: &mut C<'_>, p: &Params) -> R {
     let a = id_of(ctx.doc, p, "attribute", PROPERTY, "an attribute")?;
     let Some(c) = owner_of(ctx.doc, a).filter(|_| one(ctx.doc, a, property::ASSOCIATION).is_none()) else {
-        return Err(refuse("attribute", "it is not a class's, an interface's, a data type's, an association class's or a stereotype's attribute"));
+        return Err(refuse_unseen(
+            "attribute",
+            "it is not a class's, an interface's, a data type's, an association class's or a stereotype's attribute",
+        ));
     };
     let name = match p.str("name") {
         Some(n) => n.to_string(),
@@ -643,7 +674,7 @@ fn attribute_set(ctx: &mut C<'_>, p: &Params) -> R {
         None => one(ctx.doc, a, typed_element::TYPE),
     };
     if let Some(why) = stereotype_type_problem(ctx.doc, c, ty) {
-        return Err(refuse("type", why));
+        return Err(refuse_for("type", why));
     }
     let bounds = match p.str("multiplicity") {
         Some(_) => typed_bounds(p)?,
@@ -675,13 +706,15 @@ fn member_move(ctx: &mut C<'_>, p: &Params, key: &str, class_of: archforge_mof::
     let m = id_of(ctx.doc, p, key, class_of, what)?;
     let lists = owner_of(ctx.doc, m).and_then(|c| Some((c, member_lists(ctx.doc, c)?)));
     let Some((c, (attributes, operations))) = lists else {
-        return Err(refuse(key, "it belongs to no class, interface, data type or association class"));
+        return Err(refuse_unseen(key, "it belongs to no class, interface, data type or association class"));
     };
     let prop = if first { attributes } else { operations };
     let all = list(ctx.doc, c, prop);
-    let from = all.iter().position(|x| *x == m).ok_or_else(|| refuse(key, "it belongs to no class, interface, data type or association class"))?;
-    let from = u32::try_from(from)
-        .map_err(|_| refuse(key, format!("{} sits at {from}, past the places a move reaches; a place from 0 to {}", text(p, key), u32::MAX)))?;
+    let from =
+        all.iter().position(|x| *x == m).ok_or_else(|| refuse_unseen(key, "it belongs to no class, interface, data type or association class"))?;
+    let from = u32::try_from(from).map_err(|_| {
+        refuse_unseen(key, format!("{} sits at {from}, past the places a move reaches; a place from 0 to {}", text(p, key), u32::MAX))
+    })?;
     let to = place(p, all.len()).min(all.len().saturating_sub(1) as u32);
     ctx.doc.move_item(c, prop, from, to).map_err(fail)?;
     Ok(json!({ "id": uuid_of(ctx.doc, m)? }))
@@ -702,7 +735,7 @@ fn operation_move(ctx: &mut C<'_>, p: &Params) -> R {
 fn set_signature(store: &mut Store, owner: Obj, op: Obj, p: &Params) -> Result<(), CommandError> {
     let items = p.get("parameters").and_then(Json::as_array).cloned().unwrap_or_default();
     if items.len() > MAX_PARAMETERS {
-        return Err(refuse("parameters", format!("at most {MAX_PARAMETERS} parameters")));
+        return Err(refuse_unseen("parameters", format!("at most {MAX_PARAMETERS} parameters")));
     }
     let mut names = Vec::with_capacity(items.len());
     let mut made = Vec::with_capacity(items.len());
@@ -712,7 +745,7 @@ fn set_signature(store: &mut Store, owner: Obj, op: Obj, p: &Params) -> Result<(
             return Err(refuse("parameters", format!("a parameter's name {problem}")).because(problem.reason));
         }
         if names.iter().any(|n: &String| archforge_mof::same_name(n, &name)) {
-            return Err(refuse("parameters", format!("two parameters are named {name}")));
+            return Err(refuse("parameters", format!("two parameters are named {name}")).because(Reason::NamedTwice { kind: "parameter", name }));
         }
         names.push(name.clone());
         let ty = resolve_type(store, "parameters", item.get("type").and_then(Json::as_str).unwrap_or_default(), Some(owner))?;
@@ -767,7 +800,7 @@ fn set_operation(store: &mut Store, owner: Obj, op: Obj, p: &Params) -> Result<(
 /// at the place asked for. Its classifier's cards grow to show it ([`crate::figures::grow_cards`]).
 fn operation_add(ctx: &mut C<'_>, p: &Params) -> R {
     let c = classifier_of(ctx.doc, p, "class")?;
-    let Some((_, owned)) = member_lists(ctx.doc, c) else { return Err(refuse("class", no_members(ctx.doc, c, "operations"))) };
+    let Some((_, owned)) = member_lists(ctx.doc, c) else { return Err(refuse_unseen("class", no_members(ctx.doc, c, "operations"))) };
     let op = ctx.doc.create(OPERATION).map_err(fail)?;
     set_operation(ctx.doc, c, op, p)?;
     let at = place(p, list(ctx.doc, c, owned).len());
@@ -824,7 +857,7 @@ fn check_literal_name(store: &Store, enumeration: Obj, name: &str, except: Optio
 fn literal_of(store: &Store, p: &Params, key: &str) -> Result<(Obj, Obj), CommandError> {
     let l = id_of(store, p, key, ENUMERATION_LITERAL, "a literal")?;
     let e = literal_owner(store, l)
-        .ok_or_else(|| refuse(key, format!("{} belongs to no enumeration; a literal is one of an enumeration's", text(p, key))))?;
+        .ok_or_else(|| refuse_unseen(key, format!("{} belongs to no enumeration; a literal is one of an enumeration's", text(p, key))))?;
     Ok((l, e))
 }
 
@@ -842,18 +875,18 @@ fn literal_add(ctx: &mut C<'_>, p: &Params) -> R {
                 "{} holds {count} literals already, and an enumeration holds at most {MAX_LITERALS}; remove one before adding another",
                 text(p, "enumeration")
             ),
-        ));
+        )
+        .because(Reason::TooMany { kind: "literal", max: MAX_LITERALS }));
     }
     let name = text(p, "name");
     check_literal_name(ctx.doc, e, name, None)?;
     let at = match p.integer("at").unwrap_or(-1) {
         -1 => count,
-        at => usize::try_from(at)
-            .ok()
-            .filter(|i| *i <= count)
-            .ok_or_else(|| refuse("at", format!("{at} is past the end of {} literals; a place from 0 to {count}, or -1 for the end", count)))?,
+        at => usize::try_from(at).ok().filter(|i| *i <= count).ok_or_else(|| {
+            refuse_unseen("at", format!("{at} is past the end of {} literals; a place from 0 to {count}, or -1 for the end", count))
+        })?,
     };
-    let at = u32::try_from(at).map_err(|_| refuse("at", format!("{at} is too far; a place from 0 to {count}, or -1 for the end")))?;
+    let at = u32::try_from(at).map_err(|_| refuse_unseen("at", format!("{at} is too far; a place from 0 to {count}, or -1 for the end")))?;
     let l = ctx.doc.create(ENUMERATION_LITERAL).map_err(fail)?;
     set_name(ctx.doc, l, name)?;
     ctx.doc.insert(e, enumeration::OWNED_LITERAL, at, Value::Ref(l)).map_err(fail)?;
@@ -883,14 +916,14 @@ fn literal_move(ctx: &mut C<'_>, p: &Params) -> R {
     let from = all
         .iter()
         .position(|x| *x == l)
-        .ok_or_else(|| refuse("literal", format!("{} is not among its enumeration's literals", text(p, "literal"))))?;
+        .ok_or_else(|| refuse_unseen("literal", format!("{} is not among its enumeration's literals", text(p, "literal"))))?;
     let at = p.integer("at").unwrap_or(-1);
     let to = usize::try_from(at)
         .ok()
         .filter(|i| *i <= last)
-        .ok_or_else(|| refuse("at", format!("{at} is past the last literal; a place from 0 to {last}")))?;
+        .ok_or_else(|| refuse_unseen("at", format!("{at} is past the last literal; a place from 0 to {last}")))?;
     let (Ok(from), Ok(to)) = (u32::try_from(from), u32::try_from(to)) else {
-        return Err(refuse("at", format!("{at} is too far; a place from 0 to {last}")));
+        return Err(refuse_unseen("at", format!("{at} is too far; a place from 0 to {last}")));
     };
     ctx.doc.move_item(e, enumeration::OWNED_LITERAL, from, to).map_err(fail)?;
     Ok(json!({ "id": uuid_of(ctx.doc, l)? }))

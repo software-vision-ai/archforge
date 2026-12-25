@@ -119,6 +119,8 @@ mod scan {
     use archforge_engine::CommandError;
     use archforge_mof::{Obj, Store};
 
+    use crate::commands::fault;
+
     use super::{Sized, asked, asked_by_object, shown_by, size_of, sized};
 
     pub(super) struct Scan {
@@ -193,7 +195,7 @@ mod scan {
                 let is = size_of(store, n);
                 if is != want {
                     let l = shown_by(store, n).map(said).unwrap_or_default();
-                    return Err(CommandError::new(format!(
+                    return Err(fault(format!(
                         "refit missed the card {} of the object {l}: it is {is:?}, where the full scan sizes it {want:?}",
                         said(n)
                     )));
@@ -202,7 +204,7 @@ mod scan {
             for l in self.lined {
                 let alone = store.is_alive(l) && !crate::links::is_link_object(store, l) && !crate::links::is_link(store, l);
                 if alone && !archforge_diagram::views_of(store, l).1.is_empty() {
-                    return Err(CommandError::new(format!("refit left the lines of {}, which is no link object now", said(l))));
+                    return Err(fault(format!("refit left the lines of {}, which is no link object now", said(l))));
                 }
             }
             Ok(())

@@ -578,7 +578,8 @@ lines between them. The preview is a picture of that diagram, not a list of the 
 Every card of the same package, on any diagram, shows the same default diagram, the one Open and
 zooming in open; when the package's default changes, they all follow, and Undo brings the earlier one
 back to all of them. When you change that diagram, the cards follow. A package whose default diagram
-has nothing on it says *Empty diagram*; one with no diagram yet says *No diagram yet*. A package
+has nothing on it says *Empty diagram*; one with no UML structure diagram says *No UML structure
+diagram yet*, whatever other diagrams it has, such as use case diagrams. A package
 whose default is lost says so in place of the picture, and never shows another of its diagrams
 instead: *No default diagram* when it has diagrams but none is its default, *No valid default
 diagram* when its default is not one of its own UML structure diagrams. Pointing at the preview names
@@ -676,7 +677,7 @@ still carries the package's name.
 
 <!-- picture: workspace-packages light | A UML structure diagram of the root package: Customer and two packages, Sales selected with its Open and its own diagram in small, Billing's diagram empty -->
 
-<!-- picture: workspace-package-defaults light | The root's diagram: under Sales and Billing, Fresh says No diagram yet, Lost No default diagram and Foreign No valid default diagram in place of a picture -->
+<!-- picture: workspace-package-defaults light | The root's diagram: under Sales and Billing, Fresh says No UML structure diagram yet, Lost No default diagram and Foreign No valid default diagram in place of a picture -->
 
 <!-- picture: workspace-inside-package dark | Inside Sales: its classes, its own package Payments, and the path bar back to the root -->
 
@@ -688,8 +689,8 @@ still carries the package's name.
 
 A package's default diagram is the one its cards show in small and the one going in opens. Select
 the package and look in **Properties**, under **Parent package** (the root package's under its
-name): **Default diagram** shows it by name, *No diagram yet* when the package has no UML structure
-diagram, or, as its cards say, *No default diagram* or *No valid default diagram*. Its menu lists the
+name): **Default diagram** shows it by name, *No UML structure diagram yet* when the package has none,
+or, as its cards say, *No default diagram* or *No valid default diagram*. Its menu lists the
 package's own UML structure diagrams, each by its name with the package that owns them, such as
 *Sales overview · Commerce platform › Sales*; choose one with the pointer, or with the arrow keys and
 Enter. The choice is one step you can undo. Every card of the package follows it at once, and
@@ -775,8 +776,8 @@ diagram stays. The message after the removal counts the diagrams that moved up a
 relationships that went, and its **Undo** brings all of it back; when Archforge asks first, it
 counts the diagrams that will move up as well. When packages around it are removed at the same time, its UML structure diagrams go
 to the first package above all of them that stays, even past a package that is only moved up. When
-the package that would take them has no diagram yet, or no valid default diagram, the package is
-kept and the message names that package: create a UML structure diagram for it, which becomes its
+the package that would take them has no UML structure diagram yet, or no valid default diagram, the
+package is kept and the message names that package: create a UML structure diagram for it, which becomes its
 default when it has none at all, or choose one of its UML structure diagrams as its default
 (its **Default diagram** in Properties). When its default names a diagram that is gone or
 another package's and it has no UML structure diagram of its own, do both: create the UML structure
@@ -3240,9 +3241,10 @@ reach association classes.
 ### The supported UML subset
 
 Archforge's UML elements are those of UML 2.5.1, the version of the specification it is built on.
-It draws one kind of UML diagram, the UML structure diagram, which shows classes and packages
-together; a profile's diagram is one too. UML's other diagrams, such as sequence or state machine
-diagrams, are not drawn. Within structure, Archforge supports the following.
+It draws two kinds of UML diagram: the UML structure diagram, which shows classes and packages
+together (a profile's diagram is one too), and the UML use case diagram, which holds notes and shows
+no actors or use cases yet. UML's other diagrams, such as sequence or state machine diagrams, are not
+drawn. Within structure, Archforge supports the following.
 
 | Area | What Archforge supports |
 |---|---|

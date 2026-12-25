@@ -497,7 +497,8 @@ fn an_object_dragged_onto_a_class_in_models_moves_to_its_package() {
 }
 
 /// A profile's diagram shows no object: the Object tool's click and an object dragged there from
-/// Models are each refused with the reason, and leave no object, no card and no undo step behind.
+/// Models are each refused with the reason, and leave no object, no card and no undo step behind. An
+/// object without a name is called what its row in Models says.
 #[test]
 fn a_profiles_diagram_refuses_an_object_and_keeps_nothing_of_it() {
     let (mut h, _, don) = don_in_models(ThemeKind::Light);
@@ -515,4 +516,8 @@ fn a_profiles_diagram_refuses_an_object_and_keeps_nothing_of_it() {
     drag(&mut h, row, at);
     assert_eq!(h.state().canvas.notice.as_deref(), Some("don is outside what this diagram shows."));
     assert_eq!((objects_and_shown_on(&h), revision(&h)), before, "{:?}", h.state().canvas.notice);
+    h.state_mut().session.as_mut().unwrap().execute("uml.object.rename", &json!({ "object": don.to_string(), "name": "" })).unwrap();
+    h.run();
+    drag(&mut h, row, at);
+    assert_eq!(h.state().canvas.notice.as_deref(), Some(": Person is outside what this diagram shows."));
 }

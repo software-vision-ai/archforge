@@ -1403,13 +1403,7 @@ pub(crate) const MULTIPLICITIES: [&str; 4] = ["0..1", "1", "*", "1..*"];
 
 /// Why a typed multiplicity does not read, in the user's language.
 pub fn multiplicity_problem(e: &archforge_uml::members::MultiplicityError) -> String {
-    use archforge_uml::members::MultiplicityError as E;
-    match e {
-        E::Malformed(_) => tr("Type a whole number, a range such as 2..5, or *."),
-        E::TooLarge => fmt(&tr("A bound can be at most {max}."), &[("max", &archforge_uml::members::MAX_BOUND.to_string())]),
-        E::LowerMany => tr("The lower bound cannot be *."),
-        E::Reversed(lower) => fmt(&tr("The upper bound must be at least {lower}."), &[("lower", &lower.to_string())]),
-    }
+    crate::uml_said::multiplicity_said(e.fault())
 }
 
 /// The aggregation of an end, as an index of None, Shared, Composite.

@@ -702,12 +702,13 @@ pub(crate) fn default_diagram_field(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette
     };
     let shown = match &now {
         Ok(DefaultDiagram::Bound(d)) => name(store, *d),
-        Ok(DefaultDiagram::NoDiagramYet | DefaultDiagram::DoesNotApply) => tr("No diagram yet"),
+        Ok(DefaultDiagram::NoDiagramYet | DefaultDiagram::DoesNotApply) => crate::uml_said::no_structure_diagram(),
         Err(BindingProblem::Missing) => tr("No default diagram"),
         Err(_) => tr("No valid default diagram"),
     };
     let package_name = name(store, package);
-    // Nothing of its own to choose: no diagram yet, or a binding naming another's while it has none.
+    // Nothing of its own to choose: no UML structure diagram yet, or a binding naming another's while
+    // it has none.
     let nothing = match &now {
         Ok(DefaultDiagram::Bound(_)) | Err(BindingProblem::Missing) => false,
         Ok(DefaultDiagram::NoDiagramYet | DefaultDiagram::DoesNotApply) => true,

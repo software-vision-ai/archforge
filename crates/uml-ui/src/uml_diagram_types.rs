@@ -102,7 +102,7 @@ fn packages(paint: &Painter, p: &Palette, r: Rect) {
 fn objects(paint: &Painter, p: &Palette, r: Rect) {
     let mut cards = [Rect::NOTHING; 2];
     let shop =
-        [(4.0, 88.0, "ada", tr("Customer"), format!("{} = \"Ada\"", tr("name"))), (116.0, 70.0, "o1", tr("Order"), format!("{} = 120", tr("total")))];
+        [(0.0, 88.0, "ada", tr("Customer"), format!("{} = \"Ada\"", tr("name"))), (104.0, 86.0, "o1", tr("Order"), format!("{} = 120", tr("total")))];
     for (i, (x, w, name, class, slot)) in shop.into_iter().enumerate() {
         let c = Rect::from_min_size(at(r, x, 28.0), vec2(w, 44.0));
         paint.rect_filled(c, 5.0, p.surface);

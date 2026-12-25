@@ -884,6 +884,7 @@ str		Colour code	Colour code
 str		Use diagram defaults	Use diagram defaults
 str		Show line colours	Show line colours
 str		Change appearance	Change appearance
+str		Select a note on the diagram	Select a note on the diagram
 str		Select a table or a line on the diagram	Select a table or a line on the diagram
 str		Selection · this diagram	Selection · this diagram
 str		{kind} · this diagram	{kind} · this diagram
