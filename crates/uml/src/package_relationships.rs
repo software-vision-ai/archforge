@@ -56,7 +56,7 @@ use archforge_engine::{
 use archforge_mof::{Obj, Store, Uuid, Value};
 use serde_json::{Value as Json, json};
 
-use crate::commands::{a_what, fail, has_packages, id_of, name_of, refuse, text, uuid_of, what};
+use crate::commands::{a_what, fail, fault, has_packages, id_of, name_of, refuse, refuse_unseen, text, uuid_of, what};
 use crate::findings::order;
 use crate::limits::{Budget, LimitReached};
 use crate::matches::{Kind, Reuse, existing_matches};
@@ -89,7 +89,10 @@ pub fn visibility_of(store: &Store, i: Obj) -> Option<VisibilityKind> {
 /// another visibility.
 pub(crate) fn visibility(p: &Params) -> Result<VisibilityKind, CommandError> {
     let word = text(p, "visibility");
-    IMPORT_VISIBILITIES.into_iter().find(|v| v.literal() == word).ok_or_else(|| refuse("visibility", format!("{word:?} is not public or private")))
+    IMPORT_VISIBILITIES
+        .into_iter()
+        .find(|v| v.literal() == word)
+        .ok_or_else(|| refuse_unseen("visibility", format!("{word:?} is not public or private")))
 }
 
 /// The live relationships that touch the package `pkg`, each once and in a stable order: the
@@ -216,7 +219,7 @@ fn package_import_set(ctx: &mut C<'_>, p: &Params) -> R {
     expected_revision(ctx, p)?;
     let key = "relationship";
     let i = id_of(ctx.doc, p, key, PACKAGE_IMPORT, "a package import")?;
-    let (importing, imported) = crate::figures::ends(ctx.doc, i).ok_or_else(|| refuse(key, "the package import joins no two packages"))?;
+    let (importing, imported) = crate::figures::ends(ctx.doc, i).ok_or_else(|| refuse_unseen(key, "the package import joins no two packages"))?;
     let end = |doc: &Store, k, e, kept| if p.str(k).is_some() { import_end(doc, p, k, e) } else { Ok(kept) };
     let to_importing = end(ctx.doc, "importing_package", End::Source, importing)?;
     let to_imported = end(ctx.doc, "imported_package", End::Target, imported)?;
@@ -235,7 +238,7 @@ fn package_import_set(ctx: &mut C<'_>, p: &Params) -> R {
     let visibility = match (p.str("visibility"), visibility_of(ctx.doc, i)) {
         (Some(_), _) => visibility(p)?,
         (None, Some(kept)) => kept,
-        (None, None) => return Err(refuse("visibility", "the import's visibility is neither public nor private; give one of the two")),
+        (None, None) => return Err(refuse_unseen("visibility", "the import's visibility is neither public nor private; give one of the two")),
     };
     // Another import of the same two packages, the same way round, would be repeated by the move.
     if moved && let Some(&other) = existing_matches(ctx.doc, Kind::PackageImport, to_importing, to_imported).first() {
@@ -420,9 +423,9 @@ pub(crate) fn validated(store: &Store, receiving: Obj, at: Revision, key: &str) 
         Ok(checked) => checked,
         Err(MatchingError::Failed(Failed::Limit(limit))) => return Err(resource_limit(key, limit)),
         // Its own budget is never cancelled.
-        Err(MatchingError::Failed(Failed::Cancelled)) => return Err(CommandError::new("the merge rules' check was cancelled")),
+        Err(MatchingError::Failed(Failed::Cancelled)) => return Err(fault("the merge rules' check was cancelled")),
         Err(MatchingError::Store(invalid)) => return Err(fail(invalid)),
-        Err(MatchingError::Unknown(uuid)) => return Err(CommandError::new(format!("the merge rules read {uuid}, which the model does not hold"))),
+        Err(MatchingError::Unknown(uuid)) => return Err(fault(format!("the merge rules read {uuid}, which the model does not hold"))),
     };
     order(&mut checked.findings);
     Ok(checked)
@@ -795,7 +798,7 @@ fn package_merge_set(ctx: &mut C<'_>, p: &Params) -> R {
     expected_revision(ctx, p)?;
     let key = "relationship";
     let m = id_of(ctx.doc, p, key, PACKAGE_MERGE, "a package merge")?;
-    let (receiving, merged) = crate::figures::ends(ctx.doc, m).ok_or_else(|| refuse(key, "the package merge joins no two packages"))?;
+    let (receiving, merged) = crate::figures::ends(ctx.doc, m).ok_or_else(|| refuse_unseen(key, "the package merge joins no two packages"))?;
     let end = |doc: &Store, k, e, kept| if p.str(k).is_some() { merge_end(doc, p, k, e) } else { Ok(kept) };
     let to_receiving = end(ctx.doc, "receiving_package", End::Source, receiving)?;
     let to_merged = end(ctx.doc, "merged_package", End::Target, merged)?;
@@ -863,7 +866,7 @@ fn package_merge_findings(ctx: &mut C<'_>, p: &Params) -> R {
     let m = id_of(ctx.doc, p, key, PACKAGE_MERGE, "a package merge")?;
     let id = ctx.doc.uuid(m).map_err(fail)?;
     let offset = offset_in(cursor, id, of)?;
-    let (receiving, _) = crate::figures::ends(ctx.doc, m).ok_or_else(|| refuse(key, "the package merge joins no two packages"))?;
+    let (receiving, _) = crate::figures::ends(ctx.doc, m).ok_or_else(|| refuse_unseen(key, "the package merge joins no two packages"))?;
     let checked = kept_check(ctx, receiving, key)?;
     let mut out = json!({ "relationship": id.to_string(), "status": checked.outcome.status().word() });
     let page = findings_page((ctx.doc, history), p, (id, offset), checked.findings.iter(), of)?;

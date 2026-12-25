@@ -489,8 +489,7 @@ fn removing_a_default_diagram_is_refused_and_another_leaves_the_binding() {
     let (key, reason, said) = refused(&mut s, "diagram.remove", json!({ "diagram": id(0x12) }));
     let default_of = Reason::DefaultDiagramOf { package: "Sales".into(), fault: None, own: true };
     assert_eq!((key.as_deref(), reason), (Some("diagram"), Some(default_of)), "{said}");
-    let named =
-        "name another of its diagrams as replacement_diagram, or a new one as create_replacement, with the expected_revision the project state gives";
+    let named = "name another of its diagrams of the same kind as replacement_diagram, or a new one as create_replacement, with the expected_revision the project state gives";
     assert_eq!(said, format!("the diagram {} is the default diagram of Sales; {named}", id(0x12)));
     let answer = s.execute("diagram.remove", &json!({ "diagram": id(0x11) })).unwrap().value;
     let plain =

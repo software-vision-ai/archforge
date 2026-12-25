@@ -24,7 +24,7 @@ use archforge_engine::{CommandError, CommandSpec, Ctx, Facts, Params, Reason};
 use archforge_mof::{ClassId, Obj, PropId, Store, Value};
 use serde_json::{Value as Json, json};
 
-use crate::commands::{a_what, check_name, classifier_of, fail, name_of, refuse, set_name, text, uuid_of, what};
+use crate::commands::{a_what, check_name, classifier_of, fail, name_of, refuse, refuse_for, refuse_unseen, set_name, text, uuid_of, what};
 use crate::{ASSOCIATION_CLASS, CLASS, DATA_TYPE, ENUMERATION, INTERFACE, PACKAGE, class, interface, package};
 
 type C<'a> = Ctx<'a, Store, ProjectView>;
@@ -251,16 +251,16 @@ pub fn candidates(store: &Store, c: Obj) -> Vec<(Obj, Option<OwnerProblem>)> {
 /// The owner the id under `key` names: a package, or a classifier.
 fn owner_param(store: &Store, p: &Params, key: &str) -> Result<Obj, CommandError> {
     let id = text(p, key);
-    let obj = archforge_mof::Uuid::parse(id)
-        .and_then(|u| store.by_uuid(u))
-        .filter(|o| store.is_alive(*o))
-        .ok_or_else(|| refuse(key, format!("there is no package or classifier {}", crate::commands::short(id))))?;
-    if let Some(why) = crate::templates::parameter_element_problem(store, obj) {
-        return Err(refuse(key, why));
+    let obj = archforge_mof::Uuid::parse(id).and_then(|u| store.by_uuid(u)).filter(|o| store.is_alive(*o)).ok_or_else(|| {
+        let id = crate::commands::short(id);
+        refuse(key, format!("there is no package or classifier {id}")).because(Reason::NoElement { id })
+    })?;
+    if let Some(why) = crate::templates::parameter_element_why(store, obj) {
+        return Err(refuse_for(key, why));
     }
     match store.class_of(obj).ok() {
         Some(c) if c == PACKAGE || crate::is_classifier(c) => Ok(obj),
-        _ => Err(refuse(key, format!("{id} is neither a package nor a classifier"))),
+        _ => Err(refuse_unseen(key, format!("{id} is neither a package nor a classifier"))),
     }
 }
 
@@ -269,7 +269,7 @@ fn owner_param(store: &Store, p: &Params, key: &str) -> Result<Obj, CommandError
 fn place(store: &mut Store, c: Obj, owner: Obj) -> Result<(), CommandError> {
     let prop = match store.class_of(owner).map_err(fail)? {
         k if k == PACKAGE => package::PACKAGED_ELEMENT,
-        k => list_of(k).ok_or_else(|| refuse("owner", format!("{} owns no classifiers", name_of(store, owner))))?,
+        k => list_of(k).ok_or_else(|| refuse_unseen("owner", format!("{} owns no classifiers", name_of(store, owner))))?,
     };
     store.push(owner, prop, Value::Ref(c)).map_err(fail)?;
     Ok(())
@@ -282,7 +282,7 @@ fn nested_add(ctx: &mut C<'_>, p: &Params) -> R {
     let owner = classifier_of(ctx.doc, p, "owner")?;
     let owner_class = ctx.doc.class_of(owner).map_err(fail)?;
     if !can_own(owner_class) {
-        return Err(refuse(
+        return Err(refuse_unseen(
             "owner",
             format!(
                 "{} is {} and owns no classifiers; a class, an interface or an association class does",
@@ -294,7 +294,7 @@ fn nested_add(ctx: &mut C<'_>, p: &Params) -> R {
     let kind = text(p, "kind");
     let Some((_, metaclass)) = KINDS.iter().find(|(k, _)| *k == kind) else {
         let names: Vec<&str> = KINDS.iter().map(|(k, _)| *k).collect();
-        return Err(refuse("kind", format!("{kind:?} is not one of {}", names.join(", "))));
+        return Err(refuse_unseen("kind", format!("{kind:?} is not one of {}", names.join(", "))));
     };
     let name = text(p, "name");
     check_name(ctx.doc, Some(owner), *metaclass, name, None)?;
@@ -313,10 +313,14 @@ fn set_owner(ctx: &mut C<'_>, p: &Params) -> R {
     let owner = owner_param(ctx.doc, p, "owner")?;
     if let Some(problem) = owner_problem(ctx.doc, c, owner) {
         let key = if problem == OwnerProblem::BuiltIn || problem == OwnerProblem::NotNestable { "classifier" } else { "owner" };
-        let refusal = refuse(key, problem_text(ctx.doc, c, owner, &problem));
+        let said = problem_text(ctx.doc, c, owner, &problem);
+        // The Owner menu says why each owner it can't take is none before one is chosen
+        // ([`candidates`]); the reasons other commands give too are typed.
         return Err(match problem {
-            OwnerProblem::NameTaken(s) => refusal.because(Reason::NameTaken { kind: what(ctx.doc, s), name: name_of(ctx.doc, s) }),
-            _ => refusal,
+            OwnerProblem::NameTaken(s) => refuse(key, said).because(Reason::NameTaken { kind: what(ctx.doc, s), name: name_of(ctx.doc, s) }),
+            OwnerProblem::Reserved => refuse(key, said).because(Reason::NameReserved { name: name_of(ctx.doc, c) }),
+            OwnerProblem::BuiltIn => refuse(key, said).because(Reason::BuiltInKept { name: name_of(ctx.doc, c) }),
+            OwnerProblem::Itself | OwnerProblem::Inside | OwnerProblem::OwnsNone | OwnerProblem::NotNestable => refuse_unseen(key, said),
         });
     }
     if owner_of(ctx.doc, c) != Some(owner) {

@@ -884,6 +884,7 @@ str		Colour code	Colour code
 str		Use diagram defaults	Use diagram defaults
 str		Show line colours	Show line colours
 str		Change appearance	Change appearance
+str		Select a note on the diagram	Select a note on the diagram
 str		Select a table or a line on the diagram	Select a table or a line on the diagram
 str		Selection · this diagram	Selection · this diagram
 str		{kind} · this diagram	{kind} · this diagram
@@ -987,6 +988,7 @@ str		On this element · {n}	On this element · {n}
 str		Relationships carry no skills	Relationships carry no skills
 str		This element carries no skills	This element carries no skills
 str		Diagram	Diagram
+str		Add diagram	Add diagram
 str		Default diagram	Default diagram
 str		Diagram · of {owner}	Diagram · of {owner}
 str		This diagram	This diagram

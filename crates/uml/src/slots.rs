@@ -33,7 +33,7 @@ use archforge_mof::{Obj, PropId, Store, Uuid, Value};
 use serde_json::{Value as Json, json};
 
 use crate::applications::{ValueProblem, bounds_text, name_or_id, read_some, read_typed, structure_diagram_param};
-use crate::commands::{fail, id_of, name_of, refuse, short, text, uuid_of};
+use crate::commands::{fail, fault, id_of, name_of, refuse, short, text, uuid_of};
 use crate::objects::{classifiers_of, element_named, has_objects, in_models_order, instance_of, is_object, slots, values_of};
 use crate::values::{self, Value as Given};
 use crate::{ASSOCIATION_CLASS, CLASS, INSTANCE_SPECIFICATION, INTERFACE, SLOT, VisibilityKind, instance_specification, slot, typed_element};
@@ -497,7 +497,7 @@ fn set_slot_keeping(store: &mut Store, o: Obj, feature: Obj, values: &[Given], k
 
 /// The place `at` in a slot's values.
 fn place(at: usize) -> Result<u32, CommandError> {
-    u32::try_from(at).map_err(|_| CommandError::new("a slot holds too many values"))
+    u32::try_from(at).map_err(|_| fault("a slot holds too many values"))
 }
 
 /// Puts the values of the slot `s` in the order `order`, each of them once.

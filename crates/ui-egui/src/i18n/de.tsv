@@ -885,6 +885,7 @@ str		Colour code	Farbcode
 str		Use diagram defaults	Diagramm-Standard verwenden
 str		Show line colours	Linienfarben zeigen
 str		Change appearance	Darstellung ändern
+str		Select a note on the diagram	Eine Notiz im Diagramm auswählen
 str		Select a table or a line on the diagram	Eine Tabelle oder Linie im Diagramm auswählen
 str		Selection · this diagram	Auswahl · dieses Diagramm
 str		{kind} · this diagram	{kind} · dieses Diagramm
@@ -988,6 +989,7 @@ str		On this element · {n}	Auf diesem Element · {n}
 str		Relationships carry no skills	Beziehungen tragen keine Skills
 str		This element carries no skills	Dieses Element trägt keine Skills
 str		Diagram	Diagramm
+str		Add diagram	Diagramm hinzufügen
 str		Default diagram	Standarddiagramm
 str		Diagram · of {owner}	Diagramm · von {owner}
 str		This diagram	Dieses Diagramm

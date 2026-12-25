@@ -86,7 +86,8 @@ impl Registry {
     }
 
     /// Counts `bottom`, the foot of something a body draws that is no control, such as a section's
-    /// last line of text, in how far the body reaches, so the body scrolls down to it.
+    /// last line of text, in how far the body reaches, so the body scrolls down to it. The right panels
+    /// count the text drawn straight in their body themselves.
     pub fn reach_past(&mut self, bottom: f32) {
         if bottom.is_finite() {
             self.reach = self.reach.max(bottom);
@@ -328,10 +329,24 @@ pub fn veil(ui: &Ui, window: Rect, id: egui::Id) -> Response {
         }
     });
     if opens || held {
-        ui.input_mut(|i| i.events.retain(|e| press(e).is_none_or(|repeats| !opens && !repeats)));
+        ui.input_mut(|i| drop_presses(&mut i.events, |e| press(e).is_some_and(|repeats| opens || repeats)));
     }
     ui.ctx().memory_mut(|m| m.set_modal_layer(ui.layer_id()));
     catch(ui, window, id)
+}
+
+/// Takes the key presses that `drop` names out of `events`, a press of Space with the space it types,
+/// which the window sends right after it: a field that has the keyboard by then would take it.
+pub fn drop_presses(events: &mut Vec<egui::Event>, mut drop: impl FnMut(&egui::Event) -> bool) {
+    let mut space = false;
+    events.retain(|e| {
+        let gone = match e {
+            egui::Event::Text(text) if std::mem::take(&mut space) && text.trim().is_empty() => true,
+            _ => drop(e),
+        };
+        space = gone && matches!(e, egui::Event::Key { key: egui::Key::Space, .. });
+        !gone
+    });
 }
 
 /// A dialog's [`veil`]: what had the keyboard as the dialog opened, and the first and the last pass
@@ -415,6 +430,38 @@ mod tests {
         ] {
             assert_eq!(super::role(kind, node), is, "{kind}");
         }
+    }
+
+    /// Space held as a dialog opens types nothing into the field that has the keyboard in it, however
+    /// long it is held: each repeat goes with the space it types, and what else is typed stays. Let
+    /// go and pressed again, it types (AR-991).
+    #[test]
+    fn a_space_held_as_a_dialog_opens_types_nothing() {
+        use egui::{Event, Key, Modifiers};
+        let space = |repeat| Event::Key { key: Key::Space, physical_key: None, pressed: true, repeat, modifiers: Modifiers::NONE };
+        let up = Event::Key { key: Key::Space, physical_key: None, pressed: false, repeat: false, modifiers: Modifiers::NONE };
+        let text = |t: &str| Event::Text(t.into());
+        let ctx = egui::Context::default();
+        let typed = |events: Vec<Event>| {
+            let mut left = String::new();
+            let mut out = ctx.run_ui(egui::RawInput { events, ..Default::default() }, |ui| {
+                veil(ui, Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(100.0, 100.0)), egui_id("dialog"));
+                ui.input(|i| {
+                    i.events.iter().for_each(|e| {
+                        if let Event::Text(t) = e {
+                            left.push_str(t)
+                        }
+                    })
+                });
+            });
+            out.textures_delta.clear();
+            left
+        };
+        assert_eq!(typed(vec![space(false), text(" ")]), "", "the press that opens it");
+        assert_eq!(typed(vec![space(true), text(" "), space(true), text(" ")]), "", "held");
+        assert_eq!(typed(vec![space(true), text(" "), text("a b"), text(" ")]), "a b ", "what is typed beside it");
+        assert_eq!(typed(vec![up, space(false), text(" ")]), " ", "pressed again");
+        assert_eq!(typed(vec![space(true), text(" ")]), " ", "and held in the dialog, as a field takes it");
     }
 
     /// A row is named by the texts it shows, in their order; one it shows nothing for leaves no

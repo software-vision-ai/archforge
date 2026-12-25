@@ -84,7 +84,7 @@ fn the_explorer_s_refusals_are_read_out_as_a_status() {
     }
 }
 
-/// A nested package whose class diagram would move up to a parent with no diagram yet stays when
+/// A nested package whose class diagram would move up to a parent with no UML structure diagram yet stays when
 /// Delete removes it from Models: the refusal is read out in the chosen language under the tree,
 /// and the model and its history are as they were. In light and dark (AR-673).
 #[test]
@@ -104,7 +104,7 @@ fn a_package_whose_diagrams_cannot_move_up_stays_and_models_says_why() {
         h.run();
         // The wording is the engine refusal test's; here, that Models shows it, in German.
         let said = h.state().explorer.notice.clone().unwrap_or_default();
-        assert!(said.starts_with("Vertrieb hat noch kein Diagramm"), "{theme:?}: {said}");
+        assert!(said.starts_with("Vertrieb hat noch kein UML-Strukturdiagramm"), "{theme:?}: {said}");
         read_out(&h, &said, "workspace.explorer.notice");
         assert_eq!(h.state().session.as_ref().unwrap().token(), before, "{theme:?}: nothing changed");
         assert!(h.state().canvas.toast.is_none(), "{theme:?}: no Undo offered");
@@ -146,7 +146,7 @@ fn a_refusal_in_models_reads_whole_and_covers_no_row() {
         let child = archforge_mof::Uuid::parse(&child).unwrap();
         delete_in_models(&mut h, child);
         h.run();
-        let said = "Parent has no diagram yet to take this package's diagrams. Create one for it first. Nothing was changed.";
+        let said = "Parent has no UML structure diagram yet to take this package's diagrams. Create a UML structure diagram for it first. Nothing was changed.";
         read_out(&h, said, "workspace.explorer.notice");
         assert!(painted_whole(&h, said).is_some(), "{theme:?}: not cut");
         let foot = rect_of(&h, "workspace.explorer.notice");
@@ -219,7 +219,7 @@ fn the_row_a_delete_is_refused_for_stays_in_view() {
             h.state_mut().explorer.focused = true;
             key(&mut h, egui::Key::Delete, egui::Modifiers::NONE);
             h.run();
-            let said = "Parent has no diagram yet to take this package's diagrams. Create one for it first. Nothing was changed.";
+            let said = "Parent has no UML structure diagram yet to take this package's diagrams. Create a UML structure diagram for it first. Nothing was changed.";
             assert!(painted_whole(&h, said).is_some(), "{theme:?} {height}: not cut");
             let (foot, after) = (rect_of(&h, "workspace.explorer.notice"), rect_of(&h, &row));
             assert!(before.bottom() > foot.top(), "{theme:?} {height}: the row was where the refusal is now, {before:?}");

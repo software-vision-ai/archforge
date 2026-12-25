@@ -1,7 +1,7 @@
 //! The Model menu: a row for each thing the diagram tools make, arming the tool its toolbar button
-//! arms, so the canvas then makes it through the same commands. Note and Link note are for every
-//! diagram; the other rows are those the open diagram's kind answers, as data
-//! ([`crate::kinds::DiagramKind::menu_rows`]), from which the menu makes its entries: each answers
+//! arms, so the canvas then makes it through the same commands. Note is for every diagram, and Link
+//! note for each that can show something to link a note to; the other rows are those the open
+//! diagram's kind answers, as data ([`crate::kinds::DiagramKind::menu_rows`]), from which the menu makes its entries: each answers
 //! the table of actions by its id (`label`, `available`, `run`).
 
 use crate::Shell;
@@ -9,10 +9,10 @@ use crate::actions::free;
 use crate::canvas::Tool;
 use crate::home::off_words;
 use crate::i18n::tr;
-use crate::kinds::{DiagramKind, ModelRow, active_kind};
+use crate::kinds::{DiagramKind, ModelRow, active_kind, shows_model};
 use crate::state::Explorer;
 
-/// The rows of every diagram, last in the menu as they are on the toolbar.
+/// The rows of no one kind, last in the menu as they are on the toolbar ([`offered`]).
 static SHARED: &[ModelRow] = &[
     ModelRow { key: "model.note", word: || tr("Note"), tool: Tool::Note, choice: None },
     ModelRow { key: "model.link", word: || tr("Link note"), tool: Tool::Link, choice: None },
@@ -38,7 +38,7 @@ pub(crate) fn label(shell: &Shell, id: &str) -> Option<String> {
 /// Whether the row `id` can arm its tool now ([`can_pick`]); an id that is no row of the menu
 /// cannot.
 pub(crate) fn available(shell: &Shell, id: &str) -> bool {
-    row(shell, id).is_some_and(|(kind, _)| can_pick(shell, kind))
+    row(shell, id).is_some_and(|(kind, row)| can_pick(shell, kind, row))
 }
 
 /// Runs the row `id` ([`pick`]); an id that is no row of the menu does nothing.
@@ -53,12 +53,20 @@ fn sections_of(kind: Option<&dyn DiagramKind>) -> impl Iterator<Item = &'static 
     kind.map_or(&[][..], |k| k.menu_rows()).iter().copied().chain([SHARED])
 }
 
-/// The ids of the menu's rows now, by section: the open diagram's kind's, then the shared ones.
-pub fn sections(shell: &Shell) -> Vec<Vec<&'static str>> {
-    sections_of(active_kind(shell)).map(|section| section.iter().map(|row| row.key).collect()).collect()
+/// Whether the open diagram has a use for `tool`: Link note has one where a diagram of its kind can
+/// show something to link a note to ([`shows_model`]), any other tool on every diagram it is for.
+pub(crate) fn offered(shell: &Shell, tool: Tool) -> bool {
+    tool != Tool::Link || shows_model(shell)
 }
 
-/// The rows the menu can show at once, one list per kind of `kinds`, for the access letters' tests.
+/// The ids of the menu's rows now, by section: the open diagram's kind's, then the shared ones it has
+/// a use for (`offered`).
+pub fn sections(shell: &Shell) -> Vec<Vec<&'static str>> {
+    let rows = |section: &'static [ModelRow]| section.iter().filter(|row| offered(shell, row.tool)).map(|row| row.key).collect();
+    sections_of(active_kind(shell)).map(rows).collect()
+}
+
+/// The most rows the menu can show at once, one list per kind of `kinds`, for the access letters' tests.
 #[cfg(any(test, feature = "testing"))]
 pub(crate) fn every_menu(kinds: &[&'static dyn DiagramKind]) -> Vec<Vec<&'static str>> {
     kinds.iter().map(|kind| sections_of(Some(*kind)).flatten().map(|row| row.key).collect()).collect()
@@ -71,18 +79,19 @@ pub(crate) fn covered(shell: &Shell) -> bool {
 
 /// Whether a tool can be armed: a diagram of `kind` (any, for `None`) on the canvas of a project
 /// that can change, with no version's details or changed element over it, nothing over the window,
-/// and no Effective contents in the diagram's place.
-fn can_pick(shell: &Shell, kind: Option<&str>) -> bool {
+/// and no Effective contents in the diagram's place; and it is `row`'s, one that diagram has a use
+/// for.
+fn can_pick(shell: &Shell, kind: Option<&str>, row: &ModelRow) -> bool {
     let shown = shell.active.is_some() && active_kind(shell).is_some_and(|k| kind.is_none_or(|wanted| k.kind() == wanted));
     let free = !covered(shell) && free(shell) && !shell.canvas.inspecting_effective();
-    shown && free && shell.session.as_ref().is_some_and(|s| !s.read_only())
+    shown && offered(shell, row.tool) && free && shell.session.as_ref().is_some_and(|s| !s.read_only())
 }
 
 /// Arms the tool of `row`, a row of diagrams of `kind` (any, for `None`), with the choice its
 /// popover makes first, giving the canvas the keys and closing the toolbar's popover. Asks again: a
 /// chosen row runs a frame later.
 pub(crate) fn pick(shell: &mut Shell, kind: Option<&str>, row: &ModelRow) {
-    if can_pick(shell, kind) {
+    if can_pick(shell, kind, row) {
         if let Some(choose) = row.choice {
             choose(&mut shell.notation_states);
         }

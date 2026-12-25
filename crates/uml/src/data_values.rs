@@ -24,7 +24,7 @@ use std::collections::BTreeSet;
 use archforge_engine::CommandError;
 use archforge_mof::{Invalid, Obj, Store, Value as MofValue};
 
-use crate::commands::{fail, name_of};
+use crate::commands::{fail, fault, name_of};
 use crate::values::{Key, Value};
 use crate::{DATA_TYPE, INSTANCE_SPECIFICATION, INSTANCE_VALUE, instance_specification, instance_value, slot, typed_element};
 
@@ -249,7 +249,7 @@ fn going_with(store: &Store, held: &BTreeSet<Obj>) -> Vec<Obj> {
 /// refused for a data value kept as it is, which is never made anew.
 pub(crate) fn make(store: &mut Store, data: &DataValue, ty: Option<Obj>) -> Result<Obj, CommandError> {
     if data.as_is {
-        return Err(CommandError::new("a data value given by its id alone is one its slot holds"));
+        return Err(fault("a data value given by its id alone is one its slot holds"));
     }
     let model = crate::commands::model(store)?;
     let n = store.create(INSTANCE_SPECIFICATION).map_err(fail)?;
@@ -291,7 +291,7 @@ fn write_fields(store: &mut Store, n: Obj, data: &DataValue) -> Result<(), Comma
         if !crate::objects::slots(store, n).iter().any(|s| crate::slots::feature_of(store, *s) == Some(*f)) {
             let s = store.create(crate::SLOT).map_err(fail)?;
             store.set(s, slot::DEFINING_FEATURE, MofValue::Ref(*f)).map_err(fail)?;
-            let place = u32::try_from(at).map_err(|_| CommandError::new("a data value holds too many fields"))?;
+            let place = u32::try_from(at).map_err(|_| fault("a data value holds too many fields"))?;
             let place = place.min(u32::try_from(crate::objects::slots(store, n).len()).unwrap_or(u32::MAX));
             store.insert(n, instance_specification::SLOT, place, MofValue::Ref(s)).map_err(fail)?;
         }

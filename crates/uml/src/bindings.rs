@@ -30,7 +30,7 @@ use archforge_engine::{CommandError, CommandSpec, Ctx, End, Facts, Parameter, Pa
 use archforge_mof::{Obj, Store, TypeRef, Value};
 use serde_json::{Map, Value as Json, json};
 
-use crate::commands::{a_what, fail, name_of, refuse, short, uuid_of};
+use crate::commands::{a_what, fail, name_of, no_element, refuse, refuse_for, refuse_unseen, short, uuid_of};
 use crate::templates::{self, Kind};
 use crate::{
     PRIMITIVE_TYPE, TEMPLATE_BINDING, TEMPLATE_PARAMETER_SUBSTITUTION, template_binding, template_parameter, template_parameter_substitution,
@@ -300,20 +300,20 @@ pub fn arg_of(store: &Store, key: &str, value: &str) -> Result<Arg, CommandError
         return Ok(built_in(store, b).map_or(Arg::BuiltIn(b), Arg::Classifier));
     }
     let Some(uuid) = archforge_mof::Uuid::parse(value) else {
-        return Err(refuse(
+        return Err(refuse_unseen(
             key,
             format!("{:?} is neither a classifier's id nor one of the built-in types {}", short(value), crate::members::BUILT_IN.join(", ")),
         ));
     };
-    let c = store.by_uuid(uuid).filter(|o| store.is_alive(*o)).ok_or_else(|| refuse(key, format!("there is no element {}", short(value))))?;
-    if let Some(why) = templates::parameter_element_problem(store, c) {
-        return Err(refuse(key, why));
+    let c = store.by_uuid(uuid).filter(|o| store.is_alive(*o)).ok_or_else(|| no_element(key, value))?;
+    if let Some(why) = templates::parameter_element_why(store, c) {
+        return Err(refuse_for(key, why));
     }
     if !store.class_of(c).is_ok_and(crate::is_classifier) {
-        return Err(refuse(key, format!("{value} is {}, and an argument is a classifier", a_what(store, c))));
+        return Err(refuse_unseen(key, format!("{value} is {}, and an argument is a classifier", a_what(store, c))));
     }
     if !crate::constraints::in_model(store, c) {
-        return Err(refuse(key, format!("{value} is not in this model")));
+        return Err(refuse_unseen(key, format!("{value} is not in this model")));
     }
     Ok(Arg::Classifier(c))
 }
@@ -378,19 +378,25 @@ fn arguments(store: &Store, template: Obj, given: &Map<String, Json>) -> Result<
         let by_name = || params.iter().find(|p| archforge_mof::same_name(&templates::parameter_name(store, **p), key));
         let p = by_id.or_else(by_name).copied().ok_or_else(|| {
             let names: Vec<String> = params.iter().map(|p| templates::parameter_name(store, *p)).collect();
-            refuse(
+            let refused = refuse_unseen(
                 "arguments",
                 format!("{} has no template parameter {:?}; its parameters are {}", name_of(store, template), short(key), names.join(", ")),
-            )
+            );
+            // A parameter that went while a screen's binding was open is said there as gone.
+            let gone = archforge_mof::Uuid::parse(key).is_some_and(|id| store.by_uuid(id).is_none_or(|o| !store.is_alive(o)));
+            if gone { refused.because(Reason::NoElement { id: short(key) }) } else { refused }
         })?;
         if out.iter().any(|(q, _)| *q == p) {
-            return Err(refuse(
+            return Err(refuse_unseen(
                 "arguments",
                 format!("{} is given twice; a binding substitutes each parameter once", templates::parameter_name(store, p)),
             ));
         }
         let Some(value) = value.as_str() else {
-            return Err(refuse("arguments", format!("the argument for {} is no string: a classifier's id or a built-in type's name", short(key))));
+            return Err(refuse_unseen(
+                "arguments",
+                format!("the argument for {} is no string: a classifier's id or a built-in type's name", short(key)),
+            ));
         };
         let arg = if value.trim().is_empty() { None } else { Some(arg_of(store, "arguments", value)?) };
         // A built-in type not made yet is made when the binding is written; what would stop that
@@ -485,7 +491,7 @@ fn arguments_param(p: &Params, key: &str) -> Result<Map<String, Json>, CommandEr
     match p.get(key) {
         None | Some(Json::Null) => Ok(Map::new()),
         Some(Json::Object(m)) => Ok(m.clone()),
-        Some(other) => Err(refuse(key, format!("{} is no object of parameter names or ids mapped to arguments", short(&other.to_string())))),
+        Some(other) => Err(refuse_unseen(key, format!("{} is no object of parameter names or ids mapped to arguments", short(&other.to_string())))),
     }
 }
 
@@ -507,7 +513,7 @@ fn binding_add(ctx: &mut C<'_>, p: &Params) -> R {
     if let Some((why, reason)) = missing_problem(ctx.doc, template, &given, &[]) {
         return Err(refuse("arguments", why).because(reason));
     }
-    let sig = templates::signature(ctx.doc, template).ok_or_else(|| refuse("template", "the template has no signature"))?;
+    let sig = templates::signature(ctx.doc, template).ok_or_else(|| refuse_unseen("template", "the template has no signature"))?;
     let b = ctx.doc.create(TEMPLATE_BINDING).map_err(fail)?;
     ctx.doc.set(b, template_binding::SIGNATURE, Value::Ref(sig)).map_err(fail)?;
     ctx.doc.push(bound, templateable_element::TEMPLATE_BINDING, Value::Ref(b)).map_err(fail)?;
@@ -527,8 +533,8 @@ fn binding_add(ctx: &mut C<'_>, p: &Params) -> R {
 /// the arguments given for the new one; the same template keeps the arguments not named.
 fn binding_set(ctx: &mut C<'_>, p: &Params) -> R {
     let b = binding_param(ctx.doc, p, "binding")?;
-    let old_bound = templates::bound_element(ctx.doc, b).ok_or_else(|| refuse("binding", "the binding binds no element"))?;
-    let old_template = template_of(ctx.doc, b).ok_or_else(|| refuse("binding", "the binding names no template"))?;
+    let old_bound = templates::bound_element(ctx.doc, b).ok_or_else(|| refuse_unseen("binding", "the binding binds no element"))?;
+    let old_template = template_of(ctx.doc, b).ok_or_else(|| refuse_unseen("binding", "the binding names no template"))?;
     let bound = match p.str("bound") {
         Some(_) => classifier_param(ctx.doc, p, "bound")?,
         None => old_bound,
@@ -575,7 +581,7 @@ fn move_binding(store: &mut Store, b: Obj, old: Obj, bound: Obj, template: Optio
         for s in substitutions(store, b) {
             store.destroy(s).map_err(fail)?;
         }
-        let sig = templates::signature(store, t).ok_or_else(|| refuse("template", "the template has no signature"))?;
+        let sig = templates::signature(store, t).ok_or_else(|| refuse_unseen("template", "the template has no signature"))?;
         store.set(b, template_binding::SIGNATURE, Value::Ref(sig)).map_err(fail)?;
     }
     Ok(())
@@ -585,8 +591,8 @@ fn move_binding(store: &mut Store, b: Obj, old: Obj, bound: Obj, template: Optio
 /// element, keeping its arguments; the target to another template, which then needs every
 /// parameter without a default to have an argument, given with `uml.template-binding.set`.
 pub(crate) fn reconnect(store: &mut Store, b: Obj, source: bool, c: Obj) -> Result<(), CommandError> {
-    let old_bound = templates::bound_element(store, b).ok_or_else(|| refuse("relationship", "the binding binds no element"))?;
-    let old_template = template_of(store, b).ok_or_else(|| refuse("relationship", "the binding names no template"))?;
+    let old_bound = templates::bound_element(store, b).ok_or_else(|| refuse_unseen("relationship", "the binding binds no element"))?;
+    let old_template = template_of(store, b).ok_or_else(|| refuse_unseen("relationship", "the binding names no template"))?;
     let (bound, template) = if source { (c, old_template) } else { (old_bound, c) };
     if let Some(problem) = problem(store, bound, template, Some(b)) {
         return Err(problem.refusal(store, "class", bound, template));
@@ -601,8 +607,9 @@ pub(crate) fn reconnect(store: &mut Store, b: Obj, source: bool, c: Obj) -> Resu
 
 /// Why removing the classifiers `classes` would leave a binding without an argument, when a binding
 /// that does not go with them (`going`) uses one, given as its argument or, left out, as the default
-/// of a parameter that stays (AR-1012): the binding named, and what to do first.
-pub fn argument_removal_problem(store: &Store, classes: &[Obj], going: &[Obj]) -> Option<String> {
+/// of a parameter that stays (AR-1012): the binding named, and what to do first, its reason typed
+/// ([`Reason::ArgumentInUse`], [`Reason::DefaultInUse`]).
+pub fn argument_removal_problem(store: &Store, classes: &[Obj], going: &[Obj]) -> Option<(String, Reason)> {
     for c in classes {
         for (b, s) in argument_uses(store, *c) {
             if going.contains(&b) {
@@ -611,14 +618,13 @@ pub fn argument_removal_problem(store: &Store, classes: &[Obj], going: &[Obj]) -
             let p = one(store, s, template_parameter_substitution::FORMAL);
             let bound = templates::bound_element(store, b).map(|x| name_of(store, x)).unwrap_or_default();
             let template = template_of(store, b).map(|x| name_of(store, x)).unwrap_or_default();
-            return Some(format!(
-                "{bound} binds {template} with {} -> {}, so {} is its argument; change or remove that binding ({}) first, then remove {}",
-                p.map(|p| templates::parameter_name(store, p)).unwrap_or_default(),
-                name_of(store, *c),
-                name_of(store, *c),
-                uuid_of(store, b).unwrap_or_default(),
-                name_of(store, *c)
-            ));
+            let (parameter, name) = (p.map(|p| templates::parameter_name(store, p)).unwrap_or_default(), name_of(store, *c));
+            let said = format!(
+                "{bound} binds {template} with {parameter} -> {name}, so {name} is its argument; change or remove that binding ({}) first, then remove {name}",
+                uuid_of(store, b).unwrap_or_default()
+            );
+            let named = Parameter { name: parameter, template, bound, argument: name, ..Parameter::default() };
+            return Some((said, Reason::ArgumentInUse(Box::new(named))));
         }
         for (b, p) in default_uses(store, *c) {
             if going.contains(&b) || going.contains(&p) {
@@ -627,10 +633,12 @@ pub fn argument_removal_problem(store: &Store, classes: &[Obj], going: &[Obj]) -
             let bound = templates::bound_element(store, b).map(|x| name_of(store, x)).unwrap_or_default();
             let template = template_of(store, b).map(|x| name_of(store, x)).unwrap_or_default();
             let (parameter, name) = (templates::parameter_name(store, p), name_of(store, *c));
-            return Some(format!(
+            let said = format!(
                 "{bound} binds {template} with {parameter} -> {name}, the default of {parameter}; give {parameter} another default, or that binding ({}) an argument for it, first, then remove {name}",
                 uuid_of(store, b).unwrap_or_default()
-            ));
+            );
+            let named = Parameter { name: parameter, template, bound, argument: name, ..Parameter::default() };
+            return Some((said, Reason::DefaultInUse(Box::new(named))));
         }
     }
     None

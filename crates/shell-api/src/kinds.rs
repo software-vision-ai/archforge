@@ -201,9 +201,9 @@ pub trait DiagramKind: Sync {
     }
     /// Its rows of the Model menu while one of its diagrams shows, by section, in the menu's order:
     /// one for each thing its tools make, as data ([`ModelRow`]): the shell makes each entry, which
-    /// arms the tool as its toolbar button and popover do. The menu adds Note and Link note after
-    /// them. Every kind answers, as it answers its tools: a kind with tools and no rows would leave
-    /// the menu without them.
+    /// arms the tool as its toolbar button and popover do. The menu adds Note after them, and Link
+    /// note where a diagram of the kind can show something to link a note to. Every kind answers, as
+    /// it answers its tools: a kind with tools and no rows would leave the menu without them.
     fn menu_rows(&self) -> &'static [&'static [ModelRow]];
     /// Its name in the New diagram dialog.
     fn word(&self) -> String;
@@ -239,6 +239,27 @@ pub trait DiagramKind: Sync {
     fn owner_of(&self, store: &Store, selected: Obj) -> Option<Obj>;
     /// Makes a new element for a diagram to be of, named `name`; its id.
     fn add_owner(&self, cx: &mut Ctx, name: &str) -> Result<String, String>;
+    /// The command that makes a new element for a diagram to be of, named `name`, as `store`
+    /// stands, with its params; it answers the element's `id`. New diagram's Create runs it and
+    /// `diagram.add` as one undo step, so one undo takes both back and a refusal leaves neither.
+    /// None, and by default: Create makes the element with
+    /// [`add_owner`](DiagramKind::add_owner), a step of its own before the diagram's.
+    fn new_owner_command(&self, store: &Store, name: &str) -> Option<(&'static str, serde_json::Value)> {
+        let _ = (store, name);
+        None
+    }
+    /// Whether the name New diagram gives follows what the diagram is of: until the user types one,
+    /// choosing another element names the diagram after it. False, and by default: the name stays
+    /// as the dialog opened with it.
+    fn name_follows_owner(&self) -> bool {
+        false
+    }
+    /// The name a new one of what its diagrams are of takes by itself, as `store` stands, which New
+    /// diagram gives a diagram of it. None, and by default: the dialog gives a free "Diagram" name.
+    fn new_owner_name(&self, store: &Store) -> Option<String> {
+        let _ = store;
+        None
+    }
     /// The hover text of the toolbar's status marks toggle, in its own words in the language in use
     /// when asked, where its cards mark a status; none: the toolbar shows no such toggle.
     fn status_marks(&self) -> Option<String> {

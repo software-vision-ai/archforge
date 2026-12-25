@@ -316,7 +316,8 @@ pub(crate) fn toast(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
 
 /// The tab strip: the new-diagram `+` at the left, then a tab per open diagram or skill, which a
 /// screen reader names by the diagram's or the skill's name, a diagram whose tab shows Effective
-/// contents saying so after its name ([`tab_label`]).
+/// contents saying so after its name ([`tab_label`]), and one named as another tab is saying what
+/// diagram it is, which its icon tells the eye (AR-1051).
 fn tab_strip(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) {
     let paint = ui.painter().clone();
     paint.rect_filled(r, 0.0, p.page);
@@ -328,18 +329,18 @@ fn tab_strip(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) {
         crate::diagrams::open_new(shell);
     }
     let Some(store) = shell.session.as_ref().map(|s| s.doc()) else { return };
-    let tabs: Vec<(Uuid, String, &ux::Icon, bool)> = shell
+    let tabs: Vec<(Uuid, String, Option<String>, &ux::Icon, bool)> = shell
         .canvas
         .tabs
         .iter()
         .filter_map(|id| {
             let d = store.by_uuid(*id)?;
             if crate::skill_tab::is_skill(store, *id) {
-                return Some((*id, archforge_core::skills::name_of(store, d), &icons::SKILL, false));
+                return Some((*id, archforge_core::skills::name_of(store, d), None, &icons::SKILL, false));
             }
-            let name = crate::diagrams::diagram_name(store, d);
+            let (name, word) = (crate::diagrams::subject_name(store, d), crate::kinds::diagram_word(shell.kinds, store, d));
             let effective = shell.canvas.effective.get(id).is_some_and(|v| matches!(v.showing, Showing::Effective { .. }));
-            Some((*id, if name.is_empty() { tr("Unnamed diagram") } else { name }, crate::kinds::diagram_icon(shell.kinds, store, d), effective))
+            Some((*id, name, word, crate::kinds::diagram_icon(shell.kinds, store, d), effective))
         })
         .collect();
     let active = shell.canvas.active;
@@ -348,7 +349,7 @@ fn tab_strip(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) {
     clip.set_clip_rect(strip);
     let mut x = strip.left();
     let mut action: Option<(Uuid, bool)> = None;
-    for (id, plain, icon, effective) in &tabs {
+    for (id, plain, word, icon, effective) in &tabs {
         let (name, label) = tab_label(&paint, p, plain, *effective);
         let width = 34.0 + label.iter().map(|g| g.size().x).sum::<f32>() + 29.0;
         let tab = Rect::from_min_size(pos2(x, r.top() + 3.0), vec2(width, TAB_HEIGHT));
@@ -357,7 +358,9 @@ fn tab_strip(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) {
         }
         let is_active = active == Some(*id);
         let tab_id = format!("workspace.tabs.{id}");
-        let resp = control(shell, &clip, &tab_id, "tab", tab, true).accessible_name(name.as_str());
+        let word = word.as_deref().filter(|_| tabs.iter().any(|(other, named, ..)| other != id && named == plain));
+        let said = crate::widgets::row_name([name.as_str(), word.unwrap_or_default()]);
+        let resp = control(shell, &clip, &tab_id, "tab", tab, true).accessible_name(said);
         crate::widgets::say_shown(&resp, is_active);
         if is_active {
             paint.rect_filled(tab, 6.0, p.surface);
@@ -530,7 +533,10 @@ fn canvas(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) -> f32 {
         && r.contains(at)
         && let Some(kind) = kind
     {
-        shell.cx(|cx| kind.drop(cx, d, element, view.to_canvas(at)));
+        shell.cx(|cx| {
+            kind.drop(cx, d, element, view.to_canvas(at));
+            say_as_models(cx, element);
+        });
     }
     let clip = paint.with_clip_rect(r);
     if shell.canvas.grid {
@@ -893,6 +899,17 @@ pub(crate) fn draw_scene(ui: &egui::Ui, clip: &egui::Painter, scene: &Scene<'_>,
         cards,
         badges,
         placed: draw.drawn,
+    }
+}
+
+/// Says the element `dropped`, in the notice its drop left, as Models shows it: a refusal calls an
+/// element without a name by its id, which the person never sees.
+fn say_as_models(cx: &mut crate::cx::Ctx, dropped: Uuid) {
+    let uis = cx.notation_uis;
+    let (Some(notice), Some(store)) = (cx.canvas.notice.as_mut(), cx.session.as_ref().map(|s| s.doc())) else { return };
+    let shown = store.by_uuid(dropped).map(|element| crate::notation_ui::label(uis, store, element));
+    if let Some(shown) = shown.filter(|s| !s.is_empty()) {
+        *notice = notice.replace(&dropped.to_string(), &shown);
     }
 }
 
@@ -1764,7 +1781,8 @@ const TOOLS: [(&str, &ux::Icon, &str); 4] = [
 
 /// Where the toolbar's parts sit, from its left, for the tools of the open diagram's kind and type:
 /// Select and Pan, a divider, the type's tools (each with a chevron followed by it, a wide one twice
-/// as wide) and More where the type leaves some of the kind's out, Note and Link note, a divider,
+/// as wide) and More where the type leaves some of the kind's out, Note and, where a diagram of the
+/// kind has something to link one to ([`crate::model_menu::offered`]), Link note, a divider,
 /// the view group (the status marks where the kind has them, and the grid), a divider and Arrange.
 struct Layout {
     /// The type's tools, each with its x; More's x where it shows, with the rows it opens by
@@ -1772,6 +1790,7 @@ struct Layout {
     kind_tools: Vec<(&'static archforge_shell_api::kinds::KindTool, f32)>,
     more: Option<(f32, Vec<Vec<&'static crate::kinds::ModelRow>>)>,
     note: f32,
+    link: Option<f32>,
     /// The view group's x and its toggles, each with its hover text.
     group: f32,
     toggles: Vec<(&'static str, String)>,
@@ -1803,9 +1822,10 @@ fn layout(shell: &Shell) -> Layout {
         toggles.push(("key-status", hint));
     }
     toggles.push(("grid", tr("Grid")));
-    let group = x + 79.0;
+    let link = crate::model_menu::offered(shell, Tool::Link).then_some(x + 34.0);
+    let group = link.unwrap_or(x) + 45.0;
     let arrange = group + 2.0 + 34.0 * toggles.len() as f32 + 6.0 + 8.0;
-    Layout { kind_tools, more, note: x, group, toggles, arrange, width: arrange + 32.0 + 7.0 }
+    Layout { kind_tools, more, note: x, link, group, toggles, arrange, width: arrange + 32.0 + 7.0 }
 }
 
 /// Whether the minimap is drawn open: when the user has it open and the canvas has room for it
@@ -1863,12 +1883,12 @@ fn more_tools_row(row: &crate::kinds::ModelRow) -> String {
 const MORE_TOOLS_SCROLL: &str = "workspace.tools.more-tools";
 
 /// The floating toolbar at the canvas's bottom centre: Select and Pan, the open diagram kind's
-/// tools for its type with More tools where the type leaves some out (AR-961), Note and Link note,
-/// the status marks and grid toggles, and Arrange diagram; those that change the model are off
-/// while a version or Effective contents show. On a canvas too narrow for
-/// all of them between its margins, the bar ends after the kind's tools in More, which opens the
-/// rest in a bar of their own above its end, as they sit on the whole bar; a pick there, a press
-/// elsewhere or Escape closes it (AR-907).
+/// tools for its type with More tools where the type leaves some out (AR-961), Note, Link note where
+/// there can be something to link one to (AR-991), the status marks and grid toggles, and Arrange
+/// diagram; those that change the model are off while a version or Effective contents show. On a
+/// canvas too narrow for all of them between its margins, the bar ends after the kind's tools in
+/// More, which opens the rest in a bar of their own above its end, as they sit on the whole bar; a
+/// pick there, a press elsewhere or Escape closes it (AR-907).
 pub(crate) fn toolbar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
     let kind = crate::kinds::active_kind(shell);
     let read_only = shell.looking_only() || shell.canvas.inspecting_effective();
@@ -1878,6 +1898,10 @@ pub(crate) fn toolbar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
     {
         shell.canvas.tool = Tool::Select;
         shell.canvas.popover = None;
+    }
+    // So does Link note where the diagram shown now has nothing to link a note to.
+    if !crate::model_menu::offered(shell, shell.canvas.tool) {
+        shell.canvas.tool = Tool::Select;
     }
     // A popover of a chevron the bar no longer shows, from the diagram shown before or its type
     // before, closes: hidden, it would still hold the keys its menu takes.
@@ -1933,8 +1957,9 @@ pub(crate) fn toolbar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
     // Whether one of the parts More shows was picked, which closes it.
     let mut picked = false;
     // The shared tools.
-    for ((key, icon, hint), (o, x)) in TOOLS.iter().zip([(Some(t.min), 7.0), (Some(t.min), 41.0), (tail, at.note), (tail, at.note + 34.0)]) {
-        let Some(o) = o else { continue };
+    let places = [(Some(t.min), Some(7.0)), (Some(t.min), Some(41.0)), (tail, Some(at.note)), (tail, at.link)];
+    for ((key, icon, hint), (o, x)) in TOOLS.iter().zip(places) {
+        let (Some(o), Some(x)) = (o, x) else { continue };
         let b = button(o, x);
         let tool = match *key {
             "select" => Tool::Select,
@@ -2038,7 +2063,7 @@ pub(crate) fn toolbar(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect) {
     }
     paint.rect_filled(divider(t.min, 75.0), 0.0, p.border);
     if let Some(o) = tail {
-        paint.rect_filled(divider(o, at.note + 68.0), 0.0, p.border);
+        paint.rect_filled(divider(o, at.group - 11.0), 0.0, p.border);
     }
     // More, in the accent while it is open or a tool it shows is armed.
     if let Some(b) = more {

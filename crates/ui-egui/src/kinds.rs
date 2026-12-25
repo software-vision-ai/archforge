@@ -12,8 +12,9 @@
 //! draws one of its diagrams: before and after the drawing, where a line starts, what goes with a
 //! line, the figures of no one node or line, a card it draws itself, and the hint bar; and its rows
 //! of the Model menu.
-//! Select, Pan, Note, Link note, Grid and Arrange stay shared; the status marks toggle shows where
-//! a kind has marks.
+//! Select, Pan, Note, Link note, Grid and Arrange stay shared, Link note where a diagram of the kind
+//! has something to link a note to ([`shows_model`]); the status marks toggle shows where a kind has
+//! marks.
 
 use archforge_mof::{Obj, Store};
 
@@ -24,6 +25,13 @@ use crate::Shell;
 /// The kind of the diagram `d`, when the shell knows it: asked of the shell's kinds.
 pub(crate) fn kind_of(shell: &Shell, store: &Store, d: Obj) -> Option<&'static dyn DiagramKind> {
     archforge_shell_api::kinds::kind_of(shell.kinds, store, d)
+}
+
+/// What the diagram `d` is, in the words that tell two of one name apart: its type where its kind of
+/// `kinds` has types, such as Class diagram, else its kind. None for a kind `kinds` lacks.
+pub(crate) fn diagram_word(kinds: &[&'static dyn DiagramKind], store: &Store, d: Obj) -> Option<String> {
+    let ty = archforge_shell_api::kinds::diagram_type(kinds, store, d).map(|t| (t.word)());
+    ty.or_else(|| archforge_shell_api::kinds::kind_of(kinds, store, d).map(|k| k.word()))
 }
 
 /// Whether the canvas's open popover is a menu the keys walk: the toolbar's More tools, or one the
@@ -40,4 +48,17 @@ pub(crate) fn active_kind(shell: &Shell) -> Option<&'static dyn DiagramKind> {
 /// The type of the diagram the canvas shows, among its kind's types.
 pub(crate) fn active_type(shell: &Shell) -> Option<&'static DiagramType> {
     archforge_shell_api::kinds::active_type(shell.kinds, &shell.canvas, shell.session.as_ref())
+}
+
+/// Whether the diagram the canvas shows can hold anything of the model, a card or a line, as its
+/// notation answers for the classes there are ([`Notation::shows`], [`Notation::connects`]). One of
+/// a kind that cannot holds notes alone: there is nothing to link a note to and no line to route, so
+/// the shell offers neither there (AR-991). True while no diagram shows.
+///
+/// [`Notation::shows`]: archforge_diagram::Notation::shows
+/// [`Notation::connects`]: archforge_diagram::Notation::connects
+pub(crate) fn shows_model(shell: &Shell) -> bool {
+    let (Some(kind), Some(session)) = (active_kind(shell).map(|k| k.kind()), shell.session.as_ref()) else { return true };
+    let Some(notation) = session.view().of_kind(kind) else { return true };
+    session.doc().universe().classes().any(|class| notation.shows(kind, class) || notation.connects(kind, class))
 }

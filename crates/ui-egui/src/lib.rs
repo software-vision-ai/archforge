@@ -27,6 +27,7 @@ pub mod control;
 mod cx;
 pub mod diagram_delete;
 pub mod diagrams;
+mod dialog_keys;
 mod edit_menu;
 pub mod editing;
 mod effective_open;
@@ -2377,6 +2378,7 @@ impl Shell {
     /// dialog over either while it is open.
     pub fn ui(&mut self, ui: &mut egui::Ui) {
         self.registry.begin_frame();
+        dialog_keys::install(ui.ctx());
         field_keys::install(ui.ctx());
         open_requests::install(ui.ctx());
         // Escape closes About before the window behind it is drawn, so no editor there reads it.

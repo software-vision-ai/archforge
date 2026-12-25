@@ -5,3 +5,4 @@
 # fails when a notation registers a kind this table does not list (AR-770).
 er	archforge_er::DIAGRAM_KIND	crates/er/src/lib.rs
 uml.structure	archforge_uml::STRUCTURE_DIAGRAM	crates/uml/src/lib.rs
+uml.use-case	archforge_uml::USE_CASE_DIAGRAM	crates/uml/src/lib.rs

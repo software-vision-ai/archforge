@@ -124,9 +124,14 @@ pub fn universe() -> Result<Arc<Universe>, MetaError> {
 }
 
 /// The UML structure diagram kind: a diagram of a package that holds its classes and packages and
-/// shows its classes as cards. It is stored as `uml.structure`, the one UML diagram kind; a model
-/// holding a diagram of the earlier `uml.class` kind is refused, never read as this one (AR-551).
+/// shows its classes as cards. It is stored as `uml.structure`; a model holding a diagram of the
+/// earlier `uml.class` kind is refused, never read as this one (AR-551).
 pub const STRUCTURE_DIAGRAM: &str = "uml.structure";
+
+/// The UML use case diagram kind (UML 2.5.1, 18): a diagram of a package, its context, without
+/// types, stored as `uml.use-case`. It is never a package's default diagram and keeps its own name
+/// when its package is renamed. It shows no element yet: notes are all it holds (AR-991).
+pub const USE_CASE_DIAGRAM: &str = "uml.use-case";
 
 /// The key of a class diagram, the type a UML structure diagram has unless it has another
 /// (AR-956).
@@ -194,13 +199,12 @@ pub const OBJECT_MIN_WIDTH: f64 = 120.0;
 /// 40 %.
 pub const OBJECT_SPARE: f32 = 1.25;
 
-/// UML in a project's view: UML structure diagrams of a package showing its
-/// classes, interfaces and data types as plain cards with their attributes and operations, its
-/// enumerations with their literals, its primitive types with their name alone, its objects with
-/// their underlined title, and the associations,
-/// generalizations, dependencies and interface realizations between them as lines (`figures`); an
-/// association class as a line and a card of its own; packages and classes removed with what they
-/// hold.
+/// UML in a project's view: UML use case diagrams of a package, and UML structure diagrams of one
+/// showing its classes, interfaces and data types as plain cards with their attributes and
+/// operations, its enumerations with their literals, its primitive types with their name alone, its
+/// objects with their underlined title, and the associations, generalizations, dependencies and
+/// interface realizations between them as lines (`figures`); an association class as a line and a
+/// card of its own; packages and classes removed with what they hold.
 pub struct UmlNotation;
 
 impl Notation for UmlNotation {
@@ -212,9 +216,9 @@ impl Notation for UmlNotation {
         INDEX
     }
 
-    /// The one diagram kind UML draws: the UML structure diagram.
+    /// The diagram kinds UML draws: the UML structure diagram and the UML use case diagram.
     fn kinds(&self) -> &'static [&'static str] {
-        &[STRUCTURE_DIAGRAM]
+        &[STRUCTURE_DIAGRAM, USE_CASE_DIAGRAM]
     }
 
     /// A UML structure diagram is a class, package or object diagram, a class diagram unless said
@@ -232,34 +236,41 @@ impl Notation for UmlNotation {
     }
 
     /// A UML structure diagram is of a package, or of a profile, showing its stereotypes and the
-    /// metaclasses they extend (AR-134).
-    fn is_of(&self, _kind: &str, class: ClassId) -> bool {
-        class == PACKAGE || class == PROFILE
+    /// metaclasses they extend (AR-134); a UML use case diagram of a package alone.
+    fn is_of(&self, kind: &str, class: ClassId) -> bool {
+        match kind {
+            STRUCTURE_DIAGRAM => class == PACKAGE || class == PROFILE,
+            USE_CASE_DIAGRAM => class == PACKAGE,
+            _ => false,
+        }
     }
 
-    /// A UML structure diagram is always of a package.
-    fn needs_element(&self, _kind: &str) -> bool {
-        true
+    /// A UML diagram is always of a package, whichever its kind.
+    fn needs_element(&self, kind: &str) -> bool {
+        kind == STRUCTURE_DIAGRAM || kind == USE_CASE_DIAGRAM
     }
 
     /// A package's first UML structure diagram is its default (Decision 10); a profile, though a kind of
-    /// package, has none (AR-579).
+    /// package, has none (AR-579), and a UML use case diagram is never one.
     fn binds_default(&self, kind: &str, class: ClassId) -> bool {
         kind == STRUCTURE_DIAGRAM && class == PACKAGE
     }
 
     /// A UML structure diagram shows classes, interfaces, enumerations, data types, primitive types,
     /// association classes, objects (AR-942) and packages as cards, constraints as braces or notes
-    /// (AR-133), and an n-ary association as its diamond (AR-128).
-    fn shows(&self, _kind: &str, class: ClassId) -> bool {
-        is_classifier(class) || [PACKAGE, CONSTRAINT, STEREOTYPE, ASSOCIATION, INSTANCE_SPECIFICATION].contains(&class)
+    /// (AR-133), and an n-ary association as its diamond (AR-128); a UML use case diagram no element.
+    fn shows(&self, kind: &str, class: ClassId) -> bool {
+        kind == STRUCTURE_DIAGRAM && (is_classifier(class) || [PACKAGE, CONSTRAINT, STEREOTYPE, ASSOCIATION, INSTANCE_SPECIFICATION].contains(&class))
     }
 
     /// A package's diagram shows its own classes and, as outsiders, classes of other packages; and
     /// any package of the model, each leading to its own diagram (AR-95): one of another branch,
     /// the root, the diagram's own package or an owner of it, placed without changing its owner
-    /// (AR-562).
+    /// (AR-562). A UML use case diagram shows no element.
     fn may_show(&self, store: &Store, diagram: Obj, element: Obj) -> bool {
+        if !defaults::is_structure(store, diagram) {
+            return false;
+        }
         let of = store.get(diagram, archforge_diagram::diagram::ELEMENT).ok().and_then(|v| v.as_ref());
         // A profile's diagram shows its stereotypes and the metaclasses they extend, and nothing
         // else; a package's shows neither (AR-134).
@@ -316,8 +327,12 @@ impl Notation for UmlNotation {
     /// template bindings, and a profile's extensions (AR-134); an n-ary association's end, as
     /// the leg from its diamond to its class (AR-128); package imports (AR-591) and merges
     /// (AR-612); and links, an n-ary link's slot as the leg from its diamond to its object (AR-965).
-    fn connects(&self, _kind: &str, class: ClassId) -> bool {
-        is_relationship(class) || PACKAGE_RELATIONSHIPS.contains(&class) || [EXTENSION, PROPERTY, INSTANCE_SPECIFICATION, SLOT].contains(&class)
+    /// A UML use case diagram draws none of them.
+    fn connects(&self, kind: &str, class: ClassId) -> bool {
+        kind == STRUCTURE_DIAGRAM
+            && (is_relationship(class)
+                || PACKAGE_RELATIONSHIPS.contains(&class)
+                || [EXTENSION, PROPERTY, INSTANCE_SPECIFICATION, SLOT].contains(&class))
     }
 
     /// A relationship's two classes; an n-ary association's end's leg, from its association's

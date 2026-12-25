@@ -1,9 +1,9 @@
 # Archforge agent guide
 
 Archforge is a desktop modelling tool written in Rust. A person describes a software system as a
-model and draws it on UML structure diagrams and ER diagrams. The interface is egui, a project is a
-Dolt database, and an external agent drives the running app through a control channel and an MCP
-server.
+model and draws it on UML structure and use case diagrams and ER diagrams. The interface is egui, a
+project is a Dolt database, and an external agent drives the running app through a control channel
+and an MCP server.
 
 `CONTRIBUTING.md` is the contributor guide. This file adds what an agent needs on top of it: where
 code goes, what the gate refuses, and the traps of an agent's checkout.

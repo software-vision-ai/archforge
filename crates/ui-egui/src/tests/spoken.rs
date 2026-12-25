@@ -290,9 +290,18 @@ const DIALOGS: [Opens; 8] = {
             s.explorer.delete = Some(crate::explorer::Delete { name: "Customer".into(), ..Default::default() });
         }),
         ("New diagram", &|s| {
-            let step = Step::Kind;
-            s.diagrams.new =
-                Some(NewDiagram { step, name: "".into(), kind: SKETCH, ty: None, owner: None, menu: None, refused: None, opened: false });
+            s.diagrams.new = Some(NewDiagram {
+                step: Step::Kind,
+                name: "".into(),
+                given: None,
+                kind: SKETCH,
+                ty: None,
+                owner: None,
+                menu: None,
+                refused: None,
+                opened: false,
+                in_view: None,
+            });
         }),
         ("Delete Sales?", &|s| {
             let session = s.session.as_mut().unwrap();

@@ -20,7 +20,7 @@ use archforge_engine::{CommandError, CommandSpec, Ctx, Facts, Params, Reason};
 use archforge_mof::{Obj, Store, Value};
 use serde_json::{Value as Json, json};
 
-use crate::commands::{fail, id_of, name_of, refuse, set_name, short, text, uuid_of};
+use crate::commands::{fail, id_of, name_of, refuse, refuse_unseen, set_name, short, text, uuid_of};
 use crate::{ASSOCIATION, ASSOCIATION_CLASS, PROPERTY, property, typed_element};
 
 type C<'a> = Ctx<'a, Store, ProjectView>;
@@ -133,14 +133,14 @@ fn check_name(store: &Store, end: Obj, name: &str, except: Option<Obj>) -> Resul
 
 /// The bounds typed under `multiplicity`, refused when they do not read.
 fn check_multiplicity(p: &Params) -> Result<(), CommandError> {
-    crate::members::parse_multiplicity(text(p, "multiplicity")).map(|_| ()).map_err(|why| refuse("multiplicity", format!("the multiplicity {why}")))
+    crate::members::parse_multiplicity(text(p, "multiplicity")).map(|_| ()).map_err(|why| crate::members::unread_multiplicity("multiplicity", &why))
 }
 
 /// The qualifier under `key`, with the end that owns it.
 fn qualifier_of(store: &Store, p: &Params, key: &str) -> Result<(Obj, Obj), CommandError> {
     let q = id_of(store, p, key, PROPERTY, "a qualifier")?;
     let end = qualified_end(store, q).ok_or_else(|| {
-        refuse(
+        refuse_unseen(
             key,
             format!("{} is no qualifier; an attribute is set with uml.attribute.set and an end with uml.association.set-end", short(text(p, key))),
         )
@@ -154,10 +154,10 @@ fn qualifier_of(store: &Store, p: &Params, key: &str) -> Result<(Obj, Obj), Comm
 fn qualifier_add(ctx: &mut C<'_>, p: &Params) -> R {
     let a = id_of(ctx.doc, p, "association", ASSOCIATION, "")
         .or_else(|_| id_of(ctx.doc, p, "association", ASSOCIATION_CLASS, ""))
-        .map_err(|_| refuse("association", format!("{} is no association or association class", short(text(p, "association")))))?;
+        .map_err(|_| refuse_unseen("association", format!("{} is no association or association class", short(text(p, "association")))))?;
     // An n-ary association's ends take no qualifier here (AR-128): the box belongs to a binary line.
     let ends = crate::figures::member_ends(ctx.doc, a).ok_or_else(|| {
-        refuse(
+        refuse_unseen(
             "association",
             format!(
                 "{} has not two ends: qualifiers go on a binary association's or an association class's ends",
@@ -167,7 +167,7 @@ fn qualifier_add(ctx: &mut C<'_>, p: &Params) -> R {
     })?;
     let i = match p.integer("end") {
         Some(i @ 0..=1) => i as usize,
-        _ => return Err(refuse("end", "the end is 0 or 1")),
+        _ => return Err(refuse_unseen("end", "the end is 0 or 1")),
     };
     let end = ends[i];
     let count = qualifiers(ctx.doc, end).len();
@@ -175,19 +175,19 @@ fn qualifier_add(ctx: &mut C<'_>, p: &Params) -> R {
         return Err(refuse(
             "end",
             format!("the end holds {count} qualifiers already, and an end holds at most {MAX_QUALIFIERS}; remove one before adding another"),
-        ));
+        )
+        .because(Reason::TooMany { kind: "qualifier", max: MAX_QUALIFIERS }));
     }
     let name = text(p, "name");
     check_name(ctx.doc, end, name, None)?;
     check_multiplicity(p)?;
     let at = match p.integer("at").unwrap_or(-1) {
         -1 => count,
-        at => usize::try_from(at)
-            .ok()
-            .filter(|k| *k <= count)
-            .ok_or_else(|| refuse("at", format!("{at} is past the end of {count} qualifiers; a place from 0 to {count}, or -1 for the end")))?,
+        at => usize::try_from(at).ok().filter(|k| *k <= count).ok_or_else(|| {
+            refuse_unseen("at", format!("{at} is past the end of {count} qualifiers; a place from 0 to {count}, or -1 for the end"))
+        })?,
     };
-    let at = u32::try_from(at).map_err(|_| refuse("at", format!("{at} is too far; a place from 0 to {count}, or -1 for the end")))?;
+    let at = u32::try_from(at).map_err(|_| refuse_unseen("at", format!("{at} is too far; a place from 0 to {count}, or -1 for the end")))?;
     let ty = crate::members::resolve_type(ctx.doc, "type", text(p, "type"), None)?;
     let q = ctx.doc.create(PROPERTY).map_err(fail)?;
     set_name(ctx.doc, q, name)?;
@@ -228,16 +228,16 @@ fn qualifier_move(ctx: &mut C<'_>, p: &Params) -> R {
     let (q, end) = qualifier_of(ctx.doc, p, "qualifier")?;
     let all = qualifiers(ctx.doc, end);
     let last = all.len().saturating_sub(1);
-    let from = all.iter().position(|x| *x == q).ok_or_else(|| refuse("qualifier", "it is not among its end's qualifiers"))?;
+    let from = all.iter().position(|x| *x == q).ok_or_else(|| refuse_unseen("qualifier", "it is not among its end's qualifiers"))?;
     let to = match p.integer("at").unwrap_or(-1) {
         -1 => last,
         at => usize::try_from(at)
             .ok()
             .filter(|k| *k <= last)
-            .ok_or_else(|| refuse("at", format!("{at} is past the last qualifier; a place from 0 to {last}, or -1 for the last")))?,
+            .ok_or_else(|| refuse_unseen("at", format!("{at} is past the last qualifier; a place from 0 to {last}, or -1 for the last")))?,
     };
     let (Ok(from), Ok(to)) = (u32::try_from(from), u32::try_from(to)) else {
-        return Err(refuse("at", format!("a place from 0 to {last}, or -1 for the last")));
+        return Err(refuse_unseen("at", format!("a place from 0 to {last}, or -1 for the last")));
     };
     ctx.doc.move_item(end, property::QUALIFIER, from, to).map_err(fail)?;
     Ok(json!({ "id": uuid_of(ctx.doc, q)? }))

@@ -3993,12 +3993,12 @@ mod tests {
         let before = state();
         assert!(before.3, "the work is unsaved");
         let refused = restore_of(host, &path, &earlier);
-        let accepted = [archforge_er::DIAGRAM_KIND, archforge_uml::STRUCTURE_DIAGRAM];
+        let accepted = [archforge_er::DIAGRAM_KIND, archforge_uml::STRUCTURE_DIAGRAM, archforge_uml::USE_CASE_DIAGRAM];
         assert!(
             matches!(&refused, Err(RestoreError::UnsupportedKinds { kinds, accepted: known }) if kinds == &["uml.class"] && known == &accepted),
             "{refused:?}"
         );
-        let logged = "the version holds diagrams of kinds no notation knows: \"uml.class\"; the kinds known are er, uml.structure";
+        let logged = "the version holds diagrams of kinds no notation knows: \"uml.class\"; the kinds known are er, uml.structure, uml.use-case";
         assert_eq!(refused.as_ref().unwrap_err().to_string(), logged);
         assert_eq!(state(), before, "nothing written, no version made");
         archforge_ui_egui::i18n::set_language("en");
@@ -6994,7 +6994,7 @@ mod tests {
             let open = lock(&host.inner.open);
             let run = |statement: &str| open[0].run_on_branch("main", statement).unwrap();
             let stored = "SELECT CAST(GROUP_CONCAT(DISTINCT kind) AS CHAR) FROM diagram_diagram";
-            assert_eq!(open[0].first_on_branch("main", stored).as_deref(), Ok(archforge_uml::STRUCTURE_DIAGRAM), "saved as the one UML kind");
+            assert_eq!(open[0].first_on_branch("main", stored).as_deref(), Ok(archforge_uml::STRUCTURE_DIAGRAM), "saved as the structure kind");
             run("CALL DOLT_BRANCH('kinds')");
             run("UPDATE diagram_diagram SET kind = 'uml.class'");
             run(&earlier);
@@ -7075,7 +7075,7 @@ mod tests {
         assert_eq!(stored(), unread, "the branch whose kinds were not read is not written");
         unmoved("unread kinds");
         waited();
-        // Back to the one UML kind and today's fingerprint, as saved, it is switched to.
+        // Back to the structure kind and today's fingerprint, as saved, it is switched to.
         run("CALL DOLT_RESET('--hard')");
         assert!(matches!(switch_to(host, &path, "kinds"), Ok(Switched::Moved(_))));
         assert_eq!(on(host), "kinds");

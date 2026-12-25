@@ -38,7 +38,7 @@ use archforge_engine::{
 use archforge_mof::{Obj, Store, Uuid, Value};
 use serde_json::{Value as Json, json};
 
-use crate::commands::{fail, name_of, refuse, short, text, uuid_of};
+use crate::commands::{fail, name_of, refuse, refuse_unseen, short, text, uuid_of};
 use crate::profiles::{self, METACLASSES};
 use crate::values::{ValueError, ValueForm};
 use crate::{INSTANCE_SPECIFICATION, INSTANCE_VALUE, SLOT, instance_specification, instance_value, slot, typed_element};
@@ -194,10 +194,9 @@ pub fn element_problem(store: &Store, element: Obj) -> Option<String> {
 
 /// A refusal under `key` that says `why`, with its reason typed when it has one.
 fn refusal(key: &str, (said, reason): Why) -> CommandError {
-    let refused = refuse(key, said);
     match reason {
-        Some(reason) => refused.because(reason),
-        None => refused,
+        Some(reason) => refuse(key, said).because(reason),
+        None => refuse_unseen(key, said),
     }
 }
 

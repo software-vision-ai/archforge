@@ -317,6 +317,19 @@ pub const PACKAGE: Icon = Icon {
         L([15.0, 5.0], [1.0, 5.0]),
     ],
 };
+/// A UML use case diagram: the ellipse a use case is drawn as.
+pub const USE_CASE_DIAGRAM: Icon = Icon {
+    size: [16.0, 16.0],
+    stroke: 1.35,
+    standard_size: None,
+    segments: &[
+        C([14.325, 8.0], [14.325, 10.113], [11.493, 11.825], [8.0, 11.825]),
+        C([8.0, 11.825], [4.507, 11.825], [1.675, 10.113], [1.675, 8.0]),
+        C([1.675, 8.0], [1.675, 5.887], [4.507, 4.175], [8.0, 4.175]),
+        C([8.0, 4.175], [11.493, 4.175], [14.325, 5.887], [14.325, 8.0]),
+    ],
+};
+
 /// A UML structure diagram: two class boxes, the lower one generalizing the upper, as the ER
 /// diagram's icon joins two tables.
 pub const CLASS_DIAGRAM: Icon = Icon {
@@ -374,7 +387,7 @@ mod tests {
     /// (AR-842), and the issue's and Open's from the shell's interfaces.
     #[test]
     fn every_icon_here_keeps_its_standard_size() {
-        let icons: [(&str, Icon); 23] = [
+        let icons: [(&str, Icon); 24] = [
             ("MOVE_UP", MOVE_UP),
             ("MOVE_DOWN", MOVE_DOWN),
             ("TOOL_CLASS", TOOL_CLASS),
@@ -398,6 +411,7 @@ mod tests {
             ("LITERAL", LITERAL),
             ("PACKAGE", PACKAGE),
             ("CLASS_DIAGRAM", CLASS_DIAGRAM),
+            ("USE_CASE_DIAGRAM", USE_CASE_DIAGRAM),
         ];
         for (name, icon) in icons {
             assert_eq!(icon.standard_size, None, "{name}");

@@ -21,7 +21,7 @@ use archforge_engine::{CommandError, Ctx, Params};
 use archforge_mof::{Obj, PropId, Store, Value};
 use serde_json::{Map, Value as Json, json};
 
-use crate::commands::{name_of, uuid_of};
+use crate::commands::{fault, name_of, uuid_of};
 use crate::package_relationships::{Checks, UNKEPT};
 use crate::{DEPENDENCY, PACKAGE_IMPORT, PACKAGE_MERGE, dependency, package_import, package_merge};
 
@@ -143,7 +143,7 @@ pub fn candidate_json(store: &Store, kind: Kind, r: Obj, ends: [&'static str; 2]
 
 /// [`candidate_json`] with a merge's status read with `checks`.
 pub(crate) fn candidate_with(store: &Store, kind: Kind, r: Obj, ends: [&str; 2], checks: &mut Checks<'_>) -> Result<Json, CommandError> {
-    let (from, to) = kind.ends(store, r).ok_or_else(|| CommandError::new("the relationship no longer joins two elements"))?;
+    let (from, to) = kind.ends(store, r).ok_or_else(|| fault("the relationship no longer joins two elements"))?;
     let mut out = json!({ "id": uuid_of(store, r)?, "name": name_of(store, r), "detail": Json::Object(kind.detail(store, r, checks)?) });
     if let Some(fields) = out.as_object_mut() {
         fields.insert(ends[0].to_string(), Json::String(uuid_of(store, from)?));

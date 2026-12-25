@@ -478,10 +478,7 @@ fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) -> f32 
         "Apply",
     );
     cy += FIELD + 12.0;
-    if let Some(why) = edit.refused.as_ref().filter(|_| edit.refused_at.is_none()) {
-        let g = ux::text(&paint, at(0.0, cy - 4.0), why, types::CAPTION, p.amber, Some(inner));
-        cy += g.height() + 8.0;
-    }
+    cy += crate::uml_panel::refusal_at_foot(&paint, p, at(0.0, cy), inner, edit.refused.as_deref().filter(|_| edit.refused_at.is_none()));
     let card = Rect::from_min_size(pos2(left, y), vec2(width, cy));
     paint.set(background, egui::Shape::rect_filled(card, 8.0, p.surface));
     paint.rect_stroke(card, 8.0, Stroke::new(1.0, p.accent), StrokeKind::Inside);
