@@ -788,10 +788,11 @@ the change. Your work stays on screen, and the status bar says:
 Your changes are not written from then on. **Save**, **Restore this version…** and **Don't save** are
 refused with the same words, and so is **Switch** while you have unsaved changes. Only a branch that already
 holds exactly your work lets you go there, such as the one you made with **New branch…**. An undo that could
-not be written is not kept on the branch you leave: there the edit is still. **Start a branch here…** still
-makes the branch, but while you have unsaved changes you stay where you are, unless the version you start it
-from is exactly your work. With nothing to save, **Save** does nothing. If the change is taken back, Archforge
-goes on by itself with your next change or save.
+not be written is not kept on the branch you leave: if Archforge had written the edit before it stopped
+saving, the edit is still there. **Start a branch here…** still makes the branch, but while you have unsaved
+changes you stay where you are, unless the version you start it from is exactly your work. With nothing to
+save, **Save** doesn't look for a change. Once the status bar says that the project was changed, **Save**
+looks each time. If the change is taken back, Archforge goes on by itself with your next change or save.
 
 Chat doesn't send a question then. A new one stays in its field, and one you send again stays in its place in
 the conversation. Chat says *Not sent, because the project was changed outside Archforge. Copy your question
@@ -828,8 +829,9 @@ branch `my-work`:
 
 Where the change and your work changed the same thing in different ways, Dolt reports a conflict, as
 for any merge. The same happens with an element that was in no version yet, if it was changed on both
-sides. An edit that you undid only after Archforge had stopped saving can come back: if no version had
-that edit yet, the one you saved on `main` in step 2 has it. Change it back there once more.
+sides. An edit that you undid only after Archforge had stopped saving can come back: if Archforge had
+written it before that and no version had it yet, the version you saved on `main` in step 2 has it. Change
+it back there once more.
 
 The save of a version can also meet a version somebody makes by hand in the same moment. Archforge then
 doesn't say that your work is saved, but the same words as above. The version stays in **History**, with

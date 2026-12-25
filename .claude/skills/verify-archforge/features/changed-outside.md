@@ -11,7 +11,8 @@ screen, **New branch…** keeps it, and a merge of the two branches has both. Ma
   agent's save say why.
 - CO-2: closing the project then offers **Close without writing** and **Keep open**, not Save.
 - CO-3: **New branch…** says that the branch left stays as it was changed, and goes to a branch with the
-  work on screen. A merge of the two has both.
+  work on screen. A merge of the two has both. If that branch is not reached, unsaved work stays as well
+  protected as before, and with nothing unsaved every branch and closing are open as before.
 - CO-4: the same for a row changed by hand. Once that is taken back, saving goes on by itself.
 - CO-5: **Close without writing** and opening again shows what is stored, the change among it, and not
   the last edit.
@@ -28,7 +29,7 @@ screen, **New branch…** keeps it, and a merge of the two branches has both. Ma
 - Leave the project open, and change its database with `dolt sql` in its folder `project`. `dolt merge`
   itself refuses to run while the project is open.
 - Edit or save in Archforge, or ask something in Chat: nothing looks before that. A save with nothing to
-  save does not look either.
+  save does not look either, unless the status bar says already that the project was changed.
 
 ## Driving it with verify-archforge
 
@@ -41,9 +42,10 @@ Preconditions: a run with a new project, no other. The package `P` in it holds t
   currently be used when there is a local server running". `D sql -q "CALL DOLT_MERGE('other')"` goes
   through. Add the class Mine with `$V exec uml.class.add '{"package":"<P>","name":"Mine"}'`, wait a
   second: `document.inspect` shows `"unsaved": true` and a `save_error` that starts "Archforge stopped
-  saving, because the project was changed outside it." `$V app app.save '{}'` and `app.saved` fail with
-  the same words. `$V shot` shows both lines in the status bar. `D sql -q "SELECT name FROM uml_class"`
-  still has Theirs, and not Mine.
+  saving, because the project was changed outside it." `$V app app.save '{}'` still answers with a `ticket`
+  and `"saving": true`. `app.saved` with that ticket fails: "the save failed:" and the same words.
+  `$V shot` shows both lines in the status bar. `D sql -q "SELECT name FROM uml_class"` still has Theirs,
+  and not Mine.
 - Closing (CO-2): click `workspace.header.project.0.close`. `ui.inspect` lists `close-ask.keep` and
   `close-ask.close-anyway` and no `close-ask.save`, and `$V shot` shows both lines whole, under a heading
   that has two rows for a long name. Click `close-ask.keep`.
@@ -57,6 +59,11 @@ Preconditions: a run with a new project, no other. The package `P` in it holds t
 - A row by hand (CO-4): `D sql -q "UPDATE uml_class SET is_abstract = 1 WHERE name = 'Order'"`, add the
   class More, wait a second: the same `save_error`. Set the row back to 0 and save: `"saved": true`,
   `"save_error": null`, and `uml_class` has More.
+- A new branch not reached (CO-3): with nothing unsaved, change that row again, and
+  `D sql -q "CALL DOLT_BRANCH('taken')"`. Create a **New branch…** `taken`: "That name is already in use.",
+  and the same `save_error`. Without that error the window knew the name already and did not ask, so take
+  another one. After `branch-ask.cancel`, choosing `other` goes there and asks nothing. Set the row back, and
+  switch back to `main`.
 - Going on with the changed project (CO-5): change that row again, add the class Lost, wait a second,
   and close with `close-ask.close-anyway`, then `close-ask.confirm`. Open from Home: Lost is not there,
   Order is abstract, and `"unsaved": true`, as the change by hand is in no version. Save.

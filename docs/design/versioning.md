@@ -24,10 +24,10 @@ Short file names: `lib.rs` is `crates/ui-egui/src/lib.rs` unless a path says oth
 - **Save and Save version… are one operation.** ⌘S makes a version at once with an automatic
   description, as today. Save version… reviews the changes and takes a description you type.
 - **Autosave never makes a version; undo never moves between versions.** Both keep today's meaning.
-- **Viewing an earlier version is a read-only preview.** Unsaved work is written to the project first, as on
-  every way out of it (section 1). The preview itself writes nothing, and Dolt's checkout is not used at
-  all: it refuses a commit (measured). Back to current work returns to the same selection, tabs and undo
-  history.
+- **Viewing an earlier version is a read-only preview.** Unsaved work is handed over to be written first, as
+  on every way out of it (section 1). The preview does not wait for that, and work that could not be written
+  is told of back at current work. The preview itself writes nothing, and Dolt's checkout is not used at all:
+  it refuses a commit (measured). Back to current work returns to the same selection, tabs and undo history.
 - **Restore is forward-only.** It makes a new version equal to an old one and first keeps any unsaved
   work as a version. It rewinds nothing.
 - **Branches are separate lines of work.** Each keeps its own versions, its own unsaved work and its own
@@ -195,9 +195,11 @@ Archforge writes nothing over such a change (`crates/project/src/outside.rs`).
   (`Shell::hand_over_held`, `crates/ui-egui/src/hold.rs`): once per change, after a running answer and a
   running save have ended. A switch, a new branch, a restore and a version shown all go through it. **New
   branch…** from the current work hands it over earlier too, as the copy is made then, and waits for a
-  running save before that. A project whose closing was refused hands over all of its work again, whether it
-  shows or not. What waits is written first, and a switch or a restore is refused when it cannot be, while a
-  version is shown all the same.
+  running save before that. Of work with nothing unsaved it hands nothing over: the model goes along with the
+  creation, for the new branch alone (`ProjectHost::create_branch_from_saved`), so nothing is left waiting
+  where that branch is not reached. A project whose closing was refused hands over all of its work again,
+  whether it shows or not. A switch and a restore write what waits first and are refused when they cannot. A
+  version is shown without waiting for it.
 - **When refused work is let go** (`checked_target`, `apps/archforge/src/projects.rs`). Only by a switch, and
   only when both hold: the change from outside was known before the switch wrote what waits, so that the
   window has said what becomes of the work, and the rows read from the target are the same. That is told by
@@ -498,9 +500,9 @@ what is set aside is whatever exists and nothing is transformed.
 | Situation on leaving | Behaviour |
 |---|---|
 | Unsaved edits | Stay in the working set. Viewing keeps them in the set-aside session too |
-| Autosave waiting | Written first. If that fails, viewing goes on and the switch is refused |
+| Autosave waiting | Handed over first. Viewing does not wait for the write. The switch does, and is refused if it fails, but for a branch that has the work (section 1) |
 | A save under way | Waits for its answer: `poll_save` marks the session shown as saved (`lib.rs:255-289`) |
-| Autosave failing | Viewing allowed, status keeps saying so. Switching refused, as the work could not be kept |
+| Autosave failing | Viewing allowed. The status bar says that the version is read only, and the failure again back at current work. Switching refused, as the work could not be kept, but for a branch that has it (section 1) |
 | Description or skill text being typed | Committed to the document first (`lib.rs:849-850`). A refused description blocks leaving and shows the refusal |
 | Inline editor, a drawing under way, an open dialog, a drag | Refused: "Finish or cancel your edit first." The reason is the toast over the toolbar (frame V2.4); on the details, Compare and a change it stays under their way back |
 | Chat requests on their way | Settled first (below): a question answered later would start a turn on what replaced the session |
