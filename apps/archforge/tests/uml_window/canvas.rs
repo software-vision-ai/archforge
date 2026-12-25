@@ -7822,6 +7822,65 @@ fn generalization_sets_are_made_from_the_menu_the_shortcut_and_properties() {
     }
 }
 
+/// The shortcut, the menu of a generalization's line and Properties answer alike whether what is selected
+/// forms a set (AR-992): with a note or a card selected too it does not, and each says the same reason, that
+/// of what was selected first; a note's link, which stands for nothing, is no matter to any of them.
+#[test]
+fn the_key_the_menu_and_properties_agree_on_what_forms_a_set() {
+    use super::use_case_contexts::{doc, drawn_library, run, select, spot};
+    use archforge_uml::generalization_sets as sets;
+    use serde_json::json;
+    use uml_sets::{CREATE_ID, PANEL_CREATE_ID};
+    const ADD_ID: &str = "workspace.canvas.contextMenu.generalizationSet.add";
+    let cases: [(&[&str], Option<&str>); 6] = [
+        (&[], None),
+        (&["link"], None),
+        (&["note"], Some("Something selected")),
+        (&["link", "note"], Some("Something selected")),
+        (&["note", "Shop.Desk"], Some("Something selected")),
+        (&["Shop.Desk", "note"], Some("Desk")),
+    ];
+    for (beside, refused) in cases {
+        let (mut h, mut made, cards) = drawn_library();
+        let d = h.state().canvas.active.unwrap().to_string();
+        let side = run(&mut h, "uml.class.add", json!({ "package": made["Shop"], "name": "Side" }));
+        made.insert("side", run(&mut h, "uml.generalization.add", json!({ "specific": side, "general": made["Top"] })));
+        let card = run(&mut h, "diagram.place", json!({ "diagram": d, "element": side, "x": 700, "y": 300, "width": 160, "height": 60 }));
+        run(&mut h, "diagram.connect", json!({ "diagram": d, "element": made["side"], "source": card, "target": cards["Top"] }));
+        run(&mut h, "uml.generalization-set.add", json!({ "generalizations": [made["side"]], "name": "method" }));
+        made.insert("note", run(&mut h, "diagram.note", json!({ "diagram": d, "text": "why", "x": 700, "y": 50 })));
+        made.insert("link", run(&mut h, "diagram.link-note", json!({ "diagram": d, "note": made["note"], "target": cards["Top"] })));
+        // A card is selected by its element, and by itself where an agent selects it.
+        for by_itself in [false, true] {
+            let card = |name: &str| cards.get(name).filter(|_| by_itself);
+            let selected: Vec<&str> = ["line", "side"].iter().chain(beside).map(|name| card(name).unwrap_or(&made[name]).as_str()).collect();
+            let at = format!("beside {beside:?}, by itself: {by_itself}");
+            let made_sets = |h: &Harness<'static, Shell>| doc(h).alive().filter(|o| sets::is_set(doc(h), *o)).count();
+            let why = refused.map(|what| format!("{what} is not a generalization. A set groups generalizations of one class."));
+            let off = |h: &Harness<'static, Shell>, id: &str| {
+                let (_, off, why) = archforge_ui_egui::testing::said(h, id).unwrap_or_else(|| panic!("{at}: no {id}"));
+                off.then_some(why)
+            };
+            h.state_mut().state.show_panel(archforge_shell_api::state::Panel::Properties);
+            select(&mut h, &selected);
+            assert_eq!(off(&h, PANEL_CREATE_ID), why, "{at}: Properties");
+            assert_eq!(ids(&h).iter().any(|i| i == "workspace.properties.selection.addToGeneralizationSet.0"), why.is_none(), "{at}");
+            let line = spot(&h, &cards, "line");
+            right_click(&mut h, line);
+            assert_eq!(off(&h, CREATE_ID), why, "{at}: the menu");
+            assert_eq!(off(&h, &if why.is_some() { ADD_ID.to_string() } else { format!("{ADD_ID}.0") }), why, "{at}: the menu's Add to set");
+            key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+            select(&mut h, &selected);
+            (h.state_mut().canvas.focused, h.state_mut().canvas.notice) = (true, None);
+            key(&mut h, egui::Key::G, egui::Modifiers::COMMAND | egui::Modifiers::CTRL | egui::Modifiers::ALT);
+            assert_eq!((made_sets(&h), h.state().canvas.notice.clone()), (1 + usize::from(why.is_none()), why.clone()), "{at}: the key");
+            if why.is_none() {
+                h.state_mut().session.as_mut().unwrap().undo().unwrap();
+            }
+        }
+    }
+}
+
 /// A generalization set's label that draws nothing is never hit (AR-129), in light and dark: its
 /// label moved, so a node holds its place, and then every member line taken off the diagram, a
 /// click or a drag where the label was selects and moves nothing of the set, and the node keeps

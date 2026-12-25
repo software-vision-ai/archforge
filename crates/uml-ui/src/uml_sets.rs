@@ -22,6 +22,7 @@ use crate::uml_state::{uml, uml_mut};
 use crate::ux::{self, Palette, icons, types};
 use archforge_shell_api::canvas::{Drawing, edge_points, element_of, refs};
 use archforge_shell_api::cx::{Ctx, CtxRef, Request};
+use archforge_shell_api::editing::Here;
 use archforge_shell_api::i18n::{fmt, tr, trn};
 use archforge_shell_api::kinds::ExtraLabel;
 use archforge_shell_api::notation_ui::Subject;
@@ -38,14 +39,17 @@ fn name(store: &Store, o: Obj) -> String {
     archforge_core::name_of(store, o)
 }
 
-/// The elements a selection stands for: a line selected as a line counts as its element; each once.
-pub(crate) fn elements(store: &Store, selection: &[Obj]) -> Vec<Obj> {
+/// What a selection stands for, each once and in its order, which the menu, the shortcut and Properties
+/// all ask about forming a set: a line or a box selected by itself counts as the element it shows, a note,
+/// which shows none, as itself, and a note's link as nothing.
+fn elements(store: &Store, selection: &[Obj]) -> Vec<Obj> {
     let mut out: Vec<Obj> = Vec::new();
     for o in selection.iter().copied().filter(|o| store.is_alive(*o)) {
-        let e = if store.class_of(o).ok() == Some(archforge_diagram::EDGE) {
-            store.get(o, archforge_diagram::edge::ELEMENT).ok().and_then(|v| v.as_ref())
-        } else {
-            Some(o)
+        let shown = |prop| store.get(o, prop).ok().and_then(|v| v.as_ref());
+        let e = match store.class_of(o).ok() {
+            Some(c) if c == archforge_diagram::EDGE => shown(archforge_diagram::edge::ELEMENT),
+            Some(c) if c == archforge_diagram::NODE => shown(archforge_diagram::node::ELEMENT).or(Some(o)),
+            _ => Some(o),
         };
         if let Some(e) = e.filter(|e| !out.contains(e)) {
             out.push(e);
@@ -106,8 +110,8 @@ pub(crate) fn and_list(items: &[String]) -> String {
     }
 }
 
-/// The selection's elements, when it holds a generalization: what Properties' selection panel lists and
-/// acts on, whatever the open diagram shows of it.
+/// What the selection stands for ([`elements`]), when it holds a generalization: what Properties'
+/// selection panel lists and acts on, whatever the open diagram shows of it.
 pub(crate) fn selected(cx: &CtxRef) -> Option<Vec<Obj>> {
     let s = cx.session.as_ref()?;
     let store = s.doc();
@@ -117,22 +121,27 @@ pub(crate) fn selected(cx: &CtxRef) -> Option<Vec<Obj>> {
 
 /// What of `selection` diagram `d` shows ([`archforge_shell_api::editing::selected_here`]), the sets of
 /// its lines among it.
-fn shown_on(store: &Store, notations: &archforge_diagram::ProjectView, d: Obj, selection: &[Obj]) -> Vec<Obj> {
-    archforge_shell_api::editing::selected_here(store, notations, d, selection, |lines| sets_of_lines(store, lines)).elements
+fn shown_on(store: &Store, notations: &archforge_diagram::ProjectView, d: Obj, selection: &[Obj]) -> Here {
+    archforge_shell_api::editing::selected_here(store, notations, d, selection, |lines| sets_of_lines(store, lines))
 }
 
-/// The elements selected on the open diagram: what its keys and its lines' menu act on.
-fn selected_here(cx: &CtxRef) -> Vec<Obj> {
-    let Some(s) = cx.session.as_ref() else { return Vec::new() };
-    let Some(d) = cx.canvas.active.and_then(|d| s.doc().by_uuid(d)) else { return Vec::new() };
+/// What is selected on the open diagram: what its keys and its lines' menu act on, a command on the model
+/// on its elements alone.
+fn selected_here(cx: &CtxRef) -> Here {
+    let Some(s) = cx.session.as_ref() else { return Here::default() };
+    let Some(d) = cx.canvas.active.and_then(|d| s.doc().by_uuid(d)) else { return Here::default() };
     shown_on(s.doc(), s.view(), d, &s.view().selection)
 }
 
-/// [`selected_here`] when a generalization is among it: what the menu and the shortcut act on.
+/// What Properties lists ([`selected`]) as far as the open diagram shows it, when a generalization is
+/// among that: what the menu and the shortcut group, or say why not.
 fn grouped_here(cx: &CtxRef) -> Option<Vec<Obj>> {
     let store = cx.session.as_ref()?.doc();
-    let here = selected_here(cx);
-    here.iter().any(|o| sets::is_generalization(store, *o)).then_some(here)
+    let mut all = selected(cx)?;
+    let Here { elements, figures } = selected_here(cx);
+    let here: std::collections::BTreeSet<Obj> = elements.into_iter().chain(figures).collect();
+    all.retain(|o| here.contains(o));
+    all.iter().any(|o| sets::is_generalization(store, *o)).then_some(all)
 }
 
 fn ids(store: &Store, objs: &[Obj]) -> Vec<String> {
@@ -223,7 +232,7 @@ pub(crate) fn secondary_click(press: &archforge_shell_api::kinds::Press<'_>) -> 
     if !sets::is_generalization(store, g) {
         return None;
     }
-    let first = if shown_on(store, press.notations, press.d, press.selection).contains(&g) { None } else { store.uuid(g).ok() };
+    let first = if shown_on(store, press.notations, press.d, press.selection).elements.contains(&g) { None } else { store.uuid(g).ok() };
     Some(archforge_shell_api::editing::Action::Own(Box::new(move |cx| {
         if let Some(id) = first {
             archforge_shell_api::editing::select_cx(cx, vec![id]);
@@ -248,7 +257,7 @@ pub(crate) fn chord(ui: &egui::Ui) -> &'static str {
 /// The set selected on the open diagram, removed from the model with Delete, its generalizations kept,
 /// with a toast offering Undo; false when none is selected there. Nothing goes with a set.
 pub(crate) fn remove_selected_set(cx: &mut Ctx) -> bool {
-    let here = selected_here(&cx.cx_ref());
+    let here = selected_here(&cx.cx_ref()).elements;
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return false };
     let Some(set) = here.into_iter().find(|o| sets::is_set(store, *o)) else { return false };
     let (Ok(id), said) = (store.uuid(set), name(store, set)) else { return false };
@@ -478,7 +487,7 @@ pub(crate) fn line_menu(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, at: P
         (Act::Create, Grouping::Shared { general, .. }) => create(cx, &gens, *general),
         (Act::Add(s), _) => add_to(cx, s, &gens),
         (Act::Remove, _) => remove_lines(cx, d, &all),
-        (Act::Delete, _) => delete(cx, &all),
+        (Act::Delete, _) => delete(cx),
         _ => {}
     }
 }
@@ -504,20 +513,24 @@ fn remove_lines(cx: &mut Ctx, d: Obj, elements: &[Obj]) {
     }
 }
 
-/// Deletes `elements` from the model, as one undo step, with a toast offering Undo that names the
-/// sets left empty, which went with them, and what changed of the constraints; the delete dialog asks first when they are more than lines
-/// nothing goes with ([`archforge_shell_api::editing::remove_or_ask_cx`]).
-fn delete(cx: &mut Ctx, elements: &[Obj]) {
+/// Deletes the elements selected on the open diagram from the model, as one undo step, with a toast
+/// offering Undo that names the sets left empty, which went with them, and what changed of the
+/// constraints; the delete dialog asks first when they are more than lines nothing goes with
+/// ([`archforge_shell_api::editing::remove_or_ask_cx`]). A slot's value drawn as a path is passed over, as
+/// Delete on the canvas passes it over ([`crate::uml_slot_paths::is_value`]).
+fn delete(cx: &mut Ctx) {
+    let mut elements = selected_here(&cx.cx_ref()).elements;
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
+    elements.retain(|o| !crate::uml_slot_paths::is_value(store, *o));
     let n = u64::try_from(elements.len()).unwrap_or(u64::MAX);
     let word = trn("{n} element", "{n} elements", n);
-    let what = match elements {
+    let what = match elements.as_slice() {
         [one] => {
             archforge_shell_api::notation_ui::of(cx.notation_uis, store, *one).and_then(|ui| ui.words(store, *one)).map(|w| w.word).unwrap_or(word)
         }
         _ => word,
     };
-    match archforge_shell_api::editing::remove_or_ask_cx(cx, elements) {
+    match archforge_shell_api::editing::remove_or_ask_cx(cx, &elements) {
         Some(Ok(removal)) => {
             let text = removed_text(&what, &removal.went);
             let undo_label = cx.session.as_ref().and_then(|s| s.undo_label().map(str::to_string));

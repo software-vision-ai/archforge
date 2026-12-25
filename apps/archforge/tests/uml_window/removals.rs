@@ -306,24 +306,26 @@ fn a_question_nothing_changed_in_is_asked_once() {
     assert!(once < again, "{once} and {again}");
 }
 
-/// What is a diagram's alone, as a note's link, is no element of the model: Delete in the line's menu takes
-/// the line it is for, as the key does, and leaves it.
+/// What is a diagram's alone, as a note or its link, is no element of the model: Delete in the line's menu
+/// takes the line it is for and leaves it, and so does the key with a note's link.
 #[test]
-fn a_notes_link_selected_with_a_line_does_not_keep_the_line() {
-    for by_menu in [true, false] {
+fn a_note_or_its_link_selected_with_a_line_does_not_keep_the_line() {
+    for (by_menu, beside) in [(true, "link"), (false, "link"), (true, "note")] {
         let (mut h, made, cards) = drawn_library();
         let d = doc(&h).uuid(archforge_diagram::diagram_of(doc(&h), at(doc(&h), &cards["Top"])).unwrap()).unwrap().to_string();
         let note = run(&mut h, "diagram.note", json!({ "diagram": d, "text": "why", "x": 700, "y": 50 }));
         let link = run(&mut h, "diagram.link-note", json!({ "diagram": d, "note": note, "target": cards["Top"] }));
         h.run();
-        select(&mut h, &[&made["line"], &link]);
+        let beside = if beside == "note" { &note } else { &link };
+        select(&mut h, &[&made["line"], beside]);
         h.state_mut().canvas.focused = true;
         if by_menu {
             by_the_lines_menu(&mut h, &cards)
         } else {
             key(&mut h, Key::Delete, Modifiers::NONE)
         }
-        assert_eq!([&made["line"], &link].map(|id| there(&h, id)), [false, true], "by the menu: {by_menu}, {:?}", h.state().canvas.notice);
+        let left = [&made["line"], &note, &link].map(|id| there(&h, id));
+        assert_eq!(left, [false, true, true], "by the menu: {by_menu}, {:?}", h.state().canvas.notice);
     }
 }
 

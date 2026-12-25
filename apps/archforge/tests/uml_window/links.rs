@@ -1127,6 +1127,41 @@ fn delete_takes_paths_off_and_goes_on_to_the_rest_of_the_selection() {
     assert_eq!((asked.0, asked.2, asked.4), (kept, 0, true), "Shift held, the card's object asked about");
 }
 
+/// Delete in the menu of a generalization's line passes over a value drawn as a path that is selected too,
+/// as Delete on the canvas does (AR-992): the line goes, the value and its path stay.
+#[test]
+fn delete_in_a_lines_menu_passes_over_a_path() {
+    for by_its_line in [false, true] {
+        let (mut h, ids) = with_a_path();
+        let [below, top] = [("Below", 700), ("Top", 400)].map(|(name, y)| {
+            let class = run(&mut h, "uml.class.add", json!({ "package": ids["package"], "name": name }));
+            let place = json!({ "diagram": ids["diagram"], "element": class, "x": 700, "y": y, "width": 160, "height": 60 });
+            (run(&mut h, "diagram.place", place), class)
+        });
+        let g = run(&mut h, "uml.generalization.add", json!({ "specific": below.1, "general": top.1 }));
+        let line = run(&mut h, "diagram.connect", json!({ "diagram": ids["diagram"], "element": g, "source": below.0, "target": top.0 }));
+        let obj = |h: &Harness<'static, Shell>, id: &str| h.state().session.as_ref().unwrap().doc().by_uuid(archforge_mof::Uuid::parse(id).unwrap());
+        let drawn = |h: &Harness<'static, Shell>| {
+            let st = h.state().session.as_ref().unwrap().doc();
+            obj(h, &ids["value"]).is_some_and(|v| archforge_uml::slot_paths::is_drawn(st, obj(h, &ids["diagram"]).unwrap(), v))
+        };
+        let path = {
+            let st = h.state().session.as_ref().unwrap().doc();
+            let [d, v] = ["diagram", "value"].map(|name| obj(&h, &ids[name]).unwrap());
+            st.uuid(archforge_diagram::commands::edges_showing(st, d, v)[0]).unwrap().to_string()
+        };
+        let select = json!({ "ids": [&g, if by_its_line { &path } else { &ids["value"] }] });
+        h.state_mut().session.as_mut().unwrap().execute("view.select", &select).unwrap();
+        h.run();
+        let at = point_on_edge(&h, archforge_mof::Uuid::parse(&line).unwrap());
+        right_click(&mut h, at);
+        press(&mut h, "workspace.canvas.contextMenu.delete");
+        assert_eq!((obj(&h, &g).is_some(), drawn(&h), notice(&h)), (false, true, None), "by its line: {by_its_line}");
+        let said = h.state().canvas.toast.as_ref().map(|t| t.text.clone());
+        assert_eq!(said.as_deref(), Some("Generalization removed"), "what went, and no more");
+    }
+}
+
 /// Delete, Shift held or not, pressed three times or held so that the key repeats, with a path alone
 /// selected, takes the path off in one undo step and does nothing more: nothing is selected for the next
 /// press, so don's card and its other lines stay on the diagram, don stays in the model and no dialog asks

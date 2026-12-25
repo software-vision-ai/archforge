@@ -67,7 +67,9 @@ the Diagrams explorer. The diagram holds notes; it shows no element of the model
   matter. Asking changes nothing: a list an agent reads page by page goes on after it.
 - UC-15: a key or a menu of a diagram acts on what is selected on that diagram. What an agent selected
   that only another diagram shows stays, and so does a generalization set whose label the diagram no longer
-  draws. A note's link selected with a line keeps nothing from being deleted, and stays.
+  draws. Delete in the menu of a generalization's line takes the line also when a note, a note's link or a
+  slot's path is selected with it, and leaves these. Generalizations selected with a note form no set: the
+  key, the menu and Properties refuse it with the same reason. A note's link makes no difference to them.
 - UC-16: a question longer than the window scrolls, by the wheel and by Page Up and Page Down, with its
   title and its buttons in sight. Every question starts at its first line, wherever the last one was left,
   and so does one that is asked again because it says something else by now.
@@ -166,7 +168,9 @@ package.
   select both generalizations with `$V exec view.select '{"ids":[<first>,<second>]}'` and press Delete: the
   first goes, `$V exec document.inspect '{}'` still has the second. Add a note with a link to a card
   (`diagram.note`, `diagram.link-note`), select the other generalization on its diagram and the link with
-  Shift, right-click the line and take Delete: the line goes, the link stays.
+  Shift, right-click the line and take Delete: the line goes, the link stays. Undo, select the line and
+  the note, and press Ctrl+Alt+G: no set is made, and the canvas says why. The line's menu and Properties
+  show the set actions disabled, with the same reason.
 - A long question (UC-16): in a small window (on Linux `launch --size 900x420`), with two dozen use case
   diagrams with long names of one class, select the class in Models and press Delete: Page Down and the
   wheel bring the last line up, and `workspace.explorer.delete.confirm` stays where it is. Cancel there
