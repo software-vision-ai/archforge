@@ -611,3 +611,74 @@ fn a_double_click_on_a_card_half_in_view_goes_on_with_it() {
         assert!(card.top() >= 0.0 && card.bottom() <= buttons, "{kind}: {card:?}, the buttons at {buttons}");
     }
 }
+
+/// Every way into the dialog and out of it with the keys alone, for a kind with types and one
+/// without: Enter or Space on a `+` opens it at its cards, however long it is held; Tab goes round
+/// the dialog on every step, over the open menu of what the diagram is of too, and never to the
+/// window behind; Undo, Redo and Delete change nothing meanwhile; Escape gives the `+` the keyboard
+/// back.
+#[test]
+fn the_keys_open_walk_and_leave_the_dialog_without_the_window_behind() {
+    use crate::diagrams::{Field, Step};
+    let at = |h: &Harness<'static, Shell>| h.state().diagrams.new.as_ref().map(|n| (n.step, n.menu));
+    // Tab more often than a step has controls, so round it: every control reached is the dialog's.
+    let round = |h: &mut Harness<'static, Shell>, from: &str, want: &[&str]| {
+        focus(h, from);
+        let mut reached = Vec::new();
+        for _ in 0..12 {
+            key(h, egui::Key::Tab, egui::Modifiers::NONE);
+            let on = h.ctx.memory(|m| m.focused());
+            let ids: Vec<String> = h.state().widgets().iter().map(|w| w.id.clone()).collect();
+            let id = ids.into_iter().find(|id| Some(crate::widgets::egui_id(id)) == on);
+            reached.push(id.unwrap_or_else(|| format!("no control: {on:?}")));
+        }
+        for want in want {
+            assert!(reached.iter().any(|r| r == want), "{want} in {reached:?}");
+        }
+        assert!(reached.iter().all(|r| r.starts_with("workspace.new-diagram.")), "{reached:?}");
+    };
+    for (kinds, typed) in [(OUTLINE_THEN_SKETCH, false), (SKETCH_THEN_OUTLINE, true)] {
+        for by in [egui::Key::Enter, egui::Key::Space] {
+            let mut h = with_packages(ThemeKind::Light, kinds, &["Sales", "Billing"]);
+            let before = made(&h);
+            focus(&mut h, "workspace.tabs.add");
+            let press = |pressed, repeat| egui::Event::Key { key: by, physical_key: None, pressed, repeat, modifiers: egui::Modifiers::NONE };
+            h.input_mut().events.push(press(true, false));
+            h.step();
+            for _ in 0..4 {
+                h.input_mut().events.push(press(true, true));
+                h.step();
+            }
+            h.input_mut().events.push(press(false, false));
+            h.run();
+            assert_eq!(at(&h), Some((Step::Kind, None)), "{by:?}: at the cards");
+            let id = |name: &str| format!("workspace.new-diagram.{name}");
+            round(&mut h, &id("cancel"), &[&id("continue"), &id("cancel")]);
+            click_id(&mut h, &id("continue"));
+            if typed {
+                assert_eq!(at(&h), Some((Step::Type, None)));
+                round(&mut h, &id("cancel"), &[&id("back"), &id("continue"), &id("cancel")]);
+                click_id(&mut h, &id("continue"));
+            }
+            let fields = [id("name"), id("schema"), id("back"), id("create"), id("cancel")];
+            let fields: Vec<&str> = fields.iter().map(String::as_str).collect();
+            round(&mut h, &id("name"), &fields);
+            focus(&mut h, &id("schema"));
+            key(&mut h, by, egui::Modifiers::NONE);
+            assert_eq!(at(&h), Some((Step::Details, Some(Field::Owner))));
+            let rows = [id("schema.0"), id("schema.1")];
+            round(&mut h, &id("schema"), &[fields[1], &rows[0], &rows[1]]);
+            key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+            assert_eq!(at(&h), Some((Step::Details, None)), "Escape closes the menu alone");
+            for (press, held) in
+                [(egui::Key::Z, egui::Modifiers::COMMAND), (egui::Key::Y, egui::Modifiers::COMMAND), (egui::Key::Delete, egui::Modifiers::NONE)]
+            {
+                key(&mut h, press, held);
+                assert_eq!((made(&h), at(&h)), (before.clone(), Some((Step::Details, None))), "{press:?}");
+            }
+            key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+            assert_eq!((made(&h), at(&h)), (before, None), "{by:?}: left without a trace");
+            assert!(has_keyboard(&h, "workspace.tabs.add"), "{by:?}: the keyboard is back at the button");
+        }
+    }
+}
