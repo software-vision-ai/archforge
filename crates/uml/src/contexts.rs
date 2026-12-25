@@ -36,6 +36,13 @@ pub const KINDS: [(ClassId, &str); 10] = [
     (STATE_MACHINE, "state machine"),
 ];
 
+/// What a use case diagram is of, for an agent to read: `a package, a model, …, an interaction or a
+/// state machine`. The refusal, the agents' instructions and the manual say the same words.
+pub fn kinds_said() -> String {
+    let words: Vec<String> = KINDS.iter().map(|(_, word)| with_article(word)).collect();
+    words.split_last().map(|(last, first)| format!("{} or {last}", first.join(", "))).unwrap_or_default()
+}
+
 /// Whether an element of `class` may be a use case diagram's context, as far as its metaclass says:
 /// one of [`KINDS`], never one that merely specializes it, as a profile does a package.
 pub fn takes(class: ClassId) -> bool {
@@ -75,8 +82,6 @@ pub fn problem(store: &Store, o: Obj) -> Option<String> {
     if is_context(store, o) {
         return None;
     }
-    let words: Vec<String> = KINDS.iter().map(|(_, word)| with_article(word)).collect();
-    let kinds = words.split_last().map(|(last, first)| format!("{} or {last}", first.join(", "))).unwrap_or_default();
     let why = crate::profiles::library_problem(store, o).or_else(|| crate::templates::parameter_element_problem(store, o)).unwrap_or_else(|| {
         let name = Some(name_of(store, o)).filter(|n| !n.trim().is_empty()).or_else(|| uuid_of(store, o).ok()).unwrap_or_default();
         match store.class_of(o) {
@@ -84,7 +89,7 @@ pub fn problem(store: &Store, o: Obj) -> Option<String> {
             _ => format!("{name} is no element of the model's own"),
         }
     });
-    Some(format!("a UML use case diagram is of {kinds} of the model; {why}"))
+    Some(format!("a UML use case diagram is of {} of the model; {why}", kinds_said()))
 }
 
 /// What `o`, of `class`, is in a sentence: the word refusals have for it, else its metaclass's name in
@@ -146,12 +151,12 @@ pub fn nearest(store: &Store, o: Obj) -> Option<Obj> {
     None
 }
 
-/// The UML use case diagrams that go when `o` is removed: those of `o` and of everything it takes
-/// along, as `element.remove` removes them. A package inside another hands its own up instead
-/// ([`crate::commands::diagrams_handed_up`]), so none goes with it.
-pub fn diagrams_going(store: &Store, o: Obj) -> Vec<Obj> {
+/// The UML use case diagrams that go when `objs` are removed together, each once: those of `objs` and
+/// of everything they take along, as `element.remove` removes them. A package inside another that stays
+/// hands its own up instead ([`crate::commands::diagrams_handed_up`]), so none goes with it.
+pub fn diagrams_going(store: &Store, objs: &[Obj]) -> Vec<Obj> {
     let use_case = |d: &Obj| store.get(*d, archforge_diagram::diagram::KIND).is_ok_and(|v| v.as_str() == Some(crate::USE_CASE_DIAGRAM));
-    let gone = crate::commands::taken_with(store, o);
+    let gone = crate::commands::taken_with(store, objs);
     let mut out: Vec<Obj> = gone.into_iter().flat_map(|e| archforge_diagram::views_of(store, e).0).filter(use_case).collect();
     out.sort_unstable();
     out

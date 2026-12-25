@@ -10,8 +10,8 @@ use super::*;
 /// A project with an element of every kind a use case diagram may be of, and their ids by name. The
 /// package Services holds the class Desk, with the class Drawer nested in it, an interaction and a state
 /// machine of its own, the class Loan, the association class Booking between the two, the interface
-/// Catalogue, an activity, and the component Kiosk, with a use case in it whose subject it is. A
-/// second Desk is in the package Shop.
+/// Catalogue, an activity, the UML model Branches, and the component Kiosk, with a use case in it whose
+/// subject it is. A second Desk is in the package Shop.
 fn every_kind(schema: &ModelSchema) -> (Session, BTreeMap<&'static str, String>) {
     let mut s = archforge_notations::NOTATIONS.new_project_session("Library", ids(0)).unwrap();
     let mut made = BTreeMap::new();
@@ -38,6 +38,7 @@ fn every_kind(schema: &ModelSchema) -> (Session, BTreeMap<&'static str, String>)
     let kiosk = put(&services, u::package::PACKAGED_ELEMENT, u::COMPONENT, "Kiosk");
     let lend = put(&kiosk, u::component::PACKAGED_ELEMENT, u::USE_CASE, "Lend a book");
     put(&services, u::package::PACKAGED_ELEMENT, u::ACTIVITY, "Sort returns");
+    put(&services, u::package::PACKAGED_ELEMENT, u::MODEL, "Branches");
     put(&desk, u::behaviored_classifier::OWNED_BEHAVIOR, u::INTERACTION, "Greeting");
     let shift = put(&desk, u::behaviored_classifier::OWNED_BEHAVIOR, u::STATE_MACHINE, "Shift");
     // UML asks a state machine for a region.
@@ -71,7 +72,8 @@ fn a_use_case_diagram_of_each_kind_of_element_is_saved_and_opened_again() {
     let path = project.path().to_path_buf();
     project.close().unwrap();
     let (mut s, made) = every_kind(&schema);
-    assert_eq!(made.len(), 10, "{made:?}");
+    let kinds: BTreeSet<_> = made.values().map(|id| s.doc().class_of(s.doc().by_uuid(Uuid::parse(id).unwrap()).unwrap()).unwrap()).collect();
+    assert_eq!(kinds, u::contexts::KINDS.iter().map(|(kind, _)| *kind).collect(), "one of each kind");
     let before = held(&s);
     assert_eq!(before.iter().filter(|(.., subjects)| *subjects == [Uuid::parse(&made["Kiosk"]).unwrap()]).count(), 1);
     let mut drawn = Vec::new();
@@ -88,11 +90,14 @@ fn a_use_case_diagram_of_each_kind_of_element_is_saved_and_opened_again() {
 }
 
 /// Writes the project with an element of every kind into the folder `ARCHFORGE_PREPARED` names, for the
-/// live check, which cannot create all of them in the app.
+/// live check, which cannot create all of them in the app; without that folder there is nothing to write.
 #[test]
 #[ignore = "writes a project to the folder ARCHFORGE_PREPARED names"]
 fn writes_the_prepared_project() {
-    let folder = PathBuf::from(std::env::var_os("ARCHFORGE_PREPARED").expect("ARCHFORGE_PREPARED names a folder"));
+    let Some(folder) = std::env::var_os("ARCHFORGE_PREPARED").map(PathBuf::from) else {
+        println!("ARCHFORGE_PREPARED names no folder, so no project is written");
+        return;
+    };
     let env = Env::new("prepared");
     let schema = schema();
     let project = Project::create(&env.dolt, &env.opts(), &folder, "Library", "test", &timestamp(1_761_670_800)).unwrap();

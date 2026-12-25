@@ -25,6 +25,7 @@ use crate::uml_values::{Field, Typed};
 use crate::ux::{self, Palette, icons, types};
 use archforge_shell_api::cx::Ctx;
 use archforge_shell_api::i18n::{fmt, tr, tr_ctx, trn};
+use archforge_shell_api::menu_filter::{MenuFilter, input_method_at};
 use archforge_shell_api::notation_ui::NotationUi;
 use archforge_shell_api::panels::{FIELD, PAD, ROW, control_cx, run_cx, section_cx};
 
@@ -97,7 +98,7 @@ pub(crate) fn unkept(store: &Store, edit: &ValueEdit) -> bool {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Stereotypes {
     pub value: Option<ValueEdit>,
-    pub filter: String,
+    pub filter: MenuFilter,
     pub refused: Option<(Uuid, String)>,
     /// The element whose section's picker or value menu is open: an association and each of its
     /// ends have a section of their own on one panel.
@@ -725,11 +726,11 @@ pub fn show_values(cx: &mut Ctx, d: Uuid, on: bool) -> Result<(), String> {
 /// reason at the right and the whole one on hover and for screen readers. Typing filters, the arrows
 /// walk the rows that apply, Enter applies, Escape or a press elsewhere closes.
 fn picker(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, anchor: Rect, add_id: &str, element: Obj, element_id: Uuid) {
-    if uml_mut(cx.notation_states).is_some_and(|uml| archforge_shell_api::panels::type_filter(ui, &mut uml.stereotypes.filter)) {
+    if uml_mut(cx.notation_states).is_some_and(|uml| uml.stereotypes.filter.take(ui)) {
         cx.panels.menu_reached = None;
     }
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
-    let filter = uml(cx.notation_states).map(|uml| uml.stereotypes.filter.clone()).unwrap_or_default();
+    let filter = uml(cx.notation_states).map(|uml| uml.stereotypes.filter.text().to_string()).unwrap_or_default();
     let rows = picks(store, element, &filter);
     let heading = fmt(&tr("Apply to {name}"), &[("name", &name(store, element))]);
     let split = rows.iter().position(|r| !r.live && !r.ticked);
@@ -757,10 +758,13 @@ fn picker(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, anchor: Rect, add_id: &str, 
             p.text_muted,
             Some(m.width() - 28.0),
         );
+        let line = Rect::from_min_max(pos2(m.left(), m.top() + 28.0), pos2(m.right(), m.top() + 46.0));
+        let mut end = line.left() + 14.0;
         if !filter.is_empty() {
             let said = fmt(&tr("Filter: {text}"), &[("text", &filter)]);
-            ux::text(&paint, pos2(m.left() + 14.0, m.top() + 30.0), &said, types::CAPTION, p.text_secondary, Some(m.width() - 28.0));
+            end = ux::text(&paint, pos2(end, m.top() + 30.0), &said, types::CAPTION, p.text_secondary, Some(m.width() - 28.0)).right();
         }
+        input_method_at(ui, line, end);
         archforge_shell_api::widgets::record_visible(ui, cx.registry, &format!("{add_id}.menu"), "menu", m);
         let mut reached = cx.panels.menu_reached.as_ref().filter(|(of, _)| of == add_id).map(|(_, i)| *i);
         let (down, up, enter) = ui.input_mut(|i| {
@@ -872,22 +876,24 @@ fn picker(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, anchor: Rect, add_id: &str, 
     }
 }
 
-/// What a stereotype application on `element`, and on what it holds and takes along, says in the
+/// What the stereotype applications on `elements`, and on what they hold and take along, say in the
 /// delete dialog: `«Entity» on Order`, `«Id» on id`, each application once, one on an element with
 /// no name naming its kind as the notations of `uis` name it, as `«Trace» on an association`
 /// (AR-807).
-pub(crate) fn going_along(uis: &[&'static dyn NotationUi], store: &Store, element: Obj) -> Vec<String> {
-    let mut going = vec![element];
-    if store.class_of(element).is_ok_and(archforge_uml::is_classifier) {
-        going.extend(archforge_uml::commands::going_with(store, &[element]));
-    }
+pub(crate) fn going_along(uis: &[&'static dyn NotationUi], store: &Store, elements: &[Obj]) -> Vec<String> {
+    let class = |o: Obj| store.class_of(o).ok();
     // A nested package hands what it holds up to its parent: only its own applications go.
-    let hands_up = store.class_of(element).ok() == Some(archforge_uml::PACKAGE) && archforge_uml::commands::package_of(store, element).is_some();
-    profiles::applications_on(store, &going)
+    let hands_up = |o: Obj| class(o) == Some(archforge_uml::PACKAGE) && archforge_uml::commands::package_of(store, o).is_some();
+    let mut taking: Vec<Obj> = elements.iter().copied().filter(|o| !hands_up(*o)).collect();
+    let classifiers: Vec<Obj> = taking.iter().copied().filter(|o| class(*o).is_some_and(archforge_uml::is_classifier)).collect();
+    taking.extend(archforge_uml::commands::going_with(store, &classifiers));
+    let goes = |e: Obj| elements.contains(&e) || taking.iter().any(|t| *t == e || store.contains(*t, e));
+    let on: Vec<Obj> = elements.iter().chain(&taking).copied().collect();
+    profiles::applications_on(store, &on)
         .into_iter()
         .filter_map(|i| {
             let s = applications::stereotype_of(store, i)?;
-            let e = profiles::element_of(store, i).filter(|e| !hands_up || *e == element)?;
+            let e = profiles::element_of(store, i).filter(|e| goes(*e))?;
             let on = crate::uml_profiles::element_text(uis, &profiles::named(store, e));
             Some(fmt(&tr("«{stereotype}» on {elements}"), &[("stereotype", &name(store, s)), ("elements", &on)]))
         })

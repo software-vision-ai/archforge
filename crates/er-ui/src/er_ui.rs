@@ -67,27 +67,45 @@ fn schemas(store: &Store) -> Vec<Obj> {
     children(store, model, archforge_core::model::MEMBER).into_iter().filter(|o| class(store, *o) == Some(archforge_er::SCHEMA)).collect()
 }
 
-/// What goes with `obj` when it is removed, as the delete dialog says it: the relationships that
-/// reach it, then the keys and the foreign keys the ER cascade takes, a sentence for each there is.
-fn consequences(store: &Store, obj: Obj) -> Vec<String> {
+/// What goes with `objs` when they are removed together, as the delete dialog says it: the
+/// relationships that reach them, then the keys and the foreign keys the ER cascade takes, a sentence for
+/// each there is, none counting what `objs` name or hold themselves.
+fn consequences(store: &Store, objs: &[Obj]) -> Vec<String> {
     let reaching = |e: Obj| {
         store.referrers(e).into_iter().filter(|(_, p)| *p == archforge_er::relationship::FROM || *p == archforge_er::relationship::TO).map(|(r, _)| r)
     };
-    let relationships = match class(store, obj) {
-        Some(c) if c == archforge_er::ENTITY => reaching(obj).collect::<BTreeSet<_>>().len(),
-        Some(c) if c == archforge_er::SCHEMA => {
-            let own: BTreeSet<Obj> = children(store, obj, archforge_er::schema::RELATIONSHIP).into_iter().collect();
-            let reaching: BTreeSet<Obj> = children(store, obj, archforge_er::schema::ENTITY).into_iter().flat_map(reaching).collect();
-            own.union(&reaching).count()
+    let mut relationships: BTreeSet<Obj> = BTreeSet::new();
+    let (mut keys, mut fks) = (BTreeSet::new(), BTreeSet::new());
+    for obj in objs.iter().copied() {
+        match class(store, obj) {
+            Some(c) if c == archforge_er::ENTITY => relationships.extend(reaching(obj)),
+            Some(c) if c == archforge_er::SCHEMA => {
+                relationships.extend(children(store, obj, archforge_er::schema::RELATIONSHIP));
+                relationships.extend(children(store, obj, archforge_er::schema::ENTITY).into_iter().flat_map(reaching));
+            }
+            _ => {}
         }
-        _ => 0,
-    };
-    let (keys, fks) = archforge_er::commands::dependents(store, obj).unwrap_or_default();
+        let (k, f) = archforge_er::commands::dependents(store, obj).unwrap_or_default();
+        keys.extend(k);
+        fks.extend(f);
+    }
+    let beside = |of: BTreeSet<Obj>| of.into_iter().filter(|x| !objs.iter().any(|o| o == x || (objs.len() > 1 && store.contains(*o, *x)))).count();
+    let (relationships, keys, fks) = (beside(relationships), beside(keys), beside(fks));
+    let one = objs.len() == 1;
     let n = |count: usize| u64::try_from(count).unwrap_or(u64::MAX);
     [
-        (relationships > 0).then(|| trn("{n} relationship goes with it.", "{n} relationships go with it.", n(relationships))),
-        (!keys.is_empty()).then(|| trn("{n} key goes with it.", "{n} keys go with it.", n(keys.len()))),
-        (!fks.is_empty()).then(|| trn("{n} foreign key goes with it.", "{n} foreign keys go with it.", n(fks.len()))),
+        (relationships > 0).then(|| match one {
+            true => trn("{n} relationship goes with it.", "{n} relationships go with it.", n(relationships)),
+            false => trn("{n} relationship goes with them.", "{n} relationships go with them.", n(relationships)),
+        }),
+        (keys > 0).then(|| match one {
+            true => trn("{n} key goes with it.", "{n} keys go with it.", n(keys)),
+            false => trn("{n} key goes with them.", "{n} keys go with them.", n(keys)),
+        }),
+        (fks > 0).then(|| match one {
+            true => trn("{n} foreign key goes with it.", "{n} foreign keys go with it.", n(fks)),
+            false => trn("{n} foreign key goes with them.", "{n} foreign keys go with them.", n(fks)),
+        }),
     ]
     .into_iter()
     .flatten()
@@ -232,9 +250,9 @@ impl NotationUi for ErUi {
         }
     }
 
-    /// The relationships, keys and foreign keys that go with `obj`, counted and said.
-    fn consequences(&self, _: &[&'static dyn NotationUi], store: &Store, obj: Obj) -> Vec<String> {
-        consequences(store, obj)
+    /// The relationships, keys and foreign keys that go with `objs`, counted and said.
+    fn consequences(&self, _: &[&'static dyn NotationUi], store: &Store, objs: &[Obj]) -> Vec<String> {
+        consequences(store, objs)
     }
 
     /// Nothing: what goes with an ER element is counted in the dialog before it goes

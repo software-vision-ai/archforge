@@ -5,28 +5,42 @@
 //! A kind whose elements are of several kinds tells them apart
 //! ([`DiagramKind::owner_face`], AR-992): each row shows the
 //! element's icon, its path from the project down, which folds from its front, and its kind's word,
-//! and typing narrows the rows. The field says the name and the word, and the path only where another
-//! element of that kind has that name too. Every other kind lists names alone.
+//! and typing narrows the rows, by whatever a row shows. The field says the name and the word, and the
+//! path only where another element of that kind has that name too. Every other kind lists names alone.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use archforge_engine::Revision;
 use archforge_mof::{Obj, Store, Uuid};
-use archforge_shell_api::panels::{Filtered, Headed, PATH_SEP, menu_held_cx, menu_reach, type_filter};
+use archforge_shell_api::menu_filter::MenuFilter;
+use archforge_shell_api::panels::{Filtered, Headed, PATH_SEP, menu_held_cx, menu_reach};
+use archforge_shell_api::search::starts;
+use craft_i18n::Folded;
 use egui::Rect;
 
-use crate::home_search::Typed;
+use crate::home_search::{Typed, fold};
 use crate::i18n::{fmt, language, tr};
 use crate::kinds::DiagramKind;
+use crate::notation_ui::NotationUi;
 use crate::ux::{self, Icon, Palette, icons, types};
 use crate::widgets::{egui_id, row_name};
 use crate::{Shell, diagrams};
+
+/// An element offered or one holding some, once whatever it holds.
+#[derive(Debug, Clone, PartialEq)]
+struct Step {
+    of: Obj,
+    name: String,
+    /// The place of the one holding it, which comes before it.
+    up: Option<usize>,
+}
 
 /// An element the diagram may be of.
 #[derive(Debug, Clone, PartialEq)]
 struct Offer {
     id: Uuid,
-    name: String,
+    /// Its place among the steps.
+    step: usize,
     /// How it is told apart, for a kind that does.
     face: Option<Face>,
 }
@@ -34,11 +48,13 @@ struct Offer {
 #[derive(Debug, Clone, PartialEq)]
 struct Face {
     icon: &'static Icon,
-    word: String,
-    /// The names from the project down to its own.
-    path: Vec<String>,
+    /// The place of its kind's word.
+    word: usize,
     /// Whether another element of its kind has its name too.
     alike: bool,
+    /// Those holding it that its path calls by their kind too, by their places: where that alone tells
+    /// two whole paths apart.
+    told: Vec<(usize, String)>,
 }
 
 /// The rows the filter leaves: each its element's place among those offered, none for a new one, with
@@ -53,16 +69,23 @@ struct Rows {
 }
 
 /// What the dialog keeps of the elements its diagram may be of: read again only when the model, the
-/// language or the kind is another, and the rows of its list as the filter leaves them.
+/// language or the kind is another, and the rows of its list as the filter leaves them. Every name on
+/// the paths is there once, so a model of ten thousand elements is read, and narrowed by a letter, well
+/// within a frame.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Owners {
     read_for: Option<(Revision, &'static str, &'static str)>,
+    steps: Vec<Step>,
+    /// The kinds' words, each once.
+    words: Vec<String>,
     offers: Vec<Offer>,
+    /// The names of `steps` as what is typed is looked for in them; read once the list opens.
+    folded: Vec<Folded>,
     /// The words for a new one.
     new: String,
     /// Whether the kind tells its elements apart, and so its list is typed into.
     told_apart: bool,
-    filter: String,
+    filter: MenuFilter,
     rows: Rows,
 }
 
@@ -82,65 +105,207 @@ impl Shown {
     }
 }
 
-fn named(name: String) -> String {
-    if name.trim().is_empty() { tr("Unnamed") } else { name }
+/// What `o` is called, as Models calls it: its name, else what its notation calls it without one
+/// (an association class by its ends, `Desk → Loan`).
+fn named(uis: &[&'static dyn NotationUi], store: &Store, o: Obj) -> String {
+    let name = archforge_core::name_of(store, o);
+    if !name.trim().is_empty() {
+        return name;
+    }
+    crate::notation_ui::of(uis, store, o).and_then(|ui| ui.unnamed(store, o)).unwrap_or_else(|| tr("Unnamed"))
+}
+
+/// The place of `o` among `steps`, and those of the elements holding it, up to the one under the model:
+/// each added once, called as the notations `uis` call it.
+fn step_of(steps: &mut Vec<Step>, places: &mut HashMap<Obj, usize>, uis: &[&'static dyn NotationUi], store: &Store, o: Obj) -> Option<usize> {
+    let added: Vec<Obj> = diagrams::path_up(store, o).take_while(|x| !places.contains_key(x)).collect();
+    let mut up = added.last().map_or(Some(o), |top| store.container(*top).ok().flatten().map(|(c, _)| c)).and_then(|c| places.get(&c).copied());
+    for of in added.into_iter().rev() {
+        places.insert(of, steps.len());
+        steps.push(Step { of, name: named(uis, store, of), up });
+        up = steps.len().checked_sub(1);
+    }
+    up
 }
 
 impl Owners {
     /// Reads the elements a diagram of `kind` may be of, when they were not read for the model at
-    /// `revision` in the language in use.
-    pub(crate) fn read(&mut self, store: &Store, revision: Revision, kind: &dyn DiagramKind) {
+    /// `revision` in the language in use, called as the notations `uis` call them.
+    pub(crate) fn read(&mut self, uis: &[&'static dyn NotationUi], store: &Store, revision: Revision, kind: &dyn DiagramKind) {
         let read_for = Some((revision, language(), kind.kind()));
         if self.read_for == read_for {
             return;
         }
-        let face = kind.owner_face();
-        let offer = |o: Obj| {
-            let face = face.map(|face| {
+        let filter = std::mem::take(&mut self.filter);
+        *self = Owners { read_for, filter, new: kind.new_owner_in(store), told_apart: kind.owner_face().is_some(), ..Owners::default() };
+        let (mut places, mut words) = (HashMap::new(), HashMap::new());
+        for o in kind.owners(store) {
+            let Ok(id) = store.uuid(o) else { continue };
+            let Some(step) = (match kind.owner_face() {
+                Some(_) => step_of(&mut self.steps, &mut places, uis, store, o),
+                None => {
+                    self.steps.push(Step { of: o, name: named(uis, store, o), up: None });
+                    self.steps.len().checked_sub(1)
+                }
+            }) else {
+                continue;
+            };
+            let face = kind.owner_face().map(|face| {
                 let shown = face(store, o);
-                Face { icon: shown.icon, word: shown.word, path: diagrams::path_names(store, o).into_iter().map(named).collect(), alike: false }
+                let word = *words.entry(shown.word).or_insert_with_key(|word: &String| {
+                    self.words.push(word.clone());
+                    self.words.len().saturating_sub(1)
+                });
+                Face { icon: shown.icon, word, alike: false, told: Vec::new() }
             });
-            Some(Offer { id: store.uuid(o).ok()?, name: named(archforge_core::name_of(store, o)), face })
-        };
-        self.offers = kind.owners(store).into_iter().filter_map(offer).collect();
-        let mut same: HashMap<(String, String), usize> = HashMap::new();
-        let key = |o: &Offer| o.face.as_ref().map(|f| (archforge_mof::name_key(&o.name), f.word.clone()));
-        for key in self.offers.iter().filter_map(key) {
-            *same.entry(key).or_default() += 1;
+            self.offers.push(Offer { id, step, face });
         }
-        for offer in &mut self.offers {
-            let twice = key(offer).is_some_and(|k| same.get(&k).is_some_and(|n| *n > 1));
-            if let Some(face) = &mut offer.face {
-                face.alike = twice;
-            }
+        if let Some(face) = kind.owner_face() {
+            self.find_names_alike();
+            self.tell_holders_apart(|o| face(store, o).word);
         }
-        (self.new, self.told_apart, self.read_for) = (kind.new_owner_in(store), face.is_some(), read_for);
         self.narrow();
     }
 
-    /// The rows the filter leaves: each word typed is in an element's path or in its kind's word. The
-    /// name every path begins with, the project's, tells none apart, and is looked for in its own row
-    /// alone.
+    /// Finds the elements whose name another one of their kind has too.
+    fn find_names_alike(&mut self) {
+        let steps = &self.steps;
+        let key = |o: &Offer| Some((archforge_mof::name_key(&steps.get(o.step)?.name), o.face.as_ref()?.word));
+        let keys: Vec<_> = self.offers.iter().map(key).collect();
+        let mut same: HashMap<_, usize> = HashMap::new();
+        for key in keys.iter().flatten() {
+            *same.entry(key).or_default() += 1;
+        }
+        for (offer, key) in self.offers.iter_mut().zip(&keys) {
+            if let (Some(face), Some(key)) = (&mut offer.face, key) {
+                face.alike = same.get(key).is_some_and(|n| *n > 1);
+            }
+        }
+    }
+
+    /// Has two paths that read alike, of elements of one kind, say the kind of their holders where those
+    /// are of different kinds, as `kind_of` says it: a package and a class `Rooms` side by side, each
+    /// with a class `Chair`.
+    fn tell_holders_apart(&mut self, kind_of: impl Fn(Obj) -> String) {
+        // For each step the first one whose whole path reads the same.
+        let mut first: Vec<usize> = Vec::with_capacity(self.steps.len());
+        let mut read: HashMap<(Option<usize>, &str), usize> = HashMap::new();
+        for (i, step) in self.steps.iter().enumerate() {
+            let up = step.up.and_then(|up| first.get(up)).copied();
+            first.push(*read.entry((up, &step.name)).or_insert(i));
+        }
+        let twice: HashSet<usize> = first.iter().enumerate().filter(|(i, first)| i != *first).map(|(_, first)| *first).collect();
+        let mut alike: HashMap<(usize, usize), Vec<usize>> = HashMap::new();
+        for (i, offer) in self.offers.iter().enumerate() {
+            if let (Some(reads), Some(face)) = (first.get(offer.step).filter(|f| twice.contains(f)), &offer.face) {
+                alike.entry((*reads, face.word)).or_default().push(i);
+            }
+        }
+        let mut told: Vec<(usize, Vec<(usize, String)>)> = Vec::new();
+        for same in alike.into_values().filter(|same| same.len() > 1) {
+            let paths: Vec<Vec<(usize, &Step, String)>> = (same.iter().filter_map(|i| self.offers.get(*i)))
+                .map(|offer| self.path_up(offer).map(|(i, step)| (i, step, kind_of(step.of))).collect())
+                .collect();
+            // Of each place on the paths, whether the elements there are of different kinds.
+            let one = paths.first().map(Vec::as_slice).unwrap_or_default();
+            let differ: Vec<bool> = (one.iter().enumerate())
+                .map(|(at, (.., kind))| paths.iter().any(|path| path.get(at).is_some_and(|(.., theirs)| theirs != kind)))
+                .collect();
+            for (i, path) in same.iter().zip(&paths) {
+                let holders = path.iter().enumerate().filter(|(at, _)| differ.get(*at).copied().unwrap_or_default());
+                let said = |(_, (step, of, kind)): (usize, &(usize, &Step, String))| {
+                    (*step, fmt(&tr("{name} ({kind})"), &[("name", of.name.as_str()), ("kind", kind)]))
+                };
+                told.push((*i, holders.map(said).collect()));
+            }
+        }
+        for (i, told) in told {
+            if let Some(face) = self.offers.get_mut(i).and_then(|o| o.face.as_mut()) {
+                face.told = told;
+            }
+        }
+    }
+
+    /// `offer`'s step and those of the elements holding it, from its own up, each with its place.
+    fn path_up<'a>(&'a self, offer: &Offer) -> impl Iterator<Item = (usize, &'a Step)> {
+        let at = |i: Option<usize>| i.and_then(|i| Some((i, self.steps.get(i)?)));
+        std::iter::successors(at(Some(offer.step)), move |(_, step)| at(step.up))
+    }
+
+    /// What the elements from the project down to `offer`'s own are called, a holder with its kind where
+    /// that alone tells two whole paths apart.
+    fn path(&self, offer: &Offer) -> Vec<String> {
+        let told = |i: usize| offer.face.as_ref()?.told.iter().find(|(step, _)| *step == i).map(|(_, said)| said.clone());
+        let mut path: Vec<String> = self.path_up(offer).map(|(i, step)| told(i).unwrap_or_else(|| step.name.clone())).collect();
+        path.reverse();
+        path
+    }
+
+    fn name(&self, offer: &Offer) -> &str {
+        self.steps.get(offer.step).map_or("", |step| step.name.as_str())
+    }
+
+    fn word(&self, face: &Face) -> &str {
+        self.words.get(face.word).map_or("", String::as_str)
+    }
+
+    /// The names on the paths, as what is typed is looked for in them.
+    fn fold_names(&mut self) {
+        if self.told_apart && self.folded.is_empty() {
+            self.folded = self.steps.iter().map(|step| fold(&step.name)).collect();
+        }
+    }
+
+    /// The places of the elements `wanted` finds: each word typed is in a name on the element's path or in
+    /// its kind's word. The one name every path begins with, the project's, tells none apart: on its own
+    /// it finds the project's row alone.
+    fn found(&self, wanted: &Typed) -> Vec<usize> {
+        let mut tops = self.steps.iter().enumerate().filter(|(_, step)| step.up.is_none()).map(|(i, _)| i);
+        let top = tops.next().filter(|_| tops.next().is_none());
+        let words: Vec<Folded> = self.words.iter().map(|word| fold(word)).collect();
+        // Of each element, whether every word is found, and whether some is past the project's name.
+        let mut found = vec![(true, false); self.offers.len()];
+        for word in wanted.each() {
+            let holds = |text: &Folded| starts(text, word).next().is_some();
+            let in_top = top.and_then(|top| self.folded.get(top)).is_some_and(holds);
+            let in_words: Vec<bool> = words.iter().map(holds).collect();
+            // Of each step, whether its name or one above it has the word, past the project's.
+            let mut on_path: Vec<bool> = Vec::with_capacity(self.steps.len());
+            for (i, (step, name)) in self.steps.iter().zip(&self.folded).enumerate() {
+                let above = step.up.and_then(|up| on_path.get(up)).copied().unwrap_or_default();
+                on_path.push(above || (Some(i) != top && holds(name)));
+            }
+            for (offer, (all, past)) in self.offers.iter().zip(&mut found) {
+                let in_face =
+                    |face: &Face| in_words.get(face.word).copied().unwrap_or_default() || face.told.iter().any(|(_, said)| holds(&fold(said)));
+                let here = on_path.get(offer.step).copied().unwrap_or_default() || offer.face.as_ref().is_some_and(in_face);
+                *all &= here || in_top;
+                *past |= here;
+            }
+        }
+        let answers = |(i, (offer, (all, past))): (usize, (&Offer, &(bool, bool)))| (*all && (*past || Some(offer.step) == top)).then_some(i);
+        self.offers.iter().zip(&found).enumerate().filter_map(answers).collect()
+    }
+
+    /// The rows the filter leaves ([`Owners::found`]), the signs between the names as a row shows them
+    /// aside, and a new one last where the words for it have what is typed.
     fn narrow(&mut self) {
-        let wanted = Typed::words(&self.filter);
-        let firsts = || self.offers.iter().filter_map(|o| o.face.as_ref()?.path.first());
-        let one_top = firsts().all(|name| Some(name) == firsts().next());
-        let answers = |o: &Offer| {
-            let Some(face) = &o.face else { return true };
-            let below = if one_top && face.path.len() > 1 { face.path.get(1..).unwrap_or_default() } else { &face.path };
-            wanted.in_any(&[&below.join(PATH_SEP), &face.word])
+        let wanted = Typed::words(&self.filter.text().replace(['›', '·'], " "));
+        let left = if wanted.is_empty() {
+            (0..self.offers.len()).collect()
+        } else {
+            self.fold_names();
+            self.found(&wanted)
         };
-        let left = self.offers.iter().enumerate().filter(|(_, o)| answers(o)).map(|(i, _)| Some(i));
-        let of: Vec<Option<usize>> = left.chain(wanted.in_any(&[&self.new]).then_some(None)).collect();
+        let of: Vec<Option<usize>> = left.into_iter().map(Some).chain(wanted.in_any(&[&self.new]).then_some(None)).collect();
         let mut rows = Rows::default();
         for offer in of.iter().map(|i| i.and_then(|i| self.offers.get(i))) {
             let face = offer.and_then(|o| o.face.as_ref());
-            let parts = face.map(|f| f.path.clone()).unwrap_or_default();
-            let name = offer.map_or(&self.new, |o| &o.name);
-            rows.items.push(if parts.is_empty() { name.clone() } else { parts.join(PATH_SEP) });
+            let parts = offer.filter(|_| face.is_some()).map(|o| self.path(o)).unwrap_or_default();
+            rows.items.push(if parts.is_empty() { offer.map_or(self.new.as_str(), |o| self.name(o)).to_string() } else { parts.join(PATH_SEP) });
             rows.parts.push(parts);
             if self.told_apart {
-                rows.words.push(face.map(|f| f.word.clone()).unwrap_or_default());
+                rows.words.push(face.map(|f| self.word(f).to_string()).unwrap_or_default());
                 rows.icons.push(face.map_or(&icons::PLUS, |f| f.icon));
             }
         }
@@ -157,21 +322,26 @@ impl Owners {
         let Some(offer) = chosen.and_then(|id| self.offers.iter().find(|o| o.id == id)) else {
             return Shown { name: self.new.clone(), word: String::new(), holders: Vec::new(), whole: None };
         };
-        let face = offer.face.as_ref();
-        let holders = face.filter(|f| f.alike).and_then(|f| f.path.split_last()).map(|(_, holders)| holders.to_vec());
+        let (face, mut path) = (offer.face.as_ref(), self.path(offer));
+        let whole = face.map(|f| row_name([path.join(PATH_SEP).as_str(), self.word(f)]));
+        path.pop();
         Shown {
-            name: offer.name.clone(),
-            word: face.map(|f| f.word.clone()).unwrap_or_default(),
-            holders: holders.unwrap_or_default(),
-            whole: face.map(|f| row_name([f.path.join(PATH_SEP).as_str(), &f.word])),
+            name: self.name(offer).to_string(),
+            word: face.map(|f| self.word(f).to_string()).unwrap_or_default(),
+            holders: if face.is_some_and(|f| f.alike) { path } else { Vec::new() },
+            whole,
         }
     }
 
     /// Readies the list for the frame it opens in, at the element `chosen`. The key that opened it
     /// picks nothing from it.
     pub(crate) fn open(&mut self, shell: &mut Shell, ui: &egui::Ui, id: &str, chosen: Option<Uuid>) {
-        self.filter.clear();
-        self.narrow();
+        if !self.filter.is_empty() {
+            self.filter.clear();
+            self.narrow();
+        }
+        // Here, and not with the first letter typed, which has the rows to narrow too.
+        self.fold_names();
         // What it numbered when it was last open says nothing of its rows now.
         shell.panels.menu_ordinals = None;
         menu_reach(&mut shell.panels, id, self.row_of(chosen));
@@ -184,10 +354,7 @@ impl Owners {
     /// letter is, and what is typed reaches the first row left.
     pub(crate) fn take_keys(&mut self, shell: &mut Shell, ui: &egui::Ui, id: &str, chosen: Option<Uuid>, by: Option<isize>) {
         if self.told_apart {
-            if type_filter(ui, &mut self.filter) {
-                if self.filter.trim().is_empty() {
-                    self.filter.clear();
-                }
+            if self.filter.take(ui) {
                 self.narrow();
                 let first = if self.filter.is_empty() { self.row_of(chosen) } else { Some(0).filter(|_| !self.rows.of.is_empty()) };
                 menu_reach(&mut shell.panels, id, first);
@@ -220,7 +387,7 @@ impl Owners {
         let line = match (self.told_apart, typed) {
             (false, _) => String::new(),
             (true, false) => tr("Type to filter"),
-            (true, true) => fmt(&tr("Filter: {text}"), &[("text", &self.filter)]),
+            (true, true) => fmt(&tr("Filter: {text}"), &[("text", self.filter.text())]),
         };
         let menu = Filtered {
             line: &line,

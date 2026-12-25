@@ -228,10 +228,15 @@ pub(crate) fn slot_words(store: &Store, s: Obj) -> Words {
     }
 }
 
-/// What goes with the object `o` that the delete dialog says: its slots, counted.
-pub(crate) fn slots_going(store: &Store, o: Obj) -> Option<String> {
-    let n = objects::slots(store, o).len();
-    (n > 0).then(|| trn("{n} slot goes with it.", "{n} slots go with it.", u64::try_from(n).unwrap_or(u64::MAX)))
+/// What goes with `objects` that the delete dialog says: their slots, counted; `one` when a single
+/// element goes, which is what the slot goes with.
+pub(crate) fn slots_going(store: &Store, objects: &[Obj], one: bool) -> Option<String> {
+    let n = objects.iter().map(|o| objects::slots(store, *o).len()).sum::<usize>();
+    let count = u64::try_from(n).unwrap_or(u64::MAX);
+    (n > 0).then(|| match one {
+        true => trn("{n} slot goes with it.", "{n} slots go with it.", count),
+        false => trn("{n} slot goes with them.", "{n} slots go with them.", count),
+    })
 }
 
 /// Why a slot is not removed from Models: it goes with its object, or when its attribute is cleared,

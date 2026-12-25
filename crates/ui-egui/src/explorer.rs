@@ -19,7 +19,7 @@ use archforge_mof::{Obj, Store, Uuid, Value};
 use egui::{Rect, Sense, Stroke, StrokeKind, Vec2, pos2, vec2};
 use serde_json::json;
 
-pub use archforge_shell_api::explorer::{Delete, fresh_name};
+pub use archforge_shell_api::explorer::{Delete, HandsTo, fresh_name};
 pub use archforge_shell_api::notation_ui::Row;
 pub(crate) use archforge_shell_api::notation_ui::Tree;
 
@@ -477,10 +477,9 @@ fn renames(shell: &Shell, obj: Obj) -> bool {
 }
 
 /// Removes the selection: at once when nothing else goes with it and no diagram shows it, else
-/// after the dialog, which counts the diagrams that show it as the canvas's Delete from the model
-/// does ([`crate::editing::diagrams_showing`]). An element that hands what it holds up goes at once
-/// when nothing goes with it, its toast saying where and counting what moved and went
-/// (`handed_up_text`).
+/// after the dialog, which asks what the canvas's Delete from the model asks ([`Delete::of`]). An
+/// element that hands what it holds up goes at once when nothing goes with it, its toast saying where
+/// and counting what moved and went ([`carry_out`]).
 pub fn remove_selection(shell: &mut Shell) {
     if shell.looking_only() {
         return;
@@ -493,7 +492,6 @@ pub fn remove_selection(shell: &mut Shell) {
         // A skill is removed from the Skills tab (slice W3), not from the tree.
         return;
     }
-    let Some(id) = uuid_of(store, obj) else { return };
     let ui = crate::notation_ui::of(shell.notation_uis, store, obj);
     // What its notation keeps (an element that holds what the notation itself needs) is said, not
     // removed.
@@ -501,55 +499,54 @@ pub fn remove_selection(shell: &mut Shell) {
         refuse(shell, why);
         return;
     }
-    // What goes with it, as its notation says it: removing it is never silent (AR-135).
-    let consequences = ui.map(|u| u.consequences(shell.notation_uis, store, obj)).unwrap_or_default();
-    // What it holds moves up to its parent (an element nested in another): no dialog, the toast
-    // says where; the dialog when anything would go with it.
-    if let Some(parent) = ui.and_then(|u| u.hands_up(store, obj)).filter(|_| consequences.is_empty()) {
-        let (name, to) = (crate::notation_ui::label(shell.notation_uis, store, obj), name_of(store, parent));
-        let held = ui.is_some_and(|u| u.has_children(store, obj));
-        let removal = crate::notation_ui::before_removal(shell.notation_uis, store, &[obj]);
-        match run(shell, "element.remove", json!({ "ids": [id.to_string()] })) {
-            Ok(answer) => {
-                handed_up_toast(shell, handed_up_text(&name, &to, held, &answer));
-                crate::notation_ui::say_after(shell, removal.after, &name);
-            }
-            Err(e) => refuse(shell, e),
-        }
-        return;
+    let asked = Delete::of(shell.notation_uis, store, &[obj], Vec::new());
+    // What goes with it, as its notation says it: removing it is never silent (AR-135). What it holds
+    // may move up to its parent instead (an element nested in another): then the toast says where.
+    let moves = !asked.hands_to.is_empty();
+    let alone = asked.diagrams == 0 && !ui.is_some_and(|u| u.has_children(store, obj));
+    if asked.consequences.is_empty() && (moves || alone) {
+        carry_out(shell, &asked);
+    } else {
+        shell.explorer.delete = Some(asked);
     }
-    let has_children = ui.is_some_and(|u| u.has_children(store, obj));
-    // The diagrams that show it, counted as the canvas counts them (AR-187).
-    let diagrams = crate::editing::diagrams_showing(store, obj);
-    if consequences.is_empty() && diagrams == 0 && !has_children {
-        let lead = fmt(&tr("{name} deleted"), &[("name", &crate::notation_ui::label(shell.notation_uis, store, obj))]);
-        let removal = crate::notation_ui::before_removal(shell.notation_uis, store, &[obj]);
-        match run(shell, "element.remove", json!({ "ids": [id.to_string()] })) {
-            Ok(_) => crate::notation_ui::say_after(shell, removal.after, &lead),
-            Err(e) => refuse(shell, e),
-        }
-        return;
-    }
-    let hands_to = ui.and_then(|u| u.hands_up(store, obj)).map(|p| (name_of(store, p), has_children));
-    shell.explorer.delete = Some(Delete {
-        ids: vec![id],
-        // Named as the canvas names it, an unnamed line's element by its ends (AR-216).
-        name: crate::notation_ui::label(shell.notation_uis, store, obj),
-        consequences,
-        diagrams,
-        node: None,
-        hands_to,
-        handed_up: crate::notation_ui::before_removal(shell.notation_uis, store, &[obj]).handed_up,
-    });
 }
 
-/// The toast once `name` was removed and its notation handed what it held up to `parent`: that it
-/// went, and where what it held went when it `held` anything, then how many diagrams moved there
+/// Removes what `d` names from the model, as one undo step. One element is said to be gone where the
+/// removal changed something else, or where what it held moved up; several always are, counted, with
+/// what of the notation's own went with them, as nothing on screen shows how many they were.
+fn carry_out(shell: &mut Shell, d: &Delete) {
+    let Some(store) = shell.session.as_ref().map(|s| s.doc()) else { return };
+    let objs: Vec<Obj> = d.ids.iter().filter_map(|i| store.by_uuid(*i)).collect();
+    let removal = crate::notation_ui::before_removal(shell.notation_uis, store, &objs);
+    let ui = objs.first().and_then(|o| crate::notation_ui::of(shell.notation_uis, store, *o));
+    let ids: Vec<String> = d.ids.iter().map(Uuid::to_string).collect();
+    let answer = match run(shell, "element.remove", json!({ "ids": ids })) {
+        Ok(answer) => answer,
+        Err(e) => return refuse(shell, e),
+    };
+    let lead = match (d.ids.as_slice(), d.hands_to.first()) {
+        ([_], None) => fmt(&tr("{name} deleted"), &[("name", &d.name)]),
+        ([_], Some(moved)) => {
+            removal_toast(shell, handed_up_text(&d.name, moved, &answer));
+            d.name.clone()
+        }
+        _ => {
+            let what = fmt(&tr("{what} removed"), &[("what", &d.name)]);
+            removal_toast(shell, ui.map_or(what, |ui| ui.removed_text(&d.name, &removal)));
+            d.name.clone()
+        }
+    };
+    crate::notation_ui::say_after(shell, removal.after, &lead);
+}
+
+/// The toast once `name` was removed and its notation handed what it held up, as `moved` says: that
+/// it went, and where what it held went when it held anything, then how many diagrams moved there
 /// and how many relationships went, as `element.remove` counted them in its `answer`
 /// (`moved_diagrams`, `relationships`), each said only when there is one.
-fn handed_up_text(name: &str, parent: &str, held: bool, answer: &serde_json::Value) -> String {
+fn handed_up_text(name: &str, moved: &HandsTo, answer: &serde_json::Value) -> String {
     let count = |key: &str| answer[key].as_u64().unwrap_or_default();
-    let mut said = vec![if held {
+    let parent = moved.to.as_str();
+    let mut said = vec![if moved.held {
         fmt(&tr("{name} removed; what it held moved to {parent}"), &[("name", name), ("parent", parent)])
     } else {
         fmt(&tr("{name} removed"), &[("name", name)])
@@ -565,8 +562,8 @@ fn handed_up_text(name: &str, parent: &str, held: bool, answer: &serde_json::Val
     said.join(" · ")
 }
 
-/// Shows `text`, what a removal that handed what it held up did, as the toast, with Undo.
-fn handed_up_toast(shell: &mut Shell, text: String) {
+/// Shows `text`, what a removal did, as the toast, with Undo.
+fn removal_toast(shell: &mut Shell, text: String) {
     let undo_label = shell.session.as_ref().and_then(|s| s.undo_label().map(str::to_string));
     shell.canvas.toast = Some(crate::canvas::Toast { text, until: shell.frames.saturating_add(300), undo_label });
 }
@@ -1187,7 +1184,7 @@ fn context_menu(shell: &mut Shell, ui: &egui::Ui, p: &Palette) {
     }
     let skill = store.class_of(obj).ok() == Some(archforge_core::SKILL);
     let label = name_of(store, obj);
-    let shown = !skill && crate::editing::diagrams_showing(store, ui_of.and_then(|u| u.shown(store, obj)).unwrap_or(obj)) > 0;
+    let shown = !skill && crate::editing::diagrams_showing(store, &[ui_of.and_then(|u| u.shown(store, obj)).unwrap_or(obj)]) > 0;
     rows.push((
         MenuRow {
             id: "workspace.explorer.contextMenu.rename".into(),
@@ -1441,33 +1438,71 @@ pub(crate) fn delete_dialog(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette) {
     let window = ui.ctx().content_rect();
     let p = *p;
     let title = fmt(&tr("Delete {name} from the model?"), &[("name", &d.name)]);
+    let lines = delete_lines(&d);
     let area = egui::Area::new(widgets::egui_id("workspace.explorer.delete")).role(egui::accesskit::Role::Dialog).accessible_name(title.as_str());
     area.order(egui::Order::Foreground).fixed_pos(window.min).show(ui.ctx(), |ui| {
         ui.set_clip_rect(window);
         let paint = ui.painter().clone();
         paint.rect_filled(window, 0.0, p.scrim);
         widgets::veil(ui, window, widgets::egui_id("workspace.explorer.delete.veil"));
-        delete_dialog_body(shell, ui, &p, &paint, window, (&title, &d));
+        // Said with the question as the dialog opens, so nobody has to go looking for what goes.
+        ui.ctx().accesskit_node_builder(widgets::egui_id("workspace.explorer.delete"), |node| node.set_description(lines.join(" ")));
+        delete_dialog_body(shell, ui, &p, &paint, window, (&title, &lines, &d));
     });
 }
 
-/// The dialog's card in `window`: the question, the diagrams `d`'s element disappears from, what
-/// goes with it, what happens to what it holds and what it hands up, each wrapped as far as the
-/// window has room and else whole in its hover text; then its buttons, which carry the removal out,
-/// or take it off the diagram alone, or close the dialog, as Escape does.
-fn delete_dialog_body(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, paint: &egui::Painter, window: Rect, (title, d): (&str, &Delete)) {
+/// What the dialog says goes with `d`'s elements, a sentence each: the diagrams they disappear from,
+/// what goes with them and, after what happens to what they hold, what they hand up, both as their
+/// notation counts and words them.
+fn delete_lines(d: &Delete) -> Vec<String> {
+    let (diagrams, one) = (d.diagrams as u64, d.ids.len() < 2);
     let mut lines: Vec<String> = Vec::new();
-    if d.diagrams > 0 {
-        lines.push(trn("It disappears from {n} diagram.", "It disappears from {n} diagrams.", d.diagrams as u64));
+    if diagrams > 0 {
+        lines.push(match one {
+            true => trn("It disappears from {n} diagram.", "It disappears from {n} diagrams.", diagrams),
+            false => trn("They disappear from {n} diagram.", "They disappear from {n} diagrams.", diagrams),
+        });
     }
-    // What goes with it, as its notation counts and words it.
     lines.extend(d.consequences.iter().cloned());
-    lines.push(match &d.hands_to {
-        Some((parent, _)) => fmt(&tr("What it holds moves to {parent}."), &[("parent", parent)]),
-        None => tr("What it holds goes with it."),
-    });
-    // What it hands up, as its notation counts and words it.
+    match (one, d.hands_to.first()) {
+        (true, Some(moved)) => lines.push(fmt(&tr("What it holds moves to {parent}."), &[("parent", &moved.to)])),
+        (true, None) => lines.push(tr("What it holds goes with it.")),
+        (false, _) => {
+            // Those that hand up to the same element in one sentence, in the order they were asked about.
+            let mut moved: Vec<(&str, Vec<&str>)> = Vec::new();
+            for h in d.hands_to.iter().filter(|h| h.held) {
+                match moved.iter_mut().find(|(to, _)| *to == h.to) {
+                    Some((_, names)) => names.push(&h.name),
+                    None => moved.push((&h.to, vec![&h.name])),
+                }
+            }
+            for (to, names) in moved {
+                let line = trn("What {names} holds moves to {parent}.", "What {names} hold moves to {parent}.", names.len() as u64);
+                lines.push(fmt(&line, &[("names", &names.join(", ")), ("parent", to)]));
+            }
+            if d.hands_to.is_empty() {
+                lines.push(tr("What they hold goes with them."));
+            } else if d.hands_to.len() < d.ids.len() {
+                lines.push(tr("What the others hold goes with them."));
+            }
+        }
+    }
     lines.extend(d.handed_up.iter().cloned());
+    lines
+}
+
+/// The dialog's card in `window`: the question and its `lines` ([`delete_lines`]), each wrapped as far
+/// as the window has room and else whole in its hover text, and each read by a screen reader as the text
+/// it is; then its buttons, which carry the removal out, or take `d`'s elements off the diagram alone,
+/// or close the dialog, as Escape does.
+fn delete_dialog_body(
+    shell: &mut Shell,
+    ui: &mut egui::Ui,
+    p: &Palette,
+    paint: &egui::Painter,
+    window: Rect,
+    (title, lines, d): (&str, &[String], &Delete),
+) {
     let width = 440.0_f32.min(window.width() - 32.0);
     let laid = |rows: usize| -> Vec<std::sync::Arc<egui::Galley>> {
         lines.iter().map(|line| ux::galley_rows(paint, line, types::UI, p.text_secondary, Some(width - 40.0), rows)).collect()
@@ -1486,17 +1521,16 @@ fn delete_dialog_body(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, paint: 
     let mut y = 58.0;
     for (i, (line, g)) in lines.iter().zip(said).enumerate() {
         let (r, next) = (Rect::from_min_size(at(20.0, y), g.size()), y + tall(&g));
+        let said = widgets::name_text(ui.interact(r, widgets::egui_id(&format!("workspace.explorer.delete.line.{i}")), Sense::hover()), line);
         if g.elided {
-            ui.interact(r, widgets::egui_id(&format!("workspace.explorer.delete.line.{i}")), Sense::hover())
-                .on_hover_text(line)
-                .accessible_name(line);
+            said.on_hover_text(line);
         }
         paint.galley(r.min, g, p.text_secondary.into());
         y = next;
     }
     let mut x = dialog.right() - 20.0;
     let mut buttons = vec![("workspace.explorer.delete.confirm", tr("Delete"), true), ("workspace.explorer.delete.cancel", tr("Cancel"), false)];
-    if d.node.is_some() {
+    if !d.nodes.is_empty() {
         buttons.push(("workspace.explorer.delete.unplace", tr("Remove from this diagram only"), false));
     }
     for (id, label, primary) in buttons {
@@ -1512,27 +1546,9 @@ fn delete_dialog_body(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, paint: 
                 hush(shell);
             }
             if primary {
-                let ids: Vec<String> = d.ids.iter().map(|i| i.to_string()).collect();
-                let removal = shell.session.as_ref().map_or_else(crate::notation_ui::Removal::default, |s| {
-                    let store = s.doc();
-                    let objs: Vec<Obj> = d.ids.iter().filter_map(|i| store.by_uuid(*i)).collect();
-                    crate::notation_ui::before_removal(shell.notation_uis, store, &objs)
-                });
-                match run(shell, "element.remove", json!({ "ids": ids })) {
-                    Ok(answer) => match &d.hands_to {
-                        // What an element nested in another held moved up: the toast says where,
-                        // with the counts and Undo.
-                        Some((parent, held)) => {
-                            handed_up_toast(shell, handed_up_text(&d.name, parent, *held, &answer));
-                            crate::notation_ui::say_after(shell, removal.after, &d.name);
-                        }
-                        None => crate::notation_ui::say_after(shell, removal.after, &fmt(&tr("{name} deleted"), &[("name", &d.name)])),
-                    },
-                    Err(e) => refuse(shell, e),
-                }
+                carry_out(shell, d);
             } else if id == "workspace.explorer.delete.unplace"
-                && let Some(node) = d.node
-                && let Err(e) = run(shell, "diagram.unplace", json!({ "nodes": [node.to_string()] }))
+                && let Err(e) = run(shell, "diagram.unplace", json!({ "nodes": d.nodes.iter().map(Uuid::to_string).collect::<Vec<_>>() }))
             {
                 shell.canvas.notice = Some(e);
             }

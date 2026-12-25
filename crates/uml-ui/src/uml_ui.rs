@@ -7,6 +7,8 @@
 //! operations as a class's (AR-123); a primitive type has none (AR-124). The built-in types in the
 //! package Types stay out of Models and the search, as they did before primitive types were a kind.
 
+use std::collections::BTreeSet;
+
 use archforge_mof::{Obj, Store, Uuid};
 use archforge_shell_api::screens::ScreensPart;
 use archforge_uml::commands::{classifiers, package_of, packages};
@@ -1101,65 +1103,84 @@ impl NotationUi for UmlUi {
             .map(|_| tr("Types keeps the built-in types, so it stays while it holds them"))
     }
 
-    /// What goes with `obj`, a sentence for each there is: the relationships, counted as
-    /// `element.remove` takes them (`relationships_going`, AR-843): a classifier's, an association
-    /// class going along taking what touches it too; a package with no parent's with everything in
-    /// it; a nested package's own alone, as it hands what it holds up. Then a classifier's nested
-    /// classifiers at any depth, by the names they read by, `Order::Priority` (AR-132), the use case
-    /// diagrams of it and of everything it takes along, by their names (AR-992), and the stereotype
-    /// applications on it and on what it takes along, `«Entity» on Order` (AR-135), an
-    /// element without a name by its kind as the notations of `uis` name it. An object's slots go
-    /// with it, counted (AR-969), and so do the links at it (AR-964), and the values that name it, or
-    /// an object a package takes along, by their slots, `rex.owner` (AR-955).
-    fn consequences(&self, uis: &[&'static dyn NotationUi], store: &Store, obj: Obj) -> Vec<String> {
+    /// What goes with `objs`, a sentence for each there is, none counting what `objs` name themselves:
+    /// the relationships, counted as `element.remove` takes them (`relationships_going`, AR-843): a
+    /// classifier's, an association class going along taking what touches it too; a package with no
+    /// parent's with everything in it; a nested package's own alone, as it hands what it holds up. Then
+    /// the objects' slots, counted (AR-969), the links at them (AR-964), and the values that name them, or
+    /// an object a package takes along, by their slots, `rex.owner` (AR-955); the classifiers nested in a
+    /// classifier at any depth, by the names they read by, `Order::Priority` (AR-132); the use case
+    /// diagrams of them and of everything they take along, by what the Diagrams list calls each, one with
+    /// no name too (AR-992); and the stereotype applications on them and on what they take along,
+    /// `«Entity» on Order` (AR-135), an element without a name by its kind as the notations of `uis` name
+    /// it.
+    fn consequences(&self, uis: &[&'static dyn NotationUi], store: &Store, objs: &[Obj]) -> Vec<String> {
+        let one = objs.len() == 1;
         let n = |count: usize| u64::try_from(count).unwrap_or(u64::MAX);
-        let relationships = archforge_uml::commands::relationships_going(store, &[obj]).len();
-        let nested: Vec<String> = if classifier(store, obj) {
-            archforge_uml::nesting::nested_within(store, obj).into_iter().map(|c| archforge_uml::nesting::qualified_name(store, c)).collect()
-        } else {
-            Vec::new()
-        };
-        let applications = crate::uml_stereotypes::going_along(uis, store, obj);
         let mut said = Vec::new();
+        let relationships = archforge_uml::commands::relationships_going(store, objs).len();
         if relationships > 0 {
-            said.push(trn("{n} relationship goes with it.", "{n} relationships go with it.", n(relationships)));
+            said.push(match one {
+                true => trn("{n} relationship goes with it.", "{n} relationships go with it.", n(relationships)),
+                false => trn("{n} relationship goes with them.", "{n} relationships go with them.", n(relationships)),
+            });
         }
-        // An object's slots (AR-969), and the links at it (AR-964).
-        if crate::uml_objects::is_object(store, obj) {
-            said.extend(crate::uml_objects::slots_going(store, obj));
-            let links = archforge_uml::links::links_of(store, obj).len();
-            if links > 0 {
-                said.push(trn("{n} link goes with it.", "{n} links go with it.", n(links)));
-            }
+        // The objects' slots (AR-969), and the links at them (AR-964).
+        let objects: Vec<Obj> = objs.iter().copied().filter(|o| crate::uml_objects::is_object(store, *o)).collect();
+        said.extend(crate::uml_objects::slots_going(store, &objects, one));
+        let links: BTreeSet<Obj> = objects.iter().flat_map(|o| archforge_uml::links::links_of(store, *o)).filter(|l| !objs.contains(l)).collect();
+        if !links.is_empty() {
+            said.push(match one {
+                true => trn("{n} link goes with it.", "{n} links go with it.", n(links.len())),
+                false => trn("{n} link goes with them.", "{n} links go with them.", n(links.len())),
+            });
         }
-        let values = archforge_uml::objects::slots_losing_values(store, obj);
+        let names = |line: String, names: &[String]| fmt(&line, &[("names", &names.join(", "))]);
+        let values = archforge_uml::objects::slots_losing_values(store, objs);
         if !values.is_empty() {
-            let line = trn("{n} value goes with it: {names}.", "{n} values go with it: {names}.", n(values.iter().map(|(_, n)| n).sum()));
+            let count = n(values.iter().map(|(_, n)| n).sum());
             // Each on its own, so slots that read alike carry no ids, which mean nothing to a person.
-            let mut names: Vec<String> =
+            let mut slots: Vec<String> =
                 values.iter().flat_map(|(s, _)| archforge_uml::objects::slot_names(store, &[*s].into(), &Default::default()).into_values()).collect();
-            names.sort();
-            said.push(fmt(&line, &[("names", &names.join(", "))]));
+            slots.sort();
+            let line = match one {
+                true => trn("{n} value goes with it: {names}.", "{n} values go with it: {names}.", count),
+                false => trn("{n} value goes with them: {names}.", "{n} values go with them: {names}.", count),
+            };
+            said.push(names(line, &slots));
         }
+        let mut seen: BTreeSet<Obj> = objs.iter().copied().collect();
+        let classifiers = objs.iter().copied().filter(|o| classifier(store, *o));
+        let nested: Vec<Obj> = classifiers.flat_map(|o| archforge_uml::nesting::nested_within(store, o)).filter(|c| seen.insert(*c)).collect();
         if !nested.is_empty() {
-            let count = n(nested.len());
-            let line = trn("{n} nested classifier goes with it: {names}.", "{n} nested classifiers go with it: {names}.", count);
-            said.push(fmt(&line, &[("names", &nested.join(", "))]));
+            let line = match one {
+                true => trn("{n} nested classifier goes with it: {names}.", "{n} nested classifiers go with it: {names}.", n(nested.len())),
+                false => trn("{n} nested classifier goes with them: {names}.", "{n} nested classifiers go with them: {names}.", n(nested.len())),
+            };
+            let called: Vec<String> = nested.into_iter().map(|c| archforge_uml::nesting::qualified_name(store, c)).collect();
+            said.push(names(line, &called));
         }
         // A package that hands its diagrams up says where they go instead (`diagrams_handed_up`).
-        let diagrams = archforge_uml::contexts::diagrams_going(store, obj);
-        let mut diagrams: Vec<String> =
-            diagrams.into_iter().filter_map(|d| Some(store.get(d, archforge_diagram::diagram::NAME).ok()?.as_str()?.to_string())).collect();
+        let mut diagrams: Vec<String> = archforge_uml::contexts::diagrams_going(store, objs)
+            .into_iter()
+            .map(|d| archforge_shell_api::notation_ui::diagram_called(&name(store, d)))
+            .collect();
         if !diagrams.is_empty() {
             diagrams.sort();
-            let count = n(diagrams.len());
-            let line = trn("{n} use case diagram goes with it: {names}.", "{n} use case diagrams go with it: {names}.", count);
-            said.push(fmt(&line, &[("names", &diagrams.join(", "))]));
+            let line = match one {
+                true => trn("{n} use case diagram goes with it: {names}.", "{n} use case diagrams go with it: {names}.", n(diagrams.len())),
+                false => trn("{n} use case diagram goes with them: {names}.", "{n} use case diagrams go with them: {names}.", n(diagrams.len())),
+            };
+            said.push(names(line, &diagrams));
         }
+        let applications = crate::uml_stereotypes::going_along(uis, store, objs);
         if !applications.is_empty() {
             let count = n(applications.len());
-            let line = trn("{n} stereotype application goes with it: {names}.", "{n} stereotype applications go with it: {names}.", count);
-            said.push(fmt(&line, &[("names", &applications.join(", "))]));
+            let line = match one {
+                true => trn("{n} stereotype application goes with it: {names}.", "{n} stereotype applications go with it: {names}.", count),
+                false => trn("{n} stereotype application goes with them: {names}.", "{n} stereotype applications go with them: {names}.", count),
+            };
+            said.push(names(line, &applications));
         }
         said
     }

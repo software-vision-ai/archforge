@@ -489,7 +489,8 @@ fn remove_lines(cx: &mut Ctx, d: Obj, elements: &[Obj]) {
 }
 
 /// Deletes `elements` from the model, as one undo step, with a toast offering Undo that names the
-/// sets left empty, which went with them.
+/// sets left empty, which went with them; the delete dialog asks first when they are more than lines
+/// nothing goes with ([`archforge_shell_api::editing::remove_or_ask_cx`]).
 fn delete(cx: &mut Ctx, elements: &[Obj]) {
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
     let gone = emptied_names(store, elements);
@@ -501,9 +502,8 @@ fn delete(cx: &mut Ctx, elements: &[Obj]) {
         }
         _ => word,
     };
-    let ids = ids(store, elements);
-    match run_cx(cx, "element.remove", json!({ "ids": ids })) {
-        Ok(_) => {
+    match archforge_shell_api::editing::remove_or_ask_cx(cx, elements) {
+        Some(Ok(_)) => {
             let text = removed_text(&what, &gone);
             let undo_label = cx.session.as_ref().and_then(|s| s.undo_label().map(str::to_string));
             cx.canvas.toast = Some(archforge_shell_api::canvas::Toast {
@@ -512,7 +512,8 @@ fn delete(cx: &mut Ctx, elements: &[Obj]) {
                 undo_label,
             });
         }
-        Err(e) => cx.canvas.notice = Some(e),
+        Some(Err(e)) => cx.canvas.notice = Some(e),
+        None => {}
     }
 }
 

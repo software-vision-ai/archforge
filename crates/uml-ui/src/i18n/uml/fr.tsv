@@ -258,8 +258,11 @@ str		{kind} · nested in {owner} · model, in every diagram	{kind} · imbriqué 
 str		Nested classifiers · {n}	Classificateurs imbriqués · {n}
 str		Add nested classifier	Ajouter un classificateur imbriqué
 plural		{n} nested classifier goes with it: {names}.	{n} classificateur imbriqué part avec lui : {names}.|{n} classificateurs imbriqués partent avec lui : {names}.
+plural		{n} nested classifier goes with them: {names}.	{n} classificateur imbriqué part avec eux : {names}.|{n} classificateurs imbriqués partent avec eux : {names}.
 plural		{n} use case diagram goes with it: {names}.	{n} diagramme de cas d’utilisation part avec lui : {names}.|{n} diagrammes de cas d’utilisation partent avec lui : {names}.
+plural		{n} use case diagram goes with them: {names}.	{n} diagramme de cas d’utilisation part avec eux : {names}.|{n} diagrammes de cas d’utilisation partent avec eux : {names}.
 plural		{n} value goes with it: {names}.	{n} valeur part avec lui : {names}.|{n} valeurs partent avec lui : {names}.
+plural		{n} value goes with them: {names}.	{n} valeur part avec eux : {names}.|{n} valeurs partent avec eux : {names}.
 plural		{n} diagram moves to {parent}.	{n} diagramme est déplacé vers {parent}.|{n} diagrammes sont déplacés vers {parent}.
 str		None yet. Add one here or from Models ▸ New inside {name}; both offer the same kinds.	Aucun pour l’instant. Ajoutez-en un ici ou depuis Modèles ▸ Nouveau dans {name} ; les deux proposent les mêmes sortes.
 str		New	Nouveau
@@ -382,6 +385,7 @@ str		{name} holds the profile {profile}, which is in use: {uses}. Remove those f
 str		«{stereotype}» on {metaclass} is in use: {uses}. Remove those first.	«{stereotype}» sur {metaclass} est utilisé : {uses}. Retirez-les d’abord.
 str		«{stereotype}» on {elements}	«{stereotype}» sur {elements}
 plural		{n} stereotype application goes with it: {names}.	{n} application de stéréotype part avec lui : {names}.|{n} applications de stéréotype partent avec lui : {names}.
+plural		{n} stereotype application goes with them: {names}.	{n} application de stéréotype part avec eux : {names}.|{n} applications de stéréotype partent avec eux : {names}.
 plural		Show the use	Afficher l’utilisation|Afficher les {n} utilisations
 str		A stereotype is shown on its profile's diagram	Un stéréotype s’affiche sur le diagramme de son profil
 str		Place stereotype	Placer le stéréotype
@@ -840,7 +844,6 @@ str		{name} needs an argument: pick an interface.	{name} a besoin d’un argumen
 str		{name} needs an argument: pick a data type.	{name} a besoin d’un argument : choisissez un type de données.
 str		{name} needs an argument: pick an enumeration.	{name} a besoin d’un argument : choisissez une énumération.
 str		{name} needs an argument: pick a primitive type.	{name} a besoin d’un argument : choisissez un type primitif.
-str		{name} ({kind})	{name} ({kind})
 str		{names} have no default, so each needs an argument.	{names} n’ont pas de valeur par défaut, donc chacun a besoin d’un argument.
 plural		{names} can keep its default.	{names} peut garder sa valeur par défaut.|{names} peuvent garder leurs valeurs par défaut.
 str		New template binding	Nouvelle liaison de modèle
@@ -971,7 +974,9 @@ str		The path is this diagram's layout: the value stays when it is hidden or tak
 str		{name} taken off the diagram; its value stays	{name} retiré du diagramme ; sa valeur reste
 plural		{n} path taken off the diagram; its value stays	{n} chemin retiré du diagramme ; sa valeur reste|{n} chemins retirés du diagramme ; leurs valeurs restent
 plural		{n} slot goes with it.	{n} emplacement part avec lui.|{n} emplacements partent avec lui.
+plural		{n} slot goes with them.	{n} emplacement part avec eux.|{n} emplacements partent avec eux.
 plural		{n} link goes with it.	{n} lien part avec lui.|{n} liens partent avec lui.
+plural		{n} link goes with them.	{n} lien part avec eux.|{n} liens partent avec eux.
 str		A slot goes with its object, or when its attribute is cleared.	Un emplacement part avec son objet, ou quand son attribut est effacé.
 str		Classifiers · {n}	Classificateurs · {n}
 str		Add classifier	Ajouter un classificateur

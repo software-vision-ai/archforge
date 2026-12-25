@@ -5635,8 +5635,8 @@ fn deleting_an_object_says_its_slots_go_with_it() {
     let (tc, ids) = objects_model(0, true);
     let st = tc.session.as_ref().unwrap().doc();
     let of = |key: &str| st.by_uuid(ids[key]).unwrap();
-    assert_eq!(UmlUi.consequences(UIS, st, of("don")), ["2 slots go with it."]);
-    assert!(UmlUi.consequences(UIS, st, of("jim")).is_empty(), "jim holds no slot");
+    assert_eq!(UmlUi.consequences(UIS, st, &[of("don")]), ["2 slots go with it."]);
+    assert!(UmlUi.consequences(UIS, st, &[of("jim")]).is_empty(), "jim holds no slot");
     assert_eq!(archforge_shell_api::notation_ui::label(UIS, st, of("someone")), ": Person");
     assert_eq!(archforge_shell_api::notation_ui::label(UIS, st, of("nothing")), ":");
     let slot = archforge_uml::objects::slots(st, of("don"))[0];
@@ -5658,10 +5658,10 @@ fn deleting_an_object_says_its_links_go_with_it_and_a_link_goes_unsaid() {
     let (tc, ids) = links_model();
     let st = tc.session.as_ref().unwrap().doc();
     let of = |key: &str| st.by_uuid(ids[key]).unwrap();
-    assert_eq!(UmlUi.consequences(UIS, st, of("don")), ["3 links go with it."], "jim's, its own and the walk");
-    assert_eq!(UmlUi.consequences(UIS, st, of("jim")), ["2 links go with it."]);
-    assert!(UmlUi.consequences(UIS, st, of("bare")).is_empty(), "bare has no link");
-    assert!(UmlUi.consequences(UIS, st, of("don-jim")).is_empty(), "a link's slots go unsaid");
+    assert_eq!(UmlUi.consequences(UIS, st, &[of("don")]), ["3 links go with it."], "jim's, its own and the walk");
+    assert_eq!(UmlUi.consequences(UIS, st, &[of("jim")]), ["2 links go with it."]);
+    assert!(UmlUi.consequences(UIS, st, &[of("bare")]).is_empty(), "bare has no link");
+    assert!(UmlUi.consequences(UIS, st, &[of("don-jim")]).is_empty(), "a link's slots go unsaid");
     assert_eq!(UmlUi.remove_refusal(UIS, st, of("don-jim")), None, "a link is removed");
     assert!(archforge_uml::objects::instances_of(st, of("parenthood")).is_empty(), "a link is no instance an association lists");
     let one = |n| archforge_shell_api::i18n::trn("{n} link goes with it.", "{n} links go with it.", n);
@@ -5721,12 +5721,12 @@ fn deleting_an_object_says_the_values_naming_it_go_with_it() {
     }
     let st = s.doc();
     let of = |key: &str| st.by_uuid(ids[key]).unwrap();
-    assert_eq!(UmlUi.consequences(UIS, st, of("jim")), ["1 value goes with it: don.boss."]);
-    assert_eq!(UmlUi.consequences(UIS, st, of("p00")), ["2 values go with it: : Person.friends, don.friends."]);
-    assert!(UmlUi.consequences(UIS, st, of("Crowd")).is_empty(), "a nested package hands p00 up");
+    assert_eq!(UmlUi.consequences(UIS, st, &[of("jim")]), ["1 value goes with it: don.boss."]);
+    assert_eq!(UmlUi.consequences(UIS, st, &[of("p00")]), ["2 values go with it: : Person.friends, don.friends."]);
+    assert!(UmlUi.consequences(UIS, st, &[of("Crowd")]).is_empty(), "a nested package hands p00 up");
     set_language("de");
-    assert_eq!(UmlUi.consequences(UIS, st, of("jim")), ["1 Wert geht mit: don.boss."]);
-    assert_eq!(UmlUi.consequences(UIS, st, of("p00")), ["2 Werte gehen mit: : Person.friends, don.friends."]);
+    assert_eq!(UmlUi.consequences(UIS, st, &[of("jim")]), ["1 Wert geht mit: don.boss."]);
+    assert_eq!(UmlUi.consequences(UIS, st, &[of("p00")]), ["2 Werte gehen mit: : Person.friends, don.friends."]);
     set_language("en");
     let (tables, junctions) = archforge_notations::NOTATIONS.storage();
     let rows = archforge_mof::rows::snapshot(st, &tables, &junctions).unwrap();
@@ -5737,7 +5737,7 @@ fn deleting_an_object_says_the_values_naming_it_go_with_it() {
     st.remove_value(holder, prop, &archforge_mof::Value::Ref(crowd)).unwrap();
     let model = archforge_uml::commands::model(&st).unwrap();
     st.push(model, archforge_core::model::MEMBER, archforge_mof::Value::Ref(crowd)).unwrap();
-    assert_eq!(UmlUi.consequences(UIS, &st, crowd), ["2 values go with it: : Person.friends, don.friends."]);
+    assert_eq!(UmlUi.consequences(UIS, &st, &[crowd]), ["2 values go with it: : Person.friends, don.friends."]);
 }
 
 /// Two objects without a name whose slots lose a value are said by their headers, never by an id.
@@ -5753,7 +5753,7 @@ fn deleting_an_object_names_the_slots_of_objects_without_a_name_by_their_headers
         run("uml.slot.set", serde_json::json!({ "object": object, "feature": "boss", "values": ["jim"] }));
     }
     let st = s.doc();
-    let said = UmlUi.consequences(UIS, st, st.by_uuid(ids["jim"]).unwrap());
+    let said = UmlUi.consequences(UIS, st, &[st.by_uuid(ids["jim"]).unwrap()]);
     assert_eq!(said, ["2 values go with it: : Person.boss, : Person.boss."]);
 }
 

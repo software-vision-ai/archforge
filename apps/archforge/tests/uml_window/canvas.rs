@@ -11410,7 +11410,7 @@ fn add_end_from_the_plus_takes_the_next_class_clicked() {
     click(&mut h, at);
     let asked = h.state().explorer.delete.clone().expect("the dialog asks");
     let diamond = archforge_mof::Uuid::parse(&ids["diamond"]).unwrap();
-    assert_eq!((asked.name.as_str(), asked.node), ("recommends", Some(diamond)), "{asked:?}");
+    assert_eq!((asked.name.as_str(), asked.nodes.as_slice()), ("recommends", &[diamond][..]), "{asked:?}");
     let at = rect_of(&h, "workspace.explorer.delete.cancel").center();
     click(&mut h, at);
     assert_eq!(naries(&h).len(), 1, "nothing deleted before the dialog is confirmed");

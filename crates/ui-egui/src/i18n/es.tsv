@@ -111,6 +111,7 @@ str		Home	Inicio
 str		Search projects and actions	Buscar proyectos y acciones
 str		Projects	Proyectos
 str		Actions	Acciones
+str		{name} ({kind})	{name} ({kind})
 str		Type to filter	Escribe para filtrar
 str		Filter: {text}	Filtro: {text}
 str		No matches	Sin resultados
@@ -134,10 +135,15 @@ str		Delete {name} from the model?	¿Eliminar {name} del modelo?
 str		Narrow the filter to see more	Acote el filtro para ver más
 str		No free name is left	No queda ningún nombre libre
 str		What it holds goes with it.	Lo que contiene se va con él.
+str		What they hold goes with them.	Lo que contienen se va con ellos.
+str		What the others hold goes with them.	Lo que contienen los demás se va con ellos.
 str		What it holds moves to {parent}.	Lo que contiene pasa a {parent}.
+plural		What {names} holds moves to {parent}.	Lo que contiene {names} pasa a {parent}.|Lo que contienen {names} pasa a {parent}.
 str		Remove from this diagram only	Quitar solo de este diagrama
 plural		It disappears from {n} diagram.	Desaparece de {n} diagrama.|Desaparece de {n} diagramas.
+plural		They disappear from {n} diagram.	Desaparecen de {n} diagrama.|Desaparecen de {n} diagramas.
 plural		{n} relationship goes with it.	{n} relación se va con él.|{n} relaciones se van con él.
+plural		{n} relationship goes with them.	{n} relación se va con ellos.|{n} relaciones se van con ellos.
 str		Delete	Eliminar
 str		Element · model	Elemento · modelo
 str		Skill · model	Habilidad · modelo
@@ -864,7 +870,6 @@ str		Zoom in	Acercar
 str		Zoom out	Alejar
 str		{n} %	{n} %
 str		Empty diagram	Diagrama vacío
-str		Unnamed diagram	Diagrama sin nombre
 str		Model behind this diagram	Modelo detrás de este diagrama
 str		Style	Estilo
 str		Fill	Relleno

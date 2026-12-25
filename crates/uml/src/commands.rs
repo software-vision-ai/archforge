@@ -1557,13 +1557,14 @@ fn whole(store: &Store, objs: &[Obj], with: Vec<Obj>, classes: &[Obj]) -> Whole 
     Whole { roots, links, all }
 }
 
-/// What removing `root` takes whole ([`whole`]), and the dependencies and imports at the packages
-/// that go ([`at_packages_going`]); never the stereotype applications on it.
-pub(crate) fn taken_with(store: &Store, root: Obj) -> std::collections::BTreeSet<Obj> {
-    let (classes, _) = going_for_constraints(store, &[root]);
+/// What removing `objs` together takes whole ([`whole`]), and the dependencies and imports at the
+/// packages that go ([`at_packages_going`]); never the stereotype applications on it.
+pub(crate) fn taken_with(store: &Store, objs: &[Obj]) -> std::collections::BTreeSet<Obj> {
+    let objs = outermost(store, objs);
+    let (classes, _) = going_for_constraints(store, &objs);
     let classes: Vec<Obj> = classes.into_iter().collect();
-    let mut all = whole(store, &[root], going_with(store, &classes), &classes).all;
-    all.extend(at_packages_going(store, &[root]).into_iter().flat_map(|r| archforge_diagram::within(store, r).unwrap_or_default()));
+    let mut all = whole(store, &objs, going_with(store, &classes), &classes).all;
+    all.extend(at_packages_going(store, &objs).into_iter().flat_map(|r| archforge_diagram::within(store, r).unwrap_or_default()));
     all
 }
 

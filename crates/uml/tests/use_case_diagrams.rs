@@ -234,26 +234,49 @@ fn the_diagrams_said_to_go_are_those_a_removal_takes() {
         let views = [DIAGRAM, archforge_diagram::STYLE, archforge_core::MODEL];
         st.alive().filter(|o| !views.contains(&st.class_of(*o).unwrap())).map(|o| st.uuid(o).unwrap()).collect()
     };
-    let mut took = BTreeSet::new();
-    for id in all {
+    // What is said to go with `ids` removed together, once it was that which went; none where the model
+    // keeps one of them.
+    let mut took = |ids: &[Uuid]| -> Option<BTreeSet<Uuid>> {
         let st = s.doc();
-        let o = st.by_uuid(id).unwrap();
-        let said: BTreeSet<Uuid> = contexts::diagrams_going(st, o).into_iter().map(|d| st.uuid(d).unwrap()).collect();
-        if s.execute("element.remove", &json!({ "ids": [id.to_string()] })).is_err() {
-            let class = s.doc().class_of(o).unwrap();
-            assert!(id.to_string() == root || ![u::PACKAGE, u::CLASS, u::ASSOCIATION_CLASS, u::INTERFACE].contains(&class), "{id} can go");
-            continue;
-        }
+        let objs: Vec<Obj> = ids.iter().map(|id| st.by_uuid(*id).unwrap()).collect();
+        let said: Vec<Uuid> = contexts::diagrams_going(st, &objs).into_iter().map(|d| st.uuid(d).unwrap()).collect();
+        let once: BTreeSet<Uuid> = said.iter().copied().collect();
+        assert_eq!(said.len(), once.len(), "{ids:?}: each once");
+        let ids_said: Vec<String> = ids.iter().map(Uuid::to_string).collect();
+        s.execute("element.remove", &json!({ "ids": ids_said })).ok()?;
         let left: BTreeSet<Uuid> = diagrams(&s).into_iter().map(|(d, _)| d).collect();
         let gone: BTreeSet<Uuid> = before.iter().map(|(d, _)| *d).filter(|d| !left.contains(d)).collect();
-        assert_eq!(said, gone, "{id}");
-        if !gone.is_empty() {
-            took.insert(id.to_string());
-        }
+        assert_eq!(once, gone, "{ids:?}");
         s.undo().unwrap();
-        assert_eq!(diagrams(&s), before, "{id}: undone");
+        assert_eq!(diagrams(&s), before, "{ids:?}: undone");
+        Some(gone)
+    };
+    let mut goes: Vec<(Uuid, BTreeSet<Uuid>)> = Vec::new();
+    let mut stays: Vec<Uuid> = Vec::new();
+    for id in all {
+        match took(&[id]) {
+            Some(gone) => goes.push((id, gone)),
+            None => stays.push(id),
+        }
     }
-    let going = |id: &str| contexts::diagrams_going(s.doc(), at(&s, id)).len();
+    // Two together, in either order: what goes is what goes with each, but a nested package's own goes
+    // up past the other.
+    let mut shared = 0;
+    for (i, (a, with_a)) in goes.iter().enumerate() {
+        for (b, with_b) in &goes[i + 1..] {
+            let Some(gone) = took(&[*a, *b]) else { continue };
+            assert_eq!(took(&[*b, *a]).as_ref(), Some(&gone), "{a}, {b}");
+            assert_eq!(gone, with_a | with_b, "{a}, {b}");
+            shared += usize::from(!(with_a & with_b).is_empty());
+        }
+    }
+    assert!(shared > 0, "some two would each take the same diagram");
+    for id in stays {
+        let class = s.doc().class_of(at(&s, &id.to_string())).unwrap();
+        assert!(id.to_string() == root || ![u::PACKAGE, u::CLASS, u::ASSOCIATION_CLASS, u::INTERFACE].contains(&class), "{id} can go");
+    }
+    let took: BTreeSet<String> = goes.iter().filter(|(_, gone)| !gone.is_empty()).map(|(id, _)| id.to_string()).collect();
+    let going = |id: &str| contexts::diagrams_going(s.doc(), &[at(&s, id)]).len();
     assert_eq!(
         (going(&lock), going(&drawer), going(&desk), going(&loan)),
         (1, 2, 5, 2),

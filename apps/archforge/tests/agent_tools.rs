@@ -159,11 +159,23 @@ fn the_onboarding_names_only_what_the_table_has_and_both_modes_say_the_same_scop
             let named = text.split(|c: char| !(c.is_ascii_lowercase() || c == '.' || c == '-')).any(|w| w == *kind);
             assert!(named, "compact {compact}: says nothing of the kind {kind}");
         }
+        // What a use case diagram is of is every kind of element it takes, each time it is said (AR-992).
+        let of = archforge_uml::contexts::kinds_said();
+        assert_eq!(text.matches(&of).count(), if read_only { 1 } else { 2 }, "compact {compact}: {of}");
         assert!(!text.contains("C4"), "compact {compact}: advertises C4");
         assert_eq!(text.contains("This session is read-only"), read_only, "compact {compact}: says whether it may change the model");
         scopes.push(text.split(". ").take(2).collect::<Vec<_>>().join(". "));
     }
     assert!(scopes.iter().all(|s| *s == scopes[0]), "every mode describes the same scope and the same access");
+}
+
+/// The manual tells an agent of every kind of element a use case diagram may be of, in the words of the
+/// refusal (AR-992).
+#[test]
+fn the_manual_names_what_a_use_case_diagram_is_of() {
+    let manual = include_str!("../../../docs/manual/07-agents.md").split_whitespace().collect::<Vec<_>>().join(" ");
+    let of = archforge_uml::contexts::kinds_said();
+    assert!(manual.contains(&format!("UML use case diagram is of {of},")), "{of}");
 }
 
 /// A stand-in for the window's control channel over a real project: `engine.execute`, the one method

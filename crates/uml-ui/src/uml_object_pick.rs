@@ -14,6 +14,7 @@ use crate::uml_state::uml_mut;
 use crate::ux::Palette;
 use archforge_shell_api::cx::Ctx;
 use archforge_shell_api::i18n::{fmt, language, tr};
+use archforge_shell_api::menu_filter::MenuFilter;
 use archforge_shell_api::panels::{self, Filtered, PATH_SEP};
 use archforge_shell_api::search::Typed;
 use archforge_shell_api::widgets::egui_id;
@@ -48,7 +49,7 @@ struct Offered {
 /// What the open list keeps between frames.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Picker {
-    filter: String,
+    filter: MenuFilter,
     offered: Option<Offered>,
     /// It was opened and is not drawn yet.
     opened: bool,
@@ -124,7 +125,7 @@ pub(crate) fn open(cx: &mut Ctx) {
 /// space too, which is no press of the select; Tab leaves it.
 pub(crate) fn take_keys(cx: &mut Ctx, ui: &egui::Ui) {
     if let Some(uml) = uml_mut(cx.notation_states) {
-        uml.picker.typed = panels::type_filter(ui, &mut uml.picker.filter);
+        uml.picker.typed = uml.picker.filter.take(ui);
     }
     ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Space));
     if ui.input(|i| i.key_pressed(egui::Key::Tab)) {
@@ -150,7 +151,7 @@ pub(crate) fn list(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, pick: &Pick<'_>) ->
             Offered { read_for, left: (0..rows.len()).collect(), rows, filter: String::new() }
         }
     };
-    offered.filter_by(&picker.filter);
+    offered.filter_by(picker.filter.text());
     let left: Vec<&Row> = offered.left.iter().filter_map(|i| offered.rows.get(*i)).filter(|r| !pick.taken.contains(&r.object)).collect();
     let (opened, typed) = (std::mem::take(&mut picker.opened), std::mem::take(&mut picker.typed));
     let aimed_went_meanwhile = !typed && picker.aimed.is_some_and(|o| !left.iter().any(|r| r.object == o));
@@ -163,8 +164,8 @@ pub(crate) fn list(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, pick: &Pick<'_>) ->
     let of = [("name", pick.of)];
     let (line, none) = match (left.is_empty(), filtering) {
         (false, false) => (tr("Type to filter"), String::new()),
-        (false, true) => (fmt(&tr("Filter: {text}"), &[("text", &picker.filter)]), String::new()),
-        (true, true) if !offered.rows.is_empty() => (fmt(&tr("Filter: {text}"), &[("text", &picker.filter)]), tr("No object matches.")),
+        (false, true) => (fmt(&tr("Filter: {text}"), &[("text", picker.filter.text())]), String::new()),
+        (true, true) if !offered.rows.is_empty() => (fmt(&tr("Filter: {text}"), &[("text", picker.filter.text())]), tr("No object matches.")),
         (true, _) if offered.rows.is_empty() => (String::new(), fmt(&tr("No object is an instance of {name} yet."), &of)),
         (true, _) => (String::new(), fmt(&tr("Every instance of {name} is a value here already."), &of)),
     };

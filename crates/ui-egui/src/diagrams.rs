@@ -227,8 +227,7 @@ pub fn subject_name(store: &Store, o: Obj) -> String {
     if store.class_of(o).ok() != Some(archforge_diagram::DIAGRAM) {
         return archforge_core::name_of(store, o);
     }
-    let name = diagram_name(store, o);
-    if name.is_empty() { tr("Unnamed diagram") } else { name }
+    crate::notation_ui::diagram_called(&diagram_name(store, o))
 }
 
 fn members(store: &Store, owner: Obj, prop: archforge_mof::PropId) -> Vec<Obj> {
@@ -434,18 +433,22 @@ pub fn trail(store: &Store, project: &str, of: Obj) -> String {
     head.into_iter().chain(names).collect::<Vec<_>>().join(" / ")
 }
 
+/// `of` and the elements holding it, at any depth, from itself up to the one under the model. A loop of
+/// holders, which only a damaged store has, ends the walk.
+pub(crate) fn path_up(store: &Store, of: Obj) -> impl Iterator<Item = Obj> {
+    let mut seen = Vec::new();
+    let mut at = Some(of);
+    std::iter::from_fn(move || {
+        let o = at.filter(|o| store.is_alive(*o) && store.class_of(*o).ok() != Some(archforge_core::MODEL) && !seen.contains(o))?;
+        seen.push(o);
+        at = store.container(o).ok().flatten().map(|(c, _)| c);
+        Some(o)
+    })
+}
+
 /// The names of the elements holding `of`, from the one under the model down, then its own.
 pub(crate) fn path_names(store: &Store, of: Obj) -> Vec<String> {
-    let mut names = Vec::new();
-    let mut at = Some(of);
-    for _ in 0..MAX_DEPTH {
-        let Some(o) = at.filter(|o| store.is_alive(*o)) else { break };
-        if store.class_of(o).ok() == Some(archforge_core::MODEL) {
-            break;
-        }
-        names.push(archforge_core::name_of(store, o));
-        at = store.container(o).ok().flatten().map(|(c, _)| c);
-    }
+    let mut names: Vec<String> = path_up(store, of).map(|o| archforge_core::name_of(store, o)).collect();
     names.reverse();
     names
 }
@@ -1532,7 +1535,7 @@ fn details_step(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, paint: &egui:
     let Some(session) = shell.session.as_ref() else { return };
     let Some(edit) = shell.diagrams.new.as_mut() else { return };
     let (mut owners, chosen) = (std::mem::take(&mut edit.owners), edit.owner);
-    owners.read(session.doc(), session.token(), kind);
+    owners.read(shell.notation_uis, session.doc(), session.token(), kind);
     // The keyboard: the name's as the step opens, before it is drawn, so that what is typed next is its
     // too; then the open list's, whose field holds it, else round the step's controls. Under a dialog
     // over this one it is that one's.

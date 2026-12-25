@@ -13,6 +13,7 @@ use egui::{Pos2, Rect, pos2, vec2};
 use serde_json::json;
 
 use crate::cx::{Ctx, Request};
+use crate::explorer::Delete;
 
 /// A name being typed in a node's header.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -233,58 +234,63 @@ pub fn unplace_cx(cx: &mut Ctx, nodes: Vec<Uuid>) {
     }
 }
 
-/// How many diagrams show `element`, as a node or as a line (an element drawn by its line alone),
-/// each diagram once: the count the Delete from the model dialog gives, from the canvas and from
-/// Models alike. A diagram that belongs to `element` (its own diagram) counts only
-/// when it shows `element` too.
-pub fn diagrams_showing(store: &Store, element: Obj) -> usize {
-    let (_, edges, nodes) = archforge_diagram::views_of(store, element);
-    let diagrams: std::collections::BTreeSet<Obj> = nodes.iter().chain(&edges).filter_map(|v| archforge_diagram::diagram_of(store, *v)).collect();
-    diagrams.len()
+/// How many diagrams show one of `elements`, as a node or as a line (an element drawn by its line
+/// alone), each diagram once: the count the Delete from the model dialog gives, from the canvas and
+/// from Models alike. A diagram that belongs to one of them (its own diagram) counts only when it shows
+/// one too.
+pub fn diagrams_showing(store: &Store, elements: &[Obj]) -> usize {
+    let on = |element: &Obj| {
+        let (_, edges, nodes) = archforge_diagram::views_of(store, *element);
+        nodes.into_iter().chain(edges).filter_map(|v| archforge_diagram::diagram_of(store, v)).collect::<Vec<Obj>>()
+    };
+    elements.iter().flat_map(on).collect::<std::collections::BTreeSet<Obj>>().len()
 }
 
 /// Asks before an element goes from the model, with what goes with it; what its notation keeps
 /// (an element that holds what the notation itself needs) is said at the canvas's top instead.
 pub fn ask_delete_cx(cx: &mut Ctx, node: Uuid, element: Uuid) {
-    ask_delete_of(cx, Some(node), element);
+    ask_delete_of(cx, vec![node], &[element]);
 }
 
-/// [`ask_delete_cx`] for an element selected on the diagram by its card `node`, or with none by a
-/// line alone (an element whose card is not on the diagram): the dialog then offers no removal
-/// from the diagram, as the line's own Delete does that. The dialog says what goes with it and
-/// what it hands up as its notation words them ([`NotationUi::consequences`],
-/// [`Removal::handed_up`]). The shell opens the dialog once the call that asked returns
+/// [`ask_delete_cx`] for the elements selected on the diagram, all in one question and one undo step,
+/// by their cards `nodes`, or by none where one is there by a line alone (an element whose card is
+/// not on the diagram): the dialog then offers no removal from the diagram, as the line's own Delete
+/// does that. The dialog says what goes with them and what they hand up as their notation words them
+/// ([`Delete::of`]). The shell opens the dialog once the call that asked returns
 /// ([`Request::AskDelete`]).
-///
-/// [`NotationUi::consequences`]: crate::notation_ui::NotationUi::consequences
-/// [`Removal::handed_up`]: crate::notation_ui::Removal::handed_up
-pub fn ask_delete_of(cx: &mut Ctx, node: Option<Uuid>, element: Uuid) {
+pub fn ask_delete_of(cx: &mut Ctx, nodes: Vec<Uuid>, elements: &[Uuid]) {
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
-    let Some(e) = store.by_uuid(element) else { return };
-    // What its notation keeps (an element that holds what the notation itself needs) is said, not
-    // asked.
-    if let Some(why) = crate::notation_ui::of(cx.notation_uis, store, e).and_then(|ui| ui.remove_refusal(cx.notation_uis, store, e)) {
-        cx.canvas.notice = Some(why);
-        cx.canvas.menu = None;
+    let objs: Vec<Obj> = elements.iter().filter_map(|e| store.by_uuid(*e)).collect();
+    if objs.is_empty() {
         return;
     }
-    let consequences = crate::notation_ui::of(cx.notation_uis, store, e).map(|ui| ui.consequences(cx.notation_uis, store, e)).unwrap_or_default();
-    let diagrams = diagrams_showing(store, e);
-    // An element nested in another may hand what it holds up: the dialog says where, and so does
-    // the toast.
-    let hands_to = crate::notation_ui::of(cx.notation_uis, store, e)
-        .and_then(|ui| Some((archforge_core::name_of(store, ui.hands_up(store, e)?), ui.has_children(store, e))));
-    cx.requests.push(Request::AskDelete(crate::explorer::Delete {
-        ids: vec![element],
-        // Named as every path that asks names it, an unnamed line's element by its ends (AR-216).
-        name: crate::notation_ui::label(cx.notation_uis, store, e),
-        consequences,
-        diagrams,
-        node,
-        hands_to,
-        handed_up: crate::notation_ui::before_removal(cx.notation_uis, store, &[e]).handed_up,
-    }));
     cx.canvas.menu = None;
+    // What its notation keeps (an element that holds what the notation itself needs) is said, not
+    // asked.
+    let kept = |o: &Obj| crate::notation_ui::of(cx.notation_uis, store, *o)?.remove_refusal(cx.notation_uis, store, *o);
+    match objs.iter().find_map(kept) {
+        Some(why) => cx.canvas.notice = Some(why),
+        None => cx.requests.push(Request::AskDelete(Delete::of(cx.notation_uis, store, &objs, nodes))),
+    }
+}
+
+/// Removes `elements` from the model at once, as one undo step, while nothing else is lost, for the
+/// ways that delete without a question then: Delete on a line, a line's menu and an editor's Remove.
+/// Gives what `element.remove` answered, or its refusal in the user's words. When something goes with
+/// them, as their notation says ([`Delete::consequences`], AR-135), or one of them holds elements or has
+/// a card on a diagram, nothing is removed and none is given: the delete dialog asks first
+/// ([`ask_delete_of`]).
+pub fn remove_or_ask_cx(cx: &mut Ctx, elements: &[Obj]) -> Option<Result<serde_json::Value, String>> {
+    let store = cx.session.as_ref()?.doc();
+    let asked = Delete::of(cx.notation_uis, store, elements, Vec::new());
+    let holds = |o: &Obj| crate::notation_ui::of(cx.notation_uis, store, *o).is_some_and(|ui| ui.has_children(store, *o));
+    let has_a_card = |o: &Obj| !archforge_diagram::views_of(store, *o).2.is_empty();
+    if !asked.consequences.is_empty() || elements.iter().any(|o| holds(o) || has_a_card(o)) {
+        ask_delete_of(cx, Vec::new(), &asked.ids);
+        return None;
+    }
+    let ids: Vec<String> = asked.ids.iter().map(Uuid::to_string).collect();
+    Some(crate::panels::run_cx(cx, "element.remove", json!({ "ids": ids })))
 }
 
 /// The keys that open a new row on a selected card (⌘↩), as an element menu's row shows them; `mac`

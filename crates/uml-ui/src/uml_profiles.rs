@@ -1154,7 +1154,7 @@ mod tests {
         let order = st.by_uuid(archforge_mof::Uuid::parse(&order).unwrap()).unwrap();
         for (language, said) in [("en", "«Trace» on an association"), ("de", "«Trace» auf eine Assoziation")] {
             set_language(language);
-            assert_eq!(crate::uml_stereotypes::going_along(test.notation_uis, st, order), [said], "{language}");
+            assert_eq!(crate::uml_stereotypes::going_along(test.notation_uis, st, &[order]), [said], "{language}");
         }
         set_language("en");
     }

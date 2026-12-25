@@ -1798,7 +1798,7 @@ fn what_goes_with_a_removal_is_worded_by_the_notations_the_shell_registered() {
     let mut shell = Shell::new(Services::default(), &archforge_notations::NOTATIONS, &SCREENS);
     let worded = |shell: &Shell| {
         let uis = archforge_ui_egui::testing::notation_uis(shell);
-        let along = archforge_shell_api::notation_ui::of(uis, st, order).map(|ui| ui.consequences(uis, st, order)).unwrap_or_default();
+        let along = archforge_shell_api::notation_ui::of(uis, st, order).map(|ui| ui.consequences(uis, st, &[order])).unwrap_or_default();
         let refused = archforge_shell_api::notation_ui::of(uis, st, trace).and_then(|ui| ui.remove_refusal(uis, st, trace));
         (along, refused)
     };

@@ -258,8 +258,11 @@ str		{kind} · nested in {owner} · model, in every diagram	{kind} · 嵌套于 
 str		Nested classifiers · {n}	嵌套分类器 · {n}
 str		Add nested classifier	添加嵌套分类器
 plural		{n} nested classifier goes with it: {names}.	{n} 个嵌套分类器将一并删除：{names}。
+plural		{n} nested classifier goes with them: {names}.	{n} 个嵌套分类器将一并删除：{names}。
 plural		{n} use case diagram goes with it: {names}.	{n} 个用例图将一并删除：{names}。
+plural		{n} use case diagram goes with them: {names}.	{n} 个用例图将一并删除：{names}。
 plural		{n} value goes with it: {names}.	{n} 个值将一并删除：{names}。
+plural		{n} value goes with them: {names}.	{n} 个值将一并删除：{names}。
 plural		{n} diagram moves to {parent}.	{n} 个图将移至 {parent}。
 str		None yet. Add one here or from Models ▸ New inside {name}; both offer the same kinds.	暂无。可在此处或从“模型 ▸ 在 {name} 中新建”添加；两者提供相同的种类。
 str		New	新建
@@ -382,6 +385,7 @@ str		{name} holds the profile {profile}, which is in use: {uses}. Remove those f
 str		«{stereotype}» on {metaclass} is in use: {uses}. Remove those first.	{metaclass} 上的 «{stereotype}» 正在使用：{uses}。请先移除这些使用。
 str		«{stereotype}» on {elements}	{elements} 上的 «{stereotype}»
 plural		{n} stereotype application goes with it: {names}.	{n} 个构造型应用将一并删除：{names}。
+plural		{n} stereotype application goes with them: {names}.	{n} 个构造型应用将一并删除：{names}。
 plural		Show the use	显示 {n} 处使用
 str		A stereotype is shown on its profile's diagram	构造型显示在其配置文件的图中
 str		Place stereotype	放置构造型
@@ -840,7 +844,6 @@ str		{name} needs an argument: pick an interface.	{name} 需要一个实参：�
 str		{name} needs an argument: pick a data type.	{name} 需要一个实参：请选择一个数据类型。
 str		{name} needs an argument: pick an enumeration.	{name} 需要一个实参：请选择一个枚举。
 str		{name} needs an argument: pick a primitive type.	{name} 需要一个实参：请选择一个基本类型。
-str		{name} ({kind})	{name}（{kind}）
 str		{names} have no default, so each needs an argument.	{names} 都没有默认值，因此每个都需要一个实参。
 plural		{names} can keep its default.	{names} 可以保留默认值。
 str		New template binding	新建模板绑定
@@ -971,7 +974,9 @@ str		The path is this diagram's layout: the value stays when it is hidden or tak
 str		{name} taken off the diagram; its value stays	已将{name}从图中移除；其值保留
 plural		{n} path taken off the diagram; its value stays	已将 {n} 条路径从图中移除；其值保留
 plural		{n} slot goes with it.	{n} 个槽将一并删除。
+plural		{n} slot goes with them.	{n} 个槽将一并删除。
 plural		{n} link goes with it.	{n} 个链接将一并删除。
+plural		{n} link goes with them.	{n} 个链接将一并删除。
 str		A slot goes with its object, or when its attribute is cleared.	槽会随其对象一起删除，或在其属性被清除时删除。
 str		Classifiers · {n}	分类器 · {n}
 str		Add classifier	添加分类器

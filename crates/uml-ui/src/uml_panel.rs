@@ -24,7 +24,7 @@ use crate::uml_classifier::Classifier;
 use crate::uml_state::menus;
 use crate::uml_state::{uml, uml_mut};
 use crate::ux::{self, Palette, icons, types};
-use archforge_shell_api::cx::{Ctx, Request};
+use archforge_shell_api::cx::Ctx;
 use archforge_shell_api::i18n::{fmt, tr, trn};
 use archforge_shell_api::notation_ui::{MenuId, NotationUi, Subject};
 use archforge_shell_api::panels::{
@@ -1414,25 +1414,23 @@ fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) -> f32 
         if let Some(uml) = uml_mut(cx.notation_states) {
             uml.member = None;
         }
-    } else if remove && let Some(asked) = ask_for_consequences(cx, &edit) {
-        // Something would go with it, its stereotype applications: the delete dialog names them
-        // first, as every other delete of a carrier does (AR-135).
-        if let Some(uml) = uml_mut(cx.notation_states) {
-            uml.member = None;
-        }
-        cx.requests.push(Request::AskDelete(asked));
     } else if remove {
         let target = edit.target.map(|t| t.to_string()).unwrap_or_default();
         let said = crate::uml_constraints::before_removal(&cx.cx_ref(), std::slice::from_ref(&target));
-        match run_cx(cx, "element.remove", json!({ "ids": [target] })) {
-            Ok(_) => {
+        let member: Vec<Obj> = cx.session.as_ref().zip(edit.target).and_then(|(s, t)| s.doc().by_uuid(t)).into_iter().collect();
+        // When something would go with it, its stereotype applications, the delete dialog names them
+        // first, as every other delete of a carrier does (AR-135).
+        match archforge_shell_api::editing::remove_or_ask_cx(cx, &member) {
+            Some(Err(e)) => refuse(cx, Some(e)),
+            asked_or_gone => {
                 if let Some(uml) = uml_mut(cx.notation_states) {
                     uml.member = None;
                 }
-                reselect(cx, edit.class);
-                archforge_shell_api::notation_ui::say_after_cx(cx, said, &fmt(&tr("{name} deleted"), &[("name", &edit.name)]));
+                if asked_or_gone.is_some() {
+                    reselect(cx, edit.class);
+                    archforge_shell_api::notation_ui::say_after_cx(cx, said, &fmt(&tr("{name} deleted"), &[("name", &edit.name)]));
+                }
             }
-            Err(e) => refuse(cx, Some(e)),
         }
     } else if up || down {
         move_member(cx, &edit, up);
@@ -1440,25 +1438,6 @@ fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) -> f32 
         commit(cx, &edit);
     }
     card.bottom() + 8.0
-}
-
-/// The delete dialog for the member `edit` edits, when anything would go with it, as UML says
-/// what goes ([`NotationUi::consequences`]): its stereotype applications (AR-135), named, so
-/// removing it never takes them along unasked. None when nothing would.
-///
-/// [`NotationUi::consequences`]: archforge_shell_api::notation_ui::NotationUi::consequences
-fn ask_for_consequences(cx: &Ctx, edit: &MemberEdit) -> Option<archforge_shell_api::explorer::Delete> {
-    use archforge_shell_api::notation_ui::NotationUi;
-    let target = edit.target?;
-    let store = cx.session.as_ref()?.doc();
-    let member = store.by_uuid(target)?;
-    let consequences = crate::uml_ui::UmlUi.consequences(cx.notation_uis, store, member);
-    (!consequences.is_empty()).then(|| archforge_shell_api::explorer::Delete {
-        ids: vec![target],
-        name: archforge_shell_api::notation_ui::label(cx.notation_uis, store, member),
-        consequences,
-        ..archforge_shell_api::explorer::Delete::default()
-    })
 }
 
 /// The member editor's No redefinition (leaf) at `at`, `width` wide, with its explanation under it

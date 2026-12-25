@@ -10,6 +10,7 @@ str		There is nothing to redo.	There is nothing to redo.
 str		The project has no model root yet.	The project has no model root yet.
 str		There is no skill yet.	There is no skill yet.
 str		There is no diagram yet.	There is no diagram yet.
+str		Unnamed diagram	Unnamed diagram
 str		There is nothing to remove or describe yet.	There is nothing to remove or describe yet.
 str		Another change is still under way. Try again once it ends.	Another change is still under way. Try again once it ends.
 str		The model could not be put back as it was after a failure. Reopen the project to go on.	The model could not be put back as it was after a failure. Reopen the project to go on.

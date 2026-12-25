@@ -258,8 +258,11 @@ str		{kind} · nested in {owner} · model, in every diagram	{kind} · {owner} �
 str		Nested classifiers · {n}	入れ子の分類子 · {n}
 str		Add nested classifier	入れ子の分類子を追加
 plural		{n} nested classifier goes with it: {names}.	{n} 個の入れ子の分類子も一緒に削除されます：{names}。
+plural		{n} nested classifier goes with them: {names}.	{n} 個の入れ子の分類子も一緒に削除されます：{names}。
 plural		{n} use case diagram goes with it: {names}.	{n} 個のユースケース図も一緒に削除されます：{names}。
+plural		{n} use case diagram goes with them: {names}.	{n} 個のユースケース図も一緒に削除されます：{names}。
 plural		{n} value goes with it: {names}.	{n} 個の値も一緒に削除されます：{names}。
+plural		{n} value goes with them: {names}.	{n} 個の値も一緒に削除されます：{names}。
 plural		{n} diagram moves to {parent}.	{n} 個の図が {parent} に移動します。
 str		None yet. Add one here or from Models ▸ New inside {name}; both offer the same kinds.	まだありません。ここか、モデル ▸ {name} の中に新規作成から追加します。どちらも同じ種類を提供します。
 str		New	新規
@@ -382,6 +385,7 @@ str		{name} holds the profile {profile}, which is in use: {uses}. Remove those f
 str		«{stereotype}» on {metaclass} is in use: {uses}. Remove those first.	{metaclass} への «{stereotype}» は使われています: {uses}。先にそれらを外してください。
 str		«{stereotype}» on {elements}	{elements} に «{stereotype}»
 plural		{n} stereotype application goes with it: {names}.	{n} 件のステレオタイプの適用も一緒に削除されます：{names}。
+plural		{n} stereotype application goes with them: {names}.	{n} 件のステレオタイプの適用も一緒に削除されます：{names}。
 plural		Show the use	{n} 件の使用箇所を表示
 str		A stereotype is shown on its profile's diagram	ステレオタイプはそのプロファイルの図に表示されます
 str		Place stereotype	ステレオタイプを配置
@@ -840,7 +844,6 @@ str		{name} needs an argument: pick an interface.	{name} には引数が必要�
 str		{name} needs an argument: pick a data type.	{name} には引数が必要です。データ型を選んでください。
 str		{name} needs an argument: pick an enumeration.	{name} には引数が必要です。列挙型を選んでください。
 str		{name} needs an argument: pick a primitive type.	{name} には引数が必要です。プリミティブ型を選んでください。
-str		{name} ({kind})	{name}（{kind}）
 str		{names} have no default, so each needs an argument.	{names} には既定値がないため、それぞれに引数が必要です。
 plural		{names} can keep its default.	{names} は既定値のままにできます。
 str		New template binding	新しいテンプレートバインディング
@@ -971,7 +974,9 @@ str		The path is this diagram's layout: the value stays when it is hidden or tak
 str		{name} taken off the diagram; its value stays	{name} を図から外しました。値は残ります
 plural		{n} path taken off the diagram; its value stays	{n} 本のパスを図から外しました。値は残ります
 plural		{n} slot goes with it.	{n} 個のスロットも一緒に削除されます。
+plural		{n} slot goes with them.	{n} 個のスロットも一緒に削除されます。
 plural		{n} link goes with it.	{n} 個のリンクも一緒に削除されます。
+plural		{n} link goes with them.	{n} 個のリンクも一緒に削除されます。
 str		A slot goes with its object, or when its attribute is cleared.	スロットは、そのオブジェクトと一緒に、または属性の値が消去されたときになくなります。
 str		Classifiers · {n}	分類子 · {n}
 str		Add classifier	分類子を追加

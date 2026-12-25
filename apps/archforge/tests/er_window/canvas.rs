@@ -385,7 +385,7 @@ fn the_entity_menu_removes_from_the_diagram_and_the_dialog_deletes_from_the_mode
     let d = h.state().explorer.delete.clone().expect("the dialog asks");
     assert_eq!(d.name, "Customer");
     assert_eq!(d.diagrams, 1);
-    assert!(d.node.is_some());
+    assert!(!d.nodes.is_empty());
     assert!(ids(&h).iter().any(|i| i == "workspace.explorer.delete.unplace"));
     let at = rect_of(&h, "workspace.explorer.delete.confirm").center();
     click(&mut h, at);

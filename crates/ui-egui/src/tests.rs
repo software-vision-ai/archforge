@@ -13044,12 +13044,18 @@ impl crate::notation_ui::NotationUi for SketchUi {
         }
         held
     }
-    /// A class's attributes go with it, counted in its own words and signed with its name, so a
+    /// The classes' attributes go with them, counted in its own words and signed with its name, so a
     /// test sees it asked and the dialog say it; nothing goes with anything else.
-    fn consequences(&self, _: &[&'static dyn crate::notation_ui::NotationUi], store: &archforge_mof::Store, obj: archforge_mof::Obj) -> Vec<String> {
-        let attributes = store.list(obj, archforge_mof::toy::CLASS_OWNED_ATTRIBUTE).map(|l| l.len()).unwrap_or_default();
-        let class = store.class_of(obj).ok() == Some(archforge_mof::toy::CLASS);
-        (class && attributes > 0).then(|| format!("{attributes} attributes go with it in the {}.", self.0)).into_iter().collect()
+    fn consequences(
+        &self,
+        _: &[&'static dyn crate::notation_ui::NotationUi],
+        store: &archforge_mof::Store,
+        objs: &[archforge_mof::Obj],
+    ) -> Vec<String> {
+        let held = |o: &archforge_mof::Obj| store.list(*o, archforge_mof::toy::CLASS_OWNED_ATTRIBUTE).map(|l| l.len()).unwrap_or_default();
+        let classes = objs.iter().filter(|o| store.class_of(**o).ok() == Some(archforge_mof::toy::CLASS));
+        let (attributes, with) = (classes.map(held).sum::<usize>(), if objs.len() == 1 { "it" } else { "them" });
+        (attributes > 0).then(|| format!("{attributes} attributes go with {with} in the {}.", self.0)).into_iter().collect()
     }
     /// A class named [`SKETCH_HANDS_UP`] hands itself up to its package.
     fn hands_up(&self, store: &archforge_mof::Store, obj: archforge_mof::Obj) -> Option<archforge_mof::Obj> {
@@ -13678,7 +13684,7 @@ impl crate::notation_ui::NotationUi for WordsUi {
         Some("The words keep their name.".into())
     }
     /// One thing goes with anything, in its own words.
-    fn consequences(&self, _: &[&'static dyn crate::notation_ui::NotationUi], _: &archforge_mof::Store, _: archforge_mof::Obj) -> Vec<String> {
+    fn consequences(&self, _: &[&'static dyn crate::notation_ui::NotationUi], _: &archforge_mof::Store, _: &[archforge_mof::Obj]) -> Vec<String> {
         words_asked("consequences");
         vec!["A worded thing goes with it.".into()]
     }

@@ -365,14 +365,15 @@ pub trait NotationUi: Sync {
         let _ = (store, obj, name);
         None
     }
-    /// What goes with `obj` when it is removed, as the delete dialog says it: one finished
-    /// sentence each, counted and worded by the notation in the user's language (`2 lines go with
-    /// it.`), in the order the dialog lists them, after the diagrams it disappears from;
-    /// an element it names without a name by its kind in the words of the notations the shell was
-    /// given, `uis` ([`crate::panels::a_kind`]). None by default; the removal asks first when there
-    /// is any.
-    fn consequences(&self, uis: &[&'static dyn NotationUi], store: &Store, obj: Obj) -> Vec<String> {
-        let _ = (uis, store, obj);
+    /// What goes with `objs`, elements of its own, when they are removed together, as the delete dialog
+    /// says it: one finished sentence each, counted and worded by the notation in the user's language
+    /// (`2 lines go with it.`, of several elements `2 lines go with them.`), in the order the dialog
+    /// lists them, after the diagrams they disappear from; each thing that goes once, whichever of
+    /// `objs` would take it; an element it names without a name by its kind in the words of the notations
+    /// the shell was given, `uis` ([`crate::panels::a_kind`]). None by default; the removal asks first
+    /// when there is any.
+    fn consequences(&self, uis: &[&'static dyn NotationUi], store: &Store, objs: &[Obj]) -> Vec<String> {
+        let _ = (uis, store, objs);
         Vec::new()
     }
     /// What the Models context menu's New inside ▸ offers on `obj`; None for no such row.
@@ -914,16 +915,27 @@ impl NotationStates {
     }
 }
 
+/// Each notation with those of `objs` that are its own, in the order of the notations; one with none
+/// is left out.
+fn own<'a>(uis: &'a [&'static dyn NotationUi], store: &'a Store, objs: &'a [Obj]) -> impl Iterator<Item = (&'static dyn NotationUi, Vec<Obj>)> + 'a {
+    let of = |ui: &dyn NotationUi| objs.iter().copied().filter(|o| store.class_of(*o).is_ok_and(|c| c.metamodel() == ui.metamodel())).collect();
+    uis.iter().map(move |ui| (*ui, of(*ui))).filter(|(_, own): &(_, Vec<Obj>)| !own.is_empty())
+}
+
+/// What goes with `objs` when they are removed together, as the delete dialog says it: of each its own
+/// notation says it ([`NotationUi::consequences`]), in the order of the notations, a notation asked
+/// once where two answer for one metamodel, as [`of`] asks one.
+pub fn consequences(uis: &[&'static dyn NotationUi], store: &Store, objs: &[Obj]) -> Vec<String> {
+    let mut asked = BTreeSet::new();
+    own(uis, store, objs).filter(|(ui, _)| asked.insert(ui.metamodel())).flat_map(|(ui, own)| ui.consequences(uis, store, &own)).collect()
+}
+
 /// What the notations say of the removal of `objs`, each asked of its own elements alone
 /// ([`NotationUi::before_removal`]), in the order of the notations; an element of none, such as a
 /// diagram, says nothing.
 pub fn before_removal(uis: &[&'static dyn NotationUi], store: &Store, objs: &[Obj]) -> Removal {
     let mut out = Removal::default();
-    for ui in uis {
-        let own: Vec<Obj> = objs.iter().copied().filter(|o| store.class_of(*o).is_ok_and(|c| c.metamodel() == ui.metamodel())).collect();
-        if own.is_empty() {
-            continue;
-        }
+    for (ui, own) in own(uis, store, objs) {
         let said = ui.before_removal(store, &own);
         out.went.extend(said.went);
         out.handed_up.extend(said.handed_up);
@@ -998,6 +1010,12 @@ pub fn label(uis: &[&'static dyn NotationUi], store: &Store, obj: Obj) -> String
     }
     let ui = of(uis, store, obj);
     ui.and_then(|u| u.unnamed(store, obj)).or_else(|| ui.and_then(|u| u.words(store, obj)).map(|w| w.word)).unwrap_or_default()
+}
+
+/// What a diagram named `name` is called wherever a person reads of it: in the Diagrams list, its tab
+/// and the search, and in the question before it goes; without a name, "Unnamed diagram".
+pub fn diagram_called(name: &str) -> String {
+    if name.is_empty() { tr("Unnamed diagram") } else { name.to_string() }
 }
 
 /// A line's unnamed element by its ends, as its line runs: `CardPayment → Payment`, as every

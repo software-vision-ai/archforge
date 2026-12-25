@@ -2154,6 +2154,7 @@ fn an_end_picked_in_properties_moves_with_its_line() {
     let link = selected(&h).unwrap();
     let (before, was) = (rows_now(&h), h.state().session.as_ref().unwrap().revision());
     press(&mut h, &format!("{END}.1"));
+    super::use_case_contexts::reads_as_a_text_field(&mut h);
     for c in "tomb".chars() {
         h.event(egui::Event::Text(c.into()));
         h.run();

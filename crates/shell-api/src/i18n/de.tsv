@@ -11,6 +11,7 @@ str		There is nothing to redo.	Es gibt nichts zu wiederholen.
 str		The project has no model root yet.	Das Projekt hat noch keine Modellwurzel.
 str		There is no skill yet.	Es gibt noch keinen Skill.
 str		There is no diagram yet.	Es gibt noch kein Diagramm.
+str		Unnamed diagram	Unbenanntes Diagramm
 str		There is nothing to remove or describe yet.	Es gibt noch nichts zu entfernen oder zu beschreiben.
 str		Another change is still under way. Try again once it ends.	Eine andere Änderung läuft noch. Versuchen Sie es erneut, sobald sie beendet ist.
 str		The model could not be put back as it was after a failure. Reopen the project to go on.	Das Modell konnte nach einem Fehler nicht wiederhergestellt werden. Öffnen Sie das Projekt erneut, um fortzufahren.

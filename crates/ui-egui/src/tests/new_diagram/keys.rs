@@ -370,7 +370,7 @@ fn differs(start: Start, keys: &[Pressed], frames: &[usize]) -> Option<String> {
 }
 
 /// Tries `rounds` runs of keys at random, from the seed `first` on, a seed for each: from the cards or
-/// the details, by any way there, the keys of the dialog and a letter, some of them held, all in one
+/// the details, by any way there, the keys of the dialog, a letter and Backspace, some of them held, all in one
 /// frame or spread over frames that never let the window settle. Each must end as the same keys pressed
 /// one by one, with the window settled after each. One that does not is made as short as it still
 /// differs, and said with its seed.
@@ -381,7 +381,7 @@ fn keys_at_random(first: u64, rounds: u64) {
         let start = Start { typed_kind_first: n.under(2) == 0, told_apart: n.under(2) == 0, way: ways[n.under(ways.len() as u64) as usize] };
         let mut keys: Vec<Pressed> = (0..2 + n.under(7))
             .map(|_| {
-                let key = match n.under(18) {
+                let key = match n.under(20) {
                     0..=3 => (Key::Tab, Modifiers::NONE),
                     4 | 5 => (Key::Tab, Modifiers::SHIFT),
                     6..=8 => (Key::Enter, Modifiers::NONE),
@@ -391,6 +391,7 @@ fn keys_at_random(first: u64, rounds: u64) {
                     13 => (Key::ArrowRight, Modifiers::NONE),
                     14 => (Key::ArrowLeft, Modifiers::NONE),
                     15 | 16 => (Key::X, Modifiers::NONE),
+                    17 | 18 => (Key::Backspace, Modifiers::NONE),
                     _ => (Key::Escape, Modifiers::NONE),
                 };
                 (key.0, key.1, if n.under(5) == 0 { 3 } else { 1 })
@@ -413,8 +414,8 @@ fn keys_at_random(first: u64, rounds: u64) {
 /// Tries runs that once ended otherwise, and those of a list that is typed into, from every way to
 /// where they start, with an outline that does or does not tell what it is of apart (`told_apart`).
 fn known_runs(told_apart: bool) {
-    use Key::{ArrowDown, ArrowLeft, ArrowRight, Enter, Escape, Space, Tab, X};
-    let runs: [(bool, &[Key]); 13] = [
+    use Key::{ArrowDown, ArrowLeft, ArrowRight, Backspace, Enter, Escape, Space, Tab, X};
+    let runs: [(bool, &[Key]); 15] = [
         // A name typed and the diagram made, without waiting for the details to show.
         (true, &[Space, X, X, Enter]),
         // The list opened, walked and a row picked.
@@ -423,6 +424,9 @@ fn known_runs(told_apart: bool) {
         // The list typed into, where it can be, and what is left picked.
         (true, &[Tab, Space, X, Enter, Tab, Enter]),
         (true, &[Tab, Enter, X, Space, X, Enter, Escape, X]),
+        // Backspace before a letter, and between two, in the list and in the name.
+        (true, &[Tab, Space, Backspace, X, X, Backspace, Enter]),
+        (true, &[X, Backspace, Backspace, X, Enter]),
         // Back, whose own control the cards do not have, and an arrow there.
         (true, &[ArrowRight, Tab, ArrowRight, Tab, Enter, ArrowDown, Tab]),
         (true, &[Tab, Tab, Space, ArrowRight, Enter]),

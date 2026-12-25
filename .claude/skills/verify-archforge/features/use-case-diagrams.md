@@ -34,18 +34,27 @@ the Diagrams explorer. The diagram holds notes; it shows no element of the model
   Each row has the element's icon, its path from the project's root and the word for its kind; a path
   too long for the row loses its front and is whole on hover and to a screen reader. Enumerations, data
   types, primitive types, associations, objects, profiles, stereotypes, template parameters, actors and
-  the UML library are not listed, and `diagram.add` refuses each, saying what a diagram may be of.
-- UC-10: typing in the open list narrows it, each word looked for in the path and the kind, but for
-  the project's own name at the front of each path; Backspace widens it, and "No matches" says when
-  nothing is left. Up, Down, Tab and Shift+Tab go through the rows, Enter picks the one reached,
-  Escape closes the list alone, and Space types. The wheel scrolls it.
+  the UML library are not listed, and `diagram.add` refuses each, saying what a diagram may be of. An
+  association class without a name reads as in Models, by its ends, "Desk → Loan". Where two whole
+  paths of one kind read the same, the holders that are of different kinds say theirs: "Rooms (Class)"
+  beside "Rooms (Package)".
+- UC-10: typing in the open list narrows it, each word looked for in the path and the kind as the row
+  shows them, so `library shop` and a pasted "Library › Shop" find that row; the project's name alone
+  finds the project's row alone. Text composed by an input method, as for Japanese and Chinese,
+  filters while it is composed. Backspace widens the list, and "No matches" says when nothing is left.
+  Up, Down, Tab and Shift+Tab go through the rows, Enter picks the one reached, Escape closes the list
+  alone, and Space types. The wheel scrolls it.
 - UC-11: the closed field reads "Desk · Class", with the path after it only where another element of
   that name and kind is listed.
 - UC-12: the dialog starts with the element selected in Models, or the nearest one holding it that a
   diagram may be of: an attribute's class, an object's package.
-- UC-13: the question before an element is deleted, asked in Models or on the canvas, names the use
-  case diagrams that go with it and with what it takes along, such as a nested class. One undo brings
-  them back with it. A package inside another hands its diagrams up, and the question names none.
+- UC-13: the question before elements are deleted, one or several, names each use case diagram that
+  goes with them and with what they take along, such as a nested class, once; one without a name is
+  "Unnamed diagram". It is the same whichever way they are deleted: in Models by the key or the row's
+  menu; on the canvas by a card's menu, by Shift+Delete with one card or several selected, or by the
+  menu of a generalization's line with cards selected beside it. A screen reader reads each of its
+  lines. One undo brings all back. A package inside another hands its diagrams up, and the question
+  names none.
 
 ## How to get to it (user POV)
 
@@ -115,18 +124,24 @@ package.
     an attribute of it, or `Drawer`, and open the dialog again: Context has the class, or `Drawer`.
   - Click `workspace.new-diagram.schema`: `$V shot context-list` shows icon, path and kind on each row,
     no enumeration, and New package last. Scroll it with the wheel over the rows.
-  - Type `desk`: two rows of that name, and `Drawer`, whose path has it. Press Down, then Enter: Context
-    has the other `Desk`, and Name follows. Create, then `$V exec diagram.list '{}'`: the diagram's
+  - Type `desk`: two rows of that name, and `Drawer`, whose path has it, between them. Press Down
+    twice, then Enter: Context has the other `Desk`, and Name follows. Create, then `$V exec diagram.list '{}'`: the diagram's
     `element` is that `Desk`.
+  - Open the list again and type the project's name and `shop`: the package `Shop` and its `Desk` are
+    left. Take `shop` back with Backspace: the project's row alone is left.
   - Open the list again and press Escape: the list closes and the dialog stays. Escape again closes the
     dialog, and `document.inspect` gives the revision it had before.
 - The question before a deletion (UC-13), with use case diagrams of the first `Desk` and of `Drawer`:
   select `Desk` in Models and press Delete, and again with its card on a class diagram through the
   card's menu (`workspace.canvas.menu.delete`): both say "2 use case diagrams go with it: …" with both
   names. Confirm: `diagram.list` has neither; `$V app engine.undo '{}'` once: both are back, and so is
-  the class.
-- Kinds Archforge does not make yet (UC-9): a project "Library" with a UML model, a component Kiosk,
-  a use case, an activity, an interaction and a state machine is written into an empty folder of the run
+  the class. Select its card and another with Shift held (`view.select` takes both ids too) and press
+  Shift+Delete: "Delete 2 elements from the model?" says "2 use case diagrams go with them: …". Draw a
+  generalization between two other classes, select it with `Desk` and right-click its line, then
+  Delete from the model: the same question. Empty the name of a diagram in Properties: the question
+  calls it "Unnamed diagram".
+- Kinds Archforge does not make yet (UC-9): a project "Library" with the UML model Branches, the
+  component Kiosk, a use case, an activity, an interaction and a state machine is written into an empty folder of the run
   by `ARCHFORGE_PREPARED=<folder> cargo test --locked -p archforge --test saved_model
   writes_the_prepared_project -- --ignored`. Open it from Home: Context lists each with its word.
   Create a diagram of Kiosk and of each other one, save, close and reopen: `diagram.list` gives the

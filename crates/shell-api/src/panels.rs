@@ -18,6 +18,7 @@ use serde_json::json;
 
 use crate::cx::{Ctx, CtxRef, Request};
 use crate::i18n::{fmt, tr, tr_ctx};
+use crate::menu_filter::input_method_at;
 use crate::notation_ui::{Editor, MenuId, NotationUi, OpenEditor, Subject};
 use crate::state::Panel;
 use crate::ux::{self, Palette, icons, types};
@@ -883,22 +884,8 @@ pub fn widest<T: AsRef<str>>(ui: &egui::Ui, p: &Palette, texts: impl Iterator<It
     texts.take(MAX_MEASURED).map(measure).fold(0.0, f32::max)
 }
 
-const MAX_FILTER: usize = 64;
-
-/// Puts what is typed this frame at the end of `filter`, the filter of an open menu that has no
-/// field for it; Backspace takes its last character back. Gives whether it was typed into.
-pub fn type_filter(ui: &egui::Ui, filter: &mut String) -> bool {
-    let typed: String = ui.input(|i| i.events.iter().filter_map(|e| if let egui::Event::Text(t) = e { Some(t.as_str()) } else { None }).collect());
-    let back = ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Backspace));
-    if back {
-        filter.pop();
-    }
-    let room = MAX_FILTER.saturating_sub(filter.chars().count());
-    filter.extend(typed.chars().take(room));
-    back || !typed.is_empty()
-}
-
-/// The rows a filter leaves of a menu that is typed into ([`menu_filtered_cx`], [`type_filter`]).
+/// The rows a filter leaves of a menu that is typed into ([`menu_filtered_cx`],
+/// [`MenuFilter`](crate::menu_filter::MenuFilter)).
 #[derive(Default)]
 pub struct Filtered<'a> {
     /// The line over the rows, muted until something is `typed`: the filter, or that typing filters.
@@ -981,7 +968,9 @@ fn filtered(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, anchor: Rect, id: &str, me
         if head > 0.0 {
             let line = Rect::from_min_max(m.min, pos2(m.right(), under.top()));
             let ink = if menu.typed { p.text_secondary } else { p.text_muted };
-            ux::text_mid(&paint, line.left() + 14.0, line.center().y + 3.0, menu.line, types::CAPTION, ink, Some((width - 28.0).max(0.0)));
+            let shown =
+                ux::text_mid(&paint, line.left() + 14.0, line.center().y + 3.0, menu.line, types::CAPTION, ink, Some((width - 28.0).max(0.0)));
+            input_method_at(ui, line, if menu.typed { shown.right() } else { shown.left() });
             widgets::record_visible(ui, cx.registry, &format!("{id}.filter"), "label", line);
             let _ = ui.interact(line, widgets::egui_id(&format!("{id}.filter")), Sense::hover()).accessible_name(menu.line);
         }

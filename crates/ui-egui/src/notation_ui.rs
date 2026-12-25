@@ -8,8 +8,8 @@
 use archforge_mof::{Store, Uuid};
 
 pub(crate) use archforge_shell_api::notation_ui::{
-    Added, ChatKind, Layer, NotationStates, NotationUi, Offer, Overlaid, Removal, Words, before_removal, description_limit, label, longest_name,
-    name_limit_of_cx, of, of_class, say_after_cx,
+    Added, ChatKind, Layer, NotationStates, NotationUi, Offer, Overlaid, Removal, Words, before_removal, description_limit, diagram_called, label,
+    longest_name, name_limit_of_cx, of, of_class, say_after_cx,
 };
 
 use crate::Shell;

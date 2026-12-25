@@ -258,8 +258,11 @@ str		{kind} · nested in {owner} · model, in every diagram	{kind} · aninhado e
 str		Nested classifiers · {n}	Classificadores aninhados · {n}
 str		Add nested classifier	Adicionar classificador aninhado
 plural		{n} nested classifier goes with it: {names}.	{n} classificador aninhado vai com ele: {names}.|{n} classificadores aninhados vão com ele: {names}.
+plural		{n} nested classifier goes with them: {names}.	{n} classificador aninhado vai com eles: {names}.|{n} classificadores aninhados vão com eles: {names}.
 plural		{n} use case diagram goes with it: {names}.	{n} diagrama de casos de uso vai com ele: {names}.|{n} diagramas de casos de uso vão com ele: {names}.
+plural		{n} use case diagram goes with them: {names}.	{n} diagrama de casos de uso vai com eles: {names}.|{n} diagramas de casos de uso vão com eles: {names}.
 plural		{n} value goes with it: {names}.	{n} valor vai com ele: {names}.|{n} valores vão com ele: {names}.
+plural		{n} value goes with them: {names}.	{n} valor vai com eles: {names}.|{n} valores vão com eles: {names}.
 plural		{n} diagram moves to {parent}.	{n} diagrama passa para {parent}.|{n} diagramas passam para {parent}.
 str		None yet. Add one here or from Models ▸ New inside {name}; both offer the same kinds.	Nenhum ainda. Adicione um aqui ou em Modelos ▸ Novo dentro de {name}; ambos oferecem os mesmos tipos.
 str		New	Novo
@@ -382,6 +385,7 @@ str		{name} holds the profile {profile}, which is in use: {uses}. Remove those f
 str		«{stereotype}» on {metaclass} is in use: {uses}. Remove those first.	«{stereotype}» em {metaclass} está em uso: {uses}. Retire-os primeiro.
 str		«{stereotype}» on {elements}	«{stereotype}» em {elements}
 plural		{n} stereotype application goes with it: {names}.	{n} aplicação de estereótipo vai com ele: {names}.|{n} aplicações de estereótipo vão com ele: {names}.
+plural		{n} stereotype application goes with them: {names}.	{n} aplicação de estereótipo vai com eles: {names}.|{n} aplicações de estereótipo vão com eles: {names}.
 plural		Show the use	Mostrar o uso|Mostrar os {n} usos
 str		A stereotype is shown on its profile's diagram	Um estereótipo aparece no diagrama do seu perfil
 str		Place stereotype	Colocar estereótipo
@@ -840,7 +844,6 @@ str		{name} needs an argument: pick an interface.	{name} precisa de um argumento
 str		{name} needs an argument: pick a data type.	{name} precisa de um argumento: escolha um tipo de dados.
 str		{name} needs an argument: pick an enumeration.	{name} precisa de um argumento: escolha uma enumeração.
 str		{name} needs an argument: pick a primitive type.	{name} precisa de um argumento: escolha um tipo primitivo.
-str		{name} ({kind})	{name} ({kind})
 str		{names} have no default, so each needs an argument.	{names} não têm predefinição, por isso cada um precisa de um argumento.
 plural		{names} can keep its default.	{names} pode manter a sua predefinição.|{names} podem manter as suas predefinições.
 str		New template binding	Nova vinculação de modelo
@@ -971,7 +974,9 @@ str		The path is this diagram's layout: the value stays when it is hidden or tak
 str		{name} taken off the diagram; its value stays	{name} retirado do diagrama; o valor fica
 plural		{n} path taken off the diagram; its value stays	{n} caminho retirado do diagrama; o valor fica|{n} caminhos retirados do diagrama; os valores ficam
 plural		{n} slot goes with it.	{n} ranhura vai com ele.|{n} ranhuras vão com ele.
+plural		{n} slot goes with them.	{n} ranhura vai com eles.|{n} ranhuras vão com eles.
 plural		{n} link goes with it.	{n} ligação vai com ele.|{n} ligações vão com ele.
+plural		{n} link goes with them.	{n} ligação vai com eles.|{n} ligações vão com eles.
 str		A slot goes with its object, or when its attribute is cleared.	Uma ranhura vai com o seu objeto, ou quando o seu atributo é limpo.
 str		Classifiers · {n}	Classificadores · {n}
 str		Add classifier	Adicionar classificador

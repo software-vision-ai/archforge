@@ -257,8 +257,11 @@ str		{kind} · nested in {owner} · model, in every diagram	{kind} · nested in 
 str		Nested classifiers · {n}	Nested classifiers · {n}
 str		Add nested classifier	Add nested classifier
 plural		{n} nested classifier goes with it: {names}.	{n} nested classifier goes with it: {names}.|{n} nested classifiers go with it: {names}.
+plural		{n} nested classifier goes with them: {names}.	{n} nested classifier goes with them: {names}.|{n} nested classifiers go with them: {names}.
 plural		{n} use case diagram goes with it: {names}.	{n} use case diagram goes with it: {names}.|{n} use case diagrams go with it: {names}.
+plural		{n} use case diagram goes with them: {names}.	{n} use case diagram goes with them: {names}.|{n} use case diagrams go with them: {names}.
 plural		{n} value goes with it: {names}.	{n} value goes with it: {names}.|{n} values go with it: {names}.
+plural		{n} value goes with them: {names}.	{n} value goes with them: {names}.|{n} values go with them: {names}.
 plural		{n} diagram moves to {parent}.	{n} diagram moves to {parent}.|{n} diagrams move to {parent}.
 str		None yet. Add one here or from Models ▸ New inside {name}; both offer the same kinds.	None yet. Add one here or from Models ▸ New inside {name}; both offer the same kinds.
 str		New	New
@@ -381,6 +384,7 @@ str		{name} holds the profile {profile}, which is in use: {uses}. Remove those f
 str		«{stereotype}» on {metaclass} is in use: {uses}. Remove those first.	«{stereotype}» on {metaclass} is in use: {uses}. Remove those first.
 str		«{stereotype}» on {elements}	«{stereotype}» on {elements}
 plural		{n} stereotype application goes with it: {names}.	{n} stereotype application goes with it: {names}.|{n} stereotype applications go with it: {names}.
+plural		{n} stereotype application goes with them: {names}.	{n} stereotype application goes with them: {names}.|{n} stereotype applications go with them: {names}.
 plural		Show the use	Show the use|Show the {n} uses
 str		A stereotype is shown on its profile's diagram	A stereotype is shown on its profile's diagram
 str		Place stereotype	Place stereotype
@@ -839,7 +843,6 @@ str		{name} needs an argument: pick an interface.	{name} needs an argument: pick
 str		{name} needs an argument: pick a data type.	{name} needs an argument: pick a data type.
 str		{name} needs an argument: pick an enumeration.	{name} needs an argument: pick an enumeration.
 str		{name} needs an argument: pick a primitive type.	{name} needs an argument: pick a primitive type.
-str		{name} ({kind})	{name} ({kind})
 str		{names} have no default, so each needs an argument.	{names} have no default, so each needs an argument.
 plural		{names} can keep its default.	{names} can keep its default.|{names} can keep their defaults.
 str		New template binding	New template binding
@@ -970,7 +973,9 @@ str		The path is this diagram's layout: the value stays when it is hidden or tak
 str		{name} taken off the diagram; its value stays	{name} taken off the diagram; its value stays
 plural		{n} path taken off the diagram; its value stays	{n} path taken off the diagram; its value stays|{n} paths taken off the diagram; their values stay
 plural		{n} slot goes with it.	{n} slot goes with it.|{n} slots go with it.
+plural		{n} slot goes with them.	{n} slot goes with them.|{n} slots go with them.
 plural		{n} link goes with it.	{n} link goes with it.|{n} links go with it.
+plural		{n} link goes with them.	{n} link goes with them.|{n} links go with them.
 str		A slot goes with its object, or when its attribute is cleared.	A slot goes with its object, or when its attribute is cleared.
 str		Classifiers · {n}	Classifiers · {n}
 str		Add classifier	Add classifier
