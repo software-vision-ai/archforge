@@ -2,6 +2,7 @@
 //! undo step, its group in Diagrams, its canvas, which holds notes alone, and its words in every
 //! language.
 
+use super::effective::cut_short;
 use super::toolbars::press;
 use super::*;
 use archforge_mof::Uuid;
@@ -280,7 +281,7 @@ fn a_typed_name_is_kept_over_every_change_of_kind() {
 }
 
 /// In a small window, in English and the languages with the longest names, no card of New diagram
-/// cuts its name short, Continue and Cancel stay in the window, and the use case diagram's card is
+/// cuts its name or its sentence short, Continue and Cancel stay in the window, and the use case diagram's card is
 /// reached by the keys and by the mouse wheel.
 #[test]
 fn the_cards_keep_their_names_and_the_buttons_in_a_small_window() {
@@ -293,9 +294,10 @@ fn the_cards_keep_their_names_and_the_buttons_in_a_small_window() {
             h.run();
             let at = format!("{w}x{high} {lang}");
             let words: Vec<String> = SCREENS.kinds().iter().map(|k| k.word()).collect();
+            let sentences: Vec<String> = SCREENS.kinds().iter().map(|k| k.description()).collect();
             let whole = |h: &Harness<'static, Shell>| {
                 let cut = cut_short(h);
-                assert!(!words.iter().any(|word| cut.contains(word)), "{at}: {cut:?} cut short");
+                assert!(!words.iter().chain(&sentences).any(|text| cut.contains(text)), "{at}: {cut:?} cut short");
                 for id in ["workspace.new-diagram.continue", "workspace.new-diagram.cancel"] {
                     let b = rect_of(h, id);
                     assert!(b.left() >= 0.0 && b.right() <= w && b.top() >= 0.0 && b.bottom() <= high, "{at}: {id} at {b:?}");
@@ -601,19 +603,4 @@ fn new_diagram_says_the_use_case_diagram_in_every_language() {
         }
     }
     archforge_ui_egui::i18n::set_language("en");
-}
-
-/// The texts the last frame painted cut short, each as it was laid out whole.
-fn cut_short(h: &Harness<'static, Shell>) -> Vec<String> {
-    /// Collects the texts of `s` and of the shapes it holds that were cut short into `out`.
-    fn walk(s: &egui::Shape, out: &mut Vec<String>) {
-        match s {
-            egui::Shape::Text(t) if t.galley.elided => out.push(t.galley.text().to_string()),
-            egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, out)),
-            _ => {}
-        }
-    }
-    let mut out = Vec::new();
-    h.output().shapes.iter().for_each(|c| walk(&c.shape, &mut out));
-    out
 }

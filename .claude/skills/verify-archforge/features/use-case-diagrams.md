@@ -7,7 +7,8 @@ notes; it shows no element of the model yet.
 ## Sub-features
 
 - UC-1: New diagram offers a third card, "UML use case diagram", with an actor joined to a goal
-  inside a boundary; it leads straight to "Step 2 of 2", the name and the Context.
+  inside a boundary; it leads straight to "Step 2 of 2", the name and the Context. In a window too
+  small for three cards side by side they stand one above the other and scroll.
 - UC-2: the name suggested is the context's, and follows the context chosen until a name is typed.
 - UC-3: Create, by the button or Enter in the name, makes the diagram and opens it. A new package,
   or the project's root in an empty project, is made with it in one undo step; a refused Create
@@ -53,7 +54,8 @@ package.
   `document.inspect` gives the revision it had before.
 - A refused Enter (UC-3), the same for the other two kinds: empty Name, press Enter ("Name the
   diagram"), then `app_type` `Goals` without a click: Name reads `Goals`, and Enter creates. Enter
-  held down on a card stops at the details with nothing made.
+  held down on a card stops at the details with nothing made. Tab, then Enter, from the name opens
+  the Context list (`workspace.new-diagram.schema.0` is drawn) and makes nothing.
 - The group (UC-4): click `workspace.explorers.diagrams`; `ui.inspect` lists
   `workspace.diagrams.group.uml.use-case`, its `.add` and a row for each diagram. Close the
   diagram's tab (`workspace.tabs.<id>.close`) and click its row (`workspace.diagrams.row.<id>`): it
@@ -72,11 +74,14 @@ package.
 - Agents (UC-7): `$V exec diagram.add '{"kind":"uml.use-case","element":"<package id>","name":"Goals"}'`,
   then `$V exec diagram.list '{}'` has it with `"kind": "uml.use-case"`.
 - Without the window: `cargo xtask shot --screen workspace-new-diagram-use-case`, `-details` after
-  it, and `--screen workspace-use-case-diagram`, each in light and `dark`.
+  it, and `--screen workspace-use-case-diagram`, each in light and `dark`; the first with
+  `--size 583x750` for the cards one above the other.
 
 ## Gotchas
 
 - The Context field keeps the dialog's older control id, `workspace.new-diagram.schema`.
 - Context is listed by `uml.package.list`'s packages, the root first, and "New package" is always
   its last row.
+- A redo brings the diagram back into the model and its group, not into a tab: open it from its row.
+- Escape while a new note's text is being typed drops the text and keeps the note.
 - In an empty project the root takes the project's name, whatever name the diagram is given.
