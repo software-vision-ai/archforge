@@ -8,10 +8,9 @@ use mysql::prelude::Queryable;
 
 use crate::branch_name::{SafeBranch, UnsafeBranch};
 use crate::chat::is_commit;
-use crate::creation::{self, BranchStore, CreationRecord, CreationRecovery, Found, Tip};
+use crate::creation::{self, BranchStore, CreationRecord, CreationRecovery, Found};
 use crate::model::{ModelSchema, database_connection, database_name, sql, unsaved_tables};
-use crate::outside::{Moment, Taken, at};
-use crate::saving::reply_lost;
+use crate::outside::{Taken, answer, unheard};
 #[cfg(feature = "testing")]
 use crate::sessions::Watch;
 use crate::sessions::{Hold, Session, Sessions};
@@ -43,26 +42,17 @@ const IN_USE: &str = "branches in use in other sessions";
 const UNMERGED: &str = "is not fully merged";
 
 impl OpenBranches {
-    /// Where the branch is, both from its one row; `None` if there is no such branch. Only a byte-exact name
-    /// counts: `DOLT_BRANCH` is exact, and a record naming `FOO` must not reach a branch `foo`.
-    fn tip(&mut self, branch: &SafeBranch) -> Result<Option<Tip>, String> {
+    /// The branch's head; `None` if there is no such branch. Only a byte-exact name counts:
+    /// `DOLT_BRANCH('-D')` is exact, and a record naming `FOO` must not reach a branch `foo`.
+    fn head(&mut self, branch: &SafeBranch) -> Result<Option<String>, String> {
         let c = self.0.as_mut().map_err(|e| e.clone())?;
-        let query = format!(
-            "SELECT LEFT(CAST(name AS CHAR), {NAME_BYTES}), LEFT(CAST(hash AS CHAR), 64), CAST(dirty AS SIGNED) FROM dolt_branches \
-             WHERE LOWER(name) = LOWER(?)"
-        );
+        let query =
+            format!("SELECT LEFT(CAST(name AS CHAR), {NAME_BYTES}), LEFT(CAST(hash AS CHAR), 64) FROM dolt_branches WHERE LOWER(name) = LOWER(?)");
         let rows: Vec<mysql::Row> = c.exec(query, (branch.stored(),)).map_err(|e| e.to_string())?;
         let exact = |row: &&mysql::Row| row.get_opt::<String, usize>(0).and_then(Result::ok).as_deref() == Some(branch.stored());
         let Some(row) = rows.iter().find(exact) else { return Ok(None) };
-        let head = row.get_opt::<String, usize>(1).and_then(Result::ok).filter(|hash| is_commit(hash));
-        let head = head.ok_or("its head does not read as a commit")?;
-        let dirty = row.get_opt::<i64, usize>(2).and_then(Result::ok).ok_or("whether it holds changes cannot be read")? != 0;
-        Ok(Some(Tip { head, dirty }))
-    }
-
-    /// Whether there is a branch of byte for byte this name.
-    fn has(&mut self, branch: &SafeBranch) -> Result<bool, String> {
-        Ok(self.tip(branch)?.is_some())
+        let hash = row.get_opt::<String, usize>(1).and_then(Result::ok).unwrap_or_default();
+        if is_commit(&hash) { Ok(Some(hash)) } else { Err("its head does not read as a commit".into()) }
     }
 
     /// Renames the branch; what the answer is worth is for the caller to read back.
@@ -85,29 +75,23 @@ impl OpenBranches {
     }
 }
 
-/// The branches as cleaning up after a creation asks of them, and its hold on the branch, until this is dropped.
+/// The branches as cleaning up after a creation asks of them.
 struct Cleaning<'a> {
     sessions: &'a Sessions,
     branches: OpenBranches,
-    held: Option<Hold>,
 }
 
 impl BranchStore for Cleaning<'_> {
-    fn tip(&mut self, branch: &SafeBranch) -> Result<Option<Tip>, String> {
-        self.branches.tip(branch)
+    fn head(&mut self, branch: &SafeBranch) -> Result<Option<String>, String> {
+        self.branches.head(branch)
     }
 
-    fn let_go(&mut self, branch: &SafeBranch) -> Result<(), String> {
-        self.held = Some(self.sessions.let_go(&database_name(branch))?);
-        Ok(())
-    }
-
-    /// Dolt's `-d` refuses while another session is on the branch, and to delete a branch with a commit that
-    /// `source` lacks. It does not look at what is uncommitted (measured, Dolt 2.9.0).
-    fn delete(&mut self, branch: &SafeBranch, source: &SafeBranch) -> Result<(), String> {
+    /// Deletes the branch, whatever it holds. The project's own sessions leave it first, as nothing they were
+    /// asked for may arrive after that.
+    fn delete(&mut self, branch: &SafeBranch) -> Result<(), String> {
+        let _held = self.sessions.let_go(&database_name(branch))?;
         let c = self.branches.0.as_mut().map_err(|e| e.clone())?;
-        c.use_database(&database_name(source)).map_err(|e| e.to_string())?;
-        c.exec_drop("CALL DOLT_BRANCH('-d', ?)", (branch.stored(),)).map_err(|e| e.to_string())
+        c.exec_drop("CALL DOLT_BRANCH('-D', ?)", (branch.stored(),)).map_err(|e| e.to_string())
     }
 }
 
@@ -183,14 +167,14 @@ pub enum BranchCreated {
     /// The record is gone and the branch is listed.
     Listed,
     /// The record could not be removed. The branch is complete but left out of the list, and
-    /// another creation is refused, until the next opening removes the record.
+    /// until the next branch is made, or the next opening, removes the record.
     RecordStays { why: String },
 }
 
 /// Why a branch was not made.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BranchCreationError {
-    /// A record from an earlier creation remains, until the next opening clears it.
+    /// A record from an earlier creation remains, and cleaning up after it failed once more.
     RecordRemains,
     /// A branch of that name exists, in any case, or may still, as a delete of it is unsettled.
     NameTaken,
@@ -200,11 +184,10 @@ pub enum BranchCreationError {
     ChangedOutside,
     /// The version holds these scripts, which Archforge does not run.
     Scripted { what: &'static str },
-    /// `step`, before the chat commit or that itself, failed, and there is no record any more. There is no
-    /// branch either, or `why` says that it stays, and for what.
+    /// `step`, before the chat commit or that itself, failed, and the project is as it was: no branch, no record.
     Failed { step: CreationStep, why: String },
-    /// `step`, before the chat commit, failed and cleaning up did too. The record stays, so the
-    /// next opening finishes it.
+    /// `step`, before the chat commit or that itself, failed and cleaning up did too. The record stays and hides
+    /// the branch, and the next one that is made, or the next opening, cleans up again.
     NotCleanedUp { step: CreationStep, why: String, cleaning: String },
 }
 
@@ -234,7 +217,7 @@ pub enum RenameBranchError {
     NoSuchBranch,
     /// A branch has the new name, in any case, this one included.
     NameTaken,
-    /// A creation record names one of the two, until the next opening clears it.
+    /// A creation record names one of the two, and cleaning up after it failed once more.
     RecordRemains,
     /// Another program's session on the project's server is on the branch, so it was not renamed.
     /// This Archforge's own sessions are no reason: they let go of it first.
@@ -269,7 +252,7 @@ pub enum DeleteBranchError {
     Main,
     /// The branch in use stays, in any case.
     Current,
-    /// A creation record names it: the next opening deals with it.
+    /// A creation record names it: the next new branch or opening deals with it.
     RecordRemains,
     /// No branch has exactly this name.
     NoSuchBranch,
@@ -560,7 +543,7 @@ impl Project {
     /// the one that was lost, and on `main`, which no unclear rename can be.
     fn where_is(&self, from: &SafeBranch, to: &SafeBranch) -> Result<(bool, bool), String> {
         let mut store = OpenBranches(database_connection(&self.sessions, &SafeBranch::default()).map_err(|e| e.to_string()));
-        Ok((store.has(from)?, store.has(to)?))
+        Ok((store.head(from)?.is_some(), store.head(to)?.is_some()))
     }
 
     /// The rename has happened: a branch in use stays current under its new name.
@@ -604,12 +587,13 @@ impl Project {
         }
         if let Found::Good(record) = creation::read(self.path())
             && (record.branch.same_branch(to) || record.branch.same_branch(from))
+            && !self.cleaned_up()
         {
             return Err(RenameBranchError::RecordRemains);
         }
         // Over a connection on `main`, which stays good whatever becomes of the branch.
         let mut store = OpenBranches(self.connection_to(&SafeBranch::default()).map_err(|e| e.to_string()));
-        if !store.has(from).map_err(failed)? {
+        if store.head(from).map_err(failed)?.is_none() {
             return Err(RenameBranchError::NoSuchBranch);
         }
         if self.branch_name_taken(to).map_err(|e| failed(e.to_string()))? {
@@ -680,7 +664,7 @@ impl Project {
     /// Whether `branch` exists, over a connection of its own on `main`.
     fn branch_is_there(&self, branch: &SafeBranch) -> Result<bool, String> {
         let mut store = OpenBranches(database_connection(&self.sessions, &SafeBranch::default()).map_err(|e| e.to_string()));
-        store.has(branch)
+        Ok(store.head(branch)?.is_some())
     }
 
     /// The delete whose outcome is unknown.
@@ -735,7 +719,7 @@ impl Project {
             return Err(DeleteBranchError::Held);
         }
         let mut store = OpenBranches(connected.map_err(|e| e.to_string()));
-        if !store.has(branch).map_err(failed)? {
+        if store.head(branch).map_err(failed)?.is_none() {
             return Err(DeleteBranchError::NoSuchBranch);
         }
         let chats = self.version_reader().chats_only_on(branch).map_err(|e| failed(e.to_string()))?;
@@ -761,9 +745,9 @@ impl Project {
     /// A version holding triggers, procedures or events is refused first, as an opening refuses
     /// them, so none can run, and so is one that comes from a merge not to be trusted. Then, in this
     /// order: the record, the branch, its model tables, the inherited conversations removed, the chat
-    /// commit that marks it finished, and the record removed. If anything fails up to that commit, the branch
-    /// is deleted when it is still exactly the version, and stays otherwise, which the failure says; then the
-    /// record goes. After it the branch is finished and stays, whatever becomes of the record.
+    /// commit that marks it finished, and the record removed. If anything fails up to that commit the
+    /// branch is deleted and then the record removed, as after a stop ([`Project::recover_creation`]); after
+    /// it the branch is finished and stays, whatever becomes of the record.
     ///
     /// Start a branch here… asks for this at the version shown.
     pub fn create_branch(&self, name: &SafeBranch, start: &str, schema: &ModelSchema) -> Result<BranchCreated, BranchCreationError> {
@@ -807,8 +791,8 @@ impl Project {
         self.create_branch_watched(name, &start, work.or(read.as_ref()), schema, watch)
     }
 
-    /// [`Project::create_branch`], telling `watch` of each step. A record that remains goes first,
-    /// so that a branch it hides is reported as that and not as a name taken.
+    /// [`Project::create_branch`], telling `watch` of each step. What an earlier one left is cleaned up first,
+    /// and when that fails, a branch the record hides is reported as that and not as a name taken.
     fn create_branch_watched(
         &self,
         name: &SafeBranch,
@@ -818,7 +802,7 @@ impl Project {
         watch: StepWatch,
     ) -> Result<BranchCreated, BranchCreationError> {
         let refused = |step: CreationStep, e: Error| BranchCreationError::Failed { step, why: e.to_string() };
-        if creation::read(self.path()) != Found::None {
+        if !self.cleaned_up() {
             return Err(BranchCreationError::RecordRemains);
         }
         let record = CreationRecord::new(name.clone(), self.current_branch(), start).ok_or(BranchCreationError::NotACommit)?;
@@ -841,7 +825,7 @@ impl Project {
             Ok(()) => Ok(BranchCreated::Listed),
             Err(Halted { step, why, clean: false, .. }) => Err(BranchCreationError::Failed { step, why }),
             Err(Halted { step: CreationStep::RemoveRecord, why, .. }) => Ok(BranchCreated::RecordStays { why }),
-            Err(halted) => Err(self.undo_creation(&record, halted)),
+            Err(halted) => self.undo_creation(halted),
         }
     }
 
@@ -858,42 +842,46 @@ impl Project {
         let name = &record.branch;
         watch(CreationStep::MakeBranch)?;
         let unmade = failed(CreationStep::MakeBranch);
-        let asked = self.model_connection().map_err(&unmade)?.exec_drop("CALL DOLT_BRANCH(?, ?)", (name.stored(), record.start.as_str()));
-        asked.map_err(|e| Halted { made: reply_lost(&e), ..unmade(sql("cannot make the branch")(e)) })?;
+        let mut c = self.model_connection().map_err(&unmade)?;
+        let made = answer(self.path(), &mut c, |c| c.exec_drop("CALL DOLT_BRANCH(?, ?)", (name.stored(), record.start.as_str())));
+        self.heard(&mut c, made.map_err(sql("cannot make the branch"))).map_err(|e| Halted { made: unheard(&e), ..unmade(e) })?;
         watch(CreationStep::PrepareModel)?;
-        let prepared = self.connection_to(name).and_then(|c| self.prepare_on(c, name, schema));
-        let (mut c, changed) = prepared.map_err(failed(CreationStep::PrepareModel))?;
+        let mut c = self.connection_to(name).and_then(|c| self.prepare_on(c, name, schema)).map_err(failed(CreationStep::PrepareModel))?;
         if let Some(work) = work {
             watch(CreationStep::CopyWork)?;
-            let copied = self.fresh(&mut c, &record.start, changed).and_then(|fresh| self.write_model_on(&mut c, schema, work, &fresh));
-            copied.map_err(failed(CreationStep::CopyWork))?;
+            self.write_model_on(&mut c, schema, work).map_err(failed(CreationStep::CopyWork))?;
         }
         watch(CreationStep::RemoveConversations)?;
-        self.empty_chats(&mut c, &record.start).map_err(failed(CreationStep::RemoveConversations))?;
+        self.empty_chats(&mut c).map_err(failed(CreationStep::RemoveConversations))?;
         watch(CreationStep::ChatCommit)?;
-        at(self.path(), Moment::BranchFilled);
         self.commit_new_branch(&mut c).map_err(failed(CreationStep::ChatCommit))?;
         watch(CreationStep::RemoveRecord)?;
         creation::remove_seen_gone(self.path()).map_err(failed(CreationStep::RemoveRecord))
     }
 
-    /// After a step failed: the creation of `record` is undone, and the answer says what came of that.
-    fn undo_creation(&self, record: &CreationRecord, halted: Halted) -> BranchCreationError {
+    /// After a step failed: what the creation has made goes, and the answer says what came of that. A branch
+    /// that Dolt refused to make is another's of that name, and only the record goes.
+    fn undo_creation(&self, halted: Halted) -> Result<BranchCreated, BranchCreationError> {
         let Halted { step, why, made, .. } = halted;
-        let undone =
-            if made { creation::undo(self.path(), &mut self.cleaning(), record) } else { creation::remove_seen_gone(self.path()).map(|()| None) };
-        match undone {
-            Ok(None) => BranchCreationError::Failed { step, why },
-            // On a line of its own, as the reason can end in a command to copy.
-            Ok(Some(stays)) => BranchCreationError::Failed { step, why: format!("{why}\nThe new branch stays in the list, because {stays}.") },
+        let cleaned = if made {
+            match self.recover_creation() {
+                CreationRecovery::Unsettled { why, .. } => Err(why),
+                // It has its last commit, so it is as it should be, and only the answer to that was lost.
+                CreationRecovery::Finished(_) if step == CreationStep::ChatCommit => return Ok(BranchCreated::Listed),
+                _ => Ok(()),
+            }
+        } else {
+            creation::remove_seen_gone(self.path()).inspect_err(|why| log::warn!("the record of a branch not made stays: {why}"))
+        };
+        Err(match cleaned {
+            Ok(()) => BranchCreationError::Failed { step, why },
             Err(cleaning) => BranchCreationError::NotCleanedUp { step, why, cleaning },
-        }
+        })
     }
 
-    /// The branches to clean up after a creation, over `main`: the branch in use may be the one that has gone.
-    fn cleaning(&self) -> Cleaning<'_> {
-        let connected = self.connection_to(&SafeBranch::default()).map_err(|e| e.to_string());
-        Cleaning { sessions: &self.sessions, branches: OpenBranches(connected), held: None }
+    /// Whether nothing is left of an earlier creation, trying again to clean up after it when something is.
+    fn cleaned_up(&self) -> bool {
+        creation::read(self.path()) == Found::None || !matches!(self.recover_creation(), CreationRecovery::Unsettled { .. })
     }
 
     /// Puts a project just opened on the branch it was left on, `stored`, or on `main` when it
@@ -927,10 +915,14 @@ impl Project {
         SafeBranch::found(&name).map_err(|e| cannot(&e))
     }
 
-    /// Cleans up after a branch creation that stopped, and logs what it did. For an opening, before
-    /// anything lists or reads branches; see the `creation` module for why this is safe.
+    /// Cleans up after a branch creation that failed or stopped, and logs what it did. For an opening, before
+    /// anything lists or reads branches, and on the writer; see the `creation` module for why this is safe.
     pub fn recover_creation(&self) -> CreationRecovery {
-        let outcome = creation::recover(self.path(), &self.current_branch(), &mut self.cleaning());
+        // Over `main`: the branch in use, or the one it is about to open on, may be the one that has gone. What
+        // had no answer has arrived by the time the branches are looked at, or never does.
+        let connected = self.settled(&SafeBranch::default()).map_err(|e| e.to_string());
+        let mut store = Cleaning { sessions: &self.sessions, branches: OpenBranches(connected) };
+        let outcome = creation::recover(self.path(), &self.current_branch(), &mut store);
         if outcome != CreationRecovery::NoRecord {
             log::warn!("the unfinished branch creation of {}: {outcome:?}", self.path().display());
         }

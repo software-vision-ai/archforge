@@ -4,8 +4,6 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use mysql::prelude::Queryable;
-
 use super::Moment;
 
 type Act = Box<dyn FnOnce() + Send>;
@@ -58,16 +56,17 @@ pub fn on_its_way(path: &Path) -> Option<mysql::Conn> {
     ON_ITS_WAY.lock().unwrap_or_else(PoisonError::into_inner).remove(&named(path))
 }
 
-pub(super) fn answer(path: &Path, c: &mut mysql::Conn, last: &str) -> Option<mysql::Error> {
+/// Loses the answer to what `send` sends over `c`, when that is asked for, and gives `send` back otherwise.
+pub(super) fn answer<S: FnOnce(&mut mysql::Conn) -> Result<(), mysql::Error>>(path: &Path, c: &mut mysql::Conn, send: S) -> Result<mysql::Error, S> {
     let path = named(path);
-    let how = UNHEARD.lock().unwrap_or_else(PoisonError::into_inner).remove(&path)?;
+    let Some(how) = UNHEARD.lock().unwrap_or_else(PoisonError::into_inner).remove(&path) else { return Err(send) };
     match how {
-        Unheard::Arrives => _ = c.query_drop(last).map_err(|e| log::warn!("it was refused: {e}")),
+        Unheard::Arrives => _ = send(c).map_err(|e| log::warn!("it was refused: {e}")),
         Unheard::Goes => {}
         Unheard::OnItsWay(other) => {
             let own = std::mem::replace(c, *other);
             ON_ITS_WAY.lock().unwrap_or_else(PoisonError::into_inner).insert(path, own);
         }
     }
-    Some(mysql::Error::IoError(std::io::ErrorKind::TimedOut.into()))
+    Ok(mysql::Error::IoError(std::io::ErrorKind::TimedOut.into()))
 }

@@ -1627,14 +1627,9 @@ impl Projects {
 
     /// Runs `statement` on `branch` of the open `project`, as another program would.
     pub(crate) fn run_outside(&self, project: &Path, branch: &str, statement: &str) {
-        self.outside_session(project, branch).run(statement).unwrap();
-    }
-
-    /// A session on `branch` of the open `project`, as another program would have one.
-    pub(crate) fn outside_session(&self, project: &Path, branch: &str) -> archforge_project::OutsideSession {
         let open = lock(&self.inner.open);
         let open = open.iter().find(|p| p.path() == project).expect("it is open");
-        open.outside_session_on(branch).unwrap()
+        open.outside_session_on(branch).unwrap().run(statement).unwrap();
     }
 }
 
@@ -2768,7 +2763,7 @@ fn refused_at_once(why: String) -> Receiver<Result<(), BranchRefused>> {
 /// A branch made, as the window takes it; one whose record stays is said in the log.
 fn branch_made(created: BranchCreated) {
     if let BranchCreated::RecordStays { why } = created {
-        log::warn!("a new branch was made, but its creation record stays until the next opening: {why}");
+        log::warn!("a new branch was made, but its creation record stays until the next one is made or the project is opened: {why}");
     }
 }
 
@@ -2777,7 +2772,10 @@ fn not_made(error: CreateBranchError) -> BranchRefused {
     match error {
         CreateBranchError::Creation(BranchCreationError::NameTaken) => BranchRefused::Taken,
         CreateBranchError::Creation(BranchCreationError::RecordRemains) => BranchRefused::NotCleanedUp,
-        CreateBranchError::Creation(BranchCreationError::Failed { why, .. }) => BranchRefused::Failed(why),
+        // That cleaning up failed as well is in the log: it is tried again before the next branch.
+        CreateBranchError::Creation(BranchCreationError::Failed { why, .. } | BranchCreationError::NotCleanedUp { why, .. }) => {
+            BranchRefused::Failed(why)
+        }
         // Trying again then hands the work over again, for a branch of its own.
         CreateBranchError::Creation(BranchCreationError::ChangedOutside)
         | CreateBranchError::BranchChanged
@@ -6285,11 +6283,10 @@ mod tests {
         assert!(!path.join(".creating-branch").exists());
     }
 
-    /// On a real server, with the head and the delete real: only a branch goes that is still its start, with
-    /// nothing changed on it and nobody on it.
+    /// On a real server, with the head and the delete real: only a branch still at its start goes.
     #[test]
     fn recovery_deletes_only_a_branch_still_at_its_start() {
-        use archforge_project::CreationRecovery::{Deleted, Finished, Kept, NoBranch, NoRecord, Protected};
+        use archforge_project::CreationRecovery::{Deleted, Finished, NoBranch, NoRecord, Protected};
         let (sandbox, path) = branched();
         let open = lock(&sandbox.host.inner.open);
         let project = &open[0];
@@ -6300,23 +6297,14 @@ mod tests {
             stopped_creation(&path, name, source, &start);
             project.recover_creation()
         };
-        // Stopped before the branch was made, and after it.
+        // Stopped before the branch was made, and after it, with rows the delete does not warn of.
         assert_eq!(recover("notmade", "main"), NoBranch(branch("notmade")));
         made("halfway");
+        on_branch("halfway", "CREATE TABLE unsaved (a INT PRIMARY KEY)");
         assert_eq!(recover("halfway", "main"), Deleted(branch("halfway")));
         assert!(!has_branch(project, "halfway"));
         assert_eq!(project.recover_creation(), NoRecord, "the record went");
-        // With something on it that no version has, whoever put it there, and with another program on it.
-        made("filled");
-        on_branch("filled", "CREATE TABLE unsaved (a INT PRIMARY KEY)");
-        assert_eq!(recover("filled", "main"), Kept { branch: branch("filled"), why: "there are changes in it".into() });
-        made("busy");
-        let _other = project.outside_session_on("busy").unwrap();
-        let busy = recover("busy", "main");
-        assert!(matches!(&busy, Kept { why, .. } if why.contains("in use in other sessions")), "{busy:?}");
-        assert!(["filled", "busy"].iter().all(|name| has_branch(project, name)), "they are listed, as the record went");
-        assert_eq!(rows_on(project, "filled", "unsaved"), 0, "with what is in them");
-        // Made from a branch that is not merged anywhere: only from there can it be deleted without force.
+        // Made from a branch that is not merged anywhere, which only a forced delete can remove.
         made("topic");
         on_branch("topic", "CALL DOLT_COMMIT('--allow-empty', '-m', 't', '--author', 'A Person <a@person>')");
         on_branch("topic", "CALL DOLT_BRANCH('fromtopic')");
@@ -6557,9 +6545,11 @@ mod tests {
         assert_eq!(answer(host.rename_branch(&path, "renamed", "odd+name")), Err(unsafe_name));
         let main = BranchRefused::Failed(RenameJobError::Rename(RenameBranchError::Main).to_string());
         assert_eq!(answer(host.rename_branch(&path, "main", "other")), Err(main));
+        // Of what an earlier new branch left, nobody hears.
         stopped_creation(&path, "held", "main", &start);
-        assert_eq!(answer(host.create_branch(&path, "another", None)), Err(BranchRefused::NotCleanedUp));
-        assert_eq!(answer(host.rename_branch(&path, "renamed", "held")), Err(BranchRefused::NotCleanedUp));
+        assert_eq!(answer(host.create_branch(&path, "another", None)), Ok(()));
+        stopped_creation(&path, "held", "main", &start);
+        assert_eq!(answer(host.rename_branch(&path, "renamed", "held")), Ok(()));
         // A branch whose record stays is made; a writer that stopped without answering, or a rename
         // whose reply was lost, may have done it.
         let (kept, recorded) = channel::<Result<BranchCreated, CreateBranchError>>();
@@ -6613,11 +6603,10 @@ mod tests {
     /// Each refusal by its own reason, with nothing renamed.
     #[test]
     fn a_rename_is_refused_by_its_own_reason() {
-        use archforge_project::RenameBranchError::{Main, NameTaken, NoSuchBranch, RecordRemains};
+        use archforge_project::RenameBranchError::{Main, NameTaken, NoSuchBranch};
         let (sandbox, path) = branched();
         let open = lock(&sandbox.host.inner.open);
         let project = &open[0];
-        let start = project.head_of("main").unwrap();
         let rename = |from: &str, to: &str| project.rename_branch(&branch(from), &branch(to));
         let rows = [
             ("main", "x", Main),
@@ -6633,11 +6622,6 @@ mod tests {
         for (from, to, why) in rows {
             assert_eq!(rename(from, to), Err(why), "{from} to {to}");
         }
-        // A record's name is held, though the list leaves it out, in any case and from either side.
-        stopped_creation(&path, "held", "main", &start);
-        assert_eq!(rename("elsewhere", "HELD"), Err(RecordRemains));
-        stopped_creation(&path, "elsewhere", "main", &start);
-        assert_eq!(rename("elsewhere", "free"), Err(RecordRemains));
         std::fs::write(path.join(".creating-branch"), b"broken").unwrap();
         assert_eq!(rename("scripted", "renamed"), Ok(()), "a damaged record names nothing");
         std::fs::remove_file(path.join(".creating-branch")).unwrap();
@@ -8119,9 +8103,9 @@ mod tests {
         assert_eq!(open[0].check_branch(&branch("early"), &schema).unwrap(), model("first"));
     }
 
-    /// A stop before the copy leaves an unfinished branch for the real recovery, and a failed step undoes it
-    /// (by a test hook: the failing statement is not real). Once the work is in it the branch stays, with that and
-    /// without its record, and the failure says so. The source's unsaved work is as it was each time.
+    /// A stop before or after the copy leaves an unfinished branch for the real recovery, a failed
+    /// step undoes it (by a test hook: the failing statement is not real), and the source's unsaved
+    /// work is as it was each time.
     #[test]
     fn a_branch_from_current_work_that_stops_or_fails_leaves_the_source_as_it_was() {
         use archforge_project::CreationStep::{ChatCommit, CopyWork, RemoveConversations};
@@ -8141,21 +8125,109 @@ mod tests {
             source_kept(format!("stopped at {step:?}"));
             close(host, &path).unwrap();
             wait(&host.open(&path)).unwrap();
-            let copied = step != CopyWork;
-            let is_kept = |name: &str| {
-                let open = lock(&host.inner.open);
-                assert_eq!(has_branch(&open[0], name), copied, "{name}");
-                assert!(!copied || open[0].check_branch(&branch(name), &schema).unwrap() == model("work"), "{name}");
-                assert!(!path.join(".creating-branch").exists(), "{name}");
-            };
-            is_kept(&stopped);
+            assert!(!has_branch(&lock(&host.inner.open)[0], &stopped), "{step:?}: recovery removed it");
             source_kept(format!("reopened after {step:?}"));
             let answer = lock(&host.inner.open)[0].create_branch_halted(&branch(&broke), None, &schema, (step, true));
-            let why = if copied { "halted\nThe new branch stays in the list, because there are changes in it." } else { "halted" };
-            assert_eq!(answer, Err(BranchCreationError::Failed { step, why: why.into() }));
-            is_kept(&broke);
+            assert!(matches!(answer, Err(BranchCreationError::Failed { step: s, .. }) if s == step), "{step:?}: {answer:?}");
+            assert!(!has_branch(&lock(&host.inner.open)[0], &broke) && !path.join(".creating-branch").exists(), "{step:?}");
             source_kept(format!("failed at {step:?}"));
         }
+    }
+
+    /// So it is in a project that was never saved, whose newest version has no table of the model: whatever step a
+    /// new branch stops or fails at, it goes, and its name can be used again.
+    #[test]
+    fn a_new_branch_that_stops_or_fails_goes_in_a_project_never_saved() {
+        use archforge_project::CreationStep::{ChatCommit, CopyWork, MakeBranch, PrepareModel, RemoveConversations};
+        let sandbox = Sandbox::new(None);
+        let (host, path) = (&sandbox.host, sandbox.project());
+        let schema = schema(&host.inner).unwrap();
+        host.write(&path, model("work"));
+        assert_eq!(host.flush_for_test(&path), Ok(()));
+        for step in [MakeBranch, PrepareModel, CopyWork, RemoveConversations, ChatCommit] {
+            let halted = |clean: bool| lock(&host.inner.open)[0].create_branch_halted(&branch("draft"), None, &schema, (step, clean));
+            let gone = |what: &str| {
+                let open = lock(&host.inner.open);
+                assert!(!has_branch(&open[0], "draft") && !path.join(".creating-branch").exists(), "{step:?}: {what}");
+                assert_eq!(open[0].read_model(&schema).unwrap(), model("work"), "{step:?}: {what}");
+            };
+            assert_eq!(halted(true), Err(BranchCreationError::Failed { step, why: "halted".into() }));
+            gone("it failed");
+            assert!(halted(false).is_err() && path.join(".creating-branch").exists(), "{step:?}");
+            close(host, &path).unwrap();
+            wait(&host.open(&path)).unwrap();
+            gone("it stopped, and the project was opened again");
+        }
+        let open = lock(&host.inner.open);
+        assert_eq!(made_of(&open[0], "draft", &schema), Ok(BranchCreated::Listed));
+        assert_eq!(open[0].check_branch(&branch("draft"), &schema).unwrap(), model("work"));
+    }
+
+    /// What an earlier new branch left is cleaned up before the next one is made, by the rule of an opening: a branch
+    /// that is not finished goes, one that is finished stays, and a damaged record is set aside. So is it before a
+    /// branch gets the name that a record has.
+    #[test]
+    fn what_a_new_branch_left_is_cleaned_up_before_the_next() {
+        use archforge_project::CreationStep::{ChatCommit, CopyWork, PrepareModel, RemoveConversations};
+        let (sandbox, path) = branched();
+        let schema = schema(&sandbox.host.inner).unwrap();
+        let open = lock(&sandbox.host.inner.open);
+        let project = &open[0];
+        let record = path.join(".creating-branch");
+        for (n, step) in [PrepareModel, CopyWork, RemoveConversations, ChatCommit].into_iter().enumerate() {
+            let left = format!("left{n}");
+            let leaves = || assert!(project.create_branch_halted(&branch(&left), None, &schema, (step, false)).is_err() && record.exists());
+            leaves();
+            assert_eq!(made_of(project, &format!("next{n}"), &schema), Ok(BranchCreated::Listed), "{step:?}");
+            assert!(!has_branch(project, &left) && !record.exists(), "{step:?}");
+            leaves();
+            assert_eq!(made_of(project, &left, &schema), Ok(BranchCreated::Listed), "{step:?}: under the same name");
+            assert_eq!(project.delete_branch(&branch(&left)).map(|_| ()), Ok(()));
+            leaves();
+            assert_eq!(project.rename_branch(&branch(&format!("next{n}")), &branch(&left)), Ok(()), "{step:?}: by a rename");
+            assert!(has_branch(project, &left) && !record.exists(), "{step:?}");
+        }
+        // One that is finished, whose record only could not be removed.
+        let start = project.head_of("main").unwrap();
+        stopped_creation(&path, "left0", "main", &project.first_on_branch("left0", "SELECT HASHOF('HEAD~1')").unwrap());
+        assert!(!has_branch(project, "left0"));
+        assert_eq!(project.create_branch(&branch("after"), &start, &schema), Ok(BranchCreated::Listed));
+        assert!(has_branch(project, "left0") && has_branch(project, "after"));
+        std::fs::write(&record, b"broken").unwrap();
+        assert_eq!(project.create_branch(&branch("last"), &start, &schema), Ok(BranchCreated::Listed));
+        assert!(!record.exists());
+    }
+
+    /// Where cleaning up fails too, right after the new branch did, only the reason is what the person reads. The next
+    /// one is refused as long as cleaning up fails, and then made.
+    #[cfg(unix)]
+    #[test]
+    fn a_new_branch_is_refused_only_while_the_last_cannot_be_cleaned_up() {
+        use archforge_project::{CreationStep::CopyWork, RenameBranchError};
+        use std::os::unix::fs::PermissionsExt;
+        let (sandbox, path) = branched();
+        let schema = schema(&sandbox.host.inner).unwrap();
+        let open = lock(&sandbox.host.inner.open);
+        let project = &open[0];
+        // Nothing in the folder can be removed then, so neither can the record.
+        let lock_folder = |mode: u32| std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).unwrap();
+        let failed = project.create_branch_meanwhile(&branch("left"), None, &schema, |step| {
+            if step != CopyWork {
+                return Ok(());
+            }
+            lock_folder(0o500);
+            Err("the disk is full".into())
+        });
+        assert!(matches!(&failed, Err(BranchCreationError::NotCleanedUp { step: CopyWork, .. })), "{failed:?}");
+        assert_eq!(not_made(CreateBranchError::Creation(failed.unwrap_err())), BranchRefused::Failed("the disk is full".into()));
+        assert_eq!(made_of(project, "next", &schema), Err(BranchCreationError::RecordRemains));
+        // Its name is held then, though the list leaves it out, in any case and from either side.
+        for (from, to) in [("elsewhere", "LEFT"), ("left", "free")] {
+            assert_eq!(project.rename_branch(&branch(from), &branch(to)), Err(RenameBranchError::RecordRemains), "{from} to {to}");
+        }
+        lock_folder(0o700);
+        assert_eq!(made_of(project, "next", &schema), Ok(BranchCreated::Listed));
+        assert!(!has_branch(project, "left") && has_branch(project, "next"));
     }
 
     /// No conversation reaches the new branch, and rows of one not yet committed stay on the source.
@@ -8218,11 +8290,10 @@ mod tests {
         assert_eq!(host.flush_for_test(&path), Ok(()));
     }
 
-    /// A failure at any step deletes the branch and then the record, but for a branch whose conversations are
-    /// taken out already, and refusals change nothing.
+    /// A failure at any step deletes the branch and then the record, and refusals change nothing.
     #[test]
     fn a_creation_that_fails_leaves_the_project_as_it_was() {
-        use archforge_project::BranchCreationError::{Failed, NameTaken, NotACommit, RecordRemains};
+        use archforge_project::BranchCreationError::{Failed, NameTaken, NotACommit};
         use archforge_project::CreationStep::{ChatCommit, CheckVersion, MakeBranch, PrepareModel, RemoveConversations};
         let (sandbox, path) = branched();
         undone_since_the_save(&sandbox.host, &path);
@@ -8237,10 +8308,6 @@ mod tests {
             let name = format!("fail{n}");
             let answer = project.create_branch_halted(&branch(&name), Some(&start), &schema, (step, true));
             assert!(matches!(answer, Err(Failed { step: s, .. }) if s == step), "{step:?}: {answer:?}");
-            if step == ChatCommit {
-                assert!(has_branch(project, &name) && rows_on(project, &name, "chat_turn") == 0);
-                project.delete_branch(&branch(&name)).unwrap();
-            }
             assert!(as_it_was(&name), "{step:?}");
         }
         // A commit that does not exist, a start that is none, and names taken in any case.
@@ -8250,13 +8317,6 @@ mod tests {
         assert_eq!(project.create_branch(&branch("bad"), "'; DROP DATABASE project; --", &schema), Err(NotACommit));
         assert_eq!(project.create_branch(&branch("ELSEWHERE"), &start, &schema), Err(NameTaken));
         assert_eq!(project.create_branch(&branch("MAIN"), &start, &schema), Err(NameTaken));
-        // While a record remains, good or damaged, even a name taken says so.
-        stopped_creation(&path, "held", "main", &start);
-        assert_eq!(project.create_branch(&branch("elsewhere"), &start, &schema), Err(RecordRemains));
-        std::fs::write(path.join(".creating-branch"), b"broken").unwrap();
-        assert_eq!(project.create_branch(&branch("other"), &start, &schema), Err(RecordRemains));
-        std::fs::remove_file(path.join(".creating-branch")).unwrap();
-        assert!(as_it_was("other"));
     }
 
     /// The whole of a switch: what waits is written first, the target's rows come back, and the

@@ -35,8 +35,7 @@ use mysql::prelude::Queryable;
 
 use crate::branch_name::SafeBranch;
 use crate::chat::is_commit;
-use crate::held::WORK;
-use crate::model::{IN_USE, MAX_TABLES, ModelSchema, OWN, holds_rows, holds_rows_unnamed, sql, unsaved_tables};
+use crate::model::{IN_USE, MAX_TABLES, ModelSchema, OWN, holds_rows_unnamed, sql, unsaved_tables};
 use crate::saving::reply_lost;
 use crate::sessions::Session;
 use crate::{DATABASE, Error, Project, judge};
@@ -50,12 +49,6 @@ impl Prints {
     /// Whether there are none of those tables.
     pub(crate) fn is_none(&self) -> bool {
         self.0.is_empty()
-    }
-
-    /// Whether `other` differs at most in the mark of the work.
-    fn same_but_for_the_mark(&self, other: &Prints) -> bool {
-        let but_that = |(table, _): &(&String, &String)| *table != WORK;
-        self.0.iter().filter(but_that).eq(other.0.iter().filter(but_that))
     }
 }
 
@@ -131,8 +124,6 @@ pub enum Moment {
     BackLooked,
     /// It has gone back, and removes the tables made since the last save next.
     WentBack,
-    /// A new branch is made, with the work in it, and gets its first version next.
-    BranchFilled,
 }
 
 /// Lets a test act at `moment` in the project at `path`. Nothing happens here otherwise.
@@ -180,14 +171,15 @@ pub(crate) fn prints(c: &mut impl Queryable) -> Result<Prints, Error> {
     read.collect::<Option<BTreeMap<_, _>>>().map(Prints).ok_or(Error::ChangedOutside)
 }
 
-/// Sends `last`, with which the transaction of `c` ends.
-fn answer(path: &Path, c: &mut mysql::Conn, last: &str) -> Result<(), mysql::Error> {
+/// Has `send` send over `c` what finishes a write, and gives the answer to it.
+pub(crate) fn answer(path: &Path, c: &mut mysql::Conn, send: impl FnOnce(&mut mysql::Conn) -> Result<(), mysql::Error>) -> Result<(), mysql::Error> {
     #[cfg(feature = "testing")]
-    if let Some(lost) = faults::answer(path, c, last) {
-        return Err(lost);
-    }
+    let send = match faults::answer(path, c, send) {
+        Ok(lost) => return Err(lost),
+        Err(send) => send,
+    };
     let _ = path;
-    c.query_drop(last)
+    send(c)
 }
 
 /// Where a branch stands.
@@ -366,29 +358,6 @@ impl Project {
         self.rows_seen(&mut self.settled(&branch)?, &branch, schema, |c| self.look(c)).map(|(work, _)| work)
     }
 
-    /// How a new branch, which `c` is on, is before the work is copied to it: as the version `start` it was made
-    /// at. Where preparing it `changed` something, that made the first tables, which are empty, or put foreign keys
-    /// back, which leaves every table as it was but the one with the mark.
-    pub(crate) fn fresh(&self, c: &mut Session, start: &str, changed: bool) -> Result<Seen, Error> {
-        let mut prints = self.prints_of(start)?;
-        if changed {
-            let new = prints.is_none();
-            prints = self.transaction(c, |c| {
-                let there = self::prints(c)?;
-                if !new && !there.same_but_for_the_mark(&prints) {
-                    return Err(Error::ChangedOutside);
-                }
-                for table in OWN.iter().filter(|_| new) {
-                    if holds_rows(c, table)? {
-                        return Err(Error::ChangedOutside);
-                    }
-                }
-                Ok(there)
-            })?;
-        }
-        Ok(Seen { prints, merging: false, head: start.to_string() })
-    }
-
     /// Goes by what the current branch holds now, whatever merges it comes from, for a test to write over it.
     #[cfg(feature = "testing")]
     pub fn go_by_what_is_there(&self) -> Result<(), Error> {
@@ -426,7 +395,7 @@ impl Project {
     /// what the project goes by from then on, or none where it goes by nothing there. When the answer is
     /// lost, the branch may hold either.
     pub(crate) fn finish(&self, c: &mut mysql::Conn, last: &str, then: Option<Taken>) -> Result<(), mysql::Error> {
-        let done = answer(self.path(), c, last);
+        let done = answer(self.path(), c, |c| c.query_drop(last));
         if let Some(then) = then {
             match &done {
                 Ok(()) => self.go_by(Some(then)),

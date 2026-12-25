@@ -856,23 +856,16 @@ impl Project {
         Ok(self.chat_tables(c)?.is_some())
     }
 
-    /// Empties every chat table of the branch `c` is on, which was only just made at the version `start`, if it
-    /// holds them: a version from before the first conversation does not. [`Error::ChangedOutside`] when they
-    /// are not as that version has them any more.
-    pub(crate) fn empty_chats(&self, c: &mut Session, start: &str) -> Result<(), Error> {
-        self.transaction(c, |c| {
-            if !self.chats_held(c)? {
-                return Ok(());
-            }
-            if stands(c)?.head != start || changed_tables(c, self.path())?.iter().any(|name| is_chat_table(name)) {
-                return Err(Error::ChangedOutside);
-            }
-            let cannot = "cannot remove the inherited conversations";
-            for def in &TABLES {
-                c.query_drop(format!("DELETE FROM `{}`", def.name)).map_err(sql(cannot))?;
-            }
-            c.query_drop("COMMIT").map_err(sql(cannot))
-        })
+    /// Empties every chat table of the branch `c` is on, if it holds them: a version from before
+    /// the first conversation does not.
+    pub(crate) fn empty_chats(&self, c: &mut mysql::Conn) -> Result<(), Error> {
+        if !self.chats_held(c)? {
+            return Ok(());
+        }
+        for def in &TABLES {
+            c.query_drop(format!("DELETE FROM `{}`", def.name)).map_err(sql("cannot remove the inherited conversations"))?;
+        }
+        Ok(())
     }
 
     /// The chat commit that finishes a new branch, made even when no conversation was inherited:

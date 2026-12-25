@@ -145,7 +145,7 @@ pub(super) fn asked(project: &Project, title: &str, n: u8) -> Result<u32, archfo
 }
 
 /// The foreign keys on `branch`, each with its table.
-pub(super) fn keys(project: &Project, branch: &str) -> BTreeSet<(String, String)> {
+fn keys(project: &Project, branch: &str) -> BTreeSet<(String, String)> {
     let mut c = project.server().connect().unwrap();
     c.query_drop(format!("USE `project/{branch}`")).unwrap();
     let query = "SELECT table_name, constraint_name FROM information_schema.table_constraints
