@@ -381,10 +381,26 @@ fn a_kept_branch_that_moved_forward_to_the_bad_merge_loses_nothing() {
 /// gate, whose seeds have all of this; `BACK_ROUNDS` and `BACK_SEED` run others.
 #[test]
 fn once_everyone_followed_the_message_every_good_version_is_on_a_branch() {
-    let given = |name: &str| std::env::var(name).ok().and_then(|v| v.parse::<u64>().ok());
     let seeds = given("BACK_ROUNDS").map_or(vec![1, 3], |rounds| (0..rounds).map(|n| given("BACK_SEED").unwrap_or(0) + n).collect());
+    let [several, inside, lost_without] = everyone_follows(&seeds);
+    assert!(several > 0 && inside > 0, "{several} {inside}");
+    assert!(lost_without > 0, "nothing is lost without the branches the message has made");
+}
+
+/// The same with other merges each time. What a few rounds meet is up to their seeds, so nothing is asked of that.
+#[test]
+#[ignore = "a long run"]
+fn long_run_once_everyone_followed() {
+    let (first, rounds) = (given("LONG_SEED").unwrap_or(1028), given("LONG_ROUNDS").unwrap_or(30));
+    everyone_follows(&(first..first + rounds).collect::<Vec<_>>());
+}
+
+/// One round for each of `seeds`. Gives how many branches had several bad merges, how many had one inside another,
+/// and how many rounds lost a version without the branches the message has made first.
+fn everyone_follows(seeds: &[u64]) -> [usize; 3] {
     let (mut lost_without, mut several, mut inside, mut most) = (0, 0, 0, 0);
-    for &seed in &seeds {
+    for &seed in seeds {
+        println!("seed {seed}");
         for whole in [true, false] {
             let x = Crossed::new(&format!("Random {seed} {whole}"));
             let mut state = 0x9e37_79b9_7f4a_7c15_u64.wrapping_mul(seed + 1) | 1;
@@ -463,9 +479,8 @@ fn once_everyone_followed_the_message_every_good_version_is_on_a_branch() {
             x.project.close().unwrap();
         }
     }
-    println!("seeds {seeds:?}: {several} branches with several bad merges, {inside} with one inside another, at most {most} other versions named");
-    assert!(several > 0 && inside > 0, "{several} {inside}");
-    assert!(lost_without > 0, "nothing is lost without the branches the message has made");
+    println!("{several} branches with several bad merges, {inside} with one inside another, at most {most} other versions named");
+    [several, inside, lost_without]
 }
 
 /// A branch with five bad merges on it: the message names each of the versions they brought in.

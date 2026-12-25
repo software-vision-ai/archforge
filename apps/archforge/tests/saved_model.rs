@@ -106,6 +106,11 @@ impl Drop for Env {
     }
 }
 
+/// The number a random test is given in the environment, as its first seed or its rounds.
+fn given(name: &str) -> Option<u64> {
+    std::env::var(name).ok().and_then(|v| v.parse().ok())
+}
+
 /// Ids in creation order after `start`, each a version 7 id of one fixed time.
 fn ids(start: u64) -> Box<dyn FnMut() -> Uuid + Send> {
     let mut n = start;

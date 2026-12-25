@@ -6432,8 +6432,8 @@ mod tests {
         }
     }
 
-    /// After the chat commit the branch is finished: a record that stays hides it until the next
-    /// opening, which removes the record and leaves the branch.
+    /// After the chat commit the branch is finished: a record that stays hides it until it is
+    /// cleaned up, here by an opening, which removes the record and leaves the branch.
     #[test]
     fn a_record_that_cannot_be_removed_leaves_a_finished_branch() {
         use archforge_project::CreationStep::RemoveRecord;
@@ -8125,7 +8125,7 @@ mod tests {
             source_kept(format!("stopped at {step:?}"));
             close(host, &path).unwrap();
             wait(&host.open(&path)).unwrap();
-            assert!(!has_branch(&lock(&host.inner.open)[0], &stopped), "{step:?}: recovery removed it");
+            assert!(!has_branch(&lock(&host.inner.open)[0], &stopped) && !path.join(".creating-branch").exists(), "{step:?}: recovery removed it");
             source_kept(format!("reopened after {step:?}"));
             let answer = lock(&host.inner.open)[0].create_branch_halted(&branch(&broke), None, &schema, (step, true));
             assert!(matches!(answer, Err(BranchCreationError::Failed { step: s, .. }) if s == step), "{step:?}: {answer:?}");
