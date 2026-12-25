@@ -1380,16 +1380,16 @@ fn every_reason() -> Vec<archforge_engine::Reason> {
     use archforge_diagram::commands::{ARRANGED, DIAGRAM_ELEMENT, NOTE, NOTE_LINK, STYLED};
     use archforge_diagram::project::{ELEMENT, NOTATION_ELEMENT};
     use archforge_engine::{
-        Accepted, BindingFault, DefaultKind, End, EndMisfit, GenerationRule, InUse, Instance, LiteralValued, MappingRule, NoProperty, NotOneOf,
-        ObjectsName, Parameter, Reason, Revision, SequenceRule, SizeRule, SlotNames, SlotRule, TargetRule, TypeInUse, Unextended, Used, ValueMisfit,
-        Values, WordPlace,
+        Accepted, BindingFault, DefaultKind, End, EndMisfit, GenerationRule, InUse, Instance, LiteralValued, MappingRule, MultiplicityFault,
+        NoProperty, NotOneOf, ObjectsName, Parameter, Reason, Revision, SequenceRule, SizeRule, SlotNames, SlotRule, TargetRule, TypeInUse,
+        Unextended, Used, ValueMisfit, Values, WordPlace,
     };
     // UML's kinds and relationships, ER's, the diagrams', and the words of a side, a part, an axis
     // or a notation.
     let named = [
         "class|association class|interface|enumeration|data type|primitive type|built-in type|package|profile|stereotype|applied stereotype",
         "metaclass|element|attribute|operation|literal|object|link|end|link end|qualifier|property|subsetted property|redefined property",
-        "template parameter",
+        "template parameter|parameter|classifier",
         "generalization|generalization set|realization|binding|association|association end|dependency|constraint|constrained element",
         "UML structure diagram|schema|table|column|relationship|domain|enum type|enum literal|sequence|view|key|primary key|unique constraint",
         "foreign key|foreign key column|check|index|index column|subtype|key column|skill|diagram|node|edge|label|waypoint|nesting level",
@@ -1408,6 +1408,8 @@ fn every_reason() -> Vec<archforge_engine::Reason> {
             Reason::NameTaken { kind: w, name: name() },
             Reason::DependsOnItself { kind: w },
             Reason::HoldsBuiltInName { kind: w, name: name() },
+            Reason::OwnPackageTaken { kind: w, name: name() },
+            Reason::TypesNoStereotypeProperty { name: name(), kind: w },
             Reason::SpecializesOnlyItsKind { kind: w },
             Reason::OnlyItsKindSpecializes { kind: w },
             Reason::SpecializesNothing { kind: w },
@@ -1422,6 +1424,7 @@ fn every_reason() -> Vec<archforge_engine::Reason> {
             Reason::ItemsExpected { kind: w },
             Reason::NotA { kind: w, name: name() },
             Reason::NotAnObject { name: name().into(), kind: w },
+            Reason::ClassifiesNoObject { name: name().into(), kind: w },
             Reason::IdEmpty { kind: w },
             Reason::NoPlace { kind: w, at: 9, last: 2 },
             Reason::CoordinateNotANumber { axis: w },
@@ -1444,6 +1447,9 @@ fn every_reason() -> Vec<archforge_engine::Reason> {
             Reason::NeedsDefault(param(w)),
             Reason::WouldNotFit(param(w)),
             Reason::ParameterInUse(param(w)),
+            Reason::DefaultWouldNotFit(param(w)),
+            Reason::ArgumentInUse(param(w)),
+            Reason::DefaultInUse(param(w)),
             Reason::LastParameter(param(w)),
         ]);
         for min in 1..=3 {
@@ -1473,6 +1479,11 @@ fn every_reason() -> Vec<archforge_engine::Reason> {
         DefaultKind::Text,
     ] {
         out.push(Reason::DefaultUnread { value: "x".into(), kind });
+    }
+    for fault in
+        [MultiplicityFault::Malformed, MultiplicityFault::TooLarge { max: 9 }, MultiplicityFault::LowerMany, MultiplicityFault::Reversed { lower: 2 }]
+    {
+        out.push(Reason::MultiplicityUnread(fault));
     }
     for what in [WordPlace::DiagramKind, WordPlace::TextSlot, WordPlace::IndexDirection, WordPlace::IndexNulls] {
         for known in [Vec::new(), vec!["asc".to_string()]] {
@@ -1589,6 +1600,10 @@ fn every_reason() -> Vec<archforge_engine::Reason> {
         Reason::ValuesExpected,
         Reason::Gone,
         Reason::ParameterElement { name: "T".into(), template: "List".into() },
+        Reason::RootPackageKept,
+        Reason::BuiltInKept { name: "Integer".into() },
+        Reason::NameReserved { name: "Integer".into() },
+        Reason::ExtensionName { name: "base_Class".into() },
         Reason::NoExpression,
         Reason::NotAContext,
         Reason::NotConstrainable,
@@ -1612,6 +1627,7 @@ fn every_reason() -> Vec<archforge_engine::Reason> {
             element: "Car".into(),
         })),
         Reason::DefaultTooLong { max: 256 },
+        Reason::DefaultPastLimit { value: "9".into(), limit: archforge_engine::WholeLimit::IntegerMax { max: 2 } },
         Reason::DefaultUnfit { value: "x".into(), ty: None },
         Reason::DefaultUnfit { value: "x".into(), ty: Some("Integer".into()) },
         Reason::NotShown { name: name() },

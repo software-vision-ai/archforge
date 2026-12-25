@@ -33,6 +33,7 @@ mod field_keys;
 mod kept_grid;
 mod kept_problems;
 mod model_menu;
+mod new_diagram;
 mod outside;
 mod read_only;
 mod skill_chords;

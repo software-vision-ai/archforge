@@ -207,7 +207,8 @@ fn each_kind_answers_its_own_rows() {
     );
     assert_eq!(
         archforge_ui_egui::testing::model_menus(SCREENS.kinds()),
-        [[ER_ROWS.to_vec(), SHARED.to_vec()].concat(), [uml.concat(), SHARED.to_vec()].concat()]
+        [[ER_ROWS.to_vec(), SHARED.to_vec()].concat(), [uml.concat(), SHARED.to_vec()].concat(), SHARED.to_vec()],
+        "a UML use case diagram brings no rows of its own"
     );
     // The data itself: each row's word, the tool it arms, whether it makes a choice first, and the
     // kind it is of.

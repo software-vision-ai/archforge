@@ -644,6 +644,130 @@ fn an_argument_rule_broken_is_said_in_the_chosen_language() {
     set_language("en");
 }
 
+/// What UML's commands refuse that a screen shows as it is given is said in every language, never in
+/// the engine's English and never with an id (AR-1052): something else that has the name of the package
+/// Types where Archforge would make it (found by AR-998), what the package Types keeps, a multiplicity
+/// that does not read, two parameters of one name, an extension's name, a stereotype's property typed by
+/// a class, and more literals, qualifiers or classifiers than there may be.
+#[test]
+fn what_a_command_refuses_is_said_in_every_language() {
+    use archforge_shell_api::i18n::{fmt, tr, tr_ctx};
+    use serde_json::json;
+    type Case = (&'static str, serde_json::Value, &'static str, Vec<(&'static str, String)>);
+    let id = |tc: &mut TestContext, cmd: &str, p: serde_json::Value| run(tc, cmd, p).unwrap()["id"].as_str().unwrap().to_string();
+    // Each case with the English its row is keyed by and the parts of it; "a class" and "a profile" are
+    // said in the language too.
+    let in_every_language = |tc: &mut TestContext, cases: Vec<Case>| {
+        for language in ["en", "de", "es", "fr", "ja", "pt-PT", "zh-Hans"] {
+            set_language(language);
+            for (cmd, params, words, parts) in &cases {
+                assert_eq!(tr(words) == *words, language == "en", "{language}: a row for {words}");
+                let parts: Vec<(&str, String)> =
+                    parts.iter().map(|(key, part)| (*key, if *key == "what" { tr_ctx("refusal", part) } else { part.clone() })).collect();
+                let parts: Vec<(&str, &str)> = parts.iter().map(|(key, part)| (*key, part.as_str())).collect();
+                assert_eq!(run(tc, cmd, params.clone()).err(), Some(fmt(&tr(words), &parts)), "{language}: {cmd}");
+            }
+        }
+        set_language("en");
+    };
+
+    let tc = &mut context();
+    id(tc, "uml.profile.add", json!({ "name": "types" }));
+    let sales = id(tc, "uml.package.add", json!({ "name": "Sales" }));
+    let order = id(tc, "uml.class.add", json!({ "package": sales, "name": "Order" }));
+    let taken = "There is {what} named {name} where Archforge would make a package of its own. Rename {name} first.";
+    let parts = vec![("what", "a profile".into()), ("name", "types".into())];
+    in_every_language(tc, vec![("uml.attribute.add", json!({ "class": order, "name": "count", "type": "Integer" }), taken, parts)]);
+
+    let tc = &mut context();
+    let sales = id(tc, "uml.package.add", json!({ "name": "Sales" }));
+    let order = id(tc, "uml.class.add", json!({ "package": sales, "name": "Order" }));
+    id(tc, "uml.attribute.add", json!({ "class": order, "name": "count", "type": "Integer" }));
+    let types = named(tc, archforge_uml::PACKAGE, archforge_uml::members::TYPES).to_string();
+    let integer = named(tc, archforge_uml::PRIMITIVE_TYPE, "Integer").to_string();
+    let profile = id(tc, "uml.profile.add", json!({ "name": "Persistence" }));
+    let entity = id(tc, "uml.stereotype.add", json!({ "profile": profile, "name": "Entity", "extends": ["Class"] }));
+    let association = id(tc, "uml.association.add", json!({ "from": order, "to": order }));
+    let tier = id(tc, "uml.enumeration.add", json!({ "package": sales, "name": "Tier" }));
+    let object = id(tc, "uml.object.add", json!({ "package": sales }));
+    for i in 0..archforge_uml::members::MAX_LITERALS {
+        id(tc, "uml.literal.add", json!({ "enumeration": tier, "name": format!("l{i}") }));
+    }
+    for i in 0..archforge_uml::qualifiers::MAX_QUALIFIERS {
+        id(tc, "uml.qualifier.add", json!({ "association": association, "end": 0, "name": format!("q{i}") }));
+    }
+    let many: Vec<String> = (0..=archforge_uml::objects::MAX_CLASSIFIERS)
+        .map(|i| id(tc, "uml.class.add", json!({ "package": sales, "name": format!("C{i}") })))
+        .collect();
+    let pay = |parameters: serde_json::Value| json!({ "class": order, "name": "pay", "parameters": parameters });
+    let counted = |typed: &str| pay(json!([{ "name": "to", "multiplicity": typed }]));
+    let attribute = |name: &str, ty: &str| json!({ "class": entity, "name": name, "type": ty });
+    let words = |key, part: &str| vec![(key, part.to_string())];
+    let most = |key, n: usize| vec![(key, n.to_string())];
+    in_every_language(
+        tc,
+        vec![
+            (
+                "uml.primitive-type.rename",
+                json!({ "primitive_type": integer, "name": "Whole" }),
+                "{name} is a built-in type. It never changes and stays in {types}.",
+                vec![("name", "Integer".into()), ("types", "Types".into())],
+            ),
+            (
+                "uml.class.add",
+                json!({ "package": types, "name": "String" }),
+                "The package {owner} keeps the name {name} for a built-in type.",
+                vec![("owner", "Types".into()), ("name", "String".into())],
+            ),
+            ("uml.operation.add", counted("some"), "Type a whole number, a range such as 2..5, or *.", Vec::new()),
+            ("uml.operation.add", counted("*..2"), "The lower bound cannot be *.", Vec::new()),
+            ("uml.operation.add", counted("5..2"), "The upper bound must be at least {lower}.", words("lower", "5")),
+            (
+                "uml.operation.add",
+                counted("9999999999"),
+                "A bound can be at most {max}.",
+                vec![("max", archforge_uml::members::MAX_BOUND.to_string())],
+            ),
+            (
+                "uml.operation.add",
+                pay(json!([{ "name": "to" }, { "name": "to" }])),
+                "Two parameters are named {name}. Give one of them another name.",
+                words("name", "to"),
+            ),
+            (
+                "uml.attribute.add",
+                attribute("base_Class", ""),
+                "A stereotype keeps names that start with {prefix} for its extensions. Give {name} another name.",
+                vec![("prefix", archforge_uml::profiles::BASE.into()), ("name", "base_Class".into())],
+            ),
+            (
+                "uml.attribute.add",
+                attribute("of", &order),
+                "{name} is {what}. A stereotype's property is typed by a primitive type, an enumeration or a data type.",
+                vec![("name", "Order".into()), ("what", "a class".into())],
+            ),
+            (
+                "uml.literal.add",
+                json!({ "enumeration": tier, "name": "more" }),
+                "An enumeration holds at most {n} literals.",
+                most("n", archforge_uml::members::MAX_LITERALS),
+            ),
+            (
+                "uml.qualifier.add",
+                json!({ "association": association, "end": 0, "name": "more" }),
+                "An end holds at most {max} qualifiers.",
+                most("max", archforge_uml::qualifiers::MAX_QUALIFIERS),
+            ),
+            (
+                "uml.object.set",
+                json!({ "object": object, "classifiers": many }),
+                "An object has at most {max} classifiers.",
+                most("max", archforge_uml::objects::MAX_CLASSIFIERS),
+            ),
+        ],
+    );
+}
+
 /// A generalization set's grouping rule, an association end's aggregation rule and an n-ary
 /// association's count of ends broken are said in the chosen language, never in the engine's
 /// English: a set of no member, of too many, of generalizations to different classes, an end

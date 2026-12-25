@@ -369,13 +369,13 @@ mod tests {
     }
 
     /// The app registers ER's screens part, then UML's: the shell lists ER's notation and kind
-    /// first, then UML's, as it did before it was given parts.
+    /// first, then UML's, the structure diagram before the use case diagram.
     #[test]
     fn the_app_registers_ers_screens_part_then_umls() {
         let metamodels: Vec<u16> = SCREENS.notation_uis().iter().map(|ui| ui.metamodel()).collect();
         assert_eq!(metamodels, [archforge_er::INDEX, archforge_uml::INDEX]);
         let kinds: Vec<&str> = SCREENS.kinds().iter().map(|kind| kind.kind()).collect();
-        assert_eq!(kinds, [archforge_er::DIAGRAM_KIND, archforge_uml::STRUCTURE_DIAGRAM]);
+        assert_eq!(kinds, [archforge_er::DIAGRAM_KIND, archforge_uml::STRUCTURE_DIAGRAM, archforge_uml::USE_CASE_DIAGRAM]);
     }
 
     /// Where the model registry's `notations` and the screens registry's `parts` disagree (ADR

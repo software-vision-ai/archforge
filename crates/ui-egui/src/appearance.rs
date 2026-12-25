@@ -7,7 +7,7 @@
 //! colour shows while the key status is off, which the panel offers to turn off. Lines run
 //! straight, at right angles or curved, as the diagram says or as a line's own look says; right
 //! angles can go around the cards in the way. With nothing selected the panel sets the diagram's
-//! routing (owner decisions).
+//! routing (owner decisions), or, on a diagram that can hold notes alone, says to select one (AR-991).
 
 use archforge_diagram::{DIAGRAM, DiagramView, NODE, ProjectView, diagram, edge, node, style};
 use archforge_mof::{Obj, Store, Value};
@@ -331,6 +331,13 @@ pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) 
         let name = store.get(d, diagram::NAME).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default();
         let current = diagram_routing(store, d);
         ux::text(&paint, r.min + vec2(PAD, y), &name, types::CARD_TITLE, p.text, Some(width));
+        // A diagram of a kind that shows nothing of the model never has a line to route.
+        if !crate::kinds::shows_model(shell) {
+            let kind = crate::kinds::active_kind(shell).map(|k| k.word()).unwrap_or_default();
+            ux::text(&paint, r.min + vec2(PAD, y + 26.0), &kind, types::CAPTION, p.text_secondary, Some(width));
+            ux::text(&paint, r.min + vec2(PAD, y + 51.0), &tr("Select a note on the diagram"), types::UI, p.text_muted, Some(width));
+            return;
+        }
         ux::text(&paint, r.min + vec2(PAD, y + 26.0), &tr("Diagram · its lines"), types::CAPTION, p.text_secondary, Some(width));
         let at = section(shell, ui, p, r, r.top() + y + 51.0, &tr("Style"), None).unwrap_or(r.top() + y + 101.0) - 8.0;
         let at = routing_row(shell, ui, p, pos2(r.left() + PAD, at), width, Some(current), &[d]);

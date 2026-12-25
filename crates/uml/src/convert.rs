@@ -71,7 +71,7 @@ use archforge_mof::{ClassId, Invalid, Obj, PropId, Store, TypeRef, Value};
 use serde_json::{Value as Json, json};
 
 use crate::applications::name_or_id;
-use crate::commands::{a_what, fail, packaged_visibility, refuse, short, text, uuid_of, what};
+use crate::commands::{a_what, fail, fault, packaged_visibility, refuse, refuse_unseen, short, text, uuid_of, what};
 use crate::matches::{Kind, candidate_with, existing_matches};
 use crate::package_relationships::{
     Checks, IMPORT_VISIBILITIES, UNKEPT, bounded_path_of, merge_problem, merge_validation, merge_validation_of, validated, visibility_of,
@@ -170,7 +170,7 @@ fn making(p: &Params, to: Kind) -> Result<Making, CommandError> {
             let message = "a package import is public or private; give its visibility, which is never assumed";
             Err(refuse("visibility", message).because(Reason::VisibilityNeeded))
         }
-        (_, true) => Err(refuse("visibility", format!("a {} takes no visibility here; leave it out", to.word()))),
+        (_, true) => Err(refuse_unseen("visibility", format!("a {} takes no visibility here; leave it out", to.word()))),
         (Kind::Dependency, false) => Ok(Making::Dependency),
         (Kind::PackageMerge, false) => Ok(Making::Merge),
     }
@@ -217,7 +217,7 @@ fn tried(store: &mut Store, plan: &Plan, at: Revision) -> R {
     let (made, mut validation) = match (back, checked) {
         (Err(Invalid::Refused(_)), Some(checked)) => checked?,
         (Err(e), _) => return Err(fail(e)),
-        (Ok(()), _) => return Err(CommandError::new("a conversion tried for its merge rules was not taken back")),
+        (Ok(()), _) => return Err(fault("a conversion tried for its merge rules was not taken back")),
     };
     if plan.survivor.is_none() {
         let subjects = validation["findings"].as_array_mut().into_iter().flatten().filter_map(|f| f["subjects"].as_array_mut());
@@ -302,11 +302,11 @@ const NO_REUSE: &str = "only an existing package import reused in the relationsh
 fn final_visibility(p: &Params, to: Kind, survivor: Option<Obj>) -> Result<Option<VisibilityKind>, CommandError> {
     let Some(word) = p.str("final_visibility") else { return Ok(None) };
     if to != Kind::PackageImport || survivor.is_none() {
-        return Err(refuse("final_visibility", NO_REUSE));
+        return Err(refuse_unseen("final_visibility", NO_REUSE));
     }
     // The parameter's choices refuse another word before the handler runs; one is still refused.
     let v = IMPORT_VISIBILITIES.into_iter().find(|v| v.literal() == word);
-    v.map(Some).ok_or_else(|| refuse("final_visibility", format!("{:?} is not public or private", short(word))))
+    v.map(Some).ok_or_else(|| refuse_unseen("final_visibility", format!("{:?} is not public or private", short(word))))
 }
 
 /// The fields of `s`, the relationship of the kind `to` reused, as it holds them: its `owner`, which
@@ -390,8 +390,9 @@ struct Plan {
 fn body(store: &Store, view: &impl DiagramView, p: &Params) -> Result<(Json, Plan), CommandError> {
     let key = "relationship";
     let r = crate::commands::live_element_of(store, p, key)?;
-    let from = kind_of(store, r).ok_or_else(|| refuse(key, format!("{} is no dependency, package import or package merge", short(text(p, key)))))?;
-    let ends = from.ends(store, r).ok_or_else(|| refuse(key, format!("the {} joins no one element to one other", from.word())))?;
+    let from =
+        kind_of(store, r).ok_or_else(|| refuse_unseen(key, format!("{} is no dependency, package import or package merge", short(text(p, key)))))?;
+    let ends = from.ends(store, r).ok_or_else(|| refuse_unseen(key, format!("the {} joins no one element to one other", from.word())))?;
     let word = text(p, "target_kind");
     let kinds = [Kind::Dependency, Kind::PackageImport, Kind::PackageMerge];
     // The parameter's choices refuse another word before the handler runs; one is still refused
@@ -399,7 +400,7 @@ fn body(store: &Store, view: &impl DiagramView, p: &Params) -> Result<(Json, Pla
     let to = kinds
         .into_iter()
         .find(|k| param_word(*k) == word)
-        .ok_or_else(|| refuse("target_kind", format!("{:?} is no kind to convert to", short(word))))?;
+        .ok_or_else(|| refuse_unseen("target_kind", format!("{:?} is no kind to convert to", short(word))))?;
     if to == from {
         let message = format!("the relationship is a {} already; choose another kind", from.word());
         return Err(refuse("target_kind", message).because(Reason::SameKind { relationship: from.word() }));

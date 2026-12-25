@@ -630,14 +630,17 @@ start `archforge-cli` itself. Keep its other tools to what you trust it with.
   other, they are available again. A merge that breaks only a rule about what its packages hold
   never marks the model: its status and findings say so, as they do after an edit.
 - **Diagram kinds**: `diagram_add` makes a diagram of the kind `uml.structure`, a UML structure
-  diagram of a package, or `er`, an ER diagram of a schema. Any other kind, the `uml.class` of
+  diagram of a package, `uml.use-case`, a UML use case diagram of a package, or `er`, an ER diagram
+  of a schema. A UML use case diagram takes notes alone for now: `diagram_place` refuses any element
+  on it. It is never its package's default diagram. Any other kind, the `uml.class` of
   earlier versions among them, is refused, naming the kinds it takes, and changes nothing.
 - **Diagram types**: a UML structure diagram is a class, package or object diagram. `diagram_add`
   takes its `type`, `class`, `package` or `object`, and makes a class diagram when it is left out.
   `diagram_set_type` with `diagram` and `type` changes it in one undo step; the type it has already
   changes nothing. `diagram_list` and `diagram_get` give every diagram's `type`, `class` for one made
-  without a type and null for an ER diagram, whose kind has no types. Any other type, and any type
-  for an ER diagram, is refused under `type`, naming the types the kind has, and changes nothing.
+  without a type and null for an ER or a UML use case diagram, whose kinds have no types. Any other
+  type, and any type for a diagram of those two kinds, is refused under `type`, naming the types the
+  kind has, and changes nothing.
   The kind stays `uml.structure` whatever the type, and the type is kept in the model's tags, so
   Archforge 0.15 opens the project and shows each of them as a structure diagram. A comparison of
   two versions lists a type change as the diagram's, `Shop packages: type Class diagram → Package

@@ -1430,9 +1430,9 @@ fn adorners(
 }
 
 /// A selected note's link handle at its top right: dragged onto a card or a line,
-/// it links the note to it (owner decision).
+/// it links the note to it (owner decision). None where the diagram can have neither (AR-991).
 fn link_handle(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, rect: Rect, note: Uuid) {
-    if shell.looking_only() || shell.canvas.inspecting_effective() {
+    if shell.looking_only() || shell.canvas.inspecting_effective() || !crate::model_menu::offered(shell, Tool::Link) {
         return;
     }
     let paint = ui.painter().with_clip_rect(r);

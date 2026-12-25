@@ -3,6 +3,8 @@
 str		built-in	eingebaut
 str		New UML structure diagram	Neues UML-Strukturdiagramm
 str		Classes, packages and the relationships between them.	Klassen, Pakete und die Beziehungen zwischen ihnen.
+str		New UML use case diagram	Neues UML-Anwendungsfalldiagramm
+str		Actors, goals and system boundaries.	Akteure, Ziele und Systemgrenzen.
 str		Class diagram	Klassendiagramm
 str		Classes, interfaces and the relationships between them.	Klassen, Schnittstellen und die Beziehungen zwischen ihnen.
 str		New class diagram	Neues Klassendiagramm
@@ -19,9 +21,11 @@ str		total	Summe
 str		{what} cannot depend on itself.	{what} kann nicht von sich selbst abhängen.
 str		A package cannot go into itself or a package it holds.	Ein Paket kann nicht in sich selbst oder in ein Paket verschoben werden, das es enthält.
 str		The model's root package holds all the other packages, so it stays where it is.	Das Wurzelpaket des Modells enthält alle anderen Pakete und bleibt daher, wo es ist.
+str		The model's root package holds the whole model, so it can't be deleted.	Das Wurzelpaket des Modells enthält das ganze Modell und kann daher nicht gelöscht werden.
 str		The package {types} keeps the built-in types: while it holds them, it keeps its name and stays under the root package.	Das Paket {types} enthält die eingebauten Typen: Solange es sie enthält, behält es seinen Namen und bleibt unter dem Wurzelpaket.
 str		There is a package {types} already, which keeps the built-in types; a second one can't sit beside it.	Es gibt bereits ein Paket {types}, das die eingebauten Typen enthält; ein zweites kann nicht daneben stehen.
 str		The package holds {what} named {name}, a built-in type's name, which in {types} would mean that type. Rename {name} first.	Im Paket trägt {what} den Namen {name}, den Namen eines eingebauten Typs, der in {types} diesen Typ bedeuten würde. Benennen Sie {name} zuerst um.
+str		There is {what} named {name} where Archforge would make a package of its own. Rename {name} first.	Wo Archforge ein eigenes Paket anlegen würde, trägt bereits {what} den Namen {name}. Benennen Sie {name} zuerst um.
 str		There is no package yet.	Es gibt noch kein Paket.
 str		There is no class, interface, enumeration, data type or primitive type yet.	Es gibt noch keine Klasse, Schnittstelle, Aufzählung, keinen Datentyp und keinen primitiven Typ.
 str		There is no class yet.	Es gibt noch keine Klasse.
@@ -52,7 +56,7 @@ str		The package's default diagram belongs to another element. Choose one of its
 str		The package has no valid default diagram. Create a UML structure diagram for it, then choose it as its default diagram.	Das Paket hat kein gültiges Standarddiagramm. Erstellen Sie ein UML-Strukturdiagramm dafür und wählen Sie es dann als Standarddiagramm.
 str		This diagram is the default diagram of {package}. Choose another UML structure diagram as the default of {package} first.	Dieses Diagramm ist das Standarddiagramm von {package}. Wählen Sie zuerst ein anderes UML-Strukturdiagramm als Standarddiagramm von {package}.
 str		{package} has another element's diagram as its default, so that diagram stays. Choose one of its own UML structure diagrams first.	{package} hat das Diagramm eines anderen Elements als Standarddiagramm, daher bleibt dieses Diagramm. Wählen Sie zuerst eines seiner eigenen UML-Strukturdiagramme.
-str		{package} has another element's diagram as its default, so that diagram stays. Create one for {package} and choose it first.	{package} hat das Diagramm eines anderen Elements als Standarddiagramm, daher bleibt dieses Diagramm. Erstellen Sie zuerst eines für {package} und wählen Sie es aus.
+str		{package} has another element's diagram as its default, so that diagram stays. Create a UML structure diagram for {package} and choose it first.	{package} hat das Diagramm eines anderen Elements als Standarddiagramm, daher bleibt dieses Diagramm. Erstellen Sie zuerst ein UML-Strukturdiagramm für {package} und wählen Sie es aus.
 str		This connection already exists: the dependency {dependency}. Select the existing relationship.	Diese Verbindung besteht bereits: die Abhängigkeit {dependency}. Wählen Sie die bestehende Beziehung aus.
 str		This connection already exists: the package import {import}. Select the existing relationship.	Diese Verbindung besteht bereits: der Paketimport {import}. Wählen Sie die bestehende Beziehung aus.
 str		This connection already exists: the package access {import}. Select the existing relationship.	Diese Verbindung besteht bereits: der Paketzugriff {import}. Wählen Sie die bestehende Beziehung aus.
@@ -100,9 +104,9 @@ str		{name} is not a package.	{name} ist kein Paket.
 str		{diagram} is not one of the diagrams of {package}. Choose one of its own UML structure diagrams as its default diagram.	{diagram} ist keines der Diagramme von {package}. Wählen Sie eines seiner eigenen UML-Strukturdiagramme als Standarddiagramm.
 str		{diagram} is not one of the diagrams of {package}. Create a UML structure diagram for {package} first, then choose it.	{diagram} ist keines der Diagramme von {package}. Erstellen Sie zuerst ein UML-Strukturdiagramm für {package} und wählen Sie es dann aus.
 str		{package} has no UML structure diagram yet, so there is nothing to open. Create a UML structure diagram for it first.	{package} hat noch kein UML-Strukturdiagramm, daher gibt es nichts zu öffnen. Erstellen Sie zuerst ein UML-Strukturdiagramm dafür.
-str		{parent} has no diagram yet to take this package's diagrams. Create one for it first. Nothing was changed.	{parent} hat noch kein Diagramm, das die Diagramme dieses Pakets aufnehmen kann. Erstellen Sie zuerst eines dafür. Es wurde nichts geändert.
+str		{parent} has no UML structure diagram yet to take this package's diagrams. Create a UML structure diagram for it first. Nothing was changed.	{parent} hat noch kein UML-Strukturdiagramm, das die Diagramme dieses Pakets aufnehmen kann. Erstellen Sie zuerst ein UML-Strukturdiagramm dafür. Es wurde nichts geändert.
 str		{parent} has no valid default diagram to take this package's diagrams. Choose its default first. Nothing was changed.	{parent} hat kein gültiges Standarddiagramm, das die Diagramme dieses Pakets aufnehmen kann. Wählen Sie zuerst sein Standarddiagramm. Es wurde nichts geändert.
-str		{parent} has no valid default diagram to take this package's diagrams. Create one for it, then choose it. Nothing was changed.	{parent} hat kein gültiges Standarddiagramm, das die Diagramme dieses Pakets aufnehmen kann. Erstellen Sie eines dafür und wählen Sie es dann aus. Es wurde nichts geändert.
+str		{parent} has no valid default diagram to take this package's diagrams. Create a UML structure diagram for it, then choose it. Nothing was changed.	{parent} hat kein gültiges Standarddiagramm, das die Diagramme dieses Pakets aufnehmen kann. Erstellen Sie ein UML-Strukturdiagramm dafür und wählen Sie es dann aus. Es wurde nichts geändert.
 str		This element owns {max} comments or more, so its description can't be found. Remove some in the file first.	Dieses Element besitzt {max} oder mehr Kommentare, daher lässt sich seine Beschreibung nicht finden. Entfernen Sie zuerst einige in der Datei.
 str	refusal	a class	eine Klasse
 str	refusal	an association class	eine Assoziationsklasse
@@ -172,6 +176,9 @@ str		Classifier kinds	Klassifikatorarten
 str		Package	Paket
 str		UML structure diagram	UML-Strukturdiagramm
 str		UML structure diagrams	UML-Strukturdiagramme
+str		UML use case diagram	UML-Anwendungsfalldiagramm
+str		UML use case diagrams	UML-Anwendungsfalldiagramme
+str		Context	Kontext
 str		Class · model, in every diagram	Klasse · Modell, in jedem Diagramm
 str		Interface · model, in every diagram	Schnittstelle · Modell, in jedem Diagramm
 str		Enumeration · model, in every diagram	Aufzählung · Modell, in jedem Diagramm
@@ -237,9 +244,8 @@ str		Owner	Besitzer
 str		Owner: {path}	Besitzer: {path}
 str		Diagram preview	Diagrammvorschau
 str		Diagram preview of {diagram}, owned by {path}	Diagrammvorschau von {diagram}, im Besitz von {path}
-str		Diagram preview, owned by {path}: no diagram yet	Diagrammvorschau, im Besitz von {path}: noch kein Diagramm
 str		Diagram preview, owned by {path}: {problem}	Diagrammvorschau, im Besitz von {path}: {problem}
-str		No diagram yet	Noch kein Diagramm
+str		No UML structure diagram yet	Noch kein UML-Strukturdiagramm
 str		No default diagram	Kein Standarddiagramm
 str		No valid default diagram	Kein gültiges Standarddiagramm
 str		Owner is a package or a classifier. Changing it keeps {name}'s identity, members, relationships and every type that uses it.	Der Besitzer ist ein Paket oder ein Klassifizierer. Ein Wechsel behält die Identität, die Member, die Beziehungen von {name} und jeden Typ, der es verwendet.
@@ -281,10 +287,13 @@ str		{name} is named twice. Name each metaclass once.	{name} ist zweimal genannt
 str		Give the metaclasses as a list of names.	Die Metaklassen als Liste von Namen angeben.
 str		This stereotype is in no profile.	Dieser Stereotyp liegt in keinem Profil.
 str		{name} is a stereotype's extension end. Drop the metaclass from what the stereotype extends instead.	{name} ist das Erweiterungsende eines Stereotyps. Stattdessen die Metaklasse aus dem entfernen, was der Stereotyp erweitert.
+str		A stereotype keeps names that start with {prefix} for its extensions. Give {name} another name.	Namen, die mit {prefix} beginnen, hält ein Stereotyp für seine Erweiterungen frei. Geben Sie {name} einen anderen Namen.
+str		{name} is {what}. A stereotype's property is typed by a primitive type, an enumeration or a data type.	{name} ist {what}. Eine Eigenschaft eines Stereotyps hat als Typ einen primitiven Typ, eine Aufzählung oder einen Datentyp.
 plural		{name} has values on {n} element. Remove those first.	{name} hat Werte an {n} Element. Diese zuerst entfernen.|{name} hat Werte an {n} Elementen. Diese zuerst entfernen.
 str		{name} is not an object. No package holds it.	{name} ist kein Objekt. Kein Paket enthält es.
 str		{name} is a stereotype. It is applied to an element and classifies no object.	{name} ist ein Stereotyp. Er wird auf ein Element angewendet und klassifiziert kein Objekt.
 str		{name} is an association. Its instances are links between objects, never objects.	{name} ist eine Assoziation. Ihre Instanzen sind Links zwischen Objekten, nie Objekte.
+str		An object has at most {max} classifiers.	Ein Objekt hat höchstens {max} Klassifikatoren.
 str		{name} is not an association.	{name} ist keine Assoziation.
 str		{name} is not a link.	{name} ist kein Link.
 str		{name} is not one of the association's ends.	{name} ist keines der Enden der Assoziation.
@@ -460,6 +469,7 @@ str		{name} stays in a package: a primitive type or an association class is neve
 str		{owner} already owns a member named {name}.	{owner} besitzt bereits ein Member namens {name}.
 str		The package {owner} keeps the name {name} for a built-in type.	Das Paket {owner} hält den Namen {name} für einen eingebauten Typ frei.
 str		{name} is a built-in type and stays in Types.	{name} ist ein eingebauter Typ und bleibt in Types.
+str		{name} is a built-in type. It never changes and stays in {types}.	{name} ist ein eingebauter Typ. Er ändert sich nie und bleibt in {types}.
 str		{name} is a built-in type, which is never made leaf.	{name} ist ein eingebauter Typ und wird nie als leaf markiert.
 str		Constraints · {n}	Einschränkungen · {n}
 str		Constraint	Einschränkung
@@ -509,6 +519,7 @@ str		On this operation · {n}	An dieser Operation · {n}
 str		Operation · model	Operation · Modell
 str		Operations · {n}	Operationen · {n}
 str		Parameters	Parameter
+str		Two parameters are named {name}. Give one of them another name.	Zwei Parameter heißen {name}. Geben Sie einem davon einen anderen Namen.
 str		Remove parameter	Parameter entfernen
 str		Return type	Rückgabetyp
 str		Static	Statisch
@@ -764,6 +775,7 @@ str		Counted per qualifier value of the other end; shown next to {class}.	Gezäh
 str		One {owner} and one {qualifiers} pick {multiplicity} {target}.	Ein {owner} und ein {qualifiers} wählen {multiplicity} {target}.
 str		Type a name: a qualifier without one picks nothing.	Geben Sie einen Namen ein: Ein Qualifizierer ohne Namen wählt nichts aus.
 str		This end already has a qualifier named {name}. Pick another name.	Dieses Ende hat bereits einen Qualifizierer namens {name}. Wählen Sie einen anderen Namen.
+str		An end holds at most {max} qualifiers.	Ein Ende hat höchstens {max} Qualifizierer.
 str		Template parameters · {n}	Template-Parameter · {n}
 str		Add template parameter	Template-Parameter hinzufügen
 str		Constrained to	Eingeschränkt auf
@@ -784,12 +796,15 @@ str		Show the binding	Bindung zeigen
 str		Show the binding selects it, on the canvas and in Properties.	Bindung zeigen wählt sie aus, auf der Arbeitsfläche und in den Eigenschaften.
 str		Renaming {name} or changing its default is allowed: bindings follow the parameter, not its name.	{name} umzubenennen oder seinen Standardwert zu ändern ist erlaubt: Bindungen folgen dem Parameter, nicht seinem Namen.
 str		{bound} binds {name} -> {actual}. Change or remove that binding first, then remove {name}.	{bound} bindet {name} -> {actual}. Ändern oder entfernen Sie zuerst diese Bindung und entfernen Sie dann {name}.
+str		{bound} binds {template} with {name} -> {actual}. Change or remove that binding first, then remove {actual}.	{bound} bindet {template} mit {name} -> {actual}. Ändern oder entfernen Sie zuerst diese Bindung und entfernen Sie dann {actual}.
+str		{bound} binds {template} and takes {actual}, the default of {name}. Give {name} another default first, then remove {actual}.	{bound} bindet {template} und nimmt {actual}, den Standardwert von {name}. Geben Sie {name} zuerst einen anderen Standardwert und entfernen Sie dann {actual}.
 str		{bound} binds {template}, and {name} is its last parameter. Remove that binding first, then remove {name}.	{bound} bindet {template}, und {name} ist sein letzter Parameter. Entfernen Sie zuerst diese Bindung und entfernen Sie dann {name}.
 plural		{n} more binding uses it too.	{n} weitere Bindung verwendet ihn ebenfalls.|{n} weitere Bindungen verwenden ihn ebenfalls.
 str		Type a name: a template parameter without one stands for nothing.	Geben Sie einen Namen ein: Ein Template-Parameter ohne Namen steht für nichts.
 str		{template} already has a template parameter named {name}. Pick another name.	{template} hat bereits einen Template-Parameter namens {name}. Wählen Sie einen anderen Namen.
 str		{default} does not fit {name}: pick a default its arguments could be.	{default} passt nicht zu {name}: Wählen Sie einen Standardwert, der eines seiner Argumente sein könnte.
 str		{bound} binds {name} -> {actual}, which would no longer fit. Change or remove that binding first.	{bound} bindet {name} -> {actual}, was nicht mehr passen würde. Ändern oder entfernen Sie zuerst diese Bindung.
+str		{actual} is the default of {name} in {template} and would no longer fit it. Change that default first.	{actual} ist der Standardwert von {name} in {template} und würde nicht mehr passen. Ändern Sie zuerst diesen Standardwert.
 str		A template has at most {max} parameters.	Ein Template hat höchstens {max} Parameter.
 str		{bound} binds {template} and gives {name} no argument, so {name} needs a default.	{bound} bindet {template} und gibt {name} kein Argument, daher braucht {name} einen Standardwert.
 str		The package {types} holds {what} named {name}, where that built-in type is kept: rename it to use the built-in type.	Im Paket {types}, in dem dieser eingebaute Typ liegt, trägt bereits {what} den Namen {name}: Benennen Sie {name} um, um den eingebauten Typ zu verwenden.

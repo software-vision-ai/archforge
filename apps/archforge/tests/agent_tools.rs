@@ -132,6 +132,7 @@ fn the_onboarding_names_only_what_the_table_has_and_both_modes_say_the_same_scop
         // association classes (AR-125): an agent is told it can make them.
         for promise in [
             "UML structure diagrams",
+            "UML use case diagrams",
             "interfaces",
             "data types with their attributes and operations",
             "enumerations with their literals",
@@ -152,6 +153,11 @@ fn the_onboarding_names_only_what_the_table_has_and_both_modes_say_the_same_scop
             // A command's id in the compact mode, its tool's name in the other.
             let promise = if compact || !promise.starts_with("uml.") { promise.to_string() } else { archforge_mcp::tool_name(promise) };
             assert!(text.contains(&promise), "compact {compact}: says nothing of {promise}");
+        }
+        // Every diagram kind diagram.add takes is named to an agent that may add one.
+        for kind in kinds.iter().filter(|_| !read_only) {
+            let named = text.split(|c: char| !(c.is_ascii_lowercase() || c == '.' || c == '-')).any(|w| w == *kind);
+            assert!(named, "compact {compact}: says nothing of the kind {kind}");
         }
         assert!(!text.contains("C4"), "compact {compact}: advertises C4");
         assert_eq!(text.contains("This session is read-only"), read_only, "compact {compact}: says whether it may change the model");
@@ -249,6 +255,58 @@ fn the_default_diagram_tools_answer_as_the_model_does() {
     let set = json!({ "package": sales, "diagram": overview, "expected_revision": token(&model) });
     assert_eq!(call(&read_only, "uml_package_default_set", &set)["error"]["code"], json!(archforge_mcp::READ_ONLY));
     assert_eq!(resolved(&agent.0.borrow()), detail, "refused before it ran");
+}
+
+/// AR-991: an agent makes a use case diagram with the tools the MCP server lists: `diagram_add` with
+/// the kind's name and a package makes it, `diagram_list` names it with its kind and its package
+/// beside the structure diagrams, and `diagram_note` puts a note on it; of a class or of nothing it is
+/// refused. A read-only server lists it too, and refuses to make another.
+#[test]
+fn an_agent_makes_and_lists_a_use_case_diagram() {
+    let (session, sales, overview, detail, invoices) = sales_project();
+    let agent = Live(std::cell::RefCell::new(session));
+    let all = infos().unwrap();
+    let call = |catalog: &archforge_mcp::Catalog, name: &str, args: Value| {
+        let line = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": name, "arguments": args } });
+        archforge_mcp::handle(line.to_string().as_bytes(), &agent, catalog).unwrap()
+    };
+    let catalog = archforge_mcp::Catalog::new(&all, false);
+    let result = |reply: Value| -> Result<Value, String> {
+        let text = reply["result"]["content"][0]["text"].as_str().unwrap().to_string();
+        if reply["result"]["isError"] == json!(true) { Err(text) } else { Ok(serde_json::from_str::<Value>(&text).unwrap()["result"].clone()) }
+    };
+    let (structure, use_case) = (archforge_uml::STRUCTURE_DIAGRAM, archforge_uml::USE_CASE_DIAGRAM);
+    let goals = |of: &str| json!({ "kind": use_case, "element": of, "name": "Goals" });
+    let made = result(call(&catalog, "diagram_add", goals(&sales))).unwrap()["id"].as_str().unwrap().to_string();
+    let listed = |catalog: &archforge_mcp::Catalog| -> Vec<(String, String, String, String)> {
+        let list = result(call(catalog, "diagram_list", json!({}))).unwrap();
+        let text = |d: &Value, key: &str| d[key].as_str().unwrap_or_default().to_string();
+        list.as_array().unwrap().iter().map(|d| (text(d, "id"), text(d, "kind"), text(d, "name"), text(d, "element"))).collect()
+    };
+    let billing =
+        agent.0.borrow_mut().execute("diagram.get", &json!({ "diagram": invoices })).unwrap().value["element"].as_str().unwrap().to_string();
+    let row = |id: &str, kind: &str, name: &str, of: &str| (id.to_string(), kind.to_string(), name.to_string(), of.to_string());
+    let mut wanted = vec![
+        row(&overview, structure, "Sales overview", &sales),
+        row(&detail, structure, "Sales detail", &sales),
+        row(&invoices, structure, "Invoices", &billing),
+        row(&made, use_case, "Goals", &sales),
+    ];
+    let mut found = listed(&catalog);
+    wanted.sort();
+    found.sort();
+    assert_eq!(found, wanted);
+    let note = result(call(&catalog, "diagram_note", json!({ "diagram": made, "text": "Ask sales", "x": 20, "y": 20 })));
+    assert!(note.unwrap()["id"].is_string(), "a note goes on it");
+    let class = agent.0.borrow_mut().execute("uml.class.add", &json!({ "package": sales, "name": "Order" })).unwrap().value["id"].clone();
+    let before = agent.0.borrow().token();
+    for of in [class.as_str().unwrap(), ""] {
+        assert!(result(call(&catalog, "diagram_add", goals(of))).is_err(), "not of {of:?}");
+    }
+    let read_only = archforge_mcp::Catalog::new(&all, false).read_only(true);
+    assert_eq!(call(&read_only, "diagram_add", goals(&sales))["error"]["code"], json!(archforge_mcp::READ_ONLY));
+    assert_eq!(agent.0.borrow().token(), before, "nothing more made");
+    assert_eq!(listed(&read_only).len(), 4, "listed to an agent that only reads");
 }
 
 /// The id a command gave back, as the store keys it.

@@ -1,0 +1,777 @@
+//! New diagram's keys, its refusals, its buttons and what a screen reader says of it, for every kind
+//! of diagram the app has (AR-1048).
+
+use super::effective::cut_short;
+use super::toolbars::press;
+use super::*;
+use archforge_ui_egui::diagrams::{Field, Step};
+use egui::{Event, Key, Modifiers};
+
+const NAME: &str = "workspace.new-diagram.name";
+const OF: &str = "workspace.new-diagram.schema";
+const BACK: &str = "workspace.new-diagram.back";
+const CREATE: &str = "workspace.new-diagram.create";
+const CONTINUE: &str = "workspace.new-diagram.continue";
+const CANCEL: &str = "workspace.new-diagram.cancel";
+
+/// Shift alone.
+const SHIFT: Modifiers = Modifiers::SHIFT;
+
+/// The kinds of diagram the app has.
+fn kinds() -> impl Iterator<Item = &'static str> {
+    SCREENS.kinds().iter().map(|k| k.kind())
+}
+
+/// A workspace with two packages under the root and two ER schemas, nothing selected.
+fn workspace(size: egui::Vec2) -> Harness<'static, Shell> {
+    let mut h = workspace_harness(ThemeKind::Light, size);
+    for name in ["Sales", "Billing"] {
+        for cmd in ["uml.package.add", "er.schema.add"] {
+            archforge_ui_egui::testing::run(h.state_mut(), cmd, serde_json::json!({ "name": name })).unwrap();
+        }
+    }
+    archforge_ui_egui::testing::run(h.state_mut(), "view.select", serde_json::json!({ "ids": [] })).unwrap();
+    h.run();
+    h
+}
+
+/// Opens New diagram on the card of `kind`.
+fn open(h: &mut Harness<'static, Shell>, kind: &str) {
+    press(h, "workspace.tabs.add");
+    press(h, &format!("workspace.new-diagram.type.{kind}"));
+}
+
+/// Opens New diagram and goes on to the details of `kind`, past its types.
+fn open_details(h: &mut Harness<'static, Shell>, kind: &str) {
+    open(h, kind);
+    while step(h) != Some(Step::Details) {
+        press(h, CONTINUE);
+    }
+}
+
+/// A workspace with New diagram at the details of `kind`.
+fn details(kind: &str) -> Harness<'static, Shell> {
+    let mut h = workspace(egui::vec2(1440.0, 900.0));
+    open_details(&mut h, kind);
+    h
+}
+
+/// The id of the package `name`.
+fn package_named(h: &Harness<'static, Shell>, name: &str) -> String {
+    let st = h.state().session.as_ref().unwrap().doc();
+    let package = |o: &archforge_mof::Obj| st.class_of(*o).ok() == Some(archforge_uml::PACKAGE) && archforge_core::name_of(st, *o) == name;
+    st.uuid(st.alive().find(package).unwrap()).unwrap().to_string()
+}
+
+/// The step the dialog is at; none when it is closed.
+fn step(h: &Harness<'static, Shell>) -> Option<Step> {
+    h.state().diagrams.new.as_ref().map(|n| n.step)
+}
+
+/// The name in the open dialog.
+fn name(h: &Harness<'static, Shell>) -> String {
+    h.state().diagrams.new.as_ref().expect("the dialog is open").name.clone()
+}
+
+/// The refusal the open dialog shows.
+fn refused(h: &Harness<'static, Shell>) -> Option<String> {
+    h.state().diagrams.new.as_ref().and_then(|n| n.refusal().map(str::to_string))
+}
+
+/// How many diagrams the model holds.
+fn made(h: &Harness<'static, Shell>) -> usize {
+    let st = h.state().session.as_ref().unwrap().doc();
+    st.alive().filter(|o| st.class_of(*o).ok() == Some(archforge_diagram::DIAGRAM)).count()
+}
+
+/// The control that has the keyboard, by its automation id.
+fn keyboard(h: &Harness<'static, Shell>) -> Option<String> {
+    let focused = h.ctx.memory(|m| m.focused())?;
+    Some(ids(h).into_iter().find(|id| archforge_ui_egui::widgets::egui_id(id) == focused).unwrap_or_else(|| format!("{focused:?}")))
+}
+
+/// Gives the control `id` the keyboard, as a screen reader may.
+fn focus(h: &mut Harness<'static, Shell>, id: &str) {
+    h.ctx.memory_mut(|m| m.request_focus(archforge_ui_egui::widgets::egui_id(id)));
+}
+
+/// `keys` pressed, and what they type with them, as the frames of `frames` read them: those of one
+/// entry in one frame, which no window settles between.
+fn quick(h: &mut Harness<'static, Shell>, frames: &[&[(Key, Modifiers)]]) {
+    for keys in frames {
+        for (key, modifiers) in *keys {
+            for pressed in [true, false] {
+                h.input_mut().events.push(Event::Key { key: *key, physical_key: None, pressed, repeat: false, modifiers: *modifiers });
+                if pressed && *key == Key::Space {
+                    h.input_mut().events.push(Event::Text(" ".into()));
+                }
+            }
+        }
+        h.step();
+    }
+    h.run();
+}
+
+/// While the list of what the diagram is of is open, opened by the mouse or by a key, Tab, Shift+Tab
+/// and the arrows walk its field and its rows, however often they are pressed, and never reach a
+/// control behind it; two of Tab and Enter pick the second row and make nothing. A control behind it
+/// that is given the keyboard in some other way answers no key.
+#[test]
+fn no_key_reaches_a_control_behind_the_open_list() {
+    let presses: [(Key, Modifiers); 6] = [
+        (Key::Tab, Modifiers::NONE),
+        (Key::Tab, SHIFT),
+        (Key::ArrowDown, Modifiers::NONE),
+        (Key::ArrowUp, Modifiers::NONE),
+        (Key::ArrowLeft, Modifiers::NONE),
+        (Key::ArrowRight, Modifiers::NONE),
+    ];
+    for kind in kinds() {
+        for by_key in [false, true] {
+            let opened = || {
+                let mut h = details(kind);
+                if by_key {
+                    key(&mut h, Key::Tab, Modifiers::NONE);
+                    key(&mut h, Key::Space, Modifiers::NONE);
+                } else {
+                    press(&mut h, OF);
+                }
+                h
+            };
+            for (pressed, modifiers) in presses {
+                let mut h = opened();
+                let rows = ids(&h).iter().filter(|id| id.starts_with(&format!("{OF}."))).count();
+                assert!(rows >= 3, "{kind}: two to choose from and a new one");
+                let mut reached = std::collections::BTreeSet::new();
+                for n in 1..=2 * rows + 3 {
+                    key(&mut h, pressed, modifiers);
+                    let at = format!("{kind}, by a key: {by_key}, {modifiers:?} {pressed:?} {n} times");
+                    assert_eq!(h.state().diagrams.new.as_ref().and_then(|e| e.menu), Some(Field::Owner), "{at}: the list stays");
+                    let keyboard = keyboard(&h);
+                    assert!(keyboard.as_ref().is_none_or(|id| id.starts_with(OF)), "{at}: {keyboard:?}");
+                    reached.extend(keyboard);
+                }
+                if matches!(pressed, Key::Tab | Key::ArrowDown | Key::ArrowUp) {
+                    assert_eq!(reached.len(), rows + 1, "{kind}: {modifiers:?} {pressed:?} reaches the field and each row: {reached:?}");
+                }
+            }
+            // The steps of the ticket.
+            let mut h = opened();
+            for pressed in [Key::Tab, Key::Tab, Key::Enter] {
+                key(&mut h, pressed, Modifiers::NONE);
+            }
+            assert_eq!((step(&h), made(&h)), (Some(Step::Details), 0), "{kind}: Create is not pressed");
+            let edit = h.state().diagrams.new.clone().unwrap();
+            let st = h.state().session.as_ref().unwrap().doc();
+            let owners = SCREENS.kinds().iter().find(|k| k.kind() == kind).unwrap().owners(st);
+            assert_eq!((edit.menu, edit.owner), (None, st.uuid(owners[1]).ok()), "{kind}: the second row is picked");
+        }
+        for behind in [NAME, BACK, CREATE, CANCEL] {
+            for pressed in [Key::Enter, Key::Space] {
+                let mut h = details(kind);
+                press(&mut h, OF);
+                let before = name(&h);
+                focus(&mut h, behind);
+                quick(&mut h, &[&[(pressed, Modifiers::NONE)]]);
+                assert_eq!((step(&h), made(&h)), (Some(Step::Details), 0), "{kind}: {pressed:?} on {behind}");
+                assert_eq!((name(&h), refused(&h)), (before, None), "{kind}: {pressed:?} on {behind}");
+            }
+        }
+    }
+}
+
+/// A refusal and the ring around the name go as soon as the name is corrected, whichever the refusal
+/// is, and stay while it is not: a space typed into an empty name names nothing.
+#[test]
+fn a_refusal_goes_as_soon_as_the_name_is_corrected() {
+    for kind in kinds() {
+        for (typed, why) in [("", "Name the diagram"), ("Sales", "Sales")] {
+            let mut h = details(kind);
+            press(&mut h, OF);
+            let new = ids(&h).into_iter().rfind(|id| id.starts_with(&format!("{OF}."))).unwrap();
+            press(&mut h, &new);
+            press(&mut h, NAME);
+            key(&mut h, Key::A, Modifiers::COMMAND);
+            key(&mut h, Key::Backspace, Modifiers::NONE);
+            if !typed.is_empty() {
+                h.event(Event::Text(typed.into()));
+                h.run();
+            }
+            key(&mut h, Key::Enter, Modifiers::NONE);
+            assert!(refused(&h).is_some_and(|r| r.contains(why)), "{kind}, {typed:?}: {:?}", refused(&h));
+            assert!(ids(&h).iter().any(|id| id == "workspace.new-diagram.notice"), "{kind}, {typed:?}");
+            // A key that changes nothing corrects nothing.
+            key(&mut h, Key::End, Modifiers::NONE);
+            if typed.is_empty() {
+                h.event(Event::Text(" ".into()));
+                h.run();
+            }
+            assert!(refused(&h).is_some(), "{kind}, {typed:?}: still refused");
+            h.event(Event::Text("2".into()));
+            h.run();
+            assert_eq!(refused(&h), None, "{kind}, {typed:?}: corrected");
+            assert!(!ids(&h).iter().any(|id| id == "workspace.new-diagram.notice"), "{kind}, {typed:?}: nor is it shown");
+        }
+    }
+}
+
+/// What a press leaves of the dialog: the step it is at with its open list, none when it is closed, and
+/// how many diagrams are made.
+type Left = (Option<(Step, Option<Field>)>, usize);
+
+/// Enter or Space right after Tab or Shift+Tab is the press of the control reached, in the same frame
+/// or in the next: on the details and on the cards, for every control. In the name, Enter creates and
+/// Space types.
+#[test]
+fn a_press_right_after_tab_or_shift_tab_is_the_control_reached_ones() {
+    let on_details = [NAME, OF, BACK, CREATE, CANCEL];
+    for kind in kinds() {
+        let typed = !SCREENS.kinds().iter().find(|k| k.kind() == kind).unwrap().types().is_empty();
+        let before = if typed { Step::Type } else { Step::Kind };
+        let left_by = |id: &str, pressed: Key| -> Left {
+            match id {
+                NAME if pressed == Key::Space => (Some((Step::Details, None)), 0),
+                OF => (Some((Step::Details, Some(Field::Owner))), 0),
+                BACK => (Some((before, None)), 0),
+                CANCEL => (None, 0),
+                _ => (None, 1),
+            }
+        };
+        let left = |h: &Harness<'static, Shell>| -> Left { (h.state().diagrams.new.as_ref().map(|n| (n.step, n.menu)), made(h)) };
+        for (i, from) in on_details.iter().enumerate() {
+            for back in [false, true] {
+                for pressed in [Key::Enter, Key::Space] {
+                    for in_one in [true, false] {
+                        let to = on_details[(i + if back { 4 } else { 1 }) % 5];
+                        let mut h = details(kind);
+                        focus(&mut h, from);
+                        h.run();
+                        let tab = (Key::Tab, if back { SHIFT } else { Modifiers::NONE });
+                        let press = (pressed, Modifiers::NONE);
+                        if in_one {
+                            quick(&mut h, &[&[tab, press]]);
+                        } else {
+                            quick(&mut h, &[&[tab], &[press]]);
+                        }
+                        let at = format!("{kind}: {pressed:?} from {from} to {to}, in one frame: {in_one}");
+                        assert_eq!(left(&h), left_by(to, pressed), "{at}");
+                        if (to, pressed) == (NAME, Key::Space) {
+                            assert!(name(&h).contains(' '), "{at}: typed, {:?}", name(&h));
+                        }
+                    }
+                }
+            }
+        }
+        // What is typed before Tab in the same frame is the name's, and what follows is not.
+        let mut h = details(kind);
+        key(&mut h, Key::End, Modifiers::NONE);
+        let before = name(&h);
+        h.input_mut().events.push(Event::Text("x".into()));
+        quick(&mut h, &[&[(Key::Tab, Modifiers::NONE), (Key::Space, Modifiers::NONE)]]);
+        assert_eq!((name(&h), left(&h)), (format!("{before}x"), left_by(OF, Key::Space)), "{kind}");
+        // Enter in the name, then Tab: the name's Enter.
+        let mut h = details(kind);
+        quick(&mut h, &[&[(Key::Enter, Modifiers::NONE), (Key::Tab, Modifiers::NONE)]]);
+        assert_eq!(left(&h), left_by(CREATE, Key::Enter), "{kind}");
+        // On the cards, back from Cancel to Continue and from Continue to Back or the last card.
+        for on_types in [false, true] {
+            if on_types && !typed {
+                continue;
+            }
+            let after = if !on_types && typed { Step::Type } else { Step::Details };
+            let steps: [(&str, Option<Step>); 2] = [(CANCEL, Some(after)), (CONTINUE, if on_types { Some(Step::Kind) } else { None })];
+            for (from, left) in steps {
+                for pressed in [Key::Enter, Key::Space] {
+                    let mut h = workspace(egui::vec2(1440.0, 900.0));
+                    open(&mut h, kind);
+                    if on_types {
+                        press(&mut h, CONTINUE);
+                    }
+                    focus(&mut h, from);
+                    h.run();
+                    quick(&mut h, &[&[(Key::Tab, SHIFT), (pressed, Modifiers::NONE)]]);
+                    if let Some(left) = left {
+                        assert_eq!(step(&h), Some(left), "{kind}: {pressed:?} back from {from}, on the types: {on_types}");
+                    } else {
+                        let last = SCREENS.kinds().last().unwrap().kind();
+                        assert_eq!(h.state().diagrams.new.as_ref().map(|n| n.kind), Some(last), "{kind}: {pressed:?} on the last card");
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Presses Tab until the control `id` of the open dialog has the keyboard.
+fn tab_to(h: &mut Harness<'static, Shell>, id: &str) {
+    for _ in 0..20 {
+        if keyboard(h).as_deref() == Some(id) {
+            return;
+        }
+        key(h, Key::Tab, Modifiers::NONE);
+    }
+    panic!("Tab never comes to {id}");
+}
+
+/// A way to the details of a kind of diagram: how it is said, and the way.
+type WayIn = (&'static str, fn(&mut Harness<'static, Shell>, &str));
+
+/// The + of the group of `kind`, with the Diagrams explorer that has it shown.
+fn group_add(h: &mut Harness<'static, Shell>, kind: &str) -> String {
+    h.state_mut().state.show_explorer(archforge_shell_api::state::Explorer::Diagrams);
+    h.run();
+    format!("workspace.diagrams.group.{kind}.add")
+}
+
+/// Presses `pressed` on the control `id` of the window behind, which Tab comes to in time.
+fn press_by_key(h: &mut Harness<'static, Shell>, id: &str, pressed: Key) {
+    focus(h, id);
+    h.run();
+    key(h, pressed, Modifiers::NONE);
+}
+
+/// The card marked on the step the dialog is at.
+fn chosen_card(h: &Harness<'static, Shell>) -> String {
+    let n = h.state().diagrams.new.as_ref().expect("the dialog is open");
+    if n.step == Step::Kind {
+        format!("workspace.new-diagram.type.{}", n.kind)
+    } else {
+        format!("workspace.new-diagram.diagram-type.{}", n.ty.expect("a kind with types"))
+    }
+}
+
+/// A double click on the card `id`, later than one that would count with the click before.
+fn double_click_card(h: &mut Harness<'static, Shell>, id: &str) {
+    for _ in 0..60 {
+        h.step();
+    }
+    let at = rect_of(h, id).center();
+    double_click(h, at);
+}
+
+/// Every way to the details, each by the mouse or the keyboard alone.
+const WAYS_IN: [WayIn; 8] = [
+    ("a click on the group's +, and Continue", |h, kind| {
+        let add = group_add(h, kind);
+        press(h, &add);
+        if step(h) == Some(Step::Type) {
+            press(h, CONTINUE);
+        }
+    }),
+    ("a click on the group's +, and a double click on a type's card", |h, kind| {
+        let add = group_add(h, kind);
+        press(h, &add);
+        if step(h) == Some(Step::Type) {
+            double_click_card(h, &chosen_card(h));
+        }
+    }),
+    ("Enter on the group's +", |h, kind| {
+        let add = group_add(h, kind);
+        press_by_key(h, &add, Key::Enter);
+        if step(h) == Some(Step::Type) {
+            key(h, Key::Enter, Modifiers::NONE);
+        }
+    }),
+    ("Space on the group's +, and on Continue", |h, kind| {
+        let add = group_add(h, kind);
+        press_by_key(h, &add, Key::Space);
+        if step(h) == Some(Step::Type) {
+            tab_to(h, CONTINUE);
+            key(h, Key::Space, Modifiers::NONE);
+        }
+    }),
+    ("clicks on the cards and Continue", |h, kind| open_details(h, kind)),
+    ("double clicks on the cards", |h, kind| {
+        press(h, "workspace.tabs.add");
+        double_click_card(h, &format!("workspace.new-diagram.type.{kind}"));
+        if step(h) == Some(Step::Type) {
+            double_click_card(h, &chosen_card(h));
+        }
+    }),
+    ("the arrows and Enter on the cards", |h, kind| {
+        press_by_key(h, "workspace.tabs.add", Key::Enter);
+        for _ in kinds() {
+            key(h, Key::ArrowLeft, Modifiers::NONE);
+        }
+        for _ in kinds().take_while(|k| *k != kind) {
+            key(h, Key::ArrowRight, Modifiers::NONE);
+        }
+        key(h, Key::Enter, Modifiers::NONE);
+        if step(h) == Some(Step::Type) {
+            key(h, Key::Enter, Modifiers::NONE);
+        }
+    }),
+    ("Tab and Space on the cards and Continue", |h, kind| {
+        press_by_key(h, "workspace.tabs.add", Key::Space);
+        tab_to(h, &format!("workspace.new-diagram.type.{kind}"));
+        key(h, Key::Space, Modifiers::NONE);
+        for _ in 0..2 {
+            if step(h) != Some(Step::Details) {
+                tab_to(h, CONTINUE);
+                key(h, Key::Space, Modifiers::NONE);
+            }
+        }
+    }),
+];
+
+/// The name has the keyboard as soon as the details show, by whichever way somebody comes to them,
+/// the first time the dialog opens after the start and every time after: what is typed then is the
+/// name's, letter by letter, and Enter makes the diagram.
+#[test]
+fn the_name_has_the_keyboard_whichever_way_the_details_open() {
+    for kind in kinds() {
+        for (how, way) in WAYS_IN {
+            let mut h = workspace(egui::vec2(1440.0, 900.0));
+            for time in ["first", "second"] {
+                let at = format!("{kind}: {how}, the {time} time");
+                way(&mut h, kind);
+                assert_eq!((step(&h), keyboard(&h).as_deref()), (Some(Step::Details), Some(NAME)), "{at}");
+                let given = name(&h);
+                for typed in [" ", "B", "2"] {
+                    h.event(Event::Text(typed.into()));
+                    h.step();
+                }
+                assert_eq!(name(&h), format!("{given} B2"), "{at}");
+                let before = made(&h);
+                if time == "first" {
+                    key(&mut h, Key::Escape, Modifiers::NONE);
+                    assert_eq!((step(&h), made(&h)), (None, before), "{at}: Escape");
+                } else {
+                    key(&mut h, Key::Enter, Modifiers::NONE);
+                    assert_eq!((step(&h), made(&h)), (None, before + 1), "{at}: Enter");
+                }
+            }
+        }
+    }
+}
+
+/// What is typed goes on at the end of the name, whatever put that name there: another package, a new
+/// one, longer or shorter, chosen by the mouse or by keys, with the name emptied or refused before;
+/// Back and Continue; another kind; and another opening of the dialog.
+#[test]
+fn what_is_typed_goes_on_at_the_end_of_a_name_the_dialog_changed() {
+    let start = |kind: &str| {
+        let mut h = workspace(egui::vec2(1440.0, 900.0));
+        archforge_ui_egui::testing::run(h.state_mut(), "uml.package.add", serde_json::json!({ "name": "HR" })).unwrap();
+        let sales = package_named(&h, "Sales");
+        archforge_ui_egui::testing::run(h.state_mut(), "view.select", serde_json::json!({ "ids": [sales] })).unwrap();
+        h.run();
+        open_details(&mut h, kind);
+        h
+    };
+    let goes_on = |h: &mut Harness<'static, Shell>, at: &str| {
+        assert_eq!((step(h), keyboard(h).as_deref()), (Some(Step::Details), Some(NAME)), "{at}");
+        let given = name(h);
+        for typed in [" ", "2"] {
+            h.event(Event::Text(typed.into()));
+            h.step();
+        }
+        assert_eq!(name(h), format!("{given} 2"), "{at}");
+    };
+    let to_details = |h: &mut Harness<'static, Shell>| {
+        while step(h) != Some(Step::Details) {
+            press(h, CONTINUE);
+        }
+    };
+    for kind in kinds() {
+        let mut h = start(kind);
+        press(&mut h, OF);
+        let rows = ids(&h).iter().filter(|id| id.starts_with(&format!("{OF}."))).count();
+        let mut given = std::collections::BTreeSet::new();
+        for (row, before) in (0..rows).flat_map(|row| ["nothing", "the name emptied", "a refusal"].map(|before| (row, before))) {
+            for by_key in [true, false] {
+                let mut h = start(kind);
+                let at = format!("{kind}, row {row}, after {before}, by key: {by_key}");
+                if before != "nothing" {
+                    key(&mut h, Key::A, Modifiers::COMMAND);
+                    key(&mut h, Key::Backspace, Modifiers::NONE);
+                }
+                if before == "a refusal" {
+                    key(&mut h, Key::Enter, Modifiers::NONE);
+                    assert!(refused(&h).is_some(), "{at}");
+                    goes_on(&mut h, &at);
+                    key(&mut h, Key::A, Modifiers::COMMAND);
+                    key(&mut h, Key::Backspace, Modifiers::NONE);
+                }
+                if by_key {
+                    key(&mut h, Key::Tab, Modifiers::NONE);
+                    key(&mut h, Key::Enter, Modifiers::NONE);
+                    for _ in 0..=row {
+                        key(&mut h, Key::ArrowDown, Modifiers::NONE);
+                    }
+                    key(&mut h, Key::Enter, Modifiers::NONE);
+                    key(&mut h, Key::Tab, SHIFT);
+                } else {
+                    press(&mut h, OF);
+                    press(&mut h, &format!("{OF}.{row}"));
+                    press(&mut h, BACK);
+                    to_details(&mut h);
+                }
+                given.insert(name(&h));
+                goes_on(&mut h, &at);
+            }
+        }
+        if kind == archforge_uml::USE_CASE_DIAGRAM {
+            assert!(["Billing", "HR", "Sales"].iter().all(|n| given.contains(*n)) && given.len() == rows, "{given:?}");
+        }
+        for other in kinds() {
+            let mut h = start(kind);
+            while step(&h) != Some(Step::Kind) {
+                press(&mut h, BACK);
+            }
+            press(&mut h, &format!("workspace.new-diagram.type.{other}"));
+            to_details(&mut h);
+            goes_on(&mut h, &format!("{kind}, then {other}"));
+        }
+        let mut h = start(kind);
+        key(&mut h, Key::Home, Modifiers::NONE);
+        key(&mut h, Key::Escape, Modifiers::NONE);
+        let billing = package_named(&h, "Billing");
+        archforge_ui_egui::testing::run(h.state_mut(), "view.select", serde_json::json!({ "ids": [billing] })).unwrap();
+        open_details(&mut h, kind);
+        goes_on(&mut h, &format!("{kind}, opened again"));
+    }
+}
+
+/// Undo in the name of a dialog brings back only what was typed in that dialog: not a name of one
+/// cancelled before it, by Cancel or by Escape, nor of one that made its diagram. Back and Continue
+/// keep the name's undo.
+#[test]
+fn undo_in_the_name_knows_nothing_of_the_dialog_before() {
+    let undo = |h: &mut Harness<'static, Shell>| key(h, Key::Z, Modifiers::COMMAND);
+    let retype = |h: &mut Harness<'static, Shell>, text: &str| {
+        key(h, Key::A, Modifiers::COMMAND);
+        h.event(Event::Text(text.into()));
+        // Long enough for the field to keep what was typed as a step of its undo.
+        for _ in 0..90 {
+            h.step();
+        }
+    };
+    for kind in kinds() {
+        for closing in ["Cancel", "Escape", "Create"] {
+            let mut h = details(kind);
+            let given = name(&h);
+            retype(&mut h, "Forgotten");
+            retype(&mut h, "Gone");
+            undo(&mut h);
+            assert_eq!(name(&h), "Forgotten", "{kind}: undo in the dialog itself");
+            match closing {
+                "Cancel" => press(&mut h, CANCEL),
+                "Escape" => key(&mut h, Key::Escape, Modifiers::NONE),
+                _ => press(&mut h, CREATE),
+            }
+            assert_eq!(step(&h), None, "{kind}");
+            open_details(&mut h, kind);
+            let start = name(&h);
+            for _ in 0..3 {
+                undo(&mut h);
+                assert_eq!(name(&h), start, "{kind}: after {closing}");
+            }
+            assert_eq!(start, given, "{kind}: the name it opens with");
+            // Over Back and Continue it is the same dialog.
+            retype(&mut h, "Kept");
+            press(&mut h, BACK);
+            press(&mut h, CONTINUE);
+            undo(&mut h);
+            assert_eq!(name(&h), start, "{kind}: undo reaches over Back");
+        }
+    }
+}
+
+/// What a screen reader is given of the control or text `id`: its role, its name or text, and what it
+/// adds to it.
+fn heard(h: &Harness<'static, Shell>, id: &str) -> Option<(egui::accesskit::Role, String, Option<String>)> {
+    use egui_kittest::kittest::NodeT;
+    let node = archforge_ui_egui::widgets::egui_id(id).accesskit_id();
+    let found = h.root().children_recursive().find(|n| n.accesskit_node().locate().0 == node)?;
+    let node = found.accesskit_node();
+    Some((node.role(), node.label().or_else(|| node.value()).unwrap_or_default(), node.description()))
+}
+
+/// A screen reader hears of every step what the window shows of it: the title, the line that says
+/// which step it is, and of each card its name and the sentence of what its diagrams show, in every
+/// language.
+#[test]
+fn a_screen_reader_hears_the_step_and_what_each_card_shows() {
+    use egui::accesskit::Role;
+    for lang in archforge_ui_egui::i18n::LANGUAGES {
+        for kind in SCREENS.kinds() {
+            archforge_ui_egui::i18n::set_language(lang.code);
+            let mut h = workspace(egui::vec2(1440.0, 900.0));
+            // The test fonts hold no Japanese or Chinese glyph: a box stands for each.
+            h.ctx.set_missing_glyph_policy(egui::MissingGlyphPolicy::Tofu);
+            h.state_mut().state.language = lang.code.into();
+            h.run();
+            let hears = |h: &Harness<'static, Shell>, cards: Vec<(String, String, String)>| {
+                let at = format!("{} {} {:?}", lang.code, kind.kind(), step(h));
+                let (role, line, _) = heard(h, "workspace.new-diagram.step").unwrap_or_else(|| panic!("{at}: nothing says the step"));
+                assert_eq!(role, Role::Label, "{at}");
+                assert!(line.contains(" · ") && painted(h).contains(&line), "{at}: {line:?} is what the window shows");
+                for (id, word, sentence) in cards {
+                    assert_eq!(heard(h, &id), Some((Role::RadioButton, word, Some(sentence))), "{at}");
+                }
+            };
+            open(&mut h, kind.kind());
+            let cards = SCREENS.kinds().iter().map(|k| (format!("workspace.new-diagram.type.{}", k.kind()), k.word(), k.description()));
+            hears(&h, cards.collect());
+            press(&mut h, CONTINUE);
+            if step(&h) == Some(Step::Type) {
+                let cards = kind.types().iter();
+                hears(&h, cards.map(|t| (format!("workspace.new-diagram.diagram-type.{}", t.key), (t.word)(), (t.description)())).collect());
+                press(&mut h, CONTINUE);
+            }
+            assert_eq!(step(&h), Some(Step::Details));
+            hears(&h, vec![]);
+        }
+    }
+    archforge_ui_egui::i18n::set_language("en");
+}
+
+/// Every button of every step shows its whole word inside it, and none stands on another, in every
+/// language, in a large window and in the smallest the app allows.
+#[test]
+fn every_button_shows_its_whole_word_in_every_language() {
+    use archforge_ui_egui::i18n::tr;
+    for lang in archforge_ui_egui::i18n::LANGUAGES {
+        for size in [egui::vec2(1440.0, 900.0), egui::vec2(640.0, 400.0)] {
+            for kind in kinds() {
+                archforge_ui_egui::i18n::set_language(lang.code);
+                let mut h = workspace(size);
+                // The test fonts hold no Japanese or Chinese glyph: a box stands for each.
+                h.ctx.set_missing_glyph_policy(egui::MissingGlyphPolicy::Tofu);
+                h.state_mut().state.language = lang.code.into();
+                archforge_ui_egui::diagrams::open_new(h.state_mut());
+                h.state_mut().diagrams.new.as_mut().unwrap().kind = kind;
+                h.run();
+                loop {
+                    let shown = step(&h);
+                    let at = format!("{} {size:?} {kind} {shown:?}", lang.code);
+                    let words = [(BACK, tr("Back")), (CONTINUE, tr("Continue")), (CREATE, tr("Create")), (CANCEL, tr("Cancel"))];
+                    let (drawn, cut, texts) = (ids(&h), cut_short(&h), text_boxes(&h));
+                    let there: Vec<(egui::Rect, String)> =
+                        words.into_iter().filter(|(id, _)| drawn.iter().any(|d| d == id)).map(|(id, word)| (rect_of(&h, id), word)).collect();
+                    assert_eq!(there.len(), if shown == Some(Step::Kind) { 2 } else { 3 }, "{at}: {drawn:?}");
+                    for (i, (b, word)) in there.iter().enumerate() {
+                        assert!(!cut.contains(word), "{at}: {word} is cut short");
+                        let inside = |r: &egui::Rect| b.shrink2(egui::vec2(8.0, 0.0)).contains_rect(*r);
+                        assert!(texts.iter().any(|(t, r)| t == word && inside(r)), "{at}: {word} inside {b:?}, {texts:?}");
+                        assert!(there[i + 1..].iter().all(|(o, _)| !o.intersects(*b)), "{at}: {there:?}");
+                        assert!(egui::Rect::from_min_size(egui::Pos2::ZERO, size).contains_rect(*b), "{at}: {word} at {b:?}");
+                    }
+                    if shown == Some(Step::Details) {
+                        break;
+                    }
+                    press(&mut h, CONTINUE);
+                }
+            }
+        }
+    }
+    archforge_ui_egui::i18n::set_language("en");
+}
+
+/// A refusal is shown whole in every language, on as many lines as it needs, above the buttons and in
+/// the dialog; one that fits on a line takes one.
+#[test]
+fn a_refusal_shows_whole_in_every_language() {
+    use archforge_ui_egui::i18n::{LANGUAGES, set_language};
+    let long = "Order management and fulfilment of the wholesale and retail branches";
+    for lang in LANGUAGES {
+        for kind in kinds() {
+            let mut h = workspace(egui::vec2(1440.0, 900.0));
+            h.ctx.set_missing_glyph_policy(egui::MissingGlyphPolicy::Tofu);
+            for cmd in ["uml.package.add", "er.schema.add"] {
+                archforge_ui_egui::testing::run(h.state_mut(), cmd, serde_json::json!({ "name": long })).unwrap();
+            }
+            h.state_mut().state.language = lang.code.into();
+            h.run();
+            open_details(&mut h, kind);
+            press(&mut h, OF);
+            let new = ids(&h).into_iter().rfind(|id| id.starts_with(&format!("{OF}."))).unwrap();
+            press(&mut h, &new);
+            let mut lines = Vec::new();
+            for typed in ["", long] {
+                h.state_mut().diagrams.new.as_mut().unwrap().name = typed.into();
+                h.run();
+                press(&mut h, CREATE);
+                h.run();
+                let why = refused(&h).unwrap_or_else(|| panic!("{}, {kind}, {typed:?}: refused", lang.code));
+                assert!(why.contains(typed), "{}, {kind}: {why}", lang.code);
+                assert!(!cut_short(&h).contains(&why), "{}, {kind}: cut short: {why}", lang.code);
+                let notice = rect_of(&h, "workspace.new-diagram.notice");
+                assert!(notice.top() > rect_of(&h, OF).bottom() && notice.bottom() < rect_of(&h, CREATE).top(), "{}, {kind}: {notice:?}", lang.code);
+                lines.push(notice.height());
+            }
+            assert!(lines[0] == 24.0 && lines[1] > 24.0, "{}, {kind}: one line, then more: {lines:?}", lang.code);
+        }
+    }
+    set_language("en");
+}
+
+/// A refusal longer than the window has room for, in a small window drawn large, leaves the buttons in
+/// it: it is cut, and a screen reader and its tooltip say it whole.
+#[test]
+fn a_refusal_leaves_the_buttons_in_a_small_window() {
+    // The longest name an element takes.
+    let long: String = "Order management and fulfilment of every branch ".chars().cycle().take(127).chain(['s']).collect();
+    // The smallest window at a zoom of 100, 150 and 200 percent.
+    for size in [egui::vec2(640.0, 400.0), egui::vec2(427.0, 267.0), egui::vec2(320.0, 200.0)] {
+        for kind in kinds() {
+            let mut h = workspace(egui::vec2(1440.0, 900.0));
+            for cmd in ["uml.package.add", "er.schema.add"] {
+                archforge_ui_egui::testing::run(h.state_mut(), cmd, serde_json::json!({ "name": long })).unwrap();
+            }
+            open_details(&mut h, kind);
+            press(&mut h, OF);
+            let new = ids(&h).into_iter().rfind(|id| id.starts_with(&format!("{OF}."))).unwrap();
+            press(&mut h, &new);
+            h.state_mut().diagrams.new.as_mut().unwrap().name = long.clone();
+            h.run();
+            press(&mut h, CREATE);
+            h.set_size(size);
+            h.run();
+            h.run();
+            let why = refused(&h).unwrap_or_else(|| panic!("{size:?}, {kind}: refused"));
+            let notice = rect_of(&h, "workspace.new-diagram.notice");
+            let window = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
+            for id in [BACK, CANCEL, CREATE] {
+                let b = rect_of(&h, id);
+                assert!(window.contains_rect(b) && b.top() > notice.bottom(), "{size:?}, {kind}: {id} at {b:?}, under {notice:?}");
+            }
+            assert_eq!(cut_short(&h).contains(&why), size.y < 400.0, "{size:?}, {kind}: whole where there is room");
+            let said = heard(&h, "workspace.new-diagram.notice").map(|(role, words, _)| (role, words));
+            assert_eq!(said, Some((egui::accesskit::Role::Status, why.clone())), "{size:?}, {kind}: said whole");
+            h.hover_at(notice.center());
+            h.run_steps(60);
+            let shown = text_boxes(&h).iter().filter(|(t, _)| *t == why).count();
+            assert_eq!(shown, if size.y < 400.0 { 2 } else { 1 }, "{size:?}, {kind}: the tooltip says one that is cut");
+        }
+    }
+}
+
+/// No card of New diagram cuts a word of its name, its sentence or its sketch short, in any language.
+#[test]
+fn no_card_cuts_a_word_short_in_any_language() {
+    use archforge_ui_egui::i18n::{LANGUAGES, set_language};
+    let mut wrong = Vec::new();
+    for lang in LANGUAGES {
+        for kind in kinds() {
+            let mut h = workspace(egui::vec2(1440.0, 900.0));
+            h.ctx.set_missing_glyph_policy(egui::MissingGlyphPolicy::Tofu);
+            h.state_mut().state.language = lang.code.into();
+            h.run();
+            let behind = cut_short(&h);
+            archforge_ui_egui::diagrams::open_new(h.state_mut());
+            h.state_mut().diagrams.new.as_mut().unwrap().kind = kind;
+            h.run();
+            while step(&h) != Some(Step::Details) {
+                let cut: Vec<String> = cut_short(&h).into_iter().filter(|t| !behind.contains(t)).collect();
+                if !cut.is_empty() {
+                    wrong.push(format!("{}, {kind}, {:?}: {cut:?}", lang.code, step(&h)));
+                }
+                press(&mut h, CONTINUE);
+            }
+        }
+    }
+    set_language("en");
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}

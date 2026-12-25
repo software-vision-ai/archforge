@@ -128,6 +128,16 @@ pub enum Reason {
     /// A package would become the package Types while it holds an element of `kind` named `name`, a
     /// built-in type's name, which would then be taken for that built-in type.
     HoldsBuiltInName { kind: &'static str, name: String },
+    /// Something of `kind` named `name` has the name of a package Archforge would make by itself where
+    /// that one goes: the model's root package, or the one that keeps the built-in types (AR-1052).
+    OwnPackageTaken { kind: &'static str, name: String },
+    /// The model's root package would be removed: it holds the whole model (AR-1052).
+    RootPackageKept,
+    /// The built-in type `name` would be renamed, moved, changed or removed: it never is (AR-1052).
+    BuiltInKept { name: String },
+    /// `name` is a built-in type's, whatever the case, and the package that keeps the built-in types
+    /// keeps it for that one (AR-1052).
+    NameReserved { name: String },
     /// A name is empty.
     NameEmpty,
     /// A name is given as something other than text, such as a number (AR-641).
@@ -200,6 +210,13 @@ pub enum Reason {
     WouldNotFit(Box<Parameter>),
     /// A binding gives the parameter an argument, so the parameter stays.
     ParameterInUse(Box<Parameter>),
+    /// The parameter's default, its `argument`, would no longer fit it without what goes (AR-1052).
+    DefaultWouldNotFit(Box<Parameter>),
+    /// A binding gives the parameter its `argument`, so that element stays (AR-1052).
+    ArgumentInUse(Box<Parameter>),
+    /// A binding of the template takes the parameter's default, its `argument`, so that element stays
+    /// (AR-1052).
+    DefaultInUse(Box<Parameter>),
     /// The parameter is its template's last, and a binding names the template, so it stays.
     LastParameter(Box<Parameter>),
     /// An element of `kind` named `name` holds a built-in type's name where the built-in types are
@@ -226,6 +243,14 @@ pub enum Reason {
     NamedTwice { kind: &'static str, name: String },
     /// The property `name` is a stereotype's extension end, which goes only with the extension.
     ExtensionEnd { name: String },
+    /// The property `name` starts as a stereotype's extension ends do, whose names are kept for them
+    /// (AR-1052).
+    ExtensionName { name: String },
+    /// The element `name` of `kind`, such as `"class"`, would type a stereotype's property, which only
+    /// a primitive type, an enumeration or a data type does (AR-1052).
+    TypesNoStereotypeProperty { name: String, kind: &'static str },
+    /// A multiplicity as typed does not read (AR-1052).
+    MultiplicityUnread(MultiplicityFault),
     /// The stereotype property `name` has values set on this many elements, so it stays, and keeps
     /// its type.
     ValuesSet { name: String, elements: usize },
@@ -676,6 +701,19 @@ impl Reason {
             _ => return None,
         })
     }
+}
+
+/// How a multiplicity as typed does not read, in a [`Reason::MultiplicityUnread`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MultiplicityFault {
+    /// It is no whole number, no range such as `2..5` and not `*`.
+    Malformed,
+    /// A bound of it is above `max`.
+    TooLarge { max: u64 },
+    /// Its lower bound is `*`.
+    LowerMany,
+    /// Its upper bound is below the lower one, `lower`.
+    Reversed { lower: u64 },
 }
 
 /// What is wrong with a package's default-diagram binding, in a [`Reason::InvalidBinding`].

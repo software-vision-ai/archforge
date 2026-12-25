@@ -215,6 +215,8 @@ folder so the steps are part of the proof.
 - An object's row reads its header, but its name field holds its own name: type the name alone. A
   slot's row is not deleted on its own; Models says it goes with its object.
 - A link's row reads its ends and has no name: F2 and a second click open no field on it.
+- The model's root package is not deleted: Delete on its row asks nothing and says under the tree, in
+  the language chosen, that it holds the whole model (`workspace.explorer.notice`).
 - Driving the window in the background (computer-use `app_*` tools), F2 and Delete reach no
   window: check rename with a second click on a selected row, and the delete dialog only with
   full-screen control (or its uml-ui test). A click on a row already selected opens its name: press

@@ -17,6 +17,7 @@ use crate::uml_classifier::Classifier;
 use crate::uml_panel::{MemberKind, member_of};
 use crate::uml_relate::Relate;
 use crate::uml_state::uml;
+use crate::uml_use_case::UmlUseCaseKind;
 use crate::ux::{Palette, icons};
 use archforge_shell_api::canvas::Tool;
 use archforge_shell_api::cx::{Ctx, CtxRef, Request};
@@ -265,22 +266,23 @@ impl DiagramKind for UmlKind {
         tr("New UML structure diagram")
     }
 
-    /// Two class cards joined by an association: Order with its compartments, and Customer.
+    /// Two class cards joined by an association: Order with its compartments, and Customer; 148 px
+    /// wide, so the picture shows them whole with a card for each kind beside it.
     fn sketch(&self, paint: &egui::Painter, p: &crate::ux::Palette, r: egui::Rect) {
         use egui::{Stroke, StrokeKind, pos2, vec2};
-        let at = |x: f32, y: f32| r.center() + vec2(x - 134.0, y - 50.0);
-        let order = egui::Rect::from_min_size(at(30.0, 14.0), vec2(96.0, 70.0));
-        let customer = egui::Rect::from_min_size(at(170.0, 26.0), vec2(70.0, 46.0));
+        let at = |x: f32, y: f32| r.center() + vec2(x - 74.0, y - 50.0);
+        let order = egui::Rect::from_min_size(at(0.0, 14.0), vec2(64.0, 70.0));
+        let customer = egui::Rect::from_min_size(at(84.0, 26.0), vec2(64.0, 46.0));
         // The sample classes' names, in the user's language, as the rest of the card is.
         for (card, name, rule) in [(order, tr("Order"), 22.0), (customer, tr("Customer"), 20.0)] {
             paint.rect_filled(card, 5.0, p.surface);
             paint.rect_stroke(card, 5.0, Stroke::new(1.0, p.border), StrokeKind::Inside);
-            crate::ux::text(paint, card.min + vec2(10.0, 4.0), &name, crate::ux::types::TINY, p.text, Some(card.width() - 14.0));
+            crate::ux::text(paint, card.min + vec2(6.0, 4.0), &name, crate::ux::types::TINY, p.text, Some(card.width() - 8.0));
             paint.line_segment([pos2(card.left(), card.top() + rule), pos2(card.right(), card.top() + rule)], Stroke::new(1.0, p.border));
         }
         paint.line_segment([pos2(order.left(), order.top() + 44.0), pos2(order.right(), order.top() + 44.0)], Stroke::new(1.0, p.border));
-        for (y, w) in [(28.0, 50.0), (35.0, 38.0), (51.0, 44.0)] {
-            paint.rect_filled(egui::Rect::from_min_size(order.min + vec2(10.0, y), vec2(w, 3.0)), 1.5, p.text_muted);
+        for (y, w) in [(28.0, 46.0), (35.0, 34.0), (51.0, 40.0)] {
+            paint.rect_filled(egui::Rect::from_min_size(order.min + vec2(6.0, y), vec2(w, 3.0)), 1.5, p.text_muted);
         }
         paint.line_segment([pos2(order.right(), r.center().y - 1.0), pos2(customer.left(), r.center().y - 1.0)], Stroke::new(1.2, p.text_secondary));
     }
@@ -301,14 +303,7 @@ impl DiagramKind for UmlKind {
     /// after the project and made on Create (owner, 2026-11-04); after, "New package" makes a
     /// package in it.
     fn new_owner_in(&self, store: &Store) -> String {
-        if archforge_uml::commands::root_package(store).is_some() {
-            return self.new_owner();
-        }
-        archforge_uml::commands::model(store)
-            .map(|m| archforge_core::name_of(store, m))
-            .ok()
-            .filter(|n| !n.trim().is_empty())
-            .unwrap_or_else(|| tr("Model"))
+        home_name(store).unwrap_or_else(|| self.new_owner())
     }
 
     fn owners(&self, store: &Store) -> Vec<Obj> {
@@ -323,12 +318,10 @@ impl DiagramKind for UmlKind {
     /// the model has none yet. A refusal comes back in plain words
     /// ([`archforge_shell_api::panels::refusal`]).
     fn add_owner(&self, cx: &mut Ctx, name: &str) -> Result<String, String> {
-        let has_root = cx.session.as_ref().is_some_and(|s| archforge_uml::commands::root_package(s.doc()).is_some());
-        let made = if has_root {
-            archforge_shell_api::panels::run_cx(cx, "uml.package.add", json!({ "name": name }))
-        } else {
-            archforge_shell_api::panels::run_cx(cx, "uml.model.root", json!({}))
+        let Some((command, params)) = cx.session.as_ref().map(|s| new_package(s.doc(), name)) else {
+            return Err(tr("The model could not be opened"));
         };
+        let made = archforge_shell_api::panels::run_cx(cx, command, params);
         made.map(|v| v.get("id").and_then(|i| i.as_str()).unwrap_or_default().to_string())
     }
 
@@ -808,6 +801,22 @@ impl DiagramKind for UmlKind {
     }
 }
 
+/// The name the model's root package takes, while the model has none yet: the project's. None once
+/// the root is made.
+pub(crate) fn home_name(store: &Store) -> Option<String> {
+    if archforge_uml::commands::root_package(store).is_some() {
+        return None;
+    }
+    let project = archforge_uml::commands::model(store).map(|m| archforge_core::name_of(store, m)).ok();
+    Some(project.filter(|n| !n.trim().is_empty()).unwrap_or_else(|| tr("Model")))
+}
+
+/// The command that makes a package for a new UML diagram to be of, with its params: one named
+/// `name`, or the root package while the model has none yet.
+pub(crate) fn new_package(store: &Store, name: &str) -> (&'static str, serde_json::Value) {
+    if archforge_uml::commands::root_package(store).is_some() { ("uml.package.add", json!({ "name": name })) } else { ("uml.model.root", json!({})) }
+}
+
 /// What the handle at an end of the line of `element` says on hover.
 pub(crate) fn moves_end(store: &Store, element: Obj) -> String {
     if crate::uml_link_draw::link_shown(store, element).is_some() {
@@ -928,9 +937,10 @@ pub fn members_height(attributes: usize, operations: usize) -> f64 {
         .clamp(archforge_uml::CLASS_SIZE.1, archforge_diagram::rules::MAX_SIZE)
 }
 
-/// UML's screens part, as the app registers it (`archforge_shell_api::screens`): UML in the shell
-/// and its structure diagram.
-pub const UML: ScreensPart = ScreensPart { ui: &UmlUi, kinds: &[&UmlKind] };
+/// UML's screens part, as the app registers it (`archforge_shell_api::screens`): UML in the shell,
+/// its structure diagram and its use case diagram. A package selected starts New diagram with the
+/// first of them, the structure diagram.
+pub const UML: ScreensPart = ScreensPart { ui: &UmlUi, kinds: &[&UmlKind, &UmlUseCaseKind] };
 
 /// UML in the shell's explorers, search and panels.
 pub struct UmlUi;
@@ -1070,8 +1080,8 @@ impl NotationUi for UmlUi {
         crate::uml_panel::literal_refusal(store, &edit)
     }
 
-    /// The package Types stays while it keeps the built-in types, which Models does not show, and a
-    /// slot stays with its object: said under the tree before anything is asked.
+    /// The model's root package stays, the package Types while it keeps the built-in types, which
+    /// Models does not show, and a slot with its object: said under the tree before anything is asked.
     fn remove_refusal(&self, uis: &[&'static dyn NotationUi], store: &Store, obj: Obj) -> Option<String> {
         // A profile, a stereotype or a package whose profiles its elements use stays (AR-134).
         if let Some(why) = crate::uml_profiles::removal_refusal(uis, store, obj) {
@@ -1080,6 +1090,10 @@ impl NotationUi for UmlUi {
         // A slot goes with its object alone (AR-969).
         if let Some(why) = crate::uml_objects::slot_refusal(store, obj) {
             return Some(why);
+        }
+        // The root holds Types too, so that it is the root is said first (AR-1052).
+        if archforge_uml::commands::root_package(store) == Some(obj) {
+            return crate::uml_said::said(uis, &archforge_engine::Reason::RootPackageKept);
         }
         let package = class(store, obj) == Some(archforge_uml::PACKAGE);
         archforge_uml::members::removal_problem(store, obj)

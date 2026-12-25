@@ -882,6 +882,18 @@ fn a_binding_missing_an_argument_or_with_one_that_does_not_fit_is_refused() {
         assert!(e.contains(said), "{said}: {e}");
     }
     assert_eq!(s.undo_label().map(str::to_string), undo, "no undo step");
+    // A parameter that has gone, which a screen names by its id, is said whole to an agent, with the
+    // template and the parameters it has, and is typed for the screen; a name of none is not.
+    let gone = "00000000-0000-7000-8000-000000000000";
+    for (key, typed) in [(gone, true), ("U", false)] {
+        let p = add(json!({ "T": shop.order, key: shop.order }));
+        let Err(archforge_engine::EngineError::Failed { error: e, .. }) = s.execute("uml.template-binding.add", &p) else {
+            panic!("{key}: not refused")
+        };
+        assert_eq!(e.message, format!("Repository has no template parameter {key:?}; its parameters are T, Key"));
+        let reason = typed.then(|| archforge_engine::Reason::NoElement { id: key.into() });
+        assert_eq!(e.reason, reason, "{key}");
+    }
     // A second binding of the same template, and a cycle, are refused too.
     let b = run(&mut s, "uml.template-binding.add", add(json!({ "T": shop.order })));
     let e = refused(&mut s, "uml.template-binding.add", add(json!({ "T": shop.order })));

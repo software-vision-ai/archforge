@@ -142,7 +142,7 @@ fn a_shared_commands_element_refused_is_said_in_the_chosen_language() {
 /// none, is said in its sentence too (AR-574), as is each way a package's default diagram binding
 /// can be unsound, with the choice that mends it (AR-576), and a diagram a package's binding keeps,
 /// its own default or another element's diagram, with the package named (AR-578), as are a nested
-/// package's diagrams that cannot move up to a parent with no diagram yet or no valid default
+/// package's diagrams that cannot move up to a parent with no UML structure diagram yet or no valid default
 /// (AR-673). Each package move
 /// or rename the root package or the package Types refuses is said in its own sentence (AR-563), as
 /// is a default diagram chosen for no package, for something that is none or among another
@@ -221,7 +221,7 @@ fn an_engine_refusal_is_said_in_the_chosen_language() {
         let foreign = "Vertrieb hat das Diagramm eines anderen Elements als Standarddiagramm, daher bleibt dieses Diagramm. \
                        Wählen Sie zuerst eines seiner eigenen UML-Strukturdiagramme.";
         assert_eq!(kept(Some(WrongOwner)), foreign, "{theme:?}");
-        // A nested package's diagrams that cannot move up: a parent with no diagram yet, or with no valid default (AR-673).
+        // A nested package's diagrams that cannot move up: a parent with no UML structure diagram yet, or with no valid default (AR-673).
         let up = |fault, own| {
             let error = archforge_engine::CommandError::about("ids", "up").because(archforge_engine::Reason::ParentDefaultUnsound {
                 parent: "Vertrieb".into(),
@@ -230,12 +230,12 @@ fn an_engine_refusal_is_said_in_the_chosen_language() {
             });
             archforge_shell_api::panels::refusal(SCREENS.notation_uis(), &EngineError::Failed { id: "element.remove".into(), error })
         };
-        let none_yet = "Vertrieb hat noch kein Diagramm, das die Diagramme dieses Pakets aufnehmen kann. Erstellen Sie zuerst eines dafür. Es wurde nichts geändert.";
+        let none_yet = "Vertrieb hat noch kein UML-Strukturdiagramm, das die Diagramme dieses Pakets aufnehmen kann. Erstellen Sie zuerst ein UML-Strukturdiagramm dafür. Es wurde nichts geändert.";
         let invalid = "Vertrieb hat kein gültiges Standarddiagramm, das die Diagramme dieses Pakets aufnehmen kann. Wählen Sie zuerst sein Standarddiagramm. Es wurde nichts geändert.";
         let sound = [up(None, false), up(Some(Missing), true), up(Some(WrongOwner), true)];
         assert_eq!(sound, [none_yet, invalid, invalid], "{theme:?}");
         // With none of its own to choose, one is made first (AR-755).
-        let nothing_to_choose = "Vertrieb hat kein gültiges Standarddiagramm, das die Diagramme dieses Pakets aufnehmen kann. Erstellen Sie eines dafür und wählen Sie es dann aus. Es wurde nichts geändert.";
+        let nothing_to_choose = "Vertrieb hat kein gültiges Standarddiagramm, das die Diagramme dieses Pakets aufnehmen kann. Erstellen Sie ein UML-Strukturdiagramm dafür und wählen Sie es dann aus. Es wurde nichts geändert.";
         assert_eq!(up(Some(WrongOwner), false), nothing_to_choose, "{theme:?}");
         // A dependency moved onto the client and supplier another has (AR-697).
         let exists = "Diese Verbindung besteht bereits: die Abhängigkeit zahlt. Wählen Sie die bestehende Beziehung aus.";
@@ -593,7 +593,7 @@ fn each_notation_answers_the_page_of_its_elements() {
 }
 
 /// The app's screens parts, ER's before UML's, give a shell the lists the shell knew before it
-/// was given parts: ER's notation and kind, then UML's, each the part's own.
+/// was given parts: ER's notation and kind, then UML's two, each the part's own.
 #[test]
 fn the_apps_screens_parts_give_a_shell_er_then_uml() {
     let shell = Shell::new(Services::default(), &archforge_notations::NOTATIONS, &SCREENS);
@@ -610,7 +610,8 @@ fn the_apps_screens_parts_give_a_shell_er_then_uml() {
         kinds(&[archforge_er_ui::ER.kinds, archforge_uml_ui::UML.kinds].concat()),
         "ER's kind, then UML's"
     );
-    assert_eq!(kinds(archforge_ui_egui::testing::kinds(&shell)), [archforge_er::DIAGRAM_KIND, archforge_uml::STRUCTURE_DIAGRAM]);
+    let named = [archforge_er::DIAGRAM_KIND, archforge_uml::STRUCTURE_DIAGRAM, archforge_uml::USE_CASE_DIAGRAM];
+    assert_eq!(kinds(archforge_ui_egui::testing::kinds(&shell)), named);
 }
 
 /// An ER project's New diagram starts at ER and makes a class diagram beside its ER diagrams when
@@ -1906,6 +1907,47 @@ fn no_two_notations_claim_the_same_refusal() {
     assert!(claimed.iter().all(|n| *n > 0), "claims of typed reasons, reasons not available and renames: {claimed:?}");
 }
 
+/// Every reason a UML command types has its words (AR-1052): each `Reason` the sources of
+/// `archforge_uml` name is among [`every_reason`]'s samples and said by the shell with the app's
+/// notations, one with a kind written beside it as said of that kind. A new reason without words, which
+/// a screen would show in the engine's English in every language, fails here. Only what a command given
+/// by hand can meet needs none: a cursor into a listing that is gone, and an object's classifiers given
+/// as no ids or one of them twice.
+#[test]
+fn every_reason_a_uml_command_types_has_its_words() {
+    archforge_ui_egui::i18n::set_language("en");
+    let samples: Vec<(String, bool)> =
+        every_reason().iter().map(|r| (format!("{r:?}"), archforge_shell_api::panels::said(SCREENS.notation_uis(), r).is_some())).collect();
+    let mut dirs = vec![std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/uml/src")];
+    let mut named = std::collections::BTreeSet::new();
+    while let Some(dir) = dirs.pop() {
+        for path in std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()) {
+            if path.is_dir() {
+                dirs.push(path);
+                continue;
+            }
+            let code = std::fs::read_to_string(path).unwrap();
+            let code = code.lines().filter(|l| !l.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n");
+            for (at, reason) in code.match_indices("Reason::") {
+                let rest = &code[at + reason.len()..];
+                let name: String = rest.chars().take_while(|c| c.is_alphanumeric()).collect();
+                let kind = rest[name.len()..].trim_start_matches([' ', '{', '\n']).strip_prefix("kind: \"").map(|k| k.split('"').next().unwrap());
+                named.insert((name, kind.map(str::to_string)));
+            }
+        }
+    }
+    assert!(named.len() > 80, "the scan reads the reasons: {}", named.len());
+    let said = |(name, kind): &(String, Option<String>)| {
+        samples.iter().any(|(sample, said)| {
+            let rest = sample.strip_prefix(name.as_str()).filter(|rest| !rest.starts_with(char::is_alphanumeric));
+            *said && rest.is_some_and(|rest| kind.as_ref().is_none_or(|k| rest.starts_with(&format!(" {{ kind: {k:?}"))))
+        })
+    };
+    let by_hand = [("ExpiredResult", None), ("IdEmpty", Some("classifier")), ("IdsExpected", Some("classifier")), ("NamedTwice", Some("classifier"))];
+    let unsaid: Vec<_> = named.iter().filter(|reason| !said(reason)).map(|(name, kind)| (name.as_str(), kind.as_deref())).collect();
+    assert_eq!(unsaid, by_hand, "no sample, or no words");
+}
+
 /// In a narrow window, New diagram's kind cards stand one above the other.
 #[test]
 fn in_a_narrow_window_the_kinds_cards_stand_one_above_the_other() {
@@ -2012,12 +2054,12 @@ fn new_diagram_asks_the_kind_first_then_its_details_and_back_keeps_what_was_type
         h.state_mut().diagrams.new.as_mut().unwrap().name = "  ".into();
         let at = rect_of(&h, "workspace.new-diagram.create").center();
         click(&mut h, at);
-        let refused = h.state().diagrams.new.as_ref().and_then(|n| n.refused.clone()).expect("the empty name is refused");
+        let refused = h.state().diagrams.new.as_ref().and_then(|n| n.refusal().map(str::to_string)).expect("the empty name is refused");
         read_out(&h, &refused, "workspace.new-diagram.notice");
         assert_eq!(elements(&h), before, "{theme:?}: a refusal makes nothing, no schema either");
         let at = rect_of(&h, "workspace.new-diagram.back").center();
         click(&mut h, at);
-        assert!(h.state().diagrams.new.as_ref().is_some_and(|n| n.refused.is_none()));
+        assert!(h.state().diagrams.new.as_ref().is_some_and(|n| n.refusal().is_none()));
         assert!(egui_kittest::kittest::Queryable::query_by_label(&h, &refused).is_none(), "{theme:?}: no longer read out");
         // A double click on a card goes straight on, to the types, then on a type's to the details;
         // Create opens the diagram in its group.
@@ -2042,7 +2084,8 @@ fn new_diagram_asks_the_kind_first_then_its_details_and_back_keeps_what_was_type
         let at = rect_of(&h, "workspace.explorers.diagrams").center();
         click(&mut h, at);
         let row = |depth: u8, label: &str, count: usize| (depth, label.to_string(), count);
-        assert_eq!(diagram_rows(&h), [row(0, "ER diagrams", 0), row(0, "UML structure diagrams", 1), row(1, "Domain", 0)]);
+        let groups = [row(0, "ER diagrams", 0), row(0, "UML structure diagrams", 1), row(1, "Domain", 0), row(0, "UML use case diagrams", 0)];
+        assert_eq!(diagram_rows(&h), groups);
         assert!(h.state().canvas.active.is_some(), "it opens at once");
         // A group's + has chosen the kind: the dialog opens on the details, Back before them.
         let at = rect_of(&h, "workspace.diagrams.group.er.add").center();
@@ -2174,9 +2217,10 @@ fn the_diagrams_explorer_groups_the_diagrams_by_kind_and_opens_each_with_its_pac
         let at = rect_of(&h, "workspace.explorers.diagrams").center();
         click(&mut h, at);
         // Every kind the shell knows has its group, by name, empty or not, with its +: UML
-        // structure diagrams after ER diagrams (AR-554).
+        // structure diagrams after ER diagrams (AR-554), then UML use case diagrams.
         let row = |depth: u8, label: &str, count: usize| (depth, label.to_string(), count);
-        assert_eq!(diagram_rows(&h), vec![row(0, "ER diagrams", 0), row(0, "UML structure diagrams", 0)]);
+        let use_cases = row(0, "UML use case diagrams", 0);
+        assert_eq!(diagram_rows(&h), vec![row(0, "ER diagrams", 0), row(0, "UML structure diagrams", 0), use_cases.clone()]);
         let found = painted(&h);
         assert_eq!(found.iter().filter(|t| *t == "UML structure diagrams").count(), 1, "{theme:?}: {found:?}");
         let (er, structure) =
@@ -2187,7 +2231,7 @@ fn the_diagrams_explorer_groups_the_diagrams_by_kind_and_opens_each_with_its_pac
             let reversed: Vec<&dyn archforge_shell_api::kinds::DiagramKind> =
                 archforge_ui_egui::testing::kinds(h.state()).iter().rev().copied().collect();
             let labels: Vec<String> = archforge_ui_egui::testing::diagram_rows(h.state(), &reversed, None).0.into_iter().map(|r| r.1).collect();
-            assert_eq!(labels, ["ER diagrams", "UML structure diagrams"], "{theme:?}");
+            assert_eq!(labels, ["ER diagrams", "UML structure diagrams", "UML use case diagrams"], "{theme:?}");
         }
         // The groups are every kind a project can hold, so no diagram is left without one.
         let mut shown: Vec<&str> = archforge_ui_egui::testing::kinds(h.state()).iter().map(|k| k.kind()).collect();
@@ -2231,7 +2275,14 @@ fn the_diagrams_explorer_groups_the_diagrams_by_kind_and_opens_each_with_its_pac
         h.run();
         assert_eq!(
             diagram_rows(&h),
-            vec![row(0, "ER diagrams", 1), row(1, "Shop", 0), row(0, "UML structure diagrams", 2), row(1, "Sales", 0), row(1, "Orders", 0)]
+            vec![
+                row(0, "ER diagrams", 1),
+                row(1, "Shop", 0),
+                row(0, "UML structure diagrams", 2),
+                row(1, "Sales", 0),
+                row(1, "Orders", 0),
+                use_cases.clone()
+            ]
         );
         // Grouping is the explorer's alone: the model keeps each diagram once, where it was.
         {
@@ -2266,11 +2317,11 @@ fn the_diagrams_explorer_groups_the_diagrams_by_kind_and_opens_each_with_its_pac
         // A group folds and opens with a click.
         let at = rect_of(&h, "workspace.diagrams.group.uml.structure").center();
         click(&mut h, at);
-        assert_eq!(diagram_rows(&h), vec![row(0, "ER diagrams", 1), row(1, "Shop", 0), row(0, "UML structure diagrams", 2)]);
+        assert_eq!(diagram_rows(&h), vec![row(0, "ER diagrams", 1), row(1, "Shop", 0), row(0, "UML structure diagrams", 2), use_cases]);
         assert!(!ids(&h).iter().any(|i| i == &format!("workspace.diagrams.row.{orders}")));
         let at = rect_of(&h, "workspace.diagrams.group.uml.structure").center();
         click(&mut h, at);
-        assert_eq!(diagram_rows(&h).len(), 5);
+        assert_eq!(diagram_rows(&h).len(), 6);
         // The filter narrows the diagrams, or shows a whole group named by it; groups with no match go.
         h.state_mut().diagrams.filter = "ord".into();
         h.run();
@@ -2288,6 +2339,7 @@ fn the_diagrams_explorer_groups_the_diagrams_by_kind_and_opens_each_with_its_pac
 /// in.
 #[test]
 fn typing_a_groups_name_opens_the_folded_folders_its_diagrams_sit_in() {
+    use egui_kittest::kittest::Queryable as _;
     // A model with a folder holding a class diagram, as a project may keep one.
     let minted = |at: u64| -> Box<dyn FnMut() -> archforge_mof::Uuid + Send> {
         let mut n: u64 = 0;
@@ -2345,7 +2397,8 @@ fn typing_a_groups_name_opens_the_folded_folders_its_diagrams_sit_in() {
             row(2, "Shop", 0),
             row(0, "UML structure diagrams", 1),
             row(1, "Views", 1),
-            row(2, "Sales", 0)
+            row(2, "Sales", 0),
+            row(0, "UML use case diagrams", 0)
         ]
     );
     // The folder's row in each group is a control of its own.
@@ -2356,12 +2409,17 @@ fn typing_a_groups_name_opens_the_folded_folders_its_diagrams_sit_in() {
     let at = rect_of(&h, "workspace.explorers.diagrams").center();
     click(&mut h, at);
     let found = ids(&h);
-    for id in [format!("workspace.diagrams.group.uml.structure.folder.{folder}"), format!("workspace.diagrams.group.er.folder.{folder}")] {
+    for (kind, group) in [(archforge_uml::STRUCTURE_DIAGRAM, "UML structure diagrams"), (archforge_er::DIAGRAM_KIND, "ER diagrams")] {
+        let id = format!("workspace.diagrams.group.{kind}.folder.{folder}");
         assert_eq!(found.iter().filter(|i| **i == id).count(), 1, "{id} once in {found:?}");
+        // A screen reader tells the two apart by their groups.
+        assert_eq!(h.get_by_label(&format!("Views · {group}")).rect(), rect_of(&h, &id), "{id}");
     }
     // Folded shut, the folder hides its diagrams; typing a group's name opens it again.
     h.state_mut().diagrams.collapsed.insert(folder);
-    assert_eq!(diagram_rows(&h), vec![row(0, "ER diagrams", 1), row(1, "Views", 1), row(0, "UML structure diagrams", 1), row(1, "Views", 1)]);
+    let groups =
+        [row(0, "ER diagrams", 1), row(1, "Views", 1), row(0, "UML structure diagrams", 1), row(1, "Views", 1), row(0, "UML use case diagrams", 0)];
+    assert_eq!(diagram_rows(&h), groups);
     h.state_mut().diagrams.filter = "structure".into();
     assert_eq!(diagram_rows(&h), vec![row(0, "UML structure diagrams", 1), row(1, "Views", 1), row(2, "Sales", 0)]);
 }
@@ -2632,6 +2690,8 @@ fn a_notations_refusals_say_their_parts_by_the_notations_the_shell_registered() 
             Reason::DependsOnItself { kind: "association" },
             Reason::HoldsBuiltInName { kind: "association", name: "String".into() },
             Reason::BuiltInTaken { kind: "association", name: "String".into() },
+            Reason::OwnPackageTaken { kind: "association", name: "Shop".into() },
+            Reason::TypesNoStereotypeProperty { name: "Trace".into(), kind: "association" },
             Reason::InUse(Box::new(InUse { what: Used::Element("Trace".into()), uses: vec![("Trace".into(), vec![unnamed()], 1)] })),
             Reason::LiteralValued(Box::new(LiteralValued {
                 literal: "lazy".into(),
@@ -2652,6 +2712,8 @@ fn a_notations_refusals_say_their_parts_by_the_notations_the_shell_registered() 
             format!("{}{} cannot depend on itself.", what[..1].to_uppercase(), &what[1..]),
             format!("The package holds {what} named String, a built-in type's name, which in {types} would mean that type. Rename String first."),
             format!("The package {types} holds {what} named String, where that built-in type is kept: rename it to use the built-in type."),
+            format!("There is {what} named Shop where Archforge would make a package of its own. Rename Shop first."),
+            format!("Trace is {what}. A stereotype's property is typed by a primitive type, an enumeration or a data type."),
             format!("Trace is in use: «Trace» on {what}. Remove those first."),
             format!("The literal lazy is the value of fetch in «Entity» on {what}. Set another value there first."),
         ]

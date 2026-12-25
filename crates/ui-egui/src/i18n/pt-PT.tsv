@@ -889,6 +889,7 @@ str		Colour code	Código da cor
 str		Use diagram defaults	Usar as predefinições do diagrama
 str		Show line colours	Mostrar cores das linhas
 str		Change appearance	Alterar o aspeto
+str		Select a note on the diagram	Selecione uma nota no diagrama
 str		Select a table or a line on the diagram	Selecione uma tabela ou uma linha no diagrama
 str		Selection · this diagram	Seleção · este diagrama
 str		{kind} · this diagram	{kind} · este diagrama
@@ -992,6 +993,7 @@ str		On this element · {n}	Neste elemento · {n}
 str		Relationships carry no skills	As relações não têm competências
 str		This element carries no skills	Este elemento não tem competências
 str		Diagram	Diagrama
+str		Add diagram	Adicionar diagrama
 str		Default diagram	Diagrama predefinido
 str		Diagram · of {owner}	Diagrama · de {owner}
 str		This diagram	Este diagrama

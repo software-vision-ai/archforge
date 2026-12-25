@@ -40,9 +40,9 @@ pub struct Search {
     finding: Option<std::sync::mpsc::Receiver<Vec<crate::FoundProject>>>,
     /// Where the list was opened (a project's folder, none for Home): moving elsewhere closes it.
     scope: Option<std::path::PathBuf>,
-    /// The open project's index, and the project and model revision it was made from.
+    /// The open project's index, and the project, model revision and language it was made from.
     pub(crate) index: Vec<crate::project_search::Entry>,
-    indexed: Option<(std::path::PathBuf, u64)>,
+    indexed: Option<(std::path::PathBuf, u64, &'static str)>,
 }
 
 /// A project found in a pinned folder, as its row shows it: where it is, its name, where it lives
@@ -154,10 +154,11 @@ fn scope(shell: &Shell) -> Option<std::path::PathBuf> {
     shell.active.and(shell.project.as_ref()).map(|p| p.path.clone()).filter(|_| shell.session.is_some())
 }
 
-/// The open project's index, made again when the project or its model changed since.
+/// The open project's index, made again when the project, its model or the language, which words the
+/// kinds and what has no name, changed since.
 fn fresh_index(shell: &mut Shell) {
     let (Some(session), Some(path)) = (shell.session.as_ref(), scope(shell)) else { return };
-    let key = (path, session.revision());
+    let key = (path, session.revision(), crate::i18n::language());
     if shell.home_search.indexed.as_ref() != Some(&key) {
         shell.home_search.index = crate::project_search::index(shell.kinds, shell.notation_uis, session.doc());
         shell.home_search.indexed = Some(key);

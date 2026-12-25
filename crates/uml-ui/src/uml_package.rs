@@ -6,9 +6,9 @@
 //! default diagram, its cards and lines scaled into it, or Empty diagram, which says to a screen
 //! reader and the pointer the diagram it shows and the path of the package that owns it. Every
 //! appearance of a package previews the one diagram its binding names, as entry opens it, never the
-//! first found; with none, it says No diagram yet, and with an unsound binding what is wrong with it
-//! in place of the thumbnail (AR-583). Where no preview shows, the name is in the card's body under
-//! a short empty tab (AR-559); while another figure lies wholly inside the preview, the preview
+//! first found; with none, it says No UML structure diagram yet, and with an unsound binding what is
+//! wrong with it in place of the thumbnail (AR-583). Where no preview shows, the name is in the
+//! card's body under a short empty tab (AR-559); while another figure lies wholly inside the preview, the preview
 //! gives way to the name at the body's top left (AR-571).
 
 use archforge_diagram::figure::Tone;
@@ -155,33 +155,30 @@ const PREVIEW_LABEL_IN: f32 = 6.0;
 
 /// What a package's preview says to a screen reader and the pointer (AR-558): the path of the
 /// package, `owners` down to `package` itself, and its `default` diagram it shows; that it has no
-/// diagram yet; or what is wrong with its binding and the choice that mends it (AR-583), of a diagram
-/// to make first when `own` finds none of its own.
+/// UML structure diagram yet; or what is wrong with its binding and the choice that mends it (AR-583),
+/// of a diagram to make first when `own` finds none of its own.
 fn preview_said(store: &Store, default: &Result<DefaultDiagram, BindingProblem>, owners: &[String], package: &str, own: impl Fn() -> bool) -> String {
     let path: Vec<&str> = owners.iter().map(String::as_str).chain([package]).collect();
     let path = path.join(PATH_SEP);
-    match default {
+    let problem = match default {
         Ok(DefaultDiagram::Bound(g)) => {
-            fmt(&tr("Diagram preview of {diagram}, owned by {path}"), &[("diagram", &archforge_core::name_of(store, *g)), ("path", &path)])
+            return fmt(&tr("Diagram preview of {diagram}, owned by {path}"), &[("diagram", &archforge_core::name_of(store, *g)), ("path", &path)]);
         }
         // A package's default always applies: only a profile's does not, whose card is not a package's.
-        Ok(DefaultDiagram::NoDiagramYet | DefaultDiagram::DoesNotApply) => {
-            fmt(&tr("Diagram preview, owned by {path}: no diagram yet"), &[("path", &path)])
-        }
-        Err(problem) => {
-            let problem = crate::uml_said::binding_fault(archforge_uml::defaults::fault_of(problem), own());
-            fmt(&tr("Diagram preview, owned by {path}: {problem}"), &[("path", &path), ("problem", &problem)])
-        }
-    }
+        Ok(DefaultDiagram::NoDiagramYet | DefaultDiagram::DoesNotApply) => crate::uml_said::no_structure_diagram(),
+        Err(problem) => crate::uml_said::binding_fault(archforge_uml::defaults::fault_of(problem), own()),
+    };
+    fmt(&tr("Diagram preview, owned by {path}: {problem}"), &[("path", &path), ("problem", &problem)])
 }
 
 /// What a package's preview shows in place of a thumbnail of its `default` diagram (AR-583), and
 /// whether it is a problem to read rather than a quiet state: Empty diagram for a default that
-/// shows nothing, No diagram yet, or a missing or unsound binding named, never another diagram.
+/// shows nothing, No UML structure diagram yet, or a missing or unsound binding named, never another
+/// diagram.
 fn preview_instead(default: &Result<DefaultDiagram, BindingProblem>) -> (String, bool) {
     match default {
         Ok(DefaultDiagram::Bound(_)) => (tr("Empty diagram"), false),
-        Ok(DefaultDiagram::NoDiagramYet | DefaultDiagram::DoesNotApply) => (tr("No diagram yet"), false),
+        Ok(DefaultDiagram::NoDiagramYet | DefaultDiagram::DoesNotApply) => (crate::uml_said::no_structure_diagram(), false),
         Err(BindingProblem::Missing) => (tr("No default diagram"), true),
         Err(_) => (tr("No valid default diagram"), true),
     }
@@ -336,12 +333,16 @@ fn draw_preview(paint: &egui::Painter, d: &Drawing<'_>, default: &Result<Default
         _ => None,
     };
     let Some(shown) = shown else {
-        // In the middle of the preview, never over its label: a problem in the text's own ink.
+        // In the middle of the preview, never over its label: a problem in the text's own ink. On a
+        // second line where the first does not hold it, while the preview is high enough for two.
         let (said, problem) = preview_instead(default);
         let ink = if problem { p.text } else { p.text_muted };
-        let g = ux::galley(paint, &said, types::CAPTION.scaled(z), ink, Some(area.width()));
+        let (ty, top) = (types::CAPTION.scaled(z), area.top() + PREVIEW_LABEL_BAND * z);
+        let set = |rows| ux::galley_rows(paint, &said, ty, ink, Some(area.width()), rows);
+        let two = set(2);
+        let g = if top + two.size().y <= area.bottom() { two } else { set(1) };
         let at = area.center() - g.size() / 2.0;
-        paint.galley(pos2(at.x, at.y.max(area.top() + PREVIEW_LABEL_BAND * z)), g, ink.into());
+        paint.galley(pos2(at.x, at.y.max(top)), g, ink.into());
         return;
     };
     let clip = paint.with_clip_rect(area.intersect(paint.clip_rect()));

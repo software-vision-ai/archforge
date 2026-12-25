@@ -80,9 +80,10 @@ text field, where ⌘K stays the field's own, and while the window is too narrow
 
 **Model** holds what the diagram tools make. Choosing a row picks that tool on the canvas's toolbar,
 as a click on the tool does: click the canvas to place the element, or drag between two elements to
-draw the relationship. **Note** and **Link note** are always listed; the rest follow the open
-diagram: **Entity** and **Relationship** on an ER diagram; on a UML structure diagram the kinds of
-the classifier tool, **Package**, **Object**, **Link**, and every kind of the Relationship tool.
+draw the relationship. **Note** is always listed; the rest follow the open diagram: **Link note**
+and **Entity** and **Relationship** on an ER diagram; on a UML structure diagram **Link note**, the
+kinds of the classifier tool, **Package**, **Object**, **Link**, and every kind of the Relationship
+tool; a UML use case diagram, which shows notes alone, adds none.
 While no diagram shows, or the diagram can't be changed, the rows are greyed out.
 
 **Versions** holds **Save version…** (⇧⌘S, `Ctrl+Shift+S`), **History…** (⇧⌘H), which opens the list
@@ -95,53 +96,63 @@ branch. While the project is busy, saving or switching branch, every row waits.
 ## New diagram
 
 The **+** of the tab strip, or of **Diagrams**, opens **New diagram**: three steps for a UML
-structure diagram, two for an ER diagram. The step line under the title counts them.
+structure diagram, two for an ER diagram or a UML use case diagram. The step line under the title
+counts them.
 
 1. **What the diagram shows.** A card for each kind of diagram Archforge makes: **ER diagram**
-   (tables, their columns and keys, and their relationships) and **UML structure diagram**
-   (classes, packages and the relationships between them). Choose a card, with a click or
-   the arrow keys, and **Continue** (or press Enter, or double-click the card). Other kinds get
+   (tables, their columns and keys, and their relationships), **UML structure diagram**
+   (classes, packages and the relationships between them) and **UML use case diagram** (actors,
+   goals and system boundaries; for now it holds notes alone). Choose a card, with a click or
+   the arrow keys, and **Continue** (or press Enter, or double-click the card). Where the window is
+   too small for the cards side by side, they stand one above the other and scroll. Other kinds get
    their card once Archforge supports them.
 
-   <!-- picture: workspace-new-diagram-kind light | New diagram's first step: an ER diagram card and a UML structure diagram card, UML structure diagram chosen -->
+   <!-- picture: workspace-new-diagram-kind light | New diagram's first step: cards for an ER diagram, a UML structure diagram and a UML use case diagram, UML structure diagram chosen -->
 
 2. **Its type** (a UML structure diagram only). A card for each type, with a sketch of what it
    draws: **Class diagram** (classes, interfaces and the relationships between them), **Package
    diagram** (packages and their imports, merges and dependencies) and **Object diagram** (objects
    of your classes and the links between them, at one moment). Class diagram is chosen to begin
-   with. Choose a card as in the first step, and **Continue**. An ER diagram has no types, so its
-   dialog goes from the kind straight to the name.
+   with. Choose a card as in the first step, and **Continue**. ER diagrams and UML use case diagrams
+   have no types, so their dialog goes from the kind straight to the name.
 
    <!-- picture: workspace-new-diagram-type light | New diagram's type step for a UML structure diagram: Class diagram, Package diagram and Object diagram cards, each with its sketch, Class diagram chosen -->
 
 3. **Its name and what it is of.** The diagram's name, and the schema or package it shows: the
    one selected, else the first there is, else a new one named like the diagram (for a UML
-   structure diagram, the project's root package). Its title names the type, such as **New class
-   diagram**, or for an ER diagram the kind, **New ER diagram**. **Create** makes the diagram of
-   that type and opens it in its tab.
+   structure or use case diagram in a project without packages, the project's root package). Its
+   title names the type, such as **New class diagram**, or the kind where that has no types, such as
+   **New ER diagram**. A UML use case diagram calls what it is of its **Context**, and takes the name
+   of the package chosen there until you type one. **Create** makes the diagram and opens it in its
+   tab.
 
    <!-- picture: workspace-new-diagram-details light | New diagram's last step for a class diagram: its name and the Package it is of -->
 
 **Back** returns a step with what you typed and chose kept; choosing another kind there gives it
-that kind's schema or package, and its first type. **Cancel**, or Escape, closes the dialog and
-makes nothing: nothing is made until **Create**. A group's **+** in **Diagrams** has chosen the kind
-already, so it opens on the type for a UML structure diagram and on the name for an ER diagram.
+that kind's schema or package, and its first type; a name you typed stays. Where a name cannot be
+used, the dialog says why, and the words go as soon as you change the name or what the diagram is
+of. Enter, Space and Escape do the same however long you hold them down. In the open list of
+schemas or packages, Tab and the up and down arrows go through the rows and Escape closes it.
+**Cancel**, or Escape, closes the dialog and makes nothing: nothing is made until **Create**. A
+group's **+** in **Diagrams** has chosen the kind already, so it opens on the type for a UML
+structure diagram and on the name for the other two.
 
 ## Diagrams and Models
 
-**Diagrams** lists the project's diagrams, grouped by kind: **ER diagrams** and **UML structure
-diagrams**, each with how many it holds. Class, package and object diagrams share the one UML
-structure diagrams group; each says its type, muted, at the right of its row. Choose a diagram to
+**Diagrams** lists the project's diagrams, grouped by kind: **ER diagrams**, **UML structure
+diagrams** and **UML use case diagrams**, each with how many it holds. Class, package and object
+diagrams share the one UML structure diagrams group; each says its type, muted, at the right of its row. Choose a diagram to
 open it in its tab; a group's arrow
 folds it, and its **+** makes a new diagram of that kind. A UML structure diagram of a nested
 package sits in UML structure diagrams like any other: hold the pointer over it to see where its
 package is, and the foot of the explorer says the same for the open diagram (for example *Commerce
 platform / Sales / Orders*). The filter field narrows the list to the diagrams whose name holds what
-you type, or to a whole group when you type its name. Grouping only arranges the list: each diagram
-stays where it is in the model. Other kinds of diagram get their own group once Archforge supports
-them.
+you type, or to a whole group when you type its name; while you filter, every group is open and none
+folds. A diagram without a name reads *Unnamed diagram*, and these words find it. Grouping only
+arranges the list: each diagram stays where it is in the model. Other kinds of diagram get their own
+group once Archforge supports them.
 
-<!-- picture: workspace-diagrams light | The Diagrams explorer: ER diagrams and UML structure diagrams in their groups, each UML structure diagram with its type, a nested package's class diagram open -->
+<!-- picture: workspace-diagrams light | The Diagrams explorer: the groups of ER diagrams, UML structure diagrams and UML use case diagrams, each UML structure diagram with its type, a nested package's class diagram open -->
 
 To delete a diagram, right-click its row in **Diagrams** and choose **Delete diagram**, or press
 Delete or Backspace while its row has the keyboard (the menu key or ⇧F10 opens the same menu). The
@@ -273,7 +284,8 @@ diagram keeps every element it shows, and the model is not changed. While you lo
 version the field is read only.
 
 **Appearance** styles the selection on the open diagram only: fill, border and text colours, the
-border width, and for lines their colour, width and routing (straight, right-angled or curved).
+border width, and for lines their colour, width and routing (straight, right-angled or curved). A UML
+use case diagram has no lines, so Appearance offers no routing there.
 
 ## Selecting and the canvas
 
@@ -286,7 +298,8 @@ border width, and for lines their colour, width and routing (straight, right-ang
   with ⌘, Ctrl or Alt is a shortcut's and nudges nothing.
 - Double-click a box's name to rename it in place.
 - The tools float at the bottom of the diagram: **Select**, **Pan**, the diagram's own tools,
-  **Note** and **Link note**, view toggles, and **Arrange diagram**, which lays the whole diagram
+  **Note** and **Link note** (Note alone on a UML use case diagram, where there is nothing to link a
+  note to), view toggles, and **Arrange diagram**, which lays the whole diagram
   out tidily in one step: a class or package diagram in layers along its lines, and an object
   diagram in a grid, each object near the objects it links to. Picking a tool, here or in the
   **Model** menu, gives the diagram the keyboard, so Esc puts the tool down and goes back to
@@ -301,8 +314,9 @@ border width, and for lines their colour, width and routing (straight, right-ang
 ## Search
 
 The search field in the bar (⌘K, Ctrl K) finds the project's diagrams and elements by name or by
-where they live. It finds an object by its header and a link by its ends, as their rows in Models
-read: *don : Person*, or *: Person* for an object without a name, and *don —father/son— jim*.
+where they live. A diagram says beside its name what it is, such as *Class diagram* or *ER diagram*.
+It finds an object by its header and a link by its ends, as their rows in Models read:
+*don : Person*, or *: Person* for an object without a name, and *don —father/son— jim*.
 Every word you type must match, whatever its capitals and accents: *strasse* finds *Straße* and
 *prufen* finds *prüfen*. The search on Home, the filter fields in **Diagrams**, **Models** and
 **Versions**, the version chip's list and the list of stereotypes to apply ignore capitals and

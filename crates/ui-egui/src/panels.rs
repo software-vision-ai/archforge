@@ -32,7 +32,7 @@ use crate::state::Panel;
 use crate::ux::{self, Palette, icons, types};
 use crate::{Shell, widgets};
 
-/// What is left under the last control of a scrolled body, for its trailing text.
+/// The room left under the last control or text of a scrolled body.
 const SCROLL_TAIL: f32 = 48.0;
 /// The room over and under the notice at the panel's foot, the most rows it takes, and what it
 /// leaves of the body in a short window.
@@ -574,6 +574,20 @@ pub(crate) fn texts() -> impl Iterator<Item = &'static str> {
 
 // The panel.
 
+/// The foot of the lowest text drawn straight in `body` after the first `before` shapes of its layer:
+/// words are no control, and a section, a refusal or a help text that comes last is read to its end all
+/// the same. Text with a clip of its own is a control's, which counts itself.
+fn text_foot(body: &egui::Ui, before: usize) -> f32 {
+    let foot = |drawn: &egui::epaint::ClippedShape| match &drawn.shape {
+        egui::Shape::Text(text) if drawn.clip_rect == body.clip_rect() => Some(text.pos.y + text.galley.size().y),
+        _ => None,
+    };
+    body.ctx().graphics(|g| {
+        g.get(body.layer_id())
+            .map_or(f32::NEG_INFINITY, |shapes| shapes.all_entries().skip(before).filter_map(foot).fold(f32::NEG_INFINITY, f32::max))
+    })
+}
+
 /// Draws the panel body for `panel` under its header, from `y`: Properties and Skills follow the
 /// selection; Chat holds the project's conversations; Appearance says what is true.
 pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32, panel: Panel, project: &str) {
@@ -674,6 +688,7 @@ pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32, 
     let mut clip = ui.new_child(egui::UiBuilder::new().max_rect(body));
     clip.set_clip_rect(body);
     shell.registry.reach_from(top);
+    let before = clip.ctx().graphics(|g| g.get(clip.layer_id()).map_or(0, |shapes| shapes.all_entries().len()));
     match (panel, &effective) {
         (Panel::Properties, Some(shown)) => crate::effective_sources::body(shell, &mut clip, p, r, top, shown),
         (Panel::Properties, None) => {
@@ -684,6 +699,7 @@ pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32, 
         (Panel::Skills, _) => skills(shell, &mut clip, p, r, top, &s),
         _ => {}
     }
+    shell.registry.reach_past(text_foot(&clip, before));
     shell.registry.reach_end();
     shell.panels.content = (shell.registry.reach() - top + SCROLL_TAIL).max(0.0);
     shell.panels.reveal.clear();

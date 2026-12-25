@@ -9,7 +9,7 @@
 //! (`panels::said`, `engine_said`). The stored merges that make a model invalid as stored are said
 //! in the same words, as findings the invalid-model banner lists (AR-632).
 
-use archforge_engine::{BindingFault, InvalidStoredModel, MergeViolation, Reason, ResourceLimit};
+use archforge_engine::{BindingFault, InvalidStoredModel, MergeViolation, MultiplicityFault, Reason, ResourceLimit};
 use archforge_mof::Store;
 
 use archforge_shell_api::i18n::{fmt, tr, tr_ctx, trn};
@@ -67,6 +67,13 @@ pub(crate) fn binding_fault(fault: BindingFault, own: bool) -> String {
     }
 }
 
+/// What stands where a package's default diagram would, for one that has none to take: no diagram of
+/// the kind that can be a default, though it may have others, such as a use case diagram (AR-991).
+/// Properties and the package's Diagram preview both say it.
+pub(crate) fn no_structure_diagram() -> String {
+    tr("No UML structure diagram yet")
+}
+
 /// A refusal only UML's commands give, or the diagrams' commands give of a package's default
 /// diagram, in the user's words, a kind of element it names as the notations of `uis` name it; none
 /// for another reason or for a kind of element the catalogues don't name, which the engine's
@@ -92,6 +99,17 @@ pub(crate) fn said(uis: &[&'static dyn NotationUi], reason: &Reason) -> Option<S
             fmt(&tr("{name} is a UML metaclass, kept in the UML library. It never changes."), &[("name", name)])
         }
         Reason::RootPackageStays => tr("The model's root package holds all the other packages, so it stays where it is."),
+        Reason::RootPackageKept => tr("The model's root package holds the whole model, so it can't be deleted."),
+        Reason::OwnPackageTaken { kind, name } => fmt(
+            &tr("There is {what} named {name} where Archforge would make a package of its own. Rename {name} first."),
+            &[("what", &archforge_shell_api::panels::a_kind(uis, kind)?), ("name", name)],
+        ),
+        Reason::BuiltInKept { name } => {
+            fmt(&tr("{name} is a built-in type. It never changes and stays in {types}."), &[("name", name), ("types", types)])
+        }
+        Reason::NameReserved { name } => {
+            fmt(&tr("The package {owner} keeps the name {name} for a built-in type."), &[("owner", types), ("name", name)])
+        }
         Reason::TypesPackageKept => fmt(
             &tr("The package {types} keeps the built-in types: while it holds them, it keeps its name and stays under the root package."),
             &[("types", types)],
@@ -109,10 +127,11 @@ pub(crate) fn said(uis: &[&'static dyn NotationUi], reason: &Reason) -> Option<S
             &tr("This diagram is the default diagram of {package}. Choose another UML structure diagram as the default of {package} first."),
             &[("package", package)],
         ),
-        Reason::DefaultDiagramOf { package, fault: Some(BindingFault::WrongOwner), own: false } => fmt(
-            &tr("{package} has another element's diagram as its default, so that diagram stays. Create one for {package} and choose it first."),
-            &[("package", package)],
-        ),
+        Reason::DefaultDiagramOf { package, fault: Some(BindingFault::WrongOwner), own: false } => {
+            #[rustfmt::skip]
+            let text = tr("{package} has another element's diagram as its default, so that diagram stays. Create a UML structure diagram for {package} and choose it first.");
+            fmt(&text, &[("package", package)])
+        }
         Reason::DefaultDiagramOf { package, fault: Some(BindingFault::WrongOwner), own: true } => fmt(
             &tr("{package} has another element's diagram as its default, so that diagram stays. Choose one of its own UML structure diagrams first."),
             &[("package", package)],
@@ -214,14 +233,16 @@ pub(crate) fn said(uis: &[&'static dyn NotationUi], reason: &Reason) -> Option<S
             &tr("{package} has no UML structure diagram yet, so there is nothing to open. Create a UML structure diagram for it first."),
             &[("package", package)],
         ),
-        Reason::ParentDefaultUnsound { parent, fault: None, .. } => fmt(
-            &tr("{parent} has no diagram yet to take this package's diagrams. Create one for it first. Nothing was changed."),
-            &[("parent", parent)],
-        ),
-        Reason::ParentDefaultUnsound { parent, fault: Some(_), own: false } => fmt(
-            &tr("{parent} has no valid default diagram to take this package's diagrams. Create one for it, then choose it. Nothing was changed."),
-            &[("parent", parent)],
-        ),
+        Reason::ParentDefaultUnsound { parent, fault: None, .. } => {
+            #[rustfmt::skip]
+            let text = tr("{parent} has no UML structure diagram yet to take this package's diagrams. Create a UML structure diagram for it first. Nothing was changed.");
+            fmt(&text, &[("parent", parent)])
+        }
+        Reason::ParentDefaultUnsound { parent, fault: Some(_), own: false } => {
+            #[rustfmt::skip]
+            let text = tr("{parent} has no valid default diagram to take this package's diagrams. Create a UML structure diagram for it, then choose it. Nothing was changed.");
+            fmt(&text, &[("parent", parent)])
+        }
         Reason::ParentDefaultUnsound { parent, fault: Some(_), own: true } => fmt(
             &tr("{parent} has no valid default diagram to take this package's diagrams. Choose its default first. Nothing was changed."),
             &[("parent", parent)],
@@ -230,6 +251,7 @@ pub(crate) fn said(uis: &[&'static dyn NotationUi], reason: &Reason) -> Option<S
             return relationship_said(other)
                 .or_else(|| template_said(uis, other))
                 .or_else(|| set_and_end_said(other))
+                .or_else(|| member_said(other))
                 .or_else(|| profile_said(uis, other))
                 .or_else(|| constraint_said(other))
                 .or_else(|| target_said(other));
@@ -432,6 +454,14 @@ fn profile_said(uis: &[&'static dyn NotationUi], reason: &Reason) -> Option<Stri
         Reason::ExtensionEnd { name } => {
             fmt(&tr("{name} is a stereotype's extension end. Drop the metaclass from what the stereotype extends instead."), &[("name", name)])
         }
+        Reason::ExtensionName { name } => fmt(
+            &tr("A stereotype keeps names that start with {prefix} for its extensions. Give {name} another name."),
+            &[("prefix", archforge_uml::profiles::BASE), ("name", name)],
+        ),
+        Reason::TypesNoStereotypeProperty { name, kind } => fmt(
+            &tr("{name} is {what}. A stereotype's property is typed by a primitive type, an enumeration or a data type."),
+            &[("name", name), ("what", &archforge_shell_api::panels::a_kind(uis, kind)?)],
+        ),
         Reason::ValuesSet { name, elements } => {
             let n = u64::try_from(*elements).ok()?;
             let set = trn("{name} has values on {n} element. Remove those first.", "{name} has values on {n} elements. Remove those first.", n);
@@ -449,6 +479,7 @@ fn profile_said(uis: &[&'static dyn NotationUi], reason: &Reason) -> Option<Stri
             let said = tr("{name} is {what}, which classifies no object. Only classes, interfaces and data types of any kind do.");
             fmt(&said, &[("name", name), ("what", &what)])
         }
+        Reason::TooMany { kind: "classifier", max } => fmt(&tr("An object has at most {max} classifiers."), &[("max", &max.to_string())]),
         Reason::ObjectsSet { .. } | Reason::ObjectsClassified { .. } | Reason::ObjectsName(_) => objects_said(reason)?,
         Reason::SlotRefused { object, feature, why } => slot_said(object, feature, *why),
         Reason::SlotNames(n) => fmt(
@@ -660,6 +691,19 @@ fn template_said(uis: &[&'static dyn NotationUi], reason: &Reason) -> Option<Str
             &tr("{bound} binds {name} -> {actual}. Change or remove that binding first, then remove {name}."),
             &[("bound", &p.bound), ("name", &p.name), ("actual", &p.argument)],
         ),
+        Reason::DefaultWouldNotFit(p) => fmt(
+            &tr("{actual} is the default of {name} in {template} and would no longer fit it. Change that default first."),
+            &[("actual", &p.argument), ("name", &p.name), ("template", &p.template)],
+        ),
+        Reason::ArgumentInUse(p) => fmt(
+            &tr("{bound} binds {template} with {name} -> {actual}. Change or remove that binding first, then remove {actual}."),
+            &[("bound", &p.bound), ("template", &p.template), ("name", &p.name), ("actual", &p.argument)],
+        ),
+        Reason::DefaultInUse(p) => {
+            #[rustfmt::skip]
+            let text = tr("{bound} binds {template} and takes {actual}, the default of {name}. Give {name} another default first, then remove {actual}.");
+            fmt(&text, &[("bound", &p.bound), ("template", &p.template), ("actual", &p.argument), ("name", &p.name)])
+        }
         Reason::LastParameter(p) => fmt(
             &tr("{bound} binds {template}, and {name} is its last parameter. Remove that binding first, then remove {name}."),
             &[("bound", &p.bound), ("template", &p.template), ("name", &p.name)],
@@ -688,8 +732,32 @@ fn set_and_end_said(reason: &Reason) -> Option<String> {
         Reason::WholeAllowsOne => tr("This end is a composition's whole, which allows one at most."),
         Reason::WholeNavigable => tr("The whole's end of an aggregation or composition is not navigable."),
         Reason::NaryAggregates => tr("An n-ary association's ends are not aggregations: only a binary association has a whole and a part."),
+        Reason::TooMany { kind: "qualifier", max } => fmt(&tr("An end holds at most {max} qualifiers."), &[("max", &max.to_string())]),
         _ => return None,
     })
+}
+
+/// A member's rule broken, an attribute's, an operation's parameter's or a literal's, in the words of
+/// the editors that check it before they write; none for another reason.
+fn member_said(reason: &Reason) -> Option<String> {
+    Some(match reason {
+        Reason::MultiplicityUnread(fault) => multiplicity_said(*fault),
+        Reason::NamedTwice { kind: "parameter", name } => {
+            fmt(&tr("Two parameters are named {name}. Give one of them another name."), &[("name", name)])
+        }
+        Reason::TooMany { kind: "literal", max } => fmt(&tr("An enumeration holds at most {n} literals."), &[("n", &max.to_string())]),
+        _ => return None,
+    })
+}
+
+/// How a multiplicity as typed does not read, as every field that takes one says it.
+pub(crate) fn multiplicity_said(fault: MultiplicityFault) -> String {
+    match fault {
+        MultiplicityFault::Malformed => tr("Type a whole number, a range such as 2..5, or *."),
+        MultiplicityFault::TooLarge { max } => fmt(&tr("A bound can be at most {max}."), &[("max", &max.to_string())]),
+        MultiplicityFault::LowerMany => tr("The lower bound cannot be *."),
+        MultiplicityFault::Reversed { lower } => fmt(&tr("The upper bound must be at least {lower}."), &[("lower", &lower.to_string())]),
+    }
 }
 
 /// The words for a conversion refused over a label of a text slot neither kind has (AR-709).
@@ -741,4 +809,51 @@ fn preview_spent() -> String {
 #[rustfmt::skip]
 fn conflicting_stereotype() -> String {
     tr("«{stereotype}» is applied to the relationship chosen in its place too, with other values of {property}. Make them agree first; nothing was changed.")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use archforge_shell_api::i18n::{LANGUAGES, register, set_language};
+    use archforge_shell_api::notation_ui::NotationUi;
+
+    /// Only a UML structure diagram can be a package's default (AR-991), so where one is missing,
+    /// or has to be made first, every text says that kind of diagram by its name in every language:
+    /// a package may have a use case diagram already, and another one would not help. A language
+    /// that has no words of its own for one gives the English text, which fails here too.
+    #[test]
+    fn a_missing_default_names_the_kind_of_diagram_that_can_be_one() {
+        assert_eq!(register(crate::uml_ui::UmlUi.catalogues()), Ok(()));
+        let mut english: Vec<String> = Vec::new();
+        let (package, parent, diagram): (Box<str>, Box<str>, Box<str>) = ("Sales".into(), "Shop".into(), "Orders".into());
+        for lang in LANGUAGES {
+            set_language(lang.code);
+            let kind = tr("UML structure diagram").to_lowercase();
+            let faults =
+                [BindingFault::Missing, BindingFault::Duplicate, BindingFault::DeadTarget, BindingFault::WrongKind, BindingFault::WrongOwner];
+            let mut reasons = vec![
+                Reason::NoDiagramYet { package: package.clone() },
+                Reason::ParentDefaultUnsound { parent: parent.clone(), fault: None, own: false },
+                Reason::NotOwnDiagram { diagram: diagram.clone(), package: package.clone(), own: false },
+                Reason::DefaultDiagramOf { package: package.clone(), fault: Some(BindingFault::WrongOwner), own: false },
+            ];
+            reasons.extend(faults.map(|fault| Reason::ParentDefaultUnsound { parent: parent.clone(), fault: Some(fault), own: false }));
+            reasons.extend(faults.map(|fault| Reason::InvalidBinding { fault, own: false }));
+            let mut texts: Vec<String> = reasons.iter().map(|r| said(&[], r).unwrap_or_else(|| panic!("{r:?} is not said"))).collect();
+            texts.push(no_structure_diagram());
+            texts.push(tr("{package} has no UML structure diagram of its own to choose. Create one for it first."));
+            for text in &texts {
+                assert!(text.to_lowercase().contains(&kind), "{}: {text:?} does not say {kind:?}", lang.code);
+            }
+            if lang.code == "en" {
+                english = texts;
+            } else {
+                assert_eq!(texts.len(), english.len(), "English is the first of the languages");
+                for (text, english) in texts.iter().zip(&english) {
+                    assert_ne!(text, english, "{}: said in English", lang.code);
+                }
+            }
+        }
+        set_language("en");
+    }
 }

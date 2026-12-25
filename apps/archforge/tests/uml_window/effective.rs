@@ -5082,7 +5082,7 @@ fn return_after_an_edit_and_its_undo_shows_the_revision_the_undo_left() {
 }
 
 /// The texts the last frame painted cut short, each as it was laid out whole.
-fn cut_short(h: &Harness<'static, Shell>) -> Vec<String> {
+pub(crate) fn cut_short(h: &Harness<'static, Shell>) -> Vec<String> {
     /// Collects the texts of `s` and of the shapes it holds that were cut short into `out`.
     fn walk(s: &egui::Shape, out: &mut Vec<String>) {
         match s {

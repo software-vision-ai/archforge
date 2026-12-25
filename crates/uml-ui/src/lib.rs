@@ -2,8 +2,9 @@
 //! shell's interfaces (`archforge-shell-api`), and nothing of the shell itself. Its screens part,
 //! [`UML`], gives the shell UML's notation (`NotationUi`: its rows in Models, its search entries,
 //! Properties' bodies and editors, its problems, refusals and words, with its own catalogues) and
-//! the UML structure diagram's kind (`DiagramKind`: its tools and gestures, its cards, lines and
-//! overlays, and package navigation); the app registers it. Each screen reaches the shell through
+//! its two diagram kinds (`DiagramKind`), the UML structure diagram's (its tools and gestures, its
+//! cards, lines and overlays, and package navigation) and the UML use case diagram's; the app
+//! registers it. Each screen reaches the shell through
 //! the narrow context, never the whole shell, and draws through the design (`ux`, with the icons
 //! only UML draws).
 //!
@@ -47,6 +48,7 @@ mod uml_stereotypes;
 mod uml_supplier;
 mod uml_templates;
 mod uml_ui;
+mod uml_use_case;
 mod uml_values;
 mod ux;
 

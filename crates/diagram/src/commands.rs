@@ -373,7 +373,7 @@ fn diagram_remove<V: DiagramView>(ctx: &mut C<'_, V>, p: &Params) -> R {
             Some(Reason::DefaultDiagramOf { package, fault: None, .. }) if replacing => Some(package),
             Some(Reason::DefaultDiagramOf { package, fault: None, .. }) => {
                 refused.message = format!(
-                    "the diagram {id} is the default diagram of {package}; name another of its diagrams as {REPLACEMENT}, or a new one as {CREATE}, with the {EXPECTED_REVISION} the project state gives"
+                    "the diagram {id} is the default diagram of {package}; name another of its diagrams of the same kind as {REPLACEMENT}, or a new one as {CREATE}, with the {EXPECTED_REVISION} the project state gives"
                 );
                 return Err(refused);
             }
@@ -451,7 +451,7 @@ fn replacement_name(given: &Json) -> Result<&str, CommandError> {
 fn replacement_of(store: &Store, p: &Params, d: Obj, package: &str) -> Result<Obj, CommandError> {
     let r = one_of(store, p, REPLACEMENT, DIAGRAM, "a diagram")?;
     if r == d {
-        let said = "the diagram removed cannot replace itself; name another of its element's diagrams";
+        let said = "the diagram removed cannot replace itself; name another of its element's diagrams of the same kind";
         return Err(refuse(REPLACEMENT, said).because(Reason::ReplacementIsRemoved));
     }
     let of = |o: Obj| (element_of(store, o, diagram::ELEMENT), kind_of(store, o));

@@ -44,7 +44,7 @@ use archforge_mof::{ClassId, Obj, PropId, Store, TypeRef, Value};
 use serde_json::{Value as Json, json};
 use std::collections::BTreeSet;
 
-use crate::commands::{fail, name_of, refuse, set_name, short, text, uuid_of};
+use crate::commands::{fail, name_of, refuse, refuse_unseen, set_name, short, text, uuid_of};
 use crate::{
     CLASS, CLASSIFIER_TEMPLATE_PARAMETER, DATA_TYPE, ENUMERATION, INTERFACE, PRIMITIVE_TYPE, REDEFINABLE_TEMPLATE_SIGNATURE, TEMPLATE_BINDING,
     TEMPLATE_PARAMETER_SUBSTITUTION, classifier, classifier_template_parameter, template_binding, template_parameter,
@@ -241,19 +241,20 @@ pub fn parameter_element_why(store: &Store, o: Obj) -> Option<(String, Reason)> 
 }
 
 /// Why `ty` may not type a member of `within` (none for an element outside any classifier): it is
-/// a template parameter's classifier and `within` is not its template.
-pub fn type_scope_problem(store: &Store, ty: Obj, within: Option<Obj>) -> Option<String> {
+/// a template parameter's classifier and `within` is not its template; its reason typed
+/// ([`Reason::ParameterElement`]).
+pub fn type_scope_problem(store: &Store, ty: Obj, within: Option<Obj>) -> Option<(String, Reason)> {
     let p = parameter_of(store, ty)?;
     let template = template_of(store, p)?;
     if within == Some(template) {
         return None;
     }
-    Some(format!(
-        "{} is the template parameter {} of {}, which types only that template's own attributes, operations and parameters",
-        uuid_of(store, ty).unwrap_or_default(),
-        name_of(store, ty),
-        name_of(store, template)
-    ))
+    let (name, template) = (name_of(store, ty), name_of(store, template));
+    let said = format!(
+        "{} is the template parameter {name} of {template}, which types only that template's own attributes, operations and parameters",
+        uuid_of(store, ty).unwrap_or_default()
+    );
+    Some((said, Reason::ParameterElement { name: name.into(), template: template.into() }))
 }
 
 /// The kind of template parameter `p`: its classifier's.
@@ -494,8 +495,14 @@ fn specializes_after(store: &Store, from: Obj, to: Obj, gone_classes: &BTreeSet<
 /// of a template that stays, has a default, or a binding's argument, that specializes its constraining
 /// classifier now and would not once they have gone, no other path keeping it. A constraint,
 /// default, argument or binding that goes itself asks nothing; one that does not fit already is
-/// left as it is. Worked out before anything changes.
-pub fn constraint_problem(store: &Store, gone_classes: &BTreeSet<Obj>, gone_generalizations: &BTreeSet<Obj>, gone: &[Obj]) -> Option<String> {
+/// left as it is. Worked out before anything changes; its reason typed
+/// ([`Reason::DefaultWouldNotFit`], [`Reason::WouldNotFit`]).
+pub fn constraint_problem(
+    store: &Store,
+    gone_classes: &BTreeSet<Obj>,
+    gone_generalizations: &BTreeSet<Obj>,
+    gone: &[Obj],
+) -> Option<(String, Reason)> {
     if gone_classes.is_empty() && gone_generalizations.is_empty() {
         return None;
     }
@@ -512,10 +519,11 @@ pub fn constraint_problem(store: &Store, gone_classes: &BTreeSet<Obj>, gone_gene
         let Some(c) = constraint_of(store, p).filter(|c| !gone_classes.contains(c)) else { continue };
         let (name, template, constraint) = (parameter_name(store, p), name_of(store, t), name_of(store, c));
         if let Some(d) = default_of(store, p).filter(|d| breaks(*d, c)) {
-            return Some(format!(
-                "{}, the default of {template}'s template parameter {name}, would no longer specialize {constraint}, the parameter's constraint; change that default or constraint first",
-                name_of(store, d)
-            ));
+            let default = name_of(store, d);
+            let said = format!(
+                "{default}, the default of {template}'s template parameter {name}, would no longer specialize {constraint}, the parameter's constraint; change that default or constraint first"
+            );
+            return Some((said, Reason::DefaultWouldNotFit(Box::new(Parameter { argument: default, ..parameter_named(store, p) }))));
         }
         for (b, bound, actual) in users(store, p) {
             // A binding goes with the element that binds, or named itself.
@@ -523,11 +531,12 @@ pub fn constraint_problem(store: &Store, gone_classes: &BTreeSet<Obj>, gone_gene
                 continue;
             }
             if let Some(a) = actual.filter(|a| breaks(*a, c)) {
-                return Some(format!(
+                let said = format!(
                     "{}, and {} would no longer specialize {constraint}, {name}'s constraint; change or remove that binding first",
                     use_text(store, p, (b, bound, actual)),
                     name_of(store, a)
-                ));
+                );
+                return Some((said, Reason::WouldNotFit(Box::new(in_binding(store, p, (b, bound, actual))))));
             }
         }
     }
@@ -561,7 +570,7 @@ fn kind_words(kind: Kind) -> &'static str {
 fn kind_param(p: &Params, key: &str) -> Result<Kind, CommandError> {
     let typed = text(p, key);
     let kind = Kind::from_key(typed)
-        .ok_or_else(|| refuse(key, format!("{:?} is no parameter kind; one of {}", short(typed), Kind::ALL.map(Kind::key).join(", "))))?;
+        .ok_or_else(|| refuse_unseen(key, format!("{:?} is no parameter kind; one of {}", short(typed), Kind::ALL.map(Kind::key).join(", "))))?;
     if !kind.supported() {
         return Err(refuse(
             key,
@@ -581,9 +590,9 @@ fn kind_param(p: &Params, key: &str) -> Result<Kind, CommandError> {
 fn classifier_param(store: &mut Store, key: &str, value: &str) -> Result<Option<Obj>, CommandError> {
     let Some(c) = crate::members::resolve_type(store, key, value, None)? else { return Ok(None) };
     if !store.class_of(c).is_ok_and(crate::is_classifier) {
-        return Err(refuse(key, format!("{} is not a class, an interface, a data type, an enumeration or a primitive type", short(value))));
+        return Err(refuse_unseen(key, format!("{} is not a class, an interface, a data type, an enumeration or a primitive type", short(value))));
     }
-    if crate::constraints::in_model(store, c) { Ok(Some(c)) } else { Err(refuse(key, format!("{} is not in this model", short(value)))) }
+    if crate::constraints::in_model(store, c) { Ok(Some(c)) } else { Err(refuse_unseen(key, format!("{} is not in this model", short(value)))) }
 }
 
 /// The constraint of parameter `name` of `kind`: a classifier whose metaclass is of the kind, so an
@@ -670,7 +679,7 @@ fn template_param(store: &Store, p: &Params, key: &str) -> Result<Obj, CommandEr
     let c = crate::commands::classifier_of(store, p, key)?;
     let class = store.class_of(c).map_err(fail)?;
     if !can_be_template(class) {
-        return Err(refuse(
+        return Err(refuse_unseen(
             key,
             format!("{} is {} and is no template; a class, an interface or a data type is", text(p, key), crate::commands::a_what(store, c)),
         ));
@@ -684,10 +693,11 @@ fn parameter_param(store: &Store, p: &Params, key: &str) -> Result<(Obj, Obj), C
     let obj = archforge_mof::Uuid::parse(typed)
         .and_then(|u| store.by_uuid(u))
         .filter(|o| store.is_alive(*o))
-        .ok_or_else(|| refuse(key, format!("there is no template parameter {}", short(typed))))?;
+        .ok_or_else(|| refuse_unseen(key, format!("there is no template parameter {}", short(typed))))?;
     // The parameter's classifier stands for it.
     let param = parameter_of(store, obj).unwrap_or(obj);
-    let template = template_of(store, param).ok_or_else(|| refuse(key, format!("{} is no template parameter of a classifier", short(typed))))?;
+    let template =
+        template_of(store, param).ok_or_else(|| refuse_unseen(key, format!("{} is no template parameter of a classifier", short(typed))))?;
     Ok((param, template))
 }
 
@@ -706,7 +716,7 @@ fn bindings_problem(store: &Store, key: &str, p: Obj, kind: Kind, constraint: Op
 /// Gives template parameter `p` a classifier of `kind` named `name` in place of `old`, typing by the
 /// new one whatever was typed by the old one, and removes the old one.
 fn change_kind(store: &mut Store, p: Obj, old: Obj, kind: Kind, name: &str) -> Result<Obj, CommandError> {
-    let meta = kind.metaclass().ok_or_else(|| refuse("kind", format!("{} parameters are not supported yet", kind.keyword())))?;
+    let meta = kind.metaclass().ok_or_else(|| refuse_unseen("kind", format!("{} parameters are not supported yet", kind.keyword())))?;
     let new = store.create(meta).map_err(fail)?;
     set_name(store, new, name)?;
     // What refers to the old classifier from outside the parameter, read before it moves.
@@ -718,7 +728,7 @@ fn change_kind(store: &mut Store, p: Obj, old: Obj, kind: Kind, name: &str) -> R
         if many {
             let values = store.list(src, prop).map_err(fail)?;
             if let Some(i) = values.iter().position(|v| v.as_ref() == Some(old)) {
-                let i = u32::try_from(i).map_err(|_| refuse("kind", "a list too long to change"))?;
+                let i = u32::try_from(i).map_err(|_| refuse_unseen("kind", "a list too long to change"))?;
                 store.remove_at(src, prop, i).map_err(fail)?;
                 store.insert(src, prop, i, Value::Ref(new)).map_err(fail)?;
             }
@@ -766,12 +776,11 @@ fn parameter_add(ctx: &mut C<'_>, p: &Params) -> R {
     let kind = kind_param(p, "kind")?;
     let at = match p.integer("at").unwrap_or(-1) {
         -1 => count,
-        at => usize::try_from(at)
-            .ok()
-            .filter(|k| *k <= count)
-            .ok_or_else(|| refuse("at", format!("{at} is past the end of {count} parameters; a place from 0 to {count}, or -1 for the end")))?,
+        at => usize::try_from(at).ok().filter(|k| *k <= count).ok_or_else(|| {
+            refuse_unseen("at", format!("{at} is past the end of {count} parameters; a place from 0 to {count}, or -1 for the end"))
+        })?,
     };
-    let at = u32::try_from(at).map_err(|_| refuse("at", format!("{at} is too far; a place from 0 to {count}, or -1 for the end")))?;
+    let at = u32::try_from(at).map_err(|_| refuse_unseen("at", format!("{at} is too far; a place from 0 to {count}, or -1 for the end")))?;
     let constraint = classifier_param(ctx.doc, "constraint", text(p, "constraint"))?;
     check_constraint(ctx.doc, &name, kind, constraint)?;
     let default = classifier_param(ctx.doc, "default", text(p, "default"))?;
@@ -780,7 +789,7 @@ fn parameter_add(ctx: &mut C<'_>, p: &Params) -> R {
     if let Some(refused) = crate::bindings::needs_argument_problem(ctx.doc, template, &name, default.is_some(), None) {
         return Err(refused);
     }
-    let meta = kind.metaclass().ok_or_else(|| refuse("kind", "not supported yet"))?;
+    let meta = kind.metaclass().ok_or_else(|| refuse_unseen("kind", "not supported yet"))?;
     let sig = match signature(ctx.doc, template) {
         Some(s) => s,
         None => {
@@ -826,13 +835,13 @@ fn keep_order(store: &mut Store, sig: Obj) -> Result<(), CommandError> {
 /// longer fit is refused, naming the binding.
 fn parameter_set(ctx: &mut C<'_>, p: &Params) -> R {
     let (param, template) = parameter_param(ctx.doc, p, "parameter")?;
-    let element = element_of(ctx.doc, param).ok_or_else(|| refuse("parameter", "the parameter stands for no classifier"))?;
+    let element = element_of(ctx.doc, param).ok_or_else(|| refuse_unseen("parameter", "the parameter stands for no classifier"))?;
     let name = match p.str("name") {
         Some(n) => n.to_string(),
         None => parameter_name(ctx.doc, param),
     };
     check_name(ctx.doc, template, &name, Some(param))?;
-    let was = kind_of(ctx.doc, param).ok_or_else(|| refuse("parameter", "the parameter's classifier is of no kind a parameter has"))?;
+    let was = kind_of(ctx.doc, param).ok_or_else(|| refuse_unseen("parameter", "the parameter's classifier is of no kind a parameter has"))?;
     let kind = match p.str("kind") {
         Some(_) => kind_param(p, "kind")?,
         None => was,
@@ -869,19 +878,20 @@ fn parameter_set(ctx: &mut C<'_>, p: &Params) -> R {
 /// the last.
 fn parameter_move(ctx: &mut C<'_>, p: &Params) -> R {
     let (param, template) = parameter_param(ctx.doc, p, "parameter")?;
-    let sig = signature(ctx.doc, template).ok_or_else(|| refuse("parameter", "its template has no signature"))?;
+    let sig = signature(ctx.doc, template).ok_or_else(|| refuse_unseen("parameter", "its template has no signature"))?;
     let all = ctx.doc.list(sig, template_signature::OWNED_PARAMETER).map_err(fail)?;
     let last = all.len().saturating_sub(1);
-    let from = all.iter().position(|x| x.as_ref() == Some(param)).ok_or_else(|| refuse("parameter", "it is not among its template's parameters"))?;
+    let from =
+        all.iter().position(|x| x.as_ref() == Some(param)).ok_or_else(|| refuse_unseen("parameter", "it is not among its template's parameters"))?;
     let to = match p.integer("at").unwrap_or(-1) {
         -1 => last,
         at => usize::try_from(at)
             .ok()
             .filter(|k| *k <= last)
-            .ok_or_else(|| refuse("at", format!("{at} is past the last parameter; a place from 0 to {last}, or -1 for the last")))?,
+            .ok_or_else(|| refuse_unseen("at", format!("{at} is past the last parameter; a place from 0 to {last}, or -1 for the last")))?,
     };
     let (Ok(from), Ok(to)) = (u32::try_from(from), u32::try_from(to)) else {
-        return Err(refuse("at", format!("a place from 0 to {last}, or -1 for the last")));
+        return Err(refuse_unseen("at", format!("a place from 0 to {last}, or -1 for the last")));
     };
     ctx.doc.move_item(sig, template_signature::OWNED_PARAMETER, from, to).map_err(fail)?;
     keep_order(ctx.doc, sig)?;

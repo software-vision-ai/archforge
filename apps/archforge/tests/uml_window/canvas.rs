@@ -204,7 +204,13 @@ fn a_package_and_a_class_placed_on_one_structure_diagram_show_in_models_diagrams
         let row = |depth: u8, label: &str, count: usize| (depth, label.to_string(), count);
         assert_eq!(
             diagram_rows(&h),
-            [row(0, "ER diagrams", 0), row(0, "UML structure diagrams", 2), row(1, "Commerce platform", 0), row(1, "Sales", 0)],
+            [
+                row(0, "ER diagrams", 0),
+                row(0, "UML structure diagrams", 2),
+                row(1, "Commerce platform", 0),
+                row(1, "Sales", 0),
+                row(0, "UML use case diagrams", 0)
+            ],
             "{theme:?}"
         );
         let group = rect_of(&h, &format!("workspace.diagrams.group.{}", archforge_uml::STRUCTURE_DIAGRAM));
@@ -1523,10 +1529,10 @@ fn a_package_cards_thumbnail_is_its_own_diagram_scaled_and_follows_it() {
 
 /// A package card's thumbnail is a Diagram preview control (AR-558): bordered on the page tint,
 /// labelled Diagram preview at its top left, the thumbnail under the label; read out, and shown on
-/// hover, as the diagram it shows and the path of the package that owns it, or as no diagram yet
-/// (AR-583). What is drawn over it takes the pointer: a later package's tab or card over it, or
+/// hover, as the diagram it shows and the path of the package that owns it, or as no UML structure
+/// diagram yet (AR-583). What is drawn over it takes the pointer: a later package's tab or card over it, or
 /// over its owning path, leaves the hidden one silent. A card too narrow for the whole label shows
-/// no thumbnail; a short one keeps No diagram yet under the label. In light and dark.
+/// no thumbnail; a short one keeps No UML structure diagram yet under the label. In light and dark.
 #[test]
 fn a_package_cards_thumbnail_is_a_labelled_diagram_preview_named_by_its_diagram_and_path() {
     use egui_kittest::kittest::{NodeT, Queryable};
@@ -1573,11 +1579,18 @@ fn a_package_cards_thumbnail_is_a_labelled_diagram_preview_named_by_its_diagram_
         // Read out as the diagram it shows and the path of the package that owns it.
         let whole = format!("Diagram preview of Order flow, owned by {root} › Sales");
         assert_eq!(h.get_by_label(&whole).accesskit_node().role(), egui::accesskit::Role::Label, "{theme:?}");
-        let none = format!("Diagram preview, owned by {root} › Billing: no diagram yet");
+        let none = format!("Diagram preview, owned by {root} › Billing: No UML structure diagram yet");
         let none = none.as_str();
         assert_eq!(h.query_all_by_label(none).count(), 1, "{theme:?}: Billing has no diagram yet");
-        assert_eq!(h.query_all_by_label(&format!("Diagram preview, owned by {root} › Short: no diagram yet")).count(), 1, "{theme:?}: nor Short");
-        assert!(texts_in(&h, rect_of(&h, &format!("workspace.canvas.node.{billing}"))).iter().any(|(t, _)| t == "No diagram yet"), "{theme:?}");
+        assert_eq!(
+            h.query_all_by_label(&format!("Diagram preview, owned by {root} › Short: No UML structure diagram yet")).count(),
+            1,
+            "{theme:?}: nor Short"
+        );
+        assert!(
+            texts_in(&h, rect_of(&h, &format!("workspace.canvas.node.{billing}"))).iter().any(|(t, _)| t == "No UML structure diagram yet"),
+            "{theme:?}"
+        );
         // On hover, what lies on top speaks, and nothing hidden under it.
         let owner = format!("Owner: {root}");
         let shown = |h: &Harness<'static, Shell>| {
@@ -1613,7 +1626,7 @@ fn a_package_cards_thumbnail_is_a_labelled_diagram_preview_named_by_its_diagram_
         assert!(!ids(&h).contains(&format!("workspace.canvas.node.{narrow}.preview")), "{theme:?}");
         assert!(!rect_shapes(&h).iter().any(|(r, ..)| narrow_body.shrink(1.0).contains_rect(*r)), "{theme:?}: nothing drawn inside");
         let short_area = rect_of(&h, &format!("workspace.canvas.node.{short}.preview"));
-        let empty = text_boxes(&h).into_iter().find(|(t, r)| t == "No diagram yet" && short_area.contains(r.center())).map(|(_, r)| r);
+        let empty = text_boxes(&h).into_iter().find(|(t, r)| t == "No UML structure diagram yet" && short_area.contains(r.center())).map(|(_, r)| r);
         assert!(empty.is_some_and(|r| r.top() >= short_area.top() + 16.0 - 0.5), "{theme:?}: under the label: {empty:?} {short_area:?}");
     }
 }
@@ -1761,7 +1774,7 @@ fn a_default_showing_its_own_package_or_two_showing_each_other_preview_one_level
 /// A package whose default-diagram binding is missing or unsound says so in place of its thumbnail
 /// and never shows another of its diagrams (AR-583): Lost has a diagram but no binding, No default
 /// diagram; Foreign's binding names Lost's diagram, No valid default diagram; both in the text's own
-/// ink, where Fresh, with no diagram yet, says No diagram yet in the muted ink. Read out and on hover
+/// ink, where Fresh, with no diagram yet, says No UML structure diagram yet in the muted ink. Read out and on hover
 /// each says its package's path and, for a problem, what is wrong and the choice that mends it, in
 /// the chosen language. Going into Lost opens nothing, and its note points to Properties' Default
 /// diagram (AR-584). In light and dark, in English and German.
@@ -1820,22 +1833,22 @@ fn a_missing_or_unsound_default_shows_its_problem_in_place_of_the_thumbnail() {
         for (language, shown, prefix, said) in [
             (
                 "en",
-                ["No default diagram", "No valid default diagram", "No diagram yet"],
+                ["No default diagram", "No valid default diagram", "No UML structure diagram yet"],
                 "Diagram preview, owned by",
                 [
                     "The package has UML structure diagrams, but none is its default. Choose one of them as its default diagram.",
                     "The package's default diagram belongs to another element. Choose one of its own UML structure diagrams as its default diagram.",
-                    "no diagram yet",
+                    "No UML structure diagram yet",
                 ],
             ),
             (
                 "de",
-                ["Kein Standarddiagramm", "Kein gültiges Standarddiagramm", "Noch kein Diagramm"],
+                ["Kein Standarddiagramm", "Kein gültiges Standarddiagramm", "Noch kein UML-Strukturdiagramm"],
                 "Diagrammvorschau, im Besitz von",
                 [
                     "Das Paket hat UML-Strukturdiagramme, aber keines ist sein Standarddiagramm. Wählen Sie eines davon als Standarddiagramm.",
                     "Das Standarddiagramm des Pakets gehört zu einem anderen Element. Wählen Sie eines seiner eigenen UML-Strukturdiagramme als Standarddiagramm.",
-                    "noch kein Diagramm",
+                    "Noch kein UML-Strukturdiagramm",
                 ],
             ),
         ] {
@@ -2197,7 +2210,10 @@ fn a_package_shows_its_name_in_its_body_where_no_diagram_preview_shows() {
             assert_eq!((in_tab, in_body, preview), (shows, !shows, shows), "{theme:?} {name}: at 100 %");
             assert!(if shows { width >= 56.0 } else { (width - 32.0).abs() < 0.5 }, "{theme:?} {name}: its tab {width}");
         }
-        assert!(texts_in(&h, rect_of(&h, &format!("workspace.canvas.node.{billing}"))).iter().any(|(t, _)| t == "No diagram yet"), "{theme:?}");
+        assert!(
+            texts_in(&h, rect_of(&h, &format!("workspace.canvas.node.{billing}"))).iter().any(|(t, _)| t == "No UML structure diagram yet"),
+            "{theme:?}"
+        );
         // Cut in the narrow body, the name shows whole on hover.
         let whole = "Narrow package";
         let body = rect_of(&h, &format!("workspace.canvas.node.{narrow}"));

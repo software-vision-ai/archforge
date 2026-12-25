@@ -1105,6 +1105,257 @@ fn the_attribute_editor_writes_its_modifiers_in_one_apply_and_cancel_or_escape_l
     }
 }
 
+/// What a form refuses under none of its fields shows whole at its foot, under its buttons, in every
+/// language and with Properties at its least width: the attribute's form and the constraint's.
+#[test]
+fn a_form_says_a_long_refusal_whole_at_its_foot() {
+    use archforge_ui_egui::i18n::{LANGUAGES, fmt, set_language, tr};
+    for lang in LANGUAGES {
+        set_language(lang.code);
+        let long = tr("There is {what} named {name} where Archforge would make a package of its own. Rename {name} first.");
+        let why = fmt(&long, &[("what", &tr("a class")), ("name", "PrimitiveTypes")]);
+        for constraint in [false, true] {
+            let (mut h, made) = modifiers_sample(ThemeKind::Light);
+            h.ctx.set_missing_glyph_policy(egui::MissingGlyphPolicy::Tofu);
+            h.state_mut().state.language = lang.code.into();
+            h.state_mut().state.panel_width = 240.0;
+            if constraint {
+                h.run();
+                let at = reached_in_properties(&mut h, "workspace.properties.constraints.add");
+                click(&mut h, at);
+                uml_of_mut(h.state_mut()).constraint.as_mut().expect("the form").refused = Some(why.clone());
+            } else {
+                edit_attribute(&mut h, &made["lines"]);
+                uml_of_mut(h.state_mut()).member.as_mut().expect("the form").refused = Some(why.clone());
+            }
+            h.run();
+            let apply = if constraint { CONSTRAINT_APPLY } else { "workspace.properties.member.apply" };
+            reached_in_properties(&mut h, apply);
+            let (at, buttons) = (format!("{}, constraint: {constraint}", lang.code), rect_of(&h, apply));
+            assert!(!super::effective::cut_short(&h).contains(&why), "{at}: cut short: {why}");
+            let said = text_boxes(&h).into_iter().find(|(t, _)| *t == why).map(|(_, r)| r).unwrap_or_else(|| panic!("{at}: {why} is not shown"));
+            assert!(said.top() >= buttons.bottom() && said.right() <= buttons.right() + 1.0, "{at}: {said:?} under {buttons:?}");
+        }
+    }
+    set_language("en");
+}
+
+/// Where a form is the last thing in Properties, the panel scrolls down to the end of what it refuses:
+/// a new property of a stereotype, whose type needs a package of the name another has, at Properties'
+/// usual and least width, in a high and a low window; and in every language, that and the constraint
+/// of a package.
+#[test]
+fn the_panel_scrolls_to_the_end_of_a_refusal_under_the_last_form() {
+    use archforge_ui_egui::i18n::{LANGUAGES, fmt, set_language, tr};
+    /// Nothing of `why` is under the panel's foot, scrolled as far as it goes, and no control under it.
+    fn reached(h: &mut Harness<'static, Shell>, why: &str, at: &str) {
+        h.state_mut().panels.scroll = f32::MAX;
+        h.run();
+        let said = text_boxes(h).into_iter().find(|(t, _)| t == why).map(|(_, r)| r).unwrap_or_else(|| panic!("{at}: {why} is not shown"));
+        let lowest = h.state().widgets().iter().filter(|w| w.id.starts_with("workspace.properties.")).map(|w| w.rect[3]).fold(0.0, f32::max);
+        assert!(lowest <= said.top(), "{at}: the form is the last: a control ends at {lowest}, {said:?}");
+        let foot = h.state().panels.body.expect("the panel's body").bottom();
+        assert!(said.bottom() <= foot, "{at}: {said:?} ends under the panel's foot at {foot}");
+    }
+    let sample = |tall: f32| {
+        let mut h = workspace_harness(ThemeKind::Light, egui::vec2(1400.0, tall));
+        h.ctx.set_missing_glyph_policy(egui::MissingGlyphPolicy::Tofu);
+        let mut made = |cmd: &str, params: serde_json::Value| {
+            archforge_ui_egui::testing::run(h.state_mut(), cmd, params).unwrap()["id"].as_str().unwrap().to_string()
+        };
+        let types = made("uml.package.add", serde_json::json!({ "name": "types" }));
+        let profile = made("uml.profile.add", serde_json::json!({ "name": "Marks" }));
+        let stereotype = made("uml.stereotype.add", serde_json::json!({ "profile": profile, "name": "Mark", "extends": ["Class"] }));
+        (h, types, stereotype)
+    };
+    let open = |h: &mut Harness<'static, Shell>, of: &str, add: &str| {
+        archforge_ui_egui::testing::run(h.state_mut(), "view.select", serde_json::json!({ "ids": [of] })).unwrap();
+        h.run();
+        let add = reached_in_properties(h, add);
+        click(h, add);
+    };
+    for (tall, width) in [(900.0, 280.0), (900.0, 240.0), (640.0, 280.0), (640.0, 240.0)] {
+        let (mut h, _, stereotype) = sample(tall);
+        h.state_mut().state.panel_width = width;
+        open(&mut h, &stereotype, "workspace.properties.attributes.add");
+        type_into(&mut h, "workspace.properties.member.name", "count");
+        reached_in_properties(&mut h, "workspace.properties.member.type");
+        pick_type(&mut h, "workspace.properties.member.type", "Integer");
+        let apply = reached_in_properties(&mut h, "workspace.properties.member.apply");
+        click(&mut h, apply);
+        let why = uml_of(h.state()).member.as_ref().and_then(|m| m.refused.clone()).expect("refused: types is a package of the person's own");
+        assert!(why.contains("types"), "{why}");
+        reached(&mut h, &why, &format!("{width} wide, {tall} high"));
+    }
+    for lang in LANGUAGES {
+        set_language(lang.code);
+        let long = tr("There is {what} named {name} where Archforge would make a package of its own. Rename {name} first.");
+        let why = fmt(&long, &[("what", &tr("a class")), ("name", "PrimitiveTypes")]);
+        for constraint in [false, true] {
+            let (mut h, types, stereotype) = sample(720.0);
+            h.state_mut().state.language = lang.code.into();
+            h.state_mut().state.panel_width = 240.0;
+            if constraint {
+                open(&mut h, &types, "workspace.properties.constraints.add");
+                uml_of_mut(h.state_mut()).constraint.as_mut().expect("the form").refused = Some(why.clone());
+            } else {
+                open(&mut h, &stereotype, "workspace.properties.attributes.add");
+                uml_of_mut(h.state_mut()).member.as_mut().expect("the form").refused = Some(why.clone());
+            }
+            h.run();
+            reached(&mut h, &why, &format!("{}, constraint: {constraint}", lang.code));
+        }
+    }
+    set_language("en");
+}
+
+/// Whatever is selected, and whichever form a + of Properties opens there, the panel scrolls down to
+/// the end of all it says, also where words that are no control come last: every element of models that
+/// hold what UML knows, in a low window at Properties' least width, in the two languages that say it
+/// longest.
+#[test]
+fn the_panel_scrolls_to_the_end_of_its_words_for_every_element_and_form() {
+    use archforge_ui_egui::i18n::set_language;
+    /// The words that end under the panel's foot, scrolled as far as it goes.
+    fn out_of_reach(h: &mut Harness<'static, Shell>) -> Vec<String> {
+        h.state_mut().panels.scroll = f32::MAX;
+        h.run();
+        let body = h.state().panels.body.expect("Properties shows");
+        let cut = |drawn: &egui::epaint::ClippedShape| {
+            let egui::Shape::Text(text) = &drawn.shape else { return None };
+            let foot = text.pos.y + text.galley.size().y;
+            let within = drawn.clip_rect.x_range() == body.x_range() && drawn.clip_rect.bottom() == body.bottom();
+            (within && foot > body.bottom()).then(|| format!("{:?} ends {} under the foot", text.galley.text(), foot - body.bottom()))
+        };
+        h.output().shapes.iter().filter_map(cut).collect()
+    }
+    /// The + of Properties, from its top to its end.
+    fn adds(h: &mut Harness<'static, Shell>) -> std::collections::BTreeSet<String> {
+        let (mut found, mut at) = (std::collections::BTreeSet::new(), 0.0);
+        loop {
+            h.state_mut().panels.scroll = at;
+            h.run();
+            found.extend(
+                h.state().widgets().iter().filter(|w| w.id.starts_with("workspace.properties.") && w.id.ends_with(".add")).map(|w| w.id.clone()),
+            );
+            if h.state().panels.scroll < at {
+                return found;
+            }
+            at += 100.0;
+        }
+    }
+    /// Whether a + of the element `id` has done its work: a form or a menu is open, the page of what it
+    /// made at once shows, or an association's new end waits for its class on the canvas.
+    fn opened_something(h: &Harness<'static, Shell>, id: &str) -> bool {
+        let (panels, session) = (&h.state().panels, h.state().session.as_ref().unwrap());
+        let made = session.view().selection.first().is_some_and(|o| session.doc().uuid(*o).is_ok_and(|shown| shown.to_string() != id));
+        panels.open_editors.iter().any(|(_, open)| open.is_some()) || panels.menu.is_some() || made || uml_of(h.state()).nary.is_some()
+    }
+    let samples: [fn() -> Harness<'static, Shell>; 9] = [
+        || {
+            let mut h = realization_sample(ThemeKind::Light).0;
+            let store = h.state().session.as_ref().unwrap().doc();
+            let one = |kind| store.alive().find(|o| store.class_of(*o).ok() == Some(kind)).and_then(|o| store.uuid(o).ok()).unwrap().to_string();
+            let ends = serde_json::json!({ "class": one(archforge_uml::CLASS), "interface": one(archforge_uml::INTERFACE) });
+            archforge_ui_egui::testing::run(h.state_mut(), "uml.realization.add", ends).unwrap();
+            h
+        },
+        || {
+            let mut h = related_sample().0;
+            archforge_ui_egui::testing::cx(h.state_mut(), |cx| uml_profiles::put_profiles(cx, true)).unwrap();
+            h
+        },
+        || nary_sample(ThemeKind::Light, true).0,
+        || templates_sample(ThemeKind::Light).0,
+        || dependency_sample(ThemeKind::Light, 240.0).0,
+        || sample_with_a_set_and_a_rule(ThemeKind::Light).0,
+        || qualifiers_sample(ThemeKind::Light).0,
+        || import_sample(ThemeKind::Light, 240.0, "en").0,
+        || merge_sample(ThemeKind::Light, 240.0, "en", "Order").0,
+    ];
+    let (mut kinds, mut wrong) = (std::collections::BTreeSet::new(), Vec::new());
+    for (sample, lang) in samples.iter().flat_map(|sample| [(sample, "de"), (sample, "fr")]) {
+        let mut h = sample();
+        set_language(lang);
+        h.state_mut().state.language = lang.into();
+        h.state_mut().state.panel_width = 240.0;
+        h.set_size(egui::vec2(1400.0, 420.0));
+        h.run();
+        let elements: Vec<(archforge_mof::Uuid, Option<archforge_mof::ClassId>)> = {
+            let store = h.state().session.as_ref().unwrap().doc();
+            store.alive().filter_map(|o| Some((store.uuid(o).ok()?, store.class_of(o).ok()))).collect()
+        };
+        let select = |h: &mut Harness<'static, Shell>, ids: &[&str]| {
+            let selected = archforge_ui_egui::testing::run(h.state_mut(), "view.select", serde_json::json!({ "ids": ids })).is_ok();
+            h.run();
+            selected
+        };
+        let mut opened = std::collections::BTreeSet::new();
+        for (id, kind) in elements {
+            let id = id.to_string();
+            if !select(&mut h, &[&id]) {
+                continue;
+            }
+            kinds.insert(kind);
+            wrong.extend(out_of_reach(&mut h).into_iter().map(|cut| format!("{lang}, {kind:?}: {cut}")));
+            for add in adds(&mut h) {
+                if !opened.insert((kind, add.clone())) {
+                    continue;
+                }
+                // Selected anew, so that nothing the + before it opened is left.
+                select(&mut h, &[]);
+                select(&mut h, &[&id]);
+                let at = reached_in_properties(&mut h, &add);
+                let before = opened_something(&h, &id);
+                click(&mut h, at);
+                if before || !opened_something(&h, &id) {
+                    wrong.push(format!("{lang}, {kind:?}, {add}: opens nothing, or something was open before: {before}"));
+                }
+                wrong.extend(out_of_reach(&mut h).into_iter().map(|cut| format!("{lang}, {kind:?}, {add}: {cut}")));
+                key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+            }
+        }
+        assert!(!opened.is_empty(), "{lang}: no form of Properties opened");
+    }
+    set_language("en");
+    let relationships = [archforge_uml::GENERALIZATION, archforge_uml::DEPENDENCY, archforge_uml::INTERFACE_REALIZATION, archforge_uml::ASSOCIATION];
+    assert!(relationships.iter().chain(&[archforge_uml::STEREOTYPE]).all(|kind| kinds.contains(&Some(*kind))), "{kinds:?}");
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// A property's flags stand in two columns where each label fits its half, else one below the other,
+/// so that no label runs into the box beside it: an attribute's and an association end's, in every
+/// language and at Properties' least and usual width.
+#[test]
+fn a_property_s_flags_never_run_into_one_another() {
+    use archforge_ui_egui::i18n::{LANGUAGES, set_language};
+    let (mut attribute, made) = modifiers_sample(ThemeKind::Light);
+    edit_attribute(&mut attribute, &made["lines"]);
+    let mut stacked = Vec::new();
+    for (mut h, form) in [(attribute, "member"), (both_modifiers_open(ThemeKind::Light, &[]), "end.0")] {
+        h.ctx.set_missing_glyph_policy(egui::MissingGlyphPolicy::Tofu);
+        for (lang, width) in LANGUAGES.iter().flat_map(|l| [(l.code, 240.0), (l.code, 280.0)]) {
+            h.state_mut().state.language = lang.into();
+            h.state_mut().state.panel_width = width;
+            h.run();
+            let field = rect_of(&h, &format!("workspace.properties.{form}.default"));
+            let flags = ["static", "derived", "read-only", "ordered", "unique"].map(|f| rect_of(&h, &format!("workspace.properties.{form}.{f}")));
+            for (i, flag) in flags.iter().enumerate() {
+                assert!(field.left() <= flag.left() && flag.right() <= field.right(), "{form}, {lang}, {width}: {flag:?} under {field:?}");
+                assert!(flags[i + 1..].iter().all(|f| !f.expand(2.0).intersects(*flag)), "{form}, {lang}, {width}: {flags:?}");
+            }
+            let one_column = flags.iter().all(|f| f.left() == flags[0].left());
+            assert_eq!(flags[0].top() != flags[1].top(), one_column, "{form}, {lang}, {width}: {flags:?}");
+            if one_column {
+                stacked.push((form, lang, width as i32));
+            }
+        }
+    }
+    assert!(stacked.contains(&("member", "de", 280)), "German's Schreibgeschützt needs more than its half: {stacked:?}");
+    assert!(!stacked.iter().any(|(_, lang, width)| *lang == "en" && *width == 280), "English's labels fit their halves: {stacked:?}");
+    set_language("en");
+}
+
 /// An enumeration-typed attribute picks its default among its literals; a default its type does
 /// not read is refused under the field in the user's words, the editor kept open and nothing
 /// written; a type the kept default does not fit is refused under the type, naming it; a property
@@ -3222,9 +3473,9 @@ fn the_keyboard_stays_in_the_conversion_review_key_by_key() {
         // Escape closes the open select's menu first, then the review.
         assert_eq!(pressed(&mut h, Key::Tab, Modifiers::NONE).as_deref(), Some("kind"), "{theme:?}");
         key(&mut h, Key::Enter, Modifiers::NONE);
-        key(&mut h, Key::Escape, Modifiers::NONE);
+        key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
         assert!(h.state().panels.menu.is_none() && ids(&h).contains(&format!("{CONVERT}.kind")), "{theme:?}: the menu first");
-        key(&mut h, Key::Escape, Modifiers::NONE);
+        key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
         assert!(uml_review_closed(&h), "{theme:?}: then the review");
         assert_eq!(untouched(&h), before, "{theme:?}: nothing written");
         key(&mut h, Key::H, Modifiers::COMMAND | Modifiers::SHIFT);
