@@ -606,6 +606,18 @@ pub fn refusal_text(r: &Refusal) -> String {
         Refusal::BranchChanged => {
             fmt(&tr("This conversation could not be saved: {why}"), &[("why", &tr("the branch changed while it was on its way"))])
         }
+        Refusal::ChangedOutside => fmt(&tr("This conversation could not be saved: {why}"), &[("why", &crate::WriteError::ChangedOutside.words())]),
+    }
+}
+
+/// The words for a refused question, which stays with the person. Short beside a change from outside, as the panel
+/// may be narrow and the status bar says what to do about that.
+fn question_refused(r: &Refusal) -> String {
+    match r {
+        Refusal::ChangedOutside => {
+            tr("Not sent, because the project was changed outside Archforge. Copy your question before you close the project.")
+        }
+        r => refusal_text(r),
     }
 }
 
@@ -792,7 +804,7 @@ fn asked(shell: &mut Shell, answer: Result<Answer, Refusal>, pending: Pending, r
     let label_turn = |n: u32| fmt(&tr("Turn {n}"), &[("n", &n.to_string())]);
     match answer {
         Err(r) => {
-            shell.chat_panel.notice = Some(refusal_text(&r));
+            shell.chat_panel.notice = Some(question_refused(&r));
         }
         Ok(answer) => {
             let Some(chat) = shell.chat_panel.chat.as_mut() else { return };
@@ -1502,7 +1514,7 @@ fn answers(shell: &mut Shell) {
                 }
             }
             Ok(Ok(_)) => shell.chat_panel.notice = Some(refusal_text(&Refusal::Failed(tr("the project gave no label for the conversation")))),
-            Ok(Err(r)) => shell.chat_panel.notice = Some(refusal_text(&r)),
+            Ok(Err(r)) => shell.chat_panel.notice = Some(question_refused(&r)),
             Err(TryRecvError::Empty) => {
                 if let Some(c) = shell.chat_panel.chat.as_mut() {
                     c.step = Step::Creating(rx, pending);
@@ -1545,7 +1557,7 @@ fn answers(shell: &mut Shell) {
                 }
             }
             // The question waits in the box, as when the project refuses it.
-            Ok(Err(r)) => shell.chat_panel.notice = Some(refusal_text(&r)),
+            Ok(Err(r)) => shell.chat_panel.notice = Some(question_refused(&r)),
             Err(TryRecvError::Empty) => {
                 if let Some(c) = shell.chat_panel.chat.as_mut() {
                     c.step = Step::Keeping(rx, set, pending, rerun);

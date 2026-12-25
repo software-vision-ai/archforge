@@ -3,7 +3,8 @@
 //! back to its last save. A project whose changes could not be written offers Close without
 //! writing, which asks once more before the changes not yet written are lost (owner decision);
 //! what was written stays, unsaved, for the next opening. Quitting asks about each unsaved
-//! project in turn; Cancel stops quitting.
+//! project in turn, and about one that something else changed while an undo waits to be written;
+//! Cancel stops quitting.
 //! It also asks before current work is left while a Chat turn runs (`crate::leaving`).
 
 use egui::{Rect, Stroke, StrokeKind, pos2, vec2};
@@ -11,7 +12,7 @@ use egui::{Rect, Stroke, StrokeKind, pos2, vec2};
 use crate::home::control;
 use crate::i18n::{fmt, tr};
 use crate::ux::{self, Palette, types};
-use crate::{Shell, widgets};
+use crate::{Shell, WriteError, widgets};
 
 /// The question open over the window.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -119,7 +120,11 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
         ),
         Ask::CannotWrite { why, .. } => (
             fmt(&tr("The changes to {name} cannot be written"), &[("name", &name)]),
-            vec![why.clone(), tr("It stays open until its changes are written, or you close it without them.")],
+            if shell.services.projects.as_ref().is_some_and(|h| h.writing(ask.path()).error == Some(WriteError::ChangedOutside)) {
+                WriteError::changed_outside().to_vec()
+            } else {
+                vec![why.clone(), tr("It stays open until its changes are written, or you close it without them.")]
+            },
             vec![
                 ("close-ask.keep", tr("Keep open"), Answer::Cancel, false),
                 ("close-ask.close-anyway", tr("Close without writing"), Answer::CloseWithoutWriting, false),
@@ -127,7 +132,7 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
         ),
         Ask::ConfirmLoss { .. } => (
             fmt(&tr("Close {name} without writing?"), &[("name", &name)]),
-            vec![tr("The changes since the last write are lost.")],
+            vec![tr("Changes that are not in the project are lost.")],
             vec![
                 ("close-ask.confirm", tr("Close and lose changes"), Answer::LoseChanges, true),
                 ("close-ask.cancel", tr("Cancel"), Answer::Cancel, false),
@@ -202,15 +207,18 @@ fn body(
     buttons: &[(&str, String, Answer, bool)],
 ) -> Option<Answer> {
     let width = 460.0_f32.min(window.width() - 32.0).max(240.0);
-    let wrapped: Vec<_> = lines.iter().map(|l| ux::galley(paint, l, types::UI, p.text_secondary, Some(width - 40.0))).collect();
+    let wrapped: Vec<_> = lines.iter().map(|l| ux::galley_rows(paint, l, types::UI, p.text_secondary, Some(width - 40.0), 6)).collect();
     let text_height: f32 = wrapped.iter().map(|g| g.size().y + 6.0).sum();
-    let size = vec2(width, 120.0 + text_height);
+    // The heading holds a name of any length, so it has a second row when it needs one.
+    let heading = ux::galley_rows(paint, title, types::CARD_TITLE, p.text, Some(width - 40.0), 2);
+    let second_row = heading.size().y - ux::galley_rows(paint, title, types::CARD_TITLE, p.text, Some(width - 40.0), 1).size().y;
+    let size = vec2(width, 120.0 + second_row + text_height);
     let dialog = Rect::from_center_size(window.center(), size);
     ux::shadow(paint, dialog, 10.0, p.shadow);
     paint.rect_filled(dialog, 10.0, p.surface);
     paint.rect_stroke(dialog, 10.0, Stroke::new(1.0, p.dialog_edge), StrokeKind::Inside);
-    ux::text(paint, dialog.min + vec2(20.0, 20.0), title, types::CARD_TITLE, p.text, Some(width - 40.0));
-    let mut y = dialog.top() + 58.0;
+    paint.galley(dialog.min + vec2(20.0, 20.0), heading, p.text.into());
+    let mut y = dialog.top() + 58.0 + second_row;
     for g in wrapped {
         let h = g.size().y;
         paint.galley(pos2(dialog.left() + 20.0, y), g, p.text_secondary.into());

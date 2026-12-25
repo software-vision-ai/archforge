@@ -256,6 +256,7 @@ fn refused(e: project::Error) -> Refusal {
     match e {
         project::Error::HeldKey { name } => Refusal::HeldKey { provider: provider_of_key(&name) },
         project::Error::ChatListed { .. } => Refusal::Listed,
+        project::Error::ChangedOutside => Refusal::ChangedOutside,
         // The panel names the conversation itself: only the reason.
         project::Error::ChatNotDeleted { why, .. } | project::Error::ChatNotRestored { why, .. } => Refusal::Failed(why),
         e => Refusal::Failed(e.to_string()),
@@ -544,8 +545,18 @@ fn write_now(
     let deleted = deleted.clone();
     let created_by = projects.created_by().to_string();
     let shown = project.display().to_string();
+    let looked = projects.looker(project);
     projects.on_writer_open(project, generation, move |p| match p {
-        Ok(p) => apply(p, write, &created_by, &deleted),
+        Ok(p) => {
+            let looks = matches!(write, Write::Create { .. } | Write::Ask { .. } | Write::Rerun { .. });
+            let answer = apply(p, write, &created_by, &deleted);
+            match answer {
+                Err(Refusal::ChangedOutside) => looked(false),
+                Ok(_) if looks => looked(true),
+                _ => {}
+            }
+            answer
+        }
         Err(crate::projects::NoProject::NotOpen) => Err(Refusal::Failed(format!("{shown} is no longer open"))),
         Err(crate::projects::NoProject::OtherBranch) => Err(Refusal::BranchChanged),
     })

@@ -41,7 +41,9 @@ pub(crate) struct Switching {
 impl Shell {
     /// Goes to the branch stored as `branch` as a branch row asks to: refused by
     /// `Self::clear_to_leave` with nothing changed, asking first when the work shown is unsaved,
-    /// and otherwise switching at once. A Chat turn running asks before all of that.
+    /// and otherwise switching at once. A Chat turn running asks before all of that. While nothing is
+    /// saved, as something else changed the project, the work cannot stay on the branch, as the question
+    /// would say: the switch is tried at once, and its refusal says why.
     pub fn ask_switch_branch(&mut self, branch: String) -> Result<(), HoldRefused> {
         let after_chat = self.chat_answered;
         self.clear_to_leave(Some(Leaving::AskSwitch(branch.clone())))?;
@@ -50,7 +52,7 @@ impl Shell {
         };
         let from = host.current_branch(&path).ok_or(HoldRefused::NoProject)?;
         let confirm = Confirm { target: host.branch_shown(&branch), from: host.branch_shown(&from), branch, after_chat, failure: None };
-        if self.shown_unsaved() {
+        if self.shown_unsaved() && !self.changed_outside() {
             self.ask = Some(Ask::Switch { path, generation: self.session_generation(), confirm });
             return Ok(());
         }
@@ -93,9 +95,10 @@ pub(crate) fn keep(shell: &mut Shell) {
             return;
         }
         s.ended_on = shell.session.as_ref().map(|x| x.history());
-        // The writer could not build or write the work's rows, so it could not be kept.
-        let refused = shell.write_failed();
-        let why = shell.save_error.clone().unwrap_or_else(|| tr("The switch did not finish, so the project stayed on its branch."));
+        // The writer could not build or write the work's rows, so it could not be kept. Beside a change from
+        // outside it can: in a new branch, as the reason says.
+        let refused = shell.write_failed() && !shell.changed_outside();
+        let why = shell.failure_words().unwrap_or_else(|| tr("The switch did not finish, so the project stayed on its branch."));
         // A Save that answered marked the session saved; one that failed left it unsaved.
         let template = if refused {
             tr("{why} Your work could not be kept, so the switch was not made. You are still on {branch}.")
@@ -105,13 +108,20 @@ pub(crate) fn keep(shell: &mut Shell) {
             tr("{why} You are still on {branch} and your work is unchanged.")
         };
         shell.failures += 1;
-        s.confirm.failure = Some((refused, fmt(&apart(template, &why), &[("why", &why), ("branch", &s.confirm.from)])));
+        s.confirm.failure = Some((refused, fmt(&apart(template, &why), &[("why", &sentence(&why)), ("branch", &s.confirm.from)])));
     }
     match due(shell, &s.path, s.ended_on) {
         Due::Now => shell.ask = Some(Ask::Switch { path: s.path, generation: shell.session_generation(), confirm: s.confirm }),
         Due::Later => shell.versions.switching = Some(s),
         Due::Never => {}
     }
+}
+
+/// `why` as a sentence, for another one to follow: what the project says ends without a full stop. A reason of several
+/// lines stays as it is, as its last can be a command.
+pub(crate) fn sentence(why: &str) -> String {
+    let ended = why.trim_end_matches([')', '"', '\'', '”', '»', '」']).ends_with(['.', '!', '?', '…', '。', '！', '？']);
+    if ended || why.contains('\n') { why.to_string() } else { format!("{why}.") }
 }
 
 /// `template` with what follows `{why}` on a line of its own when `why` has several: its last can be a
@@ -125,8 +135,13 @@ pub(crate) fn apart(template: String, why: &str) -> String {
 
 /// Draws the question or the failure over the window and acts on the answer. Enter does nothing
 /// here: an answer is chosen with the pointer or by moving to its button. Escape pressed alone
-/// cancels; with a modifier it does nothing.
+/// cancels; with a modifier it does nothing. The question closes unanswered once something else has changed
+/// the project, as the work cannot stay on its branch then: the status bar says why nothing was switched.
 pub(crate) fn show(shell: &mut Shell, ui: &mut egui::Ui, confirm: Confirm) {
+    if confirm.failure.is_none() && shell.changed_outside() {
+        shell.ask = None;
+        return;
+    }
     let p = *ux::palette(ui.visuals().dark_mode);
     let window = ui.ctx().content_rect();
     let mut answer = None;

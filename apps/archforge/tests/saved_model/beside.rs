@@ -66,7 +66,7 @@ impl Beside {
 
     /// Starts a conversation called `title` on `branch`, which Archforge commits.
     fn talks(&self, branch: &str, title: &str) {
-        self.project.set_current_branch(SafeBranch::found(branch).unwrap());
+        goes_to(&self.project, SafeBranch::found(branch).unwrap());
         talk(&self.project, title);
         self.project.set_current_branch(SafeBranch::default());
     }
@@ -91,7 +91,7 @@ impl Beside {
 }
 
 /// Whoever types is known to Dolt from here on.
-fn known(env: &Env, folder: &Path) {
+pub(super) fn known(env: &Env, folder: &Path) {
     dolt(env, folder, &["config", "--global", "--add", "user.name", "Me"]);
     dolt(env, folder, &["config", "--global", "--add", "user.email", "me@example.invalid"]);
 }
@@ -103,7 +103,7 @@ pub(super) fn talk_on(project: &Project, title: &str) {
 }
 
 /// The id of the conversation called `title`, or with another `n` of something in it.
-fn id_in(title: &str, n: u8) -> Uuid {
+pub(super) fn id_in(title: &str, n: u8) -> Uuid {
     let mut id = [0; 16];
     let own = title.len().min(15);
     id[..own].copy_from_slice(&title.as_bytes()[..own]);
@@ -113,6 +113,11 @@ fn id_in(title: &str, n: u8) -> Uuid {
 
 /// Starts a conversation called `title` on the current branch, which Archforge commits.
 pub(super) fn talk(project: &Project, title: &str) {
+    talked(project, title).unwrap();
+}
+
+/// What the project answers to [`talk`].
+pub(super) fn talked(project: &Project, title: &str) -> Result<(), archforge_project::Error> {
     let chat = archforge_project::NewChat {
         id: id_in(title, 0),
         origin: title.into(),
@@ -122,16 +127,21 @@ pub(super) fn talk(project: &Project, title: &str) {
         created_by: "test".into(),
         now: timestamp(1_761_670_800),
     };
-    project.create_chat(&chat, &archforge_secrets::MemoryStore::new()).unwrap();
+    project.create_chat(&chat, &archforge_secrets::MemoryStore::new())
 }
 
 /// Asks the conversation called `title` its title. Archforge commits a question with its answer, so this
 /// is what it leaves when it ends while the answer is written.
 pub(super) fn ask(project: &Project, title: &str) {
+    asked(project, title, 1).unwrap();
+}
+
+/// What the project answers to [`ask`], for the question `n`, which is odd.
+pub(super) fn asked(project: &Project, title: &str, n: u8) -> Result<u32, archforge_project::Error> {
     let now = timestamp(1_761_670_860);
-    let turn = archforge_project::NewTurn { id: id_in(title, 1), chat: id_in(title, 0), model: "a model".into(), allow_changes: false, now };
-    let question = archforge_project::NewQuestion { id: id_in(title, 2), body: title.into(), anchors: Vec::new() };
-    project.start_turn(&turn, &question, &archforge_secrets::MemoryStore::new()).unwrap();
+    let turn = archforge_project::NewTurn { id: id_in(title, n), chat: id_in(title, 0), model: "a model".into(), allow_changes: false, now };
+    let question = archforge_project::NewQuestion { id: id_in(title, n + 1), body: title.into(), anchors: Vec::new() };
+    project.start_turn(&turn, &question, &archforge_secrets::MemoryStore::new())
 }
 
 /// The foreign keys on `branch`, each with its table.
@@ -153,10 +163,15 @@ fn wanted_keys(project: &Project, schema: &ModelSchema, branch: &str) -> usize {
 }
 
 /// Asserts that `branch` opens, with `rows` where they are given and with every foreign key.
-fn opens(project: &Project, schema: &ModelSchema, branch: &str, rows: Option<&rows::Rows>, what: &str) {
-    let read = project.check_branch(&SafeBranch::found(branch).unwrap(), schema).unwrap_or_else(|e| panic!("{what}: {branch} does not open: {e}"));
-    archforge_notations::NOTATIONS.session_from_rows(&read, ids(1 << 50)).unwrap_or_else(|e| panic!("{what}: {branch} does not open: {e}"));
-    assert!(rows.is_none_or(|rows| sorted(&read) == sorted(rows)), "{what}: {branch} has other rows");
+pub(super) fn opens(project: &Project, schema: &ModelSchema, branch: &str, rows: Option<&rows::Rows>, what: &str) {
+    let branch = SafeBranch::found(branch).unwrap();
+    let (read, taken) = project.take_branch(&branch, schema).unwrap_or_else(|e| panic!("{what}: {branch:?} does not open: {e}"));
+    if project.current_branch() == branch {
+        project.move_to_branch(branch.clone(), taken);
+    }
+    let branch = branch.stored();
+    archforge_notations::NOTATIONS.session_from_rows(&read.rows, ids(1 << 50)).unwrap_or_else(|e| panic!("{what}: {branch} does not open: {e}"));
+    assert!(rows.is_none_or(|rows| sorted(&read.rows) == sorted(rows)), "{what}: {branch} has other rows");
     assert_eq!(keys(project, branch).len(), wanted_keys(project, schema, branch), "{what}: {branch}");
 }
 
@@ -212,7 +227,7 @@ fn a_merge_of_the_model_beside_unsaved_work_is_refused_and_changes_nothing() {
     let work = x.edited(&x.first, &[typed_lone()], 1 << 43);
     let on = |name: &str, does: &dyn Fn(&Project)| {
         branch(&x.project, name, "main");
-        x.project.set_current_branch(SafeBranch::found(name).unwrap());
+        goes_to(&x.project, SafeBranch::found(name).unwrap());
         does(&x.project);
         x.project.set_current_branch(SafeBranch::default());
     };
@@ -227,7 +242,7 @@ fn a_merge_of_the_model_beside_unsaved_work_is_refused_and_changes_nothing() {
     });
     on("made", &|p| {
         p.write_model(&x.schema, &work).unwrap();
-        _ = p.create_branch_from_work(&SafeBranch::typed("from-work").unwrap(), &x.schema).unwrap();
+        _ = p.create_branch_from_work(&SafeBranch::typed("from-work").unwrap(), None, &x.schema).unwrap();
     });
     on("discarded", &|p| {
         p.write_model(&x.schema, &x.edited(&x.first, &[class(o, "Discarded")], 1 << 44)).unwrap();
@@ -265,7 +280,7 @@ fn a_merge_of_the_model_beside_unsaved_work_is_refused_and_changes_nothing() {
     });
     as_it_was(&x, "typed");
     // Discarded without new work, the merge goes through.
-    x.project.set_current_branch(SafeBranch::found("discarded").unwrap());
+    goes_to(&x.project, SafeBranch::found("discarded").unwrap());
     x.project.discard(&timestamp(1_761_671_000)).unwrap();
     x.project.set_current_branch(SafeBranch::default());
     x.project.run_on_branch("discarded", &format!("CALL DOLT_MERGE({BY}, '--no-ff', '-m', 'Merged', 'theirs-0')")).unwrap();
@@ -274,7 +289,7 @@ fn a_merge_of_the_model_beside_unsaved_work_is_refused_and_changes_nothing() {
 
     // Never saved: the other branch has the same work and saved it, without the class.
     let x = Beside::new("New", false);
-    x.project.create_branch_from_work(&SafeBranch::typed("side").unwrap(), &x.schema).unwrap();
+    x.project.create_branch_from_work(&SafeBranch::typed("side").unwrap(), None, &x.schema).unwrap();
     save(&x.project, &x.schema, "side", &x.edited(&x.first, &[("element.remove", json!({ "ids": [x.o["Lone"]] }))], 1 << 41));
     let before = state_of(&x.project, "main");
     let (x, ()) = x.closed(|types| {
@@ -327,7 +342,7 @@ fn a_merge_that_leaves_the_model_goes_through_beside_work_and_opening_puts_the_f
             x.opens(into, Some(&work), &what);
             assert_eq!(keys(&x.project, into), all_keys, "{what}: every foreign key is back");
             assert_ne!(marks(&x, into), mark, "{what}: what opening writes is new work");
-            x.project.set_current_branch(SafeBranch::found(into).unwrap());
+            goes_to(&x.project, SafeBranch::found(into).unwrap());
             assert!(x.project.has_unsaved().unwrap() && x.project.commit("Saved").unwrap() && !x.project.has_unsaved().unwrap(), "{what}");
             assert_eq!(x.project.list_chats().unwrap().len(), usize::from(*from == "talk"), "{what}: the conversation came along");
             x.project.set_current_branch(SafeBranch::default());
@@ -404,17 +419,20 @@ fn a_question_that_is_not_committed_can_stop_a_merge_until_the_project_is_opened
     save(&x.project, &x.schema, "class", &theirs);
     x.talks("talk", "Another");
     x.project.run_on_branch("empty", &format!("CALL DOLT_COMMIT({BY}, '--allow-empty', '-m', 'Nothing')")).unwrap();
+    goes_to(&x.project, SafeBranch::default());
     talk(&x.project, "A question");
     branch(&x.project, "same", "main");
     save(&x.project, &x.schema, "same", &theirs);
-    x.project.create_branch_from_work(&SafeBranch::typed("made").unwrap(), &x.schema).unwrap();
+    // Opened with the conversation there, so the branch starts with it and takes it away.
+    goes_to(&x.project, SafeBranch::default());
+    x.project.create_branch_from_work(&SafeBranch::typed("made").unwrap(), None, &x.schema).unwrap();
     save(&x.project, &x.schema, "made", &theirs);
 
     // Each merged into a branch of its own, on which the question waits.
     let into = |from: &str| format!("asked-{from}");
     let stopped = ["class", "talk", "empty", "made"];
     let on = |x: &Beside, from: &str, does: &dyn Fn(&Project)| {
-        x.project.set_current_branch(SafeBranch::found(&into(from)).unwrap());
+        goes_to(&x.project, SafeBranch::found(&into(from)).unwrap());
         does(&x.project);
         x.project.set_current_branch(SafeBranch::default());
     };
@@ -641,6 +659,7 @@ fn work_saved_on_the_command_line_after_a_merge_has_a_way_back() {
                 }
             });
             if more {
+                goes_to(&x.project, SafeBranch::default());
                 talk_on(&x.project, "On top");
             }
             // As many times as the message comes: once for each merge since.
@@ -677,6 +696,7 @@ fn work_saved_on_the_command_line_after_a_merge_has_a_way_back() {
             let talks: BTreeMap<String, u32> = x.talk_of("later").into_iter().collect();
             let on_top = more.then(|| ("On top".to_string(), 1));
             assert_eq!(talks, [("A question".to_string(), 0)].into_iter().chain(on_top).collect(), "{what}");
+            goes_to(&x.project, SafeBranch::default());
             assert!(x.project.commit("Saved in Archforge").unwrap(), "{what}: the foreign keys are saved");
         }
         let before = state_of(&x.project, "main");

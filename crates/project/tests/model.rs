@@ -330,6 +330,7 @@ fn another_branchs_version_reads_on_its_own_line() {
     let written = rows_of(s.doc(), &schema);
     let mut side = on_branch(&project, "side");
     project.set_current_branch(SafeBranch::found("side").unwrap());
+    project.prepare_model(&schema).unwrap();
     project.write_model(&schema, &written).unwrap();
     project.set_current_branch(SafeBranch::found("main").unwrap());
     let hash = commit_all(&mut side, "On side");
@@ -931,6 +932,8 @@ fn every_connection_follows_the_current_branch() {
     let reader = project.version_reader();
 
     project.set_current_branch(SafeBranch::found("other").unwrap());
+    assert!(matches!(project.write_model(&schema, &empty), Err(Error::NotTaken)), "nothing is written over a branch not read");
+    project.prepare_model(&schema).unwrap();
     project.write_model(&schema, &empty).unwrap();
     assert!(project.has_unsaved().unwrap());
     assert!(project.commit("On other").unwrap());
@@ -1022,9 +1025,11 @@ fn a_lost_reply_is_read_back_from_the_branch_the_save_started_on() {
         main.exec_drop("CALL DOLT_BRANCH(?)", (branch,)).unwrap();
         on_branch(&project, branch).query_drop("CREATE TABLE sketch_extra (id INT PRIMARY KEY)").unwrap();
     }
+    let schema = schema();
     let lost = || mysql::Error::IoError(std::io::ErrorKind::TimedOut.into());
     let found = |name: &str| SafeBranch::found(name).unwrap();
     project.set_current_branch(found("landed"));
+    project.prepare_model(&schema).unwrap();
     let landed = project
         .save_with(|c| {
             let done = c.query_drop("CALL DOLT_COMMIT('-m', 'Kept', '--author', 'T <t@t>')");
@@ -1036,6 +1041,7 @@ fn a_lost_reply_is_read_back_from_the_branch_the_save_started_on() {
     assert_eq!(landed.version, AfterFailure::Version(newest));
 
     project.set_current_branch(found("gone"));
+    project.prepare_model(&schema).unwrap();
     let unknown = project
         .save_with(|_| {
             project.set_current_branch(found("main"));
@@ -1292,6 +1298,7 @@ fn only_the_rows_that_differ_are_written_and_an_undone_edit_leaves_nothing_unsav
             .unwrap();
         }
     }
+    project.prepare_model(&schema).unwrap();
     let touched = |c: &mut mysql::Conn| {
         let mut what: Vec<String> = c.query("SELECT what FROM touched").unwrap();
         c.query_drop("DELETE FROM touched").unwrap();
@@ -1340,6 +1347,7 @@ fn only_the_rows_that_differ_are_written_and_an_undone_edit_leaves_nothing_unsav
     drop(c);
     // The same on main, where nothing watches.
     project.set_current_branch(SafeBranch::default());
+    project.prepare_model(&schema).unwrap();
     s.redo().unwrap();
     project.write_model(&schema, &rows_of(s.doc(), &schema)).unwrap();
     assert!(project.has_unsaved().unwrap());
@@ -1397,9 +1405,9 @@ fn a_project_without_what_holds_it_together_is_neither_read_nor_written() {
     let written = project.read_model(&schema).unwrap();
     let mut c = working(&project);
     c.query_drop("RENAME TABLE model_claim TO kept").unwrap();
-    for refused in [project.read_model(&schema).err(), project.write_model(&schema, &written).err()] {
-        assert!(matches!(&refused, Some(Error::Damaged { why, .. }) if why.contains("model_claim")), "{refused:?}");
-    }
+    let refused = project.read_model(&schema).err();
+    assert!(matches!(&refused, Some(Error::Damaged { why, .. }) if why.contains("model_claim")), "{refused:?}");
+    assert!(matches!(project.write_model(&schema, &written), Err(Error::ChangedOutside)));
     c.query_drop("RENAME TABLE kept TO model_claim").unwrap();
     assert_eq!(project.read_model(&schema).unwrap(), written);
     drop(c);
@@ -1488,7 +1496,7 @@ fn work_undone_after_a_save_that_failed_leaves_nothing_unsaved() {
     let edited = rows_of(model().doc(), &schema);
     run(&mut s, "sketch.package.add", json!({ "name": "sales" }));
     let more = rows_of(s.doc(), &schema);
-    let refused = |c: &mut mysql::Conn| c.query_drop("SELECT nothing FROM nowhere");
+    let refused = |c: &mut mysql::Conn| c.query_drop("SELECT nothing FROM nowhere").map(|()| String::new());
     let lost = |_: &mut mysql::Conn| Err(mysql::Error::IoError(std::io::ErrorKind::TimedOut.into()));
     // Work in tables the last version has, and work that is the first of its kind.
     for work in [&more, &edited] {
@@ -1973,6 +1981,7 @@ fn unsaved_work_has_a_mark_of_its_own_and_the_model_as_saved_has_the_versions() 
     for (branch, package) in [("theirs", "sales"), ("both", "stock")] {
         c.exec_drop("CALL DOLT_BRANCH(?)", (branch,)).unwrap();
         project.set_current_branch(SafeBranch::typed(branch).unwrap());
+        project.prepare_model(&schema).unwrap();
         let mut s = archforge_notations::fake::NOTATIONS.session_from_rows(&base, ids(if package == "sales" { 1 << 31 } else { 1 << 32 })).unwrap();
         run(&mut s, "sketch.package.add", json!({ "name": package }));
         anew(&rows_of(s.doc(), &schema), branch);
@@ -2191,6 +2200,7 @@ fn a_value_a_row_lacks_is_refused_and_never_filled_in() {
     let sound = rows_of(model().doc(), &schema);
     project.write_model(&schema, &sound).unwrap();
     working(&project).query_drop("ALTER TABLE sketch_class MODIFY COLUMN is_abstract TINYINT NOT NULL DEFAULT 0").unwrap();
+    project.prepare_model(&schema).unwrap();
     let class = schema.tables().iter().position(|t| t.name == "sketch_class").unwrap();
     let is_abstract = schema.tables()[class].columns.iter().position(|c| c.name == "is_abstract").unwrap();
     let mut lacking = sound.clone();

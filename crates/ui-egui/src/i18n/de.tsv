@@ -250,6 +250,7 @@ str		A question is at most 64 KiB; this one is {n} KiB.	Eine Frage hat höchsten
 str		This project keeps no conversations	Dieses Projekt bewahrt keine Unterhaltungen auf
 str		This question holds your saved {agent} API key, so it was neither sent nor saved.	Diese Frage enthält Ihren gespeicherten {agent}-API-Schlüssel und wurde daher weder gesendet noch gespeichert.
 str		This conversation could not be saved: {why}	Diese Unterhaltung konnte nicht gespeichert werden: {why}
+str		Not sent, because the project was changed outside Archforge. Copy your question before you close the project.	Nicht gesendet, da das Projekt außerhalb von Archforge geändert wurde. Kopieren Sie Ihre Frage, bevor Sie das Projekt schließen.
 str		the project did not answer	das Projekt hat nicht geantwortet
 str		the project gave no label for the conversation	das Projekt hat der Unterhaltung keine Bezeichnung gegeben
 str		Turn {n}	Runde {n}
@@ -356,6 +357,8 @@ plural		{n} diagram	{n} Diagramm|{n} Diagramme
 plural		{n} skill	{n} Skill|{n} Skills
 str		Not saved	Nicht gesichert
 str		Changes could not be written to the project	Änderungen konnten nicht ins Projekt geschrieben werden
+str		Archforge stopped saving, because the project was changed outside it.	Archforge speichert nicht mehr, weil das Projekt außerhalb von Archforge geändert wurde.
+str		New branch… keeps your work. To go on with the changed project, close it and open it again.	„Neuer Zweig…“ bewahrt Ihre Arbeit. Um mit dem geänderten Projekt weiterzuarbeiten, schließen Sie es und öffnen Sie es erneut.
 str		No version was made: {why}	Es wurde keine Version erstellt: {why}
 str		A version was made, even though saving reported an error: {why}	Eine Version wurde erstellt, obwohl das Speichern einen Fehler gemeldet hat: {why}
 str		Archforge can't tell whether a version was made: {why}. It is safe to save again.	Archforge kann nicht feststellen, ob eine Version erstellt wurde: {why}. Sie können gefahrlos erneut speichern.
@@ -446,13 +449,14 @@ str		New branch	Neuer Zweig
 str		A branch keeps its own versions, unsaved work and conversations.	Ein Zweig hat eigene Versionen, eigene ungespeicherte Arbeit und eigene Unterhaltungen.
 str		It starts from current work on {branch}.	Er beginnt mit der aktuellen Arbeit auf {branch}.
 str		It starts from current work on {branch}. Your unsaved changes come along, and {branch} keeps them too.	Er beginnt mit der aktuellen Arbeit auf {branch}. Ihre ungespeicherten Änderungen kommen mit, und {branch} behält sie ebenfalls.
+str		It starts from your work here in Archforge. {branch} stays as it was changed outside Archforge.	Er beginnt mit Ihrer Arbeit hier in Archforge. {branch} bleibt so, wie er außerhalb von Archforge geändert wurde.
 str		Start a branch here	Hier einen Zweig beginnen
 str		Start a branch here…	Hier einen Zweig beginnen…
 str		It starts from the version of {version}.	Er beginnt mit der Version vom {version}.
 str		Viewing ends on the new branch.	Die Ansicht endet auf dem neuen Zweig.
 str		Your unsaved changes stay on {branch}.	Ihre nicht gespeicherten Änderungen bleiben auf {branch}.
 str		That name is already in use.	Dieser Name wird bereits verwendet.
-str		The last new branch is not cleaned up yet. Opening the project again removes it.	Der letzte neue Zweig ist noch nicht bereinigt. Erneutes Öffnen des Projekts entfernt ihn.
+str		The last new branch is not cleaned up yet. Opening the project again does that.	Der letzte neue Zweig ist noch nicht bereinigt. Das geschieht beim erneuten Öffnen des Projekts.
 str		The project changed before the branch was made, so none was made.	Das Projekt hat sich geändert, bevor der Zweig erstellt wurde, daher wurde keiner erstellt.
 str		Couldn't make the branch: {why}	Der Zweig konnte nicht erstellt werden: {why}
 str		Archforge could not tell whether the branch was made. Look at Branches before trying again.	Archforge konnte nicht feststellen, ob der Zweig erstellt wurde. Sehen Sie unter „Zweige“ nach, bevor Sie es erneut versuchen.
@@ -1084,7 +1088,7 @@ str		If you don't save, the changes since the last save are lost.	Wenn Sie nicht
 str		It stays open until its changes are written, or you close it without them.	Es bleibt geöffnet, bis seine Änderungen geschrieben sind oder Sie es ohne sie schließen.
 str		Keep open	Geöffnet lassen
 str		Save the changes to {name}?	Änderungen an {name} sichern?
-str		The changes since the last write are lost.	Die Änderungen seit dem letzten Schreiben gehen verloren.
+str		Changes that are not in the project are lost.	Änderungen, die nicht im Projekt sind, gehen verloren.
 str		The changes to {name} cannot be written	Die Änderungen an {name} können nicht geschrieben werden
 # Ordnerauswahl unter Linux
 str		No folder picker could open: install xdg-desktop-portal and a backend for your desktop.	Es konnte keine Ordnerauswahl geöffnet werden: Installieren Sie xdg-desktop-portal und ein Backend für Ihren Desktop.

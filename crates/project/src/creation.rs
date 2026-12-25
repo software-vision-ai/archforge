@@ -1,7 +1,9 @@
 //! The branch creation record: a file in the project folder, beside the [`crate::MARKER`], naming
 //! the branch being made, the branch it is made from and the commit it starts at. This module
-//! writes, reads and removes such a file, sets a damaged one aside, and on opening cleans up after
-//! a creation that stopped. Only [`crate::Project::create_branch`] writes a record.
+//! writes, reads and removes such a file, sets a damaged one aside, and cleans up after a creation
+//! that failed or stopped: right after the failure, before the next branch is made, before a branch
+//! is renamed from or to the recorded name, and on opening, always by the same rule ([`recover`]).
+//! Only [`crate::Project::create_branch`] writes a record.
 //!
 //! The file is a claim, read as one. Only the exact shape, with every name passing
 //! [`SafeBranch::found`], counts as a record; anything else is damaged, and is not to be acted on.
@@ -17,7 +19,7 @@
 //! made and in which order; no test can show that a flush reached the disk, or that the disk kept
 //! it through a power cut. For that this rests on the operating system and the disk.
 //!
-//! Recovery deletes a branch only while its head is the recorded start commit. That is safe because
+//! Cleaning up deletes a branch only while its head is the recorded start commit. That is safe because
 //! a creation ends with a chat commit, always made, and only then removes the record:
 //! a finished branch is never at its start. So a record that comes back cannot cost a finished
 //! branch, which is why it does not matter that a folder flush does nothing outside Unix and a
@@ -25,12 +27,14 @@
 //! at exactly the recorded start under that name is deleted, which only a stop or someone editing
 //! the folder can produce, and this relies on Dolt keeping its commit (if the same power cut loses
 //! that, the branch really is unfinished). `DOLT_BRANCH('-D')` gives no warning about uncommitted
-//! changes (measured, Dolt 2.7.2): a dirty branch at its start is an unfinished creation, and what
-//! it holds goes with it.
+//! changes, nor that a session is on the branch (measured, Dolt 2.9.0): a dirty branch at its start
+//! is an unfinished creation, and what it holds goes with it. A branch that Dolt refused to make is
+//! another's of that name, and is never looked at: only the record goes.
 //!
 //! Records are used one at a time. Opening runs under the host's job lock, before the project joins
 //! the open ones, so no writer job can reach it, and with the server's lock on the folder held
-//! against a second Archforge. A project already open never comes this way.
+//! against a second Archforge. In an open project only the writer comes this way, one job after
+//! another.
 
 use std::fmt;
 use std::fs::{self, File, OpenOptions};
@@ -102,7 +106,7 @@ pub(crate) enum Found {
     Damaged(RecordDamage),
 }
 
-/// What opening did about a creation record.
+/// What cleaning up did about a creation record.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CreationRecovery {
     NoRecord,
@@ -119,7 +123,7 @@ pub enum CreationRecovery {
         damage: RecordDamage,
         to: PathBuf,
     },
-    /// `step` failed. The record stays, so the next opening tries again; the project still opens.
+    /// `step` failed. The record stays, so the next cleaning up tries again; the project still opens.
     Unsettled {
         step: RecoveryStep,
         why: String,
@@ -135,11 +139,11 @@ pub enum RecoveryStep {
     RemoveRecord,
 }
 
-/// The branches of the project, as recovery asks of them.
+/// The branches of the project, as cleaning up asks of them.
 pub(crate) trait BranchStore {
     /// The head of the branch of byte for byte this name; `None` if there is no such branch.
     fn head(&mut self, branch: &SafeBranch) -> Result<Option<String>, String>;
-    /// Deletes the branch.
+    /// Deletes the branch, whatever it holds.
     fn delete(&mut self, branch: &SafeBranch) -> Result<(), String>;
 }
 
@@ -160,19 +164,12 @@ fn only_the_record(record: &CreationRecord, head: Option<&str>, opening: &SafeBr
 
 /// Deletes `branch` and looks for it again, as the reply can be lost either way: only a branch
 /// seen gone counts.
-pub(crate) fn delete_seen_gone(store: &mut dyn BranchStore, branch: &SafeBranch) -> Result<(), String> {
+fn delete_seen_gone(store: &mut dyn BranchStore, branch: &SafeBranch) -> Result<(), String> {
     let deleted = store.delete(branch);
     match store.head(branch)? {
         None => Ok(()),
         Some(_) => Err(deleted.err().unwrap_or_else(|| "the branch is still there".into())),
     }
-}
-
-/// Undoes a creation that failed: the branch goes, seen gone, and only then the record, so a
-/// branch that could not be deleted keeps its record for the next opening.
-pub(crate) fn undo(folder: &Path, store: &mut dyn BranchStore, branch: &SafeBranch) -> Result<(), String> {
-    delete_seen_gone(store, branch)?;
-    remove_seen_gone(folder)
 }
 
 /// Deals with the record in `folder`, if any. After a delete the branch is looked for again, as
@@ -748,20 +745,6 @@ mod tests {
             }
             assert_eq!(folder.record().exists(), failed.is_some(), "{n}");
         }
-    }
-
-    /// A creation is undone branch first, and a branch that stays keeps its record.
-    #[test]
-    fn undoing_a_creation_removes_the_record_only_once_the_branch_is_gone() {
-        let folder = Folder::new();
-        fs::write(folder.record(), text("made", "from", HASH)).unwrap();
-        let mut store = at("made", HASH);
-        store.delete_does_nothing = true;
-        assert!(undo(&folder.0, &mut store, &branch("made")).is_err());
-        assert!(folder.record().exists());
-        store.delete_does_nothing = false;
-        undo(&folder.0, &mut store, &branch("made")).unwrap();
-        assert_eq!((read(&folder.0), store.branches.len()), (Found::None, 0));
     }
 
     /// What counts is whether the record is gone, in either order of what can fail.

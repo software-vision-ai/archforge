@@ -3,7 +3,7 @@
 //! with the same step taken on both now and then and earlier versions restored in between. Whether a
 //! merge is refused is not judged, only that both directions agree, and that a clean one keeps what
 //! every merge must ([`joined`]). The gate runs few rounds; `MERGE_ROUNDS` and `MERGE_SEED` run more
-//! of them, others.
+//! of them, others, and so does the long run.
 
 use archforge_diagram::DIAGRAM;
 use archforge_er::{ATTRIBUTE, ENTITY, RELATIONSHIP};
@@ -642,15 +642,48 @@ fn cross_again(
 /// `MERGE_SEED` and `MERGE_ROUNDS` run it with others than the gate's. No fault is known.
 #[test]
 fn branches_made_at_random_lose_nothing_in_a_clean_merge() {
-    let given = |name: &str| std::env::var(name).ok().and_then(|v| v.parse::<u64>().ok());
-    let (rounds, seed) = (given("MERGE_ROUNDS").unwrap_or(12), given("MERGE_SEED").unwrap_or(995));
+    let rounds = given("MERGE_ROUNDS").unwrap_or(12);
+    let met = merged_at_random(rounds, given("MERGE_SEED").unwrap_or(995));
+    assert!(met.clean[2] > 0 && met.refused.iter().sum::<u32>() > 0, "three in a row were clean, and some were refused");
+    assert!(met.crossed > 0, "branches merged both ways before were merged again");
+    assert!(met.clashing > 0, "some of them came from two versions that clash");
+    assert!(met.many[0] > 0, "some of them came from three versions or more");
+    if rounds >= 100 {
+        assert_eq!(met.kinds, KINDS, "every kind of step was taken");
+    }
+}
+
+/// The same with other branches each time. What a few rounds meet is up to their seed, so nothing is asked of that.
+#[test]
+#[ignore = "a long run"]
+fn long_run_branches_made_at_random() {
+    merged_at_random(given("LONG_ROUNDS").unwrap_or(40), given("LONG_SEED").unwrap_or(1028));
+}
+
+/// What the rounds of [`merged_at_random`] have met.
+struct Met {
+    /// The merges by how many clean ones came before them.
+    clean: [u32; MERGES],
+    refused: [u32; MERGES],
+    /// Those of branches merged both ways before, and those that come from two versions that clash.
+    crossed: u32,
+    clashing: u32,
+    /// Those that come from three versions or more, and how many of these were clean.
+    many: [u32; 2],
+    /// How many kinds of step there were.
+    kinds: usize,
+}
+
+/// `rounds` rounds of `seed`.
+fn merged_at_random(rounds: u64, seed: u64) -> Met {
+    println!("{rounds} rounds of seed {seed}");
     let env = Env::new("merge-random");
     let schema = schema();
     let worlds = worlds().map(|(s, o)| (rows_of(s.doc(), &schema), o));
     let project = project_of(&env, &schema, "Random", &worlds[0].0);
     for (n, (rows, _)) in worlds.iter().enumerate() {
         project.run_on_branch("main", &format!("CALL DOLT_BRANCH('world-{n}')")).unwrap();
-        project.set_current_branch(SafeBranch::typed(&format!("world-{n}")).unwrap());
+        goes_to(&project, SafeBranch::typed(&format!("world-{n}")).unwrap());
         project.write_model(&schema, rows).unwrap();
         project.commit("The world").unwrap();
         project.set_current_branch(SafeBranch::default());
@@ -784,12 +817,6 @@ fn branches_made_at_random_lose_nothing_in_a_clean_merge() {
          steps {done:?}\nkinds {:?}",
         many[0], many[1], log.kinds
     );
-    assert!(clean[2] > 0 && refused.iter().sum::<u32>() > 0, "three in a row were clean, and some were refused");
-    assert!(crossed > 0, "branches merged both ways before were merged again");
-    assert!(clashing > 0, "some of them came from two versions that clash");
-    assert!(many[0] > 0, "some of them came from three versions or more");
-    if rounds >= 100 {
-        assert_eq!(log.kinds.len(), KINDS, "every kind of step was taken: {:?}", log.kinds);
-    }
     project.close().unwrap();
+    Met { clean, refused, crossed, clashing, many, kinds: log.kinds.len() }
 }

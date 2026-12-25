@@ -116,6 +116,7 @@ D config --global --add user.name Me ; D config --global --add user.email me@exa
 
 ## Gotchas
 
-- Merge only while the project is closed: Archforge writes over a merge made while it is open.
+- Merge only while the project is closed: `dolt merge` refuses to run beside an open one. A merge that
+  gets in another way is [changed-outside.md](changed-outside.md).
 - Undo is empty after a switch or a reopening, so take the clashing change back before either.
 - A branch whose name has capitals or spaces has another name in Dolt. Use small letters here.

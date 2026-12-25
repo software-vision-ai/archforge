@@ -381,10 +381,26 @@ fn a_kept_branch_that_moved_forward_to_the_bad_merge_loses_nothing() {
 /// gate, whose seeds have all of this; `BACK_ROUNDS` and `BACK_SEED` run others.
 #[test]
 fn once_everyone_followed_the_message_every_good_version_is_on_a_branch() {
-    let given = |name: &str| std::env::var(name).ok().and_then(|v| v.parse::<u64>().ok());
     let seeds = given("BACK_ROUNDS").map_or(vec![1, 3], |rounds| (0..rounds).map(|n| given("BACK_SEED").unwrap_or(0) + n).collect());
+    let [several, inside, lost_without] = everyone_follows(&seeds);
+    assert!(several > 0 && inside > 0, "{several} {inside}");
+    assert!(lost_without > 0, "nothing is lost without the branches the message has made");
+}
+
+/// The same with other merges each time. What a few rounds meet is up to their seeds, so nothing is asked of that.
+#[test]
+#[ignore = "a long run"]
+fn long_run_once_everyone_followed() {
+    let (first, rounds) = (given("LONG_SEED").unwrap_or(1028), given("LONG_ROUNDS").unwrap_or(30));
+    everyone_follows(&(first..first + rounds).collect::<Vec<_>>());
+}
+
+/// One round for each of `seeds`. Gives how many branches had several bad merges, how many had one inside another,
+/// and how many rounds lost a version without the branches the message has made first.
+fn everyone_follows(seeds: &[u64]) -> [usize; 3] {
     let (mut lost_without, mut several, mut inside, mut most) = (0, 0, 0, 0);
-    for &seed in &seeds {
+    for &seed in seeds {
+        println!("seed {seed}");
         for whole in [true, false] {
             let x = Crossed::new(&format!("Random {seed} {whole}"));
             let mut state = 0x9e37_79b9_7f4a_7c15_u64.wrapping_mul(seed + 1) | 1;
@@ -463,9 +479,8 @@ fn once_everyone_followed_the_message_every_good_version_is_on_a_branch() {
             x.project.close().unwrap();
         }
     }
-    println!("seeds {seeds:?}: {several} branches with several bad merges, {inside} with one inside another, at most {most} other versions named");
-    assert!(several > 0 && inside > 0, "{several} {inside}");
-    assert!(lost_without > 0, "nothing is lost without the branches the message has made");
+    println!("{several} branches with several bad merges, {inside} with one inside another, at most {most} other versions named");
+    [several, inside, lost_without]
 }
 
 /// A branch with five bad merges on it: the message names each of the versions they brought in.
@@ -553,6 +568,8 @@ fn the_commands_typed_as_they_stand_take_the_merge_back() {
 pub(super) struct Manual {
     pub(super) merge: Vec<String>,
     pub(super) abort: Vec<String>,
+    /// What brings the work kept in the branch `my-work` to `main`, which was changed while it was open.
+    pub(super) both: Vec<String>,
     /// What gives a person's own table another name.
     rename: Vec<String>,
     /// What keeps all that stands on a branch: a version of the unsaved work, and a branch.
@@ -579,9 +596,10 @@ pub(super) fn of_the_manual() -> Manual {
         parts.flat_map(|(n, part)| if n % 2 == 1 { vec![part.to_string()] } else { part.split_whitespace().map(String::from).collect() }).collect()
     };
     let all: Vec<Vec<String>> = commands.map(words).collect();
-    let [merge, abort, rename, commit, later, version, older, work, commit_first, later_first, last_merge, reset]: [Vec<String>; 12] =
+    let [merge, abort, both, rename, commit, later, version, older, work, commit_first, later_first, last_merge, reset]: [Vec<String>; 13] =
         all.try_into().unwrap();
-    Manual { merge, abort, rename, keep: [commit, later], diffs: [version, work], older, keep_first: [commit_first, later_first], last_merge, reset }
+    let (keep, keep_first) = ([commit, later], [commit_first, later_first]);
+    Manual { merge, abort, both, rename, keep, diffs: [version, work], older, keep_first, last_merge, reset }
 }
 
 /// The command `words` with `version` in place of the one the manual has as an example.
@@ -658,7 +676,7 @@ impl Terminal<'_> {
     /// Makes `edit` on `branch` in Archforge and leaves it unsaved.
     fn works(&self, p: &Project, branch: &str, edit: Edit, from: u64) {
         let rows = edited(self.schema, &rows_on(p, self.schema, branch), &[edit], from);
-        p.set_current_branch(SafeBranch::found(branch).unwrap());
+        goes_to(p, SafeBranch::found(branch).unwrap());
         p.write_model(self.schema, &rows).unwrap();
         assert!(p.has_unsaved().unwrap());
         p.set_current_branch(SafeBranch::default());
@@ -727,7 +745,10 @@ fn a_merge_as_the_manual_has_it_leaves_unsaved_work_where_it_is() {
         assert_eq!(ALL.map(|branch| t.state(branch)), before, "on {on}: nothing is merged");
         assert_eq!(t.opening(), "", "on {on}");
 
-        t.in_archforge(|p| assert!(p.commit("Saved in Archforge").unwrap()));
+        t.in_archforge(|p| {
+            p.prepare_model(t.schema).unwrap();
+            assert!(p.commit("Saved in Archforge").unwrap());
+        });
         t.goes(&manual.merge);
         assert_eq!([t.state(ALL[1]), t.state(ALL[2])], before[1..], "on {on}: the other branches");
         let classes = t.asks("main", "SELECT name FROM uml_class AS OF 'HEAD' WHERE name IN ('Ours', 'Theirs') ORDER BY name");
@@ -744,6 +765,7 @@ fn a_merge_as_the_manual_has_it_leaves_unsaved_work_where_it_is() {
 fn a_merge_given_up_as_the_manual_has_it_leaves_every_branch_as_it_was() {
     let manual = of_the_manual();
     let made = |x: &Crossed| {
+        goes_to(&x.project, SafeBranch::default());
         talk(&x.project, "A question");
         x.branch("contact-details", "main");
         for (branch, name) in [("contact-details", "Theirs"), ("main", "Ours")] {
@@ -751,7 +773,10 @@ fn a_merge_given_up_as_the_manual_has_it_leaves_every_branch_as_it_was() {
         }
     };
     in_a_terminal("Conflict", made, &ALL[1..], |t, on, _| {
-        t.in_archforge(|p| ask(p, "A question"));
+        t.in_archforge(|p| {
+            goes_to(p, SafeBranch::default());
+            ask(p, "A question");
+        });
         let before = ALL.map(|branch| t.state(branch));
         assert!(before[0].contains("chat"), "{}", before[0]);
         let (well, said) = t.types(&manual.merge);
@@ -816,7 +841,10 @@ fn what_the_message_names_can_be_read_on_later_as_the_manual_says() {
             assert!(p.commit("Saved after it").unwrap());
         });
         let after = t.asks("main", "SELECT HASHOF('HEAD')");
-        t.in_archforge(|p| talk_on(p, "My question"));
+        t.in_archforge(|p| {
+            goes_to(p, SafeBranch::default());
+            talk_on(p, "My question");
+        });
         let on_top = t.asks("contact-details", "SELECT HASHOF('HEAD')");
 
         let said = t.opening();

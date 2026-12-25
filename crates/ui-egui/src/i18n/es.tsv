@@ -250,6 +250,7 @@ str		A question is at most 64 KiB; this one is {n} KiB.	Una pregunta tiene como 
 str		This project keeps no conversations	Este proyecto no guarda conversaciones
 str		This question holds your saved {agent} API key, so it was neither sent nor saved.	Esta pregunta contiene tu clave de API de {agent} guardada, así que no se ha enviado ni guardado.
 str		This conversation could not be saved: {why}	No se ha podido guardar esta conversación: {why}
+str		Not sent, because the project was changed outside Archforge. Copy your question before you close the project.	No se ha enviado, porque el proyecto se modificó fuera de Archforge. Copia tu pregunta antes de cerrar el proyecto.
 str		the project did not answer	el proyecto no ha respondido
 str		the project gave no label for the conversation	el proyecto no ha dado una etiqueta a la conversación
 str		Turn {n}	Turno {n}
@@ -356,6 +357,8 @@ plural		{n} diagram	{n} diagrama|{n} diagramas
 plural		{n} skill	{n} habilidad|{n} habilidades
 str		Not saved	No guardado
 str		Changes could not be written to the project	No se pudieron escribir los cambios en el proyecto
+str		Archforge stopped saving, because the project was changed outside it.	Archforge dejó de guardar porque el proyecto se modificó fuera de Archforge.
+str		New branch… keeps your work. To go on with the changed project, close it and open it again.	«Nueva rama…» conserva tu trabajo. Para seguir con el proyecto modificado, ciérralo y vuelve a abrirlo.
 str		No version was made: {why}	No se ha creado ninguna versión: {why}
 str		A version was made, even though saving reported an error: {why}	Se ha creado una versión, aunque el guardado ha informado de un error: {why}
 str		Archforge can't tell whether a version was made: {why}. It is safe to save again.	Archforge no puede saber si se ha creado una versión: {why}. Puedes volver a guardar sin riesgo.
@@ -446,13 +449,14 @@ str		New branch	Nueva rama
 str		A branch keeps its own versions, unsaved work and conversations.	Una rama tiene sus propias versiones, su trabajo sin guardar y sus conversaciones.
 str		It starts from current work on {branch}.	Parte del trabajo actual en {branch}.
 str		It starts from current work on {branch}. Your unsaved changes come along, and {branch} keeps them too.	Parte del trabajo actual en {branch}. Tus cambios sin guardar vienen con ella, y {branch} también los conserva.
+str		It starts from your work here in Archforge. {branch} stays as it was changed outside Archforge.	Parte de tu trabajo aquí en Archforge. {branch} se queda como se modificó fuera de Archforge.
 str		Start a branch here	Iniciar una rama aquí
 str		Start a branch here…	Iniciar una rama aquí…
 str		It starts from the version of {version}.	Parte de la versión del {version}.
 str		Viewing ends on the new branch.	La vista termina en la nueva rama.
 str		Your unsaved changes stay on {branch}.	Tus cambios sin guardar se quedan en {branch}.
 str		That name is already in use.	Ese nombre ya está en uso.
-str		The last new branch is not cleaned up yet. Opening the project again removes it.	La última rama nueva aún no se ha limpiado. Al abrir el proyecto de nuevo se elimina.
+str		The last new branch is not cleaned up yet. Opening the project again does that.	La última rama nueva aún no se ha limpiado. Al abrir el proyecto de nuevo se limpia.
 str		The project changed before the branch was made, so none was made.	El proyecto cambió antes de crear la rama, así que no se creó ninguna.
 str		Couldn't make the branch: {why}	No se pudo crear la rama: {why}
 str		Archforge could not tell whether the branch was made. Look at Branches before trying again.	Archforge no pudo saber si se creó la rama. Mira en Ramas antes de volver a intentarlo.
@@ -1084,7 +1088,7 @@ str		If you don't save, the changes since the last save are lost.	Si no guarda, 
 str		It stays open until its changes are written, or you close it without them.	Sigue abierto hasta que se escriban sus cambios o lo cierre sin ellos.
 str		Keep open	Mantener abierto
 str		Save the changes to {name}?	¿Guardar los cambios en {name}?
-str		The changes since the last write are lost.	Se pierden los cambios desde la última escritura.
+str		Changes that are not in the project are lost.	Se pierden los cambios que no están en el proyecto.
 str		The changes to {name} cannot be written	No se pueden escribir los cambios en {name}
 # Selector de carpetas en Linux
 str		No folder picker could open: install xdg-desktop-portal and a backend for your desktop.	No se pudo abrir ningún selector de carpetas: instale xdg-desktop-portal y un backend para su escritorio.

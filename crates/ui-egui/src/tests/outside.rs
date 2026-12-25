@@ -1,0 +1,871 @@
+//! What the window says and offers once something other than Archforge changed the project (AR-1028).
+
+use std::sync::atomic::Ordering::SeqCst;
+
+use super::*;
+use crate::close_ask::Ask;
+
+const STOPPED: &str = "Archforge stopped saving, because the project was changed outside it.";
+const NEXT: &str = "New branch… keeps your work. To go on with the changed project, close it and open it again.";
+const NOT_SENT: &str = "Not sent, because the project was changed outside Archforge. Copy your question before you close the project.";
+const CLOSE: &str = "workspace.header.project.0.close";
+
+/// A project with unsaved work on screen, which the host cannot write as the project was changed outside.
+fn changed(theme: ThemeKind) -> (Harness<'static, Shell>, std::sync::Arc<SavingHost>) {
+    let (mut h, host, _) = work_and_earlier();
+    h.state_mut().state.theme = theme;
+    *host.branch_now.lock().unwrap() = Some("main".into());
+    host.outside.store(true, SeqCst);
+    h.run_steps(2);
+    (h, host)
+}
+
+/// Why the project is not saved, as an agent is told.
+fn told(h: &mut Harness<'static, Shell>) -> serde_json::Value {
+    let (reply, _answer) = std::sync::mpsc::channel();
+    let request = crate::control::ControlRequest {
+        method: "document.inspect".into(),
+        params: serde_json::json!({}),
+        origin: None,
+        conversation: None,
+        reply,
+        state: Default::default(),
+        read_only: true,
+        live: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)),
+        generation: h.state().session_generation(),
+    };
+    crate::control::answer_request(h.state_mut(), &request).unwrap()["save_error"].take()
+}
+
+fn says(h: &Harness<'static, Shell>, words: &str) -> bool {
+    painted(h).iter().any(|t| t == words)
+}
+
+/// `words` stand whole on more than one row, as in a dialog narrower than they are.
+fn whole_in_rows(h: &Harness<'static, Shell>, words: &str) -> bool {
+    h.output()
+        .shapes
+        .iter()
+        .any(|c| matches!(&c.shape, egui::Shape::Text(t) if t.galley.text() == words && !t.galley.elided && t.galley.rows.len() > 1))
+}
+
+/// Chat asks nothing beside a change from outside, neither first nor later nor again. The question stays in its
+/// field, or its bubble, and the panel says why and to copy it. It goes once the change is taken back.
+#[test]
+fn a_question_beside_a_change_from_outside_stays_in_its_field() {
+    use crate::chat::{ChatEvent, FailureKind, TurnEnd};
+    let why = NOT_SENT;
+    in_both_appearances(|theme| {
+        let (mut h, rig) = chat_harness(theme, true);
+        let changed = |yes: bool| rig.store.outside.store(yes, SeqCst);
+        for (sent, question) in ["Which classes have no description yet?", "How many are there?"].into_iter().enumerate() {
+            changed(true);
+            ask_in_chat(&mut h, question);
+            assert_eq!(h.state().chat_panel.draft, question, "{theme:?}: it stays");
+            assert!(painted_has(&h, why), "{theme:?}: {:?}", painted(&h));
+            assert_eq!(chat_calls(&rig).1, sent, "{theme:?}: nothing reached the agent");
+            changed(false);
+            h.state_mut().chat_panel.draft.clear();
+            ask_in_chat(&mut h, question);
+            assert!(h.state().chat_panel.draft.is_empty() && !painted_has(&h, why), "{theme:?}: {:?}", painted(&h));
+            let last = question.starts_with("How");
+            let end = if last { failed_turn(FailureKind::Other) } else { ChatEvent::TurnEnded(TurnEnd::Completed) };
+            chat_event(&mut h, &rig, end);
+        }
+        changed(true);
+        let calls = chat_calls(&rig);
+        click_id(&mut h, "workspace.chat.turn.2.retry");
+        h.run();
+        assert!(painted_has(&h, why), "{theme:?}: {:?}", painted(&h));
+        assert_eq!((chat_calls(&rig), painted_times(&h, "How many are there?")), (calls, 1), "{theme:?}: it stays in its bubble");
+        changed(false);
+        click_id(&mut h, "workspace.chat.turn.2.retry");
+        h.run();
+        assert!(!painted_has(&h, why) && chat_calls(&rig).1 == calls.1 + 1, "{theme:?}: {:?}", painted(&h));
+    });
+}
+
+/// Why a question was not sent stands whole in the panel at its narrowest, in every language.
+#[test]
+fn why_a_question_was_not_sent_stands_whole_in_the_narrowest_panel() {
+    const ROOM: f32 = 208.0;
+    for language in crate::i18n::LANGUAGES {
+        crate::i18n::set_language(language.code);
+        let why = crate::i18n::tr(NOT_SENT);
+        assert!(language.code == "en" || why != NOT_SENT, "{}", language.code);
+        if ["ja", "zh-Hans"].contains(&language.code) {
+            // No face here draws them: each of their signs is as wide as the type is high.
+            let wide: f32 = why.chars().map(|c| if c.is_ascii() { 0.6 } else { 1.0 }).sum();
+            let rows = wide * crate::ux::types::SMALL.size / ROOM;
+            assert!(rows <= 3.7, "{}: {rows} rows", language.code);
+            continue;
+        }
+        let (mut h, rig) = chat_harness(ThemeKind::Light, true);
+        h.state_mut().state.language = language.code.into();
+        h.state_mut().state.panel_width = 0.0;
+        rig.store.outside.store(true, SeqCst);
+        h.run();
+        ask_in_chat(&mut h, "How many are there?");
+        let shown = h.output().shapes.iter().find_map(|c| match &c.shape {
+            egui::Shape::Text(t) if t.galley.text() == why => Some((t.galley.clone(), t.pos)),
+            _ => None,
+        });
+        let (galley, at) = shown.unwrap_or_else(|| panic!("{}: {:?}", language.code, painted(&h)));
+        assert!(!galley.elided && (2..=4).contains(&galley.rows.len()), "{}: {} rows", language.code, galley.rows.len());
+        // The switch below ends where the panel's column does.
+        let width = rect_of(&h, "workspace.chat.allow-changes").right() - at.x;
+        assert!(galley.size().x <= width && width <= ROOM, "{}: {:?} in {width}", language.code, galley.size());
+    }
+}
+
+/// Both lines stand in the status bar for as long as the host says so, whatever else is said there, and no
+/// longer. A save that finds the change leaves the work unsaved, and an agent that asked for it is told why.
+#[test]
+fn the_status_bar_says_that_the_project_was_changed_outside() {
+    in_both_appearances(|theme| {
+        let (mut h, host) = changed(theme);
+        assert!(says(&h, STOPPED) && says(&h, NEXT), "{theme:?}: {:?}", painted(&h));
+        host.outside.store(false, SeqCst);
+        h.run_steps(2);
+        assert!(!says(&h, STOPPED) && !says(&h, NEXT) && painted(&h).iter().any(|t| t.starts_with("Unsaved changes")), "{theme:?}: taken back");
+        h.state_mut().save();
+        host.outside.store(true, SeqCst);
+        host.saves.lock().unwrap().pop().unwrap().send(Err(crate::SaveError::ChangedOutside)).unwrap();
+        h.run_steps(2);
+        assert!(says(&h, STOPPED) && says(&h, NEXT) && !says(&h, "Not saved") && dirty(&h), "{theme:?}: {:?}", painted(&h));
+        let ticket = h.state().save_ticket;
+        assert_eq!(h.state().save_state(ticket), crate::SaveState::Failed(format!("{STOPPED} {NEXT}")), "{theme:?}");
+        assert_eq!(told(&mut h), format!("{STOPPED} {NEXT}"), "{theme:?}");
+        host.outside.store(false, SeqCst);
+        h.run_steps(2);
+        assert!(!says(&h, "Not saved"), "{theme:?}: nothing of it is left behind");
+        assert!(told(&mut h).is_null(), "{theme:?}");
+        // An older reason stands behind it for an agent too, and comes back after it.
+        h.state_mut().save_error = Some("the disk is full".into());
+        assert_eq!(told(&mut h), "the disk is full", "{theme:?}");
+        host.outside.store(true, SeqCst);
+        assert_eq!(told(&mut h), format!("{STOPPED} {NEXT}"), "{theme:?}");
+    });
+}
+
+/// Without room for both lines they show whole on a card. Closed, it stays away, and the bar goes on saying it.
+/// A later change from outside is news again.
+#[test]
+fn a_narrow_window_says_it_whole_on_a_card() {
+    in_both_appearances(|theme| {
+        let (mut h, host) = changed(theme);
+        h.set_size(egui::vec2(900.0, 700.0));
+        h.run_steps(3);
+        let whole = format!("{STOPPED} {NEXT}");
+        assert!(says(&h, &whole), "{theme:?}: {:?}", painted(&h));
+        click_id(&mut h, "workspace.notice.close");
+        h.run_steps(2);
+        assert!(!says(&h, &whole) && says(&h, STOPPED), "{theme:?}: {:?}", painted(&h));
+        host.outside.store(false, SeqCst);
+        h.run_steps(2);
+        assert!(!says(&h, &whole) && !says(&h, STOPPED), "{theme:?}: {:?}", painted(&h));
+        host.outside.store(true, SeqCst);
+        h.run_steps(3);
+        assert!(says(&h, &whole), "{theme:?}: {:?}", painted(&h));
+    });
+}
+
+/// The heading of a closing's question has a second row for a project's name that needs it, and what stands below
+/// moves down by it.
+#[test]
+fn a_long_name_shows_whole_in_the_heading_of_a_closing() {
+    let place = |h: &Harness<'static, Shell>, starts: &str| {
+        let mut texts = h.output().shapes.iter().filter_map(|c| match &c.shape {
+            egui::Shape::Text(t) if t.galley.text().starts_with(starts) => Some((egui::Rect::from_min_size(t.pos, t.galley.size()), t.galley.elided)),
+            _ => None,
+        });
+        texts.next_back().unwrap_or_else(|| panic!("{starts:?} is not there"))
+    };
+    in_both_appearances(|theme| {
+        let (mut h, _host) = changed(theme);
+        let below = |h: &Harness<'static, Shell>| place(h, STOPPED).0.top() - place(h, "The changes to").0.bottom();
+        h.state_mut().tabs[0].name = "Shop".into();
+        h.run_steps(2);
+        click_id(&mut h, CLOSE);
+        h.run_steps(2);
+        let (one_row, apart) = (place(&h, "The changes to").0, below(&h));
+        h.state_mut().tabs[0].name = "Commerce platform".into();
+        h.run_steps(2);
+        let (heading, cut) = place(&h, "The changes to");
+        assert!(!cut && heading.height() > one_row.height() * 1.5, "{theme:?}: {heading:?}, one row {one_row:?}");
+        assert!((below(&h) - apart).abs() < 2.0, "{theme:?}: {} below it, {apart} with one row", below(&h));
+        assert!(place(&h, NEXT).0.bottom() < rect_of(&h, "close-ask.keep").top(), "{theme:?}: the buttons stand below the text");
+    });
+}
+
+/// A save that failed for any other reason says Not saved, and why, to a person and to an agent.
+#[test]
+fn a_save_that_fails_for_another_reason_says_not_saved() {
+    in_both_appearances(|theme| {
+        let (mut h, host) = changed(theme);
+        host.outside.store(false, SeqCst);
+        h.state_mut().save();
+        host.saves.lock().unwrap().pop().unwrap().send(Err(crate::SaveError::Failed("The disk is full.".into()))).unwrap();
+        h.run_steps(3);
+        assert!(says(&h, "Not saved") && says(&h, "The disk is full.") && dirty(&h), "{theme:?}: {:?}", painted(&h));
+        assert_eq!(told(&mut h), "The disk is full.", "{theme:?}");
+    });
+}
+
+/// Saving and not saving would both be refused, so a closing offers neither: the project stays open or closes
+/// without writing. So does a quit, and a closing during which the change is found, by its save or by Don't save.
+#[test]
+fn a_closing_offers_to_close_without_writing() {
+    let asked = |h: &Harness<'static, Shell>, what: &str| {
+        assert!(matches!(h.state().ask, Some(Ask::CannotWrite { .. })), "{what}: {:?}", h.state().ask);
+        assert_eq!(painted_times(h, NEXT), 2, "{what}: in the bar and in the question");
+        for line in [STOPPED, NEXT] {
+            assert!(whole_in_rows(h, line), "{what}: {line:?} is cut in the question");
+        }
+        assert!(!painted(h).iter().any(|t| t.starts_with("It stays open until")), "{what}");
+    };
+    in_both_appearances(|theme| {
+        let (mut h, host) = changed(theme);
+        click_id(&mut h, CLOSE);
+        h.run_steps(2);
+        asked(&h, "a closing");
+        click_id(&mut h, "close-ask.keep");
+        h.run_steps(2);
+        h.state_mut().request_quit();
+        h.run_steps(2);
+        asked(&h, "a quit");
+        click_id(&mut h, "close-ask.close-anyway");
+        h.run_steps(2);
+        click_id(&mut h, "close-ask.confirm");
+        h.run_steps(2);
+        assert_eq!(host.unwritten.lock().unwrap().len(), 1, "{theme:?}");
+        assert!(host.discarded.lock().unwrap().is_empty() && host.saves.lock().unwrap().is_empty(), "{theme:?}");
+        host.closings.lock().unwrap().pop().unwrap().send(Ok(())).unwrap();
+        h.run_steps(3);
+        assert!(h.state().quit_confirmed(), "{theme:?}: it was the last one");
+
+        // An undo back to the last save leaves nothing unsaved, but the project is without it for as long as it
+        // waits, so a quit asks about it as a closing does.
+        let (mut h, host) = changed(theme);
+        h.state_mut().session.as_mut().unwrap().undo().unwrap();
+        host.waits.store(true, SeqCst);
+        h.run_steps(2);
+        assert!(!h.state().tab_unsaved(0), "{theme:?}");
+        click_id(&mut h, CLOSE);
+        h.run_steps(2);
+        asked(&h, "a closing after an undo");
+        click_id(&mut h, "close-ask.keep");
+        h.run_steps(2);
+        h.state_mut().request_quit();
+        h.run_steps(3);
+        asked(&h, "a quit after an undo");
+        assert!(!h.state().quit_confirmed(), "{theme:?}");
+        click_id(&mut h, "close-ask.keep");
+        host.waits.store(false, SeqCst);
+        h.run_steps(2);
+        h.state_mut().request_quit();
+        h.run_steps(3);
+        assert!(h.state().ask.is_none() && h.state().quit_confirmed(), "{theme:?}: with nothing waiting it asks nothing");
+        // So do both after a hold that failed, in place of only saying that.
+        for leave in [Shell::request_quit, |s: &mut Shell| s.close_tab(0)] {
+            let (mut h, host) = changed(theme);
+            h.state_mut().session.as_mut().unwrap().undo().unwrap();
+            host.waits.store(true, SeqCst);
+            h.run_steps(2);
+            through_hold(&mut h, &host, leave, Shell::fail_hold);
+            asked(&h, "after a failed hold");
+        }
+
+        for (answer, what) in [("close-ask.save", "its save"), ("close-ask.discard", "Don't save")] {
+            let (mut h, host) = changed(theme);
+            host.outside.store(false, SeqCst);
+            click_id(&mut h, CLOSE);
+            h.run_steps(2);
+            assert!(matches!(h.state().ask, Some(Ask::Unsaved { .. })), "{theme:?}: nothing has looked yet");
+            click_id(&mut h, answer);
+            h.run_steps(2);
+            host.outside.store(true, SeqCst);
+            match host.saves.lock().unwrap().pop() {
+                Some(save) => save.send(Err(crate::SaveError::ChangedOutside)).unwrap(),
+                None => host.closings.lock().unwrap().pop().unwrap().send(Err("why, in the host's words".into())).unwrap(),
+            }
+            h.run_steps(3);
+            if what == "Don't save" {
+                assert!(h.state().close_error().is_none() && says(&h, STOPPED) && dirty(&h), "{theme:?}: it stays, and the bar says why");
+                click_id(&mut h, CLOSE);
+                h.run_steps(2);
+            }
+            asked(&h, what);
+        }
+    });
+}
+
+/// New branch… says that the branch left stays as it was changed. The work is handed over once more, though the
+/// host had it before, so that the new branch gets it; also while a version is in view.
+#[test]
+fn new_branch_hands_the_work_over_once_more() {
+    in_both_appearances(|theme| {
+        for viewing in [false, true] {
+            let (mut h, host) = changed(theme);
+            let work = rows_now(&h);
+            if viewing {
+                start_viewing(&mut h, "c1");
+                answer_read(&mut h, &host, Ok(rows_now(&saving_harness(Some(commerce()), None).0)));
+                assert_eq!(h.state().viewing(), Some("c1"));
+            }
+            let handed = host.written.lock().unwrap().len();
+            crate::branch_ask::open(h.state_mut());
+            h.run_steps(2);
+            let starts = "It starts from your work here in Archforge. main stays as it was changed outside Archforge.";
+            assert!(painted_has(&h, starts) && !painted_has(&h, "keeps them too"), "{theme:?}: {:?}", painted(&h));
+            h.event(egui::Event::Text("Mine".into()));
+            h.run_steps(2);
+            assert_eq!(branches::create(&mut h, &host), 1, "{theme:?}");
+            let written = host.written.lock().unwrap();
+            assert_eq!(written.len(), handed + 1, "{theme:?}, viewing {viewing}");
+            assert!(written.last().unwrap().1 == *work, "{theme:?}, viewing {viewing}: the work");
+            drop(written);
+            host.branch_makes.lock().unwrap().pop().unwrap().1.send(Ok(())).unwrap();
+            h.run_steps(6);
+            assert_eq!(host.switches.lock().unwrap().len(), 1, "{theme:?}, viewing {viewing}: it goes there");
+            // As every way out does; the host finds it on the new branch.
+            assert_eq!(host.written.lock().unwrap().len(), handed + 2, "{theme:?}, viewing {viewing}");
+        }
+    });
+}
+
+/// Work of which nothing is unsaved is not handed over for New branch…, as the host would keep it waiting then, also
+/// where the branch is not reached. It goes along with the creation: the work, not a version in view, and as a save
+/// under way left it.
+#[test]
+fn new_branch_takes_saved_work_along_and_hands_none_over() {
+    in_both_appearances(|theme| {
+        for (viewing, saving) in [(false, false), (true, false), (false, true)] {
+            let what = format!("{theme:?}, viewing {viewing}, saving {saving}");
+            let (mut h, host) = changed(theme);
+            let work = rows_now(&h);
+            h.state_mut().save();
+            let answer = |h: &mut Harness<'static, Shell>| {
+                host.saves.lock().unwrap().remove(0).send(Ok(true)).unwrap();
+                h.run_steps(4);
+            };
+            if !saving {
+                answer(&mut h);
+            }
+            if viewing {
+                start_viewing(&mut h, "c1");
+                answer_read(&mut h, &host, Ok(rows_now(&saving_harness(Some(commerce()), None).0)));
+            }
+            let before = handed(&host).0;
+            crate::branch_ask::open(h.state_mut());
+            h.run_steps(2);
+            h.event(egui::Event::Text("Mine".into()));
+            h.run_steps(2);
+            assert_eq!(branches::create(&mut h, &host), usize::from(!saving), "{what}");
+            if saving {
+                answer(&mut h);
+            }
+            assert!(*host.branch_saved.lock().unwrap() == [(*work).clone()], "{what}: the work goes along");
+            assert_eq!((handed(&host).0, dirty(&h)), (before, false), "{what}");
+            host.branch_makes.lock().unwrap().pop().unwrap().1.send(Ok(())).unwrap();
+            h.run_steps(6);
+            assert_eq!((handed(&host).0, host.switches.lock().unwrap().len()), (before, 1), "{what}: it goes there");
+        }
+    });
+}
+
+/// A branch that waits for a save is made also when the project closes after that save, which it asks for before the
+/// closing. It is made as well when the project stays open: the closing asks again, as the save took not all of the
+/// work, or it goes no further, as the save failed.
+#[test]
+fn new_branch_is_made_in_a_project_that_closes_once_it_is_saved() {
+    in_both_appearances(|theme| {
+        for (later, saved) in [(false, true), (true, true), (false, false)] {
+            let what = format!("{theme:?}, an edit after the save began: {later}, saved: {saved}");
+            let (mut h, host) = changed(theme);
+            host.outside.store(false, SeqCst);
+            h.state_mut().save();
+            if later {
+                add_schema(&mut h, "later");
+            }
+            click_id(&mut h, CLOSE);
+            h.run_steps(2);
+            click_id(&mut h, "close-ask.save");
+            h.run_steps(2);
+            crate::branch_ask::open(h.state_mut());
+            h.run_steps(2);
+            h.event(egui::Event::Text("Mine".into()));
+            h.run_steps(2);
+            assert_eq!(branches::create(&mut h, &host), 0, "{what}: the save comes first");
+            let answer = if saved { Ok(true) } else { Err(crate::SaveError::Failed("The server is gone.".into())) };
+            host.saves.lock().unwrap().remove(0).send(answer).unwrap();
+            h.run_steps(4);
+            assert_eq!(host.branch_makes.lock().unwrap().len(), 1, "{what}");
+            assert_eq!(host.closed.lock().unwrap().len(), usize::from(saved && !later), "{what}");
+        }
+    });
+}
+
+/// Whatever a closing that did not go through has done with the work, the host has it again after it, and an
+/// ordinary save is asked for it. The reason the project stays open for is said until the next change.
+#[test]
+fn a_closing_that_does_not_go_through_hands_the_work_over_again() {
+    in_both_appearances(|theme| {
+        for buttons in [["close-ask.discard"].as_slice(), &["close-ask.close-anyway", "close-ask.confirm"], &[]] {
+            let (mut h, host, _) = work_and_earlier();
+            h.state_mut().state.theme = theme;
+            h.run_steps(2);
+            let (work, handed) = (rows_now(&h), host.written.lock().unwrap().len());
+            match buttons {
+                ["close-ask.discard"] => click_id(&mut h, CLOSE),
+                [] => h.state_mut().close_tab_now(0),
+                _ => h.state_mut().ask = Some(Ask::CannotWrite { path: "/tmp/Commerce platform.archforge".into(), why: "The disk is full".into() }),
+            }
+            h.run_steps(2);
+            for button in buttons {
+                if *button == "close-ask.confirm" {
+                    assert!(says(&h, "Changes that are not in the project are lost."), "{theme:?}: {:?}", painted(&h));
+                }
+                click_id(&mut h, button);
+                h.run_steps(2);
+            }
+            assert_eq!(host.written.lock().unwrap().len(), handed, "{theme:?}, {buttons:?}: it closes");
+            host.closings.lock().unwrap().pop().unwrap().send(Err("why, in the host's words".into())).unwrap();
+            h.run_steps(4);
+            let written = host.written.lock().unwrap();
+            assert_eq!(written.len(), handed + 1, "{theme:?}, {buttons:?}: once more, and no more than that");
+            assert!(written.last().unwrap().1 == *work, "{theme:?}, {buttons:?}: the work");
+            drop(written);
+            assert!(painted_has(&h, "The project could not be closed: why, in the host's words"), "{theme:?}, {buttons:?}: {:?}", painted(&h));
+            h.state_mut().save();
+            assert_eq!(host.saves.lock().unwrap().len(), 1, "{theme:?}, {buttons:?}: a save is asked of the host");
+            host.saves.lock().unwrap().pop().unwrap().send(Ok(true)).unwrap();
+            add_schema(&mut h, "later");
+            assert!(h.state().close_error().is_none(), "{theme:?}, {buttons:?}: a change replaces it");
+        }
+    });
+}
+
+/// A way to leave current work, up to where only the host's answers are missing.
+type Leave = (&'static str, fn(&mut Harness<'static, Shell>, &SavingHost));
+
+/// Every way out of current work that goes through the window; the list of the chip is taken from the keyboard.
+const LEAVES: [Leave; 8] = [
+    ("a branch row", |h, _| {
+        click_id(h, "workspace.versions.branch.row.try-cancellations");
+        h.run_steps(2);
+        click_id(h, "switch-ask.switch");
+    }),
+    ("the chip's list", |h, host| {
+        branches::chip_list(h, host, true);
+        key(h, egui::Key::ArrowDown, egui::Modifiers::NONE);
+        key(h, egui::Key::Enter, egui::Modifiers::NONE);
+        h.run_steps(2);
+        click_id(h, "switch-ask.switch");
+    }),
+    (SAVE_FIRST, |h, _| {
+        h.state_mut().ask_switch_branch("try-cancellations".into()).unwrap();
+        h.run_steps(2);
+        click_id(h, "switch-ask.save");
+    }),
+    (NEW_BRANCH, |h, host| {
+        click_id(h, "workspace.versions.branches.new");
+        h.run_steps(2);
+        h.event(egui::Event::Text("Mine".into()));
+        h.run_steps(2);
+        branches::create(h, host);
+    }),
+    ("Start a branch here…", |h, host| {
+        crate::branch_ask::open_at(h.state_mut(), "c1".into(), "First".into());
+        h.run_steps(2);
+        assert!(painted_has(h, "Your unsaved changes stay on main."), "{:?}", painted(h));
+        h.event(egui::Event::Text("Mine".into()));
+        h.run_steps(2);
+        assert_eq!(branches::create(h, host), 1, "it takes nothing of current work, so it waits for no save");
+        host.branch_makes.lock().unwrap().pop().unwrap().1.send(Ok(())).unwrap();
+    }),
+    ("Restore this version…", |h, _| {
+        crate::restore_ask::ask(h.state_mut(), ("c2".into(), "d".into(), "d".into()));
+        h.run_steps(2);
+        click_id(h, "restore-ask.restore");
+    }),
+    ("a version viewed", |h, _| h.state_mut().view_version("c1").unwrap()),
+    ("a replacement", |h, _| h.state_mut().begin_replacement(std::sync::mpsc::channel().1, None).unwrap()),
+];
+const SAVE_FIRST: &str = "Save version and switch";
+const NEW_BRANCH: &str = "New branch…";
+
+/// What the host was handed of the project shown: how often, and the last of it.
+fn handed(host: &SavingHost) -> (usize, Option<archforge_mof::rows::Rows>) {
+    let written = host.written.lock().unwrap();
+    (written.len(), written.last().map(|w| w.1.clone()))
+}
+
+/// Unsaved work goes over whole once more when it is really left, whichever way that is, though the host had it
+/// before: a save that was refused may have left the project without it. One still under way is waited for first,
+/// so that its refusal is known. Work that is saved does not go over again.
+#[test]
+fn leaving_hands_unsaved_work_over_once_more_behind_a_refused_save() {
+    in_both_appearances(|theme| {
+        for ((way, leave), saving) in LEAVES.into_iter().flat_map(|l| [(l, false), (l, true)]) {
+            let what = format!("{theme:?}, {way}, a save under way: {saving}");
+            let (mut h, host) = branches::branches_read(theme, Ok(branches::listed(true)));
+            add_schema(&mut h, "shop");
+            let work = rows_now(&h);
+            if saving {
+                h.state_mut().save();
+            }
+            let before = handed(&host).0;
+            leave(&mut h, &host);
+            h.run_steps(4);
+            if saving {
+                assert_eq!(handed(&host).0, before, "{what}: not beside the save");
+                assert!(host.switches.lock().unwrap().is_empty() && (way != NEW_BRANCH || host.branch_makes.lock().unwrap().is_empty()), "{what}");
+                assert!(h.state().is_held() || way == NEW_BRANCH, "{what}: it waits");
+                host.outside.store(true, SeqCst);
+                host.saves.lock().unwrap().remove(0).send(Err(crate::SaveError::ChangedOutside)).unwrap();
+                h.run_steps(4);
+            }
+            assert_eq!(handed(&host), (before + 1, Some((*work).clone())), "{what}: the work, once");
+            if way == SAVE_FIRST {
+                assert_eq!(host.saves.lock().unwrap().len(), 1, "{what}: and then it is saved");
+                host.saves.lock().unwrap().remove(0).send(Ok(true)).unwrap();
+                h.run_steps(4);
+            }
+            if way == NEW_BRANCH {
+                host.branch_makes.lock().unwrap().pop().unwrap().1.send(Ok(())).unwrap();
+                h.run_steps(6);
+                assert_eq!(handed(&host), (before + 2, Some((*work).clone())), "{what}: on the way to the new branch as well");
+            }
+            let goes = way.contains("branch") || way == SAVE_FIRST || way.contains("chip");
+            assert_eq!(host.switches.lock().unwrap().len(), usize::from(goes), "{what}");
+        }
+        let (mut h, host) = branches::branches_read(theme, Ok(branches::listed(true)));
+        add_schema(&mut h, "shop");
+        h.state_mut().save();
+        host.saves.lock().unwrap().pop().unwrap().send(Ok(true)).unwrap();
+        h.run_steps(2);
+        let before = handed(&host).0;
+        h.state_mut().ask_switch_branch("try-cancellations".into()).unwrap();
+        h.run_steps(4);
+        assert_eq!((handed(&host).0, host.switches.lock().unwrap().len()), (before, 1), "{theme:?}: saved work");
+    });
+}
+
+/// So does Stop and go on in Chat's question before each of them.
+#[test]
+fn stop_and_go_on_hands_the_work_over_behind_a_refused_save() {
+    use crate::chat::{ChatEvent, TurnEnd};
+    let ways: [(&str, fn(&mut Shell) -> Result<(), crate::hold::HoldRefused>); 3] = [
+        ("a branch row", |s| s.ask_switch_branch("elsewhere".into())),
+        ("a restore", |s| s.restore_version("c1", "d")),
+        ("a version viewed", |s| s.view_version("c1")),
+    ];
+    in_both_appearances(|theme| {
+        for (way, leave) in ways {
+            let (mut h, rig, host, _) = chat_and_a_version(theme);
+            *host.branch_now.lock().unwrap() = Some("main".into());
+            add_schema(&mut h, "shop");
+            ask_in_chat(&mut h, "A long question");
+            h.state_mut().save();
+            let (work, before) = (rows_now(&h), handed(&host).0);
+            assert_eq!(leave(h.state_mut()), Err(crate::hold::HoldRefused::ChatRunning), "{theme:?}, {way}");
+            h.run();
+            click_id(&mut h, "close-ask.stop-chat");
+            h.run_steps(2);
+            if matches!(h.state().ask, Some(Ask::Switch { .. })) {
+                click_id(&mut h, "switch-ask.switch");
+                h.run_steps(2);
+            }
+            host.outside.store(true, SeqCst);
+            host.saves.lock().unwrap().remove(0).send(Err(crate::SaveError::ChangedOutside)).unwrap();
+            h.run_steps(3);
+            assert!(handed(&host).0 == before && h.state().is_held(), "{theme:?}, {way}: the reply ends first");
+            chat_event(&mut h, &rig, ChatEvent::TurnEnded(TurnEnd::Stopped));
+            h.run_steps(4);
+            assert_eq!(handed(&host), (before + 1, Some((*work).clone())), "{theme:?}, {way}");
+        }
+    });
+}
+
+/// A closing refused while its project stands behind another one: its work goes over again once it shows, also when
+/// the other one is held then. The other one's is left alone.
+#[test]
+fn a_refused_closing_behind_another_project_hands_its_own_work_over_again() {
+    in_both_appearances(|theme| {
+        for held in [false, true] {
+            let what = format!("{theme:?}, the other one held: {held}");
+            let (mut h, host, _) = work_and_earlier();
+            h.state_mut().state.theme = theme;
+            let work = rows_now(&h);
+            h.state_mut().open_project(crate::Opened { name: "Library".into(), path: "/tmp/Library.archforge".into(), ..Default::default() });
+            h.run_steps(3);
+            let of = |name: &str| host.written.lock().unwrap().iter().filter(|w| w.0.ends_with(name)).map(|w| w.1.clone()).collect::<Vec<_>>();
+            let (mine, other) = ("Commerce platform.archforge", "Library.archforge");
+            let behind = h.state().tabs.iter().position(|t| t.path.ends_with(mine)).unwrap();
+            h.state_mut().discard_tab(behind, false);
+            h.run_steps(2);
+            let before = (of(mine).len(), of(other).len());
+            if held {
+                h.state_mut().begin_hold().unwrap();
+            }
+            host.closings.lock().unwrap().pop().unwrap().send(Err("why".into())).unwrap();
+            h.run_steps(3);
+            if held {
+                assert_eq!((of(mine).len(), of(other).len()), before, "{what}: not while it stands behind");
+                h.state_mut().end_hold();
+                h.run_steps(5);
+            }
+            assert!(h.state().project.as_ref().unwrap().path.ends_with(mine) && h.state().shown_unsaved(), "{what}");
+            assert_eq!((of(mine).len(), of(other).len()), (before.0 + 1, before.1), "{what}");
+            assert!(of(mine).last() == Some(&*work), "{what}: the work");
+        }
+    });
+}
+
+/// A switch or a restore that ends as the project was changed outside says so with what can be done, not that the
+/// work could not be kept, and leaves nothing of it in the status bar. While nothing is saved no question says that
+/// the work stays on the branch: the switch is tried at once.
+#[test]
+fn a_switch_and_a_restore_stopped_by_it_say_so() {
+    in_both_appearances(|theme| {
+        let (mut h, host) = changed(theme);
+        host.outside.store(false, SeqCst);
+        h.state_mut().ask_switch_branch("elsewhere".into()).unwrap();
+        h.run_steps(2);
+        click_id(&mut h, "switch-ask.save");
+        h.run_steps(3);
+        host.outside.store(true, SeqCst);
+        host.saves.lock().unwrap().pop().unwrap().send(Err(crate::SaveError::ChangedOutside)).unwrap();
+        h.run_steps(4);
+        let said = format!("{STOPPED} {NEXT} You are still on main and your work is unchanged.");
+        assert!(says(&h, &said), "{theme:?}: {:?}", painted(&h));
+        assert!(host.switches.lock().unwrap().is_empty() && h.state().save_error.is_none(), "{theme:?}");
+
+        let (mut h, host) = changed(theme);
+        *host.switch_refused.lock().unwrap() = Some(format!("{STOPPED} {NEXT}"));
+        h.state_mut().ask_switch_branch("elsewhere".into()).unwrap();
+        assert!(h.state().ask.is_none(), "{theme:?}: it asks nothing");
+        h.run_steps(4);
+        assert!(says(&h, &said) && h.state().save_error.is_none(), "{theme:?}: {:?}", painted(&h));
+        // Another reason is told as ever, also while the host says that the project was changed.
+        let (mut h, host) = changed(theme);
+        *host.switch_refused.lock().unwrap() = Some("The branch is gone.".into());
+        h.state_mut().ask_switch_branch("elsewhere".into()).unwrap();
+        h.run_steps(4);
+        assert!(says(&h, "The branch is gone. You are still on main and your work is unchanged."), "{theme:?}: {:?}", painted(&h));
+        assert!(says(&h, STOPPED), "{theme:?}: and the bar goes on saying it");
+        h.state_mut().ask = None;
+        crate::branch_ask::open_at(h.state_mut(), "c1".into(), "First".into());
+        h.run_steps(2);
+        assert!(painted_has(&h, "It starts from the version of First.") && !painted_has(&h, "stay on"), "{theme:?}: {:?}", painted(&h));
+
+        let (mut h, host, earlier) = work_and_earlier();
+        h.state_mut().state.theme = theme;
+        let (answer, _reading) = restore_under_way(&mut h, &host, earlier);
+        h.state_mut().save_error = Some("An older reason.".into());
+        host.outside.store(true, SeqCst);
+        answer.send(Err(crate::replace::JobFailure::Failed(format!("{STOPPED} {NEXT}")))).unwrap();
+        h.run_steps(4);
+        the_work_shows(&h);
+        assert!(h.state().save_error.is_none() && told(&mut h) == format!("{STOPPED} {NEXT}"), "{theme:?}");
+    });
+}
+
+/// The question before a switch says that unsaved work stays on its branch. Once the project was changed outside it
+/// cannot, so the question closes: nothing is switched, and the status bar says why. How a switch failed stays.
+#[test]
+fn the_question_before_a_switch_closes_once_the_change_is_known() {
+    in_both_appearances(|theme| {
+        let (mut h, host) = changed(theme);
+        host.outside.store(false, SeqCst);
+        h.state_mut().ask_switch_branch("elsewhere".into()).unwrap();
+        h.run_steps(3);
+        assert!(has_id(&h, "switch-ask.switch") && !says(&h, STOPPED), "{theme:?}: {:?}", painted(&h));
+        host.outside.store(true, SeqCst);
+        h.run_steps(2);
+        assert!(h.state().ask.is_none() && !has_id(&h, "switch-ask") && says(&h, STOPPED), "{theme:?}: {:?}", painted(&h));
+        assert!(!h.state().is_held() && host.switches.lock().unwrap().is_empty() && dirty(&h), "{theme:?}");
+        *host.switch_refused.lock().unwrap() = Some("The branch is gone.".into());
+        h.state_mut().ask_switch_branch("elsewhere".into()).unwrap();
+        h.run_steps(6);
+        assert!(has_id(&h, "switch-ask.close"), "{theme:?}: {:?}", painted(&h));
+    });
+}
+
+/// How a quit begins; the last is asked for while a hold runs, and waits for it.
+type Quit = (&'static str, fn(&mut Harness<'static, Shell>, &SavingHost));
+const QUITS: [Quit; 4] = [
+    ("the menu", |h, _| crate::actions::run(h.state_mut(), crate::actions::QUIT)),
+    ("its key", |h, _| key(h, egui::Key::Q, egui::Modifiers::MAC_CMD.plus(egui::Modifiers::COMMAND))),
+    ("the close button", |h, _| h.input_mut().viewports.entry(egui::ViewportId::ROOT).or_default().events.push(egui::ViewportEvent::Close)),
+    ("a quit that waited for a hold", |h, host| through_hold(h, host, Shell::request_quit, Shell::end_hold)),
+];
+
+/// A project whose work was undone, which leaves nothing unsaved, and the undo still on its way to it: shown, or
+/// behind another one.
+fn undone(theme: ThemeKind, behind: bool) -> (Harness<'static, Shell>, std::sync::Arc<SavingHost>) {
+    let (mut h, host, _) = work_and_earlier();
+    h.state_mut().state.theme = theme;
+    h.state_mut().session.as_mut().unwrap().undo().unwrap();
+    host.waits.store(true, SeqCst);
+    h.run_steps(2);
+    if behind {
+        h.state_mut().open_project(crate::Opened { name: "Library".into(), path: LIBRARY.into(), ..Default::default() });
+        h.run_steps(3);
+    }
+    assert!(!h.state().tab_unsaved(0));
+    (h, host)
+}
+const LIBRARY: &str = "/tmp/Library.archforge";
+
+/// Every project is looked at anew after each answer: one that turns out to be changed outside while its undo waits, or
+/// that gets work, while quitting asks about another one is asked about next.
+#[test]
+fn quitting_asks_about_a_project_that_changes_during_another_question() {
+    in_both_appearances(|theme| {
+        for refused in [true, false] {
+            let what = format!("{theme:?}, refused: {refused}");
+            let (mut h, host) = undone(theme, true);
+            host.waits.store(refused, SeqCst);
+            add_schema(&mut h, "books");
+            h.state_mut().request_quit();
+            h.run_steps(3);
+            assert_eq!(h.state().ask, asked_unsaved(LIBRARY), "{what}");
+            if refused {
+                host.outside.store(true, SeqCst);
+            } else {
+                let work = h.state_mut().tabs[0].parked.as_mut().unwrap().session.as_mut().unwrap();
+                work.execute("sketch.package.add", &serde_json::json!({ "name": "later" })).unwrap();
+            }
+            click_id(&mut h, "close-ask.discard");
+            h.run_steps(2);
+            host.closings.lock().unwrap().pop().unwrap().send(Ok(())).unwrap();
+            h.run_steps(4);
+            if refused {
+                assert_eq!(h.state().ask, Some(Ask::CannotWrite { path: COMMERCE.into(), why: format!("{STOPPED} {NEXT}") }), "{what}");
+            } else {
+                assert_eq!(h.state().ask, asked_unsaved(COMMERCE), "{what}");
+            }
+        }
+    });
+}
+
+/// Quitting closes a project that was changed outside without writing, and that closing fails: the window stays, and the
+/// same question comes again, for unsaved work and for a refused undo. Keep open ends the quit.
+#[test]
+fn quitting_asks_again_when_closing_without_writing_fails() {
+    in_both_appearances(|theme| {
+        for undo in [false, true] {
+            let what = format!("{theme:?}, undone: {undo}");
+            let (mut h, host) = changed(theme);
+            if undo {
+                h.state_mut().session.as_mut().unwrap().undo().unwrap();
+                host.waits.store(true, SeqCst);
+                h.run_steps(2);
+            }
+            h.state_mut().request_quit();
+            h.run_steps(3);
+            for closings in 1..=2 {
+                for button in ["close-ask.close-anyway", "close-ask.confirm"] {
+                    click_id(&mut h, button);
+                    h.run_steps(2);
+                }
+                assert_eq!(host.unwritten.lock().unwrap().len(), closings, "{what}");
+                host.closings.lock().unwrap().pop().unwrap().send(Err("busy".into())).unwrap();
+                h.run_steps(4);
+                assert_eq!(h.state().ask, Some(Ask::CannotWrite { path: COMMERCE.into(), why: format!("{STOPPED} {NEXT}") }), "{what}");
+                assert!(!h.state().quit_confirmed(), "{what}");
+            }
+            click_id(&mut h, "close-ask.keep");
+            h.run_steps(3);
+            assert!(h.state().ask.is_none() && !h.state().quitting() && !h.state().quit_confirmed(), "{what}");
+            assert!(says(&h, STOPPED) && dirty(&h) != undo && host.saves.lock().unwrap().is_empty(), "{what}: {:?}", painted(&h));
+        }
+    });
+}
+
+/// Why a closing failed is old news once a save has worked, also one that ends while another project shows: the
+/// status bar says that the project is saved, and closing it asks nothing.
+#[test]
+fn a_save_that_works_takes_back_why_a_closing_failed() {
+    in_both_appearances(|theme| {
+        for behind in [false, true] {
+            let what = format!("{theme:?}, behind another project: {behind}");
+            let (mut h, host, _) = work_and_earlier();
+            h.state_mut().state.theme = theme;
+            h.run_steps(2);
+            let said = |h: &Harness<'static, Shell>| painted_has(h, "The project could not be closed: why, in the host's words");
+            click_id(&mut h, CLOSE);
+            h.run_steps(2);
+            click_id(&mut h, "close-ask.discard");
+            h.run_steps(2);
+            host.closings.lock().unwrap().pop().unwrap().send(Err("why, in the host's words".into())).unwrap();
+            h.run_steps(3);
+            assert!(said(&h), "{what}: {:?}", painted(&h));
+            h.state_mut().save();
+            h.run_steps(2);
+            if behind {
+                h.state_mut().open_project(crate::Opened { name: "Library".into(), path: LIBRARY.into(), ..Default::default() });
+                h.run_steps(2);
+            }
+            host.saves.lock().unwrap().pop().unwrap().send(Ok(true)).unwrap();
+            h.run_steps(3);
+            if behind {
+                h.state_mut().activate(0);
+                h.run_steps(3);
+            }
+            assert!(!said(&h) && painted_has(&h, "Saved"), "{what}: {:?}", painted(&h));
+            click_id(&mut h, CLOSE);
+            h.run_steps(2);
+            assert!(h.state().ask.is_none() && host.closed.lock().unwrap().len() == 1, "{what}: {:?}", h.state().ask);
+        }
+    });
+}
+
+/// Without a change from outside, quitting with nothing unsaved goes ahead at once. What is on its way to a project, or
+/// could not be written, is left to the host, which writes it as it ends.
+#[test]
+fn quitting_with_nothing_unsaved_asks_and_waits_for_nothing() {
+    in_both_appearances(|theme| {
+        for (((way, quit), behind), fails) in QUITS.into_iter().flat_map(|q| [(q, false), (q, true)]).flat_map(|q| [(q, false), (q, true)]) {
+            let what = format!("{theme:?}, {way}, behind another project: {behind}, the write fails: {fails}");
+            let (mut h, host) = undone(theme, behind);
+            *host.write_error.lock().unwrap() = fails.then(|| "The server is gone.".into());
+            quit(&mut h, &host);
+            h.run_steps(3);
+            assert!(h.state().quit_confirmed() && h.state().ask.is_none(), "{what}: {:?}", h.state().ask);
+        }
+    });
+}
+
+/// While quitting closes one project, it cannot be told what became of another one's change of branch. Closing that one
+/// without writing fails: it stays held and read-only, nothing of it is handed over, and the window stays.
+#[test]
+fn a_project_held_until_closed_stays_held_when_its_closing_fails_while_quitting() {
+    for quit in [false, true] {
+        let (mut h, host, _) = work_and_earlier();
+        h.state_mut().open_project(crate::Opened { name: "Library".into(), path: LIBRARY.into(), ..Default::default() });
+        h.run_steps(3);
+        if quit {
+            h.state_mut().request_quit();
+            h.run_steps(3);
+            click_id(&mut h, "close-ask.discard");
+            h.run_steps(3);
+        }
+        let first = host.closings.lock().unwrap().pop();
+        super::held_until_closed(&mut h, "shop", |_| {});
+        if let Some(first) = first {
+            first.send(Ok(())).unwrap();
+        }
+        h.run_steps(3);
+        let (i, written) = (h.state().active.unwrap(), host.written.lock().unwrap().len());
+        h.state_mut().discard_tab(i, false);
+        h.run_steps(2);
+        host.closings.lock().unwrap().pop().unwrap().send(Err("busy".into())).unwrap();
+        h.run_steps(4);
+        let read_only = h.state().session.as_ref().unwrap().read_only();
+        assert!(h.state().is_held() && read_only && !h.state().quit_confirmed(), "quit: {quit}");
+        assert_eq!(host.written.lock().unwrap().len(), written, "quit: {quit}: nothing goes over");
+    }
+}

@@ -201,9 +201,14 @@ impl Shell {
     /// Hands the latest model to the host and stops handing any over for the rest of the hold. False,
     /// with handing over left on, without a hold or when nothing could be handed over (a drag still
     /// runs, or a version is in view); the host's writer says when what it was handed is not written.
+    ///
+    /// Whatever takes the place of current work comes by here first, once a save under way has answered. So this
+    /// is where unsaved work goes over whole, though the host had it before: a save or a closing that was refused
+    /// may have left the project without it. Where it is there, the host writes the mark of unsaved work and no more.
     pub fn hand_over_held(&mut self) -> bool {
-        if !self.is_held() {
-            return false;
+        let Some(hold) = &self.holding.hold else { return false };
+        if !hold.handed_over && self.viewing.is_none() && self.shown_unsaved() {
+            self.written = None;
         }
         self.write_changes();
         let revision = self.session.as_ref().map(|s| s.revision());
@@ -272,12 +277,12 @@ impl Shell {
                 Waiting::Home => self.go_home(),
                 Waiting::Open(path) => self.open_path(&path),
                 Waiting::Opened(opened) => self.open_project(*opened),
-                Waiting::Quit if failed && !(0..self.tabs.len()).any(|i| self.tab_unsaved(i)) => {
+                Waiting::Quit if failed && !(0..self.tabs.len()).any(|i| self.quit_asks(i)) => {
                     // The held project, not the one shown: what waited before may have moved on.
                     let Some((path, held)) = self.holding.held.clone().filter(|(path, _)| self.tab_of(path).is_some()) else {
                         return self.start_quit(ctx);
                     };
-                    self.quitting = Some(Vec::new());
+                    self.quitting = true;
                     self.ask = Some(Ask::HoldFailed { path, held });
                 }
                 Waiting::Quit => self.start_quit(ctx),
@@ -353,7 +358,7 @@ impl Shell {
     /// After a failed hold: the question a closing asks, or, with nothing unsaved, whether to close.
     fn ask_before_closing(&mut self, path: &std::path::Path) {
         let Some(i) = self.tab_of(path) else { return };
-        if self.tab_unsaved(i) || self.tabs[i].close_error.is_some() {
+        if self.tab_unsaved(i) || self.stopped_outside(i).is_some() || self.tabs[i].close_error.is_some() {
             self.close_tab(i);
         } else {
             let held = self.holding.held.as_ref().map_or_else(|| self.tabs[i].name.clone(), |(_, name)| name.clone());
