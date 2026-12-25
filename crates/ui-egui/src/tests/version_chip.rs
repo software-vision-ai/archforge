@@ -160,13 +160,14 @@ fn the_list_cannot_open_behind_a_hold_or_a_dialog() {
             s.diagrams.new = Some(NewDiagram {
                 step: Step::Kind,
                 name: "".into(),
-                typed: false,
+                given: None,
                 kind: "",
                 ty: None,
                 owner: None,
                 menu: None,
                 refused: None,
                 opened: false,
+                in_view: None,
             })
         },
         &|s| {

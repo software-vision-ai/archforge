@@ -122,6 +122,10 @@ fn an_empty_project_makes_a_use_case_diagram_of_its_root_in_one_undo_step() {
         assert!(cards.iter().all(|c| c.width() >= 240.0), "{theme:?}: {cards:?}");
         assert_eq!(h.get_by_label("UML use case diagram").accesskit_node().role(), egui::accesskit::Role::RadioButton, "{theme:?}");
         press(&mut h, &card());
+        let picture = rect_of(&h, &card());
+        let goal = drawn_ellipses(&h);
+        assert_eq!(goal.len(), 2, "{theme:?}: the sketch's goal, filled and ringed, {goal:?}");
+        assert!(goal.iter().all(|g| picture.contains_rect(*g)), "{theme:?}: {goal:?} outside the card {picture:?}");
         for text in ["Step 1 of 2 · Choose what the diagram shows", "UML use case diagram", "Actors, goals and system boundaries."] {
             assert!(painted(&h).iter().any(|t| t == text), "{theme:?}: {text} in {:?}", painted(&h));
         }
@@ -148,6 +152,21 @@ fn an_empty_project_makes_a_use_case_diagram_of_its_root_in_one_undo_step() {
         history(&mut h, true);
         assert_eq!(held(&h), made, "{theme:?}: one redo brings both back");
     }
+}
+
+/// The ellipses the last frame painted, each as the rectangle it fills.
+fn drawn_ellipses(h: &Harness<'static, Shell>) -> Vec<egui::Rect> {
+    /// Collects the ellipses of `s` and of the shapes it holds into `out`.
+    fn walk(s: &egui::Shape, out: &mut Vec<egui::Rect>) {
+        match s {
+            egui::Shape::Ellipse(e) => out.push(egui::Rect::from_center_size(e.center, e.radius * 2.0)),
+            egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, out)),
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    h.output().shapes.iter().for_each(|c| walk(&c.shape, &mut out));
+    out
 }
 
 /// In a project with packages Context lists them, New package last. A new package is made with its
@@ -207,13 +226,141 @@ fn the_suggested_name_follows_the_context_until_one_is_typed() {
     assert_eq!(edit(&h), ("Goals".into(), Some(sales)), "Back keeps both");
     key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
     assert_eq!((step(&h), held(&h)), (None, before.clone()), "Escape makes nothing");
+    // From the package Billing selected: Billing, and so does the structure diagram's card.
+    run(&mut h, "view.select", serde_json::json!({ "ids": [billing.to_string()] }));
+    to_details(&mut h);
+    assert_eq!(edit(&h), ("Billing".into(), Some(billing)));
+    press(&mut h, "workspace.new-diagram.cancel");
+    assert_eq!((step(&h), held(&h)), (None, before.clone()), "Cancel makes nothing");
     // From a class of Billing: Billing.
     let invoice = run(&mut h, "uml.class.add", serde_json::json!({ "package": billing.to_string(), "name": "Invoice" }));
     run(&mut h, "view.select", serde_json::json!({ "ids": [invoice] }));
     to_details(&mut h);
     assert_eq!(edit(&h), ("Billing".into(), Some(billing)));
-    press(&mut h, "workspace.new-diagram.cancel");
-    assert_eq!((step(&h), held(&h)), (None, before), "Cancel makes nothing");
+    key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    assert_eq!((step(&h), held(&h)), (None, before), "nor does Escape");
+}
+
+/// A name typed is kept over every change of kind, also one that is a package's or what another
+/// kind would give: from the use case diagram over the structure diagram and the ER diagram and
+/// back, and the other way round, whatever Context is picked then. Emptied, it is the dialog's to
+/// give again.
+#[test]
+fn a_typed_name_is_kept_over_every_change_of_kind() {
+    let mut h = with_packages(ThemeKind::Light, &["Sales"]);
+    run(&mut h, "er.schema.add", serde_json::json!({ "name": "billing" }));
+    run(&mut h, "view.select", serde_json::json!({ "ids": [] }));
+    to_details(&mut h);
+    let root = edit(&h).0;
+    let kinds = [STRUCTURE_DIAGRAM, archforge_er::DIAGRAM_KIND, USE_CASE_DIAGRAM];
+    let over = |h: &mut Harness<'static, Shell>, order: &[&str], name: &str| {
+        press(h, "workspace.new-diagram.back");
+        for kind in order {
+            press(h, &format!("workspace.new-diagram.type.{kind}"));
+            assert_eq!(edit(h).0, name, "{name:?} typed, then {kind}");
+        }
+        press(h, "workspace.new-diagram.continue");
+        pick_context(h, 1);
+        assert_eq!(edit(h).0, name, "and another context");
+    };
+    for typed in [root.as_str(), "billing", "Sales", "Goals"] {
+        type_name(&mut h, typed);
+        over(&mut h, &kinds, typed);
+        over(&mut h, &[kinds[1], kinds[0], kinds[2]], typed);
+    }
+    key(&mut h, egui::Key::A, egui::Modifiers::COMMAND);
+    press(&mut h, "workspace.new-diagram.name");
+    key(&mut h, egui::Key::A, egui::Modifiers::COMMAND);
+    key(&mut h, egui::Key::Backspace, egui::Modifiers::NONE);
+    press(&mut h, "workspace.new-diagram.back");
+    for (kind, given) in [(kinds[1], "billing"), (kinds[0], root.as_str()), (kinds[2], root.as_str())] {
+        press(&mut h, &format!("workspace.new-diagram.type.{kind}"));
+        assert_eq!(edit(&h).0, given, "emptied, {kind} gives its own");
+    }
+}
+
+/// In a small window, in English and the languages with the longest names, no card of New diagram
+/// cuts its name short, Continue and Cancel stay in the window, and the use case diagram's card is
+/// reached by the keys and by the mouse wheel.
+#[test]
+fn the_cards_keep_their_names_and_the_buttons_in_a_small_window() {
+    for (w, high) in [(640.0, 400.0), (760.0, 600.0), (823.0, 600.0), (583.0, 600.0), (583.0, 750.0)] {
+        for lang in ["en", "de", "fr", "es", "pt-PT"] {
+            archforge_ui_egui::i18n::set_language(lang);
+            let mut h = workspace_harness(ThemeKind::Light, egui::vec2(w, high));
+            h.state_mut().state.language = lang.into();
+            archforge_ui_egui::diagrams::open_new(h.state_mut());
+            h.run();
+            let at = format!("{w}x{high} {lang}");
+            let words: Vec<String> = SCREENS.kinds().iter().map(|k| k.word()).collect();
+            let whole = |h: &Harness<'static, Shell>| {
+                let cut = cut_short(h);
+                assert!(!words.iter().any(|word| cut.contains(word)), "{at}: {cut:?} cut short");
+                for id in ["workspace.new-diagram.continue", "workspace.new-diagram.cancel"] {
+                    let b = rect_of(h, id);
+                    assert!(b.left() >= 0.0 && b.right() <= w && b.top() >= 0.0 && b.bottom() <= high, "{at}: {id} at {b:?}");
+                }
+            };
+            whole(&h);
+            let foot = rect_of(&h, "workspace.new-diagram.continue").top();
+            for _ in 0..2 {
+                key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
+                whole(&h);
+            }
+            assert_eq!(h.state().diagrams.new.as_ref().map(|n| n.kind), Some(USE_CASE_DIAGRAM), "{at}");
+            let third = rect_of(&h, &card());
+            assert!(third.top() >= 0.0 && third.bottom() <= foot, "{at}: {third:?} over the buttons at {foot}");
+            assert!(painted(&h).contains(&words[2]), "{at}: {:?}", painted(&h));
+            // The same by the mouse, opened anew: the wheel, then a click.
+            h.state_mut().diagrams.new = None;
+            h.run();
+            archforge_ui_egui::diagrams::open_new(h.state_mut());
+            h.run();
+            h.event(egui::Event::PointerMoved(egui::pos2(w / 2.0, high / 2.0)));
+            for _ in 0..12 {
+                h.event(egui::Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: egui::vec2(0.0, -80.0),
+                    phase: egui::TouchPhase::Move,
+                    modifiers: egui::Modifiers::NONE,
+                    source: egui::MouseWheelSource::Wheel,
+                });
+                h.run();
+            }
+            assert!(ids(&h).contains(&card()), "{at}: the wheel brings it into view, {:?}", ids(&h));
+            press(&mut h, &card());
+            assert_eq!(h.state().diagrams.new.as_ref().map(|n| n.kind), Some(USE_CASE_DIAGRAM), "{at}: picked by the mouse");
+            whole(&h);
+        }
+    }
+    archforge_ui_egui::i18n::set_language("en");
+}
+
+/// A screen reader says each diagram of Diagrams by its name, with its kind or its type, never by
+/// the package it is of alone, and each group's `+` with its group.
+#[test]
+fn diagrams_reads_out_each_diagram_by_its_name() {
+    let mut h = with_packages(ThemeKind::Light, &["Sales"]);
+    let sales = package(&h, "Sales").to_string();
+    let schema = run(&mut h, "er.schema.add", serde_json::json!({ "name": "billing" }));
+    let add = |h: &mut Harness<'static, Shell>, kind: &str, of: &str, name: &str| {
+        run(h, "diagram.add", serde_json::json!({ "kind": kind, "element": of, "name": name }))
+    };
+    let made = [
+        (add(&mut h, USE_CASE_DIAGRAM, &sales, "Buying"), "UML use case diagram · Buying"),
+        (add(&mut h, USE_CASE_DIAGRAM, &sales, "Selling"), "UML use case diagram · Selling"),
+        (add(&mut h, STRUCTURE_DIAGRAM, &sales, "Orders"), "Class diagram · Orders"),
+        (add(&mut h, archforge_er::DIAGRAM_KIND, &schema, "Tables"), "ER diagram · Tables"),
+    ];
+    press(&mut h, "workspace.explorers.diagrams");
+    for (id, said) in &made {
+        assert_eq!(label_of(&h, &format!("workspace.diagrams.row.{id}")), *said);
+    }
+    let plus = |kind: &str| label_of(&h, &format!("workspace.diagrams.group.{kind}.add"));
+    assert_eq!(
+        [archforge_er::DIAGRAM_KIND, STRUCTURE_DIAGRAM, USE_CASE_DIAGRAM].map(plus),
+        ["ER diagrams · New diagram", "UML structure diagrams · New diagram", "UML use case diagrams · New diagram"]
+    );
 }
 
 /// New diagram from the keyboard alone: the arrows reach the third card, Enter goes on, Tab reaches
@@ -313,14 +460,15 @@ fn a_use_case_diagrams_canvas_takes_notes_and_refuses_what_is_dragged_in() {
         let root = h.state().session.as_ref().unwrap().doc().uuid(root).unwrap();
         h.state_mut().explorer.expanded.extend([root, Uuid::parse(&sales).unwrap()]);
         h.run();
-        let tools: Vec<String> = h
-            .state()
-            .widgets()
-            .iter()
-            .filter_map(|w| w.id.strip_prefix("workspace.tools.").map(str::to_string))
-            .filter(|t| ["select", "pan", "note", "link", "class", "package", "connect", "object", "object-link", "more-tools"].contains(&t.as_str()))
-            .collect();
-        assert_eq!(tools, ["select", "pan", "note", "link"], "{theme:?}: {:?}", ids(&h));
+        // The tools of a use case diagram are those a structure diagram has without its kind's own.
+        let tools = |h: &Harness<'static, Shell>| -> Vec<String> {
+            h.state().widgets().iter().filter_map(|w| w.id.strip_prefix("workspace.tools.").map(str::to_string)).collect()
+        };
+        let (offered, own) = (tools(&h), uml_tools());
+        assert_eq!(offered.iter().filter(|t| own.contains(t)).count(), 0, "{theme:?}: {offered:?}");
+        for shared in ["select", "pan", "note", "link"] {
+            assert!(offered.iter().any(|t| t == shared), "{theme:?}: {shared} in {offered:?}");
+        }
         let nodes = |h: &Harness<'static, Shell>| node_ids(h).len();
         // A note, by its tool.
         press(&mut h, "workspace.tools.note");
@@ -330,6 +478,12 @@ fn a_use_case_diagrams_canvas_takes_notes_and_refuses_what_is_dragged_in() {
         h.run();
         key(&mut h, egui::Key::Enter, egui::Modifiers::COMMAND);
         assert_eq!(nodes(&h), 1, "{theme:?}: {:?}", h.state().canvas.notice);
+        // The note is one step, as on every diagram, and its text another.
+        for redo in [false, true] {
+            history(&mut h, redo);
+            history(&mut h, redo);
+            assert_eq!(nodes(&h), usize::from(redo), "{theme:?}: the note undone and redone");
+        }
         let note = node_ids(&h)[0].trim_start_matches("workspace.canvas.node.").to_string();
         let at = node_bounds(&h, &note);
         let grip = rect_of(&h, &format!("workspace.canvas.node.{note}")).center();
@@ -355,6 +509,14 @@ fn a_use_case_diagrams_canvas_takes_notes_and_refuses_what_is_dragged_in() {
             assert_eq!(archforge_ui_egui::testing::run(h.state_mut(), "diagram.place", params), Err(why), "{theme:?}: the command refuses too");
         }
     }
+}
+
+/// The keys of the tools the UML structure diagram brings to the toolbar.
+fn uml_tools() -> Vec<String> {
+    let kind = SCREENS.kinds().iter().find(|k| k.kind() == STRUCTURE_DIAGRAM).unwrap();
+    let own: Vec<String> = kind.tools().iter().map(|t| t.key.to_string()).collect();
+    assert!(own.len() > 3, "{own:?}");
+    own
 }
 
 /// A use case diagram made first leaves its package without a default, which the first structure
@@ -425,11 +587,10 @@ fn new_diagram_says_the_use_case_diagram_in_every_language() {
         press(&mut h, "workspace.tabs.add");
         press(&mut h, &card());
         assert_eq!(label_of(&h, &card()), said[0], "{}", lang.code);
-        let cut = cut_short(&h);
-        for k in kinds {
-            assert!(!cut.contains(&k.word()), "{}: {} is cut short", lang.code, k.word());
+        let (cut, shown) = (cut_short(&h), painted(&h));
+        for word in kinds.iter().map(|k| k.word()).chain([said[3].clone()]) {
+            assert!(shown.contains(&word) && !cut.contains(&word), "{}: {word} is not shown whole, cut {cut:?}", lang.code);
         }
-        assert!(!cut.contains(&said[3]), "{}: {} is cut short", lang.code, said[3]);
         press(&mut h, "workspace.new-diagram.continue");
         for word in [&said[2], &said[4]] {
             assert!(painted(&h).contains(word), "{}: {word} in {:?}", lang.code, painted(&h));

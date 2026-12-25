@@ -75,7 +75,12 @@ fn uml_draws_use_case_diagrams_which_have_no_types() {
     let mut s = session();
     let sales = run(&mut s, "uml.package.add", json!({ "name": "Sales" }));
     let typed = json!({ "kind": USE_CASE_DIAGRAM, "element": sales, "name": "Goals", "type": archforge_uml::CLASS_DIAGRAM_TYPE });
-    assert!(refused(&mut s, "diagram.add", typed).is_some());
+    let unknown = archforge_engine::NotOneOf {
+        what: archforge_engine::WordPlace::DiagramType,
+        word: archforge_uml::CLASS_DIAGRAM_TYPE.into(),
+        known: Vec::new(),
+    };
+    assert_eq!(refused(&mut s, "diagram.add", typed), Some(Reason::NotOneOf(Box::new(unknown))));
     let d = diagram(&mut s, USE_CASE_DIAGRAM, &sales, "Goals");
     let read = s.execute("diagram.get", &json!({ "diagram": d })).unwrap().value;
     assert_eq!((read["kind"].as_str(), read["element"].as_str()), (Some(USE_CASE_DIAGRAM), Some(sales.as_str())), "{read}");
@@ -137,8 +142,19 @@ fn a_use_case_diagram_is_never_a_default() {
     let goals = diagram(&mut s, USE_CASE_DIAGRAM, &sales, "Sales");
     let bindings = |s: &S| archforge_diagram::defaults::bindings(s.doc()).len();
     assert_eq!((bindings(&s), resolve(s.doc(), at(&s, &sales))), (0, Ok(DefaultDiagram::NoDiagramYet)), "no default yet, and no binding written");
-    assert!(refused(&mut s, "uml.package.default.set", json!({ "package": sales, "diagram": goals })).is_some(), "nor chosen as one");
+    // Chosen on the revision read, so that its kind alone is what refuses it.
+    let choose = |s: &S, d: &str| {
+        let read = json!({ "history": s.token().history, "revision": s.token().revision });
+        json!({ "package": sales, "diagram": d, "expected_revision": read })
+    };
+    let chosen = choose(&s, &goals);
+    let why = Reason::NotA { kind: "UML structure diagram", name: "Sales".into() };
+    assert_eq!(refused(&mut s, "uml.package.default.set", chosen), Some(why), "nor chosen as one");
     let classes = diagram(&mut s, STRUCTURE_DIAGRAM, &sales, "Sales");
+    let chosen = choose(&s, &goals);
+    assert!(matches!(refused(&mut s, "uml.package.default.set", chosen), Some(Reason::NotA { .. })), "nor in its place");
+    let kept = choose(&s, &classes);
+    s.execute("uml.package.default.set", &kept).expect("a structure diagram is taken the same way");
     assert_eq!(resolve(s.doc(), at(&s, &sales)), Ok(DefaultDiagram::Bound(at(&s, &classes))), "the first structure diagram is");
     diagram(&mut s, USE_CASE_DIAGRAM, &sales, "More goals");
     assert_eq!((bindings(&s), resolve(s.doc(), at(&s, &sales))), (1, Ok(DefaultDiagram::Bound(at(&s, &classes)))), "and stays");

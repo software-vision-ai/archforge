@@ -248,12 +248,16 @@ pub trait DiagramKind: Sync {
         let _ = (store, name);
         None
     }
-    /// The name New diagram suggests for a diagram of `owner`, none for the new one the dialog
-    /// offers; `free` is a name no diagram has yet, for an element with no name of its own before
-    /// Create. A kind that answers has its suggestion follow what the diagram is of until the user
-    /// types a name. None, and by default: the name stays as the dialog opened with it.
-    fn suggested_name(&self, store: &Store, owner: Option<Obj>, free: &str) -> Option<String> {
-        let _ = (store, owner, free);
+    /// Whether the name New diagram gives follows what the diagram is of: until the user types one,
+    /// choosing another element names the diagram after it. False, and by default: the name stays
+    /// as the dialog opened with it.
+    fn name_follows_owner(&self) -> bool {
+        false
+    }
+    /// The name a new one of what its diagrams are of takes by itself, as `store` stands, which New
+    /// diagram gives a diagram of it. None, and by default: the dialog gives a free "Diagram" name.
+    fn new_owner_name(&self, store: &Store) -> Option<String> {
+        let _ = store;
         None
     }
     /// The hover text of the toolbar's status marks toggle, in its own words in the language in use

@@ -136,13 +136,14 @@ fn a_new_diagram_refused_by_its_schema_says_why_in_plain_words() {
         let new = archforge_ui_egui::diagrams::NewDiagram {
             step,
             name: "Shop".into(),
-            typed: false,
+            given: None,
             kind: archforge_er::DIAGRAM_KIND,
             ty: None,
             owner: None,
             menu: None,
             refused: None,
             opened: false,
+            in_view: None,
         };
         h.state_mut().diagrams.new = Some(new);
         h.run();

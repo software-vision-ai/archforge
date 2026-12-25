@@ -63,8 +63,8 @@ impl crate::kinds::DiagramKind for OutlineKind {
     fn new_owner_command(&self, _: &archforge_mof::Store, name: &str) -> Option<(&'static str, serde_json::Value)> {
         Some(("sketch.package.add", serde_json::json!({ "name": name })))
     }
-    fn suggested_name(&self, store: &archforge_mof::Store, owner: Option<archforge_mof::Obj>, free: &str) -> Option<String> {
-        Some(owner.map_or_else(|| free.to_string(), |o| archforge_core::name_of(store, o)))
+    fn name_follows_owner(&self) -> bool {
+        true
     }
     fn takes_part(&self, _: &archforge_mof::Store, _: archforge_mof::Obj) -> bool {
         false
@@ -432,5 +432,182 @@ fn the_closed_menu_gives_its_field_the_keyboard_back() {
         let edit = h.state().diagrams.new.clone().expect("the dialog stays");
         assert_eq!((edit.menu, edit.owner), (None, owner_named(&h, owner)), "{press:?}");
         assert!(has_keyboard(&h, "workspace.new-diagram.schema"), "{press:?}");
+    }
+}
+
+/// Presses the keys of `frames` without letting the window settle between them, those of one entry
+/// in one frame; then lets it settle.
+fn quick(h: &mut Harness<'static, Shell>, frames: &[&[egui::Key]]) {
+    for keys in frames {
+        for pressed in [true, false] {
+            h.input_mut().events.extend(keys.iter().map(|key| egui::Event::Key {
+                key: *key,
+                physical_key: None,
+                pressed,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }));
+        }
+        h.step();
+    }
+    h.run();
+}
+
+/// Enter is the press of the control Tab has reached, in the same frame, in the next one or later,
+/// and creates only in the name or on Create: in the list's field it opens the list, on Back it goes
+/// back, on Cancel it closes.
+#[test]
+fn enter_right_after_tab_is_the_press_of_the_control_reached() {
+    use crate::diagrams::{Field, Step};
+    use egui::Key::{Enter, Tab};
+    let ways: [(&str, &[&[egui::Key]]); 3] =
+        [("in one frame", &[&[Tab, Enter]]), ("in the next frame", &[&[Tab], &[Enter]]), ("a frame later", &[&[Tab], &[], &[Enter]])];
+    for kinds in [OUTLINE_THEN_SKETCH, SKETCH_THEN_OUTLINE] {
+        for (how, last) in ways {
+            // The controls after the name, in Tab's order, each with what its press leaves: the step
+            // and the open list, and whether a diagram is made.
+            let back = if kinds[0].types().is_empty() { Step::Kind } else { Step::Type };
+            let left = [(Some((Step::Details, Some(Field::Owner))), false), (Some((back, None)), false), (None, true), (None, false)];
+            for (n, (open, makes)) in left.into_iter().enumerate() {
+                let mut h = with_packages(ThemeKind::Light, kinds, &["Sales"]);
+                on_to_details(&mut h);
+                assert!(has_keyboard(&h, "workspace.new-diagram.name"), "{how}");
+                for _ in 0..n {
+                    quick(&mut h, &[&[Tab]]);
+                }
+                quick(&mut h, last);
+                let got = h.state().diagrams.new.as_ref().map(|d| (d.step, d.menu));
+                assert_eq!(got, open, "{how}, {} further", n + 1);
+                assert_eq!(made(&h).1, if makes { vec!["Sales".to_string()] } else { vec![] }, "{how}, {} further", n + 1);
+            }
+        }
+    }
+}
+
+/// The same on a step of cards: Enter goes on with the card chosen until Tab reaches a button, then
+/// it is that button's press.
+#[test]
+fn enter_right_after_tab_on_the_cards_is_the_press_of_the_button_reached() {
+    use crate::diagrams::Step;
+    use egui::Key::{Enter, Tab};
+    let ways: [&[&[egui::Key]]; 2] = [&[&[Tab, Enter]], &[&[Tab], &[Enter]]];
+    for last in ways {
+        for (reached, left) in [("workspace.new-diagram.back", Some(Step::Kind)), ("workspace.new-diagram.cancel", None)] {
+            let mut h = with_packages(ThemeKind::Light, SKETCH_THEN_OUTLINE, &["Sales"]);
+            click_id(&mut h, "workspace.tabs.add");
+            click_id(&mut h, "workspace.new-diagram.continue");
+            assert_eq!(h.state().diagrams.new.as_ref().map(|n| n.step), Some(Step::Type));
+            // Up to the control before the button, then on with the last Tab and Enter at once.
+            let want = crate::widgets::egui_id(reached);
+            let mut before = None;
+            for _ in 0..60 {
+                let focused = h.ctx.memory(|m| m.focused());
+                if focused == Some(want) {
+                    break;
+                }
+                before = focused;
+                quick(&mut h, &[&[Tab]]);
+            }
+            h.ctx.memory_mut(|m| m.request_focus(before.expect("Tab reaches it")));
+            h.run();
+            quick(&mut h, last);
+            assert_eq!(h.state().diagrams.new.as_ref().map(|n| n.step), left, "{reached}: {last:?}");
+        }
+    }
+}
+
+/// The model is looked through for a free "Diagram" name only when the dialog gives one: not while a
+/// package is there to name the diagram after, whichever kind is chosen, nor once a name is typed.
+#[test]
+fn a_free_name_is_looked_for_only_when_it_is_given() {
+    let sought = || crate::diagrams::FREE_NAMES.get();
+    let mut h = with_packages(ThemeKind::Light, SKETCH_THEN_OUTLINE, &["Sales", "Billing"]);
+    let start = sought();
+    let cards = [SKETCH, archforge_notations::fake::OUTLINE].map(|k| format!("workspace.new-diagram.type.{k}"));
+    click_id(&mut h, "workspace.tabs.add");
+    for card in [&cards[1], &cards[0], &cards[1]] {
+        click_id(&mut h, card);
+    }
+    click_id(&mut h, "workspace.new-diagram.continue");
+    pick_owner(&mut h, 1);
+    assert_eq!((name(&h).as_str(), sought() - start), ("Billing", 0));
+    pick_owner(&mut h, 2);
+    assert_eq!((name(&h).as_str(), sought() - start), ("Diagram 1", 1), "a new package has no name yet");
+    type_name(&mut h, "Goals");
+    pick_owner(&mut h, 1);
+    pick_owner(&mut h, 2);
+    assert_eq!((name(&h).as_str(), sought() - start), ("Goals", 1), "a typed name stays, and no other is looked for");
+}
+
+/// How a step's cards stand, for every window the app allows and narrower ones, one card to five and
+/// names of any width: the title, what shows of the cards and the buttons are inside the window; the
+/// cards are side by side just when each then shows its name whole, and all of them show where the
+/// window is high enough.
+#[test]
+fn the_cards_leave_the_window_room_for_the_buttons_and_never_cut_a_name() {
+    use crate::diagrams::{CARD, CARD_GAP, CARD_LEAST, CARDS_FOOT, CARDS_TOP, lay_cards};
+    for width in (300..1700).step_by(7) {
+        for height in [200, 400, 583, 600, 768, 800, 1000] {
+            let window = egui::vec2(width as f32, height as f32);
+            for count in 1..=5usize {
+                for name in [0.0, 80.0, 142.3, 189.6, 215.0] {
+                    let at = format!("{window:?}, {count} cards, a name {name} wide");
+                    let laid = lay_cards(window, count, name);
+                    assert!(laid.width <= window.x - 32.0, "{at}: {laid:?}");
+                    assert!(CARDS_TOP + laid.shown + CARDS_FOOT <= window.y - 32.0, "{at}: {laid:?}");
+                    let n = count as f32;
+                    let beside = laid.card * n + CARD_GAP * (n - 1.0) + 40.0;
+                    if laid.stacked {
+                        assert_eq!(laid.height, CARD * n + CARD_GAP * (n - 1.0), "{at}");
+                        let need = (name.ceil() + 32.0).max(CARD_LEAST);
+                        assert!(need * n + CARD_GAP * (n - 1.0) + 40.0 > window.x - 32.0, "{at}: they fit side by side, {laid:?}");
+                    } else {
+                        assert!((beside - laid.width).abs() < 0.01, "{at}: {laid:?}");
+                        assert!(count == 1 || laid.card >= (name.ceil() + 32.0).max(CARD_LEAST), "{at}: {laid:?}");
+                        assert_eq!(laid.height, CARD, "{at}");
+                    }
+                    assert!(laid.shown == laid.height || laid.height + CARDS_TOP + CARDS_FOOT > window.y - 32.0, "{at}: {laid:?}");
+                }
+            }
+        }
+    }
+}
+
+/// In a window too low for its cards one above the other, a double click on a card that shows in
+/// part goes on with that card: the first click does not scroll another one under the mouse. A card
+/// the keys choose is brought into view whole.
+#[test]
+fn a_double_click_on_a_card_half_in_view_goes_on_with_it() {
+    use crate::diagrams::{Field, Step};
+    let outline = archforge_notations::fake::OUTLINE;
+    let mut h = with_packages(ThemeKind::Light, SKETCH_THEN_OUTLINE, &["Sales"]);
+    h.set_size(egui::vec2(360.0, 420.0));
+    h.run();
+    crate::diagrams::open_new(h.state_mut());
+    h.run();
+    let card = |h: &Harness<'static, Shell>, k: &str| rect_of(h, &format!("workspace.new-diagram.type.{k}"));
+    let buttons = rect_of(&h, "workspace.new-diagram.continue").top();
+    let second = card(&h, outline);
+    assert!(second.top() < buttons - 24.0 && second.bottom() > buttons, "the second card shows in part: {second:?}, the buttons at {buttons}");
+    let at = egui::pos2(second.center().x, second.top() + 12.0);
+    for _ in 0..2 {
+        for pressed in [true, false] {
+            h.input_mut().events.extend([
+                egui::Event::PointerMoved(at),
+                egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE },
+            ]);
+            h.step();
+        }
+    }
+    h.run();
+    let left = h.state().diagrams.new.as_ref().map(|n| (n.kind, n.step, n.menu));
+    assert_eq!(left, Some((outline, Step::Details, None::<Field>)));
+    // By the keys: up to the first card and down again, each then whole over the buttons.
+    click_id(&mut h, "workspace.new-diagram.back");
+    for (press, kind) in [(egui::Key::ArrowUp, SKETCH), (egui::Key::ArrowDown, outline)] {
+        key(&mut h, press, egui::Modifiers::NONE);
+        assert_eq!(h.state().diagrams.new.as_ref().map(|n| n.kind), Some(kind));
+        let (card, buttons) = (card(&h, kind), rect_of(&h, "workspace.new-diagram.continue").top());
+        assert!(card.top() >= 0.0 && card.bottom() <= buttons, "{kind}: {card:?}, the buttons at {buttons}");
     }
 }

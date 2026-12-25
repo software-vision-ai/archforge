@@ -98,10 +98,14 @@ impl DiagramKind for UmlUseCaseKind {
         Some(new_package(store, name))
     }
 
-    /// The package's name; the project's for the root still to be made, which takes it.
-    fn suggested_name(&self, store: &Store, owner: Option<Obj>, free: &str) -> Option<String> {
-        let named = owner.map(|o| archforge_core::name_of(store, o)).or_else(|| home_name(store));
-        Some(named.unwrap_or_else(|| free.to_string()))
+    /// The diagram is named after its package until the user types a name.
+    fn name_follows_owner(&self) -> bool {
+        true
+    }
+
+    /// The project's, for the root still to be made, which takes it.
+    fn new_owner_name(&self, store: &Store) -> Option<String> {
+        home_name(store)
     }
 
     fn takes_part(&self, _: &Store, _: Obj) -> bool {
