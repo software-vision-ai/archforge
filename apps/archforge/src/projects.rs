@@ -63,6 +63,14 @@ enum Handed {
     Model(Box<archforge_mof::Frozen>, &'static archforge_notations::Notations),
 }
 
+/// What a new branch starts from.
+enum BranchFrom {
+    /// A version, as its hash.
+    Version(String),
+    /// Current work. With nothing of it unsaved the model comes along, for the new branch alone.
+    Work(Option<(Box<archforge_mof::Frozen>, &'static archforge_notations::Notations)>),
+}
+
 /// The writer's work: a project's rows to write; a save (write what waits, then commit the
 /// project named, recorded as who asked, under the description given or an automatic one, or only
 /// write when no project is named) with its answer; or a flush of one project (write what waits, answer whether that
@@ -95,7 +103,7 @@ enum Job {
     CheckSwitch(PathBuf, SafeBranch, (u64, u64), Shown, Sender<Result<CheckedBranch, SwitchError>>),
     /// Make a branch at a version, or from current work when none is named; the generation and the
     /// open instance are the project's when it was asked for.
-    CreateBranch(PathBuf, SafeBranch, Option<String>, u64, u64, Sender<Result<BranchCreated, CreateBranchError>>),
+    CreateBranch(PathBuf, SafeBranch, BranchFrom, u64, u64, Sender<Result<BranchCreated, CreateBranchError>>),
     /// Tells a test whether the writer takes the last write to have left rows behind.
     #[cfg(test)]
     Peek(Sender<bool>),
@@ -659,12 +667,12 @@ impl Projects {
     /// Starts making the branch `name` at the version `start` on the writer, and returns at once;
     /// see [`create_branch`].
     pub fn create_branch(&self, project: &Path, name: SafeBranch, start: String) -> Receiver<Result<BranchCreated, CreateBranchError>> {
-        self.ask_for_branch(project, name, Some(start))
+        self.ask_for_branch(project, name, BranchFrom::Version(start))
     }
 
     /// Starts making the branch `name` from current work on the writer, and returns at once.
     pub fn create_branch_from_work(&self, project: &Path, name: SafeBranch) -> Receiver<Result<BranchCreated, CreateBranchError>> {
-        self.ask_for_branch(project, name, None)
+        self.ask_for_branch(project, name, BranchFrom::Work(None))
     }
 
     /// Reads, off the writer, what deleting `branch` would take with it, for its confirmation. An
@@ -701,11 +709,11 @@ impl Projects {
     }
 
     /// Hands the making of a branch to the writer, under the project's generation now.
-    fn ask_for_branch(&self, project: &Path, name: SafeBranch, start: Option<String>) -> Receiver<Result<BranchCreated, CreateBranchError>> {
+    fn ask_for_branch(&self, project: &Path, name: SafeBranch, from: BranchFrom) -> Receiver<Result<BranchCreated, CreateBranchError>> {
         let (tx, rx) = channel();
         let generation = generation_of(&self.inner, project);
         let instance = instance_of(&self.inner, project);
-        if let Err(e) = writer(&self.inner).send(Job::CreateBranch(project.to_path_buf(), name, start, generation, instance, tx.clone())) {
+        if let Err(e) = writer(&self.inner).send(Job::CreateBranch(project.to_path_buf(), name, from, generation, instance, tx.clone())) {
             let _ = tx.send(Err(CreateBranchError::Failed(format!("the writer stopped: {e}"))));
         }
         rx
@@ -1049,6 +1057,20 @@ impl ProjectHost for Projects {
         };
         match SafeBranch::found(name) {
             Ok(name) => branch_answer(made(name), branch_made, not_made),
+            Err(e) => refused_at_once(e.to_string()),
+        }
+    }
+
+    /// The writer's creation from current work, `model` along with it.
+    fn create_branch_from_saved(
+        &self,
+        path: &Path,
+        name: &str,
+        model: archforge_mof::Frozen,
+        notations: &'static archforge_notations::Notations,
+    ) -> Receiver<Result<(), BranchRefused>> {
+        match SafeBranch::found(name) {
+            Ok(name) => branch_answer(self.ask_for_branch(path, name, BranchFrom::Work(Some((Box::new(model), notations)))), branch_made, not_made),
             Err(e) => refused_at_once(e.to_string()),
         }
     }
@@ -1770,8 +1792,8 @@ fn write_loop(inner: &Inner, rx: &Receiver<Job>) {
                 drop(under_way);
                 let _ = reply.send(answer);
             }
-            Some(Job::CreateBranch(project, name, start, generation, instance, reply)) => {
-                let _ = reply.send(create_branch(inner, &project, &name, start.as_deref(), generation, instance, &mut waiting, &mut failed));
+            Some(Job::CreateBranch(project, name, from, generation, instance, reply)) => {
+                let _ = reply.send(create_branch(inner, &project, &name, from, generation, instance, &mut waiting, &mut failed));
             }
             Some(Job::DeleteBranch(project, branch, generation, instance, reply)) => {
                 let _ = reply.send(delete_branch(inner, &project, &branch, generation, instance));
@@ -2573,13 +2595,14 @@ fn restored(saved: archforge_project::Saved, kept_work: bool) -> Restored {
 
 /// Makes the branch `name` of the project at `path`, on the writer, unless it has closed or a
 /// switch has moved it since this was asked for. From a version, what waits is left waiting, as it
-/// does not reach a version; from current work (no `start`), it is written first, and rows that
-/// cannot be written refuse it.
+/// does not reach a version; from current work it is written first, and rows that cannot be written
+/// refuse it. Beside a change from outside they do not: the new branch gets them, and they go on
+/// waiting. When none wait it gets the saved model that came along, which is never among what waits.
 fn create_branch(
     inner: &Inner,
     path: &Path,
     name: &SafeBranch,
-    start: Option<&str>,
+    from: BranchFrom,
     generation: u64,
     instance: u64,
     waiting: &mut BTreeMap<PathBuf, Handed>,
@@ -2592,7 +2615,7 @@ fn create_branch(
         return Err(CreateBranchError::BranchChanged);
     }
     let schema = schema(inner).map_err(|e| CreateBranchError::Failed(format!("{e:?}")))?;
-    if start.is_none() {
+    if matches!(from, BranchFrom::Work(_)) {
         write_waiting(inner, waiting);
         *failed = !waiting.is_empty();
         // Work that waits as something else changed the project goes to the new branch.
@@ -2609,21 +2632,29 @@ fn create_branch(
         (CreateBranchError::Reopened, CreateBranchError::BranchChanged, CreateBranchError::NotOpen),
     )?;
     let project = &open[at];
-    let Some(start) = start else {
-        let work = match waiting.get(path) {
-            Some(Handed::Rows(rows)) => Some(rows),
-            Some(Handed::Model(..)) | None => None,
-        };
-        // They go on waiting until the project is on that branch: it may not get there, and then they are
-        // written here once what came in from outside is taken back.
-        return project.create_branch_from_work(name, work, &schema).map_err(|e| {
-            if e == BranchCreationError::ChangedOutside {
-                looked::<()>(inner, path, Err(&archforge_project::Error::ChangedOutside));
-            }
-            CreateBranchError::Creation(e)
-        });
+    let saved = match from {
+        BranchFrom::Version(start) => return project.create_branch(name, &start, &schema).map_err(CreateBranchError::Creation),
+        BranchFrom::Work(saved) => saved,
     };
-    project.create_branch(name, start, &schema).map_err(CreateBranchError::Creation)
+    let work = match waiting.get(path) {
+        Some(Handed::Rows(rows)) => Some(rows),
+        Some(Handed::Model(..)) | None => None,
+    };
+    // They go on waiting until the project is on that branch: it may not get there, and then they are
+    // written here once what came in from outside is taken back.
+    let mut made = project.create_branch_from_work(name, work, &schema);
+    if made == Err(BranchCreationError::ChangedOutside) {
+        looked::<()>(inner, path, Err(&archforge_project::Error::ChangedOutside));
+        // What the project holds is not what is on screen, and nothing waits: the saved model is, and it
+        // goes nowhere but to the new branch.
+        if let (None, Some((model, notations))) = (work, saved) {
+            let (tables, junctions) = notations.storage();
+            let rows =
+                model.rows(&tables, &junctions).map_err(|e| CreateBranchError::Failed(format!("the model could not be turned into rows: {e}")))?;
+            made = project.create_branch_from_work(name, Some(&rows), &schema);
+        }
+    }
+    made.map_err(CreateBranchError::Creation)
 }
 
 /// The open project at `path`, as the guard on the open projects and its place there, if it is
@@ -5311,7 +5342,14 @@ mod tests {
             wait(&host.open(&path)).unwrap();
             let (reply, refused) = channel();
             writer(&host.inner)
-                .send(Job::CreateBranch(path.clone(), branch("stale"), Some(start.clone()), generation_of(&host.inner, &path), stale, reply))
+                .send(Job::CreateBranch(
+                    path.clone(),
+                    branch("stale"),
+                    BranchFrom::Version(start.clone()),
+                    generation_of(&host.inner, &path),
+                    stale,
+                    reply,
+                ))
                 .unwrap();
             assert_eq!(refused.recv_timeout(Duration::from_secs(60)).unwrap(), Err(CreateBranchError::Reopened));
             assert!(!has_branch(&lock(&host.inner.open)[0], "stale"));
@@ -5337,7 +5375,7 @@ mod tests {
             wait(&host.open(&path)).unwrap();
             let (reply, refused) = channel();
             writer(&host.inner)
-                .send(Job::CreateBranch(path.clone(), branch("stale"), None, generation_of(&host.inner, &path), stale, reply))
+                .send(Job::CreateBranch(path.clone(), branch("stale"), BranchFrom::Work(None), generation_of(&host.inner, &path), stale, reply))
                 .unwrap();
             assert_eq!(refused.recv_timeout(Duration::from_secs(60)).unwrap(), Err(CreateBranchError::Reopened));
             {

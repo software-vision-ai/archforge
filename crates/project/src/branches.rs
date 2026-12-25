@@ -731,7 +731,7 @@ impl Project {
     /// On the writer only, once what waits is written. The source keeps its own unsaved work and
     /// its conversations, committed or not: only the model's rows are read from it.
     ///
-    /// Work that could not be written is given as `work`, and the source is not read. After a change from
+    /// Work that the source does not hold is given as `work`, and the source is not read. After a change from
     /// outside that is the work on screen beside that change, and the branch starts at the last version before
     /// it, so that a merge of the two branches has both. That version need not be on the source any more.
     pub fn create_branch_from_work(

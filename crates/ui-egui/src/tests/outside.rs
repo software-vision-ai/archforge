@@ -320,6 +320,46 @@ fn new_branch_hands_the_work_over_once_more() {
     });
 }
 
+/// Work of which nothing is unsaved is not handed over for New branch…, as the host would keep it waiting then, also
+/// where the branch is not reached. It goes along with the creation: the work, not a version in view, and as a save
+/// under way left it.
+#[test]
+fn new_branch_takes_saved_work_along_and_hands_none_over() {
+    in_both_appearances(|theme| {
+        for (viewing, saving) in [(false, false), (true, false), (false, true)] {
+            let what = format!("{theme:?}, viewing {viewing}, saving {saving}");
+            let (mut h, host) = changed(theme);
+            let work = rows_now(&h);
+            h.state_mut().save();
+            let answer = |h: &mut Harness<'static, Shell>| {
+                host.saves.lock().unwrap().remove(0).send(Ok(true)).unwrap();
+                h.run_steps(4);
+            };
+            if !saving {
+                answer(&mut h);
+            }
+            if viewing {
+                start_viewing(&mut h, "c1");
+                answer_read(&mut h, &host, Ok(rows_now(&saving_harness(Some(commerce()), None).0)));
+            }
+            let before = handed(&host).0;
+            crate::branch_ask::open(h.state_mut());
+            h.run_steps(2);
+            h.event(egui::Event::Text("Mine".into()));
+            h.run_steps(2);
+            assert_eq!(branches::create(&mut h, &host), usize::from(!saving), "{what}");
+            if saving {
+                answer(&mut h);
+            }
+            assert!(*host.branch_saved.lock().unwrap() == [(*work).clone()], "{what}: the work goes along");
+            assert_eq!((handed(&host).0, dirty(&h)), (before, false), "{what}");
+            host.branch_makes.lock().unwrap().pop().unwrap().1.send(Ok(())).unwrap();
+            h.run_steps(6);
+            assert_eq!((handed(&host).0, host.switches.lock().unwrap().len()), (before, 1), "{what}: it goes there");
+        }
+    });
+}
+
 /// Whatever a closing that did not go through has done with the work, the host has it again after it, and an
 /// ordinary save is asked for it. The reason the project stays open for is said until the next change.
 #[test]

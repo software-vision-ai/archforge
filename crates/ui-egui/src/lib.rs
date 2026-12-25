@@ -410,6 +410,19 @@ pub trait ProjectHost: Send + Sync {
         rx
     }
 
+    /// [`ProjectHost::create_branch`] from current work of which nothing is unsaved, `model` being all of it. It is
+    /// there for the new branch alone, for when the project holds something else than that: it never waits to be
+    /// written to the project, whatever becomes of the branch.
+    fn create_branch_from_saved(
+        &self,
+        path: &std::path::Path,
+        name: &str,
+        _model: archforge_mof::Frozen,
+        _notations: &'static archforge_notations::Notations,
+    ) -> std::sync::mpsc::Receiver<Result<(), BranchRefused>> {
+        self.create_branch(path, name, None)
+    }
+
     /// Starts renaming the branch stored as `from` of the open project at `path` to the name stored
     /// as `to`, and returns at once.
     fn rename_branch(&self, _path: &std::path::Path, _from: &str, _to: &str) -> std::sync::mpsc::Receiver<Result<(), BranchRefused>> {
@@ -1941,13 +1954,23 @@ impl Shell {
         self.save_error.clone().or_else(|| self.write_error().filter(|e| *e == WriteError::ChangedOutside).map(|e| e.words()))
     }
 
-    /// Hands current work to the host once more, changed or not: a new branch starts from this, whatever became of
-    /// what was handed over before. Its caller waits for a save under way, which takes what had been handed over.
-    pub(crate) fn hand_over_again(&self) {
-        let (Some(work), Some(host), Some(project)) = (self.current_work(), &self.services.projects, &self.project) else { return };
-        if !self.holding.writes_stopped() && !work.interacting() {
-            host.write_model(&project.path, work.doc().freeze(), self.notations);
+    /// Hands unsaved work to the host once more, changed since or not: a new branch starts from this, whatever became
+    /// of what was handed over before. Its caller waits for a save under way, which takes what had been handed over.
+    ///
+    /// A model with nothing unsaved is given back instead, for the new branch alone. Handed over, it would wait as
+    /// work beside a change from outside, and stop a switch and a closing later. An undo that was refused waits
+    /// already: it went over as any change does.
+    pub(crate) fn hand_over_again(&self) -> Option<archforge_mof::Frozen> {
+        let (work, host, project) = (self.current_work()?, self.services.projects.as_ref()?, self.project.as_ref()?);
+        if self.holding.writes_stopped() || work.interacting() {
+            return None;
         }
+        let model = work.doc().freeze();
+        if !work.is_dirty() {
+            return Some(model);
+        }
+        host.write_model(&project.path, model, self.notations);
+        None
     }
 
     /// Starts a save recorded as `by`: under the description in `review` when there is one, and

@@ -270,6 +270,7 @@ fn create(shell: &mut Shell, host: &dyn ProjectHost, name: String) {
         }
         shell.write_changes();
     }
+    let mut saved = None;
     if renaming.is_none() && start.is_none() {
         // A save takes the work handed over before it, and one refused may leave the project without it. So the
         // work goes over again only behind it, and the branch is made from that.
@@ -279,12 +280,13 @@ fn create(shell: &mut Shell, host: &dyn ProjectHost, name: String) {
             }
             return;
         }
-        shell.hand_over_again();
+        saved = shell.hand_over_again();
     }
     let Some(Ask::Branch { path, .. }) = shell.ask.as_ref() else { return };
-    let answer = match &renaming {
-        Some(from) => host.rename_branch(path, from, &name),
-        None => host.create_branch(path, &name, start.as_ref().map(|s| s.0.as_str())),
+    let answer = match (&renaming, saved) {
+        (Some(from), _) => host.rename_branch(path, from, &name),
+        (None, Some(model)) => host.create_branch_from_saved(path, &name, model, shell.notations),
+        (None, None) => host.create_branch(path, &name, start.as_ref().map(|s| s.0.as_str())),
     };
     made(shell, name, renaming, answer);
 }

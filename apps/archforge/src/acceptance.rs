@@ -515,28 +515,31 @@ fn a_user_compares_a_version_with_another_branchs_latest() {
     wait(&mut h, "the deleted branch said", said);
 }
 
+/// The names of the schemas in the open model.
+fn schemas(h: &H) -> Vec<String> {
+    let st = h.state().session.as_ref().unwrap().doc();
+    let mut names: Vec<_> =
+        st.alive().filter(|o| st.class_of(*o).ok() == Some(archforge_er::SCHEMA)).map(|o| archforge_core::name_of(st, o)).collect();
+    names.sort();
+    names
+}
+
+/// Clicks `id` and draws one frame, so that what the click asked of the host is still to come.
+fn press(h: &mut H, id: &str) {
+    let at = rect_of(h, id).center();
+    h.event(egui::Event::PointerMoved(at));
+    for pressed in [true, false] {
+        h.event(egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE });
+    }
+    h.step();
+}
+
 /// Something else changes a row while a save runs that the user goes to another branch behind. The save is refused,
 /// and so is the switch, as `main` can't take the work. In a new branch it is kept, and where going there at once
 /// fails, the branch is chosen again from its row. What came from outside stays on `main`.
 #[test]
 fn a_user_keeps_work_that_was_refused_and_goes_to_the_branch_made_of_it() {
     use archforge_ui_egui::{ProjectHost, WriteError, close_ask::Ask};
-    let schemas = |h: &H| {
-        let st = h.state().session.as_ref().unwrap().doc();
-        let schemas = st.alive().filter(|o| st.class_of(*o).ok() == Some(archforge_er::SCHEMA));
-        let mut names: Vec<_> = schemas.map(|o| archforge_core::name_of(st, o)).collect();
-        names.sort();
-        names
-    };
-    // One frame after a click, so that what the click asked of the host is still to come.
-    let press = |h: &mut H, id: &str| {
-        let at = rect_of(h, id).center();
-        h.event(egui::Event::PointerMoved(at));
-        for pressed in [true, false] {
-            h.event(egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE });
-        }
-        h.step();
-    };
     let (mut h, sandbox) = start("outside");
     let host = &sandbox.host;
     new_project(&mut h, "Shop");
@@ -585,6 +588,173 @@ fn a_user_keeps_work_that_was_refused_and_goes_to_the_branch_made_of_it() {
     assert!(h.state().ask.is_none() && host.writing(&path).error.is_none(), "{:?}", h.state().ask);
     assert_eq!((schemas(&h), h.state().session.as_ref().unwrap().is_dirty()), (vec!["mine".to_string(), "sales".into()], true));
     saved_schema(&mut h, "more");
+    click_on(&mut h, "workspace.versions.branch.row.main");
+    wait(&mut h, "back on main", |h| !h.state().is_held() && host.current_branch(&path).as_deref() == Some("main"));
+    settle(&mut h, "main's reads");
+    assert_eq!(schemas(&h), ["By hand", "sales"]);
+}
+
+/// How **New branch…** for `draft` ends in [`new_branch_tried`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Tried {
+    /// Somebody made a branch of that name, and the dialog is cancelled.
+    Taken,
+    /// The branch is made, and the user keeps working where the answer running in Chat is asked about.
+    KeepWorking,
+    /// The branch is made, and somebody takes it away before the user gets there.
+    Gone,
+}
+
+/// What is unsaved in [`new_branch_tried`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Unsaved {
+    Nothing,
+    Edit,
+    /// An edit that was written and then undone: the model is as it was saved, but the project is not.
+    Undo,
+}
+
+/// A user on `main` whose project something else has changed, after **New branch…** ended as `tried` says and
+/// without the branch being reached. There is also the branch `side`.
+fn new_branch_tried(tried: Tried, unsaved: Unsaved) -> (H, Sandbox, std::path::PathBuf) {
+    use archforge_ui_egui::chat::{ChatEvent, TurnEnd};
+    use archforge_ui_egui::{ProjectHost, chat_fixture, close_ask::Ask};
+    let (mut h, sandbox) = start(&format!("tried-{tried:?}-{unsaved:?}"));
+    let host = sandbox.host.clone();
+    new_project(&mut h, "Shop");
+    saved_schema(&mut h, "sales");
+    let path = h.state().project.as_ref().unwrap().path.clone();
+    ProjectHost::create_branch(&*host, &path, "side", None).recv_timeout(Duration::from_secs(60)).unwrap().unwrap();
+    saved_schema(&mut h, "more");
+    let chat = chat_fixture::rig(h.state_mut(), true);
+    click_on(&mut h, "workspace.explorers.source-control");
+    settle(&mut h, "the versions and branches read");
+    if unsaved != Unsaved::Nothing {
+        h.state_mut().session.as_mut().unwrap().execute("er.schema.add", &serde_json::json!({ "name": "mine" })).unwrap();
+        h.run();
+        assert_eq!(host.flush_for_test(&path), Ok(()));
+    }
+    host.run_outside(&path, "main", "UPDATE er_schema SET name = 'By hand' WHERE name = 'more'");
+    if unsaved == Unsaved::Undo {
+        key(&mut h, egui::Key::Z, egui::Modifiers::COMMAND);
+    }
+    let dirty = |h: &H| h.state().session.as_ref().unwrap().is_dirty();
+    assert_eq!(dirty(&h), unsaved == Unsaved::Edit);
+
+    match tried {
+        Tried::Taken => host.run_outside(&path, "main", "CALL DOLT_BRANCH('draft')"),
+        Tried::KeepWorking => chat_fixture::ask(h.state_mut(), "A long question"),
+        Tried::Gone => {}
+    }
+    click_on(&mut h, "workspace.versions.branches.new");
+    type_text(&mut h, "draft");
+    press(&mut h, "branch-ask.create");
+    match tried {
+        Tried::Taken => {
+            wait(&mut h, "the refusal", |h| h.query_all_by_label("That name is already in use.").next().is_some());
+            click_on(&mut h, "branch-ask.cancel");
+        }
+        Tried::KeepWorking => {
+            wait(&mut h, "the question", |h| matches!(h.state().ask, Some(Ask::StopChat { .. })));
+            h.step();
+            press(&mut h, "close-ask.keep");
+            chat_fixture::emit(&chat, h.state_mut(), ChatEvent::TurnEnded(TurnEnd::Completed));
+        }
+        Tried::Gone => {
+            // The branch is there before the window hears of it.
+            assert_eq!(host.flush_for_test(&path).is_ok(), unsaved == Unsaved::Nothing);
+            host.run_outside(&path, "main", "CALL DOLT_BRANCH('-D', '--force', 'draft')");
+            wait(&mut h, "the end of going there", |h| !h.state().is_held() && matches!(h.state().ask, Some(Ask::Switch { .. })));
+            click_on(&mut h, "switch-ask.close");
+        }
+    }
+    settle(&mut h, "the reads after that");
+    assert!(h.state().ask.is_none(), "{:?}", h.state().ask);
+    assert_eq!((host.current_branch(&path).as_deref(), dirty(&h)), (Some("main"), unsaved == Unsaved::Edit));
+    (h, sandbox, path)
+}
+
+/// With nothing unsaved, **New branch…** beside a change from outside takes the model on screen to the new branch.
+/// Where that is not reached, nothing of it stays behind: the user goes to another branch and closes the project
+/// as if it had not been chosen.
+fn leaves_nothing_behind(tried: Tried) {
+    use archforge_ui_egui::{ProjectHost, WriteError, Writing};
+    let (mut h, sandbox, path) = new_branch_tried(tried, Unsaved::Nothing);
+    let host = &sandbox.host;
+    assert_eq!(host.writing(&path), Writing { pending: false, error: Some(WriteError::ChangedOutside) });
+    click_on(&mut h, "workspace.versions.branch.row.side");
+    wait(&mut h, "the switch's end", |h| !h.state().is_held());
+    settle(&mut h, "the switch's reads");
+    assert!(h.state().ask.is_none(), "{:?}", h.state().ask);
+    assert_eq!((host.current_branch(&path).as_deref(), host.writing(&path)), (Some("side"), Writing::default()));
+    assert_eq!(schemas(&h), ["sales"]);
+
+    let (mut h, _sandbox, _) = new_branch_tried(tried, Unsaved::Nothing);
+    click_on(&mut h, "workspace.header.project.0.close");
+    assert!(h.state().ask.is_none(), "{:?}", h.state().ask);
+    wait(&mut h, "the closing", |h| h.state().tabs.is_empty());
+}
+
+#[test]
+fn a_new_branch_whose_name_is_taken_leaves_nothing_behind() {
+    leaves_nothing_behind(Tried::Taken);
+}
+
+#[test]
+fn a_new_branch_not_gone_to_because_of_chat_leaves_nothing_behind() {
+    leaves_nothing_behind(Tried::KeepWorking);
+}
+
+#[test]
+fn a_new_branch_that_cannot_be_gone_to_leaves_nothing_behind() {
+    leaves_nothing_behind(Tried::Gone);
+}
+
+/// Work that is not in the project stops the switch and the closing after the same steps.
+fn stays_protected(unsaved: Unsaved) {
+    use archforge_ui_egui::{ProjectHost, WriteError, Writing, close_ask::Ask};
+    for tried in [Tried::Taken, Tried::KeepWorking, Tried::Gone] {
+        let (mut h, sandbox, path) = new_branch_tried(tried, unsaved);
+        let (host, before) = (&sandbox.host, rows(&h));
+        let waits = Writing { pending: true, error: Some(WriteError::ChangedOutside) };
+        assert_eq!(host.writing(&path), waits, "{tried:?}");
+        click_on(&mut h, "workspace.versions.branch.row.side");
+        wait(&mut h, "the switch's end", |h| !h.state().is_held());
+        settle(&mut h, "the refused switch's reads");
+        assert!(matches!(h.state().ask, Some(Ask::Switch { .. })), "{tried:?}: {:?}", h.state().ask);
+        assert!(h.query_by_label_contains("You are still on main and your work is unchanged.").is_some(), "{tried:?}");
+        click_on(&mut h, "switch-ask.close");
+        assert_eq!((host.current_branch(&path).as_deref(), host.writing(&path)), (Some("main"), waits), "{tried:?}");
+        click_on(&mut h, "workspace.header.project.0.close");
+        assert!(matches!(h.state().ask, Some(Ask::CannotWrite { .. })) && h.state().tabs.len() == 1, "{tried:?}: {:?}", h.state().ask);
+        assert_eq!(sorted(rows(&h)), sorted(before), "{tried:?}");
+    }
+}
+
+#[test]
+fn an_edit_stays_protected_after_a_new_branch_not_reached() {
+    stays_protected(Unsaved::Edit);
+}
+
+/// The model is as it was saved then, but the project still has the edit.
+#[test]
+fn an_undo_stays_protected_after_a_new_branch_not_reached() {
+    stays_protected(Unsaved::Undo);
+}
+
+/// With nothing unsaved, the branch made beside a change from outside has what is on screen, and `main` the change.
+#[test]
+fn a_new_branch_beside_a_change_from_outside_has_what_was_saved() {
+    use archforge_ui_egui::{ProjectHost, Writing};
+    let (mut h, sandbox, path) = new_branch_tried(Tried::Taken, Unsaved::Nothing);
+    let (host, before) = (&sandbox.host, rows(&h));
+    click_on(&mut h, "workspace.versions.branches.new");
+    type_text(&mut h, "kept");
+    click_on(&mut h, "branch-ask.create");
+    wait(&mut h, "on the new branch", |h| !h.state().is_held() && host.current_branch(&path).as_deref() == Some("kept"));
+    settle(&mut h, "the switch's reads");
+    assert!(h.state().ask.is_none() && !h.state().session.as_ref().unwrap().is_dirty(), "{:?}", h.state().ask);
+    assert_eq!((sorted(rows(&h)), host.writing(&path)), (sorted(before), Writing::default()));
     click_on(&mut h, "workspace.versions.branch.row.main");
     wait(&mut h, "back on main", |h| !h.state().is_held() && host.current_branch(&path).as_deref() == Some("main"));
     settle(&mut h, "main's reads");

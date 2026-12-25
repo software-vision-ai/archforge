@@ -522,6 +522,8 @@ struct SavingHost {
     branch_makes: std::sync::Mutex<Vec<(String, std::sync::mpsc::Sender<Result<(), crate::BranchRefused>>)>>,
     /// The version each branch made starts at, in the same order; none for current work.
     branch_starts: std::sync::Mutex<Vec<Option<String>>>,
+    /// The saved work that came along for each branch made of it, in order.
+    branch_saved: std::sync::Mutex<Vec<archforge_mof::rows::Rows>>,
     /// Each branch rename, from and to as stored, and where the test answers it.
     branch_renames: std::sync::Mutex<Vec<(String, String, std::sync::mpsc::Sender<Result<(), crate::BranchRefused>>)>>,
     /// Each count of what goes with a branch, by its stored name, and where the test answers it.
@@ -666,6 +668,19 @@ impl crate::ProjectHost for SavingHost {
         self.branch_starts.lock().unwrap().push(start.map(str::to_string));
         self.branch_makes.lock().unwrap().push((name.to_string(), tx));
         rx
+    }
+
+    /// Keeps what came along, and the answer for the test to send.
+    fn create_branch_from_saved(
+        &self,
+        path: &std::path::Path,
+        name: &str,
+        model: archforge_mof::Frozen,
+        notations: &'static archforge_notations::Notations,
+    ) -> std::sync::mpsc::Receiver<Result<(), crate::BranchRefused>> {
+        let (tables, junctions) = notations.storage();
+        self.branch_saved.lock().unwrap().push(model.rows(&tables, &junctions).unwrap());
+        self.create_branch(path, name, None)
     }
 
     /// Keeps the answer for the test to send.
