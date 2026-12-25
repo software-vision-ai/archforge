@@ -1,0 +1,121 @@
+# Night run: all the tests of this repository, once a night on main, however long they take. The gate
+# (gate.yml) keeps a pull request's wait short; what it leaves out runs here:
+#
+#   gate      the whole gate once more
+#   long      every test named `long_run_...`, with new seeds every night (.github/night/long.py)
+#   speed     every other test marked `#[ignore]`, in release, against the newest release on the same
+#             machine (.github/night/speed.py): a time in milliseconds holds only on the machine it
+#             was measured on
+#
+# The seeds come from the run's number, so no night repeats another's, and running a failed job
+# again takes the same ones. The job names its seed.
+#
+# Nothing waits for this run. What it finds becomes a bug of its own. A fault that has its ticket goes
+# into .github/night/known.json, so a red run always means a new one. GitHub starts the run some time
+# after the minute below, later when it is busy, and tells whoever last changed the schedule when
+# it fails. A pull request that touches the run tries it, without the gate, which has a run of its
+# own there.
+name: Night run
+
+on:
+  schedule:
+    # Not on the hour, when GitHub is busiest, and past the hour that a change to summer time skips.
+    - cron: "23 3 * * *"
+      timezone: "Europe/Berlin"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/night.yml"
+      - ".github/night/**"
+      - ".github/actions/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: night-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    # With pipefail, so a build that fails in a pipe fails its step.
+    shell: bash
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  gate:
+    name: The gate
+    if: github.event_name != 'pull_request'
+    uses: ./.github/workflows/gate.yml
+
+  build:
+    name: Build the long runs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    outputs:
+      jobs: ${{ steps.plan.outputs.jobs }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/test-machine
+      - name: Build, and find every long run
+        id: plan
+        run: python3 .github/night/long.py plan "$RUNNER_TEMP/tests"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: long-runs
+          path: ${{ runner.temp }}/tests
+          retention-days: 14
+
+  long:
+    name: Long run, ${{ matrix.job.shown }}
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    strategy:
+      # A fault that one run finds does not stop the others.
+      fail-fast: false
+      matrix:
+        job: ${{ fromJSON(needs.build.outputs.jobs) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/test-machine
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: long-runs
+          path: ${{ runner.temp }}/tests
+      - name: Run
+        env:
+          JOB: ${{ toJSON(matrix.job) }}
+        run: python3 .github/night/long.py run "$RUNNER_TEMP/tests"
+
+  speed:
+    name: Speed, against the newest release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/test-machine
+      - name: The newest release, beside the checkout
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" -q .tag_name)
+          git clone --depth 1 --branch "$tag" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" ../older
+          echo "OLDER=$tag" >>"$GITHUB_ENV"
+      - name: Measure
+        env:
+          # Both versions are built alike, without the release's slow linking of the whole program:
+          # only the difference between them counts.
+          CARGO_PROFILE_RELEASE_LTO: "off"
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+          ARCHFORGE_PICTURES: ${{ runner.temp }}/pictures
+        run: python3 .github/night/speed.py . ../older

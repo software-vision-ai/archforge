@@ -1,0 +1,7 @@
+[
+  {
+    "ticket": "AR-1057",
+    "test": "long_run_generated_models_keep_the_invariants",
+    "fault": "breaks invariant 2"
+  }
+]
