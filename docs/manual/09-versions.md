@@ -665,10 +665,11 @@ deleting a branch.* `main` and the branch you are on can't be deleted.
 
 | The message | What happened | What to do |
 |---|---|---|
-| *Couldn't make the branch:* and a reason, under the name | No branch was made, and you stay where you were | Change the name, or try again |
+| *Couldn't make the branch:* and a reason, under the name | The branch isn't ready, and you stay where you were with your work | Change the name, or try again |
+| The same, ending in *The new branch stays in the list, because* and a reason | Making the branch failed when something was already in it, such as the copy of your work or a change by another program, or another program was using it. Archforge doesn't delete that branch. You stay where you were with your work | Choose another name to try again. The branch that stayed is in **Branches**, and may not have your work: switch to it later to see, then use it or delete it |
 | *The project changed before the branch was made, so none was made.* | Something else changed the project first | Choose **Create** again |
 | *Archforge could not tell whether the branch was made. Look at Branches before trying again.* | The answer was lost | Choose **Cancel**, then look in **Branches** before trying again |
-| *The last new branch is not cleaned up yet. Opening the project again removes it.* | A branch that wasn't finished is still in the project's storage | Choose **Cancel**, then close the project and open it again |
+| *The last new branch is not cleaned up yet. Opening the project again does that.* | A branch that wasn't finished is still in the project's storage | Choose **Cancel**, then close the project and open it again |
 | **Couldn't switch to** and the branch's name, with the reason and *You are still on* your branch | The switch didn't happen. The message says whether your work is unchanged, or saved | Choose **Close**, then try again |
 | **Switching is refused**, with *Your work could not be kept, so the switch was not made.* | Your work couldn't be written to the project, so it stayed on screen | Choose **Close**, and switch again once the status bar no longer says your changes could not be written |
 | **Couldn't switch to** and the branch's name, with *Archforge stopped saving, because the project was changed outside it.* | Something else changed the project, and your work isn't written over that, so it stayed on screen | Choose **Close**, and [keep your work or go on with the changed project](#when-the-project-is-changed-while-it-is-open) |
@@ -679,6 +680,8 @@ deleting a branch.* `main` and the branch you are on can't be deleted.
 | *Archforge could not tell whether the branch was deleted. Delete it again to find out.* | The answer was lost | Delete it again |
 
 A new branch that was made but couldn't be switched to stays in **Branches**: switch to it later.
+If Archforge stops while it makes a branch, that branch can be in **Branches** when you open the project
+again, with or without your work: switch to it to see, and delete it if you don't need it.
 
 ## Bring branches together on the command line
 
