@@ -4713,9 +4713,9 @@ mod tests {
         assert_eq!(sandbox.messages(), messages);
     }
 
-    /// Work handed over while the work before it is being written still counts as on its way after that, so
-    /// quitting waits for it, as for an undo that follows its edit at once. It does until it is written itself, also
-    /// while the save that wrote the work before goes on, which takes nothing more from the queue until it is done.
+    /// Work handed over while the work before it is being written still counts as on its way after that, as an undo
+    /// that follows its edit at once. It does until it is written itself, also while the save that wrote the work
+    /// before goes on, which takes nothing more from the queue until it is done.
     #[test]
     fn work_handed_over_during_a_write_goes_on_waiting() {
         let (sandbox, path) = branched();

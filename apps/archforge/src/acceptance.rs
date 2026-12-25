@@ -813,6 +813,8 @@ struct Ordinary {
     held: std::collections::BTreeMap<String, Held>,
     dice: u64,
     names: usize,
+    /// The ticket of the newest save seen.
+    newest_save: u64,
 }
 
 impl Ordinary {
@@ -822,7 +824,7 @@ impl Ordinary {
         let path = h.state().project.as_ref().unwrap().path.clone();
         let held = [("main".to_string(), Held { versions: vec![], work: sorted(rows(&h)) })].into();
         let dice = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1;
-        let mut user = Ordinary { h, sandbox, path, branch: "main".into(), held, dice, names: 0 };
+        let mut user = Ordinary { h, sandbox, path, branch: "main".into(), held, dice, names: 0, newest_save: 0 };
         user.edit();
         user.save();
         user.press("workspace.explorers.source-control");
@@ -850,11 +852,28 @@ impl Ordinary {
         self.held.get_mut(&self.branch).unwrap()
     }
 
-    /// A save makes a version of the work that differs from the last one.
+    /// The work becomes a version, if it differs from the last one.
     fn saved(&mut self) {
         let held = self.here();
         if held.versions.last() != Some(&held.work) {
             held.versions.push(held.work.clone());
+        }
+    }
+
+    /// The ticket of the newest save that has begun, whatever began it.
+    fn newest_save(&mut self) -> u64 {
+        while self.h.state().save_state(self.newest_save + 1) != archforge_ui_egui::SaveState::Forgotten {
+            self.newest_save += 1;
+        }
+        self.newest_save
+    }
+
+    /// Does `act`. When a save began by it, that save takes the work as it is now. None begins while another one runs.
+    fn may_save(&mut self, act: impl FnOnce(&mut Self)) {
+        let before = self.newest_save();
+        act(self);
+        if self.newest_save() > before {
+            self.saved();
         }
     }
 
@@ -912,9 +931,7 @@ impl Ordinary {
     }
 
     fn save(&mut self) {
-        self.wait("the save before", |h| !h.state().is_saving());
-        self.saved();
-        self.keys(egui::Key::S, egui::Modifiers::COMMAND);
+        self.may_save(|user| user.keys(egui::Key::S, egui::Modifiers::COMMAND));
     }
 
     /// Goes to `branch`, which was just clicked or made. The question about unsaved work is also answered by staying.
@@ -949,21 +966,24 @@ impl Ordinary {
         self.goes_to(&name);
     }
 
-    fn switch(&mut self) {
-        let others: Vec<String> = self.held.keys().filter(|b| **b != self.branch).cloned().collect();
-        if !others.is_empty() {
-            let target = self.one(&others);
-            self.press(&format!("workspace.versions.branch.row.{target}"));
-            self.goes_to(&target);
-        }
+    fn others(&self) -> Vec<String> {
+        self.held.keys().filter(|b| **b != self.branch).cloned().collect()
+    }
+
+    fn switch(&mut self, target: &str) {
+        self.press(&format!("workspace.versions.branch.row.{target}"));
+        self.goes_to(target);
     }
 
     /// Restores one of the last versions, where one of them differs from the work.
     fn restore(&mut self) {
         settle(&mut self.h, "the versions read");
         let (listed, held) = (version_rows(self.h.state()), self.here().clone());
-        // The list shows as many as there is room for, the newest on top.
-        let versions: Vec<_> = held.versions.iter().rev().zip(listed).take(4).filter(|(v, _)| **v != held.work).collect();
+        // The list shows as many as there is room for, the newest on top. One that reaches under the status bar, which
+        // is 40 high, takes no click.
+        let bar = self.h.ctx.content_rect().bottom() - 40.0;
+        let shown = listed.into_iter().filter(|row| rect_of(&self.h, row).bottom() <= bar);
+        let versions: Vec<_> = held.versions.iter().rev().zip(shown).take(4).filter(|(v, _)| **v != held.work).collect();
         if versions.is_empty() {
             return;
         }
@@ -977,25 +997,27 @@ impl Ordinary {
         self.here().work = (*version).clone();
     }
 
-    /// Closes the project and opens it again. The question about unsaved work is also answered by staying.
-    fn close_and_open(&mut self) {
+    /// Closes the project and opens it again. The question about unsaved work is also answered by staying, and then this
+    /// is false. After Save it comes again when the save that ran has not taken all of the work. The work is there again
+    /// as it was left, except after Don't save.
+    fn close_and_open(&mut self) -> bool {
         self.press("workspace.header.project.0.close");
-        self.wait("the closing", |h| h.state().ask.is_some() || h.state().tabs.is_empty());
-        if self.h.state().ask.is_some() {
+        loop {
+            self.wait("the closing", |h| h.state().ask.is_some() || h.state().tabs.is_empty());
+            if self.h.state().ask.is_none() {
+                break;
+            }
             let answer = ["close-ask.save", "close-ask.discard", "close-ask.cancel"][self.roll(3)];
-            if answer == "close-ask.save" {
-                self.saved();
+            self.may_save(|user| user.press(answer));
+            match answer {
+                "close-ask.discard" => self.here().work = self.here().versions.last().unwrap().clone(),
+                "close-ask.cancel" => return false,
+                _ => {}
             }
-            self.press(answer);
-            if answer == "close-ask.cancel" {
-                return;
-            }
-            self.wait("the closing", |h| h.state().tabs.is_empty());
         }
         self.press("home.recent.0");
         self.wait("the opening", |h| !h.state().is_opening() && h.state().session.is_some());
-        let last = self.here().versions.last().unwrap().clone();
-        self.here().work = last;
+        true
     }
 
     /// What is on screen is the work of the branch, and nothing was refused.
@@ -1016,14 +1038,40 @@ impl Ordinary {
             10 => self.step_back(egui::Modifiers::SHIFT),
             11..14 => self.save(),
             14 if self.held.len() < 5 => self.new_branch(),
-            14..17 => self.switch(),
+            14..17 => {
+                let others = self.others();
+                if !others.is_empty() {
+                    let target = self.one(&others);
+                    self.switch(&target);
+                }
+            }
             17 | 18 => self.restore(),
-            _ => self.close_and_open(),
+            _ => _ = self.close_and_open(),
         }
         if self.roll(3) > 0 {
             settle(&mut self.h, "the project's answers");
         }
         self.holds();
+    }
+
+    /// Closes the project for certain, opens it again and looks at every branch, each time as [`Ordinary::holds`] does.
+    /// It closes when work could be lost most easily: while a save runs that began before the last edit or undo.
+    fn look_at_all(&mut self) {
+        self.edit();
+        self.save();
+        if self.roll(2) == 0 {
+            self.edit();
+        } else {
+            self.step_back(egui::Modifiers::NONE);
+        }
+        while !self.close_and_open() {}
+        self.holds();
+        for branch in self.others() {
+            while self.branch != branch {
+                self.switch(&branch);
+            }
+            self.holds();
+        }
     }
 }
 
@@ -1039,6 +1087,7 @@ fn long_run_ordinary_work_in_the_window() {
         println!("seed {seed}");
         let mut user = Ordinary::new(seed);
         (0..60).for_each(|_| user.step());
+        user.look_at_all();
         println!("  {} branches", user.held.len());
     }
 }

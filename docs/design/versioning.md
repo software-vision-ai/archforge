@@ -208,8 +208,8 @@ Archforge writes nothing over such a change (`crates/project/src/outside.rs`).
   branch…** from the current work hands it over earlier too, as the copy is made then, and waits for a
   running save before that. Of work with nothing unsaved it hands nothing over: the model goes along with the
   creation, for the new branch alone (`ProjectHost::create_branch_from_saved`), so nothing is left waiting
-  where that branch is not reached. A project whose closing was refused hands over all of its work again,
-  whether it shows or not. A switch and a restore write what waits first and are refused when they cannot. A
+  where that branch is not reached. A project whose closing was refused shows again and hands over
+  all of its work again. A switch and a restore write what waits first and are refused when they cannot. A
   version is shown without waiting for it.
 - **When refused work is let go** (`checked_target`, `apps/archforge/src/projects.rs`). Only by a switch, and
   only when both hold: the change from outside was known before the switch wrote what waits, so that the
