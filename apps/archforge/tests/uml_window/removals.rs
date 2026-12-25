@@ -1,0 +1,285 @@
+//! Deleting from the model, in the window (AR-992): the question before it and the toast after it say all
+//! that the removal does, whichever way it was asked for and whatever goes together, and a key or a menu on
+//! a diagram deletes what a person sees selected there and nothing else.
+
+use super::effective::cut_short;
+use super::toolbars::press;
+use super::use_case_contexts::{SIZE, at, by_the_lines_menu, click_each, doc, drawn_library, library, owned, run, select, undo};
+use super::*;
+use archforge_mof::Uuid;
+use archforge_uml as u;
+use egui::{Key, Modifiers};
+use serde_json::json;
+use std::collections::BTreeMap;
+
+const CONFIRM: &str = "workspace.explorer.delete.confirm";
+const CANCEL: &str = "workspace.explorer.delete.cancel";
+
+/// The lines of the question, in the order they stand; none when nothing is asked.
+fn question(h: &Harness<'static, Shell>) -> Vec<String> {
+    let line = |i: usize| archforge_ui_egui::testing::said(h, &format!("workspace.explorer.delete.line.{i}"));
+    let lines: Vec<String> = (0..).map_while(line).map(|said| said.0).collect();
+    assert_eq!(h.state().explorer.delete.is_some(), !lines.is_empty());
+    lines
+}
+
+fn toast<'a>(h: &'a Harness<'static, Shell>) -> Option<&'a str> {
+    h.state().canvas.toast.as_ref().map(|t| t.text.as_str())
+}
+
+fn there(h: &Harness<'static, Shell>, id: &str) -> bool {
+    doc(h).by_uuid(Uuid::parse(id).unwrap()).is_some()
+}
+
+/// Applies the profile Audit, with the stereotype Marked of `metaclass`, to the package `to`, and Marked to
+/// `element`.
+fn mark(h: &mut Harness<'static, Shell>, metaclass: &str, to: &str, element: &str) {
+    let profile = run(h, "uml.profile.add", json!({ "name": "Audit" }));
+    let marked = run(h, "uml.stereotype.add", json!({ "profile": profile, "name": "Marked", "extends": [metaclass] }));
+    run(h, "uml.profile.apply", json!({ "package": to, "profile": profile }));
+    run(h, "uml.stereotype.apply", json!({ "element": element, "stereotype": marked }));
+}
+
+/// A generalization set goes with its last line, and is named: in the toast when the line goes at once,
+/// and in the question and the toast when something else that goes with it makes Archforge ask.
+#[test]
+fn a_set_that_goes_with_its_last_line_is_named() {
+    for (marked, by_menu) in [(false, true), (false, false), (true, true), (true, false)] {
+        let (mut h, made, cards) = drawn_library();
+        let set = run(&mut h, "uml.generalization-set.add", json!({ "generalizations": [made["line"]], "name": "method" }));
+        if marked {
+            mark(&mut h, "Generalization", &made["Shop"], &made["line"]);
+        }
+        let before = owned(doc(&h));
+        click_each(&mut h, &cards, &["line"]);
+        if by_menu {
+            by_the_lines_menu(&mut h, &cards)
+        } else {
+            key(&mut h, Key::Delete, Modifiers::NONE)
+        }
+        let at = format!("marked: {marked}, by the menu: {by_menu}");
+        if marked {
+            let lines = question(&h);
+            assert_eq!(
+                lines,
+                [
+                    "It disappears from 1 diagram.",
+                    "1 stereotype application goes with it: «Marked» on a generalization.",
+                    "1 generalization set goes with it: method.",
+                    "What it holds goes with it."
+                ],
+                "{at}"
+            );
+            assert!(there(&h, &set), "{at}: nothing goes unasked");
+            press(&mut h, CONFIRM);
+        } else {
+            assert_eq!(question(&h), Vec::<String>::new(), "{at}: it goes at once");
+        }
+        assert!(!there(&h, &made["line"]) && !there(&h, &set), "{at}: both went");
+        assert!(toast(&h).is_some_and(|t| t.ends_with(" removed · method had no other member and went too")), "{at}: {:?}", toast(&h));
+        undo(&mut h);
+        assert_eq!(owned(doc(&h)), before, "{at}: one Undo brings all back");
+    }
+}
+
+/// What would be refused of one of them goes when what keeps it goes too: a package that applies a profile
+/// for its one class goes with that class. Alone it stays, said at once and not asked.
+#[test]
+fn a_package_goes_with_the_one_class_that_needs_its_profile() {
+    let (mut h, made) = library(ThemeKind::Light, SIZE);
+    let (rooms, held) = (made["Rooms"].clone(), made["Rooms.Services"].clone());
+    mark(&mut h, "Class", &rooms, &held);
+    let d = run(&mut h, "diagram.add", json!({ "kind": u::STRUCTURE_DIAGRAM, "element": made["Shop"], "name": "Rooms" }));
+    for (element, x) in [(&rooms, 50), (&held, 300)] {
+        run(&mut h, "diagram.place", json!({ "diagram": d, "element": element, "x": x, "y": 50, "width": 160, "height": 80 }));
+    }
+    archforge_ui_egui::canvas::open(h.state_mut(), Uuid::parse(&d).unwrap());
+    h.run();
+    h.state_mut().canvas.focused = true;
+    select(&mut h, &[&rooms]);
+    key(&mut h, Key::Delete, Modifiers::SHIFT);
+    assert_eq!(question(&h), Vec::<String>::new());
+    let said = h.state().canvas.notice.clone();
+    assert!(said.as_deref().is_some_and(|t| t.starts_with("Rooms applies the profiles its elements use: «Marked» on Services.")), "{said:?}");
+    select(&mut h, &[&rooms, &held]);
+    key(&mut h, Key::Delete, Modifiers::SHIFT);
+    // All the package holds goes, so nothing is said to move.
+    assert_eq!(
+        question(&h),
+        [
+            "They disappear from 1 diagram.",
+            "1 relationship goes with them.",
+            "1 stereotype application goes with them: «Marked» on Services.",
+            "What they hold goes with them."
+        ]
+    );
+    press(&mut h, CONFIRM);
+    assert_eq!(([&rooms, &held].map(|id| there(&h, id)), toast(&h)), ([false; 2], Some("2 elements removed")));
+}
+
+/// A class nested in an association class that goes with one of its ends is named as one nested in the
+/// class itself is.
+#[test]
+fn what_goes_with_what_goes_along_is_named() {
+    let (mut h, made) = library(ThemeKind::Light, SIZE);
+    run(&mut h, "uml.nested.add", json!({ "owner": made["Booking"], "kind": "class", "name": "Detail" }));
+    for (selected, lines) in [
+        (&["Loan"][..], ["1 relationship goes with it.", "1 nested classifier goes with it: Booking::Detail.", "What it holds goes with it."]),
+        (
+            &["Loan", "Shop.Desk"],
+            ["1 relationship goes with them.", "1 nested classifier goes with them: Booking::Detail.", "What they hold goes with them."],
+        ),
+    ] {
+        let elements: Vec<Uuid> = selected.iter().map(|n| Uuid::parse(&made[*n]).unwrap()).collect();
+        archforge_ui_egui::testing::cx(h.state_mut(), |cx| archforge_shell_api::editing::ask_delete_of(cx, Vec::new(), &elements));
+        h.run();
+        assert_eq!(question(&h), lines, "{selected:?}");
+        press(&mut h, CANCEL);
+    }
+}
+
+/// [`drawn_library`] with the diagram Shop open, and a second one, Second, that alone shows the
+/// generalization from Till to Top. Gives the ids of the elements, of the cards on Shop, and of the line on
+/// Second.
+fn two_diagrams() -> (Harness<'static, Shell>, BTreeMap<&'static str, String>, BTreeMap<&'static str, String>, String) {
+    let (mut h, mut made, cards) = drawn_library();
+    made.insert("other", run(&mut h, "uml.generalization.add", json!({ "specific": made["Till"], "general": made["Top"] })));
+    let d = run(&mut h, "diagram.add", json!({ "kind": u::STRUCTURE_DIAGRAM, "element": made["Shop"], "name": "Second" }));
+    let [till, top] = [("Till", 300), ("Top", 50)]
+        .map(|(name, y)| run(&mut h, "diagram.place", json!({ "diagram": d, "element": made[name], "x": 100, "y": y, "width": 160, "height": 60 })));
+    let edge = run(&mut h, "diagram.connect", json!({ "diagram": d, "element": made["other"], "source": till, "target": top }));
+    h.state_mut().canvas.focused = true;
+    (h, made, cards, edge)
+}
+
+/// An agent selects any element, also one that only another diagram shows. Nobody sees that on the one
+/// that is open, so its keys and its lines' menu leave it alone, in whichever order the two were selected
+/// and whether by the element or by its line.
+#[test]
+fn a_diagram_s_keys_and_menus_act_on_what_it_shows() {
+    let (delete, shift) = ((Key::Delete, Modifiers::NONE), (Key::Delete, Modifiers::SHIFT));
+    for (first, by_its_line, way) in [
+        (true, false, Some(delete)),
+        (false, false, Some(delete)),
+        (true, true, Some(delete)),
+        (false, true, Some(delete)),
+        (true, false, None),
+        (false, true, None),
+    ] {
+        let (mut h, made, cards, edge) = two_diagrams();
+        let at = format!("this one's first: {first}, by its line: {by_its_line}, {way:?}");
+        let other = if by_its_line { &edge } else { &made["other"] };
+        let both: [&str; 2] = if first { [&made["line"], other] } else { [other, &made["line"]] };
+        select(&mut h, &both);
+        match way {
+            Some((pressed, held)) => key(&mut h, pressed, held),
+            None => by_the_lines_menu(&mut h, &cards),
+        }
+        assert_eq!(question(&h), Vec::<String>::new(), "{at}");
+        assert_eq!([&made["line"], &made["other"]].map(|id| there(&h, id)), [false, true], "{at}: what is on another diagram stays");
+        assert_eq!(toast(&h), Some("Generalization removed"), "{at}");
+    }
+    // With nothing of this diagram selected, its keys do nothing.
+    for (pressed, held) in [delete, shift] {
+        for by_its_line in [false, true] {
+            let (mut h, made, _, edge) = two_diagrams();
+            let set = run(&mut h, "uml.generalization-set.add", json!({ "generalizations": [made["other"]], "name": "method" }));
+            let before = owned(doc(&h));
+            for selected in [if by_its_line { &edge } else { &made["other"] }, &set] {
+                select(&mut h, &[selected]);
+                key(&mut h, pressed, held);
+                assert_eq!(question(&h), Vec::<String>::new(), "{held:?}, by its line: {by_its_line}");
+                assert!(owned(doc(&h)) == before && there(&h, &edge), "{held:?}, by its line: {by_its_line}: nothing went");
+            }
+        }
+    }
+    // Grouped by its shortcut, the line of this diagram alone is in the new set.
+    let (mut h, made, ..) = two_diagrams();
+    select(&mut h, &[&made["line"], &made["other"]]);
+    key(&mut h, Key::G, Modifiers::COMMAND | Modifiers::CTRL | Modifiers::ALT);
+    let st = doc(&h);
+    let sets: Vec<_> = st.alive().filter(|o| u::generalization_sets::is_set(st, *o)).map(|s| u::generalization_sets::members(st, s)).collect();
+    assert_eq!(sets, [vec![at(st, &made["line"])]]);
+}
+
+/// However much goes, all of it is read in the smallest window: the question scrolls, by the wheel and by
+/// Page Down, under its title and above its buttons, which stay where they are.
+#[test]
+fn a_long_question_scrolls_in_a_small_window() {
+    let small = egui::vec2(640.0, 400.0);
+    for theme in [ThemeKind::Light, ThemeKind::Dark] {
+        let (mut h, made) = library(theme, small);
+        h.state_mut().state.language = "de".into();
+        for n in 0..9 {
+            let name = format!("Was am Schalter {n} geschieht, solange jemand auf ein Buch wartet");
+            run(&mut h, "diagram.add", json!({ "kind": u::USE_CASE_DIAGRAM, "element": made["Desk"], "name": name }));
+            run(&mut h, "uml.nested.add", json!({ "owner": made["Desk"], "kind": "class", "name": format!("Schublade {n} für Rückgaben") }));
+        }
+        mark(&mut h, "Class", &made["Services"], &made["Desk"]);
+        let all = ["Desk", "Loan", "Catalogue", "Rooms"].map(|n| Uuid::parse(&made[n]).unwrap());
+        archforge_ui_egui::testing::cx(h.state_mut(), |cx| archforge_shell_api::editing::ask_delete_of(cx, Vec::new(), &all));
+        h.run();
+        let lines = question(&h);
+        let line = |h: &Harness<'static, Shell>, i: usize| {
+            h.ctx.read_response(archforge_ui_egui::widgets::egui_id(&format!("workspace.explorer.delete.line.{i}"))).unwrap().rect
+        };
+        let last = lines.len() - 1;
+        let buttons = [CONFIRM, CANCEL].map(|id| rect_of(&h, id));
+        let above = buttons[0].top();
+        assert!(buttons.iter().all(|b| egui::Rect::from_min_size(egui::Pos2::ZERO, small).contains_rect(*b)), "{buttons:?}");
+        assert!(line(&h, last).bottom() > above, "{lines:?}: more than fits");
+        let first = line(&h, 0);
+        for wheel in [true, false] {
+            for _ in 0..12 {
+                if wheel {
+                    h.event(egui::Event::PointerMoved(first.center()));
+                    h.event(egui::Event::MouseWheel {
+                        unit: egui::MouseWheelUnit::Point,
+                        delta: egui::vec2(0.0, -60.0),
+                        phase: egui::TouchPhase::Move,
+                        modifiers: Modifiers::NONE,
+                        source: egui::MouseWheelSource::Wheel,
+                    });
+                    h.run();
+                } else {
+                    key(&mut h, Key::PageDown, Modifiers::NONE);
+                }
+            }
+            assert!(line(&h, last).bottom() <= above, "{theme:?}, by the wheel: {wheel}: {:?}", line(&h, last));
+            assert_eq!([CONFIRM, CANCEL].map(|id| rect_of(&h, id)), buttons, "{theme:?}: the buttons stay");
+            for _ in 0..12 {
+                key(&mut h, Key::PageUp, Modifiers::NONE);
+            }
+            assert_eq!(line(&h, 0), first, "{theme:?}: and back");
+        }
+        let cut = cut_short(&h);
+        assert!(!lines.iter().any(|l| cut.contains(l)), "{theme:?}: {cut:?}");
+        press(&mut h, CANCEL);
+        assert!(h.state().explorer.delete.is_none());
+        archforge_ui_egui::i18n::set_language("en");
+    }
+}
+
+/// The model may change while the question stands, by an agent's hand: Delete then removes nothing that was
+/// not said, but says what it would do now, and removes it once that is confirmed.
+#[test]
+fn a_question_the_model_changed_under_is_asked_again() {
+    let (mut h, made, cards) = drawn_library();
+    click_each(&mut h, &cards, &["Top"]);
+    key(&mut h, Key::Delete, Modifiers::SHIFT);
+    let first = ["It disappears from 1 diagram.", "1 relationship goes with it.", "What it holds goes with it."];
+    assert_eq!(question(&h), first);
+    run(&mut h, "diagram.add", json!({ "kind": u::USE_CASE_DIAGRAM, "element": made["Top"], "name": "Goals" }));
+    press(&mut h, CONFIRM);
+    assert!(there(&h, &made["Top"]), "not said yet, so not gone");
+    let now = [first[0], first[1], "1 use case diagram goes with it: Goals.", first[2]];
+    assert_eq!(question(&h), now);
+    press(&mut h, CONFIRM);
+    assert!(!there(&h, &made["Top"]) && h.state().explorer.delete.is_none());
+    // Once one it asks about is gone, the question goes too.
+    let (mut h, made, cards) = drawn_library();
+    click_each(&mut h, &cards, &["Top"]);
+    key(&mut h, Key::Delete, Modifiers::SHIFT);
+    run(&mut h, "element.remove", json!({ "ids": [made["Top"]] }));
+    assert!(h.state().explorer.delete.is_none());
+}

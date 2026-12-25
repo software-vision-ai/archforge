@@ -13073,31 +13073,41 @@ impl crate::notation_ui::NotationUi for SketchUi {
         &self,
         _: &[&'static dyn crate::notation_ui::NotationUi],
         store: &archforge_mof::Store,
-        objs: &[archforge_mof::Obj],
+        taken: &archforge_shell_api::explorer::Taken,
     ) -> Vec<String> {
-        let held = |o: &archforge_mof::Obj| store.list(*o, archforge_mof::toy::CLASS_OWNED_ATTRIBUTE).map(|l| l.len()).unwrap_or_default();
-        let classes = objs.iter().filter(|o| store.class_of(**o).ok() == Some(archforge_mof::toy::CLASS));
-        let (attributes, with) = (classes.map(held).sum::<usize>(), if objs.len() == 1 { "it" } else { "them" });
+        let attribute =
+            |o: &archforge_mof::Obj| store.container(*o).ok().flatten().is_some_and(|(_, p)| p == archforge_mof::toy::CLASS_OWNED_ATTRIBUTE);
+        let attributes = taken.along().filter(attribute).count();
+        let with = if taken.one() { "it" } else { "them" };
         (attributes > 0).then(|| format!("{attributes} attributes go with {with} in the {}.", self.0)).into_iter().collect()
     }
-    /// A class named [`SKETCH_HANDS_UP`] hands itself up to its package.
-    fn hands_up(&self, store: &archforge_mof::Store, obj: archforge_mof::Obj) -> Option<archforge_mof::Obj> {
-        let hands = store.class_of(obj).ok() == Some(archforge_mof::toy::CLASS) && archforge_core::name_of(store, obj) == SKETCH_HANDS_UP;
-        hands.then(|| store.container(obj).ok().flatten().map(|(p, _)| p)).flatten()
+    /// A class named [`SKETCH_HANDS_UP`] hands what it holds up.
+    fn hands_up(&self, store: &archforge_mof::Store, obj: archforge_mof::Obj) -> bool {
+        store.class_of(obj).ok() == Some(archforge_mof::toy::CLASS) && archforge_core::name_of(store, obj) == SKETCH_HANDS_UP
     }
-    /// Names each element it is asked about and counts them, signed with its name, so a test sees
-    /// what reached it and which of two answered, and says that each one named [`SKETCH_HANDS_UP`]
-    /// hands up.
-    fn before_removal(&self, store: &archforge_mof::Store, objs: &[archforge_mof::Obj]) -> crate::notation_ui::Removal {
+    /// Names each element of its own that is removed and counts them, signed with its name, so a test
+    /// sees what reached it and which of two answered, and says that each one named
+    /// [`SKETCH_HANDS_UP`] hands up.
+    fn before_removal(
+        &self,
+        store: &archforge_mof::Store,
+        taken: &archforge_shell_api::explorer::Taken,
+    ) -> archforge_shell_api::notation_ui::Removal {
         let name = |o: &archforge_mof::Obj| archforge_core::name_of(store, *o);
-        crate::notation_ui::Removal {
+        let own = |o: &&archforge_mof::Obj| store.class_of(**o).is_ok_and(|c| c.metamodel() == self.metamodel());
+        let objs: Vec<archforge_mof::Obj> = taken.objs.iter().filter(own).copied().collect();
+        if objs.is_empty() {
+            return Default::default();
+        }
+        archforge_shell_api::notation_ui::Removal {
+            along: Vec::new(),
             went: objs.iter().map(|o| format!("{} in the {}", name(o), self.0)).collect(),
             after: Some(format!("the {} saw {} go", self.0, objs.len())),
             handed_up: objs.iter().filter(|o| name(o) == SKETCH_HANDS_UP).map(|o| format!("{} hands up in the {}.", name(o), self.0)).collect(),
         }
     }
     /// Says the word and how many names its removal gave, in its own words.
-    fn removed_text(&self, what: &str, removal: &crate::notation_ui::Removal) -> String {
+    fn removed_text(&self, what: &str, removal: &archforge_shell_api::notation_ui::Removal) -> String {
         format!("{what} gone from the {} with {} named", self.0, removal.went.len())
     }
     /// The sketch draws nothing over the canvas.
@@ -13707,7 +13717,12 @@ impl crate::notation_ui::NotationUi for WordsUi {
         Some("The words keep their name.".into())
     }
     /// One thing goes with anything, in its own words.
-    fn consequences(&self, _: &[&'static dyn crate::notation_ui::NotationUi], _: &archforge_mof::Store, _: &[archforge_mof::Obj]) -> Vec<String> {
+    fn consequences(
+        &self,
+        _: &[&'static dyn crate::notation_ui::NotationUi],
+        _: &archforge_mof::Store,
+        _: &archforge_shell_api::explorer::Taken,
+    ) -> Vec<String> {
         words_asked("consequences");
         vec!["A worded thing goes with it.".into()]
     }
@@ -13733,18 +13748,22 @@ impl crate::notation_ui::NotationUi for WordsUi {
         words_asked("remove_refusal");
         Some("The words keep it.".into())
     }
-    /// Hands every element up to itself.
-    fn hands_up(&self, _: &archforge_mof::Store, obj: archforge_mof::Obj) -> Option<archforge_mof::Obj> {
+    /// Every element hands what it holds up.
+    fn hands_up(&self, _: &archforge_mof::Store, _: archforge_mof::Obj) -> bool {
         words_asked("hands_up");
-        Some(obj)
+        true
     }
     /// Its own word for what goes.
-    fn before_removal(&self, _: &archforge_mof::Store, _: &[archforge_mof::Obj]) -> crate::notation_ui::Removal {
+    fn before_removal(&self, _: &archforge_mof::Store, _: &archforge_shell_api::explorer::Taken) -> archforge_shell_api::notation_ui::Removal {
         words_asked("before_removal");
-        crate::notation_ui::Removal { went: vec!["a worded thing".into()], after: Some("the words saw it go".into()), handed_up: Vec::new() }
+        archforge_shell_api::notation_ui::Removal {
+            went: vec!["a worded thing".into()],
+            after: Some("the words saw it go".into()),
+            ..Default::default()
+        }
     }
     /// The word in its own sentence.
-    fn removed_text(&self, what: &str, _: &crate::notation_ui::Removal) -> String {
+    fn removed_text(&self, what: &str, _: &archforge_shell_api::notation_ui::Removal) -> String {
         words_asked("removed_text");
         format!("{what} gone from the words")
     }
@@ -13833,6 +13852,11 @@ impl crate::notation_ui::NotationUi for WordsUi {
     fn unnamed(&self, _: &archforge_mof::Store, _: archforge_mof::Obj) -> Option<String> {
         words_asked("unnamed");
         Some("Unworded".into())
+    }
+    /// The same beside another one.
+    fn unnamed_in_full(&self, _: &archforge_mof::Store, _: archforge_mof::Obj) -> Option<String> {
+        words_asked("unnamed_in_full");
+        Some("Unworded in full".into())
     }
     /// A heading of its own.
     fn heading(&self, _: &archforge_mof::Store, _: archforge_mof::Obj) -> Option<String> {
@@ -14373,8 +14397,8 @@ fn the_narrow_context_opens_the_delete_dialog_asked_last() {
 
 /// The shared removals ask the removed element's notation what to say (AR-789): Delete on a line
 /// toasts the sketch's own words for it, then what the sketch worked out before the removal; the
-/// Models tree's dialog says the same after its own lead; each notation is asked of its own
-/// elements alone, a diagram of none, in the order of the notations. In light and dark.
+/// Models tree's dialog says the same of the element's name; each notation speaks of its own
+/// elements alone, of a diagram none, in the order of the notations. In light and dark.
 #[test]
 fn the_shared_removals_say_what_the_elements_notation_says() {
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
@@ -14393,18 +14417,21 @@ fn shared_removals_ask_the_notation(theme: ThemeKind) {
         let o = |id: archforge_mof::Uuid| st.by_uuid(id).unwrap();
         let (order, payment) = (o(named(&h, archforge_mof::toy::CLASS, "Order")), o(named(&h, archforge_mof::toy::CLASS, "Payment")));
         let diagram = o(h.state().canvas.active.unwrap());
-        let said = crate::notation_ui::before_removal(SKETCH_UIS, st, &[diagram, order, payment]);
-        let want = crate::notation_ui::Removal {
+        let of = |objs: &[archforge_mof::Obj]| {
+            let gone = objs.iter().copied().collect();
+            archforge_shell_api::explorer::Taken { objs: objs.to_vec(), gone, ..Default::default() }
+        };
+        let said = archforge_shell_api::notation_ui::before_removal(SKETCH_UIS, st, &of(&[diagram, order, payment]));
+        let want = archforge_shell_api::notation_ui::Removal {
             went: vec!["Order in the sketch".into(), "Payment in the sketch".into()],
             after: Some("the sketch saw 2 go".into()),
-            handed_up: Vec::new(),
+            ..Default::default()
         };
-        assert_eq!(said, want, "{theme:?}: the sketch is asked of its own two, the diagram of none");
-        let none = crate::notation_ui::before_removal(SKETCH_UIS, st, &[diagram]);
-        assert_eq!(none, crate::notation_ui::Removal::default(), "{theme:?}: no notation is asked of nothing of its own");
-        let said = crate::notation_ui::before_removal(TWO_SKETCH_UIS, st, &[order]);
-        assert_eq!(said.went, ["Order in the first", "Order in the second"], "{theme:?}: each notation's names, in their order");
-        assert_eq!(said.after.as_deref(), Some("the first saw 1 go · the second saw 1 go"), "{theme:?}");
+        assert_eq!(said, want, "{theme:?}: the sketch speaks of its own two, of the diagram none");
+        let none = archforge_shell_api::notation_ui::before_removal(SKETCH_UIS, st, &of(&[diagram]));
+        assert_eq!(none, archforge_shell_api::notation_ui::Removal::default(), "{theme:?}: no notation has a word for a diagram");
+        let said = archforge_shell_api::notation_ui::before_removal(TWO_SKETCH_UIS, st, &of(&[order]));
+        assert_eq!(said.went, ["Order in the first"], "{theme:?}: of two for one metamodel the first alone, as it is asked for the rest");
     }
     // Delete on a generalization's line: the sketch's words for it, then what it saw.
     let g = {
@@ -14435,7 +14462,7 @@ fn shared_removals_ask_the_notation(theme: ThemeKind) {
     h.state_mut().canvas.toast = None;
     h.state_mut().notation_uis = SKETCH_UIS;
     h.run();
-    // Order removed in the Models tree, through its dialog: the lead, then what the sketch saw.
+    // Order removed in the Models tree, through its dialog: the same words, as the sketch names something.
     let order = named(&h, archforge_mof::toy::CLASS, "Order");
     h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [order.to_string()] })).unwrap();
     h.run();
@@ -14445,7 +14472,7 @@ fn shared_removals_ask_the_notation(theme: ThemeKind) {
     let at = rect_of(&h, "workspace.explorer.delete.confirm").center();
     click(&mut h, at);
     let toast = h.state().canvas.toast.as_ref().map(|t| t.text.clone());
-    assert_eq!(toast.as_deref(), Some("Order deleted · the sketch saw 1 go"), "{theme:?}");
+    assert_eq!(toast.as_deref(), Some("Order gone from the sketch with 1 named · the sketch saw 1 go"), "{theme:?}");
 }
 
 /// The delete dialog says what goes with an element as the element's notation says it, not the
@@ -14570,7 +14597,7 @@ fn a_handed_up_removal_s_toast_counts_what_went_and_its_dialog_what_is_handed_up
         let attribute = attribute.as_str().unwrap().to_string();
         remove(&mut h);
         let asked = h.state().explorer.delete.clone().unwrap_or_else(|| panic!("{theme:?}: its attribute goes with it, so the dialog asks"));
-        assert_eq!(asked.handed_up, ["Hands up hands up in the sketch."], "{theme:?}");
+        assert_eq!(asked.removal.handed_up, ["Hands up hands up in the sketch."], "{theme:?}");
         assert!(painted_has(&h, "Hands up hands up in the sketch."), "{theme:?}: {:?}", painted(&h));
         let at = rect_of(&h, "workspace.explorer.delete.confirm").center();
         click(&mut h, at);
@@ -14585,7 +14612,7 @@ fn a_handed_up_removal_s_toast_counts_what_went_and_its_dialog_what_is_handed_up
         crate::editing::ask_delete(h.state_mut(), node, element);
         h.run();
         let asked = h.state().explorer.delete.clone().unwrap_or_else(|| panic!("{theme:?}: Delete from the model asks"));
-        assert_eq!(asked.handed_up, ["Hands up hands up in the sketch."], "{theme:?}");
+        assert_eq!(asked.removal.handed_up, ["Hands up hands up in the sketch."], "{theme:?}");
         only_what_every_notation_is_asked();
     }
 }

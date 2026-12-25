@@ -251,7 +251,7 @@ mod tests {
             None
         }
         /// Nothing worked out, as none of its elements is removed.
-        fn before_removal(&self, _: &archforge_mof::Store, _: &[archforge_mof::Obj]) -> Removal {
+        fn before_removal(&self, _: &archforge_mof::Store, _: &crate::explorer::Taken) -> Removal {
             Removal::default()
         }
         /// The word alone, as none of its elements is removed.

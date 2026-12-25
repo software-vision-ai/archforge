@@ -209,6 +209,8 @@ plural		+ {n} more member	+ {n} weiteres Element|+ {n} weitere Elemente
 plural		+ {n} more literal	+ {n} weiteres Literal|+ {n} weitere Literale
 plural		+ {n} more slot	+ {n} weiterer Slot|+ {n} weitere Slots
 plural		{n} constraint changed	{n} Einschränkung geändert|{n} Einschränkungen geändert
+plural		{n} constraint goes with it: {names}.	{n} Einschränkung geht mit: {names}.|{n} Einschränkungen gehen mit: {names}.
+plural		{n} constraint goes with them: {names}.	{n} Einschränkung geht mit: {names}.|{n} Einschränkungen gehen mit: {names}.
 plural		+ {n} more line	+ {n} weitere Zeile|+ {n} weitere Zeilen
 plural		+ {n} more element	+ {n} weiteres Element|+ {n} weitere Elemente
 str		Abstract	Abstrakt
@@ -261,8 +263,12 @@ plural		{n} nested classifier goes with it: {names}.	{n} verschachtelter Klassif
 plural		{n} nested classifier goes with them: {names}.	{n} verschachtelter Klassifizierer geht mit: {names}.|{n} verschachtelte Klassifizierer gehen mit: {names}.
 plural		{n} use case diagram goes with it: {names}.	{n} Anwendungsfalldiagramm geht mit: {names}.|{n} Anwendungsfalldiagramme gehen mit: {names}.
 plural		{n} use case diagram goes with them: {names}.	{n} Anwendungsfalldiagramm geht mit: {names}.|{n} Anwendungsfalldiagramme gehen mit: {names}.
+plural		{n} UML structure diagram goes with it: {names}.	{n} UML-Strukturdiagramm geht mit: {names}.|{n} UML-Strukturdiagramme gehen mit: {names}.
+plural		{n} UML structure diagram goes with them: {names}.	{n} UML-Strukturdiagramm geht mit: {names}.|{n} UML-Strukturdiagramme gehen mit: {names}.
 plural		{n} value goes with it: {names}.	{n} Wert geht mit: {names}.|{n} Werte gehen mit: {names}.
 plural		{n} value goes with them: {names}.	{n} Wert geht mit: {names}.|{n} Werte gehen mit: {names}.
+plural		{n} default value goes with it: {names}.	{n} Standardwert geht mit: {names}.|{n} Standardwerte gehen mit: {names}.
+plural		{n} default value goes with them: {names}.	{n} Standardwert geht mit: {names}.|{n} Standardwerte gehen mit: {names}.
 plural		{n} diagram moves to {parent}.	{n} Diagramm wird nach {parent} verschoben.|{n} Diagramme werden nach {parent} verschoben.
 str		None yet. Add one here or from Models ▸ New inside {name}; both offer the same kinds.	Noch keine. Hier oder über Modelle ▸ Neu in {name} hinzufügen; beide bieten dieselben Arten.
 str		New	Neu
@@ -1051,6 +1057,8 @@ str		{specific} specialises {general}	{specific} spezialisiert {general}
 plural		{n} generalization	{n} Generalisierung|{n} Generalisierungen
 plural		{n} generalization · to {general}	{n} Generalisierung · zu {general}|{n} Generalisierungen · zu {general}
 plural		{sets} had no other member and went too	{sets} hatte kein weiteres Mitglied und ging mit|{sets} hatten keine weiteren Mitglieder und gingen mit
+plural		{n} generalization set goes with it: {names}.	{n} Generalisierungsmenge geht mit: {names}.|{n} Generalisierungsmengen gehen mit: {names}.
+plural		{n} generalization set goes with them: {names}.	{n} Generalisierungsmenge geht mit: {names}.|{n} Generalisierungsmengen gehen mit: {names}.
 plural		{n} class	{n} Klasse|{n} Klassen
 plural		{n} interface	{n} Schnittstelle|{n} Schnittstellen
 plural		{n} enumeration	{n} Aufzählung|{n} Aufzählungen

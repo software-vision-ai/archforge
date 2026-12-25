@@ -52,8 +52,8 @@ struct Face {
     word: usize,
     /// Whether another element of its kind has its name too.
     alike: bool,
-    /// Those holding it that its path calls by their kind too, by their places: where that alone tells
-    /// two whole paths apart.
+    /// What its path calls those holding it by their kind too, by their places, where that alone tells two
+    /// whole paths apart; and itself by a number, where nothing does.
     told: Vec<(usize, String)>,
 }
 
@@ -161,10 +161,37 @@ impl Owners {
             self.offers.push(Offer { id, step, face });
         }
         if let Some(face) = kind.owner_face() {
+            self.name_unnamed_in_full(uis, store);
             self.find_names_alike();
             self.tell_holders_apart(|o| face(store, o).word);
         }
         self.narrow();
+    }
+
+    /// Calls the elements without a name by all that tells them apart where what they are called for want
+    /// of one another beside them is called too (an association class by its ends with their packages:
+    /// `Services::Desk → Shop::Loan`), unless that reads the same of all of them too.
+    fn name_unnamed_in_full(&mut self, uis: &[&'static dyn NotationUi], store: &Store) {
+        let mut same: HashMap<(Option<usize>, &str), Vec<usize>> = HashMap::new();
+        for (i, step) in self.steps.iter().enumerate() {
+            same.entry((step.up, &step.name)).or_default().push(i);
+        }
+        let in_full = |i: &usize| {
+            let of = self.steps.get(*i).map(|step| step.of).filter(|of| archforge_core::name_of(store, *of).trim().is_empty())?;
+            Some((*i, crate::notation_ui::of(uis, store, of)?.unnamed_in_full(store, of)?))
+        };
+        let mut told: Vec<(usize, String)> = Vec::new();
+        for alike in same.into_values().filter(|same| same.len() > 1) {
+            let full: Vec<(usize, String)> = alike.iter().filter_map(in_full).collect();
+            if full.len() < alike.len() || full.iter().any(|(_, name)| full.first().is_some_and(|(_, first)| first != name)) {
+                told.extend(full);
+            }
+        }
+        for (i, full) in told {
+            if let Some(step) = self.steps.get_mut(i) {
+                step.name = full;
+            }
+        }
     }
 
     /// Finds the elements whose name another one of their kind has too.
@@ -185,7 +212,8 @@ impl Owners {
 
     /// Has two paths that read alike, of elements of one kind, say the kind of their holders where those
     /// are of different kinds, as `kind_of` says it: a package and a class `Rooms` side by side, each
-    /// with a class `Chair`.
+    /// with a class `Chair`. Those still alike are numbered, in the order of Models: two association
+    /// classes without a name between the same classes.
     fn tell_holders_apart(&mut self, kind_of: impl Fn(Obj) -> String) {
         // For each step the first one whose whole path reads the same.
         let mut first: Vec<usize> = Vec::with_capacity(self.steps.len());
@@ -211,12 +239,22 @@ impl Owners {
             let differ: Vec<bool> = (one.iter().enumerate())
                 .map(|(at, (.., kind))| paths.iter().any(|path| path.get(at).is_some_and(|(.., theirs)| theirs != kind)))
                 .collect();
+            let mut read: HashMap<String, Vec<usize>> = HashMap::new();
             for (i, path) in same.iter().zip(&paths) {
                 let holders = path.iter().enumerate().filter(|(at, _)| differ.get(*at).copied().unwrap_or_default());
                 let said = |(_, (step, of, kind)): (usize, &(usize, &Step, String))| {
                     (*step, fmt(&tr("{name} ({kind})"), &[("name", of.name.as_str()), ("kind", kind)]))
                 };
-                told.push((*i, holders.map(said).collect()));
+                let holders: Vec<(usize, String)> = holders.map(said).collect();
+                read.entry(holders.iter().map(|(_, said)| said.as_str()).collect::<Vec<_>>().join(PATH_SEP)).or_default().push(told.len());
+                told.push((*i, holders));
+            }
+            for alike in read.into_values().filter(|alike| alike.len() > 1) {
+                for (n, at) in (1..).zip(alike) {
+                    let Some((i, said)) = told.get_mut(at) else { continue };
+                    let Some((step, own)) = self.offers.get(*i).and_then(|o| Some((o.step, self.steps.get(o.step)?))) else { continue };
+                    said.push((step, fmt(&tr("{name} ({kind})"), &[("name", own.name.as_str()), ("kind", &n.to_string())])));
+                }
             }
         }
         for (i, told) in told {
@@ -233,16 +271,17 @@ impl Owners {
     }
 
     /// What the elements from the project down to `offer`'s own are called, a holder with its kind where
-    /// that alone tells two whole paths apart.
+    /// that alone tells two whole paths apart, and its own with a number where nothing does.
     fn path(&self, offer: &Offer) -> Vec<String> {
-        let told = |i: usize| offer.face.as_ref()?.told.iter().find(|(step, _)| *step == i).map(|(_, said)| said.clone());
-        let mut path: Vec<String> = self.path_up(offer).map(|(i, step)| told(i).unwrap_or_else(|| step.name.clone())).collect();
+        let mut path: Vec<String> = self.path_up(offer).map(|(i, _)| self.name(offer, i).to_string()).collect();
         path.reverse();
         path
     }
 
-    fn name(&self, offer: &Offer) -> &str {
-        self.steps.get(offer.step).map_or("", |step| step.name.as_str())
+    /// What `offer`'s row calls the element of its path at the place `step`.
+    fn name<'a>(&'a self, offer: &'a Offer, step: usize) -> &'a str {
+        let told = offer.face.as_ref().and_then(|face| face.told.iter().find(|(of, _)| *of == step));
+        told.map(|(_, said)| said).or_else(|| self.steps.get(step).map(|step| &step.name)).map_or("", String::as_str)
     }
 
     fn word(&self, face: &Face) -> &str {
@@ -302,7 +341,11 @@ impl Owners {
         for offer in of.iter().map(|i| i.and_then(|i| self.offers.get(i))) {
             let face = offer.and_then(|o| o.face.as_ref());
             let parts = offer.filter(|_| face.is_some()).map(|o| self.path(o)).unwrap_or_default();
-            rows.items.push(if parts.is_empty() { offer.map_or(self.new.as_str(), |o| self.name(o)).to_string() } else { parts.join(PATH_SEP) });
+            rows.items.push(if parts.is_empty() {
+                offer.map_or(self.new.as_str(), |o| self.name(o, o.step)).to_string()
+            } else {
+                parts.join(PATH_SEP)
+            });
             rows.parts.push(parts);
             if self.told_apart {
                 rows.words.push(face.map(|f| self.word(f).to_string()).unwrap_or_default());
@@ -326,7 +369,7 @@ impl Owners {
         let whole = face.map(|f| row_name([path.join(PATH_SEP).as_str(), self.word(f)]));
         path.pop();
         Shown {
-            name: self.name(offer).to_string(),
+            name: self.name(offer, offer.step).to_string(),
             word: face.map(|f| self.word(f).to_string()).unwrap_or_default(),
             holders: if face.is_some_and(|f| f.alike) { path } else { Vec::new() },
             whole,

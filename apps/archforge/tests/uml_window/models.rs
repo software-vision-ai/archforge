@@ -180,15 +180,15 @@ fn a_refusal_in_models_reads_whole_and_covers_no_row() {
             h.run();
             key(h, egui::Key::Delete, egui::Modifiers::SHIFT);
             h.run();
-            let at = rect_of(h, "workspace.explorer.delete.confirm").center();
-            click(h, at);
-            h.run();
         };
         delete_card(&mut h, &child.to_string());
+        assert_eq!(h.state().explorer.delete, None, "{theme:?}: nothing to ask of a package that stays");
         assert_eq!(h.state().explorer.notice, None, "{theme:?}: nobody would read it there");
         read_out(&h, said, "workspace.canvas.notice");
         assert!(painted_whole(&h, said).is_some(), "{theme:?}: whole over the canvas");
         delete_card(&mut h, &spare);
+        let at = rect_of(&h, "workspace.explorer.delete.confirm").center();
+        click(&mut h, at);
         assert_eq!(h.state().canvas.notice, None, "{theme:?}: gone with the next delete, which went through");
     });
 }
@@ -537,7 +537,7 @@ fn a_nested_package_s_removal_counts_the_diagrams_it_hands_up_and_the_relationsh
             h.run();
             remove(&mut h);
             let asked = h.state().explorer.delete.clone().unwrap_or_else(|| panic!("{theme:?}, {language}: the dependencies make Models ask"));
-            assert_eq!(asked.handed_up, [preview.as_str()], "{theme:?}, {language}");
+            assert_eq!(asked.removal.handed_up, [preview.as_str()], "{theme:?}, {language}");
             assert!(painted_has(&h, &preview), "{theme:?}, {language}: {:?}", painted(&h));
             let at = rect_of(&h, "workspace.explorer.delete.confirm").center();
             click(&mut h, at);

@@ -38,7 +38,9 @@ the Diagrams explorer. The diagram holds notes; it shows no element of the model
   association class without a name reads by its ends, "Desk → Loan", as the question before a deletion
   calls it; its row in Models shows only the icon. Where two whole
   paths of one kind read the same, the holders that are of different kinds say theirs: "Rooms (Class)"
-  beside "Rooms (Package)".
+  beside "Rooms (Package)". Association classes without a name between classes of the same names say
+  which classes, "Services::Desk → Shop::Loan", and two between the same classes are numbered in the
+  order of Models, "Desk → Loan (1)" and "Desk → Loan (2)".
 - UC-10: typing in the open list narrows it, each word looked for in the path and the kind as the row
   shows them, so `library shop` and a pasted "Library › Shop" find that row; the project's name alone
   finds the project's row alone. Text composed by an input method, as for Japanese and Chinese,
@@ -56,6 +58,16 @@ the Diagrams explorer. The diagram holds notes; it shows no element of the model
   menu of a generalization's line with cards selected beside it. A screen reader reads each of its
   lines. One undo brings all back. A package inside another hands its diagrams up, and the question
   names none.
+- UC-14: what the question says is what the removal does, whatever is selected together, as it is read
+  from the removal itself: a generalization set that goes with its last line is named, in the question or,
+  where nothing else is a reason to ask, in the message after; what a package holds is said to move only
+  where it moves; what is refused for one of them goes when what keeps it goes too, and what stays refused
+  is said at once, not after a question. When the model changes while the question stands, Delete says
+  what it would do now and removes nothing yet.
+- UC-15: a key or a menu of a diagram acts on what is selected on that diagram. What an agent selected
+  that only another diagram shows stays.
+- UC-16: a question longer than the window scrolls, by the wheel and by Page Up and Page Down, with its
+  title and its buttons in sight.
 
 ## How to get to it (user POV)
 
@@ -142,6 +154,17 @@ package.
   generalization between two other classes, select it with `Desk` and right-click its line, then
   Delete from the model: the same question. Empty the name of a diagram in Properties: the question
   calls it "Unnamed diagram".
+- What the question says (UC-14): put the only generalization of a class in a set
+  (`uml.generalization-set.add` with the name `method`), select its line and press Delete: it goes at once
+  and the message says "method had no other member and went too". Undo, apply a stereotype to the
+  generalization (`uml.stereotype.apply`) and press Delete again: the question names the application and
+  "1 generalization set goes with it: method.", and the message after it names the set too.
+- Two diagrams (UC-15): draw another generalization on a second class diagram alone, open the first one,
+  select both generalizations with `$V exec view.select '{"ids":[<first>,<second>]}'` and press Delete: the
+  first goes, `$V exec document.inspect '{}'` still has the second.
+- A long question (UC-16): in a small window (on Linux `launch --size 900x420`), with two dozen use case
+  diagrams with long names of one class, select the class in Models and press Delete: Page Down and the
+  wheel bring the last line up, and `workspace.explorer.delete.confirm` stays where it is.
 - Kinds Archforge does not make yet (UC-9): a project "Library" with the UML model Branches, the
   component Kiosk, a use case, an activity, an interaction and a state machine is written into an empty
   folder of the run by `ARCHFORGE_PREPARED=<folder> cargo test --locked -p archforge --test saved_model

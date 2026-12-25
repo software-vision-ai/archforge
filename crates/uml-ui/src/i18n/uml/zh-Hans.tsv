@@ -209,6 +209,8 @@ plural		+ {n} more member	+ 另 {n} 个成员
 plural		+ {n} more literal	+ 另 {n} 个字面量
 plural		+ {n} more slot	+ 另 {n} 个槽
 plural		{n} constraint changed	{n} 个约束已更改
+plural		{n} constraint goes with it: {names}.	{n} 个约束将一并删除：{names}。
+plural		{n} constraint goes with them: {names}.	{n} 个约束将一并删除：{names}。
 plural		+ {n} more line	+ 另外 {n} 行
 plural		+ {n} more element	+ 另 {n} 个元素
 str		Abstract	抽象
@@ -261,8 +263,12 @@ plural		{n} nested classifier goes with it: {names}.	{n} 个嵌套分类器将�
 plural		{n} nested classifier goes with them: {names}.	{n} 个嵌套分类器将一并删除：{names}。
 plural		{n} use case diagram goes with it: {names}.	{n} 个用例图将一并删除：{names}。
 plural		{n} use case diagram goes with them: {names}.	{n} 个用例图将一并删除：{names}。
+plural		{n} UML structure diagram goes with it: {names}.	{n} 个UML结构图将一并删除：{names}。
+plural		{n} UML structure diagram goes with them: {names}.	{n} 个UML结构图将一并删除：{names}。
 plural		{n} value goes with it: {names}.	{n} 个值将一并删除：{names}。
 plural		{n} value goes with them: {names}.	{n} 个值将一并删除：{names}。
+plural		{n} default value goes with it: {names}.	{n} 个默认值将一并删除：{names}。
+plural		{n} default value goes with them: {names}.	{n} 个默认值将一并删除：{names}。
 plural		{n} diagram moves to {parent}.	{n} 个图将移至 {parent}。
 str		None yet. Add one here or from Models ▸ New inside {name}; both offer the same kinds.	暂无。可在此处或从“模型 ▸ 在 {name} 中新建”添加；两者提供相同的种类。
 str		New	新建
@@ -1051,6 +1057,8 @@ str		{specific} specialises {general}	{specific} 特化 {general}
 plural		{n} generalization	{n} 个泛化
 plural		{n} generalization · to {general}	{n} 个泛化 · 指向 {general}
 plural		{sets} had no other member and went too	{sets} 没有其他成员，也一并删除
+plural		{n} generalization set goes with it: {names}.	{n} 个泛化集将一并删除：{names}。
+plural		{n} generalization set goes with them: {names}.	{n} 个泛化集将一并删除：{names}。
 plural		{n} class	{n} 个类
 plural		{n} interface	{n} 个接口
 plural		{n} enumeration	{n} 个枚举

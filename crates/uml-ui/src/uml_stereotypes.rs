@@ -876,30 +876,6 @@ fn picker(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, anchor: Rect, add_id: &str, 
     }
 }
 
-/// What the stereotype applications on `elements`, and on what they hold and take along, say in the
-/// delete dialog: `«Entity» on Order`, `«Id» on id`, each application once, one on an element with
-/// no name naming its kind as the notations of `uis` name it, as `«Trace» on an association`
-/// (AR-807).
-pub(crate) fn going_along(uis: &[&'static dyn NotationUi], store: &Store, elements: &[Obj]) -> Vec<String> {
-    let class = |o: Obj| store.class_of(o).ok();
-    // A nested package hands what it holds up to its parent: only its own applications go.
-    let hands_up = |o: Obj| class(o) == Some(archforge_uml::PACKAGE) && archforge_uml::commands::package_of(store, o).is_some();
-    let mut taking: Vec<Obj> = elements.iter().copied().filter(|o| !hands_up(*o)).collect();
-    let classifiers: Vec<Obj> = taking.iter().copied().filter(|o| class(*o).is_some_and(archforge_uml::is_classifier)).collect();
-    taking.extend(archforge_uml::commands::going_with(store, &classifiers));
-    let goes = |e: Obj| elements.contains(&e) || taking.iter().any(|t| *t == e || store.contains(*t, e));
-    let on: Vec<Obj> = elements.iter().chain(&taking).copied().collect();
-    profiles::applications_on(store, &on)
-        .into_iter()
-        .filter_map(|i| {
-            let s = applications::stereotype_of(store, i)?;
-            let e = profiles::element_of(store, i).filter(|e| goes(*e))?;
-            let on = crate::uml_profiles::element_text(uis, &profiles::named(store, e));
-            Some(fmt(&tr("«{stereotype}» on {elements}"), &[("stereotype", &name(store, s)), ("elements", &on)]))
-        })
-        .collect()
-}
-
 /// The words this module hands to `tr` by a name rather than a literal, for the catalogue's
 /// coverage test: the section's `+` hint and its helps.
 #[cfg(feature = "snapshot")]

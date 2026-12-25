@@ -1150,11 +1150,11 @@ mod tests {
         run("uml.profile.apply", json!({ "package": commerce, "profile": audit }));
         let link = run("uml.association.add", json!({ "from": order, "to": customer }));
         s.execute("uml.stereotype.apply", &json!({ "element": link, "stereotype": trace })).unwrap();
-        let st = s.doc();
-        let order = st.by_uuid(archforge_mof::Uuid::parse(&order).unwrap()).unwrap();
-        for (language, said) in [("en", "«Trace» on an association"), ("de", "«Trace» auf eine Assoziation")] {
+        let order = s.doc().by_uuid(archforge_mof::Uuid::parse(&order).unwrap()).unwrap();
+        for (language, said) in [("en", "«Trace» on an association."), ("de", "«Trace» auf eine Assoziation.")] {
             set_language(language);
-            assert_eq!(crate::uml_stereotypes::going_along(test.notation_uis, st, &[order]), [said], "{language}");
+            let asked = archforge_shell_api::explorer::Delete::of(test.notation_uis, &mut s, &[order], Vec::new()).unwrap();
+            assert!(asked.consequences.iter().any(|line| line.ends_with(said)), "{language}: {:?}", asked.consequences);
         }
         set_language("en");
     }

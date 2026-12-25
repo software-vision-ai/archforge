@@ -209,6 +209,8 @@ plural		+ {n} more member	+ {n} membro mais|+ {n} membros mais
 plural		+ {n} more literal	+ {n} literal mais|+ {n} literais mais
 plural		+ {n} more slot	+ {n} ranhura mais|+ {n} ranhuras mais
 plural		{n} constraint changed	{n} restrição alterada|{n} restrições alteradas
+plural		{n} constraint goes with it: {names}.	{n} restrição vai com ele: {names}.|{n} restrições vão com ele: {names}.
+plural		{n} constraint goes with them: {names}.	{n} restrição vai com eles: {names}.|{n} restrições vão com eles: {names}.
 plural		+ {n} more line	+ {n} linha a mais|+ {n} linhas a mais
 plural		+ {n} more element	+ {n} elemento mais|+ {n} elementos mais
 str		Abstract	Abstrata
@@ -261,8 +263,12 @@ plural		{n} nested classifier goes with it: {names}.	{n} classificador aninhado 
 plural		{n} nested classifier goes with them: {names}.	{n} classificador aninhado vai com eles: {names}.|{n} classificadores aninhados vão com eles: {names}.
 plural		{n} use case diagram goes with it: {names}.	{n} diagrama de casos de uso vai com ele: {names}.|{n} diagramas de casos de uso vão com ele: {names}.
 plural		{n} use case diagram goes with them: {names}.	{n} diagrama de casos de uso vai com eles: {names}.|{n} diagramas de casos de uso vão com eles: {names}.
+plural		{n} UML structure diagram goes with it: {names}.	{n} diagrama de estrutura UML vai com ele: {names}.|{n} diagramas de estrutura UML vão com ele: {names}.
+plural		{n} UML structure diagram goes with them: {names}.	{n} diagrama de estrutura UML vai com eles: {names}.|{n} diagramas de estrutura UML vão com eles: {names}.
 plural		{n} value goes with it: {names}.	{n} valor vai com ele: {names}.|{n} valores vão com ele: {names}.
 plural		{n} value goes with them: {names}.	{n} valor vai com eles: {names}.|{n} valores vão com eles: {names}.
+plural		{n} default value goes with it: {names}.	{n} valor predefinido vai com ele: {names}.|{n} valores predefinidos vão com ele: {names}.
+plural		{n} default value goes with them: {names}.	{n} valor predefinido vai com eles: {names}.|{n} valores predefinidos vão com eles: {names}.
 plural		{n} diagram moves to {parent}.	{n} diagrama passa para {parent}.|{n} diagramas passam para {parent}.
 str		None yet. Add one here or from Models ▸ New inside {name}; both offer the same kinds.	Nenhum ainda. Adicione um aqui ou em Modelos ▸ Novo dentro de {name}; ambos oferecem os mesmos tipos.
 str		New	Novo
@@ -1051,6 +1057,8 @@ str		{specific} specialises {general}	{specific} especializa {general}
 plural		{n} generalization	{n} generalização|{n} generalizações
 plural		{n} generalization · to {general}	{n} generalização · para {general}|{n} generalizações · para {general}
 plural		{sets} had no other member and went too	{sets} não tinha outro membro e também desapareceu|{sets} não tinham outros membros e também desapareceram
+plural		{n} generalization set goes with it: {names}.	{n} conjunto de generalização vai com ele: {names}.|{n} conjuntos de generalização vão com ele: {names}.
+plural		{n} generalization set goes with them: {names}.	{n} conjunto de generalização vai com eles: {names}.|{n} conjuntos de generalização vão com eles: {names}.
 plural		{n} class	{n} classe|{n} classes
 plural		{n} interface	{n} interface|{n} interfaces
 plural		{n} enumeration	{n} enumeração|{n} enumerações

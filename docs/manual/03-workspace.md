@@ -355,7 +355,8 @@ These are different, and Archforge keeps them apart:
 - **⇧Delete**, or **Delete from the model…** in a box's right-click menu, **deletes the element from
   the model**, from every diagram. With several boxes selected, ⇧Delete deletes them together.
   Archforge asks first and names what goes with them, such as a table's keys, or a class's
-  relationships and use case diagrams.
+  relationships and use case diagrams. If the model changes while the question is open, for example
+  because an agent works on it, **Delete** says what goes now and asks once more.
 - Deleting a row in **Models** deletes the element from the model; Archforge asks first when the
   element is on a diagram or takes other elements with it.
 

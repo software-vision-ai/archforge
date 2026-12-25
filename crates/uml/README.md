@@ -48,7 +48,7 @@ redefines `isAbstract`), the redefining property is the class's: `class::IS_ABST
 `TABLES`, `JUNCTIONS`, `INDEX`, `URI`, `VERSION`, `CONTENT_HASH`; with the feature `testing` alone,
 `testing::{unchecked, cards_reached, objects_visited, cards_sized, measured}` (see *Testing feature*); `UmlNotation`, `ALONE`,
 `STRUCTURE_DIAGRAM`, `USE_CASE_DIAGRAM`, `STRUCTURE_TYPES` with `CLASS_DIAGRAM_TYPE`, `PACKAGE_DIAGRAM_TYPE` and `OBJECT_DIAGRAM_TYPE` (a structure diagram's types as their keys, the default first, AR-956), `CLASS_SIZE`, `PRIMITIVE_TYPE_SIZE`, `OBJECT_MIN_WIDTH`, `OBJECT_SPARE`, `CLASSIFIERS` and `is_classifier`, `registry`, `commands::{specs, packages, classes,
-interfaces, enumerations, data_types, primitive_types, literals, classifiers, package_of, remove_elements, diagrams_handed_up, packaged_visibility, MAX_NAME}` (`uml.package.set` (AR-607): a package made public or private within its owner, UML's `PackageableElement::visibility`, the one the import resolver reads, a visibility left out kept, only on the `expected_revision` read; `uml.enumeration.{add,
+interfaces, enumerations, data_types, primitive_types, literals, classifiers, package_of, remove_elements, is_a_relationship, packaged_visibility, MAX_NAME}` (`uml.package.set` (AR-607): a package made public or private within its owner, UML's `PackageableElement::visibility`, the one the import resolver reads, a visibility left out kept, only on the `expected_revision` read; `uml.enumeration.{add,
 rename, move, list}`: an enumeration in a package, its name shared with the classes and interfaces
 there, removed with its literals through `element.remove`; `uml.data-type.{add, rename, move,
 list}` (AR-123): a DataType in a package, the DataType metaclass alone, never an enumeration or a
@@ -118,14 +118,13 @@ sets; a member is never reconnected (`uml.relationship.reconnect` refuses it, na
 `element.remove`, which keeps its generalizations, and a set left with no member by a removal, or by `uml.generalization-set.set`,
 goes in the same step; where a diagram shows its label, once moved, a node of the kind `uml.generalization-set.label` nested in
 the general classifier's node; the set line itself is the canvas's, worked out from the model), `contexts::{KINDS, kinds_said, takes,
-is_context, problem, all, nearest, diagrams_going}` (AR-992: what a UML use case diagram may be of, in one place that
+is_context, problem, all, nearest, is_use_case_diagram}` (AR-992: what a UML use case diagram may be of, in one place that
 `diagram.add` and New diagram's Context both read: a package, a model, a class, an association class, an interface, a
 component, a use case, an activity, an interaction or a state machine by its exact metaclass (`KINDS`, and `kinds_said` in
 words, which the agents' instructions and the manual say too), wherever the model
 holds it, but neither the hidden UML library's elements nor what a template parameter owns; `problem` why another element is
 none, in words, `all` each in the order of the Models tree, `nearest` the one an element is in, itself first, and
-`diagrams_going` the use case diagrams a removal of one element or of several together takes along, each once, none for a
-package that hands its own up), `nesting::{specs, nested,
+`is_use_case_diagram` whether an element is a use case diagram, for the delete dialog to name those that go), `nesting::{specs, nested,
 nested_within, classifier_owner, owner_of, home_package, owner_chain, qualified_name, names_under, classifier_clash,
 owner_problem, problem_text, candidates, can_own, can_nest, is_nested, OwnerProblem, OWNERS, NESTABLE, KINDS, NO_OWNERS}` (AR-132:
 `uml.nested.add`, `uml.classifier.set-owner`, `uml.nested.list`, `uml.classifier.owners`; a class, an interface, an
@@ -534,10 +533,10 @@ the same step. Each names its objects by name or header and its links by their t
 **What a removal reports** (AR-675). `commands::remove_elements` gives an
 `archforge_diagram::Removed`: the objects that went, the elements and diagrams a nested package
 handed up that are still in the model at the end, the bindings that went, and every relationship
-that went, of any kind UML's `Relationship` generalizes, so the dependencies at a package that goes
-count there too (AR-698), as do the imports at it (AR-592) and the merges at it (AR-611).
-`commands::diagrams_handed_up` works out the same diagrams before the removal runs, by the package
-that takes them (AR-677), for the delete dialog to say how many move up.
+that went, of any kind UML's `Relationship` generalizes (`commands::is_a_relationship`), so the
+dependencies at a package that goes count there too (AR-698), as do the imports at it (AR-592) and the
+merges at it (AR-611). What a removal will do is not worked out beside it: the delete dialog has the
+removal run and taken back (`Session::trial`, AR-992).
 
 **What the canvas asks of a figure** (AR-784), UML answers as a `Notation` from its own
 modules: `selects_as` an n-ary association's end as its association (`nary::association_of_end`)

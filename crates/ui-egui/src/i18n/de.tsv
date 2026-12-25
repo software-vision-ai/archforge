@@ -139,6 +139,7 @@ str		What they hold goes with them.	Was sie enthalten, geht mit.
 str		What the others hold goes with them.	Was die anderen enthalten, geht mit.
 str		What it holds moves to {parent}.	Was es enthält, wandert nach {parent}.
 plural		What {names} holds moves to {parent}.	Was {names} enthält, wandert nach {parent}.|Was {names} enthalten, wandert nach {parent}.
+plural		What else {names} holds moves to {parent}.	Was {names} sonst enthält, wandert nach {parent}.|Was {names} sonst enthalten, wandert nach {parent}.
 str		Remove from this diagram only	Nur aus diesem Diagramm entfernen
 plural		It disappears from {n} diagram.	Es verschwindet aus {n} Diagramm.|Es verschwindet aus {n} Diagrammen.
 plural		They disappear from {n} diagram.	Sie verschwinden aus {n} Diagramm.|Sie verschwinden aus {n} Diagrammen.

@@ -784,23 +784,33 @@ fn a_menu_left_open_on_a_class_diagram_closes_on_an_er_tab_and_the_arrows_nudge_
 /// for the line naming those sets; ER nothing beyond `{what} removed`. In light and dark.
 #[test]
 fn each_notation_says_what_a_removal_of_its_own_does() {
+    use archforge_shell_api::explorer::{Delete, Taken};
     use archforge_shell_api::notation_ui::NotationUi;
     use archforge_shell_api::notation_ui::Removal;
     for theme in [ThemeKind::Light, ThemeKind::Dark] {
-        let (h, gens, _) = sample_with_a_set_and_a_rule(theme);
-        let st = h.state().session.as_ref().unwrap().doc();
-        let o = |id: &str| st.by_uuid(archforge_mof::Uuid::parse(id).unwrap()).unwrap();
-        let said = uml_ui::UmlUi.before_removal(st, &[o(&gens[1])]);
-        let want = Removal { went: vec!["Kinds".into()], after: Some("settled now constrains Payment only".into()), handed_up: Vec::new() };
+        let (mut h, gens, _) = sample_with_a_set_and_a_rule(theme);
+        let uis = archforge_ui_egui::testing::notation_uis(h.state());
+        let s = h.state_mut().session.as_mut().unwrap();
+        let mut said_of = |id: &str| {
+            let o = s.doc().by_uuid(archforge_mof::Uuid::parse(id).unwrap()).unwrap();
+            Delete::of(uis, s, &[o], Vec::new()).unwrap().removal
+        };
+        let (said, plain) = (said_of(&gens[1]), said_of(&gens[0]));
+        let want = Removal {
+            went: vec!["Kinds".into()],
+            along: vec!["1 generalization set goes with it: Kinds.".into()],
+            after: Some("settled now constrains Payment only".into()),
+            handed_up: Vec::new(),
+        };
         assert_eq!(said, want, "{theme:?}");
         let text = uml_ui::UmlUi.removed_text("Generalization", &said);
         assert_eq!(text, "Generalization removed · Kinds had no other member and went too", "{theme:?}");
         // CardPayment's generalization is in no set and no rule names it.
-        let plain = uml_ui::UmlUi.before_removal(st, &[o(&gens[0])]);
         assert_eq!(plain, Removal::default(), "{theme:?}");
         assert_eq!(uml_ui::UmlUi.removed_text("Generalization", &plain), "Generalization removed", "{theme:?}");
         // ER says nothing before, and its toast names no set even when given one.
-        assert_eq!(er_ui::ErUi.before_removal(st, &[]), Removal::default(), "{theme:?}");
+        let st = h.state().session.as_ref().unwrap().doc();
+        assert_eq!(er_ui::ErUi.before_removal(st, &Taken::default()), Removal::default(), "{theme:?}");
         assert_eq!(er_ui::ErUi.removed_text("Relationship", &want), "Relationship removed", "{theme:?}");
     }
 }
@@ -1792,19 +1802,17 @@ fn what_goes_with_a_removal_is_worded_by_the_notations_the_shell_registered() {
     run("uml.profile.apply", json!({ "package": commerce, "profile": audit }));
     let link = run("uml.association.add", json!({ "from": order, "to": customer }));
     s.execute("uml.stereotype.apply", &json!({ "element": link, "stereotype": trace })).unwrap();
-    let st = s.doc();
-    let at = |id: &str| st.by_uuid(archforge_mof::Uuid::parse(id).unwrap()).unwrap();
+    let at = |id: &str| s.doc().by_uuid(archforge_mof::Uuid::parse(id).unwrap()).unwrap();
     let (order, trace) = (at(&order), at(&trace));
     let mut shell = Shell::new(Services::default(), &archforge_notations::NOTATIONS, &SCREENS);
-    let worded = |shell: &Shell| {
+    let mut worded = |shell: &Shell| {
         let uis = archforge_ui_egui::testing::notation_uis(shell);
-        let along = archforge_shell_api::notation_ui::of(uis, st, order).map(|ui| ui.consequences(uis, st, &[order])).unwrap_or_default();
-        let refused = archforge_shell_api::notation_ui::of(uis, st, trace).and_then(|ui| ui.remove_refusal(uis, st, trace));
-        (along, refused)
+        let mut asked = |o| archforge_shell_api::explorer::Delete::of(uis, &mut s, &[o], Vec::new());
+        (asked(order).unwrap().consequences, asked(trace).unwrap_err())
     };
     let said = |what: &str| {
         let along = vec!["1 relationship goes with it.".to_string(), format!("1 stereotype application goes with it: «Trace» on {what}.")];
-        (along, Some(format!("Trace is in use: «Trace» on {what}. Remove those first.")))
+        (along, format!("Trace is in use: «Trace» on {what}. Remove those first."))
     };
     assert_eq!(worded(&shell), said("an association"), "the app's notations");
     archforge_ui_egui::testing::set_notation_uis(&mut shell, WORDS_UIS);

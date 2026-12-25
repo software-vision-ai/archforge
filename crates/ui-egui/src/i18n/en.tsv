@@ -138,6 +138,7 @@ str		What they hold goes with them.	What they hold goes with them.
 str		What the others hold goes with them.	What the others hold goes with them.
 str		What it holds moves to {parent}.	What it holds moves to {parent}.
 plural		What {names} holds moves to {parent}.	What {names} holds moves to {parent}.|What {names} hold moves to {parent}.
+plural		What else {names} holds moves to {parent}.	What else {names} holds moves to {parent}.|What else {names} hold moves to {parent}.
 str		Remove from this diagram only	Remove from this diagram only
 plural		It disappears from {n} diagram.	It disappears from {n} diagram.|It disappears from {n} diagrams.
 plural		They disappear from {n} diagram.	They disappear from {n} diagram.|They disappear from {n} diagrams.

@@ -18,7 +18,7 @@ use crate::er_state::{er, er_mut};
 use crate::ux::{self, Palette, types};
 use archforge_shell_api::canvas::{View, end_glyph};
 use archforge_shell_api::cx::{Ctx, CtxRef};
-use archforge_shell_api::i18n::{fmt, tr};
+use archforge_shell_api::i18n::{fmt, tr, trn};
 use archforge_shell_api::panels::control_cx;
 use archforge_shell_api::widgets;
 
@@ -415,37 +415,39 @@ pub(crate) fn mapping_offer(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rec
     }
 }
 
-/// Removes the selected relationship from the model and says so with Undo. Its foreign key and the
-/// key columns that key brought go with it, as the foreign key switch takes them off, all one undo
-/// step: a line deleted leaves no key behind that nothing draws.
-pub(crate) fn remove_selected_relationship(cx: &mut Ctx) -> bool {
+/// Removes the relationships selected on the open diagram from the model and says so with Undo. Their
+/// foreign keys and the key columns those brought go with them, as the foreign key switch takes them
+/// off, all one undo step: a line deleted leaves no key behind that nothing draws.
+pub(crate) fn remove_selected_relationships(cx: &mut Ctx) -> bool {
     let Some(session) = cx.session.as_ref() else { return false };
     let store = session.doc();
-    let rel = session.view().selection.iter().copied().find_map(|o| match store.class_of(o).ok() {
-        Some(c) if c == archforge_er::RELATIONSHIP => Some(o),
-        Some(c) if c == archforge_diagram::EDGE => store.get(o, archforge_diagram::edge::ELEMENT).ok().and_then(|v| v.as_ref()),
-        _ => None,
-    });
-    let Some(rel) = rel.filter(|r| store.class_of(*r).ok() == Some(archforge_er::RELATIONSHIP)) else { return false };
-    let Some(id) = store.uuid(rel).ok() else { return false };
-    let name = archforge_core::name_of(store, rel);
-    let mut ids: Vec<String> = Vec::new();
-    for (fk, _) in store.referrers(rel).into_iter().filter(|(_, p)| *p == archforge_er::foreign_key::RELATIONSHIP) {
-        ids.extend(store.uuid(fk).ok().map(|u| u.to_string()));
-        for c in store.list(fk, archforge_er::foreign_key::COLUMN).unwrap_or_default().iter().filter_map(archforge_mof::Value::as_ref) {
-            if store.is_alive(c) {
-                ids.extend(store.uuid(c).ok().map(|u| u.to_string()));
-            }
+    let Some(d) = cx.canvas.active.and_then(|d| store.by_uuid(d)) else { return false };
+    let mut rels = archforge_shell_api::editing::selected_here(store, session.view(), d, &session.view().selection, |_| Vec::new());
+    rels.retain(|o| store.class_of(*o).ok() == Some(archforge_er::RELATIONSHIP));
+    let what = match rels.as_slice() {
+        [] => return false,
+        [one] => Some(archforge_core::name_of(store, *one)).filter(|name| !name.is_empty()),
+        several => Some(trn("{n} element", "{n} elements", u64::try_from(several.len()).unwrap_or(u64::MAX))),
+    };
+    let mut gone: Vec<Obj> = Vec::new();
+    for rel in rels {
+        for (fk, _) in store.referrers(rel).into_iter().filter(|(_, p)| *p == archforge_er::foreign_key::RELATIONSHIP) {
+            let columns = store.list(fk, archforge_er::foreign_key::COLUMN).unwrap_or_default();
+            gone.push(fk);
+            gone.extend(columns.iter().filter_map(archforge_mof::Value::as_ref).filter(|c| store.is_alive(*c)));
         }
+        gone.push(rel);
     }
-    ids.push(id.to_string());
+    // A column two of the keys share is named once.
+    let mut seen = std::collections::BTreeSet::new();
+    let ids: Vec<String> = gone.into_iter().filter(|o| seen.insert(*o)).filter_map(|o| store.uuid(o).ok()).map(|u| u.to_string()).collect();
     let Some(session) = cx.session.as_mut() else { return false };
     let removed = session
         .batch(&tr("Remove relationship"), |b| b.execute("element.remove", &json!({ "ids": ids })).map(|_| ()))
         .map_err(|e| archforge_shell_api::panels::refusal(cx.notation_uis, &e));
     match removed {
         Ok(_) => {
-            let text = if name.is_empty() { tr("Relationship removed") } else { fmt(&tr("{name} removed"), &[("name", &name)]) };
+            let text = what.map_or_else(|| tr("Relationship removed"), |name| fmt(&tr("{name} removed"), &[("name", &name)]));
             let undo_label = cx.session.as_ref().and_then(|s| s.undo_label().map(str::to_string));
             cx.canvas.toast = Some(archforge_shell_api::canvas::Toast {
                 text,

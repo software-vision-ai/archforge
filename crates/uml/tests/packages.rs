@@ -12,6 +12,7 @@ use archforge_diagram::{DEFAULT_DIAGRAM_BINDING, DIAGRAM, DiagramObj, ProjectVie
 use archforge_engine::testing::sweep_with;
 use archforge_engine::{Options, Session};
 use archforge_mof::{CompositeSlabs, Obj, PropId, Store, Uuid, Value};
+use archforge_uml::commands::is_a_relationship;
 use archforge_uml::defaults::problems;
 use archforge_uml::{ALONE, PACKAGE, STRUCTURE_DIAGRAM, registry};
 use serde_json::{Value as Json, json};
@@ -1111,10 +1112,10 @@ fn counts(answer: &Json) -> (u64, u64, u64, u64) {
 /// diagrams, and the one binding that went, its own; the binding of a package it hands up stays
 /// and is not counted. Removed with one of its classes, the class is no longer counted as handed
 /// up, and its association is counted as gone. Each answer is the same after Undo and Redo (AR-675).
-/// What `diagrams_handed_up` works out before each removal is what it hands up (AR-677): Orders's
-/// two diagrams to Sales; with Lines removed too, its diagram to Sales as well, past Orders; with
-/// Sales removed too, all of them to the root package above Sales, once it has a diagram to be its
-/// default; a nested package with no diagram hands none up.
+/// Each removal hands the diagrams up to the package that stays (AR-677): Orders's two diagrams to
+/// Sales; with Lines removed too, its diagram to Sales as well, past Orders; with Sales removed too, all
+/// of them to the root package above Sales, once it has a diagram to be its default; a nested package
+/// with no diagram hands none up.
 #[test]
 fn a_nested_package_removed_reports_what_it_handed_up_and_its_one_binding() {
     let mut s = session();
@@ -1138,20 +1139,18 @@ fn a_nested_package_removed_reports_what_it_handed_up_and_its_one_binding() {
     assert_eq!(counts(&answer), (2, 2, 1, 1), "{answer}");
     assert_eq!(problems(s.doc()), []);
     s.undo().unwrap();
-    // Worked out before, the diagrams handed up are those each removal moves, by the package that
-    // takes them.
+    // The diagrams handed up, by the package that takes them.
     let above = archforge_uml::commands::package_of(s.doc(), obj(&s, &sales)).expect("Sales sits in the root package");
     let root = s.doc().uuid(above).unwrap().to_string();
     run(&mut s, "diagram.add", json!({ "kind": STRUCTURE_DIAGRAM, "element": root, "name": "Model" }));
     let empty = run(&mut s, "uml.package.add", json!({ "name": "Empty", "parent": sales }));
     let at = obj(&s, &sales);
-    let cases =
-        [(vec![&orders], vec![(at, 2)]), (vec![&orders, &lines], vec![(at, 3)]), (vec![&orders, &sales], vec![(above, 3)]), (vec![&empty], vec![])];
-    for (ids, want) in cases {
-        let objs: Vec<_> = ids.iter().map(|id| obj(&s, id)).collect();
-        assert_eq!(archforge_uml::commands::diagrams_handed_up(s.doc(), &objs), want, "{ids:?}");
+    let cases = [(vec![&orders], (at, 2)), (vec![&orders, &lines], (at, 3)), (vec![&orders, &sales], (above, 3)), (vec![&empty], (at, 0))];
+    for (ids, (to, want)) in cases {
+        let of = |s: &S| archforge_diagram::views_of(s.doc(), to).0.len();
+        let before = of(&s);
         let answer = removal(&mut s, &ids.iter().map(|id| id.as_str()).collect::<Vec<_>>());
-        assert_eq!(answer["moved_diagrams"], want.iter().map(|(_, n)| n).sum::<usize>(), "{ids:?}: {answer}");
+        assert_eq!((answer["moved_diagrams"].as_u64(), of(&s) - before), (Some(want as u64), want), "{ids:?}: {answer}");
         s.undo().unwrap();
     }
 }
@@ -1204,8 +1203,8 @@ fn a_package_with_no_parent_removed_reports_its_bindings_and_relationships() {
     assert_eq!(problems(s.doc()), []);
 }
 
-/// What `relationships_going` names is what `element.remove` counts among the relationships that
-/// went, those named aside (AR-843). The nested package Billing goes alone, with the dependency on
+/// The relationships a removal takes ([`is_a_relationship`]) are those `element.remove` counts, those
+/// named aside (AR-843). The nested package Billing goes alone, with the dependency on
 /// it and its profile application, Invoice's association and the dependency Billing holds between
 /// survivors being handed up; Sales, nested too, takes none of what it holds; Invoice takes its
 /// association and its dependency; the association named alone takes nothing; the profile takes
@@ -1215,9 +1214,15 @@ fn a_package_with_no_parent_removed_reports_its_bindings_and_relationships() {
 /// that nested package takes the one at it alone.
 #[test]
 fn the_relationships_going_are_those_element_remove_counts() {
-    let going = |s: &S, ids: &[&str]| {
-        let objs: Vec<Obj> = ids.iter().map(|id| obj(s, id)).collect();
-        archforge_uml::commands::relationships_going(s.doc(), &objs).len() as u64
+    let going = |s: &mut S, ids: &[&str]| {
+        let is = |st: &Store, o: &Obj| is_a_relationship(st, *o);
+        let there = |s: &S| s.doc().alive().filter(|o| is(s.doc(), o)).count();
+        let named = ids.iter().filter(|id| is(s.doc(), &obj(s, id))).count();
+        let before = there(s);
+        s.execute("element.remove", &json!({ "ids": ids })).unwrap_or_else(|e| panic!("{ids:?}: {e}"));
+        let gone = before - there(s);
+        s.undo().unwrap();
+        (gone - named) as u64
     };
     let mut s = session();
     let sales = run(&mut s, "uml.package.add", json!({ "name": "Sales" }));
@@ -1240,7 +1245,7 @@ fn the_relationships_going_are_those_element_remove_counts() {
         (&[&module], 1, 0),
     ];
     for (ids, want, named) in cases {
-        assert_eq!(going(&s, ids), want, "{ids:?}");
+        assert_eq!(going(&mut s, ids), want, "{ids:?}");
         let answer = s.execute("element.remove", &json!({ "ids": ids })).unwrap_or_else(|e| panic!("{ids:?}: {e}")).value;
         assert_eq!(counts(&answer).3, want + named, "{ids:?}: {answer}");
         s.undo().unwrap();
@@ -1262,10 +1267,10 @@ fn the_relationships_going_are_those_element_remove_counts() {
     let mut s = over(st);
     let [top, inner, other, tracing] = [top, inner, other, tracing].map(|o| s.doc().uuid(o).unwrap().to_string());
     run(&mut s, "uml.profile.apply", json!({ "package": other, "profile": tracing }));
-    assert_eq!(going(&s, &[&top]), 4, "everything in it and at it, and its profile's application elsewhere");
+    assert_eq!(going(&mut s, &[&top]), 4, "everything in it and at it, and its profile's application elsewhere");
     assert_eq!(counts(&s.execute("element.remove", &json!({ "ids": [top] })).unwrap().value).3, 4);
     s.undo().unwrap();
-    assert_eq!(going(&s, &[&inner]), 1, "nested, it goes with the dependency at it alone");
+    assert_eq!(going(&mut s, &[&inner]), 1, "nested, it goes with the dependency at it alone");
     assert_eq!(counts(&removal(&mut s, &[&inner])).3, 1);
 }
 

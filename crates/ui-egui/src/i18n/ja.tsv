@@ -139,6 +139,7 @@ str		What they hold goes with them.	それらに含まれるものも一緒に�
 str		What the others hold goes with them.	ほかの要素に含まれるものは一緒に削除されます。
 str		What it holds moves to {parent}.	含まれているものは {parent} に移動します。
 plural		What {names} holds moves to {parent}.	{names} に含まれているものは {parent} に移動します。
+plural		What else {names} holds moves to {parent}.	{names} に含まれているほかのものは {parent} に移動します。
 str		Remove from this diagram only	この図からのみ削除
 plural		It disappears from {n} diagram.	{n} 個の図から消えます。
 plural		They disappear from {n} diagram.	{n} 個の図から消えます。

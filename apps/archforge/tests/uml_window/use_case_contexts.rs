@@ -6,7 +6,7 @@ use super::effective::cut_short;
 use super::toolbars::press;
 use super::*;
 use archforge_mof::{Obj, Store, Uuid, Value};
-use archforge_shell_api::notation_ui::NotationUi as _;
+use archforge_shell_api::explorer::Delete;
 use archforge_ui_egui::diagrams::Step;
 use archforge_uml as u;
 use archforge_uml::USE_CASE_DIAGRAM;
@@ -16,24 +16,24 @@ use std::collections::BTreeMap;
 
 const OF: &str = "workspace.new-diagram.schema";
 const CREATE: &str = "workspace.new-diagram.create";
-const SIZE: egui::Vec2 = egui::vec2(1600.0, 1000.0);
+pub(super) const SIZE: egui::Vec2 = egui::vec2(1600.0, 1000.0);
 
 /// Runs `cmd` on the open model; the id it answers, if any.
-fn run(h: &mut Harness<'static, Shell>, cmd: &str, params: Json) -> String {
+pub(super) fn run(h: &mut Harness<'static, Shell>, cmd: &str, params: Json) -> String {
     let made = archforge_ui_egui::testing::run(h.state_mut(), cmd, params).unwrap_or_else(|e| panic!("{cmd}: {e}"));
     h.run();
     made["id"].as_str().unwrap_or_default().to_string()
 }
 
-fn select(h: &mut Harness<'static, Shell>, ids: &[&str]) {
+pub(super) fn select(h: &mut Harness<'static, Shell>, ids: &[&str]) {
     run(h, "view.select", json!({ "ids": ids }));
 }
 
-fn doc<'a>(h: &'a Harness<'static, Shell>) -> &'a Store {
+pub(super) fn doc<'a>(h: &'a Harness<'static, Shell>) -> &'a Store {
     h.state().session.as_ref().unwrap().doc()
 }
 
-fn at(st: &Store, id: &str) -> Obj {
+pub(super) fn at(st: &Store, id: &str) -> Obj {
     st.by_uuid(Uuid::parse(id).unwrap()).unwrap()
 }
 
@@ -41,7 +41,7 @@ fn at(st: &Store, id: &str) -> Obj {
 /// the class Drawer nested in it, the class Loan, the association class Booking between the two, the
 /// interface Catalogue and the package Rooms, where there is a class Services; Shop holds another class
 /// Desk. Their ids by name, `Shop.Desk` the second Desk's.
-fn library(theme: ThemeKind, size: egui::Vec2) -> (Harness<'static, Shell>, BTreeMap<&'static str, String>) {
+pub(super) fn library(theme: ThemeKind, size: egui::Vec2) -> (Harness<'static, Shell>, BTreeMap<&'static str, String>) {
     let mut h = workspace_harness(theme, size);
     let mut made = BTreeMap::new();
     let mut add = |name: &'static str, cmd: &str, p: Json| {
@@ -123,7 +123,7 @@ fn tap(h: &mut Harness<'static, Shell>, pressed: Key) {
 }
 
 /// The model's diagrams: each one's name and the id of the element it is of.
-fn drawn(st: &Store) -> Vec<(String, String)> {
+pub(super) fn drawn(st: &Store) -> Vec<(String, String)> {
     let is = |o: &Obj| st.class_of(*o).ok() == Some(archforge_diagram::DIAGRAM);
     let of = |d: Obj| st.get(d, archforge_diagram::diagram::ELEMENT).unwrap().as_ref().map(|e| st.uuid(e).unwrap().to_string());
     let name = |d: Obj| st.get(d, archforge_diagram::diagram::NAME).unwrap().as_str().unwrap_or_default().to_string();
@@ -132,7 +132,7 @@ fn drawn(st: &Store) -> Vec<(String, String)> {
     all
 }
 
-fn undo(h: &mut Harness<'static, Shell>) {
+pub(super) fn undo(h: &mut Harness<'static, Shell>) {
     h.state_mut().session.as_mut().unwrap().undo().unwrap();
     h.run();
 }
@@ -423,7 +423,7 @@ fn prepared(theme: ThemeKind, size: egui::Vec2) -> (Harness<'static, Shell>, BTr
 }
 
 /// Every element but what draws diagrams, with its owner and, for a use case, its subjects.
-fn owned(st: &Store) -> Vec<(Uuid, Option<Uuid>, Vec<Uuid>)> {
+pub(super) fn owned(st: &Store) -> Vec<(Uuid, Option<Uuid>, Vec<Uuid>)> {
     let id = |o| st.uuid(o).unwrap();
     let subjects = |o| if st.class_of(o) == Ok(u::USE_CASE) { st.list(o, u::use_case::SUBJECT).unwrap().to_vec() } else { Vec::new() };
     let mut all: Vec<_> = st
@@ -471,7 +471,7 @@ fn elements_archforge_cannot_create_yet_can_have_one() {
 /// What a person reads of the question before `element` goes, asked for on the canvas, where `node`
 /// shows it, by its menu, else in Models by the Delete key: its lines, none when nothing is asked. A
 /// small window has Models folded away, and is asked as its menu asks.
-fn asked(h: &mut Harness<'static, Shell>, element: &str, node: Option<&str>) -> Option<Vec<String>> {
+pub(super) fn asked(h: &mut Harness<'static, Shell>, element: &str, node: Option<&str>) -> Option<Vec<String>> {
     if let Some(node) = node {
         let card = rect_of(h, &format!("workspace.canvas.node.{node}")).center();
         right_click(h, card);
@@ -570,8 +570,8 @@ fn context_reads_whole_in_every_language() {
         archforge_ui_egui::i18n::set_language(lang.code);
         let (st, face) = (doc(&h), kind.owner_face().unwrap());
         words.insert(lang.code, kind.owners(st).into_iter().map(|o| face(st, o).word).collect());
-        let uis = archforge_ui_egui::testing::notation_uis(h.state());
-        let going = uml_ui::UmlUi.consequences(uis, st, &[at(st, &made["Shop.Desk"])]);
+        let (uis, desk) = (archforge_ui_egui::testing::notation_uis(h.state()), at(st, &made["Shop.Desk"]));
+        let going = Delete::of(uis, h.state_mut().session.as_mut().unwrap(), &[desk], Vec::new()).unwrap().consequences;
         assert!(matches!(&going[..], [line] if line.contains("Selling")), "{}: {going:?}", lang.code);
         lines.extend(going);
     }
@@ -619,8 +619,7 @@ fn context_reads_whole_in_every_language() {
     archforge_ui_egui::i18n::set_language("en");
 }
 
-/// The question names many diagrams on as many lines as the window has room for, its buttons in sight, and
-/// says the whole line in its hover text when it has not.
+/// The question names many diagrams on as many lines as they take, its buttons in sight in any window.
 #[test]
 fn the_question_wraps_a_line_too_long_for_it() {
     for (size, count) in [(SIZE, 4), (egui::vec2(640.0, 400.0), 4), (egui::vec2(640.0, 400.0), 60)] {
@@ -632,8 +631,7 @@ fn the_question_wraps_a_line_too_long_for_it() {
         }
         let said = asked(&mut h, &made["Shop.Desk"], None).unwrap_or_else(|| panic!("{size:?} {count}: {:?}", h.state().explorer));
         assert!(said[0].contains(&format!("Was am Schalter {} geschieht", count - 1)), "{said:?}");
-        let cut = cut_short(&h).iter().any(|t| *t == said[0]);
-        assert_eq!(cut, count == 60, "{size:?}, {count}");
+        assert!(!cut_short(&h).iter().any(|t| *t == said[0]), "{size:?}, {count}");
         for id in ["workspace.explorer.delete.confirm", "workspace.explorer.delete.cancel"] {
             let b = rect_of(&h, id);
             assert!(b.top() >= 0.0 && b.bottom() <= size.y && b.left() >= 0.0 && b.right() <= size.x, "{size:?}, {count}: {id} at {b:?}");
@@ -662,7 +660,7 @@ fn the_question_counts_a_diagram_without_a_name() {
 /// [`library`] with the class diagram Shop open: the class Desk of Shop, with its use case diagram
 /// Selling, and in it the class Till, with its own, Counting; the classes Top and Below, and the
 /// generalization between the two. The ids of the cards by their elements' names.
-fn drawn_library() -> (Harness<'static, Shell>, BTreeMap<&'static str, String>, BTreeMap<&'static str, String>) {
+pub(super) fn drawn_library() -> (Harness<'static, Shell>, BTreeMap<&'static str, String>, BTreeMap<&'static str, String>) {
     let (mut h, mut made) = library(ThemeKind::Light, SIZE);
     let shop = made["Shop"].clone();
     for name in ["Top", "Below"] {
@@ -686,7 +684,7 @@ fn drawn_library() -> (Harness<'static, Shell>, BTreeMap<&'static str, String>, 
 }
 
 /// Where a person clicks for `name` in [`drawn_library`]: in its card, or on the generalization's line.
-fn spot(h: &Harness<'static, Shell>, cards: &BTreeMap<&'static str, String>, name: &str) -> egui::Pos2 {
+pub(super) fn spot(h: &Harness<'static, Shell>, cards: &BTreeMap<&'static str, String>, name: &str) -> egui::Pos2 {
     let card = |name: &str| rect_of(h, &format!("workspace.canvas.node.{}", cards[name]));
     if name != "line" {
         return card(name).center();
@@ -696,7 +694,7 @@ fn spot(h: &Harness<'static, Shell>, cards: &BTreeMap<&'static str, String>, nam
 }
 
 /// Selects `names` on the canvas by the mouse, each after the first with Shift.
-fn click_each(h: &mut Harness<'static, Shell>, cards: &BTreeMap<&'static str, String>, names: &[&str]) {
+pub(super) fn click_each(h: &mut Harness<'static, Shell>, cards: &BTreeMap<&'static str, String>, names: &[&str]) {
     for (i, name) in names.iter().enumerate() {
         let (pos, modifiers) = (spot(h, cards, name), if i == 0 { Modifiers::NONE } else { Modifiers::SHIFT });
         h.event_modifiers(Event::PointerMoved(pos), modifiers);
@@ -709,7 +707,7 @@ fn click_each(h: &mut Harness<'static, Shell>, cards: &BTreeMap<&'static str, St
 }
 
 /// Presses Delete from the model in the menu of the generalization's line in [`drawn_library`].
-fn by_the_lines_menu(h: &mut Harness<'static, Shell>, cards: &BTreeMap<&'static str, String>) {
+pub(super) fn by_the_lines_menu(h: &mut Harness<'static, Shell>, cards: &BTreeMap<&'static str, String>) {
     let line = spot(h, cards, "line");
     right_click(h, line);
     press(h, "workspace.canvas.contextMenu.delete");
@@ -817,7 +815,7 @@ fn several_are_deleted_or_taken_off_together() {
 }
 
 /// A package inside another hands what it holds up also when several go: the question says where to, past
-/// a package that goes too, and names only the diagrams that go.
+/// a package that goes too, which it says is not what moves, and names only the diagrams that go.
 #[test]
 fn several_with_packages_say_what_moves_and_what_goes() {
     let (mut h, made) = library(ThemeKind::Light, SIZE);
@@ -836,7 +834,12 @@ fn several_with_packages_say_what_moves_and_what_goes() {
     select(&mut h, &[&made["Rooms"], &shelf, &made["Loan"]]);
     key(&mut h, Key::Delete, Modifiers::SHIFT);
     let shown = painted(&h);
-    for line in ["1 use case diagram goes with them: Lending.", "What Rooms, Shelf hold moves to Services.", "What the others hold goes with them."] {
+    for line in [
+        "1 use case diagram goes with them: Lending.",
+        "What else Rooms holds moves to Services.",
+        "What Shelf holds moves to Services.",
+        "What the others hold goes with them.",
+    ] {
         assert_eq!(shown.iter().filter(|t| *t == line).count(), 1, "{line}: {shown:?}");
     }
     press(&mut h, "workspace.explorer.delete.confirm");
@@ -905,9 +908,10 @@ fn a_row_is_found_by_the_path_it_shows() {
 }
 
 /// No two rows read the same while something tells their elements apart: the holders say their kind where
-/// a package and a class of one name each hold a class of one name, in the list and in the field, and an
-/// association class without a name reads by its ends, as in Models. So a row is what a person takes it
-/// for, and the one picked is the one made.
+/// a package and a class of one name each hold a class of one name, in the list and in the field; an
+/// association class without a name reads by its ends, as in Models, with their packages where that is
+/// another's name too; and what nothing tells apart is numbered. So a row is what a person takes it for,
+/// and the one picked is the one made.
 #[test]
 fn no_two_rows_read_the_same() {
     let (mut h, made) = library(ThemeKind::Light, SIZE);
@@ -916,14 +920,34 @@ fn no_two_rows_read_the_same() {
     let leg = run(&mut h, "uml.nested.add", json!({ "owner": nested, "kind": "class", "name": "Leg" }));
     let chair = run(&mut h, "uml.class.add", json!({ "package": made["Rooms"], "name": "Chair" }));
     run(&mut h, "uml.nested.add", json!({ "owner": chair, "kind": "class", "name": "Leg" }));
-    let lent = run(&mut h, "uml.association-class.add", json!({ "from": made["Desk"], "to": made["Loan"] }));
-    run(&mut h, "uml.association-class.add", json!({ "from": made["Loan"], "to": made["Shop.Desk"] }));
+    let lend = |h: &mut Harness<'static, Shell>, to: &str, name: Option<&str>| {
+        let mut p = json!({ "from": made["Desk"], "to": to });
+        if let Some(name) = name {
+            p["name"] = name.into();
+        }
+        run(h, "uml.association-class.add", p)
+    };
+    let sold = lend(&mut h, &made["Shop.Desk"], None);
+    // Three without a name between classes of the same names, two of them between the same two, and one
+    // that has that for its name.
+    let other = run(&mut h, "uml.class.add", json!({ "package": made["Shop"], "name": "Loan" }));
+    let [first, second] = [(); 2].map(|()| lend(&mut h, &made["Loan"], None));
+    let elsewhere = lend(&mut h, &other, None);
+    let named = lend(&mut h, &made["Loan"], Some("Desk → Loan"));
     select(&mut h, &[]);
     to_details(&mut h);
     press(&mut h, OF);
     let rows = said(&h);
-    let once: std::collections::BTreeSet<&String> = rows.iter().collect();
-    assert_eq!(once.len(), rows.len(), "{rows:?}");
+    h.event(Event::Paste("→".into()));
+    h.run();
+    let by_ends = said(&h);
+    assert_eq!(by_ends.len(), 5, "{by_ends:?}");
+    for rows in [&rows, &by_ends] {
+        let once: std::collections::BTreeSet<&String> = rows.iter().collect();
+        assert_eq!(once.len(), rows.len(), "{rows:?}");
+    }
+    tap(&mut h, Key::Escape);
+    press(&mut h, OF);
     // Each is found by what it says, the kinds of its holders among it.
     for row in &rows {
         h.event(Event::Paste(row.clone()));
@@ -937,15 +961,45 @@ fn no_two_rows_read_the_same() {
         ("Rooms (Class) › Chair · Class", "Chair · Class · Commerce platform › Services › Rooms (Class)", &nested),
         ("Rooms (Class) › Chair › Leg · Class", "Leg · Class · Commerce platform › Services › Rooms (Class) › Chair", &leg),
         ("Rooms · Class", "Rooms · Class", &hall),
-        ("Desk → Loan · Association class", "Desk → Loan · Association class", &lent),
+        ("Desk → Desk · Association class", "Desk → Desk · Association class", &sold),
+        ("Desk → Loan · Association class", "Desk → Loan · Association class", &named),
+        ("Services::Desk → Shop::Loan · Association class", "Services::Desk → Shop::Loan · Association class", &elsewhere),
+        (
+            "Services::Desk → Services::Loan (1) · Association class",
+            "Services::Desk → Services::Loan (1) · Association class · Commerce platform › Services",
+            &first,
+        ),
+        (
+            "Services::Desk → Services::Loan (2) · Association class",
+            "Services::Desk → Services::Loan (2) · Association class · Commerce platform › Services",
+            &second,
+        ),
     ] {
         let row = format!("Commerce platform › Services › {row}");
-        let (id, _) = owner_rows(&h).into_iter().find(|(_, said)| *said == row).unwrap_or_else(|| panic!("{row} in {rows:?}"));
+        // Found by what it says, wherever in the list it is.
+        h.event(Event::Paste(row.clone()));
+        h.run();
+        let (id, _) = owner_rows(&h).into_iter().find(|(_, said)| *said == row).unwrap_or_else(|| panic!("{row} in {:?}", said(&h)));
         press(&mut h, &id);
         assert_eq!(field(&h), shown);
         assert_eq!(h.state().diagrams.new.as_ref().unwrap().owner, Uuid::parse(of), "{row}");
         press(&mut h, OF);
     }
+}
+
+/// Two without a name between the same classes, and no other like them, are numbered alone: the packages of
+/// their classes would tell nobody which is which.
+#[test]
+fn two_between_the_same_classes_are_numbered() {
+    let (mut h, made) = library(ThemeKind::Light, SIZE);
+    for _ in 0..2 {
+        run(&mut h, "uml.association-class.add", json!({ "from": made["Desk"], "to": made["Loan"] }));
+    }
+    to_details(&mut h);
+    press(&mut h, OF);
+    h.event(Event::Paste("→".into()));
+    h.run();
+    assert_eq!(said(&h), [1, 2].map(|n| format!("Commerce platform › Services › Desk → Loan ({n}) · Association class")));
 }
 
 /// The open list of `h` reads what a text field reads, in the order it came, all of it in one frame: a

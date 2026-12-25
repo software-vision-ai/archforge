@@ -139,6 +139,7 @@ str		What they hold goes with them.	它们包含的内容也会一并删除。
 str		What the others hold goes with them.	其他元素包含的内容也会一并删除。
 str		What it holds moves to {parent}.	其所含内容将移到 {parent}。
 plural		What {names} holds moves to {parent}.	{names} 所含内容将移到 {parent}。
+plural		What else {names} holds moves to {parent}.	{names} 所含的其余内容将移到 {parent}。
 str		Remove from this diagram only	仅从此图中移除
 plural		It disappears from {n} diagram.	将从 {n} 个图中消失。
 plural		They disappear from {n} diagram.	将从 {n} 个图中消失。

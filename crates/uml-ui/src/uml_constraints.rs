@@ -19,7 +19,7 @@ use serde_json::json;
 use crate::uml_state::menus;
 use crate::uml_state::{uml, uml_mut};
 use crate::ux::{self, Palette, icons, types};
-use archforge_shell_api::cx::{Ctx, CtxRef};
+use archforge_shell_api::cx::Ctx;
 use archforge_shell_api::i18n::{fmt, tr};
 use archforge_shell_api::panels::{Combo, ComboOut, FIELD, PAD, ROW, control_cx, icon_button_cx, section_cx, text_field_cx};
 use archforge_shell_api::widgets;
@@ -636,18 +636,4 @@ pub(crate) fn dropped_text(store: &Store, dropped: &[constraints::Dropped]) -> O
             Some(archforge_shell_api::i18n::trn("{n} constraint changed", "{n} constraints changed", u64::try_from(many.len()).unwrap_or(u64::MAX)))
         }
     }
-}
-
-/// What removing `objs`, as `element.remove` removes them, does to the constraints, worked out
-/// before the removal; to be said after it by [`archforge_shell_api::notation_ui::say_after_cx`].
-pub(crate) fn said_of_removal(store: &Store, objs: &[Obj]) -> Option<String> {
-    dropped_text(store, &constraints::dropped_by(store, objs))
-}
-
-/// The ids a removal names, as `element.remove` takes them, worked out into what it does to the
-/// constraints ([`said_of_removal`]).
-pub(crate) fn before_removal(cx: &CtxRef, ids: &[String]) -> Option<String> {
-    let store = cx.session.as_ref()?.doc();
-    let objs: Vec<Obj> = ids.iter().filter_map(|i| Uuid::parse(i).and_then(|u| store.by_uuid(u))).collect();
-    said_of_removal(store, &objs)
 }

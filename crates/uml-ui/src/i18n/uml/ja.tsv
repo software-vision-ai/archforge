@@ -209,6 +209,8 @@ plural		+ {n} more member	+ 他 {n} メンバー
 plural		+ {n} more literal	+ 他 {n} リテラル
 plural		+ {n} more slot	+ 他 {n} スロット
 plural		{n} constraint changed	{n} 件の制約が変わりました
+plural		{n} constraint goes with it: {names}.	{n} 個の制約も一緒に削除されます：{names}。
+plural		{n} constraint goes with them: {names}.	{n} 個の制約も一緒に削除されます：{names}。
 plural		+ {n} more line	+ 他 {n} 行
 plural		+ {n} more element	+ 他 {n} 要素
 str		Abstract	抽象
@@ -261,8 +263,12 @@ plural		{n} nested classifier goes with it: {names}.	{n} 個の入れ子の分�
 plural		{n} nested classifier goes with them: {names}.	{n} 個の入れ子の分類子も一緒に削除されます：{names}。
 plural		{n} use case diagram goes with it: {names}.	{n} 個のユースケース図も一緒に削除されます：{names}。
 plural		{n} use case diagram goes with them: {names}.	{n} 個のユースケース図も一緒に削除されます：{names}。
+plural		{n} UML structure diagram goes with it: {names}.	{n} 個のUML構造図も一緒に削除されます：{names}。
+plural		{n} UML structure diagram goes with them: {names}.	{n} 個のUML構造図も一緒に削除されます：{names}。
 plural		{n} value goes with it: {names}.	{n} 個の値も一緒に削除されます：{names}。
 plural		{n} value goes with them: {names}.	{n} 個の値も一緒に削除されます：{names}。
+plural		{n} default value goes with it: {names}.	{n} 個の既定値も一緒に削除されます：{names}。
+plural		{n} default value goes with them: {names}.	{n} 個の既定値も一緒に削除されます：{names}。
 plural		{n} diagram moves to {parent}.	{n} 個の図が {parent} に移動します。
 str		None yet. Add one here or from Models ▸ New inside {name}; both offer the same kinds.	まだありません。ここか、モデル ▸ {name} の中に新規作成から追加します。どちらも同じ種類を提供します。
 str		New	新規
@@ -1051,6 +1057,8 @@ str		{specific} specialises {general}	{specific} は {general} を特化しま�
 plural		{n} generalization	{n} 個の汎化
 plural		{n} generalization · to {general}	{n} 個の汎化 · {general} へ
 plural		{sets} had no other member and went too	{sets} にはほかのメンバーがなく、一緒に削除されました
+plural		{n} generalization set goes with it: {names}.	{n} 個の汎化セットも一緒に削除されます：{names}。
+plural		{n} generalization set goes with them: {names}.	{n} 個の汎化セットも一緒に削除されます：{names}。
 plural		{n} class	{n} 個のクラス
 plural		{n} interface	{n} 個のインターフェース
 plural		{n} enumeration	{n} 個の列挙

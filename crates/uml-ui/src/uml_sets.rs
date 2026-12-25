@@ -106,13 +106,33 @@ pub(crate) fn and_list(items: &[String]) -> String {
     }
 }
 
-/// The selection's elements, when it holds a generalization: what the menu, the shortcut and
-/// Properties' selection panel act on.
+/// The selection's elements, when it holds a generalization: what Properties' selection panel lists and
+/// acts on, whatever the open diagram shows of it.
 pub(crate) fn selected(cx: &CtxRef) -> Option<Vec<Obj>> {
     let s = cx.session.as_ref()?;
     let store = s.doc();
     let all = elements(store, &s.view().selection);
     all.iter().any(|o| sets::is_generalization(store, *o)).then_some(all)
+}
+
+/// What of `selection` diagram `d` shows ([`archforge_shell_api::editing::selected_here`]), the sets of
+/// its lines among it.
+fn shown_on(store: &Store, notations: &archforge_diagram::ProjectView, d: Obj, selection: &[Obj]) -> Vec<Obj> {
+    archforge_shell_api::editing::selected_here(store, notations, d, selection, |lines| sets_of_lines(store, lines))
+}
+
+/// The elements selected on the open diagram: what its keys and its lines' menu act on.
+fn selected_here(cx: &CtxRef) -> Vec<Obj> {
+    let Some(s) = cx.session.as_ref() else { return Vec::new() };
+    let Some(d) = cx.canvas.active.and_then(|d| s.doc().by_uuid(d)) else { return Vec::new() };
+    shown_on(s.doc(), s.view(), d, &s.view().selection)
+}
+
+/// [`selected_here`] when a generalization is among it: what the menu and the shortcut act on.
+fn grouped_here(cx: &CtxRef) -> Option<Vec<Obj>> {
+    let store = cx.session.as_ref()?.doc();
+    let here = selected_here(cx);
+    here.iter().any(|o| sets::is_generalization(store, *o)).then_some(here)
 }
 
 fn ids(store: &Store, objs: &[Obj]) -> Vec<String> {
@@ -167,9 +187,10 @@ fn remove_from(cx: &mut Ctx, set: Obj, g: Obj) {
     }
 }
 
-/// ⌥⌘G (Ctrl Alt G): the selection's generalizations into a new set, or why not at the canvas's top.
+/// ⌥⌘G (Ctrl Alt G): the generalizations selected on the open diagram into a new set, or why not at the
+/// canvas's top.
 pub fn shortcut(cx: &mut Ctx) -> bool {
-    let Some(all) = selected(&cx.cx_ref()) else { return false };
+    let Some(all) = grouped_here(&cx.cx_ref()) else { return false };
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return false };
     match grouping(store, &all) {
         Grouping::Shared { general, gens } => create(cx, &gens, general),
@@ -191,7 +212,7 @@ pub(crate) fn chord_down(ui: &egui::Ui) -> bool {
 }
 
 /// A right click on a generalization's line, away from any card: the set actions' menu opened
-/// there, the line selected first when the selection did not hold its generalization (AR-129);
+/// there, the line selected first when what is selected there did not hold its generalization (AR-129);
 /// none for anything else.
 pub(crate) fn secondary_click(press: &archforge_shell_api::kinds::Press<'_>) -> Option<archforge_shell_api::editing::Action> {
     let (store, at) = (press.store, press.at?);
@@ -202,7 +223,7 @@ pub(crate) fn secondary_click(press: &archforge_shell_api::kinds::Press<'_>) -> 
     if !sets::is_generalization(store, g) {
         return None;
     }
-    let first = if elements(store, press.selection).contains(&g) { None } else { store.uuid(g).ok() };
+    let first = if shown_on(store, press.notations, press.d, press.selection).contains(&g) { None } else { store.uuid(g).ok() };
     Some(archforge_shell_api::editing::Action::Own(Box::new(move |cx| {
         if let Some(id) = first {
             archforge_shell_api::editing::select_cx(cx, vec![id]);
@@ -224,12 +245,12 @@ pub(crate) fn chord(ui: &egui::Ui) -> &'static str {
     if ui.ctx().os() == egui::os::OperatingSystem::Mac { "⌥⌘G" } else { "Ctrl Alt G" }
 }
 
-/// The selected set, removed from the model with Delete, its generalizations kept, with a toast
-/// offering Undo; false when no set is selected.
+/// The set selected on the open diagram, removed from the model with Delete, its generalizations kept,
+/// with a toast offering Undo; false when none is selected there. Nothing goes with a set.
 pub(crate) fn remove_selected_set(cx: &mut Ctx) -> bool {
-    let Some(session) = cx.session.as_ref() else { return false };
-    let store = session.doc();
-    let Some(set) = session.view().selection.iter().copied().find(|o| sets::is_set(store, *o)) else { return false };
+    let here = selected_here(&cx.cx_ref());
+    let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return false };
+    let Some(set) = here.into_iter().find(|o| sets::is_set(store, *o)) else { return false };
     let (Ok(id), said) = (store.uuid(set), name(store, set)) else { return false };
     match run_cx(cx, "element.remove", json!({ "ids": [id.to_string()] })) {
         Ok(_) => {
@@ -244,11 +265,6 @@ pub(crate) fn remove_selected_set(cx: &mut Ctx) -> bool {
         Err(e) => cx.canvas.notice = Some(e),
     }
     true
-}
-
-/// The names of the sets removing `objs` leaves empty, which go with them: for the toast.
-pub(crate) fn emptied_names(store: &Store, objs: &[Obj]) -> Vec<String> {
-    sets::emptied_by(store, objs).into_iter().map(|s| name(store, s)).collect()
 }
 
 /// Why a reconnection of generalization `g` onto `target` is refused while it is in sets, in the
@@ -303,7 +319,7 @@ enum Act {
 /// from the model. A mixed selection shows the set actions disabled with the reason, and the
 /// reason in full on the danger tint under the menu.
 pub(crate) fn line_menu(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, r: Rect, at: Pos2, d: Obj) {
-    let Some(all) = selected(&cx.cx_ref()) else {
+    let Some(all) = grouped_here(&cx.cx_ref()) else {
         if let Some(uml) = uml_mut(cx.notation_states) {
             uml.line_menu = None;
         }
@@ -489,11 +505,10 @@ fn remove_lines(cx: &mut Ctx, d: Obj, elements: &[Obj]) {
 }
 
 /// Deletes `elements` from the model, as one undo step, with a toast offering Undo that names the
-/// sets left empty, which went with them; the delete dialog asks first when they are more than lines
+/// sets left empty, which went with them, and what changed of the constraints; the delete dialog asks first when they are more than lines
 /// nothing goes with ([`archforge_shell_api::editing::remove_or_ask_cx`]).
 fn delete(cx: &mut Ctx, elements: &[Obj]) {
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
-    let gone = emptied_names(store, elements);
     let n = u64::try_from(elements.len()).unwrap_or(u64::MAX);
     let word = trn("{n} element", "{n} elements", n);
     let what = match elements {
@@ -503,14 +518,15 @@ fn delete(cx: &mut Ctx, elements: &[Obj]) {
         _ => word,
     };
     match archforge_shell_api::editing::remove_or_ask_cx(cx, elements) {
-        Some(Ok(_)) => {
-            let text = removed_text(&what, &gone);
+        Some(Ok(removal)) => {
+            let text = removed_text(&what, &removal.went);
             let undo_label = cx.session.as_ref().and_then(|s| s.undo_label().map(str::to_string));
             cx.canvas.toast = Some(archforge_shell_api::canvas::Toast {
                 text,
                 until: cx.frames.saturating_add(archforge_shell_api::canvas::TOAST_FRAMES),
                 undo_label,
             });
+            archforge_shell_api::notation_ui::say_after_cx(cx, removal.after, "");
         }
         Some(Err(e)) => cx.canvas.notice = Some(e),
         None => {}

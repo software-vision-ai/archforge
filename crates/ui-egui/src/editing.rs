@@ -883,16 +883,22 @@ fn link_target(shell: &Shell, view: View, d: Obj, at: Pos2) -> Option<Uuid> {
     crate::canvas::grid(store, session.view(), d).hit_edge(x, y, shows_element).and_then(|e| uuid(store, e))
 }
 
-/// Whether the selection is one note link; it is removed (Delete), and true is given.
-fn remove_selected_link(shell: &mut Shell) -> bool {
-    let Some(session) = shell.session.as_ref() else { return false };
+/// What of the selection the open diagram `d` shows ([`archforge_shell_api::editing::selected_here`]):
+/// what the keys on its lines act on.
+fn elements_here(shell: &Shell, d: Obj) -> Vec<Obj> {
+    let Some(session) = shell.session.as_ref() else { return Vec::new() };
     let store = session.doc();
-    let link = match session.view().selection.as_slice() {
-        [e] if store.class_of(*e).ok() == Some(archforge_diagram::EDGE)
-            && store.get(*e, archforge_diagram::edge::ELEMENT).ok().and_then(|v| v.as_ref()).is_none() =>
-        {
-            uuid(store, *e)
-        }
+    let also = |lines: &[Obj]| crate::kinds::kind_of(shell, store, d).map(|k| k.also_selects(store, lines)).unwrap_or_default();
+    archforge_shell_api::editing::selected_here(store, session.view(), d, &session.view().selection, also)
+}
+
+/// Whether what is selected on diagram `d` is one note link; it is removed (Delete), and true is given.
+fn remove_selected_link(shell: &mut Shell, d: Obj) -> bool {
+    let here = elements_here(shell, d);
+    let Some(store) = shell.session.as_ref().map(|s| s.doc()) else { return false };
+    // Here a line stands for its element, so one that is left is a note link.
+    let link = match here.as_slice() {
+        [e] if store.class_of(*e).ok() == Some(archforge_diagram::EDGE) => uuid(store, *e),
         _ => None,
     };
     let Some(link) = link else { return false };
@@ -902,27 +908,20 @@ fn remove_selected_link(shell: &mut Shell) -> bool {
     true
 }
 
-/// Removes the selected lines' elements of any notation with the lines that show them, as one undo
-/// step, and says so in the toast with Undo; false when a selected element is no such line. When
-/// something goes with them, as their notation says, the delete dialog asks first
-/// ([`remove_or_ask_cx`]). An element its notation also draws as a card is never deleted from the model
-/// here, card or no card: Delete on its line takes it from the diagram, and only ⇧⌫ and its dialog
+/// Removes the elements of the lines selected on diagram `d`, of any notation, with
+/// the lines that show them, as one undo step, and says so in the toast with Undo; false when one of
+/// them is no such line. When something goes with them, as their notation says, the delete dialog asks
+/// first ([`remove_or_ask_cx`]). An element its notation also draws as a card is never deleted from the
+/// model here, card or no card: Delete on its line takes it from the diagram, and only ⇧⌫ and its dialog
 /// delete it. One whose line its notation says is layout alone
 /// ([`crate::notation_ui::NotationUi::line_is_layout`]) is passed over.
-pub fn remove_selected_line(shell: &mut Shell) -> bool {
+pub fn remove_selected_line(shell: &mut Shell, d: Obj) -> bool {
+    let here = elements_here(shell, d);
     let Some(session) = shell.session.as_ref() else { return false };
     let store = session.doc();
-    let of_line = |o: Obj| match store.class_of(o).ok() {
-        Some(c) if c == archforge_diagram::EDGE => store.get(o, archforge_diagram::edge::ELEMENT).ok().and_then(|v| v.as_ref()),
-        _ => Some(o),
-    };
-    let layout = |e: Obj| crate::notation_ui::of(shell.notation_uis, store, e).is_some_and(|ui| ui.line_is_layout(store, e));
-    let mut elements: Vec<Obj> = Vec::new();
-    for e in session.view().selection.iter().filter_map(|o| of_line(*o)).filter(|e| !layout(*e)) {
-        if !elements.contains(&e) {
-            elements.push(e);
-        }
-    }
+    let layout = |e: &Obj| crate::notation_ui::of(shell.notation_uis, store, *e).is_some_and(|ui| ui.line_is_layout(store, *e));
+    let is_link = |e: &Obj| store.class_of(*e).ok() == Some(archforge_diagram::EDGE);
+    let elements: Vec<Obj> = here.into_iter().filter(|e| !is_link(e) && !layout(e)).collect();
     let line_alone = |e: &Obj| {
         let (_, edges, nodes) = archforge_diagram::views_of(store, *e);
         !edges.is_empty() && nodes.is_empty() && !session.view().drawn_as_card(store, *e)
@@ -935,12 +934,9 @@ pub fn remove_selected_line(shell: &mut Shell) -> bool {
         [one] => ui.and_then(|ui| ui.words(store, *one)).map(|w| w.word).unwrap_or_default(),
         _ => crate::i18n::trn("{n} element", "{n} elements", elements.len() as u64),
     };
-    // What its notation says of the removal is worked out while the elements are still there: a
-    // notation may name the elements they alone made up, which go with them. The one notation
-    // that gives the toast answers, so the toast names only what that notation worked out.
-    let removal = ui.map_or_else(crate::notation_ui::Removal::default, |ui| ui.before_removal(store, &elements));
     match shell.cx(|cx| remove_or_ask_cx(cx, &elements)) {
-        Some(Ok(_)) => {
+        Some(Ok(removal)) => {
+            // The one notation that gives the toast names what went with them.
             let text = ui.map_or_else(|| crate::i18n::fmt(&tr("{what} removed"), &[("what", &word)]), |ui| ui.removed_text(&word, &removal));
             let undo_label = shell.session.as_ref().and_then(|s| s.undo_label().map(str::to_string));
             shell.canvas.toast = Some(crate::canvas::Toast { text, until: shell.frames.saturating_add(crate::canvas::TOAST_FRAMES), undo_label });
@@ -1831,7 +1827,7 @@ pub(crate) fn keyboard(shell: &mut Shell, ui: &egui::Ui, d: Obj) {
     if delete && selected.is_empty() && uis.iter().any(|u| shell.cx(|cx| u.canvas_delete(cx, shift))) {
         return;
     }
-    if delete && !shift && selected.is_empty() && (remove_selected_link(shell) || remove_selected_line(shell)) {
+    if delete && !shift && selected.is_empty() && (remove_selected_link(shell, d) || remove_selected_line(shell, d)) {
         return;
     }
     if selected.is_empty() {
@@ -1895,47 +1891,26 @@ pub(crate) fn keyboard(shell: &mut Shell, ui: &egui::Ui, d: Obj) {
     }
 }
 
-/// The elements of `selection` that diagram `d` is asked about: an element as it is, and a line
-/// selected as a line (`view.select` takes any id, an agent's an edge's too) as the element it
-/// shows, only when that line is on `d`: a line of another diagram never stands for this one's. A
-/// note link, which shows none, is left out. Each once, in the selection's order.
-fn selected_elements(store: &Store, d: Obj, selection: &[Obj]) -> Vec<Obj> {
-    let mut out: Vec<Obj> = Vec::new();
-    for o in selection {
-        let e = if store.class_of(*o).ok() == Some(archforge_diagram::EDGE) {
-            if archforge_diagram::diagram_of(store, *o) != Some(d) {
-                continue;
-            }
-            store.get(*o, archforge_diagram::edge::ELEMENT).ok().and_then(|v| v.as_ref())
-        } else {
-            Some(*o)
-        };
-        if let Some(e) = e.filter(|e| !out.contains(e)) {
-            out.push(e);
-        }
-    }
-    out
-}
-
-/// The selected elements lines of diagram `d` show that the diagram's kind deletes from the model (an
-/// association class whose card is not on `d`), in the selection's order.
+/// The selected elements lines of diagram `d` show ([`elements_here`]) that the diagram's kind deletes
+/// from the model (an association class whose card is not on `d`), in the selection's order.
 fn line_elements_here(shell: &Shell, d: Obj, kind: Option<&'static dyn crate::kinds::DiagramKind>) -> Vec<Uuid> {
-    let Some(session) = shell.session.as_ref() else { return Vec::new() };
-    let store = session.doc();
-    let here = |e: &Obj| {
+    let here = elements_here(shell, d);
+    let Some(store) = shell.session.as_ref().map(|s| s.doc()) else { return Vec::new() };
+    let by_a_line = |e: &Obj| {
         archforge_diagram::views_of(store, *e).1.iter().any(|edge| archforge_diagram::diagram_of(store, *edge) == Some(d))
             && kind.is_some_and(|k| k.deletes(store, *e))
     };
-    selected_elements(store, d, &session.view().selection).into_iter().filter(here).filter_map(|e| uuid(store, e)).collect()
+    here.into_iter().filter(by_a_line).filter_map(|e| uuid(store, e)).collect()
 }
 
-/// Removes from diagram `d` the lines that show the selected elements, as one undo step, the
+/// Removes from diagram `d` the lines that show the elements selected there, as one undo step, the
 /// model untouched: what Delete does to a line whose element's card is not on this diagram. A line
 /// kept but not drawn there stays, as nothing on screen says it would go.
 fn remove_lines_here(shell: &mut Shell, d: Obj) {
+    let here = elements_here(shell, d);
     let Some(session) = shell.session.as_ref() else { return };
     let store = session.doc();
-    let edges: Vec<String> = selected_elements(store, d, &session.view().selection)
+    let edges: Vec<String> = here
         .into_iter()
         .flat_map(|e| archforge_diagram::views_of(store, e).1)
         .filter(|e| archforge_diagram::diagram_of(store, *e) == Some(d) && !session.view().line_hidden(store, *e))

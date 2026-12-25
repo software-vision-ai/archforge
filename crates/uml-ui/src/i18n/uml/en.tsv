@@ -208,6 +208,8 @@ plural		+ {n} more member	+ {n} more member|+ {n} more members
 plural		+ {n} more literal	+ {n} more literal|+ {n} more literals
 plural		+ {n} more slot	+ {n} more slot|+ {n} more slots
 plural		{n} constraint changed	{n} constraint changed|{n} constraints changed
+plural		{n} constraint goes with it: {names}.	{n} constraint goes with it: {names}.|{n} constraints go with it: {names}.
+plural		{n} constraint goes with them: {names}.	{n} constraint goes with them: {names}.|{n} constraints go with them: {names}.
 plural		+ {n} more line	+ {n} more line|+ {n} more lines
 plural		+ {n} more element	+ {n} more element|+ {n} more elements
 str		Abstract	Abstract
@@ -260,8 +262,12 @@ plural		{n} nested classifier goes with it: {names}.	{n} nested classifier goes 
 plural		{n} nested classifier goes with them: {names}.	{n} nested classifier goes with them: {names}.|{n} nested classifiers go with them: {names}.
 plural		{n} use case diagram goes with it: {names}.	{n} use case diagram goes with it: {names}.|{n} use case diagrams go with it: {names}.
 plural		{n} use case diagram goes with them: {names}.	{n} use case diagram goes with them: {names}.|{n} use case diagrams go with them: {names}.
+plural		{n} UML structure diagram goes with it: {names}.	{n} UML structure diagram goes with it: {names}.|{n} UML structure diagrams go with it: {names}.
+plural		{n} UML structure diagram goes with them: {names}.	{n} UML structure diagram goes with them: {names}.|{n} UML structure diagrams go with them: {names}.
 plural		{n} value goes with it: {names}.	{n} value goes with it: {names}.|{n} values go with it: {names}.
 plural		{n} value goes with them: {names}.	{n} value goes with them: {names}.|{n} values go with them: {names}.
+plural		{n} default value goes with it: {names}.	{n} default value goes with it: {names}.|{n} default values go with it: {names}.
+plural		{n} default value goes with them: {names}.	{n} default value goes with them: {names}.|{n} default values go with them: {names}.
 plural		{n} diagram moves to {parent}.	{n} diagram moves to {parent}.|{n} diagrams move to {parent}.
 str		None yet. Add one here or from Models ▸ New inside {name}; both offer the same kinds.	None yet. Add one here or from Models ▸ New inside {name}; both offer the same kinds.
 str		New	New
@@ -1050,6 +1056,8 @@ str		{specific} specialises {general}	{specific} specialises {general}
 plural		{n} generalization	{n} generalization|{n} generalizations
 plural		{n} generalization · to {general}	{n} generalization · to {general}|{n} generalizations · to {general}
 plural		{sets} had no other member and went too	{sets} had no other member and went too|{sets} had no other members and went too
+plural		{n} generalization set goes with it: {names}.	{n} generalization set goes with it: {names}.|{n} generalization sets go with it: {names}.
+plural		{n} generalization set goes with them: {names}.	{n} generalization set goes with them: {names}.|{n} generalization sets go with them: {names}.
 plural		{n} class	{n} class|{n} classes
 plural		{n} interface	{n} interface|{n} interfaces
 plural		{n} enumeration	{n} enumeration|{n} enumerations

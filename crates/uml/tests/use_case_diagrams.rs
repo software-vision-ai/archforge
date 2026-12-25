@@ -195,12 +195,11 @@ fn a_use_case_diagram_is_of_a_package_or_a_classifier_wherever_it_is() {
     }
 }
 
-/// For every element of a project with a use case diagram of each element that can have one, what is
-/// said to go with it is what `element.remove` takes: an element's own, and those of what it takes
-/// along at any depth. A package inside another hands its own up, so none goes with it. Undo brings
-/// every one back, of the same element.
+/// For every element of a project with a use case diagram of each element that can have one, a removal
+/// takes the element's own and those of what it takes along at any depth. A package inside another hands
+/// its own up, so none goes with it. Undo brings every one back, of the same element.
 #[test]
-fn the_diagrams_said_to_go_are_those_a_removal_takes() {
+fn a_removal_takes_the_use_case_diagrams_of_all_it_takes_along() {
     let mut s = over(prepared());
     let root = run(&mut s, "uml.model.root", json!({}));
     let outer = run(&mut s, "uml.package.add", json!({ "name": "Library services", "parent": root }));
@@ -234,19 +233,18 @@ fn the_diagrams_said_to_go_are_those_a_removal_takes() {
         let views = [DIAGRAM, archforge_diagram::STYLE, archforge_core::MODEL];
         st.alive().filter(|o| !views.contains(&st.class_of(*o).unwrap())).map(|o| st.uuid(o).unwrap()).collect()
     };
-    // What is said to go with `ids` removed together, once it was that which went; none where the model
-    // keeps one of them.
-    let mut took = |ids: &[Uuid]| -> Option<BTreeSet<Uuid>> {
+    let of_use_cases: BTreeSet<Uuid> = {
         let st = s.doc();
-        let objs: Vec<Obj> = ids.iter().map(|id| st.by_uuid(*id).unwrap()).collect();
-        let said: Vec<Uuid> = contexts::diagrams_going(st, &objs).into_iter().map(|d| st.uuid(d).unwrap()).collect();
-        let once: BTreeSet<Uuid> = said.iter().copied().collect();
-        assert_eq!(said.len(), once.len(), "{ids:?}: each once");
+        st.alive().filter(|o| contexts::is_use_case_diagram(st, *o)).map(|d| st.uuid(d).unwrap()).collect()
+    };
+    assert_eq!(of_use_cases.len(), top.len() + 1, "two of them of Desk, and no structure diagram among them");
+    // What goes with `ids` removed together; none where the model keeps one of them.
+    let mut took = |ids: &[Uuid]| -> Option<BTreeSet<Uuid>> {
         let ids_said: Vec<String> = ids.iter().map(Uuid::to_string).collect();
         s.execute("element.remove", &json!({ "ids": ids_said })).ok()?;
         let left: BTreeSet<Uuid> = diagrams(&s).into_iter().map(|(d, _)| d).collect();
         let gone: BTreeSet<Uuid> = before.iter().map(|(d, _)| *d).filter(|d| !left.contains(d)).collect();
-        assert_eq!(once, gone, "{ids:?}");
+        assert!(gone.is_subset(&of_use_cases), "{ids:?}: a structure diagram is of a package, which hands it up");
         s.undo().unwrap();
         assert_eq!(diagrams(&s), before, "{ids:?}: undone");
         Some(gone)
@@ -275,15 +273,13 @@ fn the_diagrams_said_to_go_are_those_a_removal_takes() {
         let class = s.doc().class_of(at(&s, &id.to_string())).unwrap();
         assert!(id.to_string() == root || ![u::PACKAGE, u::CLASS, u::ASSOCIATION_CLASS, u::INTERFACE].contains(&class), "{id} can go");
     }
-    let took: BTreeSet<String> = goes.iter().filter(|(_, gone)| !gone.is_empty()).map(|(id, _)| id.to_string()).collect();
-    let going = |id: &str| contexts::diagrams_going(s.doc(), &[at(&s, id)]).len();
+    let going = |id: &str| goes.iter().find(|(o, _)| o.to_string() == id).map_or(0, |(_, gone)| gone.len());
     assert_eq!(
         (going(&lock), going(&drawer), going(&desk), going(&loan)),
         (1, 2, 5, 2),
         "a class's own, its nested classes' and an association class's at it"
     );
-    assert_eq!(going(&outer), 0, "a nested package hands its own up");
-    assert!(took.contains(&desk) && !took.contains(&outer));
+    assert!(goes.iter().any(|(o, gone)| o.to_string() == outer && gone.is_empty()), "a nested package hands its own up");
 }
 
 /// Everything else is refused, with nothing changed and a reason to read: it says what the element is

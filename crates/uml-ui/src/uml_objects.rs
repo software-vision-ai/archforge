@@ -29,7 +29,7 @@ use crate::uml_state::{menus, uml, uml_mut};
 use crate::uml_values::{Field, Typed};
 use crate::ux::{self, Palette, icons, types};
 use archforge_shell_api::cx::Ctx;
-use archforge_shell_api::i18n::{fmt, tr, trn};
+use archforge_shell_api::i18n::{fmt, tr};
 use archforge_shell_api::notation_ui::{Row, Subject, Tree, Words};
 use archforge_shell_api::panels::{FIELD, PAD, PATH_SEP, ROW, control_cx, run_cx, section_cx};
 
@@ -226,17 +226,6 @@ pub(crate) fn slot_words(store: &Store, s: Obj) -> Words {
     Words {
         kind: tr("Slot · model"), word: tr("Slot"), this: tr("This slot"), on_this: tr("On this slot · {n}"), name: objects::slot_text(store, s)
     }
-}
-
-/// What goes with `objects` that the delete dialog says: their slots, counted; `one` when a single
-/// element goes, which is what the slot goes with.
-pub(crate) fn slots_going(store: &Store, objects: &[Obj], one: bool) -> Option<String> {
-    let n = objects.iter().map(|o| objects::slots(store, *o).len()).sum::<usize>();
-    let count = u64::try_from(n).unwrap_or(u64::MAX);
-    (n > 0).then(|| match one {
-        true => trn("{n} slot goes with it.", "{n} slots go with it.", count),
-        false => trn("{n} slot goes with them.", "{n} slots go with them.", count),
-    })
 }
 
 /// Why a slot is not removed from Models: it goes with its object, or when its attribute is cleared,

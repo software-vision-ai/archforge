@@ -3,24 +3,105 @@
 //! (`fresh_name`).
 //!
 //! Every way to delete elements from the model, one or several, in Models, on the canvas and in
-//! Properties, asks what [`Delete::of`] makes of all that it deletes, so each says the same of the
-//! same removal (AR-992).
+//! Properties, says what [`Delete::of`] makes of the removal, before it and after it. All of it is read
+//! from the removal itself, run and taken back ([`Taken`]): whether it is refused, what goes, what moves
+//! and where. Nothing beside the removal works any of that out, so nothing goes unsaid (AR-992).
 
 use std::collections::BTreeSet;
 
-use archforge_mof::{Obj, Store, Uuid};
+use archforge_diagram::diagram;
+use archforge_engine::EngineError;
+use archforge_mof::{Obj, Op, Store, Uuid, Value};
+use serde_json::json;
 
+use crate::cx::Session;
 use crate::i18n::trn;
-use crate::notation_ui::{NotationUi, before_removal, consequences, label, of};
+use crate::notation_ui::{NotationUi, Removal, before_removal, consequences, label, of};
 
-/// A removal the dialog asks about: what goes, named, and what goes with it.
+/// What removing some elements together does to the model, all of it, found out by removing them and
+/// taking that back ([`archforge_engine::Session::trial`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Taken {
+    /// The elements removed, each once.
+    pub objs: Vec<Obj>,
+    /// Everything that goes, `objs` among it, down to the last part and the lines that show it.
+    pub gone: BTreeSet<Obj>,
+    /// What stays in another holder than before, with the holder that takes it: what an element among
+    /// `objs` hands up as it goes.
+    pub moved: Vec<(Obj, Obj)>,
+    /// The diagrams that stay and belong to another element than before, with that element.
+    pub diagrams: Vec<(Obj, Obj)>,
+}
+
+impl Taken {
+    /// What `element.remove` does with `objs` in the model of `session`, which is as before
+    /// afterwards; its refusal where it refuses them.
+    pub fn by(session: &mut Session, objs: &[Obj]) -> Result<Taken, EngineError> {
+        let mut seen = BTreeSet::new();
+        let objs: Vec<Obj> = objs.iter().copied().filter(|o| seen.insert(*o)).collect();
+        let ids: Vec<String> = objs.iter().filter_map(|o| session.doc().uuid(*o).ok()).map(|u| u.to_string()).collect();
+        let (gone, held, belong) = session.trial("element.remove", &json!({ "ids": ids }), |after, delta| {
+            let ops = delta.map(|d| d.0.as_slice()).unwrap_or_default();
+            let destroyed = ops.iter().filter_map(|op| if let Op::Destroy { obj, .. } = op { Some(*obj) } else { None });
+            let gone: BTreeSet<Obj> = destroyed.filter(|o| !after.is_alive(*o)).collect();
+            // Whatever was put somewhere, with what holds it now; what was only named again keeps its holder.
+            let put = ops.iter().filter_map(|op| match op {
+                Op::Insert { value, .. } | Op::Set { new: value, .. } => value.as_ref(),
+                _ => None,
+            });
+            let held: Vec<(Obj, Obj)> = put.filter_map(|o| Some((o, holder(after, o)?))).collect();
+            let set = ops.iter().filter_map(|op| match op {
+                Op::Set { obj, prop, .. } if *prop == diagram::ELEMENT => Some(*obj),
+                _ => None,
+            });
+            let belong: Vec<(Obj, Obj)> = set.filter_map(|d| Some((d, belongs_to(after, d)?))).collect();
+            (gone, held, belong)
+        })?;
+        let store = session.doc();
+        let mut seen = BTreeSet::new();
+        let moved = held.into_iter().filter(|(o, to)| holder(store, *o).is_some_and(|was| was != *to) && seen.insert(*o)).collect();
+        let mut seen = BTreeSet::new();
+        let diagrams = belong.into_iter().filter(|(d, to)| belongs_to(store, *d) != Some(*to) && seen.insert(*d)).collect();
+        Ok(Taken { objs, gone, moved, diagrams })
+    }
+
+    /// What goes besides the elements removed, in the order it was made.
+    pub fn along(&self) -> impl Iterator<Item = Obj> + '_ {
+        let named: BTreeSet<Obj> = self.objs.iter().copied().collect();
+        self.gone.iter().copied().filter(move |o| !named.contains(o))
+    }
+
+    /// What goes besides the elements removed though what holds it stays: what no element removed, and
+    /// nothing that goes with one, takes along as its own.
+    pub fn beside<'a>(&'a self, store: &'a Store) -> impl Iterator<Item = Obj> + 'a {
+        self.along().filter(|o| holder(store, *o).is_none_or(|h| !self.gone.contains(&h)))
+    }
+
+    /// Whether one element is removed, which "it" then means.
+    pub fn one(&self) -> bool {
+        self.objs.len() == 1
+    }
+}
+
+/// What holds `o`.
+fn holder(store: &Store, o: Obj) -> Option<Obj> {
+    store.container(o).ok().flatten().map(|(holder, _)| holder)
+}
+
+/// The element the diagram `d` belongs to.
+fn belongs_to(store: &Store, d: Obj) -> Option<Obj> {
+    store.get(d, diagram::ELEMENT).ok().as_ref().and_then(Value::as_ref)
+}
+
+/// A removal the dialog asks about, with all that is said of it before and after: what goes, named, and
+/// what goes with it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Delete {
     pub ids: Vec<Uuid>,
     /// What one element is called ([`label`]); of several, how many there are.
     pub name: String,
     /// What goes with them, as their notation counts and words it, one finished sentence each, in the
-    /// order the dialog lists them ([`NotationUi::consequences`]).
+    /// order the dialog lists them ([`NotationUi::consequences`]). Any of it is a reason to ask.
     pub consequences: Vec<String>,
     /// The diagrams they disappear from: those that show one as a card or a line, each once
     /// ([`crate::editing::diagrams_showing`]), not the diagrams that belong to them.
@@ -28,13 +109,13 @@ pub struct Delete {
     /// The cards the canvas asked from, when it did and each element has one there: the dialog then
     /// offers to take them off that diagram alone.
     pub nodes: Vec<Uuid>,
-    /// Those of the elements whose contents move up instead of going with them.
+    /// Those of the elements that hand something up as they go.
     pub hands_to: Vec<HandsTo>,
-    /// What the removal hands up, as its notation counts and words it, one finished sentence each
-    /// ([`Removal::handed_up`]), listed after what happens to what the elements hold.
-    ///
-    /// [`Removal::handed_up`]: crate::notation_ui::Removal::handed_up
-    pub handed_up: Vec<String>,
+    /// Whether one of the elements takes what it holds along, as every one does that hands nothing up
+    /// ([`NotationUi::hands_up`]).
+    pub takes: bool,
+    /// What else their notation says of the removal, no reason to ask on its own.
+    pub removal: Removal,
 }
 
 /// An element that hands what it holds up as it goes (one nested in another): the dialog and the
@@ -43,52 +124,60 @@ pub struct Delete {
 pub struct HandsTo {
     /// What it is called.
     pub name: String,
-    /// The name of the element above it that stays, which takes what it holds.
+    /// The name of the element above it that stays, which takes what it hands up.
     pub to: String,
-    /// Whether it holds anything.
+    /// Whether anything it holds moves there; its diagrams alone do otherwise.
     pub held: bool,
+    /// Whether some of what it holds goes as an element removed with it, so the rest alone moves.
+    pub rest: bool,
 }
 
 impl Delete {
-    /// The removal of `objs` together, asked from their cards `nodes`, or from no card.
-    pub fn of(uis: &[&'static dyn NotationUi], store: &Store, objs: &[Obj], nodes: Vec<Uuid>) -> Delete {
-        Delete {
+    /// The removal of `objs` together in the model of `session`, asked from their cards `nodes`, or from
+    /// no card; where the model refuses it, why, in the user's words: of one element as its notation
+    /// words it ([`NotationUi::remove_refusal`]), else as the command's refusal is said.
+    pub fn of(uis: &[&'static dyn NotationUi], session: &mut Session, objs: &[Obj], nodes: Vec<Uuid>) -> Result<Delete, String> {
+        let taken = Taken::by(session, objs);
+        let store = session.doc();
+        let taken = taken.map_err(|e| {
+            let own = match (&e, objs) {
+                (EngineError::Failed { .. }, [one]) => of(uis, store, *one).and_then(|ui| ui.remove_refusal(uis, store, *one)),
+                _ => None,
+            };
+            own.unwrap_or_else(|| crate::panels::refusal(uis, &e))
+        })?;
+        let objs = taken.objs.as_slice();
+        Ok(Delete {
             ids: objs.iter().filter_map(|o| store.uuid(*o).ok()).collect(),
             name: match objs {
                 // An unnamed line's element by its ends (AR-216).
                 [one] => label(uis, store, *one),
                 _ => trn("{n} element", "{n} elements", u64::try_from(objs.len()).unwrap_or(u64::MAX)),
             },
-            consequences: consequences(uis, store, objs),
+            consequences: consequences(uis, store, &taken),
             diagrams: crate::editing::diagrams_showing(store, objs),
             nodes,
-            hands_to: hands_to(uis, store, objs),
-            handed_up: before_removal(uis, store, objs).handed_up,
-        }
+            hands_to: hands_to(uis, store, &taken),
+            takes: objs.iter().any(|o| !of(uis, store, *o).is_some_and(|ui| ui.hands_up(store, *o))),
+            removal: before_removal(uis, store, &taken),
+        })
     }
 }
 
-/// Those of `objs` that hand what they hold up, each to the first element above it that stays; one whose
-/// topmost holder goes too hands nothing up.
-fn hands_to(uis: &[&'static dyn NotationUi], store: &Store, objs: &[Obj]) -> Vec<HandsTo> {
-    let going: BTreeSet<Obj> = objs.iter().copied().collect();
-    let above = |o: Obj| of(uis, store, o).and_then(|ui| ui.hands_up(store, o));
-    let taker = |o: Obj| {
-        let (mut to, mut seen) = (above(o)?, BTreeSet::new());
-        while going.contains(&to) {
-            // A loop of holders, which only a damaged store has, has none that stays.
-            if !seen.insert(to) {
-                return None;
-            }
-            to = above(to)?;
-        }
-        Some(to)
-    };
+/// Those of the elements removed that hand something up, each with what takes it.
+fn hands_to(uis: &[&'static dyn NotationUi], store: &Store, taken: &Taken) -> Vec<HandsTo> {
     let hands = |o: &Obj| {
-        let held = of(uis, store, *o).is_some_and(|ui| ui.has_children(store, *o));
-        Some(HandsTo { name: label(uis, store, *o), to: archforge_core::name_of(store, taker(*o)?), held })
+        let held = taken.moved.iter().find(|(x, _)| holder(store, *x) == Some(*o));
+        let diagram = taken.diagrams.iter().find(|(d, _)| belongs_to(store, *d) == Some(*o));
+        let (_, to) = held.or(diagram)?;
+        Some(HandsTo {
+            name: label(uis, store, *o),
+            to: archforge_core::name_of(store, *to),
+            held: held.is_some(),
+            rest: taken.objs.iter().any(|x| holder(store, *x) == Some(*o)),
+        })
     };
-    objs.iter().filter_map(hands).collect()
+    taken.objs.iter().filter_map(hands).collect()
 }
 
 /// A default name no sibling has, its stem and a number: `Note 2`, or `note_2` when `snake`; none

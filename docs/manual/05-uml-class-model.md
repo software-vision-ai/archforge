@@ -769,8 +769,9 @@ hands what it holds up to the package around it, in the end the root package, wh
 When that package would then hold two elements of one kind and name, from what it has or from
 several packages removed together, nothing is removed and the message names the element.
 Removed from **Models**, it goes at once unless something goes with the package itself, such as a
-dependency on it or a stereotype applied to it; then Archforge asks first. It counts only the
-relationships that go with the package itself; the relationships of what it hands up stay.
+dependency on it, a stereotype applied to it or a constraint it keeps; then Archforge asks first.
+It counts only the relationships that go with the package itself; the relationships of what it hands
+up stay.
 Its diagrams go up too, UML structure diagrams and use case diagrams, as more diagrams of the
 package around it, whose default diagram stays. The message after the removal counts the diagrams
 that moved up and the relationships that went, and its **Undo** brings all of it back; when Archforge
@@ -2114,7 +2115,8 @@ An attribute's modifiers are in its editor in **Properties**, under **Type** and
   - a *String* takes any text. A double quote inside it is written `\"`, here, on the card and
     to agents, and `\"` typed reads as `"`: `Don \"the Don\"` is the text Don "the Don";
   - an enumeration offers its literals to choose from. If the literal is renamed later, the
-    default follows it; if the literal is removed, the default goes with it;
+    default follows it; if the literal is removed, the default goes with it, and Archforge asks
+    first and names the attribute;
   - any other type, or no type, takes the text as written.
 - **Static**: the attribute belongs to the class as a whole, not to each instance. The card
   underlines its row.

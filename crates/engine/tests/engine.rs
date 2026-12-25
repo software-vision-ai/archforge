@@ -1241,6 +1241,53 @@ fn a_token_from_another_session_is_refused() {
 /// from: once the gesture is cancelled it is refused, though the preview left the revision as it
 /// was, and so after a commit; a token read before the gesture, or while a refused preview shows the
 /// state before, matches after a cancel (AR-574).
+/// A command tried says what it does and leaves nothing behind: the document, the view, the id
+/// counter, the revision, what undo and redo offer and the journal are as before, whether it runs, is
+/// refused, panics or what looks at it panics; and what is refused of a command run is refused of one
+/// tried, as a query, a command without an undo step and a gesture under way are.
+#[test]
+fn a_command_tried_shows_what_it_does_and_leaves_nothing_behind() {
+    let mut s = session();
+    for name in ["A", "B", "C"] {
+        s.execute("item.add", &json!({ "name": name })).unwrap();
+    }
+    s.undo().unwrap();
+    let state = |s: &S| {
+        let journal: Vec<String> = s.journal().map(|e| format!("{e:?}")).collect();
+        (s.doc().clone(), s.view().clone(), s.counter(), s.token(), s.undo_label().map(str::to_string), s.redo_label().map(str::to_string), journal)
+    };
+    let before = state(&s);
+    let removed = |doc: &Doc, delta: Option<&<Doc as Document>::Delta>| (doc.0.clone(), delta.is_some());
+    assert_eq!(s.trial("item.remove", &json!({ "index": 0 }), removed).unwrap(), (vec!["B".to_string()], true), "what the command leaves");
+    assert!(state(&s) == before, "the steps undone still there to redo");
+    assert_eq!(s.trial("item.tag", &json!({}), removed).unwrap(), (vec!["A".into(), "B".into(), format!("t{}", before.2)], true));
+    assert!(state(&s) == before, "the id taken is free again");
+    // What `execute` refuses is refused the same way, and nothing looks at it.
+    for (id, params) in [
+        ("item.remove", json!({ "index": 9 })),
+        ("item.remove", json!({ "nothing": 1 })),
+        ("item.fail", json!({})),
+        ("item.burn", json!({})),
+        ("item.explode", json!({})),
+        ("item.none", json!({})),
+    ] {
+        let tried = s.trial(id, &params, |_, _| panic!("{id} is refused, so nothing looks at it")).unwrap_err();
+        assert_eq!(tried.to_string(), s.execute(id, &params).unwrap_err().to_string(), "{id}");
+        assert!(state(&s) == before, "{id}");
+    }
+    for id in ["item.count", "view.select", "item.sneak"] {
+        assert!(s.trial(id, &json!({ "index": 0 }), |_, _| ()).is_err(), "{id} makes no undo step");
+        assert!(state(&s) == before, "{id}");
+    }
+    assert!(matches!(s.trial("item.remove", &json!({}), |_, _| panic!("a look that fails")), Err::<(), _>(EngineError::Internal { .. })));
+    assert!(state(&s) == before, "a look that panics takes the command back too");
+    s.begin_interaction("item.move").unwrap();
+    assert!(matches!(s.trial("item.remove", &json!({}), |_, _| ()), Err(EngineError::InteractionRunning)));
+    s.cancel().unwrap();
+    s.set_read_only(true).unwrap();
+    assert!(matches!(s.trial("item.remove", &json!({}), |_, _| ()), Err(EngineError::ReadOnly)));
+}
+
 #[test]
 fn a_token_read_from_a_preview_never_matches() {
     let mut s = session();

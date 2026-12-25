@@ -7,8 +7,8 @@ skills; `+` adds what the selection's notation offers, a name is typed in place,
 other things go with it; `notation_ui::NotationUi` is what a notation brings to the tree (it and
 the data types it hands across are `archforge-shell-api`'s `notation_ui`, re-exported under their
 old paths), the search, the problems and Properties, how a row dropped on another runs, what it says of a
-removal of its own elements, worked out before it runs and said in the toast after
-(`notation_ui::Removal`: the shared removals ask the element's notation), what Delete and a
+removal of its own elements, in the question before it and in the toast after
+(`notation_ui::Removal`: words for what the removal was seen to do), what Delete and a
 chord of its own on the canvas do to its selected elements, what it draws over the canvas
 whatever diagram shows, each layer at its one place in the canvas's order (`notation_ui::Layer`:
 drafts, rows, menus, offers), what a problem badge that offers a way out says and does, and what an

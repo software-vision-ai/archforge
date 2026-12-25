@@ -14,9 +14,11 @@ use archforge_uml::slots::slottable_features;
 use archforge_uml::values::{self, Value as Given};
 use archforge_uml::{
     ALONE, EXPRESSION, LITERAL_INTEGER, LITERAL_NULL, OPAQUE_EXPRESSION, SLOT, STRUCTURE_DIAGRAM, association, class, classifier, expression,
-    figures, generalization, instance_specification, named_element, objects, opaque_expression, property, registry, slot, slot_types, typed_element,
+    figures, generalization, instance_specification, instance_value, named_element, objects, opaque_expression, property, registry, slot, slot_types,
+    typed_element,
 };
 use serde_json::{Value as Json, json};
+use std::collections::BTreeSet;
 
 type S = Session<Store, ProjectView>;
 
@@ -61,9 +63,14 @@ fn session() -> (S, String) {
 
 /// `s`'s model as saving it as rows and opening them again gives it.
 fn reopened(s: &S, start: u64) -> Store {
+    copied(s.doc(), start)
+}
+
+/// The model of `st` as saving it as rows and opening them again gives it.
+fn copied(st: &Store, start: u64) -> Store {
     let tables: Vec<_> = archforge_core::TABLES.iter().chain(archforge_diagram::TABLES).chain(archforge_uml::TABLES).copied().collect();
     let junctions: Vec<_> = archforge_core::JUNCTIONS.iter().chain(archforge_diagram::JUNCTIONS).chain(archforge_uml::JUNCTIONS).copied().collect();
-    let saved = rows::snapshot(s.doc(), &tables, &junctions).unwrap();
+    let saved = rows::snapshot(st, &tables, &junctions).unwrap();
     let mut st = store(start);
     rows::restore(&mut st, &saved, &tables, &junctions).unwrap();
     st
@@ -1143,7 +1150,11 @@ fn remove(s: &mut S, ids: &[&String]) {
 
 /// The slots that lose a value as `root` is removed, each by its name with how many it loses.
 fn losing(st: &Store, root: &str) -> Vec<(String, usize)> {
-    let mut losing: Vec<_> = objects::slots_losing_values(st, &[obj(st, root)])
+    let mut without = copied(st, 1 << 43);
+    let root = obj(&without, root);
+    archforge_uml::commands::remove_elements(&mut without, &[root]).unwrap();
+    let gone = st.alive().filter(|o| without.by_uuid(st.uuid(*o).unwrap()).is_none()).collect();
+    let mut losing: Vec<_> = objects::slots_losing_values(st, &gone)
         .into_iter()
         .map(|(s, n)| (objects::slot_names(st, &[s].into(), &Default::default()).remove(&s).unwrap(), n))
         .collect();
@@ -1216,9 +1227,16 @@ fn a_value_naming_an_object_goes_with_it_whatever_holds_it() {
     k.s = session_over(st);
     let names = ["Active.owner", "don —knows— ann.owner", "loose.owner", "rex.owner", "«Entity» Person.owner"];
     assert_eq!(losing(k.s.doc(), &k.jim), names.map(|n| (n.to_string(), 1)));
-    let mut st = reopened(&k.s, 1 << 42);
-    to_the_top(&mut st, &k.p);
-    assert_eq!(losing(&st, &k.p), [("loose.owner".to_string(), 1)], "the others go with the package, the application with Person");
+    // Were all the package holds and Person's application to go, with every value naming one of them, the
+    // slot of `loose` alone would be one of what stays.
+    let st = k.s.doc();
+    let holder = |o: Obj| st.container(o).unwrap().map(|(h, _)| h);
+    let going = [obj(st, &k.p), holders[3]];
+    let mut gone: BTreeSet<Obj> = st.alive().filter(|o| std::iter::successors(Some(*o), |o| holder(*o)).any(|o| going.contains(&o))).collect();
+    let naming: Vec<Obj> = gone.iter().flat_map(|o| st.referring(*o)).filter(|(_, p)| *p == instance_value::INSTANCE).map(|(v, _)| v).collect();
+    gone.extend(naming);
+    let losing: Vec<_> = objects::slots_losing_values(st, &gone).into_iter().map(|(s, n)| (holder(s), n)).collect();
+    assert_eq!(losing, [(Some(loose), 1)], "the others go with the package, the application with Person");
     remove(&mut k.s, &[&k.jim]);
     let st = k.s.doc();
     assert!(!st.is_alive(jim) && !st.is_alive(default));

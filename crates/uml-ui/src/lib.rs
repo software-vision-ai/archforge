@@ -39,6 +39,7 @@ mod uml_panel;
 mod uml_profiles;
 mod uml_qualifiers;
 mod uml_relate;
+mod uml_removal;
 mod uml_said;
 mod uml_sets;
 mod uml_slot_paths;

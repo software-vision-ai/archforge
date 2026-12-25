@@ -151,13 +151,8 @@ pub fn nearest(store: &Store, o: Obj) -> Option<Obj> {
     None
 }
 
-/// The UML use case diagrams that go when `objs` are removed together, each once: those of `objs` and
-/// of everything they take along, as `element.remove` removes them. A package inside another that stays
-/// hands its own up instead ([`crate::commands::diagrams_handed_up`]), so none goes with it.
-pub fn diagrams_going(store: &Store, objs: &[Obj]) -> Vec<Obj> {
-    let use_case = |d: &Obj| store.get(*d, archforge_diagram::diagram::KIND).is_ok_and(|v| v.as_str() == Some(crate::USE_CASE_DIAGRAM));
-    let gone = crate::commands::taken_with(store, objs);
-    let mut out: Vec<Obj> = gone.into_iter().flat_map(|e| archforge_diagram::views_of(store, e).0).filter(use_case).collect();
-    out.sort_unstable();
-    out
+/// Whether `o` is a UML use case diagram, for what is said of those that go with their context.
+pub fn is_use_case_diagram(store: &Store, o: Obj) -> bool {
+    let of_kind = || store.get(o, archforge_diagram::diagram::KIND).is_ok_and(|v| v.as_str() == Some(crate::USE_CASE_DIAGRAM));
+    store.class_of(o).ok() == Some(archforge_diagram::DIAGRAM) && of_kind()
 }

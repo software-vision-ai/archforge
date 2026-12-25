@@ -5,8 +5,6 @@
 //! Properties for every ER element, drawn by ER's sections; and over the canvas, the mapping table
 //! offer a many-to-many relationship's badge opens.
 
-use std::collections::BTreeSet;
-
 use archforge_er::rules as r;
 use archforge_mof::{ClassId, Obj, Store, Uuid, Value};
 use archforge_shell_api::screens::ScreensPart;
@@ -15,7 +13,7 @@ use serde_json::json;
 
 use crate::ux::{Palette, icons};
 use archforge_shell_api::cx::Ctx;
-use archforge_shell_api::explorer::fresh_name;
+use archforge_shell_api::explorer::{Taken, fresh_name};
 use archforge_shell_api::i18n::{Rows, fmt, tr, trn};
 use archforge_shell_api::notation_ui::Problem;
 use archforge_shell_api::notation_ui::Subject;
@@ -67,31 +65,17 @@ fn schemas(store: &Store) -> Vec<Obj> {
     children(store, model, archforge_core::model::MEMBER).into_iter().filter(|o| class(store, *o) == Some(archforge_er::SCHEMA)).collect()
 }
 
-/// What goes with `objs` when they are removed together, as the delete dialog says it: the
-/// relationships that reach them, then the keys and the foreign keys the ER cascade takes, a sentence for
-/// each there is, none counting what `objs` name or hold themselves.
-fn consequences(store: &Store, objs: &[Obj]) -> Vec<String> {
-    let reaching = |e: Obj| {
-        store.referrers(e).into_iter().filter(|(_, p)| *p == archforge_er::relationship::FROM || *p == archforge_er::relationship::TO).map(|(r, _)| r)
-    };
-    let mut relationships: BTreeSet<Obj> = BTreeSet::new();
-    let (mut keys, mut fks) = (BTreeSet::new(), BTreeSet::new());
-    for obj in objs.iter().copied() {
-        match class(store, obj) {
-            Some(c) if c == archforge_er::ENTITY => relationships.extend(reaching(obj)),
-            Some(c) if c == archforge_er::SCHEMA => {
-                relationships.extend(children(store, obj, archforge_er::schema::RELATIONSHIP));
-                relationships.extend(children(store, obj, archforge_er::schema::ENTITY).into_iter().flat_map(reaching));
-            }
-            _ => {}
-        }
-        let (k, f) = archforge_er::commands::dependents(store, obj).unwrap_or_default();
-        keys.extend(k);
-        fks.extend(f);
-    }
-    let beside = |of: BTreeSet<Obj>| of.into_iter().filter(|x| !objs.iter().any(|o| o == x || (objs.len() > 1 && store.contains(*o, *x)))).count();
-    let (relationships, keys, fks) = (beside(relationships), beside(keys), beside(fks));
-    let one = objs.len() == 1;
+/// What goes with the elements a removal takes, as the delete dialog says it: the relationships, the
+/// keys and the foreign keys, a sentence for each there is, none counting what is removed itself. The
+/// keys and foreign keys these hold are not counted, as the dialog says that what they hold goes too,
+/// nor, of several elements, the relationships.
+fn consequences(store: &Store, taken: &Taken) -> Vec<String> {
+    let one = taken.one();
+    let held = |o: Obj| taken.objs.iter().any(|by| store.contains(*by, o));
+    let is = |o: Obj, of: ClassId| class(store, o) == Some(of);
+    let relationships = taken.along().filter(|o| is(*o, archforge_er::RELATIONSHIP) && (one || !held(*o))).count();
+    let keys = taken.along().filter(|o| r::is_key(store, *o) && !held(*o)).count();
+    let fks = taken.along().filter(|o| is(*o, archforge_er::FOREIGN_KEY) && !held(*o)).count();
     let n = |count: usize| u64::try_from(count).unwrap_or(u64::MAX);
     [
         (relationships > 0).then(|| match one {
@@ -250,15 +234,15 @@ impl NotationUi for ErUi {
         }
     }
 
-    /// The relationships, keys and foreign keys that go with `objs`, counted and said.
-    fn consequences(&self, _: &[&'static dyn NotationUi], store: &Store, objs: &[Obj]) -> Vec<String> {
-        consequences(store, objs)
+    /// The relationships, keys and foreign keys that go with it, counted and said.
+    fn consequences(&self, _: &[&'static dyn NotationUi], store: &Store, taken: &Taken) -> Vec<String> {
+        consequences(store, taken)
     }
 
     /// Nothing: what goes with an ER element is counted in the dialog before it goes
     /// ([`NotationUi::consequences`]), and no rule of its own names what goes.
-    fn before_removal(&self, store: &Store, objs: &[Obj]) -> Removal {
-        let _ = (store, objs);
+    fn before_removal(&self, store: &Store, taken: &Taken) -> Removal {
+        let _ = (store, taken);
         Removal::default()
     }
 
@@ -680,10 +664,10 @@ impl NotationUi for ErUi {
         Box::new(crate::er_state::ErState::default())
     }
 
-    /// A selected relationship goes from the model with its foreign key and the key columns that
-    /// key brought, without Shift; with Shift, the shared removals ask about its line.
+    /// The relationships selected on the open diagram go from the model with their foreign keys and the
+    /// key columns those brought, without Shift; with Shift, the shared removals ask about their lines.
     fn canvas_delete(&self, cx: &mut Ctx, shift: bool) -> bool {
-        !shift && crate::er_connect::remove_selected_relationship(cx)
+        !shift && crate::er_connect::remove_selected_relationships(cx)
     }
 
     /// The mapping table offer, over the fade and under the toast, while one is open; it closes

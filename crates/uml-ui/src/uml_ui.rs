@@ -7,8 +7,6 @@
 //! operations as a class's (AR-123); a primitive type has none (AR-124). The built-in types in the
 //! package Types stay out of Models and the search, as they did before primitive types were a kind.
 
-use std::collections::BTreeSet;
-
 use archforge_mof::{Obj, Store, Uuid};
 use archforge_shell_api::screens::ScreensPart;
 use archforge_uml::commands::{classifiers, package_of, packages};
@@ -24,7 +22,7 @@ use crate::ux::{Palette, icons};
 use archforge_shell_api::canvas::Tool;
 use archforge_shell_api::cx::{Ctx, CtxRef, Request};
 use archforge_shell_api::editing::Action;
-use archforge_shell_api::explorer::fresh_name;
+use archforge_shell_api::explorer::{Taken, fresh_name};
 use archforge_shell_api::i18n::{Rows, fmt, tr, tr_ctx, trn};
 use archforge_shell_api::kinds::{DiagramKind, KindTool, MenuRow, ModelRow, Press, ToolUse};
 use archforge_shell_api::notation_ui::{
@@ -77,17 +75,6 @@ fn owner_of(store: &Store, o: Obj) -> Option<Obj> {
 /// The context of `o` when it is a constraint: the classifier or package whose panel shows it.
 fn constraint_context(store: &Store, o: Obj) -> Option<Obj> {
     archforge_uml::constraints::is_constraint(store, o).then(|| archforge_uml::constraints::context_of(store, o)).flatten()
-}
-
-/// The diagrams the removal of `objs` hands up, a sentence for each package that takes some, as
-/// `element.remove` moves them (`archforge_uml::commands::diagrams_handed_up`, AR-677):
-/// `2 diagrams move to Commerce.`
-fn diagrams_handed_up(store: &Store, objs: &[Obj]) -> Vec<String> {
-    let said = |(to, n): (Obj, usize)| {
-        let line = trn("{n} diagram moves to {parent}.", "{n} diagrams move to {parent}.", u64::try_from(n).unwrap_or(u64::MAX));
-        fmt(&line, &[("parent", &name(store, to))])
-    };
-    archforge_uml::commands::diagrams_handed_up(store, objs).into_iter().map(said).collect()
 }
 
 /// The UML structure diagram in the shell.
@@ -1083,7 +1070,7 @@ impl NotationUi for UmlUi {
     }
 
     /// The model's root package stays, the package Types while it keeps the built-in types, which
-    /// Models does not show, and a slot with its object: said under the tree before anything is asked.
+    /// Models does not show, and a slot with its object, each said in words of its own.
     fn remove_refusal(&self, uis: &[&'static dyn NotationUi], store: &Store, obj: Obj) -> Option<String> {
         // A profile, a stereotype or a package whose profiles its elements use stays (AR-134).
         if let Some(why) = crate::uml_profiles::removal_refusal(uis, store, obj) {
@@ -1103,86 +1090,8 @@ impl NotationUi for UmlUi {
             .map(|_| tr("Types keeps the built-in types, so it stays while it holds them"))
     }
 
-    /// What goes with `objs`, a sentence for each there is, none counting what `objs` name themselves:
-    /// the relationships, counted as `element.remove` takes them (`relationships_going`, AR-843): a
-    /// classifier's, an association class going along taking what touches it too; a package with no
-    /// parent's with everything in it; a nested package's own alone, as it hands what it holds up. Then
-    /// the objects' slots, counted (AR-969), the links at them (AR-964), and the values that name them, or
-    /// an object a package takes along, by their slots, `rex.owner` (AR-955); the classifiers nested in a
-    /// classifier at any depth, by the names they read by, `Order::Priority` (AR-132); the use case
-    /// diagrams of them and of everything they take along, by what the Diagrams list calls each, one with
-    /// no name too (AR-992); and the stereotype applications on them and on what they take along,
-    /// `«Entity» on Order` (AR-135), an element without a name by its kind as the notations of `uis` name
-    /// it.
-    fn consequences(&self, uis: &[&'static dyn NotationUi], store: &Store, objs: &[Obj]) -> Vec<String> {
-        let one = objs.len() == 1;
-        let n = |count: usize| u64::try_from(count).unwrap_or(u64::MAX);
-        let mut said = Vec::new();
-        let relationships = archforge_uml::commands::relationships_going(store, objs).len();
-        if relationships > 0 {
-            said.push(match one {
-                true => trn("{n} relationship goes with it.", "{n} relationships go with it.", n(relationships)),
-                false => trn("{n} relationship goes with them.", "{n} relationships go with them.", n(relationships)),
-            });
-        }
-        // The objects' slots (AR-969), and the links at them (AR-964).
-        let objects: Vec<Obj> = objs.iter().copied().filter(|o| crate::uml_objects::is_object(store, *o)).collect();
-        said.extend(crate::uml_objects::slots_going(store, &objects, one));
-        let links: BTreeSet<Obj> = objects.iter().flat_map(|o| archforge_uml::links::links_of(store, *o)).filter(|l| !objs.contains(l)).collect();
-        if !links.is_empty() {
-            said.push(match one {
-                true => trn("{n} link goes with it.", "{n} links go with it.", n(links.len())),
-                false => trn("{n} link goes with them.", "{n} links go with them.", n(links.len())),
-            });
-        }
-        let names = |line: String, names: &[String]| fmt(&line, &[("names", &names.join(", "))]);
-        let values = archforge_uml::objects::slots_losing_values(store, objs);
-        if !values.is_empty() {
-            let count = n(values.iter().map(|(_, n)| n).sum());
-            // Each on its own, so slots that read alike carry no ids, which mean nothing to a person.
-            let mut slots: Vec<String> =
-                values.iter().flat_map(|(s, _)| archforge_uml::objects::slot_names(store, &[*s].into(), &Default::default()).into_values()).collect();
-            slots.sort();
-            let line = match one {
-                true => trn("{n} value goes with it: {names}.", "{n} values go with it: {names}.", count),
-                false => trn("{n} value goes with them: {names}.", "{n} values go with them: {names}.", count),
-            };
-            said.push(names(line, &slots));
-        }
-        let mut seen: BTreeSet<Obj> = objs.iter().copied().collect();
-        let classifiers = objs.iter().copied().filter(|o| classifier(store, *o));
-        let nested: Vec<Obj> = classifiers.flat_map(|o| archforge_uml::nesting::nested_within(store, o)).filter(|c| seen.insert(*c)).collect();
-        if !nested.is_empty() {
-            let line = match one {
-                true => trn("{n} nested classifier goes with it: {names}.", "{n} nested classifiers go with it: {names}.", n(nested.len())),
-                false => trn("{n} nested classifier goes with them: {names}.", "{n} nested classifiers go with them: {names}.", n(nested.len())),
-            };
-            let called: Vec<String> = nested.into_iter().map(|c| archforge_uml::nesting::qualified_name(store, c)).collect();
-            said.push(names(line, &called));
-        }
-        // A package that hands its diagrams up says where they go instead (`diagrams_handed_up`).
-        let mut diagrams: Vec<String> = archforge_uml::contexts::diagrams_going(store, objs)
-            .into_iter()
-            .map(|d| archforge_shell_api::notation_ui::diagram_called(&name(store, d)))
-            .collect();
-        if !diagrams.is_empty() {
-            diagrams.sort();
-            let line = match one {
-                true => trn("{n} use case diagram goes with it: {names}.", "{n} use case diagrams go with it: {names}.", n(diagrams.len())),
-                false => trn("{n} use case diagram goes with them: {names}.", "{n} use case diagrams go with them: {names}.", n(diagrams.len())),
-            };
-            said.push(names(line, &diagrams));
-        }
-        let applications = crate::uml_stereotypes::going_along(uis, store, objs);
-        if !applications.is_empty() {
-            let count = n(applications.len());
-            let line = match one {
-                true => trn("{n} stereotype application goes with it: {names}.", "{n} stereotype applications go with it: {names}.", count),
-                false => trn("{n} stereotype application goes with them: {names}.", "{n} stereotype applications go with them: {names}.", count),
-            };
-            said.push(names(line, &applications));
-        }
-        said
+    fn consequences(&self, uis: &[&'static dyn NotationUi], store: &Store, taken: &Taken) -> Vec<String> {
+        crate::uml_removal::consequences(uis, store, taken)
     }
 
     /// New inside ▸ on a classifier: the kinds it may nest (AR-132).
@@ -1275,19 +1184,12 @@ impl NotationUi for UmlUi {
     }
 
     /// A nested package hands what it holds to its parent when it is removed.
-    fn hands_up(&self, store: &Store, obj: Obj) -> Option<Obj> {
-        if class(store, obj) == Some(archforge_uml::PACKAGE) { package_of(store, obj) } else { None }
+    fn hands_up(&self, store: &Store, obj: Obj) -> bool {
+        crate::uml_removal::hands_up(store, obj)
     }
 
-    /// The generalization sets `objs` alone made up, which go with them (AR-129), what the removal
-    /// does to the constraints that name what goes (AR-133), and the diagrams nested packages
-    /// among them hand up, a sentence for each package that takes some (AR-677).
-    fn before_removal(&self, store: &Store, objs: &[Obj]) -> Removal {
-        Removal {
-            went: crate::uml_sets::emptied_names(store, objs),
-            after: crate::uml_constraints::said_of_removal(store, objs),
-            handed_up: diagrams_handed_up(store, objs),
-        }
+    fn before_removal(&self, store: &Store, taken: &Taken) -> Removal {
+        crate::uml_removal::before_removal(store, taken)
     }
 
     /// `{what} removed`, naming the generalization sets that went with it, left with no member.
@@ -1566,6 +1468,23 @@ impl NotationUi for UmlUi {
         }
         let (from, to) = archforge_uml::figures::ends(store, o)?;
         Some(archforge_shell_api::notation_ui::ends_label(&name(store, from), &name(store, to)))
+    }
+
+    /// A relationship by its ends with the packages and the classifiers that hold them, the Model's own
+    /// aside: `Services::Desk → Shop::Loan`.
+    fn unnamed_in_full(&self, store: &Store, o: Obj) -> Option<String> {
+        /// How far packages are followed up, as a damaged file may hold one in itself.
+        const DEEPEST: usize = 64;
+        let (from, to) = archforge_uml::figures::ends(store, o)?;
+        let full = |end: Obj| {
+            let holder = |p: &Obj| archforge_uml::commands::package_of(store, *p);
+            let packages = std::iter::successors(archforge_uml::nesting::home_package(store, end), holder).take(DEEPEST);
+            let mut names: Vec<String> = packages.filter(|p| holder(p).is_some()).map(|p| name(store, p)).collect();
+            names.reverse();
+            names.push(archforge_uml::nesting::qualified_name(store, end));
+            names.join("::")
+        };
+        Some(archforge_shell_api::notation_ui::ends_label(&full(from), &full(to)))
     }
 
     /// A member's panel is its classifier's, a literal's its enumeration's, a slot's its object's.

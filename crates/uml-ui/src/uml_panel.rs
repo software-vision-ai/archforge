@@ -1415,8 +1415,6 @@ fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) -> f32 
             uml.member = None;
         }
     } else if remove {
-        let target = edit.target.map(|t| t.to_string()).unwrap_or_default();
-        let said = crate::uml_constraints::before_removal(&cx.cx_ref(), std::slice::from_ref(&target));
         let member: Vec<Obj> = cx.session.as_ref().zip(edit.target).and_then(|(s, t)| s.doc().by_uuid(t)).into_iter().collect();
         // When something would go with it, its stereotype applications, the delete dialog names them
         // first, as every other delete of a carrier does (AR-135).
@@ -1426,9 +1424,9 @@ fn editor(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32) -> f32 
                 if let Some(uml) = uml_mut(cx.notation_states) {
                     uml.member = None;
                 }
-                if asked_or_gone.is_some() {
+                if let Some(Ok(removal)) = asked_or_gone {
                     reselect(cx, edit.class);
-                    archforge_shell_api::notation_ui::say_after_cx(cx, said, &fmt(&tr("{name} deleted"), &[("name", &edit.name)]));
+                    archforge_shell_api::notation_ui::say_after_cx(cx, removal.after, &fmt(&tr("{name} deleted"), &[("name", &edit.name)]));
                 }
             }
         }
