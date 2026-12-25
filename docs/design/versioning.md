@@ -197,11 +197,8 @@ Archforge writes nothing over such a change (`crates/project/src/outside.rs`).
   that one it empties the tables made since the last version that `model_tables` names, and Archforge's own
   if the version has none, as `DOLT_RESET('--hard')` leaves new tables in place. A second step drops the
   empty ones. Whatever becomes of that step, the model is back at its last save, and what is left is empty.
-- **A new branch** is looked at in the transaction that copies the work to it, and again in the one that
-  takes the conversations out. It has to be at its start, with nothing changed there but by Archforge: its
-  first tables are empty, and where foreign keys were put back, every table has the hash it has at the
-  start, but for the mark of the work. A foreign key is no part of that hash (measured on 2.9.0). Otherwise
-  nothing is written over the change, and the branch stays (section 8).
+- **A new branch** is not looked at before Archforge writes to it, as nothing is on screen from it yet. The
+  project goes by its state once the window goes there, as after any change of branch (section 8).
 - **Restore** looks as it reads what it compares, and its save and its write each look. Stopped by a
   change from outside, it says so when it had kept the unsaved work as a version by then.
 - **Leaving the current work.** What was handed over before may be gone from the project. So unsaved work is
@@ -223,7 +220,11 @@ Archforge writes nothing over such a change (`crates/project/src/outside.rs`).
 - **Quitting** asks about each project whose work it would leave behind (`Shell::continue_quit`): one with
   unsaved work, or with something of it that the host has not written, as an undo back to the last save. All
   projects are looked at anew after each answer. One with nothing unsaved is waited for, ten seconds at most,
-  and asked about when an error of any kind or that time keeps its work from the project.
+  and asked about when an error of any kind or that time keeps its work from the project. **Close without
+  writing** gives up the work as it is then: until quitting is called off it is asked about only once it has
+  changed, also when the closing fails, and a closing that goes on for more than those ten seconds is not
+  waited for. Before a question or another project takes the place of a field that is typed in, the field lets
+  go, as its text is work too.
 - **What the person has.** The host says that the project was changed from outside
   (`WriteError::ChangedOutside`), and the window puts it in words, in the status bar, the closing question
   and the one on quitting. Nothing of it is stored: every write looks again. While it holds, no dialog says
@@ -806,7 +807,7 @@ All run on the writer, in order with every model and conversation write.
 
 | Operation | Where | What happens | On failure |
 |---|---|---|---|
-| **Create from current work** | Versions panel `+`, chip list, Versions menu | Writes what waits; checks the name is free and writes the creation record (below); `DOLT_BRANCH` at the newest version, or at the last before a change from outside (section 1); prepares its model tables (`prepare_model`, since that version may be the creation commit, which has none); copies the current working rows to it, or the rows that could not be written; removes inherited conversations and commits that; removes the record; switches. The source branch keeps its unsaved work as well, but not work that was refused there | You stay where you were. The new branch is deleted if it is still exactly its start, with nothing uncommitted and no other program on it. Otherwise it stays, also with nothing but Archforge's own copy in it, and the answer says so and why. The record is removed either way, so a branch that stays is listed. When Dolt refuses to make the branch, as something else made one of the name first, only the record goes. If the branch cannot be looked at, the record stays: the branch stays out of the list, and the next opening cleans up |
+| **Create from current work** | Versions panel `+`, chip list, Versions menu | Writes what waits; checks the name is free and writes the creation record (below); `DOLT_BRANCH` at the newest version, or at the last before a change from outside (section 1); prepares its model tables (`prepare_model`, since that version may be the creation commit, which has none); copies the current working rows to it, or the rows that could not be written; removes inherited conversations and commits that; removes the record; switches. The source branch keeps its unsaved work as well, but not work that was refused there | You stay where you were. The new branch is deleted, then the record is removed. If the deletion fails too, the record stays: the branch stays out of the list, and the next new branch or opening removes it. A branch that has its last commit is finished and stays, also when only the answer to that commit was lost. When Dolt refuses to make the branch, as something else made one of the name first, only the record goes |
 | **Create from a version** | **Start a branch here…** in details and the viewing banner | The creation record; `DOLT_BRANCH` at that hash; removes inherited conversations; removes the record; switches. Viewing ends | The same. Not offered on a version that cannot be read |
 | **Switch** | Branch row, chip list | Section 6's rules, then: writes what waits, runs the opening checks on the target and builds its model, commits waiting conversations, moves the connection, reloads. Work that could not be written stops it, unless the target holds that work (section 1). A conversation commit that fails does not stop it: those rows wait in that branch's working set for the next chat commit | Connection and session stay on the current branch |
 | **Rename** | Branch row menu | `DOLT_BRANCH('-m')`. Allowed on the current branch; the connection and the stored current branch follow. Dolt refuses while any other session has the branch as its database, idle or not, so the project lets go of it first (below) | Name stays. Another program's session on the branch: refused by its own reason (`RenameBranchError::InUse`, *Another program is using this branch*), not Dolt's words |
@@ -833,10 +834,8 @@ once `-d` has refused the branch as not merged. That leaves one race: a session 
 that moves to the branch between the two is passed over, and its branch goes. A refusal that
 remains is another program's, unless a session of the project's own went on to the branch during
 the hold, whether it is still there or not: that fails the rename or delete with Dolt's words. Cleaning up
-after a creation that failed uses `-d` alone, over a session on the branch it was made from, as `-d` refuses
-a branch the one it is asked on does not have (measured on 2.9.0). It does not look at what is uncommitted,
-so Archforge looks right before it. That leaves a moment: what another program writes into the branch
-between the two, about a millisecond, goes with it. Dolt has nothing that closes it.
+after a creation uses `-D` alone, once the project's own sessions have let go of the branch: it goes with
+all that is in it, also while another program is on it (measured on 2.9.0).
 
 Creating a branch keeps a record in the project folder, beside the `.creating` marker: the branch being
 made and the branch it was made from. The record is written atomically and flushed to disk, its folder included, once
@@ -844,15 +843,16 @@ the name is checked as free, before `DOLT_BRANCH`. It is removed last, and that 
 folder included, before the hold ends: a record that came back would hide a finished branch from the list
 until the next opening. A removal
 that fails counts as a failed creation. An older Archforge ignores the file. While a record names a branch,
-the branch list leaves it out. While a record remains, another creation is refused until cleanup has succeeded. A rename to the name it records is refused too. Opening a project deals with the record before
-anything lists or reads branches:
+the branch list leaves it out. While a record remains, the next creation cleans up first, and is refused only when
+that fails too. So does a rename of the branch it names, or to that name. Opening a project deals with the record in
+the same way, before anything lists or reads branches:
 
-| On opening | Result |
+| Cleaning up | Result |
 |---|---|
-| A record names a branch that exists | That branch is deleted if it is still exactly its start: its newest version is the recorded one, nothing on it is uncommitted, and no other program is on it. Otherwise it stays, as after a stop in the middle of the copy. Then the record is removed. Never `main`, the record's source branch, or the branch the project opens on: for those only the record goes, and the status bar says so |
+| A record names a branch that exists | That branch is deleted while its newest version is the one recorded as its start, then the record is removed. With a newer version it is finished, and only the record goes. Never `main`, the record's source branch, or the branch the project opens on: for those only the record goes, and the status bar says so |
 | A record names a branch that does not exist (stopped before `DOLT_BRANCH`) | The record is removed |
 | A record cannot be read, or names something outside the safe set of names | Nothing is deleted. It is set aside under a new name, as a damaged preferences file is, and the status bar says so. Archforge cannot tell which branch it meant, so that branch stays listed |
-| Archforge stops during this cleanup | The next opening repeats it; a branch already gone is the second row |
+| Archforge stops during this cleanup, or it fails | The next one repeats it; a branch already gone is the second row |
 | No record | No cleanup, so a branch made outside Archforge is never touched |
 
 A delete cannot be undone in 0.14.0. The confirmation says the branch leaves the project's list and
@@ -975,13 +975,13 @@ Checks against what exists:
 | Comparison under way | Compare | Bars, and **Stop** under them; when an earlier answer stays on screen, as after an edit, **Stop** is above it. Stop says "The comparison was stopped." with Retry, and nothing starts again until Retry; a read that fails meanwhile does not take its place. The comparison runs on to the end of its budget with its answer dropped, and none other starts before it ends; a read under way finishes and its rows are kept for Retry |
 | Only `main` | Branches | Folded; New branch… offered |
 | Name empty, too long, or taken | New branch dialog | Under the field, Create disabled |
-| A creation record remains | New branch, or a rename to the recorded name | Refused, saying the last new branch is not cleaned up yet; the next opening does that |
+| A creation record remains | New branch, or a rename to the recorded name | Cleaned up first. When that fails, refused, saying the last new branch is not cleaned up yet; the next opening does that |
 | Branch can't be opened | Row | Damaged, newer format, or holds scripts: the reason, and you stay on the current branch |
 | Name can't be used | Row | Listed, disabled, with the reason |
 | Stored branch is gone on reopening | Status bar | Opens `main` and says "The branch {name} is no longer in this project" |
 | Stored branch can't be opened on reopening | Status bar | Opens `main` and gives the reason |
 | Restore failed | Dialog over the window | The question again, saying why, with Retry unless the version is the same as current work. Its words are fixed when the restore ends. Behind another question it waits until that one closes and its project shows again with the session it ended on; it is dropped once another session shows for that project. While it waits, Restore in another open project is off with the reason, so no new failure takes its place |
-| Switch failed | Dialog over the window (frame V5.9's words) | The reason, then that the project stayed on its branch and what became of the work: unchanged, or saved by **Save version and switch** before the switch failed |
+| Switch failed | Dialog over the window (frame V5.9's words) | The reason, then that the project stayed on its branch and what became of the work: unchanged, or saved by **Save version and switch** before the switch failed. The status bar has the reason too, beside *Saved* when all of the work is |
 | Delete refused | Dialog | The reason; the branch stays |
 
 ---

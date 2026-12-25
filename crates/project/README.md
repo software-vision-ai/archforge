@@ -134,9 +134,7 @@ either state counts, and the next look waits until the server has dropped that c
 as it would finish it. What comes in after the look Dolt compares itself as the transaction is committed:
 another place stays beside the write, the same place refuses it. Work that cannot be written goes to a
 branch that starts at the last version before the change (`create_branch_from_work`), so that a merge of
-the two has both. A new branch is looked at as well before anything is written to it. One whose creation
-failed or stopped goes only while it is exactly its start, with nothing uncommitted and nobody on it
-(`src/creation.rs`).
+the two has both.
 
 A write compares the model's rows with those the tables hold and writes only the ones that differ,
 all of them or none. A table of which more rows go or change than stay, once they are many, is
@@ -197,7 +195,7 @@ model.
 | `Project::open_model` | `prepare_model` and the work for the screen; refused as changed from outside when a table was missing as the project was looked at, or it went on changing meanwhile |
 | `Project::read_work` | the work the project goes by, for a comparison or a copy: refused beside a change from outside, and nothing is taken over |
 | `Project::{take_branch, move_to_branch}`, `Taken` | what `check_branch` does, as `Work` and with the state it is of; the move that puts exactly those rows on screen and goes by that state from then on. `set_current_branch` alone knows no state, so nothing is written until `prepare_model` |
-| `Project::create_branch_from_work` | a branch at the newest version, or at the last before a change from outside, with the work's rows: those given, which the project does not hold, or those stored, refused when something else changed them (`BranchCreationError::ChangedOutside`). When a step fails, the answer says so if the branch stays |
+| `Project::create_branch_from_work` | a branch at the newest version, or at the last before a change from outside, with the work's rows: those given, which the project does not hold, or those stored, refused when something else changed them (`BranchCreationError::ChangedOutside`) |
 | `Project::{create_chat, start_turn, append_reply, append_tool_call, end_turn}` | make a conversation (its title refused when it holds a kept key); start a turn with its question (refused over 64 KiB or holding a kept key); both refused beside a change from outside; append replies and tool calls; end it with what it changed, then a chat commit |
 | `Project::{set_change_states, rename_chat, set_chat_model, commit_chats, open_chats}` | change links after undo or redo; rename; the next turn's model; commit what waits; on opening, interrupt turns left running |
 | `Project::{delete_chat, restore_chat}`, `Deleted` | delete a conversation in one chat-only commit, what waited committed first, giving its label and the commit before (it stays in that commit); bring it back from that commit, every row in one chat-only commit, refused when listed, the commit is not the project's or lacks it, its label is taken, or the project is full |

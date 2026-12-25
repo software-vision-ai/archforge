@@ -12,9 +12,7 @@ screen, **New branch…** keeps it, and a merge of the two branches has both. Ma
 - CO-2: closing the project then offers **Close without writing** and **Keep open**, not Save.
 - CO-3: **New branch…** says that the branch left stays as it was changed, and goes to a branch with the
   work on screen. A merge of the two has both. If that branch is not reached, unsaved work stays as well
-  protected as before, and with nothing unsaved every branch and closing are open as before. A new branch
-  that fails, or that Archforge stopped making, goes only while it is still its start with nothing in it.
-  Otherwise it stays in **Branches**, and the refusal says so and why.
+  protected as before, and with nothing unsaved every branch and closing are open as before.
 - CO-4: the same for a row changed by hand. Once that is taken back, saving goes on by itself.
 - CO-5: **Close without writing** and opening again shows what is stored, the change among it, and not
   the last edit.
@@ -24,7 +22,7 @@ screen, **New branch…** keeps it, and a merge of the two branches has both. Ma
   one of CO-3. **Start a branch here…** makes the branch and stays here with those words, unless its
   version is exactly this work. A new question in Chat stays in its field, one sent again in its bubble,
   with "Not sent, because the project was changed outside Archforge." Quitting asks as closing does, also
-  after an undo back to the last save.
+  after an undo back to the last save, and once only about a project closed without writing.
 
 ## How to get to it (user POV)
 
@@ -66,12 +64,6 @@ Preconditions: a run with a new project, no other. The package `P` in it holds t
   and the same `save_error`. Without that error the window knew the name already and did not ask, so take
   another one. After `branch-ask.cancel`, choosing `other` goes there and asks nothing. Set the row back, and
   switch back to `main`.
-- A new branch that Archforge stopped making (CO-3): close the project. `D sql -q "CALL DOLT_BRANCH('half')"`,
-  and write the file `.creating-branch` in the project's folder with the four lines
-  `archforge branch creation 1`, `branch half`, `source main` and `start <hash>`, the hash from
-  `D sql -q "SELECT HASHOF('main')"`. Open from Home: `half` is not in **Branches**, and the file is gone.
-  Close, make both again, and `D --branch=half sql -q "CREATE TABLE theirs (id INT PRIMARY KEY)"`. Open: the
-  file is gone, and `half` is in **Branches** with that table. Delete it there.
 - Going on with the changed project (CO-5): change that row again, add the class Lost, wait a second,
   and close with `close-ask.close-anyway`, then `close-ask.confirm`. Open from Home: Lost is not there,
   Order is abstract, and `"unsaved": true`, as the change by hand is in no version. Save.
