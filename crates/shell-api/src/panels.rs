@@ -25,13 +25,16 @@ use crate::ux::{self, Palette, icons, types};
 use crate::widgets;
 
 /// The row of the open menu the arrow keys reached and the rows drawn above and below it, each as
-/// what it is known by: its text and note (empty for none), or its key alone where it has one.
+/// what it is known by: its text and note (empty for none), or its key alone where it has one. And that
+/// row's id to the toolkit while it is drawn: none once the wheel took it out of sight, where it stays the
+/// row Enter picks ([`menu_active`]).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ReachedRows {
     pub menu: String,
     pub row: (String, String),
     pub above: Option<(String, String)>,
     pub below: Option<(String, String)>,
+    pub drawn: Option<egui::Id>,
 }
 
 /// A menu's rows numbered among the rows of their text and note, by the menu's id and a hash of
@@ -68,7 +71,8 @@ pub struct State {
     /// How far the open menu's rows are scrolled, by the menu's id: a menu longer than the window
     /// has room for scrolls within it.
     pub menu_scroll: Option<(String, f32)>,
-    /// The row of the open menu the arrow keys have reached, by the menu's id: Enter picks it.
+    /// The row of the open menu the arrow keys have reached, by the menu's id: Enter picks it, in sight
+    /// or not.
     pub menu_reached: Option<(String, usize)>,
     /// That row and its neighbours as last drawn, so the reach stays on its row when rows come or
     /// go, and an arrow with Enter in its frame runs only a row that was in sight.
@@ -925,15 +929,17 @@ pub fn menu_filtered_cx(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, anchor: Rect, 
 /// screen reader; the select, whose id is `id`, is drawn before.
 pub fn menu_held_cx(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, anchor: Rect, id: &str, menu: &Filtered<'_>) -> Headed {
     let (picked, card) = filtered(cx, ui, p, anchor, id, menu);
-    let place = cx.panels.menu_reached.as_ref().filter(|(of, _)| of == id).map(|(_, i)| *i);
-    if let Some(i) = place
-        && let Some(item) = menu.items.get(i)
-    {
-        let key = menu.keys.get(i).map_or_else(|| (item.as_str(), menu.notes.get(i).map_or("", String::as_str)), |key| (*key, ""));
-        let nth = cx.panels.menu_ordinals.as_ref().and_then(|o| o.nth.get(i).copied()).unwrap_or(0);
-        ui.ctx().accesskit_node_builder(widgets::egui_id(id), |node| node.set_active_descendant(menu_row_id(id, key, nth).accesskit_id()));
+    if let Some(row) = menu_active(cx.panels, id) {
+        ui.ctx().accesskit_node_builder(widgets::egui_id(id), |node| node.set_active_descendant(row.accesskit_id()));
     }
     menu_did(ui, picked, false, &[anchor, card])
+}
+
+/// The toolkit's id of the row the keys reached in the open menu `id`, as drawn this frame: what the control
+/// the menu hangs from says is its active row. None while that row is out of sight, as a screen reader would
+/// be sent to a row that is not there.
+pub fn menu_active(panels: &State, id: &str) -> Option<egui::Id> {
+    panels.menu_reached_rows.as_ref().filter(|reached| reached.menu == id)?.drawn
 }
 
 /// Has the open menu `id` drawn anew, as it opens or its rows are others: with the row at `reached`
@@ -1347,13 +1353,12 @@ fn menu_body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, inside: &[Rect], r: Rect,
     cx.panels.menu_reached = reached.map(|i| (id.to_string(), i));
     cx.panels.menu_reached_rows = reached.and_then(|i| {
         let (above, below) = (i.checked_sub(1).and_then(key_of).map(owned), i.checked_add(1).and_then(key_of).map(owned));
-        Some(ReachedRows { menu: id.to_string(), row: owned(key_of(i)?), above, below })
+        Some(ReachedRows { menu: id.to_string(), row: owned(key_of(i)?), above, below, drawn: None })
     });
     let offset = offset.clamp(0.0, most);
     cx.panels.menu_scroll = Some((id.to_string(), offset));
     let rows = r.shrink2(vec2(0.0, 4.0));
     let paint = paint.with_clip_rect(rows);
-    let mut picked = None;
     // Only the rows in sight are laid out, however many the menu holds.
     let first = ((offset / MENU_ROW).floor().max(0.0) as usize).min(items.len());
     let in_sight = ((r.height() / MENU_ROW).ceil().max(0.0) as usize).saturating_add(1);
@@ -1389,6 +1394,9 @@ fn menu_body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, inside: &[Rect], r: Rect,
     if !unsure.is_empty() && (held || now < until) {
         cx.panels.menu_unsure = Some((id.to_string(), unsure.clone(), until));
     }
+    let sure = |key: (&str, &str)| !unsure.iter().any(|twin| as_key(twin) == key);
+    // Enter is for the row reached, wherever the wheel took it: decided here, not among the rows drawn.
+    let mut picked = reached.filter(|i| enter && !off && key_of(*i).is_some_and(sure));
     let shown = first..first.saturating_add(in_sight).min(items.len());
     let nths = cx.panels.menu_ordinals.as_ref().and_then(|o| o.nth.get(shown)).map(<[usize]>::to_vec).unwrap_or_default();
     for (i, item) in items.iter().enumerate().skip(first).take(in_sight) {
@@ -1413,6 +1421,9 @@ fn menu_body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, inside: &[Rect], r: Rect,
         let said = note.into_iter().chain(mark).fold(item.clone(), |said, more| fmt(&tr("{name} · {where}"), &[("name", &said), ("where", more)]));
         let resp = widgets::name_control(resp, &said, off.then_some(""));
         ui.ctx().accesskit_node_builder(resp.id, |node| node.set_role(egui::accesskit::Role::MenuItem));
+        if let Some(rows) = cx.panels.menu_reached_rows.as_mut().filter(|_| reached == Some(i)) {
+            rows.drawn = Some(resp.id);
+        }
         let ticked = current == Some(i);
         if !off && (resp.hovered() || reached == Some(i)) {
             paint.rect_filled(row, 5.0, p.page);
@@ -1478,7 +1489,7 @@ fn menu_body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, inside: &[Rect], r: Rect,
         } else {
             resp
         };
-        if (resp.clicked() || (!off && enter && reached == Some(i))) && !unsure.iter().any(|twin| as_key(twin) == key) {
+        if resp.clicked() && sure(key) {
             picked = Some(i);
         }
     }

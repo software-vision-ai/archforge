@@ -2375,6 +2375,27 @@ fn a_long_list_scrolls_to_the_row_reached() {
     whole(&h, 39);
     key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
     whole(&h, 40);
+    // The wheel takes the row out of sight: a screen reader is told of no row, and Enter still picks it.
+    let told = |h: &Panel| {
+        use egui_kittest::kittest::NodeT as _;
+        let field = archforge_shell_api::widgets::egui_id(&owner).accesskit_id();
+        h.root().children_recursive().any(|n| n.accesskit_node().locate().0 == field && n.accesskit_node().data().active_descendant().is_some())
+    };
+    assert!(told(&h), "in sight");
+    let over = rect_of(&h, &format!("{owner}.{}", many[40])).center();
+    for _ in 0..40 {
+        h.event(egui::Event::PointerMoved(over));
+        h.event(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, 200.0),
+            phase: egui::TouchPhase::Move,
+            modifiers: egui::Modifiers::NONE,
+            source: egui::MouseWheelSource::Wheel,
+        });
+        h.run();
+    }
+    assert!(!ids(&h).contains(&format!("{owner}.{}", many[40])) && !told(&h), "out of sight");
+    one_step(&mut h, rex, "owner", json!([{ "id": many[40], "name": "p40" }]), |h| key(h, egui::Key::Enter, egui::Modifiers::NONE));
 }
 
 #[test]

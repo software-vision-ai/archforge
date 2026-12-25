@@ -135,6 +135,33 @@ pub fn element_of(store: &Store, n: Obj) -> Option<Obj> {
     store.get(n, node::ELEMENT).ok().and_then(|v| v.as_ref()).filter(|e| store.is_alive(*e))
 }
 
+/// What `o` of a selection stands for: a line or a box selected by itself, as an agent selects one and the
+/// canvas draws it, for the element it shows. A note and its link, which show none, stand for themselves, and
+/// so does anything that is no figure of a diagram (AR-992).
+pub fn stands_for(store: &Store, o: Obj) -> Obj {
+    let shown = match store.class_of(o).ok() {
+        Some(c) if c == archforge_diagram::EDGE => edge::ELEMENT,
+        Some(c) if c == archforge_diagram::NODE => node::ELEMENT,
+        _ => return o,
+    };
+    store.get(o, shown).ok().and_then(|v| v.as_ref()).filter(|e| store.is_alive(*e)).unwrap_or(o)
+}
+
+/// Whether diagram `d` draws its line `edge`: one of `d`, not kept without being drawn
+/// ([`ProjectView::line_hidden`]), between two boxes of `d` ([`archforge_diagram::drawable`]). A note's link
+/// may end at a line too, and is then drawn while that line is.
+fn draws_line(store: &Store, notations: &ProjectView, d: Obj, edge: Obj) -> bool {
+    let kept = |e: Obj| archforge_diagram::diagram_of(store, e) == Some(d) && !notations.line_hidden(store, e);
+    let between_boxes = |e: Obj| kept(e) && archforge_diagram::drawable(store, e).is_some();
+    let link_to_a_line = || {
+        let target = store.get(edge, edge::TARGET).ok().and_then(|v| v.as_ref()).filter(|t| store.is_alive(*t));
+        let line = target.filter(|t| store.class_of(*t).ok() == Some(archforge_diagram::EDGE));
+        let from_its_note = archforge_diagram::end_node(store, edge, edge::SOURCE).is_some();
+        kept(edge) && stands_for(store, edge) == edge && from_its_note && line.is_some_and(between_boxes)
+    };
+    between_boxes(edge) || link_to_a_line()
+}
+
 /// The boxes of diagram `d` the store has alive, those at its top only.
 pub fn nodes_of(store: &Store, d: Obj) -> Vec<Obj> {
     store.list(d, diagram::NODE).unwrap_or_default().iter().filter_map(archforge_mof::Value::as_ref).filter(|n| store.is_alive(*n)).collect()
@@ -161,35 +188,35 @@ pub struct Here {
 /// on no diagram or only on another, as Models and an agent select anything, and nobody sees that here:
 /// a key pressed on the canvas is not for it (AR-992).
 ///
-/// A line of `d` counts as the element it shows, and a note link, which shows none, as itself; so does a
-/// box of `d`. An element counts when a box or a line that `d` draws shows it, when a click on such a
-/// line selects it, when it is the figure of several such lines, which `also` gives for their elements
+/// A line or a box of `d` counts as what it stands for ([`stands_for`]), a line only while `d` draws it: one
+/// whose end a merge left at a box of another diagram is on `d` and seen by nobody. An element counts when
+/// a box or a line that `d` draws shows it, when a click on such a line selects it, when it is the figure of
+/// several such lines, which `also` gives for their elements
 /// ([`crate::kinds::DiagramKind::also_selects`]), and when what draws selected with it is any of these
 /// ([`ProjectView::drawn_selected_with`]). A node that holds a label ([`ProjectView::node_is_label`]) is
 /// no box: it keeps where the label was moved to, also while no line of `d` draws one.
 pub fn selected_here(store: &Store, notations: &ProjectView, d: Obj, selection: &[Obj], also: impl Fn(&[Obj]) -> Vec<Obj>) -> Here {
     let on_d = |figure: Obj| archforge_diagram::diagram_of(store, figure) == Some(d);
-    let line_on_d = |edge: &Obj| on_d(*edge) && !notations.line_hidden(store, *edge);
+    let line_on_d = |edge: &Obj| draws_line(store, notations, d, *edge);
     let box_on_d = |node: &Obj| on_d(*node) && !notations.node_is_label(store, *node);
-    let shown = |figure: Obj, prop| store.get(figure, prop).ok().and_then(|v| v.as_ref()).filter(|e| store.is_alive(*e)).unwrap_or(figure);
     // What the lines of `d` stand for beside their own elements, worked out once an element asks.
     let beside: std::cell::OnceCell<Vec<Obj>> = std::cell::OnceCell::new();
-    let stands_for = || {
+    let said_by_lines = || {
         let edges = store.list(d, diagram::EDGE).unwrap_or_default();
         let lines = edges.iter().filter_map(archforge_mof::Value::as_ref).filter(|e| store.is_alive(*e) && line_on_d(e));
-        let elements: Vec<Obj> = lines.map(|e| shown(e, edge::ELEMENT)).collect();
+        let elements: Vec<Obj> = lines.map(|e| stands_for(store, e)).collect();
         let clicked = elements.iter().map(|e| notations.selects_as(store, *e));
         clicked.chain(also(&elements)).collect::<Vec<Obj>>()
     };
     let drawn = |o: Obj| {
         let (_, edges, nodes) = archforge_diagram::views_of(store, o);
-        nodes.iter().any(box_on_d) || edges.iter().any(line_on_d) || beside.get_or_init(stands_for).contains(&o)
+        nodes.iter().any(box_on_d) || edges.iter().any(line_on_d) || beside.get_or_init(said_by_lines).contains(&o)
     };
     let mut seen = std::collections::BTreeSet::new();
     let here = |o: Obj| match store.class_of(o).ok()? {
-        c if c == archforge_diagram::EDGE => line_on_d(&o).then(|| shown(o, edge::ELEMENT)),
+        c if c == archforge_diagram::EDGE => line_on_d(&o).then(|| stands_for(store, o)),
         c if c == archforge_diagram::NODE => {
-            let e = shown(o, node::ELEMENT);
+            let e = stands_for(store, o);
             (box_on_d(&o) || on_d(o) && drawn(e)).then_some(e)
         }
         _ => (drawn(o) || notations.drawn_selected_with(store, o).is_some_and(drawn)).then_some(o),

@@ -201,8 +201,8 @@ pub(crate) fn list(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, pick: &Pick<'_>) ->
     let picked = panels::menu_filtered_cx(cx, ui, p, pick.at, pick.id, &menu);
     let row = |key: &str| panels::menu_row_id(pick.id, (key, ""), 0);
     let reached = cx.panels.menu_reached.as_ref().filter(|(of, _)| of == pick.id).and_then(|(_, i)| keys.get(*i).copied());
-    if let Some(key) = reached {
-        ui.ctx().accesskit_node_builder(egui_id(pick.id), |node| node.set_active_descendant(row(key).accesskit_id()));
+    if let Some(row) = panels::menu_active(cx.panels, pick.id) {
+        ui.ctx().accesskit_node_builder(egui_id(pick.id), |node| node.set_active_descendant(row.accesskit_id()));
     }
     let down = |key: &&str| ui.ctx().read_response(row(key)).is_some_and(|r| r.is_pointer_button_down_on());
     let pressed = ui.input(|i| i.pointer.any_down()).then(|| keys.iter().copied().find(down)).flatten();

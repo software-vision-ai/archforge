@@ -424,10 +424,13 @@ pub(crate) fn remove_selected_relationships(cx: &mut Ctx) -> bool {
     let Some(d) = cx.canvas.active.and_then(|d| store.by_uuid(d)) else { return false };
     let mut rels = archforge_shell_api::editing::selected_here(store, session.view(), d, &session.view().selection, |_| Vec::new()).elements;
     rels.retain(|o| store.class_of(*o).ok() == Some(archforge_er::RELATIONSHIP));
-    let what = match rels.as_slice() {
+    let text = match rels.as_slice() {
         [] => return false,
-        [one] => Some(archforge_core::name_of(store, *one)).filter(|name| !name.is_empty()),
-        several => Some(trn("{n} element", "{n} elements", u64::try_from(several.len()).unwrap_or(u64::MAX))),
+        [one] => match archforge_core::name_of(store, *one) {
+            name if name.is_empty() => tr("Relationship removed"),
+            name => fmt(&tr("{name} removed"), &[("name", &name)]),
+        },
+        several => trn("{n} element removed", "{n} elements removed", u64::try_from(several.len()).unwrap_or(u64::MAX)),
     };
     let mut gone: Vec<Obj> = Vec::new();
     for rel in rels {
@@ -447,7 +450,6 @@ pub(crate) fn remove_selected_relationships(cx: &mut Ctx) -> bool {
         .map_err(|e| archforge_shell_api::panels::refusal(cx.notation_uis, &e));
     match removed {
         Ok(_) => {
-            let text = what.map_or_else(|| tr("Relationship removed"), |name| fmt(&tr("{name} removed"), &[("name", &name)]));
             let undo_label = cx.session.as_ref().and_then(|s| s.undo_label().map(str::to_string));
             cx.canvas.toast = Some(archforge_shell_api::canvas::Toast {
                 text,

@@ -725,7 +725,7 @@ fn a_links_name_beside_a_path_keeps_clear_of_close_cards() {
 /// The project opened again from its rows as `edit` leaves them, as a merge or a file may, with its
 /// diagram open as [`family`] opens it; `edit` given the store and a lookup of an element by id. Each
 /// opens at a path of its own, as the window adopts a project once per path.
-fn merged(
+pub(super) fn merged(
     h: &mut Harness<'static, Shell>,
     ids: &Ids,
     edit: impl FnOnce(&mut archforge_mof::Store, &dyn Fn(&archforge_mof::Store, &str) -> archforge_mof::Obj),
@@ -1127,8 +1127,8 @@ fn delete_takes_paths_off_and_goes_on_to_the_rest_of_the_selection() {
     assert_eq!((asked.0, asked.2, asked.4), (kept, 0, true), "Shift held, the card's object asked about");
 }
 
-/// Delete in the menu of a generalization's line passes over a value drawn as a path that is selected too,
-/// as Delete on the canvas does (AR-992): the line goes, the value and its path stay.
+/// Delete in the menu of a generalization's line passes over a value drawn as a path that is selected too
+/// (AR-992): the line goes, the value and its path stay. (The Delete key takes the path off first.)
 #[test]
 fn delete_in_a_lines_menu_passes_over_a_path() {
     for by_its_line in [false, true] {

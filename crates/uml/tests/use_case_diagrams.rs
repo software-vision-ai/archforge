@@ -295,13 +295,15 @@ fn a_use_case_diagram_is_of_nothing_else() {
     let profile = run(&mut s, "uml.profile.add", json!({ "name": "Persistence" }));
     let stereotype = run(&mut s, "uml.stereotype.add", json!({ "profile": profile, "name": "Entity", "extends": ["Class"] }));
     let parameter = run(&mut s, "uml.template-parameter.add", json!({ "classifier": order, "name": "T" }));
+    // An attribute of a built-in type brings that type into the model.
+    let total = run(&mut s, "uml.attribute.add", json!({ "class": order, "name": "total", "type": "Integer" }));
     let st = s.doc();
     let id = |o: Obj| st.uuid(o).unwrap().to_string();
     let stands = id(u::templates::element_of(st, at(&s, &parameter)).unwrap());
     let library = u::profiles::library(st).unwrap();
     let metaclass = id(u::profiles::metaclass(st, "Class").unwrap());
     let actor = id(st.alive().find(|o| st.class_of(*o) == Ok(u::ACTOR)).unwrap());
-    let built_in = id(st.alive().find(|o| u::members::is_built_in(st, *o)).unwrap_or(library));
+    let built_in = id(st.alive().find(|o| u::members::is_built_in(st, *o)).unwrap());
     let library = id(library);
     let others = [
         (add(&mut s, "uml.enumeration.add", "Colour"), "Colour is an enumeration"),
@@ -309,7 +311,7 @@ fn a_use_case_diagram_is_of_nothing_else() {
         (add(&mut s, "uml.primitive-type.add", "Email"), "Email is a primitive type"),
         (run(&mut s, "uml.association.add", json!({ "from": order, "to": line, "name": "lines" })), "lines is an association"),
         (run(&mut s, "uml.object.add", json!({ "package": root, "name": "first", "classifiers": [order] })), "first is an object"),
-        (run(&mut s, "uml.attribute.add", json!({ "class": order, "name": "total" })), "total is an attribute"),
+        (total, "total is an attribute"),
         (profile, "Persistence is a profile"),
         (stereotype, "Entity is a stereotype"),
         (actor, "Reader at the desk is an actor"),
@@ -317,7 +319,7 @@ fn a_use_case_diagram_is_of_nothing_else() {
         (stands, "is the template parameter T of Order"),
         (metaclass, "is the UML metaclass Class"),
         (library, "it is the UML library"),
-        (built_in, ""),
+        (built_in, "Integer is a primitive type"),
     ];
     for (of, why) in others {
         let (reason, said) = refused_saying(&mut s, "diagram.add", json!({ "kind": USE_CASE_DIAGRAM, "element": of, "name": "Goals" }));
@@ -337,8 +339,8 @@ fn a_use_case_diagram_is_of_nothing_else() {
 
 /// The list goes as Models does, a package's own packages before its other elements and each element
 /// before what it holds, and an element leads to the nearest one a diagram may be of: a member to its
-/// class, a template parameter to its template, a component's class to itself; what no element of the
-/// model holds leads to none.
+/// class, a template parameter to its template, a component and the class in it each to itself; what no
+/// element of the model holds leads to none.
 #[test]
 fn the_contexts_stand_in_the_order_of_models_and_every_element_leads_to_one() {
     let mut s = session();
@@ -363,6 +365,11 @@ fn the_contexts_stand_in_the_order_of_models_and_every_element_leads_to_one() {
     assert_eq!(contexts::nearest(st, stands), Some(at(&s, &order)));
     let model = u::commands::model(st).unwrap();
     assert_eq!(contexts::nearest(st, model), None);
+    let made_elsewhere = prepared();
+    for name in ["Component", "Slot"] {
+        let own = made_elsewhere.alive().find(|o| archforge_core::name_of(&made_elsewhere, *o) == name);
+        assert!(own.is_some() && contexts::nearest(&made_elsewhere, own.unwrap()) == own, "{name}");
+    }
 }
 
 /// A use case diagram shows no element and draws no line: a class, a package and an object placed

@@ -464,6 +464,13 @@ fn kind_named(shell: &Shell, kind: &str) -> Option<&'static dyn crate::kinds::Di
     shell.kinds.iter().copied().find(|k| k.kind() == kind)
 }
 
+/// What New diagram starts from: what the first thing selected stands for
+/// ([`archforge_shell_api::editing::stands_for`]).
+fn selected_first(session: &archforge_notations::Session) -> Option<Obj> {
+    let store = session.doc();
+    session.view().selection.first().copied().filter(|o| store.is_alive(*o)).map(|o| archforge_shell_api::editing::stands_for(store, o))
+}
+
 /// Opens the New diagram dialog at its first step, the kind: the kind and what it is of start from
 /// the selection (the element a kind takes it to be of), else the first kind and its first
 /// element, else a new one named like the diagram.
@@ -478,8 +485,7 @@ pub(crate) fn open_new_of(shell: &mut Shell, kind: Option<&'static dyn crate::ki
     let from_group = kind.is_some();
     let Some(session) = shell.session.as_ref() else { return };
     let store = session.doc();
-    let selected = session.view().selection.first().copied().filter(|o| store.is_alive(*o));
-    let from_selection = selected
+    let from_selection = selected_first(session)
         .and_then(|o| shell.kinds.iter().filter(|k| kind.is_none_or(|w| w.kind() == k.kind())).find_map(|k| k.owner_of(store, o).map(|of| (*k, of))));
     let Some(kind) = from_selection.map(|(k, _)| k).or(kind).or_else(|| shell.kinds.first().copied()) else { return };
     let owner = from_selection.map(|(_, of)| of).or_else(|| kind.owners(store).first().copied());
@@ -1476,13 +1482,13 @@ fn type_step(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, paint: &egui::Pa
 /// name.
 fn choose_kind(shell: &mut Shell, ctx: &egui::Context, kind: &'static str) {
     let Some(picked) = kind_named(shell, kind) else { return };
-    let Some(store) = shell.session.as_ref().map(|s| s.doc()) else { return };
+    let Some(session) = shell.session.as_ref() else { return };
+    let store = session.doc();
     let Some(edit) = shell.diagrams.new.as_mut() else { return };
     if edit.kind == kind {
         return;
     }
-    let selected = shell.session.as_ref().and_then(|s| s.view().selection.first().copied());
-    let selected = selected.filter(|o| picked.name_follows_owner() && store.is_alive(*o));
+    let selected = selected_first(session).filter(|_| picked.name_follows_owner());
     let owner = selected.and_then(|o| picked.owner_of(store, o)).or_else(|| picked.owners(store).first().copied());
     edit.kind = kind;
     edit.ty = default_type(picked);

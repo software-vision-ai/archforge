@@ -33,8 +33,8 @@ screens crate, UML's with the class diagram's classifier tool and its menu of ki
 the Diagrams explorer (`diagrams`: the model's folders and diagrams, each diagram of a kind with
 types saying its type, the model behind the open diagram, the New diagram dialog from its `+` and
 the tab strip's, asking the kind, then the type for a kind with types, then the name and the owner,
-picked from a list that filters as it is typed into (`new_diagram_owner`, AR-992: the names alone, or each
-owner's icon, path and kind where the diagram kind tells its owners apart),
+picked from a list (`new_diagram_owner`, AR-992: the names alone, or, where the diagram kind tells its
+owners apart, each one's icon, path and kind, filtered as the list is typed into),
 a diagram row's menu and Delete
 key, which delete a diagram that is no package's default and on a default open the default-deletion
 dialog, `diagram_delete`: the diagram and its owner named, the diagrams that may replace it offered,

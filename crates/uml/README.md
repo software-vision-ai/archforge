@@ -6,7 +6,7 @@ primitive types, generated from OMG's `UML.xmi` by `cargo xtask generate uml`. O
 written by hand.
 
 **Layer.** 7, the notations' layer above the MOF core (4), the shared core (5) and the diagrams (6),
-whose project view it joins as `UmlNotation` (use case diagrams of a package or a classifier (`contexts`, AR-992), of the kind
+whose project view it joins as `UmlNotation` (use case diagrams of a package, a class or another of the kinds `contexts::KINDS` lists (AR-992), of the kind
 `uml.use-case` (`USE_CASE_DIAGRAM`, AR-991), which show no element yet, have no types, are never a package's
 default diagram and keep their own name when what they are of is renamed; structure diagrams of a package, of the kind
 `uml.structure` (`STRUCTURE_DIAGRAM`; the earlier `uml.class` is no kind any more and refused, AR-551), each a class, package or

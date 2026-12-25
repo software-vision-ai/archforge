@@ -122,11 +122,11 @@ counts them.
    one selected, else the first there is, else a new one named like the diagram (for a UML
    structure or use case diagram in a project without packages, the project's root package). Its
    title names the type, such as **New class diagram**, or the kind where that has no types, such as
-   **New ER diagram**. A UML use case diagram calls what it is of its **Context**: a package or a
-   classifier, such as a class or an interface. Its list shows each with its path and its kind, and it
-   starts with what is selected in **Models**, or with the nearest package or classifier that holds
-   that. The diagram takes the name of its context until you type one. **Create** makes the diagram and
-   opens it in its tab.
+   **New ER diagram**. A UML use case diagram calls what it is of its **Context**: a package, a
+   class, an association class or an interface. Enumerations, data types and primitive types have
+   none. Its list shows each with its path and its kind, and it starts with what is selected in
+   **Models**, or with the nearest one that holds that. The diagram takes the name of its context
+   until you type one. **Create** makes the diagram and opens it in its tab.
 
    <!-- picture: workspace-new-diagram-details light | New diagram's last step for a class diagram: its name and the Package it is of -->
 

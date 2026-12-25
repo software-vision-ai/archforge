@@ -18197,6 +18197,18 @@ fn a_menus_reach_on_a_twin_is_dropped_when_the_rows_change() {
         h.run_steps(8);
         key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
         assert_eq!(picks.lock().unwrap().as_slice(), [2], "{theme:?}: Enter ran not the twin left");
+        // A twin reached a moment after the rows changed: Enter runs it only once the moment has passed.
+        let mut h = rows_menu(theme, &rows, &picks);
+        *rows.lock().unwrap() = menu_rows(&[t, t, ("B", "")]);
+        for pressed in [egui::Key::ArrowDown, egui::Key::Enter] {
+            let modifiers = egui::Modifiers::NONE;
+            h.input_mut().events.push(egui::Event::Key { key: pressed, pressed: true, modifiers, repeat: false, physical_key: None });
+            h.step();
+        }
+        assert_eq!((picks.lock().unwrap().as_slice(), h.state().panels.menu.is_some()), (&[2][..], true), "{theme:?}: not a moment later");
+        h.run_steps(8);
+        key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+        assert_eq!(picks.lock().unwrap().as_slice(), [2, 0], "{theme:?}: once it has passed");
     }
 }
 

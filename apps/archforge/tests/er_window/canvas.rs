@@ -1298,6 +1298,19 @@ fn delete_takes_the_relationships_selected_on_the_open_diagram() {
         assert_eq!(h.state().canvas.toast.as_ref().map(|t| t.text.as_str()), Some("2 elements removed"), "{at}");
         h.state_mut().session.as_mut().unwrap().undo().unwrap();
         assert_eq!(there(&h), (names, keys, columns), "{at}: one Undo brings both back");
+        // The words agree with their number, not with the one relationship. The tests have no font for Japanese
+        // and Chinese, whose words have no number.
+        let said =
+            [("de", "2 Elemente entfernt"), ("es", "2 elementos eliminados"), ("fr", "2 éléments supprimés"), ("pt-PT", "2 elementos removidos")];
+        for (language, text) in said {
+            h.state_mut().state.language = language.into();
+            h.run();
+            run(&mut h, "view.select", serde_json::json!({ "ids": [&places, &pays] }));
+            h.state_mut().canvas.focused = true;
+            key(&mut h, egui::Key::Delete, egui::Modifiers::NONE);
+            assert_eq!(h.state().canvas.toast.as_ref().map(|t| t.text.as_str()), Some(text), "{language}");
+            h.state_mut().session.as_mut().unwrap().undo().unwrap();
+        }
     }
 }
 

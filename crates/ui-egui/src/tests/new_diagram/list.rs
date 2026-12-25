@@ -45,6 +45,13 @@ fn active(h: &Harness<'static, Shell>) -> Option<String> {
     field.accesskit_node().active_descendant()?.label()
 }
 
+/// Whether the list's field tells a screen reader that a row is the one in use, there or not.
+fn told_of_a_row(h: &Harness<'static, Shell>) -> bool {
+    use egui_kittest::kittest::NodeT as _;
+    let field = crate::widgets::egui_id(OF).accesskit_id();
+    h.root().children_recursive().any(|n| n.accesskit_node().locate().0 == field && n.accesskit_node().data().active_descendant().is_some())
+}
+
 /// What the field says to a screen reader, after its label.
 fn field(h: &Harness<'static, Shell>) -> String {
     crate::testing::said(h, OF).unwrap().0.strip_prefix("Context: ").unwrap().to_string()
@@ -55,6 +62,21 @@ fn typed(h: &mut Harness<'static, Shell>, text: &str) {
         h.event(Event::Text(c.into()));
     }
     h.run();
+}
+
+/// Turns the wheel at `over`, `by` points a turn, as far as a list of sixty goes.
+fn wheel(h: &mut Harness<'static, Shell>, over: egui::Pos2, by: f32) {
+    for _ in 0..40 {
+        h.event(Event::PointerMoved(over));
+        h.event(Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, by),
+            phase: egui::TouchPhase::Move,
+            modifiers: Modifiers::NONE,
+            source: egui::MouseWheelSource::Wheel,
+        });
+        h.run();
+    }
 }
 
 fn list_open(h: &Harness<'static, Shell>) -> bool {
@@ -196,17 +218,7 @@ fn a_long_list_scrolls_to_every_row() {
         assert!(whole(&h, 0) && !whole(&h, 60), "{at}");
         // By the wheel over it to the end, and a click there.
         let over = rect_of(&h, &format!("{OF}.0")).center();
-        for _ in 0..40 {
-            h.event(Event::PointerMoved(over));
-            h.event(Event::MouseWheel {
-                unit: egui::MouseWheelUnit::Point,
-                delta: egui::vec2(0.0, -200.0),
-                phase: egui::TouchPhase::Move,
-                modifiers: Modifiers::NONE,
-                source: egui::MouseWheelSource::Wheel,
-            });
-            h.run();
-        }
+        wheel(&mut h, over, -200.0);
         assert!(whole(&h, 60), "{at}: the new one is in sight");
         click_id(&mut h, &format!("{OF}.60"));
         assert_eq!((list_open(&h), field(&h).as_str()), (false, "New package"), "{at}");
@@ -227,6 +239,45 @@ fn a_long_list_scrolls_to_every_row() {
         assert!(whole(&h, 30), "{at}: it opens at what is chosen");
         key(&mut h, Key::Escape, Modifiers::NONE);
         assert!(h.state().diagrams.new.is_some() && !list_open(&h), "{at}");
+    }
+}
+
+/// Enter picks the row that is marked, also once the wheel took it out of sight, whether the list opened at it
+/// or the keys went there. While it is out of sight a screen reader is told of no row, as there is none to go to; once
+/// back in sight it is told of it again.
+#[test]
+fn enter_picks_the_row_marked_in_sight_or_not() {
+    for (kinds, size) in [(OUTLINE_THEN_SKETCH, egui::vec2(1440.0, 900.0)), (APART_THEN_SKETCH, egui::vec2(640.0, 400.0))] {
+        for steps in [0, 2] {
+            let at = format!("told apart: {}, {steps} on", kinds[0].owner_face().is_some());
+            let many: Vec<String> = (0..60).map(|n| format!("Package {n}")).collect();
+            let mut h = with_packages(ThemeKind::Light, kinds, &many.iter().map(String::as_str).collect::<Vec<_>>());
+            h.set_size(size);
+            h.run();
+            to_details(&mut h);
+            click_id(&mut h, OF);
+            let over = rect_of(&h, &format!("{OF}.0")).center();
+            click_id(&mut h, &format!("{OF}.1"));
+            let was = field(&h);
+            click_id(&mut h, OF);
+            for _ in 0..steps {
+                key(&mut h, Key::ArrowDown, Modifiers::NONE);
+            }
+            let marked = 1 + steps;
+            let told =
+                |h: &Harness<'static, Shell>| (told_of_a_row(h), active(h).map(|said| said.split(" · ").next().unwrap_or_default().to_string()));
+            let whole = (true, Some(format!("Package {marked}")));
+            assert_eq!(told(&h), whole, "{at}");
+            wheel(&mut h, over, -200.0);
+            assert!(!ids(&h).contains(&format!("{OF}.{marked}")) && reached(&h) == Some(marked), "{at}: out of sight and still marked");
+            assert_eq!(told(&h), (false, None), "{at}");
+            wheel(&mut h, over, 200.0);
+            assert_eq!(told(&h), whole, "{at}: back in sight");
+            wheel(&mut h, over, -200.0);
+            assert_eq!(field(&h), was, "{at}: nothing is picked by the wheel");
+            enter(&mut h);
+            assert!(!list_open(&h) && field(&h).starts_with(&format!("Package {marked}")), "{at}: {}", field(&h));
+        }
     }
 }
 

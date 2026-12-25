@@ -1,8 +1,8 @@
 # UML use case diagrams
 
-A person makes a UML use case diagram of a package, a class, an interface or another classifier, or
-of the project's root in an empty project, from New diagram, and opens it again from its own group in
-the Diagrams explorer. The diagram holds notes; it shows no element of the model yet.
+A person makes a UML use case diagram of a package, a class, an interface or another element that UC-9
+lists, or of the project's root in an empty project, from New diagram, and opens it again from its own
+group in the Diagrams explorer. The diagram holds notes; it shows no element of the model yet.
 
 ## Sub-features
 
@@ -45,12 +45,13 @@ the Diagrams explorer. The diagram holds notes; it shows no element of the model
   shows them, so `library shop` and a pasted "Library › Shop" find that row; the project's name alone
   finds the project's row alone. Text composed by an input method, as for Japanese and Chinese,
   filters while it is composed. Backspace widens the list, and "No matches" says when nothing is left.
-  Up, Down, Tab and Shift+Tab go through the rows, Enter picks the one reached, Escape closes the list
-  alone, and Space types. The wheel scrolls it.
+  Up, Down, Tab and Shift+Tab go through the rows, Enter picks the one reached, also once the wheel
+  took it out of sight, Escape closes the list alone, and Space types. The wheel scrolls it.
 - UC-11: the closed field reads "Desk · Class", with the path after it only where another element of
   that name and kind is listed.
-- UC-12: the dialog starts with the element selected in Models, or the nearest one holding it that a
-  diagram may be of: an attribute's class, an object's package.
+- UC-12: the dialog starts with the element selected in Models or on the canvas, or the nearest one
+  holding it that a diagram may be of: an attribute's class, an object's package. A card or a line that an
+  agent selected by its own id counts as the element it shows.
 - UC-13: the question before elements are deleted, one or several, names each use case diagram that
   goes with them and with what they take along, such as a nested class, once; one without a name is
   "Unnamed diagram". It is the same whichever way they are deleted: in Models by the key or the row's
@@ -169,8 +170,9 @@ package.
   first goes, `$V exec document.inspect '{}'` still has the second. Add a note with a link to a card
   (`diagram.note`, `diagram.link-note`), select the other generalization on its diagram and the link with
   Shift, right-click the line and take Delete: the line goes, the link stays. Undo, select the line and
-  the note, and press Ctrl+Alt+G: no set is made, and the canvas says why. The line's menu and Properties
-  show the set actions disabled, with the same reason.
+  the note, and press Ctrl+Alt+G: no set is made, and the canvas says why. The line's menu shows
+  the set actions disabled, with the same reason. Properties shows Create disabled, with that reason too,
+  and leaves "Add to" out.
 - A long question (UC-16): in a small window (on Linux `launch --size 900x420`), with two dozen use case
   diagrams with long names of one class, select the class in Models and press Delete: Page Down and the
   wheel bring the last line up, and `workspace.explorer.delete.confirm` stays where it is. Cancel there

@@ -516,8 +516,9 @@ fn remove_lines(cx: &mut Ctx, d: Obj, elements: &[Obj]) {
 /// Deletes the elements selected on the open diagram from the model, as one undo step, with a toast
 /// offering Undo that names the sets left empty, which went with them, and what changed of the
 /// constraints; the delete dialog asks first when they are more than lines nothing goes with
-/// ([`archforge_shell_api::editing::remove_or_ask_cx`]). A slot's value drawn as a path is passed over, as
-/// Delete on the canvas passes it over ([`crate::uml_slot_paths::is_value`]).
+/// ([`archforge_shell_api::editing::remove_or_ask_cx`]). A slot's value drawn as a path is passed over
+/// ([`crate::uml_slot_paths::is_value`]): it stays in the model and on the diagram. The Delete key takes the
+/// path off the diagram first, the value kept, and the next press is for the rest.
 fn delete(cx: &mut Ctx) {
     let mut elements = selected_here(&cx.cx_ref()).elements;
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };

@@ -251,6 +251,32 @@ fn the_dialog_starts_with_the_element_selected_or_its_nearest_owner() {
     }
 }
 
+/// An agent may select a card or a line by its own id, and the canvas draws it selected as it does the element
+/// it shows: the dialog starts alike from both, by each way into it.
+#[test]
+fn the_dialog_starts_with_the_element_a_selected_card_or_line_shows() {
+    let (mut h, made, cards) = drawn_library();
+    let st = doc(&h);
+    let line = st.uuid(archforge_diagram::views_of(st, at(st, &made["line"])).1[0]).unwrap().to_string();
+    for (figure, element, shown) in [
+        (&cards["Shop.Desk"], &made["Shop.Desk"], "Desk · Class · Commerce platform › Shop"),
+        (&cards["Till"], &made["Till"], "Till · Class"),
+        (&line, &made["line"], "Below · Class"),
+    ] {
+        for selected in [element, figure] {
+            select(&mut h, &[selected]);
+            to_details(&mut h);
+            assert_eq!(field(&h), shown, "by the +, the figure: {}", selected == figure);
+            tap(&mut h, Key::Escape);
+            h.state_mut().state.show_explorer(archforge_shell_api::state::Explorer::Diagrams);
+            h.run();
+            press(&mut h, &format!("workspace.diagrams.group.{USE_CASE_DIAGRAM}.add"));
+            assert_eq!(field(&h), shown, "by the group's +, the figure: {}", selected == figure);
+            tap(&mut h, Key::Escape);
+        }
+    }
+}
+
 /// The name follows the element chosen until one is typed, which stays; Back keeps the name and the
 /// element; and renaming the class later leaves the diagram's name alone.
 #[test]
@@ -982,7 +1008,11 @@ fn no_two_rows_read_the_same() {
         let (id, _) = owner_rows(&h).into_iter().find(|(_, said)| *said == row).unwrap_or_else(|| panic!("{row} in {:?}", said(&h)));
         press(&mut h, &id);
         assert_eq!(field(&h), shown);
-        assert_eq!(h.state().diagrams.new.as_ref().unwrap().owner, Uuid::parse(of), "{row}");
+        press(&mut h, CREATE);
+        let made: Vec<String> = drawn(doc(&h)).into_iter().map(|(_, of)| of).collect();
+        assert_eq!(made, [of.as_str()], "{row}");
+        undo(&mut h);
+        to_details(&mut h);
         press(&mut h, OF);
     }
 }

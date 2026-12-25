@@ -3,6 +3,7 @@
 //! a diagram deletes what a person sees selected there and nothing else.
 
 use super::effective::cut_short;
+use super::links::merged;
 use super::toolbars::press;
 use super::use_case_contexts::{SIZE, at, by_the_lines_menu, click_each, doc, drawn_library, library, owned, run, select, undo};
 use super::*;
@@ -200,6 +201,78 @@ fn a_diagram_s_keys_and_menus_act_on_what_it_shows() {
     let st = doc(&h);
     let sets: Vec<_> = st.alive().filter(|o| u::generalization_sets::is_set(st, *o)).map(|s| u::generalization_sets::members(st, s)).collect();
     assert_eq!(sets, [vec![at(st, &made["line"])]]);
+}
+
+/// [`two_diagrams`] with the generalization from Till to Top on Shop too, and on each diagram a note with a
+/// link to the line on Shop, which no command draws from Second but a merge may leave. When `stray`, that line
+/// ends at Top's card on Second, as a merge may leave it too.
+/// Gives the ids of the elements, of the cards on Shop, of the line there, and of the links, Shop's first.
+#[allow(clippy::type_complexity, reason = "what a test reads of the diagrams it opens")]
+fn with_a_line_twice(stray: bool) -> (Harness<'static, Shell>, BTreeMap<&'static str, String>, BTreeMap<&'static str, String>, String, [String; 2]) {
+    let (mut h, made, cards, on_second) = two_diagrams();
+    let shop = h.state().canvas.active.unwrap().to_string();
+    let ends = json!({ "diagram": shop, "element": made["other"], "source": cards["Till"], "target": cards["Top"] });
+    let line = run(&mut h, "diagram.connect", ends);
+    let st = doc(&h);
+    let second = st.uuid(archforge_diagram::diagram_of(st, at(st, &on_second)).unwrap()).unwrap().to_string();
+    let links = [(&shop, &line), (&second, &on_second)].map(|(d, line)| {
+        let note = run(&mut h, "diagram.note", json!({ "diagram": d, "text": "why", "x": 700, "y": 50 }));
+        run(&mut h, "diagram.link-note", json!({ "diagram": d, "note": note, "target": line }))
+    });
+    merged(&mut h, &BTreeMap::from([("diagram", shop.clone())]), |st, find| {
+        let end = archforge_diagram::edge::TARGET;
+        let there = st.get(find(st, &on_second), end).unwrap().as_ref().unwrap();
+        if stray {
+            st.set(find(st, &line), end, archforge_mof::Value::Ref(there)).unwrap();
+        }
+        st.set(find(st, &links[1]), end, archforge_mof::Value::Ref(find(st, &line))).unwrap();
+    });
+    let drawn = [&line, &links[0]].map(|id| ids(&h).contains(&format!("workspace.canvas.edge.{id}")));
+    assert_eq!(drawn, [!stray; 2], "the canvas draws neither the stray line nor the note's link to it");
+    h.state_mut().canvas.focused = true;
+    (h, made, cards, line, links)
+}
+
+/// A line that ends at a card of another diagram is not drawn, so nobody sees it selected: Delete, the line's
+/// menu and the shortcut act on the line drawn beside it alone, whether an agent selected the stray one by its
+/// element or by itself.
+#[test]
+fn a_line_that_is_not_drawn_is_not_acted_on() {
+    for (stray, by_itself) in [(true, false), (true, true), (false, false), (false, true)] {
+        for way in ["the key", "the menu", "the shortcut"] {
+            let at = format!("stray: {stray}, by itself: {by_itself}, {way}");
+            let (mut h, made, cards, line, _) = with_a_line_twice(stray);
+            select(&mut h, &[&made["line"], if by_itself { &line } else { &made["other"] }]);
+            match way {
+                "the key" => key(&mut h, Key::Delete, Modifiers::NONE),
+                "the menu" => by_the_lines_menu(&mut h, &cards),
+                _ => key(&mut h, Key::G, Modifiers::COMMAND | Modifiers::CTRL | Modifiers::ALT),
+            }
+            assert_eq!(question(&h), Vec::<String>::new(), "{at}");
+            let left = [&made["line"], &made["other"]].map(|id| there(&h, id));
+            let st = doc(&h);
+            let is_set = |o: &archforge_mof::Obj| u::generalization_sets::is_set(st, *o);
+            let sets: Vec<usize> = st.alive().filter(is_set).map(|s| u::generalization_sets::members(st, s).len()).collect();
+            let grouped = way == "the shortcut";
+            let expected = if grouped { ([true; 2], vec![if stray { 1 } else { 2 }]) } else { ([false, stray], vec![]) };
+            assert_eq!((left, sets), expected, "{at}");
+        }
+    }
+}
+
+/// A note's link to a line is drawn while that line is, and Delete takes it off then alone; a link that another
+/// diagram has to that line stays.
+#[test]
+fn a_notes_link_is_deleted_while_the_line_it_ends_at_is_drawn() {
+    for stray in [false, true] {
+        for (nth, name) in ["Shop's", "Second's"].into_iter().enumerate() {
+            let (mut h, made, _, line, links) = with_a_line_twice(stray);
+            select(&mut h, &[&links[nth]]);
+            key(&mut h, Key::Delete, Modifiers::NONE);
+            let left = [&links[0], &links[1], &line, &made["other"]].map(|id| there(&h, id));
+            assert_eq!(left, [stray || nth == 1, true, true, true], "stray: {stray}, {name}");
+        }
+    }
 }
 
 /// However much goes, all of it is read in the smallest window: the question scrolls, by the wheel and by

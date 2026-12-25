@@ -27,7 +27,7 @@ card, else its line, else as a link's the object of its first end that a diagram
 once its line is drawn, without the ends that line says (AR-946), its problems,
 the stored merges that make a model invalid as stored for the shell's banner, each on its merge
 (`invalid_stored`, AR-632), refusals and words), the UML use case diagram's kind (`uml_use_case`,
-AR-991: its card and words, and how New diagram makes one, of any package or classifier the model's
+AR-991: its card and words, and how New diagram makes one, of any element the model's
 one rule takes (`archforge_uml::contexts`), each with its icon and the word for its kind, AR-992, which
 the question before one goes names with it; no tool or gesture of its own, and a drag from Models
 refused in the model's words) and the UML structure diagram's kind
