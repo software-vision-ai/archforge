@@ -2116,6 +2116,8 @@ impl Shell {
         }
         for (ticket, outcome) in done.into_iter().chain(shown) {
             version_chip::saved(self);
+            // Before a closing that waited for the save too, which takes the dialog's project away.
+            branch_ask::create_after_save(self);
             self.finished_save(ticket, outcome);
         }
         if let Some(rx) = &self.dolt_check {

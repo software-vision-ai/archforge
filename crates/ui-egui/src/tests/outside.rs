@@ -198,6 +198,20 @@ fn a_long_name_shows_whole_in_the_heading_of_a_closing() {
     });
 }
 
+/// A save that failed for any other reason says Not saved, and why, to a person and to an agent.
+#[test]
+fn a_save_that_fails_for_another_reason_says_not_saved() {
+    in_both_appearances(|theme| {
+        let (mut h, host) = changed(theme);
+        host.outside.store(false, SeqCst);
+        h.state_mut().save();
+        host.saves.lock().unwrap().pop().unwrap().send(Err(crate::SaveError::Failed("The disk is full.".into()))).unwrap();
+        h.run_steps(3);
+        assert!(says(&h, "Not saved") && says(&h, "The disk is full.") && dirty(&h), "{theme:?}: {:?}", painted(&h));
+        assert_eq!(told(&mut h), "The disk is full.", "{theme:?}");
+    });
+}
+
 /// Saving and not saving would both be refused, so a closing offers neither: the project stays open or closes
 /// without writing. So does a quit, and a closing during which the change is found, by its save or by Don't save.
 #[test]
@@ -356,6 +370,37 @@ fn new_branch_takes_saved_work_along_and_hands_none_over() {
             host.branch_makes.lock().unwrap().pop().unwrap().1.send(Ok(())).unwrap();
             h.run_steps(6);
             assert_eq!((handed(&host).0, host.switches.lock().unwrap().len()), (before, 1), "{what}: it goes there");
+        }
+    });
+}
+
+/// A branch that waits for a save is made also when the project closes after that save, which it asks for before the
+/// closing, and when the closing asks a question instead, as the save took not all of the work or failed.
+#[test]
+fn new_branch_is_made_in_a_project_that_closes_once_it_is_saved() {
+    in_both_appearances(|theme| {
+        for (later, saved) in [(false, true), (true, true), (false, false)] {
+            let what = format!("{theme:?}, an edit after the save began: {later}, saved: {saved}");
+            let (mut h, host) = changed(theme);
+            host.outside.store(false, SeqCst);
+            h.state_mut().save();
+            if later {
+                add_schema(&mut h, "later");
+            }
+            click_id(&mut h, CLOSE);
+            h.run_steps(2);
+            click_id(&mut h, "close-ask.save");
+            h.run_steps(2);
+            crate::branch_ask::open(h.state_mut());
+            h.run_steps(2);
+            h.event(egui::Event::Text("Mine".into()));
+            h.run_steps(2);
+            assert_eq!(branches::create(&mut h, &host), 0, "{what}: the save comes first");
+            let answer = if saved { Ok(true) } else { Err(crate::SaveError::Failed("The server is gone.".into())) };
+            host.saves.lock().unwrap().remove(0).send(answer).unwrap();
+            h.run_steps(4);
+            assert_eq!(host.branch_makes.lock().unwrap().len(), 1, "{what}");
+            assert_eq!(host.closed.lock().unwrap().len(), usize::from(saved && !later), "{what}");
         }
     });
 }
@@ -701,6 +746,40 @@ fn quitting_asks_about_a_project_that_changes_during_another_question() {
             } else {
                 assert_eq!(h.state().ask, asked_unsaved(COMMERCE), "{what}");
             }
+        }
+    });
+}
+
+/// Quitting closes a project that was changed outside without writing, and that closing fails: the window stays, and the
+/// same question comes again, for unsaved work and for a refused undo. Keep open ends the quit.
+#[test]
+fn quitting_asks_again_when_closing_without_writing_fails() {
+    in_both_appearances(|theme| {
+        for undo in [false, true] {
+            let what = format!("{theme:?}, undone: {undo}");
+            let (mut h, host) = changed(theme);
+            if undo {
+                h.state_mut().session.as_mut().unwrap().undo().unwrap();
+                host.waits.store(true, SeqCst);
+                h.run_steps(2);
+            }
+            h.state_mut().request_quit();
+            h.run_steps(3);
+            for closings in 1..=2 {
+                for button in ["close-ask.close-anyway", "close-ask.confirm"] {
+                    click_id(&mut h, button);
+                    h.run_steps(2);
+                }
+                assert_eq!(host.unwritten.lock().unwrap().len(), closings, "{what}");
+                host.closings.lock().unwrap().pop().unwrap().send(Err("busy".into())).unwrap();
+                h.run_steps(4);
+                assert_eq!(h.state().ask, Some(Ask::CannotWrite { path: COMMERCE.into(), why: format!("{STOPPED} {NEXT}") }), "{what}");
+                assert!(!h.state().quit_confirmed(), "{what}");
+            }
+            click_id(&mut h, "close-ask.keep");
+            h.run_steps(3);
+            assert!(h.state().ask.is_none() && !h.state().quitting() && !h.state().quit_confirmed(), "{what}");
+            assert!(says(&h, STOPPED) && dirty(&h) != undo && host.saves.lock().unwrap().is_empty(), "{what}: {:?}", painted(&h));
         }
     });
 }

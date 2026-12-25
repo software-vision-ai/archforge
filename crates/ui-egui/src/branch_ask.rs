@@ -184,7 +184,6 @@ fn counted(shell: &mut Shell, ctx: &egui::Context) {
 /// over. A rename or a delete that may be done takes the ways back told so far with it.
 pub(crate) fn frame(shell: &mut Shell, ctx: &egui::Context) {
     counted(shell, ctx);
-    create_after_save(shell);
     let Some(making) = shell.versions.making.as_ref() else { return };
     let answer = match making.answer.try_recv() {
         Ok(answer) => answer,
@@ -234,8 +233,8 @@ pub(crate) fn frame(shell: &mut Shell, ctx: &egui::Context) {
     }
 }
 
-/// Goes on with the branch that waited for a save to end, if the dialog still is about the work shown.
-fn create_after_save(shell: &mut Shell) {
+/// A save has ended: goes on with the branch that waited for it, if the dialog still is about the work shown.
+pub(crate) fn create_after_save(shell: &mut Shell) {
     let (saving, session) = (shell.is_saving(), shell.session_generation());
     let Some(Ask::Branch { generation, naming, .. }) = shell.ask.as_mut().filter(|_| !saving) else { return };
     let Some(name) = naming.after_save.take().filter(|_| *generation == session) else { return };
