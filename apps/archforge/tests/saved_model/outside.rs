@@ -976,8 +976,11 @@ fn a_new_branch_keeps_the_work_and_a_merge_of_the_two_has_both() {
         if what == "a merge not finished" {
             x.other().run("CALL DOLT_COMMIT('-m', 'Merged')").unwrap();
         }
+        let newest = "uml_class WHERE name = 'More'";
+        assert_eq!(x.count(newest), 0, "{what}: the branch left has not got what was refused");
         x.brought_back(&name);
         assert_eq!((x.count(there), x.count("uml_class WHERE name = 'Mine'")), (1, 1), "{what}: both are there");
+        assert_eq!(x.count(newest), u32::from(*work == more), "{what}: so is the edit that was refused");
     }
 }
 

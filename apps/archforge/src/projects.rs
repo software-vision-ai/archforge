@@ -3974,9 +3974,14 @@ mod tests {
             let sandbox = Sandbox::new(None);
             let (host, path) = (&sandbox.host, sandbox.project());
             if before {
+                // Both are in the queue before the writer goes on, so it is this flush that is refused.
+                let release = hold_the_writer(host, &path);
                 lock(&host.inner.restore_faults).push(Fault::WriteBack);
                 host.write(&path, model("b"));
-                assert!(host.flush_for_test(&path).is_err());
+                let (reply, flushed) = channel();
+                writer(&host.inner).send(Job::Flush(path.clone(), reply)).unwrap();
+                drop(release);
+                assert!(flushed.recv_timeout(Duration::from_secs(30)).unwrap().is_err());
             }
             let release = hold_the_writer(host, &path);
             host.write(&path, model("a"));
