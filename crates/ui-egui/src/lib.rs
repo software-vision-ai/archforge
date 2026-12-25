@@ -48,6 +48,7 @@ pub mod markdown;
 mod menu_bar;
 pub mod model_menu;
 pub mod model_words;
+pub mod new_diagram_owner;
 pub mod new_project;
 mod notation_ui;
 mod open_requests;

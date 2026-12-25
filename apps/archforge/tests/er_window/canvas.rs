@@ -141,6 +141,7 @@ fn a_new_diagram_refused_by_its_schema_says_why_in_plain_words() {
             ty: None,
             owner: None,
             menu: None,
+            owners: Default::default(),
             refused: None,
             opened: false,
             in_view: None,

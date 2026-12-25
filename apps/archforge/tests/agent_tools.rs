@@ -258,9 +258,10 @@ fn the_default_diagram_tools_answer_as_the_model_does() {
 }
 
 /// AR-991: an agent makes a use case diagram with the tools the MCP server lists: `diagram_add` with
-/// the kind's name and a package makes it, `diagram_list` names it with its kind and its package
-/// beside the structure diagrams, and `diagram_note` puts a note on it; of a class or of nothing it is
-/// refused. A read-only server lists it too, and refuses to make another.
+/// the kind's name and a package or a class (AR-992) makes it, `diagram_list` names it with its kind and
+/// what it is of beside the structure diagrams, and `diagram_note` puts a note on it; of an enumeration
+/// or of nothing it is refused, in words that say what it may be of. A read-only server lists it too,
+/// and refuses to make another.
 #[test]
 fn an_agent_makes_and_lists_a_use_case_diagram() {
     let (session, sales, overview, detail, invoices) = sales_project();
@@ -278,6 +279,12 @@ fn an_agent_makes_and_lists_a_use_case_diagram() {
     let (structure, use_case) = (archforge_uml::STRUCTURE_DIAGRAM, archforge_uml::USE_CASE_DIAGRAM);
     let goals = |of: &str| json!({ "kind": use_case, "element": of, "name": "Goals" });
     let made = result(call(&catalog, "diagram_add", goals(&sales))).unwrap()["id"].as_str().unwrap().to_string();
+    let element = |cmd: &str| {
+        let made = agent.0.borrow_mut().execute(cmd, &json!({ "package": sales, "name": cmd.replace('.', " ") })).unwrap();
+        made.value["id"].as_str().unwrap().to_string()
+    };
+    let (class, enumeration) = (element("uml.class.add"), element("uml.enumeration.add"));
+    let of_class = result(call(&catalog, "diagram_add", goals(&class))).unwrap()["id"].as_str().unwrap().to_string();
     let listed = |catalog: &archforge_mcp::Catalog| -> Vec<(String, String, String, String)> {
         let list = result(call(catalog, "diagram_list", json!({}))).unwrap();
         let text = |d: &Value, key: &str| d[key].as_str().unwrap_or_default().to_string();
@@ -291,6 +298,7 @@ fn an_agent_makes_and_lists_a_use_case_diagram() {
         row(&detail, structure, "Sales detail", &sales),
         row(&invoices, structure, "Invoices", &billing),
         row(&made, use_case, "Goals", &sales),
+        row(&of_class, use_case, "Goals", &class),
     ];
     let mut found = listed(&catalog);
     wanted.sort();
@@ -298,15 +306,16 @@ fn an_agent_makes_and_lists_a_use_case_diagram() {
     assert_eq!(found, wanted);
     let note = result(call(&catalog, "diagram_note", json!({ "diagram": made, "text": "Ask sales", "x": 20, "y": 20 })));
     assert!(note.unwrap()["id"].is_string(), "a note goes on it");
-    let class = agent.0.borrow_mut().execute("uml.class.add", &json!({ "package": sales, "name": "Order" })).unwrap().value["id"].clone();
     let before = agent.0.borrow().token();
-    for of in [class.as_str().unwrap(), ""] {
-        assert!(result(call(&catalog, "diagram_add", goals(of))).is_err(), "not of {of:?}");
+    let why = result(call(&catalog, "diagram_add", goals(&enumeration))).unwrap_err();
+    for said in ["uml enumeration add is an enumeration", "a package", "a class", "a use case"] {
+        assert!(why.contains(said), "{said}: {why}");
     }
+    assert!(result(call(&catalog, "diagram_add", goals(""))).is_err(), "not of nothing");
     let read_only = archforge_mcp::Catalog::new(&all, false).read_only(true);
     assert_eq!(call(&read_only, "diagram_add", goals(&sales))["error"]["code"], json!(archforge_mcp::READ_ONLY));
     assert_eq!(agent.0.borrow().token(), before, "nothing more made");
-    assert_eq!(listed(&read_only).len(), 4, "listed to an agent that only reads");
+    assert_eq!(listed(&read_only).len(), 5, "listed to an agent that only reads");
 }
 
 /// The id a command gave back, as the store keys it.

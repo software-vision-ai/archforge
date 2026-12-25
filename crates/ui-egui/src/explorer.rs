@@ -1452,8 +1452,9 @@ pub(crate) fn delete_dialog(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette) {
 }
 
 /// The dialog's card in `window`: the question, the diagrams `d`'s element disappears from, what
-/// goes with it, what happens to what it holds and what it hands up, then its buttons, which carry
-/// the removal out, or take it off the diagram alone, or close the dialog, as Escape does.
+/// goes with it, what happens to what it holds and what it hands up, each wrapped as far as the
+/// window has room and else whole in its hover text; then its buttons, which carry the removal out,
+/// or take it off the diagram alone, or close the dialog, as Escape does.
 fn delete_dialog_body(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, paint: &egui::Painter, window: Rect, (title, d): (&str, &Delete)) {
     let mut lines: Vec<String> = Vec::new();
     if d.diagrams > 0 {
@@ -1467,15 +1468,31 @@ fn delete_dialog_body(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, paint: 
     });
     // What it hands up, as its notation counts and words it.
     lines.extend(d.handed_up.iter().cloned());
-    let size = vec2(440.0_f32.min(window.width() - 32.0), 110.0 + lines.len() as f32 * 20.0);
+    let width = 440.0_f32.min(window.width() - 32.0);
+    let laid = |rows: usize| -> Vec<std::sync::Arc<egui::Galley>> {
+        lines.iter().map(|line| ux::galley_rows(paint, line, types::UI, p.text_secondary, Some(width - 40.0), rows)).collect()
+    };
+    // Lines of one row stand 20 apart, as the design has them.
+    let tall = |g: &egui::Galley| g.size().y + 1.0;
+    let height = |of: &[std::sync::Arc<egui::Galley>]| 110.0 + of.iter().map(|g| tall(g)).sum::<f32>();
+    let said = (1..=6).rev().map(laid).find(|of| height(of) <= window.height() - 32.0).unwrap_or_else(|| laid(1));
+    let size = vec2(width, height(&said));
     let dialog = Rect::from_center_size(window.center(), size);
     ux::shadow(paint, dialog, 10.0, p.shadow);
     paint.rect_filled(dialog, 10.0, p.surface);
     paint.rect_stroke(dialog, 10.0, Stroke::new(1.0, p.dialog_edge), StrokeKind::Inside);
     let at = |x: f32, y: f32| dialog.min + vec2(x, y);
     ux::text(paint, at(20.0, 20.0), title, types::CARD_TITLE, p.text, Some(size.x - 40.0));
-    for (i, line) in lines.iter().enumerate() {
-        ux::text(paint, at(20.0, 58.0 + i as f32 * 20.0), line, types::UI, p.text_secondary, Some(size.x - 40.0));
+    let mut y = 58.0;
+    for (i, (line, g)) in lines.iter().zip(said).enumerate() {
+        let (r, next) = (Rect::from_min_size(at(20.0, y), g.size()), y + tall(&g));
+        if g.elided {
+            ui.interact(r, widgets::egui_id(&format!("workspace.explorer.delete.line.{i}")), Sense::hover())
+                .on_hover_text(line)
+                .accessible_name(line);
+        }
+        paint.galley(r.min, g, p.text_secondary.into());
+        y = next;
     }
     let mut x = dialog.right() - 20.0;
     let mut buttons = vec![("workspace.explorer.delete.confirm", tr("Delete"), true), ("workspace.explorer.delete.cancel", tr("Cancel"), false)];

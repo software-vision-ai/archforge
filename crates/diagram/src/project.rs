@@ -20,6 +20,14 @@ use crate::{DiagramView, LineRole};
 /// A node's width and height when its notation names none.
 pub const DEFAULT_SIZE: (f64, f64) = (160.0, 100.0);
 
+/// Why a diagram of `kind` cannot be of `element` by its class alone, as `notation` says of it
+/// ([`Notation::is_of`]); none when it can.
+pub fn of_class_problem<N: Notation + ?Sized>(notation: &N, store: &Store, kind: &str, element: Obj) -> Option<String> {
+    let class = store.class_of(element).ok();
+    let named = class.map(|c| store.universe().class_name(c).to_lowercase()).unwrap_or_default();
+    (!class.is_some_and(|c| notation.is_of(kind, c))).then(|| format!("a {kind} diagram is not of a {named}"))
+}
+
 /// What a notation brings to a project's view: its diagram kinds and what they show, where its
 /// elements may carry skills, and how its elements are removed and described. Every answer is about
 /// the notation's own kinds and the classes of its own metamodel; the view asks no other.
@@ -55,6 +63,12 @@ pub trait Notation: Send + Sync + 'static {
     fn is_of(&self, kind: &str, class: ClassId) -> bool {
         let _ = (kind, class);
         false
+    }
+    /// Why a diagram of `kind` cannot be of `element`, in words for an agent, none when it can: by
+    /// default as [`Notation::is_of`] says of its class ([`of_class_problem`]). A notation that asks
+    /// more of an element than its class answers here.
+    fn of_problem(&self, store: &Store, kind: &str, element: Obj) -> Option<String> {
+        of_class_problem(self, store, kind, element)
     }
     /// Whether the first diagram of `kind` of an element of `class` becomes that element's default
     /// as it is made, a binding naming it (Decision 10, AR-579). None does by default.
@@ -623,8 +637,9 @@ impl DiagramView for ProjectView {
             .ok_or_else(|| "the project has no model root".to_string())
     }
 
-    fn is_of(&self, kind: &str, class: ClassId) -> bool {
-        self.of_kind(kind).is_some_and(|n| n.is_of(kind, class))
+    /// As the notation whose diagrams are of `kind` says; a kind no notation has is of nothing.
+    fn of_problem(&self, store: &Store, kind: &str, element: Obj) -> Option<String> {
+        self.of_kind(kind).map_or_else(|| Some(format!("no notation draws {kind} diagrams")), |n| n.of_problem(store, kind, element))
     }
 
     fn needs_element(&self, kind: &str) -> bool {

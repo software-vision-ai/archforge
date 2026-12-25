@@ -50,7 +50,10 @@ fn new_diagram_s_packages_are_called_by_their_words() {
         }
         let at = rect_of(&h, "workspace.new-diagram.schema").center();
         click(&mut h, at);
-        called_as_shown(&h, "workspace.new-diagram.schema.");
+        assert_eq!(unnamed(&h), Vec::<String>::new(), "{theme:?}");
+        let (rows, shown) = (owner_rows(&h), painted(&h));
+        assert!(rows.len() >= 2, "{theme:?}: a package and a new one, {rows:?}");
+        assert!(rows.iter().all(|(_, said)| shown.contains(said)), "{theme:?}: {rows:?} in {shown:?}");
     });
 }
 

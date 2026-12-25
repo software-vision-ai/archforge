@@ -845,15 +845,7 @@ fn combo_menu(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, anchor: Rect, r: Rect, c
 /// A menu under `anchor` with `items`; gives the index picked, closing the menu on a pick or a
 /// click elsewhere.
 pub fn menu_cx(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, anchor: Rect, id: &str, items: &[String]) -> Option<usize> {
-    menu_frame(
-        cx,
-        ui,
-        p,
-        anchor,
-        id,
-        MenuRows { items, notes: &[], notes_at_end: false, item_parts: &[], note_parts: &[], marks: &[], keys: &[], current: None, off: false },
-        0.0,
-    )
+    menu_frame(cx, ui, p, anchor, id, MenuRows { items, ..MenuRows::default() }, 0.0)
 }
 
 /// [`menu_cx`] with a muted note after an item's text where `notes` has one (empty for none), such as
@@ -871,15 +863,7 @@ pub fn menu_noted_cx(
     note_parts: &[Vec<String>],
 ) -> Option<usize> {
     let width = noted_width(ui, p, items, notes);
-    menu_frame(
-        cx,
-        ui,
-        p,
-        anchor,
-        id,
-        MenuRows { items, notes, notes_at_end: false, item_parts: &[], note_parts, marks: &[], keys: &[], current: None, off: false },
-        width,
-    )
+    menu_frame(cx, ui, p, anchor, id, MenuRows { items, notes, note_parts, ..MenuRows::default() }, width)
 }
 
 /// [`menu_cx`] of paths of nested elements, each given by its names from the top (`paths`): as wide
@@ -889,25 +873,7 @@ pub fn menu_noted_cx(
 pub fn menu_paths_cx(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, anchor: Rect, id: &str, paths: &[Vec<String>]) -> Option<usize> {
     let items: Vec<String> = paths.iter().map(|parts| parts.join(PATH_SEP)).collect();
     let width = widest(ui, p, items.iter());
-    menu_frame(
-        cx,
-        ui,
-        p,
-        anchor,
-        id,
-        MenuRows {
-            items: &items,
-            notes: &[],
-            notes_at_end: false,
-            item_parts: paths,
-            note_parts: &[],
-            marks: &[],
-            keys: &[],
-            current: None,
-            off: false,
-        },
-        width,
-    )
+    menu_frame(cx, ui, p, anchor, id, MenuRows { items: &items, item_parts: paths, ..MenuRows::default() }, width)
 }
 
 /// How wide a menu is to show each of `texts` whole on a row of its own; only the first 256 are
@@ -933,17 +899,24 @@ pub fn type_filter(ui: &egui::Ui, filter: &mut String) -> bool {
 }
 
 /// The rows a filter leaves of a menu that is typed into ([`menu_filtered_cx`], [`type_filter`]).
+#[derive(Default)]
 pub struct Filtered<'a> {
     /// The line over the rows, muted until something is `typed`: the filter, or that typing filters.
     /// Empty for no line.
     pub line: &'a str,
     pub typed: bool,
     /// The rows, each with its muted note and the note's parts, as [`menu_noted_cx`] has them, and
-    /// its key in its automation id, `{id}.{key}`.
+    /// its key in its automation id, `{id}.{key}`, its place where it has none.
     pub items: &'a [String],
     pub notes: &'a [String],
     pub note_parts: &'a [Vec<String>],
     pub keys: &'a [&'a str],
+    /// Each row's icon, and its parts where it is a path of nested elements, as [`menu_paths_cx`] has
+    /// them; none for rows of plain text. With `notes_kept` a row's note stands whole at its end, and
+    /// the row's text folds before it.
+    pub icons: &'a [&'static ux::Icon],
+    pub item_parts: &'a [Vec<String>],
+    pub notes_kept: bool,
     /// The row of what is picked already, ticked.
     pub current: Option<usize>,
     /// The width that shows every row whole, those the filter leaves out among them ([`widest`]), so
@@ -957,6 +930,33 @@ pub struct Filtered<'a> {
 /// `{id}.filter`; with no row, what `menu` says in their place, `{id}.none`. The rows scroll under
 /// the line.
 pub fn menu_filtered_cx(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, anchor: Rect, id: &str, menu: &Filtered<'_>) -> Option<usize> {
+    filtered(cx, ui, p, anchor, id, menu).0
+}
+
+/// [`menu_filtered_cx`] for a select of a dialog that keeps itself whether its menu is open: what the
+/// menu did, for the dialog to close it. The row the keys reached is the select's active one to a
+/// screen reader; the select, whose id is `id`, is drawn before.
+pub fn menu_held_cx(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, anchor: Rect, id: &str, menu: &Filtered<'_>) -> Headed {
+    let (picked, card) = filtered(cx, ui, p, anchor, id, menu);
+    let place = cx.panels.menu_reached.as_ref().filter(|(of, _)| of == id).map(|(_, i)| *i);
+    if let Some(i) = place
+        && let Some(item) = menu.items.get(i)
+    {
+        let key = menu.keys.get(i).map_or_else(|| (item.as_str(), menu.notes.get(i).map_or("", String::as_str)), |key| (*key, ""));
+        let nth = cx.panels.menu_ordinals.as_ref().and_then(|o| o.nth.get(i).copied()).unwrap_or(0);
+        ui.ctx().accesskit_node_builder(widgets::egui_id(id), |node| node.set_active_descendant(menu_row_id(id, key, nth).accesskit_id()));
+    }
+    menu_did(ui, picked, false, &[anchor, card])
+}
+
+/// Has the open menu `id` drawn anew, as it opens or its rows are others: with the row at `reached`
+/// reached and in sight, or none and from its first row.
+pub fn menu_reach(panels: &mut State, id: &str, reached: Option<usize>) {
+    panels.menu_reached = reached.map(|i| (id.to_string(), i));
+    (panels.menu_reached_rows, panels.menu_scroll) = (None, None);
+}
+
+fn filtered(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, anchor: Rect, id: &str, menu: &Filtered<'_>) -> (Option<usize>, Rect) {
     let width = menu_width(ui, anchor, menu.widest + TICK);
     let head = if menu.line.is_empty() { 0.0 } else { FILTER_LINE };
     let none = (menu.items.is_empty() && !menu.none.is_empty())
@@ -966,15 +966,15 @@ pub fn menu_filtered_cx(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, anchor: Rect, 
     let rows = MenuRows {
         items: menu.items,
         notes: menu.notes,
-        notes_at_end: false,
-        item_parts: &[],
+        notes_at: if menu.notes_kept { NotesAt::EndKept } else { NotesAt::Text },
+        icons: menu.icons,
+        item_parts: menu.item_parts,
         note_parts: menu.note_parts,
-        marks: &[],
         keys: menu.keys,
         current: menu.current,
-        off: false,
+        ..MenuRows::default()
     };
-    ux::overlay(ui, widgets::egui_id(&format!("{id}.layer")), m, |ui| {
+    let picked = ux::overlay(ui, widgets::egui_id(&format!("{id}.layer")), m, |ui| {
         let paint = ui.painter().clone();
         menu_card(&paint, p, m);
         let under = Rect::from_min_max(pos2(m.left(), m.top() + head), m.max);
@@ -990,20 +990,32 @@ pub fn menu_filtered_cx(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, anchor: Rect, 
             widgets::announce(ui, cx.registry, &format!("{id}.none"), under, menu.none);
         }
         menu_body(cx, ui, p, &[anchor, m], under, id, rows)
-    })
+    });
+    (picked, m)
 }
 
-/// What a menu's rows show: each item, its muted note (empty for none), after the item or, where
-/// `notes_at_end`, at the row's end, and, where the item or the note is a path of nested elements,
+/// Where a menu row's note stands: after its text, or at the row's end, with the room the text leaves
+/// or, kept, with its own, before which the text folds.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum NotesAt {
+    #[default]
+    Text,
+    End,
+    EndKept,
+}
+
+/// What a menu's rows show: each item, after its icon where `icons` has one, its muted note (empty for
+/// none), where `notes_at` says, and, where the item or the note is a path of nested elements,
 /// its parts, which fold from the front when the row is too narrow; each row's key in its
 /// automation id, `{menu}.{key}`, where `keys` has one, else its place, `{menu}.{n}`; the row that
 /// is picked already, `current`, ticked, if one is; and whether the rows are `off`, shown muted and
 /// picked by nothing.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 struct MenuRows<'a> {
     items: &'a [String],
+    icons: &'a [&'static ux::Icon],
     notes: &'a [String],
-    notes_at_end: bool,
+    notes_at: NotesAt,
     item_parts: &'a [Vec<String>],
     note_parts: &'a [Vec<String>],
     marks: &'a [Option<String>],
@@ -1070,7 +1082,8 @@ pub struct RowDetail {
     pub mark: Option<String>,
 }
 
-/// What a menu opened at a point did this frame ([`menu_headed_cx`]).
+/// What an open menu did this frame, for a caller that keeps itself whether it is open
+/// ([`menu_headed_cx`], [`menu_held_cx`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Headed {
     /// Still open.
@@ -1132,13 +1145,12 @@ pub fn menu_headed_cx(
     let rows = MenuRows {
         items,
         notes: &notes,
-        notes_at_end: true,
-        item_parts: &[],
+        notes_at: NotesAt::End,
         note_parts: &paths,
         marks: &marks,
         keys,
-        current: None,
         off: head.refusal.is_some(),
+        ..MenuRows::default()
     };
     let mut cancelled = false;
     let picked = ux::overlay(ui, crate::widgets::egui_id(&format!("{id}.layer")), m, |ui| {
@@ -1188,17 +1200,28 @@ pub fn menu_headed_cx(
         }
         menu_body(cx, ui, p, &[m], Rect::from_min_max(pos2(m.left(), m.top() + head_height), pos2(m.right(), foot)), id, rows)
     });
-    let outside = ui.input(|i| i.pointer.any_pressed() && !i.pointer.interact_pos().is_some_and(|pos| m.contains(pos)));
     // Cancel ends the rows' reach as Escape does, so the menu opens anew with none.
     if cancelled {
         (cx.panels.menu_reached, cx.panels.menu_reached_rows, cx.panels.menu_unsure) = (None, None, None);
     }
-    let headed = match picked {
+    (menu_did(ui, picked, cancelled, &[m]), m)
+}
+
+/// What the open menu did, of which `picked` was picked: a press outside every one of `inside` and
+/// Escape close it, as they end its rows ([`menu_body`]), and so does its Cancel, when it is
+/// `cancelled`.
+fn menu_did(ui: &egui::Ui, picked: Option<usize>, cancelled: bool, inside: &[Rect]) -> Headed {
+    let outside = pressed_outside(ui, inside);
+    match picked {
         Some(i) => Headed::Picked(i),
         None if cancelled || outside || ui.input(|i| i.key_pressed(egui::Key::Escape)) => Headed::Closed { outside },
         None => Headed::Open,
-    };
-    (headed, m)
+    }
+}
+
+/// Whether the pointer was pressed outside every one of `inside`.
+fn pressed_outside(ui: &egui::Ui, inside: &[Rect]) -> bool {
+    ui.input(|i| i.pointer.any_pressed() && !i.pointer.interact_pos().is_some_and(|pos| inside.iter().any(|r| r.contains(pos))))
 }
 
 /// A menu row's height.
@@ -1207,6 +1230,8 @@ const MENU_ROW: f32 = 30.0;
 const FILTER_LINE: f32 = 24.0;
 /// The room the tick of the row picked already takes at its end.
 const TICK: f32 = 22.0;
+/// The room a row's icon takes before its text.
+const ROW_ICON: f32 = 24.0;
 
 /// How far the open menu `id` is scrolled: as `panels` keeps it, nothing for another menu's, moved
 /// by the wheel while the pointer is over its frame `r`. The caller keeps it within the menu's rows.
@@ -1256,7 +1281,7 @@ fn noted_width(ui: &egui::Ui, p: &Palette, items: &[String], notes: &[String]) -
 /// arrow keys scroll, Enter or a click picks, Escape or a press outside every one of `inside`
 /// closes.
 fn menu_body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, inside: &[Rect], r: Rect, id: &str, rows_of: MenuRows<'_>) -> Option<usize> {
-    let MenuRows { items, notes, notes_at_end, item_parts, note_parts, marks, keys, current, off } = rows_of;
+    let MenuRows { items, icons, notes, notes_at, item_parts, note_parts, marks, keys, current, off } = rows_of;
     let paint = ui.painter();
     // Its rows scroll with the wheel over it, as far as the last.
     let most = (8.0 + items.len() as f32 * MENU_ROW - r.height()).max(0.0);
@@ -1412,7 +1437,15 @@ fn menu_body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, inside: &[Rect], r: Rect,
         let ink = if off { p.text_muted } else { p.accent };
         let mark = mark.map(|m| ux::galley(&paint, m, types::SMALL_STRONG, ink, Some((row.width() - 20.0).max(0.0) / 2.0)));
         let taken = mark.as_ref().map_or(0.0, |g| g.size().x + 12.0) + if ticked { TICK } else { 0.0 };
-        let room = (row.width() - 20.0 - taken).max(0.0);
+        let icon = icons.get(i);
+        if let Some(icon) = icon {
+            ux::icon_mid(&paint, pos2(row.left() + 18.0, row.center().y), icon, p.text_secondary);
+        }
+        let text_at = row.left() + 10.0 + icon.map_or(0.0, |_| ROW_ICON);
+        let whole = (row.right() - 10.0 - taken - text_at).max(0.0);
+        // A note that is kept has its room before the text has its own.
+        let kept = note.filter(|_| notes_at == NotesAt::EndKept).map(|n| ux::galley(&paint, n, types::SMALL, p.text_muted, Some(whole / 2.0)));
+        let room = kept.as_ref().map_or(whole, |g| (whole - g.size().x - 12.0).max(0.0));
         if let Some(g) = mark {
             paint.galley(pos2(row.right() - 10.0 - g.size().x, row.center().y - g.size().y / 2.0), g, ink.into());
         }
@@ -1428,10 +1461,12 @@ fn menu_body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, inside: &[Rect], r: Rect,
             }
             None => item.clone(),
         };
-        let drawn = ux::text(&paint, row.min + vec2(10.0, 7.5), &shown, types::SMALL, if off { p.text_muted } else { p.text }, Some(room));
-        if let Some(n) = note {
+        let drawn = ux::text(&paint, pos2(text_at, row.top() + 7.5), &shown, types::SMALL, if off { p.text_muted } else { p.text }, Some(room));
+        if let Some(g) = kept {
+            paint.galley(pos2(text_at + whole - g.size().x, row.top() + 7.5), g, p.text_muted.into());
+        } else if let Some(n) = note {
             let left = drawn.right() + 6.0;
-            let rest = (row.left() + 10.0 + room - left).max(0.0);
+            let rest = (text_at + room - left).max(0.0);
             let n = match note_parts.get(i).filter(|parts| !parts.is_empty()) {
                 Some(parts) => {
                     let (shown, cut) = ux::cut_front(parts, PATH_SEP, |t| fits(t, rest));
@@ -1442,7 +1477,7 @@ fn menu_body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, inside: &[Rect], r: Rect,
             };
             // A headed menu's path stands at the row's end, before its mark (FigCraft E12).
             let width = ux::galley(&paint, &n, types::SMALL, p.text_muted, Some(rest)).size().x;
-            let at = if notes_at_end { (row.left() + 10.0 + room - width).max(left) } else { left };
+            let at = if notes_at == NotesAt::End { (text_at + room - width).max(left) } else { left };
             ux::text(&paint, pos2(at, row.top() + 7.5), &n, types::SMALL, p.text_muted, Some(rest));
         }
         let resp = if folded {
@@ -1458,8 +1493,7 @@ fn menu_body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, inside: &[Rect], r: Rect,
             picked = Some(i);
         }
     }
-    let outside = ui.input(|i| i.pointer.any_pressed() && !i.pointer.interact_pos().is_some_and(|pos| inside.iter().any(|r| r.contains(pos))));
-    if picked.is_some() || outside || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+    if picked.is_some() || pressed_outside(ui, inside) || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
         cx.panels.menu = None;
         cx.panels.menu_reached = None;
         cx.panels.menu_reached_rows = None;

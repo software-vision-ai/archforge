@@ -110,6 +110,8 @@ str		Home	Home
 str		Search projects and actions	Search projects and actions
 str		Projects	Projects
 str		Actions	Actions
+str		Type to filter	Type to filter
+str		Filter: {text}	Filter: {text}
 str		No matches	No matches
 str		Show recent projects as a gallery	Show recent projects as a gallery
 str		Show recent projects as a list	Show recent projects as a list

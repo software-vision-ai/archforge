@@ -33,6 +33,7 @@ pub use generated::slabs::DiagramSlabs;
 pub use grid::{Grid, Hit, Rect};
 pub use project::{
     KeptResult, Notation, OpenProblem, OpenStep, PreviewTokens, ProjectView, RESULTS_KEPT, Removed, SpentToken, Standing, TOKENS_KEPT,
+    of_class_problem,
 };
 pub use route::{Way, route};
 
@@ -63,8 +64,9 @@ pub trait DiagramView: archforge_engine::View<Store> {
     /// Where a new diagram goes: a container and its list property, None for a diagram without a
     /// container, or why no diagram can be added now.
     fn home(&self, store: &Store) -> Result<Option<(Obj, PropId)>, String>;
-    /// Whether a diagram of `kind` may be of an element of `class`.
-    fn is_of(&self, kind: &str, class: ClassId) -> bool;
+    /// Why a diagram of `kind` cannot be of `element`, in words for an agent, none when it can
+    /// ([`crate::Notation::of_problem`]).
+    fn of_problem(&self, store: &Store, kind: &str, element: Obj) -> Option<String>;
     /// Whether a diagram of `kind` must be of an element.
     fn needs_element(&self, kind: &str) -> bool {
         let _ = kind;

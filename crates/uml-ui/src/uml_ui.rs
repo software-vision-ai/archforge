@@ -1105,8 +1105,9 @@ impl NotationUi for UmlUi {
     /// `element.remove` takes them (`relationships_going`, AR-843): a classifier's, an association
     /// class going along taking what touches it too; a package with no parent's with everything in
     /// it; a nested package's own alone, as it hands what it holds up. Then a classifier's nested
-    /// classifiers at any depth, by the names they read by, `Order::Priority` (AR-132), and the
-    /// stereotype applications on it and on what it takes along, `«Entity» on Order` (AR-135), an
+    /// classifiers at any depth, by the names they read by, `Order::Priority` (AR-132), the use case
+    /// diagrams of it and of everything it takes along, by their names (AR-992), and the stereotype
+    /// applications on it and on what it takes along, `«Entity» on Order` (AR-135), an
     /// element without a name by its kind as the notations of `uis` name it. An object's slots go
     /// with it, counted (AR-969), and so do the links at it (AR-964), and the values that name it, or
     /// an object a package takes along, by their slots, `rex.owner` (AR-955).
@@ -1144,6 +1145,16 @@ impl NotationUi for UmlUi {
             let count = n(nested.len());
             let line = trn("{n} nested classifier goes with it: {names}.", "{n} nested classifiers go with it: {names}.", count);
             said.push(fmt(&line, &[("names", &nested.join(", "))]));
+        }
+        // A package that hands its diagrams up says where they go instead (`diagrams_handed_up`).
+        let diagrams = archforge_uml::contexts::diagrams_going(store, obj);
+        let mut diagrams: Vec<String> =
+            diagrams.into_iter().filter_map(|d| Some(store.get(d, archforge_diagram::diagram::NAME).ok()?.as_str()?.to_string())).collect();
+        if !diagrams.is_empty() {
+            diagrams.sort();
+            let count = n(diagrams.len());
+            let line = trn("{n} use case diagram goes with it: {names}.", "{n} use case diagrams go with it: {names}.", count);
+            said.push(fmt(&line, &[("names", &diagrams.join(", "))]));
         }
         if !applications.is_empty() {
             let count = n(applications.len());

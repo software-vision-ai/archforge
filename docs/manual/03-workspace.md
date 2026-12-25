@@ -122,9 +122,11 @@ counts them.
    one selected, else the first there is, else a new one named like the diagram (for a UML
    structure or use case diagram in a project without packages, the project's root package). Its
    title names the type, such as **New class diagram**, or the kind where that has no types, such as
-   **New ER diagram**. A UML use case diagram calls what it is of its **Context**, and takes the name
-   of the package chosen there until you type one. **Create** makes the diagram and opens it in its
-   tab.
+   **New ER diagram**. A UML use case diagram calls what it is of its **Context**: a package or a
+   classifier, such as a class or an interface. Its list shows each with its path and its kind, and it
+   starts with what is selected in **Models**, or with the nearest package or classifier that holds
+   that. The diagram takes the name of its context until you type one. **Create** makes the diagram and
+   opens it in its tab.
 
    <!-- picture: workspace-new-diagram-details light | New diagram's last step for a class diagram: its name and the Package it is of -->
 
@@ -132,7 +134,9 @@ counts them.
 that kind's schema or package, and its first type; a name you typed stays. Where a name cannot be
 used, the dialog says why, and the words go as soon as you change the name or what the diagram is
 of. Enter, Space and Escape do the same however long you hold them down. In the open list of
-schemas or packages, Tab and the up and down arrows go through the rows and Escape closes it.
+schemas, packages or contexts, Tab and the up and down arrows go through the rows, Enter picks one and
+Escape closes the list. A list of contexts is typed into as well: it then shows only the rows that
+match.
 **Cancel**, or Escape, closes the dialog and makes nothing: nothing is made until **Create**. A
 group's **+** in **Diagrams** has chosen the kind already, so it opens on the type for a UML
 structure diagram and on the name for the other two.

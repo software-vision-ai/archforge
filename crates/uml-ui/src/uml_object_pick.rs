@@ -171,8 +171,7 @@ pub(crate) fn list(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, pick: &Pick<'_>) ->
     let current = pick.current.and_then(|o| left.iter().position(|r| r.object == o)).map(|i| i + first);
     if opened || typed {
         let reached = if opened { current } else { (filtering && !left.is_empty()).then_some(0) };
-        cx.panels.menu_reached = reached.map(|i| (pick.id.to_string(), i));
-        (cx.panels.menu_reached_rows, cx.panels.menu_scroll) = (None, None);
+        panels::menu_reach(cx.panels, pick.id, reached);
         // That row is drawn first: an Enter typed with it was pressed before anyone saw which it is.
         ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
     }
@@ -186,8 +185,18 @@ pub(crate) fn list(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, pick: &Pick<'_>) ->
     let notes: Vec<String> = note_parts.iter().map(|parts| parts.join(PATH_SEP)).collect();
     let keys: Vec<&str> = shown.iter().map(|(.., key)| key.as_str()).collect();
     let widest = panels::widest(ui, p, offered.rows.iter().map(Row::said));
-    let menu =
-        Filtered { line: &line, typed: filtering, items: &items, notes: &notes, note_parts: &note_parts, keys: &keys, current, widest, none: &none };
+    let menu = Filtered {
+        line: &line,
+        typed: filtering,
+        items: &items,
+        notes: &notes,
+        note_parts: &note_parts,
+        keys: &keys,
+        current,
+        widest,
+        none: &none,
+        ..Filtered::default()
+    };
     let picked = panels::menu_filtered_cx(cx, ui, p, pick.at, pick.id, &menu);
     let row = |key: &str| panels::menu_row_id(pick.id, (key, ""), 0);
     let reached = cx.panels.menu_reached.as_ref().filter(|(of, _)| of == pick.id).and_then(|(_, i)| keys.get(*i).copied());

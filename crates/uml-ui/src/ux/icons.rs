@@ -317,7 +317,7 @@ pub const PACKAGE: Icon = Icon {
         L([15.0, 5.0], [1.0, 5.0]),
     ],
 };
-/// A UML use case diagram: the ellipse a use case is drawn as.
+/// A UML use case diagram, and a use case: the ellipse a use case is drawn as.
 pub const USE_CASE_DIAGRAM: Icon = Icon {
     size: [16.0, 16.0],
     stroke: 1.35,
@@ -327,6 +327,80 @@ pub const USE_CASE_DIAGRAM: Icon = Icon {
         C([8.0, 11.825], [4.507, 11.825], [1.675, 10.113], [1.675, 8.0]),
         C([1.675, 8.0], [1.675, 5.887], [4.507, 4.175], [8.0, 4.175]),
         C([8.0, 4.175], [11.493, 4.175], [14.325, 5.887], [14.325, 8.0]),
+    ],
+};
+
+/// A UML component: a box with its two lugs (FigCraft UC5).
+pub const COMPONENT: Icon = Icon {
+    size: [16.0, 16.0],
+    stroke: 1.35,
+    standard_size: None,
+    segments: &[
+        L([4.0, 4.0], [4.0, 1.5]),
+        L([4.0, 1.5], [14.5, 1.5]),
+        L([14.5, 1.5], [14.5, 14.5]),
+        L([14.5, 14.5], [4.0, 14.5]),
+        L([4.0, 14.5], [4.0, 12.0]),
+        L([4.0, 9.5], [4.0, 6.5]),
+        L([1.5, 4.0], [6.0, 4.0]),
+        L([6.0, 4.0], [6.0, 6.5]),
+        L([6.0, 6.5], [1.5, 6.5]),
+        L([1.5, 6.5], [1.5, 4.0]),
+        L([1.5, 9.5], [6.0, 9.5]),
+        L([6.0, 9.5], [6.0, 12.0]),
+        L([6.0, 12.0], [1.5, 12.0]),
+        L([1.5, 12.0], [1.5, 9.5]),
+    ],
+};
+/// A UML activity: an action that a flow leads to and from.
+pub const ACTIVITY: Icon = Icon {
+    size: [16.0, 16.0],
+    stroke: 1.35,
+    standard_size: None,
+    segments: &[
+        L([8.0, 1.0], [8.0, 4.5]),
+        L([4.0, 4.5], [12.0, 4.5]),
+        C([12.0, 4.5], [13.7, 4.5], [14.5, 5.6], [14.5, 7.0]),
+        C([14.5, 7.0], [14.5, 8.4], [13.7, 9.5], [12.0, 9.5]),
+        L([12.0, 9.5], [4.0, 9.5]),
+        C([4.0, 9.5], [2.3, 9.5], [1.5, 8.4], [1.5, 7.0]),
+        C([1.5, 7.0], [1.5, 5.6], [2.3, 4.5], [4.0, 4.5]),
+        L([8.0, 9.5], [8.0, 15.0]),
+        L([5.8, 12.8], [8.0, 15.0]),
+        L([8.0, 15.0], [10.2, 12.8]),
+    ],
+};
+/// A UML interaction: a message from one lifeline to another.
+pub const INTERACTION: Icon = Icon {
+    size: [16.0, 16.0],
+    stroke: 1.35,
+    standard_size: None,
+    segments: &[
+        L([2.5, 1.5], [2.5, 14.5]),
+        L([13.5, 1.5], [13.5, 14.5]),
+        L([2.5, 8.0], [11.5, 8.0]),
+        L([9.0, 5.5], [11.5, 8.0]),
+        L([11.5, 8.0], [9.0, 10.5]),
+    ],
+};
+/// A UML state machine: a transition from one state to another.
+pub const STATE_MACHINE: Icon = Icon {
+    size: [16.0, 16.0],
+    stroke: 1.35,
+    standard_size: None,
+    segments: &[
+        L([1.5, 1.5], [7.5, 1.5]),
+        L([7.5, 1.5], [7.5, 6.0]),
+        L([7.5, 6.0], [1.5, 6.0]),
+        L([1.5, 6.0], [1.5, 1.5]),
+        L([8.5, 10.0], [14.5, 10.0]),
+        L([14.5, 10.0], [14.5, 14.5]),
+        L([14.5, 14.5], [8.5, 14.5]),
+        L([8.5, 14.5], [8.5, 10.0]),
+        L([7.5, 3.75], [11.5, 3.75]),
+        L([11.5, 3.75], [11.5, 8.0]),
+        L([9.8, 6.3], [11.5, 8.0]),
+        L([11.5, 8.0], [13.2, 6.3]),
     ],
 };
 
@@ -387,7 +461,7 @@ mod tests {
     /// (AR-842), and the issue's and Open's from the shell's interfaces.
     #[test]
     fn every_icon_here_keeps_its_standard_size() {
-        let icons: [(&str, Icon); 24] = [
+        let icons: [(&str, Icon); 28] = [
             ("MOVE_UP", MOVE_UP),
             ("MOVE_DOWN", MOVE_DOWN),
             ("TOOL_CLASS", TOOL_CLASS),
@@ -412,6 +486,10 @@ mod tests {
             ("PACKAGE", PACKAGE),
             ("CLASS_DIAGRAM", CLASS_DIAGRAM),
             ("USE_CASE_DIAGRAM", USE_CASE_DIAGRAM),
+            ("COMPONENT", COMPONENT),
+            ("ACTIVITY", ACTIVITY),
+            ("INTERACTION", INTERACTION),
+            ("STATE_MACHINE", STATE_MACHINE),
         ];
         for (name, icon) in icons {
             assert_eq!(icon.standard_size, None, "{name}");

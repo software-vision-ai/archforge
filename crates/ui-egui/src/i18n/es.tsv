@@ -111,6 +111,8 @@ str		Home	Inicio
 str		Search projects and actions	Buscar proyectos y acciones
 str		Projects	Proyectos
 str		Actions	Acciones
+str		Type to filter	Escribe para filtrar
+str		Filter: {text}	Filtro: {text}
 str		No matches	Sin resultados
 str		Show recent projects as a gallery	Mostrar los proyectos recientes como galería
 str		Show recent projects as a list	Mostrar los proyectos recientes como lista

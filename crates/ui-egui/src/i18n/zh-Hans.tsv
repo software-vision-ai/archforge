@@ -111,6 +111,8 @@ str		Home	主页
 str		Search projects and actions	搜索项目和操作
 str		Projects	项目
 str		Actions	操作
+str		Type to filter	输入以筛选
+str		Filter: {text}	筛选：{text}
 str		No matches	无匹配项
 str		Show recent projects as a gallery	以图库显示最近的项目
 str		Show recent projects as a list	以列表显示最近的项目

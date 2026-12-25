@@ -111,6 +111,8 @@ str		Home	ホーム
 str		Search projects and actions	プロジェクトと操作を検索
 str		Projects	プロジェクト
 str		Actions	アクション
+str		Type to filter	入力して絞り込み
+str		Filter: {text}	絞り込み：{text}
 str		No matches	一致なし
 str		Show recent projects as a gallery	最近のプロジェクトをギャラリーで表示
 str		Show recent projects as a list	最近のプロジェクトをリストで表示

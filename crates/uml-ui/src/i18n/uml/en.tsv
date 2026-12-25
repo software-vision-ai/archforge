@@ -171,6 +171,11 @@ str		Enumeration	Enumeration
 str		Data type	Data type
 str		Primitive type	Primitive type
 str		Association class	Association class
+str		Component	Component
+str		Use case	Use case
+str		Activity	Activity
+str		Interaction	Interaction
+str		State machine	State machine
 str		Classifier kinds	Classifier kinds
 str		Package	Package
 str		UML structure diagram	UML structure diagram
@@ -252,6 +257,7 @@ str		{kind} · nested in {owner} · model, in every diagram	{kind} · nested in 
 str		Nested classifiers · {n}	Nested classifiers · {n}
 str		Add nested classifier	Add nested classifier
 plural		{n} nested classifier goes with it: {names}.	{n} nested classifier goes with it: {names}.|{n} nested classifiers go with it: {names}.
+plural		{n} use case diagram goes with it: {names}.	{n} use case diagram goes with it: {names}.|{n} use case diagrams go with it: {names}.
 plural		{n} value goes with it: {names}.	{n} value goes with it: {names}.|{n} values go with it: {names}.
 plural		{n} diagram moves to {parent}.	{n} diagram moves to {parent}.|{n} diagrams move to {parent}.
 str		None yet. Add one here or from Models ▸ New inside {name}; both offer the same kinds.	None yet. Add one here or from Models ▸ New inside {name}; both offer the same kinds.
@@ -389,7 +395,6 @@ str		No value	No value
 str		Values you set are stored on {name}; a default shows the tag until you change it. Remove takes «{stereotype}» off {name} and keeps its definition.	Values you set are stored on {name}; a default shows the tag until you change it. Remove takes «{stereotype}» off {name} and keeps its definition.
 str		None applied yet. + offers the stereotypes of the profiles applied to {package} or a package around it.	None applied yet. + offers the stereotypes of the profiles applied to {package} or a package around it.
 str		Show stereotype values on this diagram	Show stereotype values on this diagram
-str		Filter: {text}	Filter: {text}
 str		No stereotype matches.	No stereotype matches.
 str		No stereotype yet. Make one in a profile from Models ▸ New ▸ Stereotype.	No stereotype yet. Make one in a profile from Models ▸ New ▸ Stereotype.
 str		{kinds} only	{kinds} only
@@ -987,7 +992,6 @@ str		Replace…	Replace…
 str		Replace all values of {name}	Replace all values of {name}
 str		Replace all values…	Replace all values…
 str		Replace the value of {name}	Replace the value of {name}
-str		Type to filter	Type to filter
 str		No object matches.	No object matches.
 str		No object is an instance of {name} yet.	No object is an instance of {name} yet.
 str		Every instance of {name} is a value here already.	Every instance of {name} is a value here already.

@@ -66,6 +66,7 @@ pub mod bindings;
 pub mod claims;
 pub mod commands;
 pub mod constraints;
+pub mod contexts;
 pub mod convert;
 pub mod data_values;
 pub mod defaults;
@@ -128,9 +129,10 @@ pub fn universe() -> Result<Arc<Universe>, MetaError> {
 /// earlier `uml.class` kind is refused, never read as this one (AR-551).
 pub const STRUCTURE_DIAGRAM: &str = "uml.structure";
 
-/// The UML use case diagram kind (UML 2.5.1, 18): a diagram of a package, its context, without
-/// types, stored as `uml.use-case`. It is never a package's default diagram and keeps its own name
-/// when its package is renamed. It shows no element yet: notes are all it holds (AR-991).
+/// The UML use case diagram kind (UML 2.5.1, 18): a diagram of a package or a classifier, its context
+/// ([`contexts`]), without types, stored as `uml.use-case`. It is never a package's default diagram
+/// and keeps its own name when its context is renamed. It shows no element yet: notes are all it
+/// holds (AR-991).
 pub const USE_CASE_DIAGRAM: &str = "uml.use-case";
 
 /// The key of a class diagram, the type a UML structure diagram has unless it has another
@@ -199,8 +201,8 @@ pub const OBJECT_MIN_WIDTH: f64 = 120.0;
 /// 40 %.
 pub const OBJECT_SPARE: f32 = 1.25;
 
-/// UML in a project's view: UML use case diagrams of a package, and UML structure diagrams of one
-/// showing its classes, interfaces and data types as plain cards with their attributes and
+/// UML in a project's view: UML use case diagrams of a package or a classifier, and UML structure
+/// diagrams of a package showing its classes, interfaces and data types as plain cards with their attributes and
 /// operations, its enumerations with their literals, its primitive types with their name alone, its
 /// objects with their underlined title, and the associations, generalizations, dependencies and
 /// interface realizations between them as lines (`figures`); an association class as a line and a
@@ -236,16 +238,22 @@ impl Notation for UmlNotation {
     }
 
     /// A UML structure diagram is of a package, or of a profile, showing its stereotypes and the
-    /// metaclasses they extend (AR-134); a UML use case diagram of a package alone.
+    /// metaclasses they extend (AR-134); a UML use case diagram of what [`contexts::KINDS`] lists.
     fn is_of(&self, kind: &str, class: ClassId) -> bool {
         match kind {
             STRUCTURE_DIAGRAM => class == PACKAGE || class == PROFILE,
-            USE_CASE_DIAGRAM => class == PACKAGE,
+            USE_CASE_DIAGRAM => contexts::takes(class),
             _ => false,
         }
     }
 
-    /// A UML diagram is always of a package, whichever its kind.
+    /// A UML use case diagram asks more of its context than its metaclass: one of the model's own
+    /// ([`contexts::problem`]).
+    fn of_problem(&self, store: &Store, kind: &str, element: Obj) -> Option<String> {
+        if kind == USE_CASE_DIAGRAM { contexts::problem(store, element) } else { archforge_diagram::of_class_problem(self, store, kind, element) }
+    }
+
+    /// A UML diagram is always of an element, whichever its kind.
     fn needs_element(&self, kind: &str) -> bool {
         kind == STRUCTURE_DIAGRAM || kind == USE_CASE_DIAGRAM
     }

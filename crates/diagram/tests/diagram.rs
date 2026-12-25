@@ -48,8 +48,8 @@ impl DiagramView for TestView {
     fn home(&self, _: &Store) -> Result<Option<(Obj, PropId)>, String> {
         Ok(None)
     }
-    fn is_of(&self, _: &str, class: ClassId) -> bool {
-        class == PACKAGE
+    fn of_problem(&self, store: &Store, kind: &str, element: Obj) -> Option<String> {
+        (store.class_of(element) != Ok(PACKAGE)).then(|| format!("a {kind} diagram is not of a class"))
     }
     fn shows(&self, _: &str, class: ClassId) -> bool {
         class == CLASS

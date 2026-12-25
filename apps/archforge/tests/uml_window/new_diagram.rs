@@ -112,10 +112,15 @@ fn quick(h: &mut Harness<'static, Shell>, frames: &[&[(Key, Modifiers)]]) {
     h.run();
 }
 
-/// While the list of what the diagram is of is open, opened by the mouse or by a key, Tab, Shift+Tab
-/// and the arrows walk its field and its rows, however often they are pressed, and never reach a
-/// control behind it; two of Tab and Enter pick the second row and make nothing. A control behind it
-/// that is given the keyboard in some other way answers no key.
+/// The row of the open list the keys have reached.
+fn reached(h: &Harness<'static, Shell>) -> Option<usize> {
+    h.state().panels.menu_reached.as_ref().filter(|(of, _)| of == OF).map(|(_, row)| *row)
+}
+
+/// While the list of what the diagram is of is open, opened by the mouse or by a key, its field keeps
+/// the keyboard: Tab, Shift+Tab and the arrows go round its rows from the one chosen, however often they
+/// are pressed, and never reach a control behind it; Tab and Enter pick the second row and make
+/// nothing. A control behind it that is given the keyboard in some other way answers no key.
 #[test]
 fn no_key_reaches_a_control_behind_the_open_list() {
     let presses: [(Key, Modifiers); 6] = [
@@ -140,24 +145,22 @@ fn no_key_reaches_a_control_behind_the_open_list() {
             };
             for (pressed, modifiers) in presses {
                 let mut h = opened();
-                let rows = ids(&h).iter().filter(|id| id.starts_with(&format!("{OF}."))).count();
+                let rows = owner_rows(&h).len();
                 assert!(rows >= 3, "{kind}: two to choose from and a new one");
-                let mut reached = std::collections::BTreeSet::new();
+                let mut went = std::collections::BTreeSet::new();
                 for n in 1..=2 * rows + 3 {
                     key(&mut h, pressed, modifiers);
                     let at = format!("{kind}, by a key: {by_key}, {modifiers:?} {pressed:?} {n} times");
                     assert_eq!(h.state().diagrams.new.as_ref().and_then(|e| e.menu), Some(Field::Owner), "{at}: the list stays");
-                    let keyboard = keyboard(&h);
-                    assert!(keyboard.as_ref().is_none_or(|id| id.starts_with(OF)), "{at}: {keyboard:?}");
-                    reached.extend(keyboard);
+                    assert_eq!(keyboard(&h).as_deref(), Some(OF), "{at}");
+                    went.extend(reached(&h));
                 }
-                if matches!(pressed, Key::Tab | Key::ArrowDown | Key::ArrowUp) {
-                    assert_eq!(reached.len(), rows + 1, "{kind}: {modifiers:?} {pressed:?} reaches the field and each row: {reached:?}");
-                }
+                let all = if matches!(pressed, Key::ArrowLeft | Key::ArrowRight) { 1 } else { rows };
+                assert_eq!(went.len(), all, "{kind}: {modifiers:?} {pressed:?} reaches each row: {went:?}");
             }
             // The steps of the ticket.
             let mut h = opened();
-            for pressed in [Key::Tab, Key::Tab, Key::Enter] {
+            for pressed in [Key::Tab, Key::Enter] {
                 key(&mut h, pressed, Modifiers::NONE);
             }
             assert_eq!((step(&h), made(&h)), (Some(Step::Details), 0), "{kind}: Create is not pressed");
@@ -188,7 +191,7 @@ fn a_refusal_goes_as_soon_as_the_name_is_corrected() {
         for (typed, why) in [("", "Name the diagram"), ("Sales", "Sales")] {
             let mut h = details(kind);
             press(&mut h, OF);
-            let new = ids(&h).into_iter().rfind(|id| id.starts_with(&format!("{OF}."))).unwrap();
+            let (new, _) = owner_rows(&h).pop().unwrap();
             press(&mut h, &new);
             press(&mut h, NAME);
             key(&mut h, Key::A, Modifiers::COMMAND);
@@ -476,7 +479,7 @@ fn what_is_typed_goes_on_at_the_end_of_a_name_the_dialog_changed() {
     for kind in kinds() {
         let mut h = start(kind);
         press(&mut h, OF);
-        let rows = ids(&h).iter().filter(|id| id.starts_with(&format!("{OF}."))).count();
+        let rows = owner_rows(&h).len();
         let mut given = std::collections::BTreeSet::new();
         for (row, before) in (0..rows).flat_map(|row| ["nothing", "the name emptied", "a refusal"].map(|before| (row, before))) {
             for by_key in [true, false] {
@@ -496,7 +499,7 @@ fn what_is_typed_goes_on_at_the_end_of_a_name_the_dialog_changed() {
                 if by_key {
                     key(&mut h, Key::Tab, Modifiers::NONE);
                     key(&mut h, Key::Enter, Modifiers::NONE);
-                    for _ in 0..=row {
+                    while reached(&h) != Some(row) {
                         key(&mut h, Key::ArrowDown, Modifiers::NONE);
                     }
                     key(&mut h, Key::Enter, Modifiers::NONE);
@@ -686,7 +689,7 @@ fn a_refusal_shows_whole_in_every_language() {
             h.run();
             open_details(&mut h, kind);
             press(&mut h, OF);
-            let new = ids(&h).into_iter().rfind(|id| id.starts_with(&format!("{OF}."))).unwrap();
+            let (new, _) = owner_rows(&h).pop().unwrap();
             press(&mut h, &new);
             let mut lines = Vec::new();
             for typed in ["", long] {
@@ -722,7 +725,7 @@ fn a_refusal_leaves_the_buttons_in_a_small_window() {
             }
             open_details(&mut h, kind);
             press(&mut h, OF);
-            let new = ids(&h).into_iter().rfind(|id| id.starts_with(&format!("{OF}."))).unwrap();
+            let (new, _) = owner_rows(&h).pop().unwrap();
             press(&mut h, &new);
             h.state_mut().diagrams.new.as_mut().unwrap().name = long.clone();
             h.run();

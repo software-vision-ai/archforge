@@ -172,6 +172,11 @@ str		Enumeration	Énumération
 str		Data type	Type de données
 str		Primitive type	Type primitif
 str		Association class	Classe d’association
+str		Component	Composant
+str		Use case	Cas d’utilisation
+str		Activity	Activité
+str		Interaction	Interaction
+str		State machine	Machine à états
 str		Classifier kinds	Types de classificateur
 str		Package	Paquetage
 str		UML structure diagram	Diagramme de structure UML
@@ -253,6 +258,7 @@ str		{kind} · nested in {owner} · model, in every diagram	{kind} · imbriqué 
 str		Nested classifiers · {n}	Classificateurs imbriqués · {n}
 str		Add nested classifier	Ajouter un classificateur imbriqué
 plural		{n} nested classifier goes with it: {names}.	{n} classificateur imbriqué part avec lui : {names}.|{n} classificateurs imbriqués partent avec lui : {names}.
+plural		{n} use case diagram goes with it: {names}.	{n} diagramme de cas d’utilisation part avec lui : {names}.|{n} diagrammes de cas d’utilisation partent avec lui : {names}.
 plural		{n} value goes with it: {names}.	{n} valeur part avec lui : {names}.|{n} valeurs partent avec lui : {names}.
 plural		{n} diagram moves to {parent}.	{n} diagramme est déplacé vers {parent}.|{n} diagrammes sont déplacés vers {parent}.
 str		None yet. Add one here or from Models ▸ New inside {name}; both offer the same kinds.	Aucun pour l’instant. Ajoutez-en un ici ou depuis Modèles ▸ Nouveau dans {name} ; les deux proposent les mêmes sortes.
@@ -390,7 +396,6 @@ str		No value	Aucune valeur
 str		Values you set are stored on {name}; a default shows the tag until you change it. Remove takes «{stereotype}» off {name} and keeps its definition.	Les valeurs que vous définissez sont enregistrées sur {name} ; une valeur par défaut porte l’étiquette tant que vous ne la changez pas. Retirer enlève «{stereotype}» de {name} et garde sa définition.
 str		None applied yet. + offers the stereotypes of the profiles applied to {package} or a package around it.	Aucun appliqué pour l’instant. + propose les stéréotypes des profils appliqués à {package} ou à un paquetage qui l’entoure.
 str		Show stereotype values on this diagram	Afficher les valeurs des stéréotypes dans ce diagramme
-str		Filter: {text}	Filtre : {text}
 str		No stereotype matches.	Aucun stéréotype ne correspond.
 str		No stereotype yet. Make one in a profile from Models ▸ New ▸ Stereotype.	Aucun stéréotype pour l’instant. Créez-en un dans un profil depuis Modèles ▸ Nouveau ▸ Stéréotype.
 str		{kinds} only	{kinds} uniquement
@@ -988,7 +993,6 @@ str		Replace…	Remplacer…
 str		Replace all values of {name}	Remplacer toutes les valeurs de {name}
 str		Replace all values…	Remplacer toutes les valeurs…
 str		Replace the value of {name}	Remplacer la valeur de {name}
-str		Type to filter	Saisissez pour filtrer
 str		No object matches.	Aucun objet ne correspond.
 str		No object is an instance of {name} yet.	Aucun objet n’est encore une instance de {name}.
 str		Every instance of {name} is a value here already.	Chaque instance de {name} est déjà une valeur ici.

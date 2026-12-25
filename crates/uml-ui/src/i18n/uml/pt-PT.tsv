@@ -172,6 +172,11 @@ str		Enumeration	Enumeração
 str		Data type	Tipo de dados
 str		Primitive type	Tipo primitivo
 str		Association class	Classe de associação
+str		Component	Componente
+str		Use case	Caso de uso
+str		Activity	Atividade
+str		Interaction	Interação
+str		State machine	Máquina de estados
 str		Classifier kinds	Tipos de classificador
 str		Package	Pacote
 str		UML structure diagram	Diagrama de estrutura UML
@@ -253,6 +258,7 @@ str		{kind} · nested in {owner} · model, in every diagram	{kind} · aninhado e
 str		Nested classifiers · {n}	Classificadores aninhados · {n}
 str		Add nested classifier	Adicionar classificador aninhado
 plural		{n} nested classifier goes with it: {names}.	{n} classificador aninhado vai com ele: {names}.|{n} classificadores aninhados vão com ele: {names}.
+plural		{n} use case diagram goes with it: {names}.	{n} diagrama de casos de uso vai com ele: {names}.|{n} diagramas de casos de uso vão com ele: {names}.
 plural		{n} value goes with it: {names}.	{n} valor vai com ele: {names}.|{n} valores vão com ele: {names}.
 plural		{n} diagram moves to {parent}.	{n} diagrama passa para {parent}.|{n} diagramas passam para {parent}.
 str		None yet. Add one here or from Models ▸ New inside {name}; both offer the same kinds.	Nenhum ainda. Adicione um aqui ou em Modelos ▸ Novo dentro de {name}; ambos oferecem os mesmos tipos.
@@ -390,7 +396,6 @@ str		No value	Sem valor
 str		Values you set are stored on {name}; a default shows the tag until you change it. Remove takes «{stereotype}» off {name} and keeps its definition.	Os valores que define ficam guardados em {name}; um valor predefinido mostra a etiqueta até o alterar. Remover retira «{stereotype}» de {name} e mantém a sua definição.
 str		None applied yet. + offers the stereotypes of the profiles applied to {package} or a package around it.	Ainda nenhum aplicado. + oferece os estereótipos dos perfis aplicados a {package} ou a um pacote à sua volta.
 str		Show stereotype values on this diagram	Mostrar os valores de estereótipo neste diagrama
-str		Filter: {text}	Filtro: {text}
 str		No stereotype matches.	Nenhum estereótipo corresponde.
 str		No stereotype yet. Make one in a profile from Models ▸ New ▸ Stereotype.	Ainda não há estereótipos. Crie um num perfil em Modelos ▸ Novo ▸ Estereótipo.
 str		{kinds} only	só {kinds}
@@ -988,7 +993,6 @@ str		Replace…	Substituir…
 str		Replace all values of {name}	Substituir todos os valores de {name}
 str		Replace all values…	Substituir todos os valores…
 str		Replace the value of {name}	Substituir o valor de {name}
-str		Type to filter	Escreva para filtrar
 str		No object matches.	Nenhum objeto corresponde.
 str		No object is an instance of {name} yet.	Ainda nenhum objeto é instância de {name}.
 str		Every instance of {name} is a value here already.	Todas as instâncias de {name} já são valores aqui.

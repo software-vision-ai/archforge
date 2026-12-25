@@ -154,9 +154,10 @@ pub(crate) fn a_what(store: &Store, o: Obj) -> String {
     with_article(what(store, o))
 }
 
-/// A kind of element ([`what`]) with its article: a class, an association.
+/// A kind of element ([`what`]) with its article: a class, an association, a use case.
 pub(crate) fn with_article(what: &str) -> String {
-    let article = if what.starts_with(['a', 'e', 'i', 'o', 'u']) { "an" } else { "a" };
+    let vowel = what.starts_with(['a', 'e', 'i', 'o', 'u']) && !what.starts_with("us");
+    let article = if vowel { "an" } else { "a" };
     format!("{article} {what}")
 }
 

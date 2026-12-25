@@ -24,6 +24,8 @@ use serde_json::{Value as Json, json};
 
 #[path = "saved_model/beside.rs"]
 mod beside;
+#[path = "saved_model/contexts.rs"]
+mod contexts;
 #[path = "saved_model/crossed.rs"]
 mod crossed;
 #[path = "saved_model/judging.rs"]

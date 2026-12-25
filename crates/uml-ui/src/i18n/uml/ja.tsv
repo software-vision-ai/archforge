@@ -172,6 +172,11 @@ str		Enumeration	列挙
 str		Data type	データ型
 str		Primitive type	プリミティブ型
 str		Association class	関連クラス
+str		Component	コンポーネント
+str		Use case	ユースケース
+str		Activity	アクティビティ
+str		Interaction	相互作用
+str		State machine	ステートマシン
 str		Classifier kinds	分類子の種類
 str		Package	パッケージ
 str		UML structure diagram	UML構造図
@@ -253,6 +258,7 @@ str		{kind} · nested in {owner} · model, in every diagram	{kind} · {owner} �
 str		Nested classifiers · {n}	入れ子の分類子 · {n}
 str		Add nested classifier	入れ子の分類子を追加
 plural		{n} nested classifier goes with it: {names}.	{n} 個の入れ子の分類子も一緒に削除されます：{names}。
+plural		{n} use case diagram goes with it: {names}.	{n} 個のユースケース図も一緒に削除されます：{names}。
 plural		{n} value goes with it: {names}.	{n} 個の値も一緒に削除されます：{names}。
 plural		{n} diagram moves to {parent}.	{n} 個の図が {parent} に移動します。
 str		None yet. Add one here or from Models ▸ New inside {name}; both offer the same kinds.	まだありません。ここか、モデル ▸ {name} の中に新規作成から追加します。どちらも同じ種類を提供します。
@@ -390,7 +396,6 @@ str		No value	値なし
 str		Values you set are stored on {name}; a default shows the tag until you change it. Remove takes «{stereotype}» off {name} and keeps its definition.	設定した値は {name} に保存されます。既定値は変更するまでタグが付きます。外すと {name} から «{stereotype}» が外れ、その定義は残ります。
 str		None applied yet. + offers the stereotypes of the profiles applied to {package} or a package around it.	まだ適用されていません。+ では、{package} またはそれを囲むパッケージに適用されたプロファイルのステレオタイプを選べます。
 str		Show stereotype values on this diagram	この図にステレオタイプの値を表示
-str		Filter: {text}	絞り込み：{text}
 str		No stereotype matches.	一致するステレオタイプはありません。
 str		No stereotype yet. Make one in a profile from Models ▸ New ▸ Stereotype.	まだステレオタイプがありません。モデル ▸ 新規 ▸ ステレオタイプからプロファイルに作成してください。
 str		{kinds} only	{kinds} のみ
@@ -988,7 +993,6 @@ str		Replace…	置き換え…
 str		Replace all values of {name}	{name} のすべての値を置き換え
 str		Replace all values…	すべての値を置き換え…
 str		Replace the value of {name}	{name} の値を置き換え
-str		Type to filter	入力して絞り込み
 str		No object matches.	一致するオブジェクトはありません。
 str		No object is an instance of {name} yet.	{name} のインスタンスであるオブジェクトはまだありません。
 str		Every instance of {name} is a value here already.	{name} のインスタンスはすべて、すでにここの値です。

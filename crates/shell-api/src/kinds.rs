@@ -178,6 +178,13 @@ pub struct DiagramType {
     pub sketch: fn(&egui::Painter, &Palette, Rect),
 }
 
+/// What New diagram shows of an element a diagram may be of, beside its path
+/// ([`DiagramKind::owner_face`]): its icon and the word for its kind, in the language in use.
+pub struct OwnerFace {
+    pub icon: &'static Icon,
+    pub word: String,
+}
+
 /// What a diagram kind does with the canvas's tools and gestures.
 pub trait DiagramKind: Sync {
     /// The diagram kind it serves, as the diagram metamodel keeps it.
@@ -235,6 +242,13 @@ pub trait DiagramKind: Sync {
     }
     /// The elements its diagrams may be of, in the model's order.
     fn owners(&self, store: &Store) -> Vec<Obj>;
+    /// How New diagram tells the elements of [`owners`](DiagramKind::owners) apart where they are of
+    /// several kinds ([`OwnerFace`]): its list then shows each with its icon, its whole path and its
+    /// kind's word, and is typed into to narrow it. None, and by default: they are all of one kind, and
+    /// the list shows their names alone.
+    fn owner_face(&self) -> Option<fn(&Store, Obj) -> OwnerFace> {
+        None
+    }
     /// The element a diagram of it would be of, from the selection.
     fn owner_of(&self, store: &Store, selected: Obj) -> Option<Obj>;
     /// Makes a new element for a diagram to be of, named `name`; its id.

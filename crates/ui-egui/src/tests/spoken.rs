@@ -298,6 +298,7 @@ const DIALOGS: [Opens; 8] = {
                 ty: None,
                 owner: None,
                 menu: None,
+                owners: Default::default(),
                 refused: None,
                 opened: false,
                 in_view: None,
