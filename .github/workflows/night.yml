@@ -9,7 +9,7 @@
 #   times     how long each of these jobs took, beside the nights before (.github/night/times.py)
 #
 # The seeds come from the run's number, so no night repeats another's, and running a failed job
-# again takes the same ones. The job names its seed.
+# again takes the same ones. The job's log and summary name its seed.
 #
 # Nothing waits for this run. What it finds becomes a bug of its own. A fault that has its ticket goes
 # into .github/night/known.json, so a red run always means a new one. GitHub starts the run some time
@@ -128,6 +128,8 @@ jobs:
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    # The run is red for a fault, never for a table that could not be made.
+    continue-on-error: true
     permissions:
       actions: read
       contents: read
