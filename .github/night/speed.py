@@ -8,10 +8,12 @@ quiet machine in release. Each runs RUNS times, the two versions in turn, so a s
 machine meets both. A version misses a limit only when it misses it every time, and its time is its
 best one. This is a fault of this version:
 
-- it misses a limit that the older one keeps, or that the older one does not have;
+- it misses a limit that the older one keeps;
 - its best time is over SLOWER times the older one's, and over LEAST seconds more.
 
-A limit both miss says more about the machine: it is listed as a warning and fails nothing.
+The limits were set on a developer's machine, and GitHub's are slower. So a limit that both miss, or
+that a test new since the older version misses, says nothing about Archforge by itself: it is listed
+as a warning and fails nothing. A new test's limit is kept by whoever adds it, on their machine.
 """
 
 import json
@@ -73,17 +75,13 @@ def verdict(this, older):
     """What the runs say, each side a list of (passed, seconds): 'ok', 'warning' or 'fault', and why."""
     kept = any(passed for passed, _ in this)
     if not older:
-        return ("ok", "new since the older version") if kept else ("fault", "misses its limit, and the older version has no such test")
-    if not kept:
-        if any(passed for passed, _ in older):
-            return "fault", "misses a limit the older version keeps"
-        return "warning", "both versions miss the limit on this machine"
-    if not any(passed for passed, _ in older):
-        return "ok", "keeps a limit the older version misses"
-    now, then = (min(seconds for passed, seconds in side if passed) for side in (this, older))
+        return ("ok", "new since the older version") if kept else ("warning", "misses its limit on this machine, and the older version has no such test")
+    if kept != any(passed for passed, _ in older):
+        return ("ok", "keeps a limit the older version misses") if kept else ("fault", "misses a limit the older version keeps")
+    now, then = (min(seconds for passed, seconds in side if passed == kept) for side in (this, older))
     if now > SLOWER * then and now - then > LEAST:
         return "fault", f"takes {now / then:.1f} times as long as the older version"
-    return "ok", ""
+    return ("ok", "") if kept else ("warning", "both versions miss the limit on this machine")
 
 
 def main():

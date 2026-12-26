@@ -14,6 +14,7 @@ import subprocess
 from datetime import datetime
 
 EARLIER = 10  # Runs to compare with.
+FEWEST = 3  # Earlier times a job needs before one can be called unusual: its seeds change every night.
 OWN = "The time each job took"  # The job this runs in, which has no time yet.
 SLOWER, MINUTES = 1.5, 5  # Far longer: this many times the usual, and by at least this many minutes.
 
@@ -39,7 +40,7 @@ def table(now, before, gate):
         usual = [run[name][0] for run in before if name in run]
         middle = statistics.median(usual) if usual else None
         said = "failed" if how == "failure" else ""
-        if middle is not None and took > SLOWER * middle and took > middle + MINUTES:
+        if len(usual) >= FEWEST and took > SLOWER * middle and took > middle + MINUTES:
             said = f"{said}, far longer than usual".removeprefix(", ")
             warnings.append(f"{name} took {took:.0f} minutes, usually {middle:.0f}")
         rows.append(f"| {name} | {took:.1f} | {'' if middle is None else f'{middle:.1f}'} | {said} |")
