@@ -40,7 +40,9 @@ group in the Diagrams explorer. The diagram holds notes; it shows no element of 
   paths of one kind read the same, the holders that are of different kinds say theirs: "Rooms (Class)"
   beside "Rooms (Package)". Association classes without a name between classes of the same names say
   which classes, "Services::Desk → Shop::Loan", and two between the same classes are numbered in the
-  order of Models, "Desk → Loan (1)" and "Desk → Loan (2)".
+  order of Models, "Desk → Loan (1)" and "Desk → Loan (2)". So is one that would then read like another
+  row: beside a class whose name is "Rooms (Class)", with a class Chair in it, the class Chair in the class
+  Rooms reads "Rooms (Class) › Chair (1)".
 - UC-10: typing in the open list narrows it, each word looked for in the path and the kind as the row
   shows them, so `library shop` and a pasted "Library › Shop" find that row; the project's name alone
   finds the project's row alone. Text composed by an input method, as for Japanese and Chinese,
@@ -74,7 +76,8 @@ group in the Diagrams explorer. The diagram holds notes; it shows no element of 
   and Properties refuse it with the same reason. A note's link makes no difference to them.
 - UC-16: a question longer than the window scrolls, by the wheel and by Page Up and Page Down, with its
   title and its buttons in sight. Every question starts at its first line, wherever the last one was left,
-  and so does one that is asked again because it says something else by now.
+  and so does one that is asked again because the removal does something else by now, though it may read
+  the same: something more in a package moves up with the rest of it.
 
 ## How to get to it (user POV)
 

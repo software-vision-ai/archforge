@@ -34,6 +34,9 @@ pub struct Taken {
     pub passed: BTreeMap<Obj, Obj>,
     /// The diagrams that stay and belong to another element than before, with that element.
     pub diagrams: Vec<(Obj, Obj)>,
+    /// What stays, where it was, and names something that goes no more, with that: a constraint that
+    /// constrained it, or a generalization set it was in.
+    pub loses: Vec<(Obj, Obj)>,
 }
 
 impl Taken {
@@ -43,7 +46,7 @@ impl Taken {
         let mut seen = BTreeSet::new();
         let objs: Vec<Obj> = objs.iter().copied().filter(|o| seen.insert(*o)).collect();
         let ids: Vec<String> = objs.iter().filter_map(|o| session.doc().uuid(*o).ok()).map(|u| u.to_string()).collect();
-        let (gone, held, belong) = session.trial("element.remove", &json!({ "ids": ids }), |after, delta| {
+        let (gone, held, belong, loses) = session.trial("element.remove", &json!({ "ids": ids }), |after, delta| {
             let ops = delta.map(|d| d.0.as_slice()).unwrap_or_default();
             let destroyed = ops.iter().filter_map(|op| if let Op::Destroy { obj, .. } = op { Some(*obj) } else { None });
             let gone: BTreeSet<Obj> = destroyed.filter(|o| !after.is_alive(*o)).collect();
@@ -60,7 +63,14 @@ impl Taken {
                 _ => None,
             });
             let belong: Vec<(Obj, Obj)> = set.filter_map(|d| Some((d, belongs_to(after, d)?))).collect();
-            (gone, held, belong)
+            let taken_out = ops.iter().filter_map(|op| match op {
+                Op::Remove { obj, prop, value, .. } | Op::Set { obj, prop, old: value, .. } if !holds(*prop) && *prop != diagram::ELEMENT => {
+                    Some((*obj, value.as_ref()?))
+                }
+                _ => None,
+            });
+            let loses: Vec<(Obj, Obj)> = taken_out.filter(|(o, lost)| after.is_alive(*o) && gone.contains(lost)).collect();
+            (gone, held, belong, loses)
         })?;
         let store = session.doc();
         let handed = held.into_iter().filter(|(o, to)| holder(store, *o).is_some_and(|was| was != *to));
@@ -68,7 +78,7 @@ impl Taken {
         let passed = passed.into_iter().collect();
         let mut seen = BTreeSet::new();
         let diagrams = belong.into_iter().filter(|(d, to)| belongs_to(store, *d) != Some(*to) && seen.insert(*d)).collect();
-        Ok(Taken { objs, gone, moved, passed, diagrams })
+        Ok(Taken { objs, gone, moved, passed, diagrams, loses })
     }
 
     /// What goes besides the elements removed, in the order it was made.
@@ -111,8 +121,9 @@ pub struct Delete {
     /// line's bends, which each new route makes anew, its labels, and the style of a line, a card or a
     /// diagram, which come and go as they are set and cleared.
     pub gone: BTreeSet<Uuid>,
-    /// The elements that take what is handed up, which may be called the same too.
-    pub takers: BTreeSet<Uuid>,
+    /// Everything that stays and is changed, however little of it is said too: what is handed up, the
+    /// diagrams among it, with what takes it, and what names something that goes, with that.
+    pub changed: BTreeSet<(Uuid, Uuid)>,
     /// What one element is called ([`label`]); of several, how many there are.
     pub name: String,
     /// What goes with them, as their notation counts and words it, one finished sentence each, in the
@@ -164,12 +175,13 @@ impl Delete {
             own.unwrap_or_else(|| crate::panels::refusal(uis, &e))
         })?;
         let objs = taken.objs.as_slice();
+        let changed = taken.moved.iter().chain(&taken.diagrams).chain(&taken.loses);
         let drawing =
             |o: &Obj| store.class_of(*o).is_ok_and(|c| [archforge_diagram::POINT, archforge_diagram::LABEL, archforge_diagram::STYLE].contains(&c));
         Ok(Delete {
             ids: objs.iter().filter_map(|o| store.uuid(*o).ok()).collect(),
             gone: taken.gone.iter().filter(|o| !drawing(o)).filter_map(|o| store.uuid(*o).ok()).collect(),
-            takers: taken.moved.iter().chain(&taken.diagrams).filter_map(|(_, to)| store.uuid(*to).ok()).collect(),
+            changed: changed.filter_map(|(o, by)| Some((store.uuid(*o).ok()?, store.uuid(*by).ok()?))).collect(),
             name: match objs {
                 // An unnamed line's element by its ends (AR-216).
                 [one] => label(uis, store, *one),

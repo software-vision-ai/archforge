@@ -43,10 +43,14 @@ impl MenuFilter {
     /// takes the place of that, as in a text field.
     fn read(&mut self, e: &Event) -> bool {
         // Some systems say that nothing is composed as the input method goes on, and that a composition
-        // ended with a line break; neither types anything.
-        let says_nothing = |t: &str| (t.is_empty() && self.composing == 0) || matches!(t, "\n" | "\r");
+        // ended with a line break; neither types anything, and what was being composed goes.
+        let nothing = |t: &str| t.chars().all(|c| matches!(c, '\n' | '\r'));
         match e {
-            Event::Ime(ImeEvent::Preedit { text, .. } | ImeEvent::Commit(text)) if says_nothing(text) => return false,
+            Event::Text(text) | Event::Ime(ImeEvent::Preedit { text, .. } | ImeEvent::Commit(text)) if nothing(text) => {
+                let composed = self.composing > 0;
+                self.put("");
+                return composed;
+            }
             Event::Ime(ImeEvent::Preedit { text, .. }) => self.composing = self.put(text),
             Event::Text(text) | Event::Paste(text) | Event::Ime(ImeEvent::Commit(text)) => {
                 self.put(text);
@@ -152,7 +156,13 @@ mod tests {
         assert_eq!(reads(&[text("a"), composing("つく"), text("b"), composed("机")]), "ab机");
         let rest = Event::Ime(ImeEvent::DeleteSurrounding { before_chars: 2, after_chars: 1 });
         assert_eq!(reads(&[text("abc"), composing("つ"), rest]), "aつ");
-        assert_eq!(after(&[composing(""), composed(""), composed("\n")]), (String::new(), vec![false; 3]), "nothing is typed");
+        let nothing = [composing(""), composed(""), composed("\n"), composing("\r\n"), text("\n"), text("")];
+        assert_eq!(after(&nothing), (String::new(), vec![false; 6]), "nothing is typed");
+        for ends in nothing {
+            let events = [text("a"), composing("つく"), ends, text("b")];
+            assert_eq!(after(&events[..3]), ("a".into(), vec![true; 3]), "ended by {:?}", events[2]);
+            assert_eq!(reads(&events), "ab", "ended by {:?}", events[2]);
+        }
     }
 
     #[test]

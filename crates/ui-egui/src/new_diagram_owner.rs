@@ -8,10 +8,12 @@
 //! and typing narrows the rows, by whatever a row shows. The field says the name and the word, and the
 //! path only where another element of that kind has that name too. Every other kind lists names alone.
 
-use std::collections::{HashMap, HashSet};
+use std::borrow::Cow;
+use std::collections::hash_map::Entry;
+use std::collections::{BTreeMap, HashMap};
 
 use archforge_engine::Revision;
-use archforge_mof::{Obj, Store, Uuid};
+use archforge_mof::{Obj, Store, Uuid, name_key};
 use archforge_shell_api::menu_filter::MenuFilter;
 use archforge_shell_api::panels::{Filtered, Headed, MenuKept, PATH_SEP, State, menu_held_cx, menu_reach};
 use archforge_shell_api::search::starts;
@@ -50,10 +52,10 @@ struct Face {
     icon: &'static Icon,
     /// The place of its kind's word.
     word: usize,
-    /// Whether another element of its kind has its name too.
+    /// Whether another element of its kind is called the same, by its name or by what its row calls it.
     alike: bool,
-    /// What its path calls those holding it by their kind too, by their places, where that alone tells two
-    /// whole paths apart; and itself by a number, where nothing does.
+    /// What its path calls those holding it by their kind too, by their places, where another whole path
+    /// reads the same without; and itself by a number, where its row reads like another one still.
     told: Vec<(usize, String)>,
 }
 
@@ -146,6 +148,11 @@ fn step_of(steps: &mut Vec<Step>, places: &mut HashMap<Obj, usize>, uis: &[&'sta
     up
 }
 
+/// `name` with what tells it apart, a kind's word or a number: `Rooms (Class)`.
+fn told_name(name: &str, by: &str) -> String {
+    fmt(&tr("{name} ({kind})"), &[("name", name), ("kind", by)])
+}
+
 impl Offered {
     /// Reads the elements a diagram of `kind` may be of, called as the notations `uis` call them.
     fn read(uis: &[&'static dyn NotationUi], store: &Store, kind: &dyn DiagramKind) -> Offered {
@@ -175,8 +182,9 @@ impl Offered {
         }
         if let Some(face) = kind.owner_face() {
             read.name_unnamed_in_full(uis, store);
-            read.find_names_alike();
-            read.tell_holders_apart(|o| face(store, o).word);
+            let keys: Vec<String> = read.steps.iter().map(|step| name_key(&step.name)).collect();
+            read.tell_rows_apart(&keys, |o| face(store, o).word);
+            read.find_names_alike(&keys);
         }
         read
     }
@@ -207,44 +215,48 @@ impl Offered {
         }
     }
 
-    /// Finds the elements whose name another one of their kind has too.
-    fn find_names_alike(&mut self) {
-        let steps = &self.steps;
-        let key = |o: &Offer| Some((archforge_mof::name_key(&steps.get(o.step)?.name), o.face.as_ref()?.word));
-        let keys: Vec<_> = self.offers.iter().map(key).collect();
+    /// Finds the elements that another one of their kind is called the same as, by its name or by what its row
+    /// calls it. `keys` are the names of the steps as names are compared.
+    fn find_names_alike(&mut self, keys: &[String]) {
+        let called = |offer: &Offer| {
+            let word = offer.face.as_ref()?.word;
+            let told = offer.face.iter().flat_map(|face| &face.told).find(|(step, _)| *step == offer.step);
+            Some([Some((Cow::from(keys.get(offer.step)?), word)), told.map(|(_, said)| (Cow::from(name_key(said)), word))])
+        };
+        let called: Vec<_> = self.offers.iter().map(|offer| called(offer).unwrap_or_default()).collect();
         let mut same: HashMap<_, usize> = HashMap::new();
-        for key in keys.iter().flatten() {
-            *same.entry(key).or_default() += 1;
+        for name in called.iter().flatten().flatten() {
+            *same.entry(name).or_default() += 1;
         }
-        for (offer, key) in self.offers.iter_mut().zip(&keys) {
-            if let (Some(face), Some(key)) = (&mut offer.face, key) {
-                face.alike = same.get(key).is_some_and(|n| *n > 1);
+        for (offer, called) in self.offers.iter_mut().zip(&called) {
+            if let Some(face) = &mut offer.face {
+                face.alike = called.iter().flatten().any(|name| same.get(name).is_some_and(|n| *n > 1));
             }
         }
     }
 
-    /// Has two paths that read alike, of elements of one kind, say the kind of their holders where those
-    /// are of different kinds, as `kind_of` says it: a package and a class `Rooms` side by side, each
-    /// with a class `Chair`. Those still alike are numbered, in the order of Models: two association
-    /// classes without a name between the same classes. A number that would call one what an element is
-    /// called already is passed over.
-    fn tell_holders_apart(&mut self, kind_of: impl Fn(Obj) -> String) {
-        // For each step the first one whose whole path reads the same.
-        let mut first: Vec<usize> = Vec::with_capacity(self.steps.len());
-        let mut read: HashMap<(Option<usize>, &str), usize> = HashMap::new();
-        for (i, step) in self.steps.iter().enumerate() {
-            let up = step.up.and_then(|up| first.get(up)).copied();
-            first.push(*read.entry((up, &step.name)).or_insert(i));
+    /// Has each row say what no other one says, its path and its kind's word taken as a person reads them.
+    /// Where the paths of elements of one kind read alike, their holders say their kind if those are of
+    /// different kinds, as `kind_of` says it: a package and a class `Rooms` side by side, each with a class
+    /// `Chair`. What a row then says is held against all the others: one that reads like another still, as two
+    /// association classes without a name between the same classes do, or one whose holder's name and kind
+    /// are together another's name, is numbered, in the order of Models, past every number that another row
+    /// says already. An element called by its names alone keeps them. `keys` are the names of the steps as
+    /// names are compared.
+    fn tell_rows_apart(&mut self, keys: &[String], kind_of: impl Fn(Obj) -> String) {
+        let mut reads: Vec<String> = Vec::with_capacity(self.steps.len());
+        for (step, key) in self.steps.iter().zip(keys) {
+            let up = step.up.and_then(|up| reads.get(up));
+            reads.push(up.map_or_else(|| key.clone(), |up| [up, key.as_str()].join(PATH_SEP)));
         }
-        let twice: HashSet<usize> = first.iter().enumerate().filter(|(i, first)| i != *first).map(|(_, first)| *first).collect();
-        let mut alike: HashMap<(usize, usize), Vec<usize>> = HashMap::new();
+        let mut alike: HashMap<(&str, usize), Vec<usize>> = HashMap::new();
         for (i, offer) in self.offers.iter().enumerate() {
-            if let (Some(reads), Some(face)) = (first.get(offer.step).filter(|f| twice.contains(f)), &offer.face) {
-                alike.entry((*reads, face.word)).or_default().push(i);
+            if let (Some(reads), Some(face)) = (reads.get(offer.step), &offer.face) {
+                alike.entry((reads, face.word)).or_default().push(i);
             }
         }
-        let mut told: Vec<(usize, Vec<(usize, String)>)> = Vec::new();
-        let mut called: Option<HashSet<String>> = None;
+        // What the paths of those that read alike say more than the names, by the place of each among those offered.
+        let mut told: BTreeMap<usize, Vec<(usize, String)>> = BTreeMap::new();
         for same in alike.into_values().filter(|same| same.len() > 1) {
             let paths: Vec<Vec<(usize, &Step, String)>> = (same.iter().filter_map(|i| self.offers.get(*i)))
                 .map(|offer| self.path_up(offer).map(|(i, step)| (i, step, kind_of(step.of))).collect())
@@ -254,26 +266,46 @@ impl Offered {
             let differ: Vec<bool> = (one.iter().enumerate())
                 .map(|(at, (.., kind))| paths.iter().any(|path| path.get(at).is_some_and(|(.., theirs)| theirs != kind)))
                 .collect();
-            let mut read: HashMap<String, Vec<usize>> = HashMap::new();
-            for (i, path) in same.iter().zip(&paths) {
-                let holders = path.iter().enumerate().filter(|(at, _)| differ.get(*at).copied().unwrap_or_default());
-                let said = |(_, (step, of, kind)): (usize, &(usize, &Step, String))| {
-                    (*step, fmt(&tr("{name} ({kind})"), &[("name", of.name.as_str()), ("kind", kind)]))
-                };
-                let holders: Vec<(usize, String)> = holders.map(said).collect();
-                read.entry(holders.iter().map(|(_, said)| said.as_str()).collect::<Vec<_>>().join(PATH_SEP)).or_default().push(told.len());
-                told.push((*i, holders));
+            for (i, path) in same.into_iter().zip(&paths) {
+                let holders = path.iter().zip(&differ).filter(|(_, differ)| **differ);
+                told.insert(i, holders.map(|((step, of, kind), _)| (*step, told_name(&of.name, kind))).collect());
             }
-            for alike in read.into_values().filter(|alike| alike.len() > 1) {
-                let called = called.get_or_insert_with(|| self.steps.iter().map(|step| archforge_mof::name_key(&step.name)).collect());
-                let mut numbers = 1_u64..;
-                for at in alike {
-                    let Some((i, said)) = told.get_mut(at) else { continue };
-                    let Some((step, own)) = self.offers.get(*i).and_then(|o| Some((o.step, self.steps.get(o.step)?))) else { continue };
-                    let mut numbered =
-                        numbers.by_ref().map(|n| fmt(&tr("{name} ({kind})"), &[("name", own.name.as_str()), ("kind", &n.to_string())]));
-                    said.extend(numbered.find(|name| !called.contains(&archforge_mof::name_key(name))).map(|name| (step, name)));
+        }
+        if told.is_empty() {
+            return;
+        }
+        // The path of `offer` as it reads with `added` in it.
+        let read_with = |offer: &Offer, added: &[(usize, String)]| {
+            let name = |i: usize| match added.iter().find(|(step, _)| *step == i) {
+                Some((_, said)) => Cow::from(name_key(said)),
+                None => Cow::from(keys.get(i).map_or("", String::as_str)),
+            };
+            let mut path: Vec<Cow<str>> = self.path_up(offer).map(|(i, _)| name(i)).collect();
+            path.reverse();
+            path.join(PATH_SEP)
+        };
+        // What every row says, each with how many say it and the first number not tried for it yet.
+        let mut said: HashMap<(Cow<str>, usize), (usize, u64)> = HashMap::new();
+        for (i, offer) in self.offers.iter().enumerate() {
+            let read = told.get(&i).map(|added| Cow::from(read_with(offer, added)));
+            if let (Some(read), Some(face)) = (read.or_else(|| reads.get(offer.step).map(Cow::from)), &offer.face) {
+                said.entry((read, face.word)).or_insert((0, 1)).0 += 1;
+            }
+        }
+        for (i, added) in &mut told {
+            let Some((offer, face)) = self.offers.get(*i).and_then(|offer| Some((offer, offer.face.as_ref()?))) else { continue };
+            let read = (Cow::from(read_with(offer, added)), face.word);
+            let Some((_, first)) = said.get(&read).copied().filter(|(rows, _)| *rows > 1) else { continue };
+            let name = self.steps.get(offer.step).map_or("", |step| step.name.as_str());
+            for n in first.. {
+                added.push((offer.step, told_name(name, &n.to_string())));
+                let numbered = (Cow::from(read_with(offer, added)), face.word);
+                if let Entry::Vacant(free) = said.entry(numbered) {
+                    free.insert((1, 1));
+                    said.entry(read).and_modify(|(_, next)| *next = n.saturating_add(1));
+                    break;
                 }
+                added.pop();
             }
         }
         for (i, told) in told {

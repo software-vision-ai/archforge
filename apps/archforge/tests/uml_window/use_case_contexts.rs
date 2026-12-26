@@ -1057,6 +1057,53 @@ fn a_number_that_is_a_name_already_is_passed_over() {
     }
 }
 
+/// What is added to tell rows apart is never what another row says already. A package and a class `Rooms`,
+/// and a class that has `Rooms (Class)` for its name, each hold a class `Chair`: the one in the class `Rooms`
+/// is numbered, past a number that is a name there already, and so are two whose paths read alike because a
+/// name has the sign between names in it. The field says the path of one called by a number, and of
+/// one that has that for its name.
+#[test]
+fn what_tells_a_row_apart_is_no_other_rows_text() {
+    let (mut h, made) = library(ThemeKind::Light, SIZE);
+    let class = |h: &mut Harness<'static, Shell>, package: &str, name: &str| run(h, "uml.class.add", json!({ "package": package, "name": name }));
+    let nested =
+        |h: &mut Harness<'static, Shell>, owner: &str, name: &str| run(h, "uml.nested.add", json!({ "owner": owner, "kind": "class", "name": name }));
+    let hall = class(&mut h, &made["Services"], "Rooms");
+    let called = class(&mut h, &made["Services"], "Rooms (Class)");
+    let in_package = class(&mut h, &made["Rooms"], "Chair");
+    let [in_class, in_called] = [&hall, &called].map(|owner| nested(&mut h, owner, "Chair"));
+    let first = nested(&mut h, &called, "chair (1)");
+    let elsewhere = class(&mut h, &made["Shop"], "Chair (2)");
+    let bench = class(&mut h, &made["Rooms"], "Bench");
+    let joined = run(&mut h, "uml.package.add", json!({ "name": "Services › Rooms" }));
+    let in_joined = class(&mut h, &joined, "Bench");
+    select(&mut h, &[]);
+    to_details(&mut h);
+    press(&mut h, OF);
+    let rows = said(&h);
+    let once: std::collections::BTreeSet<String> = rows.iter().map(|row| row.to_lowercase()).collect();
+    assert_eq!(once.len(), rows.len(), "{rows:?}");
+    let path = "Commerce platform › Services › Rooms";
+    for (row, shown, of) in [
+        (format!("{path} (Package) › Chair · Class"), format!("Chair · Class · {path} (Package)"), &in_package),
+        (format!("{path} (Class) › Chair (2) · Class"), format!("Chair (2) · Class · {path} (Class)"), &in_class),
+        (format!("{path} (Class) › Chair · Class"), format!("Chair · Class · {path} (Class)"), &in_called),
+        (format!("{path} (Class) › chair (1) · Class"), "chair (1) · Class".into(), &first),
+        ("Commerce platform › Shop › Chair (2) · Class".into(), "Chair (2) · Class · Commerce platform › Shop".into(), &elsewhere),
+        (format!("{path} › Bench (1) · Class"), format!("Bench (1) · Class · {path}"), &bench),
+        (format!("{path} › Bench (2) · Class"), format!("Bench (2) · Class · {path}"), &in_joined),
+    ] {
+        // Found by what it says.
+        h.event(Event::Paste(row.clone()));
+        h.run();
+        let (id, _) = owner_rows(&h).into_iter().find(|(_, said)| *said == row).unwrap_or_else(|| panic!("{row} in {:?} of {rows:?}", said(&h)));
+        press(&mut h, &id);
+        assert_eq!(field(&h), shown);
+        assert_eq!(h.state().diagrams.new.as_ref().unwrap().owner.map(|of| of.to_string()).as_ref(), Some(of), "{row}");
+        press(&mut h, OF);
+    }
+}
+
 /// The open list of `h` reads what a text field reads, in the order it came, all of it in one frame: a
 /// letter taken back between two others, a paste, and what an input method composes, which is on for it
 /// and filters as it is composed. The list says what is typed. The test fonts hold no Japanese or Chinese

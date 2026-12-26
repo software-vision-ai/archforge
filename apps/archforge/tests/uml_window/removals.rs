@@ -413,20 +413,37 @@ fn a_question_nothing_changed_in_is_asked_once() {
 
 /// What goes is told by what it is and not by how it reads. Where an agent puts another diagram of the same
 /// name in the place of the one that goes, or moves a package into another one of the name of the one that
-/// was to take what it holds, Delete asks again, in the same words, before it removes anything. A line
-/// that is only drawn another way has nothing asked again.
+/// was to take what it holds, Delete asks again, in the same words, before it removes anything. So it does
+/// where more or something else is handed up to the same package, where two packages of one name take
+/// what the other one was to, and where a set that stays loses a line. A line that is only drawn another
+/// way has nothing asked again.
 #[test]
 fn a_question_that_reads_the_same_of_something_else_is_asked_again() {
-    for (asked, change, again) in [("Top", "its diagram", true), ("Rack", "its package", true), ("Top", "its line's way", false)] {
+    for (asked, change, again) in [
+        ("Top", "its diagram", true),
+        ("Rack", "its package", true),
+        ("Rack", "a class more in it", true),
+        ("Rack", "its own diagram", true),
+        ("Rack and Attic", "the package of each", true),
+        ("Below", "a set of its line", true),
+        ("Top", "its line's way", false),
+    ] {
         let (mut h, made, cards) = drawn_library();
         let goals = json!({ "kind": u::USE_CASE_DIAGRAM, "element": made["Top"], "name": "Goals" });
         let first = run(&mut h, "diagram.add", goals.clone());
         let rack = run(&mut h, "uml.package.add", json!({ "name": "Rack", "parent": made["Shop"] }));
         let shelf = run(&mut h, "uml.class.add", json!({ "package": rack, "name": "Shelf" }));
         run(&mut h, "uml.dependency.add", json!({ "client": rack, "supplier": made["Desk"] }));
-        let of = if asked == "Top" { &made["Top"] } else { &rack };
+        let plan = json!({ "kind": u::USE_CASE_DIAGRAM, "element": rack, "name": "Plan" });
+        let planned = run(&mut h, "diagram.add", plan.clone());
+        let shop = run(&mut h, "uml.package.add", json!({ "name": "Shop", "parent": made["Services"] }));
+        let attic = run(&mut h, "uml.package.add", json!({ "name": "Attic", "parent": shop }));
+        run(&mut h, "uml.class.add", json!({ "package": attic, "name": "Box" }));
+        let other = run(&mut h, "uml.generalization.add", json!({ "specific": made["Loan"], "general": made["Top"] }));
+        let of = made.get(asked).unwrap_or(&rack);
+        let all: Vec<Uuid> = [of, &attic][..if asked.contains("Attic") { 2 } else { 1 }].iter().map(|id| Uuid::parse(id).unwrap()).collect();
         archforge_ui_egui::testing::cx(h.state_mut(), |cx| {
-            archforge_shell_api::editing::ask_delete_of(cx, Vec::new(), &[Uuid::parse(of).unwrap()]);
+            archforge_shell_api::editing::ask_delete_of(cx, Vec::new(), &all);
         });
         h.run();
         let said = question(&h);
@@ -436,8 +453,25 @@ fn a_question_that_reads_the_same_of_something_else_is_asked_again() {
                 Some(run(&mut h, "diagram.add", goals))
             }
             "its package" => {
-                let shop = run(&mut h, "uml.package.add", json!({ "name": "Shop", "parent": made["Services"] }));
                 run(&mut h, "uml.package.move", json!({ "package": rack, "to": shop }));
+                None
+            }
+            "a class more in it" => {
+                run(&mut h, "uml.class.add", json!({ "package": rack, "name": "Till" }));
+                None
+            }
+            "its own diagram" => {
+                run(&mut h, "diagram.remove", json!({ "diagram": planned }));
+                run(&mut h, "diagram.add", plan);
+                None
+            }
+            "the package of each" => {
+                run(&mut h, "uml.package.move", json!({ "package": rack, "to": shop }));
+                run(&mut h, "uml.package.move", json!({ "package": attic, "to": made["Shop"] }));
+                None
+            }
+            "a set of its line" => {
+                run(&mut h, "uml.generalization-set.add", json!({ "generalizations": [made["line"], other], "name": "method" }));
                 None
             }
             _ => {
