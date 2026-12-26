@@ -1019,7 +1019,7 @@ pub(crate) fn set_place(routes: &[Vec<Pos2>], nth: usize, size: Vec2, placed: Op
     (line.iter().all(|p| p.is_finite()) && label.is_finite()).then_some(SetPlace { line, label })
 }
 
-/// The generalization sets of the diagram's lines (AR-129): for each set with a member line here,
+/// The generalization sets of the diagram's lines (AR-129): for each set with a member line drawn here,
 /// a dashed line across its members' lines and its label, `name {complete, disjoint}`, beside it,
 /// worked out from the model each frame; muted, the accent while the set is selected. A label moved
 /// on this diagram sits where its node holds it. Gives the labels drawn, for the next frame's press,
@@ -1034,6 +1034,9 @@ pub(crate) fn draw_sets(
     let mut by_set: std::collections::BTreeMap<Obj, Vec<Obj>> = std::collections::BTreeMap::new();
     for e in refs(store, d.diagram, archforge_diagram::diagram::EDGE) {
         let Some(g) = element_of(store, e, archforge_diagram::edge::ELEMENT).filter(|g| sets::is_generalization(store, *g)) else { continue };
+        if !archforge_shell_api::editing::draws_line(store, d.notations, d.diagram, e) {
+            continue;
+        }
         for s in sets::sets_of(store, g) {
             by_set.entry(s).or_default().push(e);
         }

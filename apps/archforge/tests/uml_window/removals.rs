@@ -260,6 +260,38 @@ fn a_line_that_is_not_drawn_is_not_acted_on() {
     }
 }
 
+/// The label of a generalization set stands by the lines the canvas draws, as Delete acts on those: a set whose
+/// only line there is not drawn has none, and one with a drawn line too has its label by that one, where it has
+/// it with the line alone.
+#[test]
+fn a_set_has_its_label_by_the_lines_that_are_drawn() {
+    let label = |h: &Harness<'static, Shell>, set: &str| {
+        let id = format!("workspace.canvas.generalizationSet.{set}");
+        ids(h).contains(&id).then(|| rect_of(h, &id))
+    };
+    let of = |h: &mut Harness<'static, Shell>, lines: &[&String]| {
+        let set = run(h, "uml.generalization-set.add", json!({ "generalizations": lines, "name": "method" }));
+        h.run();
+        set
+    };
+    for stray in [true, false] {
+        let (mut h, made, ..) = with_a_line_twice(stray);
+        let set = of(&mut h, &[&made["other"]]);
+        assert_eq!(label(&h, &set).is_some(), !stray, "stray: {stray}, its only line");
+        select(&mut h, &[&set]);
+        h.state_mut().canvas.focused = true;
+        key(&mut h, Key::Delete, Modifiers::NONE);
+        assert_eq!([&set, &made["other"]].map(|id| there(&h, id)), [stray, true], "stray: {stray}, Delete on the set");
+    }
+    let [with_the_stray, alone] = [true, false].map(|both| {
+        let (mut h, made, ..) = with_a_line_twice(true);
+        let lines = [&made["line"], &made["other"]];
+        let set = of(&mut h, if both { &lines } else { &lines[..1] });
+        label(&h, &set).expect("the line drawn has it")
+    });
+    assert_eq!(with_the_stray, alone);
+}
+
 /// A note's link to a line is drawn while that line is, and Delete takes it off then alone; a link that another
 /// diagram has to that line stays.
 #[test]

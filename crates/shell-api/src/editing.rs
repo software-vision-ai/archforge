@@ -150,7 +150,7 @@ pub fn stands_for(store: &Store, o: Obj) -> Obj {
 /// Whether diagram `d` draws its line `edge`: one of `d`, not kept without being drawn
 /// ([`ProjectView::line_hidden`]), between two boxes of `d` ([`archforge_diagram::drawable`]). A note's link
 /// may end at a line too, and is then drawn while that line is.
-fn draws_line(store: &Store, notations: &ProjectView, d: Obj, edge: Obj) -> bool {
+pub fn draws_line(store: &Store, notations: &ProjectView, d: Obj, edge: Obj) -> bool {
     let kept = |e: Obj| archforge_diagram::diagram_of(store, e) == Some(d) && !notations.line_hidden(store, e);
     let between_boxes = |e: Obj| kept(e) && archforge_diagram::drawable(store, e).is_some();
     let link_to_a_line = || {

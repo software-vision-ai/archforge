@@ -47,6 +47,17 @@ pub struct MenuOrdinals {
     pub twins: Vec<(String, String)>,
 }
 
+/// What the last frame began with, for the next to tell whether the row the keys reached still stands
+/// ([`State::begin_frame`]): the menu that was open, whether a row was reached, the control that held the
+/// keyboard and whether an arrow was pressed.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct LastFrame {
+    menu: Option<MenuId>,
+    reached: bool,
+    keys: Option<egui::Id>,
+    arrow: bool,
+}
+
 /// What the panels keep between frames: a name or description being typed, the open menu, the
 /// body's scroll and the last refusal. The notations' own editors are their own
 /// ([`crate::notation_ui::NotationState`]).
@@ -72,11 +83,15 @@ pub struct State {
     /// has room for scrolls within it.
     pub menu_scroll: Option<(String, f32)>,
     /// The row of the open menu the arrow keys have reached, by the menu's id: Enter picks it, in sight
-    /// or not.
+    /// or not. It ends with the menu, and as the keyboard goes to another control ([`State::begin_frame`]).
     pub menu_reached: Option<(String, usize)>,
     /// That row and its neighbours as last drawn, so the reach stays on its row when rows come or
     /// go, and an arrow with Enter in its frame runs only a row that was in sight.
     pub menu_reached_rows: Option<ReachedRows>,
+    /// Whether a menu's rows were drawn since the frame began, also those of a menu whose caller keeps
+    /// itself whether it is open.
+    pub menu_drawn: bool,
+    pub last_frame: LastFrame,
     /// The open menu's rows numbered among the rows of their text and note, made once per set of
     /// rows, so a row's toolkit id never hangs on how far the menu is scrolled.
     pub menu_ordinals: Option<MenuOrdinals>,
@@ -421,15 +436,45 @@ pub fn keys_at_start(ui: &egui::Ui) -> Option<egui::Id> {
 impl State {
     /// Notes, before anything of the frame is drawn, whether a menu is open, which takes Escape before
     /// an editor of the panels does ([`escape_gives_up`]). A menu that the last frame's Escape did not
-    /// close is drawn nowhere, as its editor went without it, and ends here.
-    pub fn begin_frame(&mut self) {
+    /// close is drawn nowhere, as its editor went without it, and ends here. So does the row the keys
+    /// reached in a menu that was shut since, however it was, or that the keyboard has left: Enter is
+    /// then for the control that has it, and picks nothing.
+    pub fn begin_frame(&mut self, ctx: &egui::Context) {
         if self.menu_unanswered.take().is_some_and(|menu| self.menu == Some(menu)) {
             self.menu = None;
         }
+        self.end_reach(ctx);
         self.menu_at_start = self.menu.is_some();
         self.escape_elsewhere = false;
         self.open_elsewhere = false;
     }
+
+    /// Ends the row the keys reached where its menu is shut or the keyboard is at another control, and
+    /// keeps what the next frame asks that by.
+    fn end_reach(&mut self, ctx: &egui::Context) {
+        use egui::Key::{ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Tab};
+        let last = self.last_frame;
+        let drawn = std::mem::take(&mut self.menu_drawn);
+        let shut = if last.menu.is_some() { self.menu != last.menu } else { self.menu.is_none() && last.reached && !drawn };
+        // An arrow is the open menu's, also where the toolkit walks the keyboard on with it, as it does
+        // from a button that opens one. Tab leaves.
+        let keys = ctx.memory(|m| m.focused());
+        let went = keys.filter(|_| keys != last.keys && !last.arrow);
+        let left = |(menu, _): &(String, usize)| went.is_some_and(|to| !of_menu(ctx, menu, to));
+        if shut || self.menu_reached.as_ref().is_some_and(left) {
+            (self.menu_reached, self.menu_reached_rows) = (None, None);
+        }
+        let arrow = ctx.input(|i| !i.key_pressed(Tab) && [ArrowDown, ArrowUp, ArrowLeft, ArrowRight].iter().any(|k| i.key_pressed(*k)));
+        self.last_frame = LastFrame { menu: self.menu, reached: self.menu_reached.is_some(), keys, arrow };
+    }
+}
+
+/// Whether `control` belongs to the open menu `id`: the control it hangs from, which has the menu's id, or
+/// one of its rows. Its Cancel is a control like any other.
+fn of_menu(ctx: &egui::Context, id: &str, control: egui::Id) -> bool {
+    let part = |part: &str| widgets::egui_id(&format!("{id}{part}"));
+    let within = || ctx.read_response(control).is_some_and(|r| r.layer_id.id == part(".layer"));
+    control == part("") || (control != part(".cancel") && within())
 }
 
 /// Whether Escape gives up the editor that drew its controls since `own`, what
@@ -1277,6 +1322,7 @@ fn noted_width(ui: &egui::Ui, p: &Palette, items: &[String], notes: &[String]) -
 /// closes.
 fn menu_body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, inside: &[Rect], r: Rect, id: &str, rows_of: MenuRows<'_>) -> Option<usize> {
     let MenuRows { items, icons, notes, notes_at, item_parts, note_parts, marks, keys, current, off } = rows_of;
+    cx.panels.menu_drawn = true;
     let paint = ui.painter();
     // Its rows scroll with the wheel over it, as far as the last.
     let most = (8.0 + items.len() as f32 * MENU_ROW - r.height()).max(0.0);

@@ -68,12 +68,17 @@ group in the Diagrams explorer. The diagram holds notes; it shows no element of 
   matter. Asking changes nothing: a list an agent reads page by page goes on after it.
 - UC-15: a key or a menu of a diagram acts on what is selected on that diagram. What an agent selected
   that only another diagram shows stays, and so does a generalization set whose label the diagram no longer
-  draws. Delete in the menu of a generalization's line takes the line also when a note, a note's link or a
+  draws: the label stands by the lines the diagram draws, and one with none there has no label. Delete in the menu of a generalization's line takes the line also when a note, a note's link or a
   slot's path is selected with it, and leaves these. Generalizations selected with a note form no set: the
   key, the menu and Properties refuse it with the same reason. A note's link makes no difference to them.
 - UC-16: a question longer than the window scrolls, by the wheel and by Page Up and Page Down, with its
   title and its buttons in sight. Every question starts at its first line, wherever the last one was left,
   and so does one that is asked again because it says something else by now.
+- UC-17: Enter picks a row of a list only while that list is open and has the keyboard. Once the list is
+  shut, by its field, a button or another tab, or Tab took the keyboard to another control, the row the
+  arrows reached is no longer marked, and Enter is for the control that has the keyboard: on the list's own
+  field it opens the list anew with no row marked, on Cancel in "Choose source diagram" it cancels. It is so
+  in every list of Properties, such as an object's Package or a class's Owner, and in the menus of Home.
 
 ## How to get to it (user POV)
 
@@ -178,6 +183,12 @@ package.
   wheel bring the last line up, and `workspace.explorer.delete.confirm` stays where it is. Cancel there
   and press Delete again: the question starts at its first line. Scroll down, give the class one more
   diagram with `$V exec diagram.add` and take Delete: the question is there again, from its first line.
+- A list shut or left (UC-17): select a class in a package, click its Owner
+  (`workspace.properties.class.owner`), press Down until another package is marked, and click Owner again:
+  the list closes. Press Tab until Owner has the keyboard, then Enter: the list opens with no row marked, and
+  `$V exec document.inspect '{}'` gives the revision it had before. Mark that row again, press Tab and then
+  Enter: the class stays where it is. Press Escape, open the list once more, mark the row and press Enter: the
+  class moves there.
 - A list read across a question (UC-14): `$V exec uml.object.findings '{"page_size":1}'` on a model with two
   findings or more gives a `next_cursor`. Ask before a deletion and cancel: the cursor still gives the next
   page.

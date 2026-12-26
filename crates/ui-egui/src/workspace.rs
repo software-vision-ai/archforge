@@ -136,7 +136,6 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
         // While a dialog is up, one drawn below or over the whole window, what is behind it takes no
         // keys: its editors, tree and canvas read keys directly, so Escape for New diagram would drop
         // a draft in Properties too (AR-1018). They are given back for the dialogs.
-        shell.panels.begin_frame();
         let open = crate::editing::open_before_properties(shell);
         shell.panels.open_elsewhere = open > 0 || shell.explorer.rename.is_some();
         let mut held = if crate::actions::free(shell) { Vec::new() } else { crate::hold_keys(ui.ctx()) };

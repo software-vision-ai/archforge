@@ -183,6 +183,31 @@ fn no_key_reaches_a_control_behind_the_open_list() {
     }
 }
 
+/// Opened by a screen reader's click while the name has the keyboard, the list keeps the row it opens at, the
+/// one chosen, as its field takes the keyboard over: the arrows go on from there, and Enter picks.
+#[test]
+fn a_list_opened_by_a_screen_reader_keeps_its_row() {
+    for kind in kinds() {
+        let mut h = details(kind);
+        let chosen = |h: &Harness<'static, Shell>| h.state().diagrams.new.as_ref().and_then(|edit| edit.owner);
+        let before = chosen(&h);
+        press(&mut h, NAME);
+        assert_eq!(keyboard(&h).as_deref(), Some(NAME), "{kind}");
+        let (action, target_tree) = (egui::accesskit::Action::Click, egui::accesskit::TreeId::ROOT);
+        let target_node = archforge_ui_egui::widgets::egui_id(OF).accesskit_id();
+        h.input_mut().events.push(Event::AccessKitActionRequest(egui::accesskit::ActionRequest { action, target_tree, target_node, data: None }));
+        h.step();
+        let opened = reached(&h);
+        assert!(opened.is_some(), "{kind}: open at the row chosen");
+        h.run();
+        assert_eq!((reached(&h), keyboard(&h).as_deref()), (opened, Some(OF)), "{kind}");
+        key(&mut h, Key::ArrowDown, Modifiers::NONE);
+        assert_eq!(reached(&h), opened.map(|row| row + 1), "{kind}: the arrows go on from it");
+        key(&mut h, Key::Enter, Modifiers::NONE);
+        assert_ne!(chosen(&h), before, "{kind}: Enter picks the row reached");
+    }
+}
+
 /// A refusal and the ring around the name go as soon as the name is corrected, whichever the refusal
 /// is, and stay while it is not: a space typed into an empty name names nothing.
 #[test]
