@@ -20,7 +20,7 @@ use egui::Rect;
 
 use crate::home_search::{Typed, fold};
 use crate::i18n::{fmt, language, tr};
-use crate::kinds::DiagramKind;
+use crate::kinds::{DiagramKind, Home};
 use crate::notation_ui::NotationUi;
 use crate::ux::{self, Icon, Palette, icons, types};
 use crate::widgets::{egui_id, row_name};
@@ -59,6 +59,8 @@ struct Face {
 
 /// What the row for a new one is known by, where an element's is known by its id.
 const NEW: &str = "new";
+/// And the row for the kind's home, whether it is still to be made or an element by now ([`Home`]).
+const HOME: &str = "home";
 
 /// The rows the filter leaves: each its element's place among those offered, none for a new one, with
 /// what the menu knows it by ([`Filtered::ids`]) and shows of it.
@@ -84,6 +86,8 @@ struct Offered {
     folded: Vec<Folded>,
     /// The words for a new one.
     new: String,
+    /// The kind's home: the new one while it is still to be made.
+    home: Option<Home>,
     /// Whether the kind tells its elements apart, and so its list is typed into.
     told_apart: bool,
 }
@@ -145,7 +149,8 @@ fn step_of(steps: &mut Vec<Step>, places: &mut HashMap<Obj, usize>, uis: &[&'sta
 impl Offered {
     /// Reads the elements a diagram of `kind` may be of, called as the notations `uis` call them.
     fn read(uis: &[&'static dyn NotationUi], store: &Store, kind: &dyn DiagramKind) -> Offered {
-        let mut read = Offered { new: kind.new_owner_in(store), told_apart: kind.owner_face().is_some(), ..Offered::default() };
+        let mut read =
+            Offered { new: kind.new_owner_in(store), home: kind.home(store), told_apart: kind.owner_face().is_some(), ..Offered::default() };
         let (mut places, mut words) = (HashMap::new(), HashMap::new());
         for o in kind.owners(store) {
             let Ok(id) = store.uuid(o) else { continue };
@@ -298,6 +303,16 @@ impl Offered {
         told.map(|(_, said)| said).or_else(|| self.steps.get(step).map(|step| &step.name)).map_or("", String::as_str)
     }
 
+    /// What the row of `offer`, none for a new one, is known by, whatever it says and wherever it stands.
+    fn known_by(&self, offer: Option<&Offer>) -> String {
+        match (offer, self.home) {
+            (None, Some(Home::ToMake)) => HOME.into(),
+            (None, _) => NEW.into(),
+            (Some(o), Some(Home::Made(home))) if self.steps.get(o.step).is_some_and(|step| step.of == home) => HOME.into(),
+            (Some(o), _) => o.id.to_string(),
+        }
+    }
+
     fn word(&self, face: &Face) -> &str {
         self.words.get(face.word).map_or("", String::as_str)
     }
@@ -368,7 +383,7 @@ impl Owners {
         for offer in of.iter().map(|i| i.and_then(|i| self.offered.offers.get(i))) {
             let face = offer.and_then(|o| o.face.as_ref());
             let parts = offer.filter(|_| face.is_some()).map(|o| self.offered.path(o)).unwrap_or_default();
-            rows.ids.push(offer.map_or_else(|| NEW.to_string(), |o| o.id.to_string()));
+            rows.ids.push(self.offered.known_by(offer));
             rows.items.push(if parts.is_empty() {
                 offer.map_or(self.offered.new.as_str(), |o| self.offered.name(o, o.step)).to_string()
             } else {

@@ -182,7 +182,7 @@ fn the_diagram_deleted_while_open_closes_the_dialog_with_a_notice() {
         let mut state = crate::diagrams::State { notice: None, ..h.state().diagrams.clone() };
         let at = token(&h);
         agent(&mut h, "diagram.remove", json!({ "diagram": details.to_string(), "replacement_diagram": notes.to_string(), "expected_revision": at }));
-        crate::diagrams::retain_valid(&mut state, h.state().session.as_ref().unwrap().doc());
+        crate::diagrams::retain_valid(&mut state, h.state().session.as_ref().unwrap().doc(), h.state().kinds);
         assert_eq!(state.delete, None, "{theme:?}");
         assert_eq!(state.notice.as_deref(), Some("Sales details was already deleted."), "{theme:?}");
     }

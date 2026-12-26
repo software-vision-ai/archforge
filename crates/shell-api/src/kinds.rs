@@ -178,6 +178,15 @@ pub struct DiagramType {
     pub sketch: fn(&egui::Painter, &Palette, Rect),
 }
 
+/// The element a kind's diagrams are of by default ([`DiagramKind::home`]), as UML's are of the project's
+/// own package, which the first of them makes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Home {
+    /// Still to be made: a new owner is it.
+    ToMake,
+    Made(Obj),
+}
+
 /// What New diagram shows of an element a diagram may be of, beside its path
 /// ([`DiagramKind::owner_face`]): its icon and the word for its kind, in the language in use.
 pub struct OwnerFace {
@@ -239,6 +248,13 @@ pub trait DiagramKind: Sync {
     /// `new_owner`; a kind with a default home names that home while it is still to be made.
     fn new_owner_in(&self, _store: &Store) -> String {
         self.new_owner()
+    }
+    /// The kind's default home, as `store` stands: one thing to the person before it is made and after, so
+    /// New diagram keeps it chosen, and marked in its list, where an agent makes it meanwhile. None, and by
+    /// default: a new owner is always one more.
+    fn home(&self, store: &Store) -> Option<Home> {
+        let _ = store;
+        None
     }
     /// The elements its diagrams may be of, in the model's order.
     fn owners(&self, store: &Store) -> Vec<Obj>;

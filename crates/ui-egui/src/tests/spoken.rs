@@ -297,6 +297,7 @@ const DIALOGS: [Opens; 8] = {
                 kind: SKETCH,
                 ty: None,
                 owner: None,
+                home: false,
                 menu: None,
                 owners: Default::default(),
                 refused: None,

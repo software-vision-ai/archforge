@@ -107,8 +107,9 @@ fn belongs_to(store: &Store, d: Obj) -> Option<Obj> {
 pub struct Delete {
     pub ids: Vec<Uuid>,
     /// Everything that goes, `ids` among it, however little of it is said: two removals may read the same
-    /// and take different things. How a line that goes is drawn, its bends and labels, is not among it,
-    /// as those are made anew wherever a line is routed.
+    /// and take different things. What only says how something that goes is drawn is not among it: a
+    /// line's bends, which each new route makes anew, its labels, and the style of a line, a card or a
+    /// diagram, which come and go as they are set and cleared.
     pub gone: BTreeSet<Uuid>,
     /// The elements that take what is handed up, which may be called the same too.
     pub takers: BTreeSet<Uuid>,

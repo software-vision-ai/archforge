@@ -164,6 +164,7 @@ fn the_list_cannot_open_behind_a_hold_or_a_dialog() {
                 kind: "",
                 ty: None,
                 owner: None,
+                home: false,
                 menu: None,
                 owners: Default::default(),
                 refused: None,

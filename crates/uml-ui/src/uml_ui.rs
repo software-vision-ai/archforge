@@ -24,7 +24,7 @@ use archforge_shell_api::cx::{Ctx, CtxRef, Request};
 use archforge_shell_api::editing::Action;
 use archforge_shell_api::explorer::{Taken, fresh_name};
 use archforge_shell_api::i18n::{Rows, fmt, tr, tr_ctx, trn};
-use archforge_shell_api::kinds::{DiagramKind, KindTool, MenuRow, ModelRow, Press, ToolUse};
+use archforge_shell_api::kinds::{DiagramKind, Home, KindTool, MenuRow, ModelRow, Press, ToolUse};
 use archforge_shell_api::notation_ui::{
     Added, Agent, ChatKind, Entry, Layer, NotationState, NotationUi, Offer, Overlaid, Problem, Removal, Row, Subject, Tree, Words,
 };
@@ -293,6 +293,11 @@ impl DiagramKind for UmlKind {
     /// package in it.
     fn new_owner_in(&self, store: &Store) -> String {
         home_name(store).unwrap_or_else(|| self.new_owner())
+    }
+
+    /// The root package, for a use case diagram too.
+    fn home(&self, store: &Store) -> Option<Home> {
+        Some(archforge_uml::commands::root_package(store).map_or(Home::ToMake, Home::Made))
     }
 
     fn owners(&self, store: &Store) -> Vec<Obj> {

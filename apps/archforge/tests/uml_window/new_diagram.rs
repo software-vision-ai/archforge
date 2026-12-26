@@ -438,6 +438,103 @@ fn an_arrow_in_the_frame_of_a_change_goes_on_from_the_element_marked() {
     }
 }
 
+/// In a project without a package the list offers the project's own, still to be made. An agent makes it, by
+/// adding another package, while the dialog is open: for the person it is the same package, so it stays
+/// marked, a press held on it picks it, and the diagram is of it whether the list was open or not and at
+/// whichever step the dialog was; taken back and made again, it still is. No other package is made.
+#[test]
+fn the_projects_package_stays_chosen_as_an_agent_makes_it() {
+    for kind in [archforge_uml::STRUCTURE_DIAGRAM, archforge_uml::USE_CASE_DIAGRAM] {
+        for way in ["Enter", "held", "Escape", "list closed", "first step", "undone", "made again"] {
+            let mut h = workspace_harness(ThemeKind::Light, egui::vec2(1440.0, 900.0));
+            let sales = |h: &mut Harness<'static, Shell>| agent(h, "uml.package.add", serde_json::json!({ "name": "Sales" }));
+            open(&mut h, kind);
+            if way == "first step" {
+                sales(&mut h);
+                h.run();
+            }
+            while step(&h) != Some(Step::Details) {
+                press(&mut h, CONTINUE);
+            }
+            if !["first step", "list closed"].contains(&way) {
+                press(&mut h, OF);
+                assert_eq!(marked(&h).as_deref(), Some("Commerce platform"), "{kind}, {way}: the one row");
+            }
+            let button = |h: &mut Harness<'static, Shell>, pressed| {
+                let pos = rect_of(h, &format!("{OF}.0")).center();
+                h.event(Event::PointerMoved(pos));
+                h.event(Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::NONE });
+                h.run();
+            };
+            if way == "held" {
+                button(&mut h, true);
+            }
+            if way != "first step" {
+                sales(&mut h);
+                h.run();
+            }
+            for back in [true, false].into_iter().take(["undone", "made again"].iter().position(|w| *w == way).map_or(0, |n| n + 1)) {
+                let session = h.state_mut().session.as_mut().unwrap();
+                if back {
+                    session.undo().unwrap()
+                } else {
+                    session.redo().unwrap()
+                };
+                h.run();
+            }
+            if reached(&h).is_some() {
+                assert!(marked(&h).unwrap().starts_with("Commerce platform"), "{kind}, {way}: {:?} is marked", marked(&h));
+            }
+            match way {
+                "Enter" | "undone" | "made again" => key(&mut h, Key::Enter, Modifiers::NONE),
+                "held" => button(&mut h, false),
+                "Escape" => key(&mut h, Key::Escape, Modifiers::NONE),
+                _ => {}
+            }
+            assert!(!ids(&h).contains(&format!("{OF}.0")), "{kind}, {way}: the list is closed");
+            let root = |h: &Harness<'static, Shell>| {
+                let st = h.state().session.as_ref().unwrap().doc();
+                archforge_uml::commands::root_package(st).map(|root| st.uuid(root).unwrap().to_string())
+            };
+            assert_eq!((chosen(&h).is_some(), chosen(&h)), (way != "undone", root(&h)), "{kind}, {way}");
+            press(&mut h, CREATE);
+            let st = h.state().session.as_ref().unwrap().doc();
+            let of = st.get(st.by_uuid(h.state().canvas.active.unwrap()).unwrap(), archforge_diagram::diagram::ELEMENT).unwrap().as_ref();
+            assert_eq!(of, archforge_uml::commands::root_package(st), "{kind}, {way}: what the diagram is of");
+            let packages = archforge_uml::commands::all_packages(st).len();
+            assert_eq!(packages, if way == "undone" { 1 } else { 2 }, "{kind}, {way}: the project's and the agent's alone");
+        }
+    }
+}
+
+/// A new package or schema is another than any an agent makes: chosen, it stays chosen, and marked, it stays
+/// marked, also where the first schema of a project comes in over it.
+#[test]
+fn a_new_one_stays_a_new_one_as_an_agent_makes_another() {
+    for kind in kinds() {
+        let er = kind == archforge_er::DIAGRAM_KIND;
+        let mut h = workspace_harness(ThemeKind::Light, egui::vec2(1440.0, 900.0));
+        let add = if er { "er.schema.add" } else { "uml.package.add" };
+        if !er {
+            agent(&mut h, add, serde_json::json!({ "name": "Sales" }));
+        }
+        let word = if er { "New schema" } else { "New package" };
+        open_details(&mut h, kind);
+        for round in 0..2 {
+            press(&mut h, OF);
+            go_to(&mut h, word);
+            agent(&mut h, add, serde_json::json!({ "name": format!("Billing {round}") }));
+            h.run();
+            assert_eq!(marked(&h).as_deref(), Some(word), "{kind}, {round}");
+            key(&mut h, Key::Enter, Modifiers::NONE);
+            assert_eq!(chosen(&h), None, "{kind}, {round}: a new one is picked");
+            agent(&mut h, add, serde_json::json!({ "name": format!("Till {round}") }));
+            h.run();
+            assert_eq!(chosen(&h), None, "{kind}, {round}: and stays so");
+        }
+    }
+}
+
 /// Two packages of one name stand one under the other. The mouse is held on the first while an agent moves
 /// it away, and the other one comes to stand there: let go, the mouse picks the one it was pressed on, and
 /// none once that is gone.

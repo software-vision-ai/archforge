@@ -5,7 +5,7 @@
 use archforge_mof::{Obj, Store, Uuid};
 use archforge_shell_api::cx::Ctx;
 use archforge_shell_api::i18n::tr;
-use archforge_shell_api::kinds::{DiagramKind, KindTool, MenuRow, ModelRow, OwnerFace};
+use archforge_shell_api::kinds::{DiagramKind, Home, KindTool, MenuRow, ModelRow, OwnerFace};
 use egui::{Painter, Rect, Shape, Stroke, StrokeKind, vec2};
 use serde_json::json;
 
@@ -97,6 +97,10 @@ impl DiagramKind for UmlUseCaseKind {
 
     fn new_owner_in(&self, store: &Store) -> String {
         UmlKind.new_owner_in(store)
+    }
+
+    fn home(&self, store: &Store) -> Option<Home> {
+        UmlKind.home(store)
     }
 
     fn owners(&self, store: &Store) -> Vec<Obj> {

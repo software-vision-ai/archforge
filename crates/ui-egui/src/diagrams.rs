@@ -28,6 +28,7 @@ pub use archforge_shell_api::editing::owner_of;
 use crate::home::{control, off_words};
 use crate::home_search::Typed;
 use crate::i18n::tr;
+use crate::kinds::Home;
 use crate::new_diagram_owner::{self, Asked as OwnerAsked, Owners};
 use crate::notation_ui::NotationUi;
 use crate::ux::{self, Palette, icons, types};
@@ -106,6 +107,9 @@ pub struct NewDiagram {
     /// its default until another is chosen; none for a kind without types.
     pub ty: Option<&'static str>,
     pub owner: Option<Uuid>,
+    /// Whether the new one is the kind's own home, still to be made ([`Home::ToMake`]), and not one more:
+    /// the diagram is of that home once an agent has made it.
+    pub home: bool,
     pub menu: Option<Field>,
     /// The elements the diagram may be of, and their list while it is open.
     pub owners: Owners,
@@ -138,6 +142,13 @@ impl NewDiagram {
     /// What Create would make as the dialog stands.
     fn wanted(&self) -> Wanted {
         Wanted { kind: self.kind, ty: self.ty, name: self.name.trim().to_string(), owner: self.owner }
+    }
+
+    /// Has the diagram be of `owner`, or of a new one for none: of the home of `kind` while `store` has
+    /// that still to be made.
+    fn be_of(&mut self, store: &Store, kind: &dyn crate::kinds::DiagramKind, owner: Option<Uuid>) {
+        self.owner = owner;
+        self.home = owner.is_none() && kind.home(store) == Some(Home::ToMake);
     }
 
     /// Notes that what the dialog wants now is refused, with why.
@@ -500,19 +511,22 @@ pub(crate) fn open_new_of(shell: &mut Shell, kind: Option<&'static dyn crate::ki
     };
     let owner = owner.and_then(|s| store.uuid(s).ok());
     let given = Some(name.clone());
-    shell.diagrams.new = Some(NewDiagram {
+    let mut new = NewDiagram {
         step,
         name,
         given,
         kind: kind.kind(),
         ty,
         owner,
+        home: false,
         menu: None,
         owners: Owners::default(),
         refused: None,
         opened: true,
         in_view: None,
-    });
+    };
+    new.be_of(store, kind, owner);
+    shell.diagrams.new = Some(new);
     shell.diagrams.notice = None;
 }
 
@@ -619,13 +633,22 @@ fn create_with_owner(
 }
 
 /// Drops what the store no longer has: the default-deletion dialog of a diagram gone closes, and
-/// says so under the tree (AR-652).
-pub fn retain_valid(state: &mut State, store: &Store) {
+/// says so under the tree (AR-652). New diagram's diagram is of a new one where what it was of is gone,
+/// and of its kind's home, among `kinds`, where it was to make that and an agent has.
+pub fn retain_valid(state: &mut State, store: &Store, kinds: &[&'static dyn crate::kinds::DiagramKind]) {
     state.collapsed.retain(|id| store.by_uuid(*id).is_some());
     if let Some(n) = state.new.as_mut()
-        && n.owner.is_some_and(|s| store.by_uuid(s).is_none())
+        && let Some(kind) = kinds.iter().find(|k| k.kind() == n.kind)
     {
-        n.owner = None;
+        let owner = match n.owner {
+            Some(owner) => store.by_uuid(owner).map(|_| owner),
+            None if n.home => match kind.home(store) {
+                Some(Home::Made(home)) => store.uuid(home).ok(),
+                _ => None,
+            },
+            None => None,
+        };
+        n.be_of(store, *kind, owner);
     }
     if state.delete.as_ref().is_some_and(|d| !store.by_uuid(d.diagram).is_some_and(|o| store.is_alive(o))) {
         already_deleted(state);
@@ -1492,7 +1515,7 @@ fn choose_kind(shell: &mut Shell, ctx: &egui::Context, kind: &'static str) {
     let owner = selected.and_then(|o| picked.owner_of(store, o)).or_else(|| picked.owners(store).first().copied());
     edit.kind = kind;
     edit.ty = default_type(picked);
-    edit.owner = owner.and_then(|o| store.uuid(o).ok());
+    edit.be_of(store, picked, owner.and_then(|o| store.uuid(o).ok()));
     edit.give_name(ctx, || given_name(store, picked, owner));
 }
 
@@ -1627,9 +1650,9 @@ fn details_step(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, paint: &egui:
             ui.memory_mut(|m| m.request_focus(widgets::egui_id(OWNER)));
         }
         if let OwnerAsked::Pick(owner) = asked {
-            edit.owner = owner;
+            let store = session.doc();
+            edit.be_of(store, kind, owner);
             if kind.name_follows_owner() {
-                let store = session.doc();
                 edit.give_name(ui.ctx(), || given_name(store, kind, owner.and_then(|id| store.by_uuid(id))));
             }
         }

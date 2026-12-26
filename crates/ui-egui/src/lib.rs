@@ -2450,7 +2450,7 @@ impl Shell {
         effective_view::retain_valid(self);
         if let Some(session) = &self.session {
             explorer::retain_valid(&mut self.explorer, session.doc());
-            diagrams::retain_valid(&mut self.diagrams, session.doc());
+            diagrams::retain_valid(&mut self.diagrams, session.doc(), self.kinds);
             canvas::retain_valid(&mut self.canvas, session.doc());
             skill_tab::retain_valid(&mut self.canvas);
             panels::retain_valid(&mut self.panels, session.doc());
