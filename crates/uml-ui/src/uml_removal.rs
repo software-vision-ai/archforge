@@ -6,7 +6,7 @@
 use std::collections::BTreeSet;
 
 use archforge_mof::{Obj, Store};
-use archforge_shell_api::explorer::Taken;
+use archforge_shell_api::explorer::{self, Taken};
 use archforge_shell_api::i18n::{fmt, tr, trn};
 use archforge_shell_api::notation_ui::{NotationUi, Removal, diagram_called};
 use archforge_uml::constraints::{self, Dropped};
@@ -227,7 +227,8 @@ fn dropped(store: &Store, taken: &Taken) -> Vec<Dropped> {
 }
 
 /// The diagrams the removal hands up, a sentence for each package that takes some, in the order they
-/// were handed over (AR-677): `2 diagrams move to Commerce.`
+/// were handed over (AR-677): `2 diagrams move to Commerce.` A package is called as it is where the
+/// question says what else moves ([`explorer::called`]).
 fn diagrams_handed_up(store: &Store, taken: &Taken) -> Vec<String> {
     let mut to: Vec<(Obj, usize)> = Vec::new();
     for (_, taker) in &taken.diagrams {
@@ -236,9 +237,10 @@ fn diagrams_handed_up(store: &Store, taken: &Taken) -> Vec<String> {
             None => to.push((*taker, 1)),
         }
     }
+    let called = explorer::called(&[&crate::uml_ui::UmlUi], store, taken);
     let said = |(taker, n): (Obj, usize)| {
         let line = trn("{n} diagram moves to {parent}.", "{n} diagrams move to {parent}.", count(n));
-        fmt(&line, &[("parent", &name(store, taker))])
+        fmt(&line, &[("parent", called.get(&taker).map_or("", String::as_str))])
     };
     to.into_iter().map(said).collect()
 }

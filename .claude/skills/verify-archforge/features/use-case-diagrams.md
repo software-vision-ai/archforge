@@ -64,10 +64,12 @@ group in the Diagrams explorer. The diagram holds notes; it shows no element of 
 - UC-14: what the question says is what the removal does, whatever is selected together, as it is read
   from the removal itself: a generalization set that goes with its last line is named, in the question or,
   where nothing else is a reason to ask, in the message after; what a package holds is said to move only
-  where it moves; what is refused for one of them goes when what keeps it goes too, and what stays refused
-  is said at once, not after a question. When the model changes while the question stands, so that the
-  removal does something else by now, Delete says that and removes nothing yet; any other change is no
-  matter. Asking changes nothing: a list an agent reads page by page goes on after it.
+  where it moves, and packages of one name that hand something up or take it are shown with their paths,
+  in the question and in the message after; what is refused for one of them goes when what keeps it goes
+  too, and what stays refused is said at once, not after a question. When the model changes while the
+  question stands, so that the removal does something else by now, Delete says that and removes nothing
+  yet; any other change is no matter. Asking changes nothing: a list an agent reads page by page goes on
+  after it.
 - UC-15: a key or a menu of a diagram acts on what is selected on that diagram. What an agent selected
   that only another diagram shows stays, and so does a generalization set whose label the diagram no longer
   draws: the label stands by the lines the diagram draws, and one with none there has no label. Delete in

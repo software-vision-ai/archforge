@@ -115,6 +115,28 @@ fn a_kind_that_tells_its_elements_apart_shows_their_paths_and_words() {
     assert_eq!((archforge_core::name_of(store, of), archforge_core::name_of(store, holder)), ("Desk".into(), "Billing".into()), "the one picked");
 }
 
+/// What an input method puts in as a composition ends narrows the list and picks nothing: it stays open,
+/// the first row left marked, and the next Enter picks that.
+#[test]
+fn a_composition_that_ends_picks_nothing_and_the_next_enter_does() {
+    use egui::ImeEvent;
+    let composing = |text: &str| Event::Ime(ImeEvent::Preedit { text: text.into(), active_range_chars: None });
+    let mut h = desks(APART_THEN_SKETCH, egui::vec2(1600.0, 1000.0));
+    to_details(&mut h);
+    key(&mut h, Key::Tab, Modifiers::NONE);
+    key(&mut h, Key::Space, Modifiers::NONE);
+    h.event(composing("Bill"));
+    h.run();
+    // Both come in one frame, as a system sends them.
+    h.input_mut().events.extend([composing(""), Event::Ime(ImeEvent::Commit("Billing".into()))]);
+    h.run();
+    assert!(list_open(&h));
+    assert_eq!((active(&h).as_deref(), field(&h).as_str()), (Some("Sales › Billing · Class"), "Sales · Package"));
+    enter(&mut h);
+    assert!(!list_open(&h));
+    assert_eq!((name(&h).as_str(), field(&h).as_str()), ("Billing", "Billing · Class"));
+}
+
 /// What is typed narrows the list by path and by word, whatever its capitals, reaches the first row
 /// left, which Enter picks, and is gone when the list is opened again; Backspace takes a letter back;
 /// where nothing answers the list says so, and Enter picks nothing then.

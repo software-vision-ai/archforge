@@ -1029,6 +1029,26 @@ pub fn diagram_called(name: &str) -> String {
     if name.is_empty() { tr("Unnamed diagram") } else { name.to_string() }
 }
 
+/// `of` and the elements holding it, at any depth, from itself up to the one under the model. A loop of
+/// holders, which only a damaged store has, ends the walk.
+pub fn path_up(store: &Store, of: Obj) -> impl Iterator<Item = Obj> {
+    let mut seen = Vec::new();
+    let mut at = Some(of);
+    std::iter::from_fn(move || {
+        let o = at.filter(|o| store.is_alive(*o) && store.class_of(*o).ok() != Some(archforge_core::MODEL) && !seen.contains(o))?;
+        seen.push(o);
+        at = store.container(o).ok().flatten().map(|(c, _)| c);
+        Some(o)
+    })
+}
+
+/// The names of the elements holding `of`, from the one under the model down, then its own.
+pub fn path_names(store: &Store, of: Obj) -> Vec<String> {
+    let mut names: Vec<String> = path_up(store, of).map(|o| archforge_core::name_of(store, o)).collect();
+    names.reverse();
+    names
+}
+
 /// A line's unnamed element by its ends, as its line runs: `CardPayment → Payment`, as every
 /// notation's lists and the project search read it.
 pub fn ends_label(from: &str, to: &str) -> String {

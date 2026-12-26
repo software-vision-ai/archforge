@@ -414,9 +414,9 @@ fn a_question_nothing_changed_in_is_asked_once() {
 /// What goes is told by what it is and not by how it reads. Where an agent puts another diagram of the same
 /// name in the place of the one that goes, or moves a package into another one of the name of the one that
 /// was to take what it holds, Delete asks again, in the same words, before it removes anything. So it does
-/// where more or something else is handed up to the same package, where two packages of one name take
-/// what the other one was to, and where a set that stays loses a line. A line that is only drawn another
-/// way has nothing asked again.
+/// where more or something else is handed up to the same package, and where a set that stays loses a line.
+/// Where two packages of one name each take what the other one was to, their paths change places in what it
+/// says. A line that is only drawn another way has nothing asked again.
 #[test]
 fn a_question_that_reads_the_same_of_something_else_is_asked_again() {
     for (asked, change, again) in [
@@ -484,12 +484,75 @@ fn a_question_that_reads_the_same_of_something_else_is_asked_again() {
         press(&mut h, CONFIRM);
         assert_eq!(there(&h, of), again, "{asked}, {change}");
         if again {
-            assert_eq!(question(&h), said, "{asked}, {change}");
+            let swapped = |line: &String| {
+                line.replace("platform › Services", "#").replace("platform › Shop", "platform › Services › Shop").replace('#', "platform")
+            };
+            let says = if change == "the package of each" { said.iter().map(swapped).collect() } else { said.clone() };
+            assert_eq!((question(&h), says != said), (says.clone(), change == "the package of each"), "{asked}, {change}");
             press(&mut h, CONFIRM);
         }
         assert!(!there(&h, of) && h.state().explorer.delete.is_none(), "{asked}, {change}: gone");
         assert!(now.is_none_or(|diagram| !there(&h, &diagram)), "with the diagram that is there by now");
         assert!(there(&h, &shelf));
+    }
+}
+
+/// What two packages hand up goes in one sentence where one package takes it, and in one each where two do,
+/// though these have one name: the sentences then give their paths, and so does the message after one is
+/// deleted that has the name of the one around it.
+#[test]
+fn what_is_handed_up_to_two_packages_of_one_name_is_not_said_as_if_to_one() {
+    let (mut h, _) = library(ThemeKind::Light, SIZE);
+    let mut made = 0;
+    let mut package = |name: &str, parent: Option<&str>| {
+        made += 1;
+        let mut p = json!({ "name": name });
+        if let Some(parent) = parent {
+            p["parent"] = parent.into();
+        }
+        let id = run(&mut h, "uml.package.add", p);
+        if parent.is_some() {
+            run(&mut h, "uml.class.add", json!({ "package": id, "name": format!("Class {made}") }));
+            run(&mut h, "diagram.add", json!({ "kind": u::USE_CASE_DIAGRAM, "element": id, "name": format!("Plan {made}") }));
+        }
+        id
+    };
+    let [north, south] = ["North", "South"].map(|name| package(name, None));
+    let [in_north, in_south] = [&north, &south].map(|parent| package("Market", Some(parent)));
+    let rack = package("Rack", Some(&in_north));
+    let attic = package("Attic", Some(&in_south));
+    let cellar = package("Cellar", Some(&in_north));
+    let inner = package("Market", Some(&in_south));
+    let (a, b) = ("Commerce platform › North › Market", "Commerce platform › South › Market");
+    for (removed, lines, after) in [
+        (
+            vec![&rack, &attic],
+            vec![
+                format!("What Rack holds moves to {a}."),
+                format!("What Attic holds moves to {b}."),
+                format!("1 diagram moves to {a}."),
+                format!("1 diagram moves to {b}."),
+            ],
+            "2 elements removed".into(),
+        ),
+        (
+            vec![&rack, &cellar],
+            vec!["What Rack, Cellar hold moves to Market.".into(), "2 diagrams move to Market.".into()],
+            "2 elements removed".into(),
+        ),
+        (
+            vec![&inner],
+            vec![format!("What it holds moves to {b}."), format!("1 diagram moves to {b}.")],
+            format!("Market removed; what it held moved to {b} · 1 diagram moved to {b}"),
+        ),
+    ] {
+        let ids: Vec<Uuid> = removed.iter().map(|id| Uuid::parse(id).unwrap()).collect();
+        archforge_ui_egui::testing::cx(h.state_mut(), |cx| archforge_shell_api::editing::ask_delete_of(cx, Vec::new(), &ids));
+        h.run();
+        assert_eq!(question(&h), lines);
+        press(&mut h, CONFIRM);
+        assert_eq!(toast(&h), Some(after.as_str()));
+        undo(&mut h);
     }
 }
 

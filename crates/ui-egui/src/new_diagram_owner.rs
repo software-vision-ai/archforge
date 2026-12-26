@@ -20,13 +20,13 @@ use archforge_shell_api::search::starts;
 use craft_i18n::Folded;
 use egui::Rect;
 
+use crate::Shell;
 use crate::home_search::{Typed, fold};
 use crate::i18n::{fmt, language, tr};
 use crate::kinds::{DiagramKind, Home};
-use crate::notation_ui::NotationUi;
+use crate::notation_ui::{NotationUi, path_up};
 use crate::ux::{self, Icon, Palette, icons, types};
 use crate::widgets::{egui_id, row_name};
-use crate::{Shell, diagrams};
 
 /// An element offered or one holding some, once whatever it holds.
 #[derive(Debug, Clone, PartialEq)]
@@ -138,7 +138,7 @@ fn named(uis: &[&'static dyn NotationUi], store: &Store, o: Obj) -> String {
 /// The place of `o` among `steps`, and those of the elements holding it, up to the one under the model:
 /// each added once, called as the notations `uis` call it.
 fn step_of(steps: &mut Vec<Step>, places: &mut HashMap<Obj, usize>, uis: &[&'static dyn NotationUi], store: &Store, o: Obj) -> Option<usize> {
-    let added: Vec<Obj> = diagrams::path_up(store, o).take_while(|x| !places.contains_key(x)).collect();
+    let added: Vec<Obj> = path_up(store, o).take_while(|x| !places.contains_key(x)).collect();
     let mut up = added.last().map_or(Some(o), |top| store.container(*top).ok().flatten().map(|(c, _)| c)).and_then(|c| places.get(&c).copied());
     for of in added.into_iter().rev() {
         places.insert(of, steps.len());
@@ -479,6 +479,7 @@ impl Owners {
     /// letter is, and what is typed reaches the first row left.
     pub(crate) fn take_keys(&mut self, shell: &mut Shell, ui: &egui::Ui, id: &str, chosen: Option<Uuid>, by: Option<isize>) {
         if self.offered.told_apart {
+            // An Enter that an input method uses, as to end what is composed, never arrives as a key.
             if self.filter.take(ui) {
                 self.narrow();
                 let first = if self.filter.is_empty() { self.row_of(chosen) } else { Some(0).filter(|_| !self.rows.of.is_empty()) };

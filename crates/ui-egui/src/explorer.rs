@@ -1502,16 +1502,15 @@ fn delete_lines(d: &Delete) -> Vec<String> {
     lines.extend(d.consequences.iter().chain(&d.removal.along).cloned());
     // Those that hand up to the same element in one sentence, in the order they were asked about; one
     // that keeps back what goes on its own says that the rest moves.
-    let mut moved: Vec<((&str, bool), Vec<&str>)> = Vec::new();
+    let mut moved: Vec<(&HandsTo, Vec<&str>)> = Vec::new();
     for h in d.hands_to.iter().filter(|h| h.held) {
-        let to = (h.to.as_str(), h.rest);
-        match moved.iter_mut().find(|(other, _)| *other == to) {
+        match moved.iter_mut().find(|(first, _)| (first.to_id, first.rest) == (h.to_id, h.rest)) {
             Some((_, names)) => names.push(&h.name),
-            None => moved.push((to, vec![&h.name])),
+            None => moved.push((h, vec![&h.name])),
         }
     }
     let hands_up = !moved.is_empty();
-    for ((to, rest), names) in moved {
+    for (HandsTo { to, rest, .. }, names) in moved {
         let n = names.len() as u64;
         let line = match (one, rest) {
             (true, _) => tr("What it holds moves to {parent}."),

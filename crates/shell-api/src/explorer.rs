@@ -11,12 +11,13 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use archforge_diagram::diagram;
 use archforge_engine::EngineError;
-use archforge_mof::{Obj, Op, Store, Uuid, Value};
+use archforge_mof::{Obj, Op, Store, Uuid, Value, name_key};
 use serde_json::json;
 
 use crate::cx::Session;
 use crate::i18n::trn;
-use crate::notation_ui::{NotationUi, Removal, before_removal, consequences, label, of};
+use crate::notation_ui::{NotationUi, Removal, before_removal, consequences, label, of, path_names};
+use crate::panels::PATH_SEP;
 
 /// What removing some elements together does to the model, all of it, found out by removing them and
 /// taking that back ([`archforge_engine::Session::trial`]).
@@ -148,11 +149,13 @@ pub struct Delete {
 
 /// An element that hands what it holds up as it goes (one nested in another): the dialog and the
 /// toast say where that went.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HandsTo {
-    /// What it is called.
+    /// What it is called ([`called`]).
     pub name: String,
-    /// The name of the element above it that stays, which takes what it hands up.
+    /// The element above it that stays, which takes what it hands up.
+    pub to_id: Uuid,
+    /// What that one is called ([`called`]).
     pub to: String,
     /// Whether anything it holds moves there; its diagrams alone do otherwise.
     pub held: bool,
@@ -204,15 +207,38 @@ impl Delete {
     }
 }
 
+/// What each element is called that a removal moves something from or to, elements or diagrams, in all that
+/// is said of it: its name ([`label`]), or its path where another of them is called the same.
+pub fn called(uis: &[&'static dyn NotationUi], store: &Store, taken: &Taken) -> BTreeMap<Obj, String> {
+    let from = taken.moved.iter().filter_map(|(o, _)| holder(store, *o)).chain(taken.diagrams.iter().filter_map(|(d, _)| belongs_to(store, *d)));
+    let to = taken.moved.iter().chain(&taken.diagrams).map(|(_, to)| *to);
+    let mut called: BTreeMap<Obj, String> = from.chain(to).map(|o| (o, label(uis, store, o))).collect();
+    let mut alike: BTreeMap<String, usize> = BTreeMap::new();
+    for name in called.values() {
+        *alike.entry(name_key(name)).or_default() += 1;
+    }
+    for (o, name) in &mut called {
+        if alike.get(&name_key(name)).is_some_and(|n| *n > 1) {
+            let mut path = path_names(store, *o);
+            path.pop();
+            path.push(std::mem::take(name));
+            *name = path.join(PATH_SEP);
+        }
+    }
+    called
+}
+
 /// Those of the elements removed that hand something up, each with what takes it.
 fn hands_to(uis: &[&'static dyn NotationUi], store: &Store, taken: &Taken) -> Vec<HandsTo> {
+    let called = called(uis, store, taken);
     let hands = |o: &Obj| {
         let held = taken.moved.iter().find(|(x, _)| holder(store, *x) == Some(*o));
         let diagram = taken.diagrams.iter().find(|(d, _)| belongs_to(store, *d) == Some(*o));
         let (_, to) = held.or(diagram)?;
         Some(HandsTo {
-            name: label(uis, store, *o),
-            to: archforge_core::name_of(store, *to),
+            name: called.get(o)?.clone(),
+            to_id: store.uuid(*to).ok()?,
+            to: called.get(to)?.clone(),
             held: held.is_some(),
             rest: taken.objs.iter().any(|x| holder(store, *x) == Some(*o)),
         })

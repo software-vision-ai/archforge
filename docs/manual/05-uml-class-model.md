@@ -1055,6 +1055,9 @@ Archforge asks first, and says what will happen:
 - *1 diagram moves to Sales.* *Payments*'s own diagram becomes one more diagram of *Sales*.
   *Sales*'s default stays *Sales*.
 
+Where two packages in these sentences have the same name, each is shown with its path, such as
+*Commerce platform › Sales › Archive*.
+
 **Remove from this diagram only** does what Delete did. **Cancel** changes nothing.
 
 4. Choose **Delete**.

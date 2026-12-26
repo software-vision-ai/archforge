@@ -30,7 +30,7 @@ use crate::home_search::Typed;
 use crate::i18n::tr;
 use crate::kinds::Home;
 use crate::new_diagram_owner::{self, Asked as OwnerAsked, Owners};
-use crate::notation_ui::NotationUi;
+use crate::notation_ui::{NotationUi, path_names};
 use crate::ux::{self, Palette, icons, types};
 use crate::{Shell, widgets};
 
@@ -442,26 +442,6 @@ pub fn trail(store: &Store, project: &str, of: Obj) -> String {
     }
     let head = (!project.is_empty()).then(|| project.to_string());
     head.into_iter().chain(names).collect::<Vec<_>>().join(" / ")
-}
-
-/// `of` and the elements holding it, at any depth, from itself up to the one under the model. A loop of
-/// holders, which only a damaged store has, ends the walk.
-pub(crate) fn path_up(store: &Store, of: Obj) -> impl Iterator<Item = Obj> {
-    let mut seen = Vec::new();
-    let mut at = Some(of);
-    std::iter::from_fn(move || {
-        let o = at.filter(|o| store.is_alive(*o) && store.class_of(*o).ok() != Some(archforge_core::MODEL) && !seen.contains(o))?;
-        seen.push(o);
-        at = store.container(o).ok().flatten().map(|(c, _)| c);
-        Some(o)
-    })
-}
-
-/// The names of the elements holding `of`, from the one under the model down, then its own.
-pub(crate) fn path_names(store: &Store, of: Obj) -> Vec<String> {
-    let mut names: Vec<String> = path_up(store, of).map(|o| archforge_core::name_of(store, o)).collect();
-    names.reverse();
-    names
 }
 
 /// Runs a command on the open project's session; a refusal comes back in Properties' plain words

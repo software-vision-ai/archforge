@@ -5,7 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use archforge_mof::{ClassId, Obj, Store, Uuid};
-use archforge_shell_api::explorer::Delete;
+use archforge_shell_api::explorer::{Delete, HandsTo};
 use archforge_shell_api::testing::TestContext;
 use archforge_uml as u;
 use serde_json::{Value as Json, json};
@@ -252,28 +252,41 @@ fn told(tc: &mut TestContext, what: &str, ids: &[Uuid]) -> Option<BTreeSet<&'sta
     // The sets left with no member are what the toast names after it.
     assert_eq!(asked.removal.went.len(), said.get("generalization set").map_or(0, Vec::len), "{what}: {:?}", asked.removal.went);
 
-    // What moved, by what handed it up, and where to.
-    let moved = |i: &&Uuid| after.contains_key(*i) && after[*i].holder != before[*i].holder;
-    let mut up: BTreeMap<Uuid, Uuid> = BTreeMap::new();
-    for i in before.keys().filter(moved) {
-        up.insert(before[i].holder.unwrap(), after[i].holder.unwrap());
+    // What moved, by what handed it up, and where to, each by its id.
+    let handed = |of: fn(&Stands) -> Option<Uuid>| -> Vec<(Uuid, Uuid)> {
+        let stays = before.iter().filter_map(|(i, was)| Some((of(was)?, of(after.get(i)?)?)));
+        stays.filter(|(from, to)| from != to).collect()
+    };
+    let (moved, belong) = (handed(|s| s.holder), handed(|s| s.belongs));
+    // What the sentences call them: by the path of each where another of them has its name.
+    let ends: BTreeSet<Uuid> = moved.iter().chain(&belong).flat_map(|(from, to)| [*from, *to]).collect();
+    let called = |i: &Uuid| {
+        let name = &before[i].name;
+        if ends.iter().filter(|o| before[*o].name.to_lowercase() == name.to_lowercase()).count() < 2 {
+            return name.clone();
+        }
+        let up = std::iter::successors(Some(*i), |i| before[i].holder.filter(|h| before[h].class != archforge_core::MODEL));
+        let names: Vec<&str> = up.map(|i| before[&i].name.as_str()).collect();
+        names.into_iter().rev().collect::<Vec<_>>().join(" › ")
+    };
+    let hands = |i: &Uuid| {
+        let to = |all: &[(Uuid, Uuid)]| all.iter().find(|(from, _)| from == i).map(|(_, to)| *to);
+        let (held, to) = to(&moved).map(|to| (true, to)).or_else(|| to(&belong).map(|to| (false, to)))?;
+        let rest = ids.iter().any(|o| before[o].holder == Some(*i));
+        Some(HandsTo { name: called(i), to_id: to, to: called(&to), held, rest })
+    };
+    assert_eq!(asked.hands_to, ids.iter().filter_map(hands).collect::<Vec<_>>(), "{what}: what moves, and where");
+    assert!(moved.iter().chain(&belong).all(|(from, _)| ids.contains(from)), "{what}: nothing else moves");
+    let mut diagrams: BTreeMap<Uuid, usize> = BTreeMap::new();
+    for (_, to) in &belong {
+        *diagrams.entry(*to).or_default() += 1;
     }
-    let held: BTreeMap<String, String> = asked.hands_to.iter().filter(|h| h.held).map(|h| (h.name.clone(), h.to.clone())).collect();
-    let moves: BTreeMap<String, String> = up.iter().map(|(from, to)| (before[from].name.clone(), before[to].name.clone())).collect();
-    assert_eq!(held, moves, "{what}: what moves, and where");
-    for h in asked.hands_to.iter().filter(|h| h.held) {
-        let from = ids.iter().find(|i| before[*i].name == h.name && hands_up(i)).unwrap();
-        assert_eq!(h.rest, ids.iter().any(|i| before[i].holder == Some(*from)), "{what}: whether the rest of {} alone moves", h.name);
-    }
-    let mut belong: BTreeMap<String, usize> = BTreeMap::new();
-    for i in before.keys().filter(|i| after.contains_key(*i) && after[*i].belongs != before[*i].belongs) {
-        *belong.entry(before[&after[i].belongs.unwrap()].name.clone()).or_default() += 1;
-    }
-    for (to, n) in &belong {
-        let line = if *n == 1 { format!("1 diagram moves to {to}.") } else { format!("{n} diagrams move to {to}.") };
-        assert!(asked.removal.handed_up.contains(&line), "{what}: {line:?} is among {:?}", asked.removal.handed_up);
-    }
-    assert_eq!(asked.removal.handed_up.len(), belong.len(), "{what}: {:?}", asked.removal.handed_up);
+    let mut lines: Vec<String> =
+        diagrams.iter().map(|(to, n)| format!("{n} diagram{} to {}.", if *n == 1 { " moves" } else { "s move" }, called(to))).collect();
+    let mut handed_up = asked.removal.handed_up.clone();
+    lines.sort();
+    handed_up.sort();
+    assert_eq!(handed_up, lines, "{what}: the diagrams that move, and where");
     // Whether something held goes with one of them, or could.
     assert_eq!(asked.takes, !ids.iter().all(hands_up), "{what}: whether what one holds goes with it");
 
@@ -283,7 +296,7 @@ fn told(tc: &mut TestContext, what: &str, ids: &[Uuid]) -> Option<BTreeSet<&'sta
     let changed = before.keys().filter(rule).filter(|i| on(i).iter().any(|e| gone.contains(e))).count();
     assert_eq!(asked.removal.after.is_some(), changed > 0, "{what}: {:?} of {changed} constraints changed", asked.removal.after);
     let more =
-        [("moves", !held.is_empty()), ("diagrams move", !belong.is_empty()), ("the rest moves", asked.hands_to.iter().any(|h| h.held && h.rest))];
+        [("moves", !moved.is_empty()), ("diagrams move", !belong.is_empty()), ("the rest moves", asked.hands_to.iter().any(|h| h.held && h.rest))];
     let more = more.into_iter().chain([("constraint changed", changed > 0)]).filter(|(_, is)| *is).map(|(kind, _)| kind);
     Some(said.into_keys().chain(more).collect())
 }
@@ -338,6 +351,72 @@ fn what_a_removal_says_is_what_it_does() {
     assert_eq!(met[0], SAID.into_iter().filter(|s| *s != "the rest moves").collect(), "of one too, which holds no other");
 }
 
+/// What a package hands up is told by where it goes: two packages of one name by their paths, as those that
+/// take something or as those that hand it up, and in the sentences on what they hold and on their diagrams
+/// alike. One of that name that has no part in it changes nothing.
+#[test]
+fn what_moves_between_packages_of_one_name_is_told_by_their_paths() {
+    type Case = (&'static str, [(&'static [&'static str], bool); 2], [(&'static str, &'static str); 2], &'static [&'static str]);
+    let cases: [Case; 4] = [
+        (
+            "to two of one name",
+            [(&["North", "Shop", "Rack"], true), (&["South", "Shop", "Attic"], true)],
+            [("Rack", "Commerce platform › North › Shop"), ("Attic", "Commerce platform › South › Shop")],
+            &["1 diagram moves to Commerce platform › North › Shop.", "1 diagram moves to Commerce platform › South › Shop."],
+        ),
+        (
+            "to one of them a diagram alone",
+            [(&["North", "Shop", "Rack"], true), (&["South", "Shop", "Attic"], false)],
+            [("Rack", "Commerce platform › North › Shop"), ("Attic", "Commerce platform › South › Shop")],
+            &["1 diagram moves to Commerce platform › North › Shop.", "1 diagram moves to Commerce platform › South › Shop."],
+        ),
+        (
+            "from two of one name",
+            [(&["North", "Rack"], true), (&["South", "Rack"], true)],
+            [("Commerce platform › North › Rack", "North"), ("Commerce platform › South › Rack", "South")],
+            &["1 diagram moves to North.", "1 diagram moves to South."],
+        ),
+        (
+            "to the same one",
+            [(&["North", "Shop", "Rack"], true), (&["North", "Shop", "Attic"], true)],
+            [("Rack", "Shop"), ("Attic", "Shop")],
+            &["2 diagrams move to Shop."],
+        ),
+    ];
+    for (what, removed, hands, diagrams) in cases {
+        let mut tc = context();
+        let mut made: BTreeMap<Vec<&str>, String> = BTreeMap::new();
+        for path in [["North", "Shop"].as_slice(), &["South", "Shop"], removed[0].0, removed[1].0] {
+            for n in 1..=path.len() {
+                if !made.contains_key(&path[..n]) {
+                    let mut package = json!({ "name": path[n - 1] });
+                    if n > 1 {
+                        package["parent"] = made[&path[..n - 1]].as_str().into();
+                    }
+                    let id = run(&mut tc, "uml.package.add", package).unwrap()["id"].as_str().unwrap().to_string();
+                    made.insert(path[..n].to_vec(), id);
+                }
+            }
+        }
+        for (n, (path, holds)) in removed.iter().enumerate() {
+            let package = &made[*path];
+            let plan = json!({ "kind": u::USE_CASE_DIAGRAM, "element": package, "name": format!("Plan {n}") });
+            run(&mut tc, "diagram.add", plan).unwrap();
+            if *holds {
+                run(&mut tc, "uml.class.add", json!({ "package": package, "name": format!("Shelf {n}") })).unwrap();
+            }
+        }
+        let ids = removed.map(|(path, _)| Uuid::parse(&made[path]).unwrap());
+        assert!(told(&mut tc, what, &ids).is_some(), "{what}");
+        let session = tc.session.as_mut().unwrap();
+        let objs = ids.map(|i| session.doc().by_uuid(i).unwrap());
+        let asked = Delete::of(UIS, session, &objs, Vec::new()).unwrap();
+        let said: Vec<(&str, &str, bool)> = asked.hands_to.iter().map(|h| (h.name.as_str(), h.to.as_str(), h.held)).collect();
+        assert_eq!(said, [0, 1].map(|n| (hands[n].0, hands[n].1, removed[n].1)), "{what}");
+        assert_eq!(asked.removal.handed_up, diagrams, "{what}");
+    }
+}
+
 /// Numbers at random from a seed (xorshift64*), the same ones for the same seed.
 struct Numbers(u64);
 
@@ -351,9 +430,9 @@ impl Numbers {
     }
 }
 
-/// `rounds` models, a seed for each from `first` on: a few elements are taken away for good, and then
-/// up to eight of those left are asked about together, several times. Gives how many removals went
-/// through.
+/// `rounds` models, a seed for each from `first` on: some packages are given the same name, a few elements
+/// are taken away for good, and then up to eight of those left are asked about together, several times.
+/// Gives how many removals went through.
 fn removals_at_random(first: u64, rounds: u64) -> usize {
     let mut removed = 0;
     for seed in first..first + rounds {
@@ -363,6 +442,11 @@ fn removals_at_random(first: u64, rounds: u64) -> usize {
             let st = tc.session.as_ref().unwrap().doc();
             made.iter().filter(|(k, i)| **k != "Drawn" && st.by_uuid(**i).is_some()).map(|(k, i)| (*k, *i)).collect()
         };
+        // Two names for all the packages, so that some are called the same; refused where one beside it is.
+        for package in ["Shop", "Rooms", "Attic", "Cellar"] {
+            let name = ["Shop", "Commerce platform"][n.under(2)];
+            let _ = run(&mut tc, "uml.package.rename", json!({ "package": made[package].to_string(), "name": name }));
+        }
         for _ in 0..n.under(7) {
             let all = left(&tc);
             // Refused or not: what is left is a model either way.
