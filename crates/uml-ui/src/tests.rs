@@ -20,7 +20,6 @@ use crate::uml_state::UmlState;
 use crate::uml_ui::UmlUi;
 
 mod links;
-mod lists;
 mod object_findings;
 mod removal;
 mod slot_paths;

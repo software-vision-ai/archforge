@@ -143,7 +143,7 @@ pub fn harness<'a>(
         i18n::set_language(code);
         test.frames = test.frames.wrapping_add(1);
         test.registry.begin_frame();
-        test.panels.begin_frame(ui.ctx());
+        test.panels.begin_frame();
         test.cx(|cx| screen(cx, ui, p));
         widgets::place_recorded(ui.ctx(), &test.registry);
     };

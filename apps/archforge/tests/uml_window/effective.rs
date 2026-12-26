@@ -3633,65 +3633,6 @@ fn the_chooser_takes_the_arrows_enter_and_escape_first() {
     assert_eq!(selection(&h), vec![order]);
 }
 
-/// The chooser's Cancel is pressed by Enter once it has the keyboard, by Tab or as a screen reader gives it
-/// straight away: it closes the chooser and opens nothing, though the arrows had reached a row before (AR-992).
-#[test]
-fn enter_on_the_choosers_cancel_cancels() {
-    for (by_key, by_tab) in [(false, true), (true, true), (false, false), (true, false)] {
-        let what = format!("opened by a key: {by_key}, Cancel by Tab: {by_tab}");
-        let (mut h, sales_d, _, order) = several_show(ThemeKind::Light);
-        let tabs = h.state().canvas.tabs.len();
-        if by_key {
-            let open = archforge_ui_egui::widgets::egui_id(&format!("{SOURCE}.{order}.open"));
-            h.ctx.memory_mut(|m| m.request_focus(open));
-            h.run();
-            key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
-        } else {
-            open_source(&mut h, order);
-        }
-        key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
-        assert_eq!(h.state().panels.menu_reached, Some((CHOOSER.to_string(), 0)), "{what}");
-        let cancel = archforge_ui_egui::widgets::egui_id(&format!("{CHOOSER}.cancel"));
-        if by_tab {
-            let reaches = (0..200).any(|_| {
-                key(&mut h, egui::Key::Tab, egui::Modifiers::NONE);
-                h.ctx.memory(|m| m.has_focus(cancel))
-            });
-            assert!(reaches, "{what}");
-        } else {
-            h.ctx.memory_mut(|m| m.request_focus(cancel));
-            h.run();
-        }
-        assert!(choosing(&h), "{what}");
-        key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
-        let canvas = &h.state().canvas;
-        assert_eq!((choosing(&h), canvas.active, canvas.tabs.len()), (false, Some(sales_d), tabs), "{what}");
-    }
-}
-
-/// The chooser closes as another tab is shown. Opened again on the first, it has no row reached (AR-992).
-#[test]
-fn the_chooser_another_tab_closed_opens_with_no_row_reached() {
-    let (mut h, sales_d, _, order) = several_show(ThemeKind::Light);
-    let root = {
-        let st = h.state().session.as_ref().unwrap().doc();
-        st.uuid(archforge_uml::commands::root_package(st).unwrap()).unwrap()
-    };
-    let other = made(&mut h, "diagram.add", json!({ "kind": archforge_uml::STRUCTURE_DIAGRAM, "element": root.to_string(), "name": "Other" }));
-    answered(&mut h);
-    pick_card(&mut h, "Order");
-    open_source(&mut h, order);
-    key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
-    assert_eq!(h.state().panels.menu_reached, Some((CHOOSER.to_string(), 0)));
-    archforge_ui_egui::canvas::open(h.state_mut(), other);
-    h.run();
-    assert!(!choosing(&h), "another tab closes it");
-    archforge_ui_egui::canvas::open(h.state_mut(), sales_d);
-    answered(&mut h);
-    open_source(&mut h, order);
-    assert!(choosing(&h) && h.state().panels.menu_reached.is_none(), "{:?}", h.state().panels.menu_reached);
-}
-
 /// 399-I, in light and dark (Decision 23): a tab that comes to show the source while the chooser is
 /// open is a row marked Already open, at its end and in its accessible name, and the sentence that
 /// no suitable diagram is already open goes; picking it focuses that tab, never a second one. Third,

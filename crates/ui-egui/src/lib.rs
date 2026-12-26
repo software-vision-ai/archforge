@@ -2504,7 +2504,6 @@ impl Shell {
     /// dialog over either while it is open.
     pub fn ui(&mut self, ui: &mut egui::Ui) {
         self.registry.begin_frame();
-        self.panels.begin_frame(ui.ctx());
         dialog_keys::install(ui.ctx());
         field_keys::install(ui.ctx());
         open_requests::install(ui.ctx());

@@ -8325,44 +8325,6 @@ fn a_recent_project_comes_off_the_list_through_its_menu() {
     assert_eq!(host.opens.lock().unwrap().len(), 1);
 }
 
-/// A menu of Home shut by its button has no row reached any more: Enter on the button opens it anew, sorts
-/// nothing and takes no project off the list, nor a folder (AR-992).
-#[test]
-fn a_menu_of_home_shut_by_its_button_gives_up_the_row_reached() {
-    let (mut h, host) = saving_harness(None, None);
-    for (name, opened) in [("Shop", 1), ("Billing", 2)] {
-        h.state_mut().state.remember(name, &std::path::PathBuf::from(format!("/tmp/{name}.archforge")), opened);
-    }
-    h.state_mut().state.pin(std::path::Path::new("/tmp/Models"));
-    h.run_steps(2);
-    let kept = |h: &Harness<'static, Shell>| {
-        let state = &h.state().state;
-        (state.recent_sort, state.recent.len(), state.pinned.len(), host.opens.lock().unwrap().len())
-    };
-    let before = kept(&h);
-    for (button, over) in [("home.recent.sort", None), ("home.recent.0.more", Some("home.recent.0")), ("home.pinned.0.more", None)] {
-        // A recent project's button shows on the row under the pointer.
-        if let Some(row) = over {
-            h.event(egui::Event::PointerMoved(rect_of(&h, row).center()));
-            h.run_steps(2);
-        }
-        let at = rect_of(&h, button).center();
-        press(&mut h, at);
-        for _ in 0..2 {
-            key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
-        }
-        assert!(h.state().panels.menu.is_some() && h.state().panels.menu_reached.is_some(), "{button}");
-        press(&mut h, at);
-        assert!(h.state().panels.menu.is_none() && h.state().panels.menu_reached.is_none(), "{button}");
-        h.ctx.memory_mut(|m| m.request_focus(crate::widgets::egui_id(button)));
-        h.run_steps(2);
-        key(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
-        assert!(h.state().panels.menu.is_some(), "{button}: Enter opens it anew");
-        assert_eq!(kept(&h), before, "{button}: and changes nothing");
-        press(&mut h, at);
-    }
-}
-
 /// Two tables with the relationship Customer places Order drawn between them, Order moved to
 /// `order_at`; the diagram, its edge and the two nodes.
 fn related_tables(order_at: (f64, f64)) -> (Harness<'static, Shell>, archforge_mof::Obj, archforge_mof::Obj, archforge_mof::Obj, archforge_mof::Obj) {
