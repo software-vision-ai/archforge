@@ -2,6 +2,11 @@
   {
     "ticket": "AR-1057",
     "test": "long_run_generated_models_keep_the_invariants",
-    "fault": "breaks invariant 2"
+    "fault": "breaks invariant 2: .*merges: \\[\\(\\d+, \\d+\\), \\((?=.*Package \\{)(?=.*alias: Some).*associations: \\[\\]"
+  },
+  {
+    "ticket": "AR-1062",
+    "test": "long_run_branches_made_at_random",
+    "fault": "^the merge of \\S+ into \\S+ failed: .*table not found"
   }
 ]
