@@ -114,7 +114,7 @@ fn quick(h: &mut Harness<'static, Shell>, frames: &[&[(Key, Modifiers)]]) {
 
 /// The row of the open list the keys have reached.
 fn reached(h: &Harness<'static, Shell>) -> Option<usize> {
-    h.state().panels.menu_reached.as_ref().filter(|(of, _)| of == OF).map(|(_, row)| *row)
+    h.state().diagrams.new.as_ref()?.owners.menu.reached.as_ref().filter(|(of, _)| of == OF).map(|(_, row)| *row)
 }
 
 /// While the list of what the diagram is of is open, opened by the mouse or by a key, its field keeps
@@ -205,6 +205,57 @@ fn a_list_opened_by_a_screen_reader_keeps_its_row() {
         assert_eq!(reached(&h), opened.map(|row| row + 1), "{kind}: the arrows go on from it");
         key(&mut h, Key::Enter, Modifiers::NONE);
         assert_ne!(chosen(&h), before, "{kind}: Enter picks the row reached");
+    }
+}
+
+/// A list or a chooser that stays open behind the dialog, as the dialog was opened from the keyboard, takes
+/// nothing from the dialog's own list: its row is marked, the arrows go on from it and bring the row they
+/// reach into sight, and Enter picks it. And the pick leaves what is behind as it was.
+#[test]
+fn a_list_open_behind_the_dialog_leaves_its_list_alone() {
+    use archforge_mof::Uuid;
+    use archforge_uml_ui::snapshot::uml_supplier::Pending;
+    let supplier = "Create supplier";
+    for behind in ["workspace.properties.class.visibility", "workspace.properties.class.owner", supplier] {
+        for kind in kinds() {
+            let (mut h, made, cards) = super::use_case_contexts::drawn_library();
+            for n in 0..40 {
+                for cmd in ["uml.package.add", "er.schema.add"] {
+                    super::use_case_contexts::run(&mut h, cmd, serde_json::json!({ "name": format!("Area {n}") }));
+                }
+            }
+            h.state_mut().state.show_panel(archforge_shell_api::state::Panel::Properties);
+            super::use_case_contexts::select(&mut h, &[&made["Shop.Desk"]]);
+            if behind == supplier {
+                let id = |id: &str| Uuid::parse(id).unwrap();
+                let (source, node, diagram) = (id(&made["Shop.Desk"]), id(&cards["Shop.Desk"]), h.state().canvas.active.unwrap());
+                uml_of_mut(h.state_mut()).supplier = Some(Pending { source, node, diagram, package: id(&made["Shop"]), at: (500.0, 300.0) });
+                h.run();
+            } else {
+                press_by_key(&mut h, behind, Key::Space);
+            }
+            let open = |h: &Harness<'static, Shell>| (h.state().panels.menu, uml_of(h.state()).supplier.is_some());
+            let was = open(&h);
+            assert_eq!((was.0.is_some(), was.1), (behind != supplier, behind == supplier), "{behind}: open");
+            let add = group_add(&mut h, kind);
+            press_by_key(&mut h, &add, Key::Space);
+            while step(&h) != Some(Step::Details) {
+                press_by_key(&mut h, CONTINUE, Key::Enter);
+            }
+            let chosen = |h: &Harness<'static, Shell>| h.state().diagrams.new.as_ref().and_then(|edit| edit.owner);
+            let before = chosen(&h);
+            tab_to(&mut h, OF);
+            key(&mut h, Key::Enter, Modifiers::NONE);
+            let opened = reached(&h).unwrap_or_else(|| panic!("{kind} over {behind}: open at the row chosen"));
+            for _ in 0..=opened {
+                key(&mut h, Key::ArrowUp, Modifiers::NONE);
+            }
+            let last = reached(&h).filter(|row| *row >= 40).unwrap_or_else(|| panic!("{kind} over {behind}: the arrows go round to the last row"));
+            assert!(ids(&h).contains(&format!("{OF}.{last}")), "{kind} over {behind}: the row marked is in sight");
+            key(&mut h, Key::Enter, Modifiers::NONE);
+            assert_ne!(chosen(&h), before, "{kind} over {behind}: Enter picks the row reached");
+            assert_eq!(open(&h), was, "{kind} over {behind}: what is behind is left alone");
+        }
     }
 }
 

@@ -46,6 +46,19 @@ pub struct MenuOrdinals {
     pub twins: Vec<(String, String)>,
 }
 
+/// What the panels keep of an open menu between frames, for a dialog whose own menu may open over one that
+/// stays open behind it. Every menu is written there in each frame it is drawn, so the dialog keeps its own
+/// apart and has it there only while it draws ([`State::swap_menu`]).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct MenuKept {
+    pub menu: Option<MenuId>,
+    pub scroll: Option<(String, f32)>,
+    pub reached: Option<(String, usize)>,
+    pub reached_rows: Option<ReachedRows>,
+    pub ordinals: Option<MenuOrdinals>,
+    pub unsure: Option<(String, Vec<(String, String)>, f64)>,
+}
+
 /// What the panels keep between frames: a name or description being typed, the open menu, the
 /// body's scroll and the last refusal. The notations' own editors are their own
 /// ([`crate::notation_ui::NotationState`]).
@@ -428,6 +441,16 @@ impl State {
         self.menu_at_start = self.menu.is_some();
         self.escape_elsewhere = false;
         self.open_elsewhere = false;
+    }
+
+    /// Exchanges what is kept of the open menu with `other`: before a dialog draws its own menu, and after.
+    pub fn swap_menu(&mut self, other: &mut MenuKept) {
+        std::mem::swap(&mut self.menu, &mut other.menu);
+        std::mem::swap(&mut self.menu_scroll, &mut other.scroll);
+        std::mem::swap(&mut self.menu_reached, &mut other.reached);
+        std::mem::swap(&mut self.menu_reached_rows, &mut other.reached_rows);
+        std::mem::swap(&mut self.menu_ordinals, &mut other.ordinals);
+        std::mem::swap(&mut self.menu_unsure, &mut other.unsure);
     }
 }
 

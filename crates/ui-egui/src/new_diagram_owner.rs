@@ -13,7 +13,7 @@ use std::collections::{HashMap, HashSet};
 use archforge_engine::Revision;
 use archforge_mof::{Obj, Store, Uuid};
 use archforge_shell_api::menu_filter::MenuFilter;
-use archforge_shell_api::panels::{Filtered, Headed, PATH_SEP, menu_held_cx, menu_reach};
+use archforge_shell_api::panels::{Filtered, Headed, MenuKept, PATH_SEP, menu_held_cx, menu_reach};
 use archforge_shell_api::search::starts;
 use craft_i18n::Folded;
 use egui::Rect;
@@ -87,6 +87,9 @@ pub struct Owners {
     told_apart: bool,
     filter: MenuFilter,
     rows: Rows,
+    /// The row reached and what else its open list keeps, apart from a list that stays open behind the
+    /// dialog. The dialog has it in place while it draws.
+    pub menu: MenuKept,
 }
 
 /// What the field shows of the element chosen.

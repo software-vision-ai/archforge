@@ -135,7 +135,7 @@ fn pick_owner(h: &mut Harness<'static, Shell>, n: usize) {
 
 /// The row of the open list the keys have reached.
 fn reached(h: &Harness<'static, Shell>) -> Option<usize> {
-    h.state().panels.menu_reached.as_ref().filter(|(of, _)| of == "workspace.new-diagram.schema").map(|(_, i)| *i)
+    h.state().diagrams.new.as_ref()?.owners.menu.reached.as_ref().filter(|(of, _)| of == "workspace.new-diagram.schema").map(|(_, i)| *i)
 }
 
 /// Types `text` over the whole name.

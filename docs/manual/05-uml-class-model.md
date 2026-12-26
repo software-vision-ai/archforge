@@ -3032,7 +3032,7 @@ end back.
 <!-- picture: workspace-link-nary-properties light | A link of three selected, its diamond outlined on the diagram: Properties say Link of Record, its Association Record, and under Ends · 3 the season y2025 : Year, the team bears : Team and the goalie ana : Player -->
 
 **Remove it.** Delete on the line of a link between two objects deletes the link from the model at once,
-as it does an association, and offers **Undo**. On the diamond of a larger link, Delete takes the
+as it does an association without stereotypes, and offers **Undo**. On the diamond of a larger link, Delete takes the
 diamond off this diagram only. ⇧⌫, or **Delete from the model…** on its menu (right click), asks and
 then deletes the link everywhere. Deleting a link never deletes its objects.
 
@@ -3181,10 +3181,12 @@ As everywhere in Archforge (see [The workspace](03-workspace.md#removing-from-a-
 
 A line is different. A relationship that only a line shows, such as a dependency, an import, a
 merge, an association, a generalization or a link between two objects, has no card to keep: Delete on
-its line deletes the relationship from the model at once, without asking, and its lines go from every
-diagram. The message after it names what was removed, such as *Dependency removed*, and offers
-**Undo**, which brings it back with its lines. To take such a line off one diagram and keep the
-relationship, take a card at one of its ends off that diagram instead.
+its line deletes the relationship from the model, and its lines go from every diagram. Archforge does
+not ask first, unless something such as a stereotype on the relationship or on one of its ends goes
+with it: then it names what goes, and **Delete** confirms. The message after it names what was
+removed, such as *Dependency removed*, and offers **Undo**, which brings it back with its lines. To
+take such a line off one diagram and keep the relationship, take a card at one of its ends off that
+diagram instead.
 
 Removing from a diagram never deletes anything from the model:
 

@@ -1542,6 +1542,7 @@ fn details_step(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, paint: &egui:
     let Some(edit) = shell.diagrams.new.as_mut() else { return };
     let (mut owners, chosen) = (std::mem::take(&mut edit.owners), edit.owner);
     owners.read(shell.notation_uis, session.doc(), session.token(), kind);
+    shell.panels.swap_menu(&mut owners.menu);
     // The keyboard: the name's as the step opens, before it is drawn, so that what is typed next is its
     // too; then the open list's, whose field holds it, else round the step's controls. Under a dialog
     // over this one it is that one's.
@@ -1615,6 +1616,7 @@ fn details_step(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, paint: &egui:
     // The open select's menu, over the rest.
     let shown = shell.diagrams.new.as_ref().and_then(|e| e.menu);
     let asked = if shown == Some(Field::Owner) { owners.draw(shell, ui, p, owner_field, OWNER) } else { OwnerAsked::Nothing };
+    shell.panels.swap_menu(&mut owners.menu);
     if let (Some(session), Some(edit)) = (shell.session.as_ref(), shell.diagrams.new.as_mut()) {
         edit.owners = owners;
         if !matches!(asked, OwnerAsked::Nothing) {
