@@ -6,6 +6,7 @@
 #   speed     every other test marked `#[ignore]`, in release, against the newest release on the same
 #             machine (.github/night/speed.py): a time in milliseconds holds only on the machine it
 #             was measured on
+#   times     how long each of these jobs took, beside the nights before (.github/night/times.py)
 #
 # The seeds come from the run's number, so no night repeats another's, and running a failed job
 # again takes the same ones. The job names its seed.
@@ -120,3 +121,20 @@ jobs:
           CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
           ARCHFORGE_PICTURES: ${{ runner.temp }}/pictures
         run: python3 .github/night/speed.py . ../older
+
+  times:
+    name: The time each job took
+    needs: [gate, build, long, speed]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/night/times.py
