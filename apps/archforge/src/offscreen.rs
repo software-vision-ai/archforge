@@ -141,6 +141,9 @@ screens! {
     /// element's icon, path and kind, another Desk in Shop, a path folded from its front, and a new
     /// package last.
     "workspace-new-diagram-context" => WorkspaceNewDiagramContext,
+    /// The same once an agent has removed that class (AR-993): the name is kept, the Context is empty and
+    /// asks for one, and the message says by its row which of the two named Desk is gone.
+    "workspace-new-diagram-context-removed" => WorkspaceNewDiagramContextRemoved,
     /// Delete pressed on the class Desk of Services, which has a use case diagram of its own and one of
     /// the class nested in it: the question names both (AR-992).
     "workspace-delete-context" => WorkspaceDeleteContext,
@@ -1309,7 +1312,7 @@ fn prepared(theme: ThemeKind, screen: Screen) -> Result<(Shell, Option<String>),
         if let Some(edit) = shell.diagrams.new.as_mut() {
             edit.kind = archforge_uml::USE_CASE_DIAGRAM;
             edit.ty = None;
-            edit.owner = Some(services);
+            edit.of = archforge_ui_egui::diagrams::Of::Element(services);
             edit.name = "Services".into();
             if screen == Screen::WorkspaceNewDiagramUseCaseDetails {
                 edit.step = archforge_ui_egui::diagrams::Step::Details;
@@ -1329,13 +1332,20 @@ fn prepared(theme: ThemeKind, screen: Screen) -> Result<(Shell, Option<String>),
         } else {
             archforge_ui_egui::diagrams::open_new(&mut shell);
             if let Some(edit) = shell.diagrams.new.as_mut() {
-                use archforge_ui_egui::diagrams::{Field, Step};
-                (edit.kind, edit.ty, edit.owner, edit.name) = (archforge_uml::USE_CASE_DIAGRAM, None, Some(desk), "Desk".into());
+                use archforge_ui_egui::diagrams::{Field, Of, Step};
+                (edit.kind, edit.ty, edit.of, edit.name) = (archforge_uml::USE_CASE_DIAGRAM, None, Of::Element(desk), "Desk".into());
                 (edit.step, edit.menu) = (Step::Details, Some(Field::Owner));
                 // The dialog's own list, whose marked row the panels do not have.
                 edit.owners.menu.reached = Some(("workspace.new-diagram.schema".into(), row));
             }
         }
+    }
+    if screen == Screen::WorkspaceNewDiagramContextRemoved {
+        testing::adopt_project(&mut shell);
+        let services = sample_use_case_diagram(&mut shell)?;
+        let (desk, _) = sample_contexts(&mut shell, services)?;
+        testing::open_new_diagram(&mut shell, archforge_uml::USE_CASE_DIAGRAM);
+        testing::run(&mut shell, "element.remove", serde_json::json!({ "ids": [desk.to_string()] }))?;
     }
     if matches!(screen, Screen::WorkspaceNewDiagramKind | Screen::WorkspaceNewDiagramType | Screen::WorkspaceNewDiagramDetails) {
         testing::adopt_project(&mut shell);
@@ -1344,7 +1354,7 @@ fn prepared(theme: ThemeKind, screen: Screen) -> Result<(Shell, Option<String>),
         if let Some(edit) = shell.diagrams.new.as_mut() {
             edit.kind = archforge_uml::STRUCTURE_DIAGRAM;
             edit.ty = Some(archforge_uml::CLASS_DIAGRAM_TYPE);
-            edit.owner = None;
+            edit.of = archforge_ui_egui::diagrams::Of::New;
             edit.name = "Domain model".into();
             edit.step = match screen {
                 Screen::WorkspaceNewDiagramType => archforge_ui_egui::diagrams::Step::Type,
@@ -4968,6 +4978,18 @@ mod tests {
             let field = h.get_by_label_contains("Context: Desk · Class");
             let marked = field.accesskit_node().active_descendant().and_then(|row| row.label());
             assert_eq!(marked.as_deref(), Some("Commerce platform › Services › Desk · Class"), "{theme:?}");
+        }
+    }
+
+    /// The picture of the Context removed asks for another and says which class is gone.
+    #[test]
+    fn the_context_removed_screen_asks_for_another() {
+        for theme in [ThemeKind::Light, ThemeKind::Dark] {
+            let h = drawn(1440.0, 900.0, 1.0, theme, Screen::WorkspaceNewDiagramContextRemoved).unwrap();
+            let said = |id: &str| testing::said(&h, id).map(|said| said.0);
+            assert_eq!(said("workspace.new-diagram.schema").as_deref(), Some("Context: Choose a context"), "{theme:?}");
+            let gone = "Commerce platform › Services › Desk · Class was removed. Choose another context.";
+            assert_eq!(said("workspace.new-diagram.notice").as_deref(), Some(gone), "{theme:?}");
         }
     }
 

@@ -167,7 +167,7 @@ fn no_key_reaches_a_control_behind_the_open_list() {
             let edit = h.state().diagrams.new.clone().unwrap();
             let st = h.state().session.as_ref().unwrap().doc();
             let owners = SCREENS.kinds().iter().find(|k| k.kind() == kind).unwrap().owners(st);
-            assert_eq!((edit.menu, edit.owner), (None, st.uuid(owners[1]).ok()), "{kind}: the second row is picked");
+            assert_eq!((edit.menu, edit.of.element()), (None, st.uuid(owners[1]).ok()), "{kind}: the second row is picked");
         }
         for behind in [NAME, BACK, CREATE, CANCEL] {
             for pressed in [Key::Enter, Key::Space] {
@@ -189,7 +189,7 @@ fn no_key_reaches_a_control_behind_the_open_list() {
 fn a_list_opened_by_a_screen_reader_keeps_its_row() {
     for kind in kinds() {
         let mut h = details(kind);
-        let chosen = |h: &Harness<'static, Shell>| h.state().diagrams.new.as_ref().and_then(|edit| edit.owner);
+        let chosen = |h: &Harness<'static, Shell>| h.state().diagrams.new.as_ref().and_then(|edit| edit.of.element());
         let before = chosen(&h);
         press(&mut h, NAME);
         assert_eq!(keyboard(&h).as_deref(), Some(NAME), "{kind}");
@@ -244,7 +244,7 @@ fn a_list_open_behind_the_dialog_leaves_its_list_alone() {
                 press_by_key(&mut h, CONTINUE, Key::Enter);
             }
             assert_eq!(step(&h), Some(Step::Details), "{kind} over {behind}");
-            let chosen = |h: &Harness<'static, Shell>| h.state().diagrams.new.as_ref().and_then(|edit| edit.owner);
+            let chosen = |h: &Harness<'static, Shell>| h.state().diagrams.new.as_ref().and_then(|edit| edit.of.element());
             let before = chosen(&h);
             tab_to(&mut h, OF);
             key(&mut h, Key::Enter, Modifiers::NONE);
@@ -291,7 +291,7 @@ fn a_change_of_the_model_leaves_the_open_list_where_it_is() {
         super::use_case_contexts::undo(&mut h);
         assert_eq!(at(&h).as_ref(), Some(&before), "{kind}: and taken back");
         key(&mut h, Key::Enter, Modifiers::NONE);
-        let (st, chosen) = (h.state().session.as_ref().unwrap().doc(), h.state().diagrams.new.as_ref().unwrap().owner);
+        let (st, chosen) = (h.state().session.as_ref().unwrap().doc(), h.state().diagrams.new.as_ref().unwrap().of.element());
         let chosen = archforge_core::name_of(st, st.by_uuid(chosen.unwrap()).unwrap());
         assert!(chosen.starts_with("Area ") && before.0.contains(&chosen), "{kind}: {chosen} is picked, {} was marked", before.0);
     }
@@ -316,7 +316,7 @@ fn go_to(h: &mut Harness<'static, Shell>, words: &str) {
 
 /// The id of the element the dialog's diagram is of; none for a new one.
 fn chosen(h: &Harness<'static, Shell>) -> Option<String> {
-    h.state().diagrams.new.as_ref().expect("the dialog is open").owner.map(|id| id.to_string())
+    h.state().diagrams.new.as_ref().expect("the dialog is open").of.element().map(|id| id.to_string())
 }
 
 /// Runs an agent's command, which the window shows in its next frame.

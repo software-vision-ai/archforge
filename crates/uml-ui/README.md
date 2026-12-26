@@ -29,7 +29,8 @@ the stored merges that make a model invalid as stored for the shell's banner, ea
 (`invalid_stored`, AR-632), refusals and words), the UML use case diagram's kind (`uml_use_case`,
 AR-991: its card and words, and how New diagram makes one, of any element the model's
 one rule takes (`archforge_uml::contexts`), each with its icon and the word for its kind, AR-992, which
-the question before one goes names with it; no tool or gesture of its own, and a drag from Models
+the question before one goes names with it; what New diagram says once the one chosen is removed,
+AR-993; no tool or gesture of its own, and a drag from Models
 refused in the model's words) and the UML structure diagram's kind
 (`DiagramKind`: the classifier, Package, Relationship, Object and Link tools and their gestures, its
 cards, lines, n-ary associations, links between objects (`uml_link_draw`, AR-965: dragged between two

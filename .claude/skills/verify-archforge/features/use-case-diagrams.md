@@ -80,6 +80,13 @@ group in the Diagrams explorer. The diagram holds notes; it shows no element of 
   title and its buttons in sight. Every question starts at its first line, wherever the last one was left,
   and so does one that is asked again because the removal does something else by now, though it may read
   the same: something more in a package moves up with the rest of it.
+- UC-17: when the context chosen is removed while New diagram is open, by an agent or by an undo, the
+  dialog keeps the name, its Context reads "Choose a context" and it says "Desk was removed. Choose another
+  context.", with the path and the kind where another element listed has that name. Create and Enter make
+  nothing, no package either, and give the keyboard to Context; choosing another takes the message away. An undo
+  that brings the element back lists it again and chooses nothing. One moved or renamed stays chosen, and
+  the name suggested goes along with a new name. The project's own package, taken back by an undo, stays
+  chosen as the one still to be made. The other two kinds take a new schema or package.
 
 ## How to get to it (user POV)
 
@@ -157,6 +164,13 @@ package.
     left. Take `shop` back with Backspace: the project's row alone is left.
   - Open the list again and press Escape: the list closes and the dialog stays. Escape again closes the
     dialog, and `document.inspect` gives the revision it had before.
+- The context removed (UC-17), with `Loan` selected in Models and the details open:
+  `$V exec element.remove '{"ids":["<Loan>"]}'`. Name reads `Loan`, `workspace.new-diagram.notice` says "Loan
+  was removed. Choose another context.", and `workspace.new-diagram.schema` "Context: Choose a context". Click
+  Create, then press Enter in Name: `diagram.list` and `uml.package.list` stay as they were. Remove one of the
+  two `Desk` the same way: the message has its path. Pick another context: the message goes and Create makes
+  its diagram. `$V app engine.undo '{}'` while the dialog asks: it asks still, and lists the element again. With
+  `uml.class.rename` instead, Context and Name follow.
 - The question before a deletion (UC-13), with use case diagrams of the first `Desk` and of `Drawer`:
   select `Desk` in Models and press Delete, and again with its card on a class diagram through the
   card's menu (`workspace.canvas.menu.delete`): both say "2 use case diagrams go with it: …" with both
@@ -196,7 +210,8 @@ package.
   the written `Library.archforge` in its place under the run's `home/Documents/Archforge`, and open it
   from Home's recent projects.
 - Without the window: `cargo xtask shot --screen workspace-new-diagram-use-case`, `-details` after
-  it, `--screen workspace-new-diagram-context` for the open list, `--screen workspace-delete-context`
+  it, `--screen workspace-new-diagram-context` for the open list, `-context-removed` for the context
+  removed, `--screen workspace-delete-context`
   for the question, and `--screen workspace-use-case-diagram`, each in light and `dark`; the first with
   `--size 583x750` for the cards one above the other.
 

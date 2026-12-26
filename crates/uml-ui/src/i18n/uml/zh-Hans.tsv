@@ -184,6 +184,8 @@ str		UML structure diagrams	UML结构图
 str		UML use case diagram	UML用例图
 str		UML use case diagrams	UML用例图
 str		Context	上下文
+str		Choose a context	选择一个上下文
+str		{name} was removed. Choose another context.	{name} 已被移除。请选择另一个上下文。
 str		Class · model, in every diagram	类 · 模型，在每个图中
 str		Interface · model, in every diagram	接口 · 模型，在每个图中
 str		Enumeration · model, in every diagram	枚举 · 模型，在每个图中

@@ -7,6 +7,10 @@
 //! element's icon, its path from the project down, which folds from its front, and its kind's word,
 //! and typing narrows the rows, by whatever a row shows. The field says the name and the word, and the
 //! path only where another element of that kind has that name too. Every other kind lists names alone.
+//!
+//! What the diagram is of is one choice ([`Of`]), and the model may change under it: an agent renames,
+//! moves or removes the element. `Owners::read` hands over what was read before the change, which still
+//! has the element, and so its name, once it is gone.
 
 use std::borrow::Cow;
 use std::collections::hash_map::Entry;
@@ -23,10 +27,40 @@ use egui::Rect;
 use crate::Shell;
 use crate::home_search::{Typed, fold};
 use crate::i18n::{fmt, language, tr};
-use crate::kinds::{DiagramKind, Home};
+use crate::kinds::{DiagramKind, Home, OwnerGone};
 use crate::notation_ui::{NotationUi, path_up};
 use crate::ux::{self, Icon, Palette, icons, types};
 use crate::widgets::{egui_id, row_name};
+
+/// What the dialog's diagram is of.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Of {
+    /// An element of the model.
+    Element(Uuid),
+    /// The kind's home ([`Home`]), one thing to the person before it is made and after: the element it is
+    /// by now, none while it is still to be made.
+    Home(Option<Uuid>),
+    /// One more, made with the diagram.
+    New,
+    /// Nothing: the element chosen was removed and the kind asks for another, so Create makes nothing.
+    Gone(OwnerGone),
+}
+
+impl Of {
+    /// The element of the model it is, where it is one.
+    pub fn element(&self) -> Option<Uuid> {
+        match self {
+            Of::Element(id) => Some(*id),
+            Of::Home(home) => *home,
+            Of::New | Of::Gone(_) => None,
+        }
+    }
+
+    /// Whether a diagram may be of it, and it is what `shown` was: the home is, made or not.
+    pub(crate) fn is_still(&self, shown: &Of) -> bool {
+        !matches!(self, Of::Gone(_)) && known_by(self) == known_by(shown)
+    }
+}
 
 /// An element offered or one holding some, once whatever it holds.
 #[derive(Debug, Clone, PartialEq)]
@@ -88,30 +122,35 @@ struct Offered {
     folded: Vec<Folded>,
     /// The words for a new one.
     new: String,
-    /// The kind's home: the new one while it is still to be made.
-    home: Option<Home>,
+    /// The kind's home, as what a diagram is of: the new one while it is still to be made.
+    home: Option<Of>,
     /// Whether the kind tells its elements apart, and so its list is typed into.
     told_apart: bool,
 }
 
 /// What the dialog keeps of the elements its diagram may be of: what it read of the model, and what the
 /// person does in their list. Read again, which happens when the model, the language or the kind is
-/// another, only the first is replaced, so no change by an agent takes the second away.
+/// another, only the first is replaced, so no change by an agent takes the second away. It is read at
+/// every step of the dialog, so what is chosen is among what was read last.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Owners {
     read_for: Option<(Revision, &'static str, &'static str)>,
     offered: Offered,
     filter: MenuFilter,
-    /// The rows of the list: of what was read, those the filter leaves.
+    /// The rows of the list: of what was read, those the filter leaves; and whether they are of what was
+    /// read last ([`Owners::ready`]).
     rows: Rows,
+    narrowed: bool,
     /// The row reached and what else its open list keeps, apart from a list that stays open behind the
     /// dialog. The dialog has it in place while it draws.
     pub menu: MenuKept,
 }
 
-/// What the field shows of the element chosen.
+/// What the field shows of what is chosen, or asks where nothing is.
 struct Shown {
     name: String,
+    /// Whether nothing is chosen, and `name` asks for it.
+    asks: bool,
     word: String,
     /// The path to what holds it, where its name and its word do not tell it apart.
     holders: Vec<String>,
@@ -156,8 +195,11 @@ fn told_name(name: &str, by: &str) -> String {
 impl Offered {
     /// Reads the elements a diagram of `kind` may be of, called as the notations `uis` call them.
     fn read(uis: &[&'static dyn NotationUi], store: &Store, kind: &dyn DiagramKind) -> Offered {
-        let mut read =
-            Offered { new: kind.new_owner_in(store), home: kind.home(store), told_apart: kind.owner_face().is_some(), ..Offered::default() };
+        let home = kind.home(store).and_then(|home| match home {
+            Home::ToMake => Some(Of::Home(None)),
+            Home::Made(o) => store.uuid(o).ok().map(|id| Of::Home(Some(id))),
+        });
+        let mut read = Offered { new: kind.new_owner_in(store), home, told_apart: kind.owner_face().is_some(), ..Offered::default() };
         let (mut places, mut words) = (HashMap::new(), HashMap::new());
         for o in kind.owners(store) {
             let Ok(id) = store.uuid(o) else { continue };
@@ -335,13 +377,38 @@ impl Offered {
         told.map(|(_, said)| said).or_else(|| self.steps.get(step).map(|step| &step.name)).map_or("", String::as_str)
     }
 
-    /// What the row of `offer`, none for a new one, is known by, whatever it says and wherever it stands.
-    fn known_by(&self, offer: Option<&Offer>) -> String {
-        match (offer, self.home) {
-            (None, Some(Home::ToMake)) => HOME.into(),
-            (None, _) => NEW.into(),
-            (Some(o), Some(Home::Made(home))) if self.steps.get(o.step).is_some_and(|step| step.of == home) => HOME.into(),
-            (Some(o), _) => o.id.to_string(),
+    /// The element `id`, or a new one for none, as what a diagram is of.
+    fn choice(&self, id: Option<Uuid>) -> Of {
+        match (&self.home, id) {
+            (Some(home @ Of::Home(of)), _) if *of == id => home.clone(),
+            (_, Some(id)) => Of::Element(id),
+            (_, None) => Of::New,
+        }
+    }
+
+    /// The name of what is chosen, an element's or a new one's, before a number tells it apart; none for an
+    /// element that is not offered, and where nothing is chosen.
+    fn named(&self, of: &Of) -> Option<&str> {
+        match of {
+            Of::New | Of::Home(None) => Some(&self.new),
+            Of::Gone(_) => None,
+            Of::Element(id) | Of::Home(Some(id)) => {
+                let offer = self.offers.iter().find(|o| o.id == *id)?;
+                self.steps.get(offer.step).map(|step| step.name.as_str())
+            }
+        }
+    }
+
+    /// What `id` is called where it stands in a sentence: its name, or, where another element offered has
+    /// that name too, all that its row says, which no other row does.
+    fn called(&self, id: Uuid) -> Option<String> {
+        let offer = self.offers.iter().find(|o| o.id == id)?;
+        let key = |o: &Offer| self.steps.get(o.step).map(|step| name_key(&step.name));
+        let own = key(offer);
+        let mut namesakes = self.offers.iter().filter(|o| o.id != id && key(o) == own);
+        match offer.face.as_ref().filter(|_| namesakes.next().is_some()) {
+            Some(face) => Some(row_name([self.path(offer).join(PATH_SEP).as_str(), self.word(face)])),
+            None => self.steps.get(offer.step).map(|step| step.name.clone()),
         }
     }
 
@@ -388,16 +455,59 @@ impl Offered {
     }
 }
 
+/// What the elements were before they were read again.
+pub(crate) struct Before(Offered);
+
 impl Owners {
     /// Reads the elements a diagram of `kind` may be of, when they were not read for the model at
-    /// `revision` in the language in use, called as the notations `uis` call them.
-    pub(crate) fn read(&mut self, uis: &[&'static dyn NotationUi], store: &Store, revision: Revision, kind: &dyn DiagramKind) {
+    /// `revision` in the language in use, called as the notations `uis` call them. Gives what it had read
+    /// before, none where that stands still or it had read nothing.
+    pub(crate) fn read(&mut self, uis: &[&'static dyn NotationUi], store: &Store, revision: Revision, kind: &dyn DiagramKind) -> Option<Before> {
         let read_for = Some((revision, language(), kind.kind()));
-        if self.read_for != read_for {
-            self.read_for = read_for;
-            self.offered = Offered::read(uis, store, kind);
+        if self.read_for == read_for {
+            return None;
+        }
+        let earlier = std::mem::replace(&mut self.read_for, read_for);
+        let before = std::mem::replace(&mut self.offered, Offered::read(uis, store, kind));
+        self.narrowed = false;
+        earlier.map(|_| Before(before))
+    }
+
+    /// Has the rows be those of what was read, for the step that has the list: the others read the elements
+    /// too, and list none.
+    pub(crate) fn ready(&mut self) {
+        if !self.narrowed {
             self.narrow();
         }
+    }
+
+    /// The first element offered.
+    pub(crate) fn first(&self) -> Option<Uuid> {
+        self.offered.offers.first().map(|o| o.id)
+    }
+
+    /// The element `id`, or a new one for none, as what the diagram is of.
+    pub(crate) fn choice(&self, id: Option<Uuid>) -> Of {
+        self.offered.choice(id)
+    }
+
+    /// What was chosen as `of` before the model changed, `before` it, as the model of `store` has it now:
+    /// the home is the home still, made or not, and where the element is gone, nothing is chosen for a
+    /// `kind` that asks for another, and a new one for every other kind. The second is whether it is there
+    /// still and its name is another now.
+    pub(crate) fn follow(&self, of: &Of, Before(before): &Before, store: &Store, kind: &dyn DiagramKind) -> (Of, bool) {
+        let now = match (of, &self.offered.home) {
+            (Of::Gone(_), _) => return (of.clone(), false),
+            (Of::Home(_), Some(home)) => home.clone(),
+            (Of::New | Of::Home(None), _) => self.choice(None),
+            (Of::Element(id) | Of::Home(Some(id)), _) if store.by_uuid(*id).is_some() => self.choice(Some(*id)),
+            (Of::Element(id) | Of::Home(Some(id)), _) => {
+                let gone = kind.owner_gone(&before.called(*id).unwrap_or_else(|| tr("Unnamed")));
+                return (gone.map_or_else(|| self.choice(None), Of::Gone), false);
+            }
+        };
+        let renamed = self.offered.named(&now) != before.named(of);
+        (now, renamed)
     }
 
     /// The rows the filter leaves ([`Offered::found`]), the signs between the names as a row shows them
@@ -415,7 +525,7 @@ impl Owners {
         for offer in of.iter().map(|i| i.and_then(|i| self.offered.offers.get(i))) {
             let face = offer.and_then(|o| o.face.as_ref());
             let parts = offer.filter(|_| face.is_some()).map(|o| self.offered.path(o)).unwrap_or_default();
-            rows.ids.push(self.offered.known_by(offer));
+            rows.ids.push(known_by(&self.offered.choice(offer.map(|o| o.id))));
             rows.items.push(if parts.is_empty() {
                 offer.map_or(self.offered.new.as_str(), |o| self.offered.name(o, o.step)).to_string()
             } else {
@@ -429,11 +539,13 @@ impl Owners {
         }
         rows.of = of;
         self.rows = rows;
+        self.narrowed = true;
     }
 
-    /// The row of `chosen`, an element or a new one.
-    fn row_of(&self, chosen: Option<Uuid>) -> Option<usize> {
-        self.rows.of.iter().position(|i| i.and_then(|i| self.offered.offers.get(i)).map(|o| o.id) == chosen)
+    /// The row of `chosen`; none where nothing is chosen, or the filter has left it out.
+    fn row_of(&self, chosen: &Of) -> Option<usize> {
+        let chosen = known_by(chosen);
+        self.rows.ids.iter().position(|row| *row == chosen)
     }
 
     /// The row reached in the open list `id`: wherever the element it was drawn for is by now, and none
@@ -445,24 +557,29 @@ impl Owners {
         }
     }
 
-    fn shown(&self, chosen: Option<Uuid>) -> Shown {
-        let Some(offer) = chosen.and_then(|id| self.offered.offers.iter().find(|o| o.id == id)) else {
-            return Shown { name: self.offered.new.clone(), word: String::new(), holders: Vec::new(), whole: None };
+    fn shown(&self, chosen: &Of) -> Shown {
+        let plain = |name: &str, asks| Shown { name: name.to_string(), asks, word: String::new(), holders: Vec::new(), whole: None };
+        if let Of::Gone(gone) = chosen {
+            return plain(&gone.ask, true);
+        }
+        let Some(offer) = chosen.element().and_then(|id| self.offered.offers.iter().find(|o| o.id == id)) else {
+            return plain(&self.offered.new, false);
         };
         let (face, mut path) = (offer.face.as_ref(), self.offered.path(offer));
         let whole = face.map(|f| row_name([path.join(PATH_SEP).as_str(), self.offered.word(f)]));
         path.pop();
         Shown {
             name: self.offered.name(offer, offer.step).to_string(),
+            asks: false,
             word: face.map(|f| self.offered.word(f).to_string()).unwrap_or_default(),
             holders: if face.is_some_and(|f| f.alike) { path } else { Vec::new() },
             whole,
         }
     }
 
-    /// Readies the list for the frame it opens in, at the element `chosen`. The key that opened it
-    /// picks nothing from it.
-    pub(crate) fn open(&mut self, shell: &mut Shell, ui: &egui::Ui, id: &str, chosen: Option<Uuid>) {
+    /// Readies the list for the frame it opens in, at what is `chosen`, or at no row where nothing is. The
+    /// key that opened it picks nothing from it.
+    pub(crate) fn open(&mut self, shell: &mut Shell, ui: &egui::Ui, id: &str, chosen: &Of) {
         if !self.filter.is_empty() {
             self.filter.clear();
             self.narrow();
@@ -477,7 +594,7 @@ impl Owners {
     /// field's, `id`: `by` rows on or back, round from the last to the first; Enter picks the row
     /// reached, and so does Space where the list is not typed into. Where it is, a space is typed as a
     /// letter is, and what is typed reaches the first row left.
-    pub(crate) fn take_keys(&mut self, shell: &mut Shell, ui: &egui::Ui, id: &str, chosen: Option<Uuid>, by: Option<isize>) {
+    pub(crate) fn take_keys(&mut self, shell: &mut Shell, ui: &egui::Ui, id: &str, chosen: &Of, by: Option<isize>) {
         if self.offered.told_apart {
             // An Enter that an input method uses, as to end what is composed, never arrives as a key.
             if self.filter.take(ui) {
@@ -506,8 +623,8 @@ impl Owners {
         }
     }
 
-    /// Draws the open list under `field`, the control `id`. Gives what it did, a row picked as the
-    /// element it is, or none for a new one.
+    /// Draws the open list under `field`, the control `id`. Gives what it did, a row picked as what the
+    /// diagram is then of.
     pub(crate) fn draw(&self, shell: &mut Shell, ui: &egui::Ui, p: &Palette, field: Rect, id: &str) -> Asked {
         let typed = !self.filter.is_empty();
         let line = match (self.offered.told_apart, typed) {
@@ -532,9 +649,19 @@ impl Owners {
             Headed::Closed { outside } => Asked::Close { outside },
             Headed::Picked(row) => {
                 let of = self.rows.of.get(row).copied().flatten();
-                Asked::Pick(of.and_then(|i| self.offered.offers.get(i)).map(|o| o.id))
+                Asked::Pick(self.choice(of.and_then(|i| self.offered.offers.get(i)).map(|o| o.id)))
             }
         }
+    }
+}
+
+/// What the row of `of` is known by, whatever it says and wherever it stands. Nothing has no row.
+fn known_by(of: &Of) -> String {
+    match of {
+        Of::Element(id) => id.to_string(),
+        Of::Home(_) => HOME.into(),
+        Of::New => NEW.into(),
+        Of::Gone(_) => String::new(),
     }
 }
 
@@ -545,11 +672,12 @@ pub(crate) enum Asked {
     Close {
         outside: bool,
     },
-    Pick(Option<Uuid>),
+    Pick(Of),
 }
 
 /// Draws the select `id` at `field`, `label` over it, saying which of `owners` is `chosen`: its name
-/// and its kind's word, and the path to it, folded from its front, where they do not tell it apart.
+/// and its kind's word, and the path to it, folded from its front, where they do not tell it apart; or
+/// asking for one, muted and with the ring of what is still to be corrected, where nothing is chosen.
 /// The name is cut before the word is. Gives whether it was pressed: by a click, or by Enter or Space
 /// while its list is not `open`, whose keys they are then.
 #[allow(clippy::too_many_arguments, reason = "a select is drawn at its place, from its label and what is chosen")]
@@ -560,7 +688,7 @@ pub(crate) fn select(
     field: Rect,
     id: &str,
     label: &str,
-    (owners, chosen): (&Owners, Option<Uuid>),
+    (owners, chosen): (&Owners, &Of),
     open: bool,
 ) -> bool {
     let paint = ui.painter();
@@ -569,8 +697,9 @@ pub(crate) fn select(
     ux::icon_mid(paint, egui::pos2(field.right() - 14.0, field.center().y), &icons::CHEVRON_DOWN, p.text_secondary);
     let shown = owners.shown(chosen);
     let resp = crate::home::control(shell, ui, id, "select", field, true).accessible_name(format!("{label}: {}", shown.said()));
-    if open || resp.has_focus() {
-        paint.rect_stroke(field, 6.0, egui::Stroke::new(1.0, p.focus), egui::StrokeKind::Inside);
+    let ring = if open || resp.has_focus() { Some(p.focus) } else { Some(p.amber).filter(|_| shown.asks) };
+    if let Some(ink) = ring {
+        paint.rect_stroke(field, 6.0, egui::Stroke::new(1.0, ink), egui::StrokeKind::Inside);
     }
     // Open or shut to a screen reader, and a button there, as every select is (AR-1021).
     ui.ctx().accesskit_node_builder(resp.id, |node| node.set_expanded(open));
@@ -590,7 +719,7 @@ fn draw_shown(paint: &egui::Painter, p: &Palette, field: Rect, shown: &Shown) {
     let path = if shown.holders.is_empty() { String::new() } else { ux::cut_front(&shown.holders, PATH_SEP, fits).0 };
     let line = row_name([shown.name.as_str(), &after(&path)]);
     if after(&path).is_empty() || wide(&line) <= room {
-        ux::text_mid(paint, x, y, &line, types::SMALL, p.text, Some(room));
+        ux::text_mid(paint, x, y, &line, types::SMALL, if shown.asks { p.text_muted } else { p.text }, Some(room));
         return;
     }
     let end = format!(" · {}", after(&path));

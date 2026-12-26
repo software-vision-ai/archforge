@@ -28,7 +28,7 @@ pub use archforge_shell_api::editing::owner_of;
 use crate::home::{control, off_words};
 use crate::home_search::Typed;
 use crate::i18n::tr;
-use crate::kinds::Home;
+pub use crate::new_diagram_owner::Of;
 use crate::new_diagram_owner::{self, Asked as OwnerAsked, Owners};
 use crate::notation_ui::{NotationUi, path_names};
 use crate::ux::{self, Palette, icons, types};
@@ -92,9 +92,9 @@ pub struct RowMenu {
     pub reached: bool,
 }
 
-/// The New diagram dialog's fields: the step it is at, the name, the kind, the type within it, the
-/// element the diagram is of (none for a new one named like the diagram), the select that is open,
-/// what Create was refused last. The rules it follows stand at the dialog's code, in one place.
+/// The New diagram dialog's fields: the step it is at, the name, the kind, the type within it, what the
+/// diagram is of, the select that is open, what Create was refused last. The rules it follows stand at
+/// the dialog's code, in one place.
 #[derive(Debug, Clone, PartialEq)]
 pub struct NewDiagram {
     pub step: Step,
@@ -106,10 +106,8 @@ pub struct NewDiagram {
     /// The key of the type chosen among the kind's ([`DiagramKind::types`](crate::kinds::DiagramKind::types)),
     /// its default until another is chosen; none for a kind without types.
     pub ty: Option<&'static str>,
-    pub owner: Option<Uuid>,
-    /// Whether the new one is the kind's own home, still to be made ([`Home::ToMake`]), and not one more:
-    /// the diagram is of that home once an agent has made it.
-    pub home: bool,
+    /// What the diagram is of: an element, a new one, or nothing where the one chosen was removed.
+    pub of: Of,
     pub menu: Option<Field>,
     /// The elements the diagram may be of, and their list while it is open.
     pub owners: Owners,
@@ -122,13 +120,13 @@ pub struct NewDiagram {
     pub in_view: Option<(Step, usize, Laid)>,
 }
 
-/// What Create was asked for: a diagram of a kind and a type, under a name, of an element or a new one.
+/// What Create was asked for: a diagram of a kind and a type, under a name, and what it is of.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Wanted {
     pub kind: &'static str,
     pub ty: Option<&'static str>,
     pub name: String,
-    pub owner: Option<Uuid>,
+    pub of: Of,
 }
 
 /// A refusal of Create: why, in plain words, and what was wanted then.
@@ -141,14 +139,28 @@ pub struct Refused {
 impl NewDiagram {
     /// What Create would make as the dialog stands.
     fn wanted(&self) -> Wanted {
-        Wanted { kind: self.kind, ty: self.ty, name: self.name.trim().to_string(), owner: self.owner }
+        Wanted { kind: self.kind, ty: self.ty, name: self.name.trim().to_string(), of: self.of.clone() }
     }
 
-    /// Has the diagram be of `owner`, or of a new one for none: of the home of `kind` while `store` has
-    /// that still to be made.
-    fn be_of(&mut self, store: &Store, kind: &dyn crate::kinds::DiagramKind, owner: Option<Uuid>) {
-        self.owner = owner;
-        self.home = owner.is_none() && kind.home(store) == Some(Home::ToMake);
+    /// Follows the model where it has changed: what the diagram may be of is read again, and what was
+    /// chosen is followed into it ([`Owners::follow`]). The name the dialog gave goes along with an
+    /// element that has another name now, for a kind that names its diagrams after them. It stays where the
+    /// element was removed, where a name was typed, and where the field was emptied to type another.
+    fn follow(
+        &mut self,
+        ctx: &egui::Context,
+        uis: &[&'static dyn NotationUi],
+        session: &archforge_notations::Session,
+        kind: &dyn crate::kinds::DiagramKind,
+    ) {
+        let store = session.doc();
+        let Some(before) = self.owners.read(uis, store, session.token(), kind) else { return };
+        let (of, renamed) = self.owners.follow(&self.of, &before, store, kind);
+        self.of = of;
+        if renamed && kind.name_follows_owner() && self.given.as_ref() == Some(&self.name) {
+            let owner = self.of.element().and_then(|id| store.by_uuid(id));
+            self.give_name(ctx, || given_name(store, kind, owner));
+        }
     }
 
     /// Notes that what the dialog wants now is refused, with why.
@@ -156,10 +168,14 @@ impl NewDiagram {
         self.refused = Some(Refused { why, wanted: self.wanted() });
     }
 
-    /// Why Create was refused, while the dialog wants the same still, however its name or what the
-    /// diagram is of was changed meanwhile.
+    /// Why Create makes nothing: what the diagram was to be of was removed, until another is chosen; else
+    /// why it was refused, while the dialog wants the same still, however its name or what the diagram is
+    /// of was changed meanwhile.
     pub fn refusal(&self) -> Option<&str> {
-        self.refused.as_ref().filter(|r| r.wanted == self.wanted()).map(|r| r.why.as_str())
+        match &self.of {
+            Of::Gone(gone) => Some(&gone.why),
+            _ => self.refused.as_ref().filter(|r| r.wanted == self.wanted()).map(|r| r.why.as_str()),
+        }
     }
 
     /// Whether the user typed the name, one the dialog would give among them. A name emptied is
@@ -479,8 +495,10 @@ pub(crate) fn open_new_of(shell: &mut Shell, kind: Option<&'static dyn crate::ki
     let from_selection = selected_first(session)
         .and_then(|o| shell.kinds.iter().filter(|k| kind.is_none_or(|w| w.kind() == k.kind())).find_map(|k| k.owner_of(store, o).map(|of| (*k, of))));
     let Some(kind) = from_selection.map(|(k, _)| k).or(kind).or_else(|| shell.kinds.first().copied()) else { return };
-    let owner = from_selection.map(|(_, of)| of).or_else(|| kind.owners(store).first().copied());
-    let name = given_name(store, kind, owner);
+    let mut owners = Owners::default();
+    owners.read(shell.notation_uis, store, session.token(), kind);
+    let owner = from_selection.and_then(|(_, of)| store.uuid(of).ok()).or_else(|| owners.first());
+    let name = given_name(store, kind, owner.and_then(|id| store.by_uuid(id)));
     // A group's + has chosen the kind already: the dialog opens on the step after it, Back before
     // it.
     let ty = default_type(kind);
@@ -489,24 +507,10 @@ pub(crate) fn open_new_of(shell: &mut Shell, kind: Option<&'static dyn crate::ki
         (true, Some(_)) => Step::Type,
         (true, None) => Step::Details,
     };
-    let owner = owner.and_then(|s| store.uuid(s).ok());
     let given = Some(name.clone());
-    let mut new = NewDiagram {
-        step,
-        name,
-        given,
-        kind: kind.kind(),
-        ty,
-        owner,
-        home: false,
-        menu: None,
-        owners: Owners::default(),
-        refused: None,
-        opened: true,
-        in_view: None,
-    };
-    new.be_of(store, kind, owner);
-    shell.diagrams.new = Some(new);
+    let of = owners.choice(owner);
+    shell.diagrams.new =
+        Some(NewDiagram { step, name, given, kind: kind.kind(), ty, of, menu: None, owners, refused: None, opened: true, in_view: None });
     shell.diagrams.notice = None;
 }
 
@@ -546,10 +550,15 @@ fn free_name(store: &Store) -> String {
 /// names the command for a new one
 /// ([`DiagramKind::new_owner_command`](crate::kinds::DiagramKind::new_owner_command)) has both made
 /// in one undo step. A refusal stays in the dialog, with no menu open over it.
-fn create(shell: &mut Shell) {
+///
+/// What the diagram is of is looked for in the model once more. Where it is another by now than the
+/// dialog showed, nothing is made: the dialog shows what it is instead, or asks for another.
+pub(crate) fn create(shell: &mut Shell, ctx: &egui::Context) {
     let Some(edit) = shell.diagrams.new.as_mut() else { return };
     edit.menu = None;
-    let edit = edit.clone();
+    let shown = edit.of.clone();
+    follow(shell, ctx);
+    let Some(edit) = shell.diagrams.new.clone().filter(|edit| edit.of.is_still(&shown)) else { return };
     let name = edit.name.trim().to_string();
     if name.is_empty() {
         if let Some(edit) = shell.diagrams.new.as_mut() {
@@ -558,7 +567,7 @@ fn create(shell: &mut Shell) {
         return;
     }
     let Some(kind) = kind_named(shell, edit.kind) else { return };
-    let fresh_owner = edit.owner.is_none();
+    let fresh_owner = edit.of.element().is_none();
     let mut params = json!({ "kind": kind.kind(), "name": &name });
     if let Some(ty) = edit.ty {
         params["type"] = json!(ty);
@@ -567,8 +576,8 @@ fn create(shell: &mut Shell) {
     let made = if let Some(command) = command {
         create_with_owner(shell, command, params)
     } else {
-        let owner = match edit.owner {
-            Some(s) => Ok(s.to_string()),
+        let owner = match edit.of.element() {
+            Some(id) => Ok(id.to_string()),
             None => shell.cx(|cx| kind.add_owner(cx, &name)),
         };
         owner.and_then(|owner| {
@@ -612,24 +621,18 @@ fn create_with_owner(
     made.map(|o| o.value[1].clone()).map_err(|e| crate::panels::refusal(shell.notation_uis, &e))
 }
 
-/// Drops what the store no longer has: the default-deletion dialog of a diagram gone closes, and
-/// says so under the tree (AR-652). New diagram's diagram is of a new one where what it was of is gone,
-/// and of its kind's home, among `kinds`, where it was to make that and an agent has.
-pub fn retain_valid(state: &mut State, store: &Store, kinds: &[&'static dyn crate::kinds::DiagramKind]) {
-    state.collapsed.retain(|id| store.by_uuid(*id).is_some());
-    if let Some(n) = state.new.as_mut()
-        && let Some(kind) = kinds.iter().find(|k| k.kind() == n.kind)
-    {
-        let owner = match n.owner {
-            Some(owner) => store.by_uuid(owner).map(|_| owner),
-            None if n.home => match kind.home(store) {
-                Some(Home::Made(home)) => store.uuid(home).ok(),
-                _ => None,
-            },
-            None => None,
-        };
-        n.be_of(store, *kind, owner);
+/// Has the open New diagram dialog follow the model ([`NewDiagram::follow`]).
+fn follow(shell: &mut Shell, ctx: &egui::Context) {
+    let Some(kind) = shell.diagrams.new.as_ref().and_then(|new| kind_named(shell, new.kind)) else { return };
+    if let (Some(session), Some(new)) = (shell.session.as_ref(), shell.diagrams.new.as_mut()) {
+        new.follow(ctx, shell.notation_uis, session, kind);
     }
+}
+
+/// Drops what the store no longer has: the default-deletion dialog of a diagram gone closes, and
+/// says so under the tree (AR-652). New diagram follows the model as it is drawn (`follow`).
+pub fn retain_valid(state: &mut State, store: &Store) {
+    state.collapsed.retain(|id| store.by_uuid(*id).is_some());
     if state.delete.as_ref().is_some_and(|d| !store.by_uuid(d.diagram).is_some_and(|o| store.is_alive(o))) {
         already_deleted(state);
     }
@@ -1076,6 +1079,7 @@ pub(crate) fn new_dialog(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette) {
         ui.data_mut(|d| d.remove::<egui::text_edit::TextEditState>(widgets::egui_id(NAME)));
         return;
     }
+    follow(shell, ui.ctx());
     let window = ui.ctx().content_rect();
     let p = *p;
     let title = step_title(shell);
@@ -1492,11 +1496,12 @@ fn choose_kind(shell: &mut Shell, ctx: &egui::Context, kind: &'static str) {
         return;
     }
     let selected = selected_first(session).filter(|_| picked.name_follows_owner());
-    let owner = selected.and_then(|o| picked.owner_of(store, o)).or_else(|| picked.owners(store).first().copied());
+    edit.owners.read(shell.notation_uis, store, session.token(), picked);
+    let owner = selected.and_then(|o| picked.owner_of(store, o)).and_then(|o| store.uuid(o).ok()).or_else(|| edit.owners.first());
     edit.kind = kind;
     edit.ty = default_type(picked);
-    edit.be_of(store, picked, owner.and_then(|o| store.uuid(o).ok()));
-    edit.give_name(ctx, || given_name(store, picked, owner));
+    edit.of = edit.owners.choice(owner);
+    edit.give_name(ctx, || given_name(store, picked, owner.and_then(|id| store.by_uuid(id))));
 }
 
 /// Goes on from the kinds: to the kind's types where it has them, else to its details.
@@ -1515,7 +1520,8 @@ const NOTICE_GAP: f32 = 12.0;
 const NOTICE_PAD: f32 = 8.0;
 
 /// The last step: the name for a new diagram of its type, or of its kind for a kind without types,
-/// as the title, the name, what it is of, the refusal in plain words; Back returns to the types, or
+/// as the title, the name, what it is of, the refusal in plain words, or, where what it was to be of was
+/// removed, what that was and that another is to be chosen; Back returns to the types, or
 /// to the kinds for a kind without types, with all of it kept, Cancel (or Escape) closes with
 /// nothing made, Create (or Enter in the name) makes it.
 fn details_step(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, paint: &egui::Painter, window: Rect) {
@@ -1541,10 +1547,10 @@ fn details_step(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, paint: &egui:
     let at = |x: f32, y: f32| dialog.min + vec2(x, y);
     let inner_w = width - 40.0;
     // The elements the diagram may be of, taken out while the step is drawn.
-    let Some(session) = shell.session.as_ref() else { return };
     let Some(edit) = shell.diagrams.new.as_mut() else { return };
-    let (mut owners, chosen) = (std::mem::take(&mut edit.owners), edit.owner);
-    owners.read(shell.notation_uis, session.doc(), session.token(), kind);
+    let (mut owners, chosen) = (std::mem::take(&mut edit.owners), edit.of.clone());
+    let asks = matches!(chosen, Of::Gone(_));
+    owners.ready();
     shell.panels.swap_menu(&mut owners.menu);
     // The keyboard: the name's as the step opens, before it is drawn, so that what is typed next is its
     // too; then the open list's, whose field holds it, else round the step's controls. Under a dialog
@@ -1560,7 +1566,7 @@ fn details_step(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, paint: &egui:
     } else if ui.memory(|m| m.allows_interaction(ui.layer_id())) {
         new_diagram_owner::hold_keyboard(ui, OWNER);
         let by = take_step(ui, true);
-        owners.take_keys(shell, ui, OWNER, chosen, by);
+        owners.take_keys(shell, ui, OWNER, &chosen, by);
     }
     let in_name = ui.memory(|m| m.has_focus(name_id));
     if in_name {
@@ -1590,18 +1596,18 @@ fn details_step(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, paint: &egui:
     if out.response.changed() && ui.input(|i| typed_in(&i.events, &before, &edit.name)) {
         edit.given = None;
     }
-    if notice.is_some() {
+    if notice.is_some() && !asks {
         paint.rect_stroke(field, 6.0, Stroke::new(1.0, p.amber), StrokeKind::Inside);
     } else if out.response.has_focus() {
         paint.rect_stroke(field, 6.0, Stroke::new(1.0, p.focus), StrokeKind::Inside);
     }
     // What it is of, the whole width.
     let owner_field = Rect::from_min_size(at(20.0, 150.0), vec2(inner_w, 28.0));
-    let pressed = new_diagram_owner::select(shell, ui, p, owner_field, OWNER, &kind.owner_word(), (&owners, chosen), list);
+    let pressed = new_diagram_owner::select(shell, ui, p, owner_field, OWNER, &kind.owner_word(), (&owners, &chosen), list);
     if pressed && let Some(edit) = shell.diagrams.new.as_mut() {
         edit.menu = if list { None } else { Some(Field::Owner) };
         if !list {
-            owners.open(shell, ui, OWNER, chosen);
+            owners.open(shell, ui, OWNER, &chosen);
         }
     }
     if let Some((lines, words)) = notice {
@@ -1629,11 +1635,12 @@ fn details_step(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, paint: &egui:
         if matches!(asked, OwnerAsked::Pick(_) | OwnerAsked::Close { outside: false }) {
             ui.memory_mut(|m| m.request_focus(widgets::egui_id(OWNER)));
         }
-        if let OwnerAsked::Pick(owner) = asked {
+        if let OwnerAsked::Pick(of) = asked {
             let store = session.doc();
-            edit.be_of(store, kind, owner);
+            let owner = of.element().and_then(|id| store.by_uuid(id));
+            edit.of = of;
             if kind.name_follows_owner() {
-                edit.give_name(ui.ctx(), || given_name(store, kind, owner.and_then(|id| store.by_uuid(id))));
+                edit.give_name(ui.ctx(), || given_name(store, kind, owner));
             }
         }
     }
@@ -1652,10 +1659,14 @@ fn details_step(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, paint: &egui:
     } else {
         let asked = clicked == Some(0) || enter;
         if asked {
-            create(shell);
+            create(shell, ui.ctx());
         }
-        if (asked || ended) && shell.diagrams.new.is_some() {
-            ui.memory_mut(|m| m.request_focus(name_id));
+        // What is to be corrected gets the keyboard: the name, or what the diagram is of where that is gone.
+        if (asked || ended)
+            && let Some(edit) = shell.diagrams.new.as_ref()
+        {
+            let to = if asked && matches!(edit.of, Of::Gone(_)) { widgets::egui_id(OWNER) } else { name_id };
+            ui.memory_mut(|m| m.request_focus(to));
         }
     }
     if opened && let Some(edit) = shell.diagrams.new.as_mut() {

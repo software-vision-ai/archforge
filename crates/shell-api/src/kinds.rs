@@ -194,6 +194,16 @@ pub struct OwnerFace {
     pub word: String,
 }
 
+/// What New diagram says once the element its diagram was to be of is removed while it is open
+/// ([`DiagramKind::owner_gone`]), in the language in use.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OwnerGone {
+    /// In the field, which is empty then: "Choose a context".
+    pub ask: String,
+    /// What was removed, and what to do: "Desk was removed. Choose another context."
+    pub why: String,
+}
+
 /// What a diagram kind does with the canvas's tools and gestures.
 pub trait DiagramKind: Sync {
     /// The diagram kind it serves, as the diagram metamodel keeps it.
@@ -263,6 +273,13 @@ pub trait DiagramKind: Sync {
     /// kind's word, and is typed into to narrow it. None, and by default: they are all of one kind, and
     /// the list shows their names alone.
     fn owner_face(&self) -> Option<fn(&Store, Obj) -> OwnerFace> {
+        None
+    }
+    /// What New diagram says where the element chosen, which it calls `called`, is removed while it is open
+    /// ([`OwnerGone`]): its diagram is then of nothing, and Create makes none, until the person chooses
+    /// again. None, and by default: a new one takes its place.
+    fn owner_gone(&self, called: &str) -> Option<OwnerGone> {
+        let _ = called;
         None
     }
     /// The element a diagram of it would be of, from the selection.

@@ -10501,7 +10501,8 @@ fn other_asked_so_far() -> std::collections::BTreeSet<&'static str> {
 /// card opens whole with a double click, what each kind draws of a card, a line and the links
 /// between nodes, each kind's card in the New diagram dialog (its word, picture and sentence) and
 /// its group in the Diagrams explorer (its word and icon), and, with no kind chosen, whether it is
-/// of the element selected. The other kind is asked nothing else while the sketch's diagram is
+/// of the element selected; and, once that dialog is on the kind, at any of its steps, what a diagram
+/// of it may be of. The other kind is asked nothing else while the sketch's diagram is
 /// open; what the shell asks of one kind among these (an owner for the kind chosen, a diagram's
 /// icon) the tests check by what it answers.
 const EVERY_KIND_ASKS: &[&str] = &[
@@ -10514,8 +10515,10 @@ const EVERY_KIND_ASKS: &[&str] = &[
     "line_caption",
     "line_ends",
     "menu_rows",
+    "new_owner_in",
     "opens_on_double_click",
     "owner_of",
+    "owners",
     "popover_takes_keys",
     "sketch",
     "word",
@@ -11278,7 +11281,7 @@ fn the_new_diagram_dialog_asks_the_kind_it_is_on() {
     h.state_mut().kinds = SKETCH_THEN_OTHER;
     crate::diagrams::open_new(h.state_mut());
     h.run();
-    let new = h.state().diagrams.new.as_ref().map(|n| (n.kind, n.owner));
+    let new = h.state().diagrams.new.as_ref().map(|n| (n.kind, n.of.element()));
     assert_eq!(new, Some((OTHER_KIND, archforge_mof::Uuid::parse(&own))), "with no kind chosen, the kind that is of it, of it");
 }
 
