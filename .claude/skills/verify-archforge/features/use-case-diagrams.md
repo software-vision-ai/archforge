@@ -90,7 +90,8 @@ group in the Diagrams explorer. The diagram holds notes; it shows no element of 
   nothing, no package either, and give the keyboard to Context; choosing another takes the message away. An undo
   that brings the element back lists it again and chooses nothing. One moved or renamed stays chosen, and
   the name suggested goes along with a new name, the first one of an association class without a name
-  too. The project's own package, taken back by an undo, stays
+  too. What is selected in the name suggested stays selected, so typing over it replaces the new name; while
+  a character is composed there the name waits, and goes along once that is called off. The project's own package, taken back by an undo, stays
   chosen as the one still to be made. The other two kinds take a new schema or package.
 
 ## How to get to it (user POV)
@@ -177,7 +178,8 @@ package.
   Create, then press Enter in Name: `diagram.list` and `uml.package.list` stay as they were. Remove one of the
   two `Desk` the same way: the message has its path. Pick another context: the message goes and Create makes
   its diagram. `$V app engine.undo '{}'` while the dialog asks: it asks still, and lists the element again. With
-  `uml.class.rename` instead, Context and Name follow.
+  `uml.class.rename` instead, Context and Name follow. The same with all of Name selected first: typed over,
+  it reads what was typed alone.
 - The question before a deletion (UC-13), with use case diagrams of the first `Desk` and of `Drawer`:
   select `Desk` in Models and press Delete, and again with its card on a class diagram through the
   card's menu (`workspace.canvas.menu.delete`): both say "2 use case diagrams go with it: …" with both

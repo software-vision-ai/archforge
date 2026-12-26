@@ -37,12 +37,15 @@ fn holds(h: &Harness<'static, Shell>) -> (Vec<String>, Vec<(String, String)>) {
     (packages, drawn(st))
 }
 
-/// Create by a click on its button or by Enter in the name, in one frame: where the button was drawn last,
-/// as the dialog grows with what it says.
+/// Create by a click on its button or by Enter in the name, which comes in the next frame drawn, none before
+/// it, as the tests' own keys have one: the click where the button was drawn last, as the dialog grows with
+/// what it says.
 fn create(h: &mut Harness<'static, Shell>, by_enter: bool) {
     if by_enter {
         h.ctx.memory_mut(|m| m.request_focus(archforge_ui_egui::widgets::egui_id(NAME)));
-        tap(h, Key::Enter);
+        let enter = |pressed| Event::Key { key: Key::Enter, physical_key: None, pressed, repeat: false, modifiers: egui::Modifiers::NONE };
+        h.input_mut().events.extend([enter(true), enter(false)]);
+        h.run();
     } else {
         let at = rect_of(h, CREATE).center();
         let button = |pressed| Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };

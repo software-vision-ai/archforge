@@ -120,8 +120,9 @@ fn a_context_removed_is_named_and_nothing_is_made_until_another_is_chosen() {
     }
 }
 
-/// Create looks once more: the element is removed after the dialog last looked, so the dialog shows it
-/// still as Create is asked for, by the button, by Enter, and with no frame at all in between.
+/// The element is removed after the dialog last looked, so the dialog shows it still as the person asks for
+/// Create. By the button and by Enter it learns of that in the frames the tests draw on the way, before
+/// Create; asked for with no frame at all in between, Create itself looks once more.
 #[test]
 fn a_context_removed_right_before_create_makes_nothing() {
     for (n, suggested, called) in DESKS {
@@ -368,6 +369,115 @@ fn a_context_renamed_stays_chosen_and_the_name_suggested_goes_along() {
     remove_chosen(&mut h);
     h.run();
     assert_eq!(notice(&h), removed("Shop › Desk · Class"), "called as it was last");
+}
+
+/// Renames the class chosen, as an agent does, which the dialog learns of in its next frame.
+fn rename_chosen(h: &mut Harness<'static, Shell>, to: &str) {
+    let class = h.state().diagrams.new.as_ref().unwrap().of.element().unwrap().to_string();
+    run_in(h, "sketch.class.rename", serde_json::json!({ "class": class, "name": to }));
+}
+
+/// An agent renames the class while the person is at the name suggested. What they have selected in it stays
+/// selected in the new one, from its start to its end where that was so, and the cursor stays where it is, so
+/// what they type next goes where they meant it to. With the keyboard elsewhere it goes on at the end.
+#[test]
+fn a_rename_leaves_what_is_selected_in_the_name() {
+    const NONE: Modifiers = Modifiers::NONE;
+    const SHIFT: Modifiers = Modifiers::SHIFT;
+    let cases: [(&str, &[(Key, Modifiers)], &str, &str, &str); 9] = [
+        ("the cursor at its end", &[], "Counter", " 2", "Counter 2"),
+        ("the cursor at its start", &[(Key::Home, NONE)], "Counter", "My ", "My Counter"),
+        ("all of it", &[(Key::A, Modifiers::COMMAND)], "Counter", "Goals", "Goals"),
+        ("all of it, the new one shorter", &[(Key::A, Modifiers::COMMAND)], "Bar", "Goals", "Goals"),
+        ("all of it, from its end", &[(Key::Home, SHIFT)], "Counter", "Goals", "Goals"),
+        ("its last two letters", &[(Key::ArrowLeft, SHIFT), (Key::ArrowLeft, SHIFT)], "Counter", "al", "Coal"),
+        ("its first letter", &[(Key::Home, NONE), (Key::ArrowRight, SHIFT)], "Counter", "c", "counter"),
+        ("the cursor past a shorter one", &[(Key::ArrowLeft, NONE)], "HR", "!", "HR!"),
+        ("the keyboard elsewhere", &[(Key::Home, NONE), (Key::Tab, NONE)], "Counter", "!", "Counter!"),
+    ];
+    for (what, keys, to, text, wanted) in cases {
+        for in_one_frame in [false, true] {
+            let mut h = chosen(1);
+            focus(&mut h, "workspace.new-diagram.name");
+            for (pressed, modifiers) in keys {
+                key(&mut h, *pressed, *modifiers);
+            }
+            rename_chosen(&mut h, to);
+            if !in_one_frame {
+                h.run();
+                assert_eq!(name(&h), to, "{what}");
+            }
+            if has_keyboard(&h, OF) {
+                key(&mut h, Key::Tab, SHIFT);
+            }
+            typed(&mut h, text);
+            assert_eq!((name(&h).as_str(), field(&h)), (wanted, format!("{to} · Class")), "{what}, in one frame: {in_one_frame}");
+        }
+    }
+    // The end that moves with Shift is the same one still.
+    let mut h = chosen(1);
+    focus(&mut h, "workspace.new-diagram.name");
+    key(&mut h, Key::Home, SHIFT);
+    rename_chosen(&mut h, "Counter");
+    key(&mut h, Key::ArrowRight, SHIFT);
+    typed(&mut h, "ar");
+    assert_eq!(name(&h), "Car");
+}
+
+/// While the person is composing a character in the name suggested, an agent's rename does not get in the way.
+/// Called off, however the system says so, nothing was typed, and the name is what the class is called by then,
+/// also for a Create at once and where the class is gone. Confirmed, or called off over all of the name, the
+/// name is what the person made of it.
+#[test]
+fn a_name_being_composed_goes_along_once_that_is_called_off() {
+    use egui::{Event, ImeEvent};
+    let composed = |text: &str| Event::Ime(ImeEvent::Preedit { text: text.into(), active_range_chars: None });
+    let commit = |text: &str| Event::Ime(ImeEvent::Commit(text.into()));
+    let sent = |h: &mut Harness<'static, Shell>, event: Event| {
+        h.event(event);
+        h.run();
+    };
+    let composing = |over_all: bool| {
+        let mut h = chosen(1);
+        focus(&mut h, "workspace.new-diagram.name");
+        if over_all {
+            key(&mut h, Key::A, Modifiers::COMMAND);
+        }
+        sent(&mut h, composed("k"));
+        for to in ["Till", "Counter"] {
+            rename_chosen(&mut h, to);
+            h.run();
+            assert_eq!((name(&h).as_str(), field(&h)), (if over_all { "k" } else { "Deskk" }, format!("{to} · Class")));
+        }
+        h
+    };
+    for (over_all, ended, wanted) in [
+        (false, composed(""), "Counter"),
+        (false, commit(""), "Counter"),
+        (false, commit("k"), "Deskk"),
+        (true, composed(""), ""),
+        (true, commit("k"), "k"),
+    ] {
+        let mut h = composing(over_all);
+        sent(&mut h, ended.clone());
+        assert_eq!(name(&h), wanted, "over all of it: {over_all}, {ended:?}");
+        rename_chosen(&mut h, "Desk");
+        h.run();
+        assert_eq!(name(&h), if wanted == "Counter" { "Desk" } else { wanted }, "over all of it: {over_all}, {ended:?}: renamed again");
+    }
+    let mut h = composing(false);
+    let of = h.state().diagrams.new.as_ref().unwrap().of.element().unwrap();
+    h.event(composed(""));
+    h.step();
+    let ctx = h.ctx.clone();
+    crate::diagrams::create(h.state_mut(), &ctx);
+    assert_eq!(opened(&h), ("Counter".to_string(), of), "a Create at once");
+    let mut h = composing(false);
+    remove_chosen(&mut h);
+    h.run();
+    assert_eq!((name(&h).as_str(), notice(&h)), ("Deskk", removed("Counter")));
+    sent(&mut h, composed(""));
+    assert_eq!((name(&h).as_str(), notice(&h)), ("Counter", removed("Counter")), "called as it was last");
 }
 
 /// A project read anew, as one replaced by what a branch holds, is followed as an agent's change is: an

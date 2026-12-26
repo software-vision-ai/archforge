@@ -485,8 +485,8 @@ impl Owners {
         earlier.map(|_| Before(before))
     }
 
-    /// Has the rows be those of what was read, for the step that has the list: the others read the elements
-    /// too, and list none.
+    /// Has the rows be those of what was read, for the open list: the elements are read at every step and
+    /// change of the model, and a closed list shows none.
     pub(crate) fn ready(&mut self) {
         if !self.narrowed {
             self.narrow();
@@ -594,8 +594,9 @@ impl Owners {
     pub(crate) fn open(&mut self, shell: &mut Shell, ui: &egui::Ui, id: &str, chosen: &Of) {
         if !self.filter.is_empty() {
             self.filter.clear();
-            self.narrow();
+            self.narrowed = false;
         }
+        self.ready();
         // Here, and not with the first letter typed, which has the rows to narrow too.
         self.offered.fold_names();
         menu_reach(&mut shell.panels, id, self.row_of(chosen));

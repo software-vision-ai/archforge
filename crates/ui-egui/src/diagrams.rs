@@ -21,6 +21,7 @@ use std::collections::{BTreeSet, HashMap};
 use archforge_diagram::{DIAGRAM, diagram};
 use archforge_engine::Revision;
 use archforge_mof::{Obj, Store, Uuid, Value};
+use egui::text::{CCursor, CCursorRange};
 use egui::{Rect, Sense, Stroke, StrokeKind, Vec2, pos2, vec2};
 use serde_json::json;
 
@@ -100,9 +101,9 @@ pub struct RowMenu {
 pub struct NewDiagram {
     pub step: Step,
     pub name: String,
-    /// The name the dialog gave last, none once the user has typed in the field: what tells a name
-    /// typed from one given.
-    pub given: Option<String>,
+    /// The name the dialog gave, none once the user has typed in the field: what tells a name typed from
+    /// one given.
+    pub given: Option<Given>,
     pub kind: &'static str,
     /// The key of the type chosen among the kind's ([`DiagramKind::types`](crate::kinds::DiagramKind::types)),
     /// its default until another is chosen; none for a kind without types.
@@ -119,6 +120,21 @@ pub struct NewDiagram {
     /// The card last brought into view where a step's cards scroll, by its step and its place, and
     /// how the cards stood then.
     pub in_view: Option<(Step, usize, Laid)>,
+}
+
+/// A name of the dialog's own: the one it put in the field, and the one it gives by now. They differ where
+/// what the diagram is of got another name while the field held something else, not typed yet: what is being
+/// composed with an input method.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Given {
+    pub put: String,
+    pub now: String,
+}
+
+impl Given {
+    fn new(name: &str) -> Given {
+        Given { put: name.to_string(), now: name.to_string() }
+    }
 }
 
 /// What Create was asked for: a diagram of a kind and a type, under a name, and what it is of, by what its
@@ -156,7 +172,8 @@ impl NewDiagram {
     /// Follows the model where it has changed: what the diagram may be of is read again, and what was
     /// chosen is followed into it ([`Owners::follow`]). The name the dialog gave goes along with an
     /// element that has another name now, for a kind that names its diagrams after them. It stays where the
-    /// element was removed, where a name was typed, and where the field was emptied to type another.
+    /// element was removed, where a name was typed, and where the field was emptied to type another. While
+    /// one is being composed the field is left alone, and goes along once that is called off.
     ///
     /// A refusal that is not on screen while the model or the language is another than the one it was said of
     /// is forgotten: nobody knows whether it still holds. One on screen stays, as Create's last answer.
@@ -171,12 +188,16 @@ impl NewDiagram {
         if self.refused.as_ref().is_some_and(|refused| refused.said != now) && self.refused_now().is_none() {
             self.refused = None;
         }
-        let Some(before) = self.owners.read(uis, store, session.token(), kind) else { return };
-        let (of, renamed) = self.owners.follow(&self.of, &before, store, kind);
-        self.of = of;
-        if renamed && kind.name_follows_owner() && self.given.as_ref() == Some(&self.name) {
-            let owner = self.of.element().and_then(|id| store.by_uuid(id));
-            self.give_name(ctx, || given_name(store, kind, owner));
+        if let Some(before) = self.owners.read(uis, store, session.token(), kind) {
+            let (of, renamed) = self.owners.follow(&self.of, &before, store, kind);
+            self.of = of;
+            if let Some(given) = self.given.as_mut().filter(|_| renamed && kind.name_follows_owner()) {
+                given.now = given_name(store, kind, self.of.element().and_then(|id| store.by_uuid(id)));
+            }
+        }
+        let due = self.given.as_ref().filter(|given| given.put == self.name && given.now != given.put);
+        if let Some(name) = due.map(|given| given.now.clone()) {
+            self.give_name(ctx, || name);
         }
     }
 
@@ -193,11 +214,12 @@ impl NewDiagram {
     /// Whether the user typed the name, one the dialog would give among them. A name emptied is
     /// typed no longer.
     fn name_typed(&self) -> bool {
-        !self.name.trim().is_empty() && self.given.as_ref() != Some(&self.name)
+        !self.name.trim().is_empty() && self.given.as_ref().is_none_or(|given| given.put != self.name)
     }
 
-    /// Names the diagram `name`, asked for only while the user has typed none. The field forgets where
-    /// its cursor was in the name before, and so has it at the end of this one, as when the dialog opens.
+    /// Names the diagram `name`, asked for only while the user has typed none. What the user has selected in
+    /// the name before stays selected in this one ([`selected_in`]). With the keyboard elsewhere the field
+    /// forgets where its cursor was, and so has it at the end, as when the dialog opens.
     fn give_name(&mut self, ctx: &egui::Context, name: impl FnOnce() -> String) {
         if self.name_typed() {
             return;
@@ -207,12 +229,22 @@ impl NewDiagram {
         if name != self.name
             && let Some(mut state) = egui::text_edit::TextEditState::load(ctx, field)
         {
-            state.cursor.set_char_range(None);
+            let selected = state.cursor.char_range().filter(|_| ctx.memory(|m| m.has_focus(field)));
+            state.cursor.set_char_range(selected.map(|range| selected_in(range, &self.name, &name)));
             state.store(ctx, field);
         }
-        self.given = Some(name.clone());
+        self.given = Some(Given::new(&name));
         self.name = name;
     }
+}
+
+/// Where `range`, selected in the name `before`, stands in `after`, the name put in its place: an end of it
+/// at the end of the one is at the end of the other, so that all of it stays all of it, and any other keeps
+/// its place, as far as the name reaches. A cursor is such a range too, with both ends in one place.
+fn selected_in(range: CCursorRange, before: &str, after: &str) -> CCursorRange {
+    let [was, is] = [before, after].map(|name| CCursor::end_of_str(name).index);
+    let at = |end: CCursor| CCursor::new(if end.index < was { end.index.min(is) } else { is });
+    CCursorRange::two(at(range.secondary), at(range.primary))
 }
 
 /// The New diagram dialog's steps: the kind first, on a card for each, then its type, on a card
@@ -519,7 +551,7 @@ pub(crate) fn open_new_of(shell: &mut Shell, kind: Option<&'static dyn crate::ki
         (true, Some(_)) => Step::Type,
         (true, None) => Step::Details,
     };
-    let given = Some(name.clone());
+    let given = Some(Given::new(&name));
     let of = owners.choice(owner);
     shell.diagrams.new =
         Some(NewDiagram { step, name, given, kind: kind.kind(), ty, of, menu: None, owners, refused: None, opened: true, in_view: None });
@@ -563,8 +595,11 @@ fn free_name(store: &Store) -> String {
 /// ([`DiagramKind::new_owner_command`](crate::kinds::DiagramKind::new_owner_command)) has both made
 /// in one undo step. The dialog stays with a refusal and says it, its list closed.
 ///
-/// What the diagram is of is looked for in the model once more. Where it is another by now than the
-/// dialog showed, nothing is made: the dialog shows what it is instead, or asks for another.
+/// What the diagram is of is looked for in the model once more. Where a change since the frame began made
+/// it another, nothing is made: the dialog shows what it is instead, or asks for another. Renamed or moved
+/// it is the same, and the diagram is made under the name the dialog gives by then. A change before that the
+/// dialog has followed as the frame began, and Create makes what it shows since: of a new schema or package,
+/// where one is taken for the one removed.
 pub(crate) fn create(shell: &mut Shell, ctx: &egui::Context) {
     let Some(edit) = shell.diagrams.new.as_mut() else { return };
     edit.menu = None;
@@ -1064,9 +1099,12 @@ fn row_menu(shell: &mut Shell, ui: &egui::Ui, p: &Palette) {
 // - The name. It is the dialog's to give until the user types one, and again once the field is
 //   emptied ([`NewDiagram::give_name`]): a name typed is never replaced, whatever it says and
 //   whichever kind is chosen, and one given always is, by the kind chosen next and, for a kind whose
-//   name follows it, by what the diagram is of. What is typed next goes on at the end of the name
-//   given. A key that changes nothing types nothing, nor does a composition called off ([`typed_in`]).
-//   Its undo goes back to what the dialog opened with, and goes with the dialog.
+//   name follows it, by what the diagram is of. As long as the field holds the name given, that is brought
+//   in line, so while one is composed it waits for that to be called off. What is typed next goes on at the
+//   end of the name given, or, given while the field has the keyboard, where the cursor or the selection
+//   was ([`selected_in`]). A key that changes nothing types nothing, nor does a composition called off
+//   ([`typed_in`]). Its undo is the user's: it goes back to what the dialog opened with, what it brings back
+//   is typed, and it goes with the dialog.
 // - What the diagram is of ([`Of`]). It is followed as the model changes ([`Owners::follow`]): renamed or
 //   moved, it stays chosen. Removed, it is another only where the kind does not ask: a new one. Where the
 //   kind asks, nothing is chosen from then on, the name stays, the dialog says what was removed, in place of
@@ -1577,7 +1615,9 @@ fn details_step(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, paint: &egui:
     let Some(edit) = shell.diagrams.new.as_mut() else { return };
     let (mut owners, chosen) = (std::mem::take(&mut edit.owners), edit.of.clone());
     let asks = matches!(chosen, Of::Gone(_));
-    owners.ready();
+    if open == Some(Field::Owner) {
+        owners.ready();
+    }
     shell.panels.swap_menu(&mut owners.menu);
     // The keyboard: the name's as the step opens, before it is drawn, so that what is typed next is its
     // too; then the open list's, whose field holds it, else round the step's controls. Under a dialog
