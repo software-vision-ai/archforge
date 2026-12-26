@@ -7,6 +7,8 @@
 //! element's icon, its path from the project down, which folds from its front, and its kind's word,
 //! and typing narrows the rows, by whatever a row shows. The field says the name and the word, and the
 //! path only where another element of that kind has that name too. Every other kind lists names alone.
+//!
+//! A diagram's Properties call what it is of as its row here does (`called`, AR-994).
 
 use std::borrow::Cow;
 use std::collections::hash_map::Entry;
@@ -153,13 +155,37 @@ fn told_name(name: &str, by: &str) -> String {
     fmt(&tr("{name} ({kind})"), &[("name", name), ("kind", by)])
 }
 
+/// What the row of an element says in the list of what a diagram may be of, for a kind that tells its
+/// elements apart: its path from the project down, its own name last, its kind's word and its icon.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Called {
+    pub path: Vec<String>,
+    pub word: String,
+    pub icon: &'static Icon,
+}
+
+/// What the row of `of` says in the list of what a diagram of `kind` may be of, as the notations `uis` call
+/// it, whether or not the kind still lists it. None for a kind that lists names alone. It is read among all the
+/// elements listed, as another of them may read the same.
+pub(crate) fn called(uis: &[&'static dyn NotationUi], store: &Store, kind: &dyn DiagramKind, of: Obj) -> Option<Called> {
+    kind.owner_face()?;
+    let mut owners = kind.owners(store);
+    if !owners.contains(&of) {
+        owners.push(of);
+    }
+    let read = Offered::read(uis, store, kind, owners);
+    let offer = read.offers.iter().find(|offer| read.steps.get(offer.step).is_some_and(|step| step.of == of))?;
+    let face = offer.face.as_ref()?;
+    Some(Called { path: read.path(offer), word: read.word(face).to_string(), icon: face.icon })
+}
+
 impl Offered {
-    /// Reads the elements a diagram of `kind` may be of, called as the notations `uis` call them.
-    fn read(uis: &[&'static dyn NotationUi], store: &Store, kind: &dyn DiagramKind) -> Offered {
+    /// Reads `owners`, the elements a diagram of `kind` may be of, called as the notations `uis` call them.
+    fn read(uis: &[&'static dyn NotationUi], store: &Store, kind: &dyn DiagramKind, owners: Vec<Obj>) -> Offered {
         let mut read =
             Offered { new: kind.new_owner_in(store), home: kind.home(store), told_apart: kind.owner_face().is_some(), ..Offered::default() };
         let (mut places, mut words) = (HashMap::new(), HashMap::new());
-        for o in kind.owners(store) {
+        for o in owners {
             let Ok(id) = store.uuid(o) else { continue };
             let Some(step) = (match kind.owner_face() {
                 Some(_) => step_of(&mut read.steps, &mut places, uis, store, o),
@@ -395,7 +421,7 @@ impl Owners {
         let read_for = Some((revision, language(), kind.kind()));
         if self.read_for != read_for {
             self.read_for = read_for;
-            self.offered = Offered::read(uis, store, kind);
+            self.offered = Offered::read(uis, store, kind, kind.owners(store));
             self.narrow();
         }
     }

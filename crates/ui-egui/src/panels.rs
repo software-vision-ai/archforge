@@ -1,7 +1,7 @@
 //! The right panels (slice W3 of the workspace chrome, from the design's pages 03 and 04):
 //! Properties shows the selection under its heading and description — a diagram's name, the
-//! element it is of and its type, an element's body as its notation draws it, and the problems the
-//! rules find —
+//! element it is of (`crate::diagram_context` where that is one of several kinds) and its type, an
+//! element's body as its notation draws it, and the problems the rules find —
 //! and Skills shows the skills on the selection and the ones it inherits, each opening in its tab. Every change goes through the
 //! engine's commands, so undo covers it; a refusal shows at the panel's foot as the engine's
 //! reason, without the command's id, until the selection moves on.
@@ -16,6 +16,7 @@ use archforge_mof::{Obj, Store, Uuid};
 use egui::{Rect, Vec2, pos2, vec2};
 use serde_json::json;
 
+pub(crate) use archforge_diagram::figure::PATH_SEP;
 pub use archforge_shell_api::notation_ui::MenuId;
 pub(crate) use archforge_shell_api::notation_ui::{Editor, OpenEditor, Subject};
 pub use archforge_shell_api::panels::{DescriptionDraft, NameEdit, State};
@@ -101,9 +102,13 @@ fn subject(shell: &Shell, project: &str) -> Subject {
                     name: archforge_core::skills::name_of(store, o),
                 },
                 Some(c) if c == archforge_diagram::DIAGRAM => {
-                    let owner = crate::diagrams::owner_of(store, o).map(|s| archforge_core::name_of(store, s)).unwrap_or_default();
+                    // Its kind, where Properties say in full what it is of.
+                    let kind = crate::diagram_context::kind_of(shell, store, o).map(|kind| kind.word()).unwrap_or_else(|| {
+                        let owner = crate::diagrams::owner_of(store, o).map(|s| archforge_core::name_of(store, s)).unwrap_or_default();
+                        fmt(&tr("Diagram · of {owner}"), &[("owner", &owner)])
+                    });
                     Words {
-                        kind: fmt(&tr("Diagram · of {owner}"), &[("owner", &owner)]),
+                        kind,
                         word: tr("Diagram"),
                         this: tr("This diagram"),
                         on_this: tr("On this diagram · {n}"),
@@ -237,6 +242,13 @@ fn properties(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, mut y:
         }
         Some(c) if c == archforge_diagram::DIAGRAM => {
             // A diagram: its name, the element it is of, which does not change, and its type.
+            if let Some((o, context)) = subject.obj.and_then(|o| Some((o, crate::diagram_context::read(shell, o)?))) {
+                let at = pos2(r.left() + PAD, y);
+                name_field(shell, ui, p, at, width, subject, "diagram.rename", "diagram");
+                let below = crate::diagram_context::draw(shell, ui, p, at + vec2(0.0, 17.0 + FIELD + 16.0), width, &context);
+                problems_section(shell, ui, p, r, below + 16.0, o);
+                return;
+            }
             let half = (width - 16.0) / 2.0;
             name_field(shell, ui, p, pos2(r.left() + PAD, y), half, subject, "diagram.rename", "diagram");
             let (owner, word) = owner_words(shell, subject.obj);

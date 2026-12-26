@@ -1658,10 +1658,7 @@ fn element_menu(shell: &mut Shell, ui: &egui::Ui, p: &Palette, r: Rect, menu: &E
     let Some(key) = picked else { return };
     shell.canvas.menu = None;
     match key {
-        "open" => {
-            shell.state.show_explorer(crate::state::Explorer::Models);
-            select(shell, vec![menu.element]);
-        }
+        "open" => crate::explorer::show(shell, menu.element),
         "generate" => {
             select(shell, vec![menu.element]);
             shell.open_generate();

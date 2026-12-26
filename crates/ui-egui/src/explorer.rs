@@ -639,6 +639,36 @@ fn reveal(uis: &[&'static dyn NotationUi], state: &mut State, store: &Store, sel
     }
 }
 
+/// The rows to open so that the row of `o` shows; none where Models has no row for it, as for a kind of
+/// element that no notation lists there, or none among the most it draws with these alone open.
+pub(crate) fn way_to(uis: &[&'static dyn NotationUi], store: &Store, o: Obj) -> Option<BTreeSet<Uuid>> {
+    let above = crate::notation_ui::of(uis, store, o)?.parents(store, o);
+    let state = State { expanded: above.into_iter().filter_map(|x| uuid_of(store, x)).collect(), ..State::default() };
+    rows(uis, store, &state).iter().any(|row| row.obj == o).then_some(state.expanded)
+}
+
+/// Shows the element `id` in Models: it opens there with `id` selected and, where Models has a row for it
+/// ([`way_to`]), that row in sight, whatever was filtered, folded or scrolled away.
+pub(crate) fn show(shell: &mut Shell, id: Uuid) {
+    if shell.explorer.rename.is_some() {
+        commit_rename(shell);
+    }
+    shell.state.show_explorer(crate::state::Explorer::Models);
+    crate::editing::select(shell, vec![id]);
+    let Some(store) = shell.session.as_ref().map(|s| s.doc()) else { return };
+    let Some((o, way)) = store.by_uuid(id).and_then(|o| Some((o, way_to(shell.notation_uis, store, o)?))) else { return };
+    let state = &mut shell.explorer;
+    state.menu_open = false;
+    state.filter.clear();
+    state.expanded.extend(way.iter().copied());
+    // Past the most rows Models draws with all that is open, it shows with the rest folded.
+    if !rows(shell.notation_uis, store, state).iter().any(|row| row.obj == o) {
+        state.expanded = way;
+    }
+    // Brought into view again though it was the last row that was, as the wheel may have taken it away.
+    state.scroll.followed = None;
+}
+
 /// Draws the Models explorer into `r`: the title with `+`, the filter field, the tree.
 pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) {
     let paint = ui.painter().clone();

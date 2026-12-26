@@ -44,7 +44,7 @@ use egui::{Rect, Stroke, StrokeKind, Vec2, pos2, vec2};
 use crate::home::control;
 use crate::i18n::{fmt, tr};
 use crate::settings::{Look, button, focus_ring};
-use crate::state::{Explorer, Panel};
+use crate::state::Panel;
 use crate::ux::{self, Palette, icons, types};
 use crate::{Shell, widgets};
 
@@ -233,8 +233,7 @@ fn show_on(shell: &mut Shell, d: Uuid, source: Uuid) {
 /// Shows `source` in Models and Properties with nothing made for it: selected, the rows above it in
 /// Models open, both shown; the canvas says `why` no diagram did.
 fn reveal(shell: &mut Shell, source: Uuid, why: Option<String>) {
-    crate::editing::select(shell, vec![source]);
-    shell.state.show_explorer(Explorer::Models);
+    crate::explorer::show(shell, source);
     shell.state.show_panel(Panel::Properties);
     shell.canvas.notice = why;
 }

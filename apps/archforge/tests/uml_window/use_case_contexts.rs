@@ -138,7 +138,7 @@ pub(super) fn undo(h: &mut Harness<'static, Shell>) {
 }
 
 /// `h`'s project closed and opened again from its rows.
-fn reopened(h: &Harness<'static, Shell>) -> Harness<'static, Shell> {
+pub(super) fn reopened(h: &Harness<'static, Shell>) -> Harness<'static, Shell> {
     workspace_of(Some(rows_now(h)), ThemeKind::Light, SIZE)
 }
 
@@ -413,7 +413,7 @@ fn the_other_kinds_lists_are_as_they_were() {
 /// [`library`]'s project as another tool may have made it, with what Archforge cannot create yet: in
 /// Services the component Kiosk, which holds a use case whose subject it is, and an activity; in the
 /// class Desk an interaction and a state machine. The ids of all by name.
-fn prepared(theme: ThemeKind, size: egui::Vec2) -> (Harness<'static, Shell>, BTreeMap<&'static str, String>) {
+pub(super) fn prepared(theme: ThemeKind, size: egui::Vec2) -> (Harness<'static, Shell>, BTreeMap<&'static str, String>) {
     let (h, mut made) = library(theme, size);
     let (tables, junctions) = archforge_notations::NOTATIONS.storage();
     let mut n = 1_u64 << 32;

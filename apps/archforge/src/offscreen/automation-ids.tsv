@@ -1571,7 +1571,8 @@ workspace-new-diagram-use-case	toggle	workspace.tools.grid
 workspace-new-diagram-use-case	button	workspace.tools.arrange
 workspace-new-diagram-use-case	button	workspace.panel.collapse
 workspace-new-diagram-use-case	field	workspace.properties.name
-workspace-new-diagram-use-case	select	workspace.properties.schema
+workspace-new-diagram-use-case	field	workspace.properties.context
+workspace-new-diagram-use-case	button	workspace.properties.context.show
 workspace-new-diagram-use-case	divider	workspace.panel.resize
 workspace-new-diagram-use-case	tab	workspace.panels.agent
 workspace-new-diagram-use-case	tab	workspace.panels.appearance
@@ -1625,7 +1626,8 @@ workspace-new-diagram-use-case-details	toggle	workspace.tools.grid
 workspace-new-diagram-use-case-details	button	workspace.tools.arrange
 workspace-new-diagram-use-case-details	button	workspace.panel.collapse
 workspace-new-diagram-use-case-details	field	workspace.properties.name
-workspace-new-diagram-use-case-details	select	workspace.properties.schema
+workspace-new-diagram-use-case-details	field	workspace.properties.context
+workspace-new-diagram-use-case-details	button	workspace.properties.context.show
 workspace-new-diagram-use-case-details	divider	workspace.panel.resize
 workspace-new-diagram-use-case-details	tab	workspace.panels.agent
 workspace-new-diagram-use-case-details	tab	workspace.panels.appearance
@@ -1824,7 +1826,8 @@ workspace-use-case-diagram	toggle	workspace.tools.grid
 workspace-use-case-diagram	button	workspace.tools.arrange
 workspace-use-case-diagram	button	workspace.panel.collapse
 workspace-use-case-diagram	field	workspace.properties.name
-workspace-use-case-diagram	select	workspace.properties.schema
+workspace-use-case-diagram	field	workspace.properties.context
+workspace-use-case-diagram	button	workspace.properties.context.show
 workspace-use-case-diagram	divider	workspace.panel.resize
 workspace-use-case-diagram	tab	workspace.panels.agent
 workspace-use-case-diagram	tab	workspace.panels.appearance

@@ -240,7 +240,8 @@ pub trait DiagramKind: Sync {
     }
     /// What its diagrams are of: the word for it, as the New diagram dialog labels its choice, and
     /// as Properties labels what one of its diagrams is of when that element's notation gives it
-    /// no word of its own.
+    /// no word of its own, or when the kind tells its elements apart
+    /// ([`owner_face`](DiagramKind::owner_face)).
     fn owner_word(&self) -> String;
     /// The choice that makes a new one of what its diagrams are of, in the New diagram dialog.
     fn new_owner(&self) -> String;
@@ -260,8 +261,10 @@ pub trait DiagramKind: Sync {
     fn owners(&self, store: &Store) -> Vec<Obj>;
     /// How New diagram tells the elements of [`owners`](DiagramKind::owners) apart where they are of
     /// several kinds ([`OwnerFace`]): its list then shows each with its icon, its whole path and its
-    /// kind's word, and is typed into to narrow it. None, and by default: they are all of one kind, and
-    /// the list shows their names alone.
+    /// kind's word, and is typed into to narrow it. The Properties of a diagram then show its element by
+    /// the same path and word, under the kind's own [`word`](DiagramKind::word), and the way to it in
+    /// Models. None, and by default: they are all of one kind, and the list and Properties show their
+    /// names alone.
     fn owner_face(&self) -> Option<fn(&Store, Obj) -> OwnerFace> {
         None
     }

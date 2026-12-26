@@ -1633,6 +1633,7 @@ pub fn ghost_button_cx(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, at: egui::Pos2,
     if resp.hovered() {
         paint.rect_stroke(b, 6.0, Stroke::new(1.0, p.border), StrokeKind::Inside);
     }
+    focus_ring(paint, p, b, 6.0, &resp);
     resp.clicked()
 }
 

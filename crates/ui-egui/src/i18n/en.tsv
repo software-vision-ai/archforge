@@ -854,6 +854,7 @@ str		Align right	Align right
 str		Distribute horizontally	Distribute horizontally
 str		Stack vertically	Stack vertically
 str		Open in Models	Open in Models
+str		Show in Models	Show in Models
 str		Remove from this diagram	Remove from this diagram
 str		Delete from the model…	Delete from the model…
 str		{name} removed	{name} removed
