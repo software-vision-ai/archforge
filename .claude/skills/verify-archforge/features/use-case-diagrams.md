@@ -93,6 +93,12 @@ group in the Diagrams explorer. The diagram holds notes; it shows no element of 
   too. What is selected in the name suggested stays selected, so typing over it replaces the new name; while
   a character is composed there the name waits, and goes along once that is called off. The project's own package, taken back by an undo, stays
   chosen as the one still to be made. The other two kinds take a new schema or package.
+- UC-18: Properties of a use case diagram say its kind, its name and its context, the element it is of, by
+  its path and kind as New diagram lists it. The context is read only and follows every rename, move and
+  undo. Show in Models goes to the element's row, however Models is folded, filtered or scrolled, and the
+  keys are the tree's then, as after a click on the row. It is left out for a kind of element that Models
+  does not list, and for an element behind more than Models draws at once, such as a class after 2,000
+  others in one package.
 
 ## How to get to it (user POV)
 
@@ -218,6 +224,17 @@ package.
   same. On Linux, where the run has no file dialog, make a project "Library" by clicks and close it, put
   the written `Library.archforge` in its place under the run's `home/Documents/Archforge`, and open it
   from Home's recent projects.
+- What a diagram is of (UC-18): with a use case diagram of `Drawer` selected, Properties says "UML use
+  case diagram" under its name, and Context the path to `Drawer` and "Class"; point at a path that is cut
+  to read it whole. Rename `Desk` with `$V exec uml.class.rename`: the path follows, Name stays. Fold
+  every row of Models, open Diagrams and press `workspace.properties.context.show`: Models opens with
+  `Drawer` selected and in sight. The same by the keyboard, Enter held down for a second: no name opens,
+  and Up and Down move the selection. Undo, then select the diagram again in Diagrams: its context has the
+  old path. A diagram of Kiosk in the prepared project says "Component" and has no Show in Models, as Models
+  has no row for it.
+- A name left open in Models (UC-18): press F2 on `Desk`, change nothing, open Diagrams and rename `Desk` to
+  `Counter` with `$V exec uml.class.rename`. Show in Models from a diagram of it, and any other way back to
+  Models, leaves it `Counter`, with no new undo step.
 - Without the window: `cargo xtask shot --screen workspace-new-diagram-use-case`, `-details` after
   it, `--screen workspace-new-diagram-context` for the open list, `-context-removed` for the context
   removed, `--screen workspace-delete-context`

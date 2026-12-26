@@ -306,33 +306,56 @@ pub fn catch(ui: &Ui, rect: Rect, id: egui::Id) -> Response {
 /// the next press is the dialog's (AR-1019).
 pub fn veil(ui: &Ui, window: Rect, id: egui::Id) -> Response {
     let (pass, focus) = (ui.ctx().cumulative_pass_nr(), ui.memory(|m| m.focused()));
-    // Whether `e` presses one of the two keys, and whether that only repeats a key held down.
-    let press = |e: &egui::Event| match e {
-        egui::Event::Key { key: egui::Key::Enter | egui::Key::Space, pressed: true, repeat, .. } => Some(*repeat),
-        _ => None,
-    };
-    let (fresh, down) =
-        ui.input(|i| (i.events.iter().any(|e| press(e) == Some(false)), i.key_down(egui::Key::Enter) || i.key_down(egui::Key::Space)));
-    let (opens, held) = ui.data_mut(|d| {
-        let veils = d.get_temp_mut_or_default::<Vec<Veil>>(egui_id("veils"));
+    let slot = egui_id("veils");
+    let kept = ui.data_mut(|d| d.get_temp_mut_or_default::<Vec<Veil>>(slot).iter().find(|v| v.id == id).map(|v| v.held));
+    let mut held = kept.unwrap_or_else(|| HeldPress::now(ui.ctx()));
+    if kept.is_some() {
+        held.drop_repeats(ui.ctx());
+    } else {
+        ui.input_mut(|i| drop_presses(&mut i.events, |e| presses(e).is_some()));
+    }
+    ui.data_mut(|d| {
+        let veils = d.get_temp_mut_or_default::<Vec<Veil>>(slot);
         match veils.iter_mut().find(|v| v.id == id) {
-            Some(v) => {
-                v.pass = pass;
-                let held = v.held;
-                v.held &= down && !fresh;
-                (false, held)
-            }
-            None => {
-                veils.push(Veil { id, focus, opened: pass, pass, over: None, held: down });
-                (true, down)
-            }
+            Some(v) => (v.pass, v.held) = (pass, held),
+            None => veils.push(Veil { id, focus, opened: pass, pass, over: None, held }),
         }
     });
-    if opens || held {
-        ui.input_mut(|i| drop_presses(&mut i.events, |e| press(e).is_some_and(|repeats| opens || repeats)));
-    }
     ui.ctx().memory_mut(|m| m.set_modal_layer(ui.layer_id()));
     catch(ui, window, id)
+}
+
+/// Whether `e` presses Enter or Space, the keys that press a control, and whether that only repeats a key
+/// held down.
+fn presses(e: &egui::Event) -> Option<bool> {
+    match e {
+        egui::Event::Key { key: egui::Key::Enter | egui::Key::Space, pressed: true, repeat, .. } => Some(*repeat),
+        _ => None,
+    }
+}
+
+/// Whether the Enter or Space that pressed a control is still held down once that led elsewhere, to a dialog
+/// or to a tree that has the keys then: what the key repeats meanwhile is for nothing there. Kept by what was
+/// led to, from the frame of the press on ([`HeldPress::now`]), and asked at the start of each frame after,
+/// before anything reads a key ([`HeldPress::drop_repeats`]).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct HeldPress(bool);
+
+impl HeldPress {
+    /// As one of the two keys is down in this frame, or neither.
+    pub fn now(ctx: &egui::Context) -> Self {
+        Self(ctx.input(|i| i.key_down(egui::Key::Enter) || i.key_down(egui::Key::Space)))
+    }
+
+    /// Takes what the key repeats out of this frame's input, until it is let go or one of the two is pressed
+    /// anew, which counts.
+    pub fn drop_repeats(&mut self, ctx: &egui::Context) {
+        if self.0 {
+            let fresh = ctx.input(|i| i.events.iter().any(|e| presses(e) == Some(false)));
+            ctx.input_mut(|i| drop_presses(&mut i.events, |e| presses(e) == Some(true)));
+            self.0 = !fresh && Self::now(ctx).0;
+        }
+    }
 }
 
 /// Takes the key presses that `drop` names out of `events`, a press of Space with the space it types,
@@ -361,8 +384,8 @@ struct Veil {
     /// ended: in that one a field behind has lost the keyboard and saved what was typed in it, which
     /// is no change of the dialog's.
     over: Option<Revision>,
-    /// Whether the Enter or Space that opened the dialog is still held down, and repeats.
-    held: bool,
+    /// The Enter or Space that opened the dialog, while it is held down.
+    held: HeldPress,
 }
 
 /// Gives the keyboard back to what had it before a dialog opened, once its [`veil`] is no longer

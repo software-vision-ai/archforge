@@ -855,6 +855,7 @@ str		Align right	Aligner à droite
 str		Distribute horizontally	Répartir horizontalement
 str		Stack vertically	Empiler verticalement
 str		Open in Models	Ouvrir dans Modèles
+str		Show in Models	Afficher dans Modèles
 str		Remove from this diagram	Retirer de ce diagramme
 str		Delete from the model…	Supprimer du modèle…
 str		{name} removed	{name} supprimée

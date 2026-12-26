@@ -35,7 +35,9 @@ types saying its type, the model behind the open diagram, the New diagram dialog
 the tab strip's, asking the kind, then the type for a kind with types, then the name and the owner,
 picked from a list (`new_diagram_owner`, AR-992: the names alone, or, where the diagram kind tells its
 owners apart, each one's icon, path and kind, filtered as the list is typed into; once an agent removes
-the one picked, another is asked for where the kind asks, AR-993, else a new one takes its place),
+the one picked, another is asked for where the kind asks, AR-993, else a new one takes its place;
+Properties show such a diagram's owner by the same path and kind, with the way to its row in Models,
+`diagram_context`),
 a diagram row's menu and Delete
 key, which delete a diagram that is no package's default and on a default open the default-deletion
 dialog, `diagram_delete`: the diagram and its owner named, the diagrams that may replace it offered,
@@ -165,7 +167,8 @@ FigCraft E7, a polite status, 399-L), the tab it came from saying "· Effective"
 screen reader too, and Properties on the source's tab saying above its fields where its edits go; it
 and the tab's header show the result at the pan and zoom it was left with, an edit
 made meanwhile updating it there, never fitted into view again (399-F), and none of it makes an undo
-step; while a version shows (399-J), the band names it and says it is read only and that its
+step, except that a name typed in Models that is still open as a source is shown there is written
+then, as one undo step (`explorer::show`); while a version shows (399-J), the band names it and says it is read only and that its
 sources stay in it (`workspace.canvas.effective.revision`, FigCraft E10) in the scope sentence's
 place, its sources open read only in its own tabs, which current work never sees and which go with
 it on leaving, and the sentence under a source's path and Properties' caption under its name name the version

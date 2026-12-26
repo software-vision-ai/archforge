@@ -11,6 +11,8 @@
 //! What the diagram is of is one choice ([`Of`]), and the model may change under it: an agent renames,
 //! moves or removes the element. `Owners::read` hands over what was read before the change, which still
 //! has the element, and so its name, once it is gone.
+//!
+//! A diagram's Properties call what it is of as its row here does (`called`, AR-994).
 
 use std::borrow::Cow;
 use std::collections::hash_map::Entry;
@@ -183,6 +185,12 @@ impl Step {
         let without = || crate::notation_ui::of(uis, store, of).and_then(|ui| ui.unnamed(store, of)).unwrap_or_else(|| tr("Unnamed"));
         Step { of, name: if unnamed { without() } else { name }, unnamed, up }
     }
+
+    /// What it is called where another beside it is called the same; none for one with a name of its own, and
+    /// where its notation says no more.
+    fn in_full(&self, uis: &[&'static dyn NotationUi], store: &Store) -> Option<String> {
+        crate::notation_ui::of(uis, store, self.of).filter(|_| self.unnamed)?.unnamed_in_full(store, self.of)
+    }
 }
 
 /// The place of `o` among `steps`, and those of the elements holding it, up to the one under the model:
@@ -203,16 +211,65 @@ fn told_name(name: &str, by: &str) -> String {
     fmt(&tr("{name} ({kind})"), &[("name", name), ("kind", by)])
 }
 
+/// How a path ends whose last name has the key `key`, however its row is told apart: what comes after the last
+/// sign between names in it and before the first bracket, as [`told_name`] adds nothing else in any language.
+/// So two rows whose paths end in another way never read the same.
+fn end_of(key: &str) -> &str {
+    let last = key.rsplit('›').next().unwrap_or_default();
+    last.split(['(', '（']).next().unwrap_or_default().trim()
+}
+
+/// Those of `owners` that what the row of `of` says depends on ([`Offered::tell_rows_apart`]), in their order:
+/// the ones whose paths end as its own does. Where one of them, or of those holding them, may be called by all
+/// that tells it apart, that depends on what stands beside it, so then all of them.
+fn alike(uis: &[&'static dyn NotationUi], store: &Store, of: Obj, owners: Vec<Obj>) -> Vec<Obj> {
+    let step = |o: Obj| Step::read(uis, store, o, None);
+    // The keys of what an element may be called; one with a name is never called by more ([`Step::in_full`]).
+    let keys = |o: Obj| {
+        let step = step(o);
+        [Some(name_key(&step.name)), step.in_full(uis, store).map(|name| name_key(&name))]
+    };
+    let own = keys(of);
+    let own = own.each_ref().map(|key| key.as_deref().map(end_of));
+    let ends_alike = |o: &Obj| keys(*o).iter().flatten().any(|key| own.contains(&Some(end_of(key))));
+    let alike: Vec<Obj> = owners.iter().copied().filter(ends_alike).collect();
+    if alike.iter().flat_map(|o| path_up(store, *o)).any(|o| step(o).in_full(uis, store).is_some()) { owners } else { alike }
+}
+
+/// What the row of an element says in the list of what a diagram may be of, for a kind that tells its
+/// elements apart: its path from the project down, its own name last, its kind's word and its icon.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Called {
+    pub path: Vec<String>,
+    pub word: String,
+    pub icon: &'static Icon,
+}
+
+/// What the row of `of` says in the list of what a diagram of `kind` may be of, as the notations `uis` call
+/// it, whether or not the kind still lists it. None for a kind that lists names alone. It is read as the list
+/// is, with the elements listed that may read the same ([`alike`]).
+pub(crate) fn called(uis: &[&'static dyn NotationUi], store: &Store, kind: &dyn DiagramKind, of: Obj) -> Option<Called> {
+    kind.owner_face()?;
+    let mut owners = kind.owners(store);
+    if !owners.contains(&of) {
+        owners.push(of);
+    }
+    let read = Offered::read(uis, store, kind, alike(uis, store, of, owners));
+    let offer = read.offers.iter().find(|offer| read.steps.get(offer.step).is_some_and(|step| step.of == of))?;
+    let face = offer.face.as_ref()?;
+    Some(Called { path: read.path(offer), word: read.word(face).to_string(), icon: face.icon })
+}
+
 impl Offered {
-    /// Reads the elements a diagram of `kind` may be of, called as the notations `uis` call them.
-    fn read(uis: &[&'static dyn NotationUi], store: &Store, kind: &dyn DiagramKind) -> Offered {
+    /// Reads `owners`, the elements a diagram of `kind` may be of, called as the notations `uis` call them.
+    fn read(uis: &[&'static dyn NotationUi], store: &Store, kind: &dyn DiagramKind, owners: Vec<Obj>) -> Offered {
         let home = kind.home(store).and_then(|home| match home {
             Home::ToMake => Some(Of::Home(None)),
             Home::Made(o) => store.uuid(o).ok().map(|id| Of::Home(Some(id))),
         });
         let mut read = Offered { new: kind.new_owner_in(store), home, told_apart: kind.owner_face().is_some(), ..Offered::default() };
         let (mut places, mut words) = (HashMap::new(), HashMap::new());
-        for o in kind.owners(store) {
+        for o in owners {
             let Ok(id) = store.uuid(o) else { continue };
             let Some(step) = (match kind.owner_face() {
                 Some(_) => step_of(&mut read.steps, &mut places, uis, store, o),
@@ -250,10 +307,7 @@ impl Offered {
         for (i, step) in self.steps.iter().enumerate() {
             same.entry((step.up, &step.name)).or_default().push(i);
         }
-        let in_full = |i: &usize| {
-            let of = self.steps.get(*i).filter(|step| step.unnamed)?.of;
-            Some((*i, crate::notation_ui::of(uis, store, of)?.unnamed_in_full(store, of)?))
-        };
+        let in_full = |i: &usize| Some((*i, self.steps.get(*i)?.in_full(uis, store)?));
         let mut told: Vec<(usize, String)> = Vec::new();
         for alike in same.into_values().filter(|same| same.len() > 1) {
             let full: Vec<(usize, String)> = alike.iter().filter_map(in_full).collect();
@@ -480,7 +534,7 @@ impl Owners {
             return None;
         }
         let earlier = std::mem::replace(&mut self.read_for, read_for);
-        let before = std::mem::replace(&mut self.offered, Offered::read(uis, store, kind));
+        let before = std::mem::replace(&mut self.offered, Offered::read(uis, store, kind, kind.owners(store)));
         self.narrowed = false;
         earlier.map(|_| Before(before))
     }
@@ -750,4 +804,26 @@ pub(crate) fn hold_keyboard(ui: &egui::Ui, id: &str) {
             m.request_focus(egui_id(id));
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// In every language, what tells a row apart leaves how its path ends as it was: [`alike`] leaves out an
+    /// element whose path ends in another way, as no row of the one asked for can read like it.
+    #[test]
+    fn what_tells_a_row_apart_changes_no_end_of_its_path() {
+        for lang in crate::i18n::LANGUAGES {
+            crate::i18n::set_language(lang.code);
+            for name in ["Rooms", "rooms (1)", "Rooms (Class)", "Services › Rooms", "Desk → Loan (2)", "房间（类）", "(", "›", ""] {
+                for by in ["1", "Class", "Association class", "类"] {
+                    let told = told_name(name, by);
+                    assert_eq!(end_of(&name_key(&told)), end_of(&name_key(name)), "{}: {told:?}", lang.code);
+                }
+            }
+        }
+        crate::i18n::set_language("en");
+        assert_ne!(end_of("rooms"), end_of("room"));
+    }
 }

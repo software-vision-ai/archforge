@@ -4877,8 +4877,7 @@ fn sample_new_entity(shell: &mut Shell) -> Result<(), String> {
     session.execute("view.select", &json!({ "ids": [entity.to_string()] })).map_err(|e| format!("view.select: {e:?}"))?;
     session.mark_saved().map_err(|e| format!("mark_saved: {e:?}"))?;
     shell.canvas.tool = archforge_ui_egui::canvas::Tool::Place("entity");
-    shell.canvas.rename =
-        Some(archforge_ui_egui::editing::NodeRename { node, element: entity, text: "Entity".to_string(), opened: true, refused: None });
+    shell.canvas.rename = Some(archforge_ui_egui::editing::NodeRename::new(node, entity, "Entity".to_string()));
     Ok(())
 }
 

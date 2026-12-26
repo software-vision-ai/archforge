@@ -180,8 +180,10 @@ pub(crate) fn package_note(store: &Store, package: Obj) -> Option<String> {
 /// stereotypes, each `extends …` after its name with its properties under it.
 pub(crate) fn profile_rows(store: &Store, profile: Obj, depth: u8, t: &Tree<'_>) -> Vec<Row> {
     let mut under = Vec::new();
-    for s in profiles::stereotypes(store, profile) {
-        under.extend(stereotype_rows(store, s, depth.saturating_add(1), t));
+    if t.open(profile) {
+        for s in profiles::stereotypes(store, profile) {
+            under.extend(stereotype_rows(store, s, depth.saturating_add(1), t));
+        }
     }
     let label = name(store, profile);
     if !t.matches(&label) && under.is_empty() {

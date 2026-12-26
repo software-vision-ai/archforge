@@ -855,6 +855,7 @@ str		Align right	右对齐
 str		Distribute horizontally	水平分布
 str		Stack vertically	垂直堆叠
 str		Open in Models	在模型中打开
+str		Show in Models	在模型中显示
 str		Remove from this diagram	从此图中移除
 str		Delete from the model…	从模型中删除…
 str		{name} removed	已删除 {name}

@@ -75,6 +75,8 @@ pub struct State {
     pub menu: Option<RowMenu>,
     /// The default-deletion dialog, while it is open (AR-646).
     pub delete: Option<crate::diagram_delete::DeleteDefault>,
+    /// What the diagram in Properties is of, as they last read it.
+    pub(crate) context: crate::diagram_context::Kept,
 }
 
 impl State {
