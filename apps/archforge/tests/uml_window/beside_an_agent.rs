@@ -1,10 +1,11 @@
 //! New diagram at random beside an agent (AR-1064): a person types a name, opens the list, picks, goes
 //! back, takes another kind, cancels and creates, while an agent adds, renames, moves and removes elements
-//! and takes its steps back, what the diagram is to be of among them. Whatever they do, Create makes the
-//! one diagram that the dialog says, and nothing else does.
+//! and takes its steps back, what the diagram is to be of among them. Whatever they do, Create makes the one
+//! diagram of what the person chose, which the dialog says all along, and nothing else makes any.
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use super::new_diagram::{keyboard, quick, reached};
 use super::toolbars::press;
 use super::use_case_contexts::{CREATE, OF, SIZE, doc, library, name, select, undo};
 use super::*;
@@ -38,12 +39,14 @@ impl Numbers {
     }
 }
 
-/// An element of the model as its place says: its id, its class, its name, and the id of what holds it.
+/// An element of the model as its place says: its id, its class, its name, the id of what holds it, and those
+/// of an association class's ends.
 #[derive(Debug, Clone, PartialEq)]
 struct Element {
     class: archforge_mof::ClassId,
     name: String,
     holder: Option<String>,
+    ends: Option<[String; 2]>,
 }
 
 /// The model's elements by their ids.
@@ -55,6 +58,9 @@ fn model(st: &Store) -> Model {
         class: st.class_of(o).unwrap(),
         name: archforge_core::name_of(st, o),
         holder: st.container(o).unwrap().map(|(holder, _)| id(holder)),
+        ends: archforge_uml::figures::ends(st, o)
+            .filter(|_| st.class_of(o).unwrap() == archforge_uml::ASSOCIATION_CLASS)
+            .map(|(a, b)| [id(a), id(b)]),
     };
     st.alive().map(|o| (id(o), of(o))).collect()
 }
@@ -70,16 +76,6 @@ fn word(class: archforge_mof::ClassId) -> Option<&'static str> {
     })
 }
 
-/// Whether `said` in a path means `element`: its name, with its kind or a number where that tells it apart.
-/// One without a name is called by its ends.
-fn means(said: &str, element: &Element) -> bool {
-    if element.name.is_empty() {
-        return said.contains('→');
-    }
-    let added = said.strip_prefix(&*element.name).and_then(|more| more.strip_prefix(" (")).and_then(|more| more.strip_suffix(')'));
-    said == element.name || added.is_some_and(|by| Some(by) == word(element.class) || by.parse::<u32>().is_ok())
-}
-
 /// The elements of `model` from the project down to `id`.
 fn path<'a>(model: &'a Model, id: &str) -> Vec<&'a Element> {
     let mut path: Vec<&Element> =
@@ -88,15 +84,24 @@ fn path<'a>(model: &'a Model, id: &str) -> Vec<&'a Element> {
     path
 }
 
-/// The elements that `said` means, as a row of Context says one: `Shop › Desk · Class`.
-fn contexts(model: &Model, said: &str) -> BTreeSet<String> {
-    let Some((names, kind)) = said.rsplit_once(" · ") else { return BTreeSet::new() };
-    let names: Vec<&str> = names.split(" › ").collect();
-    let is = |id: &String, e: &Element| {
-        let path = path(model, id);
-        word(e.class) == Some(kind) && path.len() == names.len() && names.iter().zip(path).all(|(said, e)| means(said, e))
+/// What `element` is called: its name, or without one its ends, `Desk → Loan`, with what holds them,
+/// `Services::Desk → Shop::Loan`, where another beside it has others of the same names.
+fn called(model: &Model, element: &Element) -> String {
+    if !element.name.is_empty() {
+        return element.name.clone();
+    }
+    let by_ends = |e: &Element, whole: bool| {
+        let end = |id: &String| {
+            let names: Vec<&str> = path(model, id).iter().map(|e| e.name.as_str()).collect();
+            // The project's name is left out.
+            names[if whole { 1.min(names.len() - 1) } else { names.len() - 1 }..].join("::")
+        };
+        e.ends.iter().flatten().map(end).collect::<Vec<_>>().join(" → ")
     };
-    model.iter().filter(|(id, e)| is(id, e)).map(|(id, _)| id.clone()).collect()
+    let short = by_ends(element, false);
+    let beside = |e: &&Element| e.holder == element.holder && e.name.is_empty() && e.ends.is_some() && by_ends(e, false) == short;
+    let whole: BTreeSet<String> = model.values().filter(beside).map(|e| by_ends(e, true)).collect();
+    if whole.len() > 1 { by_ends(element, true) } else { short }
 }
 
 /// The kinds of diagram, each with the words before its field and those for a new element.
@@ -106,19 +111,85 @@ const KINDS: [(&str, &str, &str); 3] = [
     (archforge_er::DIAGRAM_KIND, "Schema: ", "New schema"),
 ];
 
-/// The elements that the closed field of a `kind` means, saying `said`.
-fn of_field(model: &Model, kind: &str, said: &str) -> BTreeSet<String> {
-    if kind == USE_CASE_DIAGRAM {
-        let mut parts = said.splitn(3, " · ");
-        let (name, word, holders) = (parts.next().unwrap(), parts.next().unwrap_or_default(), parts.next());
-        if let Some(holders) = holders {
-            return contexts(model, &format!("{holders} › {name} · {word}"));
-        }
-        let is = |e: &Element| self::word(e.class) == Some(word) && means(name, e);
-        return model.iter().filter(|(_, e)| is(e)).map(|(id, _)| id.clone()).collect();
+/// The name and the number in `Desk (2)`, as a row says them where nothing else tells two elements apart.
+fn numbered(said: &str) -> Option<(&str, usize)> {
+    let (name, n) = said.strip_suffix(')')?.rsplit_once(" (")?;
+    Some((name, n.parse().ok()?))
+}
+
+fn has_number(row: &str) -> bool {
+    row.rsplit_once(" · ").is_some_and(|(names, _)| numbered(names).is_some())
+}
+
+/// What a diagram of a kind may be of, as the model has it.
+struct Offered {
+    kind: &'static str,
+    /// The words for a new element.
+    new: &'static str,
+    /// The elements in the order of the list, each by its id, with what those from the project down to it are
+    /// called and the words for their kinds.
+    each: Vec<(String, Vec<(String, &'static str)>)>,
+}
+
+impl Offered {
+    /// What the row of the place `place` in the whole list is.
+    fn at(&self, place: usize) -> Chosen {
+        self.each.get(place).map_or(Chosen::New, |(id, _)| Chosen::One(id.clone()))
     }
-    let class = if kind == STRUCTURE_DIAGRAM { archforge_uml::PACKAGE } else { archforge_er::SCHEMA };
-    model.iter().filter(|(_, e)| e.class == class && e.name == said).map(|(id, _)| id.clone()).collect()
+
+    /// The one element that Context means by `said`: `Shop › Desk · Class`. A holder says its kind too where
+    /// that tells two rows apart, and where nothing does, the elements have numbers, in the order of the list.
+    fn context(&self, said: &str) -> Chosen {
+        let (names, kind) = said.rsplit_once(" · ").unwrap_or_else(|| panic!("{said:?} says no kind"));
+        let (holders, last) = names.rsplit_once(" › ").map_or((None, names), |(holders, last)| (Some(holders), last));
+        let holders: Vec<&str> = holders.iter().flat_map(|holders| holders.split(" › ")).collect();
+        let numbered = numbered(last);
+        let is = |path: &[(String, &str)]| {
+            let Some(((name, word), above)) = path.split_last() else { return false };
+            let held = |(said, (name, word)): (&&str, &(String, &str))| *said == name || **said == format!("{name} ({word})");
+            *word == kind && name == numbered.map_or(last, |(name, _)| name) && above.len() == holders.len() && holders.iter().zip(above).all(held)
+        };
+        let alike: Vec<&String> = self.each.iter().filter(|(_, path)| is(path)).map(|(id, _)| id).collect();
+        let one = match (numbered, &alike[..]) {
+            (None, [one]) => Some(*one),
+            (Some((_, n)), [_, _, ..]) => alike.get(n.wrapping_sub(1)).copied(),
+            _ => None,
+        };
+        Chosen::One(one.unwrap_or_else(|| panic!("{said:?} says one of {alike:?}")).clone())
+    }
+
+    /// What the row `row` of the open list `shown` is.
+    fn row(&self, shown: &Shown, row: usize) -> Chosen {
+        let (id, said) = &shown.rows.as_ref().unwrap()[row];
+        let by_place = self.at(id.rsplit('.').next().unwrap().parse().unwrap());
+        if self.kind != USE_CASE_DIAGRAM {
+            assert!(self.says(&by_place, said), "the row {id} says {said:?} for {by_place:?}");
+            return by_place;
+        }
+        let is = if said == self.new { Chosen::New } else { self.context(said) };
+        assert!(shown.narrowed || is == by_place, "the row {id} says {said:?} for {by_place:?}");
+        is
+    }
+
+    /// Whether the closed field says `chosen` by `said`. A context says what holds it where another of its kind
+    /// has its name, and only the project's own package has none to say.
+    fn says(&self, chosen: &Chosen, said: &str) -> bool {
+        let id = match chosen {
+            Chosen::Gone => return said == ASKS,
+            Chosen::New => return said == self.new,
+            Chosen::One(id) => id,
+        };
+        let is = |(of, _): &&(String, Vec<(String, &str)>)| of == id;
+        let Some((name, word)) = self.each.iter().find(is).and_then(|(_, path)| path.last()) else { return false };
+        if self.kind != USE_CASE_DIAGRAM {
+            return said == name;
+        }
+        if let [name, word, holders] = said.splitn(3, " · ").collect::<Vec<_>>()[..] {
+            return self.context(&format!("{holders} › {name} · {word}")) == *chosen;
+        }
+        let alike: Vec<_> = self.each.iter().filter(|(_, path)| path.last() == Some(&(name.clone(), *word))).collect();
+        said == format!("{name} · {word}") && (alike.len() == 1 || alike.iter().any(|(of, path)| of == id && path.len() == 1))
+    }
 }
 
 /// What the dialog shows in its last step.
@@ -130,6 +201,10 @@ struct Shown {
     notice: Option<String>,
     /// The rows of the open list, each by its id and as a screen reader says it.
     rows: Option<Vec<(String, String)>>,
+    /// The one of them that the keys have reached, by its id.
+    reached: Option<String>,
+    /// Whether what was typed has left rows out.
+    narrowed: bool,
 }
 
 /// What a person does: a click on a control, a key, or a letter.
@@ -140,11 +215,12 @@ enum Act {
     Letter(char),
 }
 
-/// What a new diagram is to be of, by what was picked and what became of that since.
+/// What the new diagram is to be of. The walk knows it from what the person picked and from what the agent did to
+/// that since, and holds the dialog against it.
 #[derive(Debug, Clone, PartialEq)]
 enum Chosen {
-    /// One of these, more than one only where a list shows them alike.
-    One(BTreeSet<String>),
+    /// The element of this id.
+    One(String),
     New,
     /// Nothing: it was removed.
     Gone,
@@ -154,11 +230,9 @@ enum Chosen {
 struct Walk {
     h: Harness<'static, Shell>,
     n: Numbers,
-    seed: u64,
     did: Vec<String>,
+    /// While the dialog is open.
     chosen: Chosen,
-    /// The kind that `chosen` is for, as long as the dialog has shown it and stays at it, also on its cards.
-    chosen_for: Option<&'static str>,
     /// The name the dialog gave last, while none was typed.
     given: String,
     typed: bool,
@@ -170,6 +244,10 @@ struct Walk {
 struct Met {
     made: usize,
     made_with_an_owner: usize,
+    picked: usize,
+    picked_by_key: usize,
+    /// Picked where only a number tells two apart.
+    picked_by_number: usize,
     refused: usize,
     removed: usize,
     asked: usize,
@@ -180,7 +258,18 @@ struct Met {
 impl Drop for Walk {
     fn drop(&mut self) {
         if std::thread::panicking() {
-            println!("{}\nagain with LONG_SEED={} LONG_ROUNDS=1", self.did.join("\n"), self.seed);
+            println!("{}", self.did.join("\n"));
+        }
+    }
+}
+
+/// Says how to repeat the walk of its seed when that fails, also where its first model is not even made.
+struct Seed(u64);
+
+impl Drop for Seed {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            println!("again with LONG_SEED={} LONG_ROUNDS=1", self.0);
         }
     }
 }
@@ -191,13 +280,18 @@ impl Walk {
         let h = if n.under(3) == 0 {
             workspace_harness(ThemeKind::Light, SIZE)
         } else {
-            let (mut h, _) = library(ThemeKind::Light, SIZE);
+            let (mut h, made) = library(ThemeKind::Light, SIZE);
+            // Only a number tells these two apart.
+            for _ in 0..2 {
+                let between = json!({ "from": made["Desk"], "to": made["Loan"], "name": "" });
+                super::use_case_contexts::run(&mut h, "uml.association-class.add", between);
+            }
             for schema in ["billing", "sales"] {
                 super::use_case_contexts::run(&mut h, "er.schema.add", json!({ "name": schema }));
             }
             h
         };
-        Walk { h, n, seed, did: Vec::new(), chosen: Chosen::New, chosen_for: None, given: String::new(), typed: false, met: Met::default() }
+        Walk { h, n, did: Vec::new(), chosen: Chosen::New, given: String::new(), typed: false, met: Met::default() }
     }
 
     fn model(&self) -> Model {
@@ -224,27 +318,69 @@ impl Walk {
             name: name(&self.h),
             notice: said(NOTICE),
             rows: new.menu.is_some().then(|| owner_rows(&self.h)),
+            reached: reached(&self.h).map(|row| format!("{OF}.{row}")),
+            narrowed: said(&format!("{OF}.filter")).is_some_and(|line| line != "Type to filter"),
         })
     }
 
-    /// The words for a new element, which name the project where its package is still to be made.
-    fn new_one(&self, kind: &str) -> &'static str {
-        let packages = self.model().values().any(|e| e.class == archforge_uml::PACKAGE);
-        let words = KINDS.into_iter().find(|(k, ..)| *k == kind).unwrap().2;
-        if kind == archforge_er::DIAGRAM_KIND || packages { words } else { "Commerce platform" }
+    /// The control that a click on `id` lands on: where the open list covers it, one of the list's.
+    fn under(&self, id: String) -> String {
+        if id.starts_with(OF) {
+            return id;
+        }
+        let at = rect_of(&self.h, &id).center();
+        // With the list's edge.
+        let covers = |over: &String| over.starts_with(&format!("{OF}.")) && rect_of(&self.h, over).expand(4.0).contains(at);
+        ids(&self.h).into_iter().find(covers).unwrap_or(id)
     }
 
-    /// What the field says is chosen.
-    fn says(&self, shown: &Shown) -> Chosen {
-        if shown.field == ASKS {
-            return Chosen::Gone;
+    /// The control of the last step that `act` presses. The keys of an open `list` are its own, and Enter in the
+    /// name is Create.
+    fn control(&self, act: &Act, list: bool) -> Option<String> {
+        match act {
+            Act::Press(id) => return Some(id.clone()),
+            _ if list => return None,
+            _ => {}
         }
-        if shown.field == self.new_one(shown.kind) {
-            return Chosen::New;
+        let control = keyboard(&self.h)?;
+        match act {
+            Act::Key(Key::Enter, _) if control == NAME => Some(CREATE.into()),
+            Act::Key(Key::Enter, _) => Some(control),
+            Act::Letter(' ') if control != NAME => Some(control),
+            _ => None,
         }
-        let of = of_field(&self.model(), shown.kind, &shown.field);
-        assert!(!of.is_empty(), "nothing is called {:?}", shown.field);
-        Chosen::One(of)
+    }
+
+    /// What a diagram of `kind` may be of by now. The words for a new element name the project where its
+    /// package is still to be made.
+    fn offered(&self, kind: &'static str) -> Offered {
+        let (st, model) = (doc(&self.h), self.model());
+        let of = archforge_ui_egui::testing::kinds(self.h.state()).iter().find(|k| k.kind() == kind).unwrap().owners(st);
+        let named = |id: String| {
+            let path = path(&model, &id).into_iter().map(|e| (called(&model, e), word(e.class).unwrap())).collect::<Vec<_>>();
+            let path = if path.is_empty() { vec![(model[&id].name.clone(), "")] } else { path };
+            (id, path)
+        };
+        let packages = model.values().any(|e| e.class == archforge_uml::PACKAGE);
+        let words = KINDS.into_iter().find(|(k, ..)| *k == kind).unwrap().2;
+        let new = if kind == archforge_er::DIAGRAM_KIND || packages { words } else { "Commerce platform" };
+        Offered { kind, new, each: of.into_iter().map(|o| named(st.uuid(o).unwrap().to_string())).collect() }
+    }
+
+    /// What the diagram is of as the dialog `opens` at `kind`, or goes on to it: the element selected, or else the
+    /// nearest one holding it, that the kind takes, and without one the first of its list. A dialog that goes on
+    /// to another kind looks at the selection for a use case diagram only.
+    fn start(&self, kind: &'static str, opens: bool) -> Chosen {
+        let (session, model) = (self.h.state().session.as_ref().unwrap(), self.model());
+        let takes = |id: &String| match model[id].class {
+            archforge_er::SCHEMA => kind == archforge_er::DIAGRAM_KIND,
+            archforge_uml::PACKAGE => kind != archforge_er::DIAGRAM_KIND,
+            class => kind == USE_CASE_DIAGRAM && word(class).is_some(),
+        };
+        let selected = session.view().selection.first().and_then(|o| session.doc().uuid(*o).ok()).map(|id| id.to_string());
+        let selected = selected.filter(|id| (opens || kind == USE_CASE_DIAGRAM) && model.contains_key(id));
+        let holding = std::iter::successors(selected, |id| model[id].holder.clone()).find(takes);
+        holding.map_or_else(|| self.offered(kind).at(0), Chosen::One)
     }
 
     /// What the person does next where the dialog is by now. `shown` is what it shows in its last step.
@@ -258,7 +394,7 @@ impl Walk {
             let some: Vec<&String> = model.iter().filter(|(_, e)| word(e.class).is_some()).map(|(id, _)| id).collect();
             let selected = self.n.one(&some).filter(|_| dice < 20).map(|id| id.as_str());
             select(&mut self.h, selected.as_slice());
-            (self.typed, self.chosen_for) = (false, None);
+            self.typed = false;
             return press("workspace.tabs.add");
         };
         if dice < 2 {
@@ -271,7 +407,10 @@ impl Walk {
                     let card = |id: &&String| id.contains(".new-diagram.type.") || id.contains(".new-diagram.diagram-type.");
                     press(self.n.one(&ids.iter().filter(card).collect::<Vec<_>>()).unwrap())
                 }
-                10..14 if step == Step::Kind => press(&format!("workspace.new-diagram.type.{USE_CASE_DIAGRAM}")),
+                // Most often a use case diagram, whose list has more to it.
+                10..30 if step == Step::Kind && self.kind() != Some(USE_CASE_DIAGRAM) => {
+                    press(&format!("workspace.new-diagram.type.{USE_CASE_DIAGRAM}"))
+                }
                 14 | 15 => key(*self.n.one(&[Key::ArrowDown, Key::ArrowRight, Key::Tab]).unwrap()),
                 16 if step == Step::Type => press(BACK),
                 17..23 => key(Key::Enter),
@@ -279,7 +418,9 @@ impl Walk {
             };
         };
         if let Some(rows) = &shown.rows {
+            let by_number: Vec<&(String, String)> = rows.iter().filter(|(_, said)| has_number(said)).collect();
             return match dice {
+                2..6 if !by_number.is_empty() => press(&self.n.one(&by_number).unwrap().0),
                 2..14 if !rows.is_empty() => press(&self.n.one(rows).unwrap().0),
                 14..19 => Act::Letter(*self.n.one(&['s', 'd', 'o', 'r', ' ']).unwrap()),
                 19..23 => key(Key::Backspace),
@@ -295,7 +436,9 @@ impl Walk {
             2 => press(BACK),
             3..6 => press(NAME),
             6..13 => Act::Letter(*self.n.one(&['x', 'y', ' ']).unwrap()),
-            13..17 => key(Key::Backspace),
+            13 | 14 => key(Key::Backspace),
+            // The last word of the name.
+            15 | 16 => Act::Key(Key::Backspace, Modifiers::CTRL),
             17 | 18 => key(Key::Tab),
             19 => Act::Key(Key::Tab, Modifiers::SHIFT),
             20..34 if !gone || dice < 26 => press(OF),
@@ -310,13 +453,8 @@ impl Walk {
         match act {
             Act::Press(id) => press(&mut self.h, id),
             Act::Key(pressed, modifiers) => key(&mut self.h, *pressed, *modifiers),
-            Act::Letter(' ') => {
-                // As a window sends the space bar: the key, and what it types.
-                self.h.key_down(Key::Space);
-                self.h.event(Event::Text(" ".into()));
-                self.h.key_up(Key::Space);
-                self.h.run();
-            }
+            // The key and what it types, which a window sends together.
+            Act::Letter(' ') => quick(&mut self.h, &[&[(Key::Space, Modifiers::NONE)]]),
             Act::Letter(letter) => {
                 self.h.event(Event::Text(letter.to_string()));
                 self.h.run();
@@ -324,18 +462,24 @@ impl Walk {
         }
     }
 
-    /// A step of the person, and that only Create or Enter make anything, and just what the dialog said.
+    /// A step of the person: only Create, or Enter in the name, makes anything, and just what is chosen; only
+    /// Cancel and Escape close the dialog without; and only a row picked or another kind chooses anything else.
     fn person(&mut self) {
-        let (was, before) = (self.model(), self.shown());
+        let (was, kind, before) = (self.model(), self.kind(), self.shown());
         let kept = rows_now(&self.h);
-        let act = self.next(before.as_ref());
+        let act = match self.next(before.as_ref()) {
+            Act::Press(id) => Act::Press(self.under(id)),
+            act => act,
+        };
+        let list = before.as_ref().is_some_and(|before| before.rows.is_some());
+        let control = self.control(&act, list);
+        let presses = |id: &str| control.as_deref() == Some(id);
         self.does(&act);
-        let presses = |id: &str| matches!(&act, Act::Press(pressed) if pressed == id);
         let (now, after) = (self.model(), self.shown());
         if now != was {
             let before = before.unwrap_or_else(|| panic!("{act:?} makes something, and the dialog shows no details"));
             assert!(self.at().is_none(), "{act:?} makes something, and the dialog stays");
-            assert!(presses(CREATE) || matches!(act, Act::Key(Key::Enter, _) | Act::Letter(' ')), "{act:?} makes something");
+            assert!(presses(CREATE), "{act:?} makes something");
             self.made(&was, &now, &before);
             if before.kind == USE_CASE_DIAGRAM {
                 undo(&mut self.h);
@@ -349,15 +493,19 @@ impl Walk {
             return;
         }
         assert!(rows_now(&self.h) == kept, "{act:?} changes something");
-        let open = before.as_ref().is_some_and(|before| before.rows.is_some());
-        // An open list takes the key, and a click beside it, for itself.
-        if !open && (presses(CANCEL) || matches!(act, Act::Key(Key::Escape, _))) {
-            assert_eq!(self.at(), None, "{act:?} closes the dialog");
+        let closes = presses(CANCEL) || !list && matches!(act, Act::Key(Key::Escape, _));
+        assert_eq!(self.at().is_none(), closes, "{act:?} makes nothing, and only Cancel and Escape close the dialog");
+        let Some(at) = self.kind().filter(|_| !closes) else { return };
+        if kind != Some(at) {
+            assert!(before.is_none(), "{act:?} goes on to another kind, and no card shows");
+            self.chosen = self.start(at, kind.is_none());
         }
-        self.chosen_for = self.chosen_for.filter(|kind| self.kind() == Some(kind));
+        if let Some(before) = before.as_ref().filter(|_| list) {
+            self.picks(&act, before);
+        }
         let Some(shown) = after else { return };
         if let Some(before) = &before {
-            if presses(CREATE) && before.rows.is_none() {
+            if presses(CREATE) {
                 match &self.chosen {
                     Chosen::Gone => self.met.not_made += 1,
                     // A new one's name may be taken, and a diagram has one.
@@ -367,58 +515,44 @@ impl Walk {
                 }
                 assert_eq!((&shown.name, &shown.field), (&before.name, &before.field), "what Create refused stays");
             }
-            let closed = before.rows.is_some() && shown.rows.is_none();
-            let picked = before.rows.iter().flatten().position(|(id, _)| presses(id));
-            if let Some(row) = picked.filter(|_| closed) {
-                self.chosen = self.of_row(before, row);
-                self.agrees(&shown);
-            } else if shown.field != before.field || closed && !matches!(act, Act::Key(Key::Escape, _)) {
-                // Two packages or schemas of one name read alike in the field, so one taken by a key shows
-                // only in that the list closes.
-                self.chosen = self.says(&shown);
-            }
             self.typed |= matches!(act, Act::Letter(_) | Act::Key(Key::Backspace, _)) && shown.name != before.name;
-        } else if self.chosen_for.is_some() {
-            // Back from the cards, it is as it was.
-            self.agrees(&shown);
-        } else {
-            self.chosen = self.says(&shown);
-            self.chosen_for = Some(shown.kind);
         }
         self.told(&shown);
     }
 
-    /// What the row at the place `row` of the list `shown` is.
-    fn of_row(&self, shown: &Shown, row: usize) -> Chosen {
-        let said = &shown.rows.as_ref().unwrap()[row].1;
-        if *said == self.new_one(shown.kind) {
-            return Chosen::New;
-        }
-        let model = self.model();
-        let of = if shown.kind == USE_CASE_DIAGRAM { contexts(&model, said) } else { of_field(&model, shown.kind, said) };
-        assert!(!of.is_empty(), "nothing is called {said:?}");
-        Chosen::One(of)
-    }
-
-    /// Checks that the field says what is chosen.
-    fn agrees(&self, shown: &Shown) {
-        let agrees = match (&self.chosen, self.says(shown)) {
-            (Chosen::One(of), Chosen::One(says)) => of.iter().any(|id| says.contains(id)),
-            (chosen, says) => *chosen == says,
+    /// Chooses the row that `act` picks from the open list `before`, if it picks one: the row clicked, or the
+    /// one the keys have reached, by Enter, and by the space bar where that types nothing.
+    fn picks(&mut self, act: &Act, before: &Shown) {
+        let picked = match act {
+            Act::Press(id) => Some(id),
+            Act::Key(Key::Enter, _) => before.reached.as_ref(),
+            Act::Letter(' ') if before.kind != USE_CASE_DIAGRAM => before.reached.as_ref(),
+            _ => None,
         };
-        assert!(agrees, "{:?} is chosen, and the field says {:?}", self.chosen, shown.field);
+        let Some(row) = before.rows.iter().flatten().position(|(row, _)| Some(row) == picked) else { return };
+        let (_, said) = &before.rows.as_ref().unwrap()[row];
+        self.chosen = self.offered(before.kind).row(before, row);
+        self.met.picked += 1;
+        self.met.picked_by_key += usize::from(!matches!(act, Act::Press(_)));
+        self.met.picked_by_number += usize::from(has_number(said));
+        assert!(self.shown().is_some_and(|shown| shown.rows.is_none()), "{act:?} picks a row, and the list closes");
     }
 
-    /// Notes the name given, and checks the rows of the open list: no two of Context's read alike, and each is
-    /// an element's.
+    /// Checks that the field says what is chosen, and that each row of the open list is one element's, and no
+    /// other's in Context. Notes the name given.
     fn told(&mut self, shown: &Shown) {
+        let offered = self.offered(shown.kind);
+        assert!(offered.says(&self.chosen, &shown.field), "{:?} is chosen, and the field says {:?}", self.chosen, shown.field);
         if !self.typed || shown.name.trim().is_empty() {
             (self.given, self.typed) = (shown.name.clone(), false);
         }
-        if let Some(rows) = shown.rows.as_ref().filter(|_| shown.kind == USE_CASE_DIAGRAM) {
-            let each: BTreeSet<&String> = rows.iter().map(|(_, said)| said).collect();
-            assert_eq!(each.len(), rows.len(), "two rows read alike: {rows:#?}");
-            (0..rows.len()).for_each(|row| _ = self.of_row(shown, row));
+        if let Some(rows) = &shown.rows {
+            let mut each: Vec<Chosen> = Vec::new();
+            for row in 0..rows.len() {
+                let is = offered.row(shown, row);
+                assert!(!each.contains(&is), "two rows are {is:?}: {rows:#?}");
+                each.push(is);
+            }
             self.met.lists += 1;
         }
     }
@@ -448,8 +582,7 @@ impl Walk {
             }
             Chosen::One(chosen) => {
                 assert_eq!(rest, [], "nothing but the diagram");
-                let said = of_field(was, shown.kind, &shown.field);
-                assert!(chosen.contains(&of) && said.contains(&of), "it is of {:?}, the field said {:?}", now[&of], shown.field);
+                assert_eq!(&of, chosen, "it is of {:?}, and {:?} is chosen", now[&of], now[chosen]);
             }
         }
         self.met.made += 1;
@@ -462,20 +595,25 @@ impl Walk {
         let (packages, classes, schemas) = (of(archforge_uml::PACKAGE), of(archforge_uml::CLASS), of(archforge_er::SCHEMA));
         let any: Vec<String> =
             [packages.clone(), classes.clone(), of(archforge_uml::INTERFACE), of(archforge_uml::ASSOCIATION_CLASS), schemas.clone()].concat();
-        let chosen: Vec<String> = match &self.chosen {
-            Chosen::One(of) if self.at() == Some(Step::Details) => of.iter().filter(|id| model.contains_key(*id)).cloned().collect(),
-            _ => Vec::new(),
+        let chosen = match &self.chosen {
+            Chosen::One(id) if self.at() == Some(Step::Details) => Some(id.clone()),
+            _ => None,
         };
         let name = NAMES[self.n.under(NAMES.len())];
         let package = self.n.one(&packages).cloned().unwrap_or_default();
         let class = self.n.one(&classes).cloned().unwrap_or_default();
-        let target = if self.n.under(2) == 0 && !chosen.is_empty() { &chosen } else { &any };
-        let target = self.n.one(target).cloned().unwrap_or_default();
+        let one = self.n.one(&any).cloned().unwrap_or_default();
+        let target = chosen.clone().filter(|_| self.n.under(2) == 0).unwrap_or(one);
         let kind = model.get(&target).map(|e| e.class);
+        // The project's own package takes the whole model with it, so it goes less often.
+        let all = |id: &str| path(model, id).len() == 1 && model[id].class == archforge_uml::PACKAGE;
         // As many as a list shows without scrolling, more or less.
         let full = any.len() > 22;
         let (command, params) = match self.n.under(24) {
-            20.. if !chosen.is_empty() => ("element.remove", json!({ "ids": [chosen[0]] })),
+            20.. if chosen.is_some() => {
+                let chosen = chosen.filter(|id| !all(id) || self.n.under(8) == 0)?;
+                ("element.remove", json!({ "ids": [chosen] }))
+            }
             0 | 1 if !full => ("uml.package.add", json!({ "name": name, "parent": package })),
             2 | 3 if !full => ("uml.class.add", json!({ "package": package, "name": name })),
             4 if !full => ("uml.nested.add", json!({ "owner": class, "kind": "class", "name": name })),
@@ -499,6 +637,7 @@ impl Walk {
             },
             14 | 15 => ("edit.undo", json!({})),
             16 => ("edit.redo", json!({})),
+            _ if model.contains_key(&target) && all(&target) && self.n.under(8) > 0 => return None,
             _ => ("element.remove", json!({ "ids": [target] })),
         };
         archforge_ui_egui::testing::run(self.h.state_mut(), command, params.clone()).ok()?;
@@ -517,49 +656,34 @@ impl Walk {
         said
     }
 
-    /// What is chosen, now that the agent has made another model of `was`.
+    /// What is chosen, now that the agent has made another model of `was`: the same as long as it is there. The
+    /// project's own package stays chosen, made or not.
     fn follow(&mut self, was: &Model) {
-        let Some(kind) = self.chosen_for else { return };
+        let Some(kind) = self.kind() else { return };
         let now = self.model();
-        let is_top = |model: &Model, id: &String| model.get(id).is_some_and(|e| e.class == archforge_uml::PACKAGE) && path(model, id).len() == 1;
+        let is_top = |model: &Model, id: &str| model[id].class == archforge_uml::PACKAGE && path(model, id).len() == 1;
         let top = |model: &Model| model.keys().find(|id| is_top(model, id)).cloned();
-        match &mut self.chosen {
-            Chosen::One(of) => {
-                let (alike, project) = (of.len(), of.iter().any(|id| is_top(was, id)));
-                of.retain(|id| now.contains_key(id));
-                if of.is_empty() {
-                    let asks = kind == USE_CASE_DIAGRAM && !project;
-                    self.met.removed += usize::from(asks);
-                    self.chosen = if asks { Chosen::Gone } else { Chosen::New };
-                } else if of.len() < alike {
-                    // Of some that the field cannot tell apart, the one chosen may be the one removed.
-                    match self.shown() {
-                        Some(shown) if self.says(&shown) == Chosen::New => self.chosen = Chosen::New,
-                        Some(_) => {}
-                        None => self.chosen_for = None,
-                    }
-                }
+        self.chosen = match &self.chosen {
+            Chosen::One(id) if now.contains_key(id) => return,
+            Chosen::One(id) if kind == USE_CASE_DIAGRAM && !is_top(was, id) => {
+                self.met.removed += 1;
+                Chosen::Gone
             }
-            // The project's own package stays chosen, made or not.
-            Chosen::New if kind != archforge_er::DIAGRAM_KIND && top(was).is_none() => {
-                if let Some(made) = top(&now) {
-                    self.chosen = Chosen::One([made].into());
-                }
-            }
-            Chosen::New | Chosen::Gone => {}
-        }
+            Chosen::New if kind != archforge_er::DIAGRAM_KIND && top(was).is_none() => top(&now).map_or(Chosen::New, Chosen::One),
+            Chosen::One(_) | Chosen::New => Chosen::New,
+            Chosen::Gone => return,
+        };
     }
 
     /// A step of the agent, which the window then shows, and that the dialog goes on with what was chosen, or
     /// asks for another where that is gone.
     fn agent(&mut self) {
-        let (was, at, before) = (self.model(), self.at(), self.shown());
+        let (was, at, before) = (self.model(), (self.at(), self.kind()), self.shown());
         let Some(did) = self.agent_does(&was) else { return };
-        assert_eq!(self.at(), at, "{did}: the dialog stays at its step");
+        assert_eq!((self.at(), self.kind()), at, "{did}: the dialog stays at its step and its kind");
         self.follow(&was);
         let (Some(before), Some(shown)) = (before, self.shown()) else { return };
-        assert_eq!((shown.kind, shown.rows.is_some()), (before.kind, before.rows.is_some()), "{did}: the kind and the list");
-        self.agrees(&shown);
+        assert_eq!(shown.rows.is_some(), before.rows.is_some(), "{did}: the list stays open or closed");
         if self.chosen == Chosen::Gone {
             self.met.asked += 1;
             assert_eq!(shown.name, before.name, "{did}: the name stays");
@@ -576,6 +700,7 @@ impl Walk {
 fn walks(first: u64, rounds: u64) -> Met {
     let mut met = Met::default();
     for seed in first..first + rounds {
+        let _again = Seed(seed);
         let mut walk = Walk::new(seed);
         walk.met = met;
         for _ in 0..100 {
@@ -589,8 +714,9 @@ fn walks(first: u64, rounds: u64) -> Met {
 #[test]
 fn new_diagram_beside_an_agent_makes_what_it_says() {
     let met = walks(1064, 20);
-    let Met { made, made_with_an_owner, refused, removed, asked, not_made, lists } = met;
-    assert!([made, made_with_an_owner, refused, removed, asked, not_made, lists].iter().all(|&times| times > 2), "{met:?}");
+    let Met { made, made_with_an_owner, picked, picked_by_key, picked_by_number, refused, removed, asked, not_made, lists } = met;
+    let times = [made, made_with_an_owner, picked, picked_by_key, picked_by_number, refused, removed, asked, not_made, lists];
+    assert!(times.iter().all(|&times| times > 2), "{met:?}");
 }
 
 /// The walks of [`new_diagram_beside_an_agent_makes_what_it_says`], many more of them and others every

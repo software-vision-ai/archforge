@@ -18,6 +18,7 @@ use egui_kittest::kittest::Queryable;
 use crate::test_host::Sandbox;
 
 mod cut_off;
+mod notes;
 
 type H = Harness<'static, Shell>;
 
@@ -823,9 +824,17 @@ struct Ordinary {
     /// The ticket of the newest save seen.
     newest_save: u64,
     /// Where a run that is to be cut off notes what the project may hold; none for any other.
-    notes: Option<std::sync::Arc<cut_off::Notes>>,
+    notes: Option<std::sync::Arc<notes::Notes>>,
     /// Whether what goes on now is noted when it is done.
     noting: bool,
+}
+
+/// One of `0..n` by `dice`, which are others then.
+fn roll(dice: &mut u64, n: usize) -> usize {
+    *dice ^= *dice << 13;
+    *dice ^= *dice >> 7;
+    *dice ^= *dice << 17;
+    (*dice >> 20) as usize % n
 }
 
 impl Ordinary {
@@ -848,10 +857,7 @@ impl Ordinary {
 
     /// One of `0..n`.
     fn roll(&mut self, n: usize) -> usize {
-        self.dice ^= self.dice << 13;
-        self.dice ^= self.dice >> 7;
-        self.dice ^= self.dice << 17;
-        (self.dice >> 20) as usize % n
+        roll(&mut self.dice, n)
     }
 
     fn one(&mut self, all: &[String]) -> String {
@@ -874,7 +880,7 @@ impl Ordinary {
     }
 
     /// As [`Ordinary::noted`], and the cut waits for `then` too, which goes on with the notes.
-    fn noted_then<T>(&mut self, act: impl FnOnce(&mut Self) -> T, then: impl FnOnce(&mut Self, &mut cut_off::Page)) -> T {
+    fn noted_then<T>(&mut self, act: impl FnOnce(&mut Self) -> T, then: impl FnOnce(&mut Self, &mut notes::Page)) -> T {
         let Some(notes) = self.notes.clone().filter(|_| !self.noting) else { return act(self) };
         let mut page = notes.page();
         self.noting = true;
@@ -1121,30 +1127,6 @@ impl Ordinary {
         self.rests();
     }
 
-    /// One step of any kind, each as likely as the others.
-    fn any_step(&mut self) {
-        match self.roll(7) {
-            0 => self.edit(),
-            1 => self.step_back(egui::Modifiers::NONE),
-            2 => {
-                self.edit();
-                self.save();
-            }
-            // The list of branches has room for so many.
-            3 if self.held.len() < 5 => self.new_branch(),
-            4 => self.restore(),
-            5 => _ = self.close_and_open(),
-            _ => {
-                let others = self.others();
-                if !others.is_empty() {
-                    let target = self.one(&others);
-                    self.switch(&target);
-                }
-            }
-        }
-        self.rests();
-    }
-
     /// Notes what is written by now, where the run is to be cut off.
     fn rests(&mut self) {
         if let Some(notes) = self.notes.clone() {
@@ -1152,7 +1134,7 @@ impl Ordinary {
         }
     }
 
-    fn rests_in(&mut self, page: &mut cut_off::Page) {
+    fn rests_in(&mut self, page: &mut notes::Page) {
         use archforge_ui_egui::{ProjectHost, Writing};
         // The window hands what changed over to the project with a frame.
         self.h.step();

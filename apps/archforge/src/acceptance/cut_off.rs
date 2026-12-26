@@ -5,16 +5,17 @@
 //! The work is done by this test program run once more, as an Archforge of its own. It notes in a file what the
 //! project may hold before anything can come of it, and what is written for certain once the window and the host
 //! say so. It cuts itself off. The test then opens the project as the next start of Archforge does, and compares.
+//! A run whose cut did not happen as it was to fails too.
+#![cfg(unix)]
 
 use std::collections::BTreeMap;
 use std::fs::File;
-use std::hash::{DefaultHasher, Hash, Hasher};
-use std::io::Write;
+use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitStatus, Stdio};
+use std::process::{Command, ExitStatus};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use archforge_mof::rows::Rows;
@@ -22,102 +23,17 @@ use archforge_project::{Moment, meanwhile};
 use archforge_ui_egui::{ProjectHost, Writing, close_ask::Ask};
 use serde_json::{Value as Json, json};
 
-use super::{H, Held, Ordinary, rows, settle, sorted, wait, window};
+use super::notes::{Branches, Notes, named, words};
+use super::{H, Held, Ordinary, roll, rows, settle, sorted, wait, window};
 use crate::projects::Projects;
 use crate::test_host::Sandbox;
 
 /// What makes this test program do the work that is cut off: the seed and the folder.
 const WORK: &str = "ARCHFORGE_TEST_WORK_CUT_OFF";
-/// How the run that works ends when one of its own checks fails.
+/// How the run that works ends when one of its own checks fails, or its cut.
 const FAILED: i32 = 3;
-
-/// What the branches hold, by their names.
-type Branches = BTreeMap<String, Held>;
-
-/// `rows` in words, a line for each row, for a person to compare and to tell two models apart.
-fn words(rows: &Rows) -> String {
-    let (tables, lists) = archforge_notations::NOTATIONS.storage();
-    let mut out = String::new();
-    for (table, rows) in tables.iter().zip(&rows.tables) {
-        out.extend(rows.iter().map(|row| format!("{} {row:?}\n", table.name)));
-    }
-    for (n, list) in lists.iter().enumerate() {
-        out.extend(rows.junctions[n].iter().map(|entry| format!("{} {entry:?}\n", list.name)));
-        out.extend(rows.order.ranks.get(n).into_iter().flatten().map(|rank| format!("{} {rank:?}\n", list.name)));
-        out.extend(rows.order.marks.get(n).into_iter().flatten().map(|mark| format!("{} {mark:?}\n", list.name)));
-    }
-    out + &format!("the tree {:?}\n", rows.order.tree)
-}
-
-/// The notes of a run that is cut off.
-pub(super) struct Notes(Mutex<Page>);
-
-/// The file with the notes, and the texts they mean beside it. Whoever has it keeps the cut waiting, and the cut
-/// keeps it.
-pub(super) struct Page {
-    file: File,
-    texts: PathBuf,
-    /// Whether the window has handed the last work noted over to the project and does nothing else.
-    handed_over: bool,
-}
-
-impl Notes {
-    fn new(base: &Path) -> Notes {
-        let texts = base.join("texts");
-        std::fs::create_dir(&texts).unwrap();
-        Notes(Mutex::new(Page { file: File::create(base.join("notes")).unwrap(), texts, handed_over: false }))
-    }
-
-    pub(super) fn page(&self) -> MutexGuard<'_, Page> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-}
-
-impl Page {
-    fn line(&mut self, line: &Json) {
-        self.file.write_all(format!("{line}\n").as_bytes()).unwrap();
-    }
-
-    fn text(&self, rows: &Rows) -> String {
-        let words = words(rows);
-        let name = named(&words);
-        let file = self.texts.join(&name);
-        if !file.exists() {
-            std::fs::write(file, words).unwrap();
-        }
-        name
-    }
-
-    /// From now on the project may hold `held`, or still what it held before; `branch` is the one shown.
-    pub(super) fn may_be(&mut self, branch: &str, held: &Branches) {
-        let held: Json = held
-            .iter()
-            .map(|(name, held)| {
-                let versions: Vec<String> = held.versions.iter().map(|v| self.text(v)).collect();
-                (name.clone(), json!([versions, self.text(&held.work)]))
-            })
-            .collect::<serde_json::Map<_, _>>()
-            .into();
-        self.line(&json!({ "may be": held, "on": branch }));
-        self.handed_over = false;
-    }
-
-    pub(super) fn handed_over(&mut self) {
-        self.handed_over = true;
-    }
-
-    /// What was noted last is written: nothing from before it may come back.
-    pub(super) fn stands(&mut self) {
-        self.line(&json!("stands"));
-    }
-}
-
-/// The name of a text.
-fn named(words: &str) -> String {
-    let mut hasher = DefaultHasher::new();
-    words.hash(&mut hasher);
-    format!("{:016x}", hasher.finish())
-}
+/// A write's moments, in their order.
+const OF_A_WRITE: [Moment; 3] = [Moment::WriteLooked, Moment::TablesMade, Moment::RowsWritten];
 
 /// What is killed, and in which order.
 #[derive(Debug, Clone, Copy)]
@@ -133,6 +49,35 @@ enum Kill {
     ServerThenQuit(Duration),
 }
 
+/// How a run is cut off. It follows from the seed alone, whatever the work comes to.
+struct Cut {
+    how: Kill,
+    /// The moment in what the project does, or none for any time.
+    at: Option<Moment>,
+    /// Whether the work until then is one edit at a time, so that the write cut off is of the last one.
+    one_at_a_time: bool,
+    /// Where no such moment comes, or none is asked for: so long after a step began.
+    after: Duration,
+}
+
+impl Cut {
+    fn of(seed: u64) -> Cut {
+        let mut dice = seed.wrapping_mul(0xbf58_476d_1ce4_e5b9) | 1;
+        let mut roll = |n| roll(&mut dice, n);
+        let later = Duration::from_millis(roll(500) as u64);
+        let how = [Kill::Archforge, Kill::ArchforgeAndWatchdog, Kill::Both, Kill::ServerThenArchforge(later), Kill::ServerThenQuit(later)][roll(5)];
+        use Moment::{BackLooked, ChatsKept, SaveListed, SaveLooked, SaveStaged, SaveUnstaged, VersionMade, WentBack};
+        let kind = roll(8);
+        let at = match kind {
+            0..3 => Some(OF_A_WRITE[roll(3)]),
+            3 | 4 => Some([SaveLooked, SaveUnstaged, SaveListed, SaveStaged, VersionMade][roll(5)]),
+            5 => Some([ChatsKept, BackLooked, WentBack][roll(3)]),
+            _ => None,
+        };
+        Cut { how, at, one_at_a_time: kind < 2, after: Duration::from_millis(roll(700) as u64) }
+    }
+}
+
 /// Whether the run was cut off: from then on its threads only wait for the end.
 static CUT: AtomicBool = AtomicBool::new(false);
 
@@ -142,63 +87,121 @@ fn wait_for_the_end() -> ! {
     }
 }
 
-fn kill(processes: &[u32]) {
-    if processes.is_empty() {
-        return;
-    }
+/// Kills `processes`, each once the one before it was, and says whether all were there to be killed.
+fn kill(processes: &[u32]) -> bool {
     let ids = processes.iter().map(u32::to_string);
-    _ = Command::new("/bin/kill").arg("-KILL").args(ids).stderr(Stdio::null()).status();
+    let each = "for id; do kill -KILL \"$id\" || exit 1; done";
+    Command::new("/bin/sh").args(["-c", each, "kill"]).args(ids).status().is_ok_and(|done| done.success())
+}
+
+/// Whether the process `id` is a database server that runs.
+fn serves(id: u32) -> bool {
+    let command = Command::new("/bin/ps").args(["-ww", "-o", "args=", "-p", &id.to_string()]).output();
+    command.is_ok_and(|command| String::from_utf8_lossy(&command.stdout).contains(" sql-server "))
 }
 
 /// The process of the database server that has the project at `path` open, as the server itself says in the file it
-/// keeps while it runs. None while the project is closed.
+/// keeps while it runs.
 fn server(path: &Path) -> Option<u32> {
     let says = std::fs::read_to_string(path.join(".dolt/sql-server.info")).ok()?;
-    let id: u32 = says.split(':').next()?.parse().ok()?;
-    let command = Command::new("/bin/ps").args(["-ww", "-o", "args=", "-p", &id.to_string()]).output().ok()?.stdout;
-    String::from_utf8_lossy(&command).contains(" sql-server ").then_some(id)
+    says.split(':').next()?.parse().ok().filter(|id| serves(*id))
 }
 
-/// Kills what `how` says, now. What the project was said to have written by now is noted first.
-fn cut_off(notes: &Notes, host: &Arc<Projects>, path: &Path, how: Kill, when: &str) {
+/// Ends a run whose cut does not happen as it is to.
+fn not_cut_off(why: &str) -> ! {
+    eprintln!("the cut did not happen: {why}");
+    std::process::exit(FAILED)
+}
+
+fn kill_archforge() -> ! {
+    kill(&[std::process::id()]);
+    std::thread::sleep(Duration::from_secs(10));
+    not_cut_off("Archforge goes on after its kill")
+}
+
+/// Kills what `how` says, now, `at` the moment asked for or at any other time. What the project was said to have
+/// written by now is noted first.
+fn cut_off(notes: &Notes, host: &Arc<Projects>, path: &Path, how: Kill, at: Option<Moment>) {
     let mut page = notes.page();
     CUT.store(true, Ordering::SeqCst);
     if page.handed_over && host.writing(path) == Writing::default() {
         page.stands();
     }
-    let (server, me) = (server(path), std::process::id());
-    let open = if server.is_some() { "open" } else { "closed" };
-    page.line(&json!({ "cut off": format!("{how:?} {when}, the project {open}") }));
-    std::mem::forget(page);
-    let later: Duration = match how {
-        Kill::Archforge => {
-            kill(&[me]);
-            wait_for_the_end();
+    let server = server(path);
+    // Only a closed project may have no server: one that closes is let go of before its server stops, and one that
+    // opens has a server before it is open.
+    let must_be_closed = || {
+        if host.current_branch(path).is_some() {
+            not_cut_off("the project is open, and what was to be killed with Archforge is not there");
         }
-        Kill::ArchforgeAndWatchdog => {
-            if let Some(server) = server {
-                let watchdog = format!("archforge-server-watchdog {server}$");
-                _ = Command::new("/usr/bin/pkill").args(["-KILL", "-f", &watchdog]).status();
-            }
-            kill(&[me]);
-            wait_for_the_end();
-        }
-        Kill::Both => {
-            kill(&server.into_iter().chain([me]).collect::<Vec<_>>());
-            wait_for_the_end();
-        }
-        Kill::ServerThenArchforge(later) | Kill::ServerThenQuit(later) => later,
     };
-    kill(&server.into_iter().collect::<Vec<_>>());
+    if server.is_none() {
+        must_be_closed();
+    }
+    page.line(&json!({ "cut off": at.map(|at| format!("{at:?}")), "open": server.is_some() }));
+    std::mem::forget(page);
+    let later = match (how, server) {
+        (Kill::ServerThenArchforge(later) | Kill::ServerThenQuit(later), _) => later,
+        (Kill::ArchforgeAndWatchdog, Some(server)) => {
+            let watchdog = format!("archforge-server-watchdog {server}$");
+            if !Command::new("/usr/bin/pkill").args(["-KILL", "-f", &watchdog]).status().is_ok_and(|done| done.success()) {
+                must_be_closed();
+            }
+            kill_archforge()
+        }
+        (Kill::Both, Some(server)) => {
+            if !kill(&[server, std::process::id()]) {
+                must_be_closed();
+            }
+            kill_archforge()
+        }
+        (Kill::Archforge | Kill::ArchforgeAndWatchdog | Kill::Both, _) => kill_archforge(),
+    };
+    if server.is_some_and(|server| !kill(&[server])) {
+        must_be_closed();
+    }
     let host = host.clone();
     std::thread::spawn(move || {
         std::thread::sleep(later);
+        let started = Instant::now();
+        while server.is_some_and(serves) {
+            if started.elapsed() > Duration::from_secs(10) {
+                not_cut_off("the server goes on after its kill");
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
         if matches!(how, Kill::ServerThenQuit(_)) {
             host.shutdown();
             std::process::exit(0);
         }
-        kill(&[me]);
+        kill_archforge()
     });
+}
+
+impl Ordinary {
+    /// One step of any kind, each as likely as the others.
+    fn any_step(&mut self) {
+        match self.roll(7) {
+            0 => self.edit(),
+            1 => self.step_back(egui::Modifiers::NONE),
+            2 => {
+                self.edit();
+                self.save();
+            }
+            // The list of branches has room for so many.
+            3 if self.held.len() < 5 => self.new_branch(),
+            4 => self.restore(),
+            5 => _ = self.close_and_open(),
+            _ => {
+                let others = self.others();
+                if !others.is_empty() {
+                    let target = self.one(&others);
+                    self.switch(&target);
+                }
+            }
+        }
+        self.rests();
+    }
 }
 
 /// Run only by the tests below, as a process of its own: ordinary work in a project of its own, until it cuts itself
@@ -208,7 +211,7 @@ fn cut_off(notes: &Notes, host: &Arc<Projects>, path: &Path, how: Kill, when: &s
 fn work_to_cut_off() {
     let Ok(work) = std::env::var(WORK) else { return };
     let (seed, base) = work.split_once(' ').unwrap();
-    let base = PathBuf::from(base);
+    let (seed, base): (u64, PathBuf) = (seed.parse().unwrap(), base.into());
     let said = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |why| {
         if CUT.load(Ordering::SeqCst) {
@@ -220,7 +223,7 @@ fn work_to_cut_off() {
     }));
     let host = Arc::new(Projects::new(&base.join("settings"), "Archforge test".into()));
     let sandbox = Sandbox { base: base.clone(), host: host.clone(), agents: None };
-    let mut user = Ordinary::in_window(window(&sandbox), sandbox, seed.parse().unwrap());
+    let mut user = Ordinary::in_window(window(&sandbox), sandbox, seed);
     settle(&mut user.h, "the first version");
     let notes = Arc::new(Notes::new(&base));
     notes.page().line(&json!({ "path": user.path }));
@@ -228,47 +231,34 @@ fn work_to_cut_off() {
     user.noted(|_| ());
     (0..user.roll(12)).for_each(|_| user.step());
 
-    let later = Duration::from_millis(user.roll(500) as u64);
-    let how = [Kill::Archforge, Kill::ArchforgeAndWatchdog, Kill::Both, Kill::ServerThenArchforge(later), Kill::ServerThenQuit(later)][user.roll(5)];
-    use Moment::{
-        BackLooked, ChatsKept, RowsWritten, SaveListed, SaveLooked, SaveStaged, SaveUnstaged, TablesMade, VersionMade, WentBack, WriteLooked,
-    };
-    let of_a_write = [WriteLooked, TablesMade, RowsWritten];
-    let of_a_save = [SaveLooked, SaveUnstaged, SaveListed, SaveStaged, VersionMade];
-    let of_going_back = [ChatsKept, BackLooked, WentBack];
-    let kind = user.roll(8);
-    let moment = match kind {
-        0..3 => Some(of_a_write[user.roll(3)]),
-        3 | 4 => Some(of_a_save[user.roll(5)]),
-        5 => Some(of_going_back[user.roll(3)]),
-        _ => None,
-    };
+    let Cut { how, at, one_at_a_time, after } = Cut::of(seed);
     let path = user.path.clone();
+    let written = |user: &mut Ordinary| {
+        user.wait("the write", |h| !h.state().is_saving() && !h.state().is_held() && host.writing(&path) == Writing::default());
+        user.rests();
+    };
+    if one_at_a_time {
+        written(&mut user);
+    }
     let now = {
         let (host, path) = (host.clone(), path.clone());
-        move |when: &str| cut_off(&notes, &host, &path, how, when)
+        move |at| cut_off(&notes, &host, &path, how, at)
     };
-    let steps = if let Some(moment) = moment {
+    if let Some(moment) = at {
         let now = now.clone();
-        meanwhile(&user.path, moment, move || now(&format!("at {moment:?}")));
-        25
-    } else {
-        0
-    };
-    for _ in 0..steps {
-        if kind < 2 {
-            // One edit at a time, so that the write cut off is of the last one.
-            user.edit();
-            user.wait("the write", |_| host.writing(&path) == Writing::default());
-        } else {
-            user.any_step();
+        meanwhile(&path, moment, move || now(at));
+        for _ in 0..25 {
+            if one_at_a_time {
+                user.edit();
+                written(&mut user);
+            } else {
+                user.any_step();
+            }
         }
     }
-    // No such moment came, or none was asked for.
-    let after = user.roll(700);
     std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(after as u64));
-        now(&format!("{after} ms after a step began"));
+        std::thread::sleep(after);
+        now(None);
     });
     loop {
         user.any_step();
@@ -282,39 +272,50 @@ struct Noted {
     on: String,
     /// What the project may hold, the oldest first, as the names of its texts.
     may_be: Vec<Json>,
-    cut_off: String,
+    /// The moment it was cut off at, or none for any other time.
+    at: Option<String>,
+    /// Whether the project was open then.
+    open: bool,
 }
 
 impl Noted {
+    /// None where the run ended without a cut.
     fn read(base: &Path) -> Option<Noted> {
-        let mut noted = Noted { path: PathBuf::new(), on: String::new(), may_be: Vec::new(), cut_off: String::new() };
+        let mut cut_off = false;
+        let mut noted = Noted { path: PathBuf::new(), on: String::new(), may_be: Vec::new(), at: None, open: false };
         for line in std::fs::read_to_string(base.join("notes")).ok()?.lines() {
             let line: Json = serde_json::from_str(line).unwrap();
             if let Some(path) = line["path"].as_str() {
                 noted.path = path.into();
             } else if line == "stands" {
                 noted.may_be.drain(..noted.may_be.len() - 1);
-            } else if let Some(cut_off) = line["cut off"].as_str() {
-                noted.cut_off = cut_off.into();
+            } else if let Some(open) = line["open"].as_bool() {
+                (cut_off, noted.at, noted.open) = (true, line["cut off"].as_str().map(str::to_string), open);
             } else {
                 noted.on = line["on"].as_str().unwrap().into();
                 noted.may_be.push(line["may be"].clone());
             }
         }
-        (!noted.cut_off.is_empty()).then_some(noted)
+        cut_off.then_some(noted)
     }
 }
 
-/// Kills the run that works on the project at a path and, when the test fails, the server it left, unless they are
-/// gone.
-struct Working(std::process::Child, PathBuf);
+/// The run that works on the project at a path. When the test fails, it is killed with the server it has or left,
+/// unless they are gone.
+struct Working {
+    run: std::process::Child,
+    path: PathBuf,
+    /// The server it left, looked for as it ended, while its folder is there for certain.
+    left: Option<u32>,
+}
 
 impl Drop for Working {
     fn drop(&mut self) {
-        _ = self.0.kill();
-        _ = self.0.wait();
         if std::thread::panicking() {
-            kill(&server(&self.1).into_iter().collect::<Vec<_>>());
+            let server = self.left.filter(|server| serves(*server)).or_else(|| server(&self.path));
+            _ = self.run.kill();
+            _ = self.run.wait();
+            _ = server.is_some_and(|server| kill(&[server]));
         }
     }
 }
@@ -323,7 +324,8 @@ impl Working {
     fn ended(&mut self) -> ExitStatus {
         let started = Instant::now();
         loop {
-            if let Some(status) = self.0.try_wait().unwrap() {
+            if let Some(status) = self.run.try_wait().unwrap() {
+                self.left = server(&self.path);
                 return status;
             }
             assert!(started.elapsed() < Duration::from_secs(300), "the run that works did not end");
@@ -365,34 +367,38 @@ fn go(user: &mut Ordinary, branch: &str) {
 }
 
 /// Lets a run of ordinary work cut itself off, opens its project again and compares it with the run's notes. Then
-/// goes on working in it.
-fn cut_off_and_open_again(seed: u64) {
+/// goes on working in it. Gives whether it was cut off at the moment that its seed says.
+fn cut_off_and_open_again(seed: u64) -> bool {
+    let cut = Cut::of(seed);
     let mut sandbox = Sandbox::named("cut-off", None);
     let base = sandbox.base.clone();
     let log = File::create(base.join("log")).unwrap();
-    let mut work = Working(
-        Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", "acceptance::cut_off::work_to_cut_off", "--ignored", "--nocapture", "--test-threads=1"])
-            .env(WORK, format!("{seed} {}", base.display()))
-            .stdout(log.try_clone().unwrap())
-            .stderr(log)
-            .spawn()
-            .unwrap(),
-        base.join("Documents/Archforge/Shop.archforge"),
-    );
+    let run = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "acceptance::cut_off::work_to_cut_off", "--ignored", "--nocapture", "--test-threads=1"])
+        .env(WORK, format!("{seed} {}", base.display()))
+        .stdout(log.try_clone().unwrap())
+        .stderr(log)
+        .spawn()
+        .unwrap();
+    let mut work = Working { run, path: base.join("Documents/Archforge/Shop.archforge"), left: None };
     let status = work.ended();
     let log = std::fs::read_to_string(base.join("log")).unwrap();
-    let noted = Noted::read(&base).unwrap_or_else(|| panic!("the work itself failed, before it was cut off: {status}\n{log}"));
-    assert_ne!(status.code(), Some(FAILED), "the work itself failed\n{log}");
-    println!("{log}  cut off: {}", noted.cut_off);
+    let as_it_was_to = if matches!(cut.how, Kill::ServerThenQuit(_)) { status.success() } else { status.signal() == Some(9) };
+    let noted = Noted::read(&base).filter(|_| as_it_was_to);
+    let noted = noted.unwrap_or_else(|| panic!("the work itself failed, or its cut, {:?}: {status}\n{log}", cut.how));
+    let (at, open) = (noted.at.as_deref().unwrap_or("any time"), if noted.open { "open" } else { "closed" });
+    println!("{log}  cut off: {:?} at {at}, the project {open}", cut.how);
+    if cut.one_at_a_time && noted.at.is_some() {
+        assert_eq!(noted.may_be.len(), 2, "what the project held before the edit whose write is cut off, and what after it");
+    }
 
     sandbox.host = Arc::new(Projects::new(&base.join("settings"), "Archforge test".into()));
     _ = sandbox.host.stop_orphans();
     let mut user = Ordinary {
         h: window(&sandbox),
         sandbox,
-        path: noted.path,
-        branch: noted.on,
+        path: noted.path.clone(),
+        branch: noted.on.clone(),
         held: BTreeMap::new(),
         dice: seed | 1,
         // Past every name of the run before.
@@ -436,6 +442,7 @@ fn cut_off_and_open_again(seed: u64) {
     let held = user.held.clone();
     user.look_at_all();
     println!("  {} branches, {} versions", held.len(), held.values().map(|h| h.versions.len()).sum::<usize>());
+    noted.at.is_some()
 }
 
 /// Checks that `found` is one of `may_be`, whose texts are in the folder `texts`.
@@ -471,18 +478,21 @@ impl Drop for Seed {
     }
 }
 
-fn rounds(seeds: impl IntoIterator<Item = u64>) {
-    for seed in seeds {
-        println!("seed {seed}");
-        let _said = Seed(seed);
-        cut_off_and_open_again(seed);
-    }
+fn round(seed: u64) -> bool {
+    println!("seed {seed}");
+    let _said = Seed(seed);
+    cut_off_and_open_again(seed)
 }
 
 /// Two rounds, each cut off within a write: one loses the server while Archforge goes on, the other both.
 #[test]
 fn work_cut_off_is_still_there() {
-    rounds([3, 5]);
+    for (seed, both) in [(243, false), (152, true)] {
+        let cut = Cut::of(seed);
+        assert_eq!(matches!(cut.how, Kill::Both), both, "{:?}", cut.how);
+        assert!(both || matches!(cut.how, Kill::ServerThenArchforge(_)), "{:?}", cut.how);
+        assert!(cut.at.is_some_and(|at| OF_A_WRITE.contains(&at)) && round(seed), "the run of seed {seed} is not cut off within a write");
+    }
 }
 
 /// The rounds of [`work_cut_off_is_still_there`], more of them and others every night.
@@ -491,5 +501,5 @@ fn work_cut_off_is_still_there() {
 fn long_run_work_cut_off_is_still_there() {
     let given = |name: &str| std::env::var(name).ok().and_then(|v| v.parse::<u64>().ok());
     let first = given("LONG_SEED").unwrap_or(1064);
-    rounds(first..first + given("LONG_ROUNDS").unwrap_or(30));
+    (first..first + given("LONG_ROUNDS").unwrap_or(30)).for_each(|seed| _ = round(seed));
 }

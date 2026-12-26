@@ -85,7 +85,7 @@ fn made(h: &Harness<'static, Shell>) -> usize {
 }
 
 /// The control that has the keyboard, by its automation id.
-fn keyboard(h: &Harness<'static, Shell>) -> Option<String> {
+pub(super) fn keyboard(h: &Harness<'static, Shell>) -> Option<String> {
     let focused = h.ctx.memory(|m| m.focused())?;
     Some(ids(h).into_iter().find(|id| archforge_ui_egui::widgets::egui_id(id) == focused).unwrap_or_else(|| format!("{focused:?}")))
 }
@@ -97,7 +97,7 @@ fn focus(h: &mut Harness<'static, Shell>, id: &str) {
 
 /// `keys` pressed, and what they type with them, as the frames of `frames` read them: those of one
 /// entry in one frame, which no window settles between.
-fn quick(h: &mut Harness<'static, Shell>, frames: &[&[(Key, Modifiers)]]) {
+pub(super) fn quick(h: &mut Harness<'static, Shell>, frames: &[&[(Key, Modifiers)]]) {
     for keys in frames {
         for (key, modifiers) in *keys {
             for pressed in [true, false] {
@@ -113,7 +113,7 @@ fn quick(h: &mut Harness<'static, Shell>, frames: &[&[(Key, Modifiers)]]) {
 }
 
 /// The row of the open list the keys have reached.
-fn reached(h: &Harness<'static, Shell>) -> Option<usize> {
+pub(super) fn reached(h: &Harness<'static, Shell>) -> Option<usize> {
     h.state().diagrams.new.as_ref()?.owners.menu.reached.as_ref().filter(|(of, _)| of == OF).map(|(_, row)| *row)
 }
 

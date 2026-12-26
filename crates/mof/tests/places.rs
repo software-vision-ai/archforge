@@ -304,10 +304,12 @@ fn there_and_back(rng: &mut Rng, st: &mut Store, owner: Obj, list: PropId, met: 
         };
     }
     if let Some(gesture) = gesture {
-        check(st, &start, &state(st));
+        let after = state(st);
+        check(st, &start, &after);
         st.apply(&Store::invert(&gesture)).unwrap();
         assert_eq!(state(st), start, "a gesture undone");
         st.apply(&gesture).unwrap();
+        assert_eq!(state(st), after, "a gesture undone and redone");
     }
 }
 
