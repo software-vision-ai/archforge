@@ -1332,8 +1332,9 @@ fn prepared(theme: ThemeKind, screen: Screen) -> Result<(Shell, Option<String>),
                 use archforge_ui_egui::diagrams::{Field, Step};
                 (edit.kind, edit.ty, edit.owner, edit.name) = (archforge_uml::USE_CASE_DIAGRAM, None, Some(desk), "Desk".into());
                 (edit.step, edit.menu) = (Step::Details, Some(Field::Owner));
+                // The dialog's own list, whose marked row the panels do not have.
+                edit.owners.menu.reached = Some(("workspace.new-diagram.schema".into(), row));
             }
-            archforge_shell_api::panels::menu_reach(&mut shell.panels, "workspace.new-diagram.schema", Some(row));
         }
     }
     if matches!(screen, Screen::WorkspaceNewDiagramKind | Screen::WorkspaceNewDiagramType | Screen::WorkspaceNewDiagramDetails) {
@@ -4954,6 +4955,19 @@ mod tests {
                     );
                 }
             }
+        }
+    }
+
+    /// The picture of New diagram's Context shows its list open at the class it is of: that row is the one
+    /// marked, as the control over it says.
+    #[test]
+    fn the_context_screen_marks_the_class_it_is_of() {
+        use egui_kittest::kittest::{NodeT as _, Queryable as _};
+        for theme in [ThemeKind::Light, ThemeKind::Dark] {
+            let h = drawn(1440.0, 900.0, 1.0, theme, Screen::WorkspaceNewDiagramContext).unwrap();
+            let field = h.get_by_label_contains("Context: Desk · Class");
+            let marked = field.accesskit_node().active_descendant().and_then(|row| row.label());
+            assert_eq!(marked.as_deref(), Some("Commerce platform › Services › Desk · Class"), "{theme:?}");
         }
     }
 

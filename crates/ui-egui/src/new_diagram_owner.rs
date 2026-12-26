@@ -13,7 +13,7 @@ use std::collections::{HashMap, HashSet};
 use archforge_engine::Revision;
 use archforge_mof::{Obj, Store, Uuid};
 use archforge_shell_api::menu_filter::MenuFilter;
-use archforge_shell_api::panels::{Filtered, Headed, MenuKept, PATH_SEP, menu_held_cx, menu_reach};
+use archforge_shell_api::panels::{Filtered, Headed, MenuKept, PATH_SEP, State, menu_held_cx, menu_reach};
 use archforge_shell_api::search::starts;
 use craft_i18n::Folded;
 use egui::Rect;
@@ -57,11 +57,15 @@ struct Face {
     told: Vec<(usize, String)>,
 }
 
+/// What the row for a new one is known by, where an element's is known by its id.
+const NEW: &str = "new";
+
 /// The rows the filter leaves: each its element's place among those offered, none for a new one, with
-/// what the menu shows of it.
+/// what the menu knows it by ([`Filtered::ids`]) and shows of it.
 #[derive(Debug, Clone, Default, PartialEq)]
 struct Rows {
     of: Vec<Option<usize>>,
+    ids: Vec<String>,
     items: Vec<String>,
     parts: Vec<Vec<String>>,
     words: Vec<String>,
@@ -217,7 +221,8 @@ impl Offered {
     /// Has two paths that read alike, of elements of one kind, say the kind of their holders where those
     /// are of different kinds, as `kind_of` says it: a package and a class `Rooms` side by side, each
     /// with a class `Chair`. Those still alike are numbered, in the order of Models: two association
-    /// classes without a name between the same classes.
+    /// classes without a name between the same classes. A number that would call one what an element is
+    /// called already is passed over.
     fn tell_holders_apart(&mut self, kind_of: impl Fn(Obj) -> String) {
         // For each step the first one whose whole path reads the same.
         let mut first: Vec<usize> = Vec::with_capacity(self.steps.len());
@@ -234,6 +239,7 @@ impl Offered {
             }
         }
         let mut told: Vec<(usize, Vec<(usize, String)>)> = Vec::new();
+        let mut called: Option<HashSet<String>> = None;
         for same in alike.into_values().filter(|same| same.len() > 1) {
             let paths: Vec<Vec<(usize, &Step, String)>> = (same.iter().filter_map(|i| self.offers.get(*i)))
                 .map(|offer| self.path_up(offer).map(|(i, step)| (i, step, kind_of(step.of))).collect())
@@ -254,10 +260,14 @@ impl Offered {
                 told.push((*i, holders));
             }
             for alike in read.into_values().filter(|alike| alike.len() > 1) {
-                for (n, at) in (1..).zip(alike) {
+                let called = called.get_or_insert_with(|| self.steps.iter().map(|step| archforge_mof::name_key(&step.name)).collect());
+                let mut numbers = 1_u64..;
+                for at in alike {
                     let Some((i, said)) = told.get_mut(at) else { continue };
                     let Some((step, own)) = self.offers.get(*i).and_then(|o| Some((o.step, self.steps.get(o.step)?))) else { continue };
-                    said.push((step, fmt(&tr("{name} ({kind})"), &[("name", own.name.as_str()), ("kind", &n.to_string())])));
+                    let mut numbered =
+                        numbers.by_ref().map(|n| fmt(&tr("{name} ({kind})"), &[("name", own.name.as_str()), ("kind", &n.to_string())]));
+                    said.extend(numbered.find(|name| !called.contains(&archforge_mof::name_key(name))).map(|name| (step, name)));
                 }
             }
         }
@@ -358,6 +368,7 @@ impl Owners {
         for offer in of.iter().map(|i| i.and_then(|i| self.offered.offers.get(i))) {
             let face = offer.and_then(|o| o.face.as_ref());
             let parts = offer.filter(|_| face.is_some()).map(|o| self.offered.path(o)).unwrap_or_default();
+            rows.ids.push(offer.map_or_else(|| NEW.to_string(), |o| o.id.to_string()));
             rows.items.push(if parts.is_empty() {
                 offer.map_or(self.offered.new.as_str(), |o| self.offered.name(o, o.step)).to_string()
             } else {
@@ -376,6 +387,15 @@ impl Owners {
     /// The row of `chosen`, an element or a new one.
     fn row_of(&self, chosen: Option<Uuid>) -> Option<usize> {
         self.rows.of.iter().position(|i| i.and_then(|i| self.offered.offers.get(i)).map(|o| o.id) == chosen)
+    }
+
+    /// The row reached in the open list `id`: wherever the element it was drawn for is by now, and none
+    /// once that has no row.
+    fn reached(&self, panels: &State, id: &str) -> Option<usize> {
+        match panels.menu_reached_rows.as_ref().filter(|drawn| drawn.menu == id) {
+            Some(drawn) => self.rows.ids.iter().position(|row| *row == drawn.row.0),
+            None => panels.menu_reached.as_ref().filter(|(of, _)| of == id).map(|(_, row)| *row),
+        }
     }
 
     fn shown(&self, chosen: Option<Uuid>) -> Shown {
@@ -402,8 +422,6 @@ impl Owners {
         }
         // Here, and not with the first letter typed, which has the rows to narrow too.
         self.offered.fold_names();
-        // What it numbered when it was last open says nothing of its rows now.
-        shell.panels.menu_ordinals = None;
         menu_reach(&mut shell.panels, id, self.row_of(chosen));
         ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
     }
@@ -432,7 +450,7 @@ impl Owners {
             });
         }
         if let (Some(by), rows @ 1..) = (by, self.rows.of.len().cast_signed()) {
-            let from = shell.panels.menu_reached.as_ref().filter(|(of, _)| of == id).map(|(_, i)| i.cast_signed());
+            let from = self.reached(&shell.panels, id).map(usize::cast_signed);
             let to = from.map_or(if by > 0 { 0 } else { rows - 1 }, |from| (from + by).rem_euclid(rows));
             shell.panels.menu_reached = Some((id.to_string(), to.cast_unsigned()));
             // Drawn there first, it is brought into sight.
@@ -453,6 +471,7 @@ impl Owners {
             line: &line,
             typed,
             items: &self.rows.items,
+            ids: &self.rows.ids,
             notes: &self.rows.words,
             notes_kept: true,
             icons: &self.rows.icons,

@@ -106,6 +106,12 @@ fn belongs_to(store: &Store, d: Obj) -> Option<Obj> {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Delete {
     pub ids: Vec<Uuid>,
+    /// Everything that goes, `ids` among it, however little of it is said: two removals may read the same
+    /// and take different things. How a line that goes is drawn, its bends and labels, is not among it,
+    /// as those are made anew wherever a line is routed.
+    pub gone: BTreeSet<Uuid>,
+    /// The elements that take what is handed up, which may be called the same too.
+    pub takers: BTreeSet<Uuid>,
     /// What one element is called ([`label`]); of several, how many there are.
     pub name: String,
     /// What goes with them, as their notation counts and words it, one finished sentence each, in the
@@ -157,8 +163,12 @@ impl Delete {
             own.unwrap_or_else(|| crate::panels::refusal(uis, &e))
         })?;
         let objs = taken.objs.as_slice();
+        let drawing =
+            |o: &Obj| store.class_of(*o).is_ok_and(|c| [archforge_diagram::POINT, archforge_diagram::LABEL, archforge_diagram::STYLE].contains(&c));
         Ok(Delete {
             ids: objs.iter().filter_map(|o| store.uuid(*o).ok()).collect(),
+            gone: taken.gone.iter().filter(|o| !drawing(o)).filter_map(|o| store.uuid(*o).ok()).collect(),
+            takers: taken.moved.iter().chain(&taken.diagrams).filter_map(|(_, to)| store.uuid(*to).ok()).collect(),
             name: match objs {
                 // An unnamed line's element by its ends (AR-216).
                 [one] => label(uis, store, *one),

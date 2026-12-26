@@ -25,8 +25,9 @@ use crate::ux::{self, Palette, icons, types};
 use crate::widgets;
 
 /// The row of the open menu the arrow keys reached and the rows drawn above and below it, each as
-/// what it is known by: its text and note (empty for none), or its key alone where it has one. And that
-/// row's id to the toolkit while it is drawn: none once the wheel took it out of sight ([`menu_active`]).
+/// what it is known by: its text and note (empty for none), or alone its key where it has one, or the id
+/// of what it is of where it has that ([`Filtered::ids`]). And that row's id to the toolkit while it is
+/// drawn: none once the wheel took it out of sight ([`menu_active`]).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ReachedRows {
     pub menu: String,
@@ -924,6 +925,11 @@ pub struct Filtered<'a> {
     pub notes: &'a [String],
     pub note_parts: &'a [Vec<String>],
     pub keys: &'a [&'a str],
+    /// What each row is of, by an id that stays its own whatever the row says and wherever it stands, for
+    /// rows that change while the menu is open: the row reached and a press held stay with it then. None
+    /// for rows known by their key, else by their text and note. Automation goes by the key or the place
+    /// all the same.
+    pub ids: &'a [String],
     /// Each row's icon, and its parts where it is a path of nested elements, as [`menu_paths_cx`] has
     /// them; none for rows of plain text. With `notes_kept` a row's note stands whole at its end, and
     /// the row's text folds before it.
@@ -987,6 +993,7 @@ fn filtered(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, anchor: Rect, id: &str, me
         item_parts: menu.item_parts,
         note_parts: menu.note_parts,
         keys: menu.keys,
+        ids: menu.ids,
         current: menu.current,
         unseen,
         ..MenuRows::default()
@@ -1026,9 +1033,10 @@ enum NotesAt {
 /// What a menu's rows show: each item, after its icon where `icons` has one, its muted note (empty for
 /// none), where `notes_at` says, and, where the item or the note is a path of nested elements,
 /// its parts, which fold from the front when the row is too narrow; each row's key in its
-/// automation id, `{menu}.{key}`, where `keys` has one, else its place, `{menu}.{n}`; the row that
-/// is picked already, `current`, ticked, if one is; whether the rows are `off`, shown muted and picked by
-/// nothing; and whether Enter picks the row reached also `unseen`, once the wheel took it out of sight.
+/// automation id, `{menu}.{key}`, where `keys` has one, else its place, `{menu}.{n}`; what each row is
+/// of, where `ids` says it ([`Filtered::ids`]); the row that is picked already, `current`, ticked, if
+/// one is; whether the rows are `off`, shown muted and picked by nothing; and whether Enter picks the
+/// row reached also `unseen`, once the wheel took it out of sight.
 #[derive(Clone, Copy, Default)]
 struct MenuRows<'a> {
     items: &'a [String],
@@ -1039,6 +1047,7 @@ struct MenuRows<'a> {
     note_parts: &'a [Vec<String>],
     marks: &'a [Option<String>],
     keys: &'a [&'a str],
+    ids: &'a [String],
     current: Option<usize>,
     off: bool,
     unseen: bool,
@@ -1301,7 +1310,7 @@ fn noted_width(ui: &egui::Ui, p: &Palette, items: &[String], notes: &[String]) -
 /// arrow keys scroll, Enter or a click picks, Escape or a press outside every one of `inside`
 /// closes.
 fn menu_body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, inside: &[Rect], r: Rect, id: &str, rows_of: MenuRows<'_>) -> Option<usize> {
-    let MenuRows { items, icons, notes, notes_at, item_parts, note_parts, marks, keys, current, off, unseen } = rows_of;
+    let MenuRows { items, icons, notes, notes_at, item_parts, note_parts, marks, keys, ids, current, off, unseen } = rows_of;
     let paint = ui.painter();
     // Its rows scroll with the wheel over it, as far as the last.
     let most = (8.0 + items.len() as f32 * MENU_ROW - r.height()).max(0.0);
@@ -1309,9 +1318,10 @@ fn menu_body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, inside: &[Rect], r: Rect,
     // The arrow keys reach a row, scrolled into sight; Enter picks it. The row is kept by its text
     // and note too: rows that come or go before it (Open, while a folder pick waits) move the reach
     // with it, never onto another row, and a row gone, or there twice, is reached no more (AR-749). A
-    // row with a key of its own is kept by that instead (AR-963).
-    let key_of = |i: usize| match keys.get(i) {
-        Some(key) => Some((*key, "")),
+    // row with a key of its own is kept by that instead (AR-963), and one that says what it is of by
+    // that before all, whatever it reads and is called to automation (AR-992).
+    let key_of = |i: usize| match ids.get(i).map(String::as_str).or_else(|| keys.get(i).copied()) {
+        Some(key) => Some((key, "")),
         None => items.get(i).map(|text| (text.as_str(), notes.get(i).map_or("", String::as_str))),
     };
     /// What a row is known by as kept, borrowed.
@@ -1322,7 +1332,7 @@ fn menu_body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, inside: &[Rect], r: Rect,
     let mut reached = cx.panels.menu_reached.as_ref().filter(|(of, _)| of == id).map(|(_, i)| *i);
     // When the rows change, a reach whose text and note more than one row shares, before or after,
     // is dropped: a twin come in may stand where it was. Unchanged rows keep it, twins and all.
-    let fingerprint = egui::Id::unique((id, items, notes, keys)).value();
+    let fingerprint = egui::Id::unique((id, items, notes, keys, ids)).value();
     let before = cx.panels.menu_ordinals.as_ref().filter(|o| o.menu == id && o.rows != fingerprint);
     if let (Some(before), Some(d)) = (before, &drawn) {
         let twin_before = before.twins.iter().any(|twin| as_key(twin) == as_key(&d.row));
@@ -1433,9 +1443,9 @@ fn menu_body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, inside: &[Rect], r: Rect,
             continue;
         }
         let note = notes.get(i).filter(|n| !n.is_empty());
-        // Automation finds the row by its key or its place; the toolkit knows it by its key or its text, so
-        // a press, a release or a screen reader's click meant for a row that moved or went (Open, as a
-        // folder pick ends or starts) never lands on the row now in its place (AR-749).
+        // Automation finds the row by its key or its place; the toolkit knows it by what it is of, its
+        // key or its text, so a press, a release or a screen reader's click meant for a row that moved or
+        // went (Open, as a folder pick ends or starts) never lands on the row now in its place (AR-749).
         let place = keys.get(i).map_or_else(|| i.to_string(), |k| (*k).to_string());
         widgets::record_visible(ui, cx.registry, &format!("{id}.{place}"), "menu-item", row.intersect(rows));
         // A row that is off is muted, said off and picked by nothing.
@@ -1526,8 +1536,8 @@ fn menu_body(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, inside: &[Rect], r: Rect,
     picked
 }
 
-/// The toolkit's id for the menu `id`'s row of `key`, its text and note (empty for none) or the key of
-/// its own it was given and no note, the `nth` of the menu's rows with that key: never its place among
+/// The toolkit's id for the menu `id`'s row of `key`, its text and note (empty for none) or the key or id
+/// of its own it was given and no note, the `nth` of the menu's rows with that key: never its place among
 /// rows that can come and go.
 pub fn menu_row_id(id: &str, key: (&str, &str), nth: usize) -> egui::Id {
     widgets::egui_id(id).with(("row", key, nth))

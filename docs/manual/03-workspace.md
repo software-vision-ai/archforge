@@ -360,8 +360,11 @@ These are different, and Archforge keeps them apart:
 - Deleting a row in **Models** deletes the element from the model; Archforge asks first when the
   element is on a diagram or takes other elements with it.
 
-When a removal takes other things with it, a message at the bottom of the canvas says what
-happened, with **Undo** to take it back.
+After some removals a message at the bottom of the canvas says what happened, with **Undo** to take it
+back: for example when a line or a table's column went without a question, when you deleted several
+elements together, when what a package held moved to the package around it, or when a constraint lost
+an element. When you delete a single element after a question, which has already named what goes with
+it, there is usually no message. ⌘Z (Ctrl Z) undoes a removal either way.
 
 <!-- picture: workspace-toast light | After a removal, Undo is one click away -->
 

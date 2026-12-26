@@ -1032,6 +1032,31 @@ fn two_between_the_same_classes_are_numbered() {
     assert_eq!(said(&h), [1, 2].map(|n| format!("Commerce platform › Services › Desk → Loan ({n}) · Association class")));
 }
 
+/// An element that has for its name what a number would call one without a name keeps it to itself: the
+/// number is passed over, so each row, and the field once one is picked, says one element alone.
+#[test]
+fn a_number_that_is_a_name_already_is_passed_over() {
+    let (mut h, made) = library(ThemeKind::Light, SIZE);
+    let lend = |h: &mut Harness<'static, Shell>, name: &str| {
+        run(h, "uml.association-class.add", json!({ "from": made["Desk"], "to": made["Loan"], "name": name }))
+    };
+    let of = [lend(&mut h, ""), lend(&mut h, "DESK → Loan (1)"), lend(&mut h, "")];
+    for (n, id) in [("Desk → Loan (2)", &of[0]), ("DESK → Loan (1)", &of[1]), ("Desk → Loan (3)", &of[2])] {
+        to_details(&mut h);
+        press(&mut h, OF);
+        h.event(Event::Paste("→".into()));
+        h.run();
+        let rows = owner_rows(&h);
+        let row = format!("Commerce platform › Services › {n} · Association class");
+        let [(at, _)] = rows.iter().filter(|(_, said)| *said == row).collect::<Vec<_>>()[..] else { panic!("one says {row}: {rows:?}") };
+        assert_eq!(rows.len(), 3);
+        press(&mut h, at);
+        assert!(field(&h).starts_with(&format!("{n} · Association class")), "{}", field(&h));
+        assert_eq!(h.state().diagrams.new.as_ref().unwrap().owner.map(|of| of.to_string()).as_ref(), Some(id), "{n}");
+        press(&mut h, "workspace.new-diagram.cancel");
+    }
+}
+
 /// The open list of `h` reads what a text field reads, in the order it came, all of it in one frame: a
 /// letter taken back between two others, a paste, and what an input method composes, which is on for it
 /// and filters as it is composed. The list says what is typed. The test fonts hold no Japanese or Chinese

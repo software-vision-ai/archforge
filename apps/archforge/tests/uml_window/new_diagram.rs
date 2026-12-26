@@ -297,34 +297,182 @@ fn a_change_of_the_model_leaves_the_open_list_where_it_is() {
     }
 }
 
+/// What a screen reader says of the row of the open list the keys have reached, which is in sight.
+fn marked(h: &Harness<'static, Shell>) -> Option<String> {
+    let row = format!("{OF}.{}", reached(h)?);
+    owner_rows(h).into_iter().find(|(id, _)| *id == row).map(|(_, said)| said)
+}
+
+/// Goes by the arrows to the row of the open list that says `words`, with its path and its kind or without.
+fn go_to(h: &mut Harness<'static, Shell>, words: &str) {
+    for _ in 0..60 {
+        if marked(h).is_some_and(|said| said == words || said.starts_with(&format!("{words} · ")) || said.contains(&format!(" › {words} · "))) {
+            return;
+        }
+        key(h, Key::ArrowDown, Modifiers::NONE);
+    }
+    panic!("no row says {words}: {:?}", owner_rows(h));
+}
+
+/// The id of the element the dialog's diagram is of; none for a new one.
+fn chosen(h: &Harness<'static, Shell>) -> Option<String> {
+    h.state().diagrams.new.as_ref().expect("the dialog is open").owner.map(|id| id.to_string())
+}
+
+/// Runs an agent's command, which the window shows in its next frame.
+fn agent(h: &mut Harness<'static, Shell>, command: &str, params: serde_json::Value) -> String {
+    let made = archforge_ui_egui::testing::run(h.state_mut(), command, params).unwrap_or_else(|e| panic!("{command}: {e}"));
+    made["id"].as_str().unwrap_or_default().to_string()
+}
+
+/// A workspace with nothing selected and what `kind` may be of in it: eight packages or schemas, Area 0 to
+/// Area 7, given by their ids.
+fn areas(kind: &str) -> (Harness<'static, Shell>, Vec<String>) {
+    let mut h = workspace(egui::vec2(1440.0, 900.0));
+    let add = if kind == archforge_er::DIAGRAM_KIND { "er.schema.add" } else { "uml.package.add" };
+    let made = (0..8).map(|n| agent(&mut h, add, serde_json::json!({ "name": format!("Area {n}") }))).collect();
+    agent(&mut h, "view.select", serde_json::json!({ "ids": [] }));
+    h.run();
+    (h, made)
+}
+
+/// An agent renames the element of the row reached, or what is above it, while the list is open: the row
+/// stays marked, whatever it says by now, and Enter picks its element.
+#[test]
+fn a_rename_leaves_the_row_reached_marked() {
+    for kind in kinds() {
+        let context = kind == archforge_uml::USE_CASE_DIAGRAM;
+        for renamed in ["the element", "what holds it", "the project"] {
+            let (mut h, areas) = areas(kind);
+            // A class of a package for Context, whose rows say the path.
+            let of =
+                if context { agent(&mut h, "uml.class.add", serde_json::json!({ "package": areas[3], "name": "Desk" })) } else { areas[3].clone() };
+            let st = h.state().session.as_ref().unwrap().doc();
+            let root = st.uuid(archforge_uml::commands::root_package(st).unwrap()).unwrap().to_string();
+            open_details(&mut h, kind);
+            press(&mut h, OF);
+            go_to(&mut h, if context { "Desk" } else { "Area 3" });
+            let before = marked(&h);
+            let (command, params) = match (renamed, kind) {
+                ("the project", _) => ("uml.package.rename", serde_json::json!({ "package": root, "name": "Shop" })),
+                ("the element", archforge_er::DIAGRAM_KIND) => ("er.schema.rename", serde_json::json!({ "schema": of, "name": "Till" })),
+                ("the element", _) if context => ("uml.class.rename", serde_json::json!({ "class": of, "name": "Till" })),
+                (_, archforge_er::DIAGRAM_KIND) => continue,
+                _ => ("uml.package.rename", serde_json::json!({ "package": areas[3], "name": "Till" })),
+            };
+            agent(&mut h, command, params);
+            h.run();
+            let after = marked(&h).unwrap_or_else(|| panic!("{kind}, {renamed}: the row stays marked"));
+            assert_eq!(Some(&after) == before.as_ref(), renamed == "the project" && !context, "{kind}, {renamed}: {before:?}, then {after}");
+            key(&mut h, Key::Enter, Modifiers::NONE);
+            assert_eq!(chosen(&h), Some(of), "{kind}, {renamed}: Enter picks the row marked, {after}");
+        }
+    }
+}
+
+/// Of rows that say the same, or say it by a number that goes on to another one, the one reached stays
+/// marked when an agent removes the one before it, and Enter picks its element. Removed itself, it leaves
+/// no row marked and Enter picks nothing.
+#[test]
+fn the_row_reached_is_its_elements_among_ones_called_alike() {
+    for kind in [archforge_uml::USE_CASE_DIAGRAM, archforge_uml::STRUCTURE_DIAGRAM] {
+        for removed in [0, 1] {
+            let (mut h, areas) = areas(kind);
+            // Three association classes without a name between two classes, or three packages of one name.
+            let mut class = |name: &str| agent(&mut h, "uml.class.add", serde_json::json!({ "package": areas[0], "name": name }));
+            let (desk, loan) = (class("Desk"), class("Loan"));
+            let alike: Vec<String> = (1..4)
+                .map(|n| match kind {
+                    archforge_uml::USE_CASE_DIAGRAM => agent(&mut h, "uml.association-class.add", serde_json::json!({ "from": desk, "to": loan })),
+                    _ => agent(&mut h, "uml.package.add", serde_json::json!({ "name": "Stock", "parent": areas[n] })),
+                })
+                .collect();
+            agent(&mut h, "view.select", serde_json::json!({ "ids": [] }));
+            open_details(&mut h, kind);
+            press(&mut h, OF);
+            if kind == archforge_uml::USE_CASE_DIAGRAM {
+                go_to(&mut h, "Desk → Loan (2)");
+            } else {
+                go_to(&mut h, "Stock");
+                key(&mut h, Key::ArrowDown, Modifiers::NONE);
+                go_to(&mut h, "Stock");
+            }
+            let before = chosen(&h);
+            agent(&mut h, "element.remove", serde_json::json!({ "ids": [alike[removed]] }));
+            h.run();
+            assert_eq!(marked(&h).is_some(), removed == 0, "{kind}: {:?} is marked", marked(&h));
+            key(&mut h, Key::Enter, Modifiers::NONE);
+            let picked = if removed == 0 { Some(alike[1].clone()) } else { before };
+            assert_eq!(chosen(&h), picked, "{kind}: {removed} of {alike:?} was removed");
+        }
+    }
+}
+
+/// An arrow pressed in the frame an agent's change comes in goes on from the element marked, not from where
+/// its row was: to the one after it or before it.
+#[test]
+fn an_arrow_in_the_frame_of_a_change_goes_on_from_the_element_marked() {
+    for kind in kinds() {
+        for (arrow, to) in [(Key::ArrowDown, 4), (Key::ArrowUp, 2)] {
+            for added in [true, false] {
+                let (mut h, areas) = areas(kind);
+                open_details(&mut h, kind);
+                press(&mut h, OF);
+                go_to(&mut h, "Area 3");
+                let row = reached(&h).unwrap();
+                if !added {
+                    agent(&mut h, "element.remove", serde_json::json!({ "ids": [areas[0]] }));
+                } else if kind == archforge_er::DIAGRAM_KIND {
+                    // A schema comes after those there are.
+                    continue;
+                } else {
+                    agent(&mut h, "uml.package.add", serde_json::json!({ "name": "Stock", "parent": areas[0] }));
+                }
+                quick(&mut h, &[&[(arrow, Modifiers::NONE)]]);
+                let moved = |by: usize| if arrow == Key::ArrowDown { row + 1 + by } else { row - 1 + by };
+                assert_eq!(reached(&h), Some(if added { moved(1) } else { moved(0) - 1 }), "{kind}, {arrow:?}, one added: {added}");
+                key(&mut h, Key::Enter, Modifiers::NONE);
+                assert_eq!(chosen(&h).as_ref(), Some(&areas[to]), "{kind}, {arrow:?}, one added: {added}");
+            }
+        }
+    }
+}
+
 /// Two packages of one name stand one under the other. The mouse is held on the first while an agent moves
-/// it away, and the other one comes to stand there: let go, the mouse picks neither.
+/// it away, and the other one comes to stand there: let go, the mouse picks the one it was pressed on, and
+/// none once that is gone.
 #[test]
 fn a_press_held_over_a_change_picks_no_other_package_of_that_name() {
-    let mut h = workspace(egui::vec2(1440.0, 900.0));
-    let mut package = |params| super::use_case_contexts::run(&mut h, "uml.package.add", params);
-    let parent = package(serde_json::json!({ "name": "Stock" }));
-    let inner = package(serde_json::json!({ "name": "Desk", "parent": parent }));
-    package(serde_json::json!({ "name": "Desk" }));
-    let to = package(serde_json::json!({ "name": "Rooms" }));
-    open_details(&mut h, archforge_uml::STRUCTURE_DIAGRAM);
-    press(&mut h, OF);
-    let desks =
-        |h: &Harness<'static, Shell>| -> Vec<String> { owner_rows(h).into_iter().filter(|(_, said)| said == "Desk").map(|(id, _)| id).collect() };
-    let [first, second] = desks(&h).try_into().expect("two of one name");
-    let height = rect_of(&h, &first).height();
-    assert_eq!(rect_of(&h, &second), rect_of(&h, &first).translate(egui::vec2(0.0, height)), "one under the other");
-    let (pos, before) = (rect_of(&h, &first).center(), h.state().diagrams.new.as_ref().unwrap().owner);
-    let button = |h: &mut Harness<'static, Shell>, pressed| {
-        h.event(Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::NONE });
-        h.run();
-    };
-    h.event(Event::PointerMoved(pos));
-    button(&mut h, true);
-    super::use_case_contexts::run(&mut h, "uml.package.move", serde_json::json!({ "package": inner, "to": to }));
-    assert!(desks(&h).contains(&first), "the other one stands there now");
-    button(&mut h, false);
-    assert_eq!(h.state().diagrams.new.as_ref().unwrap().owner, before, "neither is picked");
+    for goes in [false, true] {
+        let mut h = workspace(egui::vec2(1440.0, 900.0));
+        let mut package = |params| super::use_case_contexts::run(&mut h, "uml.package.add", params);
+        let parent = package(serde_json::json!({ "name": "Stock" }));
+        let inner = package(serde_json::json!({ "name": "Desk", "parent": parent }));
+        package(serde_json::json!({ "name": "Desk" }));
+        let to = package(serde_json::json!({ "name": "Rooms" }));
+        open_details(&mut h, archforge_uml::STRUCTURE_DIAGRAM);
+        press(&mut h, OF);
+        let desks =
+            |h: &Harness<'static, Shell>| -> Vec<String> { owner_rows(h).into_iter().filter(|(_, said)| said == "Desk").map(|(id, _)| id).collect() };
+        let [first, second] = desks(&h).try_into().expect("two of one name");
+        let height = rect_of(&h, &first).height();
+        assert_eq!(rect_of(&h, &second), rect_of(&h, &first).translate(egui::vec2(0.0, height)), "one under the other");
+        let (pos, before) = (rect_of(&h, &first).center(), chosen(&h));
+        let button = |h: &mut Harness<'static, Shell>, pressed| {
+            h.event(Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::NONE });
+            h.run();
+        };
+        h.event(Event::PointerMoved(pos));
+        button(&mut h, true);
+        if goes {
+            super::use_case_contexts::run(&mut h, "element.remove", serde_json::json!({ "ids": [inner] }));
+        } else {
+            super::use_case_contexts::run(&mut h, "uml.package.move", serde_json::json!({ "package": inner, "to": to }));
+        }
+        assert!(desks(&h).contains(&first), "the other one stands there now");
+        button(&mut h, false);
+        assert_eq!(chosen(&h), if goes { before } else { Some(inner) }, "gone: {goes}");
+    }
 }
 
 /// A refusal and the ring around the name go as soon as the name is corrected, whichever the refusal

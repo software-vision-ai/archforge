@@ -411,6 +411,54 @@ fn a_question_nothing_changed_in_is_asked_once() {
     assert!(once < again, "{once} and {again}");
 }
 
+/// What goes is told by what it is and not by how it reads. Where an agent puts another diagram of the same
+/// name in the place of the one that goes, or moves a package into another one of the name of the one that
+/// was to take what it holds, Delete asks again, in the same words, before it removes anything. A line
+/// that is only drawn another way has nothing asked again.
+#[test]
+fn a_question_that_reads_the_same_of_something_else_is_asked_again() {
+    for (asked, change, again) in [("Top", "its diagram", true), ("Rack", "its package", true), ("Top", "its line's way", false)] {
+        let (mut h, made, cards) = drawn_library();
+        let goals = json!({ "kind": u::USE_CASE_DIAGRAM, "element": made["Top"], "name": "Goals" });
+        let first = run(&mut h, "diagram.add", goals.clone());
+        let rack = run(&mut h, "uml.package.add", json!({ "name": "Rack", "parent": made["Shop"] }));
+        let shelf = run(&mut h, "uml.class.add", json!({ "package": rack, "name": "Shelf" }));
+        run(&mut h, "uml.dependency.add", json!({ "client": rack, "supplier": made["Desk"] }));
+        let of = if asked == "Top" { &made["Top"] } else { &rack };
+        archforge_ui_egui::testing::cx(h.state_mut(), |cx| {
+            archforge_shell_api::editing::ask_delete_of(cx, Vec::new(), &[Uuid::parse(of).unwrap()]);
+        });
+        h.run();
+        let said = question(&h);
+        let now = match change {
+            "its diagram" => {
+                run(&mut h, "diagram.remove", json!({ "diagram": first }));
+                Some(run(&mut h, "diagram.add", goals))
+            }
+            "its package" => {
+                let shop = run(&mut h, "uml.package.add", json!({ "name": "Shop", "parent": made["Services"] }));
+                run(&mut h, "uml.package.move", json!({ "package": rack, "to": shop }));
+                None
+            }
+            _ => {
+                let line = doc(&h).uuid(archforge_diagram::views_of(doc(&h), at(doc(&h), &made["line"])).1[0]).unwrap().to_string();
+                run(&mut h, "diagram.route", json!({ "edge": line, "points": [{ "x": 300, "y": 200 }, { "x": 320, "y": 220 }] }));
+                assert!(there(&h, &cards["Top"]));
+                None
+            }
+        };
+        press(&mut h, CONFIRM);
+        assert_eq!(there(&h, of), again, "{asked}, {change}");
+        if again {
+            assert_eq!(question(&h), said, "{asked}, {change}");
+            press(&mut h, CONFIRM);
+        }
+        assert!(!there(&h, of) && h.state().explorer.delete.is_none(), "{asked}, {change}: gone");
+        assert!(now.is_none_or(|diagram| !there(&h, &diagram)), "with the diagram that is there by now");
+        assert!(there(&h, &shelf));
+    }
+}
+
 /// What is a diagram's alone, as a note or its link, is no element of the model: Delete in the line's menu
 /// takes the line it is for and leaves it, and so does the key with a note's link.
 #[test]

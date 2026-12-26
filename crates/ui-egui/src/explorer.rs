@@ -519,8 +519,8 @@ pub fn remove_selection(shell: &mut Shell) {
 }
 
 /// Carries out the removal `d` the person said yes to. Where the model has changed since it was asked, by
-/// an agent say, it is worked out anew: where it does something else by now, the dialog says that and
-/// nothing is removed.
+/// an agent say, it is worked out anew: where it does something else by now, though it may read the same,
+/// the dialog says that and nothing is removed.
 fn confirm(shell: &mut Shell, d: &Delete) {
     let uis = shell.notation_uis;
     let Some(session) = shell.session.as_mut() else { return };
