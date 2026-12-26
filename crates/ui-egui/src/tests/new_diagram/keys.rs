@@ -39,7 +39,7 @@ fn shown(h: &Harness<'static, Shell>) -> bool {
 
 /// Where the open dialog is: its step, the open list and what the diagram is of.
 fn at(h: &Harness<'static, Shell>) -> Option<(Step, Option<Field>, Option<archforge_mof::Uuid>)> {
-    h.state().diagrams.new.as_ref().map(|n| (n.step, n.menu, n.owner))
+    h.state().diagrams.new.as_ref().map(|n| (n.step, n.menu, n.of.element()))
 }
 
 /// The dialog at the details of an outline of `kinds`, with its list of packages open and the keyboard
@@ -240,6 +240,8 @@ const TO_DETAILS: [Way; 5] = [Way::Group, Way::GroupByKey, Way::Continue, Way::E
 struct Start {
     typed_kind_first: bool,
     told_apart: bool,
+    /// Whether an agent removes what the diagram is of right before the first key.
+    removed: bool,
     way: Way,
 }
 
@@ -301,7 +303,7 @@ fn a_click(h: &Harness<'static, Shell>, id: &str) -> Vec<Event> {
 /// What a run of keys leaves: the dialog, what is made, what has the keyboard and, of an open list,
 /// what was typed into it and the row reached.
 type Left = (
-    Option<(Step, &'static str, Option<&'static str>, String, Option<archforge_mof::Uuid>, Option<Field>, bool)>,
+    Option<(Step, &'static str, Option<&'static str>, String, crate::diagrams::Of, Option<Field>, bool)>,
     (Vec<String>, Vec<String>),
     Option<String>,
     Option<(Option<String>, Option<usize>)>,
@@ -330,8 +332,14 @@ fn left_by(start: Start, sent: &[Vec<Event>], frames: Option<&[usize]>) -> (Left
         let details = TO_DETAILS.contains(&start.way);
         assert_eq!(at(&h).map(|a| a.0), Some(if details { Step::Details } else { Step::Kind }), "{start:?}");
         assert_eq!(has_keyboard(&h, "workspace.new-diagram.name"), details, "{start:?}: whose the keyboard is");
+    } else if start.removed {
+        h.run();
     } else if !there {
         h.step();
+    }
+    if start.removed {
+        let of = at(&h).unwrap().2.expect("an element is chosen").to_string();
+        run_in(&mut h, "element.remove", serde_json::json!({ "ids": [of] }));
     }
     let mut took = 0;
     let mut sizes = frames.unwrap_or(&[1]).iter().cycle();
@@ -350,7 +358,7 @@ fn left_by(start: Start, sent: &[Vec<Event>], frames: Option<&[usize]>) -> (Left
         }
     }
     h.run();
-    let dialog = h.state().diagrams.new.as_ref().map(|n| (n.step, n.kind, n.ty, n.name.clone(), n.owner, n.menu, shown(&h)));
+    let dialog = h.state().diagrams.new.as_ref().map(|n| (n.step, n.kind, n.ty, n.name.clone(), n.of.clone(), n.menu, shown(&h)));
     let on = h.ctx.memory(|m| m.focused()).map(|on| {
         let ids = h.state().widgets().iter().map(|w| w.id.clone()).collect::<Vec<_>>();
         ids.into_iter().find(|id| crate::widgets::egui_id(id) == on).unwrap_or_else(|| format!("{on:?}"))
@@ -378,7 +386,12 @@ fn keys_at_random(first: u64, rounds: u64) {
     for seed in first..first + rounds {
         let mut n = Numbers(seed);
         let ways: &[Way] = if n.under(2) == 0 { &TO_DETAILS } else { &TO_CARDS };
-        let start = Start { typed_kind_first: n.under(2) == 0, told_apart: n.under(2) == 0, way: ways[n.under(ways.len() as u64) as usize] };
+        let start = Start {
+            typed_kind_first: n.under(2) == 0,
+            told_apart: n.under(2) == 0,
+            removed: n.under(3) == 0,
+            way: ways[n.under(ways.len() as u64) as usize],
+        };
         let mut keys: Vec<Pressed> = (0..2 + n.under(7))
             .map(|_| {
                 let key = match n.under(20) {
@@ -412,7 +425,8 @@ fn keys_at_random(first: u64, rounds: u64) {
 }
 
 /// Tries runs that once ended otherwise, and those of a list that is typed into, from every way to
-/// where they start, with an outline that does or does not tell what it is of apart (`told_apart`).
+/// where they start, with an outline that does or does not tell what it is of apart (`told_apart`), and
+/// with what it is of there still or removed right before the first key.
 fn known_runs(told_apart: bool) {
     use Key::{ArrowDown, ArrowLeft, ArrowRight, Backspace, Enter, Escape, Space, Tab, X};
     let runs: [(bool, &[Key]); 15] = [
@@ -443,8 +457,8 @@ fn known_runs(told_apart: bool) {
         let keys: Vec<Pressed> = run.iter().map(|key| (*key, Modifiers::NONE, 1)).collect();
         for way in if details { &TO_DETAILS[..] } else { &TO_CARDS } {
             for typed_kind_first in [false, true] {
-                let start = Start { typed_kind_first, told_apart, way: *way };
-                for frames in [&[usize::MAX][..], &[1], &[2, 1]] {
+                for (frames, removed) in [(&[usize::MAX][..], false), (&[1], false), (&[2, 1], false), (&[usize::MAX], true)] {
+                    let start = Start { typed_kind_first, told_apart, removed, way: *way };
                     assert_eq!(differs(start, &keys, frames), None, "{run:?} from {start:?}, {frames:?}");
                 }
             }
@@ -477,7 +491,7 @@ fn keys_in_one_frame_at_random() {
 fn a_click_and_what_is_typed_keep_their_order_in_one_frame() {
     let typed = |text: &str| text.chars().map(|c| Event::Text(c.into())).collect::<Vec<_>>();
     for typed_kind_first in [false, true] {
-        let (mut h, click, _) = Start { typed_kind_first, told_apart: false, way: Way::Continue }.ready();
+        let (mut h, click, _) = Start { typed_kind_first, told_apart: false, removed: false, way: Way::Continue }.ready();
         h.input_mut().events.extend([click, typed(" of")].concat());
         h.step();
         h.input_mut().events.extend(typed(" 2"));

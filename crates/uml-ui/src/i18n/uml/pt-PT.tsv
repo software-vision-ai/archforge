@@ -184,6 +184,8 @@ str		UML structure diagrams	Diagramas de estrutura UML
 str		UML use case diagram	Diagrama de casos de uso UML
 str		UML use case diagrams	Diagramas de casos de uso UML
 str		Context	Contexto
+str		Choose a context	Escolher um contexto
+str		{name} was removed. Choose another context.	{name} foi removido. Escolha outro contexto.
 str		Class · model, in every diagram	Classe · modelo, em cada diagrama
 str		Interface · model, in every diagram	Interface · modelo, em cada diagrama
 str		Enumeration · model, in every diagram	Enumeração · modelo, em cada diagrama

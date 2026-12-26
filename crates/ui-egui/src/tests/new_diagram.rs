@@ -3,10 +3,12 @@
 //! diagram in one undo step (AR-991). The fake notation's outline
 //! ([`archforge_notations::fake::OUTLINE`]) fills them; its sketch does not, so it shows the dialog
 //! unchanged for every other kind. An outline that tells what it may be of apart has the list with
-//! paths, icons and a filter (AR-992, [`list`]).
+//! paths, icons and a filter (AR-992, [`list`]), and asks for another once the one chosen is removed
+//! (AR-993, [`gone`]).
 
 use super::*;
 
+mod gone;
 mod keys;
 mod list;
 
@@ -83,6 +85,11 @@ impl crate::kinds::DiagramKind for OutlineKind {
             archforge_shell_api::kinds::OwnerFace { icon, word: word.into() }
         })
     }
+    /// An outline that tells its elements apart asks for another; the other one takes a new package.
+    fn owner_gone(&self, called: &str) -> Option<crate::kinds::OwnerGone> {
+        let why = format!("{called} was removed. Choose another context.");
+        self.told_apart.then(|| crate::kinds::OwnerGone { ask: "Choose a context".into(), why })
+    }
     /// Never asked: Create runs [`new_owner_command`](crate::kinds::DiagramKind::new_owner_command).
     fn add_owner(&self, _: &mut crate::cx::Ctx, _: &str) -> Result<String, String> {
         Err("the outline's package is made with its diagram".into())
@@ -118,6 +125,11 @@ fn with_packages(theme: ThemeKind, kinds: &'static [&'static dyn crate::kinds::D
     h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [] })).unwrap();
     h.run();
     h
+}
+
+/// Runs a command in the session, as an agent does, and draws nothing.
+fn run_in(h: &mut Harness<'static, Shell>, cmd: &str, params: serde_json::Value) {
+    h.state_mut().session.as_mut().unwrap().execute(cmd, &params).unwrap();
 }
 
 /// Opens New diagram and goes on to the details of the kind it opens on, one without types.
@@ -244,7 +256,7 @@ fn the_name_follows_the_package_until_one_is_typed() {
     assert_eq!(name(&h), "Billing", "typed, though it is a package's name");
     click_id(&mut h, "workspace.new-diagram.back");
     click_id(&mut h, "workspace.new-diagram.continue");
-    assert_eq!((name(&h).as_str(), h.state().diagrams.new.as_ref().unwrap().owner), ("Billing", owner_named(&h, "Sales")), "Back keeps both");
+    assert_eq!((name(&h).as_str(), h.state().diagrams.new.as_ref().unwrap().of.element()), ("Billing", owner_named(&h, "Sales")), "Back keeps both");
     type_name(&mut h, "");
     pick_owner(&mut h, 1);
     assert_eq!(name(&h), "Billing", "emptied, it follows again");
@@ -309,7 +321,7 @@ fn the_dialog_starts_with_the_selections_package() {
     let billing = owner_named(&h, "Billing").unwrap();
     h.state_mut().session.as_mut().unwrap().execute("view.select", &serde_json::json!({ "ids": [billing.to_string()] })).unwrap();
     h.run();
-    let shown = |h: &Harness<'static, Shell>| h.state().diagrams.new.as_ref().map(|n| (n.kind, n.name.clone(), n.owner)).unwrap();
+    let shown = |h: &Harness<'static, Shell>| h.state().diagrams.new.as_ref().map(|n| (n.kind, n.name.clone(), n.of.element())).unwrap();
     let outline = archforge_notations::fake::OUTLINE;
     // The selection chooses the kind that takes it.
     click_id(&mut h, "workspace.tabs.add");
@@ -507,7 +519,7 @@ fn the_closed_menu_gives_its_field_the_keyboard_back() {
         assert_eq!(reached(&h), Some(1), "{press:?}: from the row of the package chosen, the first");
         key(&mut h, press, egui::Modifiers::NONE);
         let edit = h.state().diagrams.new.clone().expect("the dialog stays");
-        assert_eq!((edit.menu, edit.owner), (None, owner_named(&h, owner)), "{press:?}");
+        assert_eq!((edit.menu, edit.of.element()), (None, owner_named(&h, owner)), "{press:?}");
         assert!(has_keyboard(&h, "workspace.new-diagram.schema"), "{press:?}");
     }
 }

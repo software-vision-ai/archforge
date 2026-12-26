@@ -14,8 +14,8 @@ use egui::{Event, Key, Modifiers};
 use serde_json::{Value as Json, json};
 use std::collections::BTreeMap;
 
-const OF: &str = "workspace.new-diagram.schema";
-const CREATE: &str = "workspace.new-diagram.create";
+pub(super) const OF: &str = "workspace.new-diagram.schema";
+pub(super) const CREATE: &str = "workspace.new-diagram.create";
 pub(super) const SIZE: egui::Vec2 = egui::vec2(1600.0, 1000.0);
 
 /// Runs `cmd` on the open model; the id it answers, if any.
@@ -86,19 +86,19 @@ fn said(h: &Harness<'static, Shell>) -> Vec<String> {
 }
 
 /// What the Context field says to a screen reader after its label.
-fn field(h: &Harness<'static, Shell>) -> String {
+pub(super) fn field(h: &Harness<'static, Shell>) -> String {
     let (said, ..) = archforge_ui_egui::testing::said(h, OF).unwrap();
     said.strip_prefix("Context: ").unwrap_or_else(|| panic!("{said:?}")).to_string()
 }
 
 /// The name in the open dialog.
-fn name(h: &Harness<'static, Shell>) -> String {
+pub(super) fn name(h: &Harness<'static, Shell>) -> String {
     h.state().diagrams.new.as_ref().expect("the dialog is open").name.clone()
 }
 
 /// Opens New diagram and goes on to the details of a use case diagram, by the mouse, its card brought
 /// into a small window by the keys.
-fn to_details(h: &mut Harness<'static, Shell>) {
+pub(super) fn to_details(h: &mut Harness<'static, Shell>) {
     press(h, "workspace.tabs.add");
     let card = format!("workspace.new-diagram.type.{USE_CASE_DIAGRAM}");
     while !ids(h).contains(&card) {
@@ -110,7 +110,7 @@ fn to_details(h: &mut Harness<'static, Shell>) {
 }
 
 /// Types `text`, a letter at a time.
-fn typed(h: &mut Harness<'static, Shell>, text: &str) {
+pub(super) fn typed(h: &mut Harness<'static, Shell>, text: &str) {
     for c in text.chars() {
         h.event(Event::Text(c.into()));
     }
@@ -118,7 +118,7 @@ fn typed(h: &mut Harness<'static, Shell>, text: &str) {
 }
 
 /// Presses `pressed` alone.
-fn tap(h: &mut Harness<'static, Shell>, pressed: Key) {
+pub(super) fn tap(h: &mut Harness<'static, Shell>, pressed: Key) {
     key(h, pressed, Modifiers::NONE);
 }
 
@@ -138,7 +138,7 @@ pub(super) fn undo(h: &mut Harness<'static, Shell>) {
 }
 
 /// `h`'s project closed and opened again from its rows.
-fn reopened(h: &Harness<'static, Shell>) -> Harness<'static, Shell> {
+pub(super) fn reopened(h: &Harness<'static, Shell>) -> Harness<'static, Shell> {
     workspace_of(Some(rows_now(h)), ThemeKind::Light, SIZE)
 }
 
@@ -206,7 +206,7 @@ fn elements_of_one_name_are_told_apart() {
         press(&mut h, &format!("{OF}.{row}"));
         assert_eq!(field(&h), shown);
         assert!(painted(&h).iter().any(|t| t == shown), "{shown}: {:?}", painted(&h));
-        let owner = h.state().diagrams.new.as_ref().unwrap().owner.unwrap().to_string();
+        let owner = h.state().diagrams.new.as_ref().unwrap().of.element().unwrap().to_string();
         assert!(picked.is_empty() || owner == made[picked], "{shown}");
     }
     // The one picked is the one saved.
@@ -1052,7 +1052,7 @@ fn a_number_that_is_a_name_already_is_passed_over() {
         assert_eq!(rows.len(), 3);
         press(&mut h, at);
         assert!(field(&h).starts_with(&format!("{n} · Association class")), "{}", field(&h));
-        assert_eq!(h.state().diagrams.new.as_ref().unwrap().owner.map(|of| of.to_string()).as_ref(), Some(id), "{n}");
+        assert_eq!(h.state().diagrams.new.as_ref().unwrap().of.element().map(|of| of.to_string()).as_ref(), Some(id), "{n}");
         press(&mut h, "workspace.new-diagram.cancel");
     }
 }
@@ -1099,7 +1099,7 @@ fn what_tells_a_row_apart_is_no_other_rows_text() {
         let (id, _) = owner_rows(&h).into_iter().find(|(_, said)| *said == row).unwrap_or_else(|| panic!("{row} in {:?} of {rows:?}", said(&h)));
         press(&mut h, &id);
         assert_eq!(field(&h), shown);
-        assert_eq!(h.state().diagrams.new.as_ref().unwrap().owner.map(|of| of.to_string()).as_ref(), Some(of), "{row}");
+        assert_eq!(h.state().diagrams.new.as_ref().unwrap().of.element().map(|of| of.to_string()).as_ref(), Some(of), "{row}");
         press(&mut h, OF);
     }
 }
@@ -1155,11 +1155,12 @@ fn context_reads_as_a_text_field() {
 
 /// A probe in release: how long the window takes for a frame with Context open over a model of 10,000
 /// elements that can all have a use case diagram, 100 packages of 99 classes each. Whole frames are
-/// timed, drawn without a screen, so without the graphics card's part: as the dialog comes to its details,
-/// which reads the elements, as the list opens, while it stays open, and after each of three letters typed and one taken back, the slowest of the three frames after
-/// each. 9 runs, and 120 frames for the open list. The bar is one screen refresh, 16 ms: for the 95th
-/// percentile of the open list's frames, and for every other frame timed. Run with `cargo test --release
-/// -p archforge --test uml_window -- --ignored --nocapture context_lists_10_000`.
+/// timed, drawn without a screen, so without the graphics card's part: as the kind is chosen, which reads
+/// the elements, as the dialog comes to its details, as the list opens, while it stays open, and after each
+/// of three letters typed and one taken back, the slowest of the three frames after each. 9 runs, and 120
+/// frames for the open list. The bar is one screen refresh, 16 ms: for the 95th percentile of the open
+/// list's frames, and for every other frame timed. Run with `cargo test --release -p archforge --test
+/// uml_window -- --ignored --nocapture context_lists_10_000`.
 #[test]
 #[ignore = "a measurement, in release"]
 fn context_lists_10_000_elements_within_one_screen_refresh() {
@@ -1187,7 +1188,10 @@ fn context_lists_10_000_elements_within_one_screen_refresh() {
     for _ in 0..9 {
         select(&mut h, &[&last]);
         press(&mut h, "workspace.tabs.add");
-        press(&mut h, &format!("workspace.new-diagram.type.{USE_CASE_DIAGRAM}"));
+        let card = rect_of(&h, &format!("workspace.new-diagram.type.{USE_CASE_DIAGRAM}")).center();
+        let click = |pressed| Event::PointerButton { pos: card, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+        h.input_mut().events.extend([Event::PointerMoved(card), click(true), click(false)]);
+        times.entry("the kind chosen").or_default().push(slowest(&mut h));
         pressed(&mut h, Key::Enter);
         times.entry("the details shown").or_default().push(slowest(&mut h));
         assert_eq!(field(&h), "Entity 9998 · Class");

@@ -139,8 +139,7 @@ fn a_new_diagram_refused_by_its_schema_says_why_in_plain_words() {
             given: None,
             kind: archforge_er::DIAGRAM_KIND,
             ty: None,
-            owner: None,
-            home: false,
+            of: archforge_ui_egui::diagrams::Of::New,
             menu: None,
             owners: Default::default(),
             refused: None,
@@ -171,7 +170,7 @@ fn the_diagrams_explorer_creates_a_diagram_through_the_dialog_and_opens_it_in_a_
     let edit = h.state().diagrams.new.clone().expect("the dialog opened");
     assert_eq!(edit.step, archforge_ui_egui::diagrams::Step::Kind, "the kind comes first");
     assert_eq!(edit.name, "Shop");
-    assert!(edit.owner.is_some());
+    assert!(edit.of.element().is_some());
     let at = rect_of(&h, "workspace.new-diagram.continue").center();
     click(&mut h, at);
     assert_eq!(h.state().diagrams.new.as_ref().map(|n| n.step), Some(archforge_ui_egui::diagrams::Step::Details));
@@ -222,7 +221,7 @@ fn the_diagrams_explorer_creates_a_diagram_through_the_dialog_and_opens_it_in_a_
     click(&mut h, at);
     let at = rect_of(&h, "workspace.new-diagram.schema.1").center();
     click(&mut h, at);
-    assert_eq!(h.state().diagrams.new.as_ref().unwrap().owner, None, "New schema chosen");
+    assert_eq!(h.state().diagrams.new.as_ref().unwrap().of.element(), None, "New schema chosen");
     let at = rect_of(&h, "workspace.new-diagram.create").center();
     click(&mut h, at);
     assert!(h.state().diagrams.new.is_none(), "{:?}", h.state().diagrams.new);

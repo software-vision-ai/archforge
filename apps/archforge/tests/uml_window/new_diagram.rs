@@ -167,7 +167,7 @@ fn no_key_reaches_a_control_behind_the_open_list() {
             let edit = h.state().diagrams.new.clone().unwrap();
             let st = h.state().session.as_ref().unwrap().doc();
             let owners = SCREENS.kinds().iter().find(|k| k.kind() == kind).unwrap().owners(st);
-            assert_eq!((edit.menu, edit.owner), (None, st.uuid(owners[1]).ok()), "{kind}: the second row is picked");
+            assert_eq!((edit.menu, edit.of.element()), (None, st.uuid(owners[1]).ok()), "{kind}: the second row is picked");
         }
         for behind in [NAME, BACK, CREATE, CANCEL] {
             for pressed in [Key::Enter, Key::Space] {
@@ -189,7 +189,7 @@ fn no_key_reaches_a_control_behind_the_open_list() {
 fn a_list_opened_by_a_screen_reader_keeps_its_row() {
     for kind in kinds() {
         let mut h = details(kind);
-        let chosen = |h: &Harness<'static, Shell>| h.state().diagrams.new.as_ref().and_then(|edit| edit.owner);
+        let chosen = |h: &Harness<'static, Shell>| h.state().diagrams.new.as_ref().and_then(|edit| edit.of.element());
         let before = chosen(&h);
         press(&mut h, NAME);
         assert_eq!(keyboard(&h).as_deref(), Some(NAME), "{kind}");
@@ -244,7 +244,7 @@ fn a_list_open_behind_the_dialog_leaves_its_list_alone() {
                 press_by_key(&mut h, CONTINUE, Key::Enter);
             }
             assert_eq!(step(&h), Some(Step::Details), "{kind} over {behind}");
-            let chosen = |h: &Harness<'static, Shell>| h.state().diagrams.new.as_ref().and_then(|edit| edit.owner);
+            let chosen = |h: &Harness<'static, Shell>| h.state().diagrams.new.as_ref().and_then(|edit| edit.of.element());
             let before = chosen(&h);
             tab_to(&mut h, OF);
             key(&mut h, Key::Enter, Modifiers::NONE);
@@ -291,7 +291,7 @@ fn a_change_of_the_model_leaves_the_open_list_where_it_is() {
         super::use_case_contexts::undo(&mut h);
         assert_eq!(at(&h).as_ref(), Some(&before), "{kind}: and taken back");
         key(&mut h, Key::Enter, Modifiers::NONE);
-        let (st, chosen) = (h.state().session.as_ref().unwrap().doc(), h.state().diagrams.new.as_ref().unwrap().owner);
+        let (st, chosen) = (h.state().session.as_ref().unwrap().doc(), h.state().diagrams.new.as_ref().unwrap().of.element());
         let chosen = archforge_core::name_of(st, st.by_uuid(chosen.unwrap()).unwrap());
         assert!(chosen.starts_with("Area ") && before.0.contains(&chosen), "{kind}: {chosen} is picked, {} was marked", before.0);
     }
@@ -316,7 +316,7 @@ fn go_to(h: &mut Harness<'static, Shell>, words: &str) {
 
 /// The id of the element the dialog's diagram is of; none for a new one.
 fn chosen(h: &Harness<'static, Shell>) -> Option<String> {
-    h.state().diagrams.new.as_ref().expect("the dialog is open").owner.map(|id| id.to_string())
+    h.state().diagrams.new.as_ref().expect("the dialog is open").of.element().map(|id| id.to_string())
 }
 
 /// Runs an agent's command, which the window shows in its next frame.
@@ -507,6 +507,51 @@ fn the_projects_package_stays_chosen_as_an_agent_makes_it() {
     }
 }
 
+/// The project's own package is the same thing to the person in every version of the project. It is chosen,
+/// made or still to be made, and the project is replaced by one that made its own separately, as a switch to
+/// another branch replaces it: nothing is asked, the field shows the package there, and the diagram is of it.
+/// No other package is made.
+#[test]
+fn the_projects_package_stays_chosen_as_a_project_with_its_own_replaces_it() {
+    let size = egui::vec2(1440.0, 900.0);
+    let project = |h: &Harness<'static, Shell>| {
+        let st = h.state().session.as_ref().unwrap().doc();
+        let root = archforge_uml::commands::root_package(st).map(|root| st.uuid(root).unwrap().to_string());
+        (root, archforge_uml::commands::all_packages(st).len())
+    };
+    for kind in [archforge_uml::STRUCTURE_DIAGRAM, archforge_uml::USE_CASE_DIAGRAM] {
+        for is_made in [false, true] {
+            let mut h = workspace_harness(ThemeKind::Light, size);
+            // The other version starts from the same project, without a package yet, and gives ids of its own.
+            let mut other = workspace_of(Some(rows_now(&h)), ThemeKind::Light, size);
+            agent(&mut other, "uml.package.add", serde_json::json!({ "name": "Billing" }));
+            let theirs = project(&other).0.expect("the other project made its own");
+            agent(&mut other, "uml.package.rename", serde_json::json!({ "package": theirs, "name": "Trading platform" }));
+            if is_made {
+                agent(&mut h, "uml.package.add", serde_json::json!({ "name": "Sales" }));
+                agent(&mut h, "view.select", serde_json::json!({ "ids": [] }));
+            }
+            open_details(&mut h, kind);
+            let ours = project(&h).0;
+            assert_eq!((ours.is_some(), chosen(&h)), (is_made, ours.clone()), "{kind}, made: {is_made}: the project's is chosen");
+            assert_ne!(ours.as_ref(), Some(&theirs), "{kind}, made: {is_made}: made separately");
+            let shown = |h: &Harness<'static, Shell>| archforge_ui_egui::testing::said(h, OF).unwrap().0;
+            assert!(shown(&h).contains("Commerce platform"), "{kind}, made: {is_made}: {}", shown(&h));
+            let session = archforge_ui_egui::testing::build_session(h.state(), &rows_now(&other)).unwrap();
+            archforge_ui_egui::testing::install_session(h.state_mut(), session, false);
+            h.run();
+            assert_eq!((refused(&h), chosen(&h)), (None, Some(theirs.clone())), "{kind}, made: {is_made}: nothing is asked");
+            assert!(shown(&h).contains("Trading platform"), "{kind}, made: {is_made}: {}", shown(&h));
+            press(&mut h, CREATE);
+            assert!(h.state().diagrams.new.is_none(), "{kind}, made: {is_made}: {:?}", refused(&h));
+            let st = h.state().session.as_ref().unwrap().doc();
+            let of = st.get(st.by_uuid(h.state().canvas.active.unwrap()).unwrap(), archforge_diagram::diagram::ELEMENT).unwrap().as_ref();
+            assert_eq!(of.map(|of| st.uuid(of).unwrap().to_string()), Some(theirs.clone()), "{kind}, made: {is_made}: what the diagram is of");
+            assert_eq!(project(&h), (Some(theirs), 2), "{kind}, made: {is_made}: the two packages there alone");
+        }
+    }
+}
+
 /// A new package or schema is another than any an agent makes: chosen, it stays chosen, and marked, it stays
 /// marked, also where the first schema of a project comes in over it.
 #[test]
@@ -604,6 +649,58 @@ fn a_refusal_goes_as_soon_as_the_name_is_corrected() {
             assert_eq!(refused(&h), None, "{kind}, {typed:?}: corrected");
             assert!(!ids(&h).iter().any(|id| id == "workspace.new-diagram.notice"), "{kind}, {typed:?}: nor is it shown");
         }
+    }
+}
+
+/// A new schema or package of a name that is taken is refused. The one of that name is chosen instead, and an
+/// agent removes it: a new one of that name, wanted again, is refused no more, and nothing says it is.
+#[test]
+fn a_refusal_does_not_come_back_once_what_it_names_is_gone() {
+    for kind in kinds() {
+        let mut h = details(kind);
+        let pick = |h: &mut Harness<'static, Shell>, word: &str| {
+            press(h, OF);
+            let rows = owner_rows(h);
+            let (row, _) =
+                rows.iter().find(|(_, said)| said.split(" · ").next().is_some_and(|path| path.ends_with(word))).unwrap_or_else(|| panic!("{rows:?}"));
+            press(h, row);
+        };
+        let new = if kind == archforge_er::DIAGRAM_KIND { "New schema" } else { "New package" };
+        pick(&mut h, new);
+        press(&mut h, NAME);
+        key(&mut h, Key::A, Modifiers::COMMAND);
+        h.event(Event::Text("Sales".into()));
+        h.run();
+        press(&mut h, CREATE);
+        assert!(refused(&h).is_some_and(|why| why.contains("Sales")), "{kind}: {:?}", refused(&h));
+        pick(&mut h, "Sales");
+        let sales = chosen(&h).unwrap();
+        super::use_case_contexts::run(&mut h, "element.remove", serde_json::json!({ "ids": [sales] }));
+        if kind == archforge_uml::USE_CASE_DIAGRAM {
+            pick(&mut h, new);
+        }
+        assert_eq!((chosen(&h), name(&h).as_str(), refused(&h)), (None, "Sales", None), "{kind}");
+        press(&mut h, CREATE);
+        assert_eq!((h.state().diagrams.new.is_none(), made(&h)), (true, 1), "{kind}");
+    }
+}
+
+/// The project's package is one thing before it is made and after, so a name asked for stays asked for as
+/// an agent makes the package.
+#[test]
+fn a_refusal_stays_as_an_agent_makes_the_projects_package() {
+    for kind in [archforge_uml::STRUCTURE_DIAGRAM, archforge_uml::USE_CASE_DIAGRAM] {
+        let mut h = workspace_harness(ThemeKind::Light, egui::vec2(1440.0, 900.0));
+        open_details(&mut h, kind);
+        press(&mut h, NAME);
+        key(&mut h, Key::A, Modifiers::COMMAND);
+        key(&mut h, Key::Backspace, Modifiers::NONE);
+        press(&mut h, CREATE);
+        assert_eq!((refused(&h).as_deref(), chosen(&h)), (Some("Name the diagram"), None), "{kind}");
+        agent(&mut h, "uml.package.add", serde_json::json!({ "name": "Sales" }));
+        h.run();
+        assert!(chosen(&h).is_some(), "{kind}: it is made");
+        assert_eq!((name(&h).as_str(), refused(&h).as_deref()), ("", Some("Name the diagram")), "{kind}");
     }
 }
 

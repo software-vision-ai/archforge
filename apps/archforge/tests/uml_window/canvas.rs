@@ -3793,7 +3793,7 @@ fn a_new_project_makes_a_class_diagram_in_four_steps_and_its_class_tool_places_a
     click(&mut h, at);
     let edit = h.state().diagrams.new.clone().expect("the dialog is open");
     assert_eq!(edit.kind, archforge_uml::STRUCTURE_DIAGRAM);
-    assert_eq!(edit.owner, None, "a project without a package gets its root package");
+    assert_eq!(edit.of.element(), None, "a project without a package gets its root package");
     assert!(painted(&h).iter().any(|t| t == "Commerce platform"), "the Package field names the root, after the project");
     h.state_mut().diagrams.new.as_mut().unwrap().name = "Domain".into();
     let at = rect_of(&h, "workspace.new-diagram.create").center();

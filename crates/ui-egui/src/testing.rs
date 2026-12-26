@@ -305,6 +305,12 @@ pub fn effective_cards(
     crate::effective_view::flowed(&mut None, scene, canvas).cards.clone()
 }
 
+/// Opens New diagram on the kind `kind`, as the `+` of its group in the Diagrams explorer does.
+pub fn open_new_diagram(shell: &mut Shell, kind: &str) {
+    let of = shell.kinds.iter().copied().find(|k| k.kind() == kind);
+    crate::diagrams::open_new_of(shell, of);
+}
+
 /// Takes the nodes `nodes` off the diagram shown, their elements kept in the model.
 pub fn unplace(shell: &mut Shell, nodes: Vec<Uuid>) {
     crate::editing::unplace(shell, nodes);

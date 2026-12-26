@@ -13,9 +13,12 @@ group in the Diagrams explorer. The diagram holds notes; it shows no element of 
   window gets smaller.
 - UC-2: the name suggested is the context's, and follows the context chosen until a name is typed.
 - UC-3: Create, by the button or Enter in the name, makes the diagram and opens it. A new package,
-  or the project's root in an empty project, is made with it in one undo step; a refused Create
-  makes nothing and leaves the cursor in the name. Escape and Cancel make nothing, and Back keeps
-  the name and the context.
+  or the project's root in an empty project, is made with it in one undo step. A refused Create makes
+  nothing, says why and gives the keyboard to the name, or, where the context was removed, to Context
+  (UC-17). The words stay while the same name and context are asked for, also as an agent changes
+  something else. They go with another name or context, and come back with the refused one only while
+  nothing in the model has changed. Escape and Cancel make nothing, and Back keeps the name and the
+  context.
 - UC-4: use case diagrams stand in the group "UML use case diagrams" of the Diagrams explorer, with
   its own `+`, and open from their rows.
 - UC-5: the canvas has Select, Pan, Note and the view tools: no UML tool, no Link note, no handle to
@@ -80,6 +83,16 @@ group in the Diagrams explorer. The diagram holds notes; it shows no element of 
   title and its buttons in sight. Every question starts at its first line, wherever the last one was left,
   and so does one that is asked again because the removal does something else by now, though it may read
   the same: something more in a package moves up with the rest of it.
+- UC-17: when the context chosen is removed while New diagram is open, by an agent or by an undo, the
+  dialog keeps the name, its Context reads "Choose a context" and it says "Desk was removed. Choose another
+  context.", with the path and the kind where another element listed has that name or is numbered so
+  ("Chair (1)", UC-9). Create and Enter make
+  nothing, no package either, and give the keyboard to Context; choosing another takes the message away. An undo
+  that brings the element back lists it again and chooses nothing. One moved or renamed stays chosen, and
+  the name suggested goes along with a new name, the first one of an association class without a name
+  too. What is selected in the name suggested stays selected, so typing over it replaces the new name; while
+  a character is composed there the name waits, and goes along once that is called off. The project's own package, taken back by an undo, stays
+  chosen as the one still to be made. The other two kinds take a new schema or package.
 
 ## How to get to it (user POV)
 
@@ -109,7 +122,9 @@ package.
 - A new package (UC-3): pick the last row of Context, "New package", type `Support` and click
   Create: `uml.package.list` has `Support` and one undo takes it back with its diagram. The same
   with `Sales` typed is refused in the dialog (`workspace.new-diagram.notice`), and
-  `document.inspect` gives the revision it had before.
+  `document.inspect` gives the revision it had before. Pick the package Sales, remove it with
+  `$V exec element.remove '{"ids": ["<sales>"]}'` and pick "New package" again: the refusal is not
+  back, and Create makes the package.
 - A refused Enter (UC-3), the same for the other two kinds: empty Name, press Enter ("Name the
   diagram"), then `app_type` `Goals` without a click: Name reads `Goals`, and Enter creates. Name has
   the keyboard whichever way the details open: click the `+` of the use case or ER diagrams with the
@@ -157,6 +172,14 @@ package.
     left. Take `shop` back with Backspace: the project's row alone is left.
   - Open the list again and press Escape: the list closes and the dialog stays. Escape again closes the
     dialog, and `document.inspect` gives the revision it had before.
+- The context removed (UC-17), with `Loan` selected in Models and the details open:
+  `$V exec element.remove '{"ids":["<Loan>"]}'`. Name reads `Loan`, `workspace.new-diagram.notice` says "Loan
+  was removed. Choose another context.", and `workspace.new-diagram.schema` "Context: Choose a context". Click
+  Create, then press Enter in Name: `diagram.list` and `uml.package.list` stay as they were. Remove one of the
+  two `Desk` the same way: the message has its path. Pick another context: the message goes and Create makes
+  its diagram. `$V app engine.undo '{}'` while the dialog asks: it asks still, and lists the element again. With
+  `uml.class.rename` instead, Context and Name follow. The same with all of Name selected first: typed over,
+  it reads what was typed alone.
 - The question before a deletion (UC-13), with use case diagrams of the first `Desk` and of `Drawer`:
   select `Desk` in Models and press Delete, and again with its card on a class diagram through the
   card's menu (`workspace.canvas.menu.delete`): both say "2 use case diagrams go with it: …" with both
@@ -196,7 +219,8 @@ package.
   the written `Library.archforge` in its place under the run's `home/Documents/Archforge`, and open it
   from Home's recent projects.
 - Without the window: `cargo xtask shot --screen workspace-new-diagram-use-case`, `-details` after
-  it, `--screen workspace-new-diagram-context` for the open list, `--screen workspace-delete-context`
+  it, `--screen workspace-new-diagram-context` for the open list, `-context-removed` for the context
+  removed, `--screen workspace-delete-context`
   for the question, and `--screen workspace-use-case-diagram`, each in light and `dark`; the first with
   `--size 583x750` for the cards one above the other.
 
