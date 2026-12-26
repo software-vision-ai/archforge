@@ -584,21 +584,14 @@ fn a_comparison_of_two_saved_versions_lists_each_link_once() {
     project.close().unwrap();
 }
 
-/// AR-964, a probe: 500 objects and 1,000 links between them, made by the link commands, saved,
-/// written and committed through a real dolt in at most half a second. Run it in release:
-/// `cargo test --release -p archforge --test saved_model -- --ignored --nocapture`.
-#[test]
-#[ignore = "a measurement, in release"]
-fn saving_500_objects_and_1000_links_takes_at_most_half_a_second() {
-    const OBJECTS: usize = 500;
-    const LINKS: usize = 1000;
-    let env = Env::new("link-scale");
-    let schema = schema();
+/// A model of `objects` objects of five classes and `links` links between them, every association's ends
+/// `*`; and the objects' ids.
+fn linked(objects: usize, links: usize) -> (Session, Vec<String>) {
     let mut s = archforge_notations::NOTATIONS.new_project_session("Scale", ids(0)).unwrap();
     let world = run(&mut s, "uml.package.add", json!({ "name": "World" }));
     let names = ["Customer", "Order", "Product", "Invoice", "Address"];
     let classes: Vec<String> = names.iter().map(|n| run(&mut s, "uml.class.add", json!({ "package": world, "name": n }))).collect();
-    // Binary associations between neighbouring classes, every end `*`.
+    // Binary associations between neighbouring classes.
     let associations: Vec<(String, usize, usize)> = (0..names.len())
         .map(|i| {
             let (from, to) = (i, (i + 1) % names.len());
@@ -610,17 +603,34 @@ fn saving_500_objects_and_1000_links_takes_at_most_half_a_second() {
         })
         .collect();
     let mut by_class: Vec<Vec<String>> = vec![Vec::new(); names.len()];
-    for k in 0..OBJECTS {
+    let mut all = Vec::new();
+    for k in 0..objects {
         let c = k % names.len();
         let name = format!("{}{k}", names[c].to_lowercase());
-        by_class[c].push(run(&mut s, "uml.object.add", json!({ "package": world, "name": name, "classifiers": [classes[c]] })));
+        let object = run(&mut s, "uml.object.add", json!({ "package": world, "name": name, "classifiers": [classes[c]] }));
+        by_class[c].push(object.clone());
+        all.push(object);
     }
-    for k in 0..LINKS {
+    for k in 0..links {
         let (a, from, to) = &associations[k % associations.len()];
         let (fs, ts, n) = (&by_class[*from], &by_class[*to], k / associations.len());
         let (x, y) = (&fs[n % fs.len()], &ts[(n / fs.len() + n) % ts.len()]);
         run(&mut s, "uml.link.add", json!({ "association": a, "ends": [x, y] }));
     }
+    (s, all)
+}
+
+/// AR-964, a probe: 500 objects and 1,000 links between them, made by the link commands, saved,
+/// written and committed through a real dolt in at most half a second. Run it in release:
+/// `cargo test --release -p archforge --test saved_model -- --ignored --nocapture`.
+#[test]
+#[ignore = "a measurement, in release"]
+fn saving_500_objects_and_1000_links_takes_at_most_half_a_second() {
+    const OBJECTS: usize = 500;
+    const LINKS: usize = 1000;
+    let env = Env::new("link-scale");
+    let schema = schema();
+    let (s, _) = linked(OBJECTS, LINKS);
     let rows = rows_of(s.doc(), &schema);
     let project = Project::create(&env.dolt, &env.opts(), &env.base.join("Projects"), "Scale", "test", &timestamp(1_761_670_800)).unwrap();
     project.prepare_model(&schema).unwrap();
@@ -633,6 +643,63 @@ fn saving_500_objects_and_1000_links_takes_at_most_half_a_second() {
     let build = if cfg!(debug_assertions) { "debug" } else { "release" };
     println!("LINK SCALE ({build}): {OBJECTS} objects and {LINKS} links, {count} rows, written and committed in {saved:?}");
     assert!(saved <= std::time::Duration::from_millis(500), "saving took {saved:?}, over half a second");
+}
+
+/// AR-1064, a probe: a project of 5,000 objects and 10,000 links opens with 1,500 versions behind it in at
+/// most 1.5 times what it takes with one. Opening is what the app does for the rows on the screen: the
+/// project prepared, its history judged and the model read. What was judged good is remembered, as it is
+/// from a project's second opening on. The two projects are opened in turn, 15 times each, so that a slow
+/// minute of the machine meets both. Run it in release:
+/// `cargo test --release -p archforge --test saved_model -- --ignored --nocapture opening_with_1500`.
+#[test]
+#[ignore = "a measurement, in release"]
+fn opening_with_1500_versions_takes_no_longer_than_with_one() {
+    const VERSIONS: usize = 1500;
+    let env = Env::new("many-versions");
+    let schema = schema();
+    let (s, objects) = linked(5000, 10_000);
+    let rows = rows_of(s.doc(), &schema);
+    let project = |name: &str, versions: usize| {
+        let project = Project::create(&env.dolt, &env.opts(), &env.base.join("Projects"), name, "test", &timestamp(1_761_670_800)).unwrap();
+        project.prepare_model(&schema).unwrap();
+        project.write_model(&schema, &rows).unwrap();
+        assert!(project.commit("Scale").unwrap());
+        for n in 1..versions {
+            let id = objects[n % objects.len()].replace('-', "");
+            let rename = format!("UPDATE uml_instance_specification SET name = 'Named {n}' WHERE id = UNHEX('{id}')");
+            project.run_on_branch("main", &rename).unwrap();
+            project.run_on_branch("main", "CALL DOLT_COMMIT('-a', '-m', 'A version', '--author', 'Me <me@example.invalid>')").unwrap();
+        }
+        project
+    };
+    let projects = [project("One", 1), project("Many", VERSIONS)];
+    let mut times = [Vec::new(), Vec::new()];
+    // The first opening of each judges its whole history, and is not timed.
+    for turn in 0..=15 {
+        for (project, times) in projects.iter().zip(&mut times) {
+            let started = std::time::Instant::now();
+            let read = project.open_model(&schema).unwrap().rows;
+            let took = started.elapsed().as_secs_f64() * 1000.0;
+            assert_eq!(read.len(), rows.len());
+            if turn > 0 {
+                times.push(took);
+            }
+        }
+    }
+    let looked = projects[1].check_history(&SafeBranch::default(), &schema).unwrap();
+    assert_eq!(looked.versions, 0, "what was judged is remembered");
+    let commits: i64 = working(&projects[1]).query_first("SELECT COUNT(*) FROM dolt_log").unwrap().unwrap();
+    assert!(commits as usize >= VERSIONS, "{commits} versions");
+    for project in projects {
+        project.close().unwrap();
+    }
+    let [one, many] = times.map(|mut times| {
+        times.sort_by(f64::total_cmp);
+        times[times.len() / 2]
+    });
+    let build = if cfg!(debug_assertions) { "debug" } else { "release" };
+    println!("OPENING ({build}), 5,000 objects and 10,000 links, medians of 15: {one:.1} ms with one version, {many:.1} ms with {VERSIONS}");
+    assert!(many <= one * 1.5, "with {VERSIONS} versions opening takes {many:.1} ms, over 1.5 times the {one:.1} ms with one");
 }
 
 /// AR-956: class, package and object diagrams are saved through a real dolt with no table or column

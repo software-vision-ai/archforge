@@ -17,6 +17,8 @@ use egui_kittest::kittest::Queryable;
 
 use crate::test_host::Sandbox;
 
+mod cut_off;
+
 type H = Harness<'static, Shell>;
 
 fn rect_of(h: &H, id: &str) -> egui::Rect {
@@ -141,8 +143,13 @@ fn edges(h: &H) -> usize {
 /// Home: the harness, and the host's guard, which stops the host and removes the folder when the
 /// test ends, failed or not.
 fn start(journey: &str) -> (H, Sandbox) {
-    archforge_ui_egui::i18n::set_language("en");
     let sandbox = Sandbox::named(&format!("acceptance-{journey}"), None);
+    (window(&sandbox), sandbox)
+}
+
+/// The shell over `sandbox`'s project host, on Home.
+fn window(sandbox: &Sandbox) -> H {
+    archforge_ui_egui::i18n::set_language("en");
     let folder = sandbox.base.join("Documents/Archforge");
     std::fs::create_dir_all(&folder).unwrap();
     let services = Services {
@@ -159,7 +166,7 @@ fn start(journey: &str) -> (H, Sandbox) {
         Shell::new(services, &archforge_notations::NOTATIONS, &crate::SCREENS),
     );
     h.run();
-    (h, sandbox)
+    h
 }
 
 /// A new project named `name`, made from Home's start card, open and its model ready.
@@ -815,16 +822,24 @@ struct Ordinary {
     names: usize,
     /// The ticket of the newest save seen.
     newest_save: u64,
+    /// Where a run that is to be cut off notes what the project may hold; none for any other.
+    notes: Option<std::sync::Arc<cut_off::Notes>>,
+    /// Whether what goes on now is noted when it is done.
+    noting: bool,
 }
 
 impl Ordinary {
     fn new(seed: u64) -> Ordinary {
-        let (mut h, sandbox) = start("ordinary");
+        let (h, sandbox) = start("ordinary");
+        Ordinary::in_window(h, sandbox, seed)
+    }
+
+    fn in_window(mut h: H, sandbox: Sandbox, seed: u64) -> Ordinary {
         new_project(&mut h, "Shop");
         let path = h.state().project.as_ref().unwrap().path.clone();
         let held = [("main".to_string(), Held { versions: vec![], work: sorted(rows(&h)) })].into();
         let dice = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1;
-        let mut user = Ordinary { h, sandbox, path, branch: "main".into(), held, dice, names: 0, newest_save: 0 };
+        let mut user = Ordinary { h, sandbox, path, branch: "main".into(), held, dice, names: 0, newest_save: 0, notes: None, noting: false };
         user.edit();
         user.save();
         user.press("workspace.explorers.source-control");
@@ -852,12 +867,32 @@ impl Ordinary {
         self.held.get_mut(&self.branch).unwrap()
     }
 
+    /// Does `act`, which changes what the branches must hold, and notes that where the run is to be cut off. The cut
+    /// waits for the note.
+    fn noted<T>(&mut self, act: impl FnOnce(&mut Self) -> T) -> T {
+        self.noted_then(act, |_, _| ())
+    }
+
+    /// As [`Ordinary::noted`], and the cut waits for `then` too, which goes on with the notes.
+    fn noted_then<T>(&mut self, act: impl FnOnce(&mut Self) -> T, then: impl FnOnce(&mut Self, &mut cut_off::Page)) -> T {
+        let Some(notes) = self.notes.clone().filter(|_| !self.noting) else { return act(self) };
+        let mut page = notes.page();
+        self.noting = true;
+        let done = act(self);
+        self.noting = false;
+        page.may_be(&self.branch, &self.held);
+        then(self, &mut page);
+        done
+    }
+
     /// The work becomes a version, if it differs from the last one.
     fn saved(&mut self) {
-        let held = self.here();
-        if held.versions.last() != Some(&held.work) {
-            held.versions.push(held.work.clone());
-        }
+        self.noted(|user| {
+            let held = user.here();
+            if held.versions.last() != Some(&held.work) {
+                held.versions.push(held.work.clone());
+            }
+        });
     }
 
     /// The ticket of the newest save that has begun, whatever began it.
@@ -871,15 +906,17 @@ impl Ordinary {
     /// Does `act`, which asks for a save. The save that begins takes the work as it is now. With unsaved work one must
     /// begin, unless another one runs.
     fn ask_to_save(&mut self, act: impl FnOnce(&mut Self)) {
-        let before = self.newest_save();
-        let state = self.h.state();
-        let must = !state.is_saving() && state.session.as_ref().unwrap().is_dirty();
-        act(self);
-        let began = self.newest_save() > before;
-        assert!(began || !must, "Save did nothing");
-        if began {
-            self.saved();
-        }
+        self.noted(|user| {
+            let before = user.newest_save();
+            let state = user.h.state();
+            let must = !state.is_saving() && state.session.as_ref().unwrap().is_dirty();
+            act(user);
+            let began = user.newest_save() > before;
+            assert!(began || !must, "Save did nothing");
+            if began {
+                user.saved();
+            }
+        });
     }
 
     fn wait(&mut self, what: &str, done: impl Fn(&H) -> bool) {
@@ -910,8 +947,10 @@ impl Ordinary {
             all.map(|o| st.uuid(o).unwrap().to_string()).collect()
         };
         let (packages, classes) = (of(&self.h, archforge_uml::PACKAGE), of(&self.h, archforge_uml::CLASS));
-        let kind = self.roll(8);
-        if kind >= 6 {
+        let use_cases =
+            |of: String, name: String| ("diagram.add", serde_json::json!({ "kind": archforge_uml::USE_CASE_DIAGRAM, "element": of, "name": name }));
+        let kind = self.roll(12);
+        if matches!(kind, 6 | 7) {
             let schema = serde_json::json!({ "name": self.name("schema") });
             self.h.state_mut().session.as_mut().unwrap().execute("er.schema.add", &schema).unwrap();
         }
@@ -921,18 +960,34 @@ impl Ordinary {
             5 if !classes.is_empty() => ("uml.attribute.add", serde_json::json!({ "class": self.one(&classes), "name": self.name("attribute") })),
             6 if !classes.is_empty() => ("element.remove", serde_json::json!({ "ids": [self.one(&classes)] })),
             7 if !packages.is_empty() => ("element.remove", serde_json::json!({ "ids": [self.one(&packages)] })),
+            8 if !packages.is_empty() => use_cases(self.one(&packages), self.name("Uses")),
+            9 if !classes.is_empty() => use_cases(self.one(&classes), self.name("Uses")),
+            // The first element of a kind needs a table of its own.
+            10 | 11 if !packages.is_empty() => {
+                let kinds = ["uml.interface.add", "uml.enumeration.add", "uml.data-type.add", "uml.primitive-type.add"];
+                (kinds[self.roll(kinds.len())], serde_json::json!({ "package": self.one(&packages), "name": self.name("Kind") }))
+            }
             _ => ("uml.package.add", serde_json::json!({ "name": self.name("package") })),
         };
         println!("  {command} {params}");
-        self.h.state_mut().session.as_mut().unwrap().execute(command, &params).unwrap();
-        self.h.step();
-        self.here().work = sorted(rows(&self.h));
+        self.works(|user| {
+            user.h.state_mut().session.as_mut().unwrap().execute(command, &params).unwrap();
+            user.h.step();
+        });
     }
 
     /// Undo or redo. What it goes back to is up to the window.
     fn step_back(&mut self, modifiers: egui::Modifiers) {
-        self.keys(egui::Key::Z, egui::Modifiers::COMMAND | modifiers);
-        self.here().work = sorted(rows(&self.h));
+        self.works(|user| user.keys(egui::Key::Z, egui::Modifiers::COMMAND | modifiers));
+    }
+
+    /// Does `act`, which changes nothing but the work.
+    fn works(&mut self, act: impl FnOnce(&mut Self)) {
+        let change = |user: &mut Self| {
+            act(user);
+            user.here().work = sorted(rows(&user.h));
+        };
+        self.noted_then(change, Self::rests_in);
     }
 
     fn save(&mut self) {
@@ -966,8 +1021,8 @@ impl Ordinary {
         self.h.event(egui::Event::Text(name.clone()));
         self.h.step();
         let from = self.here().clone();
+        self.noted(|user| user.held.insert(name.clone(), from));
         self.press("branch-ask.create");
-        self.held.insert(name.clone(), from);
         self.goes_to(&name);
     }
 
@@ -993,13 +1048,14 @@ impl Ordinary {
             return;
         }
         let (version, row) = &versions[self.roll(versions.len())];
+        self.press(row);
+        self.press("workspace.version-details.restore");
+        // The work is kept as a version first. Then what the other version holds becomes the work, and a version too.
         self.saved();
-        for id in [row, "workspace.version-details.restore", "restore-ask.restore"] {
-            self.press(id);
-        }
+        self.noted(|user| user.here().work = (*version).clone());
+        self.saved();
+        self.press("restore-ask.restore");
         self.wait("the restore", |h| !h.state().is_held());
-        self.here().versions.push((*version).clone());
-        self.here().work = (*version).clone();
     }
 
     /// Closes the project and opens it again. The question about unsaved work is also answered by staying, and then this
@@ -1017,11 +1073,13 @@ impl Ordinary {
                 self.ask_to_save(|user| user.press(answer));
                 continue;
             }
+            if answer == "close-ask.discard" {
+                self.noted(|user| user.here().work = user.here().versions.last().unwrap().clone());
+            }
             self.press(answer);
             if answer == "close-ask.cancel" {
                 return false;
             }
-            self.here().work = self.here().versions.last().unwrap().clone();
         }
         self.press("home.recent.0");
         self.wait("the opening", |h| !h.state().is_opening() && h.state().session.is_some());
@@ -1060,6 +1118,51 @@ impl Ordinary {
             settle(&mut self.h, "the project's answers");
         }
         self.holds();
+        self.rests();
+    }
+
+    /// One step of any kind, each as likely as the others.
+    fn any_step(&mut self) {
+        match self.roll(7) {
+            0 => self.edit(),
+            1 => self.step_back(egui::Modifiers::NONE),
+            2 => {
+                self.edit();
+                self.save();
+            }
+            // The list of branches has room for so many.
+            3 if self.held.len() < 5 => self.new_branch(),
+            4 => self.restore(),
+            5 => _ = self.close_and_open(),
+            _ => {
+                let others = self.others();
+                if !others.is_empty() {
+                    let target = self.one(&others);
+                    self.switch(&target);
+                }
+            }
+        }
+        self.rests();
+    }
+
+    /// Notes what is written by now, where the run is to be cut off.
+    fn rests(&mut self) {
+        if let Some(notes) = self.notes.clone() {
+            self.rests_in(&mut notes.page());
+        }
+    }
+
+    fn rests_in(&mut self, page: &mut cut_off::Page) {
+        use archforge_ui_egui::{ProjectHost, Writing};
+        // The window hands what changed over to the project with a frame.
+        self.h.step();
+        let state = self.h.state();
+        if !state.is_held() && !state.is_saving() && state.ask.is_none() {
+            page.handed_over();
+            if self.sandbox.host.writing(&self.path) == Writing::default() {
+                page.stands();
+            }
+        }
     }
 
     /// Closes the project for certain, opens it again and looks at every branch, each time as [`Ordinary::holds`] does.

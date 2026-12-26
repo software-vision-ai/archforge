@@ -1153,6 +1153,33 @@ fn context_reads_as_a_text_field() {
     assert!(h.output().platform_output.ime.is_none(), "with the list closed nothing is typed into");
 }
 
+/// The window over a model of 10,000 elements that can all have a use case diagram, 100 packages of 99
+/// classes each, and the ids of those packages and of those classes.
+fn elements_10_000() -> (Harness<'static, Shell>, Vec<String>, Vec<String>) {
+    let mut h = workspace_harness(ThemeKind::Light, SIZE);
+    let s = h.state_mut().session.as_mut().unwrap();
+    let mut add = |cmd: &str, params: Json| s.execute(cmd, &params).unwrap().value["id"].as_str().unwrap().to_string();
+    let (mut packages, mut classes) = (Vec::new(), Vec::new());
+    for p in 0..100 {
+        let package = add("uml.package.add", json!({ "name": format!("Area {p:02}") }));
+        packages.push(package.clone());
+        classes.extend((0..99).map(|c| add("uml.class.add", json!({ "package": package, "name": format!("Entity {p:02}{c:02}") }))));
+    }
+    (h, packages, classes)
+}
+
+/// The milliseconds that the slowest of the next three frames takes.
+fn slowest(h: &mut Harness<'static, Shell>) -> f64 {
+    [(); 3].map(|()| frame(h)).into_iter().fold(0.0, f64::max)
+}
+
+/// The milliseconds that the next frame takes.
+fn frame(h: &mut Harness<'static, Shell>) -> f64 {
+    let started = std::time::Instant::now();
+    h.step();
+    started.elapsed().as_secs_f64() * 1000.0
+}
+
 /// A probe in release: how long the window takes for a frame with Context open over a model of 10,000
 /// elements that can all have a use case diagram, 100 packages of 99 classes each. Whole frames are
 /// timed, drawn without a screen, so without the graphics card's part: as the kind is chosen, which reads
@@ -1164,29 +1191,15 @@ fn context_reads_as_a_text_field() {
 #[test]
 #[ignore = "a measurement, in release"]
 fn context_lists_10_000_elements_within_one_screen_refresh() {
-    let mut h = workspace_harness(ThemeKind::Light, SIZE);
-    let mut last = String::new();
-    for p in 0..100 {
-        let s = h.state_mut().session.as_mut().unwrap();
-        let mut add = |cmd: &str, params: Json| s.execute(cmd, &params).unwrap().value["id"].as_str().unwrap().to_string();
-        let package = add("uml.package.add", json!({ "name": format!("Area {p:02}") }));
-        for c in 0..99 {
-            last = add("uml.class.add", json!({ "package": package, "name": format!("Entity {p:02}{c:02}") }));
-        }
-    }
-    let frame = |h: &mut Harness<'static, Shell>| {
-        let started = std::time::Instant::now();
-        h.step();
-        started.elapsed().as_secs_f64() * 1000.0
-    };
+    let (mut h, _, classes) = elements_10_000();
+    let last = classes.last().unwrap();
     let pressed = |h: &mut Harness<'static, Shell>, key: Key| {
         let one = |pressed| Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE };
         h.input_mut().events.extend([one(true), one(false)]);
     };
-    let slowest = |h: &mut Harness<'static, Shell>| [(); 3].map(|()| frame(h)).into_iter().fold(0.0, f64::max);
     let mut times: BTreeMap<&str, Vec<f64>> = BTreeMap::new();
     for _ in 0..9 {
-        select(&mut h, &[&last]);
+        select(&mut h, &[last]);
         press(&mut h, "workspace.tabs.add");
         let card = rect_of(&h, &format!("workspace.new-diagram.type.{USE_CASE_DIAGRAM}")).center();
         let click = |pressed| Event::PointerButton { pos: card, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
@@ -1226,4 +1239,50 @@ fn context_lists_10_000_elements_within_one_screen_refresh() {
         }
     }
     assert!(over.is_empty(), "longer than one screen refresh: {over:?}");
+}
+
+/// A probe in release: how long the window takes for a frame while an agent changes a model of 10,000
+/// elements and New diagram is on its cards, where nothing of the model shows yet. The agent makes 60
+/// changes of five kinds in turn: a class added, renamed, moved, removed, and that taken back. The slowest
+/// of the three frames after each is timed, not the change itself. The bar is one screen refresh, 16 ms,
+/// for the 95th percentile. As many changes with the dialog closed, between those, say how much of a frame
+/// is the dialog's. Run with `cargo test --release -p archforge --test uml_window -- --ignored --nocapture
+/// new_diagram_on_its_cards`.
+#[test]
+#[ignore = "a measurement, in release"]
+fn new_diagram_on_its_cards_draws_beside_an_agent_within_one_screen_refresh() {
+    use archforge_ui_egui::diagrams::Step;
+    let (mut h, packages, classes) = elements_10_000();
+    let step = |h: &Harness<'static, Shell>| h.state().diagrams.new.as_ref().map(|new| new.step);
+    let [mut open, mut closed] = [Vec::new(), Vec::new()];
+    for n in 0..120 {
+        let on_cards = n / 5 % 2 == 0;
+        if n % 10 == 0 {
+            press(&mut h, "workspace.tabs.add");
+            press(&mut h, &format!("workspace.new-diagram.type.{USE_CASE_DIAGRAM}"));
+        } else if n % 5 == 0 {
+            tap(&mut h, Key::Escape);
+        }
+        let (class, package) = (&classes[n * 79], &packages[n % packages.len()]);
+        let (command, params) = match n % 5 {
+            0 => ("uml.class.add", json!({ "package": package, "name": format!("More {n}") })),
+            1 => ("uml.class.rename", json!({ "class": class, "name": format!("Other {n}") })),
+            2 => ("uml.class.move", json!({ "class": class, "package": package })),
+            3 => ("element.remove", json!({ "ids": [class] })),
+            _ => ("edit.undo", json!({})),
+        };
+        archforge_ui_egui::testing::run(h.state_mut(), command, params).unwrap_or_else(|e| panic!("{command}: {e}"));
+        let took = slowest(&mut h);
+        assert_eq!(step(&h), on_cards.then_some(Step::Kind));
+        if on_cards { open.push(took) } else { closed.push(took) }
+    }
+    let build = if cfg!(debug_assertions) { "debug" } else { "release" };
+    println!("CARDS BESIDE AN AGENT ({build}), 10,000 elements; the bar is 16 ms:");
+    let [judged, _] = [("on the cards", open), ("without the dialog", closed)].map(|(when, mut t)| {
+        t.sort_by(f64::total_cmp);
+        let judged = t[t.len() * 95 / 100];
+        println!("{when}: median {:.3} ms, judged {judged:.3} ms, range {:.3} to {:.3} ms", t[t.len() / 2], t[0], t[t.len() - 1]);
+        judged
+    });
+    assert!(judged <= 16.0, "a frame after a change takes {judged:.3} ms, longer than one screen refresh");
 }
