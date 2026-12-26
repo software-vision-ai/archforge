@@ -22,19 +22,55 @@ pub struct NodeRename {
     pub node: Uuid,
     /// The element the node shows, which the name is typed for.
     pub element: Uuid,
+    /// The name it was opened with.
+    was: String,
     pub text: String,
     /// True until the field has taken the keyboard once.
     pub opened: bool,
     pub refused: Option<String>,
 }
 
+impl NodeRename {
+    /// The name `text` of `element`, opened in the header of `node`, which takes the keyboard.
+    pub fn new(node: Uuid, element: Uuid, text: String) -> Self {
+        Self { node, element, was: text.clone(), text, opened: true, refused: None }
+    }
+
+    /// Whether what is typed is to be written over the name `now` ([`retyped`]).
+    pub fn retyped(&self, now: &str) -> bool {
+        retyped(&self.was, &self.text, now)
+    }
+}
+
 /// A note's text being typed in place.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NoteEdit {
     pub node: Uuid,
+    /// The text it was opened with.
+    was: String,
     pub text: String,
     pub opened: bool,
     pub refused: Option<String>,
+}
+
+impl NoteEdit {
+    /// The text of the note `node`, opened in place, which takes the keyboard.
+    pub fn new(node: Uuid, text: String) -> Self {
+        Self { node, was: text.clone(), text, opened: true, refused: None }
+    }
+
+    /// Whether what is typed is to be written over the text `now` ([`retyped`]).
+    pub fn retyped(&self, now: &str) -> bool {
+        retyped(&self.was, &self.text, now)
+    }
+}
+
+/// Whether `text`, typed in place where `was` stood, is to be written over `now`, what the model has by then:
+/// only what the person changed is. A field left as it was opened writes nothing, though an agent wrote
+/// something else meanwhile. Blanks at either end are no change.
+pub fn retyped(was: &str, text: &str, now: &str) -> bool {
+    let typed = text.trim();
+    typed != was.trim() && typed != now
 }
 
 /// A corner handle of a selected node.
@@ -380,4 +416,26 @@ pub fn remove_or_ask_cx(cx: &mut Ctx, elements: &[Obj]) -> Option<Result<Removal
 /// spells them as the Mac does.
 pub fn new_row_keys(mac: bool) -> &'static str {
     if mac { "⌘↩" } else { "Ctrl Enter" }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Only what the person changed is written, whatever the model has by then, and never what it has already.
+    #[test]
+    fn only_what_was_retyped_is_written() {
+        for (was, text, now, written) in [
+            ("Desk", "Desk", "Desk", false),
+            ("Desk", "Desk", "Counter", false),
+            ("Desk", " Desk ", "Counter", false),
+            ("Desk", "Shop", "Desk", true),
+            ("Desk", "Shop", "Counter", true),
+            ("Desk", "Counter ", "Counter", false),
+            ("Desk", "", "Counter", true),
+            ("", "", "Counter", false),
+        ] {
+            assert_eq!(retyped(was, text, now), written, "{was:?}, {text:?} over {now:?}");
+        }
+    }
 }

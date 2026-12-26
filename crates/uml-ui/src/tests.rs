@@ -5345,6 +5345,33 @@ fn package_tree(tc: &TestContext, package: Uuid, filter: &str, open: &[Uuid]) ->
     UmlUi.tree(st, st.by_uuid(package).unwrap(), &archforge_shell_api::notation_ui::Tree::new(st, filter, &expanded))
 }
 
+/// Folded, a package and a profile each have their own row alone, the same but for being open, whatever they
+/// hold, though none of that is built then.
+#[test]
+fn a_folded_package_says_the_same_of_itself_as_an_open_one() {
+    let (mut tc, ids) = objects_model(2, true);
+    let s = tc.session.as_mut().unwrap();
+    let mut add = |params| s.execute("uml.package.add", &params).unwrap().value["id"].as_str().unwrap().to_string();
+    let outer = add(serde_json::json!({ "name": "Outer" }));
+    let inner = add(serde_json::json!({ "name": "Inner", "parent": outer }));
+    let [outer, inner] = [outer, inner].map(|id| Uuid::parse(&id).unwrap());
+    let store = tc.session.as_ref().unwrap().doc();
+    let root = store.uuid(archforge_uml::commands::root_package(store).unwrap()).unwrap();
+    let all: Vec<Uuid> = store.alive().filter_map(|o| store.uuid(o).ok()).collect();
+    let everything = package_tree(&tc, root, "", &all);
+    let holds = |id: Uuid| everything.windows(2).any(|rows| rows[0].id == id && rows[1].depth > rows[0].depth);
+    assert_eq!([root, outer, ids["Crowd"], inner].map(holds), [true, true, true, false]);
+    assert!(everything.iter().any(|row| row.kind == "profile" && holds(row.id)));
+    for open in everything.iter().filter(|row| ["package", "profile"].contains(&row.kind)) {
+        let others: Vec<Uuid> = all.iter().copied().filter(|id| *id != open.id).collect();
+        let rows = package_tree(&tc, root, "", &others);
+        let at = rows.iter().position(|row| row.id == open.id).unwrap();
+        assert_eq!(rows[at], archforge_shell_api::notation_ui::Row { expanded: false, ..open.clone() });
+        assert_eq!(rows[at].expandable, holds(open.id), "{}", open.label);
+        assert!(rows.get(at + 1).is_none_or(|next| next.depth <= open.depth), "{}", open.label);
+    }
+}
+
 /// The labels of `rows` of `kind`, in their order.
 fn labels_of(rows: &[archforge_shell_api::notation_ui::Row], kind: &str) -> Vec<String> {
     rows.iter().filter(|r| r.kind == kind).map(|r| r.label.clone()).collect()

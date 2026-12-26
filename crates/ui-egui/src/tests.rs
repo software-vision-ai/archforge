@@ -33,6 +33,7 @@ mod field_keys;
 mod kept_grid;
 mod kept_problems;
 mod model_menu;
+mod names_in_place;
 mod new_diagram;
 mod outside;
 mod read_only;
@@ -14170,13 +14171,7 @@ fn names_typed_in_place(theme: ThemeKind) {
     }
     let typed = "y".repeat(longest + 20);
     // On the canvas: the name is selected whole, so typing replaces it, up to the sketch's limit.
-    h.state_mut().canvas.rename = Some(crate::editing::NodeRename {
-        node: archforge_mof::Uuid::parse(&a).unwrap(),
-        element: party,
-        text: "Party".into(),
-        opened: true,
-        refused: None,
-    });
+    h.state_mut().canvas.rename = Some(crate::editing::NodeRename::new(archforge_mof::Uuid::parse(&a).unwrap(), party, "Party".into()));
     h.run();
     h.event(egui::Event::Text(typed.clone()));
     h.run();

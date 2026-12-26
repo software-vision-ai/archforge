@@ -150,9 +150,46 @@ fn step_of(steps: &mut Vec<Step>, places: &mut HashMap<Obj, usize>, uis: &[&'sta
     up
 }
 
+/// What `o`, an element without a name, is called where another beside it is called the same ([`named`]);
+/// none for one with a name, and where its notation says no more.
+fn named_in_full(uis: &[&'static dyn NotationUi], store: &Store, o: Obj) -> Option<String> {
+    if !archforge_core::name_of(store, o).trim().is_empty() {
+        return None;
+    }
+    crate::notation_ui::of(uis, store, o)?.unnamed_in_full(store, o)
+}
+
 /// `name` with what tells it apart, a kind's word or a number: `Rooms (Class)`.
 fn told_name(name: &str, by: &str) -> String {
     fmt(&tr("{name} ({kind})"), &[("name", name), ("kind", by)])
+}
+
+/// How a path ends whose last name has the key `key`, however its row is told apart: what comes after the last
+/// sign between names in it and before the first bracket, as [`told_name`] adds nothing else in any language.
+/// So two rows whose paths end in another way never read the same.
+fn end_of(key: &str) -> &str {
+    let last = key.rsplit('›').next().unwrap_or_default();
+    last.split(['(', '（']).next().unwrap_or_default().trim()
+}
+
+/// Those of `owners` that what the row of `of` says depends on ([`Offered::tell_rows_apart`]), in their order:
+/// the ones whose paths end as its own does. Where one of them, or of those holding them, may be called by all
+/// that tells it apart, that depends on what stands beside it, so then all of them.
+fn alike(uis: &[&'static dyn NotationUi], store: &Store, of: Obj, owners: Vec<Obj>) -> Vec<Obj> {
+    // The keys of what an element may be called; one with a name is never called by more ([`named_in_full`]).
+    let keys = |o: Obj| {
+        let name = archforge_core::name_of(store, o);
+        if name.trim().is_empty() {
+            [Some(name_key(&named(uis, store, o))), named_in_full(uis, store, o).map(|name| name_key(&name))]
+        } else {
+            [Some(name_key(&name)), None]
+        }
+    };
+    let own = keys(of);
+    let own = own.each_ref().map(|key| key.as_deref().map(end_of));
+    let ends_alike = |o: &Obj| keys(*o).iter().flatten().any(|key| own.contains(&Some(end_of(key))));
+    let alike: Vec<Obj> = owners.iter().copied().filter(ends_alike).collect();
+    if alike.iter().flat_map(|o| path_up(store, *o)).any(|o| named_in_full(uis, store, o).is_some()) { owners } else { alike }
 }
 
 /// What the row of an element says in the list of what a diagram may be of, for a kind that tells its
@@ -165,15 +202,15 @@ pub(crate) struct Called {
 }
 
 /// What the row of `of` says in the list of what a diagram of `kind` may be of, as the notations `uis` call
-/// it, whether or not the kind still lists it. None for a kind that lists names alone. It is read among all the
-/// elements listed, as another of them may read the same.
+/// it, whether or not the kind still lists it. None for a kind that lists names alone. It is read as the list
+/// is, with the elements listed that may read the same ([`alike`]).
 pub(crate) fn called(uis: &[&'static dyn NotationUi], store: &Store, kind: &dyn DiagramKind, of: Obj) -> Option<Called> {
     kind.owner_face()?;
     let mut owners = kind.owners(store);
     if !owners.contains(&of) {
         owners.push(of);
     }
-    let read = Offered::read(uis, store, kind, owners);
+    let read = Offered::read(uis, store, kind, alike(uis, store, of, owners));
     let offer = read.offers.iter().find(|offer| read.steps.get(offer.step).is_some_and(|step| step.of == of))?;
     let face = offer.face.as_ref()?;
     Some(Called { path: read.path(offer), word: read.word(face).to_string(), icon: face.icon })
@@ -223,10 +260,7 @@ impl Offered {
         for (i, step) in self.steps.iter().enumerate() {
             same.entry((step.up, &step.name)).or_default().push(i);
         }
-        let in_full = |i: &usize| {
-            let of = self.steps.get(*i).map(|step| step.of).filter(|of| archforge_core::name_of(store, *of).trim().is_empty())?;
-            Some((*i, crate::notation_ui::of(uis, store, of)?.unnamed_in_full(store, of)?))
-        };
+        let in_full = |i: &usize| Some((*i, named_in_full(uis, store, self.steps.get(*i)?.of)?));
         let mut told: Vec<(usize, String)> = Vec::new();
         for alike in same.into_values().filter(|same| same.len() > 1) {
             let full: Vec<(usize, String)> = alike.iter().filter_map(in_full).collect();
@@ -633,4 +667,26 @@ pub(crate) fn hold_keyboard(ui: &egui::Ui, id: &str) {
             m.request_focus(egui_id(id));
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// In every language, what tells a row apart leaves how its path ends as it was: [`alike`] leaves out an
+    /// element whose path ends in another way, as no row of the one asked for can read like it.
+    #[test]
+    fn what_tells_a_row_apart_changes_no_end_of_its_path() {
+        for lang in crate::i18n::LANGUAGES {
+            crate::i18n::set_language(lang.code);
+            for name in ["Rooms", "rooms (1)", "Rooms (Class)", "Services › Rooms", "Desk → Loan (2)", "房间（类）", "(", "›", ""] {
+                for by in ["1", "Class", "Association class", "类"] {
+                    let told = told_name(name, by);
+                    assert_eq!(end_of(&name_key(&told)), end_of(&name_key(name)), "{}: {told:?}", lang.code);
+                }
+            }
+        }
+        crate::i18n::set_language("en");
+        assert_ne!(end_of("rooms"), end_of("room"));
+    }
 }

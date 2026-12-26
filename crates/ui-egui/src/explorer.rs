@@ -70,6 +70,8 @@ pub struct State {
     asked: Option<Asked>,
     /// Whether the tree has the keyboard.
     pub focused: bool,
+    /// The key that gave it the keyboard, while it is held down ([`take_keys`]).
+    pub(crate) pressed: widgets::HeldPress,
     /// The last refusal of an add or a removal, shown under the tree until the next action.
     pub notice: Option<String>,
     /// Whether the last frame drew Models, so a refusal is said where it can be read.
@@ -271,10 +273,13 @@ pub struct ContextMenu {
 }
 
 /// A name being typed in place: the element, the text so far, whether the element was just made
-/// (its default name is then selected, so typing replaces it), and a refusal in plain words, if any.
+/// (its default name is then selected, so typing replaces it), and a refusal in plain words, if any. It is
+/// open only while Models draws its field: whatever takes that away ends it (`end_rename`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Rename {
     pub target: Uuid,
+    /// The name it was opened with.
+    was: String,
     pub text: String,
     pub fresh: bool,
     pub refused: Option<String>,
@@ -284,7 +289,7 @@ pub struct Rename {
 
 impl Rename {
     fn new(target: Uuid, text: String, fresh: bool) -> Self {
-        Self { target, text, fresh, refused: None, opened: true }
+        Self { target, was: text.clone(), text, fresh, refused: None, opened: true }
     }
 
     /// A name just made, selected whole so typing replaces it.
@@ -441,8 +446,8 @@ pub fn add(shell: &mut Shell, key: &str) {
     }
 }
 
-/// Commits a name typed in place through the element's rename command; a refusal stays with the
-/// field.
+/// Commits a name typed in place through the element's rename command, if the person changed it
+/// ([`archforge_shell_api::editing::retyped`]); a refusal stays with the field.
 fn commit_rename(shell: &mut Shell) {
     let Some(r) = shell.explorer.rename.clone() else { return };
     let Some(session) = shell.session.as_ref() else { return };
@@ -452,7 +457,7 @@ fn commit_rename(shell: &mut Shell) {
         return;
     };
     let name = r.text.trim().to_string();
-    if name == name_of(store, obj) {
+    if !archforge_shell_api::editing::retyped(&r.was, &name, &name_of(store, obj)) {
         shell.explorer.rename = None;
         return;
     }
@@ -475,6 +480,16 @@ fn commit_rename(shell: &mut Shell) {
                 r.refused = Some(e);
             }
         }
+    }
+}
+
+/// Ends the name open in Models as its field goes, however it goes: with Models, with its row, or as another
+/// row is shown or another project. What the person typed is written, as Enter writes it. Refused, it is given
+/// up, as nobody could correct it there, and why is said.
+pub(crate) fn end_rename(shell: &mut Shell) {
+    commit_rename(shell);
+    if let Some(why) = shell.explorer.rename.take().and_then(|r| r.refused) {
+        refuse(shell, why);
     }
 }
 
@@ -650,9 +665,7 @@ pub(crate) fn way_to(uis: &[&'static dyn NotationUi], store: &Store, o: Obj) -> 
 /// Shows the element `id` in Models: it opens there with `id` selected and, where Models has a row for it
 /// ([`way_to`]), that row in sight, whatever was filtered, folded or scrolled away.
 pub(crate) fn show(shell: &mut Shell, id: Uuid) {
-    if shell.explorer.rename.is_some() {
-        commit_rename(shell);
-    }
+    end_rename(shell);
     shell.state.show_explorer(crate::state::Explorer::Models);
     crate::editing::select(shell, vec![id]);
     let Some(store) = shell.session.as_ref().map(|s| s.doc()) else { return };
@@ -667,6 +680,15 @@ pub(crate) fn show(shell: &mut Shell, id: Uuid) {
     }
     // Brought into view again though it was the last row that was, as the wheel may have taken it away.
     state.scroll.followed = None;
+}
+
+/// Gives the tree the keys, as a click on a row does, from `control`, which the person pressed. What the Enter
+/// or Space that pressed it repeats while it is held down is for no row: it would open the name of the one
+/// selected.
+pub(crate) fn take_keys(shell: &mut Shell, ui: &egui::Ui, control: egui::Id) {
+    ui.memory_mut(|m| m.surrender_focus(control));
+    shell.explorer.focused = true;
+    shell.explorer.pressed = widgets::HeldPress::now(ui.ctx());
 }
 
 /// Draws the Models explorer into `r`: the title with `+`, the filter field, the tree.
@@ -718,13 +740,12 @@ pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect) {
         let empty = if Typed::trimmed(&shell.explorer.filter).is_empty() { tr("Nothing in the model yet") } else { tr("Nothing matches the filter") };
         ux::text(&paint, at(36.0, FIRST_ROW), &empty, types::SMALL, p.text_muted, Some((r.width() - 52.0).max(0.0)));
     }
-    // A name open on a row the tree does not list (filtered out, or past the most rows drawn) is
-    // committed, so the keys never go dead.
+    // A name open on a row the tree does not list (filtered out, or past the most rows drawn) ends, so
+    // the keys never go dead.
     if let Some(target) = shell.explorer.rename.as_ref().map(|r| r.target)
         && !rows.iter().any(|row| row.id == target)
     {
-        commit_rename(shell);
-        shell.explorer.rename = None;
+        end_rename(shell);
     }
     if ui.input(|i| i.pointer.any_pressed() && i.pointer.interact_pos().is_some_and(|pos| !r.contains(pos))) {
         shell.explorer.focused = false;
@@ -1070,14 +1091,15 @@ fn rename_field(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, field: Rect) 
 /// Page Down move it by the `view` that shows and Home and End to the first and the last row, or
 /// with nothing selected select the first or the last (AR-478), Enter and F2 rename, Delete
 /// removes. The tree follows the selection, and reveals the row a page key went to. Enter alone is
-/// taken, so an editor in Properties, drawn after the tree, does not apply with it too.
+/// taken, so an editor in Properties, drawn after the tree, does not apply with it too, and so are the
+/// arrows, so the canvas, which may have had the keys before, does not nudge a card with them.
 fn keyboard(shell: &mut Shell, ui: &egui::Ui, rows: &[Row], selected_obj: Option<Obj>, view: f32) {
     let (up, down, left, right, rename, delete) = ui.input_mut(|i| {
         (
-            crate::actions::plain_press(i, egui::Key::ArrowUp),
-            crate::actions::plain_press(i, egui::Key::ArrowDown),
-            crate::actions::plain_press(i, egui::Key::ArrowLeft),
-            crate::actions::plain_press(i, egui::Key::ArrowRight),
+            crate::actions::take_plain(i, egui::Key::ArrowUp),
+            crate::actions::take_plain(i, egui::Key::ArrowDown),
+            crate::actions::take_plain(i, egui::Key::ArrowLeft),
+            crate::actions::take_plain(i, egui::Key::ArrowRight),
             crate::actions::take_alone(i, egui::Key::Enter) || i.key_pressed(egui::Key::Enter) || i.key_pressed(egui::Key::F2),
             i.key_pressed(egui::Key::Delete) || i.key_pressed(egui::Key::Backspace),
         )

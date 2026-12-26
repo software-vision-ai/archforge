@@ -10,7 +10,7 @@
 //! Creating a diagram names its context in the diagram alone. It changes neither the owner nor the
 //! subjects of anything.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 
 use archforge_mof::{ClassId, Obj, Store, TypeRef};
 
@@ -117,8 +117,11 @@ pub fn all(store: &Store) -> Vec<Obj> {
     let Ok(model) = model(store) else { return Vec::new() };
     let library = crate::profiles::library(store);
     let class = |o: Obj| store.class_of(o).ok();
+    // Most of a model holds nothing. Asking each element what it holds costs far more than this, as every
+    // property that could hold something is looked at.
+    let holders: HashSet<Obj> = store.alive().filter_map(|o| store.container(o).ok().flatten()).map(|(holder, _)| holder).collect();
     let mut out = Vec::new();
-    let (mut stack, mut seen) = (vec![model], BTreeSet::new());
+    let (mut stack, mut seen) = (vec![model], HashSet::new());
     while let Some(o) = stack.pop() {
         // A diagram holds only what draws it.
         if !store.is_alive(o) || !seen.insert(o) || shut(store, library, o) || class(o) == Some(archforge_diagram::DIAGRAM) {
@@ -126,6 +129,9 @@ pub fn all(store: &Store) -> Vec<Obj> {
         }
         if class(o).is_some_and(takes) {
             out.push(o);
+        }
+        if !holders.contains(&o) {
+            continue;
         }
         let mut within = store.owned_elements(o).unwrap_or_default();
         within.sort_by_key(|x| match class(*x) {

@@ -102,13 +102,9 @@ fn subject(shell: &Shell, project: &str) -> Subject {
                     name: archforge_core::skills::name_of(store, o),
                 },
                 Some(c) if c == archforge_diagram::DIAGRAM => {
-                    // Its kind, where Properties say in full what it is of.
-                    let kind = crate::diagram_context::kind_of(shell, store, o).map(|kind| kind.word()).unwrap_or_else(|| {
-                        let owner = crate::diagrams::owner_of(store, o).map(|s| archforge_core::name_of(store, s)).unwrap_or_default();
-                        fmt(&tr("Diagram · of {owner}"), &[("owner", &owner)])
-                    });
+                    let owner = crate::diagrams::owner_of(store, o).map(|s| crate::notation_ui::label(shell.notation_uis, store, s));
                     Words {
-                        kind,
+                        kind: fmt(&tr("Diagram · of {owner}"), &[("owner", &owner.unwrap_or_default())]),
                         word: tr("Diagram"),
                         this: tr("This diagram"),
                         on_this: tr("On this diagram · {n}"),
@@ -642,8 +638,10 @@ pub fn draw(shell: &mut Shell, ui: &mut egui::Ui, p: &Palette, r: Rect, y: f32, 
         Some(shown) => crate::effective_sources::heading(ui, p, r, y, shown),
         None => {
             ux::text(&paint, r.min + vec2(PAD, y), &s.name, types::CARD_TITLE, p.text, Some((r.width() - 2.0 * PAD).max(0.0)));
-            // A source opened from a version's Effective contents names the version (FigCraft E11).
-            let kind = if panel == Panel::Properties { crate::effective_open::caption(shell, &s.word) } else { None };
+            // In Properties a source opened from a version's Effective contents names the version (FigCraft
+            // E11), and a diagram whose context stands in full below, its kind.
+            let own = || crate::effective_open::caption(shell, &s.word).or_else(|| crate::diagram_context::kind_word(shell, s.obj?));
+            let kind = if panel == Panel::Properties { own() } else { None };
             let kind = kind.as_deref().unwrap_or(&s.kind);
             ux::text(&paint, r.min + vec2(PAD, y + 26.0), kind, types::CAPTION, p.text_secondary, Some((r.width() - 2.0 * PAD).max(0.0)));
         }

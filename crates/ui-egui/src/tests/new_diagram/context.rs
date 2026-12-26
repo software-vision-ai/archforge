@@ -40,7 +40,7 @@ fn in_sight(h: &Harness<'static, Shell>, id: &str) -> bool {
     let selected = h.state().session.as_ref().unwrap().view().selection.first().copied();
     let store = h.state().session.as_ref().unwrap().doc();
     let row = h.state().widgets().iter().find(|w| w.id == format!("workspace.explorer.row.{id}"));
-    selected.and_then(|o| store.uuid(o).ok()).map(|u| u.to_string()).as_deref() == Some(id) && row.is_some_and(|w| w.rect[3] - w.rect[1] > 20.0)
+    selected.and_then(|o| store.uuid(o).ok()).map(|u| u.to_string()).as_deref() == Some(id) && row.is_some_and(|w| w.rect[3] - w.rect[1] >= 31.9)
 }
 
 /// The kind's word stands under the diagram's title, and its context by path and kind. A diagram of a kind
@@ -112,16 +112,85 @@ fn show_in_models_finds_the_row_whatever_hides_it() {
     }
 }
 
-/// By the keyboard it does the same, and the row has the keyboard then.
+/// However it was pressed, the tree has the keys after, as after a click on the row: the arrows move the
+/// selection and F2 opens the name, though the canvas had the keys before.
 #[test]
-fn show_in_models_by_the_keyboard_leaves_it_on_the_row() {
-    for pressed in [Key::Enter, Key::Space] {
+fn show_in_models_gives_the_tree_its_keys() {
+    for pressed in [None, Some(Key::Enter), Some(Key::Space)] {
         let (mut h, _, desk, d) = outline_of_desk();
         h.state_mut().explorer.expanded.clear();
+        h.state_mut().canvas.focused = true;
         select(&mut h, &d);
-        focus(&mut h, SHOW);
-        key(&mut h, pressed, Modifiers::NONE);
-        assert!(in_sight(&h, &desk) && has_keyboard(&h, &format!("workspace.explorer.row.{desk}")), "{pressed:?}");
+        match pressed {
+            None => click_id(&mut h, SHOW),
+            Some(pressed) => {
+                focus(&mut h, SHOW);
+                key(&mut h, pressed, Modifiers::NONE);
+            }
+        }
+        assert!(in_sight(&h, &desk), "{pressed:?}");
+        key(&mut h, Key::ArrowUp, Modifiers::NONE);
+        assert!(!in_sight(&h, &desk), "{pressed:?}: up");
+        key(&mut h, Key::ArrowDown, Modifiers::NONE);
+        assert!(in_sight(&h, &desk), "{pressed:?}: down");
+        key(&mut h, Key::F2, Modifiers::NONE);
+        let open = h.state().explorer.rename.as_ref().map(|r| r.target.to_string());
+        assert_eq!(open, Some(desk), "{pressed:?}: F2");
+    }
+}
+
+/// The key that pressed Show in Models opens no name while it is held down and repeats, however long and from
+/// whichever explorer; what is typed then goes nowhere, and Enter pressed anew opens the name, as after a click.
+#[test]
+fn a_key_held_on_show_in_models_opens_no_name() {
+    use crate::state::Explorer;
+    let event = |key, pressed| egui::Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE };
+    for (held, from) in [Key::Enter, Key::Space].into_iter().flat_map(|key| [Explorer::Models, Explorer::Diagrams].map(|from| (key, from))) {
+        for (idle, repeats) in [(0, 1), (0, 2), (0, 6), (3, 1), (3, 5)] {
+            let at = format!("{held:?} from {from:?}, {repeats} times after {idle} frames");
+            let (mut h, _, desk, d) = outline_of_desk();
+            h.state_mut().state.show_explorer(from);
+            select(&mut h, &d);
+            focus(&mut h, SHOW);
+            h.event(event(held, true));
+            h.step();
+            h.run_steps(idle);
+            for n in 0..repeats {
+                h.event(event(held, true));
+                if held == Key::Space {
+                    h.event(egui::Event::Text(" ".into()));
+                }
+                h.step();
+                assert!(h.state().explorer.rename.is_none(), "{at}: {n}");
+            }
+            h.event(event(held, false));
+            h.event(egui::Event::Text("Note".into()));
+            h.run();
+            assert!(h.state().explorer.rename.is_none() && in_sight(&h, &desk), "{at}: let go");
+            key(&mut h, Key::Enter, Modifiers::NONE);
+            assert_eq!(h.state().explorer.rename.as_ref().map(|r| (r.target.to_string(), r.text.as_str())), Some((desk, "Desk")), "{at}");
+        }
+    }
+}
+
+/// Skills, which show nothing of the context below, say in the line under the name what the diagram is of, so
+/// two of one name and kind are told apart there; Properties say the kind there.
+#[test]
+fn skills_say_what_a_diagram_is_of() {
+    let (mut h, sales, _, of_desk) = outline_of_desk();
+    let outline = serde_json::json!({ "kind": archforge_notations::fake::OUTLINE, "element": sales, "name": "Goals" });
+    let of_sales = run_in(&mut h, "diagram.add", outline);
+    for (d, of) in [(of_desk, "Desk"), (of_sales, "Sales")] {
+        select(&mut h, &d);
+        for (panel, line, not) in [
+            (crate::state::Panel::Skills, format!("Diagram · of {of}"), "Outline"),
+            (crate::state::Panel::Properties, "Outline".into(), "Diagram · of"),
+        ] {
+            h.state_mut().state.show_panel(panel);
+            h.run();
+            let shown = painted(&h);
+            assert!(shown.contains(&line) && !shown.iter().any(|t| t.starts_with(not)), "{panel:?}: {shown:?}");
+        }
     }
 }
 

@@ -82,8 +82,10 @@ group in the Diagrams explorer. The diagram holds notes; it shows no element of 
   the same: something more in a package moves up with the rest of it.
 - UC-17: Properties of a use case diagram say its kind, its name and its context, the element it is of, by
   its path and kind as New diagram lists it. The context is read only and follows every rename, move and
-  undo. Show in Models goes to the element's row, however Models is folded, filtered or scrolled, and is
-  left out for an element that has no row there.
+  undo. Show in Models goes to the element's row, however Models is folded, filtered or scrolled, and the
+  keys are the tree's then, as after a click on the row. It is left out for a kind of element that Models
+  does not list, and for an element behind more than Models draws at once, such as a class after 2,000
+  others in one package.
 
 ## How to get to it (user POV)
 
@@ -203,8 +205,14 @@ package.
   case diagram" under its name, and Context the path to `Drawer` and "Class"; point at a path that is cut
   to read it whole. Rename `Desk` with `$V exec uml.class.rename`: the path follows, Name stays. Fold
   every row of Models, open Diagrams and press `workspace.properties.context.show`: Models opens with
-  `Drawer` selected and in sight. Undo gives the old path back. A diagram of Kiosk in the prepared project
-  says "Component" and has no Show in Models, as Models has no row for it.
+  `Drawer` selected and in sight. The same by the keyboard, Enter held down for a second: no name opens,
+  and Up and Down move the selection. Undo, then select the diagram again in Diagrams: its context has the
+  old path. A diagram of Kiosk in the prepared project says "Component" and has no Show in Models, as Models
+  has no row for it.
+- A name left open in Models (UC-17): press F2 on `Desk`, change nothing, open Diagrams and rename `Desk` to
+  `Counter` with `$V exec uml.class.rename`. Show in Models from a diagram of it, and any other way back to
+  Models, leaves it `Counter`, with no new undo step. Emptied in place of unchanged, the name is given up
+  as Diagrams opens, and the canvas says why.
 - Without the window: `cargo xtask shot --screen workspace-new-diagram-use-case`, `-details` after
   it, `--screen workspace-new-diagram-context` for the open list, `--screen workspace-delete-context`
   for the question, and `--screen workspace-use-case-diagram`, each in light and `dark`; the first with

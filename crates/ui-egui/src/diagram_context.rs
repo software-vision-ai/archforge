@@ -22,8 +22,8 @@ const CONTEXT: &str = "workspace.properties.context";
 const SHOW: &str = "workspace.properties.context.show";
 
 /// What Properties read last: of which diagram, at which revision of the model and in which language, and
-/// what they read. Another element of the model may read the same, so all that the kind lists are read for
-/// it, once for a revision and not for a frame.
+/// what they read. Another element of the model may read the same, so they are looked through for it, once
+/// for a revision and not for a frame.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct Kept(Option<((Uuid, Revision, &'static str), Option<Arc<Context>>)>);
 
@@ -40,8 +40,14 @@ pub(crate) struct Context {
 
 /// The kind of the diagram `d` where it tells the elements its diagrams may be of apart, whose Properties
 /// then name the kind and show the element in full.
-pub(crate) fn kind_of(shell: &Shell, store: &Store, d: Obj) -> Option<&'static dyn DiagramKind> {
+fn kind_of(shell: &Shell, store: &Store, d: Obj) -> Option<&'static dyn DiagramKind> {
     crate::kinds::kind_of(shell, store, d).filter(|kind| kind.owner_face().is_some())
+}
+
+/// The word of that kind, which Properties say under the name of `o`; none where `o` is no such diagram.
+pub(crate) fn kind_word(shell: &Shell, o: Obj) -> Option<String> {
+    let store = shell.session.as_ref()?.doc();
+    (store.class_of(o) == Ok(archforge_diagram::DIAGRAM)).then(|| kind_of(shell, store, o)).flatten().map(|kind| kind.word())
 }
 
 /// What the diagram `d` is of, as the model has it now; none for a diagram of a kind whose elements are all
@@ -87,11 +93,7 @@ pub(crate) fn draw(shell: &mut Shell, ui: &egui::Ui, p: &Palette, at: egui::Pos2
     // Its icon stands under the edge of the fields over it.
     if ghost_button(shell, ui, p, pos2(at.x - 6.0, below), SHOW, icon, &tr("Show in Models")) {
         crate::explorer::show(shell, *id);
-        shell.explorer.focused = true;
-        // The keyboard goes on from the row where it was what pressed.
-        if ui.memory(|m| m.has_focus(egui_id(SHOW))) {
-            ui.memory_mut(|m| m.request_focus(egui_id(&format!("workspace.explorer.row.{id}"))));
-        }
+        crate::explorer::take_keys(shell, ui, egui_id(SHOW));
     }
     below + 24.0
 }

@@ -1661,6 +1661,7 @@ impl Shell {
         chat_panel::leaving(self);
         skill_tab::sync(self, 0.0, true, None);
         panels::commit_description(self);
+        explorer::end_rename(self);
         self.write_changes();
         self.stash();
     }

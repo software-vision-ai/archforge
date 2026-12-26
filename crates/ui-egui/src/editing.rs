@@ -672,7 +672,7 @@ pub(crate) fn pointer(shell: &mut Shell, ui: &egui::Ui, resp: &egui::Response, v
                 s.doc().by_uuid(node).map(|n| s.doc().get(n, node::TEXT).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default())
             });
             if let Some(text) = text {
-                shell.canvas.note_edit = Some(NoteEdit { node, text, opened: true, refused: None });
+                shell.canvas.note_edit = Some(NoteEdit::new(node, text));
             }
         }
         Action::Open(element, row) => {
@@ -1016,7 +1016,7 @@ fn place_note(shell: &mut Shell, d: Obj, x: f64, y: f64) {
     match run(shell, "diagram.note", params) {
         Ok(v) => {
             if let Some(node) = v.get("id").and_then(|i| i.as_str()).and_then(Uuid::parse) {
-                shell.canvas.note_edit = Some(NoteEdit { node, text, opened: true, refused: None });
+                shell.canvas.note_edit = Some(NoteEdit::new(node, text));
                 shell.canvas.focused = true;
             }
             // A creating tool makes one thing, then hands back to Select.
@@ -1026,14 +1026,14 @@ fn place_note(shell: &mut Shell, d: Obj, x: f64, y: f64) {
     }
 }
 
-/// Commits the note's text; an empty text is refused by the engine and stays open. `entered` as
-/// [`commit_rename`] takes it.
+/// Commits the note's text, if the person changed it; an empty text is refused by the engine and stays
+/// open. `entered` as [`commit_rename`] takes it.
 fn commit_note(shell: &mut Shell, entered: bool) {
     let Some(edit) = shell.canvas.note_edit.clone() else { return };
     let current = shell.session.as_ref().and_then(|s| {
         s.doc().by_uuid(edit.node).map(|n| s.doc().get(n, node::TEXT).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default())
     });
-    if current.as_deref() == Some(edit.text.trim()) {
+    if current.is_some_and(|now| !edit.retyped(&now)) {
         shell.canvas.note_edit = None;
         return;
     }
@@ -1092,16 +1092,16 @@ fn open_rename(shell: &mut Shell, node: Uuid, element: Uuid) {
     let Some(store) = shell.session.as_ref().map(|s| s.doc()) else { return };
     let Some(e) = store.by_uuid(element) else { return };
     let text = archforge_core::name_of(store, e);
-    shell.canvas.rename = Some(NodeRename { node, element, text, opened: true, refused: None });
+    shell.canvas.rename = Some(NodeRename::new(node, element, text));
 }
 
-/// Commits the name typed in place; a refusal keeps it open. Refused on Enter (`entered`) it has the
-/// keyboard again, to be corrected; left another way it leaves the keyboard where it went, as it would
-/// take what is typed there, in a dialog or the search, for the name (AR-1018).
+/// Commits the name typed in place, if the person changed it; a refusal keeps it open. Refused on Enter
+/// (`entered`) it has the keyboard again, to be corrected; left another way it leaves the keyboard where it
+/// went, as it would take what is typed there, in a dialog or the search, for the name (AR-1018).
 fn commit_rename(shell: &mut Shell, entered: bool) {
     let Some(r) = shell.canvas.rename.clone() else { return };
     let current = shell.session.as_ref().and_then(|s| s.doc().by_uuid(r.element).map(|e| archforge_core::name_of(s.doc(), e)));
-    if current.as_deref() == Some(r.text.trim()) {
+    if current.is_some_and(|now| !r.retyped(&now)) {
         shell.canvas.rename = None;
         return;
     }

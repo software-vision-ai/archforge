@@ -360,3 +360,129 @@ fn long_run_the_context_after_any_changes() {
     let given = |name: &str, or: u64| std::env::var(name).map_or(or, |s| s.parse().unwrap());
     contexts_at_random(given("LONG_SEED", 994), given("LONG_ROUNDS", 400));
 }
+
+/// `rounds` models, a seed for each from `first` on, of packages, classes, nested classes and association
+/// classes with names that read like others, that are what others are told apart by, or none. The context of a
+/// diagram of each is word for word its row in New diagram, which is read among all of them.
+fn lookalikes_at_random(first: u64, rounds: u64) {
+    const NAMES: [&str; 12] = [
+        "Rooms",
+        "rooms (1)",
+        "Rooms (Class)",
+        "Rooms (Package)",
+        "Services › Rooms",
+        "Chair",
+        "Chair (1)",
+        "chair (2)",
+        "Desk → Loan",
+        "Desk → Loan (1)",
+        "Services::Desk → Services::Loan",
+        "",
+    ];
+    for seed in first..first + rounds {
+        let mut next = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1;
+        let mut under = |n: usize| {
+            next ^= next >> 12;
+            next ^= next << 25;
+            next ^= next >> 27;
+            usize::try_from(next.wrapping_mul(0x2545_f491_4f6c_dd1d) >> 33).unwrap() % n
+        };
+        // Tall enough for the list to show every row.
+        let mut h = workspace_harness(ThemeKind::Light, egui::vec2(SIZE.x, 2400.0));
+        let services = run(&mut h, "uml.package.add", json!({ "name": "Services" }));
+        let shop = run(&mut h, "uml.package.add", json!({ "name": "Shop" }));
+        let mut ends = Vec::new();
+        for package in [&services, &shop] {
+            ends.push(["Desk", "Loan"].map(|name| run(&mut h, "uml.class.add", json!({ "package": package, "name": name }))));
+        }
+        let (mut packages, mut classes) = (vec![services, shop], ends.concat());
+        for _ in 0..16 {
+            let (package, class, name) = (&packages[under(packages.len())], &classes[under(classes.len())], NAMES[under(NAMES.len())]);
+            let [from, _] = &ends[under(2)];
+            let [_, to] = &ends[under(2)];
+            // A name taken there, or none where one is needed, is refused.
+            let mut may = |cmd: &str, params| archforge_ui_egui::testing::run(h.state_mut(), cmd, params).ok()?["id"].as_str().map(str::to_string);
+            match under(6) {
+                0 => packages.extend(may("uml.package.add", json!({ "parent": package, "name": name }))),
+                1 | 2 => classes.extend(may("uml.class.add", json!({ "package": package, "name": name }))),
+                3 => classes.extend(may("uml.nested.add", json!({ "owner": class, "kind": "class", "name": name }))),
+                _ => classes.extend(may("uml.association-class.add", json!({ "from": from, "to": to, "name": name }))),
+            }
+        }
+        select(&mut h, &[]);
+        press(&mut h, "workspace.tabs.add");
+        press(&mut h, &format!("workspace.new-diagram.type.{USE_CASE_DIAGRAM}"));
+        press(&mut h, "workspace.new-diagram.continue");
+        press(&mut h, "workspace.new-diagram.schema");
+        let rows: Vec<String> = owner_rows(&h).into_iter().map(|(_, said)| said).collect();
+        key(&mut h, Key::Escape, Modifiers::NONE);
+        key(&mut h, Key::Escape, Modifiers::NONE);
+        let of: Vec<String> = archforge_uml::contexts::all(doc(&h)).into_iter().map(|o| doc(&h).uuid(o).unwrap().to_string()).collect();
+        let again = format!("again with LONG_SEED={seed} LONG_ROUNDS=1");
+        assert_eq!(rows.len(), of.len() + 1, "{rows:?}, {again}");
+        for (of, row) in of.iter().zip(&rows) {
+            diagram_of(&mut h, of, "Goals");
+            assert_eq!(context(&h), *row, "among {rows:?}, {again}");
+        }
+    }
+}
+
+/// A context reads as its row in New diagram does, whatever else reads almost the same.
+#[test]
+fn a_context_reads_as_its_row_among_lookalikes() {
+    lookalikes_at_random(994, 6);
+}
+
+/// [`a_context_reads_as_its_row_among_lookalikes`] for many more models, and others every day.
+#[test]
+#[ignore = "a long run"]
+fn long_run_a_context_reads_as_its_row_among_lookalikes() {
+    let given = |name: &str, or: u64| std::env::var(name).map_or(or, |s| s.parse().unwrap());
+    lookalikes_at_random(given("LONG_SEED", 994), given("LONG_ROUNDS", 300));
+}
+
+/// A probe in release: how much longer the window takes for a change to the model with a use case diagram
+/// selected, whose Properties are read anew for it, than with nothing selected. The model has 10,000 elements
+/// that can all have one, 100 packages of 99 classes each; the diagram's own class is renamed. Whole frames
+/// are timed, drawn without a screen, so without the graphics card's part, the slowest of the three after
+/// each change, 60 of each in turn, so that whatever else the machine does weighs on both. The bar is a
+/// quarter of one screen refresh, 4 ms, for the difference of the medians. Run with `cargo test --release
+/// -p archforge --test uml_window -- --ignored --nocapture a_change_with_a_use_case_diagram_selected`.
+#[test]
+#[ignore = "a measurement, in release"]
+fn a_change_with_a_use_case_diagram_selected_takes_little_longer() {
+    let mut h = workspace_harness(ThemeKind::Light, SIZE);
+    let mut class = String::new();
+    for p in 0..100 {
+        let s = h.state_mut().session.as_mut().unwrap();
+        let mut add = |cmd: &str, params| s.execute(cmd, &params).unwrap().value["id"].as_str().unwrap().to_string();
+        let package = add("uml.package.add", json!({ "name": format!("Area {p:02}") }));
+        for c in 0..99 {
+            class = add("uml.class.add", json!({ "package": package, "name": format!("Entity {p:02}{c:02}") }));
+        }
+    }
+    let d = diagram_of(&mut h, &class, "Goals");
+    let mut times = [Vec::new(), Vec::new()];
+    for n in 0..120 {
+        let with = n % 2;
+        select(&mut h, if with == 1 { std::slice::from_ref(&d) } else { &[] }.iter().map(String::as_str).collect::<Vec<_>>().as_slice());
+        let rename = json!({ "class": class, "name": format!("Renamed {n}") });
+        h.state_mut().session.as_mut().unwrap().execute("uml.class.rename", &rename).unwrap();
+        let frame = |()| {
+            let started = std::time::Instant::now();
+            h.step();
+            started.elapsed().as_secs_f64() * 1000.0
+        };
+        times[with].push([(); 3].map(frame).into_iter().fold(0.0, f64::max));
+        assert!(with == 0 || context(&h).ends_with(&format!("Renamed {n} · Class")));
+    }
+    let build = if cfg!(debug_assertions) { "debug" } else { "release" };
+    println!("A CHANGE TO THE MODEL ({build}), 10,000 elements:");
+    let [without, with] = times.map(|mut t| {
+        t.sort_by(f64::total_cmp);
+        println!("median {:.3} ms, 95th percentile {:.3} ms, range {:.3} to {:.3} ms", t[t.len() / 2], t[t.len() * 95 / 100], t[0], t[t.len() - 1]);
+        t[t.len() / 2]
+    });
+    println!("with a use case diagram selected, the second, {:.3} ms more; the bar is 4 ms", with - without);
+    assert!(with - without <= 4.0, "{with:.3} ms beside {without:.3} ms");
+}
