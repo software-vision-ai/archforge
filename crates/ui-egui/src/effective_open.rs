@@ -27,7 +27,8 @@
 //! it shows Effective contents after its name, is a way back too.
 //! Either shows the result at the pan and zoom it was left with (`canvas::State::views`). Nothing
 //! here makes an undo step or changes the revision: diagrams open and the source is selected by
-//! `view.open-diagram` and `view.select`.
+//! `view.open-diagram` and `view.select`. The one exception is a name typed in Models that is still
+//! open as a source is shown there: it is written then, as one undo step (`explorer::show`).
 //!
 //! While a version shows, all of it stays in that version (399-J, FigCraft E11): the tabs a source
 //! opens, focuses, returns to or leaves on are the version's, which current work never sees, its
