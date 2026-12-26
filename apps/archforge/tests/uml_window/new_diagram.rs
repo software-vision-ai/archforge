@@ -607,6 +607,58 @@ fn a_refusal_goes_as_soon_as_the_name_is_corrected() {
     }
 }
 
+/// A new schema or package of a name that is taken is refused. The one of that name is chosen instead, and an
+/// agent removes it: a new one of that name, wanted again, is refused no more, and nothing says it is.
+#[test]
+fn a_refusal_does_not_come_back_once_what_it_names_is_gone() {
+    for kind in kinds() {
+        let mut h = details(kind);
+        let pick = |h: &mut Harness<'static, Shell>, word: &str| {
+            press(h, OF);
+            let rows = owner_rows(h);
+            let (row, _) =
+                rows.iter().find(|(_, said)| said.split(" · ").next().is_some_and(|path| path.ends_with(word))).unwrap_or_else(|| panic!("{rows:?}"));
+            press(h, row);
+        };
+        let new = if kind == archforge_er::DIAGRAM_KIND { "New schema" } else { "New package" };
+        pick(&mut h, new);
+        press(&mut h, NAME);
+        key(&mut h, Key::A, Modifiers::COMMAND);
+        h.event(Event::Text("Sales".into()));
+        h.run();
+        press(&mut h, CREATE);
+        assert!(refused(&h).is_some_and(|why| why.contains("Sales")), "{kind}: {:?}", refused(&h));
+        pick(&mut h, "Sales");
+        let sales = chosen(&h).unwrap();
+        super::use_case_contexts::run(&mut h, "element.remove", serde_json::json!({ "ids": [sales] }));
+        if kind == archforge_uml::USE_CASE_DIAGRAM {
+            pick(&mut h, new);
+        }
+        assert_eq!((chosen(&h), name(&h).as_str(), refused(&h)), (None, "Sales", None), "{kind}");
+        press(&mut h, CREATE);
+        assert_eq!((h.state().diagrams.new.is_none(), made(&h)), (true, 1), "{kind}");
+    }
+}
+
+/// The project's package is one thing before it is made and after, so a name asked for stays asked for as
+/// an agent makes the package.
+#[test]
+fn a_refusal_stays_as_an_agent_makes_the_projects_package() {
+    for kind in [archforge_uml::STRUCTURE_DIAGRAM, archforge_uml::USE_CASE_DIAGRAM] {
+        let mut h = workspace_harness(ThemeKind::Light, egui::vec2(1440.0, 900.0));
+        open_details(&mut h, kind);
+        press(&mut h, NAME);
+        key(&mut h, Key::A, Modifiers::COMMAND);
+        key(&mut h, Key::Backspace, Modifiers::NONE);
+        press(&mut h, CREATE);
+        assert_eq!((refused(&h).as_deref(), chosen(&h)), (Some("Name the diagram"), None), "{kind}");
+        agent(&mut h, "uml.package.add", serde_json::json!({ "name": "Sales" }));
+        h.run();
+        assert!(chosen(&h).is_some(), "{kind}: it is made");
+        assert_eq!((name(&h).as_str(), refused(&h).as_deref()), ("", Some("Name the diagram")), "{kind}");
+    }
+}
+
 /// What a press leaves of the dialog: the step it is at with its open list, none when it is closed, and
 /// how many diagrams are made.
 type Left = (Option<(Step, Option<Field>)>, usize);

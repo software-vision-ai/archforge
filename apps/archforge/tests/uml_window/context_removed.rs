@@ -4,7 +4,7 @@
 
 use super::effective::cut_short;
 use super::toolbars::press;
-use super::use_case_contexts::{CREATE, OF, SIZE, doc, drawn, field, library, name, reopened, select, tap, to_details, typed, undo};
+use super::use_case_contexts::{CREATE, OF, SIZE, doc, drawn, field, library, name, reopened, run, select, tap, to_details, typed, undo};
 use super::*;
 use archforge_ui_egui::diagrams::{Of, Step};
 use archforge_uml::USE_CASE_DIAGRAM;
@@ -188,6 +188,54 @@ fn a_context_moved_or_renamed_stays_chosen() {
     }
 }
 
+/// A number tells a class Chair apart in the list, as another holder's name and kind are its holder's name.
+/// A class whose name is that, `Chair (1)`, is then not the only one listed so: removed, it is called by its
+/// row.
+#[test]
+fn one_named_like_a_numbered_row_is_called_by_its_own_row() {
+    let (mut h, made) = library(ThemeKind::Light, SIZE);
+    for (package, name) in [("Services", "Rooms"), ("Services", "Rooms (Class)"), ("Rooms", "Chair")] {
+        let class = run(&mut h, "uml.class.add", json!({ "package": made[package], "name": name }));
+        if package == "Services" {
+            run(&mut h, "uml.nested.add", json!({ "owner": class, "kind": "class", "name": "Chair" }));
+        }
+    }
+    let one = run(&mut h, "uml.class.add", json!({ "package": made["Shop"], "name": "Chair (1)" }));
+    select(&mut h, &[&one]);
+    to_details(&mut h);
+    press(&mut h, OF);
+    typed(&mut h, "chair 1");
+    let listed: Vec<String> = owner_rows(&h).into_iter().map(|(_, said)| said).collect();
+    let row = "Commerce platform › Shop › Chair (1) · Class";
+    assert_eq!(listed, ["Commerce platform › Services › Rooms (Class) › Chair (1) · Class", row]);
+    tap(&mut h, Key::Escape);
+    agent(&mut h, "element.remove", json!({ "ids": [one] }));
+    h.run();
+    assert_eq!((name(&h).as_str(), notice(&h)), ("Chair (1)", removed(row)));
+}
+
+/// An association class without a name is called by its ends, and the diagram a free name. Given a name, the
+/// very words it was called by too, it has one the diagram takes; taken away, the diagram has a free one again.
+#[test]
+fn the_name_suggested_is_the_first_one_an_element_gets() {
+    for named in ["Desk → Loan", "Lending"] {
+        let (mut h, made) = library(ThemeKind::Light, SIZE);
+        let rename = |h: &mut Harness<'static, Shell>, name: &str| {
+            agent(h, "uml.association-class.rename", json!({ "association_class": made["Booking"], "name": name }));
+            h.run();
+        };
+        rename(&mut h, "");
+        select(&mut h, &[&made["Booking"]]);
+        to_details(&mut h);
+        let unnamed = ("Diagram 1".to_string(), "Desk → Loan · Association class".to_string());
+        assert_eq!((name(&h), field(&h)), unnamed);
+        rename(&mut h, named);
+        assert_eq!((name(&h), field(&h)), (named.to_string(), format!("{named} · Association class")));
+        rename(&mut h, "");
+        assert_eq!((name(&h), field(&h)), unnamed, "{named}");
+    }
+}
+
 /// An ER and a structure diagram are of a new schema or package once theirs is removed, as they were:
 /// nothing is asked, the name stays, and Create makes both.
 #[test]
@@ -196,7 +244,7 @@ fn the_other_kinds_take_a_new_one_as_they_did() {
         [(archforge_er::DIAGRAM_KIND, "er.schema.add", "New schema"), (archforge_uml::STRUCTURE_DIAGRAM, "uml.package.add", "New package")]
     {
         let (mut h, _) = library(ThemeKind::Light, SIZE);
-        let of = super::use_case_contexts::run(&mut h, add, json!({ "name": "Orders" }));
+        let of = run(&mut h, add, json!({ "name": "Orders" }));
         select(&mut h, &[]);
         press(&mut h, "workspace.tabs.add");
         press(&mut h, &format!("workspace.new-diagram.type.{kind}"));

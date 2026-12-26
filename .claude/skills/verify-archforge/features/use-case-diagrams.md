@@ -13,9 +13,12 @@ group in the Diagrams explorer. The diagram holds notes; it shows no element of 
   window gets smaller.
 - UC-2: the name suggested is the context's, and follows the context chosen until a name is typed.
 - UC-3: Create, by the button or Enter in the name, makes the diagram and opens it. A new package,
-  or the project's root in an empty project, is made with it in one undo step; a refused Create
-  makes nothing and leaves the cursor in the name. Escape and Cancel make nothing, and Back keeps
-  the name and the context.
+  or the project's root in an empty project, is made with it in one undo step. A refused Create makes
+  nothing, says why and gives the keyboard to the name, or, where the context was removed, to Context
+  (UC-17). The words stay while the same name and context are asked for, also as an agent changes
+  something else. They go with another name or context, and come back with the refused one only while
+  nothing in the model has changed. Escape and Cancel make nothing, and Back keeps the name and the
+  context.
 - UC-4: use case diagrams stand in the group "UML use case diagrams" of the Diagrams explorer, with
   its own `+`, and open from their rows.
 - UC-5: the canvas has Select, Pan, Note and the view tools: no UML tool, no Link note, no handle to
@@ -82,10 +85,12 @@ group in the Diagrams explorer. The diagram holds notes; it shows no element of 
   the same: something more in a package moves up with the rest of it.
 - UC-17: when the context chosen is removed while New diagram is open, by an agent or by an undo, the
   dialog keeps the name, its Context reads "Choose a context" and it says "Desk was removed. Choose another
-  context.", with the path and the kind where another element listed has that name. Create and Enter make
+  context.", with the path and the kind where another element listed has that name or is numbered so
+  ("Chair (1)", UC-9). Create and Enter make
   nothing, no package either, and give the keyboard to Context; choosing another takes the message away. An undo
   that brings the element back lists it again and chooses nothing. One moved or renamed stays chosen, and
-  the name suggested goes along with a new name. The project's own package, taken back by an undo, stays
+  the name suggested goes along with a new name, the first one of an association class without a name
+  too. The project's own package, taken back by an undo, stays
   chosen as the one still to be made. The other two kinds take a new schema or package.
 
 ## How to get to it (user POV)
@@ -116,7 +121,9 @@ package.
 - A new package (UC-3): pick the last row of Context, "New package", type `Support` and click
   Create: `uml.package.list` has `Support` and one undo takes it back with its diagram. The same
   with `Sales` typed is refused in the dialog (`workspace.new-diagram.notice`), and
-  `document.inspect` gives the revision it had before.
+  `document.inspect` gives the revision it had before. Pick the package Sales, remove it with
+  `$V exec element.remove '{"ids": ["<sales>"]}'` and pick "New package" again: the refusal is not
+  back, and Create makes the package.
 - A refused Enter (UC-3), the same for the other two kinds: empty Name, press Enter ("Name the
   diagram"), then `app_type` `Goals` without a click: Name reads `Goals`, and Enter creates. Name has
   the keyboard whichever way the details open: click the `+` of the use case or ER diagrams with the

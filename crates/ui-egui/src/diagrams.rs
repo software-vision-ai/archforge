@@ -19,6 +19,7 @@
 use std::collections::{BTreeSet, HashMap};
 
 use archforge_diagram::{DIAGRAM, diagram};
+use archforge_engine::Revision;
 use archforge_mof::{Obj, Store, Uuid, Value};
 use egui::{Rect, Sense, Stroke, StrokeKind, Vec2, pos2, vec2};
 use serde_json::json;
@@ -120,13 +121,14 @@ pub struct NewDiagram {
     pub in_view: Option<(Step, usize, Laid)>,
 }
 
-/// What Create was asked for: a diagram of a kind and a type, under a name, and what it is of.
+/// What Create was asked for: a diagram of a kind and a type, under a name, and what it is of, by what its
+/// row is known by, so that the kind's home is one thing before it is made and after.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Wanted {
     pub kind: &'static str,
     pub ty: Option<&'static str>,
     pub name: String,
-    pub of: Of,
+    pub of: String,
 }
 
 /// A refusal of Create: why, in plain words, and what was wanted then.
@@ -134,18 +136,30 @@ pub struct Wanted {
 pub struct Refused {
     pub why: String,
     pub wanted: Wanted,
+    said: SaidOf,
 }
+
+/// What a refusal is said of: the model, as the refused Create left it, and in which language.
+type SaidOf = (Option<Revision>, &'static str);
 
 impl NewDiagram {
     /// What Create would make as the dialog stands.
     fn wanted(&self) -> Wanted {
-        Wanted { kind: self.kind, ty: self.ty, name: self.name.trim().to_string(), of: self.of.clone() }
+        Wanted { kind: self.kind, ty: self.ty, name: self.name.trim().to_string(), of: new_diagram_owner::known_by(&self.of) }
+    }
+
+    /// The refusal of just what the dialog wants, where Create was refused that last.
+    fn refused_now(&self) -> Option<&Refused> {
+        self.refused.as_ref().filter(|refused| refused.wanted == self.wanted())
     }
 
     /// Follows the model where it has changed: what the diagram may be of is read again, and what was
     /// chosen is followed into it ([`Owners::follow`]). The name the dialog gave goes along with an
     /// element that has another name now, for a kind that names its diagrams after them. It stays where the
     /// element was removed, where a name was typed, and where the field was emptied to type another.
+    ///
+    /// A refusal that is not on screen while the model or the language is another than the one it was said of
+    /// is forgotten: nobody knows whether it still holds. One on screen stays, as Create's last answer.
     fn follow(
         &mut self,
         ctx: &egui::Context,
@@ -153,7 +167,10 @@ impl NewDiagram {
         session: &archforge_notations::Session,
         kind: &dyn crate::kinds::DiagramKind,
     ) {
-        let store = session.doc();
+        let (store, now) = (session.doc(), said_of(Some(session)));
+        if self.refused.as_ref().is_some_and(|refused| refused.said != now) && self.refused_now().is_none() {
+            self.refused = None;
+        }
         let Some(before) = self.owners.read(uis, store, session.token(), kind) else { return };
         let (of, renamed) = self.owners.follow(&self.of, &before, store, kind);
         self.of = of;
@@ -163,18 +180,13 @@ impl NewDiagram {
         }
     }
 
-    /// Notes that what the dialog wants now is refused, with why.
-    fn refuse(&mut self, why: String) {
-        self.refused = Some(Refused { why, wanted: self.wanted() });
-    }
-
     /// Why Create makes nothing: what the diagram was to be of was removed, until another is chosen; else
-    /// why it was refused, while the dialog wants the same still, however its name or what the diagram is
-    /// of was changed meanwhile.
+    /// why it was refused, while the dialog wants the same, also where its name or what the diagram is of was
+    /// another meanwhile and the model is the one that refused it.
     pub fn refusal(&self) -> Option<&str> {
         match &self.of {
             Of::Gone(gone) => Some(&gone.why),
-            _ => self.refused.as_ref().filter(|r| r.wanted == self.wanted()).map(|r| r.why.as_str()),
+            _ => self.refused_now().map(|refused| refused.why.as_str()),
         }
     }
 
@@ -549,7 +561,7 @@ fn free_name(store: &Store) -> String {
 /// the diagram of it, of the type chosen when its kind has types, opened in the centre. A kind that
 /// names the command for a new one
 /// ([`DiagramKind::new_owner_command`](crate::kinds::DiagramKind::new_owner_command)) has both made
-/// in one undo step. A refusal stays in the dialog, with no menu open over it.
+/// in one undo step. The dialog stays with a refusal and says it, its list closed.
 ///
 /// What the diagram is of is looked for in the model once more. Where it is another by now than the
 /// dialog showed, nothing is made: the dialog shows what it is instead, or asks for another.
@@ -561,9 +573,7 @@ pub(crate) fn create(shell: &mut Shell, ctx: &egui::Context) {
     let Some(edit) = shell.diagrams.new.clone().filter(|edit| edit.of.is_still(&shown)) else { return };
     let name = edit.name.trim().to_string();
     if name.is_empty() {
-        if let Some(edit) = shell.diagrams.new.as_mut() {
-            edit.refuse(tr("Name the diagram"));
-        }
+        refuse(shell, tr("Name the diagram"));
         return;
     }
     let Some(kind) = kind_named(shell, edit.kind) else { return };
@@ -597,12 +607,20 @@ pub(crate) fn create(shell: &mut Shell, ctx: &egui::Context) {
                 crate::canvas::open(shell, id);
             }
         }
-        Err(e) => {
-            if let Some(edit) = shell.diagrams.new.as_mut() {
-                edit.refuse(e);
-            }
-        }
+        Err(why) => refuse(shell, why),
     }
+}
+
+/// Has the open New diagram dialog say that what it wants is refused, with why.
+fn refuse(shell: &mut Shell, why: String) {
+    let said = said_of(shell.session.as_ref());
+    if let Some(new) = shell.diagrams.new.as_mut() {
+        new.refused = Some(Refused { why, wanted: new.wanted(), said });
+    }
+}
+
+fn said_of(session: Option<&archforge_notations::Session>) -> SaidOf {
+    (session.map(archforge_notations::Session::token), crate::i18n::language())
 }
 
 /// Makes a new element with `command` and its params, then a diagram of it with `diagram`, the
@@ -1030,7 +1048,7 @@ fn row_menu(shell: &mut Shell, ui: &egui::Ui, p: &Palette) {
     shell.diagrams.menu = (!outside).then_some(RowMenu { reached, ..menu });
 }
 
-// The New diagram dialog. What its fields, keys and buttons do follows six rules, each kept in one
+// The New diagram dialog. What its fields, keys and buttons do follows seven rules, each kept in one
 // place:
 //
 // - A key. The dialog is given one at a time, before anything of a frame is drawn, and Enter, Space
@@ -1041,22 +1059,31 @@ fn row_menu(shell: &mut Shell, ui: &egui::Ui, p: &Palette) {
 //   card or the select Enter is that control's own press. In the name it is Create; on a step of cards,
 //   with no button reached, it goes on ([`cards_step`]). An arrow key on such a step moves the choice,
 //   and the keyboard with it, so Enter never goes on with another card than the one marked. The details
-//   give it to the name as they open, whichever way that is, and again after a Create that leaves them,
-//   where every refusal can be answered.
+//   give it to the name as they open, whichever way that is, and again after a Create that makes
+//   nothing, but for one that has nothing to be of: that gives it to the field that asks for another.
 // - The name. It is the dialog's to give until the user types one, and again once the field is
 //   emptied ([`NewDiagram::give_name`]): a name typed is never replaced, whatever it says and
 //   whichever kind is chosen, and one given always is, by the kind chosen next and, for a kind whose
 //   name follows it, by what the diagram is of. What is typed next goes on at the end of the name
 //   given. A key that changes nothing types nothing, nor does a composition called off ([`typed_in`]).
 //   Its undo goes back to what the dialog opened with, and goes with the dialog.
-// - A refusal. It belongs to what was refused and is shown while the dialog wants just that
-//   ([`NewDiagram::refusal`]), until Back leaves the details.
+// - What the diagram is of ([`Of`]). It is followed as the model changes ([`Owners::follow`]): renamed or
+//   moved, it stays chosen. Removed, it is another only where the kind does not ask: a new one. Where the
+//   kind asks, nothing is chosen from then on, the name stays, the dialog says what was removed, in place of
+//   any refusal, and Create makes nothing, until the person picks another; an undo that brings it back picks
+//   nothing. Another kind picks what it is of anew.
+// - A refusal. It is Create's last answer, to just what was wanted, and is shown while the dialog wants that
+//   ([`NewDiagram::refusal`]), until Back leaves the details. It was judged against one model and said in one
+//   language. Once either is another, a refusal on screen stays, as most changes have no bearing on it and
+//   words that go by themselves would read as a yes; one that is not on screen, or leaves it after, is
+//   forgotten ([`NewDiagram::follow`]). So none comes back that may hold no more. The next Create judges anew.
 // - The list of what the diagram is of ([`Owners`]). It opens at the element chosen. While it is open
 //   its field keeps the keyboard, so no key reaches a control behind it: the arrows and Tab go round
 //   its rows, Enter picks the one reached, and what is typed narrows it where the kind tells its
 //   elements apart; elsewhere Space picks as Enter does. A pick, Escape, a press elsewhere and a second
 //   press of its field close it, the first two leaving the keyboard with the field; Create and Back
-//   close it too, so it is open over the details alone and over no refusal.
+//   close it too, so it is open over the details alone, and what Create answers is seen at once. A change of
+//   the model leaves it open and narrowed as it is, one that removes what was chosen too.
 // - The cards. They stand side by side while each shows its name whole, else one above the other, as
 //   high as the longest of their sentences needs, and scroll where the window is too low for them
 //   ([`lay_cards`]); the title and the buttons always show. The card the keys choose or reach is

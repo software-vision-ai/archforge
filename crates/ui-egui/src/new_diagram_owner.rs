@@ -66,7 +66,10 @@ impl Of {
 #[derive(Debug, Clone, PartialEq)]
 struct Step {
     of: Obj,
+    /// What it is called ([`Step::read`]).
     name: String,
+    /// Whether it has no name of its own, and is called something for want of one.
+    unnamed: bool,
     /// The place of the one holding it, which comes before it.
     up: Option<usize>,
 }
@@ -79,6 +82,13 @@ struct Offer {
     step: usize,
     /// How it is told apart, for a kind that does.
     face: Option<Face>,
+}
+
+impl Offer {
+    /// What its row calls the element at the place `step` of its path, where that is more than its name.
+    fn told(&self, step: usize) -> Option<&str> {
+        self.face.iter().flat_map(|face| &face.told).find(|(of, _)| *of == step).map(|(_, said)| said.as_str())
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -164,14 +174,15 @@ impl Shown {
     }
 }
 
-/// What `o` is called, as Models calls it: its name, else what its notation calls it without one
-/// (an association class by its ends, `Desk → Loan`).
-fn named(uis: &[&'static dyn NotationUi], store: &Store, o: Obj) -> String {
-    let name = archforge_core::name_of(store, o);
-    if !name.trim().is_empty() {
-        return name;
+impl Step {
+    /// The element `of`, held by the one at the place `up`, called as Models calls it: its name, else what its
+    /// notation calls it without one (an association class by its ends, `Desk → Loan`).
+    fn read(uis: &[&'static dyn NotationUi], store: &Store, of: Obj, up: Option<usize>) -> Step {
+        let name = archforge_core::name_of(store, of);
+        let unnamed = name.trim().is_empty();
+        let without = || crate::notation_ui::of(uis, store, of).and_then(|ui| ui.unnamed(store, of)).unwrap_or_else(|| tr("Unnamed"));
+        Step { of, name: if unnamed { without() } else { name }, unnamed, up }
     }
-    crate::notation_ui::of(uis, store, o).and_then(|ui| ui.unnamed(store, o)).unwrap_or_else(|| tr("Unnamed"))
 }
 
 /// The place of `o` among `steps`, and those of the elements holding it, up to the one under the model:
@@ -181,7 +192,7 @@ fn step_of(steps: &mut Vec<Step>, places: &mut HashMap<Obj, usize>, uis: &[&'sta
     let mut up = added.last().map_or(Some(o), |top| store.container(*top).ok().flatten().map(|(c, _)| c)).and_then(|c| places.get(&c).copied());
     for of in added.into_iter().rev() {
         places.insert(of, steps.len());
-        steps.push(Step { of, name: named(uis, store, of), up });
+        steps.push(Step::read(uis, store, of, up));
         up = steps.len().checked_sub(1);
     }
     up
@@ -206,7 +217,7 @@ impl Offered {
             let Some(step) = (match kind.owner_face() {
                 Some(_) => step_of(&mut read.steps, &mut places, uis, store, o),
                 None => {
-                    read.steps.push(Step { of: o, name: named(uis, store, o), up: None });
+                    read.steps.push(Step::read(uis, store, o, None));
                     read.steps.len().checked_sub(1)
                 }
             }) else {
@@ -240,7 +251,7 @@ impl Offered {
             same.entry((step.up, &step.name)).or_default().push(i);
         }
         let in_full = |i: &usize| {
-            let of = self.steps.get(*i).map(|step| step.of).filter(|of| archforge_core::name_of(store, *of).trim().is_empty())?;
+            let of = self.steps.get(*i).filter(|step| step.unnamed)?.of;
             Some((*i, crate::notation_ui::of(uis, store, of)?.unnamed_in_full(store, of)?))
         };
         let mut told: Vec<(usize, String)> = Vec::new();
@@ -262,8 +273,8 @@ impl Offered {
     fn find_names_alike(&mut self, keys: &[String]) {
         let called = |offer: &Offer| {
             let word = offer.face.as_ref()?.word;
-            let told = offer.face.iter().flat_map(|face| &face.told).find(|(step, _)| *step == offer.step);
-            Some([Some((Cow::from(keys.get(offer.step)?), word)), told.map(|(_, said)| (Cow::from(name_key(said)), word))])
+            let numbered = offer.told(offer.step).map(|said| (Cow::from(name_key(said)), word));
+            Some([Some((Cow::from(keys.get(offer.step)?), word)), numbered])
         };
         let called: Vec<_> = self.offers.iter().map(|offer| called(offer).unwrap_or_default()).collect();
         let mut same: HashMap<_, usize> = HashMap::new();
@@ -373,8 +384,7 @@ impl Offered {
 
     /// What `offer`'s row calls the element of its path at the place `step`.
     fn name<'a>(&'a self, offer: &'a Offer, step: usize) -> &'a str {
-        let told = offer.face.as_ref().and_then(|face| face.told.iter().find(|(of, _)| *of == step));
-        told.map(|(_, said)| said).or_else(|| self.steps.get(step).map(|step| &step.name)).map_or("", String::as_str)
+        offer.told(step).or_else(|| self.steps.get(step).map(|step| step.name.as_str())).unwrap_or_default()
     }
 
     /// The element `id`, or a new one for none, as what a diagram is of.
@@ -386,27 +396,29 @@ impl Offered {
         }
     }
 
-    /// The name of what is chosen, an element's or a new one's, before a number tells it apart; none for an
-    /// element that is not offered, and where nothing is chosen.
+    /// The name the model has for what is chosen, or the words for a new one; none for an element without a name
+    /// of its own, whatever it is called, for one that is not offered, and where nothing is chosen.
     fn named(&self, of: &Of) -> Option<&str> {
         match of {
             Of::New | Of::Home(None) => Some(&self.new),
             Of::Gone(_) => None,
             Of::Element(id) | Of::Home(Some(id)) => {
                 let offer = self.offers.iter().find(|o| o.id == *id)?;
-                self.steps.get(offer.step).map(|step| step.name.as_str())
+                self.steps.get(offer.step).filter(|step| !step.unnamed).map(|step| step.name.as_str())
             }
         }
     }
 
-    /// What `id` is called where it stands in a sentence: its name, or, where another element offered has
-    /// that name too, all that its row says, which no other row does.
+    /// What `id` is called where it stands in a sentence: its name, or, where another element offered is called
+    /// the same, by its name or by the number its row tells it apart with, all that its own row says, which no
+    /// other row does.
     fn called(&self, id: Uuid) -> Option<String> {
         let offer = self.offers.iter().find(|o| o.id == id)?;
-        let key = |o: &Offer| self.steps.get(o.step).map(|step| name_key(&step.name));
-        let own = key(offer);
-        let mut namesakes = self.offers.iter().filter(|o| o.id != id && key(o) == own);
-        match offer.face.as_ref().filter(|_| namesakes.next().is_some()) {
+        let names = |o: &Offer| [self.steps.get(o.step).map(|step| name_key(&step.name)), o.told(o.step).map(name_key)];
+        let own = names(offer);
+        let mut others = self.offers.iter().filter(|o| o.id != id);
+        let namesake = others.any(|o| names(o).iter().flatten().any(|name| own.iter().flatten().any(|own| own == name)));
+        match offer.face.as_ref().filter(|_| namesake) {
             Some(face) => Some(row_name([self.path(offer).join(PATH_SEP).as_str(), self.word(face)])),
             None => self.steps.get(offer.step).map(|step| step.name.clone()),
         }
@@ -494,7 +506,7 @@ impl Owners {
     /// What was chosen as `of` before the model changed, `before` it, as the model of `store` has it now:
     /// the home is the home still, made or not, and where the element is gone, nothing is chosen for a
     /// `kind` that asks for another, and a new one for every other kind. The second is whether it is there
-    /// still and its name is another now.
+    /// still and its name is another now: a first one, or none any more, too.
     pub(crate) fn follow(&self, of: &Of, Before(before): &Before, store: &Store, kind: &dyn DiagramKind) -> (Of, bool) {
         let now = match (of, &self.offered.home) {
             (Of::Gone(_), _) => return (of.clone(), false),
@@ -655,8 +667,9 @@ impl Owners {
     }
 }
 
-/// What the row of `of` is known by, whatever it says and wherever it stands. Nothing has no row.
-fn known_by(of: &Of) -> String {
+/// What `of` and its row are known by, whatever the row says and wherever it stands: the home by one word,
+/// made or not. Nothing has no row.
+pub(crate) fn known_by(of: &Of) -> String {
     match of {
         Of::Element(id) => id.to_string(),
         Of::Home(_) => HOME.into(),

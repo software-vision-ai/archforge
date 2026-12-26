@@ -78,8 +78,9 @@ fn a_context_removed_is_named_and_nothing_is_made_until_another_is_chosen() {
                     While::ListOpen | While::Filtered => click_id(&mut h, OF),
                 }
                 if during == While::Filtered {
-                    typed(&mut h, "billing");
+                    typed(&mut h, "desk");
                 }
+                let listed = rows(&h);
                 remove_chosen(&mut h);
                 h.run();
                 match during {
@@ -90,8 +91,10 @@ fn a_context_removed_is_named_and_nothing_is_made_until_another_is_chosen() {
                     }
                     While::ListOpen | While::Filtered => {
                         assert!(list_open(&h), "{at}: the list stays");
-                        let left = rows(&h).into_iter().filter(|row| during == While::ListOpen || !row.contains("Billing")).count();
-                        assert_eq!(left == 0, during == While::Filtered, "{at}: as it was narrowed, {:?}", rows(&h));
+                        assert_eq!(listed.len(), if during == While::Filtered { 2 } else { 6 }, "{at}: {listed:?}");
+                        // Sales takes along the two in it, whose rows begin with its name.
+                        let left: Vec<String> = listed.into_iter().filter(|row| !row.starts_with(called)).collect();
+                        assert_eq!(rows(&h), left, "{at}: narrowed as it was");
                         key(&mut h, Key::Escape, Modifiers::NONE);
                     }
                 }
@@ -243,6 +246,98 @@ fn an_earlier_refusal_does_not_come_back() {
     h.run();
     assert_eq!(notice(&h), removed("Billing › Desk · Class"));
     assert_ne!(notice(&h), Some(refused));
+}
+
+/// A refusal is said of the model it was judged against. Once an agent has changed that, or the language is
+/// another, one that is not on screen is not said again, by whichever way what was refused is wanted again: no
+/// package is called Billing by then, and Create makes one.
+#[test]
+fn a_refusal_is_not_said_again_of_another_model() {
+    type Step = fn(&mut Harness<'static, Shell>);
+    let remove: Step = |h| {
+        let billing = owner_named(h, "Billing").unwrap().to_string();
+        run_in(h, "element.remove", serde_json::json!({ "ids": [billing] }));
+        h.run();
+    };
+    let rename: Step = |h| {
+        let billing = owner_named(h, "Billing").unwrap().to_string();
+        run_in(h, "sketch.package.rename", serde_json::json!({ "package": billing, "name": "Till" }));
+        h.run();
+    };
+    let new_again: Step = |h| {
+        click_id(h, OF);
+        let new = rows(h).iter().position(|row| row == "New package").unwrap();
+        click_id(h, &format!("{OF}.{new}"));
+    };
+    let ways: [(&str, [Step; 3]); 5] = [
+        ("Billing chosen and removed", [|h| pick_owner(h, 3), remove, new_again]),
+        ("another chosen, Billing renamed", [|h| pick_owner(h, 0), rename, new_again]),
+        ("another name typed, Billing removed", [|h| type_name(h, "Goals"), remove, |h| type_name(h, "Billing")]),
+        ("Billing removed, another name typed", [remove, |h| type_name(h, "Goals"), |h| type_name(h, "Billing")]),
+        ("Billing removed, another chosen", [remove, |h| pick_owner(h, 0), new_again]),
+    ];
+    let refused = || {
+        let mut h = desks(APART_THEN_SKETCH, LARGE);
+        to_details(&mut h);
+        pick_owner(&mut h, 5);
+        type_name(&mut h, "Billing");
+        click_id(&mut h, CREATE);
+        assert_eq!(notice(&h).as_deref(), Some("There is a package named Billing already."));
+        h
+    };
+    for (way, steps) in ways {
+        let mut h = refused();
+        for step in steps {
+            step(&mut h);
+        }
+        assert_eq!((name(&h).as_str(), field(&h).as_str(), notice(&h)), ("Billing", "New package", None), "{way}");
+        click_id(&mut h, CREATE);
+        assert_eq!((h.state().diagrams.new.is_none(), made(&h).1), (true, vec!["Billing".to_string()]), "{way}");
+    }
+    let mut h = refused();
+    type_name(&mut h, "Goals");
+    h.state_mut().state.language = "de".into();
+    h.run();
+    type_name(&mut h, "Billing");
+    let said = notice(&h);
+    crate::i18n::set_language("en");
+    assert_eq!(said, None, "words of another language");
+}
+
+/// Whatever Create was refused for, the refusal on screen stays there while the same is wanted: an agent's
+/// change beside it, taken back and made again, takes no word of it away.
+#[test]
+fn a_refusal_on_screen_stays_over_a_change_beside_it() {
+    for (kinds, typed, why) in [
+        (OUTLINE_THEN_SKETCH, "", "Name the diagram"),
+        (OUTLINE_THEN_SKETCH, "Sales", "There is a package named Sales already."),
+        (UNKNOWN_OUTLINE, "Billing", "test.unknown"),
+        (SKETCH_THEN_OUTLINE, "Billing", "the sketch makes no package"),
+    ] {
+        let mut h = with_packages(ThemeKind::Light, kinds, &["Sales"]);
+        on_to_details(&mut h);
+        pick_owner(&mut h, 1);
+        type_name(&mut h, typed);
+        click_id(&mut h, CREATE);
+        let refused = notice(&h);
+        assert!(refused.as_ref().is_some_and(|said| said.contains(why)), "{typed:?}: {refused:?}");
+        let sales = owner_named(&h, "Sales").unwrap().to_string();
+        run_in(&mut h, "sketch.class.add", serde_json::json!({ "package": sales, "name": "Desk" }));
+        h.run();
+        assert_eq!(notice(&h), refused, "{typed:?}: a class added");
+        for back in [true, false] {
+            let session = h.state_mut().session.as_mut().unwrap();
+            if back {
+                session.undo().unwrap()
+            } else {
+                session.redo().unwrap()
+            };
+            h.run();
+            assert_eq!(notice(&h), refused, "{typed:?}: undone: {back}");
+        }
+        click_id(&mut h, CREATE);
+        assert_eq!((notice(&h), made(&h)), (refused, names(&["Sales"], &[])), "{typed:?}: refused still");
+    }
 }
 
 /// Renamed by an agent, the element stays chosen and the name goes along while it is the one suggested,
