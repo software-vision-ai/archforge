@@ -126,7 +126,9 @@ counts them.
    class, an association class or an interface. Enumerations, data types and primitive types have
    none. Its list shows each with its path and its kind, and it starts with what is selected in
    **Models**, or with the nearest one that holds that. The diagram takes the name of its context
-   until you type one. **Create** makes the diagram and opens it in its tab.
+   until you type one. If an agent removes the context you chose, the dialog keeps the name, says what
+   was removed and asks for another; until you choose one, **Create** makes nothing. If an agent moves
+   or renames it, it stays chosen. **Create** makes the diagram and opens it in its tab.
 
    <!-- picture: workspace-new-diagram-details light | New diagram's last step for a class diagram: its name and the Package it is of -->
 

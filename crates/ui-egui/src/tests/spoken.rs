@@ -277,7 +277,7 @@ type Opens = (&'static str, &'static dyn Fn(&mut Shell));
 
 /// The shell's dialogs that had no name (AR-1014).
 const DIALOGS: [Opens; 8] = {
-    use crate::diagrams::{NewDiagram, Step};
+    use crate::diagrams::{NewDiagram, Of, Step};
     [
         ("About Archforge", &crate::support::open),
         ("Settings", &crate::settings::open),
@@ -296,8 +296,7 @@ const DIALOGS: [Opens; 8] = {
                 given: None,
                 kind: SKETCH,
                 ty: None,
-                owner: None,
-                home: false,
+                of: Of::New,
                 menu: None,
                 owners: Default::default(),
                 refused: None,

@@ -146,7 +146,7 @@ fn the_list_keys_act_only_alone() {
 #[test]
 fn the_list_cannot_open_behind_a_hold_or_a_dialog() {
     use crate::chat_delete::Ask;
-    use crate::diagrams::{NewDiagram, Step};
+    use crate::diagrams::{NewDiagram, Of, Step};
     let blocks: [&dyn Fn(&mut Shell); 11] = [
         &|s| s.begin_hold().unwrap(),
         &|s| s.session = None,
@@ -163,8 +163,7 @@ fn the_list_cannot_open_behind_a_hold_or_a_dialog() {
                 given: None,
                 kind: "",
                 ty: None,
-                owner: None,
-                home: false,
+                of: Of::New,
                 menu: None,
                 owners: Default::default(),
                 refused: None,

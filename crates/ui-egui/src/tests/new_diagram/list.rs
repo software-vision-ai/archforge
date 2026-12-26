@@ -6,11 +6,11 @@ use super::*;
 use crate::diagrams::Field;
 use egui::{Event, Key, Modifiers};
 
-const OF: &str = "workspace.new-diagram.schema";
+pub(super) const OF: &str = "workspace.new-diagram.schema";
 
 /// A workspace of `kinds` with the packages Sales and Billing, a class Desk in each and a class Billing
 /// in Sales.
-fn desks(kinds: &'static [&'static dyn crate::kinds::DiagramKind], size: egui::Vec2) -> Harness<'static, Shell> {
+pub(super) fn desks(kinds: &'static [&'static dyn crate::kinds::DiagramKind], size: egui::Vec2) -> Harness<'static, Shell> {
     let mut h = with_packages(ThemeKind::Light, kinds, &["Sales", "Billing"]);
     let packages: Vec<String> = {
         let store = h.state().session.as_ref().unwrap().doc();
@@ -25,12 +25,8 @@ fn desks(kinds: &'static [&'static dyn crate::kinds::DiagramKind], size: egui::V
     h
 }
 
-fn run_in(h: &mut Harness<'static, Shell>, cmd: &str, params: serde_json::Value) {
-    h.state_mut().session.as_mut().unwrap().execute(cmd, &params).unwrap();
-}
-
 /// What a screen reader says of each row of the open list, from the top.
-fn rows(h: &Harness<'static, Shell>) -> Vec<String> {
+pub(super) fn rows(h: &Harness<'static, Shell>) -> Vec<String> {
     use egui_kittest::kittest::NodeT as _;
     let nodes = h.root().children_recursive();
     let items = nodes.filter(|n| n.accesskit_node().role() == egui::accesskit::Role::MenuItem);
@@ -38,7 +34,7 @@ fn rows(h: &Harness<'static, Shell>) -> Vec<String> {
 }
 
 /// What the row the keys have reached is called, as the list's field says to a screen reader.
-fn active(h: &Harness<'static, Shell>) -> Option<String> {
+pub(super) fn active(h: &Harness<'static, Shell>) -> Option<String> {
     use egui_kittest::kittest::NodeT as _;
     let field = crate::widgets::egui_id(OF).accesskit_id();
     let field = h.root().children_recursive().find(|n| n.accesskit_node().locate().0 == field)?;
@@ -53,11 +49,11 @@ fn told_of_a_row(h: &Harness<'static, Shell>) -> bool {
 }
 
 /// What the field says to a screen reader, after its label.
-fn field(h: &Harness<'static, Shell>) -> String {
+pub(super) fn field(h: &Harness<'static, Shell>) -> String {
     crate::testing::said(h, OF).unwrap().0.strip_prefix("Context: ").unwrap().to_string()
 }
 
-fn typed(h: &mut Harness<'static, Shell>, text: &str) {
+pub(super) fn typed(h: &mut Harness<'static, Shell>, text: &str) {
     for c in text.chars() {
         h.event(Event::Text(c.into()));
     }
@@ -79,7 +75,7 @@ fn wheel(h: &mut Harness<'static, Shell>, over: egui::Pos2, by: f32) {
     }
 }
 
-fn list_open(h: &Harness<'static, Shell>) -> bool {
+pub(super) fn list_open(h: &Harness<'static, Shell>) -> bool {
     h.state().diagrams.new.as_ref().is_some_and(|n| n.menu == Some(Field::Owner))
 }
 
@@ -166,7 +162,7 @@ fn typing_narrows_the_list_and_enter_picks_the_first_left() {
     assert_eq!((rows(&h).len(), active(&h).as_deref()), (6, Some("Billing › Desk · Class")), "whole again, at what is chosen");
     typed(&mut h, "new");
     enter(&mut h);
-    assert_eq!((field(&h).as_str(), h.state().diagrams.new.as_ref().unwrap().owner), ("New package", None));
+    assert_eq!((field(&h).as_str(), h.state().diagrams.new.as_ref().unwrap().of.element()), ("New package", None));
     // Escape closes the list alone, however much was typed, and what is typed next goes nowhere.
     enter(&mut h);
     typed(&mut h, "desk");

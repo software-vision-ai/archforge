@@ -643,21 +643,18 @@ fn cross_again(
 #[test]
 fn branches_made_at_random_lose_nothing_in_a_clean_merge() {
     let rounds = given("MERGE_ROUNDS").unwrap_or(12);
-    let met = merged_at_random(rounds, given("MERGE_SEED").unwrap_or(995));
-    assert!(met.clean[2] > 0 && met.refused.iter().sum::<u32>() > 0, "three in a row were clean, and some were refused");
-    assert!(met.crossed > 0, "branches merged both ways before were merged again");
-    assert!(met.clashing > 0, "some of them came from two versions that clash");
-    assert!(met.many[0] > 0, "some of them came from three versions or more");
-    if rounds >= 100 {
-        assert_eq!(met.kinds, KINDS, "every kind of step was taken");
-    }
+    merged_at_random(rounds, given("MERGE_SEED").unwrap_or(995)).every_case(rounds);
 }
 
-/// The same with other branches each time. What a few rounds meet is up to their seed, so nothing is asked of that.
+/// The same with other branches each time. What a few rounds meet is up to their seed, so only many are asked for it.
 #[test]
 #[ignore = "a long run"]
 fn long_run_branches_made_at_random() {
-    merged_at_random(given("LONG_ROUNDS").unwrap_or(40), given("LONG_SEED").unwrap_or(1028));
+    let rounds = given("LONG_ROUNDS").unwrap_or(40);
+    let met = merged_at_random(rounds, given("LONG_SEED").unwrap_or(1028));
+    if rounds >= 100 {
+        met.every_case(rounds);
+    }
 }
 
 /// What the rounds of [`merged_at_random`] have met.
@@ -672,6 +669,19 @@ struct Met {
     many: [u32; 2],
     /// How many kinds of step there were.
     kinds: usize,
+}
+
+impl Met {
+    /// Fails if a case that the `rounds` are there for was not met.
+    fn every_case(&self, rounds: u64) {
+        assert!(self.clean[2] > 0 && self.refused.iter().sum::<u32>() > 0, "three in a row were clean, and some were refused");
+        assert!(self.crossed > 0, "branches merged both ways before were merged again");
+        assert!(self.clashing > 0, "some of them came from two versions that clash");
+        assert!(self.many[0] > 0, "some of them came from three versions or more");
+        if rounds >= 100 {
+            assert_eq!(self.kinds, KINDS, "every kind of step was taken");
+        }
+    }
 }
 
 /// `rounds` rounds of `seed`.

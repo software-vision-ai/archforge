@@ -64,7 +64,7 @@ fn holds(packages: &[&str], diagrams: &[&str]) -> (Vec<String>, Vec<(String, Str
 
 /// The name and the context the open dialog holds.
 fn edit(h: &Harness<'static, Shell>) -> (String, Option<Uuid>) {
-    h.state().diagrams.new.as_ref().map(|n| (n.name.clone(), n.owner)).expect("the dialog is open")
+    h.state().diagrams.new.as_ref().map(|n| (n.name.clone(), n.of.element())).expect("the dialog is open")
 }
 
 /// The step the dialog is at; none when it is closed.

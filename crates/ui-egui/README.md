@@ -34,8 +34,10 @@ the Diagrams explorer (`diagrams`: the model's folders and diagrams, each diagra
 types saying its type, the model behind the open diagram, the New diagram dialog from its `+` and
 the tab strip's, asking the kind, then the type for a kind with types, then the name and the owner,
 picked from a list (`new_diagram_owner`, AR-992: the names alone, or, where the diagram kind tells its
-owners apart, each one's icon, path and kind, filtered as the list is typed into; Properties show such
-a diagram's owner by the same path and kind, with the way to its row in Models, `diagram_context`),
+owners apart, each one's icon, path and kind, filtered as the list is typed into; once an agent removes
+the one picked, another is asked for where the kind asks, AR-993, else a new one takes its place;
+Properties show such a diagram's owner by the same path and kind, with the way to its row in Models,
+`diagram_context`),
 a diagram row's menu and Delete
 key, which delete a diagram that is no package's default and on a default open the default-deletion
 dialog, `diagram_delete`: the diagram and its owner named, the diagrams that may replace it offered,

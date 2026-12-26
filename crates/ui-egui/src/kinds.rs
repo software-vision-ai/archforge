@@ -18,7 +18,7 @@
 
 use archforge_mof::{Obj, Store};
 
-pub(crate) use archforge_shell_api::kinds::{DiagramKind, DiagramType, Home, MenuRow, ModelRow, Press, ToolUse, diagram_icon};
+pub(crate) use archforge_shell_api::kinds::{DiagramKind, DiagramType, Home, MenuRow, ModelRow, OwnerGone, Press, ToolUse, diagram_icon};
 
 use crate::Shell;
 

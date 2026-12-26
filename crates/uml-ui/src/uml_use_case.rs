@@ -4,8 +4,8 @@
 
 use archforge_mof::{Obj, Store, Uuid};
 use archforge_shell_api::cx::Ctx;
-use archforge_shell_api::i18n::tr;
-use archforge_shell_api::kinds::{DiagramKind, Home, KindTool, MenuRow, ModelRow, OwnerFace};
+use archforge_shell_api::i18n::{fmt, tr};
+use archforge_shell_api::kinds::{DiagramKind, Home, KindTool, MenuRow, ModelRow, OwnerFace, OwnerGone};
 use egui::{Painter, Rect, Shape, Stroke, StrokeKind, vec2};
 use serde_json::json;
 
@@ -109,6 +109,12 @@ impl DiagramKind for UmlUseCaseKind {
 
     fn owner_face(&self) -> Option<fn(&Store, Obj) -> OwnerFace> {
         Some(context_face)
+    }
+
+    /// A context removed while New diagram is open is never swapped for another: the dialog asks.
+    fn owner_gone(&self, called: &str) -> Option<OwnerGone> {
+        let why = fmt(&tr("{name} was removed. Choose another context."), &[("name", called)]);
+        Some(OwnerGone { ask: tr("Choose a context"), why })
     }
 
     /// The element selected, or the nearest one holding it that a diagram may be of.

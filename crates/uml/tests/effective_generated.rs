@@ -14,7 +14,8 @@
 //!
 //! A model that breaks one is shrunk, an item at a time, to a smallest model that still breaks it,
 //! and the failure prints that model. The gate runs 4000 seeds in about two seconds; `SEEDS=n`
-//! runs n. Before each record knew its merge contexts, seed 2160 broke invariant 2:
+//! runs n, and `long_run_generated_models_keep_the_invariants` a million others. Before each record
+//! knew its merge contexts, seed 2160 broke invariant 2:
 //! `an_alias_of_another_merges_result_beside_its_own_copy_is_unresolved` in `effective_merge.rs` is
 //! its shrunk model.
 
@@ -455,15 +456,40 @@ fn shrink(spec: Spec, broke: &Broken) -> (Spec, Broken) {
     (spec, broke)
 }
 
+/// What the model of `seed` breaks, with a smallest model that breaks it too, if it breaks any invariant.
+fn fault(seed: u64) -> Option<(Spec, Broken)> {
+    let spec = generate(seed);
+    let broke = broken(&spec)?;
+    Some(shrink(spec, &broke))
+}
+
+/// The number the environment gives as `name`.
+fn given(name: &str) -> Option<u64> {
+    std::env::var(name).ok().map(|n| n.parse().unwrap())
+}
+
 /// The models of the seeds the gate runs, each resolved at every package, keep every invariant.
 #[test]
 fn generated_models_keep_the_invariants() {
-    let seeds: u64 = std::env::var("SEEDS").map_or(4000, |s| s.parse().unwrap());
-    for seed in 0..seeds {
-        let spec = generate(seed);
-        if let Some(broke) = broken(&spec) {
-            let (spec, broke) = shrink(spec, &broke);
+    for seed in 0..given("SEEDS").unwrap_or(4000) {
+        if let Some((spec, broke)) = fault(seed) {
             panic!("seed {seed} breaks invariant {}: {broke:?}\nshrunk model: {spec:?}", broke.invariant);
         }
     }
+}
+
+/// The same with many more models, others each time. It goes on after one that breaks an invariant, so
+/// a fault that is known hides no other.
+#[test]
+#[ignore = "a long run"]
+fn long_run_generated_models_keep_the_invariants() {
+    let (first, rounds) = (given("LONG_SEED").unwrap_or(1028), given("LONG_ROUNDS").unwrap_or(1_000_000));
+    let mut faults = 0;
+    for seed in first..first + rounds {
+        if let Some((spec, broke)) = fault(seed) {
+            println!("FAULT seed {seed} breaks invariant {}: {broke:?}, shrunk model: {spec:?}", broke.invariant);
+            faults += 1;
+        }
+    }
+    assert!(faults == 0, "FAULTS {faults} of {rounds} models break an invariant");
 }
