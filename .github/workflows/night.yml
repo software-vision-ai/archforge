@@ -14,7 +14,7 @@
 # into .github/night/known.json, so a red run always means a new one. GitHub starts the run some time
 # after the minute below, later when it is busy, and tells whoever last changed the schedule when
 # it fails. A pull request that touches the run tries it, without the gate, which has a run of its
-# own there.
+# own there. One that only adds a ticket to known.json or takes one out does not.
 name: Night run
 
 on:
@@ -28,6 +28,7 @@ on:
       - ".github/workflows/night.yml"
       - ".github/night/**"
       - ".github/actions/**"
+      - "!.github/night/known.json"
 
 permissions:
   contents: read
