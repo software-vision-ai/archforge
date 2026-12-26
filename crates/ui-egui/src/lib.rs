@@ -1276,7 +1276,8 @@ impl Shell {
 
     /// Closes tab `i`'s project, asking first when it holds unsaved changes (Save, Don't save,
     /// Cancel) or when its changes could not be written (Close without writing, confirmed). A
-    /// description being typed is written first; one refused counts as unsaved.
+    /// description being typed and a name open in Models are written first; a description refused
+    /// counts as unsaved.
     pub fn close_tab(&mut self, i: usize) {
         if i >= self.tabs.len() || self.tabs[i].closing.is_some() {
             return;
@@ -1286,7 +1287,7 @@ impl Shell {
         }
         if self.active == Some(i) {
             self.leave_version();
-            panels::commit_description(self);
+            self.settle_typing();
         }
         let path = self.tabs[i].path.clone();
         // A value refused in its field is unsaved work, and nothing that could not be written.
@@ -1432,7 +1433,7 @@ impl Shell {
     }
 
     /// Quitting: asks about each project with unsaved changes in turn, then lets the window close.
-    /// The description being typed is written first; one refused counts as unsaved.
+    /// What is being typed is written first, as [`Self::close_tab`] does.
     fn start_quit(&mut self, ctx: &egui::Context) {
         if self.remember(hold::Waiting::Quit) {
             // Held until closed: the closing's question comes first, and the quit follows it.
@@ -1442,9 +1443,7 @@ impl Shell {
             return;
         }
         self.leave_version();
-        if self.active.is_some() {
-            panels::commit_description(self);
-        }
+        self.settle_typing();
         if (0..self.tabs.len()).any(|i| self.quit_asks(i)) {
             self.quitting = true;
         } else {
@@ -1461,6 +1460,8 @@ impl Shell {
         if !std::mem::take(&mut self.quitting) {
             return;
         }
+        // Typed in a project that showed while another closed.
+        self.settle_typing();
         let Some(i) = (0..self.tabs.len()).find(|i| self.quit_asks(*i)) else { return self.confirm_quit(ctx) };
         if self.active != Some(i) {
             self.activate(i);
@@ -1523,9 +1524,9 @@ impl Shell {
                 self.tabs[i].close_error = Some(CloseError::Said(skill_tab::unkept_reason()));
                 return;
             }
-            // So does the description being typed; one refused keeps the project open, its
+            // So does what else is being typed; a description refused keeps the project open, its
             // refusal shown in Properties and on the tab.
-            if panels::commit_description(self) {
+            if self.settle_typing() {
                 self.tabs[i].close_error = self.panels.notice.clone().map(CloseError::Said);
                 self.quitting = false;
                 return;
@@ -1650,8 +1651,16 @@ impl Shell {
         }
     }
 
-    /// Parks the project shown in its tab, its last changes handed to the host first, the
-    /// description being typed among them; Home shows.
+    /// Writes what is being typed in the project shown before anything asks whether it holds unsaved work or
+    /// hands its last changes over: the description and a name open in Models. Gives whether a description
+    /// is left, refused ([`panels::commit_description`]); a name refused is given up ([`explorer::end_rename`]).
+    fn settle_typing(&mut self) -> bool {
+        explorer::end_rename(self);
+        panels::commit_description(self)
+    }
+
+    /// Parks the project shown in its tab, its last changes handed to the host first, what is
+    /// being typed among them; Home shows.
     fn park(&mut self) {
         if self.active.is_none() {
             return;
@@ -1660,8 +1669,7 @@ impl Shell {
         // A turn running in Chat is stopped: its agent access would reach the next project shown.
         chat_panel::leaving(self);
         skill_tab::sync(self, 0.0, true, None);
-        panels::commit_description(self);
-        explorer::end_rename(self);
+        self.settle_typing();
         self.write_changes();
         self.stash();
     }
@@ -2269,6 +2277,10 @@ impl Shell {
         let waiting: Vec<std::path::PathBuf> = self.close_after_save.iter().filter(|(_, t)| *t == ticket).map(|(p, _)| p.clone()).collect();
         self.close_after_save.retain(|(_, t)| *t != ticket);
         for path in waiting {
+            // A name typed while it ran is an edit that came in.
+            if matches!(outcome, SaveState::Saved(_)) && self.tab_of(&path) == self.active {
+                self.settle_typing();
+            }
             let unwritten = self.services.projects.as_ref().is_some_and(|h| h.writing(&path).error.is_some());
             match (&outcome, self.tab_of(&path)) {
                 // Asking again would only save again: the tab stays, saying what keeps it open.

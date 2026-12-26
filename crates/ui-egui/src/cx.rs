@@ -55,7 +55,7 @@ impl Shell {
                 Request::ShowExplorer(explorer) => self.state.show_explorer(explorer),
                 Request::NameInModels(id, name) => {
                     self.explorer.filter.clear();
-                    self.explorer.rename = Some(crate::explorer::Rename::fresh(id, name));
+                    crate::explorer::open_rename(self, crate::explorer::Rename::fresh(id, name));
                     self.explorer.focused = true;
                 }
                 Request::AskDelete(delete) => self.explorer.delete = Some(*delete),
