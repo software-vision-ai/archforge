@@ -10,7 +10,8 @@
 //! diagram's tab in `effective`; a version shown, left for
 //! and detailed in `read_only`, `version_chip` and `version_details`; text typed and not yet kept in `unkept`; UML's refusals in the chosen
 //! language in `words`; use case diagrams in `use_case_diagrams` and what they are of in `use_case_contexts`,
-//! with what Properties say of it in `use_case_properties`; New diagram itself in `new_diagram`.
+//! with what Properties say of it in `use_case_properties`; New diagram itself in `new_diagram`, and used at
+//! random while an agent works in `beside_an_agent`.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test helpers sit outside the #[test] code that clippy.toml exempts")]
 
 use egui_kittest::Harness;
@@ -29,6 +30,7 @@ use archforge_uml_ui::snapshot::{
 static SCREENS: archforge_shell_api::screens::ScreensRegistry =
     archforge_shell_api::screens::ScreensRegistry::new(&[archforge_er_ui::ER, archforge_uml_ui::UML]);
 
+mod beside_an_agent;
 mod canvas;
 mod chat;
 mod context_removed;

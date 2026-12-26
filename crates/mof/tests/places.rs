@@ -10,7 +10,7 @@ use archforge_engine::{CommandError, Ctx, Document, Options, Params, Registry, S
 use archforge_mof::digest::Digest;
 use archforge_mof::places::{Inside, ListRule, ListRules, Mark, Rank, before};
 use archforge_mof::toy::{self, *};
-use archforge_mof::{ClassId, Delta, Invalid, Marked, Obj, PropId, Store, Uuid, Value, meta::Property};
+use archforge_mof::{ClassId, Delta, Invalid, Marked, Obj, Op, PropId, Store, Uuid, Value, meta::Property};
 use serde_json::{Value as Json, json};
 
 const ADDITIONS: [PropId; 4] = [PACKAGE_PACKAGED_ELEMENT, CLASS_OWNED_ATTRIBUTE, CLASS_OWNED_OPERATION, CLASS_GENERALIZATION];
@@ -270,48 +270,187 @@ fn edit_of(kind: usize, rng: &mut Rng, st: &mut Store) -> Result<(), Invalid> {
     Ok(())
 }
 
-/// Whatever commands do, every entry stands where its rank says, which in a list decided as a whole is
-/// its position, a mark changed exactly where the rules ask for it, and undo and redo bring back every
-/// rank and mark as it was.
-#[test]
-fn random_commands_keep_every_place_and_mark_what_they_must() {
-    let mut marked = BTreeSet::new();
-    for seed in 1..60u64 {
-        let mut rng = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
-        let mut st = store();
-        st.create(PACKAGE).unwrap();
-        let mut history: Vec<(Delta, State)> = Vec::new();
-        for _ in 0..60 {
-            let was = state(&st);
-            let (count, edits) = (st.changes(), 1 + rng.below(3));
-            let Some(delta) = command(&mut st, |st| {
-                for _ in 0..edits {
-                    let _ = random_edit(&mut rng, st);
-                }
-            }) else {
-                assert_eq!(state(&st), was);
-                continue;
-            };
-            let now = state(&st);
-            check(&st, &was, &now);
-            marked.extend(now.marks.iter().filter(|(of, mark)| was.marks.get(of) != Some(mark)).map(|(of, _)| match of {
-                Marked::Tree => None,
-                Marked::List(_, list) => Some(*list),
-            }));
-            st.apply(&Store::invert(&delta)).unwrap();
-            assert_eq!(state(&st), was, "seed {seed}");
-            st.apply(&delta).unwrap();
-            assert_eq!(state(&st), now, "seed {seed}");
-            assert!(st.changes() > count);
-            history.push((delta, was));
-        }
-        for (delta, was) in history.iter().rev() {
-            st.apply(&Store::invert(delta)).unwrap();
-            assert_eq!(state(&st), *was, "seed {seed}");
+/// The list `list` of `owner` put in another order by up to four moves, and three times in four back in
+/// its own by others, from its first place on or from its last: each move a command, all of them one
+/// gesture, which a session keeps as one step.
+fn there_and_back(rng: &mut Rng, st: &mut Store, owner: Obj, list: PropId, met: &mut Met) {
+    let order = st.list(owner, list).unwrap();
+    let mut moves: Vec<Option<usize>> = vec![None; 1 + rng.below(4)];
+    if rng.below(4) > 0 {
+        let places = (0..order.len()).map(Some);
+        if rng.below(2) == 0 { moves.extend(places) } else { moves.extend(places.rev()) }
+    }
+    let start = state(st);
+    let mut gesture: Option<Delta> = None;
+    for back in moves {
+        let now = st.list(owner, list).unwrap();
+        let (from, to) = match back {
+            Some(place) => (now.iter().position(|v| *v == order[place]).unwrap(), place),
+            None => (rng.below(now.len()), rng.below(now.len())),
+        };
+        let Some(delta) = command(st, |st| st.move_item(owner, list, from as u32, to as u32).unwrap()) else {
+            assert_eq!(from, to, "a move that counts as none");
+            continue;
+        };
+        let whole = gesture.map_or(delta.clone(), |first| Store::compose(first, delta));
+        met.counted(&whole, &start, &state(st));
+        // A session takes back a gesture that ends where it began, for the places and marks it left.
+        gesture = if <Store as Document>::is_empty(&whole) {
+            st.apply(&Store::invert(&whole)).unwrap();
+            assert_eq!(state(st), start, "a gesture back to its start");
+            None
+        } else {
+            Some(whole)
+        };
+    }
+    if let Some(gesture) = gesture {
+        let after = state(st);
+        check(st, &start, &after);
+        st.apply(&Store::invert(&gesture)).unwrap();
+        assert_eq!(state(st), start, "a gesture undone");
+        st.apply(&gesture).unwrap();
+        assert_eq!(state(st), after, "a gesture undone and redone");
+    }
+}
+
+/// What runs of commands met: the kinds of list that got a mark, none for the tree, and how many edits
+/// changed the model and how many left it as it was; of these, how many count as a change all the same.
+#[derive(Default)]
+struct Met {
+    marked: BTreeSet<Option<PropId>>,
+    changed: usize,
+    unchanged: usize,
+    counted_all_the_same: usize,
+}
+
+impl Met {
+    /// Checks that the edit `delta`, which led from `was` to `now`, counts as one that changed nothing
+    /// only when the model is as before, and always then where it sets values and moves entries within
+    /// their lists. Otherwise a project with changes would be shown as saved, or a saved one as changed.
+    /// An edit that makes an element and removes it, or takes one out of a list and puts it back, may
+    /// count as a change: undo then has a step that does nothing, and nobody loses anything.
+    fn counted(&mut self, delta: &Delta, was: &State, now: &State) {
+        let same = (&was.ids, &was.objects, &was.held) == (&now.ids, &now.objects, &now.held);
+        let none = <Store as Document>::is_empty(delta);
+        let in_place = delta.0.iter().all(|op| matches!(op, Op::Set { .. } | Op::Move { .. } | Op::Placed(_)));
+        assert!(none == same || same && !in_place, "the model is as before: {same}, counts as no change: {none}: {delta:?}");
+        *if same { &mut self.unchanged } else { &mut self.changed } += 1;
+        self.counted_all_the_same += usize::from(same && !none);
+    }
+}
+
+/// Says the seed of a run that fails, whichever check it fails.
+struct Seed(u64);
+
+impl Drop for Seed {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            println!("again with LONG_SEED={} LONG_ROUNDS=1", self.0);
         }
     }
+}
+
+/// The lists filled for a run with long ones: whose they are, and an entry of each.
+const FILLED: [(ClassId, PropId, ClassId); 6] = [
+    (PACKAGE, PACKAGE_PACKAGED_ELEMENT, PRIMITIVE_TYPE),
+    (CLASS, CLASS_OWNED_ATTRIBUTE, PROPERTY),
+    (CLASS, CLASS_OWNED_OPERATION, OPERATION),
+    (OPERATION, OPERATION_OWNED_PARAMETER, PARAMETER),
+    (ENUMERATION, ENUMERATION_OWNED_LITERAL, ENUMERATION_LITERAL),
+    (ASSOCIATION, ASSOCIATION_OWNED_END, PROPERTY),
+];
+
+/// Runs 60 commands at random, of one to three edits each, on a package alone, whose lists stay short,
+/// or, with `long`, on some lists of up to 20 entries, which are also put in another order and back.
+/// Whatever they do, every entry stands where its rank says, which in a list decided as a whole is its
+/// position, a mark changed exactly where the rules ask for it, an edit counts as one that changed
+/// nothing only when the model is as before ([`Met::counted`]), and undo and redo bring back every rank
+/// and mark as it was.
+fn commands_at_random(seed: u64, long: bool, met: &mut Met) {
+    let _said = Seed(seed);
+    let mut rng = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
+    let mut st = store();
+    st.create(PACKAGE).unwrap();
+    let mut filled = Vec::new();
+    for (owner, list, entry) in FILLED {
+        if long && rng.below(2) == 0 {
+            let owner = st.create(owner).unwrap();
+            for at in 0..2 + rng.below(19) {
+                made(&mut st, owner, list, entry, at);
+            }
+            filled.push((owner, list));
+        }
+    }
+    let mut history: Vec<(Delta, State)> = Vec::new();
+    let mut was = state(&st);
+    for _ in 0..60 {
+        if let Some((owner, list)) = rng.pick(&filled).filter(|_| rng.below(4) == 0)
+            && st.list(owner, list).is_ok_and(|entries| entries.len() > 1)
+        {
+            there_and_back(&mut rng, &mut st, owner, list, met);
+            was = state(&st);
+            history.clear();
+        }
+        let (count, edits) = (st.changes(), 1 + rng.below(3));
+        let Some(delta) = command(&mut st, |st| {
+            for _ in 0..edits {
+                let _ = random_edit(&mut rng, st);
+            }
+        }) else {
+            assert_eq!(state(&st), was);
+            continue;
+        };
+        let now = state(&st);
+        check(&st, &was, &now);
+        met.counted(&delta, &was, &now);
+        met.marked.extend(now.marks.iter().filter(|(of, mark)| was.marks.get(of) != Some(mark)).map(|(of, _)| match of {
+            Marked::Tree => None,
+            Marked::List(_, list) => Some(*list),
+        }));
+        st.apply(&Store::invert(&delta)).unwrap();
+        assert_eq!(state(&st), was);
+        st.apply(&delta).unwrap();
+        assert_eq!(state(&st), now);
+        assert!(st.changes() > count);
+        history.push((delta, std::mem::replace(&mut was, now)));
+    }
+    for (delta, was) in history.iter().rev() {
+        st.apply(&Store::invert(delta)).unwrap();
+        assert_eq!(state(&st), *was);
+    }
+}
+
+/// Runs `rounds` rounds of [`commands_at_random`] from the seed `first` on, each with short lists and with
+/// long ones, and gives what they met.
+fn rounds_of_commands(first: u64, rounds: u64) -> Met {
+    let mut met = Met::default();
+    for seed in first..first + rounds {
+        for long in [false, true] {
+            commands_at_random(seed, long, &mut met);
+        }
+    }
+    met
+}
+
+#[test]
+fn random_commands_keep_every_place_and_mark_what_they_must() {
+    let met = rounds_of_commands(1, 59);
     let all: BTreeSet<Option<PropId>> = ADDITIONS.iter().chain(&WHOLE[..3]).map(|p| Some(*p)).chain([None]).collect();
-    assert_eq!(marked, all, "every kind of list and the tree got a mark");
+    assert_eq!(met.marked, all, "every kind of list and the tree got a mark");
+    let Met { changed, unchanged, counted_all_the_same: counted, .. } = met;
+    assert!(changed > 100 && unchanged - counted > 100, "{changed} changed the model, {unchanged} did not and {counted} of these count");
+}
+
+/// The rounds of [`random_commands_keep_every_place_and_mark_what_they_must`], many more of them and
+/// others every night.
+#[test]
+#[ignore = "a long run"]
+fn long_run_commands_keep_every_place() {
+    let given = |name: &str| std::env::var(name).ok().and_then(|v| v.parse::<u64>().ok());
+    let (first, rounds) = (given("LONG_SEED").unwrap_or(1064), given("LONG_ROUNDS").unwrap_or(10_000));
+    let met = rounds_of_commands(first, rounds);
+    let Met { changed, unchanged, counted_all_the_same: counted, .. } = met;
+    println!("{rounds} rounds from {first}: {changed} edits changed the model, {unchanged} did not and {counted} of these count as a change");
 }
 
 /// One mark says one content. Two branches that change different things and then take the same steps
