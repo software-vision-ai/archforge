@@ -308,6 +308,8 @@ pub(crate) fn section_of(cx: &mut Ctx, ui: &mut egui::Ui, p: &Palette, r: Rect, 
                 uml.stereotypes.filter.clear();
             }
             cx.panels.menu_reached = None;
+            // An Enter that opens the picker is not for its rows, which nobody has seen yet.
+            ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
             y += 44.0;
         }
     }
@@ -724,10 +726,11 @@ pub fn show_values(cx: &mut Ctx, d: Uuid, on: bool) -> Result<(), String> {
 /// The picker under `anchor` (F4): headed `APPLY TO ORDER`, then the filter as typed, the
 /// stereotypes that apply and those applied (ticked), a line, and the rest, muted, their short
 /// reason at the right and the whole one on hover and for screen readers. Typing filters, the arrows
-/// walk the rows that apply, Enter applies, Escape or a press elsewhere closes.
+/// walk the rows that apply, Enter applies the one reached, or the first while the keyboard has not gone to
+/// a control, a row or another, Escape or a press elsewhere closes.
 fn picker(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, anchor: Rect, add_id: &str, element: Obj, element_id: Uuid) {
     if uml_mut(cx.notation_states).is_some_and(|uml| uml.stereotypes.filter.take(ui)) {
-        cx.panels.menu_reached = None;
+        (cx.panels.menu_reached, cx.panels.menu_left) = (None, false);
     }
     let Some(store) = cx.session.as_ref().map(|s| s.doc()) else { return };
     let filter = uml(cx.notation_states).map(|uml| uml.stereotypes.filter.text().to_string()).unwrap_or_default();
@@ -767,11 +770,12 @@ fn picker(cx: &mut Ctx, ui: &egui::Ui, p: &Palette, anchor: Rect, add_id: &str, 
         input_method_at(ui, line, end);
         archforge_shell_api::widgets::record_visible(ui, cx.registry, &format!("{add_id}.menu"), "menu", m);
         let mut reached = cx.panels.menu_reached.as_ref().filter(|(of, _)| of == add_id).map(|(_, i)| *i);
+        let ours = reached.is_some() || !cx.panels.menu_left;
         let (down, up, enter) = ui.input_mut(|i| {
             (
                 i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown),
                 i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp),
-                i.consume_key(egui::Modifiers::NONE, egui::Key::Enter),
+                ours && i.consume_key(egui::Modifiers::NONE, egui::Key::Enter),
             )
         });
         if !live.is_empty() && (down || up) {

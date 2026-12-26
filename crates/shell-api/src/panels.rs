@@ -91,6 +91,9 @@ pub struct State {
     /// Whether a menu's rows were drawn since the frame began, also those of a menu whose caller keeps
     /// itself whether it is open.
     pub menu_drawn: bool,
+    /// Whether the keyboard has gone to a control since the menu was opened, by anything but an arrow. Enter
+    /// is then for that control, also in a menu that takes a row on Enter while none is reached.
+    pub menu_left: bool,
     pub last_frame: LastFrame,
     /// The open menu's rows numbered among the rows of their text and note, made once per set of
     /// rows, so a row's toolkit id never hangs on how far the menu is scrolled.
@@ -460,6 +463,7 @@ impl State {
         // from a button that opens one. Tab leaves.
         let keys = ctx.memory(|m| m.focused());
         let went = keys.filter(|_| keys != last.keys && !last.arrow);
+        self.menu_left = went.is_some() || (self.menu_left && self.menu == last.menu);
         let left = |(menu, _): &(String, usize)| went.is_some_and(|to| !of_menu(ctx, menu, to));
         if shut || self.menu_reached.as_ref().is_some_and(left) {
             (self.menu_reached, self.menu_reached_rows) = (None, None);

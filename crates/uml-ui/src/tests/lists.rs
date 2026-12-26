@@ -10,7 +10,7 @@ use egui::{Key, Modifiers};
 use serde_json::{Value as Json, json};
 
 use super::slots::{Panel, press};
-use super::{Appearance, context, key, properties, run, select, uml};
+use super::{Appearance, context, ids, key, properties, run, select, uml};
 use crate::{uml_nesting, uml_profiles};
 
 type Made = BTreeMap<&'static str, String>;
@@ -27,8 +27,8 @@ struct List {
 }
 
 /// The Package and the Classifiers of an object, the Owner of a class, the profiles a package applies, the
-/// metaclasses a stereotype extends and the Kind of a template parameter.
-const LISTS: [List; 6] = [
+/// metaclasses a stereotype extends, the Kind of a template parameter and the stereotypes a class takes.
+const LISTS: [List; 7] = [
     List { of: "lamp", control: "workspace.properties.object.package", downs: 3, has: holder },
     List {
         of: "lamp",
@@ -59,7 +59,18 @@ const LISTS: [List; 6] = [
         },
     },
     List { of: "Repository", control: KIND, downs: 2, has: |tc, _| format!("{:?}", uml(tc).template.as_ref().map(|edit| edit.kind)) },
+    STEREOTYPES,
 ];
+
+/// The one of them where Enter takes the first row while none is reached.
+const STEREOTYPES: List = List { of: "Desk", control: "workspace.properties.stereotypes.add", downs: 2, has: applied };
+
+/// The names of the stereotypes applied to the element `id`.
+fn applied(tc: &TestContext, id: &str) -> String {
+    let st = tc.session.as_ref().unwrap().doc();
+    let element = st.by_uuid(Uuid::parse(id).unwrap()).unwrap();
+    archforge_uml::applications::applied_to(st, element).iter().map(|(s, _)| archforge_core::name_of(st, *s)).collect::<Vec<_>>().join(", ")
+}
 
 /// The name of what holds the element `id`.
 fn holder(tc: &TestContext, id: &str) -> String {
@@ -71,7 +82,7 @@ fn holder(tc: &TestContext, id: &str) -> String {
 /// The Properties of what `list` is for, and its id. In the package Shop: the classes Desk, Lamp and
 /// Repository, with the template parameter K, whose editor is open for its Kind, and lamp, an object of
 /// Desk. Beside it the packages Area and Yard, and the profiles Persistence, with the stereotype Entity
-/// that extends Class, and Logging.
+/// that extends Class, and Logging. For [`STEREOTYPES`] Shop applies Persistence, which has Root as well.
 fn shown(list: &List) -> (Panel, String) {
     let mut tc = context();
     let mut made = Made::new();
@@ -89,6 +100,10 @@ fn shown(list: &List) -> (Panel, String) {
     add("K", "uml.template-parameter.add", json!({ "classifier": repository, "name": "K" }));
     let [persistence, _] = ["Persistence", "Logging"].map(|name| add(name, "uml.profile.add", json!({ "name": name })));
     add("Entity", "uml.stereotype.add", json!({ "profile": persistence, "name": "Entity", "extends": ["Class"] }));
+    if list.control == STEREOTYPES.control {
+        run(&mut tc, "uml.stereotype.add", json!({ "profile": persistence, "name": "Root", "extends": ["Class"] })).unwrap();
+        run(&mut tc, "uml.profile.apply", json!({ "package": shop, "profile": persistence })).unwrap();
+    }
     let mut h = properties(tc, Appearance::Light, egui::vec2(900.0, 1400.0));
     // The test's faces have no ▸, which Properties of a package says.
     h.ctx.set_missing_glyph_policy(egui::MissingGlyphPolicy::Tofu);
@@ -128,9 +143,8 @@ fn reached(h: &Panel) -> Option<usize> {
     h.state().panels.menu_reached.as_ref().map(|(_, i)| *i)
 }
 
-/// Opens `list` with `opener`, a key on its control, or with a click for none, and reaches the row that
-/// changes something. Gives what there was before.
-fn reach(h: &mut Panel, id: &str, list: &List, opener: Option<Key>) -> String {
+/// Opens `list` with the key `opener`, or with a click.
+fn open(h: &mut Panel, list: &List, opener: Option<Key>) {
     match opener {
         Some(opener) => {
             focus(h, list.control);
@@ -138,6 +152,12 @@ fn reach(h: &mut Panel, id: &str, list: &List, opener: Option<Key>) -> String {
         }
         None => press(h, list.control),
     }
+}
+
+/// Opens `list` with `opener`, a key on its control, or with a click for none, and reaches the row that
+/// changes something. Gives what there was before.
+fn reach(h: &mut Panel, id: &str, list: &List, opener: Option<Key>) -> String {
+    open(h, list, opener);
     let before = (list.has)(h.state(), id);
     for _ in 0..list.downs {
         plain(h, Key::ArrowDown);
@@ -214,6 +234,64 @@ fn a_list_the_keyboard_left_gives_up_the_row_reached() {
     let before = reach(&mut h, &id, package, Some(Key::Space));
     quick(&mut h, &[&[Key::ArrowDown, Key::Tab]]);
     assert_eq!((reached(&h), (package.has)(h.state(), &id)), (None, before), "an arrow and Tab in one frame");
+}
+
+/// The picker of stereotypes takes its first row on Enter while none is reached, as its filter left it, also
+/// where an arrow walked the keyboard off its button. Not once Tab took the keyboard to another control, until
+/// its filter is typed in again, an arrow reaches a row or it is opened anew; nor at one of its rows, which
+/// Enter then takes.
+#[test]
+fn enter_takes_the_first_stereotype_only_while_the_picker_has_the_keyboard() {
+    let typed = |h: &mut Panel, text: &str| {
+        h.input_mut().events.push(egui::Event::Text(text.to_string()));
+        h.run();
+    };
+    for opener in [Some(Key::Space), None] {
+        let (mut h, id) = shown(&STEREOTYPES);
+        reach(&mut h, &id, &STEREOTYPES, opener);
+        typed(&mut h, "o");
+        assert_eq!(reached(&h), None, "{opener:?}: typing leaves no row reached");
+        plain(&mut h, Key::Enter);
+        assert_eq!(applied(h.state(), &id), "Root", "{opener:?}: the first as filtered");
+
+        let (mut h, id) = shown(&STEREOTYPES);
+        open(&mut h, &STEREOTYPES, opener);
+        leave(&mut h, &STEREOTYPES, Modifiers::NONE);
+        plain(&mut h, Key::Enter);
+        assert_eq!(applied(h.state(), &id), "", "{opener:?}: Enter is the other control's");
+
+        let (mut h, id) = shown(&STEREOTYPES);
+        reach(&mut h, &id, &STEREOTYPES, opener);
+        leave(&mut h, &STEREOTYPES, Modifiers::NONE);
+        typed(&mut h, "o");
+        plain(&mut h, Key::Enter);
+        assert_eq!(applied(h.state(), &id), "Root", "{opener:?}: typed in again");
+
+        let (mut h, id) = shown(&STEREOTYPES);
+        reach(&mut h, &id, &STEREOTYPES, opener);
+        leave(&mut h, &STEREOTYPES, Modifiers::NONE);
+        plain(&mut h, Key::ArrowDown);
+        plain(&mut h, Key::Enter);
+        assert_eq!(applied(h.state(), &id), "Entity", "{opener:?}: a row reached anew");
+
+        let (mut h, id) = shown(&STEREOTYPES);
+        reach(&mut h, &id, &STEREOTYPES, opener);
+        leave(&mut h, &STEREOTYPES, Modifiers::NONE);
+        for _ in 0..2 {
+            press(&mut h, STEREOTYPES.control);
+        }
+        assert!(h.state().panels.menu.is_some(), "{opener:?}: shut and opened anew");
+        plain(&mut h, Key::Enter);
+        assert_eq!(applied(h.state(), &id), "Entity", "{opener:?}: opened anew");
+
+        let (mut h, id) = shown(&STEREOTYPES);
+        open(&mut h, &STEREOTYPES, opener);
+        let rows = format!("{}.", STEREOTYPES.control);
+        let last = ids(&h).into_iter().rfind(|i| i.starts_with(&rows) && !i.ends_with(".menu")).unwrap();
+        focus(&mut h, &last);
+        plain(&mut h, Key::Enter);
+        assert_eq!(applied(h.state(), &id), "Root", "{opener:?}: the row the keyboard is at");
+    }
 }
 
 /// While a list is open its keys do what they did. The arrows walk its rows and stop at the last, though the
