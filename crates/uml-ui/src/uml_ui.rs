@@ -368,8 +368,7 @@ impl DiagramKind for UmlKind {
                 let id_at = |i: usize| o.value.get(i).and_then(|v| v.get("id")).and_then(|v| v.as_str()).and_then(Uuid::parse);
                 if let (Some(class), Some(node)) = (id_at(0), id_at(1)) {
                     let _ = archforge_shell_api::panels::run_cx(cx, "view.select", json!({ "ids": [class.to_string()] }));
-                    cx.canvas.rename =
-                        Some(archforge_shell_api::editing::NodeRename { node, element: class, text: name, opened: true, refused: None });
+                    cx.canvas.rename = Some(archforge_shell_api::editing::NodeRename::new(node, class, name));
                     cx.canvas.focused = true;
                 }
                 cx.canvas.tool = archforge_shell_api::canvas::Tool::Select;
@@ -852,8 +851,7 @@ fn place_package(cx: &mut Ctx, d: Obj, x: f64, y: f64) {
             let id_at = |i: usize| o.value.get(i).and_then(|v| v.get("id")).and_then(|v| v.as_str()).and_then(Uuid::parse);
             if let (Some(package), Some(node)) = (id_at(0), id_at(1)) {
                 let _ = archforge_shell_api::panels::run_cx(cx, "view.select", json!({ "ids": [package.to_string()] }));
-                cx.canvas.rename =
-                    Some(archforge_shell_api::editing::NodeRename { node, element: package, text: package_name, opened: true, refused: None });
+                cx.canvas.rename = Some(archforge_shell_api::editing::NodeRename::new(node, package, package_name));
                 cx.canvas.focused = true;
             }
             cx.canvas.tool = archforge_shell_api::canvas::Tool::Select;
@@ -2039,31 +2037,33 @@ fn has_members(store: &Store, c: Obj) -> bool {
 /// ends (AR-968); a primitive type has none, and the built-in types in Types stay out of sight. A
 /// row whose name holds the filter shows with the rows above it.
 fn package_rows(store: &Store, package: Obj, depth: u8, t: &Tree<'_>) -> Vec<Row> {
-    let mut under = t.skill_rows(package, depth.saturating_add(1));
-    for sub in archforge_uml::commands::subpackages(store, package) {
-        under.extend(package_rows(store, sub, depth.saturating_add(1), t));
-    }
-    // Its profiles beside its packages (AR-134, F1).
     let held_profiles = archforge_uml::profiles::profiles(store, package);
-    for profile in &held_profiles {
-        under.extend(crate::uml_profiles::profile_rows(store, *profile, depth.saturating_add(1), t));
-    }
     let shown = shown_classifiers(store, package);
-    // A generalization set sits after its general classifier when the package holds that, else
-    // after the classifiers (AR-129).
     let sets = sets_in(store, package);
-    for c in &shown {
-        under.extend(class_rows(store, *c, depth.saturating_add(1), t));
-        for s in sets.iter().filter(|s| archforge_uml::generalization_sets::general_of(store, **s) == Some(*c)) {
+    // The rows under it are built only when they can show, the row open or a filter that may match some, as a
+    // class's members are: a folded package builds none, however many it holds.
+    let mut under = Vec::new();
+    if t.open(package) {
+        under.extend(t.skill_rows(package, depth.saturating_add(1)));
+        for sub in archforge_uml::commands::subpackages(store, package) {
+            under.extend(package_rows(store, sub, depth.saturating_add(1), t));
+        }
+        // Its profiles beside its packages (AR-134, F1).
+        for profile in &held_profiles {
+            under.extend(crate::uml_profiles::profile_rows(store, *profile, depth.saturating_add(1), t));
+        }
+        // A generalization set sits after its general classifier when the package holds that, else
+        // after the classifiers (AR-129).
+        for c in &shown {
+            under.extend(class_rows(store, *c, depth.saturating_add(1), t));
+            for s in sets.iter().filter(|s| archforge_uml::generalization_sets::general_of(store, **s) == Some(*c)) {
+                under.extend(set_row(store, *s, depth.saturating_add(1), t));
+            }
+        }
+        for s in sets.iter().filter(|s| archforge_uml::generalization_sets::general_of(store, **s).is_none_or(|g| !shown.contains(&g))) {
             under.extend(set_row(store, *s, depth.saturating_add(1), t));
         }
-    }
-    for s in sets.iter().filter(|s| archforge_uml::generalization_sets::general_of(store, **s).is_none_or(|g| !shown.contains(&g))) {
-        under.extend(set_row(store, *s, depth.saturating_add(1), t));
-    }
-    // Its objects, then its links, each in its order, built only when they can show (AR-969,
-    // AR-968).
-    if t.filtering() || t.open(package) {
+        // Its objects, then its links, each in its order (AR-969, AR-968).
         under.extend(crate::uml_objects::rows(store, package, depth.saturating_add(1), t));
         under.extend(crate::uml_links::rows(store, package, depth.saturating_add(1), t));
     }

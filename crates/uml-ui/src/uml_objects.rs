@@ -301,8 +301,7 @@ pub(crate) fn place_object(cx: &mut Ctx, d: Obj, x: f64, y: f64) {
             let id_at = |i: usize| o.value.get(i).and_then(|v| v.get("id")).and_then(|v| v.as_str()).and_then(Uuid::parse);
             if let (Some(object), Some(node)) = (id_at(0), id_at(1)) {
                 archforge_shell_api::editing::select_cx(cx, vec![object]);
-                cx.canvas.rename =
-                    Some(archforge_shell_api::editing::NodeRename { node, element: object, text: String::new(), opened: true, refused: None });
+                cx.canvas.rename = Some(archforge_shell_api::editing::NodeRename::new(node, object, String::new()));
                 cx.canvas.focused = true;
             }
             cx.canvas.tool = archforge_shell_api::canvas::Tool::Select;

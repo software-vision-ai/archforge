@@ -133,6 +133,7 @@ pub fn show(shell: &mut Shell, ui: &mut egui::Ui) {
         let explorer_w = (!shell.state.explorer_collapsed).then_some(shell.state.explorer_width);
         let panel_w = (!shell.state.panel_collapsed).then_some(shell.state.panel_width);
         let cols = columns(body, explorer_w, panel_w);
+        shell.explorer.pressed.drop_repeats(ui.ctx());
         // While a dialog is up, one drawn below or over the whole window, what is behind it takes no
         // keys: its editors, tree and canvas read keys directly, so Escape for New diagram would drop
         // a draft in Properties too (AR-1018). They are given back for the dialogs.

@@ -696,11 +696,11 @@ fn an_open_editor_stops_every_way_of_leaving() {
     let open: [(&str, &dyn Fn(&mut Shell)); 8] = [
         ("panel name", &|s| s.panels.name = Some(NameEdit { target: ID, text: "x".into() })),
         ("panel card", &|s| s.notation_states.own_mut::<SketchState>().unwrap().card = true),
-        ("canvas name", &|s| s.canvas.rename = Some(NodeRename { node: ID, element: ID, text: "x".into(), opened: false, refused: None })),
+        ("canvas name", &|s| s.canvas.rename = Some(NodeRename::new(ID, ID, "x".into()))),
         ("drag", &|s| s.canvas.gesture = Some(Gesture::Marquee { from: egui::Pos2::ZERO })),
         ("drawing", &draw),
         ("tree drag", &|s| s.explorer.dragging = Some(ID)),
-        ("tree name", &|s| s.explorer.rename = Some(Rename { target: ID, text: "x".into(), fresh: false, refused: None, opened: false })),
+        ("tree name", &|s| s.explorer.rename = Some(Rename::fresh(ID, "x".into()))),
         ("dialog", &crate::settings::open),
     ];
     for (what, opens) in open {

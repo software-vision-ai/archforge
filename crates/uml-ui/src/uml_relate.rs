@@ -960,7 +960,7 @@ pub(crate) fn connect_class(cx: &mut Ctx, d: Obj, from: (Obj, Uuid), to: (Obj, U
                 None => card.map(|card| (card, element, name)),
             };
             if let Some((node, element, text)) = rename {
-                cx.canvas.rename = Some(archforge_shell_api::editing::NodeRename { node, element, text, opened: true, refused: None });
+                cx.canvas.rename = Some(archforge_shell_api::editing::NodeRename::new(node, element, text));
                 cx.canvas.focused = true;
             }
         }
@@ -1072,7 +1072,7 @@ pub(crate) fn connect_to_new(cx: &mut Ctx, d: Obj, from_node: Uuid, x: f64, y: f
 /// typing on the canvas, which takes the keyboard.
 pub(crate) fn rename_new(cx: &mut Ctx, element: Uuid, node: Uuid, text: String) {
     let _ = run_cx(cx, "view.select", json!({ "ids": [element.to_string()] }));
-    cx.canvas.rename = Some(archforge_shell_api::editing::NodeRename { node, element, text, opened: true, refused: None });
+    cx.canvas.rename = Some(archforge_shell_api::editing::NodeRename::new(node, element, text));
     cx.canvas.focused = true;
 }
 

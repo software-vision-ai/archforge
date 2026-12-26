@@ -27,7 +27,8 @@
 //! it shows Effective contents after its name, is a way back too.
 //! Either shows the result at the pan and zoom it was left with (`canvas::State::views`). Nothing
 //! here makes an undo step or changes the revision: diagrams open and the source is selected by
-//! `view.open-diagram` and `view.select`.
+//! `view.open-diagram` and `view.select`. The one exception is a name typed in Models that is still
+//! open as a source is shown there: it is written then, as one undo step (`explorer::show`).
 //!
 //! While a version shows, all of it stays in that version (399-J, FigCraft E11): the tabs a source
 //! opens, focuses, returns to or leaves on are the version's, which current work never sees, its
@@ -44,7 +45,7 @@ use egui::{Rect, Stroke, StrokeKind, Vec2, pos2, vec2};
 use crate::home::control;
 use crate::i18n::{fmt, tr};
 use crate::settings::{Look, button, focus_ring};
-use crate::state::{Explorer, Panel};
+use crate::state::Panel;
 use crate::ux::{self, Palette, icons, types};
 use crate::{Shell, widgets};
 
@@ -233,8 +234,7 @@ fn show_on(shell: &mut Shell, d: Uuid, source: Uuid) {
 /// Shows `source` in Models and Properties with nothing made for it: selected, the rows above it in
 /// Models open, both shown; the canvas says `why` no diagram did.
 fn reveal(shell: &mut Shell, source: Uuid, why: Option<String>) {
-    crate::editing::select(shell, vec![source]);
-    shell.state.show_explorer(Explorer::Models);
+    crate::explorer::show(shell, source);
     shell.state.show_panel(Panel::Properties);
     shell.canvas.notice = why;
 }

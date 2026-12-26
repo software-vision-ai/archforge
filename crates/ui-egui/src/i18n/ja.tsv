@@ -855,6 +855,7 @@ str		Align right	右揃え
 str		Distribute horizontally	水平に分布
 str		Stack vertically	垂直に積む
 str		Open in Models	モデルで開く
+str		Show in Models	モデルで表示
 str		Remove from this diagram	この図から削除
 str		Delete from the model…	モデルから削除…
 str		{name} removed	{name} を削除しました
