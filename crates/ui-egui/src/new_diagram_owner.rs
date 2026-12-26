@@ -68,13 +68,10 @@ struct Rows {
     icons: Vec<&'static Icon>,
 }
 
-/// What the dialog keeps of the elements its diagram may be of: read again only when the model, the
-/// language or the kind is another, and the rows of its list as the filter leaves them. Every name on
-/// the paths is there once, so a model of ten thousand elements is read, and narrowed by a letter, well
-/// within a frame.
+/// The elements a diagram may be of, as the model has them. Every name on the paths is there once, so a
+/// model of ten thousand elements is read, and narrowed by a letter, well within a frame.
 #[derive(Debug, Clone, Default, PartialEq)]
-pub struct Owners {
-    read_for: Option<(Revision, &'static str, &'static str)>,
+struct Offered {
     steps: Vec<Step>,
     /// The kinds' words, each once.
     words: Vec<String>,
@@ -85,7 +82,17 @@ pub struct Owners {
     new: String,
     /// Whether the kind tells its elements apart, and so its list is typed into.
     told_apart: bool,
+}
+
+/// What the dialog keeps of the elements its diagram may be of: what it read of the model, and what the
+/// person does in their list. Read again, which happens when the model, the language or the kind is
+/// another, only the first is replaced, so no change by an agent takes the second away.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Owners {
+    read_for: Option<(Revision, &'static str, &'static str)>,
+    offered: Offered,
     filter: MenuFilter,
+    /// The rows of the list: of what was read, those the filter leaves.
     rows: Rows,
     /// The row reached and what else its open list keeps, apart from a list that stays open behind the
     /// dialog. The dialog has it in place while it draws.
@@ -131,24 +138,18 @@ fn step_of(steps: &mut Vec<Step>, places: &mut HashMap<Obj, usize>, uis: &[&'sta
     up
 }
 
-impl Owners {
-    /// Reads the elements a diagram of `kind` may be of, when they were not read for the model at
-    /// `revision` in the language in use, called as the notations `uis` call them.
-    pub(crate) fn read(&mut self, uis: &[&'static dyn NotationUi], store: &Store, revision: Revision, kind: &dyn DiagramKind) {
-        let read_for = Some((revision, language(), kind.kind()));
-        if self.read_for == read_for {
-            return;
-        }
-        let filter = std::mem::take(&mut self.filter);
-        *self = Owners { read_for, filter, new: kind.new_owner_in(store), told_apart: kind.owner_face().is_some(), ..Owners::default() };
+impl Offered {
+    /// Reads the elements a diagram of `kind` may be of, called as the notations `uis` call them.
+    fn read(uis: &[&'static dyn NotationUi], store: &Store, kind: &dyn DiagramKind) -> Offered {
+        let mut read = Offered { new: kind.new_owner_in(store), told_apart: kind.owner_face().is_some(), ..Offered::default() };
         let (mut places, mut words) = (HashMap::new(), HashMap::new());
         for o in kind.owners(store) {
             let Ok(id) = store.uuid(o) else { continue };
             let Some(step) = (match kind.owner_face() {
-                Some(_) => step_of(&mut self.steps, &mut places, uis, store, o),
+                Some(_) => step_of(&mut read.steps, &mut places, uis, store, o),
                 None => {
-                    self.steps.push(Step { of: o, name: named(uis, store, o), up: None });
-                    self.steps.len().checked_sub(1)
+                    read.steps.push(Step { of: o, name: named(uis, store, o), up: None });
+                    read.steps.len().checked_sub(1)
                 }
             }) else {
                 continue;
@@ -156,19 +157,19 @@ impl Owners {
             let face = kind.owner_face().map(|face| {
                 let shown = face(store, o);
                 let word = *words.entry(shown.word).or_insert_with_key(|word: &String| {
-                    self.words.push(word.clone());
-                    self.words.len().saturating_sub(1)
+                    read.words.push(word.clone());
+                    read.words.len().saturating_sub(1)
                 });
                 Face { icon: shown.icon, word, alike: false, told: Vec::new() }
             });
-            self.offers.push(Offer { id, step, face });
+            read.offers.push(Offer { id, step, face });
         }
         if let Some(face) = kind.owner_face() {
-            self.name_unnamed_in_full(uis, store);
-            self.find_names_alike();
-            self.tell_holders_apart(|o| face(store, o).word);
+            read.name_unnamed_in_full(uis, store);
+            read.find_names_alike();
+            read.tell_holders_apart(|o| face(store, o).word);
         }
-        self.narrow();
+        read
     }
 
     /// Calls the elements without a name by all that tells them apart where what they are called for want
@@ -328,30 +329,43 @@ impl Owners {
         let answers = |(i, (offer, (all, past))): (usize, (&Offer, &(bool, bool)))| (*all && (*past || Some(offer.step) == top)).then_some(i);
         self.offers.iter().zip(&found).enumerate().filter_map(answers).collect()
     }
+}
 
-    /// The rows the filter leaves ([`Owners::found`]), the signs between the names as a row shows them
+impl Owners {
+    /// Reads the elements a diagram of `kind` may be of, when they were not read for the model at
+    /// `revision` in the language in use, called as the notations `uis` call them.
+    pub(crate) fn read(&mut self, uis: &[&'static dyn NotationUi], store: &Store, revision: Revision, kind: &dyn DiagramKind) {
+        let read_for = Some((revision, language(), kind.kind()));
+        if self.read_for != read_for {
+            self.read_for = read_for;
+            self.offered = Offered::read(uis, store, kind);
+            self.narrow();
+        }
+    }
+
+    /// The rows the filter leaves ([`Offered::found`]), the signs between the names as a row shows them
     /// aside, and a new one last where the words for it have what is typed.
     fn narrow(&mut self) {
         let wanted = Typed::words(&self.filter.text().replace(['›', '·'], " "));
         let left = if wanted.is_empty() {
-            (0..self.offers.len()).collect()
+            (0..self.offered.offers.len()).collect()
         } else {
-            self.fold_names();
-            self.found(&wanted)
+            self.offered.fold_names();
+            self.offered.found(&wanted)
         };
-        let of: Vec<Option<usize>> = left.into_iter().map(Some).chain(wanted.in_any(&[&self.new]).then_some(None)).collect();
+        let of: Vec<Option<usize>> = left.into_iter().map(Some).chain(wanted.in_any(&[&self.offered.new]).then_some(None)).collect();
         let mut rows = Rows::default();
-        for offer in of.iter().map(|i| i.and_then(|i| self.offers.get(i))) {
+        for offer in of.iter().map(|i| i.and_then(|i| self.offered.offers.get(i))) {
             let face = offer.and_then(|o| o.face.as_ref());
-            let parts = offer.filter(|_| face.is_some()).map(|o| self.path(o)).unwrap_or_default();
+            let parts = offer.filter(|_| face.is_some()).map(|o| self.offered.path(o)).unwrap_or_default();
             rows.items.push(if parts.is_empty() {
-                offer.map_or(self.new.as_str(), |o| self.name(o, o.step)).to_string()
+                offer.map_or(self.offered.new.as_str(), |o| self.offered.name(o, o.step)).to_string()
             } else {
                 parts.join(PATH_SEP)
             });
             rows.parts.push(parts);
-            if self.told_apart {
-                rows.words.push(face.map(|f| self.word(f).to_string()).unwrap_or_default());
+            if self.offered.told_apart {
+                rows.words.push(face.map(|f| self.offered.word(f).to_string()).unwrap_or_default());
                 rows.icons.push(face.map_or(&icons::PLUS, |f| f.icon));
             }
         }
@@ -361,19 +375,19 @@ impl Owners {
 
     /// The row of `chosen`, an element or a new one.
     fn row_of(&self, chosen: Option<Uuid>) -> Option<usize> {
-        self.rows.of.iter().position(|i| i.and_then(|i| self.offers.get(i)).map(|o| o.id) == chosen)
+        self.rows.of.iter().position(|i| i.and_then(|i| self.offered.offers.get(i)).map(|o| o.id) == chosen)
     }
 
     fn shown(&self, chosen: Option<Uuid>) -> Shown {
-        let Some(offer) = chosen.and_then(|id| self.offers.iter().find(|o| o.id == id)) else {
-            return Shown { name: self.new.clone(), word: String::new(), holders: Vec::new(), whole: None };
+        let Some(offer) = chosen.and_then(|id| self.offered.offers.iter().find(|o| o.id == id)) else {
+            return Shown { name: self.offered.new.clone(), word: String::new(), holders: Vec::new(), whole: None };
         };
-        let (face, mut path) = (offer.face.as_ref(), self.path(offer));
-        let whole = face.map(|f| row_name([path.join(PATH_SEP).as_str(), self.word(f)]));
+        let (face, mut path) = (offer.face.as_ref(), self.offered.path(offer));
+        let whole = face.map(|f| row_name([path.join(PATH_SEP).as_str(), self.offered.word(f)]));
         path.pop();
         Shown {
-            name: self.name(offer, offer.step).to_string(),
-            word: face.map(|f| self.word(f).to_string()).unwrap_or_default(),
+            name: self.offered.name(offer, offer.step).to_string(),
+            word: face.map(|f| self.offered.word(f).to_string()).unwrap_or_default(),
             holders: if face.is_some_and(|f| f.alike) { path } else { Vec::new() },
             whole,
         }
@@ -387,7 +401,7 @@ impl Owners {
             self.narrow();
         }
         // Here, and not with the first letter typed, which has the rows to narrow too.
-        self.fold_names();
+        self.offered.fold_names();
         // What it numbered when it was last open says nothing of its rows now.
         shell.panels.menu_ordinals = None;
         menu_reach(&mut shell.panels, id, self.row_of(chosen));
@@ -399,7 +413,7 @@ impl Owners {
     /// reached, and so does Space where the list is not typed into. Where it is, a space is typed as a
     /// letter is, and what is typed reaches the first row left.
     pub(crate) fn take_keys(&mut self, shell: &mut Shell, ui: &egui::Ui, id: &str, chosen: Option<Uuid>, by: Option<isize>) {
-        if self.told_apart {
+        if self.offered.told_apart {
             if self.filter.take(ui) {
                 self.narrow();
                 let first = if self.filter.is_empty() { self.row_of(chosen) } else { Some(0).filter(|_| !self.rows.of.is_empty()) };
@@ -430,7 +444,7 @@ impl Owners {
     /// element it is, or none for a new one.
     pub(crate) fn draw(&self, shell: &mut Shell, ui: &egui::Ui, p: &Palette, field: Rect, id: &str) -> Asked {
         let typed = !self.filter.is_empty();
-        let line = match (self.told_apart, typed) {
+        let line = match (self.offered.told_apart, typed) {
             (false, _) => String::new(),
             (true, false) => tr("Type to filter"),
             (true, true) => fmt(&tr("Filter: {text}"), &[("text", self.filter.text())]),
@@ -451,7 +465,7 @@ impl Owners {
             Headed::Closed { outside } => Asked::Close { outside },
             Headed::Picked(row) => {
                 let of = self.rows.of.get(row).copied().flatten();
-                Asked::Pick(of.and_then(|i| self.offers.get(i)).map(|o| o.id))
+                Asked::Pick(of.and_then(|i| self.offered.offers.get(i)).map(|o| o.id))
             }
         }
     }

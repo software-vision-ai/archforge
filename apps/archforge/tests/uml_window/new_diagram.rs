@@ -239,9 +239,11 @@ fn a_list_open_behind_the_dialog_leaves_its_list_alone() {
             assert_eq!((was.0.is_some(), was.1), (behind != supplier, behind == supplier), "{behind}: open");
             let add = group_add(&mut h, kind);
             press_by_key(&mut h, &add, Key::Space);
-            while step(&h) != Some(Step::Details) {
+            // Past the kind's types, where it has some.
+            if step(&h) != Some(Step::Details) {
                 press_by_key(&mut h, CONTINUE, Key::Enter);
             }
+            assert_eq!(step(&h), Some(Step::Details), "{kind} over {behind}");
             let chosen = |h: &Harness<'static, Shell>| h.state().diagrams.new.as_ref().and_then(|edit| edit.owner);
             let before = chosen(&h);
             tab_to(&mut h, OF);
@@ -257,6 +259,72 @@ fn a_list_open_behind_the_dialog_leaves_its_list_alone() {
             assert_eq!(open(&h), was, "{kind} over {behind}: what is behind is left alone");
         }
     }
+}
+
+/// An agent works on the model, or takes a step back, while the list is open: the row reached stays marked
+/// and where it is, and Enter picks it.
+#[test]
+fn a_change_of_the_model_leaves_the_open_list_where_it_is() {
+    for kind in kinds() {
+        let mut h = workspace(egui::vec2(1440.0, 900.0));
+        for n in 0..40 {
+            for cmd in ["uml.package.add", "er.schema.add"] {
+                super::use_case_contexts::run(&mut h, cmd, serde_json::json!({ "name": format!("Area {n}") }));
+            }
+        }
+        let last = package_named(&h, "Area 39");
+        open_details(&mut h, kind);
+        press(&mut h, OF);
+        // Round to the last row, and up from there.
+        for _ in 0..reached(&h).unwrap_or_else(|| panic!("{kind}: open at the row chosen")) + 6 {
+            key(&mut h, Key::ArrowUp, Modifiers::NONE);
+        }
+        let at = |h: &Harness<'static, Shell>| {
+            let row = format!("{OF}.{}", reached(h)?);
+            let said = owner_rows(h).into_iter().find(|(id, _)| *id == row)?.1;
+            Some((said, rect_of(h, &row)))
+        };
+        let before = at(&h).unwrap_or_else(|| panic!("{kind}: a row is marked, in sight"));
+        assert!(!ids(&h).contains(&format!("{OF}.0")), "{kind}: scrolled");
+        super::use_case_contexts::run(&mut h, "uml.class.add", serde_json::json!({ "package": last, "name": "Desk" }));
+        assert_eq!(at(&h).as_ref(), Some(&before), "{kind}: a class was added");
+        super::use_case_contexts::undo(&mut h);
+        assert_eq!(at(&h).as_ref(), Some(&before), "{kind}: and taken back");
+        key(&mut h, Key::Enter, Modifiers::NONE);
+        let (st, chosen) = (h.state().session.as_ref().unwrap().doc(), h.state().diagrams.new.as_ref().unwrap().owner);
+        let chosen = archforge_core::name_of(st, st.by_uuid(chosen.unwrap()).unwrap());
+        assert!(chosen.starts_with("Area ") && before.0.contains(&chosen), "{kind}: {chosen} is picked, {} was marked", before.0);
+    }
+}
+
+/// Two packages of one name stand one under the other. The mouse is held on the first while an agent moves
+/// it away, and the other one comes to stand there: let go, the mouse picks neither.
+#[test]
+fn a_press_held_over_a_change_picks_no_other_package_of_that_name() {
+    let mut h = workspace(egui::vec2(1440.0, 900.0));
+    let mut package = |params| super::use_case_contexts::run(&mut h, "uml.package.add", params);
+    let parent = package(serde_json::json!({ "name": "Stock" }));
+    let inner = package(serde_json::json!({ "name": "Desk", "parent": parent }));
+    package(serde_json::json!({ "name": "Desk" }));
+    let to = package(serde_json::json!({ "name": "Rooms" }));
+    open_details(&mut h, archforge_uml::STRUCTURE_DIAGRAM);
+    press(&mut h, OF);
+    let desks =
+        |h: &Harness<'static, Shell>| -> Vec<String> { owner_rows(h).into_iter().filter(|(_, said)| said == "Desk").map(|(id, _)| id).collect() };
+    let [first, second] = desks(&h).try_into().expect("two of one name");
+    let height = rect_of(&h, &first).height();
+    assert_eq!(rect_of(&h, &second), rect_of(&h, &first).translate(egui::vec2(0.0, height)), "one under the other");
+    let (pos, before) = (rect_of(&h, &first).center(), h.state().diagrams.new.as_ref().unwrap().owner);
+    let button = |h: &mut Harness<'static, Shell>, pressed| {
+        h.event(Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::NONE });
+        h.run();
+    };
+    h.event(Event::PointerMoved(pos));
+    button(&mut h, true);
+    super::use_case_contexts::run(&mut h, "uml.package.move", serde_json::json!({ "package": inner, "to": to }));
+    assert!(desks(&h).contains(&first), "the other one stands there now");
+    button(&mut h, false);
+    assert_eq!(h.state().diagrams.new.as_ref().unwrap().owner, before, "neither is picked");
 }
 
 /// A refusal and the ring around the name go as soon as the name is corrected, whichever the refusal

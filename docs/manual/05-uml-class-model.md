@@ -3183,10 +3183,12 @@ A line is different. A relationship that only a line shows, such as a dependency
 merge, an association, a generalization or a link between two objects, has no card to keep: Delete on
 its line deletes the relationship from the model, and its lines go from every diagram. Archforge does
 not ask first, unless something such as a stereotype on the relationship or on one of its ends goes
-with it: then it names what goes, and **Delete** confirms. The message after it names what was
-removed, such as *Dependency removed*, and offers **Undo**, which brings it back with its lines. To
-take such a line off one diagram and keep the relationship, take a card at one of its ends off that
-diagram instead.
+with it: then it names what goes, and **Delete** confirms. Where it did not ask, a message names what
+was removed, such as *Dependency removed*, and offers **Undo**, which brings it back with its lines.
+Where it did, that message comes only when you deleted several elements together, when a
+generalization set went too, or when a constraint lost an element; ⌘Z (Ctrl Z) undoes the deletion
+either way. To take such a line off one diagram and keep the relationship, take a card at one of its
+ends off that diagram instead.
 
 Removing from a diagram never deletes anything from the model:
 
